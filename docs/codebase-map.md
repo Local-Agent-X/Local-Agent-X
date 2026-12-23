@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2646 non-test source files · 49 oversized · 316 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2646 non-test source files · 48 oversized · 317 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -43,7 +43,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/inbox/` | 37 | 9 | M |  |
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
 | `src/context-manager/` | 34 | 19 | M |  |
-| `src/agent-request/` | 31 | 21 | L | 1 |
+| `src/agent-request/` | 31 | 21 | L |  |
 | `src/classifiers/` | 31 | 19 | L |  |
 | `src/context/` | 31 | 12 | M |  |
 | `src/protocols/` | 29 | 53 | XL |  |
@@ -274,7 +274,6 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 Over a code-size cap, held at their recorded size in `.code-size-ratchet` (they may only shrink).
 Burn-down targets: find the job that grew and move it to a module named after it.
 
-- `src/agent-request/resolve-provider.ts#resolveProvider`
 - `src/agent-store/template-defaults.ts#builtInTemplateDefaults`
 - `src/anthropic-client/stream-api.ts#streamViaAPI`
 - `src/app-renderer/client-script.ts#renderClientScript`
@@ -422,6 +421,7 @@ job. Comments are free: never cut them to fit.
 - `src/server/voice-ws.ts#runVoiceTurn` — 100+ own code lines (cap 100)
 - `src/agent-request/prepare-request.ts#prepareAgentRequest` — 90+ own code lines (cap 100)
 - `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 90+ own code lines (cap 100)
+- `src/agent-request/resolve-provider.ts#resolveProvider` — 90+ own code lines (cap 100)
 - `src/agents/tools.ts#createAgentTools` — 90+ own code lines (cap 100)
 - `src/anthropic-client/stream-cli.ts#streamViaColdSpawn` — 90+ own code lines (cap 100)
 - `src/app-renderer/components.ts#renderComponent` — 90+ own code lines (cap 100)

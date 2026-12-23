@@ -139,20 +139,31 @@ export function redFixText(op: PublishOperation, review: PublishReview, round: n
   ].join("\n") + unknownTail(review);
 }
 
+/** A commit review's minor findings, apart from the ones that hold it. They are
+ *  the user's to act on: a local model handed one as a thing to fix narrowed an
+ *  image policy on the reviewer's word that no other host was in use, and the
+ *  app shows images from stored addresses (2026-12-22). */
+function minorNotes(review: PublishReview): string[] {
+  const minor = review.findings.filter((f) => f.severity === "yellow");
+  if (minor.length === 0) return [];
+  return ["Minor notes from the review, which hold nothing. Pass them on to the user and change nothing for them unless the user asks:", ...minor.map(findingLine)];
+}
+
 /** What the model reads when the review of a commit holds it
  *  (commit-review-gate.ts): what was found, and that the next commit runs. */
 export function commitHoldText(review: PublishReview): string {
   return [
     `NOT RUN YET: a reviewer read this commit before it was made and found problems (${reviewHeadline(review)}).`,
-    ...review.findings.map(findingLine),
-    "Fix the findings that are real, then commit again: that commit runs without another review. " +
+    ...review.findings.filter((f) => f.severity !== "yellow").map(findingLine),
+    "Fix the findings above that are real, then commit again: that commit runs without another review. " +
       "For a finding you have checked and found wrong, change nothing and say why in your reply. Tell the user what the review found.",
+    ...minorNotes(review),
   ].join("\n");
 }
 
 /** The note on a commit that ran after its review held nothing back. */
 export function commitReviewNote(review: PublishReview): string {
-  return [`[commit review: ${reviewHeadline(review)}]`, ...review.findings.map(findingLine)].join("\n");
+  return [`[commit review: ${reviewHeadline(review)}]`, ...minorNotes(review)].join("\n");
 }
 
 /** The word on the override button: what the user is overriding — a red

@@ -106,6 +106,10 @@ export const USER_HINTS = {
    *  the same block four times (2026-10-26, a commit-and-push). */
   publishReview:
     "The pre-publish review stopped this — the reason above says what it found or why it couldn't review it. Fix that and publish again, or approve it when the review card asks.",
+  /** A commit held once on what its review found (commit-review-gate.ts).
+   *  Nothing waits on the user: the agent has the findings and commits again. */
+  commitReview:
+    "A reviewer read this commit before it was made and found problems. The agent has the findings and will fix them and commit again.",
   /** User declined the approval prompt for this specific call. */
   declined:
     "You declined this action — the agent will adjust its approach instead of retrying it.",

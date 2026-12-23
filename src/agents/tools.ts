@@ -27,7 +27,7 @@ import { unifiedRegistry } from "../tools/registry.js";
 import { taskNeedsArtifactEdit, canEditArtifacts, spawnMismatchMessage } from "./spawn-guard.js";
 import { effortFromArg, modelPinFromArg } from "./spawn-model.js";
 import { REASONING_EFFORTS } from "../providers/reasoning-effort.js";
-import { WHEN_TO_REVIEW, WHEN_TO_REVIEW_COMPACT, WORKER_KINDS, invokeWorkerKind, isWorkerKind, workerKindDefinition, workerKindRefusal } from "./worker-kinds.js";
+import { WHEN_TO_REVIEW, WORKER_KINDS, invokeWorkerKind, isWorkerKind, workerKindDefinition, workerKindRefusal } from "./worker-kinds.js";
 import { Handler } from "../agency/handler.js";
 import { delegationFrom } from "../ops/delegation.js";
 import { AgentTemplateStore } from "../agent-store/index.js";
@@ -139,7 +139,7 @@ export function createAgentTools(): ToolDefinition[] {
 
     {
       name: "agent_spawn",
-      compactDescription: `Start a worker on a task; it reports back when done. ${WHEN_TO_REVIEW_COMPACT}`,
+      compactDescription: "Start a worker on a task; it reports back when done.",
       description: AGENT_SPAWN_DESCRIPTION,
       parameters: {
         type: "object",

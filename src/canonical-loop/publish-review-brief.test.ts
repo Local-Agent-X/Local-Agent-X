@@ -98,3 +98,9 @@ describe("buildPublishReviewBrief — a commit reviewed before it is made", () =
     expect(brief).toContain("Commits (1, oldest first):");
   });
 });
+
+describe("summarizeChangeSet — a commit that is not made yet", () => {
+  it("counts its files and no commits", () => {
+    expect(summarizeChangeSet(cs([part({ kind: "commit", label: "git commit", commits: [] })]))).toBe("2 files — git commit from /repo");
+  });
+});

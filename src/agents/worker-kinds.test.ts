@@ -125,16 +125,17 @@ describe("a worker kind", () => {
 describe("agent_spawn by kind", () => {
   // A deploy config's security policy was called verified on a build that
   // never reads that file, and committed (2026-12-22). When a review is called
-  // for is the agent's judgment, so the tool that starts one says when, in the
-  // text a strong model reads and in the short one a medium or weak tier gets.
-  it("says when the agent starts a review itself, and when not, in both of its descriptions", () => {
+  // for is the agent's judgment on a strong model, so the tool that starts one
+  // says when in the text that model reads. The short text a medium or weak
+  // tier gets does not: that model quoted the guidance and did not act on it,
+  // and the harness reviews its commit itself (commit-review-gate.ts).
+  it("says when the agent starts a review itself, and when not, in its full description only", () => {
     const tool = createAgentTools().find((t) => t.name === "agent_spawn")!;
     expect(tool.description).toContain("a change your own check did not run");
     expect(tool.description).toContain("hard to undo");
     expect(tool.description).toContain("not your conclusion");
     expect(tool.description).toContain("needs no reviewer");
-    expect(tool.compactDescription).toContain("before you commit a change your own check never ran");
-    expect(tool.compactDescription).toContain("Not for one your tests ran");
+    expect(tool.compactDescription).toBe("Start a worker on a task; it reports back when done.");
   });
 
   it("names the kinds when given one that is not", async () => {

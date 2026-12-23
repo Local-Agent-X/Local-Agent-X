@@ -3,6 +3,7 @@
 // on a red or amber finding, never on a review that could not run.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolCallContext } from "./context.js";
+import { USER_HINTS } from "../types.js";
 import { _resetCommitReviewForTests, attachCommitReviewNote, commitReviewPhase, type CommitReviewDeps } from "./commit-review-gate.js";
 import type { ChangeSet } from "../publish-review/change-set-types.js";
 import type { PublishReviewRequest, PublishReviewRun, ReviewFinding } from "../canonical-loop/public/publish-review.js";
@@ -37,7 +38,7 @@ const finding = (severity: ReviewFinding["severity"]): ReviewFinding => ({
 function deps(run: PublishReviewRun, model = GUARDED, change: ChangeSet = CHANGE) {
   const runReview = vi.fn(async (_req: PublishReviewRequest) => run);
   const given: CommitReviewDeps = {
-    computeChangeSet: async () => change, runReview, summarize: () => "0 commits, 1 file", modelOf: () => model,
+    computeChangeSet: async () => change, runReview, summarize: () => "1 file", modelOf: () => model,
   };
   return { given, runReview };
 }
@@ -56,8 +57,22 @@ describe("commitReviewPhase", () => {
     expect(ctx.result?.content).toContain("NOT RUN YET");
     expect(ctx.result?.content).toContain("vercel.json:12: the policy has no media rule");
     expect(ctx.result?.content).toContain("commit again: that commit runs without another review");
+    expect((ctx.result?.metadata as { userHint?: string } | undefined)?.userHint).toBe(USER_HINTS.commitReview);
     expect(runReview).toHaveBeenCalledTimes(1);
     expect(runReview.mock.calls[0][0]).toMatchObject({ sessionId: "chat-1", parentOpId: "op-chat", changeSet: CHANGE });
+  });
+
+  it("hands back what holds the commit to fix, and the minor notes apart, for the user", async () => {
+    const minor: ReviewFinding = { severity: "yellow", location: "vercel.json:11", problem: "images may load from any host", why: "a wider policy than needed", fix: "allow one host" };
+    const { given } = deps(verdict("AMBER", [finding("amber"), minor]));
+    const ctx = call("git commit -m x");
+    await commitReviewPhase(ctx, given);
+    const text = ctx.result?.content ?? "";
+    const fix = text.indexOf("Fix the findings above that are real");
+    const notes = text.indexOf("Minor notes from the review, which hold nothing. Pass them on to the user and change nothing for them unless the user asks:");
+    expect(text.indexOf("- [amber] vercel.json:12")).toBeLessThan(fix);
+    expect(fix).toBeLessThan(notes);
+    expect(notes).toBeLessThan(text.indexOf("- [yellow] vercel.json:11: images may load from any host"));
   });
 
   it("lets the next commit of the same request run with no second review", async () => {
@@ -81,6 +96,7 @@ describe("commitReviewPhase", () => {
     const ctx = call("git commit -m x");
     expect((await commitReviewPhase(ctx, given)).kind).toBe("continue");
     expect(ctx.commitReviewNote).toContain("[commit review: GREEN");
+    expect(ctx.commitReviewNote).toContain("change nothing for them unless the user asks:\n- [yellow] vercel.json:12");
     Object.assign(ctx, { result: { content: "[main abc1234] x", status: "ok" } });
     attachCommitReviewNote(ctx);
     expect(ctx.result?.content).toContain("[commit review: GREEN");

@@ -119,6 +119,8 @@ export function summarizeChangeSet(changeSet: ChangeSet): string {
   const commits = changeSet.parts.reduce((n, p) => n + p.commits.length, 0);
   const files = changeSet.parts.reduce((n, p) => n + p.files.length, 0);
   const what = changeSet.parts.map((p) => `${p.label} from ${p.repoRoot}`).join("; ");
-  const counts = `${commits} commit${commits === 1 ? "" : "s"}, ${files} file${files === 1 ? "" : "s"}`;
+  const fileCount = `${files} file${files === 1 ? "" : "s"}`;
+  // A commit that is not made yet has no commits to count.
+  const counts = changeSet.parts.length > 0 && changeSet.parts.every((p) => p.kind === "commit") ? fileCount : `${commits} commit${commits === 1 ? "" : "s"}, ${fileCount}`;
   return what ? `${counts} — ${what}` : counts;
 }

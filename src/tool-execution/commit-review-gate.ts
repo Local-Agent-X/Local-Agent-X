@@ -141,7 +141,7 @@ export async function commitReviewPhase(ctx: ToolCallContext, given: Partial<Com
     return CONTINUE;
   }
   const held = blocked(commitHoldText(review), {
-    layer: "approval", userHint: USER_HINTS.publishReview,
+    layer: "approval", userHint: USER_HINTS.commitReview,
     recovery: "Fix the findings that are real, then commit again: that commit runs without another review.",
   });
   return terminate(ctx, { rendered: "model", result: held, allowed: false });

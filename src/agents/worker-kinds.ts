@@ -59,6 +59,12 @@ const REVIEW_PROMPT =
  * Live 2026-12-22 a medium model tightened a site's security policy in a deploy
  * config, called it verified on a build that never reads that file, and
  * committed; the reviewer was among its tools and nothing said when to use it.
+ *
+ * Said in the full description only, which a strong model reads. The short
+ * text a medium or weak tier is sent carried it too for a day: the same model
+ * quoted it back word for word and committed without a review in three
+ * replays out of three. Below the strong tier the harness starts the review
+ * itself, before the commit (tool-execution/commit-review-gate.ts).
  */
 export const WHEN_TO_REVIEW =
   "When to start a review yourself: a check proves only what it ran, and a passing build says nothing about a " +
@@ -66,12 +72,6 @@ export const WHEN_TO_REVIEW =
   "access rules, a migration, a deploy config) or one that is hard to undo, start a review with work_dir (the " +
   "project) and a task that says what was asked, what changed and what must keep working, not your conclusion; " +
   "fix what it shows first. A change your tests or a run did exercise needs no reviewer.";
-
-/** The same, in the text a medium or weak tier is sent in place of the full
- *  description (tools/tier-tool-set.ts): that tier is the one it was missed on. */
-export const WHEN_TO_REVIEW_COMPACT =
-  "kind review: before you commit a change your own check never ran (a deploy config, a migration) or one hard to undo. " +
-  "Not for one your tests ran.";
 
 const BRIEFS: Readonly<Record<WorkerKind, KindBrief>> = {
   research: {

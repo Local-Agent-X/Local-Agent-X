@@ -274,10 +274,12 @@ export const RULES: Record<RuleId, Rule> = {
   // already a worker kind it held (agents/worker-kinds.ts); nothing said when
   // to call one, and the owner wants that left to the agent's judgment, with
   // no step forced on every change.
-  //   tool-description: `agent_spawn` (agents/worker-kinds.ts WHEN_TO_REVIEW), in both texts: the
-  //     full one and the compact one a medium or weak tier reads
-  //     (tools/tier-tool-set.ts), which is the tier that needed it. Where the
-  //     tool is not held there is no reviewer to start.
+  //   tool-description: `agent_spawn` (agents/worker-kinds.ts WHEN_TO_REVIEW), in the full
+  //     text a strong model reads. Not in the compact one a medium or weak
+  //     tier reads (tools/tier-tool-set.ts): there it changed nothing, and
+  //     the harness reviews that tier's commit itself
+  //     (tool-execution/commit-review-gate.ts). Where the tool is not held
+  //     there is no reviewer to start.
   //   prompt-part: config/system-prompt.md `## Coding discipline`, "Verify at
   //     the level of the ask", one clause. Not a Core rule: the base prompt
   //     sat 43 tokens under a 65,536-token window's budget, and a rule of any

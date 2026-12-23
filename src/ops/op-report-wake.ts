@@ -17,10 +17,18 @@
  * A wake is a whole chat turn over the whole conversation: one re-read a
  * 2.8M-token chat to say "the build finished". So the chat is woken only when
  * there is something for its agent to do: an op that failed or stopped early
- * (the agent says what went wrong, which a canned line cannot), or open steps
- * of the user's request to carry on with. An op that finished with nothing
- * left to do is told by the idle nudge's notice at once, with no model call;
- * its result stays queued, so the agent has it on the user's next message.
+ * (the agent says what went wrong, which a canned line cannot), open steps
+ * of the user's request to carry on with, or a report its agent asked for
+ * itself (a worker it spawned, an agent it asked). An op that finished with
+ * nothing left to do is told by the idle nudge's notice at once, with no model
+ * call; its result stays queued, so the agent has it on the user's next message.
+ *
+ * Work the agent asked for is never "nothing left to do": the agent started it
+ * to act on what comes back, and the idle notice does not cover it (a worker's
+ * report is not announced there). With only the first two reasons, a chat that
+ * kept no plan sent a reviewer to read its change, said it would fix what the
+ * review found, and sat idle with the findings until the user wrote "go on"
+ * (two replays of three, 2026-12-23).
  */
 import { isUserChat, sendAppMessageWhenIdle } from "../chat-ws/app-message.js";
 import { hasPendingNotification } from "./pending-notifications.js";
@@ -35,7 +43,14 @@ export const OP_REPORT_WAKE_DELAY_MS = 1_500;
 
 export type ReportedStatus = "completed" | "partial" | "failed" | "cancelled";
 
-interface Ended { opId: string; task: string; status: ReportedStatus }
+interface Ended {
+  opId: string;
+  task: string;
+  status: ReportedStatus;
+  /** The chat's agent started this work with its own tool call and acts on
+   *  its report (agent_spawn, an ask of another agent). */
+  askedByAgent?: boolean;
+}
 
 const pending = new Map<string, { ops: Ended[]; timer: ReturnType<typeof setTimeout> | null }>();
 
@@ -84,9 +99,10 @@ export function opReportMessage(ops: Ended[], openSteps: readonly string[] = [])
 }
 
 /** Whether the chat's agent has something to do about these ops: one that did
- *  not finish, or steps of the user's request still open. */
+ *  not finish, one whose report the agent asked for itself, or steps of the
+ *  user's request still open. */
 export function needsTheAgent(ops: readonly Ended[], openSteps: readonly string[]): boolean {
-  return openSteps.length > 0 || ops.some((o) => o.status !== "completed");
+  return openSteps.length > 0 || ops.some((o) => o.status !== "completed" || o.askedByAgent === true);
 }
 
 function flush(sessionId: string): void {

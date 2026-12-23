@@ -121,6 +121,7 @@ export class Handler {
       templateId: config.templateId,
       parentSessionId: config.parentSessionId || "",
       ...(config.parentAgentId ? { parentAgentId: config.parentAgentId } : {}),
+      ...(config.reportsToSpawner ? { reportsToSpawner: true } : {}),
       runSessionId: config.runSessionId,
       toolCalls: 0,
       abortController: ac,

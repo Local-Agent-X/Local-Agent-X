@@ -133,7 +133,7 @@ export function answerAsker(runId: string, succeeded: boolean, result: string): 
       inheritInjectionExposure(ask.runSession, asker, humanMessageCount(readRecentSessionMessages(asker)));
     }
     enqueueCompletion(asker, { agentId: runId, agentName: ask.agentName, status: succeeded ? "succeeded" : "failed", result, timestamp: Date.now() });
-    announceEndedOp(asker, { opId: `agent-${runId}`, task: `${ask.agentName}: ${ask.request}`, status: succeeded ? "completed" : "failed" }, false);
+    announceEndedOp(asker, { opId: `agent-${runId}`, task: `${ask.agentName}: ${ask.request}`, status: succeeded ? "completed" : "failed", askedByAgent: true }, false);
   } catch {
     // The report is still in the agent's chat and the user's inbox.
   }

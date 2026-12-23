@@ -334,6 +334,11 @@ export interface InvokeOpts {
   priorMessages?: ChatCompletionMessageParam[];
   /** Keep this run's conversation when it ends, for takeRunTranscript. */
   keepTranscript?: boolean;
+  /** The parent session's agent started this run with its own tool call
+   *  (agent_spawn) and is who acts on its report: its chat is woken when the
+   *  run ends, however it ended (agency/handler-completion.ts). A run the
+   *  owner or a schedule started reports to the user, and leaves it unset. */
+  reportsToSpawner?: boolean;
 }
 
 /** Handle returned from invokeAgent. Callers poll run status via

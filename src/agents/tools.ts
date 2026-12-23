@@ -208,6 +208,7 @@ export function createAgentTools(): ToolDefinition[] {
           }
           const opts: InvokeOpts = {
             parentSessionId: sessionFromArgs,
+            reportsToSpawner: true,
             scope,
             nameOverride: args.name_override ? String(args.name_override) : undefined,
             workDir: typeof args.work_dir === "string" && args.work_dir.trim() ? args.work_dir : undefined,

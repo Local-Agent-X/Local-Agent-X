@@ -127,6 +127,7 @@ export function invokeDefinition(
     tools,
     parentSessionId: opts.parentSessionId,
     parentAgentId: opts.parentAgentId,
+    ...(opts.reportsToSpawner ? { reportsToSpawner: true } : {}),
     templateId,
     // The borrowed runtime session (operations-executor phases pass one) is the
     // bucket this run's tools record taint under (handler-events.ts:

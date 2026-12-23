@@ -5,12 +5,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 const { woken, noted } = vi.hoisted(() => ({
-  woken: [] as Array<{ sessionId: string; opId: string; status: string }>,
+  woken: [] as Array<{ sessionId: string; opId: string; status: string; askedByAgent?: boolean }>,
   noted: [] as Array<{ sessionId: string; opId: string }>,
 }));
 vi.mock("../agents/run-trace.js", () => ({ appendTraceEvent: vi.fn() }));
 vi.mock("../ops/op-report-wake.js", () => ({
-  wakeChatForEndedOp: (sessionId: string, op: { opId: string; status: string }) => { woken.push({ sessionId, opId: op.opId, status: op.status }); },
+  wakeChatForEndedOp: (sessionId: string, op: { opId: string; status: string; askedByAgent?: boolean }) => {
+    woken.push({ sessionId, opId: op.opId, status: op.status, ...(op.askedByAgent ? { askedByAgent: true } : {}) });
+  },
   noteEndedOp: (sessionId: string, op: { opId: string }) => { noted.push({ sessionId, opId: op.opId }); },
 }));
 vi.mock("./completion-queue.js", () => ({ enqueueCompletion: vi.fn() }));
@@ -37,6 +39,22 @@ describe("the chat that spawned workers hears when they are done", () => {
     h.finalizeExternalRun(b, { result: "b broke", success: false });
     await settle();
     expect(woken).toEqual([{ sessionId: CHAT, opId: `agent-${b}`, status: "failed" }]);
+  });
+
+  // The wake decides by it whether a clean finish needs the chat's agent
+  // (ops/op-report-wake.ts needsTheAgent).
+  it("names a run the chat's own agent started as asked for by the agent, and no other", async () => {
+    const h = Handler.getInstance();
+    const asked = h.attachExternalRun({ name: "Reviewer", role: "review", task: "read the change", parentSessionId: CHAT, reportsToSpawner: true }).agentId;
+    h.finalizeExternalRun(asked, { result: "changes needed", success: true });
+    await settle();
+    const own = h.attachExternalRun({ name: "Bob", role: "assistant", task: "check the inbox", parentSessionId: CHAT }).agentId;
+    h.finalizeExternalRun(own, { result: "done", success: true });
+    await settle();
+    expect(woken).toEqual([
+      { sessionId: CHAT, opId: `agent-${asked}`, status: "completed", askedByAgent: true },
+      { sessionId: CHAT, opId: `agent-${own}`, status: "completed" },
+    ]);
   });
 
   it("an orchestrator's worker never wakes the chat and never holds its wake", async () => {

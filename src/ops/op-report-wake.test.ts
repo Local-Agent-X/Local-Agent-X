@@ -17,7 +17,7 @@ vi.mock("../session/turn-lock.js", () => ({
   onTurnRelease: (_s: string, cb: () => void) => { busy.release = cb; },
 }));
 
-import { noteEndedOp, wakeChatForEndedOp, opReportMessage, _flushOpReportWakeForTest, _resetOpReportWakeForTest } from "./op-report-wake.js";
+import { needsTheAgent, noteEndedOp, wakeChatForEndedOp, opReportMessage, _flushOpReportWakeForTest, _resetOpReportWakeForTest } from "./op-report-wake.js";
 import { pushPendingNotification, drainPendingNotifications, takeWorkerReports } from "./pending-notifications.js";
 import { setIdleNudgeBroadcaster } from "./idle-nudge.js";
 
@@ -82,6 +82,37 @@ describe("op report wake", () => {
     _flushOpReportWakeForTest(SESSION);
     expect(handled).toHaveLength(1);
     expect(handled[0].message).toContain("Install the APK and test it");
+  });
+
+  // A chat that kept no plan sent a reviewer to read its change, said it would
+  // fix what the review found, and sat idle with the findings until the user
+  // wrote "go on" (2026-12-23). The idle notice never announces a worker's
+  // report, so without the wake nothing told anyone.
+  it("a report the chat's agent asked for wakes the chat when the work finished cleanly and no plan is open", () => {
+    const notices: unknown[] = [];
+    setIdleNudgeBroadcaster((_s, event) => { notices.push(event); });
+    pushPendingNotification(SESSION, { opId: "agent-rev", agentId: "rev", subAgent: true, status: "completed", summary: "Verdict: changes needed.", filesChanged: [], task: "Reviewer", completedAt: Date.now() });
+    wakeChatForEndedOp(SESSION, { opId: "agent-rev", task: "Reviewer: read the uncommitted change", status: "completed", askedByAgent: true });
+    _flushOpReportWakeForTest(SESSION);
+    expect(handled).toHaveLength(1);
+    expect(handled[0].message).toContain('"Reviewer: read the uncommitted change" finished');
+    expect(handled[0].message).toContain("Reporting is not finishing");
+    expect(notices).toHaveLength(0);
+  });
+
+  it("a worker's clean report nobody's agent asked for wakes nothing, as any finished op", () => {
+    pushPendingNotification(SESSION, { opId: "agent-job", agentId: "job", subAgent: true, status: "completed", summary: "Inbox checked.", filesChanged: [], task: "Bob", completedAt: Date.now() });
+    wakeChatForEndedOp(SESSION, { opId: "agent-job", task: "Bob: check the inbox", status: "completed" });
+    _flushOpReportWakeForTest(SESSION);
+    expect(handled).toHaveLength(0);
+  });
+
+  it("needs the agent for unfinished work, open steps, or a report the agent asked for", () => {
+    const done = { opId: "o", task: "t", status: "completed" as const };
+    expect(needsTheAgent([done], [])).toBe(false);
+    expect(needsTheAgent([done], ["Commit the fix"])).toBe(true);
+    expect(needsTheAgent([{ ...done, status: "partial" }], [])).toBe(true);
+    expect(needsTheAgent([done, { ...done, opId: "p", askedByAgent: true }], [])).toBe(true);
   });
 
   // A report the chat read while it was still working (turn-loop/worker-reports.ts)

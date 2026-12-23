@@ -1,7 +1,6 @@
 // Pure math for the memory atlas layout: a seeded Johnson–Lindenstrauss random
-// projection (cuts 1024-dim embeddings to a cheap working dimension), power
-// iteration to pull the top-3 principal components for a 3D layout, and an
-// evenly-spaced color palette. Seeded throughout so the same memories land in
+// projection (cuts 1024-dim embeddings to a cheap working dimension) and power
+// iteration to pull the top-2 principal components for the topic map. Seeded throughout so the same memories land in
 // the same place across recomputes (stable layout, no UMAP-style reshuffle).
 
 export function makeRng(seed: number): () => number {
@@ -41,13 +40,13 @@ export function project(vec: number[], jl: Float32Array, dIn: number, dOut: numb
   }
 }
 
-// Top-3 eigenvectors of a dim×dim covariance matrix via power iteration with
+// Top-2 eigenvectors of a dim×dim covariance matrix via power iteration with
 // Gram–Schmidt deflation. dim is small (the JL working dimension), so this is
 // cheap and dependency-free.
 export function topEigenvectors(cov: Float64Array, dim: number, seed: number): Float64Array[] {
   const rng = makeRng(seed);
   const vecs: Float64Array[] = [];
-  for (let c = 0; c < 3; c++) {
+  for (let c = 0; c < 2; c++) {
     let v = new Float64Array(dim);
     for (let i = 0; i < dim; i++) v[i] = rng() - 0.5;
     orthonormalize(v, vecs, dim);
@@ -77,56 +76,4 @@ function orthonormalize(v: Float64Array, basis: Float64Array[], dim: number): vo
   for (let i = 0; i < dim; i++) norm += v[i] * v[i];
   norm = Math.sqrt(norm) || 1;
   for (let i = 0; i < dim; i++) v[i] /= norm;
-}
-
-// k evenly-spaced, readable hues → [r,g,b] 0-255.
-export function palette(k: number): Array<[number, number, number]> {
-  const out: Array<[number, number, number]> = [];
-  for (let i = 0; i < k; i++) {
-    const h = (i * 0.618033988749895) % 1; // golden-ratio spacing avoids adjacent clashes
-    out.push(hslToRgb(h, 0.62, 0.62));
-  }
-  return out;
-}
-
-function hslToRgb(h: number, s: number, l: number): [number, number, number] {
-  const f = (n: number) => {
-    const k = (n + h * 12) % 12;
-    const a = s * Math.min(l, 1 - l);
-    return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
-  };
-  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
-}
-
-// Structural tokens from the memory format itself (every chunk is a user/
-// assistant exchange) — so common they swamp TF-IDF; excluded outright. With
-// them, three words that are content in a search and never a label.
-const CORPUS_STOP = new Set(
-  "user assistant chat concise conversation message messages session reply response model system human new one two".split(" "),
-);
-
-// Class-based TF-IDF (the BERTopic trick): a term labels a cluster only if it's
-// frequent *inside* it and rare *across* clusters. We also drop any term that
-// shows up in more than ~60% of clusters — corpus-wide structural noise whose
-// term-frequency is high enough to beat the IDF penalty otherwise.
-export function labelClusters(buckets: Array<Map<string, number>>, topN: number): string[] {
-  const k = buckets.length;
-  const df = new Map<string, number>();
-  for (const b of buckets) for (const term of b.keys()) df.set(term, (df.get(term) || 0) + 1);
-  const maxDf = Math.max(2, Math.floor(k * 0.6));
-
-  return buckets.map((b) => {
-    let total = 0;
-    for (const c of b.values()) total += c;
-    if (total === 0) return "misc";
-    const scored = [...b.entries()]
-      .filter(([term]) => !CORPUS_STOP.has(term) && (df.get(term) || 0) <= maxDf)
-      .map(([term, count]) => {
-        const tf = count / total;
-        const idf = Math.log(1 + k / (df.get(term) || 1));
-        return [term, tf * idf] as [string, number];
-      });
-    scored.sort((a, b) => b[1] - a[1]);
-    return scored.slice(0, topN).map((e) => e[0]).join(" · ") || "misc";
-  });
 }

@@ -1,28 +1,26 @@
-// Cluster inspector: click a topic label and this panel lists the memories in
-// that cluster (filtered from the already-loaded atlas items), with each row
-// expandable to its full text. Turns the map from a picture into a browsable,
-// diagnosable index of what the agent actually remembers. Built with textConten
-// (not innerHTML) since memory text is untrusted import data.
+// The panel beside the topic map: a topic's memories, each row expandable to its
+// full text, or the details of a learned workflow. Built with textContent (not
+// innerHTML) since memory text is untrusted import data.
 
-import { state } from './state.js';
 import { loadChunk } from './data.js';
 
-const CAP = 200; // rows rendered per cluster; the rest are summarized, not dropped
+const CAP = 200; // rows rendered per topic; the rest are summarized, not dropped
 let panel = null;
+let onClose = null;
 
-export function openInspector(cluster) {
+export function openInspector(topic, items, closed) {
   panel = panel || document.getElementById('mb-inspector');
   if (!panel) return;
-  const mems = state.items
-    .filter((it) => it.cluster === cluster.id)
+  onClose = closed;
+  const mems = items
+    .filter((it) => it.cluster === topic.id)
     .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
   panel.replaceChildren();
 
   const head = el('div', 'mbi-head');
   const title = el('div', 'mbi-title');
-  title.textContent = cluster.label;
-  title.style.color = `rgb(${cluster.color[0]},${cluster.color[1]},${cluster.color[2]})`;
+  title.textContent = topic.label;
   const sub = el('div', 'mbi-sub');
   sub.textContent = mems.length.toLocaleString() + ' memories';
   const close = el('button', 'mbi-close');
@@ -44,20 +42,24 @@ export function openInspector(cluster) {
   }
   if (mems.length > CAP) {
     const more = el('div', 'mbi-more');
-    more.textContent = '+' + (mems.length - CAP).toLocaleString() + ' more in this cluster';
+    more.textContent = '+' + (mems.length - CAP).toLocaleString() + ' more in this topic';
     list.append(more);
   }
   panel.append(list);
   panel.style.display = '';
 }
 
-export function closeInspector() {
-  if (panel) panel.style.display = 'none';
+function closeInspector() {
+  panel.style.display = 'none';
+  if (onClose) onClose();
+  onClose = null;
 }
 
 export function openLearningInspector(item, onAction) {
   panel = panel || document.getElementById('mb-inspector');
   if (!panel) return;
+  if (onClose) onClose();
+  onClose = null;
   panel.replaceChildren();
 
   const head = el('div', 'mbi-head');

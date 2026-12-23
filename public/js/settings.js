@@ -130,7 +130,7 @@ function switchTab(id) {
   if (id === 'protocols' && typeof protocolLoad === 'function') protocolLoad();
   if (id === 'appearance' && typeof refreshAppearanceUI === 'function') refreshAppearanceUI();
   if (id === 'mobile') ensureMobilePairFrame();
-  if (window.MemoryBrain) { if (id === 'memory') window.MemoryBrain.ensure(); else window.MemoryBrain.pause(); }
+  if (id === 'memory' && window.MemoryBrain) window.MemoryBrain.ensure();
 }
 
 // ── Settings pop-out modal ──

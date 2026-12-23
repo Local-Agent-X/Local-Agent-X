@@ -49,8 +49,7 @@ export const handleMemoryRoutes: RouteHandler = async (method, url, req, res, ct
     const recs = ctx.memoryIndex.atlasRecords(limit);
     const layout = await ctx.memoryIndex.atlasLayout();
     if (!layout) {
-      // No layout yet (e.g. no embeddings) — return flat records; the brain
-      // falls back to scatter positioning.
+      // No layout yet (e.g. no embeddings) — return the records without topics.
       json(200, { total: recs.total, clusters: [], items: recs.items, edges: [] });
       return true;
     }
@@ -59,15 +58,9 @@ export const handleMemoryRoutes: RouteHandler = async (method, url, req, res, ct
     for (let i = 0; i < layout.ids.length; i++) {
       const it = byId.get(layout.ids[i]);
       if (!it) continue;
-      items.push({
-        ...it,
-        x: layout.xyz[i * 3],
-        y: layout.xyz[i * 3 + 1],
-        z: layout.xyz[i * 3 + 2],
-        cluster: layout.cluster[i],
-      });
+      items.push({ ...it, cluster: layout.cluster[i] });
     }
-    json(200, { total: recs.total, clusters: layout.clusters, items, edges: layout.edges ?? [] });
+    json(200, { total: recs.total, clusters: layout.clusters, items, edges: layout.edges });
     return true;
   }
 

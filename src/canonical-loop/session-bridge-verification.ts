@@ -24,7 +24,7 @@ import { getTaskForOp, proactiveSpeakToSession, releaseOpFromSession } from "../
 import { pushPendingNotification } from "../ops/pending-notifications.js";
 import { figureCheckUpdate } from "./figure-check-note.js";
 import { resolveTerminalOpStatus } from "./checkpoint-stop.js";
-import { extractFinalAssistantText, verificationReport } from "./session-bridge-extractors.js";
+import { extractFinalAssistantText, otherMeasureRows, verificationReport } from "./session-bridge-extractors.js";
 import { attemptDeliverableCorrection, correctedCount, correctionContextOf } from "./verification-correct.js";
 import { figureBatchEnded, type FigureCheckOutcome } from "./figure-check-run.js";
 import { noteVerifyPassFailed } from "./verification-pause.js";
@@ -78,11 +78,21 @@ function settleFigureCheck(sessionId: string, task: string, o: FigureCheckOutcom
     return;
   }
   const opId = o.discrepantOpId;
+  const otherMeasure = otherMeasureRows(o.table);
+  // Nothing the check found is the same quantity with another value, so there
+  // is nothing to write into the file: what it found goes to the author.
+  if (o.mismatched === 0 && otherMeasure > 0) {
+    logger.info(`figures check for ${sessionId}: ${otherMeasure} value(s) the check could only measure differently — handed to the agent, nothing corrected`);
+    surfaceOtherMeasure(sessionId, opId, task, o.table, otherMeasure, o.checked);
+    figureCheckUpdate(sessionId, o.coverage ? "confirmed" : "unchecked", 0, o.coverage);
+    return;
+  }
   logger.info(`figures check for ${sessionId}: discrepancies on ${o.mismatched} of ${o.checked} values — correcting`);
   figureCheckUpdate(sessionId, "correcting", o.mismatched, o.coverage);
   void attemptDeliverableCorrection({
     verificationOpId: opId, sessionId, verdictText: o.table, mismatched: o.mismatched, checked: o.checked,
     ...(o.discrepantFiles.length ? { deliverables: o.discrepantFiles } : {}),
+    ...(otherMeasure ? { otherMeasure } : {}),
   }).then((submitted) => {
     if (!submitted) surfaceRework(sessionId, opId, task, o.table, o.mismatched, o.checked);
   });
@@ -127,6 +137,16 @@ export function recordCorrectionEvent(event: CanonicalEvent, core: boolean, sess
   }
   figureCheckUpdate(sessionId, "corrected", corrected);
   proactiveSpeakToSession(sessionId, `Verification finished: I corrected ${corrected} value${corrected === 1 ? "" : "s"} that did not match their sources.`);
+  if (context?.otherMeasure) surfaceOtherMeasure(sessionId, event.opId, task, context.table, context.otherMeasure, checked);
+}
+
+/** The check's figure measures something else than the sentence: the file is
+ *  left as it is and the agent weighs what the check found on its next turn. */
+function surfaceOtherMeasure(sessionId: string, opId: string, task: string, table: string, otherMeasure: number, checked: number): void {
+  pushPendingNotification(sessionId, {
+    opId, status: "completed", summary: table, filesChanged: [], task, completedAt: Date.now(),
+    verification: { mismatched: 0, checked, corrected: false, otherMeasure },
+  });
 }
 
 /** The agent corrects it on its next turn if asked; the note on the reply asks the user. */

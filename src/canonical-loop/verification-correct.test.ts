@@ -80,6 +80,12 @@ describe("buildCorrectionOp", () => {
     expect(brief).toContain("Change nothing else");
   });
 
+  it("the brief leaves a `different measure` row's value as it is", () => {
+    const brief = buildCorrectionBrief({ deliverables: DELIVERABLES, table: TABLE, parentTask: parent.task });
+    expect(brief).toContain("A row whose match column says `different measure` is not corrected and not counted");
+    expect(brief).toContain("Leave that value exactly as it is.");
+  });
+
   it("the brief sends a deck to the presentation tool and forbids text edits of binary files", () => {
     const brief = buildCorrectionBrief({ deliverables: ["C:/w/deck.pptx"], table: TABLE, parentTask: parent.task });
     expect(brief).toContain("the `presentation` tool for decks");

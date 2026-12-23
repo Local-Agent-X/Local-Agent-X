@@ -53,3 +53,12 @@ describe("a finished background task stays in the chat", () => {
     expect(withCompletionsCarried(rows, undefined)).toBe(rows);
   });
 });
+
+describe("a re-check that could only measure a figure differently", () => {
+  it("is recorded as left to weigh, never as a mismatch left to correct", () => {
+    const row = completionRow([{ ...sent, task: "write the handoff", verification: { mismatched: 0, checked: 2, corrected: false, otherMeasure: 1 } }])!;
+    const text = String(row.content);
+    expect(text).toContain("1 value could only be measured differently and was left for you to weigh.");
+    expect(text).not.toContain("did not match");
+  });
+});

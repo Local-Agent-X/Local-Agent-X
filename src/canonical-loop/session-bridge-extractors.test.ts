@@ -13,7 +13,7 @@
  * that ordinary (non-verification) ops are untouched by the branch.
  */
 import { describe, it, expect } from "vitest";
-import { toSpokenCompletion } from "./session-bridge-extractors.js";
+import { isMismatchRow, isOtherMeasureRow, otherMeasureRows, toSpokenCompletion, verificationReport } from "./session-bridge-extractors.js";
 import { VERIFICATION_OP_TYPE } from "./verification-spend.js";
 
 /** A verdict shaped like the brief asks for it, markdown table and all —
@@ -75,6 +75,40 @@ describe("toSpokenCompletion — verification verdicts are spoken as a headline"
 	it("DISCREPANCIES with no row marked `no` still speaks, without inventing a count", () => {
 		const spoken = toSpokenCompletion("t", verdictText("DISCREPANCIES", ["| Infineon share | 41% | 41% | yes |"]), "completed", VERIFICATION_OP_TYPE);
 		expect(spoken).toBe("Verification finished: discrepancies found. The details are in the chat.");
+	});
+});
+
+// Live 2026-12-22: a handoff said "~18 RPCs named in the bundle". The check
+// counted 37 calls in the repository's source, wrote "This is source code, not
+// the deployed bundle" in the row, and answered no, the only answer it had for
+// a figure that was not the same. The correction then wrote 37 into the
+// sentence about the bundle.
+describe("a row whose figure measures something else is not a mismatch", () => {
+	const OTHER = "| #1 | 18 | \"~18 RPCs named in the bundle\" | 37 distinct names in the web app source, not the deployed bundle | different measure |";
+
+	it("reads `different measure`, however the cell is dressed", () => {
+		expect(isOtherMeasureRow(OTHER)).toBe(true);
+		expect(isOtherMeasureRow("| a | 1 | 2 | **Different measure** (source, not bundle) |")).toBe(true);
+		expect(isOtherMeasureRow("| a | 1 | 2 | no |")).toBe(false);
+		expect(isOtherMeasureRow("| a | 1 | 1 | yes |")).toBe(false);
+	});
+
+	it("is never counted as a no, even when the cell says both", () => {
+		expect(isMismatchRow(OTHER)).toBe(false);
+		expect(isMismatchRow("| a | 1 | 2 | no (different measure) |")).toBe(false);
+		expect(isMismatchRow("| a | 1 | 2 | no |")).toBe(true);
+	});
+
+	it("counts those rows apart from the mismatches", () => {
+		const table = verdictText("DISCREPANCIES", [OTHER, "| #2 | 1.3 | TLS 1.3 | TLS 1.2 and 1.3 | yes |", "| #3 | 41% | 41% | 39% | no |"]);
+		expect(otherMeasureRows(table)).toBe(1);
+		expect(verificationReport(table).mismatched).toBe(1);
+		expect(otherMeasureRows("")).toBe(0);
+	});
+
+	it("is spoken as what it is: nothing compared, nothing changed", () => {
+		const spoken = toSpokenCompletion("t", verdictText("DISCREPANCIES", [OTHER, "| #2 | 1.3 | TLS 1.3 | TLS 1.2 and 1.3 | yes |"]), "completed", VERIFICATION_OP_TYPE);
+		expect(spoken).toBe("Verification finished: 1 value could not be compared like for like. Nothing was changed.");
 	});
 });
 

@@ -35,6 +35,14 @@ export const MAX_BRIEF_CHARS = 8_000;
  *  sections stay bounded no matter what the caller passes. */
 const MAX_PARENT_TASK_CHARS = 300;
 
+// The answers were yes and no, so a figure counted from something else than
+// the sentence is about was a "no", and the correction wrote it in: live
+// 2026-12-22 a count of calls in a repository's source replaced a count of
+// calls in the deployed bundle, with the sentence still saying "in the bundle".
+const OTHER_MEASURE = "6. `no` is for the same quantity with a different value: same thing counted, same scope, place and period. "
+	+ "When your figure measures something else than the deliverable's sentence states (the source code where the sentence is about what is deployed, another year, a wider or narrower count), "
+	+ "it cannot settle the sentence: write `different measure` in match? and say in the row what yours measures. A `no` is written into the deliverable; a `different measure` goes to its author to weigh.";
+
 const MANDATE = [
 	"You are auditing another agent's deliverable. Assume it is wrong until confirmed.",
 	"",
@@ -44,13 +52,14 @@ const MANDATE = [
 	"3. For each value, acquire the figure from a source OTHER than the one the deliverable claims: web_search first, then web_fetch a DIFFERENT domain than the claimed source. If no second source exists, re-fetch the claimed source fresh with web_fetch and compare against what the deliverable recorded.",
 	"4. Compare NFC-normalized text (Unicode NFC — normalize both sides before comparing) and numerically parsed values (strip currency symbols, thousands separators, and units before comparing numbers), reading the deliverable side with the spreadsheet/document read tools. Never compare raw bytes.",
 	"5. A claimed source that no longer states the figure, or states a different one, is a discrepancy — report it even if an independent source agrees with the deliverable.",
+	OTHER_MEASURE,
 ].join("\n");
 
 const OUTPUT_CONTRACT = [
 	"Output contract:",
 	"The FIRST line of your final answer MUST be `VERDICT: CONFIRMED | DISCREPANCIES | UNVERIFIABLE`",
-	"After the verdict line, output a per-value table with columns: value, deliverable says, independent source says, match?",
-	"Use CONFIRMED only when every checked value matches; DISCREPANCIES when any value conflicts; UNVERIFIABLE when independent figures could not be obtained for the load-bearing values.",
+	"After the verdict line, output a per-value table with columns: value, deliverable says, independent source says, match? In match? write yes, no, or different measure.",
+	"Use CONFIRMED only when every checked value matches; DISCREPANCIES when any value conflicts or measures something else; UNVERIFIABLE when independent figures could not be obtained for the load-bearing values.",
 ].join("\n");
 
 const NO_SOURCES_INSTRUCTION =
@@ -138,8 +147,8 @@ const LISTED_PICK = "2. Check exactly the figures listed under \"Figures to chec
 const LISTED_CONTRACT = [
 	"Output contract:",
 	"The FIRST line of your final answer MUST be `VERDICT: CONFIRMED | DISCREPANCIES | UNVERIFIABLE`",
-	"After the verdict line, output a table with columns: #, value, deliverable says, independent source says, match? — one row per listed figure, its # (e.g. #3) in the first column. In match? write yes, no, or unverified (no figure could be obtained for it).",
-	"Use CONFIRMED only when every listed figure matches; DISCREPANCIES when any conflicts; UNVERIFIABLE when no independent figure could be obtained for any of them.",
+	"After the verdict line, output a table with columns: #, value, deliverable says, independent source says, match? — one row per listed figure, its # (e.g. #3) in the first column. In match? write yes, no, different measure, or unverified (no figure could be obtained for it).",
+	"Use CONFIRMED only when every listed figure matches; DISCREPANCIES when any conflicts or measures something else; UNVERIFIABLE when no independent figure could be obtained for any of them.",
 ].join("\n");
 
 function assemble(parentTaskLine: string, deliverableSection: string, listed: string[] = []): string {

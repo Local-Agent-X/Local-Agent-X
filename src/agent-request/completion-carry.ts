@@ -33,6 +33,11 @@ const OUTCOME: Record<PendingNotification["status"], string> = {
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 function recordLine(n: PendingNotification): string {
+  if (n.verification && !n.verification.corrected && n.verification.mismatched === 0 && n.verification.otherMeasure) {
+    const many = n.verification.otherMeasure !== 1;
+    return `- Re-check of the deliverable for "${clip(n.task, TASK_CHARS)}": ${n.verification.otherMeasure} value${many ? "s" : ""} `
+      + `could only be measured differently and ${many ? "were" : "was"} left for you to weigh.`;
+  }
   if (n.verification) {
     return `- Re-check of the deliverable for "${clip(n.task, TASK_CHARS)}": ${n.verification.mismatched} of ${n.verification.checked} values `
       + (n.verification.corrected ? "were corrected." : "did not match and were left to correct.");

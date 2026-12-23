@@ -28,7 +28,7 @@ import type { FigureCheckScope, VerificationSubmitInput } from "./verification-s
 import { figureLine, inventoryFigures, routineSampleSize, spreadPick, type Figure } from "./figure-inventory.js";
 import { figureLedger, recordCheckedFigures, type FigureResult } from "./figure-check-ledger.js";
 import { expectFigureCheckRounds, figureCheckUpdate, type FigureCoverage } from "./figure-check-note.js";
-import { isMismatchRow, verificationReport, type VerificationVerdict } from "./session-bridge-extractors.js";
+import { isMismatchRow, isOtherMeasureRow, verificationReport, type VerificationVerdict } from "./session-bridge-extractors.js";
 import { submitVerificationOp } from "./verification-submit.js";
 import { commandPrinted } from "../data-lineage/command-numbers.js";
 import { figuresCheckShareSpent } from "./figure-check-share.js";
@@ -178,7 +178,8 @@ export async function startFigureCheck(input: VerificationSubmitInput): Promise<
 }
 
 /** The figures a listed pass answered, by its table's # column: matched, not,
- *  or "unverified" (the verifier found no source for it). A figure with no row,
+ *  or "unverified" (the verifier found no source for it, or only a figure
+ *  that measures something else). A figure with no row,
  *  or a match cell that says none of these, was not answered. */
 export function settledFigures(summary: string, listed: Listed[]): Map<Listed, FigureResult> {
   const byN = new Map(listed.map((l) => [l.n, l]));
@@ -191,6 +192,9 @@ export function settledFigures(summary: string, listed: Listed[]): Map<Listed, F
     if (!l) continue;
     const verdict = (cells[cells.length - 1] ?? "").toLowerCase();
     if (isMismatchRow(line)) out.set(l, false);
+    // The verifier's figure measures something else: nothing was found for
+    // the figure as the deliverable states it.
+    else if (isOtherMeasureRow(line)) out.set(l, "unverified");
     else if (/^(?:(?:yes|y|match|matches|true)\b|[✓✔✅])/u.test(verdict)) out.set(l, true);
     else if (/^unverifi/.test(verdict)) out.set(l, "unverified");
   }

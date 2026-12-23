@@ -69,7 +69,10 @@ export interface PendingNotification {
   // corrected: `summary` holds the verifier's table and the agent is told to
   // correct the deliverable itself. Never "a task finished"; the history
   // dedup ignores it (its `task` is the parent's).
-  verification?: { mismatched: number; checked: number; corrected: boolean };
+  // `otherMeasure`: rows where the check's own figure measures something else
+  // than the sentence states. Nothing was changed for them; with no mismatch
+  // beside them the agent is asked to weigh them, not to correct.
+  verification?: { mismatched: number; checked: number; corrected: boolean; otherMeasure?: number };
   // Set when a chat this one started (session_start, session/linked-chat.ts)
   // finished its turn: `task` is that chat's title, `summary` the end of its
   // reply. The user can open it; there is no worker op to query.
@@ -239,7 +242,8 @@ export function formatNotificationsForSystemPrompt(notifications: PendingNotific
  *  comes up) or it could not be made and the agent corrects the work itself. */
 function formatVerificationRework(items: PendingNotification[]): string {
   const corrected = items.filter(n => n.verification!.corrected);
-  const toCorrect = items.filter(n => !n.verification!.corrected);
+  const toWeigh = items.filter(n => !n.verification!.corrected && n.verification!.mismatched === 0 && (n.verification!.otherMeasure ?? 0) > 0);
+  const toCorrect = items.filter(n => !n.verification!.corrected && !toWeigh.includes(n));
   const parts: string[] = [];
   if (corrected.length) {
     parts.push(harnessNotice("FIGURES IN YOUR DELIVERABLE WERE CORRECTED",
@@ -256,9 +260,19 @@ function formatVerificationRework(items: PendingNotification[]): string {
       `- Correct each mismatched value in the deliverable from the independent source in the table (edit the file; re-fetch the source if the table is not enough).\n` +
       `- Then tell the user in ONE sentence what you corrected. Never paste the table.\n` +
       `- If a value cannot be settled (sources disagree, or the source is gone), say which and ask the user which to keep.\n` +
+      `- A row marked "different measure" is not a mismatch: the check's figure counts something else than your sentence. Do not copy it in.\n` +
       `- Do not re-run the whole task, and do not submit a new op for it.\n\n` +
       toCorrect.map(n => `For: "${n.task.slice(0, 160)}${n.task.length > 160 ? "..." : ""}" — ${n.verification!.mismatched} of ${n.verification!.checked} checked values do not match.\n${n.summary}` +
         (n.surfacedViaNudge ? `\n   [ALREADY ANNOUNCED: the user was told these could not be corrected automatically and asked whether to go through them. If their message accepts, correct the deliverable now; if it declines, leave it.]` : "")).join("\n\n")));
+  }
+  if (toWeigh.length) {
+    parts.push(harnessNotice("A CHECK OF YOUR DELIVERABLE FOUND FIGURES IT COULD NOT COMPARE",
+      `An independent re-check of your last deliverable could not compare some figures like for like: its own figure measures something else than your sentence states (the rows marked "different measure" say what). Nothing in the file was changed.\n` +
+      `- Do not copy the check's number in: it counts a different thing, and your sentence would then be wrong.\n` +
+      `- For each such row decide: your sentence stands as written, or it should say what it measured, or the figure needs measuring again. Edit the file only for the last two.\n` +
+      `- If you changed the file, tell the user in ONE sentence what you changed. Never paste the table.\n` +
+      `- Do not re-run the whole task, and do not submit a new op for it.\n\n` +
+      toWeigh.map(n => `For: "${n.task.slice(0, 160)}${n.task.length > 160 ? "..." : ""}" — ${n.verification!.otherMeasure} value${n.verification!.otherMeasure === 1 ? "" : "s"} the check measured differently.\n${n.summary}`).join("\n\n")));
   }
   return parts.join("\n\n");
 }

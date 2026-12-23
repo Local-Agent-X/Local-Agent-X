@@ -45,11 +45,36 @@ export function resultUrlOfOp(opId: string, op: Pick<Op, "type" | "appUrl"> | nu
   }
 }
 
+/** A per-value row's `match?` cell, as the verifier wrote it. */
+function matchCell(row: string): string {
+  const cells = row.split("|").map((c) => c.replace(/[*_`]/g, "").trim()).filter(Boolean);
+  return (cells[cells.length - 1] ?? "").toLowerCase();
+}
+
+/**
+ * Does this row say the verifier's figure measures something else than the
+ * deliverable's sentence states (`different measure`, verification-brief.ts)?
+ * Such a figure cannot settle the sentence, so the row is neither a match nor
+ * a mismatch. Live 2026-12-22 a count of calls in source code was written into
+ * a sentence about the deployed bundle, because the only answers were yes and
+ * no. A cell that says both ("no, different measure") reads as this one: the
+ * reading that leaves the file alone.
+ */
+export function isOtherMeasureRow(row: string): boolean {
+  const last = matchCell(row);
+  return last.startsWith("different") || last.includes("different measure");
+}
+
+/** How many rows of a verdict's table say `different measure`. */
+export function otherMeasureRows(table: string): number {
+  return (table || "").split(/\r?\n/).filter((l) => l.includes("|") && isOtherMeasureRow(l)).length;
+}
+
 /** Is this per-value row's `match?` cell a NO? Tolerant of the spellings
  *  models actually emit for that column. */
 export function isMismatchRow(row: string): boolean {
-  const cells = row.split("|").map((c) => c.replace(/[*_`]/g, "").trim()).filter(Boolean);
-  const last = (cells[cells.length - 1] ?? "").toLowerCase();
+  if (isOtherMeasureRow(row)) return false;
+  const last = matchCell(row);
   return last === "no" || last.startsWith("no ") || last === "x" || last === "\u2717" || last === "\u274c";
 }
 
@@ -87,6 +112,10 @@ function toSpokenVerdict(summary: string): string {
       : "Verification finished: confirmed.";
   }
   if (verdict === "DISCREPANCIES") {
+    const other = otherMeasureRows(summary);
+    if (mismatched === 0 && other > 0) {
+      return `Verification finished: ${other} value${other === 1 ? "" : "s"} could not be compared like for like. Nothing was changed.`;
+    }
     return mismatched > 0 && checked > 0
       ? `Verification finished: discrepancies on ${mismatched} of ${noun}.`
       : "Verification finished: discrepancies found. The details are in the chat.";

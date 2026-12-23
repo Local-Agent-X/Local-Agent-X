@@ -191,3 +191,22 @@ describe("a brief for listed figures (figure-check-run.ts)", () => {
 		expect(brief).toContain("Write unverified for it at once, without searching for it.");
 	});
 });
+
+// Live 2026-12-22: with only yes and no to choose from, a count taken from a
+// repository's source was a "no" against a sentence about the deployed bundle.
+describe("a figure that measures something else has its own answer", () => {
+	const picked = buildVerificationBrief({ deliverables: ["C:/work/handoff.md"], parentTask: "write the handoff" });
+	const listed = buildVerificationBrief({ deliverables: ["C:/work/handoff.md"], parentTask: "write the handoff", figures: ["#1 — handoff.md: 18 (in: \"~18 RPCs named in the bundle\")"] });
+
+	it.each([["a check that picks its figures", picked], ["a check of listed figures", listed]])("%s is told what `no` means and what to write instead", (_name, brief) => {
+		expect(brief).toContain("`no` is for the same quantity with a different value");
+		expect(brief).toContain("write `different measure` in match? and say in the row what yours measures");
+		expect(brief).toContain("different measure");
+		expect(brief).toMatch(/DISCREPANCIES when any (?:value )?conflicts or measures something else/);
+	});
+
+	it("offers it among the answers of the match? column", () => {
+		expect(picked).toContain("In match? write yes, no, or different measure.");
+		expect(listed).toContain("In match? write yes, no, different measure, or unverified");
+	});
+});

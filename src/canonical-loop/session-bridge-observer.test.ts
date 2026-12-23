@@ -548,6 +548,69 @@ describe("session-bridge-observer — the verification tier is internal", () => 
     expect(scheduleIdleNudge).not.toHaveBeenCalled();
   });
 
+  // Live 2026-12-22: the check counted calls in a repository's source, the
+  // sentence was about the deployed bundle, and the correction wrote the
+  // source count into it. A figure that measures something else is the
+  // author's to weigh; nothing is written into the file for it.
+  const OTHER_ONLY = "VERDICT: DISCREPANCIES\n| value | deliverable says | independent source says | match? |\n|---|---|---|---|\n| a | ~18 in the bundle | 37 in the source, not the bundle | different measure |\n| b | 3 | 3 | yes |";
+  const MIXED = `${OTHER_ONLY}\n| c | 1 | 2 | no |`;
+
+  it("a verdict with nothing but `different measure` rows corrects nothing and hands the table to the agent", async () => {
+    const sessionId = "sess-obs-verify-other-measure";
+    const opId = "op_verify_deliverable_other_1";
+    verifyOp(opId, OTHER_ONLY);
+    trackOpForSession(opId, sessionId, "Verification pass: write the handoff");
+    setSessionBroadcaster(vi.fn());
+
+    recordCanonicalEvent(stateChanged(opId, "succeeded"));
+    await vi.waitFor(() => expect(pushPendingNotification).toHaveBeenCalledTimes(1));
+
+    expect(attemptDeliverableCorrection).not.toHaveBeenCalled();
+    expect(pushPendingNotification).toHaveBeenCalledWith(sessionId, expect.objectContaining({
+      opId, summary: expect.stringContaining("different measure"),
+      verification: { mismatched: 0, checked: 2, corrected: false, otherMeasure: 1 },
+    }));
+    // Not a mismatch on the reply's note either: nothing like for like was found to differ.
+    expect(figureCheckUpdate).not.toHaveBeenCalledWith(sessionId, "correcting", expect.anything(), undefined);
+    expect(figureCheckUpdate).toHaveBeenLastCalledWith(sessionId, "unchecked", 0, undefined);
+    cancelIdleNudge(sessionId);
+  });
+
+  it("beside a real mismatch, the correction is told how many rows are not its to change", async () => {
+    const sessionId = "sess-obs-verify-mixed";
+    const opId = "op_verify_deliverable_mixed_1";
+    verifyOp(opId, MIXED);
+    trackOpForSession(opId, sessionId, "Verification pass: write the handoff");
+    vi.mocked(attemptDeliverableCorrection).mockResolvedValue(true);
+    setSessionBroadcaster(vi.fn());
+
+    recordCanonicalEvent(stateChanged(opId, "succeeded"));
+    await vi.waitFor(() => expect(attemptDeliverableCorrection).toHaveBeenCalledTimes(1));
+
+    expect(attemptDeliverableCorrection).toHaveBeenCalledWith({ verificationOpId: opId, sessionId, verdictText: expect.stringContaining("| c | 1 | 2 | no |"), mismatched: 1, checked: 3, otherMeasure: 1 });
+  });
+
+  it("once that correction lands, the rows it left alone go to the agent with the table", () => {
+    const sessionId = "sess-obs-correct-then-weigh";
+    const opId = "op_correct_deliverable_weigh_1";
+    makeOp(opId, "correct_deliverable");
+    appendOpMessage({
+      opId, messageId: "corrected", turnIdx: 0, seqInTurn: 0,
+      role: "assistant", content: { text: "CORRECTED: 1 values\n- c: 1 -> 2" }, createdAt: new Date().toISOString(),
+    });
+    vi.mocked(correctionContextOf).mockReturnValue({ parentTask: "write the handoff", deliverables: ["/w/handoff.md"], table: MIXED, mismatched: 1, checked: 3, otherMeasure: 1 });
+    trackOpForSession(opId, sessionId, "Correcting figures: write the handoff");
+    setSessionBroadcaster(vi.fn());
+
+    recordCanonicalEvent(stateChanged(opId, "succeeded"));
+
+    expect(pushPendingNotification).toHaveBeenCalledWith(sessionId, expect.objectContaining({ verification: { mismatched: 1, checked: 3, corrected: true } }));
+    expect(pushPendingNotification).toHaveBeenLastCalledWith(sessionId, expect.objectContaining({
+      summary: MIXED, verification: { mismatched: 0, checked: 3, corrected: false, otherMeasure: 1 },
+    }));
+    cancelIdleNudge(sessionId);
+  });
+
   it("when no correction can be submitted, the agent is told to correct the work and the reply's note says so", async () => {
     const sessionId = "sess-obs-verify-rework";
     const opId = "op_verify_deliverable_rework_1";

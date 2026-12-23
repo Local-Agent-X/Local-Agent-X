@@ -52,6 +52,9 @@ export interface CorrectionContext {
 	table: string;
 	mismatched: number;
 	checked: number;
+	/** Rows the re-check marked `different measure`: never corrected here,
+	 *  handed to the agent once the correction has landed. Absent: none. */
+	otherMeasure?: number;
 }
 
 const CONTEXTS = new Map<string, CorrectionContext>();
@@ -107,6 +110,7 @@ export function buildCorrectionBrief(input: { deliverables: string[]; table: str
 		"2. If the table does not give enough to settle a value, re-fetch the source with web_fetch and use what it states today.",
 		"3. Change nothing else: no rewording, no new sections, no reformatting.",
 		"4. A value those tools cannot reach (inside a chart, say) is not corrected: name it in your answer instead of trying another route.",
+		"5. A row whose match column says `different measure` is not corrected and not counted: the re-check's figure measures something else than the sentence states, so writing it in would make the sentence wrong. Leave that value exactly as it is.",
 		"",
 		"Output contract:",
 		"The FIRST line of your final answer MUST be `CORRECTED: <n> values` or `COULD NOT CORRECT: <why>`.",
@@ -179,6 +183,8 @@ export async function attemptDeliverableCorrection(input: {
 	/** A run of several passes (figure-check-run.ts): every file one of them
 	 *  found a mismatch in. Absent: the pass's own files. */
 	deliverables?: string[];
+	/** Rows of the table marked `different measure`. Absent: none. */
+	otherMeasure?: number;
 }): Promise<boolean> {
 	const target = verificationTargetOf(input.verificationOpId);
 	if (!target) {
@@ -214,6 +220,7 @@ export async function attemptDeliverableCorrection(input: {
 			table: input.verdictText,
 			mismatched: input.mismatched,
 			checked: input.checked,
+			...(input.otherMeasure ? { otherMeasure: input.otherMeasure } : {}),
 		});
 		canonicalLoopEntry(op, { sessionId: input.sessionId, confirmRunning: false });
 		trackOpForSession(op.id, input.sessionId, `Correcting figures: ${target.parentOp.task.replace(/\s+/g, " ").trim().slice(0, 160)}`);

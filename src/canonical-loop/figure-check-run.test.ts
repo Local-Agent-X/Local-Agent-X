@@ -263,6 +263,14 @@ describe("reading a pass's table", () => {
     const settled = settledFigures(table, listed);
     expect([...settled].map(([l, ok]) => [l.n, ok])).toEqual([[1, true], [2, false], [3, "unverified"]]);
   });
+
+  // A figure the check could only measure differently was not found as the
+  // deliverable states it: it is no mismatch for the correction to write in.
+  it("records a `different measure` row as a figure with no source, never as a mismatch", () => {
+    const listed = [1, 2].map((n) => ({ n, path: "p", figure: { id: `f${n}`, where: "", value: "", context: "" } }));
+    const table = ["| # | value | a | b | match? |", "|---|", "| #1 | 18 | ~18 in the bundle | 37 in the source | different measure |", "| #2 | x | 1 | 2 | no (different measure) |"].join("\n");
+    expect([...settledFigures(table, listed)].map(([l, ok]) => [l.n, ok])).toEqual([[1, "unverified"], [2, "unverified"]]);
+  });
 });
 
 // A pass that fails ends its run: the next queued pass would meet the same

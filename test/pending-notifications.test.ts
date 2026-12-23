@@ -460,6 +460,26 @@ describe("formatNotificationsForSystemPrompt — the verification tier", () => {
     expect(out).not.toContain("The work IS DONE");
   });
 
+  // Live 2026-12-22: a count from a repository's source was written into a
+  // sentence about the deployed bundle. Such a figure is the author's to weigh.
+  it("figures the check could only measure differently: the agent weighs them, and is told not to copy the number in", () => {
+    const other = "VERDICT: DISCREPANCIES\n| value | deliverable says | independent source says | match? |\n| a | ~18 in the bundle | 37 in the source | different measure |";
+    const out = formatNotificationsForSystemPrompt([mkNote({ task: "write the handoff", summary: other, verification: { mismatched: 0, checked: 2, corrected: false, otherMeasure: 1 } })]);
+    expect(out).toContain("A CHECK OF YOUR DELIVERABLE FOUND FIGURES IT COULD NOT COMPARE");
+    expect(out).toContain("Do not copy the check's number in");
+    expect(out).toContain("1 value the check measured differently.");
+    expect(out).toContain("| a | ~18 in the bundle | 37 in the source | different measure |");
+    expect(out).not.toContain("YOUR DELIVERABLE HAS DISCREPANCIES");
+    expect(out).not.toContain("Correct each mismatched value");
+  });
+
+  it("a rework that also holds such a row says it is not a mismatch", () => {
+    const out = formatNotificationsForSystemPrompt([mkNote({ task: "build the sheet", summary: table, verification: { mismatched: 1, checked: 3, corrected: false, otherMeasure: 1 } })]);
+    expect(out).toContain("YOUR DELIVERABLE HAS DISCREPANCIES");
+    expect(out).toContain('A row marked "different measure" is not a mismatch');
+    expect(out).not.toContain("A CHECK OF YOUR DELIVERABLE FOUND FIGURES IT COULD NOT COMPARE");
+  });
+
   it("a correction that could not be made: the agent corrects the deliverable itself", () => {
     const out = formatNotificationsForSystemPrompt([mkNote({ task: "build the sheet", summary: table, verification: { mismatched: 1, checked: 2, corrected: false } })]);
     expect(out).toContain("YOUR DELIVERABLE HAS DISCREPANCIES");

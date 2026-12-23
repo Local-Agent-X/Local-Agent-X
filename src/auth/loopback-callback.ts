@@ -86,6 +86,11 @@ export interface LoopbackCallback<T> {
   redirectUri: Promise<string>;
   /** Settles once: the exchange's value, or why the sign-in ended. */
   result: Promise<T>;
+  /** Finish with the address the browser was sent back to, pasted by the user:
+   *  when the app runs on another machine than the browser, the redirect lands
+   *  on the browser's own machine, where nothing listens. Throws what to tell
+   *  the user; an address that is not from this sign-in leaves it waiting. */
+  paste(address: string): Promise<void>;
   /** Abandon the sign-in: stop listening and reject `result`. No-op once settled. */
   close(): void;
 }
@@ -150,6 +155,11 @@ function listenOnExactPort(server: Server, port: number, host: string): Promise<
       resolve((server.address() as { port: number }).port);
     });
   });
+}
+
+/** The query of a pasted redirect address, or null when it is not an address. */
+export function pastedRedirectParams(pasted: string): URLSearchParams | null {
+  try { return new URL(pasted.trim()).searchParams; } catch { return null; }
 }
 
 /** Start listening for the redirect. Never throws: a bind failure rejects both promises. */
@@ -230,6 +240,23 @@ export function startLoopbackCallback<T>(opts: LoopbackCallbackOptions<T>): Loop
     }
   };
 
+  const paste = async (address: string): Promise<void> => {
+    if (settled || exchanging) throw new Error("No sign-in is waiting. Press Sign in again.");
+    const params = pastedRedirectParams(address);
+    const code = params?.get("code");
+    if (!code || !stateMatches(params?.get("state") ?? null, state)) {
+      throw new Error("That address isn't from this sign-in. Copy the whole address of the page your browser ended on, or press Sign in again.");
+    }
+    exchanging = true;
+    try {
+      finish({ value: await opts.exchange(code, redirectUri) });
+    } catch (e) {
+      // The reason can hold the token endpoint's reply: logged by the caller of `result`, not shown.
+      finish(e instanceof Error ? e : new Error(String(e)));
+      throw new Error("The sign-in was not accepted. Press Sign in again.");
+    }
+  };
+
   // A request the handler cannot parse (a path `new URL` rejects, such as `//`)
   // is answered 400 and the sign-in keeps waiting; nothing escapes unhandled.
   const server = createServer((req, res) => {
@@ -265,6 +292,7 @@ export function startLoopbackCallback<T>(opts: LoopbackCallbackOptions<T>): Loop
   return {
     redirectUri: redirectUriReady,
     result,
+    paste,
     close: () => finish(new Error(`${opts.label} was cancelled`)),
   };
 }

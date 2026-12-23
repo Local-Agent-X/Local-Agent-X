@@ -327,6 +327,9 @@ async function doLogin() {
   try {
     const d = await apiPost('/api/auth/login', {});
     if (d.authUrl) window.open(d.authUrl, '_blank');
+    if (d.authUrl && agentIsOnAnotherComputer()) {
+      askForSignInAddress(document.getElementById('openai-sign-in-paste'), d.authUrl, () => { checkSettingsAuth(); checkAuth(); });
+    }
     // Poll auth status until OAuth completes in the browser tab. When
     // detected, refresh BOTH the settings UI (checkSettingsAuth) AND the
     // global sidebar indicator (checkAuth) — without the second call,

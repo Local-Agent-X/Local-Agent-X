@@ -232,7 +232,7 @@ function redirect(res: ServerResponse, location: string): void {
 export async function routeUiAgentPaths(method: string, url: URL, req: IncomingMessage, res: ServerResponse, config: LAXConfig, role: Role): Promise<boolean> {
   if (method === "GET" && url.pathname === "/api/agent-origin") {
     if (role !== "operator") { jsonResponse(res, 403, { error: "Only the operator can read the agent origin." }, req); return true; }
-    const body: { origin: string; filesLinkToken: string; appOrigin?: string | null } = { origin: agentOrigin(), filesLinkToken: deriveFilesLinkCapability(config.authToken) };
+    const body: { origin: string; filesLinkToken: string; uiPort: number; appOrigin?: string | null } = { origin: agentOrigin(), filesLinkToken: deriveFilesLinkCapability(config.authToken), uiPort: config.port };
     // ?app=<id>: that app's own origin, for the shell's frames and its
     // postMessage origin checks. Null when there is no such app.
     const app = url.searchParams.get("app");

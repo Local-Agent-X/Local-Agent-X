@@ -451,6 +451,7 @@
             <button id="btn-codex-cli-login" class="action-btn cli-connect-legacy" onclick="doCodexCliLogin()" style="display:none">Sign in via Codex CLI</button>
             <button class="action-btn" onclick="window.open('https://chatgpt.com/codex/settings/usage','_blank')" title="Open ChatGPT/Codex usage dashboard">View Usage ↗</button>
           </div>
+          <div id="openai-sign-in-paste"></div>
           <div class="field-hint cli-connect-legacy" style="margin-top:8px">The Codex CLI enables reliable app building via subprocess. A separate <code>codex login</code> uses the CLI-native <code>~/.codex/auth.json</code>, which LAX does not encrypt. LAX never overwrites an existing CLI store by default. When none exists, an app build may create a temporary plaintext mirror from your encrypted LAX sign-in and remove it afterward.</div>
         </div>
         <div class="section-card">
@@ -1907,7 +1908,7 @@
 <script src="/js/skin-season.js?v=v1"></script>
 <script src="/js/shared-desktop.js?v=v1"></script>
 <script src="/js/shared-escape.js?v=v1"></script>
-<script src="/js/shared-md.js?v=v5"></script>
+<script src="/js/shared-md.js?v=v6"></script>
 <script src="/js/shared-dom.js?v=v3"></script>
 <script src="/js/shared-api.js?v=v2"></script>
 <!-- ChatStreamStore must load before app.js's top-level boot (renderSidebar →
@@ -2061,7 +2062,7 @@
      rediscoverPendingApprovals / handleDurableApprovalReply. -->
 <script src="/js/chat-approval-rediscovery.js?v=v1"></script>
 <script src="/js/chat-ws-diag.js?v=v1"></script>
-<script src="/js/chat-ws.js?v=v12"></script>
+<script src="/js/chat-ws.js?v=v13"></script>
 <!-- The stuck-stream watchdog reads window.chatWs, so it loads AFTER the
      module that publishes it. -->
 <script src="/js/chat-ws-watchdog.js?v=v2"></script>
@@ -2100,7 +2101,8 @@
 <script src="/js/settings-channels.js?v=v1"></script>
 <script src="/js/settings-whatsapp.js?v=v2"></script>
 <script src="/js/settings-bot-channels.js?v=v3"></script>
-<script src="/js/settings-onboarding-oauth.js?v=v3"></script>
+<script src="/js/sign-in-paste.js?v=v1"></script>
+<script src="/js/settings-onboarding-oauth.js?v=v4"></script>
 <script src="/js/settings-onboarding.js?v=v2"></script>
 <script src="/js/settings-anthropic.js?v=v1"></script>
 <script src="/js/settings-xai.js?v=v3"></script>
@@ -2152,7 +2154,7 @@
 <script src="/js/settings-uploads.js?v=v1"></script>
 <script src="/js/settings-voice-engines.js?v=v1"></script>
 <script src="/js/settings-hq.js?v=v1"></script>
-<script src="/js/settings.js?v=vc7"></script>
+<script src="/js/settings.js?v=vc8"></script>
 <script src="/js/voice-picker-catalog.js?v=v3"></script>
 <!-- voice-picker split: core defines the `let` cache vars + _esc that
      the other two read from shared script scope, so it must load first. -->

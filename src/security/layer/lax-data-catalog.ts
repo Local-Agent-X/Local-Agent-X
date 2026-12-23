@@ -58,6 +58,7 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // Settings or on the Missions page, never through the agent.
   ...at("blocked", "holds your security settings: developer mode, tool approval, the shell switch", "settings.json"),
   ...at("blocked", "holds the app's runtime configuration, including its own access token", "config.json"),
+  ...at("blocked", "decides who can sign in to this Agent X from the web, and holds the key their sessions are signed with", "web-door.json"),
   ...at("blocked", "decides which tools the agent may use", "tool-policy.json"),
   ...at("blocked", "decides which websites the agent may reach and which local ports it may use", "security.json"),
   // Removing a mark would let a private chat's work reach a cloud model.

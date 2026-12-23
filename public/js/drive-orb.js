@@ -129,7 +129,7 @@ function onEvent(ev) {
 
 function connect() {
   if (!sessionId) { setStatus('Open a chat in Agent X first'); return; }
-  ws = new WebSocket(`ws://${location.host}/ws/chat`, ['lax-auth', token]);
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/chat`, ['lax-auth', token]);
   // The orb may open in a chat that has just finished a turn. That turn is not
   // the orb's to show, so the first subscribe says it is held already
   // (src/chat-ws/replay.ts); a running one is replayed either way.

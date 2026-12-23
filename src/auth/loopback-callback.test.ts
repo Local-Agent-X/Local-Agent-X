@@ -267,6 +267,25 @@ describe("startLoopbackCallback", () => {
     await expect(cb.result).resolves.toBe("tokens-for-abc");
   });
 
+  it("finishes with the address pasted from a browser on another machine, once, and stops listening", async () => {
+    const cb = start({ onInvalid: "ignore" });
+    const port = new URL(await cb.redirectUri).port;
+    for (const wrong of ["", "just-a-code", "http://localhost:1455/auth/callback?code=c", `http://localhost:1455/auth/callback?code=c&state=${"b".repeat(32)}`]) {
+      await expect(cb.paste(wrong), wrong).rejects.toThrow("isn't from this sign-in");
+    }
+    await cb.paste(` http://localhost:1455/auth/callback?code=c9&state=${STATE}\n`);
+    expect(await cb.result).toBe("tokens-for-c9");
+    await expect(cb.paste(`http://localhost:1455/x?code=c9&state=${STATE}`)).rejects.toThrow("No sign-in is waiting");
+    expect(await isListening(port)).toBe(false);
+  });
+
+  it("does not show what the token endpoint said about a pasted address", async () => {
+    const cb = start({ exchange: async () => { throw new Error("secret-reply"); } });
+    await cb.redirectUri;
+    await expect(cb.paste(`http://localhost:1455/x?code=c&state=${STATE}`)).rejects.toThrow("was not accepted");
+    await expect(cb.result).rejects.toThrow("secret-reply");
+  });
+
   it("times out, rejects, and closes the server", async () => {
     const cb = start({ timeoutMs: 50 });
     const port = new URL(await cb.redirectUri).port;

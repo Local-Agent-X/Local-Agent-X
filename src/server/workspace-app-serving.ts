@@ -11,6 +11,7 @@ import { APP_CONTENT_TYPES, workspaceAppHtmlHeaders, connectorBootstrapScript, r
 import { answerLiveReloadPoll, decideFrontendServe, proxyFrontendDevServer } from "./dev-server-proxy.js";
 import { phoneErrorPipeScript } from "./error-pipe-inject.js";
 import { ideFrameBridgeScript, uiOrigins } from "./ide-frame-bridge.js";
+import { DOOR_HEADER } from "../web-door/forward.js";
 import { appChatClientScript } from "./app-chat-inject.js";
 import type { LAXConfig } from "../types.js";
 import { selfPort } from "../security/layer/loopback-grant.js";
@@ -70,7 +71,7 @@ export function serveWorkspaceApp(
       try { warm = deps.ensureDevServerRunning(appId).status === "running"; } catch {}
       const decision = decideFrontendServe({
         warm,
-        tunneled: !!req.headers["x-lax-tunnel"],
+        tunneled: !!req.headers["x-lax-tunnel"] || !!req.headers[DOOR_HEADER],
         port: frontend.port,
         pathAndQuery: url.pathname + url.search,
       });

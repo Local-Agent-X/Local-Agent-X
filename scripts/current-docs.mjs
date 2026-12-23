@@ -28,6 +28,7 @@ export const currentDocs = [
   "docs/benchmarks/README.md",
   "docs/benchmarks/ari-security.md",
   "docs/hardware-and-no-gpu.md",
+  "docs/hosting.md",
   "docs/known-issues.md",
   "docs/learned-protocols.md",
   "docs/linux.md",

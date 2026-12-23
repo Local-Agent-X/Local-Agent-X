@@ -32,7 +32,7 @@ export function isStopCommand(text) {
 }
 
 function openSocket(token, sessionId) {
-  const ws = new WebSocket(`ws://${location.host}/ws/voice?token=${encodeURIComponent(token)}`);
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/voice?token=${encodeURIComponent(token)}`);
   ws.binaryType = 'arraybuffer';
   return new Promise((resolve, reject) => {
     ws.onopen = () => {

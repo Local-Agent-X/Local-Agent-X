@@ -143,7 +143,7 @@ function connectChatWs() {
   // It still opens, still subscribes, and from then on every frame the session
   // broadcasts is delivered to this page twice.
   if (chatWs && (chatWs.readyState === WebSocket.OPEN || chatWs.readyState === WebSocket.CONNECTING)) return;
-  const wsUrl = `ws://${location.host}/ws/chat`;
+  const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/chat`;
   // Every handler below is bound to THIS socket and checks that it is still
   // the current one. A retired socket that keeps firing must change nothing.
   const ws = new WebSocket(wsUrl, ['lax-auth', AUTH_TOKEN]);

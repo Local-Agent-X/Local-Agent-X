@@ -258,6 +258,8 @@ export async function startSecurityKernel(deps: { config: LAXConfig; dataDir: st
  */
 export async function startCallerListeners(deps: AgentOriginDeps): Promise<void> {
   await (await import("./agent-origin.js")).startAgentOrigin(deps);
+  // The way in from the web, on a server set up to have one (web-door/door.ts).
+  await (await import("../web-door/door.js")).startWebDoor({ uiPort: deps.config.port, interfaceKey: () => deps.config.authToken });
   const refusePorts = [deps.config.port, ...agentOriginPorts().map(Number)];
   const { inboxServeAppRequest, inboxServeAppRequestAnswered } = await import("../inbox/producers.js");
   (await import("../mcp-serve/app-requests.js")).localAppRequests().tellOwnerBy({ asked: inboxServeAppRequest, settled: inboxServeAppRequestAnswered });

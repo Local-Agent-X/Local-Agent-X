@@ -142,6 +142,7 @@ const LOOPBACK: readonly Registered[] = [
   { file: "src/broker-transport/http-tunnel-bridge.ts", uses: ["outbound"], why: "the phone's REST calls, relayed to this server's own loopback API under the device-path allowlist" },
   { file: "src/mcp-bridge.ts", uses: ["outbound"], why: "the MCP bridge calls this server's own API" },
   { file: "src/hooks/hook-engine.ts", uses: ["outbound"], why: "HTTP hooks: refuses any non-localhost URL by code" },
+  { file: "src/web-door/forward.ts", uses: ["outbound"], why: "carries a signed-in visitor's request to this server's own loopback listener" },
   { file: "src/server/dev-server-proxy.ts", uses: ["outbound"], why: "proxies an app's URL to its frontend dev server on loopback" },
   { file: "src/screen-stream/ffmpeg-capture.ts", uses: ["outbound"], why: "a UDP socket bound to 127.0.0.1 that receives ffmpeg's RTP; it sends nothing, but a datagram socket can, so the scan counts it" },
   { file: "src/browser/container-bridge-transport.ts", uses: ["outbound"], why: "the container's local-socket relay to the host browser bridge" },
@@ -157,6 +158,7 @@ const LOOPBACK: readonly Registered[] = [
 /** Inbound only: listeners, local IPC servers and port probes. */
 const SERVERS: readonly Registered[] = [
   { file: "src/server/lifecycle.ts", uses: ["server"], why: "inbound server: the UI origin's HTTP server" },
+  { file: "src/web-door/door.ts", uses: ["server"], why: "inbound server: the web door's loopback listener, behind the HTTPS server of an Agent X that runs on a server; asks for a name and password" },
   { file: "src/server/agent-origin.ts", uses: ["server"], why: "inbound server: the agent origin's loopback listener for workspace apps and files" },
   { file: "src/server/app-origins.ts", uses: ["server"], why: "inbound server: one loopback listener per app, so each app is its own browser origin" },
   { file: "src/mcp-serve/listener.ts", uses: ["server"], why: "inbound server: this machine's agent as an MCP server, off by default, answering approved peers' tokens on /mcp only" },

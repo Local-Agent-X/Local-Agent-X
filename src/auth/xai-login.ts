@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { createLogger } from "../logger.js";
 import { generatePkce } from "./pkce.js";
-import { startLoopbackCallback, type CallbackResponse, type InvalidCallback } from "./loopback-callback.js";
+import { pastedRedirectParams, startLoopbackCallback, stateMatches, type CallbackResponse, type InvalidCallback } from "./loopback-callback.js";
 import { escapeHtml } from "../app-renderer/sanitize.js";
 import {
   CLIENT_ID,
@@ -128,8 +128,12 @@ export async function exchangeXaiCodeManually(code: string): Promise<void> {
     pendingXaiLogin = null;
     throw new Error("Login session expired — click Sign In with xAI again.");
   }
+  // From another computer than this one, the browser ends on an address that
+  // holds the code rather than on xAI's page that shows it.
+  const params = pastedRedirectParams(trimmed);
+  if (params && !stateMatches(params.get("state"), pending.state)) throw new Error("That address isn't from this sign-in. Click Sign In with xAI again.");
   const tokens = await performXaiTokenExchange({
-    code: trimmed,
+    code: params ? params.get("code") ?? "" : trimmed,
     endpoints: pending.endpoints,
     redirectUri: pending.redirectUri,
     verifier: pending.verifier,

@@ -19,6 +19,7 @@ import { workspacePath } from "../config.js";
 import { phoneErrorPipeScript } from "./error-pipe-inject.js";
 import { ideFrameBridgeScript, uiOrigins } from "./ide-frame-bridge.js";
 import { appChatClientScript } from "./app-chat-inject.js";
+import { DOOR_HEADER } from "../web-door/forward.js";
 import { agentAppFramingCsp, connectorBootstrapScript } from "./app-serving-policy.js";
 
 const logger = createLogger("server.dev-server-proxy");
@@ -211,6 +212,9 @@ export function proxyFrontendDevServer(
   // Phone requests are marked by the broker tunnel; only those get the live-
   // reload poller (the phone can't use Vite's HMR ws). Desktop keeps native HMR.
   const tunneled = !!req.headers["x-lax-tunnel"];
+  // Through the web door the dev server's own address and HMR socket are out of
+  // reach too; the page keeps the desktop's tools and polls for changes.
+  const viaDoor = !!req.headers[DOOR_HEADER];
 
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(req.headers)) {
@@ -253,7 +257,8 @@ export function proxyFrontendDevServer(
             // origin, so it gets the frame bridge for the picker and error capture.
             const instrumentation = tunneled
               ? liveReloadScript(appId) + (opts.publicDir ? phoneErrorPipeScript(opts.publicDir, appId) : "")
-              : (opts.publicDir && opts.uiPort ? ideFrameBridgeScript(opts.publicDir, opts.uiPort) : "")
+              : (viaDoor ? liveReloadScript(appId) : "")
+                + (opts.publicDir && opts.uiPort ? ideFrameBridgeScript(opts.publicDir, opts.uiPort) : "")
                 + (opts.publicDir && opts.operatorToken ? appChatClientScript(opts.publicDir, opts.operatorToken, appId) : "");
             const inject = connectorBootstrapScript(connectorToken) + instrumentation;
             const html = injectHead(Buffer.concat(chunks).toString("utf-8"), inject);

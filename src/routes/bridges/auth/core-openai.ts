@@ -1,5 +1,5 @@
 import type { RouteHandler } from "../../../server-context.js";
-import { jsonResponse, safeErrorMessage } from "../../../server-utils.js";
+import { jsonResponse, safeErrorMessage, safeParseBody } from "../../../server-utils.js";
 import { createLogger } from "../../../logger.js";
 import { execSync as _execSync } from "node:child_process";
 import { npmAugmentedEnv, resetNpmAugmentedEnvCache } from "../../../anthropic-client/cli-path.js";
@@ -29,6 +29,17 @@ export const handleCoreAuthRoutes: RouteHandler = async (method, url, req, res, 
       }).catch((e) => logger.warn("OAuth login failed:", e.message));
       json(200, { ok: true, authUrl });
     } catch (e) { json(500, { error: safeErrorMessage(e) }); }
+    return true;
+  }
+  // The browser is on another machine than this server: the user pastes the
+  // address it ended on. The sign-in's own completion (above) does the rest.
+  if (method === "POST" && url.pathname === "/api/auth/login/paste") {
+    try {
+      const body = await safeParseBody(req);
+      const { pasteOAuthRedirect } = await import("../../../auth/index.js");
+      await pasteOAuthRedirect(typeof body?.address === "string" ? body.address : "");
+      json(200, { ok: true });
+    } catch (e) { json(400, { error: safeErrorMessage(e) }); }
     return true;
   }
   if (method === "POST" && url.pathname === "/api/auth/logout") {

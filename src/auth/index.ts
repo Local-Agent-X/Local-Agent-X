@@ -241,6 +241,12 @@ export function initiateOAuthLogin(): { authUrl: string; promise: Promise<OAuthT
   return { authUrl: authUrl.toString(), promise: activeCallback.result };
 }
 
+/** Finish the waiting sign-in with the address the browser ended on. */
+export async function pasteOAuthRedirect(address: string): Promise<void> {
+  if (!activeCallback) throw new Error("No sign-in is waiting. Press Sign in first.");
+  await activeCallback.paste(address);
+}
+
 /**
  * Legacy blocking login (for CLI --login flag).
  */

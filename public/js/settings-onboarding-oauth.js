@@ -126,6 +126,12 @@ async function onboardOAuth(type) {
         link.style.color = 'var(--accent)'; link.style.fontWeight = '600';
         status.appendChild(note); status.appendChild(link);
       }
+      if (type === 'openai' && agentIsOnAnotherComputer()) {
+        askForSignInAddress(status, res.authUrl, () => {
+          if (_onboardStep === 2) renderOnboardConnected('openai');
+          if (typeof checkAuth === 'function') checkAuth();
+        });
+      }
       // Watch for completion and flip the step to the signed-in state.
       startOnboardAuthPoll(type);
     } else if (res.error) {

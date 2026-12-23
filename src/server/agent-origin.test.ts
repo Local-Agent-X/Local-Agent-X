@@ -188,7 +188,7 @@ describe("the UI origin refuses agent paths", () => {
     const res = await ui("/api/agent-origin");
     expect(res.status).toBe(200);
     const body = await res.json() as { origin: string; filesLinkToken: string };
-    expect(body).toEqual({ origin: agentOrigin(), filesLinkToken: deriveFilesLinkCapability(OP_TOKEN) });
+    expect(body).toEqual({ origin: agentOrigin(), filesLinkToken: deriveFilesLinkCapability(OP_TOKEN), uiPort: UI_PORT });
     expect(body.filesLinkToken).not.toBe(OP_TOKEN);
     expect((await ui("/api/agent-origin", { headers: { "x-test-role": "agent" } })).status).toBe(403);
   });

@@ -42,7 +42,7 @@ let bobId = "";
 let tools: ToolDefinition[];
 
 const spawn = (agent: string, task: string, sessionId = MAIN_CHAT) =>
-  tools.find((t) => t.name === "agent_spawn")!.execute({ agent, task, _sessionId: sessionId });
+  tools.find((t) => t.name === "agent_spawn")!.execute({ agent, task, when_done: "wake_me", _sessionId: sessionId });
 
 beforeEach(() => {
   vi.spyOn(MCPManager.getInstance(), "listServers").mockReturnValue([]);

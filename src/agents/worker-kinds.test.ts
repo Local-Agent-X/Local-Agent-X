@@ -22,7 +22,7 @@ async function until(check: () => boolean): Promise<void> {
 }
 
 const spawn = (args: Record<string, unknown>) =>
-  createAgentTools().find((t) => t.name === "agent_spawn")!.execute(args, new AbortController().signal);
+  createAgentTools().find((t) => t.name === "agent_spawn")!.execute({ when_done: "wake_me", ...args }, new AbortController().signal);
 
 describe("a worker kind", () => {
   it("runs as its kit and its own brief, under its kind's name; a kind with reach can search for it", () => {

@@ -14,9 +14,9 @@ export interface FieldAgent extends AgencyAgent {
    *  the Agents panel nests the card under it, from the live agent-spawn frame
    *  or, after a page load, from the workers snapshot. */
   parentAgentId?: string;
-  /** The parent session's agent started this run itself (agent_spawn) and acts
-   *  on its report: the chat is woken when it ends, however it ended
-   *  (handler-completion.ts). */
+  /** The parent session's agent started this run itself and said it will act
+   *  on its report (agent_spawn, `when_done: wake_me`): the chat is woken when
+   *  it ends, however it ended (handler-completion.ts). */
   reportsToSpawner?: boolean;
   /** Borrowed/synthetic runtime session id this run's tools record taint under
    *  (the `opts.sessionId` passed to invokeDefinition — e.g. `agent-op-<id>` for

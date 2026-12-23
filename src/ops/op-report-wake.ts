@@ -18,17 +18,19 @@
  * 2.8M-token chat to say "the build finished". So the chat is woken only when
  * there is something for its agent to do: an op that failed or stopped early
  * (the agent says what went wrong, which a canned line cannot), open steps
- * of the user's request to carry on with, or a report its agent asked for
- * itself (a worker it spawned, an agent it asked). An op that finished with
- * nothing left to do is told by the idle nudge's notice at once, with no model
- * call; its result stays queued, so the agent has it on the user's next message.
+ * of the user's request to carry on with, or a report its agent said it will
+ * act on (a worker it spawned with `when_done: wake_me`, an agent it asked and
+ * waited for). An op that finished with nothing left to do is told by the idle
+ * nudge's notice at once, with no model call; its result stays queued, so the
+ * agent has it on the user's next message.
  *
- * Work the agent asked for is never "nothing left to do": the agent started it
- * to act on what comes back, and the idle notice does not cover it (a worker's
- * report is not announced there). With only the first two reasons, a chat that
- * kept no plan sent a reviewer to read its change, said it would fix what the
- * review found, and sat idle with the findings until the user wrote "go on"
- * (two replays of three, 2026-12-23).
+ * A report the agent said it will act on is never "nothing left to do". With
+ * only the first two reasons, a chat that kept no plan sent a reviewer to read
+ * its change, said it would fix what the review found, and sat idle with the
+ * findings until the user wrote "go on" (two replays of three, 2026-12-23).
+ * Whether it will act is the agent's to say, in the call that starts the
+ * worker (agents/spawn-when-done.ts): a worker whose report is the answer for
+ * the user wakes nobody, since the user has the report in the chat already.
  */
 import { isUserChat, sendAppMessageWhenIdle } from "../chat-ws/app-message.js";
 import { hasPendingNotification } from "./pending-notifications.js";
@@ -47,8 +49,9 @@ interface Ended {
   opId: string;
   task: string;
   status: ReportedStatus;
-  /** The chat's agent started this work with its own tool call and acts on
-   *  its report (agent_spawn, an ask of another agent). */
+  /** The chat's agent started this work with its own tool call and said it
+   *  will act on its report (agent_spawn `when_done: wake_me`, an ask of
+   *  another agent). */
   askedByAgent?: boolean;
 }
 

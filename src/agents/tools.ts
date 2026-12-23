@@ -26,6 +26,7 @@ import { allowedToolMatcher, resolveToolsForRequest } from "../tools/tool-search
 import { unifiedRegistry } from "../tools/registry.js";
 import { taskNeedsArtifactEdit, canEditArtifacts, spawnMismatchMessage } from "./spawn-guard.js";
 import { effortFromArg, modelPinFromArg } from "./spawn-model.js";
+import { WHEN_DONE_PARAMETER, whenDoneFromArg, whenDoneLine } from "./spawn-when-done.js";
 import { REASONING_EFFORTS } from "../providers/reasoning-effort.js";
 import { WHEN_TO_REVIEW, WORKER_KINDS, invokeWorkerKind, isWorkerKind, workerKindDefinition, workerKindRefusal } from "./worker-kinds.js";
 import { Handler } from "../agency/handler.js";
@@ -76,8 +77,10 @@ function parseScope(args: Record<string, unknown>): InvokeScope | undefined {
  *  an agent instead. */
 const AGENT_SPAWN_DESCRIPTION =
   "Start a worker on a task. It runs in the background and reports back when done: a report reaches a " +
-  "chat that is still working with its next tool results, and when every worker this chat started has " +
-  "finished, the chat is woken with the reports it has not read. " +
+  "chat that is still working with its next tool results. For one that finishes after your turn has ended, " +
+  "`when_done` decides: `wake_me` when you will act on its report (fix what it found, fit its part in, go on " +
+  "with the request), and once every worker this chat started has finished the chat is woken with the reports " +
+  "it has not read; `tell_user` when its report is the answer, which the user sees with no further call to you. " +
   "For a job, pass `kind`: research (finds things out on the web and in files, with sources), code " +
   "(changes a project in its own copy and tests it; needs work_dir), review (checks a change for what its " +
   "tests miss; changes nothing), read-only (reads files to answer). The harness decides what each kind holds. " +
@@ -174,8 +177,9 @@ export function createAgentTools(): ToolDefinition[] {
             type: "string", enum: [...REASONING_EFFORTS],
             description: "How hard this run thinks. Leave it off: the run thinks at this chat's level. Set it only when the user asked for another level on this task.",
           },
+          when_done: WHEN_DONE_PARAMETER,
         },
-        required: ["task"],
+        required: ["task", "when_done"],
       },
       async execute(args) {
         try {
@@ -192,6 +196,8 @@ export function createAgentTools(): ToolDefinition[] {
           if (picked && "error" in picked) return err(picked.error);
           const level = effortFromArg(args.effort);
           if (level && "error" in level) return err(level.error);
+          const after = whenDoneFromArg(args.when_done);
+          if ("error" in after) return err(after.error);
           // Router-correctness guard: a task that needs an existing artifact
           // edited must go to a worker that can locate + edit one in the run
           // this spawn creates — a delegated run (server/handler-events.ts),
@@ -208,7 +214,7 @@ export function createAgentTools(): ToolDefinition[] {
           }
           const opts: InvokeOpts = {
             parentSessionId: sessionFromArgs,
-            reportsToSpawner: true,
+            reportsToSpawner: after.whenDone === "wake_me",
             scope,
             nameOverride: args.name_override ? String(args.name_override) : undefined,
             workDir: typeof args.work_dir === "string" && args.work_dir.trim() ? args.work_dir : undefined,
@@ -247,7 +253,8 @@ export function createAgentTools(): ToolDefinition[] {
             `Name: ${status.name}\n` +
             `Role: ${ref.definition.role} (id: ${ref.definition.id})\n` +
             `Task: ${status.currentTask}\n` +
-            `Status: ${status.status}`,
+            `Status: ${status.status}\n` +
+            whenDoneLine(after.whenDone),
           );
         } catch (e) {
           if (e instanceof AgentNotFoundError) return err(e.message);

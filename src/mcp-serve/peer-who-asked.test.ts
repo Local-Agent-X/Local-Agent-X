@@ -371,7 +371,7 @@ describe("work a peer's turn handed off", () => {
       made.push(agent.id);
       startedBy(peerStarter(peer));
       const spawn = createAgentTools().find((t) => t.name === "agent_spawn")!;
-      const result = await spawn.execute({ agent: agent.id, task: "Which invoices are due?", _sessionId: session });
+      const result = await spawn.execute({ agent: agent.id, task: "Which invoices are due?", when_done: "wake_me", _sessionId: session });
       expect(result.isError, String(result.content)).toBeFalsy();
       expect(started).toHaveLength(1);
       expect(started[0].delegation?.startedBy).toEqual({ who: "other", by, peerId: peer.id });

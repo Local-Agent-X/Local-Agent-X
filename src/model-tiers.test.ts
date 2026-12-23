@@ -204,9 +204,18 @@ describe("shrinkToolsForTier — medium manifest size", () => {
     // the next needs. Each description is kept whole by the compaction and
     // none carries an enum; ~40 tokens a parameter. The ceiling moved
     // 12,150 → 12,400.
+    //
+    // Re-measured 2026-12-23: 12,434. agent_spawn gained the required
+    // `when_done` (agents/spawn-when-done.ts): the agent says, in the call that
+    // starts a worker, whether it will act on the report, and its chat is
+    // woken for a clean finish only then. This tier is the one that sat idle
+    // with a review's findings, so it gets the two values with what each
+    // means, in a description written to fit under the compaction's cut
+    // (113 characters) instead of being reduced to its first sentence.
+    // ~58 tokens. The ceiling moved 12,400 → 12,450.
     expect(before).toBeGreaterThan(12_000);
     expect(after).toBeLessThanOrEqual(before / 2);
-    expect(after).toBeLessThanOrEqual(12_400);
+    expect(after).toBeLessThanOrEqual(12_450);
   });
 
   it("shortens parameter descriptions past the cap and leaves shorter ones verbatim", () => {

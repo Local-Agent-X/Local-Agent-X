@@ -13,6 +13,7 @@ import ts from "typescript";
 import { BROWSER_TOOL_PARAMETERS } from "./browser-tools/description.js";
 import { FLIPPABLE_SETTINGS } from "../settings-schema.js";
 import { createCoreProtocolTools } from "../protocols/index.js";
+import { WHEN_DONE } from "../agents/spawn-when-done.js";
 
 export interface ToolNameCollection {
   /** Repo-relative POSIX path. */
@@ -41,6 +42,8 @@ export function knownNonToolIdentifiers(): Set<string> {
     "save_preference", // `protocol` tool action
     "node_modules",
     "run_id", // what agent_spawn returns
+    "when_done", // agent_spawn's argument, and its two values
+    ...WHEN_DONE,
   ]);
 }
 

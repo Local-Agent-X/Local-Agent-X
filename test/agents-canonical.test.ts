@@ -252,7 +252,7 @@ describe("createAgentTools — three primitives for delegating agents", () => {
   it("agent_spawn rejects unknown agents with AgentNotFoundError text", async () => {
     const tool = createAgentTools().find((t) => t.name === "agent_spawn");
     expect(tool).toBeDefined();
-    const res = await tool!.execute({ agent: "does-not-exist", task: "x" }, new AbortController().signal);
+    const res = await tool!.execute({ agent: "does-not-exist", task: "x", when_done: "wake_me" }, new AbortController().signal);
     expect(res.isError).toBe(true);
     expect(res.content).toContain("does-not-exist");
   });

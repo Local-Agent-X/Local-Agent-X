@@ -29,9 +29,10 @@ export function chatHasOtherWorkersRunning(agents: Iterable<FieldAgent>, finishe
  * asked what was happening (2026-12-11). `othersRunning` holds the wake back
  * while a sibling is still going, so the chat reviews them together.
  *
- * A run the chat's own agent started (`reportsToSpawner`) is named to the wake
- * as asked for by the agent, so it wakes the chat when it finished cleanly too:
- * its report is what the agent was waiting on (ops/op-report-wake.ts). */
+ * A run the chat's own agent started and said it will act on
+ * (`reportsToSpawner`) is named to the wake as asked for by the agent, so it
+ * wakes the chat when it finished cleanly too: its report is what the agent
+ * was waiting on (ops/op-report-wake.ts). */
 /** A finished worker as its chat's wake names it: its task's first line. */
 const WAKE_TASK_CHARS = 200;
 export function wakeTaskOf(agent: Pick<FieldAgent, "name" | "currentTask">): string {

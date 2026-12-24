@@ -26,6 +26,10 @@ vi.mock("./completion-queue.js", () => ({ enqueueCompletion: vi.fn() }));
 import { Handler } from "./handler.js";
 import { chatHasOtherWorkersRunning } from "./handler-completion.js";
 import type { FieldAgent } from "./handler-types.js";
+import { checkEgressTaint, clearSessionTaint, recordSensitiveRead } from "../data-lineage/index.js";
+import { clearExternalIngestion, hasExternalIngestion, recordExternalIngestion } from "../data-lineage/external.js";
+import { clearTaskArtifacts, isTaskArtifact, recordTaskArtifact } from "../data-lineage/task-artifacts.js";
+import { _resetCommandNumbersForTests, commandPrinted, recordCommandNumbers } from "../data-lineage/command-numbers.js";
 
 const CHAT = "chat-team";
 const settle = () => new Promise((r) => setTimeout(r, 0)).then(() => new Promise((r) => setTimeout(r, 0)));
@@ -142,5 +146,57 @@ describe("the chat hears which job a finished worker was doing", () => {
     const id = spawn("");
     await finish(id);
     expect(told).toEqual([{ via: "wake", sessionId: CHAT, opId: `agent-${id}`, status: "completed", task: "Code worker" }]);
+  });
+});
+
+// The worker's answer lands in the chat, so what the app knows about the
+// worker's session has to land there with it.
+describe("the chat holds what a finished worker's session held", () => {
+  let id: string;
+  let worker: string;
+  const finish = () => Handler.getInstance().finalizeExternalRun(id, { result: "done", success: true });
+  const forget = () => {
+    for (const s of [CHAT, worker]) { clearSessionTaint(s); clearExternalIngestion(s); clearTaskArtifacts(s); }
+    _resetCommandNumbersForTests();
+  };
+
+  beforeEach(() => {
+    id = Handler.getInstance().attachExternalRun({ name: "Code worker", role: "coder", task: "measure it", parentSessionId: CHAT }).agentId;
+    worker = `agent-${id}`;
+    forget();
+  });
+  // The wake is sent after the finish returns: let it land in this case's records.
+  afterEach(async () => { await settle(); forget(); });
+
+  it("the numbers its commands printed, so the figures check knows they were computed", () => {
+    recordCommandNumbers(worker, "Tests  48,213 passed\nmean latency 37.9164 ms");
+    expect(commandPrinted(CHAT, "48,213")).toBe(false);
+    expect(commandPrinted(CHAT, "37.92 ms")).toBe(false);
+    finish();
+    expect(commandPrinted(CHAT, "48,213")).toBe(true);
+    expect(commandPrinted(CHAT, "37.92 ms")).toBe(true);
+    expect(commandPrinted(CHAT, "48,214")).toBe(false);
+  });
+
+  it("the mark that it read outside content", () => {
+    recordExternalIngestion(worker);
+    expect(hasExternalIngestion(CHAT)).toBe(false);
+    finish();
+    expect(hasExternalIngestion(CHAT)).toBe(true);
+  });
+
+  it("the files it created", () => {
+    recordTaskArtifact(worker, "worker-made-report.md");
+    expect(isTaskArtifact(CHAT, "worker-made-report.md")).toBe(false);
+    finish();
+    expect(isTaskArtifact(CHAT, "worker-made-report.md")).toBe(true);
+    expect(isTaskArtifact(CHAT, "never-made-report.md")).toBe(false);
+  });
+
+  it("the taint of a sensitive file it read", () => {
+    recordSensitiveRead(worker, "sensitive_file", "/home/u/.ssh/id_rsa", "ssh private key bytes here");
+    expect(checkEgressTaint(CHAT).blocked).toBe(false);
+    finish();
+    expect(checkEgressTaint(CHAT).blocked).toBe(true);
   });
 });

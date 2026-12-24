@@ -25,7 +25,7 @@ const logger = createLogger("auth-xai");
 
 const ISSUER = "https://auth.x.ai";
 const DISCOVERY_URL = `${ISSUER}/.well-known/openid-configuration`;
-export const CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828";
+export const XAI_CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828";
 export const SCOPE = "openid profile email offline_access grok-cli:access api:access";
 // Refresh well before the ~6h xAI access token actually expires. A tight window
 // is fine for interactive chat but leaves gaps for long-idle callers (cron,
@@ -142,7 +142,7 @@ export async function refreshXaiTokens(tokens: XaiTokens): Promise<XaiTokens> {
       },
       body: new URLSearchParams({
         grant_type: "refresh_token",
-        client_id: CLIENT_ID,
+        client_id: XAI_CLIENT_ID,
         refresh_token: tokens.refreshToken!,
       }),
       signal: AbortSignal.timeout(15_000),

@@ -26,7 +26,7 @@ import { opEditedSourcePaths } from "../middlewares/verify-gate.js";
 import { opRequestText, appliedRedirectTexts } from "../store.js";
 import { getSessionForOp } from "../../ops/session-bridge.js";
 import { resolveAgentPath } from "../../workspace/paths.js";
-import { auditDoneClaim, AUDIT_EVIDENCE_LIMIT } from "../../classifiers/done-claim-audit.js";
+import { auditDoneClaim, DONE_CLAIM_EVIDENCE_LIMIT } from "../../classifiers/done-claim-audit.js";
 import { collectDiffEvidence } from "./diff-evidence.js";
 import { locateNamedPath, pathsNamedIn, rootsNamedIn, sessionFolders } from "./request-named-paths.js";
 import { createLogger } from "../../logger.js";
@@ -60,7 +60,7 @@ export function _resetSpecAuditState(): void {
  * here unmodified.
  */
 async function defaultCollectEvidence(absPaths: string[], signal?: AbortSignal): Promise<string> {
-  return collectDiffEvidence(absPaths, AUDIT_EVIDENCE_LIMIT, signal);
+  return collectDiffEvidence(absPaths, DONE_CLAIM_EVIDENCE_LIMIT, signal);
 }
 
 /**

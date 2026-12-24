@@ -4,7 +4,6 @@
 _internals src x4
 AcquireOptions src x2
 AnthropicTransport src x2
-AUDIT_EVIDENCE_LIMIT src x2
 AuditEntry src x2
 BridgeReply src x2
 broadcastToSession src x2

@@ -47,7 +47,7 @@ HARD RULES:
 /** Chars of request/evidence forwarded to the auditor — head-truncated by the
  *  caller; these are the hard ceilings the prompt budget is sized for. */
 export const AUDIT_REQUEST_LIMIT = 6_000;
-export const AUDIT_EVIDENCE_LIMIT = 14_000;
+export const DONE_CLAIM_EVIDENCE_LIMIT = 14_000;
 
 const MAX_FINDINGS = 5;
 
@@ -80,7 +80,7 @@ export async function auditDoneClaim(input: {
   _llm?: ClassifySchemaOptions<unknown>["_llm"];
 }): Promise<string[] | null> {
   const request = input.userRequest.trim().slice(0, AUDIT_REQUEST_LIMIT);
-  const evidence = input.evidence.trim().slice(0, AUDIT_EVIDENCE_LIMIT);
+  const evidence = input.evidence.trim().slice(0, DONE_CLAIM_EVIDENCE_LIMIT);
   if (request.length < 12 || evidence.length === 0) return null;
 
   const reply = await classifySchema({

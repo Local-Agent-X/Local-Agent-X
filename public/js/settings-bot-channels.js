@@ -57,7 +57,8 @@ const BOT_CHANNELS = [
     ownerHint: 'Or set your Slack member ID manually (your profile → ⋮ → Copy member ID)',
     ownerPlaceholder: 'e.g. U012ABCDEF',
     steps: [
-      'Open <strong>api.slack.com/apps</strong> → <strong>Create New App</strong> → <strong>From scratch</strong>.',
+      'Open <strong>api.slack.com/apps</strong> → <strong>Create New App</strong> → <strong>Pick features</strong> → <strong>Continue</strong>.',
+      'Enter an <strong>App Name</strong>, pick your workspace, click <strong>Continue</strong> until the review page, then click <strong>Create</strong> (<strong>Create Anyway</strong> if it warns about missing scopes).',
       'Turn on <strong>Socket Mode</strong> and create an app-level token with <strong>connections:write</strong>; paste it above.',
       'Under <strong>OAuth &amp; Permissions</strong>, add the bot scopes <strong>chat:write, im:history, im:read, im:write, files:read, files:write</strong>, install the app, and paste the <strong>Bot User OAuth Token</strong>.',
       'Under <strong>Event Subscriptions</strong>, turn events on and subscribe to the bot event <strong>message.im</strong>.',

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2647 non-test source files · 49 oversized · 316 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2647 non-test source files · 49 oversized · 315 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -481,7 +481,7 @@ job. Comments are free: never cut them to fit.
 - `src/keychain.ts#getOrCreateMasterKey` — 80+ own code lines (cap 100)
 - `src/memory/cognitive/proactive/suggestions.ts#analyzeContext` — 80+ own code lines (cap 100)
 - `src/memory/context.ts#buildContextBlockParts` — 80+ own code lines (cap 100)
-- `src/memory/date-parser.ts#parseDateRange` — 80+ own code lines (cap 100)
+- `src/memory/date-parser.ts#findPeriod` — 80+ own code lines (cap 100)
 - `src/memory/index-facts.ts#retainSmart` — 80+ own code lines (cap 100)
 - `src/memory/index-search/search.ts#searchInIndex` — 80+ own code lines (cap 100)
 - `src/memory/tools/forget.ts#memory_forget.execute` — 80+ own code lines (cap 100)
@@ -612,7 +612,6 @@ job. Comments are free: never cut them to fit.
 - `src/mcp-bridge.ts#handleRequest` — 60+ own code lines (cap 100)
 - `src/mcp-client/integrity.ts#verifyOrTrust` — 60+ own code lines (cap 100)
 - `src/memory/end-of-turn-write.ts#runEndOfTurnMemoryWrite` — 60+ own code lines (cap 100)
-- `src/memory/index-search/post-process.ts#postProcess` — 60+ own code lines (cap 100)
 - `src/memory/index-search/vector-search-worker.ts#scanChunks` — 60+ own code lines (cap 100)
 - `src/memory/index-sync.ts#syncIndex` — 60+ own code lines (cap 100)
 - `src/memory/tools/facts.ts#update_fact.execute` — 60+ own code lines (cap 100)

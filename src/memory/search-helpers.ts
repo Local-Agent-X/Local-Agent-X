@@ -221,39 +221,3 @@ export function applyTemporalDecay(
     return { ...r, score: r.score * multiplier };
   });
 }
-
-// ── Temporal query boost ──
-
-/** Extract date references from a query and boost chunks whose metadata.date matches. */
-export function applyTemporalQueryBoost(results: MemorySearchResult[], query: string): MemorySearchResult[] {
-  const months: Record<string, string> = {
-    january: "01", february: "02", march: "03", april: "04", may: "05", june: "06",
-    july: "07", august: "08", september: "09", october: "10", november: "11", december: "12",
-  };
-  const queryLower = query.toLowerCase();
-  const targetDates: string[] = [];
-
-  for (const [name, num] of Object.entries(months)) {
-    const yearMatch = queryLower.match(new RegExp(name + "\\s+(\\d{4})"));
-    if (yearMatch) targetDates.push(`${yearMatch[1]}-${num}`);
-    else if (queryLower.includes(name)) targetDates.push(`-${num}-`);
-  }
-  const isoMatch = queryLower.match(/(\d{4}-\d{2}-\d{2})/g);
-  if (isoMatch) targetDates.push(...isoMatch);
-
-  if (targetDates.length === 0) return results;
-
-  const TEMPORAL_BOOST = 0.15;
-  for (const r of results) {
-    const chunkDate = r.metadata?.date || "";
-    if (!chunkDate) continue;
-    for (const target of targetDates) {
-      if (chunkDate.includes(target)) {
-        r.score = Math.min(1, r.score + TEMPORAL_BOOST);
-        break;
-      }
-    }
-  }
-  results.sort((a, b) => b.score - a.score);
-  return results;
-}

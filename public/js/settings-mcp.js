@@ -81,6 +81,26 @@ function mcpRemoteAuthText(s) {
   return headers.length ? `Sign-in: sends the ${esc(headers.join(', '))} header` : 'Sign-in: none';
 }
 
+/** Why a request failed, as text. A body that is not JSON is never quoted: it may repeat what was sent. */
+function mcpFailureText(e) {
+  if (e && e.name === 'SyntaxError') return 'the server\'s answer could not be read';
+  return (e && e.message) || 'no reason given';
+}
+
+/**
+ * Waits for a change's answer: null once the server says it made the change,
+ * else why not. apiPost does not throw on an HTTP error, so a refusal is an
+ * ordinary answer without `ok`.
+ */
+async function mcpRefusal(answer) {
+  try {
+    const done = await answer;
+    return done && done.ok ? null : String((done && done.error) || 'no reason given');
+  } catch (e) {
+    return mcpFailureText(e);
+  }
+}
+
 async function loadMcpServers() {
   const el = document.getElementById('mcp-servers-list');
   if (!el) return;
@@ -88,8 +108,10 @@ async function loadMcpServers() {
   let catalogDrawn = null;
   try {
     const data = await apiJson('/api/mcp/servers');
-    const servers = (data && data.servers) || [];
-    const capability = data && data.execution;
+    // An error body is not an empty list: the servers it could not read may well be there.
+    if (!data || !Array.isArray(data.servers)) throw new Error((data && data.error) || '');
+    const servers = data.servers;
+    const capability = data.execution;
     // The catalog marks what is already added, and what cannot run guarded here; it draws while the list does.
     if (typeof renderMcpCatalogEntries === 'function') catalogDrawn = renderMcpCatalogEntries(servers, capability);
     const disclosure = document.getElementById('mcp-execution-disclosure');
@@ -105,7 +127,7 @@ async function loadMcpServers() {
       ? '<p style="color:var(--muted)">No MCP servers added yet. Add one from the catalog below, or by hand.</p>'
       : servers.map(mcpServerRow).join('');
   } catch (e) {
-    el.innerHTML = '<p style="color:var(--danger)">Failed to load MCP servers.</p>';
+    el.innerHTML = `<p style="color:var(--danger)">Failed to load MCP servers: ${esc(mcpFailureText(e))}<br>Open Settings again to retry.</p>`;
   }
   await catalogDrawn;
 }
@@ -188,50 +210,41 @@ async function addMcpServer() {
   }
   const listEl = document.getElementById('mcp-servers-list');
   if (listEl) listEl.innerHTML = '<p style="color:var(--muted)">Connecting…</p>';
-  try {
-    const added = await apiPost('/api/mcp/servers', { name, command, args, env, executionMode, ...(manifest ? { manifest } : {}) });
-    if (added && added.error) throw new Error(added.error);
-    if (executionMode === 'trusted' && !manifest && confirm(`Run MCP server "${name}" as a trusted host process? It will have your user account's full host permissions. Approve only after reviewing this exact command and package.`)) {
-      await apiPost('/api/mcp/servers/trust', { name, approved: true });
-    }
-    ['mcp-new-name', 'mcp-new-command', 'mcp-new-args', 'mcp-new-env', 'mcp-new-execution', 'mcp-new-manifest'].forEach(fid => {
-      const e = document.getElementById(fid); if (e) e.value = '';
-    });
+  const refused = await mcpRefusal(apiPost('/api/mcp/servers', { name, command, args, env, executionMode, ...(manifest ? { manifest } : {}) }));
+  if (refused) {
+    alert('Failed to add server: ' + refused);
     loadMcpServers();
-  } catch (e) {
-    alert('Failed to add server: ' + e.message);
-    loadMcpServers();
+    return;
   }
+  if (executionMode === 'trusted' && !manifest && confirm(`Run MCP server "${name}" as a trusted host process? It will have your user account's full host permissions. Approve only after reviewing this exact command and package.`)) {
+    const untrusted = await mcpRefusal(apiPost('/api/mcp/servers/trust', { name, approved: true }));
+    if (untrusted) alert(`Added ${name}, but failed to update local trust: ${untrusted}`);
+  }
+  ['mcp-new-name', 'mcp-new-command', 'mcp-new-args', 'mcp-new-env', 'mcp-new-execution', 'mcp-new-manifest'].forEach(fid => {
+    const e = document.getElementById(fid); if (e) e.value = '';
+  });
+  loadMcpServers();
 }
 
 async function setMcpTrust(name, approved) {
   if (approved && !confirm(`Approve trusted host execution for "${name}"? This grants the reviewed command your user account's full host permissions on this machine only.`)) return;
-  try {
-    await apiPost('/api/mcp/servers/trust', { name, approved });
-  } catch (e) {
-    alert('Failed to update local trust: ' + e.message);
-  }
+  const refused = await mcpRefusal(apiPost('/api/mcp/servers/trust', { name, approved }));
+  if (refused) alert('Failed to update local trust: ' + refused);
   loadMcpServers();
 }
 
 async function acceptMcpTools(name, listing) {
   if (!confirm(`Accept the changed tools of "${name}"? The agent will see every tool it now lists, including new ones and changed descriptions, which the model reads as instructions.`)) return;
-  try {
-    await apiPost('/api/mcp/servers/accept-tools', { name, listing });
-  } catch (e) {
-    alert('Failed to accept the tools: ' + e.message);
-  }
+  const refused = await mcpRefusal(apiPost('/api/mcp/servers/accept-tools', { name, listing }));
+  if (refused) alert('Failed to accept the tools: ' + refused);
   loadMcpServers();
 }
 
 async function toggleMcpServer(name, disabled) {
   const listEl = document.getElementById('mcp-servers-list');
   if (listEl) listEl.innerHTML = '<p style="color:var(--muted)">Applying…</p>';
-  try {
-    await apiPost('/api/mcp/servers/toggle', { name, disabled });
-  } catch (e) {
-    alert('Failed: ' + e.message);
-  }
+  const refused = await mcpRefusal(apiPost('/api/mcp/servers/toggle', { name, disabled }));
+  if (refused) alert(`Failed to ${disabled ? 'disable' : 'enable'} the server: ${refused}`);
   loadMcpServers();
 }
 
@@ -250,11 +263,8 @@ async function testMcpServer(name) {
 
 async function removeMcpServer(name) {
   if (!confirm(`Remove MCP server "${name}"? Its tools will be removed from your agent.`)) return;
-  try {
-    await apiFetch('/api/mcp/servers/' + encodeURIComponent(name), { method: 'DELETE' });
-  } catch (e) {
-    alert('Failed: ' + e.message);
-  }
+  const refused = await mcpRefusal(apiJson('/api/mcp/servers/' + encodeURIComponent(name), { method: 'DELETE' }));
+  if (refused) alert('Failed to remove the server: ' + refused);
   loadMcpServers();
 }
 
@@ -278,13 +288,16 @@ function setMcpSecret(serverName, secretName) {
 async function saveMcpSecret(serverName, secretName) {
   const value = document.getElementById('mcp-secret-value')?.value?.trim();
   if (!value) { alert('Please enter a value.'); return; }
-  try {
-    await apiPost('/api/secrets', { name: secretName, value });
-    document.getElementById('mcp-secret-modal')?.remove();
-    // Re-apply: a toggle reload now resolves the freshly-saved secret and
-    // connects the server that was being skipped for it.
-    await toggleMcpServer(serverName, false);
-  } catch (e) {
-    alert('Failed to save secret: ' + e.message);
+  // The dialog this value was typed in: by the time of the answer another may be open.
+  const modal = document.getElementById('mcp-secret-modal');
+  const refused = await mcpRefusal(apiPost('/api/secrets', { name: secretName, value }));
+  if (refused) {
+    // The dialog stays, with what was typed; the reason never repeats the value.
+    alert('Failed to save secret: ' + refused.replaceAll(value, '••••'));
+    return;
   }
+  modal?.remove();
+  // Re-apply: a toggle reload now resolves the freshly-saved secret and
+  // connects the server that was being skipped for it.
+  await toggleMcpServer(serverName, false);
 }

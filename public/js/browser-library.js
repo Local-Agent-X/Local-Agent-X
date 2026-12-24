@@ -45,29 +45,55 @@
 	// ── State ─────────
 	var isOpen = false;
 	var historyQuery = '';
+	var errorText = '';
 
+	// Kept outside the DOM: render() rebuilds the panel, and an answer can
+	// arrive after it was closed.
 	function setError(msg) {
+		errorText = msg || '';
 		var el = document.getElementById('browser-library-error');
 		if (el) { el.textContent = msg || ''; el.style.display = msg ? 'block' : 'none'; }
 	}
 
 	// ── Data ops ─────────
-	function loadBookmarks() {
-		return Promise.resolve(api('/api/browser/bookmarks', {}))
-			.then(function (r) { return r.json(); })
-			.catch(function () { return []; });
+	// The body of a successful answer; anything else rejects with the reason in
+	// words (and the status, when the server answered).
+	function request(path, opts) {
+		return Promise.resolve(api(path, opts)).then(function (r) {
+			return r.json().catch(function () { return null; }).then(function (body) {
+				if (r.ok && body) return body;
+				var reason = body && body.error;
+				var err = new Error(reason || (r.ok ? 'the answer could not be read' : 'HTTP ' + r.status));
+				err.status = r.status;
+				err.reason = reason;
+				throw err;
+			});
+		}, function () { throw new Error('the server could not be reached'); });
 	}
+
+	function requestList(path) {
+		return request(path, {}).then(function (body) {
+			if (!Array.isArray(body)) throw new Error('the answer was not a list');
+			return body;
+		});
+	}
+
+	function loadBookmarks() { return requestList('/api/browser/bookmarks'); }
 
 	function loadHistory(q) {
-		var qs = '?limit=' + HISTORY_LIMIT + (q ? '&q=' + encodeURIComponent(q) : '');
-		return Promise.resolve(api('/api/browser/history' + qs, {}))
-			.then(function (r) { return r.json(); })
-			.catch(function () { return []; });
+		return requestList('/api/browser/history?limit=' + HISTORY_LIMIT + (q ? '&q=' + encodeURIComponent(q) : ''));
 	}
 
+	// A list that cannot be read is replaced by the failure: the one on screen
+	// may be for another search, or hold what was just deleted.
 	function refresh() {
-		return Promise.all([loadBookmarks(), loadHistory(historyQuery)]).then(function (res) {
-			render(Array.isArray(res[0]) ? res[0] : [], Array.isArray(res[1]) ? res[1] : []);
+		var failed = {};
+		function failedAs(kind) { return function (e) { failed[kind] = e.message; return []; }; }
+		return Promise.all([
+			loadBookmarks().catch(failedAs('bookmarks')),
+			loadHistory(historyQuery).catch(failedAs('history')),
+		]).then(function (res) {
+			render(res[0], res[1], failed);
 			refreshSuggestions();
 		});
 	}
@@ -77,8 +103,8 @@
 	function refreshSuggestions() {
 		var list = document.getElementById('browser-url-suggestions');
 		if (!list) return Promise.resolve();
-		return loadHistory('').then(function (entries) {
-			if (!Array.isArray(entries)) return;
+		// Unreadable history suggests nothing: the old hints may have been deleted.
+		return loadHistory('').catch(function () { return []; }).then(function (entries) {
 			list.innerHTML = '';
 			var seen = {};
 			for (var i = 0; i < entries.length && list.children.length < SUGGESTION_LIMIT; i++) {
@@ -98,40 +124,40 @@
 		var url = input ? (input.value || '').trim() : '';
 		if (!url) { setError('Nothing to bookmark — the address bar is empty'); return; }
 		setError('');
-		Promise.resolve(api('/api/browser/bookmarks', {
+		request('/api/browser/bookmarks', {
 			method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url }),
-		}))
-			.then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); })
-			.then(function (res) {
-				if (!res.ok) { setError((res.body && res.body.error) || 'Could not save bookmark'); return; }
-				refresh();
-			})
-			.catch(function () { setError('Could not save bookmark'); });
+		})
+			.then(function () { refresh(); })
+			.catch(function (e) { setError('Could not save bookmark: ' + e.message); });
+	}
+
+	// On a refusal the item stays listed; a 404 means the list on screen is out
+	// of date, so it is read again.
+	function requestDelete(path, failed) {
+		setError('');
+		request(path, { method: 'DELETE' })
+			.then(function () { refresh(); })
+			.catch(function (e) {
+				var gone = e.status === 404;
+				setError(failed + ': ' + (gone && !e.reason ? 'the server no longer has it' : e.message));
+				if (gone) refresh();
+			});
 	}
 
 	function deleteBookmark(bm) {
 		if (!window.confirm('Remove bookmark "' + (bm.title || bm.url) + '"?')) return;
-		setError('');
-		Promise.resolve(api('/api/browser/bookmarks/' + encodeURIComponent(bm.id), { method: 'DELETE' }))
-			.then(function () { refresh(); })
-			.catch(function () { setError('Could not remove bookmark'); });
+		requestDelete('/api/browser/bookmarks/' + encodeURIComponent(bm.id), 'Could not remove bookmark');
 	}
 
 	function deleteHistoryEntry(entry) {
-		setError('');
-		Promise.resolve(api('/api/browser/history/' + encodeURIComponent(entry.id), { method: 'DELETE' }))
-			.then(function () { refresh(); })
-			.catch(function () { setError('Could not delete entry'); });
+		requestDelete('/api/browser/history/' + encodeURIComponent(entry.id), 'Could not delete entry');
 	}
 
 	// Destructive — DOUBLE confirm (same posture as profile delete).
 	function clearHistory() {
 		if (!window.confirm('Clear ALL browser history?')) return;
 		if (!window.confirm('This cannot be undone. Clear history for good?')) return;
-		setError('');
-		Promise.resolve(api('/api/browser/history', { method: 'DELETE' }))
-			.then(function () { refresh(); })
-			.catch(function () { setError('Could not clear history'); });
+		requestDelete('/api/browser/history', 'Could not clear history');
 	}
 
 	// ── Render ─────────
@@ -162,6 +188,15 @@
 		return row;
 	}
 
+	// What a section with nothing to list says: that it could not be read, or
+	// that it is empty.
+	function noItemsRow(kind, failure, emptyText) {
+		if (!failure) return emptyRow(emptyText);
+		var row = emptyRow('Could not load ' + kind + ': ' + failure + '. ');
+		row.appendChild(actionButton('Try again', 'Load the library again', function () { setError(''); refresh(); }));
+		return row;
+	}
+
 	function itemRow(main, sub, buttons) {
 		var row = document.createElement('div');
 		row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--border)';
@@ -187,9 +222,11 @@
 		if (window.laxBrowserTab && window.laxBrowserTab.navigateFromInput) window.laxBrowserTab.navigateFromInput();
 	}
 
-	function render(bookmarks, history) {
+	// `failed` holds the reason a list could not be read, by kind.
+	function render(bookmarks, history, failed) {
 		var p = panel();
 		if (!p) return;
+		var failures = failed || {};
 		p.innerHTML = '';
 
 		var head = document.createElement('div');
@@ -205,12 +242,13 @@
 		err.id = 'browser-library-error';
 		err.style.cssText = 'display:none;padding:6px 8px;font-size:.66rem;color:var(--danger,#e5484d)';
 		p.appendChild(err);
+		setError(errorText);
 
 		// ── Bookmarks ──
 		p.appendChild(sectionHead('Bookmarks', actionButton('Bookmark current page', 'Save the page in the address bar', bookmarkCurrentPage)));
 		var bmList = document.createElement('div');
 		bmList.id = 'browser-library-bookmarks';
-		if (bookmarks.length === 0) bmList.appendChild(emptyRow('No bookmarks yet — shared between you and your agents.'));
+		if (bookmarks.length === 0) bmList.appendChild(noItemsRow('bookmarks', failures.bookmarks, 'No bookmarks yet — shared between you and your agents.'));
 		for (var i = 0; i < bookmarks.length; i++) {
 			(function (bm) {
 				var openBtn = actionButton('Open', 'Open in the browser tab', function () { navigateTo(bm.url); });
@@ -234,14 +272,14 @@
 		search.setAttribute('autocomplete', 'off');
 		search.style.cssText = 'flex:1;min-width:0;background:transparent;border:1px solid var(--border);color:var(--text);font-size:.68rem;padding:4px 8px;border-radius:4px;outline:none';
 		search.addEventListener('keydown', function (e) {
-			if (e.key === 'Enter') { e.preventDefault(); historyQuery = (search.value || '').trim(); refresh(); }
+			if (e.key === 'Enter') { e.preventDefault(); historyQuery = (search.value || '').trim(); setError(''); refresh(); }
 		});
 		searchWrap.appendChild(search);
 		p.appendChild(searchWrap);
 
 		var histList = document.createElement('div');
 		histList.id = 'browser-library-history';
-		if (history.length === 0) histList.appendChild(emptyRow(historyQuery ? 'No history matches "' + historyQuery + '".' : 'No history yet.'));
+		if (history.length === 0) histList.appendChild(noItemsRow('history', failures.history, historyQuery ? 'No history matches "' + historyQuery + '".' : 'No history yet.'));
 		for (var j = 0; j < history.length; j++) {
 			(function (entry) {
 				var openBtn = actionButton('Open', 'Open in the browser tab', function () { navigateTo(entry.url); });
@@ -267,6 +305,7 @@
 		var p = panel();
 		if (!p) return;
 		isOpen = false;
+		setError('');
 		p.style.display = 'none';
 		if (window.laxBrowserTab && window.laxBrowserTab.sync) window.laxBrowserTab.sync();
 	}

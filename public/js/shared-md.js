@@ -305,9 +305,15 @@ function md(s) {
   // 1. Extract code blocks first (protect from further processing).
   // Note: no inline onclick — sanitizeHtml() strips on*= attributes. Button
   // is wired via document-level delegation below (see code-copy-btn handler).
-  h = h.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
-    const langClass = lang ? ` class="language-${attr(lang)}"` : '';
-    return ph(`<div class="code-block-wrapper"><div class="code-block-header"><span class="code-lang">${lang || 'code'}</span><button type="button" class="code-copy-btn" aria-label="Copy code">Copy</button></div><pre class="code-block"><code${langClass}>${esc(code)}</code></pre></div>`);
+  // A fence opens on a line of its own, with any label that holds no backtick
+  // (c++, objective-c, js {1,3}), and closes on a line of at least as many
+  // backticks and nothing else. Failing that, a fence written into a line (Run:
+  // ```js) still opens a block, with a plain label. The lookahead takes the
+  // label's first word in one step, so a long line is never tried twice over.
+  // The class holds the name the highlighter knows (cpp, csharp, objectivec).
+  h = h.replace(/^([ \t]*)(`{3,})(?=[ \t]*([^\s`]*))[^`\n]*\n([\s\S]*?^[ \t]*)\2`*(?=[ \t]*$)|```(\w*)\n([\s\S]*?)```/gm, (_, indent = '', ticks, label, body, lang = label, code = body) => {
+    const name = lang.replace('++', 'pp').replace('#', 'sharp').replace(/\W/g, '');
+    return indent + ph(`<div class="code-block-wrapper"><div class="code-block-header"><span class="code-lang">${attr(lang || 'code')}</span><button type="button" class="code-copy-btn" aria-label="Copy code">Copy</button></div><pre class="code-block"><code${name && ` class="language-${attr(name)}"`}>${esc(code)}</code></pre></div>`);
   });
 
   // 1.5. Extract LaTeX math (after code blocks so ``` wins, before links so

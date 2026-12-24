@@ -83,7 +83,7 @@ export interface HealthReport {
   uptime: number;
 }
 
-export interface OrchestratorState {
+export interface MemoryOrchestratorState {
   messageCount: number;
   lastProcessedAt: number;
   lastBackgroundRun: number;

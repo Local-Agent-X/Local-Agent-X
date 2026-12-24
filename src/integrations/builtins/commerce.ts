@@ -28,6 +28,8 @@ export const shopifyIntegration: IntegrationDeclaration = {
     "5. Your store is the part before .myshopify.com in your admin address",
     "",
     "LAX trades the client ID and secret for a token that lasts a day and renews it itself. Shopify allows this only for a store in the same Shopify organization as the app: if Test says shop_not_permitted, create the app again while signed in with the store's own Shopify account. (An app installed on a store outside its organization would need an IP allowlist naming your home connection for every call, so LAX doesn't connect that way.)",
+    "",
+    "With read_orders the agent can see only orders created in the last 60 days, so it can't total a whole year's sales. Shopify gives access to older orders only to an app that also has the read_all_orders scope.",
   ].join("\n"),
   baseUrl: "https://{{SHOPIFY_STORE}}.myshopify.com/admin/api/2026-07",
   docsUrl: "https://shopify.dev/docs/api/admin-graphql",
@@ -38,7 +40,7 @@ export const shopifyIntegration: IntegrationDeclaration = {
   ],
   site: { name: "SHOPIFY_STORE", pattern: "[a-zA-Z0-9][a-zA-Z0-9-]{0,62}" },
   endpoints: [
-    { name: "GraphQL", method: "POST", path: "/graphql.json", description: "An Admin GraphQL query, sent as {\"query\": \"...\"}; e.g. { orders(first: 10, reverse: true) { nodes { name createdAt displayFinancialStatus totalPriceSet { shopMoney { amount currencyCode } } } } }", params: { query: { type: "string", required: true, description: "GraphQL query" }, variables: { type: "object", description: "Query variables" } } },
+    { name: "GraphQL", method: "POST", path: "/graphql.json", description: "An Admin GraphQL query, sent as {\"query\": \"...\"}; e.g. { orders(first: 10, reverse: true) { nodes { name createdAt displayFinancialStatus totalPriceSet { shopMoney { amount currencyCode } } } } }. The read_orders scope covers only orders created in the last 60 days (older ones need read_all_orders too): say so when a question reaches further back, and never present them as all orders", params: { query: { type: "string", required: true, description: "GraphQL query" }, variables: { type: "object", description: "Query variables" } } },
   ],
   headers: {},
   auth: {

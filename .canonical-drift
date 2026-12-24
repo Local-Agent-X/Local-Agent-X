@@ -9,7 +9,6 @@ err src x2
 GENESIS_PREV_HASH src x2
 ok src x2
 prompt src x2
-RestoreResult src x3
 ReviewVerdict src x2
 ScanOptions src x2
 selectTools src x2

@@ -24,7 +24,7 @@ import * as ImportRecall from "./import-recall.js";
 import { getLayout } from "./atlas-layout.js";
 import { MemoryFactsBase } from "./index-core/facts-base.js";
 import { BackgroundReembed } from "./index-core-reembed.js";
-import { restoreFacts, snapshotFacts, type RestoreResult, type SnapshotResult } from "./db-backup.js";
+import { restoreFacts, snapshotFacts, type FactsRestoreResult, type SnapshotResult } from "./db-backup.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("memory.index-core");
@@ -52,7 +52,7 @@ export class MemoryIndex extends MemoryFactsBase {
   /** Set when the database could not be opened this start: where the broken
    *  file went, and what was restored from a snapshot (null: nothing could
    *  be). The server tells the user. */
-  recovery: { movedTo: string; restored: RestoreResult | null } | null = null;
+  recovery: { movedTo: string; restored: FactsRestoreResult | null } | null = null;
   protected hasFts = false;
   private hasVec = false;
   private watcherHandle: WatcherHandle = { watcher: null, debounceTimer: null };

@@ -265,7 +265,7 @@ export function listRollbacks(limit = 50): RollbackListEntry[] {
   return all.slice(0, limit).map((c) => ({ ...c, restored: restored.has(c.toolCallId) }));
 }
 
-export type RestoreResult =
+export type RollbackRestoreResult =
   | { ok: true; restored: RollbackArtifact[]; skipped: RollbackArtifact[] }
   | { ok: false; error: string };
 
@@ -322,7 +322,7 @@ export function markRestored(toolCallIds: readonly string[], now = Date.now()): 
   }
 }
 
-export async function restoreRollback(toolCallId: string): Promise<RestoreResult> {
+export async function restoreRollback(toolCallId: string): Promise<RollbackRestoreResult> {
   if (!TOOL_CALL_ID.test(toolCallId)) return { ok: false, error: `not a tool call id: ${toolCallId}` };
   const contracts = readContracts().filter((c) => c.toolCallId === toolCallId);
   if (contracts.length === 0) return { ok: false, error: `no contract for ${toolCallId}` };

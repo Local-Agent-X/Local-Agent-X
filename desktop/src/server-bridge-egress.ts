@@ -31,6 +31,7 @@ import { connect, type Socket } from "net";
 import { viewIdForWebContents } from "./browser-views";
 import type { EgressDecision, EgressRequest } from "./browser-partition";
 import type { BrowserEgressAsk } from "./contract/browser-bridge.js";
+import { describeUrl } from "./native-view-log";
 
 /** The ask without its wire tag: the pipe takes it as-is, IPC adds `type`. */
 type EgressAsk = Omit<BrowserEgressAsk, "type">;
@@ -57,13 +58,15 @@ const TIMEOUT_LOG_WINDOW_MS = 10_000;
 let timeoutDenies = 0;
 let timeoutWindowStart = 0;
 
+/** Logs the host only: the address can carry a sign-in, a code or a token. No
+ *  app origin is given, so the app's own pages show as their host too. */
 function noteTimeoutDeny(url: string): void {
 	const now = Date.now();
 	timeoutDenies++;
 	if (now - timeoutWindowStart < TIMEOUT_LOG_WINDOW_MS) return;
 	console.warn(
 		`[server-bridge-egress] ${timeoutDenies} egress ask(s) DENIED on the ${EGRESS_ASK_DEADLINE_MS}ms deadline ` +
-		`(server event loop stalled?) — latest: ${url.slice(0, 120)}`,
+		`(server event loop stalled?) — latest: ${describeUrl(url, "")}`,
 	);
 	timeoutWindowStart = now;
 	timeoutDenies = 0;
@@ -104,7 +107,8 @@ export function setEgressPipeEndpoint(pipeName: string): void {
 	pipeEndpoint = pipeName;
 	pipeBackoffMs = PIPE_RECONNECT_INITIAL_MS;
 	connectPipe();
-	console.log(`[server-bridge-egress] egress pipe endpoint announced: ${pipeName}`);
+	// Not its name: the nonce in it is what keeps other processes off the pipe.
+	console.log("[server-bridge-egress] egress pipe endpoint announced");
 }
 
 /** Forget the pipe entirely (server child respawn — the old child's worker

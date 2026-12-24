@@ -158,6 +158,71 @@ describe("a popup's lifetime is traceable", () => {
 	});
 });
 
+// Outside http(s) the payload is in the path, and a user name typed before a
+// colon parses as the scheme, so neither may be printed.
+describe("no popup line carries what an address holds", () => {
+	const PRIVATE = ["SECRET", "alice", "auth.example", "base64", "token", "code="];
+	const everyLine = () => [...lines(log), ...lines(err), ...lines(warn)];
+
+	it.each([
+		["https://alice:SECRET1@host.example/p?code=SECRET2#SECRET3", "https://host.example"],
+		["http://127.0.0.1:4321/?token=SECRET", "http://127.0.0.1:4321"],
+		["alice:SECRET1@auth.example/cb", "other:"],
+		["data:text/html;base64,SECRET", "data:"],
+		["blob:http://127.0.0.1:1/SECRET", "blob:"],
+		["javascript:SECRET", "javascript:"],
+		["not an address SECRET", "(unparseable url)"],
+	])("%s is named %s on every line", (url, shown) => {
+		const parent = fakeContents();
+		managePopups(parent as never, { webPreferences: () => ({}), tabOpener: () => (() => ({})) as never });
+		parent.requestOpen(url, "foreground-tab");
+		parent.requestOpen(url);
+		const contents = fakeContents();
+		const child = fakeChild(contents);
+		parent.emit("did-create-window", child);
+		contents.emit("did-navigate", {}, url);
+		contents.emit("did-finish-load");
+		contents.emit("did-fail-load", {}, -2, "ERR_FAILED", url, true);
+		contents.emit("render-process-gone", {}, { reason: "crashed", exitCode: 1 });
+		contents.emit("unresponsive");
+		child.fireClosed();
+		for (let i = 0; i < MAX_POPUPS_PER_VIEW; i++) parent.emit("did-create-window", fakeChild(fakeContents()));
+		log.mockClear();
+		parent.requestOpen(url);
+		expect(lines(warn)).toEqual([`[browser-popup] ${shown} — DENIED, ${MAX_POPUPS_PER_VIEW}-popup cap reached`]);
+		expect(lines(err)).toEqual([
+			`[browser-popup] ${shown} — load FAILED ${shown}: -2 ERR_FAILED`,
+			`[browser-popup] ${shown} — renderer gone: crashed (exit 1)`,
+			`[browser-popup] ${shown} — unresponsive`,
+		]);
+	});
+
+	it.each([
+		["https://alice:SECRET1@host.example/p?code=SECRET2#SECRET3", "https://host.example"],
+		["alice:SECRET1@auth.example/cb", "other:"],
+		["blob:http://127.0.0.1:1/SECRET", "blob:"],
+	])("the lines of a popup that worked name %s as %s", (url, shown) => {
+		const parent = fakeContents();
+		managePopups(parent as never, { webPreferences: () => ({}), tabOpener: () => (() => ({})) as never });
+		parent.requestOpen(url, "foreground-tab");
+		parent.requestOpen(url);
+		const contents = fakeContents();
+		const child = fakeChild(contents);
+		parent.emit("did-create-window", child);
+		contents.emit("did-navigate", {}, url);
+		contents.emit("did-finish-load");
+		child.fireClosed();
+		expect(everyLine()).toEqual([
+			`[browser-popup] ${shown} — opened as a tab`,
+			`[browser-popup] ${shown} — opened`,
+			`[browser-popup] ${shown} — navigated ${shown}`,
+			`[browser-popup] ${shown} — finished load`,
+			`[browser-popup] ${shown} — closed`,
+		]);
+		for (const secret of PRIVATE) expect(everyLine().join("\n"), secret).not.toContain(secret);
+	});
+});
+
 describe("the popup cap", () => {
 	it("says so when it denies, instead of the silent nothing the site sees", () => {
 		const parent = fakeContents();

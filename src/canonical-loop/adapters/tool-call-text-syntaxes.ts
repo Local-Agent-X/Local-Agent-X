@@ -63,7 +63,7 @@ export interface TextToolCallRange {
   promoted: boolean;
 }
 
-export interface ScanOptions {
+export interface TextToolCallScanOptions {
   /** Recognize on a code-span-masked shadow so backticked mentions never
    *  trigger. Ranges index the real text either way. */
   maskCodeSpans?: boolean;
@@ -93,7 +93,7 @@ export function resolveCandidateName(c: SyntaxCandidate, validToolNames: Set<str
  * is dropped as overlapping. Lone closers consumed by a block start
  * inside its range and vanish the same way.
  */
-export function scanTextToolCallSyntaxes(text: string, opts: ScanOptions = {}): SyntaxHit[] {
+export function scanTextToolCallSyntaxes(text: string, opts: TextToolCallScanOptions = {}): SyntaxHit[] {
   if (!text || typeof text !== "string") return [];
   const src = scanSource(opts.maskCodeSpans ? maskCodeSpans(text) : text, text);
   const hits: SyntaxHit[] = [];
@@ -128,7 +128,7 @@ export function scanTextToolCallSyntaxes(text: string, opts: ScanOptions = {}): 
 export function findTextToolCallRanges(
   text: string,
   validToolNames?: Set<string>,
-  opts: ScanOptions = {},
+  opts: TextToolCallScanOptions = {},
 ): TextToolCallRange[] {
   const hits = scanTextToolCallSyntaxes(text, { maskCodeSpans: opts.maskCodeSpans ?? true });
   return hits.map((h) => ({

@@ -16,7 +16,7 @@ export {
   maskCodeSpans,
   resolveCandidateName,
   scanTextToolCallSyntaxes,
-  type ScanOptions,
+  type TextToolCallScanOptions,
   type SyntaxCandidate,
   type SyntaxHit,
   type TextToolCallRange,

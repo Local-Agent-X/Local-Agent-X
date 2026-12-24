@@ -36,7 +36,7 @@ import {
   findTextToolCallRanges,
   resolveCandidateName,
   scanTextToolCallSyntaxes,
-  type ScanOptions,
+  type TextToolCallScanOptions,
 } from "../adapters/tool-call-text-syntaxes.js";
 import type { CompletionGateContext } from "./decide-outcome-gates.js";
 import { WIRE_FORMAT_NUDGE } from "./nudges.js";
@@ -47,7 +47,7 @@ const TOOL_INTENT_GATE_KEY = "unresolved-tool-intent-fires";
 
 /** ONE view for both scans: the range verdict and the name lookup must see
  *  the same text, or a quoted example could name the honest terminal. */
-const SCAN: ScanOptions = { maskCodeSpans: true };
+const SCAN: TextToolCallScanOptions = { maskCodeSpans: true };
 
 export interface ToolIntentGateResult {
   /** Nudge for the next turn's user message (empty if none). */

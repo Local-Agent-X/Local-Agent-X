@@ -22,6 +22,9 @@
 	// null. While set, the native view hides and the anchor renders an error
 	// card — without this a dead local server is just a silent white pane.
 	var loadError = null;
+	// Which failure of which view the card shows: two tabs can fail on the same
+	// address, and each needs its own card (its Proceed button, its deny reason).
+	var loadErrorKey = '';
 	// True while the SELECTED view is mid-load — the toolbar ↻ becomes ✕/Stop.
 	var selectedLoading = false;
 
@@ -126,11 +129,10 @@
 			var adopted = pendingSwitchId ? null : strip.reconcileSelection(views, selectedViewId);
 			if (adopted) {
 				var changed = adopted.viewId !== selectedViewId;
-				var readopt = selectedViewId != null && changed;
 				selectedViewId = adopted.viewId;
 				if (changed) noteViewSelected(adopted.viewId);
 				// updateNavUI's activeElement guard keeps a mid-typed URL intact.
-				if (readopt) {
+				if (changed) {
 					updateNavUI({ viewId: adopted.viewId, url: adopted.url || '' });
 					// The pool entry has no history state, and an IDLE view never
 					// pushes another nav-state — without this fetch, back/fwd stay
@@ -157,17 +159,24 @@
 		}).catch(swallow);
 	}
 
-	// ✕ on a pill: close the view main-side, then re-list. Main retargets the
-	// anchor to the foreground view when the closed tab was the current one, so
-	// we just drop our selection and let refreshSwitcher re-adopt whatever is
-	// attached. Agent views close recoverably — main tells the server child so
-	// the owning backend recreates the view on the agent's next op.
+	// ✕ on a pill: close the view main-side, then re-list. When the closed tab
+	// was the current one main falls back to the chat's home view, and that
+	// view's push came while the closed tab was still selected, so it was
+	// dropped: ask for the current view's state and let it fill the whole bar.
+	// Asking, not reading the list: a tab closed under its error card leaves
+	// nothing attached there, and the last tab leaves nothing at all.
+	// Agent views close recoverably — main tells the server child so the owning
+	// backend recreates the view on the agent's next op.
 	function closeTab(viewId) {
 		if (!bridge || !bridge.closeView) return;
 		Promise.resolve(bridge.closeView(viewId)).then(function (closed) {
-			if (closed && selectedViewId === viewId) selectedViewId = null;
-			refreshSwitcher();
-		}).catch(swallow);
+			if (!closed || selectedViewId !== viewId) return;
+			return Promise.resolve(bridge.getNavState()).then(function (state) {
+				if (selectedViewId !== viewId) return; // another tab was picked meanwhile
+				selectedViewId = null;
+				updateNavUI(state);
+			});
+		}).then(refreshSwitcher).catch(swallow);
 	}
 
 	function switchTo(viewId) {
@@ -265,9 +274,9 @@
 		// Failure state: track it, repaint the card, and re-run the visibility
 		// rule (the native view hides while the card is up, returns on recovery).
 		var err = state.loadError || null;
-		var errKey = err ? err.url + '|' + err.code : '';
-		var prevKey = loadError ? loadError.url + '|' + loadError.code : '';
-		if (errKey !== prevKey) {
+		var errKey = err ? selectedViewId + '|' + err.url + '|' + err.code : '';
+		if (errKey !== loadErrorKey) {
+			loadErrorKey = errKey;
 			loadError = err;
 			renderLoadError();
 			sync();

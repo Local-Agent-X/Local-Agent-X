@@ -117,6 +117,48 @@ describe("sanitizeAssistantTextForRebuild", () => {
   });
 });
 
+describe("bare Anthropic native shape — brace matching", () => {
+  const TOOLS = new Set(["bash"]);
+  const call = (input: string) => `{"name":"bash","input":${input}}`;
+
+  it.each([
+    ["nested objects", call('{"a":{"b":{"c":1}},"d":{}}')],
+    ["braces inside a string", call('{"command":"echo } { }}"}')],
+    ["escaped quotes and backslashes", call('{"command":"echo \\"}\\" \\\\"}')],
+    ["whitespace before the outer brace", call('{"command":"ls"} \n ')],
+  ])("removes the whole call: %s", (_label, text) => {
+    expect(stripToolCallBlocks(`a ${text} b`, TOOLS)).toBe("a  b");
+    const { leaks } = sanitizeAssistantTextForRebuild(`a ${text} b`, TOOLS);
+    expect(leaks).toEqual([expect.objectContaining({ shape: "anthropic-native", toolName: "bash" })]);
+  });
+
+  it("finds a whole call after an opener that never closes", () => {
+    const cut = '{"name":"bash","input":{"command":1, ';
+    expect(stripToolCallBlocks(`${cut}${call('{"command":"ls"}')} end`, TOOLS)).toBe(`${cut} end`);
+  });
+
+  it("finds a whole call that an earlier opener's unclosed string runs over", () => {
+    const cut = '{"name":"bash","input":{"command":"ls ';
+    expect(stripToolCallBlocks(`${cut}${call('{"command":"ls"}')} end`, TOOLS)).toBe(`${cut} end`);
+  });
+
+  // Covers only unclosed openers that an earlier scan met outside a string: the
+  // memo holds their verdict. An opener sitting inside a string that an earlier
+  // unclosed opener began is not in the memo and still costs its own walk to
+  // the end, so a text where every earlier scan meets the rest that way (the
+  // opener followed by \", repeated) is still one walk per opener. Not covered here.
+  it.each([
+    ["every opener, by the first scan", '{"name":"bash","input":{'],
+    ["every other opener by the first scan, the rest by the second", '{"name":"bash","input":{"'],
+  ])("unclosed openers met outside a string are not rescanned: %s", (_label, opener) => {
+    // 768 KB: milliseconds in one or two walks, tens of seconds with a walk per opener.
+    const text = opener.repeat(Math.ceil((768 * 1024) / opener.length));
+    const t0 = performance.now();
+    expect(sanitizeAssistantTextForRebuild(text, TOOLS)).toEqual({ cleaned: text, leaks: [] });
+    expect(performance.now() - t0).toBeLessThan(10_000);
+  }, 120_000);
+});
+
 describe("filterStreamDelta", () => {
   it("latches on a namespaced wrapper opener (<atem:function_calls>)", () => {
     expect(filterStreamDelta('<atem:function_calls>\n<atem:invoke name="grep">', false)).toEqual({ suppress: true });

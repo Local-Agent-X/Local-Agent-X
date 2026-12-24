@@ -14,7 +14,6 @@ prompt src x2
 RegressionAuditProviderOverride src x2
 RestoreResult src x3
 ReviewVerdict src x2
-Rule src x2
 running src x2
 RuntimeInfo src x2
 saveStore src x2

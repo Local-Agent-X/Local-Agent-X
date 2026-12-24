@@ -13,7 +13,7 @@ export const MAX_STEPS = 5000;
 
 interface ByDay { ord: number; wd: number }
 
-export interface Rule {
+export interface RecurrenceRule {
   freq: "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
   interval: number;
   count?: number;
@@ -23,7 +23,7 @@ export interface Rule {
   byMonth: number[];
 }
 
-export function parseRule(text: string, zone: string): Rule | null {
+export function parseRule(text: string, zone: string): RecurrenceRule | null {
   const kv = Object.fromEntries(text.split(";").map((p) => p.split("=") as [string, string]).filter(([k, v]) => k && v));
   const freq = kv.FREQ;
   if (freq !== "DAILY" && freq !== "WEEKLY" && freq !== "MONTHLY" && freq !== "YEARLY") return null;
@@ -45,7 +45,7 @@ export function parseRule(text: string, zone: string): Rule | null {
 const withTime = (date: Pick<Wall, "y" | "mo" | "d">, t: Wall): Wall => ({ ...date, h: t.h, mi: t.mi, s: t.s });
 
 /** Days of one month a monthly/yearly rule selects. */
-function daysInPeriodMonth(y: number, mo: number, rule: Rule, startDay: number): number[] {
+function daysInPeriodMonth(y: number, mo: number, rule: RecurrenceRule, startDay: number): number[] {
   const last = daysInMonth(y, mo);
   if (rule.byDay.length > 0) {
     const days: number[] = [];
@@ -62,7 +62,7 @@ function daysInPeriodMonth(y: number, mo: number, rule: Rule, startDay: number):
 }
 
 /** The candidate dates of the k-th period, in order. */
-function periodDates(start: Wall, rule: Rule, k: number): Wall[] {
+function periodDates(start: Wall, rule: RecurrenceRule, k: number): Wall[] {
   const step = k * rule.interval;
   switch (rule.freq) {
     case "DAILY":
@@ -88,7 +88,7 @@ function periodDates(start: Wall, rule: Rule, k: number): Wall[] {
 
 /** Occurrence starts of a recurring event that begin before `toMs` and end
  *  after `fromMs`, as wall-clock times in the event's zone. */
-export function expandRule(dtstart: IcsTime, rule: Rule, fromMs: number, toMs: number, durationMs: number): Wall[] {
+export function expandRule(dtstart: IcsTime, rule: RecurrenceRule, fromMs: number, toMs: number, durationMs: number): Wall[] {
   const out: Wall[] = [];
   const startMs = msOf(dtstart);
   let produced = 0;

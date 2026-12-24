@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2668 non-test source files · 17 oversized · 348 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2668 non-test source files · 16 oversized · 349 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -69,7 +69,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/sync/` | 14 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
-| `src/whatsapp-bridge/` | 12 | 9 | M | 1 |
+| `src/whatsapp-bridge/` | 12 | 9 | M |  |
 | `src/codex-client/` | 11 | 8 | M |  |
 | `src/messaging-bridge/` | 11 | 6 | M |  |
 | `src/agent-guards/` | 10 | 15 | L |  |
@@ -291,7 +291,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/tools/http-request.ts#tool.execute`
 - `src/tools/secret-tools.ts#createSecretTools`
 - `src/tools/shell-tool.ts#bashTool.execute`
-- `src/whatsapp-bridge/message-handler.ts#handleMessagesUpsert`
 
 ## Nearing the size cap
 
@@ -647,4 +646,5 @@ job. Comments are free: never cut them to fit.
 - `src/voice/voice-session/index.ts#createVoiceSessionFactory:returned` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/settings.ts#resolveVoiceSettings` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/turn-runner.ts#runAgentTurn` — 60+ own code lines (cap 100)
+- `src/whatsapp-bridge/message-handler.ts#handleMessagesUpsert` — 60+ own code lines (cap 100)
 

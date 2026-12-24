@@ -23,7 +23,7 @@ const store = createJsonStore<SessionData>(dataFile, {
       : parsed,
 });
 
-export function ensureDir(): void {
+export function ensureLearningDataDir(): void {
   ensureDirFor(dataFile());
 }
 

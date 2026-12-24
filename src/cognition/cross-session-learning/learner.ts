@@ -8,7 +8,7 @@ import {
   hasCandidateEvidenceIdentity,
   normalizeLegacyEvidenceIdentities,
 } from "./types.js";
-import { ensureDir, loadData, mutateData } from "./persistence.js";
+import { ensureLearningDataDir, loadData, mutateData } from "./persistence.js";
 import {
   candidateProjectionPath, transitionCandidate, transitionTimestampAtCommit, type CandidateRevision,
 } from "./candidate-revision.js";
@@ -19,7 +19,7 @@ export class CrossSessionLearner {
   private data: SessionData;
 
   private constructor() {
-    ensureDir();
+    ensureLearningDataDir();
     this.data = loadData();
     const committed = mutateData((data) => { normalizeLegacyEvidenceIdentities(data); });
     if (committed) this.data = committed.data;

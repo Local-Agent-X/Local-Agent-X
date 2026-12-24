@@ -256,10 +256,10 @@ function populateConnectStep() {
   }
 }
 
-// POSTs a save; throws with the server's reason unless the server says it saved
-// (apiPost returns a refusal like any other reply).
-async function onboardSave(path, body) {
-  const reply = await apiPost(path, body);
+// Waits for a save's apiPost; throws with the server's reason unless the server
+// says it saved (apiPost returns a refusal like any other reply).
+async function onboardSaved(post) {
+  const reply = await post;
   if (reply?.error || !reply?.ok) throw new Error(reply?.error || 'the server did not confirm the save');
 }
 
@@ -276,7 +276,7 @@ async function onboardSaveKey(provider, secretName) {
     return;
   }
   try {
-    await onboardSave('/api/secrets', { name: secretName, value: input.value.trim() });
+    await onboardSaved(apiPost('/api/secrets', { name: secretName, value: input.value.trim() }));
     // Route finishOnboarding to the key-based provider — e.g. picking
     // "OpenAI Codex" then saving a key means the real provider is "openai",
     // not the OAuth "codex".
@@ -297,10 +297,10 @@ async function onboardSaveCustom() {
   let notSaved = url ? 'The address and your API key were NOT saved' : 'Your API key was NOT saved';
   try {
     if (url) {
-      await onboardSave('/api/settings', { customBaseUrl: url });
+      await onboardSaved(apiPost('/api/settings', { customBaseUrl: url }));
       notSaved = 'The address was saved, but your API key was NOT saved';
     }
-    await onboardSave('/api/secrets', { name: 'CUSTOM_API_KEY', value: input.value.trim() });
+    await onboardSaved(apiPost('/api/secrets', { name: 'CUSTOM_API_KEY', value: input.value.trim() }));
     _onboardProvider = 'custom';
     if (status) { status.style.color = 'var(--accent)'; status.textContent = 'Saved! Click Next to continue.'; }
     input.value = '';
@@ -351,7 +351,7 @@ async function onboardConnectOllamaCloud() {
   // test-cloud tries the stored key, so after a refused save it would answer
   // for an older one.
   try {
-    await onboardSave('/api/secrets', { name: 'OLLAMA_CLOUD_API_KEY', value: input.value.trim() });
+    await onboardSaved(apiPost('/api/secrets', { name: 'OLLAMA_CLOUD_API_KEY', value: input.value.trim() }));
   } catch (e) {
     showOnboardSaveFailure('Your API key was NOT saved', e);
     return;

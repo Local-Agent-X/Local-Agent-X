@@ -11,13 +11,19 @@ let APPS_MODELS = {};
 // The provider and model the server last said, or agreed, are saved.
 let _appsSavedModel = {};
 
-// Asks the server for a change. True only when the server made it; otherwise the
-// user has been told why, and the caller must draw nothing as if it had worked.
-async function requestAppsChange(failed, method, path, body) {
+// Asks the server for a change; the answer is appsChangeMade's.
+function requestAppsChange(failed, method, path, body) {
+  const headers = { Authorization: `Bearer ${AUTH_TOKEN}` };
+  if (body) headers['Content-Type'] = 'application/json';
+  return appsChangeMade(failed, fetch(`${API}${path}`, { method, headers, body: body && JSON.stringify(body) }));
+}
+
+// Waits for the request that asks for a change. True only when the server made
+// it; otherwise the user has been told why, and the caller must draw nothing as
+// if it had worked.
+async function appsChangeMade(failed, request) {
   try {
-    const headers = { Authorization: `Bearer ${AUTH_TOKEN}` };
-    if (body) headers['Content-Type'] = 'application/json';
-    const r = await fetch(`${API}${path}`, { method, headers, body: body && JSON.stringify(body) });
+    const r = await request;
     if (r.ok) return true;
     const data = await r.json().catch(() => ({}));
     alert(failed + ': ' + (data.error || r.status));
@@ -64,7 +70,11 @@ async function showSavedAppsModel() {
 }
 
 async function saveAppsModel(provider, model) {
-  const saved = await requestAppsChange('Could not change the model', 'POST', '/api/settings', { provider, model });
+  const saved = await appsChangeMade('Could not change the model', apiFetch('/api/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider, model }),
+  }));
   if (saved) _appsSavedModel = { provider, model };
   else await showSavedAppsModel();
   return saved;

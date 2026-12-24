@@ -4,8 +4,11 @@
 // real undici fetch, and judged by the headers a local server received: only
 // the address dialed is changed, from api.ebay.com to that server.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const fakeEbay = vi.hoisted(() => ({ origin: "" }));
 vi.mock("undici", async (importActual) => {
@@ -22,6 +25,7 @@ vi.mock("undici", async (importActual) => {
 
 const { createHttpRequestTool } = await import("../../tools/http-request.js");
 const { ebayIntegration } = await import("./ebay.js");
+const { IntegrationRegistry } = await import("../registry.js");
 
 const received: Array<{ method: string; path: string; headers: IncomingHttpHeaders }> = [];
 
@@ -71,5 +75,28 @@ describe("eBay's declared endpoints, as eBay receives them", () => {
       path,
       headers: { "accept-language": "en-US", "content-language": "en-US", "x-ebay-c-marketplace-id": "EBAY_US" },
     });
+  });
+});
+
+// The Inventory API answers only with items made through it: a listing made on
+// ebay.com is missing until the seller migrates it.
+describe("what eBay's inventory call leaves out", () => {
+  it("is on the line the agent reads, so an empty answer is not taken for nothing listed", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lax-ebay-"));
+    try {
+      const registry = new IntegrationRegistry(dir, { has: () => true });
+      registry.markInstalled("ebay", true);
+      const line = registry.getAgentContext().split("\n").find((l) => l.startsWith("- GET /sell/inventory/v1/inventory_item "));
+      expect(line).toContain("Inventory API");
+      expect(line).toMatch(/not listings made on ebay\.com or through the Trading API, unless migrated/);
+      expect(line).toContain("an empty list does not mean nothing is listed");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("is said where the user signs in, and the summary promises no more", () => {
+    expect(ebayIntegration.authInstructions).toMatch(/not listings made on ebay\.com, unless migrated/);
+    expect(ebayIntegration.description).toContain("Inventory API items");
   });
 });

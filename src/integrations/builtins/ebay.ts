@@ -12,7 +12,7 @@ export const ebayIntegration: IntegrationDeclaration = {
   id: "ebay",
   name: "eBay",
   icon: "🛒",
-  description: "Search eBay listings and read item details; signed in, your seller orders and inventory too",
+  description: "Search eBay listings and read item details; signed in, your seller orders and Inventory API items too",
   category: "commerce",
   authType: "oauth2",
   authInstructions: [
@@ -20,7 +20,7 @@ export const ebayIntegration: IntegrationDeclaration = {
     "2. Open Application Keys and create a Production keyset. If eBay asks about marketplace account deletion notifications, apply for the exemption: this integration stores no eBay user data",
     "3. Copy the App ID (Client ID) and the Cert ID (Client Secret). LAX trades them for short-lived tokens itself, which is all searching needs",
     "",
-    "To sign in for your orders and inventory:",
+    "To sign in for your orders and your Inventory API items (not listings made on ebay.com, unless migrated to that API):",
     "4. Next to the keyset, open User Tokens, then Get a Token from eBay via Your Application, and add an eBay Redirect URL (a RuName)",
     `5. Set its Your auth accepted URL and Your auth declined URL to ${SIGN_IN_RELAY}, save, and copy the RuName (eBay Redirect URL name)`,
     "6. Paste the RuName below with the IDs, then Sign in with eBay",
@@ -39,7 +39,7 @@ export const ebayIntegration: IntegrationDeclaration = {
     { name: "Get Orders", method: "GET", path: "/sell/fulfillment/v1/order", description: "List your sell orders", authScope: "user", params: { limit: { type: "number", description: "Max results" }, filter: { type: "string", description: "Order status filter" } } },
     { name: "Get Order", method: "GET", path: "/sell/fulfillment/v1/order/{order_id}", description: "One of your sell orders, in full", authScope: "user" },
     { name: "Mark Order Shipped", method: "POST", path: "/sell/fulfillment/v1/order/{order_id}/shipping_fulfillment", description: "Add tracking to an order: { lineItems: [{ lineItemId, quantity }], shippingCarrierCode, trackingNumber }", authScope: "user", scopeOption: "orders-manage" },
-    { name: "Get My Items", method: "GET", path: "/sell/inventory/v1/inventory_item", description: "List your inventory items", authScope: "user", params: { limit: { type: "number", description: "Max results" }, offset: { type: "number", description: "Pagination offset" } } },
+    { name: "Get My Items", method: "GET", path: "/sell/inventory/v1/inventory_item", description: "List your eBay Inventory API items: not listings made on ebay.com or through the Trading API, unless migrated to the Inventory API, so an empty list does not mean nothing is listed", authScope: "user", params: { limit: { type: "number", description: "Max results" }, offset: { type: "number", description: "Pagination offset" } } },
     { name: "Update Item", method: "PUT", path: "/sell/inventory/v1/inventory_item/{sku}", description: "Create or replace an inventory item by SKU (quantity, condition, product details)", authScope: "user", scopeOption: "inventory-manage" },
   ],
   // Inventory writes require Content-Language, and Inventory calls refuse the

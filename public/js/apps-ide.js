@@ -101,6 +101,9 @@ function enterIdeView(appId, appName, appUrl, buildPrompt) {
   // session — user lost the conversation as soon as they navigated away
   // and back. Now one chat per app, accumulates across sessions.
   _ideSessionId = 'ide-' + appId;
+  // Deleted from the sidebar before: it is in use again. A restore after a page
+  // reload counts too, since what is typed in the editor next goes to this session.
+  if (typeof clearDeleted === 'function') clearDeleted(_ideSessionId);
   _ideContent = '';
   _ideToolCount = 0;
   _ideTrackedAgents = {};

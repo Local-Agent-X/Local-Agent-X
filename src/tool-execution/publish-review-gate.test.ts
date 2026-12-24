@@ -6,7 +6,7 @@
  * real ones are pinned in publish-review/change-set.test.ts and
  * canonical-loop/publish-review-submit.test.ts.
  */
-import { describe, it, expect, afterEach, afterAll, vi } from "vitest";
+import { describe, it, expect, afterEach, afterAll, beforeAll, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,6 +34,11 @@ const { runInApprovalWaitScope, currentApprovalWaitMs } = await import("../appro
 const { withTimeout } = await import("./tool-timeout.js");
 const { getSharedAuditTrail } = await import("../threat/audit-trail.js");
 const { USER_HINTS } = await import("../security-types.js");
+const { dispatchOne } = await import("./dispatch-one.test-helper.js");
+const { setAriRequired } = await import("../ari-kernel/state.js");
+const { openPublishFollowUps } = await import("../inbox/publish-follow-ups.js");
+type ToolDefinition = import("../types.js").ToolDefinition;
+type ToolResult = import("../types.js").ToolResult;
 type ToolCallContext = import("./context.js").ToolCallContext;
 type CallContext = import("./context.js").CallContext;
 type ServerEvent = import("../types.js").ServerEvent;
@@ -579,6 +584,45 @@ describe("rememberPublishFollowUps — what shipped with findings stays until cl
     ran.result = { content: "pushed" };
     rememberPublishFollowUps(ran);
     expect(openPublishFollowUps(["/repo/src"])).toEqual(["amber src/dedupe.ts:40: 24h check then insert is racy Fix: unique constraint"]);
+  });
+});
+
+describe("a push over AMBER findings, dispatched like any model call", () => {
+  beforeAll(() => setAriRequired(false));
+  afterAll(() => setAriRequired(true));
+
+  async function push(repoRoot: string, pushed: ToolResult) {
+    const f = fake(AMBER, `fp-dispatched-${repoRoot}`);
+    const base = changeSet(f.fingerprint);
+    f.set = { ...base, parts: [{ ...base.parts[0], repoRoot }] };
+    let runs = 0;
+    const bash: ToolDefinition = {
+      name: "bash", description: "stub shell",
+      parameters: { type: "object", properties: { command: { type: "string" } } },
+      execute: async () => { runs++; return pushed; },
+    };
+    const events: ServerEvent[] = [];
+    await dispatchOne(
+      { id: `tc-${++seq}`, name: "bash", args: { command: "git push origin feature" } },
+      { toolMap: new Map([["bash", bash]]), security: undefined as never, sessionId: session("Power"), callContext: "local", onEvent: (e) => events.push(e) },
+    );
+    expect(runs).toBe(1);
+    return { notices: events.filter((e) => e.type === "review_notice"), followUps: openPublishFollowUps([repoRoot]) };
+  }
+
+  it("tells the user in the chat and leaves the follow-up in the inbox", async () => {
+    const { notices, followUps } = await push("/repo-dispatched", { content: "pushed" });
+    expect(notices).toEqual([expect.objectContaining({
+      status: "AMBER",
+      findings: [expect.objectContaining({ location: "src/dedupe.ts:40", problem: "24h check then insert is racy" })],
+    })]);
+    expect(followUps).toEqual([expect.stringContaining("src/dedupe.ts:40: 24h check then insert is racy")]);
+  });
+
+  it("says nothing when the push itself failed: nothing shipped", async () => {
+    const { notices, followUps } = await push("/repo-dispatched-failed", { content: "rejected: non-fast-forward", isError: true });
+    expect(notices).toEqual([]);
+    expect(followUps).toEqual([]);
   });
 });
 

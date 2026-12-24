@@ -24,6 +24,8 @@ const { startSignIn, signInStatus, revokeSignIn } = await import("./oauth-signin
 const { googleWorkspaceIntegration } = await import("./builtins/google-workspace.js");
 const { microsoft365Integration } = await import("./builtins/microsoft-365.js");
 const { twitterIntegration } = await import("./builtins/twitter.js");
+const { spotifyIntegration } = await import("./builtins/spotify.js");
+const { IntegrationRegistry } = await import("./registry.js");
 
 const config = { ...googleWorkspaceIntegration, secretName: "" };
 const idToken = (email: string) => `x.${Buffer.from(JSON.stringify({ email })).toString("base64url")}.y`;
@@ -178,6 +180,88 @@ describe("the PKCE proof a sign-in sends", () => {
     expect(query.has("code_challenge")).toBe(false);
     expect(query.has("code_challenge_method")).toBe(false);
     expect(form.has("code_verifier")).toBe(false);
+  });
+
+  it("trades each of two overlapping sign-ins with its own verifier", async () => {
+    vault.set("MICROSOFT_OAUTH_CLIENT_ID", "ms-app");
+    const begin = async (service: Parameters<typeof startSignIn>[0], code: string) => {
+      const started = await startSignIn(service, [], port(), record());
+      if (!("authUrl" in started)) throw new Error(started.error);
+      return { id: service.id, code, query: new URL(started.authUrl).searchParams };
+    };
+    const google = await begin(config, "google-code");
+    const microsoft = await begin({ ...microsoft365Integration, secretName: "" }, "microsoft-code");
+    const verifiers = new Set<string>();
+    for (const { id, code, query } of [google, microsoft]) {
+      const redirect = query.get("redirect_uri")!.replace("localhost", "127.0.0.1");
+      await fetch(`${redirect}?code=${code}&state=${query.get("state")}`);
+      expect((await finished(id)).status).toBe("done");
+      const trades = tokenCalls.map((c) => new URLSearchParams(c.body)).filter((form) => form.get("code") === code);
+      expect(trades).toHaveLength(1);
+      const verifier = trades[0].get("code_verifier") ?? "";
+      expect(createHash("sha256").update(verifier).digest("base64url"), id).toBe(query.get("code_challenge"));
+      verifiers.add(verifier);
+    }
+    expect(verifiers.size).toBe(2);
+  });
+});
+
+// The user can untick access at the service's consent screen, so what the
+// token answer says was granted decides, not what was asked for. Recorded in
+// the real registry, which offers the agent an action only once its option is.
+describe("the optional access a sign-in records", () => {
+  /** Sign in asking for `asked`, the service answering `scope` (undefined: no such field). */
+  async function signIn(service: Parameters<typeof startSignIn>[0], asked: string[], scope: string | undefined) {
+    tokenAnswer.scope = scope;
+    const secrets = { has: (name: string) => vault.has(name) };
+    const started = await startSignIn(service, asked, port(), new IntegrationRegistry(dataDir, secrets));
+    if (!("authUrl" in started)) throw new Error(started.error);
+    const query = new URL(started.authUrl).searchParams;
+    await fetch(`${query.get("redirect_uri")!.replace("localhost", "127.0.0.1")}?code=c&state=${query.get("state")}`);
+    expect((await finished(service.id)).status).toBe("done");
+    // Read back from disk, as the next start of the app does.
+    const kept = new IntegrationRegistry(dataDir, secrets);
+    return { asked: query.get("scope")!.split(" "), options: kept.get(service.id)!.oauthOptions, offered: kept.getAgentContext() };
+  }
+
+  const CALENDAR = "https://www.googleapis.com/auth/calendar.events";
+  const DRIVE = "https://www.googleapis.com/auth/drive.file";
+  const ADD_EVENT = "- POST /calendar/v3/calendars/primary/events";
+  const CREATE_FILE = "- POST /upload/drive/v3/files";
+
+  it("leaves out an option the user asked for and the service did not grant", async () => {
+    const got = await signIn(config, ["calendar-write", "drive-write"], `openid ${DRIVE}`);
+    expect(got.asked).toEqual(expect.arrayContaining([CALENDAR, DRIVE]));
+    expect(got.options).toEqual(["drive-write"]);
+    expect(got.offered).toContain(CREATE_FILE);
+    expect(got.offered).not.toContain(ADD_EVENT);
+  });
+
+  it("leaves out an option when only one of the two scopes it needs was granted", async () => {
+    vault = new Map([["SPOTIFY_CLIENT_ID", "spotify-app"]]);
+    const spotify = { ...spotifyIntegration, secretName: "" };
+    const got = await signIn(spotify, ["playlists-write", "library-write"], "playlist-modify-private user-library-modify");
+    expect(got.asked).toEqual(expect.arrayContaining(["playlist-modify-public", "playlist-modify-private", "user-library-modify"]));
+    expect(got.options).toEqual(["library-write"]);
+    expect(got.offered).toContain("- PUT /me/library");
+    expect(got.offered).not.toContain("- POST /me/playlists");
+  });
+
+  it("matches scopes answered as full URLs in another case to the short names asked for", async () => {
+    vault = new Map([["MICROSOFT_OAUTH_CLIENT_ID", "ms-app"]]);
+    const got = await signIn({ ...microsoft365Integration, secretName: "" }, ["calendar-write", "files-write", "mail-organize"],
+      "openid https://graph.microsoft.com/calendars.readwrite https://graph.microsoft.com/MAIL.READWRITE https://graph.microsoft.com/Files.Read");
+    expect(got.asked).toEqual(expect.arrayContaining(["Calendars.ReadWrite", "Files.ReadWrite", "Mail.ReadWrite"]));
+    expect(got.options).toEqual(["calendar-write", "mail-organize"]);
+    expect(got.offered).toContain("- PATCH /me/messages/{id}");
+    expect(got.offered).not.toContain("- PUT /me/drive/root:/{filename}:/content");
+  });
+
+  it("records what was asked for when the answer names no scope", async () => {
+    const got = await signIn(config, ["calendar-write", "drive-write"], undefined);
+    expect(got.options).toEqual(["calendar-write", "drive-write"]);
+    expect(got.offered).toContain(ADD_EVENT);
+    expect(got.offered).toContain(CREATE_FILE);
   });
 });
 

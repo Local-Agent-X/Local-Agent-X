@@ -7,7 +7,6 @@ public/js/chat-status-bar.js#updateStatusBar 107
 public/js/chat-stream-reducer.js#window._chatStreamReduce 165
 public/js/chat-voice-mic.js#startVoiceMode 139
 public/js/chat-voice-ws-handler.js#handleVoiceWsMessage 158
-src/browser/observation.ts#ObservationRegistry.observeInner 111
 src/browser/secret-fill.ts#withBrowserLock:callback 122
 src/canonical-loop/adapters/app-build-adapter.ts#CliBuildAdapter.runTurn 104
 src/canonical-loop/adapters/openai-compat.ts#OpenAICompatAdapter.runTurn 103

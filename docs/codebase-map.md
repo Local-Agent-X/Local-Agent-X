@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2651 non-test source files · 41 oversized · 323 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2651 non-test source files · 40 oversized · 324 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -32,7 +32,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/data-lineage/` | 72 | 13 | L |  |
 | `src/agency/` | 68 | 61 | XL |  |
 | `src/chat-ws/` | 67 | 25 | L |  |
-| `src/browser/` | 63 | 111 | XL | 2 |
+| `src/browser/` | 63 | 111 | XL | 1 |
 | `src/local-runtimes/` | 56 | 36 | XL |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
 | `src/agent-store/` | 47 | 9 | M |  |
@@ -276,7 +276,6 @@ Over a code-size cap, held at their recorded size in `.code-size-ratchet` (they 
 Burn-down targets: find the job that grew and move it to a module named after it.
 
 - `src/broker-transport/vendor/personal-agents.ts`
-- `src/browser/observation.ts#ObservationRegistry.observeInner`
 - `src/browser/secret-fill.ts#withBrowserLock:callback`
 - `src/canonical-loop/adapters/app-build-adapter.ts#CliBuildAdapter.runTurn`
 - `src/canonical-loop/adapters/openai-compat.ts#OpenAICompatAdapter.runTurn`
@@ -591,6 +590,7 @@ job. Comments are free: never cut them to fit.
 - `src/autopilot/round-agent.ts#runAutopilotRound` — 60+ own code lines (cap 100)
 - `src/broker-transport/vendor/voice.ts#parseVoiceEvent` — 60+ own code lines (cap 100)
 - `src/browser/actions.ts#tryResolutionChain` — 60+ own code lines (cap 100)
+- `src/browser/observation.ts#ObservationRegistry.reconcileRefs` — 60+ own code lines (cap 100)
 - `src/browser/secret-capture.ts#createBrowserSecretCaptureTool` — 60+ own code lines (cap 100)
 - `src/browser/secret-capture.ts#withBrowserLock:callback` — 60+ own code lines (cap 100)
 - `src/canonical-loop/adapters/app-build-smoke-gate.ts#evaluateSmoke` — 60+ own code lines (cap 100)

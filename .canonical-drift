@@ -9,7 +9,6 @@ ClassifierResult src x2
 CLIENT_ID src x2
 CONTINUE src x2
 ensureDir src x2
-ensureDirs src x3
 err src x2
 ExtractionResult src x2
 extractStructure src x2

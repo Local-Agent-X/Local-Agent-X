@@ -7,7 +7,7 @@
 
 import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { runsDir, ensureDirs } from "./paths.js";
+import { runsDir, ensureRunsDir } from "./paths.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("agent-store");
@@ -64,7 +64,7 @@ function migrateStatusFilter(s: string): string {
 export class AgentRunStore {
   private static instance: AgentRunStore;
 
-  private constructor() { ensureDirs(); }
+  private constructor() { ensureRunsDir(); }
 
   static getInstance(): AgentRunStore {
     if (!AgentRunStore.instance) AgentRunStore.instance = new AgentRunStore();
@@ -72,7 +72,7 @@ export class AgentRunStore {
   }
 
   save(run: AgentRun): void {
-    ensureDirs();
+    ensureRunsDir();
     writeFileSync(join(runsDir(), `${run.id}.json`), JSON.stringify(run, null, 2), "utf-8");
   }
 
@@ -91,7 +91,7 @@ export class AgentRunStore {
   }
 
   list(opts?: { limit?: number; offset?: number; sessionId?: string; status?: string }): { runs: AgentRun[]; total: number } {
-    ensureDirs();
+    ensureRunsDir();
     const files = readdirSync(runsDir()).filter(f => f.endsWith(".json"));
 
     let runs: AgentRun[] = [];
@@ -138,7 +138,7 @@ export class AgentRunStore {
   }
 
   clearAll(): number {
-    ensureDirs();
+    ensureRunsDir();
     const files = readdirSync(runsDir()).filter(f => f.endsWith(".json"));
     let count = 0;
     for (const f of files) {

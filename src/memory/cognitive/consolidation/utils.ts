@@ -1,4 +1,4 @@
-// Tiny shared helpers. ensureDirs guarantees the on-disk layout exists
+// Tiny shared helpers. ensureMemoryDir guarantees the on-disk layout exists
 // before any reader/writer runs; todayDateStr is a formatting primitive
 // shared by the fact readers and the consolidation log. Entity slugs come
 // from memory/utils.ts slugify, the one the entity pages are named by.
@@ -8,7 +8,7 @@ import { tokenizeBasic, jaccardSimilarity } from "../../text-utils.js";
 import { memoryDir } from "./types.js";
 import { getLaxDir } from "../../../lax-data-dir.js";
 
-export function ensureDirs(): void {
+export function ensureMemoryDir(): void {
   for (const dir of [getLaxDir(), memoryDir()]) {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   }

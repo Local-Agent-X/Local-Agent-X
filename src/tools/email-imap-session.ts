@@ -23,7 +23,7 @@
 import type { ImapFlow, MailboxLockObject, SearchObject } from "imapflow";
 import {
   BODY_BYTE_LIMIT,
-  capBody,
+  capEmailBody,
   collectAttachments,
   decodeBuffer,
   extractSnippet,
@@ -325,7 +325,7 @@ function sessionOn(open: OpenConnection): ImapSession {
         const { buf, truncated: cutOnWire } = await readCapped(download.content, BODY_BYTE_LIMIT);
         const decoded = decodeBuffer(buf, download.meta?.charset);
         const rendered = selected.isHtml ? htmlToText(decoded) : normalizePlainText(decoded);
-        const capped = capBody(rendered);
+        const capped = capEmailBody(rendered);
         return {
           ...summary,
           body: capped.text,

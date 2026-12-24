@@ -166,7 +166,7 @@ export function normalizePlainText(input: string): string {
   return input.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-export function capBody(text: string): { text: string; truncated: boolean } {
+export function capEmailBody(text: string): { text: string; truncated: boolean } {
   if (text.length <= BODY_CHAR_LIMIT) return { text, truncated: false };
   return { text: text.slice(0, BODY_CHAR_LIMIT), truncated: true };
 }

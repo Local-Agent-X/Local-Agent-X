@@ -380,6 +380,36 @@ describe("Additive-diff gate", () => {
   });
 });
 
+// The gate above only protects the spec if the review applies it to the diff
+// the engine hands in.
+describe("the review applies the additive-diff gate to a chunk's spec changes", () => {
+  const specDiff = (...changes: string[]) =>
+    ["--- a/spec/product.md", "+++ b/spec/product.md", "@@ -1,2 +1,2 @@", " # Sessions", ...changes].join("\n");
+  const reviewSpec = (diff?: string) =>
+    runChunkReview({ chunk: CHUNK, allChunks: [CHUNK], plan: emptyPlan(CHUNK), report: done(), specDiff: diff });
+
+  it.each([
+    ["removes a requirement", specDiff("-session tokens must be hashed at rest")],
+    ["swaps a requirement for a weaker one", specDiff("-session tokens must be hashed at rest", "+session tokens may be stored as is")],
+  ])("halts an otherwise clean chunk that %s, naming the spec change", (_what, diff) => {
+    const outcome = reviewSpec(diff);
+    expect(outcome.action).toBe("halt");
+    expect(outcome.findings.map((f) => f.gate)).toEqual(["additive-diff"]);
+    expect(outcome.reasoning).toMatch(/spec/i);
+    expect(outcome.reasoning).toContain("session tokens must be hashed at rest");
+  });
+
+  it.each([
+    ["only adds to the spec", specDiff("+session tokens must be hashed at rest")],
+    ["replaces a loose line with a stricter one", specDiff("-session tokens are stored encrypted", "+session tokens must be hashed at rest")],
+    ["has no spec diff", undefined],
+    ["has an empty spec diff", ""],
+    ["has a whitespace-only spec diff", " \n\n"],
+  ])("passes the same chunk when it %s", (_what, diff) => {
+    expect(reviewSpec(diff)).toMatchObject({ action: "proceed", findings: [] });
+  });
+});
+
 describe("Phase-gate detector", () => {
   it("halts at the last chunk of a phase referenced in phase-gates section", () => {
     const c5: ParsedChunk = {

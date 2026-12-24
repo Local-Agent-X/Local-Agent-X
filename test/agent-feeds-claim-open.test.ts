@@ -29,7 +29,7 @@ const selectChat = vi.fn();
 const switchSidePanelTab = vi.fn();
 const addNotification = vi.fn();
 const sent: Rec[] = [];
-let claims: Rec = { holders: [], mine: [], others: [] };
+let claims: Rec = { holders: [], others: [] };
 const apiFetch = async () => ({ ok: true, json: async () => claims });
 
 // The listeners claim-open.js adds, kept per load so an earlier load's never fire.
@@ -53,7 +53,7 @@ const EXPORTS = "return { addAgentFeed, reconcileAgentFeeds, refreshWorkClaims, 
 function load(): Panel {
   listeners = [];
   document.body.innerHTML = '<div id="agent-feeds" class="collapsed"></div><span id="agent-count"></span><div id="agent-feeds-scope"></div>'
-    + '<div id="work-claims"></div><span id="other-agents-strip"></span><div id="agents-clash"></div><div id="agent-feeds-list"></div>';
+    + '<span id="other-agents-strip"></span><div id="agents-clash"></div><div id="agent-feeds-list"></div>';
   const factory = new Function(
     "document", "ChatStreamStore", "renderSidebar", "chats", "apiFetch", "setInterval", "selectChat", "switchSidePanelTab", "addNotification",
     [PRELUDE, ...sources, EXPORTS].join("\n"),
@@ -67,8 +67,12 @@ function click(el: Element): void {
 }
 
 const row = (sessionId: string, kind: string, displayName: string, opId: string | null) =>
-  ({ sessionId, opId, kind, displayName, task: "", state: "active", folder: "repo", areas: [], clashesWith: ["another agent"] });
-const strip = (name: string) => [...document.querySelectorAll("#work-claims .work-claim-row")].find((el) => el.textContent?.includes(name))!;
+  ({ sessionId, opId, kind, displayName, task: "", state: "active", folder: "repo", areas: [], clashesWithMe: false });
+/** The agent's row in the pill's panel, opening the panel when it is shut (a click on a row shuts it). */
+function panelRow(p: Panel, name: string): Element {
+  if (!document.querySelector("#other-agents-strip .agents-panel")) p.toggleAgentsPanel();
+  return [...document.querySelectorAll("#other-agents-strip .other-agent")].find((el) => el.textContent?.includes(name))!;
+}
 const panelOpen = () => document.getElementById("agent-feeds")!.classList.contains("active");
 
 beforeEach(() => {
@@ -79,12 +83,13 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
-describe("a row in the WORKING ON strip opens that agent's work", () => {
+describe("a row in the pill's panel opens that agent's work", () => {
   it("draws every row as something to click, for workers and chats alike", async () => {
     const p = load();
-    claims = { holders: [], mine: [row("chat-a", "chat", "Label checker", null)], others: [row("w-1", "worker", "Skeptic", "op-skeptic")] };
+    claims = { holders: [], others: [row("chat-b", "chat", "Shop helper", null), row("w-1", "worker", "Skeptic", "op-skeptic")] };
     await p.refreshWorkClaims();
-    const rows = [...document.querySelectorAll("#work-claims .work-claim-row")];
+    p.toggleAgentsPanel();
+    const rows = [...document.querySelectorAll("#other-agents-strip .other-agent")];
     expect(rows.map((el) => [el.getAttribute("role"), el.getAttribute("tabindex"), el.getAttribute("title")])).toEqual([
       ["button", "0", "Open this chat"], ["button", "0", "Show what this agent is doing"],
     ]);
@@ -97,10 +102,10 @@ describe("a row in the WORKING ON strip opens that agent's work", () => {
     p.addAgentFeed({ id: "op-build", name: "Build", type: "orchestrator", status: "working", chatId: "chat-b" });
     p.addAgentFeed({ id: "op-skeptic", name: "Skeptic: chunk 6", status: "working", parentOpId: "op-build" });
     expect(document.querySelector('[data-agent-row="op-skeptic"]')).toBeNull();
-    claims = { holders: [], mine: [], others: [row("w-1", "worker", "Skeptic", "op-skeptic")] };
+    claims = { holders: [], others: [row("w-1", "worker", "Skeptic", "op-skeptic")] };
     await p.refreshWorkClaims();
 
-    click(strip("Skeptic"));
+    click(panelRow(p, "Skeptic"));
     expect(p.scope()).toBe("all");
     expect(panelOpen()).toBe(true);
     expect(switchSidePanelTab).toHaveBeenCalledWith("agents");
@@ -111,27 +116,27 @@ describe("a row in the WORKING ON strip opens that agent's work", () => {
   it("keeps This chat when the worker is already listed there", async () => {
     const p = load();
     p.addAgentFeed({ id: "op-mine", name: "Mine", status: "working", chatId: "chat-a" });
-    claims = { holders: [], mine: [row("w-2", "worker", "Mine", "op-mine")], others: [] };
+    claims = { holders: [], others: [row("w-2", "worker", "Mine", "op-mine")] };
     await p.refreshWorkClaims();
-    click(strip("Mine"));
+    click(panelRow(p, "Mine"));
     expect(p.scope()).toBe("chat");
     expect(document.querySelector('[data-agent-row="op-mine"]')!.classList.contains("open")).toBe(true);
   });
 
   it("a chat opens that chat", async () => {
     const p = load();
-    claims = { holders: [], mine: [], others: [row("chat-b", "chat", "Shop helper", null)] };
+    claims = { holders: [], others: [row("chat-b", "chat", "Shop helper", null)] };
     await p.refreshWorkClaims();
-    click(strip("Shop helper"));
+    click(panelRow(p, "Shop helper"));
     expect(selectChat).toHaveBeenCalledWith("chat-b");
   });
 
   it("a worker this window never heard of is asked for, then opened when the snapshot lands", async () => {
     vi.useFakeTimers();
     const p = load();
-    claims = { holders: [], mine: [], others: [row("w-3", "worker", "Late", "op-late")] };
+    claims = { holders: [], others: [row("w-3", "worker", "Late", "op-late")] };
     await p.refreshWorkClaims();
-    click(strip("Late"));
+    click(panelRow(p, "Late"));
     expect(sent).toEqual([{ type: "workers_list" }]);
     p.reconcileAgentFeeds([{ opId: "op-late", sessionId: "w-3", task: "Late worker", status: "running" }]);
     vi.advanceTimersByTime(1500);
@@ -142,11 +147,11 @@ describe("a row in the WORKING ON strip opens that agent's work", () => {
   it("says so when there is nothing to open, instead of swallowing the click", async () => {
     vi.useFakeTimers();
     const p = load();
-    claims = { holders: [], mine: [], others: [row("w-4", "worker", "Ghost", "op-ghost"), row("x-1", "chat", "Elsewhere", null)] };
+    claims = { holders: [], others: [row("w-4", "worker", "Ghost", "op-ghost"), row("x-1", "chat", "Elsewhere", null)] };
     await p.refreshWorkClaims();
-    click(strip("Ghost"));
+    click(panelRow(p, "Ghost"));
     vi.advanceTimersByTime(1500);
-    click(strip("Elsewhere"));
+    click(panelRow(p, "Elsewhere"));
     expect(addNotification.mock.calls.map((c) => c[0])).toEqual([
       "Nothing to open for Ghost: this window has no record of its work.",
       "Nothing to open for Elsewhere: this window has no record of its work.",
@@ -157,7 +162,7 @@ describe("a row in the WORKING ON strip opens that agent's work", () => {
 describe("a row in the chat window's pill panel", () => {
   it("opens the same way and closes the panel behind it", async () => {
     const p = load();
-    claims = { holders: [], mine: [], others: [row("chat-b", "chat", "Shop helper", null)] };
+    claims = { holders: [], others: [row("chat-b", "chat", "Shop helper", null)] };
     await p.refreshWorkClaims();
     p.toggleAgentsPanel();
     const agent = document.querySelector("#other-agents-strip .other-agent")!;

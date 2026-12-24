@@ -204,6 +204,17 @@ Read three ways:
 
 ### 4. The user's view
 
+> **Changed 2026-12-24 (owner's call).** The clash badge and the Agents tab's
+> list of agents in the same files are gone, on the desktop and the phone, and
+> a worker's row no longer shows a task line. Two agents in the same files is
+> theirs to settle, and they are told where it happens (§2, §5, §7); shown to
+> the owner it was a warning about work they had not handed out and could do
+> nothing with, and a worker's task line was the first line of a brief one
+> agent wrote for another. What stays on screen: the files under each
+> worker's row, and in a chat's window the pill, its panel and the banner for
+> another agent in that chat's own files or folder (§6). The text below is the
+> design as first built.
+
 **Desktop.** The agents panel (`public/js/chat-agent-feeds*.js`) already lists
 every worker. Each row gains: its task line, the areas it claims (collapsed to
 the top directories, "+3 more"), and a clash badge when another live holder

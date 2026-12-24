@@ -1,7 +1,7 @@
-// ── Opening an agent from the WORKING ON strip or the chat window's pill ──
+// ── Opening an agent from the chat window's pill ──
 //
-// A row in either list (chat-agent-feeds-claims.js) opens what there is to see
-// of that agent:
+// A row in the pill's panel (chat-agent-feeds-claims.js) opens what there is
+// to see of that agent:
 //   - a worker: its row in the Agents tab's job list, detail open, scrolled
 //     into view. "This chat" lists only the jobs this chat started, so the
 //     switch moves to All chats when the row is hidden there. A worker this

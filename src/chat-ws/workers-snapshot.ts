@@ -39,23 +39,20 @@ export interface WorkersSnapshotSources {
    *  another chat, which never gets the build's own paused event, the card
    *  did not change at all (2026-11-26). */
   orchestrators?: () => { opId: string; projectDir: string; sessionId: string; startedAt: number; paused?: boolean; stopping?: "paused" | "cancelled" }[];
-  /** What each agent is changing and who else is in the same files
-   *  (routes/agents/work-claims.ts); absent in a test that lists none. */
-  claims?: () => { sessionId: string; opId: string | null; areas: string[]; clashesWith: string[] }[];
+  /** What each agent is changing (routes/agents/work-claims.ts); absent in
+   *  a test that lists none. */
+  claims?: () => { sessionId: string; opId: string | null; areas: string[] }[];
 }
 
-/** Put each worker's areas and clashes on its row: a worker is the holder
- *  whose op it is, or whose session is the named agent's (`agent-<id>`). */
+/** Put each worker's areas on its row: a worker is the holder whose op it
+ *  is, or whose session is the named agent's (`agent-<id>`). The contract's
+ *  `clashesWith` is never filled: who overlaps whom is the agents' to settle
+ *  and is not put on the owner's phone (routes/agents/work-claims.ts). */
 function withClaims(workers: WorkerSnapshot[], claims: NonNullable<ReturnType<NonNullable<WorkersSnapshotSources["claims"]>>>): WorkerSnapshot[] {
   if (claims.length === 0) return workers;
   return workers.map((w) => {
     const row = claims.find((c) => c.opId === w.opId || c.sessionId === `agent-${w.opId}`);
-    if (!row) return w;
-    return {
-      ...w,
-      ...(row.areas.length ? { areas: row.areas } : {}),
-      ...(row.clashesWith.length ? { clashesWith: row.clashesWith } : {}),
-    };
+    return row?.areas.length ? { ...w, areas: row.areas } : w;
   });
 }
 

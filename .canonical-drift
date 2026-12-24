@@ -13,7 +13,6 @@ err src x2
 extractText src x2
 fingerprintOf src x2
 GENESIS_PREV_HASH src x2
-handleSecurityRoutes src x2
 InboxMutation src x2
 InstallReport src x2
 IS_WIN src x2

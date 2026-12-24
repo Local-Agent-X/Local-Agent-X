@@ -7,7 +7,7 @@ import { handleDiagnosticsRoutes } from "./diagnostics.js";
 import { handlePluginsRoutes } from "./plugins.js";
 import { handlePreferencesRoutes } from "./preferences.js";
 import { handleProvidersRoutes } from "./providers.js";
-import { handleSecurityRoutes } from "./security.js";
+import { handleExportRoutes } from "./security.js";
 import { handleMoodRoutes } from "./mood.js";
 import { handleAndroidRoutes } from "./android.js";
 
@@ -20,7 +20,7 @@ const handlers: RouteHandler[] = [
   handlePluginsRoutes,
   handlePreferencesRoutes,
   handleProvidersRoutes,
-  handleSecurityRoutes,
+  handleExportRoutes,
   handleMoodRoutes,
   handleAndroidRoutes,
 ];

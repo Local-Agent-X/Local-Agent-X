@@ -5,7 +5,7 @@ import { jsonResponse, safeErrorMessage, corsHeaders } from "../../server-utils.
 import { redactCredentials } from "../../security/index.js";
 import { listAuditFiles } from "../../threat/audit-crypto.js";
 
-export const handleSecurityRoutes: RouteHandler = async (method, url, req, res, ctx) => {
+export const handleExportRoutes: RouteHandler = async (method, url, req, res, ctx) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   // History export

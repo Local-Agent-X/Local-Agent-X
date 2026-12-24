@@ -37,6 +37,7 @@ import { loadFileAccessModeAtLeast } from "../security/layer/index.js";
 import { ThreatEngine } from "../threat/threat-engine.js";
 import { replyToInboxItem, type InboxReplyResult } from "../inbox/reply.js";
 import { getChatHandler } from "../chat-ws/chat-handler.js";
+import type { InboxMutation } from "../chat-ws/inbox-frames.js";
 import { recordExternalIngestion } from "../data-lineage/external.js";
 import { createLogger } from "../logger.js";
 import { EventBus } from "../event-bus.js";
@@ -44,8 +45,6 @@ import { EventBus } from "../event-bus.js";
 const logger = createLogger("routes.inbox");
 
 type ChangedFrame = Extract<InboxFrame, { type: "inbox_changed" }>;
-/** The bell's plain answers: everything but Approve and Decline. */
-export type InboxMutation = Exclude<ChangedFrame["action"], "approve" | "decline">;
 
 const MUTATION_PATHS: Record<string, InboxMutation> = {
   "/api/inbox/read": "read",

@@ -11,7 +11,7 @@ import { subscribeOpStream, subscribeOpEvents } from "../control-api.js";
 import { isTerminalState, type TerminalState } from "../terminal-states.js";
 import { contextStatusForTokens } from "../../context-manager/status.js";
 import { resolveContextWindow } from "../../context-manager/model-windows.js";
-import type { AnthropicTransport } from "../../context-manager/effective-window.js";
+import type { AnthropicBillingLane } from "../../context-manager/effective-window.js";
 import { providerSearchEvents } from "./provider-search-events.js";
 import { checkpointStopNotice, deadlineStopNotice, maxTurnsStopNotice, type StopNotice } from "./stop-notices.js";
 
@@ -235,7 +235,7 @@ export function createEventPump(opId: string): EventPump {
       // tool rounds ran up to 90% of its window and compacted twice.
       // `transport` is the op's billing lane, stamped by the commit
       // (checkpoint.ts); a pre-stamp event sizes on the subscription lane.
-      const ctx = (event.body as { context?: { promptTokens: number; model: string; transport?: AnthropicTransport; compacted: boolean } }).context;
+      const ctx = (event.body as { context?: { promptTokens: number; model: string; transport?: AnthropicBillingLane; compacted: boolean } }).context;
       if (!ctx) return;
       // A window nobody has measured yet is the unloaded-model placeholder
       // (8,192): a first cold round sized against it read "395% critical"

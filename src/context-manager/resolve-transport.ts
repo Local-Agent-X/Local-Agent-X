@@ -1,5 +1,5 @@
 import type { CredentialSource } from "../auth/auth-provider.js";
-import type { AnthropicTransport } from "./effective-window.js";
+import type { AnthropicBillingLane } from "./effective-window.js";
 
 /**
  * Which Anthropic billing lane a request runs over, for context-window sizing
@@ -21,7 +21,7 @@ import type { AnthropicTransport } from "./effective-window.js";
  * (see effectiveContextWindow), so resolving it on a Codex/Gemini turn is
  * harmless.
  */
-export function resolveAnthropicTransport(authSource?: CredentialSource): AnthropicTransport {
+export function resolveAnthropicTransport(authSource?: CredentialSource): AnthropicBillingLane {
   return authSource === "secrets-store" ? "api" : "cli";
 }
 
@@ -33,7 +33,7 @@ export interface OpCredentialSource {
   contextPack?: { routing?: { authSource?: CredentialSource } };
 }
 
-export function opAnthropicTransport(op: OpCredentialSource): AnthropicTransport {
+export function opAnthropicTransport(op: OpCredentialSource): AnthropicBillingLane {
   const descriptor = op.runtimeDescriptor as { authSource?: CredentialSource } | undefined;
   return resolveAnthropicTransport(descriptor?.authSource ?? op.contextPack?.routing?.authSource);
 }

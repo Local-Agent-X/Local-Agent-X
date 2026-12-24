@@ -17,7 +17,7 @@ import { readOp } from "../ops/op-store.js";
 import { readOpTurns } from "./store.js";
 import type { OpTurnRow } from "./types.js";
 import { ANTHROPIC_ADAPTER_NAME } from "./adapters/anthropic/types.js";
-import { effectiveContextWindow, type AnthropicTransport } from "../context-manager/effective-window.js";
+import { effectiveContextWindow, type AnthropicBillingLane } from "../context-manager/effective-window.js";
 
 export interface OpUsageAggregate {
 	usageInputTokens: number;
@@ -196,7 +196,7 @@ export interface LastTurnUsage {
  * stamped, and the next turn falls back to the pure estimate. Bounded, and
  * strictly better than the always-pure-estimate status quo.
  */
-export function lastTurnUsage(opId: string, transport: AnthropicTransport = "cli"): LastTurnUsage | null {
+export function lastTurnUsage(opId: string, transport: AnthropicBillingLane = "cli"): LastTurnUsage | null {
 	try {
 		const turns = readOpTurns(opId);
 		for (let i = turns.length - 1; i >= 0; i--) {
@@ -251,7 +251,7 @@ export function lastTurnUsage(opId: string, transport: AnthropicTransport = "cli
  * larger than one request can be on the op's billing lane (`transport`,
  * omitted → the subscription lane).
  */
-export function roundPromptTokens(turn: OpTurnRow, transport: AnthropicTransport = "cli"): number | null {
+export function roundPromptTokens(turn: OpTurnRow, transport: AnthropicBillingLane = "cli"): number | null {
 	const payload = turn.providerState?.providerPayload as Record<string, unknown> | undefined;
 	const input = payload?.usageInputTokens;
 	if (typeof input !== "number" || (turn.observedTools?.length ?? 0) > 0) return null;

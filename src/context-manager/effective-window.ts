@@ -19,7 +19,7 @@ import { lookupContextWindow } from "./model-windows.js";
  * ceiling to the nominal 1M for models the lane has never served that wide,
  * and reinstates the un-compactable session death documented below.
  */
-export type AnthropicTransport = "api" | "cli";
+export type AnthropicBillingLane = "api" | "cli";
 
 /**
  * Fallback ceiling for an Anthropic model on the subscription lane that has
@@ -105,7 +105,7 @@ export function subscriptionWindow(model: string): number {
  *
  * `transport` omitted → nominal window (historical behavior preserved).
  */
-export function effectiveContextWindow(model: string, transport?: AnthropicTransport): number {
+export function effectiveContextWindow(model: string, transport?: AnthropicBillingLane): number {
   const nominal = lookupContextWindow(model);
   if (transport === "cli" && isAnthropicModel(model)) {
     return Math.min(nominal, subscriptionWindow(model));

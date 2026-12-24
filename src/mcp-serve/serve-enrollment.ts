@@ -15,7 +15,7 @@
 // request would otherwise lock every other app out of `/connect`, which the
 // request caps bound already (app-requests.ts).
 import { createLogger } from "../logger.js";
-import type { ServeNetwork, ServePeerKind } from "./config.js";
+import type { ServeAccess, ServeNetwork, ServePeerKind } from "./config.js";
 import { localAppRequests } from "./app-requests.js";
 import { servePairing } from "./pairing.js";
 import { issuePeerToken, PeerNameTaken } from "./peer-auth.js";
@@ -67,9 +67,9 @@ export function enrollmentAnswering(path: string, at: EnrollmentAt): boolean {
 }
 
 /** The token for a caller the owner allowed under `name`, or null when an approved caller took the name since. */
-function issueUnder(kind: ServePeerKind, name: string, dataDir: string): string | null {
+function issueUnder(kind: ServePeerKind, name: string, dataDir: string, access?: ServeAccess): string | null {
   try {
-    return issuePeerToken(kind, name, dataDir).token;
+    return issuePeerToken(kind, name, dataDir, access).token;
   } catch (e) {
     if (!(e instanceof PeerNameTaken)) throw e;
     logger.warn(`[mcp-serve] no key issued: ${e.message}; the caller hears it was declined`);
@@ -83,7 +83,7 @@ export function answerEnrollment(path: string, body: unknown, at: EnrollmentAt):
   let answer: EnrollmentAnswer;
   if (path === "/pair") answer = servePairing().message(body, at.pin as string, (name) => issueUnder("machine", name, at.dataDir));
   else if (path === "/connect") answer = localAppRequests().request(body);
-  else answer = localAppRequests().claim(body, (name) => issueUnder("local-app", name, at.dataDir));
+  else answer = localAppRequests().claim(body, (name, access) => issueUnder("local-app", name, at.dataDir, access));
   if (changesView(answer)) notifySettings();
   return answer;
 }

@@ -2,7 +2,7 @@ import { classifyJson } from "../classifiers/classify-conveniences.js";
 import { userAuthoredRows } from "../harness-rows.js";
 import { createLogger } from "../logger.js";
 import { userAuthoredRequest } from "../slash-commands.js";
-import type { Session } from "../types.js";
+import { COMPACTION_PREFIX, type Session } from "../types.js";
 
 // A chat's title.
 //
@@ -100,6 +100,30 @@ function typedMessages(session: Session): string[] {
   return userAuthoredRows(session.messages)
     .filter((m) => m.role === "user")
     .map((m) => (typeof m.content === "string" ? m.content : ""));
+}
+
+/** The text of a row, its text parts when it holds pictures too. */
+function rowText(content: unknown): string {
+  if (typeof content === "string") return content;
+  return Array.isArray(content) ? content.map((p) => (p as { text?: unknown } | null)?.text).filter((t) => typeof t === "string").join("\n") : "";
+}
+
+/**
+ * Whether a chat's title is a name, not the start of something its user typed
+ * (titleFromFirstMessage), for a reader who may see titles and never messages.
+ * `answering` is the message a running turn answers, which the chat may not
+ * have saved yet. False where it cannot be told: no typed text is on record,
+ * or the first message went into a compaction summary.
+ */
+export function hasNameOfItsOwn(session: Session, answering?: string): boolean {
+  const title = session.title.replace(/\.\.\.$/, "").trim();
+  const typed = userAuthoredRows(session.messages).filter((m) => m.role === "user").map((m) => rowText(m.content));
+  if (typed.length === 0 && answering) typed.push(answering);
+  if (!title || !typed[0]?.trim() || rowText(session.messages[0]?.content).startsWith(COMPACTION_PREFIX)) return false;
+  // A cut title, or one over a line break, is looked for anywhere: what was
+  // sent with the message (a file's note) may stand before the user's words.
+  const anywhere = session.title.endsWith("...") || title.includes("\n");
+  return !typed.map(userAuthoredRequest).some((m) => (anywhere ? m.includes(title) : m.split("\n").some((line) => line.trim().startsWith(title))));
 }
 
 /**

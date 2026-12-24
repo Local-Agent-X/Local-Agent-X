@@ -133,6 +133,37 @@ describe("the stored settings", () => {
   });
 });
 
+describe("the access a peer was approved for", () => {
+  const stored = (row: Record<string, unknown>) => {
+    issuePeerToken("machine", "Office PC", dir);
+    const raw = JSON.parse(readFileSync(mcpServeConfigPath(dir), "utf-8"));
+    writeFileSync(mcpServeConfigPath(dir), JSON.stringify({ ...raw, peers: [{ ...raw.peers[0], ...row }] }));
+    return readMcpServeConfig(dir).peers;
+  };
+
+  it("is kept on an app's row, also when another caller's change rewrites the file; a caller that asks has none", () => {
+    const { peer } = issuePeerToken("local-app", "Agent City", dir, "watch");
+    expect(peer.access).toBe("watch");
+    issuePeerToken("local-app", "Staff Hub", dir);
+    const [city, hub] = readMcpServeConfig(dir).peers;
+    expect(city).toEqual(peer);
+    expect(hub).not.toHaveProperty("access");
+  });
+
+  it("to watch is never a machine's: none is issued, and a stored one is not served at all", () => {
+    expect(() => issuePeerToken("machine", "Office PC", dir, "watch")).toThrow(/Only an app/);
+    expect(readMcpServeConfig(dir).peers).toEqual([]);
+    expect(stored({ access: "watch" })).toEqual([]);
+  });
+
+  it("that this machine does not know drops the row, rather than serving it as one that asks", () => {
+    for (const access of ["ask", "all", "", null, true]) {
+      expect(stored({ kind: "local-app", access }), String(access)).toEqual([]);
+      writeFileSync(mcpServeConfigPath(dir), "{}");
+    }
+  });
+});
+
 describe("the serve listener's flood guard", () => {
   let clock = 1_000_000;
   const guard = () => new ServeFloodGuard({ maxFailures: 3, windowMs: 60_000, lockoutMs: 300_000, now: () => clock });

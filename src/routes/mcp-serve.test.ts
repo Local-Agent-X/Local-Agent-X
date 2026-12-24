@@ -226,6 +226,20 @@ describe("what the routes take and give", () => {
     expect((await call("POST", "/api/mcp-serve/owner/peers/limit", "agent", { id: peer.id, turnsPerDay: 9999 })).status).toBe(403);
   });
 
+  it("an app that only watches is told apart in the status, a waiting one too, and has no turns to set", async () => {
+    servingOn();
+    const { peer } = issuePeerToken("local-app", "Agent City", dir, "watch");
+    localAppRequests().request({ name: "Wall screen", access: "watch" });
+    const shown = await call("GET", "/api/mcp-serve", "agent");
+    expect(shown.body.peers).toEqual([expect.objectContaining({ id: peer.id, kind: "local-app", access: "watch" })]);
+    expect(shown.body.appRequests).toEqual([expect.objectContaining({ name: "Wall screen", access: "watch", card: expect.stringContaining("wants to watch what your agents are doing") })]);
+    expect((await call("POST", "/api/mcp-serve/owner/peers/limit", "operator", { id: peer.id, turnsPerDay: 5 })).status).toBe(409);
+    const [waiting] = shown.body.appRequests as Array<{ id: string }>;
+    expect((await call("POST", "/api/mcp-serve/owner/apps/approve", "agent", { id: waiting.id, name: "Wall screen" })).status).toBe(403);
+    expect((await call("POST", "/api/mcp-serve/peers/revoke", "agent", { id: peer.id })).status).toBe(200);
+    expect(readMcpServeConfig(dir).peers).toEqual([]);
+  });
+
   it("a second caller under an approved caller's name is refused, so cards never name two callers alike", async () => {
     servingOn();
     issuePeerToken("machine", "Staff Hub", dir);

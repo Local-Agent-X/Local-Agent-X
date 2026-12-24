@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "../mcp-client/types.js";
 import { mcpToolListFingerprint } from "../mcp-client/tool-pin.js";
 import { screenRemoteTools } from "../mcp-client/remote-tools.js";
-import { handleServeMessage, isRpcMessage, malformedMessageAnswer, negotiateServeVersion, RPC_INVALID_PARAMS, RPC_INVALID_REQUEST, RPC_METHOD_NOT_FOUND, RPC_PARSE_ERROR, SERVED_TOOLS, type RpcSessionState } from "./rpc-server.js";
+import { handleServeMessage, isRpcMessage, malformedMessageAnswer, negotiateServeVersion, RPC_INVALID_PARAMS, RPC_INVALID_REQUEST, RPC_METHOD_NOT_FOUND, RPC_PARSE_ERROR, SERVED_TOOLS, type RpcSessionState, WATCH_TOOLS } from "./rpc-server.js";
 
 const fresh = (): RpcSessionState => ({ protocolVersion: null });
 const ask = (method: string, params: unknown = {}, state = fresh()) => handleServeMessage({ jsonrpc: "2.0", id: 1, method, params }, state).reply;
@@ -43,6 +43,25 @@ describe("what it answers", () => {
   // paired machine and approved app sees: do it on purpose.
   it("lists tools whose fingerprint is stable", () => {
     expect(mcpToolListFingerprint(SERVED_TOOLS)).toMatchInlineSnapshot(`"a6bd9f1af8ae559259d7b4f50c8cceedcb225fcada78f80db9177419d9ba75af"`);
+  });
+
+  it("a caller approved only to watch is listed watch alone, with a stable fingerprint of its own", () => {
+    const reply = handleServeMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" }, fresh(), "watch").reply as { result: { tools: typeof WATCH_TOOLS } };
+    expect(reply.result.tools).toBe(WATCH_TOOLS);
+    expect(reply.result.tools.map((t) => t.name)).toEqual(["watch"]);
+    expect(Object.isFrozen(WATCH_TOOLS)).toBe(true);
+    expect(mcpToolListFingerprint(WATCH_TOOLS)).toMatchInlineSnapshot(`"d1a8259f6bd3cd2ca00555074d728853f969878d908a73b56e83bda4abe048b5"`);
+    expect(screenRemoteTools("peer", WATCH_TOOLS).held).toEqual([]);
+  });
+
+  it("a tool of the other access is answered exactly as a made-up name is", () => {
+    const callAs = (name: string, access?: "watch") => handleServeMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } }, fresh(), access);
+    for (const name of ["ask", "task_status", "task_stop"]) {
+      expect(callAs(name, "watch"), name).toEqual(callAs("made_up", "watch"));
+      expect(callAs(name).call, name).toMatchObject({ name });
+    }
+    expect(callAs("watch")).toEqual(callAs("made_up"));
+    expect(callAs("watch", "watch").call).toMatchObject({ name: "watch", args: {} });
   });
 
   it("lists tools LAX's own client hands a model whole", () => {

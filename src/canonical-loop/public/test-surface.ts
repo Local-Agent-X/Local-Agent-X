@@ -32,3 +32,6 @@ export { appendOpMessage } from "../store.js";
 // tool-execution/peer-loop-gate.test.ts) make an agent run's op the way the
 // agent runner makes it, to read who started it.
 export { agentRunLineage, createAgentOperation } from "../agent-runner/run.js";
+// The watch feed's test (mcp-serve/watch-feed.test.ts) hands it one event
+// twice, as the relay from a worker process may.
+export { recordRunEvent } from "../run-observer.js";

@@ -14,7 +14,7 @@
 // themselves, and the turn `ask` starts makes its tool calls through
 // src/tool-execution/ like any other turn.
 import { AGENT_X_SERVER_NAME, PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS, type MCPJsonRpcMessage, type MCPTool } from "../mcp-client/types.js";
-import type { ServePeer } from "./config.js";
+import type { ServeAccess, ServePeer } from "./config.js";
 
 /** JSON-RPC's own error codes. */
 export const RPC_PARSE_ERROR = -32700;
@@ -33,7 +33,7 @@ const SERVER_INFO = { name: AGENT_X_SERVER_NAME, version: "1.0.0" };
 
 const TASK_ID_SCHEMA = { type: "string", description: "The task id an earlier ask answered with.", maxLength: 128 };
 
-/** The tools this machine serves, in the order it lists them. */
+/** The tools this machine serves a caller that asks, in the order it lists them. */
 export const SERVED_TOOLS: readonly MCPTool[] = Object.freeze([
   {
     name: "ask",
@@ -63,6 +63,28 @@ export const SERVED_TOOLS: readonly MCPTool[] = Object.freeze([
   },
 ] satisfies MCPTool[]);
 
+/** The longest cursor `watch` reads; its own are far shorter. */
+const WATCH_CURSOR_MAX_CHARS = 64;
+
+/** The one tool an app approved to watch is served. */
+export const WATCH_TOOLS: readonly MCPTool[] = Object.freeze([
+  {
+    name: "watch",
+    description: "See what the agents on this machine are doing: every run under way, with its kind of work and a short name, and what started, finished, failed or was blocked since an earlier look. Call it again with the cursor it answered with.",
+    inputSchema: {
+      type: "object",
+      properties: { cursor: { type: "string", description: "The cursor the last watch answered with; leave it out the first time. One this machine no longer knows gives no events and a new cursor.", maxLength: WATCH_CURSOR_MAX_CHARS } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+] satisfies MCPTool[]);
+
+/** The tools a caller of this access is served: the whole of what it can see and reach. */
+export function servedToolsFor(access: ServeAccess | undefined): readonly MCPTool[] {
+  return access === "watch" ? WATCH_TOOLS : SERVED_TOOLS;
+}
+
 /** What the listener keeps per MCP session and hands to every message on it. */
 export interface RpcSessionState {
   /** The version `initialize` settled on; null until then. */
@@ -70,7 +92,7 @@ export interface RpcSessionState {
 }
 
 /** The names of the tools this machine serves. */
-export type ServedToolName = "ask" | "task_status" | "task_stop";
+export type ServedToolName = "ask" | "task_status" | "task_stop" | "watch";
 
 /** A call to a served tool, for the listener to run with the peer whose token it checked. */
 export interface ServedToolCall {
@@ -134,10 +156,10 @@ export function isRpcMessage(message: unknown): message is MCPJsonRpcMessage {
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-function callTool(id: number | string, params: unknown): RpcAnswer {
+function callTool(id: number | string, params: unknown, tools: readonly MCPTool[]): RpcAnswer {
   const p = isObject(params) ? params : {};
   const name = p.name;
-  if (typeof name !== "string" || !SERVED_TOOLS.some((t) => t.name === name)) return failure(id, RPC_INVALID_PARAMS, "Unknown tool");
+  if (typeof name !== "string" || !tools.some((t) => t.name === name)) return failure(id, RPC_INVALID_PARAMS, "Unknown tool");
   if (p.arguments !== undefined && !isObject(p.arguments)) return failure(id, RPC_INVALID_PARAMS, "arguments must be an object");
   const token = isObject(p._meta) ? p._meta.progressToken : undefined;
   const progressToken = typeof token === "string" || (typeof token === "number" && Number.isFinite(token)) ? token : undefined;
@@ -153,9 +175,11 @@ export function toolCallReply(id: number | string, value: ServedToolResult): MCP
 /**
  * The answer to one message on a session. `initialize` settles the session's
  * version in `state`. A response or notification from the caller is read and
- * not answered.
+ * not answered. `access` is the caller's, from its approval: it decides which
+ * tools exist for it, and a tool of the other access is as unknown as a
+ * made-up one.
  */
-export function handleServeMessage(message: MCPJsonRpcMessage, state: RpcSessionState): RpcAnswer {
+export function handleServeMessage(message: MCPJsonRpcMessage, state: RpcSessionState, access?: ServeAccess): RpcAnswer {
   if (typeof message.method !== "string") return { reply: null };
   const id = message.id;
   if (id === undefined || id === null) return { reply: null };
@@ -166,8 +190,8 @@ export function handleServeMessage(message: MCPJsonRpcMessage, state: RpcSession
       return result(id, { protocolVersion: version, capabilities: { tools: { listChanged: false } }, serverInfo: SERVER_INFO });
     }
     case "ping": return result(id, {});
-    case "tools/list": return result(id, { tools: SERVED_TOOLS });
-    case "tools/call": return callTool(id, message.params);
+    case "tools/list": return result(id, { tools: servedToolsFor(access) });
+    case "tools/call": return callTool(id, message.params, servedToolsFor(access));
     default: return failure(id, RPC_METHOD_NOT_FOUND, "Method not found");
   }
 }

@@ -1,0 +1,184 @@
+// The watch feed over the loop's real op store and event seam: what runs, what
+// happened since a cursor, ids that say nothing, a worker process's repeats
+// told once, an agent told of once whatever ops it runs, and nothing listening
+// once nobody may watch.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Handler } from "../agency/handler.js";
+import { EventBus } from "../event-bus.js";
+import { OP_TYPE } from "../ops/op-types.js";
+import { readMcpServeConfig, writeMcpServeConfig } from "./config.js";
+import { issuePeerToken, revokePeer } from "./peer-auth.js";
+import { WATCH_IDLE_MS, watchFeedIsOpen, watchRuns, type WatchAnswer } from "./watch-feed.js";
+import { closeWatchFeed } from "./watch-switch.js";
+import { agentRuntime, emitOpEvent, moveOp, putOp } from "./watch-op.test-helper.js";
+
+const ctx = { sessionStore: { list: () => [], load: () => null } } as never;
+const look = async (cursor?: string): Promise<WatchAnswer> => (await watchRuns(ctx, cursor, () => true))!;
+const told = (a: WatchAnswer) => a.events.map((e) => (e.trouble ? `${e.type}:${e.trouble}` : e.type));
+const finished = (opId: string, body: Record<string, unknown>) => emitOpEvent(opId, "tool_finished", { turnIdx: 0, durationMs: 1, ...body });
+
+let open: Array<ReturnType<typeof putOp>>;
+const running = (type: string, over = {}) => { const op = putOp(type, over); open.push(op); return op; };
+/** An op that starts now: queued on disk, then moved to running. */
+const starting = (type: string, over = {}) => { const op = putOp(type, over, "queued"); open.push(op); moveOp(op, "running"); return op; };
+
+beforeEach(() => { open = []; });
+afterEach(() => {
+  vi.useRealTimers();
+  closeWatchFeed();
+  for (const op of open) if (["running", "queued", "paused"].includes(op.canonical!.state!)) moveOp(op, "cancelled");
+});
+
+describe("watch", () => {
+  it("first gives what runs, with no events, then what happened after its cursor", async () => {
+    const before = running(OP_TYPE.mailWatch);
+    const first = await look();
+    expect(first.events).toEqual([]);
+    expect(first.running).toEqual([{ id: expect.any(String), kind: "general", name: "Checking mail", startedAt: before.startedAt }]);
+
+    const op = starting(OP_TYPE.travelWatch);
+    const second = await look(first.cursor);
+    expect(second.running).toHaveLength(2);
+    expect(second.events).toEqual([{ at: expect.stringMatching(/^\d{4}-.*Z$/), id: expect.any(String), type: "started", kind: "general", name: "Watching travel" }]);
+    expect(second.running.map((r) => r.id)).toContain(second.events[0].id);
+
+    moveOp(op, "succeeded");
+    moveOp(before, "failed");
+    const third = await look(second.cursor);
+    expect(told(third)).toEqual(["finished", "failed"]);
+    expect(third.events[0].id).toBe(second.events[0].id);
+    expect(third.running).toEqual([]);
+    expect((await look("made-up.3")).events).toEqual([]);
+  });
+
+  it("ids say nothing of the op, and stay a run's own across a close", async () => {
+    const op = running(OP_TYPE.mailWatch);
+    const [a] = (await look()).running;
+    expect(a.id).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(op.id).not.toContain(a.id);
+    closeWatchFeed();
+    const cursor = (await look()).cursor;
+    closeWatchFeed();
+    const again = await look(cursor);
+    expect(again.running[0].id).toBe(a.id);
+    expect(again.events).toEqual([]);
+  });
+
+  it("the kind is what the run's tools say, as it goes; a build is coding from the start", async () => {
+    const op = running(OP_TYPE.freeform);
+    running(OP_TYPE.appBuild);
+    const kinds = async () => Object.fromEntries((await look()).running.map((r) => [r.name, r.kind]));
+    expect(await kinds()).toEqual({ "Working on a chat's request": "general", "Building an app": "coding" });
+    emitOpEvent(op.id, "tool_started", { turnIdx: 0, tool: "web_search" });
+    expect((await kinds())["Working on a chat's request"]).toBe("research");
+  });
+
+  it("a blocked step and a declined one are trouble, told once and without the step, its arguments or the reason", async () => {
+    const op = running(OP_TYPE.mailWatch);
+    const { cursor } = await look();
+    const blocked = finished(op.id, { tool: "http_request", status: "blocked", block: { layer: "arikernel", reason: "SECRET REASON", notice: "none" } });
+    const { recordRunEvent } = await import("../canonical-loop/public/test-surface.js");
+    recordRunEvent(blocked);
+    finished(op.id, { tool: "bash", status: "declined" });
+    finished(op.id, { tool: "show_unblock_control", status: "ok", block: { layer: "quarantine-notice", reason: "x", notice: "none" } });
+    finished(op.id, { tool: "bash", status: "error" });
+    const seen = await look(cursor);
+    expect(told(seen)).toEqual(["trouble:blocked", "trouble:refused"]);
+    expect(JSON.stringify(seen)).not.toMatch(/SECRET REASON|http_request|bash|RAW TASK/);
+  });
+
+  it("an op still waiting for its first turn is not running; one paused after it began is", async () => {
+    const queued = putOp(OP_TYPE.mailWatch, { startedAt: undefined }, "queued");
+    const paused = putOp(OP_TYPE.travelWatch, {}, "paused");
+    open.push(queued, paused);
+    const first = await look();
+    expect(first.running.map((r) => r.name)).toEqual(["Watching travel"]);
+    // Neither a resume nor an op that never ran is news.
+    moveOp(paused, "running");
+    moveOp(queued, "cancelled");
+    expect((await look(first.cursor)).events).toEqual([]);
+  });
+
+  it("a run stopped by someone finished; a repeated end is told once", async () => {
+    const { cursor } = await look();
+    const op = starting(OP_TYPE.mailWatch);
+    moveOp(op, "cancelled");
+    emitOpEvent(op.id, "state_changed", { from: "running", to: "cancelled", reason: "relayed again" });
+    emitOpEvent(op.id, "state_changed", { from: "queued", to: "running", reason: "relayed late" });
+    expect(told(await look(cursor))).toEqual(["started", "finished"]);
+  });
+});
+
+describe("a spawned agent", () => {
+  const spawn = () => Handler.getInstance().attachExternalRun({ name: "Checkout", role: "builder", task: "RAW TASK TEXT" }).agentId;
+
+  it("is one run over the ops it runs, and ends when the agent does", async () => {
+    const { cursor } = await look();
+    const agentId = spawn();
+    const one = starting(OP_TYPE.agentSpawn, agentRuntime(agentId));
+    moveOp(one, "succeeded");
+    // Its work merges, or it is sent back: still the same run.
+    const between = await look(cursor);
+    expect(told(between)).toEqual(["started"]);
+    expect(between.running.map((r) => r.name)).toEqual(["Checkout (Builder)"]);
+    const two = starting(OP_TYPE.agentSpawn, agentRuntime(agentId));
+    moveOp(two, "succeeded");
+    Handler.getInstance().finalizeExternalRun(agentId, { result: "done", success: true });
+    void EventBus.emit("handler:agent-result", { agentId, result: "done", success: true });
+    const after = await look(cursor);
+    expect(told(after)).toEqual(["started", "finished"]);
+    expect(new Set(after.events.map((e) => e.id)).size).toBe(1);
+    expect(after.running).toEqual([]);
+    expect(JSON.stringify(after)).not.toContain(agentId);
+  });
+
+  it("that failed failed, one stopped finished", async () => {
+    const { cursor } = await look();
+    for (const state of ["failed", "cancelled"] as const) {
+      const agentId = spawn();
+      const op = starting(OP_TYPE.agentSpawn, agentRuntime(agentId));
+      moveOp(op, state);
+      Handler.getInstance().finalizeExternalRun(agentId, { result: "no", success: false });
+      void EventBus.emit("handler:agent-result", { agentId, result: "no", success: false, opId: op.id });
+    }
+    expect(told(await look(cursor))).toEqual(["started", "failed", "started", "finished"]);
+  });
+});
+
+describe("the feed costs nothing while nobody may watch", () => {
+  let dir: string;
+  const serving = (enabled: boolean) => writeMcpServeConfig({ ...readMcpServeConfig(dir), enabled }, dir);
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lax-watch-feed-")); });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+
+  it("is closed until the first look, closes on the write that leaves no watching app served, and stays open for another", async () => {
+    serving(true);
+    const a = issuePeerToken("local-app", "Agent City", dir, "watch").peer;
+    const b = issuePeerToken("local-app", "Wall screen", dir, "watch").peer;
+    issuePeerToken("local-app", "Hub", dir);
+    expect(watchFeedIsOpen()).toBe(false);
+    await look();
+    expect(watchFeedIsOpen()).toBe(true);
+    revokePeer(a.id, dir);
+    expect(watchFeedIsOpen()).toBe(true);
+    revokePeer(b.id, dir);
+    expect(watchFeedIsOpen()).toBe(false);
+
+    issuePeerToken("local-app", "Agent City", dir, "watch");
+    await look();
+    serving(false);
+    expect(watchFeedIsOpen()).toBe(false);
+  });
+
+  it("closes at the first event after nobody looked for a while, and an app no longer allowed opens nothing", async () => {
+    await look();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + WATCH_IDLE_MS + 1 });
+    emitOpEvent("op_any", "tool_started", { turnIdx: 0, tool: "read" });
+    expect(watchFeedIsOpen()).toBe(false);
+    expect(await watchRuns(ctx, undefined, () => false)).toBeNull();
+    expect(watchFeedIsOpen()).toBe(false);
+  });
+});

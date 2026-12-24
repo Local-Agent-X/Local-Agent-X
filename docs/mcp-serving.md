@@ -60,13 +60,19 @@ Only callers you let in, each with a key of its own:
 > Agent X is not running would receive it. Approve only an app you started
 > yourself and trust.
 
-Every caller is listed in Settings with its name and can be removed at any
+An app may ask for less: only **to watch** what your agents are doing (below).
+It has a card of its own, which says so.
+
+Every caller is listed in Settings with its name, whether it can ask or only
+watches, and can be removed at any
 time. A key is kept on this machine only as a hash; it is shown to the caller
 once, when it is issued, and never again.
 
 ## What a caller can do
 
-A caller has three tools: **ask**, **task_status** and **task_stop**.
+A caller has three tools: **ask**, **task_status** and **task_stop**. An app you
+approved only to watch has none of them, and one of its own
+([below](#an-app-that-only-watches)).
 
 **ask** runs one ordinary chat turn on this machine, in a thread of the
 caller's own, with this machine's model, tools and approval settings. The turn
@@ -110,6 +116,40 @@ you before that text goes anywhere else. A request your other machine marks
 private is treated the same way here. An app is sent the mark too, but nothing
 makes it honour it (see the warning above).
 
+## An app that only watches
+
+An app on this computer can ask only to see what your agents are doing, for
+example to draw them on a screen. It has one tool, **watch**, which starts
+nothing and changes nothing. It cannot ask your agent to do anything, and
+another machine cannot be given this access.
+
+What it sees, each time it looks (at most 120 times a minute):
+
+- **Each running agent**: its kind of work (coding, research, browser,
+  computer, connector or general), a short name for what it is working on, and
+  when it started.
+- **What happened since it last looked**: a run started, finished (one that was
+  stopped counts as finished) or failed, a step was blocked, or you declined
+  one. Never which step, or why.
+
+The short name is one line of at most 80 characters with any secret masked:
+
+- a chat is named by its title, or "Chat" while its title is still the first
+  words you typed, and always for a private chat;
+- an agent, or a build's worker, is named by the name and role it was started
+  with;
+- background work has fixed words for what it is, such as "Checking mail";
+- anything another caller or a contact on a bridge asked for is "A caller's
+  request".
+
+It never sees what you or anyone wrote, a reply, a file, a tool's name or a
+session's id. A title or an agent's name can still say something private, and
+what the app does with it is out of Local Agent X's hands, as with any app
+(above).
+
+What happened is kept in memory only, the last 300 things. Nothing is kept
+while no such app is looking.
+
 ## Where cards go, and how they name the caller
 
 Approvals stay on this machine. A step that needs your yes raises a card here,
@@ -143,6 +183,7 @@ from opening, also once it has left the chat list.
 | Asks a minute | 20 |
 | Turns running at once | 2 (and 3 across all callers) |
 | Task checks and stops a minute | 60 |
+| Looks a minute, for an app that only watches | 120 |
 | A message | 8,000 characters |
 | A reply | 32,000 characters |
 | Threads in your chat list | 50 |
@@ -219,6 +260,25 @@ until the answer is `approved`, with the key, or `denied`. The key is handed
 out once. Then speak MCP (Streamable HTTP) at `/mcp` on the same port, with
 `Authorization: Bearer <key>`.
 
+To ask only to watch, post `{"name": "Agent City", "access": "watch"}`; any
+other `access` is a 400, and none asks for the usual access. The key then lists
+and answers one tool, `watch`, which takes `{"cursor": "…"}` and answers in
+`structuredContent` (the text is the same JSON):
+
+```
+{ "cursor": "…",
+  "running": [{ "id": "…", "kind": "coding", "name": "…", "startedAt": "<ISO time>" }],
+  "events": [{ "at": "<ISO time>", "id": "…", "type": "started", "kind": "coding", "name": "…" }] }
+```
+
+`type` is `started`, `finished`, `failed` or `trouble`; a `trouble` event also
+has `trouble`: `blocked` or `refused`. `running` is always the whole list. Call
+again with the cursor you were given. With no cursor, or one Local Agent X no
+longer knows (it restarted, nobody looked for 10 minutes, or more than 300
+things happened since), `events` is empty: draw from `running` and go on with
+the new cursor. An `id` stands for one run while Local Agent X runs and means
+nothing else. There is no stream; ask again.
+
 ## Taking it back
 
 - **Revoke a caller** in the panel (or ask your agent to). Its next request is
@@ -269,7 +329,8 @@ What it owns, its invariants and what is still owed: `src/mcp-serve/AGENTS.md`.
 The listeners are `src/mcp-serve/listener.ts` and `src/mcp-serve/serve-reach.ts`,
 the turn `src/mcp-serve/peer-turn.ts` (through `src/server/caller-turn.ts`),
 pairing `src/mcp-serve/pairing.ts` and `src/mcp-client/peer-pairing.ts`,
-app requests `src/mcp-serve/app-requests.ts`, the Settings routes
+app requests `src/mcp-serve/app-requests.ts`, what a watching app sees
+`src/mcp-serve/watch-tool.ts` and `src/mcp-serve/watch-feed.ts`, the Settings routes
 `src/routes/mcp-serve.ts`, the panel `public/js/settings-mcp-serve.js` and
 `public/js/settings-mcp-peer.js` (its numbers from `src/mcp-serve/serve-panel.ts`). The refusals a caller's turn meets are
 `src/tool-execution/app-change-gate.ts`,

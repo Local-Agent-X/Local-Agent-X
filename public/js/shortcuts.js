@@ -15,7 +15,7 @@ function getCommands() {
     { id: 'theme-toggle', label: 'Toggle Theme', shortcut: '', action: () => toggleTheme() },
     { id: 'voice-toggle', label: 'Toggle Voice Mode', shortcut: '', action: () => toggleMic() },
     { id: 'tts-toggle', label: 'Toggle TTS', shortcut: '', action: () => toggleTTS() },
-    { id: 'focus-input', label: 'Focus Message Input', shortcut: '/', action: () => { document.getElementById('msg-input')?.focus(); } },
+    { id: 'focus-input', label: 'Focus Message Input', shortcut: '/', action: () => focusMessageInput() },
     { id: 'search-chats', label: 'Search Chats', shortcut: '', action: () => openGlobalSearch() },
   ];
   // Add recent chats
@@ -25,6 +25,15 @@ function getCommands() {
     });
   }
   return cmds;
+}
+
+// What "/" and the palette's "Focus Message Input" both do. False, with nothing
+// done, while the message box is not on screen (another page is open).
+function focusMessageInput() {
+  const input = document.getElementById('msg-input');
+  if (!input || !input.checkVisibility()) return false;
+  input.focus();
+  return true;
 }
 
 function openCommandPalette() {
@@ -117,6 +126,19 @@ function executeCmdAt(idx) {
 }
 
 // ── Global keyboard shortcuts ──
+const TYPING_FIELDS = 'input,textarea,select,[contenteditable]:not([contenteditable="false"])';
+const DIALOG_BACKDROPS = '.window-overlay,.settings-overlay,.app-modal-overlay,.collab-card,#onboarding-overlay,#cmd-palette-overlay,#global-search-overlay';
+
+// A plain "/" that nothing else has a use for: not typed into a field, not taken
+// by another handler, and no dialog covering the message box. Shift is allowed,
+// since some keyboard layouts need it to type "/".
+function isFreeSlash(e) {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (e.isComposing || e.repeat || e.defaultPrevented) return false;
+  if ([e.target, document.activeElement].some(el => el?.closest?.(TYPING_FIELDS))) return false;
+  return ![...document.querySelectorAll(DIALOG_BACKDROPS)].some(el => el.checkVisibility({ visibilityProperty: true }));
+}
+
 document.addEventListener('keydown', (e) => {
   // Ctrl+K — Command palette
   if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
@@ -161,6 +183,12 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === ',') {
     e.preventDefault();
     if (typeof openSettings === 'function') openSettings();
+    return;
+  }
+
+  // / — Focus the message box. The key only moves the focus; it is not typed.
+  if (isFreeSlash(e)) {
+    if (focusMessageInput()) e.preventDefault();
     return;
   }
 

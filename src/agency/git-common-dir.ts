@@ -12,16 +12,22 @@ import { join, resolve } from "node:path";
  * else: a bare repo, GIT_DIR or GIT_COMMON_DIR set, a path below the root.
  */
 export function commonGitDirFromFiles(cwd: string): string | null {
-  if (process.env.GIT_DIR || process.env.GIT_COMMON_DIR) return null;
+  return process.env.GIT_DIR || process.env.GIT_COMMON_DIR ? null : readCommonGitDir(cwd);
+}
+
+/** The same read whatever the environment says, for a caller asking about the
+ *  checkout itself rather than what git run there would use. Null when `cwd`
+ *  has no `.git`, or one that is unreadable or names no git dir. */
+export function readCommonGitDir(cwd: string): string | null {
   const dotGit = join(cwd, ".git");
   try {
     if (statSync(dotGit).isDirectory()) return resolve(dotGit);
-    const named = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf-8"));
+    const named = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf-8"));
     if (!named) return null;
-    const gitDir = resolve(cwd, named[1]);
+    const gitDir = resolve(cwd, named[1].trim());
     const common = join(gitDir, "commondir");
     return existsSync(common) ? resolve(gitDir, readFileSync(common, "utf-8").trim()) : gitDir;
   } catch {
-    return null; // no .git here, or unreadable: git answers
+    return null; // no .git here, or unreadable: the caller decides
   }
 }

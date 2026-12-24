@@ -30,6 +30,7 @@ import type { Adapter, AdapterReport, TurnInput, TurnResult } from "../adapter-c
 import type { ProviderStateEnvelope } from "../contract-types.js";
 import { verifyWriteLanded } from "../../tools/verify.js";
 import type { AppTier } from "../../tools/app-tier.js";
+import type { DetectedFramework } from "../../tools/framework-detect.js";
 import { finalizeFrameworkBuild, type FinalizeFrameworkDeps } from "./app-build-finalize.js";
 import { AppBuildVerifyAdapter, type AppSmokeGateRunner, type AppVisionJudge, type DevServerUrlResolver } from "./app-build-verify-adapter.js";
 import { defaultProviderAdapterFactory } from "./app-build-provider-factory.js";
@@ -161,6 +162,10 @@ export async function createAppBuildAdapter(opts: AppBuildAdapterOptions): Promi
   });
 }
 
+type SettledArtifact =
+  | { ok: true; content: string; url: string; framework?: DetectedFramework }
+  | { ok: false; code: string; message: string };
+
 class CliBuildAdapter implements Adapter {
   readonly name = APP_BUILD_ADAPTER_NAME;
   readonly version = APP_BUILD_ADAPTER_VERSION;
@@ -227,60 +232,15 @@ class CliBuildAdapter implements Adapter {
       return { providerState: this.buildProviderState({ aborted: true }), terminalReason: "error" };
     }
 
-    let content = result.content ?? "";
-    const urlMatch = content.match(/APP_READY:\s*(\S+)/);
-    let url = urlMatch ? urlMatch[1] : this.opts.appUrl;
-
-    // Framework project (Next/Vite/…)? Its artifact is the scaffold, not a
-    // root index.html, and its ready URL is the /apps/<name>/ dev-server
-    // proxy — so the framework path replaces BOTH the artifact gate and the
-    // URL. Static/unknown keeps the exact index.html completion below.
-    const finalized = await finalizeFrameworkBuild(
-      {
-        appDir: this.opts.appDir,
-        appName: this.opts.appName,
-        laxPort: selfPort(),
-        registerServer: !result.isError,
-        // Default: keep the finished app on its dev server. On desktop the
-        // request handler redirects a warm frontend dev server straight to its
-        // native origin, so the user gets real HMR/live preview ("npm run dev in
-        // a tab") with none of the reverse-proxy machinery. A static dist/ build
-        // is now an EXPLICIT export (offline / phone / shareable frozen copy) via
-        // runTarget: "static-build" — not the automatic terminal state.
-        runTarget: "dev-server",
-      },
-      this.opts.finalizeDeps ?? {},
-    );
-    if (finalized.handled && !finalized.ok) {
-      report({ kind: "error", code: finalized.code, message: finalized.message, retryable: false });
+    const artifact = await this.settleArtifact(result);
+    if (!artifact.ok) {
+      report({ kind: "error", code: artifact.code, message: artifact.message, retryable: false });
       return {
-        providerState: this.buildProviderState({ error: finalized.message, stopReason: finalized.code }),
+        providerState: this.buildProviderState({ error: artifact.message, stopReason: artifact.code }),
         terminalReason: "error",
       };
     }
-    if (finalized.handled) {
-      // The proxy URL is authoritative — the CLI was told the flat-HTML
-      // appUrl, so rewrite every mention of it ("Open: …", APP_READY targets)
-      // or the surfaced links 404 on the very build this branch fixes.
-      url = finalized.url;
-      // Empty appUrl guard: "".split("") splits into every character, so the
-      // join would insert the url between each one — skip the base rewrite.
-      if (this.opts.appUrl) content = content.split(this.opts.appUrl).join(url);
-      content = content.replace(/APP_READY:\s*\S+/g, `APP_READY: ${url}`);
-      // Static-build fell back to a dev server (build failed) — surface the
-      // reason rather than quietly shipping a dev server for a finished app.
-      if (finalized.ok && finalized.note) content = `${content}\n\n[serve] ${finalized.note}`;
-    } else {
-      const indexPath = resolve(this.opts.appDir, "index.html");
-      const verified = verifyWriteLanded(indexPath);
-      if (!verified.ok) {
-        report({ kind: "error", code: "artifact_missing", message: verified.reason, retryable: false });
-        return {
-          providerState: this.buildProviderState({ error: verified.reason, stopReason: "artifact_missing" }),
-          terminalReason: "error",
-        };
-      }
-    }
+    const { content, url } = artifact;
 
     const finalText = content.length > 0
       ? (content.includes("APP_READY") ? content : `${content}\n\nAPP_READY: ${url}`)
@@ -308,10 +268,63 @@ class CliBuildAdapter implements Adapter {
         url,
         stopReason: "app_ready",
         provider: subprocessProvider,
-        ...(finalized.handled ? { framework: finalized.framework } : {}),
+        ...(artifact.framework ? { framework: artifact.framework } : {}),
       }),
       terminalReason: "done",
     };
+  }
+
+  /** Check that the CLI left a finished app on disk, and settle the ready URL
+   *  and the builder's text that names it. */
+  private async settleArtifact(result: CliBuildRunnerResult): Promise<SettledArtifact> {
+    let content = result.content ?? "";
+    const urlMatch = content.match(/APP_READY:\s*(\S+)/);
+    let url = urlMatch ? urlMatch[1] : this.opts.appUrl;
+
+    // Framework project (Next/Vite/…)? Its artifact is the scaffold, not a
+    // root index.html, and its ready URL is the /apps/<name>/ dev-server
+    // proxy — so the framework path replaces BOTH the artifact gate and the
+    // URL. Static/unknown keeps the exact index.html completion below.
+    const finalized = await finalizeFrameworkBuild(
+      {
+        appDir: this.opts.appDir,
+        appName: this.opts.appName,
+        laxPort: selfPort(),
+        registerServer: !result.isError,
+        // Default: keep the finished app on its dev server. On desktop the
+        // request handler redirects a warm frontend dev server straight to its
+        // native origin, so the user gets real HMR/live preview ("npm run dev in
+        // a tab") with none of the reverse-proxy machinery. A static dist/ build
+        // is now an EXPLICIT export (offline / phone / shareable frozen copy) via
+        // runTarget: "static-build" — not the automatic terminal state.
+        runTarget: "dev-server",
+      },
+      this.opts.finalizeDeps ?? {},
+    );
+    if (finalized.handled && !finalized.ok) {
+      return { ok: false, code: finalized.code, message: finalized.message };
+    }
+    if (finalized.handled) {
+      // The proxy URL is authoritative — the CLI was told the flat-HTML
+      // appUrl, so rewrite every mention of it ("Open: …", APP_READY targets)
+      // or the surfaced links 404 on the very build this branch fixes.
+      url = finalized.url;
+      // Empty appUrl guard: "".split("") splits into every character, so the
+      // join would insert the url between each one — skip the base rewrite.
+      if (this.opts.appUrl) content = content.split(this.opts.appUrl).join(url);
+      content = content.replace(/APP_READY:\s*\S+/g, `APP_READY: ${url}`);
+      // Static-build fell back to a dev server (build failed) — surface the
+      // reason rather than quietly shipping a dev server for a finished app.
+      if (finalized.ok && finalized.note) content = `${content}\n\n[serve] ${finalized.note}`;
+    } else {
+      const indexPath = resolve(this.opts.appDir, "index.html");
+      const verified = verifyWriteLanded(indexPath);
+      if (!verified.ok) {
+        return { ok: false, code: "artifact_missing", message: verified.reason };
+      }
+    }
+
+    return { ok: true, content, url, ...(finalized.handled ? { framework: finalized.framework } : {}) };
   }
 
   async abort(): Promise<void> {

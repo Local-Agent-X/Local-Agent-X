@@ -6,14 +6,7 @@
  * equivalent of (no page-fingerprint concept, no CAPTCHA interstitials).
  */
 
-export interface ActionTable {
-  has(action: string): boolean;
-}
-
-function sealedTable(values: Iterable<string>): ActionTable {
-  const set = new Set(values);
-  return Object.freeze({ has: (action: string): boolean => set.has(action) });
-}
+import { sealedTable } from "../browser-tools/action-tables.js";
 
 export const READ_ONLY_ACTIONS = sealedTable(["list_devices", "screenshot", "list_apps"]);
 

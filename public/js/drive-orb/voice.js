@@ -4,7 +4,7 @@
 // each pause and sends the sentence back as a `final`, with `partial`s while
 // the words are still coming; the caller decides what a sentence does.
 
-const WORKLET = '/js/voice/mic-capture-worklet.js?v=vb2';
+const WORKLET = '/js/voice/mic-capture-worklet.js?v=vb3';
 const MIC_LOST = 'the microphone was disconnected';
 
 // Errors the server sends with the session still open (voice-session/index.ts):

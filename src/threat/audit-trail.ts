@@ -17,10 +17,10 @@ import {
   verifyAnchors,
   writeEraMarker,
   type AnchorRecord,
-  type AuditEntry,
+  type ThreatAuditEntry,
 } from "./audit-crypto.js";
 
-export type { AnchorRecord, AuditEntry } from "./audit-crypto.js";
+export type { AnchorRecord, ThreatAuditEntry } from "./audit-crypto.js";
 
 const logger = createLogger("threat.audit-trail");
 
@@ -34,7 +34,7 @@ const REVALIDATE_EVERY_RECORDS = 8;
 const REVALIDATE_EVERY_MS = 250;
 
 export class CryptoAuditTrail {
-  private entries: AuditEntry[] = [];
+  private entries: ThreatAuditEntry[] = [];
   private prevHash = GENESIS_PREV_HASH;
   private prevAnchor = GENESIS_ANCHOR_HASH;
   private seq = 0;
@@ -92,7 +92,7 @@ export class CryptoAuditTrail {
         const lines = readFileSync(this.filePath, "utf-8").trim().split("\n");
         const lastLine = lines[lines.length - 1];
         if (lastLine) {
-          const lastEntry = JSON.parse(lastLine) as AuditEntry;
+          const lastEntry = JSON.parse(lastLine) as ThreatAuditEntry;
           this.prevHash = lastEntry.hash;
           this.seq = lastEntry.seq + 1;
         }
@@ -200,7 +200,7 @@ export class CryptoAuditTrail {
   }
 
   /** Record an audit entry with cryptographic chaining */
-  record(entry: Omit<AuditEntry, "seq" | "hash" | "prevHash" | "timestamp">): AuditEntry {
+  record(entry: Omit<ThreatAuditEntry, "seq" | "hash" | "prevHash" | "timestamp">): ThreatAuditEntry {
     // Daily rollover: a long-lived (shared) instance must not keep appending to
     // a stale date after midnight. If the calendar day has advanced, re-resolve
     // to the new day's file and resume its chains (genesis for a brand-new day).
@@ -209,7 +209,7 @@ export class CryptoAuditTrail {
     const today = currentAuditDate();
     if (today !== this.fileDate) this.resolveForDate(today);
 
-    const full: AuditEntry = {
+    const full: ThreatAuditEntry = {
       ...entry,
       seq: this.seq++,
       timestamp: new Date().toISOString(),
@@ -293,8 +293,8 @@ export class CryptoAuditTrail {
     // independent signals, none of them individually sufficient — see the
     // docstring above for which attacker action takes which one down.
     const markerPath = markerPathFor(filePath);
-    const parsed: (AuditEntry | null)[] = lines.map(l => {
-      try { return JSON.parse(l) as AuditEntry; } catch { return null; }
+    const parsed: (ThreatAuditEntry | null)[] = lines.map(l => {
+      try { return JSON.parse(l) as ThreatAuditEntry; } catch { return null; }
     });
     const eraActive =
       hasPersistedAuditKey() ||
@@ -303,7 +303,7 @@ export class CryptoAuditTrail {
 
     for (let i = 0; i < lines.length; i++) {
       try {
-        const entry = JSON.parse(lines[i]) as AuditEntry;
+        const entry = JSON.parse(lines[i]) as ThreatAuditEntry;
 
         // Era gate: in the hmac-v1 era, refuse any non-hmac-v1 row. This is the
         // line that closes the legacy-downgrade forge — the unkeyed branch
@@ -353,7 +353,7 @@ export class CryptoAuditTrail {
     return { valid: true, total: lines.length, anchorChecked: anchorResult.checked };
   }
 
-  getRecent(count: number = 20): AuditEntry[] {
+  getRecent(count: number = 20): ThreatAuditEntry[] {
     return this.entries.slice(-count);
   }
 }

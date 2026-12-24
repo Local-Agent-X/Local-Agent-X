@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ThreatLevel } from "../threat/threat-engine.js";
 import { getLaxDir } from "../lax-data-dir.js";
-import { listAuditFiles, parseAuditLines, type AuditEntry } from "../threat/audit-crypto.js";
+import { listAuditFiles, parseAuditLines, type ThreatAuditEntry } from "../threat/audit-crypto.js";
 
 export interface AuditQuery {
   /** Filter by session ID */
@@ -34,7 +34,7 @@ export interface AuditQuery {
 }
 
 export interface AuditPage {
-  entries: AuditEntry[];
+  entries: ThreatAuditEntry[];
   total: number;
   page: number;
   pageSize: number;
@@ -51,7 +51,7 @@ export function listAuditDates(): string[] {
 }
 
 /** Load all entries from a specific date's audit log */
-export function loadAuditLog(date: string): AuditEntry[] {
+export function loadAuditLog(date: string): ThreatAuditEntry[] {
   const file = listAuditFiles(getAuditDir()).find((f) => f.date === date);
   if (!file) return [];
   try {
@@ -62,14 +62,14 @@ export function loadAuditLog(date: string): AuditEntry[] {
 }
 
 /** Load entries from all audit logs within a date range */
-function loadEntriesInRange(startDate?: string, endDate?: string): AuditEntry[] {
+function loadEntriesInRange(startDate?: string, endDate?: string): ThreatAuditEntry[] {
   const dates = listAuditDates();
   const filtered = dates.filter(d => {
     if (startDate && d < startDate) return false;
     if (endDate && d > endDate) return false;
     return true;
   });
-  const entries: AuditEntry[] = [];
+  const entries: ThreatAuditEntry[] = [];
   for (const date of filtered) {
     entries.push(...loadAuditLog(date));
   }

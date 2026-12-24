@@ -1,14 +1,32 @@
 // Spotify's and eBay's tokens expire within hours, so LAX trades the app's
 // client ID and secret for them and renews them before they are used.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+type SentOptions = { body?: string; headers?: Record<string, string>; approvedSecretValues?: readonly string[] };
 const calls: Array<{ url: string; body?: string; headers?: Record<string, string> }> = [];
 let answer = { status: 200, body: JSON.stringify({ access_token: "t1", expires_in: 3600 }) };
+const tokenServer = async (url: string, opts: SentOptions) => {
+  calls.push({ url, body: opts.body, headers: opts.headers });
+  return new Response(answer.body, { status: answer.status });
+};
+/** The real canonicalFetch, for the tests that send through the egress guard. */
+let guarded: ((url: string, opts: SentOptions) => Promise<unknown>) | null = null;
+/** What each request sent through the guard declared as approved. */
+const declared: Array<readonly string[] | undefined> = [];
 vi.mock("../tools/web-egress.js", () => ({
-  canonicalFetch: vi.fn(async (url: string, opts: { body?: string; headers?: Record<string, string> }) => {
-    calls.push({ url, body: opts.body, headers: opts.headers });
-    return new Response(answer.body, { status: answer.status });
+  canonicalFetch: vi.fn(async (url: string, opts: SentOptions) => {
+    if (!guarded) return tokenServer(url, opts);
+    declared.push(opts.approvedSecretValues);
+    return guarded(url, opts);
   }),
+}));
+// The network under the real canonicalFetch: nothing here dials a host.
+vi.mock("undici", async (importActual) => ({
+  ...(await importActual<typeof import("undici")>()),
+  fetch: async (url: unknown, opts: SentOptions) => tokenServer(String(url), opts),
 }));
 // The server's registry, holding each site integration's address value.
 const sites = new Map<string, string>();
@@ -164,6 +182,72 @@ describe("a signed-in user's token", () => {
   it("asks for a sign-in when there is none to renew", async () => {
     vault.delete("GOOGLE_REFRESH_TOKEN");
     expect(await tokens.freshenAppTokens(["GOOGLE_ACCESS_TOKEN"], port())).toEqual(["Not signed in to Google: sign in again in Settings."]);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+// The egress guard refuses a request carrying a stored secret's value that the
+// call did not declare. These renewals go through the real one (canonicalFetch
+// and net/egress-send.ts) with the values in a real vault, which is what tells
+// the guard they are secrets; only undici's fetch under it is a stand-in.
+// The made-up values hold only characters a form sends unescaped; a value that
+// is escaped on the wire is not covered here.
+describe("a sign-in's renewal through the real egress guard", () => {
+  const OTHER = "sk_other_Zr8Lw3Vn6Tq1Hc5";
+  const GOOGLE = { refresh: "gr-Refresh_7Hq2Vx9Lm4Tz", id: "123456789012-madeupapp.apps.googleusercontent.com", secret: "gs-Secret_3Kd8Wn5Rb1Yc" };
+  const EBAY = { refresh: "er-Refresh_6Pf1Js8Gu3Xe", id: "MadeUp-LaxTest-PRD-4a7c", secret: "es-Secret_9Mt4Cz7Qa2Bo" };
+  let dir: string;
+  let store: InstanceType<typeof import("../secrets.js").SecretsStore>;
+
+  beforeEach(async () => {
+    const { SecretsStore } = await import("../secrets.js");
+    const { canonicalFetch } = await vi.importActual<typeof import("../tools/web-egress.js")>("../tools/web-egress.js");
+    guarded = canonicalFetch;
+    declared.length = 0;
+    dir = mkdtempSync(join(tmpdir(), "lax-app-token-guard-"));
+    store = new SecretsStore(dir);
+    store.set("UNRELATED_API_KEY", OTHER);
+    store.set("GOOGLE_REFRESH_TOKEN", GOOGLE.refresh);
+    store.set("GOOGLE_OAUTH_CLIENT_ID", GOOGLE.id);
+    store.set("GOOGLE_OAUTH_CLIENT_SECRET", GOOGLE.secret);
+    store.set("EBAY_REFRESH_TOKEN", EBAY.refresh);
+    store.set("EBAY_CLIENT_ID", EBAY.id);
+    store.set("EBAY_CLIENT_SECRET", EBAY.secret);
+  });
+  afterEach(() => {
+    guarded = null;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("goes through and keeps the new token, declaring the refresh token and the client secret in the form, nothing else", async () => {
+    answer = { status: 200, body: JSON.stringify({ access_token: "google-renewed", expires_in: 3599 }) };
+    expect(await tokens.freshenAppTokens(["GOOGLE_ACCESS_TOKEN"], store)).toEqual([]);
+    expect(store.get("GOOGLE_ACCESS_TOKEN")).toBe("google-renewed");
+    expect(calls).toHaveLength(1);
+    expect(Object.fromEntries(new URLSearchParams(calls[0].body))).toEqual({
+      grant_type: "refresh_token", refresh_token: GOOGLE.refresh, client_id: GOOGLE.id, client_secret: GOOGLE.secret,
+    });
+    expect(declared).toEqual([[GOOGLE.refresh, GOOGLE.secret]]);
+  });
+
+  // The guard judges the URL and the body, not headers, so a secret in the
+  // Basic header needs no declaration.
+  it("goes through with the client secret in a Basic header (eBay), declaring the refresh token alone", async () => {
+    answer = { status: 200, body: JSON.stringify({ access_token: "ebay-renewed", expires_in: 7200 }) };
+    expect(await tokens.freshenAppTokens(["EBAY_ACCESS_TOKEN"], store)).toEqual([]);
+    expect(store.get("EBAY_ACCESS_TOKEN")).toBe("ebay-renewed");
+    expect(calls).toHaveLength(1);
+    expect(Object.fromEntries(new URLSearchParams(calls[0].body))).toEqual({ grant_type: "refresh_token", refresh_token: EBAY.refresh });
+    expect(calls[0].headers?.Authorization).toBe(`Basic ${Buffer.from(`${EBAY.id}:${EBAY.secret}`).toString("base64")}`);
+    expect(declared).toEqual([[EBAY.refresh]]);
+  });
+
+  it("is refused, with nothing sent, when the form carries another stored secret it did not declare", async () => {
+    const { postTokenForm } = await import("./token-request.js");
+    const got = await postTokenForm("https://oauth2.googleapis.com/token", {
+      grant_type: "refresh_token", refresh_token: GOOGLE.refresh, client_secret: OTHER,
+    }, { approved: [GOOGLE.refresh] });
+    expect(got).toMatchObject({ ok: false, error: "unreachable", said: expect.stringContaining("carries a stored secret's value that this call was not approved to send") });
     expect(calls).toHaveLength(0);
   });
 });

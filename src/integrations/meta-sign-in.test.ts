@@ -4,21 +4,42 @@
 // address. What is checked: the code is traded without PKCE through the
 // user's own app, the short token is traded for what lasts, the agent gets
 // the right token, and renewal and Disconnect go to the right place.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: Array<{ url: string; method: string; body: string; authorization?: string }> = [];
 /** Answers by address prefix, the longest that matches. */
 const answers = new Map<string, { status?: number; body: Record<string, unknown> }>();
+type SentOptions = { body?: string; method?: string; headers?: Record<string, string>; approvedSecretValues?: readonly string[] };
+const metaServer = async (url: string, opts: SentOptions) => {
+  calls.push({ url, method: opts.method ?? "GET", body: opts.body ?? "", authorization: opts.headers?.Authorization });
+  const match = [...answers].filter(([prefix]) => url.startsWith(prefix)).sort((a, b) => b[0].length - a[0].length)[0]?.[1];
+  return new Response(JSON.stringify(match?.body ?? {}), { status: match ? match.status ?? 200 : 404 });
+};
+/** The real canonicalFetch, for the tests that send through the egress guard. */
+let guarded: ((url: string, opts: SentOptions) => Promise<unknown>) | null = null;
+/** What each request sent through the guard declared as approved. */
+const declared: Array<readonly string[] | undefined> = [];
 vi.mock("../tools/web-egress.js", () => ({
-  canonicalFetch: vi.fn(async (url: string, opts: { body?: string; method?: string; headers?: Record<string, string> }) => {
-    calls.push({ url, method: opts.method ?? "GET", body: opts.body ?? "", authorization: opts.headers?.Authorization });
-    const match = [...answers].filter(([prefix]) => url.startsWith(prefix)).sort((a, b) => b[0].length - a[0].length)[0]?.[1];
-    return new Response(JSON.stringify(match?.body ?? {}), { status: match ? match.status ?? 200 : 404 });
+  canonicalFetch: vi.fn(async (url: string, opts: SentOptions) => {
+    if (!guarded) return metaServer(url, opts);
+    declared.push(opts.approvedSecretValues);
+    return guarded(url, opts);
   }),
+}));
+// The network under the real canonicalFetch: nothing here dials a host.
+vi.mock("undici", async (importActual) => ({
+  ...(await importActual<typeof import("undici")>()),
+  fetch: async (url: unknown, opts: SentOptions) => metaServer(String(url), opts),
 }));
 
 const { startSignIn, signInStatus, revokeSignIn } = await import("./oauth-signin.js");
 const { freshenAppTokens } = await import("./app-tokens.js");
+const { postTokenForm } = await import("./token-request.js");
+const { SecretsStore } = await import("../secrets.js");
+const { canonicalFetch: realCanonicalFetch } = await vi.importActual<typeof import("../tools/web-egress.js")>("../tools/web-egress.js");
 const { instagramIntegration } = await import("./builtins/instagram.js");
 const { facebookIntegration } = await import("./builtins/facebook.js");
 
@@ -112,6 +133,51 @@ describe("signing in to Instagram", () => {
     answers.set("https://graph.instagram.com/refresh_access_token", { status: 400, body: { error: { message: "Token is too new", type: "OAuthException", code: 100 } } });
     expect(await freshenAppTokens(["INSTAGRAM_ACCESS_TOKEN"], port())).toEqual([]);
     expect(vault.get("INSTAGRAM_ACCESS_TOKEN")).toBe("IGyoung");
+  });
+});
+
+// Instagram's renewal carries the token in the URL, which the egress guard
+// judges: the real one (canonicalFetch and net/egress-send.ts), with the token
+// in a real vault, which is what tells the guard it is a secret. Only undici's
+// fetch under it is a stand-in.
+describe("Instagram's renewal through the real egress guard", () => {
+  const LASTING = "IGlasting7Hq2Vx9Lm4Tz";
+  const OTHER = "sk_other_Zr8Lw3Vn6Tq1Hc5";
+  const RENEW = "https://graph.instagram.com/refresh_access_token";
+  let dir: string;
+  let store: InstanceType<typeof SecretsStore>;
+
+  beforeEach(() => {
+    guarded = realCanonicalFetch;
+    declared.length = 0;
+    dir = mkdtempSync(join(tmpdir(), "lax-meta-guard-"));
+    store = new SecretsStore(dir);
+    store.set("UNRELATED_API_KEY", OTHER);
+    store.set("INSTAGRAM_APP_SECRET", "igs-Secret_3Kd8Wn5Rb1Yc");
+    store.set("INSTAGRAM_LONG_LIVED_TOKEN", LASTING);
+    answers.set(RENEW, { body: { access_token: "IGrenewed", expires_in: 5183944 } });
+  });
+  afterEach(() => {
+    guarded = null;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  // A refused renewal reports no failure (the old token still works for now),
+  // so the kept token is what shows it went through.
+  it("goes through and keeps the new token, declaring the token it renews and nothing else", async () => {
+    expect(await freshenAppTokens(["INSTAGRAM_ACCESS_TOKEN"], store)).toEqual([]);
+    expect(store.get("INSTAGRAM_LONG_LIVED_TOKEN")).toBe("IGrenewed");
+    expect(store.get("INSTAGRAM_ACCESS_TOKEN")).toBe("IGrenewed");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ method: "GET", body: "" });
+    expect(query(calls[0].url)).toEqual({ grant_type: "ig_refresh_token", access_token: LASTING });
+    expect(declared).toEqual([[LASTING]]);
+  });
+
+  it("is refused, with nothing sent, when the query carries another stored secret it did not declare", async () => {
+    const got = await postTokenForm(RENEW, { grant_type: "ig_refresh_token", access_token: LASTING, client_secret: OTHER }, { method: "GET", approved: [LASTING] });
+    expect(got).toMatchObject({ ok: false, error: "unreachable", said: expect.stringContaining("carries a stored secret's value that this call was not approved to send") });
+    expect(calls).toHaveLength(0);
   });
 });
 

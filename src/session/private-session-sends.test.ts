@@ -1,9 +1,15 @@
 // Every place that sends a model request refuses first when the work is a
 // private chat's (session/private-session.ts). A new send site fails here
 // until it calls refuseCloudModelSend, or says why it carries no chat.
-import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { callOllama } from "../llm-dispatch/ollama.js";
 import { scanNetworkPrimitiveUsers } from "../net/network-primitives.js";
+import type { ProviderRequest, StreamChunk } from "../providers/adapter/types.js";
+import { OllamaNativeAdapter } from "../providers/adapters/ollama-native.js";
+import { markSessionPrivate, PrivateSessionRefusal, runForSession } from "./private-session.js";
 
 /** Each file that sends a model request, and the check it makes first. */
 const SENDS: Record<string, string> = {
@@ -71,4 +77,98 @@ describe("private chat: every model send refuses first", () => {
       .filter((f) => !(f in SENDS) && !(f in NO_CHAT_CONTENT));
     expect(unlisted).toEqual([]);
   }, 120_000);
+});
+
+// The scan above sees that a file makes its check, not what it passes. These
+// send for real, with fetch replaced: Ollama relays a "-cloud" model off the
+// machine from a loopback address, so the check needs the model's name too.
+describe("private chat: what an Ollama send does", () => {
+  const LOOPBACK = "http://127.0.0.1:11434";
+  const OTHER_MACHINE = "http://192.168.1.20:11434";
+  const CLOUD_MODEL = "gpt-oss:120b-cloud";
+  const LOCAL_MODEL = "qwen3.8:27b";
+  const PROMPT = "the words of this private chat";
+  const PRIVATE_CHAT = "chat-private";
+  const PLAIN_CHAT = "chat-plain";
+
+  const dataDirBefore = process.env.LAX_DATA_DIR;
+  let dir: string;
+  let requests: Array<{ url: string; body: string }>;
+  let warnings: string[];
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "lax-private-sends-"));
+    process.env.LAX_DATA_DIR = dir;
+    markSessionPrivate(PRIVATE_CHAT);
+    requests = [];
+    warnings = [];
+    vi.spyOn(console, "error").mockImplementation((line: unknown) => { warnings.push(String(line)); });
+    vi.stubGlobal("fetch", vi.fn(async (url: unknown, init?: RequestInit) => {
+      requests.push({ url: String(url), body: String(init?.body ?? "") });
+      switch (new URL(String(url)).pathname) {
+        case "/api/ps": return Response.json({ models: [] });
+        case "/api/generate": return Response.json({ response: "a title" });
+        case "/api/chat": return Response.json({ message: { role: "assistant", content: "hello" }, done: true, done_reason: "stop" });
+        default: return new Response("no such route", { status: 404 });
+      }
+    }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    if (dataDirBefore === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = dataDirBefore;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** Where the chat's words were sent, by any request. */
+  const promptSentTo = () => requests.filter((r) => r.body.includes(PROMPT)).map((r) => r.url);
+
+  const LEAVES_THE_MACHINE = [
+    { what: "an Ollama cloud model at a loopback address", base: LOOPBACK, model: CLOUD_MODEL },
+    { what: "an ordinary model on another machine", base: OTHER_MACHINE, model: LOCAL_MODEL },
+  ];
+  const ALLOWED = [
+    { what: "a private chat on a local model", chat: PRIVATE_CHAT, model: LOCAL_MODEL },
+    { what: "a chat that is not private on a cloud model", chat: PLAIN_CHAT, model: CLOUD_MODEL },
+  ];
+
+  describe("side work", () => {
+    const sideWork = (chat: string, base: string, model: string) =>
+      runForSession(chat, () => callOllama(PROMPT, model, 0, 64, 1_000, base));
+
+    // callOllama turns every failure into null for its callers; the reason is in its warning.
+    it.each(LEAVES_THE_MACHINE)("never reaches $what", async ({ base, model }) => {
+      expect(await sideWork(PRIVATE_CHAT, base, model)).toBeNull();
+      expect(requests.map((r) => r.url)).not.toContain(`${base}/api/generate`);
+      expect(promptSentTo()).toEqual([]);
+      expect(warnings.join("\n")).toContain(new PrivateSessionRefusal("Side work", { provider: "ollama", baseUrl: base, model }).message);
+    });
+
+    it.each(ALLOWED)("is sent for $what", async ({ chat, model }) => {
+      expect(await sideWork(chat, LOOPBACK, model)).toBe("a title");
+      expect(promptSentTo()).toEqual([`${LOOPBACK}/api/generate`]);
+    });
+  });
+
+  describe("the chat model", () => {
+    const chatTurn = (chat: string, base: string, model: string) => runForSession(chat, async () => {
+      const req: ProviderRequest = {
+        apiKey: "ollama", model, baseURL: `${base}/v1`, systemPrompt: "", messages: [{ role: "user", content: PROMPT }], tools: [],
+      };
+      const chunks: StreamChunk[] = [];
+      for await (const chunk of new OllamaNativeAdapter().stream(req)) chunks.push(chunk);
+      return chunks;
+    });
+
+    it.each(LEAVES_THE_MACHINE)("never reaches $what", async ({ base, model }) => {
+      await expect(chatTurn(PRIVATE_CHAT, base, model)).rejects.toThrow(PrivateSessionRefusal);
+      expect(requests).toEqual([]);
+    });
+
+    it.each(ALLOWED)("is sent for $what", async ({ chat, model }) => {
+      expect((await chatTurn(chat, LOOPBACK, model)).at(-1)).toMatchObject({ type: "done" });
+      expect(promptSentTo()).toEqual([`${LOOPBACK}/api/chat`]);
+    });
+  });
 });

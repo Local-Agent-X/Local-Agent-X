@@ -76,3 +76,28 @@ describe("http_request: a header the agent sets replaces the starting one, whate
     expect(headers.get("Notion-Version")).toBe("one, two");
   });
 });
+
+// The JSON default for a body: undici's Headers joins a second spelling of the
+// name, so "is the only one" fails if the default is added beside the agent's.
+describe("http_request: the default Content-Type is added only when the agent set none", () => {
+  const url = "https://api.example.com/x";
+  const contentTypeSent = async (args: Record<string, unknown>) => {
+    const res = await createHttpRequestTool().execute({ url, ...args });
+    expect(res.isError, res.content).toBeFalsy();
+    expect(sent.calls).toHaveLength(1);
+    return sent.calls[0].get("content-type");
+  };
+
+  it.each(["Content-Type", "content-type", "Content-type", "content-Type", "CONTENT-TYPE"])(
+    "%s written by the agent is the only one sent", async (spelling) => {
+      expect(await contentTypeSent({ method: "POST", body: "hi", headers: { [spelling]: "text/plain" } })).toBe("text/plain");
+    });
+
+  it("a body with no content type from the agent is sent as application/json", async () => {
+    expect(await contentTypeSent({ method: "POST", body: "{}", headers: { "x-request-id": "r-1" } })).toBe("application/json");
+  });
+
+  it.each(["POST", "GET"])("a %s with no body is sent with no content type", async (method) => {
+    expect(await contentTypeSent({ method })).toBeNull();
+  });
+});

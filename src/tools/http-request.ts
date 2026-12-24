@@ -146,7 +146,7 @@ export function createHttpRequestTool(secrets?: SecretsStore): ToolDefinition {
       }
 
       const sendsBody = Boolean(bodyStr) && method !== "GET" && method !== "HEAD";
-      if (sendsBody && !headers["Content-Type"] && !headers["content-type"]) {
+      if (sendsBody && !Object.keys(headers).some((key) => key.toLowerCase() === "content-type")) {
         headers["Content-Type"] = "application/json";
       }
 

@@ -269,7 +269,7 @@ async function showInstallModal(id) {
           ${config.docsUrl ? `<div style="margin-bottom:16px"><a href="${/^https?:\/\//i.test(config.docsUrl || '') ? esc(config.docsUrl) : '#'}" target="_blank" style="font-size:.72rem;color:var(--accent)">📄 Official API Docs →</a></div>` : ''}
           <div style="display:flex;gap:8px;justify-content:flex-end">
             <button class="action-btn secondary" onclick="document.getElementById('install-modal').remove()">Cancel</button>
-            <button class="action-btn primary" onclick="doInstallIntegration('${config.id}')">Connect</button>
+            <button class="action-btn primary" data-install-id="${esc(config.id)}" onclick="doInstallIntegration(this.dataset.installId)">Connect</button>
           </div>
         </div>
       </div>
@@ -353,7 +353,7 @@ async function addCustomIntegration() {
   const secretName = document.getElementById('int-new-secret')?.value?.trim()?.toUpperCase()?.replace(/[^A-Z0-9_]/g, '_');
   if (!id || !name || !baseUrl) { alert('ID, Name, and Base URL are required.'); return; }
   try {
-    await apiPost('/api/integrations', {
+    const result = await apiPost('/api/integrations', {
       id, name, description: name + ' API', icon: '🔌',
       authType: authType || 'bearer_token',
       authInstructions: 'Add your API key for ' + name,
@@ -361,6 +361,7 @@ async function addCustomIntegration() {
       secretName: secretName || (id.toUpperCase() + '_API_KEY'),
       endpoints: [], headers: {},
     });
+    if (result && result.error) { alert('Failed: ' + result.error); return; }
     // Clear form
     ['int-new-id','int-new-name','int-new-url','int-new-docs','int-new-secret'].forEach(fid => {
       const el = document.getElementById(fid); if (el) el.value = '';

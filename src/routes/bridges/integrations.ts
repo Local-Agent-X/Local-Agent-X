@@ -206,6 +206,10 @@ function installIntegration(ctx: ServerContext, role: Role, body: InstallBody): 
   return { status: 200, data: { ok: true, id: body.id, secretName: config.secretName } };
 }
 
+/** What an integration's id may be. It names the integration in URLs and in the
+ *  Settings page, and whoever adds one (the agent included) chooses it. */
+const INTEGRATION_ID = /^[a-zA-Z0-9_-]{1,64}$/;
+
 export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
@@ -282,6 +286,7 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
   if (method === "POST" && url.pathname === "/api/integrations") {
     const body = await safeParseBody(req); if (body === null) { json(400, { error: "Invalid JSON" }); return true; }
     if (!body.id || !body.name || !body.baseUrl) { json(400, { error: "id, name, and baseUrl are required" }); return true; }
+    if (typeof body.id !== "string" || !INTEGRATION_ID.test(body.id)) { json(400, { error: "Invalid integration ID: use 1 to 64 letters, digits, - or _" }); return true; }
     body.builtin = false; body.installed = false; body.enabled = true;
     if (!body.endpoints) body.endpoints = [];
     if (!body.headers) body.headers = {};
@@ -290,7 +295,7 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
   }
   if (method === "DELETE" && url.pathname.startsWith("/api/integrations/")) {
     const id = decodeURIComponent(url.pathname.split("/").pop()!);
-    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) { json(400, { error: "Invalid integration ID" }); return true; }
+    if (!INTEGRATION_ID.test(id)) { json(400, { error: "Invalid integration ID" }); return true; }
     const removed = ctx.integrations.removeIntegration(id);
     if (!removed) { json(400, { error: "Cannot delete built-in integration" }); return true; }
     json(200, { ok: true, deleted: id }); return true;

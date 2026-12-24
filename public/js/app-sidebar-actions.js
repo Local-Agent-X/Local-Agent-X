@@ -3,6 +3,20 @@
 // All state lives in app-state.js; sync helpers in app-sync.js. This file is
 // purely user-driven mutations + the small menus that drive them.
 
+/** Why the server refused a change, for alert(): its own words, or the status. */
+async function refusalReason(r) {
+  const body = await r.json().catch(() => ({}));
+  return body?.error || `HTTP ${r.status}`;
+}
+
+/** Did the server refuse because it has no such chat? Then the change is this
+ *  page's alone to make. A new chat has no record there until its first message
+ *  (404), and one named after an app called `my.app` has an id the server's
+ *  session routes call invalid (400). A chat the server has listed is its own. */
+function onlyOnThisPage(r, chat) {
+  return (r.status === 404 || r.status === 400) && !chat?.serverBacked;
+}
+
 // ── Pin actions ──
 function togglePinChat(id, e) {
   e.stopPropagation();
@@ -17,13 +31,14 @@ async function newProject() {
   const name = await askText('Project name:');
   if (!name) return;
   try {
-    await fetch(`${API}/api/projects/from-starter`, {
+    const r = await fetch(`${API}/api/projects/from-starter`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AUTH_TOKEN}` },
       body: JSON.stringify({ name, description: '', agentIds: [] }),
     });
+    if (!r.ok) { alert(`Couldn't create the project: ${await refusalReason(r)}`); return; }
     await syncProjectsFromServer();
-  } catch (e) { alert('Failed to create project: ' + (e?.message || e)); }
+  } catch (e) { alert('Couldn\'t create the project: ' + (e?.message || e)); }
 }
 
 /** Delete a project, or take a code folder off the Code side (sidebar-mode.js
@@ -41,7 +56,7 @@ async function deleteProject(id, e, question) {
       // fetch resolved fine on 404/403/500 — then syncProjectsFromServer
       // brought the project back from the backend and the user thought
       // "it keeps coming back." Surface the real failure instead.
-      alert(`Failed to delete project (HTTP ${res.status}). The project is still on the server.`);
+      alert(`Couldn't delete the project: ${await refusalReason(res)}`);
       await syncProjectsFromServer();
       return;
     }
@@ -50,7 +65,7 @@ async function deleteProject(id, e, question) {
     chats.forEach(c => { if (c.projectId === id) delete c.projectId; });
     saveChats();
     await syncProjectsFromServer();
-  } catch (err) { alert('Failed to delete project: ' + (err?.message || err)); }
+  } catch (err) { alert('Couldn\'t delete the project: ' + (err?.message || err)); }
 }
 
 function toggleProject(id) {
@@ -129,11 +144,9 @@ async function moveChat(chatId, projectId, e) {
   if (!asked) return;
   try {
     const r = await apiFetch(`/api/sessions/${encodeURIComponent(chatId)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId: projectId || null }) });
-    // A new chat has no record there until its first message, which carries its project.
-    const unsent = r.status === 404 && !asked.serverBacked;
-    if (!r.ok && !unsent) {
-      const body = await r.json().catch(() => ({}));
-      alert(`Couldn't move the chat: ${body.error || `HTTP ${r.status}`}`);
+    // A new chat's first message carries its project.
+    if (!r.ok && !onlyOnThisPage(r, asked)) {
+      alert(`Couldn't move the chat: ${await refusalReason(r)}`);
       return;
     }
   } catch (err) { alert('Couldn\'t move the chat: ' + (err?.message || err)); return; }
@@ -309,10 +322,20 @@ function dropChatLocally(id) {
   try { if (window.laxChatTiles) window.laxChatTiles.onChatChanged(); } catch {}
 }
 
-function removeChat(id, e) {
+async function removeChat(id, e) {
   closeDeleteMenu(e);
+  const asked = chats.find(c => c.id === id);
+  // With the server out of reach the chat is still hidden here (markDeleted).
+  const r = await apiFetch(`/api/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => null);
+  if (r && !r.ok && !onlyOnThisPage(r, asked)) {
+    const reason = await refusalReason(r);
+    // A message sent in a chat is saved whatever its id, so the server can list
+    // one it will never delete. Kept here too, its row could never be removed.
+    const hideHere = r.status === 400 && reason === 'Invalid session ID';
+    alert(`Couldn't delete the chat: ${reason}${hideHere ? '. It is hidden from this sidebar only.' : ''}`);
+    if (!hideHere) return;
+  }
   dropChatLocally(id);
-  apiFetch(`/api/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
 }
 
 async function eraseChat(id, e) {
@@ -335,20 +358,26 @@ async function deleteAllChats(e) {
   if (!confirm('Delete all chats from your lists?\n\nThey leave the sidebar and your phone, and the agent still remembers them. Projects\' chats, code sessions and WhatsApp/Telegram threads stay.')) return;
   try {
     const r = await apiFetch('/api/sessions', { method: 'DELETE' });
-    if (!r.ok) { alert(`Couldn't delete the chats (HTTP ${r.status}).`); return; }
+    if (!r.ok) { alert(`Couldn't delete the chats: ${await refusalReason(r)}`); return; }
   } catch (err) { alert('Couldn\'t delete the chats: ' + (err?.message || err)); return; }
   await handleChatListChanged();
 }
 
 async function renameChat(id, e) {
   e.stopPropagation();
+  const asked = chats.find(c => c.id === id);
+  if (!asked) return;
+  const newTitle = await askText('Rename chat:', asked.title);
+  if (!newTitle || newTitle === asked.title) return;
+  try {
+    const r = await apiFetch(`/api/sessions/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: newTitle }) });
+    if (!r.ok && !onlyOnThisPage(r, asked)) { alert(`Couldn't rename the chat: ${await refusalReason(r)}`); return; }
+  } catch (err) { alert('Couldn\'t rename the chat: ' + (err?.message || err)); return; }
+  // Looked up again: a sync during the request may have replaced the object.
   const chat = chats.find(c => c.id === id);
   if (!chat) return;
-  const newTitle = await askText('Rename chat:', chat.title);
-  if (!newTitle || newTitle === chat.title) return;
   chat.title = newTitle;
   saveChats(); renderSidebar();
-  apiFetch(`/api/sessions/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: newTitle }) }).catch(() => {});
 }
 
 function archiveChat(id, e) {

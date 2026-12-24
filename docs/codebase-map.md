@@ -19,7 +19,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 251 | 37 | XL |  |
+| `src/ops/` | 252 | 37 | XL |  |
 | `src/security/` | 210 | 72 | XL | 2 |
 | `src/tools/` | 205 | 314 | XL | 3 |
 | `src/session/` | 180 | 22 | L |  |
@@ -40,7 +40,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/auth/` | 42 | 14 | L |  |
 | `src/agents/` | 39 | 51 | XL |  |
 | `src/autonomy/` | 37 | 7 | M |  |
-| `src/inbox/` | 37 | 9 | M |  |
+| `src/inbox/` | 37 | 9 | L |  |
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
 | `src/context-manager/` | 33 | 19 | M |  |
 | `src/protocols/` | 32 | 53 | XL |  |
@@ -121,7 +121,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/approval-call-grants.ts` | S |
 | `src/approval-decision.ts` | S |
 | `src/approval-durable-record.ts` | S |
-| `src/approval-manager.ts` | S |
+| `src/approval-manager.ts` | M |
 | `src/approval-overrides.ts` | S |
 | `src/approval-preview.ts` | S |
 | `src/approval-wait.ts` | S |
@@ -297,7 +297,7 @@ In the warning band (a file over 280 code lines, a function over 60 of its own),
 sizes in tens. Before adding to one, find the job that grew and move it to a module named after that
 job. Comments are free: never cut them to fit.
 
-- `src/agents/personal.ts` — 340+ code lines (cap 350)
+- `src/agents/personal.ts` — 350+ code lines (cap 350)
 - `src/canonical-loop/checkpoint.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)

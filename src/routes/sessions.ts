@@ -207,7 +207,11 @@ export const handleSessionRoutes: RouteHandler = async (method, url, req, res, c
     const asOf = Date.now();
     const session = ctx.getOrCreateSession(id);
     if (raw) { json(200, session); return true; }
-    json(200, { ...ctx.sessionStore.projectForUI(session), asOf });
+    // Whether this machine holds the chat: an unknown id also answers 200 with
+    // an empty "New Chat", which getOrCreateSession caches, so only a message
+    // or a saved log counts. Messages first: a turn's may not be saved yet.
+    const exists = session.messages.length > 0 || ctx.sessionStore.load(id) !== null;
+    json(200, { ...ctx.sessionStore.projectForUI(session), asOf, exists });
     return true;
   }
 

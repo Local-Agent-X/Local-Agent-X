@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2663 non-test source files · 26 oversized · 339 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2665 non-test source files · 25 oversized · 340 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,12 +22,12 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 246 | 37 | XL |  |
 | `src/security/` | 209 | 72 | XL | 2 |
 | `src/tools/` | 205 | 312 | XL | 5 |
-| `src/session/` | 178 | 22 | L |  |
+| `src/session/` | 179 | 22 | L |  |
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
 | `src/canonical-loop/` | 113 | 344 | XL | 1 |
 | `src/workspace/` | 112 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
-| `src/providers/` | 100 | 32 | L |  |
+| `src/providers/` | 101 | 32 | L |  |
 | `src/memory/` | 82 | 170 | XL | 1 |
 | `src/data-lineage/` | 72 | 13 | L |  |
 | `src/agency/` | 68 | 61 | XL |  |
@@ -60,7 +60,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 32 | XL | 1 |
-| `src/routes/` | 17 | 150 | XL | 7 |
+| `src/routes/` | 17 | 152 | XL | 6 |
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
@@ -282,7 +282,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
 - `src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes`
 - `src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes`
-- `src/routes/chat/run-chat-turn/orchestrator.ts#runChatTurn`
 - `src/routes/security.ts#handleSecurityRoutes`
 - `src/routes/settings/local-runtimes.ts#handleLocalRuntimesRoutes`
 - `src/routes/settings/preferences.ts#handlePreferencesRoutes`
@@ -438,6 +437,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/bridges/cron.ts#handleCronRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/voice-setup/handlers.ts#handleVoiceSetupRoutes` — 90+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/canonical-run.ts#persistTurnState` — 90+ own code lines (cap 100)
+- `src/routes/chat/run-chat-turn/orchestrator.ts#runChatTurn` — 90+ own code lines (cap 100)
 - `src/routes/skins.ts#handleSkinRoutes` — 90+ own code lines (cap 100)
 - `src/routes/workspace-files.ts#handleWorkspaceFilesRoutes` — 90+ own code lines (cap 100)
 - `src/screen-stream/signaling-machine.ts#signalingReducer` — 90+ own code lines (cap 100)

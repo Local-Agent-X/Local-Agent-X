@@ -13,7 +13,6 @@ src/mcp-client/manifest.ts#assessMcpManifest 118
 src/memory/index-schema-migrations.ts#db.transaction:callback 259
 src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes 103
 src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes 110
-src/routes/chat/run-chat-turn/orchestrator.ts#runChatTurn 125
 src/routes/security.ts#handleSecurityRoutes 134
 src/routes/settings/local-runtimes.ts#handleLocalRuntimesRoutes 122
 src/routes/settings/preferences.ts#handlePreferencesRoutes 122

@@ -3,7 +3,7 @@ import type { ServerEvent } from "../../../types.js";
 import { safeErrorMessage } from "../../../server-utils.js";
 import { createLogger } from "../../../logger.js";
 import { runDelegationHandoff } from "../delegation-handoff.js";
-import { createRetryContext, attachRetryContext, detachRetryContext } from "../../../retry-context.js";
+import { createRetryContext, attachRetryContext } from "../../../retry-context.js";
 import type { RunChatTurnArgs } from "./types.js";
 import type { AcquireDecision } from "../../../session/turn-lock.js";
 import { settleCompaction } from "../../../session/compaction-hold.js";
@@ -14,11 +14,10 @@ import {
 } from "./prepare-and-route.js";
 import { installEventWiring } from "./event-wiring.js";
 import { runCanonicalChat } from "./canonical-run.js";
-import { PROVIDERS } from "../../../providers/registry.js";
-import { PROVIDER_IDS, type ProviderId } from "../../../providers/provider-ids.js";
-import type { ChannelKind } from "../../../agent-request/types.js";
+import { signInRefusal } from "./sign-in-refusal.js";
+import { windDownTurn } from "./turn-wind-down.js";
 import { sessionModeOf } from "../../../session/mode.js";
-import { sessionProjectFolder, stampSessionProjectFolder, takeBoundFolder } from "../../../session/project-folder.js";
+import { sessionProjectFolder, stampSessionProjectFolder } from "../../../session/project-folder.js";
 import { anchorOwnCopy } from "../../../agency/chat-own-copy.js";
 import { applyFolderRule } from "../../../agency/orchestrator-role.js";
 import type { Session } from "../../../types.js";
@@ -27,26 +26,6 @@ import { isListedChat } from "../../../session/remove.js";
 import { nameChatAtFirstMessage, titleFromFirstMessage } from "../../../session/chat-title.js";
 
 const logger = createLogger("routes.chat.run-turn");
-
-/** Display name for a provider id in user-facing turn errors. The registry is
- *  the single source of truth for provider metadata, so the name in the error
- *  is the name the Settings picker shows — no second copy to drift, and no raw
- *  ids ("gemini isn't authenticated") reaching a chat bubble. `prepared.provider`
- *  is a plain string on the wire, so an unrecognized id degrades to itself. */
-const providerLabel = (id: string): string =>
-  ((PROVIDER_IDS as readonly string[]).includes(id) ? PROVIDERS[id as ProviderId].label : id);
-
-/** Where to go to fix a credential, phrased for where the user actually is.
- *  The web chat IS the app, so Settings → Providers is one click away; this
- *  same turn path serves the Telegram/WhatsApp bridges
- *  (src/server/inbound-channel-runner.ts), whose users are on a phone and
- *  cannot reach that screen from the message they're reading. The POLICY is
- *  identical on every channel — an answer from a model the user didn't pick is
- *  no better over Telegram — only the remedy differs. */
-const reconnectHint = (channel: ChannelKind, label: string): string =>
-  (channel === "web"
-    ? `Reconnect ${label} in Settings → Providers, then resend.`
-    : `Reconnect ${label} on the computer running Local Agent X (Settings → Providers), then resend.`);
 
 /**
  * Execute a single chat turn. Transport-agnostic core. Three callers:
@@ -115,17 +94,6 @@ async function applyRequestToSession(session: Session, args: RunChatTurnArgs, me
   anchorOwnCopy(args.ctx.security, args.sessionId);
 }
 
-/** A folder a tool bound the chat to during the turn becomes the session's (session/project-folder.ts). */
-function keepBoundFolder(session: Session, ctx: RunChatTurnArgs["ctx"]): void {
-  const folder = takeBoundFolder(session.id);
-  if (folder && session.folder !== folder) { session.folder = folder; void ctx.saveSession(session); }
-}
-
-/** The "after each chat" sync interval: a turn that ran is the only thing that pushes when a chat ends. */
-function queueAfterChatSync(ctx: RunChatTurnArgs["ctx"]): void {
-  try { ctx.agentSync.onChatEnd(); } catch (e) { logger.warn(`[sync] after-chat push not queued: ${(e as Error).message}`); }
-}
-
 /**
  * The history a resume turn is sent after a prior turn was replaced. That turn
  * just salvaged its committed work into session.messages (tryAcquireOrReplace
@@ -191,6 +159,25 @@ async function stampSessionProject(sessionId: string, projectId: RunChatTurnArgs
   }
 }
 
+/** Fresh user turn → a message while cards were pending means the user
+ *  answered in words, not clicks: deny those cards (without suppression, so
+ *  the model can re-raise after reading the reply). Then drop any
+ *  decline-suppression from the prior turn's tool loop, so a deliberate
+ *  re-request ("yes, delete it") prompts normally. Only the owner re-asks:
+ *  a message someone else wrote (a peer's, an app page's, a bridge
+ *  stranger's) keeps the owner's declines, so it cannot raise a declined
+ *  card again. A turn with the caller's own controller (a peer's) never
+ *  replaces another, so a card pending in its session is the turn's in the
+ *  slot (the owner's, started after the caller claimed the thread), which
+ *  refuses this one as busy: it is never this message's to answer. */
+async function answerPendingCards(args: RunChatTurnArgs): Promise<void> {
+  try {
+    const { getApprovalManager } = await import("../../../approval-manager.js");
+    if (args.turnAbort === undefined) getApprovalManager().denyPendingForSession(args.sessionId);
+    if (args.slashCommands !== false && args.startedBy?.who !== "other") getApprovalManager().clearDeclines(args.sessionId);
+  } catch {}
+}
+
 /** The turn itself; callers go through run-chat-turn.ts, which runs it as
  *  its session's work (a private chat's turn sends nothing to the cloud). */
 async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
@@ -209,22 +196,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
 
   if (args.slashCommands !== false) message = await expandSlash(message, sessionId);
 
-  // Fresh user turn → a message while cards were pending means the user
-  // answered in words, not clicks: deny those cards (without suppression, so
-  // the model can re-raise after reading the reply). Then drop any
-  // decline-suppression from the prior turn's tool loop, so a deliberate
-  // re-request ("yes, delete it") prompts normally. Only the owner re-asks:
-  // a message someone else wrote (a peer's, an app page's, a bridge
-  // stranger's) keeps the owner's declines, so it cannot raise a declined
-  // card again. A turn with the caller's own controller (a peer's) never
-  // replaces another, so a card pending in its session is the turn's in the
-  // slot (the owner's, started after the caller claimed the thread), which
-  // refuses this one as busy: it is never this message's to answer.
-  try {
-    const { getApprovalManager } = await import("../../../approval-manager.js");
-    if (args.turnAbort === undefined) getApprovalManager().denyPendingForSession(sessionId);
-    if (args.slashCommands !== false && args.startedBy?.who !== "other") getApprovalManager().clearDeclines(sessionId);
-  } catch {}
+  await answerPendingCards(args);
 
   // Wait for any in-flight write from a prior turn to land before reading
   // session state. Without this, a fast next-turn (e.g. user types "yes"
@@ -303,41 +275,11 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
 
     await emitContextStatus(prepared, ctx, sessionId, emitSse);
 
-    // A reroute off an EXPLICITLY selected provider is a lie the client cannot
-    // detect on its own: the fallback chain hands back a WORKING key for a
-    // DIFFERENT provider, so the isn't-authenticated gate below — which reads
-    // the POST-reroute provider — passes, and the turn runs on a model the
-    // composer never showed (the live incident: chip on grok-4.5, turn on
-    // claude-opus-5). On this interactive path that fails the turn instead:
-    // the user picked the provider, so a dead credential is theirs to fix, not
-    // ours to paper over. This is only safe because the resolver no longer
-    // reports a switch on the sync `hasCredential()` probe's word alone — it
-    // re-asks resolveCredential about the requested provider first, so a
-    // `credential-unavailable` switch means genuinely unusable, not merely
-    // undetectable (see agent-request/resolve-provider.ts). Background/internal
-    // callers (cron, workers, classifiers) never come through here and keep
-    // rerouting with the resolver's warn line; the messaging bridges DO come
-    // through here and get the same policy with a remedy they can reach
-    // (reconnectHint). A `local-only` switch is NOT a failure — the user
-    // configured strict local mode, so its reroute is the requested behavior
-    // and only needs announcing (below).
+    // A chosen provider with no working sign-in ends the turn here (sign-in-refusal.ts).
+    const refusal = signInRefusal(prepared, channel);
+    if (refusal) return emitTurnError(refusal);
+
     const providerSwitch = prepared.providerSwitch;
-    if (providerSwitch?.reason === "credential-unavailable") {
-      const requested = providerLabel(providerSwitch.from);
-      emitTurnError(
-        `${requested} isn't authenticated — the sign-in has expired or been revoked. ` +
-        `This turn was NOT rerouted to ${providerLabel(providerSwitch.to)}. ` +
-        `${reconnectHint(channel, requested)} (Or pick another provider.)`,
-      );
-      return;
-    }
-
-    if (!prepared.apiKey) {
-      const active = providerLabel(prepared.provider);
-      emitTurnError(`${active} isn't authenticated — the sign-in has expired or been revoked. ${reconnectHint(channel, active)}`);
-      return;
-    }
-
     // Tell the client which provider+model this turn is ACTUALLY running on.
     // Announced at each point where the turn is COMMITTED to a model turn on
     // exactly these values — never earlier. A turn the lock REFUSES runs
@@ -432,44 +374,10 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
   } catch (e) {
     emitTurnError(safeErrorMessage(e));
   } finally {
-    // A folder bound during the turn (only a turn that ran could) is kept before the lock goes.
-    if (lockHeld) { keepBoundFolder(session, ctx); releaseTurnLock(sessionId); queueAfterChatSync(ctx); }
-    if (onEventInstalled) ctx.setActiveOnEvent(sessionId, undefined);
-    if (runtimeInstalled) ctx.setActiveRuntime(sessionId, undefined);
-    if (retryCtxAttached) detachRetryContext(sessionId);
-    ctx.setActiveBrowserSessionId("default");
-    try {
-      const { clearSessionAllowedTools } = await import("../../../session/policy.js");
-      clearSessionAllowedTools(sessionId);
-    } catch {}
-    if (!doneEmitted) {
-      // Final safety net. Reach BOTH channels so neither an HTTP client
-      // nor a WS subscriber is left hanging if we crashed before the
-      // wrappedOnEvent path got to emit done.
-      emitSse({ type: "done", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } } as ServerEvent);
-      try { ctx.chatWs.failChat(sessionId, "Chat ended unexpectedly."); } catch {}
-    } else if (chatToken) {
-      // Orphaned-ActiveChat net (2026-07-13 audit skeptic finding). When a
-      // throw lands AFTER startChat registered this turn's entry — e.g.
-      // installEventWiring's augmentSystemPrompt, or runCanonicalChat — the
-      // catch's emitTurnError terminates the turn via broadcast ONLY, never
-      // through the entry's onEvent, so the entry's done flag stays false and
-      // the !doneEmitted net above is skipped. The orphan then lives forever:
-      // its replay buffer serves stale state to every future subscriber, the
-      // next turn's startChat warns about overwriting it, and its heartbeat
-      // interval spins indefinitely. failChatIfCurrent → terminateChat
-      // (abort:false) buffers the terminal done into the replay buffer
-      // (emitTurnError's done was broadcast-only) and marks the entry done;
-      // empty errorMessage adds no error bubble beyond what emitTurnError
-      // already sent, and the client's done handling is idempotent. No-op
-      // when the turn already delivered done through onEvent. The token guard
-      // (skeptic round 2) covers the wedge clobber: if this turn hung past
-      // the 5s force-release and a successor's startChat overwrote the map
-      // entry, a bare failChat here would mark the SUCCESSOR's live entry
-      // done mid-stream — failChatIfCurrent refuses unless the entry is
-      // still this turn's own.
-      try { ctx.chatWs.failChatIfCurrent(sessionId, chatToken, ""); } catch {}
-    }
+    await windDownTurn({
+      sessionId, session, ctx, emitSse, releaseTurnLock,
+      lockHeld, onEventInstalled, runtimeInstalled, retryCtxAttached, doneEmitted, chatToken,
+    });
   }
 }
 

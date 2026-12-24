@@ -35,7 +35,7 @@ export interface TrustEntry {
 
 export type TrustStore = Record<string, TrustEntry>;
 
-export type VerifyResult =
+export type BinaryTrustResult =
   | { ok: true; firstTrust: boolean; sha256: string; resolvedPath: string }
   | { ok: false; reason: string; userHint: string };
 
@@ -205,7 +205,7 @@ export function verifyOrTrust(
   serverName: string,
   configCommand: string,
   opts?: { allowAutoTrust?: boolean },
-): VerifyResult {
+): BinaryTrustResult {
   const resolvedPath = resolveCommandPath(configCommand);
   if (!resolvedPath) {
     return {

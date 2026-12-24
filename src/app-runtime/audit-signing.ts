@@ -255,19 +255,19 @@ export function deriveChainHash(prevSignature: string): string {
 export const GENESIS_PREV_HASH = "genesis";
 export const LEGACY_PREV_HASH = "<legacy>";
 
-export interface VerifyResult {
+export interface AuditEntryVerifyResult {
   valid: boolean;
   reason?: string;
 }
 
-export function verifyAuditEntry(entry: AuditEntry, prevEntry: AuditEntry | null): VerifyResult {
+export function verifyAuditEntry(entry: AuditEntry, prevEntry: AuditEntry | null): AuditEntryVerifyResult {
   const expectedPrev = prevEntry === null ? GENESIS_PREV_HASH : deriveChainHash(prevEntry.signature);
   return verifyEntryAfter(entry, expectedPrev);
 }
 
 /** `expectedPrev` null: the first entry a trimmed log kept, whose link to the
  *  dropped entry is covered by its own MAC and cannot be checked further. */
-function verifyEntryAfter(entry: AuditEntry, expectedPrev: string | null): VerifyResult {
+function verifyEntryAfter(entry: AuditEntry, expectedPrev: string | null): AuditEntryVerifyResult {
   if (entry.prevHash === LEGACY_PREV_HASH) {
     return { valid: false, reason: "pre-chain legacy entry" };
   }

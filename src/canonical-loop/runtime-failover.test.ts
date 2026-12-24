@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assessRequestFit } from "../context-manager/request-fit.js";
 import { resolveOutputReserve } from "../context-manager/output-reserve.js";
 import { invalidateLocalRuntimes, restoreProjectedLocalRuntime } from "../local-runtimes/cache.js";
@@ -23,6 +23,24 @@ import { providerStateAcrossRuntimeBoundary } from "./turn-loop/build-input.js";
 import { isRuntimeFailoverBoundary } from "../ops/target-identity.js";
 import type { ExactDelegatedRuntimeDescriptor, Op } from "../ops/types.js";
 import { bootstrapProviderMatrix } from "../ops/provider-matrix.js";
+import { readOp, writeOpStrict } from "../ops/op-store.js";
+import type { ProviderId } from "../providers/provider-ids.js";
+import { loadSettings, reloadSettings, saveSettings, setSetting } from "../settings.js";
+import { resolveProviderRuntime } from "./provider-adapter-factory.js";
+import { unregisterAdapterForOp } from "./runtime.js";
+import { sealDelegatedRuntime } from "./runtime-integrity.js";
+
+// Which providers are signed in, and which were asked for their credential.
+const signIns = vi.hoisted(() => ({ signedIn: new Set<string>(), asked: [] as string[] }));
+vi.mock("../auth/resolve.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../auth/resolve.js")>(),
+  resolveCredential: async (provider: ProviderId) => {
+    signIns.asked.push(provider);
+    return signIns.signedIn.has(provider)
+      ? { provider, source: "oauth" as const, credential: `fake-${provider}-sign-in` }
+      : null;
+  },
+}));
 
 const capable: TargetCapabilitySnapshot = {
   tools: "supported",
@@ -154,6 +172,74 @@ describe("runtime failover policy boundary", () => {
     [{ ambiguousSideEffect: true }, "ambiguous side effect"],
   ])("blocks crossing on %s", (override, _label) => {
     expect(failoverPolicyAllows({ ...base, ...override })).toBe(false);
+  });
+});
+
+describe("the automatic switching setting", () => {
+  const opId = "op_failover_setting_unit";
+  let savedSettings: Record<string, unknown>;
+
+  beforeEach(() => {
+    savedSettings = { ...reloadSettings() };
+    signIns.signedIn = new Set(["anthropic", "codex"]);
+    signIns.asked = [];
+  });
+  afterEach(() => {
+    unregisterAdapterForOp(opId);
+    saveSettings(savedSettings);
+    signIns.signedIn = new Set();
+  });
+
+  /** A running background job on Claude, with ChatGPT signed in as well. */
+  async function runningBackgroundJob(): Promise<Op> {
+    const { identity } = await resolveProviderRuntime("anthropic", "claude-sonnet-4-6", {
+      apiKey: "fake-anthropic-sign-in", authSource: "oauth",
+    });
+    const op: Op = {
+      id: opId,
+      type: "research",
+      task: "summarize the notes",
+      contextPack: {
+        task: { description: "summarize the notes", successCriteria: [], constraints: [], notWhatToRedo: [] },
+        context: { recentTurns: [], referencedFiles: [], memoryHits: [], agentsRules: "" },
+        capabilities: {},
+        budget: { maxIterations: 10, maxTokens: 10_000, maxWallTimeMs: 10_000, maxSelfEditCalls: 1 },
+        routing: { lane: "background" },
+        secrets: { allowed: [] },
+      },
+      lane: "background",
+      model: identity.model,
+      retryPolicy: { maxRecoveryAttempts: 10, backoffMs: [1_000] },
+      runtimeDescriptor: sealDelegatedRuntime(opId, { kind: "delegated-op", adapter: "provider-exact", ...identity }),
+      ownerId: "owner",
+      visibility: "private",
+      status: "running",
+      createdAt: new Date().toISOString(),
+      attemptCount: 0,
+    };
+    expect(writeOpStrict(op)).toBe(true);
+    return op;
+  }
+
+  it.each([
+    ["never set", () => { expect(loadSettings()).not.toHaveProperty("allowRuntimeFailover"); }],
+    ["turned off", () => { setSetting("allowRuntimeFailover", false); }],
+  ])("keeps a failed job on its provider while %s, and moves the same job once turned on", async (_label, arrange) => {
+    arrange();
+    const op = await runningBackgroundJob();
+    const recorded = readOp(opId);
+    expect(recorded?.runtimeDescriptor).toMatchObject({ provider: "anthropic", model: "claude-sonnet-4-6" });
+
+    await expect(attemptRuntimeFailover(op, "http_503")).resolves.toEqual({ kind: "ineligible" });
+    expect(readOp(opId)).toEqual(recorded);
+    expect(op.runtimeDescriptor).toEqual(recorded?.runtimeDescriptor);
+    expect(signIns.asked).toEqual([]);
+
+    setSetting("allowRuntimeFailover", true);
+    const moved = await attemptRuntimeFailover(op, "http_503");
+    expect(moved).toMatchObject({ kind: "switched", provider: "codex" });
+    expect(readOp(opId)?.runtimeDescriptor).toMatchObject({ provider: "codex", credentialProvider: "codex" });
+    expect(signIns.asked).toContain("codex");
   });
 });
 

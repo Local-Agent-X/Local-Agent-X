@@ -214,6 +214,16 @@ function folderNamedBefore(folders, at) {
   return folder;
 }
 
+// The inside of a pair of parentheses, as a pattern: characters of the class
+// `plain`, and pairs nested up to `depth` deeper. A character can only match one
+// way, so a pair that never closes fails in one pass instead of being retried.
+const balancedParens = (plain, depth) => `${plain}*(?:\\(${depth ? balancedParens(plain, depth - 1) : plain + '*'}\\)${plain}*)*`;
+// The address of a markdown link or image, up to its closing parenthesis: whole
+// inside <angle brackets> (first group), or with balanced parentheses of its own
+// (second group), which stay on one line so a stray "(" cannot reach into a later
+// paragraph. When they do not balance, it ends at the first ")".
+const LINK_ADDRESS = `(?:<([^<>\\n]+)>|((?!\\))[^()]*(?:\\(${balancedParens('[^()\\n]', 3)}\\)[^()\\n]*)*|[^)]+))`;
+
 function md(s) {
   if (!s) return '';
 
@@ -339,11 +349,11 @@ function md(s) {
   });
 
   // 2. Extract inline images and links before escaping
-  h = h.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
+  h = h.replace(new RegExp('!\\[([^\\]]*)\\]\\(' + LINK_ADDRESS + '\\)', 'g'), (_, alt, bracketed, src = bracketed) => {
     const safeSrc = workspaceImageSrc(src) || (/^(https?:\/\/|data:image\/)/.test(src) ? src : '#');
     return ph(`<img src="${attr(safeSrc)}" alt="${attr(alt)}" class="inline-chat-img" onclick="openLightbox(this.src)" />`);
   });
-  h = h.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, text, url) => {
+  h = h.replace(new RegExp('\\[([^\\]]+)\\]\\(' + LINK_ADDRESS + '\\)', 'g'), (_, text, bracketed, url = bracketed) => {
     // Strip trailing sentence punctuation that the agent (or markdown
     // emitter) may have included inside the parens by accident. Without
     // this, "open it here: [...](http://.../index.html.)" produces a link
@@ -409,11 +419,10 @@ function md(s) {
   // inline images, everything else as plain links. Stop at `)`, `]`, and `*`
   // so markdown-wrapped URLs (`[..](..)`, and crucially `**http://app/**` —
   // agents love bolding the app URL) don't get the closing emphasis markers
-  // eaten into the href, which produced a 404'ing link ending in `**`.
-  h = h.replace(/\b(https?:\/\/[^\s<>"'`)\]*]+)/g, (_, url) => {
-    let trailing = '';
-    const trimMatch = url.match(/[.,;:!?]+$/);
-    if (trimMatch) { trailing = trimMatch[0]; url = url.slice(0, -trailing.length); }
+  // eaten into the href, which produced a 404'ing link ending in `**`. A `)`
+  // that closes a `(` inside the URL (…/Alien_(film)) belongs to it.
+  h = h.replace(new RegExp('\\bhttps?://(?:\\(' + balancedParens('[^\\s<>"\'`()\\]*]', 3) + '\\)|[^\\s<>"\'`)\\]*])+', 'g'), (found) => {
+    const [, url, trailing] = found.match(/^(.*?)([.,;:!?]*)$/);
     const safeUrl = sanitizeUrl(url);
     if (/\.(?:png|jpe?g|gif|webp|svg)(?:\?|#|$)/i.test(url)) {
       return ph(`<img src="${attr(safeUrl)}" alt="image" class="inline-chat-img" onclick="openLightbox(this.src)" />`) + trailing;

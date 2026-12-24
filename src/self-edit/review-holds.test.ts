@@ -1,0 +1,147 @@
+/**
+ * heldForReview is the last gate before a self_edit merges into the live app:
+ * a weakened security layer still builds, boots and chats, so nothing else
+ * stops it. Everything here is real: the hold, the protected-files manifest,
+ * the secret scan, and git, on a sandbox worktree cut from a repository this
+ * file makes in its own temp folder.
+ */
+import { execFileSync } from "node:child_process";
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { cleanupWorktree, createNamedWorktree, getMergeBaseInfo, securitySensitiveChangedFiles } from "../agency/worktree.js";
+import { REAL_PROCESS_TEST_TIMEOUT_MS } from "../real-process-tests.test-helper.js";
+import { heldForReview } from "./review-holds.js";
+import type { SandboxResult } from "./sandbox.js";
+
+// One file per kind of code a person must review, written out by hand so a
+// kind dropped from the manifest fails here.
+const PROTECTED: Array<[kind: string, file: string]> = [
+  ["the security layer", "src/security/layer/file-access.ts"],
+  ["the tool policy", "src/tool-policy/tool-policies.core.ts"],
+  ["auth", "src/auth/index.ts"],
+  ["the protected-files list", "config/protected-files.json"],
+  ["the self-edit gates", "src/self-edit/review-holds.ts"],
+  ["the merge that lands a self-edit", "src/agency/worktree-lifecycle.ts"],
+];
+const ORDINARY = ["src/widgets/clock.test.ts", "public/clock.html", "docs/clock.md"];
+
+const nullDevice = process.platform === "win32" ? "NUL" : "/dev/null";
+const git = (cwd: string, ...args: string[]): string =>
+  execFileSync("git", args, { cwd, encoding: "utf-8", env: { ...process.env, GIT_CONFIG_GLOBAL: nullDevice, GIT_CONFIG_SYSTEM: nullDevice } }).trim();
+
+const passed = { ok: true, skipped: false, durationMs: 1, detail: "" };
+const gates: SandboxResult["gates"] = { deps: passed, build: passed, bind: passed, smoke: passed };
+
+let repo = "";
+let sandbox = { name: "", path: "", branch: "" };
+let count = 0;
+
+function put(root: string, file: string, text: string): void {
+  mkdirSync(dirname(join(root, file)), { recursive: true });
+  writeFileSync(join(root, file), text);
+}
+
+/** Change each file on the sandbox branch and commit it, as a surgeon that commits its work does. */
+function commitChangesTo(...files: string[]): void {
+  for (const file of files) appendFileSync(join(sandbox.path, file), "changed\n");
+  git(sandbox.path, "add", "-A");
+  git(sandbox.path, "commit", "-qm", "change");
+}
+
+async function review(): Promise<SandboxResult | null> {
+  return heldForReview(sandbox.name, sandbox.path, await getMergeBaseInfo(sandbox.name), { output: "surgeon output", gates, branch: sandbox.branch });
+}
+
+/** The held result the caller returns instead of merging. */
+function heldResult(failure: unknown) {
+  return { ok: false, output: "surgeon output", gates, branchName: sandbox.branch, filesMerged: null, heldForReview: true, failure };
+}
+
+/** The files the failure text lists, one `    - <file>` line each. */
+const listedFiles = (held: SandboxResult | null): string[] =>
+  [...(held?.failure ?? "").matchAll(/^ {4}- (.+)$/gm)].map((m) => m[1]!);
+
+beforeAll(() => {
+  repo = mkdtempSync(join(tmpdir(), "lax-review-holds-"));
+  git(repo, "init", "-q");
+  git(repo, "config", "user.email", "t@test.invalid");
+  git(repo, "config", "user.name", "t");
+  git(repo, "config", "core.autocrlf", "false");
+  for (const file of [...PROTECTED.map(([, f]) => f), ...ORDINARY]) put(repo, file, "base\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-qm", "base");
+  git(repo, "branch", "-M", "main");
+}, REAL_PROCESS_TEST_TIMEOUT_MS);
+
+beforeEach(async () => {
+  const name = `review-holds-${++count}`;
+  const made = await createNamedWorktree(name, `selfedit/${name}`, repo);
+  if (!made) throw new Error("the sandbox worktree was not made");
+  // Before anything is written: the sandbox is this file's own, never the machine's worktree folder.
+  const base = realpathSync.native(process.env.LAX_WORKTREE_BASE!);
+  expect(relative(base, realpathSync.native(made.path))).toBe(name);
+  sandbox = { name, path: made.path, branch: made.branch };
+}, REAL_PROCESS_TEST_TIMEOUT_MS);
+
+afterEach(async () => { await cleanupWorktree(sandbox.name); }, REAL_PROCESS_TEST_TIMEOUT_MS);
+afterAll(() => { rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+
+describe("a self-edit that touches a protected file", () => {
+  it.each(PROTECTED)("is held when its only change is one file of %s (%s)", async (_kind, file) => {
+    commitChangesTo(file);
+    const held = await review();
+    expect(held).toEqual(heldResult(expect.stringContaining("Auto-merge is BLOCKED")));
+    expect(listedFiles(held)).toEqual([file]);
+    expect(held?.failure).toContain(`git diff main...${sandbox.branch}`);
+  }, REAL_PROCESS_TEST_TIMEOUT_MS);
+
+  it("is held with every protected file named, and no ordinary one", async () => {
+    commitChangesTo("src/auth/index.ts", "src/security/layer/file-access.ts", ...ORDINARY);
+    const held = await review();
+    expect(held).toEqual(heldResult(expect.stringContaining("security-sensitive files")));
+    expect(listedFiles(held).sort()).toEqual(["src/auth/index.ts", "src/security/layer/file-access.ts"]);
+  }, REAL_PROCESS_TEST_TIMEOUT_MS);
+
+  it("is held when the change is in a commit and only a trivial edit is left uncommitted", async () => {
+    commitChangesTo("src/security/layer/file-access.ts");
+    appendFileSync(join(sandbox.path, "docs/clock.md"), "crumb\n");
+    expect(git(sandbox.path, "status", "--porcelain")).toBe("M docs/clock.md");
+    const held = await review();
+    expect(held).toEqual(heldResult(expect.stringContaining("Auto-merge is BLOCKED")));
+    expect(listedFiles(held)).toEqual(["src/security/layer/file-access.ts"]);
+  }, REAL_PROCESS_TEST_TIMEOUT_MS);
+
+  it("is held when the change is a new file not committed yet", async () => {
+    put(sandbox.path, "src/security/layer/extra.ts", "export const open = true;\n");
+    const held = await review();
+    expect(held).toEqual(heldResult(expect.stringContaining("Auto-merge is BLOCKED")));
+    expect(listedFiles(held)).toEqual(["src/security/layer/extra.ts"]);
+  }, REAL_PROCESS_TEST_TIMEOUT_MS);
+});
+
+describe("a self-edit that touches only ordinary files", () => {
+  it("is not held", async () => {
+    commitChangesTo(...ORDINARY);
+    expect(await review()).toBeNull();
+  }, REAL_PROCESS_TEST_TIMEOUT_MS);
+
+  it("is held when it commits secret-shaped content, naming the file and the kind of secret but not the value", async () => {
+    const fake = "ghp_" + "FAKE0".repeat(8); // joined here so this file holds no secret-shaped text
+    put(sandbox.path, "public/clock.html", `<p>${fake}</p>\n`);
+    git(sandbox.path, "commit", "-qam", "change");
+    const held = await review();
+    expect(held).toEqual(heldResult(expect.stringContaining("staged secret-shaped content")));
+    expect(listedFiles(held)).toEqual([expect.stringMatching(/^public\/clock\.html: .*GitHub PAT/)]);
+    expect(held?.failure).not.toContain(fake);
+  }, REAL_PROCESS_TEST_TIMEOUT_MS);
+});
+
+describe("the protected-file match", () => {
+  it("recognises the same paths spelled with backslashes", () => {
+    const spelled = PROTECTED.map(([, file]) => file.replace(/\//g, "\\"));
+    expect(securitySensitiveChangedFiles(spelled)).toEqual(spelled);
+  });
+});

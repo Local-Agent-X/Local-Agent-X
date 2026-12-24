@@ -275,7 +275,7 @@ if (!nothingToRecover && !refuseUnsandboxedLinuxStart()) app.on("ready", async (
       const w = getMainWindow();
       if (ready && w) {
         const newUrl = `http://127.0.0.1:${cfg.port}/?token=${cfg.authToken}`;
-        console.log("[desktop] Reloading window to", newUrl);
+        console.log("[desktop] Reloading window on port", cfg.port);
         w.loadURL(newUrl);
       }
     },

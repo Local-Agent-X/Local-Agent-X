@@ -116,7 +116,7 @@ async function startVoiceMode() {
       // Real browser + browser tier: nothing to register; webkit handles
       // capture + recognition, speechSynthesis handles playback.
     } else {
-      await voiceCtx.audioWorklet.addModule('/js/voice/mic-capture-worklet.js?v=vb2');
+      await voiceCtx.audioWorklet.addModule('/js/voice/mic-capture-worklet.js?v=vb3');
       if (!voiceBrowserTtsActive) {
         await voiceCtx.audioWorklet.addModule('/js/voice/playback-worklet.js?v=vb2');
       }

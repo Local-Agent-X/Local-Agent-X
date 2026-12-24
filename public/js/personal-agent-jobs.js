@@ -32,6 +32,7 @@ var laxAgentJobs = (function () {
   function row(job, agent) {
     var row = el('div', 'agent-job');
     row.dataset.jobId = job.id || '';
+    row.dataset.savedName = job.name || '';
     var what = el('div', 'agent-job-row');
     var name = input(job.name, 'Email', 60);
     name.className += ' agent-job-name';
@@ -86,14 +87,20 @@ var laxAgentJobs = (function () {
 
   /** Under each job, the agent's connectors it uses when it runs on its own.
    *  All ticked means "whatever the agent has", so a connector switched on
-   *  later is included; unticking one narrows the job to the rest. */
+   *  later is included; unticking one narrows the job to the rest. One that is
+   *  not connected right now has no tick; `read` keeps it as the job had it. */
   function paintConnectors(jobs, agent, connected) {
-    var mine = connected.filter(function (c) { return (agent.connectors || []).indexOf(c.id) !== -1; });
+    var has = agent.connectors || [];
+    var mine = connected.filter(function (c) { return has.indexOf(c.id) !== -1; });
+    var notShown = function (id) { return !mine.some(function (c) { return c.id === id; }); };
     Array.prototype.forEach.call(jobs.querySelectorAll('.agent-job-uses'), function (uses) {
       uses.textContent = '';
       uses.dataset.loaded = '1';
-      if (mine.length === 0) return;
       var own = uses.dataset.connectors ? JSON.parse(uses.dataset.connectors) : null;
+      uses.dataset.unshown = JSON.stringify((own || has).filter(notShown));
+      // Ticks that leave some out, or no ticks at all, cannot lift the job's own list.
+      if (own && (mine.length === 0 || has.some(notShown))) uses.dataset.limited = '1';
+      if (mine.length === 0) return;
       uses.appendChild(el('span', 'agent-card-label', 'On its own it may use:'));
       mine.forEach(function (c) {
         var label = el('label', 'agent-job-use');
@@ -108,7 +115,8 @@ var laxAgentJobs = (function () {
     });
   }
 
-  function read(list) {
+  /** Every job row and the job it holds, without the add-rows left blank. */
+  function rows(list) {
     return Array.prototype.map.call(list.querySelectorAll('.agent-job'), function (row) {
       var job = { name: row.querySelector('.agent-job-name').value.trim(), purpose: row.querySelector('.agent-job-purpose').value.trim() };
       if (row.dataset.jobId) job.id = row.dataset.jobId;
@@ -122,14 +130,37 @@ var laxAgentJobs = (function () {
         var boxes = Array.prototype.slice.call(uses.querySelectorAll('input[type=checkbox]'));
         var ticked = boxes.filter(function (box) { return box.checked; }).map(function (box) { return box.value; });
         // All ticked is "whatever the agent has": nothing is sent, so nothing is pinned.
-        if (boxes.length > 0 && ticked.length < boxes.length) job.connectors = ticked;
+        if (ticked.length < boxes.length || uses.dataset.limited) job.connectors = ticked.concat(JSON.parse(uses.dataset.unshown));
       } else if (uses.dataset.connectors) {
         job.connectors = JSON.parse(uses.dataset.connectors);
       }
       if (window.laxAgentPermissions) job.freed = window.laxAgentPermissions.readJob(row);
-      return job;
-    }).filter(function (job) { return job.purpose; });
+      return { row: row, job: job };
+    }).filter(function (entry) { return !untouched(entry.row, entry.job); });
   }
 
-  return { row: row, paintConnectors: paintConnectors, read: read };
+  /** A row "+ Add a job" drew and nobody filled in. A saved job is never one,
+   *  however much of it was cleared: its own Remove button deletes it. */
+  function untouched(row, job) {
+    return !job.id && !job.name && !job.purpose && !job.schedule && !job.triggers && !job.connectors
+      && !(job.freed && job.freed.actions.length) && !row.querySelector('.agent-job-paused-box').checked;
+  }
+
+  function read(list) {
+    return rows(list).map(function (entry) { return entry.job; });
+  }
+
+  /** The first job with no description, which the server refuses: what to tell
+   *  the user and the field to fill in. Null when every job has one. */
+  function missingPurpose(list) {
+    var entry = rows(list).filter(function (e) { return !e.job.purpose; })[0];
+    if (!entry) return null;
+    var name = entry.job.name || entry.row.dataset.savedName;
+    return {
+      message: (name ? 'The job "' + name + '"' : 'A job with no name') + ' needs a description. Under Jobs, say what it covers or remove it.',
+      field: entry.row.querySelector('.agent-job-purpose'),
+    };
+  }
+
+  return { row: row, paintConnectors: paintConnectors, read: read, missingPurpose: missingPurpose };
 })();

@@ -73,7 +73,27 @@ function ideRestartBackend() {
   restartBackend(_ideAppId, _ideAppId, document.getElementById('ide-restart-backend-btn'));
 }
 
+// Take whatever app the preview frame shows out of it: the page stops running,
+// and the frame's src no longer names that app's origin, so a message it still
+// sends fails the origin check (_previewOriginOf, apps-ide-picker.js). A frame
+// ignores its src while it has a srcdoc, so the Quick build placeholder goes
+// too; it goes second, so that removing it does not load the old src.
+function ideUnloadPreview() {
+  const frame = document.getElementById('ide-preview-frame');
+  if (!frame) return;
+  frame.src = 'about:blank';
+  frame.removeAttribute('srcdoc');
+}
+
+// The preview of an app that has no page yet. ideRefreshPreview shows the app
+// in its place once there is one.
+function ideShowBuildPlaceholder(frame) {
+  frame.srcdoc = '<div style="display:flex;align-items:center;justify-content:center;height:100%;font-family:system-ui;color:#999;background:#1a1a2e"><div style="text-align:center"><div style="font-size:2rem;margin-bottom:12px;opacity:.5">&#9881;</div><div>Waiting for build...</div></div></div>';
+}
+
 function enterIdeView(appId, appName, appUrl, buildPrompt) {
+  // Select was turned on for the app shown until now, not for this one.
+  pickerOff('ide');
   _ideAppId = appId;
   refreshIdeBackendButton(appId);
   // Stable session ID per app so chat persists across leave/return. Used
@@ -81,6 +101,9 @@ function enterIdeView(appId, appName, appUrl, buildPrompt) {
   // session — user lost the conversation as soon as they navigated away
   // and back. Now one chat per app, accumulates across sessions.
   _ideSessionId = 'ide-' + appId;
+  // Deleted from the sidebar before: it is in use again. A restore after a page
+  // reload counts too, since what is typed in the editor next goes to this session.
+  if (typeof clearDeleted === 'function') clearDeleted(_ideSessionId);
   _ideContent = '';
   _ideToolCount = 0;
   _ideTrackedAgents = {};
@@ -116,12 +139,14 @@ function enterIdeView(appId, appName, appUrl, buildPrompt) {
   // Set status bar
   ideSetStatus('ready', 'Ready');
 
+  ideUnloadPreview();
   const frame = document.getElementById('ide-preview-frame');
   if (appUrl && frame) {
-    try { frame.src = 'about:blank'; } catch {}
     ideLoadPreview(frame);
   } else if (frame) {
-    frame.srcdoc = '<div style="display:flex;align-items:center;justify-content:center;height:100%;font-family:system-ui;color:#999;background:#1a1a2e"><div style="text-align:center"><div style="font-size:2rem;margin-bottom:12px;opacity:.5">&#9881;</div><div>Waiting for build...</div></div></div>';
+    ideShowBuildPlaceholder(frame);
+    // A session restored after a page reload can name an app built since it was saved.
+    if (!buildPrompt) ideRefreshPreview();
   }
 
   // Load file tree
@@ -148,6 +173,8 @@ function enterIdeView(appId, appName, appUrl, buildPrompt) {
 }
 
 function exitIdeView() {
+  pickerOff('ide');
+  ideUnloadPreview();
   if (_ideWsHandler && typeof chatWs !== 'undefined' && chatWs) {
     chatWs.removeEventListener('message', _ideWsHandler);
   }
@@ -248,8 +275,10 @@ function ideSetStatus(state, text) {
               state === 'done' ? '<span class="ide-status-dot done"></span>' :
               state === 'error' ? '<span class="ide-status-dot error"></span>' :
               '<span class="ide-status-dot"></span>';
-  bar.innerHTML = dot + '<span class="ide-status-text">' + text + '</span>' +
+  bar.innerHTML = dot + '<span class="ide-status-text"></span>' +
     (state === 'working' ? '<span id="ide-timer" class="ide-timer"></span>' : '');
+  // Tool arguments, error text and agent progress reach here: text, never markup.
+  bar.querySelector('.ide-status-text').textContent = text;
 }
 
 function ideStartTimer() {

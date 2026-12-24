@@ -65,7 +65,7 @@ function toggleModelMenu(ev) {
   // Cold boot: the provider cache may still be warming — refresh and
   // re-render in place so the menu fills in without being reopened.
   if (!_providersCache?.providers?.length) {
-    loadProviders().then(() => { if (window._laxModelMenuOpen) _mmRender(); });
+    loadProviders().then(() => { if (window._laxModelMenuOpen) { _mmRender(); _mmPositionMenu(); } });
   }
 }
 
@@ -164,7 +164,7 @@ function _mmShowModels(provRow, provider) {
   // row — just hide it while scrolling.
   fly.addEventListener('scroll', _mmHideEffort);
   menu.appendChild(fly);
-  _mmPositionFly(fly, provRow, menu.getBoundingClientRect().width - 4);
+  _mmPositionFly(fly, provRow, menu);
 }
 
 function _mmHideEffort() {
@@ -173,23 +173,47 @@ function _mmHideEffort() {
 
 // Align the menu's left edge with the model chip so it opens directly above
 // the chip (the CSS default is left:0, which pins it to the composer's far
-// left). Flyouts extend rightward from here into open space.
+// left). Flyouts extend rightward from here where there is room.
 function _mmPositionMenu() {
   composerPopAbove(_mmEl(), document.getElementById('model-chip'));
 }
 
+// Where a popover inside `container` can be seen, less a small margin: the
+// window, cut by each ancestor that hides what overflows it (beside an open
+// side panel the chat column ends before the window does).
+const MM_VIEWPORT_MARGIN = 8;
+function _composerPopRoom(container) {
+  let left = 0, top = 0, right = window.innerWidth;
+  for (let el = container; el && el !== document.body; el = el.parentElement) {
+    if (getComputedStyle(el).overflow === 'visible') continue;
+    const box = el.getBoundingClientRect();
+    left = Math.max(left, box.left);
+    top = Math.max(top, box.top);
+    right = Math.min(right, box.right);
+  }
+  return { left: left + MM_VIEWPORT_MARGIN, top: top + MM_VIEWPORT_MARGIN, right: right - MM_VIEWPORT_MARGIN };
+}
+
 // Any composer popover over the chip that opened it (the model cascade, the
-// folder and branch chips' menu).
+// folder and branch chips' menu), moved in from the edge it would cross. Its
+// column already scrolls, and gets shorter when the space above the chip is.
 function composerPopAbove(menu, chip) {
   if (!menu || !chip) return;
   const parent = menu.offsetParent || menu.parentElement;
   if (!parent) return;
   const pRect = parent.getBoundingClientRect();
   const cRect = chip.getBoundingClientRect();
-  menu.style.left = `${Math.max(0, cRect.left - pRect.left)}px`;
+  const room = _composerPopRoom(parent);
+  const left = Math.min(Math.max(pRect.left, cRect.left), room.right - menu.offsetWidth);
+  menu.style.left = `${Math.max(room.left, left) - pRect.left}px`;
   // Sit the menu's bottom just above the chip (the CSS default anchors it to
   // the top of a tall container, floating it too high).
   menu.style.bottom = `${pRect.bottom - cRect.top + 8}px`;
+  const col = menu.querySelector('.mm-col');
+  if (!col) return;
+  col.style.maxHeight = '';
+  const over = menu.offsetHeight - (cRect.top - 8 - room.top);
+  if (over > 0) col.style.maxHeight = `${col.offsetHeight - over}px`;
 }
 
 function _mmShowEffort(row, modelFly, pid, model) {
@@ -210,35 +234,79 @@ function _mmShowEffort(row, modelFly, pid, model) {
     });
   }
   menu.appendChild(fly);
-  // Anchor just past the model flyout's right edge, overlapping a few px so
-  // the pointer never crosses a dead gap that would feel like the flyout
-  // "ran away".
-  const menuLeft = menu.getBoundingClientRect().left;
-  const flyRect = modelFly.getBoundingClientRect();
-  _mmPositionFly(fly, row, flyRect.right - menuLeft - 4);
+  _mmPositionFly(fly, row, modelFly);
 }
 
-// Place `fly` at horizontal offset `left` (px from the menu's left edge), its
-// top aligned with `anchorRow`. Its bottom never passes the menu's bottom (the
-// menu sits just above the composer), so a flyout taller than the providers
-// column grows UP into the open space above; it stops 8px below the window's
-// top and scrolls if even that is too short. Clamping the top inside the
-// menu instead pinned a tall model list to the menu's top, hanging it over the
-// composer and past the bottom of the window.
-const MM_VIEWPORT_MARGIN = 8;
-function _mmPositionFly(fly, anchorRow, left) {
+// Hold `fly` to `width` px, or give it back its own width (null). A held list
+// wraps its names, which the stylesheet keeps on one line, so a long one is
+// still read whole; the tag at the row's end keeps its size.
+function _mmHoldWidth(fly, width) {
+  const held = width !== null;
+  fly.style.width = held ? `${width}px` : '';
+  fly.style.minWidth = held ? '0' : '';
+  fly.style.overflowWrap = held ? 'anywhere' : '';
+  for (const row of fly.querySelectorAll('.mm-row')) row.style.whiteSpace = held ? 'normal' : '';
+  for (const tag of fly.querySelectorAll('.mm-tag')) tag.style.flexShrink = held ? '0' : '';
+}
+
+// Place `fly` beside `parentPanel`, its top aligned with `anchorRow`. It opens
+// to the panel's right, or to its left when the right has no room; with room on
+// neither side it takes the roomier one and is held to the width there. It
+// never lies over the panel, whose rows would be out of reach under it (and a
+// click meant for one would land on the flyout), beyond a few px of overlap
+// that leave the pointer no dead gap to cross.
+//
+// Beside a model list that opened to the menu's left, the thinking flyout tries
+// the left first. Where only the other side has room it lies over part of the
+// providers column: it is narrower than the column, so each provider still
+// shows beside it, and hovering another one takes it away.
+//
+// Its bottom never passes the menu's bottom (the menu sits just above the
+// composer), so a flyout taller than the providers column grows UP into the
+// open space above; it stops 8px below the top of what can be seen and scrolls
+// if even that is too short. Clamping the top inside the menu instead pinned a
+// tall model list to the menu's top, hanging it over the composer and past the
+// bottom of the window.
+const MM_FLY_OVERLAP = 4;
+function _mmPositionFly(fly, anchorRow, parentPanel) {
   const menu = _mmEl();
   if (!menu) return;
+  fly._mmBeside = [anchorRow, parentPanel];
+  const room = _composerPopRoom(menu.offsetParent || menu.parentElement);
   const menuRect = menu.getBoundingClientRect();
   const rowRect = anchorRow.getBoundingClientRect();
-  fly.style.left = `${left}px`;
-  const minTop = MM_VIEWPORT_MARGIN - menuRect.top;   // the window's top, menu-relative
-  const room = menuRect.height - minTop;
+  const panelRect = parentPanel.getBoundingClientRect();
+  const right = { edge: panelRect.right - MM_FLY_OVERLAP };
+  right.room = room.right - right.edge;
+  const left = { edge: panelRect.left + MM_FLY_OVERLAP };
+  left.room = left.edge - room.left;
+  const sides = panelRect.left < menuRect.left ? [left, right] : [right, left];
+  const roomier = left.room > right.room ? left : right;
+  _mmHoldWidth(fly, null);
+  // Twice: a heading that wrapped where the flyout first stood can unwrap, and
+  // widen it, where it is put.
+  for (let pass = 0; pass < 2; pass++) {
+    const natural = fly.offsetWidth;
+    const side = sides.find(s => natural <= s.room) || roomier;
+    const width = Math.max(0, Math.min(natural, side.room));
+    fly.style.left = `${(side === right ? right.edge : left.edge - width) - menuRect.left}px`;
+    if (pass === 1 && width < natural) _mmHoldWidth(fly, width);
+  }
+  const minTop = room.top - menuRect.top;   // the top of what can be seen, menu-relative
+  const height = menuRect.height - minTop;
   fly.style.maxHeight = '';
-  if (fly.offsetHeight > room) fly.style.maxHeight = `${room}px`;
+  if (fly.offsetHeight > height) fly.style.maxHeight = `${height}px`;
   const top = Math.min(rowRect.top - menuRect.top, menuRect.height - fly.offsetHeight);
   fly.style.top = `${Math.max(minTop, top)}px`;
 }
+
+// A resized window moves the chip and the edges: place the open panels again,
+// parents first (document order).
+window.addEventListener('resize', () => {
+  if (!window._laxModelMenuOpen) return;
+  _mmPositionMenu();
+  for (const fly of _mmEl().querySelectorAll('.mm-fly')) _mmPositionFly(fly, ...fly._mmBeside);
+});
 
 // Outside click / Escape closes whichever composer popover is open — ALL of
 // them: the model cascade, the voice popover, the folder and branch chips'

@@ -23,7 +23,9 @@ function toggleCodeFolder(id) {
   renderSidebar();
 }
 
-/** The ⋯ button a row's menu opens from. `opens` is the call that opens it. */
+/** The ⋯ button a row's menu opens from. `opens` is the call that opens it, run
+ *  as script: constant text that reads the row's id from its data attribute,
+ *  never text with an id or a name written into it. */
 function sidebarMoreButton(opens, label) {
   return `<button class="sidebar-more-btn" onclick="${opens}" title="More" aria-label="More for ${esc(label)}" aria-haspopup="menu">&middot;&middot;&middot;</button>`;
 }
@@ -32,7 +34,8 @@ function sidebarMoreButton(opens, label) {
 let sidebarMenuAnchor = null;
 
 /** One menu at a time, on the page beside its ⋯ (the sidebar clips what
- *  overflows it). `items` are [label, onclick, kind] rows; null is a divider.
+ *  overflows it). `items` are [label, action, kind] rows; null is a divider.
+ *  An action is a function given the click, or null for an item that only closes.
  *  An item closes the menu before its action runs, since most actions stop
  *  the click from reaching the page's close-on-click. */
 function openSidebarMenu(e, items) {
@@ -46,8 +49,13 @@ function openSidebarMenu(e, items) {
   menu.className = 'move-menu sidebar-menu';
   menu.setAttribute('role', 'menu');
   menu.innerHTML = items.map(it => it
-    ? `<div class="move-menu-item${it[2] ? ' ' + it[2] : ''}" role="menuitem" onclick="closeSidebarMenu();${it[1]}">${esc(it[0])}</div>`
+    ? `<div class="move-menu-item${it[2] ? ' ' + it[2] : ''}" role="menuitem">${esc(it[0])}</div>`
     : '<div class="move-menu-divider"></div>').join('');
+  const actions = items.filter(Boolean).map(it => it[1]);
+  menu.querySelectorAll('.move-menu-item').forEach((el, i) => el.addEventListener('click', ev => {
+    closeSidebarMenu();
+    if (actions[i]) actions[i](ev);
+  }));
   document.body.appendChild(menu);
   // Past the sidebar's edge, so it covers none of the row's other buttons.
   const at = anchor.getBoundingClientRect();
@@ -72,43 +80,43 @@ function openChatMenu(id, e) {
   const c = chats.find(x => x.id === id) || {};
   const pinned = typeof pinnedChatIds !== 'undefined' && pinnedChatIds.includes(id);
   openSidebarMenu(e, [
-    [pinned ? 'Unpin' : 'Pin', `togglePinChat('${id}',event)`],
-    ['Rename', `renameChat('${id}',event)`],
-    ['Move to project…', `openMoveToProjectMenu('${id}',event)`],
-    ...(c.mode === 'code' ? [] : [['Continue in a code session', `moveChatToCode('${id}',event)`]]),
-    ['Export', `exportChat('${id}',event)`],
-    [c.archived ? 'Unarchive' : 'Archive', `archiveChat('${id}',event)`],
+    [pinned ? 'Unpin' : 'Pin', ev => togglePinChat(id, ev)],
+    ['Rename', ev => renameChat(id, ev)],
+    ['Move to project…', ev => openMoveToProjectMenu(id, ev)],
+    ...(c.mode === 'code' ? [] : [['Continue in a code session', ev => moveChatToCode(id, ev)]]),
+    ['Export', ev => exportChat(id, ev)],
+    [c.archived ? 'Unarchive' : 'Archive', ev => archiveChat(id, ev)],
     null,
-    ['Delete', `removeChat('${id}',event)`, 'remove'],
-    ['Erase permanently…', `eraseChat('${id}',event)`, 'remove'],
+    ['Delete', ev => removeChat(id, ev), 'remove'],
+    ['Erase permanently…', ev => eraseChat(id, ev), 'remove'],
   ]);
 }
 
 /** Move to project…: the projects, opened at the same ⋯. */
 function openMoveToProjectMenu(id, e) {
   const c = chats.find(x => x.id === id) || {};
-  const rows = projects.map(p => [p.name, `moveChat('${id}','${esc(p.id)}',event)`, p.id === c.projectId ? 'active' : '']);
-  if (c.projectId) rows.push(null, ['Remove from project', `moveChat('${id}','',event)`]);
-  openSidebarMenu(e, rows.length ? rows : [['No projects yet', '', 'muted']]);
+  const rows = projects.map(p => [p.name, ev => moveChat(id, p.id, ev), p.id === c.projectId ? 'active' : '']);
+  if (c.projectId) rows.push(null, ['Remove from project', ev => moveChat(id, '', ev)]);
+  openSidebarMenu(e, rows.length ? rows : [['No projects yet', null, 'muted']]);
 }
 
 /** A chat project's ⋯. */
 function openProjectMenu(id, e) {
   openSidebarMenu(e, [
-    ['New chat', `newChatInProject('${id}',event)`],
-    ['Add files…', `addProjectFiles('${id}',event)`],
+    ['New chat', ev => newChatInProject(id, ev)],
+    ['Add files…', ev => addProjectFiles(id, ev)],
     null,
-    ['Delete project', `deleteProject('${id}',event)`, 'remove'],
+    ['Delete project', ev => deleteProject(id, ev), 'remove'],
   ]);
 }
 
 /** A Code-side folder's ⋯: a new session in it, its path, or off the sidebar. */
 function openCodeFolderMenu(id, e) {
   openSidebarMenu(e, [
-    ['New session', `newCodeSession('${id}')`],
-    ['Copy path', `copyCodeFolderPath('${id}')`],
+    ['New session', () => newCodeSession(id)],
+    ['Copy path', () => copyCodeFolderPath(id)],
     null,
-    ['Remove from sidebar', `removeCodeFolder('${id}',event)`, 'remove'],
+    ['Remove from sidebar', ev => removeCodeFolder(id, ev), 'remove'],
   ]);
 }
 
@@ -134,17 +142,17 @@ function showAppsGroup() {
 /** Apps' ⋯. */
 function openAppsGroupMenu(e) {
   openSidebarMenu(e, [
-    ['Hide from sidebar', 'hideAppsGroup()'],
+    ['Hide from sidebar', () => hideAppsGroup()],
   ]);
 }
 
 /** A code session's ⋯: rename, and the two kinds of delete (src/session/remove.ts). */
 function openCodeSessionMenu(id, e) {
   openSidebarMenu(e, [
-    ['Rename', `renameChat('${id}',event)`],
+    ['Rename', ev => renameChat(id, ev)],
     null,
-    ['Delete', `removeChat('${id}',event)`, 'remove'],
-    ['Erase permanently…', `eraseChat('${id}',event)`, 'remove'],
+    ['Delete', ev => removeChat(id, ev), 'remove'],
+    ['Erase permanently…', ev => eraseChat(id, ev), 'remove'],
   ]);
 }
 

@@ -53,8 +53,8 @@ function laxShowRestartWait() {
   }
 }
 
-/** Resolves true once nothing is running or the user picks "Restart now",
- *  false on Cancel. Resolves at once when nothing is running. */
+/** Resolves true once nothing is running, 'forced' when the user picks "Restart
+ *  now", false on Cancel. Resolves at once when nothing is running. */
 async function laxWaitForRunningWork() {
   const work = await laxRunningWork();
   if (laxWorkIdle(work)) return true;
@@ -64,7 +64,7 @@ async function laxWaitForRunningWork() {
   return new Promise(resolve => {
     _laxRestartWait = {
       work, resolve, timer: null,
-      before: { banner: banner ? banner.innerHTML : null, status: status ? status.innerHTML : null },
+      before: { banner: banner ? { html: banner.innerHTML, display: banner.style.display, className: banner.className } : null, status: status ? status.innerHTML : null },
     };
     laxShowRestartWait();
     const tick = async () => {
@@ -85,15 +85,20 @@ function laxEndRestartWait(restart) {
   if (!wait) return;
   clearTimeout(wait.timer);
   _laxRestartWait = null;
+  const banner = document.getElementById('update-banner');
+  if (banner && wait.before.banner) {
+    // A banner the user had dismissed was only shown for the wait.
+    banner.style.display = wait.before.banner.display;
+    banner.className = wait.before.banner.className;
+  }
   if (!restart) {
     // Put back what the banner and Settings said before the click.
-    const banner = document.getElementById('update-banner');
-    if (banner && wait.before.banner !== null) banner.innerHTML = wait.before.banner;
+    if (banner && wait.before.banner) banner.innerHTML = wait.before.banner.html;
     const status = document.getElementById('settings-update-status');
     if (status && wait.before.status !== null) status.innerHTML = wait.before.status;
   }
   wait.resolve(restart);
 }
 
-function laxRestartNow() { laxEndRestartWait(true); }
+function laxRestartNow() { laxEndRestartWait('forced'); }
 function laxCancelRestartWait() { laxEndRestartWait(false); }

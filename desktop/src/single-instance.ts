@@ -24,6 +24,7 @@ import { app } from "electron";
 import { setQuitting } from "./server-process";
 import { isStuckOnSplash, showWindow } from "./window";
 import { isRecoverLaunch } from "./crash-recovery";
+import { killReconcileStepsSync } from "./reconcile-build";
 
 const LOCK_PAYLOAD = { tag: "shortcut-relaunch" } as const;
 const QUIT_PAYLOAD = { tag: "quit" } as const;
@@ -94,6 +95,9 @@ function answerLaterLaunches(onQuitRequest: () => void): void {
         "yielding to the new launch (user's shortcut click is the recovery signal).",
       );
       setQuitting(true);
+      // app.exit skips will-quit. The lock is still held here, so the new
+      // launch cannot start its own install or build beside a dying one.
+      killReconcileStepsSync();
       app.exit(0);
       return;
     }

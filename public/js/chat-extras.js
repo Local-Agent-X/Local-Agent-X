@@ -49,9 +49,25 @@ function debounceGlobalSearch(query) {
   _gsTimer = setTimeout(() => runGlobalSearch(query), 300);
 }
 
+// Marks each case-insensitive occurrence of `query` in `text`, as HTML. Matching
+// runs on the raw text, before escaping, so "amp" never lands inside "&amp;".
+function highlightLiteral(text, query) {
+  const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // The capture group makes split() keep the matches, at the odd positions.
+  return text.split(new RegExp(`(${literal})`, 'gi'))
+    .map((part, i) => i % 2 ? `<mark>${esc(part)}</mark>` : esc(part))
+    .join('');
+}
+
+// The roles a stored message can have. A chat pulled by sync is stored unchecked,
+// so any other value is shown as "unknown", never as itself.
+const GS_ROLES = ['user', 'assistant', 'system', 'tool'];
+
 async function runGlobalSearch(query) {
   const resultsEl = document.getElementById('global-search-results');
   if (!resultsEl) return;
+  // The server trims too: what is counted, sent and marked must be what it searched for.
+  query = query.trim();
   if (!query || query.length < 2) {
     resultsEl.innerHTML = '<div style="padding:20px;text-align:center;color:var(--muted);font-size:.78rem">Type at least 2 characters</div>';
     return;
@@ -68,10 +84,10 @@ async function runGlobalSearch(query) {
 
     resultsEl.innerHTML = data.results.map(r => {
       const matchHtml = r.matches.map(m => {
-        const highlighted = esc(m.snippet).replace(new RegExp(esc(query), 'gi'), match => `<mark>${match}</mark>`);
-        return `<div class="gs-result-match"><span style="color:var(--muted);font-size:.6rem">${m.role}:</span> ${highlighted}</div>`;
+        const highlighted = highlightLiteral(m.snippet, query);
+        return `<div class="gs-result-match"><span style="color:var(--muted);font-size:.6rem">${esc(GS_ROLES.includes(m.role) ? m.role : 'unknown')}:</span> ${highlighted}</div>`;
       }).join('');
-      return `<div class="gs-result" onclick="closeGlobalSearch();selectChat('${esc(r.sessionId)}')">
+      return `<div class="gs-result" data-chat-id="${esc(r.sessionId)}" onclick="closeGlobalSearch();selectChat(this.dataset.chatId)">
         <div class="gs-result-title">${esc(r.title)}</div>
         ${matchHtml}
         <div class="gs-result-meta">${r.matches.length} match${r.matches.length > 1 ? 'es' : ''}</div>

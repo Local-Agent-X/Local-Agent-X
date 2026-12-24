@@ -13,6 +13,7 @@ import { getMessagingChannelDefinition, messagingChannelIds } from "../../sessio
 import { DEFAULT_MAILBOX, SENDING_KEYS, emailSettingsForForm, getImapConfig, getSmtpConfig, imapConfigured, ownsEmailConfig, removeEmailJsonKeys, writeEmailCredentials } from "../../tools/email-config.js";
 import { describeMailLoginError } from "../../tools/email-login-help.js";
 import { isSecretRequirement } from "../../credentials/requirements.js";
+import { appHeldSecretRefusal, normalizeSecretName } from "../../secrets.js";
 import { apiHostOf, resolveInstallValues, type InstallBody } from "./integration-install.js";
 
 /**
@@ -147,11 +148,29 @@ function savedCredentialNames(config: IntegrationConfig, secrets: ServerContext[
   return config.credentials.filter((c) => isSecretRequirement(c) && secrets.has(c.name)).map((c) => c.name);
 }
 
+/** Why a declaration's credential names cannot be vault names, or null when
+ *  they can. The rule is POST /api/secrets' own. That route rewrites a name to
+ *  fit; here one that does not fit is refused, since the integration would go
+ *  on looking for its key under the name it declared. */
+function credentialNameRefusal(declared: { credentials?: unknown; secretName?: unknown }): string | null {
+  const listed = Array.isArray(declared.credentials) ? declared.credentials.map((c: { name?: unknown } | null) => c?.name) : [];
+  for (const name of [...listed, declared.secretName ?? ""]) {
+    if (typeof name !== "string") return "Invalid credential name: it must be text";
+    const allowed = normalizeSecretName(name);
+    if (name !== allowed) return `Invalid credential name "${name}": use capital letters, digits and _ only, such as ${allowed}`;
+    const appHeld = appHeldSecretRefusal(name);
+    if (appHeld) return appHeld;
+  }
+  return null;
+}
+
 /** Connect an integration: store the values supplied for it, or use the keys
  *  already saved for it, and mark it installed. */
 function installIntegration(ctx: ServerContext, role: Role, body: InstallBody): { status: number; data: unknown } {
   const config = ctx.integrations.get(body.id);
   if (!config) return { status: 404, data: { error: "Integration not found" } };
+  const badName = credentialNameRefusal(config);
+  if (badName) return { status: 400, data: { error: badName } };
   const resolved = resolveInstallValues(config.credentials, body, (name) => ctx.secretsStore.has(name));
   if ("error" in resolved) return { status: 400, data: { error: resolved.error } };
   // Tying a key already in the vault to a service is the user's call: an
@@ -205,6 +224,10 @@ function installIntegration(ctx: ServerContext, role: Role, body: InstallBody): 
   }
   return { status: 200, data: { ok: true, id: body.id, secretName: config.secretName } };
 }
+
+/** What an integration's id may be. It names the integration in URLs and in the
+ *  Settings page, and whoever adds one (the agent included) chooses it. */
+const INTEGRATION_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 
 export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
@@ -282,6 +305,9 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
   if (method === "POST" && url.pathname === "/api/integrations") {
     const body = await safeParseBody(req); if (body === null) { json(400, { error: "Invalid JSON" }); return true; }
     if (!body.id || !body.name || !body.baseUrl) { json(400, { error: "id, name, and baseUrl are required" }); return true; }
+    if (typeof body.id !== "string" || !INTEGRATION_ID.test(body.id)) { json(400, { error: "Invalid integration ID: use 1 to 64 letters, digits, - or _" }); return true; }
+    const badName = credentialNameRefusal(body);
+    if (badName) { json(400, { error: badName }); return true; }
     body.builtin = false; body.installed = false; body.enabled = true;
     if (!body.endpoints) body.endpoints = [];
     if (!body.headers) body.headers = {};
@@ -290,7 +316,7 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
   }
   if (method === "DELETE" && url.pathname.startsWith("/api/integrations/")) {
     const id = decodeURIComponent(url.pathname.split("/").pop()!);
-    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) { json(400, { error: "Invalid integration ID" }); return true; }
+    if (!INTEGRATION_ID.test(id)) { json(400, { error: "Invalid integration ID" }); return true; }
     const removed = ctx.integrations.removeIntegration(id);
     if (!removed) { json(400, { error: "Cannot delete built-in integration" }); return true; }
     json(200, { ok: true, deleted: id }); return true;

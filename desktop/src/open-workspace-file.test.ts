@@ -226,6 +226,44 @@ describe("files outside the workspace", () => {
 	});
 });
 
+// A page can hand these doors any text, an address with a sign-in or a token in
+// it included, and the lines land in desktop-stdio.log.
+describe("what the log says of a link", () => {
+	const reveal = (path: unknown) => mocks.handlers.get("reveal-file")!({ sender: {} }, path) as string;
+	const logged = () => [...vi.mocked(console.log).mock.calls, ...warn.mock.calls].map((c) => c.join(" "));
+
+	it.each([
+		["https://alice:SECRET1@host.example/p?code=SECRET2#SECRET3", "not a workspace file", "an address: host.example"],
+		["http://127.0.0.1:4321/?token=SECRET", "not a workspace file", "an address: 127.0.0.1:4321"],
+		["alice:SECRET1@auth.example/cb", "not a workspace file", "an address: other"],
+		["data:text/html;base64,SECRET", "not a workspace file", "an address: data"],
+		["blob:http://127.0.0.1:1/SECRET", "not a workspace file", "an address: blob"],
+		["javascript:SECRET", "not a workspace file", "an address: javascript"],
+		["SECRET.md", "not a workspace file", "a relative path"],
+		["workspace/https://alice:SECRET1@host.example/p?code=SECRET2", "no such file", "a workspace path"],
+		[{ url: "https://host.example/?token=SECRET" }, "not a file path", "not text"],
+	])("a refused %j is described, never printed", async (link, why, shown) => {
+		await openFile(link as string);
+		reveal(link);
+		expect(logged()).toEqual([
+			`[desktop] open-file refused (rejected: ${why}): ${shown}`,
+			`[desktop] reveal-file refused (rejected: ${why}): ${shown}`,
+		]);
+	});
+
+	it("a refused or opened full path is not printed either", async () => {
+		await openFile(join(base, "outside.pdf"));
+		await openFile(inWorkspace("report.pdf"));
+		await openFile("workspace/report.pdf");
+		const lines = logged();
+		expect(lines).toHaveLength(3);
+		expect(lines).toContain("[desktop] Opening file: a full path");
+		expect(lines).toContain("[desktop] Opening file: a workspace path");
+		expect(lines.at(-1)).toMatch(/^\[desktop\] open-file refused \(rejected: .+\): a full path$/);
+		expect(lines.join("\n")).not.toMatch(/report|outside\.pdf|lax-open-file/);
+	});
+});
+
 describe("the workspace root", () => {
 	it("is taken only as an absolute path; a relative one leaves the announced root in place", async () => {
 		setWorkspaceRoot("relative/workspace");

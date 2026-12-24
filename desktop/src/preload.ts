@@ -249,6 +249,9 @@ contextBridge.exposeInMainWorld("desktop", {
       ipcRenderer.on("browser-chat-overlay-state", (_e, state) => cb(state));
     },
     navigate: (url: string) => ipcRenderer.invoke("browser-navigate", url),
+    // Only for an address the user submitted in the address bar: it may earn
+    // "Proceed" past a bad certificate (browser-cert-proceed.ts).
+    navigateTyped: (url: string) => ipcRenderer.invoke("browser-navigate", url, true),
     goBack: () => ipcRenderer.invoke("browser-go-back"),
     goForward: () => ipcRenderer.invoke("browser-go-forward"),
     reload: () => ipcRenderer.invoke("browser-reload"),

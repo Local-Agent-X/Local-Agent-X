@@ -16,20 +16,20 @@ function renderProjectRow(p) {
   const count = projectChatsCount(p.id);
   const pChats = chats.filter(c => c.projectId === p.id && chatModeOf(c) === 'chat');
   return `
-    <div class="project-item ${expanded ? 'expanded' : ''}" onclick="toggleProject('${p.id}')">
+    <div class="project-item ${expanded ? 'expanded' : ''}" data-project-id="${esc(p.id)}" onclick="toggleProject(this.dataset.projectId)">
       <span class="project-arrow">&#9654;</span>
       <span class="project-name">${esc(p.name)}</span>
       ${count ? `<span class="project-count">${count}</span>` : ''}
-      ${sidebarMoreButton(`openProjectMenu('${p.id}',event)`, p.name)}
-      <button class="project-new-chat" onclick="newChatInProject('${p.id}',event)" title="New chat in this project">+</button>
+      ${sidebarMoreButton("openProjectMenu(this.closest('.project-item').dataset.projectId,event)", p.name)}
+      <button class="project-new-chat" onclick="newChatInProject(this.closest('.project-item').dataset.projectId,event)" title="New chat in this project">+</button>
     </div>
     <div class="project-chats">
       ${expanded && typeof renderProjectDocs === 'function' ? renderProjectDocs(p.id) : ''}
       ${pChats.map(c => `
-        <div class="chat-item ${activeChat && activeChat.id === c.id ? 'active' : ''}" onclick="selectChat('${c.id}')">
+        <div class="chat-item ${activeChat && activeChat.id === c.id ? 'active' : ''}" data-chat-id="${esc(c.id)}" onclick="selectChat(this.dataset.chatId)">
           <span class="chat-dot${typeof isChatActive==='function'&&isChatActive(c.id)?' active-pulse':''}"></span>
           <span class="chat-title" title="${esc(chatTitleSettled(c))}">${chatTitleHtml(c)}</span>
-          ${sidebarMoreButton(`openChatMenu('${c.id}',event)`, chatTitleSettled(c))}
+          ${sidebarMoreButton("openChatMenu(this.closest('.chat-item').dataset.chatId,event)", chatTitleSettled(c))}
         </div>
       `).join('')}
       ${pChats.length === 0 ? '<div style="padding:4px 8px;font-size:.7rem;color:var(--muted)">No chats</div>' : ''}
@@ -81,10 +81,10 @@ function renderChatList() {
   const renderItem = (c) => {
     const isPinned = pinnedChatIds.includes(c.id);
     return `
-    <div class="chat-item ${activeChat && activeChat.id === c.id ? 'active' : ''}${isPinned ? ' pinned' : ''}" onclick="selectChat('${c.id}')" role="option" aria-selected="${activeChat && activeChat.id === c.id}">
+    <div class="chat-item ${activeChat && activeChat.id === c.id ? 'active' : ''}${isPinned ? ' pinned' : ''}" data-chat-id="${esc(c.id)}" onclick="selectChat(this.dataset.chatId)" role="option" aria-selected="${activeChat && activeChat.id === c.id}">
       <span class="chat-dot${typeof isChatActive==='function'&&isChatActive(c.id)?' active-pulse':''}"></span>
       <span class="chat-title" title="${esc(chatTitleSettled(c))}">${isPinned ? '<span class="pin-icon" title="Pinned">&#128204;</span> ' : ''}${chatTitleHtml(c)}</span>
-      ${sidebarMoreButton(`openChatMenu('${c.id}',event)`, chatTitleSettled(c))}
+      ${sidebarMoreButton("openChatMenu(this.closest('.chat-item').dataset.chatId,event)", chatTitleSettled(c))}
     </div>
   `;
   };

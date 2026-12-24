@@ -15,6 +15,8 @@
 
 import type { BrowserWindow, BrowserWindowConstructorOptions, WebContents, WebPreferences } from "electron";
 
+import { describeUrl } from "./native-view-log";
+
 /** Backstop against popup storms, not a UX budget — OAuth flows use 1. */
 export const MAX_POPUPS_PER_VIEW = 5;
 
@@ -28,12 +30,14 @@ export const MAX_POPUPS_PER_VIEW = 5;
 export function popupOrigin(url: string): string {
 	try {
 		const parsed = new URL(url);
+		if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.origin;
 		// An opaque origin serializes to the literal string "null", which reads
 		// as a bug in a log line rather than as information. `window.open()` with
 		// no URL — the opener then writes into the blank document — lands here
 		// every time, so it is the common case, not an edge one. The scheme is
-		// what is actually worth saying, and it carries no secret either.
-		return parsed.origin === "null" ? parsed.protocol : parsed.origin;
+		// what is actually worth saying, and only a known one: `user:password@host`
+		// parses with the user name as its scheme.
+		return `${describeUrl(url, "")}:`;
 	} catch {
 		return "(unparseable url)";
 	}

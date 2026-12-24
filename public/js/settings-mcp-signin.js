@@ -11,6 +11,8 @@ const MCP_SIGNIN_WAIT_MS = 10 * 60 * 1000;
 let mcpSignInWatch = null;
 /** The server a Sign in click is starting for: a second click meanwhile (a double click) starts nothing. */
 let mcpSignInStarting = null;
+/** The panel on screen, a new object each time one opens: a reply that comes back to a different one is not the panel's to show. */
+let mcpSignInPanel = null;
 
 /**
  * Sign in (when the server asks for it), and Sign out whenever a sign-in is
@@ -30,6 +32,7 @@ function mcpSignInButton(s) {
 
 function closeMcpSignInPanel() {
   clearTimeout(mcpSignInWatch);
+  mcpSignInPanel = null;
   document.getElementById('mcp-signin-modal')?.remove();
 }
 
@@ -56,11 +59,12 @@ function showMcpSignInPanel(name, authUrl, mode) {
         <input id="mcp-signin-paste" class="field-input" placeholder="Paste the address here" autocomplete="off" style="width:100%;font-family:var(--mono);font-size:.75rem;margin-top:12px"/>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
           <button class="action-btn secondary" onclick="closeMcpSignInPanel()">Close</button>
-          <button class="action-btn primary" onclick="pasteMcpSignInAddress('${esc(name)}')">Finish with this address</button>
+          <button id="mcp-signin-finish" class="action-btn primary" onclick="pasteMcpSignInAddress('${esc(name)}')">Finish with this address</button>
         </div>
       </div>
     </div>`;
   document.body.insertAdjacentHTML('beforeend', html);
+  mcpSignInPanel = { pasting: false };
 }
 
 function setMcpSignInState(text, bad) {
@@ -68,6 +72,14 @@ function setMcpSignInState(text, bad) {
   if (!el) return;
   el.textContent = text;
   el.style.color = bad ? 'var(--danger)' : 'var(--muted)';
+}
+
+/** While a pasted address is being finished, Finish says so and cannot be pressed again. */
+function setMcpSignInPasting(pasting) {
+  mcpSignInPanel.pasting = pasting;
+  const button = document.getElementById('mcp-signin-finish');
+  button.disabled = pasting;
+  button.textContent = pasting ? 'Finishing…' : 'Finish with this address';
 }
 
 async function signInMcpServer(name) {
@@ -89,13 +101,15 @@ async function signInMcpServer(name) {
   watchMcpSignIn(name);
 }
 
-/** Waits for the sign-in to finish, then shows the server connected. */
+/** Waits, while the panel just opened stays open, for its sign-in to finish, then shows the server connected. */
 function watchMcpSignIn(name) {
   clearTimeout(mcpSignInWatch);
+  const panel = mcpSignInPanel;
   const until = Date.now() + MCP_SIGNIN_WAIT_MS;
   const tick = async () => {
     let state = null;
     try { state = await apiJson('/api/mcp/servers/sign-in/status?name=' + encodeURIComponent(name)); } catch { /* try again next tick */ }
+    if (mcpSignInPanel !== panel) { if (state && state.status === 'done') loadMcpServers(); return; }
     if (state && state.status === 'done') { closeMcpSignInPanel(); loadMcpServers(); return; }
     if (state && state.status === 'failed') { setMcpSignInState('The sign-in did not finish: ' + (state.error || 'no reason given'), true); return; }
     if (Date.now() > until) { setMcpSignInState('The sign-in timed out. Press Sign in again when you are ready.', true); return; }
@@ -105,22 +119,37 @@ function watchMcpSignIn(name) {
 }
 
 async function pasteMcpSignInAddress(name) {
+  const panel = mcpSignInPanel;
+  if (!panel || panel.pasting) return;
   const pasted = document.getElementById('mcp-signin-paste')?.value?.trim();
   if (!pasted) { setMcpSignInState('Paste the address first.', true); return; }
+  setMcpSignInPasting(true);
   setMcpSignInState('Finishing the sign-in…');
+  const unexplained = 'The sign-in could not be finished with that address.';
+  let refusal = null;
   try {
-    await apiPost('/api/mcp/servers/sign-in/paste', { name, url: pasted });
-    closeMcpSignInPanel();
-    loadMcpServers();
+    // A refusal is an ordinary reply here: apiPost does not throw on an HTTP error.
+    const done = await apiPost('/api/mcp/servers/sign-in/paste', { name, url: pasted });
+    if (!done || !done.ok) refusal = (done && done.error) || unexplained;
   } catch (e) {
-    setMcpSignInState(e.message, true);
+    refusal = e.message || unexplained;
+  }
+  // The reply can take many seconds: by now the panel may be closed, or another sign-in's.
+  const stillOpen = mcpSignInPanel === panel;
+  if (!refusal) {
+    if (stillOpen) closeMcpSignInPanel();
+    loadMcpServers();
+  } else if (stillOpen) {
+    setMcpSignInPasting(false);
+    setMcpSignInState(refusal, true);
   }
 }
 
 async function signOutOfMcpServer(name) {
   if (!confirm(`Sign out of "${name}"? Local Agent X forgets its tokens; its tools stop working until you sign in again.`)) return;
   try {
-    await apiPost('/api/mcp/servers/sign-out', { name });
+    const out = await apiPost('/api/mcp/servers/sign-out', { name });
+    if (!out || !out.ok) alert('Failed to sign out: ' + ((out && out.error) || 'no reason given'));
   } catch (e) {
     alert('Failed to sign out: ' + e.message);
   }

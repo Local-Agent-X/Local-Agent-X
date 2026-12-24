@@ -13,6 +13,10 @@
  * - Only for a host the user typed. A page the agent navigated to gets no
  *   button, so an agent steered by a hostile page cannot send the user to a
  *   look-alike site and ask them to click through.
+ * - Only while the tab stays on that host. Retry and the host's own pages and
+ *   redirects keep the button; once the tab heads for another host or port, by
+ *   any cause (a redirect of the typed address included), a later return to
+ *   the typed host is not the user's request and needs typing again.
  * - Only that host with that exact certificate, until the app quits. A
  *   different certificate for the same host (the shape of an interception)
  *   is refused again and asks again.
@@ -31,10 +35,12 @@ interface CertError {
 
 /** host + certificate fingerprint pairs the user chose to trust this run. */
 const trusted = new Set<string>();
-/** The host the user last typed into each tab's address bar. */
+/** The host the user typed into each tab's address bar, until the tab leaves it. */
 const typedHosts = new WeakMap<WebContents, string>();
 /** The last certificate error each tab hit. */
 const certErrors = new WeakMap<WebContents, CertError>();
+/** Tabs whose navigations end the typed mark (endTypedMarkOnLeave). */
+const watched = new WeakSet<WebContents>();
 
 function hostOf(url: string): string | null {
 	try { return new URL(url).host.toLowerCase(); } catch { return null; }
@@ -42,10 +48,29 @@ function hostOf(url: string): string | null {
 
 const trustKey = (host: string, fingerprint: string) => `${host}|${fingerprint}`;
 
+/** Forget the typed host, and a refused certificate, once the tab's main frame
+ *  heads for another host. Start and redirect see every navigation before its
+ *  certificate is checked. did-navigate is left out on purpose: the previous
+ *  page can still commit after the user typed, and would end the new mark. */
+function endTypedMarkOnLeave(wc: WebContents): void {
+	if (watched.has(wc)) return;
+	watched.add(wc);
+	const onNavigation = (details: { url: string; isMainFrame: boolean; isSameDocument: boolean }) => {
+		if (!details.isMainFrame || details.isSameDocument) return;
+		const host = hostOf(details.url);
+		if (typedHosts.get(wc) !== host) typedHosts.delete(wc);
+		if (certErrors.get(wc)?.host !== host) certErrors.delete(wc);
+	};
+	wc.on("did-start-navigation", onNavigation);
+	wc.on("did-redirect-navigation", onNavigation);
+}
+
 /** The user pressed Enter in the address bar of this tab (browser-ipc.ts). */
 export function noteTypedNavigation(wc: WebContents, url: string): void {
 	const host = hostOf(url);
-	if (host) typedHosts.set(wc, host);
+	if (!host) return;
+	endTypedMarkOnLeave(wc);
+	typedHosts.set(wc, host);
 }
 
 /** Decide one certificate error: true when the user already trusted this host

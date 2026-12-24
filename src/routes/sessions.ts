@@ -12,6 +12,7 @@ import { isListedChat } from "../session/remove.js";
 import { handleSessionRemovalRoutes } from "./session-remove.js";
 import { agentBindings } from "../session/agent-binding.js";
 import { roomStore } from "../rooms/room-store.js";
+import { setSessionProject } from "../session/project.js";
 
 /** A hit of the cross-session search: where in which chat the text was found. */
 export interface SessionSearchHit {
@@ -53,6 +54,37 @@ export function searchSessions(store: Parameters<RouteHandler>[4]["sessionStore"
     if (results.length >= 20) break;
   }
   return results;
+}
+
+/**
+ * PATCH /api/sessions/<id>: rename a chat (`title`), or file it under a project
+ * (`projectId`, null to take it out). Saving a listed chat tells every device
+ * its list changed (server/session-helpers.ts).
+ */
+async function patchSession(id: string, req: Parameters<RouteHandler>[2], ctx: Parameters<RouteHandler>[4]): Promise<[status: number, data: unknown]> {
+  if (!isValidSessionId(id)) return [400, { error: "Invalid session ID" }];
+  const { title, projectId } = (await safeParseBody(req)) ?? {};
+  if (title === undefined && projectId === undefined) return [400, { error: "title (string) or projectId (string, or null for none) required" }];
+  if (title !== undefined && typeof title !== "string") return [400, { error: "title must be a string" }];
+  if (projectId !== undefined && projectId !== null && typeof projectId !== "string") return [400, { error: "projectId must be a string, or null for none" }];
+  if (!ctx.sessionStore.load(id)) return [404, { error: "Session not found" }];
+  if (typeof projectId === "string" && !ctx.projectStore.get(projectId)) return [404, { error: "Project not found" }];
+  // The live copy, the one a running turn saves: changing a copy read from
+  // disk lasted only until the chat's next save wrote the old values back.
+  const session = ctx.getOrCreateSession(id);
+  if (title !== undefined) {
+    session.title = title;
+    session.updatedAt = Date.now();
+  }
+  if (projectId !== undefined) {
+    session.projectId = projectId ?? undefined;
+    setSessionProject(id, projectId);
+  }
+  const saved = ctx.saveSession(session);
+  // The page reads the list back after a move; behind a queued save it would
+  // still name the old project.
+  if (projectId !== undefined) await saved;
+  return [200, { ok: true, id, title: session.title, projectId: session.projectId ?? null }];
 }
 
 export const handleSessionRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
@@ -153,20 +185,9 @@ export const handleSessionRoutes: RouteHandler = async (method, url, req, res, c
     } catch (e) { json(400, { error: safeErrorMessage(e) }); return true; }
   }
 
-  // Rename session (PATCH)
+  // Rename a chat, or move it into or out of a project
   if (method === "PATCH" && url.pathname.startsWith("/api/sessions/")) {
-    const id = url.pathname.split("/").pop()!;
-    if (!isValidSessionId(id)) { json(400, { error: "Invalid session ID" }); return true; }
-    const body = await safeParseBody(req);
-    if (!body || typeof body.title !== "string") { json(400, { error: "title (string) required" }); return true; }
-    if (!ctx.sessionStore.load(id)) { json(404, { error: "Session not found" }); return true; }
-    // The live copy, the one a running turn saves: renaming a copy read from
-    // disk lasted only until the chat's next save wrote the old title back.
-    const session = ctx.getOrCreateSession(id);
-    session.title = body.title;
-    session.updatedAt = Date.now();
-    ctx.saveSession(session);
-    json(200, { ok: true, id, title: session.title });
+    json(...await patchSession(url.pathname.split("/").pop()!, req, ctx));
     return true;
   }
 

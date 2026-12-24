@@ -61,6 +61,34 @@ describe("askServerEgress deadline semantics", () => {
 		expect(() => settleEgressAsk(sent[0].id, true)).not.toThrow();
 	});
 
+	// The line lands in desktop-stdio.log. A page's address can hold a sign-in, an
+	// OAuth code or the operator token, and `user:password@host` parses with the
+	// user name as its scheme.
+	it.each([
+		["https://alice:SECRET1@host.example/p?code=SECRET2#SECRET3", "host.example"],
+		["http://127.0.0.1:4321/?token=SECRET", "127.0.0.1:4321"],
+		["alice:SECRET1@auth.example/cb", "other"],
+		["data:text/html;base64,SECRET", "data"],
+		["blob:http://127.0.0.1:1/SECRET", "blob"],
+		["javascript:SECRET", "javascript"],
+		["not an address SECRET", "blank"],
+	])("the deadline's log line names %s as %s and nothing more", async (url, shown) => {
+		const spies = (["log", "warn", "error"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
+		try {
+			vi.resetModules(); // the line is limited to one per window, kept in the module
+			const fresh = await import("./server-bridge-egress");
+			const ask = fresh.askServerEgress(fakeProc().proc, { url } as never);
+			await vi.advanceTimersByTimeAsync(15_000);
+			await expect(ask).resolves.toEqual({ allowed: false });
+			expect(spies.flatMap((s) => s.mock.calls)).toEqual([[
+				"[server-bridge-egress] 1 egress ask(s) DENIED on the 15000ms deadline " +
+				`(server event loop stalled?) — latest: ${shown}`,
+			]]);
+		} finally {
+			for (const s of spies) s.mockRestore();
+		}
+	});
+
 	it("a dead child denies immediately — the deadline never applies", async () => {
 		const { proc } = fakeProc({ connected: false });
 		await expect(askServerEgress(proc, { url: "https://example.com/" } as never)).resolves.toEqual({ allowed: false });

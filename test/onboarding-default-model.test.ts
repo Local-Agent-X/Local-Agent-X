@@ -20,7 +20,7 @@ async function finish(provider: string, opts: { registryDown?: boolean; before?:
     if (opts.registryDown) throw new Error("unreachable");
     return { json: async () => ({ providers: PROVIDER_IDS.map((id) => providerRegistryView(id)) }) };
   });
-  const apiPost = vi.fn(async () => ({}));
+  const apiPost = vi.fn(async () => ({ ok: true }));
   runtime.apiPost = apiPost;
   runtime.newChat = vi.fn();
   if (opts.before) window.localStorage.setItem("lax_settings", JSON.stringify(opts.before));

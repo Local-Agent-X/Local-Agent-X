@@ -369,24 +369,37 @@ function loadIdeShell(previewSrc = `${DEMO}/apps/demo/index.html`) {
 	const input = document.createElement("textarea");
 	const composer = document.createElement("textarea");
 	const messages = document.createElement("div");
+	// On the page and showing: the picker works only for a preview on screen with
+	// nothing over it. happy-dom has no layout, so each frame is given a place.
+	const shown = (contentWindow: unknown, src: string, left: number) => {
+		const box = { left, top: 0, right: left + 400, bottom: 400 };
+		const frame = Object.assign(document.createElement("div"), { contentWindow, src, getBoundingClientRect: () => box });
+		document.body.appendChild(frame);
+		return frame;
+	};
 	const frames: Record<string, unknown> = {
-		"ide-preview-frame": { contentWindow: previewWindow, src: previewSrc },
-		"preview-tab-frame": { contentWindow: tabWindow, src: `${DEMO}/apps/demo/index.html` },
+		"ide-preview-frame": shown(previewWindow, previewSrc, 0),
+		"preview-tab-frame": shown(tabWindow, `${DEMO}/apps/demo/index.html`, 400),
 		"ide-chat-input": input,
 		"msg-input": composer,
 		"ide-chat-messages": messages,
 	};
 	const handlers: Array<(e: unknown) => void> = [];
 	const doc = {
+		body: document.body,
+		elementsFromPoint: (x: number) => [frames[x < 400 ? "ide-preview-frame" : "preview-tab-frame"]],
 		getElementById: (id: string) => frames[id] ?? null,
 		querySelector: () => null,
 		createElement: (tag: string) => document.createElement(tag),
 	};
-	const win = { addEventListener: (type: string, fn: (e: unknown) => void) => { if (type === "message") handlers.push(fn); } };
+	const win = {
+		innerWidth: 800, innerHeight: 400,
+		addEventListener: (type: string, fn: (e: unknown) => void) => { if (type === "message") handlers.push(fn); },
+	};
 	const api = new Function(
-		"document", "window", "isLaxAppOrigin", "chatWs", "_ideSessionId",
+		"document", "window", "isLaxAppOrigin", "chatWs", "_ideAppId", "_ideSessionId",
 		`${read("js/apps-ide-picker.js")}\n${read("js/apps-ide-errors.js")}\nreturn { ideTogglePicker, togglePicker, ideMessageFromPreview, ideDrainErrorsForAgent };`,
-	)(doc, win, (origin: string) => Object.values(APP_ORIGINS).includes(origin), undefined, undefined) as {
+	)(doc, win, (origin: string) => Object.values(APP_ORIGINS).includes(origin), undefined, "demo", "ide-demo") as {
 		ideTogglePicker: () => void;
 		togglePicker: (surface: string, on?: boolean) => void;
 		ideMessageFromPreview: (e: unknown) => boolean;
@@ -408,13 +421,15 @@ describe("the shell takes IDE messages only from the preview frame at its app's 
 	});
 
 	it("a pick from the preview at its app's origin fills the chat input", () => {
-		const { previewWindow, input, deliver } = loadIdeShell();
+		const { api, previewWindow, input, deliver } = loadIdeShell();
+		api.ideTogglePicker();
 		deliver(pick, DEMO, previewWindow);
 		expect(input.value).toContain("`#buy`");
 	});
 
 	it("a pick from the wrong origin or the wrong window is ignored", () => {
-		const { previewWindow, input, deliver } = loadIdeShell();
+		const { api, previewWindow, input, deliver } = loadIdeShell();
+		api.ideTogglePicker();
 		deliver(pick, UI, previewWindow);
 		deliver(pick, "null", previewWindow);
 		deliver(pick, AGENT, previewWindow); // the shared agent origin serves no app

@@ -214,6 +214,16 @@ function folderNamedBefore(folders, at) {
   return folder;
 }
 
+// The inside of a pair of parentheses, as a pattern: characters of the class
+// `plain`, and pairs nested up to `depth` deeper. A character can only match one
+// way, so a pair that never closes fails in one pass instead of being retried.
+const balancedParens = (plain, depth) => `${plain}*(?:\\(${depth ? balancedParens(plain, depth - 1) : plain + '*'}\\)${plain}*)*`;
+// The address of a markdown link or image, up to its closing parenthesis: whole
+// inside <angle brackets> (first group), or with balanced parentheses of its own
+// (second group), which stay on one line so a stray "(" cannot reach into a later
+// paragraph. When they do not balance, it ends at the first ")".
+const LINK_ADDRESS = `(?:<([^<>\\n]+)>|((?!\\))[^()]*(?:\\(${balancedParens('[^()\\n]', 3)}\\)[^()\\n]*)*|[^)]+))`;
+
 function md(s) {
   if (!s) return '';
 
@@ -305,9 +315,15 @@ function md(s) {
   // 1. Extract code blocks first (protect from further processing).
   // Note: no inline onclick — sanitizeHtml() strips on*= attributes. Button
   // is wired via document-level delegation below (see code-copy-btn handler).
-  h = h.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
-    const langClass = lang ? ` class="language-${attr(lang)}"` : '';
-    return ph(`<div class="code-block-wrapper"><div class="code-block-header"><span class="code-lang">${lang || 'code'}</span><button type="button" class="code-copy-btn" aria-label="Copy code">Copy</button></div><pre class="code-block"><code${langClass}>${esc(code)}</code></pre></div>`);
+  // A fence opens on a line of its own, with any label that holds no backtick
+  // (c++, objective-c, js {1,3}), and closes on a line of at least as many
+  // backticks and nothing else. Failing that, a fence written into a line (Run:
+  // ```js) still opens a block, with a plain label. The lookahead takes the
+  // label's first word in one step, so a long line is never tried twice over.
+  // The class holds the name the highlighter knows (cpp, csharp, objectivec).
+  h = h.replace(/^([ \t]*)(`{3,})(?=[ \t]*([^\s`]*))[^`\n]*\n([\s\S]*?^[ \t]*)\2`*(?=[ \t]*$)|```(\w*)\n([\s\S]*?)```/gm, (_, indent = '', ticks, label, body, lang = label, code = body) => {
+    const name = lang.replace('++', 'pp').replace('#', 'sharp').replace(/\W/g, '');
+    return indent + ph(`<div class="code-block-wrapper"><div class="code-block-header"><span class="code-lang">${attr(lang || 'code')}</span><button type="button" class="code-copy-btn" aria-label="Copy code">Copy</button></div><pre class="code-block"><code${name && ` class="language-${attr(name)}"`}>${esc(code)}</code></pre></div>`);
   });
 
   // 1.5. Extract LaTeX math (after code blocks so ``` wins, before links so
@@ -333,11 +349,11 @@ function md(s) {
   });
 
   // 2. Extract inline images and links before escaping
-  h = h.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
+  h = h.replace(new RegExp('!\\[([^\\]]*)\\]\\(' + LINK_ADDRESS + '\\)', 'g'), (_, alt, bracketed, src = bracketed) => {
     const safeSrc = workspaceImageSrc(src) || (/^(https?:\/\/|data:image\/)/.test(src) ? src : '#');
     return ph(`<img src="${attr(safeSrc)}" alt="${attr(alt)}" class="inline-chat-img" onclick="openLightbox(this.src)" />`);
   });
-  h = h.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, text, url) => {
+  h = h.replace(new RegExp('\\[([^\\]]+)\\]\\(' + LINK_ADDRESS + '\\)', 'g'), (_, text, bracketed, url = bracketed) => {
     // Strip trailing sentence punctuation that the agent (or markdown
     // emitter) may have included inside the parens by accident. Without
     // this, "open it here: [...](http://.../index.html.)" produces a link
@@ -403,11 +419,10 @@ function md(s) {
   // inline images, everything else as plain links. Stop at `)`, `]`, and `*`
   // so markdown-wrapped URLs (`[..](..)`, and crucially `**http://app/**` —
   // agents love bolding the app URL) don't get the closing emphasis markers
-  // eaten into the href, which produced a 404'ing link ending in `**`.
-  h = h.replace(/\b(https?:\/\/[^\s<>"'`)\]*]+)/g, (_, url) => {
-    let trailing = '';
-    const trimMatch = url.match(/[.,;:!?]+$/);
-    if (trimMatch) { trailing = trimMatch[0]; url = url.slice(0, -trailing.length); }
+  // eaten into the href, which produced a 404'ing link ending in `**`. A `)`
+  // that closes a `(` inside the URL (…/Alien_(film)) belongs to it.
+  h = h.replace(new RegExp('\\bhttps?://(?:\\(' + balancedParens('[^\\s<>"\'`()\\]*]', 3) + '\\)|[^\\s<>"\'`)\\]*])+', 'g'), (found) => {
+    const [, url, trailing] = found.match(/^(.*?)([.,;:!?]*)$/);
     const safeUrl = sanitizeUrl(url);
     if (/\.(?:png|jpe?g|gif|webp|svg)(?:\?|#|$)/i.test(url)) {
       return ph(`<img src="${attr(safeUrl)}" alt="image" class="inline-chat-img" onclick="openLightbox(this.src)" />`) + trailing;
@@ -457,11 +472,15 @@ function md(s) {
 
   // 8. Tables
   h = h.replace(/^(\|.+\|)\n(\|[-| :]+\|)\n((?:\|.+\|\n?)+)/gm, (_, header, sep, body) => {
-    const heads = header.split('|').filter(c => c.trim()).map(c => `<th style="padding:6px 10px;border-bottom:2px solid var(--border);text-align:left;font-size:.78rem">${c.trim()}</th>`).join('');
-    const rows = body.trim().split('\n').map(row => {
-      const cells = row.split('|').filter(c => c.trim()).map(c => `<td style="padding:5px 10px;border-bottom:1px solid var(--border);font-size:.78rem">${c.trim()}</td>`).join('');
-      return `<tr>${cells}</tr>`;
-    }).join('');
+    // A cell keeps its place when it is empty: only the row's outer pipes are
+    // dropped. An escaped pipe is text, not an edge. The header sets the width: a
+    // long row is cut to it. A short row gets no cells it did not write: filling
+    // each one out would make the page rows times columns, not the text's size.
+    const cellsOf = (row) => row.slice(1).replace(/\\\|/g, '&#124;').replace(/\|$/, '').split('|').map(c => c.trim());
+    const names = cellsOf(header);
+    const heads = names.map(c => `<th style="padding:6px 10px;border-bottom:2px solid var(--border);text-align:left;font-size:.78rem">${c}</th>`).join('');
+    const rows = body.trim().split('\n').map(cellsOf).map(cells =>
+      `<tr>${cells.slice(0, names.length).map(c => `<td style="padding:5px 10px;border-bottom:1px solid var(--border);font-size:.78rem">${c}</td>`).join('')}</tr>`).join('');
     return ph(`<table style="border-collapse:collapse;margin:8px 0;width:100%;font-family:var(--mono)"><thead><tr>${heads}</tr></thead><tbody>${rows}</tbody></table>`);
   });
 

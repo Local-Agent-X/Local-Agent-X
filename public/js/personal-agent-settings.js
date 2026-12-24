@@ -24,6 +24,7 @@ var laxAgentSettings = (function () {
     list.textContent = '';
     list.dataset.loaded = '1';
     var on = agent.connectors || [];
+    var undrawn = {};
     var rows = connected.slice();
     on.forEach(function (id) {
       if (!connected.some(function (c) { return c.id === id; })) rows.push({ id: id, name: id, description: 'No longer connected to LAX', gone: true });
@@ -47,8 +48,20 @@ var laxAgentSettings = (function () {
       // Which of its actions this agent may take (personal-agent-connector-tools.js).
       var actions = !c.gone && window.laxAgentConnectorTools ? window.laxAgentConnectorTools.row(c, agent) : null;
       if (actions) list.appendChild(actions);
+      // No switches to read back: Save sends the limit the agent has on it. For
+      // a connected one, only tools it carries now, all the server accepts.
+      var limit = actions ? undefined : (agent.connectorTools || {})[c.id];
+      if (limit) undrawn[c.id] = c.gone ? limit : limit.filter(function (t) { return (c.tools || []).indexOf(t) !== -1; });
     });
+    list.dataset.undrawnLimits = JSON.stringify(undrawn);
     list.appendChild(more);
+  }
+
+  /** The connectors could not be read: the section is not loaded, so Save
+   *  leaves the agent's connectors and their limits as they are. */
+  function connectorsUnread(list) {
+    delete list.dataset.loaded;
+    list.textContent = 'Could not load the connectors. Saving leaves them as they are.';
   }
 
   function readConnectors(list) {
@@ -103,10 +116,10 @@ var laxAgentSettings = (function () {
     p.connectors = body(section(box, 'settings', 'Connectors', 'What this agent may use, out of what is connected to LAX. Off takes away only this agent’s access: the connection itself stays, for LAX and for your other agents.'), 'agent-connectors');
     p.connectors.appendChild(u.el('div', 'collab-card-note', 'Loading…'));
     apiFetch('/api/personal-agents/connectors').then(function (res) { return res && res.ok ? res.json() : null; }).then(function (data) {
-      var connected = data && Array.isArray(data.connectors) ? data.connectors : [];
-      paintConnectors(p.connectors, agent, connected, leave);
-      window.laxAgentJobs.paintConnectors(p.jobs, agent, connected);
-    }).catch(function () { paintConnectors(p.connectors, agent, [], leave); });
+      if (!data || !Array.isArray(data.connectors)) { connectorsUnread(p.connectors); return; }
+      paintConnectors(p.connectors, agent, data.connectors, leave);
+      window.laxAgentJobs.paintConnectors(p.jobs, agent, data.connectors);
+    }).catch(function () { connectorsUnread(p.connectors); });
 
     // Its helper scripts and the keys each gets (personal-agent-helpers.js).
     p.helpers = body(section(box, 'settings', 'Helper scripts'), 'agent-helpers');
@@ -166,7 +179,8 @@ var laxAgentSettings = (function () {
     if (p.connectors.dataset.loaded) {
       patch.connectors = readConnectors(p.connectors);
       if (window.laxAgentConnectorTools) {
-        var narrowedTools = window.laxAgentConnectorTools.read(p.connectors);
+        // No entry means every tool, so a limit with no switches drawn is sent too.
+        var narrowedTools = Object.assign(JSON.parse(p.connectors.dataset.undrawnLimits || '{}'), window.laxAgentConnectorTools.read(p.connectors));
         // Only connectors still switched on keep a narrowing.
         patch.connectorTools = {};
         Object.keys(narrowedTools).forEach(function (id) { if (patch.connectors.indexOf(id) !== -1) patch.connectorTools[id] = narrowedTools[id]; });
@@ -212,6 +226,8 @@ var laxAgentSettings = (function () {
       });
     });
     actions.primary.addEventListener('click', function () {
+      var missing = window.laxAgentJobs.missingPurpose(p.jobs);
+      if (missing) { actions.error.textContent = missing.message; missing.field.focus(); return; }
       u.send('PATCH', '/api/personal-agents/' + encodeURIComponent(agent.id), patchOf(p), actions).then(function (data) {
         if (!data) return;
         window.laxPersonalAgents.refresh().then(opts.saved || leave);

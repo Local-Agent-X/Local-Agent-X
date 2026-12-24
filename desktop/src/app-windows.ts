@@ -8,17 +8,27 @@
 // keep each file one responsibility; the main window wires handleWindowOpen
 // into its setWindowOpenHandler / will-navigate.
 
-import { BrowserWindow, shell } from "electron";
+import { BrowserWindow, session, shell } from "electron";
 import { ICON_PATH, getLAXConfig } from "./config";
 import { bgForTheme, overlayForTheme } from "./theme";
 import { getSetting } from "./settings";
 import { buildAppDragStripJs } from "./window-injections";
 import { lockAppWindowNavigation } from "./app-window-guards";
 import { isExternalBrowserUrl } from "./url-classify";
+import { describeUrl } from "./native-view-log";
 import { getMainWindow } from "./window";
 
 const AGENT_APP_PATH = /^\/(apps|dashboards)\//;
 const SERVED_MEDIA_PATH = /^\/(images|videos|uploads)\//;
+const ACCOUNT_PATH = "/account.html";
+// A page an older create_page put in public/, still listed on the Apps screen.
+const CUSTOM_PAGE_PATH = /^\/(?!(?:app|index)\.html$)[A-Za-z0-9_-]+\.html$/;
+// The one /api page the server opens with a ?token= (request-auth.ts).
+const JOB_REPORT_PATH = /^\/api\/cron\/[^/]+\/reports\/latest$/;
+const BRAND_FILE_PATH = /^\/brands\/[^/]+\/[^/]+$/;
+// What the server shows inline from a brand; it sends the rest as attachments
+// (serveLibraryFile, static-assets.ts).
+const BRAND_FILE_SHOWN = /\.(png|jpe?g|gif|webp|svg|mp4|webm)$/i;
 
 function appOrigin(): string {
   return `http://127.0.0.1:${getLAXConfig().port}`;
@@ -38,8 +48,11 @@ export function isAppShellUrl(url: string): boolean {
 }
 
 // The query carries the operator token on our own links and OAuth codes on
-// external ones, and these lines land in desktop-stdio.log.
+// external ones, and these lines land in desktop-stdio.log. Outside http(s) the
+// path is the payload and the scheme can be a user name (`user:password@host`),
+// so describeUrl names those.
 function loggableUrl(url: URL): string {
+  if (url.protocol !== "http:" && url.protocol !== "https:") return describeUrl(url.href, appOrigin());
   const copy = new URL(url.href);
   copy.username = "";
   copy.password = "";
@@ -48,6 +61,12 @@ function loggableUrl(url: URL): string {
   return copy.href;
 }
 
+function withoutOperatorToken(url: URL): string {
+  if (!url.searchParams.has("token")) return url.href;
+  const copy = new URL(url.href);
+  copy.searchParams.delete("token");
+  return copy.href;
+}
 
 export function handleWindowOpen(openUrl: string): Electron.WindowOpenHandlerResponse {
   const target = parseUrl(openUrl);
@@ -96,13 +115,49 @@ export function handleWindowOpen(openUrl: string): Electron.WindowOpenHandlerRes
     return { action: "deny" };
   }
 
+  // A brand's template or reference file (Settings > Brands links it with
+  // ?token=), kept in-app like served media. An attachment would leave a window
+  // blank, so it downloads on the session the shell uses, whose will-download
+  // handler (session-permissions.ts) opens an Office file or PDF once saved.
+  if (BRAND_FILE_PATH.test(target.pathname)) {
+    if (BRAND_FILE_SHOWN.test(target.pathname)) openFilesWindow(openUrl);
+    else session.defaultSession.downloadURL(openUrl);
+    return { action: "deny" };
+  }
+
+  // The account page (Mobile settings opens it with ?token=): the same in-app
+  // window the menu opens, so the operator token never lands in the system
+  // browser's history. The window builds its own URL; nothing the opener put
+  // in this one is carried over.
+  if (target.pathname === ACCOUNT_PATH) {
+    openAccountWindow();
+    return { action: "deny" };
+  }
+
   // Local app links (/apps/xyz) → the system browser, not a frameless in-app
   // window. A user-built app is a real web app; opening it as a browser tab
   // gives it devtools, real navigation, and a shareable loopback URL, and lets
   // a static-build app run with no dev server behind it. The server redirects
-  // it to the agent origin, which needs no token, so none is added: the
-  // operator token never reaches the browser's history or an agent page.
-  shell.openExternal(openUrl);
+  // it to the agent origin, which needs no token, so none is sent: the
+  // operator token never reaches the browser's history or an agent page. A
+  // custom page is served without one too.
+  if (AGENT_APP_PATH.test(target.pathname) || CUSTOM_PAGE_PATH.test(target.pathname)) {
+    shell.openExternal(withoutOperatorToken(target));
+    return { action: "deny" };
+  }
+
+  // A scheduled job's report (the Agents card and the inbox link it with
+  // ?token=): the route answers 401 without the token, so the link goes out as
+  // the shell wrote it.
+  if (JOB_REPORT_PATH.test(target.pathname)) {
+    shell.openExternal(openUrl);
+    return { action: "deny" };
+  }
+
+  // Any other page of ours opens nothing: its address can carry the operator
+  // token. The shell's own is the common one, asked for by a middle-click on a
+  // placeholder link: href="#" resolves to /?token=…#.
+  if (!isAppShellUrl(openUrl)) console.log(`[desktop] not opened outside the app: ${loggableUrl(target)}`);
   return { action: "deny" };
 }
 
@@ -155,7 +210,7 @@ export function openAccountWindow(): void {
   // windows get — openAccountWindow previously skipped this, so the window had no
   // titlebar region to drag.
   attachAppDragStrip(win);
-  win.loadURL(`http://127.0.0.1:${laxConfig.port}/account.html?token=${laxConfig.authToken}`);
+  win.loadURL(`http://127.0.0.1:${laxConfig.port}${ACCOUNT_PATH}?token=${laxConfig.authToken}`);
 }
 
 // Inject the draggable strip on every page load. App pages are arbitrary

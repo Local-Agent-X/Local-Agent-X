@@ -6,18 +6,30 @@
 // Sits at the end of the providers section because it's the consumer of
 // every other settings field on the page.
 
+// The model to post for `provider`. What the name box says while it is showing,
+// empty included, or what the list has selected. When the form holds neither:
+// undefined (left out of the POST, so the server keeps its model) while the
+// provider is still the saved one, else '' (the server's default for the new
+// provider), because the saved model belongs to the provider being left. A
+// hidden name box is never read: it can hold the previous provider's model. Nor
+// is a list still filled for another provider (settings-ollama.js marks its own).
+function readModelToPost(provider, savedProvider) {
+  const list = document.getElementById('cfg-model-select');
+  const listedFor = list?.options[list.selectedIndex]?.dataset.provider;
+  const picked = listedFor && listedFor !== provider ? '' : list?.value;
+  if (!list || list.style.display === 'none' || picked === '__custom__') return document.getElementById('cfg-model')?.value;
+  return picked || (provider === savedProvider ? undefined : '');
+}
+
 async function saveSettings() {
   const cachedSettings = JSON.parse(localStorage.getItem('lax_settings') || '{}');
   const localOnly = document.getElementById('tp-toggle-local-only')?.classList.contains('on') === true;
   const provider = localOnly ? cachedSettings.provider : document.getElementById('cfg-provider')?.value;
-  const modelInput = document.getElementById('cfg-model');
-  const modelSelect = document.getElementById('cfg-model-select');
-  const model = localOnly ? cachedSettings.model : provider === 'local' ? modelSelect?.value :
-    (modelSelect?.value === '__custom__' || modelSelect?.style.display === 'none') ? modelInput?.value : (modelSelect?.value || modelInput?.value);
+  const model = localOnly ? cachedSettings.model : readModelToPost(provider, cachedSettings.provider);
   const portVal = document.getElementById('cfg-port')?.value;
   const s = {
     provider,
-    model,
+    model: model ?? cachedSettings.model,
     temperature: parseFloat(document.getElementById('cfg-temperature')?.value || '0.7'),
     port: portVal ? parseInt(portVal, 10) : undefined,
     sttEngine: document.getElementById('cfg-stt-engine')?.value,
@@ -27,7 +39,6 @@ async function saveSettings() {
     voiceEngine: document.getElementById('cfg-voice-engine')?.value,
     sandbox: document.getElementById('cfg-sandbox')?.value,
   };
-  localStorage.setItem('lax_settings', JSON.stringify(s));
   // Save API key to encrypted secrets store (never plain settings.json)
   const apiKeyInput = document.getElementById('cfg-api-key');
   const apiKeyStatus = document.getElementById('api-key-status');
@@ -51,7 +62,7 @@ async function saveSettings() {
   const compactAtTokens = Number.isNaN(compactAtTokensRead) ? 400000 : compactAtTokensRead;
   const embProvider = document.getElementById('cfg-emb-provider')?.value || 'ollama';
   const embModel = document.getElementById('cfg-emb-model')?.value || '';
-  const settingsPayload = { provider: s.provider, model: s.model, temperature: s.temperature, maxIterations: maxIter, maxSubAgents: maxSub, requestTimeLimitMinutes: readRequestTimeLimitMinutes(), compactAtPercent: Math.min(95, Math.max(50, compactAt || 90)), compactAtTokens, embeddingProvider: embProvider === 'none' ? undefined : embProvider, embeddingModel: embModel || undefined };
+  const settingsPayload = { provider: s.provider, model, temperature: s.temperature, maxIterations: maxIter, maxSubAgents: maxSub, requestTimeLimitMinutes: readRequestTimeLimitMinutes(), compactAtPercent: Math.min(95, Math.max(50, compactAt || 90)), compactAtTokens, embeddingProvider: embProvider === 'none' ? undefined : embProvider, embeddingModel: embModel || undefined };
   if (s.port) settingsPayload.port = s.port;
   // Workspace save location. Like port, it persists to config.json and takes
   // effect on restart — the migration of existing files runs at next boot,
@@ -61,14 +72,27 @@ async function saveSettings() {
   if (wsVal) settingsPayload.workspace = wsVal;
   const customUrl = document.getElementById('cfg-custom-url');
   if (customUrl && customUrl.value) settingsPayload.customBaseUrl = customUrl.value;
-  await apiPost('/api/settings', settingsPayload);
+  const wsPrev = wsEl?.dataset.loaded;
+  let reply;
+  try {
+    reply = await postSettings(settingsPayload);
+  } catch (e) {
+    if (wsEl && wsPrev !== undefined) wsEl.value = wsPrev;
+    alert('Failed to save. Your settings were not saved: ' + e.message);
+    return;
+  }
+  // Only now: the cache is what the next SAVE takes for the saved provider and model.
+  localStorage.setItem('lax_settings', JSON.stringify(s));
   // If port changed, tell user to restart the app
   if (s.port && String(s.port) !== String(currentPort)) {
     alert('Port changed to ' + s.port + '. Please quit and relaunch Local Agent X for this to take effect.');
   }
   // If workspace changed, tell user to restart — files migrate on next boot.
-  if (wsVal && wsEl && wsVal !== wsEl.dataset.loaded) {
-    alert('Workspace changed to ' + wsVal + '. Quit and relaunch Local Agent X — your existing files move to the new location on restart.');
+  if (wsVal && (wsVal !== wsPrev || reply.workspaceRefused)) {
+    const problem = await settleWorkspace(reply, wsVal, wsPrev, wsEl);
+    alert(problem
+      ? 'Your other settings were saved. ' + problem
+      : 'Workspace changed to ' + wsVal + '. Quit and relaunch Local Agent X — your existing files move to the new location on restart.');
   }
   // Also save sync config to server
   if (!localOnly) await saveSyncConfig();
@@ -77,6 +101,42 @@ async function saveSettings() {
   window.refreshProviderPicker?.();
   const el = document.getElementById('save-status');
   if (el) { el.textContent = 'Saved'; setTimeout(() => el.textContent = '', 2000); }
+}
+
+// POST /api/settings; throws with the server's reason unless it says it saved
+// (apiPost returns an error reply like any other).
+async function postSettings(payload) {
+  const reply = await apiPost('/api/settings', payload);
+  if (reply?.error || !reply?.ok) throw new Error(reply?.error || 'the server did not confirm the save');
+  return reply;
+}
+
+// The workspace the next start will use, as config.json has it.
+async function readSavedWorkspace() {
+  const settings = await (await apiFetch('/api/settings')).json();
+  if (typeof settings?.workspace !== 'string') throw new Error(settings?.error || 'the server did not report it');
+  return settings.workspace;
+}
+
+// After a save that carried a workspace: puts the folder the server will really
+// use in the box and in dataset.loaded. Returns null when that is the typed one,
+// else what to tell the user. The reply alone cannot say: the server drops a
+// path that is a file or cannot be created without giving a reason.
+async function settleWorkspace(reply, typed, prev, el) {
+  const refused = reply.workspaceRefused;
+  let saved;
+  try {
+    saved = await readSavedWorkspace();
+  } catch (e) {
+    if (prev !== undefined) el.value = prev;
+    if (!refused) return 'Could not check whether the workspace changed to ' + typed + ' (' + e.message + '). Reload Settings to see the folder in use.';
+    saved = prev;
+  }
+  if (refused && saved === typed) saved = prev;
+  if (saved !== undefined) { el.value = saved; el.dataset.loaded = saved; }
+  if (refused) return 'The workspace was not changed: ' + refused + '. Pick another folder.';
+  if (saved === typed) return null;
+  return 'The workspace was not changed: ' + typed + ' could not be used. It may be a file, or a folder that cannot be created. Pick another folder.';
 }
 
 // "Time limit per request": shown in hours, stored as requestTimeLimitMinutes
@@ -153,8 +213,6 @@ async function loadSettings() {
     if (typeof renderSetupStatus === 'function') renderSetupStatus();
     // Show/hide XTTS sections based on engine
     if (s.ttsEngine) onTtsEngineChange(s.ttsEngine);
-    // Show local model dropdown if provider is local
-    if (s.provider) onProviderChange(s.provider);
   } catch {}
   checkSyncStatus();
 }
@@ -203,10 +261,15 @@ async function applyServerChangeWithRestart(kind, value, prev, el) {
   }
   if (!ok) { el.value = prev; return; } // revert the field — change abandoned
   try {
-    await apiPost('/api/settings', { [kind]: value });
-    el.dataset.loaded = String(value);
+    const reply = await postSettings({ [kind]: value });
+    if (kind === 'workspace') {
+      const problem = await settleWorkspace(reply, value.trim(), prev, el);
+      if (problem) { alert(problem); return; }
+    } else {
+      el.dataset.loaded = String(value);
+    }
   } catch (e) {
-    alert('Failed to save the new ' + human + '.');
+    alert('Failed to save the new ' + human + ': ' + e.message);
     el.value = prev;
     return;
   }

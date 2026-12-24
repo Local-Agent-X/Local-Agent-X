@@ -21,8 +21,8 @@
 
 // On every WS (re)connect (chat-ws.js onopen), pull the durable list and
 // hydrate the current session's cards into the store through the same
-// approval_requested reducer the live event uses — the reducer dedupes by
-// approvalId, so a card the live path already delivered is a no-op.
+// approval_requested reducer the live event uses. An ask the live path already
+// delivered keeps its card and only gains what the live event left out.
 async function rediscoverPendingApprovals() {
   if (typeof activeChat === 'undefined' || !activeChat) return;
   const sid = activeChat.id;
@@ -43,7 +43,8 @@ async function rediscoverPendingApprovals() {
     // clocks drift — never render a card whose ask window already closed.
     if (typeof p.expiresAt === 'number' && p.expiresAt <= now) continue;
     const entry = ChatStreamStore.get(sid);
-    if (entry && entry.approvals.some(a => a.id === p.approvalId)) continue;
+    const held = entry && entry.approvals.find(a => a.id === p.approvalId);
+    if (held) { completeHeldAsk(sid, held, p); continue; }
     // The op IS in flight server-side (blocked on this ask) — mark the turn
     // live first so renderMessages synthesizes the live row the card hangs
     // off. Order matters: chat_op_started on a 'done' entry wipes the
@@ -66,6 +67,20 @@ async function rediscoverPendingApprovals() {
     hydrated = true;
   }
   if (hydrated && typeof renderMessages === 'function') renderMessages();
+}
+
+// The live approval_requested event carries no opId, and after a server restart
+// an answer without one is refused (src/chat-ws/approval-durable-resolve.ts).
+// Fill what the held ask lacks from the server's entry, in place: the card
+// reads the store at click time, so the one on screen needs no repaint. An ask
+// that is no longer pending here is left alone.
+function completeHeldAsk(sessionId, held, p) {
+  if (held.status !== 'pending' || !p.opId) return;
+  for (const field of ['opId', 'context', 'argsPreview', 'preview', 'expiresAt']) {
+    if (held[field] == null && p[field] != null) held[field] = p[field];
+  }
+  // No store event announced a deadline filled here; a no-op when already armed.
+  scheduleApprovalExpiry(sessionId, held.id, held.expiresAt);
 }
 
 // ── Client-side ask expiry ──

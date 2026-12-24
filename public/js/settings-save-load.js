@@ -200,8 +200,6 @@ async function loadSettings() {
     if (typeof renderSetupStatus === 'function') renderSetupStatus();
     // Show/hide XTTS sections based on engine
     if (s.ttsEngine) onTtsEngineChange(s.ttsEngine);
-    // Show local model dropdown if provider is local
-    if (s.provider) onProviderChange(s.provider);
   } catch {}
   checkSyncStatus();
 }

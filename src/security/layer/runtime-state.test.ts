@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { SecurityLayer } from "./layer-core.js";
-import { restoreSecurityAllowedPaths, snapshotSecurityRuntime } from "./runtime-state.js";
+import { restoreSecurityAllowedPaths, snapshotSecurityRuntime, type SecurityRuntimeIdentity } from "./runtime-state.js";
 
 let dataDir: string;
 let previousDataDir: string | undefined;
@@ -67,6 +67,73 @@ describe("SecurityLayer recovered runtime identity", () => {
       Array.from({ length: 1_001 }, (_, i) => ({ sessionId: "session", path: resolve(dataDir, String(i)) })),
       () => {}, add,
     )).toThrow("invalid persisted allowed paths");
+  });
+});
+
+describe("SecurityLayer granted folders across a restart", () => {
+  const WORKER = "agent-run-resumed";
+  const OTHER = "agent-run-other";
+  const OUTSIDE = "outside workspace directory";
+
+  let projectFolder: string;
+  let sharedFolder: string;
+  beforeEach(() => {
+    projectFolder = join(dataDir, "projects", "app");
+    sharedFolder = join(dataDir, "projects", "shared");
+    for (const folder of [projectFolder, sharedFolder]) mkdirSync(folder, { recursive: true });
+  });
+
+  /** A layer as a new process builds it: the same settings, no folder granted. */
+  const startedLayer = () => new SecurityLayer(join(dataDir, "install", "workspace"), "common");
+
+  /** What a worker's surface stores for its session, read back from its JSON. */
+  const persisted = (layer: SecurityLayer): SecurityRuntimeIdentity =>
+    JSON.parse(JSON.stringify(layer.runtimeIdentity(WORKER)));
+
+  const writeInto = (layer: SecurityLayer, folder: string, sessionId: string) => layer.evaluate({
+    toolName: "write",
+    args: { path: join(folder, "notes.md"), content: "x\n" },
+    sessionId,
+    callContext: "delegated",
+  });
+
+  it("gives a resumed worker its project folder back, and gives it to no other session", () => {
+    const before = startedLayer();
+    before.addAllowedPath(projectFolder, WORKER);
+
+    const resumed = startedLayer();
+    expect(writeInto(resumed, projectFolder, WORKER).reason).toContain(OUTSIDE);
+    resumed.restoreAllowedPaths(persisted(before).allowedPaths);
+
+    expect(writeInto(resumed, projectFolder, WORKER)).toMatchObject({ allowed: true });
+    const other = writeInto(resumed, projectFolder, OTHER);
+    expect(other.allowed).toBe(false);
+    expect(other.reason).toContain(OUTSIDE);
+  });
+
+  it("gives a globally granted folder back to every session", () => {
+    const before = startedLayer();
+    before.addAllowedPath(sharedFolder);
+
+    const resumed = startedLayer();
+    resumed.restoreAllowedPaths(persisted(before).allowedPaths);
+
+    expect(writeInto(resumed, sharedFolder, WORKER)).toMatchObject({ allowed: true });
+    expect(writeInto(resumed, sharedFolder, OTHER)).toMatchObject({ allowed: true });
+  });
+
+  it("drops a folder held before the restore that the persisted grants do not name", () => {
+    const before = startedLayer();
+    before.addAllowedPath(projectFolder, WORKER);
+
+    const resumed = startedLayer();
+    resumed.addAllowedPath(sharedFolder, WORKER);
+    expect(writeInto(resumed, sharedFolder, WORKER)).toMatchObject({ allowed: true });
+    resumed.restoreAllowedPaths(persisted(before).allowedPaths);
+
+    const dropped = writeInto(resumed, sharedFolder, WORKER);
+    expect(dropped.allowed).toBe(false);
+    expect(dropped.reason).toContain(OUTSIDE);
   });
 });
 

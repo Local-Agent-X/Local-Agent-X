@@ -166,6 +166,8 @@ function connectChatWs() {
     if (activeChat) ws.send(ChatStreamStore.subscribeFrame(activeChat.id));
     // The tiled chats beside it are followed too (chat-tiles.js).
     try { if (window.laxChatTiles) window.laxChatTiles.onSocketOpen(); } catch {}
+    // So is the App IDE's session while the editor is open (apps-ide-ws.js).
+    if (typeof ideOnChatSocketOpen === 'function') ideOnChatSocketOpen();
     // Reconnect-resume: for any chat ops in flight when the socket dropped,
     // ask the server to replay missed canonical events and re-attach to
     // the live tail.

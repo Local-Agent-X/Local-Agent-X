@@ -69,3 +69,60 @@ describe("SecurityLayer recovered runtime identity", () => {
     )).toThrow("invalid persisted allowed paths");
   });
 });
+
+describe("SecurityLayer policy fingerprint covers every setting", () => {
+  interface StoredPolicy {
+    fileAccessMode: string;
+    inlineEvalPolicy: string;
+    egressMode: string;
+    localServicePorts: number[];
+    /** null: no allowlist file, which is not the same policy as an empty list. */
+    allowlist: string[] | null;
+    selfPort: string;
+  }
+
+  // The allowlist is configured but empty: adding a host changes only the list,
+  // and removing the file changes only whether one is configured.
+  const BASE: StoredPolicy = {
+    fileAccessMode: "common",
+    inlineEvalPolicy: "refuse",
+    egressMode: "strict",
+    localServicePorts: [7001, 7002],
+    allowlist: [],
+    selfPort: "7007",
+  };
+
+  let previousSelfPort: string;
+  beforeEach(() => { previousSelfPort = SecurityLayer._selfPort; });
+  afterEach(() => { SecurityLayer._selfPort = previousSelfPort; });
+
+  /** Store the policy where the product reads it, and fingerprint what a new layer loads. */
+  function fingerprintOf({ allowlist, selfPort, ...security }: StoredPolicy): string {
+    const allowlistPath = join(dataDir, "egress-allowlist.json");
+    writeFileSync(join(dataDir, "security.json"), JSON.stringify(security));
+    if (allowlist === null) rmSync(allowlistPath, { force: true });
+    else writeFileSync(allowlistPath, JSON.stringify(allowlist));
+    SecurityLayer._selfPort = selfPort;
+    return new SecurityLayer(dataDir).runtimePolicyFingerprint();
+  }
+
+  const changes: Array<[setting: string, change: Partial<StoredPolicy>]> = [
+    ["file access mode", { fileAccessMode: "workspace" }],
+    ["inline eval policy", { inlineEvalPolicy: "allow" }],
+    ["egress mode", { egressMode: "permissive" }],
+    ["whether an egress allowlist is configured", { allowlist: null }],
+    ["an added egress allowlist host", { allowlist: ["example.com"] }],
+    ["an added local service port", { localServicePorts: [7001, 7002, 7003] }],
+    ["the server's own port", { selfPort: "7008" }],
+  ];
+
+  it.each(changes)("differs when only this changes: %s", (_setting, change) => {
+    expect(fingerprintOf({ ...BASE, ...change })).not.toBe(fingerprintOf(BASE));
+  });
+
+  it("is the same for the same hosts and ports in another order", () => {
+    const listed = fingerprintOf({ ...BASE, allowlist: ["a.example.com", "b.example.com"] });
+    expect(fingerprintOf({ ...BASE, allowlist: ["b.example.com", "a.example.com"] })).toBe(listed);
+    expect(fingerprintOf({ ...BASE, localServicePorts: [7002, 7001] })).toBe(fingerprintOf(BASE));
+  });
+});

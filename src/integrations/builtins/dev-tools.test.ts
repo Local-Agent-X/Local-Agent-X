@@ -6,12 +6,14 @@ import { describe, expect, it } from "vitest";
 import * as devTools from "./dev-tools.js";
 
 interface TokenRecord {
-  /** The access level picked for each permission, as the vendor's form labels it. */
+  /** What a step says right before ": " and the permissions it grants: the
+   *  access level as the vendor's form labels it, or "select" where each
+   *  permission's own name carries its level. */
   access: string;
   /** What each declared call needs, by "METHOD path". */
   calls: Record<string, string>;
-  /** What the check needs. */
-  check: string;
+  /** What the check needs; absent when the vendor asks only for a valid token. */
+  check?: string;
   /** The earlier choice in the form without which some of these are not offered. */
   offeredUnder?: { field: string; choice: string };
 }
@@ -29,10 +31,21 @@ const ON_RECORD: Record<string, TokenRecord> = {
     // Under Project, the form's default, the Organizations permission is hidden.
     offeredUnder: { field: "Resource access", choice: "Organization" },
   },
+  cloudflare: {
+    access: "select",
+    calls: {
+      "GET /zones": "Zone Read",
+      "GET /zones/{zone_id}/dns_records": "DNS Read",
+      "POST /zones/{zone_id}/dns_records": "DNS Write",
+      "POST /zones/{zone_id}/purge_cache": "Cache Purge",
+    },
+    // Zone permissions are offered in a policy that covers zones.
+    offeredUnder: { field: "Under Policies", choice: "Start from scratch, then Start with a Zone policy" },
+  },
 };
 
 /** Not yet compared with the vendor: nothing here says their steps are right. */
-const NOT_YET_ON_RECORD = ["gitlab", "linear", "atlassian", "sentry", "vercel", "netlify", "cloudflare"];
+const NOT_YET_ON_RECORD = ["gitlab", "linear", "atlassian", "sentry", "vercel", "netlify"];
 
 const connectors = Object.values(devTools);
 
@@ -54,8 +67,8 @@ describe("the permissions a developer token is given", () => {
     });
 
     it("has steps that grant exactly what the calls and the check need", () => {
-      const needed = [...new Set([...Object.values(record.calls), record.check])].sort();
-      const granted = (steps[grantStep] ?? "").split(`${record.access}: `)[1]?.split(", ").sort();
+      const needed = [...new Set([...Object.values(record.calls), ...(record.check ? [record.check] : [])])].sort();
+      const granted = steps.flatMap((line) => line.split(`${record.access}: `)[1]?.split(", ") ?? []).sort();
       expect(granted).toEqual(needed);
     });
 
@@ -66,6 +79,15 @@ describe("the permissions a developer token is given", () => {
       expect(choiceStep).toBeGreaterThanOrEqual(0);
       expect(choiceStep).toBeLessThan(grantStep);
     });
+  });
+
+  it("cloudflare's steps ask for more than reading only for the action that needs it", () => {
+    const steps = stepsOf(devTools.cloudflareIntegration.authInstructions);
+    const stepGranting = (permission: string) => steps.find((line) => line.split("select: ")[1]?.split(", ").includes(permission));
+    expect(stepGranting("Zone Read")).toMatch(/read your zones and DNS records, select: Zone Read, DNS Read$/);
+    // DNS Write also lists records, so it replaces DNS Read.
+    expect(stepGranting("DNS Write")).toMatch(/change DNS records, instead of DNS Read select: DNS Write$/);
+    expect(stepGranting("Cache Purge")).toMatch(/purge cache, also select: Cache Purge$/);
   });
 
   it("supabase's note claims no more than that token reaches", () => {

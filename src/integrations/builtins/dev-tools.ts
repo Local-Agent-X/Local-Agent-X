@@ -157,7 +157,7 @@ export const cloudflareIntegration: IntegrationDeclaration = {
   description: "Zones, DNS records and cache on Cloudflare, with what your API token allows",
   category: "developer",
   authType: "bearer_token",
-  authInstructions: "1. Open dash.cloudflare.com/profile/api-tokens\n2. Create Token from a template: Read all resources to let the agent only read, Edit zone DNS to let it change records\n3. Continue to summary, Create Token, copy it and paste it below",
+  authInstructions: "1. In dash.cloudflare.com select your profile icon → Settings, then User settings → API credentials → API tokens\n2. Create token, and name it Local Agent X\n3. Under Policies choose Start from scratch, then Start with a Zone policy, and set its scope to the zones (domains) the agent should reach\n4. To let the agent read your zones and DNS records, select: Zone Read, DNS Read\n5. To let it change DNS records, instead of DNS Read select: DNS Write\n6. To let it purge cache, also select: Cache Purge\n7. Continue to summary, Create token, copy it and paste it below",
   baseUrl: "https://api.cloudflare.com/client/v4",
   docsUrl: "https://developers.cloudflare.com/api/",
   credentials: [{ name: "CLOUDFLARE_API_TOKEN", description: "API token" }],

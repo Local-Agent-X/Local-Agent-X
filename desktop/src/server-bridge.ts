@@ -1,4 +1,4 @@
-import { BrowserWindow, shell } from "electron";
+import { BrowserWindow, shell, type WebContents } from "electron";
 import type { ChildProcess } from "child_process";
 
 import {
@@ -108,6 +108,21 @@ export function attachServerBridge(proc: ChildProcess, handlers: ServerBridgeHan
   });
 }
 
+// The page under probe is agent-written, so the window holds it to what loadURL
+// is held to: a loopback app page. Moving between the app's own pages is fine;
+// any other main-frame navigation or redirect is cancelled and reported, and
+// window.open, which would show a real window, is denied.
+function lockProbeNavigation(wc: WebContents, errors: ProbeAppError[]): void {
+  const refuseOutside = (e: { url: string; isMainFrame: boolean; preventDefault: () => void }): void => {
+    if (!e.isMainFrame || isLoopbackAppUrl(e.url)) return;
+    e.preventDefault();
+    errors.push({ kind: "error", message: `page tried to navigate away from the app (refused): ${e.url}` });
+  };
+  wc.on("will-navigate", refuseOutside);
+  wc.on("will-redirect", refuseOutside);
+  wc.setWindowOpenHandler(() => ({ action: "deny" }));
+}
+
 // Load the app in a hidden, sandboxed window and collect runtime evidence.
 // The window is never shown or focused and is ALWAYS destroyed. Never throws —
 // internal failures come back as { ok: false, error } so a probe can't take
@@ -128,6 +143,7 @@ async function probeApp(req: ProbeAppRequest): Promise<ProbeOutcome> {
       webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: false },
     });
     const wc = win.webContents;
+    lockProbeNavigation(wc, errors);
     const timeoutMs = req.timeoutMs ?? PROBE_DEFAULT_TIMEOUT_MS;
 
     // Boot settles on did-finish-load (true) or main-frame failure / renderer

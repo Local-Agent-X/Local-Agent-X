@@ -1,89 +1,77 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { tmpdir, hostname } from "node:os";
+import {
+  applyTombstones, tombstoneEagerly, writeTombstonesForDeletedApps, type TombstonePaths,
+} from "../src/sync/tombstones.js";
 
-// We test the tombstone semantics by building a minimal harness that mirrors
-// the AgentSync helpers without going through the full git/sync stack.
-// Reason: the real class needs git, file watchers, config; that's all
-// tangential to the tombstone correctness test we care about.
+// The real push and pull steps, on folders each test makes for itself.
+// No git, file watchers or config: `tombstonePaths` is never called here,
+// because it resolves the user's own workspace/apps.
 
 interface Tombstone { name: string; deletedAt: string; deletedBy: string }
 
-function listWorkspaceApps(appsDir: string): string[] {
-  if (!existsSync(appsDir)) return [];
-  return readdirSync(appsDir).filter(e => {
-    try { return require("node:fs").statSync(join(appsDir, e)).isDirectory(); } catch { return false; }
-  });
+/** The layout `tombstonePaths` documents, under a machine folder and a sync repo the test made. */
+function pathsFor(machineRoot: string, syncRoot: string): TombstonePaths {
+  return {
+    snapshotFile: join(machineRoot, "sync-state", "last-pushed-apps.json"),
+    tombstonesDir: join(syncRoot, ".tombstones"),
+    appsDir: join(machineRoot, "workspace", "apps"),
+    syncItemsDir: join(syncRoot, "workspace", "apps"),
+  };
 }
 
-function writeTombstonesForDeletedApps(opts: {
-  appsDir: string;
-  snapshotFile: string;
-  tombstonesDir: string;
-  syncRepoAppsDir?: string;
-}): { newTombstones: string[]; clearedTombstones: string[]; firstRun: boolean } {
-  const current = new Set(listWorkspaceApps(opts.appsDir));
-  if (!existsSync(opts.snapshotFile)) {
-    mkdirSync(require("node:path").dirname(opts.snapshotFile), { recursive: true });
-    writeFileSync(opts.snapshotFile, JSON.stringify([...current].sort(), null, 2));
-    return { newTombstones: [], clearedTombstones: [], firstRun: true };
+/** These functions delete folders, so each path must be inside a folder this file made in the OS temp folder. */
+function assertOwnTempPaths(paths: TombstonePaths): void {
+  for (const path of [paths.appsDir, paths.snapshotFile, paths.tombstonesDir, paths.syncItemsDir]) {
+    expect(path.startsWith(tmpdir() + sep), path).toBe(true);
+    expect(relative(tmpdir(), path).split(sep)[0], path).toMatch(/^(sync-tombstone-test|tomb-(A|B|sync)\d?)-\w{6}$/);
   }
-  let last: string[] = [];
-  try { last = JSON.parse(readFileSync(opts.snapshotFile, "utf-8")); } catch {}
-
-  const cleared: string[] = [];
-  if (existsSync(opts.tombstonesDir)) {
-    for (const file of readdirSync(opts.tombstonesDir)) {
-      if (!file.endsWith(".json")) continue;
-      const name = file.slice(0, -5);
-      if (current.has(name)) {
-        rmSync(join(opts.tombstonesDir, file), { force: true });
-        cleared.push(name);
-      }
-    }
-  }
-
-  const deletedSinceLast = last.filter(name => !current.has(name));
-  if (deletedSinceLast.length > 0 && !existsSync(opts.tombstonesDir)) mkdirSync(opts.tombstonesDir, { recursive: true });
-  for (const name of deletedSinceLast) {
-    const t: Tombstone = { name, deletedAt: new Date().toISOString(), deletedBy: hostname() };
-    writeFileSync(join(opts.tombstonesDir, `${name}.json`), JSON.stringify(t, null, 2));
-    if (opts.syncRepoAppsDir) {
-      const dead = join(opts.syncRepoAppsDir, name);
-      if (existsSync(dead)) rmSync(dead, { recursive: true, force: true });
-    }
-  }
-  writeFileSync(opts.snapshotFile, JSON.stringify([...current].sort(), null, 2));
-  return { newTombstones: deletedSinceLast, clearedTombstones: cleared, firstRun: false };
 }
 
-function applyTombstones(opts: { appsDir: string; tombstonesDir: string }): string[] {
-  if (!existsSync(opts.tombstonesDir)) return [];
-  if (!existsSync(opts.appsDir)) return [];
-  const removed: string[] = [];
-  for (const file of readdirSync(opts.tombstonesDir)) {
-    if (!file.endsWith(".json")) continue;
-    const name = file.slice(0, -5);
-    const localApp = join(opts.appsDir, name);
-    if (existsSync(localApp)) {
-      rmSync(localApp, { recursive: true, force: true });
-      removed.push(name);
-    }
-  }
-  return removed;
+const entries = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).sort() : []);
+
+/** Each tombstone's name and content; the content holds the time it was written. */
+function tombstonesIn(dir: string): Map<string, string> {
+  return new Map(entries(dir).filter(file => file.endsWith(".json"))
+    .map(file => [file.slice(0, -5), readFileSync(join(dir, file), "utf-8")]));
+}
+
+/** Runs the real push step and reports what it changed on disk. */
+function push(paths: TombstonePaths): { newTombstones: string[]; clearedTombstones: string[]; firstRun: boolean } {
+  assertOwnTempPaths(paths);
+  const hadSnapshot = existsSync(paths.snapshotFile);
+  const before = tombstonesIn(paths.tombstonesDir);
+  writeTombstonesForDeletedApps(paths);
+  const after = tombstonesIn(paths.tombstonesDir);
+  return {
+    newTombstones: [...after.keys()].filter(name => after.get(name) !== before.get(name)),
+    clearedTombstones: [...before.keys()].filter(name => !after.has(name)),
+    firstRun: !hadSnapshot && existsSync(paths.snapshotFile),
+  };
+}
+
+/** Runs the real pull step and returns the apps it removed from disk. */
+function pull(paths: TombstonePaths): string[] {
+  assertOwnTempPaths(paths);
+  const before = entries(paths.appsDir);
+  applyTombstones(paths);
+  const after = new Set(entries(paths.appsDir));
+  return before.filter(name => !after.has(name));
 }
 
 let tmpRoot: string;
+let paths: TombstonePaths;
 let appsDir: string;
 let snapshotFile: string;
 let tombstonesDir: string;
 
 beforeEach(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "sync-tombstone-test-"));
-  appsDir = join(tmpRoot, "workspace", "apps");
-  snapshotFile = join(tmpRoot, "sync-state", "last-pushed-apps.json");
-  tombstonesDir = join(tmpRoot, "sync-repo", ".tombstones");
+  paths = pathsFor(tmpRoot, join(tmpRoot, "sync-repo"));
+  assertOwnTempPaths(paths);
+  ({ appsDir, snapshotFile, tombstonesDir } = paths);
   mkdirSync(appsDir, { recursive: true });
 });
 
@@ -103,7 +91,7 @@ function removeApp(name: string): void {
 describe("tombstone push — first run", () => {
   it("first push initializes snapshot and writes ZERO tombstones (no retroactive deletes)", () => {
     makeApp("alpha"); makeApp("beta"); makeApp("gamma");
-    const r = writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    const r = push(paths);
     expect(r.firstRun).toBe(true);
     expect(r.newTombstones).toHaveLength(0);
     // Snapshot should contain all 3 apps
@@ -117,9 +105,9 @@ describe("tombstone push — first run", () => {
 describe("tombstone push — detect deletions since last push", () => {
   it("writes a tombstone for an app present last push but missing now", () => {
     makeApp("alpha"); makeApp("beta");
-    writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir }); // baseline
+    push(paths); // baseline
     removeApp("beta");
-    const r = writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    const r = push(paths);
     expect(r.firstRun).toBe(false);
     expect(r.newTombstones).toEqual(["beta"]);
     expect(existsSync(join(tombstonesDir, "beta.json"))).toBe(true);
@@ -130,9 +118,9 @@ describe("tombstone push — detect deletions since last push", () => {
 
   it("tombstone payload includes name + timestamp + machine identity", () => {
     makeApp("alpha");
-    writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    push(paths);
     removeApp("alpha");
-    writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    push(paths);
     const t: Tombstone = JSON.parse(readFileSync(join(tombstonesDir, "alpha.json"), "utf-8"));
     expect(t.name).toBe("alpha");
     expect(t.deletedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
@@ -141,13 +129,13 @@ describe("tombstone push — detect deletions since last push", () => {
 
   it("does NOT re-write the same tombstone if the app stays deleted across pushes", () => {
     makeApp("alpha"); makeApp("beta");
-    writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    push(paths);
     removeApp("beta");
-    writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    push(paths);
     const stat1 = require("node:fs").statSync(join(tombstonesDir, "beta.json"));
     // Second push with no new deletes — snapshot already excludes beta,
     // so the diff is empty and no re-write happens
-    const r2 = writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    const r2 = push(paths);
     expect(r2.newTombstones).toHaveLength(0);
     const stat2 = require("node:fs").statSync(join(tombstonesDir, "beta.json"));
     expect(stat2.mtimeMs).toBe(stat1.mtimeMs);
@@ -161,10 +149,10 @@ describe("tombstone push — detect deletions since last push", () => {
     // because IT didn't have gamma. With tombstones, gamma never gets a
     // tombstone, so the other machine leaves its own gamma alone.
     makeApp("alpha"); makeApp("beta");
-    writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    push(paths);
     removeApp("beta");
     makeApp("gamma");
-    const r = writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    const r = push(paths);
     expect(r.newTombstones).toEqual(["beta"]);
     expect(existsSync(join(tombstonesDir, "gamma.json"))).toBe(false);
     expect(existsSync(join(tombstonesDir, "alpha.json"))).toBe(false);
@@ -178,7 +166,7 @@ describe("tombstone pull — apply remote tombstones to local", () => {
     writeFileSync(join(tombstonesDir, "beta.json"), JSON.stringify({
       name: "beta", deletedAt: new Date().toISOString(), deletedBy: "other-machine",
     }));
-    const removed = applyTombstones({ appsDir, tombstonesDir });
+    const removed = pull(paths);
     expect(removed).toEqual(["beta"]);
     expect(existsSync(join(appsDir, "beta"))).toBe(false);
     expect(existsSync(join(appsDir, "alpha"))).toBe(true);
@@ -190,7 +178,7 @@ describe("tombstone pull — apply remote tombstones to local", () => {
     writeFileSync(join(tombstonesDir, "ghost.json"), JSON.stringify({
       name: "ghost", deletedAt: new Date().toISOString(), deletedBy: "other-machine",
     }));
-    const removed = applyTombstones({ appsDir, tombstonesDir });
+    const removed = pull(paths);
     expect(removed).toHaveLength(0);
     expect(existsSync(join(appsDir, "alpha"))).toBe(true);
   });
@@ -201,7 +189,7 @@ describe("tombstone pull — apply remote tombstones to local", () => {
     writeFileSync(join(tombstonesDir, "alpha.json"), JSON.stringify({
       name: "alpha", deletedAt: new Date().toISOString(), deletedBy: "other-machine",
     }));
-    applyTombstones({ appsDir, tombstonesDir });
+    pull(paths);
     // Only alpha was tombstoned — beta and gamma must survive
     expect(existsSync(join(appsDir, "alpha"))).toBe(false);
     expect(existsSync(join(appsDir, "beta"))).toBe(true);
@@ -210,7 +198,7 @@ describe("tombstone pull — apply remote tombstones to local", () => {
 
   it("is a safe no-op when tombstones dir doesn't exist", () => {
     makeApp("alpha");
-    expect(() => applyTombstones({ appsDir, tombstonesDir })).not.toThrow();
+    expect(() => pull(paths)).not.toThrow();
     expect(existsSync(join(appsDir, "alpha"))).toBe(true);
   });
 
@@ -219,7 +207,7 @@ describe("tombstone pull — apply remote tombstones to local", () => {
     mkdirSync(tombstonesDir, { recursive: true });
     writeFileSync(join(tombstonesDir, "README"), "not a tombstone");
     writeFileSync(join(tombstonesDir, "alpha.txt"), "wrong extension");
-    const removed = applyTombstones({ appsDir, tombstonesDir });
+    const removed = pull(paths);
     expect(removed).toHaveLength(0);
     expect(existsSync(join(appsDir, "alpha"))).toBe(true);
   });
@@ -235,30 +223,29 @@ describe("tombstone two-machine simulation", () => {
     // === MACHINE A ===
     const aRoot = mkdtempSync(join(tmpdir(), "tomb-A-"));
     const aApps = join(aRoot, "workspace", "apps");
-    const aSnap = join(aRoot, "sync-state", "last-pushed-apps.json");
     mkdirSync(join(aApps, "alpha"), { recursive: true });
     mkdirSync(join(aApps, "beta"), { recursive: true });
 
     // === MACHINE B ===
     const bRoot = mkdtempSync(join(tmpdir(), "tomb-B-"));
     const bApps = join(bRoot, "workspace", "apps");
-    const bSnap = join(bRoot, "sync-state", "last-pushed-apps.json");
     mkdirSync(join(bApps, "alpha"), { recursive: true });
     mkdirSync(join(bApps, "gamma"), { recursive: true });
 
     // === SHARED SYNC REPO (simulates the git-backed sync-repo) ===
     const sharedSync = mkdtempSync(join(tmpdir(), "tomb-sync-"));
-    const sharedTombstones = join(sharedSync, ".tombstones");
+    const aPaths = pathsFor(aRoot, sharedSync);
+    const bPaths = pathsFor(bRoot, sharedSync);
 
     try {
       // B pushes first — initial run, no tombstones written
-      writeTombstonesForDeletedApps({ appsDir: bApps, snapshotFile: bSnap, tombstonesDir: sharedTombstones });
+      push(bPaths);
       // A pushes — also initial run, no tombstones written
-      writeTombstonesForDeletedApps({ appsDir: aApps, snapshotFile: aSnap, tombstonesDir: sharedTombstones });
+      push(aPaths);
 
       // A pulls (applies tombstones from shared sync). No tombstones exist
       // → beta survives.
-      applyTombstones({ appsDir: aApps, tombstonesDir: sharedTombstones });
+      pull(aPaths);
       expect(existsSync(join(aApps, "beta"))).toBe(true);
       // alpha and gamma still on respective machines
       expect(existsSync(join(aApps, "alpha"))).toBe(true);
@@ -273,7 +260,6 @@ describe("tombstone two-machine simulation", () => {
   it("intentional deletion on A propagates to B (the feature still works)", () => {
     const aRoot = mkdtempSync(join(tmpdir(), "tomb-A2-"));
     const aApps = join(aRoot, "workspace", "apps");
-    const aSnap = join(aRoot, "sync-state", "last-pushed-apps.json");
     mkdirSync(join(aApps, "alpha"), { recursive: true });
     mkdirSync(join(aApps, "obsolete"), { recursive: true });
 
@@ -284,19 +270,20 @@ describe("tombstone two-machine simulation", () => {
     mkdirSync(join(bApps, "machine-b-only"), { recursive: true });
 
     const sharedSync = mkdtempSync(join(tmpdir(), "tomb-sync2-"));
-    const sharedTombstones = join(sharedSync, ".tombstones");
+    const aPaths = pathsFor(aRoot, sharedSync);
+    const bPaths = pathsFor(bRoot, sharedSync);
 
     try {
       // A's first push (baseline)
-      writeTombstonesForDeletedApps({ appsDir: aApps, snapshotFile: aSnap, tombstonesDir: sharedTombstones });
+      push(aPaths);
 
       // A intentionally deletes 'obsolete' and pushes again
       rmSync(join(aApps, "obsolete"), { recursive: true });
-      const r = writeTombstonesForDeletedApps({ appsDir: aApps, snapshotFile: aSnap, tombstonesDir: sharedTombstones });
+      const r = push(aPaths);
       expect(r.newTombstones).toEqual(["obsolete"]);
 
       // B pulls + applies tombstones. obsolete should be gone, alpha + machine-b-only stay.
-      applyTombstones({ appsDir: bApps, tombstonesDir: sharedTombstones });
+      pull(bPaths);
       expect(existsSync(join(bApps, "obsolete"))).toBe(false);
       expect(existsSync(join(bApps, "alpha"))).toBe(true);
       expect(existsSync(join(bApps, "machine-b-only"))).toBe(true);
@@ -315,15 +302,15 @@ describe("tombstone push — resurrection", () => {
 
   it("clears a stale tombstone when the app exists locally again", () => {
     makeApp("alpha"); makeApp("beta");
-    writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    push(paths);
     removeApp("beta");
-    const r1 = writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    const r1 = push(paths);
     expect(r1.newTombstones).toEqual(["beta"]);
     expect(existsSync(join(tombstonesDir, "beta.json"))).toBe(true);
 
     // beta resurrected with same name
     makeApp("beta");
-    const r2 = writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    const r2 = push(paths);
     expect(r2.clearedTombstones).toEqual(["beta"]);
     expect(r2.newTombstones).toHaveLength(0);
     expect(existsSync(join(tombstonesDir, "beta.json"))).toBe(false);
@@ -331,15 +318,15 @@ describe("tombstone push — resurrection", () => {
 
   it("only clears tombstones for resurrected apps, not for apps still gone", () => {
     makeApp("alpha"); makeApp("beta"); makeApp("gamma");
-    writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    push(paths);
     removeApp("beta"); removeApp("gamma");
-    writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    push(paths);
     expect(existsSync(join(tombstonesDir, "beta.json"))).toBe(true);
     expect(existsSync(join(tombstonesDir, "gamma.json"))).toBe(true);
 
     // Only beta resurrected; gamma stays gone
     makeApp("beta");
-    const r = writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    const r = push(paths);
     expect(r.clearedTombstones).toEqual(["beta"]);
     expect(existsSync(join(tombstonesDir, "beta.json"))).toBe(false);
     expect(existsSync(join(tombstonesDir, "gamma.json"))).toBe(true);
@@ -347,9 +334,9 @@ describe("tombstone push — resurrection", () => {
 
   it("noop when no tombstones exist (clearedTombstones stays empty)", () => {
     makeApp("alpha");
-    writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    push(paths);
     makeApp("beta");
-    const r = writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir });
+    const r = push(paths);
     expect(r.clearedTombstones).toHaveLength(0);
     expect(r.newTombstones).toHaveLength(0);
   });
@@ -361,30 +348,30 @@ describe("tombstone push — sync-repo cleanup", () => {
   // doesn't grow monotonically.
 
   it("prunes sync-repo's app tree when a tombstone is written", () => {
-    const syncRepoAppsDir = join(tmpRoot, "sync-repo", "workspace", "apps");
+    const syncRepoAppsDir = paths.syncItemsDir;
     mkdirSync(join(syncRepoAppsDir, "alpha"), { recursive: true });
     writeFileSync(join(syncRepoAppsDir, "alpha", "index.html"), "<!-- alpha -->");
     mkdirSync(join(syncRepoAppsDir, "beta"), { recursive: true });
     writeFileSync(join(syncRepoAppsDir, "beta", "index.html"), "<!-- beta -->");
 
     makeApp("alpha"); makeApp("beta");
-    writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir, syncRepoAppsDir });
+    push(paths);
 
     removeApp("beta");
-    writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir, syncRepoAppsDir });
+    push(paths);
 
     expect(existsSync(join(syncRepoAppsDir, "beta"))).toBe(false);
     expect(existsSync(join(syncRepoAppsDir, "alpha"))).toBe(true);
   });
 
   it("safe when sync-repo doesn't have the app dir (already pruned, never pushed)", () => {
-    const syncRepoAppsDir = join(tmpRoot, "sync-repo", "workspace", "apps");
+    const syncRepoAppsDir = paths.syncItemsDir;
     mkdirSync(syncRepoAppsDir, { recursive: true });
 
     makeApp("ghost");
-    writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir, syncRepoAppsDir });
+    push(paths);
     removeApp("ghost");
-    expect(() => writeTombstonesForDeletedApps({ appsDir, snapshotFile, tombstonesDir, syncRepoAppsDir })).not.toThrow();
+    expect(() => push(paths)).not.toThrow();
     expect(existsSync(join(tombstonesDir, "ghost.json"))).toBe(true);
   });
 });
@@ -397,7 +384,6 @@ describe("tombstone two-machine simulation — resurrection propagates correctly
   it("recreated app on A clears tombstone so B can pick it back up", () => {
     const aRoot = mkdtempSync(join(tmpdir(), "tomb-A3-"));
     const aApps = join(aRoot, "workspace", "apps");
-    const aSnap = join(aRoot, "sync-state", "last-pushed-apps.json");
     mkdirSync(join(aApps, "alpha"), { recursive: true });
 
     const bRoot = mkdtempSync(join(tmpdir(), "tomb-B3-"));
@@ -405,36 +391,102 @@ describe("tombstone two-machine simulation — resurrection propagates correctly
     mkdirSync(join(bApps, "alpha"), { recursive: true });
 
     const sharedSync = mkdtempSync(join(tmpdir(), "tomb-sync3-"));
-    const sharedTombstones = join(sharedSync, ".tombstones");
+    const aPaths = pathsFor(aRoot, sharedSync);
+    const bPaths = pathsFor(bRoot, sharedSync);
 
     try {
       // A baseline
-      writeTombstonesForDeletedApps({ appsDir: aApps, snapshotFile: aSnap, tombstonesDir: sharedTombstones });
+      push(aPaths);
 
       // A deletes alpha → tombstone written
       rmSync(join(aApps, "alpha"), { recursive: true });
-      const r1 = writeTombstonesForDeletedApps({ appsDir: aApps, snapshotFile: aSnap, tombstonesDir: sharedTombstones });
+      const r1 = push(aPaths);
       expect(r1.newTombstones).toEqual(["alpha"]);
 
       // B pulls → alpha removed via tombstone
-      applyTombstones({ appsDir: bApps, tombstonesDir: sharedTombstones });
+      pull(bPaths);
       expect(existsSync(join(bApps, "alpha"))).toBe(false);
 
       // A recreates alpha → tombstone cleared
       mkdirSync(join(aApps, "alpha"), { recursive: true });
-      const r2 = writeTombstonesForDeletedApps({ appsDir: aApps, snapshotFile: aSnap, tombstonesDir: sharedTombstones });
+      const r2 = push(aPaths);
       expect(r2.clearedTombstones).toEqual(["alpha"]);
-      expect(existsSync(join(sharedTombstones, "alpha.json"))).toBe(false);
+      expect(existsSync(join(aPaths.tombstonesDir, "alpha.json"))).toBe(false);
 
       // B's next pull: no tombstone for alpha. (A real pullDir would copy
       // A's new alpha into bApps; we don't simulate pullDir, but the
       // load-bearing fact is that applyTombstones does nothing.)
-      const removed = applyTombstones({ appsDir: bApps, tombstonesDir: sharedTombstones });
+      const removed = pull(bPaths);
       expect(removed).toHaveLength(0);
     } finally {
       rmSync(aRoot, { recursive: true, force: true });
       rmSync(bRoot, { recursive: true, force: true });
       rmSync(sharedSync, { recursive: true, force: true });
     }
+  });
+});
+
+describe("tombstone pull — only a .json file names an app", () => {
+  it("removes the tombstoned app and leaves every other app when library and pin tombstones sit in subfolders", () => {
+    // "b" is what is left of "brands" without a five-letter extension, and
+    // nothing is left of "pins": that would be the apps folder itself.
+    makeApp("gone"); makeApp("alpha"); makeApp("b"); makeApp("acme"); makeApp("sidebar-app");
+    tombstoneEagerly(tombstonesDir, "gone");
+    tombstoneEagerly(join(tombstonesDir, "brands"), "acme");
+    tombstoneEagerly(join(tombstonesDir, "pins"), "sidebar-app");
+
+    expect(pull(paths)).toEqual(["gone"]);
+
+    expect(existsSync(appsDir)).toBe(true);
+    expect(entries(appsDir)).toEqual(["acme", "alpha", "b", "sidebar-app"]);
+    for (const name of entries(appsDir)) {
+      expect(readFileSync(join(appsDir, name, "index.html"), "utf-8")).toBe(`<!-- ${name} -->`);
+    }
+  });
+
+  it("ignores a file with another extension of the same length", () => {
+    makeApp("alpha"); makeApp("beta");
+    mkdirSync(tombstonesDir, { recursive: true });
+    writeFileSync(join(tombstonesDir, "alpha.yaml"), "name: alpha");
+
+    expect(pull(paths)).toEqual([]);
+
+    expect(entries(appsDir)).toEqual(["alpha", "beta"]);
+    expect(existsSync(join(appsDir, "alpha", "index.html"))).toBe(true);
+  });
+});
+
+describe("tombstone push then pull — rebuilt or still deleted", () => {
+  it("leaves an app rebuilt under the same name in place", () => {
+    makeApp("alpha"); makeApp("beta");
+    push(paths);
+    removeApp("beta");
+    push(paths);
+    expect(entries(tombstonesDir)).toEqual(["beta.json"]);
+
+    makeApp("beta");
+    push(paths);
+    expect(entries(tombstonesDir)).toEqual([]);
+
+    expect(pull(paths)).toEqual([]);
+    expect(readFileSync(join(appsDir, "beta", "index.html"), "utf-8")).toBe("<!-- beta -->");
+  });
+
+  it("keeps the tombstone of an app that was not rebuilt, and removes it on the other computer", () => {
+    const other = pathsFor(join(tmpRoot, "other-computer"), join(tmpRoot, "sync-repo"));
+    for (const name of ["alpha", "beta"]) {
+      makeApp(name);
+      mkdirSync(join(other.appsDir, name), { recursive: true });
+      writeFileSync(join(other.appsDir, name, "index.html"), `<!-- other ${name} -->`);
+    }
+    push(paths);
+    removeApp("beta");
+    push(paths);
+    push(paths);
+    expect(entries(tombstonesDir)).toEqual(["beta.json"]);
+
+    expect(pull(other)).toEqual(["beta"]);
+    expect(entries(other.appsDir)).toEqual(["alpha"]);
+    expect(readFileSync(join(other.appsDir, "alpha", "index.html"), "utf-8")).toBe("<!-- other alpha -->");
   });
 });

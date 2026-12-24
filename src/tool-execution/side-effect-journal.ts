@@ -1,6 +1,6 @@
 /** Durable exactly-once guard for mutation effects inside canonical ops. */
 import { createHash, randomUUID } from "node:crypto";
-import { currentProcessIncarnation, processIncarnationMatches } from "../persistence/process-incarnation.js";
+import { currentProcessIncarnation, processAlive } from "../persistence/process-incarnation.js";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
@@ -196,22 +196,6 @@ function newClaim(): ExecutionClaim {
   return { id: randomUUID(), pid: process.pid, runtimeId: RUNTIME_ID, claimedAt: new Date().toISOString(), incarnation: currentProcessIncarnation() };
 }
 
-/**
- * Is the process that claimed this call still running it? A live pid is not
- * enough: Windows reuses pids quickly, and a crashed run's pid held by some
- * unrelated process left its call blocked as "claimed by a live execution"
- * (seen under full-suite load, 2026-11-15). The claim's incarnation tells a
- * reused pid apart. When the start time can't be read, the owner counts as
- * alive: a duplicate of a non-idempotent effect is the outcome this journal
- * exists to prevent.
- */
-function claimOwnerAlive(claim: ExecutionClaim): boolean {
-  try { process.kill(claim.pid, 0); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") return false; }
-  if (!claim.incarnation) return true;
-  return processIncarnationMatches(claim.pid, claim.incarnation) !== false;
-}
-
 function blockedResult(message: string, metadata: { recovery: string } & Record<string, unknown>): ToolResult {
   return blocked(message, { layer: "side-effect-journal", reconciliation_required: true, ...metadata });
 }
@@ -268,7 +252,7 @@ export function prepareSideEffect(
       }
       if (existing.state === "completed") return { kind: "replay", entry: existing, result: existing.result! };
       if (existing.state === "ambiguous") return { kind: "blocked", result: ambiguousResult(existing) };
-      if (existing.claim && claimOwnerAlive(existing.claim)) {
+      if (existing.claim && processAlive(existing.claim.pid, existing.claim.incarnation)) {
         return {
           kind: "blocked",
           result: blockedResult(

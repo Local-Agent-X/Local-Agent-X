@@ -23,7 +23,7 @@ function loadIde(agents: Agent[] = []) {
     addEventListener: (_type: string, fn: (e: { data: string }) => void) => { onMessage = fn; },
     removeEventListener: () => {},
   };
-  const files = ["shared-escape.js", "chat-tool-cards.js", "apps-ide-messaging.js", "apps-ide.js", "apps-ide-ws.js", "apps-ide-tools-files.js", "apps-ide-agents.js"];
+  const files = ["shared-escape.js", "chat-tool-cards.js", "chat-helpers.js", "apps-ide-messaging.js", "apps-ide.js", "apps-ide-ws.js", "apps-ide-tools-files.js", "apps-ide-agents.js"];
   const ide = new Function(
     "chatWs", "API", "AUTH_TOKEN", "fetch",
     `${files.map(read).join("\n")}
@@ -50,7 +50,7 @@ function expectDrawn(text: string, dotClass: string, timer: boolean) {
   expect(bar().querySelector("#ide-timer") !== null).toBe(timer);
 }
 
-beforeEach(() => { document.body.innerHTML = '<div id="ide-status-bar"></div>'; });
+beforeEach(() => { document.body.innerHTML = '<div id="ide-status-bar"></div><div id="ide-chat-messages"></div>'; });
 
 describe("App IDE status bar", () => {
   it.each([

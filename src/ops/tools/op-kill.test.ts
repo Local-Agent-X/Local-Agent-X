@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   awaitCanonicalOp, awaitIdle, canonicalLoopEntry, opCancel, registerAdapterForOp, resetBus, resetCanonicalRuntime, resetScheduler,
 } from "../../canonical-loop/index.js";
-import type { Adapter, TurnResult } from "../../canonical-loop/adapter-contract.js";
+import type { Adapter, TurnResult } from "../../canonical-loop/public/build-adapters.js";
 import { newOpId, readOp } from "../op-store.js";
 import { trackOpForSession } from "../session-bridge.js";
 import type { Op } from "../types.js";

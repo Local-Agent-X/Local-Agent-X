@@ -55,7 +55,7 @@ class FakeSocket {
 
 const FILES = [
   "shared-escape.js", "chat-tool-cards.js", "chat-stream-blocks.js", "chat-stream-reducer.js", "chat-stream-admit.js",
-  "chat-stream-store.js", "chat-ws.js", "apps-ide-messaging.js", "apps-ide.js", "apps-ide-ws.js",
+  "chat-stream-store.js", "chat-ws.js", "chat-helpers.js", "apps-ide-messaging.js", "apps-ide.js", "apps-ide-ws.js",
   "apps-ide-tools-files.js", "apps-ide-agents.js",
 ];
 

@@ -80,7 +80,7 @@ beforeEach(async () => {
 		if (type === "message") listeners.push(fn);
 		add(type, fn);
 	}) as typeof window.addEventListener);
-	const files = ["apps-ide-messaging.js", "apps-ide.js", "apps-ide-ws.js", "apps-ide-tools-files.js", "apps-ide-picker.js", "apps-ide-errors.js", "apps-ide-agents.js"];
+	const files = ["chat-helpers.js", "apps-ide-messaging.js", "apps-ide.js", "apps-ide-ws.js", "apps-ide-tools-files.js", "apps-ide-picker.js", "apps-ide-errors.js", "apps-ide-agents.js"];
 	const none = async () => ({ ok: false, json: async () => ({}) });
 	ide = new Function(
 		"chatWs", "API", "AUTH_TOKEN", "fetch", "apiFetch", "confirm", "esc", "sanitizeHtml", "thinkingPhrase",

@@ -89,7 +89,7 @@ function setup(ids: string[]) {
     url: "http://127.0.0.1",
     settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true },
   });
-  window.document.body.innerHTML = '<div id="sidebar"><div id="project-list"></div><div id="chat-list"></div></div><div id="apps-ide"></div>';
+  window.document.body.innerHTML = '<div id="sidebar"><div id="project-list"></div><div id="chat-list"></div></div><div id="apps-ide"><div id="ide-chat-messages"></div></div>';
   const page = window as unknown as Record<string, unknown>;
   const net = { deletesArrive: true };
   const answering = new Set<Promise<unknown>>();

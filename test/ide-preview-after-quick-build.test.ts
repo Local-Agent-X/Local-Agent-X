@@ -77,7 +77,7 @@ beforeEach(() => {
 		listeners.push([type, fn]);
 		add(type, fn);
 	}) as typeof window.addEventListener);
-	const scripts = ["shared-escape.js", "chat-tool-cards.js", "apps-ide-messaging.js", "apps-ide.js", "apps-ide-ws.js",
+	const scripts = ["shared-escape.js", "chat-tool-cards.js", "chat-helpers.js", "apps-ide-messaging.js", "apps-ide.js", "apps-ide-ws.js",
 		"apps-ide-tools-files.js", "apps-ide-picker.js", "apps-ide-errors.js", "apps-ide-agents.js"];
 	// GET /api/apps/<id>/files answers as routes/apps.ts does: 404 until the app has a folder.
 	const fetchStub = async (url: string) => {

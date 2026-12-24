@@ -26,7 +26,7 @@
 import type { ToolResult } from "../types.js";
 import type { CagedHandoffOutcome } from "./caged-spawn.js";
 import { adoptSession, tailLines } from "./process-session.js";
-import { running } from "./result-helpers.js";
+import { asyncSessionStarted } from "./result-helpers.js";
 
 const WAITING = new Map<string, Set<AbortController>>();
 
@@ -112,7 +112,7 @@ export function movedToBackgroundResult(
     : `[Still running. The user sent a message, so after ${ran}s this command ` +
       `moved to the background as process session ${id}; ${keeps}. ` +
       `Read the user's message and answer it, then get this command's result with ${status}.`;
-  return running(
+  return asyncSessionStarted(
     id,
     `${lead} Do not run it again: it is still going.]\n\nOutput so far:\n${soFar || "(none yet)"}`,
     { moved_to_background: true, moved_because: reason, duration_ms: run.durationMs },

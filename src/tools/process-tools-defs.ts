@@ -22,7 +22,7 @@ import { getSandboxStatus, SANDBOX_PROOF_PENDING_RETRY } from "../sandbox/index.
 import { awaitCageReady } from "./caged-spawn.js";
 import { reclaimPort } from "./dev-server-readiness.js";
 import { pidsOnPortAsync } from "./port-holders.js";
-import { ok, err, running } from "./result-helpers.js";
+import { ok, err, asyncSessionStarted } from "./result-helpers.js";
 import { sessionIdOf } from "../workspace/paths.js";
 import { callContextOf, cwdOf } from "../tool-execution/internal-args.js";
 import { commandedShellFor } from "../security/layer/index.js";
@@ -117,7 +117,7 @@ export const processStartTool: ToolDefinition = {
     const { session } = res;
     const kept = args.keep_running === true ? keepSession(session) : undefined;
 
-    return running(
+    return asyncSessionStarted(
       session.sessionId,
       `Started session ${session.sessionId}: ${command.slice(0, 80)}${command.length > 80 ? "..." : ""}\nPoll with process_status({session_id: "${session.sessionId}"}). Kill with process_kill.${keptNote(kept)}`,
       { command, pid: session.pid, ...(kept ? { kept_as: kept } : {}) },
@@ -321,7 +321,7 @@ export const processRestartTool: ToolDefinition = {
       listenCheck = boundPort ? `listening on ${port}` : `NOT yet listening on ${port} (process may still be starting)`;
     }
 
-    return running(
+    return asyncSessionStarted(
       session.sessionId,
       `Restarted as session ${session.sessionId}: ${command.slice(0, 80)}${command.length > 80 ? "..." : ""}\nListening check: ${listenCheck}\nPoll with process_status({session_id: "${session.sessionId}"}).${keptNote(kept)}`,
       { command, pid: session.pid, bound_port: boundPort, ...(kept ? { kept_as: kept } : {}) },

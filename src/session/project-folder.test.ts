@@ -1,7 +1,10 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { REAL_PROCESS_TEST_TIMEOUT_MS } from "../real-process-tests.test-helper.js";
 
 const projects = new Map<string, { workspace?: string }>();
 vi.mock("../agent-store/project-store.js", () => ({
@@ -13,7 +16,9 @@ vi.mock("../config.js", () => ({
 }));
 
 const { bindSessionFolder, chatSessionFolder, codeSessionFolder, sessionFolderFor, stampSessionProjectFolder, takeBoundFolder, workspaceRelative } = await import("./project-folder.js");
-const { sessionWorkRootOf, clearSessionWorkRoot } = await import("../workspace/paths.js");
+const { sessionWorkRootOf, clearSessionWorkRoot, resolveAgentPathFrom } = await import("../workspace/paths.js");
+const { leaveOwnCopy, ownCopyOf, startOwnCopy, _setOwnCopyFileForTest } = await import("../agency/chat-own-copy.js");
+const { cleanupWorktree } = await import("../agency/worktree-lifecycle.js");
 
 describe("codeSessionFolder", () => {
   it("is the project's folder when it is a real directory", () => {
@@ -91,6 +96,104 @@ describe("sessionFolderFor", () => {
     expect(sessionFolderFor({ id: "chat-t3" })).toBeUndefined();
     expect(sessionFolderFor({ id: "ide-no-such-app" })).toBeUndefined();
     expect(sessionFolderFor({ id: "ide-../../etc" })).toBeUndefined();
+  });
+});
+
+// Two chats on one project: the one given its own copy (a real git worktree,
+// cut from a throwaway repo) works there, never in the folder they share.
+describe("a chat with its own copy of its project", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, () => {
+  let root: string;
+  let shared: string;
+  let copies: { sessionId: string; name: string }[];
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "lax-own-copy-folder-"));
+    shared = join(root, "repo");
+    copies = [];
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: shared });
+    mkdirSync(shared);
+    git("init", "-q", "-b", "main");
+    writeFileSync(join(shared, "app.ts"), "one\n");
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base");
+    projects.set("p-shared", { workspace: shared });
+    _setOwnCopyFileForTest(join(root, "session-worktrees.json"));
+  });
+  afterEach(async () => {
+    for (const { sessionId, name } of copies) {
+      await leaveOwnCopy(sessionId);
+      await cleanupWorktree(name); // a copy whose record is already dropped still holds its worktree slot
+      clearSessionWorkRoot(sessionId);
+    }
+    _setOwnCopyFileForTest(null);
+    projects.delete("p-shared");
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+
+  const onShared = (id: string) => ({ id, mode: "code" as const, projectId: "p-shared" });
+  async function giveOwnCopy(sessionId: string): Promise<string> {
+    const started = await startOwnCopy(sessionId, shared);
+    if (!started.ok) throw new Error(started.error);
+    copies.push(started.copy);
+    expect(started.copy.path).not.toBe(shared);
+    expect(existsSync(join(started.copy.path, "app.ts"))).toBe(true);
+    return started.copy.path;
+  }
+
+  it("is anchored in the copy, and in the shared folder before it has one", async () => {
+    const session = onShared("chat-own-1");
+    expect(stampSessionProjectFolder(session)).toBe(shared);
+    expect(sessionWorkRootOf(session.id)).toBe(shared);
+
+    const copy = await giveOwnCopy(session.id);
+    expect(stampSessionProjectFolder(session)).toBe(copy);
+    expect(sessionWorkRootOf(session.id)).toBe(copy);
+    expect(resolveAgentPathFrom(workspace, "app.ts", session.id)).toBe(join(copy, "app.ts"));
+
+    // Another chat on the same project keeps the shared folder.
+    expect(stampSessionProjectFolder(onShared("chat-own-other"))).toBe(shared);
+    expect(sessionWorkRootOf("chat-own-other")).toBe(shared);
+    clearSessionWorkRoot("chat-own-other");
+  });
+
+  it("opens its terminal in the copy, and in the shared folder before it has one", async () => {
+    const session = onShared("chat-own-2");
+    expect(sessionFolderFor(session)).toBe(shared);
+    const copy = await giveOwnCopy(session.id);
+    expect(sessionFolderFor(session)).toBe(copy);
+    expect(sessionWorkRootOf(session.id)).toBeUndefined();
+  });
+
+  it("goes back to the shared folder once it leaves the copy", async () => {
+    const session = onShared("chat-own-3");
+    const copy = await giveOwnCopy(session.id);
+    stampSessionProjectFolder(session);
+    expect(sessionWorkRootOf(session.id)).toBe(copy);
+
+    expect((await leaveOwnCopy(session.id)).left).toBe(true);
+    expect(stampSessionProjectFolder(session)).toBe(shared);
+    expect(sessionWorkRootOf(session.id)).toBe(shared);
+    expect(sessionFolderFor(session)).toBe(shared);
+  });
+
+  it("goes back to the shared folder, and forgets the copy, when the copy is gone from disk", async () => {
+    const session = onShared("chat-own-4");
+    const copy = await giveOwnCopy(session.id);
+    stampSessionProjectFolder(session);
+    expect(sessionWorkRootOf(session.id)).toBe(copy);
+
+    await rm(copy, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    expect(stampSessionProjectFolder(session)).toBe(shared);
+    expect(sessionWorkRootOf(session.id)).toBe(shared);
+    expect(ownCopyOf(session.id)).toBeNull();
+  });
+
+  it("never anchors an App IDE session, even with a copy on record", async () => {
+    const session = onShared("ide-own-5");
+    await giveOwnCopy(session.id);
+    expect(stampSessionProjectFolder(session)).toBeUndefined();
+    expect(sessionWorkRootOf(session.id)).toBeUndefined();
+    expect(ownCopyOf(session.id)).not.toBeNull();
   });
 });
 

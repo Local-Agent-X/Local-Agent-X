@@ -16,8 +16,8 @@ export async function showIssueDetail(id) {
     const statusColor = { open: 'var(--accent)', 'in-progress': 'var(--warn)', blocked: 'var(--danger)', done: '#4caf50', cancelled: 'var(--muted)' }[i.status] || 'var(--muted)';
     detail.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-        <h2 style="font-family:var(--mono);font-size:.9rem;color:var(--accent)">${i.id}: ${esc(i.title)}</h2>
-        <span style="font-size:.7rem;font-family:var(--mono);color:${statusColor};border:1px solid ${statusColor};padding:2px 10px;border-radius:10px">${i.status.toUpperCase()}</span>
+        <h2 style="font-family:var(--mono);font-size:.9rem;color:var(--accent)">${esc(i.id)}: ${esc(i.title)}</h2>
+        <span style="font-size:.7rem;font-family:var(--mono);color:${statusColor};border:1px solid ${statusColor};padding:2px 10px;border-radius:10px">${esc(i.status.toUpperCase())}</span>
       </div>
       <div class="agent-detail-grid">
         <div class="agent-detail-field"><span class="agent-detail-label">Assignee</span><span>${esc(i.assignee || 'Unassigned')}</span></div>
@@ -31,7 +31,7 @@ export async function showIssueDetail(id) {
       </div>
       <div style="margin-top:12px">
         <div class="agent-detail-label">Status</div>
-        <select class="field-input" style="font-size:.75rem;padding:4px 8px;margin-top:4px" onchange="updateIssueStatus('${i.id}',this.value)">
+        <select class="field-input" style="font-size:.75rem;padding:4px 8px;margin-top:4px" data-issue-id="${esc(i.id)}" onchange="updateIssueStatus(this.dataset.issueId,this.value)">
           <option value="open" ${i.status==='open'?'selected':''}>Open</option>
           <option value="in-progress" ${i.status==='in-progress'?'selected':''}>In Progress</option>
           <option value="blocked" ${i.status==='blocked'?'selected':''}>Blocked</option>
@@ -55,10 +55,10 @@ export async function showIssueDetail(id) {
       ` : ''}
       <div style="margin-top:12px;display:flex;gap:6px">
         <input id="issue-comment-input" class="field-input" style="flex:1;font-size:.75rem;padding:6px 10px" placeholder="Add a comment...">
-        <button class="action-btn primary" style="font-size:.7rem" onclick="addIssueComment('${i.id}')">Comment</button>
+        <button class="action-btn primary" style="font-size:.7rem" data-issue-id="${esc(i.id)}" onclick="addIssueComment(this.dataset.issueId)">Comment</button>
       </div>
       <div style="margin-top:12px">
-        <button class="action-btn danger" style="font-size:.7rem" onclick="deleteIssue('${i.id}')">Delete Issue</button>
+        <button class="action-btn danger" style="font-size:.7rem" data-issue-id="${esc(i.id)}" onclick="deleteIssue(this.dataset.issueId)">Delete Issue</button>
       </div>
     `;
   } catch { if (detail) detail.innerHTML = '<p style="color:var(--muted)">Failed to load issue</p>'; }

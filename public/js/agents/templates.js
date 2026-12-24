@@ -22,7 +22,7 @@ export async function loadAgentTemplates() {
       return;
     }
     const chip = (t) => `
-      <button type="button" class="hub-role" onclick="showTemplateDetail('${esc(t.id)}')" title="${esc(t.description || '')}">
+      <button type="button" class="hub-role" data-role-id="${esc(t.id)}" onclick="showTemplateDetail(this.dataset.roleId)" title="${esc(t.description || '')}">
         <span class="hub-role-icon">${t.icon ? esc(t.icon) : '&#129302;'}</span>
         <span class="hub-role-name">${esc(t.name)}</span>
       </button>`;
@@ -48,9 +48,9 @@ export function showTemplateForm(existing) {
     <div class="field"><label class="field-label">System Prompt</label><textarea class="field-input" id="tpl-prompt" rows="6" style="resize:vertical" placeholder="You are a...">${esc(t.systemPrompt)}</textarea></div>
     <div class="field"><label class="field-label">Allowed Tools (comma-separated, leave empty for all)</label><input class="field-input" id="tpl-tools" value="${esc((t.allowedTools || []).join(', '))}" placeholder="read, write, bash, web_fetch"></div>
     <div style="display:flex;gap:8px;margin-top:16px">
-      <button class="action-btn primary" onclick="saveTemplate('${esc(t.id)}')">${isEdit ? 'Update' : 'Create'}</button>
+      <button class="action-btn primary" data-role-id="${esc(t.id)}" onclick="saveTemplate(this.dataset.roleId)">${isEdit ? 'Update' : 'Create'}</button>
       <button class="action-btn secondary" onclick="cancelTemplateForm()">Cancel</button>
-      ${isEdit && !t.builtIn ? `<button class="action-btn danger" onclick="deleteTemplate('${esc(t.id)}')">Delete</button>` : ''}
+      ${isEdit && !t.builtIn ? `<button class="action-btn danger" data-role-id="${esc(t.id)}" onclick="deleteTemplate(this.dataset.roleId)">Delete</button>` : ''}
     </div>
   `;
 }

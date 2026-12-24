@@ -4,8 +4,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { disposeLanguageIntel } from "../language-intel/index.js";
-import { structuralSearchTool, runWordFallback, type ExecFileLike } from "./structural-search-tool.js";
-import { ripgrepBin } from "./grep-tool.js";
+import { structuralSearchTool, runWordFallback } from "./structural-search-tool.js";
+import { ripgrepBin, type ExecFileLike } from "./grep-tool.js";
 
 // Fixture mirrors language-intel's: `greetUser` declared in a.ts, used in
 // b.ts, and ALSO present in a comment and a string literal — the exact shape

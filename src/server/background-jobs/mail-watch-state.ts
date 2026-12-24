@@ -25,7 +25,7 @@ export interface DigestEntry {
 
 /** A mail waiting on an answer (mail-followups.ts): one the user owes, or one
  *  they sent and are owed. Keyed by Message-ID. */
-export interface FollowUp {
+export interface MailFollowUp {
   account: string;
   /** Who it is from (owed) or what it was about (awaiting). */
   from?: string;
@@ -41,9 +41,9 @@ export interface MailWatchState {
   /** Where reading each account's Sent folder stopped. */
   sentAccounts: Record<string, MailCheckpoint>;
   /** Important mail from people the user has not answered yet. */
-  owed: Record<string, FollowUp>;
+  owed: Record<string, MailFollowUp>;
   /** Mail the user sent that asks for an answer not yet received. */
-  awaiting: Record<string, FollowUp>;
+  awaiting: Record<string, MailFollowUp>;
   /** Sender address → whether the user has sent mail to it, and when that
    *  was last checked (epoch ms). */
   known: Record<string, { known: boolean; checkedAt: number }>;

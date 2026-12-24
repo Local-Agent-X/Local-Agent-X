@@ -22,7 +22,7 @@ import { announceClash } from "../../calendar/notice.js";
 import { inboxFollowUp } from "../../inbox/producers.js";
 import type { EmailSummary, ImapSession } from "../../tools/email-imap.js";
 import { readNewMail } from "./mail-watch-mail.js";
-import type { FollowUp, MailWatchState } from "./mail-watch-state.js";
+import type { MailFollowUp, MailWatchState } from "./mail-watch-state.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 export const OWED_AFTER_MS = 2 * DAY;
@@ -124,7 +124,7 @@ const replied = async (session: ImapSession, folder: string, messageId: string) 
  *  unanswered, and forget the answered and the stale. */
 export async function checkFollowUps(session: ImapSession, state: MailWatchState, accountId: string, sentFolder: string | null, now: Date): Promise<number> {
   let told = 0;
-  const due = (f: FollowUp, after: number) => f.account === accountId && !f.toldAt && now.getTime() - f.since >= after;
+  const due = (f: MailFollowUp, after: number) => f.account === accountId && !f.toldAt && now.getTime() - f.since >= after;
   for (const [id, f] of Object.entries(state.owed)) {
     if (now.getTime() - f.since > FORGET_AFTER_MS) { delete state.owed[id]; continue; }
     if (!due(f, OWED_AFTER_MS) || !sentFolder) continue;

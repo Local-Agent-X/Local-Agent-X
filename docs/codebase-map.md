@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2665 non-test source files · 23 oversized · 342 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2666 non-test source files · 22 oversized · 343 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -48,11 +48,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/classifiers/` | 31 | 19 | L |  |
 | `src/context/` | 31 | 12 | M |  |
 | `src/desktop-contract/` | 28 | 13 | M |  |
-| `src/server/` *(entrypoint)* | 28 | 90 | XL | 2 |
+| `src/server/` *(entrypoint)* | 28 | 91 | XL | 1 |
 | `src/app-runtime/` | 27 | 14 | L |  |
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
-| `src/cron/` | 23 | 16 | L |  |
+| `src/cron/` | 24 | 16 | L |  |
 | `src/integrations/` | 23 | 33 | L |  |
 | `src/voice/` | 23 | 86 | XL | 1 |
 | `src/persistence/` | 22 | 3 | M |  |
@@ -287,7 +287,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/security/layer/file-access.ts#evaluateFileAccess`
 - `src/security/layer/kernel-class-policy.ts#evaluateByKernelClass`
 - `src/self-edit/sandbox.ts#runSelfEditInSandbox`
-- `src/server/background-jobs/cron-runner.ts#cronService.onExecute:callback`
 - `src/server/index.ts#startServer`
 - `src/tool-execution/pre-dispatch.ts#assertToolCallAllowed`
 - `src/tool-execution/require-approval.ts#requireApprovalPhase`
@@ -440,6 +439,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/workspace-files.ts#handleWorkspaceFilesRoutes` — 90+ own code lines (cap 100)
 - `src/screen-stream/signaling-machine.ts#signalingReducer` — 90+ own code lines (cap 100)
 - `src/security/layer/network-policy.ts#evaluateWebFetch` — 90+ own code lines (cap 100)
+- `src/server/background-jobs/cron-runner.ts#cronService.onExecute:callback` — 90+ own code lines (cap 100)
 - `src/server/background-jobs/index.ts#startBackgroundJobs` — 90+ own code lines (cap 100)
 - `src/server/bootstrap-services.ts#bootstrapServices` — 90+ own code lines (cap 100)
 - `src/server/inbound-channel-runner.ts#runInboundChannelTurn` — 90+ own code lines (cap 100)

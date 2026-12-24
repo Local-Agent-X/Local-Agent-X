@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync, appendFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type AgentOptions } from "../../providers/types.js";
 import { runAgentViaCanonical } from "../../canonical-loop/index.js";
@@ -13,9 +13,9 @@ import type { ToolPolicy } from "../../tool-policy/index.js";
 import type { CronService } from "../../cron/cron-service.js";
 import { cronSessionId } from "../../cron/cron-session.js";
 import type { IntegrationRegistry } from "../../integrations/index.js";
-import { validateMissionOutputConfirmed } from "../../cron/output-validation.js";
 import { createLogger } from "../../logger.js";
 import { CRON_SYSTEM_PROMPT } from "./prompts.js";
+import { fileMissionReport } from "./mission-report.js";
 import { deniedInContext } from "../../tool-registry.js";
 import { stripCronPreamble, stripSaveInstructions } from "./prompt-cleaning.js";
 import { setSessionProfile, clearSessionProfile } from "../../autonomy/profile-store.js";
@@ -115,6 +115,35 @@ const POST_SUB_AGENT_BUFFER_MS = 60_000;
 // Floor on how long we'll wait, even when budget is tight.
 const SUB_AGENT_WAIT_MIN_MS = 30_000;
 const SUB_AGENT_WAIT_HARD_CAP_MS = Number(process.env.LAX_SUB_AGENT_WAIT_MS) || 0;
+
+/** Wait for the sub-agents a run spawned and add what they reported to its
+ *  output. A failed wait is logged and leaves the output as it was. */
+async function addSubAgentResults(output: string, jobId: string, sessionId: string, missionStartMs: number): Promise<string> {
+  try {
+    const { Handler } = await import("../../agency/handler.js");
+    const handler = Handler.getInstance();
+    const subWaitStart = Date.now();
+    // Budget-aware wait. Sub-agents have until the mission's overall
+    // budget runs out (minus the synthesis buffer), not an arbitrary
+    // 5min ceiling.
+    const elapsed = subWaitStart - missionStartMs;
+    // With no mission clock its sub-agents are waited for until they end.
+    const remaining = MISSION_HARD_TIMEOUT_MS > 0 ? MISSION_HARD_TIMEOUT_MS - elapsed - POST_SUB_AGENT_BUFFER_MS : Infinity;
+    let waitMs = Math.max(SUB_AGENT_WAIT_MIN_MS, remaining);
+    if (SUB_AGENT_WAIT_HARD_CAP_MS > 0) waitMs = Math.min(waitMs, SUB_AGENT_WAIT_HARD_CAP_MS);
+    logger.info(`[cron] Job ${jobId}: waiting up to ${(waitMs/1000).toFixed(0)}s for ${1}+ sub-agent(s) to finish (mission elapsed ${(elapsed/1000).toFixed(0)}s${MISSION_HARD_TIMEOUT_MS > 0 ? ` of ${(MISSION_HARD_TIMEOUT_MS/1000).toFixed(0)}s budget` : ", no clock"})`);
+    const subResults = await handler.waitForSessionAgents(sessionId, waitMs);
+    const subWaitMs = Date.now() - subWaitStart;
+    if (subResults.length > 0) {
+      const subOutput = subResults.join("\n\n---\n\n");
+      output = subOutput.length > output.length ? subOutput : output + "\n\n---\n\n" + subOutput;
+      logger.info(`[cron] Job ${jobId}: collected ${subResults.length} sub-agent result(s) in ${subWaitMs}ms`);
+    } else if (subWaitMs >= waitMs - 500) {
+      logger.warn(`[cron] Job ${jobId}: sub-agent wait timed out after ${subWaitMs}ms (budget exhausted) — any in-flight sub-agent output is dropped`);
+    }
+  } catch (e) { logger.warn(`[cron] Sub-agent wait error:`, (e as Error).message); }
+  return output;
+}
 
 export interface CronRunnerDeps {
   config: LAXConfig;
@@ -244,31 +273,7 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
       if (m.role !== "assistant" || !Array.isArray(m.content)) return false;
       return (m.content as Array<{ type?: string; name?: string }>).some(b => b?.type === "tool_use" && typeof b.name === "string" && spawnNameRe.test(b.name));
     });
-    if (hasSpawn) {
-      try {
-        const { Handler } = await import("../../agency/handler.js");
-        const handler = Handler.getInstance();
-        const subWaitStart = Date.now();
-        // Budget-aware wait. Sub-agents have until the mission's overall
-        // budget runs out (minus the synthesis buffer), not an arbitrary
-        // 5min ceiling.
-        const elapsed = subWaitStart - missionStartMs;
-        // With no mission clock its sub-agents are waited for until they end.
-        const remaining = MISSION_HARD_TIMEOUT_MS > 0 ? MISSION_HARD_TIMEOUT_MS - elapsed - POST_SUB_AGENT_BUFFER_MS : Infinity;
-        let waitMs = Math.max(SUB_AGENT_WAIT_MIN_MS, remaining);
-        if (SUB_AGENT_WAIT_HARD_CAP_MS > 0) waitMs = Math.min(waitMs, SUB_AGENT_WAIT_HARD_CAP_MS);
-        logger.info(`[cron] Job ${jobId}: waiting up to ${(waitMs/1000).toFixed(0)}s for ${1}+ sub-agent(s) to finish (mission elapsed ${(elapsed/1000).toFixed(0)}s${MISSION_HARD_TIMEOUT_MS > 0 ? ` of ${(MISSION_HARD_TIMEOUT_MS/1000).toFixed(0)}s budget` : ", no clock"})`);
-        const subResults = await handler.waitForSessionAgents(sessionId, waitMs);
-        const subWaitMs = Date.now() - subWaitStart;
-        if (subResults.length > 0) {
-          const subOutput = subResults.join("\n\n---\n\n");
-          output = subOutput.length > output.length ? subOutput : output + "\n\n---\n\n" + subOutput;
-          logger.info(`[cron] Job ${jobId}: collected ${subResults.length} sub-agent result(s) in ${subWaitMs}ms`);
-        } else if (subWaitMs >= waitMs - 500) {
-          logger.warn(`[cron] Job ${jobId}: sub-agent wait timed out after ${subWaitMs}ms (budget exhausted) — any in-flight sub-agent output is dropped`);
-        }
-      } catch (e) { logger.warn(`[cron] Sub-agent wait error:`, (e as Error).message); }
-    }
+    if (hasSpawn) output = await addSubAgentResults(output, jobId, sessionId, missionStartMs);
     if (!output) {
       logger.error(`[cron] Job ${jobId} produced no output (stopReason: ${result.stopReason})`);
       return {
@@ -278,68 +283,10 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
         provider: providerName, model: cronModel, sessionId,
       };
     }
-    const trimmed = output.trim();
-    const stopReason = result.stopReason || "unknown";
-    const ts = new Date().toISOString().replace(/[:.]/g, "-");
-    const jobDir = join(cronReportsDir, jobId);
-    if (!existsSync(jobDir)) mkdirSync(jobDir, { recursive: true });
-    const job = cronService.get(jobId);
-    const validation = await validateMissionOutputConfirmed(cleanedPrompt, trimmed, stopReason);
-    // Salvage rule (mirrors src/ops/worker-entry.ts classifyOpResult):
-    // judge by evidence — if the agent produced substantive content that
-    // passes refusal/topic/length/truncation checks, ship it to canonical
-    // even when the terminal stopReason is "error".
-    if (!validation.valid && !validation.contentValid) {
-      const reason = validation.reason!;
-      const failedDir = join(jobDir, "failed");
-      if (!existsSync(failedDir)) mkdirSync(failedDir, { recursive: true });
-      const failedPath = join(failedDir, `${ts}.md`);
-      const failedContent = `# FAILED — ${job?.name || jobId} — ${new Date().toLocaleString()}\n\nReason: ${reason}\nstopReason: ${stopReason}\n\n## Prompt\n\n\`\`\`\n${cleanedPrompt}\n\`\`\`\n\n## Raw agent output\n\n\`\`\`\n${trimmed}\n\`\`\`\n`;
-      writeFileSync(failedPath, failedContent, "utf-8");
-      try { appendFileSync(join(cronReportsDir, "_failures.log"), `${new Date().toISOString()}\t${job?.name || ""}\t${jobId}\tstop=${stopReason}\t${reason}\n`, "utf-8"); } catch {}
-      logger.error(`[cron] Job ${jobId} (${job?.name || "?"}) FAILED quality gate — ${reason}; postmortem at ${failedPath}; canonical report NOT written`);
-      return {
-        output: `FAILED: ${reason}`,
-        status: "failed",
-        errorMessage: reason,
-        provider: providerName, model: cronModel, sessionId,
-      };
-    }
-    const salvaged = !validation.valid && validation.contentValid;
-    const reportPath = join(jobDir, `${ts}.md`);
-    const salvageBanner = salvaged ? `\n\n> Note: terminal stopReason was \`${stopReason}\` — content checks passed, salvaged to canonical.\n` : "";
-    const reportContent = `# ${job?.name || jobId} — ${new Date().toLocaleDateString()}${salvageBanner}\n\n${output}`;
-    // Wrap the canonical report write so a disk error surfaces as a real
-    // run failure instead of being silently swallowed.
-    try {
-      writeFileSync(reportPath, reportContent, "utf-8");
-    } catch (e) {
-      const msg = `disk-write failed: ${(e as Error).message}`;
-      logger.error(`[cron] Job ${jobId} report save to ${reportPath} FAILED: ${msg}`);
-      return {
-        output: `ERROR: report write failed — ${msg}`,
-        status: "error",
-        errorMessage: msg,
-        provider: providerName, model: cronModel, sessionId,
-      };
-    }
-    // workspace/missions mirror write is best-effort — canonical report at
-    // reportPath above is the source of truth.
-    try {
-      writeFileSync(join(missionDir, "latest.md"), reportContent, "utf-8");
-    } catch (e) {
-      logger.warn(`[cron] Job ${jobId} workspace mirror write to ${missionDir} failed (canonical at ${reportPath} OK): ${(e as Error).message}`);
-    }
-    if (salvaged) {
-      try { appendFileSync(join(cronReportsDir, "_failures.log"), `${new Date().toISOString()}\t${job?.name || ""}\t${jobId}\tstop=${stopReason}\tSALVAGED ${trimmed.length} chars to canonical\n`, "utf-8"); } catch {}
-      logger.warn(`[cron] Job ${jobId} (${job?.name || "?"}) salvaged: stopReason=${stopReason} but ${trimmed.length} chars passed content checks — saved to ${reportPath}`);
-    } else {
-      logger.info(`[cron] Report saved: ${reportPath}`);
-    }
-    return {
-      output: output.slice(0, 500), reportPath,
-      status: "success",
-      provider: providerName, model: cronModel, sessionId,
-    };
+    return fileMissionReport({
+      cronService, cronReportsDir, missionDir, jobId, prompt: cleanedPrompt, output,
+      stopReason: result.stopReason || "unknown",
+      ranAs: { provider: providerName, model: cronModel, sessionId },
+    });
   });
 }

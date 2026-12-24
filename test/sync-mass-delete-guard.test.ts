@@ -1,9 +1,16 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { isAbsolute, join, relative } from "node:path";
+import { homedir, tmpdir } from "node:os";
 
+import { getRuntimeConfig, setRuntimeConfig, workspaceRoot } from "../src/config.js";
+import { getLaxDir } from "../src/lax-data-dir.js";
+import { settingsPath } from "../src/settings.js";
+import { AgentSync } from "../src/sync/index.js";
 import { ABORT_THRESHOLD, findUnauthorizedAppDeletions } from "../src/sync/mass-delete-guard.js";
+import type { LAXConfig } from "../src/types.js";
+import { removeTestRoot } from "./setup/leftover-temp-roots.js";
 
 // The mass-deletion circuit breaker in src/sync/mass-delete-guard.ts refuses to push when
 // workspace apps are being deleted without matching tombstones. Its
@@ -215,4 +222,127 @@ describe("mass-delete guard — edge cases", () => {
   it("empty porcelain yields no deletions", () => {
     expect(unauthorizedDeletes("", syncDir)).toEqual([]);
   });
+});
+
+// The cases above judge the rule. These run the push that has to obey it, on a
+// real sync repository whose origin is a bare one on disk: a stale or wiped
+// computer whose sync repo lost other computers' apps must not commit or send
+// those deletions.
+describe("AgentSync.push — obeys the mass-delete guard", () => {
+  const KEPT = "kept-app";
+  const lost = Array.from({ length: ABORT_THRESHOLD }, (_, i) => `other-computer-app-${i + 1}`);
+
+  let root = "";
+  let repo = "";
+  let origin = "";
+  let workspace = "";
+  let sync: AgentSync;
+  let savedConfig: LAXConfig | null = null;
+
+  const git = (cwd: string, ...args: string[]): string => {
+    expectInTemp(cwd);
+    return execFileSync("git", args, { cwd, encoding: "utf-8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }).trim();
+  };
+  const remoteHead = (): string => git(origin, "rev-parse", "main");
+  const remoteApps = (): string[] => git(origin, "ls-tree", "--name-only", "main:workspace/apps").split("\n").sort();
+  const loseFromSyncRepo = (names: string[]): void => {
+    for (const name of names) rmSync(join(repo, "workspace", "apps", name), { recursive: true });
+  };
+
+  function expectInTemp(path: string): void {
+    const real = existsSync(path) ? realpathSync.native(path) : path;
+    const rel = relative(realpathSync.native(tmpdir()), real);
+    expect(rel !== "" && !rel.startsWith("..") && !isAbsolute(rel), `${path} must be under the OS temp folder`).toBe(true);
+  }
+
+  beforeEach(() => {
+    // A push copies the user's data and sends it: before anything runs, every
+    // place it resolves is a throwaway one, and no git variable points the
+    // commands below at another repository.
+    for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) expect(process.env[name], name).toBeUndefined();
+    for (const path of [homedir(), getLaxDir(), settingsPath()]) expectInTemp(path);
+
+    root = mkdtempSync(join(tmpdir(), "sync-guard-push-"));
+    const dataDir = join(root, "data");
+    repo = join(dataDir, "sync-repo");
+    origin = join(root, "origin.git");
+    workspace = join(root, "app", "workspace");
+    for (const dir of [repo, origin, workspace]) mkdirSync(dir, { recursive: true });
+
+    savedConfig = getRuntimeConfig();
+    setRuntimeConfig({ ...savedConfig, workspace, localOnlyMode: false });
+    for (const path of [dataDir, repo, origin, workspaceRoot()]) expectInTemp(path);
+
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    git(repo, "init", "-q", "-b", "main");
+    for (const name of [...lost, KEPT]) {
+      mkdirSync(join(repo, "workspace", "apps", name), { recursive: true });
+      writeFileSync(join(repo, "workspace", "apps", name, "index.html"), `<h1>${name}</h1>\n`);
+    }
+    git(repo, "add", "-A");
+    git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "apps from another computer");
+    git(repo, "remote", "add", "origin", origin);
+    git(repo, "push", "-q", "origin", "main");
+    expectInTemp(git(repo, "rev-parse", "--absolute-git-dir"));
+    expect(git(repo, "remote", "get-url", "--push", "--all", "origin")).toBe(origin);
+
+    writeFileSync(join(dataDir, "sync-config.json"), JSON.stringify({ enabled: true, repoUrl: origin, syncWorkspace: true }));
+    // No token exists here, and init() refuses to sync without one. What it
+    // would set up (the repository and its origin) is what was made above.
+    sync = new AgentSync(dataDir, () => undefined);
+    vi.spyOn(sync, "init").mockResolvedValue(true);
+  }, 30_000);
+
+  afterEach(async () => {
+    if (savedConfig) setRuntimeConfig(savedConfig);
+    savedConfig = null;
+    if (root) await removeTestRoot(root);
+    root = "";
+  });
+
+  it("refuses to push apps lost with no tombstone: nothing is committed, nothing reaches the remote", async () => {
+    const head = git(repo, "rev-parse", "HEAD");
+    const sent = remoteHead();
+    loseFromSyncRepo(lost);
+
+    const result = await sync.push();
+
+    expect(result.success).toBe(false);
+    for (const name of lost) expect(result.message).toContain(name);
+    expect(git(repo, "rev-parse", "HEAD")).toBe(head);
+    expect(remoteHead()).toBe(sent);
+    expect(remoteApps()).toEqual([KEPT, ...lost].sort());
+  }, 60_000);
+
+  it("pushes the same deletions when each has a tombstone", async () => {
+    loseFromSyncRepo(lost);
+    mkdirSync(join(repo, ".tombstones"));
+    for (const name of lost) writeFileSync(join(repo, ".tombstones", `${name}.json`), JSON.stringify({ name }));
+
+    const result = await sync.push();
+
+    expect(result, result.message).toMatchObject({ success: true });
+    expect(remoteApps()).toEqual([KEPT]);
+    expect(remoteHead()).toBe(git(repo, "rev-parse", "HEAD"));
+  }, 60_000);
+
+  it("pushes one fewer unauthorized deletion than the threshold", async () => {
+    const [survivor, ...few] = lost;
+    loseFromSyncRepo(few);
+
+    const result = await sync.push();
+
+    expect(result, result.message).toMatchObject({ success: true });
+    expect(remoteApps()).toEqual([KEPT, survivor].sort());
+  }, 60_000);
+
+  it("pushes a new app when nothing is deleted", async () => {
+    mkdirSync(join(workspace, "apps", "new-here"), { recursive: true });
+    writeFileSync(join(workspace, "apps", "new-here", "index.html"), "<p>made on this computer</p>\n");
+
+    const result = await sync.push();
+
+    expect(result, result.message).toMatchObject({ success: true });
+    expect(remoteApps()).toEqual([KEPT, "new-here", ...lost].sort());
+  }, 60_000);
 });

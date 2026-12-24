@@ -193,3 +193,46 @@ describe("agent_spawn by kind", () => {
     expect(res.content).toMatch(/Role: research/);
   });
 });
+
+// A worker sees only what it is started with, so a field agent_spawn takes and
+// does not pass on is lost with no error: read here off the started run's task.
+describe("what agent_spawn tells the worker", () => {
+  const GOAL = "Compare the three booking vendors";
+  const DONE_WHEN = "every vendor has a price with a source";
+  const RULED_OUT = ["quoting reseller prices", "the archived price list (already tried, it is stale)"];
+  const REPORT = "a table of vendors, prices and links";
+  const FIELD_WORDS = [DONE_WHEN, ...RULED_OUT, REPORT];
+
+  async function taskReceived(args: Record<string, unknown>): Promise<string> {
+    const received: AgentRunDriverRequest[] = [];
+    registerAgentRunDriver(async (req) => { received.push(req); return { result: "", success: true }; });
+    const res = await spawn({ task: GOAL, ...args });
+    expect(res.isError, res.content).toBeFalsy();
+    expect(received).toHaveLength(1);
+    return received[0].task;
+  }
+
+  const workers: Array<[string, Record<string, unknown>]> = [
+    ...WORKER_KINDS.map((kind): [string, Record<string, unknown>] => [`a ${kind} worker`, { kind, ...(kind === "code" ? { work_dir: "C:/proj" } : {}) }]),
+    ["an agent the user named", { agent: "researcher" }],
+  ];
+
+  it.each(workers)("%s gets the goal, what done looks like, what is ruled out and what to report", async (_who, target) => {
+    const task = await taskReceived({ ...target, done_when: DONE_WHEN, ruled_out: RULED_OUT, report: REPORT });
+    for (const words of [GOAL, ...FIELD_WORDS]) expect(task).toContain(words);
+  });
+
+  it("a worker given only a goal gets the goal and nothing around it", async () => {
+    expect(await taskReceived({ kind: "research" })).toBe(GOAL);
+  });
+
+  it.each([
+    ["done_when", DONE_WHEN, [DONE_WHEN]],
+    ["ruled_out", RULED_OUT, RULED_OUT],
+    ["report", REPORT, [REPORT]],
+  ])("%s given alone is the only one added", async (field, value, words) => {
+    const task = await taskReceived({ kind: "research", [field]: value });
+    expect(task).toContain(GOAL);
+    expect(FIELD_WORDS.filter((w) => task.includes(w))).toEqual(words);
+  });
+});

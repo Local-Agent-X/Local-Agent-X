@@ -43,6 +43,17 @@ describe("the user's order of their agents", () => {
     expect(names()).toEqual(["Mya", "Donna"]);
   });
 
+  it("gives each agent it moves a new version", () => {
+    const mya = make("Mya");
+    const donna = make("Donna");
+    const versions = () => new Map(personal.listPersonalAgents().map((a) => [a.id, a.version]));
+    const before = versions();
+    reorderPersonalAgents([mya, donna]);
+    const after = versions();
+    expect(after.get(mya)).not.toBe(before.get(mya));
+    expect(after.get(donna)).not.toBe(before.get(donna));
+  });
+
   it("is saved through POST /api/personal-agents/order, by the user only, and tells the tabs", async () => {
     const mya = make("Mya");
     const donna = make("Donna");

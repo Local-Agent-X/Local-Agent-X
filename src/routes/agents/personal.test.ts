@@ -23,7 +23,7 @@ const { PERSONAL_AGENTS_CHANGED_FRAME } = await import("../../agents/personal-ag
 const { handleAgentRoutes } = await import("./handlers.js");
 
 type Args = Parameters<typeof handlePersonalAgentRoutes>;
-interface AgentBody { id: string; name: string; chatId: string | null; jobs: Array<{ id: string; name: string; purpose: string }> }
+interface AgentBody { id: string; name: string; version: string; chatId: string | null; jobs: Array<{ id: string; name: string; purpose: string }> }
 
 const store = AgentTemplateStore.getInstance();
 const cron = new CronService(mkdtempSync(join(tmpdir(), "lax-personal-agent-routes-cron-")));
@@ -206,6 +206,96 @@ describe("GET, PATCH and DELETE", () => {
     const viaRouter = await call("GET", "/api/personal-agents", undefined, "operator", handleAgentRoutes);
     expect(viaRouter.handled).toBe(true);
     expect((await call("GET", "/api/personal-agents-other", undefined, "operator")).handled).toBe(false);
+  });
+});
+
+// The phone resends whole blocks: a change built on an old read would undo what
+// was saved since, so it names the version it read and a stale one is refused.
+describe("a change that names the version it was built on", () => {
+  const read = async (id: string) => (await call("GET", `/api/personal-agents/${id}`, undefined, "operator")).body.agent!;
+  const patch = (id: string, body: Record<string, unknown>) => call("PATCH", `/api/personal-agents/${id}`, body, "operator");
+  const make = async (name = "Steve") => (await call("POST", "/api/personal-agents", { name, job: "Manage my email." }, "operator")).body.agent!;
+  const mail = { name: "Email", purpose: "Manage my email.", schedule: "0 8 * * *" };
+
+  it("a new agent has a version, and the read, the list and the answer to a change agree on it", async () => {
+    const made = await make();
+    expect(made.version).toMatch(/^\d+$/);
+    expect((await read(made.id)).version).toBe(made.version);
+    const changed = await patch(made.id, { name: "Steven" });
+    expect((await read(made.id)).version).toBe(changed.body.agent!.version);
+    expect((await call("GET", "/api/personal-agents", undefined, "operator")).body.agents![0].version).toBe(changed.body.agent!.version);
+  });
+
+  it("applies on the current version, answers the new one, and stores no baseVersion", async () => {
+    const { id, version } = await make();
+    const ok = await patch(id, { name: "Steven", baseVersion: version });
+    expect(ok.status).toBe(200);
+    expect(ok.body.agent!.name).toBe("Steven");
+    expect(ok.body.agent!.version).not.toBe(version);
+    expect(JSON.stringify(store.get(id))).not.toContain("baseVersion");
+    expect((await patch(id, { name: "Stevie", baseVersion: ok.body.agent!.version })).status).toBe(200);
+  });
+
+  it("refuses a stale one with the agent as it is, and changes neither the agent nor its missions, and tells no one", async () => {
+    const { id, version } = await make();
+    // The change that timed out on the phone, landing late.
+    expect((await patch(id, { jobs: [mail], baseVersion: version })).status).toBe(200);
+    const stored = structuredClone(store.get(id));
+    const missions = structuredClone(agentJobMissions(cron, id));
+    expect(missions).toHaveLength(1);
+    broadcastAll.mockClear();
+    const stale = await patch(id, { name: "Hal", jobs: [{ ...mail, schedule: "0 9 * * *" }, { name: "Travel", purpose: "Book trips." }], baseVersion: version });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toMatch(/changed since/);
+    const { working: _working, ...current } = await read(id) as AgentBody & { working: boolean };
+    expect(stale.body.agent).toEqual(current);
+    expect(store.get(id)).toEqual(stored);
+    expect(agentJobMissions(cron, id)).toEqual(missions);
+    expect(broadcastAll).not.toHaveBeenCalled();
+    // Built again on what the refusal carried, it goes through.
+    expect((await patch(id, { name: "Hal", baseVersion: stale.body.agent!.version })).status).toBe(200);
+  });
+
+  it("two changes in one millisecond do not share a version", async () => {
+    const { id, version } = await make();
+    const now = vi.spyOn(Date, "now").mockReturnValue(Number(version));
+    try {
+      const first = (await patch(id, { name: "Steven", baseVersion: version })).body.agent!.version;
+      expect(first).not.toBe(version);
+      expect((await patch(id, { name: "Hal", baseVersion: version })).status).toBe(409);
+      const second = (await patch(id, { name: "Stevie", baseVersion: first })).body.agent!.version;
+      expect(new Set([version, first, second]).size).toBe(3);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("without one it applies as before, whatever was saved in between", async () => {
+    const { id } = await make();
+    await patch(id, { name: "Steven" });
+    const ok = await patch(id, { jobs: [mail] });
+    expect(ok.status).toBe(200);
+    expect(ok.body.agent!.jobs.map((j) => j.name)).toEqual(["Email"]);
+  });
+
+  it("a name taken is a 409 with no agent, and a version that is not one is a 400 that changes nothing", async () => {
+    const { id, version } = await make();
+    await make("Dotty");
+    const taken = await patch(id, { name: "Dotty", baseVersion: version });
+    expect(taken.status).toBe(409);
+    expect("agent" in taken.body).toBe(false);
+    for (const baseVersion of [Number(version), "", null]) {
+      expect((await patch(id, { name: "Hal", baseVersion })).status, String(baseVersion)).toBe(400);
+    }
+    expect((await read(id)).version).toBe(version);
+    expect((await patch("tpl-nope", { name: "Hal", baseVersion: version })).status).toBe(404);
+  });
+
+  it("a change through the generic template route makes the version read before it stale", async () => {
+    const { id, version } = await make();
+    expect((await call("PUT", `/api/agents/templates/${id}`, { systemPrompt: "Be brief.", updatedAt: Number(version) }, "operator", handleAgentRoutes)).status).toBe(200);
+    expect(store.get(id)!.systemPrompt).toBe("Be brief.");
+    expect((await patch(id, { name: "Hal", baseVersion: version })).status).toBe(409);
   });
 });
 

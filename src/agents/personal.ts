@@ -76,6 +76,10 @@ export interface PersonalAgentView {
    *  kit and the capabilities the user gave it. Connectors, its browser and
    *  its helpers add theirs on top. */
   tools: string[];
+  /** Which state of the record this is: different after every change to it. A
+   *  change sent back with it as `baseVersion` is refused once it is stale
+   *  (personal-agent-save.ts). */
+  version: string;
 }
 
 export class PersonalAgentError extends Error {
@@ -114,6 +118,7 @@ function viewOf(template: PersonalAgentTemplate): PersonalAgentView {
     ...(template.personal.inCommand === true ? { inCommand: true as const } : {}),
     helpers: template.personal.helpers ?? [],
     tools: template.allowedTools,
+    version: String(template.updatedAt),
   };
 }
 
@@ -258,10 +263,12 @@ export function createPersonalAgent(
 /** Change what the user may change: who the agent is, its jobs, its tools
  *  (only those personal-capabilities.ts allows), and which connectors are
  *  switched on for it. The caller is the user: routes/agents/personal.ts
- *  refuses an agent, and agent_change applies only what the user approved. */
+ *  refuses an agent, and agent_change applies only what the user approved.
+ *  `baseVersion` is checked before this, in personal-agent-save.ts, and is
+ *  never part of the record. */
 export function updatePersonalAgent(
   id: string,
-  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; tools?: unknown; connectors?: unknown; connectorTools?: unknown; helpers?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown; trustedSites?: unknown; notesAskFirst?: unknown; inCommand?: unknown; voice?: unknown },
+  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; tools?: unknown; connectors?: unknown; connectorTools?: unknown; helpers?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown; trustedSites?: unknown; notesAskFirst?: unknown; inCommand?: unknown; voice?: unknown; baseVersion?: unknown },
   store = AgentTemplateStore.getInstance(),
 ): PersonalAgentView {
   const current = store.get(id);

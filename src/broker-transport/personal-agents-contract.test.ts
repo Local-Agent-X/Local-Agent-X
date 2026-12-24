@@ -40,7 +40,7 @@ describe("personal agents contract with the phone", () => {
       id: "tpl-1", name: "Steve", icon: "S", description: "Email", instructions: "Be brief.", chatId: "chat-1", working: true,
       jobs: [{ id: "job-1", name: "Email", purpose: "Mail.", schedule: "every day at 08:00", paused: true, triggers: [{ id: "t1", kind: "webhook" }], freed: { actions: ["publish"] } }],
       connectors: ["integration:email"], connectorTools: { "integration:email": ["email_read"] }, freed: { actions: ["external-comms"], delete: true },
-      browser: "shared", blockedSites: ["a.example"], trustedSites: ["b.example"], helpers: [], tools: ["memory_search"],
+      browser: "shared", blockedSites: ["a.example"], trustedSites: ["b.example"], helpers: [], tools: ["memory_search"], version: "1766570000000",
     };
     expect(parsePersonalAgent(JSON.parse(JSON.stringify(row)))).toEqual(row);
   });

@@ -28,7 +28,9 @@ export const INBOX_DRAFT_PATH = "/api/inbox/draft";
 export const INBOX_EDIT_PATH = "/api/inbox/edit";
 
 const seg = (s: string): string => encodeURIComponent(s);
-/** One agent: GET → { agent }, PATCH a PersonalAgentPatch → { agent }. */
+/** One agent: GET → { agent }, PATCH a PersonalAgentPatch → { agent }. A PATCH whose
+ *  `baseVersion` is not the agent's version now changes nothing: 409 { error, agent }, with
+ *  the agent as it is. A 409 without `agent` is a refusal of the change itself (a name taken). */
 export const personalAgentPath = (id: string): string => `${PERSONAL_AGENTS_PATH}/${seg(id)}`;
 /** What it did, newest first (GET → { activity }). */
 export const personalAgentActivityPath = (id: string): string => `${personalAgentPath(id)}/activity`;
@@ -144,6 +146,9 @@ export interface PersonalAgent extends PersonalAgentSummary {
   helpers: PersonalAgentHelper[];
   /** The tools it holds of its own. */
   tools: string[];
+  /** Which state of the agent this is: opaque, different after every change to it. A desktop
+   *  from before it sends none. */
+  version?: string;
 }
 
 /** A change to an agent (PATCH). Every field is optional; a list replaces the
@@ -160,6 +165,9 @@ export interface PersonalAgentPatch {
   browser?: "own" | "shared";
   blockedSites?: string[];
   trustedSites?: string[];
+  /** The `version` of the read this change was built on: the desktop refuses the change when the
+   *  agent has changed since. Absent, or on a desktop from before it, the change always applies. */
+  baseVersion?: string;
 }
 
 /** A connector the desktop has: a switch in an agent's settings. */
@@ -326,6 +334,7 @@ export function parsePersonalAgent(raw: unknown): PersonalAgent | null {
   if (!r || !id || !name) return null;
   const icon = asString(r.icon);
   const avatar = asString(r.avatar);
+  const version = asString(r.version);
   return {
     id,
     name,
@@ -344,6 +353,7 @@ export function parsePersonalAgent(raw: unknown): PersonalAgent | null {
     trustedSites: strings(r.trustedSites),
     helpers: Array.isArray(r.helpers) ? r.helpers.map(parseHelper).filter((h): h is PersonalAgentHelper => h !== null) : [],
     tools: strings(r.tools),
+    ...(version ? { version } : {}),
   };
 }
 

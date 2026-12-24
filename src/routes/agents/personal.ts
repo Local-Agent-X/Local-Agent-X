@@ -9,7 +9,7 @@ import {
   PersonalAgentError, createPersonalAgent, deletePersonalAgent, listPersonalAgents,
 } from "../../agents/personal.js";
 import { personalAgentFromRole } from "../../agents/personal-convert.js";
-import { PERSONAL_AGENTS_CHANGED_FRAME, savePersonalAgentChange } from "../../agents/personal-agent-save.js";
+import { PERSONAL_AGENTS_CHANGED_FRAME, StalePersonalAgentError, savePersonalAgentChange } from "../../agents/personal-agent-save.js";
 import { agentBindings } from "../../session/agent-binding.js";
 import { ProjectRosterStore } from "../../project-rosters.js";
 import { connectedConnectors } from "../../integrations/connectors.js";
@@ -184,6 +184,8 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
     json(200, { agent });
     return true;
   } catch (e) {
+    // `agent` tells a stale change's 409 from a taken name's.
+    if (e instanceof StalePersonalAgentError) { json(e.status, { error: e.message, agent: e.agent }); return true; }
     if (e instanceof PersonalAgentError) { json(e.status, { error: e.message }); return true; }
     throw e;
   }

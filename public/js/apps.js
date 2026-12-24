@@ -8,6 +8,22 @@
 // reads them (apps-ide.js used to, and no longer needs to).
 let APPS_PROVIDERS = [];
 let APPS_MODELS = {};
+// The provider and model the server last said, or agreed, are saved.
+let _appsSavedModel = {};
+
+// Asks the server for a change. True only when the server made it; otherwise the
+// user has been told why, and the caller must draw nothing as if it had worked.
+async function requestAppsChange(failed, method, path, body) {
+  try {
+    const headers = { Authorization: `Bearer ${AUTH_TOKEN}` };
+    if (body) headers['Content-Type'] = 'application/json';
+    const r = await fetch(`${API}${path}`, { method, headers, body: body && JSON.stringify(body) });
+    if (r.ok) return true;
+    const data = await r.json().catch(() => ({}));
+    alert(failed + ': ' + (data.error || r.status));
+  } catch (e) { alert(failed + ': ' + e.message); }
+  return false;
+}
 
 async function init_apps() {
   initAppsModelSelector();
@@ -31,15 +47,27 @@ async function initAppsModelSelector() {
   // Populate providers
   provSel.innerHTML = APPS_PROVIDERS.map(p => `<option value="${p.value}">${p.label}</option>`).join('');
 
-  // Load current settings from server
+  await showSavedAppsModel();
+}
+
+// Show the provider and model the server has saved; when it cannot be asked,
+// the last ones known to be.
+async function showSavedAppsModel() {
+  const provSel = document.getElementById('apps-provider-select');
   try {
     const r = await apiFetch('/api/settings');
-    const s = await r.json();
-    if (s.provider) provSel.value = s.provider;
-    populateAppsModels(s.provider || provSel.value, s.model);
-  } catch {
-    populateAppsModels(provSel.value);
-  }
+    if (r.ok) _appsSavedModel = await r.json();
+  } catch { /* the last known ones stand */ }
+  const { provider, model } = _appsSavedModel;
+  if (provider) provSel.value = provider;
+  populateAppsModels(provider || provSel.value, model);
+}
+
+async function saveAppsModel(provider, model) {
+  const saved = await requestAppsChange('Could not change the model', 'POST', '/api/settings', { provider, model });
+  if (saved) _appsSavedModel = { provider, model };
+  else await showSavedAppsModel();
+  return saved;
 }
 
 function populateAppsModels(provider, currentModel) {
@@ -56,19 +84,19 @@ function populateAppsModels(provider, currentModel) {
   }
 }
 
-function onAppsProviderChange(provider) {
+async function onAppsProviderChange(provider) {
   populateAppsModels(provider);
   // Save to server
   const model = document.getElementById('apps-model-select')?.value || '';
-  apiPost('/api/settings', { provider, model }).catch(() => {});
+  if (!await saveAppsModel(provider, model)) return;
   // Sync settings page dropdowns if they exist
   const cfgProv = document.getElementById('cfg-provider');
   if (cfgProv) { cfgProv.value = provider; if (typeof onProviderChange === 'function') onProviderChange(provider); }
 }
 
-function onAppsModelChange(model) {
+async function onAppsModelChange(model) {
   const provider = document.getElementById('apps-provider-select')?.value;
-  apiPost('/api/settings', { provider, model }).catch(() => {});
+  if (!await saveAppsModel(provider, model)) return;
   // Sync settings page model if it exists
   const cfgModel = document.getElementById('cfg-model');
   if (cfgModel) cfgModel.value = model;
@@ -99,8 +127,8 @@ async function loadApps() {
       return;
     }
 
-    // Skip rebuild if nothing changed (id/version/status/updatedAt are enough)
-    const nextKey = apps.map(a => `${a.id}:${a.version || 0}:${a.status || 'active'}:${a.updatedAt || 0}:${a.hasBackend ? 1 : 0}`).join('|');
+    // Skip rebuild if nothing changed (what the card's controls depend on, and its version)
+    const nextKey = apps.map(a => `${a.id}:${a.version || 0}:${a.status || 'active'}:${a.updatedAt || 0}:${a.hasBackend ? 1 : 0}:${a.source || ''}`).join('|');
     if (nextKey === _appsRenderKey) { if (empty) empty.style.display = 'none'; return; }
     _appsRenderKey = nextKey;
 
@@ -114,6 +142,8 @@ async function loadApps() {
       const statusBadge = a.status !== 'active'
         ? `<span class="app-card-status app-card-status-${esc(a.status)}">${esc(a.status)}</span>`
         : '';
+      // The server can suspend only an app in its registry; `source` is where it found this one.
+      const canSuspend = !a.source || a.source === 'registry';
       const visibilityIcon = a.visibility === 'private' ? '&#128274;' : a.visibility === 'public' ? '&#127760;' : '&#128101;';
 
       return `
@@ -134,9 +164,9 @@ async function loadApps() {
           <button class="app-action-btn" onclick="const d=this.closest('.app-card').dataset;openApp(d.appUrl)" title="Open in new tab">Open</button>
           <button class="app-action-btn edit" onclick="const d=this.closest('.app-card').dataset;openAppCodeSession(d.appId,d.appName)" title="Edit in a code session">Edit</button>
           <button class="app-action-btn" onclick="const d=this.closest('.app-card').dataset;exportApp(d.appId,d.appName)" title="Export as standalone HTML">Export</button>
-          ${a.status === 'active'
+          ${canSuspend && a.status === 'active'
             ? `<button class="app-action-btn" onclick="const d=this.closest('.app-card').dataset;suspendApp(d.appId,d.appName)" title="Suspend app">Suspend</button>`
-            : a.status === 'suspended'
+            : canSuspend && a.status === 'suspended'
               ? `<button class="app-action-btn" onclick="const d=this.closest('.app-card').dataset;activateApp(d.appId)" title="Reactivate app">Activate</button>`
               : ''}
           ${a.hasBackend
@@ -203,35 +233,29 @@ function openApp(urlOrId) {
 
 async function deleteApp(id, name) {
   if (!confirm('Delete app "' + name + '"? This removes all state, events, and audit logs.')) return;
-  try {
-    const r = await fetch(`${API}/api/apps/${id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${AUTH_TOKEN}` }
-    });
-    if (!r.ok) { loadApps(); return; } // error → fall back to a full refresh
-    // Remove just this card instead of rebuilding the whole grid. The old
-    // loadApps() rebuilt grid.innerHTML and re-ran the stagger animation on
-    // every card, which read as a full page refresh on each delete.
-    const nameEl = document.querySelector('.app-card-name[data-id="' + CSS.escape(id) + '"]');
-    const card = nameEl ? nameEl.closest('.app-card') : null;
-    if (!card) { loadApps(); return; }
-    // Keep _appsRenderKey in sync with the post-delete server state so the 5s
-    // poll sees no diff and doesn't rebuild (+re-stagger) the grid right after.
-    _appsRenderKey = _appsRenderKey.split('|').filter(seg => !seg.startsWith(id + ':')).join('|');
-    card.style.transition = 'opacity .18s ease, transform .18s ease';
-    card.style.opacity = '0';
-    card.style.transform = 'scale(.96)';
-    setTimeout(() => {
-      const grid = card.parentElement;
-      card.remove();
-      if (grid && grid.querySelectorAll('.app-card').length === 0) {
-        const empty = document.getElementById('apps-empty');
-        if (empty) empty.style.display = '';
-        _appsRenderKey = '__empty__';
-      }
-      if (typeof applyAppsSearchFilter === 'function') applyAppsSearchFilter();
-    }, 180);
-  } catch { loadApps(); }
+  if (!await requestAppsChange('Delete failed', 'DELETE', `/api/apps/${id}`)) return;
+  // Remove just this card instead of rebuilding the whole grid. The old
+  // loadApps() rebuilt grid.innerHTML and re-ran the stagger animation on
+  // every card, which read as a full page refresh on each delete.
+  const nameEl = document.querySelector('.app-card-name[data-id="' + CSS.escape(id) + '"]');
+  const card = nameEl ? nameEl.closest('.app-card') : null;
+  if (!card) { loadApps(); return; }
+  // Keep _appsRenderKey in sync with the post-delete server state so the 5s
+  // poll sees no diff and doesn't rebuild (+re-stagger) the grid right after.
+  _appsRenderKey = _appsRenderKey.split('|').filter(seg => !seg.startsWith(id + ':')).join('|');
+  card.style.transition = 'opacity .18s ease, transform .18s ease';
+  card.style.opacity = '0';
+  card.style.transform = 'scale(.96)';
+  setTimeout(() => {
+    const grid = card.parentElement;
+    card.remove();
+    if (grid && grid.querySelectorAll('.app-card').length === 0) {
+      const empty = document.getElementById('apps-empty');
+      if (empty) empty.style.display = '';
+      _appsRenderKey = '__empty__';
+    }
+    if (typeof applyAppsSearchFilter === 'function') applyAppsSearchFilter();
+  }, 180);
 }
 
 // restartBackend(id, name, btn) lives in apps-ide.js (backend/dev-server logic),
@@ -257,17 +281,9 @@ function renameApp(el) {
   const commit = async () => {
     const newName = input.value.trim();
     if (!newName || newName === originalName) { cancel(); return; }
-    try {
-      const r = await fetch(`${API}/api/apps/${id}/rename`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AUTH_TOKEN}` },
-        body: JSON.stringify({ name: newName }),
-      });
-      const data = await r.json();
-      if (!r.ok) { alert('Rename failed: ' + (data.error || r.status)); cancel(); return; }
-      _appsRenderKey = ''; // force re-render
-      loadApps();
-    } catch (e) { alert('Rename error: ' + e.message); cancel(); }
+    if (!await requestAppsChange('Rename failed', 'POST', `/api/apps/${id}/rename`, { name: newName })) { cancel(); return; }
+    _appsRenderKey = ''; // force re-render
+    loadApps();
   };
   const cancel = () => {
     const span = document.createElement('span');
@@ -287,36 +303,16 @@ function renameApp(el) {
 
 async function suspendApp(id, name) {
   if (!confirm('Suspend app "' + name + '"? Agents will lose access until reactivated.')) return;
-  try {
-    await fetch(`${API}/api/apps/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AUTH_TOKEN}` },
-      body: JSON.stringify({ status: 'suspended' })
-    });
-    loadApps();
-  } catch {}
+  if (await requestAppsChange('Suspend failed', 'PATCH', `/api/apps/${id}`, { status: 'suspended' })) loadApps();
 }
 
 async function activateApp(id) {
-  try {
-    await fetch(`${API}/api/apps/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AUTH_TOKEN}` },
-      body: JSON.stringify({ status: 'active' })
-    });
-    loadApps();
-  } catch {}
+  if (await requestAppsChange('Activate failed', 'PATCH', `/api/apps/${id}`, { status: 'active' })) loadApps();
 }
 
 async function deleteCustomPage(name) {
   if (!confirm('Delete page "' + name + '"?')) return;
-  try {
-    await fetch(`${API}/api/custom-pages/${name}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${AUTH_TOKEN}` }
-    });
-    loadCustomPages();
-  } catch {}
+  if (await requestAppsChange('Delete failed', 'DELETE', `/api/custom-pages/${name}`)) loadCustomPages();
 }
 
 async function exportApp(id, name) {

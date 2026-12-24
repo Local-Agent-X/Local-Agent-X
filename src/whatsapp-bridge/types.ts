@@ -37,7 +37,7 @@ export interface WhatsAppBridgeConfig {
   }) => Promise<string | BridgeReply | null>;
 }
 
-export type ConnectionState = "disconnected" | "connecting" | "qr" | "connected";
+export type WhatsAppConnectionState = "disconnected" | "connecting" | "qr" | "connected";
 
 export interface QueuedMessage {
   from: string;

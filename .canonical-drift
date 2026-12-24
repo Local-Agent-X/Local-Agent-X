@@ -8,7 +8,6 @@ broadcastToSession src x2
 Claim src x2
 ClassifierResult src x2
 CLIENT_ID src x2
-ConnectionState src x2
 CONTINUE src x2
 createCronTools src x2
 DEFAULT_CONFIG src x2

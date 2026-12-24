@@ -1,6 +1,6 @@
 import type { ModuleSignal } from "./types.js";
 import { MAX_CONTEXT_SIGNALS } from "./types.js";
-import { resolveConflicts } from "./fusion.js";
+import { dropConflictingSignals } from "./fusion.js";
 import { logSignalTrace, toSignalRef } from "./signal-telemetry.js";
 import { createLogger } from "../logger.js";
 
@@ -29,7 +29,7 @@ export function mergeSignals(signals: ModuleSignal[], previousHashes: string[], 
   const fresh = deduped.filter(s => !prevSet.has(hashSignal(s)));
   const candidates = fresh.length > 0 ? fresh : deduped;
 
-  const resolved = resolveConflicts(candidates);
+  const resolved = dropConflictingSignals(candidates);
 
   const top = resolved.slice(0, MAX_CONTEXT_SIGNALS);
 

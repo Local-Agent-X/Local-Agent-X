@@ -4,6 +4,7 @@
 // runs spawned by another agent.
 
 import { esc, timeAgo, formatDuration } from './helpers.js';
+import { idSegment, UNUSABLE_ID } from './id-segment.js';
 import { openAgentPanel, closeAgentDetail } from './panel.js';
 
 const RUN_STATUSES = ['working', 'succeeded', 'failed', 'cancelled'];
@@ -18,7 +19,7 @@ export async function loadAgentHistory() {
   if (!list) return;
   const status = document.getElementById('agents-filter-status')?.value || '';
   try {
-    const r = await fetch(`${API}/api/agents/history?limit=100&status=${status}`, { headers: { Authorization: `Bearer ${AUTH_TOKEN}` } });
+    const r = await fetch(`${API}/api/agents/history?limit=100&status=${encodeURIComponent(status)}`, { headers: { Authorization: `Bearer ${AUTH_TOKEN}` } });
     const data = await r.json();
     const runs = data.runs || [];
     if (runs.length === 0) {
@@ -58,7 +59,9 @@ export async function showAgentDetail(id) {
   openAgentPanel();
   const detail = document.getElementById('agents-detail-view');
   try {
-    const r = await fetch(`${API}/api/agents/history/${id}`, { headers: { Authorization: `Bearer ${AUTH_TOKEN}` } });
+    const segment = idSegment(id);
+    if (!segment) throw new Error(UNUSABLE_ID);
+    const r = await fetch(`${API}/api/agents/history/${segment}`, { headers: { Authorization: `Bearer ${AUTH_TOKEN}` } });
     const run = await r.json();
     if (!detail) return;
     const statusColor = run.status === 'succeeded' ? 'var(--accent)' : run.status === 'failed' ? 'var(--danger)' : 'var(--warn)';
@@ -105,9 +108,11 @@ export async function showAgentDetail(id) {
 }
 
 export async function deleteAgentRun(id) {
+  const segment = idSegment(id);
+  if (!segment) { alert(UNUSABLE_ID); return; }
   if (!confirm('Delete this agent run?')) return;
   try {
-    await fetch(`${API}/api/agents/history/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${AUTH_TOKEN}` } });
+    await fetch(`${API}/api/agents/history/${segment}`, { method: 'DELETE', headers: { Authorization: `Bearer ${AUTH_TOKEN}` } });
     loadAgentHistory();
     closeAgentDetail();
   } catch {}

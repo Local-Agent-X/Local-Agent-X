@@ -7,6 +7,7 @@
 // from any of them. GET /api/agents/templates lists only these.
 
 import { esc } from './helpers.js';
+import { idSegment, UNUSABLE_ID } from './id-segment.js';
 import { openAgentForm, closeAgentDetail } from './panel.js';
 
 export async function loadAgentTemplates() {
@@ -56,6 +57,8 @@ export function showTemplateForm(existing) {
 }
 
 export async function saveTemplate(existingId) {
+  const segment = idSegment(existingId);
+  if (existingId && !segment) { alert(UNUSABLE_ID); return; }
   const name = document.getElementById('tpl-name')?.value.trim();
   const role = document.getElementById('tpl-role')?.value.trim();
   const desc = document.getElementById('tpl-desc')?.value.trim();
@@ -65,7 +68,7 @@ export async function saveTemplate(existingId) {
   if (!name || !role) { alert('Name and role are required'); return; }
   const body = { name, role, description: desc, systemPrompt: prompt, allowedTools: tools };
   try {
-    await fetch(existingId ? `${API}/api/agents/templates/${existingId}` : `${API}/api/agents/templates`, {
+    await fetch(existingId ? `${API}/api/agents/templates/${segment}` : `${API}/api/agents/templates`, {
       method: existingId ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AUTH_TOKEN}` },
       body: JSON.stringify(body)
     });
@@ -84,9 +87,11 @@ export async function showTemplateDetail(id) {
 }
 
 export async function deleteTemplate(id) {
+  const segment = idSegment(id);
+  if (!segment) { alert(UNUSABLE_ID); return; }
   if (!confirm('Delete this role?')) return;
   try {
-    await fetch(`${API}/api/agents/templates/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${AUTH_TOKEN}` } });
+    await fetch(`${API}/api/agents/templates/${segment}`, { method: 'DELETE', headers: { Authorization: `Bearer ${AUTH_TOKEN}` } });
     loadAgentTemplates();
     cancelTemplateForm();
   } catch {}

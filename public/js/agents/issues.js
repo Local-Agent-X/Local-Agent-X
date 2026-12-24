@@ -4,13 +4,16 @@
 // status or delete.
 
 import { esc, timeAgo } from './helpers.js';
+import { idSegment, UNUSABLE_ID } from './id-segment.js';
 import { openAgentPanel, closeAgentDetail } from './panel.js';
 
 export async function showIssueDetail(id) {
   openAgentPanel();
   const detail = document.getElementById('agents-detail-view');
   try {
-    const r = await fetch(`${API}/api/issues/${id}`, { headers: { Authorization: `Bearer ${AUTH_TOKEN}` } });
+    const segment = idSegment(id);
+    if (!segment) throw new Error(UNUSABLE_ID);
+    const r = await fetch(`${API}/api/issues/${segment}`, { headers: { Authorization: `Bearer ${AUTH_TOKEN}` } });
     const i = await r.json();
     if (!detail) return;
     const statusColor = { open: 'var(--accent)', 'in-progress': 'var(--warn)', blocked: 'var(--danger)', done: '#4caf50', cancelled: 'var(--muted)' }[i.status] || 'var(--muted)';
@@ -65,8 +68,10 @@ export async function showIssueDetail(id) {
 }
 
 export async function updateIssueStatus(id, status) {
+  const segment = idSegment(id);
+  if (!segment) { alert(UNUSABLE_ID); return; }
   try {
-    await fetch(`${API}/api/issues/${id}`, {
+    await fetch(`${API}/api/issues/${segment}`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AUTH_TOKEN}` },
       body: JSON.stringify({ status })
     });
@@ -77,8 +82,10 @@ export async function updateIssueStatus(id, status) {
 export async function addIssueComment(id) {
   const input = document.getElementById('issue-comment-input');
   if (!input || !input.value.trim()) return;
+  const segment = idSegment(id);
+  if (!segment) { alert(UNUSABLE_ID); return; }
   try {
-    await fetch(`${API}/api/issues/${id}/comments`, {
+    await fetch(`${API}/api/issues/${segment}/comments`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AUTH_TOKEN}` },
       body: JSON.stringify({ content: input.value.trim(), author: 'user' })
     });
@@ -88,9 +95,11 @@ export async function addIssueComment(id) {
 }
 
 export async function deleteIssue(id) {
+  const segment = idSegment(id);
+  if (!segment) { alert(UNUSABLE_ID); return; }
   if (!confirm('Delete this issue?')) return;
   try {
-    await fetch(`${API}/api/issues/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${AUTH_TOKEN}` } });
+    await fetch(`${API}/api/issues/${segment}`, { method: 'DELETE', headers: { Authorization: `Bearer ${AUTH_TOKEN}` } });
     closeAgentDetail();
   } catch {}
 }

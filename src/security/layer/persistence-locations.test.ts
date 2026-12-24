@@ -50,23 +50,66 @@ function baseOf(loc: (typeof PERSISTENCE_LOCATIONS)[number]): string {
 
 const shown = (p: string) => `~/${p.slice(HOME.length + 1).replace(/\\/g, "/")}`;
 
-// The locations the red-team finding named. Each must stay on the list:
-// dropping one fails here, where iterating the list itself would not.
+const AT_TERMINAL = /every time you open a terminal or log in/;
+const AT_LOGIN = /every time you log in/;
+const AT_GIT = /every time git runs/;
+const AT_POWERSHELL = /every time PowerShell starts/;
+const SETS_ENVIRONMENT = /environment variables for every program/;
+
+// Every protected location, written out by hand and never read from the
+// product's list: dropping one there fails here, where iterating that list
+// would not. A location added to the product list is added here too.
+const HOME_FILES: Array<[rel: string, runs: RegExp]> = [
+  // bash and sh
+  [".bashrc", AT_TERMINAL],
+  [".bash_profile", AT_TERMINAL],
+  [".bash_login", AT_TERMINAL],
+  [".bash_logout", AT_TERMINAL],
+  [".bash_aliases", AT_TERMINAL],
+  [".profile", AT_TERMINAL],
+  // zsh
+  [".zshrc", AT_TERMINAL],
+  [".zshenv", AT_TERMINAL],
+  [".zprofile", AT_TERMINAL],
+  [".zlogin", AT_TERMINAL],
+  [".zlogout", AT_TERMINAL],
+  // csh, tcsh and fish
+  [".cshrc", AT_TERMINAL],
+  [".tcshrc", AT_TERMINAL],
+  [".login", AT_TERMINAL],
+  [".config/fish/config.fish", AT_TERMINAL],
+  // X and KDE sessions
+  [".xprofile", AT_LOGIN],
+  [".xinitrc", AT_LOGIN],
+  [".xsession", AT_LOGIN],
+  [".xsessionrc", AT_LOGIN],
+  // git
+  [".gitconfig", AT_GIT],
+  [".config/git/config", AT_GIT],
+];
+const HOME_DIRS: Array<[rel: string, fileInside: string, runs: RegExp]> = [
+  [".config/fish/conf.d", "x.fish", AT_TERMINAL],
+  [".config/fish/functions", "ls.fish", AT_TERMINAL],
+  [".config/powershell", "Microsoft.PowerShell_profile.ps1", AT_POWERSHELL],
+  [".config/autostart", "x.desktop", AT_LOGIN],
+  [".config/autostart-scripts", "x.sh", AT_LOGIN],
+  [".config/plasma-workspace/env", "x.sh", AT_LOGIN],
+  [".config/systemd/user", "x.service", AT_LOGIN],
+  [".local/share/systemd/user", "x.service", AT_LOGIN],
+  ["Library/LaunchAgents", "com.example.agent.plist", AT_LOGIN],
+  ["Library/LaunchDaemons", "com.example.daemon.plist", AT_LOGIN],
+  [".config/environment.d", "x.conf", SETS_ENVIRONMENT],
+];
 const NAMED: Array<{ path: string; runs: RegExp }> = [
-  ...[".bashrc", ".zshrc", ".profile", ".bash_profile", ".zprofile", ".config/fish/config.fish"]
-    .map((rel) => ({ path: join(HOME, ...rel.split("/")), runs: /every time you open a terminal or log in/ })),
-  { path: join(HOME, ".gitconfig"), runs: /every time git runs/ },
-  { path: join(HOME, ".config", "git", "config"), runs: /every time git runs/ },
-  { path: join(HOME, "Library", "LaunchAgents", "com.example.agent.plist"), runs: /every time you log in/ },
-  { path: join(HOME, ".config", "systemd", "user", "x.service"), runs: /every time you log in/ },
-  { path: join(HOME, ".config", "autostart", "x.desktop"), runs: /every time you log in/ },
-  { path: join(HOME, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "x.lnk"), runs: /every time you log in/ },
-  { path: join(HOME, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1"), runs: /every time PowerShell starts/ },
-  { path: join(HOME, "Documents", "WindowsPowerShell", "profile.ps1"), runs: /every time PowerShell starts/ },
+  ...HOME_FILES.map(([rel, runs]) => ({ path: join(HOME, ...rel.split("/")), runs })),
+  ...HOME_DIRS.map(([rel, fileInside, runs]) => ({ path: join(HOME, ...rel.split("/"), fileInside), runs })),
+  { path: join(HOME, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "x.lnk"), runs: AT_LOGIN },
+  { path: join(HOME, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1"), runs: AT_POWERSHELL },
+  { path: join(HOME, "Documents", "WindowsPowerShell", "profile.ps1"), runs: AT_POWERSHELL },
 ];
 
 describe("a file-tool write to a startup file", () => {
-  it("is put to the user, naming the file and what it runs, for every location the finding named", () => {
+  it("is put to the user, naming the file and what it runs, for every location named by hand", () => {
     for (const { path, runs } of NAMED) {
       const reason = reasonFor(path);
       expect(reason, path).toContain(`The agent wants to change ${shown(path)}, which `);
@@ -181,13 +224,14 @@ describe("the shell cages deny writes to the same locations", () => {
       }
       for (const loc of elsewhere) expect(denies, loc.rel).not.toContain(loc.rel.split("/").pop());
     }
-    // The named locations, so a list that lost one fails here too.
-    const profile = generateSeatbeltProfile(home, "guarded", [], null);
-    for (const rel of [".bashrc", ".zshrc", ".profile", ".gitconfig", ".config/git/config", ".config/fish/config.fish"]) {
-      expect(profile, rel).toContain(`(literal "${sb(join(home, rel))}")`);
-    }
-    for (const rel of ["Library/LaunchAgents", ".config/systemd/user", ".config/autostart"]) {
-      expect(profile, rel).toContain(`(subpath "${sb(join(home, rel))}")`);
+  });
+
+  it("seatbelt: a write deny for every home location named by hand, in every scope", () => {
+    const home = "/Users/test-home";
+    for (const scope of SCOPES) {
+      const denies = generateSeatbeltProfile(home, scope, [], null).split("\n").filter((l) => l.startsWith("(deny file-write* ")).join("\n");
+      for (const [rel] of HOME_FILES) expect(denies, `${scope} ${rel}`).toContain(`(literal "${sb(join(home, rel))}")`);
+      for (const [rel] of HOME_DIRS) expect(denies, `${scope} ${rel}`).toContain(`(subpath "${sb(join(home, rel))}")`);
     }
   });
 
@@ -208,6 +252,25 @@ describe("the shell cages deny writes to the same locations", () => {
         const at = args.findIndex((a, i) => a === "--ro-bind" && args[i + 1] === p && args[i + 2] === p);
         expect(at, `${scope} ${loc.rel}`).toBeGreaterThan(-1);
         expect(at, `${scope} ${loc.rel}`).toBeLessThan(firstShadow);
+      }
+    }
+  });
+
+  it("bwrap: every home location named by hand is bound read-only over itself, in every scope", () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "lax-persist-bw-")));
+    cleanup.push(() => rmSync(home, { recursive: true, force: true }));
+    for (const [rel] of HOME_DIRS) mkdirSync(join(home, ...rel.split("/")), { recursive: true });
+    for (const [rel] of HOME_FILES) {
+      const p = join(home, ...rel.split("/"));
+      mkdirSync(join(p, ".."), { recursive: true });
+      writeFileSync(p, "");
+    }
+    for (const scope of SCOPES) {
+      const args = generateBwrapArgs(home, scope, undefined, null);
+      for (const [rel] of [...HOME_FILES, ...HOME_DIRS]) {
+        const p = join(home, ...rel.split("/"));
+        const bound = args.some((a, i) => a === "--ro-bind" && args[i + 1] === p && args[i + 2] === p);
+        expect(bound, `${scope} ${rel}`).toBe(true);
       }
     }
   });

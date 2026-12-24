@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { streamViaAPI } from "./stream-api.js";
 import { resolveVoiceModel } from "../server/voice-model.js";
@@ -998,5 +998,77 @@ describe("streamViaAPI — cache lifetime: an hour on the subscription", () => {
       const firstShort = ttls.indexOf("5m");
       if (firstShort >= 0) expect(ttls.slice(firstShort)).not.toContain("1h");
     }
+  });
+});
+
+describe("streamViaAPI — the connect timeout covers the wait for headers, never the reply", () => {
+  // The client gives the headers 60 s (its connectTimeout call; not exported).
+  // A reply here streams for 120 s, twice that. It sends something every 30 s,
+  // so no pause in it is anywhere near as long as the timeout.
+  const PAUSE_MS = 30_000;
+
+  const textDelta = (text: string) => ({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } });
+
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  /** A server that answers with headers at once and a body the test writes.
+   *  An aborted request errors the body, as fetch does, and hears no more. */
+  function stubStreamingFetch(): { send: (...events: Array<Record<string, unknown>>) => void; end: () => void } {
+    const encoder = new TextEncoder();
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    let aborted = false;
+    const stream = new ReadableStream<Uint8Array>({ start(c) { controller = c; } });
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      const signal = init.signal!;
+      signal.addEventListener("abort", () => { aborted = true; controller.error(signal.reason); }, { once: true });
+      return new Response(stream, { status: 200 });
+    }));
+    return {
+      send: (...events) => { if (!aborted) controller.enqueue(encoder.encode(sse(events))); },
+      end: () => { if (!aborted) controller.close(); },
+    };
+  }
+
+  it("delivers the whole of a reply that streams for longer than the timeout", async () => {
+    const server = stubStreamingFetch();
+    const reply = collect();
+    server.send(
+      { type: "message_start", message: { usage: { input_tokens: 5 } } },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      textDelta("first "),
+    );
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(PAUSE_MS);
+      server.send({ type: "ping" });
+    }
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    server.send(
+      textDelta("last"),
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 7 } },
+      { type: "message_stop" },
+    );
+    server.end();
+
+    const events = await reply;
+    expect(events.filter((e) => e.type === "error")).toEqual([]);
+    expect(events.flatMap((e) => (e.type === "text" ? [e.delta] : [])).join("")).toBe("first last");
+    expect(events.at(-1)).toMatchObject({ type: "done", stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 7 } });
+  });
+
+  it("gives up with the connect-timeout error when the headers never arrive", async () => {
+    vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      const signal = init.signal!;
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    })));
+    let settled = false;
+    const reply = collect().finally(() => { settled = true; });
+
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(settled).toBe(true);
+    expect(await reply).toEqual([expect.objectContaining({ type: "error", error: expect.stringContaining("Anthropic connect timeout (60s)") })]);
   });
 });

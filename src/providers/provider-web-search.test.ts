@@ -14,6 +14,8 @@ process.env.LAX_DATA_DIR = dataDir;
 const { PROVIDER_IDS } = await import("./provider-ids.js");
 const search = await import("./provider-web-search.js");
 const { claudeSearchPlan, CLAUDE_SEARCH_TOOL } = await import("../anthropic-client/server-side-search.js");
+const { streamViaAPI } = await import("../anthropic-client/stream-api.js");
+const { wrapDirectOAuthToken } = await import("../anthropic-client/oauth-direct.js");
 const { newSseState, sseEvents } = await import("../anthropic-client/stream-events.js");
 const { buildRequestBody, OPENAI_SEARCH_TOOL } = await import("../codex-client/request.js");
 const { createCodexStreamState, processCodexEvent } = await import("../codex-client/stream-parse.js");
@@ -85,6 +87,42 @@ describe("Claude", () => {
     expect(CLAUDE_SEARCH_TOOL).toMatchObject({ name: "web_search", type: "web_search_20250305" });
     webAccess("strict");
     expect(claudeSearchPlan(TOOLS)).toEqual({ tools: TOOLS, providerSearch: false });
+  });
+
+  it.each([
+    ["an API key", "sk-ant-api03-test"],
+    ["the subscription sign-in", wrapDirectOAuthToken("made-up")],
+  ])("API: the request sent on %s carries Claude's search, LAX's in strict web access, and neither when the turn offers none", async (_lane, token) => {
+    const reply = [
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } },
+      { type: "message_delta", usage: { output_tokens: 1 }, delta: { stop_reason: "end_turn" } },
+    ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
+    type SentTool = { name: string; type?: string; input_schema?: unknown };
+    const sentTools = async (tools: typeof TOOLS): Promise<SentTool[]> => {
+      const bodies: Array<{ tools: SentTool[] }> = [];
+      vi.stubGlobal("fetch", vi.fn(async (_url: string, init: { body: string }) => {
+        bodies.push(JSON.parse(init.body));
+        return new Response(reply, { status: 200 });
+      }));
+      const events = [];
+      for await (const e of streamViaAPI({ token, model: "claude-sonnet-4-6", messages: [{ role: "user", content: "hi" }], systemPrompt: "sys", tools })) events.push(e);
+      expect(events.at(-1)?.type).toBe("done");
+      expect(bodies).toHaveLength(1);
+      return bodies[0].tools;
+    };
+    const laxTool = (name: string) => expect.objectContaining({ name, input_schema: fn(name).parameters });
+
+    webAccess("permissive");
+    const open = await sentTools(TOOLS);
+    expect(open).toHaveLength(2);
+    expect(open).toContainEqual(laxTool("read_file"));
+    expect(open.filter((t) => t.name === "web_search")).toEqual([CLAUDE_SEARCH_TOOL]);
+    expect(await sentTools([fn("read_file")])).toEqual([laxTool("read_file")]);
+
+    webAccess("strict");
+    const strict = await sentTools(TOOLS);
+    expect(strict).toEqual([laxTool("web_search"), laxTool("read_file")]);
+    expect(strict.some((t) => t.type === CLAUDE_SEARCH_TOOL.type)).toBe(false);
   });
 
   it("API: Claude's search streams as the provider's search running, never as a tool call for LAX", () => {

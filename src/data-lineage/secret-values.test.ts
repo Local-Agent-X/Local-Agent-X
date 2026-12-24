@@ -9,6 +9,7 @@
 
 import { describe, it, expect, afterEach } from "vitest";
 import { maskSecretValues, maskHeldValues, withholdSecretValues, isSecretEndpointUrl, checkEgressTaint } from "./index.js";
+import { SECRET_SCAN_CAP } from "./paths.js";
 import { scanForSecrets, unregisterRedactedSecretValue, knownSecretValues } from "../security/secrets/index.js";
 import { egressGuardGate } from "../tool-execution/enforce-policy.js";
 import { makeCtx } from "../tool-execution/capability-class-gates.test-helper.js";
@@ -232,6 +233,25 @@ describe("a secrets store's records are judged by their own name and type, whate
     expect(r.values).toEqual([SECRET]);
   });
 
+  // Spelled out, not read from the product's list: dropping a type there must
+  // fail here. The last row is a casing no store is known to send.
+  it.each(["encrypted", "secret", "sensitive", "SecureString", "Encrypted"])(
+    "masks and reports a value whose record is declared %s under a name that says nothing",
+    (type) => {
+      const r = maskSecretValues(`{"envs":[{"type":"${type}","key":"DB_CONNECTION","value":"${SECRET}"}]}`);
+      expect(r.text).toBe(`{"envs":[{"type":"${type}","key":"DB_CONNECTION","value":"q8Zr****"}]}`);
+      expect(r.kinds).toEqual(["Credential Record"]);
+      expect(r.values).toEqual([SECRET]);
+    },
+  );
+
+  it("leaves the same record alone when its declared type is plain", () => {
+    const plain = `{"envs":[{"type":"plain","key":"DB_CONNECTION","value":"${SECRET}"}]}`;
+    const r = maskSecretValues(plain);
+    expect(r.text).toBe(plain);
+    expect(r.values).toEqual([]);
+  });
+
   it("leaves a record whose name and type say nothing about a credential", () => {
     const plain = `{"envs":[{"type":"plain","key":"NEXT_PUBLIC_SITE_NAME","value":"${SECRET}"},{"name":"release-notes","value":"${SECRET}"}]}`;
     expect(maskSecretValues(plain).masked).toBe(0);
@@ -260,6 +280,37 @@ describe("a lowercase or hex credential is masked by its name, a bare digest is 
   it("leaves a commit id and a content digest alone", () => {
     const text = "commit 3424062b65a5e072cf033eb02872c24db9340c3 (HEAD -> main)\nsha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     expect(maskSecretValues(text).masked).toBe(0);
+  });
+});
+
+// Only the first SECRET_SCAN_CAP characters are scanned; the rest must still
+// reach the caller, or a long response is cut short with nothing saying so.
+describe("a text longer than the scan cap comes back whole", () => {
+  const END = "\n<end of body>";
+  const endingAt = (length: number) => "x".repeat(length - END.length) + END;
+
+  it.each([
+    ["exactly at the cap", SECRET_SCAN_CAP],
+    ["one character over the cap", SECRET_SCAN_CAP + 1],
+    ["well past the cap", SECRET_SCAN_CAP * 2],
+  ])("returns every character of a text %s", (_label, length) => {
+    const text = endingAt(length);
+    const r = maskSecretValues(text);
+    expect(r.masked).toBe(0);
+    expect(r.text).toHaveLength(length);
+    expect(r.text.endsWith(END)).toBe(true);
+    expect(r.text === text).toBe(true);
+  });
+
+  it("masks a secret in the scanned part and returns the rest byte for byte", () => {
+    const filler = "x".repeat(SECRET_SCAN_CAP - `token: ${PAT}\n`.length);
+    const pastCap = `first line past the cap\n${"y".repeat(5_000)}${END}`;
+    const r = maskSecretValues(`token: ${PAT}\n${filler}${pastCap}`);
+    expect(r.masked).toBe(1);
+    expect(r.values).toEqual([PAT]);
+    expect(r.text.startsWith("token: ghp_****\nx")).toBe(true);
+    expect(r.text.slice(-pastCap.length)).toBe(pastCap);
+    expect(r.text === `token: ghp_****\n${filler}${pastCap}`).toBe(true);
   });
 });
 

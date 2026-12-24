@@ -4,16 +4,22 @@
 // branches sat idle until the user asked what was happening (2026-12-11).
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
-const { woken, noted } = vi.hoisted(() => ({
+const { woken, noted, told } = vi.hoisted(() => ({
   woken: [] as Array<{ sessionId: string; opId: string; status: string; askedByAgent?: boolean }>,
   noted: [] as Array<{ sessionId: string; opId: string }>,
+  /** What each ended run was called to the chat, woken now or noted for later. */
+  told: [] as Array<{ via: "wake" | "note"; sessionId: string; opId: string; status: string; task: string }>,
 }));
 vi.mock("../agents/run-trace.js", () => ({ appendTraceEvent: vi.fn() }));
 vi.mock("../ops/op-report-wake.js", () => ({
-  wakeChatForEndedOp: (sessionId: string, op: { opId: string; status: string; askedByAgent?: boolean }) => {
+  wakeChatForEndedOp: (sessionId: string, op: { opId: string; task: string; status: string; askedByAgent?: boolean }) => {
+    told.push({ via: "wake", sessionId, opId: op.opId, status: op.status, task: op.task });
     woken.push({ sessionId, opId: op.opId, status: op.status, ...(op.askedByAgent ? { askedByAgent: true } : {}) });
   },
-  noteEndedOp: (sessionId: string, op: { opId: string }) => { noted.push({ sessionId, opId: op.opId }); },
+  noteEndedOp: (sessionId: string, op: { opId: string; task: string; status: string }) => {
+    told.push({ via: "note", sessionId, opId: op.opId, status: op.status, task: op.task });
+    noted.push({ sessionId, opId: op.opId });
+  },
 }));
 vi.mock("./completion-queue.js", () => ({ enqueueCompletion: vi.fn() }));
 
@@ -24,7 +30,7 @@ import type { FieldAgent } from "./handler-types.js";
 const CHAT = "chat-team";
 const settle = () => new Promise((r) => setTimeout(r, 0)).then(() => new Promise((r) => setTimeout(r, 0)));
 
-beforeEach(() => { Handler.resetInstance(); woken.length = 0; noted.length = 0; });
+beforeEach(() => { Handler.resetInstance(); woken.length = 0; noted.length = 0; told.length = 0; });
 afterEach(() => Handler.resetInstance());
 
 describe("the chat that spawned workers hears when they are done", () => {
@@ -87,5 +93,54 @@ describe("the chat that spawned workers hears when they are done", () => {
     expect(chatHasOtherWorkersRunning([done, run("y", CHAT, "failed")], done)).toBe(false);
     expect(chatHasOtherWorkersRunning([done, run("y", CHAT, "working")], done)).toBe(true);
     expect(chatHasOtherWorkersRunning([done, run("y", CHAT, "waiting")], run("x", undefined, "succeeded"))).toBe(false);
+  });
+});
+
+// "Code worker finished" says nothing of which job, to a chat that has several.
+describe("the chat hears which job a finished worker was doing", () => {
+  const spawn = (task: string) =>
+    Handler.getInstance().attachExternalRun({ name: "Code worker", role: "coder", task, parentSessionId: CHAT }).agentId;
+  const finish = async (id: string, success = true) => {
+    Handler.getInstance().finalizeExternalRun(id, { result: success ? "done" : "it broke", success });
+    await settle();
+  };
+
+  it("names each of two same-named workers by its own job, one after the other", async () => {
+    const overlap = spawn("Fix the slot overlap in the calendar");
+    await finish(overlap);
+    const invoices = spawn("Export the invoices as CSV");
+    await finish(invoices);
+    expect(told).toEqual([
+      { via: "wake", sessionId: CHAT, opId: `agent-${overlap}`, status: "completed", task: expect.stringContaining("slot overlap") },
+      { via: "wake", sessionId: CHAT, opId: `agent-${invoices}`, status: "completed", task: expect.stringContaining("invoices as CSV") },
+    ]);
+  });
+
+  it("names a failed worker's job", async () => {
+    const id = spawn("Fix the slot overlap in the calendar");
+    await finish(id, false);
+    expect(told).toEqual([
+      { via: "wake", sessionId: CHAT, opId: `agent-${id}`, status: "failed", task: expect.stringContaining("slot overlap") },
+    ]);
+  });
+
+  it("names the jobs of workers that end while another still runs, finished or failed", async () => {
+    const overlap = spawn("Fix the slot overlap in the calendar");
+    const invoices = spawn("Export the invoices as CSV");
+    const login = spawn("Add a sign-out button");
+    await finish(overlap);
+    await finish(invoices, false);
+    await finish(login);
+    expect(told).toEqual([
+      { via: "note", sessionId: CHAT, opId: `agent-${overlap}`, status: "completed", task: expect.stringContaining("slot overlap") },
+      { via: "note", sessionId: CHAT, opId: `agent-${invoices}`, status: "failed", task: expect.stringContaining("invoices as CSV") },
+      { via: "wake", sessionId: CHAT, opId: `agent-${login}`, status: "completed", task: expect.stringContaining("sign-out button") },
+    ]);
+  });
+
+  it("falls back to the worker's name when it was given no task text", async () => {
+    const id = spawn("");
+    await finish(id);
+    expect(told).toEqual([{ via: "wake", sessionId: CHAT, opId: `agent-${id}`, status: "completed", task: "Code worker" }]);
   });
 });

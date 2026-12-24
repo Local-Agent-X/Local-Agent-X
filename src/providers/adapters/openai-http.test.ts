@@ -117,6 +117,86 @@ describe("a stream that ends before replying", () => {
   });
 });
 
+// Every OpenAI-compatible endpoint streams a step's tool calls in pieces, and
+// only a piece's `index` says which call it belongs to.
+describe("several tool calls streamed in one step", () => {
+  interface Piece { index: number; id?: string; function: { name?: string; arguments: string } }
+
+  const open = (index: number, id: string, name: string, args = ""): Piece => ({ index, id, function: { name, arguments: args } });
+  const more = (index: number, args: string): Piece => ({ index, function: { arguments: args } });
+
+  /** What the caller gets from a step whose pieces arrive grouped into these chunks. */
+  async function stepOf(chunksOfPieces: Piece[][]) {
+    createMock.mockResolvedValueOnce({
+      controller: { abort: vi.fn() },
+      async *[Symbol.asyncIterator]() {
+        for (const tool_calls of chunksOfPieces) yield { choices: [{ delta: { tool_calls } }] };
+        yield { choices: [{ delta: {}, finish_reason: "tool_calls" }] };
+      },
+    });
+    const chunks = await collect(baseReq());
+    return {
+      calls: chunks.flatMap((c) => (c.type === "tool_call" ? [{ id: c.id, name: c.name, args: JSON.parse(c.arguments) as unknown }] : [])),
+      writing: chunks.flatMap((c) => (c.type === "tool_input" ? [c.name] : [])),
+      last: chunks.at(-1),
+    };
+  }
+
+  const READ = { id: "call_a", name: "read", args: { path: "a.ts" } };
+  const GREP = { id: "call_b", name: "grep", args: { pattern: "todo" } };
+  const LIST = { id: "call_c", name: "list", args: { dir: "src" } };
+
+  it("two calls whose argument pieces interleave each keep their own id, name and arguments", async () => {
+    const step = await stepOf([
+      [open(0, "call_a", "read")],
+      [open(1, "call_b", "grep")],
+      [more(0, '{"path":')],
+      [more(1, '{"pattern":')],
+      [more(0, '"a.ts"}')],
+      [more(1, '"todo"}')],
+    ]);
+    expect(step.calls).toEqual([READ, GREP]);
+    expect(step.writing).toEqual(["read", "grep", "read", "grep"]);
+    expect(step.last).toMatchObject({ type: "done", stopReason: "tool_calls" });
+  });
+
+  it("three calls, with pieces of different calls in one chunk", async () => {
+    const step = await stepOf([
+      [open(0, "call_a", "read", '{"path":'), open(1, "call_b", "grep", '{"pattern":')],
+      [open(2, "call_c", "list", '{"dir":'), more(0, '"a.ts"}')],
+      [more(2, '"src"}'), more(1, '"todo"}')],
+    ]);
+    expect(step.calls).toEqual([READ, GREP, LIST]);
+  });
+
+  it("a second call that starts and finishes before the first has finished", async () => {
+    const step = await stepOf([
+      [open(0, "call_a", "read", '{"path":')],
+      [open(1, "call_b", "grep", '{"pattern":"todo"}')],
+      [more(0, '"a.ts"}')],
+    ]);
+    expect(step.calls).toEqual([READ, GREP]);
+  });
+
+  it("a server that sends each call whole in one chunk", async () => {
+    const step = await stepOf([
+      [open(0, "call_a", "read", '{"path":"a.ts"}')],
+      [open(1, "call_b", "grep", '{"pattern":"todo"}')],
+    ]);
+    expect(step.calls).toEqual([READ, GREP]);
+  });
+
+  it("indexes that start at 1 and skip a number yield only the calls the server sent", async () => {
+    const step = await stepOf([
+      [open(1, "call_a", "read")],
+      [open(3, "call_b", "grep")],
+      [more(1, '{"path":"a.ts"}')],
+      [more(3, '{"pattern":"todo"}')],
+    ]);
+    expect(step.calls).toEqual([READ, GREP]);
+  });
+});
+
 describe("buildParams response_format emission", () => {
   it("emits the OpenAI json_schema wire shape when req.responseFormat is set", async () => {
     createMock.mockResolvedValueOnce(fakeStream());

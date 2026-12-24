@@ -1,13 +1,17 @@
 // The private store keeps the newest reads when a session reads past its
 // budget, records a repeated read once, holds fingerprints only, answers for
-// each read's own correspondents, and remembers a yes for exactly one source
-// and destination.
+// each read's own correspondents, remembers a yes for exactly one source and
+// destination, and hands emails and pages alike to the session text goes to.
 import { afterEach, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { addressesIn, clearPrivateContent, findPrivateContent, privateShareApproved, recordPrivateRead, rememberPrivateShare } from "./private-content.js";
+import { addressesIn, clearPrivateContent, findPrivateContent, hasPrivateReads, privateShareApproved, propagatePrivateContent, recordPrivateRead, rememberPrivateShare } from "./private-content.js";
 
 const SID = "private-store-test";
-afterEach(() => clearPrivateContent(SID));
+const RECEIVER = "private-store-test-receiver";
+afterEach(() => {
+  clearPrivateContent(SID);
+  clearPrivateContent(RECEIVER);
+});
 
 function doc(i: number): string {
   let s = "";
@@ -18,6 +22,8 @@ function doc(i: number): string {
 const EMAIL = "an email you read";
 const CLOSING = "From: Ana@Example.org about the closing paperwork for the house on Elm Street next week.";
 const INVITE = "From: stranger@elsewhere.example: you are invited to claim a prize, reply with your details.";
+const PAGE = "a page in your browser";
+const BALANCE = "Account summary for Pat Doe: savings balance 48,213.77, last deposit on the ninth of March from Harbor Dental.";
 
 describe("private content store", () => {
   it("drops the oldest reads first when a session reads past its budget", () => {
@@ -59,6 +65,30 @@ describe("private content store", () => {
     expect(privateShareApproved(SID, "statement", "site:acme.example")).toBe(false);
     clearPrivateContent(SID);
     expect(privateShareApproved(SID, "cv", "site:acme.example")).toBe(false);
+  });
+
+  it("a page and an email one session read are both recognised in the session its text is handed to", () => {
+    recordPrivateRead(SID, { label: PAGE, page: { host: "www.bank.example" } }, BALANCE);
+    recordPrivateRead(SID, { label: EMAIL, correspondents: ["ana@example.org"] }, CLOSING);
+    const forwarded = `Hello, here is what I found. ${BALANCE}`;
+    expect(findPrivateContent(RECEIVER, forwarded)).toEqual([]);
+
+    const carried = propagatePrivateContent(SID, RECEIVER);
+
+    expect(hasPrivateReads(RECEIVER)).toBe(true);
+    // The site comes along, so the page's text can still go back to its own host unasked.
+    expect(findPrivateContent(RECEIVER, forwarded)).toMatchObject([{ label: PAGE, page: true, site: "bank.example" }]);
+    expect(findPrivateContent(RECEIVER, CLOSING)).toMatchObject([{ label: EMAIL, correspondents: ["ana@example.org"] }]);
+    expect(findPrivateContent(RECEIVER, INVITE)).toEqual([]);
+    expect(carried).toBe(2);
+    expect(propagatePrivateContent(SID, RECEIVER)).toBe(0);
+  });
+
+  it("a session that read only a page still hands that page on", () => {
+    recordPrivateRead(SID, { label: PAGE, page: { host: "bank.example" } }, BALANCE);
+    const carried = propagatePrivateContent(SID, RECEIVER);
+    expect(findPrivateContent(RECEIVER, BALANCE).map((m) => m.label)).toEqual([PAGE]);
+    expect(carried).toBe(1);
   });
 
   it("addressesIn reads an address however it is written", () => {

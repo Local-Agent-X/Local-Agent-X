@@ -7,17 +7,18 @@ const mocks = vi.hoisted(() => ({
   resolveCredential: vi.fn(),
   anthropicDirectToken: vi.fn(),
   localOnly: false,
+  settings: {} as Record<string, unknown>,
   info: vi.fn(),
 }));
 vi.mock("../auth/resolve.js", () => ({ resolveCredential: mocks.resolveCredential }));
 vi.mock("../auth/anthropic.js", () => ({ getAnthropicDirectToken: mocks.anthropicDirectToken }));
 vi.mock("../config.js", () => ({ getRuntimeConfig: () => ({ ollamaUrl: "http://127.0.0.1:11434", openaiApiKey: undefined }) }));
-vi.mock("../settings.js", () => ({ getSetting: () => undefined }));
+vi.mock("../settings.js", () => ({ getSetting: (name: string) => mocks.settings[name] }));
 vi.mock("../local-only-policy.js", () => ({ isLocalOnlyMode: () => mocks.localOnly }));
 vi.mock("../logger.js", () => ({ createLogger: () => ({ info: mocks.info, warn: vi.fn(), debug: vi.fn(), error: vi.fn() }) }));
 
 import {
-  KEY_CATALOG_PROVIDERS, cachedCatalogModels, catalogStale, hiddenShippedModels, isCatalogChatModel, mergeCatalog, pickerModelsFor,
+  CATALOG_PROVIDERS, KEY_CATALOG_PROVIDERS, SUBSCRIPTION_CATALOG_PROVIDERS, cachedCatalogModels, catalogStale, hiddenShippedModels, isCatalogChatModel, mergeCatalog, pickerModelsFor,
   providerServesModel, refreshProviderCatalog, resetProviderCatalogs, warmProviderCatalogs,
 } from "./model-catalog.js";
 import { chatModelsFor, PROVIDERS } from "./registry.js";
@@ -30,6 +31,7 @@ beforeEach(() => {
   resetProviderCatalogs();
   routes = [];
   mocks.localOnly = false;
+  mocks.settings = {};
   mocks.resolveCredential.mockReset();
   mocks.anthropicDirectToken.mockReset();
   mocks.info.mockReset();
@@ -44,6 +46,58 @@ afterEach(() => vi.unstubAllGlobals());
 
 const key = (provider: string, credential = "k") =>
   mocks.resolveCredential.mockImplementation(async (p: string) => (p === provider ? { provider, credential, source: "secrets-store" } : null));
+
+/**
+ * Every provider and where its model list comes from, written out by hand: a
+ * provider dropped from the product's lists, or a new one in the registry,
+ * fails here until this is updated. Each key lane says where its list is read
+ * and how that provider words a list naming one model LAX does not ship.
+ */
+const KEY_LANES = {
+  "anthropic-api": { url: "https://api.anthropic.com/v1/models?limit=100", unshipped: "claude-unshipped-9", list: (id: string) => ({ data: [{ id }], has_more: false }) },
+  openai: { url: "https://api.openai.com/v1/models", unshipped: "gpt-9-unshipped", list: (id: string) => ({ data: [{ id }] }) },
+  gemini: {
+    url: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100",
+    unshipped: "gemini-9-unshipped",
+    list: (id: string) => ({ models: [{ name: `models/${id}`, supportedGenerationMethods: ["generateContent"] }] }),
+  },
+  xai: { url: "https://api.x.ai/v1/language-models", unshipped: "grok-9-unshipped", list: (id: string) => ({ models: [{ id }] }) },
+  cerebras: { url: "https://api.cerebras.ai/v1/models", unshipped: "llama-9-unshipped", list: (id: string) => ({ data: [{ id }] }) },
+  custom: { url: "https://custom.example/v1/models", unshipped: "house-model-9", list: (id: string) => ({ data: [{ id }] }) },
+};
+type KeyLane = keyof typeof KEY_LANES;
+const SIGN_IN_LANES = ["anthropic", "codex"];
+/** No live catalog here, and why. */
+const NO_CATALOG = { local: "discovered", "ollama-cloud": "discovered" };
+
+describe("which providers have a live model catalog", () => {
+  it("the product's lists are the ones written out here", () => {
+    expect([...KEY_CATALOG_PROVIDERS].sort()).toEqual(Object.keys(KEY_LANES).sort());
+    expect([...SUBSCRIPTION_CATALOG_PROVIDERS].sort()).toEqual([...SIGN_IN_LANES].sort());
+    expect([...CATALOG_PROVIDERS].sort()).toEqual([...Object.keys(KEY_LANES), ...SIGN_IN_LANES].sort());
+  });
+
+  it("every registered provider has one, or is listed as deliberately without", () => {
+    expect(Object.keys(PROVIDERS).sort()).toEqual([...Object.keys(KEY_LANES), ...SIGN_IN_LANES, ...Object.keys(NO_CATALOG)].sort());
+  });
+
+  it.each(Object.keys(KEY_LANES) as KeyLane[])("%s: a model only the provider's own list names is offered and can run", async (provider) => {
+    const { url, unshipped, list } = KEY_LANES[provider];
+    mocks.settings.customBaseUrl = "https://custom.example/v1";
+    key(provider, "made-up-key");
+    routes.push([/./, () => list(unshipped)]);
+    expect(pickerModelsFor(provider)).not.toContain(unshipped);
+
+    await refreshProviderCatalog(provider);
+
+    expect(pickerModelsFor(provider)).toContain(unshipped);
+    expect(providerServesModel(provider, unshipped)).toBe(true);
+    // The fetched list is what decides, except on custom, where the user types the id.
+    expect(providerServesModel(provider, "not-listed-anywhere")).toBe(provider === "custom");
+    expect(fetchSpy.mock.calls.map((c) => String(c[0]))).toEqual([url]);
+    expect(Object.values(fetchSpy.mock.calls[0][1].headers).join(" ")).toContain("made-up-key");
+  });
+});
 
 describe("isCatalogChatModel — the endpoints list everything, the picker wants chat ids", () => {
   it("keeps chat ids and drops modality variants, embeddings and dated snapshots", () => {

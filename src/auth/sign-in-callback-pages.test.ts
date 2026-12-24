@@ -29,7 +29,8 @@ vi.mock("./xai.js", async (importOriginal) => ({
 }));
 
 const { initiateOAuthLogin } = await import("./index.js");
-const { initiateXaiLogin } = await import("./xai-login.js");
+const { exchangeXaiCodeManually, initiateXaiLogin } = await import("./xai-login.js");
+const { deleteXaiTokens, loadXaiTokens } = await import("./xai.js");
 
 const TOKEN_ENDPOINTS = ["https://auth.openai.com/oauth/token", "https://auth.x.ai/oauth2/token"];
 const TOKEN_REPLY = '{"error":"invalid_grant","error_description":"code <expired>"}';
@@ -128,5 +129,45 @@ describe("xAI sign-in callback", () => {
       body: "<html><body><h2>Token exchange failed</h2><p>xAI token exchange failed (400): {&quot;error&quot;:&quot;invalid_grant&quot;,&quot;error_description&quot;:&quot;code &lt;expired&gt;&quot;}</p></body></html>",
     });
     await expect(login.promise).rejects.toThrow(/xAI token exchange failed \(400\)/);
+  });
+});
+
+describe("xAI sign-in finished with a pasted redirect address", () => {
+  let codesSent: (string | null)[];
+
+  beforeEach(() => {
+    // The token endpoint accepts any code, so only the sign-in itself can refuse one.
+    codesSent = [];
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      if (request.url !== "https://auth.x.ai/oauth2/token") throw new Error(`unexpected request to ${request.url}`);
+      codesSent.push(new URLSearchParams(await request.text()).get("code"));
+      return Response.json({ access_token: "made-up-access", refresh_token: "made-up-refresh", expires_in: 21_600 });
+    });
+  });
+
+  afterEach(() => deleteXaiTokens());
+
+  /** Start a sign-in; returns the address its browser would end on with `code`. */
+  async function begin(): Promise<(code: string) => string> {
+    const { authUrl, promise } = await initiateXaiLogin();
+    promise.catch(() => {});
+    const redirectUri = new URL(authUrl).searchParams.get("redirect_uri")!;
+    return (code) => `${redirectUri}?${new URLSearchParams({ code, state: stateOf(authUrl) })}`;
+  }
+
+  it("refuses an address from an earlier sign-in, sending and storing nothing", async () => {
+    const earlier = await begin();
+    await begin();
+    await expect(exchangeXaiCodeManually(earlier("earlier-code"))).rejects.toThrow("isn't from this sign-in");
+    expect(codesSent).toEqual([]);
+    expect(loadXaiTokens()).toBeNull();
+  });
+
+  it("exchanges the code in this sign-in's own address and signs the user in", async () => {
+    const current = await begin();
+    await exchangeXaiCodeManually(current("current-code"));
+    expect(codesSent).toEqual(["current-code"]);
+    expect(loadXaiTokens()).toMatchObject({ accessToken: "made-up-access", refreshToken: "made-up-refresh" });
   });
 });

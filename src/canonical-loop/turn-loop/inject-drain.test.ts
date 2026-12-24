@@ -10,12 +10,16 @@ vi.mock("../store.js", () => ({
   readOpMessages: vi.fn(() => rows),
 }));
 vi.mock("../event-emitter.js", () => ({ emit: vi.fn() }));
-vi.mock("../../ops/session-bridge.js", () => ({ getSessionForOp: vi.fn(() => "sess-drain") }));
+const sessionOfOp: Record<string, string> = { "op-drain": "sess-drain", "op-other": "sess-other" };
+vi.mock("../../ops/session-bridge.js", () => ({ getSessionForOp: vi.fn((opId: string) => sessionOfOp[opId]) }));
 vi.mock("../../chat-ws/state.js", () => ({ recordInjectRun: vi.fn() }));
 vi.mock("../../chat-ws/broadcast.js", () => ({ broadcastToSession: vi.fn() }));
 
 import { drainInjectsIntoTurn, holdCutOffThinking } from "./inject-drain.js";
 import { drainInjects, pushInject } from "../../agent-loop/inject-queue.js";
+import { recordInjectRun } from "../../chat-ws/state.js";
+import { broadcastToSession } from "../../chat-ws/broadcast.js";
+import { appendOpMessage } from "../store.js";
 import { isMidTurnMessageRow, MID_TURN_TEXT_PREFIX } from "../public/message-ids.js";
 import type { Op } from "../../ops/types.js";
 
@@ -24,6 +28,10 @@ const op = { id: "op-drain", type: "chat_turn" } as Op;
 beforeEach(() => {
   rows.length = 0;
   drainInjects("sess-drain");
+  drainInjects("sess-other");
+  vi.mocked(broadcastToSession).mockClear();
+  vi.mocked(recordInjectRun).mockClear();
+  vi.mocked(appendOpMessage).mockClear();
 });
 
 describe("drainInjectsIntoTurn after a reply the user cut off", () => {
@@ -94,5 +102,101 @@ describe("drainInjectsIntoTurn with a photo", () => {
     pushInject("sess-drain", "plain words");
     drainInjectsIntoTurn(op, 1);
     expect(rows[0].content).toEqual({ text: `${MID_TURN_TEXT_PREFIX}plain words` });
+  });
+});
+
+// The chat shows a mid-turn message as "queued" until this notice arrives
+// (public/js/chat-ws-handler.js handleInjectConsumed). The page finds the
+// bubble by `injectId`, and draws it from `message` when it no longer has it.
+describe("drainInjectsIntoTurn tells the chat which messages the model was given", () => {
+  const otherOp = { id: "op-other", type: "chat_turn" } as Op;
+  const notices = () => vi.mocked(broadcastToSession).mock.calls;
+
+  it("sends one notice, to the chat, with the message's id and the user's own words", () => {
+    pushInject("sess-drain", "make it blue", "inj-blue");
+    drainInjectsIntoTurn(op, 1);
+
+    expect(rows[0].content).toEqual({ text: `${MID_TURN_TEXT_PREFIX}make it blue` });
+    expect(notices()).toEqual([
+      ["sess-drain", { type: "inject_consumed", injectId: "inj-blue", message: "make it blue" }],
+    ]);
+  });
+
+  it("sends one notice per message, in the order they were typed", () => {
+    pushInject("sess-drain", "make it blue", "inj-1");
+    pushInject("sess-drain", "and bigger", "inj-2");
+    drainInjectsIntoTurn(op, 1);
+
+    expect(notices()).toEqual([
+      ["sess-drain", { type: "inject_consumed", injectId: "inj-1", message: "make it blue" }],
+      ["sess-drain", { type: "inject_consumed", injectId: "inj-2", message: "and bigger" }],
+    ]);
+  });
+
+  it("sends each notice only once its message is in the turn", () => {
+    pushInject("sess-drain", "make it blue", "inj-1");
+    pushInject("sess-drain", "and bigger", "inj-2");
+    drainInjectsIntoTurn(op, 1);
+
+    const written = vi.mocked(appendOpMessage).mock.invocationCallOrder;
+    const sent = vi.mocked(broadcastToSession).mock.invocationCallOrder;
+    expect(written).toHaveLength(2);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toBeGreaterThan(written[0]);
+    expect(sent[1]).toBeGreaterThan(written[1]);
+  });
+
+  it("sends nothing when no message is waiting, held reasoning or not", () => {
+    drainInjectsIntoTurn(op, 1);
+    holdCutOffThinking(op.id, "a plan");
+    drainInjectsIntoTurn(op, 2);
+    expect(notices()).toEqual([]);
+  });
+
+  it("sends the notice to the session the op belongs to, and none for another chat's message", () => {
+    pushInject("sess-drain", "for the first chat", "inj-first");
+    pushInject("sess-other", "for the other chat", "inj-other");
+    drainInjectsIntoTurn(otherOp, 1);
+
+    expect(rows.map(r => r.content)).toEqual([{ text: `${MID_TURN_TEXT_PREFIX}for the other chat` }]);
+    expect(notices()).toEqual([
+      ["sess-other", { type: "inject_consumed", injectId: "inj-other", message: "for the other chat" }],
+    ]);
+  });
+
+  it("sends nothing for an op with no session, and leaves the message waiting", () => {
+    pushInject("sess-drain", "make it blue", "inj-blue");
+    drainInjectsIntoTurn({ id: "op-no-session", type: "chat_turn" } as Op, 1);
+
+    expect(rows).toHaveLength(0);
+    expect(notices()).toEqual([]);
+    expect(drainInjects("sess-drain").map(i => i.id)).toEqual(["inj-blue"]);
+  });
+
+  it("sends no notice for a message that could not be written into the turn", () => {
+    pushInject("sess-drain", "make it blue", "inj-1");
+    pushInject("sess-drain", "and bigger", "inj-2");
+    vi.mocked(appendOpMessage)
+      .mockImplementationOnce((row: OpMessageRow) => { rows.push(row); })
+      .mockImplementationOnce(() => { throw new Error("disk full"); });
+
+    expect(() => drainInjectsIntoTurn(op, 1)).toThrow("disk full");
+    expect(rows).toHaveLength(1);
+    expect(notices().map(([, event]) => event)).toEqual([
+      { type: "inject_consumed", injectId: "inj-1", message: "make it blue" },
+    ]);
+  });
+
+  // What a tab that connects later is replayed (chat-ws/replay.ts): without
+  // it, a reload mid-turn loses the message from the running reply.
+  it("records each message for tabs that connect later, with the same id and words", () => {
+    pushInject("sess-other", "make it blue", "inj-1");
+    pushInject("sess-other", "and bigger", "inj-2");
+    drainInjectsIntoTurn(otherOp, 1);
+
+    expect(vi.mocked(recordInjectRun).mock.calls).toEqual([
+      ["sess-other", "inj-1", "make it blue"],
+      ["sess-other", "inj-2", "and bigger"],
+    ]);
   });
 });

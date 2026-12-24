@@ -7,7 +7,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { streamViaAPI } from "../anthropic-client/stream-api.js";
+import type { StreamEvent } from "../anthropic-client/types.js";
+import { fetchCodexOnce } from "../codex-client/fetch-once.js";
 import {
   _resetProviderUsageForTests, anthropicUsageWindows, codexUsageWindows, latestProviderUsage, recordProviderUsage,
 } from "./usage-windows.js";
@@ -31,7 +34,17 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-afterEach(() => _resetProviderUsageForTests());
+afterEach(() => {
+  _resetProviderUsageForTests();
+  vi.unstubAllGlobals();
+});
+
+/** Every request gets this reply, as the provider's own server would send it. */
+function stubReply(status: number, headers: Record<string, string>, body: string) {
+  const fetchMock = vi.fn(async () => new Response(body, { status, headers }));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
 
 describe("usage windows", () => {
   it("are accounted for by every file that opens a provider stream", () => {
@@ -72,6 +85,89 @@ describe("usage windows", () => {
       { id: "300m", label: "5-hour", usedFraction: 0.23, resetsAt: 601_000 },
       { id: "10080m", label: "weekly", usedFraction: 0.415 },
     ]);
+  });
+
+  describe("reach the gauge from a real ChatGPT request", () => {
+    const headers = {
+      "x-codex-primary-used-percent": "23",
+      "x-codex-primary-window-minutes": "300",
+      "x-codex-primary-reset-after-seconds": "600",
+      "x-codex-secondary-used-percent": "41.5",
+      "x-codex-secondary-window-minutes": "10080",
+    };
+    const send = () => fetchCodexOnce({ url: "https://example.test", headers: {}, body: { model: "gpt-test" } });
+
+    function expectGauge() {
+      expect(latestProviderUsage().map((p) => p.provider)).toEqual(["codex"]);
+      const [usage] = latestProviderUsage();
+      expect(usage).toEqual({
+        provider: "codex",
+        at: expect.any(Number),
+        windows: [
+          { id: "300m", label: "5-hour", usedFraction: 0.23, resetsAt: usage.at + 600_000 },
+          { id: "10080m", label: "weekly", usedFraction: 0.415 },
+        ],
+      });
+    }
+
+    it("when the request succeeds", async () => {
+      const fetchMock = stubReply(200, headers, "");
+      expect((await send()).status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expectGauge();
+    });
+
+    it("when the request is refused", async () => {
+      const fetchMock = stubReply(429, headers, "usage limit reached");
+      await expect(send()).rejects.toThrow("429");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expectGauge();
+    });
+  });
+
+  describe("reach the gauge from a real Claude subscription request", () => {
+    const headers = {
+      "anthropic-ratelimit-unified-5h-utilization": "1.0",
+      "anthropic-ratelimit-unified-5h-reset": "1797400000",
+      "anthropic-ratelimit-unified-7d-utilization": "0.26",
+    };
+
+    async function send(): Promise<StreamEvent[]> {
+      const events: StreamEvent[] = [];
+      for await (const ev of streamViaAPI({
+        token: "direct-oauth:made-up", model: "claude-sonnet-4-6", messages: [{ role: "user", content: "hi" }], systemPrompt: "test",
+      })) events.push(ev);
+      return events;
+    }
+
+    function expectGauge() {
+      expect(latestProviderUsage()).toEqual([{
+        provider: "anthropic",
+        at: expect.any(Number),
+        windows: [
+          { id: "5h", label: "5-hour", usedFraction: 1, resetsAt: 1_797_400_000_000 },
+          { id: "7d", label: "weekly", usedFraction: 0.26 },
+        ],
+      }]);
+    }
+
+    it("when the request succeeds", async () => {
+      const reply = [
+        { type: "content_block_delta", delta: { type: "text_delta", text: "hello" } },
+        { type: "message_delta", usage: { output_tokens: 1 }, delta: { stop_reason: "end_turn" } },
+      ].map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+      const fetchMock = stubReply(200, headers, reply);
+      expect((await send()).map((e) => e.type)).toEqual(["text", "done"]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expectGauge();
+    });
+
+    it("when the request is refused", async () => {
+      const fetchMock = stubReply(429, { ...headers, "anthropic-ratelimit-unified-status": "rejected" }, "rate limited");
+      expect(await send()).toMatchObject([{ type: "error", statusCode: 429 }]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expectGauge();
+    });
   });
 
   it("keeps nothing from a reply without usage windows (an API key's per-minute limits)", () => {

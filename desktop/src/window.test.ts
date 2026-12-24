@@ -13,13 +13,15 @@ const mocks = vi.hoisted(() => {
 		readonly loadURL = vi.fn(async (_url: string) => undefined);
 		readonly maximize = vi.fn();
 		readonly setParentWindow = vi.fn();
+		readonly setTitleBarOverlay = vi.fn();
 		readonly isDestroyed = () => false;
 		readonly on = vi.fn();
 		readonly once = vi.fn();
 		readonly webContents = {
 			on: (event: string, handler: Handler) => { this.handlers.set(event, handler); },
 			setWindowOpenHandler: vi.fn(),
-			getURL: () => "",
+			getURL: vi.fn(() => ""),
+			setZoomFactor: vi.fn(),
 		};
 		constructor(readonly options: Record<string, unknown>) { FakeWindow.created.push(this); }
 	}
@@ -151,6 +153,107 @@ describe("the main window", () => {
 			failLoad(`${ORIGIN}/?token=tok`, true);
 			vi.advanceTimersByTime(1_000);
 			expect(created[0].loadURL).toHaveBeenCalledWith(expect.stringContaining(ORIGIN));
+		});
+
+		describe("each spell of failed loads", () => {
+			const SHELL = `${ORIGIN}/?token=tok`;
+			const emit = (event: string, ...args: unknown[]) => created[0].handlers.get(event)?.({}, ...args);
+			// Electron's order. A load the server answered: did-navigate, then
+			// did-finish-load. A failed one: did-fail-load and no did-navigate, then
+			// did-finish-load for Chromium's error page, with getURL() still
+			// answering the address that failed.
+			const shellLoads = () => {
+				created[0].webContents.getURL.mockReturnValue(SHELL);
+				emit("did-navigate", SHELL, 200, "OK");
+				emit("did-finish-load");
+			};
+			const shellFails = () => {
+				created[0].webContents.getURL.mockReturnValue(SHELL);
+				failLoad(SHELL, true);
+				emit("did-finish-load");
+			};
+			const loads = () => created[0].loadURL.mock.calls.length;
+			let gaveUp: ReturnType<typeof vi.spyOn>;
+
+			/** The server stays down: every retry fails, until the window gives up. */
+			const failUntilGaveUp = (): number => {
+				const startedAt = Date.now();
+				shellFails();
+				for (let i = 0; i < 200 && gaveUp.mock.calls.length === 0; i++) {
+					const before = loads();
+					vi.advanceTimersByTime(1_000);
+					expect(loads()).toBe(before + 1);
+					shellFails();
+				}
+				return Date.now() - startedAt;
+			};
+
+			beforeEach(() => {
+				gaveUp = vi.spyOn(console, "error").mockImplementation(() => {});
+				created[0].loadURL.mockClear();
+			});
+
+			it("retries again when a load fails long after an earlier spell recovered", () => {
+				shellFails();
+				vi.advanceTimersByTime(1_000);
+				expect(loads()).toBe(1);
+				shellLoads();
+
+				vi.advanceTimersByTime(10 * 60_000);
+				shellFails();
+				vi.advanceTimersByTime(1_000);
+				expect(loads()).toBe(2);
+				expect(gaveUp).not.toHaveBeenCalled();
+			});
+
+			it("gives up once 90 seconds have passed, though the error page itself finishes loading every time", () => {
+				expect(failUntilGaveUp()).toBe(91_000);
+				expect(gaveUp).toHaveBeenCalledTimes(1);
+				expect(gaveUp).toHaveBeenCalledWith(expect.stringContaining("Gave up loading"));
+				const atGiveUp = loads();
+				vi.advanceTimersByTime(10 * 60_000);
+				expect(loads()).toBe(atGiveUp);
+			});
+
+			it("retries a reload the user asks for after the window gave up", () => {
+				failUntilGaveUp();
+				const atGiveUp = loads();
+				vi.advanceTimersByTime(60_000);
+				shellFails();
+				vi.advanceTimersByTime(1_000);
+				expect(loads()).toBe(atGiveUp + 1);
+				expect(gaveUp).toHaveBeenCalledTimes(1);
+			});
+
+			it("drops the pending retry when the shell loads first", () => {
+				shellFails();
+				vi.advanceTimersByTime(500);
+				shellLoads();
+				vi.advanceTimersByTime(60_000);
+				expect(loads()).toBe(0);
+			});
+
+			it("keeps the pending retry when a frame navigates or a page that is not the shell finishes", () => {
+				shellFails();
+				emit("did-frame-finish-load", false);
+				created[0].webContents.getURL.mockReturnValue("data:text/html,splash");
+				emit("did-navigate", "data:text/html,splash", -1, "");
+				emit("did-finish-load");
+				vi.advanceTimersByTime(1_000);
+				expect(loads()).toBe(1);
+			});
+
+			it("drops the pending retry when the window closes, for a window opened after it too", () => {
+				shellFails();
+				const closed = created[0].on.mock.calls.find(([event]) => event === "closed")?.[1] as () => void;
+				created[0].loadURL.mockImplementation(() => { throw new Error("Object has been destroyed"); });
+				closed();
+				createWindow();
+				created[1].loadURL.mockClear();
+				expect(() => vi.advanceTimersByTime(60_000)).not.toThrow();
+				expect(loads()).toBe(0);
+				expect(created[1].loadURL).not.toHaveBeenCalled();
+			});
 		});
 	});
 

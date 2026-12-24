@@ -14,7 +14,6 @@ startConfigWatcher src x2
 statePath src x3
 ToolCall src x2
 ToolCallContext src x2
-TrustLevel src x2
 typeText src x2
 UpcomingEvent src x2
 UsageRecord src x2

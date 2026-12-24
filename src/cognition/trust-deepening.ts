@@ -16,7 +16,7 @@ import type { ModuleSignal } from "../orchestrator/types.js";
 
 // ── Types ────────────────────────────────────────────────────
 
-export type TrustLevel = "new" | "familiar" | "trusted" | "close" | "best-friend";
+export type RelationshipTrustLevel = "new" | "familiar" | "trusted" | "close" | "best-friend";
 
 export type PositiveSignal = "praise" | "agreement" | "personal-share" | "long-session" | "return-visit";
 export type NegativeSignal = "correction" | "frustration" | "distrust" | "short-session";
@@ -99,7 +99,7 @@ export class TrustEngine {
   }
 
   /** Calculate the current trust level based on all factors. */
-  calculateTrustLevel(): TrustLevel {
+  calculateTrustLevel(): RelationshipTrustLevel {
     const score = this.getTrustScore();
     const days = daysSince(this.store.firstSeen);
 

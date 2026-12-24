@@ -10,6 +10,7 @@ import type { IntegrationRegistry } from "../integrations/index.js";
 import { registerAgentLifecycleEvents, isOrchestratorChild, agentCompleteChatRow, type PendingAgentMeta } from "./handler-events-agent-result.js";
 import { finishedRunResult, registerHandlerEvents } from "./handler-events.js";
 import { NOTHING_CHANGED_NOTE } from "../agents/result-guard.js";
+import { REPORT_WORDS } from "../agents/report-words.test-helper.js";
 import { inboxStore } from "../inbox/index.js";
 import { agentBindings } from "../session/agent-binding.js";
 import { writeOp } from "../ops/op-store.js";
@@ -176,12 +177,7 @@ describe("handler:agent-result — chat-initiated spawn (parentAgentId null)", (
   // the report's last lines for "ask the user" phrases and save the run as
   // failed on a match, whatever the driver said (agents/result-guard.ts).
   it("saves a run its driver called a success as succeeded, whatever its report says", async () => {
-    const reports = [
-      "Please send the topic or goal you want researched.",
-      "Which task did the owner mean? Could you clarify the scope?",
-      "The reviewed code asks the member: what would you like me to send? Findings above.",
-      "Nothing was saved, created or deleted. It is not done.",
-    ];
+    const reports = REPORT_WORDS;
     for (const [i, result] of reports.entries()) {
       const h = harness();
       registerAgentLifecycleEvents({ eventBus: EventBus.getInstance(), ...h });
@@ -246,6 +242,15 @@ describe("finishedRunResult (the driver's verdict on a run that ended)", () => {
   it("a worker that holds, or may load, a tool that writes and changed nothing succeeds with the record after its report", () => {
     for (const kit of [[...READ_ONLY_KIT, "write"], [...READ_ONLY_KIT, "bash"], [...READ_ONLY_KIT, "http_request"]]) {
       expect(finishedRunResult("w", ended(false), "Saved the notes. Done.", kit), kit.join()).toEqual({ result: `Saved the notes. Done.\n\n${NOTHING_CHANGED_NOTE}`, success: true, opId: "op-1" });
+    }
+  });
+
+  it("calls a run that ended on its own a success for every report in the corpus, and one that did not a failure", () => {
+    for (const report of REPORT_WORDS) {
+      for (const kit of [READ_ONLY_KIT, ["write", "bash"]]) {
+        expect(finishedRunResult("w", ended(false), report, kit).success, report.slice(0, 50)).toBe(true);
+        expect(finishedRunResult("w", { ...ended(false), stopReason: "max_iterations" } as AgentTurn, report, kit).success, report.slice(0, 50)).toBe(false);
+      }
     }
   });
 

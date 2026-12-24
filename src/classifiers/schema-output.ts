@@ -23,7 +23,7 @@ import { stripCodeFences } from "./strip-code-fences.js";
 import { repairJsonCandidates } from "./repair-json.js";
 
 export interface ClassifySchemaOptions<T> {
-  /** Logical name for telemetry / env-disable. e.g. "mission-validate". */
+  /** Logical name for telemetry / env-disable. e.g. "spec-audit". */
   category: string;
   /** Task-specific system prompt. The JSON-only instruction is appended here. */
   systemPrompt: string;

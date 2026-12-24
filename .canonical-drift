@@ -53,7 +53,6 @@ readEvents src x2
 recordCanonicalEvent src x2
 recordToolCall src x2
 RecoveryOutcome src x2
-RefusalDetection src x2
 RegistryEntry src x2
 RegressionAuditProviderOverride src x2
 REPEAT_WINDOW_MS src x2
@@ -76,5 +75,5 @@ TrustLevel src x2
 typeText src x2
 UpcomingEvent src x2
 UsageRecord src x2
-ValidationResult src x3
+ValidationResult src x2
 VerifyResult src x3

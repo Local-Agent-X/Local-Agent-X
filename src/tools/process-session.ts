@@ -433,6 +433,12 @@ export function killSessionSync(session: ProcessSession): void {
  * mentions the file's directory or basename. False negatives are fine (a missed
  * note); we avoid false positives by not matching on partial substrings.
  */
+/** The commands of the programs `startedBy` started that are still running,
+ *  less any it was told to keep (keep_running): what a run left behind it. */
+export function programsStillRunning(startedBy: string): string[] {
+  return [...SESSIONS.values()].filter((s) => s.startedBy === startedBy && s.exitedAt === null && !s.keptAs).map((s) => s.command);
+}
+
 /** Commands still running that end by themselves (`endsBy`): work a restart
  *  would cut off. A dev server never ends, so it holds nothing up. */
 export function commandsStillRunning(): number {

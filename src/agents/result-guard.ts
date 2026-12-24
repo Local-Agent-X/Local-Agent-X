@@ -1,6 +1,6 @@
 /**
- * How a spawned agent's finished run is judged: on what the harness knows of
- * it, never on the words of its report.
+ * How a finished run is judged, a spawned agent's or a scheduled job's: on
+ * what the harness knows of it, never on the words of its report.
  *
  * The harness knows how the run stopped, whether it wrote any report at all,
  * and whether one of its tool calls changed anything. Those decide success.
@@ -17,6 +17,12 @@
  * sent". A patch for negated phrases (2026-12-12) had fixed one wording; the
  * next wording failed the same way. A word list cannot tell a claim from a
  * description, so no word list decides here.
+ *
+ * Scheduled jobs had the same kind of gate (cron/output-validation.ts, gone):
+ * refusal phrases, "saved to x.md", a 100-character floor and the share of the
+ * prompt's words found in the report. On the machine it was measured on it
+ * failed four reports in its life, and two of the last three were the one-line
+ * status the job's own prompt asked for, failed as "off-topic".
  *
  * What the first check was for, a model saying it saved a file it never
  * wrote, is still answered, with the fact instead of a guess: a run that could
@@ -50,25 +56,39 @@ export interface FinishedRunVerdict {
  */
 export const NOTHING_CHANGED_NOTE = "[The run's record: none of its tool calls wrote a file, ran a command or sent anything. If the report says something was saved, changed or sent, this run did not do it.]";
 
+/** Why a run that has ended is not a success. */
+export type FinishedRunFailure =
+  /** It was cancelled, failed, or stopped at its step limit. */
+  | { kind: "unfinished"; why: string }
+  /** It ended on its own, changed nothing and wrote nothing usable. */
+  | { kind: "nothing-to-show"; why: string };
+
 /**
- * Whether a finished run succeeded, and the report its reader gets.
- * `success` is a function of the facts and of whether there is a report at
- * all; two runs with the same facts and any two reports get the same verdict
- * (result-guard.test.ts holds that over the phrases the old checks matched).
+ * Why a run that has ended is not a success, or null when it is one. THE
+ * verdict: every lane that turns a finished run and its report into an
+ * outcome asks here (a spawned agent's run below, a scheduled job's in
+ * cron/mission-report.ts) and adds no judgement of its own. It reads the
+ * facts and whether there is a report at all, so two runs with the same facts
+ * get the same answer whatever their reports say; report-words.test-helper.ts
+ * is the corpus each lane's test holds that over.
  */
-export function judgeFinishedRun(facts: FinishedRunFacts, report: string): FinishedRunVerdict {
-  if (facts.shortfall) {
-    return { success: false, why: `did not finish: ${facts.shortfall}`, result: `[Agent did not finish: ${facts.shortfall}]${report ? `\n\n${report}` : ""}` };
-  }
-  if (facts.committedWork) return { success: true, result: report };
-  // Nothing changed and nothing usable written: the run has nothing to show.
+export function finishedRunFailure(facts: Pick<FinishedRunFacts, "shortfall" | "committedWork">, report: string): FinishedRunFailure | null {
+  if (facts.shortfall) return { kind: "unfinished", why: facts.shortfall };
   // Asked only of a run that changed nothing, so one that wrote its file and
   // returned no prose is not failed for it: the change is its own receipt.
+  if (facts.committedWork) return null;
   const empty = looksLikeEmptyOrErrorOnly(report);
-  if (empty.isEmptyOrErrorOnly) {
-    return { success: false, why: `${empty.reason} and no committed work`, result: `[Agent finished with no usable output (${empty.reason}) and committed no work]${report ? `\n\n${report}` : ""}` };
-  }
-  return { success: true, result: facts.canCommit ? `${report}\n\n${NOTHING_CHANGED_NOTE}` : report };
+  return empty.isEmptyOrErrorOnly ? { kind: "nothing-to-show", why: empty.reason ?? "empty output" } : null;
+}
+
+/** A spawned agent's finished run as its spawner hears of it: the verdict
+ *  above, and the report with what the harness adds in brackets. */
+export function judgeFinishedRun(facts: FinishedRunFacts, report: string): FinishedRunVerdict {
+  const failure = finishedRunFailure(facts, report);
+  const body = report ? `\n\n${report}` : "";
+  if (failure?.kind === "unfinished") return { success: false, why: `did not finish: ${failure.why}`, result: `[Agent did not finish: ${failure.why}]${body}` };
+  if (failure) return { success: false, why: `${failure.why} and no committed work`, result: `[Agent finished with no usable output (${failure.why}) and committed no work]${body}` };
+  return { success: true, result: facts.canCommit && !facts.committedWork ? `${report}\n\n${NOTHING_CHANGED_NOTE}` : report };
 }
 
 export interface EmptyOutputVerdict {

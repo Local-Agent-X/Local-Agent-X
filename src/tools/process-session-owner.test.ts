@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { endRunPrograms, killSession, killSessionsStartedBy, killSessionsWhere, startSession, type ProcessSession } from "./process-session.js";
+import { endRunPrograms, killSession, killSessionsStartedBy, killSessionsWhere, programsStillRunning, startSession, type ProcessSession } from "./process-session.js";
 
 const node = process.platform === "win32" ? process.execPath.replace(/\\/g, "/") : process.execPath;
 const STAY = `"${node}" -e "setInterval(()=>{},1000)"`;
@@ -73,6 +73,24 @@ describe("endRunPrograms", () => {
     expect(await ended(server)).toBe(true);
     expect(kept.exitedAt).toBeNull();
     expect(anothers.exitedAt).toBeNull();
+    kept.keptAs = undefined;
+  }, 60_000);
+});
+
+// A scheduled run ended while it was still polling a program it had started
+// (2026-12-23): what its report's reader is told (cron/mission-report.ts).
+describe("programsStillRunning", () => {
+  it("names what a run started that is still running, less what it was told to keep and what has ended", async () => {
+    const run = `cron-run-${Date.now().toString(36)}`;
+    const polling = start(run);
+    const kept = start(run);
+    kept.keptAs = "kept-test";
+    const over = start(run);
+    start(`${run}-other`);
+    killSession(over);
+    expect(await ended(over)).toBe(true);
+    expect(programsStillRunning(run)).toEqual([polling.command]);
+    expect(programsStillRunning("a-run-that-started-nothing")).toEqual([]);
     kept.keptAs = undefined;
   }, 60_000);
 });

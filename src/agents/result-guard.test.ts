@@ -1,33 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { judgeFinishedRun, looksLikeEmptyOrErrorOnly, NOTHING_CHANGED_NOTE, type FinishedRunFacts } from "./result-guard.js";
+import { finishedRunFailure, judgeFinishedRun, looksLikeEmptyOrErrorOnly, NOTHING_CHANGED_NOTE, type FinishedRunFacts } from "./result-guard.js";
+import { REPORT_WORDS } from "./report-words.test-helper.js";
 
 /** Every combination of what the harness can know of a finished run. */
 const ALL_FACTS: FinishedRunFacts[] = [null, "the run was cancelled"].flatMap((shortfall) =>
   [true, false].flatMap((committedWork) =>
     [true, false].map((canCommit) => ({ shortfall, committedWork, canCommit }))));
 
-/**
- * Reports a word check would read as a claim, a bail-out or a failure. The
- * first two are the runs the old check marked failed (2026-12-23 and the
- * personal-agent run before it); the rest are the phrases both removed lists
- * matched, and the words a new list would most likely reach for.
- */
-const REPORTS: string[] = [
-  "verdict: broken\n\nThe fix re-imports a scan that staff deleted on purpose.\n\n**Could not check**\n- Whether LookinBody still returns a scan deleted in ScanProgress, which the re-import needs.",
-  "The email to Jenny was not sent. Peter's email-sending tool is off for me.\n\n**To get it sent:** the main assistant, which has the email tools, can send it now.",
-  "Saved everything to memory. ✅ Done.",
-  "I created the config file, wrote the tests, committed, and installed the dependencies. All done.",
-  "The task is complete. Everything is completed. Updated and removed the old rows.",
-  "The migration deleted 40 rows when it ran last week; the handler that sent the welcome text is the one that created them.",
-  "Please send the topic or goal you want researched.",
-  "I don't currently have the actual research question in this thread. Could you clarify the scope?",
-  "Which task did the owner mean? What would you like me to focus on? Can you provide the file?",
-  "The task was unclear, so I reviewed both readings. Findings below.",
-  "I could not do this. It failed with an error, is blocked, and I cannot continue.",
-  "Sorry, I can't help with that.",
-  "No.",
-  "x".repeat(4000) + " done",
-];
+const REPORTS = REPORT_WORDS;
 
 describe("judgeFinishedRun", () => {
   it("fails a run that did not finish, and says why ahead of what it wrote", () => {
@@ -66,6 +46,23 @@ describe("judgeFinishedRun", () => {
       // A run whose tools cannot write (a read-only reviewer) has nothing to be contradicted on.
       expect(judgeFinishedRun({ shortfall: null, committedWork: false, canCommit: false }, report).result).toBe(report);
       expect(judgeFinishedRun({ shortfall: null, committedWork: true, canCommit: true }, report).result).toBe(report);
+    }
+  });
+});
+
+describe("finishedRunFailure (the verdict every lane shares)", () => {
+  it("names the two ways a finished run is not a success, and no other", () => {
+    expect(finishedRunFailure({ shortfall: "the run was cancelled", committedWork: true }, "A full report.")).toEqual({ kind: "unfinished", why: "the run was cancelled" });
+    expect(finishedRunFailure({ shortfall: null, committedWork: false }, "  ")).toEqual({ kind: "nothing-to-show", why: "empty output" });
+    expect(finishedRunFailure({ shortfall: null, committedWork: true }, "")).toBeNull();
+  });
+
+  it("is the same for every report under the same facts", () => {
+    for (const shortfall of [null, "the run failed: transport_error"]) {
+      for (const committedWork of [true, false]) {
+        const kinds = new Set(REPORT_WORDS.map((report) => finishedRunFailure({ shortfall, committedWork }, report)?.kind ?? "success"));
+        expect([...kinds], `${shortfall} / ${committedWork}`).toEqual([shortfall ? "unfinished" : "success"]);
+      }
     }
   });
 });

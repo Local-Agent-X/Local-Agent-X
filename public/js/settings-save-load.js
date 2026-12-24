@@ -6,18 +6,30 @@
 // Sits at the end of the providers section because it's the consumer of
 // every other settings field on the page.
 
+// The model to post for `provider`. What the name box says while it is showing,
+// empty included, or what the list has selected. When the form holds neither:
+// undefined (left out of the POST, so the server keeps its model) while the
+// provider is still the saved one, else '' (the server's default for the new
+// provider), because the saved model belongs to the provider being left. A
+// hidden name box is never read: it can hold the previous provider's model. Nor
+// is a list still filled for another provider (settings-ollama.js marks its own).
+function readModelToPost(provider, savedProvider) {
+  const list = document.getElementById('cfg-model-select');
+  const listedFor = list?.options[list.selectedIndex]?.dataset.provider;
+  const picked = listedFor && listedFor !== provider ? '' : list?.value;
+  if (!list || list.style.display === 'none' || picked === '__custom__') return document.getElementById('cfg-model')?.value;
+  return picked || (provider === savedProvider ? undefined : '');
+}
+
 async function saveSettings() {
   const cachedSettings = JSON.parse(localStorage.getItem('lax_settings') || '{}');
   const localOnly = document.getElementById('tp-toggle-local-only')?.classList.contains('on') === true;
   const provider = localOnly ? cachedSettings.provider : document.getElementById('cfg-provider')?.value;
-  const modelInput = document.getElementById('cfg-model');
-  const modelSelect = document.getElementById('cfg-model-select');
-  const model = localOnly ? cachedSettings.model : provider === 'local' ? modelSelect?.value :
-    (modelSelect?.value === '__custom__' || modelSelect?.style.display === 'none') ? modelInput?.value : (modelSelect?.value || modelInput?.value);
+  const model = localOnly ? cachedSettings.model : readModelToPost(provider, cachedSettings.provider);
   const portVal = document.getElementById('cfg-port')?.value;
   const s = {
     provider,
-    model,
+    model: model ?? cachedSettings.model,
     temperature: parseFloat(document.getElementById('cfg-temperature')?.value || '0.7'),
     port: portVal ? parseInt(portVal, 10) : undefined,
     sttEngine: document.getElementById('cfg-stt-engine')?.value,
@@ -27,7 +39,6 @@ async function saveSettings() {
     voiceEngine: document.getElementById('cfg-voice-engine')?.value,
     sandbox: document.getElementById('cfg-sandbox')?.value,
   };
-  localStorage.setItem('lax_settings', JSON.stringify(s));
   // Save API key to encrypted secrets store (never plain settings.json)
   const apiKeyInput = document.getElementById('cfg-api-key');
   const apiKeyStatus = document.getElementById('api-key-status');
@@ -51,7 +62,7 @@ async function saveSettings() {
   const compactAtTokens = Number.isNaN(compactAtTokensRead) ? 400000 : compactAtTokensRead;
   const embProvider = document.getElementById('cfg-emb-provider')?.value || 'ollama';
   const embModel = document.getElementById('cfg-emb-model')?.value || '';
-  const settingsPayload = { provider: s.provider, model: s.model, temperature: s.temperature, maxIterations: maxIter, maxSubAgents: maxSub, requestTimeLimitMinutes: readRequestTimeLimitMinutes(), compactAtPercent: Math.min(95, Math.max(50, compactAt || 90)), compactAtTokens, embeddingProvider: embProvider === 'none' ? undefined : embProvider, embeddingModel: embModel || undefined };
+  const settingsPayload = { provider: s.provider, model, temperature: s.temperature, maxIterations: maxIter, maxSubAgents: maxSub, requestTimeLimitMinutes: readRequestTimeLimitMinutes(), compactAtPercent: Math.min(95, Math.max(50, compactAt || 90)), compactAtTokens, embeddingProvider: embProvider === 'none' ? undefined : embProvider, embeddingModel: embModel || undefined };
   if (s.port) settingsPayload.port = s.port;
   // Workspace save location. Like port, it persists to config.json and takes
   // effect on restart — the migration of existing files runs at next boot,
@@ -70,6 +81,8 @@ async function saveSettings() {
     alert('Failed to save. Your settings were not saved: ' + e.message);
     return;
   }
+  // Only now: the cache is what the next SAVE takes for the saved provider and model.
+  localStorage.setItem('lax_settings', JSON.stringify(s));
   // If port changed, tell user to restart the app
   if (s.port && String(s.port) !== String(currentPort)) {
     alert('Port changed to ' + s.port + '. Please quit and relaunch Local Agent X for this to take effect.');

@@ -279,6 +279,23 @@ describe("every HTTP built-in", () => {
     expect(endpoint.params?.[param]?.description).toContain(value);
   });
 
+  // Meta answers an insights call that names no metric, or a retired one, with
+  // an error, so every insights endpoint tells the agent which to ask for.
+  const insights = http.flatMap((d) => d.endpoints.filter((e) => e.path.endsWith("/insights")).map((e) => ({ id: d.id, endpoint: e })));
+  it.each(insights)("tells the agent $id's $endpoint.path needs a metric, and names some", ({ id, endpoint }) => {
+    const line = toldToAgent(id).split("\n").find((l) => l.startsWith(`- ${endpoint.method} ${endpoint.path} `))!;
+    expect(line).toMatch(/metric is required/i);
+    const suggested = line.match(/\?metric=([a-z_,]+)/)?.[1].split(",") ?? [];
+    expect(suggested.length).toBeGreaterThan(0);
+    expect(endpoint.params?.metric?.required).toBe(true);
+    expect(endpoint.params?.metric?.description).toContain(suggested.join(","));
+  });
+
+  it("suggests current Facebook post metrics, and on no connector an impressions metric Meta has retired", () => {
+    expect(toldToAgent("facebook")).toContain("?metric=post_media_view,post_total_media_view_unique,post_clicks");
+    for (const d of http) expect(JSON.stringify(d.endpoints), d.id).not.toMatch(/\b(page|post)_impressions/);
+  });
+
   it("declares only reads for the money services, so the agent is never offered a change", () => {
     for (const id of ["stripe"]) {
       expect(http.find((d) => d.id === id)!.endpoints.every((e) => e.method === "GET"), id).toBe(true);

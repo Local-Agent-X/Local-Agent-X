@@ -86,14 +86,20 @@ var laxAgentJobs = (function () {
 
   /** Under each job, the agent's connectors it uses when it runs on its own.
    *  All ticked means "whatever the agent has", so a connector switched on
-   *  later is included; unticking one narrows the job to the rest. */
+   *  later is included; unticking one narrows the job to the rest. One that is
+   *  not connected right now has no tick; `read` keeps it as the job had it. */
   function paintConnectors(jobs, agent, connected) {
-    var mine = connected.filter(function (c) { return (agent.connectors || []).indexOf(c.id) !== -1; });
+    var has = agent.connectors || [];
+    var mine = connected.filter(function (c) { return has.indexOf(c.id) !== -1; });
+    var notShown = function (id) { return !mine.some(function (c) { return c.id === id; }); };
     Array.prototype.forEach.call(jobs.querySelectorAll('.agent-job-uses'), function (uses) {
       uses.textContent = '';
       uses.dataset.loaded = '1';
-      if (mine.length === 0) return;
       var own = uses.dataset.connectors ? JSON.parse(uses.dataset.connectors) : null;
+      uses.dataset.unshown = JSON.stringify((own || has).filter(notShown));
+      // Ticks that leave some out, or no ticks at all, cannot lift the job's own list.
+      if (own && (mine.length === 0 || has.some(notShown))) uses.dataset.limited = '1';
+      if (mine.length === 0) return;
       uses.appendChild(el('span', 'agent-card-label', 'On its own it may use:'));
       mine.forEach(function (c) {
         var label = el('label', 'agent-job-use');
@@ -122,7 +128,7 @@ var laxAgentJobs = (function () {
         var boxes = Array.prototype.slice.call(uses.querySelectorAll('input[type=checkbox]'));
         var ticked = boxes.filter(function (box) { return box.checked; }).map(function (box) { return box.value; });
         // All ticked is "whatever the agent has": nothing is sent, so nothing is pinned.
-        if (boxes.length > 0 && ticked.length < boxes.length) job.connectors = ticked;
+        if (ticked.length < boxes.length || uses.dataset.limited) job.connectors = ticked.concat(JSON.parse(uses.dataset.unshown));
       } else if (uses.dataset.connectors) {
         job.connectors = JSON.parse(uses.dataset.connectors);
       }

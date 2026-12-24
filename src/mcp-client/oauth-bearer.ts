@@ -16,9 +16,16 @@
  *   again).
  * - A refresh the authorization server refuses (the grant is gone) drops the
  *   tokens and leaves the server needing sign-in, unless another renewal
- *   saved a newer refresh token meanwhile. One that could not get an answer,
- *   and a renewed token the server refuses at once, are not tried again until
- *   a backoff (30 s doubling to 10 min) passes; after three renewed tokens in
+ *   saved a newer refresh token meanwhile. When what it refuses is the client
+ *   itself (invalid_client), a client this app registered is forgotten with
+ *   them. One the user configured is kept, and a message that it was refused
+ *   is logged; the server's row shows that message only while the server stays
+ *   connected (server-status.ts). A refusal while it is connecting fails the
+ *   connect with the general "needs the user to sign in", so there the message
+ *   is in the log alone.
+ * - A renewal that could not get an answer, and a renewed token the server
+ *   refuses at once, are not tried again until a backoff (30 s doubling to
+ *   10 min) passes; after three renewed tokens in
  *   a row are refused at once, the address needs a sign-in (see below). A
  *   token is taken to last at least MIN_TOKEN_LIFETIME_S (oauth-client.ts),
  *   so one issued dead is refused by the server and counts against its
@@ -67,7 +74,7 @@
  */
 import { createLogger } from "../logger.js";
 import { redactCredentials } from "../security/secrets/index.js";
-import { requestMcpTokenRefresh } from "./oauth-client.js";
+import { forgetRefusedMcpClient, MCP_CONFIGURED_CLIENT_REFUSED, requestMcpTokenRefresh } from "./oauth-client.js";
 import { type McpAuthChallenge, mcpOAuthReach } from "./oauth-discovery.js";
 import {
   configuredMcpClientSecret, dropMcpOAuth, dropMcpOAuthTokens, loadMcpOAuth, mcpOAuthVault, type McpOAuthRecord, type McpOAuthSignIn, type McpOAuthVault,
@@ -211,6 +218,8 @@ export class McpBearerAuth {
   private signInNeededAt: number | null = null;
   /** Why renewal waits, when it is the user's to fix (hold()). */
   private notice: string | null = null;
+  /** The last renewal was refused because the authorization server does not accept the configured client. */
+  private configuredClientRefused = false;
   /** The forgetMcpRenewals count for this address this connection's own state was kept under. */
   private generation: number;
   private readonly vault: () => McpOAuthVault | null;
@@ -245,12 +254,20 @@ export class McpBearerAuth {
       this.refusedRenewals = 0;
       this.signInNeededAt = null;
       this.notice = null;
+      this.configuredClientRefused = false;
     }
     return this;
   }
 
-  /** While renewal waits because of a setting the user can change (strict web access): what to change, in their words. */
-  get renewalNotice(): string | null { return this.renewalPaused ? this.notice : null; }
+  /**
+   * What the user can change, in their words: while renewal waits on strict
+   * web access, or while the server needs a sign-in because its configured
+   * client was refused. The server's row reads it only while connected.
+   */
+  get renewalNotice(): string | null {
+    if (this.renewalPaused) return this.notice;
+    return this.configuredClientRefused && this.needsSignIn ? MCP_CONFIGURED_CLIENT_REFUSED : null;
+  }
 
   private get url(): string { return this.opts.config.url; }
 
@@ -412,8 +429,13 @@ export class McpBearerAuth {
     // Another renewal rotated the refresh token meanwhile: its sign-in stands, and its token is the one to send.
     const now = loadMcpOAuth(vault, this.url);
     if (now?.refresh && now.refresh !== sent) return true;
-    dropMcpOAuthTokens(vault, this.url);
+    if (!result.clientRefused || !forgetRefusedMcpClient(vault, this.url, s.record.issuer, s.record.clientId)) dropMcpOAuthTokens(vault, this.url);
+    this.configuredClientRefused = !!result.clientRefused && !s.record.registered;
     this.signInNeededAt = clock();
+    if (this.configuredClientRefused) {
+      logger.warn(`[mcp:${this.opts.serverName}] ${MCP_CONFIGURED_CLIENT_REFUSED}`);
+      return false;
+    }
     logger.warn(`[mcp:${this.opts.serverName}] Its sign-in could not be renewed (${reason}); the user must sign in again in Settings`);
     return false;
   }

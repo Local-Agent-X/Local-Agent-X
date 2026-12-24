@@ -8,20 +8,12 @@
 // can say so. Titles can come from a connected calendar or a mail, so the
 // list is fenced as external content.
 
+import type { CalendarEvent } from "../../calendar/index.js";
 import { wrapExternalContent } from "../../sanitize.js";
 
 /** How far ahead a chat is told about. */
 export const COMING_UP_WINDOW_MS = 48 * 60 * 60 * 1000;
 export const COMING_UP_CAP = 6;
-
-export interface UpcomingEvent {
-  id: string;
-  title: string;
-  start: string;
-  end: string;
-  location?: string;
-  sourceId: string;
-}
 
 function when(iso: string): string {
   const d = new Date(iso);
@@ -30,12 +22,12 @@ function when(iso: string): string {
     : iso;
 }
 
-const allDay = (e: UpcomingEvent) => /^\d{4}-\d{2}-\d{2}$/.test(e.start);
-const overlap = (a: UpcomingEvent, b: UpcomingEvent) => !allDay(a) && !allDay(b)
+const allDay = (e: CalendarEvent) => /^\d{4}-\d{2}-\d{2}$/.test(e.start);
+const overlap = (a: CalendarEvent, b: CalendarEvent) => !allDay(a) && !allDay(b)
   && Date.parse(a.start) < Date.parse(b.end || b.start) && Date.parse(b.start) < Date.parse(a.end || a.start);
 
 /** The digest line, or null when nothing is coming up. */
-export function comingUpLine(events: readonly UpcomingEvent[]): string | null {
+export function comingUpLine(events: readonly CalendarEvent[]): string | null {
   const shown = events.slice(0, COMING_UP_CAP);
   if (shown.length === 0) return null;
   const lines = shown.map((e, i) => {

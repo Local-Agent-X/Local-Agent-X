@@ -44,8 +44,8 @@ import { opEditedSourcePaths } from "../middlewares/verify-gate.js";
 import { workspaceRoot } from "../../config.js";
 import { toldUserLine, TOLD_USER_WINDOW_MS, TOLD_USER_CAP } from "./told-user.js";
 import { recentInbox } from "../../inbox/index.js";
-import { comingUpLine, COMING_UP_WINDOW_MS, type UpcomingEvent } from "./coming-up.js";
-import { eventsBetween } from "../../calendar/index.js";
+import { comingUpLine, COMING_UP_WINDOW_MS } from "./coming-up.js";
+import { eventsBetween, type CalendarEvent } from "../../calendar/index.js";
 import { openPublishFollowUps } from "../../inbox/publish-follow-ups.js";
 import { wrapExternalContent } from "../../sanitize.js";
 
@@ -151,7 +151,7 @@ export async function buildSituationalAwareness(op: Op, turnIdx: number): Promis
 }
 
 /** The next commitments; a calendar that cannot be read never fails the turn. */
-async function upcoming(now: Date): Promise<UpcomingEvent[]> {
+async function upcoming(now: Date): Promise<CalendarEvent[]> {
   try {
     return (await eventsBetween(now, new Date(now.getTime() + COMING_UP_WINDOW_MS))).events;
   } catch (e) {
@@ -184,7 +184,7 @@ export function composeDigest(input: {
   /** IANA zone for `now`; the server's own by default. */
   timeZone?: string;
   /** The user's next commitments, soonest first (coming-up.ts). */
-  comingUp?: UpcomingEvent[];
+  comingUp?: CalendarEvent[];
   /** What LAX told the user outside this chat lately (their inbox), newest first. */
   toldUser?: Array<{ title: string; createdAt: number; updatedAt?: number }>;
   /** Open follow-ups from earlier publishes of the repository in use, one per line. */

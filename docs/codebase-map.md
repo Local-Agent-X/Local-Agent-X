@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2652 non-test source files · 35 oversized · 328 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2653 non-test source files · 34 oversized · 329 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -74,7 +74,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/messaging-bridge/` | 11 | 6 | M |  |
 | `src/agent-guards/` | 10 | 15 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
-| `src/plugin-system/` | 10 | 12 | L |  |
+| `src/plugin-system/` | 10 | 13 | L |  |
 | `src/android/` | 9 | 8 | M |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
 | `src/conversation/` | 9 | 5 | M |  |
@@ -282,7 +282,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/mcp-client/manifest.ts#assessMcpManifest`
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
 - `src/ops/tools/op-submit-async.ts#opSubmitAsyncTool.execute`
-- `src/plugin-system.ts#PluginManager.loadPluginAtPath`
 - `src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream`
 - `src/routes/apps.ts#handleAppRoutes`
 - `src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes`
@@ -317,7 +316,6 @@ In the warning band (a file over 280 code lines, a function over 60 of its own),
 sizes in tens. Before adding to one, find the job that grew and move it to a module named after that
 job. Comments are free: never cut them to fit.
 
-- `src/plugin-system.ts` — 350+ code lines (cap 350)
 - `src/agents/personal.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/checkpoint.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
@@ -339,6 +337,7 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/workflow-resolver.ts` — 320+ code lines (cap 350)
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)
 - `src/canonical-loop/adapters/tool-call-text-corpus.ts` — 320+ code lines (cap 350)
+- `src/plugin-system.ts` — 320+ code lines (cap 350)
 - `src/protocols/learned-effectiveness.ts` — 320+ code lines (cap 350)
 - `src/protocols/learned-lifecycle.ts` — 320+ code lines (cap 350)
 - `src/sandbox/docker-execution-runtime.ts` — 320+ code lines (cap 350)
@@ -438,6 +437,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/tools/facts.ts#remember.execute` — 90+ own code lines (cap 100)
 - `src/memory/tools/save.ts#createSaveTools` — 90+ own code lines (cap 100)
 - `src/memory/tools/save.ts#withProfileWrite:callback@213` — 90+ own code lines (cap 100)
+- `src/plugin-system.ts#PluginManager.loadPluginAtPath` — 90+ own code lines (cap 100)
 - `src/protocols/builder.ts#createBuilderTools` — 90+ own code lines (cap 100)
 - `src/routes/agents/history.ts#handleAgentHistoryRoutes` — 90+ own code lines (cap 100)
 - `src/routes/agents/personal.ts#handlePersonalAgentRoutes` — 90+ own code lines (cap 100)

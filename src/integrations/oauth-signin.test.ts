@@ -3,6 +3,7 @@
 // asks for the defaults plus what the user added, the code is traded with
 // PKCE through the right app, and the sign-in is kept and recorded.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -136,6 +137,47 @@ describe("signing in to Google", () => {
     const state = await finished("google-workspace");
     expect(state.error).toContain("an admin may have to approve Local Agent X first");
     expect(tokenCalls).toHaveLength(0);
+  });
+});
+
+// PKCE as the service enforces it (RFC 7636): it keeps the challenge from the
+// authorize URL and refuses the trade unless the verifier hashes to it. The
+// expected challenge is computed here, not by the app's own helper.
+describe("the PKCE proof a sign-in sends", () => {
+  /** One whole sign-in: the URL the browser is given and the form the token server gets. */
+  async function signIn(service: Parameters<typeof startSignIn>[0]) {
+    tokenCalls.length = 0;
+    const started = await startSignIn(service, [], port(), record());
+    if (!("authUrl" in started)) throw new Error(started.error);
+    const query = new URL(started.authUrl).searchParams;
+    await fetch(`${query.get("redirect_uri")}?code=the-code&state=${query.get("state")}`);
+    expect((await finished(service.id)).status).toBe("done");
+    const form = new URLSearchParams(tokenCalls[0].body);
+    expect(form.get("code")).toBe("the-code");
+    return { authUrl: started.authUrl, query, form };
+  }
+
+  it("sends the verifier's S256 hash through the browser, and the verifier itself only in the trade", async () => {
+    const verifiers = new Set<string>();
+    for (let i = 0; i < 2; i++) {
+      const { authUrl, query, form } = await signIn(config);
+      const verifier = form.get("code_verifier") ?? "";
+      expect(verifier).toMatch(/^[A-Za-z0-9._~-]{43,128}$/);
+      expect(query.get("code_challenge_method")).toBe("S256");
+      expect(query.get("code_challenge")).not.toBe(verifier);
+      expect(decodeURIComponent(authUrl)).not.toContain(verifier);
+      expect(query.get("code_challenge")).toBe(createHash("sha256").update(verifier).digest("base64url"));
+      verifiers.add(verifier);
+    }
+    expect(verifiers.size, "each sign-in makes its own verifier").toBe(2);
+  });
+
+  it("sends neither to a service declared without PKCE", async () => {
+    if (config.auth?.type !== "oauth") throw new Error("Google's declaration has no sign-in");
+    const { query, form } = await signIn({ ...config, auth: { ...config.auth, pkce: false } });
+    expect(query.has("code_challenge")).toBe(false);
+    expect(query.has("code_challenge_method")).toBe(false);
+    expect(form.has("code_verifier")).toBe(false);
   });
 });
 

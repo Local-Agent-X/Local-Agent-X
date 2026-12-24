@@ -7,9 +7,11 @@ function ideRevertMenuEl()  { return document.getElementById('ide-revert-menu');
 function ideRevertBtnEl()   { return document.getElementById('ide-revert-btn'); }
 function ideForwardBtnEl()  { return document.getElementById('ide-forward-btn'); }
 
-// Cursor: which turnIdx we're currently AT, or null = at the latest snapshot.
-// Set by ideRevertSnapshot; advanced by ideForwardSnapshot; cleared when a
-// new turn lands (snapshot list grows past where we were).
+// Cursor: the snapshot we're currently AT, or null = at the latest one.
+// { appId, ts, newestTs }: newestTs is the newest snapshot there was when the
+// user reverted. Restoring adds no snapshot, so one newer than newestTs is a
+// build that landed since, and the cursor is dropped. Snapshots are told apart
+// and ordered by ts: turn numbers restart with each message the user sends.
 let _ideSnapshotCursor = null;
 // Last seen items list — cached so Forward doesn't have to re-fetch.
 let _ideSnapshotItems = [];
@@ -60,11 +62,11 @@ async function ideRefreshSnapshots() {
     if (!r.ok) { _ideSnapshotItems = []; _ideRenderRevertMenu([]); return; }
     const items = await r.json();
     _ideSnapshotItems = Array.isArray(items) ? items : [];
-    // If a new turn snapshot landed after we were holding a cursor, the
-    // user has implicitly accepted a new "latest" — clear the cursor so
-    // Forward goes back to disabled.
-    if (_ideSnapshotCursor !== null && _ideSnapshotItems.length > 0
-        && _ideSnapshotItems[0].turnIdx > _ideSnapshotCursor) {
+    // If a new turn snapshot landed since the revert, the user has implicitly
+    // accepted a new "latest" — clear the cursor so Forward goes back to
+    // disabled. A cursor held for another app means nothing here either.
+    if (_ideSnapshotCursor !== null && (_ideSnapshotCursor.appId !== _ideAppId
+        || (_ideSnapshotItems.length > 0 && _ideSnapshotItems[0].ts > _ideSnapshotCursor.newestTs))) {
       _ideSnapshotCursor = null;
     }
     _ideUpdateForwardBtn();
@@ -94,7 +96,9 @@ async function ideRevertSnapshot(turnIdx, ts) {
   if (!confirm(`Restore app files to turn ${turnIdx}? Files edited in later turns will be overwritten with the snapshot.`)) return;
   const menu = ideRevertMenuEl();
   if (menu) menu.style.display = 'none';
-  await _ideDoRestore(turnIdx, ts, /* newCursor */ turnIdx, /* statusVerb */ 'Reverted');
+  // Items are newest-first, and are the list this row was picked from.
+  const newestTs = _ideSnapshotItems.length > 0 ? _ideSnapshotItems[0].ts : ts;
+  await _ideDoRestore(turnIdx, ts, newestTs, /* statusVerb */ 'Reverted');
 }
 
 // Step forward toward the most recent snapshot. Disabled until a revert
@@ -106,23 +110,21 @@ async function ideForwardSnapshot() {
   // Make sure the cached list is fresh before deciding "next-newer".
   await ideRefreshSnapshots();
   if (_ideSnapshotItems.length === 0 || _ideSnapshotCursor === null) return;
-  // Items are newest-first. The "next-newer" turn is the one with the
-  // smallest turnIdx that's still > cursor.
+  // The "next-newer" snapshot is the one with the smallest ts that's still
+  // > cursor.
   let next = null;
   for (const s of _ideSnapshotItems) {
-    if (s.turnIdx > _ideSnapshotCursor && (!next || s.turnIdx < next.turnIdx)) next = s;
+    if (s.ts > _ideSnapshotCursor.ts && (!next || s.ts < next.ts)) next = s;
   }
   if (!next) return;
-  // If we're stepping to the absolute newest, clear the cursor afterwards
-  // so the button disables — we're "back at HEAD".
-  const isLatest = next.turnIdx === _ideSnapshotItems[0].turnIdx;
-  await _ideDoRestore(next.turnIdx, next.ts, isLatest ? null : next.turnIdx, 'Forward to');
+  await _ideDoRestore(next.turnIdx, next.ts, _ideSnapshotCursor.newestTs, 'Forward to');
 }
 
-async function _ideDoRestore(turnIdx, ts, newCursor, statusVerb) {
+async function _ideDoRestore(turnIdx, ts, newestTs, statusVerb) {
   if (typeof _ideAppId === 'undefined' || !_ideAppId) return;
+  const appId = _ideAppId;
   try {
-    const r = await fetch(`${API}/api/apps/${_ideAppId}/revert`, {
+    const r = await fetch(`${API}/api/apps/${appId}/revert`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -135,7 +137,9 @@ async function _ideDoRestore(turnIdx, ts, newCursor, statusVerb) {
       alert('Restore failed: ' + (out.error || (out.errors && out.errors.join('; ')) || 'unknown error'));
       return;
     }
-    _ideSnapshotCursor = newCursor;
+    // At the newest snapshot there is nothing to step forward to, so the
+    // cursor clears and the button disables — we're "back at HEAD".
+    _ideSnapshotCursor = ts < newestTs ? { appId, ts, newestTs } : null;
     _ideUpdateForwardBtn();
     if (typeof ideRefreshPreview === 'function') ideRefreshPreview();
     if (typeof ideLoadFiles === 'function') ideLoadFiles();

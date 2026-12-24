@@ -9,7 +9,6 @@ CONTINUE src x2
 err src x2
 fingerprintOf src x2
 GENESIS_PREV_HASH src x2
-loadStore src x2
 logger src x2
 ok src x2
 prompt src x2

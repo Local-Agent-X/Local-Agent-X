@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { READ_ONLY_ACTIONS } from "./action-tables.js";
+import { ANDROID_READ_ONLY_ACTIONS as READ_ONLY_ACTIONS } from "./action-tables.js";
 import { ANDROID_TOOL_PARAMETERS } from "./description.js";
 
 const ALL_ACTIONS = (ANDROID_TOOL_PARAMETERS.properties.action as { enum: string[] }).enum;

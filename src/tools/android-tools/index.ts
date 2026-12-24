@@ -19,7 +19,7 @@ import {
   ANDROID_TOOL_COMPACT_DESCRIPTION,
   ANDROID_TOOL_PARAMETERS,
 } from "./description.js";
-import { READ_ONLY_ACTIONS } from "./action-tables.js";
+import { ANDROID_READ_ONLY_ACTIONS } from "./action-tables.js";
 import { deviceHoldGate, sdkReadinessGate } from "./gates.js";
 import { handleListDevices, handleStartEmulator, handleStopEmulator } from "./devices.js";
 import { handleTap, handleSwipe, handleTypeText, handleKeyEvent } from "./interact.js";
@@ -30,7 +30,7 @@ import { err } from "../result-helpers.js";
 export function createAndroidTools(): ToolDefinition[] {
   const androidTool: ToolDefinition = {
     name: ANDROID_TOOL_NAME,
-    effect: (args) => READ_ONLY_ACTIONS.has(String(args.action || ""))
+    effect: (args) => ANDROID_READ_ONLY_ACTIONS.has(String(args.action || ""))
       ? { class: "read-only" }
       : { class: "non-idempotent" },
     description: ANDROID_TOOL_DESCRIPTION,

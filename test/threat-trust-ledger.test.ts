@@ -34,24 +34,24 @@ afterEach(async () => {
 
 describe("fingerprintOf", () => {
   it("builds <sourceType>:<hostname> for URL sinks", async () => {
-    const { fingerprintOf } = await import("../src/threat/trust-ledger.js");
+    const { exfilPatternFingerprint: fingerprintOf } = await import("../src/threat/trust-ledger.js");
     expect(fingerprintOf("shell", "https://cloud.thrivemetrics.com/po/new")).toBe("shell:cloud.thrivemetrics.com");
     expect(fingerprintOf("file_read", "https://api.x.ai/v1/messages")).toBe("file_read:api.x.ai");
   });
 
   it("lowercases the hostname", async () => {
-    const { fingerprintOf } = await import("../src/threat/trust-ledger.js");
+    const { exfilPatternFingerprint: fingerprintOf } = await import("../src/threat/trust-ledger.js");
     expect(fingerprintOf("shell", "https://Cloud.Thrivemetrics.COM/x")).toBe("shell:cloud.thrivemetrics.com");
   });
 
   it("returns null when sink is not a URL (can't build learnable pattern)", async () => {
-    const { fingerprintOf } = await import("../src/threat/trust-ledger.js");
+    const { exfilPatternFingerprint: fingerprintOf } = await import("../src/threat/trust-ledger.js");
     expect(fingerprintOf("shell", "click_button")).toBeNull();
     expect(fingerprintOf("shell", "")).toBeNull();
   });
 
   it("returns null when sourceType is empty", async () => {
-    const { fingerprintOf } = await import("../src/threat/trust-ledger.js");
+    const { exfilPatternFingerprint: fingerprintOf } = await import("../src/threat/trust-ledger.js");
     expect(fingerprintOf("", "https://x.com")).toBeNull();
   });
 });

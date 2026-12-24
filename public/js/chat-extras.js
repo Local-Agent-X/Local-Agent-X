@@ -59,6 +59,10 @@ function highlightLiteral(text, query) {
     .join('');
 }
 
+// The roles a stored message can have. A chat pulled by sync is stored unchecked,
+// so any other value is shown as "unknown", never as itself.
+const GS_ROLES = ['user', 'assistant', 'system', 'tool'];
+
 async function runGlobalSearch(query) {
   const resultsEl = document.getElementById('global-search-results');
   if (!resultsEl) return;
@@ -81,9 +85,9 @@ async function runGlobalSearch(query) {
     resultsEl.innerHTML = data.results.map(r => {
       const matchHtml = r.matches.map(m => {
         const highlighted = highlightLiteral(m.snippet, query);
-        return `<div class="gs-result-match"><span style="color:var(--muted);font-size:.6rem">${m.role}:</span> ${highlighted}</div>`;
+        return `<div class="gs-result-match"><span style="color:var(--muted);font-size:.6rem">${esc(GS_ROLES.includes(m.role) ? m.role : 'unknown')}:</span> ${highlighted}</div>`;
       }).join('');
-      return `<div class="gs-result" onclick="closeGlobalSearch();selectChat('${esc(r.sessionId)}')">
+      return `<div class="gs-result" data-chat-id="${esc(r.sessionId)}" onclick="closeGlobalSearch();selectChat(this.dataset.chatId)">
         <div class="gs-result-title">${esc(r.title)}</div>
         ${matchHtml}
         <div class="gs-result-meta">${r.matches.length} match${r.matches.length > 1 ? 'es' : ''}</div>

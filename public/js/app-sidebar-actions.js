@@ -121,10 +121,27 @@ function openProjectFromFlyout(id, e) {
 }
 
 // Move to project… in a chat's ⋯ menu (sidebar-menus.js) lands here.
-function moveChat(chatId, projectId, e) {
+// The server's copy is what every sync reads back, so the move is made there
+// first and shown once it is saved; an empty projectId takes the chat out.
+async function moveChat(chatId, projectId, e) {
   e.stopPropagation();
+  const asked = chats.find(c => c.id === chatId);
+  if (!asked) return;
+  try {
+    const r = await apiFetch(`/api/sessions/${encodeURIComponent(chatId)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId: projectId || null }) });
+    // A new chat has no record there until its first message, which carries its project.
+    const unsent = r.status === 404 && !asked.serverBacked;
+    if (!r.ok && !unsent) {
+      const body = await r.json().catch(() => ({}));
+      alert(`Couldn't move the chat: ${body.error || `HTTP ${r.status}`}`);
+      return;
+    }
+  } catch (err) { alert('Couldn\'t move the chat: ' + (err?.message || err)); return; }
+  // Looked up again: a sync during the request may have replaced the object.
   const chat = chats.find(c => c.id === chatId);
-  if (chat) { if (projectId) chat.projectId = projectId; else delete chat.projectId; }
+  if (!chat) return;
+  if (projectId) chat.projectId = projectId; else delete chat.projectId;
+  chat._movedAt = Date.now();
   saveChats(); renderSidebar();
 }
 

@@ -118,7 +118,7 @@ export function looksTruncated(text: string): boolean {
   return !SENTENCE_END_CHARS.includes(lastChar);
 }
 
-export interface ValidationResult {
+export interface MissionOutputValidation {
   valid: boolean;
   contentValid: boolean;
   reason?: string;
@@ -132,7 +132,7 @@ export interface ValidationResult {
   };
 }
 
-export function validateMissionOutput(prompt: string, output: string, stopReason: string): ValidationResult {
+export function validateMissionOutput(prompt: string, output: string, stopReason: string): MissionOutputValidation {
   const trimmed = output.trim();
   if (!trimmed) {
     return { valid: false, contentValid: false, reason: `empty output (stop=${stopReason})`, details: { tooShort: true } };
@@ -219,7 +219,7 @@ export async function validateMissionOutputConfirmed(
   output: string,
   stopReason: string,
   confirm: ConfirmRejectionFn = DEFAULT_CONFIRM,
-): Promise<ValidationResult> {
+): Promise<MissionOutputValidation> {
   const v = validateMissionOutput(prompt, output, stopReason);
   if (v.contentValid) return v;
   const d = v.details;

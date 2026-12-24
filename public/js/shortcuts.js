@@ -213,7 +213,6 @@ document.addEventListener('keydown', (e) => {
 
 // ── Browser Notifications (feature 96) ──
 let notificationsEnabled = false;
-let taskStartTime = 0;
 const LONG_TASK_THRESHOLD = 10000; // 10 seconds
 
 function requestNotificationPermission() {
@@ -226,7 +225,10 @@ function requestNotificationPermission() {
 
 function notifyTaskComplete(title, chatId) {
   if (document.hasFocus()) return;
-  if (Date.now() - taskStartTime < LONG_TASK_THRESHOLD) return;
+  // The stream store's start of this chat's turn, whoever sent it; it outlives
+  // the turn's end, until the chat's next turn sets its own.
+  const turn = ChatStreamStore.get(chatId);
+  if (!turn || !turn.turnStartedMs || Date.now() - turn.turnStartedMs < LONG_TASK_THRESHOLD) return;
   // In the desktop app the toast is the app's own: a click on it restores and
   // raises the window. A web Notification's click can only call window.focus(),
   // which neither un-minimizes the window nor brings it in front of another app.
@@ -252,7 +254,6 @@ const _origSendMessage = typeof sendMessage === 'function' ? sendMessage : null;
 document.addEventListener('DOMContentLoaded', () => {
   requestNotificationPermission();
 });
-// Notification triggers are wired through the streaming events in chat.js via
-// window.notifyTaskComplete and window.taskStartTime
+// Called as a turn ends, by chat-send-ws.js and chat-send-http.js.
 window.notifyTaskComplete = notifyTaskComplete;
 window.taskStartTime = 0;

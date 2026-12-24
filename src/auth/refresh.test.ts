@@ -9,7 +9,7 @@
  * until a fresh login (new refresh token) re-arms it.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const loadAnthropicTokens = vi.fn();
 const refreshAnthropicTokens = vi.fn();
@@ -92,13 +92,19 @@ describe("tickAnthropic give-up behavior", () => {
   });
 });
 
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
 const DEAD = 'refresh failed (400): {"error":"invalid_grant"}';
 
 // Every subscription sign-in LAX owns renews in the background. xAI was left
 // out until 2026-12-03: a Grok sign-in that sat idle had nothing renewing it
 // and nothing to say it had died (a live Grok sign-out, July 2026).
 describe("every subscription provider renews in the background", () => {
+  afterEach(() => {
+    stopAuthRefreshTimer();
+    vi.useRealTimers();
+  });
+
   it("the timer's first pass renews ChatGPT, Anthropic and xAI when each is due", async () => {
     loadTokens.mockReturnValue({ accessToken: "c", refreshToken: "c-r", expiresAt: 1 } as never);
     loadAnthropicTokens.mockReturnValue(EXPIRED);
@@ -119,6 +125,45 @@ describe("every subscription provider renews in the background", () => {
     loadXaiTokens.mockReturnValue({ accessToken: "x", refreshToken: "x-r", expiresAt: Date.now() + 5 * HOUR, provider: "xai" } as never);
     await tickXai();
     expect(refreshXaiTokens).not.toHaveBeenCalled();
+  });
+
+  it.each([1, 5, 9])("renews a sign-in that is still valid with %i minutes left", async (minutesLeft) => {
+    const xai = { accessToken: "x", refreshToken: "x-r", expiresAt: Date.now() + minutesLeft * MINUTE, provider: "xai" };
+    loadXaiTokens.mockReturnValue(xai as never);
+    refreshXaiTokens.mockResolvedValue({ ...xai, accessToken: "x2", expiresAt: Date.now() + 5 * HOUR });
+    await tickXai();
+    expect(refreshXaiTokens).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a sign-in alone when it is just outside the window", async () => {
+    loadXaiTokens.mockReturnValue({ accessToken: "x", refreshToken: "x-r", expiresAt: Date.now() + 12 * MINUTE, provider: "xai" } as never);
+    await tickXai();
+    expect(refreshXaiTokens).not.toHaveBeenCalled();
+  });
+
+  it("keeps checking after launch: a sign-in that comes due later is renewed before it expires", async () => {
+    vi.useFakeTimers();
+    const expiresAt = Date.now() + HOUR;
+    const providers = [
+      { load: loadTokens, refresh: refreshTokens, signIn: { accessToken: "c", refreshToken: "c-r", expiresAt } },
+      { load: loadAnthropicTokens, refresh: refreshAnthropicTokens, signIn: { ...EXPIRED, refreshToken: "a-r", expiresAt } },
+      { load: loadXaiTokens, refresh: refreshXaiTokens, signIn: { accessToken: "x", refreshToken: "x-r", expiresAt, provider: "xai" } },
+    ];
+    for (const { load, refresh, signIn } of providers) {
+      load.mockReturnValue(signIn as never);
+      refresh.mockImplementation(async () => {
+        const renewed = { ...signIn, expiresAt: Date.now() + 5 * HOUR };
+        load.mockReturnValue(renewed as never);
+        return renewed;
+      });
+    }
+
+    startAuthRefreshTimer();
+    await vi.advanceTimersByTimeAsync(HOUR / 2);
+    for (const { refresh } of providers) expect(refresh).not.toHaveBeenCalled(); // not due yet
+
+    await vi.advanceTimersByTimeAsync(HOUR / 2 - MINUTE); // a minute before they expire
+    for (const { refresh } of providers) expect(refresh).toHaveBeenCalledTimes(1);
   });
 });
 

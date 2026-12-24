@@ -337,3 +337,78 @@ describe("signing in to X", () => {
     expect(Object.fromEntries(new URLSearchParams(tokenCalls[0].body))).toEqual({ token: "x-r", token_type_hint: "refresh_token", client_id: "x-app" });
   });
 });
+
+// The user closed the browser tab and pressed Sign in again: the earlier
+// attempt's listener is still waiting, and on X's one registered port it would
+// keep the new attempt from starting. That a sign-in to another service is left
+// alone is the overlapping case under "the PKCE proof a sign-in sends".
+describe("starting a sign-in again after abandoning one", () => {
+  const x = { ...twitterIntegration, secretName: "TWITTER_BEARER_TOKEN" };
+  const begun: string[] = [];
+
+  async function begin(service: Parameters<typeof startSignIn>[0]) {
+    const started = await startSignIn(service, [], port(), record());
+    if (!("authUrl" in started)) throw new Error(started.error);
+    const query = new URL(started.authUrl).searchParams;
+    const redirect = query.get("redirect_uri")!;
+    begun.push(redirect);
+    return { redirect, state: query.get("state")! };
+  }
+
+  /** The HTTP status a redirect is answered with, or the code of the connection's failure. */
+  async function sendRedirect(redirect: string, query: string): Promise<number | string> {
+    try {
+      return (await fetch(`${redirect}?${query}`, { signal: AbortSignal.timeout(5_000) })).status;
+    } catch (e) {
+      const { cause, name } = e as Error & { cause?: { code?: string } };
+      return cause?.code ?? name;
+    }
+  }
+
+  beforeEach(() => { vault.set("TWITTER_OAUTH_CLIENT_ID", "x-app"); });
+  // A redirect with a wrong state ends whatever still waits there, so no case
+  // leaves a listener behind, X's port above all.
+  afterEach(async () => {
+    for (const redirect of begun.splice(0)) await sendRedirect(redirect, "code=none&state=cleanup");
+  });
+
+  it("starts again on the one port the service redirects to, and the new attempt signs in", async () => {
+    const first = await begin(x);
+    const second = await begin(x);
+    expect(second.redirect).toBe(first.redirect);
+    expect(second.state).not.toBe(first.state);
+    expect(await sendRedirect(second.redirect, `code=second&state=${second.state}`)).toBe(200);
+    expect((await finished("twitter")).status).toBe("done");
+    expect(new URLSearchParams(tokenCalls[0].body).get("code")).toBe("second");
+    expect(vault.get("TWITTER_REFRESH_TOKEN")).toBe("1//refresh");
+  });
+
+  it("refuses the abandoned attempt's late redirect, and trades nothing for it", async () => {
+    const first = await begin(x);
+    await begin(x);
+    expect(await sendRedirect(first.redirect, `code=first&state=${first.state}`)).toBe(400);
+    expect(signInStatus("twitter")?.status).not.toBe("done");
+    expect(tokenCalls).toHaveLength(0);
+    expect(vault.has("TWITTER_REFRESH_TOKEN")).toBe(false);
+  });
+
+  it("stops listening on each abandoned attempt's own port", async () => {
+    const abandoned = [await begin(config), await begin(config)];
+    const latest = await begin(config);
+    for (const { redirect, state } of abandoned) {
+      expect(await sendRedirect(redirect, `code=late&state=${state}`)).toBe("ECONNREFUSED");
+    }
+    expect(tokenCalls).toHaveLength(0);
+    expect(await sendRedirect(latest.redirect, `code=latest&state=${latest.state}`)).toBe(200);
+    expect((await finished("google-workspace")).status).toBe("done");
+  });
+
+  it("shows the new attempt waiting, not the abandoned one's end", async () => {
+    await begin(x);
+    const second = await begin(x);
+    expect(signInStatus("twitter")).toEqual({ status: "waiting" });
+    // Still so after a round trip to the listener, by when the abandoned attempt has settled.
+    expect(await sendRedirect(new URL("/elsewhere", second.redirect).href, "")).toBe(404);
+    expect(signInStatus("twitter")).toEqual({ status: "waiting" });
+  });
+});

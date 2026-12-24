@@ -56,7 +56,10 @@ vi.mock("./server-process", () => ({
 }));
 vi.mock("./open-workspace-file", () => ({ openLinkedFile: mocks.openLinkedFile }));
 vi.mock("./window-injections", () => ({ buildAppDragStripJs: () => "" }));
-vi.mock("./native-view-log", () => ({ startNativeViewLog: () => {} }));
+vi.mock("./native-view-log", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./native-view-log")>()),
+	startNativeViewLog: () => {},
+}));
 
 import { createWindow } from "./window";
 

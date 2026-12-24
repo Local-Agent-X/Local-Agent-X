@@ -15,6 +15,7 @@ import { getSetting } from "./settings";
 import { buildAppDragStripJs } from "./window-injections";
 import { lockAppWindowNavigation } from "./app-window-guards";
 import { isExternalBrowserUrl } from "./url-classify";
+import { describeUrl } from "./native-view-log";
 import { getMainWindow } from "./window";
 
 const AGENT_APP_PATH = /^\/(apps|dashboards)\//;
@@ -47,8 +48,11 @@ export function isAppShellUrl(url: string): boolean {
 }
 
 // The query carries the operator token on our own links and OAuth codes on
-// external ones, and these lines land in desktop-stdio.log.
+// external ones, and these lines land in desktop-stdio.log. Outside http(s) the
+// path is the payload and the scheme can be a user name (`user:password@host`),
+// so describeUrl names those.
 function loggableUrl(url: URL): string {
+  if (url.protocol !== "http:" && url.protocol !== "https:") return describeUrl(url.href, appOrigin());
   const copy = new URL(url.href);
   copy.username = "";
   copy.password = "";

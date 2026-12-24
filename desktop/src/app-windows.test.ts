@@ -153,6 +153,32 @@ describe("window-open routing", () => {
 			expect(logged, secret).not.toContain(secret);
 		}
 	});
+
+	// Outside http(s) the payload is in the path, and a user name typed before a
+	// colon parses as the scheme, so neither may be printed.
+	it.each([
+		["alice:hunter2@auth.example/cb", "other", ["alice", "hunter2", "auth.example"]],
+		["data:text/html;base64,PHNjcmlwdD5TRUNSRVQ8L3NjcmlwdD4=", "data", ["PHNjcmlwdD5", "base64", "text/html"]],
+		["blob:http://127.0.0.1:1234/5f3c-SECRET-id", "blob", ["SECRET", "5f3c", "127.0.0.1"]],
+		["javascript:fetch('https://x/?t=SECRET')", "javascript", ["SECRET", "fetch"]],
+		["mailto:bob@example.com?subject=SECRET", "mailto", ["SECRET", "bob", "example.com"]],
+		["tel:+15555550123", "tel", ["5555550123"]],
+		["myapp://token/SECRET", "other", ["SECRET", "token", "myapp"]],
+		["garbage text SECRET", "(unparseable url)", ["SECRET", "garbage"]],
+	])("logs %s as %s, with nothing the address carries", (url, shown, secrets) => {
+		expect(handleWindowOpen(url)).toEqual({ action: "deny" });
+		expect(log.mock.calls).toEqual([[`[desktop] windowOpenHandler: ${shown}`]]);
+		const logged = log.mock.calls.flat().join("\n");
+		for (const secret of secrets) expect(logged, secret).not.toContain(secret);
+	});
+
+	it.each([
+		["https://alice:hunter2@auth.example/cb?code=SECRET#frag", "https://auth.example/cb"],
+		[`${ORIGIN}/files/report.html?token=${mocks.token}#frag`, `${ORIGIN}/files/report.html`],
+	])("logs the web address %s as its origin and path", (url, shown) => {
+		handleWindowOpen(url);
+		expect(log.mock.calls).toEqual([[`[desktop] windowOpenHandler: ${shown}`]]);
+	});
 });
 
 // The shell is loaded at /?token=<operator token>, so a placeholder link

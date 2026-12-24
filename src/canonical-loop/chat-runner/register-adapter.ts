@@ -1,5 +1,7 @@
 // Provider → adapter dispatch. Picks the right canonical adapter based on
-// prepared.provider and registers it for the op. Three branches:
+// prepared.provider and registers it for the op. Every branch sends the
+// prompt's session-stable sections as the system text (stableSystemText
+// below); the per-message ones are a row of the conversation. The branches:
 //   - anthropic / anthropic-api → AnthropicAdapter (native Messages API)
 //   - codex       → CodexAdapter
 //   - everything else → OpenAICompatAdapter (one wire shape, swapped
@@ -36,9 +38,17 @@ export async function registerAdapterForChat(
     const transport = prepared.provider === "anthropic-api" && prepared.authSource
       ? defaultAnthropicTransport({ credential: prepared.apiKey, source: prepared.authSource })
       : undefined;
-    registerAdapterForOp(opId, () =>
-      createAnthropicAdapter({
-        systemPrompt: prepared.systemPrompt,
+    registerAdapterForOp(opId, () => {
+      // The system text is the prompt's session-stable sections only; what is
+      // rebuilt per message (recalled memory, the clock, the day's log,
+      // notices) is a row of the conversation, seeded after the user's message
+      // (local-prompt-split.ts). In the system text those sections sat IN
+      // FRONT of the conversation, so each new message found none of it in
+      // cache: ~24k tokens read and 98-266k written at every message of a
+      // night's chat (2026-12-24).
+      const split = localPromptSplit(prepared, sessionId);
+      return createAnthropicAdapter({
+        systemPrompt: split ? split.head : prepared.systemPrompt,
         model: prepared.model,
         sessionId,
         forcedToolChoice,
@@ -55,26 +65,21 @@ export async function registerAdapterForChat(
         // A person types into this chat, and may come back after the cache
         // would have expired: it is kept warm meanwhile (cache-keep-alive.ts).
         keepCacheWarm: true,
-        // Split the system prompt into [stable | volatile] instead of shipping
-        // one block. Computed HERE, inside the lazy factory, so it reflects the
-        // final prompt: prepare-request appends learned-protocol/file-
-        // attachments, create-op appends op grounding, and the capability-aware
-        // degradation pass can drop sections — all of which land before the
-        // adapter is actually constructed.
+        // Split the system text into [never changes | changes rarely] blocks
+        // instead of shipping one. Computed HERE, inside the lazy factory, so
+        // it reflects the final prompt: prepare-request and create-op append
+        // sections, and the capability-aware degradation pass can drop some —
+        // all of which land before the adapter is actually constructed.
         //
-        // Without this, one block carried the breakpoint at the END of the
-        // system tier, so any per-turn churn in the dynamic tail (memory
-        // blocks, turn directives, riders) missed AND re-wrote the whole
-        // ~40k-token tier at 1.25x. With it, the stable head reads from cache
-        // instead, and the volatile tail is still covered by the conversation
-        // breakpoint below — nothing that was cached stops being cached.
-        //
-        // The head is core-identity/* + runtime-context + app-manifest +
-        // agent-rules + provider-hint (stableSystemPrefixLength). The manifest is
-        // snapshotted per session; AGENTS.md is re-read and only changes when
-        // the rules are edited (one miss per edit). The head and the tools carry
-        // a 1-hour breakpoint (cache-breakpoints.ts hasStableSystemSplit).
-        systemStablePrefixLen: stableSystemPrefixLength(prepared.renderedPromptSections),
+        // The first block is core-identity/* + runtime-context + app-manifest
+        // + agent-rules + provider-hint (stableSystemPrefixLength). The
+        // manifest is snapshotted per session; AGENTS.md is re-read and only
+        // changes when the rules are edited (one miss per edit). It and the
+        // tools carry a 1-hour breakpoint (cache-breakpoints.ts
+        // hasStableSystemSplit). The second holds what can change within a
+        // chat (the tool guidance when the tool set grows, a folded summary)
+        // and is covered by the conversation breakpoint below.
+        systemStablePrefixLen: stableSystemPrefixLength(split ? split.headSections : prepared.renderedPromptSections),
         // Cache the conversation prefix, not just system+tools.
         //
         // Without this the breakpoint sits at the end of the system blocks and
@@ -83,35 +88,33 @@ export async function registerAdapterForChat(
         // cacheRead pinned at 88,104 for all 160 turns, cacheCreate zero after
         // turn 0, and 3.5M tokens of tail re-sent at 10x the cache-read price.
         //
-        // Safe here because the prefix BELOW the breakpoint is byte-stable
-        // within an op — the same measurement proves it, since a volatile
-        // system prompt would have driven cacheRead to zero rather than a
-        // constant. Voice gates this on voiceSplit.fullyStable because its
-        // system prompt has a volatile tail; chat's does not. A breakpoint
-        // under a volatile prefix is the failure mode to avoid: it writes
-        // every turn and never reads.
+        // Safe here because everything in front of the breakpoint is the
+        // same bytes from one request to the next, within a message's tool
+        // loop and across messages: the system text holds no per-message
+        // section (the split above). A breakpoint under a prefix that changes
+        // is the failure mode to avoid: it writes every turn and never reads.
         //
         // Compaction is the regime this has to survive, and it only does
         // because the summary is PINNED per op (turn-loop/compact-summary-
-        // cache.ts). The view is never persisted, so an over-threshold op
-        // re-compacts every turn and the split point advances every turn: an
-        // unpinned summarizer would emit different bytes at message index 0
-        // every turn and this breakpoint would never read back a thing. With
-        // the pin, index 0 is byte-identical until the summarized head grows
-        // past TURN_SUMMARY_REFRESH_MIN_GROWTH — then one miss and one
-        // re-write, which IS the normal price of compaction. If that pin is
-        // ever removed, this flag stops paying on long chats.
+        // cache.ts): the view is never persisted, so without the pin each
+        // turn would put different bytes at message index 0 and this
+        // breakpoint would never read back a thing. With it, index 0 is
+        // byte-identical until the summarized view fills again — then one
+        // miss and one re-write, which IS the normal price of compaction. If
+        // that pin is ever removed, this flag stops paying on long chats.
         cacheConversation: true,
-      }),
-    );
+      });
+    });
     return;
   }
 
   if (prepared.provider === "codex") {
     const { createCodexAdapter } = await import("../adapters/codex.js");
+    // The instructions are the prompt's session-stable sections, as on every
+    // provider (local-prompt-split.ts): Codex caches by prompt prefix too.
     registerAdapterForOp(opId, () =>
       createCodexAdapter({
-        systemPrompt: prepared.systemPrompt,
+        systemPrompt: stableSystemText(prepared, sessionId),
         model: prepared.model,
         reasoningEffort: prepared.reasoningEffort,
         sessionId,
@@ -136,7 +139,9 @@ export async function registerAdapterForChat(
       createGeminiNativeAdapter({
         model: prepared.model,
         apiKey: target.apiKey,
-        systemPrompt: prepared.systemPrompt,
+        // Gemini's implicit cache keys on the prompt prefix, the system
+        // instruction first (local-prompt-split.ts).
+        systemPrompt: stableSystemText(prepared, sessionId),
         temperature: prepared.temperature,
         thinking: isReasoningModel("gemini", prepared.model),
         sessionId,
@@ -167,17 +172,16 @@ export async function registerAdapterForChat(
     finalTarget,
   );
   registerAdapterForOp(opId, () => {
-    // The local wire's stable prefix (EXP-12c). Computed HERE, inside the
-    // lazy factory, for the same reason the Anthropic split above is: the
-    // capability-aware degradation pass and create-op's appends have all
-    // landed by now, so the sections are the final ones. The system message
-    // is byte-stable for the session — the only way a runtime that caches by
-    // token prefix, and renders the tool schemas after the system text, can
-    // reuse the tools and the history across user messages. The per-op
-    // sections are a history row create-op seeded after the user's message.
-    const split = localPromptSplit(prepared, sessionId);
+    // The stable prefix (EXP-12c). Computed HERE, inside the lazy factory,
+    // for the same reason the Anthropic split above is: the capability-aware
+    // degradation pass and create-op's appends have all landed by now, so the
+    // sections are the final ones. The system message is byte-stable for the
+    // session — the only way a runtime that caches by token prefix, and
+    // renders the tool schemas after the system text, can reuse the tools and
+    // the history across user messages. The per-op sections are a history row
+    // create-op seeded after the user's message.
     return createOpenAICompatAdapter({
-      systemPrompt: split ? split.head : prepared.systemPrompt,
+      systemPrompt: stableSystemText(prepared, sessionId),
       model: prepared.model,
       baseURL: finalTarget.baseURL,
       apiKey: finalTarget.apiKey,
@@ -187,4 +191,15 @@ export async function registerAdapterForChat(
       forcedToolChoice,
     });
   });
+}
+
+/**
+ * The system text a chat's adapter sends: the prompt's session-stable
+ * sections when the model's prompt is split (local-prompt-split.ts; every
+ * provider, less a local model that opts out), the whole prompt otherwise.
+ * Read inside the adapter's lazy factory, once the sections are final.
+ */
+function stableSystemText(prepared: PreparedAgentRequest, sessionId: string): string {
+  const split = localPromptSplit(prepared, sessionId);
+  return split ? split.head : prepared.systemPrompt;
 }

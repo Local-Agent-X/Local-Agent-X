@@ -3,6 +3,7 @@ import { renderPromptSection } from "../../context/system-prompt-builder.js";
 import type { LocalModelCapabilityProfile } from "../../local-runtimes/index.js";
 import type { CanonicalAgentOptions } from "./types.js";
 import { prepareCanonicalAgentPrompt, splitForChatThread } from "./prompt.js";
+import { PROVIDER_IDS } from "../../providers/provider-ids.js";
 
 let contextWindow: number | null = 8_192;
 
@@ -174,17 +175,22 @@ describe("a turn saved to a chat thread (voice)", () => {
     return { ...options(), provider, model: "qwen3.8:27b", systemPrompt: sections.map((s) => s.text).join(""), renderedPromptSections: sections, savedToChat: true };
   }
 
-  it("on a local wire sends chat's stable prefix and hands the per-message sections to the seed", () => {
-    const dispatch = spoken("local");
-    const recalled = splitForChatThread(dispatch, "s-voice-split");
+  it.each([...PROVIDER_IDS])("%s: sends chat's stable prefix and hands the per-message sections to the seed", (provider) => {
+    const dispatch = spoken(provider);
+    const recalled = splitForChatThread(dispatch, `s-voice-split-${provider}`);
     expect(dispatch.systemPrompt).toBe("IDENTITY SPEAK ");
     expect(recalled).toContain("RECALL");
   });
 
-  it("leaves a cloud turn's prompt whole", () => {
-    const dispatch = spoken("anthropic");
-    expect(splitForChatThread(dispatch, "s-voice-cloud")).toBeNull();
+  // Voice on Claude sends the per-turn sections after the conversation itself
+  // (systemTailInMessages, cache-breakpoints.ts withSystemTail): they are
+  // placed once, not twice. No other provider's path reads that option.
+  it("leaves a Claude turn whole when its caller sends the per-turn sections after the conversation", () => {
+    const dispatch = { ...spoken("anthropic"), systemTailInMessages: true };
+    expect(splitForChatThread(dispatch, "s-voice-claude")).toBeNull();
     expect(dispatch.systemPrompt).toBe("IDENTITY SPEAK RECALL ");
+    const grok = { ...spoken("xai"), systemTailInMessages: true };
+    expect(splitForChatThread(grok, "s-voice-grok")).toContain("RECALL");
   });
 
   it("leaves a turn nobody saves to a chat alone", () => {

@@ -1,5 +1,5 @@
 /**
- * The local wire's [head | trailing row] split of the system prompt.
+ * The [head | trailing row] split of the system prompt, on every provider.
  *
  * Two things are pinned. The split itself: per-op sections go to the tail in
  * order, everything else stays in the head in order, and head+tail account
@@ -127,24 +127,24 @@ describe("per-message notices", () => {
 
   /**
    * Every provider, so a new one fails here until it is placed. `split`: its
-   * cache keys on the prompt's token prefix with the system text first, so the
-   * notices go to the trailing row. `whole`: it keeps one system prompt, whose
-   * per-message memory sections already change at every message; moving the
-   * notices alone would leave that prompt as volatile as before. Anthropic
-   * splits its own [stable | volatile] system blocks (build-system-prompt.ts
-   * stableSystemPrefixLength) and the notices sit in the volatile block.
+   * cache keys on the prompt's prefix with the system text first (a token
+   * prefix, the request's leading bytes, or breakpoints the request marks), so
+   * what changes per message goes to the trailing row. `whole` is for a
+   * provider shown to cache by something other than the prefix; none is known.
+   * Until 2026-12-24 only xAI and local models split, and every other chat
+   * read its whole conversation again at each message.
    */
   const PLACEMENT: Record<ProviderId, "split" | "whole"> = {
     xai: "split",
     local: "split",
-    codex: "whole",
-    openai: "whole",
-    anthropic: "whole",
-    "anthropic-api": "whole",
-    "ollama-cloud": "whole",
-    gemini: "whole",
-    cerebras: "whole",
-    custom: "whole",
+    codex: "split",
+    openai: "split",
+    anthropic: "split",
+    "anthropic-api": "split",
+    "ollama-cloud": "split",
+    gemini: "split",
+    cerebras: "split",
+    custom: "split",
   };
 
   it.each([...PROVIDER_IDS])("%s: notices are placed as its prompt caching needs", (provider) => {
@@ -163,12 +163,18 @@ describe("per-message notices", () => {
 describe("localPromptSplit / recalledContextText", () => {
   const sections = [section("core-identity/identity", "IDENTITY ", "static"), section("relevant-memories", "RECALL ")];
 
-  it("splits a local or xAI model's prompt and leaves another cloud model's whole", () => {
-    expect(localPromptSplit({ provider: "local", model: "qwen3.8:27b", renderedPromptSections: sections }, "s-split")?.tail).toBe("RECALL ");
-    expect(localPromptSplit({ provider: "openai", model: "gpt-5", renderedPromptSections: sections }, "s-split")).toBeNull();
-    // xAI caches by prefix: a Grok call re-read most of its prompt at every
-    // message while the per-op sections sat in the system text (2026-11-16).
-    expect(localPromptSplit({ provider: "xai", model: "grok-4.7", renderedPromptSections: sections }, "s-split-xai")?.tail).toBe("RECALL ");
+  // A Grok call re-read most of its prompt at every message while the per-op
+  // sections sat in the system text (2026-11-16); a Claude chat wrote 98-266k
+  // tokens to cache at every message for the same reason (2026-12-24).
+  it.each([...PROVIDER_IDS])("%s: the system text is the same for two messages whose per-message sections differ", (provider) => {
+    const model = provider === "local" ? "qwen3.8:27b" : "m";
+    const at = (clock: string) => [...sections, section("context-block-volatile", `<current_datetime>${clock}</current_datetime>`)];
+    const first = localPromptSplit({ provider, model, renderedPromptSections: at("09:00") }, `s-split-${provider}`);
+    const second = localPromptSplit({ provider, model, renderedPromptSections: at("09:06") }, `s-split-${provider}`);
+    expect(first?.head).toBe("IDENTITY ");
+    expect(second?.head).toBe(first?.head);
+    expect(second?.headSections.map((s) => s.id)).toEqual(["core-identity/identity"]);
+    expect(second?.tail).toBe("RECALL <current_datetime>09:06</current_datetime>");
   });
 
   it("keeps the chat's first memory context in the head and leads the tail with what memory gained", () => {

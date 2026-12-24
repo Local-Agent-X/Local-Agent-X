@@ -1,15 +1,20 @@
 /**
- * The local wire's stable prefix: which rendered system-prompt sections stay
- * in `messages[0]` and which ride a row of their own after the user's message
- * (recalledContextText below).
+ * The prompt's stable prefix: which rendered system-prompt sections stay in
+ * the system text and which ride a row of their own after the user's message
+ * (recalledContextText below). On every provider.
  *
- * A local runtime caches the prompt by TOKEN PREFIX of the rendered chat
- * template, and the template renders the tool schemas after the system text.
- * So a section that changes between two user messages — recalled memory,
- * a notification, a turn directive — does not cost its own size: it re-
- * prefills everything after itself, tools and history included. Measured on
- * qwen3.6:27b: 30-37k tokens at every user message, the whole prompt
- * (EXP-12, docs/harness/HARNESS_LOG.md).
+ * Every provider caches a prompt by PREFIX, whether it keys on the tokens of a
+ * rendered chat template (a local runtime), on the request's leading bytes
+ * (OpenAI, Codex, xAI, Gemini) or on breakpoints the request marks (Claude).
+ * The system text comes before the conversation in all of them. So a section
+ * that changes between two user messages — recalled memory, the clock, a
+ * notification, a turn directive — does not cost its own size: everything
+ * after it is read again, the whole conversation included. Measured on
+ * qwen3.6:27b: 30-37k tokens at every user message, the whole prompt (EXP-12,
+ * docs/harness/HARNESS_LOG.md). On Claude, where a re-read is a cache write:
+ * a night's chat read ~24k tokens from cache at each new message and wrote the
+ * other 98-266k, because the clock and the day's log sat 18k tokens into the
+ * system text (2026-12-24).
  *
  * The rule is by VOLATILITY, not by the builder's static/dynamic type: the
  * riders, the file-access notice, the channel context and the canary block
@@ -112,6 +117,9 @@ export const HEAD_SECTION_IDS: ReadonlySet<string> = new Set([
 export interface SplitPrompt {
   /** The system message: every head section, in the builder's order. */
   head: string;
+  /** The sections `head` is the text of, in order, for a provider that marks
+   *  how much of it never changes (build-system-prompt.ts stableSystemPrefixLength). */
+  headSections: RenderedPromptSection[];
   /** The trailing row's recalled data, or "" when no tail section rendered this op. */
   tail: string;
   tailIds: string[];
@@ -134,26 +142,29 @@ export function isHeadSection(id: string): boolean {
 type SplitInput = Pick<PreparedAgentRequest, "provider" | "model" | "renderedPromptSections">;
 
 /**
- * xAI caches by prompt prefix too, on the server the conversation header
- * routes to (providers/adapters/xai-cache-routing.ts). With the per-op
- * sections in the system message, a Grok voice call re-read 45k-50k of a
- * 75k-token prompt at every message (24-39% cached, 2026-11-16) while the
- * steps inside one reply read 79-99%: today's message log and recalled
- * memory changed ~110k characters into the system text, so the tools and the
- * whole conversation after it missed.
+ * Every provider splits; a local model alone can opt out, in its profile
+ * (local-runtimes/model-profile.ts stablePrefix), for a chat template that
+ * cannot take the trailing row.
+ *
+ * It began with local runtimes, then xAI, whose cache keys on the prompt
+ * prefix on the server the conversation header routes to
+ * (providers/adapters/xai-cache-routing.ts): with the per-op sections in the
+ * system message, a Grok voice call re-read 45k-50k of a 75k-token prompt at
+ * every message (24-39% cached, 2026-11-16) while the steps inside one reply
+ * read 79-99%. The others kept one system text for no reason of their own:
+ * the same sections changed in it at every message, and the same history was
+ * read again behind them.
  */
 function splitsStablePrefix(p: SplitInput): boolean {
-  if (p.provider === "xai") return true;
-  return p.provider === "local" && modelStablePrefix(p.model, { provider: p.provider });
+  return p.provider !== "local" || modelStablePrefix(p.model, { provider: p.provider });
 }
 
 /** One split per request: the memory pin below is told each line once, so the
  *  adapter and the op seed must read the same result, not compute two. */
 const splits = new WeakMap<SplitInput, SplitPrompt | null>();
 
-/** This request's split, or null when its model keeps one system message:
- *  on for every local model unless its profile opts out, and for xAI; every
- *  other cloud provider keeps one. Both the adapter (the head) and the op seed (the
+/** This request's split, or null when its model keeps one system message
+ *  (a local model whose profile opts out). Both the adapter (the head) and the op seed (the
  *  tail's row) read it, from the same final sections. The memory context in
  *  the head is the one the chat (`sessionId`) started with
  *  (local-memory-pin.ts); what memory gained since leads the tail. */
@@ -202,7 +213,7 @@ export function trailingRowText(split: Pick<SplitPrompt, "tail" | "notices">): s
 }
 
 export function splitPromptForStablePrefix(sections: readonly RenderedPromptSection[]): SplitPrompt {
-  const head: string[] = [];
+  const head: RenderedPromptSection[] = [];
   const tail: string[] = [];
   const tailIds: string[] = [];
   const notices: string[] = [];
@@ -216,8 +227,8 @@ export function splitPromptForStablePrefix(sections: readonly RenderedPromptSect
       notices.push(section.text);
       noticeIds.push(section.id);
     } else {
-      head.push(section.text);
+      head.push(section);
     }
   }
-  return { head: head.join(""), tail: tail.join(""), tailIds, notices: notices.join(""), noticeIds };
+  return { head: head.map((s) => s.text).join(""), headSections: head, tail: tail.join(""), tailIds, notices: notices.join(""), noticeIds };
 }

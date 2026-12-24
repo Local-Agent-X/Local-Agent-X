@@ -58,7 +58,7 @@ export function sandboxWorkspaceFor(sessionId: string | undefined): string {
 /** What execInSandbox runs with when the caller overrides nothing (the shell
  *  tool overrides only the workspace, per chat). Exported so its validity is
  *  testable without starting Docker. */
-export const DEFAULT_CONFIG: Readonly<SandboxConfig> = {
+export const DOCKER_SHELL_DEFAULTS: Readonly<SandboxConfig> = {
   mode: "host",
   image: "node:22-alpine",
   workspacePath: DEFAULT_WORKSPACE_PATH,
@@ -135,7 +135,7 @@ export function execInSandbox(
   command: string,
   config: Partial<SandboxConfig> = {}
 ): { stdout: string; stderr: string; exitCode: number } {
-  const cfg = { ...DEFAULT_CONFIG, ...config };
+  const cfg = { ...DOCKER_SHELL_DEFAULTS, ...config };
 
   const validation = validateSandboxConfig(cfg);
   if (!validation.ok) {

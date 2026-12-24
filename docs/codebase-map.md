@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2658 non-test source files · 29 oversized · 336 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2661 non-test source files · 28 oversized · 336 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -43,10 +43,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/inbox/` | 37 | 9 | M |  |
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
 | `src/context-manager/` | 34 | 19 | M |  |
+| `src/protocols/` | 32 | 53 | XL |  |
 | `src/agent-request/` | 31 | 21 | L |  |
 | `src/classifiers/` | 31 | 19 | L |  |
 | `src/context/` | 31 | 12 | M |  |
-| `src/protocols/` | 29 | 53 | XL |  |
 | `src/desktop-contract/` | 28 | 13 | M |  |
 | `src/app-runtime/` | 27 | 14 | L |  |
 | `src/server/` *(entrypoint)* | 27 | 90 | XL | 2 |
@@ -60,7 +60,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 32 | XL | 1 |
-| `src/routes/` | 17 | 145 | XL | 10 |
+| `src/routes/` | 17 | 148 | XL | 9 |
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
@@ -282,7 +282,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
 - `src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes`
 - `src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes`
-- `src/routes/bridges/protocols.ts#handleProtocolRoutes`
 - `src/routes/bridges/voice-setup/handlers.ts#handleVoiceSetupRoutes`
 - `src/routes/chat/run-chat-turn/orchestrator.ts#runChatTurn`
 - `src/routes/memory.ts#handleMemoryRoutes`

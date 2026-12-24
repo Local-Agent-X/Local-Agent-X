@@ -228,6 +228,29 @@ describe("AMBER / GREEN — the profile's publish row decides", () => {
     const [card] = cards(events);
     expect(card.context).toMatch(/Cannot be undone — Overwrites the branch's history on the remote.*\(git force-push\).*Pre-publish review: GREEN/);
   });
+
+  // Developer runs a destructive command on its own but asks before a publish.
+  // A force-push is both, and nobody is there to answer the irreversible floor.
+  for (const command of ["git push origin feature", "git push --force origin feature"]) {
+    it(`unattended + Developer + GREEN: ${command} is held for the user`, async () => {
+      const f = fake(GREEN);
+      const events: ServerEvent[] = [];
+      const c = ctx({ sessionId: session("Developer"), callContext: "cron", command, events });
+      expect((await requireApprovalPhase(c)).kind).toBe("halt");
+      expect(f.reviews).toBe(1);
+      expect(cards(events)).toEqual([]);
+      expect(c.result).toMatchObject({ status: "blocked", metadata: { layer: "approval" } });
+      expect(lastText(c)).toContain("BLOCKED (unattended)");
+      expect(lastText(c)).toContain("[pre-publish review: GREEN");
+    });
+  }
+
+  it("unattended + Developer: a destructive command that does not publish runs", async () => {
+    const f = fake(GREEN);
+    const c = ctx({ sessionId: session("Developer"), callContext: "cron", command: "git reset --hard HEAD~1" });
+    expect((await requireApprovalPhase(c)).kind).toBe("continue");
+    expect(f.changeSets).toBe(0);
+  });
 });
 
 // The owner's rule (2026-09-28, after a live UNKNOWN under Power let a push

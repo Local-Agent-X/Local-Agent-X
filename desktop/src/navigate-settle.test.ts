@@ -181,6 +181,57 @@ describe("settleNavigation", () => {
 		expect(String(r.error)).toContain("ERR_INVALID_URL");
 	});
 
+	// The address loaded can carry the operator token (auth-context.ts adds it);
+	// the error is what the agent reads, so it names the page and nothing else.
+	it("did-fail-load names the failure and the page, never the query or fragment", async () => {
+		const p = start();
+		await tick();
+		wc.emit("did-start-loading");
+		wc.emit("did-fail-load", {}, -102, "ERR_CONNECTION_REFUSED", "http://127.0.0.1:7007/api/x?token=SECRET#frag", true);
+		const r = await p;
+		expect(r).toEqual({ ok: false, error: "ERR_CONNECTION_REFUSED (-102) at http://127.0.0.1:7007/api/x" });
+	});
+
+	it("loadURL rejection keeps the ERR_ name and code, never the credentials or query Electron quotes", async () => {
+		const address = "https://user:pw@example.com/reset?code=abc";
+		wc.loadUrlImpl = () => Promise.reject(Object.assign(
+			new Error(`ERR_CONNECTION_REFUSED (-102) loading '${address}'`),
+			{ errno: -102, code: "ERR_CONNECTION_REFUSED", url: address },
+		));
+		const r = await start();
+		expect(r).toEqual({ ok: false, error: "ERR_CONNECTION_REFUSED (-102) at https://example.com/reset" });
+	});
+
+	it("loadURL rejection with only a message: name and code come from it, the address is the requested one", async () => {
+		wc.loadUrlImpl = () => Promise.reject(new Error("ERR_NAME_NOT_RESOLVED (-105) loading 'https://user:pw@example.com/reset?code=abc'"));
+		const r = await start();
+		expect(r).toEqual({ ok: false, error: "ERR_NAME_NOT_RESOLVED (-105) at https://target.example/" });
+	});
+
+	it("a rejection that names no ERR_ code is not passed through: an ERR_ inside its address is not the failure", async () => {
+		wc.loadUrlImpl = () => Promise.reject(new Error("(-27) loading 'https://example.com/?code=ERR_SECRET'"));
+		const r = await start();
+		expect(r).toEqual({ ok: false, error: "load failed at https://target.example/" });
+	});
+
+	it("a plain address is reported whole, and a missing description still gives the code", async () => {
+		const p = start();
+		await tick();
+		wc.emit("did-start-loading");
+		wc.emit("did-fail-load", {}, -105, "", "https://target.example/docs/page", true);
+		const r = await p;
+		expect(r).toEqual({ ok: false, error: "load failed (-105) at https://target.example/docs/page" });
+	});
+
+	it("an address that does not parse is not quoted and does not throw", async () => {
+		const p = start();
+		await tick();
+		wc.emit("did-start-loading");
+		wc.emit("did-fail-load", {}, -300, "ERR_INVALID_URL", "not a url?token=SECRET", true);
+		const r = await p;
+		expect(r).toEqual({ ok: false, error: "ERR_INVALID_URL (-300) at an unreadable address" });
+	});
+
 	it("removes every listener after settling (no leak across sequential navigations)", async () => {
 		const p = start();
 		await tick();

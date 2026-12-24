@@ -57,6 +57,36 @@ export interface NavigateSettleOptions {
 	onBeforeLoad?: () => void;
 }
 
+/** The page an address names, without its userinfo, query and fragment: the
+ *  address loaded can carry the operator token or a file capability
+ *  (src/browser/auth-context.ts adds them), and a failure's text is read by
+ *  the agent and stored in the transcript. */
+function pageOf(address: string): string {
+	try {
+		const u = new URL(address);
+		u.username = "";
+		u.password = "";
+		u.search = "";
+		u.hash = "";
+		return u.href;
+	} catch {
+		return "an unreadable address";
+	}
+}
+
+function loadFailure(name: string | undefined, code: number | string | undefined, address: string): string {
+	return `${name || "load failed"}${code === undefined ? "" : ` (${code})`} at ${pageOf(address)}`;
+}
+
+/** loadURL rejects with "ERR_NAME (code) loading '<full address>'", so only the
+ *  name and code at its start are kept. The address is the one Electron says
+ *  failed (after a redirect, not the one asked for), else the one asked for. */
+function rejectedLoadFailure(e: unknown, requested: string): string {
+	const [, name, code] = /^(ERR_[A-Z0-9_]+)(?: \((-?\d+)\))?/.exec(e instanceof Error ? e.message : String(e)) ?? [];
+	const failed = (e as { url?: unknown } | null | undefined)?.url;
+	return loadFailure(name, code, typeof failed === "string" ? failed : requested);
+}
+
 export function settleNavigation(
 	wc: NavigableWebContents,
 	url: string,
@@ -96,7 +126,7 @@ export function settleNavigation(
 			const [, errorCode, errorDescription, validatedURL, isMainFrame] =
 				args as [unknown, number, string, string, boolean];
 			if (!navStarted || !isMainFrame || errorCode === -3) return;
-			finish({ ok: false, error: `${errorDescription || `load failed (${errorCode})`} (${validatedURL})` });
+			finish({ ok: false, error: loadFailure(errorDescription, errorCode, validatedURL) });
 		};
 		const onNavigated = (...args: unknown[]) => {
 			const httpResponseCode = args[2];
@@ -132,7 +162,7 @@ export function settleNavigation(
 		wc.on("dom-ready", onDomReady);
 		opts.onBeforeLoad?.();
 		wc.loadURL(url).catch((e: unknown) => {
-			finish({ ok: false, error: e instanceof Error ? e.message : String(e) });
+			finish({ ok: false, error: rejectedLoadFailure(e, url) });
 		});
 	});
 }

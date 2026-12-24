@@ -3,12 +3,18 @@
 // app the owner approved to watch may call (watch-tool.ts).
 //
 // It keeps no record of runs of its own. The running list is the canonical
-// loop's (listActiveCanonicalOps), read at each look; what happened comes from
+// loop's (listActiveCanonicalOps); what happened comes from
 // the loop's events (run-observer.ts, a worker process's included) and, for a
 // spawned agent, from the Handler, since one agent may run several ops and is
 // done only once its work is merged. The feed adds the few things none of
 // them says: an id that means nothing outside the feed, which tools a run used
 // so far (its kind, classifyOpCategory), and the last WATCH_LOG_MAX happenings.
+//
+// A watcher looks about once a second for as long as it is open, and listing
+// reads the whole operations folder on the thread the UI and voice share. So a
+// look lists only when an event since the last listing can have changed what
+// runs, or the last one is WATCH_RELIST_MS old; any other look reads nothing
+// from the op store or the chat list.
 //
 // It opens at a watcher's first look, which has nothing to miss, and closes
 // when no served app may watch any more (watch-switch.ts) or none has looked
@@ -27,7 +33,7 @@ import type { ServerContext } from "../server-context.js";
 import type { OpCategory } from "../tool-policy/tool-policies.types.js";
 import { classifyOpCategory } from "../tool-tracker.js";
 import { WatchLog } from "./watch-log.js";
-import { agentStatusOf, runName, type NamedRun } from "./watch-names.js";
+import { agentStatusOf, chatsOf, runName, type NamedRun } from "./watch-names.js";
 import { watchFeedOpened } from "./watch-switch.js";
 
 type CanonicalEvent = Parameters<NonNullable<Parameters<typeof observeRunEvents>[0]>>[0];
@@ -35,6 +41,14 @@ type Sessions = Pick<ServerContext, "sessionStore">;
 
 /** How long the feed stays open with nobody looking. A watcher back later starts from the running list. */
 export const WATCH_IDLE_MS = 10 * 60_000;
+
+/**
+ * The oldest a listing gets while somebody looks. The events say when a run
+ * starts or ends, so this is only for what they cannot say: a chat renamed, a
+ * run that became another caller's, a worker process's event that never came.
+ * Ten seconds is soon enough to read a new name, and a tenth of the reads.
+ */
+export const WATCH_RELIST_MS = 10_000;
 
 export type WatchEventType = "started" | "finished" | "failed" | "trouble";
 /** `blocked`: a gate blocked or withheld a step. `refused`: the owner declined one. */
@@ -53,6 +67,10 @@ interface Run extends NamedRun {
   tools: Set<string>;
   /** Whether its start is in the log, or was before the feed opened. */
   told: boolean;
+  /** Its name as last worked out; absent, it is worked out when next said. */
+  name?: string;
+  /** When a listing first missed it, while no event has said it ended. */
+  missingSince?: number;
 }
 
 interface Happening { at: string; run: Run; type: WatchEventType; trouble?: WatchTrouble }
@@ -90,6 +108,10 @@ class WatchFeed {
   /** The last trouble told, per op, so an event relayed twice is told once. */
   private readonly troubleSeq = new Map<string, number>();
   private lastLook = Date.now();
+  /** What runs, as last listed, when that was, and whether an event may have changed it since. */
+  private listed: Run[] = [];
+  private listedAt = 0;
+  private stale = false;
   private readonly onEvent = (event: CanonicalEvent): void => this.take(event);
   private readonly onAgentResult = (r: { agentId: string; success?: boolean; opId?: string }): void => {
     // Stopped by someone is an end, not a failure; the Handler says both alike.
@@ -100,7 +122,7 @@ class WatchFeed {
   constructor() {
     observeRunEvents(this.onEvent);
     EventBus.on("handler:agent-result", this.onAgentResult);
-    for (const op of this.activeOps()) this.adopt(op, true);
+    this.list(true);
   }
 
   close(): void {
@@ -110,34 +132,61 @@ class WatchFeed {
 
   look(ctx: Sessions, cursor: string | undefined): WatchAnswer {
     this.lastLook = Date.now();
+    // A clock set back counts as old too, or the list would stand still until it caught up.
+    if (this.stale || Math.abs(this.lastLook - this.listedAt) >= WATCH_RELIST_MS) this.list(false);
+    const chats = chatsOf(ctx);
     const { cursor: next, entries } = this.log.after(cursor);
-    // One name and kind per run in an answer, as they are now.
-    const said = new Map<Run, { id: string; kind: OpCategory; name: string }>();
-    const say = (run: Run) => {
-      let words = said.get(run);
-      if (!words) said.set(run, words = { id: watchId(run.key), kind: classifyOpCategory(run.tools), name: runName(ctx, run) });
-      return words;
-    };
+    const say = (run: Run) => ({ id: watchId(run.key), kind: classifyOpCategory(run.tools), name: run.name ??= runName(chats, run) });
     return {
       cursor: next,
-      running: this.running().map((run) => ({ ...say(run), startedAt: run.startedAt })),
+      running: this.listed.map((run) => ({ ...say(run), startedAt: run.startedAt })),
       events: entries.map((e) => ({ at: e.at, type: e.type, ...say(e.run), ...(e.trouble ? { trouble: e.trouble } : {}) })),
     };
   }
 
-  /** The ops the loop has under way that have begun: a paused one is, one still waiting for its first turn is not. */
-  private activeOps(): Op[] {
-    return listActiveCanonicalOps().filter((o) => o.startedAt !== null).map((o) => readOp(o.opId)).filter((op): op is Op => op !== null);
-  }
-
-  private running(): Run[] {
+  /**
+   * Reads what runs from the loop: the ops that have begun (a paused one has,
+   * one still waiting for its first turn has not) and the agents at work
+   * between two ops. `told`: these runs' starts are no news.
+   */
+  private list(told: boolean): void {
+    this.stale = false;
+    this.listedAt = Date.now();
     const live = new Set<Run>();
-    for (const op of this.activeOps()) {
-      const run = this.adopt(op, false);
+    for (const { opId, startedAt } of listActiveCanonicalOps()) {
+      if (startedAt === null) continue;
+      const known = this.runs.get(this.keyByOp.get(opId) ?? "");
+      const op = known ? null : readOp(opId);
+      const run = known ?? (op && this.adopt(op, told));
       if (run) live.add(run);
     }
-    for (const run of this.runs.values()) if (agentAtWork(run.agentId)) live.add(run);
-    return [...live].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    for (const run of this.runs.values()) {
+      if (live.has(run)) continue;
+      if (agentAtWork(run.agentId)) live.add(run);
+      else this.missed(run);
+    }
+    for (const run of live) {
+      run.name = undefined;
+      run.missingSince = undefined;
+    }
+    this.listed = [...live].sort((x, y) => x.startedAt.localeCompare(y.startedAt));
+  }
+
+  /**
+   * A run no longer under way whose end no event has told. A worker process's
+   * end is on disk a moment before its event is relayed, so it gets one more
+   * interval; after that the event is lost and the run is let go, untold: how
+   * it ended was not heard, and it has left the running list.
+   */
+  private missed(run: Run): void {
+    run.missingSince ??= this.listedAt;
+    if (this.listedAt - run.missingSince < WATCH_RELIST_MS) return;
+    this.forget(run);
+    for (const [opId, key] of this.keyByOp) {
+      if (key !== run.key) continue;
+      this.keyByOp.delete(opId);
+      this.troubleSeq.delete(opId);
+    }
   }
 
   /** The run `op` belongs to, known from now on; null when it has ended. */
@@ -174,6 +223,7 @@ class WatchFeed {
 
   private stateChanged(event: CanonicalEvent, to: unknown): void {
     if (to === "running") {
+      this.stale = true;
       const op = readOp(event.opId);
       const run = op && this.adopt(op, false);
       if (!run || run.told) return;
@@ -182,6 +232,7 @@ class WatchFeed {
       return;
     }
     if (to !== "succeeded" && to !== "failed" && to !== "cancelled") return;
+    this.stale = true;
     const key = this.keyByOp.get(event.opId);
     this.keyByOp.delete(event.opId);
     this.troubleSeq.delete(event.opId);
@@ -203,10 +254,17 @@ class WatchFeed {
   private end(key: string, at: string, failed: boolean): void {
     const run = this.runs.get(key);
     if (!run) return;
-    this.runs.delete(key);
-    this.ended.add(key);
-    if (this.ended.size > ENDED_MAX) this.ended.delete(this.ended.values().next().value as string);
+    this.forget(run);
+    this.stale = true;
+    // Its name is worked out once more: whose run it is may have changed since the last listing.
+    run.name = undefined;
     this.log.add({ at, run, type: failed ? "failed" : "finished" });
+  }
+
+  private forget(run: Run): void {
+    this.runs.delete(run.key);
+    this.ended.add(run.key);
+    if (this.ended.size > ENDED_MAX) this.ended.delete(this.ended.values().next().value as string);
   }
 }
 

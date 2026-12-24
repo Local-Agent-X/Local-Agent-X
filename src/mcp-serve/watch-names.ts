@@ -20,6 +20,7 @@ import { redactKnownSecrets } from "../sanitize.js";
 import { redactCredentials } from "../security/secrets/credentials.js";
 import type { ServerContext } from "../server-context.js";
 import { hasNameOfItsOwn } from "../session/chat-title.js";
+import type { Session } from "../types.js";
 import { isPrivateSession } from "../session/private-session.js";
 
 export const WATCH_NAME_MAX = 80;
@@ -69,18 +70,30 @@ export function watchName(text: string): string | null {
   return `${line.slice(0, WATCH_NAME_MAX - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…`;
 }
 
-type Sessions = Pick<ServerContext, "sessionStore">;
+/** The chats a run may be named by: their titles, listed once however many runs ask, and one chat's transcript. */
+export interface NamedChats {
+  titleOf(sessionId: string): string | undefined;
+  load(sessionId: string): Session | null;
+}
+
+export function chatsOf(ctx: Pick<ServerContext, "sessionStore">): NamedChats {
+  let titles: Map<string, string> | undefined;
+  return {
+    titleOf: (id) => (titles ??= new Map(ctx.sessionStore.list().map((s) => [s.id, s.title]))).get(id),
+    load: (id) => ctx.sessionStore.load(id),
+  };
+}
 
 /** Titles already judged, by session: reading a chat's transcript to judge one is not done on every poll. */
 const judged = new Map<string, { title: string; own: boolean }>();
 const JUDGED_MAX = 500;
 
-function chatName(ctx: Sessions, { opId, sessionId }: NamedRun): string {
-  const title = sessionId ? ctx.sessionStore.list().find((s) => s.id === sessionId)?.title : undefined;
+function chatName(chats: NamedChats, { opId, sessionId }: NamedRun): string {
+  const title = sessionId ? chats.titleOf(sessionId) : undefined;
   if (!sessionId || !title) return UNNAMED_CHAT;
   let known = judged.get(sessionId);
   if (known?.title !== title) {
-    const session = ctx.sessionStore.load(sessionId);
+    const session = chats.load(sessionId);
     if (!session) return UNNAMED_CHAT;
     known = { title, own: hasNameOfItsOwn({ ...session, title }, readOp(opId)?.task) };
     // A chat whose first message is not saved yet is judged again at the next look.
@@ -114,14 +127,14 @@ function agentName(agentId: string | undefined): string {
 }
 
 /** What `run` is called in the feed now. */
-export function runName(ctx: Sessions, run: NamedRun): string {
+export function runName(chats: NamedChats, run: NamedRun): string {
   const starter = rootStarterOf(run.opId);
   const kind = WORK_NAMES[run.type as keyof typeof WORK_NAMES] ?? UNNAMED_WORK;
   // Whose work it is cannot be told: no title of it is given either.
   if (starter === LINEAGE_UNREADABLE) return kind;
   if (starter || (run.sessionId && holdsCallerWrittenText(run.sessionId))) return CALLERS_RUN;
   const untitled = isPrivateSession(run.sessionId);
-  if (run.type === OP_TYPE.chatTurn || run.type === OP_TYPE.voiceTurn) return untitled ? UNNAMED_CHAT : chatName(ctx, run);
+  if (run.type === OP_TYPE.chatTurn || run.type === OP_TYPE.voiceTurn) return untitled ? UNNAMED_CHAT : chatName(chats, run);
   if (run.type === OP_TYPE.agentSpawn) return untitled ? UNNAMED_AGENT : agentName(run.agentId);
   return kind;
 }

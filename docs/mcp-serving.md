@@ -132,7 +132,8 @@ What it sees, each time it looks (at most 120 times a minute):
   stopped counts as finished) or failed, a step was blocked, or you declined
   one. Never which step, or why.
 
-The short name is one line of at most 80 characters with any secret masked:
+The short name is one line of at most 80 characters with any secret masked. A
+chat you rename shows its new name within about 10 seconds:
 
 - a chat is named by its title, or "Chat" while its title is still the first
   words you typed, and always for a private chat;
@@ -276,7 +277,8 @@ has `trouble`: `blocked` or `refused`. `running` is always the whole list. Call
 again with the cursor you were given. With no cursor, or one Local Agent X no
 longer knows (it restarted, nobody looked for 10 minutes, or more than 300
 things happened since), `events` is empty: draw from `running` and go on with
-the new cursor. An `id` stands for one run while Local Agent X runs and means
+the new cursor. A run can, rarely, leave `running` with no event: its end was not
+heard, so take it as ended. An `id` stands for one run while Local Agent X runs and means
 nothing else. There is no stream; ask again.
 
 ## Taking it back

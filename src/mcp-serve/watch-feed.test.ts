@@ -6,16 +6,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+/** The reads a look may cost, counted where they are made: the ops listed, op records read, the chat list. */
+const reads = vi.hoisted(() => ({ listings: 0, ops: 0, chats: 0 }));
+vi.mock("../canonical-loop/index.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../canonical-loop/index.js")>();
+  return { ...real, listActiveCanonicalOps: () => { reads.listings++; return real.listActiveCanonicalOps(); } };
+});
+vi.mock("../ops/op-store.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../ops/op-store.js")>();
+  return { ...real, readOp: (id: string) => { reads.ops++; return real.readOp(id); } };
+});
+
 import { Handler } from "../agency/handler.js";
 import { EventBus } from "../event-bus.js";
+import { writeOp } from "../ops/op-store.js";
 import { OP_TYPE } from "../ops/op-types.js";
 import { readMcpServeConfig, writeMcpServeConfig } from "./config.js";
 import { issuePeerToken, revokePeer } from "./peer-auth.js";
-import { WATCH_IDLE_MS, watchFeedIsOpen, watchRuns, type WatchAnswer } from "./watch-feed.js";
+import { WATCH_IDLE_MS, WATCH_RELIST_MS, watchFeedIsOpen, watchRuns, type WatchAnswer } from "./watch-feed.js";
 import { closeWatchFeed } from "./watch-switch.js";
 import { agentRuntime, emitOpEvent, moveOp, putOp } from "./watch-op.test-helper.js";
 
-const ctx = { sessionStore: { list: () => [], load: () => null } } as never;
+let chats: Array<{ id: string; title: string; messages: unknown[] }> = [];
+const ctx = { sessionStore: { list: () => { reads.chats++; return chats; }, load: (id: string) => chats.find((c) => c.id === id) ?? null } } as never;
 const look = async (cursor?: string): Promise<WatchAnswer> => (await watchRuns(ctx, cursor, () => true))!;
 const told = (a: WatchAnswer) => a.events.map((e) => (e.trouble ? `${e.type}:${e.trouble}` : e.type));
 const finished = (opId: string, body: Record<string, unknown>) => emitOpEvent(opId, "tool_finished", { turnIdx: 0, durationMs: 1, ...body });
@@ -25,7 +39,7 @@ const running = (type: string, over = {}) => { const op = putOp(type, over); ope
 /** An op that starts now: queued on disk, then moved to running. */
 const starting = (type: string, over = {}) => { const op = putOp(type, over, "queued"); open.push(op); moveOp(op, "running"); return op; };
 
-beforeEach(() => { open = []; });
+beforeEach(() => { open = []; chats = []; });
 afterEach(() => {
   vi.useRealTimers();
   closeWatchFeed();
@@ -145,6 +159,77 @@ describe("a spawned agent", () => {
       void EventBus.emit("handler:agent-result", { agentId, result: "no", success: false, opId: op.id });
     }
     expect(told(await look(cursor))).toEqual(["started", "failed", "started", "finished"]);
+  });
+});
+
+describe("what a look costs", () => {
+  const later = (ms: number) => vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ms });
+  const spent = async (during: () => Promise<unknown>) => {
+    Object.assign(reads, { listings: 0, ops: 0, chats: 0 });
+    await during();
+    return { ...reads };
+  };
+  const NOTHING = { listings: 0, ops: 0, chats: 0 };
+  const chatTurn = (id: string) => { const op = putOp(OP_TYPE.chatTurn, {}, "running", id); open.push(op); return op; };
+
+  it("nothing, look after look, while no run starts or ends; its steps are still told, and its kind", async () => {
+    chats = [{ id: "c1", title: "Rent plan", messages: [{ role: "user", content: "hi" }] }];
+    const turn = chatTurn("c1");
+    running(OP_TYPE.mailWatch);
+    const { cursor, running: first } = await look();
+    expect(await spent(async () => { for (let i = 0; i < 20; i++) expect((await look(cursor)).running).toEqual(first); })).toEqual(NOTHING);
+    expect(await spent(async () => {
+      emitOpEvent(turn.id, "tool_started", { turnIdx: 0, tool: "web_search" });
+      finished(turn.id, { tool: "web_search", status: "declined" });
+      const seen = await look(cursor);
+      expect(told(seen)).toEqual(["trouble:refused"]);
+      expect(seen.running.find((r) => r.name === "Rent plan")!.kind).toBe("research");
+    })).toEqual(NOTHING);
+  });
+
+  it("one listing when it opens, one after a run starts or ends, however many did, and an ended run's name once", async () => {
+    expect((await spent(() => look())).listings).toBe(1);
+    const cursor = (await look()).cursor;
+    const [a, b] = [starting(OP_TYPE.mailWatch), starting(OP_TYPE.travelWatch)];
+    expect((await spent(() => look())).listings).toBe(1);
+    moveOp(a, "succeeded");
+    expect((await spent(async () => { expect((await look()).running.map((r) => r.name)).toEqual(["Watching travel"]); })).listings).toBe(1);
+    moveOp(b, "failed");
+    await look(cursor);
+    expect(await spent(async () => { expect(told(await look(cursor))).toEqual(["started", "started", "finished", "failed"]); })).toEqual(NOTHING);
+  });
+
+  it("one listing once the last is old, with the chat list read once for every chat, and new names then", async () => {
+    chats = ["c1", "c2"].map((id) => ({ id, title: `Plan ${id}`, messages: [{ role: "user", content: "hi" }] }));
+    chatTurn("c1");
+    chatTurn("c2");
+    await look();
+    chats[0].title = "Renamed";
+    later(WATCH_RELIST_MS - 1_000);
+    expect(await spent(async () => { expect((await look()).running.map((r) => r.name).sort()).toEqual(["Plan c1", "Plan c2"]); })).toEqual(NOTHING);
+    later(WATCH_RELIST_MS);
+    const cost = await spent(async () => { expect((await look()).running.map((r) => r.name).sort()).toEqual(["Plan c2", "Renamed"]); });
+    expect(cost).toMatchObject({ listings: 1, chats: 1 });
+    expect(await spent(() => look())).toEqual(NOTHING);
+  });
+
+  it("a run whose end was never relayed leaves the list at the next listing, and is let go untold an interval later", async () => {
+    const lost = running(OP_TYPE.mailWatch);
+    const late = running(OP_TYPE.travelWatch);
+    const { cursor } = await look();
+    const endOnDisk = (op: typeof lost) => writeOp({ ...op, status: "completed", canonical: { ...op.canonical!, state: "succeeded" } });
+    endOnDisk(lost);
+    endOnDisk(late);
+    later(WATCH_RELIST_MS);
+    expect((await look(cursor)).running).toEqual([]);
+    // Relayed a moment after the record: still told.
+    moveOp(late, "succeeded");
+    later(WATCH_RELIST_MS);
+    expect(told(await look(cursor))).toEqual(["finished"]);
+    moveOp(lost, "succeeded");
+    const after = await look(cursor);
+    expect(told(after)).toEqual(["finished"]);
+    expect(after.running).toEqual([]);
   });
 });
 

@@ -7,7 +7,7 @@ import type { Op } from "../ops/types.js";
 import { markSessionPrivate } from "../session/private-session.js";
 import { titleFromFirstMessage } from "../session/chat-title.js";
 import type { Session } from "../types.js";
-import { CALLERS_RUN, runName, UNNAMED_AGENT, UNNAMED_CHAT, UNNAMED_WORK, WATCH_NAME_MAX, watchName } from "./watch-names.js";
+import { CALLERS_RUN, chatsOf, runName, UNNAMED_AGENT, UNNAMED_CHAT, UNNAMED_WORK, WATCH_NAME_MAX, watchName } from "./watch-names.js";
 import { putOp } from "./watch-op.test-helper.js";
 
 const TASK = "Tell my landlord Dana I will be late with the rent again this month, sorry";
@@ -20,7 +20,7 @@ function chat(title: string, messages: unknown[] = [{ role: "user", content: TAS
   sessions.set(id, { id, title, messages, createdAt: 0, updatedAt: 0 } as unknown as Session);
   return id;
 }
-const nameOf = (op: Op, agentId?: string) => runName(ctx(), { opId: op.id, type: op.type, sessionId: op.canonical?.sessionId ?? undefined, agentId });
+const nameOf = (op: Op, agentId?: string) => runName(chatsOf(ctx()), { opId: op.id, type: op.type, sessionId: op.canonical?.sessionId ?? undefined, agentId });
 const turnIn = (sessionId: string, over: Partial<Op> = {}, type: string = OP_TYPE.chatTurn) => putOp(type, { task: TASK, ...over }, "running", sessionId);
 
 beforeEach(() => { sessions = new Map(); });

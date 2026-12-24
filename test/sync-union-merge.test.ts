@@ -14,8 +14,17 @@
  *   - missing or non-numeric updatedAt is treated as 0
  */
 
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect } from "vitest";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, relative } from "node:path";
 import { unionMergeRecordsById, unionMergeBy } from "../src/sync/pull-files.js";
+import {
+  pullCalendar,
+  pullCustomMissions,
+  pullIssuesAndTemplates,
+  pullTasks,
+} from "../src/sync/pull-files/pull-merged-json.js";
 
 interface Rec { id: string; updatedAt?: number; payload?: string }
 
@@ -127,6 +136,140 @@ describe("unionMergeBy — generic key + collision predicate", () => {
     const remote = [{ id: "from-remote" }];
     const merged = unionMergeBy(local, remote, (x) => x.id, () => true);
     expect(merged.map(m => m.id).sort()).toEqual(["from-remote", "kept"]);
+  });
+});
+
+// The real pulls over two temp folders, judged by the file the user is left
+// with: the merge rule under test is the one each pull passes, not one written
+// here.
+describe("record-file pulls", () => {
+  let dataDir = "";
+  let syncDir = "";
+
+  beforeEach(() => {
+    dataDir = mkdtempSync(join(tmpdir(), "lax-pull-data-"));
+    syncDir = mkdtempSync(join(tmpdir(), "lax-pull-sync-"));
+    // The pulls write under dataDir: never let that be a real data folder.
+    for (const dir of [dataDir, syncDir]) {
+      const fromTmp = relative(tmpdir(), dir);
+      expect(fromTmp).toMatch(/^lax-pull-(data|sync)-/);
+      expect(isAbsolute(fromTmp)).toBe(false);
+    }
+  });
+
+  afterEach(() => {
+    for (const dir of [dataDir, syncDir]) if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const put = (dir: string, file: string, value: unknown): void =>
+    writeFileSync(join(dir, file), JSON.stringify(value), "utf-8");
+  const pulled = (file: string): unknown => JSON.parse(readFileSync(join(dataDir, file), "utf-8"));
+  // The merge promises which records survive, not their order.
+  const byKey = (records: unknown): unknown[] => {
+    const keyOf = (r: { id?: string; name?: string }): string => r.id ?? r.name ?? "";
+    return [...(records as object[])].sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
+  };
+
+  describe("pullTasks", () => {
+    // Numeric stamps, the form the merge compares. The step list stores
+    // `updated_at` as an ISO string (src/tools/task-tools.ts), which the merge
+    // reads as 0; these cases do not cover that form.
+    const LOCAL = { id: "t-1", description: "edited here", status: "completed", output: "done" };
+    const SYNCED = { id: "t-1", description: "from the other computer", status: "pending" };
+
+    function pullOne(local: object, synced: object): unknown {
+      put(dataDir, "tasks.json", [local]);
+      put(syncDir, "tasks.json", [synced]);
+      pullTasks(dataDir, syncDir);
+      return pulled("tasks.json");
+    }
+
+    it("keeps the task edited here when it is newer than the synced copy", () => {
+      const local = { ...LOCAL, updated_at: 200 };
+      expect(pullOne(local, { ...SYNCED, updated_at: 100 })).toEqual([local]);
+    });
+
+    it("takes the synced copy when it is newer", () => {
+      const synced = { ...SYNCED, updated_at: 200 };
+      expect(pullOne({ ...LOCAL, updated_at: 100 }, synced)).toEqual([synced]);
+    });
+
+    it("takes the synced copy when both have the same timestamp", () => {
+      const synced = { ...SYNCED, updated_at: 100 };
+      expect(pullOne({ ...LOCAL, updated_at: 100 }, synced)).toEqual([synced]);
+    });
+
+    it("counts a task with no updated_at as older than one that has it, on either side", () => {
+      const local = { ...LOCAL, updated_at: 1 };
+      expect(pullOne(local, SYNCED)).toEqual([local]);
+      const synced = { ...SYNCED, updated_at: 1 };
+      expect(pullOne(LOCAL, synced)).toEqual([synced]);
+    });
+
+    it("keeps a task only this computer has and adds one only the synced copy has", () => {
+      const here = { id: "t-here", description: "only here", updated_at: 50 };
+      const there = { id: "t-there", description: "only there", updated_at: 10 };
+      const merged = pullOne(here, there);
+      expect(merged).toHaveLength(2);
+      expect(merged).toEqual(expect.arrayContaining([here, there]));
+    });
+
+    // Spacing no writer here produces, so any rewrite shows.
+    const HAND_SPACED = '[ {"id":"t-1",   "description":"mine", "updated_at":5} ]\n';
+
+    it("leaves the local file as it was when there is no synced tasks.json", () => {
+      writeFileSync(join(dataDir, "tasks.json"), HAND_SPACED, "utf-8");
+      pullTasks(dataDir, syncDir);
+      expect(readFileSync(join(dataDir, "tasks.json"), "utf-8")).toBe(HAND_SPACED);
+      expect(existsSync(join(syncDir, "tasks.json"))).toBe(false);
+    });
+
+    it.each([
+      ["not JSON", "<<<<<<< HEAD\n[]"],
+      ["not a list", '{"id":"t-1","updated_at":999}'],
+    ])("leaves the local file as it was when the synced one is %s", (_what, synced) => {
+      writeFileSync(join(dataDir, "tasks.json"), HAND_SPACED, "utf-8");
+      writeFileSync(join(syncDir, "tasks.json"), synced, "utf-8");
+      expect(() => pullTasks(dataDir, syncDir)).not.toThrow();
+      expect(readFileSync(join(dataDir, "tasks.json"), "utf-8")).toBe(HAND_SPACED);
+    });
+  });
+
+  it.each(["agent-issues.json", "agent-templates.json"])(
+    "pullIssuesAndTemplates: %s keeps newer local and local-only records, takes newer synced and synced-only ones",
+    (file) => {
+      const keptLocal = { id: "a", updatedAt: 200, title: "edited here" };
+      const takenSynced = { id: "b", updatedAt: 200, title: "edited there" };
+      const localOnly = { id: "c", updatedAt: 50, title: "only here" };
+      const syncedOnly = { id: "d", updatedAt: 50, title: "only there" };
+      put(dataDir, file, [keptLocal, { id: "b", updatedAt: 100, title: "stale here" }, localOnly]);
+      put(syncDir, file, [{ id: "a", updatedAt: 100, title: "stale there" }, takenSynced, syncedOnly]);
+      pullIssuesAndTemplates(dataDir, syncDir);
+      expect(byKey(pulled(file))).toEqual([keptLocal, takenSynced, localOnly, syncedOnly]);
+    },
+  );
+
+  // Calendar events and custom missions carry no timestamp: the local one
+  // always wins a collision.
+  it("pullCalendar keeps the local version of an event and local-only events, and adds synced-only ones", () => {
+    const local = { id: "e-1", title: "moved to 3pm here" };
+    const syncedOnly = { id: "e-2", title: "added there" };
+    const localOnly = { id: "e-3", title: "added here" };
+    put(dataDir, "calendar.json", { events: [local, localOnly] });
+    put(syncDir, "calendar.json", { events: [{ id: "e-1", title: "2pm" }, syncedOnly] });
+    pullCalendar(dataDir, syncDir);
+    const calendar = pulled("calendar.json") as { events: unknown };
+    expect({ ...calendar, events: byKey(calendar.events) }).toEqual({ events: [local, syncedOnly, localOnly] });
+  });
+
+  it("pullCustomMissions keeps the local version of a mission and local-only missions, and adds synced-only ones", () => {
+    const local = { name: "digest", prompt: "edited here" };
+    const syncedOnly = { name: "backup", prompt: "added there" };
+    const localOnly = { name: "standup", prompt: "added here" };
+    put(dataDir, "custom-missions.json", [local, localOnly]);
+    put(syncDir, "custom-missions.json", [{ name: "digest", prompt: "stale" }, syncedOnly]);
+    pullCustomMissions(dataDir, syncDir);
+    expect(byKey(pulled("custom-missions.json"))).toEqual([syncedOnly, local, localOnly]);
   });
 });
 

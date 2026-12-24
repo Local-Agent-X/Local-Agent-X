@@ -31,6 +31,8 @@ function toldToAgent(id: string): string {
   try {
     const registry = new IntegrationRegistry(dir, { has: () => true });
     registry.markInstalled(id, true);
+    const site = registry.get(id)?.site;
+    if (site) registry.setSiteValue(id, EXAMPLE_SITE[site.name]);
     return registry.getAgentContext();
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -283,6 +285,23 @@ describe("every HTTP built-in", () => {
     const line = toldToAgent("gitlab").split("\n").find((l) => l.startsWith("- GET /projects "));
     expect(line).toMatch(/\?membership=true, the projects you are a member of/);
     expect(line).toMatch(/without it, every project .*the token can see, public ones included/);
+  });
+
+  it("tells the agent a Jira search needs jql, and fields for more than issue IDs", () => {
+    const line = toldToAgent("atlassian").split("\n").find((l) => l.startsWith("- GET /rest/api/3/search/jql "));
+    expect(line).toMatch(/\?jql=\S+&fields=summary,status,assignee/);
+    expect(line).toMatch(/without fields.*only issue IDs/);
+    const params = http.find((d) => d.id === "atlassian")!.endpoints.find((e) => e.name === "Search Issues")!.params!;
+    expect(params.jql.required).toBe(true);
+    expect(params.fields.description).toMatch(/summary,status,assignee.*without it.*only issue IDs/);
+  });
+
+  it("tells the agent a Confluence page comes without its text unless body-format is sent", () => {
+    const line = toldToAgent("atlassian").split("\n").find((l) => l.startsWith("- GET /wiki/api/v2/pages/{id} "));
+    expect(line).toContain("?body-format=storage");
+    expect(line).toMatch(/without it.*no page text/);
+    const params = http.find((d) => d.id === "atlassian")!.endpoints.find((e) => e.name === "Get Page")!.params!;
+    expect(params["body-format"].description).toMatch(/storage or atlas_doc_format.*without it.*no page text/);
   });
 
   // Meta answers an insights call that names no metric, or a retired one, with

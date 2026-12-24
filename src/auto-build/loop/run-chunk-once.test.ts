@@ -1,10 +1,30 @@
 // What a worker's run that did not end cleanly counts as. A cancel halts (the
 // build is never respawned behind a user's cancel), a crash or timeout goes
 // back with the exit code and the error in the reason, and a worker that had
-// already reported is reviewed on its work instead of being built again.
+// already reported is reviewed on its work instead of being built again. A
+// worker its model provider turned away is waited out, on no fix round.
 
-import { describe, it, expect } from "vitest";
-import { chunkProcessFailureOutcome, earlierChunkNotes } from "./run-chunk-once.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import type { ChunkAgentInvocation, ChunkAgentResult } from "../agents/chunk-runner.js";
+import type { ParsedChunk, ParsedPlan } from "../plan-parser.js";
+import type { EmitFn } from "./types.js";
+import { _setBusyModelWaitsForTests, modelAccountStop } from "./model-account.js";
+import { chunkProcessFailureOutcome, earlierChunkNotes, runChunkOnce } from "./run-chunk-once.js";
+
+const { runChunkAgent, review } = vi.hoisted(() => ({
+  runChunkAgent: vi.fn<(o: ChunkAgentInvocation) => Promise<ChunkAgentResult>>(),
+  review: vi.fn(),
+}));
+vi.mock("../agents/chunk-runner.js", async (original) => ({ ...(await original<object>()), runChunkAgent }));
+vi.mock("../chunk-review/index.js", async (original) => ({ ...(await original<object>()), runChunkReviewWithJudgment: review }));
+vi.mock("../git-helpers.js", async (original) => ({
+  ...(await original<object>()),
+  chunkChangedFiles: vi.fn(async () => ["src/a.ts"]),
+  gitDiffPath: vi.fn(async () => ""),
+}));
 
 const res = (exitCode: number, extra: { error?: string; durationMs?: number; reported?: boolean } = {}) => ({
   exitCode,
@@ -64,6 +84,76 @@ describe("chunkProcessFailureOutcome", () => {
   it("falls back to a generic reason when the agent gave no error text", () => {
     const o = chunkProcessFailureOutcome(6, res(1), false)!;
     expect(o.reasoning).toContain("process exited without producing a report");
+  });
+});
+
+// A provider's 429 read as a failed attempt spends one of the chunk's few fix
+// rounds, so a busy provider alone could fail a build. The loop fixes a chunk
+// on "push_back" only (chunk-attempt.ts buildChunkWithRetry).
+describe("runChunkOnce when the model provider turns the worker away", () => {
+  const BUSY = "429 Too Many Requests: rate limit reached for requests";
+  const chunkReport = { status: "done" as const, doneWhen: "met" as const, note: "built it", specGaps: "", launchReadiness: [], machineBlocked: [], ownerQuestion: "" };
+  const transcript = [{ role: "user" as const, content: "build chunk 2" }, { role: "assistant" as const, content: "read the spec" }];
+  const failed = (error: string): ChunkAgentResult => ({ exitCode: 1, durationMs: 5, stdout: "", error, transcript });
+  const finished: ChunkAgentResult = { exitCode: 0, durationMs: 5, stdout: "", chunkReport };
+  const passed = { action: "proceed", reasoning: "All gates passed.", findings: [], report: {} };
+
+  let projectDir: string;
+  let events: Parameters<EmitFn>[0][];
+  const run = () => {
+    const chunk = { number: 2, title: "Booking list", phase: "Phase A", klass: "leaf", slice: "list the bookings", dependsOn: [], footprint: [], scenarios: "", doneWhen: "bookings are listed", raw: "" } as unknown as ParsedChunk;
+    return runChunkOnce({
+      chunk, totalChunks: 3, planPath: join(projectDir, "spec", "plan.md"), plan: { chunks: [chunk] } as unknown as ParsedPlan,
+      projectDir, preSha: "abc", emit: (e) => { events.push(e); },
+    });
+  };
+
+  beforeEach(() => {
+    projectDir = mkdtempSync(join(tmpdir(), "lax-busy-model-"));
+    events = [];
+    runChunkAgent.mockReset();
+    review.mockReset().mockResolvedValue(passed);
+    _setBusyModelWaitsForTests([1, 1]);
+  });
+  afterEach(() => {
+    _setBusyModelWaitsForTests(null);
+    rmSync(projectDir, { recursive: true, force: true });
+  });
+
+  it("waits and runs the worker again, and the chunk is judged on the run that finished", async () => {
+    runChunkAgent.mockResolvedValueOnce(failed(BUSY)).mockResolvedValueOnce(finished);
+    const outcome = await run();
+    expect(outcome).toBe(passed);
+    expect(runChunkAgent).toHaveBeenCalledTimes(2);
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(review.mock.calls[0]![0]).toMatchObject({ report: chunkReport });
+    // The second run is the same worker going on, told why it stopped.
+    const again = runChunkAgent.mock.calls[1]![0];
+    expect(again.priorMessages).toEqual(transcript);
+    expect(again.task).toContain("The model provider turned your run away");
+    expect(events.filter((e) => e.message.includes("The model provider is busy (429"))).toHaveLength(1);
+  });
+
+  it("sends the chunk back after one run when the worker failed for its own reasons", async () => {
+    runChunkAgent.mockResolvedValue(failed("agent threw"));
+    const outcome = await run();
+    expect(outcome.action).toBe("push_back");
+    expect(outcome.findings).toEqual([expect.objectContaining({ gate: "worker-run", action: "push_back" })]);
+    expect(outcome.reasoning).toContain("agent threw");
+    expect(runChunkAgent).toHaveBeenCalledTimes(1);
+    expect(review).not.toHaveBeenCalled();
+  });
+
+  it("stops the build, on no fix round, when the provider is still busy after every wait", async () => {
+    runChunkAgent.mockResolvedValue(failed(BUSY));
+    const outcome = await run();
+    expect(outcome.action).toBe("halt");
+    // The loop reads this stop apart from a chunk that failed on its own work.
+    expect(modelAccountStop(outcome)).toContain("no fix round was spent on it");
+    expect(modelAccountStop(outcome)).toContain("429 Too Many Requests");
+    // The first run, and one after each of the two waits.
+    expect(runChunkAgent).toHaveBeenCalledTimes(3);
+    expect(review).not.toHaveBeenCalled();
   });
 });
 

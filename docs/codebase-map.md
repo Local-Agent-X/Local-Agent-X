@@ -13,13 +13,13 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2666 non-test source files · 21 oversized · 344 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2668 non-test source files · 20 oversized · 345 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 246 | 37 | XL |  |
+| `src/ops/` | 247 | 37 | XL |  |
 | `src/security/` | 209 | 72 | XL | 2 |
 | `src/tools/` | 205 | 312 | XL | 4 |
 | `src/session/` | 179 | 22 | L |  |
@@ -28,7 +28,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/workspace/` | 112 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 101 | 32 | L |  |
-| `src/memory/` | 82 | 170 | XL | 1 |
+| `src/memory/` | 83 | 170 | XL | 1 |
 | `src/data-lineage/` | 72 | 13 | L |  |
 | `src/agency/` | 68 | 61 | XL |  |
 | `src/chat-ws/` | 68 | 25 | L |  |
@@ -48,7 +48,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/classifiers/` | 31 | 19 | L |  |
 | `src/context/` | 31 | 12 | M |  |
 | `src/desktop-contract/` | 28 | 13 | M |  |
-| `src/server/` *(entrypoint)* | 28 | 91 | XL | 1 |
+| `src/server/` *(entrypoint)* | 28 | 93 | XL |  |
 | `src/app-runtime/` | 27 | 14 | L |  |
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
@@ -287,7 +287,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/security/layer/file-access.ts#evaluateFileAccess`
 - `src/security/layer/kernel-class-policy.ts#evaluateByKernelClass`
 - `src/self-edit/sandbox.ts#runSelfEditInSandbox`
-- `src/server/index.ts#startServer`
 - `src/tool-execution/pre-dispatch.ts#assertToolCallAllowed`
 - `src/tool-execution/require-approval.ts#requireApprovalPhase`
 - `src/tools/email-mutate-tools.ts#withSession:callback`
@@ -390,6 +389,7 @@ job. Comments are free: never cut them to fit.
 - `src/chat-ws/message-router.ts#ws.on:callback` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/handler-events.ts#agentRunDriver` — 100+ own code lines (cap 100)
+- `src/server/index.ts#startServer` — 100+ own code lines (cap 100)
 - `src/server/voice-ws.ts#runVoiceTurn` — 100+ own code lines (cap 100)
 - `src/agent-request/prepare-request.ts#prepareAgentRequest` — 90+ own code lines (cap 100)
 - `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 90+ own code lines (cap 100)

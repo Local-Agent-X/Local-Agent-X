@@ -1,4 +1,5 @@
-import { splitMessage } from "../whatsapp-bridge/text-utils.js";
+import type { ReplyDeliveryProgress } from "../bridge-voice/reply.js";
+import { sendTextInParts } from "../messaging-bridge/dm-turn.js";
 import { logger } from "./types.js";
 
 export async function apiCall(
@@ -18,49 +19,40 @@ export async function apiCall(
   return res.json();
 }
 
-export interface DeliveryProgress {
-  prefix: string;
-  isComplete?: (part: string) => boolean;
-  acknowledge?: (part: string) => Promise<void>;
+async function sendPart(token: string, chatId: string, chunk: string): Promise<boolean> {
+  // The channel-formatter produces MarkdownV2-escaped text (escaping
+  // ( ) . ! - + = | { } # > ~ etc.). Telegram's legacy "Markdown"
+  // mode doesn't recognize those escapes and renders the literal
+  // backslashes — so we MUST send with MarkdownV2 to match.
+  let result = await apiCall(token, "sendMessage", {
+    chat_id: chatId, text: chunk, parse_mode: "MarkdownV2",
+  });
+  // Parse failed — strip backslash escapes and send as plain text
+  // so the user at least gets a readable message.
+  if (!result.ok && result.description?.includes("parse")) {
+    const plain = chunk.replace(/\\([_*\[\]()~>#+\-=|{}.!`])/g, "$1");
+    result = await apiCall(token, "sendMessage", { chat_id: chatId, text: plain });
+  }
+  if (!result.ok) {
+    logger.error(`[telegram] Send failed: ${result.description}`);
+    return false;
+  }
+  return true;
 }
 
 export async function sendMessage(
   token: string,
   chatId: string,
   text: string,
-  progress?: DeliveryProgress,
+  progress?: ReplyDeliveryProgress,
+  prefix?: string,
 ): Promise<boolean> {
-  const chunks = splitMessage(text, 4000);
-  for (let index = 0; index < chunks.length; index++) {
-    const chunk = chunks[index];
-    const part = `${progress?.prefix ?? "text"}:${index}`;
-    if (progress?.isComplete?.(part)) continue;
-    try {
-      // The channel-formatter produces MarkdownV2-escaped text (escaping
-      // ( ) . ! - + = | { } # > ~ etc.). Telegram's legacy "Markdown"
-      // mode doesn't recognize those escapes and renders the literal
-      // backslashes — so we MUST send with MarkdownV2 to match.
-      let result = await apiCall(token, "sendMessage", {
-        chat_id: chatId, text: chunk, parse_mode: "MarkdownV2",
-      });
-      // Parse failed — strip backslash escapes and send as plain text
-      // so the user at least gets a readable message.
-      if (!result.ok && result.description?.includes("parse")) {
-        const plain = chunk.replace(/\\([_*\[\]()~>#+\-=|{}.!`])/g, "$1");
-        result = await apiCall(token, "sendMessage", { chat_id: chatId, text: plain });
-      }
-      if (!result.ok) {
-        logger.error(`[telegram] Send failed: ${result.description}`);
-        return false;
-      }
-      await progress?.acknowledge?.(part);
-    } catch (e) {
-      logger.error("[telegram] Send error:", (e as Error).message);
-      return false;
-    }
-    if (chunks.length > 1) await new Promise(r => setTimeout(r, 300));
+  try {
+    return await sendTextInParts(text, 4000, (chunk) => sendPart(token, chatId, chunk), progress, prefix);
+  } catch (e) {
+    logger.error("[telegram] Send error:", (e as Error).message);
+    return false;
   }
-  return true;
 }
 
 export async function sendVoice(token: string, chatId: string, ogg: Buffer): Promise<boolean> {

@@ -69,14 +69,14 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/sync/` | 14 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
-| `src/whatsapp-bridge/` | 12 | 9 | M | 1 |
+| `src/messaging-bridge/` | 12 | 6 | M |  |
 | `src/codex-client/` | 11 | 8 | M |  |
-| `src/messaging-bridge/` | 11 | 6 | M |  |
+| `src/whatsapp-bridge/` | 11 | 9 | M | 1 |
 | `src/agent-guards/` | 10 | 15 | L |  |
+| `src/bridge-voice/` | 10 | 6 | M |  |
 | `src/calendar/` | 10 | 10 | M |  |
 | `src/plugin-system/` | 10 | 12 | L |  |
 | `src/android/` | 9 | 8 | M |  |
-| `src/bridge-voice/` | 9 | 6 | M |  |
 | `src/conversation/` | 9 | 5 | M |  |
 | `src/publish-review/` | 9 | 10 | M |  |
 | `src/screen-stream/` | 9 | 14 | L |  |

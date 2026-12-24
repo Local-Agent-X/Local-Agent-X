@@ -7,8 +7,8 @@
 //     toggle. Cleared in the caller's finally.
 
 import { sendVoiceOrTextReply } from "../bridge-voice/reply.js";
+import { sendTextInParts } from "../messaging-bridge/dm-turn.js";
 import type { BridgeReply } from "./types.js";
-import { splitMessage } from "./text-utils.js";
 
 const _voiceMirrorForPhone = new Set<string>();
 
@@ -33,19 +33,10 @@ export async function dispatchReplyToJid(
   phone: string,
   reply: BridgeReply,
 ): Promise<boolean> {
-  const sendText = async (text: string, prefix: string): Promise<boolean> => {
-    const chunks = splitMessage(text, 4000);
-    for (let index = 0; index < chunks.length; index++) {
-      const part = `${prefix}:${index}`;
-      if (reply.isDeliveryPartComplete?.(part)) continue;
-      if (!(await deps.sendToJid(jid, chunks[index]))) return false;
-      await reply.acknowledgeDeliveryPart?.(part);
-    }
-    return true;
-  };
   return sendVoiceOrTextReply({
     platform: "whatsapp", chatId: phone, mirrorVoice: _voiceMirrorForPhone.has(phone),
     textForWire: reply.text, speakable: reply.speakable ?? reply.text, progress: reply,
-    sendText, sendVoice: (ogg) => deps.sendVoiceToJid(jid, ogg),
+    sendText: (text, prefix) => sendTextInParts(text, 4000, (chunk) => deps.sendToJid(jid, chunk), reply, prefix),
+    sendVoice: (ogg) => deps.sendVoiceToJid(jid, ogg),
   });
 }

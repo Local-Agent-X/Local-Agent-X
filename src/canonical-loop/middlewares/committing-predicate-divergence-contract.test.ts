@@ -143,19 +143,24 @@ function persist(op: Op, rows: ToolCallSummary[]): void {
   });
 }
 
-function ctxFor(op: Op, turnIdx = 0, evidenceHistory: number[] = []): CanonicalLoopContext {
+/** The kit of a worker that can change things. A gate that pushes a worker
+ *  to write asks first whether it holds anything that writes. */
+const WRITING_KIT = ["read", "update_plan", "write"];
+
+function ctxFor(op: Op, turnIdx = 0, evidenceHistory: number[] = [], kit: string[] = WRITING_KIT): CanonicalLoopContext {
   return buildCanonicalLoopContext({
     op,
     turnIdx,
     assistantContent: "All set — here's what I found.",
     toolCalls: [],
+    tools: kit.map((name) => ({ name })),
     evidenceHistory,
   });
 }
 
-function contextOver(op: Op, rows: ToolCallSummary[]): CanonicalLoopContext {
+function contextOver(op: Op, rows: ToolCallSummary[], kit: string[] = WRITING_KIT): CanonicalLoopContext {
   persist(op, rows);
-  return ctxFor(op);
+  return ctxFor(op, 0, [], kit);
 }
 
 /** The three completion gates, run in stack order against one context. */
@@ -301,13 +306,13 @@ describe("Q3 (liveness) vs Q2 (progress) — the ledger-only op", () => {
 
 describe("the completion gates never mistake an op's own ledger for work", () => {
   /** A worker op with open steps on record, driven through all three gates. */
-  async function gatesOver(label: string, calls: Array<{ tool: string; args: unknown }>) {
+  async function gatesOver(label: string, calls: Array<{ tool: string; args: unknown }>, kit: string[] = WRITING_KIT) {
     const sessionId = session(label);
     const op = makeOp({ lane: "agent" });
     trackOpForSession(op.id, sessionId);
     openTasksMock.mockImplementation((s) =>
       s === sessionId ? [{ id: "t1", description: "Wire the parser" }] : []);
-    const ctx = contextOver(op, await dispatch(op, calls));
+    const ctx = contextOver(op, await dispatch(op, calls), kit);
     return { ctx, results: await runGates(ctx) };
   }
 
@@ -335,6 +340,9 @@ describe("the completion gates never mistake an op's own ledger for work", () =>
     // PINNED: today's behavior, not a settled specification. A worker op whose
     // only committing call was its OWN update_plan nudges here even when the
     // op was read-only BY DESIGN ("research X and write me a summary").
+    // CLOSED for one shape (2026-12-23): a worker whose KIT cannot write (the
+    // read-only kind) is no longer nudged; the next test pins that. What stays
+    // open is the worker that holds a writing tool and was asked for an answer.
     // WHY DOUBTFUL: for that op shape the nudge is unanswerable. Its text —
     // "nothing has been written, saved, or changed … do it now using the
     // available tools" (premature-completion.ts) — demands a change the user
@@ -368,6 +376,13 @@ describe("the completion gates never mistake an op's own ledger for work", () =>
       kind: "nudge",
       reason: "premature-completion",
     });
+  });
+
+  // The read-only worker kind: read and search tools and its step list. It
+  // cannot write, so "nothing has been written" says nothing about its work.
+  it("a worker whose kit cannot write is never pushed to write", async () => {
+    const { results } = await gatesOver("readonly-kit", READ_ONLY, ["read", "grep", "glob", "task_list", "update_plan"]);
+    expect(results["premature-completion"]).toEqual({ kind: "continue" });
   });
 
   it("control: the same op with real work flips every gate the other way", async () => {

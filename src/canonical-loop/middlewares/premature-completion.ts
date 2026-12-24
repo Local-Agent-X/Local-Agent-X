@@ -9,11 +9,18 @@
  * the safety valve: a real research/analysis worker that answers with text gets
  * ONE nudge, re-affirms, and completes.
  */
-import { isWorkerOp, producesWork, type CanonicalMiddleware } from "./types.js";
+import { isWorkerOp, producesWork, type CanonicalLoopContext, type CanonicalMiddleware } from "./types.js";
 import { getMiddlewareState } from "./state.js";
 import { capabilityForbiddenForOp } from "../instruction-ledger/index.js";
+import { toolCanCommitWork } from "../../committing-tool-check.js";
 
 interface FiredFlag { fired: boolean }
+
+/** Whether any tool the run holds, or may load, can land work. */
+function canCommitWork(ctx: CanonicalLoopContext): boolean {
+  const reach = ctx.op.contextPack?.routing?.toolReach ?? [];
+  return [...ctx.toolNames, ...reach].some(toolCanCommitWork);
+}
 
 const TASK_MAX = 280;
 
@@ -27,6 +34,13 @@ export const prematureCompletionMiddleware: CanonicalMiddleware = {
     // user prohibition ("read-only", "don't change anything"). Fail-open: an
     // op with no ledger entry is never suppressed.
     if (capabilityForbiddenForOp(ctx.op, "workspace-write")) return { kind: "continue" };
+    // Nor against a kit that cannot commit: a read-only worker holds read and
+    // search tools and its step list, so "nothing has been written, saved, or
+    // changed" is how it is meant to end, and its answer is its work. Told
+    // otherwise, three scouts each spent a turn answering that their report
+    // was in the message before (2026-12-23). Its reach counts: a tool it may
+    // still load (routing.toolReach) is one it could have used.
+    if (!canCommitWork(ctx)) return { kind: "continue" };
     if (ctx.toolCalls.length > 0) return { kind: "continue" };
     if (ctx.assistantContent.trim().length === 0) return { kind: "continue" };
     // The question THIS gate asks: "did the worker take committing action

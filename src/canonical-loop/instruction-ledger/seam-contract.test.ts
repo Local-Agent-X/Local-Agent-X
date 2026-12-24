@@ -38,6 +38,8 @@ function toollessDoneCtx(opId: string): CanonicalLoopContext {
     userMessage: "refactor the parser and save the result",
     assistantContent: "All done — here's a summary of what I'd change.",
     toolCalls: [],
+    // The guard pushes only a worker that could have written.
+    toolNames: new Set(["read", "write"]),
     committingToolsThisOp: new Set<string>(),
   });
 }

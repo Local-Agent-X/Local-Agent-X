@@ -16,7 +16,8 @@
 //
 // When the stream ends, the requests still waiting for an answer on it fail
 // at once, it is reopened at the shared backoff, and sends wait for the new
-// endpoint. The server's session lived on the old stream, so on the new one
+// endpoint; a request the session gives up on while it waits is never sent.
+// The server's session lived on the old stream, so on the new one
 // the handshake is done again (one initialize and initialized) before
 // anything else goes out; any failure in that ends the transport.
 import type { Response as UndiciResponse } from "undici";
@@ -65,6 +66,8 @@ export class MCPSseTransport extends MCPRemoteTransportBase {
   private ready = new Waiting<string>();
   /** True once the first stream named an endpoint (start succeeded). */
   private joined = false;
+  /** This client's requests waiting for the endpoint, not yet sent, by id; one abandoned meanwhile is taken out. */
+  private readonly unsent = new Set<number | string>();
   /** This client's requests sent and not yet answered on the stream, by id, with when they were sent. */
   private readonly awaiting = new Map<number | string, number>();
   /** The answer a handshake on a reopened stream waits for. */
@@ -88,10 +91,18 @@ export class MCPSseTransport extends MCPRemoteTransportBase {
 
   protected override serverChosenUrl(): string | null { return this.endpoint; }
 
+  /** The session gave up on this request: still waiting for the endpoint, it is not sent. */
+  abandon(id: number | string): void { this.unsent.delete(id); }
+
   protected async post(message: MCPJsonRpcMessage): Promise<void> {
-    const endpoint = await this.ready.promise;
     const id = message.method !== undefined ? message.id : undefined;
-    if (id !== undefined && id !== null) this.expectAnswer(id);
+    if (id !== undefined && id !== null) this.unsent.add(id);
+    const endpoint = await this.ready.promise;
+    if (id !== undefined && id !== null) {
+      // Abandoned while it waited: its caller was already told it failed, and may have asked again.
+      if (!this.unsent.delete(id)) return;
+      this.expectAnswer(id);
+    }
     try {
       await this.postTo(endpoint, message);
     } catch (e) {

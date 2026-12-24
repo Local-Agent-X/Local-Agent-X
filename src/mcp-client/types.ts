@@ -149,6 +149,13 @@ export interface MCPTransport {
   readonly writable: boolean;
   /** Sends one message. A caller checks `writable` first. */
   send(message: MCPJsonRpcMessage): void;
+  /**
+   * The session gave up on its request `id` (timed out, or closed) and has
+   * told the caller so: a transport still holding it unsent must never send
+   * it, since the caller may ask again. Absent on a transport that does not
+   * hold requests back, or does not yet drop the ones it holds.
+   */
+  abandon?(id: number | string): void;
   /** Called with every message the server sends, already parsed. */
   onMessage: ((message: MCPJsonRpcMessage) => void) | null;
   /**

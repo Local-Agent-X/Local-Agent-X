@@ -127,6 +127,7 @@ export class MCPRpcSession {
       const timedOut = () => {
         this.pending.delete(id);
         this.progress.delete(token);
+        this.transport.abandon?.(id);
         const waited = Math.round((Date.now() - startedAt) / 1000);
         reject(new Error(`MCP request ${method} timed out after ${waited > REQUEST_TIMEOUT_MS / 1000 ? `${waited}s` : `${REQUEST_TIMEOUT_MS / 1000}s`}`));
       };
@@ -240,8 +241,9 @@ export class MCPRpcSession {
   }
 
   private rejectPending(error: Error): void {
-    for (const [, handler] of this.pending) {
+    for (const [id, handler] of this.pending) {
       clearTimeout(handler.timer);
+      this.transport.abandon?.(id);
       handler.reject(error);
     }
     this.pending.clear();

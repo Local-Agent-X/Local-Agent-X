@@ -7,16 +7,21 @@
  * is addressed by worktree name or by path — and the reason for it: the async
  * form leaves the event loop free while npm runs. The deps gate's `npm ci` is
  * pinned to the same credential-scrubbed env as the build.
+ *
+ * The smoke gate runs for real too, against a loopback server standing in for
+ * the booted probe: only a 200 with a reply, then healthy endpoints, passes.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { activeWorktrees } from "../agency/worktree-core.js";
-import { BUILD_TIMEOUT_MS, gateBuild, gateBuildAtAsync, gateDeps, gateFailureDetail } from "./sandbox-gates.js";
+import { BUILD_TIMEOUT_MS, gateBuild, gateBuildAtAsync, gateDeps, gateFailureDetail, gateSmoke, SMOKE_TIMEOUT_MS } from "./sandbox-gates.js";
 import { gateDetailTail } from "./gate-detail-tail.js";
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
@@ -209,5 +214,153 @@ error TS2304: Cannot find name x.`;
 
   it("the ceiling leaves room for a slow machine's update build (125 s quiet, past 5 min while busy)", () => {
     expect(BUILD_TIMEOUT_MS).toBeGreaterThanOrEqual(10 * 60_000);
+  });
+});
+
+// ── The smoke gate against a stand-in probe ─────────────────────────────────
+// Every case leaves the rest of the probe healthy, so only the answer under
+// test can be what the gate refuses.
+const SMOKE_TOKEN = "made-up-probe-token";
+const HEALTH_PATHS = ["/api/health", "/api/tools/stats", "/api/sessions"];
+
+interface SeenRequest { method?: string; path?: string; headers: IncomingHttpHeaders; body: string }
+type Answer = (res: ServerResponse) => void;
+
+const probes: Server[] = [];
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const probe of probes.splice(0)) {
+    const closed = new Promise<void>((done) => probe.close(() => done()));
+    probe.closeAllConnections();
+    await closed;
+  }
+});
+
+const answerWith = (status: number, body: string, headers: Record<string, string> = {}): Answer =>
+  (res) => { res.writeHead(status, headers).end(body); };
+
+/** A reply past the gate's early-exit size whose stream is still open, as a
+ *  live turn's is: the gate must not wait for the turn to end. */
+const streamReply: Answer = (res) => {
+  res.writeHead(200, { "Content-Type": "text/event-stream" });
+  res.write(`data: ${JSON.stringify({ type: "text", delta: "pong ".repeat(10) })}\n\n`);
+  res.write(`data: ${JSON.stringify({ type: "text", delta: "still here ".repeat(10) })}\n\n`);
+};
+
+/** Listens on a port the OS assigns; a path with no answer here is a 404. */
+async function startProbe(answers: Record<string, Answer>): Promise<{ port: number; seen: SeenRequest[] }> {
+  const seen: SeenRequest[] = [];
+  const table: Record<string, Answer> = {
+    "/api/chat": streamReply,
+    ...Object.fromEntries(HEALTH_PATHS.map((path) => [path, answerWith(200, "{}")])),
+    ...answers,
+  };
+  const probe = createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk: Buffer) => { body += chunk.toString(); });
+    req.on("end", () => {
+      seen.push({ method: req.method, path: req.url, headers: req.headers, body });
+      (table[req.url ?? ""] ?? answerWith(404, "no such route"))(res);
+    });
+  });
+  probes.push(probe);
+  await new Promise<void>((ready, failed) => {
+    probe.once("error", failed);
+    probe.listen(0, "127.0.0.1", () => ready());
+  });
+  return { port: (probe.address() as AddressInfo).port, seen };
+}
+
+describe("smoke gate", () => {
+  it("passes a probe that streams a reply and answers its health endpoints", async () => {
+    const { port, seen } = await startProbe({});
+    const r = await gateSmoke(port, SMOKE_TOKEN);
+
+    expect(r).toMatchObject({ ok: true, skipped: false });
+    expect(r.detail).toContain("chat replied");
+    expect(seen.slice(1).map((q) => `${q.method} ${q.path}`)).toEqual(HEALTH_PATHS.map((path) => `GET ${path}`));
+    for (const q of seen) expect(q.headers.authorization).toBe(`Bearer ${SMOKE_TOKEN}`);
+  });
+
+  it("pings the chat route: a POST with the token it was given and a JSON message", async () => {
+    const { port, seen } = await startProbe({});
+    await gateSmoke(port, SMOKE_TOKEN);
+
+    expect(seen[0]).toMatchObject({ method: "POST", path: "/api/chat" });
+    expect(seen[0].headers.authorization).toBe(`Bearer ${SMOKE_TOKEN}`);
+    expect(seen[0].headers["content-type"]).toContain("application/json");
+    const sent = JSON.parse(seen[0].body) as { message?: unknown };
+    expect(sent.message).toEqual(expect.stringMatching(/\S/));
+  });
+
+  it.each([
+    [404, "the chat route is missing"],
+    [401, "the token is wrong"],
+    [403, "the caller is refused"],
+    [400, "the request is malformed"],
+    [500, "the agent loop crashed"],
+    [302, "a redirect that names no destination"],
+  ])("refuses a chat route that answers %i, though the body is as long as a reply", async (status, why) => {
+    const { port } = await startProbe({ "/api/chat": answerWith(status, `${why}. ${"x".repeat(200)}`) });
+    const r = await gateSmoke(port, SMOKE_TOKEN);
+
+    expect(r).toMatchObject({ ok: false, skipped: false });
+    expect(r.detail).toContain(String(status));
+    expect(r.detail).toContain(why);
+  });
+
+  it("judges a followed redirect by where it lands", async () => {
+    const { port, seen } = await startProbe({ "/api/chat": answerWith(302, "", { Location: "/moved" }) });
+    const r = await gateSmoke(port, SMOKE_TOKEN);
+
+    expect(seen.map((q) => q.path)).toEqual(["/api/chat", "/moved"]);
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain("404");
+  });
+
+  it("refuses a 200 with nothing in it", async () => {
+    const { port } = await startProbe({ "/api/chat": answerWith(200, "") });
+    const r = await gateSmoke(port, SMOKE_TOKEN);
+
+    expect(r).toMatchObject({ ok: false, skipped: false });
+    expect(r.detail).toMatch(/empty/);
+  });
+
+  it.each(HEALTH_PATHS)("refuses a probe that chats but whose %s fails", async (path) => {
+    const { port } = await startProbe({ [path]: answerWith(500, "broken") });
+    const r = await gateSmoke(port, SMOKE_TOKEN);
+
+    expect(r).toMatchObject({ ok: false, skipped: false });
+    expect(r.detail).toContain(path);
+    expect(r.detail).toContain("500");
+  });
+
+  // The abort comes the moment the probe has the request, so nothing here
+  // waits on a clock.
+  it("gives up when its caller aborts on a probe that never answers", async () => {
+    const caller = new AbortController();
+    const { port } = await startProbe({ "/api/chat": () => { caller.abort(); } });
+    const r = await gateSmoke(port, SMOKE_TOKEN, caller.signal);
+
+    expect(r).toMatchObject({ ok: false, skipped: false });
+    expect(r.detail).toMatch(/abort/i);
+    expect(r.durationMs).toBeLessThan(SMOKE_TIMEOUT_MS);
+  });
+
+  it.each([
+    ["without a caller's signal, as an update runs it", undefined],
+    ["beside a caller's signal, as a self-edit runs it", new AbortController().signal],
+  ])("gives up at its own ceiling %s", async (_what, callerSignal) => {
+    const ceiling = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(ceiling.signal);
+    const { port } = await startProbe({
+      "/api/chat": () => { ceiling.abort(new DOMException("ceiling reached", "TimeoutError")); },
+    });
+    const r = await gateSmoke(port, SMOKE_TOKEN, callerSignal);
+
+    expect(timeout).toHaveBeenCalledWith(SMOKE_TIMEOUT_MS);
+    expect(r).toMatchObject({ ok: false, skipped: false });
+    expect(r.detail).toContain("ceiling reached");
   });
 });

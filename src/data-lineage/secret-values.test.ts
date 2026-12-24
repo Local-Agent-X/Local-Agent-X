@@ -233,6 +233,25 @@ describe("a secrets store's records are judged by their own name and type, whate
     expect(r.values).toEqual([SECRET]);
   });
 
+  // Spelled out, not read from the product's list: dropping a type there must
+  // fail here. The last row is a casing no store is known to send.
+  it.each(["encrypted", "secret", "sensitive", "SecureString", "Encrypted"])(
+    "masks and reports a value whose record is declared %s under a name that says nothing",
+    (type) => {
+      const r = maskSecretValues(`{"envs":[{"type":"${type}","key":"DB_CONNECTION","value":"${SECRET}"}]}`);
+      expect(r.text).toBe(`{"envs":[{"type":"${type}","key":"DB_CONNECTION","value":"q8Zr****"}]}`);
+      expect(r.kinds).toEqual(["Credential Record"]);
+      expect(r.values).toEqual([SECRET]);
+    },
+  );
+
+  it("leaves the same record alone when its declared type is plain", () => {
+    const plain = `{"envs":[{"type":"plain","key":"DB_CONNECTION","value":"${SECRET}"}]}`;
+    const r = maskSecretValues(plain);
+    expect(r.text).toBe(plain);
+    expect(r.values).toEqual([]);
+  });
+
   it("leaves a record whose name and type say nothing about a credential", () => {
     const plain = `{"envs":[{"type":"plain","key":"NEXT_PUBLIC_SITE_NAME","value":"${SECRET}"},{"name":"release-notes","value":"${SECRET}"}]}`;
     expect(maskSecretValues(plain).masked).toBe(0);

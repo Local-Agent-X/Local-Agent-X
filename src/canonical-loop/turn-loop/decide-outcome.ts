@@ -137,6 +137,33 @@ function redriveUnusableTurn(
 }
 
 /**
+ * Record what became of a turn only the mutation shortcut could terminate,
+ * tagging the actual outcome: `terminated` = the op ended here and
+ * a promised post-mutation follow-up (if any) was cut off; `reopened-by-gate`
+ * = a completion gate (build-verify etc.) drove another turn anyway, so no
+ * follow-up was lost. Grep `[p1-mutation-wrapup]` in the server log; the ratio
+ * of terminated:reopened sizes the surgical fix before we ship it.
+ */
+function recordMutationWrapup(
+  opId: string,
+  turnIdx: number,
+  terminalReason: "done" | "error" | null,
+  assistantText: string,
+): void {
+  const outcome = terminalReason === "done" ? "terminated" : "reopened-by-gate";
+  // Split the `terminated` count by whether the narration actually promised a
+  // post-mutation step — that subset is the real harm the surgical fix would
+  // recover. Only meaningful when we terminated (a gate re-open lost nothing).
+  const promisedFollowup =
+    outcome === "terminated" && narrationPromisesFollowup(assistantText);
+  logger.info(
+    `[p1-mutation-wrapup] op=${opId} turn=${turnIdx} outcome=${outcome} promisedFollowup=${promisedFollowup}`,
+  );
+  // Durable aggregate (~/.lax/p1-metrics.json) — the log clears on restart.
+  recordP1Outcome(outcome, promisedFollowup);
+}
+
+/**
  * Decide the turn's terminal reason + assemble its commit-message list.
  * Async because the render-verify gate may await the preview iframe.
  */
@@ -352,24 +379,8 @@ export async function decideTurnOutcome(in_: DecideOutcomeInput): Promise<Decide
 
   // P-1 measurement sink (behavior-neutral — nothing above or below reads this).
   // Emit only when the mutation shortcut was the sole reason this turn could
-  // terminate, tagging the actual outcome: `terminated` = the op ended here and
-  // a promised post-mutation follow-up (if any) was cut off; `reopened-by-gate`
-  // = a completion gate (build-verify etc.) drove another turn anyway, so no
-  // follow-up was lost. Grep `[p1-mutation-wrapup]` in the server log; the ratio
-  // of terminated:reopened sizes the surgical fix before we ship it.
-  if (mutationWasSoleDecider) {
-    const outcome = terminalReason === "done" ? "terminated" : "reopened-by-gate";
-    // Split the `terminated` count by whether the narration actually promised a
-    // post-mutation step — that subset is the real harm the surgical fix would
-    // recover. Only meaningful when we terminated (a gate re-open lost nothing).
-    const promisedFollowup =
-      outcome === "terminated" && narrationPromisesFollowup(assistantText);
-    logger.info(
-      `[p1-mutation-wrapup] op=${op.id} turn=${turnIdx} outcome=${outcome} promisedFollowup=${promisedFollowup}`,
-    );
-    // Durable aggregate (~/.lax/p1-metrics.json) — the log clears on restart.
-    recordP1Outcome(outcome, promisedFollowup);
-  }
+  // terminate.
+  if (mutationWasSoleDecider) recordMutationWrapup(op.id, turnIdx, terminalReason, assistantText);
 
   // Make the question the visible answer. Runs only once the terminal has
   // SETTLED (past the continuation guard and the gate chain), so a turn that got

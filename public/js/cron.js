@@ -128,14 +128,6 @@ function formatRelative(iso) {
   return `${Math.floor(h / 24)}d ago`;
 }
 
-function formatElapsed(ms) {
-  const s = Math.floor(ms/1000);
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s/60);
-  const rem = s % 60;
-  return `${m}m ${rem}s`;
-}
-
 function cronStatusBadge(status) {
   const colors = { success: 'var(--accent)', failed: '#e07b5a', error: '#e07b5a', skipped: 'var(--muted)' };
   const c = colors[status] || 'var(--muted)';

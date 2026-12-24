@@ -11,7 +11,6 @@ ok src x2
 prompt src x2
 RestoreResult src x3
 ReviewVerdict src x2
-saveStore src x2
 ScanOptions src x2
 selectTools src x2
 slugify src x2

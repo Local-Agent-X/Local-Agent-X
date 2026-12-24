@@ -15,7 +15,7 @@ export function loadStore(): EventStore {
   return store.load();
 }
 
-export function saveStore(value: EventStore): void {
+export function saveUpcomingEvents(value: EventStore): void {
   // Cap keeps the newest events BY DATE — a sort-then-head rule the generic
   // json-store cap (positional slice) can't express, so it stays here.
   if (value.events.length > MAX_EVENTS) {

@@ -15,7 +15,7 @@ afterAll(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-const { loadStore, saveStore } = await import("./persistence.js");
+const { loadStore, saveUpcomingEvents: saveStore } = await import("./persistence.js");
 
 function event(i: number, date: string): UpcomingEvent {
   return {

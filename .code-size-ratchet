@@ -19,7 +19,6 @@ src/security/layer/kernel-class-policy.ts#evaluateByKernelClass 117
 src/self-edit/sandbox.ts#runSelfEditInSandbox 165
 src/tool-execution/pre-dispatch.ts#assertToolCallAllowed 126
 src/tool-execution/require-approval.ts#requireApprovalPhase 138
-src/tools/email-mutate-tools.ts#withSession:callback 111
 src/tools/http-request.ts#tool.execute 142
 src/tools/secret-tools.ts#createSecretTools 111
 src/tools/shell-tool.ts#bashTool.execute 103

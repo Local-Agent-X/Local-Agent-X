@@ -5,7 +5,6 @@ _internals src x4
 AcquireOptions src x2
 BridgeReply src x2
 broadcastToSession src x2
-Claim src x2
 ClassifierResult src x2
 CLIENT_ID src x2
 CONTINUE src x2

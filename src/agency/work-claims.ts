@@ -41,7 +41,7 @@ export const WORKER_START_GRACE_MS = 5 * 60_000;
 const MAX_CLAIMS = 200;
 const READ_CACHE_MS = 1_000;
 
-export interface Claim {
+export interface PathClaim {
   /** Repo-relative, `/`-separated, as the agent named it. */
   path: string;
   source: "declared" | "written";
@@ -70,7 +70,7 @@ export interface WorkHolder {
    *  write time, so a process that never ran it, and the panel after the run
    *  ended, still know whose errand it was. */
   worksFor?: string;
-  claims: Claim[];
+  claims: PathClaim[];
   lastActiveAt: string;
 }
 
@@ -258,7 +258,7 @@ export interface ClaimInput {
   opId?: string;
   /** Absolute paths. */
   paths: string[];
-  source: Claim["source"];
+  source: PathClaim["source"];
   /** The session's project folder, for files in no git repo. */
   fallbackRoot?: string;
   displayName?: string;
@@ -305,7 +305,7 @@ export function fileState(absPath: string): string {
   }
 }
 
-function mergeClaims(prior: Claim[], rels: string[], source: Claim["source"], stamp: string, checkout: string): Claim[] {
+function mergeClaims(prior: PathClaim[], rels: string[], source: PathClaim["source"], stamp: string, checkout: string): PathClaim[] {
   const out = [...prior];
   for (const rel of rels) {
     const key = normRepoPath(rel);
@@ -356,7 +356,7 @@ export interface Clash {
   path: string;
   other: HolderView;
   /** The other holder's claim it overlaps. */
-  claim: Claim;
+  claim: PathClaim;
   /** Both write the same checkout: the clash is now, not at merge. */
   sameCheckout: boolean;
   /** The writer and the other holder are workers of one build, which plans

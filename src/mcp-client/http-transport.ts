@@ -4,7 +4,9 @@
 // notification or response with 202. The server may issue a session id at
 // initialize, which goes on every later request with the negotiated protocol
 // version; a 404 on a live session means it ended, and one fresh initialize
-// is tried before the transport gives up. Closing ends the session with a
+// is tried before the transport gives up. A reply stream that ends before the
+// answer, having named an event id, is resumed with a GET from that id; the
+// request itself is never POSTed again for it. Closing ends the session with a
 // DELETE. A GET stream, when the server offers one (405 when not), carries
 // what it sends unprompted.
 //
@@ -17,10 +19,10 @@
 import type { Response as UndiciResponse } from "undici";
 
 import { createLogger } from "../logger.js";
-import { readCappedText } from "../net/capped-body.js";
-import { describeMcpMediaType, MCPInitializeRefused, McpNeedsSignIn, MCPRemoteTransportBase, MCPRequestFailed, parseMcpMessages } from "./remote-transport-base.js";
+import { readCappedText, ReplyTooLarge } from "../net/capped-body.js";
+import { describeMcpMediaType, MCPInitializeRefused, McpNeedsSignIn, MCPRemoteTransportBase, MCPRequestFailed, parseMcpMessages, sendableEventId } from "./remote-transport-base.js";
 import { MCP_BODY_CAP_BYTES, readSseEvents } from "./sse-parse.js";
-import type { MCPJsonRpcMessage } from "./types.js";
+import { type MCPJsonRpcMessage, REQUEST_TIMEOUT_MS } from "./types.js";
 
 const logger = createLogger("mcp-client");
 
@@ -30,6 +32,13 @@ const POST_HEADERS: Readonly<Record<string, string>> = { "Content-Type": "applic
 const SESSION_ID_RE = /^[\x21-\x7e]{1,512}$/;
 /** What an initialize may be answered with when the address speaks the older HTTP+SSE transport instead (the protocol's backwards-compatibility check). */
 const LEGACY_TRANSPORT_STATUSES = new Set([400, 404, 405]);
+/** The wait before resuming a reply stream whose server named no `retry`. */
+const RESUME_RETRY_MS = 1_000;
+/** The most GETs one request's reply is resumed with. */
+const MAX_REPLY_RESUMES = 10;
+
+/** When a request went out (performance.now()), and on which session: what resuming its reply is held to. */
+interface SentRequest { at: number; generation: number }
 
 export class MCPHttpTransport extends MCPRemoteTransportBase {
   private sessionId: string | null = null;
@@ -56,10 +65,11 @@ export class MCPHttpTransport extends MCPRemoteTransportBase {
     return headers;
   }
 
-  protected async post(message: MCPJsonRpcMessage, retried = false): Promise<void> {
+  protected async post(message: MCPJsonRpcMessage, retried = false, at = performance.now()): Promise<void> {
     // A session being started again is waited for, so nothing goes out on the one that ended.
     if (this.reinit && message.method !== "initialize") await this.reinit;
-    const sentOn = this.sessionId ? this.generation : null;
+    const sent: SentRequest = { at, generation: this.generation };
+    const sentOn = this.sessionId ? sent.generation : null;
     const r = await this.fetch("POST", JSON.stringify(message), POST_HEADERS);
     if (r.status === 404 && sentOn !== null && message.method !== "initialize") {
       await r.body?.cancel();
@@ -67,15 +77,15 @@ export class MCPHttpTransport extends MCPRemoteTransportBase {
       // Only a 404 for the current session starts a new one; one for a session
       // already replaced (another request saw it end first) is sent again on its successor.
       if (sentOn === this.generation) await this.reinitialize();
-      return this.post(message, true);
+      return this.post(message, true, at);
     }
     if (message.method === "initialize") this.keepSessionId(r);
-    for await (const reply of this.replies(r, message)) this.relay(reply);
+    for await (const reply of this.replies(r, message, sent)) this.relay(reply);
     if (message.method === "notifications/initialized") this.listen();
   }
 
   /** The messages a POST's response carries: none (202), one JSON body, or an event stream's. */
-  private async *replies(r: UndiciResponse, message: MCPJsonRpcMessage): AsyncGenerator<MCPJsonRpcMessage> {
+  private async *replies(r: UndiciResponse, message: MCPJsonRpcMessage, sent: SentRequest): AsyncGenerator<MCPJsonRpcMessage> {
     if (r.status === 202) { await r.body?.cancel(); return; }
     if (!r.ok) {
       const text = await this.httpError(r);
@@ -87,15 +97,7 @@ export class MCPHttpTransport extends MCPRemoteTransportBase {
     if (type.startsWith("text/event-stream")) {
       const body = r.body as unknown as ReadableStream<Uint8Array> | null;
       if (!body) return;
-      let answered = false;
-      for await (const event of readSseEvents(body, { maxTotalBytes: MCP_BODY_CAP_BYTES })) {
-        const parsed = parseMcpMessages(event.data);
-        answered ||= parsed.some(m => m.id !== undefined && m.id === message.id && m.method === undefined);
-        yield* parsed;
-        // The answer ends the exchange; a server that keeps the stream open past it is not waited on.
-        if (answered) return;
-      }
-      if (!answered && message.id !== undefined) throw new MCPRequestFailed(`MCP server ${this.opts.serverName} closed its reply stream without answering`);
+      yield* this.streamedReplies(body, message, sent);
       return;
     }
     if (type.startsWith("application/json")) {
@@ -104,6 +106,61 @@ export class MCPHttpTransport extends MCPRemoteTransportBase {
     }
     await r.body?.cancel();
     if (message.id !== undefined) throw new MCPRequestFailed(`MCP server ${this.opts.serverName} answered with ${describeMcpMediaType(type)}, not JSON or an event stream`);
+  }
+
+  /**
+   * The messages of a POST's event stream, up to the request's answer. When
+   * the stream ends or breaks before it, having named an event id, it is
+   * resumed: after the `retry` the server named, a GET from the last id. At
+   * most MAX_REPLY_RESUMES times, only on the session the request went out
+   * on, and only within REQUEST_TIMEOUT_MS of the request or of the last
+   * progress reported on it (how rpc-session.ts times a request).
+   */
+  private async *streamedReplies(first: ReadableStream<Uint8Array>, message: MCPJsonRpcMessage, sent: SentRequest): AsyncGenerator<MCPJsonRpcMessage> {
+    const unanswered = `MCP server ${this.opts.serverName} closed its reply stream without answering`;
+    const progressToken = (message.params as { _meta?: { progressToken?: unknown } } | null | undefined)?._meta?.progressToken;
+    let body: ReadableStream<Uint8Array> | null = first;
+    let lastId: string | undefined;
+    let retry = RESUME_RETRY_MS;
+    let deadline = sent.at + REQUEST_TIMEOUT_MS;
+    for (let resumes = 0; ; resumes++) {
+      let broke = "";
+      try {
+        if (resumes > 0) body = await this.resumeReply(lastId!, deadline - performance.now(), unanswered);
+        if (body) for await (const event of readSseEvents(body, { maxTotalBytes: MCP_BODY_CAP_BYTES })) {
+          // A resumed stream that names no id of its own is still at the last one.
+          if (event.id !== undefined) lastId = sendableEventId(event.id);
+          retry = event.retry ?? retry;
+          const parsed = parseMcpMessages(event.data);
+          if (progressToken !== undefined && parsed.some(m => isProgressFor(m, progressToken))) deadline = performance.now() + REQUEST_TIMEOUT_MS;
+          yield* parsed;
+          // The answer ends the exchange; a server that keeps the stream open past it is not waited on.
+          if (parsed.some(m => m.id !== undefined && m.id === message.id && m.method === undefined)) return;
+        }
+      } catch (e) {
+        if (this.closed || lastId === undefined || message.method === undefined || e instanceof MCPRequestFailed || e instanceof ReplyTooLarge) throw e;
+        broke = `: ${this.mask(e)}`;
+        logger.debug(`[mcp:${this.opts.serverName}] Reply stream broke${broke}`);
+      }
+      if (message.id === undefined) return;
+      // Only this client's own request has an answer to come back for.
+      if (lastId === undefined || message.method === undefined) throw new MCPRequestFailed(unanswered);
+      if (resumes === MAX_REPLY_RESUMES) throw new MCPRequestFailed(`${unanswered}, and resuming it ${resumes} times brought no answer${broke}`);
+      if (performance.now() + retry >= deadline) throw new MCPRequestFailed(`${unanswered}, and the request's time runs out before it may be resumed`);
+      await this.sleep(retry);
+      if (this.closed) throw new MCPRequestFailed(unanswered);
+      if (this.generation !== sent.generation) throw new MCPRequestFailed(`${unanswered}, and its session ended before it answered`);
+    }
+  }
+
+  /** One GET resuming a reply stream after `lastId`, done within `leftMs`; null when the server is only busy, and may be asked again. */
+  private async resumeReply(lastId: string, leftMs: number, unanswered: string): Promise<ReadableStream<Uint8Array> | null> {
+    const r = await this.fetch("GET", undefined, { Accept: "text/event-stream", "Last-Event-ID": lastId }, { timeoutMs: Math.max(1, Math.floor(leftMs)) });
+    const type = (r.headers.get("content-type") ?? "").toLowerCase();
+    if (r.ok && type.startsWith("text/event-stream")) return r.body as unknown as ReadableStream<Uint8Array> | null;
+    await r.body?.cancel();
+    if (r.status === 429 || r.status >= 500) return null;
+    throw new MCPRequestFailed(`${unanswered}, and would not resume it (${r.ok ? describeMcpMediaType(type) : `HTTP ${r.status}`})`);
   }
 
   /** The session ended (404): one fresh initialize and initialized, shared by every request that saw it. */
@@ -125,10 +182,11 @@ export class MCPHttpTransport extends MCPRemoteTransportBase {
 
   /** A fresh initialize POSTed, its answer read from the POST's reply; anything else in that reply is relayed. */
   private async askOnPost(message: MCPJsonRpcMessage): Promise<MCPJsonRpcMessage | null> {
+    const sent: SentRequest = { at: performance.now(), generation: this.generation };
     const r = await this.fetch("POST", JSON.stringify(message), POST_HEADERS);
     this.keepSessionId(r);
     let answer: MCPJsonRpcMessage | null = null;
-    for await (const reply of this.replies(r, message)) {
+    for await (const reply of this.replies(r, message, sent)) {
       if (reply.id === message.id) answer = reply;
       else this.relay(reply);
     }
@@ -136,8 +194,9 @@ export class MCPHttpTransport extends MCPRemoteTransportBase {
   }
 
   private async tellOnPost(message: MCPJsonRpcMessage): Promise<void> {
+    const sent: SentRequest = { at: performance.now(), generation: this.generation };
     const done = await this.fetch("POST", JSON.stringify(message), POST_HEADERS);
-    for await (const reply of this.replies(done, message)) this.relay(reply);
+    for await (const reply of this.replies(done, message, sent)) this.relay(reply);
   }
 
   private keepSessionId(r: UndiciResponse): void {
@@ -164,4 +223,9 @@ export class MCPHttpTransport extends MCPRemoteTransportBase {
       },
     }).finally(() => { this.listening = false; });
   }
+}
+
+/** A progress notification for the request that carries `token`. */
+function isProgressFor(m: MCPJsonRpcMessage, token: unknown): boolean {
+  return m.method === "notifications/progress" && (m.params as { progressToken?: unknown } | null | undefined)?.progressToken === token;
 }

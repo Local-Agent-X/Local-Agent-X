@@ -18,6 +18,7 @@ import {
   hasUnsupportedParam,
   recordUnsupportedParam,
   getToolsVerified,
+  getToolsVerified as getToolsVerifiedViaWrapper,
   recordToolsVerified,
   _resetForTests,
 } from "./model-capabilities-store.js";
@@ -26,7 +27,6 @@ import {
   markNoToolSupport,
   hasParamUnsupported,
   markParamUnsupported,
-  getToolsVerified as getToolsVerifiedViaWrapper,
   markToolsVerified,
 } from "./types.js";
 

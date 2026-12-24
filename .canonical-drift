@@ -14,7 +14,6 @@ extractStructure src x2
 extractText src x2
 fingerprintOf src x2
 GENESIS_PREV_HASH src x2
-getToolsVerified src x2
 handleScreenshot src x2
 handleSecurityRoutes src x2
 InboxMutation src x2

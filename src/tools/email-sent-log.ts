@@ -32,7 +32,7 @@ function path(): string {
 }
 
 /** Bare, lower-case addresses from a header-style list ("Ann <a@x.com>, b@y.com"). */
-export function addressesIn(list: string): string[] {
+export function recipientsIn(list: string): string[] {
   return [...list.matchAll(/[^\s<>,;"]+@[^\s<>,;"]+/g)].map((m) => m[0].toLowerCase());
 }
 

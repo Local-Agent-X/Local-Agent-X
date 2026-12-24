@@ -6,7 +6,7 @@ import { fingerprintOf } from "./idempotency.js";
 import { smtpConfigured } from "./email-config.js";
 import { describeMailLoginError } from "./email-login-help.js";
 import { MAILBOX_PARAMETER, imapForLookup, smtpForCall } from "./email-mailbox-choice.js";
-import { addressesIn, recordSent } from "./email-sent-log.js";
+import { recipientsIn, recordSent } from "./email-sent-log.js";
 import { repeatCheckDepsFor, repeatSendReason } from "./email-repeat-check.js";
 import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
 import { htmlToText } from "../app-renderer/sanitize.js";
@@ -227,7 +227,7 @@ export const emailSend: ToolDefinition = {
       const info = await transport.sendMail(mailOpts);
       try {
         recordSent({
-          at: Date.now(), recipients: addressesIn([to, cc, bcc].join(", ")), subject, text,
+          at: Date.now(), recipients: recipientsIn([to, cc, bcc].join(", ")), subject, text,
           messageId: info.messageId, inReplyTo, fingerprint: emailFingerprint(composed),
         });
       } catch { /* the mail went out; a lost record only costs the next repeat check */ }

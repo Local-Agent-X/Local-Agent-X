@@ -3,7 +3,6 @@
 # Lines only shrink or go away (--tighten). Add one only for a copy that must exist, with its reason.
 _internals src x4
 AcquireOptions src x2
-addressesIn src x2
 AnthropicTransport src x2
 AUDIT_EVIDENCE_LIMIT src x2
 AuditEntry src x2

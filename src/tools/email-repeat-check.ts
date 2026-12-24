@@ -18,7 +18,7 @@
 // user had just approved here.
 
 import type { ComposedEmail } from "./email-send-tool.js";
-import { addressesIn, lastSentTo, type SentEmail } from "./email-sent-log.js";
+import { lastSentTo, recipientsIn, type SentEmail } from "./email-sent-log.js";
 import { getImapConfig } from "./email-config.js";
 import { searchMessages } from "./email-imap.js";
 import { describeAge } from "./idempotency.js";
@@ -73,7 +73,7 @@ function reason(prior: SentEmail, recipients: string[], why: string): string {
 
 /** Why this send needs the user's yes, or null to send it. */
 export async function repeatSendReason(draft: ComposedEmail, fingerprint: string, deps: RepeatCheckDeps = DEFAULT_DEPS): Promise<string | null> {
-  const recipients = addressesIn([draft.to, draft.cc, draft.bcc].join(", "));
+  const recipients = recipientsIn([draft.to, draft.cc, draft.bcc].join(", "));
   if (recipients.length === 0) return null;
   const prior = lastSentTo(recipients);
   if (!prior || answersSomethingElse(draft, prior)) return null;

@@ -1,5 +1,5 @@
 import { splitMessage } from "../whatsapp-bridge/text-utils.js";
-import { logger } from "./types.js";
+import { telegramLogger } from "./types.js";
 
 export async function apiCall(
   token: string,
@@ -50,12 +50,12 @@ export async function sendMessage(
         result = await apiCall(token, "sendMessage", { chat_id: chatId, text: plain });
       }
       if (!result.ok) {
-        logger.error(`[telegram] Send failed: ${result.description}`);
+        telegramLogger.error(`[telegram] Send failed: ${result.description}`);
         return false;
       }
       await progress?.acknowledge?.(part);
     } catch (e) {
-      logger.error("[telegram] Send error:", (e as Error).message);
+      telegramLogger.error("[telegram] Send error:", (e as Error).message);
       return false;
     }
     if (chunks.length > 1) await new Promise(r => setTimeout(r, 300));
@@ -75,12 +75,12 @@ export async function sendVoice(token: string, chatId: string, ogg: Buffer): Pro
     });
     const result = await res.json() as { ok: boolean; description?: string };
     if (!result.ok) {
-      logger.error(`[telegram] sendVoice failed: ${result.description}`);
+      telegramLogger.error(`[telegram] sendVoice failed: ${result.description}`);
       return false;
     }
     return true;
   } catch (e) {
-    logger.error("[telegram] sendVoice error:", (e as Error).message);
+    telegramLogger.error("[telegram] sendVoice error:", (e as Error).message);
     return false;
   }
 }
@@ -99,12 +99,12 @@ export async function sendPhoto(token: string, chatId: string, image: Buffer, ca
     });
     const result = await res.json() as { ok: boolean; description?: string };
     if (!result.ok) {
-      logger.error(`[telegram] sendPhoto failed: ${result.description}`);
+      telegramLogger.error(`[telegram] sendPhoto failed: ${result.description}`);
       return false;
     }
     return true;
   } catch (e) {
-    logger.error("[telegram] sendPhoto error:", (e as Error).message);
+    telegramLogger.error("[telegram] sendPhoto error:", (e as Error).message);
     return false;
   }
 }
@@ -123,12 +123,12 @@ export async function sendVideo(token: string, chatId: string, video: Buffer, ca
     });
     const result = await res.json() as { ok: boolean; description?: string };
     if (!result.ok) {
-      logger.error(`[telegram] sendVideo failed: ${result.description}`);
+      telegramLogger.error(`[telegram] sendVideo failed: ${result.description}`);
       return false;
     }
     return true;
   } catch (e) {
-    logger.error("[telegram] sendVideo error:", (e as Error).message);
+    telegramLogger.error("[telegram] sendVideo error:", (e as Error).message);
     return false;
   }
 }

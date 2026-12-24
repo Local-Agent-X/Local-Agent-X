@@ -5,7 +5,7 @@ import { jsonResponse, safeParseBody, safeErrorMessage } from "../../../server-u
 import { createLogger } from "../../../logger.js";
 import { kokoroVoiceList, tier4Readiness } from "../../../voice/tier4/index.js";
 import { sttModelStates } from "./speech-models.js";
-import { DEFAULT_STARTUP_BUDGET_MS, TIERS, startupBudgetMs, tierById } from "./tiers.js";
+import { DEFAULT_STARTUP_BUDGET_MS, TIERS, startupBudgetMs, tierById, type VoiceTier } from "./tiers.js";
 import { isInstalled, probeHealth, probeVoiceNpmDeps, tierStatus } from "./detection.js";
 import { killTier, sidecarLogPath, startTierAndWait, type StartOutcome } from "./process-control.js";
 import { runInstaller } from "./install-runner.js";
@@ -29,6 +29,58 @@ export function startFailureSummary(tierId: string, outcome: Extract<StartOutcom
   const tier = tierById(tierId);
   const minutes = Math.round((tier ? startupBudgetMs(tier) : DEFAULT_STARTUP_BUDGET_MS) / 60_000);
   return `didn't report healthy within ${minutes} min, but pid ${outcome.pid ?? "?"} is still running. Cold-start can be slow; try Start again in 30s.${tail}`;
+}
+
+/** Start a sidecar tier for the start route and answer the request: the Lite dispatcher a clone worker needs comes up first. */
+async function startTierWithDispatcher(tier: VoiceTier, json: (status: number, data: unknown) => void): Promise<void> {
+  if (!isInstalled(tier)) { json(400, { error: `${tier.label} is not installed yet.` }); return; }
+
+  // Studio-Vox (VoxCPM) and Studio (Chatterbox) are clone WORKERS —
+  // they synthesize from reference clips but have no STT, no VAD, and
+  // no internal routing. Lite is the API frontdoor that web voice mode
+  // talks to over WS, and Lite proxies clone synth requests INTO them
+  // at synth time. Starting a worker without Lite gives you a worker
+  // with nothing to dispatch to it. Auto-start Lite as a hard prereq
+  // so the user doesn't have to remember the dependency order. Skipped
+  // if Lite isn't installed (no recovery path from here — surface that
+  // as a clear error).
+  if (tier.id === "studio" || tier.id === "studio-vox") {
+    const lite = tierById("lite");
+    if (lite && isInstalled(lite)) {
+      const lh = await probeHealth(lite.healthUrl);
+      if (!lh.ok) {
+        const outcome = await startTierAndWait(lite);
+        if (!outcome.ok) {
+          json(502, {
+            error: `${tier.label} requires Lite as a dispatcher, but Lite ${startFailureSummary(lite.id, outcome)}`,
+            reason: outcome.reason,
+            logTail: outcome.logTail,
+          });
+          return;
+        }
+        logger.info(`[voice-setup] auto-started Lite as prereq for ${tier.id}`);
+      }
+    } else if (lite && !isInstalled(lite)) {
+      json(400, { error: `${tier.label} requires Lite as a dispatcher. Lite isn't installed yet — install it first.` });
+      return;
+    }
+  }
+
+  // Already up?
+  const existingHealth = await probeHealth(tier.healthUrl);
+  if (existingHealth.ok) { json(200, { ok: true, already: true, healthPayload: existingHealth.payload }); return; }
+
+  const outcome = await startTierAndWait(tier);
+  if (!outcome.ok) {
+    json(outcome.reason === "exited" ? 502 : 504, {
+      error: `${tier.label} ${startFailureSummary(tier.id, outcome)}`,
+      reason: outcome.reason,
+      logTail: outcome.logTail,
+    });
+    return;
+  }
+  const proc = running.get(tier.id);
+  json(200, { ok: true, pid: proc?.pid });
 }
 
 export const handleVoiceSetupRoutes: RouteHandler = async (method, url, req, res, _ctx, _role) => {
@@ -105,54 +157,7 @@ export const handleVoiceSetupRoutes: RouteHandler = async (method, url, req, res
       if (tier.kind === "native") {
         json(400, { error: "Tier 4 native runs in-process — no sidecar to start." }); return true;
       }
-      if (!isInstalled(tier)) { json(400, { error: `${tier.label} is not installed yet.` }); return true; }
-
-      // Studio-Vox (VoxCPM) and Studio (Chatterbox) are clone WORKERS —
-      // they synthesize from reference clips but have no STT, no VAD, and
-      // no internal routing. Lite is the API frontdoor that web voice mode
-      // talks to over WS, and Lite proxies clone synth requests INTO them
-      // at synth time. Starting a worker without Lite gives you a worker
-      // with nothing to dispatch to it. Auto-start Lite as a hard prereq
-      // so the user doesn't have to remember the dependency order. Skipped
-      // if Lite isn't installed (no recovery path from here — surface that
-      // as a clear error).
-      if (tier.id === "studio" || tier.id === "studio-vox") {
-        const lite = tierById("lite");
-        if (lite && isInstalled(lite)) {
-          const lh = await probeHealth(lite.healthUrl);
-          if (!lh.ok) {
-            const outcome = await startTierAndWait(lite);
-            if (!outcome.ok) {
-              json(502, {
-                error: `${tier.label} requires Lite as a dispatcher, but Lite ${startFailureSummary(lite.id, outcome)}`,
-                reason: outcome.reason,
-                logTail: outcome.logTail,
-              });
-              return true;
-            }
-            logger.info(`[voice-setup] auto-started Lite as prereq for ${tier.id}`);
-          }
-        } else if (lite && !isInstalled(lite)) {
-          json(400, { error: `${tier.label} requires Lite as a dispatcher. Lite isn't installed yet — install it first.` });
-          return true;
-        }
-      }
-
-      // Already up?
-      const existingHealth = await probeHealth(tier.healthUrl);
-      if (existingHealth.ok) { json(200, { ok: true, already: true, healthPayload: existingHealth.payload }); return true; }
-
-      const outcome = await startTierAndWait(tier);
-      if (!outcome.ok) {
-        json(outcome.reason === "exited" ? 502 : 504, {
-          error: `${tier.label} ${startFailureSummary(tier.id, outcome)}`,
-          reason: outcome.reason,
-          logTail: outcome.logTail,
-        });
-        return true;
-      }
-      const proc = running.get(tier.id);
-      json(200, { ok: true, pid: proc?.pid });
+      await startTierWithDispatcher(tier, json);
     } catch (e) { json(500, { error: safeErrorMessage(e) }); }
     return true;
   }

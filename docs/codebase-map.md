@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2661 non-test source files · 28 oversized · 336 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2661 non-test source files · 27 oversized · 337 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -60,7 +60,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 32 | XL | 1 |
-| `src/routes/` | 17 | 148 | XL | 9 |
+| `src/routes/` | 17 | 148 | XL | 8 |
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
@@ -282,7 +282,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
 - `src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes`
 - `src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes`
-- `src/routes/bridges/voice-setup/handlers.ts#handleVoiceSetupRoutes`
 - `src/routes/chat/run-chat-turn/orchestrator.ts#runChatTurn`
 - `src/routes/memory.ts#handleMemoryRoutes`
 - `src/routes/security.ts#handleSecurityRoutes`
@@ -438,6 +437,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/agents/personal.ts#handlePersonalAgentRoutes` — 90+ own code lines (cap 100)
 - `src/routes/agents/templates.ts#handleAgentTemplateRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/cron.ts#handleCronRoutes` — 90+ own code lines (cap 100)
+- `src/routes/bridges/voice-setup/handlers.ts#handleVoiceSetupRoutes` — 90+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/canonical-run.ts#persistTurnState` — 90+ own code lines (cap 100)
 - `src/routes/skins.ts#handleSkinRoutes` — 90+ own code lines (cap 100)
 - `src/routes/workspace-files.ts#handleWorkspaceFilesRoutes` — 90+ own code lines (cap 100)

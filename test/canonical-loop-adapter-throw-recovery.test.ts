@@ -20,6 +20,7 @@ import {
   registerAdapterForOp,
   resetCanonicalRuntime,
   resetScheduler,
+  setToolDispatcher,
   awaitIdle,
   resetBus,
 } from "../src/canonical-loop/index.js";
@@ -135,5 +136,35 @@ describe("adapter-throw recovery (feed-back-and-continue, bounded)", () => {
     const events = readCanonicalEvents(op.id);
     const exhausted = events.some(e => e.type === "error" && (e.body as { code?: string } | null)?.code === "adapter_error_exhausted");
     expect(exhausted, "expected an adapter_error_exhausted error event").toBe(true);
+  });
+
+  // Same number of drops as the bounded case above, which pins how many in a
+  // row end the task (3 calls). Here a good step follows each one, so no two
+  // are in a row and the task has to reach its end.
+  it("separated: drops with a good step after each never add up to a failed task", async () => {
+    const dropsThatEndATaskInARow = 3;
+    const op = mkOp("separated");
+    const stepsRun: string[] = [];
+    setToolDispatcher({
+      async dispatch(call) {
+        stepsRun.push(call.toolCallId);
+        return { toolCallId: call.toolCallId, status: "ok", result: { found: call.toolCallId }, durationMs: 1 };
+      },
+    });
+    const steps = Array.from({ length: dropsThatEndATaskInARow }, (_, i) => `step-${i + 1}`);
+    const adapter = new FakeAdapter({ script: [
+      ...steps.flatMap(id => [
+        throwingTurn("socket hang up"),
+        scriptTurn({ toolCalls: [{ toolCallId: id, tool: "search", args: { q: id } }] }),
+      ]),
+      scriptTurn({ text: "all steps finished", terminal: "done" }),
+    ] });
+    registerAdapterForOp(op.id, () => adapter);
+    canonicalLoopEntry(op);
+
+    expect(await awaitTerminal(op.id)).toBe("succeeded");
+    expect(stepsRun).toEqual(steps);  // the step after the last drop ran too
+    const replies = readOpMessages(op.id).filter(m => m.role === "assistant").map(m => (m.content as { text?: string } | null)?.text);
+    expect(replies.at(-1)).toBe("all steps finished");
   });
 });

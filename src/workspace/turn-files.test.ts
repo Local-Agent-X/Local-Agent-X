@@ -9,8 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { INLINE_MEDIA_TOOLS, turnFiles } from "./named-files.js";
-import { opMessageRowToChatParam } from "../canonical-loop/public/message-convert.js";
-import { deliveredMedia } from "../tool-execution/tool-message-carry.js";
+import { deliveredMediaOf } from "../chat-ws/reconnect-op.js";
 
 const base = mkdtempSync(join(tmpdir(), "lax-turn-files-"));
 const workspace = join(base, "workspace");
@@ -59,9 +58,9 @@ describe("a phone reconnecting mid-turn", () => {
   it("reads what the op's tools sent off its rows, named by the call that sent it", () => {
     const rows = [
       { role: "assistant", content: { text: "", toolCalls: [{ id: "c1", name: "send_video", arguments: "{}" }] } },
-      { role: "tool_result", content: { toolCallId: "c1", result: { text: "Sending video", media: { kind: "video", path: "C:\\Users\\p\\workspace\\videos\\19ec8e0f-ltx_movie_test.mp4", mime: "video/mp4" } } } },
-      { role: "tool_result", content: { toolCallId: "c2", result: "plain text" } },
-    ] as Array<Parameters<typeof opMessageRowToChatParam>[0]>;
-    expect(deliveredMedia(rows.flatMap((row) => opMessageRowToChatParam(row) ?? []))).toEqual([{ tool: "send_video", kind: "video", name: "19ec8e0f-ltx_movie_test.mp4" }]);
+      { role: "tool", content: { toolCallId: "c1", result: { text: "Sending video", media: { kind: "video", path: "C:\\Users\\p\\workspace\\videos\\19ec8e0f-ltx_movie_test.mp4", mime: "video/mp4" } } } },
+      { role: "tool", content: { toolCallId: "c2", result: "plain text" } },
+    ];
+    expect(deliveredMediaOf(rows)).toEqual([{ tool: "send_video", kind: "video", name: "19ec8e0f-ltx_movie_test.mp4" }]);
   });
 });

@@ -68,7 +68,7 @@ export interface InstallHardwareProfile {
   }>;
 }
 
-export interface InstallReport {
+export interface InstallerReport {
   installedAt?: string;
   selections?: { ollamaRuntime: boolean; ollamaMemoryModel: boolean };
   hardwareProfile?: InstallHardwareProfile | null;
@@ -172,11 +172,11 @@ export function normalizeInstallHardwareProfile(value: unknown): InstallHardware
 
 /** Read the installer's record of optional steps that degraded. Absent file =
  *  no report (an older install, or a dev clone) — NOT "nothing degraded". */
-export function readInstallReport(dataDir?: string): InstallReport | null {
+export function readInstallReport(dataDir?: string): InstallerReport | null {
   const path = join(dataDir || getLaxDir(), "install-report.json");
   if (!existsSync(path)) return null;
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf-8")) as InstallReport;
+    const parsed = JSON.parse(readFileSync(path, "utf-8")) as InstallerReport;
     if (!Array.isArray(parsed?.degraded)) return null;
     return {
       ...parsed,
@@ -190,7 +190,7 @@ export function readInstallReport(dataDir?: string): InstallReport | null {
 }
 
 /** The installer's message for a step, when it recorded one. */
-function installerReasonFor(stepId: string, report: InstallReport | null): string | null {
+function installerReasonFor(stepId: string, report: InstallerReport | null): string | null {
   const hit = report?.degraded?.find((d) => d?.step === stepId);
   return hit?.message ? String(hit.message) : null;
 }
@@ -206,7 +206,7 @@ function installerReasonFor(stepId: string, report: InstallReport | null): strin
  */
 export function buildDegradedList(
   embeddingsDegraded: boolean | null,
-  report: InstallReport | null,
+  report: InstallerReport | null,
 ): DegradedComponent[] {
   const out: DegradedComponent[] = [];
   if (embeddingsDegraded === true) {

@@ -170,7 +170,7 @@ export {
 
 // ── Issue 06 public control API surface (cancel mid-stream) ───────────────
 
-export { opCancel } from "./control-api.js";
+export { opCancel, opSendParkedNow } from "./control-api.js";
 
 // ── Issue 07 public control API surface (redirect, latest-wins) ───────────
 

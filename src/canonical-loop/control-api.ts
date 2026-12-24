@@ -186,6 +186,21 @@ export function reconnectOp(
   return { ok: true, latestReplayedSeq, off };
 }
 
+/**
+ * Send again, now, an op parked until its provider answers (a rate limit, an
+ * outage: worker-adapter-retry.ts), for a message its user just sent it. The
+ * message is read at the op's next step and a parked op takes none until its
+ * wait is over, which for a rate limit can be hours away; and the person
+ * typing may know the limit has lifted. If it has not, the provider refuses
+ * the one request and the op is parked again. False when the op is not parked.
+ */
+export function opSendParkedNow(opId: string): boolean {
+  const op = readOp(opId);
+  if (op?.canonical?.state !== "queued" || !op.canonical.providerWait) return false;
+  wakeQueuedOp(opId, op.lane as CanonicalLane);
+  return true;
+}
+
 // ── Issue 05: opPause / opResume ──────────────────────────────────────────
 
 /**

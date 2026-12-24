@@ -44,6 +44,21 @@ describe("the provider retry line", () => {
     expect(text({ attempt: 3, of: 3, retryAt: now - 1, durable: false }, now)).toBe("Provider busy, retrying now (attempt 3/3)");
   });
 
+  // A rate limit is waited until it lifts (provider-recovery-ladder.ts): hours,
+  // on a subscription's window. "retrying in 12540 s (1/0)" is not a line.
+  it("words a rate-limit wait at the size a person reads it, with when it ends and no count of tries", () => {
+    const now = new Date(2026, 11, 24, 2, 44, 0).getTime();
+    const waiting = (ms: number) => text({ attempt: 1, of: 0, retryAt: now + ms, durable: true, reason: "rateLimit" }, now);
+    expect(waiting(45_000)).toBe("Rate limit reached, trying again in 45 s. Press Stop to cancel");
+    expect(waiting(5 * 60_000)).toBe("Rate limit reached, trying again in 5 min. Press Stop to cancel");
+    const at = new Date(now + 209 * 60_000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    expect(waiting(209 * 60_000)).toBe(`Rate limit reached, trying again in 3 h 29 min (at ${at}). Press Stop to cancel`);
+    expect(waiting(180 * 60_000)).toMatch(/^Rate limit reached, trying again in 3 h \(at /);
+    expect(waiting(-1)).toBe("Rate limit reached, trying again now");
+    // The model call's own quick retry of a 429 keeps the short line.
+    expect(text({ attempt: 2, of: 3, retryAt: now + 2_000, durable: false, reason: "rateLimit" }, now)).toBe("Provider busy, retrying in 2 s (attempt 2/3)");
+  });
+
   it("a chat waiting for this machine's GPU says what it waits for, with no countdown", () => {
     const now = 1_000_000;
     const entry: Record<string, unknown> = {};

@@ -20,6 +20,19 @@ interface TokenRecord {
 
 /** Connectors whose permissions were read from the vendor. */
 const ON_RECORD: Record<string, TokenRecord> = {
+  gitlab: {
+    access: "select",
+    calls: {
+      "GET /projects": "read_api",
+      "GET /projects/{id}/issues": "read_api",
+      "POST /projects/{id}/issues": "api",
+      "GET /projects/{id}/merge_requests": "read_api",
+      "GET /user": "read_api",
+    },
+    check: "read_api",
+    // Only a legacy token has scopes; a fine-grained one has permissions per resource.
+    offeredUnder: { field: "Generate token", choice: "Legacy token" },
+  },
   supabase: {
     access: "Read only",
     calls: {
@@ -45,7 +58,7 @@ const ON_RECORD: Record<string, TokenRecord> = {
 };
 
 /** Not yet compared with the vendor: nothing here says their steps are right. */
-const NOT_YET_ON_RECORD = ["gitlab", "linear", "atlassian", "sentry", "vercel", "netlify"];
+const NOT_YET_ON_RECORD = ["linear", "atlassian", "sentry", "vercel", "netlify"];
 
 const connectors = Object.values(devTools);
 
@@ -79,6 +92,13 @@ describe("the permissions a developer token is given", () => {
       expect(choiceStep).toBeGreaterThanOrEqual(0);
       expect(choiceStep).toBeLessThan(grantStep);
     });
+  });
+
+  it("gitlab's steps ask for more than reading only for the action that needs it", () => {
+    const steps = stepsOf(devTools.gitlabIntegration.authInstructions);
+    expect(steps.find((line) => line.endsWith("select: read_api"))).toMatch(/to let the agent read, select: read_api$/);
+    // api also reads, so it replaces read_api.
+    expect(steps.find((line) => line.endsWith("select: api"))).toMatch(/open issues and merge requests, instead of read_api select: api$/);
   });
 
   it("cloudflare's steps ask for more than reading only for the action that needs it", () => {

@@ -12,7 +12,7 @@ export const gitlabIntegration: IntegrationDeclaration = {
   description: "Projects, issues and merge requests on GitLab.com, with the access your token grants",
   category: "developer",
   authType: "bearer_token",
-  authInstructions: "1. Open gitlab.com/-/user_settings/personal_access_tokens\n2. Add new token: name it Local Agent X and set an expiry date\n3. Scopes: read_api to let the agent read; api if it should also open issues and merge requests\n4. Create, copy the token (glpat-...) and paste it below",
+  authInstructions: "1. Open gitlab.com/-/user_settings/personal_access_tokens\n2. Under Generate token choose Legacy token (a Fine-grained token has no scopes to select in the steps below)\n3. Set Token name to Local Agent X and pick an Expiration date\n4. Scopes: to let the agent read, select: read_api\n5. To let it also open issues and merge requests, instead of read_api select: api\n6. Generate token, copy it (glpat-...) and paste it below",
   baseUrl: "https://gitlab.com/api/v4",
   docsUrl: "https://docs.gitlab.com/api/rest/",
   credentials: [{ name: "GITLAB_TOKEN", description: "Personal access token (glpat-...)" }],

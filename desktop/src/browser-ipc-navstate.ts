@@ -12,6 +12,8 @@
 import { type WebContents } from "electron";
 
 import { canProceedPastCertificate } from "./browser-cert-proceed";
+import { getLAXConfig } from "./config";
+import { describeUrl } from "./native-view-log";
 import { getMainWindow } from "./window";
 
 export interface BrowserNavState {
@@ -57,6 +59,12 @@ export function pushNavState(viewId: string, wc: WebContents): void {
 	win.webContents.send("browser-nav-state", readNavState(viewId, wc));
 }
 
+// These lines land in desktop-stdio.log, and an address can carry the operator
+// token or an outside site's sign-in code.
+function urlForLog(url: string): string {
+	return describeUrl(url, `http://127.0.0.1:${getLAXConfig().port}`);
+}
+
 /** Wire nav-state pushes for a pooled view's webContents, once. Works for ANY
  *  pool view — the renderer's foreground view AND agent-driven views the user
  *  switches to, so the address bar tracks whichever view is being shown. */
@@ -65,7 +73,7 @@ export function wireNavPushes(viewId: string, wc: WebContents): void {
 	navWired.add(wc);
 	const push = () => pushNavState(viewId, wc);
 	wc.on("did-navigate", (_event, url, httpResponseCode, httpStatusText) => {
-		console.log(`[browser.navstate] did-navigate view=${viewId} status=${httpResponseCode} ${httpStatusText} url=${url}`);
+		console.log(`[browser.navstate] did-navigate view=${viewId} status=${httpResponseCode} ${httpStatusText} url=${urlForLog(url)}`);
 		push();
 	});
 	wc.on("did-navigate-in-page", push);
@@ -79,7 +87,7 @@ export function wireNavPushes(viewId: string, wc: WebContents): void {
 	// -3 = ERR_ABORTED (redirects, rapid re-navigation) is normal browsing.
 	wc.on("did-fail-load", (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
 		if (!isMainFrame || errorCode === -3) return;
-		console.error(`[browser.navstate] did-fail-load view=${viewId} code=${errorCode} error=${errorDescription} url=${validatedURL}`);
+		console.error(`[browser.navstate] did-fail-load view=${viewId} code=${errorCode} error=${errorDescription} url=${urlForLog(validatedURL)}`);
 		// A certificate the user may click past (browser-cert-proceed.ts) adds the card's Proceed button.
 		const canProceed = canProceedPastCertificate(wc, validatedURL);
 		loadErrors.set(wc, { code: errorCode, description: errorDescription, url: validatedURL, ...(canProceed ? { canProceed } : {}) });

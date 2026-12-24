@@ -3,12 +3,13 @@
 // app the owner approved to watch may call (watch-tool.ts).
 //
 // It keeps no record of runs of its own. The running list is the canonical
-// loop's (listActiveCanonicalOps); what happened comes from
-// the loop's events (run-observer.ts, a worker process's included) and, for a
-// spawned agent, from the Handler, since one agent may run several ops and is
-// done only once its work is merged. The feed adds the few things none of
-// them says: an id that means nothing outside the feed, which tools a run used
-// so far (its kind, classifyOpCategory), and the last WATCH_LOG_MAX happenings.
+// loop's (listActiveCanonicalOps, those isOpUnderway says are being worked);
+// what happened comes from the loop's events (run-observer.ts, a worker
+// process's included) and, for a spawned agent, from the Handler, since one
+// agent may run several ops and is done only once its work is merged. The feed
+// adds the few things none of them says: an id that means nothing outside the
+// feed, which tools a run used so far (its kind, classifyOpCategory), and the
+// last WATCH_LOG_MAX happenings.
 //
 // A watcher looks about once a second for as long as it is open, and listing
 // reads the whole operations folder on the thread the UI and voice share. So a
@@ -21,7 +22,7 @@
 // for WATCH_IDLE_MS, noticed at the next event: with nobody watching there is
 // no listener, no timer and no work per event.
 import { createHmac, randomBytes } from "node:crypto";
-import { listActiveCanonicalOps } from "../canonical-loop/index.js";
+import { isOpUnderway, listActiveCanonicalOps } from "../canonical-loop/index.js";
 import { readOpTurns } from "../canonical-loop/public/op-facts.js";
 import { observeRunEvents } from "../canonical-loop/public/run-events.js";
 import { EventBus } from "../event-bus.js";
@@ -67,6 +68,8 @@ interface Run extends NamedRun {
   tools: Set<string>;
   /** Whether its start is in the log, or was before the feed opened. */
   told: boolean;
+  /** Whether it was under way at any time since the feed opened: one that never was ends unsaid. */
+  seen: boolean;
   /** Its name as last worked out; absent, it is worked out when next said. */
   name?: string;
   /** When a listing first missed it, while no event has said it ended. */
@@ -145,27 +148,35 @@ class WatchFeed {
   }
 
   /**
-   * Reads what runs from the loop: the ops that have begun (a paused one has,
-   * one still waiting for its first turn has not) and the agents at work
-   * between two ops. `told`: these runs' starts are no news.
+   * Reads what runs from the loop: the ops that have begun and are under way,
+   * and the agents at work between two ops. A run that has begun but is not
+   * under way (paused, or left by a process that died) is held, not listed: it
+   * keeps its id for when it goes on, which is no start. `told`: these runs'
+   * starts are no news.
    */
   private list(told: boolean): void {
     this.stale = false;
     this.listedAt = Date.now();
     const live = new Set<Run>();
-    for (const { opId, startedAt } of listActiveCanonicalOps()) {
+    const held = new Set<Run>();
+    for (const open of listActiveCanonicalOps()) {
+      const { opId, startedAt } = open;
       if (startedAt === null) continue;
+      const underway = isOpUnderway(open);
       const known = this.runs.get(this.keyByOp.get(opId) ?? "");
       const op = known ? null : readOp(opId);
-      const run = known ?? (op && this.adopt(op, told));
-      if (run) live.add(run);
+      const run = known ?? (op && this.adopt(op, told || !underway));
+      if (run) (underway ? live : held).add(run);
     }
     for (const run of this.runs.values()) {
       if (live.has(run)) continue;
-      if (agentAtWork(run.agentId)) live.add(run);
+      // Before the Handler's word: to it, an agent whose op is paused is still at work.
+      if (held.has(run)) run.missingSince = undefined;
+      else if (agentAtWork(run.agentId)) live.add(run);
       else this.missed(run);
     }
     for (const run of live) {
+      run.seen = true;
       run.name = undefined;
       run.missingSince = undefined;
     }
@@ -203,7 +214,7 @@ class WatchFeed {
     const own = TOOL_OF_TYPE[op.type];
     const used = readOpTurns(op.id).flatMap((t) => t.toolCallSummary.map((c) => c.tool));
     const run: Run = {
-      key, opId: op.id, type: op.type, sessionId: op.canonical?.sessionId ?? undefined, agentId, told,
+      key, opId: op.id, type: op.type, sessionId: op.canonical?.sessionId ?? undefined, agentId, told, seen: false,
       startedAt: op.startedAt ?? new Date().toISOString(), tools: new Set(own ? [own, ...used] : used),
     };
     this.runs.set(key, run);
@@ -226,11 +237,16 @@ class WatchFeed {
       this.stale = true;
       const op = readOp(event.opId);
       const run = op && this.adopt(op, false);
-      if (!run || run.told) return;
+      if (!run) return;
+      run.seen = true;
+      if (run.told) return;
       run.told = true;
       this.log.add({ at: event.ts, run, type: "started" });
       return;
     }
+    // It left the running list, or may have. Nothing is told: it has not ended,
+    // and no event says paused. A new op's first `queued` changes nothing.
+    if (to === "paused" || (to === "queued" && event.body?.from)) this.stale = true;
     if (to !== "succeeded" && to !== "failed" && to !== "cancelled") return;
     this.stale = true;
     const key = this.keyByOp.get(event.opId);
@@ -255,6 +271,7 @@ class WatchFeed {
     const run = this.runs.get(key);
     if (!run) return;
     this.forget(run);
+    if (!run.seen) return;
     this.stale = true;
     // Its name is worked out once more: whose run it is may have changed since the last listing.
     run.name = undefined;

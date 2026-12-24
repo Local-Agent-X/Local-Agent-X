@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2655 non-test source files · 49 oversized · 317 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2656 non-test source files · 49 oversized · 317 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -24,7 +24,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tools/` | 205 | 312 | XL | 5 |
 | `src/session/` | 179 | 22 | L |  |
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
-| `src/canonical-loop/` | 115 | 345 | XL | 6 |
+| `src/canonical-loop/` | 115 | 346 | XL | 6 |
 | `src/workspace/` | 112 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 100 | 32 | L | 1 |
@@ -365,6 +365,7 @@ job. Comments are free: never cut them to fit.
 - `src/browser/in-app-resolve-scripts.ts` — 310+ code lines (cap 350)
 - `src/browser/manager.ts` — 310+ code lines (cap 350)
 - `src/canonical-loop/process-execution-backend.ts` — 310+ code lines (cap 350)
+- `src/canonical-loop/scheduler.ts` — 310+ code lines (cap 350)
 - `src/cron/cron-service.ts` — 310+ code lines (cap 350)
 - `src/memory/promotion-gate.ts` — 310+ code lines (cap 350)
 - `src/protocols/index.ts` — 310+ code lines (cap 350)
@@ -374,7 +375,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/input-driver.ts` — 310+ code lines (cap 350)
 - `src/tools/spreadsheet-tools.ts` — 310+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
-- `src/canonical-loop/scheduler.ts` — 300+ code lines (cap 350)
 - `src/context/system-prompt-builder.ts` — 300+ code lines (cap 350)
 - `src/local-runtimes/certification-runner.ts` — 300+ code lines (cap 350)
 - `src/mcp-client/index.ts` — 300+ code lines (cap 350)

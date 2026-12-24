@@ -454,6 +454,12 @@ export function rebuildDependencyScheduling(): void {
   dependencyCoordinator.rebuild();
 }
 
+/** Whether this process has the op in hand: a worker of its own drives it, or
+ *  it waits here for a slot or for the end of a retry's wait. */
+export function isHeldByScheduler(opId: string): boolean {
+  return active.has(opId) || launching.has(opId) || deferred.has(opId) || queue.some(q => q.opId === opId);
+}
+
 export function schedulerSnapshot(): { queueDepth: number; activeCount: number } {
   return { queueDepth: queue.length + deferred.size, activeCount: inFlightCount() };
 }

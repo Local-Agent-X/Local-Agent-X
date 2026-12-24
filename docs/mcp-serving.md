@@ -125,9 +125,10 @@ another machine cannot be given this access.
 
 What it sees, each time it looks (at most 120 times a minute):
 
-- **Each running agent**: its kind of work (coding, research, browser,
-  computer, connector or general), a short name for what it is working on, and
-  when it started.
+- **Each agent at work now** (one that is paused is not shown until it goes on;
+  one waiting for you to approve a step is): its kind of work (coding,
+  research, browser, computer, connector or general), a short name for what it
+  is working on, and when it started.
 - **What happened since it last looked**: a run started, finished (one that was
   stopped counts as finished) or failed, a step was blocked, or you declined
   one. Never which step, or why.
@@ -277,9 +278,12 @@ has `trouble`: `blocked` or `refused`. `running` is always the whole list. Call
 again with the cursor you were given. With no cursor, or one Local Agent X no
 longer knows (it restarted, nobody looked for 10 minutes, or more than 300
 things happened since), `events` is empty: draw from `running` and go on with
-the new cursor. A run can, rarely, leave `running` with no event: its end was not
-heard, so take it as ended. An `id` stands for one run while Local Agent X runs and means
-nothing else. There is no stream; ask again.
+the new cursor. `running` holds what is being worked now. A run that leaves it
+with no `finished` or `failed` has not been said to finish: it was paused, or,
+rarely, its end was not heard. Stop showing it as at work, but do not count it as
+done. If it goes on, it is in `running` again under the same `id`, with no new
+`started`. An `id` stands for one run while Local Agent X runs and means nothing
+else. There is no stream; ask again.
 
 ## Taking it back
 

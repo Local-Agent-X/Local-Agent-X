@@ -239,6 +239,7 @@ export {
 } from "./adapters/codex.js";
 
 export { listActiveCanonicalOps, type ActiveCanonicalOp } from "./active-ops.js";
+export { isOpUnderway } from "./op-underway.js";
 export { listLiveWorkers, type LiveWorker } from "./live-workers.js";
 export { awaitCanonicalOp, awaitOpRunning, type AwaitRunningResult } from "./await-op.js";
 // A child session's lineage at spawn: the agency run driver inherits the

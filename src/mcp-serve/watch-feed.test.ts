@@ -18,6 +18,7 @@ vi.mock("../ops/op-store.js", async (importOriginal) => {
   return { ...real, readOp: (id: string) => { reads.ops++; return real.readOp(id); } };
 });
 
+import { enqueueOp, getLeaseConfig, resetScheduler } from "../canonical-loop/index.js";
 import { Handler } from "../agency/handler.js";
 import { EventBus } from "../event-bus.js";
 import { writeOp } from "../ops/op-store.js";
@@ -43,7 +44,8 @@ beforeEach(() => { open = []; chats = []; });
 afterEach(() => {
   vi.useRealTimers();
   closeWatchFeed();
-  for (const op of open) if (["running", "queued", "paused"].includes(op.canonical!.state!)) moveOp(op, "cancelled");
+  resetScheduler();
+  for (const op of open) if (["running", "queued", "paused", "cancelling"].includes(op.canonical!.state!)) moveOp(op, "cancelled");
 });
 
 describe("watch", () => {
@@ -104,16 +106,40 @@ describe("watch", () => {
     expect(JSON.stringify(seen)).not.toMatch(/SECRET REASON|http_request|bash|RAW TASK/);
   });
 
-  it("an op still waiting for its first turn is not running; one paused after it began is", async () => {
-    const queued = putOp(OP_TYPE.mailWatch, { startedAt: undefined }, "queued");
-    const paused = putOp(OP_TYPE.travelWatch, {}, "paused");
-    open.push(queued, paused);
+  it("lists only what is being worked: not an op yet to begin, a paused one, one queued with nobody to run it, or one a dead process left", async () => {
+    const put = (state: Parameters<typeof putOp>[2], over = {}) => { const op = putOp(OP_TYPE.travelWatch, over, state); open.push(op); return op; };
+    const unbegun = put("queued", { startedAt: undefined });
+    const paused = put("paused");
+    const parked = put("queued");
+    // Its last renewal was before this process started, so whoever wrote it is gone.
+    const beforeStart = Date.now() - process.uptime() * 1000 - 1_000;
+    const orphan = put("running", { canonical: { state: "running", flagValue: true, leaseOwner: "w-dead", leaseExpiresAt: new Date(beforeStart + getLeaseConfig().leaseDurationMs).toISOString() } });
+    const retrying = put("queued", { type: OP_TYPE.mailWatch, canonical: { state: "queued", flagValue: true, retryNotBefore: new Date(Date.now() + 60_000).toISOString() } });
+    enqueueOp(retrying.id, "interactive");
+    const cancelling = put("cancelling", { type: OP_TYPE.skillReview });
     const first = await look();
-    expect(first.running.map((r) => r.name)).toEqual(["Watching travel"]);
-    // Neither a resume nor an op that never ran is news.
-    moveOp(paused, "running");
-    moveOp(queued, "cancelled");
+    expect(first.running.map((r) => r.name).sort()).toEqual(["Checking mail", "Reviewing a skill"]);
+    expect(first.events).toEqual([]);
+    // Never shown, so their ends are no news either.
+    for (const op of [unbegun, paused, parked]) moveOp(op, "cancelled");
+    moveOp(orphan, "failed");
     expect((await look(first.cursor)).events).toEqual([]);
+    moveOp(cancelling, "cancelled");
+    expect(told(await look(first.cursor))).toEqual(["finished"]);
+  });
+
+  it("a run paused before the feed opened comes back when resumed, which is no start, and its end is told", async () => {
+    const op = putOp(OP_TYPE.mailWatch, {}, "paused");
+    open.push(op);
+    const { cursor, running: none } = await look();
+    expect(none).toEqual([]);
+    moveOp(op, "queued");
+    moveOp(op, "running");
+    const back = await look(cursor);
+    expect(back.running).toEqual([{ id: expect.any(String), kind: "general", name: "Checking mail", startedAt: op.startedAt }]);
+    expect(back.events).toEqual([]);
+    moveOp(op, "succeeded");
+    expect((await look(cursor)).events).toEqual([expect.objectContaining({ type: "finished", id: back.running[0].id })]);
   });
 
   it("a run stopped by someone finished; a repeated end is told once", async () => {
@@ -147,6 +173,23 @@ describe("a spawned agent", () => {
     expect(new Set(after.events.map((e) => e.id)).size).toBe(1);
     expect(after.running).toEqual([]);
     expect(JSON.stringify(after)).not.toContain(agentId);
+  });
+
+  it("paused leaves the list though its Handler has it at work, and comes back the same run", async () => {
+    const { cursor } = await look();
+    const agentId = spawn();
+    const op = starting(OP_TYPE.agentSpawn, agentRuntime(agentId));
+    const [before] = (await look()).running;
+    moveOp(op, "paused");
+    expect(Handler.getInstance().getAgentStatus(agentId)).not.toMatchObject({ status: "succeeded" });
+    expect((await look()).running).toEqual([]);
+    moveOp(op, "queued");
+    moveOp(op, "running");
+    const back = await look(cursor);
+    expect(back.running).toEqual([before]);
+    expect(told(back)).toEqual(["started"]);
+    Handler.getInstance().finalizeExternalRun(agentId, { result: "done", success: true });
+    moveOp(op, "succeeded");
   });
 
   it("that failed failed, one stopped finished", async () => {
@@ -211,6 +254,24 @@ describe("what a look costs", () => {
     const cost = await spent(async () => { expect((await look()).running.map((r) => r.name).sort()).toEqual(["Plan c2", "Renamed"]); });
     expect(cost).toMatchObject({ listings: 1, chats: 1 });
     expect(await spent(() => look())).toEqual(NOTHING);
+  });
+
+  it("a run that pauses leaves at the next look, told of by no event, and is the same run when it resumes, however long after", async () => {
+    const op = running(OP_TYPE.mailWatch);
+    const { cursor, running: [before] } = await look();
+    moveOp(op, "paused");
+    const paused = await look(cursor);
+    expect(paused).toMatchObject({ running: [], events: [] });
+    expect(await spent(() => look(cursor))).toEqual(NOTHING);
+    // Past the point where a run whose end was lost is let go.
+    for (const ms of [WATCH_RELIST_MS, WATCH_RELIST_MS, WATCH_RELIST_MS]) { later(ms); expect((await look(cursor)).running).toEqual([]); }
+    moveOp(op, "queued");
+    moveOp(op, "running");
+    const back = await look(cursor);
+    expect(back).toMatchObject({ running: [before], events: [] });
+    moveOp(op, "paused");
+    moveOp(op, "cancelled");
+    expect(told(await look(cursor))).toEqual(["finished"]);
   });
 
   it("a run whose end was never relayed leaves the list at the next listing, and is let go untold an interval later", async () => {

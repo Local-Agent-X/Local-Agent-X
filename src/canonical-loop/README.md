@@ -51,6 +51,7 @@ loop runs zero middlewares.
 | `scheduler.ts` | Single in-process queue, per-lane caps, dependency batches, backend selection. |
 | `execution-backend.ts`, `execution-backend-registry.ts` | Placement boundary around the worker. Registered: `in-process-execution-backend.ts` (default; delegates once to `runWorker`), `process-execution-backend.ts` (forks `process-worker-entry.ts`; the one loop file allowed to import `child_process`, allow-listed by name in `test/canonical-loop-11-boundary-audit.test.ts`), `container-execution-backend.ts` (Docker, via `src/sandbox/docker-execution-runtime.ts`; `container-*.ts` are its projection, bootstrap and janitor). |
 | `lease.ts` | `acquireLease` / `heartbeatLease` / `releaseLease`; sole writer of `leaseOwner` / `leaseExpiresAt`. |
+| `active-ops.ts`, `op-underway.ts` | The open ops (`listActiveCanonicalOps`: every state that has not ended, paused included), and which of them are being worked now (`isOpUnderway`). |
 | `recovery.ts`, `recovery-sweep.ts`, `recovery-janitor.ts` | `recoverStaleOp` takeover primitive; boot sweep; periodic `RecoveryJanitor`. |
 | `control-api.ts` | `opEventsSince`, `subscribeOpEvents` / `subscribeOpStream`, `reconnectOp`, `opPause`, `opResume`, `opCancel`. |
 | `control-api-redirect.ts`, `control-api-approvals.ts` | `opRedirect` / `opRedirectOnce`; `opResolveApproval` and the pending-approval record. |

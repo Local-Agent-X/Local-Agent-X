@@ -117,6 +117,8 @@ interface PendingApproval {
   /** The card's sentence (approval-card-text.ts), for a copy of the card
    *  sent elsewhere (the inbox item the phone is alerted with). */
   context: string;
+  /** The card's typed preview (a shell card's command lives only here). */
+  preview?: ActionPreview;
   /** Canonical op this card blocks, when the caller is op-scoped. Keys the
    *  durable pendingApproval column + canonical events. */
   opId?: string;
@@ -288,7 +290,7 @@ class ApprovalManager {
         // window ends, not a fresh 5 minutes after the re-ask.
       }, Math.max(1, requestedAt + APPROVAL_TIMEOUT_MS - Date.now()));
 
-      this.pending.set(id, { resolve, timer, sessionId: opts.sessionId, toolName: opts.toolName, args: opts.args, alwaysAsk: !!opts.alwaysAsk, context, opId: opts.opId, ...(opts.offer ? { offer: opts.offer } : {}), emit: opts.emit });
+      this.pending.set(id, { resolve, timer, sessionId: opts.sessionId, toolName: opts.toolName, args: opts.args, alwaysAsk: !!opts.alwaysAsk, context, preview: opts.preview, opId: opts.opId, ...(opts.offer ? { offer: opts.offer } : {}), emit: opts.emit });
 
       opts.emit({
         type: "approval_requested",
@@ -451,10 +453,11 @@ class ApprovalManager {
   /** List pending approvals (for diagnostics / stale cleanup). */
   pendingCount(): number { return this.pending.size; }
 
-  /** A pending card as the user reads it, or undefined once it settled. */
-  pendingCard(id: string): { sessionId: string; toolName: string; context: string } | undefined {
+  /** A pending card as the user reads it, its args without the dispatcher's
+   *  `_` keys, or undefined once it settled. */
+  pendingCard(id: string): Pick<PendingApproval, "sessionId" | "toolName" | "context" | "preview" | "args"> | undefined {
     const p = this.pending.get(id);
-    return p ? { sessionId: p.sessionId, toolName: p.toolName, context: p.context } : undefined;
+    return p ? { sessionId: p.sessionId, toolName: p.toolName, context: p.context, preview: p.preview, args: withoutInternalArgs(p.args) } : undefined;
   }
 }
 

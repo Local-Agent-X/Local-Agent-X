@@ -32,6 +32,7 @@ var laxAgentJobs = (function () {
   function row(job, agent) {
     var row = el('div', 'agent-job');
     row.dataset.jobId = job.id || '';
+    row.dataset.savedName = job.name || '';
     var what = el('div', 'agent-job-row');
     var name = input(job.name, 'Email', 60);
     name.className += ' agent-job-name';
@@ -114,7 +115,8 @@ var laxAgentJobs = (function () {
     });
   }
 
-  function read(list) {
+  /** Every job row and the job it holds, without the add-rows left blank. */
+  function rows(list) {
     return Array.prototype.map.call(list.querySelectorAll('.agent-job'), function (row) {
       var job = { name: row.querySelector('.agent-job-name').value.trim(), purpose: row.querySelector('.agent-job-purpose').value.trim() };
       if (row.dataset.jobId) job.id = row.dataset.jobId;
@@ -133,9 +135,32 @@ var laxAgentJobs = (function () {
         job.connectors = JSON.parse(uses.dataset.connectors);
       }
       if (window.laxAgentPermissions) job.freed = window.laxAgentPermissions.readJob(row);
-      return job;
-    }).filter(function (job) { return job.purpose; });
+      return { row: row, job: job };
+    }).filter(function (entry) { return !untouched(entry.row, entry.job); });
   }
 
-  return { row: row, paintConnectors: paintConnectors, read: read };
+  /** A row "+ Add a job" drew and nobody filled in. A saved job is never one,
+   *  however much of it was cleared: its own Remove button deletes it. */
+  function untouched(row, job) {
+    return !job.id && !job.name && !job.purpose && !job.schedule && !job.triggers && !job.connectors
+      && !(job.freed && job.freed.actions.length) && !row.querySelector('.agent-job-paused-box').checked;
+  }
+
+  function read(list) {
+    return rows(list).map(function (entry) { return entry.job; });
+  }
+
+  /** The first job with no description, which the server refuses: what to tell
+   *  the user and the field to fill in. Null when every job has one. */
+  function missingPurpose(list) {
+    var entry = rows(list).filter(function (e) { return !e.job.purpose; })[0];
+    if (!entry) return null;
+    var name = entry.job.name || entry.row.dataset.savedName;
+    return {
+      message: (name ? 'The job "' + name + '"' : 'A job with no name') + ' needs a description. Under Jobs, say what it covers or remove it.',
+      field: entry.row.querySelector('.agent-job-purpose'),
+    };
+  }
+
+  return { row: row, paintConnectors: paintConnectors, read: read, missingPurpose: missingPurpose };
 })();

@@ -226,6 +226,8 @@ var laxAgentSettings = (function () {
       });
     });
     actions.primary.addEventListener('click', function () {
+      var missing = window.laxAgentJobs.missingPurpose(p.jobs);
+      if (missing) { actions.error.textContent = missing.message; missing.field.focus(); return; }
       u.send('PATCH', '/api/personal-agents/' + encodeURIComponent(agent.id), patchOf(p), actions).then(function (data) {
         if (!data) return;
         window.laxPersonalAgents.refresh().then(opts.saved || leave);

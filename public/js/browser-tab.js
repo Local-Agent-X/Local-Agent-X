@@ -131,7 +131,7 @@
 				var changed = adopted.viewId !== selectedViewId;
 				selectedViewId = adopted.viewId;
 				if (changed) noteViewSelected(adopted.viewId);
-				// updateNavUI's activeElement guard keeps a mid-typed URL intact.
+				// updateNavUI's edited-text guard keeps a mid-typed URL intact.
 				if (changed) {
 					updateNavUI({ viewId: adopted.viewId, url: adopted.url || '' });
 					// The pool entry has no history state, and an IDLE view never
@@ -259,6 +259,43 @@
 		});
 	}
 
+	// ── Address field ─────────
+	// pageAddress is the selected view's real address, from its last nav-state:
+	// the one source for every fill and restore. The text counts as edited while
+	// it differs from what was last put there, so focus alone protects nothing.
+	var pageAddress = '';
+	var filledText = '';
+
+	function addressInput() { return document.getElementById('browser-url-input'); }
+
+	function addressEdited(input) {
+		return document.activeElement === input && input.value !== filledText;
+	}
+
+	// Put the page's address in the field. A focused field that was selected
+	// whole stays selected whole, so typing still replaces it; otherwise the
+	// caret goes where the browser puts it.
+	function fillAddress(input) {
+		if (input.value !== pageAddress) {
+			var focused = document.activeElement === input;
+			var all = focused && input.value !== '' &&
+				input.selectionStart === 0 && input.selectionEnd === input.value.length;
+			input.value = pageAddress;
+			if (all) input.setSelectionRange(0, input.value.length);
+		}
+		filledText = input.value;
+	}
+
+	function onAddressKey(e) {
+		// Text the script put there may be an address the agent chose: not typed.
+		if (e.key === 'Enter') { e.preventDefault(); navigateFromInput(e.target.value !== filledText); }
+		// Escape drops the edit and keeps the focus, the address selected.
+		else if (e.key === 'Escape') {
+			fillAddress(e.target);
+			e.target.setSelectionRange(0, e.target.value.length);
+		}
+	}
+
 	function updateNavUI(state) {
 		if (!state) return;
 		// Tagged nav-state: only the currently shown view drives the address bar.
@@ -281,12 +318,13 @@
 			renderLoadError();
 			sync();
 		}
-		var input = document.getElementById('browser-url-input');
+		var input = addressInput();
 		var back = document.getElementById('browser-nav-back');
 		var fwd = document.getElementById('browser-nav-fwd');
 		var reload = document.getElementById('browser-nav-reload');
-		// Don't clobber the URL the user is mid-typing.
-		if (input && document.activeElement !== input) input.value = state.url || '';
+		pageAddress = state.url || '';
+		// Don't clobber the URL the user is mid-typing; leaving the field restores.
+		if (input && !addressEdited(input)) fillAddress(input);
 		if (back) back.disabled = !state.canGoBack;
 		if (fwd) fwd.disabled = !state.canGoForward;
 		// Selected view loading + bridge.stop → ↻ flips to ✕ (click = stop, see
@@ -313,17 +351,18 @@
 		return (local ? 'http://' : 'https://') + text;
 	}
 
-	// typed: the user submitted the address bar. Only that may earn "Proceed"
+	// typed: the user edited the address bar and submitted it. Only that may earn "Proceed"
 	// past a bad certificate (desktop/src/browser-cert-proceed.ts); a library
 	// entry or a Retry may name an address the agent chose.
 	function navigateFromInput(typed) {
 		if (!bridge) return;
-		var input = document.getElementById('browser-url-input');
+		var input = addressInput();
 		if (!input) return;
 		var url = (input.value || '').trim();
 		if (!url) return;
 		url = addressToUrl(url);
 		input.value = url;
+		filledText = input.value; // submitted, no longer an edit: the next nav-state refills it
 		if (typed === true && bridge.navigateTyped) bridge.navigateTyped(url);
 		else bridge.navigate(url);
 	}
@@ -342,11 +381,11 @@
 			showPlaceholder();
 			return;
 		}
-		var input = document.getElementById('browser-url-input');
+		var input = addressInput();
 		if (input) {
-			input.addEventListener('keydown', function (e) {
-				if (e.key === 'Enter') { e.preventDefault(); navigateFromInput(true); }
-			});
+			input.addEventListener('keydown', onAddressKey);
+			// Also fires when the user clicks into the page (a native view).
+			input.addEventListener('blur', function () { fillAddress(input); });
 		}
 		bridge.onNavState(updateNavUI);
 		Promise.resolve(bridge.getNavState()).then(updateNavUI).catch(function () {});

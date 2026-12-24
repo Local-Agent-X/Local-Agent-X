@@ -134,7 +134,7 @@ export const netlifyIntegration: IntegrationDeclaration = {
   description: "Sites, deploys and builds on Netlify",
   category: "developer",
   authType: "bearer_token",
-  authInstructions: "1. Open app.netlify.com/user/applications#personal-access-tokens\n2. New access token: name it Local Agent X and pick an expiry\n3. Copy it and paste it below",
+  authInstructions: "1. Open app.netlify.com/user/applications#personal-access-tokens\n2. New access token: name it Local Agent X\n3. Only if your Netlify team requires you to log in with SAML single sign-on: log in to the team that way first, then select Allow access to my SAML-based Netlify team. Without it, the token is denied access to that team\n4. Pick an Expiration date, then Generate token\n5. Copy it and paste it below",
   baseUrl: "https://api.netlify.com/api/v1",
   docsUrl: "https://docs.netlify.com/api/get-started/",
   credentials: [{ name: "NETLIFY_TOKEN", description: "Personal access token" }],

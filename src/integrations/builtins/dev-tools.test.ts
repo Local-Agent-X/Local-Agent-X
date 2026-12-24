@@ -110,6 +110,15 @@ describe("the permissions a developer token is given", () => {
     expect(stepGranting("Cache Purge")).toMatch(/purge cache, also select: Cache Purge$/);
   });
 
+  it("netlify's steps have a user whose team requires SAML single sign-on let the token reach that team", () => {
+    const steps = stepsOf(devTools.netlifyIntegration.authInstructions);
+    const samlStep = steps.findIndex((line) => line.includes("select Allow access to my SAML-based Netlify team"));
+    expect(samlStep).toBeGreaterThanOrEqual(0);
+    // Everyone else skips it, and it is only offered before the token is made.
+    expect(steps[samlStep]).toMatch(/^\d+\. Only if your Netlify team requires you to log in with SAML single sign-on/);
+    expect(samlStep).toBeLessThan(steps.findIndex((line) => line.includes("Generate token")));
+  });
+
   it("supabase's note claims no more than that token reaches", () => {
     const note = devTools.supabaseIntegration.authInstructions.split("\n\n")[1];
     expect(note).not.toMatch(/every project in your account|manages/);

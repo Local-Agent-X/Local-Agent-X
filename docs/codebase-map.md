@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2668 non-test source files · 20 oversized · 345 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2668 non-test source files · 19 oversized · 346 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -60,7 +60,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 32 | XL | 1 |
-| `src/routes/` | 17 | 152 | XL | 4 |
+| `src/routes/` | 17 | 152 | XL | 3 |
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
@@ -283,7 +283,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes`
 - `src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes`
 - `src/routes/security.ts#handleSecurityRoutes`
-- `src/routes/settings/preferences.ts#handlePreferencesRoutes`
 - `src/security/layer/file-access.ts#evaluateFileAccess`
 - `src/security/layer/kernel-class-policy.ts#evaluateByKernelClass`
 - `src/self-edit/sandbox.ts#runSelfEditInSandbox`
@@ -626,6 +625,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/mcp.ts#handleMcpRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/diagnostics.ts#handleDiagnosticsRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/plugins.ts#handlePluginsRoutes` — 60+ own code lines (cap 100)
+- `src/routes/settings/preferences.ts#handleSidebarPinRoutes` — 60+ own code lines (cap 100)
 - `src/sandbox/docker-execution-runtime.ts#DockerCliExecutionRuntime.create` — 60+ own code lines (cap 100)
 - `src/security/layer/layer-core.ts#SecurityLayer.evaluate` — 60+ own code lines (cap 100)
 - `src/server/bridge-media-forward.ts#forwardBridgeMedia` — 60+ own code lines (cap 100)

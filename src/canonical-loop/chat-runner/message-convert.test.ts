@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { opMessageRowToChatParam, foldSystemRowsIntoPrompt } from "./message-convert.js";
+import { MID_TURN_TEXT_PREFIX } from "../public/message-ids.js";
+import { isHarnessRow } from "../../harness-rows.js";
 import type { OpMessageRow } from "../types.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 
@@ -31,6 +33,56 @@ describe("opMessageRowToChatParam — user images", () => {
 
   it("drops a row whose image entries are malformed (no url)", () => {
     expect(opMessageRowToChatParam(userRow({ text: "", images: [{ name: "x" }] }))).toBeNull();
+  });
+});
+
+// The engine frames a message typed while the agent is working as
+// MID_TURN_TEXT_PREFIX + the user's words (turn-loop/inject-drain.ts). The
+// frame is for the model; the chat keeps the words.
+describe("opMessageRowToChatParam — a message typed mid-turn", () => {
+  const midTurn = (typed: string, extra: object = {}): OpMessageRow =>
+    userRow({ text: `${MID_TURN_TEXT_PREFIX}${typed}`, ...extra });
+
+  it("reaches the chat as exactly what the user typed", () => {
+    const typed = "actually skip that line\n\n  - and keep the  second one ";
+    expect(opMessageRowToChatParam(midTurn(typed))).toEqual({ role: "user", content: typed });
+  });
+
+  it.each([["a newline", "\n"], ["extra spaces", "   "], ["both", " \n  "]])(
+    "loses the tag and the gap after it when the message opened with %s",
+    (_name, gap) => {
+      expect(opMessageRowToChatParam(midTurn(`${gap}use blue`))).toEqual({ role: "user", content: "use blue" });
+    },
+  );
+
+  it("an ordinary message is unchanged, its own leading whitespace included", () => {
+    const typed = "  hello there\n";
+    expect(opMessageRowToChatParam(userRow({ text: typed }))).toEqual({ role: "user", content: typed });
+  });
+
+  it("keeps the tag text where the user quoted it later in a message", () => {
+    const quoted = `why does it say ${MID_TURN_TEXT_PREFIX}here?\n${MID_TURN_TEXT_PREFIX}and here`;
+    expect(opMessageRowToChatParam(userRow({ text: quoted }))).toEqual({ role: "user", content: quoted });
+    expect(opMessageRowToChatParam(midTurn(quoted))).toEqual({ role: "user", content: quoted });
+  });
+
+  it.each([["with a caption", "it looks like this"], ["without a caption", ""]])(
+    "keeps its photo and loses only the tag, %s",
+    (_name, typed) => {
+      const row = midTurn(typed, { images: [{ name: "a.jpg", url: "/uploads/att-1.jpeg", filePath: "/abs/att-1.jpeg" }] });
+      expect(opMessageRowToChatParam(row)).toEqual({
+        role: "user", content: typed, images: [{ name: "a.jpg", url: "/uploads/att-1.jpeg" }],
+      });
+    },
+  );
+
+  it("is the user's own message, unlike a harness row beside it", () => {
+    const nudge = opMessageRowToChatParam(userRow({ text: "Verify it first.", kind: "nudge" }));
+    expect(nudge?.content).toBe("Verify it first.");
+    expect(isHarnessRow(nudge)).toBe(true);
+    const typed = opMessageRowToChatParam(midTurn("stop"));
+    expect(typed?.content).toBe("stop");
+    expect(isHarnessRow(typed)).toBe(false);
   });
 });
 

@@ -89,11 +89,45 @@ export class MCPManager {
    * tokens are an expected state on a fresh install or before the user
    * configures the relevant integration; spamming WARN noise on every boot
    * trains operators to ignore real warnings.
+   *
+   * One pass over the config runs at a time. Asked for while one is running,
+   * that pass ends at the server it is on and one more follows it, however
+   * many asked, reading the config fresh. Everyone who asked is answered when
+   * the last pass is done.
    */
-  async connectAll(): Promise<void> {
+  connectAll(): Promise<void> {
+    if (this.connecting) this.connectAgain = true;
+    else this.connecting = this.connectUntilSettled();
+    return this.connecting;
+  }
+  /** The passes in progress, until no more are asked for. */
+  private connecting: Promise<void> | null = null;
+  /** A pass was asked for while one was running. */
+  private connectAgain = false;
+
+  private async connectUntilSettled(): Promise<void> {
+    try {
+      do {
+        this.connectAgain = false;
+        try {
+          await this.connectConfigured();
+        } catch (e) {
+          // Only the newest config's failure is the callers'.
+          if (!this.connectAgain) throw e;
+          logger.warn(`[mcp] connecting stopped, starting over from the changed config: ${(e as Error).message}`);
+        }
+      } while (this.connectAgain);
+    } finally {
+      this.connecting = null;
+    }
+  }
+
+  /** One pass: connects each enabled server that is not connected, until a newer pass is asked for. */
+  private async connectConfigured(): Promise<void> {
     if (isLocalOnlyMode()) { this.disconnectAll(); return; }
     const config = this.loadConfig();
     for (const [name, raw] of Object.entries(config.servers)) {
+      if (this.connectAgain) return;
       // An entry no adder would have written (both command and url, neither,
       // or a remote address the add rules refuse) is never connected; its
       // Settings row says why.
@@ -126,17 +160,24 @@ export class MCPManager {
         continue;
       }
 
+      let conn: MCPConnection | null = null;
       try {
-        const conn = this.newConnection(name, raw, expanded);
+        conn = this.newConnection(name, raw, expanded);
         // A listing judged again while connected changes what the agent sees.
         conn.onToolListChanged = () => this.onToolsChanged?.("server-relist");
         // One that changed what waits for review changes the server's Settings row.
         conn.onToolReviewChanged = () => this.onServersChanged?.();
         this.connections.set(name, conn);
         await conn.connect();
+        // Disconnected while it was connecting (a reload, a removal): it can still have come up since.
+        if (this.connections.get(name) !== conn) { conn.disconnect(); continue; }
         this.remoteConnectErrors.delete(name);
       } catch (e) {
-        this.connections.get(name)?.disconnect();
+        conn?.disconnect();
+        if (conn && this.connections.get(name) !== conn) {
+          logger.info(`[mcp] Stopped connecting to ${name}: it was disconnected meanwhile`);
+          continue;
+        }
         this.connections.delete(name);
         const failure = mcpConnectFailure(name, e);
         if (isRemoteMcpServer(raw)) this.remoteConnectErrors.set(name, failure);
@@ -161,7 +202,9 @@ export class MCPManager {
    * Disconnect everything, then reconnect from the (re-read) config file.
    * Used by the file watcher when ~/.lax/mcp.json changes — no server
    * restart required to pick up new servers, removed servers, or token
-   * additions in the vault. Safe to call repeatedly.
+   * additions in the vault. Safe to call repeatedly, and while another is
+   * connecting: that one's handshake is cut off, and both end, and tell of the
+   * tools, once the newest config's servers are connected (connectAll).
    */
   async reload(): Promise<void> {
     this.disconnectAll();
@@ -293,7 +336,7 @@ export class MCPManager {
     if (expanded.missing.length > 0) return { ok: false, missingSecrets: expanded.missing, error: `Missing secret(s): ${expanded.missing.join(", ")}` };
     const probe = this.newConnection(name, raw, expanded);
     try {
-      await probe.connect();
+      await probe.connect({ probe: true });
       const tools = probe.getTools().map(t => t.name);
       return { ok: true, toolCount: tools.length, tools };
     } catch (e) {

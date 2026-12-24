@@ -7,7 +7,7 @@ export const notionIntegration: IntegrationDeclaration = {
   description: "Databases, pages, blocks — manage your Notion workspace",
   category: "work",
   authType: "bearer_token",
-  authInstructions: "1. Go to notion.so/my-integrations\n2. Create New Integration\n3. Give it a name and select your workspace\n4. Copy the Internal Integration Secret\n5. In Notion, share the pages/databases you want accessible with your integration",
+  authInstructions: "1. Open app.notion.com/developers/connections and, in the sidebar, switch to the workspace the agent should use (a connection can't be moved to another workspace)\n2. On the Developer connections tab, select New connection. If you can't create one, ask a Workspace Owner\n3. Enter a name, choose API token under Authentication method, then select Create connection\n4. On the Configuration tab, copy the API token and paste it below\n5. On the Content access tab, select Edit access and choose the pages and databases the agent may use; until you do, it can't read any",
   baseUrl: "https://api.notion.com/v1",
   docsUrl: "https://developers.notion.com/reference",
   credentials: [{ name: "NOTION_API_KEY" }],

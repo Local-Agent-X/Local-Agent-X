@@ -31,6 +31,8 @@ export class TelegramBridge {
   private running = new Set<string>();
   private pendingUpdates = new Map<number, { done: boolean; delivered: boolean }>();
   private pendingUpdateOrder: number[] = [];
+  /** The bot `offset` and the pending updates belong to. Another bot's ids mean nothing here. */
+  private positionBotId: number | null = null;
   private owner: OwnerLock;
 
   constructor(config: TelegramBridgeConfig) {
@@ -65,7 +67,7 @@ export class TelegramBridge {
 
       this.state = "connected";
       logger.info(`[telegram] Connected as @${this.botUser!.username} (${this.botUser!.first_name})`);
-      this.startPolling(token);
+      this.startPolling(token, me.result.id);
       return { state: "connected", botUsername: this.botUser!.username, botName: this.botUser!.first_name };
     } catch (e) {
       this.state = "error";
@@ -158,9 +160,19 @@ export class TelegramBridge {
 
   // ── Private ──
 
-  private startPolling(token: string): void {
+  private startPolling(token: string, botId: number): void {
     if (this.polling) return;
     this.polling = true;
+    // A different bot is read from the beginning. The same bot keeps its
+    // position and pending updates: Telegram learns that an update was handled
+    // only from the next poll's offset, so a reconnect that lands before that
+    // poll would otherwise be sent the update again and handle it twice.
+    if (botId !== this.positionBotId) {
+      this.positionBotId = botId;
+      this.offset = 0;
+      this.pendingUpdates = new Map();
+      this.pendingUpdateOrder = [];
+    }
     this.pollAbort = new AbortController();
     this.pollLoop(token);
   }
@@ -171,13 +183,16 @@ export class TelegramBridge {
   }
 
   private async pollLoop(token: string): Promise<void> {
+    // This loop's own stop: `polling` is true again once a later connect starts.
+    const signal = this.pollAbort?.signal;
     let consecutiveErrors = 0;
 
-    while (this.polling) {
+    while (this.polling && !signal?.aborted) {
       try {
         const result = await apiCall(token, "getUpdates", {
           offset: this.offset, timeout: 30, allowed_updates: ["message"],
-        }, this.pollAbort?.signal);
+        }, signal);
+        if (signal?.aborted) return;
 
         if (!result.ok) {
           // 401 is the ONLY terminal poll error: the token is invalid or
@@ -222,7 +237,7 @@ export class TelegramBridge {
         }
         if (this.pendingUpdateOrder.length > 0) await new Promise((resolve) => setTimeout(resolve, 250));
       } catch (e) {
-        if ((e as Error).name === "AbortError") return;
+        if (signal?.aborted || (e as Error).name === "AbortError") return;
         consecutiveErrors++;
         const delay = pollBackoffDelay(consecutiveErrors);
         logger.error(`[telegram] Poll error (attempt ${consecutiveErrors}, retry in ${Math.round(delay / 1000)}s): ${(e as Error).message}`);

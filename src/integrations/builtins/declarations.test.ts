@@ -4,7 +4,11 @@
 // don't exist; Spotify and eBay searched for nothing), and Bearer for every
 // token (Discord takes `Bot`).
 import { describe, it, expect } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { BUILTIN_INTEGRATIONS } from "./index.js";
+import { IntegrationRegistry } from "../registry.js";
 import { normalizeTransport, type IntegrationDeclaration } from "../types.js";
 import { siteValueFits } from "../site.js";
 import { SIGN_IN_RELAY } from "../signin-relay.js";
@@ -20,6 +24,20 @@ const EXAMPLE_SITE: Record<string, string> = {
 };
 const withSite = (d: IntegrationDeclaration, template: string) =>
   d.site ? template.split(`{{${d.site.name}}}`).join(EXAMPLE_SITE[d.site.name]) : template;
+
+/** The prompt block the agent reads with only this integration connected. */
+function toldToAgent(id: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "lax-declarations-"));
+  try {
+    const registry = new IntegrationRegistry(dir, { has: () => true });
+    registry.markInstalled(id, true);
+    const site = registry.get(id)?.site;
+    if (site) registry.setSiteValue(id, EXAMPLE_SITE[site.name]);
+    return registry.getAgentContext();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 describe("every built-in", () => {
   it("has a category, which files it in Settings' catalog", () => {
@@ -147,6 +165,29 @@ describe("every HTTP built-in", () => {
     expect(auth.redirect).toEqual({ host: "localhost" });
   });
 
+  // Which app registrations a Microsoft sign-in address accepts depends on the
+  // tenant in its path. /common takes only an app open to every organization;
+  // it refuses one limited to a single organization or to personal accounts.
+  // An address with another tenant needs its own entry, and its steps reread.
+  it("offers only Microsoft app types that the declared sign-in address accepts", () => {
+    const accountTypes: Record<string, { works: string[]; refused: RegExp }> = {
+      common: {
+        works: ["Any Entra ID Tenant + Personal Microsoft accounts", "Multiple Entra ID tenants"],
+        refused: /single[- ]tenant|(only|just) (your|this|my|one|a single) organi[sz]ation|organi[sz]ation(al directory)? only|personal (microsoft )?accounts only/i,
+      },
+    };
+    const microsoft = http.flatMap((d) => (d.auth?.type === "oauth" && new URL(d.auth.authorizeUrl).hostname === "login.microsoftonline.com" ? [{ d, auth: d.auth }] : []));
+    expect(microsoft.map(({ d }) => d.id)).toContain("microsoft-365");
+    for (const { d, auth } of microsoft) {
+      const tenant = new URL(auth.authorizeUrl).pathname.split("/")[1];
+      expect(new URL(auth.tokenUrl).pathname.split("/")[1], d.id).toBe(tenant);
+      expect(Object.keys(accountTypes), `${d.id} signs in at a tenant whose app types are not listed`).toContain(tenant);
+      const step = d.authInstructions.split("\n").find((line) => line.includes("Supported account types"));
+      for (const label of accountTypes[tenant].works) expect(step, d.id).toContain(label);
+      expect(d.authInstructions, d.id).not.toMatch(accountTypes[tenant].refused);
+    }
+  });
+
   it("signs in to Spotify and X only through the user's own app, and keeps what works without", () => {
     const oauth = (id: string) => http.find((d) => d.id === id)!.auth as Extract<IntegrationDeclaration["auth"], { type: "oauth" }>;
     for (const id of ["spotify", "twitter"]) {
@@ -225,6 +266,59 @@ describe("every HTTP built-in", () => {
     ]);
     // Spotify's catalog search works without a sign-in; the rest is yours.
     expect(http.find((d) => d.id === "spotify")!.endpoints.filter((e) => e.authScope !== "user").map((e) => e.path)).toEqual(["/search"]);
+  });
+
+  // The agent is told an endpoint's path and description, not its params, so
+  // the parameter for content a service leaves out by default is in both.
+  it.each([
+    { id: "sentry", name: "List Issue Events", param: "full", value: "true", gives: "stack trace" },
+    { id: "google-workspace", name: "Read File", param: "alt", value: "media", gives: "content" },
+  ])("tells the agent $id's $name needs $param=$value for the $gives", ({ id, name, param, value, gives }) => {
+    const endpoint = http.find((d) => d.id === id)!.endpoints.find((e) => e.name === name)!;
+    const line = toldToAgent(id).split("\n").find((l) => l.startsWith(`- ${endpoint.method} ${endpoint.path} `));
+    expect(line).toContain(gives);
+    expect(line).toContain(`${param}=${value}`);
+    expect(endpoint.params?.[param]?.description).toContain(value);
+  });
+
+  it("tells the agent GitLab lists only the user's own projects with membership=true, and every visible one without", () => {
+    const line = toldToAgent("gitlab").split("\n").find((l) => l.startsWith("- GET /projects "));
+    expect(line).toMatch(/\?membership=true, the projects you are a member of/);
+    expect(line).toMatch(/without it, every project .*the token can see, public ones included/);
+  });
+
+  it("tells the agent a Jira search needs jql, and fields for more than issue IDs", () => {
+    const line = toldToAgent("atlassian").split("\n").find((l) => l.startsWith("- GET /rest/api/3/search/jql "));
+    expect(line).toMatch(/\?jql=\S+&fields=summary,status,assignee/);
+    expect(line).toMatch(/without fields.*only issue IDs/);
+    const params = http.find((d) => d.id === "atlassian")!.endpoints.find((e) => e.name === "Search Issues")!.params!;
+    expect(params.jql.required).toBe(true);
+    expect(params.fields.description).toMatch(/summary,status,assignee.*without it.*only issue IDs/);
+  });
+
+  it("tells the agent a Confluence page comes without its text unless body-format is sent", () => {
+    const line = toldToAgent("atlassian").split("\n").find((l) => l.startsWith("- GET /wiki/api/v2/pages/{id} "));
+    expect(line).toContain("?body-format=storage");
+    expect(line).toMatch(/without it.*no page text/);
+    const params = http.find((d) => d.id === "atlassian")!.endpoints.find((e) => e.name === "Get Page")!.params!;
+    expect(params["body-format"].description).toMatch(/storage or atlas_doc_format.*without it.*no page text/);
+  });
+
+  // Meta answers an insights call that names no metric, or a retired one, with
+  // an error, so every insights endpoint tells the agent which to ask for.
+  const insights = http.flatMap((d) => d.endpoints.filter((e) => e.path.endsWith("/insights")).map((e) => ({ id: d.id, endpoint: e })));
+  it.each(insights)("tells the agent $id's $endpoint.path needs a metric, and names some", ({ id, endpoint }) => {
+    const line = toldToAgent(id).split("\n").find((l) => l.startsWith(`- ${endpoint.method} ${endpoint.path} `))!;
+    expect(line).toMatch(/metric is required/i);
+    const suggested = line.match(/\?metric=([a-z_,]+)/)?.[1].split(",") ?? [];
+    expect(suggested.length).toBeGreaterThan(0);
+    expect(endpoint.params?.metric?.required).toBe(true);
+    expect(endpoint.params?.metric?.description).toContain(suggested.join(","));
+  });
+
+  it("suggests current Facebook post metrics, and on no connector an impressions metric Meta has retired", () => {
+    expect(toldToAgent("facebook")).toContain("?metric=post_media_view,post_total_media_view_unique,post_clicks");
+    for (const d of http) expect(JSON.stringify(d.endpoints), d.id).not.toMatch(/\b(page|post)_impressions/);
   });
 
   it("declares only reads for the money services, so the agent is never offered a change", () => {

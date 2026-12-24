@@ -136,7 +136,7 @@ export const calendlyIntegration: IntegrationDeclaration = {
   description: "Your Calendly event types and booked meetings",
   category: "work",
   authType: "bearer_token",
-  authInstructions: "1. In Calendly open Integrations & apps → API and webhooks (calendly.com/integrations/api_webhooks)\n2. Generate new token, name it Local Agent X\n3. Copy it and paste it below",
+  authInstructions: "1. In Calendly open the Profile menu → Developer → Personal access tokens (no Developer there yet? Use calendly.com/integrations)\n2. Create personal access token: name it Local Agent X\n3. Scopes: users:read, event_types:read and scheduled_events:read\n4. Create, enter the code Calendly emails you, copy the token (it is shown only once) and paste it below",
   baseUrl: "https://api.calendly.com",
   docsUrl: "https://developer.calendly.com/api-docs",
   credentials: [{ name: "CALENDLY_TOKEN", description: "Personal access token" }],

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2656 non-test source files · 49 oversized · 317 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2657 non-test source files · 49 oversized · 317 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 249 | 37 | XL | 1 |
 | `src/security/` | 211 | 72 | XL | 2 |
-| `src/tools/` | 205 | 312 | XL | 5 |
+| `src/tools/` | 205 | 313 | XL | 5 |
 | `src/session/` | 179 | 22 | L |  |
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
 | `src/canonical-loop/` | 115 | 346 | XL | 6 |
@@ -343,6 +343,7 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/loop/parallel-waves.ts` — 330+ code lines (cap 350)
 - `src/auto-build/orchestrator/manager.ts` — 330+ code lines (cap 350)
 - `src/canonical-loop/container-runtime-projection.ts` — 330+ code lines (cap 350)
+- `src/mcp-client/index.ts` — 330+ code lines (cap 350)
 - `src/memory/tools/facts.ts` — 330+ code lines (cap 350)
 - `src/net/egress-proxy-core.ts` — 330+ code lines (cap 350)
 - `src/secrets.ts` — 330+ code lines (cap 350)
@@ -377,7 +378,6 @@ job. Comments are free: never cut them to fit.
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
 - `src/context/system-prompt-builder.ts` — 300+ code lines (cap 350)
 - `src/local-runtimes/certification-runner.ts` — 300+ code lines (cap 350)
-- `src/mcp-client/index.ts` — 300+ code lines (cap 350)
 - `src/memory/index-core.ts` — 300+ code lines (cap 350)
 - `src/ota-update.ts` — 300+ code lines (cap 350)
 - `src/screen-capture.ts` — 300+ code lines (cap 350)

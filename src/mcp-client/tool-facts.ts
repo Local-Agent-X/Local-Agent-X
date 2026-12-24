@@ -27,6 +27,26 @@ const facts = new Map<string, McpToolFacts>();
 /** Each server's listed tools by the names they register under. Two servers can register the same name (`a` + `b_c`, `a_b` + `c`). */
 const listedBy = new Map<string, Set<string>>();
 
+/** The claim of the connection each server's facts are recorded by: the newest live one to start connecting. */
+const claims = new Map<string, symbol>();
+
+/**
+ * A live connection to `serverName` is starting: from here on the server's
+ * facts are its own to record and forget (holdsMcpServerFacts), and what an
+ * earlier connection recorded is dropped.
+ */
+export function claimMcpServerFacts(serverName: string): symbol {
+  forgetMcpServerTools(serverName);
+  const claim = Symbol(serverName);
+  claims.set(serverName, claim);
+  return claim;
+}
+
+/** True while `claim` is the newest one on `serverName`; never for a connection that made none (null). */
+export function holdsMcpServerFacts(serverName: string, claim: symbol | null): boolean {
+  return claim !== null && claims.get(serverName) === claim;
+}
+
 /** The name a server tool registers under: `mcp_<server>_<tool>`. */
 export function mcpToolName(serverName: string, toolName: string): string {
   return `mcp_${serverName}_${toolName}`;

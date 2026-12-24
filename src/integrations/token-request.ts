@@ -26,6 +26,8 @@ export interface TokenAnswer {
   refresh_token?: unknown;
   expires_in?: unknown;
   scope?: unknown;
+  /** What Instagram's code exchange lists as granted, in place of `scope`. */
+  permissions?: unknown;
   id_token?: unknown;
   error?: unknown;
   error_description?: unknown;

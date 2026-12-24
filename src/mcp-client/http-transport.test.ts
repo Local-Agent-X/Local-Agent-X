@@ -2,7 +2,8 @@
 // fake: the handshake and tool calls over a JSON reply and over an event
 // stream, the session id and negotiated version on every later request, a
 // session the server ended (one fresh initialize, then give up), DELETE on
-// disconnect, the GET stream, the body cap, header secrets sent only where
+// disconnect, the GET stream, a reply stream closed before its answer and
+// resumed, the body cap, header secrets sent only where
 // the user approved them and never shown (the server's own error text
 // included), requests racing a restarted session, a redirect off the origin
 // (refused, in this client's words), the event ids sent back, how much a
@@ -10,6 +11,7 @@
 // reach a server on this machine.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import type { IncomingHttpHeaders, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -18,7 +20,7 @@ import { FakeMcpHttpServer, realSleep, realUntil } from "./fake-mcp-http-server.
 import { MCPHttpTransport } from "./http-transport.js";
 import { setSecretDestinationCheck, setSecretLookup } from "./placeholders.js";
 import { MCPRpcSession } from "./rpc-session.js";
-import { PROTOCOL_VERSION, type MCPJsonRpcMessage, type MCPRemoteServerConfig } from "./types.js";
+import { PROTOCOL_VERSION, REQUEST_TIMEOUT_MS, type MCPJsonRpcMessage, type MCPRemoteServerConfig } from "./types.js";
 
 const SECRET = "tok-9f2e7c1d4b8a6e3f";
 let dir: string;
@@ -266,6 +268,156 @@ describe("the listen stream", () => {
     } finally {
       vi.mocked(Date.now).mockRestore();
     }
+  });
+});
+
+describe("a reply stream the server closes before it answers", () => {
+  const RETRY_MS = 200;
+  interface Resume { lastEventId: unknown; at: number; headers: IncomingHttpHeaders }
+
+  /**
+   * Every tools/call is answered with an event stream of `first`, then
+   * closed (or, with `cut`, its connection dropped); every GET naming a
+   * Last-Event-ID is noted and handed to `resume` with the call's id.
+   */
+  async function closing(first: string, resume: (res: ServerResponse, callId: number, nth: number) => void, cut = false) {
+    const s = await server();
+    const conn = connection(remote(s.url));
+    await conn.connect();
+    const resumes: Resume[] = [];
+    const seen = { closedAt: 0, callId: 0 };
+    s.intercept = (req, res) => {
+      if (req.body?.method === "tools/call") {
+        seen.callId = req.body.id as number;
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(first, () => {
+          setTimeout(() => { seen.closedAt = performance.now(); if (cut) res.destroy(); else res.end(); }, 20);
+        });
+        return true;
+      }
+      if (req.method !== "GET" || req.headers["last-event-id"] === undefined) return false;
+      resumes.push({ lastEventId: req.headers["last-event-id"], at: performance.now(), headers: req.headers });
+      resume(res, seen.callId, resumes.length);
+      return true;
+    };
+    return { s, conn, resumes, seen, calls: () => s.posted().filter(m => m === "tools/call").length };
+  }
+
+  const priming = (id: string, retry = RETRY_MS) => `id: ${id}\nretry: ${retry}\ndata: \n\n`;
+  const stream = (res: ServerResponse, text: string) => { res.writeHead(200, { "content-type": "text/event-stream" }).end(text); };
+  const answer = (id: number, text = "late answer") => `id: done\ndata: ${JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }] } })}\n\n`;
+
+  for (const cut of [false, true]) {
+    it(`is resumed after the retry it named, from its last event id, and the call is sent once (${cut ? "connection dropped" : "closed cleanly"})`, async () => {
+      const t = await closing(priming("ev-1") + priming("ev-2"), (res, id) => stream(res, answer(id)), cut);
+      const r = await t.conn.callTool("echo", {});
+      expect(String(r.content)).toContain("late answer");
+      expect(r.isError).toBe(false);
+      expect(t.resumes.map(g => g.lastEventId)).toEqual(["ev-2"]);
+      // A timer may fire a hair early against the monotonic clock.
+      expect(t.resumes[0].at - t.seen.closedAt).toBeGreaterThanOrEqual(RETRY_MS - 5);
+      expect(t.resumes[0].headers).toMatchObject({ accept: "text/event-stream", "mcp-session-id": "session-1", "mcp-protocol-version": PROTOCOL_VERSION });
+      expect(t.calls()).toBe(1);
+    });
+  }
+
+  it("is resumed again, from the newest id, when the resumed stream closes too or the server is briefly busy", async () => {
+    const t = await closing(priming("ev-1", 10), (res, id, nth) => {
+      if (nth === 1) stream(res, priming("ev-2", 10));
+      else if (nth === 2) res.writeHead(503).end();
+      else stream(res, answer(id));
+    });
+    expect((await t.conn.callTool("echo", {})).isError).toBe(false);
+    expect(t.resumes.map(g => g.lastEventId)).toEqual(["ev-1", "ev-2", "ev-2"]);
+    expect(t.calls()).toBe(1);
+  });
+
+  it("fails the call at once when it carried no event id", async () => {
+    const t = await closing("retry: 10\ndata: \n\n", (res, id) => stream(res, answer(id)));
+    const r = await t.conn.callTool("echo", {});
+    expect(r).toMatchObject({ isError: true, content: "MCP tool error: MCP server docs closed its reply stream without answering" });
+    expect(t.resumes).toEqual([]);
+    expect(t.calls()).toBe(1);
+  });
+
+  it("is resumed a bounded number of times when the answer never comes, then fails the call saying so", async () => {
+    const t = await closing(priming("ev-1", 1), res => stream(res, priming("ev-1", 1)));
+    const r = await t.conn.callTool("echo", {});
+    expect(r.isError).toBe(true);
+    expect(String(r.content)).toMatch(/closed its reply stream without answering, and resuming it 10 times brought no answer/);
+    expect(t.resumes).toHaveLength(10);
+    expect(t.calls()).toBe(1);
+  });
+
+  it("is not resumed when the retry it named is past the request's own timeout", async () => {
+    const t = await closing(priming("ev-1", REQUEST_TIMEOUT_MS), (res, id) => stream(res, answer(id)));
+    const r = await t.conn.callTool("echo", {});
+    expect(r.isError).toBe(true);
+    expect(String(r.content)).toMatch(/closed its reply stream without answering, and the request's time runs out before it may be resumed/);
+    expect(t.resumes).toEqual([]);
+  });
+
+  // The clock runs 20 s ahead twice: 40 s after the call, 20 s after any progress on it.
+  for (const progress of [true, false]) {
+    it(`${progress ? "is resumed" : "is not resumed"} past the request's timeout when ${progress ? "progress on it" : "only another call's progress"} was reported since`, async () => {
+      const realNow = performance.now.bind(performance);
+      let ahead = 0;
+      const clock = vi.spyOn(performance, "now").mockImplementation(() => realNow() + ahead);
+      try {
+        const s = await server();
+        const conn = connection(remote(s.url));
+        await conn.connect();
+        let callId = 0;
+        s.intercept = (req, res) => {
+          if (req.method === "GET" && req.headers["last-event-id"] === "ev-1") { stream(res, answer(callId)); return true; }
+          if (req.body?.method !== "tools/call") return false;
+          callId = req.body.id as number;
+          const own = (req.body.params as { _meta: { progressToken: string } })._meta.progressToken;
+          ahead += 20_000;
+          res.writeHead(200, { "content-type": "text/event-stream" });
+          res.write(`id: ev-1\nretry: 10\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: progress ? own : "other", progress: 1 } })}\n\n`);
+          setTimeout(() => { ahead += 20_000; res.end(); }, 100);
+          return true;
+        };
+        const r = await conn.callTool("echo", {}, { maxWaitMs: 120_000 });
+        expect(String(r.content)).toContain(progress ? "late answer" : "time runs out before it may be resumed");
+      } finally {
+        clock.mockRestore();
+      }
+    });
+  }
+
+  it("fails the call when the server will not resume it", async () => {
+    const t = await closing(priming("ev-1", 10), res => { res.writeHead(405).end(); });
+    const r = await t.conn.callTool("echo", {});
+    expect(r.isError).toBe(true);
+    expect(String(r.content)).toMatch(/closed its reply stream without answering, and would not resume it \(HTTP 405\)/);
+    expect(t.resumes).toHaveLength(1);
+  });
+
+  it("is not resumed on another session when its own ended during the wait", async () => {
+    const t = await closing(priming("ev-1"), (res, id) => stream(res, answer(id)));
+    const call = t.conn.callTool("echo", {});
+    await vi.waitFor(() => expect(t.seen.closedAt).toBeGreaterThan(0));
+    t.s.expireSessions();
+    t.s.intercept = null;
+    expect((await t.conn.callTool("echo", {})).isError).toBe(false);
+    expect(t.s.initializeCount).toBe(2);
+    const r = await call;
+    expect(r.isError).toBe(true);
+    expect(String(r.content)).toMatch(/its session ended before it answered/);
+    expect(t.s.seen.filter(q => q.headers["last-event-id"] !== undefined)).toEqual([]);
+  });
+
+  it("is not resumed when the transport is closed during the wait", async () => {
+    const t = await closing(priming("ev-1"), (res, id) => stream(res, answer(id)));
+    const call = t.conn.callTool("echo", {});
+    await vi.waitFor(() => expect(t.seen.closedAt).toBeGreaterThan(0));
+    t.conn.disconnect();
+    expect((await call).isError).toBe(true);
+    await new Promise(r => setTimeout(r, RETRY_MS + 100));
+    expect(t.resumes).toEqual([]);
+    expect(t.calls()).toBe(1);
   });
 });
 

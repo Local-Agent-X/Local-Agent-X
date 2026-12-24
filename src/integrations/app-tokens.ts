@@ -17,10 +17,11 @@
  * declared pattern accepts) may receive it. A custom integration's author
  * could otherwise name any stored secret and any host.
  */
+import { createHash } from "node:crypto";
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
 import { siteUrl } from "./site.js";
 import { renewMetaSignIn } from "./meta-sign-in.js";
-import { clientAuth, oauthClientFor } from "./oauth-clients.js";
+import { clientAuth, oauthClientFor, type OAuthClient } from "./oauth-clients.js";
 import { lifetimeMs, postTokenForm } from "./token-request.js";
 import type { IntegrationAuth, IntegrationConfig, IntegrationDeclaration } from "./types.js";
 
@@ -48,10 +49,35 @@ const OWNERS = new Map<string, Owner>(
 
 /** Renewed this long before the service says the token expires. */
 const MARGIN_MS = 60_000;
-/** When each token, by name, stops counting as fresh. Unknown (a restart)
- *  counts as stale: one exchange, rather than a call failing on an old token. */
-const freshUntil = new Map<string, number>();
-const inFlight = new Map<string, Promise<string | null>>();
+/** When each token, by name, stops counting as fresh, and the digest of the
+ *  credentials it was made from, the only ones it is fresh for. Unknown (a
+ *  restart) counts as stale: one exchange, rather than a call failing on an
+ *  old token. */
+const freshness = new Map<string, { until: number; madeFrom: string }>();
+const inFlight = new Map<string, { madeFrom: string; done: Promise<string | null> }>();
+
+/** Credentials as they are remembered: in memory only, and never themselves. */
+function credentialsDigest(credentials: ReadonlyArray<string | undefined>): string {
+  return createHash("sha256").update(JSON.stringify(credentials)).digest("hex");
+}
+
+/** The digest of what a sign-in's access token is made from: its refresh token
+ *  and the app it went through. Meta renews a sign-in with its own token, not
+ *  through the app, so there the app counts for nothing. */
+export function signInDigest(auth: OAuth, refreshToken: string, client: OAuthClient | null): string {
+  return credentialsDigest(auth.lasting ? [refreshToken] : [refreshToken, client?.clientId, client?.clientSecret]);
+}
+
+/** The digest of what an exchange started now would send. Each exchange below
+ *  keeps its token under the same values in the same order. */
+function digestInVault(auth: ClientCredentials | OAuth, vault: AppTokenVault): string {
+  if (auth.type === "client_credentials") return credentialsDigest([vault.get(auth.clientId), vault.get(auth.clientSecret)]);
+  const refreshToken = vault.get(auth.refreshToken);
+  if (refreshToken) return signInDigest(auth, refreshToken, auth.lasting ? null : oauthClientFor(auth, vault));
+  const fallback = auth.withoutSignIn;
+  if (fallback?.type === "client_credentials") return credentialsDigest([vault.get(auth.clientId), vault.get(fallback.clientSecret)]);
+  return credentialsDigest(fallback ? [vault.get(fallback.token)] : []);
+}
 
 /** The integration as the server holds it, with the user's site value. Loaded
  *  here, not at the top: the registry imports this subsystem's other modules,
@@ -81,11 +107,15 @@ async function tokenUrlOf(declaration: IntegrationDeclaration, auth: ClientCrede
   return config ? siteUrl(config, auth.tokenUrl) : null;
 }
 
-/** Store a token LAX keeps, fresh for `lifetime` ms less a margin. The sign-in
- *  (oauth-signin.ts) keeps the first one it is handed this way. */
-export function keepAppToken(name: string, value: string, lifetime: number, service: string, vault: AppTokenVault): void {
+/** Store a token LAX keeps, fresh for `lifetime` ms less a margin while the
+ *  credentials it was made from (`madeFrom`, their digest) are the ones in the
+ *  vault. Without `madeFrom` it counts as made from what the vault holds now:
+ *  leave it out only when nothing it was made from can have changed since. */
+export function keepAppToken(name: string, value: string, lifetime: number, service: string, vault: AppTokenVault, madeFrom?: string): void {
   vault.set(name, value, service);
-  freshUntil.set(name, Date.now() + lifetime - MARGIN_MS);
+  const auth = OWNERS.get(name)?.auth;
+  const digest = madeFrom ?? (auth && auth.type !== "basic" ? digestInVault(auth, vault) : "");
+  freshness.set(name, { until: Date.now() + lifetime - MARGIN_MS, madeFrom: digest });
 }
 
 /**
@@ -111,7 +141,7 @@ async function refreshAppToken(declaration: IntegrationDeclaration, auth: Client
     if (got.error === "unreachable") return `Couldn't get a ${service} token: ${got.said}`;
     return `${service} refused the client ID and secret (HTTP ${got.status}${got.said ? `: ${got.said}` : ""}).`;
   }
-  keepAppToken(auth.accessToken, got.accessToken, lifetimeMs(got.answer), service, vault);
+  keepAppToken(auth.accessToken, got.accessToken, lifetimeMs(got.answer), service, vault, credentialsDigest([clientId, clientSecret]));
   return null;
 }
 
@@ -151,7 +181,7 @@ async function refreshSignInToken(declaration: IntegrationDeclaration, auth: OAu
     const kept = await renewMetaSignIn(auth, refreshToken, vault.get(auth.accessToken));
     if ("signedOut" in kept) return `${service} signed LAX out (${kept.signedOut}). Sign in again in Settings.`;
     if (kept.lasting !== refreshToken) vault.set(auth.refreshToken, kept.lasting, service);
-    keepAppToken(auth.accessToken, kept.accessToken, kept.freshForMs, service, vault);
+    keepAppToken(auth.accessToken, kept.accessToken, kept.freshForMs, service, vault, signInDigest(auth, kept.lasting, null));
     return null;
   }
   const client = oauthClientFor(auth, vault);
@@ -167,17 +197,40 @@ async function refreshSignInToken(declaration: IntegrationDeclaration, auth: OAu
   }
   // Microsoft, Spotify and X hand back a new refresh token each time and
   // retire the old one: keeping the old one signs the user out next time.
-  const next = got.answer.refresh_token;
-  if (typeof next === "string" && next && next !== refreshToken) vault.set(auth.refreshToken, next, service);
-  keepAppToken(auth.accessToken, got.accessToken, lifetimeMs(got.answer), service, vault);
+  const handed = got.answer.refresh_token;
+  const next = typeof handed === "string" && handed ? handed : refreshToken;
+  if (next !== refreshToken) vault.set(auth.refreshToken, next, service);
+  keepAppToken(auth.accessToken, got.accessToken, lifetimeMs(got.answer), service, vault, signInDigest(auth, next, client));
   return null;
 }
 
+/** Renew one token unless it is still fresh for the credentials the vault
+ *  holds. Null when it is ready, else why not. */
+async function freshenToken(name: string, declaration: IntegrationDeclaration, auth: ClientCredentials | OAuth, vault: AppTokenVault): Promise<string | null> {
+  for (;;) {
+    const madeFrom = digestInVault(auth, vault);
+    const kept = freshness.get(name);
+    // A token the vault no longer holds (deleted in Secrets) is never fresh.
+    if (kept && kept.until > Date.now() && kept.madeFrom === madeFrom && vault.get(name)) return null;
+    const running = inFlight.get(name);
+    if (running?.madeFrom === madeFrom) return running.done;
+    if (running) {
+      // It is trading credentials changed since: its answer says nothing about these.
+      await running.done;
+      continue;
+    }
+    const done = (auth.type === "oauth" ? refreshSignInToken(declaration, auth, vault) : refreshAppToken(declaration, auth, vault))
+      .finally(() => inFlight.delete(name));
+    inFlight.set(name, { madeFrom, done });
+    return done;
+  }
+}
+
 /**
- * Bring the kept values among `names` up to date: renew a stale token,
- * re-encode a Basic pair. Returns why each one that could not be made ready
- * failed; a name that is not a kept value is left alone. Two calls at once
- * share one exchange.
+ * Bring the kept values among `names` up to date: renew a token that is stale
+ * or was made from credentials the vault no longer holds, re-encode a Basic
+ * pair. Returns why each one that could not be made ready failed; a name that
+ * is not a kept value is left alone. Two calls at once share one exchange.
  */
 export async function freshenAppTokens(names: readonly string[], vault: AppTokenVault): Promise<string[]> {
   const failures: string[] = [];
@@ -189,16 +242,7 @@ export async function freshenAppTokens(names: readonly string[], vault: AppToken
       if (failed) failures.push(failed);
       continue;
     }
-    // A token the vault no longer holds (deleted in Secrets) is never fresh.
-    if ((freshUntil.get(name) ?? 0) > Date.now() && vault.get(name)) continue;
-    let pending = inFlight.get(name);
-    if (!pending) {
-      const auth = owner.auth;
-      pending = (auth.type === "oauth" ? refreshSignInToken(owner.declaration, auth, vault) : refreshAppToken(owner.declaration, auth, vault))
-        .finally(() => inFlight.delete(name));
-      inFlight.set(name, pending);
-    }
-    const failed = await pending;
+    const failed = await freshenToken(name, owner.declaration, owner.auth, vault);
     if (failed) failures.push(failed);
   }
   return failures;
@@ -206,5 +250,5 @@ export async function freshenAppTokens(names: readonly string[], vault: AppToken
 
 /** Drop what is known about a token's freshness (its integration was disconnected). */
 export function forgetAppToken(name: string): void {
-  freshUntil.delete(name);
+  freshness.delete(name);
 }

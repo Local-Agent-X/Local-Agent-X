@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => {
 		readonly handlers = new Map<string, Handler>();
 		readonly loadURL = vi.fn(async (_url: string) => undefined);
 		readonly maximize = vi.fn();
+		readonly setParentWindow = vi.fn();
 		readonly isDestroyed = () => false;
 		readonly on = vi.fn();
 		readonly once = vi.fn();

@@ -159,6 +159,16 @@ describe("the account window", () => {
 		expect(created[0].options.webPreferences).toEqual(BRIDGELESS);
 		expect(created[0].loadURL).toHaveBeenCalledWith(`${ORIGIN}/account.html?token=${mocks.token}`);
 	});
+
+	// Mobile settings opens this page with ?token=; the system browser would keep
+	// the operator token in its address bar and history.
+	it("is where a window-open for the account page goes, never the system browser", () => {
+		expect(handleWindowOpen(`${ORIGIN}/account.html?token=${mocks.token}`)).toEqual({ action: "deny" });
+		expect(mocks.openExternal).not.toHaveBeenCalled();
+		expect(created).toHaveLength(1);
+		expect(created[0].options.webPreferences).toEqual(BRIDGELESS);
+		expect(created[0].loadURL).toHaveBeenCalledWith(`${ORIGIN}/account.html?token=${mocks.token}`);
+	});
 });
 
 describe("isAppShellUrl", () => {

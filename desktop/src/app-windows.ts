@@ -19,6 +19,7 @@ import { getMainWindow } from "./window";
 
 const AGENT_APP_PATH = /^\/(apps|dashboards)\//;
 const SERVED_MEDIA_PATH = /^\/(images|videos|uploads)\//;
+const ACCOUNT_PATH = "/account.html";
 
 function appOrigin(): string {
   return `http://127.0.0.1:${getLAXConfig().port}`;
@@ -96,6 +97,15 @@ export function handleWindowOpen(openUrl: string): Electron.WindowOpenHandlerRes
     return { action: "deny" };
   }
 
+  // The account page (Mobile settings opens it with ?token=): the same in-app
+  // window the menu opens, so the operator token never lands in the system
+  // browser's history. The window builds its own URL; nothing the opener put
+  // in this one is carried over.
+  if (target.pathname === ACCOUNT_PATH) {
+    openAccountWindow();
+    return { action: "deny" };
+  }
+
   // Local app links (/apps/xyz) → the system browser, not a frameless in-app
   // window. A user-built app is a real web app; opening it as a browser tab
   // gives it devtools, real navigation, and a shareable loopback URL, and lets
@@ -155,7 +165,7 @@ export function openAccountWindow(): void {
   // windows get — openAccountWindow previously skipped this, so the window had no
   // titlebar region to drag.
   attachAppDragStrip(win);
-  win.loadURL(`http://127.0.0.1:${laxConfig.port}/account.html?token=${laxConfig.authToken}`);
+  win.loadURL(`http://127.0.0.1:${laxConfig.port}${ACCOUNT_PATH}?token=${laxConfig.authToken}`);
 }
 
 // Inject the draggable strip on every page load. App pages are arbitrary

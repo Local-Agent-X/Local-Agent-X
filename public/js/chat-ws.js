@@ -299,20 +299,20 @@ function isChatActive(sessionId) {
   });
 })();
 
+// Returns true only when the answer was handed to an open socket. False leaves
+// the ask pending in the store, so the card stays answerable: settling it here
+// would strand the agent, since rediscovery skips an ask the store holds.
 window.sendApprovalResponse = function(approvalId, approved, rememberForSession, opId) {
-  try {
-    if (chatWs && chatWs.readyState === 1) {
-      const frame = { type: 'approval_response', approvalId, approved, rememberForSession: !!rememberForSession };
-      // Durable-sourced cards (rediscovered via /api/approvals/pending)
-      // carry the opId; the server needs it to resolve an approval that is
-      // no longer live in-process. Live cards may not have one — omit then.
-      if (typeof opId === 'string' && opId) frame.opId = opId;
-      chatWs.send(JSON.stringify(frame));
-    }
-  } catch {}
+  const frame = { type: 'approval_response', approvalId, approved, rememberForSession: !!rememberForSession };
+  // Durable-sourced cards (rediscovered via /api/approvals/pending)
+  // carry the opId; the server needs it to resolve an approval that is
+  // no longer live in-process. Live cards may not have one — omit then.
+  if (typeof opId === 'string' && opId) frame.opId = opId;
+  if (!window.sendChatWsControl(frame)) return false;
   // Flip the store immediately so a re-render before the server's
   // approval_resolved echo can't resurrect the card as actionable.
   try { ChatStreamStore.resolveApprovalLocal(approvalId, approved); } catch {}
+  return true;
 };
 
 // Enforced plan mode toggle — session-scoped. Turning it OFF is the approval

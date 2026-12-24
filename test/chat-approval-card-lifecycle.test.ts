@@ -128,6 +128,7 @@ beforeEach(() => {
 afterEach(() => {
 	vi.clearAllTimers();
 	vi.useRealTimers();
+	vi.unstubAllGlobals();
 });
 
 describe("terminal approvals — compact audit record, zero affordances", () => {
@@ -276,6 +277,7 @@ describe("live approvals — announced, and on a visible fuse", () => {
 		// toward auto-denial contradicts the "Approved" status line.
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date("2026-07-28T17:00:00Z"));
+		vi.stubGlobal("sendApprovalResponse", () => true); // chat-ws.js: the answer went out
 		const body = renderApprovals([live({ expiresAt: Date.now() + APPROVAL_TIMEOUT_MS })]);
 		expect(body.querySelector(".approval-countdown")).not.toBeNull();
 

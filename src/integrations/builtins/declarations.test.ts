@@ -279,6 +279,12 @@ describe("every HTTP built-in", () => {
     expect(endpoint.params?.[param]?.description).toContain(value);
   });
 
+  it("tells the agent GitLab lists only the user's own projects with membership=true, and every visible one without", () => {
+    const line = toldToAgent("gitlab").split("\n").find((l) => l.startsWith("- GET /projects "));
+    expect(line).toMatch(/\?membership=true, the projects you are a member of/);
+    expect(line).toMatch(/without it, every project .*the token can see, public ones included/);
+  });
+
   // Meta answers an insights call that names no metric, or a retired one, with
   // an error, so every insights endpoint tells the agent which to ask for.
   const insights = http.flatMap((d) => d.endpoints.filter((e) => e.path.endsWith("/insights")).map((e) => ({ id: d.id, endpoint: e })));

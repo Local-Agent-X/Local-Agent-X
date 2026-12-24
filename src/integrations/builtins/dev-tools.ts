@@ -17,7 +17,7 @@ export const gitlabIntegration: IntegrationDeclaration = {
   docsUrl: "https://docs.gitlab.com/api/rest/",
   credentials: [{ name: "GITLAB_TOKEN", description: "Personal access token (glpat-...)" }],
   endpoints: [
-    { name: "List Projects", method: "GET", path: "/projects", description: "Projects you are a member of", params: { membership: { type: "boolean", description: "true for only your projects" }, search: { type: "string", description: "Filter by name" } } },
+    { name: "List Projects", method: "GET", path: "/projects", description: "With ?membership=true, the projects you are a member of; without it, every project on GitLab.com the token can see, public ones included", params: { membership: { type: "boolean", description: "true for only the projects you are a member of" }, search: { type: "string", description: "Filter by name" } } },
     { name: "List Issues", method: "GET", path: "/projects/{id}/issues", description: "A project's issues (id: the numeric ID or the URL-encoded path)", params: { state: { type: "string", description: "opened, closed, all" } } },
     { name: "Create Issue", method: "POST", path: "/projects/{id}/issues", description: "Open an issue", params: { title: { type: "string", required: true, description: "Issue title" }, description: { type: "string", description: "Body (markdown)" } } },
     { name: "List Merge Requests", method: "GET", path: "/projects/{id}/merge_requests", description: "A project's merge requests", params: { state: { type: "string", description: "opened, merged, closed, all" } } },

@@ -421,7 +421,7 @@ describe("streamViaAPI — conversation-history breakpoint (cacheConversation)",
     await collect({
       cacheConversation: true,
       ephemeralTailMessages: 1,
-      cacheFrontierIndex: 3, // the stubbed tool row, PRE-conversion (the system row is dropped)
+      cacheFrontierIndexes: [3], // the stubbed tool row, PRE-conversion (the system row is dropped)
       messages: [
         { role: "system", content: "sys" },
         { role: "user", content: "port it" },
@@ -441,11 +441,59 @@ describe("streamViaAPI — conversation-history breakpoint (cacheConversation)",
     const cap = stubFetchCapturing(done);
     await collect({
       cacheConversation: true,
-      cacheFrontierIndex: 1,
+      cacheFrontierIndexes: [1],
       messages: [{ role: "user", content: "first" }, { role: "assistant", content: "reply" }],
     });
     const msgs = cap.calls[0].body.messages as Array<{ content: unknown }>;
     expect(msgs[0].content).toBe("first");
+  });
+
+  // A new message reshapes the turn before last, so its first request reads
+  // only at a row the message before it marked (the earlier settled row) and
+  // marks the row the next message will read at (the later). The API takes
+  // four markers: the tools give theirs up, since the system prompt's marker
+  // comes after the tools and caches them with it.
+  const TWO_TURNS: StreamOptions["messages"] = [
+    { role: "user", content: "first" },
+    { role: "assistant", content: "answer one" },
+    { role: "user", content: "second" },
+    { role: "assistant", content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "read", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "c1", content: "file body" },
+    { role: "assistant", content: "answer two" },
+    { role: "user", content: "third" },
+  ];
+  const READ = [{ name: "read", description: "read a file", parameters: { type: "object" } }];
+  const markers = (body: Record<string, unknown>) => {
+    const blocks = (rows: unknown) => (Array.isArray(rows) ? rows : []) as Array<Record<string, unknown>>;
+    const inMessages = blocks(body.messages).map((m) => blocks(m.content).some((b) => b.cache_control));
+    return {
+      tools: blocks(body.tools).filter((t) => t.cache_control).length,
+      system: blocks(body.system).filter((b) => b.cache_control).length,
+      messages: inMessages,
+      total: blocks(body.tools).filter((t) => t.cache_control).length + blocks(body.system).filter((b) => b.cache_control).length
+        + blocks(body.messages).reduce((n, m) => n + blocks(m.content).filter((b) => b.cache_control).length, 0),
+    };
+  };
+
+  it("marks two settled rows and the end, four markers in all with the tools' given up", async () => {
+    const cap = stubFetchCapturing(done);
+    await collect({ cacheConversation: true, systemPrompt: "You are the agent.", tools: READ, cacheFrontierIndexes: [1, 5], messages: TWO_TURNS });
+    const m = markers(cap.calls[0].body);
+    expect(m.messages).toEqual([false, true, false, false, false, true, true]);
+    expect(m).toMatchObject({ tools: 0, system: 1, total: 4 });
+  });
+
+  it("keeps the tools' marker with one settled row", async () => {
+    const cap = stubFetchCapturing(done);
+    await collect({ cacheConversation: true, systemPrompt: "You are the agent.", tools: READ, cacheFrontierIndexes: [5], messages: TWO_TURNS });
+    expect(markers(cap.calls[0].body)).toMatchObject({ tools: 1, system: 1, total: 4 });
+  });
+
+  it("marks the last two of three settled rows", async () => {
+    const cap = stubFetchCapturing(done);
+    await collect({ cacheConversation: true, systemPrompt: "You are the agent.", tools: READ, cacheFrontierIndexes: [1, 3, 5], messages: TWO_TURNS });
+    // Row 3 is the assistant's tool call; row 4, its result, converts to the next message.
+    expect(markers(cap.calls[0].body).messages).toEqual([false, false, false, true, false, true, true]);
   });
 
   it("does not touch messages when the flag is off", async () => {

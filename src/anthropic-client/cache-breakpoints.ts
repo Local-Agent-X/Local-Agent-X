@@ -101,15 +101,22 @@ export function markConversationCache(
   messages: AnthropicMessage[],
   enabled?: boolean,
   ephemeralTail = 0,
-  /** POST-conversion index of the last row of settled history (the tool-round
-   *  prune's last stubbed row): a second breakpoint, so a prune batch, which
-   *  only changes rows after it, reads everything up to it back instead of
-   *  rewriting the history. With tools and system that makes four, the API's
-   *  limit. Placed only strictly below the main breakpoint. */
-  frontier?: number,
+  /** POST-conversion indexes of the rows where the history is settled
+   *  (settledBreakpoints): each gets a breakpoint of its own. */
+  settled: readonly number[] = [],
   ttl?: CacheTtl,
 ): AnthropicMessage[] {
-  if (!enabled || messages.length === 0) return messages;
+  const idx = mainBreakpointIndex(messages.length, enabled, ephemeralTail);
+  if (idx < 0) return messages;
+  const out = [...messages];
+  markMessage(out, idx, ttl);
+  for (const at of settledBreakpoints(messages.length, enabled, ephemeralTail, settled)) markMessage(out, at, ttl);
+  return out;
+}
+
+/** The message the conversation's main breakpoint goes on, or -1 for none. */
+function mainBreakpointIndex(count: number, enabled: boolean | undefined, ephemeralTail: number): number {
+  if (!enabled || count === 0) return -1;
   // A tail that would swallow the whole conversation leaves NOTHING stable to
   // mark. The old clamp pinned the marker at index 0 — i.e. onto the very row
   // the caller just declared volatile, which is the one thing this file
@@ -117,12 +124,48 @@ export function markConversationCache(
   // Emitting no marker at all is strictly better (the system tier still
   // carries its own breakpoint), and the message tier starts paying again on
   // the first turn there is a stable row beneath the tail.
-  if (ephemeralTail >= messages.length) return messages;
-  const idx = messages.length - 1 - Math.max(0, ephemeralTail);
-  const out = [...messages];
-  markMessage(out, idx, ttl);
-  if (frontier !== undefined && frontier >= 0 && frontier < idx) markMessage(out, frontier, ttl);
-  return out;
+  if (ephemeralTail >= count) return -1;
+  return count - 1 - Math.max(0, ephemeralTail);
+}
+
+/** How many settled rows a request marks besides the conversation's end. */
+export const MAX_SETTLED_BREAKPOINTS = 2;
+
+/**
+ * The settled rows that get a breakpoint: the last two that sit strictly below
+ * the main one.
+ *
+ * Entries are written only where a request carries a marker, and a marker
+ * looks back twenty blocks for one. So a request whose history changed after
+ * some row (a new message stubs the turn before last, a prune batch stubs old
+ * rounds) reads nothing back unless it marks a row an earlier request marked,
+ * before the change. Two markers do it: the earlier sits where an earlier
+ * request wrote, and is read; the later is written, for the next request
+ * whose history changes after it. Measured before there were two
+ * (2026-12-24, a chat of 150 rows on the subscription): every new message
+ * wrote the whole conversation again, 100K+ tokens at twice the input price,
+ * with only the tools and the fixed system text read.
+ */
+export function settledBreakpoints(
+  count: number,
+  enabled: boolean | undefined,
+  ephemeralTail: number | undefined,
+  settled: readonly number[] | undefined,
+): number[] {
+  const idx = mainBreakpointIndex(count, enabled, ephemeralTail ?? 0);
+  if (idx < 0 || !settled) return [];
+  const below = [...new Set(settled)].filter((at) => at >= 0 && at < idx);
+  return below.sort((a, b) => a - b).slice(-MAX_SETTLED_BREAKPOINTS);
+}
+
+/**
+ * Whether the tools keep a marker of their own. A request may carry four. The
+ * system prompt's comes after the tools in the prefix and caches them with it,
+ * and the lookback from it reaches a tools entry another request wrote, so
+ * with two settled rows marked the tools' own is the one to give up.
+ */
+export function toolsKeepBreakpoint(settledMarked: number): boolean {
+  return settledMarked < MAX_SETTLED_BREAKPOINTS;
 }
 
 /** Put the breakpoint on the last block of out[idx], in place. */

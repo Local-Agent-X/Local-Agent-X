@@ -7,7 +7,10 @@ import {
 } from "./oauth-direct.js";
 import type { AnthropicMessage } from "./types.js";
 import type { StreamEvent, StreamOptions } from "./types.js";
-import { conversationCacheTtl, hasStableSystemSplit, markConversationCache, splitSystemBlocks, withSystemTail, type CacheTtl, type SystemBlock } from "./cache-breakpoints.js";
+import {
+  conversationCacheTtl, hasStableSystemSplit, markConversationCache, settledBreakpoints, splitSystemBlocks, toolsKeepBreakpoint, withSystemTail,
+  type CacheTtl, type SystemBlock,
+} from "./cache-breakpoints.js";
 import { createLogger } from "../logger.js";
 import { toAnthropicTools } from "../providers/shared/tool-shape.js";
 import { deferSearchLoads } from "./deferred-tools.js";
@@ -69,14 +72,29 @@ function planToolChoice(
   return { toolChoice: wanted, thinkingOff: true };
 }
 
-/** The settled-history frontier (StreamOptions.cacheFrontierIndex) as an index
- *  into the CONVERTED messages. convertMessages maps each message to at most
- *  one, in order, carrying state only forward, so converting the prefix up to
- *  the frontier yields exactly the converted prefix. */
-function convertedFrontier(messages: StreamOptions["messages"], index: number | undefined): number | undefined {
-  if (index === undefined || index < 0 || index >= messages.length) return undefined;
-  const n = convertMessages(messages.slice(0, index + 1)).length;
-  return n > 0 ? n - 1 : undefined;
+/** The settled rows (StreamOptions.cacheFrontierIndexes) as indexes into the
+ *  CONVERTED messages. convertMessages maps each message to at most one, in
+ *  order, carrying state only forward, so converting the prefix up to a row
+ *  yields exactly the converted prefix. */
+function convertedSettled(messages: StreamOptions["messages"], indexes: readonly number[] | undefined): number[] {
+  const out: number[] = [];
+  for (const index of indexes ?? []) {
+    if (index < 0 || index >= messages.length) continue;
+    const n = convertMessages(messages.slice(0, index + 1)).length;
+    if (n > 0) out.push(n - 1);
+  }
+  return out;
+}
+
+/** The conversation as it is marked, system tail included, with the settled
+ *  rows that get a breakpoint (cache-breakpoints.ts settledBreakpoints). */
+function conversationToMark(options: StreamOptions, converted: AnthropicMessage[]) {
+  const { systemPrompt, systemStablePrefixLen, cacheConversation, messages, cacheFrontierIndexes } = options;
+  const tailInMessages = !!options.systemTailInMessages && !!systemPrompt && hasStableSystemSplit(systemPrompt, systemStablePrefixLen);
+  const rows = tailInMessages ? withSystemTail(converted, systemPrompt!.slice(systemStablePrefixLen)) : converted;
+  const ephemeralTail = tailInMessages ? Math.max(1, options.ephemeralTailMessages ?? 0) : options.ephemeralTailMessages;
+  const settled = settledBreakpoints(rows.length, cacheConversation, ephemeralTail, convertedSettled(messages, cacheFrontierIndexes));
+  return { tailInMessages, rows, ephemeralTail, settled };
 }
 
 /** The request's `system` and `messages`, with the cache breakpoints where they
@@ -112,6 +130,10 @@ function wireTools(
   oauth: boolean,
   providerSearch: boolean,
 ): { wireToOriginal: Map<string, string>; requestTools: unknown[] | undefined } {
+  // With a system prompt its marker covers the tools; without one the tools'
+  // own is the only marker in front of the conversation, and stays.
+  const marked = !options.systemPrompt && !oauth
+    || toolsKeepBreakpoint(conversationToMark(options, view.messages).settled.length);
   const wireToOriginal = new Map<string, string>();
   if (oauth) {
     for (const tool of tools ?? []) wireToOriginal.set(toOAuthWireName(tool.name), tool.name);
@@ -119,7 +141,7 @@ function wireTools(
   const anthropicTools = view.tools
     ? toAnthropicTools(view.tools, {
         mapName: oauth ? toOAuthWireName : undefined,
-        cacheControlLast: true,
+        cacheControlLast: marked,
         cacheTtl: toolsCacheTtl(options, oauth),
         deferred: view.deferred,
       })
@@ -128,9 +150,9 @@ function wireTools(
 }
 
 function cachedPromptParts(options: StreamOptions, converted: AnthropicMessage[], oauth: boolean): { system: SystemBlock[] | undefined; messages: AnthropicMessage[] } {
-  const { systemPrompt, systemStablePrefixLen, cacheConversation, ephemeralTailMessages, messages, cacheFrontierIndex } = options;
+  const { systemPrompt, systemStablePrefixLen, cacheConversation } = options;
   const ttl = requestCacheTtl(options, oauth);
-  const tailInMessages = !!options.systemTailInMessages && !!systemPrompt && hasStableSystemSplit(systemPrompt, systemStablePrefixLen);
+  const { tailInMessages, rows, ephemeralTail, settled } = conversationToMark(options, converted);
   const own = systemPrompt ? splitSystemBlocks(systemPrompt, systemStablePrefixLen, tailInMessages, ttl) : undefined;
   const system: SystemBlock[] | undefined = oauth
     ? own
@@ -139,13 +161,7 @@ function cachedPromptParts(options: StreamOptions, converted: AnthropicMessage[]
     : own;
   return {
     system,
-    messages: markConversationCache(
-      tailInMessages ? withSystemTail(converted, systemPrompt!.slice(systemStablePrefixLen)) : converted,
-      cacheConversation,
-      tailInMessages ? Math.max(1, ephemeralTailMessages ?? 0) : ephemeralTailMessages,
-      convertedFrontier(messages, cacheFrontierIndex),
-      ttl,
-    ),
+    messages: markConversationCache(rows, cacheConversation, ephemeralTail, settled, ttl),
   };
 }
 

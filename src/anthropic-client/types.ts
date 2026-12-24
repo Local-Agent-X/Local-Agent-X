@@ -121,12 +121,13 @@ export interface StreamOptions {
    *  when cacheConversation is off. Counted in POST-conversion messages: the
    *  tail rows must survive convertMessages 1:1 (plain user text does). */
   ephemeralTailMessages?: number;
-  /** Index in `messages` (PRE-conversion) of the last row of settled history,
-   *  the tool-round prune's last stubbed row: a second conversation
-   *  breakpoint goes on it, so a prune batch reads the history before it back
-   *  instead of rewriting it. Ignored when cacheConversation is off or the row
-   *  is not below the main breakpoint. */
-  cacheFrontierIndex?: number;
+  /** Indexes in `messages` (PRE-conversion) of rows where the history is
+   *  settled, oldest first: everything up to each is sent again unchanged by
+   *  later requests. A conversation breakpoint goes on each of the last two
+   *  that sit below the main one (cache-breakpoints.ts settledBreakpoints), so
+   *  a request whose later rows changed reads the history before them back
+   *  instead of rewriting it. Ignored when cacheConversation is off. */
+  cacheFrontierIndexes?: number[];
   /** A person's chat (the chat runner): while they are away, the prompt cache
    *  is kept from expiring (cache-keep-alive.ts). Needs sessionId. Direct-HTTP
    *  path only: the CLI proxy sends no request this side could send again. */

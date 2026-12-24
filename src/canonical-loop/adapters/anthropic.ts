@@ -134,7 +134,7 @@ export class AnthropicAdapter implements Adapter {
     const req: AnthropicTransportRequest = {
       model,
       systemPrompt: adapterSystemPrompt(this.opts.systemPrompt),
-      messages: canonicalToTransport(input.messages, input.pendingRedirect, toolNames, input.cacheFrontierMessageId, replay),
+      messages: canonicalToTransport(input.messages, input.pendingRedirect, toolNames, input.cacheFrontierMessageIds, replay),
       tools: convertTools(input.tools),
       signal: this.aborter.signal,
       maxTokens: this.opts.maxTokens,
@@ -159,7 +159,7 @@ export class AnthropicAdapter implements Adapter {
 
     const startedAt = Date.now();
     this.inflight = this.consumeWithReplay(transport, req, report, () =>
-      canonicalToTransport(input.messages, input.pendingRedirect, toolNames, input.cacheFrontierMessageId), (replay?.size ?? 0) > 0);
+      canonicalToTransport(input.messages, input.pendingRedirect, toolNames, input.cacheFrontierMessageIds), (replay?.size ?? 0) > 0);
     let result: StreamConsumeResult;
     try {
       result = await this.inflight;

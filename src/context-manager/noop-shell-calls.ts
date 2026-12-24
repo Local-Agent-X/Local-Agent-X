@@ -19,8 +19,8 @@
  * the chat and every record are untouched.
  */
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
-import { isHarnessRow } from "../harness-rows.js";
 import { printedOnlyText } from "../tools/shell-noop.js";
+import { lastTurnStart } from "./prune-tool-results.js";
 
 type Call = { id?: string; function?: { name?: string; arguments?: string } };
 type Row = ChatCompletionMessageParam & { tool_calls?: Call[]; tool_call_id?: string };
@@ -38,16 +38,10 @@ function printsOnly(call: Call): boolean {
   }
 }
 
-/** Where the turn still going starts: the last row the user wrote. */
-function currentTurnStart(messages: readonly ChatCompletionMessageParam[]): number {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === "user" && !isHarnessRow(messages[i])) return i;
-  }
-  return messages.length;
-}
-
 export function dropNoopShellCalls(messages: ChatCompletionMessageParam[]): ChatCompletionMessageParam[] {
-  const end = currentTurnStart(messages);
+  // The turn still going starts at the last row the user wrote; with none, every row is finished.
+  const turnStart = lastTurnStart(messages);
+  const end = turnStart === -1 ? messages.length : turnStart;
   const goneIds = new Set<string>();
   const goneRows = new Set<number>();
   const trimmed = new Map<number, ChatCompletionMessageParam>();

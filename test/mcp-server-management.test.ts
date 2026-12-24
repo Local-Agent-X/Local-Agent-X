@@ -9,13 +9,25 @@
  *      literal inlined values are hidden so a pasted token never reaches the DOM.
  *   3. setServerDisabled() / addServer() / removeServer() round-trip through the
  *      config file.
+ *   4. The DELETE route takes a paired Agent X's token out of the vault with its
+ *      entry, and no other vault entry whatever kind of server is removed.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { describe, it, expect, afterEach, beforeEach } from "vitest";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import vm from "node:vm";
+
+import { MCPManager } from "../src/mcp-client/index.js";
+import { pairedPeerToken, peerTokenSecretName } from "../src/mcp-client/peer-pairing.js";
+import { parseRemoteMcpServer } from "../src/mcp-client/remote-config.js";
+import type { MCPServerConfig } from "../src/mcp-client/types.js";
+import { handleMcpServerRoutes } from "../src/routes/mcp-servers.js";
+import { getSecretsStoreSingleton, SecretsStore, setSecretsStoreSingleton } from "../src/secrets.js";
+import type { ServerContext } from "../src/server-context.js";
+import { mockJsonRequest, mockResponse } from "./helpers/http-mocks.js";
 
 async function freshManager() {
   const { MCPManager } = await import("../src/mcp-client/index.js");
@@ -212,5 +224,137 @@ describe("MCPManager config mutations", () => {
     expect(mgr.getServers().some(s => s.name === "acme")).toBe(true);
     mgr.removeServer("acme");
     expect(mgr.getServers().some(s => s.name === "acme")).toBe(false);
+  });
+});
+
+describe("DELETE /api/mcp/servers/<name> and the vault", () => {
+  const OFFICE = { name: "office", pin: Array(32).fill("AB").join(":"), token: "laxpeer_made-up-office-token" };
+  const STUDIO = { name: "studio", pin: Array(32).fill("CD").join(":"), token: "laxpeer_made-up-studio-token" };
+  // The process's one manager and vault, as the other cases use them: set aside for each case here, then put back.
+  const shared = MCPManager as unknown as { instance: MCPManager | null };
+  let prevManager: MCPManager | null;
+  let prevVault: SecretsStore | null;
+  let vaultDir: string;
+  let mgr: MCPManager;
+
+  beforeEach(() => {
+    prevManager = shared.instance;
+    prevVault = getSecretsStoreSingleton();
+    vaultDir = mkdtempSync(join(tmpdir(), "lax-mcp-delete-vault-"));
+    writeFileSync(join(vaultDir, "mcp.json"), JSON.stringify({ servers: {} }));
+    setSecretsStoreSingleton(new SecretsStore(vaultDir));
+    shared.instance = null;
+    mgr = MCPManager.getInstance(vaultDir);
+  });
+
+  afterEach(() => {
+    mgr.disconnectAll();
+    shared.instance = prevManager;
+    setSecretsStoreSingleton(prevVault as SecretsStore);
+    rmSync(vaultDir, { recursive: true, force: true });
+  });
+
+  function remoteEntry(input: Record<string, unknown>): MCPServerConfig {
+    const parsed = parseRemoteMcpServer(input, "operator");
+    if ("error" in parsed) throw new Error(parsed.error);
+    return { ...parsed.config, disabled: true };
+  }
+
+  /** What pairing leaves once both owners agreed: the token in the vault, then the entry. Turned off unless `enabledAt` says where to dial. */
+  function recordPairedMachine(machine: typeof OFFICE, enabledAt?: string): void {
+    getSecretsStoreSingleton()!.appHeldVault().set(peerTokenSecretName(machine.name, machine.pin), machine.token, { service: `Agent X paired as ${machine.name}` });
+    const entry = remoteEntry({ url: enabledAt ?? `https://${machine.name}.local:7443/mcp`, peer: true, tlsPin: machine.pin });
+    mgr.addServer(machine.name, { ...entry, disabled: enabledAt === undefined });
+    expect(pairedPeerToken(machine.name, machine.pin)).toBe(machine.token);
+  }
+
+  /** Every value kept, by name, in the vault as opened again from its file. */
+  function vaultOnDisk(): Record<string, string | undefined> {
+    const store = new SecretsStore(vaultDir);
+    const own = store.appHeldVault();
+    return Object.fromEntries([
+      ...store.list().map(s => [s.name, store.get(s.name)]),
+      ...own.list().map(s => [s.name, own.get(s.name)]),
+    ]);
+  }
+
+  async function call(method: string, path: string) {
+    const cap = mockResponse();
+    const ctx = { dataDir: vaultDir, broadcastAll: () => {} } as unknown as ServerContext;
+    await handleMcpServerRoutes(method, new URL(`http://test${path}`), mockJsonRequest({}), cap.res, ctx, "operator");
+    return { status: cap.status, body: JSON.parse(cap.body) as Record<string, unknown> };
+  }
+
+  async function listed(): Promise<string[]> {
+    const { body } = await call("GET", "/api/mcp/servers");
+    return (body.servers as Array<{ name: string }>).map(s => s.name).sort();
+  }
+
+  async function deleteServer(name: string): Promise<void> {
+    expect(await call("DELETE", `/api/mcp/servers/${name}`)).toMatchObject({ status: 200, body: { ok: true, deleted: name } });
+  }
+
+  it("removes the token of a paired machine that is turned off, with its entry", async () => {
+    recordPairedMachine(OFFICE);
+    expect(await listed()).toEqual(["office"]);
+    expect(Object.values(vaultOnDisk())).toEqual([OFFICE.token]);
+
+    await deleteServer("office");
+
+    expect(await listed()).toEqual([]);
+    expect(pairedPeerToken(OFFICE.name, OFFICE.pin)).toBeUndefined();
+    expect(vaultOnDisk()).toEqual({});
+  });
+
+  it("removes the token of a paired machine that is turned on, with its entry", async () => {
+    // The machine's address: a loopback port that hangs up on every connection.
+    let dials = 0;
+    const machine = createServer(socket => { dials++; socket.destroy(); });
+    await new Promise<void>(resolve => { machine.listen(0, "127.0.0.1", resolve); });
+    try {
+      recordPairedMachine(OFFICE, `https://127.0.0.1:${(machine.address() as AddressInfo).port}/mcp`);
+      await mgr.reload();
+      expect(dials).toBeGreaterThan(0);
+      expect(mgr.getServers()).toMatchObject([{ name: "office", disabled: false, peer: { tlsPin: OFFICE.pin } }]);
+      const dialsBefore = dials;
+
+      await deleteServer("office");
+
+      expect(await listed()).toEqual([]);
+      expect(pairedPeerToken(OFFICE.name, OFFICE.pin)).toBeUndefined();
+      expect(vaultOnDisk()).toEqual({});
+      expect(dials).toBe(dialsBefore);
+    } finally {
+      await new Promise(resolve => { machine.close(resolve); });
+    }
+  });
+
+  it("keeps the token of the other paired machine", async () => {
+    recordPairedMachine(OFFICE);
+    recordPairedMachine(STUDIO);
+
+    await deleteServer("office");
+
+    expect(await listed()).toEqual(["studio"]);
+    expect(pairedPeerToken(STUDIO.name, STUDIO.pin)).toBe(STUDIO.token);
+    expect(vaultOnDisk()).toEqual({ [peerTokenSecretName(STUDIO.name, STUDIO.pin)]: STUDIO.token });
+  });
+
+  const notPaired: Array<[string, () => MCPServerConfig]> = [
+    ["an ordinary remote server", () => remoteEntry({ url: "https://mcp.example.com/mcp", headers: { Authorization: "Bearer ${secret:DOCS_TOKEN}" } })],
+    ["a local server", () => ({ command: "node", args: ["server.js"], env: { TOKEN: "${secret:DOCS_TOKEN}" }, executionMode: "sandboxed", disabled: true })],
+  ];
+  it.each(notPaired)("removes %s and leaves every vault entry, the secret it names included", async (_kind, entry) => {
+    recordPairedMachine(OFFICE);
+    getSecretsStoreSingleton()!.set("DOCS_TOKEN", "made-up-docs-token");
+    mgr.addServer("docs", entry());
+    expect(await listed()).toEqual(["docs", "office"]);
+    const before = vaultOnDisk();
+    expect(Object.values(before).sort()).toEqual([OFFICE.token, "made-up-docs-token"].sort());
+
+    await deleteServer("docs");
+
+    expect(await listed()).toEqual(["office"]);
+    expect(vaultOnDisk()).toEqual(before);
   });
 });

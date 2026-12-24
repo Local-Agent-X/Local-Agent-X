@@ -14,7 +14,6 @@ const notes = await import("./agent-notes.js");
 afterEach(() => {
   notes.forgetAgentNotes("tpl-steve");
   notes.forgetAgentNotes("tpl-dotty");
-  notes._resetAgentNotesLocksForTest();
 });
 
 const add = (agentId: string, change: string) => notes.addAgentNote(agentId, change, { title: "Steve" });

@@ -33,7 +33,7 @@ import { factTrustSuffix, TAINTED_FACT_SOURCE_PREFIX } from "./fact-provenance-l
 import { boostNudgePriority, resetSession as resetCurateNudge } from "./curate-nudge.js";
 import { _internals as coalescer } from "./extraction-coalescer.js";
 import { requestEndOfTurnExtraction } from "./extraction-coalescer.js";
-import { updateProjectBrief, _resetProjectBriefLocksForTest } from "./project-brief.js";
+import { updateProjectBrief } from "./project-brief.js";
 
 let tempDir: string;
 
@@ -270,8 +270,7 @@ describe("profile-file write ownership", () => {
     expect(final).not.toContain("Location: Berlin");
   });
 
-  it("INVARIANT: project briefs — the same read-modify-write shape — ARE serialized by withProjectLock", async () => {
-    _resetProjectBriefLocksForTest();
+  it("INVARIANT: project briefs — the same read-modify-write shape — ARE serialized by withProfileWrite", async () => {
     const memDir = join(tempDir, "brief-mem");
     const briefTarget = join(memDir, "projects", "c4proj", "PROJECT.md");
     const [first, second] = await Promise.all([
@@ -290,6 +289,5 @@ describe("profile-file write ownership", () => {
     const merged = first.length > second.length ? first : second;
     expect(merged).toContain("Alpha");
     expect(merged).toContain("Beta");
-    _resetProjectBriefLocksForTest();
   });
 });

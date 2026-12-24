@@ -10,7 +10,7 @@
  * ADVISORY + NON-BLOCKING by design: an op whose lock is already held is
  * SKIPPED and left in the queue (the scheduler tries later ops, then retries it
  * on the next pump when the lock releases) — the pump never awaits a lock. This is
- * deliberately NOT the `withProjectLock` / op-store / browser-mutex promise
+ * deliberately NOT the `withProfileWrite` / op-store / browser-mutex promise
  * chain: those block/await a turn. The scheduler must never block its pump, so
  * it needs a synchronous "is this busy right now?" check instead of a lock it
  * can wait on. A running op whose turn waits on other work (a tool whose policy

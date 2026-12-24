@@ -67,6 +67,9 @@ const { applyWrite, runEndOfTurnMemoryWrite } = await import("./end-of-turn-writ
 const { boostNudgePriority, hasCurateSignal } = await import("./curate-nudge.js");
 const { MemoryWriteBlocked, MAX_PROFILE_CHARS } = await import("./write-safely.js");
 const { PERSONALITY_FILES } = await import("./personality.js");
+const { resolveProviderContext } = await import("../providers/resolve-provider-context.js");
+const { markSessionPrivate, PrivateSessionRefusal, privateSessionInScope, refuseCloudModelSend, runForSession } =
+  await import("../session/private-session.js");
 
 interface FakeMemory {
   getMemoryDir(): string;
@@ -402,5 +405,131 @@ describe("runEndOfTurnMemoryWrite — schema-validated decision (classifySchema 
     expect(outcome).toBe("completed");
     expect(classifyMock).toHaveBeenCalledTimes(2);
     expect(writeMemorySafelyMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The pass runs after the turn, outside the turn's own private scope, and a
+// cloud send is refused only inside one. The scope is the real one; the model
+// call and the provider lookup are stood in and record the scope they see.
+describe("runEndOfTurnMemoryWrite — a private chat's pass runs as that chat's work", () => {
+  const PRIVATE = "chat-private-eot";
+  const PLAIN = "chat-plain-eot";
+  const dataDirBefore = process.env.LAX_DATA_DIR;
+  let logSpy: ReturnType<typeof vi.spyOn>;
+  let scopeAtLookup: Array<string | null>;
+  let scopeAtModelCall: Array<string | null>;
+
+  beforeEach(() => {
+    process.env.LAX_DATA_DIR = tempDir; // the private marks live here
+    logSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    scopeAtLookup = [];
+    scopeAtModelCall = [];
+    __nextDecision = appendDecision();
+    vi.mocked(resolveProviderContext).mockImplementationOnce(async () => {
+      scopeAtLookup.push(privateSessionInScope());
+      return __providerCtx;
+    });
+    markSessionPrivate(PRIVATE);
+  });
+
+  afterEach(() => {
+    logSpy.mockRestore();
+    if (dataDirBefore === undefined) delete process.env.LAX_DATA_DIR;
+    else process.env.LAX_DATA_DIR = dataDirBefore;
+  });
+
+  /** The next model call records its scope, then replies with the decision. */
+  function recordModelCall(): void {
+    classifyMock.mockImplementationOnce(async () => {
+      scopeAtModelCall.push(privateSessionInScope());
+      return JSON.stringify(__nextDecision);
+    });
+  }
+
+  /** The next model call is a cloud send, checked as every real one is. */
+  function sendToCloud(): { refusal: unknown } {
+    const seen: { refusal: unknown } = { refusal: null };
+    classifyMock.mockImplementationOnce(async () => {
+      try {
+        refuseCloudModelSend("Memory", { provider: "anthropic" });
+      } catch (e) {
+        seen.refusal = e;
+        throw e;
+      }
+      return JSON.stringify(__nextDecision);
+    });
+    return seen;
+  }
+
+  it("called from outside any scope: the provider lookup and the model call both see this chat in scope", async () => {
+    recordModelCall();
+    expect(privateSessionInScope()).toBeNull();
+
+    const outcome = await runEndOfTurnMemoryWrite(ctxFor(PRIVATE));
+
+    expect(scopeAtModelCall).toEqual([PRIVATE]);
+    expect(scopeAtLookup).toEqual([PRIVATE]);
+    expect(classifyMock).toHaveBeenCalledTimes(1);
+    expect(writeMemorySafelyMock).toHaveBeenCalledTimes(1);
+    expect(outcome).toBe("completed");
+    expect(privateSessionInScope()).toBeNull();
+  });
+
+  it("a chat not marked private gets no private scope, and the same outcome", async () => {
+    recordModelCall();
+
+    const outcome = await runEndOfTurnMemoryWrite(ctxFor(PLAIN));
+
+    expect(scopeAtLookup).toEqual([null]);
+    expect(scopeAtModelCall).toEqual([null]);
+    expect(classifyMock).toHaveBeenCalledTimes(1);
+    expect(writeMemorySafelyMock).toHaveBeenCalledTimes(1);
+    expect(outcome).toBe("completed");
+  });
+
+  it("called from inside the chat's own scope: one pass, still in scope", async () => {
+    recordModelCall();
+
+    const outcome = await runForSession(PRIVATE, () => runEndOfTurnMemoryWrite(ctxFor(PRIVATE)));
+
+    expect(scopeAtModelCall).toEqual([PRIVATE]);
+    expect(classifyMock).toHaveBeenCalledTimes(1);
+    expect(writeMemorySafelyMock).toHaveBeenCalledTimes(1);
+    expect(outcome).toBe("completed");
+  });
+
+  it("no local model to run on: 'unavailable' reaches the caller through the scope, and the signal is kept", async () => {
+    boostNudgePriority(PRIVATE, "explicit-remember");
+    __providerCtx = null;
+
+    const outcome = await runEndOfTurnMemoryWrite(ctxFor(PRIVATE));
+
+    expect(outcome).toBe("unavailable");
+    expect(scopeAtLookup).toEqual([PRIVATE]);
+    expect(classifyMock).not.toHaveBeenCalled();
+    expect(hasCurateSignal(PRIVATE)).toBe(true);
+  });
+
+  it("a cloud send in a private chat's pass is refused: logged, nothing written, 'completed'", async () => {
+    const seen = sendToCloud();
+
+    const outcome = await runEndOfTurnMemoryWrite(ctxFor(PRIVATE));
+
+    expect(seen.refusal).toBeInstanceOf(PrivateSessionRefusal);
+    expect(classifyMock).toHaveBeenCalledTimes(1);
+    expect(writeMemorySafelyMock).not.toHaveBeenCalled();
+    expect(outcome).toBe("completed");
+    const logged = logSpy.mock.calls.map((call: unknown[]) => call.map(String).join(" "));
+    expect(logged.some((line: string) => line.includes("This chat is private"))).toBe(true);
+  });
+
+  it("the same cloud send in a chat not marked private goes through and the write lands", async () => {
+    const seen = sendToCloud();
+
+    const outcome = await runEndOfTurnMemoryWrite(ctxFor(PLAIN));
+
+    expect(seen.refusal).toBeNull();
+    expect(writeMemorySafelyMock).toHaveBeenCalledTimes(1);
+    expect(outcome).toBe("completed");
   });
 });

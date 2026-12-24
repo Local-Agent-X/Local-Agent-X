@@ -341,7 +341,7 @@ export function setupBrowserIPC(): void {
 		}
 	});
 
-	ipcMain.handle("browser-navigate", async (event: IpcMainInvokeEvent, url: string) => {
+	ipcMain.handle("browser-navigate", async (event: IpcMainInvokeEvent, url: string, typed?: unknown) => {
 		if (!isTrustedBrowserSender(event.sender)) {
 			console.warn(`[browser.ipc] rejected manual navigate from untrusted sender: ${url}`);
 			return;
@@ -353,7 +353,8 @@ export function setupBrowserIPC(): void {
 		// outcome either way.
 		await prepareEmbeddedChromeIdentityForNavigation(view.webContents);
 		markHumanNavigation(viewId);
-		noteTypedNavigation(view.webContents, url);
+		// A Retry or a library entry also lands here, and the agent may have chosen that address.
+		if (typed === true) noteTypedNavigation(view.webContents, url);
 		noteUserNavigation(view.webContents.id, url);
 		// The user pressed Enter in the address bar: the page they asked for
 		// takes focus, as in any browser. Views no longer take it on their own

@@ -287,7 +287,10 @@
 		if (reload) { reload.textContent = stoppable ? '✕' : '↻'; reload.title = stoppable ? 'Stop' : (state.loading ? 'Loading…' : 'Reload'); }
 	}
 
-	function navigateFromInput() {
+	// typed: the user submitted the address bar. Only that may earn "Proceed"
+	// past a bad certificate (desktop/src/browser-cert-proceed.ts); a library
+	// entry or a Retry may name an address the agent chose.
+	function navigateFromInput(typed) {
 		if (!bridge) return;
 		var input = document.getElementById('browser-url-input');
 		if (!input) return;
@@ -297,7 +300,8 @@
 		// (https:, http:, about:, …) passes through untouched.
 		if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url)) url = 'https://' + url;
 		input.value = url;
-		bridge.navigate(url);
+		if (typed === true && bridge.navigateTyped) bridge.navigateTyped(url);
+		else bridge.navigate(url);
 	}
 
 	function showPlaceholder() {
@@ -317,7 +321,7 @@
 		var input = document.getElementById('browser-url-input');
 		if (input) {
 			input.addEventListener('keydown', function (e) {
-				if (e.key === 'Enter') { e.preventDefault(); navigateFromInput(); }
+				if (e.key === 'Enter') { e.preventDefault(); navigateFromInput(true); }
 			});
 		}
 		bridge.onNavState(updateNavUI);
@@ -385,7 +389,7 @@
 		goForward: function () { if (bridge) bridge.goForward(); },
 		// Toolbar ↻/✕ click: stop mid-load (mirrors updateNavUI's flip), else reload.
 		reload: function () { if (bridge) { if (selectedLoading && bridge.stop) bridge.stop(); else bridge.reload(); } },
-		navigateFromInput: navigateFromInput,
+		navigateFromInput: function () { navigateFromInput(false); },
 		// Exposed for the switcher/strip tests + programmatic refresh.
 		refreshSwitcher: refreshSwitcher,
 		switchTo: switchTo,

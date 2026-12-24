@@ -62,6 +62,8 @@ function highlightLiteral(text, query) {
 async function runGlobalSearch(query) {
   const resultsEl = document.getElementById('global-search-results');
   if (!resultsEl) return;
+  // The server trims too: what is counted, sent and marked must be what it searched for.
+  query = query.trim();
   if (!query || query.length < 2) {
     resultsEl.innerHTML = '<div style="padding:20px;text-align:center;color:var(--muted);font-size:.78rem">Type at least 2 characters</div>';
     return;

@@ -12,5 +12,4 @@ prompt src x2
 selectTools src x2
 ToolCall src x2
 ToolCallContext src x2
-typeText src x2
 VerifyResult src x3

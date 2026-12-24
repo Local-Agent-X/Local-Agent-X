@@ -32,7 +32,7 @@ vi.mock("./input-driver.js", () => ({
     os.input.push(`press ${keys.join("+")}`);
     if (keys[0] === "enter" && os.windows) os.windows.unshift(...os.launches);
   },
-  typeText: async (text: string) => { os.input.push(`type ${text}`); },
+  typeOnDesktop: async (text: string) => { os.input.push(`type ${text}`); },
 }));
 
 const { MAX_WAIT_MS, openAppTool, switchToTool, waitTool, windowListText, windowNamed, windowsTool } = await import("./computer-windows.js");

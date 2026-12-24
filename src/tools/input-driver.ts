@@ -274,7 +274,7 @@ export async function scroll(dx: number, dy: number, signal?: AbortSignal): Prom
   else if (dx < 0) await mouse.scrollLeft(-dx);
 }
 
-export async function typeText(text: string, signal?: AbortSignal): Promise<void> {
+export async function typeOnDesktop(text: string, signal?: AbortSignal): Promise<void> {
   assertSupportedOS();
   await assertPermission();
   checkAbort(signal);

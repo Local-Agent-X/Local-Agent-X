@@ -24,7 +24,7 @@ vi.mock("../tools/input-driver.js", () => ({
   pressButton: vi.fn(async () => {}),
   releaseButton: vi.fn(async () => {}),
   scroll: vi.fn(async () => {}),
-  typeText: vi.fn(async () => {}),
+  typeOnDesktop: vi.fn(async () => {}),
   pressKeys: vi.fn(async () => {}),
 }));
 

@@ -21,6 +21,42 @@ describe("describeUrl", () => {
 		expect(describeUrl("", APP)).toBe("blank");
 		expect(describeUrl("about:blank", APP)).toBe("about");
 	});
+
+	it("drops the user name and password of an http(s) address", () => {
+		expect(describeUrl("http://alice:hunter2@127.0.0.1:7007/x?token=S#f", APP)).toBe("app/x");
+		expect(describeUrl("https://alice:hunter2@example.com/account", APP)).toBe("example.com");
+	});
+
+	it("never prints a scheme it does not know: it can be a user name or a token", () => {
+		const typed = describeUrl("alice:hunter2@auth.example/cb?code=1", APP);
+		expect(typed).toBe("other");
+		expect(typed).not.toMatch(/alice|hunter2|auth\.example/i);
+		const token = describeUrl("glpat-AbC123xyz:x@gitlab.example/r.git", APP);
+		expect(token).toBe("other");
+		expect(token).not.toMatch(/glpat|abc123xyz|gitlab/i);
+		expect(describeUrl("myapp://cb?code=abc", APP)).toBe("other");
+	});
+
+	it("names a blob and never the address inside it", () => {
+		const own = describeUrl("blob:http://alice:hunter2@127.0.0.1:7007/x?token=S#f", APP);
+		expect(own).toBe("blob");
+		expect(own).not.toMatch(/alice|hunter2|127\.0\.0\.1|token/);
+		expect(describeUrl("blob:https://example.com/uuid", APP)).toBe("blob");
+	});
+
+	it.each([
+		"about", "blob", "chrome", "chrome-error", "chrome-extension", "data", "devtools",
+		"file", "javascript", "mailto", "tel", "view-source", "ws", "wss",
+	])("names the known scheme %s and nothing after it", (scheme) => {
+		expect(describeUrl(`${scheme}://secret/path?token=S`, APP)).toBe(scheme);
+		expect(describeUrl(`${scheme.toUpperCase()}://secret/path?token=S`, APP)).toBe(scheme);
+	});
+
+	it("does not take an opaque address for the app's own while the splash, a data: page, is up", () => {
+		const splashOrigin = new URL("data:text/html,splash").origin;
+		expect(describeUrl("alice:hunter2@auth.example/cb", splashOrigin)).toBe("other");
+		expect(describeUrl("data:text/html,private", splashOrigin)).toBe("data");
+	});
 });
 
 describe("describeStack", () => {

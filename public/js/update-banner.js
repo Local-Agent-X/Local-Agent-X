@@ -138,8 +138,9 @@ function codeUpdateWaiting() {
 // need a second restart right after it. It lands first, with the usual progress
 // bar, and the installer's relaunch starts the new code. A code update that
 // does not install never holds the shell back: it is offered again after.
+// Resolves whether it tried one, which can take minutes.
 async function applyCodeUpdateBeforeRestart() {
-  if (!codeUpdateWaiting() || window._laxUpdateInFlight) return;
+  if (!codeUpdateWaiting() || window._laxUpdateInFlight) return false;
   window._laxUpdateInFlight = true;
   const banner = document.getElementById('update-banner');
   const targets = [banner && banner.querySelector('.update-msg'), document.getElementById('settings-update-status')].filter(Boolean);
@@ -156,26 +157,38 @@ async function applyCodeUpdateBeforeRestart() {
     stops.forEach(stop => stop());
     window._laxUpdateInFlight = false;
   }
+  return true;
 }
 
 /** After a code update: restart through the shell installer when one is ready too, else a plain relaunch.
  *  Either waits first for running work (restart-wait.js). */
 async function laxRelaunchToFinish() {
-  if (!(await laxWaitForRunningWork())) return;
-  if (nativeUpdaterBridge() && _laxNativeUpdaterState && _laxNativeUpdaterState.phase === 'ready') return nativeUpdaterInstall(true);
+  const waited = await laxWaitForRunningWork();
+  if (!waited) return;
+  if (nativeUpdaterBridge() && _laxNativeUpdaterState && _laxNativeUpdaterState.phase === 'ready') return nativeUpdaterInstall(waited);
   return window.desktop.relaunchApp();
 }
 
+/** `waited`: how a wait the caller already did ended (laxWaitForRunningWork). */
 async function nativeUpdaterInstall(waited) {
   const bridge = nativeUpdaterBridge();
   if (!bridge || _laxNativeInstallPending) return;
-  if (waited !== true && !(await laxWaitForRunningWork())) return;
+  const go = waited || await laxWaitForRunningWork();
+  if (!go) return;
   if (_laxNativeInstallPending) return; // a second click got here while the first waited
   _laxNativeInstallPending = true;
   renderUpdateBanner();
   renderSettingsUpdate();
   try {
-    await applyCodeUpdateBeforeRestart();
+    // Work may have started while the code update installed, so ask again,
+    // unless the user already chose to restart over running work.
+    if (await applyCodeUpdateBeforeRestart()) {
+      const restart = go === 'forced' || await laxWaitForRunningWork();
+      if (!restart) _laxNativeInstallPending = false;
+      renderUpdateBanner();
+      renderSettingsUpdate();
+      if (!restart) return;
+    }
     const accepted = await bridge.install();
     if (!accepted) throw new Error('The update could not be started.');
   } catch (e) {

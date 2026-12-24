@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,18 +9,25 @@ const here = dirname(fileURLToPath(import.meta.url));
 const updateSource = readFileSync(join(here, "../public/js/restart-wait.js"), "utf8")
   + "\n" + readFileSync(join(here, "../public/js/update-banner.js"), "utf8");
 
+const progressBarSource = readFileSync(join(here, "../public/js/update-progress-bar.js"), "utf8");
+
+type ApplyAnswer = { ok: boolean; body: Record<string, unknown> } | Error;
+
 function loadUI(options: {
   state?: Record<string, unknown>;
   server?: Record<string, unknown>;
   bridge?: boolean;
   getStateError?: Error;
-  apply?: { ok: boolean; body: Record<string, unknown> } | Error;
+  apply?: ApplyAnswer | Promise<ApplyAnswer>;
   /** What /api/updates/running-work answers, call by call; the last repeats. */
   running?: Array<{ tasks: number; commands: number }>;
+  /** Loads the real progress bar, with an install that stays at 50%. */
+  progressBar?: boolean;
 } = {}) {
   document.body.innerHTML =
     '<div id="update-banner" style="display:none"></div><div id="settings-update-status"></div>';
   sessionStorage.clear();
+  delete (window as any).watchUpdateProgress;
   const listeners: Array<(state: unknown) => void> = [];
   const install = vi.fn().mockResolvedValue(true);
   const check = vi.fn().mockResolvedValue(options.state || { phase: "idle", currentVersion: "1.0.0" });
@@ -33,8 +40,11 @@ function loadUI(options: {
       const running = options.running ?? [{ tasks: 0, commands: 0 }];
       return { ok: true, json: async () => (running.length > 1 ? running.shift() : running[0]) };
     }
+    if (url === "/api/updates/progress") {
+      return { ok: true, json: async () => ({ mode: "installing", runId: 1, percent: 50, label: "Installing" }) };
+    }
     if (url === "/api/updates/apply") {
-      const apply = options.apply ?? { ok: true, body: { ok: true } };
+      const apply = await options.apply ?? { ok: true, body: { ok: true } };
       if (apply instanceof Error) throw apply;
       return { ok: apply.ok, json: async () => apply.body };
     }
@@ -43,8 +53,9 @@ function loadUI(options: {
   const factory = new Function(
     "apiFetch",
     "esc",
-    `${updateSource}
-     return { renderUpdateBanner, renderSettingsUpdate, nativeUpdaterInstall, laxCheckUpdates, laxRestartNow, laxCancelRestartWait };`,
+    `${options.progressBar ? progressBarSource : ""}
+     ${updateSource}
+     return { laxRelaunchToFinish, dismissUpdate, renderUpdateBanner, renderSettingsUpdate, nativeUpdaterInstall, laxCheckUpdates, laxRestartNow, laxCancelRestartWait };`,
   );
   const api = factory(apiFetch, (value: unknown) =>
     String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
@@ -191,6 +202,190 @@ describe("packaged native updater UI", () => {
       await ui.nativeUpdaterInstall();
       expect(applyCalls(ui)).toHaveLength(0);
       expect(ui.bridge.install).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // The code update can take minutes to install. Work that began meanwhile used
+  // to be cut off: running work was only looked at before it started.
+  describe("work that starts while the code update installs", () => {
+    const ready = { phase: "ready", currentVersion: "1.0.0", availableVersion: "1.1.0" };
+    const codeWaiting = { updateAvailable: true, remoteVersion: "1.1.0", remoteCommit: "abc1234" };
+    const banner = () => document.getElementById("update-banner")!;
+    const status = () => document.getElementById("settings-update-status")!;
+    const calls = (ui: ReturnType<typeof loadUI>, path: string) => ui.apiFetch.mock.calls.filter(([url]) => url === path).length;
+
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    const flush = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+
+    /** Clicks Restart to Update and stops with the code update still installing. */
+    async function clickRestart(
+      atClick = { tasks: 0, commands: 0 },
+      opts: { click?: "nativeUpdaterInstall" | "laxRelaunchToFinish"; progressBar?: boolean; beforeClick?: (ui: ReturnType<typeof loadUI>) => void } = {},
+    ) {
+      let finishApply!: (answer: ApplyAnswer) => void;
+      const running = [atClick];
+      const ui = loadUI({
+        state: ready, server: codeWaiting, running, progressBar: opts.progressBar,
+        apply: new Promise<ApplyAnswer>(resolve => { finishApply = resolve; }),
+      });
+      await flush();
+      opts.beforeClick?.(ui);
+      const done = ui[opts.click ?? "nativeUpdaterInstall"]();
+      await flush();
+      const nowRunning = (tasks: number) => { running[0] = { tasks, commands: 0 }; };
+      return { ui, done, finishApply, nowRunning };
+    }
+
+    const applied: ApplyAnswer = { ok: true, body: { ok: true } };
+
+    function expectWaiting(ui: ReturnType<typeof loadUI>) {
+      expect(ui.bridge.install).not.toHaveBeenCalled();
+      for (const surface of [banner(), status()]) {
+        expect(surface.textContent).toContain("Restarting once nothing is running (now: 1 running task)");
+        expect([...surface.querySelectorAll("button")].map(b => b.textContent)).toEqual(["Restart now", "Cancel"]);
+      }
+    }
+
+    it.each<[string, ApplyAnswer]>([
+      ["installed", applied],
+      ["failed", { ok: false, body: { ok: false, error: "gate failed" } }],
+      ["threw", new Error("offline")],
+    ])("holds the restart once the code update %s, until that work ends", async (_how, answer) => {
+      const { ui, done, finishApply, nowRunning } = await clickRestart();
+      expect(calls(ui, "/api/updates/apply")).toBe(1);
+      nowRunning(1);
+      finishApply(answer);
+      await flush();
+      expectWaiting(ui);
+      await flush(5000);
+      expectWaiting(ui);
+      nowRunning(0);
+      await flush(5000);
+      await done;
+      expect(ui.bridge.install).toHaveBeenCalledTimes(1);
+      expect(calls(ui, "/api/updates/apply")).toBe(1);
+    });
+
+    it("restarts on Restart now", async () => {
+      const { ui, done, finishApply, nowRunning } = await clickRestart();
+      nowRunning(1);
+      finishApply(applied);
+      await flush();
+      expectWaiting(ui);
+      ui.laxRestartNow();
+      await done;
+      expect(ui.bridge.install).toHaveBeenCalledTimes(1);
+      expect(banner().textContent).toContain("Restarting…");
+      expect(banner().textContent).not.toContain("Cancel");
+    });
+
+    it("does not restart on Cancel, and Restart to Update can be clicked again", async () => {
+      const { ui, done, finishApply, nowRunning } = await clickRestart();
+      nowRunning(1);
+      finishApply(applied);
+      await flush();
+      expectWaiting(ui);
+      ui.laxCancelRestartWait();
+      await done;
+      expect(ui.bridge.install).not.toHaveBeenCalled();
+      for (const surface of [banner(), status()]) {
+        const button = surface.querySelector("button")!;
+        expect(button.textContent).toBe("Restart to Update");
+        expect(button.disabled).toBe(false);
+      }
+      nowRunning(0);
+      await ui.nativeUpdaterInstall();
+      expect(ui.bridge.install).toHaveBeenCalledTimes(1);
+      expect(calls(ui, "/api/updates/apply")).toBe(1);
+    });
+
+    it("asks again after a first wait already ended", async () => {
+      const { ui, done, finishApply, nowRunning } = await clickRestart({ tasks: 1, commands: 0 });
+      expectWaiting(ui);
+      expect(calls(ui, "/api/updates/apply")).toBe(0);
+      nowRunning(0);
+      await flush(5000);
+      expect(calls(ui, "/api/updates/apply")).toBe(1);
+      expect(banner().textContent).not.toContain("Restart now");
+      nowRunning(1);
+      finishApply(applied);
+      await flush();
+      expectWaiting(ui);
+      nowRunning(0);
+      await flush(5000);
+      await done;
+      expect(ui.bridge.install).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["nativeUpdaterInstall", "laxRelaunchToFinish"] as const)(
+      "does not ask again after Restart now at the first prompt (%s)", async (click) => {
+        const { ui, done, finishApply } = await clickRestart({ tasks: 1, commands: 0 }, { click });
+        expectWaiting(ui);
+        ui.laxRestartNow();
+        await flush();
+        expect(calls(ui, "/api/updates/apply")).toBe(1);
+        expect(ui.bridge.install).not.toHaveBeenCalled();
+        finishApply(applied);
+        await flush();
+        expect(ui.bridge.install).toHaveBeenCalledTimes(1);
+        expect(banner().textContent).not.toContain("Restart now");
+        await done;
+      });
+
+    it("asks once the code update is in when Quit & Relaunch found nothing running", async () => {
+      const { ui, done, finishApply, nowRunning } = await clickRestart(undefined, { click: "laxRelaunchToFinish" });
+      nowRunning(1);
+      finishApply(applied);
+      await flush();
+      expectWaiting(ui);
+      ui.laxRestartNow();
+      await done;
+      expect(ui.bridge.install).toHaveBeenCalledTimes(1);
+    });
+
+    describe("with the progress bar drawn", () => {
+      const dismiss = (ui: ReturnType<typeof loadUI>) => ui.dismissUpdate();
+
+      it.each([
+        ["not dismissed", undefined, false],
+        ["dismissed before the click", dismiss, false],
+        ["dismissed during the install", undefined, true],
+      ])("Cancel leaves no progress text behind: banner %s", async (_how, beforeClick, dismissDuring) => {
+        const { ui, done, finishApply, nowRunning } = await clickRestart(undefined, { progressBar: true, beforeClick });
+        await flush(300);
+        expect(status().textContent).toContain("Installing50%");
+        if (dismissDuring) ui.dismissUpdate();
+        nowRunning(1);
+        finishApply(applied);
+        await flush();
+        expectWaiting(ui);
+        ui.laxCancelRestartWait();
+        await done;
+        await flush(2000);
+        const shown = beforeClick || dismissDuring ? [status()] : [banner(), status()];
+        for (const surface of shown) {
+          expect(surface.textContent).not.toContain("Installing");
+          expect(surface.querySelector("button")!.textContent).toBe("Restart to Update");
+          expect(surface.querySelector("button")!.disabled).toBe(false);
+        }
+        expect(banner().style.display).toBe(shown.length === 1 ? "none" : "");
+        expect(banner().className).toBe(shown.length === 1 ? "" : "visible");
+        nowRunning(0);
+        await ui.nativeUpdaterInstall();
+        expect(ui.bridge.install).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it("restarts without asking when nothing started, however often it is clicked", async () => {
+      const { ui, done, finishApply } = await clickRestart();
+      expect(banner().querySelector("button")!.disabled).toBe(true);
+      await ui.nativeUpdaterInstall();
+      finishApply(applied);
+      await done;
+      expect(ui.bridge.install).toHaveBeenCalledTimes(1);
+      expect(calls(ui, "/api/updates/apply")).toBe(1);
+      expect(banner().textContent).not.toContain("Restart now");
     });
   });
 

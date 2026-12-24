@@ -13,18 +13,18 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2668 non-test source files · 16 oversized · 349 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2671 non-test source files · 15 oversized · 350 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 247 | 37 | XL |  |
+| `src/ops/` | 248 | 37 | XL |  |
 | `src/security/` | 209 | 72 | XL | 2 |
 | `src/tools/` | 205 | 312 | XL | 3 |
 | `src/session/` | 179 | 22 | L |  |
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
-| `src/canonical-loop/` | 113 | 344 | XL | 1 |
+| `src/canonical-loop/` | 113 | 347 | XL |  |
 | `src/workspace/` | 112 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 101 | 32 | L |  |
@@ -277,7 +277,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 
 - `src/broker-transport/vendor/personal-agents.ts`
 - `src/browser/secret-fill.ts#withBrowserLock:callback`
-- `src/canonical-loop/worker.ts#drive`
 - `src/mcp-client/manifest.ts#assessMcpManifest`
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
 - `src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes`
@@ -410,6 +409,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/agent-runner/run.ts#runAgentViaCanonical` — 90+ own code lines (cap 100)
 - `src/canonical-loop/checkpoint.ts#commitOwnedTurn` — 90+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/decide-outcome.ts#decideTurnOutcome` — 90+ own code lines (cap 100)
+- `src/canonical-loop/worker.ts#drive` — 90+ own code lines (cap 100)
 - `src/classifiers/classify-with-llm.ts#classifyWithLLM` — 90+ own code lines (cap 100)
 - `src/codex-client/index.ts#streamCodexResponse` — 90+ own code lines (cap 100)
 - `src/codex-client/stream-parse.ts#processCodexEvent` — 90+ own code lines (cap 100)

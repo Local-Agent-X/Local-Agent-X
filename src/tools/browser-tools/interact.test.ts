@@ -81,3 +81,62 @@ describe("BR-2 · interact handlers propagate InteractionResult.ok → isError",
     expect(r.isError).toBe(true);
   });
 });
+
+describe("handleFill — what the backend is told to type", () => {
+  function recordingManager() {
+    const refFills: Array<[ref: number, text: string]> = [];
+    const selectorFills: Array<[selector: string, text: string]> = [];
+    const manager = fakeManager({
+      fillByRef: async (ref: number, text: string) => { refFills.push([ref, text]); return pass(`[${ref}] fill via id`); },
+      fill: async (selector: string, text: string) => { selectorFills.push([selector, text]); return `Filled ${selector}`; },
+    });
+    return { manager, refFills, selectorFills };
+  }
+
+  it.each([
+    ["a plain value", "Ada Lovelace", "Ada Lovelace"],
+    ["leading and trailing spaces", "  padded value ", "  padded value "],
+    ["an empty string, which clears the field", "", ""],
+    ["a number, as its text", 1250, "1250"],
+    ["zero, as its text", 0, "0"],
+  ])("by ref: types %s", async (_what, value, typed) => {
+    const { manager, refFills, selectorFills } = recordingManager();
+    const r = await handleFill(manager, { ref: 5, value });
+    expect(r.isError).toBeFalsy();
+    expect(refFills).toEqual([[5, typed]]);
+    expect(selectorFills).toEqual([]);
+  });
+
+  it("by selector: types the exact value into that selector", async () => {
+    const { manager, refFills, selectorFills } = recordingManager();
+    const r = await handleFill(manager, { selector: "#email", value: " Hi@Example.com " });
+    expect(r.isError).toBeFalsy();
+    expect(selectorFills).toEqual([["#email", " Hi@Example.com "]]);
+    expect(refFills).toEqual([]);
+  });
+
+  it("passes a numeric-string ref to the backend as a number", async () => {
+    const { manager, refFills } = recordingManager();
+    await handleFill(manager, { ref: "42", value: "cats" });
+    expect(refFills).toEqual([[42, "cats"]]);
+  });
+
+  it.each([
+    ["a non-numeric ref", { ref: "email", value: "cats" }, "'ref' must be a number"],
+    ["neither ref nor selector", { value: "cats" }, "Provide 'ref'"],
+  ])("refuses %s and types nothing", async (_what, args, message) => {
+    const { manager, refFills, selectorFills } = recordingManager();
+    const r = await handleFill(manager, args);
+    expect(r.isError).toBe(true);
+    expect(r.content).toContain(message);
+    expect(refFills).toEqual([]);
+    expect(selectorFills).toEqual([]);
+  });
+
+  it("uses the ref when both ref and selector are given", async () => {
+    const { manager, refFills, selectorFills } = recordingManager();
+    await handleFill(manager, { ref: 5, selector: "#email", value: "cats" });
+    expect(refFills).toEqual([[5, "cats"]]);
+    expect(selectorFills).toEqual([]);
+  });
+});

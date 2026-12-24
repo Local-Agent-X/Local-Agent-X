@@ -39,8 +39,20 @@ function makeObs(currentRefs: DurableRef[]): BrowserObservation {
 
 type Overrides = Partial<Pick<BrowserBackend, "fillByRef" | "clickByRef" | "clickByText">>;
 
-function fakeManager(refs: DurableRef[], over: Overrides = {}): { manager: BrowserBackend; clickTextCalls: string[] } {
+interface Fake {
+  manager: BrowserBackend;
+  clickTextCalls: string[];
+  /** Every fillByRef(id, text) the backend received, in order. */
+  fillCalls: Array<[id: number, text: string]>;
+}
+
+function fakeManager(refs: DurableRef[], over: Overrides = {}): Fake {
   const clickTextCalls: string[] = [];
+  const fillCalls: Fake["fillCalls"] = [];
+  const fillByRef = async (id: number, text: string): Promise<InteractionResult> => {
+    fillCalls.push([id, text]);
+    return over.fillByRef ? over.fillByRef(id, text) : pass(`[${id}] fill via role/name`);
+  };
   const clickByText = async (text: string): Promise<InteractionResult> => {
     clickTextCalls.push(text);
     return over.clickByText ? over.clickByText(text) : fail(`no clickable element matching text "${text}"`);
@@ -50,11 +62,11 @@ function fakeManager(refs: DurableRef[], over: Overrides = {}): { manager: Brows
     // A repeat snapshot() is a diff — greping it for a stable ref finds nothing.
     snapshot: async () => DIFF_SNAPSHOT,
     observe: async () => makeObs(refs),
-    fillByRef: over.fillByRef ?? (async (id: number) => pass(`[${id}] fill via role/name`)),
+    fillByRef,
     clickByRef: over.clickByRef ?? (async (id: number) => pass(`[${id}] click via role/name`)),
     clickByText,
   } as unknown as BrowserBackend;
-  return { manager, clickTextCalls };
+  return { manager, clickTextCalls, fillCalls };
 }
 
 describe("handleAct — resolves against observe().currentRefs, not snapshot()'s diff", () => {
@@ -78,6 +90,53 @@ describe("handleAct — resolves against observe().currentRefs, not snapshot()'s
     const r = await handleAct(manager, { text: "fill email with a@b.co" });
     expect(r.isError).toBeFalsy();
     expect(r.content).toContain("Filled ref [3]");
+  });
+});
+
+describe("handleAct — what the backend is told to type", () => {
+  const email = ref(42, "textbox", "Email address", { type: "email" });
+  const password = ref(43, "textbox", "Password", { type: "password" });
+
+  it("types the value after 'with' into the matched ref", async () => {
+    const { manager, fillCalls } = fakeManager([email]);
+    await handleAct(manager, { text: "fill email with hi@example.com" });
+    expect(fillCalls).toEqual([[42, "hi@example.com"]]);
+  });
+
+  it("keeps the spaces and capitals of a multi-word value", async () => {
+    const { manager, fillCalls } = fakeManager([ref(8, "textbox", "Full name")]);
+    await handleAct(manager, { text: "fill name with Ada Lovelace" });
+    expect(fillCalls).toEqual([[8, "Ada Lovelace"]]);
+  });
+
+  it("types args.value when the instruction has no 'with'", async () => {
+    const { manager, fillCalls } = fakeManager([email]);
+    await handleAct(manager, { text: "fill the email", value: "Hi@Example.com" });
+    expect(fillCalls).toEqual([[42, "Hi@Example.com"]]);
+  });
+
+  it.each([
+    ["email then password", [email, password]],
+    ["password then email", [password, email]],
+  ])("fills the named input and not its neighbour (%s on the page)", async (_order, refs) => {
+    const { manager, fillCalls } = fakeManager(refs);
+    await handleAct(manager, { text: "fill email with hi@example.com" });
+    await handleAct(manager, { text: "fill password with Hunter2" });
+    expect(fillCalls).toEqual([[42, "hi@example.com"], [43, "Hunter2"]]);
+  });
+
+  it("types a quoted value without its surrounding quotes", async () => {
+    const { manager, fillCalls } = fakeManager([ref(6, "searchbox", "Search")]);
+    await handleAct(manager, { text: "fill search with 'red shoes'" });
+    expect(fillCalls).toEqual([[6, "red shoes"]]);
+  });
+
+  it("types nothing when no input matches", async () => {
+    const { manager, fillCalls } = fakeManager([email, ref(7, "button", "Phone support")]);
+    const r = await handleAct(manager, { text: "fill phone with 555-0100" });
+    expect(r.isError).toBe(true);
+    expect(r.content).toContain("Could not find input");
+    expect(fillCalls).toEqual([]);
   });
 });
 

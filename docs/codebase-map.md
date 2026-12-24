@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2649 non-test source files · 43 oversized · 322 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2649 non-test source files · 42 oversized · 323 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -32,7 +32,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/data-lineage/` | 72 | 13 | L |  |
 | `src/agency/` | 68 | 61 | XL |  |
 | `src/chat-ws/` | 67 | 25 | L |  |
-| `src/browser/` | 63 | 109 | XL | 4 |
+| `src/browser/` | 63 | 109 | XL | 3 |
 | `src/local-runtimes/` | 56 | 36 | XL |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
 | `src/agent-store/` | 47 | 9 | M |  |
@@ -276,7 +276,6 @@ Over a code-size cap, held at their recorded size in `.code-size-ratchet` (they 
 Burn-down targets: find the job that grew and move it to a module named after it.
 
 - `src/broker-transport/vendor/personal-agents.ts`
-- `src/browser/in-app-resolve-scripts.ts#resolutionScript`
 - `src/browser/layout-report.ts#buildLayoutReportScript`
 - `src/browser/observation.ts#ObservationRegistry.observeInner`
 - `src/browser/secret-fill.ts#withBrowserLock:callback`
@@ -428,6 +427,7 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/orchestrator/manager.ts#startOrchestration` — 90+ own code lines (cap 100)
 - `src/autopilot/start.ts#startAutopilot` — 90+ own code lines (cap 100)
 - `src/broker-transport/vendor/chat.ts#parseEvent` — 90+ own code lines (cap 100)
+- `src/browser/in-app-resolve-scripts.ts#resolutionScript` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic-transport.ts#stream` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic.ts#AnthropicAdapter.runTurn` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic/stream-consume.ts#streamConsume` — 90+ own code lines (cap 100)

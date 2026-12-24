@@ -16,6 +16,5 @@ ToolCall src x2
 ToolCallContext src x2
 typeText src x2
 UpcomingEvent src x2
-UsageRecord src x2
 ValidationResult src x3
 VerifyResult src x3

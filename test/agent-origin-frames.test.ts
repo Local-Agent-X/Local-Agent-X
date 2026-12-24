@@ -369,9 +369,15 @@ function loadIdeShell(previewSrc = `${DEMO}/apps/demo/index.html`) {
 	const input = document.createElement("textarea");
 	const composer = document.createElement("textarea");
 	const messages = document.createElement("div");
+	// On the page and showing: the picker works only for a preview on screen.
+	const shown = (contentWindow: unknown, src: string) => {
+		const frame = Object.assign(document.createElement("div"), { contentWindow, src });
+		document.body.appendChild(frame);
+		return frame;
+	};
 	const frames: Record<string, unknown> = {
-		"ide-preview-frame": { contentWindow: previewWindow, src: previewSrc },
-		"preview-tab-frame": { contentWindow: tabWindow, src: `${DEMO}/apps/demo/index.html` },
+		"ide-preview-frame": shown(previewWindow, previewSrc),
+		"preview-tab-frame": shown(tabWindow, `${DEMO}/apps/demo/index.html`),
 		"ide-chat-input": input,
 		"msg-input": composer,
 		"ide-chat-messages": messages,
@@ -408,13 +414,15 @@ describe("the shell takes IDE messages only from the preview frame at its app's 
 	});
 
 	it("a pick from the preview at its app's origin fills the chat input", () => {
-		const { previewWindow, input, deliver } = loadIdeShell();
+		const { api, previewWindow, input, deliver } = loadIdeShell();
+		api.ideTogglePicker();
 		deliver(pick, DEMO, previewWindow);
 		expect(input.value).toContain("`#buy`");
 	});
 
 	it("a pick from the wrong origin or the wrong window is ignored", () => {
-		const { previewWindow, input, deliver } = loadIdeShell();
+		const { api, previewWindow, input, deliver } = loadIdeShell();
+		api.ideTogglePicker();
 		deliver(pick, UI, previewWindow);
 		deliver(pick, "null", previewWindow);
 		deliver(pick, AGENT, previewWindow); // the shared agent origin serves no app

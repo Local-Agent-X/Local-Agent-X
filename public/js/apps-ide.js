@@ -74,6 +74,8 @@ function ideRestartBackend() {
 }
 
 function enterIdeView(appId, appName, appUrl, buildPrompt) {
+  // Select was turned on for the app shown until now, not for this one.
+  pickerOff('ide');
   _ideAppId = appId;
   refreshIdeBackendButton(appId);
   // Stable session ID per app so chat persists across leave/return. Used
@@ -148,6 +150,7 @@ function enterIdeView(appId, appName, appUrl, buildPrompt) {
 }
 
 function exitIdeView() {
+  pickerOff('ide');
   if (_ideWsHandler && typeof chatWs !== 'undefined' && chatWs) {
     chatWs.removeEventListener('message', _ideWsHandler);
   }

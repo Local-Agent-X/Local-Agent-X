@@ -49,6 +49,16 @@ function debounceGlobalSearch(query) {
   _gsTimer = setTimeout(() => runGlobalSearch(query), 300);
 }
 
+// Marks each case-insensitive occurrence of `query` in `text`, as HTML. Matching
+// runs on the raw text, before escaping, so "amp" never lands inside "&amp;".
+function highlightLiteral(text, query) {
+  const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // The capture group makes split() keep the matches, at the odd positions.
+  return text.split(new RegExp(`(${literal})`, 'gi'))
+    .map((part, i) => i % 2 ? `<mark>${esc(part)}</mark>` : esc(part))
+    .join('');
+}
+
 async function runGlobalSearch(query) {
   const resultsEl = document.getElementById('global-search-results');
   if (!resultsEl) return;
@@ -68,7 +78,7 @@ async function runGlobalSearch(query) {
 
     resultsEl.innerHTML = data.results.map(r => {
       const matchHtml = r.matches.map(m => {
-        const highlighted = esc(m.snippet).replace(new RegExp(esc(query), 'gi'), match => `<mark>${match}</mark>`);
+        const highlighted = highlightLiteral(m.snippet, query);
         return `<div class="gs-result-match"><span style="color:var(--muted);font-size:.6rem">${m.role}:</span> ${highlighted}</div>`;
       }).join('');
       return `<div class="gs-result" onclick="closeGlobalSearch();selectChat('${esc(r.sessionId)}')">

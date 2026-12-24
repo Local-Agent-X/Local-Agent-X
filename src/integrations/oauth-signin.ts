@@ -120,10 +120,12 @@ function lacksOwnScope(config: IntegrationConfig, auth: OAuth, answered: unknown
     .some((key) => !granted.has(key) && !granted.has(key.replace(/\.read$/, ".readwrite")));
 }
 
-/** The options whose scopes the service granted. */
-function grantedOptions(auth: OAuth, answered: unknown, asked: string[]): string[] {
+/** The options the user picked for this sign-in whose scopes the service
+ *  granted. Google and Facebook also list what an earlier sign-in was granted:
+ *  access not picked this time stays off. */
+function grantedOptions(auth: OAuth, picked: readonly string[], answered: unknown, asked: string[]): string[] {
   const granted = grantedScopes(answered, asked);
-  return (auth.options ?? []).filter((o) => o.scopes.every((s) => granted.has(scopeKey(s)))).map((o) => o.id);
+  return (auth.options ?? []).filter((o) => picked.includes(o.id) && o.scopes.every((s) => granted.has(scopeKey(s)))).map((o) => o.id);
 }
 
 /** A failed sign-in in words for the user. A declined consent comes back as
@@ -155,6 +157,8 @@ interface Trade {
   /** The PKCE verifier, or null for a service that takes none. */
   verifier: string | null;
   scopes: string[];
+  /** The optional access the user picked for this sign-in. */
+  optionIds: readonly string[];
   vault: AppTokenVault;
   record: SignInRecord;
 }
@@ -170,10 +174,12 @@ async function tradeCode(trade: Trade, code: string, redirectUri: string): Promi
   }, { approved: app.approved, ...(app.basic ? { basic: app.basic } : {}), ...(auth.tokenMethod ? { method: auth.tokenMethod } : {}) });
   if (!got.ok) throw new Error(`${config.name} refused the sign-in (${got.said || got.error || `HTTP ${got.status}`}).`);
   let account: string | undefined;
+  let granted: unknown = got.answer.scope;
   if (auth.lasting) {
     const kept = await keepMetaSignIn(config, auth, client, got.accessToken);
     vault.set(auth.refreshToken, kept.lasting, config.name);
     keepAppToken(auth.accessToken, kept.accessToken, kept.freshForMs, config.name, vault);
+    if (kept.granted) granted = kept.granted.join(" ");
     account = kept.account ?? await accountFromApi(config, auth, kept.accessToken);
   } else {
     if (lacksOwnScope(config, auth, got.answer.scope)) {
@@ -187,7 +193,7 @@ async function tradeCode(trade: Trade, code: string, redirectUri: string): Promi
     keepAppToken(auth.accessToken, got.accessToken, lifetimeMs(got.answer), config.name, vault);
     account = emailOf(got.answer.id_token) ?? await accountFromApi(config, auth, got.accessToken);
   }
-  trade.record.setOAuthGrant(config.id, account, grantedOptions(auth, got.answer.scope, trade.scopes));
+  trade.record.setOAuthGrant(config.id, account, grantedOptions(auth, trade.optionIds, granted, trade.scopes));
   trade.record.markInstalled(config.id, true);
   return { account };
 }
@@ -226,7 +232,7 @@ export async function startSignIn(
 
   active.get(config.id)?.callback.close();
   const pkce = auth.pkce === false ? null : generatePkce();
-  const trade: Trade = { config, auth, client, verifier: pkce?.verifier ?? null, scopes, vault, record };
+  const trade: Trade = { config, auth, client, verifier: pkce?.verifier ?? null, scopes, optionIds, vault, record };
   const nonce = randomBytes(16).toString("hex");
   const redirect: NonNullable<OAuth["redirect"]> = auth.relay ? { path: RELAY_CALLBACK_PATH } : auth.redirect ?? {};
   // What the service was told to redirect to: the exchange must name it again.

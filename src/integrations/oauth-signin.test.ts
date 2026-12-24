@@ -94,6 +94,17 @@ describe("signing in to Google", () => {
     expect(rec.markInstalled).toHaveBeenCalledWith("google-workspace", true);
   });
 
+  it("doesn't record access Google still lists from an earlier sign-in when this one didn't pick it", async () => {
+    const rec = record();
+    // The answer lists calendar.events: earlier grants come back too (include_granted_scopes).
+    const started = await startSignIn(config, [], port(), rec);
+    if (!("authUrl" in started)) throw new Error(started.error);
+    const url = new URL(started.authUrl);
+    await fetch(`${url.searchParams.get("redirect_uri")}?code=c&state=${url.searchParams.get("state")}`);
+    expect((await finished("google-workspace")).status).toBe("done");
+    expect(rec.setOAuthGrant).toHaveBeenCalledWith("google-workspace", "peter@example.com", []);
+  });
+
   it("refuses a redirect whose state is not this sign-in's, and trades nothing", async () => {
     const started = await startSignIn(config, [], port(), record());
     if (!("authUrl" in started)) throw new Error(started.error);

@@ -54,6 +54,9 @@ export const facebookIntegration: IntegrationDeclaration = {
     options: [
       { id: "comments", label: "Read and reply to comments on the Page", scopes: ["pages_read_user_content", "pages_manage_engagement"] },
     ],
+    // Without it, Facebook's dialog never asks again for access the user once
+    // declined (Meta's manual login flow, "Re-asking for Declined Permissions").
+    authorizeParams: { auth_type: "rerequest" },
     relay: {},
     pkce: false,
     tokenMethod: "GET",

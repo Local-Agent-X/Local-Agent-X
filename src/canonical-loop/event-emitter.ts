@@ -16,7 +16,7 @@
  */
 import { appendCanonicalEvent, appendCanonicalEventStrict } from "./store.js";
 import { getBus, eventsChannel, streamChannel } from "./bus.js";
-import { recordCanonicalEvent, recordStreamChunk } from "./soak-metrics.js";
+import { recordSoakEvent, recordStreamChunk } from "./soak-metrics.js";
 import { recordCanonicalEvent as bridgeRecord } from "./session-bridge-observer.js";
 import { recordCostEvent } from "./cost-recording.js";
 import { recordAppTokenEvent } from "./app-token-meter.js";
@@ -64,7 +64,7 @@ export function projectCanonicalEvent(
   sessionId?: string,
 ): void {
   getBus().publish(eventsChannel(event.opId), event);
-  recordCanonicalEvent(event);
+  recordSoakEvent(event);
   recordTrashScopeEvent(event, sessionId); // must run BEFORE bridgeRecord: its terminal branch releases the op↔session binding
   recordVerificationTrigger(event, sessionId); // same ordering constraint: needs the live op↔session binding
   if (nonBrowserOnly) {

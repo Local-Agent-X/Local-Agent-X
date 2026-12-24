@@ -42,7 +42,7 @@ export interface CaptureResult {
 }
 
 /** List available video devices (Windows) */
-export function listDevices(): string[] {
+export function listVideoDevices(): string[] {
   assertWindows();
   try {
     const output = execSync(
@@ -100,7 +100,7 @@ export function captureFrame(options: CaptureOptions = {}): CaptureResult {
   // Find device
   let device = options.device;
   if (!device) {
-    const devices = listDevices();
+    const devices = listVideoDevices();
     if (devices.length === 0) throw new Error("No video devices found");
     device = devices[0];
   }

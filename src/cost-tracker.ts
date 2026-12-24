@@ -88,7 +88,7 @@ export function hasExactPricing(model: string): boolean {
 
 // ── Usage Record ──
 
-export interface UsageRecord {
+export interface ModelUsageRecord {
   sessionId: string;
   model: string;
   provider: string;
@@ -131,14 +131,14 @@ export interface UsageSummary {
 const usageFile = (): string => join(getLaxDir(), "usage-log.json");
 const MAX_RECORDS = 10000;
 
-function loadRecords(): UsageRecord[] {
+function loadRecords(): ModelUsageRecord[] {
   try {
     if (existsSync(usageFile())) return JSON.parse(readFileSync(usageFile(), "utf-8"));
   } catch {}
   return [];
 }
 
-function saveRecords(records: UsageRecord[]): void {
+function saveRecords(records: ModelUsageRecord[]): void {
   // Keep only last MAX_RECORDS
   const trimmed = records.length > MAX_RECORDS ? records.slice(-MAX_RECORDS) : records;
   writeFileSync(usageFile(), JSON.stringify(trimmed), "utf-8");
@@ -155,14 +155,14 @@ export function trackUsage(
   agentId?: string,
   authSource?: CredentialSource,
   cache?: { readTokens?: number; writeTokens?: number },
-  purpose?: UsageRecord["purpose"],
-): UsageRecord {
+  purpose?: ModelUsageRecord["purpose"],
+): ModelUsageRecord {
   const { pricing, source } = resolvePricing(model);
   const cacheReadTokens = cache?.readTokens ?? 0;
   const cacheWriteTokens = cache?.writeTokens ?? 0;
   const costUsd = usageCostUsd(model, inputTokens, outputTokens, cache);
 
-  const record: UsageRecord = {
+  const record: ModelUsageRecord = {
     sessionId, model, provider, inputTokens, outputTokens,
     ...(cacheReadTokens > 0 ? { cacheReadTokens } : {}),
     ...(cacheWriteTokens > 0 ? { cacheWriteTokens } : {}),
@@ -319,7 +319,7 @@ export function getSessionBillableCost(sessionId: string): { costUsd: number; sh
   return sumBillable(loadRecords().filter(r => r.sessionId === sessionId));
 }
 
-function sumBillable(records: UsageRecord[]): { costUsd: number; shadowUsd: number } {
+function sumBillable(records: ModelUsageRecord[]): { costUsd: number; shadowUsd: number } {
   let billable = 0;
   let shadow = 0;
   for (const r of records) {

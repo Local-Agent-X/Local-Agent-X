@@ -56,7 +56,7 @@ export function timeout(content: string, metadata?: Record<string, unknown>): To
  * content (e.g. "started; poll process_status with session_id=x") so a
  * model that ignores `status` still has a usable instruction.
  */
-export function running(sessionId: string, hint: string, metadata?: Record<string, unknown>): ToolResult {
+export function asyncSessionStarted(sessionId: string, hint: string, metadata?: Record<string, unknown>): ToolResult {
   return { content: hint, status: "running", session_id: sessionId, metadata };
 }
 

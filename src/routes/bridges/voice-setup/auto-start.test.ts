@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { autoStartOrder, autoStartVoiceSidecars, type AutoStartDeps } from "./auto-start.js";
-import { IS_WIN, TIERS } from "./tiers.js";
+import { IS_WIN } from "../../../voice/paths.js";
+import { TIERS } from "./tiers.js";
 
 describe("autoStartOrder", () => {
   it("starts nothing the user did not switch on", () => {

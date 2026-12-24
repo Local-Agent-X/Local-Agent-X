@@ -14,7 +14,7 @@
  * so this module never imports that one.
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
-import { pressKeys, typeText } from "./input-driver.js";
+import { pressKeys, typeOnDesktop } from "./input-driver.js";
 import { bringWindowForward, openWindows, type DesktopWindow } from "./desktop-windows.js";
 import { browserTabs, tabLines, tabNamed, type WindowTabs } from "./computer-tabs.js";
 import { selectTab } from "./ui-automation.js";
@@ -209,7 +209,7 @@ export const openAppTool: ToolDefinition = {
     }
     await pressKeys(keys, signal);
     await sleep(LAUNCHER_OPEN_MS, signal);
-    await typeText(name, signal);
+    await typeOnDesktop(name, signal);
     await sleep(LAUNCHER_RESULTS_MS, signal);
     await pressKeys(["enter"], signal);
     if (!before) { await sleep(1500, signal); return { content: `Searched for ${JSON.stringify(name)} and pressed Enter.` }; }

@@ -6,7 +6,7 @@ import { workspaceRoot } from "../config.js";
 import { pdfTools } from "./pdf-tools.js";
 import { documentTools } from "./document-tools.js";
 import { previewTools } from "./preview-tools.js";
-import { extractStructure } from "./shared/office-preview.js";
+import { extractDocumentStructure as extractStructure } from "./shared/office-preview.js";
 import { wrapExternalContent } from "../sanitize.js";
 import type { ToolDefinition } from "../types.js";
 

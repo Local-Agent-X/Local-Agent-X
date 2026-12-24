@@ -52,7 +52,7 @@ import type { TransportMessage } from "./anthropic.js";
 import { sanitizeAssistantTextForRebuild } from "../../anthropic-client/parse.js";
 import { createLogger } from "../../logger.js";
 import { toolResultPayload } from "../turn-loop/content-extract.js";
-import { extractText } from "./openai-compat/helpers.js";
+import { extractTextField } from "./openai-compat/helpers.js";
 
 const sanitizerLogger = createLogger("canonical-loop.rebuild-sanitizer");
 
@@ -90,11 +90,11 @@ export function canonicalToTransport(
     if (cacheFrontierMessageId !== undefined && m.messageId === cacheFrontierMessageId) frontierAt = out.length;
     const c = m.content as Record<string, unknown> | string | null | undefined;
     if (m.role === "system") {
-      out.push({ role: "system", content: extractText(c) });
+      out.push({ role: "system", content: extractTextField(c) });
       continue;
     }
     if (m.role === "user") {
-      const text = extractText(c);
+      const text = extractTextField(c);
       const images = extractUserImages(c);
       out.push({
         role: "user",
@@ -147,7 +147,7 @@ export function canonicalToTransport(
       continue;
     }
     if (m.role === "control") {
-      const text = extractText(c);
+      const text = extractTextField(c);
       if (text) out.push({ role: "user", content: `[CONTROL] ${text}` });
       continue;
     }
@@ -187,7 +187,7 @@ function assistantRow(c: unknown, validToolNames: ReadonlySet<string> | undefine
   // that leaked into content text on a prior turn and replace with a
   // corrective marker — breaks the feedback loop where claude sees its
   // own bad output and learns to repeat the pattern.
-  const text = replayed !== undefined && typeof obj.textWithoutUpdates === "string" ? obj.textWithoutUpdates : extractText(c);
+  const text = replayed !== undefined && typeof obj.textWithoutUpdates === "string" ? obj.textWithoutUpdates : extractTextField(c);
   const { cleaned, leaks } = sanitizeAssistantTextForRebuild(text, validToolNames);
   if (leaks.length > 0) {
     sanitizerLogger.info(

@@ -215,7 +215,7 @@ export function parseStepPlannerResponse(raw: string): StepActionPlan | null {
 }
 
 let injectedLlmCall: LlmCall | null = null;
-export function _setLlmCallForTests(fn: LlmCall | null): void { injectedLlmCall = fn; }
+export function _setStepPlannerLlmCallForTests(fn: LlmCall | null): void { injectedLlmCall = fn; }
 
 export async function chooseStepAction(input: ChooseStepActionInput): Promise<StepActionPlan> {
   const prompt = buildStepPlannerPrompt(input);

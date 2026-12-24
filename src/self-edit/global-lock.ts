@@ -12,7 +12,7 @@ export interface LockResult {
   nonce?: string;
 }
 
-export interface AcquireOptions {
+export interface SelfEditLockOptions {
   task?: string;
 }
 
@@ -35,7 +35,7 @@ export function formatGlobalLockBusy(holder: LockHolder | undefined, incomingTas
   );
 }
 
-export async function acquireGlobalSelfEditLock(opts: AcquireOptions = {}): Promise<LockResult> {
+export async function acquireGlobalSelfEditLock(opts: SelfEditLockOptions = {}): Promise<LockResult> {
   const lock = await acquireSharedMutationLock(getLaxDir(), { ...opts, task: opts.task || "self_edit" });
   if (lock.acquired && lock.nonce) heldLocks.set(lock.nonce, lock);
   return { acquired: lock.acquired, holder: lock.holder, nonce: lock.nonce };

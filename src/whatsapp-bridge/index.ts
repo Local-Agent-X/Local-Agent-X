@@ -20,7 +20,7 @@ import { mkdirSync, existsSync, rmSync } from "node:fs";
 import QRCode from "qrcode";
 
 import { createLogger } from "../logger.js";
-import type { ConnectionState, WhatsAppBridgeConfig, BridgeReply } from "./types.js";
+import type { WhatsAppConnectionState, WhatsAppBridgeConfig, BridgeReply } from "./types.js";
 import { splitMessage, toJid } from "./text-utils.js";
 import { loadAllowedNumbers, saveAllowedNumbers, sanitizeNumbers } from "./allowed-numbers.js";
 import { dispatchReplyToJid } from "./voice-reply.js";
@@ -43,7 +43,7 @@ export class WhatsAppBridge {
   private authDir: string;
   onMessage: WhatsAppBridgeConfig["onMessage"];
   sock: any = null;
-  state: ConnectionState = "disconnected";
+  state: WhatsAppConnectionState = "disconnected";
   private qrCode: string | null = null;
   private qrDataUrl: string | null = null;
   processingLock = new Set<string>();
@@ -79,7 +79,7 @@ export class WhatsAppBridge {
   }
 
   /** Start WhatsApp connection — generates QR code if not already paired */
-  async connect(): Promise<{ state: ConnectionState; qr?: string; qrDataUrl?: string; phone?: string }> {
+  async connect(): Promise<{ state: WhatsAppConnectionState; qr?: string; qrDataUrl?: string; phone?: string }> {
     if (this.state === "connected") {
       return { state: "connected", phone: this.phoneNumber || undefined };
     }
@@ -100,7 +100,7 @@ export class WhatsAppBridge {
 
     // Wait up to 5s for QR or connection
     for (let i = 0; i < 50; i++) {
-      if (this.qrCode || (this.state as ConnectionState) === "connected") break;
+      if (this.qrCode || (this.state as WhatsAppConnectionState) === "connected") break;
       await new Promise(r => setTimeout(r, 100));
     }
 
@@ -228,7 +228,7 @@ export class WhatsAppBridge {
 
   /** Get current status (with rendered QR image as data URL) */
   async getStatus(): Promise<{
-    state: ConnectionState;
+    state: WhatsAppConnectionState;
     phone: string | null;
     qr: string | null;
     qrDataUrl: string | null;

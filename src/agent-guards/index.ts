@@ -40,7 +40,7 @@ export {
   noteVerifyEvidence,
   checkVerifyGate,
   createVerifyGateState,
-  opEditedSourceUnverified,
+  hasUnverifiedSourceEdit,
   recordExternalVerify,
   dropDeletedEdit,
   sourceDoneEvidence,

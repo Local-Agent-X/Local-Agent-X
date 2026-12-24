@@ -5,7 +5,7 @@ import { join } from "node:path";
 import {
   makeInitial,
   settleChunk,
-  statePath,
+  buildRunStatePath as statePath,
   write,
 } from "./state.js";
 import type { ParsedChunk } from "../plan-parser.js";

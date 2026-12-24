@@ -19,7 +19,7 @@ import {
   pressButton,
   releaseButton,
   scroll,
-  typeText,
+  typeOnDesktop,
   pressKeys,
 } from "../tools/input-driver.js";
 import type { ScreenInputEvent } from "./protocol.js";
@@ -194,7 +194,7 @@ export class ScreenInputController {
         await scroll(Math.round(ev.dx), Math.round(ev.dy));
         break;
       case "text":
-        await typeText(ev.text);
+        await typeOnDesktop(ev.text);
         break;
       case "key":
         await pressKeys(ev.keys);

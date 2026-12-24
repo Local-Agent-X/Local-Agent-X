@@ -1,5 +1,5 @@
 import type { UpcomingEvent, FollowUp } from "./types.js";
-import { loadStore, saveStore, parseDate, DAY_MS } from "./persistence.js";
+import { loadStore, saveUpcomingEvents, parseDate, DAY_MS } from "./persistence.js";
 import { randomId } from "../../util/ids.js";
 import { resolveRelativeDate } from "./date-parser.js";
 import { EVENT_PATTERNS, guessImportance } from "./detection.js";
@@ -35,7 +35,7 @@ export class AnticipatoryCare {
       followedUp: false,
     });
 
-    saveStore(store);
+    saveUpcomingEvents(store);
   }
 
   getFollowUps(): FollowUp[] {
@@ -133,7 +133,7 @@ export class AnticipatoryCare {
           );
           if (!isDupe) {
             store.events.push(ev);
-            saveStore(store);
+            saveUpcomingEvents(store);
           }
 
           return ev;
@@ -164,7 +164,7 @@ export class AnticipatoryCare {
           );
           if (!isDupe) {
             store.events.push(ev);
-            saveStore(store);
+            saveUpcomingEvents(store);
           }
 
           return ev;
@@ -180,7 +180,7 @@ export class AnticipatoryCare {
     const event = store.events.find((e) => e.id === eventId);
     if (event) {
       event.followedUp = true;
-      saveStore(store);
+      saveUpcomingEvents(store);
     }
   }
 

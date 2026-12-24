@@ -97,7 +97,7 @@ const chromiumAvailable = await (async () => {
 
 // A step with a quoted phrase checks the page shows it; any other step is the
 // persona opening the app, which the driver already did.
-stepPlanner._setLlmCallForTests(async (prompt: string) => {
+stepPlanner._setStepPlannerLlmCallForTests(async (prompt: string) => {
   const step = prompt.match(/^Step \d+: (.*)$/m)?.[1] ?? "";
   const quoted = step.match(/"([^"]+)"/)?.[1];
   return JSON.stringify(quoted

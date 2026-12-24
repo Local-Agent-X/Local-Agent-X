@@ -38,7 +38,7 @@ export function checkDeepPassNeeded(signals: ModuleSignal[], activatedModules: s
   return { needed: lowConfidence.length > 0, modules: [...new Set(lowConfidence)] };
 }
 
-export function resolveConflicts(signals: ModuleSignal[]): ModuleSignal[] {
+export function dropConflictingSignals(signals: ModuleSignal[]): ModuleSignal[] {
   const conflictPairs: Array<{ a: RegExp; b: RegExp; resolution: "higher-priority" | "safety-first" }> = [
     { a: /enthusias|positive|excited|match.*energy/i, b: /concise|brief|frustrated|solution.oriented/i, resolution: "safety-first" },
     { a: /casual|informal|slang/i, b: /gentle|sensitive|empathetic|careful/i, resolution: "safety-first" },

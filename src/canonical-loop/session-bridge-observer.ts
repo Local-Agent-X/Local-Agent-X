@@ -126,6 +126,151 @@ function workerPresentation(opId: string, op: Op | null | undefined) {
   return { activityOnly: title !== null, task: title ?? getTaskForOp(opId) ?? op?.task ?? "" };
 }
 
+/** The worker an event belongs to, and where what it did is shown. */
+interface SurfacedWorker {
+  core: boolean;
+  emitBrowser: ((sessionId: string, event: ServerEvent) => void) | null;
+  sessionId: string;
+  op: Op | null;
+  activityOnly: boolean;
+  task: string;
+}
+
+/** A worker reached its end: its card, the agent's pending notification, the
+ *  spoken line, the wake and the inbox item, then the release of its session
+ *  binding, in that order. */
+function reportEndedWorker(
+  event: CanonicalEvent,
+  to: "succeeded" | "failed" | "cancelled",
+  { core, emitBrowser, sessionId, op, activityOnly, task }: SurfacedWorker,
+): void {
+  // A `succeeded` op that ended at an iteration checkpoint (dry
+  // checkpoints / spend ceiling) is NOT done. The checkpoint's own
+  // event is the one record of that (checkpoint-stop.ts), and the
+  // PARTIAL line rendered from it is the same one op_wait / op_status
+  // show a parent — one formatter. Here it becomes status `partial`:
+  // the card, the pending notification, the spoken line and the
+  // sidebar all say "unfinished", and no "Open" link is offered for a
+  // half-built artifact. Before this, the chat agent was told the op
+  // "completed" with the worker's last text as the result.
+  const resolved = resolveTerminalOpStatus(event.opId, to);
+  const status: TerminalCardStatus = resolved.status;
+  // Surface the worker's ACTUAL final message, not a bare "task
+  // completed". On completed, the final assistant text IS the result
+  // the parent asked for; on failure preserve the durable failure fact
+  // rather than replaying stale assistant text from before termination.
+  const persistedSummary = resolved.partialSummary
+    ?? (status === "completed"
+      ? (extractFinalAssistantText(event.opId) || "task completed")
+      : (op?.lastFailureReason || status));
+  const summary = persistedSummary.slice(0, 400);
+
+  // The "Open" link on the AGENTS sidebar card and the inbox item:
+  // one resolver (session-bridge-extractors.ts resultUrlOfOp), only
+  // for a completed op.
+  const resultUrl = status === "completed" ? resultUrlOfOp(event.opId, op, sessionId) : undefined;
+
+  if (emitBrowser) emitBrowser(sessionId, {
+    type: "bg_op_completed",
+    opId: event.opId,
+    status,
+    summary,
+    filesChanged: [],
+    ...(activityOnly ? { activityOnly: true, title: task } : resultUrl ? { resultUrl } : {}),
+    // Headless session (dream-/skill-review-/eval_): bg_op_completed
+    // is GLOBAL, and it must still flow (it's what flips the ambient
+    // dock card out of "dreaming" + arms its prune) — but the browser
+    // reads this stamp to skip the OS toast + fallback FAILED card.
+    ...(isHeadlessSession(sessionId) ? { headless: true } : {}),
+  });
+  if (emitBrowser) emitBrowser(sessionId, {
+    type: "worker_done",
+    opId: event.opId,
+    status,
+    summary,
+  });
+
+  if (core && !activityOnly) pushPendingNotification(sessionId, {
+    opId: event.opId,
+    status,
+    summary: persistedSummary,
+    filesChanged: [],
+    task: task || "(unknown)",
+    completedAt: Date.now(),
+  });
+  // If the user is in a live voice session, speak the result at the next
+  // turn boundary (no-op otherwise — the chat nudge below still fires).
+  // The turn machine queues it so it never cuts off an in-flight reply.
+  if (core && !activityOnly) {
+    const spoken = proactiveSpeakToSession(
+      sessionId,
+      status === "partial" ? toSpokenPartial(task) : toSpokenCompletion(task, summary, status, op?.type),
+    );
+    // A voice call already heard it; a scheduled mission reports
+    // through the cron executor. Otherwise the chat's agent reports it.
+    announceEndedOp(sessionId, { opId: event.opId, task: task || "(unknown)", status }, spoken || op?.type === OP_TYPE.scheduledMission);
+  }
+  // The user's inbox. A scheduled mission is posted by the cron
+  // executor, which alone knows its quality-gate verdict; headless
+  // harness runs are not the user's jobs; an op a chat started is
+  // announced in that chat (above), not here too.
+  if (core && !activityOnly && !isHeadlessSession(sessionId) && op?.type !== OP_TYPE.scheduledMission && !reportsInItsChat(sessionId)) {
+    inboxJobResult({ label: runLabel("Background task", task), outcome: status, summary: persistedSummary, key: `op:${event.opId}`, link: { sessionId, opId: event.opId, ...(resultUrl ? { url: resultUrl } : {}) } });
+  }
+  if (core) {
+    releaseOpFromSession(event.opId);
+  }
+}
+
+/** A worker's card through its life: queued, running, paused, ended. */
+function recordWorkerStateChange(event: CanonicalEvent, b: Record<string, unknown>, worker: SurfacedWorker): void {
+  const { emitBrowser, sessionId, op, task } = worker;
+  const from = (b.from ?? null) as string | null;
+  const to = b.to as string | undefined;
+  if (!to) return;
+  if (from === null && to === "queued") {
+    // Op submitted into canonical scheduler. Lane caps mean queueing
+    // is real but typically brief.
+    const lane = (op?.lane as string | undefined) ?? "interactive";
+    if (emitBrowser) emitBrowser(sessionId, {
+      type: "bg_op_queued",
+      opId: event.opId,
+      task,
+      provider: "",
+      lane,
+      queuePosition: 1,
+      // Spawn lineage: carry the spawning op's id through so the agents
+      // panel can nest this op under its parent. Absent unless set at
+      // submit (ops/delegation.ts delegatingOpId).
+      ...(op?.parentOpId ? { parentOpId: op.parentOpId } : {}),
+      // Op type: carry the real op type through so the agents panel can
+      // pick a per-type icon (app_build/research/self_edit/…) instead of
+      // the hardcoded 'coder' glyph. Absent if op unreadable.
+      ...(op?.type ? { opType: op.type } : {}),
+    } as ServerEvent);
+  } else if (to === "running") {
+    if (emitBrowser) emitBrowser(sessionId, {
+      type: "bg_op_started",
+      opId: event.opId,
+      task,
+      provider: "",
+      ...(op?.parentOpId ? { parentOpId: op.parentOpId } : {}),
+      ...(op?.type ? { opType: op.type } : {}),
+      ...(typeof op?.startedAt === "string" ? { startedAt: op.startedAt } : {}),
+    } as ServerEvent);
+  } else if (to === "paused") {
+    if (emitBrowser) emitBrowser(sessionId, {
+      type: "bg_op_progress",
+      opId: event.opId,
+      status: suspendedWorkerStatus(op),
+      line: suspensionLine(op),
+      resumable: true,
+    });
+  } else if (to === "succeeded" || to === "failed" || to === "cancelled") {
+    reportEndedWorker(event, to, worker);
+  }
+}
+
 function recordCanonicalEventWithSink(
   event: CanonicalEvent,
   core: boolean,
@@ -144,125 +289,7 @@ function recordCanonicalEventWithSink(
 
     switch (event.type) {
       case "state_changed": {
-        const from = (b.from ?? null) as string | null;
-        const to = b.to as string | undefined;
-        if (!to) return;
-        if (from === null && to === "queued") {
-          // Op submitted into canonical scheduler. Lane caps mean queueing
-          // is real but typically brief.
-          const lane = (op?.lane as string | undefined) ?? "interactive";
-          if (emitBrowser) emitBrowser(sessionId, {
-            type: "bg_op_queued",
-            opId: event.opId,
-            task,
-            provider: "",
-            lane,
-            queuePosition: 1,
-            // Spawn lineage: carry the spawning op's id through so the agents
-            // panel can nest this op under its parent. Absent unless set at
-            // submit (ops/delegation.ts delegatingOpId).
-            ...(op?.parentOpId ? { parentOpId: op.parentOpId } : {}),
-            // Op type: carry the real op type through so the agents panel can
-            // pick a per-type icon (app_build/research/self_edit/…) instead of
-            // the hardcoded 'coder' glyph. Absent if op unreadable.
-            ...(op?.type ? { opType: op.type } : {}),
-          } as ServerEvent);
-        } else if (to === "running") {
-          if (emitBrowser) emitBrowser(sessionId, {
-            type: "bg_op_started",
-            opId: event.opId,
-            task,
-            provider: "",
-            ...(op?.parentOpId ? { parentOpId: op.parentOpId } : {}),
-            ...(op?.type ? { opType: op.type } : {}),
-            ...(typeof op?.startedAt === "string" ? { startedAt: op.startedAt } : {}),
-          } as ServerEvent);
-        } else if (to === "paused") {
-          if (emitBrowser) emitBrowser(sessionId, {
-            type: "bg_op_progress",
-            opId: event.opId,
-            status: suspendedWorkerStatus(op),
-            line: suspensionLine(op),
-            resumable: true,
-          });
-        } else if (to === "succeeded" || to === "failed" || to === "cancelled") {
-          // A `succeeded` op that ended at an iteration checkpoint (dry
-          // checkpoints / spend ceiling) is NOT done. The checkpoint's own
-          // event is the one record of that (checkpoint-stop.ts), and the
-          // PARTIAL line rendered from it is the same one op_wait / op_status
-          // show a parent — one formatter. Here it becomes status `partial`:
-          // the card, the pending notification, the spoken line and the
-          // sidebar all say "unfinished", and no "Open" link is offered for a
-          // half-built artifact. Before this, the chat agent was told the op
-          // "completed" with the worker's last text as the result.
-          const resolved = resolveTerminalOpStatus(event.opId, to);
-          const status: TerminalCardStatus = resolved.status;
-          // Surface the worker's ACTUAL final message, not a bare "task
-          // completed". On completed, the final assistant text IS the result
-          // the parent asked for; on failure preserve the durable failure fact
-          // rather than replaying stale assistant text from before termination.
-          const persistedSummary = resolved.partialSummary
-            ?? (status === "completed"
-              ? (extractFinalAssistantText(event.opId) || "task completed")
-              : (op?.lastFailureReason || status));
-          const summary = persistedSummary.slice(0, 400);
-
-          // The "Open" link on the AGENTS sidebar card and the inbox item:
-          // one resolver (session-bridge-extractors.ts resultUrlOfOp), only
-          // for a completed op.
-          const resultUrl = status === "completed" ? resultUrlOfOp(event.opId, op, sessionId) : undefined;
-
-          if (emitBrowser) emitBrowser(sessionId, {
-            type: "bg_op_completed",
-            opId: event.opId,
-            status,
-            summary,
-            filesChanged: [],
-            ...(activityOnly ? { activityOnly: true, title: task } : resultUrl ? { resultUrl } : {}),
-            // Headless session (dream-/skill-review-/eval_): bg_op_completed
-            // is GLOBAL, and it must still flow (it's what flips the ambient
-            // dock card out of "dreaming" + arms its prune) — but the browser
-            // reads this stamp to skip the OS toast + fallback FAILED card.
-            ...(isHeadlessSession(sessionId) ? { headless: true } : {}),
-          });
-          if (emitBrowser) emitBrowser(sessionId, {
-            type: "worker_done",
-            opId: event.opId,
-            status,
-            summary,
-          });
-
-          if (core && !activityOnly) pushPendingNotification(sessionId, {
-            opId: event.opId,
-            status,
-            summary: persistedSummary,
-            filesChanged: [],
-            task: task || "(unknown)",
-            completedAt: Date.now(),
-          });
-          // If the user is in a live voice session, speak the result at the next
-          // turn boundary (no-op otherwise — the chat nudge below still fires).
-          // The turn machine queues it so it never cuts off an in-flight reply.
-          if (core && !activityOnly) {
-            const spoken = proactiveSpeakToSession(
-              sessionId,
-              status === "partial" ? toSpokenPartial(task) : toSpokenCompletion(task, summary, status, op?.type),
-            );
-            // A voice call already heard it; a scheduled mission reports
-            // through the cron executor. Otherwise the chat's agent reports it.
-            announceEndedOp(sessionId, { opId: event.opId, task: task || "(unknown)", status }, spoken || op?.type === OP_TYPE.scheduledMission);
-          }
-          // The user's inbox. A scheduled mission is posted by the cron
-          // executor, which alone knows its quality-gate verdict; headless
-          // harness runs are not the user's jobs; an op a chat started is
-          // announced in that chat (above), not here too.
-          if (core && !activityOnly && !isHeadlessSession(sessionId) && op?.type !== OP_TYPE.scheduledMission && !reportsInItsChat(sessionId)) {
-            inboxJobResult({ label: runLabel("Background task", task), outcome: status, summary: persistedSummary, key: `op:${event.opId}`, link: { sessionId, opId: event.opId, ...(resultUrl ? { url: resultUrl } : {}) } });
-          }
-          if (core) {
-            releaseOpFromSession(event.opId);
-          }
-        }
+        recordWorkerStateChange(event, b, { core, emitBrowser, sessionId, op, activityOnly, task });
         return;
       }
       case "error": {

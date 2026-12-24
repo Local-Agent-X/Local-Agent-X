@@ -69,18 +69,6 @@ export function clearNoToolSupport(baseURL: string | undefined, model: string): 
   capStore.clearNoTools(baseURL, model);
 }
 
-/**
- * The LIVE-verified tool-calling observation for (baseURL, model) — did a
- * structured tool_call actually come back when we asked for one? undefined =
- * never verified (see tool-capability-probe for who records this and when).
- */
-export function getToolsVerified(
-  baseURL: string | undefined,
-  model: string,
-): capStore.ToolsVerified | undefined {
-  return capStore.getToolsVerified(baseURL, model);
-}
-
 /** Record a live tool-verification observation. Persists through to disk. */
 export function markToolsVerified(baseURL: string | undefined, model: string, ok: boolean): void {
   capStore.recordToolsVerified(baseURL, model, ok);

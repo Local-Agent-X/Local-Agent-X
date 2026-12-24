@@ -117,6 +117,35 @@ const POST_SUB_AGENT_BUFFER_MS = 60_000;
 const SUB_AGENT_WAIT_MIN_MS = 30_000;
 const SUB_AGENT_WAIT_HARD_CAP_MS = Number(process.env.LAX_SUB_AGENT_WAIT_MS) || 0;
 
+/** Wait for the sub-agents a run spawned and add what they reported to its
+ *  output. A failed wait is logged and leaves the output as it was. */
+async function addSubAgentResults(output: string, jobId: string, sessionId: string, missionStartMs: number): Promise<string> {
+  try {
+    const { Handler } = await import("../../agency/handler.js");
+    const handler = Handler.getInstance();
+    const subWaitStart = Date.now();
+    // Budget-aware wait. Sub-agents have until the mission's overall
+    // budget runs out (minus the synthesis buffer), not an arbitrary
+    // 5min ceiling.
+    const elapsed = subWaitStart - missionStartMs;
+    // With no mission clock its sub-agents are waited for until they end.
+    const remaining = MISSION_HARD_TIMEOUT_MS > 0 ? MISSION_HARD_TIMEOUT_MS - elapsed - POST_SUB_AGENT_BUFFER_MS : Infinity;
+    let waitMs = Math.max(SUB_AGENT_WAIT_MIN_MS, remaining);
+    if (SUB_AGENT_WAIT_HARD_CAP_MS > 0) waitMs = Math.min(waitMs, SUB_AGENT_WAIT_HARD_CAP_MS);
+    logger.info(`[cron] Job ${jobId}: waiting up to ${(waitMs/1000).toFixed(0)}s for ${1}+ sub-agent(s) to finish (mission elapsed ${(elapsed/1000).toFixed(0)}s${MISSION_HARD_TIMEOUT_MS > 0 ? ` of ${(MISSION_HARD_TIMEOUT_MS/1000).toFixed(0)}s budget` : ", no clock"})`);
+    const subResults = await handler.waitForSessionAgents(sessionId, waitMs);
+    const subWaitMs = Date.now() - subWaitStart;
+    if (subResults.length > 0) {
+      const subOutput = subResults.join("\n\n---\n\n");
+      output = subOutput.length > output.length ? subOutput : output + "\n\n---\n\n" + subOutput;
+      logger.info(`[cron] Job ${jobId}: collected ${subResults.length} sub-agent result(s) in ${subWaitMs}ms`);
+    } else if (subWaitMs >= waitMs - 500) {
+      logger.warn(`[cron] Job ${jobId}: sub-agent wait timed out after ${subWaitMs}ms (budget exhausted) — any in-flight sub-agent output is dropped`);
+    }
+  } catch (e) { logger.warn(`[cron] Sub-agent wait error:`, (e as Error).message); }
+  return output;
+}
+
 export interface CronRunnerDeps {
   config: LAXConfig;
   dataDir: string;
@@ -245,31 +274,7 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
       if (m.role !== "assistant" || !Array.isArray(m.content)) return false;
       return (m.content as Array<{ type?: string; name?: string }>).some(b => b?.type === "tool_use" && typeof b.name === "string" && spawnNameRe.test(b.name));
     });
-    if (hasSpawn) {
-      try {
-        const { Handler } = await import("../../agency/handler.js");
-        const handler = Handler.getInstance();
-        const subWaitStart = Date.now();
-        // Budget-aware wait. Sub-agents have until the mission's overall
-        // budget runs out (minus the synthesis buffer), not an arbitrary
-        // 5min ceiling.
-        const elapsed = subWaitStart - missionStartMs;
-        // With no mission clock its sub-agents are waited for until they end.
-        const remaining = MISSION_HARD_TIMEOUT_MS > 0 ? MISSION_HARD_TIMEOUT_MS - elapsed - POST_SUB_AGENT_BUFFER_MS : Infinity;
-        let waitMs = Math.max(SUB_AGENT_WAIT_MIN_MS, remaining);
-        if (SUB_AGENT_WAIT_HARD_CAP_MS > 0) waitMs = Math.min(waitMs, SUB_AGENT_WAIT_HARD_CAP_MS);
-        logger.info(`[cron] Job ${jobId}: waiting up to ${(waitMs/1000).toFixed(0)}s for ${1}+ sub-agent(s) to finish (mission elapsed ${(elapsed/1000).toFixed(0)}s${MISSION_HARD_TIMEOUT_MS > 0 ? ` of ${(MISSION_HARD_TIMEOUT_MS/1000).toFixed(0)}s budget` : ", no clock"})`);
-        const subResults = await handler.waitForSessionAgents(sessionId, waitMs);
-        const subWaitMs = Date.now() - subWaitStart;
-        if (subResults.length > 0) {
-          const subOutput = subResults.join("\n\n---\n\n");
-          output = subOutput.length > output.length ? subOutput : output + "\n\n---\n\n" + subOutput;
-          logger.info(`[cron] Job ${jobId}: collected ${subResults.length} sub-agent result(s) in ${subWaitMs}ms`);
-        } else if (subWaitMs >= waitMs - 500) {
-          logger.warn(`[cron] Job ${jobId}: sub-agent wait timed out after ${subWaitMs}ms (budget exhausted) — any in-flight sub-agent output is dropped`);
-        }
-      } catch (e) { logger.warn(`[cron] Sub-agent wait error:`, (e as Error).message); }
-    }
+    if (hasSpawn) output = await addSubAgentResults(output, jobId, sessionId, missionStartMs);
     if (!output) {
       logger.error(`[cron] Job ${jobId} produced no output (stopReason: ${result.stopReason})`);
       return {

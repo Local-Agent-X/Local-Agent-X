@@ -7,7 +7,7 @@ import type { SecretsStore } from "../secrets.js";
 import type { ServerEvent, ToolDefinition } from "../types.js";
 import type { UnifiedToolRegistry } from "../tools/registry.js";
 import type { MemoryIndex } from "../memory/index.js";
-import type { ToolPluginContext } from "../tools/plugin.js";
+import type { RuntimeInfo, ToolPluginContext } from "../tools/plugin.js";
 import { pluginManager } from "../plugin-system.js";
 import { PluginToolSurface } from "../plugin-system/tool-surface.js";
 import type { ToolPolicy } from "../tool-policy/index.js";
@@ -18,11 +18,6 @@ import { createLogger } from "../logger.js";
 const logger = createLogger("server.bootstrap-tools");
 
 export type EventCallback = (event: ServerEvent) => void;
-
-export interface RuntimeInfo {
-  provider: string;
-  model: string;
-}
 
 export interface ToolBundle {
   allAgentTools: ToolDefinition[];

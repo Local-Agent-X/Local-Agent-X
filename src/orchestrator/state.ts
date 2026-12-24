@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { atomicWriteFileSync } from "../util/json-store.js";
-import type { OrchestratorState } from "./types.js";
+import type { MemoryOrchestratorState } from "./types.js";
 import { stateFile } from "./types.js";
 import { getLaxDir } from "../lax-data-dir.js";
 
-function loadState(): OrchestratorState {
+function loadState(): MemoryOrchestratorState {
   try {
     if (existsSync(stateFile())) {
       return JSON.parse(readFileSync(stateFile(), "utf-8"));
@@ -20,14 +20,14 @@ function loadState(): OrchestratorState {
   };
 }
 
-export function saveState(state: OrchestratorState): void {
+export function saveState(state: MemoryOrchestratorState): void {
   if (!existsSync(getLaxDir())) mkdirSync(getLaxDir(), { recursive: true });
   // Cadence counters and a short error log: a save that cannot land is made
   // again by the next message, so it never fails the turn.
   try { atomicWriteFileSync(stateFile(), JSON.stringify(state, null, 2)); } catch { /* next save */ }
 }
 
-export const orchestratorState: OrchestratorState = loadState();
+export const orchestratorState: MemoryOrchestratorState = loadState();
 
 // ── Per-session cadence store ───────────────────────────────
 //

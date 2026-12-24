@@ -18,34 +18,28 @@
  */
 import { randomUUID } from "node:crypto";
 import { readOp, writeOp, withOpLock } from "../ops/op-store.js";
-import { emit } from "./event-emitter.js";
-import { transitionOp, isTerminalCanonicalState, IllegalTransitionError } from "./state-machine.js";
+import { transitionOp, isTerminalCanonicalState } from "./state-machine.js";
 import { driveTurn } from "./turn-loop.js";
-import { recordTerminalOutcome } from "./turn-loop/record-outcome.js";
 import { seedInitialUserMessage } from "./initial-prompt.js";
 import {
-  startCancelTracker,
   finalizeCancel,
   applyPreLeaseCancel,
   applyBoundaryCancel,
-  type CancelTracker,
 } from "./cancel-handler.js";
-import { acquireLease, releaseLease } from "./lease.js";
-import { startHeartbeat, stopHeartbeat } from "./worker-heartbeat.js";
+import { acquireLease } from "./lease.js";
 export { _pauseHeartbeat } from "./worker-heartbeat.js";
-import { readLatestOpTurn, readOpTurn } from "./store.js";
+import { readLatestOpTurn } from "./store.js";
 import { applySuspension } from "./worker-suspension.js";
-import { ensureAriKernelScope, releaseAriKernelScope } from "../ari-kernel/index.js";
 import type { Op } from "../ops/types.js";
 import type { Adapter } from "./adapter-contract.js";
 import { clearAdapterRetryState, handleAdapterRetry } from "./worker-adapter-retry.js";
-import { reconcileLatestTurnCommit, TurnCommitFenceError } from "./checkpoint.js";
+import { reconcileLatestTurnCommit } from "./checkpoint.js";
 import { evaluateCheckpointStop } from "./checkpoint-stop.js";
 import { evaluatePerTurnStop } from "./work-check-in.js";
-import { armWallClock, finishOnWallClock, wallClockBudgetMs, wallClockSpentMs } from "./worker-wall-clock.js";
-import { createLogger } from "../logger.js";
-
-const logger = createLogger("canonical-loop.worker");
+import { finishOnWallClock, wallClockSpentMs } from "./worker-wall-clock.js";
+import { openLeasedRun, closeLeasedRun, type LeasedRun } from "./worker-leased-run.js";
+import { recordCheckpoint } from "./worker-checkpoint.js";
+import { closeThrownRun, noteFinalizeFailure } from "./worker-thrown-run.js";
 
 // Fallback turn cap when the op carries no (or an invalid) iteration budget.
 // The real cap is the op budget the entry runner stamped — see maxTurns below;
@@ -68,6 +62,51 @@ function workerIterationCadence(op: Op): number {
   return typeof budget === "number" && Number.isFinite(budget) && budget > 0 ? budget : DEFAULT_MAX_TURNS;
 }
 
+/** Clear the pause signal and pause the op. */
+function pauseAtTurnBoundary(op: Op): void {
+  // Clear the pause signal atomically (OP-9): another process's opCancel
+  // can land between the worker's reread and this write. Re-read INSIDE the
+  // per-op lock and keep every column from disk except the one we clear,
+  // so a concurrent cancel/redirect written by another server is not
+  // reverted by our stale in-memory op.
+  withOpLock(op.id, () => {
+    const fresh = readOp(op.id);
+    if (fresh?.canonical) op.canonical = fresh.canonical;
+    if (!op.canonical) op.canonical = {};
+    op.canonical.pauseRequestedAt = null;
+    writeOp(op);
+  });
+  transitionOp(op, "paused", "pause_at_turn_boundary");
+}
+
+/** Apply a turn commit an earlier worker left half-published; true when that
+ *  commit had already ended the op. */
+function reconciledToTerminal(run: LeasedRun): boolean {
+  const { op } = run;
+  if (!reconcileLatestTurnCommit(op.id, run.leaseClaim)) return false;
+  const reconciled = readOp(op.id);
+  if (reconciled) Object.assign(op, reconciled);
+  if (!op.canonical?.state || !isTerminalCanonicalState(op.canonical.state)) return false;
+  run.releaseReason = "committed_turn_reconciled";
+  return true;
+}
+
+function endOnWallClock(run: LeasedRun, maxTurns: number, completedTurns: number): void {
+  run.releaseReason = finishOnWallClock({
+    op: run.op, wallClockMs: run.wallClockMs!, elapsedMs: Date.now() - run.drivingSince, maxTurns, completedTurns,
+  });
+}
+
+/** At a turn boundary: end the op when its wall clock is spent. */
+function endedOnSpentWallClock(run: LeasedRun, adapter: Adapter, maxTurns: number, completedTurns: number): boolean {
+  if (run.wallClockMs === null || run.deadlineExceeded) return false;
+  if (wallClockSpentMs(run.op.id, run.drivingSince) < run.wallClockMs) return false;
+  run.deadlineExceeded = true;
+  void adapter.abort(new Error("deadline-exceeded")).catch(() => undefined);
+  endOnWallClock(run, maxTurns, completedTurns);
+  return true;
+}
+
 async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> {
   // Pre-lease cancel: an opCancel that landed before the scheduler pumped
   // routes the op directly queued → cancelled with no lease and no running.
@@ -84,58 +123,13 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
     return;
   }
   const leaseClaim = acquisition.claim;
-  // Refresh local op with the post-acquire columns (lease + workerId).
-  const fresh = readOp(op.id);
-  if (fresh) Object.assign(op, fresh);
-
-  emit(op.id, "lease_acquired", { workerId });
-
-  // Subscribe BEFORE transitioning to running so any cancel mid-stream
-  // during turn 0 is caught by the bus subscription.
-  const gpuWait = new AbortController();
-  const tracker: CancelTracker = startCancelTracker(op, adapter, () => gpuWait.abort());
-  let leaseLost = false;
-  let deadlineExceeded = false;
-  let wallClockTimer: { clear(): void } | null = null;
-
-  // Heartbeat: extend the lease periodically. Failure policy (transient
-  // contention tolerated, stolen claim fatal) lives in worker-heartbeat.ts;
-  // on a genuine loss, abort the adapter and let the turn-loop bail without
-  // committing the partial turn.
-  startHeartbeat(op.id, workerId, leaseClaim, () => {
-    leaseLost = true;
-    gpuWait.abort();
-    void adapter.abort().catch(() => undefined);
-  });
-
-  // Operation boundary: each canonical op owns independent ARI run-state while
-  // all scopes append to the same process-owned audit chain.
-  try { ensureAriKernelScope(op.id); } catch { /* the evaluate path still fail-closes */ }
-
-  transitionOp(op, "running", "leased");
-  // Wall clock on EVERY lane, from the op's own budget (worker-wall-clock.ts):
-  // it is the one brake on a livelock the cycle detector cannot see.
-  const wallClockMs = wallClockBudgetMs(op);
-  const drivingSince = Date.now();
-  if (wallClockMs !== null) {
-    wallClockTimer = armWallClock(adapter, wallClockMs, () => {
-      deadlineExceeded = true;
-      gpuWait.abort();
-    }, { opId: op.id, drivingSince });
-  }
+  const run = openLeasedRun(op, adapter, workerId, leaseClaim);
+  const { gpuWait, tracker } = run;
 
   // Seed the initial user op_message before the first driveTurn so the
-  let releaseReason = "released";
   let activeTurnIdx: number | null = null;
   try {
-    if (reconcileLatestTurnCommit(op.id, leaseClaim)) {
-      const reconciled = readOp(op.id);
-      if (reconciled) Object.assign(op, reconciled);
-      if (op.canonical?.state && isTerminalCanonicalState(op.canonical.state)) {
-        releaseReason = "committed_turn_reconciled";
-        return;
-      }
-    }
+    if (reconciledToTerminal(run)) return;
     seedInitialUserMessage(op);
     // PRD §11 resume protocol: starting turn idx comes from disk, not
     // the in-memory cache. Survives a worker that committed a turn
@@ -154,32 +148,15 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
       // The armed timer is only the mid-turn preempt and can NOT be the
       // enforcement: a turn whose every await settles as a microtask starves
       // every setTimeout in the process — see worker-wall-clock.ts.
-      if (wallClockMs !== null && !deadlineExceeded && wallClockSpentMs(op.id, drivingSince) >= wallClockMs) {
-        deadlineExceeded = true;
-        void adapter.abort(new Error("deadline-exceeded")).catch(() => undefined);
-        releaseReason = finishOnWallClock({
-          op, wallClockMs, elapsedMs: Date.now() - drivingSince, maxTurns, completedTurns: turnIdx,
-        });
-        break;
-      }
+      if (endedOnSpentWallClock(run, adapter, maxTurns, turnIdx)) break;
       if (count >= maxTurns) {
         // maxIterations is a checkpoint CADENCE for every lane, including
         // interactive. Whether the op ends here is decided by real stop
         // conditions (no new evidence / spend ceiling), not by an arbitrary
         // turn count — see checkpoint-stop.ts.
         const stop = evaluateCheckpointStop(op);
-        emit(op.id, "iteration_checkpoint", {
-          maxTurns,
-          completedTurns: turnIdx,
-          continuing: !stop.stop,
-          ...(stop.reason ? { stopReason: stop.reason, stopDetail: stop.detail } : {}),
-        });
-        if (stop.stop) {
-          releaseReason = "iteration_checkpoint";
-          recordTerminalOutcome(op, "partial");
-          transitionOp(op, "succeeded", "iteration_checkpoint", { learnedOutcome: "partial" });
-          break;
-        }
+        recordCheckpoint(run, maxTurns, turnIdx, stop);
+        if (stop.stop) break;
         // Continuing: keep the same worker, lease, wall-clock timer,
         // cancellation tracker and adapter registrations; only reset the
         // cadence counter.
@@ -189,13 +166,13 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
       const r = await driveTurn(op, adapter, turnIdx, {
         leaseClaim,
         gpuWaitSignal: gpuWait.signal,
-        isCancelled: () => tracker.cancelled || leaseLost || deadlineExceeded,
+        isCancelled: () => tracker.cancelled || run.leaseLost || run.deadlineExceeded,
       });
 
-      if (leaseLost) {
+      if (run.leaseLost) {
         // Recovery has already emitted `lease_lost` and possibly
         // re-leased the op. Bail without writing anything more.
-        releaseReason = "lease_lost";
+        run.releaseReason = "lease_lost";
         break;
       }
 
@@ -204,23 +181,21 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
       // closes out cancelling → cancelled. Partial turn is discarded.
       if (tracker.cancelled) {
         await finalizeCancel(op, tracker);
-        releaseReason = "cancelled";
+        run.releaseReason = "cancelled";
         break;
       }
 
-      if (deadlineExceeded) {
+      if (run.deadlineExceeded) {
         // Now that the turn wall is gone this is the backstop a user who walked
         // away actually hits: interactive ends `failed / deadline_exceeded`,
         // every other lane ends the way a checkpoint stop does (partial).
-        releaseReason = finishOnWallClock({
-          op, wallClockMs: wallClockMs!, elapsedMs: Date.now() - drivingSince, maxTurns, completedTurns: turnIdx,
-        });
+        endOnWallClock(run, maxTurns, turnIdx);
         break;
       }
 
       if (r.retryCode) {
         const outcome = await handleAdapterRetry(op, r.retryCode, r.retryMessage, r.providerWait);
-        releaseReason = outcome === "retrying"
+        run.releaseReason = outcome === "retrying"
           ? (op.lastFailureReason?.startsWith("runtime_failover") ? op.lastFailureReason : `adapter_retry:${r.retryCode}`)
           : "adapter_retry_exhausted";
         break;
@@ -229,7 +204,7 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
 
       if (r.middlewareDirective?.kind === "suspend") {
         const how = applySuspension(op, r.middlewareDirective.reason, r.middlewareDirective.message);
-        releaseReason = how === "ended" ? "suspended_ended" : "suspended";
+        run.releaseReason = how === "ended" ? "suspended_ended" : "suspended";
         break;
       }
 
@@ -268,16 +243,7 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
         // op spent what it was given, which for a multi-turn op is an ordinary
         // way to end. Ending `failed`/`aborted` threw away every turn already
         // paid for and told every reporting surface the work was worthless.
-        emit(op.id, "iteration_checkpoint", {
-          maxTurns,
-          completedTurns: turnIdx,
-          continuing: false,
-          stopReason: tokenStop.reason,
-          stopDetail: tokenStop.detail,
-        });
-        releaseReason = "iteration_checkpoint";
-        recordTerminalOutcome(op, "partial");
-        transitionOp(op, "succeeded", "iteration_checkpoint", { learnedOutcome: "partial" });
+        recordCheckpoint(run, maxTurns, turnIdx, tokenStop);
         break;
       }
 
@@ -291,110 +257,26 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
 
       if (cancelRequested) {
         await applyBoundaryCancel(op, adapter);
-        releaseReason = "cancelled";
+        run.releaseReason = "cancelled";
         break;
       }
 
       if (pauseRequested) {
-        // Clear the pause signal atomically (OP-9): another process's opCancel
-        // can land between the reread above and this write. Re-read INSIDE the
-        // per-op lock and keep every column from disk except the one we clear,
-        // so a concurrent cancel/redirect written by another server is not
-        // reverted by our stale in-memory op.
-        withOpLock(op.id, () => {
-          const fresh = readOp(op.id);
-          if (fresh?.canonical) op.canonical = fresh.canonical;
-          if (!op.canonical) op.canonical = {};
-          op.canonical.pauseRequestedAt = null;
-          writeOp(op);
-        });
-        transitionOp(op, "paused", "pause_at_turn_boundary");
-        releaseReason = "paused";
+        pauseAtTurnBoundary(op);
+        run.releaseReason = "paused";
         break;
       }
       turnIdx++;
     }
   } catch (e) {
-    if (e instanceof TurnCommitFenceError || leaseLost) {
-      releaseReason = "lease_lost";
-      return;
-    }
-    if (activeTurnIdx !== null && readOpTurn(op.id, activeTurnIdx)) {
-      releaseReason = "published_turn_projection_incomplete";
-      return;
-    }
-    releaseReason = `exception:${(e as Error).message}`;
-    emit(op.id, "error", {
-      code: "worker_exception",
-      message: (e as Error).message,
-      retryable: false,
-    });
-    // This catch used to emit the error and fall straight through to the
-    // finally's lease release — leaving the op stuck non-terminal with the
-    // lease nulled out. Finalize it here to a terminal state so recovery/UI
-    // observe a real end instead of a permanent wedge (the chat event pump
-    // waits for a terminal `state_changed` that never comes; the spinner never
-    // clears). Triggers: disk-full during commitTurn, the fail-closed
-    // unresolvable-model throw in middlewares/host.ts, a tool that throws
-    // mid-dispatch, or a cancel that landed mid-turn just before a throw.
-    //
-    // Choose the terminal target by the state AT THE THROW:
-    //   - `cancelling`: a cancel signal already moved running → cancelling
-    //     (cancel-handler.ts), so running → failed is ILLEGAL — cancelling →
-    //     cancelled is the only legal exit. Finalize the SAME way the
-    //     non-throwing cancel branch above does (finalizeCancel: await abort,
-    //     clear the signal, cancelling → cancelled). Without this the guarded
-    //     running → failed below throws IllegalTransitionError, gets swallowed,
-    //     and the op wedges `cancelling` + no-lease. finalizeCancel records no
-    //     outcome — matching the normal cancel path, which never enters the
-    //     completion ledger.
-    //   - any other non-terminal state (`running`): record the forced outcome
-    //     and transition → failed, mirroring the MAX_TURNS floor above.
-    // recovery.ts still closes the class as a backstop (recoverStaleOp now
-    // reclaims a non-terminal, no-lease orphan), but finalizing here means the
-    // live chat path never has to wait for the boot sweep.
-    //
-    // Guard the transition and keep any failure from escaping this catch — an
-    // escape would unwind past the finally's lease release and re-orphan the op.
-    const stateAtThrow = op.canonical?.state;
-    if (stateAtThrow && !isTerminalCanonicalState(stateAtThrow)) {
+    if (closeThrownRun(run, e, activeTurnIdx) === "cancel_pending") {
       try {
-        if (stateAtThrow === "cancelling") {
-          await finalizeCancel(op, tracker);
-        } else {
-          recordTerminalOutcome(op, "aborted");
-          transitionOp(op, "failed", "worker_exception", { learnedOutcome: "aborted" });
-        }
+        await finalizeCancel(op, tracker);
       } catch (finalizeErr) {
-        // IllegalTransitionError = the op raced to terminal between the guard
-        // read and the write (the benign no-op cancel-handler / recovery
-        // already rely on). Anything else (e.g. a disk write failure) is
-        // recorded rather than silently dropped — but never re-thrown, and
-        // never as a second `error` event: the chat path attributes the turn
-        // to the LAST error event it drains (canonical-run.ts "last error
-        // wins"), so emitting `worker_finalize_failed` here overwrote the
-        // original exception the user actually hit. First error wins — the
-        // `worker_exception` emit above stays the op's terminal error; the
-        // finalize failure lands in the log and on the lease_lost reason
-        // (free-form; soak-metrics only matches the exact reason "expired").
-        if (!(finalizeErr instanceof IllegalTransitionError)) {
-          logger.error(
-            `finalize failed for op ${op.id} after ${releaseReason}: ${(finalizeErr as Error).message}`,
-          );
-          releaseReason = `${releaseReason}; finalize_failed:${(finalizeErr as Error).message}`;
-        }
+        noteFinalizeFailure(run, finalizeErr);
       }
     }
   } finally {
-    stopHeartbeat(workerId);
-    wallClockTimer?.clear();
-    tracker.off();
-    const release = releaseLease(op.id, leaseClaim);
-    if (release.ok) {
-      emit(op.id, "lease_lost", { workerId, reason: releaseReason });
-      releaseAriKernelScope(op.id);
-    }
-    // !stillOwner means recovery has taken the lease and already emitted
-    // `lease_lost { reason: "expired" }`. Don't double-emit.
+    closeLeasedRun(run);
   }
 }

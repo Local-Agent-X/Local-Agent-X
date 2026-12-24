@@ -19,7 +19,7 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-  recordCanonicalEvent,
+  recordSoakEvent as recordCanonicalEvent,
   recordStreamChunk,
   soakLogDir,
   _resetSoakMetricsForTests,

@@ -49,7 +49,7 @@ function cleanLegacyStoppedSuffix(m: StoredMessage): StoredMessage {
 }
 
 
-export interface PageResult {
+export interface SessionPage {
   messages: StoredMessage[];
   page: number;
   pageSize: number;
@@ -71,7 +71,7 @@ export function loadSessionPage(
   session: { messages: StoredMessage[] },
   page: number = 0,
   pageSize: number = DEFAULT_PAGE_SIZE,
-): PageResult {
+): SessionPage {
   // Filter out middleware-nudge / ephemeral messages BEFORE pagination so
   // page indices stay stable from the user's perspective. A polluted session
   // JSON would otherwise show "page 1 of 5" with one nudge and one real

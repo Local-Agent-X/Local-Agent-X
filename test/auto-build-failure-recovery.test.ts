@@ -12,7 +12,7 @@ import {
   appendHalt,
   readBuildState,
   checkSystemic,
-  statePath,
+  buildHistoryPath as statePath,
   STATE_FILENAME,
 } from "../src/auto-build/failure-recovery.js";
 

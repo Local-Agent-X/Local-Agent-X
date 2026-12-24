@@ -13,7 +13,6 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import type { ToolDefinition } from "../types.js";
 
 import { createLogger } from "../logger.js";
 import {
@@ -28,7 +27,6 @@ import {
   RunHistoryStore,
   type CronRunRecord,
 } from "./run-history.js";
-import { createCronTools as _createCronTools } from "./tools.js";
 import {
   DEFAULT_SETTINGS,
   type AgentJobHandler,
@@ -427,7 +425,3 @@ export class CronService {
     else this.stop();
   }
 }
-
-// ── Tool exports (re-export to preserve the existing import surface) ──
-
-export const createCronTools: (cron: CronService) => ToolDefinition[] = _createCronTools;

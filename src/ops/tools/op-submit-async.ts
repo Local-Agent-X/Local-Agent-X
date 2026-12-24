@@ -8,7 +8,7 @@
  */
 
 import { lastTurnOf } from "../../tool-execution/internal-args.js";
-import type { ToolDefinition } from "../../types.js";
+import type { ToolDefinition, ToolResult } from "../../types.js";
 import { sessionIdOf } from "../../tool-execution/internal-args.js";
 import {
   awaitOpRunning,
@@ -32,6 +32,80 @@ export function answersAQuestion(asked: string): boolean {
   return /\?\s*(?:["'”*_)\]]*\s*)?$/.test(asked.trim().slice(-400)) || /\?\s*\n/.test(asked.trim().slice(-400));
 }
 
+/** The answer to a submission whose work this session already has in flight:
+ *  submitted moments ago, or a live op on a near-identical task. Null when neither. */
+function refuseWorkInFlight(sessionId: string, task: string): ToolResult | null {
+  // SAME-TASK GUARD: a submission re-asserted within the window hands
+  // back the op it already spawned, whether it is repeated verbatim or
+  // rephrased (near-duplicate, like the live-peer guard below). A
+  // DIFFERENT task from the same session is not blocked — it used to be:
+  // one submit per session per 30s, which serialized legitimate fan-out.
+  const prior = recentDuplicateSubmit(sessionId, task);
+  if (prior) {
+    const ageS = Math.round((Date.now() - prior.ts) / 1000);
+    return {
+      content:
+        `op ${prior.opId} is already submitted for this exact task (${ageS}s ago) — no second worker spawned.\n` +
+        `Running in background; the user will see a notification when it completes. ` +
+        `Do NOT call op_submit_async again for this task. ` +
+        `Inspect anytime: op_status(op_id="${prior.opId}")  |  block on it: op_wait(op_id="${prior.opId}")`,
+      metadata: {
+        chip: {
+          kind: "blocked-by-op",
+          label: `Already submitted (${ageS}s ago)`,
+          detail: prior.task.slice(0, 80) + (prior.task.length > 80 ? "…" : ""),
+          opId: prior.opId,
+        },
+      },
+    };
+  }
+  // PRIMARY GUARD: a live PEER op whose task is a NEAR-DUPLICATE of this
+  // submission blocks the new spawn regardless of how much time has passed.
+  // Live failure: agent submitted an op that ran 125+ seconds; the 30s
+  // dedup window expired mid-run, so the agent's retry calls SUCCEEDED in
+  // spawning duplicates of the SAME research op. Block while live.
+  //
+  // But only near-duplicates — distinct live peers are legitimate parallel
+  // fan-out ("research X" while "build Y" runs), and the lane caps already
+  // bound real concurrency. Blocking ALL live peers serialized every
+  // session to one op at a time and forced heavy work onto the chat turn.
+  //
+  // EXCLUDE the interactive HOST turn (chat_turn OR voice_turn): the host
+  // wrapper is the op running this very tool call (chat-runner.ts:308 /
+  // voice-ws registers it before the model gets its first tool call).
+  // Including it makes the guard self-block — the host op blocks its own
+  // delegations and the BLOCKED message references the host. Models then
+  // narrate a fake delegation ("already running"). voice_turn was the
+  // missing case: from voice this self-blocked on EVERY call, so no worker
+  // ever spawned. See test/op-submit-async-self-block.test.ts.
+  const liveOps = listOpsForSession(sessionId)
+    .map(id => readOp(id))
+    .filter((o): o is NonNullable<typeof o> => !!o)
+    .filter(o => (o.status === "running" || o.status === "pending") && !isInteractiveHostOpType(o.type))
+    .filter(o => tasksNearDuplicate(o.task, task));
+  if (liveOps.length > 0) {
+    const live = liveOps[0];
+    return {
+      content:
+        `BLOCKED — a peer op for this session is already ${live.status} ("${live.task.slice(0, 80)}${live.task.length > 80 ? "..." : ""}"). ` +
+        `END THIS TURN NOW. Tell the user briefly, in your own words, that the prior op is in flight and you'll surface it on completion. ` +
+        `Do NOT quote this instruction back. Do NOT call op_submit_async again — every retry hits this same BLOCKED return. ` +
+        `Do NOT call op_status as a "check first" — the user is auto-notified on completion. ` +
+        `If the live op is genuinely stuck and you must terminate it, call op_kill() with no args; otherwise just end the turn.`,
+      metadata: {
+        chip: {
+          kind: "blocked-by-op",
+          label: "Prior op in flight",
+          detail: live.task.slice(0, 80) + (live.task.length > 80 ? "…" : ""),
+          opId: live.id,
+          actions: [{ label: "Kill", tool: "op_kill", args: { op_id: live.id } }],
+        },
+      },
+    };
+  }
+  return null;
+}
+
 export const opSubmitAsyncTool: ToolDefinition = {
   name: "op_submit_async",
   description:
@@ -44,74 +118,8 @@ export const opSubmitAsyncTool: ToolDefinition = {
 
     const sessionId = sessionIdOf(args) ?? "";
     if (sessionId) {
-      // SAME-TASK GUARD: a submission re-asserted within the window hands
-      // back the op it already spawned, whether it is repeated verbatim or
-      // rephrased (near-duplicate, like the live-peer guard below). A
-      // DIFFERENT task from the same session is not blocked — it used to be:
-      // one submit per session per 30s, which serialized legitimate fan-out.
-      const prior = recentDuplicateSubmit(sessionId, task);
-      if (prior) {
-        const ageS = Math.round((Date.now() - prior.ts) / 1000);
-        return {
-          content:
-            `op ${prior.opId} is already submitted for this exact task (${ageS}s ago) — no second worker spawned.\n` +
-            `Running in background; the user will see a notification when it completes. ` +
-            `Do NOT call op_submit_async again for this task. ` +
-            `Inspect anytime: op_status(op_id="${prior.opId}")  |  block on it: op_wait(op_id="${prior.opId}")`,
-          metadata: {
-            chip: {
-              kind: "blocked-by-op",
-              label: `Already submitted (${ageS}s ago)`,
-              detail: prior.task.slice(0, 80) + (prior.task.length > 80 ? "…" : ""),
-              opId: prior.opId,
-            },
-          },
-        };
-      }
-      // PRIMARY GUARD: a live PEER op whose task is a NEAR-DUPLICATE of this
-      // submission blocks the new spawn regardless of how much time has passed.
-      // Live failure: agent submitted an op that ran 125+ seconds; the 30s
-      // dedup window expired mid-run, so the agent's retry calls SUCCEEDED in
-      // spawning duplicates of the SAME research op. Block while live.
-      //
-      // But only near-duplicates — distinct live peers are legitimate parallel
-      // fan-out ("research X" while "build Y" runs), and the lane caps already
-      // bound real concurrency. Blocking ALL live peers serialized every
-      // session to one op at a time and forced heavy work onto the chat turn.
-      //
-      // EXCLUDE the interactive HOST turn (chat_turn OR voice_turn): the host
-      // wrapper is the op running this very tool call (chat-runner.ts:308 /
-      // voice-ws registers it before the model gets its first tool call).
-      // Including it makes the guard self-block — the host op blocks its own
-      // delegations and the BLOCKED message references the host. Models then
-      // narrate a fake delegation ("already running"). voice_turn was the
-      // missing case: from voice this self-blocked on EVERY call, so no worker
-      // ever spawned. See test/op-submit-async-self-block.test.ts.
-      const liveOps = listOpsForSession(sessionId)
-        .map(id => readOp(id))
-        .filter((o): o is NonNullable<typeof o> => !!o)
-        .filter(o => (o.status === "running" || o.status === "pending") && !isInteractiveHostOpType(o.type))
-        .filter(o => tasksNearDuplicate(o.task, task));
-      if (liveOps.length > 0) {
-        const live = liveOps[0];
-        return {
-          content:
-            `BLOCKED — a peer op for this session is already ${live.status} ("${live.task.slice(0, 80)}${live.task.length > 80 ? "..." : ""}"). ` +
-            `END THIS TURN NOW. Tell the user briefly, in your own words, that the prior op is in flight and you'll surface it on completion. ` +
-            `Do NOT quote this instruction back. Do NOT call op_submit_async again — every retry hits this same BLOCKED return. ` +
-            `Do NOT call op_status as a "check first" — the user is auto-notified on completion. ` +
-            `If the live op is genuinely stuck and you must terminate it, call op_kill() with no args; otherwise just end the turn.`,
-          metadata: {
-            chip: {
-              kind: "blocked-by-op",
-              label: "Prior op in flight",
-              detail: live.task.slice(0, 80) + (live.task.length > 80 ? "…" : ""),
-              opId: live.id,
-              actions: [{ label: "Kill", tool: "op_kill", args: { op_id: live.id } }],
-            },
-          },
-        };
-      }
+      const inFlight = refuseWorkInFlight(sessionId, task);
+      if (inFlight) return inFlight;
       // Casual-reply guard: if the user's last message was short/casual
       // ("yo", "hey", "ok", "thanks") AND any recent completion exists in
       // this session, block ALL op spawns — the user is acknowledging, not

@@ -6,7 +6,7 @@
 import { noteTurnAudience } from "./connection-log.js";
 import type { ServerEvent } from "../types.js";
 import { createLogger } from "../logger.js";
-import { startHeartbeat } from "./heartbeat.js";
+import { startTurnKeepalive } from "./heartbeat.js";
 import {
   activeChats,
   type ActiveChat,
@@ -128,7 +128,7 @@ export function buildManager(): ChatWsManager {
       // long silent tool calls, and tell it what the turn is busy with. Owned
       // by heartbeat.ts — cadence, lifetime cap, the self-cleaning identity
       // check, and the payload it derives from this entry all live there.
-      const heartbeat = startHeartbeat(chat);
+      const heartbeat = startTurnKeepalive(chat);
 
       // ── Delta coalescing (2026-07-13 audit I2) ─────────────────────────
       // Scheme: a single ordered queue of {lane, text} runs shared by both

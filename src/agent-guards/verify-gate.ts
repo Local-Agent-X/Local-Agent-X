@@ -495,6 +495,6 @@ export function checkVerifyGate(
 /** Outcome-label verdict (read by decide-outcome): the op edited source but
  *  never reached a clean verify — whether it never ran one or ran one that
  *  failed. "Done" over an unverified edit is a partial, not a clean. */
-export function opEditedSourceUnverified(state: VerifyGateState): boolean {
+export function hasUnverifiedSourceEdit(state: VerifyGateState): boolean {
   return state.editedSource && !evaluateClaimGrounding("source-done", sourceDoneEvidence(state)).grounded;
 }

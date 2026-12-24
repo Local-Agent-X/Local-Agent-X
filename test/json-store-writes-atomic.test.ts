@@ -37,7 +37,7 @@ vi.mock("node:fs", async (importActual) => {
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { appDir, eventsPath, statePath } from "../src/app-runtime/paths.js";
 import { readState, writeState } from "../src/app-runtime/state-store.js";
-import { consumeEvents, pushEvent, readEvents } from "../src/app-runtime/events-store.js";
+import { consumeEvents, pushEvent, readAppEvents as readEvents } from "../src/app-runtime/events-store.js";
 import type { AppState } from "../src/app-runtime/types.js";
 import type { RateLimiter } from "../src/app-runtime/rate-limiter.js";
 import { loadStored, storedPath, ensureDirs } from "../src/memory/cognitive/compression/persistence.js";

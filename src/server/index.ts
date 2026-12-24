@@ -7,6 +7,8 @@ import { bootstrapServices } from "./bootstrap-services.js";
 import { bootstrapTools } from "./bootstrap-tools.js";
 import { createBridgeHandler, bootstrapBridges } from "./bootstrap-bridges.js";
 import { createSessionHelpers } from "./session-helpers.js";
+import { wireSessionBridge } from "./session-bridge-wiring.js";
+import { reportToolCoverage } from "./tool-coverage-audit.js";
 import { bindChatRemoval, eraseChatsErasedElsewhere } from "../session/remove.js";
 import { createRequestHandler } from "./request-handler.js";
 import { createHttpServer, setupVoiceWs, wireWsChat, startConfigWatcher, logStartup, registerShutdown, bootstrapCanonicalLoop, startSecurityKernel, startCallerListeners } from "./lifecycle.js";
@@ -111,59 +113,15 @@ export async function startServer(config: LAXConfig) {
   const services = await phase("bootstrapServices", () => bootstrapServices(config));
   const { security, publicDir, dataDir, toolPolicy, rbac, agentSync, sessionStore, memoryIndex, memoryManager, secretsStore, cronService, integrations } = services;
 
-  // Provider matrix + session bridge bootstrap. Canonical-loop ops run
-  // in-process and don't need a worker pool; the session bridge owns the
-  // session-to-op binding used by op_status / sidebar wiring.
-  const { bootstrapProviderMatrix } = await import("../ops/provider-matrix.js");
-  const { initSessionBridge, setSessionPersister, setSessionMessageReader, setVoiceProactiveSpeaker } = await import("../ops/session-bridge.js");
-  const { speakToActiveVoice } = await import("../voice/proactive-registry.js");
-  bootstrapProviderMatrix();
-  initSessionBridge();
-  // Context relay: a delegated worker is seeded with the originating session's
-  // recent turns so it isn't blind to what the user actually meant. Without
-  // this, op_submit_async handed workers only the task string (e.g. "set up an
-  // agent") with empty recentTurns, and the worker had to guess or bail.
-  setSessionMessageReader((sessionId: string) => {
-    try {
-      return sessionStore.load(sessionId)?.messages ?? [];
-    } catch { return []; }
-  });
-
-  // Proactive voice narration: lets the op-completion path speak a line into an
-  // active voice session at its next turn boundary (never cutting off a reply).
-  setVoiceProactiveSpeaker(speakToActiveVoice);
+  await wireSessionBridge(sessionStore);
+  const { setSessionPersister } = await import("../ops/session-bridge.js");
 
   void resumeInterruptedBuilds();
 
   const tools = await phase("bootstrapTools", () => bootstrapTools({ secretsStore, cronService, memoryIndex, dataDir, toolPolicy }));
   const { allAgentTools, bridgeTools, toolRegistry, activeOnEventBySession, activeBrowserSessionIdRef, activeRuntimeBySession } = tools;
 
-  // Boot-time coverage audit — catch newly-registered tools that don't
-  // have a matching policy rule (would hit deny-by-default at runtime).
-  // Same shape as runSecurityAudit + printAuditReport already wired in
-  // logStartup. We dedupe by name across allAgentTools + bridgeTools
-  // since some tools register on both surfaces. The report goes to the
-  // startup banner via the same logger.error path; if any tool is
-  // uncovered, it'll be visible immediately on server boot instead of
-  // surfacing as a "BLOCKED by tool-policy" failure to a real user.
-  {
-    const { auditPolicyCoverage, printPolicyCoverageReport } = await import("../tool-policy/index.js");
-    const { auditKernelCoverage, printKernelCoverageReport } = await import("../ari-kernel/index.js");
-    const seen = new Set<string>();
-    const names: string[] = [];
-    for (const t of [...allAgentTools, ...bridgeTools]) {
-      if (seen.has(t.name)) continue;
-      seen.add(t.name);
-      names.push(t.name);
-    }
-    printPolicyCoverageReport(auditPolicyCoverage(names, toolPolicy));
-    // Twin audit for AriKernel's TOOL_CLASS_MAP. Unmapped tools fail
-    // closed at runtime — surface the gap at boot so devs catch it before
-    // a user does. (The TOOL_CLASS_MAP × TOOL_RISK alignment invariant
-    // that used to be a runtime audit is now enforced at compile time
-    // via the single TOOLS record in src/tool-registry.ts.)
-    printKernelCoverageReport(auditKernelCoverage(names));
-  }
+  await reportToolCoverage({ allAgentTools, bridgeTools, toolPolicy });
 
   // Pre-warm the tool-RAG embedding index in the background. Without this,
   // the FIRST chat after every server restart paid 30-50s to embed all ~66

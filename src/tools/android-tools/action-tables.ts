@@ -6,16 +6,9 @@
  * equivalent of (no page-fingerprint concept, no CAPTCHA interstitials).
  */
 
-export interface ActionTable {
-  has(action: string): boolean;
-}
+import { sealedTable } from "../browser-tools/action-tables.js";
 
-function sealedTable(values: Iterable<string>): ActionTable {
-  const set = new Set(values);
-  return Object.freeze({ has: (action: string): boolean => set.has(action) });
-}
-
-export const READ_ONLY_ACTIONS = sealedTable(["list_devices", "screenshot", "list_apps"]);
+export const ANDROID_READ_ONLY_ACTIONS = sealedTable(["list_devices", "screenshot", "list_apps"]);
 
 /** The actions that change what is on a device's screen or what is installed
  *  on it: the ones one chat at a time may make (android/device-hold.ts).

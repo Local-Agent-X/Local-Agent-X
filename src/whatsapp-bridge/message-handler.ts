@@ -98,6 +98,58 @@ export async function describeInboundMedia(msg: any): Promise<string> {
   }
 }
 
+/** What the message says to the agent: its text, a voice note's transcript, or a description of its media. */
+async function readInboundText(msg: any): Promise<string | null> {
+  let text: string | null =
+    msg.message?.conversation
+    || msg.message?.extendedTextMessage?.text
+    || msg.message?.imageMessage?.caption
+    || null;
+
+  // Inbound voice note (ptt) → transcribe via the bridge-voice STT
+  // helper. On success, mark this turn as voice-mirrored so the
+  // reply goes back as a voice note. On failure (no ffmpeg, no
+  // whisper, hallucination filter) fall through and the "audio
+  // without text" branch logs + skips in the handler.
+  const audioMsg = msg.message?.audioMessage;
+  if (!text && audioMsg) {
+    try {
+      const { downloadMediaMessage } = await import("@whiskeysockets/baileys");
+      const { transcribeOggBuffer } = await import("../bridge-voice/index.js");
+      const oggBuf = await downloadMediaMessage(msg as any, "buffer", {}) as Buffer;
+      if (oggBuf && oggBuf.length > 0) {
+        const transcript = await transcribeOggBuffer(oggBuf);
+        if (transcript && transcript.trim()) {
+          text = transcript.trim();
+        }
+      }
+    } catch (e) {
+      logger.warn(`[whatsapp] voice transcribe failed: ${(e as Error).message}`);
+    }
+  }
+
+  // Inbound image/video/document/sticker → download to uploads/ and hand the
+  // model a reference URL (mirrors Telegram). Overrides any bare caption so
+  // the agent is told an image exists; without this an uncaptioned photo/doc
+  // would fall through to the handler's "!sanitizedText → ignore" branch.
+  if (!audioMsg) {
+    const media = await describeInboundMedia(msg);
+    if (media) text = media;
+  }
+  return text;
+}
+
+/** An inbound message that passed the dedup and allow-list gates. */
+interface AdmittedMessage {
+  msg: any;
+  msgId: string;
+  remoteJid: string;
+  phone: string;
+  name: string;
+  sessionId: string;
+  preferVoiceReply: boolean;
+}
+
 export function createMessagesUpsertHandler(
   ctx: MessageHandlerContext,
   lidLookup: any,
@@ -115,6 +167,100 @@ export function createMessagesUpsertHandler(
     timer.unref?.();
   };
 
+  // Hands the message to the bridge without starting a turn of its own (a
+  // control command, or steering for the running turn) and delivers any reply.
+  async function answerOutsideTurn(inbound: AdmittedMessage, said: { text: string; intent?: "steer" }): Promise<void> {
+    const { msg, msgId, remoteJid, phone, name, sessionId, preferVoiceReply } = inbound;
+    const raw = await ctx.onMessage({
+      from: phone, name, sessionId, ...said,
+      deliveryId: `message:${String(msgId)}`, deliveryFingerprint: JSON.stringify(msg.message),
+      deliveryTarget: remoteJid, preferVoiceReply,
+    });
+    const reply = !raw ? null : typeof raw === "string" ? { text: raw, speakable: raw } : raw;
+    if (reply?.deferDelivery) {
+      ctx.processedMessages.delete(msgId);
+      scheduleDeliveryRetry(msg);
+    } else if (reply) {
+      const delivered = await dispatchReplyToJid(
+        { sendToJid: (j, t) => ctx.sendToJid(j, t), sendVoiceToJid: (j, o) => ctx.sendVoiceToJid(j, o) },
+        remoteJid, phone, reply,
+      );
+      await reply.acknowledgeDelivery?.(delivered);
+      if (!delivered) {
+        ctx.processedMessages.delete(msgId);
+        scheduleDeliveryRetry(msg);
+      }
+    }
+  }
+
+  // Runs the agent on the message and delivers its reply, holding the phone's
+  // processingLock and showing the typing indicator while it works.
+  async function runAgentTurn(inbound: AdmittedMessage, text: string): Promise<void> {
+    const { msg, msgId, remoteJid, phone, name, sessionId, preferVoiceReply } = inbound;
+    // Reply to the same JID the message came from (important for @lid self-chat).
+    const replyJid = remoteJid;
+
+    // "composing" presence expires in ~20s — re-send every 15s so the
+    // user sees a continuous typing indicator while the agent works.
+    const sendTyping = () => ctx.sock?.sendPresenceUpdate("composing", replyJid).catch(() => {});
+    sendTyping();
+    const typingInterval = setInterval(sendTyping, 15000);
+
+    ctx.processingLock.add(phone);
+    replyingTo.add(replyJid);
+    let retryDelivery = false;
+    try {
+      const replyRaw = await ctx.onMessage({
+        from: phone, name, text, sessionId,
+        deliveryId: `message:${String(msgId)}`,
+        deliveryFingerprint: JSON.stringify(msg.message),
+        deliveryTarget: replyJid, preferVoiceReply,
+      });
+      const reply: BridgeReply | null = !replyRaw ? null
+        : typeof replyRaw === "string" ? { text: replyRaw, speakable: replyRaw }
+        : replyRaw;
+      if (reply?.deferDelivery) {
+        ctx.processedMessages.delete(msgId);
+        retryDelivery = true;
+        return;
+      }
+      if (reply) {
+        let delivered: boolean;
+        try {
+          delivered = await dispatchReplyToJid(
+            { sendToJid: (j, t) => ctx.sendToJid(j, t), sendVoiceToJid: (j, o) => ctx.sendVoiceToJid(j, o) },
+            replyJid,
+            phone,
+            reply,
+          );
+        } catch (error) {
+          await reply.acknowledgeDelivery?.(false).catch(() => {});
+          throw error;
+        }
+        try { await reply.acknowledgeDelivery?.(delivered); }
+        catch (error) { logger.error(`[whatsapp] Delivery acknowledgement failed for ${phone}:`, (error as Error).message); }
+        if (!delivered) {
+          ctx.processedMessages.delete(msgId);
+          retryDelivery = true;
+        }
+      }
+    } catch (e) {
+      ctx.processedMessages.delete(msgId);
+      retryDelivery = true;
+      logger.error(`[whatsapp] Agent error for ${phone}:`, (e as Error).message);
+      await ctx.sendToJid(replyJid, "Something went wrong. Try again?");
+    } finally {
+      clearInterval(typingInterval);
+      try { await ctx.sock?.sendPresenceUpdate("paused", replyJid); } catch {}
+      // Small delay before clearing — gives time for the sent message
+      // event to be processed.
+      setTimeout(() => replyingTo.delete(replyJid), 3000);
+      ctx.processingLock.delete(phone);
+      clearVoiceMirror(phone);
+      if (retryDelivery) scheduleDeliveryRetry(msg);
+    }
+  }
+
   async function handleMessagesUpsert(upsert: any): Promise<void> {
     const { messages, type } = upsert;
 
@@ -128,42 +274,8 @@ export function createMessagesUpsertHandler(
       if (remoteJid.endsWith("@broadcast") || remoteJid.endsWith("@status")) continue;
       if (remoteJid.endsWith("@g.us")) continue; // group messages — out of scope
 
-      let text: string | null =
-        msg.message?.conversation
-        || msg.message?.extendedTextMessage?.text
-        || msg.message?.imageMessage?.caption
-        || null;
-
-      // Inbound voice note (ptt) → transcribe via the bridge-voice STT
-      // helper. On success, mark this turn as voice-mirrored so the
-      // reply goes back as a voice note. On failure (no ffmpeg, no
-      // whisper, hallucination filter) fall through and the "audio
-      // without text" branch logs + skips below.
       const audioMsg = msg.message?.audioMessage;
-      if (!text && audioMsg) {
-        try {
-          const { downloadMediaMessage } = await import("@whiskeysockets/baileys");
-          const { transcribeOggBuffer } = await import("../bridge-voice/index.js");
-          const oggBuf = await downloadMediaMessage(msg as any, "buffer", {}) as Buffer;
-          if (oggBuf && oggBuf.length > 0) {
-            const transcript = await transcribeOggBuffer(oggBuf);
-            if (transcript && transcript.trim()) {
-              text = transcript.trim();
-            }
-          }
-        } catch (e) {
-          logger.warn(`[whatsapp] voice transcribe failed: ${(e as Error).message}`);
-        }
-      }
-
-      // Inbound image/video/document/sticker → download to uploads/ and hand the
-      // model a reference URL (mirrors Telegram). Overrides any bare caption so
-      // the agent is told an image exists; without this an uncaptioned photo/doc
-      // would fall through to the "!sanitizedText → ignore" branch below.
-      if (!audioMsg) {
-        const media = await describeInboundMedia(msg);
-        if (media) text = media;
-      }
+      const text = await readInboundText(msg);
 
       if (text && (typeof text !== "string" || text.length > 10000)) continue;
 
@@ -227,6 +339,7 @@ export function createMessagesUpsertHandler(
 
       const name = msg.pushName || phone;
       const sessionId = buildMessagingSessionId("whatsapp", phone);
+      const inbound: AdmittedMessage = { msg, msgId, remoteJid, phone, name, sessionId, preferVoiceReply };
 
       const safeName = (name || "unknown").replace(/[\x00-\x1f\x7f]/g, "");
       const safeText = sanitizedText.slice(0, 80).replace(/[\x00-\x1f\x7f]/g, "");
@@ -242,26 +355,7 @@ export function createMessagesUpsertHandler(
       // model cooperating.
       const cmd = controlCommandKey(sanitizedText);
       if (cmd === "/stop" || cmd === "/cancel") {
-        const raw = await ctx.onMessage({
-          from: phone, name: msg.pushName || phone, text: cmd, sessionId,
-          deliveryId: `message:${String(msgId)}`, deliveryFingerprint: JSON.stringify(msg.message),
-          deliveryTarget: remoteJid, preferVoiceReply,
-        });
-        const reply = !raw ? null : typeof raw === "string" ? { text: raw, speakable: raw } : raw;
-        if (reply?.deferDelivery) {
-          ctx.processedMessages.delete(msgId);
-          scheduleDeliveryRetry(msg);
-        } else if (reply) {
-          const delivered = await dispatchReplyToJid(
-            { sendToJid: (j, t) => ctx.sendToJid(j, t), sendVoiceToJid: (j, o) => ctx.sendVoiceToJid(j, o) },
-            remoteJid, phone, reply,
-          );
-          await reply.acknowledgeDelivery?.(delivered);
-          if (!delivered) {
-            ctx.processedMessages.delete(msgId);
-            scheduleDeliveryRetry(msg);
-          }
-        }
+        await answerOutsideTurn(inbound, { text: cmd });
         continue;
       }
 
@@ -269,91 +363,11 @@ export function createMessagesUpsertHandler(
       // instead of bouncing. Falls back to the old notice only if the op
       // already finished out from under us.
       if (ctx.processingLock.has(phone)) {
-        const raw = await ctx.onMessage({
-          from: phone, name: msg.pushName || phone, text: sanitizedText, sessionId, intent: "steer",
-          deliveryId: `message:${String(msgId)}`, deliveryFingerprint: JSON.stringify(msg.message),
-          deliveryTarget: remoteJid, preferVoiceReply,
-        });
-        const reply = !raw ? null : typeof raw === "string" ? { text: raw, speakable: raw } : raw;
-        if (reply?.deferDelivery) {
-          ctx.processedMessages.delete(msgId);
-          scheduleDeliveryRetry(msg);
-        } else if (reply) {
-          const delivered = await dispatchReplyToJid(
-            { sendToJid: (j, t) => ctx.sendToJid(j, t), sendVoiceToJid: (j, o) => ctx.sendVoiceToJid(j, o) },
-            remoteJid, phone, reply,
-          );
-          await reply.acknowledgeDelivery?.(delivered);
-          if (!delivered) {
-            ctx.processedMessages.delete(msgId);
-            scheduleDeliveryRetry(msg);
-          }
-        }
+        await answerOutsideTurn(inbound, { text: sanitizedText, intent: "steer" });
         continue;
       }
 
-      // Reply to the same JID the message came from (important for @lid self-chat).
-      const replyJid = remoteJid;
-
-      // "composing" presence expires in ~20s — re-send every 15s so the
-      // user sees a continuous typing indicator while the agent works.
-      const sendTyping = () => ctx.sock?.sendPresenceUpdate("composing", replyJid).catch(() => {});
-      sendTyping();
-      const typingInterval = setInterval(sendTyping, 15000);
-
-      ctx.processingLock.add(phone);
-      replyingTo.add(replyJid);
-      let retryDelivery = false;
-      try {
-        const replyRaw = await ctx.onMessage({
-          from: phone, name, text: sanitizedText, sessionId,
-          deliveryId: `message:${String(msgId)}`,
-          deliveryFingerprint: JSON.stringify(msg.message),
-          deliveryTarget: replyJid, preferVoiceReply,
-        });
-        const reply: BridgeReply | null = !replyRaw ? null
-          : typeof replyRaw === "string" ? { text: replyRaw, speakable: replyRaw }
-          : replyRaw;
-        if (reply?.deferDelivery) {
-          ctx.processedMessages.delete(msgId);
-          retryDelivery = true;
-          continue;
-        }
-        if (reply) {
-          let delivered: boolean;
-          try {
-            delivered = await dispatchReplyToJid(
-              { sendToJid: (j, t) => ctx.sendToJid(j, t), sendVoiceToJid: (j, o) => ctx.sendVoiceToJid(j, o) },
-              replyJid,
-              phone,
-              reply,
-            );
-          } catch (error) {
-            await reply.acknowledgeDelivery?.(false).catch(() => {});
-            throw error;
-          }
-          try { await reply.acknowledgeDelivery?.(delivered); }
-          catch (error) { logger.error(`[whatsapp] Delivery acknowledgement failed for ${phone}:`, (error as Error).message); }
-          if (!delivered) {
-            ctx.processedMessages.delete(msgId);
-            retryDelivery = true;
-          }
-        }
-      } catch (e) {
-        ctx.processedMessages.delete(msgId);
-        retryDelivery = true;
-        logger.error(`[whatsapp] Agent error for ${phone}:`, (e as Error).message);
-        await ctx.sendToJid(replyJid, "Something went wrong. Try again?");
-      } finally {
-        clearInterval(typingInterval);
-        try { await ctx.sock?.sendPresenceUpdate("paused", replyJid); } catch {}
-        // Small delay before clearing — gives time for the sent message
-        // event to be processed.
-        setTimeout(() => replyingTo.delete(replyJid), 3000);
-        ctx.processingLock.delete(phone);
-        clearVoiceMirror(phone);
-        if (retryDelivery) scheduleDeliveryRetry(msg);
-      }
+      await runAgentTurn(inbound, sanitizedText);
     }
   }
   return handleMessagesUpsert;

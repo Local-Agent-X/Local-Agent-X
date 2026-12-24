@@ -1,10 +1,11 @@
-import { readFileSync, existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { readFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { getLaxDir } from "./lax-data-dir.js";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { pluginRestoreFailure, registeredPluginItem, safeLifecyclePersistenceError, safePluginId, type PluginListItem } from "./plugin-system/lifecycle-status.js";
 import { parsePluginManifest, pluginManifestMetadata, type PluginManifest } from "./plugin-system/manifest.js";
+import { readPluginManifestFile } from "./plugin-system/manifest-file.js";
 import { createPluginRegistryStore, isPluginRegistryContentError, isPluginRegistryUnavailableError, normalizePluginRegistryUnavailable, pluginRegistryEntry, withPluginRegistryEntry, type PluginRegistry, type PluginRegistryStore } from "./plugin-system/registry-store.js";
 import { verifyPublisherSignature, type TrustLevel } from "./plugin-system/publisher-trust.js";
 import { admitPlugin, keepLoadedUnlessRevoked } from "./plugin-system/integrity.js";
@@ -70,35 +71,8 @@ export class PluginManager {
   private async loadPluginAtPath(pluginPath: string,
     expectedRegistration?: { id: string; entryHash: string; manifestHash?: string; enable?: boolean },
     inspectSecretRequirements = false): Promise<PluginManifest> {
-    const resolvedPath = resolve(pluginPath);
-    const realPluginsDir = realpathSync(pluginsDir());
-    const rel = relative(realPluginsDir, resolvedPath);
-    if (rel.startsWith("..") || relative(realPluginsDir, resolvedPath) !== rel) {
-      throw new Error(`Plugin path must be within ${pluginsDir()}. Got: ${pluginPath}`);
-    }
-
-    const manifestPath = join(resolvedPath, "manifest.json");
-    if (!existsSync(manifestPath)) {
-      throw new Error(`No manifest.json found at ${pluginPath}`);
-    }
-
-    let raw: unknown;
-    let manifestContent: string;
     let preparedTools: PreparedPluginToolActivation | null = null;
-    try {
-      manifestContent = readFileSync(manifestPath, "utf-8");
-      raw = JSON.parse(manifestContent);
-    } catch {
-      throw new Error(`Invalid JSON in manifest at ${manifestPath}`);
-    }
-
-    let manifest: PluginManifest;
-    try {
-      manifest = parsePluginManifest(raw);
-    } catch {
-      throw new Error(`Invalid manifest at ${manifestPath}. ` +
-        "Required fields: id, name, version, description, entryPoint, and tools[] or contributions.tools[]");
-    }
+    const { manifest, manifestContent } = readPluginManifestFile(pluginPath, pluginsDir());
     if (expectedRegistration && manifest.id !== expectedRegistration.id) {
       throw new Error(`Registered plugin ID "${expectedRegistration.id}" does not match manifest ID`);
     }

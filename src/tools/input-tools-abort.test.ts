@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./input-driver.js", async (orig) => {
   const real = await orig<typeof import("./input-driver.js")>();
-  return { ...real, typeText: vi.fn(async () => { throw new real.InputAbortError(); }) };
+  return { ...real, typeOnDesktop: vi.fn(async () => { throw new real.InputAbortError(); }) };
 });
 vi.mock("./computer-control-glow.js", () => ({ withControlGlow: (f: () => Promise<unknown>) => f() }));
 

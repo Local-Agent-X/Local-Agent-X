@@ -13,6 +13,51 @@ import { handleLocalRuntimesRoutes, modelsWithCertification } from "./local-runt
 import { chatModelChoice, handleDefaultModelRoute, handleSessionModelRoute } from "./session-model.js";
 import { isPrivateSession } from "../../session/private-session.js";
 
+interface ProviderPickerEntry {
+  id: string; name: string; models: string[]; active: boolean;
+  runtimes?: Array<{
+    id: string; label: string; kind: string; origin: string; baseUrl: string;
+    models: Array<{ id: string; contextWindow: number | null; tools: boolean | null;
+      certification: { status: "verified" | "unverified" } }>;
+  }>;
+}
+
+// Local runtimes (Ollama, LM Studio, vLLM, llama.cpp, manual adds) —
+// ONE picker entry whose models are the union across discovered
+// runtimes. Read from the local-runtimes cache (warmed at boot,
+// re-swept every 60s) — never a live probe on this path. The
+// `runtimes` sibling carries per-runtime detail for the settings UI;
+// the flat `models` array keeps the existing renderer working as-is.
+// Deliberate divergence from `hasCreds`: the local adapter is a keyless
+// sentinel (always credentialed), so discovery — not the probe — gates this
+// entry. Stricter than the probe, never looser.
+function localRuntimesPickerEntry(active: boolean): ProviderPickerEntry | null {
+  const localRuntimes = getLocalRuntimes();
+  if (localRuntimesStale()) void refreshLocalRuntimes().catch(() => {});
+  if (!localRuntimes || localRuntimes.length === 0) return null;
+  const union = [...new Set(localRuntimes.flatMap(r => r.models.map(m => m.id)))]
+    .filter(n => !isEmbeddingModel(n));
+  return {
+    id: "local",
+    name: PROVIDERS.local.label,
+    models: union,
+    active,
+    runtimes: localRuntimes.map(r => ({
+      id: r.id,
+      label: r.label,
+      kind: r.kind,
+      origin: r.endpoint.origin,
+      baseUrl: r.endpoint.baseUrl,
+      models: modelsWithCertification(r).map(m => ({
+        id: m.id,
+        contextWindow: m.contextWindow,
+        tools: m.tools,
+        certification: m.certification,
+      })),
+    })),
+  };
+}
+
 export const handleProvidersRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
@@ -26,14 +71,7 @@ export const handleProvidersRoutes: RouteHandler = async (method, url, req, res,
 
   // Providers
   if (method === "GET" && url.pathname === "/api/providers") {
-    const providers: Array<{
-      id: string; name: string; models: string[]; active: boolean;
-      runtimes?: Array<{
-        id: string; label: string; kind: string; origin: string; baseUrl: string;
-        models: Array<{ id: string; contextWindow: number | null; tools: boolean | null;
-          certification: { status: "verified" | "unverified" } }>;
-      }>;
-    }> = [];
+    const providers: ProviderPickerEntry[] = [];
     // A private chat's picker lists what a local-only one does: models on this
     // machine (session/private-session.ts).
     const localOnly = isLocalOnlyMode() || isPrivateSession(url.searchParams.get("session"));
@@ -114,40 +152,8 @@ export const handleProvidersRoutes: RouteHandler = async (method, url, req, res,
     if (hasAnthropicOAuth && !localOnly) pushFromRegistry("anthropic");
     if (hasAnthropicKey) pushFromRegistry("anthropic-api");
     if (hasOpenAIKey && !localOnly) pushFromRegistry("openai");
-    // Local runtimes (Ollama, LM Studio, vLLM, llama.cpp, manual adds) —
-    // ONE picker entry whose models are the union across discovered
-    // runtimes. Read from the local-runtimes cache (warmed at boot,
-    // re-swept every 60s) — never a live probe on this path. The
-    // `runtimes` sibling carries per-runtime detail for the settings UI;
-    // the flat `models` array keeps the existing renderer working as-is.
-    // Deliberate divergence from `hasCreds`: the local adapter is a keyless
-    // sentinel (always credentialed), so discovery — not the probe — gates this
-    // entry. Stricter than the probe, never looser.
-    const localRuntimes = getLocalRuntimes();
-    if (localRuntimesStale()) void refreshLocalRuntimes().catch(() => {});
-    if (localRuntimes && localRuntimes.length > 0) {
-      const union = [...new Set(localRuntimes.flatMap(r => r.models.map(m => m.id)))]
-        .filter(n => !isEmbeddingModel(n));
-      providers.push({
-        id: "local",
-        name: PROVIDERS.local.label,
-        models: union,
-        active: currentProvider === "local",
-        runtimes: localRuntimes.map(r => ({
-          id: r.id,
-          label: r.label,
-          kind: r.kind,
-          origin: r.endpoint.origin,
-          baseUrl: r.endpoint.baseUrl,
-          models: modelsWithCertification(r).map(m => ({
-            id: m.id,
-            contextWindow: m.contextWindow,
-            tools: m.tools,
-            certification: m.certification,
-          })),
-        })),
-      });
-    }
+    const localEntry = localRuntimesPickerEntry(currentProvider === "local");
+    if (localEntry) providers.push(localEntry);
     // Ollama Turbo (cloud) — separate top-level entry so users find it
     // by name in the dropdown. When the API key isn't set yet, we still
     // surface the provider with an empty model list so the picker shows

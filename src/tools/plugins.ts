@@ -13,7 +13,7 @@ import { createBrowserTools } from "./browser-tools/index.js";
 import { createAndroidTools } from "./android-tools/index.js";
 import { createIosTools } from "./ios-tools/index.js";
 import { createProtocolFamilyTools } from "../protocols/protocol-tool.js";
-import { createCronTools } from "../cron/cron-service.js";
+import { createCronTools } from "../cron/tools.js";
 import { createHandlerTools } from "../agency/handler.js";
 import { createAgentTools } from "../agents/tools.js";
 import { createPersonalAgentTools } from "../agents/personal-tools.js";

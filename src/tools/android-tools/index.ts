@@ -19,18 +19,18 @@ import {
   ANDROID_TOOL_COMPACT_DESCRIPTION,
   ANDROID_TOOL_PARAMETERS,
 } from "./description.js";
-import { READ_ONLY_ACTIONS } from "./action-tables.js";
+import { ANDROID_READ_ONLY_ACTIONS } from "./action-tables.js";
 import { deviceHoldGate, sdkReadinessGate } from "./gates.js";
 import { handleListDevices, handleStartEmulator, handleStopEmulator } from "./devices.js";
 import { handleTap, handleSwipe, handleTypeText, handleKeyEvent } from "./interact.js";
 import { handleInstallApk, handleLaunchApp, handleListApps, handlePortForward, handleOpenUrl } from "./apps.js";
-import { handleScreenshot } from "./capture.js";
+import { handleAndroidScreenshot } from "./capture.js";
 import { err } from "../result-helpers.js";
 
 export function createAndroidTools(): ToolDefinition[] {
   const androidTool: ToolDefinition = {
     name: ANDROID_TOOL_NAME,
-    effect: (args) => READ_ONLY_ACTIONS.has(String(args.action || ""))
+    effect: (args) => ANDROID_READ_ONLY_ACTIONS.has(String(args.action || ""))
       ? { class: "read-only" }
       : { class: "non-idempotent" },
     description: ANDROID_TOOL_DESCRIPTION,
@@ -45,7 +45,7 @@ export function createAndroidTools(): ToolDefinition[] {
           case "list_devices": return await handleListDevices();
           case "start_emulator": return await handleStartEmulator(args);
           case "stop_emulator": return await handleStopEmulator(args);
-          case "screenshot": return await handleScreenshot(args);
+          case "screenshot": return await handleAndroidScreenshot(args);
           case "tap": return await handleTap(args);
           case "swipe": return await handleSwipe(args);
           case "type_text": return await handleTypeText(args);

@@ -7,7 +7,7 @@ import { moveToTrash } from "../safe-delete.js";
 import { pathIsWithin } from "../security/layer/path-within.js";
 import { tombstoneAppEagerly } from "../sync/tombstones.js";
 import { readAuditLog, readGlobalAuditLog, writeAuditEntry } from "./audit.js";
-import { consumeEvents, getUnconsumedEvents, pushEvent, readEvents } from "./events-store.js";
+import { consumeEvents, getUnconsumedEvents, pushEvent, readAppEvents } from "./events-store.js";
 import { migrateFromDashboards } from "./migration.js";
 import { appsDir, auditDir, appDir, defPath, ensureDir, eventsPath, statePath } from "./paths.js";
 import { type AccessResult, checkAccess } from "./permissions.js";
@@ -313,7 +313,7 @@ export class AppRegistry {
   // ── Events ──
 
   getEvents(id: string, since?: number): AppEvent[] {
-    return readEvents(id, since);
+    return readAppEvents(id, since);
   }
 
   pushEvent(id: string, event: Omit<AppEvent, "id" | "timestamp" | "consumed">, _actor = "user"): { event?: AppEvent; error?: string } {

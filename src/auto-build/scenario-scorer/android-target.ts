@@ -11,7 +11,7 @@
 
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { adbShell, installApk, launchApp, listAvds, listDevices, startEmulator } from "../../android/index.js";
+import { adbShell, installApk, launchInstalledApp, listAvds, listDevices, startEmulator } from "../../android/index.js";
 import { getSandboxStatus } from "../../sandbox/index.js";
 import { evaluateShellCommand } from "../../security/layer/index.js";
 import { runCaged } from "../../tools/caged-spawn.js";
@@ -121,7 +121,7 @@ export async function openFreshApp(spec: AppOnEmulator): Promise<void> {
 /** The app's first screen brought up from closed, its data as it is. */
 export async function startApp(spec: AppOnEmulator): Promise<void> {
   const { serial } = spec;
-  if (!spec.activity) return launchApp(serial, spec.package);
+  if (!spec.activity) return launchInstalledApp(serial, spec.package);
   // ".MainActivity" and "MainActivity" are the package's own; a dotted name is taken as written.
   const activity = `${spec.package}/${spec.activity.includes(".") ? spec.activity : `.${spec.activity}`}`;
   const said = await adbShell(serial, ["am", "start", "-W", "-S", "-n", activity], 60_000);

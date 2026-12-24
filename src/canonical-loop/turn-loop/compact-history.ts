@@ -15,7 +15,7 @@ import type { LastTurnUsage } from "../op-usage.js";
 import { getContextStatus } from "../../context-manager/status.js";
 import { toolRoundPruneAtPercent, turnCompactionKeepLast, turnTailBudgetTokens } from "../../context-manager/compaction-policy.js";
 import { messageTokens } from "../../context-manager/token-estimation.js";
-import type { AnthropicTransport } from "../../context-manager/effective-window.js";
+import type { AnthropicBillingLane } from "../../context-manager/effective-window.js";
 import type { TokenAnchor } from "../../context-manager/token-estimation.js";
 import { summarizeOldMessages } from "../../context-manager/compaction.js";
 import { clearSummaryCache, reusableSummary, storeSummary } from "./compact-summary-cache.js";
@@ -154,7 +154,7 @@ export { forceCompactNext, compactionBreakerState } from "./compact-breaker.js";
  * right, so the fit is monotone and a binary search over keep counts finds it.
  * Never keeps less than the last turn.
  */
-function largestFittingSplit(messages: CanonicalMessage[], model: string, baselineTokens: number, transport: AnthropicTransport): number {
+function largestFittingSplit(messages: CanonicalMessage[], model: string, baselineTokens: number, transport: AnthropicBillingLane): number {
   const fits = (split: number) =>
     !getContextStatus(toChatParams(messages.slice(split)), model, undefined, transport, baselineTokens).shouldCompact;
   // At least one row is elided: a split of 0 would keep the view that must shrink.
@@ -205,7 +205,7 @@ export async function compactHistory(
   opId?: string,
   baselineTokens = 0,
   sessionBacked = true,
-  transport: AnthropicTransport = "cli",
+  transport: AnthropicBillingLane = "cli",
 ): Promise<CompactHistoryResult> {
   const fullEnough = (view: CanonicalMessage[]) => {
     const anchor = usage ? locateAnchor(view, usage) : null;
@@ -237,7 +237,7 @@ async function summarizeOverThreshold(
   // The op's Anthropic billing lane (resolve-transport.ts opAnthropicTransport)
   // — sizes the window the view must fit. Omitted → the subscription lane,
   // the smaller window.
-  transport: AnthropicTransport = "cli",
+  transport: AnthropicBillingLane = "cli",
 ): Promise<CompactHistoryResult> {
   // Consume the overflow-recovery marker (set once per provider overflow), then
   // the breaker gate: while tripped it short-circuits, except on every

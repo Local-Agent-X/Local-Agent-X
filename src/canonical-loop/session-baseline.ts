@@ -40,7 +40,7 @@
 import type { ProviderStateEnvelope } from "./types.js";
 import type { CanonicalMessage } from "./contract-types.js";
 import { ANTHROPIC_ADAPTER_NAME } from "./adapters/anthropic/types.js";
-import { effectiveContextWindow, isAnthropicModel, type AnthropicTransport } from "../context-manager/effective-window.js";
+import { effectiveContextWindow, isAnthropicModel, type AnthropicBillingLane } from "../context-manager/effective-window.js";
 import { totalTokens } from "../context-manager/token-estimation.js";
 import { toChatParams } from "./turn-loop/compact-history.js";
 import { OP_TYPE } from "../ops/op-types.js";
@@ -79,7 +79,7 @@ export function recordSessionBaselineObservation(
   // The op's Anthropic billing lane (resolve-transport.ts opAnthropicTransport):
   // the plausibility clamp sizes against that lane's window. Omitted → the
   // subscription lane, the smaller window.
-  transport: AnthropicTransport = "cli",
+  transport: AnthropicBillingLane = "cli",
 ): void {
   if (!sessionId) return;
   // Scope to genuine chat ops. Delegated/submitted ops inherit the parent chat
@@ -137,7 +137,7 @@ function observe(
   ps: ProviderStateEnvelope | undefined,
   observedTools: string[] | undefined,
   promptMessages: CanonicalMessage[],
-  transport: AnthropicTransport,
+  transport: AnthropicBillingLane,
 ): Observation | null {
   if (!ps) return null;
   if (ps.adapterName !== ANTHROPIC_ADAPTER_NAME) return null;       // OpenAI-style usage differs

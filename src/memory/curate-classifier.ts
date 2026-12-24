@@ -50,7 +50,7 @@ RULES:
 - If the agent's last message was an action and the user is REDIRECTING that action ("not facebook, instagram"), that's "correction".
 - If you're unsure, lean toward teach=false. False positives are worse than false negatives — the cadence-based fire catches misses anyway.`;
 
-export interface ClassifierResult {
+export interface TeachMomentVerdict {
   teach: boolean;
   kind: NudgeTrigger | "none";
   confidence: number;
@@ -85,7 +85,7 @@ const TeachSchema = z
     confidence: z.unknown().optional(),
     why: z.unknown().optional(),
   })
-  .transform((obj): ClassifierResult => {
+  .transform((obj): TeachMomentVerdict => {
     const teach = obj.teach === true;
     const triggerKind = teach && obj.kind !== "none" ? KIND_TO_TRIGGER[obj.kind] : null;
     return {
@@ -119,7 +119,7 @@ export async function classifyTeachMoment(
   lastAssistantPreview: string,
   /** Test seam — forwarded to classifySchema (see its `_llm` doc). */
   _llm?: (systemPrompt: string, userPrompt: string) => Promise<string | null>,
-): Promise<ClassifierResult | null> {
+): Promise<TeachMomentVerdict | null> {
   const trimmed = userMessage.trim();
   if (trimmed.length < 4) return null;       // 1-3 char acks ("ok", "ya")
   if (trimmed.length > 4000) return null;    // huge messages skip — likely pasted content
@@ -134,7 +134,7 @@ export async function classifyTeachMoment(
     (safePrev ? `AGENT'S PRIOR MESSAGE (preview, 200ch):\n"""${safePrev}"""\n\n` : "") +
     `Classify per the system rules. JSON only, one line.`;
 
-  return classifySchema<ClassifierResult>({
+  return classifySchema<TeachMomentVerdict>({
     category: "curate-teach-moment",
     role: "routing",
     systemPrompt: SYSTEM_PROMPT,

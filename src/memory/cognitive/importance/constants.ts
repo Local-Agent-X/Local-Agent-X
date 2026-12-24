@@ -11,7 +11,7 @@ export const WEIGHTS = {
 
 export const RECENCY_HALF_LIFE_DAYS = 14;
 
-export const EMOTION_KEYWORDS = [
+export const SALIENCE_KEYWORDS = [
   "love", "hate", "angry", "happy", "sad", "excited", "afraid", "fear",
   "joy", "grief", "proud", "shame", "grateful", "anxious", "thrilled",
   "frustrated", "devastated", "ecstatic", "furious", "heartbroken",

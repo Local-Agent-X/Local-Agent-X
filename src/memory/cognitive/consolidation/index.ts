@@ -32,7 +32,7 @@ import {
   type FactEntry,
   type MergedFact,
 } from "./types.js";
-import { ensureDirs, textSimilarity } from "./utils.js";
+import { ensureMemoryDir, textSimilarity } from "./utils.js";
 import { slugify } from "../../utils.js";
 import { loadTodayFacts } from "./load-facts.js";
 import { countContradictions, getPromotionCandidates, mergeRelatedFacts } from "./analyze.js";
@@ -44,7 +44,7 @@ export class MemoryConsolidator {
   private history: ConsolidationLogEntry[];
 
   private constructor() {
-    ensureDirs();
+    ensureMemoryDir();
     this.history = this.loadHistory();
   }
 

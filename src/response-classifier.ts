@@ -66,13 +66,13 @@ function firstSentence(text: string): string {
   return end === -1 ? text : text.slice(0, end);
 }
 
-export interface RefusalDetection {
+export interface RefusalTextDetection {
   isRefusal: boolean;
   pattern?: string;
   snippet?: string;
 }
 
-export function detectRefusalText(text: string | undefined | null): RefusalDetection {
+export function detectRefusalText(text: string | undefined | null): RefusalTextDetection {
   if (!text) return { isRefusal: false };
   const trimmed = text.trim();
   if (trimmed.length === 0) return { isRefusal: false };

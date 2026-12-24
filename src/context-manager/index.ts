@@ -19,7 +19,7 @@ export {
 	TURN_KEEP_TIERS,
 	type CompactionTriggers,
 } from "./compaction-policy.js";
-export { effectiveContextWindow, isAnthropicModel, type AnthropicTransport } from "./effective-window.js";
+export { effectiveContextWindow, isAnthropicModel, type AnthropicBillingLane } from "./effective-window.js";
 export {
 	assessRequestFit,
 	describeUnfittableRequest,

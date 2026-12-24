@@ -10,7 +10,7 @@ import { describeNonTextMessage, dispatchReply, transcribeInboundVoice } from ".
 import {
   _voiceMirrorForChat,
   type ConnectionState,
-  logger,
+  telegramLogger,
   type TelegramBridgeConfig,
   type TelegramUser,
 } from "./types.js";
@@ -66,13 +66,13 @@ export class TelegramBridge {
       this.owner.reload();
 
       this.state = "connected";
-      logger.info(`[telegram] Connected as @${this.botUser!.username} (${this.botUser!.first_name})`);
+      telegramLogger.info(`[telegram] Connected as @${this.botUser!.username} (${this.botUser!.first_name})`);
       this.startPolling(token, me.result.id);
       return { state: "connected", botUsername: this.botUser!.username, botName: this.botUser!.first_name };
     } catch (e) {
       this.state = "error";
       this.lastError = (e as Error).message;
-      logger.error("[telegram] Connect failed:", this.lastError);
+      telegramLogger.error("[telegram] Connect failed:", this.lastError);
       return { state: "error", error: this.lastError ?? undefined, retryable: isNetworkFailure(e) };
     }
   }
@@ -83,7 +83,7 @@ export class TelegramBridge {
     this.state = "disconnected";
     this.botUser = null;
     this.lastError = null;
-    logger.info("[telegram] Disconnected");
+    telegramLogger.info("[telegram] Disconnected");
   }
 
   /** Send a text message to a Telegram chat */
@@ -208,7 +208,7 @@ export class TelegramBridge {
           }
           consecutiveErrors++;
           const delay = pollBackoffDelay(consecutiveErrors);
-          logger.error(`[telegram] Poll error (attempt ${consecutiveErrors}, retry in ${Math.round(delay / 1000)}s): ${result.description}`);
+          telegramLogger.error(`[telegram] Poll error (attempt ${consecutiveErrors}, retry in ${Math.round(delay / 1000)}s): ${result.description}`);
           await new Promise(r => setTimeout(r, delay));
           continue;
         }
@@ -240,7 +240,7 @@ export class TelegramBridge {
         if (signal?.aborted || (e as Error).name === "AbortError") return;
         consecutiveErrors++;
         const delay = pollBackoffDelay(consecutiveErrors);
-        logger.error(`[telegram] Poll error (attempt ${consecutiveErrors}, retry in ${Math.round(delay / 1000)}s): ${(e as Error).message}`);
+        telegramLogger.error(`[telegram] Poll error (attempt ${consecutiveErrors}, retry in ${Math.round(delay / 1000)}s): ${(e as Error).message}`);
         await new Promise(r => setTimeout(r, delay));
       }
     }
@@ -249,7 +249,7 @@ export class TelegramBridge {
   private runPendingUpdate(update: any, token: string, state: { done: boolean; delivered: boolean }): void {
     void this.handleUpdate(update, token)
       .then((delivered) => { state.delivered = delivered !== false; state.done = true; })
-      .catch((error: Error) => { logger.error(`[telegram] Update ${update.update_id} failed: ${error.message}`); state.done = true; });
+      .catch((error: Error) => { telegramLogger.error(`[telegram] Update ${update.update_id} failed: ${error.message}`); state.done = true; });
   }
 
   private async handleUpdate(update: any, token: string): Promise<boolean | void> {
@@ -294,7 +294,7 @@ export class TelegramBridge {
 
     const safeName = (senderName || "unknown").replace(/[\x00-\x1f\x7f]/g, "");
     const safeText = text.slice(0, 80).replace(/[\x00-\x1f\x7f]/g, "");
-    logger.info(`[telegram] ${safeName} (${chatId}): ${safeText}${text.length > 80 ? "..." : ""}`);
+    telegramLogger.info(`[telegram] ${safeName} (${chatId}): ${safeText}${text.length > 80 ? "..." : ""}`);
 
     return runDmTurn({
       channel: "telegram", key: chatId, onMessage: this.onMessage, running: this.running,

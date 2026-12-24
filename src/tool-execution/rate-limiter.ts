@@ -183,7 +183,7 @@ export function checkToolRateLimit(toolName: string, sessionId?: string): RateLi
   return rateLimiter.check(toolName, sessionId);
 }
 
-export function recordToolCall(toolName: string, sessionId?: string): void {
+export function recordToolRateLimitUse(toolName: string, sessionId?: string): void {
   rateLimiter.record(toolName, sessionId);
 }
 

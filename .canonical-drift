@@ -21,7 +21,6 @@ prompt src x2
 READ_ONLY_ACTIONS src x2
 readEvents src x2
 recordCanonicalEvent src x2
-recordToolCall src x2
 RecoveryOutcome src x2
 RefusalDetection src x2
 RegistryEntry src x2

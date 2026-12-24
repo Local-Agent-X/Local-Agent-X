@@ -122,12 +122,104 @@ export function rotateAuthToken(): string {
   return config.authToken;
 }
 
+/**
+ * Decide where the agent's workspace lives and set `config.workspace` to it:
+ * move a legacy or cloud-synced workspace onto local disk, refuse an unsafe
+ * one, and link <cwd>/workspace to the result. A new location is recorded
+ * through `applyDiskMutation`; one set by LAX_WORKSPACE (`workspaceEnv`)
+ * stays the running value.
+ */
+function settleWorkspaceLocation(
+  config: ReturnType<typeof configSchema.parse>,
+  diskRaw: Record<string, unknown>,
+  workspaceEnv: string | undefined,
+  applyDiskMutation: (updates: Record<string, unknown>) => void,
+): void {
+  const allowWorkspaceMutation = !isLocalModelQualificationBoot();
+
+  // Workspace location. The packaged desktop app sets LAX_DOCUMENTS_DIR so the
+  // agent workspace lives in the user's Documents (findable in Finder/Explorer,
+  // survives updates) instead of the hidden install dir that "./workspace"
+  // resolves into. When the saved value is still the legacy default, move any
+  // existing files over once and persist the absolute path — after that the
+  // value is non-legacy and this never runs again. Dev / standalone server
+  // (no LAX_DOCUMENTS_DIR) keeps "./workspace".
+  const docsDirRaw = process.env[DESKTOP_ENV.DOCUMENTS_DIR];
+  const docsDir = docsDirRaw ? deOneDrive(docsDirRaw) : undefined;
+  // iCloud-synced Documents (macOS) → keep the high-write workspace on
+  // local-only disk instead of seeding it into a sync engine that evicts
+  // files; otherwise nest under ~/Documents/Local Agent X/workspace so the
+  // "Local Agent X" container mirrors the repo layout (workspace/ holds
+  // apps/, images/, videos/, downloads/, …) and the cwd↔workspace junction
+  // bridges two identically-named "workspace" dirs.
+  const defaultWorkspace = (): string => {
+    if (!docsDir) return "./workspace";
+    return isCloudSyncedDir(docsDir) ? localOnlyWorkspace() : join(docsDir, "Local Agent X", "workspace");
+  };
+  const legacyWorkspace = diskRaw.workspace === undefined || diskRaw.workspace === "./workspace";
+  if (allowWorkspaceMutation && docsDir && !workspaceEnv && legacyWorkspace) {
+    const newWorkspace = defaultWorkspace();
+    migrateWorkspace(resolve(config.workspace), newWorkspace);
+    config.workspace = newWorkspace;
+    applyDiskMutation({ workspace: newWorkspace });
+  }
+
+  // Self-heal a workspace that was previously persisted into OneDrive (older
+  // build, or a manual migration). The bad path is already saved as an
+  // absolute value, so the legacy-only block above won't catch it — correct it
+  // here and move the data onto the real disk.
+  const diskWorkspace = typeof diskRaw.workspace === "string" ? diskRaw.workspace : "./workspace";
+  const healed = deOneDrive(diskWorkspace);
+  if (allowWorkspaceMutation && healed !== diskWorkspace) {
+    migrateWorkspace(resolve(diskWorkspace), resolve(healed));
+    if (!workspaceEnv) config.workspace = healed;
+    applyDiskMutation({ workspace: healed });
+  }
+
+  // macOS analogue: self-heal a workspace persisted under a cloud-synced
+  // Documents (older build, or iCloud "Desktop & Documents" switched on after
+  // install) by relocating it to local-only disk. The workspace inherits the
+  // sync from its parent Documents dir, so check the parent's identity as well
+  // as the path itself (third-party File Providers live under CloudStorage).
+  if (allowWorkspaceMutation && process.platform === "darwin") {
+    const savedWorkspace = typeof diskRaw.workspace === "string" ? diskRaw.workspace : "./workspace";
+    const ws = resolve(savedWorkspace);
+    if (isCloudStoragePath(ws) || isCloudSyncedDir(dirname(ws))) {
+      const local = localOnlyWorkspace();
+      if (resolve(local) !== ws) {
+        migrateWorkspace(ws, local);
+        if (!workspaceEnv) config.workspace = local;
+        applyDiskMutation({ workspace: local });
+      }
+    }
+  }
+
+  // A workspace no write zone may have (unsafeWorkspaceReason) is ignored, not
+  // honored: otherwise one settings write and a restart widen the agent's
+  // write zone to the whole profile or the engine. The default takes its
+  // place, and nothing is moved out of the refused folder.
+  const refused = unsafeWorkspaceReason(resolve(config.workspace));
+  if (refused) {
+    const fallback = defaultWorkspace();
+    logger.warn(`[config] ignoring workspace ${config.workspace}: ${refused}. Using ${fallback} instead.`);
+    config.workspace = fallback;
+    if (!workspaceEnv) applyDiskMutation({ workspace: fallback });
+  }
+
+  // Agent paths and the static file server resolve through config.workspace;
+  // <cwd>/workspace is what a person (or a cwd-relative script) opens in the
+  // install folder. They MUST be the same directory or files land where
+  // nothing finds them. When the workspace was relocated off the cwd, bridge
+  // the two with a junction so every reader and writer converges on one
+  // physical directory.
+  if (allowWorkspaceMutation) ensureWorkspaceLink(config.workspace);
+}
+
 export function loadConfig(): LAXConfig {
   const configPath = getConfigPath();
   let diskRaw: Record<string, unknown> = {};
   let raw: Record<string, unknown> = {};
   let diskDirty = false;
-  const allowWorkspaceMutation = !isLocalModelQualificationBoot();
 
   const applyDiskMutation = (updates: Record<string, unknown>): void => {
     Object.assign(diskRaw, updates);
@@ -262,82 +354,7 @@ export function loadConfig(): LAXConfig {
     deleteDiskKeys("browserPerSessionContext", "browserPerSessionContextMigrated");
   }
 
-  // Workspace location. The packaged desktop app sets LAX_DOCUMENTS_DIR so the
-  // agent workspace lives in the user's Documents (findable in Finder/Explorer,
-  // survives updates) instead of the hidden install dir that "./workspace"
-  // resolves into. When the saved value is still the legacy default, move any
-  // existing files over once and persist the absolute path — after that the
-  // value is non-legacy and this never runs again. Dev / standalone server
-  // (no LAX_DOCUMENTS_DIR) keeps "./workspace".
-  const docsDirRaw = process.env[DESKTOP_ENV.DOCUMENTS_DIR];
-  const docsDir = docsDirRaw ? deOneDrive(docsDirRaw) : undefined;
-  // iCloud-synced Documents (macOS) → keep the high-write workspace on
-  // local-only disk instead of seeding it into a sync engine that evicts
-  // files; otherwise nest under ~/Documents/Local Agent X/workspace so the
-  // "Local Agent X" container mirrors the repo layout (workspace/ holds
-  // apps/, images/, videos/, downloads/, …) and the cwd↔workspace junction
-  // bridges two identically-named "workspace" dirs.
-  const defaultWorkspace = (): string => {
-    if (!docsDir) return "./workspace";
-    return isCloudSyncedDir(docsDir) ? localOnlyWorkspace() : join(docsDir, "Local Agent X", "workspace");
-  };
-  const legacyWorkspace = diskRaw.workspace === undefined || diskRaw.workspace === "./workspace";
-  if (allowWorkspaceMutation && docsDir && !workspaceEnv && legacyWorkspace) {
-    const newWorkspace = defaultWorkspace();
-    migrateWorkspace(resolve(config.workspace), newWorkspace);
-    config.workspace = newWorkspace;
-    applyDiskMutation({ workspace: newWorkspace });
-  }
-
-  // Self-heal a workspace that was previously persisted into OneDrive (older
-  // build, or a manual migration). The bad path is already saved as an
-  // absolute value, so the legacy-only block above won't catch it — correct it
-  // here and move the data onto the real disk.
-  const diskWorkspace = typeof diskRaw.workspace === "string" ? diskRaw.workspace : "./workspace";
-  const healed = deOneDrive(diskWorkspace);
-  if (allowWorkspaceMutation && healed !== diskWorkspace) {
-    migrateWorkspace(resolve(diskWorkspace), resolve(healed));
-    if (!workspaceEnv) config.workspace = healed;
-    applyDiskMutation({ workspace: healed });
-  }
-
-  // macOS analogue: self-heal a workspace persisted under a cloud-synced
-  // Documents (older build, or iCloud "Desktop & Documents" switched on after
-  // install) by relocating it to local-only disk. The workspace inherits the
-  // sync from its parent Documents dir, so check the parent's identity as well
-  // as the path itself (third-party File Providers live under CloudStorage).
-  if (allowWorkspaceMutation && process.platform === "darwin") {
-    const savedWorkspace = typeof diskRaw.workspace === "string" ? diskRaw.workspace : "./workspace";
-    const ws = resolve(savedWorkspace);
-    if (isCloudStoragePath(ws) || isCloudSyncedDir(dirname(ws))) {
-      const local = localOnlyWorkspace();
-      if (resolve(local) !== ws) {
-        migrateWorkspace(ws, local);
-        if (!workspaceEnv) config.workspace = local;
-        applyDiskMutation({ workspace: local });
-      }
-    }
-  }
-
-  // A workspace no write zone may have (unsafeWorkspaceReason) is ignored, not
-  // honored: otherwise one settings write and a restart widen the agent's
-  // write zone to the whole profile or the engine. The default takes its
-  // place, and nothing is moved out of the refused folder.
-  const refused = unsafeWorkspaceReason(resolve(config.workspace));
-  if (refused) {
-    const fallback = defaultWorkspace();
-    logger.warn(`[config] ignoring workspace ${config.workspace}: ${refused}. Using ${fallback} instead.`);
-    config.workspace = fallback;
-    if (!workspaceEnv) applyDiskMutation({ workspace: fallback });
-  }
-
-  // Agent paths and the static file server resolve through config.workspace;
-  // <cwd>/workspace is what a person (or a cwd-relative script) opens in the
-  // install folder. They MUST be the same directory or files land where
-  // nothing finds them. When the workspace was relocated off the cwd, bridge
-  // the two with a junction so every reader and writer converges on one
-  // physical directory.
-  if (allowWorkspaceMutation) ensureWorkspaceLink(config.workspace);
+  settleWorkspaceLocation(config, diskRaw, workspaceEnv, applyDiskMutation);
 
   // Inject actual app URL into system prompt (works with any port)
   const appUrl = `http://127.0.0.1:${config.port}`;

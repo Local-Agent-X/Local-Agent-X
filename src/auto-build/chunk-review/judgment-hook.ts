@@ -80,7 +80,7 @@ export function createLlmJudgmentHook(llmCall: LlmCall): JudgmentHook {
 
     let raw: string;
     try {
-      raw = await callWithTimeout(llmCall, prompt, input.signal, CLASSIFIER_TIMEOUT_MS);
+      raw = await callWithTimeout(llmCall, prompt, input.signal, CLASSIFIER_TIMEOUT_MS, "classifier timeout");
     } catch {
       return null; // fail open
     }
@@ -224,7 +224,7 @@ export function parseJudgmentResponse(raw: string): JudgmentResult | null {
 
 // ── filesystem reads (best-effort) ────────────────────────────────────────
 
-function readConstitution(projectDir: string): string {
+export function readConstitution(projectDir: string): string {
   const candidates = ["spec/constitution.md", "spec/CONSTITUTION.md", "CONSTITUTION.md"];
   for (const rel of candidates) {
     const p = join(projectDir, rel);
@@ -255,16 +255,17 @@ function readChangedFiles(projectDir: string, changed: string[]): string {
 
 // ── timeout race ──────────────────────────────────────────────────────────
 
-async function callWithTimeout(
+export async function callWithTimeout(
   fn: LlmCall,
   prompt: string,
   signal: AbortSignal | undefined,
   timeoutMs: number,
+  timeoutMessage: string,
 ): Promise<string> {
-  const SENTINEL = Symbol("judgment-timeout");
+  const SENTINEL = Symbol("timeout");
   const wallclock = new Promise<typeof SENTINEL>((r) => setTimeout(() => r(SENTINEL), timeoutMs));
   const call = fn(prompt, signal).catch(() => "");
   const winner = await Promise.race([call, wallclock]);
-  if (winner === SENTINEL) throw new Error("classifier timeout");
+  if (winner === SENTINEL) throw new Error(timeoutMessage);
   return String(winner || "");
 }

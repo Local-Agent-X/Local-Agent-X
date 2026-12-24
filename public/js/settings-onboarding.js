@@ -296,16 +296,29 @@ async function onboardSaveCustom() {
 
 async function onboardCheckOllama() {
   const status = document.getElementById('ob-connect-status');
+  const show = (color, text) => { if (status) { status.style.color = color; status.textContent = text; } };
+  const failed = 'var(--err, #c66)';
+  let res;
   try {
-    const res = await fetch('/api/models/local');
-    const data = await res.json();
-    if (data && data.length > 0) {
-      if (status) { status.style.color = 'var(--accent)'; status.textContent = 'Ollama connected! Found ' + data.length + ' model(s).'; }
-    } else {
-      if (status) status.textContent = 'Ollama is running but no models found. Run: ollama pull llama3';
-    }
+    res = await apiFetch('/api/models/local');
   } catch (e) {
-    if (status) status.textContent = 'Could not connect to Ollama. Make sure it is running.';
+    show(failed, 'Could not connect to Ollama. Make sure it is running.');
+    return;
+  }
+  // A body that isn't JSON is a failed check too, told by its status below.
+  const data = await res.json().catch(() => null);
+  if (res.status === 502 && data?.error) {
+    // The route's answer when Ollama isn't running; it says how to start it.
+    show(failed, data.error);
+  } else if (!res.ok) {
+    show(failed, `The Ollama check failed: ${data?.error || 'HTTP ' + res.status}`);
+  } else if (!Array.isArray(data?.models)) {
+    show(failed, 'The Ollama check failed: unexpected reply');
+  } else if (data.models.length === 0) {
+    show('var(--accent)', 'Ollama is running but no models found. Run: ollama pull llama3');
+  } else {
+    const names = data.models.slice(0, 3).map(m => m.name).join(', ') + (data.models.length > 3 ? ', …' : '');
+    show('var(--accent)', `Ollama connected! Found ${data.models.length} model(s): ${names}`);
   }
 }
 

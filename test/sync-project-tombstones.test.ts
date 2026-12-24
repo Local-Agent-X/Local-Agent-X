@@ -3,8 +3,8 @@
  * sync-pull from re-adding projects the user explicitly deleted.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -14,6 +14,8 @@ import {
   listTombstonedProjectIds,
   applyProjectTombstones,
 } from "../src/sync/project-tombstones.js";
+import { pullAgentProjects } from "../src/sync/pull-files/pull-merged-json.js";
+import type { Project } from "../src/agent-store/project-store.js";
 
 let dataDir: string;
 let syncRepoDir: string;
@@ -93,5 +95,78 @@ describe("end-to-end roaming scenario", () => {
     const tombstoned = listTombstonedProjectIds(paths);
     const result = applyProjectTombstones(remoteProjects, tombstoned);
     expect(result).toHaveLength(0);
+  });
+});
+
+// The pull itself, read back through a project store opened on the same data
+// folder, as the app opens it when it starts.
+describe("pullAgentProjects", () => {
+  const project = (id: string, updatedAt: number): Project =>
+    ({ id, name: `Name of ${id}`, description: "", agentIds: [], createdAt: 1, updatedAt });
+  const [A, B, C] = [project("proj-a", 30), project("proj-b", 20), project("proj-c", 10)];
+
+  const writeProjects = (dir: string, projects: Project[]): void =>
+    writeFileSync(join(dir, "agent-projects.json"), JSON.stringify(projects));
+
+  /** What the app lists after a start, latest updated first. */
+  async function listedProjects(): Promise<Project[]> {
+    vi.stubEnv("LAX_DATA_DIR", dataDir);
+    vi.resetModules();
+    const { ProjectStore } = await import("../src/agent-store/project-store.js");
+    return ProjectStore.getInstance().list();
+  }
+
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("a project deleted on another computer is gone here after the pull", async () => {
+    writeProjects(dataDir, [A, B]);
+    writeProjects(syncRepoDir, [A, B, C]);
+    const otherDataDir = mkdtempSync(join(tmpdir(), "projtomb-other-"));
+    try {
+      tombstoneProject(projectTombstonePaths(otherDataDir, syncRepoDir), "proj-b", "Name of proj-b");
+      await pullAgentProjects(dataDir, syncRepoDir);
+    } finally {
+      rmSync(otherDataDir, { recursive: true, force: true });
+    }
+    expect(await listedProjects()).toEqual([A, C]);
+  });
+
+  it("with no tombstones, the pull keeps this computer's projects and adds the synced ones", async () => {
+    writeProjects(dataDir, [A, B]);
+    writeProjects(syncRepoDir, [A, C]);
+    await pullAgentProjects(dataDir, syncRepoDir);
+    expect(await listedProjects()).toEqual([A, B, C]);
+  });
+
+  it("a project deleted here stays deleted at the next pull, until its tombstone is cleared", async () => {
+    const paths = projectTombstonePaths(dataDir, syncRepoDir);
+    writeProjects(dataDir, [A]);
+    writeProjects(syncRepoDir, [A, B, C]);
+    tombstoneProject(paths, "proj-b", "Name of proj-b");
+    await pullAgentProjects(dataDir, syncRepoDir);
+    expect(await listedProjects()).toEqual([A, C]);
+
+    clearProjectTombstone(paths, "proj-b");
+    await pullAgentProjects(dataDir, syncRepoDir);
+    expect(await listedProjects()).toEqual([A, B, C]);
+  });
+
+  it("a project deleted here stays deleted on this computer's own record when the synced one is missing", async () => {
+    const paths = projectTombstonePaths(dataDir, syncRepoDir);
+    writeProjects(dataDir, [A]);
+    tombstoneProject(paths, "proj-b", "Name of proj-b");
+    rmSync(join(paths.syncDir, "proj-b.json"));
+    writeProjects(syncRepoDir, [A, B, C]);
+    await pullAgentProjects(dataDir, syncRepoDir);
+    expect(await listedProjects()).toEqual([A, C]);
+  });
+
+  it("a project both computers have takes the fields of the side that updated it last", async () => {
+    const editedHere = { ...A, name: "Renamed here", updatedAt: 50 };
+    const editedThere = { ...B, name: "Renamed there", updatedAt: 40 };
+    writeProjects(dataDir, [editedHere, B]);
+    writeProjects(syncRepoDir, [A, editedThere]);
+    await pullAgentProjects(dataDir, syncRepoDir);
+    expect(await listedProjects()).toEqual([editedHere, editedThere]);
   });
 });

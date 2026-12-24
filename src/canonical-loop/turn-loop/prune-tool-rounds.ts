@@ -10,12 +10,17 @@
  * becomes a one-line stub naming the tool and its size; the file is still on
  * disk and the command can run again. User and assistant rows stay verbatim.
  *
- * The stub boundary is pinned per op and moves only when moving it reclaims at
- * least PRUNE_BATCH_MIN_RECLAIM_TOKENS and the view is past the fill line the
- * caller checks (toolRoundPruneAtPercent): until then nothing is stubbed. Stubbing only ever moves forward, so
- * every row before the old boundary is byte-identical from one turn to the next
- * and a provider's prefix cache (a local runtime's KV cache) survives up to it:
- * a batch costs a re-read of the stretch it changed, not of the whole view.
+ * The stub boundary is pinned per op and moves only when the view is past the
+ * fill line the caller checks (toolRoundPruneAtPercent) AND moving it pays for
+ * what it costs (compaction-policy.ts pruneBatchPays): until then nothing is
+ * stubbed. A batch changes rows in the middle of the view, so every provider
+ * that caches by prefix reads again everything after the first row it
+ * changed. A batch that takes out little leaves nearly all of the view to be
+ * read again, and a tool loop whose every round reads a few large files made
+ * one each round: 260-390k tokens written to cache on four rounds running
+ * (2026-12-24). Stubbing only ever moves forward, so every row before the old
+ * boundary is byte-identical from one turn to the next and a provider's prefix
+ * cache (a local runtime's KV cache) survives up to it.
  * Like the rest of the turn loop's compaction this reshapes only the per-turn
  * view, never op_messages.
  */
@@ -24,10 +29,11 @@ import { elidedToolResultStub, isElidedToolResult } from "../../harness-text.js"
 import { getToolTimeout } from "../../tool-execution/tool-timeout.js";
 import { estimateTokens } from "../../context-manager/token-estimation.js";
 import {
-  PRUNE_BATCH_MIN_RECLAIM_TOKENS,
   PRUNE_KEEP_TOOL_ROUNDS,
   PRUNE_MIN_RESULT_CHARS,
+  pruneBatchPays,
 } from "../../context-manager/compaction-policy.js";
+import { extractText } from "./content-extract.js";
 
 const MAX_TRACKED_OPS = 500;
 /** opId → messageId of the first row kept whole. */
@@ -70,6 +76,18 @@ function reclaimable(messages: CanonicalMessage[], from: number, to: number): nu
   return tokens;
 }
 
+/** What rows [from, end) cost to send, in the estimate `reclaimable` uses. */
+function viewTokens(messages: CanonicalMessage[], from: number): number {
+  let tokens = 0;
+  for (let i = Math.max(0, from); i < messages.length; i++) {
+    const m = messages[i];
+    if (m.role === "tool_result") { tokens += estimateTokens(resultText(m.content)); continue; }
+    const calls = toolCallsOf(m);
+    tokens += estimateTokens(extractText(m.content)) + (calls.length > 0 ? estimateTokens(JSON.stringify(calls)) : 0);
+  }
+  return tokens;
+}
+
 function stubRows(messages: CanonicalMessage[], before: number): CanonicalMessage[] {
   const names = new Map<string, string>();
   for (let i = 0; i < before; i++) {
@@ -108,22 +126,34 @@ export function pruneToolRounds(
   // new batch (compactHistory: past toolRoundPruneAtPercent of the window). A
   // boundary already pinned is applied either way, so the cached prefix holds.
   fullEnough: (view: CanonicalMessage[]) => boolean = () => true,
-): { messages: CanonicalMessage[]; changed: boolean; frontierMessageId?: string } {
+  // Index of the first row still in the view: the rows before it are covered
+  // by the op's summary (compact-summary-cache.ts), so stubbing them takes
+  // nothing out and they are no part of what a batch leaves to be read again.
+  viewFrom = 0,
+): { messages: CanonicalMessage[]; changed: boolean; frontierMessageId?: string; batchTaken: boolean } {
   const pinnedId = opId ? pinnedBoundary.get(opId) : undefined;
   const pinnedAt = pinnedId ? messages.findIndex((m) => m.messageId === pinnedId) : -1;
   const target = keepBoundary(messages);
   let boundary = pinnedAt;
-  if (
-    target > Math.max(pinnedAt, 0)
-    && reclaimable(messages, pinnedAt, target) >= PRUNE_BATCH_MIN_RECLAIM_TOKENS
-    && fullEnough(pinnedAt > 0 ? stubRows(messages, pinnedAt) : messages)
-  ) {
-    boundary = target;
-    if (opId) pin(opId, messages[target].messageId);
+  let batchTaken = false;
+  if (target > Math.max(pinnedAt, 0)) {
+    const reclaim = reclaimable(messages, Math.max(pinnedAt, viewFrom), target);
+    const current = pinnedAt > 0 ? stubRows(messages, pinnedAt) : messages;
+    if (pruneBatchPays(reclaim, viewTokens(current, viewFrom)) && fullEnough(current)) {
+      boundary = target;
+      batchTaken = true;
+      if (opId) pin(opId, messages[target].messageId);
+    }
   }
-  if (boundary <= 0) return { messages, changed: false };
+  if (boundary <= 0) return { messages, changed: false, batchTaken };
   const out = stubRows(messages, boundary);
-  return { messages: out, changed: out.some((m, i) => m !== messages[i]), frontierMessageId: out[boundary - 1].messageId };
+  return { messages: out, changed: out.some((m, i) => m !== messages[i]), frontierMessageId: out[boundary - 1].messageId, batchTaken };
+}
+
+/** The row an op's stubbing stops at, when it has one: part of the view's
+ *  shape (compact-history.ts viewShape). */
+export function prunedBoundaryId(opId: string): string | undefined {
+  return pinnedBoundary.get(opId);
 }
 
 /** Test-only: forget every pinned boundary. */

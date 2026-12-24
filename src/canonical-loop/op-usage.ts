@@ -143,6 +143,12 @@ export interface LastTurnUsage {
 	 * that's aggregateOpUsage's job).
 	 */
 	contextTokens: number;
+	/**
+	 * The shape of the view that turn was sent (ProviderStateEnvelope.viewShape;
+	 * "" for the op's rows as stored). The count sizes a later view only when
+	 * that view has this shape (turn-loop/compact-history.ts).
+	 */
+	viewShape: string;
 }
 
 /**
@@ -166,9 +172,14 @@ export interface LastTurnUsage {
  *    turns at 245k/286k/201k against a 200k window; worst case
  *    op_chat_turn_1e3cd8be27e949ed t0 = 3,032,073 with no observedTools),
  *    because observedTools recording only began 2026-06-26.
- *  - viewCompacted === true: the request behind this usage was the ephemeral
- *    COMPACTED view; anchoring it against the next turn's full replay
- *    under-sizes the context and freezes compaction one turn after it fired.
+ *  - viewCompacted === true with no viewShape: the request behind this usage
+ *    was a reshaped view no later view can be matched to; anchoring it
+ *    against a view of another shape under-sizes the context and freezes
+ *    compaction one turn after it fired. With a shape the reading is
+ *    returned, and the caller uses it only for a view of that shape: refusing
+ *    every reshaped turn left an op on the characters estimate from its first
+ *    stubbed tool result on, and that estimate read a code-heavy view 30% low
+ *    (282k for 401k real, 2026-12-24).
  *  - observedTools present: the CLI-proxy path ran tools in-stream, and its
  *    terminal result frame reports usage summed ACROSS those iterations, not
  *    the last request (op_chat_turn_544d968972fc456f t0, claude-opus-4-8,
@@ -215,7 +226,7 @@ export function lastTurnUsage(opId: string, transport: AnthropicBillingLane = "c
 			// the honest fallback is the whole-view estimate.
 			if (ps.adapterName !== ANTHROPIC_ADAPTER_NAME) return null;
 			if (typeof ps.viewCompacted !== "boolean") return null; // pre-marker era
-			if (ps.viewCompacted) return null;
+			if (ps.viewCompacted && typeof ps.viewShape !== "string") return null;
 			if ((turn.observedTools?.length ?? 0) > 0) return null;
 			const cacheRead = payload.cacheReadTokens;
 			const cacheCreate = payload.cacheCreateTokens;
@@ -232,7 +243,7 @@ export function lastTurnUsage(opId: string, transport: AnthropicBillingLane = "c
 			// can't exceed the lane's measured ceiling even for a 1M-rated model,
 			// so a larger sum is a cumulative overcount and must not anchor.
 			if (contextTokens > effectiveContextWindow(model, transport)) return null;
-			return { turnIdx: turn.turnIdx, contextTokens };
+			return { turnIdx: turn.turnIdx, contextTokens, viewShape: ps.viewShape ?? "" };
 		}
 		return null;
 	} catch {

@@ -72,6 +72,9 @@ export interface TurnInput {
    * usage (its token counts describe the summary view, not the full replay).
    */
   viewCompacted?: boolean;
+  /** The shape of that view (ProviderStateEnvelope.viewShape), stamped with
+   *  viewCompacted. Adapters ignore it. */
+  viewShape?: string;
   /**
    * How many rows at the TAIL of the request the adapter builds are sent on
    * this turn only, and are therefore gone from the next one. Today that is

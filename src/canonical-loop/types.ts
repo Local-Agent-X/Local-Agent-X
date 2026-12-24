@@ -50,6 +50,16 @@ export interface ProviderStateEnvelope {
    * is refused as an anchor too.
    */
   viewCompacted?: boolean;
+  /**
+   * Names how that view was reshaped: where the tool-output stubbing stopped
+   * and which summary stood in front (compact-history.ts
+   * CompactHistoryResult.viewShape; "" for the op's rows as stored). The next
+   * turn's view, built with the same shape, is this one plus the rows appended
+   * since, so this turn's usage sizes it. Stamped with viewCompacted. Absent
+   * on a reshaped view no later view can be matched to (and on rows from
+   * before the stamp): lastTurnUsage refuses those as anchors.
+   */
+  viewShape?: string;
 }
 
 // ── Redirect instruction (PRD §13) ────────────────────────────────────────

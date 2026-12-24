@@ -19,6 +19,7 @@ interface TurnOpts {
 	adapterName?: string;
 	/** Explicit boolean = stamped row; undefined = pre-marker-era row. */
 	viewCompacted?: boolean;
+	viewShape?: string;
 	observedTools?: string[];
 }
 
@@ -31,6 +32,7 @@ function turn(opId: string, turnIdx: number, providerPayload: unknown, opts: Tur
 			adapterVersion: "1",
 			providerPayload,
 			...(opts.viewCompacted !== undefined ? { viewCompacted: opts.viewCompacted } : {}),
+			...(opts.viewShape !== undefined ? { viewShape: opts.viewShape } : {}),
 		},
 		toolCallSummary: [],
 		...(opts.observedTools ? { observedTools: opts.observedTools } : {}),
@@ -57,7 +59,7 @@ describe("lastTurnUsage — real context size of the LAST turn with usage", () =
 		cleanup.push(opId);
 		insertOpTurn(turn(opId, 0, { ...fullUsage, usageInputTokens: 1_000, usageOutputTokens: 100, cacheReadTokens: 0, cacheCreateTokens: 900 }, stamped));
 		insertOpTurn(turn(opId, 1, fullUsage, stamped));
-		expect(lastTurnUsage(opId)).toEqual({ turnIdx: 1, contextTokens: 42_500 });
+		expect(lastTurnUsage(opId)).toEqual({ turnIdx: 1, contextTokens: 42_500, viewShape: "" });
 	});
 
 	it("skips trailing turns without usage and anchors on the last one that has it", () => {
@@ -65,7 +67,7 @@ describe("lastTurnUsage — real context size of the LAST turn with usage", () =
 		cleanup.push(opId);
 		insertOpTurn(turn(opId, 0, fullUsage, stamped));
 		insertOpTurn(turn(opId, 1, {}, stamped)); // committed turn, no usage recorded
-		expect(lastTurnUsage(opId)).toEqual({ turnIdx: 0, contextTokens: 42_500 });
+		expect(lastTurnUsage(opId)).toEqual({ turnIdx: 0, contextTokens: 42_500, viewShape: "" });
 	});
 
 	it("returns null when no turn recorded usage (and for unknown ops)", () => {
@@ -80,7 +82,18 @@ describe("lastTurnUsage — real context size of the LAST turn with usage", () =
 	// turn whose request was the compacted view records usage far below the full
 	// replay the next turn rebuilds. Anchoring on it would report the context as
 	// small, skip re-compaction, and send the over-window history raw.
-	it("refuses the anchor when the anchoring turn's view was compacted", () => {
+	// A reshaped view that names its shape is a reading the caller can use, for
+	// a view of that shape only: refusing every reshaped turn left an op on the
+	// characters estimate from its first stubbed tool result on.
+	it("returns a reshaped turn's usage with the shape of the view it measured", () => {
+		const opId = "op_ltu_test_shaped";
+		cleanup.push(opId);
+		insertOpTurn(turn(opId, 0, fullUsage, stamped));
+		insertOpTurn(turn(opId, 1, { ...fullUsage, cacheReadTokens: 5_000 }, { viewCompacted: true, viewShape: "m7|abc:12" }));
+		expect(lastTurnUsage(opId)).toEqual({ turnIdx: 1, contextTokens: 7_500, viewShape: "m7|abc:12" });
+	});
+
+	it("refuses the anchor when the anchoring turn's view was compacted and names no shape", () => {
 		const opId = "op_ltu_test_compacted";
 		cleanup.push(opId);
 		insertOpTurn(turn(opId, 0, fullUsage, stamped));
@@ -142,7 +155,7 @@ describe("lastTurnUsage — era marker and plausibility clamp", () => {
 		const opId = "op_ltu_test_stamped";
 		cleanup.push(opId);
 		insertOpTurn(turn(opId, 0, fullUsage, { viewCompacted: false }));
-		expect(lastTurnUsage(opId)).toEqual({ turnIdx: 0, contextTokens: 42_500 });
+		expect(lastTurnUsage(opId)).toEqual({ turnIdx: 0, contextTokens: 42_500, viewShape: "" });
 	});
 
 	// Backstop for cumulative rows that slip past the era marker: a context
@@ -158,7 +171,7 @@ describe("lastTurnUsage — era marker and plausibility clamp", () => {
 		const opId = "op_ltu_test_atwindow";
 		cleanup.push(opId);
 		insertOpTurn(turn(opId, 0, { ...fullUsage, cacheReadTokens: 197_500, usageInputTokens: 1_000, usageOutputTokens: 1_000, cacheCreateTokens: 500 }, stamped)); // == 200k
-		expect(lastTurnUsage(opId)).toEqual({ turnIdx: 0, contextTokens: 200_000 });
+		expect(lastTurnUsage(opId)).toEqual({ turnIdx: 0, contextTokens: 200_000, viewShape: "" });
 	});
 
 	it("refuses when the turn recorded no model — clamp cannot default", () => {
@@ -184,7 +197,7 @@ describe("lastTurnUsage — lane-aware plausibility clamp", () => {
 		const opId = "op_ltu_test_tp_api";
 		cleanup.push(opId);
 		insertOpTurn(turn(opId, 0, opus300k, stamped));
-		expect(lastTurnUsage(opId, "api")).toEqual({ turnIdx: 0, contextTokens: 300_000 });
+		expect(lastTurnUsage(opId, "api")).toEqual({ turnIdx: 0, contextTokens: 300_000, viewShape: "" });
 	});
 
 	it("refuses the same 300k opus-4-8 turn on the subscription lane (276k measured ceiling)", () => {
@@ -199,7 +212,7 @@ describe("lastTurnUsage — lane-aware plausibility clamp", () => {
 		const opId = "op_ltu_test_tp_cli_proven";
 		cleanup.push(opId);
 		insertOpTurn(turn(opId, 0, { model: "claude-opus-4-8", usageInputTokens: 1_000, usageOutputTokens: 1_000, cacheReadTokens: 247_500, cacheCreateTokens: 500 }, stamped));
-		expect(lastTurnUsage(opId, "cli")).toEqual({ turnIdx: 0, contextTokens: 250_000 });
+		expect(lastTurnUsage(opId, "cli")).toEqual({ turnIdx: 0, contextTokens: 250_000, viewShape: "" });
 	});
 
 	it("refuses a 250k turn on the subscription lane for a model the lane was never measured on", () => {
@@ -207,7 +220,7 @@ describe("lastTurnUsage — lane-aware plausibility clamp", () => {
 		cleanup.push(opId);
 		insertOpTurn(turn(opId, 0, { model: "claude-sonnet-5", usageInputTokens: 1_000, usageOutputTokens: 1_000, cacheReadTokens: 247_500, cacheCreateTokens: 500 }, stamped));
 		expect(lastTurnUsage(opId, "cli")).toBeNull();
-		expect(lastTurnUsage(opId, "api")).toEqual({ turnIdx: 0, contextTokens: 250_000 });
+		expect(lastTurnUsage(opId, "api")).toEqual({ turnIdx: 0, contextTokens: 250_000, viewShape: "" });
 	});
 
 	it("still anchors a plausible sub-ceiling opus-4-8 turn on the subscription lane", () => {
@@ -215,7 +228,7 @@ describe("lastTurnUsage — lane-aware plausibility clamp", () => {
 		cleanup.push(opId);
 		// total = 150k, well under every ceiling.
 		insertOpTurn(turn(opId, 0, { model: "claude-opus-4-8", usageInputTokens: 1_000, usageOutputTokens: 1_000, cacheReadTokens: 147_500, cacheCreateTokens: 500 }, stamped));
-		expect(lastTurnUsage(opId, "cli")).toEqual({ turnIdx: 0, contextTokens: 150_000 });
+		expect(lastTurnUsage(opId, "cli")).toEqual({ turnIdx: 0, contextTokens: 150_000, viewShape: "" });
 	});
 });
 

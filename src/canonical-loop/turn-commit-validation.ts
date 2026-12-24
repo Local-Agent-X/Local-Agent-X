@@ -109,7 +109,8 @@ function isProviderState(value: unknown): boolean {
   if (!record(value)) return false;
   return typeof value.adapterName === "string" && typeof value.adapterVersion === "string"
     && Object.prototype.hasOwnProperty.call(value, "providerPayload")
-    && (value.viewCompacted === undefined || typeof value.viewCompacted === "boolean");
+    && (value.viewCompacted === undefined || typeof value.viewCompacted === "boolean")
+    && (value.viewShape === undefined || typeof value.viewShape === "string");
 }
 
 function isToolSummary(value: unknown): value is ToolCallSummary {

@@ -186,7 +186,7 @@ describe("locateAnchor — mapping real usage onto the message view", () => {
       at(tr("r1", "t1", "res"), 1, 2),  // appended after it
       at(u("n1", "nudge"), 2, 0),
     ];
-    const anchor = locateAnchor(msgs, { turnIdx: 1, contextTokens: 42_000 });
+    const anchor = locateAnchor(msgs, { turnIdx: 1, contextTokens: 42_000, viewShape: "" });
     expect(anchor).toEqual({ anchorTokens: 42_000, estimateFrom: 4 });
   });
 
@@ -196,27 +196,40 @@ describe("locateAnchor — mapping real usage onto the message view", () => {
       at(tr("r1", "t1", "res1"), 0, 1),
       at(tr("r2", "t2", "res2"), 0, 2),
     ];
-    const anchor = locateAnchor(msgs, { turnIdx: 0, contextTokens: 9_000 });
+    const anchor = locateAnchor(msgs, { turnIdx: 0, contextTokens: 9_000, viewShape: "" });
     expect(anchor).toEqual({ anchorTokens: 9_000, estimateFrom: 1 });
   });
 
   it("anchor covers everything when nothing was appended since the response", () => {
     const msgs = [at(u("u1", "q"), 0, 0), at(a("a1", "r"), 0, 1)];
-    const anchor = locateAnchor(msgs, { turnIdx: 0, contextTokens: 5_000 });
+    const anchor = locateAnchor(msgs, { turnIdx: 0, contextTokens: 5_000, viewShape: "" });
     expect(anchor).toEqual({ anchorTokens: 5_000, estimateFrom: 2 });
   });
 
   it("refuses to map when a row is missing turnIdx", () => {
     const msgs = [at(u("u1", "q"), 0, 0), a("a1", "r")]; // a1 has no turnIdx
-    expect(locateAnchor(msgs, { turnIdx: 0, contextTokens: 5_000 })).toBeNull();
+    expect(locateAnchor(msgs, { turnIdx: 0, contextTokens: 5_000, viewShape: "" })).toBeNull();
   });
 
-  it("refuses to map when a compaction summary row reshaped the view", () => {
+  // The op's summary row opens the view the anchoring response counted, so it
+  // sits before the split. Whether that response measured THIS summary is the
+  // shape check in compactHistory, not a question for the mapping.
+  it("maps a view that opens with the op's summary row", () => {
     const msgs = [
-      at({ messageId: "compact-summary-a1", role: "user", content: { text: "[summary]" } }, 0, 0),
+      { messageId: "compact-summary-a1", role: "user" as const, content: { text: "[summary]" } },
+      at(a("a1", "r"), 3, 0),
+      at(tr("r1", "t1", "res"), 3, 1),
+    ];
+    expect(locateAnchor(msgs, { turnIdx: 3, contextTokens: 5_000, viewShape: "|k" })).toEqual({ anchorTokens: 5_000, estimateFrom: 2 });
+  });
+
+  it("refuses to map when a summary row sits anywhere but first", () => {
+    const msgs = [
+      at(u("u1", "q"), 0, 0),
+      { messageId: "compact-summary-a1", role: "user" as const, content: { text: "[summary]" } },
       at(a("a1", "r"), 0, 1),
     ];
-    expect(locateAnchor(msgs, { turnIdx: 0, contextTokens: 5_000 })).toBeNull();
+    expect(locateAnchor(msgs, { turnIdx: 0, contextTokens: 5_000, viewShape: "" })).toBeNull();
   });
 
   it("refuses to map when rows don't split cleanly around the anchor turn", () => {
@@ -225,7 +238,7 @@ describe("locateAnchor — mapping real usage onto the message view", () => {
       at(a("a1", "r1"), 1, 1),
       at(tr("r1", "t1", "res"), 1, 2),
     ];
-    expect(locateAnchor(msgs, { turnIdx: 1, contextTokens: 5_000 })).toBeNull();
+    expect(locateAnchor(msgs, { turnIdx: 1, contextTokens: 5_000, viewShape: "" })).toBeNull();
   });
 });
 
@@ -237,7 +250,7 @@ describe("compactHistory — anchored sizing", () => {
       at(a("a1", "r1"), 0, 1),
       at(tr("r1", "t1", "res"), 0, 2),
     ];
-    await compactHistory(msgs, "claude-opus-4-8", { turnIdx: 0, contextTokens: 77_000 });
+    await compactHistory(msgs, "claude-opus-4-8", { turnIdx: 0, contextTokens: 77_000, viewShape: "" });
     expect(mockStatus).toHaveBeenCalledWith(
       expect.any(Array),
       "claude-opus-4-8",
@@ -250,7 +263,7 @@ describe("compactHistory — anchored sizing", () => {
   it("falls back to the pure estimate when the anchor can't map onto the view", async () => {
     mockStatus.mockReturnValue(status(10, false));
     const msgs = [u("u1", "seed"), a("a1", "r1")]; // no turnIdx on rows
-    await compactHistory(msgs, "claude-opus-4-8", { turnIdx: 0, contextTokens: 77_000 });
+    await compactHistory(msgs, "claude-opus-4-8", { turnIdx: 0, contextTokens: 77_000, viewShape: "" });
     expect(mockStatus).toHaveBeenCalledWith(expect.any(Array), "claude-opus-4-8", undefined, "cli", 0);
   });
 
@@ -303,8 +316,10 @@ describe("compactHistory — forced compaction (provider overflow recovery)", ()
     forceCompactNext("op-once");
     expect((await compactHistory(msgs, "claude-opus-4-8", null, "op-once")).compacted).toBe(true);
     mockSummarize.mockClear();
+    // Under the line and not forced again: nothing is summarized a second time,
+    // and the view stays the one the forced pass made.
     const second = await compactHistory(msgs, "claude-opus-4-8", null, "op-once");
-    expect(second.compacted).toBe(false);
+    expect(second.compacted).toBe(true);
     expect(mockSummarize).not.toHaveBeenCalled();
   });
 });
@@ -332,8 +347,8 @@ describe("compactHistory — replaced-range citation for recall", () => {
     expect(content.text).toContain("messages, range u1:u2]");
     expect(recallCursorOf(content.text)).toBe("u1:u2");
     expect(content.summaryRange).toEqual({ firstId: "u1", lastId: "u2" });
-    // the compacted view stays deliberately un-anchorable
-    expect(locateAnchor(out, { turnIdx: 0, contextTokens: 1_000 })).toBeNull();
+    // no opId: nothing is pinned, so the view names no shape a later one could match
+    expect((await compactHistory(msgs, "claude-sonnet-4-6")).viewShape).toBeUndefined();
   });
 
   it("merged-into-user-row branch carries the same range text and metadata", async () => {

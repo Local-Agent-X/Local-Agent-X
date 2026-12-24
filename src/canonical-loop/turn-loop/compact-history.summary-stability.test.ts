@@ -2,17 +2,17 @@
 // COMPACTION, which is the only regime where the 4.85M-write bug occurs.
 //
 // The turn loop never persists the compacted view: every turn rebuilds from
-// readOpMessages and re-runs compactHistory, and safeSplitIndex advances by
-// whatever the last turn appended. Before the summary-stability cache, that
-// meant the summarizer saw a DIFFERENT head every turn and emitted DIFFERENT
-// bytes at message index 0 every turn — the cached region diverged at index 0,
-// so the Anthropic message-tier breakpoint could never hit, and one summarizer
-// call burned per turn forever.
+// readOpMessages and re-runs compactHistory. So the summary is pinned per op
+// (compact-summary-cache.ts) and folded in front of every later view: the
+// same bytes at message index 0, in front of a tail that only grows, until the
+// summarized view itself fills. Without the pin the summarizer saw a different
+// head every turn and wrote different bytes at index 0 every turn — the cached
+// region diverged at index 0, so the Anthropic message-tier breakpoint could
+// never hit, and one summarizer call burned per turn forever.
 //
-// Mutation check (this file must go red on the old code): delete the
-// `reusableSummary` branch in compactHistory so every turn calls
-// summarizeOldMessages on `messages.slice(0, splitIdx)`. The call count goes
-// 1 → 3 and index 0 diverges on turn 2.
+// Mutation check (this file must go red on the old code): make compactHistory
+// ask "is this round over the line?" before it looks for the pin. The round
+// after a summary then sends the whole history again (the 2026-12-24 worker).
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("../../context-manager/status.js", () => ({ getContextStatus: vi.fn() }));
@@ -42,6 +42,9 @@ const status = (percentage: number, shouldCompact: boolean) =>
 
 const MODEL = "claude-sonnet-4-6";
 const OP = "op-stability";
+const REFILL_ROWS = 20;
+const opensWithSummary = (params: Array<{ content?: unknown }>) =>
+  String(params[0]?.content ?? "").startsWith("[Earlier conversation auto-summarized");
 
 // A long op past the threshold, growing by one assistant + one user row per
 // turn — the ordinary continuation shape.
@@ -61,7 +64,9 @@ beforeEach(() => {
   clearSummaryCache();
   carryMock.mockReset();
   carryMock.mockReturnValue("");
-  mockStatus.mockReturnValue(status(80, true));
+  // The op's rows as stored are past "Compact at"; a view that opens with the
+  // summary is under it until it has refilled to REFILL_ROWS.
+  mockStatus.mockImplementation((params) => status(80, !opensWithSummary(params) || params.length >= REFILL_ROWS));
   // Deterministic summarizer: its bytes are a pure function of the head it is
   // given, so a per-turn re-summarize is DETECTABLE at index 0.
   let n = 0;
@@ -108,19 +113,66 @@ describe("compactHistory — summary stability across consecutive compacted turn
     expect(carryMock).toHaveBeenCalledTimes(1);
   });
 
-  it("re-summarizes once the summarized head has grown past the refresh threshold", async () => {
+  it("summarizes again only when the summarized view has filled, from the old summary and the rows since", async () => {
     const first = await compactHistory(historyAt(0), MODEL, null, OP);
-    // +20 rows of growth pushes the split point well past
-    // TURN_SUMMARY_REFRESH_MIN_GROWTH (10) — one miss, one re-write, then
-    // stable again. That is the honest "normal price of compaction".
+    // Eight more rows than the summary left in view: still under the line.
+    const grown = await compactHistory(historyAt(4), MODEL, null, OP);
+    expect(mockSummarize).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(grown.messages[0])).toBe(JSON.stringify(first.messages[0]));
+
+    // Refilled: one miss, one re-write, then stable again. That is the
+    // honest "normal price of compaction".
     const later = await compactHistory(historyAt(10), MODEL, null, OP);
     expect(mockSummarize).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(later.messages[0])).not.toBe(JSON.stringify(first.messages[0]));
+    // The second summary starts from the first, not from row 0 again: the
+    // summarizer's transcript is bounded and drops the oldest rows first.
+    const segment = mockSummarize.mock.calls[1][0];
+    expect(String(segment[0].content)).toContain("summary#1 of 5 rows");
+    expect(segment.length).toBe(1 + 20); // the old summary, then rows 5..24
 
-    // Stable again immediately after the refresh.
+    // Stable again immediately after.
     const after = await compactHistory(historyAt(11), MODEL, null, OP);
     expect(mockSummarize).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(after.messages[0])).toBe(JSON.stringify(later.messages[0]));
+  });
+
+  // The 2026-12-24 worker, round 6 → round 7. Round 6 was sized by the
+  // provider's own count (401k, over the line) and summarized. Round 7 had no
+  // such count and the characters estimate of the same history read 282k,
+  // under the line: the summary was dropped and all of it sent again.
+  it("keeps the summary on a later round whose size reading says the history fits", async () => {
+    const rows = (n: number): CanonicalMessage[] => historyAt(n).map((m, i) => ({ ...m, turnIdx: Math.floor(i / 2), seqInTurn: i % 2 }));
+    // Over the line only when the provider's count is there to say so.
+    mockStatus.mockImplementation((_params, _model, anchor) => status(80, anchor !== undefined));
+    const measured = { turnIdx: 4, contextTokens: 401_000, viewShape: "" };
+    const round6 = await compactHistory(rows(0), MODEL, measured, OP);
+    expect(round6.compacted).toBe(true);
+    expect(mockSummarize).toHaveBeenCalledTimes(1);
+
+    const round7 = await compactHistory(rows(1), MODEL, null, OP);
+    expect(round7.compacted).toBe(true);
+    expect(mockSummarize).toHaveBeenCalledTimes(1);
+    expect(round7.messages.length).toBe(round6.messages.length + 2);
+    for (let i = 0; i < round6.messages.length; i++) {
+      expect(JSON.stringify(round7.messages[i]), `diverged at index ${i}`).toBe(JSON.stringify(round6.messages[i]));
+    }
+  });
+
+  // What makes the provider's count usable after the view is reshaped: it is
+  // taken only for a view of the shape it measured.
+  it("sizes a summarized view by the last turn's usage when that turn was sent this shape, and by the estimate when it was not", async () => {
+    const rows = (n: number): CanonicalMessage[] => historyAt(n).map((m, i) => ({ ...m, turnIdx: Math.floor(i / 2), seqInTurn: i % 2 }));
+    const round6 = await compactHistory(rows(0), MODEL, null, OP);
+    expect(round6.viewShape).toBeTruthy();
+    mockStatus.mockClear();
+
+    await compactHistory(rows(1), MODEL, { turnIdx: 5, contextTokens: 127_000, viewShape: round6.viewShape as string }, OP);
+    expect(mockStatus.mock.calls.at(-1)?.[2]).toEqual({ anchorTokens: 127_000, estimateFrom: expect.any(Number) });
+
+    mockStatus.mockClear();
+    await compactHistory(rows(1), MODEL, { turnIdx: 5, contextTokens: 401_000, viewShape: "" }, OP);
+    expect(mockStatus.mock.calls.at(-1)?.[2]).toBeUndefined();
   });
 
   // The runtime shape this whole chunk is for: compacted view → wire →

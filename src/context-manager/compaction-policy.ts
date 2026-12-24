@@ -114,16 +114,6 @@ export const TURN_KEEP_TIERS = {
 } as const;
 
 /**
- * How many rows the summarized HEAD may grow before the turn loop re-runs the
- * summarizer (consumed by turn-loop/compact-summary-cache.ts). Same number and
- * reason as any summary cache: don't re-summarize on every turn. It is load-bearing here for a second
- * reason — the turn loop rebuilds its view from op_messages every turn, so a
- * per-turn re-summarize also rewrites message index 0 every turn and destroys
- * the Anthropic message-tier cache prefix.
- */
-export const TURN_SUMMARY_REFRESH_MIN_GROWTH = 10;
-
-/**
  * In the default band the turn loop keeps, after a summary, as many recent rows
  * verbatim as fit in this share of the window — never fewer than the keep
  * tier's count, and never more than half the conversation's own tokens, so a
@@ -169,8 +159,8 @@ export function conversationBudgetShare(windowTokens = 0): number {
 export const CHECKPOINT_KEEP_RECENT = 8;
 
 /** Re-cut only once the verbatim tail has grown this much past the last
- *  checkpoint. Sibling of TURN_SUMMARY_REFRESH_MIN_GROWTH: without it the
- *  boundary advances every message and the prefix churns again. */
+ *  checkpoint: without it the boundary advances every message and the
+ *  prefix churns again. */
 export const CHECKPOINT_REFRESH_MIN_GROWTH = 12;
 
 // ─── Finished-turn tool results (context-manager/prune-tool-results.ts) ─────
@@ -212,14 +202,36 @@ export function finishedTurnPruneAtTokens(windowTokens: number): number {
  * same user message, so the finished-turn prune above never fires and the raw
  * output of dozens of rounds stays in view until the summary at "Compact at".
  * Output older than the newest PRUNE_KEEP_TOOL_ROUNDS rounds is stubbed instead,
- * in batches: the boundary moves only when moving it takes out at least
- * PRUNE_BATCH_MIN_RECLAIM_TOKENS, so the view before the old boundary stays
- * byte-identical and a local runtime re-reads only the stretch after it. A result
- * no longer than PRUNE_MIN_RESULT_CHARS is kept; it costs less than it says.
+ * in batches (pruneBatchPays below says when one is taken), so the view before
+ * the old boundary stays byte-identical between batches. A result no longer
+ * than PRUNE_MIN_RESULT_CHARS is kept; it costs less than it says.
  */
 export const PRUNE_KEEP_TOOL_ROUNDS = 6;
 export const PRUNE_BATCH_MIN_RECLAIM_TOKENS = 16_384;
 export const PRUNE_MIN_RESULT_CHARS = 1_500;
+
+/**
+ * The least share of the conversation in view a prune batch must take out.
+ *
+ * A batch changes rows in the middle of the view, and a prefix cache (a
+ * provider's, or a local runtime's KV cache) holds only up to the first changed
+ * byte: everything the batch leaves behind is read again, at a cache write's
+ * price where writes are priced. At a half, a batch takes out at least as much
+ * as it leaves to be read again, so batching never costs more re-reading than
+ * the conversation's own growth between two batches. The token floor alone let
+ * a loop that reads a few large files a round take a batch EVERY round: each
+ * round pushed one old round's ~40k tokens past the kept rounds, which cleared
+ * 16k, and each batch rewrote the ~300k it kept (2026-12-24: 393k, 351k, 310k,
+ * 260k tokens written on four rounds running). A view that cannot be halved by
+ * stubbing is left for the summary at "Compact at".
+ */
+export const PRUNE_BATCH_MIN_VIEW_SHARE = 0.5;
+
+/** Whether stubbing `reclaimTokens` out of a view of `viewTokens` is worth
+ *  the re-read it causes: past the floor, and at least the share above. */
+export function pruneBatchPays(reclaimTokens: number, viewTokens: number): boolean {
+  return reclaimTokens >= Math.max(PRUNE_BATCH_MIN_RECLAIM_TOKENS, viewTokens * PRUNE_BATCH_MIN_VIEW_SHARE);
+}
 
 /**
  * How full the window must be, in percent, before a new prune batch is taken:

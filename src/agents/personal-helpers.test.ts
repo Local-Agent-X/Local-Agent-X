@@ -5,10 +5,12 @@
  * with the keys. A run gets its own keys and nothing of the server's
  * environment, and its output never shows a key.
  */
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { setTimeout as realDelay } from "node:timers/promises";
+import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const dataDir = mkdtempSync(join(tmpdir(), "lax-personal-helpers-"));
 process.env.LAX_DATA_DIR = dataDir;
@@ -36,6 +38,31 @@ function calendarScript(): string {
   return path;
 }
 
+/** A script that leaves a file behind when it runs, so a test can see whether it did. */
+function markingScript(name: string): { path: string; marker: string } {
+  const path = join(scripts, `${name}.cjs`);
+  const marker = join(scripts, `${name}.ran`);
+  writeFileSync(path, `require("node:fs").writeFileSync(${JSON.stringify(marker)}, ""); console.log("${name} ran");`);
+  return { path, marker };
+}
+
+/** Whether the process still exists. */
+function isAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
+/** Wait in real time, up to `ms`, for `check` to hold; whether it did. */
+async function holdsWithin(ms: number, check: () => boolean): Promise<boolean> {
+  const end = performance.now() + ms;
+  while (!check()) {
+    if (performance.now() > end) return false;
+    await realDelay(20);
+  }
+  return true;
+}
+
 let n = 0;
 function mya(helpers: unknown[]) {
   const chatId = `chat-mya-${++n}`;
@@ -45,7 +72,11 @@ function mya(helpers: unknown[]) {
 }
 
 beforeEach(() => vault.set("GOOGLE_CAL_KEY", "g-key-123456789"));
-afterAll(() => { delete process.env[SERVER_ONLY]; });
+afterAll(async () => {
+  delete process.env[SERVER_ONLY];
+  // Windows can hold a script's folder a moment after its process ends.
+  await rm(scripts, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
+});
 
 describe("registering a helper", () => {
   it("records the contents the user approved", () => {
@@ -110,5 +141,61 @@ describe("the helper tools", () => {
     const notAgent = await helperRead.execute({ helper: "calendar", _sessionId: "chat-plain" });
     expect(notAgent.isError).toBe(true);
     expect(agentBindings().get("chat-plain")).toBeNull();
+  });
+
+  it("an agent with both kinds reads only through helper_read and changes only through helper_run", async () => {
+    const reading = markingScript("list-events");
+    const changing = markingScript("add-event");
+    const { chatId } = mya([
+      { name: "list-events", description: "Reads", path: reading.path },
+      { name: "add-event", description: "Adds an event", path: changing.path, changes: true },
+    ]);
+
+    const refusedRead = await helperRead.execute({ helper: "add-event", _sessionId: chatId });
+    expect(refusedRead.isError).toBe(true);
+    expect(String(refusedRead.content)).toContain('No helper named "add-event" for helper_read. Yours: list-events (');
+    expect(existsSync(changing.marker), "the changing script ran under helper_read").toBe(false);
+
+    const refusedRun = await helperRun.execute({ helper: "list-events", _sessionId: chatId });
+    expect(refusedRun.isError).toBe(true);
+    expect(String(refusedRun.content)).toContain('No helper named "list-events" for helper_run. Yours: add-event.');
+    expect(existsSync(reading.marker), "the reading script ran under helper_run").toBe(false);
+
+    const read = await helperRead.execute({ helper: "list-events", _sessionId: chatId });
+    expect(read.isError).toBeFalsy();
+    expect(String(read.content)).toContain("list-events ran");
+    expect(existsSync(reading.marker)).toBe(true);
+
+    const changed = await helperRun.execute({ helper: "add-event", _sessionId: chatId });
+    expect(changed.isError).toBeFalsy();
+    expect(String(changed.content)).toContain("add-event ran");
+    expect(existsSync(changing.marker)).toBe(true);
+  });
+
+  it("stops a helper that hangs past two minutes and tells the agent so", { timeout: 10_000 }, async () => {
+    const path = join(scripts, "hangs.cjs");
+    const pidFile = join(scripts, "hangs.pid");
+    // It outlives the test many times over, yet ends by itself if even the cleanup below cannot run.
+    writeFileSync(path, `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n"); setTimeout(() => {}, 60_000);`);
+    const { chatId } = mya([{ name: "hangs", description: "Reads", path }]);
+    const writtenPid = () => (existsSync(pidFile) ? /^(\d+)\n$/.exec(readFileSync(pidFile, "utf8"))?.[1] : undefined);
+    onTestFinished(() => {
+      vi.useRealTimers();
+      const pid = Number(writtenPid());
+      if (pid && isAlive(pid)) process.kill(pid, "SIGKILL");
+    });
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const call = helperRead.execute({ helper: "hangs", _sessionId: chatId });
+    expect(await holdsWithin(5_000, () => writtenPid() !== undefined), "the script never started").toBe(true);
+    const pid = Number(writtenPid());
+    expect(isAlive(pid)).toBe(true);
+
+    vi.advanceTimersByTime(120_000);
+    const result = await call;
+    expect(result.isError).toBe(true);
+    expect(result.metadata).toMatchObject({ helper: "hangs", timedOut: true });
+    expect(String(result.content)).toContain("it was stopped after running too long");
+    expect(await holdsWithin(2_000, () => !isAlive(pid)), "the script is still running").toBe(true);
   });
 });

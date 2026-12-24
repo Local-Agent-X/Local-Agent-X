@@ -39,22 +39,36 @@ export interface KeptMetaSignIn {
   accessToken: string;
   freshForMs: number;
   account?: string;
-  /** The permissions Facebook says the user granted, at sign-in: its answer to
-   *  the code lists none. */
+  /** The permissions the user granted, at sign-in: Facebook is asked for them,
+   *  as its answer to the code lists none; Instagram's answer to the code lists
+   *  them. Left out when Instagram's didn't. */
   granted?: string[];
 }
 
-/** Trade the short-lived token the code bought for what lasts. Throws, in
- *  words for the user, when the service refuses or the user declined access
+/** The permissions Instagram's answer to the code lists as granted: documented
+ *  as one comma-separated string, read as an array too. Undefined when the
+ *  answer has no such list. */
+function instagramPermissions(answered: unknown): string[] | undefined {
+  if (typeof answered === "string") return answered.split(/[\s,]+/).filter(Boolean);
+  return Array.isArray(answered) ? answered.filter((p): p is string => typeof p === "string") : undefined;
+}
+
+/** Trade the short-lived token the code bought for what lasts. `codePermissions`
+ *  is the code answer's `permissions`, which only Instagram sends. Throws,
+ *  in words for the user, when the service refuses or the user declined access
  *  the sign-in always needs. */
-export async function keepMetaSignIn(config: IntegrationConfig, auth: OAuthSignIn, client: OAuthClient, shortToken: string): Promise<KeptMetaSignIn> {
+export async function keepMetaSignIn(config: IntegrationConfig, auth: OAuthSignIn, client: OAuthClient, shortToken: string, codePermissions?: unknown): Promise<KeptMetaSignIn> {
   const secret = client.clientSecret ?? "";
   if (auth.lasting === "instagram") {
+    const granted = instagramPermissions(codePermissions);
+    if (granted && auth.scopes.some((scope) => !granted.includes(scope))) {
+      throw new Error("Instagram didn't give Local Agent X all the access it needs: some of it was declined in Instagram's dialog. Sign in again and allow all of it.");
+    }
     const got = await postTokenForm(`${INSTAGRAM_GRAPH}/access_token`, {
       grant_type: "ig_exchange_token", client_secret: secret, access_token: shortToken,
     }, { method: "GET", approved: [secret, shortToken] });
     if (!got.ok) throw new Error(`Instagram wouldn't make the sign-in last (${got.said || got.error || `HTTP ${got.status}`}).`);
-    return { lasting: got.accessToken, accessToken: got.accessToken, freshForMs: Math.min(DAY_MS, lifetimeMs(got.answer)) };
+    return { lasting: got.accessToken, accessToken: got.accessToken, freshForMs: Math.min(DAY_MS, lifetimeMs(got.answer)), ...(granted ? { granted } : {}) };
   }
   const got = await postTokenForm(auth.tokenUrl, {
     grant_type: "fb_exchange_token", client_id: client.clientId, client_secret: secret, fb_exchange_token: shortToken,

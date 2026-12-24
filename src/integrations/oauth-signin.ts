@@ -176,7 +176,7 @@ async function tradeCode(trade: Trade, code: string, redirectUri: string): Promi
   let account: string | undefined;
   let granted: unknown = got.answer.scope;
   if (auth.lasting) {
-    const kept = await keepMetaSignIn(config, auth, client, got.accessToken);
+    const kept = await keepMetaSignIn(config, auth, client, got.accessToken, got.answer.permissions);
     vault.set(auth.refreshToken, kept.lasting, config.name);
     keepAppToken(auth.accessToken, kept.accessToken, kept.freshForMs, config.name, vault);
     if (kept.granted) granted = kept.granted.join(" ");

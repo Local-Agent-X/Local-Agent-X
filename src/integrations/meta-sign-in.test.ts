@@ -113,13 +113,97 @@ describe("signing in to Instagram", () => {
   });
 
   it("reads the code's token from the documented {data: [...]} answer too", async () => {
-    answers.set("https://api.instagram.com/oauth/access_token", { body: { data: [{ access_token: "IGshort", user_id: "17841", permissions: "instagram_business_basic" }] } });
+    answers.set("https://api.instagram.com/oauth/access_token", { body: { data: [{ access_token: "IGshort", user_id: "17841", permissions: "instagram_business_basic,instagram_business_content_publish" }] } });
     answers.set("https://graph.instagram.com/access_token", { body: { access_token: "IGlong", token_type: "bearer", expires_in: 5183944 } });
     answers.set("https://graph.instagram.com/v27.0/me", { body: { username: "corner.bakery" } });
     const { status } = await signIn(instagram, "AQDcode");
     expect(status).toEqual({ status: "done", account: "corner.bakery" });
     expect(query(calls[1].url)).toMatchObject({ access_token: "IGshort" });
     expect(vault.get("INSTAGRAM_ACCESS_TOKEN")).toBe("IGlong");
+  });
+
+  describe("which permissions Instagram says were granted", () => {
+    const OWN = ["instagram_business_basic", "instagram_business_content_publish"];
+    const COMMENTS = "instagram_business_manage_comments";
+    const CODE_TOKEN = { access_token: "IGshort", user_id: "17841" };
+    const flat = (permissions: unknown) => ({ ...CODE_TOKEN, permissions });
+    const wrapped = (permissions: unknown) => ({ data: [flat(permissions)] });
+
+    /** Sign in with comment access picked, Instagram answering the code with `codeAnswer`. */
+    async function signInPickingComments(codeAnswer: Record<string, unknown>) {
+      answers.set("https://api.instagram.com/oauth/access_token", { body: codeAnswer });
+      answers.set("https://graph.instagram.com/access_token", { body: { access_token: "IGlong", token_type: "bearer", expires_in: 5183944 } });
+      answers.set("https://graph.instagram.com/v27.0/me", { body: { username: "corner.bakery" } });
+      const kept = record();
+      const before = new Map(vault);
+      const { status } = await signIn(instagram, "AQDcode", ["comments"], kept);
+      return { status, kept, before };
+    }
+    type SignedIn = Awaited<ReturnType<typeof signInPickingComments>>;
+    const expectConnected = ({ status, kept }: SignedIn, options: string[]) => {
+      expect(status).toEqual({ status: "done", account: "corner.bakery" });
+      expect(kept.setOAuthGrant).toHaveBeenCalledWith("instagram", "corner.bakery", options);
+      expect(kept.markInstalled).toHaveBeenCalledWith("instagram", true);
+      expect(vault.get("INSTAGRAM_ACCESS_TOKEN")).toBe("IGlong");
+    };
+    const expectRefused = ({ status, kept, before }: SignedIn) => {
+      expect(status).toEqual({
+        status: "failed",
+        error: "Instagram didn't give Local Agent X all the access it needs: some of it was declined in Instagram's dialog. Sign in again and allow all of it.",
+      });
+      expect(vault).toEqual(before);
+      expect(kept.setOAuthGrant).not.toHaveBeenCalled();
+      expect(kept.markInstalled).not.toHaveBeenCalled();
+      expect(calls.map((c) => c.url)).toEqual(["https://api.instagram.com/oauth/access_token"]);
+    };
+
+    it("connects without the comment access when the wrapped answer's list lacks it", async () => {
+      expectConnected(await signInPickingComments(wrapped(OWN.join(","))), []);
+    });
+
+    it("connects without the comment access when the flat answer's list lacks it", async () => {
+      expectConnected(await signInPickingComments(flat(OWN.join(","))), []);
+    });
+
+    it("connects without the comment access when an array of permissions lacks it", async () => {
+      expectConnected(await signInPickingComments(flat(OWN)), []);
+    });
+
+    it("records the comment access when the wrapped answer lists it", async () => {
+      expectConnected(await signInPickingComments(wrapped([...OWN, COMMENTS].join(","))), ["comments"]);
+    });
+
+    it("records the comment access when the flat answer lists it, with spaces after the commas", async () => {
+      expectConnected(await signInPickingComments(flat([...OWN, COMMENTS].join(", "))), ["comments"]);
+    });
+
+    it("records the comment access when an array of permissions lists it", async () => {
+      expectConnected(await signInPickingComments(wrapped([...OWN, COMMENTS])), ["comments"]);
+    });
+
+    it("fails the sign-in and keeps nothing when the wrapped answer lacks publishing", async () => {
+      expectRefused(await signInPickingComments(wrapped(`${OWN[0]},${COMMENTS}`)));
+    });
+
+    it("fails the sign-in and keeps nothing when the flat answer lacks reading the profile", async () => {
+      expectRefused(await signInPickingComments(flat(`${OWN[1]},${COMMENTS}`)));
+    });
+
+    it("fails the sign-in and keeps nothing when an array of permissions lacks publishing", async () => {
+      expectRefused(await signInPickingComments(flat([OWN[0], COMMENTS])));
+    });
+
+    it("fails the sign-in and keeps nothing when the list is empty", async () => {
+      expectRefused(await signInPickingComments(flat("")));
+    });
+
+    it("counts what was asked for as granted when the flat answer has no permissions", async () => {
+      expectConnected(await signInPickingComments(CODE_TOKEN), ["comments"]);
+    });
+
+    it("counts what was asked for as granted when the wrapped answer has no permissions", async () => {
+      expectConnected(await signInPickingComments({ data: [CODE_TOKEN] }), ["comments"]);
+    });
   });
 
   it("renews the token with itself, and says to sign in again once Meta has ended it", async () => {

@@ -84,6 +84,47 @@ describe("the adapter's own over-window refusal is recovered, not terminal", () 
   });
 });
 
+describe("a long task that outgrows the window again and again keeps going", () => {
+  const overflow = { code: CONTEXT_WINDOW_EXCEEDED_CODE, message: PREFLIGHT_MESSAGE, retryable: false };
+  const answered = { streamed: true, finalized: 1, toolCalls: 0, observedTools: 0 };
+  const history = (): CanonicalMessage[] => Array.from({ length: 8 }, (_, i) => ({
+    messageId: `m${i}`, role: i % 2 === 0 ? "user" as const : "assistant" as const, content: { text: `step ${i}` },
+  }));
+  // The estimate says the view fits, so only a recovered overflow can compact it.
+  const nextRequest = (id: string) => compactHistory(history(), "muse-glimmer:30b", null, id);
+
+  beforeEach(() => {
+    clearSummaryCache();
+    mockStatus.mockReset().mockReturnValue(
+      { usedTokens: 1, maxTokens: 1, percentage: 50, level: "ok", shouldCompact: false, forceCompact: false });
+    mockSummarize.mockReset().mockResolvedValue("Earlier steps are done.");
+  });
+
+  /** How many overflows with no clean call between them are retried before the op ends. */
+  function retriesInARow(): number {
+    for (let retried = 0; retried < 50; retried++) {
+      if (!recoverReportedAdapterError(op("op-in-a-row"), overflow, retried, idle)) return retried;
+    }
+    throw new Error("overflows in a row are never refused");
+  }
+
+  it("compacts and retries every overflow that follows a clean call, past the in-a-row cap", async () => {
+    const overflows = retriesInARow() + 1;
+    const id = "op-long-task";
+    let turn = 0;
+    for (let nth = 1; nth <= overflows; nth++) {
+      const recovered = recoverReportedAdapterError(op(id), overflow, turn++, idle);
+      expect(recovered, `overflow ${nth} of ${overflows} ended the task`).toBeDefined();
+      expect(recovered!.terminalReason).toBeNull();
+      expect((await nextRequest(id)).compacted, `the retry after overflow ${nth} goes out smaller`).toBe(true);
+
+      // The retry succeeds: the turn goes on to its normal commit, and the task continues uncompacted.
+      expect(recoverReportedAdapterError(op(id), null, turn++, answered)).toBeUndefined();
+      expect((await nextRequest(id)).compacted).toBe(false);
+    }
+  });
+});
+
 describe("a compaction that must fit still fits when the summarizer is down", () => {
   const u = (id: string, text: string): CanonicalMessage => ({ messageId: id, role: "user", content: { text } });
   const a = (id: string, text: string): CanonicalMessage => ({ messageId: id, role: "assistant", content: { text } });

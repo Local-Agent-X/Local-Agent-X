@@ -198,19 +198,26 @@ function pickerOnPreviewLoad(surface) {
 }
 function _ideOnPreviewLoad() { pickerOnPreviewLoad('ide'); }
 
+// The invisible characters a pick's words lose. A selector must name the element
+// exactly, so it keeps a zero-width joiner or non-joiner (emoji and Persian class
+// names have them) directly between two characters that stay: alone there, it
+// neither hides nor reorders anything. The quoted text is only a hint: it loses all.
+const PICK_TEXT_INVISIBLE = /\p{Cf}/gu;
+const PICK_SELECTOR_INVISIBLE = /(?!(?<=[^\s\p{Cc}\p{Cf}`])[\u200C\u200D][^\s\p{Cc}\p{Cf}`])\p{Cf}/gu;
+
 /** A value from the page as one line that cannot close the backticks around it
- *  or reorder what is shown: invisible format characters (bidi overrides,
+ *  or reorder what is shown: `invisible` format characters (bidi overrides,
  *  zero-width) go; whitespace, control characters and backticks become a space. */
-function _plainPickValue(value) {
-  return value.replace(/\p{Cf}/gu, '').replace(/[\s\p{Cc}`]+/gu, ' ').trim();
+function _plainPickValue(value, invisible) {
+  return value.replace(invisible, '').replace(/[\s\p{Cc}`]+/gu, ' ').trim();
 }
 
 /** What a pick puts ahead of the user's own words; '' for one that names no usable element. */
 function _pickPrefix(d) {
   if (typeof d.selector !== 'string' || d.selector.length > PICK_SELECTOR_MAX) return '';
-  const selector = _plainPickValue(d.selector);
+  const selector = _plainPickValue(d.selector, PICK_SELECTOR_INVISIBLE);
   if (!selector) return '';
-  const words = typeof d.text === 'string' ? _plainPickValue(d.text).replace(/"/g, "'").slice(0, PICK_TEXT_MAX) : '';
+  const words = typeof d.text === 'string' ? _plainPickValue(d.text, PICK_TEXT_INVISIBLE).replace(/"/g, "'").slice(0, PICK_TEXT_MAX) : '';
   const text = words ? ` ("${words}")` : '';
   const dims = typeof d.dims === 'string' && /^\d{1,6}x\d{1,6}px$/.test(d.dims) ? ` (${d.dims})` : '';
   return 'Edit this element on the page: `' + selector + '`' + text + dims + '. ';

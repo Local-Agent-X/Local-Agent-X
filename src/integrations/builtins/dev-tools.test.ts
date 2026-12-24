@@ -119,6 +119,17 @@ describe("the permissions a developer token is given", () => {
     expect(samlStep).toBeLessThan(steps.findIndex((line) => line.includes("Generate token")));
   });
 
+  it("supabase's steps have the user choose how long the token lasts, since the default stops working in 7 days", () => {
+    const steps = stepsOf(devTools.supabaseIntegration.authInstructions);
+    const expiryStep = steps.findIndex((line) => line.includes("Under Expires in"));
+    expect(expiryStep).toBeGreaterThanOrEqual(0);
+    expect(steps[expiryStep]).toMatch(/default is 7 days/);
+    expect(steps[expiryStep]).toMatch(/connector stops working when the token expires/);
+    // The longer choices the form offers.
+    expect(steps[expiryStep]).toMatch(/choose 90 days, Custom \(up to one year\) or Never/);
+    expect(expiryStep).toBeLessThan(steps.findIndex((line) => line.includes("Create token")));
+  });
+
   it("supabase's note claims no more than that token reaches", () => {
     const note = devTools.supabaseIntegration.authInstructions.split("\n\n")[1];
     expect(note).not.toMatch(/every project in your account|manages/);

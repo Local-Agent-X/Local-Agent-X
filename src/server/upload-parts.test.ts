@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import type { IncomingMessage } from "node:http";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handleUploadPartRoutes } from "./upload-parts.js";
 
 let dir: string;
@@ -69,5 +69,87 @@ describe("upload in pieces", () => {
   it("says an unknown upload is gone", async () => {
     const r = await post(`/api/upload/parts/${"0".repeat(24)}`, { offset: 0, data: b64("a") });
     expect(r.status).toBe(404);
+  });
+});
+
+describe("an upload over time", () => {
+  const MINUTE = 60_000;
+  // IDLE_MS in upload-parts.ts, which does not export it.
+  const IDLE_LIMIT = 15 * MINUTE;
+
+  // Only the clock is held; the request streams keep their real timers.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-01T00:00:00Z") }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const pass = (ms: number): void => { vi.setSystemTime(Date.now() + ms); };
+  const partials = (): string[] => readdirSync(join(dir, ".parts"));
+  const begin = async (name: string, size: number): Promise<string> => {
+    const r = await post("/api/upload/parts", { name, size });
+    expect(r.status).toBe(200);
+    return r.data.id as string;
+  };
+  const piece = (id: string, offset: number, text: string) => post(`/api/upload/parts/${id}`, { offset, data: b64(text) });
+  const finishedText = async (id: string): Promise<string> => {
+    const done = await post(`/api/upload/parts/${id}/done`);
+    expect(done).toMatchObject({ status: 200 });
+    return readFileSync(join(dir, (done.data.file as { url: string }).url.replace("/uploads/", "")), "utf8");
+  };
+  const expectGone = (r: { status: number; data: Record<string, unknown> }): void => {
+    expect(r.status).toBe(404);
+    expect(String(r.data.error)).toMatch(/upload is gone/);
+  };
+
+  it("keeps a slow upload whose pieces keep arriving, however long it takes in all", async () => {
+    const id = await begin("slow.mp4", 12);
+    const pieces = ["one", "two", "thr", "fou"];
+    for (const [i, text] of pieces.entries()) {
+      pass(10 * MINUTE);
+      expect(await piece(id, i * 3, text)).toEqual({ status: 200, data: { received: (i + 1) * 3 } });
+    }
+    expect(await finishedText(id)).toBe("onetwothrfou");
+    expect(partials()).toEqual([]);
+  });
+
+  it("drops an abandoned upload with its bytes at the next request, and tells its client it is gone", async () => {
+    const id = await begin("left.mp4", 6);
+    expect((await piece(id, 0, "abc")).status).toBe(200);
+    expect(partials()).toEqual([id]);
+    pass(IDLE_LIMIT + MINUTE);
+    // Any request to these routes runs the sweep; this one is for some other upload.
+    await piece("0".repeat(24), 0, "x");
+    expect(partials()).toEqual([]);
+    expectGone(await piece(id, 3, "def"));
+    expect(partials()).toEqual([]);
+  });
+
+  it("keeps an upload idle for just under the limit", async () => {
+    const id = await begin("edge.mp4", 6);
+    await piece(id, 0, "abc");
+    pass(IDLE_LIMIT - 1);
+    expect(await piece(id, 3, "def")).toEqual({ status: 200, data: { received: 6 } });
+    expect(await finishedText(id)).toBe("abcdef");
+  });
+
+  it.each([["exactly", 0], ["just over", 1]])("drops an upload idle for %s the limit", async (_label, over) => {
+    const id = await begin("edge.mp4", 6);
+    await piece(id, 0, "abc");
+    pass(IDLE_LIMIT + over);
+    expectGone(await piece(id, 3, "def"));
+    expect(partials()).toEqual([]);
+  });
+
+  it("drops only the abandoned one of two uploads", async () => {
+    const active = await begin("active.mp4", 9);
+    const abandoned = await begin("abandoned.mp4", 9);
+    await piece(active, 0, "abc");
+    await piece(abandoned, 0, "xyz");
+    pass(10 * MINUTE);
+    expect((await piece(active, 3, "def")).status).toBe(200);
+    expect(partials().sort()).toEqual([active, abandoned].sort());
+    pass(10 * MINUTE);
+    expect(await piece(active, 6, "ghi")).toEqual({ status: 200, data: { received: 9 } });
+    expect(partials()).toEqual([active]);
+    expectGone(await piece(abandoned, 3, "uvw"));
+    expect(await finishedText(active)).toBe("abcdefghi");
   });
 });

@@ -30,6 +30,7 @@ let heard = '';           // the user's words, shown over the status while they 
 let heardTimer = null;
 let heardIsNote = false;  // the orb's own line in place of their words, unquoted
 let ears = null;          // startListening's handle, once the mic is open
+let earsOpening = false;  // startListening is on its way: a click must not start another
 let muted = false;
 // How the turn ended, when it was not simply done: a stop the user asked for
 // ("Stopped") or a failure. A stopped or failed turn still ends with `done`,
@@ -187,20 +188,32 @@ function onVoice(ev) {
   if (ev.kind === 'partial') showHeard(`${ev.text.toLowerCase()}\u2026`, 0);
   // Words were on show and never arrived: say so, or they just vanish.
   else if (ev.kind === 'dropped') { if (heard.endsWith('\u2026')) showHeard("Didn't catch that. Say it again?", HEARD_SHOWN_MS, true); }
+  else if (ev.kind === 'missed') showHeard("Didn't catch that. Say it again?", HEARD_SHOWN_MS, true);
   else if (ev.kind === 'final') say(ev.text);
-  else if (ev.kind === 'error') { ears = null; micButton.classList.add('off'); showHeard('', 0); setStatus(`Can't hear you: ${ev.message}`); }
+  else if (ev.kind === 'error') { showHeard('', 0); notListening(ev.message); }
+}
+
+/** The mic is closed (voice.js closes it before saying so): the next click opens it afresh, unmuted. */
+function notListening(why) {
+  ears = null;
+  muted = false;
+  micButton.classList.add('off');
+  micButton.title = 'Mute';
+  if (!working) rest('idle');
+  setStatus(`Can't hear you: ${why}`);
 }
 
 async function listen() {
-  if (!sessionId) return;
+  if (!sessionId || ears || earsOpening) return;
+  earsOpening = true;
   try {
     ears = await startListening({ token, sessionId, on: onVoice, sphere: sphere() });
     micButton.classList.remove('off');
     if (!working) rest('idle');
   } catch (err) {
-    ears = null;
-    micButton.classList.add('off');
-    setStatus(`Can't hear you: ${(err && err.message) || err}`);
+    notListening((err && err.message) || err);
+  } finally {
+    earsOpening = false;
   }
 }
 

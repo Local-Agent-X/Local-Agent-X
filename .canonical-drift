@@ -14,7 +14,6 @@ ok src x2
 prompt src x2
 RegistryEntry src x2
 RegressionAuditProviderOverride src x2
-REPEAT_WINDOW_MS src x2
 resolveConflicts src x2
 RestoreResult src x3
 ReviewVerdict src x2

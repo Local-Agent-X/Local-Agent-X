@@ -1,14 +1,14 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequestHandler } from "./request-handler.js";
 import { agentOrigin, startAgentOrigin } from "./agent-origin.js";
 import { ensureAppOrigin } from "./app-origins.js";
-import { deriveFilesLinkCapability } from "./agent-file-links.js";
+import { deriveFilesLinkCapability, signServedMediaPath } from "./agent-file-links.js";
 import { deriveConnectorCapability } from "./app-connector-auth.js";
 import type { ServerContext } from "../server-context.js";
 import { RBACManager } from "../rbac.js";
@@ -502,5 +502,146 @@ describe("request-handler extraction preserves the recorded legacy contract", ()
     const revalidated = await fetch(`${base()}/css/site.css`, { headers: { "If-None-Match": etag! } });
     expect(revalidated.status).toBe(304);
     expect(await revalidated.text()).toBe("");
+  });
+});
+
+/** A request sent exactly as written: fetch() would tidy `..` out of a path first. */
+function sendRaw(toPort: number, path: string, init: { method?: string; headers?: http.OutgoingHttpHeaders; body?: Buffer } = {}): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port: toPort, path, method: init.method ?? "GET", headers: init.headers, agent: false }, res => {
+      const received: Buffer[] = [];
+      res.on("data", (piece: Buffer) => received.push(piece));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(received).toString("utf8") }));
+      res.on("error", reject);
+    });
+    req.on("error", reject);
+    req.end(init.body);
+  });
+}
+
+describe("uploaded files on the UI origin", () => {
+  const SCRIPTED_SVG = "<svg xmlns='http://www.w3.org/2000/svg'><script>localStorage.getItem('token')</script></svg>";
+  const OUTSIDE = "outside the uploads folder";
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const auth = { Authorization: `Bearer ${OP_TOKEN}` };
+
+  beforeAll(() => {
+    const uploads = join(tmpDir, "uploads");
+    mkdirSync(join(uploads, "sub"), { recursive: true });
+    writeFileSync(join(uploads, "drawing.svg"), SCRIPTED_SVG);
+    writeFileSync(join(uploads, "SHOUTED.SVG"), SCRIPTED_SVG);
+    writeFileSync(join(uploads, "photo.png"), PNG);
+    writeFileSync(join(uploads, "tool.exe"), "MZ");
+    writeFileSync(join(uploads, "letter.docx"), "PK");
+    writeFileSync(join(uploads, "sub", "nested.svg"), SCRIPTED_SVG);
+    writeFileSync(join(tmpDir, "outside.txt"), OUTSIDE);
+  });
+
+  // The Artifacts panel opens the ref with that one file's signature (routes/artifacts.ts openUrl).
+  const openFromPanel = (name: string) => fetch(`${base()}/uploads/${name}?sig=${signServedMediaPath(OP_TOKEN, `/uploads/${name}`)}`);
+
+  const mediaType = (res: Response) => (res.headers.get("content-type") ?? "").split(";")[0].trim();
+
+  it.each(["drawing.svg", "SHOUTED.SVG"])("%s opens as an SVG that may not run its script", async (name) => {
+    for (const res of [await openFromPanel(name), await fetch(`${base()}/uploads/${name}?token=${OP_TOKEN}`)]) {
+      expect(res.status).toBe(200);
+      const directives = (res.headers.get("content-security-policy") ?? "").split(";").map(directive => directive.trim());
+      expect(directives).toContain("script-src 'none'");
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(mediaType(res)).toBe("image/svg+xml");
+      expect(await res.text()).toBe(SCRIPTED_SVG);
+    }
+    expect((await fetch(`${base()}/uploads/${name}`)).status).toBe(401);
+  });
+
+  it("shows a picture inline as its own type, with no script policy", async () => {
+    const res = await openFromPanel("photo.png");
+    expect(res.status).toBe(200);
+    expect(mediaType(res)).toBe("image/png");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-disposition")).toBeNull();
+    expect(res.headers.get("content-security-policy")).toBeNull();
+    expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true);
+  });
+
+  it.each([
+    ["tool.exe", "application/octet-stream"],
+    ["letter.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  ])("downloads %s instead of showing it", async (name, type) => {
+    const res = await openFromPanel(name);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toBe(`attachment; filename="${name}"`);
+    expect(mediaType(res)).toBe(type);
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  it.each([
+    "/uploads/sub/nested.svg",
+    "/uploads/sub%2fnested.svg",
+    "/uploads/%2e%2e%2foutside.txt",
+    "/uploads/..%2foutside.txt",
+    "/uploads/..%5coutside.txt",
+  ])("refuses the file name in %s", async (path) => {
+    expect(await sendRaw(port, path, { headers: auth })).toEqual({ status: 400, body: '{"error":"Invalid filename"}' });
+  });
+
+  it.each(["/uploads/../outside.txt", "/uploads/%2e%2e/outside.txt"])("%s does not climb out of the uploads folder", async (path) => {
+    const answer = await sendRaw(port, path, { headers: auth });
+    expect(answer.status).toBeGreaterThanOrEqual(400);
+    expect(answer.status).toBeLessThan(500);
+    expect(answer.body).not.toContain(OUTSIDE);
+  });
+});
+
+describe("the size limit on a whole-file upload", () => {
+  // 1 MB is the smallest limit the refusal can name: it counts in whole megabytes.
+  const LIMIT = 1024 * 1024;
+  let smallServer: http.Server;
+  let uploads: string;
+
+  beforeAll(async () => {
+    const deps = makeDeps();
+    const dataDir = join(tmpDir, "small-limit");
+    uploads = join(dataDir, "uploads");
+    smallServer = http.createServer(createRequestHandler({ ...deps, dataDir, config: { ...deps.config, maxUploadBytes: LIMIT } }));
+    await new Promise<void>((r) => smallServer.listen(0, "127.0.0.1", () => r()));
+  });
+
+  beforeEach(() => mkdirSync(uploads, { recursive: true }));
+  afterEach(() => rmSync(uploads, { recursive: true, force: true }));
+
+  afterAll(async () => {
+    smallServer.closeAllConnections();
+    await new Promise<void>((r) => smallServer.close(() => r()));
+  });
+
+  /** Uploads one text file in a request body of exactly `bodyBytes`. */
+  async function upload(bodyBytes: number) {
+    const head = Buffer.from('--edge\r\nContent-Disposition: form-data; name="file"; filename="notes.txt"\r\nContent-Type: text/plain\r\n\r\n');
+    const tail = Buffer.from("\r\n--edge--\r\n");
+    const file = Buffer.alloc(bodyBytes - head.length - tail.length, "a");
+    const answer = await sendRaw((smallServer.address() as AddressInfo).port, "/api/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${OP_TOKEN}`, "Content-Type": "multipart/form-data; boundary=edge", "Content-Length": bodyBytes },
+      body: Buffer.concat([head, file, tail]),
+    });
+    return { file, answer };
+  }
+
+  it("refuses a body one byte over the limit, names the limit, and stores nothing", async () => {
+    const { answer } = await upload(LIMIT + 1);
+    expect(answer.status).toBe(413);
+    expect((JSON.parse(answer.body) as { error: string }).error).toMatch(/too large.*\b1\s*MB/i);
+    expect(readdirSync(uploads)).toEqual([]);
+  });
+
+  it("stores a body that just fits", async () => {
+    const { file, answer } = await upload(LIMIT);
+    expect(answer.status).toBe(200);
+    const { files } = JSON.parse(answer.body) as { files: { name: string; url: string; size: number }[] };
+    expect(files).toEqual([expect.objectContaining({ name: "notes.txt", size: file.length })]);
+    const stored = files[0].url.replace("/uploads/", "");
+    expect(readdirSync(uploads)).toEqual([stored]);
+    expect(readFileSync(join(uploads, stored)).equals(file)).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import type { RouteHandler } from "../server-context.js";
 import type { ServerEvent } from "../types.js";
-import { sseWrite, corsHeaders, jsonResponse, safeParseBody, safeErrorMessage } from "../server-utils.js";
+import { openEventStream, sseWrite, corsHeaders, jsonResponse, safeParseBody, safeErrorMessage } from "../server-utils.js";
 import { randomId } from "../util/ids.js";
 import { ChatRequestSchema, validateBody } from "../route-schemas.js";
 import { createLogger } from "../logger.js";
@@ -46,24 +46,12 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
     // A new session's mode, as the WS frame carries it (session/mode.ts).
     const mode = parseChatMode((raw as Record<string, unknown>).mode);
 
-    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", ...corsHeaders(req) });
+    const closeStream = openEventStream(res, corsHeaders(req));
 
     // While this response is open its reader can answer an approval card;
     // released when it ends or the caller drops it (the turn keeps running).
     const releaseStream = parsed.data.attended === false ? () => {} : holdSessionStream(sessionId);
     res.on("close", releaseStream);
-
-    // Heartbeat keeps the SSE connection alive for slow tool turns. The
-    // runChatTurn helper doesn't know about res; the route owns the
-    // transport-level keepalive. Cleared in the finally below.
-    const heartbeat = setInterval(() => {
-      if (!res.destroyed) res.write(": heartbeat\n\n");
-      else clearInterval(heartbeat);
-    }, 15_000);
-
-    const sseSink = (event: ServerEvent) => {
-      if (!res.writableEnded) sseWrite(res, event);
-    };
 
     try {
       await runChatTurn({
@@ -73,15 +61,14 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
         projectId,
         ctx,
         requestRole,
-        sseSink,
+        sseSink: (event) => sseWrite(res, event),
         mode,
         clientMessageId: parsed.data.clientMessageId,
         startedBy: chatRouteStarter(requestRole),
       });
     } finally {
-      clearInterval(heartbeat);
       releaseStream();
-      if (!res.writableEnded) res.end();
+      closeStream();
     }
     return true;
   }

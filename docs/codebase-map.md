@@ -48,8 +48,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/context/` | 31 | 12 | M |  |
 | `src/protocols/` | 29 | 53 | XL |  |
 | `src/desktop-contract/` | 28 | 13 | M |  |
+| `src/server/` *(entrypoint)* | 28 | 90 | XL | 2 |
 | `src/app-runtime/` | 27 | 14 | L |  |
-| `src/server/` *(entrypoint)* | 27 | 90 | XL | 2 |
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/cron/` | 23 | 16 | L |  |

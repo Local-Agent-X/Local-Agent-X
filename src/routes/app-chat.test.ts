@@ -30,7 +30,8 @@ const { appChatSessionId } = await import("../server/app-chat-turn.js");
 const { appChatAnswer, listAppChatGrants, recordAppChatAnswer } = await import("../app-runtime/chat-grants.js");
 const { inboxStore, listInbox } = await import("../inbox/index.js");
 const { handleInboxRoutes } = await import("./inbox.js");
-const { handleAppChatGrantRoutes } = await import("./app-chat.js");
+const { handleAppChatCall, handleAppChatGrantRoutes } = await import("./app-chat.js");
+const { createPersonalAgent } = await import("../agents/personal.js");
 
 const OP_TOKEN = "op-token-" + "0123456789abcdef0123456789abcdef";
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "public");
@@ -289,5 +290,70 @@ describe("an allowed app's threads", () => {
     expect((await page("hub", "/api/app-chat/hub/threads/main/stop")).status).toBe(401);
     expect((await page("hub", "/api/app-chat/hub/threads/main/other", { method: "POST" })).status).toBe(401);
     expect((await page("hub", "/api/app-chat/hub/grants")).status).toBe(401);
+  });
+});
+
+describe("what the app's stream sends", () => {
+  const KEY = "ghp_" + "a".repeat(40);
+  beforeEach(() => recordAppChatAnswer("hub", "granted"));
+
+  it("masks a credential in every event that carries text, and leaves the rest as they are", async () => {
+    const agent = createPersonalAgent({ name: "Mya", job: "Calendars.", chatId: "chat-mya" });
+    turns.script = async ({ sseSink }) => {
+      sseSink({ type: "stream", delta: `the key is ${KEY}` });
+      sseSink({ type: "stream", replace: true, text: `it was ${KEY}, sorry` });
+      sseSink({ type: "approval_requested" });
+      sseSink({ type: "error", message: `provider refused: Authorization: Bearer ${KEY}` });
+      throw new Error(`socket closed after ${KEY}`);
+    };
+    const sent = await events(await send("hub", "keys", { message: "hi", agent: agent.id }));
+    expect(sent.map((e) => e.type)).toEqual(["agent", "delta", "replace", "needs_approval", "error", "error", "done"]);
+    for (const event of sent) expect(JSON.stringify(event), String(event.type)).not.toContain(KEY);
+    expect(sent[0]).toMatchObject({ type: "agent", id: agent.id, name: "Mya" });
+    expect(sent[1].text).toMatch(/^the key is ./);
+    expect(sent[2].text).toMatch(/^it was .*, sorry$/);
+    expect(sent[3]).toEqual({ type: "needs_approval" });
+    expect(sent[4].message).toMatch(/^provider refused: /);
+    expect(sent[5].message).toMatch(/^socket closed after ./);
+    expect(sent[6]).toEqual({ type: "done" });
+  });
+
+  it("opens with its own headers, keeps alive every 15 s, and writes nothing once the page is gone", async () => {
+    let finish: () => void = () => {};
+    let sink: (e: unknown) => void = () => {};
+    turns.script = ({ sseSink }) => new Promise<void>((resolve) => { sink = sseSink; finish = resolve; });
+    const written: string[] = [];
+    const head: unknown[] = [];
+    const res = {
+      destroyed: false, writableEnded: false,
+      writeHead: (...args: unknown[]) => { head.push(...args); },
+      write: (s: string) => written.push(s),
+      end() { this.writableEnded = true; },
+    };
+    const origin = "http://hub.localhost";
+    const req = { method: "POST", headers: { origin }, async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ message: "hi" })); } } as unknown as IncomingMessage;
+    vi.useFakeTimers();
+    try {
+      const url = new URL(`${origin}/api/app-chat/hub/threads/quiet/messages`);
+      const handled = handleAppChatCall("POST", url, req, res as unknown as ServerResponse, ctx, "hub", [origin]);
+      await vi.waitFor(() => expect(turns.calls).toHaveLength(1));
+      expect(head).toEqual([200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", "X-Content-Type-Options": "nosniff" }]);
+      sink({ type: "stream", delta: "Hello" });
+      written.length = 0;
+      await vi.advanceTimersByTimeAsync(14_000);
+      expect(written).toEqual([]);
+      await vi.advanceTimersByTimeAsync(16_000);
+      expect(written).toEqual([": heartbeat\n\n", ": heartbeat\n\n"]);
+      res.destroyed = true;
+      sink({ type: "stream", delta: " again" });
+      await vi.advanceTimersByTimeAsync(30_000);
+      finish();
+      expect(await handled).toBe(true);
+      expect(written).toHaveLength(2);
+      expect(res.writableEnded).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ServerEvent } from "./types.js";
-import { redactEventCredentials } from "./security/index.js";
+import type { AppChatEvent } from "./server/app-chat-turn.js";
+import { redactCredentials, redactEventCredentials } from "./security/index.js";
 import { getRuntimeConfig } from "./config.js";
 import { toolMessageStatus } from "./tool-execution/tool-message-carry.js";
 import { wrapUpOf } from "./tools/wrap-up.js";
@@ -182,8 +183,23 @@ export function jsonResponse(res: ServerResponse, status: number, data: unknown,
   res.end(JSON.stringify(data));
 }
 
-export function sseWrite(res: ServerResponse, event: ServerEvent) {
-  res.write(`data: ${JSON.stringify(redactEventCredentials(event))}\n\n`);
+/** Open `res` as an event stream, `headers` added, and keep it alive through slow
+ *  turns. Call the returned function when the turn ends, client gone or not. */
+export function openEventStream(res: ServerResponse, headers: Record<string, string>): () => void {
+  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", ...headers });
+  const heartbeat = setInterval(() => { if (!res.destroyed) res.write(": heartbeat\n\n"); }, 15_000);
+  return () => { clearInterval(heartbeat); if (!res.writableEnded) res.end(); };
+}
+
+/** Send one event, credentials masked; nothing once the response has ended or its
+ *  client has gone. redactEventCredentials knows only the main chat's events, so
+ *  the text of an app chat's `delta` and `replace` is masked here. */
+export function sseWrite(res: ServerResponse, event: ServerEvent | AppChatEvent) {
+  if (res.writableEnded || res.destroyed) return;
+  const masked = event.type === "delta" || event.type === "replace"
+    ? { ...event, text: redactCredentials(event.text) }
+    : redactEventCredentials(event as ServerEvent);
+  res.write(`data: ${JSON.stringify(masked)}\n\n`);
 }
 
 export async function readBody(req: IncomingMessage): Promise<string> {

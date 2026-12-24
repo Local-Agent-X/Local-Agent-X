@@ -156,6 +156,7 @@ async function loadApps() {
     if (typeof decorateAppChatGrants === 'function') decorateAppChatGrants();
   } catch (e) {
     grid.innerHTML = '<p style="color:var(--muted)">Failed to load apps</p>';
+    _appsRenderKey = ''; // the grid no longer shows a list: the next good load must draw
   } finally {
     // The servers running now, each with a Stop (apps-dev-servers.js); after
     // the cards, whose names it shows.

@@ -3,10 +3,12 @@
  * it goes deferred and loads inline from a tool_reference, so the request after
  * a load starts with the same bytes as the request before it.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { convertMessages } from "./request.js";
 import { deferSearchLoads, supportsDeferredTools } from "./deferred-tools.js";
+import { streamViaAPI } from "./stream-api.js";
+import type { StreamEvent } from "./types.js";
 import { toAnthropicTools } from "../providers/shared/tool-shape.js";
 import { formatToolSearchResult } from "../tools/tool-search-result.js";
 
@@ -89,5 +91,47 @@ describe("a tool loaded by tool_search on Claude", () => {
     const view = deferSearchLoads("claude-opus-4-1", convertMessages(after), [search, read, gmail], undefined, () => anchor);
     expect(view.deferred.size).toBe(0);
     expect(view.tools).toEqual([search, read, gmail]);
+  });
+
+  describe("in the request streamViaAPI sends", () => {
+    type SentTool = { name: string; defer_loading?: boolean; cache_control?: unknown };
+    type SentBody = { tools: SentTool[]; messages: Array<{ content: Array<{ content: unknown }> }> };
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    /** The body of the one request streamViaAPI posts for this step. */
+    async function sentBody(model: string, history: ChatCompletionMessageParam[], tools: ReturnType<typeof def>[]): Promise<SentBody> {
+      const bodies: SentBody[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(init.body as string));
+        const reply = { type: "message_delta", usage: { output_tokens: 1 }, delta: { stop_reason: "end_turn" } };
+        return new Response(`event: ${reply.type}\ndata: ${JSON.stringify(reply)}\n\n`, { status: 200 });
+      }));
+      const events: StreamEvent[] = [];
+      for await (const ev of streamViaAPI({ token: "sk-ant-api03-test", model, messages: history, systemPrompt: "test", tools })) events.push(ev);
+      expect(events.map((e) => e.type)).toEqual(["done"]);
+      expect(bodies).toHaveLength(1);
+      return bodies[0];
+    }
+    const sentTool = (body: SentBody, name: string) => body.tools.find((t) => t.name === name)!;
+
+    it("the loaded tool goes deferred, and the breakpoint stays on the last tool from the start", async () => {
+      const body = await sentBody(MODEL, after, [search, read, gmail]);
+      expect(sentTool(body, "gmail_read").defer_loading).toBe(true);
+      expect(sentTool(body, "gmail_read").cache_control).toBeUndefined();
+      expect(body.messages[2].content[0].content).toEqual([{ type: "tool_reference", tool_name: "gmail_read" }]);
+
+      expect(sentTool(body, "tool_search").defer_loading).toBeUndefined();
+      expect(sentTool(body, "tool_search").cache_control).toBeUndefined();
+      expect(sentTool(body, "read").defer_loading).toBeUndefined();
+      expect(sentTool(body, "read").cache_control).toEqual({ type: "ephemeral" });
+    });
+
+    it("no tool goes deferred on a model without deferred loading", async () => {
+      const body = await sentBody("claude-opus-4-1", after, [search, read, gmail]);
+      expect(body.tools.map((t) => t.name)).toEqual(["tool_search", "read", "gmail_read"]);
+      expect(body.tools.some((t) => t.defer_loading)).toBe(false);
+      expect(typeof body.messages[2].content[0].content).toBe("string");
+    });
   });
 });

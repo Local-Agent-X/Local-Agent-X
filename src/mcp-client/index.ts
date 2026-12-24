@@ -336,7 +336,7 @@ export class MCPManager {
     if (expanded.missing.length > 0) return { ok: false, missingSecrets: expanded.missing, error: `Missing secret(s): ${expanded.missing.join(", ")}` };
     const probe = this.newConnection(name, raw, expanded);
     try {
-      await probe.connect();
+      await probe.connect({ probe: true });
       const tools = probe.getTools().map(t => t.name);
       return { ok: true, toolCount: tools.length, tools };
     } catch (e) {

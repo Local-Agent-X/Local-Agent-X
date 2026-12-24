@@ -14,6 +14,7 @@ import { EgressPayloadBlocked } from "../net/egress-send.js";
 import { callContextOf, sessionIdOf } from "../tool-execution/internal-args.js";
 import { paidMediaApisAllowed, paidMediaEndpointKind, paidMediaOffMessage } from "./image-tools/paid-media.js";
 import { SecretRedirectStopped, startingHeaders } from "./http-request-transport.js";
+import { withModelHeaders } from "./http-request-model-headers.js";
 import { saveResponseBody } from "./http-download.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { bodyFromFile } from "./http-body-file.js";
@@ -118,7 +119,7 @@ export function createHttpRequestTool(secrets?: SecretsStore): ToolDefinition {
       // them, so any finding in them is refused.
       if (guard && (!guard.confirmable || fromFile)) return err(guard.message, guard.meta);
 
-      const { headers, modelHeaders: rawHeaders, selfAuth, droppedNote, droppedMeta } = await startingHeaders(url, args.headers, { sessionId: sessionIdOf(args), callContext: callContextOf(args) });
+      const { headers: startWith, modelHeaders: rawHeaders, selfAuth, droppedNote, droppedMeta } = await startingHeaders(url, args.headers, { sessionId: sessionIdOf(args), callContext: callContextOf(args) });
       let bodyStr = args.body ? String(args.body) : undefined;
       // Every secret bound into this request must be allowed at its destination
       // (ADR 0005) before a single placeholder is resolved.
@@ -135,7 +136,7 @@ export function createHttpRequestTool(secrets?: SecretsStore): ToolDefinition {
       /** The bound secrets the ladder does not allow at a redirect target. */
       const unapprovedAt = (location: string): string[] =>
         boundNames.filter((name) => secrets!.destinationDecision(name, location, { sessionId }) === "ask");
-      for (const [key, value] of rawHeaders) headers[key] = secrets ? secrets.resolve(value) : value;
+      const headers = withModelHeaders(startWith, rawHeaders.map(([key, value]) => [key, secrets ? secrets.resolve(value) : value]));
       // A file's {{NAME}} text is sent as written: only the inline body resolves.
       bodyStr = fromFile ? fromFile.body : bodyStr && secrets ? secrets.resolve(bodyStr) : bodyStr;
       if (args.idempotency_key && !Object.keys(headers).some(key =>

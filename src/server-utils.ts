@@ -1,9 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { ServerEvent } from "./types.js";
 import { redactEventCredentials } from "./security/index.js";
 import { getRuntimeConfig } from "./config.js";
 import { toolMessageStatus } from "./tool-execution/tool-message-carry.js";
 import { wrapUpOf } from "./tools/wrap-up.js";
+import { isHarnessRow } from "./harness-rows.js";
 
 import { createLogger } from "./logger.js";
 const logger = createLogger("server-utils");
@@ -71,12 +73,15 @@ export function extractAgentOutput(messages: Array<{ role: string; content?: unk
   // Scope to the current response: everything after the last real user turn.
   // On a single-run result that's the whole array; on a borrowed multi-turn
   // session it isolates this turn so an earlier, longer answer can't win the
-  // "longest" pick below. Synthetic nudges never reach this array as user
-  // rows (opMessageRowToChatParam projects them out), so every role:"user"
-  // here is a genuine turn boundary.
+  // "longest" pick below. A row the harness wrote (a nudge, the digest, a
+  // worker's report) wears the user's role and is kept in this array
+  // (harness-rows.ts), but the request runs on across it: it is no boundary.
+  // Read as one, a nudge cut the report off from the reply to the nudge, and
+  // three read-only workers each returned "the report is in my previous
+  // message" in place of the report (2026-12-23).
   let start = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === "user") { start = i + 1; break; }
+    if (messages[i].role === "user" && !isHarnessRow(messages[i] as ChatCompletionMessageParam)) { start = i + 1; break; }
   }
 
   const assistantParts: string[] = [];

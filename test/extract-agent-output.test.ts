@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { extractAgentOutput } from "../src/server-utils.js";
+import { markHarnessRow } from "../src/harness-rows.js";
 
 // Regression for the cron mission "off-topic" false-failures (June 2026): the
 // agent produced the full report in one turn, then took an extra turn and
@@ -33,6 +35,23 @@ describe("extractAgentOutput", () => {
     const messages = [
       { role: "user", content: "task" },
       { role: "assistant", content: report },
+      { role: "assistant", content: coda },
+    ];
+    expect(extractAgentOutput(messages)).toBe(report);
+  });
+
+  // Three read-only scouts, 2026-12-23: each wrote its findings, was nudged
+  // ("nothing has been written, saved, or changed"), and answered that the
+  // report was in its previous message. The nudge is kept in the transcript as
+  // a harness row wearing the user's role; read as the user's turn it cut the
+  // report off, and the spawner was handed the reply to the nudge.
+  it("returns the report when a harness nudge sits between it and the coda", () => {
+    const nudge = markHarnessRow({ role: "user", content: "You're ending this turn without having taken any committing action." } as ChatCompletionMessageParam, "nudge");
+    const messages = [
+      { role: "user", content: "Read-only review of the scan functions." },
+      markHarnessRow({ role: "user", content: "[SITUATIONAL CONTEXT]" } as ChatCompletionMessageParam, "digest"),
+      { role: "assistant", content: report },
+      nudge,
       { role: "assistant", content: coda },
     ];
     expect(extractAgentOutput(messages)).toBe(report);

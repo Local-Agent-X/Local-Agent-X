@@ -213,7 +213,7 @@ function finalize(opId: string, terminal: "succeeded" | "failed" | "cancelled"):
 /**
  * Hook into the canonical emit() seam. Observer only — never throws.
  */
-export function recordCanonicalEvent(event: CanonicalEvent): void {
+export function recordSoakEvent(event: CanonicalEvent): void {
   if (!isEnabled()) return;
   try {
     const { opId, type, body } = event;

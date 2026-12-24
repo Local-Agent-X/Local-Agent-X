@@ -12,7 +12,6 @@ GENESIS_PREV_HASH src x2
 logger src x2
 ok src x2
 prompt src x2
-readEvents src x2
 RecoveryOutcome src x2
 RefusalDetection src x2
 RegistryEntry src x2

@@ -41,9 +41,12 @@ function _ideRenderRevertMenu(items) {
   }
   menu.innerHTML = items.map(s => {
     const filesPreview = (s.files || []).slice(0, 3).join(', ') + ((s.files || []).length > 3 ? ` +${s.files.length - 3}` : '');
-    return `<div class="ide-revert-item" onclick="ideRevertSnapshot(${s.turnIdx}, ${s.ts})" title="Restore the files this turn touched">
-      <div class="ide-revert-item-head">Turn ${s.turnIdx} <span class="ide-revert-ago">${_ideFmtAgo(s.ts)}</span></div>
-      <div class="ide-revert-item-files">${filesPreview ? 'edited ' + filesPreview : 'no files recorded'}</div>
+    // These go into the handler's script, so they must be numbers.
+    const turnIdx = Number(s.turnIdx);
+    const ts = Number(s.ts);
+    return `<div class="ide-revert-item" onclick="ideRevertSnapshot(${turnIdx}, ${ts})" title="Restore the files this turn touched">
+      <div class="ide-revert-item-head">Turn ${turnIdx} <span class="ide-revert-ago">${_ideFmtAgo(ts)}</span></div>
+      <div class="ide-revert-item-files">${filesPreview ? 'edited ' + esc(filesPreview) : 'no files recorded'}</div>
     </div>`;
   }).join('');
 }

@@ -121,6 +121,8 @@ function dispatchChatWsEvent(msg, checked) {
 // Transient toast for a server reply that refused a control this tab sent. One
 // element, replaced on each message, gone after a few seconds — a notice the
 // user should see later is an inbox item (notifications.js), never a toast.
+// It lies over the chat box's buttons and holds nothing to click, so clicks
+// pass through it, and it leaves the document once it has faded.
 function showControlErrorToast(text) {
   try {
     var id = 'control-error-toast';
@@ -132,13 +134,17 @@ function showControlErrorToast(text) {
       el.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:9998;'
         + 'background:var(--surface-2,#131325);border:1px solid var(--danger,#b14444);color:var(--text,#c8d0e0);'
         + 'padding:10px 16px;border-radius:6px;font-family:var(--font);font-size:.82rem;max-width:min(560px,90vw);'
-        + 'transition:opacity .3s';
+        + 'transition:opacity .3s;pointer-events:none';
       document.body.appendChild(el);
     }
     el.textContent = String(text).slice(0, 300); // textContent, not innerHTML — never parse server text as markup
     el.style.opacity = '1';
     clearTimeout(window._controlErrorToastT);
-    window._controlErrorToastT = setTimeout(function () { el.style.opacity = '0'; }, 4500);
+    window._controlErrorToastT = setTimeout(function () {
+      el.style.opacity = '0';
+      // Same handle as the show timer: a message arriving mid-fade cancels the removal.
+      window._controlErrorToastT = setTimeout(function () { el.remove(); }, 300);
+    }, 4500);
   } catch (e) { console.warn('[ws error]', text, e); }
 }
 

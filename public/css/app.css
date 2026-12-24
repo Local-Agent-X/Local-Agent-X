@@ -89,10 +89,8 @@ body.platform-win #sidebar-agents-controls{display:none}
    this button sits outside any menu, so it needs the exemption directly. */
 #desktop-titlebar #dtb-agents-toggle{-webkit-app-region:no-drag}
 /* Windows: the sidebar controls ride inside the 32px in-window titlebar, after
-   the favicon + brand (~120px). z-index must clear the titlebar's 99999. */
+   the icon + name (brand-mark.js, 124px). z-index must clear the titlebar's 99999. */
 body.platform-win #sidebar-controls{top:4px;left:128px;z-index:100000}
-#desktop-titlebar #dtb-favicon{width:16px;height:16px;margin:0 8px;-webkit-app-region:no-drag}
-#desktop-titlebar #dtb-brand{color:var(--muted);font-weight:600;letter-spacing:.01em;-webkit-app-region:drag}
 #desktop-titlebar .dtb-spacer{flex:1;-webkit-app-region:drag}
 #desktop-titlebar .dtb-menu{position:relative;-webkit-app-region:no-drag}
 #desktop-titlebar .dtb-btn{display:block;padding:4px 8px;color:var(--muted);cursor:pointer}

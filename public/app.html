@@ -37,7 +37,7 @@
 <link rel="preload" href="/hero-master.png" as="image"/>
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
-<link rel="stylesheet" href="/css/app.css?v=vb84"/>
+<link rel="stylesheet" href="/css/app.css?v=vb85"/>
 <link rel="stylesheet" href="/css/catalog.css?v=v5"/>
 <link rel="stylesheet" href="/css/agents-hub.css?v=v9"/>
 <link rel="stylesheet" href="/css/browser-workspace.css?v=v4"/>
@@ -66,9 +66,9 @@
      mouse-only actions that had no other home (open in browser, restart, zoom,
      about, …) collapse into the single ⋯ overflow menu, which reuses the exact
      .dtb-menu/.dtb-dd/.dtb-item styling the old row used. -->
+<!-- The app's icon and name at its left end are not in here: brand-mark.js
+     puts them where no theme's stylesheet can reach. -->
 <div id="desktop-titlebar">
-  <img id="dtb-favicon" src="/favicon.png" alt=""/>
-  <span id="dtb-brand">Local Agent X</span>
   <div class="dtb-spacer"></div>
   <div class="dtb-menu" id="dtb-overflow">
     <span class="dtb-btn dtb-btn-icon" title="Menu" aria-label="Menu">&#8943;</span>
@@ -1895,7 +1895,8 @@
 <script src="/js/perf-longtask.js?v=v2"></script>
 <script src="/js/spring.js"></script>
 <script src="/js/shared.js?v=v2"></script>
-<script src="/js/shared-theme.js?v=v3"></script>
+<script src="/js/brand-mark.js?v=v1"></script>
+<script src="/js/shared-theme.js?v=v4"></script>
 <script src="/js/skin-effects.js?v=v2"></script>
 <script src="/js/skin-effects-builtin.js?v=v1"></script>
 <script src="/js/phrase-rain.js?v=v2"></script>

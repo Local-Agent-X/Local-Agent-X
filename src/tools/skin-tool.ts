@@ -180,6 +180,7 @@ function styleGuide(): string {
     "Not allowed, and refused with the line: a URL that is not one of the theme's own files, @import, @layer, image(), image-set(), and a backslash outside a string.",
     `The paired phone draws ${Object.keys(PART_OF_SELECTOR).join(", ")} from the same sheet: on exactly those selectors, their background (a colour or a linear-gradient of colours), color, border, border-radius and box-shadow, written as colours and px lengths. Pictures, fonts and the other parts stay on the window.`,
     "While an approval card is waiting the stylesheet is set aside, so Approve and Deny always look like the app's own.",
+    "The app's icon and the name Local Agent X at the top left of the window are not part of a theme: no stylesheet or overlay changes, covers or removes them. If the user asks for that, say so.",
     "Check it: set_style, then look at the window (screenshot) in a few layouts.",
   ].join("\n");
 }

@@ -16,7 +16,9 @@
  *   - it cannot run code: CSS has none, and the skin's own effect code runs
  *     in a sandboxed frame (skin-effect-frame.js), never here.
  * While an approval card is waiting, the window drops the stylesheet
- * (public/js/skin.js), so a theme can never restyle Approve and Deny.
+ * (public/js/skin.js), so a theme can never restyle Approve and Deny. The
+ * app's icon and name in the title bar are out of any sheet's reach at all
+ * times (public/js/brand-mark.js).
  */
 
 export const SKIN_STYLE_FILE = "style.css";

@@ -20,6 +20,7 @@ vi.mock("../tools/web-egress.js", () => ({
 }));
 
 const { startSignIn, signInStatus, revokeSignIn } = await import("./oauth-signin.js");
+const { freshenAppTokens } = await import("./app-tokens.js");
 const { googleWorkspaceIntegration } = await import("./builtins/google-workspace.js");
 const { microsoft365Integration } = await import("./builtins/microsoft-365.js");
 const { twitterIntegration } = await import("./builtins/twitter.js");
@@ -296,5 +297,53 @@ describe("a sign-in granted less than it needs", () => {
   it("takes X's answer as it comes: X renamed media.write to media", async () => {
     const s = signIns.find((l) => l.config.id === "twitter")!;
     expect((await signIn(s, "tweet.read tweet.write users.read media offline.access")).state.status).toBe("done");
+  });
+});
+
+// The user has minutes to approve, and may change the app in Secrets
+// meanwhile. The code is traded through the app the sign-in started with, so
+// its token says nothing about the changed one: that is tried on the next use.
+describe("an app changed while the consent page is open", () => {
+  const signIns = BUILTIN_INTEGRATIONS.flatMap((d) => (d.auth?.type === "oauth" ? [{ config: { ...d, secretName: "" }, auth: d.auth }] : []));
+  type SignIn = (typeof signIns)[number];
+  const renewable = signIns.filter((s) => !s.auth.lasting);
+  const appNames = ({ auth }: SignIn) => [auth.clientId, ...(auth.clientSecret ? [auth.clientSecret] : [])];
+
+  /** Sign in, with `whileOpen` run between the start and the approval, then forget the calls it made. */
+  async function signIn(s: SignIn, whileOpen: () => void) {
+    const { config: service, auth } = s;
+    vault = new Map([...appNames(s), auth.relay?.redirectName].flatMap((n) => (n ? [[n, "good"] as const] : [])));
+    tokenAnswer = { access_token: "access", refresh_token: "refresh", expires_in: 3600 };
+    const started = await startSignIn(service, [], port(), record());
+    if (!("authUrl" in started)) throw new Error(started.error);
+    whileOpen();
+    const url = new URL(started.authUrl);
+    const state = url.searchParams.get("state")!;
+    const redirect = auth.relay ? `http://127.0.0.1:${state.split(".")[0]}/callback` : url.searchParams.get("redirect_uri")!.replace("localhost", "127.0.0.1");
+    await fetch(`${redirect}?code=c&state=${state}`);
+    expect((await finished(service.id)).status).toBe("done");
+    expect(vault.get(auth.accessToken)).toBeTruthy();
+    tokenCalls.length = 0;
+  }
+
+  it.each(renewable.flatMap((s) => appNames(s).map((name) => [s.config.id, name, s] as const)))("%s: a changed %s is tried on the next use, and its refusal said", async (_id, name, s) => {
+    await signIn(s, () => vault.set(name, "wrong"));
+    tokenAnswer = { error: "invalid_client" };
+    expect(await freshenAppTokens([s.auth.accessToken], port())).toEqual([`${s.config.name} refused to renew the sign-in (HTTP 400: invalid_client).`]);
+    expect(tokenCalls.map((c) => c.url)).toEqual([s.auth.tokenUrl]);
+  });
+
+  it.each(renewable.map((s) => [s.config.id, s] as const))("%s: nothing changed, nothing exchanged again", async (_id, s) => {
+    await signIn(s, () => {});
+    expect(await freshenAppTokens([s.auth.accessToken], port())).toEqual([]);
+    expect(tokenCalls).toHaveLength(0);
+  });
+
+  it("instagram: a changed app secret exchanges nothing, since the sign-in renews with its own token", async () => {
+    const s = signIns.find((l) => l.config.id === "instagram")!;
+    apiAnswer = { access_token: "long-lived", expires_in: 5_184_000 };
+    await signIn(s, () => vault.set(s.auth.clientSecret!, "wrong"));
+    expect(await freshenAppTokens([s.auth.accessToken], port())).toEqual([]);
+    expect(tokenCalls).toHaveLength(0);
   });
 });

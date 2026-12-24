@@ -23,7 +23,7 @@ import { randomBytes } from "node:crypto";
 import { generatePkce } from "../auth/pkce.js";
 import { startLoopbackCallback, type CallbackResponse, type LoopbackCallback } from "../auth/loopback-callback.js";
 import { canonicalFetch } from "../tools/web-egress.js";
-import { keepAppToken, type AppTokenVault } from "./app-tokens.js";
+import { keepAppToken, signInDigest, type AppTokenVault } from "./app-tokens.js";
 import { keepMetaSignIn, revokeFacebook } from "./meta-sign-in.js";
 import { clientAuth, oauthClientFor, type OAuthClient } from "./oauth-clients.js";
 import { RELAY_CALLBACK_PATH, SIGN_IN_RELAY, relayState } from "./signin-relay.js";
@@ -190,7 +190,8 @@ async function tradeCode(trade: Trade, code: string, redirectUri: string): Promi
       throw new Error(`${config.name} didn't give LAX a lasting sign-in. Remove Local Agent X from your account's connected apps, then sign in again.`);
     }
     vault.set(auth.refreshToken, refresh, config.name);
-    keepAppToken(auth.accessToken, got.accessToken, lifetimeMs(got.answer), config.name, vault);
+    // Made through the app the sign-in started with, which may have been changed in Secrets since.
+    keepAppToken(auth.accessToken, got.accessToken, lifetimeMs(got.answer), config.name, vault, signInDigest(auth, refresh, client));
     account = emailOf(got.answer.id_token) ?? await accountFromApi(config, auth, got.accessToken);
   }
   trade.record.setOAuthGrant(config.id, account, grantedOptions(auth, trade.optionIds, granted, trade.scopes));

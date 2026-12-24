@@ -92,10 +92,37 @@ async function accountFromApi(config: IntegrationConfig, auth: OAuth, accessToke
  *  "https://graph.microsoft.com/Mail.Read" for "Mail.Read", in any case. */
 const scopeKey = (scope: string): string => scope.slice(scope.lastIndexOf("/") + 1).toLowerCase();
 
-/** The options whose scopes the service granted. An answer without `scope`
- *  grants what was asked for. */
+/** The scopes a token answer grants, as scopeKey spells them. An answer
+ *  without `scope` grants what was asked for. Microsoft documents its list
+ *  percent-encoded ("https%3A%2F%2Fgraph.microsoft.com%2Fmail.read"). */
+function grantedScopes(answered: unknown, asked: string[]): Set<string> {
+  const scopes = typeof answered === "string" ? answered.replace(/%(?:20|2f|3a)/gi, decodeURIComponent).split(" ") : asked;
+  return new Set(scopes.map(scopeKey));
+}
+
+/** Scopes about who signs in and for how long, not access to anything: a
+ *  service may leave them out of its answer or rename them (Google's `email`
+ *  comes back as `userinfo.email`). */
+const IDENTITY_SCOPES = new Set(["openid", "email", "profile", "offline_access"]);
+
+/** Services whose answer to the code is not documented to list what was
+ *  granted, so nothing is read into a scope missing from it. X also renamed
+ *  one: `media.write` is now an alias of `media`. */
+const UNLISTED_GRANTS = new Set(["ebay", "twitter"]);
+
+/** Whether the answer lists what was granted and leaves out access the
+ *  sign-in always asks for: the user unticked it at the consent screen.
+ *  Microsoft's `X.ReadWrite` includes `X.Read`. */
+function lacksOwnScope(config: IntegrationConfig, auth: OAuth, answered: unknown): boolean {
+  if (UNLISTED_GRANTS.has(config.id)) return false;
+  const granted = grantedScopes(answered, auth.scopes);
+  return auth.scopes.filter((s) => !IDENTITY_SCOPES.has(s)).map(scopeKey)
+    .some((key) => !granted.has(key) && !granted.has(key.replace(/\.read$/, ".readwrite")));
+}
+
+/** The options whose scopes the service granted. */
 function grantedOptions(auth: OAuth, answered: unknown, asked: string[]): string[] {
-  const granted = new Set((typeof answered === "string" ? answered.split(" ") : asked).map(scopeKey));
+  const granted = grantedScopes(answered, asked);
   return (auth.options ?? []).filter((o) => o.scopes.every((s) => granted.has(scopeKey(s)))).map((o) => o.id);
 }
 
@@ -133,7 +160,8 @@ interface Trade {
 }
 
 /** Trade the code for tokens, keep what makes the sign-in last, and record
- *  who signed in. Throws, in words for the user, when the service refuses. */
+ *  who signed in. Throws, in words for the user, when the service refuses or
+ *  grants less than the sign-in needs; nothing is kept then. */
 async function tradeCode(trade: Trade, code: string, redirectUri: string): Promise<{ account?: string }> {
   const { config, auth, client, vault } = trade;
   const app = clientAuth(auth, client);
@@ -148,6 +176,9 @@ async function tradeCode(trade: Trade, code: string, redirectUri: string): Promi
     keepAppToken(auth.accessToken, kept.accessToken, kept.freshForMs, config.name, vault);
     account = kept.account ?? await accountFromApi(config, auth, kept.accessToken);
   } else {
+    if (lacksOwnScope(config, auth, got.answer.scope)) {
+      throw new Error(`${config.name} didn't give Local Agent X all the access it needs: some of it was left unticked at the consent screen. Sign in again and leave every box ticked.`);
+    }
     const refresh = got.answer.refresh_token;
     if (typeof refresh !== "string" || !refresh) {
       throw new Error(`${config.name} didn't give LAX a lasting sign-in. Remove Local Agent X from your account's connected apps, then sign in again.`);

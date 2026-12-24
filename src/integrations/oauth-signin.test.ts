@@ -23,6 +23,7 @@ const { startSignIn, signInStatus, revokeSignIn } = await import("./oauth-signin
 const { googleWorkspaceIntegration } = await import("./builtins/google-workspace.js");
 const { microsoft365Integration } = await import("./builtins/microsoft-365.js");
 const { twitterIntegration } = await import("./builtins/twitter.js");
+const { BUILTIN_INTEGRATIONS } = await import("./builtins/index.js");
 
 const config = { ...googleWorkspaceIntegration, secretName: "" };
 const idToken = (email: string) => `x.${Buffer.from(JSON.stringify({ email })).toString("base64url")}.y`;
@@ -40,7 +41,7 @@ beforeEach(() => {
   process.env.LAX_DATA_DIR = dataDir;
   tokenAnswer = {
     access_token: "ya29.access", refresh_token: "1//refresh", expires_in: 3599, id_token: idToken("peter@example.com"),
-    scope: "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.events",
+    scope: "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/calendar.events",
   };
 });
 afterEach(() => {
@@ -150,7 +151,7 @@ describe("signing in to Microsoft", () => {
     tokenAnswer = {
       access_token: "eyJ.ms", refresh_token: "M.r", expires_in: 3600,
       id_token: `x.${Buffer.from(JSON.stringify({ preferred_username: "peter@contoso.com" })).toString("base64url")}.y`,
-      scope: "openid profile email https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/calendars.readwrite",
+      scope: "openid profile email https://graph.microsoft.com/User.Read https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Files.Read https://graph.microsoft.com/calendars.readwrite",
     };
     const rec = record();
     const started = await startSignIn(microsoft, ["calendar-write"], port(), rec);
@@ -209,5 +210,80 @@ describe("signing in to X", () => {
     await revokeSignIn(x, port());
     expect(tokenCalls[0].url).toBe("https://api.x.com/2/oauth2/revoke");
     expect(Object.fromEntries(new URLSearchParams(tokenCalls[0].body))).toEqual({ token: "x-r", token_type_hint: "refresh_token", client_id: "x-app" });
+  });
+});
+
+// Every sign-in built-in but Meta's (`lasting`, meta-sign-in.test.ts): what
+// its token answer says was granted decides whether it connects. A new
+// sign-in fails here until its answer's form is listed.
+describe("a sign-in granted less than it needs", () => {
+  const G = "https://www.googleapis.com/auth/";
+  /** How each service spells a granted scope; null for one it leaves out. */
+  const echo: Record<string, (scope: string) => string | null> = {
+    "google-workspace": (s) => (s === "email" ? `${G}userinfo.email` : s),
+    "microsoft-365": (s) => (s === "offline_access" ? null : /^[a-z]+$/.test(s) ? s : `https://graph.microsoft.com/${s.toLowerCase()}`),
+    spotify: (s) => s,
+  };
+  /** Services whose answer to the code is not documented to list what was granted. */
+  const unlisted = ["ebay", "twitter"];
+  const identity = ["openid", "email", "profile", "offline_access"];
+  const signIns = BUILTIN_INTEGRATIONS.flatMap((d) => (d.auth?.type === "oauth" && !d.auth.lasting ? [{ config: { ...d, secretName: "" }, auth: d.auth }] : []));
+  type SignIn = (typeof signIns)[number];
+  const listed = signIns.filter((s) => !unlisted.includes(s.config.id));
+  const answerOf = (s: SignIn, scopes: string[]) => scopes.map(echo[s.config.id]).filter(Boolean).join(" ");
+
+  async function signIn({ config: service, auth }: SignIn, scope: string | undefined) {
+    vault = new Map([auth.clientId, auth.clientSecret, auth.relay?.redirectName].flatMap((n) => (n ? [[n, "app-value"] as const] : [])));
+    const before = new Map(vault);
+    tokenAnswer = { access_token: "access", refresh_token: "refresh", expires_in: 3600, ...(scope === undefined ? {} : { scope }) };
+    const rec = record();
+    const started = await startSignIn(service, [], port(), rec);
+    if (!("authUrl" in started)) throw new Error(started.error);
+    const url = new URL(started.authUrl);
+    const state = url.searchParams.get("state")!;
+    // A relayed redirect reaches the port its state names.
+    const redirect = auth.relay ? `http://127.0.0.1:${state.split(".")[0]}/callback` : url.searchParams.get("redirect_uri")!.replace("localhost", "127.0.0.1");
+    await fetch(`${redirect}?code=c&state=${state}`);
+    return { state: await finished(service.id), rec, before, refresh: vault.get(auth.refreshToken) };
+  }
+
+  it("covers every sign-in built-in", () => {
+    expect(signIns.map((s) => s.config.id).sort()).toEqual([...Object.keys(echo), ...unlisted].sort());
+  });
+
+  it.each(listed.map((s) => [s.config.id, s] as const))("%s: fails and keeps nothing when any one of its own scopes is missing", async (_id, s) => {
+    const needed = s.auth.scopes.filter((scope) => !identity.includes(scope));
+    expect(needed.length).toBeGreaterThan(0);
+    for (const missing of needed) {
+      const got = await signIn(s, answerOf(s, s.auth.scopes.filter((scope) => scope !== missing)));
+      expect(got.state, missing).toEqual({
+        status: "failed",
+        error: `${s.config.name} didn't give Local Agent X all the access it needs: some of it was left unticked at the consent screen. Sign in again and leave every box ticked.`,
+      });
+      expect(vault).toEqual(got.before);
+      expect(got.rec.setOAuthGrant).not.toHaveBeenCalled();
+      expect(got.rec.markInstalled).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each(listed.map((s) => [s.config.id, s] as const))("%s: connects when all of them come back in the service's own form", async (_id, s) => {
+    const got = await signIn(s, answerOf(s, s.auth.scopes));
+    expect(got.state.status).toBe("done");
+    expect(got.refresh).toBe("refresh");
+    expect(got.rec.markInstalled).toHaveBeenCalledWith(s.config.id, true);
+  });
+
+  it.each(signIns.map((s) => [s.config.id, s] as const))("%s: an answer that lists no scopes grants what was asked", async (_id, s) => {
+    expect((await signIn(s, undefined)).state.status).toBe("done");
+  });
+
+  it("reads the percent-encoded list Microsoft documents", async () => {
+    const s = listed.find((l) => l.config.id === "microsoft-365")!;
+    expect((await signIn(s, encodeURIComponent(answerOf(s, s.auth.scopes)))).state.status).toBe("done");
+  });
+
+  it("takes X's answer as it comes: X renamed media.write to media", async () => {
+    const s = signIns.find((l) => l.config.id === "twitter")!;
+    expect((await signIn(s, "tweet.read tweet.write users.read media offline.access")).state.status).toBe("done");
   });
 });

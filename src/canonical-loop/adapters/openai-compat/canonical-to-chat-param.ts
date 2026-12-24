@@ -10,7 +10,7 @@ import type { CanonicalMessage } from "../../contract-types.js";
 import type { TurnInput } from "../../adapter-contract.js";
 import { sanitizeAssistantTextForRebuild } from "../../../anthropic-client/parse.js";
 import { createLogger } from "../../../logger.js";
-import { extractText } from "./helpers.js";
+import { extractTextField } from "./helpers.js";
 import { toolResultPayload } from "../../turn-loop/content-extract.js";
 import type { CanonicalImageRef } from "./types.js";
 import { imagesToOpenAIParts } from "../images-to-openai-parts.js";
@@ -36,11 +36,11 @@ export function canonicalToChatParam(
   for (const [i, m] of messages.entries()) {
     const c = m.content as Record<string, unknown> | string | null | undefined;
     if (m.role === "system") {
-      out.push({ role: "system", content: extractText(c) });
+      out.push({ role: "system", content: extractTextField(c) });
       continue;
     }
     if (m.role === "user") {
-      const text = extractText(c);
+      const text = extractTextField(c);
       const images = extractImages(c);
       if (images.length > 0) {
         // Build OpenAI vision content parts: text + base64 image_url(s).
@@ -62,7 +62,7 @@ export function canonicalToChatParam(
       // Layer-3 history-rebuild sanitization — see parse.ts. Strips
       // tool-call-shaped JSON / XML syntax from prior
       // assistant text so the model doesn't mimic its own bad output.
-      const rawText = extractText(c);
+      const rawText = extractTextField(c);
       const { cleaned: text, leaks } = sanitizeAssistantTextForRebuild(rawText, validToolNames);
       if (leaks.length > 0) {
         logger.info(
@@ -97,7 +97,7 @@ export function canonicalToChatParam(
       continue;
     }
     if (m.role === "control") {
-      const text = extractText(c);
+      const text = extractTextField(c);
       if (text) out.push({ role: "user", content: `[CONTROL] ${text}` });
       continue;
     }

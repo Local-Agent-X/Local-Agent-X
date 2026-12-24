@@ -53,7 +53,7 @@ export function setupIPC(): void {
     const mainWindow = getMainWindow();
     if (ready && mainWindow) {
       const newUrl = `http://127.0.0.1:${cfg.port}/?token=${cfg.authToken}`;
-      console.log("[desktop] Reloading window to", newUrl);
+      console.log("[desktop] Reloading window on port", cfg.port);
       mainWindow.loadURL(newUrl);
     }
     return ready;

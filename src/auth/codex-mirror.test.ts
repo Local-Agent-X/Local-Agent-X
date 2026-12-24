@@ -172,6 +172,35 @@ describe("prepareCodexAuthForBuild", () => {
     expect(readFileSync(join(tempHome, ".lax", "auth.json"), "utf-8")).not.toContain("access-test");
   });
 
+  // LAX's own sign-in stores no accountId, so the id_token is where the
+  // account in the CLI's file comes from.
+  const idTokenFor = (claims: Record<string, unknown>): string =>
+    `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.s`;
+
+  async function accountIdInBuildFile(tokens: OAuthTokens): Promise<unknown> {
+    saveTokens(tokens);
+    const cleanup = await prepareCodexAuthForBuild();
+    try {
+      return JSON.parse(readFileSync(codexPath, "utf-8")).tokens.account_id;
+    } finally {
+      cleanup();
+    }
+  }
+
+  it.each([
+    ["under OpenAI's auth claim", { "https://api.openai.com/auth": { chatgpt_account_id: "acct-from-id-token" } }],
+    ["at the top level", { chatgpt_account_id: "acct-from-id-token" }],
+  ])("gives the CLI the ChatGPT account named in the id_token, %s", async (_where, claims) => {
+    const tokens = makeTokens({ idToken: idTokenFor(claims) });
+    expect(tokens).not.toHaveProperty("accountId");
+    expect(await accountIdInBuildFile(tokens)).toBe("acct-from-id-token");
+  });
+
+  it("gives the CLI the stored account id over the id_token's", async () => {
+    const idToken = idTokenFor({ chatgpt_account_id: "acct-from-id-token" });
+    expect(await accountIdInBuildFile(makeTokens({ idToken, accountId: "acct-stored" }))).toBe("acct-stored");
+  });
+
   it("never overwrites a pre-existing CLI store", async () => {
     delete process.env.LAX_MIRROR_CODEX_AUTH;
     saveTokens(makeTokens());

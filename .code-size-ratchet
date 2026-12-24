@@ -22,5 +22,4 @@ src/tool-execution/require-approval.ts#requireApprovalPhase 138
 src/tools/http-request.ts#tool.execute 142
 src/tools/secret-tools.ts#createSecretTools 111
 src/tools/shell-tool.ts#bashTool.execute 103
-src/voice/voice-session/model-init.ts#initializeVoiceStack 119
 src/whatsapp-bridge/message-handler.ts#handleMessagesUpsert 179

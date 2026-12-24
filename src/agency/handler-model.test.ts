@@ -5,6 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Handler, createHandlerTools } from "./handler.js";
 import { describeAgentModel } from "./handler-status.js";
 import type { FieldAgentStatus } from "./handler-types.js";
+import { runNameOfSession } from "./running-workers.js";
 
 vi.mock("../agents/run-trace.js", () => ({ appendTraceEvent: vi.fn() }));
 
@@ -89,5 +90,19 @@ describe("agent_status", () => {
       expect(line).toContain("Task: Read-only review.");
       expect(line.length).toBeLessThan(400);
     }
+  });
+});
+
+describe("the name a run goes by, asked by its session", () => {
+  beforeEach(() => Handler.resetInstance());
+  afterEach(() => Handler.resetInstance());
+
+  it("is the name its spawner gave it, in its own session or one it borrowed, and nothing for a session that is no run", () => {
+    const h = Handler.getInstance();
+    const own = h.attachExternalRun({ name: "worker S-0b83f8", role: "code", task: "How this harness works: ..." });
+    h.attachExternalRun({ name: "Steve", role: "assistant", task: "mail", runSessionId: "chat-borrowed" });
+    expect(runNameOfSession(`agent-${own.agentId}`)).toBe("worker S-0b83f8");
+    expect(runNameOfSession("chat-borrowed")).toBe("Steve");
+    expect(runNameOfSession("chat-of-the-user")).toBeUndefined();
   });
 });

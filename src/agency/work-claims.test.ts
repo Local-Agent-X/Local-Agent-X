@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Op } from "../ops/types.js";
 import { locateInRepo } from "./repo-locate.js";
+import { registerRunNameProbe } from "./running-workers.js";
 import {
   CHAT_IDLE_HOLD_MS, RECENT_MS, WORKER_START_GRACE_MS, findClashes, liveHolders, noteSessionOp, recordClaims, touchHolders,
   _resetWorkClaimsForTest, _setWorkClaimsForTest,
@@ -139,6 +140,32 @@ describe("claims between parallel agents", () => {
     op("op-w", "agent", "running", "w", new Date(Date.now() - 1).toISOString());
     recordClaims({ sessionId: "agent-1", opId: "op-w", paths: [join(wt, "y.ts")], source: "written" });
     expect(liveHolders()[0]).toMatchObject({ kind: "worker", state: "recent" });
+  });
+
+  // Three workers whose briefs opened with the same paragraph all showed as
+  // "How this harness works (not part of the problem): your harne", and each
+  // one's warning read "same files as" that title twice (2026-12-23).
+  it("a spawned run holds its claims under its own name, not its brief's first line", () => {
+    const BRIEF = "How this harness works (not part of the problem): your harness work folder is an empty scratch folder.\n\nFix the sign-out race.";
+    const names: Record<string, string> = { "agent-1": "worker S-0b83f8", "agent-2": "worker S-0ad712" };
+    registerRunNameProbe((sessionId) => names[sessionId]);
+    try {
+      for (const [n, session] of ["agent-1", "agent-2", "agent-3"].entries()) {
+        op(`op-w${n}`, "agent", "running", BRIEF, new Date(Date.now() + 60_000).toISOString());
+        recordClaims({ sessionId: session, opId: `op-w${n}`, paths: [join(wt, "y.ts")], source: "written" });
+      }
+      const named = Object.fromEntries(liveHolders().map((h) => [h.sessionId, h.displayName]));
+      expect(named["agent-1"]).toBe("worker S-0b83f8");
+      expect(named["agent-2"]).toBe("worker S-0ad712");
+      // A run nothing names (one from before a restart) keeps its task's first line.
+      expect(named["agent-3"]).toBe("How this harness works (not part of the problem): your harne");
+      // The name found later replaces the task title an earlier claim recorded.
+      names["agent-3"] = "worker S-1a652d";
+      recordClaims({ sessionId: "agent-3", opId: "op-w2", paths: [join(wt, "z.ts")], source: "written" });
+      expect(liveHolders().find((h) => h.sessionId === "agent-3")?.displayName).toBe("worker S-1a652d");
+    } finally {
+      registerRunNameProbe(() => undefined);
+    }
   });
 
   it("a new turn makes a chat current again", () => {

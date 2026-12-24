@@ -22,3 +22,21 @@ export function registerRunningWorkersProbe(fn: RunningWorkersProbe): void {
 export function chatHasRunningWorkers(parentSessionId: string): boolean {
   return probe?.(parentSessionId) ?? false;
 }
+
+type RunNameProbe = (runSessionId: string) => string | undefined;
+
+let nameProbe: RunNameProbe | null = null;
+
+/** Called once by the Handler singleton. */
+export function registerRunNameProbe(fn: RunNameProbe): void {
+  nameProbe = fn;
+}
+
+/** The name a spawned run goes by (the one on its card, which its spawner
+ *  gave it or the Handler made from its role), by the session it runs in.
+ *  Undefined for a session that is no run of this process's Handler: a chat,
+ *  or a run from before a restart. Asked through the same door as above, for
+ *  the same reason: what names a run for the user must not import the Handler. */
+export function runNameOfSession(runSessionId: string): string | undefined {
+  return nameProbe?.(runSessionId);
+}

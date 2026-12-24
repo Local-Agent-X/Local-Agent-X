@@ -78,4 +78,21 @@ describe("an integration id in the Settings page", () => {
     expect(alerts).toEqual(["Failed: Invalid integration ID"]);
     expect(field("int-new-id").value).toBe("My CRM");
   });
+
+  it.each([
+    ["left blank, named after the id", "", "MY_CRM_API_KEY"],
+    ["typed", "my-crm token", "MY_CRM_TOKEN"],
+  ])("sends a secret name the vault can hold: %s", async (_label, typed, secretName) => {
+    const { window, doc, calls, alerts } = await setup("acme");
+    const field = (id: string) => doc.getElementById(id) as unknown as HTMLInputElement;
+    field("int-new-id").value = "my-crm";
+    field("int-new-name").value = "My CRM";
+    field("int-new-url").value = "https://api.mycrm.example";
+    field("int-new-secret").value = typed;
+
+    await window.eval("addCustomIntegration()") as Promise<void>;
+
+    expect(alerts).toEqual([]);
+    expect(calls).toEqual([{ path: "/api/integrations", body: expect.objectContaining({ id: "my-crm", secretName }) }]);
+  });
 });

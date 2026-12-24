@@ -350,15 +350,16 @@ async function addCustomIntegration() {
   const baseUrl = document.getElementById('int-new-url')?.value?.trim();
   const docsUrl = document.getElementById('int-new-docs')?.value?.trim();
   const authType = document.getElementById('int-new-auth')?.value;
-  const secretName = document.getElementById('int-new-secret')?.value?.trim()?.toUpperCase()?.replace(/[^A-Z0-9_]/g, '_');
+  const typedSecretName = document.getElementById('int-new-secret')?.value?.trim();
   if (!id || !name || !baseUrl) { alert('ID, Name, and Base URL are required.'); return; }
+  const secretName = (typedSecretName || id + '_API_KEY').toUpperCase().replace(/[^A-Z0-9_]/g, '_');
   try {
     const result = await apiPost('/api/integrations', {
       id, name, description: name + ' API', icon: '🔌',
       authType: authType || 'bearer_token',
       authInstructions: 'Add your API key for ' + name,
       baseUrl, docsUrl: docsUrl || '',
-      secretName: secretName || (id.toUpperCase() + '_API_KEY'),
+      secretName,
       endpoints: [], headers: {},
     });
     if (result && result.error) { alert('Failed: ' + result.error); return; }

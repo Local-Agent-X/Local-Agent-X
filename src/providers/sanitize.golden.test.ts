@@ -275,3 +275,109 @@ describe("golden: terminal-error boundary at the provider seam", () => {
 		expect(out[1]).toEqual({ role: "user", content: "what is it?" });
 	});
 });
+
+// A tool call with no result is what the app leaves behind when it dies while
+// the tool is running. Providers reject a request that carries one.
+describe("a tool call that never got a result is not sent to the model", () => {
+	interface Row { role: string; content?: unknown; tool_calls?: Array<{ id: string }>; tool_call_id?: string }
+	const rowsOf = (msgs: ChatCompletionMessageParam[]): Row[] => msgs as unknown as Row[];
+
+	const calls = (content: string | null, ...ids: string[]): ChatCompletionMessageParam => ({
+		role: "assistant",
+		content,
+		tool_calls: ids.map((id) => ({ id, type: "function", function: { name: "bash", arguments: `{"command":"${id}"}` } })),
+	});
+	const result = (id: string): ChatCompletionMessageParam => ({ role: "tool", tool_call_id: id, content: `output of ${id}` });
+
+	const callIdsIn = (msgs: ChatCompletionMessageParam[]): string[] =>
+		rowsOf(msgs).flatMap((m) => (m.tool_calls ?? []).map((tc) => tc.id));
+	const resultsIn = (msgs: ChatCompletionMessageParam[]): ChatCompletionMessageParam[] => msgs.filter((m) => m.role === "tool");
+	// What was said, in order. Joined, so neighbouring rows of one speaker may be merged or not.
+	const saidBy = (msgs: ChatCompletionMessageParam[], role: "user" | "assistant"): string =>
+		msgs.filter((m) => m.role === role && m.content).map((m) => m.content as string).join("\n");
+	const saidIn = (msgs: ChatCompletionMessageParam[]): string =>
+		msgs.filter((m) => m.role !== "tool" && m.content).map((m) => m.content as string).join("\n");
+
+	/** Every call is answered later, every result was asked for earlier, and no assistant row is empty. */
+	function expectPaired(msgs: ChatCompletionMessageParam[]): void {
+		const rows = rowsOf(msgs);
+		rows.forEach((m, i) => {
+			if (m.role === "tool") {
+				const asked = rows.slice(0, i).some((r) => r.tool_calls?.some((tc) => tc.id === m.tool_call_id));
+				expect(asked, `result ${m.tool_call_id} has its call earlier`).toBe(true);
+			}
+			if (m.role !== "assistant") return;
+			for (const tc of m.tool_calls ?? []) {
+				const answered = rows.slice(i + 1).some((r) => r.role === "tool" && r.tool_call_id === tc.id);
+				expect(answered, `call ${tc.id} has its result later`).toBe(true);
+			}
+			if (m.tool_calls) expect(m.tool_calls, `row ${i} has no empty call list`).not.toHaveLength(0);
+			else expect(m.content, `assistant row ${i} says something`).toBeTruthy();
+		});
+	}
+
+	it("one unanswered call goes; the text beside it and the order around it stay", () => {
+		const out = sanitizeHistory([u("list the files"), calls("Looking now.", "t1"), u("still there?"), a("Yes.")]);
+		expectPaired(out);
+		expect(callIdsIn(out)).toEqual([]);
+		expect(saidIn(out)).toBe("list the files\nLooking now.\nstill there?\nYes.");
+	});
+
+	it("of two calls in one message only the unanswered one goes", () => {
+		const out = sanitizeHistory([u("run both"), calls("Running both.", "t1", "t2"), result("t1"), u("and?")]);
+		expectPaired(out);
+		expect(callIdsIn(out)).toEqual(["t1"]);
+		expect(resultsIn(out)).toEqual([result("t1")]);
+		expect(saidIn(out)).toBe("run both\nRunning both.\nand?");
+	});
+
+	it.each([["an empty string", ""], ["null", null]])("a message holding only an unanswered call, its text %s, is dropped", (_label, content) => {
+		const out = sanitizeHistory([u("list the files"), calls(content, "t1"), u("still there?")]);
+		expectPaired(out);
+		expect(out.filter((m) => m.role === "assistant")).toEqual([]);
+		expect(saidBy(out, "user")).toBe("list the files\nstill there?");
+	});
+
+	it("a history whose calls are all answered keeps its calls, results and texts", () => {
+		const history = [
+			u("run three"), calls("Two first.", "t1", "t2"), result("t1"), result("t2"),
+			calls("", "t3"), result("t3"), a("All done."), u("thanks"),
+		];
+		const out = sanitizeHistory(history);
+		expectPaired(out);
+		expect(rowsOf(out).flatMap((m) => m.tool_calls ?? [])).toEqual(rowsOf(history).flatMap((m) => m.tool_calls ?? []));
+		expect(resultsIn(out)).toEqual([result("t1"), result("t2"), result("t3")]);
+		expect(saidIn(out)).toBe("run three\nTwo first.\nAll done.\nthanks");
+	});
+
+	it("unanswered calls in two separate turns both go", () => {
+		const out = sanitizeHistory([
+			u("first"), calls("Trying.", "t1"), u("second"), calls("Trying again.", "t2"), u("third"),
+		]);
+		expectPaired(out);
+		expect(callIdsIn(out)).toEqual([]);
+		expect(saidIn(out)).toBe("first\nTrying.\nsecond\nTrying again.\nthird");
+	});
+
+	it("two unanswered calls in one message both go, its text stays", () => {
+		const out = sanitizeHistory([u("run both"), calls("Running both.", "t1", "t2"), u("and?")]);
+		expectPaired(out);
+		expect(callIdsIn(out)).toEqual([]);
+		expect(saidIn(out)).toBe("run both\nRunning both.\nand?");
+	});
+
+	it("of three calls with only the middle one answered, the middle one and its result stay", () => {
+		const out = sanitizeHistory([u("run all"), calls("Running all.", "t1", "t2", "t3"), result("t2"), u("and?")]);
+		expectPaired(out);
+		expect(callIdsIn(out)).toEqual(["t2"]);
+		expect(resultsIn(out)).toEqual([result("t2")]);
+		expect(saidIn(out)).toBe("run all\nRunning all.\nand?");
+	});
+
+	it("a message with two unanswered calls and no text is dropped", () => {
+		const out = sanitizeHistory([u("run both"), calls("", "t1", "t2"), u("and?")]);
+		expectPaired(out);
+		expect(out.filter((m) => m.role === "assistant")).toEqual([]);
+		expect(saidBy(out, "user")).toBe("run both\nand?");
+	});
+});

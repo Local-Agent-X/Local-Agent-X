@@ -42,6 +42,10 @@ export interface AgentRun {
    *  store), for watching the run again (agents/activity.ts). Absent on a
    *  record written before runs recorded it. */
   opId?: string;
+  /** The provider and model the run's requests went to, as `provider/model`
+   *  (agency/handler-types.ts FieldAgent.model). Absent on a record written
+   *  before runs recorded it, and on a run that ended before resolving one. */
+  model?: string;
 }
 
 // Normalise persisted records written under the pre-F13 vocabulary.

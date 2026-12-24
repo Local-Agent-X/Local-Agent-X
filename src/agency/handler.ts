@@ -123,6 +123,7 @@ export class Handler {
       ...(config.parentAgentId ? { parentAgentId: config.parentAgentId } : {}),
       ...(config.reportsToSpawner ? { reportsToSpawner: true } : {}),
       runSessionId: config.runSessionId,
+      ...(config.modelPinned ? { modelPinned: config.modelPinned } : {}),
       toolCalls: 0,
       abortController: ac,
     };
@@ -433,6 +434,13 @@ export class Handler {
     if (toolName) agent.output.push(`[tool] ${toolName}...`);
     noteAgentNow(agent, "tool", toolName, Date.now());
     this.announceNow(agent);
+  }
+
+  /** The provider and model the run's requests go to, as its driver resolved
+   *  them: what agent_status tells its spawner (handler-status.ts). */
+  noteAgentModel(agentId: string, model: string): void {
+    const agent = this.agents.get(agentId);
+    if (agent) agent.model = model;
   }
 
   /** The run is over and its work is being checked before it merges (handler-status.ts). */

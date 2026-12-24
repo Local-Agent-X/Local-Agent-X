@@ -30,6 +30,7 @@ import { WHEN_DONE_PARAMETER, whenDoneFromArg, whenDoneLine } from "./spawn-when
 import { REASONING_EFFORTS } from "../providers/reasoning-effort.js";
 import { WHEN_TO_REVIEW, WORKER_KINDS, invokeWorkerKind, isWorkerKind, workerKindDefinition, workerKindRefusal } from "./worker-kinds.js";
 import { Handler } from "../agency/handler.js";
+import { describeAgentModel } from "../agency/handler-status.js";
 import { delegationFrom } from "../ops/delegation.js";
 import { AgentTemplateStore } from "../agent-store/index.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
@@ -252,6 +253,7 @@ export function createAgentTools(): ToolDefinition[] {
             `Agent spawned: ${ref.runId}\n` +
             `Name: ${status.name}\n` +
             `Role: ${ref.definition.role} (id: ${ref.definition.id})\n` +
+            `Model: ${describeAgentModel(status)}\n` +
             `Task: ${status.currentTask}\n` +
             `Status: ${status.status}\n` +
             whenDoneLine(after.whenDone),

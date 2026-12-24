@@ -307,6 +307,21 @@ function adoptChildRunSession(runSessionId: string, parentSessionId: string | un
   inheritSessionLineage(runSessionId, parentSessionId);
 }
 
+/**
+ * The provider and model a run's requests go to. resolveAgentModel (invoke.ts)
+ * already walked run, roster, template and parent chat; the pin it found
+ * arrives as `pin`, and with none the run takes the global default. What comes
+ * back is not always the pin (a provider with no sign-in falls through to
+ * another), so it goes on the run's record, where its spawner reads it
+ * (agent_status).
+ */
+async function resolveRunModel(agentId: string, pin: Parameters<AgentRunDriver>[0]["modelOverride"], from: { config: LAXConfig; secretsStore: SecretsStore; dataDir: string }) {
+  const { resolveProvider } = await import("../agent-request/index.js");
+  const resolved = await resolveProvider(from.config, from.secretsStore, from.dataDir, pin?.provider, pin?.model);
+  Handler.getInstance().noteAgentModel(agentId, `${resolved.provider}/${resolved.model}`);
+  return resolved;
+}
+
 export function registerHandlerEvents(deps: {
   config: LAXConfig;
   dataDir: string;
@@ -362,18 +377,7 @@ export function registerHandlerEvents(deps: {
         agentId, runSessionId, security, requiresWorktree, workDir: req.workDir, workRoot: req.workRoot, writesOnlyUnder: req.writesOnlyUnder, touches: req.touches, continueBranch: req.continueBranch, mirrorFolder: req.mergeGate ? true : undefined,
       });
       workspace.promptBlock += await installWorktreeDependencies(workspace, runSessionId, signal);
-      const { resolveProvider } = await import("../agent-request/index.js");
-      // Thread the resolved per-agent model pin into the provider chain.
-      // resolveAgentModel (invoke.ts) already walked run→roster→template→parent chat;
-      // the pin arrives here as req.modelOverride. When unset, we fall
-      // through to the global default (no override args).
-      const { provider, apiKey, model } = await resolveProvider(
-        config,
-        secretsStore,
-        dataDir,
-        modelOverride?.provider,
-        modelOverride?.model,
-      );
+      const { provider, apiKey, model } = await resolveRunModel(agentId, modelOverride, { config, secretsStore, dataDir });
 
       // Canonical resolver: read each tool's `audiences` field. Spawned
       // agents default to the "spawned-agent" audience; ops-phase workers

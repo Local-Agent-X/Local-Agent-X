@@ -9,6 +9,7 @@ import { readOp } from "../ops/op-store.js";
 import { boundAgentOf } from "../session/agent-binding.js";
 import { answerAsker } from "../agents/personal-asks.js";
 import { createLogger } from "../logger.js";
+import { Handler } from "../agency/handler.js";
 const logger = createLogger("server.handler-events");
 
 // Spawn/result lifecycle listeners, split out of handler-events.ts.
@@ -60,6 +61,16 @@ export interface PendingAgentMeta {
   startedAt: number;
   toolsUsed: string[];
   templateId: string | null;
+}
+
+/** The model a run was on, for its saved record (FieldAgent.model). */
+function modelOfRun(agentId: string): string | undefined {
+  try {
+    const status = Handler.getInstance().getAgentStatus(agentId);
+    return Array.isArray(status) ? undefined : status.model;
+  } catch {
+    return undefined; // the run is no longer held, so its record goes without
+  }
 }
 
 /**
@@ -143,7 +154,8 @@ export function registerAgentLifecycleEvents(deps: {
       }
       const status: AgentRun["status"] = explicitFailure || guardError ? "failed" : "succeeded";
       const errorField = explicitFailure ? evt.result : guardError;
-      agentRunStore.save({ id: evt.agentId, parentAgentId: m.parentAgentId, sessionId: m.sessionId, name: m.name, role: m.role, task: m.task, systemPrompt: m.systemPrompt, status, output: [], result: evt.result || "", toolsUsed: m.toolsUsed, tokensUsed: evt.tokens || 0, startedAt: m.startedAt, completedAt: Date.now(), error: errorField, templateId: m.templateId || undefined, ...(evt.opId ? { opId: evt.opId } : {}) } as AgentRun);
+      const ranOn = modelOfRun(evt.agentId);
+      agentRunStore.save({ id: evt.agentId, parentAgentId: m.parentAgentId, sessionId: m.sessionId, name: m.name, role: m.role, task: m.task, systemPrompt: m.systemPrompt, status, output: [], result: evt.result || "", toolsUsed: m.toolsUsed, tokensUsed: evt.tokens || 0, startedAt: m.startedAt, completedAt: Date.now(), error: errorField, templateId: m.templateId || undefined, ...(evt.opId ? { opId: evt.opId } : {}), ...(ranOn ? { model: ranOn } : {}) } as AgentRun);
       // The user's inbox, keyed to the run. An agent spawned from one of the
       // user's chats reports in that chat (the row below; an orchestrator
       // child to its orchestrator), so only a personal agent's run and an

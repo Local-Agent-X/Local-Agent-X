@@ -37,6 +37,15 @@ export interface FieldAgent extends AgencyAgent {
   /** The last "now" line announced for it (handler.ts announceNow), so a
    *  heartbeat that changes nothing sends nothing. */
   nowLine?: string;
+  /** The model the run was started for, as `provider/model`: its spawner's
+   *  pick, else its project's, its template's or its chat's
+   *  (agents/invoke.ts resolveAgentModel). Absent: none was named, so it
+   *  takes the owner's default. */
+  modelPinned?: string;
+  /** The provider and model its requests go to, as `provider/model`, once
+   *  its driver has resolved them (server/handler-events.ts). Not always the
+   *  pin: a provider with no sign-in falls through to another. */
+  model?: string;
 }
 
 /** `model`: the turn is with the model. `writing`: the model is streaming a
@@ -77,6 +86,10 @@ export interface FieldAgentStatus {
   parentSessionId?: string;
   /** The run that started this one, when one did. */
   parentAgentId?: string;
+  /** FieldAgent.modelPinned. */
+  modelPinned?: string;
+  /** FieldAgent.model. */
+  model?: string;
 }
 
 export interface SpawnConfig {
@@ -90,6 +103,8 @@ export interface SpawnConfig {
   /** InvokeOpts.reportsToSpawner, kept on the FieldAgent for its completion. */
   reportsToSpawner?: boolean;
   templateId?: string;
+  /** FieldAgent.modelPinned. */
+  modelPinned?: string;
   /** Borrowed runtime session id (invokeDefinition's `opts.sessionId`). When set,
    *  the run's tools record taint under this id instead of `agent-<id>`; stored on
    *  the FieldAgent so completion-time taint propagation reads the right bucket. */

@@ -8,9 +8,7 @@
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
-import { runCaged, type CagedRunOutcome } from "./caged-spawn.js";
-import { cagedFailureNotice } from "./caged-failure-notice.js";
-import { npmCommandArgv } from "./program-argv.js";
+import { runNpmStep } from "./npm-step.js";
 import type { DetectedFramework } from "./framework-detect.js";
 import {
   harnessOwnsScaffold,
@@ -57,7 +55,10 @@ export async function runFrameworkScaffold(
   mkdirSync(appDir, { recursive: true });
   const plan = viteScaffoldPlan(appName);
   for (const command of plan.commands) {
-    await runScaffoldCommand(command, appDir, opts);
+    await runNpmStep(command, appDir, {
+      label: "scaffold step", progressLabel: "scaffold", timeoutMs: SCAFFOLD_STEP_TIMEOUT_MS, toolName: "build_app",
+      signal: opts.signal, onEvent: opts.onEvent,
+    });
   }
   for (const f of plan.files) {
     const p = resolve(appDir, f.path);
@@ -101,36 +102,4 @@ export function refreshOwnedViteConfig(appDir: string, appName: string): boolean
 interface ScaffoldManifestShape {
   framework: string;
   ownedPaths: string[];
-}
-
-async function runScaffoldCommand(
-  command: string,
-  cwd: string,
-  opts: { signal?: AbortSignal; onEvent?: (e: { type: string; [k: string]: unknown }) => void },
-): Promise<void> {
-  let seen = 0;
-  let outcome: CagedRunOutcome;
-  try {
-    // npm runs every installed package's lifecycle scripts and honours a
-    // .npmrc already sitting in the app dir: it runs in the shell cage on the
-    // scrubbed env, reaching the registry through the cage's egress proxy. A
-    // POSIX group kill takes the installs it starts down with it.
-    outcome = await runCaged(npmCommandArgv(command), {
-      cwd,
-      env: { NO_COLOR: "1" },
-      detached: process.platform !== "win32",
-      signal: opts.signal,
-      timeoutMs: SCAFFOLD_STEP_TIMEOUT_MS,
-      onOutput: ({ stdout }) => {
-        const last = stdout.slice(seen).split(/\r?\n/).filter((l) => l.trim()).pop();
-        seen = stdout.length;
-        if (last) opts.onEvent?.({ type: "tool_progress", toolName: "build_app", message: `scaffold: ${last.slice(0, 120)}` });
-      },
-    });
-  } catch (e) {
-    throw new Error(`scaffold step failed to start (${command}): ${(e as Error).message}`);
-  }
-  if (outcome.kind === "abort") throw new Error(`scaffold step was stopped: ${command}`);
-  if (outcome.kind === "timeout") throw new Error(`scaffold step timed out after ${Math.round(SCAFFOLD_STEP_TIMEOUT_MS / 1000)}s: ${command}`);
-  if (outcome.code !== 0) throw new Error(`scaffold step exited ${outcome.code}: ${command}${outcome.stderr.trim() ? `\n${outcome.stderr.trim().slice(-800)}` : ""}${cagedFailureNotice(outcome)}`);
 }

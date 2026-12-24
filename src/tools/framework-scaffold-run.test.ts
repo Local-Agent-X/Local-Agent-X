@@ -17,7 +17,13 @@ const seam = vi.hoisted(() => ({
   mode: "host" as "host" | "guarded",
   proxy: {} as Record<string, string>,
   wrapped: [] as Array<{ file: string; args: string[]; env: Record<string, string> }>,
+  outcome: null as null | CagedRunOutcome,
 }));
+// A step that outlives its five minutes is modelled by its outcome.
+vi.mock("./caged-spawn.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./caged-spawn.js")>();
+  return { ...actual, runCaged: (spec: CagedSpawnSpec, opts: CagedRunOptions) => seam.outcome ? Promise.resolve(seam.outcome) : actual.runCaged(spec, opts) };
+});
 vi.mock("../sandbox/index.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../sandbox/index.js")>();
   return {
@@ -38,6 +44,7 @@ import { refreshOwnedViteConfig, runFrameworkScaffold } from "./framework-scaffo
 import { viteConfigText, viteScaffoldPlan, SCAFFOLD_MANIFEST_REL } from "./framework-scaffold.js";
 import { FONT_URL_PREFIX } from "./design-fonts.js";
 import { SANDBOX_PROOF_PENDING_RETRY } from "../sandbox/index.js";
+import type { CagedRunOptions, CagedRunOutcome, CagedSpawnSpec } from "./caged-spawn.js";
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lax-scaffold-")); });
@@ -127,6 +134,7 @@ describe("runFrameworkScaffold runs npm in the shell cage", () => {
     seam.mode = "host";
     seam.proxy = {};
     seam.wrapped = [];
+    seam.outcome = null;
     process.env[CREDENTIAL] = "sk-live-0123456789abcdef";
   });
   afterEach(() => { delete process.env[CREDENTIAL]; });
@@ -162,6 +170,15 @@ describe("runFrameworkScaffold runs npm in the shell cage", () => {
     const app = join(dir, "app");
     await expect(runFrameworkScaffold(app, "app", "vite")).rejects.toThrow(SANDBOX_PROOF_PENDING_RETRY);
     expect(seam.wrapped).toEqual([]);
+    expect(existsSync(join(app, SCAFFOLD_MANIFEST_REL))).toBe(false);
+  });
+
+  it("a step that ran out of time reports what npm printed before it was stopped", async () => {
+    seam.outcome = { kind: "timeout", stdout: "", stderr: "npm warn retrying registry.npmjs.org\n", durationMs: 300_000 };
+    const app = join(dir, "app");
+    await expect(runFrameworkScaffold(app, "app", "vite")).rejects.toMatchObject({
+      message: `scaffold step timed out after 300s: ${viteScaffoldPlan("app").commands[0]}\nnpm warn retrying registry.npmjs.org`,
+    });
     expect(existsSync(join(app, SCAFFOLD_MANIFEST_REL))).toBe(false);
   });
 });

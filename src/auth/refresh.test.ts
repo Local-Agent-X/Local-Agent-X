@@ -159,12 +159,21 @@ describe("a refused renewal", () => {
 // Live, around 2026-08-25: Anthropic's renewals came back under 15 minutes
 // long, a dozen in a row, and soon after the refresh token was refused.
 describe("a renewal that comes back short", () => {
-  it("warns that an Anthropic or xAI sign-in is about to end", async () => {
+  it("warns that an Anthropic sign-in is about to end", async () => {
     const short = Date.now() + 10 * 60 * 1000;
     loadAnthropicTokens.mockReturnValue(EXPIRED);
     refreshAnthropicTokens.mockResolvedValue({ ...EXPIRED, expiresAt: short });
     await tickAnthropic();
     expect(noteSignInEnding).toHaveBeenCalledWith("anthropic", short);
+    expect(noteSignInHealthy).not.toHaveBeenCalled();
+  });
+
+  it("warns that an xAI sign-in is about to end", async () => {
+    const short = Date.now() + 10 * 60 * 1000;
+    loadXaiTokens.mockReturnValue({ accessToken: "x", refreshToken: "x-r", expiresAt: 1, provider: "xai" } as never);
+    refreshXaiTokens.mockResolvedValue({ accessToken: "x2", refreshToken: "x-r2", expiresAt: short, provider: "xai" });
+    await tickXai();
+    expect(noteSignInEnding).toHaveBeenCalledWith("xai", short);
     expect(noteSignInHealthy).not.toHaveBeenCalled();
   });
 

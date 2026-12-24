@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2652 non-test source files · 36 oversized · 327 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2652 non-test source files · 35 oversized · 328 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -24,7 +24,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tools/` | 205 | 312 | XL | 5 |
 | `src/session/` | 178 | 22 | L |  |
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
-| `src/canonical-loop/` | 113 | 344 | XL | 2 |
+| `src/canonical-loop/` | 113 | 344 | XL | 1 |
 | `src/workspace/` | 112 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 100 | 32 | L | 1 |
@@ -277,7 +277,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 
 - `src/broker-transport/vendor/personal-agents.ts`
 - `src/browser/secret-fill.ts#withBrowserLock:callback`
-- `src/canonical-loop/session-bridge-observer.ts#recordCanonicalEventWithSink`
 - `src/canonical-loop/worker.ts#drive`
 - `src/config.ts#loadConfig`
 - `src/mcp-client/manifest.ts#assessMcpManifest`
@@ -530,6 +529,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/chat-tool-dispatcher.ts#shapeCallResult` — 70+ own code lines (cap 100)
 - `src/canonical-loop/container-execution-backend.ts#ContainerExecutionBackend.launchOrReattach` — 70+ own code lines (cap 100)
 - `src/canonical-loop/initial-prompt.ts#buildInitialUserContent` — 70+ own code lines (cap 100)
+- `src/canonical-loop/session-bridge-observer.ts#recordCanonicalEventWithSink` — 70+ own code lines (cap 100)
 - `src/canonical-loop/soak-metrics.ts#recordCanonicalEvent` — 70+ own code lines (cap 100)
 - `src/chat-ws/manager.ts#onEvent` — 70+ own code lines (cap 100)
 - `src/codex-client/stream-parse.ts#finalizeCompleted` — 70+ own code lines (cap 100)

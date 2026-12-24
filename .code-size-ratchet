@@ -8,7 +8,6 @@ public/js/chat-stream-reducer.js#window._chatStreamReduce 165
 public/js/chat-voice-mic.js#startVoiceMode 139
 public/js/chat-voice-ws-handler.js#handleVoiceWsMessage 158
 src/browser/secret-fill.ts#withBrowserLock:callback 122
-src/canonical-loop/session-bridge-observer.ts#recordCanonicalEventWithSink 153
 src/canonical-loop/worker.ts#drive 183
 src/config.ts#loadConfig 132
 src/mcp-client/manifest.ts#assessMcpManifest 118

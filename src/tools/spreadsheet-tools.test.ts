@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import ExcelJSDefault from "exceljs";
 import { spreadsheetTools } from "./spreadsheet-tools.js";
 import {
@@ -133,6 +133,108 @@ describe("spreadsheet write — entity decode + NFC at the cleanText seam", () =
     // Entities decoded exactly once, combining accent composed to NFC.
     expect(cell).toBe("Fish & Chips\u2122 caf\u00E9");
     expect(cell).not.toContain("\u0301");
+  });
+});
+
+describe("spreadsheet write — the rest of an existing workbook is kept", () => {
+  const INCOME = [["Source", "Amount"], ["Salary", 5200], ["Interest", 12.5]];
+  const EXPENSES = [["Item", "Amount"], ["Rent", 1800], ["Food", 640.25], ["Power", 95]];
+
+  beforeAll(() => {
+    // Every write below lands in this folder: it must be the temp one.
+    const fromTemp = relative(tmpdir(), dir);
+    expect(fromTemp).toMatch(/^spreadsheet-tool-/);
+  });
+
+  async function budgetWorkbook(name: string): Promise<string> {
+    const wb = new ExcelJS.Workbook();
+    wb.addWorksheet("Income").addRows(INCOME);
+    wb.addWorksheet("Expenses").addRows(EXPENSES);
+    const fp = join(dir, name);
+    await wb.xlsx.writeFile(fp);
+    return fp;
+  }
+
+  async function openFromDisk(fp: string) {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(fp);
+    return wb;
+  }
+
+  /** Every sheet by name with its rows of cell values, read with exceljs and not the tool. */
+  async function sheetsOnDisk(fp: string): Promise<Record<string, unknown[][]>> {
+    const wb = await openFromDisk(fp);
+    return Object.fromEntries(wb.worksheets.map((ws) => {
+      const rows: unknown[][] = [];
+      ws.eachRow({ includeEmpty: true }, (row) => { rows.push((row.values as unknown[]).slice(1)); });
+      return [ws.name, rows];
+    }));
+  }
+
+  it("adding a sheet leaves every other sheet with its original values", async () => {
+    const fp = await budgetWorkbook("budget-add.xlsx");
+    const r = await tool.execute({
+      action: "write", file_path: fp, sheet: "Summary",
+      data: JSON.stringify([{ Line: "Left over", Total: 2677.25 }]),
+    });
+    expect(r.isError, r.content).toBeFalsy();
+    // toEqual ignores key order: where a sheet sits among the tabs is not documented.
+    expect(await sheetsOnDisk(fp)).toEqual({
+      Income: INCOME,
+      Expenses: EXPENSES,
+      Summary: [["Line", "Total"], ["Left over", 2677.25]],
+    });
+  });
+
+  it("writing to a sheet that exists replaces that sheet's rows and no other sheet", async () => {
+    const fp = await budgetWorkbook("budget-replace.xlsx");
+    const r = await tool.execute({
+      action: "write", file_path: fp, sheet: "Expenses",
+      data: JSON.stringify([{ Item: "Mortgage", Amount: 2100 }]),
+    });
+    expect(r.isError, r.content).toBeFalsy();
+    expect(await sheetsOnDisk(fp)).toEqual({
+      Income: INCOME,
+      Expenses: [["Item", "Amount"], ["Mortgage", 2100]],
+    });
+  });
+
+  it("a kept sheet keeps its formulas, number format, column width and frozen header", async () => {
+    const wb = new ExcelJS.Workbook();
+    const income = wb.addWorksheet("Income", { views: [{ state: "frozen", ySplit: 1 }] });
+    income.addRows(INCOME);
+    income.getCell("B4").value = { formula: "SUM(B2:B3)", result: 5212.5 };
+    income.getCell("B2").numFmt = "$#,##0.00";
+    income.getColumn(1).width = 33;
+    const fp = join(dir, "budget-formatted.xlsx");
+    await wb.xlsx.writeFile(fp);
+
+    const r = await tool.execute({ action: "write", file_path: fp, sheet: "Summary", data: JSON.stringify([{ a: 1 }]) });
+    expect(r.isError, r.content).toBeFalsy();
+    const kept = (await openFromDisk(fp)).getWorksheet("Income");
+    expect(kept?.getCell("A2").value).toBe("Salary");
+    expect(kept?.getCell("B2").value).toBe(5200);
+    expect(kept?.getCell("B3").value).toBe(12.5);
+    expect(kept?.getCell("B4").value).toEqual({ formula: "SUM(B2:B3)", result: 5212.5 });
+    expect(kept?.getCell("B2").numFmt).toBe("$#,##0.00");
+    expect(kept?.getColumn(1).width).toBe(33);
+    expect(kept?.views[0]).toMatchObject({ state: "frozen", ySplit: 1 });
+  });
+
+  it("a path with no file yet becomes a workbook holding only the written sheet", async () => {
+    const fp = join(dir, "budget-new.xlsx");
+    expect(existsSync(fp)).toBe(false);
+    const r = await tool.execute({ action: "write", file_path: fp, sheet: "Summary", data: JSON.stringify([{ Line: "Total", Amount: 7 }]) });
+    expect(r.isError, r.content).toBeFalsy();
+    expect(await sheetsOnDisk(fp)).toEqual({ Summary: [["Line", "Amount"], ["Total", 7]] });
+  });
+
+  it("a .csv target is overwritten whole", async () => {
+    const fp = join(dir, "budget.csv");
+    writeFileSync(fp, "Item,Amount\nRent,1800\nFood,640.25\n");
+    const r = await tool.execute({ action: "write", file_path: fp, data: JSON.stringify([{ Name: "Alice", Score: 95 }]) });
+    expect(r.isError, r.content).toBeFalsy();
+    expect(readFileSync(fp, "utf8").trim().split(/\r?\n/)).toEqual(["Name,Score", "Alice,95"]);
   });
 });
 

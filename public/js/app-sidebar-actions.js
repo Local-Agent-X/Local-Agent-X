@@ -73,7 +73,7 @@ function showAllProjectsMenu(e) {
   const sorted = [...projects].sort((a, b) => projectSortKey(b) - projectSortKey(a));
   flyout.innerHTML = sorted.map(p => {
     const count = projectChatsCount(p.id);
-    return `<div class="projects-flyout-item" onclick="openProjectFromFlyout('${esc(p.id)}',event)">`
+    return `<div class="projects-flyout-item" data-project-id="${esc(p.id)}" onclick="openProjectFromFlyout(this.dataset.projectId,event)">`
       + `<span class="projects-flyout-name">${esc(p.name)}</span>`
       + (count ? `<span class="projects-flyout-count">${count}</span>` : '')
       + `</div>`;
@@ -112,7 +112,7 @@ function openProjectFromFlyout(id, e) {
   requestAnimationFrame(() => {
     const items = document.querySelectorAll('#project-list .project-item');
     for (const item of items) {
-      if (item.getAttribute('onclick')?.includes(`'${id}'`)) {
+      if (item.dataset.projectId === id) {
         item.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         break;
       }
@@ -251,9 +251,9 @@ function deleteChat(id, e) {
   const menu = document.createElement('div');
   menu.className = 'projects-flyout';
   menu.innerHTML =
-    `<div class="projects-flyout-item" onclick="removeChat('${esc(id)}',event)" title="It leaves your chat lists everywhere. The agent still remembers it.">`
+    `<div class="projects-flyout-item" data-chat-id="${esc(id)}" onclick="removeChat(this.dataset.chatId,event)" title="It leaves your chat lists everywhere. The agent still remembers it.">`
     + `<span class="projects-flyout-name">Delete</span><span class="projects-flyout-count">kept in memory</span></div>`
-    + `<div class="projects-flyout-item" onclick="eraseChat('${esc(id)}',event)" title="Deleted for good, here and on your synced devices.">`
+    + `<div class="projects-flyout-item" data-chat-id="${esc(id)}" onclick="eraseChat(this.dataset.chatId,event)" title="Deleted for good, here and on your synced devices.">`
     + `<span class="projects-flyout-name">Erase permanently…</span></div>`;
   document.body.appendChild(menu);
   const rect = (e.target.closest('button') || e.target).getBoundingClientRect();

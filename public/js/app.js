@@ -103,8 +103,8 @@ function renderSidebarPins() {
   }
   section.style.display = '';
   list.innerHTML = _sidebarPins.map(p =>
-    '<div class="pinned-item" data-route="pin:' + esc(p.name) + '" onclick="navigate(\'pin:' + esc(p.name) + '\')" title="' + esc(p.name) + '">' +
-      '<span class="pinned-icon">' + (p.icon || '📌') + '</span>' +
+    '<div class="pinned-item" data-route="pin:' + esc(p.name) + '" onclick="navigate(this.dataset.route)" title="' + esc(p.name) + '">' +
+      '<span class="pinned-icon">' + esc(p.icon || '📌') + '</span>' +
       '<span class="pinned-name">' + esc(p.name) + '</span>' +
     '</div>'
   ).join('');

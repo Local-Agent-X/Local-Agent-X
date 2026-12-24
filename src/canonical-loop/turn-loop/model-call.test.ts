@@ -1,8 +1,10 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { runModelCall, modelCallSignals, type ModelCall } from "./model-call.js";
 import { extractText } from "./content-extract.js";
 import type { Adapter, AdapterReport, TurnInput, TurnResult } from "../adapter-contract.js";
 import type { Op } from "../../ops/types.js";
+import { clearExternalIngestion, externalSourcesOf, hasExternalIngestion, isExternalIngestingTool } from "../../data-lineage/external.js";
+import { PROVIDER_SEARCH_TOOL } from "../../providers/provider-web-search.js";
 
 let seq = 0;
 const freshOp = (): Op => ({ id: `op-model-call-${seq++}`, type: "chat_turn", lane: "interactive" }) as unknown as Op;
@@ -176,6 +178,43 @@ describe("runModelCall — folding the report stream", () => {
     await returned(scriptedAdapter([{ kind: "heartbeat" }, { kind: "stream_chunk", body: {} }] as AdapterReport[]), deps);
     expect(watchdog.noteActivity).toHaveBeenCalledTimes(2);
     expect(watchdog.disarm).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("runModelCall — outside content a provider-run tool brought into the chat", () => {
+  const SESSION = "model-call-provider-ingestion";
+  beforeEach(() => clearExternalIngestion(SESSION));
+  afterEach(() => clearExternalIngestion(SESSION));
+
+  async function observe(tool: string): Promise<ModelCall> {
+    const op = { ...freshOp(), sessionId: SESSION } as Op;
+    const adapter = scriptedAdapter([{ kind: "tool_observed", tool, arguments: "{}" }] as AdapterReport[]);
+    const outcome = await runModelCall(op, adapter, input(op), 0, makeDeps());
+    if (outcome.kind !== "returned") throw new Error("expected a returned model call");
+    return outcome.call;
+  }
+
+  it("the provider's own web search marks the session as holding outside content", async () => {
+    expect(hasExternalIngestion(SESSION)).toBe(false);
+    const call = await observe(PROVIDER_SEARCH_TOOL);
+    expect(call.observedTools).toEqual([PROVIDER_SEARCH_TOOL]);
+    expect(hasExternalIngestion(SESSION)).toBe(true);
+    expect(externalSourcesOf(SESSION)).toEqual([PROVIDER_SEARCH_TOOL]);
+  });
+
+  it("a provider-run tool that takes in nothing from outside leaves the session clean", async () => {
+    const call = await observe("TodoWrite");
+    expect(call.observedTools).toEqual(["TodoWrite"]);
+    expect(hasExternalIngestion(SESSION)).toBe(false);
+  });
+
+  it("a tool that ran through the app is not recorded a second time here", async () => {
+    const tool = "mcp__x__y";
+    // It does count as outside content: only its having run through the app keeps it off the record here.
+    expect(isExternalIngestingTool(tool)).toBe(true);
+    const call = await observe(tool);
+    expect(call.observedTools).toEqual([tool]);
+    expect(hasExternalIngestion(SESSION)).toBe(false);
   });
 });
 

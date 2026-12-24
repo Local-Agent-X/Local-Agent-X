@@ -106,10 +106,8 @@ async function runBuildCommand(
 }
 
 // ── Staleness ────────────────────────────────────────────────────────────────
-// Shared "is this dist worth keeping?" check for callers that build on demand
-// (app_rebuild). Semantics mirror src/routes/apps-bundle-prepare.ts, which
-// still carries a module-private copy — converge it onto this export the next
-// time that file is touched (outside this module's change scope today).
+// Shared "is this dist worth keeping?" check for callers that build on demand:
+// app_rebuild and the phone's offline download (src/routes/apps-bundle-prepare.ts).
 
 // Bounded walk mirroring dev-server-proxy's source token: newest mtime under
 // the app dir, skipping build output + deps so only real source edits count.

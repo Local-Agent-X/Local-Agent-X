@@ -14,11 +14,11 @@
  * The on-demand build is what makes "download a React app" work offline, and the
  * staleness check is what makes an UPDATED app download its new pages next time.
  */
-import { existsSync, readdirSync, statSync } from "node:fs";
-import { resolve, join } from "node:path";
+import { resolve } from "node:path";
 import { detectFramework } from "../tools/framework-detect.js";
 import { supportsStaticBuild, staticBuildDistDir, writeRunTargetManifest } from "../tools/app-run-target.js";
 import { readDevServerRecord } from "../tools/dev-server.js";
+import { distIsStale, runStaticBuild } from "../tools/static-build-run.js";
 import { buildAppBundle } from "./apps-bundle.js";
 import type { AppBundlePayload } from "../broker-transport/vendor/index.js";
 import type { AppRegistry } from "../app-runtime/index.js";
@@ -27,45 +27,6 @@ export type OfflineBundleResult =
   | { status: "ok"; bundle: AppBundlePayload }
   | { status: "not_found" }
   | { status: "blocked"; reason: string };
-
-// Bounded walk mirroring dev-server-proxy's source token: newest mtime under the
-// app dir, skipping build output + deps so only real source edits count.
-const SKIP = new Set(["node_modules", ".vite", "dist", "build", ".git", "target", ".lax", "_audit"]);
-
-/** Newest source-file mtime (ms) under `appDir`, or 0 if none. Bounded so a huge
- *  tree can't stall the download. */
-function newestSourceMtime(appDir: string): number {
-	let newest = 0;
-	let seen = 0;
-	const walk = (dir: string): void => {
-		if (seen > 4000) return;
-		let entries: string[];
-		try { entries = readdirSync(dir); } catch { return; }
-		for (const name of entries) {
-			if (seen > 4000) return;
-			if (name.startsWith(".") || SKIP.has(name)) continue;
-			const full = join(dir, name);
-			let st;
-			try { st = statSync(full); } catch { continue; }
-			if (st.isDirectory()) { walk(full); continue; }
-			seen += 1;
-			if (st.mtimeMs > newest) newest = st.mtimeMs;
-		}
-	};
-	walk(appDir);
-	return newest;
-}
-
-/** A static build is stale when there's no dist yet, or the app's source has been
- *  edited since the dist was produced (an app UPDATE) — so the next download
- *  rebuilds and the phone gets the new pages. */
-function distIsStale(appDir: string, distDir: string | null): boolean {
-	if (!distDir) return true;
-	const index = resolve(distDir, "index.html");
-	let builtAt = 0;
-	try { builtAt = statSync(index).mtimeMs; } catch { return true; }
-	return newestSourceMtime(appDir) > builtAt;
-}
 
 /**
  * Resolve the offline bundle for `appId`, building a client-only SPA to static
@@ -92,10 +53,7 @@ export async function prepareOfflineBundle(
 	// Client-only SPA → ensure a fresh static dist/, building on demand.
 	if (supportsStaticBuild(detection.framework)) {
 		if (distIsStale(appDir, staticBuildDistDir(appDir))) {
-			const build = runBuild ?? (async (dir, fw) => {
-				const { runStaticBuild } = await import("../tools/static-build-run.js");
-				return runStaticBuild(dir, fw);
-			});
+			const build = runBuild ?? runStaticBuild;
 			const built = await build(appDir, detection.framework);
 			if (!built.ok || !built.distDir) {
 				return { status: "blocked", reason: `Couldn't build this app for offline use: ${built.error ?? "the production build failed"}. Fix the build, then download again.` };

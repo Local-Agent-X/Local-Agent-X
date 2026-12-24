@@ -3,9 +3,9 @@
 // wrap is observable and no test reaches a real cage; the "build" that runs in
 // place of npx is a real node child.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const seam = vi.hoisted(() => ({
   proofPending: false,
@@ -28,7 +28,7 @@ vi.mock("../sandbox/index.js", async (importOriginal) => {
 });
 vi.mock("./shell-proxy-env.js", () => ({ shellProxyEnv: async () => ({}), shellProxyEnvSync: () => ({}) }));
 
-import { runStaticBuild } from "./static-build-run.js";
+import { distIsStale, runStaticBuild } from "./static-build-run.js";
 import { SANDBOX_PROOF_PENDING_RETRY } from "../sandbox/index.js";
 
 const node = (script: string) => ({ cmd: process.execPath, args: ["-e", script] });
@@ -85,5 +85,38 @@ describe("runStaticBuild runs the build in the shell cage", () => {
     const result = await runStaticBuild(dir, "vite");
     expect(result.ok).toBe(false);
     expect(result.error).toBe("static build exited 2: npx vite build\nCould not resolve ./App");
+  });
+});
+
+describe("distIsStale compares the built page with the app's own source", () => {
+  const BUILT_AT = 1_700_000_000;
+  const write = (path: string, mtime: number) => {
+    const full = join(dir, path);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, "x");
+    utimesSync(full, mtime, mtime);
+  };
+
+  it("is stale when nothing was built", () => {
+    write("src/main.tsx", BUILT_AT);
+    expect(distIsStale(dir, null)).toBe(true);
+    expect(distIsStale(dir, join(dir, "dist"))).toBe(true);
+  });
+
+  it("is stale once a nested source file is newer than dist/index.html", () => {
+    write("dist/index.html", BUILT_AT);
+    write("src/pages/home.tsx", BUILT_AT - 60);
+    expect(distIsStale(dir, join(dir, "dist"))).toBe(false);
+    write("src/pages/home.tsx", BUILT_AT + 60);
+    expect(distIsStale(dir, join(dir, "dist"))).toBe(true);
+  });
+
+  it("ignores newer dependencies, build output and dotfiles", () => {
+    write("dist/index.html", BUILT_AT);
+    write("src/main.tsx", BUILT_AT - 60);
+    for (const path of ["node_modules/a/index.js", "dist/assets/app.js", "build/x.js", "target/x", "_audit/x", ".lax/x", ".env"]) {
+      write(path, BUILT_AT + 60);
+    }
+    expect(distIsStale(dir, join(dir, "dist"))).toBe(false);
   });
 });

@@ -96,7 +96,7 @@ export const sentryIntegration: IntegrationDeclaration = {
     { name: "List Organizations", method: "GET", path: "/organizations/", description: "Organizations the token can see" },
     { name: "List Projects", method: "GET", path: "/organizations/{organization_slug}/projects/", description: "An organization's projects" },
     { name: "List Issues", method: "GET", path: "/organizations/{organization_slug}/issues/", description: "An organization's issues", params: { query: { type: "string", description: "Search, e.g. is:unresolved" }, statsPeriod: { type: "string", description: "e.g. 24h, 14d" } } },
-    { name: "List Issue Events", method: "GET", path: "/organizations/{organization_slug}/issues/{issue_id}/events/", description: "An issue's events, with stack traces" },
+    { name: "List Issue Events", method: "GET", path: "/organizations/{organization_slug}/issues/{issue_id}/events/", description: "An issue's events; full=true adds each one's stack trace", params: { full: { type: "boolean", description: "true for the whole event with its stack trace, at most 10 a page" } } },
   ],
   headers: {},
   auth: { type: "header", header: "Authorization", value: "Bearer {{SENTRY_AUTH_TOKEN}}" },

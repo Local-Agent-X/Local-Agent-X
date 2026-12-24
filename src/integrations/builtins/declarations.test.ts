@@ -4,7 +4,11 @@
 // don't exist; Spotify and eBay searched for nothing), and Bearer for every
 // token (Discord takes `Bot`).
 import { describe, it, expect } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { BUILTIN_INTEGRATIONS } from "./index.js";
+import { IntegrationRegistry } from "../registry.js";
 import { normalizeTransport, type IntegrationDeclaration } from "../types.js";
 import { siteValueFits } from "../site.js";
 import { SIGN_IN_RELAY } from "../signin-relay.js";
@@ -20,6 +24,18 @@ const EXAMPLE_SITE: Record<string, string> = {
 };
 const withSite = (d: IntegrationDeclaration, template: string) =>
   d.site ? template.split(`{{${d.site.name}}}`).join(EXAMPLE_SITE[d.site.name]) : template;
+
+/** The prompt block the agent reads with only this integration connected. */
+function toldToAgent(id: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "lax-declarations-"));
+  try {
+    const registry = new IntegrationRegistry(dir, { has: () => true });
+    registry.markInstalled(id, true);
+    return registry.getAgentContext();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 describe("every built-in", () => {
   it("has a category, which files it in Settings' catalog", () => {
@@ -225,6 +241,19 @@ describe("every HTTP built-in", () => {
     ]);
     // Spotify's catalog search works without a sign-in; the rest is yours.
     expect(http.find((d) => d.id === "spotify")!.endpoints.filter((e) => e.authScope !== "user").map((e) => e.path)).toEqual(["/search"]);
+  });
+
+  // The agent is told an endpoint's path and description, not its params, so
+  // the parameter for content a service leaves out by default is in both.
+  it.each([
+    { id: "sentry", name: "List Issue Events", param: "full", value: "true", gives: "stack trace" },
+    { id: "google-workspace", name: "Read File", param: "alt", value: "media", gives: "content" },
+  ])("tells the agent $id's $name needs $param=$value for the $gives", ({ id, name, param, value, gives }) => {
+    const endpoint = http.find((d) => d.id === id)!.endpoints.find((e) => e.name === name)!;
+    const line = toldToAgent(id).split("\n").find((l) => l.startsWith(`- ${endpoint.method} ${endpoint.path} `));
+    expect(line).toContain(gives);
+    expect(line).toContain(`${param}=${value}`);
+    expect(endpoint.params?.[param]?.description).toContain(value);
   });
 
   it("declares only reads for the money services, so the agent is never offered a change", () => {

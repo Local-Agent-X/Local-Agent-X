@@ -118,9 +118,13 @@ describe("a long task that outgrows the window again and again keeps going", () 
       expect(recovered!.terminalReason).toBeNull();
       expect((await nextRequest(id)).compacted, `the retry after overflow ${nth} goes out smaller`).toBe(true);
 
-      // The retry succeeds: the turn goes on to its normal commit, and the task continues uncompacted.
+      // The retry succeeds: the turn goes on to its normal commit. The summary that made the
+      // request fit stays in front (sent whole again, the view would be refused again), and
+      // nothing is summarized a second time: the forced pass was for the one retry.
       expect(recoverReportedAdapterError(op(id), null, turn++, answered)).toBeUndefined();
-      expect((await nextRequest(id)).compacted).toBe(false);
+      const summarized = mockSummarize.mock.calls.length;
+      expect((await nextRequest(id)).compacted).toBe(true);
+      expect(mockSummarize.mock.calls.length).toBe(summarized);
     }
   });
 });

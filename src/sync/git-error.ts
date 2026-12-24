@@ -42,6 +42,11 @@ export function formatGitError(e: { stderr?: string; message: string }, command?
 // Auth is checked FIRST because it explains the rebase and merge failures too:
 // when the fetch half of a pull cannot authenticate, the divergence is not
 // known to have happened at all.
+//
+// The divergence is likewise told only when git said it: a connection dropped
+// mid-push got the same "Hit Force Pull" while both sides were level
+// (2026-12-22). A dropped connection says so, and any other failure is
+// reported as git put it, with no advice.
 
 /** How a git remote says "I did not accept this credential". Covers GitHub's
  *  PAT rejection, a credential with no push rights (403 / "Permission … 
@@ -54,6 +59,14 @@ const AUTH_REJECTION =
 export function isAuthRejection(...parts: Array<string | undefined>): boolean {
   return parts.some((p) => !!p && AUTH_REJECTION.test(p));
 }
+
+/** How git says the remote moved ahead of this machine. "[remote rejected]", a
+ *  server refusing the content, is not that. */
+const REMOTE_AHEAD = /\[rejected\]|non-fast-forward|fetch first|tip of your current branch is behind/i;
+
+/** How git, curl and ssh say the remote was not reached, or was lost midway. */
+const UNREACHABLE =
+  /could not resolve (host|proxy)|failed to connect|could not connect|couldn't connect|connection (was )?(reset|refused|closed|aborted|timed out)|operation timed out|timeout was reached|recv failure|send failure|network is unreachable|no route to host|empty reply from server|remote end hung up|early eof|(ssl|tls|schannel).*(error|failed|handshake)|returned error: 5\d\d/i;
 
 /** What the user is told when the token itself is the problem. Names the one
  *  action that can fix it, and rules out the button the old text pointed at. */
@@ -80,8 +93,15 @@ export function pushFailureMessage(
   if (rebaseErr) reasons.push(`rebase failed: ${gitCause(rebaseErr).slice(0, 300)}`);
   if (mergeErr) reasons.push(`merge fallback failed: ${gitCause(mergeErr).slice(0, 300)}`);
   const detail = reasons.length > 0 ? ` (root cause: ${reasons.join("; ")})` : "";
-  return `[sync] push rejected — remote has commits this machine doesn't have${detail}. ` +
-    `Hit Force Pull to integrate the remote state, then sync again. Original git error: ${gitCause(pushErr)}`;
+  const cause = `Original git error: ${gitCause(pushErr)}`;
+  if (REMOTE_AHEAD.test(pushErr)) {
+    return `[sync] push rejected — remote has commits this machine doesn't have${detail}. ` +
+      `Hit Force Pull to integrate the remote state, then sync again. ${cause}`;
+  }
+  // The commit is made before the push, and push() sends whatever is unsent.
+  const kept = "Your changes are saved on this computer and the next sync tries again.";
+  if (UNREACHABLE.test(pushErr)) return `[sync] the connection to the remote failed. ${kept} ${cause}`;
+  return `[sync] the upload failed${detail}. ${kept} ${cause}`;
 }
 
 /**

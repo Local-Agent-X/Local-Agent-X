@@ -104,6 +104,31 @@ describe("pushFailureMessage", () => {
     expect(out).toContain("root cause: rebase failed: rebase in progress; merge fallback failed: Automatic merge failed");
   });
 
+  // 2026-12-22: a reset connection was reported as a divergence, with both
+  // sides level and the next sync two minutes later going through.
+  it.each([
+    "fatal: unable to access 'https://github.com/x/y.git/': Recv failure: Connection was reset",
+    "fatal: unable to access 'https://github.com/x/y.git/': Could not resolve host: github.com",
+    "fatal: unable to access 'https://github.com/x/y.git/': Failed to connect to github.com port 443 after 21047 ms",
+    "error: RPC failed; curl 56 schannel: server closed abruptly\nfatal: the remote end hung up unexpectedly",
+    "fatal: unable to access 'https://github.com/x/y.git/': The requested URL returned error: 503",
+  ])("says the connection failed, not that the remote is ahead: %s", (err) => {
+    const out = pushFailureMessage(`git push: ${err}`, `git pull: ${err}`, `git pull: ${err}`);
+    expect(out).toContain("the connection to the remote failed");
+    expect(out).toContain("the next sync tries again");
+    expect(out).not.toContain("Force Pull");
+    expect(out).not.toContain("remote has commits");
+  });
+
+  it("reports any other failure as git put it, without advising Force Pull", () => {
+    const out = pushFailureMessage(
+      "git push: remote: error: File a.bin exceeds GitHub's file size limit\n! [remote rejected] main -> main (pre-receive hook declined)",
+    );
+    expect(out).toContain("the upload failed");
+    expect(out).toContain("pre-receive hook declined");
+    expect(out).not.toContain("Force Pull");
+  });
+
   it("omits the root-cause clause when neither recovery attempt ran", () => {
     const out = pushFailureMessage("! [rejected] main -> main (non-fast-forward)");
     expect(out).not.toContain("root cause");

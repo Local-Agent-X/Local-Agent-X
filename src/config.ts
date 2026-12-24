@@ -24,7 +24,7 @@ const logger = createLogger("config");
 import { PROFILE_DEFAULTS } from "./config-profiles.js";
 export { PROFILE_DEFAULTS };
 
-import { startConfigWatcher } from "./config-loader.js";
+import { startConfigDirWatcher } from "./config-loader.js";
 import { writeManifest, startManifestWatcher } from "./manifest-generator/index.js";
 
 // The zod schema (field shapes, bounds, defaults — incl. the system-prompt
@@ -49,7 +49,7 @@ export function initConfig(): void {
   if (isLocalModelQualificationBoot()) return;
   // Generate manifest and start watchers for hot-reload
   writeManifest();
-  startConfigWatcher();
+  startConfigDirWatcher();
   startManifestWatcher();
 }
 

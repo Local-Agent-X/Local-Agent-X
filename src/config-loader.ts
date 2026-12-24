@@ -233,7 +233,7 @@ export function isProtectedFile(filePath: string): { protected: boolean; reason?
 let _watching = false;
 
 /** Start watching config/ for changes and invalidate caches. */
-export function startConfigWatcher(): void {
+export function startConfigDirWatcher(): void {
   if (_watching) return;
   if (!existsSync(CONFIG_DIR)) return;
 

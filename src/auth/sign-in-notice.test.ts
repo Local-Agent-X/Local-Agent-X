@@ -33,6 +33,16 @@ afterEach(() => {
 
 const open = () => listInbox().items.filter((i) => !i.resolvedAt);
 
+const PROVIDER_NAMES: Array<{ provider: SignInProvider; product: string; company: string }> = [
+	{ provider: "anthropic", product: "Claude", company: "Anthropic" },
+	{ provider: "codex", product: "ChatGPT", company: "OpenAI" },
+	{ provider: "xai", product: "Grok", company: "xAI" },
+];
+/** Which of the names the text mentions, each as a word of its own: no letter on either side. */
+const namesIn = (text: string, names: string[]) => names.filter((n) => new RegExp(`(?<![A-Za-z])${n}(?![A-Za-z])`).test(text));
+const productsIn = (text: string) => namesIn(text, PROVIDER_NAMES.map((p) => p.product));
+const companiesIn = (text: string) => namesIn(text, PROVIDER_NAMES.map((p) => p.company));
+
 describe("sign-in notices", () => {
 	it.each<SignInProvider>(["anthropic", "codex", "xai"])("a lost %s sign-in is a pinned notice that rings once", async (provider) => {
 		noteSignInLost(provider, 'refresh failed (400): {"error":"invalid_grant"}');
@@ -41,6 +51,22 @@ describe("sign-in notices", () => {
 		expect(rang).toHaveLength(1);
 		expect(rang[0]).toMatchObject({ kind: "notice", needsYou: true });
 		expect(rang[0].title).toMatch(/signed out/);
+	});
+
+	describe.each(PROVIDER_NAMES)("the $provider notice names $product and $company, and no other provider's", ({ provider, product, company }) => {
+		it.each([
+			{ state: "lost", note: () => noteSignInLost(provider, "invalid_grant") },
+			{ state: "ending", note: () => noteSignInEnding(provider, Date.now() + 9 * 60_000) },
+		])("$state", ({ note }) => {
+			note();
+			const items = open();
+			expect(items).toHaveLength(1);
+			const { title, body } = items[0];
+			expect(productsIn(title), title).toEqual([product]);
+			expect(companiesIn(title), title).toEqual([company]);
+			expect(productsIn(body), body).toEqual([product]);
+			expect(companiesIn(body), body).toEqual([company]);
+		});
 	});
 
 	it("an ending warning repeated on every renewal rings once", async () => {

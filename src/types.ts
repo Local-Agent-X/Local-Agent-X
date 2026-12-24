@@ -229,7 +229,8 @@ export interface AgentTurn {
   errorCode?: string;
   /** True when at least one successful (resultStatus "ok") committing tool
    * ran during the op. Computed from the host.ts ledger in the canonical
-   * runner; lets the result-guard suppress false-completion catches. */
+   * runner. A run that ended without one is judged as having changed
+   * nothing (agents/result-guard.ts). */
   committedWork?: boolean;
   /** The op the turn ran as (canonical runner), for a caller that reports on
    *  the run afterwards — what it produced, where it opens. */

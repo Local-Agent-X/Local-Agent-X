@@ -1,5 +1,4 @@
 import { formatAgentDisplayName } from "../agency/agent-display-name.js";
-import { looksLikeClarificationRequest } from "../agents/result-guard.js";
 import type { AgentRun, AgentRunStore } from "../agent-store/index.js";
 import type { EventBus } from "../event-bus.js";
 import type { GlobalFrame } from "../chat-ws/frames.js";
@@ -8,9 +7,7 @@ import { resultUrlOfOp } from "../canonical-loop/public/op-facts.js";
 import { readOp } from "../ops/op-store.js";
 import { boundAgentOf } from "../session/agent-binding.js";
 import { answerAsker } from "../agents/personal-asks.js";
-import { createLogger } from "../logger.js";
 import { Handler } from "../agency/handler.js";
-const logger = createLogger("server.handler-events");
 
 // Spawn/result lifecycle listeners, split out of handler-events.ts.
 // handler-events.ts still owns the driver + the shared pendingMeta
@@ -138,22 +135,13 @@ export function registerAgentLifecycleEvents(deps: {
     // children — instead of appending to whatever chat is open.
     broadcastAll({ type: "agent-complete", ...evt, name: displayName, displayName, sessionId: m?.sessionId ?? "", parentAgentId: m?.parentAgentId ?? null });
     if (m) {
-      // Result-shape guard: catch agents that finished by asking the
-      // user to resend the task instead of doing it. Without this, a
-      // 300-char clarification request quietly persists as status:
-      // "done" and inflates the success rate in History. See
-      // src/agents/result-guard.ts for the heuristic and rationale.
+      // Failed is what the run's driver said, from how the run went
+      // (agents/result-guard.ts). The report's wording changes nothing here: a
+      // check that read its last lines for "ask the user" phrases and saved
+      // the run as failed on a match is gone, with the other word check.
       const explicitFailure = evt.success === false;
-      let guardError: string | undefined;
-      if (!explicitFailure && typeof evt.result === "string") {
-        const verdict = looksLikeClarificationRequest(evt.result);
-        if (verdict.isClarificationRequest) {
-          guardError = `Agent bailed without completing the task (clarification-request shape: "${verdict.matchedPhrase}"). Spawned agents do NOT have a conversation channel — they must complete or report a structured blocker.`;
-          logger.warn(`[handler] Agent ${evt.agentId} (${m.role}) bailed with clarification request — re-classified as error`);
-        }
-      }
-      const status: AgentRun["status"] = explicitFailure || guardError ? "failed" : "succeeded";
-      const errorField = explicitFailure ? evt.result : guardError;
+      const status: AgentRun["status"] = explicitFailure ? "failed" : "succeeded";
+      const errorField = explicitFailure ? evt.result : undefined;
       const ranOn = modelOfRun(evt.agentId);
       agentRunStore.save({ id: evt.agentId, parentAgentId: m.parentAgentId, sessionId: m.sessionId, name: m.name, role: m.role, task: m.task, systemPrompt: m.systemPrompt, status, output: [], result: evt.result || "", toolsUsed: m.toolsUsed, tokensUsed: evt.tokens || 0, startedAt: m.startedAt, completedAt: Date.now(), error: errorField, templateId: m.templateId || undefined, ...(evt.opId ? { opId: evt.opId } : {}), ...(ranOn ? { model: ranOn } : {}) } as AgentRun);
       // The user's inbox, keyed to the run. An agent spawned from one of the

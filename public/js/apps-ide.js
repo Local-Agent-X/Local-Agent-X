@@ -248,8 +248,10 @@ function ideSetStatus(state, text) {
               state === 'done' ? '<span class="ide-status-dot done"></span>' :
               state === 'error' ? '<span class="ide-status-dot error"></span>' :
               '<span class="ide-status-dot"></span>';
-  bar.innerHTML = dot + '<span class="ide-status-text">' + text + '</span>' +
+  bar.innerHTML = dot + '<span class="ide-status-text"></span>' +
     (state === 'working' ? '<span id="ide-timer" class="ide-timer"></span>' : '');
+  // Tool arguments, error text and agent progress reach here: text, never markup.
+  bar.querySelector('.ide-status-text').textContent = text;
 }
 
 function ideStartTimer() {

@@ -457,11 +457,15 @@ function md(s) {
 
   // 8. Tables
   h = h.replace(/^(\|.+\|)\n(\|[-| :]+\|)\n((?:\|.+\|\n?)+)/gm, (_, header, sep, body) => {
-    const heads = header.split('|').filter(c => c.trim()).map(c => `<th style="padding:6px 10px;border-bottom:2px solid var(--border);text-align:left;font-size:.78rem">${c.trim()}</th>`).join('');
-    const rows = body.trim().split('\n').map(row => {
-      const cells = row.split('|').filter(c => c.trim()).map(c => `<td style="padding:5px 10px;border-bottom:1px solid var(--border);font-size:.78rem">${c.trim()}</td>`).join('');
-      return `<tr>${cells}</tr>`;
-    }).join('');
+    // A cell keeps its place when it is empty: only the row's outer pipes are
+    // dropped. An escaped pipe is text, not an edge. The header sets the width: a
+    // long row is cut to it. A short row gets no cells it did not write: filling
+    // each one out would make the page rows times columns, not the text's size.
+    const cellsOf = (row) => row.slice(1).replace(/\\\|/g, '&#124;').replace(/\|$/, '').split('|').map(c => c.trim());
+    const names = cellsOf(header);
+    const heads = names.map(c => `<th style="padding:6px 10px;border-bottom:2px solid var(--border);text-align:left;font-size:.78rem">${c}</th>`).join('');
+    const rows = body.trim().split('\n').map(cellsOf).map(cells =>
+      `<tr>${cells.slice(0, names.length).map(c => `<td style="padding:5px 10px;border-bottom:1px solid var(--border);font-size:.78rem">${c}</td>`).join('')}</tr>`).join('');
     return ph(`<table style="border-collapse:collapse;margin:8px 0;width:100%;font-family:var(--mono)"><thead><tr>${heads}</tr></thead><tbody>${rows}</tbody></table>`);
   });
 

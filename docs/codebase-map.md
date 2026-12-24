@@ -13,13 +13,13 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2653 non-test source files · 34 oversized · 329 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2653 non-test source files · 33 oversized · 330 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 246 | 37 | XL | 1 |
+| `src/ops/` | 246 | 37 | XL |  |
 | `src/security/` | 210 | 72 | XL | 2 |
 | `src/tools/` | 205 | 312 | XL | 5 |
 | `src/session/` | 178 | 22 | L |  |
@@ -281,7 +281,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/config.ts#loadConfig`
 - `src/mcp-client/manifest.ts#assessMcpManifest`
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
-- `src/ops/tools/op-submit-async.ts#opSubmitAsyncTool.execute`
 - `src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream`
 - `src/routes/apps.ts#handleAppRoutes`
 - `src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes`
@@ -543,6 +542,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/manager.ts#MemoryManager.buildTurnContext` — 70+ own code lines (cap 100)
 - `src/memory/session-ui-projection.ts#projectSessionForUI` — 70+ own code lines (cap 100)
 - `src/memory/tools/search/memory-recall.ts#memory_recall.execute` — 70+ own code lines (cap 100)
+- `src/ops/tools/op-submit-async.ts#opSubmitAsyncTool.execute` — 70+ own code lines (cap 100)
 - `src/orchestrator/process-message-impl.ts#processMessageImpl` — 70+ own code lines (cap 100)
 - `src/protocols/index.ts#createCoreProtocolTools` — 70+ own code lines (cap 100)
 - `src/protocols/learned-review-drafting.ts#proposeReviewedProcedure` — 70+ own code lines (cap 100)

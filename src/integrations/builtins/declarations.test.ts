@@ -163,6 +163,29 @@ describe("every HTTP built-in", () => {
     expect(auth.redirect).toEqual({ host: "localhost" });
   });
 
+  // Which app registrations a Microsoft sign-in address accepts depends on the
+  // tenant in its path. /common takes only an app open to every organization;
+  // it refuses one limited to a single organization or to personal accounts.
+  // An address with another tenant needs its own entry, and its steps reread.
+  it("offers only Microsoft app types that the declared sign-in address accepts", () => {
+    const accountTypes: Record<string, { works: string[]; refused: RegExp }> = {
+      common: {
+        works: ["Any Entra ID Tenant + Personal Microsoft accounts", "Multiple Entra ID tenants"],
+        refused: /single[- ]tenant|(only|just) (your|this|my|one|a single) organi[sz]ation|organi[sz]ation(al directory)? only|personal (microsoft )?accounts only/i,
+      },
+    };
+    const microsoft = http.flatMap((d) => (d.auth?.type === "oauth" && new URL(d.auth.authorizeUrl).hostname === "login.microsoftonline.com" ? [{ d, auth: d.auth }] : []));
+    expect(microsoft.map(({ d }) => d.id)).toContain("microsoft-365");
+    for (const { d, auth } of microsoft) {
+      const tenant = new URL(auth.authorizeUrl).pathname.split("/")[1];
+      expect(new URL(auth.tokenUrl).pathname.split("/")[1], d.id).toBe(tenant);
+      expect(Object.keys(accountTypes), `${d.id} signs in at a tenant whose app types are not listed`).toContain(tenant);
+      const step = d.authInstructions.split("\n").find((line) => line.includes("Supported account types"));
+      for (const label of accountTypes[tenant].works) expect(step, d.id).toContain(label);
+      expect(d.authInstructions, d.id).not.toMatch(accountTypes[tenant].refused);
+    }
+  });
+
   it("signs in to Spotify and X only through the user's own app, and keeps what works without", () => {
     const oauth = (id: string) => http.find((d) => d.id === id)!.auth as Extract<IntegrationDeclaration["auth"], { type: "oauth" }>;
     for (const id of ["spotify", "twitter"]) {

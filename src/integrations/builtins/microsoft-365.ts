@@ -28,7 +28,7 @@ export const microsoft365Integration: IntegrationDeclaration = {
     "",
     "To sign in through your own Microsoft app instead (an admin who wants their own, or before LAX's app is set up):",
     "1. In entra.microsoft.com (a personal Microsoft account needs a free directory first: the page offers to create one) go to App registrations, then New registration",
-    "2. Name it anything. Under Supported account types choose the option that includes personal Microsoft accounts (or only your organization, if that's all you need)",
+    "2. Name it anything. Under Supported account types choose Any Entra ID Tenant + Personal Microsoft accounts, or Multiple Entra ID tenants if you only use work or school accounts. The other choices can't sign in here",
     "3. Under Redirect URI pick Public client/native (mobile & desktop) and enter http://localhost, then Register",
     "4. Copy the Application (client) ID from the Overview page. There is no secret to make",
     "5. Open Use your own Microsoft app below, paste the ID, then Sign in with Microsoft",

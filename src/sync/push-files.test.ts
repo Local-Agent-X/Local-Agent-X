@@ -5,13 +5,14 @@
 // re-hashing an excluded tree on every push forever. This pins the reach, not
 // the walk (mirror.test.ts covers the walk).
 //
-// Only the protocols-only path is exercised: the syncWorkspace branch resolves
-// the real workspaceRoot() and would copy the user's entire workspace into a
-// temp dir. Reaching the prune with workspace sync OFF is the stronger case
-// anyway — it is the branch the first wiring missed.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+// The prune is exercised on the protocols-only path; a case that turns
+// syncWorkspace on first points the runtime's workspace at a temp folder,
+// because that branch copies whatever workspaceRoot() resolves to. Reaching
+// the prune with workspace sync OFF is the stronger case anyway — it is the
+// branch the first wiring missed.
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -19,7 +20,7 @@ import { copyToSync } from "./push-files.js";
 import { engineCheckoutMarker } from "./mirror.js";
 import { DEFAULT_CONFIG, type SyncConfig } from "./constants.js";
 import { readSyncedNotes, recordSyncedNotes } from "./synced-notes.js";
-import { getRuntimeConfig, setRuntimeConfig } from "../config.js";
+import { getRuntimeConfig, setRuntimeConfig, workspaceRoot } from "../config.js";
 import type { LAXConfig } from "../types.js";
 
 let root: string;
@@ -185,5 +186,84 @@ describe("copyToSync ships sessions, never the list cache", () => {
     expect(existsSync(join(syncDir, "sessions", "s1.jsonl"))).toBe(true);
     expect(existsSync(join(syncDir, "sessions", ".metadata.json"))).toBe(false);
     expect(existsSync(join(syncDir, "sessions", ".metadata.jsonl"))).toBe(false);
+  });
+});
+
+describe("copyToSync keeps out of the repo what must not leave, and in it what is not this computer's", () => {
+  function dirs(): { dataDir: string; syncDir: string; workspace: string } {
+    root = mkdtempSync(join(tmpdir(), "lax-push-guards-"));
+    const made = { dataDir: join(root, "data"), syncDir: join(root, "sync"), workspace: join(root, "workspace") };
+    for (const dir of Object.values(made)) mkdirSync(dir);
+    return made;
+  }
+
+  /** copyToSync with the runtime's workspace at `workspace`, refused unless every folder it touches is a temp one. */
+  async function pushFrom({ dataDir, syncDir, workspace }: ReturnType<typeof dirs>, over: Partial<SyncConfig>): Promise<void> {
+    const original = getRuntimeConfig();
+    setRuntimeConfig({ ...original, workspace } as LAXConfig);
+    try {
+      for (const dir of [workspaceRoot(), dataDir, syncDir]) expect(dir.startsWith(tmpdir() + sep), dir).toBe(true);
+      await copyToSync(dataDir, syncDir, config(over));
+    } finally {
+      setRuntimeConfig(original);
+    }
+  }
+
+  it("pushes the settings in config.json without the operator token or the OpenAI key", async () => {
+    const at = dirs();
+    const token = "test-operator-token-123";
+    const openaiKey = "test-openai-key-456";
+    const local = JSON.stringify({ authToken: token, openaiApiKey: openaiKey, model: "some-model", retentionDays: 42 });
+    writeFileSync(join(at.dataDir, "config.json"), local);
+
+    await pushFrom(at, { syncWorkspace: true, syncProtocols: true, syncSessions: true, syncCronJobs: true });
+
+    // Exactly the ordinary settings: neither secret key is there, even empty.
+    expect(JSON.parse(readFileSync(join(at.syncDir, "config-sanitized.json"), "utf-8"))).toEqual({ model: "some-model", retentionDays: 42 });
+    const pushed = readdirSync(at.syncDir, { recursive: true, encoding: "utf-8" }).filter((f) => statSync(join(at.syncDir, f)).isFile());
+    expect(pushed).toContain("config-sanitized.json");
+    const holding = (secret: string) => pushed.filter((f) => readFileSync(join(at.syncDir, f)).includes(secret));
+    expect(holding(token)).toEqual([]);
+    expect(holding(openaiKey)).toEqual([]);
+    // The user's own file keeps its secrets.
+    expect(readFileSync(join(at.dataDir, "config.json"), "utf-8")).toBe(local);
+  });
+
+  it("leaves in the repo an app only another computer has", async () => {
+    const at = dirs();
+    const theirs = join(at.syncDir, "workspace", "apps", "from-other-computer");
+    const theirPage = Buffer.from("<h1>theirs</h1>\r\n\u00e9\n");
+    mkdirSync(theirs, { recursive: true });
+    writeFileSync(join(theirs, "index.html"), theirPage);
+    mkdirSync(join(at.workspace, "apps", "mine"), { recursive: true });
+    writeFileSync(join(at.workspace, "apps", "mine", "index.html"), "<h1>mine</h1>");
+
+    // The second push has the first one's record of what this computer had.
+    for (const push of ["first", "second"]) {
+      await pushFrom(at, { syncWorkspace: true, syncProtocols: false, syncSessions: false });
+      expect(readFileSync(join(at.syncDir, "workspace", "apps", "mine", "index.html"), "utf-8"), push).toBe("<h1>mine</h1>");
+      expect(existsSync(join(theirs, "index.html")), push).toBe(true);
+      expect(readFileSync(join(theirs, "index.html")).equals(theirPage), push).toBe(true);
+    }
+  });
+
+  it("skips a session log over the size cap, and still pushes the ones after it: one exactly at the cap and an ordinary one", async () => {
+    // MAX_SESSION_SYNC_BYTES in push-sessions.ts, which does not export it.
+    const cap = 10 * 1024 * 1024;
+    const at = dirs();
+    const sessions = join(at.dataDir, "sessions");
+    mkdirSync(sessions);
+    const meta = (id: string) => JSON.stringify({ kind: "meta", id }) + "\n";
+    writeFileSync(join(sessions, "a-over-cap.jsonl"), meta("a-over-cap").padEnd(cap + 1, "\n"));
+    writeFileSync(join(sessions, "b-at-cap.jsonl"), meta("b-at-cap").padEnd(cap, "\n"));
+    writeFileSync(join(sessions, "c-ordinary.jsonl"), meta("c-ordinary"));
+    // The push takes the logs in readdir order and does not sort them: the
+    // oversized one must come first, or nothing after it is at stake.
+    expect(readdirSync(sessions)).toEqual(["a-over-cap.jsonl", "b-at-cap.jsonl", "c-ordinary.jsonl"]);
+
+    await pushFrom(at, { syncWorkspace: false, syncProtocols: false, syncSessions: true });
+
+    expect(readdirSync(join(at.syncDir, "sessions")).sort()).toEqual(["b-at-cap.jsonl", "c-ordinary.jsonl"]);
+    expect(statSync(join(at.syncDir, "sessions", "b-at-cap.jsonl")).size).toBe(cap);
   });
 });

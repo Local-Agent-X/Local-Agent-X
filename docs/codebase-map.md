@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2666 non-test source files · 22 oversized · 343 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2666 non-test source files · 21 oversized · 344 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 246 | 37 | XL |  |
 | `src/security/` | 209 | 72 | XL | 2 |
-| `src/tools/` | 205 | 312 | XL | 5 |
+| `src/tools/` | 205 | 312 | XL | 4 |
 | `src/session/` | 179 | 22 | L |  |
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
 | `src/canonical-loop/` | 113 | 344 | XL | 1 |
@@ -290,7 +290,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/server/index.ts#startServer`
 - `src/tool-execution/pre-dispatch.ts#assertToolCallAllowed`
 - `src/tool-execution/require-approval.ts#requireApprovalPhase`
-- `src/tools/app-tools/app-template.ts#renderStarterHtml`
 - `src/tools/email-mutate-tools.ts#withSession:callback`
 - `src/tools/http-request.ts#tool.execute`
 - `src/tools/secret-tools.ts#createSecretTools`
@@ -490,6 +489,7 @@ job. Comments are free: never cut them to fit.
 - `src/server/bootstrap-services.ts#initOrRefreshEmbeddingProvider` — 80+ own code lines (cap 100)
 - `src/threat/threat-engine.ts#ThreatEngine.evaluateToolResult` — 80+ own code lines (cap 100)
 - `src/tool-execution/sensitive-read-taint.ts#applyResultTaintPolicy` — 80+ own code lines (cap 100)
+- `src/tools/app-tools/app-template.ts#renderStarterStyles` — 80+ own code lines (cap 100)
 - `src/tools/asset-tools.ts#extractSiteAssetsTool.execute` — 80+ own code lines (cap 100)
 - `src/tools/pdf-tools.ts#pdfCreate.execute` — 80+ own code lines (cap 100)
 - `src/tools/shared/image-binary-meta.ts#parseDimensions` — 80+ own code lines (cap 100)

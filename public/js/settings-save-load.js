@@ -61,14 +61,25 @@ async function saveSettings() {
   if (wsVal) settingsPayload.workspace = wsVal;
   const customUrl = document.getElementById('cfg-custom-url');
   if (customUrl && customUrl.value) settingsPayload.customBaseUrl = customUrl.value;
-  await apiPost('/api/settings', settingsPayload);
+  const wsPrev = wsEl?.dataset.loaded;
+  let reply;
+  try {
+    reply = await postSettings(settingsPayload);
+  } catch (e) {
+    if (wsEl && wsPrev !== undefined) wsEl.value = wsPrev;
+    alert('Failed to save. Your settings were not saved: ' + e.message);
+    return;
+  }
   // If port changed, tell user to restart the app
   if (s.port && String(s.port) !== String(currentPort)) {
     alert('Port changed to ' + s.port + '. Please quit and relaunch Local Agent X for this to take effect.');
   }
   // If workspace changed, tell user to restart — files migrate on next boot.
-  if (wsVal && wsEl && wsVal !== wsEl.dataset.loaded) {
-    alert('Workspace changed to ' + wsVal + '. Quit and relaunch Local Agent X — your existing files move to the new location on restart.');
+  if (wsVal && (wsVal !== wsPrev || reply.workspaceRefused)) {
+    const problem = await settleWorkspace(reply, wsVal, wsPrev, wsEl);
+    alert(problem
+      ? 'Your other settings were saved. ' + problem
+      : 'Workspace changed to ' + wsVal + '. Quit and relaunch Local Agent X — your existing files move to the new location on restart.');
   }
   // Also save sync config to server
   if (!localOnly) await saveSyncConfig();
@@ -77,6 +88,42 @@ async function saveSettings() {
   window.refreshProviderPicker?.();
   const el = document.getElementById('save-status');
   if (el) { el.textContent = 'Saved'; setTimeout(() => el.textContent = '', 2000); }
+}
+
+// POST /api/settings; throws with the server's reason unless it says it saved
+// (apiPost returns an error reply like any other).
+async function postSettings(payload) {
+  const reply = await apiPost('/api/settings', payload);
+  if (reply?.error || !reply?.ok) throw new Error(reply?.error || 'the server did not confirm the save');
+  return reply;
+}
+
+// The workspace the next start will use, as config.json has it.
+async function readSavedWorkspace() {
+  const settings = await (await apiFetch('/api/settings')).json();
+  if (typeof settings?.workspace !== 'string') throw new Error(settings?.error || 'the server did not report it');
+  return settings.workspace;
+}
+
+// After a save that carried a workspace: puts the folder the server will really
+// use in the box and in dataset.loaded. Returns null when that is the typed one,
+// else what to tell the user. The reply alone cannot say: the server drops a
+// path that is a file or cannot be created without giving a reason.
+async function settleWorkspace(reply, typed, prev, el) {
+  const refused = reply.workspaceRefused;
+  let saved;
+  try {
+    saved = await readSavedWorkspace();
+  } catch (e) {
+    if (prev !== undefined) el.value = prev;
+    if (!refused) return 'Could not check whether the workspace changed to ' + typed + ' (' + e.message + '). Reload Settings to see the folder in use.';
+    saved = prev;
+  }
+  if (refused && saved === typed) saved = prev;
+  if (saved !== undefined) { el.value = saved; el.dataset.loaded = saved; }
+  if (refused) return 'The workspace was not changed: ' + refused + '. Pick another folder.';
+  if (saved === typed) return null;
+  return 'The workspace was not changed: ' + typed + ' could not be used. It may be a file, or a folder that cannot be created. Pick another folder.';
 }
 
 // "Time limit per request": shown in hours, stored as requestTimeLimitMinutes
@@ -203,10 +250,15 @@ async function applyServerChangeWithRestart(kind, value, prev, el) {
   }
   if (!ok) { el.value = prev; return; } // revert the field — change abandoned
   try {
-    await apiPost('/api/settings', { [kind]: value });
-    el.dataset.loaded = String(value);
+    const reply = await postSettings({ [kind]: value });
+    if (kind === 'workspace') {
+      const problem = await settleWorkspace(reply, value.trim(), prev, el);
+      if (problem) { alert(problem); return; }
+    } else {
+      el.dataset.loaded = String(value);
+    }
   } catch (e) {
-    alert('Failed to save the new ' + human + '.');
+    alert('Failed to save the new ' + human + ': ' + e.message);
     el.value = prev;
     return;
   }

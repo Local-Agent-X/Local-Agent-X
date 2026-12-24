@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { bootStatusPath, parseBootStatus, type BootStatus } from "./desktop-contract/boot-status.js";
 import { OTAManager } from "./ota-update.js";
-import { INTERRUPTED_NOTICE, interruptedUpdateNotice } from "./update-interrupted.js";
+import { INTERRUPTED_NOTICE, interruptedUpdateNotice, readInterruptedUpdate } from "./update-interrupted.js";
 
 const roots: string[] = [];
 afterEach(() => { vi.unstubAllGlobals(); roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true })); });
@@ -91,6 +91,94 @@ describe("boot recovery of an interrupted update", () => {
     await m.applyUpdate(f.tar, f.install, previous, "not-a-commit");
     expect(await m.recoverPendingUpdate(f.install)).toBe("rolled-back");
     expect(readFileSync(join(f.install, "src", "f0.ts"), "utf-8")).toBe("old 0");
+  });
+});
+
+/** Throws at one of the transaction's fault points, the way a kill or a failure there stops it. */
+const failAt = (stop: string) => (point: string) => { if (point === stop) throw new Error(`stopped ${stop}`); };
+
+describe("the installed-commit record after boot undoes an update", () => {
+  const files = (install: string) => Array.from({ length: 6 }, (_, i) => readFileSync(join(install, "src", `f${i}.ts`), "utf-8"));
+  const oldFiles = Array.from({ length: 6 }, (_, i) => `old ${i}`);
+  const journalLeft = (f: ReturnType<typeof release>) =>
+    existsSync(join(f.lax, "update-rollback")) || existsSync(join(f.install, ".lax-update-rollback.json"));
+
+  it("names the version put back, not the update that was interrupted", async () => {
+    const f = release();
+    const killed = new OTAManager("o", "r", f.lax, failAt("after-backup"));
+    await killed.writeInstalledCommit(previous);
+    await expect(killed.applyUpdate(f.tar, f.install, previous, target)).rejects.toThrow("stopped after-backup");
+    for (let i = 0; i < 3; i++) writeFileSync(join(f.install, "src", `f${i}.ts`), `new ${i}`);
+
+    const boot = new OTAManager("o", "r", f.lax);
+    expect(await boot.recoverPendingUpdate(f.install, true)).toBe("rolled-back");
+    expect(await boot.readInstalledCommit()).toBe(previous);
+    expect(files(f.install)).toEqual(oldFiles);
+    expect(readInterruptedUpdate(f.lax)).toMatchObject({ targetVersion: target, previousVersion: previous });
+    // It stopped before the update was entered in the history: nothing to mark.
+    expect(await boot.getHistory()).toEqual([]);
+    expect(journalLeft(f)).toBe(false);
+
+    // The next boot has nothing left to settle.
+    const record = readFileSync(join(f.lax, "installed-source.json"), "utf-8");
+    expect(await new OTAManager("o", "r", f.lax).recoverPendingUpdate(f.install, true)).toBe("none");
+    expect(readFileSync(join(f.lax, "installed-source.json"), "utf-8")).toBe(record);
+    expect(files(f.install)).toEqual(oldFiles);
+  });
+
+  it("goes back to the previous version when finishing the update had already recorded the new one", async () => {
+    const f = release();
+    const m = new OTAManager("o", "r", f.lax);
+    await m.writeInstalledCommit(previous);
+    await m.applyUpdate(f.tar, f.install, previous, target);
+    const [applied] = await m.getHistory();
+    expect(applied).toMatchObject({ status: "applied", targetVersion: target });
+
+    // The finish records the target, then fails to mark the update verified.
+    let recorded: unknown;
+    const boot = new OTAManager("o", "r", f.lax, (point) => {
+      if (point !== "after-verified") return;
+      recorded = JSON.parse(readFileSync(join(f.lax, "installed-source.json"), "utf-8")).commit;
+      throw new Error("not verified");
+    });
+    expect(await boot.recoverPendingUpdate(f.install, true)).toBe("rolled-back");
+    expect(recorded).toBe(target);
+    expect(await boot.readInstalledCommit()).toBe(previous);
+    expect(files(f.install)).toEqual(oldFiles);
+    expect(await boot.getHistory()).toEqual([{ ...applied, status: "rolled-back", previousVersion: previous }]);
+    expect(journalLeft(f)).toBe(false);
+  });
+
+  it("is removed when the version put back has no known commit", async () => {
+    const f = release();
+    const m = new OTAManager("o", "r", f.lax);
+    // What the land step passes for an install with no recorded commit.
+    await m.applyUpdate(f.tar, f.install, "rolling", target);
+    const boot = new OTAManager("o", "r", f.lax, failAt("after-verified"));
+    expect(await boot.recoverPendingUpdate(f.install, true)).toBe("rolled-back");
+    expect(await boot.readInstalledCommit()).toBeNull();
+    expect(existsSync(join(f.lax, "installed-source.json"))).toBe(false);
+    expect(files(f.install)).toEqual(oldFiles);
+    expect(readInterruptedUpdate(f.lax)).toMatchObject({ targetVersion: target, previousVersion: "rolling" });
+  });
+
+  it("is still corrected when an earlier boot died after restoring the files", async () => {
+    const f = release();
+    await new OTAManager("o", "r", f.lax).applyUpdate(f.tar, f.install, previous, target);
+    const died = new OTAManager("o", "r", f.lax, (point) => { failAt("after-verified")(point); failAt("after-restore")(point); });
+    await expect(died.recoverPendingUpdate(f.install, true)).rejects.toThrow("stopped after-restore");
+    expect(JSON.parse(readFileSync(join(f.lax, "update-rollback", "transaction.json"), "utf-8")).status).toBe("restored");
+    expect(files(f.install)).toEqual(oldFiles);
+    expect(await died.readInstalledCommit()).toBe(target);
+
+    const points: string[] = [];
+    const boot = new OTAManager("o", "r", f.lax, (point) => { points.push(point); });
+    expect(await boot.recoverPendingUpdate(f.install, true)).toBe("rolled-back");
+    expect(points).toEqual([]); // no second restore
+    expect(await boot.readInstalledCommit()).toBe(previous);
+    expect(files(f.install)).toEqual(oldFiles);
+    expect(await boot.getHistory()).toMatchObject([{ status: "rolled-back", previousVersion: previous, targetVersion: target }]);
+    expect(journalLeft(f)).toBe(false);
   });
 });
 

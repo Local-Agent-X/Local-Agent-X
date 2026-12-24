@@ -7,22 +7,25 @@ const fake = vi.hoisted(() => ({
   lockFree: true,
   payloads: [] as unknown[],
   quit: 0,
+  stuck: false,
+  calls: [] as string[],
   secondInstance: null as null | ((e: unknown, argv: string[], cwd: string, data: unknown) => void),
 }));
 vi.mock("electron", () => ({
   app: {
     requestSingleInstanceLock: (payload: unknown) => { fake.payloads.push(payload); return fake.lockFree; },
     quit: () => { fake.quit++; },
-    exit: vi.fn(),
+    exit: (code: number) => { fake.calls.push(`exit ${code}`); },
     on: (event: string, fn: never) => { if (event === "second-instance") fake.secondInstance = fn; },
   },
 }));
 vi.mock("./server-process", () => ({ setQuitting: vi.fn() }));
-vi.mock("./window", () => ({ isStuckOnSplash: () => false, showWindow: vi.fn() }));
+vi.mock("./window", () => ({ isStuckOnSplash: () => fake.stuck, showWindow: () => { fake.calls.push("show"); } }));
+vi.mock("./reconcile-build", () => ({ killReconcileStepsSync: () => { fake.calls.push("kill steps"); } }));
 
 import { acquireSingleInstance } from "./single-instance";
 
-beforeEach(() => { fake.lockFree = true; fake.payloads = []; fake.quit = 0; fake.secondInstance = null; });
+beforeEach(() => { fake.lockFree = true; fake.payloads = []; fake.quit = 0; fake.stuck = false; fake.calls = []; fake.secondInstance = null; });
 
 describe("a --quit launch", () => {
   it("signals the running instance and exits without becoming the app", async () => {
@@ -61,5 +64,20 @@ describe("the running instance", () => {
     expect(onQuit).not.toHaveBeenCalled();
     fake.secondInstance!({}, [], "", { tag: "quit" });
     expect(onQuit).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a second launch while this instance is on the splash", () => {
+  it("stops the running install or build before exiting, once stuck", async () => {
+    await acquireSingleInstance(vi.fn(), ["LocalAgentX.exe"]);
+    fake.stuck = true;
+    fake.secondInstance!({}, [], "", { tag: "shortcut-relaunch" });
+    expect(fake.calls).toEqual(["kill steps", "exit 0"]);
+  });
+
+  it("leaves the install or build alone while it is not stuck", async () => {
+    await acquireSingleInstance(vi.fn(), ["LocalAgentX.exe"]);
+    fake.secondInstance!({}, [], "", { tag: "shortcut-relaunch" });
+    expect(fake.calls).toEqual(["show"]);
   });
 });

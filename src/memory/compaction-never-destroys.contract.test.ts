@@ -46,16 +46,13 @@ function stripComments(source: string): string {
 
 describe("only the user's own compact may shorten the transcript", () => {
   it("nothing outside the compact route builds a COMPACTION_PREFIX row", () => {
-    // Writers, not readers: retract-last-turn and the session log READ the
-    // marker to respect an existing compaction, which is not the same as
-    // creating one.
+    // Writers, not readers: code that only has to recognise an existing
+    // compaction (retract-last-turn, the session log, append-turn, chat-title)
+    // asks isCompactionSummaryText in types.ts and never holds the marker.
     const ALLOWED = new Set([
       "routes/chat/compact-route.ts",     // the user invoked it
-      "types.ts",                          // declares the constant
-      "memory/session-message-log.ts",     // persists what it is handed
-      "memory/retract-last-turn.ts",       // treats it as an immovable floor
+      "types.ts",                          // declares the constant and the check readers use
       "canonical-loop/chat-runner/create-op.ts", // folds an existing one into the prompt
-      "routes/chat/append-turn.ts", // keeps an existing one when a turn's rows are appended
     ]);
     const offenders: string[] = [];
     for (const file of sourceFiles(SRC)) {

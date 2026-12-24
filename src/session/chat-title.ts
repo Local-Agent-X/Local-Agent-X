@@ -2,7 +2,7 @@ import { classifyJson } from "../classifiers/classify-conveniences.js";
 import { userAuthoredRows } from "../harness-rows.js";
 import { createLogger } from "../logger.js";
 import { userAuthoredRequest } from "../slash-commands.js";
-import { COMPACTION_PREFIX, type Session } from "../types.js";
+import { isCompactionSummaryText, type Session } from "../types.js";
 
 // A chat's title.
 //
@@ -119,7 +119,7 @@ export function hasNameOfItsOwn(session: Session, answering?: string): boolean {
   const title = session.title.replace(/\.\.\.$/, "").trim();
   const typed = userAuthoredRows(session.messages).filter((m) => m.role === "user").map((m) => rowText(m.content));
   if (typed.length === 0 && answering) typed.push(answering);
-  if (!title || !typed[0]?.trim() || rowText(session.messages[0]?.content).startsWith(COMPACTION_PREFIX)) return false;
+  if (!title || !typed[0]?.trim() || isCompactionSummaryText(rowText(session.messages[0]?.content))) return false;
   // A cut title, or one over a line break, is looked for anywhere: what was
   // sent with the message (a file's note) may stand before the user's words.
   const anywhere = session.title.endsWith("...") || title.includes("\n");

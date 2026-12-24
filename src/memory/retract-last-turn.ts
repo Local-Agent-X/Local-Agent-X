@@ -1,7 +1,7 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 
 import { isHarnessRow } from "../harness-rows.js";
-import { COMPACTION_PREFIX } from "../types.js";
+import { isCompactionSummaryText } from "../types.js";
 
 export interface RetractOptions {
 	/**
@@ -44,8 +44,7 @@ export function retractLastTurn(
 	const hasCompactionFloor =
 		first !== undefined &&
 		first.role === "system" &&
-		typeof first.content === "string" &&
-		first.content.startsWith(COMPACTION_PREFIX);
+		isCompactionSummaryText(first.content);
 	// Rows at indices below `floor` are protected and never scanned/removed.
 	const floor = hasCompactionFloor ? 1 : 0;
 

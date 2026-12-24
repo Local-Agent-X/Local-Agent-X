@@ -1,6 +1,6 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { stripEphemeralMessages } from "../../providers/sanitize.js";
-import { COMPACTION_PREFIX } from "../../types.js";
+import { isCompactionSummaryText } from "../../types.js";
 
 /**
  * Add one turn's rows to the stored conversation. A turn only ever ADDS: the
@@ -18,7 +18,7 @@ export function appendTurnToSession(
   turnRows: ChatCompletionMessageParam[],
 ): void {
   session.messages = stripEphemeralMessages([...session.messages, ...turnRows]).filter((m) => {
-    if (m.role === "system") return typeof m.content === "string" && m.content.startsWith(COMPACTION_PREFIX);
+    if (m.role === "system") return isCompactionSummaryText(m.content);
     if (m.role === "tool") return true;
     return Boolean(m.content || (m as { tool_calls?: unknown }).tool_calls || (m as { images?: unknown[] }).images?.length);
   });

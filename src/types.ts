@@ -254,6 +254,12 @@ export * from "./security-types.js";
  */
 export const COMPACTION_PREFIX = "[COMPACTED CONTEXT —";
 
+/** Whether a row's content is a compaction summary: how every reader
+ *  recognises one, so none of them handles the marker a summary is written with. */
+export function isCompactionSummaryText(content: unknown): content is string {
+  return typeof content === "string" && content.startsWith(COMPACTION_PREFIX);
+}
+
 export interface Session {
   id: string;
   title: string;
@@ -307,7 +313,7 @@ export interface Session {
    * entry in `messages` (round-tripped through a `summary` row in the
    * jsonl log). `compactedSummary` / `compactedAt` no longer exist as
    * top-level fields — code should check `messages[0]?.role === "system" &&
-   * messages[0].content.startsWith(COMPACTION_PREFIX)` to detect it.
+   * isCompactionSummaryText(messages[0].content)` to detect it.
    */
 }
 

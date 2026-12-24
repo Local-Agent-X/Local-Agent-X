@@ -4,10 +4,10 @@
  * That dir is the undo layer for ~/.lax/memory — atomic writes protect
  * against crashes, snapshots protect against bad content.
  */
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { writeMemorySafely as rawWriteMemorySafely, MemoryWriteBlocked, MAX_PROFILE_CHARS, type MemoryWriteParams } from "./write-safely.js";
 import { createInternalMemoryContext } from "./promotion-gate.js";
 
@@ -69,6 +69,67 @@ describe("writeMemorySafely overwrite history", () => {
       writeMemorySafely({ content: `version ${i}\n`, source: "tool", target, promotion: DURABLE_PROMOTION });
     }
     expect(historyFiles().length).toBeLessThanOrEqual(20);
+  });
+});
+
+describe("writeMemorySafely history keeps the newest copies", () => {
+  const START = Date.UTC(2026, 0, 1);
+  const STEP_MS = 1_000;
+
+  beforeEach(() => {
+    // Pruning deletes files: only ever inside this test's own temp folder.
+    expect(resolve(dirname(tempDir))).toBe(resolve(tmpdir()));
+    // Copies are named by the clock, so each write gets its own instant.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(START);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Write `version <from>` … `version <to>` of a file, one clock step apart. */
+  function writeVersions(file: string, from: number, to: number): void {
+    for (let i = from; i <= to; i++) {
+      vi.setSystemTime(Date.now() + STEP_MS);
+      writeMemorySafely({ content: `version ${i}`, source: "tool", target: join(tempDir, file), promotion: DURABLE_PROMOTION });
+    }
+  }
+
+  /** What the user could get back for a file, oldest copy first. */
+  function recoverable(file: string): string[] {
+    return historyFiles()
+      .filter((f) => f.startsWith(`${file}.`))
+      .map((f) => readFileSync(join(tempDir, ".history", f), "utf-8"));
+  }
+
+  function versions(from: number, to: number): string[] {
+    return Array.from({ length: to - from + 1 }, (_, i) => `version ${from + i}`);
+  }
+
+  it("keeps the 20 most recent previous versions and drops the oldest", () => {
+    writeVersions("USER.md", 1, 26);
+
+    expect(readFileSync(join(tempDir, "USER.md"), "utf-8")).toBe("version 26");
+    expect(recoverable("USER.md")).toEqual(versions(6, 25));
+  });
+
+  it("moves the window up by one on the next overwrite", () => {
+    writeVersions("USER.md", 1, 26);
+    writeVersions("USER.md", 27, 27);
+
+    expect(recoverable("USER.md")).toEqual(versions(7, 26));
+  });
+
+  it("neither counts nor deletes the copies of another file", () => {
+    // USER.mdx shares every character of USER.md's name.
+    writeVersions("IDENTITY.md", 1, 4);
+    writeVersions("USER.mdx", 1, 4);
+    writeVersions("USER.md", 1, 26);
+
+    expect(recoverable("IDENTITY.md")).toEqual(versions(1, 3));
+    expect(recoverable("USER.mdx")).toEqual(versions(1, 3));
+    expect(recoverable("USER.md")).toEqual(versions(6, 25));
   });
 });
 

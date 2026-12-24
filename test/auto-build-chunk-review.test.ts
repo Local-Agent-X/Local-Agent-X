@@ -40,6 +40,7 @@ vi.mock("../src/tools/shell-proxy-env.js", () => ({ shellProxyEnv: async () => (
 import { runChunkReview, runChunkReviewWithJudgment } from "../src/auto-build/chunk-review/index.js";
 import type { JudgmentHook } from "../src/auto-build/chunk-review/judgment-hook.js";
 import type { BuildExecRunner } from "../src/auto-build/chunk-review/gate-build-exec.js";
+import type { ChunkJudge } from "../src/auto-build/chunk-review/chunk-verdict.js";
 import { discoverCommands, findStaticEntry, runBuildExecGate } from "../src/auto-build/chunk-review/gate-build-exec.js";
 import { structureCheckCommand } from "../src/app-scaffold/project-kit.js";
 import { SANDBOX_PROOF_PENDING_RETRY } from "../src/sandbox/index.js";
@@ -407,6 +408,65 @@ describe("the review applies the additive-diff gate to a chunk's spec changes", 
     ["has a whitespace-only spec diff", " \n\n"],
   ])("passes the same chunk when it %s", (_what, diff) => {
     expect(reviewSpec(diff)).toMatchObject({ action: "proceed", findings: [] });
+  });
+});
+
+// What stops a chunk before anything is built. The build check passes and the
+// judge approves in every case here, so only the check under test can stop it.
+describe("the review stops a chunk before its build", () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "chunk-unbuilt-")); });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+
+  const OURS = "export const slotMinutes = 30;";
+  const THEIRS = "export const slotMinutes = 45;";
+  const CONFLICTED = ["<<<<<<< HEAD", OURS, "=======", THEIRS, ">>>>>>> autobuild/c12-1", ""].join("\n");
+
+  const reviewTree = async (files: Record<string, string>, over: { changed?: string[]; specDiff?: string } = {}) => {
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+    const build = vi.fn<BuildExecRunner>(async () => null);
+    const judge = vi.fn<ChunkJudge>(async () => ({
+      scenarios: { status: "not-run", reason: "none due", scores: [] },
+      skeptic: { status: "holds", finding: "" },
+    }));
+    const outcome = await runChunkReviewWithJudgment({
+      chunk: CHUNK, allChunks: [CHUNK], plan: emptyPlan(CHUNK), report: done(), projectDir: dir,
+      changed: Object.keys(files), chunkJudge: { judge, preSha: "abc", baseProjectDir: dir }, ...over,
+    }, undefined, undefined, build);
+    return { outcome, build, judge };
+  };
+
+  it("sends back a changed file that still holds conflict markers, naming it, with nothing built or judged", async () => {
+    const { outcome, build, judge } = await reviewTree({ "slots.ts": CONFLICTED, "page.ts": OURS });
+    expect(outcome.action).toBe("push_back");
+    expect(outcome.reasoning).toContain("conflict markers");
+    expect(outcome.reasoning).toContain("slots.ts");
+    expect(outcome.reasoning).not.toContain("page.ts");
+    // The second finding keeps the lead from landing it as if it had been judged.
+    expect(outcome.findings.map((f) => f.gate)).toEqual(["worktree-merge", "chunk-unjudged"]);
+    expect(build).not.toHaveBeenCalled();
+    expect(judge).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the conflict is resolved", { "slots.ts": THEIRS }, ["slots.ts"]],
+    ["the markers are in a file the chunk did not change", { "slots.ts": THEIRS, "old.ts": CONFLICTED }, ["slots.ts"]],
+    ["a heading is underlined with =======", { "notes.md": "Booking\n=======\n\nPick a slot.\n" }, ["notes.md"]],
+    ["a string mentions the markers", { "merge.ts": 'const open = "<<<<<<< HEAD";\nconst close = ">>>>>>> main";\n' }, ["merge.ts"]],
+  ] as Array<[string, Record<string, string>, string[]]>)("builds, judges and passes the chunk when %s", async (_what, files, changed) => {
+    const { outcome, build, judge } = await reviewTree(files, { changed });
+    expect(outcome).toMatchObject({ action: "proceed", findings: [] });
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(judge).toHaveBeenCalledTimes(1);
+  });
+
+  it("halts a chunk whose spec diff drops a requirement, with nothing built or judged", async () => {
+    const specDiff = ["--- a/spec/product.md", "+++ b/spec/product.md", "@@ -1,2 +1,1 @@", " # Sessions", "-session tokens must be hashed at rest"].join("\n");
+    const { outcome, build, judge } = await reviewTree({ "slots.ts": THEIRS }, { specDiff });
+    expect(outcome.action).toBe("halt");
+    expect(outcome.findings.map((f) => f.gate)).toEqual(["additive-diff"]);
+    expect(build).not.toHaveBeenCalled();
+    expect(judge).not.toHaveBeenCalled();
   });
 });
 

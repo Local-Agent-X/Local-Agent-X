@@ -24,6 +24,8 @@ import { noteUserNavigation } from "./browser-user-navigation";
 import { setupBrowserNavButtons } from "./browser-nav-buttons";
 
 import { prepareEmbeddedChromeIdentityForNavigation } from "./embedded-chrome-identity";
+import { getLAXConfig } from "./config";
+import { describeUrl } from "./native-view-log";
 import { getMainWindow } from "./window";
 import { isTrustedBrowserSender, setupBrowserPageControls, wirePageControlsForPool } from "./browser-page-controls";
 import { setupBrowserDownloadsIPC } from "./browser-downloads-ipc";
@@ -270,6 +272,13 @@ function bindChat(chat: string | null): BrowserNavState | null {
 	return readNavState(viewId, view.webContents);
 }
 
+/** A failed load as the log may name it: Chromium's ERR_ name, else the error's
+ *  type. Never the message, which quotes the full address. */
+function loadFailureName(error: unknown): string {
+	if (!(error instanceof Error)) return "unknown error";
+	return /^ERR_\w+/.exec(error.message)?.[0] ?? error.name;
+}
+
 export function setupBrowserIPC(): void {
 	// A link on a user's page that asks for a new tab opens as a tab here, not
 	// as a separate window. The opener is already loading it, so this only
@@ -342,12 +351,13 @@ export function setupBrowserIPC(): void {
 	});
 
 	ipcMain.handle("browser-navigate", async (event: IpcMainInvokeEvent, url: string, typed?: unknown) => {
+		const shownUrl = describeUrl(url, `http://127.0.0.1:${getLAXConfig().port}`);
 		if (!isTrustedBrowserSender(event.sender)) {
-			console.warn(`[browser.ipc] rejected manual navigate from untrusted sender: ${url}`);
+			console.warn(`[browser.ipc] rejected manual navigate from untrusted sender: ${shownUrl}`);
 			return;
 		}
 		const { viewId, view } = ensureCurrentView();
-		console.log(`[browser.ipc] manual navigate view=${viewId} url=${url}`);
+		console.log(`[browser.ipc] manual navigate view=${viewId} url=${shownUrl}`);
 		// loadURL rejects on ERR_ABORTED (redirects, rapid re-navigation) — that's
 		// normal browsing, not an error to surface. Nav-state events carry the real
 		// outcome either way.
@@ -363,7 +373,7 @@ export function setupBrowserIPC(): void {
 		await view.webContents.loadURL(url).catch((error: unknown) => {
 			const message = error instanceof Error ? error.message : String(error);
 			if (!message.includes("ERR_ABORTED")) {
-				console.error(`[browser.ipc] manual navigate rejected view=${viewId} url=${url}: ${message}`);
+				console.error(`[browser.ipc] manual navigate rejected view=${viewId} url=${shownUrl}: ${loadFailureName(error)}`);
 			}
 		});
 	});

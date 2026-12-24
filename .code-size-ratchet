@@ -12,7 +12,6 @@ src/canonical-loop/worker.ts#drive 183
 src/config.ts#loadConfig 132
 src/mcp-client/manifest.ts#assessMcpManifest 118
 src/memory/index-schema-migrations.ts#db.transaction:callback 259
-src/routes/apps.ts#handleAppRoutes 199
 src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes 103
 src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes 110
 src/routes/bridges/cron.ts#handleCronRoutes 211

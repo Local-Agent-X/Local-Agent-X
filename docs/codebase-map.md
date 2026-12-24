@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2653 non-test source files · 32 oversized · 331 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2656 non-test source files · 31 oversized · 333 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -31,7 +31,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/memory/` | 80 | 170 | XL | 1 |
 | `src/data-lineage/` | 72 | 13 | L |  |
 | `src/agency/` | 68 | 61 | XL |  |
-| `src/chat-ws/` | 67 | 25 | L |  |
+| `src/chat-ws/` | 68 | 25 | L |  |
 | `src/browser/` | 63 | 111 | XL | 1 |
 | `src/local-runtimes/` | 56 | 36 | XL |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
@@ -60,7 +60,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 32 | XL | 1 |
-| `src/routes/` | 17 | 140 | XL | 12 |
+| `src/routes/` | 17 | 143 | XL | 11 |
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
@@ -281,7 +281,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/config.ts#loadConfig`
 - `src/mcp-client/manifest.ts#assessMcpManifest`
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
-- `src/routes/apps.ts#handleAppRoutes`
 - `src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes`
 - `src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes`
 - `src/routes/bridges/cron.ts#handleCronRoutes`
@@ -548,6 +547,7 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/learned-review-drafting.ts#proposeReviewedProcedure` — 70+ own code lines (cap 100)
 - `src/protocols/stats-tools.ts#protocol_stats.execute` — 70+ own code lines (cap 100)
 - `src/providers/sanitize.ts#sanitizeHistory` — 70+ own code lines (cap 100)
+- `src/routes/apps.ts#handleAppRoutes` — 70+ own code lines (cap 100)
 - `src/routes/autopilot.ts#handleAutopilotRoutes` — 70+ own code lines (cap 100)
 - `src/routes/bridges/auth/core-openai.ts#handleCoreAuthRoutes` — 70+ own code lines (cap 100)
 - `src/routes/chat/delegation-handoff.ts#runDelegationHandoff` — 70+ own code lines (cap 100)
@@ -620,6 +620,7 @@ job. Comments are free: never cut them to fit.
 - `src/plugin-system/list-items.ts#call:callback` — 60+ own code lines (cap 100)
 - `src/protocols/variables.ts#createVariableTools` — 60+ own code lines (cap 100)
 - `src/response-classifier.ts#classifyCodexResponse` — 60+ own code lines (cap 100)
+- `src/routes/app-live-data.ts#handleAppLiveDataRoutes` — 60+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/canonical-run.ts#runCanonicalChat` — 60+ own code lines (cap 100)
 - `src/routes/mcp.ts#handleMcpRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/diagnostics.ts#handleDiagnosticsRoutes` — 60+ own code lines (cap 100)

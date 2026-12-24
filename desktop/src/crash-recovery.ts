@@ -22,6 +22,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { laxDataDir } from "./contract/data-dir.js";
+import { isPidAlive } from "./contract/pid-probe.js";
 import { readRunMarker, type RunMarker } from "./crash-report";
 
 export const RECOVER_FLAG = "--recover";
@@ -37,20 +38,11 @@ export function lastRunDied(marker: RunMarker | null, alive: (pid: number) => bo
   return marker?.state === "running" && !alive(marker.pid);
 }
 
-function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
 /** First thing in main: a --recover launch with nothing to recover exits
  *  before the app starts anything. True when this launch is exiting. */
 export function exitIfNothingToRecover(argv: readonly string[] = process.argv, dataDir: string = laxDataDir()): boolean {
   if (!isRecoverLaunch(argv)) return false;
-  if (lastRunDied(readRunMarker(dataDir), pidAlive)) {
+  if (lastRunDied(readRunMarker(dataDir), isPidAlive)) {
     console.log("[desktop] --recover: the last run ended without quitting; starting the app");
     return false;
   }

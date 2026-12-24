@@ -71,10 +71,7 @@ const VOICE_PROVIDERS: readonly Registered[] = [
 
 /** Fixed URLs: model weights and SDKs fetched once into the data dir. */
 const DOWNLOADS: readonly Registered[] = [
-  { file: "src/voice/stt-model-fetch.ts", uses: ["outbound"], why: "downloads the speech-to-text model from its fixed release URL" },
-  { file: "src/voice/tts-model-fetch.ts", uses: ["outbound"], why: "downloads the TTS bundle from its fixed release URL" },
-  { file: "src/voice/vad-model-fetch.ts", uses: ["outbound"], why: "downloads the voice-activity model from its fixed URL" },
-  { file: "src/voice/whisper-model-fetch.ts", uses: ["outbound"], why: "downloads the Whisper model from its fixed URL" },
+  { file: "src/voice/model-download.ts", uses: ["outbound"], why: "downloads the local voice models (streaming and final-pass speech-to-text, text-to-speech, voice activity) from the fixed release URLs their *-model-fetch.ts name" },
   { file: "src/voice/tier4/kitten-engine.ts", uses: ["outbound"], why: "downloads a Kitten voice file from the model's Hugging Face repo" },
   { file: "src/voice/tier4/kokoro-engine.ts", uses: ["outbound"], why: "kokoro-js fetches the Kokoro weights from Hugging Face on first load" },
   { file: "src/android/sdk-installer.ts", uses: ["outbound"], why: "the Settings button's Android SDK install, from Google's fixed URL" },

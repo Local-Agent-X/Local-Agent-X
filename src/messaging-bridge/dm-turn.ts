@@ -52,16 +52,18 @@ export async function deliverReply(channel: string, target: string, reply: strin
   return delivered;
 }
 
-/** Send text in chunks under the channel's limit, skipping parts a retry already delivered. */
+/** Send text in chunks under the channel's limit, skipping parts a retry already delivered.
+ *  `prefix` names the parts in the delivery progress. */
 export async function sendTextInParts(
   text: string,
   limit: number,
   sendOne: (chunk: string) => Promise<boolean>,
   progress?: Pick<BridgeReply, "isDeliveryPartComplete" | "acknowledgeDeliveryPart">,
+  prefix = "text",
 ): Promise<boolean> {
   const chunks = splitMessage(text, limit);
   for (let index = 0; index < chunks.length; index++) {
-    const part = `text:${index}`;
+    const part = `${prefix}:${index}`;
     if (progress?.isDeliveryPartComplete?.(part)) continue;
     if (!(await sendOne(chunks[index]))) return false;
     await progress?.acknowledgeDeliveryPart?.(part);

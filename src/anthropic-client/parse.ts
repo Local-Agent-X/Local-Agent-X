@@ -13,10 +13,12 @@
  * prompted {"tool_calls":[…]} envelope.
  */
 import {
+  type BalancedScanMemo,
   WRAPPER_TAGS,
   closerRegex,
   findTextToolCallRanges,
   openerRegex,
+  scanBalancedObject,
   scanTextToolCallSyntaxes,
 } from "../canonical-loop/public/tool-call-text.js";
 
@@ -31,6 +33,7 @@ interface AnthropicShapeMatch {
 
 function findAnthropicShapeCalls(text: string, validNames: ReadonlySet<string>): AnthropicShapeMatch[] {
   const matches: AnthropicShapeMatch[] = [];
+  const memo: BalancedScanMemo = new Map();
   const startRe = /\{\s*"name"\s*:\s*"([^"\\]+)"\s*,\s*"input"\s*:\s*\{/g;
   let m: RegExpExecArray | null;
   while ((m = startRe.exec(text)) !== null) {
@@ -38,41 +41,19 @@ function findAnthropicShapeCalls(text: string, validNames: ReadonlySet<string>):
     if (!validNames.has(name)) continue;
     // m[0] ends with the `{` opening the input object — back up one to point at it.
     const inputOpen = m.index + m[0].length - 1;
-    const inputClose = findMatchingBrace(text, inputOpen);
-    if (inputClose === -1) continue;
-    let j = inputClose + 1;
+    const inputEnd = scanBalancedObject(text, inputOpen, memo);
+    if (inputEnd === -1) continue;
+    let j = inputEnd;
     while (j < text.length && /\s/.test(text[j])) j++;
     if (text[j] !== "}") continue;
     try {
-      const args = JSON.parse(text.slice(inputOpen, inputClose + 1));
+      const args = JSON.parse(text.slice(inputOpen, inputEnd));
       if (args && typeof args === "object" && !Array.isArray(args)) {
         matches.push({ name, arguments: args as Record<string, unknown>, startIdx: m.index, endIdx: j + 1 });
       }
     } catch {}
   }
   return matches;
-}
-
-function findMatchingBrace(text: string, openIdx: number): number {
-  let depth = 1;
-  let inStr = false;
-  let escaped = false;
-  for (let i = openIdx + 1; i < text.length; i++) {
-    const c = text[i];
-    if (inStr) {
-      if (escaped) escaped = false;
-      else if (c === "\\") escaped = true;
-      else if (c === '"') inStr = false;
-      continue;
-    }
-    if (c === '"') inStr = true;
-    else if (c === "{") depth++;
-    else if (c === "}") {
-      depth--;
-      if (depth === 0) return i;
-    }
-  }
-  return -1;
 }
 
 /** Clean trailing punctuation from URLs so links aren't broken */

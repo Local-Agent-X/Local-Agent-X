@@ -25,11 +25,12 @@
 // Files live at ~/.lax/models/<variant dir>/ and are pulled from the
 // variant's csukuangfj/sherpa-onnx-* repo on first use.
 
-import { createWriteStream, existsSync, mkdirSync, statSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { DESKTOP_ENV } from "../desktop-contract/env.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
+import { SharedDownloads, downloadModelFile, remoteFileSize } from "./model-download.js";
 
 export type WhisperVariant = "tiny.en" | "base.en" | "small.en" | "large-v3-turbo" | "parakeet-v3";
 
@@ -171,16 +172,10 @@ export interface WhisperFetchProgress {
   overallPct: number;
 }
 
-interface InFlight {
-  promise: Promise<WhisperModelPaths>;
-  listeners: Set<(p: WhisperFetchProgress) => void>;
-  overallPct: number;
-}
-
 // One download per variant at a time. A voice session starting while the
 // Local tier's download runs would otherwise open a second writer on the
 // same files and corrupt them; it joins the running download instead.
-const inFlight = new Map<WhisperVariant, InFlight>();
+const inFlight = new SharedDownloads<WhisperModelPaths, WhisperFetchProgress>();
 /** Why the last download of a variant failed, until the next one starts. */
 const lastFailure = new Map<WhisperVariant, string>();
 
@@ -194,8 +189,8 @@ export interface WhisperDownloadState {
 /** Whether a variant is on disk, downloading now (and how far along), or
  *  failed its last download. */
 export function whisperDownloadState(variant: WhisperVariant): WhisperDownloadState {
-  const f = inFlight.get(variant);
-  if (f) return { cached: false, downloading: true, overallPct: Math.round(f.overallPct) };
+  const f = inFlight.running(variant);
+  if (f) return { cached: false, downloading: true, overallPct: Math.round(f.lastProgress?.overallPct ?? 0) };
   const error = lastFailure.get(variant);
   return { cached: whisperModelExists({ variant }), downloading: false, overallPct: 0, ...(error ? { error } : {}) };
 }
@@ -205,31 +200,20 @@ export async function ensureWhisperModelDownloaded(
   opts?: { variant?: WhisperVariant },
 ): Promise<WhisperModelPaths> {
   const variant = resolveWhisperVariant(opts);
-  // A file still being written can already pass the size check, so a running
-  // download is joined, never taken as done.
-  if (!inFlight.has(variant) && whisperModelExists({ variant })) return getWhisperModelPaths({ variant });
+  // Files on disk can pass the size check while a download is replacing them,
+  // so a running download is joined, never taken as done.
+  if (!inFlight.running(variant) && whisperModelExists({ variant })) return getWhisperModelPaths({ variant });
   if (isLocalOnlyMode()) throw new Error(LOCAL_ONLY_BLOCK_MESSAGE);
 
-  let flight = inFlight.get(variant);
-  if (!flight) {
+  return inFlight.join(variant, async (report) => {
     lastFailure.delete(variant);
-    const started = { listeners: new Set(), overallPct: 0 } as InFlight;
-    started.promise = downloadVariant(variant, (p) => {
-      started.overallPct = p.overallPct;
-      for (const l of started.listeners) l(p);
-    }).catch((e: Error) => {
-      lastFailure.set(variant, e.message);
+    try {
+      return await downloadVariant(variant, report);
+    } catch (e) {
+      lastFailure.set(variant, (e as Error).message);
       throw e;
-    }).finally(() => inFlight.delete(variant));
-    inFlight.set(variant, started);
-    flight = started;
-  }
-  if (onProgress) flight.listeners.add(onProgress);
-  try {
-    return await flight.promise;
-  } finally {
-    if (onProgress) flight.listeners.delete(onProgress);
-  }
+    }
+  }, onProgress);
 }
 
 async function downloadVariant(
@@ -242,11 +226,7 @@ async function downloadVariant(
 
   let overallTotal = 0;
   for (const f of files) {
-    try {
-      const res = await fetch(f.url, { method: "HEAD", redirect: "follow" });
-      const len = parseInt(res.headers.get("content-length") || "0", 10);
-      overallTotal += len > 0 ? len : f.minBytes * 2;
-    } catch { overallTotal += f.minBytes * 2; }
+    overallTotal += await remoteFileSize(f.url) || f.minBytes * 2;
   }
 
   let overallSoFar = 0;
@@ -254,10 +234,19 @@ async function downloadVariant(
     const f = files[i];
     const outPath = join(paths.modelDir, f.name);
     try {
-      await downloadOne(f, outPath, i, files.length, overallSoFar, overallTotal, onProgress);
+      await downloadModelFile({
+        url: f.url,
+        path: outPath,
+        shortfall: "truncated",
+        onBytes: (written, fileBytes) => onProgress({
+          file: f.name,
+          fileIndex: i, fileCount: files.length,
+          bytesDownloaded: written, bytesTotal: fileBytes || f.minBytes * 2,
+          overallPct: Math.min(100, ((overallSoFar + written) / overallTotal) * 100),
+        }),
+      });
       overallSoFar += statSync(outPath).size;
     } catch (e) {
-      try { unlinkSync(outPath); } catch {}
       throw new Error(`Speech model download failed for ${f.name}: ${(e as Error).message}`);
     }
   }
@@ -266,42 +255,4 @@ async function downloadVariant(
     throw new Error("Speech model download completed but sanity-check failed");
   }
   return paths;
-}
-
-async function downloadOne(
-  file: ModelFile,
-  outPath: string,
-  idx: number,
-  total: number,
-  overallSoFar: number,
-  overallTotal: number,
-  onProgress: (p: WhisperFetchProgress) => void,
-): Promise<void> {
-  const res = await fetch(file.url, { redirect: "follow" });
-  if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${file.url}`);
-  if (!res.body) throw new Error(`No body from ${file.url}`);
-
-  const fileLen = parseInt(res.headers.get("content-length") || "0", 10);
-  let written = 0;
-  const sink = createWriteStream(outPath);
-  const reader = res.body.getReader();
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    await new Promise<void>((resolve, reject) => sink.write(value, (err) => err ? reject(err) : resolve()));
-    written += value.byteLength;
-    const bytesTotal = fileLen > 0 ? fileLen : file.minBytes * 2;
-    const overallPct = overallTotal > 0 ? ((overallSoFar + written) / overallTotal) * 100 : 0;
-    onProgress({
-      file: file.name,
-      fileIndex: idx, fileCount: total,
-      bytesDownloaded: written, bytesTotal,
-      overallPct: Math.min(100, overallPct),
-    });
-  }
-  await new Promise<void>((resolve, reject) => sink.end((err?: Error | null) => err ? reject(err) : resolve()));
-
-  if (fileLen > 0 && written < fileLen) {
-    throw new Error(`truncated — got ${written} of ${fileLen} bytes`);
-  }
 }

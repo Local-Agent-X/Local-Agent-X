@@ -10,10 +10,11 @@
 // on CPU, low latency, good accuracy for a personal assistant. Switch by
 // changing MODEL_ID below — other options live at huggingface.co/csukuangfj.
 
-import { createWriteStream, existsSync, mkdirSync, statSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
+import { SharedDownloads, downloadModelFile, remoteFileSize } from "./model-download.js";
 
 const modelDirNow = (): string => join(getLaxDir(), "models", "stt");
 
@@ -83,11 +84,14 @@ export interface FetchProgress {
   overallPct: number;
 }
 
+const inFlight = new SharedDownloads<ModelPaths, FetchProgress>();
+
 /**
  * Download all model files if not already present. Idempotent — if every
  * file exists at the expected min-size, returns immediately without touching
  * the network. On partial failure, cleans up the half-written file before
- * throwing so the next call retries from scratch.
+ * throwing so the next call retries from scratch. A call during a download
+ * joins it.
  */
 export async function ensureModelDownloaded(
   onProgress?: (p: FetchProgress) => void,
@@ -95,7 +99,10 @@ export async function ensureModelDownloaded(
 ): Promise<ModelPaths> {
   if (modelExists()) return getModelPaths();
   if (isLocalOnlyMode()) throw new Error(LOCAL_ONLY_BLOCK_MESSAGE);
+  return inFlight.join(MODEL_ID, downloadModel, onProgress, signal);
+}
 
+async function downloadModel(onProgress: (p: FetchProgress) => void, signal: AbortSignal): Promise<ModelPaths> {
   const paths = getModelPaths();
   mkdirSync(paths.modelDir, { recursive: true });
 
@@ -104,25 +111,28 @@ export async function ensureModelDownloaded(
 
   // First pass: HEAD every file to get total bytes for the progress bar
   for (const f of MODEL_FILES) {
-    try {
-      const res = await fetch(f.url, { method: "HEAD", signal });
-      const len = parseInt(res.headers.get("content-length") || "0", 10);
-      if (len > 0) overallTotal += len;
-      else overallTotal += f.minBytes * 2; // rough estimate if server doesn't expose size
-    } catch {
-      overallTotal += f.minBytes * 2;
-    }
+    overallTotal += await remoteFileSize(f.url, signal) || f.minBytes * 2; // rough estimate if server doesn't expose size
   }
 
   for (let i = 0; i < MODEL_FILES.length; i++) {
     const f = MODEL_FILES[i];
     const outPath = join(paths.modelDir, f.name);
     try {
-      await downloadOne(f, outPath, i, MODEL_FILES.length, overallDownloaded, overallTotal, onProgress, signal);
+      await downloadModelFile({
+        url: f.url,
+        path: outPath,
+        signal,
+        onBytes: (written, fileBytes) => onProgress({
+          file: f.name,
+          fileIndex: i,
+          fileCount: MODEL_FILES.length,
+          bytesDownloaded: written,
+          bytesTotal: fileBytes || f.minBytes * 2,
+          overallPct: Math.min(100, ((overallDownloaded + written) / overallTotal) * 100),
+        }),
+      });
       overallDownloaded += statSync(outPath).size;
     } catch (e) {
-      // Remove partial file so the next attempt starts clean
-      try { unlinkSync(outPath); } catch {}
       throw new Error(`STT model download failed for ${f.name}: ${(e as Error).message}`);
     }
   }
@@ -131,45 +141,4 @@ export async function ensureModelDownloaded(
     throw new Error("STT model download completed but sanity-check failed — files may be truncated");
   }
   return paths;
-}
-
-async function downloadOne(
-  file: ModelFile,
-  outPath: string,
-  idx: number,
-  total: number,
-  overallSoFar: number,
-  overallTotal: number,
-  onProgress: ((p: FetchProgress) => void) | undefined,
-  signal: AbortSignal | undefined,
-): Promise<void> {
-  const res = await fetch(file.url, { signal });
-  if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${file.url}`);
-  if (!res.body) throw new Error(`No body from ${file.url}`);
-
-  const fileLen = parseInt(res.headers.get("content-length") || "0", 10);
-  let written = 0;
-
-  const sink = createWriteStream(outPath);
-  const reader = res.body.getReader();
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    await new Promise<void>((resolve, reject) => sink.write(value, (err) => err ? reject(err) : resolve()));
-    written += value.byteLength;
-    if (onProgress) {
-      const bytesTotal = fileLen > 0 ? fileLen : file.minBytes * 2;
-      const overallPct = overallTotal > 0 ? ((overallSoFar + written) / overallTotal) * 100 : 0;
-      onProgress({
-        file: file.name,
-        fileIndex: idx,
-        fileCount: total,
-        bytesDownloaded: written,
-        bytesTotal,
-        overallPct: Math.min(100, overallPct),
-      });
-    }
-  }
-  await new Promise<void>((resolve, reject) => sink.end((err?: Error | null) => err ? reject(err) : resolve()));
 }

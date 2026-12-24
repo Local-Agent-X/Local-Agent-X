@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, constants, existsSync, fsyncSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, fsyncSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { ensureDurableDirectory, fsyncDirectory } from "../persistence/durable-directory.js";
+import { currentProcessIncarnation, processAlive } from "../persistence/process-incarnation.js";
 import { opDir } from "../ops/event-log.js";
 import { tryWithOpLock } from "../ops/op-store.js";
 import type { MessagingChannelId } from "../session/channel-registry.js";
@@ -26,6 +27,8 @@ interface InboundReceipt {
   generation: number;
   ownerPid: number;
   ownerId: string;
+  /** Absent on a receipt an older version wrote. */
+  ownerIncarnation?: string;
   status: "admitted" | "response_ready" | "delivered";
   claimedAt: number;
   opId?: string;
@@ -91,24 +94,11 @@ function readReceipt(receiptId: string): InboundReceipt | null {
   }
 }
 
-function processIsAlive(pid: number, ownerId: string): boolean {
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    const marker = join(opDir("op_inbound_owners"), `${pid}.owner`);
-    return existsSync(marker) && readFileSync(marker, "utf8") === ownerId;
-  }
-  catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
-}
-
-function registerProcessOwner(): void {
-  const dir = opDir("op_inbound_owners");
-  ensureDurableDirectory(dir);
-  const target = join(dir, `${process.pid}.owner`);
-  const stage = `${target}.${PROCESS_OWNER_ID}.stage`;
-  writeFileSync(stage, PROCESS_OWNER_ID, { mode: 0o600 });
-  renameSync(stage, target);
-  fsyncDirectory(dir);
+/** Whether the process handling this message still runs. This process's own pid under another
+ *  owner id is a predecessor's: a restart was given the pid back, as a container's always is. */
+function ownerStillRuns(receipt: InboundReceipt): boolean {
+  if (receipt.ownerPid === process.pid && receipt.ownerId !== PROCESS_OWNER_ID) return false;
+  return processAlive(receipt.ownerPid, receipt.ownerIncarnation);
 }
 
 function writeReceipt(receiptId: string, receipt: InboundReceipt): void {
@@ -144,7 +134,6 @@ export function claimInboundDelivery(input: {
   text: string;
   request?: PersistedInboundRequest;
 }): InboundClaimResult {
-  registerProcessOwner();
   const receiptId = receiptIdentity(input.channel, input.deliveryId);
   const expectedHash = messageHash(input.sessionId, input.text);
   const locked = tryWithOpLock(receiptId, () => {
@@ -154,21 +143,21 @@ export function claimInboundDelivery(input: {
       return { acquired: false as const, reason: "collision" as const };
     }
     if (prior?.status === "delivered") return { acquired: false as const, reason: "delivered_duplicate" as const };
-    if (prior && processIsAlive(prior.ownerPid, prior.ownerId)) {
+    if (prior && ownerStillRuns(prior)) {
       return { acquired: false as const, reason: "in_progress" as const };
     }
     const generation = (prior?.generation ?? 0) + 1;
     const claim = { receiptId, generation };
     if (prior?.status === "response_ready" && prior.reply) {
-      writeReceipt(receiptId, { ...prior, generation, ownerPid: process.pid, ownerId: PROCESS_OWNER_ID, claimedAt: Date.now() });
+      writeReceipt(receiptId, { ...prior, generation, ownerPid: process.pid, ownerId: PROCESS_OWNER_ID, ownerIncarnation: currentProcessIncarnation(), claimedAt: Date.now() });
       return { acquired: true as const, mode: "replay" as const, claim, reply: prior.reply, opId: prior.opId };
     }
     if (prior?.status === "admitted" && prior.opId) {
-      writeReceipt(receiptId, { ...prior, generation, ownerPid: process.pid, ownerId: PROCESS_OWNER_ID, claimedAt: Date.now() });
+      writeReceipt(receiptId, { ...prior, generation, ownerPid: process.pid, ownerId: PROCESS_OWNER_ID, ownerIncarnation: currentProcessIncarnation(), claimedAt: Date.now() });
       return { acquired: true as const, mode: "recover" as const, claim, opId: prior.opId };
     }
     if (prior?.status === "admitted" && prior.commandPlan) {
-      writeReceipt(receiptId, { ...prior, generation, ownerPid: process.pid, ownerId: PROCESS_OWNER_ID, claimedAt: Date.now() });
+      writeReceipt(receiptId, { ...prior, generation, ownerPid: process.pid, ownerId: PROCESS_OWNER_ID, ownerIncarnation: currentProcessIncarnation(), claimedAt: Date.now() });
       return { acquired: true as const, mode: "command" as const, claim, plan: prior.commandPlan };
     }
     writeReceipt(receiptId, {
@@ -180,6 +169,7 @@ export function claimInboundDelivery(input: {
       generation,
       ownerPid: process.pid,
       ownerId: PROCESS_OWNER_ID,
+      ownerIncarnation: currentProcessIncarnation(),
       status: "admitted",
       claimedAt: Date.now(),
       request: input.request,
@@ -190,7 +180,6 @@ export function claimInboundDelivery(input: {
 }
 
 export function listRecoverableInboundRequests(channel: MessagingChannelId): PersistedInboundRequest[] {
-  registerProcessOwner();
   const base = join(getLaxDir(), "operations");
   if (!existsSync(base)) return [];
   const requests: PersistedInboundRequest[] = [];
@@ -198,7 +187,7 @@ export function listRecoverableInboundRequests(channel: MessagingChannelId): Per
     if (!name.startsWith("op_inbound_")) continue;
     const receipt = readReceipt(name);
     if (!receipt?.request || receipt.channel !== channel || receipt.status === "delivered") continue;
-    if (processIsAlive(receipt.ownerPid, receipt.ownerId)) continue;
+    if (ownerStillRuns(receipt)) continue;
     requests.push(receipt.request);
   }
   return requests;

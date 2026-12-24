@@ -223,24 +223,6 @@ async function ideLoadHistory() {
 }
 
 // ── Chat messages ──
-function __ideAttachmentHtml(attachments) {
-  if (!attachments || !attachments.length) return '';
-  const safeEsc = (typeof esc === 'function') ? esc : (s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]));
-  return '<div class="msg-attachments">' + attachments.map(a => {
-    if (a.isImage && a.dataUrl) {
-      return `<img src="${safeEsc(a.dataUrl)}" alt="${safeEsc(a.name)}" onclick="typeof openLightbox==='function'&&openLightbox(this.src)" title="${safeEsc(a.name)}" loading="lazy" />`;
-    } else if (a.isImage && a.url) {
-      const tok = (typeof AUTH_TOKEN !== 'undefined') ? AUTH_TOKEN : '';
-      const authedUrl = a.url.startsWith('/uploads/') ? a.url + (a.url.includes('?') ? '&' : '?') + 'token=' + tok : a.url;
-      return `<img src="${safeEsc(authedUrl)}" alt="${safeEsc(a.name)}" onclick="typeof openLightbox==='function'&&openLightbox(this.src)" title="${safeEsc(a.name)}" loading="lazy" />`;
-    } else if (a.isImage) {
-      return `<div class="att-badge"><span>&#128444;</span> ${safeEsc(a.name)}</div>`;
-    } else {
-      return `<div class="att-badge"><span>&#128196;</span> ${safeEsc(a.name)} (${(a.size / 1024).toFixed(1)}KB)</div>`;
-    }
-  }).join('') + '</div>';
-}
-
 function ideAddMessage(role, text, isPlaceholder, attachments) {
   const msgs = document.getElementById('ide-chat-messages');
   if (!msgs) return;
@@ -250,7 +232,7 @@ function ideAddMessage(role, text, isPlaceholder, attachments) {
     el.innerHTML = '<div class="ide-thinking"><span></span><span></span><span></span></div>';
     el.id = 'ide-assistant-active';
   } else {
-    const attachHtml = __ideAttachmentHtml(attachments);
+    const attachHtml = messageAttachmentsHtml(attachments);
     const body = typeof md === 'function' ? md(text || '') : esc(text || '');
     // Route the final markup through the DOM allowlist sanitizer: md() already
     // sanitizes, but the no-md fallback and attachHtml must not reach innerHTML
@@ -264,5 +246,12 @@ function ideAddMessage(role, text, isPlaceholder, attachments) {
   const imgs = el.querySelectorAll('.msg-attachments img');
   if (imgs.length) imgs.forEach(img => img.onload = () => { msgs.scrollTop = msgs.scrollHeight; });
 }
+
+// Pictures here open from this listener: sanitizeHtml strips the inline onclick
+// their markup carries. One inside a link keeps the link's own click.
+document.getElementById('ide-chat-messages').addEventListener('click', (e) => {
+  const img = e.target.closest('.msg-attachments img, .inline-chat-img');
+  if (img && !img.closest('a')) openLightbox(img.src);
+});
 
 window.sendIdeChatMessage = sendIdeChatMessage;

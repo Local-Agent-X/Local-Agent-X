@@ -52,3 +52,46 @@ function askForSignInAddress(box, authUrl, onDone) {
   button.addEventListener('click', submit);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
 }
+
+// ── Signing in to Claude with the code its page shows ──
+//
+// Works a box the caller has drawn: the code's field, then a Paste button and
+// a Finish button. The caller shows the outcome: say(text, color) for messages,
+// onBusy(true/false) around the exchange, onDone once signed in. A refused code
+// comes back from apiPost as { error }, not as a throw.
+function wireClaudeCodeBox(box, { say, hintColor, failText, onBusy, onDone }) {
+  const errorColor = 'var(--err,#c33)';
+  const input = box.querySelector('input');
+  const [paste, finish] = box.querySelectorAll('button');
+  let busy = false;
+  const setBusy = (on) => { busy = on; onBusy?.(on); };
+  const submit = async () => {
+    if (busy) return; // a code works once: a second send would be refused after the first succeeds
+    const code = input.value.trim();
+    if (!code) { say('Paste the code first.', hintColor); return; }
+    setBusy(true);
+    say('Exchanging code…', '');
+    try {
+      const r = await apiPost('/api/auth/anthropic/cli-login-submit', { code });
+      if (r && r.error) throw new Error(r.error);
+      onDone();
+    } catch (e) {
+      say((e && e.message) || failText, errorColor);
+      setBusy(false);
+    }
+  };
+  paste.addEventListener('click', async () => {
+    try {
+      const text = String((await navigator.clipboard.readText()) || '').trim();
+      if (!text) { say('Clipboard is empty — copy the code on the Anthropic page first.', hintColor); return; }
+      input.value = text;
+      submit();
+    } catch {
+      say('Couldn’t read the clipboard. Paste manually (⌘V) and click Finish sign-in.', errorColor);
+      input.focus();
+    }
+  });
+  finish.addEventListener('click', submit);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+  input.focus();
+}

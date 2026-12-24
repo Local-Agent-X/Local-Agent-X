@@ -13,9 +13,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { DetectedFramework } from "./framework-detect.js";
 import { staticBuildCommand } from "./app-run-target.js";
-import { runCaged, type CagedRunOutcome } from "./caged-spawn.js";
-import { cagedFailureNotice } from "./caged-failure-notice.js";
-import { npmCommandArgv } from "./program-argv.js";
+import { runNpmStep } from "./npm-step.js";
 
 // A production bundle (esbuild/rollup over the whole tree) is quick relative to
 // a cold install, but a large app on a slow box can still take a minute; 4 min
@@ -52,7 +50,12 @@ export async function runStaticBuild(
 	let runError: string | null = null;
 	let timedOut = false;
 	try {
-		await runBuildCommand(command, appDir, opts);
+		await runNpmStep(command, appDir, {
+			// Progress chips are labeled with the CALLING tool's name so the UI card
+			// attributes output to the right call (build_app's finalize vs app_rebuild).
+			toolName: opts.toolName ?? "build_app", label: "static build", progressLabel: "build", timeoutMs: STATIC_BUILD_TIMEOUT_MS,
+			signal: opts.signal, onEvent: opts.onEvent,
+		});
 	} catch (e) {
 		runError = (e as Error).message;
 		timedOut = (e as Error & { timedOut?: boolean }).timedOut === true;
@@ -66,50 +69,9 @@ export async function runStaticBuild(
 	return { ok: true, distDir };
 }
 
-async function runBuildCommand(
-	command: string,
-	cwd: string,
-	opts: { signal?: AbortSignal; toolName?: string; onEvent?: (e: { type: string; [k: string]: unknown }) => void },
-): Promise<void> {
-	// Progress chips are labeled with the CALLING tool's name so the UI card
-	// attributes output to the right call (build_app's finalize vs app_rebuild).
-	const toolName = opts.toolName ?? "build_app";
-	let seen = 0;
-	let outcome: CagedRunOutcome;
-	try {
-		// The build executes the app's vite config and plugins, which the agent
-		// wrote: it runs in the shell cage on the scrubbed env, never on the host
-		// with the server's. A POSIX group kill takes vite down with npx.
-		outcome = await runCaged(npmCommandArgv(command), {
-			cwd,
-			env: { NO_COLOR: "1" },
-			detached: process.platform !== "win32",
-			signal: opts.signal,
-			timeoutMs: STATIC_BUILD_TIMEOUT_MS,
-			onOutput: ({ stdout }) => {
-				const last = stdout.slice(seen).split(/\r?\n/).filter((l) => l.trim()).pop();
-				seen = stdout.length;
-				if (last) opts.onEvent?.({ type: "tool_progress", toolName, message: `build: ${last.slice(0, 120)}` });
-			},
-		});
-	} catch (e) {
-		throw new Error(`static build failed to start (${command}): ${(e as Error).message}`);
-	}
-	if (outcome.kind === "abort") throw new Error(`static build was stopped: ${command}`);
-	const tail = outcome.stderr.trim() ? `\n${outcome.stderr.trim().slice(-800)}` : "";
-	// `timedOut` marks the deadline kill structurally (StaticBuildResult.timedOut)
-	// and the stderr tail rides along so the caller can surface partial output.
-	if (outcome.kind === "timeout") {
-		throw Object.assign(new Error(`static build timed out after ${Math.round(STATIC_BUILD_TIMEOUT_MS / 1000)}s: ${command}${tail}`), { timedOut: true });
-	}
-	if (outcome.code !== 0) throw new Error(`static build exited ${outcome.code}: ${command}${tail}${cagedFailureNotice(outcome)}`);
-}
-
 // ── Staleness ────────────────────────────────────────────────────────────────
-// Shared "is this dist worth keeping?" check for callers that build on demand
-// (app_rebuild). Semantics mirror src/routes/apps-bundle-prepare.ts, which
-// still carries a module-private copy — converge it onto this export the next
-// time that file is touched (outside this module's change scope today).
+// Shared "is this dist worth keeping?" check for callers that build on demand:
+// app_rebuild and the phone's offline download (src/routes/apps-bundle-prepare.ts).
 
 // Bounded walk mirroring dev-server-proxy's source token: newest mtime under
 // the app dir, skipping build output + deps so only real source edits count.

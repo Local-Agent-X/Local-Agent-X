@@ -15,6 +15,7 @@
 import { asRecalledData } from "../../context/system-prompt-builder.js";
 import type { FailurePattern } from "../../cognition/cross-session-learning/failure-patterns.js";
 import type { FailureVerdict, ReviewVerdict } from "../../cognition/cross-session-learning/known-failures.js";
+import { plainField } from "./skill-review-prompt.js";
 
 /** Synthetic session ids the fork runs under (memory/synthetic-sessions.ts). */
 export const FAILURE_REVIEW_SESSION_PREFIX = "failure-review-";
@@ -52,26 +53,14 @@ The tool itself falls short: the agent could not have done better with the tools
 
 const MAX_FIELD_CHARS = 200;
 
-/** One harmless line: no markup, no control or format characters, bounded.
- *  The same treatment the skill review gives its metadata, for the same reason:
- *  a tool name and an error line are model- and tool-authored text. */
-function plainField(value: string): string {
-  return value
-    .replace(/[<>]/g, "")
-    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, MAX_FIELD_CHARS);
-}
-
 /** The user-turn payload: the pattern's counts and its samples, all inside one
  *  fence. `samples` are renderFailureEvidence texts, already redacted. */
 export function buildFailureReviewMessage(pattern: FailurePattern, samples: readonly string[]): string {
   const tool = pattern.action ? `${pattern.tool} (action: ${pattern.action})` : pattern.tool;
   const fenced = [
-    `Tool: ${plainField(tool)}`,
-    `Status: ${plainField(pattern.status)}`,
-    `First line of the failure: ${plainField(pattern.reason)}`,
+    `Tool: ${plainField(tool, MAX_FIELD_CHARS)}`,
+    `Status: ${plainField(pattern.status, MAX_FIELD_CHARS)}`,
+    `First line of the failure: ${plainField(pattern.reason, MAX_FIELD_CHARS)}`,
     `Seen: ${pattern.count} times in ${pattern.sessions} chats on ${pattern.days} days`,
     "",
     ...samples.flatMap((text, i) => [`--- Sample ${i + 1} of ${samples.length} ---`, text, ""]),

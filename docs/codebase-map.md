@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2657 non-test source files · 49 oversized · 317 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2659 non-test source files · 49 oversized · 316 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,14 +21,14 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 249 | 37 | XL | 1 |
 | `src/security/` | 211 | 72 | XL | 2 |
-| `src/tools/` | 205 | 313 | XL | 5 |
+| `src/tools/` | 205 | 314 | XL | 5 |
 | `src/session/` | 179 | 22 | L |  |
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
 | `src/canonical-loop/` | 115 | 346 | XL | 6 |
 | `src/workspace/` | 112 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 100 | 32 | L | 1 |
-| `src/memory/` | 80 | 170 | XL | 1 |
+| `src/memory/` | 81 | 170 | XL | 1 |
 | `src/data-lineage/` | 72 | 13 | L |  |
 | `src/agency/` | 69 | 61 | XL |  |
 | `src/chat-ws/` | 67 | 25 | L |  |
@@ -49,12 +49,12 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/protocols/` | 29 | 53 | XL |  |
 | `src/app-runtime/` | 28 | 14 | L |  |
 | `src/desktop-contract/` | 28 | 13 | M |  |
-| `src/server/` *(entrypoint)* | 27 | 90 | XL | 2 |
+| `src/server/` *(entrypoint)* | 28 | 90 | XL | 2 |
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/cron/` | 23 | 16 | L |  |
 | `src/integrations/` | 23 | 33 | L |  |
-| `src/voice/` | 23 | 86 | XL | 1 |
+| `src/voice/` | 23 | 87 | XL | 1 |
 | `src/persistence/` | 22 | 3 | M |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/self-edit/` | 19 | 21 | L | 1 |
@@ -69,14 +69,14 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/sync/` | 14 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
-| `src/whatsapp-bridge/` | 12 | 9 | M | 1 |
+| `src/messaging-bridge/` | 12 | 6 | M |  |
 | `src/codex-client/` | 11 | 8 | M |  |
-| `src/messaging-bridge/` | 11 | 6 | M |  |
+| `src/whatsapp-bridge/` | 11 | 9 | M | 1 |
 | `src/agent-guards/` | 10 | 15 | L |  |
+| `src/bridge-voice/` | 10 | 6 | M |  |
 | `src/calendar/` | 10 | 10 | M |  |
 | `src/plugin-system/` | 10 | 12 | L |  |
 | `src/android/` | 9 | 8 | M |  |
-| `src/bridge-voice/` | 9 | 6 | M |  |
 | `src/conversation/` | 9 | 5 | M |  |
 | `src/publish-review/` | 9 | 10 | M |  |
 | `src/screen-stream/` | 9 | 14 | L |  |
@@ -482,7 +482,7 @@ job. Comments are free: never cut them to fit.
 - `src/keychain.ts#getOrCreateMasterKey` — 80+ own code lines (cap 100)
 - `src/memory/cognitive/proactive/suggestions.ts#analyzeContext` — 80+ own code lines (cap 100)
 - `src/memory/context.ts#buildContextBlockParts` — 80+ own code lines (cap 100)
-- `src/memory/date-parser.ts#parseDateRange` — 80+ own code lines (cap 100)
+- `src/memory/date-parser.ts#findPeriod` — 80+ own code lines (cap 100)
 - `src/memory/index-facts.ts#retainSmart` — 80+ own code lines (cap 100)
 - `src/memory/index-search/search.ts#searchInIndex` — 80+ own code lines (cap 100)
 - `src/memory/tools/forget.ts#memory_forget.execute` — 80+ own code lines (cap 100)
@@ -506,6 +506,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/skin-tool.ts#run` — 80+ own code lines (cap 100)
 - `src/tools/web-fetch.ts#webFetchTool.execute` — 80+ own code lines (cap 100)
 - `src/update-extracted-validation.ts#validateExtractedUpdate` — 80+ own code lines (cap 100)
+- `src/voice/tts-model-fetch.ts#doDownload` — 80+ own code lines (cap 100)
 - `src/agent-guards/loop-detection.ts#noteToolResults` — 70+ own code lines (cap 100)
 - `src/agent-request/attachments.ts#processAttachments` — 70+ own code lines (cap 100)
 - `src/agent-request/prepare-request/tool-selection.ts#selectTools` — 70+ own code lines (cap 100)
@@ -573,7 +574,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/process-session.ts#startSession` — 70+ own code lines (cap 100)
 - `src/tools/process-tools-defs.ts#processRestartTool.execute` — 70+ own code lines (cap 100)
 - `src/tools/read-imports.ts#buildImportAppendix` — 70+ own code lines (cap 100)
-- `src/voice/tts-model-fetch.ts#doDownload` — 70+ own code lines (cap 100)
 - `src/agency/agent-workspace.ts#provisionFolder` — 60+ own code lines (cap 100)
 - `src/agency/merge-gate.ts#gateCodeMerge` — 60+ own code lines (cap 100)
 - `src/agency/worktree-lifecycle.ts#createNamedWorktree` — 60+ own code lines (cap 100)
@@ -613,7 +613,6 @@ job. Comments are free: never cut them to fit.
 - `src/mcp-bridge.ts#handleRequest` — 60+ own code lines (cap 100)
 - `src/mcp-client/integrity.ts#verifyOrTrust` — 60+ own code lines (cap 100)
 - `src/memory/end-of-turn-write.ts#runEndOfTurnMemoryWrite` — 60+ own code lines (cap 100)
-- `src/memory/index-search/post-process.ts#postProcess` — 60+ own code lines (cap 100)
 - `src/memory/index-search/vector-search-worker.ts#scanChunks` — 60+ own code lines (cap 100)
 - `src/memory/index-sync.ts#syncIndex` — 60+ own code lines (cap 100)
 - `src/memory/tools/facts.ts#update_fact.execute` — 60+ own code lines (cap 100)

@@ -51,6 +51,17 @@ describe("the launch itself", () => {
     expect(exitIfNothingToRecover(["LocalAgentX.exe", RECOVER_FLAG], dir)).toBe(false);
     expect(fake.exit).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { owner: "pid 0", pid: 0, starts: true },
+    { owner: "a negative pid", pid: -1, starts: true },
+    { owner: "a dead pid", pid: 2_147_483_646, starts: true },
+    { owner: "this live process", pid: process.pid, starts: false },
+  ])("a run marked running by $owner: starts the app = $starts", ({ pid, starts }) => {
+    write(marker("running", pid));
+    expect(exitIfNothingToRecover(["LocalAgentX.exe", RECOVER_FLAG], dir)).toBe(!starts);
+    expect(fake.exit).toHaveBeenCalledTimes(starts ? 0 : 1);
+  });
 });
 
 describe("the scheduled task", () => {

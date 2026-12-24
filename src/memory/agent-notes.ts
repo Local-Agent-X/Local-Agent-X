@@ -25,6 +25,7 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { safeReadTextFile } from "./utils.js";
 import { writeMemorySafely } from "./write-safely.js";
 import { dedupeProfileMarkdown } from "./personality.js";
+import { withProfileWrite } from "./profile-write-queue.js";
 import { checkMemoryTaint, stripHtmlComments } from "../sanitize.js";
 import { createInternalMemoryContext, type MemoryPromotionContext } from "./promotion-gate.js";
 import { createLogger } from "../logger.js";
@@ -79,16 +80,6 @@ export function notesForContext(notes: string, max: number = AGENT_NOTES_CONTEXT
     + `when you next add one, re-record long sections shorter (a re-recorded heading replaces the old one).]\n\n${tail}`;
 }
 
-// One writer at a time per agent, so the agent, the app and the user's editor
-// merge instead of overwriting each other. Single process: an in-memory chain.
-const chains = new Map<string, Promise<unknown>>();
-
-function withAgentLock<T>(agentId: string, fn: () => Promise<T>): Promise<T> {
-  const run = (chains.get(agentId) ?? Promise.resolve()).then(fn, fn);
-  chains.set(agentId, run.catch(() => {}));
-  return run;
-}
-
 function write(path: string, content: string, promotion: MemoryPromotionContext): void {
   if (content.length > AGENT_NOTES_MAX_CHARS) {
     throw new Error(`the notes would be ${content.length}/${AGENT_NOTES_MAX_CHARS} characters: re-record long sections shorter before adding more`);
@@ -110,7 +101,7 @@ export async function addAgentNote(agentId: string, change: string, opts: { titl
   if (!path) throw new Error(`Invalid agent id: ${agentId}`);
   const addition = (change || "").trim();
   if (!addition) throw new Error("a note needs some text");
-  return withAgentLock(agentId, async () => {
+  return withProfileWrite(path, async () => {
     const current = agentNotesText(agentId);
     let combined = current ? `${current}\n\n${addition}` : addition;
     // A top-level heading, so `##` sections group and replace under it.
@@ -126,7 +117,7 @@ export async function replaceAgentNotes(agentId: string, content: string): Promi
   const path = agentNotesPath(agentId);
   if (!path) throw new Error(`Invalid agent id: ${agentId}`);
   const next = (content || "").trim();
-  return withAgentLock(agentId, async () => {
+  return withProfileWrite(path, async () => {
     if (!next) { forgetAgentNotes(agentId); return ""; }
     write(path, next, createInternalMemoryContext(next, AGENT_NOTES_TARGET, "user:agent-notes"));
     return agentNotesText(agentId);
@@ -137,9 +128,4 @@ export async function replaceAgentNotes(agentId: string, content: string): Promi
 export function forgetAgentNotes(agentId: string): void {
   const path = agentNotesPath(agentId);
   if (path && existsSync(dirname(path))) rmSync(dirname(path), { recursive: true, force: true });
-}
-
-/** Test-only: clear the per-agent lock map. */
-export function _resetAgentNotesLocksForTest(): void {
-  chains.clear();
 }

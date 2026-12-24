@@ -14,7 +14,7 @@ const { correctionLines, noteDraftCorrection } = await import("./draft-correctio
 const STEVE = { id: "tpl-steve", name: "Steve" };
 const DRAFT = { to: "supplier@example.com", subject: "Re: order", body: "Dear Sir or Madam, I confirm the delivery for Tuesday.", html: false };
 
-afterEach(() => { notes.forgetAgentNotes(STEVE.id); notes._resetAgentNotesLocksForTest(); });
+afterEach(() => { notes.forgetAgentNotes(STEVE.id); });
 
 describe("what counts as a change", () => {
   it("each text argument the user changed, with both versions; nothing for what they left alone", () => {

@@ -72,9 +72,7 @@ export async function dispatchReply(
 ): Promise<boolean> {
   return sendVoiceOrTextReply({
     platform: "telegram", chatId, mirrorVoice: _voiceMirrorForChat.has(chatId), textForWire, speakable, progress,
-    sendText: (text, prefix) => sendMessage(token, chatId, text, {
-      prefix, isComplete: progress?.isDeliveryPartComplete, acknowledge: progress?.acknowledgeDeliveryPart,
-    }),
+    sendText: (text, prefix) => sendMessage(token, chatId, text, progress, prefix),
     sendVoice: (ogg) => sendVoice(token, chatId, ogg),
   });
 }

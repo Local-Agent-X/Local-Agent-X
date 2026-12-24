@@ -38,6 +38,47 @@ describe("identityNamesFrom — the two names, from their own blocks only", () =
     const only = `<agent_identity>\n- Name: Nova\n</agent_identity>`;
     expect(identityNamesFrom(only)).toEqual({ agent: "Nova" });
   });
+
+  const both = (profile: string) =>
+    identityNamesFrom(`<agent_identity>\n${profile}\n</agent_identity>\n<user_profile>\n${profile}\n</user_profile>`);
+
+  it.each([
+    ["the new-install profile", "# About Me\n\n- Name:\n- Location:\n- Occupation:\n"],
+    ["Windows line endings", "# About Me\r\n\r\n- Name: \r\n- Location: McKinney\r\n"],
+    ["words on the line below", "- Name:\nPeter\n"],
+  ])("a blank Name is no name, whatever the next line holds: %s", (_what, profile) => {
+    expect(both(profile)).toEqual({});
+  });
+
+  it.each([
+    "- Name: (not yet named)\n- Emoji:\n- Name: Nova\n",
+    "- Name: (not yet named)\n\n## Retired names\n- Name: Pinch\n",
+    "- Name:\n- Location:\n\n## Family\n- Name: Jenny\n",
+    "- Name:\n- Name: Peter\n",
+    "- Name:\nPeter\nName: Jenny\n",
+  ])("only the first Name line counts for the prompt: no later one fills in for it: %j", (profile) => {
+    expect(both(profile)).toEqual({});
+  });
+
+  it.each(["(not yet named)", "Not yet named", "unknown", "( Unknown )", "N/A", "none", "-", "---", "  "])(
+    "takes %j for no name",
+    (value) => {
+      expect(both(`- Name: ${value}`)).toEqual({});
+    },
+  );
+
+  it.each([
+    ["- name: Peter\n\n## Family\n- Name: Jenny\n", "Peter"],
+    ["- name: Nova\n\n## Retired names\n- Name: Pinch\n", "Nova"],
+    ["Name: Peter  \r\n- Name: Jenny\r\n", "Peter"],
+    ["  -  NAME:Peter\n", "Peter"],
+  ])("the first name typed wins, however its line was typed: %j", (profile, name) => {
+    expect(both(profile)).toEqual({ agent: name, user: name });
+  });
+
+  it("other fields that end in Name are not the name", () => {
+    expect(both("- Full Name: Peter M\n- Nickname: Pete\n- Username: pm\n- **Name:** Peter\n")).toEqual({});
+  });
 });
 
 describe("renderIdentityNames — the block the precondition checks first", () => {

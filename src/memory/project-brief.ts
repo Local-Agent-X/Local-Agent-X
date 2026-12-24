@@ -8,10 +8,10 @@
  *
  * Two things make this NOT a copy of the personality files:
  *  1. Multi-writer. Any agent on the project can update the brief, so two
- *     agents editing concurrently would lose-update each other. A per-project
- *     async mutex serializes read→merge→write so concurrent edits merge
+ *     agents editing concurrently would lose-update each other.
+ *     withProfileWrite serializes read→merge→write so concurrent edits merge
  *     instead of clobber. Single-process (one app instance), so an in-memory
- *     lock keyed by project id is sufficient — no lockfile.
+ *     queue keyed by the brief's path is sufficient — no lockfile.
  *  2. Per-project path: <memDir>/projects/<projectId>/PROJECT.md.
  *
  * Merge reuses dedupeProfileMarkdown: an update appends the agent's change and
@@ -24,6 +24,7 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { safeReadTextFile } from "./utils.js";
 import { writeMemorySafely } from "./write-safely.js";
 import { dedupeProfileMarkdown } from "./personality.js";
+import { withProfileWrite } from "./profile-write-queue.js";
 import { stripHtmlComments } from "../sanitize.js";
 import { createLogger } from "../logger.js";
 import type { MemoryPromotionContext } from "./promotion-gate.js";
@@ -105,19 +106,6 @@ export function briefForContext(projectId: string, brief: string, max: number = 
     `(a re-recorded section replaces the old one).]\n\n${tail}`;
 }
 
-// Per-project serialization. chains.get(id) is the tail of the in-flight
-// update chain for that project; each new update appends to it so reads and
-// writes never interleave across agents. The stored chain swallows errors so
-// one failed update doesn't wedge the project's lock.
-const chains = new Map<string, Promise<unknown>>();
-
-function withProjectLock<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
-  const prev = chains.get(projectId) ?? Promise.resolve();
-  const run = prev.then(fn, fn);
-  chains.set(projectId, run.catch(() => {}));
-  return run;
-}
-
 export interface UpdateBriefOpts {
   memDir?: string;
   promotion?: MemoryPromotionContext;
@@ -129,7 +117,7 @@ export interface UpdateBriefOpts {
 }
 
 /**
- * Merge a change into a project's brief under the per-project lock.
+ * Merge a change into a project's brief, one write at a time per brief.
  *
  * `change` is markdown the agent wants reflected — a `##` section, a corrected
  * field, a new note. It's appended to the current brief and the whole thing is
@@ -148,7 +136,7 @@ export async function updateProjectBrief(
   const addition = (change || "").trim();
   if (!addition) throw new Error("project brief update requires non-empty content");
 
-  return withProjectLock(projectId, async () => {
+  return withProfileWrite(path, async () => {
     const current = existsSync(path) ? (safeReadTextFile(path) || "").trim() : "";
     let combined = current ? `${current}\n\n${addition}` : addition;
     // Ensure a top-level `#` root so `##` sections group + replace under it.
@@ -169,9 +157,4 @@ export async function updateProjectBrief(
     });
     return merged;
   });
-}
-
-/** Test-only: clear the per-project lock map so fixtures don't bleed. */
-export function _resetProjectBriefLocksForTest(): void {
-  chains.clear();
 }

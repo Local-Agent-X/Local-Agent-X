@@ -1,9 +1,7 @@
 import { basename } from "node:path";
 import type Database from "better-sqlite3";
 import { PROFILE_SOURCES, type FactKind, type MemoryConfig, type MemorySearchResult } from "../types.js";
-import {
-  applyTemporalDecay, applyTemporalQueryBoost,
-} from "../search-helpers.js";
+import { applyTemporalDecay } from "../search-helpers.js";
 import { mmrRerank } from "../mmr.js";
 import { parseDateRange, dateInRange } from "../date-parser.js";
 import { slugify } from "../utils.js";
@@ -64,27 +62,7 @@ export function postProcess(
   }
 
   if (options?.query) {
-    const range = parseDateRange(options.query);
-    if (range) {
-      if (range.confidence === "hard") {
-        const filtered = results.filter(r => {
-          const d = r.metadata?.date;
-          if (!d) return true;
-          return dateInRange(d, range);
-        });
-        if (filtered.some(r => r.metadata?.date && dateInRange(r.metadata.date, range))) {
-          results = filtered;
-        }
-      } else {
-        for (const r of results) {
-          if (r.metadata?.date && dateInRange(r.metadata.date, range)) {
-            r.score = Math.min(1, r.score + 0.20);
-          }
-        }
-        results.sort((a, b) => b.score - a.score);
-      }
-    }
-    results = applyTemporalQueryBoost(results, options.query);
+    results = applyQueryDates(results, options.query);
   }
 
   if (config.temporalDecayEnabled) {
@@ -129,6 +107,29 @@ export function postProcess(
   }
 
   return results.filter((r) => r.score >= minScore).slice(0, maxResults);
+}
+
+/** A period the query states outright drops the dated hits outside it, unless no
+ *  hit is inside. A vague one ("recently") lifts the hits inside it, and a day or
+ *  month the query spells out lifts the hits dated in it. */
+function applyQueryDates(results: MemorySearchResult[], query: string): MemorySearchResult[] {
+  const range = parseDateRange(query);
+  if (!range) return results;
+  if (range.confidence === "hard" && results.some((r) => dateInRange(r.metadata?.date, range))) {
+    results = results.filter((r) => !r.metadata?.date || dateInRange(r.metadata.date, range));
+  }
+  if (range.confidence === "soft") liftDated(results, 0.20, (date) => dateInRange(date, range));
+  if (range.named.length > 0) liftDated(results, 0.15, (date) => range.named.some((n) => date.includes(n)));
+  return results;
+}
+
+/** Lift the hits whose date matches, and sort. Each lift sorts for itself: hits it
+ *  brings level at the cap of 1 stay in the order the lift before it gave them. */
+function liftDated(results: MemorySearchResult[], boost: number, matches: (date: string) => boolean): void {
+  for (const r of results) {
+    if (r.metadata?.date && matches(r.metadata.date)) r.score = Math.min(1, r.score + boost);
+  }
+  results.sort((a, b) => b.score - a.score);
 }
 
 export function applyGraphBoost(

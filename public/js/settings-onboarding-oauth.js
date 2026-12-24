@@ -2,7 +2,7 @@
 //
 // The connect-step OAuth providers (OpenAI, Anthropic, xAI): status polling,
 // the "Signed in" confirmation render, the login kickoff, and the
-// paste-the-code exchanges for Anthropic + xAI.
+// paste-the-code exchange for xAI (Anthropic's is in sign-in-paste.js).
 //
 // Extracted from settings-onboarding.js, the wizard shell.
 //
@@ -13,6 +13,7 @@
 // External deps:
 //   apiFetch, apiPost   (shared.js)
 //   checkAuth           (app.js)
+//   wireClaudeCodeBox, askForSignInAddress, agentIsOnAnotherComputer (sign-in-paste.js)
 
 // OAuth providers reachable from the connect step. All three status routes
 // return { authenticated }. `label` is what the signed-in confirmation shows.
@@ -99,11 +100,19 @@ async function onboardOAuth(type) {
             'then paste the code it shows:</div>' +
             '<input type="text" id="ob-anthropic-code" placeholder="paste code from the authorization page" style="width:100%;max-width:380px;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:.85rem;font-family:var(--mono)">' +
             '<div style="display:flex;gap:8px;justify-content:center">' +
-            '  <button class="action-btn" onclick="onboardPasteAnthropicCode()" style="padding:8px 24px" title="Paste the copied code from your clipboard">Paste</button>' +
-            '  <button class="action-btn primary" onclick="onboardSubmitAnthropicCode()" style="padding:8px 24px">Finish sign-in</button>' +
+            '  <button class="action-btn" style="padding:8px 24px" title="Paste the copied code from your clipboard">Paste</button>' +
+            '  <button class="action-btn primary" style="padding:8px 24px">Finish sign-in</button>' +
             '</div>';
-          const inp = document.getElementById('ob-anthropic-code');
-          if (inp) { inp.focus(); inp.addEventListener('keydown', e => { if (e.key === 'Enter') onboardSubmitAnthropicCode(); }); }
+          wireClaudeCodeBox(container, {
+            say: (text, color) => { if (status) { status.style.color = color; status.textContent = text; } },
+            hintColor: '',
+            failText: 'Code exchange failed. Click Sign In with Claude and try again.',
+            onDone: () => {
+              _onboardProvider = 'anthropic';
+              if (typeof checkAuth === 'function') checkAuth();
+              renderOnboardConnected('anthropic');
+            },
+          });
         }
         if (status) { status.style.color = ''; status.textContent = 'Browser opened — approve, then paste the code here.'; }
         return;
@@ -139,36 +148,6 @@ async function onboardOAuth(type) {
     }
   } catch (e) {
     if (status) status.textContent = 'Failed to start sign-in. Try again or set up in Settings later.';
-  }
-}
-
-async function onboardPasteAnthropicCode() {
-  const input = document.getElementById('ob-anthropic-code');
-  const status = document.getElementById('ob-connect-status');
-  try {
-    const text = String((await navigator.clipboard.readText()) || '').trim();
-    if (!text) { if (status) { status.style.color = ''; status.textContent = 'Clipboard is empty — copy the code on the Anthropic page first.'; } return; }
-    if (input) input.value = text;
-    onboardSubmitAnthropicCode();
-  } catch (e) {
-    if (status) { status.style.color = 'var(--err,#c33)'; status.textContent = 'Couldn’t read the clipboard. Paste manually (⌘V) and click Finish sign-in.'; }
-    if (input) input.focus();
-  }
-}
-
-async function onboardSubmitAnthropicCode() {
-  const input = document.getElementById('ob-anthropic-code');
-  const status = document.getElementById('ob-connect-status');
-  const code = (input?.value || '').trim();
-  if (!code) { if (status) { status.style.color = ''; status.textContent = 'Paste the code first.'; } return; }
-  if (status) { status.style.color = ''; status.textContent = 'Exchanging code…'; }
-  try {
-    await apiPost('/api/auth/anthropic/cli-login-submit', { code });
-    _onboardProvider = 'anthropic';
-    if (typeof checkAuth === 'function') checkAuth();
-    renderOnboardConnected('anthropic');
-  } catch (e) {
-    if (status) { status.style.color = 'var(--err,#c33)'; status.textContent = (e && e.message) || 'Code exchange failed. Click Sign In with Claude and try again.'; }
   }
 }
 

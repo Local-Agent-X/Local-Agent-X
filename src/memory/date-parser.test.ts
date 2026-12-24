@@ -57,6 +57,33 @@ describe("parseDateRange", () => {
     expect(range("a while ago")).toMatchObject({ end: day(2026, 2, 16), confidence: "soft", matched: "a while ago" });
   });
 
+  it("names the days and months the query spells out", () => {
+    expect(range("2026-03-15 against 2026-04-01").named).toEqual(["2026-03-15", "2026-04-01"]);
+    expect(range("March 2025 and April 2026").named).toEqual(["2025-03", "2026-04"]);
+    expect(range("what happened in may").named).toEqual(["-05-"]);
+    expect(range("may 2026").named).toEqual(["2026-05"]);
+    expect(range("march last year")).toMatchObject({ start: day(2025, 1, 1), confidence: "hard", named: ["-03-"] });
+    expect(range("last year").named).toEqual([]);
+  });
+
+  it("reads a month alone as that month of any year, with no period of its own", () => {
+    const r = range("the March budget");
+    expect(r).toMatchObject({ confidence: "named", named: ["-03-"] });
+    expect(dateInRange("2001-06-10", r)).toBe(true);
+  });
+
+  it("takes the first four digits after a month as its year, however many follow", () => {
+    expect(range("our march 10000 steps goal")).toMatchObject({ confidence: "named", named: ["1000-03"] });
+    expect(range("march 20260314 notes").named).toEqual(["2026-03"]);
+    expect(range("march 314 notes").named).toEqual(["-03-"]);
+  });
+
+  it("finds no date in a bare 'may' or in a word that contains a month's name", () => {
+    for (const query of ["we may move it", "maybe later", "marching band", "augustine", "decembrist", "mayor"]) {
+      expect(parseDateRange(query, NOW), query).toBeNull();
+    }
+  });
+
   // Where clocks change (the US: 2026-03-08 and 2026-11-01), a day is 23 or 25
   // hours long. Ranges are whole calendar days all the same. In a zone with no
   // clock change these hold trivially.

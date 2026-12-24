@@ -1,5 +1,63 @@
-import { describe, it, expect } from "vitest";
-import { BrokerPresence, MAX_RECONNECT_MS, type BrokerPresenceDeps, type DialerHandle } from "./broker-presence.js";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
+import {
+  BrokerPresence,
+  DEFAULT_RECONNECT_MS,
+  MAX_RECONNECT_MS,
+  startBrokerPresence,
+  type BrokerPresenceDeps,
+  type DialerHandle,
+} from "./broker-presence.js";
+import { createSignalAuthenticator, verifySignature, REFUSED_ANSWER_MESSAGE } from "./signal-auth.js";
+import { signalAuthMessage, type SignalAuth } from "./vendor/index.js";
+import type { AccountState } from "./account/storage.js";
+
+/** What the production dialer opened: broker sockets and phone peers, all stand-ins. */
+const opened = vi.hoisted(() => ({
+  sockets: [] as Array<{
+    sent: string[];
+    closed: boolean;
+    deliver: (frame: unknown) => void;
+  }>,
+  peers: [] as Array<{ remoteAnswers: string[]; closed: boolean }>,
+}));
+
+// The whole module is replaced, so nothing here can open a WebSocket to a broker.
+vi.mock("./ws-socket-adapter.js", () => ({
+  openBrokerSocket: () => {
+    let onMessage: (text: string) => void = () => {};
+    const socket = {
+      sent: [] as string[],
+      closed: false,
+      deliver: (frame: unknown) => onMessage(JSON.stringify(frame)),
+      send: (text: string) => { socket.sent.push(text); },
+      close: () => { socket.closed = true; },
+      onMessage: (handler: (text: string) => void) => { onMessage = handler; },
+      onClose: () => {},
+    };
+    opened.sockets.push(socket);
+    return socket;
+  },
+}));
+
+// The one place the screen session makes a WebRTC peer connection.
+vi.mock("../screen-stream/peer.js", () => ({
+  ScreenPeer: {
+    create: async () => {
+      const peer = {
+        remoteAnswers: [] as string[],
+        closed: false,
+        onStreamReport: () => {},
+        onKeyframeRequest: () => {},
+        createOffer: async () => "DESKTOP_OFFER",
+        applyAnswer: async (sdp: string) => { peer.remoteAnswers.push(sdp); },
+        close: async () => { peer.closed = true; },
+      };
+      opened.peers.push(peer);
+      return peer;
+    },
+  },
+}));
 
 /** A wall-clock jump comfortably past SUSPEND_GAP_MS (60s) — "the machine slept". */
 const SUSPEND_TEST_GAP_MS = 900_000;
@@ -216,5 +274,102 @@ describe("BrokerPresence", () => {
     high.dialers.at(-1)!.fireClosed();
     expect(high.lastDelay()).toBeGreaterThan(3000);
     expect(high.lastDelay()).toBeLessThanOrEqual(3750);
+  });
+});
+
+// The broker relays the phone's answer and is not trusted with it. These run the
+// production dialer startBrokerPresence builds, so the check has to be wired into it.
+describe("startBrokerPresence: who may answer the main connection", () => {
+  interface SigningKey { raw: string; priv: KeyObject }
+  function newKey(): SigningKey {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    return { raw: publicKey.export({ format: "jwk" }).x as string, priv: privateKey };
+  }
+  const signWith = (key: SigningKey, message: string): string =>
+    sign(null, Buffer.from(message, "utf8"), key.priv).toString("base64url");
+
+  const desktop = newKey();
+  const phone = newKey();
+  const devices = { desktopDeviceId: "desk-1", phoneDeviceId: "phone-9" };
+
+  function answerSignedBy(key: SigningKey, answerSdp: string): SignalAuth {
+    return { sig: signWith(key, signalAuthMessage({ kind: "answer", ...devices, offerSdp: "DESKTOP_OFFER", answerSdp })) };
+  }
+
+  let presence: BrokerPresence | null = null;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    opened.sockets.length = 0;
+    opened.peers.length = 0;
+  });
+  afterEach(() => {
+    presence?.stop();
+    presence = null;
+    vi.useRealTimers();
+  });
+
+  /** A desktop pinned to `phone`, in the room with a peer and its offer sent. */
+  async function offeredToPhone() {
+    let state: AccountState = {
+      email: "a@b.co",
+      sessionToken: "tok",
+      deviceId: devices.desktopDeviceId,
+      pairedPhoneId: devices.phoneDeviceId,
+      pinnedPhone: { deviceId: devices.phoneDeviceId, key: phone.raw },
+    };
+    const refused: string[] = [];
+    presence = startBrokerPresence({
+      brokerWsUrl: "wss://broker.invalid",
+      deviceId: devices.desktopDeviceId,
+      pairedPhoneId: devices.phoneDeviceId,
+      getToken: () => state.sessionToken,
+      signalAuth: createSignalAuthenticator({
+        loadState: () => state,
+        updateState: (patch) => (state = { ...state, ...patch }),
+        sign: (message) => signWith(desktop, message),
+        onRefused: (message) => refused.push(message),
+      }),
+    });
+    const socket = opened.sockets[0];
+    socket.deliver({ type: "joined", role: "desktop", peerPresent: true });
+    socket.deliver({ type: "ice-servers", iceServers: [{ urls: "stun:stun.invalid" }], ttlSeconds: 300 });
+    await vi.advanceTimersByTimeAsync(0);
+    const offer = socket.sent.map((text) => JSON.parse(text)).find((frame) => frame.signal?.kind === "offer")?.signal;
+    expect(offer?.sdp).toBe("DESKTOP_OFFER");
+    const answer = async (sdp: string, auth?: SignalAuth) => {
+      socket.deliver({ type: "signal", signal: { kind: "answer", sdp, ...(auth ? { auth } : {}) } });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    return { socket, peer: opened.peers[0], offer, answer, refused };
+  }
+
+  it("signs its offer and connects to an answer the paired phone signed", async () => {
+    const { socket, peer, offer, answer, refused } = await offeredToPhone();
+    const signed = signalAuthMessage({ kind: "offer", ...devices, offerSdp: "DESKTOP_OFFER" });
+    expect(verifySignature(desktop.raw, signed, offer.auth?.sig ?? "")).toBe(true);
+
+    await answer("PHONE_ANSWER", answerSignedBy(phone, "PHONE_ANSWER"));
+    expect(peer.remoteAnswers).toEqual(["PHONE_ANSWER"]);
+    expect(peer.closed).toBe(false);
+    expect(socket.closed).toBe(false);
+    expect(refused).toEqual([]);
+  });
+
+  it.each<[string, SignalAuth | undefined]>([
+    ["with no signature", undefined],
+    ["signed by a key that is not the phone's", answerSignedBy(newKey(), "RELAY_ANSWER")],
+    ["swapped in under the phone's signature for another answer", answerSignedBy(phone, "PHONE_ANSWER")],
+  ])("refuses an answer %s: never applied, connection dropped, owner told, then re-dialed", async (_how, auth) => {
+    const { socket, peer, answer, refused } = await offeredToPhone();
+    await answer("RELAY_ANSWER", auth);
+    expect(peer.remoteAnswers).toEqual([]);
+    expect(peer.closed).toBe(true);
+    expect(socket.closed).toBe(true);
+    expect(refused).toEqual([REFUSED_ANSWER_MESSAGE]);
+
+    expect(opened.sockets).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(DEFAULT_RECONNECT_MS * 1.25); // the longest jitter allows
+    expect(opened.sockets).toHaveLength(2);
   });
 });

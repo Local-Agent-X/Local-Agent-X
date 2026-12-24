@@ -139,6 +139,16 @@ export function toolMessageMedia(message: CarriedToolMessage): ToolResult["_medi
   return message._media;
 }
 
+/** The pictures and videos a turn's tools delivered, each named by the call that made it. */
+export function deliveredMedia(messages: readonly ChatCompletionMessageParam[]): Array<ToolEndMedia & { tool: string }> {
+  const toolOf = new Map<string, string>();
+  return messages.flatMap((m) => {
+    if (m.role === "assistant") for (const tc of m.tool_calls ?? []) if (tc.type === "function") toolOf.set(tc.id, tc.function.name);
+    const media = m.role === "tool" && mediaRefOf(toolMessageMedia(m));
+    return media ? [{ tool: toolOf.get(m.tool_call_id) ?? "", ...media }] : [];
+  });
+}
+
 /** The result's metadata as the message carries it; undefined for a row
  *  written before the carry held it, so a reader falls back to its own rule. */
 export function toolMessageMetadata(message: CarriedToolMessage): Record<string, unknown> | undefined {

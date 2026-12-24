@@ -155,7 +155,8 @@ function loadAppPreview(frame, appId, stillWanted, onLoad) {
   });
 }
 
-/** One app's file list into `tree`, each row calling `pick(name)` (a global function's name). */
+/** One app's file list into `tree`, each row calling `pick(name)` (a global function's name).
+ *  The file's name is agent-written, so the row carries it as data, never in the handler's text. */
 async function loadAppFileTree(tree, appId, pick) {
   try {
     const r = await fetch(`${API}/api/apps/${appId}/files`, {
@@ -170,7 +171,7 @@ async function loadAppFileTree(tree, appId, pick) {
     tree.innerHTML = files.map(f => {
       const ext = f.split('.').pop() || '';
       const icon = { html: '&#128196;', css: '&#127912;', js: '&#9881;', ts: '&#9881;', json: '&#128203;', md: '&#128221;', png: '&#128444;', svg: '&#128444;' }[ext] || '&#128196;';
-      return `<div class="ide-file-item" onclick="${pick}('${esc(f)}')" title="${esc(f)}">
+      return `<div class="ide-file-item" data-file="${esc(f)}" onclick="${pick}(this.dataset.file)" title="${esc(f)}">
         <span class="icon">${icon}</span><span class="name">${esc(f)}</span>
       </div>`;
     }).join('');

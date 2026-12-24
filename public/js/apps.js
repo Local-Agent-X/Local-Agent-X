@@ -106,6 +106,9 @@ async function loadApps() {
 
     if (empty) empty.style.display = 'none';
     grid.style.display = 'grid';
+    // The card carries the app's id, name and address as data, and each handler
+    // reads them back. Never put a value in a handler's text: the parser decodes
+    // esc()'s &#39; to a quote before the handler runs, and the name is agent-written.
     grid.innerHTML = apps.map(a => {
       const statusClass = a.status !== 'active' ? ` app-card-${esc(a.status)}` : '';
       const statusBadge = a.status !== 'active'
@@ -114,7 +117,7 @@ async function loadApps() {
       const visibilityIcon = a.visibility === 'private' ? '&#128274;' : a.visibility === 'public' ? '&#127760;' : '&#128101;';
 
       return `
-      <div class="app-card${statusClass}" data-search="${esc(((a.name || '') + ' ' + (a.description || '')).toLowerCase())}" onclick="openApp('${esc(a.url || '/apps/' + a.id)}')">
+      <div class="app-card${statusClass}" data-search="${esc(((a.name || '') + ' ' + (a.description || '')).toLowerCase())}" data-app-id="${esc(a.id)}" data-app-name="${esc(a.name)}" data-app-url="${esc(a.url || '/apps/' + a.id)}" onclick="openApp(this.dataset.appUrl)">
         <div class="app-card-header">
           <span class="app-card-name" data-id="${esc(a.id)}" onclick="event.stopPropagation(); renameApp(this)" title="Click to rename">${esc(a.name)}</span>
           <div style="display:flex;gap:6px;align-items:center">
@@ -128,18 +131,18 @@ async function loadApps() {
           <span title="${esc(a.visibility || 'team')}">${visibilityIcon} ${timeAgo(a.updatedAt)}</span>
         </div>
         <div class="app-card-actions" onclick="event.stopPropagation()">
-          <button class="app-action-btn" onclick="openApp('${esc(a.url || '/apps/' + a.id)}')" title="Open in new tab">Open</button>
-          <button class="app-action-btn edit" onclick="openAppCodeSession('${esc(a.id)}','${esc(a.name)}')" title="Edit in a code session">Edit</button>
-          <button class="app-action-btn" onclick="exportApp('${esc(a.id)}','${esc(a.name)}')" title="Export as standalone HTML">Export</button>
+          <button class="app-action-btn" onclick="const d=this.closest('.app-card').dataset;openApp(d.appUrl)" title="Open in new tab">Open</button>
+          <button class="app-action-btn edit" onclick="const d=this.closest('.app-card').dataset;openAppCodeSession(d.appId,d.appName)" title="Edit in a code session">Edit</button>
+          <button class="app-action-btn" onclick="const d=this.closest('.app-card').dataset;exportApp(d.appId,d.appName)" title="Export as standalone HTML">Export</button>
           ${a.status === 'active'
-            ? `<button class="app-action-btn" onclick="suspendApp('${esc(a.id)}','${esc(a.name)}')" title="Suspend app">Suspend</button>`
+            ? `<button class="app-action-btn" onclick="const d=this.closest('.app-card').dataset;suspendApp(d.appId,d.appName)" title="Suspend app">Suspend</button>`
             : a.status === 'suspended'
-              ? `<button class="app-action-btn" onclick="activateApp('${esc(a.id)}')" title="Reactivate app">Activate</button>`
+              ? `<button class="app-action-btn" onclick="const d=this.closest('.app-card').dataset;activateApp(d.appId)" title="Reactivate app">Activate</button>`
               : ''}
           ${a.hasBackend
-            ? `<button class="app-action-btn" onclick="restartBackend('${esc(a.id)}','${esc(a.name)}',this)" title="Restart this app's backend dev server (after backend code changes)">Restart backend</button>`
+            ? `<button class="app-action-btn" onclick="const d=this.closest('.app-card').dataset;restartBackend(d.appId,d.appName,this)" title="Restart this app's backend dev server (after backend code changes)">Restart backend</button>`
             : ''}
-          <button class="app-action-btn danger" onclick="deleteApp('${esc(a.id)}','${esc(a.name)}')" title="Delete">Delete</button>
+          <button class="app-action-btn danger" onclick="const d=this.closest('.app-card').dataset;deleteApp(d.appId,d.appName)" title="Delete">Delete</button>
         </div>
       </div>`;
     }).join('');
@@ -176,11 +179,11 @@ async function loadCustomPages() {
 
     section.style.display = '';
     list.innerHTML = pages.map(p => `
-      <div class="app-card small" data-search="${esc(((p.title || '') + ' ' + (p.name || '')).toLowerCase())}" onclick="window.open('/${p.name}.html','_blank')">
+      <div class="app-card small" data-search="${esc(((p.title || '') + ' ' + (p.name || '')).toLowerCase())}" data-page="${esc(p.name)}" onclick="window.open('/'+this.dataset.page+'.html','_blank')">
         <div class="app-card-name">${esc(p.title || p.name)}</div>
         <div class="app-card-footer">
-          <span>/${p.name}.html</span>
-          <button class="app-action-btn danger" onclick="event.stopPropagation();deleteCustomPage('${p.name}')" title="Delete">X</button>
+          <span>/${esc(p.name)}.html</span>
+          <button class="app-action-btn danger" onclick="event.stopPropagation();deleteCustomPage(this.closest('.app-card').dataset.page)" title="Delete">X</button>
         </div>
       </div>
     `).join('');

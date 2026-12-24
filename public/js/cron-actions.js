@@ -76,25 +76,30 @@ async function addCronJob() {
     alert('Name and instructions are both required.');
     return;
   }
-  // Resolve the schedule from the picker — this is where a "Type it" phrase
-  // gets translated to a real cron (server-side, LLM-on-save) and validated.
-  const sched = await SchedulePicker.resolve(document.getElementById('new-cron-sched-picker'));
-  if (!sched.ok) { alert(sched.error || 'Please set a valid schedule.'); return; }
-  const provider = document.getElementById('new-cron-provider')?.value || '';
-  const model = (provider && document.getElementById('new-cron-model')?.value) || '';
-  const profile = document.getElementById('new-cron-profile')?.value || '';
-  const imageEngine = missionImageEngine('new-cron-image-engine');
-  const body = { name, schedule: sched.schedule, prompt };
-  if (provider) body.provider = provider;
-  if (model) body.model = model;
-  if (profile) body.profile = profile;
-  if (sched.tz) body.tz = sched.tz;
-  if (imageEngine) body.imageEngine = imageEngine;
-  if (document.getElementById('new-cron-signed-in-browser')?.checked) body.useSignedInBrowser = true;
-  const secretPlan = cronSecretPlanOf('new-cron-keys');
-  if (secretPlan.length) body.secretPlan = secretPlan;
+  // Off while the request runs: resolving a typed schedule can take seconds, and
+  // a second click would send the mission twice.
+  const createBtn = document.querySelector('#mission-modal-overlay .action-btn.primary');
+  if (createBtn) createBtn.disabled = true;
   try {
+    // Resolve the schedule from the picker — this is where a "Type it" phrase
+    // gets translated to a real cron (server-side, LLM-on-save) and validated.
+    const sched = await SchedulePicker.resolve(document.getElementById('new-cron-sched-picker'));
+    if (!sched.ok) { alert(sched.error || 'Please set a valid schedule.'); return; }
+    const provider = document.getElementById('new-cron-provider')?.value || '';
+    const model = (provider && document.getElementById('new-cron-model')?.value) || '';
+    const profile = document.getElementById('new-cron-profile')?.value || '';
+    const imageEngine = missionImageEngine('new-cron-image-engine');
+    const body = { name, schedule: sched.schedule, prompt };
+    if (provider) body.provider = provider;
+    if (model) body.model = model;
+    if (profile) body.profile = profile;
+    if (sched.tz) body.tz = sched.tz;
+    if (imageEngine) body.imageEngine = imageEngine;
+    if (document.getElementById('new-cron-signed-in-browser')?.checked) body.useSignedInBrowser = true;
+    const secretPlan = cronSecretPlanOf('new-cron-keys');
+    if (secretPlan.length) body.secretPlan = secretPlan;
     const data = await apiPost('/api/cron', body);
+    if (data.error) throw new Error(data.error);
     if (data.ok && data.job) {
       cronJobs.push(data.job);
       document.getElementById('new-cron-name').value = '';
@@ -105,16 +110,22 @@ async function addCronJob() {
     }
   } catch (e) {
     alert('Failed to create mission: ' + e.message);
+  } finally {
+    if (createBtn) createBtn.disabled = false;
   }
 }
 
+// A missions frame, or the user, can close the open mission or open another
+// while a request is out: each action holds its mission's id from the start.
 async function toggleCronJob() {
   if (!selectedJob) return;
+  const id = selectedJob.id;
   try {
-    const data = await apiPost('/api/cron/' + selectedJob.id + '/toggle', {});
+    const data = await apiPost('/api/cron/' + id + '/toggle', {});
+    if (data.error) throw new Error(data.error);
     if (data.ok && data.job) {
-      const id = selectedJob.id;
       await loadCronJobs();
+      if (selectedJob?.id !== id) return;
       selectedJob = cronJobs.find(j => j.id === id) || null;
       renderCronList();
       renderCronDetail();
@@ -124,10 +135,13 @@ async function toggleCronJob() {
 
 async function deleteCronJob() {
   if (!selectedJob || !confirm(`Delete "${selectedJob.name}"?`)) return;
+  const id = selectedJob.id;
   try {
-    await fetch(API + '/api/cron/' + selectedJob.id, { method: 'DELETE', headers: { Authorization: 'Bearer ' + AUTH_TOKEN } });
-    cronJobs = cronJobs.filter(j => j.id !== selectedJob.id);
-    backToMissionsList();
+    const res = await fetch(API + '/api/cron/' + id, { method: 'DELETE', headers: { Authorization: 'Bearer ' + AUTH_TOKEN } });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    cronJobs = cronJobs.filter(j => j.id !== id);
+    if (!selectedJob || selectedJob.id === id) backToMissionsList();
     renderCronList();
   } catch (e) { alert('Failed: ' + e.message); }
 }
@@ -174,12 +188,17 @@ function cancelCronEdit() {
 
 async function saveCronJobEdits() {
   if (!selectedJob) return;
+  const id = selectedJob.id;
   const name = document.getElementById('cron-edit-name').value.trim();
   const prompt = document.getElementById('cron-edit-prompt').value.trim();
   if (!name || !prompt) {
     alert('Name and instructions are both required.');
     return;
   }
+  // Read before the wait below: the form can be showing another mission after it.
+  const imageEngine = missionImageEngine('cron-edit-image-engine');
+  const useSignedInBrowser = document.getElementById('cron-edit-signed-in-browser')?.checked === true;
+  const secretPlan = cronSecretPlanOf('cron-edit-keys');
   const sched = await SchedulePicker.resolve(document.getElementById('cron-edit-sched-picker'));
   if (!sched.ok) { alert(sched.error || 'Please set a valid schedule.'); return; }
   // Always send tz (even "") so editing a job can CLEAR a timezone back to
@@ -188,22 +207,20 @@ async function saveCronJobEdits() {
   // and useSignedInBrowser:false takes the mission off the user's logins; an
   // empty secretPlan takes every key off it.
   try {
-    const res = await fetch(API + '/api/cron/' + selectedJob.id, {
+    const res = await fetch(API + '/api/cron/' + id, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + AUTH_TOKEN },
       body: JSON.stringify({
         name, schedule: sched.schedule, prompt, tz: sched.tz || '',
-        imageEngine: missionImageEngine('cron-edit-image-engine'),
-        useSignedInBrowser: document.getElementById('cron-edit-signed-in-browser')?.checked === true,
-        secretPlan: cronSecretPlanOf('cron-edit-keys'),
+        imageEngine, useSignedInBrowser, secretPlan,
       }),
     });
     const data = await res.json();
     if (data.error) throw new Error(data.error);
     if (data.job) {
-      const id = selectedJob.id;
       await loadCronJobs();
-      selectedJob = cronJobs.find(j => j.id === id) || null;
+      if (selectedJob && selectedJob.id !== id) return;
+      if (selectedJob) selectedJob = cronJobs.find(j => j.id === id) || null;
       cancelCronEdit();
       renderCronList();
       renderCronDetail();
@@ -213,8 +230,11 @@ async function saveCronJobEdits() {
 
 async function runCronJobNow() {
   if (!selectedJob) return;
+  const id = selectedJob.id;
   try {
-    await apiPost('/api/cron/' + selectedJob.id + '/run', {});
+    const data = await apiPost('/api/cron/' + id + '/run', {});
+    if (data.error) throw new Error(data.error);
+    if (selectedJob?.id !== id) return;
     selectedJob.lastRun = new Date().toISOString();
     renderCronDetail();
     startCronStatusPolling();
@@ -225,6 +245,7 @@ async function refreshSelectedCronJob() {
   if (!selectedJob) return;
   const id = selectedJob.id;
   await loadCronJobs();
+  if (selectedJob?.id !== id) return;
   selectedJob = cronJobs.find(j => j.id === id) || null;
   if (!selectedJob) { backToMissionsList(); return; }
   renderCronDetail();
@@ -233,14 +254,16 @@ async function refreshSelectedCronJob() {
 async function toggleCronById(id) {
   try {
     const data = await apiPost('/api/cron/' + id + '/toggle', {});
+    if (data.error) throw new Error(data.error);
     if (data && data.ok) { await loadCronJobs(); if (selectedJob && selectedJob.id === id) refreshSelectedCronJob(); }
   } catch (e) { alert('Failed: ' + e.message); }
 }
 
 async function runCronById(id) {
   try {
-    await apiPost('/api/cron/' + id + '/run', {});
+    const data = await apiPost('/api/cron/' + id + '/run', {});
     setTimeout(() => loadCronJobs(), 800);
+    if (data.error) throw new Error(data.error);
     if (selectedJob && selectedJob.id === id) startCronStatusPolling();
   } catch (e) { alert('Failed: ' + e.message); }
 }
@@ -270,6 +293,7 @@ async function cancelCronRunById(id) {
       await loadCronJobs();
       if (selectedJob && selectedJob.id === id) refreshSelectedCronJob();
       renderCronList();
+      if (data.error) throw new Error(data.error);
     }
   } catch (e) {
     cronStopping.delete(id);
@@ -286,8 +310,9 @@ async function clearCronError() {
 
 async function clearCronErrorById(id) {
   try {
-    await apiPost('/api/cron/' + id + '/clear-error', {});
+    const data = await apiPost('/api/cron/' + id + '/clear-error', {});
     await loadCronJobs();
     if (selectedJob && selectedJob.id === id) refreshSelectedCronJob();
+    if (data.error) throw new Error(data.error);
   } catch (e) { alert('Failed: ' + e.message); }
 }

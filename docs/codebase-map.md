@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2653 non-test source files · 33 oversized · 330 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2653 non-test source files · 32 oversized · 331 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -27,7 +27,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/canonical-loop/` | 113 | 344 | XL | 1 |
 | `src/workspace/` | 112 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
-| `src/providers/` | 100 | 32 | L | 1 |
+| `src/providers/` | 100 | 32 | L |  |
 | `src/memory/` | 80 | 170 | XL | 1 |
 | `src/data-lineage/` | 72 | 13 | L |  |
 | `src/agency/` | 68 | 61 | XL |  |
@@ -281,7 +281,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/config.ts#loadConfig`
 - `src/mcp-client/manifest.ts#assessMcpManifest`
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
-- `src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream`
 - `src/routes/apps.ts#handleAppRoutes`
 - `src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes`
 - `src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes`
@@ -482,6 +481,7 @@ job. Comments are free: never cut them to fit.
 - `src/plugin-system/tool-schema.ts#validateSchemaNode` — 80+ own code lines (cap 100)
 - `src/providers/adapters/ollama-native.ts#OllamaNativeAdapter.stream` — 80+ own code lines (cap 100)
 - `src/providers/adapters/openai-http.ts#call:callback` — 80+ own code lines (cap 100)
+- `src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream` — 80+ own code lines (cap 100)
 - `src/routes/agents/projects.ts#handleProjectRoutes` — 80+ own code lines (cap 100)
 - `src/routes/bridges/integrations.ts#handleIntegrationsRoutes` — 80+ own code lines (cap 100)
 - `src/routes/bridges/secrets.ts#handleSecretsRoutes` — 80+ own code lines (cap 100)

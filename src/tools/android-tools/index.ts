@@ -24,7 +24,7 @@ import { deviceHoldGate, sdkReadinessGate } from "./gates.js";
 import { handleListDevices, handleStartEmulator, handleStopEmulator } from "./devices.js";
 import { handleTap, handleSwipe, handleTypeText, handleKeyEvent } from "./interact.js";
 import { handleInstallApk, handleLaunchApp, handleListApps, handlePortForward, handleOpenUrl } from "./apps.js";
-import { handleScreenshot } from "./capture.js";
+import { handleAndroidScreenshot } from "./capture.js";
 import { err } from "../result-helpers.js";
 
 export function createAndroidTools(): ToolDefinition[] {
@@ -45,7 +45,7 @@ export function createAndroidTools(): ToolDefinition[] {
           case "list_devices": return await handleListDevices();
           case "start_emulator": return await handleStartEmulator(args);
           case "stop_emulator": return await handleStopEmulator(args);
-          case "screenshot": return await handleScreenshot(args);
+          case "screenshot": return await handleAndroidScreenshot(args);
           case "tap": return await handleTap(args);
           case "swipe": return await handleSwipe(args);
           case "type_text": return await handleTypeText(args);

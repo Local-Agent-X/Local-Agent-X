@@ -27,7 +27,7 @@ async function encodeInlineJpeg(buffer: Buffer): Promise<{ b64: string } | { err
   }
 }
 
-export async function handleScreenshot(args: Record<string, unknown>): Promise<ToolResult> {
+export async function handleAndroidScreenshot(args: Record<string, unknown>): Promise<ToolResult> {
   const serial = await resolveSerial(args.device ? String(args.device) : undefined);
   // What the agent is looking at, the user can watch (android/frame-stream.ts).
   watchDevice(serial);

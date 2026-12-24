@@ -24,6 +24,7 @@
 
 import { z } from "zod";
 import { classifySchema, type ClassifySchemaOptions } from "./schema-output.js";
+import type { RegressionAuditProviderOverride } from "../providers/resolve-regression-audit-provider.js";
 
 const SYSTEM_PROMPT = `You are auditing a coding agent's finished, "done" change for regressions its own tests and build did not catch. You receive the CHANGES (a unified diff, or final file contents) and, when available, OTHER FILES in the codebase that use something the diff changed but were NOT part of the diff, each with the lines that use it. The agent's conversation and reasoning are deliberately hidden from you.
 
@@ -51,12 +52,6 @@ function tidyFindings(findings: string[]): string[] {
     .map((item) => item.trim())
     .filter((item) => item.length > 0)
     .slice(0, MAX_FINDINGS);
-}
-
-export interface RegressionAuditProviderOverride {
-  provider: string;
-  apiKey: string;
-  model: string;
 }
 
 /**

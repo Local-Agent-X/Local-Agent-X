@@ -10,7 +10,6 @@ err src x2
 GENESIS_PREV_HASH src x2
 ok src x2
 prompt src x2
-RegressionAuditProviderOverride src x2
 RestoreResult src x3
 ReviewVerdict src x2
 running src x2

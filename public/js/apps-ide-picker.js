@@ -205,11 +205,17 @@ function _ideOnPreviewLoad() { pickerOnPreviewLoad('ide'); }
 const PICK_TEXT_INVISIBLE = /\p{Cf}/gu;
 const PICK_SELECTOR_INVISIBLE = /(?!(?<=[^\s\p{Cc}\p{Cf}`])[\u200C\u200D][^\s\p{Cc}\p{Cf}`])\p{Cf}/gu;
 
+// Half of a surrogate pair without its other half (`u` reads a whole pair as one
+// character, which this does not match).
+const PICK_UNPAIRED_SURROGATE = /\p{Cs}/gu;
+
 /** A value from the page as one line that cannot close the backticks around it
  *  or reorder what is shown: `invisible` format characters (bidi overrides,
- *  zero-width) go; whitespace, control characters and backticks become a space. */
+ *  zero-width) go; whitespace, control characters and backticks become a space.
+ *  Unpaired surrogates go first: taking out what stands between two of them
+ *  would join them into a character nothing here has looked at. */
 function _plainPickValue(value, invisible) {
-  return value.replace(invisible, '').replace(/[\s\p{Cc}`]+/gu, ' ').trim();
+  return value.replace(PICK_UNPAIRED_SURROGATE, '').replace(invisible, '').replace(/[\s\p{Cc}`]+/gu, ' ').trim();
 }
 
 /** What a pick puts ahead of the user's own words; '' for one that names no usable element. */
@@ -217,7 +223,9 @@ function _pickPrefix(d) {
   if (typeof d.selector !== 'string' || d.selector.length > PICK_SELECTOR_MAX) return '';
   const selector = _plainPickValue(d.selector, PICK_SELECTOR_INVISIBLE);
   if (!selector) return '';
-  const words = typeof d.text === 'string' ? _plainPickValue(d.text, PICK_TEXT_INVISIBLE).replace(/"/g, "'").slice(0, PICK_TEXT_MAX) : '';
+  // The cut can fall inside a pair, so the half it leaves goes too.
+  const words = typeof d.text === 'string'
+    ? _plainPickValue(d.text, PICK_TEXT_INVISIBLE).replace(/"/g, "'").slice(0, PICK_TEXT_MAX).replace(PICK_UNPAIRED_SURROGATE, '') : '';
   const text = words ? ` ("${words}")` : '';
   const dims = typeof d.dims === 'string' && /^\d{1,6}x\d{1,6}px$/.test(d.dims) ? ` (${d.dims})` : '';
   return 'Edit this element on the page: `' + selector + '`' + text + dims + '. ';

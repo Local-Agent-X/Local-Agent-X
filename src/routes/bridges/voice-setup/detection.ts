@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { IS_WIN, PYTHON_EXE, REPO_ROOT, type VoiceTier } from "./tiers.js";
+import { IS_WIN } from "../../../voice/paths.js";
+import { PYTHON_EXE, REPO_ROOT, type VoiceTier } from "./tiers.js";
 import { running } from "./state.js";
 
 /**

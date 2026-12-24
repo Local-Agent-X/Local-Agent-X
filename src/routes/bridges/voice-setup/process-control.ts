@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { createLogger } from "../../../logger.js";
 import { getLaxDir } from "../../../lax-data-dir.js";
-import { IS_WIN, TIERS, startupBudgetMs, tierById, type VoiceTier } from "./tiers.js";
+import { IS_WIN } from "../../../voice/paths.js";
+import { TIERS, startupBudgetMs, tierById, type VoiceTier } from "./tiers.js";
 import { probeHealth } from "./detection.js";
 import { running } from "./state.js";
 

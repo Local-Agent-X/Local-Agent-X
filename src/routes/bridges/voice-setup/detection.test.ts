@@ -3,7 +3,8 @@ import { join, dirname } from "node:path";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isInstalled, sitePackagesDir } from "./detection.js";
-import { IS_WIN, PYTHON_EXE, type VoiceTier } from "./tiers.js";
+import { IS_WIN } from "../../../voice/paths.js";
+import { PYTHON_EXE, type VoiceTier } from "./tiers.js";
 
 // Regression lock for the "Installed, not running" lie.
 //

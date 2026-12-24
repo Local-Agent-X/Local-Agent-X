@@ -52,9 +52,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/app-runtime/` | 27 | 14 | L |  |
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
+| `src/voice/` | 26 | 86 | XL |  |
 | `src/cron/` | 24 | 16 | L |  |
 | `src/integrations/` | 23 | 33 | L |  |
-| `src/voice/` | 23 | 86 | XL |  |
 | `src/persistence/` | 22 | 3 | M |  |
 | `src/self-edit/` | 20 | 21 | L | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |

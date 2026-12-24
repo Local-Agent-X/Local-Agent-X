@@ -73,6 +73,18 @@ function ideRestartBackend() {
   restartBackend(_ideAppId, _ideAppId, document.getElementById('ide-restart-backend-btn'));
 }
 
+// Take whatever app the preview frame shows out of it: the page stops running,
+// and the frame's src no longer names that app's origin, so a message it still
+// sends fails the origin check (_previewOriginOf, apps-ide-picker.js). A frame
+// ignores its src while it has a srcdoc, so the Quick build placeholder goes
+// too; it goes second, so that removing it does not load the old src.
+function ideUnloadPreview() {
+  const frame = document.getElementById('ide-preview-frame');
+  if (!frame) return;
+  frame.src = 'about:blank';
+  frame.removeAttribute('srcdoc');
+}
+
 function enterIdeView(appId, appName, appUrl, buildPrompt) {
   // Select was turned on for the app shown until now, not for this one.
   pickerOff('ide');
@@ -118,9 +130,9 @@ function enterIdeView(appId, appName, appUrl, buildPrompt) {
   // Set status bar
   ideSetStatus('ready', 'Ready');
 
+  ideUnloadPreview();
   const frame = document.getElementById('ide-preview-frame');
   if (appUrl && frame) {
-    try { frame.src = 'about:blank'; } catch {}
     ideLoadPreview(frame);
   } else if (frame) {
     frame.srcdoc = '<div style="display:flex;align-items:center;justify-content:center;height:100%;font-family:system-ui;color:#999;background:#1a1a2e"><div style="text-align:center"><div style="font-size:2rem;margin-bottom:12px;opacity:.5">&#9881;</div><div>Waiting for build...</div></div></div>';
@@ -151,6 +163,7 @@ function enterIdeView(appId, appName, appUrl, buildPrompt) {
 
 function exitIdeView() {
   pickerOff('ide');
+  ideUnloadPreview();
   if (_ideWsHandler && typeof chatWs !== 'undefined' && chatWs) {
     chatWs.removeEventListener('message', _ideWsHandler);
   }

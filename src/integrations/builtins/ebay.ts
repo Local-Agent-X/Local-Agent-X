@@ -42,7 +42,9 @@ export const ebayIntegration: IntegrationDeclaration = {
     { name: "Get My Items", method: "GET", path: "/sell/inventory/v1/inventory_item", description: "List your inventory items", authScope: "user", params: { limit: { type: "number", description: "Max results" }, offset: { type: "number", description: "Pagination offset" } } },
     { name: "Update Item", method: "PUT", path: "/sell/inventory/v1/inventory_item/{sku}", description: "Create or replace an inventory item by SKU (quantity, condition, product details)", authScope: "user", scopeOption: "inventory-manage" },
   ],
-  headers: { "X-EBAY-C-MARKETPLACE-ID": "EBAY_US" },
+  // Inventory writes require Content-Language, and Inventory calls refuse the
+  // `accept-language: *` that fetch sends when a request names none.
+  headers: { "X-EBAY-C-MARKETPLACE-ID": "EBAY_US", "Content-Language": "en-US", "Accept-Language": "en-US" },
   auth: {
     type: "oauth",
     authorizeUrl: "https://auth.ebay.com/oauth2/authorize",

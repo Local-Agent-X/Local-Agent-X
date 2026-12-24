@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2647 non-test source files · 45 oversized · 320 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2649 non-test source files · 44 oversized · 321 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -56,8 +56,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/integrations/` | 23 | 33 | L |  |
 | `src/voice/` | 23 | 86 | XL | 1 |
 | `src/persistence/` | 22 | 3 | M |  |
+| `src/self-edit/` | 20 | 21 | L | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
-| `src/self-edit/` | 19 | 21 | L | 1 |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 32 | XL | 1 |
 | `src/routes/` | 17 | 140 | XL | 12 |
@@ -80,7 +80,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/conversation/` | 9 | 5 | M |  |
 | `src/publish-review/` | 9 | 10 | M |  |
 | `src/screen-stream/` | 9 | 14 | L |  |
-| `src/autopilot/` | 8 | 14 | L | 1 |
+| `src/autopilot/` | 8 | 16 | L |  |
 | `src/telegram-bridge/` | 8 | 6 | M |  |
 | `src/holdout/` | 7 | 3 | S |  |
 | `src/rooms/` | 7 | 4 | M |  |
@@ -274,7 +274,6 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 Over a code-size cap, held at their recorded size in `.code-size-ratchet` (they may only shrink).
 Burn-down targets: find the job that grew and move it to a module named after it.
 
-- `src/autopilot/loop.ts#runAutopilotLoop`
 - `src/benchmark-longmemeval.ts#main`
 - `src/broker-transport/vendor/personal-agents.ts`
 - `src/browser/in-app-resolve-scripts.ts#resolutionScript`
@@ -468,6 +467,7 @@ job. Comments are free: never cut them to fit.
 - `src/anthropic-client/stream-api.ts#streamViaAPI` — 80+ own code lines (cap 100)
 - `src/auto-build/loop/run-chunk-once.ts#runChunkOnce` — 80+ own code lines (cap 100)
 - `src/auto-build/workflow-resolver.ts#candidateFromEvidence` — 80+ own code lines (cap 100)
+- `src/autopilot/loop.ts#runShiftRound` — 80+ own code lines (cap 100)
 - `src/canonical-loop/adapters/canonical-to-transport.ts#canonicalToTransport` — 80+ own code lines (cap 100)
 - `src/canonical-loop/agent-runner/runtime-surface.ts#rehydrateAgentRuntimeSurface` — 80+ own code lines (cap 100)
 - `src/canonical-loop/chat-runner/seed-messages.ts#seedOpMessages` — 80+ own code lines (cap 100)

@@ -397,9 +397,9 @@ function loadIdeShell(previewSrc = `${DEMO}/apps/demo/index.html`) {
 		addEventListener: (type: string, fn: (e: unknown) => void) => { if (type === "message") handlers.push(fn); },
 	};
 	const api = new Function(
-		"document", "window", "isLaxAppOrigin", "chatWs", "_ideSessionId",
+		"document", "window", "isLaxAppOrigin", "chatWs", "_ideAppId", "_ideSessionId",
 		`${read("js/apps-ide-picker.js")}\n${read("js/apps-ide-errors.js")}\nreturn { ideTogglePicker, togglePicker, ideMessageFromPreview, ideDrainErrorsForAgent };`,
-	)(doc, win, (origin: string) => Object.values(APP_ORIGINS).includes(origin), undefined, undefined) as {
+	)(doc, win, (origin: string) => Object.values(APP_ORIGINS).includes(origin), undefined, "demo", "ide-demo") as {
 		ideTogglePicker: () => void;
 		togglePicker: (surface: string, on?: boolean) => void;
 		ideMessageFromPreview: (e: unknown) => boolean;

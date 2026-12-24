@@ -85,6 +85,12 @@ function ideUnloadPreview() {
   frame.removeAttribute('srcdoc');
 }
 
+// The preview of an app that has no page yet. ideRefreshPreview shows the app
+// in its place once there is one.
+function ideShowBuildPlaceholder(frame) {
+  frame.srcdoc = '<div style="display:flex;align-items:center;justify-content:center;height:100%;font-family:system-ui;color:#999;background:#1a1a2e"><div style="text-align:center"><div style="font-size:2rem;margin-bottom:12px;opacity:.5">&#9881;</div><div>Waiting for build...</div></div></div>';
+}
+
 function enterIdeView(appId, appName, appUrl, buildPrompt) {
   // Select was turned on for the app shown until now, not for this one.
   pickerOff('ide');
@@ -135,7 +141,9 @@ function enterIdeView(appId, appName, appUrl, buildPrompt) {
   if (appUrl && frame) {
     ideLoadPreview(frame);
   } else if (frame) {
-    frame.srcdoc = '<div style="display:flex;align-items:center;justify-content:center;height:100%;font-family:system-ui;color:#999;background:#1a1a2e"><div style="text-align:center"><div style="font-size:2rem;margin-bottom:12px;opacity:.5">&#9881;</div><div>Waiting for build...</div></div></div>';
+    ideShowBuildPlaceholder(frame);
+    // A session restored after a page reload can name an app built since it was saved.
+    if (!buildPrompt) ideRefreshPreview();
   }
 
   // Load file tree

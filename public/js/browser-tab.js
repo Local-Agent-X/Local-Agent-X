@@ -287,6 +287,23 @@
 		if (reload) { reload.textContent = stoppable ? '✕' : '↻'; reload.title = stoppable ? 'Stop' : (state.loading ? 'Loading…' : 'Reload'); }
 	}
 
+	// This machine: the only hosts that default to http://.
+	var THIS_MACHINE = /^(?:localhost|.+\.localhost|\[::1\]|127(?:\.\d+){3})$/;
+	// Schemes whose own text can be all digits ("tel:911"), so never a host.
+	var DIGIT_SCHEME = /^(?:tel|sms|mailto):/i;
+
+	// Address-bar text → URL. "name:digits" is a host and port, not a scheme;
+	// anything else with a scheme (https:, about:, …) passes through untouched.
+	// The parsed URL names the host, so "localhost:3000@evil.com" is not local.
+	function addressToUrl(text) {
+		var hostPort = !DIGIT_SCHEME.test(text) && /^[^\s:/?#@\\]+:\d+(?:[/?#\\]|$)/.test(text);
+		var asHttp = null;
+		try { asHttp = new URL('http://' + text); } catch (_) { /* no host in it: null says so below */ }
+		if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(text) && !(hostPort && asHttp)) return text;
+		var local = asHttp && !asHttp.username && THIS_MACHINE.test(asHttp.hostname);
+		return (local ? 'http://' : 'https://') + text;
+	}
+
 	// typed: the user submitted the address bar. Only that may earn "Proceed"
 	// past a bad certificate (desktop/src/browser-cert-proceed.ts); a library
 	// entry or a Retry may name an address the agent chose.
@@ -296,9 +313,7 @@
 		if (!input) return;
 		var url = (input.value || '').trim();
 		if (!url) return;
-		// Bare hostnames get https:// — anything with an explicit scheme
-		// (https:, http:, about:, …) passes through untouched.
-		if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url)) url = 'https://' + url;
+		url = addressToUrl(url);
 		input.value = url;
 		if (typed === true && bridge.navigateTyped) bridge.navigateTyped(url);
 		else bridge.navigate(url);

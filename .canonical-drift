@@ -16,7 +16,6 @@ listDevices src x2
 loadStore src x2
 logger src x2
 ok src x2
-PlanStep src x2
 prompt src x2
 READ_ONLY_ACTIONS src x2
 readEvents src x2

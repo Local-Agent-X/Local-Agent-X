@@ -12,6 +12,11 @@ const h = vi.hoisted(() => {
     mailbox: {} as Record<string, number[]>,
     created: [] as string[],
     moves: [] as Array<{ source: string; uids: number[]; destination: string }>,
+    /** How the server answers a move, in the shapes imapflow returns: "all" and
+     *  a number (only the first N) list what moved in `uidMap`, "refused" is
+     *  `false`, "no-detail" has no `uidMap`, "throws" is a socket already gone
+     *  before the command (one lost during it comes back as `false`). */
+    moveAnswer: "all" as "all" | "refused" | "no-detail" | "throws" | number,
   };
   class FakeImapFlow {
     mailbox: { exists: number; uidValidity: bigint } | undefined;
@@ -38,9 +43,14 @@ const h = vi.hoisted(() => {
     }
     async messageMove(uids: number[], destination: string): Promise<unknown> {
       state.moves.push({ source: this.selected, uids, destination });
-      state.mailbox[this.selected] = (state.mailbox[this.selected] ?? []).filter((u) => !uids.includes(u));
-      (state.mailbox[destination] ??= []).push(...uids);
-      return { uidMap: new Map(uids.map((u, i) => [u, 500 + i])) };
+      const answer = state.moveAnswer;
+      if (answer === "throws") throw new Error("Connection not available");
+      if (answer === "refused") return false;
+      const moving = typeof answer === "number" ? uids.slice(0, answer) : uids;
+      state.mailbox[this.selected] = (state.mailbox[this.selected] ?? []).filter((u) => !moving.includes(u));
+      (state.mailbox[destination] ??= []).push(...moving);
+      if (answer === "no-detail") return { path: this.selected, destination };
+      return { path: this.selected, destination, uidMap: new Map(moving.map((u, i) => [u, 500 + i])) };
     }
   }
   return { state, FakeImapFlow };
@@ -67,6 +77,7 @@ beforeEach(() => {
   state.mailbox = { INBOX: [1000, 1001, 1002] };
   state.created = [];
   state.moves = [];
+  state.moveAnswer = "all";
 });
 
 afterEach(() => {
@@ -117,5 +128,57 @@ describe("email_move", () => {
     expect(wrongFolder.isError).toBe(true);
     expect(String(wrongFolder.content)).toMatch(/4000/);
     expect(state.moves).toEqual([]);
+  });
+});
+
+describe("email_move - reporting what the server answered", () => {
+  const moveThree = () => emailMove.execute({ uids: [1000, 1001, 1002], folder: "INBOX", destination: "Receipts" });
+
+  it("reports a move the server refused as an error that says 0 moved", async () => {
+    state.moveAnswer = "refused";
+    const result = await moveThree();
+    expect(state.moves).toHaveLength(1);
+    expect(result.isError).toBe(true);
+    const payload = JSON.parse(String(result.content));
+    expect(payload).toMatchObject({ requested: 3, moved: 0, confirmed: true });
+    expect(payload.note).toMatch(/\b0\b\D+\b3\b/);
+  });
+
+  it("reports a move the server confirmed in full as a success with the count", async () => {
+    const result = await moveThree();
+    expect(result.isError).toBeFalsy();
+    const payload = JSON.parse(String(result.content));
+    expect(payload).toMatchObject({ requested: 3, moved: 3, confirmed: true });
+    expect(payload.note).toMatch(/\b3\b\D+\b3\b/);
+  });
+
+  it("counts only the messages the server confirmed when some stayed behind", async () => {
+    state.moveAnswer = 2;
+    const result = await moveThree();
+    expect(state.mailbox.INBOX).toEqual([1002]);
+    const payload = JSON.parse(String(result.content));
+    expect(payload).toMatchObject({ requested: 3, moved: 2, confirmed: true });
+    expect(payload.note).toMatch(/\b2\b\D+\b3\b/);
+  });
+
+  it("says the number is unknown when the server accepts without saying which moved", async () => {
+    state.moveAnswer = "no-detail";
+    const result = await moveThree();
+    expect(result.isError).toBeFalsy();
+    const payload = JSON.parse(String(result.content));
+    expect(payload).toMatchObject({ requested: 3, moved: null, confirmed: false });
+    expect(payload.note).toMatch(/unknown/i);
+    expect(payload.note).toMatch(/re-read "INBOX"/);
+  });
+
+  it("reports a move that throws as an error naming the folder, claiming nothing moved", async () => {
+    state.moveAnswer = "throws";
+    const result = await moveThree();
+    expect(state.moves).toHaveLength(1);
+    expect(result.isError).toBe(true);
+    const text = String(result.content);
+    expect(text).toContain('"INBOX"');
+    expect(text).toContain("Connection not available");
+    expect(text).not.toMatch(/\bmoved\s+\d+/i);
   });
 });

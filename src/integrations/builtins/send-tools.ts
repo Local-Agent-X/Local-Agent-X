@@ -89,7 +89,7 @@ export const postmarkIntegration: IntegrationDeclaration = {
   credentials: [{ name: "POSTMARK_SERVER_TOKEN", description: "Server API token" }],
   endpoints: [
     { name: "Send Email", method: "POST", path: "/email", description: "Send an email", params: { From: { type: "string", required: true, description: "A verified sender" }, To: { type: "string", required: true, description: "Recipient" }, Subject: { type: "string", required: true, description: "Subject" }, TextBody: { type: "string", description: "Plain-text body" }, HtmlBody: { type: "string", description: "HTML body" } } },
-    { name: "List Sent", method: "GET", path: "/messages/outbound", description: "Sent messages", params: { count: { type: "number", required: true, description: "Max results" }, offset: { type: "number", required: true, description: "Start at (0)" } } },
+    { name: "List Sent", method: "GET", path: "/messages/outbound", description: "Sent messages. count (at most 500) and offset are both required, e.g. ?count=50&offset=0; count + offset can reach 10000", params: { count: { type: "number", required: true, description: "Max results" }, offset: { type: "number", required: true, description: "Start at (0)" } } },
     { name: "Get Server", method: "GET", path: "/server", description: "This server's settings" },
   ],
   headers: { Accept: "application/json" },

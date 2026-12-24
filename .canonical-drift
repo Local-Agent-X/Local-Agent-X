@@ -10,7 +10,6 @@ GENESIS_PREV_HASH src x2
 ok src x2
 prompt src x2
 selectTools src x2
-slugify src x2
 startConfigWatcher src x2
 startHeartbeat src x2
 statePath src x3

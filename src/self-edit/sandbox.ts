@@ -36,7 +36,7 @@ import { fingerprintParentDeps, restoreParentDeps } from "./parent-deps-guard.js
 import { heldForReview } from "./review-holds.js";
 import { refuteSelfEditMerge } from "./refute-merge.js";
 import { redactSecrets } from "../security/secrets/index.js";
-import { slugify, nowSlug, pickProbePort } from "./sandbox-naming.js";
+import { sandboxTaskSlug, nowSlug, pickProbePort } from "./sandbox-naming.js";
 export { pickProbePort } from "./sandbox-naming.js";
 import { createLogger } from "../logger.js";
 const logger = createLogger("self-edit.sandbox");
@@ -89,7 +89,7 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
     };
   }
 
-  const slug = slugify(opts.task);
+  const slug = sandboxTaskSlug(opts.task);
   const ts = nowSlug();
   const name = `selfedit-${slug}-${ts}`;
   const branch = `selfedit/${slug}/${ts}`;

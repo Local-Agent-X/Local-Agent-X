@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import http from "node:http";
-import type { AddressInfo } from "node:net";
+import dns from "node:dns";
+import { Socket, type AddressInfo } from "node:net";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +11,10 @@ import { agentOrigin, startAgentOrigin } from "./agent-origin.js";
 import { ensureAppOrigin } from "./app-origins.js";
 import { deriveFilesLinkCapability, signServedMediaPath } from "./agent-file-links.js";
 import { deriveConnectorCapability } from "./app-connector-auth.js";
+import { getRuntimeConfig, setRuntimeConfig } from "../config.js";
+import { LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
+import { setServerPort } from "../server-utils.js";
+import { canonicalFetch } from "../tools/web-egress.js";
 import type { ServerContext } from "../server-context.js";
 import { RBACManager } from "../rbac.js";
 import { SecurityLayer } from "../security/index.js";
@@ -643,5 +648,250 @@ describe("the size limit on a whole-file upload", () => {
     const stored = files[0].url.replace("/uploads/", "");
     expect(readdirSync(uploads)).toEqual([stored]);
     expect(readFileSync(join(uploads, stored)).equals(file)).toBe(true);
+  });
+});
+
+/**
+ * The real handler on a server of its own. Its outside services are stand-ins
+ * that write down each call a route makes, so a test can say none was made.
+ */
+async function startRecordingServer(folder: string) {
+  const deps = makeDeps();
+  const dataDir = join(tmpDir, folder);
+  mkdirSync(join(dataDir, "uploads"), { recursive: true });
+  const calls: string[] = [];
+  const records = <T>(name: string, answer: T) => () => { calls.push(name); return answer; };
+  const handler = createRequestHandler({
+    ...deps,
+    dataDir,
+    secretsStore: { ...deps.secretsStore, has: (name: string) => name === SEEDED_NAME } as unknown as never,
+    projectStore: { update: records("projectStore.update", { id: "proj-1" }) } as unknown as never,
+    appRegistry: { get: () => undefined, suspend: records("appRegistry.suspend", { success: true }) } as unknown as never,
+    integrations: { list: () => [], setEnabled: records("integrations.setEnabled", undefined) } as unknown as never,
+    agentSync: { getStatus: () => ({ configured: false }), push: records("agentSync.push", { ok: true }) } as unknown as never,
+    telegramBridge: { sendMessage: records("telegramBridge.sendMessage", true) } as unknown as never,
+    whatsappBridge: { sendMessage: records("whatsappBridge.sendMessage", true) } as unknown as never,
+  });
+  const recordingServer = http.createServer((req, res) => {
+    handler(req, res).catch((error: unknown) => {
+      res.writeHead(500);
+      res.end(JSON.stringify({ error: String(error) }));
+    });
+  });
+  await new Promise<void>((r) => recordingServer.listen(0, "127.0.0.1", () => r()));
+  return {
+    port: (recordingServer.address() as AddressInfo).port,
+    uploads: join(dataDir, "uploads"),
+    calls,
+    close: async () => {
+      recordingServer.closeAllConnections();
+      await new Promise<void>((r) => recordingServer.close(() => r()));
+    },
+  };
+}
+type RecordingServer = Awaited<ReturnType<typeof startRecordingServer>>;
+
+const NOTE_UPLOAD = '--edge\r\nContent-Disposition: form-data; name="file"; filename="notes.txt"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--edge--\r\n';
+
+/** Sends a request with the operator's token, so a missing sign-in is never what stops it. */
+function sendAsOperator(toPort: number, method: string, path: string, body = "", headers: http.OutgoingHttpHeaders = {}) {
+  const contentType = body.startsWith("--edge") ? "multipart/form-data; boundary=edge" : "application/json";
+  return sendRaw(toPort, path, {
+    method,
+    headers: { Authorization: `Bearer ${OP_TOKEN}`, "Content-Type": contentType, "Content-Length": Buffer.byteLength(body), ...headers },
+    body: Buffer.from(body),
+  });
+}
+
+describe("a change sent from another site's page, with the operator's token", () => {
+  let app: RecordingServer;
+
+  beforeAll(async () => {
+    app = await startRecordingServer("cross-site");
+    setServerPort(String(app.port));
+  });
+
+  beforeEach(() => {
+    rmSync(app.uploads, { recursive: true, force: true });
+    mkdirSync(app.uploads, { recursive: true });
+    writeFileSync(join(app.uploads, "kept.txt"), "kept");
+    app.calls.length = 0;
+  });
+
+  afterAll(async () => {
+    setServerPort("7007");
+    await app.close();
+  });
+
+  const CHANGES: [method: string, path: string, body: string][] = [
+    ["POST", "/api/upload", NOTE_UPLOAD],
+    ["PUT", "/api/projects/proj-1", '{"name":"renamed"}'],
+    ["PATCH", "/api/apps/notes", '{"status":"suspended"}'],
+    ["DELETE", "/api/uploads", ""],
+  ];
+  const state = () => ({ files: readdirSync(app.uploads), calls: [...app.calls] });
+  const UNCHANGED = { files: ["kept.txt"], calls: [] };
+
+  async function expectRefused(method: string, path: string, body: string, headers: http.OutgoingHttpHeaders) {
+    const answer = await sendAsOperator(app.port, method, path, body, headers);
+    expect({ status: answer.status, ...state() }).toEqual({ status: 403, ...UNCHANGED });
+    expect((JSON.parse(answer.body) as { error: string }).error).toMatch(/cross[- ]?(origin|site)/i);
+  }
+
+  it.each(CHANGES)("%s %s is refused by its Origin, and changes nothing", async (method, path, body) => {
+    await expectRefused(method, path, body, { Origin: "https://evil.example" });
+  });
+
+  it.each(CHANGES)("%s %s is refused by Sec-Fetch-Site alone, and changes nothing", async (method, path, body) => {
+    await expectRefused(method, path, body, { "Sec-Fetch-Site": "cross-site" });
+  });
+
+  it.each(CHANGES)("%s %s from the app's own page makes its change", async (method, path, body) => {
+    const answer = await sendAsOperator(app.port, method, path, body, { Origin: `http://127.0.0.1:${app.port}`, "Sec-Fetch-Site": "same-origin" });
+    expect(answer.status).toBe(200);
+    expect(state()).not.toEqual(UNCHANGED);
+  });
+
+  it.each([
+    ["http://127.0.0.1:<port>", (port: number) => ({ Origin: `http://127.0.0.1:${port}` })],
+    ["http://localhost:<port>", (port: number) => ({ Origin: `http://localhost:${port}` })],
+    ["no origin, as a program that is not a browser sends it", () => ({})],
+  ])("an upload is stored with %s", async (_from, headers) => {
+    const answer = await sendAsOperator(app.port, "POST", "/api/upload", NOTE_UPLOAD, headers(app.port));
+    expect(answer.status).toBe(200);
+    expect(state().files).toHaveLength(2);
+  });
+
+  // The ones that carry the app's own port fail on the host or scheme alone.
+  it.each([
+    "http://127.0.0.1.evil.example",
+    "http://127.0.0.1.evil.example:<port>",
+    "http://localhost.evil.example",
+    "http://localhost.evil.example:<port>",
+    "http://evil.example:<port>",
+    "http://localhost:<port>@evil.example:<port>",
+    "null",
+    "ftp://127.0.0.1:<port>",
+    "chrome-extension://localhost:<port>",
+    "file://",
+    // Loopback, but another server on this machine: the apps the agent builds run on such ports.
+    "http://127.0.0.1:<other port>",
+    "http://localhost",
+  ])("the origin %s is not taken for the app's own", async (origin) => {
+    const sent = origin.replaceAll("<port>", String(app.port)).replace("<other port>", String(port));
+    await expectRefused("POST", "/api/upload", NOTE_UPLOAD, { Origin: sent });
+  });
+});
+
+/**
+ * Shuts this process's way out, and writes down each try. Every client the
+ * product has (global fetch, undici under canonicalFetch, http, https, ws)
+ * looks a name up or connects a Socket, so both are refused there; global fetch
+ * is also replaced, to record the whole URL. Only `allowedPort` on 127.0.0.1,
+ * the test's own server, can be reached.
+ */
+function shutOutboundNetwork(allowedPort: number) {
+  const attempts: string[] = [];
+  const refuse = (target: string) => {
+    attempts.push(target);
+    return new Error(`the test shut the outbound network: ${target}`);
+  };
+  vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+    throw refuse(`fetch ${input instanceof Request ? input.url : String(input)}`);
+  });
+  vi.spyOn(dns.promises, "lookup").mockImplementation(async (host: string) => { throw refuse(`lookup ${host}`); });
+  const connect = Socket.prototype.connect as (this: Socket, ...args: unknown[]) => Socket;
+  vi.spyOn(Socket.prototype, "connect").mockImplementation(function (this: Socket, ...args: unknown[]) {
+    // node:http and node:net hand over [options, callback] as one argument; others pass options, or a port and a host.
+    const first: unknown = Array.isArray(args[0]) ? args[0][0] : args[0];
+    const to = (typeof first === "object" ? first : { port: first, host: args[1] }) as { host?: unknown; port?: unknown; path?: unknown };
+    if (to.host === "127.0.0.1" && Number(to.port) === allowedPort) return connect.apply(this, args);
+    const refusal = refuse(`connect ${String(to.host ?? to.path ?? "localhost")}:${String(to.port)}`);
+    // A name that fails to look up: the socket fails as a real one does, before anything is dialed.
+    return connect.call(this, { host: "refused.invalid", port: 1, lookup: (_host: string, _options: unknown, done: (error: Error) => void) => done(refusal) });
+  } as typeof Socket.prototype.connect);
+  return {
+    attempts,
+    reopen: () => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    },
+  };
+}
+
+describe("local-only mode in front of the routes", () => {
+  let app: RecordingServer;
+  let outbound: ReturnType<typeof shutOutboundNetwork>;
+  let configBefore: LAXConfig;
+  const setLocalOnly = (localOnlyMode: boolean) => setRuntimeConfig({ ...configBefore, localOnlyMode });
+
+  beforeAll(async () => {
+    configBefore = getRuntimeConfig();
+    app = await startRecordingServer("local-only");
+    outbound = shutOutboundNetwork(app.port);
+  });
+  beforeEach(() => { app.calls.length = 0; });
+  afterEach(() => setRuntimeConfig(configBefore));
+  afterAll(async () => {
+    outbound.reopen();
+    await app.close();
+  });
+
+  // The names end in .invalid, which no network resolves.
+  it("the shut network records and refuses every kind of client", async () => {
+    await expect(fetch("https://fetch.invalid/a")).rejects.toThrow("shut the outbound network");
+    await expect(canonicalFetch("https://canonical.invalid/b")).rejects.toThrow();
+    await expect(new Promise((resolve, reject) => {
+      http.get("http://client.invalid:81/c", resolve).on("error", reject);
+    })).rejects.toThrow("shut the outbound network");
+    const seen = outbound.attempts.splice(0);
+    expect(seen).toContain("fetch https://fetch.invalid/a");
+    expect(seen).toContain("connect client.invalid:81");
+    expect(seen.some((attempt) => attempt.includes("canonical.invalid"))).toBe(true);
+  });
+
+  // One or more of each kind localOnlyRouteDecision lists. Let through, each
+  // stops at its own checks or at a stand-in, and tries nothing outside.
+  const REFUSED: [method: string, path: string, body: string][] = [
+    ["POST", "/api/auth/login/paste", "{}"],
+    ["GET", "/api/account/status", ""],
+    ["GET", "/api/updates/progress", ""],
+    ["POST", "/api/ollama/test-cloud", ""],
+    ["POST", "/api/integrations/toggle", '{"id":"github","enabled":true}'],
+    ["POST", "/api/mcp/servers", '{"name":""}'],
+    ["POST", "/api/sync/push", ""],
+    ["POST", "/api/telegram/send", '{"chatId":"1","message":"hi"}'],
+    ["POST", "/api/whatsapp/send", '{"to":"1","message":"hi"}'],
+    ["POST", "/api/bot-channels/telegram/claim", ""],
+  ];
+
+  it.each(REFUSED)("on: %s %s is refused with the reason, and does nothing", async (method, path, body) => {
+    setLocalOnly(true);
+    const answer = await sendAsOperator(app.port, method, path, body);
+    expect({ status: answer.status, body: JSON.parse(answer.body) as unknown, calls: app.calls, outbound: outbound.attempts }).toEqual({
+      status: 403,
+      body: { error: LOCAL_ONLY_BLOCK_MESSAGE, code: "LOCAL_ONLY" },
+      calls: [],
+      outbound: [],
+    });
+  });
+
+  it.each(REFUSED)("off: %s %s is not refused as local-only", async (method, path, body) => {
+    setLocalOnly(false);
+    const answer = await sendAsOperator(app.port, method, path, body);
+    expect(answer.body).not.toContain("LOCAL_ONLY");
+    expect(answer.body).not.toContain(LOCAL_ONLY_BLOCK_MESSAGE);
+    expect(outbound.attempts).toEqual([]);
+  });
+
+  it("on: what stays on this machine still works, reading a connection's settings included", async () => {
+    setLocalOnly(true);
+    const secret = await sendAsOperator(app.port, "GET", `/api/secrets/${SEEDED_NAME}/reveal`);
+    expect(secret).toEqual({ status: 200, body: JSON.stringify({ name: SEEDED_NAME, value: SEEDED_VALUE }) });
+    expect((await sendAsOperator(app.port, "POST", "/api/upload", NOTE_UPLOAD)).status).toBe(200);
+    expect(readdirSync(app.uploads)).toHaveLength(1);
+    expect(await sendAsOperator(app.port, "GET", "/api/integrations")).toEqual({ status: 200, body: "[]" });
+    expect(await sendAsOperator(app.port, "GET", "/api/sync/status")).toEqual({ status: 200, body: '{"configured":false}' });
+    expect(outbound.attempts).toEqual([]);
   });
 });

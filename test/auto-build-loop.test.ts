@@ -279,6 +279,63 @@ describe("runBuildLoop — halt path", () => {
   });
 });
 
+describe("runBuildLoop — stops when a chunk's work cannot be moved or committed", () => {
+  // Nothing waits on chunk 1 here, so only the stop itself keeps chunk 2 from
+  // starting. Where the work can be moved, the build does go on to a chunk
+  // like this one ("sets the failed chunk aside on a branch" above).
+  const INDEPENDENT_PLAN = TWO_CHUNK_PLAN.replace("- **Depends on:** 1", "- **Depends on:** —");
+
+  const workersStarted = (events: Array<{ type: string; chunkNumber: number }>) =>
+    events.filter(e => e.type === "subprocess-spawned").map(e => e.chunkNumber);
+
+  beforeEach(() => {
+    writeFileSync(join(projectDir, "spec", "plan.md"), INDEPENDENT_PLAN);
+    git("commit -qam plan");
+  });
+
+  it("a rejected chunk whose work cannot be parked on a branch stops the build before the next chunk", async () => {
+    // Git keeps no branch under autobuild/ while one is named autobuild.
+    git("branch autobuild");
+    __pushReport(HALT_REPORT_BLOCKED);            // chunk 1
+    __pushReport(HALT_REPORT_BLOCKED);            // its fix round, blocked the same way
+    __pushReport(CLEAN_REPORT("src/feature.ts")); // chunk 2, which must not start
+
+    const result = await runBuildLoop({
+      projectDir, planPath: join(projectDir, "spec", "plan.md"), plan: parsePlanText(INDEPENDENT_PLAN), startingChunk: 1,
+    });
+
+    expect(result.status).toBe("halted");
+    expect(result.lastChunk).toBe(1);
+    expect(result.chunksCommitted).toBe(0);
+    expect(result.events.some(e => e.chunkNumber === 1 && e.message.includes("could not be set aside"))).toBe(true);
+    expect(workersStarted(result.events)).toEqual([1, 1]);
+    expect(result.events.filter(e => e.type === "chunk-set-aside" || e.type === "chunk-landed")).toEqual([]);
+    // The rejected work is still in the project, which is why nothing may build on it.
+    expect(existsSync(join(projectDir, "src", "mock-1.ts"))).toBe(true);
+  });
+
+  it("an accepted chunk git refuses to commit halts the build and does not count as landed", async () => {
+    __pushReport(CLEAN_REPORT("src/skeleton.ts"));
+    __pushReport(CLEAN_REPORT("src/feature.ts")); // chunk 2, which must not start
+
+    const result = await runBuildLoop({
+      projectDir, planPath: join(projectDir, "spec", "plan.md"), plan: parsePlanText(INDEPENDENT_PLAN), startingChunk: 1,
+      // A lock another git left behind: git reads the repository but refuses to stage.
+      onEvent: e => { if (e.type === "subprocess-returned") writeFileSync(join(projectDir, ".git", "index.lock"), ""); },
+    });
+
+    expect(result.outcomes.map(o => o.action)).toEqual(["proceed"]);
+    expect(result.status).toBe("halted");
+    expect(result.lastChunk).toBe(1);
+    expect(result.haltReason).toContain("commit failed for chunk 1");
+    expect(result.haltReason).toContain("index.lock");
+    expect(result.chunksCommitted).toBe(0);
+    expect(result.events.filter(e => e.type === "commit" || e.type === "chunk-landed")).toEqual([]);
+    expect(workersStarted(result.events)).toEqual([1]);
+    expect(git("log --format=%s")).not.toContain("chunk 1: Skeleton");
+  });
+});
+
 describe("runBuildLoop — amend_spec path", () => {
   it("appends to spec/build-state.md, commits the spec, then commits the chunk", async () => {
     // We can't trigger amend_spec from the mechanical gates directly —

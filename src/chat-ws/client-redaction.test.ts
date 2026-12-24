@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { WebSocket } from "ws";
 import type { ServerResponse } from "node:http";
 import type { ServerEvent } from "../types.js";
@@ -8,6 +10,11 @@ import { sendFrame } from "./frames.js";
 import { sendProcessRelayDelivery } from "./process-relay-delivery.js";
 import { sseWrite } from "../server-utils.js";
 import { redactEventCredentials } from "../security/index.js";
+import { handleReconnectOp } from "./reconnect-op.js";
+import { appendCanonicalEvent, appendOpMessage, emitCanonicalEvent, type OpMessageRow } from "../canonical-loop/index.js";
+import { writeOp } from "../ops/op-store.js";
+import type { Op } from "../ops/types.js";
+import { workspaceRoot } from "../config.js";
 
 // One credential, and every chat transport that carries an event to a client.
 // The SSE path masked tool results and stream deltas while the chat socket
@@ -75,6 +82,107 @@ describe("credentials never reach a chat client", () => {
 		for (const payload of a.sent) expect(payload).not.toContain(KEY);
 		expect(JSON.parse(a.sent[0])).toMatchObject({ _opId: "op_1", _seq: 7, event: { type: "error" } });
 		expect(JSON.parse(a.sent[1])).toMatchObject({ _opId: "op_1", _replay: true, event: { replace: true } });
+	});
+});
+
+describe("a tab that reconnects mid-op is sent the op's stored text masked", () => {
+	// The real handler over a real op in this file's own data folder; only the
+	// socket is a stand-in, so what is read here is what would go on the wire.
+	const MASK = /ghp_[^"\s]*REDACTED/;
+	type Frame = { type: string; sessionId: string; _opId?: string; _seq?: number; _replay?: true; event: Record<string, unknown> };
+
+	let opNo = 0;
+	function storedOp(): string {
+		const id = `op_reconnect_redaction_${++opNo}`;
+		writeOp({
+			id, type: "chat_turn", task: "t", lane: "interactive", ownerId: "local", visibility: "private",
+			status: "running", createdAt: new Date().toISOString(), attemptCount: 1, contextPack: {}, retryPolicy: {},
+		} as unknown as Op);
+		return id;
+	}
+	function storeRows(opId: string, rows: Array<[OpMessageRow["role"], unknown]>): void {
+		rows.forEach(([role, content], i) =>
+			appendOpMessage({ messageId: `m-${opId}-${i}`, opId, turnIdx: 0, seqInTurn: i, role, content, createdAt: new Date().toISOString() }));
+	}
+	async function reconnect(opId: string, sinceSeq = -1) {
+		const sent: string[] = [];
+		const closers: Array<() => void> = [];
+		const ws = {
+			send: (p: string) => sent.push(p),
+			on: (name: string, fn: () => void) => { if (name === "close") closers.push(fn); },
+		} as unknown as WebSocket;
+		await handleReconnectOp(ws, SESSION, opId, sinceSeq);
+		return { sent, frames: () => sent.map((p) => JSON.parse(p) as Frame), close: () => closers.forEach((fn) => fn()) };
+	}
+
+	it("masks a key an op's error quoted, and keeps the frame's place in the op", async () => {
+		const opId = storedOp();
+		const { seq } = appendCanonicalEvent(opId, "error", { code: "provider_error", message: `refused: Authorization: Bearer ${KEY} (401)` });
+
+		const tab = await reconnect(opId);
+		tab.close();
+
+		expect(tab.sent).toHaveLength(1);
+		expect(tab.sent[0]).not.toContain(KEY);
+		expect(tab.frames()[0]).toMatchObject({ type: "event", sessionId: SESSION, _opId: opId, _seq: seq, event: { type: "error" } });
+		expect(tab.frames()[0].event.message).toMatch(/^provider_error: refused: .*REDACTED.* \(401\)$/);
+	});
+
+	it("masks a key in the reply's text, and sends nothing of the tool calls and results that held one", async () => {
+		const opId = storedOp();
+		storeRows(opId, [
+			["user", { text: `use ${KEY}` }],
+			["assistant", { text: `Trying ${KEY} now.`, toolCalls: [{ id: "c1", name: "http_request", arguments: JSON.stringify({ token: KEY }) }] }],
+			["tool_result", { toolCallId: "c1", result: `bad token ${KEY}`, status: "ok" }],
+			["assistant", { text: `The call to https://api.example.com/v1?access=${KEY} failed.` }],
+		]);
+
+		const tab = await reconnect(opId);
+		tab.close();
+
+		expect(tab.sent).toHaveLength(1);
+		expect(tab.sent[0]).not.toContain(KEY);
+		expect(tab.frames()[0]).toMatchObject({ type: "event", sessionId: SESSION, _opId: opId, _replay: true, event: { type: "stream", replace: true } });
+		const [first, second, ...rest] = String(tab.frames()[0].event.text).split("\n\n");
+		expect(rest).toEqual([]);
+		expect(first).toMatch(/^Trying .* now\.$/);
+		expect(first).toMatch(MASK);
+		expect(second).toMatch(/^The call to https:\/\/api\.example\.com.* failed\.$/);
+		expect(second).toContain("REDACTED");
+	});
+
+	it("masks an error that arrives on the live tail after the replay", async () => {
+		const opId = storedOp();
+		const tab = await reconnect(opId);
+		expect(tab.sent).toEqual([]);
+
+		const { seq } = emitCanonicalEvent(opId, "error", { code: "tool_failed", message: `git said: bad credentials for ${KEY}` });
+		tab.close();
+
+		expect(tab.sent).toHaveLength(1);
+		expect(tab.sent[0]).not.toContain(KEY);
+		expect(tab.sent[0]).toMatch(MASK);
+		expect(tab.frames()[0]).toMatchObject({ _opId: opId, _seq: seq, event: { type: "error" } });
+	});
+
+	it("sends text with no credential in it exactly as stored: the error, the done's files and the reply", async () => {
+		mkdirSync(workspaceRoot(), { recursive: true });
+		writeFileSync(join(workspaceRoot(), "report.pdf"), "x");
+		const opId = storedOp();
+		const reply = "Saved `workspace/report.pdf`, 3 pages.";
+		storeRows(opId, [["assistant", { text: reply }]]);
+		const seen = appendCanonicalEvent(opId, "error", { code: "seen", message: "the tab already has this one" });
+		const error = appendCanonicalEvent(opId, "error", { code: "timeout", message: "the provider took 60 s" });
+		const done = appendCanonicalEvent(opId, "state_changed", { from: "running", to: "failed" });
+
+		const tab = await reconnect(opId, seen.seq);
+		tab.close();
+
+		expect(tab.frames()).toMatchObject([
+			{ _opId: opId, _seq: error.seq, event: { type: "error", message: "timeout: the provider took 60 s" } },
+			{ _opId: opId, _seq: done.seq, event: { type: "done", files: [{ path: "/files/report.pdf", name: "report.pdf", kind: "file" }] } },
+			{ _opId: opId, _replay: true, event: { type: "stream", text: reply, replace: true } },
+		]);
 	});
 });
 

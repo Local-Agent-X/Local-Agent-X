@@ -4,7 +4,7 @@
 // a conscious, reviewed act — this test makes a drive-by addition fail loudly.
 
 import { describe, it, expect } from "vitest";
-import { DEVICE_HTTP_EXACT, DEVICE_HTTP_PREFIXES, DEVICE_HTTP_ROUTES, isDeviceAllowedPath, isDeviceAllowedRequest } from "./device-paths.js";
+import { DEVICE_HTTP_EXACT, DEVICE_HTTP_PREFIXES, DEVICE_HTTP_ROUTES, deviceRequestTarget, isDeviceAllowedPath, isDeviceAllowedRequest } from "./device-paths.js";
 
 describe("device allowlist", () => {
   it("is exactly the reviewed set — widening it requires updating this pin", () => {
@@ -154,5 +154,40 @@ describe("workspace files over the phone tunnel", () => {
     for (const p of ["/files/apps/shop/.env", "/files/apps/shop/.env.local", "/files/keys/id_rsa", "/files/a/%2E%2E/.env", "/files/apps%2Fshop%2F.env", "/files/%E0%A4%A"]) {
       expect(isDeviceAllowedPath(p), p).toBe(false);
     }
+  });
+});
+
+describe("deviceRequestTarget: the path judged is the path fetched", () => {
+  const origin = "http://127.0.0.1:7007";
+
+  it.each([
+    "/api/apps/../settings",
+    "/api/apps/%2e%2e/settings",
+    "/api/apps/.%2E/settings",
+    "/api/apps/x/../../secrets?a=1",
+    "/api/apps\\..\\settings",
+    "/files/../api/settings",
+    "/files/notes/../apps/shop/.env",
+    "/api/skins/../sync/configure",
+  ])("refuses %s, which reaches somewhere else", (path) => {
+    expect(deviceRequestTarget(origin, "GET", path)).toBeNull();
+  });
+
+  it.each(["@example.com/api/apps", "", "api/apps", ".example.com/api/apps"])("refuses %j, which names no path here", (path) => {
+    expect(deviceRequestTarget(origin, "GET", path)).toBeNull();
+  });
+
+  it("keeps an allowed path and its query as sent", () => {
+    expect(deviceRequestTarget(origin, "GET", "/api/apps?limit=5")?.href).toBe(`${origin}/api/apps?limit=5`);
+    expect(deviceRequestTarget(origin, "GET", "/files/My%20Notes/a..b.pdf")?.href).toBe(`${origin}/files/My%20Notes/a..b.pdf`);
+    // Folded back inside what is allowed, it is judged as where it lands.
+    expect(deviceRequestTarget(origin, "GET", "/api/skins/../apps")?.href).toBe(`${origin}/api/apps`);
+  });
+
+  it("a prefix ends on a whole segment", () => {
+    expect(isDeviceAllowedPath("/api/apps/board/state")).toBe(true);
+    expect(isDeviceAllowedPath("/api/apps-other")).toBe(false);
+    expect(isDeviceAllowedPath("/api/collaborators")).toBe(false);
+    expect(isDeviceAllowedPath("/api/sync/device-list")).toBe(false);
   });
 });

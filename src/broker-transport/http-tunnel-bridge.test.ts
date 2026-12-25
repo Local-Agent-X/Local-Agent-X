@@ -87,6 +87,22 @@ describe("HttpTunnelBridge", () => {
     expect(t.lastRes()).toMatchObject({ id: "2", status: 403 });
   });
 
+  it("refuses an allowed path that climbs out to another route, and never fetches", async () => {
+    const fetchImpl = vi.fn(async () => fakeResponse(200, "{}"));
+    const bridge = new HttpTunnelBridge({
+      loopback: () => ({ origin: "http://127.0.0.1:7007", token: "op-tok" }),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const t = new FakeTransport();
+    bridge.attach(t);
+    for (const path of ["/api/apps/../settings", "/api/apps/%2e%2e/settings", "@example.com/api/apps"]) {
+      t.emit({ t: "req", id: path, method: "GET", path });
+      await flush();
+      expect(t.lastRes()).toMatchObject({ id: path, status: 403 });
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("ignores non-request frames", async () => {
     const fetchImpl = vi.fn(async () => fakeResponse(200, "x"));
     const bridge = new HttpTunnelBridge({

@@ -3,7 +3,7 @@
 //
 // The phone frames an HTTP request; this bridge proxies it to the desktop's OWN loopback
 // server (127.0.0.1:port) and frames the response back. It enforces the device-path
-// allowlist (isDeviceAllowedRequest) — so the broker phone gets a NARROW scope, NOT operator
+// allowlist (deviceRequestTarget) — so the broker phone gets a NARROW scope, NOT operator
 // access. The loopback request carries the operator token only to satisfy local auth; the
 // allowlist is the security boundary (see device-paths.ts).
 //
@@ -13,7 +13,7 @@
 // Pure over an injected loopback resolver + fetch so it unit-tests with fakes.
 
 import type { ControlTransport } from "../screen-stream/peer.js";
-import { isDeviceAllowedRequest } from "./device-paths.js";
+import { deviceRequestTarget } from "./device-paths.js";
 import { deriveFilesLinkCapability } from "../server/agent-file-links.js";
 import { ChunkAssembler, MAX_CHUNK_CHARS, TUNNEL_MAX_BODY_BYTES, parseTunnelOutbound, parseTunnelRequest, splitFramed } from "./vendor/protocol.js";
 import type { TunnelRequest, TunnelResponse } from "./vendor/protocol.js";
@@ -135,17 +135,16 @@ export class HttpTunnelBridge implements HttpChannel {
 
   private async proxy(req: TunnelRequest): Promise<TunnelResponse> {
     // Enforce the device scope: the broker phone reaches ONLY what a tailnet device could.
-    const pathname = req.path.split("?")[0] ?? req.path;
-    if (!isDeviceAllowedRequest(req.method, pathname)) {
+    const { origin, token } = this.deps.loopback();
+    const target = deviceRequestTarget(origin, req.method, req.path);
+    if (target === null) {
       return { t: "res", id: req.id, status: 403, body: "forbidden" };
     }
-    const { origin, token } = this.deps.loopback();
     // A workspace file answers to the files-link capability, not the bearer
     // token: the UI origin's /files redirect checks `ft` and hands the request to
     // the agent origin with a one-file signature (server/agent-origin.ts), and
     // fetch follows it. The phone never holds the capability; the bridge adds it.
-    const target = new URL(`${origin}${req.path}`);
-    if (pathname.startsWith("/files/")) target.searchParams.set("ft", deriveFilesLinkCapability(token));
+    if (target.pathname.startsWith("/files/")) target.searchParams.set("ft", deriveFilesLinkCapability(token));
     try {
       const r = await this.fetchImpl(target.href, {
         method: req.method,

@@ -1,10 +1,10 @@
 // The HTTP path allowlist for a remote (phone) principal reaching the desktop
 // over the broker http-tunnel. This is the security boundary the broker phone
 // is held to: it can read the app viewer/state and its OWN conversations (the
-// phone shows the same chat history + list as the desktop — load history then
+// phone shows the same chat history + list as the desktop â€” load history then
 // subscribe for the live tail, like the web client). It also reads the media
 // that conversation references: /uploads (photos it attached) plus /videos and
-// /images (media the agent generated) — without these a generated video/image
+// /images (media the agent generated) â€” without these a generated video/image
 // renders as a dead placeholder on the phone.
 //
 // /files (the workspace) is in since 2026-10-24, by the owner's call: a reply
@@ -121,9 +121,14 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
 /** The prefixes that name a file by its path, whose path is checked here too. */
 const FILE_PATH_PREFIXES = ["/files/", LOCAL_FILES_PREFIX];
 
+/** At a prefix or below it. A prefix ends on a whole segment: "/api/apps" is not "/api/apps-other". */
+function isUnder(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`);
+}
+
 export function isDeviceAllowedPath(pathname: string): boolean {
   if (DEVICE_HTTP_EXACT.includes(pathname)) return true;
-  if (!DEVICE_HTTP_PREFIXES.some((p) => pathname === p || pathname.startsWith(p))) return false;
+  if (!DEVICE_HTTP_PREFIXES.some((p) => isUnder(pathname, p))) return false;
   const prefix = FILE_PATH_PREFIXES.find((p) => pathname.startsWith(p));
   if (prefix === undefined) return true;
   let rel: string;
@@ -135,10 +140,27 @@ export function isDeviceAllowedPath(pathname: string): boolean {
   return rel !== "" && !isSensitivePath(rel);
 }
 
-/** What the tunnel checks: a path the phone may reach with any method, or one of
- *  the routes it may reach with the methods named. */
+/** Whether a path, as the server will route it, may be reached with this method:
+ *  one the phone may reach with any method, or a route it may reach with the
+ *  methods named. The path must already be resolved; deviceRequestTarget does it. */
 export function isDeviceAllowedRequest(method: string, pathname: string): boolean {
   if (isDeviceAllowedPath(pathname)) return true;
   const verb = method.toUpperCase();
   return DEVICE_HTTP_ROUTES.some((route) => route.path.test(pathname) && route.methods.includes(verb));
+}
+
+/** The URL a phone's request goes to, or null when it may not go there. The check
+ *  reads the very URL that is fetched: judged on the text the phone sent,
+ *  "/api/apps/../settings" passed as an app path and was fetched as /api/settings
+ *  with the operator token, since resolving a URL folds "..", "%2e%2e" and "\". */
+export function deviceRequestTarget(origin: string, method: string, path: string): URL | null {
+  if (!path.startsWith("/")) return null; // "@host/" would name another server
+  let target: URL;
+  try {
+    target = new URL(`${origin}${path}`);
+  } catch {
+    return null;
+  }
+  if (target.origin !== new URL(origin).origin) return null;
+  return isDeviceAllowedRequest(method, target.pathname) ? target : null;
 }

@@ -40,6 +40,7 @@ import { enableDefaultMiddlewareStack, getActiveMiddlewareStack } from "../middl
 import { opCancel, subscribeOpEvents, subscribeOpStream } from "../control-api.js";
 import { opStreamEvents } from "./op-stream-events.js";
 import { beatWhileQueued } from "./queued-beat.js";
+import { EXECUTION_OWNER_WAIT_CODE } from "../execution-owner-wait.js";
 import { readOpTurns } from "../store.js";
 import { opCommittedWork } from "../../committing-tool-check.js";
 import { editsFilesWith } from "../work-check-in.js";
@@ -259,7 +260,8 @@ export async function runAgentViaCanonical(
     // which is what a watcher should say of a quiet stretch that follows,
     // whatever the provider streams meanwhile (some send a tool call whole).
     if (event.type === "turn_started") options.onEvent?.({ type: "op_heartbeat", opId: op.id, phase: "model" });
-    if (event.type === "error" && !errorMessage) {
+    // Waiting for an earlier worker is not why a run failed, if it later does.
+    if (event.type === "error" && !errorMessage && (event.body as { code?: unknown } | undefined)?.code !== EXECUTION_OWNER_WAIT_CODE) {
       const b = (event.body ?? {}) as Record<string, unknown>;
       errorCode = (b.code as string | undefined) ?? "error";
       const message = (b.message as string | undefined) ?? "(no message)";

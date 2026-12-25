@@ -281,6 +281,9 @@ export { resolveTerminalOpStatus, type TerminalOpResolution, type TerminalOpStat
 export { registerWorkTreeFingerprint, type WorkTreeFingerprint } from "./work-check-in.js";
 export { isEmbeddingModel } from "./model-capabilities.js";
 
+// What a queued op waits for when an earlier worker still holds it (op_status).
+export { earlierWorkerFor } from "./agent-runner/queued-beat.js";
+
 // Chat/session bridge helpers.
 export { opMessageRowToChatParam } from "./chat-runner.js";
 export { liveConversationOf } from "./session-conversation.js";

@@ -146,6 +146,11 @@ export interface CanonicalOpFields {
    * the failure's category. Durable, so a restart mid-wait resumes the same
    * count; cleared by the next turn that gets past the model call. */
   providerWait?: { attempt: number; of: number; waitedMs: number; reason: string } | null;
+  /** The earlier worker this op waits for before it can launch
+   * (execution-owner-wait.ts): since when, and until when at the latest if
+   * that worker stays silent (null while it still reports). Cleared when the
+   * op runs. */
+  ownerWait?: { since: string; until: string | null } | null;
   /** Durable unattended runtime failover state. Exact identities are
    * content-free and bind every transition to one signed runtime target. */
   runtimeFailover?: RuntimeFailoverState;

@@ -26,6 +26,7 @@ import { emit } from "./event-emitter.js";
 import { transitionOp, IllegalTransitionError, registerTerminalObserver } from "./state-machine.js";
 import { createLogger } from "../logger.js";
 import { recoverRejectedExecutionLaunch } from "./execution-launch-recovery.js";
+import { LiveExecutionOwnerError } from "./process-execution-claim.js";
 import { DependencySchedulerCoordinator } from "./dependency-scheduler.js";
 import { isPrivateSession, markSessionPrivate, privateSessionInScope, runForSession } from "../session/private-session.js";
 import { localJobSeats, runAsModelCaller } from "../local-runtimes/gpu-slots.js";
@@ -329,7 +330,7 @@ async function launch(
     await handle.done;
   } catch (error) {
     launchError = error as Error;
-    logger.error(`execution launch failed for ${op.id}: ${launchError.message}`);
+    if (!(error instanceof LiveExecutionOwnerError)) logger.error(`execution launch failed for ${op.id}: ${launchError.message}`);
   } finally {
     releaseReservation();
     // Match every reserved lane slot unless recovery already evicted this
@@ -350,7 +351,7 @@ async function launch(
     const backendOwnedSettlement = backend.adapterProvisioning === "backend";
     if ((launchError || backendOwnedSettlement) && (stillOurs || neverRegistered)) {
       const recovery = recoverRejectedExecutionLaunch(
-        op.id, launchPhase === "backend",
+        op.id, launchPhase === "backend", launchError,
       );
       if (recovery.kind === "retry") scheduleQueuedRetry(op.id, lane, recovery.delayMs);
       else if (backendOwnedSettlement && readOp(op.id)?.canonical?.state !== "queued") {

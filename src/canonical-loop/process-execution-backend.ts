@@ -4,6 +4,7 @@ import { fork, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { getRuntimeConfig } from "../config.js";
 import { getInternalAgentToken } from "../rbac.js";
+import { processAlive } from "../persistence/process-incarnation.js";
 import type { ExactDelegatedRuntimeDescriptor, Op } from "../ops/types.js";
 import { unifiedRegistry } from "../tools/registry.js";
 import { descriptorOwnerSessionId } from "./provider-adapter-factory.js";
@@ -18,6 +19,8 @@ import { notifyProcessRelayParent } from "./process-relay-parent-hook.js";
 import type { ProcessRelayNotice } from "./process-relay-contract.js";
 import {
   claimProcessExecution,
+  isIncarnationOf,
+  LiveExecutionOwnerError,
   ownerEvidence,
   readProcessExecutionClaim,
   removeProcessExecutionClaim,
@@ -37,7 +40,7 @@ export interface ProcessBackendOptions {
   execArgv?: string[];
   now?: () => number;
   spawn?: typeof fork;
-  isPidAlive?: (pid: number) => boolean;
+  isPidAlive?: (pid: number, incarnation?: string) => boolean;
   readyTimeoutMs?: number;
   onRelayNotice?: (notice: ProcessRelayNotice) => void;
   onFinalReconcile?: (opId: string) => void;
@@ -48,6 +51,7 @@ interface ReadyMessage {
   token: string;
   pid: number;
   processStartedAt: string;
+  incarnation?: string;
 }
 
 export class ProcessExecutionBackend implements ExecutionBackend {
@@ -57,7 +61,7 @@ export class ProcessExecutionBackend implements ExecutionBackend {
   private readonly execArgv: string[] | undefined;
   private readonly now: () => number;
   private readonly spawn: typeof fork;
-  private readonly pidAlive: (pid: number) => boolean;
+  private readonly pidAlive: (pid: number, incarnation?: string) => boolean;
   private readonly readyTimeoutMs: number;
   private readonly onRelayNotice: (notice: ProcessRelayNotice) => void;
   private readonly onFinalReconcile: (opId: string) => void;
@@ -67,7 +71,7 @@ export class ProcessExecutionBackend implements ExecutionBackend {
     this.execArgv = options.execArgv;
     this.now = options.now ?? Date.now;
     this.spawn = options.spawn ?? fork;
-    this.pidAlive = options.isPidAlive ?? isPidAlive;
+    this.pidAlive = options.isPidAlive ?? processAlive;
     this.readyTimeoutMs = options.readyTimeoutMs ?? READY_TIMEOUT_MS;
     this.onRelayNotice = options.onRelayNotice ?? notifyProcessRelayParent;
     this.onFinalReconcile = options.onFinalReconcile ?? notifyProcessRelayParent;
@@ -171,11 +175,10 @@ export class ProcessExecutionBackend implements ExecutionBackend {
     // Reclaim requires EVIDENCE of death, not absence of a heartbeat: a claim
     // whose pid is still alive with a stale heartbeat ("unknown") is a starved
     // owner, and stealing its claim would put two processes on one op. Throw
-    // on both "alive" and "unknown" — the launch retries after the owner
-    // either recovers (refreshes) or verifiably dies.
-    if (ownerEvidence(existing, { now: this.now, isPidAlive: this.pidAlive }) !== "dead") {
-      throw new Error("operation already has a live process owner");
-    }
+    // on both "alive" and "unknown" — the op waits, spending no launch attempt
+    // (execution-owner-wait.ts), until the owner exits or its claim goes stale.
+    const evidence = ownerEvidence(existing, { now: this.now, isPidAlive: this.pidAlive });
+    if (evidence !== "dead") throw new LiveExecutionOwnerError(existing, evidence);
     if (!removeProcessExecutionClaim(existing)) {
       throw new Error("process ownership changed during reclaim");
     }
@@ -274,6 +277,7 @@ function handoffAndWait(input: HandoffInput): Promise<void> {
         token,
         pid: ready.pid,
         processStartedAt: ready.processStartedAt,
+        ...(ready.incarnation ? { incarnation: ready.incarnation } : {}),
         heartbeatAt: new Date(now()).toISOString(),
       };
       if (!claimProcessExecution(claim)) {
@@ -315,7 +319,8 @@ function parseReady(
   const ready = value as Partial<ReadyMessage> | null;
   if (!ready || ready.type !== "ready" || ready.token !== token
     || !Number.isSafeInteger(ready.pid) || ready.pid !== childPid
-    || typeof ready.processStartedAt !== "string") return null;
+    || typeof ready.processStartedAt !== "string"
+    || (ready.incarnation !== undefined && !isIncarnationOf(ready.pid as number, ready.incarnation))) return null;
   const startedAt = Date.parse(ready.processStartedAt);
   if (!Number.isFinite(startedAt)
     || new Date(startedAt).toISOString() !== ready.processStartedAt
@@ -334,13 +339,4 @@ export function defaultEntryPath(): string {
   const js = fileURLToPath(new URL("./process-worker-entry.js", import.meta.url));
   if (existsSync(js)) return js;
   return fileURLToPath(new URL("./process-worker-entry.ts", import.meta.url));
-}
-
-function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }

@@ -71,6 +71,7 @@ export function openLeasedRun(op: Op, adapter: Adapter, workerId: string, leaseC
   // all scopes append to the same process-owned audit chain.
   try { ensureAriKernelScope(op.id); } catch { /* the evaluate path still fail-closes */ }
 
+  if (op.canonical?.ownerWait) op.canonical.ownerWait = null;
   transitionOp(op, "running", "leased");
   // Wall clock on EVERY lane, from the op's own budget (worker-wall-clock.ts):
   // it is the one brake on a livelock the cycle detector cannot see.

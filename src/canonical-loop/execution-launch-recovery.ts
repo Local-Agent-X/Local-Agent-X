@@ -1,6 +1,8 @@
 import { decideRecovery } from "../ops/heartbeat.js";
 import { readOp } from "../ops/op-store.js";
 import { emit } from "./event-emitter.js";
+import { waitForLiveOwner } from "./execution-owner-wait.js";
+import { LiveExecutionOwnerError } from "./process-execution-claim.js";
 import { persistOpKeepingSignals } from "./op-persist.js";
 import { transitionOp } from "./state-machine.js";
 
@@ -14,9 +16,14 @@ export type ExecutionLaunchRecovery =
 export function recoverRejectedExecutionLaunch(
   opId: string,
   allowRetry = true,
+  launchError: Error | null = null,
 ): ExecutionLaunchRecovery {
   const op = readOp(opId);
   if (!op || op.canonical?.state !== "queued") return { kind: "owned" };
+  if (launchError instanceof LiveExecutionOwnerError) {
+    return { kind: "retry", delayMs: waitForLiveOwner(op, launchError) };
+  }
+  if (op.canonical.ownerWait) op.canonical.ownerWait = null;
   // `committingCallsAlreadyMade` is false because the guard above admits only
   // `queued` ops: no turn is in flight, and the relaunch resumes at
   // `readLatestOpTurn + 1` (worker.ts), so a re-queued op that already committed

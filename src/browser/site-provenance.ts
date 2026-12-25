@@ -169,8 +169,8 @@ function spanReadings(text: string, start: number, end: number): string[] {
  *  security/secrets/user-given.ts): the one rule every outbound scan applies. */
 export function unvouchedSecretMatches(text: string, vouched?: (token: string) => boolean, given?: (value: string) => boolean): SecretMatch[] {
   return scanForSecrets(text).matches.filter((m) =>
-    !(vouched && canClearSecret(m.evidence, "shown-by-site") && spanReadings(text, m.startIndex, m.endIndex).some(vouched)) &&
-    !(given && canClearSecret(m.evidence, "user-typed") && given(text.slice(m.startIndex, m.endIndex))));
+    !(vouched && canClearSecret(m, "shown-by-site") && spanReadings(text, m.startIndex, m.endIndex).some(vouched)) &&
+    !(given && canClearSecret(m, "user-typed") && given(text.slice(m.startIndex, m.endIndex))));
 }
 
 /** The page the session's browser is on, as of its last result ("" if none). */

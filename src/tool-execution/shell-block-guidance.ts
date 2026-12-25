@@ -130,7 +130,7 @@ export function knownSecretShellBlockReason(toolName: string, args: unknown, use
   // as that shape and was not counted as known (found replaying TB2
   // sanitize-git-repo's commands, 2026-10-31).
   const hits = scanKnownSecretValues(payload)
-    .filter((m) => hasSecretEffect(m.evidence, "refuse:command") && !(canClearSecret(m.evidence, "user-typed") && carriesOnly(payload.slice(m.startIndex, m.endIndex), typed))).length;
+    .filter((m) => hasSecretEffect(m, "refuse:command") && !(canClearSecret(m, "user-typed") && carriesOnly(payload.slice(m.startIndex, m.endIndex), typed))).length;
   if (hits === 0 || commandSinksOnlyLocal(payload)) return null;
   return (
     `Shell is blocked for this command: it carries a stored secret value (${hits} occurrence${hits === 1 ? "" : "s"}, plain or encoded) — ` +

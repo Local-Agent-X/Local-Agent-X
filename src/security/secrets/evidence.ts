@@ -54,6 +54,21 @@ export type SecretEvidence =
   /** Encoded content too large to look inside (docs/adr/0006). */
   | "uninspected";
 
+/** A finding: what it rests on first, which is what it is named and judged by,
+ *  and what else was found in the very same text, which speaks for it wherever
+ *  the first has no say. A label over an encoded key is a label, and still a key
+ *  the day a label alone counts for nothing. */
+export interface SecretFinding {
+  evidence: SecretEvidence;
+  also?: SecretEvidence[];
+}
+
+/** Note that the text of `finding` rests on this as well. */
+export function restsAlsoOn(finding: SecretFinding, evidence: readonly SecretEvidence[]): void {
+  const more = evidence.filter((e) => e !== finding.evidence && !finding.also?.includes(e));
+  if (more.length > 0) finding.also = [...(finding.also ?? []), ...new Set(more)];
+}
+
 /** Values the registry holds. */
 const KNOWN = ["held", "sourced", "seen"] as const;
 /** What only the full scan finds, not the registry's own pass. */
@@ -83,8 +98,9 @@ const EFFECTS = {
   // ── Whole content withheld ──
   /** A work root's own env file, else shown as written. */
   "withhold:work-root-env": NOT_RANDOM,
-  /** A dotenv template, else an ordinary file: read as the credential file it is. */
-  "withhold:template": [...ANY, "setting-guess"],
+  /** A dotenv template sent with a call, copied for an undo or taken for a
+   *  workspace: judged as a credential file. Reading one is hide:template. */
+  "refuse:template-file": [...ANY, "setting-guess"],
   /** A command's output, when the value can reach a program that re-wraps it. */
   "withhold:reshaped": ["sourced"],
   // ── Registered: masked and refused from then on, in every chat ──
@@ -162,9 +178,11 @@ const setsOf = <K extends string>(rows: Readonly<Record<K, readonly SecretEviden
 const EFFECT_SETS = setsOf(EFFECTS);
 const CLEARANCE_SETS = setsOf(CLEARANCES);
 
-/** Does a finding resting on `evidence` have this effect? */
-export function hasSecretEffect(evidence: SecretEvidence, effect: SecretEffect): boolean {
-  return EFFECT_SETS.get(effect)!.has(evidence);
+const allOf = (of: SecretEvidence | SecretFinding): readonly SecretEvidence[] => (typeof of === "string" ? [of] : [of.evidence, ...(of.also ?? [])]);
+
+/** Does this finding, by anything it rests on, have this effect? */
+export function hasSecretEffect(of: SecretEvidence | SecretFinding, effect: SecretEffect): boolean {
+  return allOf(of).some((evidence) => EFFECT_SETS.get(effect)!.has(evidence));
 }
 
 /** Does everything the scan can report have this effect? Then a scan that is not
@@ -173,14 +191,17 @@ export function hasEffectWhateverFound(effect: SecretEffect): boolean {
   return ANY.every((evidence) => hasSecretEffect(evidence, effect));
 }
 
-/** What a send carrying such a finding meets. */
-export function sendVerdict(evidence: SecretEvidence): "refuse" | "ask" | "pass" {
-  return SEND[evidence];
+/** What a send carrying such a finding meets: the answer for what it rests on
+ *  first, and only when that is to pass, the strictest of the rest. */
+export function sendVerdict(of: SecretEvidence | SecretFinding): "refuse" | "ask" | "pass" {
+  const [first, ...rest] = allOf(of).map((evidence) => SEND[evidence]);
+  if (first !== "pass") return first;
+  return rest.includes("refuse") ? "refuse" : rest.includes("ask") ? "ask" : "pass";
 }
 
-/** Can this clear such a finding? */
-export function canClearSecret(evidence: SecretEvidence, by: SecretClearance): boolean {
-  return CLEARANCE_SETS.get(by)!.has(evidence);
+/** Can this clear such a finding, everything it rests on included? */
+export function canClearSecret(of: SecretEvidence | SecretFinding, by: SecretClearance): boolean {
+  return allOf(of).every((evidence) => CLEARANCE_SETS.get(by)!.has(evidence));
 }
 
 /** Does this effect need the full scan, or is the registry's own pass enough? */

@@ -5,15 +5,14 @@
  * (EGRESS_CHANNEL_TAINT "none"); the session's canary and a secret-shaped
  * value do.
  */
-import { hasEffectWhateverFound, hasSecretEffect } from "../security/secrets/evidence.js";
-import { scanForSecrets } from "../security/secrets/secret-scanner.js";
+import { hasEffectWhateverFound, hasSecretEffect, scanForSecrets } from "../security/secrets/index.js";
 import { checkCanariesInPayload } from "../threat/canaries.js";
 import { judgeEgress, type EgressJudgement, type UserChannelEgressState } from "./egress-judge.js";
 
 /** Does the text hold what may not go there? */
 function isRefused(payload: string): boolean {
   const scan = scanForSecrets(payload);
-  return !scan.clean && (hasEffectWhateverFound("refuse:user-channel") || scan.matches.some((m) => hasSecretEffect(m.evidence, "refuse:user-channel")));
+  return !scan.clean && (hasEffectWhateverFound("refuse:user-channel") || scan.matches.some((m) => hasSecretEffect(m, "refuse:user-channel")));
 }
 
 function liveState(scanSecrets: boolean): UserChannelEgressState {

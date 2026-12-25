@@ -24,7 +24,7 @@ const LIVE: SendEgressState = {
   checkCanariesInPayload,
   findTaintInPayload,
   containsKnownSecretValue: (payload, sessionId) => scanKnownSecretValues(payload).some((m) =>
-    hasSecretEffect(m.evidence, "refuse:wire") && !(canClearSecret(m.evidence, "user-typed") && userGaveSecret(sessionId, payload.slice(m.startIndex, m.endIndex)))),
+    hasSecretEffect(m, "refuse:wire") && !(canClearSecret(m, "user-typed") && userGaveSecret(sessionId, payload.slice(m.startIndex, m.endIndex)))),
 };
 
 // A multipart file part past this is judged on its head: the scanners cap

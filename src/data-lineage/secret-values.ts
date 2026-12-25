@@ -47,7 +47,7 @@ import {
   hasSecretEffect,
   canClearSecret,
   readsShapes,
-  type SecretEvidence,
+  type SecretFinding,
 } from "../security/secrets/index.js";
 import { SECRET_SCAN_CAP } from "./paths.js";
 import { createLogger } from "../logger.js";
@@ -158,7 +158,7 @@ export interface MaskedSecrets {
 
 /** `value`: what registering the span would register; null when it is a value no
  *  registry should match on, whatever the span rests on. */
-interface Span { start: number; end: number; replacement: string; value: string | null; kind: string; evidence: SecretEvidence }
+interface Span { start: number; end: number; replacement: string; value: string | null; kind: string; finding: SecretFinding }
 
 /** Which rows of evidence.ts this text answers to. */
 function lanesOf(opts: MaskOptions): { hide: "hide:output" | "hide:file" | "hide:template"; remember: "remember:output" | "remember:file" | "remember:template" } {
@@ -169,7 +169,7 @@ function lanesOf(opts: MaskOptions): { hide: "hide:output" | "hide:file" | "hide
 }
 
 /** Is `value` nothing to hide here: public by design, or its own file's setting? */
-function isCleared(evidence: SecretEvidence, value: string, opts: MaskOptions): boolean {
+function isCleared({ evidence }: SecretFinding, value: string, opts: MaskOptions): boolean {
   const ordinary = opts.ordinary?.has(value) === true;
   if (ordinary && canClearSecret(evidence, "ordinary-setting")) return true;
   return (ordinary || opts.knownOnly === true) && canClearSecret(evidence, "public") && isShownInFiles(value);
@@ -194,7 +194,7 @@ function jsonFieldSpans(head: string, endpoint: boolean): Span[] {
       start, end: start + raw.length, replacement: maskForDisplay(value),
       value: LOCATOR_VALUE_RE.test(value) || value.length < MIN_REGISTERED_ENDPOINT_VALUE ? null : value,
       kind: fromEndpoint ? "Secrets Endpoint Value" : fromRecord ? "Credential Record" : "Credential Field",
-      evidence: "field",
+      finding: { evidence: "field" },
     });
   }
   return spans;
@@ -204,30 +204,34 @@ function scannerSpans(head: string, opts: MaskOptions): Span[] {
   const spans: Span[] = [];
   const { hide } = lanesOf(opts);
   for (const m of readsShapes(hide) ? scanForSecrets(head).matches : scanKnownSecretValues(head)) {
-    if (!hasSecretEffect(m.evidence, hide)) continue;
-    const { evidence } = m;
+    // In a template only what it rests on first counts, as it did before a match
+    // said what else it rests on: there a labelled value is shown, and one that
+    // is an encoded key as well is not told apart.
+    if (!hasSecretEffect(hide === "hide:template" ? m.evidence : m, hide)) continue;
     if (m.valueStart !== undefined && m.valueEnd !== undefined) {
       const value = head.slice(m.valueStart, m.valueEnd);
-      if (isCleared(evidence, value, opts)) continue;
-      spans.push({ start: m.valueStart, end: m.valueEnd, replacement: maskForDisplay(value), value, kind: m.pattern, evidence });
+      if (isCleared(m, value, opts)) continue;
+      spans.push({ start: m.valueStart, end: m.valueEnd, replacement: maskForDisplay(value), value, kind: m.pattern, finding: m });
       continue;
     }
     // No nameable value (a PEM block, an encoded or normalized view, a
     // registered value): the whole span is the secret, and an encoded blob is
     // registered as-is so its verbatim form is caught too.
     const value = head.slice(m.startIndex, m.endIndex);
-    spans.push({ start: m.startIndex, end: m.endIndex, replacement: `[redacted-secret:${m.pattern}]`, value, kind: m.pattern, evidence });
+    spans.push({ start: m.startIndex, end: m.endIndex, replacement: `[redacted-secret:${m.pattern}]`, value, kind: m.pattern, finding: m });
   }
   return spans;
 }
+
+const EXACT: SecretFinding = { evidence: "exact" };
 
 /** Keys in an exact vendor format: masked in every scope, never registered. A
  *  format its vendor publishes stays in a file being read (public-values.ts). */
 function keyFormatSpans(head: string, opts: MaskOptions): Span[] {
   if (!hasSecretEffect("exact", lanesOf(opts).hide)) return [];
   return knownKeyFormatSpans(head)
-    .map(({ start, end, name }) => ({ start, end, replacement: maskForDisplay(head.slice(start, end)), value: head.slice(start, end), kind: name, evidence: "exact" as const }))
-    .filter(({ value }) => !isCleared("exact", value, opts));
+    .map(({ start, end, name }) => ({ start, end, replacement: maskForDisplay(head.slice(start, end)), value: head.slice(start, end), kind: name, finding: EXACT }))
+    .filter(({ value }) => !isCleared(EXACT, value, opts));
 }
 
 /**
@@ -247,7 +251,7 @@ export function maskSecretValues(text: string, opts: MaskOptions = {}): MaskedSe
   const values = new Set<string>();
   for (const s of kept) {
     kinds.add(s.kind);
-    if (s.value !== null && hasSecretEffect(s.evidence, remember)) values.add(s.value);
+    if (s.value !== null && hasSecretEffect(s.finding, remember)) values.add(s.value);
   }
   return { text: out + tail, masked: kept.length, kinds: [...kinds], values: [...values], hidden: kept.map((s) => ({ value: head.slice(s.start, s.end), shown: s.replacement })) };
 }
@@ -279,8 +283,8 @@ function replaceSpans(text: string, spans: Span[]): { text: string; kept: Span[]
  */
 export function maskHeldValues(text: string, values: readonly string[], kind: string): { text: string; masked: number } {
   if (!text || values.length === 0) return { text, masked: 0 };
-  const spans: Span[] = scanHeldValues(text, values, kind).filter((m) => hasSecretEffect(m.evidence, "hide:output")).map((m) => ({
-    start: m.startIndex, end: m.endIndex, replacement: `[redacted-secret:${kind}]`, value: null, kind, evidence: m.evidence,
+  const spans: Span[] = scanHeldValues(text, values, kind).filter((m) => hasSecretEffect(m, "hide:output")).map((m) => ({
+    start: m.startIndex, end: m.endIndex, replacement: `[redacted-secret:${kind}]`, value: null, kind, finding: m,
   }));
   const { text: out, kept } = replaceSpans(text, spans);
   return { text: out, masked: kept.length };

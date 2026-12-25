@@ -2,8 +2,7 @@
 // DATA CLASSIFICATION — Tag tool results with sensitivity labels
 // ═══════════════════════════════════════════════════════════════════
 
-import { CREDENTIAL_KEY_NAMES, CREDENTIAL_PATTERNS, patternEvidence } from "../security/secrets/credential-patterns.js";
-import { hasSecretEffect, type SecretEvidence } from "../security/secrets/evidence.js";
+import { CREDENTIAL_KEY_NAMES, CREDENTIAL_PATTERNS, hasSecretEffect, patternEvidence, type SecretEvidence } from "../security/secrets/index.js";
 import { EXTERNAL_CONTENT_BLOCK_RE, EXTERNAL_CONTENT_UNTERMINATED_RE } from "../external-content-markers.js";
 
 export type DataLabel =

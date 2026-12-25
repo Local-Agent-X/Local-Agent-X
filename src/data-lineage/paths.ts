@@ -20,8 +20,8 @@ function isCleanText(filePath: string): boolean {
     const bytes = readFileSync(filePath);
     if (bytes.length > SECRET_SCAN_CAP || containsNulByte(bytes)) return false;
     const text = bytes.toString("utf-8");
-    return secretsWithEffect(text, "withhold:template").length === 0 &&
-      !envCredentials(parseEnvFile(text).assignments).some((c) => c.secrets.some((s) => hasSecretEffect(envSecretEvidence(s), "withhold:template")));
+    return secretsWithEffect(text, "refuse:template-file").length === 0 &&
+      !envCredentials(parseEnvFile(text).assignments).some((c) => c.secrets.some((s) => hasSecretEffect(envSecretEvidence(s), "refuse:template-file")));
   } catch {
     return false; // not there to be judged
   }
@@ -204,6 +204,9 @@ export function isCredentialShapedFile(filePath: string): boolean {
 // so detection and masking cover the same head of a large output.
 export const SECRET_SCAN_CAP = 256 * 1024;
 
+/** `kinds` name what was found; `structured` is the answer for the effect asked about. */
+export interface DetectedSecrets { matched: boolean; kinds: string[]; structured: boolean }
+
 /**
  * Scan text (bash stdout, http response body, web fetch body) for secret-shaped
  * substrings. Returns `kinds` (canonical pattern names) only — NEVER the matched
@@ -219,7 +222,7 @@ export const SECRET_SCAN_CAP = 256 * 1024;
  * Caller responsibility: if `matched` is true, call recordSensitiveRead with
  * source "secret" to taint the session.
  */
-export function detectSecretsInOutput(text: string, effect: SecretEffect = "refuse:tainted-command"): { matched: boolean; kinds: string[]; structured: boolean } {
+export function detectSecretsInOutput(text: string, effect: SecretEffect = "refuse:tainted-command"): DetectedSecrets {
   if (!text || typeof text !== "string") return { matched: false, kinds: [], structured: false };
   const slice = text.length > SECRET_SCAN_CAP ? text.slice(0, SECRET_SCAN_CAP) : text;
   const kinds = new Set<string>();
@@ -233,7 +236,7 @@ export function detectSecretsInOutput(text: string, effect: SecretEffect = "refu
     // identifiers and hashes in ordinary source, so a caller that gates a heavy
     // response keys on `structured`, not `matched`, and a coincidental
     // identifier can't brick a benign read.
-    if (hasSecretEffect(m.evidence, effect)) structured = true;
+    if (hasSecretEffect(m, effect)) structured = true;
   }
 
   return { matched: kinds.size > 0, kinds: [...kinds], structured };

@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { CREDENTIAL_PATTERNS, patternEvidence } from "./credential-patterns.js";
 import { envCredentials, envSecretEvidence } from "./env-credentials.js";
+import { canClearSecret, hasSecretEffect, sendVerdict } from "./evidence.js";
 import { envSecretSource, knownEvidence, registerRedactedSecretValue, unregisterRedactedSecretValue, vaultSecretSource } from "./known-secrets.js";
 import { scanForSecrets, scanHeldValues, scanKnownSecretValues } from "./secret-scanner.js";
 import { decodeBudgetFor, peelEncodedRuns, scanEncodedViews } from "./secret-decode-engine.js";
@@ -35,6 +36,35 @@ describe("a match says what it rests on", () => {
     const peeled = peelEncodedRuns(b64("nothing much to see here"), { remaining: 0 });
     expect(decodeBudgetFor(0)).toBeGreaterThan(0);
     expect(scanEncodedViews(peeled).map((m) => m.evidence)).toEqual(["uninspected"]);
+  });
+
+  // The day a label alone counts for nothing, the key under it still must.
+  it.each([
+    ["encoded in part", `token=%67${VENDOR.slice(1)}`],
+    ["split by a zero-width character", `token=${VENDOR.slice(0, 2)}\u200b${VENDOR.slice(2)}`],
+  ])("a label over a vendor's key %s rests on the key too", (_how, text) => {
+    const [first, ...more] = scanForSecrets(text).matches;
+    expect([first.evidence, first.also, more]).toEqual(["label", ["disguised-format"], []]);
+    expect(first.pattern).toBe("Key-Value Secret");
+  });
+
+  it("a label found in a run the budget cut short does not vouch for the rest of it", () => {
+    const text = b64(`password: abcdef1234567890ABCDE ${b64(b64(`k ${VENDOR}`))}`);
+    const [whole] = scanEncodedViews(peelEncodedRuns(text));
+    const [cut] = scanEncodedViews(peelEncodedRuns(text, { remaining: text.length * 2 }));
+    expect([whole.evidence, whole.also]).toEqual(["disguised-format", undefined]);
+    expect([cut.evidence, cut.also]).toEqual(["disguised-guess", ["uninspected"]]);
+  });
+
+  it("what a finding also rests on speaks where the first has no say", () => {
+    // "field" stands for a guess whose own cells have been emptied: no send, no attachment.
+    expect(sendVerdict("field")).toBe("pass");
+    expect(sendVerdict({ evidence: "field", also: ["disguised-format"] })).toBe("ask");
+    expect(sendVerdict({ evidence: "field", also: ["disguised-format", "uninspected"] })).toBe("refuse");
+    expect(sendVerdict({ evidence: "label", also: ["uninspected"] })).toBe("ask"); // as today: the first answers while it has one
+    expect(hasSecretEffect("field", "refuse:attachment")).toBe(false);
+    expect(hasSecretEffect({ evidence: "field", also: ["disguised-format"] }, "refuse:attachment")).toBe(true);
+    expect(canClearSecret({ evidence: "disguised-guess", also: ["uninspected"] }, "user-typed")).toBe(false);
   });
 
   it("a registered value, by the strongest of those who vouch for it, plain or encoded", () => {

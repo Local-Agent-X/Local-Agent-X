@@ -18,14 +18,13 @@
  */
 
 import { CREDENTIAL_PATTERNS, catalogMatches, patternEvidence, type CredentialPattern } from "./credential-patterns.js";
-import type { SecretEvidence } from "./evidence.js";
+import type { SecretEvidence, SecretFinding } from "./evidence.js";
 import { type CharRun, hexWordRuns, isAnyBase64Char, maximalRuns, paddedClassRuns } from "./char-runs.js";
 
-export interface SecretMatch {
+/** What it rests on (`evidence`, `also`) is for evidence.ts to judge. Its `type`
+ *  and `pattern` only name it. */
+export interface SecretMatch extends SecretFinding {
   type: string;
-  /** What the match rests on. What may be done with it is evidence.ts's to say,
-   *  never its `type` or `pattern`, which only name it. */
-  evidence: SecretEvidence;
   pattern: string;
   value: string;
   masked: string;
@@ -341,6 +340,8 @@ export function scanEncodedViews(peeled: readonly PeeledRun[]): SecretMatch[] {
       out.push({
         type: "obfuscated",
         evidence: shape.evidence,
+        // What the budget did not reach may be a key, whatever was found first.
+        ...(p.complete ? {} : { also: ["uninspected" as const] }),
         pattern: `${shape.name} (${p.scheme.label})`,
         value: p.run.slice(0, 20) + (p.run.length > 20 ? "..." : ""),
         masked: maskSecret(p.run),

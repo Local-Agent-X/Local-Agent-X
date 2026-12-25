@@ -10,9 +10,9 @@
  * encoding handling.
  */
 
-import { CREDENTIAL_PATTERNS, catalogMatches } from "./credential-patterns.js";
+import { CREDENTIAL_PATTERNS, catalogMatches, patternEvidence } from "./credential-patterns.js";
 import { normalizeHomoglyphs, stripControlChars } from "../../sanitize.js";
-import type { SecretEvidence } from "./evidence.js";
+import { restsAlsoOn, type SecretEvidence } from "./evidence.js";
 import { knownEvidence, knownSecretValues, hasKnownSecretValues } from "./known-secrets.js";
 import {
   type SecretMatch,
@@ -106,7 +106,14 @@ export function scanNormalizedView(
         ? (outToOrig[ne - 1] ?? ne - 1) + 1
         : text.length;
       // Skip if this span is already covered by a raw match (additive only).
-      if (rawMatches.some(r => r.startIndex <= origStart && r.endIndex >= origEnd)) continue;
+      // A label's guess over it does not speak for a key it did not recognise.
+      const covering = rawMatches.filter(r => r.startIndex <= origStart && r.endIndex >= origEnd);
+      if (covering.length > 0) {
+        if (patternEvidence(pattern) === "format" && covering.every((r) => r.evidence === "label" || r.evidence === "connection")) {
+          for (const r of covering) restsAlsoOn(r, [disguisedEvidence(pattern)]);
+        }
+        continue;
+      }
       const value = match[1] || match[0];
       out.push({
         type: "obfuscated",

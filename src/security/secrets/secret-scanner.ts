@@ -17,7 +17,7 @@
 
 import { CREDENTIAL_PATTERNS, catalogMatches, patternEvidence } from "./credential-patterns.js";
 import { detectHighEntropyTokens } from "./entropy-detector.js";
-import { hasSecretEffect, sendVerdict, type SecretEffect } from "./evidence.js";
+import { hasSecretEffect, restsAlsoOn, sendVerdict, type SecretEffect } from "./evidence.js";
 import {
   type SecretMatch,
   maskSecret,
@@ -120,9 +120,10 @@ export function scanForSecrets(text: string): ScanResult {
     });
   }
 
-  // Deduplicate by position, keeping the strongest evidence for a span: the
-  // user's own stored AWS key is both a catalog shape and a known value, and
-  // the egress guard blocks harder on the second (matchTier).
+  // One match for a span: the first, unless a later one is refused outright and
+  // it is not (the user's own stored AWS key is both a catalog shape and a known
+  // value). The one kept says what the others rested on; a refused one needs no
+  // guess's word beside it.
   const bySpan = new Map<string, number>();
   const deduped: SecretMatch[] = [];
   for (const m of matches) {
@@ -133,6 +134,8 @@ export function scanForSecrets(text: string): ScanResult {
       deduped.push(m);
     } else if (matchTier(m) === "control" && matchTier(deduped[at]) !== "control") {
       deduped[at] = m;
+    } else {
+      restsAlsoOn(deduped[at], [m.evidence, ...(m.also ?? [])]);
     }
   }
 
@@ -146,7 +149,7 @@ export function scanForSecrets(text: string): ScanResult {
 /** The matches in `text` that have this effect (evidence.ts): what a caller that
  *  acts on a secret asks for, instead of scanning and judging the matches itself. */
 export function secretsWithEffect(text: string, effect: SecretEffect): SecretMatch[] {
-  return scanForSecrets(text).matches.filter((m) => hasSecretEffect(m.evidence, effect));
+  return scanForSecrets(text).matches.filter((m) => hasSecretEffect(m, effect));
 }
 
 /**
@@ -178,7 +181,7 @@ export function scanHeldValues(text: string, held: readonly string[], pattern: s
  * resolve. Which evidence is which is evidence.ts's `sendVerdict`.
  */
 export function matchTier(m: SecretMatch): "control" | "advisory" {
-  return sendVerdict(m.evidence) === "refuse" ? "control" : "advisory";
+  return sendVerdict(m) === "refuse" ? "control" : "advisory";
 }
 
 /**

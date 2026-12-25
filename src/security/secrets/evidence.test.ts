@@ -24,7 +24,7 @@ const EFFECTS: Record<SecretEffect, string> = {
   "hide:page-storage":                  "xxx    ..     .x.xxxx        ..    x",
   "hide:record":                        "xxx    ..     .xxxxxx        x.    x",
   "withhold:work-root-env":             "xxx    ..     .xxxxxx        ..    x",
-  "withhold:template":                  "xxx    ..     .xxxxxx        xx    x",
+  "refuse:template-file":               "xxx    ..     .xxxxxx        xx    x",
   "withhold:reshaped":                  ".x.    ..     .......        ..    .",
   "remember:output":                    "...    .x     .x.xxxx        ..    x",
   "remember:file":                      "...    ..     .......        ..    x",

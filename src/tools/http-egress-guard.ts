@@ -70,7 +70,7 @@ const tierOf = (matches: readonly SecretMatch[]): "control" | "advisory" =>
 
 /** The findings a send of `text` has to answer for. */
 const flaggedIn = (...args: Parameters<typeof unvouchedSecretMatches>): SecretMatch[] =>
-  unvouchedSecretMatches(...args).filter((m) => sendVerdict(m.evidence) !== "pass");
+  unvouchedSecretMatches(...args).filter((m) => sendVerdict(m) !== "pass");
 
 /** Returns null if the call may proceed, or a GuardBlock describing the refusal.
  *  `vouchedToken` clears an entropy-heuristic hit the destination's own site

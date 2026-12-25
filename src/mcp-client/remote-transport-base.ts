@@ -248,8 +248,7 @@ export abstract class MCPRemoteTransportBase implements MCPTransport {
         } else {
           openedAt = performance.now();
           for await (const event of readSseEvents(r.body as unknown as ReadableStream<Uint8Array>)) {
-            // Sent back as a header: one undici cannot send, or a huge one, is dropped rather than kept.
-            this.lastEventId = event.id !== undefined && EVENT_ID_RE.test(event.id) ? event.id : undefined;
+            this.lastEventId = sendableEventId(event.id);
             retry = event.retry ?? retry;
             h.event(event);
           }
@@ -476,6 +475,11 @@ export function describeMcpMediaType(contentType: string): string {
 function describeError(e: Error): string {
   const cause = (e as { cause?: unknown }).cause;
   return cause instanceof Error && cause.message && e.message === "fetch failed" ? cause.message : e.message;
+}
+
+/** An event id as Last-Event-ID may carry it: one undici cannot send in a header, or a huge one, is dropped rather than kept. */
+export function sendableEventId(id: string | undefined): string | undefined {
+  return id !== undefined && EVENT_ID_RE.test(id) ? id : undefined;
 }
 
 /** One JSON-RPC message or a batch of them; text that is not JSON carries none. */

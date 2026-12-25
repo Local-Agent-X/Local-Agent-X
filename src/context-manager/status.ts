@@ -1,7 +1,7 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 
 import { compactionTriggers } from "./compaction-policy.js";
-import { effectiveContextWindow, type AnthropicTransport } from "./effective-window.js";
+import { effectiveContextWindow, type AnthropicBillingLane } from "./effective-window.js";
 import { requestBudgetTokens } from "./output-reserve.js";
 import { anchoredTotalTokens, totalTokens, type TokenAnchor } from "./token-estimation.js";
 
@@ -25,7 +25,7 @@ export function getContextStatus(
   // Transport the context will be SENT on. Anthropic's CLI/OAuth path serves a
   // smaller effective window than the API-rated one, so its thresholds must
   // size against that. Omitted → nominal window (historical behavior).
-  transport?: AnthropicTransport,
+  transport?: AnthropicBillingLane,
   // The request's BASELINE token cost — system prompt + tool-schema manifest
   // (+ memory) that the adapter sends as separate params, so it never appears
   // in `messages`. Added to the estimate ONLY on the pure-estimate branch: a
@@ -52,7 +52,7 @@ export function getContextStatus(
 export function contextStatusForTokens(
   usedTokens: number,
   model: string,
-  transport?: AnthropicTransport,
+  transport?: AnthropicBillingLane,
 ): ContextStatus {
   const maxTokens = requestBudgetTokens(model, effectiveContextWindow(model, transport));
   const percentage = Math.round((usedTokens / maxTokens) * 100);

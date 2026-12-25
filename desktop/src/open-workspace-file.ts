@@ -25,6 +25,8 @@ import { realpathSync } from "fs";
 import { homedir } from "os";
 import { isAbsolute, relative, resolve, sep } from "path";
 
+import { describeUrl } from "./native-view-log";
+
 let workspaceRoot: string | null = null;
 
 /** The server's workspace root, from its boot announcement. Only an absolute
@@ -115,8 +117,17 @@ function resolveLinkedPath(path: unknown, allowedOutside: (path: string) => bool
   return resolveHomePath(path, allowedOutside);
 }
 
+/** What a log line says of a link: its kind, never its text. A page can pass an
+ *  address with a sign-in or a token in it, bare or after `workspace/`. */
+function describeLink(path: unknown): string {
+  if (typeof path !== "string") return "not text";
+  if (WORKSPACE_PREFIX.test(path)) return "a workspace path";
+  if (isAbsolute(path)) return "a full path";
+  return URL.canParse(path) ? `an address: ${describeUrl(path, "")}` : "a relative path";
+}
+
 function warnRefused(action: string, path: unknown, refused: string): string {
-  console.warn(`[desktop] ${action} refused (${refused}): ${JSON.stringify(path)}`);
+  console.warn(`[desktop] ${action} refused (${refused}): ${describeLink(path)}`);
   return refused;
 }
 
@@ -127,7 +138,7 @@ function warnRefused(action: string, path: unknown, refused: string): string {
 export async function openLinkedFile(path: string): Promise<string> {
   const resolved = resolveLinkedPath(path, (p) => VIEWABLE.test(p));
   if ("refused" in resolved) return warnRefused("open-file", path, resolved.refused);
-  console.log(`[desktop] Opening file: ${resolved.file}`);
+  console.log(`[desktop] Opening file: ${describeLink(path)}`);
   return shell.openPath(resolved.file);
 }
 

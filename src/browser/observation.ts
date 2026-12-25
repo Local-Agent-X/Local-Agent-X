@@ -214,12 +214,58 @@ export class ObservationRegistry {
     }
     this.observationCount++;
 
+    const extractFailed = degraded.some((d) => d.op === "elements");
+    const { prevRefs, newRefs, added, removed, changed } = this.reconcileRefs(raw, extractFailed);
+    const isInitial = this.observationCount === 1 || originChanged;
+    const offscreenCount = [...newRefs.values()].filter((r) => !r.inViewport).length;
+    const viewport = [...newRefs.values()].filter((r) => r.inViewport);
+
+    // Pure viewport change (scroll): the ref set is otherwise identical (nothing
+    // added / removed / changed) but a different slice is now on screen. Compare
+    // the in-viewport id set against the previous scan's so format() can report
+    // the scroll instead of a misleading "Page unchanged".
+    const prevVisible = new Set<number>();
+    for (const r of prevRefs.values()) if (r.inViewport) prevVisible.add(r.id);
+    let viewportChanged = viewport.length !== prevVisible.size;
+    if (!viewportChanged) {
+      for (const r of viewport) { if (!prevVisible.has(r.id)) { viewportChanged = true; break; } }
+    }
+
+    return {
+      url,
+      title,
+      isInitial,
+      full: isInitial ? [...newRefs.values()] : undefined,
+      added: isInitial ? [] : added,
+      removed: isInitial ? [] : removed,
+      changed: isInitial ? [] : changed,
+      offscreenCount,
+      totalCount: newRefs.size,
+      currentRefs: [...newRefs.values()],
+      viewport,
+      viewportChanged: !isInitial && viewportChanged,
+      obstructions,
+      dialogs,
+      crossOriginIframes: iframesAll.filter((i) => i.crossOrigin),
+      ...(degraded.length > 0 ? { degraded } : {}),
+    };
+  }
+
+  /** Match the scanned elements to the refs already held: a known signature keeps
+   *  its id, a new one mints an id, and a ref the scan no longer has is retired.
+   *  Commits the result as the live ref set and returns what changed. */
+  private reconcileRefs(raw: RawElement[], extractFailed: boolean): {
+    prevRefs: Map<number, DurableRef>;
+    newRefs: Map<number, DurableRef>;
+    added: DurableRef[];
+    removed: DurableRef[];
+    changed: Array<{ before: DurableRef; after: DurableRef }>;
+  } {
     const prevRefs = new Map(this.refs);
     const newRefs = new Map<number, DurableRef>();
     const added: DurableRef[] = [];
     const changed: Array<{ before: DurableRef; after: DurableRef }> = [];
 
-    const extractFailed = degraded.some((d) => d.op === "elements");
     if (extractFailed) {
       // A failed extractor says NOTHING about the page. Committing its empty
       // list would wipe still-valid refs and render as a clean "no interactive
@@ -280,39 +326,7 @@ export class ObservationRegistry {
     }
 
     this.refs = newRefs;
-    const isInitial = this.observationCount === 1 || originChanged;
-    const offscreenCount = [...newRefs.values()].filter((r) => !r.inViewport).length;
-    const viewport = [...newRefs.values()].filter((r) => r.inViewport);
-
-    // Pure viewport change (scroll): the ref set is otherwise identical (nothing
-    // added / removed / changed) but a different slice is now on screen. Compare
-    // the in-viewport id set against the previous scan's so format() can report
-    // the scroll instead of a misleading "Page unchanged".
-    const prevVisible = new Set<number>();
-    for (const r of prevRefs.values()) if (r.inViewport) prevVisible.add(r.id);
-    let viewportChanged = viewport.length !== prevVisible.size;
-    if (!viewportChanged) {
-      for (const r of viewport) { if (!prevVisible.has(r.id)) { viewportChanged = true; break; } }
-    }
-
-    return {
-      url,
-      title,
-      isInitial,
-      full: isInitial ? [...newRefs.values()] : undefined,
-      added: isInitial ? [] : added,
-      removed: isInitial ? [] : removed,
-      changed: isInitial ? [] : changed,
-      offscreenCount,
-      totalCount: newRefs.size,
-      currentRefs: [...newRefs.values()],
-      viewport,
-      viewportChanged: !isInitial && viewportChanged,
-      obstructions,
-      dialogs,
-      crossOriginIframes: iframesAll.filter((i) => i.crossOrigin),
-      ...(degraded.length > 0 ? { degraded } : {}),
-    };
+    return { prevRefs, newRefs, added, removed, changed };
   }
 
   static format(obs: BrowserObservation): string {

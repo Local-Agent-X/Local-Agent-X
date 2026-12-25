@@ -256,6 +256,18 @@ function populateConnectStep() {
   }
 }
 
+// Waits for a save's apiPost; throws with the server's reason unless the server
+// says it saved (apiPost returns a refusal like any other reply).
+async function onboardSaved(post) {
+  const reply = await post;
+  if (reply?.error || !reply?.ok) throw new Error(reply?.error || 'the server did not confirm the save');
+}
+
+function showOnboardSaveFailure(what, e) {
+  const status = document.getElementById('ob-connect-status');
+  if (status) { status.style.color = 'var(--err, #c66)'; status.textContent = `${what}: ${e.message}`; }
+}
+
 async function onboardSaveKey(provider, secretName) {
   const input = document.getElementById('ob-api-key');
   const status = document.getElementById('ob-connect-status');
@@ -264,7 +276,7 @@ async function onboardSaveKey(provider, secretName) {
     return;
   }
   try {
-    await apiPost('/api/secrets', { name: secretName, value: input.value.trim() });
+    await onboardSaved(apiPost('/api/secrets', { name: secretName, value: input.value.trim() }));
     // Route finishOnboarding to the key-based provider — e.g. picking
     // "OpenAI Codex" then saving a key means the real provider is "openai",
     // not the OAuth "codex".
@@ -273,7 +285,7 @@ async function onboardSaveKey(provider, secretName) {
     input.value = '';
     input.placeholder = '••••••••  (saved)';
   } catch (e) {
-    if (status) status.textContent = 'Failed to save key. Try again.';
+    showOnboardSaveFailure('Your API key was NOT saved', e);
   }
 }
 
@@ -282,30 +294,47 @@ async function onboardSaveCustom() {
   const input = document.getElementById('ob-api-key');
   const status = document.getElementById('ob-connect-status');
   if (!input || !input.value.trim()) { if (status) status.textContent = 'Please enter your API key.'; return; }
+  let notSaved = url ? 'The address and your API key were NOT saved' : 'Your API key was NOT saved';
   try {
-    if (url) await apiPost('/api/settings', { customBaseUrl: url });
-    await apiPost('/api/secrets', { name: 'CUSTOM_API_KEY', value: input.value.trim() });
+    if (url) {
+      await onboardSaved(apiPost('/api/settings', { customBaseUrl: url }));
+      notSaved = 'The address was saved, but your API key was NOT saved';
+    }
+    await onboardSaved(apiPost('/api/secrets', { name: 'CUSTOM_API_KEY', value: input.value.trim() }));
     _onboardProvider = 'custom';
     if (status) { status.style.color = 'var(--accent)'; status.textContent = 'Saved! Click Next to continue.'; }
     input.value = '';
     input.placeholder = '••••••••  (saved)';
   } catch (e) {
-    if (status) status.textContent = 'Failed to save. Try again.';
+    showOnboardSaveFailure(notSaved, e);
   }
 }
 
 async function onboardCheckOllama() {
   const status = document.getElementById('ob-connect-status');
+  const show = (color, text) => { if (status) { status.style.color = color; status.textContent = text; } };
+  const failed = 'var(--err, #c66)';
+  let res;
   try {
-    const res = await fetch('/api/models/local');
-    const data = await res.json();
-    if (data && data.length > 0) {
-      if (status) { status.style.color = 'var(--accent)'; status.textContent = 'Ollama connected! Found ' + data.length + ' model(s).'; }
-    } else {
-      if (status) status.textContent = 'Ollama is running but no models found. Run: ollama pull llama3';
-    }
+    res = await apiFetch('/api/models/local');
   } catch (e) {
-    if (status) status.textContent = 'Could not connect to Ollama. Make sure it is running.';
+    show(failed, 'Could not connect to Ollama. Make sure it is running.');
+    return;
+  }
+  // A body that isn't JSON is a failed check too, told by its status below.
+  const data = await res.json().catch(() => null);
+  if (res.status === 502 && data?.error) {
+    // The route's answer when Ollama isn't running; it says how to start it.
+    show(failed, data.error);
+  } else if (!res.ok) {
+    show(failed, `The Ollama check failed: ${data?.error || 'HTTP ' + res.status}`);
+  } else if (!Array.isArray(data?.models)) {
+    show(failed, 'The Ollama check failed: unexpected reply');
+  } else if (data.models.length === 0) {
+    show('var(--accent)', 'Ollama is running but no models found. Run: ollama pull llama3');
+  } else {
+    const names = data.models.slice(0, 3).map(m => m.name).join(', ') + (data.models.length > 3 ? ', …' : '');
+    show('var(--accent)', `Ollama connected! Found ${data.models.length} model(s): ${names}`);
   }
 }
 
@@ -317,10 +346,17 @@ async function onboardConnectOllamaCloud() {
     return;
   }
   if (status) { status.style.color = 'var(--muted)'; status.textContent = 'Connecting...'; }
+  // Same contract as the settings panel's connectOllamaCloud(): save the
+  // secret, then test-cloud validates it and returns the live model list.
+  // test-cloud tries the stored key, so after a refused save it would answer
+  // for an older one.
   try {
-    // Same contract as the settings panel's connectOllamaCloud(): save the
-    // secret, then test-cloud validates it and returns the live model list.
-    await apiPost('/api/secrets', { name: 'OLLAMA_CLOUD_API_KEY', value: input.value.trim() });
+    await onboardSaved(apiPost('/api/secrets', { name: 'OLLAMA_CLOUD_API_KEY', value: input.value.trim() }));
+  } catch (e) {
+    showOnboardSaveFailure('Your API key was NOT saved', e);
+    return;
+  }
+  try {
     const j = await apiPost('/api/ollama/test-cloud', {});
     if (j && j.ok) {
       _onboardProvider = 'ollama-cloud';

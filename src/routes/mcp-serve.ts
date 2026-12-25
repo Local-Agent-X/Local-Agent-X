@@ -83,7 +83,7 @@ function status(ctx: ServerContext): Body {
     thisMachine: thisMachine(),
     systemPrompt: homeNetworkSystemPrompt(process.platform, lanPort),
     ...(config.enabled && config.homeNetwork ? { pin: serveCertificate().pin } : {}),
-    peers: config.peers.map((p) => ({ id: p.id, kind: p.kind, name: p.name, createdAt: p.createdAt, turnsPerDay: peerTurnsPerDay(p), ...facts[p.id] })),
+    peers: config.peers.map((p) => ({ id: p.id, kind: p.kind, name: p.name, ...(p.access ? { access: p.access } : {}), createdAt: p.createdAt, turnsPerDay: peerTurnsPerDay(p), ...facts[p.id] })),
     pairing: servePairing().view(),
     appRequests: localAppRequests().waiting(),
     machines: pairedMachines(ctx),
@@ -170,7 +170,9 @@ function peerLimit(body: Body): Answer {
   }
   const config = readMcpServeConfig();
   const id = str(body.id);
-  if (!config.peers.some((p) => p.id === id)) return refuse(404, "No caller with that id");
+  const peer = config.peers.find((p) => p.id === id);
+  if (!peer) return refuse(404, "No caller with that id");
+  if (peer.access === "watch") return refuse(409, "This app only watches: it starts no turns");
   writeMcpServeConfig({ ...config, peers: config.peers.map((p) => (p.id === id ? { ...p, turnsPerDay: perDay as number } : p)) });
   return ok();
 }

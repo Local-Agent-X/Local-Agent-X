@@ -211,6 +211,16 @@ export function isCommittingCall(tool: string, args: unknown): boolean {
   return committingCallReason(tool, args) !== null;
 }
 
+/** Could ANY call of this tool land work on the user's request? The question
+ *  for a run's kit, asked before a call exists: true for a committing tool and
+ *  for one whose calls are judged by their arguments (it can commit, whether
+ *  or not a given call does), false for the agent's own task ledger. A run
+ *  whose tools all answer false reads and answers; nothing it can do writes. */
+export function toolCanCommitWork(name: string): boolean {
+  if (isLedgerTool(name)) return false;
+  return committingSpecOf(name) !== undefined || isCommittingTool(name);
+}
+
 /** Minimal structural view of one stored tool-call summary row — the fields
  *  canonical-loop/types.ts:ToolCallSummary carries that the op-level checks
  *  read. Declared here rather than imported for the same leaf reason as

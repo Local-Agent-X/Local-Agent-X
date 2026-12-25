@@ -5,7 +5,9 @@ function navigate(route) {
   const isPin = route.startsWith('pin:');
   if (!isPin && !ROUTES.includes(route)) route = 'chat';
   const prevRoute = currentRoute();
-  location.hash = '#' + route;
+  // A pin already named by the hash keeps it as it is spelled: respelling a typed
+  // link would add a history entry that Back could never get past.
+  if (!isPin || route !== prevRoute) location.hash = '#' + routeToHash(route);
 
   // IDE fullscreen hides the sidebar. Keep the class in sync with whether
   // the IDE is actually visible on the apps page — otherwise nav-away
@@ -77,9 +79,23 @@ function navigate(route) {
   if (!isPin && window['init_' + route]) window['init_' + route]();
 }
 
+// The browser percent-encodes some characters of a hash and not others, and a
+// pin's name may hold a literal "%41". So the name is encoded whole when it is
+// written and decoded once when it is read: currentRoute gives back the route
+// navigate was given.
+function routeToHash(route) {
+  if (!route.startsWith('pin:')) return route;
+  // Half of a surrogate pair has no encoding: write that name as it is, so the
+  // pin still opens. The hash cannot hold it, so it will not read back the same.
+  try { return 'pin:' + encodeURIComponent(route.slice(4)); } catch { return route; }
+}
+
 function currentRoute() {
   const hash = location.hash.slice(1) || 'chat';
-  if (hash.startsWith('pin:')) return hash;
+  if (hash.startsWith('pin:')) {
+    // A typed link can hold a stray "%", which has no decoding: read it as typed.
+    try { return 'pin:' + decodeURIComponent(hash.slice(4)); } catch { return hash; }
+  }
   return ROUTES.includes(hash) ? hash : 'chat';
 }
 
@@ -90,6 +106,9 @@ function loadSidebarPins() {
     .then(data => {
       _sidebarPins = data.pins || [];
       renderSidebarPins();
+      // The boot navigate ran before the pins were known, so it opened no pin.
+      const route = currentRoute();
+      if (route.startsWith('pin:')) navigate(route);
     }).catch(() => {});
 }
 
@@ -103,8 +122,8 @@ function renderSidebarPins() {
   }
   section.style.display = '';
   list.innerHTML = _sidebarPins.map(p =>
-    '<div class="pinned-item" data-route="pin:' + esc(p.name) + '" onclick="navigate(\'pin:' + esc(p.name) + '\')" title="' + esc(p.name) + '">' +
-      '<span class="pinned-icon">' + (p.icon || '📌') + '</span>' +
+    '<div class="pinned-item" data-route="pin:' + esc(p.name) + '" onclick="navigate(this.dataset.route)" title="' + esc(p.name) + '">' +
+      '<span class="pinned-icon">' + esc(p.icon || '📌') + '</span>' +
       '<span class="pinned-name">' + esc(p.name) + '</span>' +
     '</div>'
   ).join('');

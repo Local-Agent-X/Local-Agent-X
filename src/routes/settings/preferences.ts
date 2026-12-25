@@ -90,82 +90,9 @@ function persistBootFields(dataDir: string, body: Record<string, unknown>): stri
   return workspaceRefused;
 }
 
-export const handlePreferencesRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
+/** The dynamic sidebar items: list, pin, unpin. */
+const handleSidebarPinRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
-
-  // Settings CRUD — schema-driven runtime persistence.
-  //
-  // The POST body is a flat bag; we always persist it to settings.json
-  // (UI cache), then for each field listed in RUNTIME_SETTINGS we ALSO
-  // promote it to config.json + ctx.config so the server runtime reads
-  // the same value the UI just set. Adding a new runtime-bound setting
-  // is a single line in settings-schema.ts — no edits here.
-  if (method === "POST" && url.pathname === "/api/settings") {
-    const body = await safeParseBody(req); if (body === null) { json(400, { error: "Invalid JSON" }); return true; }
-    // Read + write through getRuntimeConfig(). The config disk-watcher's hot
-    // reload updates that object in place (reloadRuntimeConfig), so it and
-    // ctx.config are one object carrying any hand edit made directly in
-    // config.json; persisting a separate snapshot would clobber that edit.
-    const runtimeConfig = getRuntimeConfig();
-    const undeclared = Object.keys(body).filter((k) => !settingSpec(k));
-    if (undeclared.length > 0) {
-      json(400, { error: `No such setting: ${undeclared.join(", ")}. GET /api/settings/schema lists every setting and who may change it.` });
-      return true;
-    }
-    if (!hasValidOperatorToken(req, runtimeConfig.authToken)) {
-      const refusal = agentSettingsRefusal(body);
-      if (refusal) { json(403, { error: refusal }); return true; }
-    }
-    // settings.json, the running config + config.json for runtime fields, the
-    // effects of a changed runtime field, and the broadcast to open tabs
-    // (settings-apply.ts). A runtime value that fails its schema is dropped
-    // silently — it keeps its old value and the next GET re-syncs the UI.
-    await applySettings(body);
-    // After the runtime save: it merges the running config over config.json,
-    // and the running config still holds the old port and workspace.
-    const workspaceRefused = persistBootFields(ctx.dataDir, body);
-
-    json(200, workspaceRefused ? { ok: true, workspaceRefused } : { ok: true }); return true;
-  }
-  if (method === "GET" && url.pathname === "/api/settings") {
-    const merged: Record<string, unknown> = { ...loadSettings() };
-    // Overlay live runtime values for every schema-listed field. This is
-    // what makes the source-of-truth refactor work: the UI sees what the
-    // server actually uses, not whatever was last written to settings.json
-    // (which could be stale if the runtime value was changed via profile
-    // defaults, env vars, or any path that doesn't round-trip through here).
-    const runtimeConfig = getRuntimeConfig();
-    for (const field of RUNTIME_SETTINGS) {
-      const live = (runtimeConfig as unknown as Record<string, unknown>)[field.field];
-      if (live !== undefined) merged[field.field] = live;
-    }
-    // port + workspace live in config.json (not settings.json / RUNTIME_SETTINGS),
-    // so the overlay above doesn't surface them — read them directly so Settings
-    // shows the real, persisted (pending-restart) values, not the HTML defaults.
-    const onDisk = readConfigFile(join(ctx.dataDir, "config.json"));
-    if (onDisk.port !== undefined) merged.port = onDisk.port;
-    if (onDisk.workspace !== undefined) merged.workspace = onDisk.workspace;
-    // Capability, not a setting: tells the UI whether self_edit can exist on
-    // this install (git checkout) so the Developer Mode card only renders
-    // where flipping it could ever do anything. Packaged installs hide it.
-    try {
-      const { isGitCheckout } = await import("../../self-edit/agents-rules.js");
-      merged.selfEditAvailable = isGitCheckout();
-    } catch { merged.selfEditAvailable = false; }
-    json(200, merged);
-    return true;
-  }
-
-  // Schema introspection — returned to agents (and other clients) so they
-  // can discover valid field names + enum values for /api/settings without
-  // guessing. Live failure that motivated this 2026-05-19: agent guessed
-  // `shellAccess` instead of `enableShell`, server accepted the merge,
-  // agent claimed success. Fix is to make the canonical field list
-  // queryable.
-  if (method === "GET" && url.pathname === "/api/settings/schema") {
-    json(200, { fields: publicSchema() });
-    return true;
-  }
 
   // ── Sidebar Pins ──
   // Dynamic sidebar items stored in settings.json — survive updates, agent-controllable
@@ -248,6 +175,86 @@ export const handlePreferencesRoutes: RouteHandler = async (method, url, req, re
     json(200, { ok: true, pins }); return true;
   }
 
+  return false;
+};
+
+export const handlePreferencesRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
+  const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
+
+  // Settings CRUD — schema-driven runtime persistence.
+  //
+  // The POST body is a flat bag; we always persist it to settings.json
+  // (UI cache), then for each field listed in RUNTIME_SETTINGS we ALSO
+  // promote it to config.json + ctx.config so the server runtime reads
+  // the same value the UI just set. Adding a new runtime-bound setting
+  // is a single line in settings-schema.ts — no edits here.
+  if (method === "POST" && url.pathname === "/api/settings") {
+    const body = await safeParseBody(req); if (body === null) { json(400, { error: "Invalid JSON" }); return true; }
+    // Read + write through getRuntimeConfig(). The config disk-watcher's hot
+    // reload updates that object in place (reloadRuntimeConfig), so it and
+    // ctx.config are one object carrying any hand edit made directly in
+    // config.json; persisting a separate snapshot would clobber that edit.
+    const runtimeConfig = getRuntimeConfig();
+    const undeclared = Object.keys(body).filter((k) => !settingSpec(k));
+    if (undeclared.length > 0) {
+      json(400, { error: `No such setting: ${undeclared.join(", ")}. GET /api/settings/schema lists every setting and who may change it.` });
+      return true;
+    }
+    if (!hasValidOperatorToken(req, runtimeConfig.authToken)) {
+      const refusal = agentSettingsRefusal(body);
+      if (refusal) { json(403, { error: refusal }); return true; }
+    }
+    // settings.json, the running config + config.json for runtime fields, the
+    // effects of a changed runtime field, and the broadcast to open tabs
+    // (settings-apply.ts). A runtime value that fails its schema is dropped
+    // silently — it keeps its old value and the next GET re-syncs the UI.
+    await applySettings(body);
+    // After the runtime save: it merges the running config over config.json,
+    // and the running config still holds the old port and workspace.
+    const workspaceRefused = persistBootFields(ctx.dataDir, body);
+
+    json(200, workspaceRefused ? { ok: true, workspaceRefused } : { ok: true }); return true;
+  }
+  if (method === "GET" && url.pathname === "/api/settings") {
+    const merged: Record<string, unknown> = { ...loadSettings() };
+    // Overlay live runtime values for every schema-listed field. This is
+    // what makes the source-of-truth refactor work: the UI sees what the
+    // server actually uses, not whatever was last written to settings.json
+    // (which could be stale if the runtime value was changed via profile
+    // defaults, env vars, or any path that doesn't round-trip through here).
+    const runtimeConfig = getRuntimeConfig();
+    for (const field of RUNTIME_SETTINGS) {
+      const live = (runtimeConfig as unknown as Record<string, unknown>)[field.field];
+      if (live !== undefined) merged[field.field] = live;
+    }
+    // port + workspace live in config.json (not settings.json / RUNTIME_SETTINGS),
+    // so the overlay above doesn't surface them — read them directly so Settings
+    // shows the real, persisted (pending-restart) values, not the HTML defaults.
+    const onDisk = readConfigFile(join(ctx.dataDir, "config.json"));
+    if (onDisk.port !== undefined) merged.port = onDisk.port;
+    if (onDisk.workspace !== undefined) merged.workspace = onDisk.workspace;
+    // Capability, not a setting: tells the UI whether self_edit can exist on
+    // this install (git checkout) so the Developer Mode card only renders
+    // where flipping it could ever do anything. Packaged installs hide it.
+    try {
+      const { isGitCheckout } = await import("../../self-edit/agents-rules.js");
+      merged.selfEditAvailable = isGitCheckout();
+    } catch { merged.selfEditAvailable = false; }
+    json(200, merged);
+    return true;
+  }
+
+  // Schema introspection — returned to agents (and other clients) so they
+  // can discover valid field names + enum values for /api/settings without
+  // guessing. Live failure that motivated this 2026-05-19: agent guessed
+  // `shellAccess` instead of `enableShell`, server accepted the merge,
+  // agent claimed success. Fix is to make the canonical field list
+  // queryable.
+  if (method === "GET" && url.pathname === "/api/settings/schema") {
+    json(200, { fields: publicSchema() });
+    return true;
+  }
+
   // Custom pages
   if (method === "GET" && url.pathname === "/api/custom-pages") {
     const registryPath = join(ctx.dataDir, "custom-pages.json");
@@ -271,5 +278,5 @@ export const handlePreferencesRoutes: RouteHandler = async (method, url, req, re
     json(200, { ok: true, deleted: pageName }); return true;
   }
 
-  return false;
+  return handleSidebarPinRoutes(method, url, req, res, ctx, _role);
 };

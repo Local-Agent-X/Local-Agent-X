@@ -80,7 +80,7 @@ async function advisorAttempt(
 /** `unverified`: no scenario failed, but some could not be judged even on a
  *  second try. Nothing for a fix worker to do, and not a pass either: the run
  *  goes on and says so. */
-export type RecoveryOutcome =
+export type PhaseGateRecoveryOutcome =
   | { kind: "recovered" }
   | { kind: "unverified"; reason: string }
   | { kind: "halt-with-context"; reason: string }
@@ -95,7 +95,7 @@ export async function attemptPhaseGateScoring(
   chunk: ParsedChunk,
   emit: (e: Omit<LoopEvent, "elapsedMs">) => void,
   totalChunks: number,
-): Promise<RecoveryOutcome> {
+): Promise<PhaseGateRecoveryOutcome> {
   emit({ type: "review-result", chunkNumber: chunk.number, totalChunks, message: "phase-gate hit — attempting auto-scoring" });
 
   const firstPass = await runPhaseGateScoring({
@@ -123,7 +123,7 @@ async function runAdvisorDrivenRecovery(
   totalChunks: number,
   initialAllReports: ScoreReport[],
   initialFailedReports: ScoreReport[],
-): Promise<RecoveryOutcome> {
+): Promise<PhaseGateRecoveryOutcome> {
   let allReports = initialAllReports;
   let failedReports = initialFailedReports;
 

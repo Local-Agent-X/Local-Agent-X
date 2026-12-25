@@ -4,7 +4,13 @@
 // each pause and sends the sentence back as a `final`, with `partial`s while
 // the words are still coming; the caller decides what a sentence does.
 
-const WORKLET = '/js/voice/mic-capture-worklet.js?v=vb2';
+const WORKLET = '/js/voice/mic-capture-worklet.js?v=vb3';
+const MIC_LOST = 'the microphone was disconnected';
+
+// Errors the server sends with the session still open (voice-session/index.ts):
+// `whisper_error` is one sentence it could not transcribe, `stt_error` only the
+// live preview of one, whose `final` still comes.
+const LISTENING_GOES_ON = new Set(['whisper_error', 'stt_error']);
 
 /** What a voice-socket message means for the orb, or null for one it ignores. */
 export function voiceEvent(msg) {
@@ -48,8 +54,11 @@ function openSocket(token, sessionId) {
 }
 
 /**
- * Start listening. `on(event)` gets each voiceEvent; `sphere` (optional) is
- * the voice orb, which follows the mic's level. Returns { setMuted, stop }.
+ * Start listening. `on(event)` gets each voiceEvent, and `{ kind: 'missed' }`
+ * for a sentence that could not be transcribed. An `error` is the end: the mic
+ * and the socket are closed by the time it arrives, and nothing follows it.
+ * `sphere` (optional) is the voice orb, which follows the mic's level.
+ * Returns { setMuted, stop }.
  */
 export async function startListening({ token, sessionId, on, sphere }) {
   const desktop = window.desktop;
@@ -59,33 +68,66 @@ export async function startListening({ token, sessionId, on, sphere }) {
   const mic = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
   });
-  const ctx = new AudioContext();
-  if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
-  await ctx.audioWorklet.addModule(WORKLET);
-  const ws = await openSocket(token, sessionId);
+  let ctx = null;
+  let ws = null;
+  let node = null;
   let stopped = false;
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    if (node) node.port.postMessage({ cmd: 'stop' });
+    if (ws) ws.close();
+    for (const t of mic.getTracks()) t.stop();
+    if (ctx) ctx.close().catch(() => {});
+  }
+  function end(message) {
+    if (stopped) return;
+    stop();
+    on({ kind: 'error', message });
+  }
+
+  try {
+    ctx = new AudioContext();
+    if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+    await ctx.audioWorklet.addModule(WORKLET);
+    ws = await openSocket(token, sessionId);
+    if (mic.getTracks().some((t) => t.readyState === 'ended')) throw new Error(MIC_LOST);
+
+    const source = ctx.createMediaStreamSource(mic);
+    node = new AudioWorkletNode(ctx, 'mic-capture');
+    node.port.onmessage = (e) => {
+      if (e.data && e.data.type === 'pcm' && ws.readyState === WebSocket.OPEN) ws.send(e.data.pcm);
+    };
+    source.connect(node);
+    node.port.postMessage({ cmd: 'start' });
+    if (sphere && typeof sphere.attachMicAnalyser === 'function') {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 2048;
+      source.connect(analyser);
+      sphere.attachMicAnalyser(analyser);
+    }
+  } catch (err) {
+    stop();
+    throw err;
+  }
+
   ws.onmessage = (m) => {
-    if (typeof m.data !== 'string') return;
+    if (stopped || typeof m.data !== 'string') return;
     let msg;
     try { msg = JSON.parse(m.data); } catch { return; }
+    if (msg && LISTENING_GOES_ON.has(msg.type)) {
+      console.warn('[drive-orb]', msg.type, msg.message);
+      if (msg.type === 'whisper_error') on({ kind: 'missed' });
+      return;
+    }
     const ev = voiceEvent(msg);
-    if (ev) on(ev);
+    if (!ev) return;
+    if (ev.kind === 'error') end(ev.message);
+    else on(ev);
   };
-  ws.onclose = () => { if (!stopped) on({ kind: 'error', message: 'speech recognition disconnected' }); };
-
-  const source = ctx.createMediaStreamSource(mic);
-  const node = new AudioWorkletNode(ctx, 'mic-capture');
-  node.port.onmessage = (e) => {
-    if (e.data && e.data.type === 'pcm' && ws.readyState === WebSocket.OPEN) ws.send(e.data.pcm);
-  };
-  source.connect(node);
-  node.port.postMessage({ cmd: 'start' });
-  if (sphere && typeof sphere.attachMicAnalyser === 'function') {
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 2048;
-    source.connect(analyser);
-    sphere.attachMicAnalyser(analyser);
-  }
+  ws.onclose = () => end('speech recognition disconnected');
+  // Unplugged, or its permission taken back.
+  for (const t of mic.getTracks()) t.onended = () => end(MIC_LOST);
 
   return {
     // Muted, the mic stays open but nothing is sent: unmuting is instant.
@@ -93,12 +135,6 @@ export async function startListening({ token, sessionId, on, sphere }) {
       node.port.postMessage({ cmd: muted ? 'stop' : 'start' });
       for (const t of mic.getAudioTracks()) t.enabled = !muted;
     },
-    stop() {
-      stopped = true;
-      try { node.port.postMessage({ cmd: 'stop' }); } catch {}
-      try { ws.close(); } catch {}
-      for (const t of mic.getTracks()) t.stop();
-      ctx.close().catch(() => {});
-    },
+    stop,
   };
 }

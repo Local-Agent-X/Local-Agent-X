@@ -71,6 +71,45 @@ describe("readSseEvents", () => {
     expect((await all(stream(split))).map(e => e.data)).toEqual(["café", "ok"]);
   });
 
+  it("hands over a retry or id sent in a block with no data", async () => {
+    const got = await all(stream([
+      "id: 1\ndata: one\n\n", "retry: 3000\n\n", "id: 2\n\n", ": keep-alive\nid: 3\nretry: 4000\n\n", ": ping\nunknown: x\n\n", "data: two\n\n",
+    ]));
+    expect(got).toEqual([
+      { event: "message", data: "one", id: "1", retry: undefined },
+      { event: "message", data: "", id: "1", retry: 3000 },
+      { event: "message", data: "", id: "2", retry: undefined },
+      { event: "message", data: "", id: "3", retry: 4000 },
+      { event: "message", data: "two", id: "3", retry: undefined },
+    ]);
+  });
+
+  it("gives the next event the retry and id of the data-less blocks that came in the same chunk", async () => {
+    expect(await all(stream(["retry: 3000\n\nid: 2\n\ndata: one\n\ndata: two\n\n"]))).toEqual([
+      { event: "message", data: "one", id: "2", retry: 3000 },
+      { event: "message", data: "two", id: "2", retry: undefined },
+    ]);
+  });
+
+  it("hands over a retry whose block the stream cut off, but not that block's id", async () => {
+    expect(await all(stream(["id: 1\ndata: one\n\n", "id: 2\nretry: 3000\n"]))).toEqual([
+      { event: "message", data: "one", id: "1", retry: undefined },
+      { event: "message", data: "", id: "1", retry: 3000 },
+    ]);
+  });
+
+  it("never hands over a data-less block under its own event type", async () => {
+    expect(await all(stream(["event: endpoint\nid: 1\n\n"]))).toEqual([{ event: "message", data: "", id: "1", retry: undefined }]);
+  });
+
+  it("holds a retry until the stream has sent an event or an id, so a reader does not take its missing id for a cleared one", async () => {
+    expect(await all(stream(["retry: 3000\n\n"]))).toEqual([]);
+    expect(await all(stream(["retry: 3000\n\n", "data: one\n\n", "retry: 4000\n\n"]))).toEqual([
+      { event: "message", data: "one", id: undefined, retry: 3000 },
+      { event: "message", data: "", id: undefined, retry: 4000 },
+    ]);
+  });
+
   it("stops at the body cap", async () => {
     const body = stream(["data: " + "x".repeat(40) + "\n\n", "data: more\n\n"]);
     await expect(all(body, { maxTotalBytes: 32 })).rejects.toThrow(ReplyTooLarge);

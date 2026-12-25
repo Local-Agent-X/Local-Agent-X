@@ -17,10 +17,10 @@ export const twitterIntegration: IntegrationDeclaration = {
   category: "media",
   authType: "oauth2",
   authInstructions: [
-    "1. Go to developer.x.com, sign in and add credits under Billing: X charges your developer account for every post and read",
+    "1. Go to console.x.com, sign in and add credits under Billing: X charges your developer account for every post and read",
     "2. Create an app",
-    "3. In the app's settings, under User authentication settings, press Set up: App permissions Read and write; Type of App Native App; Callback URI http://127.0.0.1:43917/callback; Website URL any page of yours. Save",
-    "4. Copy the OAuth 2.0 Client ID (a Native App has no secret)",
+    "3. In the app's settings, under User authentication settings, press Set up: if it shows App permissions, choose Read and write; Type of App Native App; Callback URI http://127.0.0.1:43917/callback; Website URL any page of yours. Save",
+    "4. Under Keys and tokens, copy the OAuth 2.0 Client ID (a Native App has no secret)",
     "5. Open Use your own X app below, paste the Client ID, then Sign in with X",
     "",
     "To read without signing in: under Keys and tokens, generate the Bearer Token and paste it with Set up.",

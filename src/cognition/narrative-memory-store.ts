@@ -55,7 +55,7 @@ const narrativeStore = createJsonStore<{ narratives: Narrative[] }>(storeFile, {
   caps: { narratives: MAX_NARRATIVES },
 });
 
-export function loadStore(): NarrativeStore {
+export function loadNarrativeStore(): NarrativeStore {
   return narrativeStore.load();
 }
 

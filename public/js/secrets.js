@@ -21,7 +21,7 @@ function renderSecretsList() {
     return;
   }
   el.innerHTML = secrets.map(s => `
-    <div class="drill-card" onclick="selectSecretItem('${esc(s.name)}')">
+    <div class="drill-card" data-secret-name="${esc(s.name)}" onclick="selectSecretItem(this.dataset.secretName)">
       <div class="drill-card-title"><span class="secret-dot"></span>${esc(s.name)}</div>
       ${s.service ? `<div class="drill-card-sub">${esc(s.service)}</div>` : '<div class="drill-card-sub" style="color:var(--muted);opacity:.5">no service</div>'}
     </div>

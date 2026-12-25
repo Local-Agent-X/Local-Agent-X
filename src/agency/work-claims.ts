@@ -34,6 +34,7 @@ import { locateInRepo } from "./repo-locate.js";
 import { normRepoPath, repoPathsOverlap } from "./path-overlap.js";
 import { errandRootOf } from "../browser/session-owner-registry.js";
 import { isSentByApp } from "../chat-ws/app-message-text.js";
+import { runNameOfSession } from "./running-workers.js";
 
 export const CHAT_IDLE_HOLD_MS = 30 * 60_000;
 export const RECENT_MS = 2 * 60 * 60_000;
@@ -41,7 +42,7 @@ export const WORKER_START_GRACE_MS = 5 * 60_000;
 const MAX_CLAIMS = 200;
 const READ_CACHE_MS = 1_000;
 
-export interface Claim {
+export interface PathClaim {
   /** Repo-relative, `/`-separated, as the agent named it. */
   path: string;
   source: "declared" | "written";
@@ -70,7 +71,7 @@ export interface WorkHolder {
    *  write time, so a process that never ran it, and the panel after the run
    *  ended, still know whose errand it was. */
   worksFor?: string;
-  claims: Claim[];
+  claims: PathClaim[];
   lastActiveAt: string;
 }
 
@@ -209,7 +210,7 @@ export function liveHolders(repoKey?: string): HolderView[] {
 }
 
 /** A holder's name for the user: a chat by its title in the chat list, a
- *  worker by its task. Null for a chat that is no longer in the lists. A chat
+ *  worker by its run's name (recordClaims), or its task when it has none. Null for a chat that is no longer in the lists. A chat
  *  used to be named by the first words of the turn that started its work, so
  *  the strip showed names the sidebar never did (2026-11-20). */
 export type HolderNames = (h: Pick<WorkHolder, "kind" | "sessionId" | "displayName">) => string | null;
@@ -258,7 +259,7 @@ export interface ClaimInput {
   opId?: string;
   /** Absolute paths. */
   paths: string[];
-  source: Claim["source"];
+  source: PathClaim["source"];
   /** The session's project folder, for files in no git repo. */
   fallbackRoot?: string;
   displayName?: string;
@@ -285,7 +286,12 @@ export function recordClaims(input: ClaimInput): void {
     write({
       v: 1, sessionId: input.sessionId, repoKey, checkout,
       kind: input.opId ? described.kind : input.kind ?? prior?.kind ?? described.kind,
-      displayName: input.displayName ?? prior?.displayName ?? (described.title || input.sessionId),
+      // A spawned run goes by its own name here as on its card. Named by its
+      // task's first line, every worker of a spawner that opens each brief
+      // with the same paragraph had the same name, and a clash read "same
+      // files as How this harness works (…): your harne, How this harness
+      // works (…): your harne" (2026-12-23).
+      displayName: input.displayName ?? runNameOfSession(input.sessionId) ?? prior?.displayName ?? (described.title || input.sessionId),
       task: described.task || prior?.task || "",
       ...(input.opId ? { opId: input.opId } : prior?.opId ? { opId: prior.opId } : {}),
       ...(described.parentOpId ? { parentOpId: described.parentOpId } : {}),
@@ -305,7 +311,7 @@ export function fileState(absPath: string): string {
   }
 }
 
-function mergeClaims(prior: Claim[], rels: string[], source: Claim["source"], stamp: string, checkout: string): Claim[] {
+function mergeClaims(prior: PathClaim[], rels: string[], source: PathClaim["source"], stamp: string, checkout: string): PathClaim[] {
   const out = [...prior];
   for (const rel of rels) {
     const key = normRepoPath(rel);
@@ -356,7 +362,7 @@ export interface Clash {
   path: string;
   other: HolderView;
   /** The other holder's claim it overlaps. */
-  claim: Claim;
+  claim: PathClaim;
   /** Both write the same checkout: the clash is now, not at merge. */
   sameCheckout: boolean;
   /** The writer and the other holder are workers of one build, which plans

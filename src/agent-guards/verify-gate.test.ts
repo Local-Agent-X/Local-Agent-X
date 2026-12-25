@@ -3,7 +3,7 @@ import {
   createVerifyGateState,
   noteVerifyEvidence,
   checkVerifyGate,
-  opEditedSourceUnverified,
+  hasUnverifiedSourceEdit as opEditedSourceUnverified,
   recordExternalVerify,
   isSourceFile,
   guessTestSubject,

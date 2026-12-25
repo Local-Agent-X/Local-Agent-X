@@ -21,11 +21,13 @@ vi.mock("../tools/web-egress.js", () => ({
 }));
 
 const { startSignIn, signInStatus, revokeSignIn } = await import("./oauth-signin.js");
+const { freshenAppTokens } = await import("./app-tokens.js");
 const { googleWorkspaceIntegration } = await import("./builtins/google-workspace.js");
 const { microsoft365Integration } = await import("./builtins/microsoft-365.js");
 const { twitterIntegration } = await import("./builtins/twitter.js");
 const { spotifyIntegration } = await import("./builtins/spotify.js");
 const { IntegrationRegistry } = await import("./registry.js");
+const { BUILTIN_INTEGRATIONS } = await import("./builtins/index.js");
 
 const config = { ...googleWorkspaceIntegration, secretName: "" };
 const idToken = (email: string) => `x.${Buffer.from(JSON.stringify({ email })).toString("base64url")}.y`;
@@ -43,7 +45,7 @@ beforeEach(() => {
   process.env.LAX_DATA_DIR = dataDir;
   tokenAnswer = {
     access_token: "ya29.access", refresh_token: "1//refresh", expires_in: 3599, id_token: idToken("peter@example.com"),
-    scope: "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.events",
+    scope: "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/calendar.events",
   };
 });
 afterEach(() => {
@@ -94,6 +96,17 @@ describe("signing in to Google", () => {
     // The user ticked calendar changes and Google granted them.
     expect(rec.setOAuthGrant).toHaveBeenCalledWith("google-workspace", "peter@example.com", ["calendar-write"]);
     expect(rec.markInstalled).toHaveBeenCalledWith("google-workspace", true);
+  });
+
+  it("doesn't record access Google still lists from an earlier sign-in when this one didn't pick it", async () => {
+    const rec = record();
+    // The answer lists calendar.events: earlier grants come back too (include_granted_scopes).
+    const started = await startSignIn(config, [], port(), rec);
+    if (!("authUrl" in started)) throw new Error(started.error);
+    const url = new URL(started.authUrl);
+    await fetch(`${url.searchParams.get("redirect_uri")}?code=c&state=${url.searchParams.get("state")}`);
+    expect((await finished("google-workspace")).status).toBe("done");
+    expect(rec.setOAuthGrant).toHaveBeenCalledWith("google-workspace", "peter@example.com", []);
   });
 
   it("refuses a redirect whose state is not this sign-in's, and trades nothing", async () => {
@@ -184,6 +197,9 @@ describe("the PKCE proof a sign-in sends", () => {
 
   it("trades each of two overlapping sign-ins with its own verifier", async () => {
     vault.set("MICROSOFT_OAUTH_CLIENT_ID", "ms-app");
+    // One faked token server answers both services: with no scope list, each
+    // is granted what it asked for.
+    tokenAnswer.scope = undefined;
     const begin = async (service: Parameters<typeof startSignIn>[0], code: string) => {
       const started = await startSignIn(service, [], port(), record());
       if (!("authUrl" in started)) throw new Error(started.error);
@@ -210,9 +226,12 @@ describe("the PKCE proof a sign-in sends", () => {
 // token answer says was granted decides, not what was asked for. Recorded in
 // the real registry, which offers the agent an action only once its option is.
 describe("the optional access a sign-in records", () => {
-  /** Sign in asking for `asked`, the service answering `scope` (undefined: no such field). */
+  /** Sign in asking for `asked`, the service answering `scope` (undefined: no such field).
+   *  The answer also lists the access the sign-in always asks for: without
+   *  that the sign-in fails ("a sign-in granted less than it needs", below). */
   async function signIn(service: Parameters<typeof startSignIn>[0], asked: string[], scope: string | undefined) {
-    tokenAnswer.scope = scope;
+    const own = service.auth?.type === "oauth" ? service.auth.scopes : [];
+    tokenAnswer.scope = scope === undefined ? undefined : [...own, scope].join(" ");
     const secrets = { has: (name: string) => vault.has(name) };
     const started = await startSignIn(service, asked, port(), new IntegrationRegistry(dataDir, secrets));
     if (!("authUrl" in started)) throw new Error(started.error);
@@ -276,7 +295,7 @@ describe("signing in to Microsoft", () => {
     tokenAnswer = {
       access_token: "eyJ.ms", refresh_token: "M.r", expires_in: 3600,
       id_token: `x.${Buffer.from(JSON.stringify({ preferred_username: "peter@contoso.com" })).toString("base64url")}.y`,
-      scope: "openid profile email https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/calendars.readwrite",
+      scope: "openid profile email https://graph.microsoft.com/User.Read https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Files.Read https://graph.microsoft.com/calendars.readwrite",
     };
     const rec = record();
     const started = await startSignIn(microsoft, ["calendar-write"], port(), rec);
@@ -410,5 +429,128 @@ describe("starting a sign-in again after abandoning one", () => {
     // Still so after a round trip to the listener, by when the abandoned attempt has settled.
     expect(await sendRedirect(new URL("/elsewhere", second.redirect).href, "")).toBe(404);
     expect(signInStatus("twitter")).toEqual({ status: "waiting" });
+  });
+});
+
+// Every sign-in built-in but Meta's (`lasting`, meta-sign-in.test.ts): what
+// its token answer says was granted decides whether it connects. A new
+// sign-in fails here until its answer's form is listed.
+describe("a sign-in granted less than it needs", () => {
+  const G = "https://www.googleapis.com/auth/";
+  /** How each service spells a granted scope; null for one it leaves out. */
+  const echo: Record<string, (scope: string) => string | null> = {
+    "google-workspace": (s) => (s === "email" ? `${G}userinfo.email` : s),
+    "microsoft-365": (s) => (s === "offline_access" ? null : /^[a-z]+$/.test(s) ? s : `https://graph.microsoft.com/${s.toLowerCase()}`),
+    spotify: (s) => s,
+  };
+  /** Services whose answer to the code is not documented to list what was granted. */
+  const unlisted = ["ebay", "twitter"];
+  const identity = ["openid", "email", "profile", "offline_access"];
+  const signIns = BUILTIN_INTEGRATIONS.flatMap((d) => (d.auth?.type === "oauth" && !d.auth.lasting ? [{ config: { ...d, secretName: "" }, auth: d.auth }] : []));
+  type SignIn = (typeof signIns)[number];
+  const listed = signIns.filter((s) => !unlisted.includes(s.config.id));
+  const answerOf = (s: SignIn, scopes: string[]) => scopes.map(echo[s.config.id]).filter(Boolean).join(" ");
+
+  async function signIn({ config: service, auth }: SignIn, scope: string | undefined) {
+    vault = new Map([auth.clientId, auth.clientSecret, auth.relay?.redirectName].flatMap((n) => (n ? [[n, "app-value"] as const] : [])));
+    const before = new Map(vault);
+    tokenAnswer = { access_token: "access", refresh_token: "refresh", expires_in: 3600, ...(scope === undefined ? {} : { scope }) };
+    const rec = record();
+    const started = await startSignIn(service, [], port(), rec);
+    if (!("authUrl" in started)) throw new Error(started.error);
+    const url = new URL(started.authUrl);
+    const state = url.searchParams.get("state")!;
+    // A relayed redirect reaches the port its state names.
+    const redirect = auth.relay ? `http://127.0.0.1:${state.split(".")[0]}/callback` : url.searchParams.get("redirect_uri")!.replace("localhost", "127.0.0.1");
+    await fetch(`${redirect}?code=c&state=${state}`);
+    return { state: await finished(service.id), rec, before, refresh: vault.get(auth.refreshToken) };
+  }
+
+  it("covers every sign-in built-in", () => {
+    expect(signIns.map((s) => s.config.id).sort()).toEqual([...Object.keys(echo), ...unlisted].sort());
+  });
+
+  it.each(listed.map((s) => [s.config.id, s] as const))("%s: fails and keeps nothing when any one of its own scopes is missing", async (_id, s) => {
+    const needed = s.auth.scopes.filter((scope) => !identity.includes(scope));
+    expect(needed.length).toBeGreaterThan(0);
+    for (const missing of needed) {
+      const got = await signIn(s, answerOf(s, s.auth.scopes.filter((scope) => scope !== missing)));
+      expect(got.state, missing).toEqual({
+        status: "failed",
+        error: `${s.config.name} didn't give Local Agent X all the access it needs: some of it was left unticked at the consent screen. Sign in again and leave every box ticked.`,
+      });
+      expect(vault).toEqual(got.before);
+      expect(got.rec.setOAuthGrant).not.toHaveBeenCalled();
+      expect(got.rec.markInstalled).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each(listed.map((s) => [s.config.id, s] as const))("%s: connects when all of them come back in the service's own form", async (_id, s) => {
+    const got = await signIn(s, answerOf(s, s.auth.scopes));
+    expect(got.state.status).toBe("done");
+    expect(got.refresh).toBe("refresh");
+    expect(got.rec.markInstalled).toHaveBeenCalledWith(s.config.id, true);
+  });
+
+  it.each(signIns.map((s) => [s.config.id, s] as const))("%s: an answer that lists no scopes grants what was asked", async (_id, s) => {
+    expect((await signIn(s, undefined)).state.status).toBe("done");
+  });
+
+  it("reads the percent-encoded list Microsoft documents", async () => {
+    const s = listed.find((l) => l.config.id === "microsoft-365")!;
+    expect((await signIn(s, encodeURIComponent(answerOf(s, s.auth.scopes)))).state.status).toBe("done");
+  });
+
+  it("takes X's answer as it comes: X renamed media.write to media", async () => {
+    const s = signIns.find((l) => l.config.id === "twitter")!;
+    expect((await signIn(s, "tweet.read tweet.write users.read media offline.access")).state.status).toBe("done");
+  });
+});
+
+// The user has minutes to approve, and may change the app in Secrets
+// meanwhile. The code is traded through the app the sign-in started with, so
+// its token says nothing about the changed one: that is tried on the next use.
+describe("an app changed while the consent page is open", () => {
+  const signIns = BUILTIN_INTEGRATIONS.flatMap((d) => (d.auth?.type === "oauth" ? [{ config: { ...d, secretName: "" }, auth: d.auth }] : []));
+  type SignIn = (typeof signIns)[number];
+  const renewable = signIns.filter((s) => !s.auth.lasting);
+  const appNames = ({ auth }: SignIn) => [auth.clientId, ...(auth.clientSecret ? [auth.clientSecret] : [])];
+
+  /** Sign in, with `whileOpen` run between the start and the approval, then forget the calls it made. */
+  async function signIn(s: SignIn, whileOpen: () => void) {
+    const { config: service, auth } = s;
+    vault = new Map([...appNames(s), auth.relay?.redirectName].flatMap((n) => (n ? [[n, "good"] as const] : [])));
+    tokenAnswer = { access_token: "access", refresh_token: "refresh", expires_in: 3600 };
+    const started = await startSignIn(service, [], port(), record());
+    if (!("authUrl" in started)) throw new Error(started.error);
+    whileOpen();
+    const url = new URL(started.authUrl);
+    const state = url.searchParams.get("state")!;
+    const redirect = auth.relay ? `http://127.0.0.1:${state.split(".")[0]}/callback` : url.searchParams.get("redirect_uri")!.replace("localhost", "127.0.0.1");
+    await fetch(`${redirect}?code=c&state=${state}`);
+    expect((await finished(service.id)).status).toBe("done");
+    expect(vault.get(auth.accessToken)).toBeTruthy();
+    tokenCalls.length = 0;
+  }
+
+  it.each(renewable.flatMap((s) => appNames(s).map((name) => [s.config.id, name, s] as const)))("%s: a changed %s is tried on the next use, and its refusal said", async (_id, name, s) => {
+    await signIn(s, () => vault.set(name, "wrong"));
+    tokenAnswer = { error: "invalid_client" };
+    expect(await freshenAppTokens([s.auth.accessToken], port())).toEqual([`${s.config.name} refused to renew the sign-in (HTTP 400: invalid_client).`]);
+    expect(tokenCalls.map((c) => c.url)).toEqual([s.auth.tokenUrl]);
+  });
+
+  it.each(renewable.map((s) => [s.config.id, s] as const))("%s: nothing changed, nothing exchanged again", async (_id, s) => {
+    await signIn(s, () => {});
+    expect(await freshenAppTokens([s.auth.accessToken], port())).toEqual([]);
+    expect(tokenCalls).toHaveLength(0);
+  });
+
+  it("instagram: a changed app secret exchanges nothing, since the sign-in renews with its own token", async () => {
+    const s = signIns.find((l) => l.config.id === "instagram")!;
+    apiAnswer = { access_token: "long-lived", expires_in: 5_184_000 };
+    await signIn(s, () => vault.set(s.auth.clientSecret!, "wrong"));
+    expect(await freshenAppTokens([s.auth.accessToken], port())).toEqual([]);
+    expect(tokenCalls).toHaveLength(0);
   });
 });

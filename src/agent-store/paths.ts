@@ -11,6 +11,6 @@ export const templatesFile = (): string => join(getLaxDir(), "agent-templates.js
 export const projectsFile = (): string => join(getLaxDir(), "agent-projects.json");
 export const issuesFile = (): string => join(getLaxDir(), "agent-issues.json");
 
-export function ensureDirs(): void {
+export function ensureRunsDir(): void {
   if (!existsSync(runsDir())) mkdirSync(runsDir(), { recursive: true });
 }

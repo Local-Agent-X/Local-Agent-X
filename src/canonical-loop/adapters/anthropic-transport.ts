@@ -190,16 +190,16 @@ function doneEvent(ev: StreamEvent): TransportEvent {
 
 /** The request's prompt-cache fields, as the wire options carry them. Each is
  *  silent to lose (the request still succeeds, the cache just stops hitting),
- *  so they travel together. toOpenAiMessage maps 1:1, so the flagged row's
+ *  so they travel together. toOpenAiMessage maps 1:1, so a flagged row's
  *  transport index is its index in the options' messages. */
 function cacheFieldsOf(req: AnthropicTransportRequest) {
-  const frontier = req.messages.findIndex((m) => m.cacheFrontier);
+  const frontiers = req.messages.flatMap((m, i) => (m.cacheFrontier ? [i] : []));
   return {
     systemStablePrefixLen: req.systemStablePrefixLen,
     cacheConversation: req.cacheConversation,
     systemTailInMessages: req.systemTailInMessages,
     ephemeralTailMessages: req.ephemeralTailMessages,
-    cacheFrontierIndex: frontier >= 0 ? frontier : undefined,
+    cacheFrontierIndexes: frontiers.length > 0 ? frontiers : undefined,
     keepCacheWarm: req.keepCacheWarm,
   };
 }

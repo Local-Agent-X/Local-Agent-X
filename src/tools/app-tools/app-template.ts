@@ -60,7 +60,42 @@ function renderStarterHtml(appName: string): string {
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data:; connect-src 'self'" />
 <title>${escapeHtml(title)}</title>
 <style>
-  *, *::before, *::after { box-sizing: border-box; }
+${renderStarterStyles()}
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <h1>${escapeHtml(title)}</h1>
+    <p>Edit this starter — replace the hero copy, swap in real sections, and ship.</p>
+  </header>
+
+  <section class="content" id="app">
+    <article class="card">
+      <h2>Start here</h2>
+      <p>This is a placeholder card. Replace the markup inside <code>&lt;section id="app"&gt;</code> with your actual UI.</p>
+    </article>
+  </section>
+
+  <footer>
+    <span>Built locally.</span>
+  </footer>
+</main>
+<script>
+  (function () {
+    var app = document.getElementById("app");
+    if (!app) return;
+    // Hook for app logic. Inline only — external scripts are blocked by CSP.
+  })();
+</script>
+</body>
+</html>
+`;
+}
+
+/** The starter page's look: its design tokens and the rules built on them. */
+function renderStarterStyles(): string {
+  return `  *, *::before, *::after { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
   :root {
     --bg: #ffffff;
@@ -137,37 +172,7 @@ function renderStarterHtml(appName: string): string {
   }
   @media (min-width: 720px) {
     main { padding: var(--space-5) var(--space-4); }
-  }
-</style>
-</head>
-<body>
-<main>
-  <header class="hero">
-    <h1>${escapeHtml(title)}</h1>
-    <p>Edit this starter — replace the hero copy, swap in real sections, and ship.</p>
-  </header>
-
-  <section class="content" id="app">
-    <article class="card">
-      <h2>Start here</h2>
-      <p>This is a placeholder card. Replace the markup inside <code>&lt;section id="app"&gt;</code> with your actual UI.</p>
-    </article>
-  </section>
-
-  <footer>
-    <span>Built locally.</span>
-  </footer>
-</main>
-<script>
-  (function () {
-    var app = document.getElementById("app");
-    if (!app) return;
-    // Hook for app logic. Inline only — external scripts are blocked by CSP.
-  })();
-</script>
-</body>
-</html>
-`;
+  }`;
 }
 
 function renderAgentsMd(_appName: string): string {

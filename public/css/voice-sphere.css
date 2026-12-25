@@ -5,13 +5,20 @@
   position: fixed;
   pointer-events: none;
   z-index: 90;
-  transition: opacity 0.32s ease, transform 0.32s ease;
+  transition: opacity 0.32s ease, transform 0.32s ease, visibility 0.32s ease;
 }
 
+/* visibility takes the hidden sphere out of clicks and Tab, once faded. */
 #voice-sphere-root.vs-hidden {
   opacity: 0;
+  visibility: hidden;
   pointer-events: none !important;
   transform: scale(0.8);
+}
+/* No clicks during the fade either. !important: the canvas box and the buttons
+   turn pointer-events back on for themselves with stronger or later rules. */
+#voice-sphere-root.vs-hidden * {
+  pointer-events: none !important;
 }
 
 #voice-sphere-root .vs-canvas-wrap {

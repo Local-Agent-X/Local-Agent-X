@@ -4,7 +4,7 @@ import { generatePkce } from "./pkce.js";
 import { pastedRedirectParams, startLoopbackCallback, stateMatches, type CallbackResponse, type InvalidCallback } from "./loopback-callback.js";
 import { escapeHtml } from "../app-renderer/sanitize.js";
 import {
-  CLIENT_ID,
+  XAI_CLIENT_ID,
   SCOPE,
   fetchOidcDiscovery,
   saveXaiTokens,
@@ -87,7 +87,7 @@ async function performXaiTokenExchange(params: {
     },
     body: new URLSearchParams({
       grant_type: "authorization_code",
-      client_id: CLIENT_ID,
+      client_id: XAI_CLIENT_ID,
       code: params.code,
       redirect_uri: params.redirectUri,
       code_verifier: params.verifier,
@@ -178,7 +178,7 @@ export async function initiateXaiLogin(): Promise<{ authUrl: string; promise: Pr
 
   const authUrl = endpoints.authorizationEndpoint + "?" + new URLSearchParams({
     response_type: "code",
-    client_id: CLIENT_ID,
+    client_id: XAI_CLIENT_ID,
     redirect_uri: redirectUri,
     scope: SCOPE,
     code_challenge: challenge,

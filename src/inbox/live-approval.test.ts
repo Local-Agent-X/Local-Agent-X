@@ -10,7 +10,9 @@ import type { ServerContext } from "../server-context.js";
 import { getApprovalManager, onApprovalSettled } from "../approval-manager.js";
 import { actOnInbox } from "../routes/inbox.js";
 import { inboxStore, listInbox } from "./index.js";
-import { inboxLiveApproval, settleLiveApproval } from "./live-approval.js";
+import { previewShellCommand } from "../approval-preview.js";
+import { inboxLiveApproval, settleLiveApproval, type LiveCard } from "./live-approval.js";
+import { MAX_INBOX_BODY } from "./store.js";
 
 let dir: string;
 let unlisten: () => void;
@@ -41,7 +43,7 @@ async function liveCard(args: Record<string, unknown> = { action: "upload", ref:
   await vi.waitFor(() => expect(events.some((e) => e.type === "approval_requested")).toBe(true));
   const approvalId = (events.find((e) => e.type === "approval_requested") as unknown as { approvalId: string }).approvalId;
   const card = getApprovalManager().pendingCard(approvalId);
-  expect(card).toEqual({ sessionId: "chat-live", toolName: "browser", context: CONTEXT });
+  expect(card).toEqual({ sessionId: "chat-live", toolName: "browser", context: CONTEXT, args });
   const item = inboxLiveApproval({ approvalId, ...card! });
   return { outcome, approvalId, item: item!, events };
 }
@@ -83,5 +85,87 @@ describe("a live approval card's inbox copy", () => {
     getApprovalManager().denyPendingForSession("chat-live"); // the user replied in chat instead
     expect(inboxStore().get(item.id)?.resolvedAt).toBeTypeOf("number");
     expect(await actOnInbox(ctx, item.id, "approve")).toEqual({ ok: false, refused: "answered" });
+  });
+});
+
+describe("what the copy says will run", () => {
+  const CLOSING = "Approve or Decline answers the card in the chat; the agent is waiting on it.";
+  const FAKE_KEY = "sk-" + "FAKEfake0123".repeat(3);
+  const bodyOf = (card: Partial<LiveCard>): string =>
+    inboxLiveApproval({ approvalId: "apr-body", sessionId: "chat-live", toolName: "bash", context: "Your security profile asks.", args: {}, ...card })!.body;
+
+  it("reaches it from the approval manager: the preview, and the args without the dispatcher's keys", async () => {
+    const preview = previewShellCommand("npm test", "C:/work");
+    void getApprovalManager().requestApprovalDetailed({ consent: "action",
+      toolName: "bash", toolCallId: "t2", sessionId: "chat-live", context: "Asks.", args: { command: "npm test", _cwd: "C:/work" }, preview,
+      emit: () => {},
+    });
+    const id = getApprovalManager().soleCardForSession("chat-live")!;
+    expect(getApprovalManager().pendingCard(id)).toEqual({ sessionId: "chat-live", toolName: "bash", context: "Asks.", preview, args: { command: "npm test" } });
+  });
+
+  it("a shell card: the whole command, line breaks kept, and its folder", () => {
+    const cmd = "cd app\n  npm ci\nrm -rf dist";
+    expect(bodyOf({ preview: previewShellCommand(cmd, "C:/work/app") }))
+      .toBe(`Your security profile asks.\n\n${cmd}\nRuns in C:/work/app\n\n${CLOSING}`);
+  });
+
+  it("masks a credential in the command, the sentence, the arguments and a review", () => {
+    const review = { kind: "publish-review" as const, status: "RED" as const, command: `deploy ${FAKE_KEY}`, summary: FAKE_KEY, findings: [] };
+    for (const card of [
+      { preview: previewShellCommand(`curl -H "x: ${FAKE_KEY}" https://a.dev`, "C:/w") },
+      { context: `Send ${FAKE_KEY}?` },
+      { args: { note: FAKE_KEY } },
+      { preview: review },
+    ]) {
+      const body = bodyOf(card);
+      expect(body).not.toContain("FAKEfake");
+      expect(body).toContain("[REDACTED:");
+    }
+  });
+
+  it("masks before it cuts, wherever the credential falls", () => {
+    for (let pad = 1700; pad < 2000; pad += 9) {
+      expect(bodyOf({ preview: previewShellCommand(`${"a ".repeat(pad / 2)}${FAKE_KEY}${" b".repeat(3000)}`, "") })).not.toContain("FAKEfake");
+    }
+    for (let pad = 240; pad < 300; pad += 5) {
+      expect(bodyOf({ args: { note: `${"a ".repeat(pad / 2)}${FAKE_KEY}` } })).not.toContain("FAKEfake");
+    }
+  });
+
+  it("a command over the cap keeps its start and end and counts what is missing", () => {
+    const cmd = `echo start\n${"x".repeat(9000)}\nrm -rf /important`;
+    const body = bodyOf({ context: "why ".repeat(2000), preview: previewShellCommand(cmd, "C:/work") });
+    expect(body.length).toBeLessThanOrEqual(MAX_INBOX_BODY);
+    expect(body).toContain("echo start\nxxx");
+    expect(body).toContain("xxx\nrm -rf /important\nRuns in C:/work");
+    expect(body.endsWith(CLOSING)).toBe(true);
+    const missing = Number(/x\n\[… (\d+) characters not shown …\]\nx/.exec(body)?.[1]);
+    expect(missing).toBe(9000 - (body.match(/x/g) ?? []).length);
+  });
+
+  it("a card with no preview shows its arguments", () => {
+    const body = bodyOf({ toolName: "email_send", args: { to: "a@example.com", subject: "Hi", body: "Line one\nLine two" } });
+    expect(body).toContain("To: a@example.com\nSubject: Hi\n\nMessage:\nLine one\nLine two");
+  });
+
+  it("a long sentence keeps its line breaks and is not cut", () => {
+    const context = `Let \`deploy\` use PROD_LOGIN?\n\n${"step --flag\n".repeat(200)}\nThe value goes into this command's environment only.`;
+    const body = bodyOf({ toolName: "use_secret", context, args: { program: "deploy", secrets: ["PROD_LOGIN"] } });
+    expect(body.startsWith(context)).toBe(true);
+    expect(body).toContain('"program":"deploy"');
+  });
+
+  it("a publish card: its command, verdict and findings, the command whole beside a long review", () => {
+    const finding = { severity: "red" as const, location: "src/a.ts:3", problem: "Drops the table.", why: "Data is lost.", fix: "Keep it." };
+    const preview = { kind: "publish-review" as const, status: "RED" as const, command: "git push origin main", summary: "2 commits to main", findings: [finding], unknown: [{ label: "tags", reason: "unreadable" }] };
+    expect(bodyOf({ preview })).toContain([
+      "Pre-publish review: RED", "git push origin main", "2 commits to main",
+      "- [red] src/a.ts:3: Drops the table. Data is lost. Fix: Keep it.", "Not reviewed: tags — unreadable",
+    ].join("\n"));
+    const long = bodyOf({ context: "why ".repeat(2000), preview: { ...preview, findings: Array(60).fill(finding) } });
+    expect(long).toContain("\ngit push origin main\n");
+    expect(long.length).toBeLessThanOrEqual(MAX_INBOX_BODY);
+    expect(long.endsWith(CLOSING)).toBe(true);
   });
 });

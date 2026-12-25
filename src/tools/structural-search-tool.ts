@@ -18,7 +18,7 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import type { LanguageIntel, Reach, ReferenceHit, SymbolLocation } from "../language-intel/index.js";
 import { getLanguageIntel, symbolQueryFile } from "../language-intel/index.js";
 import { isTestFile } from "../agent-guards/build-command.js";
-import { ripgrepBin, searchRoot } from "./grep-tool.js";
+import { ripgrepBin, searchRoot, type ExecFileLike } from "./grep-tool.js";
 import { ok, err } from "./result-helpers.js";
 import { truncate } from "./grep-context.js";
 
@@ -52,18 +52,6 @@ function formatHits(hits: ReferenceHit[], root: string): string[] {
 // Same spawn shape as grep-tool's runRg; --fixed-strings because `symbol` is
 // a bare identifier, never a pattern. Rejects on ENOENT so the caller can
 // produce an actionable "rg missing" error.
-
-/** execFile's error, as Node actually shapes it: `code` is the exit code
- *  (number) for a spawn that ran, or an errno string (ENOENT, maxBuffer). */
-type ExecError = Error & { code?: number | string | null };
-
-/** Injectable exec seam (tests stub it; production uses node's execFile). */
-export type ExecFileLike = (
-  file: string,
-  args: readonly string[],
-  options: { maxBuffer: number; signal?: AbortSignal },
-  callback: (error: ExecError | null, stdout: string, stderr: string) => void,
-) => { stdin?: { end(): void } | null };
 
 /** Thin adapter pinning node's execFile to the one overload the seam uses. */
 const defaultExec: ExecFileLike = (file, args, options, callback) =>

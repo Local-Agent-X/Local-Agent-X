@@ -168,7 +168,8 @@
       const n = +b.dataset.day; if (s.days.has(n)) s.days.delete(n); else s.days.add(n);
       b.classList.toggle("active"); refreshPreview(el);
     });
-    const time = el.querySelector(".sched-time"); if (time) time.oninput = () => { s.time = time.value || "09:00"; refreshPreview(el); };
+    // Daily and Weekly each have a time input; both set the one shared time.
+    el.querySelectorAll(".sched-time").forEach(time => time.oninput = () => { s.time = time.value || "09:00"; refreshPreview(el); });
     const n = el.querySelector(".sched-n"); if (n) n.oninput = () => { s.intervalN = Math.max(1, parseInt(n.value) || 1); refreshPreview(el); };
     const unit = el.querySelector(".sched-unit"); if (unit) unit.onchange = () => { s.intervalUnit = unit.value; refreshPreview(el); };
     const type = el.querySelector(".sched-type"); if (type) type.oninput = () => { s.typeText = type.value; s.desc = ""; };

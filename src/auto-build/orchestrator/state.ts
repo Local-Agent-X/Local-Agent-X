@@ -89,12 +89,12 @@ export interface OrchestratorState {
   startSha?: string;
 }
 
-export function statePath(projectDir: string): string {
+export function buildRunStatePath(projectDir: string): string {
   return join(projectDir, ORCHESTRATOR_STATE_FILENAME);
 }
 
 export function exists(projectDir: string): boolean {
-  return existsSync(statePath(projectDir)) || existsSync(join(projectDir, LEGACY_STATE_FILENAME));
+  return existsSync(buildRunStatePath(projectDir)) || existsSync(join(projectDir, LEGACY_STATE_FILENAME));
 }
 
 /**
@@ -103,7 +103,7 @@ export function exists(projectDir: string): boolean {
  * Version-mismatch returns null too; we don't try to migrate.
  */
 export function read(projectDir: string): OrchestratorState | null {
-  let p = statePath(projectDir);
+  let p = buildRunStatePath(projectDir);
   if (!existsSync(p)) p = join(projectDir, LEGACY_STATE_FILENAME);
   if (!existsSync(p)) return null;
   try {
@@ -122,7 +122,7 @@ export function read(projectDir: string): OrchestratorState | null {
  * clean up the temp file, log, and return false for the caller to handle.
  */
 export function write(state: OrchestratorState): boolean {
-  const final = statePath(state.projectDir);
+  const final = buildRunStatePath(state.projectDir);
   const tmp = final + ".tmp";
   try {
     writeFileSync(tmp, JSON.stringify(state, null, 2));
@@ -142,7 +142,7 @@ export function write(state: OrchestratorState): boolean {
  */
 export function clear(projectDir: string): boolean {
   let cleared = true;
-  for (const p of [statePath(projectDir), join(projectDir, LEGACY_STATE_FILENAME)]) {
+  for (const p of [buildRunStatePath(projectDir), join(projectDir, LEGACY_STATE_FILENAME)]) {
     try {
       if (existsSync(p)) unlinkSync(p);
     } catch (error) {

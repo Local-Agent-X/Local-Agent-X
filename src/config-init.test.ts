@@ -18,7 +18,7 @@ vi.mock("./manifest-generator/index.js", () => ({
 // config.ts imports startConfigWatcher; config-schema.ts (in the same import
 // graph) imports loadSystemPrompt — the mock must satisfy both.
 vi.mock("./config-loader.js", () => ({
-  startConfigWatcher,
+  startConfigDirWatcher: startConfigWatcher,
   loadSystemPrompt: () => "",
 }));
 

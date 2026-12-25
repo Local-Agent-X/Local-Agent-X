@@ -17,7 +17,7 @@ afterAll(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-const { loadStore, saveStore } = await import("./narrative-memory-store.js");
+const { loadNarrativeStore: loadStore, saveStore } = await import("./narrative-memory-store.js");
 const { LanguageMirror } = await import("./language-mirror.js");
 
 describe("narrative-memory-store persistence", () => {

@@ -55,6 +55,18 @@ function localOnlyProvider(requested: ProviderId | "", config: LAXConfig): Provi
   return provider;
 }
 
+/** Strict local-only mode: an error unless the loopback Ollama is reachable
+ *  and has the model the turn is about to run. */
+async function requireInstalledOllamaModel(model: string, config: LAXConfig): Promise<void> {
+  const { fetchLocalOllamaTags } = await import("../ollama-cloud.js");
+  const local = await fetchLocalOllamaTags(config.ollamaUrl);
+  const normalize = (name: string) => name.replace(/:latest$/, "");
+  if (!local.reachable) throw new Error("Strict local-only mode could not reach the configured loopback Ollama endpoint.");
+  if (!local.models.some((entry) => normalize(entry.name) === normalize(model))) {
+    throw new Error(`Strict local-only mode requires model "${model}" to exist on the configured loopback Ollama endpoint.`);
+  }
+}
+
 export async function resolveProvider(
   config: LAXConfig,
   secretsStore: SecretsStore,
@@ -237,13 +249,7 @@ export async function resolveProvider(
   }
 
   if (isLocalOnlyMode(config) && provider === "local") {
-    const { fetchLocalOllamaTags } = await import("../ollama-cloud.js");
-    const local = await fetchLocalOllamaTags(config.ollamaUrl);
-    const normalize = (name: string) => name.replace(/:latest$/, "");
-    if (!local.reachable) throw new Error("Strict local-only mode could not reach the configured loopback Ollama endpoint.");
-    if (!local.models.some((entry) => normalize(entry.name) === normalize(model))) {
-      throw new Error(`Strict local-only mode requires model "${model}" to exist on the configured loopback Ollama endpoint.`);
-    }
+    await requireInstalledOllamaModel(model, config);
   }
 
   return { provider, apiKey, model, codexApiKey, customBaseURL, ...savedTurnTuning(saved, config), authSource, providerSwitch };

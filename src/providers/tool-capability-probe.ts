@@ -41,7 +41,8 @@
  * and no HTTP request is ever spent on that key.
  */
 
-import { hasNoToolSupport, getToolsVerified, markToolsVerified, clearNoToolSupport } from "./types.js";
+import { hasNoToolSupport, markToolsVerified, clearNoToolSupport } from "./types.js";
+import { getToolsVerified } from "./model-capabilities-store.js";
 import { isLoopbackUrl } from "../local-only-policy.js";
 import { appliedContext } from "../local-runtimes/context-sizing.js";
 import { createLogger } from "../logger.js";

@@ -26,7 +26,7 @@ const FFMPEG = ffmpegBin();
 export const VP8_PAYLOAD_TYPE = 96;
 export const VP8_CLOCK_RATE = 90000;
 
-export interface CaptureOptions {
+export interface ScreenStreamCaptureOptions {
   /** Monitor index to capture; defaults to the primary monitor. */
   monitor?: number;
   /** Capture framerate (fps). Prototype default keeps CPU sane. */
@@ -233,7 +233,7 @@ export function captureEndedMessage(code: number | null, signal: NodeJS.Signals 
  * silent stall (constitution §12).
  */
 export function startCapture(
-  options: CaptureOptions,
+  options: ScreenStreamCaptureOptions,
   onRtp: (packet: Buffer) => void,
   onError: (message: string) => void,
 ): CaptureHandle {

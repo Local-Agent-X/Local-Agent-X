@@ -114,27 +114,42 @@ export function builtInTemplateDefaults(): Array<Omit<AgentTemplate, "createdAt"
       allowedTools: [...BUILDER_KIT, ...OFFICE_KIT],
       icon: "🛠️",
     },
-    {
-      id: "app-builder",
-      name: "App Builder",
-      role: "App Builder",
-      description: "Builds web apps in workspace/apps/. Strategy varies per provider.",
-      systemPrompt: renderPersonaPrompt(),
-      allowedTools: selectTools({ tags: ["file-write", "file-read", "file-edit", "shell"], plus: { glob: "lists the app's files; it took the place of the unregistered list_directory" } }),
-      icon: "🛠",
-      providerStrategy: {
-        // Every provider now builds via the in-canonical default (LAX drives
-        // the write/read/edit loop over the provider's HTTP inference — no
-        // vendor CLI subprocess). codex moved here when the tuned gpt-5.3-codex
-        // model was retired; anthropic followed because the claude CLI build
-        // path was slower in practice, and Claude inference can now run over the
-        // direct-HTTP OAuth path (app-build-adapter sets preferDirectHttp), so
-        // a build no longer needs to spawn `claude` per turn. To pin a provider
-        // back onto its CLI, set it to "cli-subprocess" here.
-        default: "in-canonical-sub-agent",
-      },
-      requiresWorktree: false,
+    appBuilderTemplate(),
+    ...teamLeadTemplates(),
+    ...procedureRoleTemplates(),
+  ];
+}
+
+/** The app builder: its prompt is rendered when the catalog is built, and it
+ *  names how a build runs on each provider. */
+function appBuilderTemplate(): Omit<AgentTemplate, "createdAt" | "updatedAt"> {
+  return {
+    id: "app-builder",
+    name: "App Builder",
+    role: "App Builder",
+    description: "Builds web apps in workspace/apps/. Strategy varies per provider.",
+    systemPrompt: renderPersonaPrompt(),
+    allowedTools: selectTools({ tags: ["file-write", "file-read", "file-edit", "shell"], plus: { glob: "lists the app's files; it took the place of the unregistered list_directory" } }),
+    icon: "🛠",
+    providerStrategy: {
+      // Every provider now builds via the in-canonical default (LAX drives
+      // the write/read/edit loop over the provider's HTTP inference — no
+      // vendor CLI subprocess). codex moved here when the tuned gpt-5.3-codex
+      // model was retired; anthropic followed because the claude CLI build
+      // path was slower in practice, and Claude inference can now run over the
+      // direct-HTTP OAuth path (app-build-adapter sets preferDirectHttp), so
+      // a build no longer needs to spawn `claude` per turn. To pin a provider
+      // back onto its CLI, set it to "cli-subprocess" here.
+      default: "in-canonical-sub-agent",
     },
+    requiresWorktree: false,
+  };
+}
+
+/** The built-in roles that run a team rather than do its work: the manager
+ *  (rolls up status, routes blockers) and the CEO (owns the plan, delegates, hires). */
+function teamLeadTemplates(): Array<Omit<AgentTemplate, "createdAt" | "updatedAt">> {
+  return [
     {
       id: "builtin-manager",
       name: "Manager",
@@ -177,7 +192,6 @@ Decision framework:
       allowedTools: selectTools({ tags: ["issues", "team", "file-read", "web-read"], plus: { agent_create: "hires: creates an agent for a skill the team lacks" } }),
       icon: "👔",
     },
-    ...procedureRoleTemplates(),
   ];
 }
 

@@ -67,11 +67,54 @@ import {
   readToken,
   resumeSweep,
   STALE_CURSOR_MESSAGE,
+  type PageOutcome,
 } from "./email-delete-sweep.js";
 
 /* `imapConfigured` is the shared export from the config store (C6), imported —
  * not re-inlined — so all six IMAP tools are gated by referentially the same
  * predicate and a copy cannot drift. */
+
+/** Advance the sweep past a page that was moved, record on `payload` where the
+ *  sweep now stands, and return the sentence that says so. */
+function reportSweepProgress(
+  cursor: string,
+  pageSize: number,
+  folder: string,
+  outcome: Extract<PageOutcome, { ok: true }>,
+  payload: Record<string, unknown>,
+): string {
+  // The sweep advances by the whole PAGE, skipped messages included: they
+  // have been accounted for and re-attempting them would loop forever.
+  // But advancing is not the same as SUCCEEDING, and conflating the two is
+  // how a sweep comes to report FINISHED over mail it never moved. What
+  // the server enumerated is `moved`; everything else it was handed is
+  // carried as unconfirmed, and an unconfirmed page contributes NOTHING to
+  // `moved` — the requested count is a request, not a receipt.
+  const confirmedMoved = outcome.confirmed ? (outcome.moved ?? 0) : 0;
+  const unconfirmed = outcome.confirmed ? outcome.requested - confirmedMoved : outcome.requested;
+  const commit = commitPage(cursor, pageSize, { moved: confirmedMoved, skipped: outcome.skipped.length, unconfirmed });
+  if (commit?.more) {
+    payload.cursor = cursor;
+    payload.remaining = commit.remaining;
+    return ` ${commit.remaining} of this sweep's ${commit.total} message(s) are still to go — call email_delete with cursor="${cursor}" and nothing else to continue.`;
+  } else {
+    payload.remaining = 0;
+    // `commit` is null only if the entry vanished under us — another call
+    // on the same cursor finished the sweep and deleted the store entry.
+    // THIS page's own shortfall is then the wrong number to reason from:
+    // it can be zero while the vanished entry still carried residue from
+    // an earlier page, and zero prints the completion claim. When the
+    // sweep-level total is unavailable the honest state is UNKNOWN, not
+    // complete, so we never take the terminal branch.
+    const residue = commit ? commit.unconfirmed : unconfirmed;
+    payload.unconfirmed = residue;
+    return commit && residue === 0
+      ? " This sweep is now FINISHED — every message the original search matched has been dealt with. Do not call the cursor again."
+      : ` This sweep reached the END OF ITS RESOLVED SET, but ${residue} message(s) were left UNCONFIRMED or NOT MOVED, so it is NOT finished`
+        + ` and must not be reported as such. Do not call this cursor again — it holds nothing more. Re-run email_delete with the original`
+        + ` search filters to see what is still in "${folder}", and delete what it finds.`;
+  }
+}
 
 export const emailDelete: ToolDefinition = {
   name: "email_delete",
@@ -350,39 +393,7 @@ export const emailDelete: ToolDefinition = {
         note += ` ${skipped} further message(s) were skipped because they are no longer in "${folder}" — already deleted, not an error.`;
       }
 
-      if (cursor) {
-        // The sweep advances by the whole PAGE, skipped messages included: they
-        // have been accounted for and re-attempting them would loop forever.
-        // But advancing is not the same as SUCCEEDING, and conflating the two is
-        // how a sweep comes to report FINISHED over mail it never moved. What
-        // the server enumerated is `moved`; everything else it was handed is
-        // carried as unconfirmed, and an unconfirmed page contributes NOTHING to
-        // `moved` — the requested count is a request, not a receipt.
-        const confirmedMoved = outcome.confirmed ? (outcome.moved ?? 0) : 0;
-        const unconfirmed = outcome.confirmed ? outcome.requested - confirmedMoved : outcome.requested;
-        const commit = commitPage(cursor, targets.length, { moved: confirmedMoved, skipped, unconfirmed });
-        if (commit?.more) {
-          payload.cursor = cursor;
-          payload.remaining = commit.remaining;
-          note += ` ${commit.remaining} of this sweep's ${commit.total} message(s) are still to go — call email_delete with cursor="${cursor}" and nothing else to continue.`;
-        } else {
-          payload.remaining = 0;
-          // `commit` is null only if the entry vanished under us — another call
-          // on the same cursor finished the sweep and deleted the store entry.
-          // THIS page's own shortfall is then the wrong number to reason from:
-          // it can be zero while the vanished entry still carried residue from
-          // an earlier page, and zero prints the completion claim. When the
-          // sweep-level total is unavailable the honest state is UNKNOWN, not
-          // complete, so we never take the terminal branch.
-          const residue = commit ? commit.unconfirmed : unconfirmed;
-          payload.unconfirmed = residue;
-          note += commit && residue === 0
-            ? " This sweep is now FINISHED — every message the original search matched has been dealt with. Do not call the cursor again."
-            : ` This sweep reached the END OF ITS RESOLVED SET, but ${residue} message(s) were left UNCONFIRMED or NOT MOVED, so it is NOT finished`
-              + ` and must not be reported as such. Do not call this cursor again — it holds nothing more. Re-run email_delete with the original`
-              + ` search filters to see what is still in "${folder}", and delete what it finds.`;
-        }
-      }
+      if (cursor) note += reportSweepProgress(cursor, targets.length, folder, outcome, payload);
 
       payload.note = note;
       return {

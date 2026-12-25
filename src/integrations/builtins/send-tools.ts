@@ -23,7 +23,7 @@ export const twilioIntegration: IntegrationDeclaration = {
   ],
   site: { name: "TWILIO_ACCOUNT_SID", pattern: "AC[0-9a-fA-F]{32}" },
   endpoints: [
-    { name: "Send Message", method: "POST", path: "/Messages.json", description: "Send a text. Form-encoded: set Content-Type to application/x-www-form-urlencoded and send To=+1...&From=+1...&Body=...", params: { To: { type: "string", required: true, description: "Recipient, E.164 (+15551234567)" }, From: { type: "string", required: true, description: "Your Twilio number, E.164" }, Body: { type: "string", required: true, description: "Message text" } } },
+    { name: "Send Message", method: "POST", path: "/Messages.json", description: "Send a text. Form-encoded: set Content-Type to application/x-www-form-urlencoded and percent-encode every value (+ is %2B, & is %26, a space is %20), numbers in E.164, e.g. To=%2B15551234567&From=%2B15557654321&Body=Salt%20%26%20pepper", params: { To: { type: "string", required: true, description: "Recipient, E.164 (+15551234567)" }, From: { type: "string", required: true, description: "Your Twilio number, E.164" }, Body: { type: "string", required: true, description: "Message text" } } },
     { name: "List Messages", method: "GET", path: "/Messages.json", description: "Sent and received texts, newest first", params: { To: { type: "string", description: "Only to this number" }, From: { type: "string", description: "Only from this number" }, PageSize: { type: "number", description: "Max results" } } },
     { name: "List Numbers", method: "GET", path: "/IncomingPhoneNumbers.json", description: "Your Twilio numbers" },
   ],
@@ -89,7 +89,7 @@ export const postmarkIntegration: IntegrationDeclaration = {
   credentials: [{ name: "POSTMARK_SERVER_TOKEN", description: "Server API token" }],
   endpoints: [
     { name: "Send Email", method: "POST", path: "/email", description: "Send an email", params: { From: { type: "string", required: true, description: "A verified sender" }, To: { type: "string", required: true, description: "Recipient" }, Subject: { type: "string", required: true, description: "Subject" }, TextBody: { type: "string", description: "Plain-text body" }, HtmlBody: { type: "string", description: "HTML body" } } },
-    { name: "List Sent", method: "GET", path: "/messages/outbound", description: "Sent messages", params: { count: { type: "number", required: true, description: "Max results" }, offset: { type: "number", required: true, description: "Start at (0)" } } },
+    { name: "List Sent", method: "GET", path: "/messages/outbound", description: "Sent messages. count (at most 500) and offset are both required, e.g. ?count=50&offset=0; count + offset can reach 10000", params: { count: { type: "number", required: true, description: "Max results" }, offset: { type: "number", required: true, description: "Start at (0)" } } },
     { name: "Get Server", method: "GET", path: "/server", description: "This server's settings" },
   ],
   headers: { Accept: "application/json" },

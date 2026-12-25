@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { DataClassification } from "./classification.js";
 import { classifyAccess, isAccessType, isSourceKind, type DataAccess } from "./data-access.js";
-import { fingerprintOf, isLearned } from "./trust-ledger.js";
+import { exfilPatternFingerprint, isLearned } from "./trust-ledger.js";
 import { unvouchedSecretMatches, vouchedFor } from "../browser/site-provenance.js";
 import { egressPayload } from "../tool-execution/egress-payload.js";
 import { STATEFUL_LIVE_STATE_TOOLS } from "../tool-execution/stateful-tools.js";
@@ -138,7 +138,7 @@ export class ToolChainAnalyzer {
     if (access && payload && (payload.text || payload.attachmentPaths.length > 0)) {
       const exfil = this.checkExfiltration(toolName, access, args, payload.text);
       if (exfil) {
-        const fp = fingerprintOf(exfil.source.type, exfil.sink.target);
+        const fp = exfilPatternFingerprint(exfil.source.type, exfil.sink.target);
         // Layer C: trust ledger. If the user has approved this exact
         // pattern (sourceType:sinkHostname) before via /approve, allow
         // without prompting. Persistent across server restarts.

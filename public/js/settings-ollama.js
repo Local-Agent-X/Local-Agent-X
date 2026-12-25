@@ -5,59 +5,108 @@
 // that auto-starts a stopped Ollama daemon. Lives separately from the
 // generic provider/key UI because the surface here is Ollama-specific.
 
-async function loadLocalModels() {
+// The Model box never swaps in a model the user did not choose. The model in
+// use (the saved one, or on a reload of the list whatever the box shows) stays
+// selected: as itself when the list holds it, else as an option of its own whose
+// label says why. An untouched SAVE therefore stores the same model again.
+//
+// Each option carries the provider it was listed for, so an answer that arrives
+// after the box moved on to another provider can be told apart and dropped.
+
+function savedModelChoice() {
+  try {
+    return JSON.parse(localStorage.getItem('lax_settings') || '{}');
+  } catch { /* corrupt cache: the next page load re-primes it from the server */ return {}; }
+}
+
+function modelBoxShows(sel, provider) {
+  return sel.options[sel.selectedIndex]?.dataset.provider === provider;
+}
+
+function fillModelBox(sel, provider, options, chosen) {
+  sel.replaceChildren(...options.map(({ value, label }) => {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    option.dataset.provider = provider;
+    return option;
+  }));
+  if (chosen) sel.value = chosen;
+}
+
+// Before the request. False when this is a reload and the box has moved on to
+// another provider.
+function startModelList(sel, provider, reload) {
+  if (reload && !modelBoxShows(sel, provider)) return false;
+  const saved = savedModelChoice();
+  const held = reload ? sel.value : (saved.provider === provider && saved.model) || '';
+  fillModelBox(sel, provider, [{ value: held, label: held ? `${held} (loading list...)` : 'Loading...' }]);
+  return true;
+}
+
+// The list did not load, or is empty: the held model alone, or `message` when there is none.
+function showNoModelList(sel, provider, why, message) {
+  const held = sel.value;
+  fillModelBox(sel, provider, [{ value: held, label: held ? `${held} (${why})` : message }]);
+}
+
+function showModelList(sel, provider, options) {
+  const held = sel.value;
+  const chosen = held || savedModelChoice().model;
+  const listed = options.some(o => o.value === chosen);
+  const kept = held && !listed ? [{ value: held, label: `${held} (not in your list)` }] : [];
+  fillModelBox(sel, provider, [...kept, ...options], listed ? chosen : held);
+}
+
+async function loadLocalModels(reload) {
   const sel = document.getElementById('cfg-model-select');
   const statusEl = document.getElementById('ollama-status');
-  if (!sel) return;
-  sel.innerHTML = '<option value="">Loading...</option>';
+  if (!sel || !startModelList(sel, 'local', reload)) return;
   try {
     const data = await apiJson('/api/models/local');
+    if (!modelBoxShows(sel, 'local')) return;
     if (data.error) {
-      sel.innerHTML = '<option value="">Ollama not reachable</option>';
+      showNoModelList(sel, 'local', 'list could not be loaded', 'Ollama not reachable');
       if (statusEl) statusEl.innerHTML = `<span class="status-badge err"><span class="status-dot"></span> Not running</span> <button class="btn" onclick="startOllama()" id="btn-start-ollama" style="padding:4px 12px;font-size:.72rem;color:var(--accent);margin-left:8px">Start Ollama</button>`;
       return;
     }
     const models = data.models || [];
     if (models.length === 0) {
-      sel.innerHTML = '<option value="">No models found</option>';
+      showNoModelList(sel, 'local', 'not in your list', 'No models found');
       if (statusEl) statusEl.innerHTML = '<span class="status-badge warn"><span class="status-dot"></span> Running — no models</span> <span style="font-size:.7rem;color:var(--muted)">Run <code style="background:var(--bg2);padding:2px 6px;border-radius:4px">ollama pull llama3</code> to download a model</span>';
       return;
     }
-    sel.innerHTML = models.map(m => {
+    showModelList(sel, 'local', models.map(m => {
       const sizeGB = m.size ? (m.size / 1024 / 1024 / 1024).toFixed(1) + ' GB' : '';
-      return `<option value="${esc(m.name)}">${esc(m.name)}${sizeGB ? ' (' + sizeGB + ')' : ''}</option>`;
-    }).join('');
-    if (statusEl) statusEl.innerHTML = `<span class="status-badge ok"><span class="status-dot"></span> Running — ${models.length} model${models.length > 1 ? 's' : ''} available</span> <button class="btn" onclick="loadLocalModels()" style="padding:4px 10px;font-size:.7rem;margin-left:8px">Refresh</button>`;
-    // Restore saved selection
-    try {
-      const s = JSON.parse(localStorage.getItem('lax_settings') || '{}');
-      if (s.model) sel.value = s.model;
-    } catch {}
+      return { value: m.name, label: m.name + (sizeGB ? ' (' + sizeGB + ')' : '') };
+    }));
+    if (statusEl) statusEl.innerHTML = `<span class="status-badge ok"><span class="status-dot"></span> Running — ${models.length} model${models.length > 1 ? 's' : ''} available</span> <button class="btn" onclick="loadLocalModels(true)" style="padding:4px 10px;font-size:.7rem;margin-left:8px">Refresh</button>`;
   } catch {
-    sel.innerHTML = '<option value="">Ollama not running</option>';
+    if (!modelBoxShows(sel, 'local')) return;
+    showNoModelList(sel, 'local', 'list could not be loaded', 'Ollama not running');
     if (statusEl) statusEl.innerHTML = `<span class="status-badge err"><span class="status-dot"></span> Not running</span> <button class="btn" onclick="startOllama()" id="btn-start-ollama" style="padding:4px 12px;font-size:.72rem;color:var(--accent);margin-left:8px">Start Ollama</button>`;
   }
 }
 
-async function loadOllamaCloudModels() {
+async function loadOllamaCloudModels(reload) {
   const sel = document.getElementById('cfg-model-select');
-  if (!sel) return;
-  sel.innerHTML = '<option value="">Loading...</option>';
+  if (!sel || !startModelList(sel, 'ollama-cloud', reload)) return;
   try {
     const data = await apiJson('/api/providers');
-    const cloud = (data.providers || []).find(p => p.id === 'ollama-cloud');
+    if (!modelBoxShows(sel, 'ollama-cloud')) return;
+    // An error reply has no provider list; apiJson does not throw on one.
+    if (!Array.isArray(data.providers)) throw new Error(data.error || 'no provider list in the reply');
+    const cloud = data.providers.find(p => p.id === 'ollama-cloud');
     const models = (cloud && cloud.models) || [];
     if (models.length === 0) {
-      sel.innerHTML = '<option value="">Not connected — paste your API key below</option>';
+      // No key, or the server has not fetched the account's list: the reply does not say which.
+      showNoModelList(sel, 'ollama-cloud', 'no list from your account yet', 'Not connected — paste your API key below');
       return;
     }
-    sel.innerHTML = models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
-    try {
-      const s = JSON.parse(localStorage.getItem('lax_settings') || '{}');
-      if (s.model && models.includes(s.model)) sel.value = s.model;
-    } catch {}
+    showModelList(sel, 'ollama-cloud', models.map(m => ({ value: m, label: m })));
   } catch {
-    sel.innerHTML = '<option value="">Failed to load cloud models</option>';
+    if (!modelBoxShows(sel, 'ollama-cloud')) return;
+    showNoModelList(sel, 'ollama-cloud', 'list could not be loaded', 'Failed to load cloud models');
   }
 }
 
@@ -103,8 +152,8 @@ async function connectOllamaCloud() {
       // Local provider's card), refresh local — though that's now a
       // legacy path since the card primarily lives under Turbo.
       const curProvider = document.getElementById('cfg-provider')?.value;
-      if (curProvider === 'ollama-cloud') await loadOllamaCloudModels();
-      else if (curProvider === 'local') await loadLocalModels();
+      if (curProvider === 'ollama-cloud') await loadOllamaCloudModels(true);
+      else if (curProvider === 'local') await loadLocalModels(true);
       window.refreshProviderPicker?.();
     } else {
       const errMsg = (j && j.error) || 'unreachable';
@@ -131,7 +180,7 @@ async function startOllama() {
         const data = await apiJson('/api/models/local');
         if (!data.error) {
           clearInterval(check);
-          await loadLocalModels();
+          await loadLocalModels(true);
         }
       } catch {}
       if (attempts > 15) { // 15s timeout

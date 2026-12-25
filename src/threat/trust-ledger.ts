@@ -100,7 +100,7 @@ function save(): void {
 }
 
 /** Build a fingerprint from the exfil chain's source type + sink target URL. */
-export function fingerprintOf(sourceType: string, sinkTarget: string): string | null {
+export function exfilPatternFingerprint(sourceType: string, sinkTarget: string): string | null {
   if (!sourceType) return null;
   let host = sinkTarget;
   try {

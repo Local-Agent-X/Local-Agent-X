@@ -150,7 +150,7 @@ async function startDictateStreaming() {
     // — it emits {type:'pcm', pcm: Int16Array} every ~20ms, which we ship
     // to the server WS as binary frames.
     dictateCtx = new AudioContext();
-    await dictateCtx.audioWorklet.addModule('/js/voice/mic-capture-worklet.js?v=vb2');
+    await dictateCtx.audioWorklet.addModule('/js/voice/mic-capture-worklet.js?v=vb3');
 
     dictateMicStream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },

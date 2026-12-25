@@ -24,13 +24,11 @@
  * (one fix-worker attempt, then halt). Never blocks the build.
  */
 
-import { readFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
 import { z } from "zod";
 import { classifySchema } from "../../classifiers/schema-output.js";
 import type { ParsedChunk } from "../plan-parser.js";
 import type { ScoreReport } from "../scenario-scorer/types.js";
-import type { LlmCall } from "../chunk-review/judgment-hook.js";
+import { callWithTimeout, readConstitution, type LlmCall } from "../chunk-review/judgment-hook.js";
 
 const ADVISOR_TIMEOUT_MS = 18_000;
 
@@ -121,7 +119,7 @@ export async function consultAdvisor(situation: AdvisorSituation, opts: AdvisorO
   if (opts.llmCall) {
     let raw: string;
     try {
-      raw = await callWithTimeout(opts.llmCall, prompt, opts.signal, ADVISOR_TIMEOUT_MS);
+      raw = await callWithTimeout(opts.llmCall, prompt, opts.signal, ADVISOR_TIMEOUT_MS, "advisor timeout");
     } catch {
       return null;
     }
@@ -338,26 +336,4 @@ export function parseAdvisorResponse(raw: string): AdvisorRecommendation | null 
   }
   const result = advisorResponseSchema.safeParse(obj);
   return result.success ? result.data : null;
-}
-
-// ── helpers ───────────────────────────────────────────────────────────────
-
-function readConstitution(projectDir: string): string {
-  for (const rel of ["spec/constitution.md", "spec/CONSTITUTION.md", "CONSTITUTION.md"]) {
-    const p = join(projectDir, rel);
-    if (!existsSync(p)) continue;
-    try {
-      return readFileSync(p, "utf-8").slice(0, 6000);
-    } catch { /* try next */ }
-  }
-  return "";
-}
-
-async function callWithTimeout(fn: LlmCall, prompt: string, signal: AbortSignal | undefined, timeoutMs: number): Promise<string> {
-  const SENTINEL = Symbol("advisor-timeout");
-  const wallclock = new Promise<typeof SENTINEL>((r) => setTimeout(() => r(SENTINEL), timeoutMs));
-  const call = fn(prompt, signal).catch(() => "");
-  const winner = await Promise.race([call, wallclock]);
-  if (winner === SENTINEL) throw new Error("advisor timeout");
-  return String(winner || "");
 }

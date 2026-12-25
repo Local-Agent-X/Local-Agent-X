@@ -48,7 +48,7 @@ export interface AnchorRecord {
   anchorHash: string; // HMAC over the fields above
 }
 
-export interface AuditEntry {
+export interface ThreatAuditEntry {
   seq: number;
   timestamp: string;
   sessionId: string;
@@ -77,7 +77,7 @@ export interface AuditEntry {
  * verification reproduces exactly the bytes that were signed. Anything a
  * tamperer could alter to rewrite history belongs in here.
  */
-function canonicalPayload(e: AuditEntry): string {
+function canonicalPayload(e: ThreatAuditEntry): string {
   return JSON.stringify([
     ["seq", e.seq],
     ["timestamp", e.timestamp],
@@ -100,7 +100,7 @@ function canonicalPayload(e: AuditEntry): string {
 }
 
 /** Legacy payload — the original narrow field set, plain SHA-256. */
-export function legacyPayload(e: AuditEntry): string {
+export function legacyPayload(e: ThreatAuditEntry): string {
   return JSON.stringify({
     seq: e.seq,
     timestamp: e.timestamp,
@@ -118,7 +118,7 @@ function hmacKeyBuffer(): Buffer {
   return Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
 }
 
-export function computeEntryHash(e: AuditEntry): string {
+export function computeEntryHash(e: ThreatAuditEntry): string {
   return createHmac("sha256", hmacKeyBuffer()).update(canonicalPayload(e)).digest("hex");
 }
 
@@ -156,14 +156,14 @@ export function listAuditFiles(dir: string): AuditFile[] {
 
 /** The entries in one daily file's text. A malformed line is skipped, not the
  *  day: verify() is where a bad row is a finding, a viewer only reads. */
-export function parseAuditLines(text: string): AuditEntry[] {
-  const entries: AuditEntry[] = [];
+export function parseAuditLines(text: string): ThreatAuditEntry[] {
+  const entries: ThreatAuditEntry[] = [];
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     try {
-      const parsed = JSON.parse(line) as Partial<AuditEntry> | null;
+      const parsed = JSON.parse(line) as Partial<ThreatAuditEntry> | null;
       if (parsed && typeof parsed.seq === "number" && typeof parsed.event === "string" && typeof parsed.hash === "string") {
-        entries.push(parsed as AuditEntry);
+        entries.push(parsed as ThreatAuditEntry);
       }
     } catch { /* a truncated or foreign line is not an entry */ }
   }

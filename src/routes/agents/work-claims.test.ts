@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Op } from "../../ops/types.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { handleWorkClaimRoutes, handoffPartnersOf, othersInProjectOf, rowsOfChat, workClaimRows } from "./work-claims.js";
+import { handleWorkClaimRoutes, handoffPartnersOf, othersInProjectOf, workClaimRows } from "./work-claims.js";
 import { holderNamesFrom, recordClaims, taskTitle, _resetWorkClaimsForTest, _setWorkClaimsForTest } from "../../agency/work-claims.js";
 import { ownCopyView } from "./own-copy.js";
 import { clearSessionOwner, registerChildSessionOwner } from "../../browser/session-owner-registry.js";
@@ -25,14 +25,17 @@ beforeEach(() => {
 afterEach(() => _resetWorkClaimsForTest());
 
 describe("GET /api/work-claims rows", () => {
-  it("lists every live holder with its areas and who it overlaps", () => {
+  // The Agents tab listed every pair of agents in the same files under SAME
+  // FILES, a warning on each row, for work the owner had not handed out and
+  // could do nothing about; the agents are told where it happens (2026-12-24).
+  it("lists every live holder with its areas, and never which agents overlap each other", () => {
     recordClaims({ sessionId: "chat-a", opId: "op-a", paths: [join(repo, "src", "voice")], source: "declared", displayName: "Voice chat" });
     recordClaims({ sessionId: "agent-1", opId: "op-w", paths: [join(repo, "src", "voice", "stt.ts")], source: "written", displayName: "Fix STT" });
     recordClaims({ sessionId: "chat-c", opId: "op-c", paths: [join(repo, "docs", "a.md")], source: "written", displayName: "Docs" });
     const rows = Object.fromEntries(workClaimRows().map((r) => [r.sessionId, r]));
-    expect(rows["chat-a"]).toMatchObject({ kind: "chat", state: "active", folder: "repo", areas: ["src/voice"], clashesWith: ["Fix STT"], task: "task of op-a" });
-    expect(rows["agent-1"]).toMatchObject({ kind: "worker", opId: "op-w", areas: ["src/voice/stt.ts"], clashesWith: ["Voice chat"] });
-    expect(rows["chat-c"].clashesWith).toEqual([]);
+    expect(rows["chat-a"]).toMatchObject({ kind: "chat", state: "active", folder: "repo", areas: ["src/voice"], task: "task of op-a" });
+    expect(rows["agent-1"]).toMatchObject({ kind: "worker", opId: "op-w", areas: ["src/voice/stt.ts"] });
+    for (const row of Object.values(rows)) expect(Object.keys(row).filter((k) => /clash/i.test(k)), row.sessionId).toEqual([]);
   });
 
   it("gives a chat the other agents in its project, flagged when they are in its files", () => {
@@ -63,9 +66,6 @@ describe("GET /api/work-claims rows", () => {
     pointWorktreeAt(second);
     recordClaims({ sessionId: "agent-1", opId: "op-w", paths: [join(worktree, file)], source: "written" });
     expect(othersInProjectOf("chat-a")).toEqual([]);
-    expect(workClaimRows()).toMatchObject([
-      expect.objectContaining({ clashesWith: [] }), expect.objectContaining({ clashesWith: [] }),
-    ]);
     expect(workClaimRows().filter((h) => h.sessionId === "agent-1")).toHaveLength(1);
   });
 
@@ -91,21 +91,6 @@ describe("GET /api/work-claims rows", () => {
     expect([...handoffPartnersOf("chat-src", [{ id: "fork-code", forkedFrom: "chat-src" }])]).toEqual(["fork-code"]);
     sourceRunning = true;
     expect(othersInProjectOf("fork-code", undefined, partners).map((o) => o.displayName)).toEqual(["habit chat"]);
-  });
-
-  // The panel's "This chat" view: the chat and the agents working for it.
-  it("a chat's own rows are the chat and the agents it started, not another chat's", () => {
-    recordClaims({ sessionId: "chat-a", opId: "op-a", paths: [join(repo, "src", "voice")], source: "declared", displayName: "Voice chat" });
-    recordClaims({ sessionId: "agent-1", opId: "op-w", paths: [join(repo, "src", "voice", "stt.ts")], source: "written", displayName: "Fix STT" });
-    recordClaims({ sessionId: "chat-c", opId: "op-c", paths: [join(repo, "docs", "a.md")], source: "written", displayName: "Docs" });
-    registerChildSessionOwner("agent-1", "chat-a");
-    try {
-      expect(rowsOfChat("chat-a", workClaimRows()).map((r) => r.displayName).sort()).toEqual(["Fix STT", "Voice chat"]);
-      expect(rowsOfChat("chat-c", workClaimRows()).map((r) => r.displayName)).toEqual(["Docs"]);
-      expect(rowsOfChat("chat-elsewhere", workClaimRows())).toEqual([]);
-    } finally {
-      clearSessionOwner("agent-1");
-    }
   });
 });
 
@@ -157,8 +142,6 @@ describe("a chat's own build workers", () => {
       expect(ownCopyView(ctx() as never, "chat-a").sharesFolderWith).toEqual(["Someone else's worker"]);
       const others = Object.fromEntries(othersInProjectOf("chat-a").map((o) => [o.sessionId, o.clashesWithMe]));
       expect(others).toEqual({ "agent-own": false, "agent-other": true });
-      const row = workClaimRows().find((r) => r.sessionId === "chat-a")!;
-      expect(row.clashesWith).toEqual(["Someone else's worker"]);
     } finally {
       clearSessionOwner("agent-own");
     }
@@ -166,7 +149,7 @@ describe("a chat's own build workers", () => {
 
   // Shop Helper, 2026-11-27: chunks 2 and 3 were flagged "same files" for
   // different files in src/shared/, which the build merges itself.
-  it("workers of one build are the build's to merge: no clash between them on the panel", () => {
+  it("workers of one build are the build's to merge: neither is in the other's files", () => {
     const build = (id: string) => id.startsWith("op-chunk");
     _setWorkClaimsForTest({
       dir: join(repo, "..", "holders"),
@@ -174,18 +157,14 @@ describe("a chat's own build workers", () => {
     });
     recordClaims({ sessionId: "agent-c2", opId: "op-chunk-2", paths: [join(repo, "src", "shared", "storeSchema.ts")], source: "declared", displayName: "Chunk 2/9" });
     recordClaims({ sessionId: "agent-c3", opId: "op-chunk-3", paths: [join(repo, "src", "shared")], source: "declared", displayName: "Chunk 3/9" });
-    let rows = Object.fromEntries(workClaimRows().map((r) => [r.sessionId, r]));
-    expect(rows["agent-c2"].clashesWith).toEqual([]);
-    expect(rows["agent-c3"].clashesWith).toEqual([]);
     expect(othersInProjectOf("agent-c2")).toMatchObject([{ sessionId: "agent-c3", clashesWithMe: false }]);
-    // Someone outside the build in the same folder is still shown, and as a folder.
+    const inMyFiles = () => Object.fromEntries(othersInProjectOf("chat-x").map((o) => [o.sessionId, o.clashesWithMe]));
+    // A chat outside the build is told of the worker whose folder holds its file,
     recordClaims({ sessionId: "chat-x", opId: "op-chat", paths: [join(repo, "src", "shared", "prompt.ts")], source: "written", displayName: "Your chat" });
-    rows = Object.fromEntries(workClaimRows().map((r) => [r.sessionId, r]));
-    expect(rows["agent-c3"]).toMatchObject({ clashesWith: ["Your chat"], clashScope: "folder" });
-    // The same file is "files".
+    expect(inMyFiles()).toEqual({ "agent-c2": false, "agent-c3": true });
+    // and of the one writing the very file it writes.
     recordClaims({ sessionId: "chat-x", opId: "op-chat", paths: [join(repo, "src", "shared", "storeSchema.ts")], source: "written", displayName: "Your chat" });
-    rows = Object.fromEntries(workClaimRows().map((r) => [r.sessionId, r]));
-    expect(rows["agent-c2"]).toMatchObject({ clashesWith: ["Your chat"], clashScope: "files" });
+    expect(inMyFiles()).toEqual({ "agent-c2": true, "agent-c3": true });
   });
 
   it("a worker that has finished clashes with nothing", () => {
@@ -195,9 +174,26 @@ describe("a chat's own build workers", () => {
     });
     recordClaims({ sessionId: "agent-first", opId: "op-done", paths: [join(repo, "package.json")], source: "written", displayName: "Chunk 1/13: App skeleton" });
     recordClaims({ sessionId: "agent-retry", opId: "op-live", paths: [join(repo, "package.json")], source: "written", displayName: "Chunk 1/13: App skeleton (retry)" });
+    expect(workClaimRows().find((r) => r.sessionId === "agent-first")!.state).toBe("recent");
+    expect(othersInProjectOf("agent-retry")).toEqual([]);
+    expect(othersInProjectOf("agent-first")).toMatchObject([{ sessionId: "agent-retry", clashesWithMe: false }]);
+  });
+
+  // A campaign's orchestrator opened every brief with the same paragraph, and
+  // each of its workers' rows read "How this harness works (not part of the
+  // problem): your harness work folder is an e…" under the name (2026-12-24).
+  it("a worker's brief is not shown as its task: one agent wrote it for another", () => {
+    const brief = "How this harness works (not part of the problem): your harness work folder is an empty scratch folder.\n\nFix the reset-password page.";
+    _setWorkClaimsForTest({
+      dir: join(repo, "..", "holders"),
+      readOp: (id) => ({ id, lane: id === "op-chat" ? "interactive" : "agent", status: "running", task: id === "op-chat" ? "fix the tv page" : brief, canonical: { leaseExpiresAt: new Date(Date.now() + 60_000).toISOString() } }) as unknown as Op,
+    });
+    recordClaims({ sessionId: "agent-s1", opId: "op-s1", paths: [join(repo, "apps", "web", "ResetPassword.tsx")], source: "written", displayName: "worker S-a0902f" });
+    recordClaims({ sessionId: "chat-tv", opId: "op-chat", paths: [join(repo, "apps", "web", "TvDisplay.tsx")], source: "written", displayName: "TV page" });
     const rows = Object.fromEntries(workClaimRows().map((r) => [r.sessionId, r]));
-    expect(rows["agent-first"]).toMatchObject({ state: "recent", clashesWith: [] });
-    expect(rows["agent-retry"].clashesWith).toEqual([]);
+    expect(rows["agent-s1"]).toMatchObject({ displayName: "worker S-a0902f", task: "", areas: ["apps/web/ResetPassword.tsx"] });
+    expect(rows["chat-tv"].task).toBe("fix the tv page");
+    expect(othersInProjectOf("chat-tv")).toMatchObject([{ sessionId: "agent-s1", task: "" }]);
   });
 
   // Live 2026-11-22: five finished build workers sat in the strip for two
@@ -220,7 +216,7 @@ describe("a chat's own build workers", () => {
     const prompt = "# Chunk 3/13: Matching\n\n## Working directory\nYour project root is: `C:/tmp/autobuild-c3`";
     _setWorkClaimsForTest({
       dir: join(repo, "..", "holders"),
-      readOp: (id) => ({ id, lane: "agent", status: "running", task: prompt, canonical: { leaseExpiresAt: new Date(Date.now() + 60_000).toISOString() } }) as unknown as Op,
+      readOp: (id) => ({ id, lane: id === "op-chat" ? "interactive" : "agent", status: "running", task: prompt, canonical: { leaseExpiresAt: new Date(Date.now() + 60_000).toISOString() } }) as unknown as Op,
     });
     recordClaims({ sessionId: "agent-c3", opId: "op-c3", paths: [join(repo, "src", "match.ts")], source: "written" });
     const row = workClaimRows().find((r) => r.sessionId === "agent-c3")!;
@@ -229,7 +225,7 @@ describe("a chat's own build workers", () => {
     expect(taskTitle("\n\n  > quoted first\nsecond")).toBe("quoted first");
     expect(taskTitle("")).toBe("");
     // A chat keeps its message under its title; a row named after its own task does not repeat it.
-    recordClaims({ sessionId: "chat-a", opId: "op-c3", paths: [join(repo, "docs", "a.md")], source: "written", displayName: "Label checker" });
+    recordClaims({ sessionId: "chat-a", opId: "op-chat", paths: [join(repo, "docs", "a.md")], source: "written", displayName: "Label checker" });
     expect(workClaimRows().find((r) => r.sessionId === "chat-a")!.task).toContain("Chunk 3/13: Matching");
   });
 });

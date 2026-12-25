@@ -83,11 +83,44 @@ export async function handleAdapterRetry(op: Op, reportedCode: string, message =
   return "retrying";
 }
 
+/** How often a parked op says again what it waits for. */
+export const PROVIDER_WAIT_NOTICE_MS = 60_000;
+const waitNotices = new Map<string, NodeJS.Timeout>();
+
+function endWaitNotice(opId: string): void {
+  clearInterval(waitNotices.get(opId));
+  waitNotices.delete(opId);
+}
+
 /**
- * One wait of a provider outage: durable (retryNotBefore, and the count the
- * ladder resumes from after a restart), announced as a countdown the chat
- * shows, and woken by the scheduler. A Stop that landed meanwhile wakes it at
- * once so the worker can end it cancelled.
+ * Say on the op's stream what it is parked for and for how much longer, read
+ * from what the op durably carries: now, and again every
+ * PROVIDER_WAIT_NOTICE_MS until the wait is over. The notice itself is not
+ * kept, and a rate limit is waited for hours: said once, a chat opened (or a
+ * page reloaded) during the wait showed a turn running with no word of why.
+ */
+function announceProviderWait(opId: string): void {
+  endWaitNotice(opId);
+  const say = (): boolean => {
+    const canonical = readOp(opId)?.canonical;
+    const wait = canonical?.providerWait;
+    const until = Date.parse(canonical?.retryNotBefore ?? "");
+    const waitMs = until - Date.now();
+    if (!wait || canonical?.state !== "queued" || !(waitMs > 0)) return false;
+    publishStreamChunk(opId, { providerRetry: { attempt: wait.attempt, of: wait.of, waitMs, retryAt: until, reason: wait.reason, durable: true } });
+    return true;
+  };
+  if (!say()) return;
+  const timer = setInterval(() => { if (!say()) endWaitNotice(opId); }, PROVIDER_WAIT_NOTICE_MS);
+  timer.unref?.();
+  waitNotices.set(opId, timer);
+}
+
+/**
+ * One wait of a provider outage or rate limit: durable (retryNotBefore, and
+ * the count the ladder resumes from after a restart), announced as a countdown
+ * the chat shows, and woken by the scheduler. A Stop that landed meanwhile
+ * wakes it at once so the worker can end it cancelled.
  */
 async function parkForProvider(op: Op, code: string, plan: ProviderWaitPlan, failoverDelayMs: number): Promise<"retrying"> {
   const now = Date.now();
@@ -99,10 +132,8 @@ async function parkForProvider(op: Op, code: string, plan: ProviderWaitPlan, fai
   op.lastFailureReason = `provider_wait:${code}`;
   persistOpKeepingSignals(op);
   transitionOp(op, "queued", `provider_wait:${code}`);
-  logger.warn(`[${op.id}] provider unavailable (${plan.reason}); waiting ${Math.round(delayMs / 1000)}s (${plan.attempt}/${plan.of})`);
-  publishStreamChunk(op.id, {
-    providerRetry: { attempt: plan.attempt, of: plan.of, waitMs: delayMs, retryAt: now + delayMs, reason: plan.reason, durable: true },
-  });
+  logger.warn(`[${op.id}] provider unavailable (${plan.reason}); waiting ${Math.round(delayMs / 1000)}s (wait ${plan.attempt}${plan.of > 0 ? ` of ${plan.of}` : ""})`);
+  announceProviderWait(op.id);
   const { scheduleQueuedRetry } = await import("./scheduler.js");
   // A Stop that landed while the op was still running saw no queued op to
   // wake, and may not be on this in-memory copy: read it from disk, so a

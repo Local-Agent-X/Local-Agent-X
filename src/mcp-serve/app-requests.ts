@@ -11,13 +11,19 @@
 // The app is then listed and revocable beside the machines, with the same
 // tools, limits and audit.
 //
+// An app may ask for less: with `"access": "watch"` it asks only to see what
+// the agents are doing (the served tool `watch`), and the card says that
+// instead. What it asked for is kept with the request and is what its token
+// gets: the owner's Approve names the request alone and cannot change it, and
+// the card always says the access the token will have.
+//
 // Kept from being spammed: one waiting request per name, at most
 // MAX_PENDING_APP_REQUESTS waiting at once and MAX_APP_REQUESTS_PER_HOUR
 // taken an hour, each lapsing after APP_REQUEST_TTL_MS, its inbox card with
 // it, when it lapses (`whenLapsed` is told too: Settings redraws). Held in
 // memory: a restart drops every request, and the app asks again.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { isPeerName } from "./config.js";
+import { isPeerAccess, isPeerName, type ServeAccess } from "./config.js";
 import { LapseTimer } from "./lapse-timer.js";
 import type { EnrollmentAnswer } from "./serve-enrollment.js";
 
@@ -45,14 +51,35 @@ const HOUR_MS = 60 * 60_000;
 export const LEAVES_PROTECTIONS =
   "What your agent sends it leaves Agent X's protections: Agent X cannot see or control what that app does with it.";
 
-/** The card the owner approves an app under, in Settings and in the inbox. `name` is what the app calls itself. */
-export function localAppCard(name: string): string {
+/** The last lines of every app's card: how its key travels, and whom to approve. */
+const KEY_AND_TRUST = [
+  "Its key travels over this computer's plain loopback connection, so a program that takes serving's port while Local Agent X is not running would receive it.",
+  "Approve only an app you started yourself and trust. You can remove it at any time in Settings.",
+];
+
+/** The card of an app that asks only to watch. */
+function watchAppCard(name: string): string {
+  return [
+    `${name} on this computer wants to watch what your agents are doing. It cannot ask your agent to do anything.`,
+    "If you approve, it sees each running agent's kind of work, a short name for what it is working on, when it starts, finishes or fails, and when a step is blocked or you decline one.",
+    "Those names, such as a chat's title, can hold private content, and what Agent X sends it leaves Agent X's protections: Agent X cannot see or control what that app does with it.",
+    ...KEY_AND_TRUST,
+  ].join("\n\n");
+}
+
+/** The card the owner approves an app under, in Settings and in the inbox. `name` is what the app calls itself, `access` what it asked for. */
+export function localAppCard(name: string, access?: ServeAccess): string {
+  if (access === "watch") return watchAppCard(name);
   return [
     `${name} on this computer wants to use your agent. ${LEAVES_PROTECTIONS}`,
     "If you approve, it can ask your agent to do things with your powers, under your usual approval settings, and it reads every reply, including private content such as your mail or files; Agent X's private mark does not travel with what it sends.",
-    "Its key travels over this computer's plain loopback connection, so a program that takes serving's port while Local Agent X is not running would receive it.",
-    "Approve only an app you started yourself and trust. You can remove it at any time in Settings.",
+    ...KEY_AND_TRUST,
   ].join("\n\n");
+}
+
+/** The inbox title. It says the name is the app's own: anything on this computer can claim any name. */
+function requestTitle(name: string, access?: ServeAccess): string {
+  return `An app on this computer calling itself "${name}" wants to ${access === "watch" ? "watch what your agents are doing" : "use your agent"}`;
 }
 
 type RequestState = "waiting" | "approved" | "denied";
@@ -60,6 +87,8 @@ type RequestState = "waiting" | "approved" | "denied";
 interface AppRequest {
   id: string;
   name: string;
+  /** What it asked for; absent, to ask the agent. Set once, when it asks. */
+  readonly access?: ServeAccess;
   claimHash: Buffer;
   requestedAt: number;
   expiresAt: number;
@@ -68,7 +97,7 @@ interface AppRequest {
 }
 
 /** A waiting request as Settings shows it. Never the claim secret. */
-export interface AppRequestView { id: string; name: string; requestedAt: number; expiresAt: number; card: string }
+export interface AppRequestView { id: string; name: string; access?: ServeAccess; requestedAt: number; expiresAt: number; card: string }
 
 const NOT_FOUND: EnrollmentAnswer = { status: 404, body: { error: "Not found" } };
 const hashOf = (secret: string): Buffer => createHash("sha256").update(secret, "utf-8").digest();
@@ -102,8 +131,9 @@ export class LocalAppRequests {
   /** An app's request: a request id and claim secret, or why it is refused. */
   request(body: unknown): EnrollmentAnswer {
     this.expire();
-    const name = body && typeof body === "object" ? (body as Record<string, unknown>).name : undefined;
+    const { name, access } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
     if (!isPeerName(name)) return { status: 400, body: { error: "name is required: one line of at most 80 printable characters" } };
+    if (!isPeerAccess("local-app", access)) return { status: 400, body: { error: 'access, when given, is "watch"' } };
     const open = [...this.requests.values()];
     if (open.some((r) => r.name === name)) return { status: 409, body: { error: "A request from an app of this name is already waiting for the owner" } };
     const now = this.now();
@@ -115,19 +145,18 @@ export class LocalAppRequests {
     const id = randomBytes(18).toString("base64url");
     const claim = randomBytes(32).toString("base64url");
     const expiresAt = now + APP_REQUEST_TTL_MS;
-    this.requests.set(id, { id, name, claimHash: hashOf(claim), requestedAt: now, expiresAt, state: "waiting" });
+    this.requests.set(id, { id, name, ...(access ? { access } : {}), claimHash: hashOf(claim), requestedAt: now, expiresAt, state: "waiting" });
     this.changed();
-    // The title says the name is the app's own: anything on this computer can claim any name.
-    this.notice.asked({ requestId: id, title: `An app on this computer calling itself "${name}" wants to use your agent`, card: localAppCard(name) });
+    this.notice.asked({ requestId: id, title: requestTitle(name, access), card: localAppCard(name, access) });
     return { status: 200, body: { request: id, claim, expiresAt: new Date(expiresAt).toISOString() } };
   }
 
   /**
    * The app polling for the owner's answer: waiting, denied, or approved with
-   * its token, once. `issue` gives null when the approved name is taken by
+   * its token, once, for the access it asked for. `issue` gives null when the approved name is taken by
    * now, and the app hears "denied".
    */
-  claim(body: unknown, issue: (name: string) => string | null): EnrollmentAnswer {
+  claim(body: unknown, issue: (name: string, access: ServeAccess | undefined) => string | null): EnrollmentAnswer {
     this.expire();
     const m = body && typeof body === "object" ? body as Record<string, unknown> : {};
     const r = typeof m.request === "string" ? this.requests.get(m.request) : undefined;
@@ -137,7 +166,7 @@ export class LocalAppRequests {
     if (r.state === "waiting") return { status: 200, body: { status: "waiting" } };
     this.requests.delete(r.id);
     this.changed();
-    const token = r.state === "approved" ? issue(r.approvedName as string) : null;
+    const token = r.state === "approved" ? issue(r.approvedName as string, r.access) : null;
     return token ? { status: 200, body: { status: "approved", token } } : { status: 200, body: { status: "denied" } };
   }
 
@@ -169,7 +198,7 @@ export class LocalAppRequests {
   waiting(): AppRequestView[] {
     this.expire();
     return [...this.requests.values()].filter((r) => r.state === "waiting")
-      .map((r) => ({ id: r.id, name: r.name, requestedAt: r.requestedAt, expiresAt: r.expiresAt, card: localAppCard(r.name) }));
+      .map((r) => ({ id: r.id, name: r.name, ...(r.access ? { access: r.access } : {}), requestedAt: r.requestedAt, expiresAt: r.expiresAt, card: localAppCard(r.name, r.access) }));
   }
 
   /** Drops every request, its card with it (serving turned off). */

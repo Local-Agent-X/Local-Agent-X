@@ -3,7 +3,7 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { resolveAgentPath as resolvePath, sessionIdOf } from "../workspace/paths.js";
 import { workspaceRoot } from "../config.js";
 import { evaluateFileAccess, loadFileAccessMode } from "../security/layer/index.js";
-import { docKind, extractStructure, renderThumbnail } from "./shared/office-preview.js";
+import { docKind, extractDocumentStructure, renderThumbnail } from "./shared/office-preview.js";
 import { wrapExternalContent } from "../sanitize.js";
 
 /** The thumbnail lands beside the file, a write the dispatch gate cannot see
@@ -36,7 +36,7 @@ const previewDocument: ToolDefinition = {
       const kind = docKind(fp);
       if (kind === "unknown") return { content: `Unsupported file type for preview: ${fp}`, isError: true };
 
-      const report = await extractStructure(fp, kind);
+      const report = await extractDocumentStructure(fp, kind);
       const lines = [`${kind.toUpperCase()} — ${report.summary}`];
       lines.push(report.flags.length ? `⚠ ${report.flags.join("; ")}` : "✓ no structural problems detected");
 

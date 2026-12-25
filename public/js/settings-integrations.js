@@ -269,7 +269,7 @@ async function showInstallModal(id) {
           ${config.docsUrl ? `<div style="margin-bottom:16px"><a href="${/^https?:\/\//i.test(config.docsUrl || '') ? esc(config.docsUrl) : '#'}" target="_blank" style="font-size:.72rem;color:var(--accent)">📄 Official API Docs →</a></div>` : ''}
           <div style="display:flex;gap:8px;justify-content:flex-end">
             <button class="action-btn secondary" onclick="document.getElementById('install-modal').remove()">Cancel</button>
-            <button class="action-btn primary" onclick="doInstallIntegration('${config.id}')">Connect</button>
+            <button class="action-btn primary" data-install-id="${esc(config.id)}" onclick="doInstallIntegration(this.dataset.installId)">Connect</button>
           </div>
         </div>
       </div>
@@ -350,17 +350,19 @@ async function addCustomIntegration() {
   const baseUrl = document.getElementById('int-new-url')?.value?.trim();
   const docsUrl = document.getElementById('int-new-docs')?.value?.trim();
   const authType = document.getElementById('int-new-auth')?.value;
-  const secretName = document.getElementById('int-new-secret')?.value?.trim()?.toUpperCase()?.replace(/[^A-Z0-9_]/g, '_');
+  const typedSecretName = document.getElementById('int-new-secret')?.value?.trim();
   if (!id || !name || !baseUrl) { alert('ID, Name, and Base URL are required.'); return; }
+  const secretName = (typedSecretName || id + '_API_KEY').toUpperCase().replace(/[^A-Z0-9_]/g, '_');
   try {
-    await apiPost('/api/integrations', {
+    const result = await apiPost('/api/integrations', {
       id, name, description: name + ' API', icon: '🔌',
       authType: authType || 'bearer_token',
       authInstructions: 'Add your API key for ' + name,
       baseUrl, docsUrl: docsUrl || '',
-      secretName: secretName || (id.toUpperCase() + '_API_KEY'),
+      secretName,
       endpoints: [], headers: {},
     });
+    if (result && result.error) { alert('Failed: ' + result.error); return; }
     // Clear form
     ['int-new-id','int-new-name','int-new-url','int-new-docs','int-new-secret'].forEach(fid => {
       const el = document.getElementById(fid); if (el) el.value = '';

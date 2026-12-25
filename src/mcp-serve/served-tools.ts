@@ -5,10 +5,13 @@
 // caller's own tasks (peer-task-tools.ts), all three in the same shape. The answer is text a model reads first: a short header with the
 // status, then the reply. `structuredContent` carries the header's fields and
 // the reply's length, never the reply itself, which is sent once, in the text.
+// `watch` (watch-tool.ts) answers a program, not a model: its answer is the
+// structuredContent, and the text is the same as JSON.
 import type { ServerContext } from "../server-context.js";
 import { askPeer, type PeerAskResult } from "./peer-turn.js";
 import { peerTaskStatus, stopPeerTaskFor } from "./peer-task-tools.js";
 import type { ServedToolResult, ServedToolRunner } from "./rpc-server.js";
+import { watchForPeer } from "./watch-tool.js";
 
 const text = (body: string, structured: Record<string, unknown>, isError = false): ServedToolResult =>
   ({ content: [{ type: "text", text: body }], structuredContent: structured, ...(isError ? { isError: true } : {}) });
@@ -36,6 +39,10 @@ export function servedTools(getCtx: () => ServerContext): ServedToolRunner {
       case "ask": return askToolResult(await askPeer(getCtx(), peer, args, scope));
       case "task_status": return askToolResult(await peerTaskStatus(peer, args));
       case "task_stop": return askToolResult(await stopPeerTaskFor(peer, args));
+      case "watch": {
+        const seen = await watchForPeer(getCtx(), peer, args, scope);
+        return "status" in seen ? askToolResult(seen) : text(JSON.stringify(seen), { ...seen });
+      }
     }
   };
 }

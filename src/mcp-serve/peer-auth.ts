@@ -12,7 +12,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { getLaxDir } from "../lax-data-dir.js";
 import { isLoopbackAddress } from "../security/layer/ip-classification.js";
-import { isPeerName, readMcpServeConfig, type ServePeer, type ServePeerKind, writeMcpServeConfig } from "./config.js";
+import { isPeerAccess, isPeerName, readMcpServeConfig, type ServeAccess, type ServePeer, type ServePeerKind, writeMcpServeConfig } from "./config.js";
 
 /** What every peer token starts with, so a leaked one is recognizable as this app's. */
 const PEER_TOKEN_PREFIX = "laxpeer_";
@@ -32,14 +32,16 @@ export class PeerNameTaken extends Error {
  * Throws on a name that breaks the stored rule (`isPeerName`), so no token is
  * handed out for a row that would never be read back, and on a name an
  * approved caller has (`PeerNameTaken`), so no two cards name two callers
- * alike, whatever was checked before.
+ * alike, whatever was checked before. `access` is what the owner approved
+ * when it is not the usual asking; only an app on this computer may watch.
  */
-export function issuePeerToken(kind: ServePeerKind, name: string, dataDir: string = getLaxDir()): { peer: ServePeer; token: string } {
+export function issuePeerToken(kind: ServePeerKind, name: string, dataDir: string = getLaxDir(), access?: ServeAccess): { peer: ServePeer; token: string } {
+  if (!isPeerAccess(kind, access)) throw new Error("Only an app on this computer can be approved to watch");
   if (!isPeerName(name)) throw new Error("A peer's name is one line of at most 80 printable characters, with no space at either end");
   const config = readMcpServeConfig(dataDir);
   if (config.peers.some((p) => p.name === name)) throw new PeerNameTaken(name);
   const token = PEER_TOKEN_PREFIX + randomBytes(32).toString("base64url");
-  const peer: ServePeer = { id: randomUUID(), kind, name, tokenHash: hashPeerToken(token).toString("hex"), createdAt: new Date().toISOString() };
+  const peer: ServePeer = { id: randomUUID(), kind, name, tokenHash: hashPeerToken(token).toString("hex"), createdAt: new Date().toISOString(), ...(access ? { access } : {}) };
   writeMcpServeConfig({ ...config, peers: [...config.peers, peer] }, dataDir);
   return { peer, token };
 }

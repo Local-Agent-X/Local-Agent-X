@@ -316,3 +316,57 @@ describe("a stream that drops", () => {
     expect(s.seen.filter(q => q.method === "POST" && q.body?.method === "initialize").map(q => q.path).slice(-1)).toEqual(["/messages?sessionId=legacy-2"]);
   }, 20_000);
 });
+
+describe("a call made while the stream is down", () => {
+  const calls = (s: FakeMcpHttpServer) => s.seen.filter(q => q.method === "POST" && q.body?.method === "tools/call").map(q => (q.body!.params as { arguments: unknown }).arguments);
+
+  /** A connected session whose stream has dropped and whose GETs are answered 503 until `restore`. */
+  async function outage(): Promise<{ s: FakeMcpHttpServer; session: MCPRpcSession; transport: MCPSseTransport; restore: () => void }> {
+    const s = await server();
+    const transport = new MCPSseTransport({ serverName: "docs", url: s.url, origin: "operator", listenBackoff: { minMs: 40, maxMs: 80, stableMs: 1_000 } });
+    const session = new MCPRpcSession(transport, "docs");
+    await transport.start();
+    await session.initialize();
+    let refused = 0;
+    s.intercept = (req, res) => { if (req.method !== "GET") return false; refused++; res.writeHead(503).end(); return true; };
+    s.dropStreams();
+    await vi.waitFor(() => expect(refused).toBeGreaterThan(0));
+    return { s, session, transport, restore: () => { s.intercept = null; } };
+  }
+
+  it("is never sent once it timed out, and a retry after the stream is back is sent exactly once", async () => {
+    const { s, session, transport, restore } = await outage();
+    try {
+      const lost = await session.callTool("echo", { text: "first" }, { maxWaitMs: 150 });
+      expect(lost).toMatchObject({ isError: true, content: expect.stringContaining("timed out") });
+      restore();
+      const retry = await session.callTool("echo", { text: "retry" });
+      expect(retry.isError).toBe(false);
+      await realSleep(100);
+      expect(calls(s)).toEqual([{ text: "retry" }]);
+    } finally { transport.close(); }
+  });
+
+  it("is sent once and answered when the stream is back within its timeout, though another call beside it timed out", async () => {
+    const { s, session, transport, restore } = await outage();
+    try {
+      const kept = session.callTool("echo", { text: "kept" });
+      expect((await session.callTool("echo", { text: "given up" }, { maxWaitMs: 100 })).isError).toBe(true);
+      restore();
+      const answer = await kept;
+      expect(answer.isError).toBe(false);
+      expect(answer.content).toContain("kept");
+      await realSleep(100);
+      expect(calls(s)).toEqual([{ text: "kept" }]);
+    } finally { transport.close(); }
+  });
+
+  it("does not hold back a notification, which goes out once the stream is back", async () => {
+    const { s, session, transport, restore } = await outage();
+    try {
+      session.notify("notifications/roots/list_changed", {});
+      restore();
+      await vi.waitFor(() => expect(s.posted().filter(m => m === "notifications/roots/list_changed")).toHaveLength(1));
+    } finally { transport.close(); }
+  });
+});

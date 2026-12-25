@@ -5,7 +5,7 @@
 
 import { existsSync } from "node:fs";
 import type { ToolResult } from "../../types.js";
-import { resolveSerial, installApk, launchApp, listApps, reversePort, openUrl } from "../../android/index.js";
+import { resolveSerial, installApk, launchInstalledApp, listApps, reversePort, openUrl } from "../../android/index.js";
 import { resolveAgentPath, sessionIdOf } from "../../workspace/paths.js";
 import { ok, err } from "../result-helpers.js";
 
@@ -25,7 +25,7 @@ export async function handleLaunchApp(args: Record<string, unknown>): Promise<To
   const packageName = args.package_name ? String(args.package_name) : "";
   if (!packageName) return err("'package_name' is required for launch_app.");
   const serial = await resolveSerial(args.device ? String(args.device) : undefined);
-  await launchApp(serial, packageName);
+  await launchInstalledApp(serial, packageName);
   return ok(`Launched ${packageName} on ${serial}.`);
 }
 

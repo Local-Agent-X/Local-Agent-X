@@ -2,6 +2,8 @@ import { EventBus } from "../event-bus.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 
 import { Handler } from "./handler.js";
+import { describeAgentModel } from "./handler-status.js";
+import type { FieldAgentStatus } from "./handler-types.js";
 import { delegatingStarter, delegationFrom } from "../ops/delegation.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 
@@ -11,6 +13,16 @@ function ok(content: string): ToolResult {
 
 function err(content: string): ToolResult {
   return { content, isError: true };
+}
+
+const LISTED_TASK_MAX = 160;
+
+/** A run's task on one line of the list of runs: its start, since the agent
+ *  reading the list wrote the task. Three scouts' briefs, whole, made a list
+ *  of three runs 14,000 characters long (2026-12-23). */
+function listedTask(task: string): string {
+  const line = task.replace(/\s+/g, " ").trim();
+  return line.length > LISTED_TASK_MAX ? `${line.slice(0, LISTED_TASK_MAX)}…` : line;
 }
 
 /** Who started the work a call that puts words into another run belongs to:
@@ -32,6 +44,45 @@ async function followUpIfFinished(runId: string, message: string, args: Record<s
   if (!followed) return null;
   if ("refused" in followed) return err(followed.refused);
   return ok(`Run ${runId} had finished; it goes on with your message and everything it did before, as run ${followed.ref.runId}. You are woken with its report.`);
+}
+
+/** What agent_status tells the model it is for. */
+const AGENT_STATUS_DESCRIPTION =
+  "Check the runtime status of a SPAWNED agent run by its run_id " +
+  "(the value agent_spawn returned): what it is doing, and the model " +
+  "it is actually running on. Omit run_id to list every " +
+  "currently-running agent run. NOT for checking whether an agent " +
+  "role exists in the catalog (use agent_list for that). NOT for " +
+  "discovering available roles (also agent_list). If you haven't " +
+  "called agent_spawn yet, there's nothing for this tool to report.";
+
+/** What agent_status answers: one run in full, or every running one a line each. */
+function statusText(result: FieldAgentStatus | FieldAgentStatus[]): string {
+  if (Array.isArray(result)) {
+    if (result.length === 0) return "No active agents.";
+    return result.map(
+      (s) =>
+        `${s.id} [${s.role}] "${s.name}" - ${s.status}` +
+        ` | Model: ${describeAgentModel(s)}` +
+        (s.currentTask ? ` | Task: ${listedTask(s.currentTask)}` : "") +
+        ` | ${s.outputLines} lines | ${(s.elapsed / 1000).toFixed(1)}s` +
+        (s.now ? ` | Now: ${s.now}` : ""),
+    ).join("\n");
+  }
+  const s = result;
+  return (
+    `ID: ${s.id}\n` +
+    `Name: ${s.name}\n` +
+    `Role: ${s.role}\n` +
+    `Status: ${s.status}\n` +
+    `Model: ${describeAgentModel(s)}\n` +
+    `Task: ${s.currentTask ?? "(none)"}\n` +
+    `Progress: ${s.progress}%\n` +
+    `Output lines: ${s.outputLines}\n` +
+    `Elapsed: ${(s.elapsed / 1000).toFixed(1)}s\n` +
+    `Tokens used: ${s.tokensUsed}` +
+    (s.now ? `\nNow: ${s.now}` : "")
+  );
 }
 
 export function createHandlerTools(): ToolDefinition[] {
@@ -119,13 +170,7 @@ export function createHandlerTools(): ToolDefinition[] {
     },
     {
       name: "agent_status",
-      description:
-        "Check the runtime status of a SPAWNED agent run by its run_id " +
-        "(the value agent_spawn returned). Omit run_id to list every " +
-        "currently-running agent run. NOT for checking whether an agent " +
-        "role exists in the catalog (use agent_list for that). NOT for " +
-        "discovering available roles (also agent_list). If you haven't " +
-        "called agent_spawn yet, there's nothing for this tool to report.",
+      description: AGENT_STATUS_DESCRIPTION,
       parameters: {
         type: "object",
         properties: {
@@ -152,33 +197,7 @@ export function createHandlerTools(): ToolDefinition[] {
               `If you haven't spawned anything yet, call agent_spawn first.`,
             );
           }
-          const result = handler.getAgentStatus(requestedId);
-
-          if (Array.isArray(result)) {
-            if (result.length === 0) return ok("No active agents.");
-            const lines = result.map(
-              (s) =>
-                `${s.id} [${s.role}] "${s.name}" - ${s.status}` +
-                (s.currentTask ? ` | Task: ${s.currentTask}` : "") +
-                ` | ${s.outputLines} lines | ${(s.elapsed / 1000).toFixed(1)}s` +
-                (s.now ? ` | Now: ${s.now}` : ""),
-            );
-            return ok(lines.join("\n"));
-          }
-
-          const s = result;
-          return ok(
-            `ID: ${s.id}\n` +
-            `Name: ${s.name}\n` +
-            `Role: ${s.role}\n` +
-            `Status: ${s.status}\n` +
-            `Task: ${s.currentTask ?? "(none)"}\n` +
-            `Progress: ${s.progress}%\n` +
-            `Output lines: ${s.outputLines}\n` +
-            `Elapsed: ${(s.elapsed / 1000).toFixed(1)}s\n` +
-            `Tokens used: ${s.tokensUsed}` +
-            (s.now ? `\nNow: ${s.now}` : ""),
-          );
+          return ok(statusText(handler.getAgentStatus(requestedId)));
         } catch (e) {
           return err(`Failed to get status: ${String(e)}`);
         }
@@ -186,7 +205,7 @@ export function createHandlerTools(): ToolDefinition[] {
     },
     {
       name: "agent_output",
-      description: "Get recent output from a specific agent.",
+      description: "Get recent output from a specific agent: one line per tool it started, and once it has finished, its report in full as the last entry.",
       parameters: {
         type: "object",
         properties: {

@@ -3,7 +3,9 @@
 // Turbo connection test and the `ollama serve` launcher. Split out of
 // providers.ts (which keeps the picker's provider list and the switch);
 // providers.ts delegates here for anything it does not handle.
+import type { IncomingMessage } from "node:http";
 import type { RouteHandler } from "../../server-context.js";
+import type { Role } from "../../rbac.js";
 import { jsonResponse, readBody } from "../../server-utils.js";
 import { getRuntimeConfig } from "../../config.js";
 import { loadSettings, saveSettings } from "../../settings.js";
@@ -76,6 +78,56 @@ function certificationResponse(runtime: LocalRuntimeInfo, modelId: string, resul
   };
 }
 
+type Json = (status: number, data: unknown) => void;
+
+// Manual local-runtime registration (LM Studio on a custom port, a GPU
+// box, etc.). The entry itself IS the admission-gate allowlist entry —
+// exact host:port, no ranges. Non-loopback adds are refused in strict
+// local-only mode (they would widen the nothing-leaves-this-box promise).
+async function registerManualRuntime(req: IncomingMessage, json: Json, role: Role): Promise<boolean> {
+  if (role !== "operator") { json(403, { error: "Operator access required" }); return true; }
+  let body: Record<string, unknown>;
+  try { body = JSON.parse(await readBody(req)); } catch { json(400, { error: "Invalid JSON" }); return true; }
+  const kind = String(body.kind || "");
+  const baseUrl = String(body.baseUrl || "").replace(/\/+$/, "");
+  const label = typeof body.label === "string" && body.label.length > 0 ? body.label : undefined;
+  if (kind !== "ollama" && kind !== "openai-compat") { json(400, { error: "kind must be ollama | openai-compat" }); return true; }
+  const hostPort = endpointHostPort(baseUrl);
+  if (!hostPort) { json(400, { error: "baseUrl must be a valid http(s) URL" }); return true; }
+  const { isLoopbackUrl } = await import("../../local-only-policy.js");
+  if (isLocalOnlyMode() && !isLoopbackUrl(baseUrl)) {
+    json(403, { error: LOCAL_ONLY_BLOCK_MESSAGE, code: "LOCAL_ONLY" });
+    return true;
+  }
+  const settings = { ...loadSettings() };
+  const existing = manualRuntimeEntries(settings);
+  if (existing.some(e => endpointHostPort(e.baseUrl) === hostPort)) {
+    json(409, { error: `a runtime at ${hostPort} is already registered` });
+    return true;
+  }
+  settings.localRuntimes = [...existing, { kind, baseUrl, ...(label ? { label } : {}) }];
+  saveSettings(settings);
+  invalidateLocalRuntimes();
+  const runtimes = await refreshLocalRuntimes().catch(() => []);
+  const added = runtimes.find(r => r.endpoint.baseUrl === baseUrl) ?? null;
+  json(200, { ok: true, reachable: added !== null, runtime: added });
+  return true;
+}
+
+function removeManualRuntime(url: URL, json: Json, role: Role): boolean {
+  if (role !== "operator") { json(403, { error: "Operator access required" }); return true; }
+  const hostPort = endpointHostPort(String(url.searchParams.get("baseUrl") || ""));
+  if (!hostPort) { json(400, { error: "baseUrl query param required" }); return true; }
+  const settings = { ...loadSettings() };
+  const remaining = manualRuntimeEntries(settings).filter(e => endpointHostPort(e.baseUrl) !== hostPort);
+  settings.localRuntimes = remaining;
+  saveSettings(settings);
+  invalidateLocalRuntimes();
+  void refreshLocalRuntimes().catch(() => {});
+  json(200, { ok: true });
+  return true;
+}
+
 export const handleLocalRuntimesRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
@@ -110,10 +162,6 @@ export const handleLocalRuntimesRoutes: RouteHandler = async (method, url, req, 
     }
     return true;
   }
-  // Manual local-runtime registration (LM Studio on a custom port, a GPU
-  // box, etc.). The entry itself IS the admission-gate allowlist entry —
-  // exact host:port, no ranges. Non-loopback adds are refused in strict
-  // local-only mode (they would widen the nothing-leaves-this-box promise).
   if (method === "GET" && url.pathname === "/api/local-runtimes") {
     const runtimes = getLocalRuntimes();
     if (localRuntimesStale()) void refreshLocalRuntimes().catch(() => {});
@@ -159,48 +207,8 @@ export const handleLocalRuntimesRoutes: RouteHandler = async (method, url, req, 
     }
     return true;
   }
-  if (method === "POST" && url.pathname === "/api/local-runtimes") {
-    if (_role !== "operator") { json(403, { error: "Operator access required" }); return true; }
-    let body: Record<string, unknown>;
-    try { body = JSON.parse(await readBody(req)); } catch { json(400, { error: "Invalid JSON" }); return true; }
-    const kind = String(body.kind || "");
-    const baseUrl = String(body.baseUrl || "").replace(/\/+$/, "");
-    const label = typeof body.label === "string" && body.label.length > 0 ? body.label : undefined;
-    if (kind !== "ollama" && kind !== "openai-compat") { json(400, { error: "kind must be ollama | openai-compat" }); return true; }
-    const hostPort = endpointHostPort(baseUrl);
-    if (!hostPort) { json(400, { error: "baseUrl must be a valid http(s) URL" }); return true; }
-    const { isLoopbackUrl } = await import("../../local-only-policy.js");
-    if (isLocalOnlyMode() && !isLoopbackUrl(baseUrl)) {
-      json(403, { error: LOCAL_ONLY_BLOCK_MESSAGE, code: "LOCAL_ONLY" });
-      return true;
-    }
-    const settings = { ...loadSettings() };
-    const existing = manualRuntimeEntries(settings);
-    if (existing.some(e => endpointHostPort(e.baseUrl) === hostPort)) {
-      json(409, { error: `a runtime at ${hostPort} is already registered` });
-      return true;
-    }
-    settings.localRuntimes = [...existing, { kind, baseUrl, ...(label ? { label } : {}) }];
-    saveSettings(settings);
-    invalidateLocalRuntimes();
-    const runtimes = await refreshLocalRuntimes().catch(() => []);
-    const added = runtimes.find(r => r.endpoint.baseUrl === baseUrl) ?? null;
-    json(200, { ok: true, reachable: added !== null, runtime: added });
-    return true;
-  }
-  if (method === "DELETE" && url.pathname === "/api/local-runtimes") {
-    if (_role !== "operator") { json(403, { error: "Operator access required" }); return true; }
-    const hostPort = endpointHostPort(String(url.searchParams.get("baseUrl") || ""));
-    if (!hostPort) { json(400, { error: "baseUrl query param required" }); return true; }
-    const settings = { ...loadSettings() };
-    const remaining = manualRuntimeEntries(settings).filter(e => endpointHostPort(e.baseUrl) !== hostPort);
-    settings.localRuntimes = remaining;
-    saveSettings(settings);
-    invalidateLocalRuntimes();
-    void refreshLocalRuntimes().catch(() => {});
-    json(200, { ok: true });
-    return true;
-  }
+  if (method === "POST" && url.pathname === "/api/local-runtimes") { return registerManualRuntime(req, json, _role); }
+  if (method === "DELETE" && url.pathname === "/api/local-runtimes") { return removeManualRuntime(url, json, _role); }
 
   if (method === "POST" && url.pathname === "/api/ollama/start") {
     if (_role !== "operator") { json(403, { error: "Operator access required" }); return true; }

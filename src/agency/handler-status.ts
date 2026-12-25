@@ -43,6 +43,19 @@ export function describeAgentNow(agent: FieldAgent, at: number): string | undefi
   return `working: waiting on its model's reply for ${span(at - n.since)} (a long reply can be several minutes of writing files)`;
 }
 
+/**
+ * The model a run is on, in words, for the agent that started it: an
+ * orchestrator told to put every worker on one model could ask for it at
+ * spawn and then had no way to see what the run was on (ScanProgress campaign,
+ * 2026-12-23). The resolved model is the fact; the pin is only what was asked,
+ * and the line says so until the run has resolved, and when the two differ.
+ */
+export function describeAgentModel(s: Pick<FieldAgentStatus, "model" | "modelPinned">): string {
+  if (s.model) return s.modelPinned && s.modelPinned !== s.model ? `${s.model} (NOT the ${s.modelPinned} it was started for)` : s.model;
+  if (s.modelPinned) return `${s.modelPinned} (asked for; the run has not reached its model yet, ask again to confirm)`;
+  return "not resolved yet (none was named, so it takes the owner's default)";
+}
+
 export function buildAgentStatus(agent: FieldAgent): FieldAgentStatus {
   const done = agent.status === "succeeded" || agent.status === "failed";
   // Real progress: count tool calls the run has started. The old heuristic
@@ -69,5 +82,7 @@ export function buildAgentStatus(agent: FieldAgent): FieldAgentStatus {
     templateId: agent.templateId,
     ...(agent.parentSessionId ? { parentSessionId: agent.parentSessionId } : {}),
     ...(agent.parentAgentId ? { parentAgentId: agent.parentAgentId } : {}),
+    ...(agent.modelPinned ? { modelPinned: agent.modelPinned } : {}),
+    ...(agent.model ? { model: agent.model } : {}),
   };
 }

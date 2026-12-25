@@ -162,14 +162,9 @@ export class OpenAICompatAdapter implements Adapter {
     return { thinking, reasoningEffort: resolveStepReasoningEffort(stepEffortHint, this.opts.reasoningEffort, undefined, thinking) };
   }
 
-  async runTurn(input: TurnInput, report: (r: AdapterReport) => void): Promise<TurnResult> {
-    if (this.aborted) {
-      report({ kind: "error", code: "aborted", message: "adapter aborted before runTurn", retryable: false });
-      return { providerState: this.buildProviderState(input, {}), terminalReason: "error" };
-    }
-
-    this.aborter = new AbortController();
-    const turnStartedAt = Date.now();
+  /** The request this turn sends: the round's messages and tools, the model's
+   *  sampling, and the tool choice a first turn is held to. */
+  private turnRequest(input: TurnInput, reasoningEffort: WireReasoningEffort | undefined): ProviderRequest {
     const { model, baseURL, apiKey } = this.opts;
 
     // First-turn-only forcing — same posture as the legacy force-tool-use
@@ -186,12 +181,11 @@ export class OpenAICompatAdapter implements Adapter {
       this.opts.requireToolOnFirstTurn === true &&
       input.tools.length > 0;
 
-    const { thinking, reasoningEffort } = this.stepReasoning(input);
     // The model card's sampling, from the profile. Omitted fields go unsent,
     // and a runtime default applies — which on Ollama's /v1 is top_p 1.0,
     // not the Modelfile's 0.95, so a profile states it.
     const sampling = model ? modelToolStepSampling(model) : null;
-    const req: ProviderRequest = {
+    return {
       apiKey,
       baseURL,
       model,
@@ -213,6 +207,20 @@ export class OpenAICompatAdapter implements Adapter {
           ? { toolChoice: "required" as const }
           : {}),
     };
+  }
+
+  async runTurn(input: TurnInput, report: (r: AdapterReport) => void): Promise<TurnResult> {
+    if (this.aborted) {
+      report({ kind: "error", code: "aborted", message: "adapter aborted before runTurn", retryable: false });
+      return { providerState: this.buildProviderState(input, {}), terminalReason: "error" };
+    }
+
+    this.aborter = new AbortController();
+    const turnStartedAt = Date.now();
+    const { model, baseURL, apiKey } = this.opts;
+
+    const { thinking, reasoningEffort } = this.stepReasoning(input);
+    const req = this.turnRequest(input, reasoningEffort);
 
     // Request-fit preflight (see request-preflight.ts). Invariant: a tool
     // loop never sends a step without the tools it started with — if the

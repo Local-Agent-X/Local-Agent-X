@@ -8,8 +8,9 @@
  * git above it falls back to `fallbackRoot` (the session's project folder)
  * when the file is inside it; anything else is in no coordination space.
  */
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { readCommonGitDir } from "./git-common-dir.js";
 
 export interface RepoPlace {
   /** The repo's identity: its git common dir (or `dir:<folder>`), real-path,
@@ -30,29 +31,12 @@ function keyOf(p: string): string {
   return process.platform === "win32" || process.platform === "darwin" ? real.toLowerCase() : real;
 }
 
-/** The common dir a `.git` entry points at: itself when a folder; for a
- *  worktree's `.git` file, its gitdir's `commondir`. */
-function commonDirOf(dotGit: string): string | null {
-  try {
-    if (statSync(dotGit).isDirectory()) return dotGit;
-    const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"));
-    if (!m) return null;
-    const gitdir = resolve(dirname(dotGit), m[1].trim());
-    const commonFile = join(gitdir, "commondir");
-    if (!existsSync(commonFile)) return gitdir;
-    return resolve(gitdir, readFileSync(commonFile, "utf8").trim());
-  } catch {
-    return null; // unreadable .git: not a checkout we can place
-  }
-}
-
 function checkoutOf(dir: string): { repoKey: string; checkout: string } | null {
   // The build harness reuses worktree paths, even across different repos.
   // A folder path is not a stable cache key for its Git identity.
   for (let cur = dir; ; cur = dirname(cur)) {
-    const dotGit = join(cur, ".git");
-    if (existsSync(dotGit)) {
-      const common = commonDirOf(dotGit);
+    if (existsSync(join(cur, ".git"))) {
+      const common = readCommonGitDir(cur);
       return common ? { repoKey: keyOf(common), checkout: realOrSelf(cur) } : null;
     }
     if (dirname(cur) === cur) break;

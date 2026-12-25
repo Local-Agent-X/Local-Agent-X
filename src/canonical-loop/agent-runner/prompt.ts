@@ -7,6 +7,7 @@ import type { CanonicalAgentOptions } from "./types.js";
 import { foldSystemRowsIntoPrompt } from "../chat-runner/message-convert.js";
 import { appendSystemPromptSection } from "../../context/system-prompt-builder.js";
 import { localPromptSplit, trailingRowText } from "../chat-runner/local-prompt-split.js";
+import { isAnthropicProvider } from "../../providers/provider-ids.js";
 
 /** Final section-aware prompt seam shared by every non-chat canonical caller. */
 export async function prepareCanonicalAgentPrompt(
@@ -64,14 +65,19 @@ export async function prepareCanonicalAgentPrompt(
 }
 
 /**
- * A turn saved to a chat thread, on a local wire: send chat's stable prefix
- * (options.savedToChat). Runs once the prompt's sections are final (the
+ * A turn saved to a chat thread: send chat's stable prefix
+ * (options.savedToChat), on every provider. Runs once the prompt's sections are final (the
  * degradation pass above has run), as chat's does in its adapter factory, so
  * both read the same split. Returns the recall row's text for the op seed, or
  * null when the prompt stays whole.
  */
 export function splitForChatThread(options: CanonicalAgentOptions, sessionId: string): string | null {
   if (!options.savedToChat) return null;
+  // A caller that already sends the per-turn sections after the conversation
+  // (voice on Claude: systemTailInMessages, which only the Anthropic
+  // direct-HTTP path honors) has placed them; splitting too would send them
+  // twice.
+  if (options.systemTailInMessages && isAnthropicProvider(options.provider)) return null;
   const split = localPromptSplit({
     provider: options.provider as Parameters<typeof localPromptSplit>[0]["provider"],
     model: options.model,

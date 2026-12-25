@@ -14,7 +14,10 @@
 //
 // External deps (runtime globals): apiPost (shared-api.js), activeChat +
 // saveChats (app-state.js), renderMessages (chat-render.js),
-// ChatStreamStore (chat-stream-store.js), window.sendMessage (chat-send.js).
+// ChatStreamStore (chat-stream-store.js), window.sendMessage (chat-send.js),
+// userRowAttachments (chat-message-echo.js), the main upload context +
+// renderUploadPreviews (chat-uploads.js), showControlErrorToast
+// (chat-ws-handler.js).
 
 // Index of the last user message in a messages[] array, or -1.
 function _lastUserTurnIndex(msgs) {
@@ -32,6 +35,39 @@ function _userDisplayText(msg) {
   return msg.attachments
     ? (msg.content || '').replace(/^Attached files:\n[\s\S]*?\n\n/, '')
     : (msg.content || '');
+}
+
+// The list of non-image files the app writes ahead of a message's text
+// (chat-send.js _startTurn). Sending writes it again from the files attached.
+const _FILE_LIST_PREFIX = /^Attached files:\n((?:- .* \(\d+ bytes\)(?:\n|$))+)(?:\n|$)/;
+
+// What sending a user row again takes: its text without the file list, the
+// files that can still be sent, and the names of those that cannot. A row read
+// back from the page's cache or the server can name a file and no longer say
+// where it is.
+function _lastTurnToResend(row) {
+  const list = _FILE_LIST_PREFIX.exec(row.content || '');
+  const listed = list
+    ? list[1].trimEnd().split('\n').map(l => l.replace(/^- (.*) \(\d+ bytes\)$/, '$1'))
+    : [];
+  const carried = (typeof userRowAttachments === 'function' ? userRowAttachments(row) : row.attachments) || [];
+  const canSend = f => !!(f.url || f.dataUrl || f.localPath);
+  return {
+    text: list ? row.content.slice(list[0].length) : _userDisplayText(row),
+    files: carried.filter(canSend).map(f => ({ ...f, _uploadPromise: null })),
+    missing: carried.filter(f => !canSend(f)).map(f => f.name)
+      .concat(listed.filter(name => !carried.some(f => f.name === name))),
+  };
+}
+
+function _setWaitingFiles(files) {
+  window.__uploadContexts.main.setState(files);
+  renderUploadPreviews('main');
+}
+
+function _lastTurnNotice(text) {
+  if (typeof showControlErrorToast === 'function') showControlErrorToast(text);
+  else console.warn('[retract]', text);
 }
 
 // POST /api/retract for the active session. Returns the parsed ack
@@ -63,38 +99,60 @@ function _dropLastLocalTurn(idx) {
 }
 
 // Regenerate: retract the last turn on the server, drop it locally, then
-// re-send the exact same user prompt to run a fresh turn.
+// re-send the exact same user prompt, with its files, to run a fresh turn. A
+// message that can't be sent whole is left where it is, and the user is told.
 async function regenerateLastTurn() {
   if (!activeChat || typeof ChatStreamStore === 'undefined') return;
   if (ChatStreamStore.isStreaming(activeChat.id)) return; // gated: no retract mid-stream
   const idx = _lastUserTurnIndex(activeChat.messages);
   if (idx < 0) return;
-  const userText = activeChat.messages[idx].content || ''; // grab FIRST — retract mutates
+  const { text, files, missing } = _lastTurnToResend(activeChat.messages[idx]); // grab FIRST — retract mutates
+  if (missing.length) {
+    _lastTurnNotice(`Not regenerated: this message's files are no longer available here (${missing.join(', ')}). Attach them again and send the message.`);
+    return;
+  }
+  if (!text.trim() && files.length === 0) {
+    _lastTurnNotice('Not regenerated: there is nothing in the last message to send again.');
+    return;
+  }
   const ack = await retractLastTurn('turn');
   if (!ack || ack.ok !== true) return; // notice already surfaced by retractLastTurn
   _dropLastLocalTurn(idx);
   const input = document.getElementById('msg-input');
   if (input && typeof window.sendMessage === 'function') {
-    input.value = userText;
+    input.value = text;
+    if (files.length === 0) { window.sendMessage(); return; }
+    // Files waiting in the box belong to the user's next message: they stay
+    // out of this one. sendMessage takes its list of files before it returns.
+    const waiting = window.__uploadContexts.main.getState();
+    _setWaitingFiles(files);
     window.sendMessage();
+    if (waiting.length) _setWaitingFiles(window.__uploadContexts.main.getState().concat(waiting));
   }
 }
 
 // Edit & resend: retract the last turn, drop it locally, then put the last
-// user prompt (display text, attachment prefix stripped) back in the composer
-// for the user to edit. Does NOT auto-send.
+// user prompt (display text, attachment prefix stripped) and its files back in
+// the composer for the user to edit. Does NOT auto-send. A file that can't be
+// put back is named, so the user can attach it again.
 async function editResendLastTurn() {
   if (!activeChat || typeof ChatStreamStore === 'undefined') return;
   if (ChatStreamStore.isStreaming(activeChat.id)) return; // gated
   const idx = _lastUserTurnIndex(activeChat.messages);
   if (idx < 0) return;
-  const displayText = _userDisplayText(activeChat.messages[idx]); // grab FIRST
+  const { text, files, missing } = _lastTurnToResend(activeChat.messages[idx]); // grab FIRST
+  if (!text.trim() && files.length === 0) {
+    _lastTurnNotice(`Nothing to edit: ${missing.length ? `this message's files are no longer available here (${missing.join(', ')})` : 'the last message is empty'}.`);
+    return;
+  }
   const ack = await retractLastTurn('turn');
   if (!ack || ack.ok !== true) return;
   _dropLastLocalTurn(idx);
   const input = document.getElementById('msg-input');
   if (input) {
-    input.value = displayText;
+    input.value = text;
+    if (files.length) _setWaitingFiles(window.__uploadContexts.main.getState().concat(files));
+    if (missing.length) _lastTurnNotice(`Attach these files again before you resend: ${missing.join(', ')}.`);
     try { input.focus(); } catch {}
     // Nudge any auto-grow listener so the box sizes to the restored text.
     try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch {}

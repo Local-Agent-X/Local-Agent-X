@@ -24,7 +24,7 @@ import {
   noteVerifyEvidence,
   checkVerifyGate,
   createVerifyGateState,
-  opEditedSourceUnverified as opEditedSourceUnverifiedState,
+  hasUnverifiedSourceEdit,
   recordExternalVerify,
   dropDeletedEdit,
   isSourceFile,
@@ -50,7 +50,7 @@ import { capabilityForbiddenForOp } from "../instruction-ledger/index.js";
  * false for ops the gate never evaluated, so it only ever demotes a real case.
  */
 export function opEditedSourceUnverified(opId: string): boolean {
-  return opEditedSourceUnverifiedState(
+  return hasUnverifiedSourceEdit(
     getMiddlewareState<VerifyGateState>(opId, "verify-gate", createVerifyGateState),
   );
 }

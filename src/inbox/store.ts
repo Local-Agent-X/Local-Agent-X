@@ -19,7 +19,7 @@ import { INBOX_KINDS, type DeferredCallRecord, type InboxCounts, type InboxInput
 export const INFO_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_INBOX_ITEMS = 200;
 const MAX_TITLE = 200;
-const MAX_BODY = 4_000;
+export const MAX_INBOX_BODY = 4_000;
 
 type InboxFile = { version: number; items: StoredInboxItem[] };
 
@@ -125,7 +125,7 @@ function fromInput(input: InboxInput): Omit<StoredInboxItem, "id" | "createdAt">
   return {
     kind: input.kind,
     title: input.title.slice(0, MAX_TITLE),
-    body: input.body.slice(0, MAX_BODY),
+    body: input.body.slice(0, MAX_INBOX_BODY),
     needsYou: input.needsYou,
     ...(input.link && Object.keys(input.link).length > 0 ? { link: input.link } : {}),
     ...(input.actions && input.actions.length > 0 ? { actions: input.actions } : {}),

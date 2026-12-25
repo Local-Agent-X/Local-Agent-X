@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 //
-// The AGENTS tab's "working on" strip (ADR 0007 §4): one row per chat or
-// worker in a project, with its task, the areas it is changing and a warning
-// where two are in the same files. Drawn from GET /api/work-claims, redrawn on
-// a work_claims_changed frame.
+// Who is working on what, on the user's screen (ADR 0007 §4, §6): the chat
+// window's pill, panel and banner, and the files under each worker's row.
+// Read from GET /api/work-claims, re-read on a work_claims_changed frame.
+// Which agents are in each other's files is not drawn anywhere.
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -16,23 +16,22 @@ const miscJs = readFileSync(join(here, "../public/js/chat-ws-handler-misc.js"), 
 const esc = (s: unknown) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
 let rows: unknown[] = [];
 let others: unknown[] = [];
-let mine: unknown[] = [];
 let ownCopy: unknown = null;
 let orchestrator: unknown = null;
-const apiFetch = vi.fn(async (_url: string, _init?: unknown) => ({ ok: true, json: async () => ({ holders: rows, mine, others, ownCopy, orchestrator }) }));
+const apiFetch = vi.fn(async (_url: string, _init?: unknown) => ({ ok: true, json: async () => ({ holders: rows, others, ownCopy, orchestrator }) }));
 
 type Claims = {
-  refreshWorkClaims: () => Promise<void>; workClaimsHtml: (r: unknown[]) => string;
+  refreshWorkClaims: () => Promise<void>; workClaimAreasByOp: () => Record<string, string[]>;
   ownCopyAction: (a: string) => Promise<void>; orchestratorAction: (a: string) => Promise<void>;
   toggleAgentsPanel: (e?: unknown) => void; dismissAgentsClash: (what?: string) => void;
 };
 function load(): Claims {
   return new Function("esc", "apiFetch", "setInterval", `${claimsJs}
-return { refreshWorkClaims, workClaimsHtml, ownCopyAction, orchestratorAction, toggleAgentsPanel, dismissAgentsClash };`)(esc, apiFetch, () => 0);
+return { refreshWorkClaims, workClaimAreasByOp, ownCopyAction, orchestratorAction, toggleAgentsPanel, dismissAgentsClash };`)(esc, apiFetch, () => 0);
 }
 
 beforeEach(() => {
-  document.body.innerHTML = `<div id="work-claims" style="display:none"></div><span id="other-agents-strip" style="display:none"></span><div id="agents-clash" style="display:none"></div>`;
+  document.body.innerHTML = `<div id="agent-feeds-list"></div><span id="other-agents-strip" style="display:none"></span><div id="agents-clash" style="display:none"></div>`;
   apiFetch.mockClear();
   others = [];
   ownCopy = null;
@@ -152,37 +151,28 @@ describe("the chat window's pill of the other agents in its project", () => {
 });
 
 describe("who is working on what", () => {
-  // The strip listed every agent, a second row for each worker the list below
-  // already shows (2026-11-25): now only the ones in the same files.
-  it("lists only the agents in the same files, with their task and areas", async () => {
+  // The Agents tab listed every pair of agents in the same files under SAME
+  // FILES, each row with a warning and the first line of its brief. Three
+  // workers that each regenerated one docs file filled the tab with warnings
+  // the owner could do nothing about (2026-12-24). The agents are told where
+  // it happens; the user's screen keeps the files under each worker's row.
+  it("draws no list and no warning for agents in each other's files", async () => {
+    // Rows as an older server sent them, clash fields and all.
     rows = [
-      { sessionId: "chat-a", kind: "chat", displayName: "Voice chat", task: "rework the pipeline", state: "active", folder: "local-agent-x", areas: ["src/voice/"], clashesWith: ["Fix STT"] },
-      { sessionId: "agent-1", kind: "worker", displayName: "Fix STT", task: "swap whisper", state: "idle", folder: "wt-ab12", areas: ["src/voice/stt.ts"], clashesWith: ["Voice chat"] },
-      { sessionId: "chat-c", kind: "chat", displayName: "Docs <b>", task: "", state: "idle", folder: "local-agent-x", areas: [], clashesWith: [] },
+      { sessionId: "agent-1", opId: "op-1", kind: "worker", displayName: "worker S-a0902f", task: "How this harness works (not part of the problem)", state: "active", folder: "chunk-S-a0902f", areas: ["docs/codebase-map.md"], clashesWith: ["worker S-1a680a"], clashScope: "files" },
+      { sessionId: "agent-2", opId: "op-2", kind: "worker", displayName: "worker S-1a680a", task: "How this harness works (not part of the problem)", state: "active", folder: "chunk-S-1a680a", areas: ["docs/codebase-map.md"], clashesWith: ["worker S-a0902f"], clashScope: "files" },
     ];
-    await load().refreshWorkClaims();
-    const host = document.getElementById("work-claims")!;
-    expect(host.style.display).toBe("");
-    const drawn = [...host.querySelectorAll(".work-claim-row")];
-    expect(drawn).toHaveLength(2);
-    expect(drawn[0].className).toContain("active");
-    expect(drawn[0].textContent).toContain("Voice chat");
-    expect(drawn[0].textContent).toContain("chat · working now · local-agent-x");
-    expect(drawn[0].querySelector(".work-claim-areas code")?.textContent).toBe("src/voice/");
-    expect(drawn[0].querySelector(".work-claim-clash")?.textContent).toContain("same files as Fix STT");
-    expect(host.textContent).not.toContain("Docs");
+    const claims = load();
+    await claims.refreshWorkClaims();
+    expect(document.body.textContent).not.toMatch(/same files|same folder|How this harness works/i);
+    expect(document.querySelector(".work-claim-clash, .work-claim-row, .work-claims")).toBeNull();
+    expect(claims.workClaimAreasByOp()).toEqual({ "op-1": ["docs/codebase-map.md"], "op-2": ["docs/codebase-map.md"] });
   });
 
-  it("is hidden when nobody shares files", async () => {
-    rows = [{ sessionId: "chat-c", kind: "chat", displayName: "Docs <b>", task: "", state: "idle", folder: "local-agent-x", areas: [], clashesWith: [] }];
-    await load().refreshWorkClaims();
-    expect(document.getElementById("work-claims")!.style.display).toBe("none");
-  });
-
-  it("hides the strip when nobody is working", async () => {
-    rows = [];
-    await load().refreshWorkClaims();
-    expect(document.getElementById("work-claims")!.style.display).toBe("none");
+  it("the page has no place for such a list", () => {
+    const appHtml = readFileSync(join(here, "../public/app.html"), "utf8");
+    expect(appHtml).not.toContain('id="work-claims"');
+    expect(claimsJs).not.toMatch(/SAME FILES<|clashesWith\b/);
   });
 
   it("re-reads when the server says a claim changed", () => {
@@ -190,33 +180,5 @@ describe("who is working on what", () => {
     const handleAgentFeedEvent = new Function("refreshWorkClaims", `${miscJs}\nreturn handleAgentFeedEvent;`)(refreshWorkClaims);
     handleAgentFeedEvent({ type: "work_claims_changed" });
     expect(refreshWorkClaims).toHaveBeenCalledTimes(1);
-  });
-});
-
-// With the panel's switch (chat-agent-feeds-scope.js) the strip lists the chat
-// on screen: itself, the agents it started and the others in its project.
-describe("the strip follows the panel's This chat / All chats switch", () => {
-  const scopeJs = readFileSync(join(here, "../public/js/chat-agent-feeds-scope.js"), "utf8");
-  const row = (sessionId: string, displayName: string) => ({ sessionId, kind: "chat", displayName, task: "", state: "active", folder: "repo", areas: [], clashesWith: ["someone"] });
-  function loadScoped(): Claims & { setAgentFeedsScope: (s: string) => void } {
-    return new Function("esc", "apiFetch", "setInterval", `var agentFeedsData = {}; ${scopeJs}
-${claimsJs}
-return { refreshWorkClaims, workClaimsHtml, ownCopyAction, orchestratorAction, toggleAgentsPanel, dismissAgentsClash, setAgentFeedsScope };`)(esc, apiFetch, () => 0);
-  }
-  const names = () => [...document.querySelectorAll("#work-claims .work-claim-name")].map((el) => el.textContent);
-
-  it("lists this chat's own rows and its project's others once each; All lists every holder", async () => {
-    localStorage.clear();
-    (window as { activeChat?: unknown }).activeChat = { id: "chat-a" };
-    rows = [row("chat-a", "Voice chat"), row("agent-1", "Fix STT"), row("chat-elsewhere", "Another project")];
-    mine = [row("chat-a", "Voice chat"), row("agent-1", "Fix STT")];
-    others = [row("agent-1", "Fix STT"), row("chat-c", "Docs")];
-    const claims = loadScoped();
-    await claims.refreshWorkClaims();
-    expect(names()).toEqual(["Voice chat", "Fix STT", "Docs"]);
-    claims.setAgentFeedsScope("all");
-    expect(names()).toEqual(["Voice chat", "Fix STT", "Another project"]);
-    localStorage.clear();
-    mine = [];
   });
 });

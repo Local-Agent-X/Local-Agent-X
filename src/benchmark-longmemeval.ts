@@ -20,8 +20,7 @@
 import { readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryIndex } from "./memory/index.js";
-import { chunkConversationPairs } from "./memory/chunking.js";
-import type { ChunkMetadata } from "./memory/index.js";
+import { ingestHaystackSessions, type HaystackItem } from "./benchmark-longmemeval-ingest.js";
 
 import { createLogger } from "./logger.js";
 const logger = createLogger("benchmark-longmemeval");
@@ -59,15 +58,11 @@ const HYDE_PROVIDER = process.argv.includes("--hyde-provider")
   ? process.argv[process.argv.indexOf("--hyde-provider") + 1] as "ollama" | "anthropic" | "openai" | "auto"
   : undefined;
 
-interface BenchmarkItem {
-  question_id: string;
+interface BenchmarkItem extends HaystackItem {
   question_type: string;
   question: string;
   answer: string | number;
   answer_session_ids: string[];
-  haystack_dates?: string[];
-  haystack_session_ids?: string[];
-  haystack_sessions: Array<Record<string, { role: string; content: string }>>;
 }
 
 async function main() {
@@ -118,31 +113,7 @@ async function main() {
     const answerIds = new Set(item.answer_session_ids);
 
     // Phase 1: Ingest sessions using real session IDs from haystack_session_ids
-    const sessionPaths: string[] = [];
-    for (let si = 0; si < item.haystack_sessions.length; si++) {
-      const session = item.haystack_sessions[si];
-      const turnKeys = Object.keys(session).sort((a, b) => Number(a) - Number(b));
-      const messages = turnKeys.map(k => ({
-        role: session[k].role as "user" | "assistant",
-        content: session[k].content,
-      })).filter(m => m.content && (m.role === "user" || m.role === "assistant"));
-
-      if (messages.length < 2) continue;
-
-      // Use the REAL session ID from the benchmark data
-      const realSessionId = item.haystack_session_ids?.[si] || `s${si}`;
-      const metadata: ChunkMetadata = {
-        source_type: "import",
-        session_id: realSessionId,
-        date: item.haystack_dates?.[si] || undefined,
-      };
-      const virtualPath = `bench/${item.question_id}/${realSessionId}`;
-      const chunks = chunkConversationPairs(messages, virtualPath, "import", metadata);
-      if (chunks.length > 0) {
-        await memory.indexChunks(chunks, virtualPath, "import");
-        sessionPaths.push(virtualPath);
-      }
-    }
+    const sessionPaths = await ingestHaystackSessions(memory, item);
 
     // Phase 2: Search with session grouping, temporal boost, and optional rerank
     const useRerank = process.argv.includes("--rerank");

@@ -145,11 +145,12 @@ var laxMcpServe = (function () {
   function callersHtml(s) {
     var peers = s.peers || [];
     var list = peers.length ? peers.map(function (p) {
+      var watches = p.access === 'watch';
       return '<div class="mcp-serve-card mcp-serve-caller" data-serve-peer="' + esc(p.id) + '">'
         + '<div class="mcp-serve-caller-head"><strong>' + esc(p.name) + '</strong><span class="mcp-serve-kind">' + esc(kindText(p.kind)) + '</span></div>'
-        + '<div class="mcp-serve-note">Turns today: ' + num(p.turnsToday) + ' of ' + num(p.turnsPerDay) + '. Threads in your chat list: ' + num(p.threads) + ' of ' + num(p.threadLimit) + '.</div>'
+        + '<div class="mcp-serve-note">' + (watches ? 'Only watches: it sees what your agents are doing and cannot ask your agent to do anything.' : 'Can ask your agent to do things. Turns today: ' + num(p.turnsToday) + ' of ' + num(p.turnsPerDay) + '. Threads in your chat list: ' + num(p.threads) + ' of ' + num(p.threadLimit) + '.') + '</div>'
         + '<div class="mcp-serve-note">' + esc(refusalsText(p.refusals)) + '</div>'
-        + '<div class="mcp-serve-inline"><label>Turns a day</label><input class="field-input" data-serve-limit type="number" min="0" max="10000" value="' + num(p.turnsPerDay) + '"/><button class="btn" data-serve-act="limit">Save</button></div>'
+        + (watches ? '' : '<div class="mcp-serve-inline"><label>Turns a day</label><input class="field-input" data-serve-limit type="number" min="0" max="10000" value="' + num(p.turnsPerDay) + '"/><button class="btn" data-serve-act="limit">Save</button></div>')
         + '<div class="btn-row"><button class="btn danger" data-serve-act="revoke">Revoke</button></div></div>';
     }).join('') : '<p class="mcp-serve-note">No one is approved yet. Pair another Agent X, or approve an app when it asks.</p>';
     return '<h4 class="mcp-serve-sub">Who may call this machine</h4><div class="mcp-serve-grid">' + list + '</div>';
@@ -215,7 +216,7 @@ var laxMcpServe = (function () {
     revoke: function (btn) {
       var row = btn.closest('[data-serve-peer]');
       var name = row.querySelector('strong') ? row.querySelector('strong').textContent : 'this caller';
-      if (typeof confirm === 'function' && !confirm('Revoke ' + name + '? It can no longer call this machine, and its running turns stop.')) return null;
+      if (typeof confirm === 'function' && !confirm('Revoke ' + name + '? It can no longer call this machine, and any turns it has running stop.')) return null;
       return post('/peers/revoke', { id: row.getAttribute('data-serve-peer') });
     },
   };

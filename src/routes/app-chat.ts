@@ -24,18 +24,17 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { RouteHandler, ServerContext } from "../server-context.js";
-import { jsonResponse, safeParseBody } from "../server-utils.js";
+import { jsonResponse, openEventStream, safeParseBody, sseWrite } from "../server-utils.js";
 import { appChatAnswer, forgetAppChatAnswer, listAppChatGrants } from "../app-runtime/chat-grants.js";
 import { inboxAppChatRequest } from "../inbox/app-chat-approval.js";
 import { projectSessionForUI } from "../memory/session-message-log.js";
 import {
   appChatAgents, appChatSessionId, bindAppThread, claimAppChatTurn, isAppChatThread, readAppChatMessage, runAppChatTurn, stopAppChatTurn,
-  type AppChatEvent, type AppChatRefusal,
+  type AppChatRefusal,
 } from "../server/app-chat-turn.js";
 
 export const APP_CHAT_PREFIX = "/api/app-chat/";
 const APP_CHAT_PATH = /^\/api\/app-chat\/([a-zA-Z0-9_-]{1,64})\/threads\/([^/]+)\/(messages|stop)$/;
-const HEARTBEAT_MS = 15_000;
 
 function refuse(res: ServerResponse, req: IncomingMessage, refusal: AppChatRefusal): true {
   jsonResponse(res, refusal.status, { error: refusal.error, code: refusal.code }, req);
@@ -85,17 +84,14 @@ async function streamTurn(req: IncomingMessage, res: ServerResponse, ctx: Server
   const release = claimAppChatTurn(appId, appChatSessionId(appId, thread));
   if (typeof release !== "function") return refuse(res, req, release);
 
-  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", "X-Content-Type-Options": "nosniff" });
-  const heartbeat = setInterval(() => { if (!res.destroyed) res.write(": heartbeat\n\n"); }, HEARTBEAT_MS);
+  const closeStream = openEventStream(res, { "X-Content-Type-Options": "nosniff" });
   // A page that goes away leaves its turn running; what it missed is in the
   // thread's history.
-  const send = (event: AppChatEvent) => { if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`); };
   try {
-    await runAppChatTurn(ctx, { appId, thread, message: body.message, persona: body.persona, ...(agent ? { agent } : {}) }, send);
+    await runAppChatTurn(ctx, { appId, thread, message: body.message, persona: body.persona, ...(agent ? { agent } : {}) }, (event) => sseWrite(res, event));
   } finally {
-    clearInterval(heartbeat);
     release();
-    if (!res.writableEnded) res.end();
+    closeStream();
   }
   return true;
 }

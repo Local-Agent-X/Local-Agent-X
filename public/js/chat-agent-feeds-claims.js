@@ -1,29 +1,31 @@
-// ── Agents panel: who is working on what ──
+// ── Who is working on what ──
 //
-// A strip at the top of the AGENTS tab listing the agents working in the same
-// files right now (ADR 0007 §4), and the files each live worker is changing,
-// which its row in the list below shows (workClaimAreasByOp). The strip listed
-// every agent, a second row for each worker the list already showed
-// (2026-11-25). Read from GET /api/work-claims
-// (src/routes/agents/work-claims.ts); re-read on a `work_claims_changed` frame
-// and on a timer, since a state changes with time alone (working → between
-// messages → finished, when it leaves the strip).
+// The files each live worker is changing, which its row in the Agents tab's
+// list shows (workClaimAreasByOp), and the chat window's view of its own
+// project (ADR 0007 §6): a pill in the toolbar's corner (#other-agents-strip)
+// that opens a panel of the other agents working there, and a banner
+// (#agents-clash) only when one of them is in this chat's files or folder,
+// which is the one overlap the user has something to do about.
 //
-// The chat window carries the same thing for its own project (ADR 0007 §6): a
-// pill in the toolbar's corner (#other-agents-strip) that opens a panel of the
-// other agents working there, and a banner (#agents-clash) only when one of
-// them is in this chat's files or folder.
+// Two agents in the same files is theirs to settle: the writer is told in its
+// tool result, the orchestrator is woken, and the merge reports the overlap
+// (ADR 0007 §2, §5, §7). The Agents tab listed every such pair in a SAME
+// FILES strip with a warning on each row; the owner had nothing to do with
+// it, and three workers each regenerating one docs file filled the tab with
+// warnings (2026-12-24).
 //
-// A row in either list opens that agent's work: chat-agent-feeds-claim-open.js.
+// Read from GET /api/work-claims (src/routes/agents/work-claims.ts); re-read
+// on a `work_claims_changed` frame and on a timer, since a state changes with
+// time alone (working → between messages → finished).
 //
-// Pure HTML: workClaimsHtml(rows), otherAgentsStripHtml(rows, own, orch, open),
+// A row in the pill's panel opens that agent's work: chat-agent-feeds-claim-open.js.
+//
+// Pure HTML: otherAgentsStripHtml(rows, own, orch, open),
 // agentsClashHtml(clash, message).
 // External deps: apiFetch, esc (shared.js).
 
 var WORK_CLAIMS_REFRESH_MS = 15000;
 var workClaimsRows = [];
-// The chat on screen and the agents it started (the route's `mine`).
-var workClaimsMine = [];
 
 var WORK_CLAIM_STATE = { active: 'working now', idle: 'between messages' };
 
@@ -35,28 +37,6 @@ function workClaimOpenAttrs(row) {
     + ' data-claim-op="' + esc(row.opId || '') + '" data-claim-name="' + esc(row.displayName || row.sessionId || '') + '"';
 }
 
-function workClaimRowHtml(row) {
-  var areas = (row.areas || []).map(function (a) { return '<code>' + esc(a) + '</code>'; }).join(' ');
-  var clash = (row.clashesWith || []).length
-    ? (row.clashScope === 'folder'
-      ? '<div class="work-claim-clash" title="Both are changing files in the same folder">&#9888; same folder as ' + esc(row.clashesWith.join(', ')) + '</div>'
-      : '<div class="work-claim-clash" title="Both are changing the same files">&#9888; same files as ' + esc(row.clashesWith.join(', ')) + '</div>')
-    : '';
-  return '<div class="work-claim-row ' + esc(row.state) + (clash ? ' clash' : '') + '"' + workClaimOpenAttrs(row) + '>'
-    + '<div class="work-claim-head"><span class="work-claim-dot"></span>'
-    + '<span class="work-claim-name">' + esc(row.displayName || row.sessionId) + '</span>'
-    + '<span class="work-claim-meta">' + esc(row.kind) + ' · ' + esc(WORK_CLAIM_STATE[row.state] || row.state) + ' · ' + esc(row.folder || '') + '</span></div>'
-    + (row.task ? '<div class="work-claim-task" title="' + esc(row.task) + '">' + esc(row.task) + '</div>' : '')
-    + (areas ? '<div class="work-claim-areas">' + areas + '</div>' : '')
-    + clash + '</div>';
-}
-
-function workClaimsHtml(rows) {
-  var clashing = (rows || []).filter(function (r) { return (r.clashesWith || []).length > 0; });
-  if (!clashing.length) return '';
-  return '<div class="work-claims-title">SAME FILES</div>' + clashing.map(workClaimRowHtml).join('');
-}
-
 // The files each worker is changing, by its op id (the id its row in the list
 // has, chat-agent-feeds-claim-open.js), for renderBackgroundTasks.
 function workClaimAreasByOp() {
@@ -66,27 +46,6 @@ function workClaimAreasByOp() {
     if (r.kind === 'worker' && r.opId && (r.areas || []).length) out[r.opId] = r.areas;
   }
   return out;
-}
-
-// The rows the strip lists: this chat's own and the others in its project, or
-// every holder with the panel on All (chat-agent-feeds-scope.js).
-function shownWorkClaimRows() {
-  if (typeof agentFeedsScope === 'undefined' || agentFeedsScope === 'all' || !workClaimsChatId()) return workClaimsRows;
-  var seen = {}, out = [];
-  workClaimsMine.concat(otherAgentsRows).forEach(function (r) {
-    if (seen[r.sessionId]) return;
-    seen[r.sessionId] = 1;
-    out.push(r);
-  });
-  return out;
-}
-
-function renderWorkClaims() {
-  var host = document.getElementById('work-claims');
-  if (!host) return;
-  var html = workClaimsHtml(shownWorkClaimRows());
-  host.innerHTML = html;
-  host.style.display = html ? '' : 'none';
 }
 
 // ── The strip in the chat window: the other agents in THIS chat's project ──
@@ -308,13 +267,11 @@ async function refreshWorkClaims() {
     if (!res || !res.ok) return;
     var data = await res.json();
     workClaimsRows = Array.isArray(data.holders) ? data.holders : [];
-    workClaimsMine = Array.isArray(data.mine) ? data.mine : [];
     otherAgentsRows = Array.isArray(data.others) ? data.others : [];
     ownCopyState = data.ownCopy || null;
     orchestratorState = data.orchestrator || null;
     if (chatId !== otherAgentsForChat) { ownCopyMessage = ''; orchestratorEditing = false; agentsPanelOpen = false; agentsClashDismissed = ''; }
     otherAgentsForChat = chatId;
-    renderWorkClaims();
     renderOtherAgentsStrip();
   } catch (e) { /* the next tick or frame asks again */ }
 }

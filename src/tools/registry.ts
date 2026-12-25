@@ -18,7 +18,7 @@ import { createHash } from "node:crypto";
 import type { ToolDefinition } from "../types.js";
 import { levenshtein } from "../edit-distance.js";
 
-export interface RegistryEntry {
+export interface RegisteredTool {
   tool: ToolDefinition;
   defer: boolean;
   tags: string[];
@@ -69,7 +69,7 @@ function isNearMissName(word: string, name: string): boolean {
 }
 
 export class UnifiedToolRegistry {
-  private tools = new Map<string, RegistryEntry>();
+  private tools = new Map<string, RegisteredTool>();
 
   /**
    * Register a tool. If a tool of the same name exists, it is replaced
@@ -117,7 +117,7 @@ export class UnifiedToolRegistry {
   }
 
   /** Lookup the full registry entry (definition + metadata) by name. */
-  getEntry(name: string): RegistryEntry | undefined {
+  getEntry(name: string): RegisteredTool | undefined {
     return this.tools.get(name);
   }
 

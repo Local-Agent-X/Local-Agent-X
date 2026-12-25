@@ -109,7 +109,7 @@ import { SESSIONS, startSession } from "../tools/process-session.js";
 import { currentApprovalWaitMs, runInApprovalWaitScope } from "../approval-wait.js";
 import { withTimeout } from "../tool-execution/tool-timeout.js";
 import type { SandboxConfig } from "./types.js";
-import { DEFAULT_CONFIG } from "./docker-shell.js";
+import { DOCKER_SHELL_DEFAULTS as DEFAULT_CONFIG } from "./docker-shell.js";
 
 // Sandbox config validator unit tests. These tests do NOT spawn docker —
 // validateSandboxConfig() is pure, and execInSandbox() rejects bad config

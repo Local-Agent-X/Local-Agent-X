@@ -130,6 +130,25 @@ describe("This machine as an MCP server", () => {
     expect(posted[1]).toEqual({ path: "/api/mcp-serve/apps/decline", body: { id: "req1" } });
   });
 
+  it("an app that only watches says so, with no turns to set, and its request shows the watch card", async () => {
+    const card = localAppCard("Agent City", "watch");
+    const { panel } = await setup(baseStatus({
+      peers: [
+        { id: "p_ask", kind: "local-app", name: "Staff Hub", turnsPerDay: 200, turnsToday: 1, threads: 1, threadLimit: 50, refusals: {} },
+        { id: "p_watch", kind: "local-app", name: "Wall screen", access: "watch", turnsPerDay: 200, turnsToday: 0, threads: 0, threadLimit: 50, refusals: {} },
+      ],
+      appRequests: [{ id: "req2", name: "Agent City", access: "watch", requestedAt: 1, expiresAt: 2, card }],
+    }));
+    const asks = panel.querySelector('[data-serve-peer="p_ask"]')!;
+    const watches = panel.querySelector('[data-serve-peer="p_watch"]')!;
+    expect(asks.textContent).toContain("Can ask your agent to do things");
+    expect(watches.textContent).toContain("Only watches");
+    expect(watches.textContent).not.toContain("Turns");
+    expect(watches.querySelector("[data-serve-limit]")).toBeNull();
+    expect(watches.querySelector('[data-serve-act="revoke"]')).not.toBeNull();
+    expect(panel.querySelector('[data-serve-app="req2"] p')!.textContent).toBe(card);
+  });
+
   it("a caller's turns a day are changed and it is revoked from its row, after the owner confirms", async () => {
     const { panel, posted, click, runtime } = await setup(baseStatus());
     (panel.querySelector("[data-serve-limit]") as unknown as HTMLInputElement).value = "40";

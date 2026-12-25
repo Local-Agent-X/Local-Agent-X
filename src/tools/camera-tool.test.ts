@@ -14,7 +14,7 @@ vi.mock("node:child_process", () => ({
   execFileSync: () => { spawned.count++; return Buffer.alloc(0); },
 }));
 
-const { captureFrame, listDevices } = await import("./camera-tool.js");
+const { captureFrame, listVideoDevices: listDevices } = await import("./camera-tool.js");
 
 const REAL_PLATFORM = process.platform;
 const setPlatform = (value: NodeJS.Platform): void => { Object.defineProperty(process, "platform", { value }); };

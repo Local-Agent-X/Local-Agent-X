@@ -50,12 +50,14 @@ function getActiveVoiceTier() {
 }
 window.getActiveVoiceTier = getActiveVoiceTier;
 
+// Kokoro and Edge ids fit when they are in the list voice-picker-options.js
+// renders, never by a pattern: a voice the picker offers must fit its tier.
 function voiceFitsTier(voiceId, tier) {
   if (!voiceId || !tier) return false;
   const pool = tier.voicePool || [];
   if (pool.includes('clones') && (voiceId.startsWith('vx:') || voiceId.startsWith('cb:'))) return true;
-  if (pool.includes('kokoro') && /^[abm]?[fmb]?_/.test(voiceId)) return true;
-  if (pool.includes('edge') && /^en-[A-Z]{2}-.+Neural$/.test(voiceId)) return true;
+  if (pool.includes('kokoro') && _kokoroCatalog?.voices?.some(v => v.id === voiceId)) return true;
+  if (pool.includes('edge') && C.EDGE_VOICES.some(([, ids]) => ids.includes(voiceId))) return true;
   if (pool.includes('browser')) return true; // browser SR returns OS voices, can't validate
   return false;
 }

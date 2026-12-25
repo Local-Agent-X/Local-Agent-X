@@ -74,7 +74,7 @@ const GITHUB_HTTPS = /^https:\/\/(?:[^/@]*@)?github\.com(?::443)?(?:\/|$)/i;
 
 /** `unsafe`: refused because the push could go somewhere, send something or
  *  run a program the review cannot see; a dry run that merely failed is not. */
-export type DryRunResult = { ok: true; refs: RefUpdate[] } | { ok: false; reason: string; unsafe?: true };
+export type PushDryRunResult = { ok: true; refs: RefUpdate[] } | { ok: false; reason: string; unsafe?: true };
 
 /** What the push's command gives git besides its push arguments. */
 export type PushInvocation = Pick<PublishOperation, "gitOptions" | "gitEnv">;
@@ -161,7 +161,7 @@ export function dryRunArgv(passed: string[], helpers: Array<Pick<ConfigEntry, "k
   ];
 }
 
-export async function pushDryRun(cwd: string, pushArgs: string[], invocation: PushInvocation): Promise<DryRunResult> {
+export async function pushDryRun(cwd: string, pushArgs: string[], invocation: PushInvocation): Promise<PushDryRunResult> {
   const invoked = refusePushInvocation(invocation);
   if (invoked) return { ok: false, reason: invoked, unsafe: true };
   if (pushArgs.some(executesProgram)) {

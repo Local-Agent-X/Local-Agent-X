@@ -25,7 +25,7 @@ import { OP_TYPE } from "../ops/op-types.js";
 export const REVIEW_PUBLISH_OP_TYPE = OP_TYPE.reviewPublish;
 
 export type ReviewSeverity = "red" | "amber" | "yellow";
-export type ReviewVerdict = "RED" | "AMBER" | "GREEN";
+export type PublishReviewVerdict = "RED" | "AMBER" | "GREEN";
 
 export interface ReviewFinding {
   severity: ReviewSeverity;
@@ -48,7 +48,7 @@ export interface ReviewFinding {
  *                        was reviewed
  *   EMPTY                nothing new would ship; no review was needed
  */
-export type PublishReviewStatus = ReviewVerdict | "FAILED" | "UNKNOWN" | "EMPTY";
+export type PublishReviewStatus = PublishReviewVerdict | "FAILED" | "UNKNOWN" | "EMPTY";
 
 export interface PublishReview {
   status: PublishReviewStatus;
@@ -70,12 +70,12 @@ export interface PublishReview {
 }
 
 export type ParsedReview =
-  | { ok: true; verdict: ReviewVerdict; findings: ReviewFinding[] }
+  | { ok: true; verdict: PublishReviewVerdict; findings: ReviewFinding[] }
   | { ok: false; reason: string };
 
 const VERDICT_LINE = /^VERDICT:\s*(RED|AMBER|GREEN)$/;
 const RANK: Record<ReviewSeverity, number> = { yellow: 0, amber: 1, red: 2 };
-const VERDICT_FOR_RANK: ReviewVerdict[] = ["GREEN", "AMBER", "RED"];
+const VERDICT_FOR_RANK: PublishReviewVerdict[] = ["GREEN", "AMBER", "RED"];
 
 export function parseReviewAnswer(text: string): ParsedReview {
   const lines = (text ?? "")
@@ -95,7 +95,7 @@ export function parseReviewAnswer(text: string): ParsedReview {
     }
     findings.push({ severity, location: cells[1], problem: cells[2], why: cells[3], fix: cells[4] });
   }
-  const stated = VERDICT_FOR_RANK.indexOf(head[1] as ReviewVerdict);
+  const stated = VERDICT_FOR_RANK.indexOf(head[1] as PublishReviewVerdict);
   const worst = findings.reduce((max, f) => Math.max(max, RANK[f.severity]), 0);
   return { ok: true, verdict: VERDICT_FOR_RANK[Math.max(stated, worst)], findings };
 }

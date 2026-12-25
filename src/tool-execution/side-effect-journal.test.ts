@@ -107,6 +107,42 @@ describe("a claim belongs to the process that made it, not to its pid", () => {
     expect(blocked.content).toContain("claimed by a live execution");
     expect(runs()).toBe(0);
   });
+
+  function damageClaim(operationId: string, pid: number, state: "prepared" | "executing"): void {
+    const path = journalFile(operationId);
+    const entry = JSON.parse(readFileSync(path, "utf-8")) as { state: string; claim: { pid: number } };
+    entry.claim.pid = pid;
+    entry.state = state;
+    writeFileSync(path, JSON.stringify(entry, null, 2));
+  }
+
+  it.each([0, -5, 1.5])("refuses a claim whose pid is %s as a damaged journal, and runs nothing", async (pid) => {
+    const { operationId, tool, runs } = await claimLeftByACrash("not-a-pid");
+    damageClaim(operationId, pid, "prepared");
+    const refused = await dispatch(operationId, tool, { transfer: "not-a-pid" }, "not-a-pid-second");
+    expect(refused.content).toContain("journal_integrity_failure");
+    expect(runs()).toBe(0);
+  });
+
+  // No process can have this pid, so its claim is not held; what the entry says
+  // had already happened decides whether the call may run.
+  it("runs a call that never began when its claim names an impossible pid", async () => {
+    const { operationId, tool, runs } = await claimLeftByACrash("impossible-prepared");
+    damageClaim(operationId, 2 ** 53, "prepared");
+    const resumed = await dispatch(operationId, tool, { transfer: "impossible-prepared" }, "impossible-prepared-second");
+    expect(resumed.isError).toBeFalsy();
+    expect(runs()).toBe(1);
+  });
+
+  it("never repeats a non-idempotent call that had begun when its claim names an impossible pid", async () => {
+    const { operationId, tool, runs } = await claimLeftByACrash("impossible-executing");
+    damageClaim(operationId, 2 ** 53, "executing");
+    for (const attempt of ["second", "third"]) {
+      const refused = await dispatch(operationId, tool, { transfer: "impossible-executing" }, `impossible-executing-${attempt}`);
+      expect(refused.content).toContain("outcome is ambiguous");
+    }
+    expect(runs()).toBe(0);
+  });
 });
 
 describe("an ambiguous outcome says why it is unknown", () => {

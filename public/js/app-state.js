@@ -156,4 +156,13 @@ function markDeleted(id) {
   for (const [k, v] of Object.entries(deleted)) { if (v < cutoff) delete deleted[k]; }
   localStorage.setItem('lax_deleted_sessions', JSON.stringify(deleted));
 }
+// The user opened a deleted session again, under the id it had: an app's
+// `ide-<app>`, which every edit of that app reuses. Only an open takes a delete
+// back; a save landing in a deleted chat (its last turn, a worker's report) does not.
+function clearDeleted(id) {
+  const deleted = getDeletedIds();
+  if (!deleted[id]) return;
+  delete deleted[id];
+  localStorage.setItem('lax_deleted_sessions', JSON.stringify(deleted));
+}
 function isDeleted(id) { return !!getDeletedIds()[id]; }

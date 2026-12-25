@@ -15,6 +15,12 @@ export function queuedFor(resourceLocks: readonly string[] | undefined): string 
   return resourceLocks?.some((lock) => lock.startsWith("gpu:")) ? "the GPU" : "a free slot";
 }
 
+/** What an op parked by the provider recovery ladder waits for
+ *  (turn-loop/provider-recovery-ladder.ts), from the wait it carries. */
+export function parkedFor(reason: string): string {
+  return reason === "rateLimit" ? "the model's rate limit to lift" : "the model provider to answer";
+}
+
 /** Beat while the op is still pending; returns the stop. */
 export function beatWhileQueued(
   opId: string,
@@ -24,7 +30,8 @@ export function beatWhileQueued(
   if (!onEvent) return () => {};
   const timer = setInterval(() => {
     const op = readOp(opId);
-    if (op?.status === "pending") onEvent({ type: "op_heartbeat", opId, phase: "queued", waitingFor: queuedFor(op.resourceLocks) });
+    const parked = op?.canonical?.providerWait;
+    if (op?.status === "pending") onEvent({ type: "op_heartbeat", opId, phase: "queued", waitingFor: parked ? parkedFor(parked.reason) : queuedFor(op.resourceLocks) });
     else clearInterval(timer);
   }, everyMs);
   timer.unref?.();

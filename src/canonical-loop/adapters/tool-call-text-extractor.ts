@@ -66,7 +66,7 @@ export interface ExtractedToolCall {
   arguments: string;
 }
 
-export interface ExtractionResult {
+export interface ToolCallTextExtraction {
   toolCalls: ExtractedToolCall[];
   /** What's left of the input text after removing the JSON we synthesized
    *  into tool calls. Empty when the entire input was a tool-call payload. */
@@ -88,7 +88,7 @@ function nextId(): string {
 export function extractToolCallsFromText(
   text: string,
   validToolNames: Set<string>,
-): ExtractionResult {
+): ToolCallTextExtraction {
   if (!text || typeof text !== "string") return { toolCalls: [], remainingText: text ?? "" };
 
   // Strip common code-fence wrapping. Models often wrap tool-call payloads

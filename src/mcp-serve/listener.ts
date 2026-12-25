@@ -257,7 +257,7 @@ class ServeHandler {
     const session = this.sessionFor(req, peer);
     const version = req.headers["mcp-protocol-version"];
     if (version !== undefined && version !== session.state.protocolVersion) throw new RequestRefused(400, "Unsupported protocol version");
-    const answer = handleServeMessage(message, session.state);
+    const answer = handleServeMessage(message, session.state, peer.access);
     if (answer.call) return this.runTool(res, answer.call, peer, acceptsEventStream(req));
     this.answer(res, answer, 200);
   }
@@ -282,7 +282,7 @@ class ServeHandler {
 
   private initialize(res: ServerResponse, message: MCPJsonRpcMessage, peer: ServePeer): void {
     const state: RpcSessionState = { protocolVersion: null };
-    const answer = handleServeMessage(message, state);
+    const answer = handleServeMessage(message, state, peer.access);
     if (message.id === undefined || message.id === null) return this.answer(res, answer, 200);
     const id = randomBytes(24).toString("base64url");
     this.openSession(id, peer.id, state);

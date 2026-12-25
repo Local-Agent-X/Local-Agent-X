@@ -45,7 +45,7 @@ function flagsFor(text: string): string[] {
 const clip = (s: string, n = 600): string => (s.length > n ? s.slice(0, n) + "…" : s);
 
 /** Extract a structural report by re-opening the generated file. */
-export async function extractStructure(filePath: string, kind: DocKind): Promise<StructureReport> {
+export async function extractDocumentStructure(filePath: string, kind: DocKind): Promise<StructureReport> {
   const buf = readValidatedFile(filePath);
   if (kind === "docx") {
     const mammoth = (await import("mammoth")).default;

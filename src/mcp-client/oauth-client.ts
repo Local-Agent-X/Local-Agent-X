@@ -22,6 +22,12 @@
  * (never registered app-wide). A client id it registers is bounded too
  * (MAX_CLIENT_ID_CHARS, printable ASCII), since it goes into the address the
  * user's browser opens and into the vault.
+ *
+ * A token endpoint that answers invalid_client no longer accepts the client
+ * itself. One registered here is forgotten with its tokens, so the next
+ * sign-in registers another. One the user configured is never discarded: a
+ * failed code exchange says it was refused, and for a refused refresh
+ * oauth-bearer.ts says where that shows.
  */
 import { readCappedText } from "../net/capped-body.js";
 import { canonicalFetch } from "../tools/web-egress.js";
@@ -29,9 +35,9 @@ import { strictWebAccessRefusedHost } from "../security/layer/index.js";
 import { oauthAnswerObject, postTokenForm, type TokenAnswer, type TokenResult } from "../integrations/token-request.js";
 import {
   type McpAuthDiscovery, McpOAuthError, type McpOAuthReach, mcpOAuthEndpointProblem, mcpOAuthFetchOptions, mcpOAuthRequestError,
-  strictWebAccessMessage,
+  sameMcpIssuer, strictWebAccessMessage,
 } from "./oauth-discovery.js";
-import { type McpOAuthRecord, type McpOAuthSignIn, type McpOAuthVault, type McpTokenAuthMethod, saveMcpOAuth } from "./oauth-tokens.js";
+import { type McpOAuthRecord, type McpOAuthSignIn, type McpOAuthVault, type McpTokenAuthMethod, dropMcpOAuth, loadMcpOAuth, saveMcpOAuth } from "./oauth-tokens.js";
 
 /** The name this client registers under. */
 const CLIENT_NAME = "Local Agent X";
@@ -46,6 +52,16 @@ const OAUTH_ERROR_CODES: ReadonlySet<string> = new Set([
 ]);
 /** A refresh refused with one of these means the grant is gone: the user must sign in again. Any other refusal may pass. */
 const GRANT_GONE_CODES: ReadonlySet<string> = new Set(["invalid_grant", "invalid_client", "unauthorized_client"]);
+/**
+ * The code that says the client itself is unknown or no longer valid (RFC 6749
+ * §5.2). unauthorized_client is not one: it answers an authenticated client,
+ * so one the server knows, that may not use this grant type, and registering
+ * the same client again would change nothing.
+ */
+const CLIENT_REFUSED_CODE = "invalid_client";
+/** A configured client the authorization server refused, in the user's words. */
+export const MCP_CONFIGURED_CLIENT_REFUSED =
+  `The authorization server refused the OAuth client configured for this server (${CLIENT_REFUSED_CODE}). Check auth.clientId and its client secret for this server in mcp.json, then sign in again`;
 /** Google issues a refresh token only when asked for offline access, and again only with fresh consent. */
 const GOOGLE_ISSUERS = new Set(["https://accounts.google.com"]);
 /**
@@ -235,6 +251,19 @@ function postAsClient(
 }
 
 /**
+ * The authorization server refused `client` itself (CLIENT_REFUSED_CODE): when
+ * the server's kept sign-in went through that very client and it was
+ * registered here, both are forgotten. True when they were; a configured
+ * client, or a sign-in through another client, is left alone.
+ */
+export function forgetRefusedMcpClient(vault: McpOAuthVault, serverUrl: string, issuer: string, clientId: string): boolean {
+  const kept = loadMcpOAuth(vault, serverUrl)?.record;
+  if (!kept?.registered || kept.clientId !== clientId || !sameMcpIssuer(kept.issuer, issuer)) return false;
+  dropMcpOAuth(vault, serverUrl);
+  return true;
+}
+
+/**
  * Trades the authorization code for tokens and keeps them in the vault for
  * the (server, issuer) pair the discovery found. A token answer with no
  * access token is a failure.
@@ -247,6 +276,11 @@ export async function exchangeMcpAuthorizationCode(opts: {
   const got = await postAsClient(discovery.metadata.token_endpoint, {
     grant_type: "authorization_code", code: opts.code, redirect_uri: opts.redirectUri, code_verifier: opts.verifier, resource: discovery.resource,
   }, client, opts.reach, []);
+  if (!got.ok && got.error === CLIENT_REFUSED_CODE) {
+    if (!client.registered) throw new McpOAuthError(MCP_CONFIGURED_CLIENT_REFUSED);
+    forgetRefusedMcpClient(opts.vault, opts.reach.serverUrl, discovery.issuer, client.clientId);
+    throw new McpOAuthError(`The authorization server no longer accepts the client this app registered with it (${CLIENT_REFUSED_CODE}); press Sign in again to register a new one`);
+  }
   if (!got.ok) {
     throw new McpOAuthError(got.error === "unreachable"
       ? "Could not reach the authorization server's token endpoint to finish the sign-in"
@@ -279,8 +313,9 @@ export type McpRefreshResult =
   /**
    * `final`: the grant is gone (revoked, expired, client unknown); the user must sign in again. Otherwise it may work later.
    * `notice`: what the user can do about it, in their words (strict web access naming the host to allow).
+   * `clientRefused`: the client itself is no longer accepted (CLIENT_REFUSED_CODE), not only the grant.
    */
-  | { ok: false; final: boolean; reason: string; notice?: string };
+  | { ok: false; final: boolean; reason: string; notice?: string; clientRefused?: boolean };
 
 /**
  * One refresh-token grant at the token endpoint kept with the sign-in, for the
@@ -312,5 +347,5 @@ export async function requestMcpTokenRefresh(
   const code = errorCodeOf(got.error);
   // Only the codes that say the grant is gone are final; a firewall's 403 or a 408 may pass.
   if (!code || !GRANT_GONE_CODES.has(code)) return { ok: false, final: false, reason: `the token endpoint answered ${code ?? `HTTP ${got.status}`}` };
-  return { ok: false, final: true, reason: `the authorization server refused the refresh (${code})` };
+  return { ok: false, final: true, reason: `the authorization server refused the refresh (${code})`, clientRefused: code === CLIENT_REFUSED_CODE };
 }

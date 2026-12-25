@@ -202,6 +202,7 @@ describe("premature-completion middleware", () => {
       op,
       userMessage: "summarize the repo architecture into a doc",
       assistantContent: "Here is a summary of the architecture. Done.",
+      tools: [{ name: "read" }, { name: "write" }],
     }));
     expect(r.kind).toBe("nudge");
     expect((r as { reason: string }).reason).toBe("premature-completion");
@@ -243,6 +244,7 @@ describe("premature-completion middleware", () => {
       op,
       userMessage: "do the task",
       assistantContent: "I think that covers it.",
+      tools: [{ name: "read" }, { name: "write" }],
     });
     const r1 = await prematureCompletionMiddleware.afterModelCall!(ctx);
     expect(r1.kind).toBe("nudge");

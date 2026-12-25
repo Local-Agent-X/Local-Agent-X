@@ -244,7 +244,10 @@ export class AgentTemplateStore {
   update(id: string, partial: Partial<AgentTemplate>): AgentTemplate | null {
     const idx = this.templates.findIndex(t => t.id === id);
     if (idx < 0) return null;
-    this.templates[idx] = { ...this.templates[idx], ...partial, id, updatedAt: Date.now() };
+    const previous = this.templates[idx];
+    // Strictly increasing: a personal agent's version is this stamp, so two changes
+    // in one millisecond, or after the clock went back, must not share it.
+    this.templates[idx] = { ...previous, ...partial, id, updatedAt: Math.max(Date.now(), (previous.updatedAt || 0) + 1) };
     this.persist();
     return this.templates[idx];
   }

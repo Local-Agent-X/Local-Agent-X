@@ -32,6 +32,7 @@ function ctxFor(
     currentUserMessage: "refactor the parser and save the result",
     assistantContent: "All done — here's a summary of what I'd change.",
     toolCalls: [],
+    toolNames: new Set(["read", "write"]),
     committingToolsThisOp: new Set<string>(),
     substantiveCommittingToolsThisOp: new Set<string>(substantive),
     ...over,
@@ -107,6 +108,31 @@ describe("premature-completion guard", () => {
     const op = opId();
     expect((await run(ctxFor(op))).kind).toBe("nudge");
     expect((await run(ctxFor(op))).kind).toBe("continue");
+  });
+});
+
+// Three read-only scouts were each told "nothing has been written, saved, or
+// changed ... do it now using the available tools" with read, glob, grep and
+// their step list as the available tools (2026-12-23).
+describe("premature-completion — a kit that cannot write", () => {
+  const READ_ONLY_KIT = ["read", "glob", "grep", "structural_search", "task_list", "task_get", "update_plan"];
+
+  it("leaves a worker alone when nothing it holds can commit work", async () => {
+    const r = await run(ctxFor(opId(), { toolNames: new Set(READ_ONLY_KIT) }));
+    expect(r.kind).toBe("continue");
+  });
+
+  it("still nudges when one held tool can write, or commits by its arguments", async () => {
+    for (const tool of ["write", "bash", "http_request"]) {
+      const r = await run(ctxFor(opId(), { toolNames: new Set([...READ_ONLY_KIT, tool]) }));
+      expect(r.kind, tool).toBe("nudge");
+    }
+  });
+
+  it("still nudges when a tool it may load can write", async () => {
+    const op = { id: opId(), lane: "agent", contextPack: { routing: { lane: "agent", toolReach: ["write"] } } };
+    const r = await run(ctxFor(op.id, { op, toolNames: new Set(READ_ONLY_KIT) }));
+    expect(r.kind).toBe("nudge");
   });
 });
 

@@ -67,6 +67,32 @@ describe("an app on this computer asking to use the agent", () => {
     expect(card).toContain("plain loopback");
   });
 
+  it("an app that asks only to watch has a card of its own, in Settings and in the inbox, and its token gets that access", async () => {
+    const { request, claim } = (await post("/connect", { name: "Agent City", access: "watch" })).body as { request: string; claim: string };
+    const card = localAppCard("Agent City", "watch");
+    expect(card).toContain("Agent City on this computer wants to watch what your agents are doing. It cannot ask your agent to do anything.");
+    for (const words of ["kind of work", "a short name for what it is working on", "when it starts, finishes or fails", "when a step is blocked", "can hold private content", "leaves Agent X's protections", "plain loopback", "Approve only an app you started yourself and trust."]) expect(card).toContain(words);
+    expect(card).not.toContain("wants to use your agent");
+    expect(localAppCard("Agent City")).not.toContain("watch");
+    expect(localAppRequests().waiting()).toEqual([expect.objectContaining({ id: request, access: "watch", card })]);
+    expect(openCards()).toEqual([expect.objectContaining({ title: 'An app on this computer calling itself "Agent City" wants to watch what your agents are doing', body: expect.stringContaining("It cannot ask your agent to do anything") })]);
+
+    expect(localAppRequests().approve(request, "City")).toBe("approved");
+    expect((await post("/connect/claim", { request, claim, access: "ask" })).body.status).toBe("approved");
+    expect(readMcpServeConfig(dir).peers).toEqual([expect.objectContaining({ kind: "local-app", name: "City", access: "watch" })]);
+  });
+
+  it("an app that asks for the usual access gets that one, whatever its claim says, and any other access is refused", async () => {
+    for (const access of ["ask", "", null, true, ["watch"], "WATCH"]) expect((await post("/connect", { name: "Staff Hub", access })).status, String(access)).toBe(400);
+    expect(openCards()).toHaveLength(0);
+    const { request, claim } = (await post("/connect", { name: "Staff Hub" })).body as { request: string; claim: string };
+    expect(localAppRequests().waiting()[0]).not.toHaveProperty("access");
+    expect(openCards()[0].title).toContain("wants to use your agent");
+    localAppRequests().approve(request, "Staff Hub");
+    await post("/connect/claim", { request, claim, access: "watch" });
+    expect(readMcpServeConfig(dir).peers[0]).not.toHaveProperty("access");
+  });
+
   it("asks, waits for the owner, then hands its token to the program that asked, once; the app is served, then revoked", async () => {
     const asked = await post("/connect", { name: "Staff Hub" });
     expect(asked.status).toBe(200);

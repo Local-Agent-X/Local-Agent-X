@@ -129,7 +129,7 @@ export function pruneSnapshots(dir: string): string[] {
   return removed;
 }
 
-export interface RestoreResult { from: string; facts: number }
+export interface FactsRestoreResult { from: string; facts: number }
 
 /**
  * Fill a database that was just recreated from the newest snapshot that
@@ -137,7 +137,7 @@ export interface RestoreResult { from: string; facts: number }
  * snapshot into memory that has rows of its own. The restored rows are not
  * logged as new: their own change log comes back with them.
  */
-export function restoreFacts(db: Db, hasFts: boolean): RestoreResult | null {
+export function restoreFacts(db: Db, hasFts: boolean): FactsRestoreResult | null {
   if ((db.prepare("SELECT COUNT(*) AS n FROM facts").get() as { n: number }).n > 0) return null;
   const dir = snapshotDir(db);
   const unpacked = join(dir, "restoring.db");

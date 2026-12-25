@@ -17,6 +17,7 @@ import { listInbox } from "../inbox/index.js";
 import { INBOX_REFUSAL_TEXT, type InboxActResult } from "../inbox/approvals.js";
 import { sendFrame } from "./frames.js";
 
+/** The bell's plain answers: everything but Approve and Decline. */
 export type InboxMutation = "read" | "read_all" | "dismiss" | "resolve";
 
 export interface InboxAnswerer {

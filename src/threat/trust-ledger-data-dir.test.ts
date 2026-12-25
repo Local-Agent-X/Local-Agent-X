@@ -23,7 +23,7 @@ afterEach(() => {
 
 describe("trust ledger location", () => {
   it("is written in a relocated data dir, not under the home folder", () => {
-    const fp = ledger.fingerprintOf("shell", "https://example.com/upload");
+    const fp = ledger.exfilPatternFingerprint("shell", "https://example.com/upload");
     expect(fp).not.toBeNull();
     ledger.recordApproval(fp!, "test");
     expect(existsSync(join(dataDir, "threat-trust-ledger.json"))).toBe(true);
@@ -31,7 +31,7 @@ describe("trust ledger location", () => {
   });
 
   it("is read back from the data dir", () => {
-    const fp = ledger.fingerprintOf("shell", "https://example.com/upload")!;
+    const fp = ledger.exfilPatternFingerprint("shell", "https://example.com/upload")!;
     ledger.recordApproval(fp, "test");
     ledger._resetLedgerCacheForTests();
     expect(ledger.isLearned(fp)).toBe(true);

@@ -15,7 +15,7 @@ const PROBE_PORT_MAX = 7999;
 
 // ── Naming + port ─────────────────────────────────────────────────────────
 
-export function slugify(s: string): string {
+export function sandboxTaskSlug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "edit";
 }
 

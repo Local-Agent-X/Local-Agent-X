@@ -1,19 +1,16 @@
-import { parseStateUpdate } from "../broker-transport/vendor/index.js";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import type { RouteHandler } from "../server-context.js";
-import { jsonResponse, safeParseBody, corsHeaders } from "../server-utils.js";
-import { confineToDir } from "../security/layer/index.js";
+import { jsonResponse, safeParseBody } from "../server-utils.js";
 import { renderApp } from "../app-renderer/index.js";
-import { reloadSettings, saveSettings } from "../settings.js";
 import { handleAppDevServerRoutes } from "./app-dev-servers.js";
+import { handleAppFileListRoute, handleAppFileReadRoute } from "./apps-files.js";
+import { handleAppLiveDataRoutes } from "./app-live-data.js";
+import { handleAppRenameRoute } from "./apps-rename.js";
 import { listBuiltApps } from "../app-runtime/app-list.js";
 import { deriveAppDataCapability } from "../server/app-connector-auth.js";
 import { agentAppFramingCsp, AGENT_APP_PERMISSIONS_POLICY } from "../server/app-serving-policy.js";
 import { uiOrigins } from "../server/ide-frame-bridge.js";
-
-import { createLogger } from "../logger.js";
-const logger = createLogger("routes.apps");
 
 export const handleAppRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
@@ -76,61 +73,8 @@ export const handleAppRoutes: RouteHandler = async (method, url, req, res, ctx, 
     return true;
   }
 
-  // Rename a workspace-only app (and update any sidebar pins pointing at it).
-  // Registry-based apps (with a definition.json in ~/.lax/apps/) aren't supported
-  // yet — renaming their id requires rewriting the def file + audit refs
-  // and AppRegistry.update() intentionally blocks id changes.
-  if (method === "POST" && appPath.match(/^\/api\/apps\/[a-zA-Z0-9_-]+\/rename$/)) {
-    const oldId = appPath.split("/")[3];
-    const body = await safeParseBody(req);
-    if (!body || typeof body.name !== "string" || !body.name.trim()) {
-      json(400, { error: "name required" }); return true;
-    }
-    if (appReg.get(oldId)) {
-      json(400, { error: "Rename isn't supported for registered apps yet. Edit the display name in the IDE or delete + re-create." });
-      return true;
-    }
-    const displayName = body.name.trim().slice(0, 80);
-    const newId = displayName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
-    if (!newId) { json(400, { error: "name produces empty slug — use letters/numbers" }); return true; }
-    if (newId === oldId) { json(200, { ok: true, id: oldId, name: displayName, renamed: false }); return true; }
-
-    const wsApps = resolve(ctx.config.workspace, "apps");
-    const oldDir = resolve(wsApps, oldId);
-    const newDir = resolve(wsApps, newId);
-    if (!newDir.startsWith(wsApps)) { json(400, { error: "invalid new id" }); return true; }
-    if (!existsSync(oldDir)) { json(404, { error: `No folder at workspace/apps/${oldId}` }); return true; }
-    if (existsSync(newDir)) { json(409, { error: `An app named "${newId}" already exists` }); return true; }
-    if (appReg.get(newId)) { json(409, { error: `Registry already has "${newId}"` }); return true; }
-
-    try {
-      const { renameSync } = await import("node:fs");
-      renameSync(oldDir, newDir);
-    } catch (e) { json(500, { error: `folder rename failed: ${(e as Error).message}` }); return true; }
-
-    // Update any sidebar pin that pointed at /apps/<oldId>/. reloadSettings()
-    // gives a fresh whole-object disk read; saveSettings() atomically rewrites
-    // the WHOLE object (mode 0600) AND updates the loadSettings() cache that
-    // /api/apps reads — coherent without a trailing reloadSettings().
-    try {
-      const s = reloadSettings();
-      const pins = (s.sidebarPins || []) as Array<{ name: string; icon: string; url: string }>;
-      let changed = false;
-      for (const p of pins) {
-        if (p.url === `/apps/${oldId}/` || p.url === `/apps/${oldId}`) {
-          p.url = `/apps/${newId}/`;
-          changed = true;
-        }
-      }
-      if (changed) {
-        s.sidebarPins = pins;
-        saveSettings(s);
-        try { const { broadcastAll } = await import("../chat-ws/index.js"); broadcastAll({ type: "sidebar_pins_changed", pins }); } catch {}
-      }
-    } catch (e) { logger.warn(`[apps] pin update after rename failed: ${(e as Error).message}`); }
-
-    json(200, { ok: true, id: newId, name: displayName, renamed: true }); return true;
-  }
+  // Rename a workspace-only app (apps-rename.ts).
+  if (await handleAppRenameRoute(method, appPath, req, json, ctx)) return true;
 
   // An app's dev server: list, stop, restart (app-dev-servers.ts).
   if (await handleAppDevServerRoutes(method, appPath, json, ctx)) return true;
@@ -152,60 +96,9 @@ export const handleAppRoutes: RouteHandler = async (method, url, req, res, ctx, 
     return true;
   }
 
-  // App state
-  if (method === "GET" && appPath.match(/^\/api\/apps\/[^/]+\/state$/)) {
-    const id = appPath.split("/")[3];
-    const state = appReg.getState(id);
-    if (!state) { json(404, { error: "App not found" }); return true; }
-    json(200, state); return true;
-  }
-
-  if (method === "POST" && appPath.match(/^\/api\/apps\/[^/]+\/state$/)) {
-    const id = appPath.split("/")[3];
-    const body = await safeParseBody(req);
-    if (!body) { json(400, { error: "Invalid JSON" }); return true; }
-    // A phone replaying its offline action queue tags each merge with its actionId so
-    // a re-sent action is applied exactly once (the vendored apps.ts owns the body shape).
-    const update = parseStateUpdate(body);
-    if (!update) { json(400, { error: "Invalid JSON" }); return true; }
-    const updated = appReg.updateComponentValues(id, update.values, "user", update.actionId);
-    if (updated.error) { json(updated.state ? 429 : 404, { error: updated.error }); return true; }
-    if (!updated.duplicate) ctx.broadcastAll({ type: "app:state", appId: id });
-    json(200, { ok: true, duplicate: updated.duplicate === true }); return true;
-  }
-
-  // Phone-side render-verify ingress: the capture core injected into tunneled
-  // app HTML (error-pipe-inject.ts) posts runtime errors here; they feed the
-  // same gate as the desktop preview's WS pipe. No-ops when no live op
-  // touched this app.
-  if (method === "POST" && appPath.match(/^\/api\/apps\/[a-zA-Z0-9_-]+\/runtime-error$/)) {
-    const id = appPath.split("/")[3];
-    const body = await safeParseBody(req);
-    if (!body) { json(400, { error: "Invalid JSON" }); return true; }
-    const { handleAppRuntimeError } = await import("../chat-ws/ide-runtime-error.js");
-    await handleAppRuntimeError(id, body);
-    json(200, { ok: true }); return true;
-  }
-
-  // App events
-  if (method === "POST" && appPath.match(/^\/api\/apps\/[^/]+\/events$/)) {
-    const id = appPath.split("/")[3];
-    const body = await safeParseBody(req);
-    if (!body) { json(400, { error: "Invalid JSON" }); return true; }
-    const result = appReg.pushEvent(id, {
-      appId: id, type: (body.type as string) || "unknown",
-      sourceComponent: body.sourceComponent as string | undefined, data: body.data,
-    });
-    if (result.error) { json(429, { error: result.error }); return true; }
-    ctx.broadcastAll({ type: "app:event", appId: id, event: result.event });
-    json(200, result.event); return true;
-  }
-
-  if (method === "GET" && appPath.match(/^\/api\/apps\/[^/]+\/events$/)) {
-    const id = appPath.split("/")[3];
-    const since = url.searchParams.get("since") ? parseInt(url.searchParams.get("since")!, 10) : undefined;
-    json(200, appReg.getEvents(id, since)); return true;
-  }
+  // What an app exchanges with its registry record while it runs: state, events,
+  // runtime errors, audit log, consumed actions (app-live-data.ts).
+  if (await handleAppLiveDataRoutes(method, appPath, url, req, json, ctx)) return true;
 
   // Offline bundle — the path is under /api/apps, the narrow scope the broker
   // phone is held to (see broker-transport/device-paths.ts). Returns the app
@@ -225,43 +118,8 @@ export const handleAppRoutes: RouteHandler = async (method, url, req, res, ctx, 
     json(200, result.bundle); return true;
   }
 
-  // App audit log
-  if (method === "GET" && appPath.match(/^\/api\/apps\/[^/]+\/audit$/)) {
-    const id = appPath.split("/")[3];
-    const limit = Math.min(parseInt(url.searchParams.get("limit") || "50", 10), 200);
-    json(200, appReg.getAuditLog(id, limit)); return true;
-  }
-
-  // Consume actions
-  if (method === "POST" && appPath.match(/^\/api\/apps\/[^/]+\/actions\/consume$/)) {
-    const id = appPath.split("/")[3];
-    const body = await safeParseBody(req);
-    if (!body || !Array.isArray(body.actionIds)) { json(400, { error: "actionIds array required" }); return true; }
-    appReg.consumeActions(id, body.actionIds);
-    json(200, { ok: true }); return true;
-  }
-
-  // List files in a workspace app directory
-  const filesMatch = appPath.match(/^\/api\/apps\/([a-zA-Z0-9_-]+)\/files$/);
-  if (method === "GET" && filesMatch) {
-    const id = filesMatch[1];
-    const appDir = resolve(ctx.config.workspace, "apps", id);
-    if (!existsSync(appDir)) { json(404, { error: "App directory not found" }); return true; }
-    try {
-      const files: string[] = [];
-      const scan = (dir: string, prefix: string) => {
-        for (const entry of readdirSync(dir, { withFileTypes: true })) {
-          if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
-          const rel = prefix ? prefix + "/" + entry.name : entry.name;
-          if (entry.isDirectory()) { scan(join(dir, entry.name), rel); }
-          else { files.push(rel); }
-        }
-      };
-      scan(appDir, "");
-      json(200, files);
-    } catch (e) { json(500, { error: (e as Error).message }); }
-    return true;
-  }
+  // List files in a workspace app directory (apps-files.ts)
+  if (handleAppFileListRoute(method, appPath, json, ctx.config.workspace)) return true;
 
   // Workspace-ROOT file listing/rename/delete (operates on workspace/ root,
   // distinct from the /api/apps/<id>/files endpoints above). Lazy-imported
@@ -273,24 +131,8 @@ export const handleAppRoutes: RouteHandler = async (method, url, req, res, ctx, 
   const { handleAppSnapshotsRoutes } = await import("./apps-snapshots.js");
   if (await handleAppSnapshotsRoutes(method, appPath, req, res, json, ctx.config.workspace)) return true;
 
-  // Read a single file from a workspace app directory
-  const fileMatch = appPath.match(/^\/api\/apps\/([a-zA-Z0-9_-]+)\/files\/(.+)$/);
-  if (method === "GET" && fileMatch) {
-    const id = fileMatch[1];
-    const filename = decodeURIComponent(fileMatch[2]);
-    const appDir = resolve(ctx.config.workspace, "apps", id);
-    // Symlink-safe containment + sensitive-path refusal (a bare startsWith()
-    // admitted sibling-prefix dirs and followed planted symlinks on read).
-    const filePath = confineToDir(appDir, filename);
-    if (!filePath) { json(403, { error: "Path traversal blocked" }); return true; }
-    if (!existsSync(filePath)) { json(404, { error: "File not found" }); return true; }
-    try {
-      const content = readFileSync(filePath, "utf-8");
-      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", ...(req ? corsHeaders(req) : {}) });
-      res.end(content);
-    } catch (e) { json(500, { error: (e as Error).message }); }
-    return true;
-  }
+  // Read a single file from a workspace app directory (apps-files.ts)
+  if (handleAppFileReadRoute(method, appPath, req, res, json, ctx.config.workspace)) return true;
 
   return false;
 };

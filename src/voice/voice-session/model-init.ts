@@ -110,6 +110,53 @@ export function kokoroFallbackOpts<T extends { voice?: string }>(opts: T): Omit<
   return rest;
 }
 
+/** Picks the tier4 engine this session speaks with and starts it, with Kokoro
+ *  taking over when another engine fails to start. */
+async function startTier4Tts(
+  ctx: VoiceSessionContext,
+  voiceSettings: ResolvedVoiceSettings,
+  ttsCallbacks: TtsCallbacks,
+): Promise<StreamingTTS> {
+  // Provider selection. settings.voiceTier4Provider beats env
+  // (LAX_VOICE_TIER4_PROVIDER), env beats the kokoro/chatterbox-clone
+  // auto-pick. Set to "edge-tts" to route through the edge-tts
+  // adapter (no API key, requires `npm i msedge-tts mpg123-decoder`).
+  const providerOverride = isLocalOnlyMode() ? "kokoro" : voiceSettings.tier4Provider
+    || process.env.LAX_VOICE_TIER4_PROVIDER?.trim();
+  const variant = providerOverride && providerOverride.length > 0
+    ? providerOverride
+    : tier4VariantFromEnv();
+  logger.info(`[voice-session] ${ctx.sessionId}: TIER4 mode → variant=${variant}`);
+  if (isLocalOnlyMode() && !(await tier4ModelDownloaded()).cached) {
+    throw new Error("Strict local-only mode requires the local voice model to be downloaded before activation.");
+  }
+  // Only spread defined fields — the kokoro-engine merge below treats
+  // explicit `undefined` as a real override and would clobber env vars.
+  const tier4Opts = {
+    referenceWavPath: process.env.LAX_VOICE_CLONE_REF,
+    ...(voiceSettings.tier4Device ? { device: voiceSettings.tier4Device } : {}),
+    ...(voiceSettings.tier4Dtype ? { dtype: voiceSettings.tier4Dtype } : {}),
+    ...(voiceSettings.tier4Voice ? { voice: voiceSettings.tier4Voice } : {}),
+    ...(voiceSettings.tier4Speed !== undefined ? { speed: voiceSettings.tier4Speed } : {}),
+  };
+  let t4;
+  try {
+    t4 = await createTier4({ variant, ...tier4Opts }, ttsCallbacks);
+  } catch (e) {
+    // An opt-in variant (kitten/pocket/edge-tts) failed to start — e.g.
+    // Pocket's subprocess couldn't spawn. Degrade to kokoro rather than
+    // killing voice entirely, but NOT silently: warn + a tts_fallback
+    // banner tells the user which engine dropped and why. Kokoro itself
+    // failing is a real error and rethrows.
+    if (variant === "kokoro") throw e;
+    const reason = (e as Error).message;
+    logger.warn(`[voice-session] ${ctx.sessionId}: tier4 '${variant}' failed to start (${reason}) — falling back to kokoro`);
+    ctx.sendEvent({ type: "tts_fallback", from: variant, to: "kokoro", reason });
+    t4 = await createTier4({ variant: "kokoro", ...kokoroFallbackOpts(tier4Opts) }, ttsCallbacks);
+  }
+  return t4 as unknown as StreamingTTS;
+}
+
 export async function initializeVoiceStack(deps: ModelInitDeps): Promise<InitializedStack | null> {
   const { ctx, voiceSettings, engine, getSecret, ttsCallbacks, sttCallbacks, vadCallbacks, isClosed } = deps;
   const TIER4_MODE = engine === "tier4";
@@ -148,44 +195,7 @@ export async function initializeVoiceStack(deps: ModelInitDeps): Promise<Initial
     const clientHandlesTts = !isLocalOnlyMode() && voiceSettings.tier4Provider === "browser";
     if (ctx.mode !== "dictate" && !clientHandlesTts) {
       if (TIER4_MODE) {
-        // Provider selection. settings.voiceTier4Provider beats env
-        // (LAX_VOICE_TIER4_PROVIDER), env beats the kokoro/chatterbox-clone
-        // auto-pick. Set to "edge-tts" to route through the edge-tts
-        // adapter (no API key, requires `npm i msedge-tts mpg123-decoder`).
-        const providerOverride = isLocalOnlyMode() ? "kokoro" : voiceSettings.tier4Provider
-          || process.env.LAX_VOICE_TIER4_PROVIDER?.trim();
-        const variant = providerOverride && providerOverride.length > 0
-          ? providerOverride
-          : tier4VariantFromEnv();
-        logger.info(`[voice-session] ${ctx.sessionId}: TIER4 mode → variant=${variant}`);
-        if (isLocalOnlyMode() && !(await tier4ModelDownloaded()).cached) {
-          throw new Error("Strict local-only mode requires the local voice model to be downloaded before activation.");
-        }
-        // Only spread defined fields — the kokoro-engine merge below treats
-        // explicit `undefined` as a real override and would clobber env vars.
-        const tier4Opts = {
-          referenceWavPath: process.env.LAX_VOICE_CLONE_REF,
-          ...(voiceSettings.tier4Device ? { device: voiceSettings.tier4Device } : {}),
-          ...(voiceSettings.tier4Dtype ? { dtype: voiceSettings.tier4Dtype } : {}),
-          ...(voiceSettings.tier4Voice ? { voice: voiceSettings.tier4Voice } : {}),
-          ...(voiceSettings.tier4Speed !== undefined ? { speed: voiceSettings.tier4Speed } : {}),
-        };
-        let t4;
-        try {
-          t4 = await createTier4({ variant, ...tier4Opts }, ttsCallbacks);
-        } catch (e) {
-          // An opt-in variant (kitten/pocket/edge-tts) failed to start — e.g.
-          // Pocket's subprocess couldn't spawn. Degrade to kokoro rather than
-          // killing voice entirely, but NOT silently: warn + a tts_fallback
-          // banner tells the user which engine dropped and why. Kokoro itself
-          // failing is a real error and rethrows.
-          if (variant === "kokoro") throw e;
-          const reason = (e as Error).message;
-          logger.warn(`[voice-session] ${ctx.sessionId}: tier4 '${variant}' failed to start (${reason}) — falling back to kokoro`);
-          ctx.sendEvent({ type: "tts_fallback", from: variant, to: "kokoro", reason });
-          t4 = await createTier4({ variant: "kokoro", ...kokoroFallbackOpts(tier4Opts) }, ttsCallbacks);
-        }
-        tts = t4 as unknown as StreamingTTS;
+        tts = await startTier4Tts(ctx, voiceSettings, ttsCallbacks);
       } else {
         tts = createStreamingTTS(getTTSModelPaths(), ttsCallbacks);
       }

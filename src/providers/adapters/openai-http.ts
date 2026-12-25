@@ -10,6 +10,7 @@
  */
 
 import OpenAI, { type ClientOptions } from "openai";
+import type { Stream } from "openai/streaming";
 import { BaseAdapter } from "../adapter/base-adapter.js";
 import { endOfStreamStop, type ProviderRequest, type StreamChunk } from "../adapter/types.js";
 import { toOpenAITools } from "../shared/tool-shape.js";
@@ -95,6 +96,81 @@ function chatCompletionsToolChoice(toolChoice: ProviderRequest["toolChoice"]) {
     return { type: "function" as const, function: { name: toolChoice.name } };
   }
   return undefined;
+}
+
+/** Read one Chat Completions reply off the wire as StreamChunks, through its
+ *  closing `done` (or `error`). `startedAt` is when its request was sent. */
+async function* readCompletionStream(stream: Stream<OpenAI.Chat.ChatCompletionChunk>, signal: AbortSignal | undefined, startedAt: number): AsyncIterable<StreamChunk> {
+  let promptTokens = 0;
+  let completionTokens = 0;
+  let cachedTokens = 0;
+  let firstTokenMs: number | undefined;
+  let stopReason = ""; // the wire's finish_reason, once it sends one (endOfStreamStop)
+  const toolBuf: { id: string; name: string; arguments: string }[] = [];
+
+  try {
+    for await (const chunk of stream) {
+      if (signal?.aborted) {
+        stream.controller.abort();
+        stopReason = "abort";
+        break;
+      }
+      const choice = chunk.choices[0];
+      if (choice?.finish_reason) stopReason = choice.finish_reason;
+      // Usage rides its own trailing chunk (choices: []) when
+      // stream_options.include_usage is set — read it before the no-delta
+      // `continue` below, which would otherwise drop it.
+      if (chunk.usage) {
+        promptTokens += chunk.usage.prompt_tokens || 0;
+        completionTokens += chunk.usage.completion_tokens || 0;
+        cachedTokens += chunk.usage.prompt_tokens_details?.cached_tokens || 0;
+      }
+      const delta = choice?.delta;
+      if (!delta) continue;
+
+      // Reasoning models (Cerebras gpt-oss/glm/qwen, DeepSeek R1, etc.)
+      // stream their chain-of-thought in a separate delta field —
+      // `reasoning` on Cerebras, `reasoning_content` on DeepSeek-style.
+      const deltaExt = delta as { reasoning?: string; reasoning_content?: string };
+      const reasoningDelta = deltaExt.reasoning ?? deltaExt.reasoning_content;
+      // Time-to-first-token: the first delta that carries anything the model
+      // produced. Prompt processing ends here, so on a local runtime this is
+      // the prefill cost of THIS request (a cache hit is tens of ms, a cold
+      // prefix is seconds).
+      if (firstTokenMs === undefined && (delta.content || delta.tool_calls || reasoningDelta)) {
+        firstTokenMs = Date.now() - startedAt;
+      }
+
+      if (delta.content) {
+        yield { type: "text", delta: delta.content };
+      }
+
+      // Surface reasoning as `thinking` so callers can render it distinct
+      // from the final answer (or fall back to showing it as content when
+      // no final answer ever lands).
+      if (typeof reasoningDelta === "string" && reasoningDelta.length > 0) {
+        yield { type: "thinking", delta: reasoningDelta };
+      }
+
+      for (const name of assembleToolCallPieces(toolBuf, delta.tool_calls)) yield { type: "tool_input", name };
+    }
+  } catch (e) {
+    yield { type: "error", message: (e as Error).message || "OpenAI stream error", ...providerErrorFieldsOf(e) };
+    return;
+  }
+
+  for (const tc of toolBuf) {
+    if (tc.id || tc.name) {
+      yield { type: "tool_call", id: tc.id, name: tc.name, arguments: tc.arguments };
+    }
+  }
+
+  if (promptTokens || completionTokens) {
+    yield { type: "usage", promptTokens, completionTokens, cachedTokens };
+  }
+  // Nothing came and no finish_reason closed it: the stream dropped, which
+  // the turn's transport retry re-sends (transport-retry.ts invariant 7).
+  yield { type: "done", stopReason: endOfStreamStop(stopReason, firstTokenMs !== undefined), ...(firstTokenMs !== undefined ? { firstTokenMs } : {}) };
 }
 
 export class OpenAIHttpAdapter extends BaseAdapter {
@@ -327,76 +403,7 @@ export class OpenAIHttpAdapter extends BaseAdapter {
       };
     }
 
-    let promptTokens = 0;
-    let completionTokens = 0;
-    let cachedTokens = 0;
-    let firstTokenMs: number | undefined;
-    let stopReason = ""; // the wire's finish_reason, once it sends one (endOfStreamStop)
-    const toolBuf: { id: string; name: string; arguments: string }[] = [];
-
-    try {
-      for await (const chunk of stream) {
-        if (req.signal?.aborted) {
-          stream.controller.abort();
-          stopReason = "abort";
-          break;
-        }
-        const choice = chunk.choices[0];
-        if (choice?.finish_reason) stopReason = choice.finish_reason;
-        // Usage rides its own trailing chunk (choices: []) when
-        // stream_options.include_usage is set — read it before the no-delta
-        // `continue` below, which would otherwise drop it.
-        if (chunk.usage) {
-          promptTokens += chunk.usage.prompt_tokens || 0;
-          completionTokens += chunk.usage.completion_tokens || 0;
-          cachedTokens += chunk.usage.prompt_tokens_details?.cached_tokens || 0;
-        }
-        const delta = choice?.delta;
-        if (!delta) continue;
-
-        // Reasoning models (Cerebras gpt-oss/glm/qwen, DeepSeek R1, etc.)
-        // stream their chain-of-thought in a separate delta field —
-        // `reasoning` on Cerebras, `reasoning_content` on DeepSeek-style.
-        const deltaExt = delta as { reasoning?: string; reasoning_content?: string };
-        const reasoningDelta = deltaExt.reasoning ?? deltaExt.reasoning_content;
-        // Time-to-first-token: the first delta that carries anything the model
-        // produced. Prompt processing ends here, so on a local runtime this is
-        // the prefill cost of THIS request (a cache hit is tens of ms, a cold
-        // prefix is seconds).
-        if (firstTokenMs === undefined && (delta.content || delta.tool_calls || reasoningDelta)) {
-          firstTokenMs = Date.now() - startedAt;
-        }
-
-        if (delta.content) {
-          yield { type: "text", delta: delta.content };
-        }
-
-        // Surface reasoning as `thinking` so callers can render it distinct
-        // from the final answer (or fall back to showing it as content when
-        // no final answer ever lands).
-        if (typeof reasoningDelta === "string" && reasoningDelta.length > 0) {
-          yield { type: "thinking", delta: reasoningDelta };
-        }
-
-        for (const name of assembleToolCallPieces(toolBuf, delta.tool_calls)) yield { type: "tool_input", name };
-      }
-    } catch (e) {
-      yield { type: "error", message: (e as Error).message || "OpenAI stream error", ...providerErrorFieldsOf(e) };
-      return;
-    }
-
-    for (const tc of toolBuf) {
-      if (tc.id || tc.name) {
-        yield { type: "tool_call", id: tc.id, name: tc.name, arguments: tc.arguments };
-      }
-    }
-
-    if (promptTokens || completionTokens) {
-      yield { type: "usage", promptTokens, completionTokens, cachedTokens };
-    }
-    // Nothing came and no finish_reason closed it: the stream dropped, which
-    // the turn's transport retry re-sends (transport-retry.ts invariant 7).
-    yield { type: "done", stopReason: endOfStreamStop(stopReason, firstTokenMs !== undefined), ...(firstTokenMs !== undefined ? { firstTokenMs } : {}) };
+    yield* readCompletionStream(stream, req.signal, startedAt);
   }
 }
 

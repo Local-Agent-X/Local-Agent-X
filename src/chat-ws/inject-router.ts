@@ -133,10 +133,23 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
     const moved = sendNow(sessionId);
     logger.info(`[ws-chat] inject queued sess=${sessionId} len=${text.length} atts=${attachments.length} id=${injectId.slice(0, 8)} liveOps=${liveOps.length} pending=${hasPending} locked=${turnLocked} movedToBackground=${moved}`);
     broadcastToSession(sessionId, { type: "inject_queued", injectId });
+    sendParkedTurnsNow(liveOps);
     if (turnLocked) armPromoteOnRelease(sessionId);
   } catch (e) {
     logger.warn(`[ws-chat] inject failed: ${(e as Error).message}`);
   }
+}
+
+// A turn parked until its provider answers (a rate limit can hold it for
+// hours) takes no step, so it would read the queued message only when its wait
+// ends. The message sends it again now; if the provider still refuses, it is
+// parked again with the message kept. After the queueing above, which stays
+// synchronous: the wake needs no place in that ordering.
+function sendParkedTurnsNow(opIds: readonly string[]): void {
+  if (opIds.length === 0) return;
+  void import("../canonical-loop/index.js")
+    .then(({ opSendParkedNow }) => { for (const opId of opIds) opSendParkedNow(opId); })
+    .catch((e) => logger.warn(`[ws-chat] could not wake a parked turn: ${(e as Error).message}`));
 }
 
 // A queued inject has exactly ONE drainer: drainInjectsIntoTurn, at the top of

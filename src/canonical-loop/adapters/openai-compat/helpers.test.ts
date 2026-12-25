@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { extractText } from "./helpers.js";
+import { extractTextField as extractText } from "./helpers.js";
 
 describe("openai-compat helpers", () => {
   it("extractText probes string and {text} shapes", () => {

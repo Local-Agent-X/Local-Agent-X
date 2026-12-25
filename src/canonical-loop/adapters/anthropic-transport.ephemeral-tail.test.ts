@@ -50,14 +50,23 @@ async function drain(req: AnthropicTransportRequest): Promise<void> {
 }
 
 describe("defaultAnthropicTransport — cache fields reach the wire options", () => {
-  it("passes the flagged frontier row's index as cacheFrontierIndex", async () => {
+  it("passes every flagged settled row's index as cacheFrontierIndexes", async () => {
     captured.length = 0;
     await drain(request({ messages: [
       { role: "user", content: "ship it" },
       { role: "assistant", content: "on it", cacheFrontier: true },
       { role: "user", content: "[SITUATIONAL CONTEXT …]" },
     ] }));
-    expect(captured[0].cacheFrontierIndex).toBe(1);
+    expect(captured[0].cacheFrontierIndexes).toEqual([1]);
+    captured.length = 0;
+    await drain(request({ messages: [
+      { role: "user", content: "first" },
+      { role: "assistant", content: "answer one", cacheFrontier: true },
+      { role: "user", content: "second" },
+      { role: "assistant", content: "answer two", cacheFrontier: true },
+      { role: "user", content: "third" },
+    ] }));
+    expect(captured[0].cacheFrontierIndexes).toEqual([1, 3]);
   });
 
   it("passes ephemeralTailMessages through to streamAnthropicResponse", async () => {

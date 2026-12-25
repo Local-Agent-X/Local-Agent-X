@@ -28,7 +28,10 @@ vi.mock("../../security/index.js", () => ({
     removeAllowedPath(_p: string, sessionId: string) { allowedPaths.delete(sessionId); }
   },
 }));
-vi.mock("../../security/layer/index.js", () => ({
+// The rest of the layer is the real one: the runner reads which programs a run
+// left running (tools/process-session.ts), which registers with it on import.
+vi.mock("../../security/layer/index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../security/layer/index.js")>()),
   loadFileAccessModeAtLeast: vi.fn(() => "workspace"),
 }));
 vi.mock("../../autonomy/profile-store.js", () => ({

@@ -1,15 +1,19 @@
 // ── Chat: "the provider is busy, retrying" on the turn's status line ──
 //
 // When the model provider refuses or drops a request before any answer
-// (overloaded, a 5xx, a rate limit that says when it lifts), the server waits
-// and sends it again, and says so with a `provider_retry` event: the try it is
+// (overloaded, a 5xx, a rate limit), the server waits and sends it again, and
+// says so with a `provider_retry` event: the try it is
 // about to make, of how many, and how long until then (`waitMs`). The
 // countdown ends `waitMs` after the event reached this page, on this page's
 // own clock: the server's clock and the viewer's (a phone, another machine)
 // need not agree, so the event's server-time `retryAt` is not read.
 // `durable: false` is the model call's own quick retry; `true` is the turn
-// parked until the provider is back, which Stop cancels. The provider and
-// model never change.
+// parked until the provider is back, which Stop cancels. A rate limit is
+// waited until it lifts, which can be hours: its line gives the wait in hours
+// and minutes and the time of day it ends, and counts no tries, since none
+// are counted out. The server says a parked turn's notice again each minute,
+// so a chat opened during the wait shows it. The provider and model never
+// change.
 //
 // The notice is transient: the next content, tool call, error, stop or done
 // supersedes it, and so does another turn starting. Until then the latest one
@@ -31,6 +35,27 @@
     return Math.max(0, Math.ceil(ms / 1000));
   }
 
+  // "45 s", "12 min", "3 h 29 min": a wait at the size a person reads it.
+  function waitText(ms) {
+    var s = seconds(ms);
+    if (s < 100) return s + ' s';
+    var m = Math.round(s / 60);
+    if (m < 100) return m + ' min';
+    return Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
+  }
+
+  // "Rate limit reached, trying again in 3 h 29 min (at 6:15 AM). Press Stop
+  // to cancel". The time of day is given once the wait is long enough to walk
+  // away from.
+  function rateLimitText(notice, now) {
+    var leftMs = notice.retryAt - now;
+    if (leftMs <= 0) return 'Rate limit reached, trying again now';
+    var at = leftMs >= 600000
+      ? ' (at ' + new Date(notice.retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ')'
+      : '';
+    return 'Rate limit reached, trying again in ' + waitText(leftMs) + at + '. Press Stop to cancel';
+  }
+
   // "Provider busy, retrying in 8 s (attempt 2/3)" for the in-call retry;
   // "Provider unavailable, retrying in 30 s (2/3). Press Stop to cancel" for
   // the parked turn. At zero the countdown reads "now" until the provider's
@@ -44,6 +69,7 @@
     // no countdown, the wait ends when the call ahead of it does.
     if (notice.reason === 'local_gpu_busy_build') return 'Waiting for the build\'s current model call to finish';
     if (notice.reason === 'local_gpu_busy') return 'Waiting for the local model to finish another reply';
+    if (notice.durable && notice.reason === 'rateLimit') return rateLimitText(notice, now);
     var left = seconds(notice.retryAt - now);
     var when = left > 0 ? 'retrying in ' + left + ' s' : 'retrying now';
     if (notice.durable) {

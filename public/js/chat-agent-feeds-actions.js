@@ -45,28 +45,52 @@ function notifyRedirectFailed(agentId, why) {
   else console.warn('[agent-redirect] ' + agentId + ': ' + text);
 }
 
+// Hands a Pause / Resume / Cancel to the server. True only when the frame went
+// out on an open socket: the callers change the card on true alone, so a click
+// while reconnecting never shows a state the worker is not in.
+function sendAgentControl(agentId, action, label) {
+  var sent = typeof window.sendChatWsControl === 'function' &&
+    window.sendChatWsControl({ type: 'agent-control', agentId: agentId, action: action });
+  clearControlNotSent(agentId);
+  if (!sent) noteControlNotSent(agentId, label);
+  return sent;
+}
+
+// The note is a line of the card's activity, which the row and the open detail
+// both show. A task card cuts that line at 60 characters (jobActivityLabel).
+// It is not the worker speaking, so its activity clock and its waiting on the
+// model stay as they were.
+function noteControlNotSent(agentId, label) {
+  var rec = agentFeedsData[agentId];
+  if (!rec) return;
+  var midLine = rec.output && !/\n$/.test(rec.output);
+  rec.controlNote = (midLine ? '\n' : '') + label + ' not sent: connection down. Try again when it is back.\n';
+  updateAgentFeed(agentId, { output: rec.controlNote, lastActivityMs: rec.lastActivityMs, awaitingModel: rec.awaitingModel });
+}
+
+function clearControlNotSent(agentId) {
+  var rec = agentFeedsData[agentId];
+  if (!rec || !rec.controlNote) return;
+  rec.output = (rec.output || '').replace(rec.controlNote, '');
+  delete rec.controlNote;
+}
+
 function onAgentPause(agentId) {
   // Backend route by id prefix: op_* → worker pool; agent-* → legacy Handler.
   // UI flips to "paused" either way so the button toggles to Resume.
-  if (typeof window.sendChatWsControl === 'function') {
-    window.sendChatWsControl({ type: 'agent-control', agentId: agentId, action: 'pause' });
-  }
+  if (!sendAgentControl(agentId, 'pause', 'Pause')) return;
   // Status MUST be exactly 'paused' so renderAgentCard's isPaused check
   // swaps the button to Resume.
   updateAgentFeed(agentId, { status: 'paused' });
 }
 
 function onAgentResume(agentId) {
-  if (typeof window.sendChatWsControl === 'function') {
-    window.sendChatWsControl({ type: 'agent-control', agentId: agentId, action: 'resume' });
-  }
+  if (!sendAgentControl(agentId, 'resume', 'Resume')) return;
   updateAgentFeed(agentId, { status: 'working' });
 }
 
 function onAgentCancel(agentId) {
-  if (typeof window.sendChatWsControl === 'function') {
-    window.sendChatWsControl({ type: 'agent-control', agentId: agentId, action: 'cancel' });
-  }
+  if (!sendAgentControl(agentId, 'cancel', 'Cancel')) return;
   // Mark as cancelled and remove. Backend (chat-ws.ts) routes by id prefix:
   // op_* → killOp (real worker subprocess kill); agent-* → legacy Handler.
   updateAgentFeed(agentId, { status: 'cancelled' });

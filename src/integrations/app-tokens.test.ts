@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
 
 type SentOptions = { body?: string; headers?: Record<string, string>; approvedSecretValues?: readonly string[] };
 const calls: Array<{ url: string; body?: string; headers?: Record<string, string> }> = [];
@@ -295,5 +296,85 @@ describe("before and after a sign-in", () => {
     expect(calls[0].url).toBe("https://api.x.com/2/oauth2/token");
     expect(Object.fromEntries(new URLSearchParams(calls[0].body))).toEqual({ grant_type: "refresh_token", refresh_token: "xr1", client_id: "x-app" });
     expect(vault.get("TWITTER_ACCESS_TOKEN")).toBe("x-user");
+  });
+});
+
+// A kept token is only as good as the credentials it was traded for: one
+// changed in Secrets is tried at once, not when the old token runs out. Every
+// built-in that keeps a token is walked, so a new one is covered as it lands.
+describe("a kept token follows the credentials it was made from", () => {
+  /** Each kept token, signed in and not, with the vault entries its exchange sends. */
+  const exchanges = BUILTIN_INTEGRATIONS.flatMap((d) => {
+    const auth = d.auth;
+    if (auth?.type === "client_credentials") return [{ label: d.id, id: d.id, token: auth.accessToken, sends: [auth.clientId, auth.clientSecret] }];
+    if (auth?.type !== "oauth") return [];
+    const app = auth.lasting ? [] : [auth.clientId, ...(auth.clientSecret ? [auth.clientSecret] : [])];
+    const before = auth.withoutSignIn;
+    return [
+      // A Page token is kept as it is: nothing is exchanged to renew it.
+      ...(auth.lasting === "facebook-page" ? [] : [{ label: `${d.id}, signed in`, id: d.id, token: auth.accessToken, sends: [auth.refreshToken, ...app] }]),
+      ...(before?.type === "client_credentials" ? [{ label: `${d.id}, not signed in`, id: d.id, token: auth.accessToken, sends: [auth.clientId, before.clientSecret] }] : []),
+    ];
+  });
+
+  const holding = (names: string[]) => new Map(names.map((n) => [n, `${n}-1`]));
+
+  beforeEach(() => {
+    sites.clear();
+    sites.set("shopify", "yourstore");
+  });
+
+  it("covers the built-ins that trade for a token", () => {
+    expect(exchanges.map((e) => e.label)).toEqual(expect.arrayContaining([
+      "shopify", "spotify, signed in", "spotify, not signed in", "ebay, signed in", "ebay, not signed in", "instagram, signed in", "twitter, signed in",
+    ]));
+  });
+
+  for (const { label, token, sends } of exchanges) {
+    it(`${label}: unchanged credentials exchange once`, async () => {
+      vault = holding(sends);
+      expect(await tokens.freshenAppTokens([token], port())).toEqual([]);
+      expect(await tokens.freshenAppTokens([token], port())).toEqual([]);
+      expect(calls).toHaveLength(1);
+    });
+
+    for (const changed of sends) {
+      it(`${label}: a changed ${changed} exchanges again, and a refusal is said at once`, async () => {
+        vault = holding(sends);
+        await tokens.freshenAppTokens([token], port());
+        vault.set(changed, "wrong");
+        answer = { status: 400, body: JSON.stringify({ error: "invalid_grant" }) };
+        expect(await tokens.freshenAppTokens([token], port())).toHaveLength(1);
+        expect(calls).toHaveLength(2);
+        // Still refused on the next call: the old token never counts as fresh for it.
+        expect(await tokens.freshenAppTokens([token], port())).toHaveLength(1);
+        expect(calls).toHaveLength(3);
+      });
+    }
+  }
+
+  it("does not exchange again because a renewal replaced the refresh token itself", async () => {
+    vault = holding(["GOOGLE_REFRESH_TOKEN", "GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"]);
+    answer = { status: 200, body: JSON.stringify({ access_token: "a", refresh_token: "r2", expires_in: 3600 }) };
+    await tokens.freshenAppTokens(["GOOGLE_ACCESS_TOKEN"], port());
+    await tokens.freshenAppTokens(["GOOGLE_ACCESS_TOKEN"], port());
+    expect(vault.get("GOOGLE_REFRESH_TOKEN")).toBe("r2");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("counts a token a sign-in just kept as fresh, until its refresh token is gone", async () => {
+    vault = holding(["GOOGLE_REFRESH_TOKEN", "GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"]);
+    tokens.keepAppToken("GOOGLE_ACCESS_TOKEN", "from-sign-in", 3_600_000, "Google", port());
+    expect(await tokens.freshenAppTokens(["GOOGLE_ACCESS_TOKEN"], port())).toEqual([]);
+    expect(calls).toHaveLength(0);
+    vault.delete("GOOGLE_REFRESH_TOKEN");
+    expect(await tokens.freshenAppTokens(["GOOGLE_ACCESS_TOKEN"], port())).toEqual(["Not signed in to Google: sign in again in Settings."]);
+  });
+
+  it("tries a secret changed while an exchange was running, instead of sharing that one", async () => {
+    const first = tokens.freshenAppTokens(["SPOTIFY_ACCESS_TOKEN"], port());
+    vault.set("SPOTIFY_CLIENT_SECRET", "cs2");
+    await Promise.all([first, tokens.freshenAppTokens(["SPOTIFY_ACCESS_TOKEN"], port()), tokens.freshenAppTokens(["SPOTIFY_ACCESS_TOKEN"], port())]);
+    expect(calls.map((c) => c.headers?.Authorization)).toEqual(["cid:cs", "cid:cs2"].map((pair) => `Basic ${Buffer.from(pair).toString("base64")}`));
   });
 });

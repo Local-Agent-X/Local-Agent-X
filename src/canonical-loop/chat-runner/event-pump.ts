@@ -11,8 +11,9 @@ import { subscribeOpStream, subscribeOpEvents } from "../control-api.js";
 import { isTerminalState, type TerminalState } from "../terminal-states.js";
 import { contextStatusForTokens } from "../../context-manager/status.js";
 import { resolveContextWindow } from "../../context-manager/model-windows.js";
-import type { AnthropicTransport } from "../../context-manager/effective-window.js";
+import type { AnthropicBillingLane } from "../../context-manager/effective-window.js";
 import { providerSearchEvents } from "./provider-search-events.js";
+import { checkpointStopNotice, deadlineStopNotice, maxTurnsStopNotice, type StopNotice } from "./stop-notices.js";
 
 export interface PumpedEvents {
   events: ServerEvent[];
@@ -27,55 +28,6 @@ export interface EventPump {
    *  drained queue + current terminal state. */
   pull(): Promise<PumpedEvents>;
   dispose(): void;
-}
-
-/** User-facing wording for a checkpoint that STOPPED. `stopReason` comes from
- *  canonical-loop/checkpoint-stop.ts; the turn-count phrasing is the fallback
- *  for an op that stopped without one (e.g. a relayed pre-upgrade event). */
-function checkpointStopPhrase(
-  stopReason: string | null,
-  stopDetail: string | null,
-  maxTurns: number | null,
-): { line: string; short: string } {
-  switch (stopReason) {
-    case "dry-checkpoints":
-      return {
-        line: "I stopped here: the last stretch of work turned up nothing new, so continuing would just repeat it.",
-        short: "Stopped — no new information in the last stretch.",
-      };
-    case "spend-ceiling":
-      return {
-        line: `I stopped here to stay inside your spend budget${stopDetail ? ` (${stopDetail})` : ""}. You can raise it in Settings.`,
-        short: "Stopped — spend budget reached.",
-      };
-    case "token-ceiling":
-      return {
-        line: `I stopped here: this task used up the token budget allowed for it${stopDetail ? ` (${stopDetail})` : ""}. The work so far is saved.`,
-        short: "Stopped — this task's token budget is spent.",
-      };
-    default:
-      return maxTurns
-        ? {
-          line: `I reached the ${maxTurns}-iteration checkpoint.`,
-          short: `Checkpoint reached after ${maxTurns} iterations.`,
-        }
-        : { line: "I reached the iteration checkpoint.", short: "Iteration checkpoint reached." };
-  }
-}
-
-/** "2 hours", "45 minutes", "1 hour 30 minutes", "12 seconds" — for the
- *  wall-clock notice. */
-function humanDuration(ms: number): string {
-  if (ms < 60_000) {
-    const s = Math.max(1, Math.round(ms / 1000));
-    return `${s} second${s === 1 ? "" : "s"}`;
-  }
-  const totalMin = Math.round(ms / 60_000);
-  const h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
-  const hours = h > 0 ? `${h} hour${h === 1 ? "" : "s"}` : "";
-  const mins = m > 0 ? `${m} minute${m === 1 ? "" : "s"}` : "";
-  return [hours, mins].filter(Boolean).join(" ");
 }
 
 /** A `providerRetry` stream marker as the chat's `provider_retry` event, or
@@ -137,6 +89,15 @@ export function createEventPump(opId: string): EventPump {
       waiter = null;
       w();
     }
+  };
+
+  const announceStop = (notice: StopNotice): void => {
+    if (!emittedIterationCheckpoint) {
+      eventQueue.push({ type: "stream", delta: notice.delta });
+      emittedIterationCheckpoint = true;
+    }
+    eventQueue.push(notice.stopped);
+    wake();
   };
 
   const offStream = subscribeOpStream(opId, (chunk) => {
@@ -228,24 +189,7 @@ export function createEventPump(opId: string): EventPump {
       const code = (b.code as string | undefined) ?? "error";
       const message = (b.message as string | undefined) ?? "(no message)";
       if (code === "max_turns_exceeded") {
-        const maxTurns = message.match(/maxTurns=(\d+)/)?.[1];
-        const checkpoint =
-          maxTurns
-            ? `\n\nI reached the ${maxTurns}-iteration checkpoint, so I stopped here instead of running forever. Say "continue" and I'll pick up from the work already done.`
-            : `\n\nI reached the iteration checkpoint, so I stopped here instead of running forever. Say "continue" and I'll pick up from the work already done.`;
-        if (!emittedIterationCheckpoint) {
-          eventQueue.push({ type: "stream", delta: checkpoint });
-          emittedIterationCheckpoint = true;
-        }
-        eventQueue.push({
-          type: "stopped",
-          reason: maxTurns
-            ? `Paused at ${maxTurns} iterations. Say "continue" to keep going.`
-            : `Paused at the iteration checkpoint. Say "continue" to keep going.`,
-          debug: `${code}: ${message.slice(0, 240)}`,
-          firedBy: "iteration-budget",
-        });
-        wake();
+        announceStop(maxTurnsStopNotice(message));
         return;
       }
       if (code === "aborted") {
@@ -253,29 +197,9 @@ export function createEventPump(opId: string): EventPump {
         return;
       }
       if (code === "deadline_exceeded") {
-        // The interactive wall-clock backstop. With no turn wall this is what
-        // a user who walked away comes back to, so it must read like the
-        // checkpoint notice — how long it ran, that the work is saved, how to
-        // continue — not a raw maxWallTimeMs string. The op still ends
-        // `failed` (learnedOutcome aborted); only the wording changes here.
         // The adapter's own "aborted" acknowledgement was already dropped
         // above (ABORT_CAUSE_CODES) — the deadline caused it.
-        const elapsedMs = typeof b.elapsedMs === "number" ? b.elapsedMs : null;
-        const ranFor = elapsedMs !== null ? ` after ${humanDuration(elapsedMs)}` : "";
-        if (!emittedIterationCheckpoint) {
-          eventQueue.push({
-            type: "stream",
-            delta: `\n\nI stopped here${ranFor} — that's the time limit for a single request. The work so far is saved; say "continue" and I'll pick it up from there. You can change or turn off this limit in Settings → AI & Models → Time limit per request.`,
-          });
-          emittedIterationCheckpoint = true;
-        }
-        eventQueue.push({
-          type: "stopped",
-          reason: `Stopped${ranFor} — time limit for one request reached. Say "continue" to keep going.`,
-          debug: `${code}: ${message.slice(0, 240)}`,
-          firedBy: "wall-clock",
-        });
-        wake();
+        announceStop(deadlineStopNotice(b, message));
         return;
       }
       eventQueue.push({ type: "error", message: `${code}: ${message.slice(0, 240)}` });
@@ -286,8 +210,6 @@ export function createEventPump(opId: string): EventPump {
       const b = (event.body ?? {}) as Record<string, unknown>;
       const maxTurns = typeof b.maxTurns === "number" ? b.maxTurns : null;
       const completedTurns = typeof b.completedTurns === "number" ? b.completedTurns : null;
-      const stopReason = typeof b.stopReason === "string" ? b.stopReason : null;
-      const stopDetail = typeof b.stopDetail === "string" ? b.stopDetail : null;
       if (b.continuing === true) {
         // A continuing checkpoint is a CADENCE marker, not a stop. This branch
         // used to `return` and emit nothing at all — which, now that the
@@ -304,23 +226,7 @@ export function createEventPump(opId: string): EventPump {
         wake();
         return;
       }
-      // Stopped. Name the real reason when the worker supplied one; the bare
-      // count is only meaningful when nothing better is known.
-      const because = checkpointStopPhrase(stopReason, stopDetail, maxTurns);
-      if (!emittedIterationCheckpoint) {
-        eventQueue.push({
-          type: "stream",
-          delta: `\n\n${because.line} The work so far is saved; say "continue" and I'll pick it up from there.`,
-        });
-        emittedIterationCheckpoint = true;
-      }
-      eventQueue.push({
-        type: "stopped",
-        reason: `${because.short} Say "continue" to keep going.`,
-        ...(stopDetail ? { debug: stopDetail.slice(0, 240) } : {}),
-        firedBy: "iteration-budget",
-      });
-      wake();
+      announceStop(checkpointStopNotice(b, maxTurns));
       return;
     }
     if (event.type === "turn_committed") {
@@ -329,7 +235,7 @@ export function createEventPump(opId: string): EventPump {
       // tool rounds ran up to 90% of its window and compacted twice.
       // `transport` is the op's billing lane, stamped by the commit
       // (checkpoint.ts); a pre-stamp event sizes on the subscription lane.
-      const ctx = (event.body as { context?: { promptTokens: number; model: string; transport?: AnthropicTransport; compacted: boolean } }).context;
+      const ctx = (event.body as { context?: { promptTokens: number; model: string; transport?: AnthropicBillingLane; compacted: boolean } }).context;
       if (!ctx) return;
       // A window nobody has measured yet is the unloaded-model placeholder
       // (8,192): a first cold round sized against it read "395% critical"

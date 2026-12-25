@@ -4,7 +4,7 @@
  * for, whether that reply may latch the model off tools, and whether text that
  * looks like a tool call may be rescued into one.
  */
-import { getToolsVerified } from "../../../providers/types.js";
+import { getToolsVerified } from "../../../providers/model-capabilities-store.js";
 import { isLocalModelEndpoint } from "../../../local-runtimes/model-endpoint.js";
 import { isCutOffStop } from "../../turn-loop/cut-off-turn.js";
 import type { StreamOnceResult } from "./types.js";

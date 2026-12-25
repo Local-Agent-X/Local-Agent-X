@@ -1,6 +1,6 @@
 import { createLogger } from "../logger.js";
 
-export const logger = createLogger("telegram-bridge");
+export const telegramLogger = createLogger("telegram-bridge");
 
 // Per-turn flag: when the user sent a voice note in, we reply via voice
 // regardless of the toggle state for that single response. Keyed by chatId.

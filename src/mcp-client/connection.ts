@@ -16,7 +16,7 @@ import { MCPInitializeRefused, McpNeedsSignIn } from "./remote-transport-base.js
 import { McpBearerAuth } from "./oauth-bearer.js";
 import { MCPSseTransport } from "./sse-transport.js";
 import { pairedPeerPin, remoteMcpSourceFingerprint } from "./remote-config.js";
-import { forgetMcpServerTools, recordMcpServerIdentity, recordMcpServerTools } from "./tool-facts.js";
+import { claimMcpServerFacts, forgetMcpServerTools, holdsMcpServerFacts, recordMcpServerIdentity, recordMcpServerTools } from "./tool-facts.js";
 import { type MCPOfferedTool, type MCPScreenedListing, screenRemoteTools } from "./remote-tools.js";
 import { McpServerDrivenLog, mcpServerTextForLog } from "./server-text.js";
 import { acceptMcpToolList, describeMcpToolReview, judgeMcpToolList, mcpToolListFingerprint, type MCPToolReview } from "./tool-pin.js";
@@ -116,6 +116,8 @@ export class MCPConnection {
   private wire: MCPRemoteWire | null = null;
   private session: MCPRpcSession | null = null;
   private initializationComplete = false;
+  /** This connection's claim on what is recorded of the server's tools (tool-facts.ts); null for a probe, which records and forgets nothing. */
+  private factsClaim: symbol | null = null;
   /** What the agent may see: for a remote server, only the offered tools its tool pin holds unchanged. */
   private tools: MCPTool[] = [];
   /** The server's own last listing, whole (masked by its transport). */
@@ -181,8 +183,12 @@ export class MCPConnection {
    * initialize first, and only when that is answered 400, 404 or 405 the
    * older HTTP+SSE transport at the same address. A 401, any other error, a
    * timeout or an address that cannot be reached never falls back.
+   *
+   * With `probe`, only to see whether the server answers: what is recorded of
+   * the server's tools stays the live connection's.
    */
-  async connect(): Promise<void> {
+  async connect(opts: { probe?: boolean } = {}): Promise<void> {
+    if (!opts.probe) this.factsClaim = claimMcpServerFacts(this.serverName);
     if (!isRemoteMcpServer(this.config)) {
       await this.attach(new MCPStdioTransport(this.authorizeLaunch(this.config, this.trustConfig as MCPStdioServerConfig)), null);
       return;
@@ -218,7 +224,7 @@ export class MCPConnection {
       await transport.start();
       const listed = await session.initialize();
       // A paired machine connected only by showing its pinned certificate to a transport sending its token: another Agent X whatever it answers.
-      recordMcpServerIdentity(this.serverName, session.answeredAsAgentX, this.pairedPin !== null);
+      if (this.holdsFacts) recordMcpServerIdentity(this.serverName, session.answeredAsAgentX, this.pairedPin !== null);
       this.applyListing(listed);
       this.initializationComplete = true;
       logger.info(`[mcp:${this.serverName}] Connected — ${this.tools.length} tools: ${this.tools.map(t => t.name).join(", ")}`);
@@ -256,8 +262,11 @@ export class MCPConnection {
       this.tools = listed;
       this.visibleFingerprint = mcpToolListFingerprint(listed);
     }
-    recordMcpServerTools(this.serverName, this.tools);
+    if (this.holdsFacts) recordMcpServerTools(this.serverName, this.tools);
   }
+
+  /** The recorded facts are this connection's: it is no probe, and no newer connection to the server has started. */
+  private get holdsFacts(): boolean { return holdsMcpServerFacts(this.serverName, this.factsClaim); }
 
   /** One of this server's tools as the model is handed it: a remote server's screened, a local server's as listed. */
   offeredTool(tool: MCPTool): { description: string; parameters: Record<string, unknown> } {
@@ -405,7 +414,7 @@ export class MCPConnection {
     this.session?.close(new Error("Disconnecting"));
     this.transport?.close();
     this.initializationComplete = false;
-    forgetMcpServerTools(this.serverName);
+    if (this.holdsFacts) forgetMcpServerTools(this.serverName);
   }
 
   get connected(): boolean {

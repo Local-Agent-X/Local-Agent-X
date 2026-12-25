@@ -12,5 +12,5 @@ export type { PublishReviewRequest, PublishReviewRun } from "../publish-review-s
 export { summarizeChangeSet } from "../publish-review-brief.js";
 export { REVIEW_PUBLISH_OP_TYPE } from "../publish-review-verdict.js";
 export type {
-  ParsedReview, PublishReview, PublishReviewStatus, ReviewFinding, ReviewSeverity, ReviewVerdict,
+  ParsedReview, PublishReview, PublishReviewStatus, ReviewFinding, ReviewSeverity, PublishReviewVerdict,
 } from "../publish-review-verdict.js";

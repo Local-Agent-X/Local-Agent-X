@@ -24,7 +24,7 @@ import { zoomTool } from "./computer-zoom.js";
 import { MAX_HOLD_MS } from "../browser/key-press.js";
 import { SEQUENCE_STEPS_SCHEMA, sequenceTool } from "./key-sequence.js";
 import {
-  clickMouse, dragMouse, getMousePosition, getScreenGeometry, moveMouse, pressKeys, scroll, typeText,
+  clickMouse, dragMouse, getMousePosition, getScreenGeometry, moveMouse, pressKeys, scroll, typeOnDesktop,
   InputAbortError, InputPermissionError, InputUnsupportedError, USER_SPOKE,
   type MouseButton,
 } from "./input-driver.js";
@@ -177,7 +177,7 @@ const typeTool: ToolDefinition = {
   async execute(args, signal) {
     try {
       const text = String(args.text ?? "");
-      await withControlGlow(() => typeText(text, signal));
+      await withControlGlow(() => typeOnDesktop(text, signal));
       return { content: `Typed ${text.length} character${text.length === 1 ? "" : "s"}.` };
     } catch (e) { return fail(e, signal); }
   },

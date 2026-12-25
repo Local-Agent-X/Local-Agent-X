@@ -22,7 +22,7 @@ import {
   blocked,
   declined,
   timeout,
-  running,
+  asyncSessionStarted as running,
   ok,
   err,
   renderToolResultForModel,

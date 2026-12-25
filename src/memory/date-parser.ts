@@ -3,19 +3,28 @@
  *
  * Returns HARD-confidence ranges for unambiguous expressions ("yesterday",
  * "last week", "March 15 2026") and SOFT ranges for fuzzy ones ("recently").
- * Callers use HARD to FILTER results; SOFT to BOOST.
+ * Callers use HARD to FILTER results; SOFT to BOOST. Days and months the query
+ * spells out are listed in `named` as well, for callers to BOOST.
  *
  * Pure function: takes string, returns DateRange | null. No timezone/locale
  * dependency beyond `now` — dates are interpreted in the local timezone.
  */
 
-export type DateConfidence = "hard" | "soft";
+/** "named": the query spells out a month and nothing else, so start and end
+ *  span all time and only `named` tells hits apart. */
+export type DateConfidence = "hard" | "soft" | "named";
 
-export interface DateRange {
+interface Period {
   start: Date;         // inclusive
   end: Date;           // exclusive (next-day-start convention)
   confidence: DateConfidence;
-  matched: string;     // the substring that triggered the match, for debugging
+  matched: string;     // what triggered the match, for debugging
+}
+
+export interface DateRange extends Period {
+  /** Every day and month spelled out in the query, as the part of a stored date
+   *  that matches it: "2026-03-15", "2026-03", or "-03-" for March of any year. */
+  named: string[];
 }
 
 const MONTHS: Record<string, number> = {
@@ -67,7 +76,7 @@ function startOfYear(d: Date): Date {
 
 /** "3 days ago", "a week ago", "two months ago": the day, week, month or year
  *  that many units back. Null when the query says nothing of the kind. */
-function agoRange(q: string, today: Date): DateRange | null {
+function agoRange(q: string, today: Date): Period | null {
   const ago = q.match(/\b(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten)\s+(day|week|month|year)s?\s+ago\b/);
   if (!ago) return null;
   const words: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
@@ -90,14 +99,37 @@ function agoRange(q: string, today: Date): DateRange | null {
   return { start, end, confidence: "hard", matched: ago[0] };
 }
 
+/** The days and months `q` spells out, in the form DateRange.named holds. Month
+ *  names count as whole words. "may" is usually the verb, so it needs a year or
+ *  "in" before it, as in findPeriod. Four digits after a month are its year even
+ *  when more follow: "march 10000 steps" is not about March of every year. */
+function namedDates(q: string): string[] {
+  const named: string[] = q.match(/\d{4}-\d{2}-\d{2}/g) ?? [];
+  for (const [name, idx] of Object.entries(MONTHS)) {
+    if (name.length < 4 && name !== "may") continue;
+    const month = String(idx + 1).padStart(2, "0");
+    const year = q.match(new RegExp(`\\b${name}\\s+(\\d{4})`))?.[1];
+    if (year) named.push(`${year}-${month}`);
+    else if (new RegExp(name === "may" ? "\\bin\\s+may\\b" : `\\b${name}\\b`).test(q)) named.push(`-${month}-`);
+  }
+  return named;
+}
+
 /**
  * Parse a query string for temporal references.
- * Returns the FIRST matched range, or null.
+ * Returns the FIRST matched range with every date the query names, or null.
  */
 export function parseDateRange(query: string, now: Date = new Date()): DateRange | null {
   const q = query.toLowerCase();
-  const today = startOfDay(now);
+  const named = namedDates(q);
+  const period = findPeriod(q, startOfDay(now));
+  if (period) return { ...period, named };
+  if (named.length === 0) return null;
+  return { start: new Date(0), end: new Date(8.64e15), confidence: "named", matched: named.join(", "), named };
+}
 
+/** The first rule that matches gives the period. */
+function findPeriod(q: string, today: Date): Period | null {
   // ── HARD: ISO date (2026-03-15) ──
   const isoDay = q.match(/(\d{4})-(\d{2})-(\d{2})/);
   if (isoDay) {

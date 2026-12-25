@@ -7,7 +7,7 @@
 import type { ServerEvent, ToolResult } from "../types.js";
 import { circuitArgsSig, recordCircuitFailure, recordCircuitSuccess } from "../circuit-breaker.js";
 import { recordToolCall as recordToolStat } from "../tool-tracker.js";
-import { recordToolCall as recordRateLimit } from "./rate-limiter.js";
+import { recordToolRateLimitUse } from "./rate-limiter.js";
 import { setPreExecuteTaintFloor, applyResultTaintPolicy, maskDeliveredSecrets } from "./sensitive-read-taint.js";
 import type { Phase, ToolCallContext } from "./context.js";
 import { commandAnswer, commandGrantId } from "../autonomy/agent-in-command.js";
@@ -257,7 +257,7 @@ export const runSandboxedPhase: Phase = async (ctx) => {
   enrollCreatedFiles(sessionId, pendingCreates, result);
   await recordWrittenClaims(ctx, result);
   try { recordToolStat(tc.name, sessionId || "default", succeeded, durationMs, result.isError ? result.content?.slice(0, 200) : undefined); } catch { /* tracker should never break the call */ }
-  try { recordRateLimit(tc.name, sessionId); } catch { /* same */ }
+  try { recordToolRateLimitUse(tc.name, sessionId); } catch { /* same */ }
   if (succeeded) {
     recordCircuitSuccess(sessionId, tc.name, circuitArgsSig(tc.arguments));
   } else {

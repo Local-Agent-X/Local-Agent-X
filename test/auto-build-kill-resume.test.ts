@@ -24,12 +24,13 @@
  * since its worktrees point back at the original. What a restart does with a
  * worktree a kill cut off is src/auto-build/loop/interrupted-chunk.test.ts.
  */
-import { describe, it, expect, vi, beforeAll } from "vitest";
+import { afterAll, describe, it, expect, vi, beforeAll } from "vitest";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { casesAtOnce } from "./helpers/cases-at-once.js";
+import { removeTestRoot } from "./setup/leftover-temp-roots.js";
 
 vi.hoisted(() => {
   // The loop's own environment probe has its suite; the cage's account cannot read a temp repo.
@@ -106,8 +107,16 @@ const PARALLEL: Shape = { plan: WIDE_PLAN, maxConcurrentChunks: 2 };
 // No shell: `--format=%(refname:short)` is a syntax error under /bin/sh.
 const sh = (dir: string, cmd: string) => execFileSync("git", cmd.split(" "), { cwd: dir, stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
 
+/** Every project and snapshot of this file is made in here, and goes with it:
+ *  a run makes hundreds, and left behind they were 27,000 in one temp folder
+ *  (2026-12-23). A project whose check is done goes at once (discard), so the
+ *  end has little left to delete. */
+const ROOT = mkdtempSync(join(tmpdir(), "lax-kill-resume-"));
+const discard = (dir: string) => removeTestRoot(dir);
+afterAll(() => discard(ROOT));
+
 function newProject(shape: Shape = SERIAL): string {
-  const dir = mkdtempSync(join(tmpdir(), "lax-kill-resume-"));
+  const dir = mkdtempSync(join(ROOT, "project-"));
   sh(dir, "init -q -b main");
   sh(dir, "config user.email test@example.com");
   sh(dir, "config user.name Test");
@@ -209,7 +218,7 @@ describe("a build killed or paused at any step resumes to the same end", () => {
 
   beforeAll(async () => {
     const dir = newProject();
-    const snapRoot = mkdtempSync(join(tmpdir(), "lax-kill-snapshots-"));
+    const snapRoot = mkdtempSync(join(ROOT, "snapshots-"));
     recorded = await drive(dir, { startingChunk: 1 }, {
       at: (k, s) => {
         const copy = join(snapRoot, String(k));
@@ -245,6 +254,7 @@ describe("a build killed or paused at any step resumes to the same end", () => {
       await resumeAndCheck(dir, paused.state, paused.events, `paused at event ${k} (${e.type}, chunk ${e.chunkNumber}: ${e.message.slice(0, 60)})`);
       // A stop is not a failure: nothing goes on the halt history.
       expect(readBuildState(dir).haltHistory, `event ${k}`).toEqual([]);
+      await discard(dir);
     });
   }, 900_000);
 
@@ -306,6 +316,7 @@ describe("a parallel build paused at any step resumes to the same end", () => {
       await resumeAndCheck(dir, paused.state, paused.events, `paused at event ${k} (${e.type}, chunk ${e.chunkNumber}: ${e.message.slice(0, 60)})`, PARALLEL);
       // A stop is not a failure: nothing goes on the halt history.
       expect(readBuildState(dir).haltHistory, `event ${k}`).toEqual([]);
+      await discard(dir);
     });
   }, 900_000);
 });

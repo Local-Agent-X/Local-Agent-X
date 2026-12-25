@@ -17,6 +17,7 @@ const root = join(process.cwd(), "public");
 // Fixed elements allowed at the very top, each with why it is right there.
 const TOP_ALLOWED: Array<{ file: string; marker: string; reason: string }> = [
   { file: "css/app.css", marker: "#desktop-titlebar{display:flex", reason: "it is the window chrome" },
+  { file: "js/brand-mark.js", marker: "position:fixed !important;top:0 !important;left:0 !important", reason: "the app's icon and name, the titlebar's left end" },
   { file: "css/app.css", marker: "#sidebar-controls{position:fixed", reason: "rides inside the titlebar on Windows, z-index above it" },
   { file: "css/app.css", marker: "#sidebar-agents-controls{position:fixed", reason: "rides inside the titlebar on Windows, z-index above it" },
   { file: "css/app.css", marker: "body::after{content:''", reason: "decorative scanlines, pointer-events:none" },

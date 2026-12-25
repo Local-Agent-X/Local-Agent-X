@@ -244,6 +244,12 @@ export function isLeaseExpired(op: Op | null | undefined): boolean {
   return !Number.isFinite(ms) || ms <= leaseNow();
 }
 
+/** Whether a lease expiring at `expiresAt` is live and was last renewed at `since` (ms) or later. */
+export function leaseRenewedSince(expiresAt: string | null, since: number): boolean {
+  const ms = Date.parse(expiresAt ?? "");
+  return ms > leaseNow() && ms - CONFIG.leaseDurationMs >= since;
+}
+
 function persistedGeneration(op: Op | null | undefined): number {
   const value = op?.canonical?.leaseGeneration;
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;

@@ -150,6 +150,17 @@ describe("egress pipe client — happy path", () => {
 		expect(fp.asks.map((a) => a.url)).toEqual(["https://example.com/", "https://blocked.example/"]);
 	});
 
+	it("logs that the pipe was announced, never its name: the nonce in it is what keeps others off", async () => {
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		try {
+			const fp = await startFakeWorkerPipe();
+			await connectTo(fp);
+			expect(log.mock.calls).toEqual([["[server-bridge-egress] egress pipe endpoint announced"]]);
+		} finally {
+			log.mockRestore();
+		}
+	});
+
 	it("a reply for an unknown id is ignored; the real reply still settles the ask", async () => {
 		const fp = await startFakeWorkerPipe();
 		fp.respond = (ask, socket) => {

@@ -41,7 +41,6 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const template of store.list()) if (template.personal) personal.deletePersonalAgent(template.id);
-  notes._resetAgentNotesLocksForTest();
 });
 
 describe("an agent's notes over HTTP", () => {

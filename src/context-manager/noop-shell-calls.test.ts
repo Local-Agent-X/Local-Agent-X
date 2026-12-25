@@ -45,6 +45,16 @@ describe("print-only shell calls in finished turns", () => {
     expect(dropNoopShellCalls(history)).toBe(history);
   });
 
+  it("a history no user row opens is all finished turns: they go from the whole of it", () => {
+    const rows: Row[] = [
+      said("Calling it now.", call("b", "bash", { command: "echo calling" })), result("b", "[ok] calling"),
+      said("Done."),
+    ];
+    const nudge = markHarnessRow(user("Keep going."), "nudge" as never);
+    expect(dropNoopShellCalls(rows)).toEqual([said("Done.")]);
+    expect(dropNoopShellCalls([nudge, ...rows, nudge])).toEqual([nudge, said("Done."), nudge]);
+  });
+
   it("commands that do something are never touched, and an unchanged view is the same array", () => {
     const history: Row[] = [
       user("go"),

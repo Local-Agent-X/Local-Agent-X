@@ -14,11 +14,12 @@
 //     tokens.txt                   (phoneme vocabulary)
 //     espeak-ng-data/              (G2P rule data)
 
-import { createWriteStream, existsSync, mkdirSync, statSync, unlinkSync, rmSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, unlinkSync, rmSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { getLaxDir } from "../lax-data-dir.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
+import { SharedDownloads, downloadModelFile, remoteFileSize } from "./model-download.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("voice.tts-model-fetch");
@@ -70,31 +71,23 @@ export interface TTSFetchProgress {
   overallPct: number;
 }
 
-// Singleton in-flight promise. Concurrent voice sessions (or restarts that
+// One download at a time. Concurrent voice sessions (or restarts that
 // fire two near-simultaneous starts) used to race here — both would try to
 // download to the same file, one's truncation handler would unlink the
 // other's in-progress download, and extraction would fail with "no such
-// file or directory". Sharing the promise serializes them.
-let inFlight: Promise<TTSModelPaths> | null = null;
+// file or directory". Sharing the download serializes them.
+const inFlight = new SharedDownloads<TTSModelPaths, TTSFetchProgress>();
 
 export function ensureTTSModelDownloaded(
   onProgress?: (p: TTSFetchProgress) => void,
   signal?: AbortSignal,
 ): Promise<TTSModelPaths> {
-  if (inFlight) return inFlight;
-  inFlight = (async () => {
-    try {
-      return await doDownload(onProgress, signal);
-    } finally {
-      inFlight = null;
-    }
-  })();
-  return inFlight;
+  return inFlight.join(BUNDLE_NAME, doDownload, onProgress, signal);
 }
 
 async function doDownload(
-  onProgress?: (p: TTSFetchProgress) => void,
-  signal?: AbortSignal,
+  onProgress: (p: TTSFetchProgress) => void,
+  signal: AbortSignal,
 ): Promise<TTSModelPaths> {
   if (ttsModelExists()) return getTTSModelPaths();
   if (isLocalOnlyMode()) throw new Error(LOCAL_ONLY_BLOCK_MESSAGE);
@@ -110,25 +103,30 @@ async function doDownload(
   try { unlinkSync(bundlePath); } catch {}
 
   // Probe sizes for combined progress + integrity check
-  let bundleTotal = 75_000_000;
-  let vocoderTotal = 55_000_000;
-  try {
-    const r1 = await fetch(BUNDLE_URL, { method: "HEAD", redirect: "follow", signal });
-    const v1 = parseInt(r1.headers.get("content-length") || "0", 10);
-    if (v1 > 0) bundleTotal = v1;
-  } catch {}
-  try {
-    const r2 = await fetch(VOCODER_URL, { method: "HEAD", redirect: "follow", signal });
-    const v2 = parseInt(r2.headers.get("content-length") || "0", 10);
-    if (v2 > 0) vocoderTotal = v2;
-  } catch {}
+  const bundleTotal = await remoteFileSize(BUNDLE_URL, signal) || 75_000_000;
+  const vocoderTotal = await remoteFileSize(VOCODER_URL, signal) || 55_000_000;
   const overallTotal = bundleTotal + vocoderTotal;
+  const progressOf = (file: string, fileIndex: number, overallSoFar: number) =>
+    (written: number, fileBytes: number) => onProgress({
+      file,
+      fileIndex,
+      fileCount: 2,
+      bytesDownloaded: written,
+      bytesTotal: fileBytes || written,
+      overallPct: Math.min(100, ((overallSoFar + written) / overallTotal) * 100),
+    });
 
   // 1. Bundle (tar.bz2) — retry up to 3x on silent truncation
   let lastErr: Error | null = null;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      await downloadOne(BUNDLE_URL, bundlePath, `${BUNDLE_NAME}.tar.bz2`, 0, 2, 0, overallTotal, onProgress, signal);
+      await downloadModelFile({
+        url: BUNDLE_URL,
+        path: bundlePath,
+        signal,
+        shortfall: "truncated download",
+        onBytes: progressOf(`${BUNDLE_NAME}.tar.bz2`, 0, 0),
+      });
       const actualSize = statSync(bundlePath).size;
       if (bundleTotal > 0 && actualSize < bundleTotal) {
         throw new Error(`got ${actualSize} of ${bundleTotal} bytes (truncated)`);
@@ -157,7 +155,13 @@ async function doDownload(
   let vocoderErr: Error | null = null;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      await downloadOne(VOCODER_URL, vocoderPath, VOCODER_NAME, 1, 2, bundleTotal, overallTotal, onProgress, signal);
+      await downloadModelFile({
+        url: VOCODER_URL,
+        path: vocoderPath,
+        signal,
+        shortfall: "truncated download",
+        onBytes: progressOf(VOCODER_NAME, 1, bundleTotal),
+      });
       const actualSize = statSync(vocoderPath).size;
       if (vocoderTotal > 0 && actualSize < vocoderTotal) {
         throw new Error(`got ${actualSize} of ${vocoderTotal} bytes (truncated)`);
@@ -177,49 +181,6 @@ async function doDownload(
     throw new Error("TTS model setup completed but expected files are missing — archive layout may have changed");
   }
   return paths;
-}
-
-async function downloadOne(
-  url: string,
-  outPath: string,
-  displayName: string,
-  idx: number,
-  total: number,
-  overallSoFar: number,
-  overallTotal: number,
-  onProgress: ((p: TTSFetchProgress) => void) | undefined,
-  signal: AbortSignal | undefined,
-): Promise<void> {
-  const res = await fetch(url, { redirect: "follow", signal });
-  if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
-  if (!res.body) throw new Error(`No body from ${url}`);
-
-  const fileLen = parseInt(res.headers.get("content-length") || "0", 10);
-  let written = 0;
-  const sink = createWriteStream(outPath);
-  const reader = res.body.getReader();
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    await new Promise<void>((resolve, reject) => sink.write(value, (err) => err ? reject(err) : resolve()));
-    written += value.byteLength;
-    if (onProgress) {
-      const overallPct = overallTotal > 0 ? ((overallSoFar + written) / overallTotal) * 100 : 0;
-      onProgress({
-        file: displayName,
-        fileIndex: idx,
-        fileCount: total,
-        bytesDownloaded: written,
-        bytesTotal: fileLen > 0 ? fileLen : written,
-        overallPct: Math.min(100, overallPct),
-      });
-    }
-  }
-  await new Promise<void>((resolve, reject) => sink.end((err?: Error | null) => err ? reject(err) : resolve()));
-
-  if (fileLen > 0 && written < fileLen) {
-    throw new Error(`truncated download — got ${written} of ${fileLen} bytes`);
-  }
 }
 
 function extractTarBz2(archivePath: string, destDir: string): Promise<void> {

@@ -11,7 +11,7 @@
 import type { ModuleSignal } from "../orchestrator/types.js";
 import { randomId } from "../util/ids.js";
 import {
-  loadStore,
+  loadNarrativeStore,
   saveStore,
   now,
   dateStamp,
@@ -51,7 +51,7 @@ export class NarrativeMemory {
    * Builds a story entry: who, what, when, why, emotional tone, what led to it.
    */
   createNarrative(event: string, context: NarrativeContext): Narrative {
-    const store = loadStore();
+    const store = loadNarrativeStore();
 
     const narrative: Narrative = {
       id: randomId(),
@@ -89,7 +89,7 @@ export class NarrativeMemory {
    * Ongoing stories keep growing with new developments.
    */
   addChapter(narrativeId: string, chapter: string, context?: NarrativeContext): void {
-    const store = loadStore();
+    const store = loadNarrativeStore();
     const narrative = store.narratives.find((n) => n.id === narrativeId);
     if (!narrative) return;
 
@@ -125,7 +125,7 @@ export class NarrativeMemory {
    * Get a specific narrative by ID.
    */
   getNarrative(id: string): Narrative | null {
-    const store = loadStore();
+    const store = loadNarrativeStore();
     return store.narratives.find((n) => n.id === id) || null;
   }
 
@@ -133,7 +133,7 @@ export class NarrativeMemory {
    * Search narratives by keyword, emotion, character, or tag.
    */
   searchNarratives(query: string): Narrative[] {
-    const store = loadStore();
+    const store = loadNarrativeStore();
     const lowerQuery = query.toLowerCase();
 
     const scored: { narrative: Narrative; score: number }[] = [];
@@ -177,7 +177,7 @@ export class NarrativeMemory {
    * Get all narratives that are still ongoing (no endDate).
    */
   getOngoingStories(): Narrative[] {
-    const store = loadStore();
+    const store = loadNarrativeStore();
     return store.narratives.filter((n) => n.ongoing);
   }
 

@@ -237,24 +237,8 @@ function removeUpload(index, ctxKey) {
 }
 
 function previewImage(index, ctxKey) {
-  const key = ctxKey || 'main';
-  const f = __uploadState(key)[index];
-  if (!f?.dataUrl) return;
-  let overlay = document.getElementById('img-preview-overlay');
-  if (!overlay) {
-    overlay = document.createElement('div');
-    overlay.id = 'img-preview-overlay';
-    overlay.className = 'window-overlay';
-    overlay.style.cssText = 'background:rgba(0,0,0,.85);display:flex;z-index:10000;cursor:pointer;backdrop-filter:blur(4px)';
-    overlay.onclick = () => overlay.style.display = 'none';
-    document.body.appendChild(overlay);
-  }
-  overlay.textContent = '';
-  var prevImg = document.createElement('img');
-  prevImg.src = f.dataUrl;
-  prevImg.style.cssText = 'max-width:90vw;max-height:90vh;border-radius:8px;box-shadow:0 0 40px rgba(0,0,0,.5)';
-  overlay.appendChild(prevImg);
-  overlay.style.display = 'flex';
+  const f = __uploadState(ctxKey)[index];
+  if (f?.dataUrl) openLightbox(f.dataUrl);
 }
 
 // Status bar + context bar moved to /js/chat-status-bar.js

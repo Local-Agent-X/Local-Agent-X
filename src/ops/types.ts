@@ -427,7 +427,7 @@ export interface OpResult {
 export interface OpCheckpoint {
   opId: string;
   updatedAt: string;
-  plan: PlanStep[];
+  plan: OpCheckpointStep[];
   completedSteps: number;
   worktreeBranch: string | null;
   lastCommitSha: string | null;
@@ -438,7 +438,7 @@ export interface OpCheckpoint {
   lastSafeBoundary: { label: string; timestamp: string };
 }
 
-export interface PlanStep {
+export interface OpCheckpointStep {
   index: number;
   description: string;
   status: "pending" | "running" | "completed" | "skipped" | "failed";

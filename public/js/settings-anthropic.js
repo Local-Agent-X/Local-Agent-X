@@ -124,63 +124,30 @@ async function doClaudeCliLogin() {
       '<div style="margin-bottom:6px"><strong>Step 2.</strong> Copy the code the page shows and paste it here:</div>' +
       '<div style="display:flex;gap:8px;max-width:520px">' +
       '  <input id="anthropic-cli-code" class="field-input" type="text" placeholder="paste code from the authorization page" autocomplete="off" style="flex:1" />' +
-      '  <button id="btn-anthropic-cli-paste" class="action-btn" onclick="pasteClaudeCliCode()" title="Paste the copied code from your clipboard">Paste</button>' +
-      '  <button id="btn-anthropic-cli-submit" class="action-btn primary" onclick="submitClaudeCliCode()">Finish sign-in</button>' +
+      '  <button id="btn-anthropic-cli-paste" class="action-btn" title="Paste the copied code from your clipboard">Paste</button>' +
+      '  <button id="btn-anthropic-cli-submit" class="action-btn primary">Finish sign-in</button>' +
       '</div>' +
       '<div id="anthropic-cli-code-msg" class="field-hint" style="margin-top:6px"></div>';
     btn.style.display = 'none';
     if (cancelBtn) cancelBtn.style.display = '';
-    const input = document.getElementById('anthropic-cli-code');
-    if (input) {
-      input.focus();
-      input.addEventListener('keydown', e => { if (e.key === 'Enter') submitClaudeCliCode(); });
-    }
+    const submitBtn = document.getElementById('btn-anthropic-cli-submit');
+    const msg = document.getElementById('anthropic-cli-code-msg');
+    wireClaudeCodeBox(status, {
+      say: (text, color) => { msg.style.color = color; msg.textContent = text; },
+      hintColor: 'var(--err,#c33)',
+      failText: 'Code exchange failed. Try signing in again.',
+      onBusy: (busy) => { submitBtn.disabled = busy; submitBtn.textContent = busy ? 'Finishing…' : 'Finish sign-in'; },
+      onDone: () => {
+        status.innerHTML = '<span style="color:var(--accent)">✓ Signed in. Chat streams live Thinking from Claude\'s API; builds run through the Claude CLI.</span>';
+        if (cancelBtn) cancelBtn.style.display = 'none';
+        btn.style.display = ''; btn.disabled = false; btn.textContent = 'Re-sign in';
+        checkAnthropicAuth();
+        window.refreshProviderPicker?.(); // show Anthropic in the chat picker without a page refresh
+      },
+    });
   } catch (e) {
     status.innerHTML = '<span style="color:var(--err,#c33)">' + esc(e.message || 'Login failed') + '</span>';
     btn.disabled = false; btn.textContent = 'Sign in via Claude CLI';
-  }
-}
-
-// Read the clipboard into the code box and submit in one click. Anthropic's
-// page has a copy button, so this completes the round-trip: copy there → Paste here.
-async function pasteClaudeCliCode() {
-  const input = document.getElementById('anthropic-cli-code');
-  const msg = document.getElementById('anthropic-cli-code-msg');
-  try {
-    const text = String((await navigator.clipboard.readText()) || '').trim();
-    if (!text) {
-      if (msg) { msg.style.color = 'var(--err,#c33)'; msg.textContent = 'Clipboard is empty — copy the code on the Anthropic page first.'; }
-      return;
-    }
-    if (input) input.value = text;
-    submitClaudeCliCode();
-  } catch (e) {
-    if (msg) { msg.style.color = 'var(--err,#c33)'; msg.textContent = 'Couldn’t read the clipboard. Paste manually (⌘V) and click Finish sign-in.'; }
-    if (input) input.focus();
-  }
-}
-
-async function submitClaudeCliCode() {
-  const input = document.getElementById('anthropic-cli-code');
-  const submitBtn = document.getElementById('btn-anthropic-cli-submit');
-  const msg = document.getElementById('anthropic-cli-code-msg');
-  const status = document.getElementById('anthropic-cli-login-status');
-  const btn = document.getElementById('btn-anthropic-cli-login');
-  const cancelBtn = document.getElementById('btn-anthropic-cli-login-cancel');
-  const code = String(input && input.value || '').trim();
-  if (!code) { if (msg) { msg.style.color = 'var(--err,#c33)'; msg.textContent = 'Paste the code first.'; } return; }
-  if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Finishing…'; }
-  if (msg) { msg.style.color = ''; msg.textContent = 'Exchanging code…'; }
-  try {
-    await apiPost('/api/auth/anthropic/cli-login-submit', { code });
-    if (status) status.innerHTML = '<span style="color:var(--accent)">✓ Signed in. Chat streams live Thinking from Claude\'s API; builds run through the Claude CLI.</span>';
-    if (cancelBtn) cancelBtn.style.display = 'none';
-    if (btn) { btn.style.display = ''; btn.disabled = false; btn.textContent = 'Re-sign in'; }
-    checkAnthropicAuth();
-    window.refreshProviderPicker?.(); // show Anthropic in the chat picker without a page refresh
-  } catch (e) {
-    if (msg) { msg.style.color = 'var(--err,#c33)'; msg.textContent = e.message || 'Code exchange failed. Try signing in again.'; }
-    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Finish sign-in'; }
   }
 }
 

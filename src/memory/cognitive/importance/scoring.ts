@@ -1,8 +1,8 @@
 import type { RetainedFact } from "../../types.js";
 import type { ImportanceScore } from "./types.js";
 import {
-  EMOTION_KEYWORDS,
   RECENCY_HALF_LIFE_DAYS,
+  SALIENCE_KEYWORDS,
   WEIGHTS,
 } from "./constants.js";
 import { MS_PER_DAY } from "../../../util/time.js";
@@ -20,7 +20,7 @@ export function calcRichness(content: string, entityCount: number): number {
 export function calcEmotional(content: string): number {
   const lower = content.toLowerCase();
   let hits = 0;
-  for (const kw of EMOTION_KEYWORDS) {
+  for (const kw of SALIENCE_KEYWORDS) {
     if (lower.includes(kw)) hits++;
   }
   return Math.min(100, 20 + hits * 16);

@@ -27,7 +27,7 @@ import { KIT_LIMITS, overCapItems } from "../app-scaffold/kit-size.js";
 import { createLogger } from "../logger.js";
 const logger = createLogger("autopilot.validate");
 
-export interface ValidationResult {
+export interface RoundValidation {
   /** "stopped": the shift was halted (developer_mode off) while a command ran;
    *  the worktree is left as the round made it, and nothing is recorded as a
    *  build or test verdict. */
@@ -71,7 +71,7 @@ export async function validateRound(
   worktreeName: string,
   config: AutopilotConfig,
   signal?: AbortSignal,
-): Promise<ValidationResult> {
+): Promise<RoundValidation> {
   // Gate 1: any changes at all?
   const status = getWorktreeStatus(worktreeName);
   if (!status) {

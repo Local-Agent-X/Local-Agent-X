@@ -28,7 +28,7 @@ import { join } from "node:path";
 import { atomicWriteFileSync } from "./utils.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { Session } from "../types.js";
-import { COMPACTION_PREFIX } from "../types.js";
+import { isCompactionSummaryText } from "../types.js";
 
 export type { SessionMetaRow, SessionMessageRow, SessionSummaryRow, SessionCheckpointRow, SessionLogRow } from "./session-log-rows.js";
 import { readLegacySessionBlob, readSessionLogRows, type SessionLogRow, type SessionMetaRow, type SessionMessageRow, type SessionSummaryRow, type SessionCheckpointRow } from "./session-log-rows.js";
@@ -197,8 +197,7 @@ export function writeSessionLog(dir: string, session: Session): void {
   const compactionLeader =
     first &&
     first.role === "system" &&
-    typeof first.content === "string" &&
-    first.content.startsWith(COMPACTION_PREFIX);
+    isCompactionSummaryText(first.content);
 
   if (compactionLeader) {
     // Write the summary FIRST so that on read its "clear buffer + set

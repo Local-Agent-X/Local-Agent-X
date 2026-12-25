@@ -2,7 +2,7 @@ import { transcribeOggBuffer } from "../bridge-voice/index.js";
 import { sendVoiceOrTextReply, type ReplyDeliveryProgress } from "../bridge-voice/reply.js";
 import { describeFailedFile, describeInboundFile } from "../messaging-bridge/inbound-file.js";
 import { apiCall, downloadTelegramFile, sendMessage, sendVoice } from "./api.js";
-import { _voiceMirrorForChat, logger } from "./types.js";
+import { _voiceMirrorForChat, telegramLogger } from "./types.js";
 
 /**
  * Detect voice/audio/photo/video/document messages, download the file, and
@@ -24,7 +24,7 @@ export async function describeNonTextMessage(msg: any, token: string): Promise<s
     const localPath = await downloadTelegramFile(token, fileId, kind);
     return describeInboundFile("Telegram", kind, localPath, extra, typeof msg.caption === "string" ? msg.caption : undefined);
   } catch (e) {
-    logger.error(`[telegram] Failed to download ${kind}:`, (e as Error).message);
+    telegramLogger.error(`[telegram] Failed to download ${kind}:`, (e as Error).message);
     return describeFailedFile("Telegram", kind, (e as Error).message);
   }
 }
@@ -47,13 +47,13 @@ export async function transcribeInboundVoice(msg: any, token: string, chatId: st
         if (transcript && transcript.trim()) {
           const text = transcript.trim();
           _voiceMirrorForChat.add(chatId);
-          logger.info(`[telegram] transcribed voice (${oggBuf.length}B): "${text.slice(0, 80)}${text.length > 80 ? "..." : ""}"`);
+          telegramLogger.info(`[telegram] transcribed voice (${oggBuf.length}B): "${text.slice(0, 80)}${text.length > 80 ? "..." : ""}"`);
           return text;
         }
       }
     }
   } catch (e) {
-    logger.warn(`[telegram] voice transcribe failed: ${(e as Error).message}`);
+    telegramLogger.warn(`[telegram] voice transcribe failed: ${(e as Error).message}`);
   }
   return "";
 }
@@ -72,9 +72,7 @@ export async function dispatchReply(
 ): Promise<boolean> {
   return sendVoiceOrTextReply({
     platform: "telegram", chatId, mirrorVoice: _voiceMirrorForChat.has(chatId), textForWire, speakable, progress,
-    sendText: (text, prefix) => sendMessage(token, chatId, text, {
-      prefix, isComplete: progress?.isDeliveryPartComplete, acknowledge: progress?.acknowledgeDeliveryPart,
-    }),
+    sendText: (text, prefix) => sendMessage(token, chatId, text, progress, prefix),
     sendVoice: (ogg) => sendVoice(token, chatId, ogg),
   });
 }

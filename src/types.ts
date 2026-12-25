@@ -229,7 +229,8 @@ export interface AgentTurn {
   errorCode?: string;
   /** True when at least one successful (resultStatus "ok") committing tool
    * ran during the op. Computed from the host.ts ledger in the canonical
-   * runner; lets the result-guard suppress false-completion catches. */
+   * runner. A run that ended without one is judged as having changed
+   * nothing (agents/result-guard.ts). */
   committedWork?: boolean;
   /** The op the turn ran as (canonical runner), for a caller that reports on
    *  the run afterwards — what it produced, where it opens. */
@@ -252,6 +253,12 @@ export * from "./security-types.js";
  * without a separate field.
  */
 export const COMPACTION_PREFIX = "[COMPACTED CONTEXT —";
+
+/** Whether a row's content is a compaction summary: how every reader
+ *  recognises one, so none of them handles the marker a summary is written with. */
+export function isCompactionSummaryText(content: unknown): content is string {
+  return typeof content === "string" && content.startsWith(COMPACTION_PREFIX);
+}
 
 export interface Session {
   id: string;
@@ -306,7 +313,7 @@ export interface Session {
    * entry in `messages` (round-tripped through a `summary` row in the
    * jsonl log). `compactedSummary` / `compactedAt` no longer exist as
    * top-level fields — code should check `messages[0]?.role === "system" &&
-   * messages[0].content.startsWith(COMPACTION_PREFIX)` to detect it.
+   * isCompactionSummaryText(messages[0].content)` to detect it.
    */
 }
 

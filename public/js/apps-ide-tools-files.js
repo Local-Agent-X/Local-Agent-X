@@ -121,11 +121,33 @@ function ideRefreshPreview() {
   _ideRefreshTimer = setTimeout(_ideDoRefresh, 500);
 }
 
-function _ideDoRefresh() {
+async function _ideDoRefresh() {
   _ideRefreshTimer = null;
   const frame = document.getElementById('ide-preview-frame');
   if (!frame || !_ideAppId) return;
+  // A build's early tool calls refresh too: the placeholder stays until there
+  // is a page to show in its place.
+  if (frame.hasAttribute('srcdoc')) {
+    const appId = _ideAppId;
+    if (!(await _appHasPage(appId)) || appId !== _ideAppId) return;
+  }
   ideLoadPreview(frame);
+}
+
+/** Whether the app's files hold a page (its own, or its build's under dist/).
+ *  When they cannot be asked for, yes: the preview then shows what the app's
+ *  address answers. */
+async function _appHasPage(appId) {
+  try {
+    const r = await fetch(`${API}/api/apps/${appId}/files`, {
+      headers: { Authorization: `Bearer ${AUTH_TOKEN}` }
+    });
+    if (r.status === 404) return false; // no folder yet
+    if (!r.ok) return true;
+    return (await r.json()).some((f) => /(^|\/)index\.html$/.test(f));
+  } catch {
+    return true;
+  }
 }
 
 // Loads the app's workspace files (never the registry render) into the preview.
@@ -143,7 +165,8 @@ function ideLoadPreview(frame) {
 // The preview loader, file tree and file viewer of one app, shared by the App
 // IDE and the right panel's Preview tab (preview-tab.js) so there is one way
 // to show an agent-built app. `stillWanted(appId)` drops a load the user has
-// moved on from.
+// moved on from. A frame ignores its src while it has a srcdoc, so a placeholder
+// goes with the load; it goes second, so that removing it loads the new src.
 function loadAppPreview(frame, appId, stillWanted, onLoad) {
   const url = `/apps/${appId}/index.html`;
   agentFrameTargetFor(url).then((target) => {
@@ -152,10 +175,12 @@ function loadAppPreview(frame, appId, stillWanted, onLoad) {
     frame.sandbox.toggle('allow-same-origin', target.ownOrigin);
     if (onLoad) frame.addEventListener('load', onLoad, { once: true });
     frame.src = target.src;
+    frame.removeAttribute('srcdoc');
   });
 }
 
-/** One app's file list into `tree`, each row calling `pick(name)` (a global function's name). */
+/** One app's file list into `tree`, each row calling `pick(name)` (a global function's name).
+ *  The file's name is agent-written, so the row carries it as data, never in the handler's text. */
 async function loadAppFileTree(tree, appId, pick) {
   try {
     const r = await fetch(`${API}/api/apps/${appId}/files`, {
@@ -170,7 +195,7 @@ async function loadAppFileTree(tree, appId, pick) {
     tree.innerHTML = files.map(f => {
       const ext = f.split('.').pop() || '';
       const icon = { html: '&#128196;', css: '&#127912;', js: '&#9881;', ts: '&#9881;', json: '&#128203;', md: '&#128221;', png: '&#128444;', svg: '&#128444;' }[ext] || '&#128196;';
-      return `<div class="ide-file-item" onclick="${pick}('${esc(f)}')" title="${esc(f)}">
+      return `<div class="ide-file-item" data-file="${esc(f)}" onclick="${pick}(this.dataset.file)" title="${esc(f)}">
         <span class="icon">${icon}</span><span class="name">${esc(f)}</span>
       </div>`;
     }).join('');

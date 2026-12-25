@@ -16,6 +16,7 @@ class FakeTransport implements MCPTransport {
   send(message: MCPJsonRpcMessage): void { this.sent.push(message); }
   close(): void { this.writable = false; }
   negotiated?: (protocolVersion: string) => void;
+  abandon?: (id: number | string) => void;
   deliver(message: unknown): void { this.onMessage?.(message as MCPJsonRpcMessage); }
   /** The id of the last request the session sent for `method`. */
   idOf(method: string): number {
@@ -55,6 +56,25 @@ describe("MCPRpcSession requests", () => {
     vi.advanceTimersByTime(REQUEST_TIMEOUT_MS);
     await assertion;
     expect(() => transport.deliver({ jsonrpc: "2.0", id: 1, result: "late" })).not.toThrow();
+  });
+
+  it("tells the transport which requests it gave up on, timed out or closed, and never one that was answered", async () => {
+    vi.useFakeTimers();
+    const transport = new FakeTransport();
+    const abandoned: Array<number | string> = [];
+    transport.abandon = (id) => { abandoned.push(id); };
+    const session = new MCPRpcSession(transport, "srv");
+    const answered = session.request("a", {});
+    const timedOut = expect(session.request("b", {})).rejects.toThrow("timed out");
+    transport.deliver({ jsonrpc: "2.0", id: 1, result: "ok" });
+    await expect(answered).resolves.toBe("ok");
+    vi.advanceTimersByTime(REQUEST_TIMEOUT_MS);
+    await timedOut;
+    expect(abandoned).toEqual([2]);
+    const cancelled = expect(session.request("c", {})).rejects.toThrow("Disconnecting");
+    session.close(new Error("Disconnecting"));
+    await cancelled;
+    expect(abandoned).toEqual([2, 3]);
   });
 
   it("turns a JSON-RPC error object into an Error carrying its message", async () => {

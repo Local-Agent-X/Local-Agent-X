@@ -1,14 +1,21 @@
 /**
- * Who is working on what, for the agents panel (ADR 0007 §4).
+ * Who is working on what, for the user's screens (ADR 0007 §4, §6).
  *
  *   GET /api/work-claims — every holder working now or between messages
- *   (chats and workers): its task, the areas it claims, its state, and the
- *   other holders its claims overlap. One that has finished is not listed:
- *   the strip says who is working, and a finished worker sat in it for two
- *   hours with nothing to open or clear.
+ *   (chats and workers): the areas it claims and its state. One that has
+ *   finished is not listed: a finished worker sat in the list for two hours
+ *   with nothing to open or clear.
  *   With `?session=<id>`, also `others`: the agents working in that chat's
- *   project, for the strip in its window; and `mine`: that chat and the agents
- *   it started, which with `others` is what the panel lists for one chat.
+ *   project, each flagged when it is in that chat's own files, for the pill
+ *   and the banner in its window.
+ *
+ * Which agents overlap each other is not in a row. That is the agents' to
+ * settle and they are told where it happens (the writer in its tool result,
+ * the orchestrator by a wake, the merge by its overlap report: ADR 0007 §2,
+ * §5, §7). Listed for the owner, it was a warning about work they had not
+ * handed out and could do nothing with (2026-12-24). The one overlap a row
+ * carries is `clashesWithMe`: another agent in the files of the chat the
+ * user is driving.
  *
  * Open tabs are told to re-read it by a `work_claims_changed` frame whenever
  * a holder changes in this process; the panel also re-reads on a timer, which
@@ -29,24 +36,19 @@ export interface WorkClaimRow {
   opId: string | null;
   kind: HolderView["kind"];
   displayName: string;
+  /** What a chat was asked, in the user's words. Empty for a worker: its
+   *  task is a brief one agent wrote for another, and its first line is
+   *  whatever that agent opened with ("How this harness works (not part of
+   *  the problem): your harne", on every row of a campaign, 2026-12-24). */
   task: string;
   state: HolderView["state"];
   /** The folder it writes, by name: a worktree or the project folder. */
   folder: string;
   areas: string[];
-  /** Other holders in the same repo whose claims overlap this one's. */
-  clashesWith: string[];
-  /** "files" when some file is claimed by both; "folder" when the overlap is
-   *  only one side's folder holding the other's files. */
-  clashScope?: "files" | "folder";
 }
 
 function overlaps(a: HolderView, b: HolderView): boolean {
   return a.claims.some((x) => b.claims.some((y) => repoPathsOverlap(normRepoPath(x.path), normRepoPath(y.path))));
-}
-
-function sharesAFile(a: HolderView, b: HolderView): boolean {
-  return a.claims.some((x) => b.claims.some((y) => normRepoPath(x.path) === normRepoPath(y.path)));
 }
 
 function claimsConflict(a: HolderView, b: HolderView): boolean {
@@ -54,33 +56,27 @@ function claimsConflict(a: HolderView, b: HolderView): boolean {
     && !onSameErrand(a.sessionId, b.sessionId) && !sameBuild(a, b) && overlaps(a, b);
 }
 
-function rowOf(h: HolderView, all: HolderView[]): WorkClaimRow {
-  // A run that has ended (`recent`) is not changing anything any more, and
-  // workers of one build are the build's to merge (work-claims.ts sameBuild).
-  const clashing = all.filter((o) => claimsConflict(h, o));
+function shownTask(h: HolderView): string {
+  if (h.kind === "worker") return "";
+  // A holder named by its task's first line would say it twice.
+  return h.task.replace(/^[#>\s]+/, "").startsWith(h.displayName) ? "" : h.task;
+}
+
+function rowOf(h: HolderView): WorkClaimRow {
   return {
     sessionId: h.sessionId,
     opId: h.opId ?? null,
     kind: h.kind,
     displayName: h.displayName,
-    // A holder named by its task's first line would say it twice.
-    task: h.task.replace(/^[#>\s]+/, "").startsWith(h.displayName) ? "" : h.task,
+    task: shownTask(h),
     state: h.state,
     folder: basename(h.checkout),
     areas: areasOf(h),
-    clashesWith: clashing.map((o) => o.displayName),
-    ...(clashing.length ? { clashScope: clashing.some((o) => sharesAFile(h, o)) ? "files" as const : "folder" as const } : {}),
   };
 }
 
 export function workClaimRows(names?: HolderNames): WorkClaimRow[] {
-  const all = namedHolders(names);
-  return all.map((h) => rowOf(h, all));
-}
-
-/** A chat's own rows: the chat, and every agent working on its behalf. */
-export function rowsOfChat(sessionId: string, rows: WorkClaimRow[]): WorkClaimRow[] {
-  return rows.filter((r) => r.sessionId === sessionId || onSameErrand(r.sessionId, sessionId));
+  return namedHolders(names).map(rowOf);
 }
 
 /** The sessions on the other end of a Code-mode handoff with `sessionId`: the
@@ -96,6 +92,8 @@ export function handoffPartnersOf(sessionId: string, sessions: ReadonlyArray<{ i
 
 /** The other agents working in the repos `sessionId` works in, each flagged
  *  when its claims overlap that session's: the strip a chat window shows. A
+ *  run that has ended (`recent`) is not changing anything any more, and
+ *  workers of one build are the build's to merge (work-claims.ts sameBuild). A
  *  handoff partner is left out while it is only between messages: the chat
  *  that handed its work to this Code session is done with it, and listing it
  *  read as a second agent the user never started (2026-12-03). One that is
@@ -107,7 +105,7 @@ export function othersInProjectOf(sessionId: string, names?: HolderNames, handof
   const here = all.filter((h) => repos.has(h.repoKey) && h.state !== "recent");
   return here
     .filter((h) => h.sessionId !== sessionId && !(handoffPartners.has(h.sessionId) && h.state !== "active"))
-    .map((h) => ({ ...rowOf(h, all), clashesWithMe: mine.some((m) => claimsConflict(h, m)) }));
+    .map((h) => ({ ...rowOf(h), clashesWithMe: mine.some((m) => claimsConflict(h, m)) }));
 }
 
 export const handleWorkClaimRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
@@ -119,7 +117,7 @@ export const handleWorkClaimRoutes: RouteHandler = async (method, url, req, res,
   const names = holderNamesFrom(sessions);
   const holders = workClaimRows(names).filter((row) => row.state !== "recent");
   const forChat = session
-    ? { mine: rowsOfChat(session, holders), others: othersInProjectOf(session, names, handoffPartnersOf(session, sessions)), ownCopy: ownCopyView(ctx, session, names), orchestrator: orchestratorView(ctx, session, sessions) }
+    ? { others: othersInProjectOf(session, names, handoffPartnersOf(session, sessions)), ownCopy: ownCopyView(ctx, session, names), orchestrator: orchestratorView(ctx, session, sessions) }
     : {};
   jsonResponse(res, 200, { holders, ...forChat }, req);
   return true;

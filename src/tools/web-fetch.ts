@@ -91,8 +91,8 @@ export const webFetchTool: ToolDefinition = {
         // Recovery hint inline in the error string so the agent's LLM
         // sees a clear next action instead of inferring one. Without
         // this hint, agents tend to give up after 2-3 failed fetches
-        // rather than pivot — see src/agents/result-guard.ts for the
-        // failure mode this addresses.
+        // rather than pivot (a researcher met two dead links and ended by
+        // asking for its topic again).
         const recoveryHint = res.status >= 400
           ? " — source unavailable. Try web_search for alternative URLs, or fetch a different source. Don't give up; report what you couldn't reach as a limitation."
           : "";

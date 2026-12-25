@@ -138,7 +138,7 @@ export function heartbeatEvent(chat: ActiveChat): HeartbeatEvent {
  *  marks done), and overwrite by a successor startChat — no cross-module
  *  wiring needed. The lifetime cap backstops entry-leak paths where done
  *  never lands. */
-export function startHeartbeat(chat: ActiveChat): NodeJS.Timeout {
+export function startTurnKeepalive(chat: ActiveChat): NodeJS.Timeout {
   const heartbeat = setInterval(() => {
     if (
       chat.done ||

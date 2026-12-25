@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { EventBus } from "../event-bus.js";
-import type { LAXConfig, Session } from "../types.js";
+import type { AgentTurn, LAXConfig, Session } from "../types.js";
 import type { AgentRun, AgentRunStore, AgentTemplateStore } from "../agent-store/index.js";
 import type { SessionStore, MemoryIndex } from "../memory/index.js";
 import type { SecretsStore } from "../secrets.js";
@@ -8,7 +8,9 @@ import type { SecurityLayer } from "../security/index.js";
 import type { ToolPolicy } from "../tool-policy/index.js";
 import type { IntegrationRegistry } from "../integrations/index.js";
 import { registerAgentLifecycleEvents, isOrchestratorChild, agentCompleteChatRow, type PendingAgentMeta } from "./handler-events-agent-result.js";
-import { registerHandlerEvents } from "./handler-events.js";
+import { finishedRunResult, registerHandlerEvents } from "./handler-events.js";
+import { NOTHING_CHANGED_NOTE } from "../agents/result-guard.js";
+import { REPORT_WORDS } from "../agents/report-words.test-helper.js";
 import { inboxStore } from "../inbox/index.js";
 import { agentBindings } from "../session/agent-binding.js";
 import { writeOp } from "../ops/op-store.js";
@@ -171,6 +173,24 @@ describe("handler:agent-result — chat-initiated spawn (parentAgentId null)", (
     expect(completeOf(h.broadcasts)).not.toHaveProperty("success", false);
   });
 
+  // The run's status is what its driver reported. A check here used to read
+  // the report's last lines for "ask the user" phrases and save the run as
+  // failed on a match, whatever the driver said (agents/result-guard.ts).
+  it("saves a run its driver called a success as succeeded, whatever its report says", async () => {
+    const reports = REPORT_WORDS;
+    for (const [i, result] of reports.entries()) {
+      const h = harness();
+      registerAgentLifecycleEvents({ eventBus: EventBus.getInstance(), ...h });
+      await EventBus.emit("handler:agent-spawn", spawnEvent(`run-words-${i}`, null));
+      await EventBus.emit("handler:agent-result", { agentId: `run-words-${i}`, result, success: true });
+      expect(h.runs[0], result).toMatchObject({ status: "succeeded", result });
+      expect(h.runs[0].error, result).toBeUndefined();
+      expect(h.session.messages[1]).toEqual({ role: "assistant", content: `**Agent Researcher completed:**\n\n${result}` });
+      EventBus.removeAllListeners("handler:agent-spawn");
+      EventBus.removeAllListeners("handler:agent-result");
+    }
+  });
+
   it("empty result → no chat row persisted (the client mirrors this gate), run still recorded", async () => {
     const h = harness();
     registerAgentLifecycleEvents({ eventBus: EventBus.getInstance(), ...h });
@@ -204,6 +224,44 @@ describe("handler:agent-result — chat-initiated spawn (parentAgentId null)", (
     expect(h.saved).toHaveLength(0);
     expect(h.runs[0]).toMatchObject({ sessionId: "" });
     expect(completeOf(h.broadcasts)).toMatchObject({ sessionId: "", parentAgentId: null });
+  });
+});
+
+describe("finishedRunResult (the driver's verdict on a run that ended)", () => {
+  const ended = (committedWork: boolean | undefined): AgentTurn =>
+    ({ messages: [], usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, stopReason: "end_turn", committedWork, opId: "op-1" }) as AgentTurn;
+  // The reviewer of 2026-12-23: read, glob and grep only, a correct verdict,
+  // and "deleted" in its last line. It was reported to its spawner as failed.
+  const REVIEW = "verdict: broken\n\n- Whether LookinBody still returns a scan deleted in ScanProgress, which the re-import needs.";
+  const READ_ONLY_KIT = ["read", "glob", "grep", "structural_search", "task_list", "task_get", "update_plan"];
+
+  it("a read-only worker's report is a success and reaches its spawner as written", () => {
+    expect(finishedRunResult("w", ended(false), REVIEW, READ_ONLY_KIT)).toEqual({ result: REVIEW, success: true, opId: "op-1" });
+  });
+
+  it("a worker that holds, or may load, a tool that writes and changed nothing succeeds with the record after its report", () => {
+    for (const kit of [[...READ_ONLY_KIT, "write"], [...READ_ONLY_KIT, "bash"], [...READ_ONLY_KIT, "http_request"]]) {
+      expect(finishedRunResult("w", ended(false), "Saved the notes. Done.", kit), kit.join()).toEqual({ result: `Saved the notes. Done.\n\n${NOTHING_CHANGED_NOTE}`, success: true, opId: "op-1" });
+    }
+  });
+
+  it("calls a run that ended on its own a success for every report in the corpus, and one that did not a failure", () => {
+    for (const report of REPORT_WORDS) {
+      for (const kit of [READ_ONLY_KIT, ["write", "bash"]]) {
+        expect(finishedRunResult("w", ended(false), report, kit).success, report.slice(0, 50)).toBe(true);
+        expect(finishedRunResult("w", { ...ended(false), stopReason: "max_iterations" } as AgentTurn, report, kit).success, report.slice(0, 50)).toBe(false);
+      }
+    }
+  });
+
+  it("a run that changed something, or whose runner recorded nothing either way, gets its report alone", () => {
+    expect(finishedRunResult("w", ended(true), "Saved the notes. Done.", ["write"]).result).toBe("Saved the notes. Done.");
+    expect(finishedRunResult("w", ended(undefined), "Saved the notes. Done.", ["write"]).result).toBe("Saved the notes. Done.");
+  });
+
+  it("a run that did not finish is the failure, with its reason", () => {
+    const cancelled = { ...ended(true), stopReason: "abort" } as AgentTurn;
+    expect(finishedRunResult("w", cancelled, "part", ["write"])).toMatchObject({ success: false, result: "[Agent did not finish: the run was cancelled]\n\npart" });
   });
 });
 

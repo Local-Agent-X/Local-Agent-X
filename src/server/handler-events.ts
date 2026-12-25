@@ -9,7 +9,8 @@ import { extractAgentOutput, safeErrorMessage } from "../server-utils.js";
 import { targetPinForModelOverride } from "../agent-request/target-pin.js";
 import { EventBus } from "../event-bus.js";
 import { ProjectStore } from "../agent-store/index.js";
-import { looksLikeUnsubstantiatedCompletion, looksLikeEmptyOrErrorOnly } from "../agents/result-guard.js";
+import { judgeFinishedRun } from "../agents/result-guard.js";
+import { toolCanCommitWork } from "../committing-tool-check.js";
 import { registerAgentRunDriver, type AgentRunDriver } from "../agents/runtime.js";
 import { Handler } from "../agency/handler.js";
 import { registerAgentLifecycleEvents, type PendingAgentMeta } from "./handler-events-agent-result.js";
@@ -50,36 +51,16 @@ const logger = createLogger("server.handler-events");
 /** The run's result when its changes could not be merged. Says what actually
  *  stopped the merge — a dirty parent tree is the common case, and "conflicts"
  *  sent the user looking for the wrong thing — and how to land the branch. */
-/** Whether a spawned agent's run, its work merged, succeeded: it finished,
- *  and its output is neither empty nor a claim of work it did not do. */
-function judgeFinishedRun(who: string, run: AgentTurn, agentOutput: string) {
-  const opId = run.opId;
-  const shortfall = agentRunShortfall(run);
-  if (shortfall) {
-    logger.warn(`[handler] Agent ${who} did not finish: ${shortfall}`);
-    return { result: `[Agent did not finish: ${shortfall}]${agentOutput ? `\n\n${agentOutput}` : ""}`, success: false, opId };
-  }
-  // Empty-output guard: a run that committed no work AND produced no
-  // usable text (or only a runner status marker) finished with nothing
-  // to show. Gated on committedWork so a silent-but-effective run (wrote
-  // a file, returned no prose) is never misflagged — the mutation is its
-  // own receipt. Deterministic, no LLM reviewer.
-  if (!(run.committedWork ?? true)) {
-    const empty = looksLikeEmptyOrErrorOnly(agentOutput);
-    if (empty.isEmptyOrErrorOnly) {
-      logger.warn(`[handler] Agent ${who} finished with ${empty.reason} and no committed work — re-classified as error`);
-      return { result: `[Agent finished with no usable output (${empty.reason}) and committed no work]${agentOutput ? `\n\n${agentOutput}` : ""}`, success: false, opId };
-    }
-  }
-  // False-completion guard: the driver has both the output text AND the
-  // AgentTurn's committedWork ledger signal. Default TRUE so any path
-  // that didn't populate the signal can never false-positive.
-  const completion = looksLikeUnsubstantiatedCompletion(agentOutput, run.committedWork ?? true);
-  if (completion.isUnsubstantiated) {
-    logger.warn(`[handler] Agent ${who} claimed committing action ("${completion.matchedPhrase}") with no successful committing tool call — re-classified as error`);
-    return { result: `[Agent claimed a committing action ("${completion.matchedPhrase}") but made no successful committing tool call — likely a false completion]\n\n${agentOutput}`, success: false, opId };
-  }
-  return { result: agentOutput, success: true, opId };
+/** A spawned agent's run, its work merged, as its spawner hears of it. The
+ *  verdict is agents/result-guard.ts's, made from what the harness knows of
+ *  the run (how it stopped, whether a tool call of its own changed anything,
+ *  whether its tools could) and never from the wording of its report.
+ *  committedWork defaults TRUE, so a path that did not record it is not
+ *  judged as a run that changed nothing. */
+export function finishedRunResult(who: string, run: AgentTurn, agentOutput: string, kit: readonly string[]) {
+  const verdict = judgeFinishedRun({ shortfall: agentRunShortfall(run), committedWork: run.committedWork ?? true, canCommit: kit.some(toolCanCommitWork) }, agentOutput);
+  if (!verdict.success) logger.warn(`[handler] Agent ${who} ${verdict.why}: reported as failed`);
+  return { result: verdict.result, success: verdict.success, opId: run.opId };
 }
 
 /** A finished run's result, with its conversation when the caller asked to keep it
@@ -307,6 +288,21 @@ function adoptChildRunSession(runSessionId: string, parentSessionId: string | un
   inheritSessionLineage(runSessionId, parentSessionId);
 }
 
+/**
+ * The provider and model a run's requests go to. resolveAgentModel (invoke.ts)
+ * already walked run, roster, template and parent chat; the pin it found
+ * arrives as `pin`, and with none the run takes the global default. What comes
+ * back is not always the pin (a provider with no sign-in falls through to
+ * another), so it goes on the run's record, where its spawner reads it
+ * (agent_status).
+ */
+async function resolveRunModel(agentId: string, pin: Parameters<AgentRunDriver>[0]["modelOverride"], from: { config: LAXConfig; secretsStore: SecretsStore; dataDir: string }) {
+  const { resolveProvider } = await import("../agent-request/index.js");
+  const resolved = await resolveProvider(from.config, from.secretsStore, from.dataDir, pin?.provider, pin?.model);
+  Handler.getInstance().noteAgentModel(agentId, `${resolved.provider}/${resolved.model}`);
+  return resolved;
+}
+
 export function registerHandlerEvents(deps: {
   config: LAXConfig;
   dataDir: string;
@@ -362,18 +358,7 @@ export function registerHandlerEvents(deps: {
         agentId, runSessionId, security, requiresWorktree, workDir: req.workDir, workRoot: req.workRoot, writesOnlyUnder: req.writesOnlyUnder, touches: req.touches, continueBranch: req.continueBranch, mirrorFolder: req.mergeGate ? true : undefined,
       });
       workspace.promptBlock += await installWorktreeDependencies(workspace, runSessionId, signal);
-      const { resolveProvider } = await import("../agent-request/index.js");
-      // Thread the resolved per-agent model pin into the provider chain.
-      // resolveAgentModel (invoke.ts) already walked run→roster→template→parent chat;
-      // the pin arrives here as req.modelOverride. When unset, we fall
-      // through to the global default (no override args).
-      const { provider, apiKey, model } = await resolveProvider(
-        config,
-        secretsStore,
-        dataDir,
-        modelOverride?.provider,
-        modelOverride?.model,
-      );
+      const { provider, apiKey, model } = await resolveRunModel(agentId, modelOverride, { config, secretsStore, dataDir });
 
       // Canonical resolver: read each tool's `audiences` field. Spawned
       // agents default to the "spawned-agent" audience; ops-phase workers
@@ -492,7 +477,7 @@ export function registerHandlerEvents(deps: {
 
       const agentOutput = branchNote + withCitationCheck(role, extractAgentOutput(agentSession.messages), agentSession.messages);
       const opId = agentResult.opId;
-      if (mergeSuccess) return withTranscript(req.keepTranscript, agentSession.messages, judgeFinishedRun(`${agentId} (${role})`, agentResult, agentOutput));
+      if (mergeSuccess) return withTranscript(req.keepTranscript, agentSession.messages, finishedRunResult(`${agentId} (${role})`, agentResult, agentOutput, [...spawnedTools.map((t) => t.name), ...(req.toolReach ?? [])]));
       return unmergedResult(agentId, !!worktreeInfo, mergeFailure, agentOutput, opId, keptByGate);
     } catch (e) {
       // The folder the task named couldn't be isolated: say exactly why — the

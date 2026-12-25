@@ -5,7 +5,7 @@ import { getProjectRoot } from "./config";
 import { LINUX_INSTALL_DOCS_URL, LINUX_REINSTALL_COMMAND } from "./contract/linux-install";
 import { currentGitHead } from "./dist-freshness";
 import { recordLinuxInstalledVersion } from "./linux-installed-version";
-import { setQuitting, stopServer } from "./server-process";
+import { restartServer, setQuitting, stopServer } from "./server-process";
 import { getMainWindow } from "./window";
 
 export type NativeUpdaterPhase =
@@ -64,6 +64,8 @@ interface NativeUpdaterDependencies {
   currentVersion: string;
   broadcast: (state: NativeUpdaterState) => void;
   prepareToQuit: () => Promise<void>;
+  /** Undo prepareToQuit: the install did not happen and the app stays open. */
+  resumeAfterFailedInstall: () => Promise<void>;
   log: Pick<Console, "info" | "warn" | "error">;
 }
 
@@ -126,6 +128,9 @@ export function createNativeUpdater(deps: NativeUpdaterDependencies): NativeUpda
   const { supported, reason, logReason } = nativeUpdateSupport(deps);
   let initialized = false;
   let installing = false;
+  /** quitAndInstall has been called, so an updater error is the install's. */
+  let handedToInstaller = false;
+  let resuming: Promise<void> = Promise.resolve();
   let state: NativeUpdaterState = {
     phase: supported ? "idle" : "unavailable",
     currentVersion: deps.currentVersion,
@@ -137,8 +142,25 @@ export function createNativeUpdater(deps: NativeUpdaterDependencies): NativeUpda
     deps.broadcast({ ...state });
   };
 
+  // Only ever run on a failure electron-updater reports, never on a timer: a
+  // server started under a real installer holds open the files it replaces, and
+  // on macOS the wait for Squirrel to take the update has no fixed length.
+  const resumeAfterFailure = (): void => {
+    if (!installing) return;
+    installing = false;
+    handedToInstaller = false;
+    resuming = deps.resumeAfterFailedInstall().catch((error: unknown) => {
+      deps.log.error("[native-updater] could not resume after a failed install:", safeError(error));
+    });
+  };
+
   const check = async (): Promise<NativeUpdaterState> => {
-    if (!supported) return { ...state };
+    // No check may be out when install() hands off: its failure would read as
+    // the install's. The download finishing makes the phase "ready" whatever a
+    // check is doing, so none starts during a download; one started from
+    // "ready" leaves that phase, and install() needs it.
+    const downloading = state.phase === "available" || state.phase === "downloading";
+    if (!supported || installing || downloading) return { ...state };
     updateState({ phase: "checking", error: undefined });
     try {
       await deps.updater.checkForUpdates();
@@ -187,6 +209,7 @@ export function createNativeUpdater(deps: NativeUpdaterDependencies): NativeUpda
       const message = safeError(error);
       deps.log.error("[native-updater] updater error:", message);
       updateState({ phase: "error", error: message });
+      if (handedToInstaller) resumeAfterFailure();
     });
     void check();
   };
@@ -195,14 +218,20 @@ export function createNativeUpdater(deps: NativeUpdaterDependencies): NativeUpda
     if (!supported || state.phase !== "ready" || installing) return false;
     installing = true;
     try {
+      // A server still starting after the last failed install would come up
+      // under this one.
+      await resuming;
       await deps.prepareToQuit();
+      handedToInstaller = true;
       deps.updater.quitAndInstall(false, true);
-      return true;
+      // electron-updater reports most failures through "error", some of them
+      // during the call above, and returns normally.
+      return installing;
     } catch (error) {
-      installing = false;
       const message = safeError(error);
       deps.log.error("[native-updater] install failed:", message);
       updateState({ phase: "error", error: message });
+      resumeAfterFailure();
       return false;
     }
   };
@@ -225,6 +254,14 @@ const adapter = createNativeUpdater({
   prepareToQuit: async () => {
     setQuitting(true);
     await stopServer();
+  },
+  resumeAfterFailedInstall: async () => {
+    setQuitting(false);
+    const { ready, cfg } = await restartServer();
+    if (!ready) throw new Error("the server did not come back");
+    // As after any server restart. The page asks for the updater's state as it
+    // loads, so it still says the update failed.
+    await getMainWindow()?.loadURL(`http://127.0.0.1:${cfg.port}/?token=${cfg.authToken}`);
   },
   log: console,
 });

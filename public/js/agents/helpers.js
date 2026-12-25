@@ -2,10 +2,12 @@
 // are pure, no DOM/state — kept here so every tab module can import without
 // pulling the rest of the page.
 
+// Safe in text and inside a quoted attribute value. Not inside the script of an
+// inline on* handler: the parser turns &#39; back into a quote before it runs.
 export function esc(s) {
   const d = document.createElement('div');
   d.textContent = s || '';
-  return d.innerHTML;
+  return d.innerHTML.replace(/'/g, '&#39;').replace(/"/g, '&quot;');
 }
 
 export function timeAgo(ts) {

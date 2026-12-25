@@ -113,7 +113,7 @@ export async function listApps(serial: string, thirdPartyOnly = true): Promise<I
     .map((l) => ({ packageName: l.slice("package:".length) }));
 }
 
-export async function launchApp(serial: string, packageName: string): Promise<void> {
+export async function launchInstalledApp(serial: string, packageName: string): Promise<void> {
   // monkey's LAUNCHER-category intent starts an app by package alone — no
   // caller-supplied launch activity needed, unlike `am start -n pkg/activity`.
   // On failure (package not installed / no launchable activity) monkey exits

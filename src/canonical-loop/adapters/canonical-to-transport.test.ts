@@ -15,9 +15,20 @@ describe("canonicalToTransport cache frontier", () => {
       msg("assistant", { text: "", toolCalls: [{ id: "tc-1", name: "shot", arguments: "{}" }] }, "m2"),
       msg("tool_result", { toolCallId: "tc-1", result: { text: "shot", images: [IMG] } }, "m3"),
       msg("assistant", { text: "done" }, "m4"),
-    ], undefined, undefined, "m3");
+    ], undefined, undefined, ["m3"]);
     expect(out.map((m) => m.cacheFrontier ?? false)).toEqual([false, false, true, false, false]);
     expect(out[2]).toMatchObject({ role: "tool", toolCallId: "tc-1" });
+  });
+
+  it("flags every settled row it is given", () => {
+    const out = canonicalToTransport([
+      msg("user", { text: "first" }, "m1"),
+      msg("assistant", { text: "answer one" }, "m2"),
+      msg("user", { text: "second" }, "m3"),
+      msg("assistant", { text: "answer two" }, "m4"),
+      msg("user", { text: "third" }, "m5"),
+    ], undefined, undefined, ["m2", "m4"]);
+    expect(out.map((m) => m.cacheFrontier ?? false)).toEqual([false, true, false, true, false]);
   });
 
   it("flags nothing without a frontier", () => {

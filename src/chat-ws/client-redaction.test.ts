@@ -9,7 +9,7 @@ import { broadcastAll, broadcastToSession } from "./broadcast.js";
 import { sendFrame } from "./frames.js";
 import { sendProcessRelayDelivery } from "./process-relay-delivery.js";
 import { sseWrite } from "../server-utils.js";
-import { redactEventCredentials } from "../security/index.js";
+import { redactCredentials, redactEventCredentials } from "../security/index.js";
 import { handleReconnectOp } from "./reconnect-op.js";
 import { appendCanonicalEvent, appendOpMessage, emitCanonicalEvent, type OpMessageRow } from "../canonical-loop/index.js";
 import { writeOp } from "../ops/op-store.js";
@@ -48,6 +48,23 @@ describe("credentials never reach a chat client", () => {
 	it("keeps tool args' shape while masking their strings", () => {
 		const out = redactEventCredentials(carriers[1]) as Extract<ServerEvent, { type: "tool_start" }>;
 		expect(out.args).toMatchObject({ headers: { Authorization: expect.any(String) }, n: 1 });
+	});
+
+	it("sseWrite masks the text an app's page is sent, and passes its other events through", () => {
+		const wire = (event: Parameters<typeof sseWrite>[1]) => {
+			const written: string[] = [];
+			sseWrite({ write: (s: string) => written.push(s) } as unknown as ServerResponse, event);
+			return written.join("");
+		};
+		const masked = redactCredentials(`here: ${KEY}`);
+		expect(masked).not.toContain(KEY);
+		for (const type of ["delta", "replace"] as const) {
+			expect(wire({ type, text: `here: ${KEY}` })).toBe(`data: ${JSON.stringify({ type, text: masked })}\n\n`);
+		}
+		expect(wire({ type: "error", message: `here: ${KEY}` })).toBe(`data: ${JSON.stringify({ type: "error", message: masked })}\n\n`);
+		for (const event of [{ type: "needs_approval" }, { type: "agent", id: "a1", name: "Mya", icon: "x" }, { type: "done" }] as const) {
+			expect(wire(event)).toBe(`data: ${JSON.stringify(event)}\n\n`);
+		}
 	});
 
 	it("SSE, socket broadcast, broadcastAll, sendFrame and the worker relay all mask the same result", () => {

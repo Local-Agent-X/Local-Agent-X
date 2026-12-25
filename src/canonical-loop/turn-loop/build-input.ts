@@ -23,6 +23,7 @@ import { dropStrandedToolResults } from "./orphan-tool-results.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { isMidLoopRow, modelRoleOfRow, type MidLoopRowKind } from "../../harness-rows.js";
 import { supersedeScreenshots } from "./supersede-screenshots.js";
+import { settledRows } from "./settled-rows.js";
 
 export async function buildTurnInput(
   op: Op,
@@ -53,7 +54,8 @@ export async function buildTurnInput(
   const screens = supersedeScreenshots(messages);
   messages = screens.messages;
   let viewCompacted = screens.changed;
-  let cacheFrontierMessageId: string | undefined;
+  let prunedThrough: string | undefined;
+  let viewShape: string | undefined;
   if (model) {
     // Baseline floor: the system prompt + tool manifest (+ memory + any
     // subprocess system/MCP wrapping) the adapter sends OUTSIDE `messages` —
@@ -106,7 +108,10 @@ export async function buildTurnInput(
     );
     messages = compacted.messages;
     viewCompacted = viewCompacted || compacted.compacted;
-    cacheFrontierMessageId = compacted.cacheFrontierMessageId;
+    prunedThrough = compacted.cacheFrontierMessageId;
+    // A superseded screenshot changes rows the shape does not name, so a view
+    // that carries one is matched to no later view.
+    if (!screens.changed) viewShape = compacted.viewShape;
   }
   // Tool checks that ask "does the model still hold X" read this view, not the
   // transcript (tool-execution/model-view.ts).
@@ -141,7 +146,9 @@ export async function buildTurnInput(
   // provider_state so the NEXT turn's context sizing knows this turn's usage
   // describes the summary view, not the full replay (see types.ts).
   if (viewCompacted) input.viewCompacted = true;
-  if (cacheFrontierMessageId) input.cacheFrontierMessageId = cacheFrontierMessageId;
+  if (viewShape !== undefined) input.viewShape = viewShape;
+  const settled = settledRows(messages, turnIdx, prunedThrough);
+  if (settled.length > 0) input.cacheFrontierMessageIds = settled;
 
   // Per-step effort hint: a mechanical continuation (trailing all-ok
   // file-mechanics tool_result batch, turn > 0) lets adapters down-shift

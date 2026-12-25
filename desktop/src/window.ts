@@ -219,32 +219,48 @@ export function createWindow(): void {
   // window's own document counts: a frame inside the shell that fails (a pinned
   // app whose folder is gone answers 404 with X-Frame-Options: DENY) leaves the
   // shell standing, and reloading it would blank the window and drop the route.
+  // The 90s are per spell of failures: a spell ends when the shell loads or when
+  // the window gives up, and the next failure starts a new one.
   const LOAD_RETRY_DEADLINE_MS = 90_000;
   const LOAD_RETRY_DELAY_MS = 1_000;
-  let retryPending = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let retryStartedAt = 0;
+  // Chromium's error page also ends in did-finish-load, with getURL() still
+  // answering the address that failed. Only a document that really arrived gets
+  // did-navigate, so that is what tells the shell from the error page.
+  let onErrorPage = false;
+  const cancelRetry = (): void => {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+  };
 
   mainWindow.webContents.on("did-fail-load", (_e, errorCode, _desc, validatedURL, isMainFrame) => {
     if (!isMainFrame || errorCode === -3) return;
+    onErrorPage = true;
     if (validatedURL && !validatedURL.startsWith(serverOrigin)) return;
-    if (retryPending) return;
+    if (retryTimer) return;
     if (retryStartedAt === 0) retryStartedAt = Date.now();
     if (Date.now() - retryStartedAt > LOAD_RETRY_DEADLINE_MS) {
       console.error(`[desktop] Gave up loading ${serverOrigin} after ${LOAD_RETRY_DEADLINE_MS}ms — server not responding`);
+      retryStartedAt = 0;
       return;
     }
-    retryPending = true;
-    setTimeout(() => {
-      retryPending = false;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
       mainWindow?.loadURL(buildAppUrl());
     }, LOAD_RETRY_DELAY_MS);
   });
+  mainWindow.webContents.on("did-navigate", () => { onErrorPage = false; });
 
   // The in-window titlebar (Windows/Linux) ships in app.html, gated by the
   // platform-win body class the preload sets before first paint — no runtime
   // injection. macOS uses the native top-of-screen menu (app-menu.ts).
   mainWindow.webContents.on("did-finish-load", () => {
     const currentUrl = mainWindow?.webContents.getURL() ?? "";
+    if (!onErrorPage && isAppShellUrl(currentUrl)) {
+      cancelRetry();
+      retryStartedAt = 0;
+    }
     if (!currentUrl.startsWith(serverOrigin)) return;
     // Electron persists zoom per-origin, so one accidental Ctrl+- otherwise
     // sticks across every future boot. Pin each app load back to 100% (and
@@ -356,6 +372,7 @@ export function createWindow(): void {
   });
 
   mainWindow.on("closed", () => {
+    cancelRetry();
     mainWindow = null;
   });
   startNativeViewLog(mainWindow);

@@ -13,7 +13,7 @@ import { ctx, readEmail, STATEMENT, useIsolatedSession, verdict } from "./privat
 const nut = vi.hoisted(() => ({ getActiveWindow: vi.fn() }));
 vi.mock("@nut-tree-fork/nut-js", () => nut);
 const driver = vi.hoisted(() => ({ typeText: vi.fn(), pressKeys: vi.fn() }));
-vi.mock("../tools/input-driver.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../tools/input-driver.js")>()), ...driver }));
+vi.mock("../tools/input-driver.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../tools/input-driver.js")>()), pressKeys: driver.pressKeys, typeOnDesktop: driver.typeText }));
 
 useIsolatedSession();
 

@@ -63,10 +63,11 @@ const RETRY_POLICIES: Record<string, OpRetryPolicy> = {
   [OP_TYPE.selfEdit]:       { maxRecoveryAttempts: 2, backoffMs: [10_000, 60_000] },
   "smoke-test":           { maxRecoveryAttempts: 1, backoffMs: [5_000] },
   // A model provider briefly down before any answer reached the user (a 5xx,
-  // overloaded, a timeout, or a rate limit that says when it lifts): the op
-  // is parked and sent again on the same provider and model
-  // (canonical-loop/turn-loop/provider-recovery-ladder.ts). Keyed by lane,
-  // not op type: chat waits about 2 minutes, every other lane about 10.
+  // overloaded, a timeout): the op is parked and sent again on the same
+  // provider and model (canonical-loop/turn-loop/provider-recovery-ladder.ts).
+  // Keyed by lane, not op type: chat waits about 2 minutes, every other lane
+  // about 10. A rate limit is not on this schedule: it is waited until it
+  // lifts, on the ladder's own steps.
   [PROVIDER_OUTAGE_INTERACTIVE]: { maxRecoveryAttempts: 3, backoffMs: [15_000, 30_000, 60_000] },
   [PROVIDER_OUTAGE_OTHER]: { maxRecoveryAttempts: 8, backoffMs: [15_000, 30_000, 60_000, 60_000, 60_000, 120_000, 120_000, 120_000] },
 };

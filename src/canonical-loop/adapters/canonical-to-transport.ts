@@ -52,7 +52,7 @@ import type { TransportMessage } from "./anthropic.js";
 import { sanitizeAssistantTextForRebuild } from "../../anthropic-client/parse.js";
 import { createLogger } from "../../logger.js";
 import { toolResultPayload } from "../turn-loop/content-extract.js";
-import { extractText } from "./openai-compat/helpers.js";
+import { extractTextField } from "./openai-compat/helpers.js";
 
 const sanitizerLogger = createLogger("canonical-loop.rebuild-sanitizer");
 
@@ -60,10 +60,10 @@ export function canonicalToTransport(
   messages: CanonicalMessage[],
   pendingRedirect: TurnInput["pendingRedirect"],
   validToolNames?: ReadonlySet<string>,
-  /** TurnInput.cacheFrontierMessageId: the transport row built from this
-   *  canonical row is flagged `cacheFrontier`, for a provider that places
-   *  explicit cache breakpoints. */
-  cacheFrontierMessageId?: string,
+  /** TurnInput.cacheFrontierMessageIds: the transport row built from each of
+   *  these canonical rows is flagged `cacheFrontier`, for a provider that
+   *  places explicit cache breakpoints. */
+  cacheFrontierMessageIds?: readonly string[],
   /** Reasoning to send back, by assistant messageId (row-reasoning.ts
    *  replayableReasoning): rides on that row as `reasoningPayload`. */
   reasoning?: ReadonlyMap<string, unknown>,
@@ -82,19 +82,20 @@ export function canonicalToTransport(
       pendingImageSidecars = [];
     }
   };
-  // Where the frontier row's own message lands: each row pushes its message
+  // Where each frontier row's own message lands: each row pushes its message
   // first (a tool row's image sidecar is deferred past the run).
-  let frontierAt = -1;
+  const frontierIds = new Set(cacheFrontierMessageIds);
+  const frontiersAt: number[] = [];
   for (const m of messages) {
     if (m.role !== "tool_result") flushImageSidecars();
-    if (cacheFrontierMessageId !== undefined && m.messageId === cacheFrontierMessageId) frontierAt = out.length;
+    if (frontierIds.has(m.messageId)) frontiersAt.push(out.length);
     const c = m.content as Record<string, unknown> | string | null | undefined;
     if (m.role === "system") {
-      out.push({ role: "system", content: extractText(c) });
+      out.push({ role: "system", content: extractTextField(c) });
       continue;
     }
     if (m.role === "user") {
-      const text = extractText(c);
+      const text = extractTextField(c);
       const images = extractUserImages(c);
       out.push({
         role: "user",
@@ -147,13 +148,15 @@ export function canonicalToTransport(
       continue;
     }
     if (m.role === "control") {
-      const text = extractText(c);
+      const text = extractTextField(c);
       if (text) out.push({ role: "user", content: `[CONTROL] ${text}` });
       continue;
     }
   }
   flushImageSidecars();
-  if (frontierAt >= 0 && frontierAt < out.length) out[frontierAt] = { ...out[frontierAt], cacheFrontier: true };
+  for (const at of frontiersAt) {
+    if (at < out.length) out[at] = { ...out[at], cacheFrontier: true };
+  }
   if (pendingRedirect) {
     // FOLD the redirect into a trailing user row when there is one, instead of
     // pushing a second user row after it. Two reasons, both load-bearing:
@@ -187,7 +190,7 @@ function assistantRow(c: unknown, validToolNames: ReadonlySet<string> | undefine
   // that leaked into content text on a prior turn and replace with a
   // corrective marker — breaks the feedback loop where claude sees its
   // own bad output and learns to repeat the pattern.
-  const text = replayed !== undefined && typeof obj.textWithoutUpdates === "string" ? obj.textWithoutUpdates : extractText(c);
+  const text = replayed !== undefined && typeof obj.textWithoutUpdates === "string" ? obj.textWithoutUpdates : extractTextField(c);
   const { cleaned, leaks } = sanitizeAssistantTextForRebuild(text, validToolNames);
   if (leaks.length > 0) {
     sanitizerLogger.info(

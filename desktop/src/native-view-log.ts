@@ -24,14 +24,25 @@ const POLL_MS = 1000;
 const MAX_BYTES = 2 * 1024 * 1024;
 const LOG_FILE = "native-views.log";
 
-/** What a web contents shows: the path on the app's own origin, the host
- *  elsewhere. Never the query, which carries the operator token. */
+/** The schemes, besides http(s), a line may name. */
+const NAMED_SCHEMES = new Set([
+	"about", "blob", "chrome", "chrome-error", "chrome-extension", "data", "devtools",
+	"file", "javascript", "mailto", "tel", "view-source", "ws", "wss",
+]);
+
+/** What a web contents shows: the path on the app's own origin, the host of
+ *  another site, else the scheme. Never the query, which carries the operator
+ *  token, and never a scheme that isn't in NAMED_SCHEMES: `user:password@host`
+ *  parses with the user name as its scheme. Origins are compared for http(s)
+ *  only: a blob's is that of the address inside it. */
 export function describeUrl(url: string, appOrigin: string): string {
 	try {
 		const u = new URL(url);
-		if (u.origin === appOrigin) return `app${u.pathname}`;
-		if (u.protocol === "http:" || u.protocol === "https:") return u.host;
-		return u.protocol.replace(/:$/, "") || "blank";
+		if (u.protocol === "http:" || u.protocol === "https:") {
+			return u.origin === appOrigin ? `app${u.pathname}` : u.host;
+		}
+		const scheme = u.protocol.slice(0, -1);
+		return NAMED_SCHEMES.has(scheme) ? scheme : "other";
 	} catch {
 		return "blank";
 	}

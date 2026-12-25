@@ -203,14 +203,17 @@ const MAX_TOOL_NAMES = 40;
  *
  * `sessionId` is genuinely first-party and gets the identical treatment anyway
  * — it costs nothing and removes a thing to reason about later.
+ *
+ * The failure review passes its tool name, status and error line through here
+ * too: they are model- and tool-authored text for the same reason.
  */
-function plainField(value: string): string {
+export function plainField(value: string, maxChars: number): string {
   return value
     .replace(/[<>]/g, "")
     .replace(/[\p{Cc}\p{Cf}]/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, MAX_FIELD_CHARS);
+    .slice(0, maxChars);
 }
 
 /**
@@ -231,14 +234,14 @@ function plainField(value: string): string {
  * it early. Its `source` argument is a fixed literal here, never interpolated.
  */
 export function buildSkillReviewMessage(input: SkillReviewMessageInput): string {
-  const names = input.toolSequence.slice(0, MAX_TOOL_NAMES).map(plainField).filter(Boolean);
+  const names = input.toolSequence.slice(0, MAX_TOOL_NAMES).map((name) => plainField(name, MAX_FIELD_CHARS)).filter(Boolean);
   const omitted = Math.max(0, input.toolSequence.length - names.length);
   const tools = names.length
     ? `${names.join(" -> ")}${omitted > 0 ? ` (+${omitted} more)` : ""}`
     : "(none recorded)";
 
   const fenced = [
-    `Reviewed session: ${plainField(input.sessionId)}`,
+    `Reviewed session: ${plainField(input.sessionId, MAX_FIELD_CHARS)}`,
     `Tool sequence: ${tools}`,
     "",
     "Conversation:",

@@ -72,6 +72,9 @@ export interface TurnInput {
    * usage (its token counts describe the summary view, not the full replay).
    */
   viewCompacted?: boolean;
+  /** The shape of that view (ProviderStateEnvelope.viewShape), stamped with
+   *  viewCompacted. Adapters ignore it. */
+  viewShape?: string;
   /**
    * How many rows at the TAIL of the request the adapter builds are sent on
    * this turn only, and are therefore gone from the next one. Today that is
@@ -86,14 +89,17 @@ export interface TurnInput {
    */
   ephemeralTailMessages?: number;
   /**
-   * The messageId of the last row of history the view has settled: the tool-
-   * round prune's last stubbed row (turn-loop/prune-tool-rounds.ts). Rows up to
-   * it stay byte-identical until the next prune batch, which only changes rows
-   * after it. An adapter with explicit cache breakpoints may place a second
-   * conversation breakpoint on it, so a batch reads the prefix back instead of
-   * rewriting the whole history. Absent: no settled frontier this turn.
+   * The messageIds of rows where the view's history is settled, oldest first
+   * (turn-loop/settled-rows.ts): everything up to each one is sent again
+   * byte-identical by later requests, whatever the view does to the rows
+   * after it. A provider that caches by explicit breakpoints can only read
+   * back what an earlier request marked, and only looks a short way behind a
+   * mark, so an adapter for one places a conversation breakpoint on each of
+   * the last two: the earlier is where an earlier request wrote, the later
+   * is where the next one will read. Providers that cache by prefix on
+   * their own need nothing and ignore it. Absent: nothing settled this turn.
    */
-  cacheFrontierMessageId?: string;
+  cacheFrontierMessageIds?: string[];
 }
 
 export type AdapterReport =

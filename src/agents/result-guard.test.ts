@@ -1,66 +1,69 @@
 import { describe, it, expect } from "vitest";
-import {
-  looksLikeClarificationRequest,
-  looksLikeUnsubstantiatedCompletion,
-  looksLikeEmptyOrErrorOnly,
-} from "./result-guard.js";
+import { finishedRunFailure, judgeFinishedRun, looksLikeEmptyOrErrorOnly, NOTHING_CHANGED_NOTE, type FinishedRunFacts } from "./result-guard.js";
+import { REPORT_WORDS } from "./report-words.test-helper.js";
 
-describe("looksLikeUnsubstantiatedCompletion", () => {
-  it("fires on a committing claim with no committed work", () => {
-    const v = looksLikeUnsubstantiatedCompletion("Saved everything to memory. ✅ Done.", false);
-    expect(v.isUnsubstantiated).toBe(true);
-    expect(v.matchedPhrase).toBeTruthy();
+/** Every combination of what the harness can know of a finished run. */
+const ALL_FACTS: FinishedRunFacts[] = [null, "the run was cancelled"].flatMap((shortfall) =>
+  [true, false].flatMap((committedWork) =>
+    [true, false].map((canCommit) => ({ shortfall, committedWork, canCommit }))));
+
+const REPORTS = REPORT_WORDS;
+
+describe("judgeFinishedRun", () => {
+  it("fails a run that did not finish, and says why ahead of what it wrote", () => {
+    const v = judgeFinishedRun({ shortfall: "the run was cancelled", committedWork: true, canCommit: true }, "Half a report.");
+    expect(v).toMatchObject({ success: false, result: "[Agent did not finish: the run was cancelled]\n\nHalf a report." });
   });
 
-  it("never fires when committedWork is true", () => {
-    const v = looksLikeUnsubstantiatedCompletion("Saved everything to memory. ✅ Done.", true);
-    expect(v.isUnsubstantiated).toBe(false);
+  it("fails a run that changed nothing and wrote nothing, and not one whose change is its receipt", () => {
+    expect(judgeFinishedRun({ shortfall: null, committedWork: false, canCommit: true }, "").success).toBe(false);
+    expect(judgeFinishedRun({ shortfall: null, committedWork: false, canCommit: false }, "[Agent timed out]").success).toBe(false);
+    expect(judgeFinishedRun({ shortfall: null, committedWork: true, canCommit: true }, "")).toEqual({ success: true, result: "" });
   });
 
-  it("does not fire on a research/recommendation report with no committing verb", () => {
-    const v = looksLikeUnsubstantiatedCompletion(
-      "...based on this analysis I recommend X.",
-      false,
-    );
-    expect(v.isUnsubstantiated).toBe(false);
-  });
-
-  it("does not throw or fire on empty input", () => {
-    const v = looksLikeUnsubstantiatedCompletion("", false);
-    expect(v.isUnsubstantiated).toBe(false);
-  });
-
-  // 2026-12-12: a worker told to change nothing reported honestly that it
-  // changed nothing, and was marked a false completion.
-  it("does not count work reported as not done", () => {
-    for (const report of [
-      "Nothing in the repo was changed: no edits, commits or branches. Nothing was installed.",
-      "**Not done:** all four parts of the task, and there are no before/after numbers.",
-      "- No files were created or deleted.\n- The task is not complete.",
-      "I couldn't save the file, so nothing was written.",
-    ]) {
-      expect(looksLikeUnsubstantiatedCompletion(report, false), report).toEqual({ isUnsubstantiated: false });
+  // The class, not the case: a worker's report was read for words twice
+  // (2026-12-12, 2026-12-23) and a correct run marked failed each time.
+  it("never fails a run that ended on its own for anything its report says", () => {
+    for (const facts of ALL_FACTS.filter((f) => f.shortfall === null)) {
+      for (const report of REPORTS) {
+        const v = judgeFinishedRun(facts, report);
+        expect(v.success, `${JSON.stringify(facts)} :: ${report.slice(0, 60)}`).toBe(true);
+        expect(v.result.startsWith(report), "the report reaches its reader whole and first").toBe(true);
+      }
     }
   });
 
-  it("does not count words inside quoted errors, commands or code", () => {
-    const report = "Step 1 was refused. The exact error:\n```\nBLOCKED: the package could not be installed; nothing was saved\n```\n"
-      + "It also printed `npm ERR! installed 0 packages` and said \"update completed with errors\". Stopping here.";
-    expect(looksLikeUnsubstantiatedCompletion(report, false).isUnsubstantiated).toBe(false);
+  it("gives every report the same verdict under the same facts", () => {
+    for (const facts of ALL_FACTS) {
+      const verdicts = new Set(REPORTS.map((report) => judgeFinishedRun(facts, report).success));
+      expect(verdicts.size, JSON.stringify(facts)).toBe(1);
+    }
   });
 
-  it("still catches an affirmative claim beside a denial or a quote", () => {
-    expect(looksLikeUnsubstantiatedCompletion("I created the config file, but didn't run the tests.", false))
-      .toEqual({ isUnsubstantiated: true, matchedPhrase: "created" });
-    expect(looksLikeUnsubstantiatedCompletion("Ran `ls`. Nothing failed. All done.", false).isUnsubstantiated).toBe(true);
-    expect(looksLikeUnsubstantiatedCompletion("error text ends here\n```\nInstalled the dependencies.", false).isUnsubstantiated).toBe(true);
+  it("states that nothing changed after the report of a run that could have changed something, whatever the report says", () => {
+    for (const report of REPORTS) {
+      expect(judgeFinishedRun({ shortfall: null, committedWork: false, canCommit: true }, report).result).toBe(`${report}\n\n${NOTHING_CHANGED_NOTE}`);
+      // A run whose tools cannot write (a read-only reviewer) has nothing to be contradicted on.
+      expect(judgeFinishedRun({ shortfall: null, committedWork: false, canCommit: false }, report).result).toBe(report);
+      expect(judgeFinishedRun({ shortfall: null, committedWork: true, canCommit: true }, report).result).toBe(report);
+    }
   });
 });
 
-describe("looksLikeClarificationRequest", () => {
-  it("still flags clarification asks", () => {
-    const v = looksLikeClarificationRequest("Please send the topic.");
-    expect(v.isClarificationRequest).toBe(true);
+describe("finishedRunFailure (the verdict every lane shares)", () => {
+  it("names the two ways a finished run is not a success, and no other", () => {
+    expect(finishedRunFailure({ shortfall: "the run was cancelled", committedWork: true }, "A full report.")).toEqual({ kind: "unfinished", why: "the run was cancelled" });
+    expect(finishedRunFailure({ shortfall: null, committedWork: false }, "  ")).toEqual({ kind: "nothing-to-show", why: "empty output" });
+    expect(finishedRunFailure({ shortfall: null, committedWork: true }, "")).toBeNull();
+  });
+
+  it("is the same for every report under the same facts", () => {
+    for (const shortfall of [null, "the run failed: transport_error"]) {
+      for (const committedWork of [true, false]) {
+        const kinds = new Set(REPORT_WORDS.map((report) => finishedRunFailure({ shortfall, committedWork }, report)?.kind ?? "success"));
+        expect([...kinds], `${shortfall} / ${committedWork}`).toEqual([shortfall ? "unfinished" : "success"]);
+      }
+    }
   });
 });
 

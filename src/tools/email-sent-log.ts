@@ -2,7 +2,7 @@
 // that went out (email_send records it after the server accepted it). Every
 // chat, channel and background run sends through the one tool, so this is the
 // one record a new chat can check before it writes to someone again
-// (email-repeat-check.ts). Kept for REPEAT_WINDOW_MS; nothing else reads it.
+// (email-repeat-check.ts). Kept for EMAIL_REPEAT_WINDOW_MS; nothing else reads it.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -23,7 +23,7 @@ export interface SentEmail {
 }
 
 /** How far back a new email is compared with what was sent. */
-export const REPEAT_WINDOW_MS = 48 * 60 * 60 * 1000;
+export const EMAIL_REPEAT_WINDOW_MS = 48 * 60 * 60 * 1000;
 const EXCERPT_CHARS = 2000;
 const MAX_ENTRIES = 200;
 
@@ -32,7 +32,7 @@ function path(): string {
 }
 
 /** Bare, lower-case addresses from a header-style list ("Ann <a@x.com>, b@y.com"). */
-export function addressesIn(list: string): string[] {
+export function recipientsIn(list: string): string[] {
   return [...list.matchAll(/[^\s<>,;"]+@[^\s<>,;"]+/g)].map((m) => m[0].toLowerCase());
 }
 
@@ -40,7 +40,7 @@ export function loadSent(now = Date.now()): SentEmail[] {
   try {
     if (!existsSync(path())) return [];
     const raw = JSON.parse(readFileSync(path(), "utf-8")) as { sent?: SentEmail[] };
-    return (raw.sent ?? []).filter((e) => now - e.at < REPEAT_WINDOW_MS);
+    return (raw.sent ?? []).filter((e) => now - e.at < EMAIL_REPEAT_WINDOW_MS);
   } catch {
     // An unreadable log only costs the repeat check its memory.
     return [];

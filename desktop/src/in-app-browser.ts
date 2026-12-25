@@ -179,9 +179,15 @@ function stateFor(viewId: string): CoDriveState {
 
 /** Attach the co-drive hooks to a pooled view's webContents. Called once
  *  per view from browser-views.ts createBrowserView. Never preventDefaults —
- *  human input always passes through; we only observe. */
+ *  human input always passes through; we only observe.
+ *
+ *  The state belongs to this webContents, not to the id: closing a chat's home
+ *  tab makes a new view under the same id before the closed page's `destroyed`
+ *  has to have fired. So arming never reuses what the id held, and a teardown
+ *  removes the entry only while it is still this page's. */
 export function armCoDrive(viewId: string, wc: WebContents): void {
-	const state = stateFor(viewId);
+	const state = createCoDriveState();
+	coDriveStates.set(viewId, state);
 	// Fires for every WebInputEvent the renderer receives — user AND
 	// synthetic sendInputEvent traffic alike; the token accounting in
 	// noteObservedInput tells them apart (see module doc). The user's own
@@ -199,7 +205,7 @@ export function armCoDrive(viewId: string, wc: WebContents): void {
 		noteFocus(state, Date.now());
 	});
 	wc.once("destroyed", () => {
-		coDriveStates.delete(viewId);
+		if (coDriveStates.get(viewId) === state) coDriveStates.delete(viewId);
 	});
 }
 

@@ -37,7 +37,7 @@ export interface ActionTable {
 /** A table whose membership no importer can change — see the header. The Set
  *  lives only in this closure; the returned object is frozen and hands out
  *  nothing but answers and an iterator. */
-function sealedTable(values: Iterable<string>): ActionTable {
+export function sealedTable(values: Iterable<string>): ActionTable {
   const set = new Set(values);
   return Object.freeze({
     has: (action: string): boolean => set.has(action),

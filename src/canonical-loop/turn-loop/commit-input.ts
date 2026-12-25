@@ -49,6 +49,7 @@ export function commitTurnInput(turn: CommittableTurn): CommitTurnInput {
   const providerState: ProviderStateEnvelope = {
     ...call.result.providerState,
     viewCompacted: turn.input.viewCompacted === true,
+    ...(typeof turn.input.viewShape === "string" ? { viewShape: turn.input.viewShape } : {}),
   };
   return {
     op: turn.op,

@@ -4,6 +4,14 @@
 // All reads/writes go through the shared script-scope `chats`/`projects`
 // bindings declared in app-state.js.
 
+/** The project a chat is in after a server answer asked for at `askedAt`: this
+ *  page's, or the server's when it has none here. An answer asked for before
+ *  the chat was last moved (moveChat) may still name the project it left. */
+function projectAfterSync(local, serverProjectId, askedAt) {
+  if (local.projectId || local._movedAt >= askedAt) return local.projectId;
+  return serverProjectId;
+}
+
 // Fetch chats from server (source of truth), merge with cache.
 // Sidebar render only needs {id, title, updatedAt, messageCount} — full
 // message bodies are fetched lazily in selectChat() on click. Eagerly
@@ -13,6 +21,7 @@
 // when the user actually opens that chat.
 async function syncChatsFromServer() {
   try {
+    const askedAt = Date.now();
     const res = await fetch(`${API}/api/sessions`, { headers: { Authorization: `Bearer ${AUTH_TOKEN}` } });
     if (!res.ok) return;
     const serverList = await res.json(); // [{id, title, updatedAt, messageCount, projectId}]
@@ -44,7 +53,8 @@ async function syncChatsFromServer() {
         // Heal a local copy that lost its projectId (older cache, or a prior
         // sync that dropped it) from the server's now-durable value. Local is
         // at-or-newer, so don't overwrite an existing local projectId.
-        if (srv.projectId && !local.projectId) local.projectId = srv.projectId;
+        const projectId = projectAfterSync(local, srv.projectId, askedAt);
+        if (projectId) local.projectId = projectId;
         // The server fixed the mode on the session's first message (src/session/mode.ts).
         if (srv.mode === 'code') local.mode = 'code';
         // The title is the server's: a rename on another device lands there.
@@ -70,8 +80,11 @@ async function syncChatsFromServer() {
         // Server's projectId is now durable and authoritative; fall back to
         // the local value only for sessions saved before the backend tracked
         // it. This is the fix for the sync-drops-projectId bug that silently
-        // unscoped project chats.
-        stub.projectId = srv.projectId || (local && local.projectId) || undefined;
+        // unscoped project chats. A list older than the chat's last move is
+        // not: it may name the project the chat left.
+        const movedSince = !!local && local._movedAt >= askedAt;
+        stub.projectId = (!movedSince && srv.projectId) || (local && local.projectId) || undefined;
+        if (movedSince) stub._movedAt = local._movedAt;
         if (srv.mode === 'code' || (local && local.mode === 'code')) stub.mode = 'code';
         if (srv.startedFrom || (local && local.startedFrom)) stub.startedFrom = srv.startedFrom || local.startedFrom;
         if (local) {
@@ -164,6 +177,7 @@ async function hydrateChat(chat, opts) {
   // being discarded. Default (no opts) is unchanged — normal periodic/select
   // hydrates keep their local-is-authoritative behavior.
   const force = !!(opts && opts.force);
+  const askedAt = Date.now();
   try {
     const res = await fetch(`${API}/api/sessions/${chat.id}`, { headers: { Authorization: `Bearer ${AUTH_TOKEN}` } });
     if (!res.ok) { delete chat._needsHydrate; return; }
@@ -171,7 +185,7 @@ async function hydrateChat(chat, opts) {
     // projectId is now server-durable: prefer the local value (may be a fresh
     // move not yet synced), fall back to the server's so a null local can't
     // wipe the binding. compactedAt stays client-only.
-    session.projectId = chat.projectId || session.projectId;
+    session.projectId = projectAfterSync(chat, session.projectId, askedAt);
     session.compactedAt = chat.compactedAt;
     if (chat.archived) session.archived = true;
     // Don't let a stale server snapshot overwrite messages the client just

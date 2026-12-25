@@ -18,7 +18,7 @@ import type { Op } from "../ops/types.js";
 import type { RootStarter } from "../ops/op-starter.js";
 import { createLogger } from "../logger.js";
 import { formatAgentDisplayName } from "./agent-display-name.js";
-import { registerRunningWorkersProbe } from "./running-workers.js";
+import { registerRunNameProbe, registerRunningWorkersProbe } from "./running-workers.js";
 
 const logger = createLogger("agency.handler");
 import type {
@@ -65,6 +65,7 @@ export class Handler {
   constructor() {
     this.messageBus = new AgencyMessageBus();
     registerRunningWorkersProbe((parentSessionId) => this.hasRunningWorkersFor(parentSessionId));
+    registerRunNameProbe((runSessionId) => this.runNamed(runSessionId));
   }
 
   static getInstance(): Handler {
@@ -123,6 +124,7 @@ export class Handler {
       ...(config.parentAgentId ? { parentAgentId: config.parentAgentId } : {}),
       ...(config.reportsToSpawner ? { reportsToSpawner: true } : {}),
       runSessionId: config.runSessionId,
+      ...(config.modelPinned ? { modelPinned: config.modelPinned } : {}),
       toolCalls: 0,
       abortController: ac,
     };
@@ -335,6 +337,19 @@ export class Handler {
     return false;
   }
 
+  /** The name of the run in `runSessionId` (running-workers.ts runNameOfSession).
+   *  An ended run still names its own session, which was never anyone else's;
+   *  a session it borrowed is its owner's again once the run has ended. */
+  private runNamed(runSessionId: string): string | undefined {
+    for (const agent of this.agents.values()) {
+      if ((agent.runSessionId ?? `agent-${agent.id}`) === runSessionId) return agent.name;
+    }
+    for (const agent of this.retired.values()) {
+      if (!agent.runSessionId && `agent-${agent.id}` === runSessionId) return agent.name;
+    }
+    return undefined;
+  }
+
   getAgentStatus(agentId?: string): FieldAgentStatus | FieldAgentStatus[] {
     if (agentId) {
       const agent = this.agents.get(agentId) ?? this.retired.get(agentId);
@@ -433,6 +448,13 @@ export class Handler {
     if (toolName) agent.output.push(`[tool] ${toolName}...`);
     noteAgentNow(agent, "tool", toolName, Date.now());
     this.announceNow(agent);
+  }
+
+  /** The provider and model the run's requests go to, as its driver resolved
+   *  them: what agent_status tells its spawner (handler-status.ts). */
+  noteAgentModel(agentId: string, model: string): void {
+    const agent = this.agents.get(agentId);
+    if (agent) agent.model = model;
   }
 
   /** The run is over and its work is being checked before it merges (handler-status.ts). */

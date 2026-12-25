@@ -12,6 +12,7 @@
 //
 // External deps from chat.js:
 //   - window.esc                    (defined in shared.js)
+//   - apiPost                       (defined in shared-api.js)
 //   - window.sendApprovalResponse   (helper exposed by chat.js — wraps the
 //                                    chat WS send so this module never
 //                                    touches chat WS state directly)
@@ -76,6 +77,7 @@ function makeApprovalCard(approvalId, toolName, context, argsPreview, rememberab
   const send = (approved) => {
     const cb = card.querySelector('.always-cb');
     const always = !!(cb && cb.checked);
+    let sent = false;
     try {
       if (typeof window.sendApprovalResponse === 'function') {
         // Durable-sourced cards (rediscovered via /api/approvals/pending)
@@ -85,9 +87,15 @@ function makeApprovalCard(approvalId, toolName, context, argsPreview, rememberab
         const found = (window.ChatStreamStore && typeof ChatStreamStore.findApproval === 'function')
           ? ChatStreamStore.findApproval(approvalId) : null;
         const opId = found && found.approval ? found.approval.opId : null;
-        window.sendApprovalResponse(approvalId, approved, approved && always, opId);
+        sent = window.sendApprovalResponse(approvalId, approved, approved && always, opId) === true;
       }
-    } catch {}
+    } catch (e) { console.error('[approvals] the answer could not be sent', e); }
+    // Not sent: the agent is still waiting, so the card claims nothing and
+    // keeps its buttons for when the connection is back.
+    if (!sent) {
+      card.querySelector('.approval-status').textContent = 'Not sent: the connection to the agent is down. Answer again when it is back.';
+      return;
+    }
     card.querySelector('.approval-status').textContent = approved ? (always ? (offer ? 'Approved, and ' + offer.charAt(0).toLowerCase() + offer.slice(1) : 'Approved (remembered for session)') : 'Approved') : 'Denied';
     card.classList.add(approved ? 'approved' : 'denied');
     card.querySelectorAll('button').forEach(b => b.disabled = true);
@@ -166,12 +174,13 @@ function appendToolChip(bodyEl, chip) {
       btn.textContent = a.label || a.tool || 'Run';
       btn.style.cssText = 'padding:.15rem .5rem;border:1px solid var(--border,#3a3a3a);border-radius:.3rem;background:transparent;color:inherit;font:inherit;cursor:pointer';
       btn.addEventListener('click', () => {
-        btn.disabled = true; btn.textContent = '…';
-        fetch('/api/op/kill', {
-          method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ op_id: a?.args?.op_id || chip.opId }),
-        }).then(r => r.json()).then(j => {
-          btn.textContent = j?.ok ? 'killed' : 'failed';
+        btn.disabled = true; btn.textContent = '…'; btn.title = '';
+        apiPost('/api/op/kill', { op_id: a?.args?.op_id || chip.opId }).then(j => {
+          if (j?.ok) { btn.textContent = 'killed'; return; }
+          // The route sends no error only when the op is unknown or already over.
+          btn.textContent = j?.error ? 'failed' : 'not running';
+          btn.title = j?.error || 'This op has already finished or no longer exists.';
+          btn.disabled = false;
         }).catch(() => { btn.textContent = 'error'; btn.disabled = false; });
       });
       el.appendChild(btn);

@@ -15,9 +15,11 @@
 
 import { getApprovalManager, onApprovalSettled } from "../approval-manager.js";
 import { registerDesktopApprovalAwayHandler } from "../desktop-bridge.js";
+import { redactString } from "../ops/redactor.js";
+import type { ActionPreview } from "../types.js";
 import { inboxStore, postToInbox, resolveInboxWhere } from "./index.js";
-import { APPROVAL_ACTIONS, type InboxActResult } from "./approvals.js";
-import { clip } from "./producers.js";
+import { APPROVAL_ACTIONS, describeDeferredArgs, type InboxActResult } from "./approvals.js";
+import { MAX_INBOX_BODY } from "./store.js";
 import type { InboxItem } from "./types.js";
 
 export interface LiveCard {
@@ -26,6 +28,72 @@ export interface LiveCard {
   toolName: string;
   /** The card's sentence, as the chat shows it. */
   context: string;
+  /** What the card shows will run, when it carries a typed preview. */
+  preview?: ActionPreview;
+  /** The call's arguments, without the dispatcher's `_` keys. */
+  args: Record<string, unknown>;
+}
+
+const CLOSING = "Approve or Decline answers the card in the chat; the agent is waiting on it.";
+/** What the context and the action share: the body, less the closing sentence
+ *  and the blank line after each part. */
+const PARTS_CHARS = MAX_INBOX_BODY - CLOSING.length - 4;
+/** Kept for the action however long the context is. */
+const ACTION_CHARS = 2_400;
+/** A folder, and the review's findings, leave the rest of the action to the command. */
+const FOLDER_CHARS = 300;
+const REVIEW_CHARS = 1_200;
+const MARKER_CHARS = 60;
+
+/** Text as the owner reads it elsewhere: line breaks kept, secrets masked.
+ *  Always before a cut, since half a secret no longer matches its pattern. */
+function masked(text: string): string {
+  return redactString(text.replace(/\r\n/g, "\n").trim()).redacted;
+}
+
+/** Text over `max` keeps its start and its end and says how much is missing
+ *  between them: what a plain cut hides at the end may be the dangerous part. */
+function keepEnds(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const kept = max - MARKER_CHARS;
+  const head = Math.ceil(kept / 2);
+  const tail = kept - head;
+  return `${text.slice(0, head)}\n[… ${text.length - kept} characters not shown …]\n${text.slice(text.length - tail)}`;
+}
+
+type ReviewPreview = Extract<ActionPreview, { kind: "publish-review" }>;
+
+/** The review as its card shows it (public/js/chat-render-publish-review.js). */
+function reviewText(review: ReviewPreview, max: number): string {
+  const head = `Pre-publish review: ${review.status}`;
+  const details = keepEnds(masked([
+    review.summary,
+    ...(review.reason ? [review.reason] : []),
+    ...review.findings.map((f) => `- [${f.severity}] ${f.location}: ${f.problem} ${f.why} Fix: ${f.fix}`),
+    ...(review.unknown ?? []).map((u) => `Not reviewed: ${u.label} — ${u.reason}`),
+  ].join("\n")), REVIEW_CHARS);
+  return [head, keepEnds(masked(review.command), max - head.length - details.length - 2), details].join("\n");
+}
+
+/** What a yes would run, in at most `max` characters: the command and its
+ *  folder, the publish and its review, else the call's arguments. */
+function actionText(card: LiveCard, max: number): string {
+  const { preview } = card;
+  if (preview?.kind === "shell") {
+    const folder = preview.cwd ? `\nRuns in ${keepEnds(masked(preview.cwd), FOLDER_CHARS)}` : "";
+    return keepEnds(masked(preview.cmd), max - folder.length) + folder;
+  }
+  if (preview?.kind === "publish-review") return reviewText(preview, max);
+  return keepEnds(describeDeferredArgs(card.args).join("\n").trim(), max);
+}
+
+/** Why the card asks, what a yes would run, and what answering does. The inbox
+ *  is stored, recalled by memory and sent to the phone, so both are masked. */
+function liveApprovalBody(card: LiveCard): string {
+  const reserved = Math.min(actionText(card, Infinity).length, ACTION_CHARS);
+  const context = keepEnds(masked(card.context), PARTS_CHARS - reserved);
+  const action = actionText(card, PARTS_CHARS - context.length);
+  return [context, action, CLOSING].filter(Boolean).join("\n\n");
 }
 
 /** Copy a live card into the inbox. One item per card: a repeat updates it. */
@@ -33,11 +101,7 @@ export function inboxLiveApproval(card: LiveCard): InboxItem | null {
   return postToInbox({
     kind: "approval",
     title: `Waiting for your approval: ${card.toolName}`,
-    body: [
-      clip(card.context, 600),
-      "",
-      "Approve or Decline answers the card in the chat; the agent is waiting on it.",
-    ].join("\n"),
+    body: liveApprovalBody(card),
     needsYou: true,
     key: `live-approval:${card.approvalId}`,
     link: { sessionId: card.sessionId },

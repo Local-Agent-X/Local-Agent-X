@@ -20,7 +20,7 @@ vi.mock("./bus.js", () => ({
   streamChannel: (opId: string) => `stream:${opId}`,
 }));
 vi.mock("./soak-metrics.js", () => ({
-  recordCanonicalEvent: mocks.canonicalMetric,
+  recordSoakEvent: mocks.canonicalMetric,
   recordStreamChunk: mocks.streamMetric,
 }));
 vi.mock("./session-bridge-observer.js", () => ({ recordCanonicalEvent: mocks.bridge }));

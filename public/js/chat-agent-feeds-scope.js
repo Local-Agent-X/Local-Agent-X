@@ -14,7 +14,7 @@
 //
 // Loads BEFORE chat-agent-feeds.js. External deps at call time: activeChat,
 // chats (app-state.js), agentFeedsData, _renderAgentFeedsList,
-// renderWorkClaims, ChatStreamStore, renderSidebar.
+// ChatStreamStore, renderSidebar.
 
 var AGENT_FEEDS_SCOPE_KEY = 'lax_agent_feeds_scope';
 var agentFeedsScope = (function () {
@@ -105,7 +105,6 @@ function renderAgentFeedsScope() {
 
 function redrawAgentFeedsForScope() {
   if (typeof _renderAgentFeedsList === 'function') _renderAgentFeedsList();
-  if (typeof renderWorkClaims === 'function') renderWorkClaims();
 }
 
 function setAgentFeedsScope(scope) {

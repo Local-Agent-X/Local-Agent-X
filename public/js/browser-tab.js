@@ -22,6 +22,9 @@
 	// null. While set, the native view hides and the anchor renders an error
 	// card — without this a dead local server is just a silent white pane.
 	var loadError = null;
+	// Which failure of which view the card shows: two tabs can fail on the same
+	// address, and each needs its own card (its Proceed button, its deny reason).
+	var loadErrorKey = '';
 	// True while the SELECTED view is mid-load — the toolbar ↻ becomes ✕/Stop.
 	var selectedLoading = false;
 
@@ -126,11 +129,10 @@
 			var adopted = pendingSwitchId ? null : strip.reconcileSelection(views, selectedViewId);
 			if (adopted) {
 				var changed = adopted.viewId !== selectedViewId;
-				var readopt = selectedViewId != null && changed;
 				selectedViewId = adopted.viewId;
 				if (changed) noteViewSelected(adopted.viewId);
-				// updateNavUI's activeElement guard keeps a mid-typed URL intact.
-				if (readopt) {
+				// updateNavUI's edited-text guard keeps a mid-typed URL intact.
+				if (changed) {
 					updateNavUI({ viewId: adopted.viewId, url: adopted.url || '' });
 					// The pool entry has no history state, and an IDLE view never
 					// pushes another nav-state — without this fetch, back/fwd stay
@@ -157,17 +159,24 @@
 		}).catch(swallow);
 	}
 
-	// ✕ on a pill: close the view main-side, then re-list. Main retargets the
-	// anchor to the foreground view when the closed tab was the current one, so
-	// we just drop our selection and let refreshSwitcher re-adopt whatever is
-	// attached. Agent views close recoverably — main tells the server child so
-	// the owning backend recreates the view on the agent's next op.
+	// ✕ on a pill: close the view main-side, then re-list. When the closed tab
+	// was the current one main falls back to the chat's home view, and that
+	// view's push came while the closed tab was still selected, so it was
+	// dropped: ask for the current view's state and let it fill the whole bar.
+	// Asking, not reading the list: a tab closed under its error card leaves
+	// nothing attached there, and the last tab leaves nothing at all.
+	// Agent views close recoverably — main tells the server child so the owning
+	// backend recreates the view on the agent's next op.
 	function closeTab(viewId) {
 		if (!bridge || !bridge.closeView) return;
 		Promise.resolve(bridge.closeView(viewId)).then(function (closed) {
-			if (closed && selectedViewId === viewId) selectedViewId = null;
-			refreshSwitcher();
-		}).catch(swallow);
+			if (!closed || selectedViewId !== viewId) return;
+			return Promise.resolve(bridge.getNavState()).then(function (state) {
+				if (selectedViewId !== viewId) return; // another tab was picked meanwhile
+				selectedViewId = null;
+				updateNavUI(state);
+			});
+		}).then(refreshSwitcher).catch(swallow);
 	}
 
 	function switchTo(viewId) {
@@ -250,6 +259,43 @@
 		});
 	}
 
+	// ── Address field ─────────
+	// pageAddress is the selected view's real address, from its last nav-state:
+	// the one source for every fill and restore. The text counts as edited while
+	// it differs from what was last put there, so focus alone protects nothing.
+	var pageAddress = '';
+	var filledText = '';
+
+	function addressInput() { return document.getElementById('browser-url-input'); }
+
+	function addressEdited(input) {
+		return document.activeElement === input && input.value !== filledText;
+	}
+
+	// Put the page's address in the field. A focused field that was selected
+	// whole stays selected whole, so typing still replaces it; otherwise the
+	// caret goes where the browser puts it.
+	function fillAddress(input) {
+		if (input.value !== pageAddress) {
+			var focused = document.activeElement === input;
+			var all = focused && input.value !== '' &&
+				input.selectionStart === 0 && input.selectionEnd === input.value.length;
+			input.value = pageAddress;
+			if (all) input.setSelectionRange(0, input.value.length);
+		}
+		filledText = input.value;
+	}
+
+	function onAddressKey(e) {
+		// Text the script put there may be an address the agent chose: not typed.
+		if (e.key === 'Enter') { e.preventDefault(); navigateFromInput(e.target.value !== filledText); }
+		// Escape drops the edit and keeps the focus, the address selected.
+		else if (e.key === 'Escape') {
+			fillAddress(e.target);
+			e.target.setSelectionRange(0, e.target.value.length);
+		}
+	}
+
 	function updateNavUI(state) {
 		if (!state) return;
 		// Tagged nav-state: only the currently shown view drives the address bar.
@@ -265,19 +311,20 @@
 		// Failure state: track it, repaint the card, and re-run the visibility
 		// rule (the native view hides while the card is up, returns on recovery).
 		var err = state.loadError || null;
-		var errKey = err ? err.url + '|' + err.code : '';
-		var prevKey = loadError ? loadError.url + '|' + loadError.code : '';
-		if (errKey !== prevKey) {
+		var errKey = err ? selectedViewId + '|' + err.url + '|' + err.code : '';
+		if (errKey !== loadErrorKey) {
+			loadErrorKey = errKey;
 			loadError = err;
 			renderLoadError();
 			sync();
 		}
-		var input = document.getElementById('browser-url-input');
+		var input = addressInput();
 		var back = document.getElementById('browser-nav-back');
 		var fwd = document.getElementById('browser-nav-fwd');
 		var reload = document.getElementById('browser-nav-reload');
-		// Don't clobber the URL the user is mid-typing.
-		if (input && document.activeElement !== input) input.value = state.url || '';
+		pageAddress = state.url || '';
+		// Don't clobber the URL the user is mid-typing; leaving the field restores.
+		if (input && !addressEdited(input)) fillAddress(input);
 		if (back) back.disabled = !state.canGoBack;
 		if (fwd) fwd.disabled = !state.canGoForward;
 		// Selected view loading + bridge.stop → ↻ flips to ✕ (click = stop, see
@@ -287,17 +334,37 @@
 		if (reload) { reload.textContent = stoppable ? '✕' : '↻'; reload.title = stoppable ? 'Stop' : (state.loading ? 'Loading…' : 'Reload'); }
 	}
 
-	function navigateFromInput() {
+	// This machine: the only hosts that default to http://.
+	var THIS_MACHINE = /^(?:localhost|.+\.localhost|\[::1\]|127(?:\.\d+){3})$/;
+	// Schemes whose own text can be all digits ("tel:911"), so never a host.
+	var DIGIT_SCHEME = /^(?:tel|sms|mailto):/i;
+
+	// Address-bar text → URL. "name:digits" is a host and port, not a scheme;
+	// anything else with a scheme (https:, about:, …) passes through untouched.
+	// The parsed URL names the host, so "localhost:3000@evil.com" is not local.
+	function addressToUrl(text) {
+		var hostPort = !DIGIT_SCHEME.test(text) && /^[^\s:/?#@\\]+:\d+(?:[/?#\\]|$)/.test(text);
+		var asHttp = null;
+		try { asHttp = new URL('http://' + text); } catch (_) { /* no host in it: null says so below */ }
+		if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(text) && !(hostPort && asHttp)) return text;
+		var local = asHttp && !asHttp.username && THIS_MACHINE.test(asHttp.hostname);
+		return (local ? 'http://' : 'https://') + text;
+	}
+
+	// typed: the user edited the address bar and submitted it. Only that may earn "Proceed"
+	// past a bad certificate (desktop/src/browser-cert-proceed.ts); a library
+	// entry or a Retry may name an address the agent chose.
+	function navigateFromInput(typed) {
 		if (!bridge) return;
-		var input = document.getElementById('browser-url-input');
+		var input = addressInput();
 		if (!input) return;
 		var url = (input.value || '').trim();
 		if (!url) return;
-		// Bare hostnames get https:// — anything with an explicit scheme
-		// (https:, http:, about:, …) passes through untouched.
-		if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url)) url = 'https://' + url;
+		url = addressToUrl(url);
 		input.value = url;
-		bridge.navigate(url);
+		filledText = input.value; // submitted, no longer an edit: the next nav-state refills it
+		if (typed === true && bridge.navigateTyped) bridge.navigateTyped(url);
+		else bridge.navigate(url);
 	}
 
 	function showPlaceholder() {
@@ -314,11 +381,11 @@
 			showPlaceholder();
 			return;
 		}
-		var input = document.getElementById('browser-url-input');
+		var input = addressInput();
 		if (input) {
-			input.addEventListener('keydown', function (e) {
-				if (e.key === 'Enter') { e.preventDefault(); navigateFromInput(); }
-			});
+			input.addEventListener('keydown', onAddressKey);
+			// Also fires when the user clicks into the page (a native view).
+			input.addEventListener('blur', function () { fillAddress(input); });
 		}
 		bridge.onNavState(updateNavUI);
 		Promise.resolve(bridge.getNavState()).then(updateNavUI).catch(function () {});
@@ -385,7 +452,7 @@
 		goForward: function () { if (bridge) bridge.goForward(); },
 		// Toolbar ↻/✕ click: stop mid-load (mirrors updateNavUI's flip), else reload.
 		reload: function () { if (bridge) { if (selectedLoading && bridge.stop) bridge.stop(); else bridge.reload(); } },
-		navigateFromInput: navigateFromInput,
+		navigateFromInput: function () { navigateFromInput(false); },
 		// Exposed for the switcher/strip tests + programmatic refresh.
 		refreshSwitcher: refreshSwitcher,
 		switchTo: switchTo,

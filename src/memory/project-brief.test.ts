@@ -16,7 +16,6 @@ import {
   projectBriefPath,
   briefForContext,
   BRIEF_CONTEXT_MAX_CHARS,
-  _resetProjectBriefLocksForTest,
 } from "./project-brief.js";
 import { createInternalMemoryContext } from "./promotion-gate.js";
 
@@ -26,7 +25,6 @@ const approved = (content: string) => createInternalMemoryContext(content, "memo
 
 beforeEach(() => {
   memDir = join(mkdtempSync(join(tmpdir(), "lax-brief-")), "memory");
-  _resetProjectBriefLocksForTest();
 });
 
 afterEach(() => {

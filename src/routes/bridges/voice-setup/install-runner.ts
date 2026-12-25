@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createLogger } from "../../../logger.js";
-import { IS_WIN, type VoiceTier } from "./tiers.js";
+import { IS_WIN } from "../../../voice/paths.js";
+import type { VoiceTier } from "./tiers.js";
 import { isInstalled } from "./detection.js";
 
 const logger = createLogger("routes.bridges.voice-setup");

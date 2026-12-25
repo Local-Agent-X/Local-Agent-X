@@ -129,6 +129,7 @@ export function invokeDefinition(
     parentAgentId: opts.parentAgentId,
     ...(opts.reportsToSpawner ? { reportsToSpawner: true } : {}),
     templateId,
+    ...(modelOverride ? { modelPinned: `${modelOverride.provider}/${modelOverride.model}` } : {}),
     // The borrowed runtime session (operations-executor phases pass one) is the
     // bucket this run's tools record taint under (handler-events.ts:
     // runSessionId = req.sessionId ?? agent-<id>). Store it so completion-time

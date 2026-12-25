@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { markHarnessRow, type HarnessRowKind } from "../harness-rows.js";
 import type { Session } from "../types.js";
-import { cleanModelTitle, nameChatAfterReply, nameChatAtFirstMessage, titleFromFirstMessage } from "./chat-title.js";
+import { cleanModelTitle, hasNameOfItsOwn, nameChatAfterReply, nameChatAtFirstMessage, titleFromFirstMessage } from "./chat-title.js";
 
 const first = "hey can you take a look at this, the invoice total looks off by about forty dollars";
 
@@ -19,6 +19,20 @@ function chat(overrides: Partial<Session> = {}): Session {
     ...overrides,
   } as Session;
 }
+
+describe("hasNameOfItsOwn", () => {
+  it("is false while the title is the start of what the user typed, and where that cannot be told", () => {
+    expect(hasNameOfItsOwn(chat())).toBe(false);
+    expect(hasNameOfItsOwn(chat({ messages: [] }), first)).toBe(false);
+    expect(hasNameOfItsOwn(chat({ title: "Invoice total", messages: [] }))).toBe(false);
+    expect(hasNameOfItsOwn(chat({ title: "" }))).toBe(false);
+  });
+
+  it("is true once a model or the user named it", () => {
+    expect(hasNameOfItsOwn(chat({ title: "Invoice total off by $40" }))).toBe(true);
+    expect(hasNameOfItsOwn(chat({ title: "Invoice total", messages: [] }), first)).toBe(true);
+  });
+});
 
 describe("nameChatAfterReply", () => {
   it("replaces the first-message title with the model's name and saves the chat", async () => {

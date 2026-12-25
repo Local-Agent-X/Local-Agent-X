@@ -115,12 +115,12 @@ const MAX_CARRIED_NOTES = 20;
 const MAX_CARRIED_FINDINGS = 8;
 const CARRIED_FINDING_CHARS = 1_500;
 
-export function statePath(projectDir: string): string {
+export function buildHistoryPath(projectDir: string): string {
   return join(projectDir, STATE_FILENAME);
 }
 
 export function readBuildState(projectDir: string): BuildState {
-  let p = statePath(projectDir);
+  let p = buildHistoryPath(projectDir);
   if (!existsSync(p)) p = join(projectDir, LEGACY_STATE_FILENAME);
   if (!existsSync(p)) return { haltHistory: [] };
   try {
@@ -142,7 +142,7 @@ export function readBuildState(projectDir: string): BuildState {
 
 function writeBuildState(projectDir: string, state: BuildState): void {
   try {
-    writeFileSync(statePath(projectDir), JSON.stringify(state, null, 2));
+    writeFileSync(buildHistoryPath(projectDir), JSON.stringify(state, null, 2));
   } catch {
     // Best-effort — recovery state is auxiliary, not load-bearing.
   }
@@ -267,7 +267,7 @@ export function appendHalt(projectDir: string, record: Omit<HaltRecord, "at">): 
     const state = readBuildState(projectDir);
     state.haltHistory.push({ at: new Date().toISOString(), ...record });
     if (state.haltHistory.length > MAX_HISTORY) state.haltHistory = state.haltHistory.slice(-MAX_HISTORY);
-    writeFileSync(statePath(projectDir), JSON.stringify(state, null, 2));
+    writeFileSync(buildHistoryPath(projectDir), JSON.stringify(state, null, 2));
   } catch {
     // Best-effort — recovery state is auxiliary, not load-bearing.
   }

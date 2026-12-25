@@ -50,8 +50,14 @@ const MESSAGE_ARGS: ReadonlyArray<readonly [string, string]> = [["body", "Messag
 const MESSAGE_CHARS = 1500;
 
 function messageLines(label: string, value: string): string[] {
-  const text = value.replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  const text = redactString(value.replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim()).redacted;
   return ["", `${label}:`, text.length > MESSAGE_CHARS ? `${text.slice(0, MESSAGE_CHARS - 1)}…` : text, ""];
+}
+
+/** An argument on one line: redacted, then clipped, since a secret the clip cut
+ *  short would no longer match its pattern. */
+function argLine(value: unknown): string {
+  return clip(redactString(clip(argText(value), Infinity)).redacted, ARG_CHARS);
 }
 
 /** One line per argument a person needs to see, the subject, the message as
@@ -59,12 +65,12 @@ function messageLines(label: string, value: string): string[] {
 export function describeDeferredArgs(args: Record<string, unknown>): string[] {
   const message = MESSAGE_ARGS.find(([key]) => typeof args[key] === "string");
   const named = new Set([...NAMED_ARGS.map(([key]) => key), "subject", ...(message ? [message[0]] : [])]);
-  const lines = NAMED_ARGS.filter(([key]) => args[key] !== undefined).map(([key, label]) => `${label}: ${clip(argText(args[key]), ARG_CHARS)}`);
-  if (typeof args.subject === "string") lines.push(`Subject: ${clip(args.subject, ARG_CHARS)}`);
+  const lines = NAMED_ARGS.filter(([key]) => args[key] !== undefined).map(([key, label]) => `${label}: ${argLine(args[key])}`);
+  if (typeof args.subject === "string") lines.push(`Subject: ${argLine(args.subject)}`);
   if (message) lines.push(...messageLines(message[1], args[message[0]] as string));
   const rest = Object.fromEntries(Object.entries(args).filter(([key]) => !named.has(key)));
-  if (Object.keys(rest).length > 0) lines.push(`Other arguments: ${clip(stableJson(rest), ARG_CHARS)}`);
-  return lines.map((line) => redactString(line).redacted);
+  if (Object.keys(rest).length > 0) lines.push(`Other arguments: ${argLine(rest)}`);
+  return lines;
 }
 
 /** One item per job and exact call: a scheduled job parks the same call on

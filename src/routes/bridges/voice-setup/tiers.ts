@@ -1,5 +1,6 @@
-import { homedir, platform } from "node:os";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { IS_WIN } from "../../../voice/paths.js";
 
 export interface VoiceTier {
   id: string;
@@ -37,7 +38,6 @@ export const startupBudgetMs = (tier: VoiceTier) => tier.startupBudgetMs ?? DEFA
 
 export const REPO_ROOT = resolve(process.cwd());
 export const HOME = homedir();
-export const IS_WIN = platform() === "win32";
 export const PYTHON_EXE = IS_WIN ? "Scripts/python.exe" : "bin/python";
 // What a sidecar runs under. A venv's python.exe is a launcher that starts the
 // real interpreter as its own child; LAX starts the launcher detached, with no

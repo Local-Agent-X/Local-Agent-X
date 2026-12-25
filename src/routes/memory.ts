@@ -2,12 +2,98 @@ import { sep } from "node:path";
 import type { RouteHandler } from "../server-context.js";
 import { jsonResponse, readBody, safeErrorMessage } from "../server-utils.js";
 import type { FactKind } from "../memory/index.js";
-import { readIdentityProfile, humanizeSlug } from "../memory/identity-profile.js";
+import { handleMemoryAtlasRoutes } from "./memory-atlas.js";
+import { handleMemoryUpkeepRoutes } from "./memory-upkeep.js";
 
-import { createLogger } from "../logger.js";
-const logger = createLogger("routes.memory");
+type RouteArgs = Parameters<RouteHandler>;
 
-export const handleMemoryRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
+// Ingest uploaded conversation files
+async function ingestUploadedConversations(
+  req: RouteArgs[2],
+  ctx: RouteArgs[4],
+  json: (status: number, data: unknown) => void,
+): Promise<boolean> {
+  const contentType = req.headers["content-type"] || "";
+  if (!contentType.includes("multipart/form-data")) { json(400, { error: "Multipart form data required" }); return true; }
+  try {
+    const { mkdirSync, writeFileSync, unlinkSync } = await import("fs");
+    const { join } = await import("path");
+    const { tmpdir } = await import("os");
+    // Read multipart body — capped so a single large POST can't pin the
+    // whole upload in RSS and OOM the process (the binary string-split parser
+    // below already doubles the footprint).
+    const maxBytes = ctx.config.maxUploadBytes;
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for await (const chunk of req) {
+      total += (chunk as Buffer).length;
+      if (total > maxBytes) { json(413, { error: "Upload too large" }); return true; }
+      chunks.push(chunk as Buffer);
+    }
+    const body = Buffer.concat(chunks);
+    const boundary = contentType.match(/boundary=(?:"([^"]+)"|([^\s;]+))/)?.[1] || contentType.match(/boundary=(?:"([^"]+)"|([^\s;]+))/)?.[2];
+    if (!boundary) { json(400, { error: "No boundary in content-type" }); return true; }
+    // Parse multipart to extract files
+    const tmpDir = join(tmpdir(), "lax-ingest-" + Date.now());
+    mkdirSync(tmpDir, { recursive: true });
+    const files: string[] = [];
+    const parts = body.toString("binary").split("--" + boundary).filter(p => p.includes("filename="));
+    for (const part of parts) {
+      const nameMatch = part.match(/filename="([^"]+)"/);
+      if (!nameMatch) continue;
+      const filename = nameMatch[1].replace(/[^a-zA-Z0-9._-]/g, "_");
+      const headerEnd = part.indexOf("\r\n\r\n");
+      if (headerEnd < 0) continue;
+      const fileContent = part.slice(headerEnd + 4).replace(/\r\n$/, "").replace(/--\r\n$/, "").replace(/--$/, "");
+      const filePath = join(tmpDir, filename);
+      writeFileSync(filePath, fileContent, "binary");
+      files.push(filePath);
+    }
+    if (files.length === 0) { json(400, { error: "No files found in upload" }); return true; }
+    // Run ingest
+    const { ingestConversations } = await import("../conversation/ingest.js");
+    const result = await ingestConversations(ctx.memoryIndex, tmpDir);
+    // Clean up temp files
+    for (const f of files) try { unlinkSync(f); } catch {}
+    try { const { rmSync } = await import("fs"); rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+    json(200, result);
+  } catch (e) {
+    json(500, { error: "Ingest failed: " + (e as Error).message });
+  }
+  return true;
+}
+
+// Ingest from a local directory path
+async function ingestConversationFolder(
+  req: RouteArgs[2],
+  ctx: RouteArgs[4],
+  json: (status: number, data: unknown) => void,
+): Promise<boolean> {
+  let body: Record<string, unknown>;
+  try { body = JSON.parse(await readBody(req)); } catch { json(400, { error: "Invalid JSON body" }); return true; }
+  const path = body.path as string;
+  if (!path) { json(400, { error: "path required" }); return true; }
+  // The folder is refused when it holds credentials or is the app's own data
+  // dir, by whatever name the path gives it (memory-ingest-root.ts).
+  const { resolveIngestRoot } = await import("./memory-ingest-root.js");
+  const ingest = resolveIngestRoot(path);
+  if ("refused" in ingest) {
+    if (ingest.refused === "not-accessible") json(400, { error: "path not accessible" });
+    else json(403, { error: "Refusing to ingest a sensitive or app-internal directory" });
+    return true;
+  }
+  const realRoot = ingest.root;
+  try {
+    const { ingestConversations } = await import("../conversation/ingest.js");
+    const result = await ingestConversations(ctx.memoryIndex, realRoot);
+    json(200, result);
+  } catch (e) {
+    json(500, { error: "Ingest failed: " + safeErrorMessage(e) });
+  }
+  return true;
+}
+
+export const handleMemoryRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   if (method === "GET" && url.pathname === "/api/memory/search") {
@@ -22,73 +108,8 @@ export const handleMemoryRoutes: RouteHandler = async (method, url, req, res, ct
     return true;
   }
 
-  // Manual dream trigger — the only way to run the agentic dream on demand
-  // (the scheduler otherwise gates it behind shouldDream's 6h/2-session
-  // window). Runs the cheap consolidation pipeline, then force-runs the
-  // agentic reflection through the registered dream runner.
-  if (method === "POST" && url.pathname === "/api/memory/dream") {
-    const { runConsolidation } = await import("../memory/consolidation-pipeline.js");
-    const consolidation = await runConsolidation(ctx.memoryIndex, { extract: {}, consolidate: true, reflect: 7 });
-    const { triggerDream } = await import("../memory/dream.js");
-    const dream = await triggerDream({ force: true });
-    logger.info(`[memory] manual dream trigger: ran=${dream?.ran ?? "no-runner"} batches=${dream?.batches ?? 0}`);
-    json(200, {
-      consolidation: {
-        factsExtracted: consolidation.extraction?.factsExtracted ?? 0,
-        merged: consolidation.consolidation?.mergedCount ?? 0,
-        reflectedEntities: consolidation.reflection?.entitiesUpdated.length ?? 0,
-      },
-      dream: dream ?? { ran: false, reason: "no runner registered", batches: 0, sessionsReviewed: 0 },
-    });
-    return true;
-  }
-
-  if (method === "GET" && url.pathname === "/api/memory/atlas") {
-    const raw = parseInt(url.searchParams.get("limit") || "40000", 10);
-    const limit = Math.min(40000, Math.max(1, Number.isFinite(raw) ? raw : 40000));
-    const recs = ctx.memoryIndex.atlasRecords(limit);
-    const layout = await ctx.memoryIndex.atlasLayout();
-    if (!layout) {
-      // No layout yet (e.g. no embeddings) — return the records without topics.
-      json(200, { total: recs.total, clusters: [], items: recs.items, edges: [] });
-      return true;
-    }
-    const byId = new Map(recs.items.map((it) => [it.id, it]));
-    const items = [];
-    for (let i = 0; i < layout.ids.length; i++) {
-      const it = byId.get(layout.ids[i]);
-      if (!it) continue;
-      items.push({ ...it, cluster: layout.cluster[i] });
-    }
-    json(200, { total: recs.total, clusters: layout.clusters, items, edges: layout.edges });
-    return true;
-  }
-
-  // Identity profile for the Core node (the agent's ID card / dossier): the
-  // parsed view of IDENTITY/HEART/USER, plus the "network" of known associates
-  // (top entities) and registry totals for the footer.
-  if (method === "GET" && url.pathname === "/api/memory/identity") {
-    const profile = await readIdentityProfile(ctx.memoryIndex.getMemoryDir());
-    const stats = ctx.memoryIndex.getStats();
-    const associates = ctx.memoryIndex
-      .topEntities(8)
-      .map((e) => ({ name: humanizeSlug(e.slug), mentions: e.mentions }));
-    json(200, {
-      ...profile,
-      network: { associates, total: stats.totalEntities },
-      memories: stats.totalChunks,
-    });
-    return true;
-  }
-
-  if (method === "GET" && url.pathname === "/api/memory/chunk") {
-    const id = parseInt(url.searchParams.get("id") || "", 10);
-    if (!Number.isFinite(id)) { json(400, { error: "id parameter required" }); return true; }
-    const chunk = ctx.memoryIndex.atlasChunk(id);
-    if (!chunk) { json(404, { error: "not found" }); return true; }
-    json(200, chunk);
-    return true;
-  }
+  if (await handleMemoryUpkeepRoutes(method, url, req, res, ctx, role)) return true;
+  if (await handleMemoryAtlasRoutes(method, url, req, res, ctx, role)) return true;
 
   // [chat-diag] frontend → server log sink. Browser console.logs don't
   // persist to disk and asking non-technical users to open DevTools is a
@@ -105,27 +126,6 @@ export const handleMemoryRoutes: RouteHandler = async (method, url, req, res, ct
       console.log(`[${tag}] frontend ${message}`);
       json(200, { ok: true });
     } catch { json(400, { error: "Invalid body" }); }
-    return true;
-  }
-
-  // Re-run the embedding-provider init. Idempotent — call after the Ollama
-  // model lands post-boot (fresh install race: server boots before Ollama
-  // pull finishes, so the cached provider is degraded). Returns the new
-  // provider name + model + whether it's still degraded so the caller can
-  // surface a clean "Memory engine: connected" status.
-  if (method === "POST" && url.pathname === "/api/memory/reinit") {
-    try {
-      const { initOrRefreshEmbeddingProvider } = await import("../server/bootstrap-services.js");
-      const result = await initOrRefreshEmbeddingProvider({
-        config: ctx.config,
-        dataDir: ctx.dataDir,
-        secretsStore: ctx.secretsStore,
-        memoryIndex: ctx.memoryIndex,
-      });
-      json(200, { ok: true, ...result });
-    } catch (e) {
-      json(500, { error: "Embedding re-init failed: " + (e as Error).message });
-    }
     return true;
   }
 
@@ -151,26 +151,6 @@ export const handleMemoryRoutes: RouteHandler = async (method, url, req, res, ct
       });
     } catch (e) {
       json(500, { error: "Setup status check failed: " + safeErrorMessage(e) });
-    }
-    return true;
-  }
-
-  if (method === "GET" && url.pathname === "/api/memory/health") {
-    try {
-      const { MemoryOrchestrator } = await import("../orchestrator/orchestrator.js");
-      json(200, MemoryOrchestrator.getInstance().getSystemHealth());
-    } catch (e) {
-      json(500, { error: "Memory health check failed: " + (e as Error).message });
-    }
-    return true;
-  }
-
-  if (method === "POST" && url.pathname === "/api/memory/background") {
-    try {
-      const { MemoryOrchestrator } = await import("../orchestrator/orchestrator.js");
-      json(200, MemoryOrchestrator.getInstance().runBackground(ctx.memoryIndex));
-    } catch (e) {
-      json(500, { error: "Memory background run failed: " + (e as Error).message });
     }
     return true;
   }
@@ -211,112 +191,8 @@ export const handleMemoryRoutes: RouteHandler = async (method, url, req, res, ct
     return true;
   }
 
-  if (method === "POST" && url.pathname === "/api/memory/reflect") {
-    let body: Record<string, unknown>;
-    try { body = JSON.parse(await readBody(req)); } catch { json(400, { error: "Invalid JSON body" }); return true; }
-    const sinceDays = (body.since_days as number) || 7;
-    json(200, await ctx.memoryIndex.reflect(sinceDays));
-    return true;
-  }
-
-  // Ingest uploaded conversation files
-  if (method === "POST" && url.pathname === "/api/memory/ingest") {
-    const contentType = req.headers["content-type"] || "";
-    if (!contentType.includes("multipart/form-data")) { json(400, { error: "Multipart form data required" }); return true; }
-    try {
-      const { mkdirSync, writeFileSync, unlinkSync } = await import("fs");
-      const { join } = await import("path");
-      const { tmpdir } = await import("os");
-      // Read multipart body — capped so a single large POST can't pin the
-      // whole upload in RSS and OOM the process (the binary string-split parser
-      // below already doubles the footprint).
-      const maxBytes = ctx.config.maxUploadBytes;
-      const chunks: Buffer[] = [];
-      let total = 0;
-      for await (const chunk of req) {
-        total += (chunk as Buffer).length;
-        if (total > maxBytes) { json(413, { error: "Upload too large" }); return true; }
-        chunks.push(chunk as Buffer);
-      }
-      const body = Buffer.concat(chunks);
-      const boundary = contentType.match(/boundary=(?:"([^"]+)"|([^\s;]+))/)?.[1] || contentType.match(/boundary=(?:"([^"]+)"|([^\s;]+))/)?.[2];
-      if (!boundary) { json(400, { error: "No boundary in content-type" }); return true; }
-      // Parse multipart to extract files
-      const tmpDir = join(tmpdir(), "lax-ingest-" + Date.now());
-      mkdirSync(tmpDir, { recursive: true });
-      const files: string[] = [];
-      const parts = body.toString("binary").split("--" + boundary).filter(p => p.includes("filename="));
-      for (const part of parts) {
-        const nameMatch = part.match(/filename="([^"]+)"/);
-        if (!nameMatch) continue;
-        const filename = nameMatch[1].replace(/[^a-zA-Z0-9._-]/g, "_");
-        const headerEnd = part.indexOf("\r\n\r\n");
-        if (headerEnd < 0) continue;
-        const fileContent = part.slice(headerEnd + 4).replace(/\r\n$/, "").replace(/--\r\n$/, "").replace(/--$/, "");
-        const filePath = join(tmpDir, filename);
-        writeFileSync(filePath, fileContent, "binary");
-        files.push(filePath);
-      }
-      if (files.length === 0) { json(400, { error: "No files found in upload" }); return true; }
-      // Run ingest
-      const { ingestConversations } = await import("../conversation/ingest.js");
-      const result = await ingestConversations(ctx.memoryIndex, tmpDir);
-      // Clean up temp files
-      for (const f of files) try { unlinkSync(f); } catch {}
-      try { const { rmSync } = await import("fs"); rmSync(tmpDir, { recursive: true, force: true }); } catch {}
-      json(200, result);
-    } catch (e) {
-      json(500, { error: "Ingest failed: " + (e as Error).message });
-    }
-    return true;
-  }
-
-  // Debug: test indexChunks directly
-  if (method === "POST" && url.pathname === "/api/memory/test-index") {
-    try {
-      const { chunkConversationPairs } = await import("../memory/chunking.js");
-      const testMessages = [
-        { role: "user" as const, content: "This is a test message for debugging indexChunks" },
-        { role: "assistant" as const, content: "I received your test message. This confirms the ingest pipeline works." },
-      ];
-      const chunks = chunkConversationPairs(testMessages, "import/test/debug-" + Date.now(), "import", { source_type: "import", session_id: "test-debug" });
-      logger.info(`[test-index] Created ${chunks.length} chunks, calling indexChunks...`);
-      await ctx.memoryIndex.indexChunks(chunks, "import/test/debug-" + Date.now(), "import");
-      logger.info(`[test-index] indexChunks returned`);
-      // Verify
-      const stats = ctx.memoryIndex.getStats();
-      json(200, { ok: true, chunksCreated: chunks.length, totalChunks: stats.totalChunks });
-    } catch (e) {
-      json(500, { error: safeErrorMessage(e) });
-    }
-    return true;
-  }
-
-  // Ingest from a local directory path
-  if (method === "POST" && url.pathname === "/api/memory/ingest-path") {
-    let body: Record<string, unknown>;
-    try { body = JSON.parse(await readBody(req)); } catch { json(400, { error: "Invalid JSON body" }); return true; }
-    const path = body.path as string;
-    if (!path) { json(400, { error: "path required" }); return true; }
-    // The folder is refused when it holds credentials or is the app's own data
-    // dir, by whatever name the path gives it (memory-ingest-root.ts).
-    const { resolveIngestRoot } = await import("./memory-ingest-root.js");
-    const ingest = resolveIngestRoot(path);
-    if ("refused" in ingest) {
-      if (ingest.refused === "not-accessible") json(400, { error: "path not accessible" });
-      else json(403, { error: "Refusing to ingest a sensitive or app-internal directory" });
-      return true;
-    }
-    const realRoot = ingest.root;
-    try {
-      const { ingestConversations } = await import("../conversation/ingest.js");
-      const result = await ingestConversations(ctx.memoryIndex, realRoot);
-      json(200, result);
-    } catch (e) {
-      json(500, { error: "Ingest failed: " + safeErrorMessage(e) });
-    }
-    return true;
-  }
+  if (method === "POST" && url.pathname === "/api/memory/ingest") return ingestUploadedConversations(req, ctx, json);
+  if (method === "POST" && url.pathname === "/api/memory/ingest-path") return ingestConversationFolder(req, ctx, json);
 
   return false;
 };

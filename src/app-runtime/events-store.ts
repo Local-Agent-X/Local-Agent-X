@@ -7,7 +7,7 @@ import type { RateLimiter } from "./rate-limiter.js";
 import { type AppEvent, MAX_EVENTS_STORED } from "./types.js";
 import { readState, writeState } from "./state-store.js";
 
-export function readEvents(id: string, since?: number): AppEvent[] {
+export function readAppEvents(id: string, since?: number): AppEvent[] {
   const p = eventsPath(id);
   if (!existsSync(p)) return [];
   try {
@@ -32,7 +32,7 @@ export function pushEvent(
     timestamp: Date.now(),
     consumed: false,
   };
-  const events = readEvents(id);
+  const events = readAppEvents(id);
   events.push(full);
   const trimmed = events.length > MAX_EVENTS_STORED ? events.slice(-MAX_EVENTS_STORED) : events;
   atomicWriteFileSync(eventsPath(id), JSON.stringify(trimmed, null, 2));
@@ -47,7 +47,7 @@ export function pushEvent(
 }
 
 export function consumeEvents(id: string, eventIds: string[]): void {
-  const events = readEvents(id);
+  const events = readAppEvents(id);
   const idSet = new Set(eventIds);
   for (const e of events) {
     if (idSet.has(e.id)) e.consumed = true;
@@ -56,5 +56,5 @@ export function consumeEvents(id: string, eventIds: string[]): void {
 }
 
 export function getUnconsumedEvents(id: string): AppEvent[] {
-  return readEvents(id).filter(e => !e.consumed);
+  return readAppEvents(id).filter(e => !e.consumed);
 }

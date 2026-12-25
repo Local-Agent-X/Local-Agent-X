@@ -15,14 +15,28 @@ import { DEFAULT_MCP_SERVE_LAN_PORT, mcpServeConfigPath, parseMcpServeSwitch } f
 import { atomicWriteFileSync } from "../util/json-store.js";
 import { stopPeerTasks } from "./peer-tasks.js";
 import { forgetPeerRefusals } from "./activity.js";
+import { closeWatchFeed } from "./watch-switch.js";
 
 /**
  * Who a caller is. `machine`: another Agent X the user paired. `local-app`:
  * an app on this computer the user approved, which reaches the loopback
- * listener only. Both are approved peers with the same tools, limits and audit.
+ * listener only. Both are approved peers with the same limits and audit, and
+ * the same tools but for an app approved only to watch (ServeAccess).
  */
 export type ServePeerKind = "machine" | "local-app";
 export const SERVE_PEER_KINDS: readonly ServePeerKind[] = ["machine", "local-app"];
+
+/**
+ * What an app may do when it is not the usual asking: `watch` reads what the
+ * agents are doing (the served tool of that name) and nothing else. Only an
+ * app on this computer holds it. A peer with no access of its own asks.
+ */
+export type ServeAccess = "watch";
+
+/** Whether a caller of `kind` may hold `access`. Anything but a watching app and the usual asking is nothing this machine serves. */
+export function isPeerAccess(kind: ServePeerKind, access: unknown): access is ServeAccess | undefined {
+  return access === undefined || (access === "watch" && kind === "local-app");
+}
 
 export interface ServePeer {
   /** Stable id, never shown as the caller's word. */
@@ -33,6 +47,8 @@ export interface ServePeer {
   /** SHA-256 of the peer's token, hex. The token itself is never stored. */
   tokenHash: string;
   createdAt: string;
+  /** Absent: it asks. */
+  access?: ServeAccess;
   /** Turns it may start in a day, when the user changed it from the default
    *  (DEFAULT_PEER_TURNS_PER_DAY). The work its turns hand on counts too. */
   turnsPerDay?: number;
@@ -110,10 +126,14 @@ function parsePeer(raw: unknown): ServePeer | null {
   if (!SERVE_PEER_KINDS.includes(p.kind as ServePeerKind)) return null;
   if (!isPeerName(p.name)) return null;
   if (typeof p.tokenHash !== "string" || !HASH_RE.test(p.tokenHash)) return null;
+  // The row is dropped, not only the field: without it the caller would be
+  // served as one that asks, which nobody approved.
+  if (!isPeerAccess(p.kind as ServePeerKind, p.access)) return null;
   const perDay = p.turnsPerDay;
   const turnsPerDay = Number.isInteger(perDay) && (perDay as number) >= 0 && (perDay as number) <= MAX_PEER_TURNS_PER_DAY ? perDay as number : undefined;
   return {
     id: p.id, kind: p.kind as ServePeerKind, name: p.name, tokenHash: p.tokenHash, createdAt: typeof p.createdAt === "string" ? p.createdAt : "",
+    ...(p.access ? { access: p.access } : {}),
     ...(turnsPerDay !== undefined ? { turnsPerDay } : {}),
   };
 }
@@ -151,7 +171,8 @@ export function peerServing(config: McpServeConfig, at: ServeAt, peer: Pick<Serv
  * settings no longer serve (revoked, or serving turned off) has its running
  * turns stopped, the runs they handed on cancelled (ops and builds, found by
  * their stamp) and the background programs started in its threads ended: its
- * token stops working on the next request, and none of that runs on.
+ * token stops working on the next request, and none of that runs on. With no
+ * app left that may watch, the watch feed closes too.
  */
 export function writeMcpServeConfig(config: McpServeConfig, dataDir: string = getLaxDir()): void {
   const path = mcpServeConfigPath(dataDir);
@@ -163,4 +184,5 @@ export function writeMcpServeConfig(config: McpServeConfig, dataDir: string = ge
   stopPeerTasks(served, "This machine stopped serving you, so the turn was stopped.", dropped);
   // A revoked peer's refusal counts go with it; turning serving off keeps them.
   forgetPeerRefusals((peerId) => config.peers.some((p) => p.id === peerId));
+  if (!config.peers.some((p) => p.access === "watch" && served(p.id))) closeWatchFeed();
 }

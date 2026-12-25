@@ -41,9 +41,16 @@ import { killOrphansOfSync } from "./process-tree-kill.js";
  *  is plumbing in checkouts whose files an agent wrote (a worker's worktree, a
  *  self_edit, a downloaded update), and a hook folder named by such a repo's
  *  config runs on the host outside every gate the agent's commands pass. A
- *  user's or a worker's own git runs their hooks as before. */
+ *  user's or a worker's own git runs their hooks as before.
+ *
+ *  Paths come back as they are named. By default git escapes every letter
+ *  outside ASCII in a listed path, and a caller that opened the escaped name
+ *  found no file: a worker's `Übersicht.md` was counted and never delivered.
+ *  Only a quote, a backslash or a control character is still escaped, so a
+ *  gate that decides on names reads them with `-z` (agency/changed-files.ts). */
 export const GIT_SAFETY_ARGS: readonly string[] = [
   "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.fsmonitor=false", "-c", `core.hooksPath=${devNull}`,
+  "-c", "core.quotePath=false",
 ];
 
 // Beyond a build tool's environment: how git reaches a remote and asks for a

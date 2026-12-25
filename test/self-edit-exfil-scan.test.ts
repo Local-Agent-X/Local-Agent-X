@@ -114,3 +114,42 @@ describe("scanWorktreeForStagedSecrets against a hostile worktree config", () =>
     }
   });
 });
+
+describe("scanWorktreeForStagedSecrets reads all of the change or says it did not", () => {
+  const SECRET = `export const t = "ghp_${"c".repeat(36)}";`;
+  function inRepo(check: (repo: string, g: (...args: string[]) => void) => void): void {
+    const repo = mkdtempSync(join(tmpdir(), "lax-exfil-whole-"));
+    const g = (...args: string[]) => { execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: repo, stdio: "ignore" }); };
+    try {
+      g("init", "-q", "-b", "main");
+      writeFileSync(join(repo, "a.ts"), "one\ntwo\nthree\n");
+      g("add", "-A");
+      g("commit", "-q", "-m", "base");
+      check(repo, g);
+    } finally { rmSync(repo, { recursive: true, force: true }); }
+  }
+
+  it("is clean on a change that was read and holds none", () => inRepo((repo) => {
+    writeFileSync(join(repo, "a.ts"), "one\nTWO\nthree\n");
+    expect(scanWorktreeForStagedSecrets(repo)).toEqual({ clean: true, hits: [], unread: [] });
+  }));
+
+  it("is not clean when git cannot answer, and names what was not read", () => inRepo((repo) => {
+    const result = scanWorktreeForStagedSecrets(repo, "0".repeat(40));
+    expect(result.clean).toBe(false);
+    expect(result.unread).toEqual([expect.stringContaining("its commits")]);
+  }));
+
+  it("sees a secret on or after an added line that looks like a file header", () => inRepo((repo) => {
+    writeFileSync(join(repo, "a.ts"), `one\n++ /dev/null\n${SECRET}\nthree\n`);
+    expect(scanWorktreeForStagedSecrets(repo).hits.map((h) => h.file)).toEqual(["a.ts"]);
+    writeFileSync(join(repo, "a.ts"), `one\n++ ${SECRET}\nthree\n`);
+    expect(scanWorktreeForStagedSecrets(repo).hits.map((h) => h.file)).toEqual(["a.ts"]);
+  }));
+
+  it("sees a secret in a file its attributes call binary, and one past the first megabyte", () => inRepo((repo) => {
+    writeFileSync(join(repo, ".gitattributes"), "*.ts binary\n");
+    writeFileSync(join(repo, "a.ts"), `${"filler line\n".repeat(150_000)}${SECRET}\n`);
+    expect(scanWorktreeForStagedSecrets(repo).hits.map((h) => h.file)).toEqual(["a.ts"]);
+  }));
+});

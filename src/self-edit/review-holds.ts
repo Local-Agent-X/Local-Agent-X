@@ -49,15 +49,18 @@ export async function heldForReview(name: string, worktreePath: string, mergeInf
   // residual — see docs/self-edit-hardening.md, M3).
   const exfil = scanWorktreeForStagedSecrets(worktreePath, mergeInfo?.sha);
   if (!exfil.clean) {
-    logger.warn(`[self-edit.sandbox] secret-shaped content staged in diff — holding merge for human review: ${exfil.hits.map(h => h.file).join(", ")}`);
+    logger.warn(`[self-edit.sandbox] secret scan not clean — holding merge for human review: ${[...exfil.hits.map(h => h.file), ...exfil.unread].join(", ")}`);
+    const found = [
+      exfil.hits.length > 0 ? `this self_edit staged secret-shaped content into the tree:\n${exfil.hits.map(h => `    - ${h.file}: ${h.patterns.join(", ")}`).join("\n")}` : "",
+      exfil.unread.length > 0 ? `the secret scan could not read all of this self_edit:\n${exfil.unread.map(u => `    - ${u}`).join("\n")}` : "",
+    ].filter(Boolean).join("\nAlso, ");
     const base = mergeInfo?.baseBranch ?? "main";
     return {
       ok: false, output: done.output,
       gates: done.gates,
       branchName: done.branch, filesMerged: null, heldForReview: true,
       failure:
-        `Gates passed, but this self_edit staged secret-shaped content into the tree:\n` +
-        exfil.hits.map(h => `    - ${h.file}: ${h.patterns.join(", ")}`).join("\n") + `\n\n` +
+        `Gates passed, but ${found}\n\n` +
         `Auto-merge is BLOCKED — a prompt-injected subprocess could be staging a credential ` +
         `for exfiltration. Review the diff before merging (false positives are possible — e.g. ` +
         `a test fixture or an edit to the secret-pattern catalog itself):\n` +

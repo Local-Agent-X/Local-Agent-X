@@ -75,6 +75,21 @@ describe("a code worker on a plain folder", () => {
     expect(worksOnFolderMirror("agent-1")).toBe(false);
   });
 
+  it("copies files whose names have accents, spaces or another script, and deletes them too", async () => {
+    const folder = folderWith({ "caf\u00e9 menu.txt": "one", "alt/gel\u00f6scht.txt": "bye" });
+    const repo = await folderRepoFor(folder, tempDir());
+    noteFolderLanding("agent-names", repo);
+    const note = await mergeAndLand("agent-names", repo.repoRoot, () => {
+      writeFileSync(join(repo.repoRoot, "caf\u00e9 menu.txt"), "two");
+      writeFileSync(join(repo.repoRoot, "\u65e5\u672c\u8a9e.md"), "new");
+      rmSync(join(repo.repoRoot, "alt/gel\u00f6scht.txt"));
+    });
+    expect(note).toContain("Copied 3 file(s)");
+    expect(readFileSync(join(folder, "caf\u00e9 menu.txt"), "utf8")).toBe("two");
+    expect(readFileSync(join(folder, "\u65e5\u672c\u8a9e.md"), "utf8")).toBe("new");
+    expect(existsSync(join(folder, "alt/gel\u00f6scht.txt"))).toBe(false);
+  });
+
   it("copies nothing over a file the owner changed while it ran, and says where the work is", async () => {
     const folder = folderWith({ "a.txt": "one", "b.txt": "b" });
     const repo = await folderRepoFor(folder, tempDir());

@@ -30,6 +30,7 @@ import { cp, mkdir, readdir, rm, stat, unlink, writeFile } from "node:fs/promise
 import { dirname, join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { HARNESS_COMMIT_IDENTITY } from "../git-safety.js";
+import { committedFiles } from "./changed-files.js";
 import { gitAsync } from "./worktree-core.js";
 import { oneGitChangeAtATime } from "./repo-git-queue.js";
 
@@ -117,7 +118,7 @@ export type FolderLanding = { files: number } | { conflicts: string[]; at: strin
  * written.
  */
 export async function landInFolder(repo: FolderRepo, merge: MirrorMerge): Promise<FolderLanding> {
-  const changed = (await gitAsync(["diff", "--name-only", "--no-renames", merge.before, merge.after], repo.repoRoot)).split("\n").filter(Boolean);
+  const changed = await committedFiles(repo.repoRoot, `${merge.before}..${merge.after}`);
   const plan = await Promise.all(changed.map(async (path) => ({
     path, before: await blobAt(repo.repoRoot, merge.before, path), after: await blobAt(repo.repoRoot, merge.after, path),
   })));

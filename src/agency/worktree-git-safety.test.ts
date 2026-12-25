@@ -68,6 +68,7 @@ describe("git safety flags", () => {
   it("composeGitArgs prepends -c gc.auto=0 to array and string commands", () => {
     expect(GIT_SAFETY_ARGS).toEqual([
       "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.fsmonitor=false", "-c", `core.hooksPath=${devNull}`,
+      "-c", "core.quotePath=false",
     ]);
     expect(composeGitArgs(["worktree", "prune"])).toEqual([...GIT_SAFETY_ARGS, "worktree", "prune"]);
     expect(composeGitArgs("status --porcelain")).toEqual([...GIT_SAFETY_ARGS, "status", "--porcelain"]);
@@ -339,7 +340,7 @@ describe("boot sweep repo scoping", () => {
 // ── Layer 3: update pipeline git commands carry -c gc.auto=0 ──────────────────
 describe("update-pipeline gitSafeCmd", () => {
   it("injects -c gc.auto=0 into fetch / merge / commit, leaves npm alone", () => {
-    const git = `git -c gc.auto=0 -c maintenance.auto=false -c core.fsmonitor=false -c core.hooksPath=${devNull}`;
+    const git = `git -c gc.auto=0 -c maintenance.auto=false -c core.fsmonitor=false -c core.hooksPath=${devNull} -c core.quotePath=false`;
     expect(gitSafeCmd("git fetch origin main --quiet")).toBe(`${git} fetch origin main --quiet`);
     expect(gitSafeCmd("git merge origin/main --no-edit")).toBe(`${git} merge origin/main --no-edit`);
     expect(gitSafeCmd("git commit -m msg")).toBe(`${git} commit -m msg`);

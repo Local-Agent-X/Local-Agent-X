@@ -34,8 +34,11 @@ export interface ExfilHit {
 }
 
 export interface ExfilScanResult {
+  /** Everything added was read and none of it looks like a secret. */
   clean: boolean;
   hits: ExfilHit[];
+  /** What could not be read, so nothing is known about it: never clean. */
+  unread: string[];
 }
 
 /** One file's added content, ready to scan. */
@@ -59,46 +62,53 @@ export function findSecretsInAddedContent(items: AddedContent[]): ExfilScanResul
       hits.push({ file, patterns });
     }
   }
-  return { clean: hits.length === 0, hits };
+  return { clean: hits.length === 0, hits, unread: [] };
 }
 
 // The worktree's config and .gitattributes are the child's to write, so no
 // read here may start an fsmonitor hook, an external diff driver or a textconv
-// filter on the host. Each would also replace the very text being scanned.
-const DIFF = ["diff", "--no-color", "--no-ext-diff", "--no-textconv"];
+// filter on the host. Each would also replace the very text being scanned, and
+// a file its attributes call binary would show no text at all without `--text`.
+const DIFF = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--text"];
 
+/** Room for a big change. One past it is reported as unread. */
+const MAX_DIFF_BYTES = 64 * 1024 * 1024;
+
+/** Throws when git cannot answer: "nothing was added" is an answer only git gives. */
 function git(cwd: string, args: string[]): string {
-  try {
-    return execGitSync(composeGitArgs(args), {
-      cwd,
-      encoding: "utf-8",
-      timeout: 30_000,
-      windowsHide: true,
-    });
-  } catch {
-    return "";
-  }
+  return execGitSync(composeGitArgs(args), {
+    cwd, encoding: "utf-8", timeout: 30_000, windowsHide: true, maxBuffer: MAX_DIFF_BYTES,
+  });
 }
+
+/** The lines a hunk header says follow it: `@@ -a,old +b,new @@`, 1 when left out. */
+const HUNK = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
 
 /**
  * Parse a unified `git diff` into per-file added-line text. Added lines
- * start with a single "+" (the "+++ b/path" header is excluded). Returns a
- * map of path → concatenated added lines.
+ * start with "+". Each hunk's own line counts say where it ends, so an added
+ * line that looks like a header ("++ x" shows as "+++ x") is still content.
+ * Returns a map of path → concatenated added lines.
  */
 function parseAddedLines(diff: string): Map<string, string> {
   const byFile = new Map<string, string[]>();
   let current: string | null = null;
+  let oldLeft = 0;
+  let newLeft = 0;
   for (const line of diff.split("\n")) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (line.startsWith("+")) { newLeft--; if (current) byFile.get(current)!.push(line.slice(1)); }
+      else if (line.startsWith("-")) oldLeft--;
+      else if (!line.startsWith("\\")) { oldLeft--; newLeft--; } // "\ No newline at end of file" counts as no line
+      continue;
+    }
+    const hunk = HUNK.exec(line);
+    if (hunk) { oldLeft = Number(hunk[1] ?? 1); newLeft = Number(hunk[2] ?? 1); continue; }
     if (line.startsWith("+++ ")) {
       // "+++ b/src/foo.ts" → "src/foo.ts"; "+++ /dev/null" on deletes.
       const path = line.slice(4).replace(/^b\//, "").trim();
       current = path === "/dev/null" ? null : path;
       if (current && !byFile.has(current)) byFile.set(current, []);
-      continue;
-    }
-    if (line.startsWith("--- ")) continue;
-    if (current && line.startsWith("+") && !line.startsWith("+++")) {
-      byFile.get(current)!.push(line.slice(1));
     }
   }
   const out = new Map<string, string>();
@@ -115,7 +125,12 @@ function parseAddedLines(diff: string): Map<string, string> {
  * so a prompt-injected surgeon that COMMITS the staged secret and leaves the
  * tree clean would evade the tripwire while the commit still merges to main.
  */
-export function collectAddedContent(worktreePath: string, baseSha?: string): AddedContent[] {
+export function collectAddedContent(worktreePath: string, baseSha?: string): { items: AddedContent[]; unread: string[] } {
+  const unread: string[] = [];
+  const read = (what: string, args: string[]): string => {
+    try { return git(worktreePath, args); }
+    catch (e) { unread.push(`${what} (${(e as Error).message.split("\n")[0].slice(0, 200)})`); return ""; }
+  };
   const byFile = new Map<string, string[]>();
   const addDiff = (diff: string): void => {
     if (!diff) return;
@@ -128,16 +143,16 @@ export function collectAddedContent(worktreePath: string, baseSha?: string): Add
   };
 
   // Committed additions this worktree introduced (fork point → HEAD).
-  if (baseSha) addDiff(git(worktreePath, [...DIFF, `${baseSha}...HEAD`]));
+  if (baseSha) addDiff(read("its commits", [...DIFF, `${baseSha}...HEAD`]));
   // Uncommitted tracked modifications (vs HEAD).
-  addDiff(git(worktreePath, [...DIFF, "HEAD"]));
+  addDiff(read("its uncommitted changes", [...DIFF, "HEAD"]));
 
   const items: AddedContent[] = [];
   for (const [file, texts] of byFile) items.push({ file, text: texts.join("\n") });
 
   // Untracked new files — full content (capped). NUL-separated: the line form
   // quotes a non-ASCII name, and the file by that name is not there to read.
-  const untracked = git(worktreePath, ["ls-files", "-z", "--others", "--exclude-standard"])
+  const untracked = read("its new files", ["ls-files", "-z", "--others", "--exclude-standard"])
     .split("\0")
     .filter(Boolean);
   for (const rel of untracked) {
@@ -150,12 +165,14 @@ export function collectAddedContent(worktreePath: string, baseSha?: string): Add
     }
   }
 
-  return items;
+  return { items, unread };
 }
 
 /** Scan everything the subprocess added to the worktree for staged secrets.
  *  Pass `baseSha` (the merge base) to include committed additions, not just
  *  the uncommitted working-tree diff. */
 export function scanWorktreeForStagedSecrets(worktreePath: string, baseSha?: string): ExfilScanResult {
-  return findSecretsInAddedContent(collectAddedContent(worktreePath, baseSha));
+  const { items, unread } = collectAddedContent(worktreePath, baseSha);
+  const { hits } = findSecretsInAddedContent(items);
+  return { clean: hits.length === 0 && unread.length === 0, hits, unread };
 }

@@ -2,7 +2,12 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import { describe, it, expect } from "vitest";
 
 import { retractLastTurn } from "./retract-last-turn.js";
-import { COMPACTION_PREFIX } from "../types.js";
+import { COMPACTION_PREFIX, type Session } from "../types.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { markHarnessRow } from "../harness-rows.js";
+import { readSessionLog, recordMessageProvenance, writeSessionLog } from "./session-message-log.js";
 
 const user = (content: string): ChatCompletionMessageParam => ({ role: "user", content });
 const asst = (content: string): ChatCompletionMessageParam => ({ role: "assistant", content });
@@ -86,5 +91,32 @@ describe("retractLastTurn", () => {
 		const copy = [...msgs];
 		retractLastTurn(msgs, { includeUser: true });
 		expect(msgs).toEqual(copy);
+	});
+});
+
+describe("retractLastTurn with the turn named", () => {
+	const sent = (content: string, id: string) => { const m = user(content); recordMessageProvenance(m, { sentIds: { clientMessageId: id } }); return m; };
+
+	it("still knows the turn in a chat read back from disk", () => {
+		const dir = mkdtempSync(join(tmpdir(), "lax-retract-"));
+		try {
+			writeSessionLog(dir, { id: "c", title: "", createdAt: 1, updatedAt: 1, messages: [sent("a", "cid-1"), asst("1"), sent("b", "cid-2"), asst("2")] } as Session);
+			const { messages } = readSessionLog(dir, "c")!;
+			expect(retractLastTurn(messages, { includeUser: true, turnMessageId: "cid-1" })).toEqual({ messages, removed: 0, refused: "not_last_turn" });
+			expect(retractLastTurn(messages, { includeUser: true, turnMessageId: "cid-2" })).toEqual({ messages: messages.slice(0, 2), removed: 2 });
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it("a harness row after the message is not the last turn", () => {
+		const msgs = [sent("a", "cid-1"), asst("1"), markHarnessRow(user("verify first"), "nudge"), asst("2")];
+		expect(retractLastTurn(msgs, { includeUser: true, turnMessageId: "cid-1" })).toEqual({ messages: [], removed: 4 });
+	});
+
+	it("a turn the user wrote into is cut back to that later message, so only it names the cut", () => {
+		const msgs = [sent("build it", "cid-1"), asst("on it"), sent("in blue", "cid-2"), asst("done")];
+		expect(retractLastTurn(msgs, { includeUser: true, turnMessageId: "cid-1" }).refused).toBe("not_last_turn");
+		expect(retractLastTurn(msgs, { includeUser: true, turnMessageId: "cid-2" }).removed).toBe(2);
 	});
 });

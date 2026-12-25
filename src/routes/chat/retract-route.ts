@@ -3,7 +3,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 
 import { broadcastAll } from "../../chat-ws/broadcast.js";
-import { retractLastTurn } from "../../memory/retract-last-turn.js";
+import { CLIENT_MESSAGE_ID_PATTERN } from "../../broker-transport/vendor/message-ids.js";
+import { retractLastTurn, type RetractRefusal } from "../../memory/retract-last-turn.js";
 import { validateBody } from "../../route-schemas.js";
 import type { ServerContext } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
@@ -14,7 +15,15 @@ import { hasActiveTurn } from "../../session/turn-lock.js";
 const RetractSchema = z.object({
 	sessionId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).optional().default("default"),
 	mode: z.enum(["turn", "response"]).optional().default("turn"),
+	// The turn the user pressed on, by an id its user message was sent under.
+	// Absent (the desktop's page, an older phone): whichever turn is last.
+	turnMessageId: z.string().regex(CLIENT_MESSAGE_ID_PATTERN).optional(),
 });
+
+const REFUSAL_REASONS: Record<RetractRefusal, string> = {
+	not_last_turn: "That message is no longer the last one in this chat, so nothing was taken back.",
+	turn_not_found: "That message is not in this chat: it was already taken back, or it never arrived. Nothing was taken back.",
+};
 
 /**
  * Handle POST /api/retract. Hard-truncates the tail of `session.messages` —
@@ -26,6 +35,10 @@ const RetractSchema = z.object({
  * drop-last / edit-and-resend); mode:"response" keeps the user row and drops
  * only the trailing assistant/tool rows (for regenerate). The leading
  * compaction-summary row is the floor and is never removed.
+ *
+ * `turnMessageId` names the turn: a request held up on its way, or sent again
+ * after its answer was lost, is refused (409 with a `code`) once another turn
+ * is last or the named one is gone, where it used to take back a different turn.
  *
  * Returns `true` if the request was handled.
  */
@@ -58,7 +71,12 @@ export async function handleRetractRoute(
 
 	const session = ctx.getOrCreateSession(sessionId);
 	const includeUser = parsed.data.mode === "turn";
-	const { messages, removed } = retractLastTurn(session.messages, { includeUser });
+	const { messages, removed, refused } = retractLastTurn(session.messages, { includeUser, turnMessageId: parsed.data.turnMessageId });
+
+	if (refused) {
+		json(409, { ok: false, code: refused, reason: REFUSAL_REASONS[refused], removed: 0 });
+		return true;
+	}
 
 	if (removed === 0) {
 		json(200, { ok: false, reason: "Nothing to retract (no committed user turn above the compaction floor).", removed: 0 });

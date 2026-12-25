@@ -2,6 +2,8 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 
 import { isHarnessRow } from "../harness-rows.js";
 import { isCompactionSummaryText } from "../types.js";
+import { messageIdsOf } from "../broker-transport/vendor/message-ids.js";
+import { messageProvenance } from "./session-message-provenance.js";
 
 export interface RetractOptions {
 	/**
@@ -12,12 +14,24 @@ export interface RetractOptions {
 	 *         assistant/tool rows that answered it (regenerate).
 	 */
 	includeUser: boolean;
+	/**
+	 * The turn the caller means, by an id its user message was sent under
+	 * (vendor/message-ids.ts). Anything else is then left alone: a request that
+	 * arrives late must not take back the turn that happens to be last by then.
+	 */
+	turnMessageId?: string;
 }
+
+/** Why a named turn was not taken back: another turn is last, or no message in
+ *  the chat has that id (taken back already, or never arrived). */
+export type RetractRefusal = "not_last_turn" | "turn_not_found";
 
 export interface RetractResult {
 	messages: ChatCompletionMessageParam[];
 	/** Count of rows removed from the tail. 0 means nothing changed. */
 	removed: number;
+	/** Only for a named turn; nothing was removed. */
+	refused?: RetractRefusal;
 }
 
 /**
@@ -35,6 +49,9 @@ export interface RetractResult {
  *
  * Returns the input unchanged (removed:0) when there is no `user` row to cut
  * back to (empty array, compaction-only, or a transcript with no user turn).
+ *
+ * The user row it cuts back to is the last one, which in a turn the user wrote
+ * into while it ran is that later message; a named turn is matched to that row.
  */
 export function retractLastTurn(
 	messages: ChatCompletionMessageParam[],
@@ -53,6 +70,12 @@ export function retractLastTurn(
 		// A trailing nudge is role:"user" but is not the user's turn — retracting
 		// to it would cut the harness's instruction and leave the real message.
 		if (messages[i].role === "user" && !isHarnessRow(messages[i])) { userIdx = i; break; }
+	}
+	if (opts.turnMessageId !== undefined) {
+		const named = opts.turnMessageId;
+		const isNamed = (m: ChatCompletionMessageParam) => messageIdsOf(messageProvenance(m)?.sentIds).includes(named);
+		if (!messages.some(isNamed)) return { messages, removed: 0, refused: "turn_not_found" };
+		if (userIdx === -1 || !isNamed(messages[userIdx])) return { messages, removed: 0, refused: "not_last_turn" };
 	}
 	if (userIdx === -1) return { messages, removed: 0 };
 

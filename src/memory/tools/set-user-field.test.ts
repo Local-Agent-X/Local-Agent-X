@@ -52,4 +52,20 @@ describe("memory_set_user_field", () => {
     expect(identity).toContain("- Vibe: direct");
     expect(readFileSync(join(memoryDir(), "USER.md"), "utf-8")).toContain("- Name: Peter");
   });
+
+  it.each([
+    ["identity", "IDENTITY.md", "# Agent Identity"],
+    ["user", "USER.md", "# About Me"],
+  ])("a %s profile with no title, or no text, gets its own", async (profile, file, title) => {
+    const path = join(memoryDir(), file);
+    for (const [before, rest] of [["- Vibe: direct\n", "- Vibe: direct"], ["## Notes\nkeep this\n", "## Notes\nkeep this"], ["", ""]]) {
+      writeFileSync(path, before, "utf-8");
+      const out = await setField({ field: "Name", value: "Ari", profile }, "the name is Ari");
+      expect(out.isError).toBeFalsy();
+      const written = readFileSync(path, "utf-8");
+      expect(written.startsWith(`${title}\n\n- Name: Ari\n`) || written === `${title}\n\n- Name: Ari`).toBe(true);
+      expect(written.match(/^# /gm)).toHaveLength(1);
+      expect(written).toContain(rest);
+    }
+  });
 });

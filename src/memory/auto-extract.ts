@@ -27,8 +27,8 @@ type PromotionFor = (content: string, target: string, key: string, confidence: n
 
 /** Where each profile keeps its Name line, and the promotion key a name is checked under. */
 const PROFILE_NAME = {
-  user: { file: "USER.md", target: "memory:profile:user", key: "user_name", label: "USER", title: "# About Me" },
-  agent: { file: "IDENTITY.md", target: "memory:profile:identity", key: "agent_name", label: "IDENTITY", title: "# Agent Identity" },
+  user: { file: "USER.md", target: "memory:profile:user", key: "user_name", label: "USER", profile: "user" },
+  agent: { file: "IDENTITY.md", target: "memory:profile:identity", key: "agent_name", label: "IDENTITY", profile: "identity" },
 } as const;
 
 
@@ -66,7 +66,7 @@ async function fillProfileName(args: {
       }
       return false;
     }
-    content = setUserScalarField(content, "Name", name, spot.title);
+    content = setUserScalarField(content, "Name", name, spot.profile);
     if (content.length > MAX_PROFILE_CHARS) content = await compactProfileIfOverCap(content, MAX_PROFILE_CHARS);
     if (content.length > MAX_PROFILE_CHARS) {
       // No model turn to hand this to (unattended background pass): never drop the

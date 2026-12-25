@@ -25,7 +25,10 @@ export const PERSONALITY_FILES: Record<string, string> = {
   identity: "IDENTITY.md", // Agent name, emoji, catchphrase
 };
 
-const DEFAULT_USER_MD = `# About Me
+/** Each profile's title line: the shipped file opens with it, and a writer adds it to a file that has none. */
+const PROFILE_TITLES = { user: "# About Me", heart: "# Agent Heart", identity: "# Agent Identity" } as const;
+
+const DEFAULT_USER_MD = `${PROFILE_TITLES.user}
 
 <!-- Edit this file to tell your agent who you are. -->
 <!-- The agent will read this at the start of every conversation. -->
@@ -43,7 +46,7 @@ const DEFAULT_USER_MD = `# About Me
 <!-- What are you working on right now? -->
 `;
 
-const DEFAULT_HEART_MD = `# Agent Heart
+const DEFAULT_HEART_MD = `${PROFILE_TITLES.heart}
 
 <!-- This file defines your agent's personality and behavior. -->
 <!-- Edit it to shape how your agent talks, thinks, and acts. -->
@@ -69,7 +72,7 @@ const DEFAULT_HEART_MD = `# Agent Heart
 <!-- Add any custom rules here -->
 `;
 
-const DEFAULT_IDENTITY_MD = `# Agent Identity
+const DEFAULT_IDENTITY_MD = `${PROFILE_TITLES.identity}
 
 <!-- Your agent has no name yet. On first conversation, it will ask you to name it. -->
 <!-- Once named, the name and personality are saved here and loaded into every conversation. -->
@@ -204,7 +207,8 @@ export function applyProfileDrops(lines: string[], pairs: ContradictionPair<numb
   return lines.filter((_, i) => !toDrop.has(i));
 }
 
-// Set or update a scalar bullet in USER.md ("- Name: <value>").
+// Set or update a scalar bullet ("- Name: <value>") in USER.md, or in the
+// `profile` named.
 //
 // Resolution order:
 //   1. If a "- <Field>: ..." line already exists anywhere in the file
@@ -216,11 +220,12 @@ export function applyProfileDrops(lines: string[], pairs: ContradictionPair<numb
 //      heading (usually "# About Me"). Boilerplate "<!-- … -->" comment
 //      blocks stay where they are.
 //   3. If the file has no top-level heading at all, prepend a minimal
-//      block (`title`) and add the field.
+//      block under that profile's own title and add the field.
 //
 // Empty value clears the field — the bullet stays but the value goes
 // blank, so the next read knows the slot exists but is undeclared.
-export function setUserScalarField(existing: string, field: string, value: string, title = "# About Me"): string {
+export function setUserScalarField(existing: string, field: string, value: string, profile: keyof typeof PROFILE_TITLES = "user"): string {
+  const title = PROFILE_TITLES[profile];
   const fieldDisplay = field.trim();
   const valueClean = value.trim();
   const SCALAR = /^(-\s+)([^:\n]+?)(\s*:\s*)(.*)$/;

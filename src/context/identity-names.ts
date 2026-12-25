@@ -18,11 +18,11 @@ function tagged(contextBlock: string, tag: string): string {
   return m ? m[1] : "";
 }
 
-/** The first `Name:` line's name inside <agent_identity> and inside <user_profile>. */
+/** The name <agent_identity> gives and the one <user_profile> gives (profile-name.ts says which line that is). */
 export function identityNamesFrom(contextBlock: string): IdentityNames {
   const out: IdentityNames = {};
-  const agent = establishedName(tagged(contextBlock, "agent_identity"), { firstTyped: true });
-  const user = establishedName(tagged(contextBlock, "user_profile"), { firstTyped: true });
+  const agent = establishedName(tagged(contextBlock, "agent_identity"));
+  const user = establishedName(tagged(contextBlock, "user_profile"));
   if (agent) out.agent = agent;
   if (user) out.user = user;
   return out;

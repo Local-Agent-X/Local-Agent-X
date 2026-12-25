@@ -55,24 +55,24 @@ function parseBullets(md: string): { orders: string[]; boundaries: string[] } {
   return { orders, boundaries };
 }
 
-const NOT_NAMED = /not yet named/i;
-
 export async function readIdentityProfile(memDir: string): Promise<IdentityProfile> {
   const identityMd = (await readPersonalityFile(memDir, "identity")) || "";
   const heartMd = (await readPersonalityFile(memDir, "heart")) || "";
   const userMd = (await readPersonalityFile(memDir, "user")) || "";
 
   const id = parseScalars(identityMd);
-  // The agent's name is its first Name line, as for the prompt and every
-  // writer. A sync merge left a second one under "Retired names", and the card
+  // The name is the one the prompt and every writer read (profile-name.ts). A sync merge left a second one under "Retired names", and the card
   // took the last and named the agent after its owner (2026-12-16).
   const rawName = establishedName(identityMd);
-  const named = !!rawName && !NOT_NAMED.test(rawName);
+  const named = !!rawName;
 
   // Drop empty values, the pronoun field, and unfilled template placeholders
   // ("(casual / formal / technical / etc.)") so the handler section only shows
   // real, declared facts.
-  const userFields = [...parseScalars(userMd).entries()]
+  // The user's name goes by the same rule as the agent's: not a relative's.
+  const userScalars = parseScalars(userMd);
+  userScalars.set("name", establishedName(userMd));
+  const userFields = [...userScalars.entries()]
     .filter(([k, v]) => v && !/pronoun/i.test(k) && !/^\(.*\)$/.test(v))
     .map(([k, v]) => ({ label: k.replace(/\b\w/g, (c) => c.toUpperCase()), value: v }));
 
@@ -82,7 +82,7 @@ export async function readIdentityProfile(memDir: string): Promise<IdentityProfi
   return {
     named,
     identity: {
-      name: named ? rawName : "",
+      name: rawName,
       emoji: id.get("emoji") || "",
       tagline: id.get("tagline") || "",
       vibe: id.get("vibe") || "",

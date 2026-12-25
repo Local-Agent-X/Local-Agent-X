@@ -19,14 +19,16 @@ import { externalContentVerdict } from "../data-lineage/external.js";
 import { createLogger } from "../logger.js";
 import { withProfileWrite } from "./profile-write-queue.js";
 import { establishedName } from "./profile-name.js";
+import { profileText } from "./profile-text.js";
+import { setUserScalarField } from "./personality.js";
 const logger = createLogger("memory.auto-extract");
 
 type PromotionFor = (content: string, target: string, key: string, confidence: number) => MemoryPromotionContext | null;
 
 /** Where each profile keeps its Name line, and the promotion key a name is checked under. */
 const PROFILE_NAME = {
-  user: { file: "USER.md", target: "memory:profile:user", key: "user_name", label: "USER" },
-  agent: { file: "IDENTITY.md", target: "memory:profile:identity", key: "agent_name", label: "IDENTITY" },
+  user: { file: "USER.md", target: "memory:profile:user", key: "user_name", label: "USER", title: "# About Me" },
+  agent: { file: "IDENTITY.md", target: "memory:profile:identity", key: "agent_name", label: "IDENTITY", title: "# Agent Identity" },
 } as const;
 
 
@@ -57,14 +59,14 @@ async function fillProfileName(args: {
   if (!existsSync(path)) return false;
   return withProfileWrite(memory["memoryDir"], async () => {
     let content = readFileSync(path, "utf-8");
-    const current = establishedName(content);
+    const current = establishedName(profileText(content));
     if (current !== "") {
       if (current.toLowerCase() !== name.toLowerCase()) {
         logger.info(`[memory] Auto-extract kept the ${who}'s name "${current}"; "${name}" was heard in one message, not set`);
       }
       return false;
     }
-    content = content.includes("- Name:") ? content.replace(/^- Name:.*$/m, `- Name: ${name}`) : `${content}\n- Name: ${name}`;
+    content = setUserScalarField(content, "Name", name, spot.title);
     if (content.length > MAX_PROFILE_CHARS) content = await compactProfileIfOverCap(content, MAX_PROFILE_CHARS);
     if (content.length > MAX_PROFILE_CHARS) {
       // No model turn to hand this to (unattended background pass): never drop the

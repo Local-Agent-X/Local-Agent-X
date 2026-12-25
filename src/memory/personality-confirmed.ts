@@ -18,7 +18,8 @@
  * the network. A confirmer throw counts as null.
  */
 
-import { dedupeProfileLines, findProfileBulletPairs, applyProfileDrops } from "./personality.js";
+import { findProfileBulletPairs, applyProfileDrops } from "./personality.js";
+import { dedupeProfileLines } from "./profile-text.js";
 import { confirmContradictionPair } from "../classifiers/contradiction-confirm.js";
 import { classifyJson } from "../classifiers/classify-with-llm.js";
 import { createLogger } from "../logger.js";

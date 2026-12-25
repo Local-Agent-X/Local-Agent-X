@@ -12,6 +12,8 @@ import { writeMemorySafely } from "./write-safely.js";
 import { createInternalMemoryContext } from "./promotion-gate.js";
 import { findContradictions, type ContradictionPair } from "./contradiction-sweep.js";
 import { stripHtmlComments } from "../sanitize.js";
+import { dedupeProfileLines, profileText } from "./profile-text.js";
+import { nameLineIndex } from "./profile-name.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("memory.personality");
@@ -136,7 +138,7 @@ export async function readPersonalityFile(
   // IDENTITY.md with two Tagline/Vibe/Emoji values made the model re-ask its
   // own name. Structural only (no contradiction sweep): removing duplicate
   // keys is deterministic and idempotent, so it is safe on every read.
-  return dedupeProfileLines(cleaned).join("\n").trim() || null;
+  return profileText(cleaned) || null;
 }
 
 // ── Dedupe ──
@@ -173,143 +175,6 @@ export function dedupeProfileMarkdown(content: string): string {
   return finalLines.join("\n") + "\n";
 }
 
-/** Structural dedupe only (headings/scalars/subsections) — no contradiction
- *  sweep. Shared core for the sync and LLM-confirmed entries. */
-export function dedupeProfileLines(content: string): string[] {
-  const lines = content.split("\n");
-
-  // No fast-path. Even files with a single top-level heading can have
-  // duplicate subsections + scalar bullets piled up from append-style
-  // writes — we run the full normalize on every save so the file
-  // self-heals instead of accumulating contradictions.
-  const TOP_HEADING = /^#\s+(.+?)\s*$/;
-  const SUB_HEADING = /^##\s+(.+?)\s*$/;
-  const SCALAR = /^-\s+([^:\n]+?):\s*(.*)$/;
-
-  // Normalize the two specific garbage patterns we've seen in real
-  // corruption: stacked "## ## Heading" and same-name "## Foo## Foo".
-  // Apply repeatedly until stable so triple-stacked cases also resolve.
-  const normalizeHeadingLine = (line: string): string => {
-    let prev = "";
-    let cur = line;
-    while (cur !== prev) {
-      prev = cur;
-      cur = cur
-        .replace(/^##(?:\s+##)+\s+(.+)$/, "## $1")
-        .replace(/^##\s+([^#]+?)##\s+\1\s*$/, "## $1")
-        .replace(/^##\s+([^#]+?)##\s+.+$/, "## $1");
-    }
-    return cur;
-  };
-
-  interface Block {
-    rawHeadingLine: string;
-    scalarOrder: string[];
-    scalars: Map<string, string>;
-    subOrder: string[];
-    subs: Map<string, { rawHeadingLine: string; body: string[] }>;
-  }
-
-  const groups = new Map<string, Block>();
-  const groupOrder: string[] = [];
-  const preamble: string[] = [];
-
-  let currentBlock: Block | null = null;
-  let currentSub: { rawHeadingLine: string; body: string[] } | null = null;
-
-  const flushSub = () => {
-    if (!currentBlock || !currentSub) return;
-    const key = currentSub.rawHeadingLine.trim();
-    if (!currentBlock.subOrder.includes(key)) currentBlock.subOrder.push(key);
-    // Latest-wins: a later occurrence of the same subheading overwrites.
-    currentBlock.subs.set(key, currentSub);
-    currentSub = null;
-  };
-
-  for (const line of lines) {
-    const top = line.match(TOP_HEADING);
-    if (top) {
-      flushSub();
-      const key = top[1].trim().toLowerCase();
-      let block = groups.get(key);
-      if (!block) {
-        block = {
-          rawHeadingLine: line,
-          scalarOrder: [],
-          scalars: new Map(),
-          subOrder: [],
-          subs: new Map(),
-        };
-        groups.set(key, block);
-        groupOrder.push(key);
-      }
-      currentBlock = block;
-      continue;
-    }
-    if (!currentBlock) {
-      preamble.push(line);
-      continue;
-    }
-    const normalizedHeading = normalizeHeadingLine(line);
-    const sub = normalizedHeading.match(SUB_HEADING);
-    if (sub) {
-      flushSub();
-      currentSub = { rawHeadingLine: `## ${sub[1].trim()}`, body: [] };
-      continue;
-    }
-    if (currentSub) {
-      currentSub.body.push(line);
-      continue;
-    }
-    const scalar = line.match(SCALAR);
-    if (scalar) {
-      const field = scalar[1].trim();
-      const value = scalar[2].trim();
-      if (!currentBlock.scalarOrder.includes(field)) {
-        currentBlock.scalarOrder.push(field);
-      }
-      const prior = currentBlock.scalars.get(field);
-      // Latest non-empty wins. Empty value only sticks if no prior value.
-      if (value || prior === undefined || !prior.trim()) {
-        currentBlock.scalars.set(field, value);
-      }
-      continue;
-    }
-    // Blank / comment / freeform line in the scalar zone — drop on dedupe.
-    // (HTML comments are stripped by the reader anyway; blank lines are
-    // re-inserted on emit.)
-  }
-  flushSub();
-
-  const out: string[] = [];
-  for (const line of preamble) out.push(line);
-  for (const key of groupOrder) {
-    const b = groups.get(key)!;
-    if (out.length && out[out.length - 1].trim() !== "") out.push("");
-    out.push(b.rawHeadingLine);
-    if (b.scalarOrder.length) {
-      out.push("");
-      for (const field of b.scalarOrder) {
-        const v = b.scalars.get(field) ?? "";
-        // Don't pad an empty value with a trailing space — keeps clean
-        // input round-tripping cleanly through dedupe.
-        out.push(v ? `- ${field}: ${v}` : `- ${field}:`);
-      }
-    }
-    for (const subKey of b.subOrder) {
-      const sub = b.subs.get(subKey);
-      if (!sub) continue;
-      // Avoid stacking two blank lines between consecutive empty-bodied
-      // subheadings — input "## A\n\n## B\n" round-trips cleanly.
-      if (out.length && out[out.length - 1].trim() !== "") out.push("");
-      out.push(sub.rawHeadingLine);
-      for (const bl of sub.body) out.push(bl);
-    }
-  }
-  while (out.length && out[out.length - 1].trim() === "") out.pop();
-  return out;
-}
-
 /** Flag contradicting prose-bullet pairs across the deduped lines. Payloads
  *  are line indices. Scalar "- Field: value" bullets are exempt — those are
  *  handled by latest-wins above; the sweep is for instructions/rules. */
@@ -344,23 +209,32 @@ export function applyProfileDrops(lines: string[], pairs: ContradictionPair<numb
 // Resolution order:
 //   1. If a "- <Field>: ..." line already exists anywhere in the file
 //      (case-insensitive), rewrite its value in place. First occurrence
-//      wins; dedupe later collapses any trailing duplicates.
+//      wins; dedupe later collapses any trailing duplicates. The Name is
+//      only ever the top block's (profile-name.ts): one under a later
+//      heading is someone else's and is left alone.
 //   2. If no such line exists, append it under the first top-level
 //      heading (usually "# About Me"). Boilerplate "<!-- … -->" comment
 //      blocks stay where they are.
 //   3. If the file has no top-level heading at all, prepend a minimal
-//      "# About Me" block and add the field.
+//      block (`title`) and add the field.
 //
 // Empty value clears the field — the bullet stays but the value goes
 // blank, so the next read knows the slot exists but is undeclared.
-export function setUserScalarField(existing: string, field: string, value: string): string {
+export function setUserScalarField(existing: string, field: string, value: string, title = "# About Me"): string {
   const fieldDisplay = field.trim();
   const valueClean = value.trim();
   const SCALAR = /^(-\s+)([^:\n]+?)(\s*:\s*)(.*)$/;
 
   if (existing && existing.trim()) {
-    const lines = existing.split("\n");
-    for (let i = 0; i < lines.length; i++) {
+    const eol = existing.includes("\r\n") ? "\r\n" : "\n";
+    const lines = existing.split(/\r?\n/);
+    const isName = fieldDisplay.toLowerCase() === "name";
+    const nameAt = isName ? nameLineIndex(existing) : -1;
+    if (nameAt >= 0) {
+      lines[nameAt] = `- Name: ${valueClean}`;
+      return lines.join(eol);
+    }
+    for (let i = 0; !isName && i < lines.length; i++) {
       const m = lines[i].match(SCALAR);
       if (!m) continue;
       if (m[2].trim().toLowerCase() === fieldDisplay.toLowerCase()) {
@@ -368,14 +242,15 @@ export function setUserScalarField(existing: string, field: string, value: strin
         // if the caller passed "name". Avoids label churn on case drift.
         const existingLabel = m[2].trim();
         lines[i] = `${m[1]}${existingLabel}${m[3]}${valueClean}`;
-        return lines.join("\n");
+        return lines.join(eol);
       }
     }
     // No existing bullet for this field — insert one under the first
     // top-level heading, or at the top of a heading-less file. The bullet
     // sits with the first scalars of that block when they exist, not
     // floating between the heading and an HTML comment block.
-    const headingIdx = lines.findIndex((l) => /^#\s+/.test(l));
+    const firstHeading = lines.findIndex((l) => /^#{1,6}\s/.test(l));
+    const headingIdx = firstHeading >= 0 && /^#\s/.test(lines[firstHeading]) ? firstHeading : -1;
     const blockStart = headingIdx >= 0 ? headingIdx + 1 : 0;
     let insertAt = blockStart;
     for (let i = blockStart; i < lines.length; i++) {
@@ -383,9 +258,9 @@ export function setUserScalarField(existing: string, field: string, value: strin
       if (SCALAR.test(lines[i])) { insertAt = i; break; }
     }
     const bullet = `- ${fieldDisplay}: ${valueClean}`;
-    lines.splice(insertAt, 0, ...(headingIdx >= 0 ? [bullet] : ["# About Me", "", bullet, ""]));
-    return lines.join("\n");
+    lines.splice(insertAt, 0, ...(headingIdx >= 0 ? [bullet] : [title, "", bullet, ""]));
+    return lines.join(eol);
   }
 
-  return `# About Me\n\n- ${fieldDisplay}: ${valueClean}\n`;
+  return `${title}\n\n- ${fieldDisplay}: ${valueClean}\n`;
 }

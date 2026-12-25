@@ -22,7 +22,7 @@ import { rowToFact, slugify } from "../utils.js";
 import { scoreFact, type ImportanceScore } from "../cognitive/importance/index.js";
 import type { MemoryPromotionContext } from "../promotion-gate.js";
 import { join } from "node:path";
-import { userNameIn } from "../profile-name.js";
+import { userNameIn } from "../profile-text.js";
 
 export abstract class MemoryFactsBase {
   protected abstract db: InstanceType<typeof Database>;

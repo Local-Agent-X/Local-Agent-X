@@ -14,7 +14,7 @@ export const DEFAULT_ACCOUNT_API_URL = "https://app.agentxos.ai";
 /** A failed API call — carries the HTTP status + the route's machine code + message.
  *  Status 0 means no usable answer arrived, worth retrying: a network/DNS/TLS failure
  *  (code `network_error`), or a 2xx whose body can't be read (code `unreadable_answer`:
- *  cut off, not JSON, or without what the call asked for). Neither says anything about
+ *  cut off, not JSON, or missing any field the call's answer must have). Neither says anything about
  *  the account, so a caller must not act on one as if it did. */
 export class ApiError extends Error {
   readonly status: number;
@@ -85,104 +85,159 @@ export class AgentxosApiClient {
   }
 
   /** Begin device-code login. Unauthenticated — no token yet. */
-  startDeviceCode(): Promise<StartedDeviceCode> {
-    return this.post<StartedDeviceCode>("/api/device-code/start", {});
+  async startDeviceCode(): Promise<StartedDeviceCode> {
+    return withFields<StartedDeviceCode>(await this.post("/api/device-code/start", {}), {
+      deviceCode: isText,
+      userCode: isText,
+      userCodeDisplay: isText,
+      verificationUri: isText,
+      verificationUriComplete: isText,
+      expiresIn: isFiniteNumber,
+      interval: isFiniteNumber,
+    });
   }
 
-  /** Poll for approval. Unauthenticated — the deviceCode secret is the credential. */
-  pollDeviceCode(deviceCode: string): Promise<DeviceCodePoll> {
-    return this.post<DeviceCodePoll>("/api/device-code/poll", { deviceCode });
+  /** Poll for approval. Unauthenticated — the deviceCode secret is the credential. A
+   *  status this client does not know is an error, not one more "pending". */
+  async pollDeviceCode(deviceCode: string): Promise<DeviceCodePoll> {
+    const data = await this.post("/api/device-code/poll", { deviceCode });
+    switch (data.status) {
+      case "pending":
+      case "expired":
+      case "denied":
+        return { status: data.status };
+      case "approved":
+        return withFields<Extract<DeviceCodePoll, { status: "approved" }>>(data, {
+          status: isText,
+          token: isText,
+          accountId: isText,
+          email: isText,
+        });
+      default:
+        throw unreadableAnswer();
+    }
   }
 
   /** Register this device under the account. `publicKey` is its public identity; the
    *  private material never leaves the device. Idempotent on publicKey. */
-  registerDevice(
+  async registerDevice(
     token: string,
     input: { kind: "desktop" | "phone"; publicKey: string; label: string },
   ): Promise<RegisteredDevice> {
-    return this.post<RegisteredDevice>("/api/devices/register", input, token);
+    return withFields<RegisteredDevice>(await this.post("/api/devices/register", input, token), {
+      deviceId: isText,
+      created: isBoolean,
+    });
   }
 
   /** Request a one-time pairing challenge for a desktop; it renders `qrPayload` as a QR. */
-  requestPairingChallenge(token: string, desktopDeviceId: string): Promise<IssuedPairing> {
-    return this.post<IssuedPairing>("/api/pairings/challenge", { desktopDeviceId }, token);
+  async requestPairingChallenge(token: string, desktopDeviceId: string): Promise<IssuedPairing> {
+    return withFields<IssuedPairing>(await this.post("/api/pairings/challenge", { desktopDeviceId }, token), {
+      code: isText,
+      expiresAt: isFiniteNumber,
+      qrPayload: isText,
+    });
   }
 
   /** Redeem a scanned pairing code. `connectUrl` is the absolute redeem endpoint carried
    *  in the QR payload — POSTed verbatim so the phone never hardcodes the route. */
-  redeemPairing(
+  async redeemPairing(
     token: string,
     connectUrl: string,
     input: { code: string; phoneDeviceId: string },
   ): Promise<RedeemedPairing> {
-    return this.request<RedeemedPairing>(connectUrl, "POST", input, token);
+    return withFields<RedeemedPairing>(await this.request(connectUrl, "POST", input, token), { pairingId: isText });
   }
 
   /** List the account's active pairings — how each device discovers its paired peer. An
    *  empty list means the server said there are none: a phone unpairs and erases its data
-   *  on that, so an answer without a list is an error. */
+   *  on that, so an answer without a list is an error, and so is a list with any entry
+   *  that is not a whole pairing: dropped, it could be the one the caller looks for. */
   async listPairings(token: string): Promise<PairingEntry[]> {
-    const data = await this.get<{ pairings?: unknown }>("/api/pairings", token);
-    if (!Array.isArray(data.pairings)) throw unreadableAnswer();
-    return data.pairings as PairingEntry[];
+    const { pairings } = await this.get("/api/pairings", token);
+    if (!Array.isArray(pairings)) throw unreadableAnswer();
+    return pairings.map((entry: unknown) =>
+      withFields<PairingEntry>(entry, {
+        pairingId: isText,
+        desktopDeviceId: isText,
+        phoneDeviceId: isText,
+        desktopLabel: isStringOrNull,
+        phoneLabel: isStringOrNull,
+        createdAt: isFiniteNumber,
+      }),
+    );
   }
 
   /** Swap a still-valid session token for a fresh one. The server renews only for a
    *  device of this account that is still paired, so a revoked pairing ends the chain. */
   async refreshSession(token: string, deviceId: string): Promise<string> {
-    const data = await this.post<{ token?: unknown }>("/api/session/refresh", { deviceId }, token);
-    if (typeof data.token !== "string" || data.token === "") throw unreadableAnswer();
-    return data.token;
+    const data = await this.post("/api/session/refresh", { deviceId }, token);
+    return withFields<{ token: string }>(data, { token: isText }).token;
   }
 
   /** Revoke a pairing — the desktop's "Disconnect phone" action. Server-side and permanent;
    *  the phone can only rejoin by scanning a new QR (constitution §11, no remote add). The
-   *  2xx is the whole answer, so its body is not read. */
+   *  server confirms with a JSON object; a 2xx without one (a network's sign-in page) did
+   *  not come from it, so nothing is known to be revoked. */
   async revokePairing(token: string, pairingId: string): Promise<void> {
-    await fetchJsonObject(this.fetchImpl, `${this.baseUrl}/api/devices/revoke`, "POST", { pairingId }, token);
+    await this.post("/api/devices/revoke", { pairingId }, token);
   }
 
-  private post<T>(path: string, body: unknown, token?: string): Promise<T> {
-    return this.request<T>(this.baseUrl + path, "POST", body, token);
+  private post(path: string, body: unknown, token?: string): Promise<Record<string, unknown>> {
+    return this.request(this.baseUrl + path, "POST", body, token);
   }
 
-  private get<T>(path: string, token?: string): Promise<T> {
-    return this.request<T>(this.baseUrl + path, "GET", undefined, token);
+  private get(path: string, token?: string): Promise<Record<string, unknown>> {
+    return this.request(this.baseUrl + path, "GET", undefined, token);
   }
 
-  /** Send, and read the answer the caller asked for: a 2xx without one is an error. */
-  private async request<T>(url: string, method: "GET" | "POST", body: unknown, token?: string): Promise<T> {
-    const data = await fetchJsonObject(this.fetchImpl, url, method, body, token);
+  /** Send, and read the answer: a JSON object, whose fields the caller checks. */
+  private async request(url: string, method: "GET" | "POST", body: unknown, token?: string): Promise<Record<string, unknown>> {
+    const headers: Record<string, string> = { accept: "application/json" };
+    if (body !== undefined) headers["content-type"] = "application/json";
+    if (token) headers["authorization"] = `Bearer ${token}`;
+
+    const init: RequestInit = { method, headers };
+    if (body !== undefined) init.body = JSON.stringify(body);
+
+    let res: Response;
+    try {
+      res = await this.fetchImpl(url, init);
+    } catch (e) {
+      throw new ApiError(0, "network_error", `Couldn't reach agentxos: ${(e as Error).message}`);
+    }
+
+    const parsed: unknown = await res.json().catch(() => null);
+    const data = isObject(parsed) ? parsed : null;
+    if (!res.ok) {
+      const code = typeof data?.code === "string" ? data.code : `http_${res.status}`;
+      const message = typeof data?.message === "string" ? data.message : `Request failed (${res.status}).`;
+      throw new ApiError(res.status, code, message);
+    }
     if (data === null) throw unreadableAnswer();
-    return data as T;
+    return data;
   }
 }
 
-/** Send, throwing on a failure or a non-2xx. Null when a 2xx's body is not a JSON object.
- *  Outside the class: a member here, private or not, would take its name from subclasses. */
-async function fetchJsonObject(fetchImpl: FetchLike, url: string, method: "GET" | "POST", body: unknown, token?: string): Promise<Record<string, unknown> | null> {
-  const headers: Record<string, string> = { accept: "application/json" };
-  if (body !== undefined) headers["content-type"] = "application/json";
-  if (token) headers["authorization"] = `Bearer ${token}`;
+// Reading an answer. These stay outside the class: a member there, private or not, takes
+// its name from every subclass.
 
-  const init: RequestInit = { method, headers };
-  if (body !== undefined) init.body = JSON.stringify(body);
+type FieldCheck = (value: unknown) => boolean;
 
-  let res: Response;
-  try {
-    res = await fetchImpl(url, init);
-  } catch (e) {
-    throw new ApiError(0, "network_error", `Couldn't reach agentxos: ${(e as Error).message}`);
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isText: FieldCheck = (v) => typeof v === "string" && v !== "";
+const isStringOrNull: FieldCheck = (v) => typeof v === "string" || v === null;
+const isFiniteNumber: FieldCheck = (v) => typeof v === "number" && Number.isFinite(v);
+const isBoolean: FieldCheck = (v) => typeof v === "boolean";
+
+/** `data` as a `T`, or an unreadable answer when any field fails its check. `checks` must
+ *  name every field of `T`, so a field added to an answer's type needs its check here. */
+function withFields<T>(data: unknown, checks: { [K in keyof T]-?: FieldCheck }): T {
+  if (!isObject(data)) throw unreadableAnswer();
+  for (const [field, check] of Object.entries<FieldCheck>(checks)) {
+    if (!check(data[field])) throw unreadableAnswer();
   }
-
-  const parsed: unknown = await res.json().catch(() => null);
-  const data = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
-  if (!res.ok) {
-    const code = typeof data?.code === "string" ? data.code : `http_${res.status}`;
-    const message = typeof data?.message === "string" ? data.message : `Request failed (${res.status}).`;
-    throw new ApiError(res.status, code, message);
-  }
-  return data;
+  return data as T;
 }
 
 function unreadableAnswer(): ApiError {

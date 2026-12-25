@@ -71,7 +71,7 @@
     },
     "account-api.ts": {
       "upstream": "packages/client/src/account-api.ts",
-      "sha256": "b3e17ed42922de67d4a10f93241b852294e0d112bac2240d8d1498748b325e84"
+      "sha256": "d74c87c049f7402ab24e8cdac259e13b0de67f7cc9d7a07913409718a93fb3a1"
     },
     "device-code-login.ts": {
       "upstream": "packages/client/src/device-code-login.ts",

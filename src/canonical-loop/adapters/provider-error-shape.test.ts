@@ -9,7 +9,7 @@
 // HTTP request, a new provider fails until it has a row, and each wire is
 // driven with a stubbed 429 (Retry-After: 7), a 503 / 529, and a connection
 // refused on this machine and elsewhere.
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +27,13 @@ vi.mock("./transport-retry.js", async (importOriginal) => {
     withTransportRetry: <T extends { type: string }>(make: () => AsyncIterable<T>, opts: Parameters<typeof real.withTransportRetry>[1]) =>
       real.withTransportRetry(make, { ...opts, delay: async () => {} }),
   };
+});
+
+// Which of the two OpenAI-compatible wires serves a request; the masking rows
+// pick it by hand, everything else gets the real answer.
+vi.mock("./openai-compat/chat-transport.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./openai-compat/chat-transport.js")>();
+  return { ...real, chatTransportFor: vi.fn(real.chatTransportFor) };
 });
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -322,5 +329,100 @@ describe("an adapter whose provider refuses before any answer", () => {
       expect(reports.some((r) => r.kind === "retry_notice")).toBe(false);
       expect(reports.find((r) => r.kind === "error")).toMatchObject({ kind: "error", statusCode: 429, retryAfterMs: 90_000 });
     });
+  });
+});
+
+// A provider or proxy can quote the request it refused, credential included,
+// and the text goes on to the op's record, the log and the user. The retry
+// seam masks it for every provider, so what has to hold is that no adapter
+// opens its transport any other way, and that each wire's own error comes out
+// masked at the adapter's report.
+describe("a credential in a provider's error text", () => {
+  const RUN = "Zq8Rk2Wm5Tn9Xc4Vb7Lp";
+  const SECRETS = [`sk-proj-${RUN}_${RUN}`, `sk-ant-api03-${RUN}`, "sk-Short1234", `xai-${RUN}${RUN}`, `AIza${RUN}abcdefghijklmno`, `eyJ${RUN}.eyJ${RUN}.${RUN}`, "Tok3nShort"];
+  const quoted = `the task-runner key ${SECRETS.slice(0, -1).join(" and ")} with Authorization: Bearer Tok3nShort was refused`;
+
+  /** The provider's adapter over the wire's real transport. */
+  async function runTurn(provider: ProviderId, wire: Wire, report: (r: AdapterReport) => void): Promise<void> {
+    const site = PROVIDER_CALL_SITES[provider];
+    if (site === "openai-compat stream-once") {
+      const { streamOnce } = await import("./openai-compat/stream-once.js");
+      const { chatTransportFor } = await import("./openai-compat/chat-transport.js");
+      const { OllamaNativeAdapter } = await import("../../providers/adapters/ollama-native.js");
+      const { OpenAIHttpAdapter } = await import("../../providers/adapters/openai-http.js");
+      vi.mocked(chatTransportFor).mockResolvedValue(wire === "ollama-native" ? new OllamaNativeAdapter() : new OpenAIHttpAdapter());
+      await streamOnce({ ...providerReq("https://api.example.test/v1"), signal: signal() }, report, { isAborted: () => false });
+      return;
+    }
+    const transport = { stream: () => streamOf(wire) } as never;
+    if (site === "anthropic stream-consume") {
+      const { AnthropicAdapter } = await import("./anthropic.js");
+      await new AnthropicAdapter({ transport, model: "claude-sonnet-4-6" }).runTurn(turn, report);
+    } else if (site === "codex") {
+      const { CodexAdapter } = await import("./codex.js");
+      await new CodexAdapter({ transport, model: "gpt-5.5" }).runTurn(turn, report);
+    } else {
+      const { GeminiNativeAdapter } = await import("./gemini-native.js");
+      await new GeminiNativeAdapter({ transport, model: "gemini-3.1-pro-preview", apiKey: "k" }).runTurn(turn, report);
+    }
+  }
+
+  const rows = (Object.keys(PROVIDER_WIRES) as ProviderId[]).flatMap((p) => PROVIDER_WIRES[p].map((w) => [p, w] as const));
+
+  async function errorsFrom(provider: ProviderId, wire: Wire, fetchImpl: () => Promise<Response>): Promise<string[]> {
+    vi.stubGlobal("fetch", vi.fn(fetchImpl));
+    const reports: AdapterReport[] = [];
+    await runTurn(provider, wire, (r) => { reports.push(r); });
+    return reports.flatMap((r) => (r.kind === "error" ? [r.message] : []));
+  }
+
+  function expectMasked(messages: string[]): void {
+    expect(messages.length).toBeGreaterThan(0);
+    for (const message of messages) {
+      for (const secret of SECRETS) expect(message).not.toContain(secret);
+      expect(message).toContain("the task-runner key");
+      expect(message).toContain("[REDACTED]");
+    }
+  }
+
+  it.each(rows)("from %s over %s is masked in a refusal's body", async (provider, wire) => {
+    const body = wire === "ollama-native" ? { error: quoted } : { error: { message: quoted } };
+    expectMasked(await errorsFrom(provider, wire, async () => new Response(JSON.stringify(body), { status: 400, headers: { "content-type": "application/json" } })));
+  });
+
+  it.each(rows)("from %s over %s is masked in the log of its retries", async (provider, wire) => {
+    const lines: string[] = [];
+    const heard = [vi.spyOn(console, "error"), vi.spyOn(console, "log")].map((s) => s.mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); }));
+    try {
+      const body = wire === "ollama-native" ? { error: quoted } : { error: { message: quoted } };
+      expectMasked(await errorsFrom(provider, wire, async () => new Response(JSON.stringify(body), { status: 503, headers: { "content-type": "application/json" } })));
+    } finally {
+      for (const spy of heard) spy.mockRestore();
+    }
+    const log = lines.join("\n");
+    expect(log).toContain("the task-runner key");
+    // The log cuts the text short, so half a key is a leak too.
+    for (const secret of [RUN.slice(0, 8), ...SECRETS]) expect(log).not.toContain(secret);
+  });
+
+  it("is masked at every call site when the transport throws", async () => {
+    const { withTransportRetry } = await import("./transport-retry.js");
+    const thrown = async function* (): AsyncIterable<{ type: string }> { throw Object.assign(new Error(quoted), { status: 400 }); };
+    let message = "";
+    try { for await (const _ of withTransportRetry(thrown, { label: "any" })) { /* nothing arrives */ } } catch (e) { message = (e as Error).message; }
+    expectMasked([message]);
+  });
+
+  it("has no way round the seam: every adapter opens its transport through it, and no transport keeps a list", () => {
+    const adapters = join(SRC, "canonical-loop", "adapters");
+    const files = readdirSync(adapters, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
+    for (const file of files) {
+      const source = readFileSync(join(adapters, file), "utf8");
+      const opens = source.match(/\btransport\.stream\(/g)?.length ?? 0;
+      const seams = source.match(/withTransportRetry\(\s*\(\) => transport\.stream\(/g)?.length ?? 0;
+      expect(seams, file).toBe(opens);
+      expect(source, file).not.toMatch(/REDACTED/);
+    }
+    for (const file of Object.values(CALL_SITE_FILES)) expect(readFileSync(join(SRC, file), "utf8"), file).toMatch(/withTransportRetry\(\s*\(\) => transport\.stream\(/);
   });
 });

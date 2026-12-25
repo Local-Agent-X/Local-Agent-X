@@ -4,6 +4,7 @@ import { streamViaCliWithTools } from "./stream-cli.js";
 import { isDirectOAuthToken, wrapDirectOAuthToken, resolveWrappedDirectToken } from "./oauth-direct.js";
 import { isAnthropicCliTransportEnabled, CLI_TRANSPORT_HIDDEN_REASON } from "./cli-transport.js";
 import { createLogger } from "../logger.js";
+import { redactCredentials } from "../security/secrets/index.js";
 import type { StreamEvent, StreamOptions } from "./types.js";
 
 const logger = createLogger("anthropic-client.stream");
@@ -81,7 +82,7 @@ export async function* streamAnthropicResponse(options: StreamOptions): AsyncGen
         ev.type === "error" && !produced && isPlanFallbackWorthy(ev.error)
         && isAnthropicCliTransportEnabled()
       ) {
-        logger.warn(`[anthropic] direct-HTTP rejected (${(ev.error ?? "").slice(0, 300)}) — falling back to CLI proxy (plan-billed)`);
+        logger.warn(`[anthropic] direct-HTTP rejected (${redactCredentials(ev.error ?? "").slice(0, 300)}) — falling back to CLI proxy (plan-billed)`);
         yield* streamViaCliWithTools(options); // ignores the token; spawns `claude`
         return;
       }

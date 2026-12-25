@@ -58,13 +58,13 @@ export function defaultCodexTransport(pinned?: { credential: string; source: Cre
         // No usable OpenAI/ChatGPT credential — either never connected, or
         // the stored token couldn't be refreshed (refresh token revoked,
         // e.g. after signing in on another device). Lead with the fix; keep
-        // the scrubbed underlying reason for debugging.
+        // the underlying reason for debugging (transport-retry.ts masks it).
         yield {
           type: "error" as const,
           code: "auth_unavailable",
           message:
             "OpenAI/ChatGPT not connected or its session expired — reconnect OpenAI to continue. (" +
-            scrub((e as Error).message ?? "codex auth not configured") +
+            ((e as Error).message ?? "codex auth not configured") +
             ")",
           retryable: false,
         };
@@ -110,7 +110,7 @@ export function defaultCodexTransport(pinned?: { credential: string; source: Cre
         yield {
           type: "error" as const,
           code: "transport_exception",
-          message: scrub((e as Error).message ?? String(e)),
+          message: (e as Error).message ?? String(e),
           retryable: false,
           ...providerErrorFieldsOf(e),
         };
@@ -178,7 +178,7 @@ async function* transportEvents(stream: AsyncIterable<StreamChunk>, signal: Abor
         yield {
           type: "error" as const,
           code: "transport_error",
-          message: scrub(chunk.message),
+          message: chunk.message,
           retryable: false,
           ...carriedErrorFields(chunk),
         };
@@ -230,11 +230,4 @@ export function toOaiMessage(m: AnthropicTransportRequest["messages"][number]): 
     tool_call_id: m.toolCallId ?? "tc-unknown",
     content: m.content,
   } as ChatCompletionMessageParam;
-}
-
-function scrub(s: string): string {
-  if (!s) return s;
-  return s
-    .replace(/sk-[a-zA-Z0-9_\-]+/g, "[REDACTED_KEY]")
-    .replace(/Bearer\s+[a-zA-Z0-9_\-\.]+/gi, "Bearer [REDACTED]");
 }

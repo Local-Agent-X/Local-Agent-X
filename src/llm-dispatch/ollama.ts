@@ -7,6 +7,7 @@
  * discovered Ollama, providers/adapters/ollama-native.ts).
  */
 import { createLogger } from "../logger.js";
+import { redactCredentials } from "../security/secrets/index.js";
 import { getRuntimeConfig } from "../config.js";
 import { getLocalRuntimes } from "../local-runtimes/index.js";
 import { dispatchNumCtx, MODEL_KEEP_ALIVE } from "../local-runtimes/residency.js";
@@ -126,7 +127,7 @@ export async function callOllama(
     // Callers fall back to the next provider on null — without the warn
     // the user sees "all providers returned null" with zero context on
     // which one failed and why (timeout vs. network vs. JSON parse).
-    logger.warn(`ollama call threw: ${(e as Error).message}`);
+    logger.warn(`ollama call threw: ${redactCredentials((e as Error).message)}`);
     return null;
   }
 }

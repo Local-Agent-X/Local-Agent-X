@@ -86,6 +86,17 @@ describe("callAnthropic with an API key normalizes the model id (fetch stubbed â
     });
   });
 
+  it("a refusal that quotes the key is logged with the key masked", async () => {
+    const key = "sk-ant-api03-Zq8Rk2Wm5Tn9Xc4Vb7Lp";
+    fetchSpy.mockResolvedValue(new Response(JSON.stringify({ error: { type: "invalid_request_error", message: `task-runner sent ${key}` } }), { status: 400 }));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await callAnthropic("anthropic-api", "ping", "claude-haiku-4-5", 0, 200, 1000, false)).toBeNull();
+    const lines = logged.mock.calls.flat().join("\n");
+    logged.mockRestore();
+    expect(lines).toContain("task-runner sent ");
+    expect(lines).not.toContain(key);
+  });
+
   it("unknown ids are left alone â€” normalization never invents a model", async () => {
     await callAnthropic("anthropic-api", "ping", "claude-experimental-9", 0, 200, 1000, false);
     expect(sentBody().model).toBe("claude-experimental-9");

@@ -50,6 +50,11 @@
  *      network drop. ChatGPT sent two in a row and the turn ended on "the
  *      sign-in expired" when the next message worked (2026-12-03). Out of
  *      tries, its `done` carries STREAM_CLOSED_STOP whichever provider sent it.
+ *   8. MASKS CREDENTIALS — a provider or proxy can quote the request it
+ *      refused, key included, and the error goes on to the log, the op's
+ *      record and the user. Every provider's errors leave through here, so
+ *      this is where their text is masked, reported or thrown; a transport
+ *      passes the provider's words on as sent.
  *
  * Re-issuing a failed LLM request is idempotent — it has no machine
  * side-effects (unlike a `bash`/`edit` retry), so this is the one retry the
@@ -58,6 +63,7 @@
 import { classify, classifyProviderError, isRetryable, backoffMs, type ErrorCategory, type ProviderErrorVerdict } from "../../resilience-policy.js";
 import { createLogger } from "../../logger.js";
 import { providerErrorFieldsOf, type ProviderErrorFields } from "../../provider-error.js";
+import { redactCredentials } from "../../security/secrets/index.js";
 import type { AdapterReport } from "../adapter-contract.js";
 import type { TransportRetryNotice } from "./anthropic/types.js";
 import { STREAM_CLOSED_STOP } from "../../providers/adapter/types.js";
@@ -156,6 +162,19 @@ function waitsPastTheCall(retryAfterMs: number | undefined): boolean {
   return retryAfterMs !== undefined && retryAfterMs > IN_CALL_WAIT_CAP_MS;
 }
 
+/** Invariant 8, for an error event. */
+function maskedEvent<T extends { type: string }>(ev: T): T {
+  const { message } = ev as unknown as ErrorLike;
+  return message ? { ...ev, message: redactCredentials(message) } : ev;
+}
+
+/** Invariant 8, for a thrown error: the same one unless its text held a
+ *  credential, then one with the masked text and the reply's fields. */
+function maskedThrow(e: unknown, message: string): unknown {
+  const masked = redactCredentials(message);
+  return masked === message ? e : Object.assign(new Error(masked), providerErrorFieldsOf(e));
+}
+
 /**
  * Wrap a transport stream factory with bounded, content-safe retry. `makeStream`
  * MUST create a fresh stream per call (so each retry is a clean re-issue).
@@ -219,7 +238,7 @@ export async function* withTransportRetry<T extends { type: string }>(
             break; // abandon this stream (incl. its trailing `done`) and retry
           }
           forwardedError = true;
-          yield ev; // terminal: forward and let the consumer record firstError
+          yield maskedEvent(ev); // terminal: forward and let the consumer record firstError
           continue;
         }
         // Any non-error, non-done event is committed output → no retry past here.
@@ -234,7 +253,7 @@ export async function* withTransportRetry<T extends { type: string }>(
       const repair = await repairFor(verdict, message, emittedContent);
       const canRetry = !emittedContent && attempt < MAX_TRANSPORT_ATTEMPTS + repairSends && !aborted()
         && isRetryable(e) && !waitsPastTheCall(retryAfterMs);
-      if (!repair && !canRetry) throw e;
+      if (!repair && !canRetry) throw maskedThrow(e, message);
       retry = repair ? { category: verdict.category, reason: repair, repair } : { category: classify(e), reason: message, retryAfterMs };
     }
 
@@ -249,7 +268,7 @@ export async function* withTransportRetry<T extends { type: string }>(
 
     const wait = Math.max(backoffMs(attempt, retry.category), retry.retryAfterMs ?? 0);
     logger.warn(
-      `[${opts.label}] transient provider failure (${retry.category}) attempt ${attempt}/${MAX_TRANSPORT_ATTEMPTS}; retrying in ${Math.round(wait)}ms — ${retry.reason.slice(0, 120)}`,
+      `[${opts.label}] transient provider failure (${retry.category}) attempt ${attempt}/${MAX_TRANSPORT_ATTEMPTS}; retrying in ${Math.round(wait)}ms — ${redactCredentials(retry.reason).slice(0, 120)}`,
     );
     yield { type: "retry_notice", attempt: attempt + 1, of: MAX_TRANSPORT_ATTEMPTS + repairSends, waitMs: Math.round(wait), reason: retry.category };
     await delay(wait, opts.signal);

@@ -1,6 +1,7 @@
 import { createLogger } from "../logger.js";
 import { connectTimeout } from "../providers/connect-timeout.js";
 import { ProviderHttpError, providerErrorFields } from "../provider-error.js";
+import { redactCredentials } from "../security/secrets/index.js";
 import { recordProviderUsage } from "../providers/usage-windows.js";
 import { refuseCloudModelSend } from "../session/private-session.js";
 
@@ -36,13 +37,13 @@ export async function fetchCodexOnce(input: FetchOnceInput): Promise<Response> {
     // the thrown error, for the adapter to put on its error chunk.
     const fields = providerErrorFields(res.status, res.headers, errText);
     if (res.status === 401 || res.status === 403) {
-      logger.error(`[provider] auth ${res.status}:`, errText.slice(0, 300));
+      logger.error(`[provider] auth ${res.status}:`, redactCredentials(errText).slice(0, 300));
       throw new ProviderHttpError(
         `Provider auth failed (HTTP ${res.status}): the connected session expired. Reconnect the provider to continue.`,
         fields,
       );
     }
-    logger.error(`[provider] API error ${res.status}:`, errText.slice(0, 500));
+    logger.error(`[provider] API error ${res.status}:`, redactCredentials(errText).slice(0, 500));
     throw new ProviderHttpError(`Provider API error ${res.status}: ${errText.slice(0, 500)}`, fields);
   } catch (error) {
     const timedOut = conn.timedOut();

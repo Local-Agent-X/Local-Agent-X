@@ -16,8 +16,10 @@ const MAX_UTTERANCE_SAMPLES = 16000 * 22; // 22s hard cap (VAD itself cuts at 20
 const PREROLL_SAMPLES = 4000; // 250ms @ 16kHz
 
 export interface AudioBuffers {
-  /** Start filling. Seeds the utterance buffer with whatever pre-roll
-   *  we've accumulated so the actual onset of the word reaches Whisper. */
+  /** Start filling. Moves whatever pre-roll we've accumulated into the
+   *  utterance buffer so the actual onset of the word reaches Whisper. It
+   *  leaves the pre-roll: an utterance starting right after this one must not
+   *  open with audio this one already delivered. */
   begin(): void;
   /** Append a frame to the utterance buffer. No-op if not currently
    *  buffering, or if the cap has been hit (VAD will cut soon). */
@@ -52,6 +54,8 @@ export function createAudioBuffers(): AudioBuffers {
         utteranceFrames.push(f);
         utteranceSamples += f.length;
       }
+      prerollFrames.length = 0;
+      prerollSampleCount = 0;
       buffering = true;
     },
 

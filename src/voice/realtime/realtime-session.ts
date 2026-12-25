@@ -149,7 +149,7 @@ export function createRealtimeSession(opts: RealtimeSessionOptions, ctx: VoiceSe
       closed = true;
       try { client?.close(); } catch {}
       client = null;
-      micBacklog.take();
+      micBacklog.clear();
       logger.info(`[realtime-session] ${ctx.sessionId}: closed`);
     },
   };

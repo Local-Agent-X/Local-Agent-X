@@ -15,7 +15,7 @@ import type { StreamingVAD } from "../vad-stream.js";
 import type { WhisperTranscriber } from "../whisper-stream.js";
 import { sttVocabularyFor } from "../stt-vocabulary.js";
 import { createGpuSession } from "../gpu-session.js";
-import { createMicBacklog, EARLY_MIC_SECONDS } from "../mic-backlog.js";
+import { createMicBacklog, EARLY_MIC_SECONDS, NAME_HINTS_WAIT_MS, settledWithin } from "../mic-backlog.js";
 import { createRealtimeSessionFromEnv, realtimeReadiness } from "../realtime/index.js";
 import type { Tier4StreamingTTS } from "../tier4/types.js";
 
@@ -73,7 +73,8 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
     let tts: StreamingTTS | null = null;
     let vad: StreamingVAD | null = null;
     let whisper: WhisperTranscriber | null = null;
-    let stackReady = false;
+    // The engines are up and the early audio is heard: frames go straight to them.
+    let live = false;
     let closed = false;
     let ttsSampleRate = 22050;
     // What the user says while the models load, heard at ready.
@@ -84,12 +85,10 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
     // Smart-endpointing state: the deferred utterance commit (armed on VAD
     // speech-end, cancelled if speech resumes) and the newest streaming
     // partial, which picks the hold length. See endpointing.ts.
-    const endpointHold = createEndpointHold(commitUtterance);
+    const endpointHold = createEndpointHold(commitUtterance, () => !live);
     let lastPartial = "";
 
-    // Transcripts reach the turn machine in the order they were said, though a cloud
-    // engine may answer the second first.
-    let lastDelivery: Promise<void> = Promise.resolve();
+    // Utterances still being transcribed.
     let undelivered = 0;
     // The utterance being buffered began before the one ahead of it was delivered, so
     // no reply existed for its barge-in to cut off (see deliverTranscript).
@@ -143,10 +142,13 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
     (async () => {
       if (isBrowserTier) {
         logger.info(`[voice-session] ${ctx.sessionId}: browser tier → skipping server-side STT/TTS/VAD/Whisper model setup`);
-        stackReady = true;
+        live = true;
         ctx.sendEvent({ type: "voice_ready", ttsSampleRate: 0, engine, tts: null, stt: { provider: "browser" } });
         return;
       }
+
+      // The names the user is likely to say (Handler mode), for an engine that takes them.
+      const names = ctx.vocabulary ? sttVocabularyFor(ctx).catch(() => []) : null;
 
       const result = await initializeVoiceStack({
         ctx,
@@ -196,13 +198,7 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
 
       if (closed || !result) return;
       ({ stt, tts, vad, whisper, ttsSampleRate } = result);
-      // The names the user is likely to say (Handler mode), for an engine that takes them.
-      if (ctx.vocabulary && whisper?.setVocabulary) {
-        const w = whisper;
-        void sttVocabularyFor(ctx).then((words) => { if (!closed) w.setVocabulary?.(words); }).catch(() => { /* no names: it hears without them */ });
-      }
 
-      stackReady = true;
       ctx.sendEvent({
         type: "voice_ready",
         ttsSampleRate,
@@ -210,9 +206,16 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
         tts: result.ttsRuntime,
         stt: result.sttRuntime,
       });
-      const early = micBacklog.take();
-      logger.info(`[voice-session] ${ctx.sessionId}: ready — hearing ${early.length} frames said while loading`);
-      for (const f of early) hear(f);
+      if (names && whisper?.setVocabulary) {
+        const w = whisper;
+        // Names that come after the wait still serve what is said next.
+        await settledWithin(names.then((words) => { if (!closed) w.setVocabulary?.(words); }), NAME_HINTS_WAIT_MS);
+        if (closed) return;
+      }
+      micBacklog.replay(hear, () => {
+        live = true;
+        logger.info(`[voice-session] ${ctx.sessionId}: ready — caught up with what was said while loading`);
+      });
     })();
 
     /** One mic frame, live or held while the models loaded. */
@@ -295,8 +298,8 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
       deliverTranscript(whisper.transcribe(audio), beganBeforeDelivery);
     }
 
-    /** Hands an utterance's transcript to the turn machine once the ones said before it
-     *  are handed over. `cutsIn`: it was said before the reply to the previous utterance
+    /** Hands an utterance's transcript to the turn machine. Every engine transcribes one
+     *  utterance at a time, so they arrive in the order said. `cutsIn`: it was said before the reply to the previous utterance
      *  began, so it interrupts that reply now, as its barge-in would have, and the turn
      *  carries on with both. Without that the machine ignores a final that arrives
      *  during a turn, and of two sentences said while the models loaded the second was
@@ -304,9 +307,7 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
     function deliverTranscript(transcript: Promise<string>, cutsIn: boolean): void {
       const sttStart = Date.now();
       undelivered++;
-      transcript.catch(() => { /* reported below, once the earlier ones are delivered */ });
-      lastDelivery = lastDelivery
-        .then(() => transcript)
+      void transcript
         .then((text) => {
           if (closed) return;
           const t = text.trim();
@@ -328,12 +329,13 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
     return {
       onMicFrame(frame: Int16Array) {
         if (closed) return;
-        if (stackReady) hear(frame);
+        if (live) hear(frame);
         else micBacklog.hold(frame);
       },
 
       onEndOfSpeech() {
-        if (!closed && stt) stt.flush();
+        // Mid-replay it would reset the live preview at a point the user did not mean.
+        if (!closed && live && stt) stt.flush();
       },
 
       onTranscript(text: string, isFinal: boolean) {
@@ -380,7 +382,7 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
         try { tts?.close(); } catch {}
         try { vad?.close(); } catch {}
         try { whisper?.close(); } catch {}
-        micBacklog.take();
+        micBacklog.clear();
         buffers.clear();
       },
     };

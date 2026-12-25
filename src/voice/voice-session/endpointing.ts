@@ -42,9 +42,10 @@ const CONTINUATION_TAIL = new Set([
  * the same moment, and the clock covers a mic that stops sending. When audio arrives in
  * a burst (what was said while the models loaded), only the audio says how long the
  * user paused: by the clock the whole burst is one instant and every sentence in it,
- * with the quiet between, would run into one utterance.
+ * with the quiet between, would run into one utterance. While `audioWaiting`, the clock
+ * does not count at all: a slow decode in the middle of a replay is not a pause.
  */
-export function createEndpointHold(commit: () => void) {
+export function createEndpointHold(commit: () => void, audioWaiting: () => boolean = () => false) {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let msLeft = 0;
 
@@ -59,6 +60,10 @@ export function createEndpointHold(commit: () => void) {
     cancel();
     commit();
   }
+  function onClock(): void {
+    if (audioWaiting()) timer = setTimeout(onClock, msLeft);
+    else finish();
+  }
 
   return {
     cancel,
@@ -66,7 +71,7 @@ export function createEndpointHold(commit: () => void) {
       cancel();
       if (ms <= 0) { commit(); return; }
       msLeft = ms;
-      timer = setTimeout(finish, ms);
+      timer = setTimeout(onClock, ms);
     },
     /** 16 kHz mic samples went by. */
     heard(samples: number): void {

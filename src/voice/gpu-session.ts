@@ -11,7 +11,7 @@
 
 import type { VoiceSession, VoiceSessionContext } from "./audio-ws.js";
 import { createGPUBridge, type GPUBridge } from "./gpu-bridge.js";
-import { createMicBacklog, EARLY_MIC_SECONDS } from "./mic-backlog.js";
+import { createMicBacklog, EARLY_MIC_SECONDS, NAME_HINTS_WAIT_MS, settledWithin } from "./mic-backlog.js";
 import { createVoiceTurnMachine, type TurnSpeaker } from "./voice-session/turn-runner.js";
 import { createSentenceChunker } from "./voice-session/sentence-chunker.js";
 import { registerVoiceSpeaker, unregisterVoiceSpeaker } from "./proactive-registry.js";
@@ -29,7 +29,10 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
   // loads its STT model for this call. Speaking stays here.
   const clientStt = ctx.clientStt === true;
   let bridge: GPUBridge | null = null;
-  let bridgeReady = false;
+  // The sidecar is ready and has been sent the early audio: frames go straight to it.
+  let live = false;
+  // Settles once the sidecar has the names the user is likely to say; null when none are due.
+  let namesSent: Promise<void> | null = null;
   let closed = false;
   let pendingTtsCount = 0;
   // True between the sidecar's speech_start and speech_end. Streaming
@@ -139,23 +142,31 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
     machine.interrupt();
     pendingTtsCount = 0;
   }
+  /** Sends what was said before ready, all at once: the sidecar works through it in its
+   *  own process, so here it costs only the sending. */
+  function sendEarlyAudio(): void {
+    if (closed) return;
+    const early = micBacklog.take();
+    logger.info(`[gpu-session] ${ctx.sessionId}: draining ${early.length} pending frames`);
+    if (early.length > 0) backlog = early;
+    early.forEach((f, i) => {
+      if (i < early.length - 1) bridge?.feedAudio(f);
+      else bridge?.feedAudio(f, () => { backlog = null; });
+    });
+    live = true;
+  }
   // A line in another voice (a room agent's reply) is said in it where the sidecar can.
   registerVoiceSpeaker(ctx.sessionId, (text, opts) => machine.speakProactive(text, settings ? speakableVoice(opts?.voice, settings) : undefined));
 
   bridge = createGPUBridge({
     onReady: (gpu) => {
-      bridgeReady = true;
       ctx.sendEvent({ type: "voice_ready", ttsSampleRate: bridge!.ttsSampleRate, gpu });
       ctx.sendEvent({ type: "stt_model_ready" });
       ctx.sendEvent({ type: "tts_model_ready" });
       ctx.sendEvent({ type: "vad_model_ready" });
-      const early = micBacklog.take();
-      logger.info(`[gpu-session] ${ctx.sessionId}: bridge ready (gpu=${gpu}). draining ${early.length} pending frames`);
-      if (early.length > 0) backlog = early;
-      early.forEach((f, i) => {
-        if (i < early.length - 1) bridge?.feedAudio(f);
-        else bridge?.feedAudio(f, () => { backlog = null; });
-      });
+      logger.info(`[gpu-session] ${ctx.sessionId}: bridge ready (gpu=${gpu})`);
+      if (namesSent) void settledWithin(namesSent, NAME_HINTS_WAIT_MS).then(sendEarlyAudio);
+      else sendEarlyAudio();
     },
     onSpeechStart: () => {
       inUtterance = true;
@@ -221,9 +232,9 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
   }, undefined, { stt: !clientStt });
 
   // The names the user is likely to say (Handler mode's apps and windows), once the
-  // sidecar is up. Read after the bridge starts, so listening never waits on it.
+  // sidecar is up. The early audio waits for them, but only so long (onReady).
   if (!clientStt && ctx.vocabulary) {
-    void Promise.all([bridge.ready(), sttVocabularyFor(ctx)]).then(([, words]) => {
+    namesSent = Promise.all([bridge.ready(), sttVocabularyFor(ctx)]).then(([, words]) => {
       if (!closed && words.length > 0) bridge?.setSttVocabulary(words);
     }).catch(() => { /* the bridge failed to start: reported below */ });
   }
@@ -245,7 +256,7 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
   return {
     onMicFrame(frame: Int16Array) {
       if (closed || clientStt) return;
-      if (!bridgeReady) {
+      if (!live) {
         micBacklog.hold(frame);
         return;
       }
@@ -299,7 +310,7 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
       unregisterVoiceSpeaker(ctx.sessionId);
       machine.close();
       try { bridge?.close(); } catch {}
-      micBacklog.take();
+      micBacklog.clear();
     },
   };
 }

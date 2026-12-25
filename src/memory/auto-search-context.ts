@@ -28,6 +28,7 @@ import { extractKeywords } from "./utils.js";
 import { logMemoryRecall } from "./recall-telemetry.js";
 import { createLogger } from "../logger.js";
 import { recordProjectDocReads } from "./project-docs/private-reads.js";
+import { saidAt } from "./tools/search/unshown-newer.js";
 
 const logger = createLogger("memory.auto-search");
 
@@ -139,18 +140,10 @@ function userWordsOnly(candidates: MemorySearchResult[]): MemorySearchResult[] {
   });
 }
 
-/** When a snippet's content was said: the exchange's own time when known,
- *  else when its chunk last changed; NaN when neither is known. */
-function saidAt(r: MemorySearchResult): number {
-  const at = r.metadata?.datetime ? Date.parse(r.metadata.datetime) : NaN;
-  return !Number.isNaN(at) ? at : (r.updatedAt ?? NaN);
-}
-
 /** Newest first, undated last, so where two entries on one subject differ the
  *  current one is read first (the reading guidance says the newer wins). */
 function newestFirst(results: MemorySearchResult[]): MemorySearchResult[] {
-  const key = (r: MemorySearchResult) => { const t = saidAt(r); return Number.isNaN(t) ? -Infinity : t; };
-  return [...results].sort((a, b) => key(b) - key(a));
+  return [...results].sort((a, b) => saidAt(b) - saidAt(a));
 }
 
 export async function autoSearchContext(
@@ -228,8 +221,10 @@ export async function autoSearchContext(
 
     // Age is expressed RELATIVE to now (e.g. "47 days ago"), not as a raw
     // stamp — models reason about staleness far better from relative age.
-    // The clock is the chunk's DB `updated_at` (when THIS snippet's content
-    // last changed), NOT the source file's mtime: nightly consolidation
+    // The clock is `saidAt`: the content's own time or day, so a chat imported
+    // today is as old as the chat, not the import. Content with no date of its
+    // own falls back to the chunk's DB `updated_at` (when THIS snippet last
+    // changed), NOT the source file's mtime: nightly consolidation
     // appends bump a whole entity page's mtime while its old facts stay old,
     // and virtual paths (session-live/…, import/…) have no file to stat.
     // indexChunksIdempotent only re-stamps changed chunks, so unchanged
@@ -240,10 +235,10 @@ export async function autoSearchContext(
     const entries = newestFirst(results)
       .map((r): RecallEntry => {
         const provenance = r.provenance;
-        // A session exchange whose time is known is aged by when it was said,
-        // not by when its chunk was last (re)indexed.
+        // 0 = nothing dates it: no age is claimed, only a date label we could
+        // not read as a time, if it carries one.
         const said = saidAt(r);
-        const ageStr = !Number.isNaN(said)
+        const ageStr = said > 0
           ? `, ${relativeAge(said, now)}`
           : (r.metadata?.date ? `, ${r.metadata.date}` : "");
         const caveat = r.updatedAt !== undefined ? memoryStaleCaveat(r.updatedAt, now) : "";

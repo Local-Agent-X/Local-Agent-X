@@ -136,6 +136,7 @@ describe("autoSearchContext — extraction preserved (non-task-start)", () => {
 
 describe("autoSearchContext — task-start cross-session recall", () => {
   it("merges cross-session leads with PAST SESSION furniture and session provenance", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-07-11T12:00:00Z") });
     const { memory, search } = stubMemory(
       [result({ snippet: "Same-session note about the bambu printer nozzles." })],
       [crossResult({ snippet: "Prior session: we chose hardened steel nozzles for carbon fiber." })],
@@ -146,7 +147,8 @@ describe("autoSearchContext — task-start cross-session recall", () => {
     expect(out).toContain(TASK_START_HEADER);
     expect(out).toContain("PAST SESSION — session");
     expect(out).toContain("session: sess-old-123");
-    expect(out).toContain("3 days ago");
+    // Aged by the chat's own day (2026-07-01), not its chunk's updatedAt.
+    expect(out).toContain("10 days ago");
     expect(out).toContain("may be outdated");
     expect(out).toContain("relevance 0.70");
     expect(out).toContain("Same-session note about the bambu printer nozzles.");
@@ -349,5 +351,33 @@ describe("recall shows what the user said, not past replies", () => {
     const block = await autoSearchContext(memory, QUERY);
     expect(block.indexOf("now taking 20 units")).toBeGreaterThan(-1);
     expect(block.indexOf("now taking 20 units")).toBeLessThan(block.indexOf("taking 10 units"));
+  });
+
+  it("ages an old chat imported today by the chat's date, and does not list it as newest", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-07-11T12:00:00Z") });
+    const { memory } = stubMemory([
+      result({ snippet: "taking 10 units of reta", source: "import", path: "import/old", metadata: { source_type: "import", date: "2024-07-11" }, updatedAt: Date.now(), score: 0.95 }),
+      result({ snippet: "now taking 20 units of reta", updatedAt: Date.now() - 2 * DAY_MS, score: 0.6, path: "new" }),
+    ]);
+    const recalled = await recallForTurn(memory, QUERY);
+    const texts = recalled!.entries.map((e) => e.text);
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toContain("now taking 20 units");
+    expect(texts[1]).toContain("taking 10 units");
+    expect(texts[1]).toContain(", 730 days ago");
+    expect(texts[1]).not.toContain("just now");
+  });
+
+  it("lists an undated entry last and claims no age for it", async () => {
+    const { memory } = stubMemory([
+      result({ snippet: "undated note about reta", score: 0.95, path: "undated" }),
+      result({ snippet: "taking 10 units of reta", updatedAt: Date.now() - 60 * DAY_MS, score: 0.6, path: "dated" }),
+    ]);
+    const recalled = await recallForTurn(memory, QUERY);
+    const texts = recalled!.entries.map((e) => e.text);
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toContain("60 days ago");
+    expect(texts[1]).toContain("undated note");
+    expect(texts[1]).not.toMatch(/ ago|just now/);
   });
 });

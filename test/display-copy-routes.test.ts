@@ -72,7 +72,7 @@ const NOT_STORED_TEXT: Record<string, Record<string, string>> = {
   "bridges/cron/runs.ts": { "{ ok: true, message:": "the job's name", "{ ok: true, cancelled:": "a flag" },
   "chat.ts": {},
   "chat/compact-route.ts": { "{ ok: false, reason:": "a fixed sentence", "await holdTurnsDuring": "counts or a fixed sentence" },
-  "chat/continue-in-new-chat-route.ts": { "{ ok: true, carried:": "counts" },
+  "chat/continue-in-new-chat-route.ts": { "{ ok: true, carried:": "counts", "{ ok: false, reason: isPrivateSession(sessionId) ?": "one of two fixed sentences" },
   "chat/retract-route.ts": { "{ ok: true, mode:": "counts" },
   "chat/run-chat-turn/orchestrator.ts": {},
   "chat/run-chat-turn/orphaned-turn.ts": {},

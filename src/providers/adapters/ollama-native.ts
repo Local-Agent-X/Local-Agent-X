@@ -34,7 +34,7 @@ import { appliedContext } from "../../local-runtimes/context-sizing.js";
 import { observeChatResidency, type ReplyDecode } from "../../local-runtimes/context-sizing-adapt.js";
 import { MODEL_KEEP_ALIVE } from "../../local-runtimes/residency.js";
 import { createLogger } from "../../logger.js";
-import { providerErrorFields, providerErrorFieldsOf } from "../../provider-error.js";
+import { providerErrorFields, providerErrorFieldsOf, readErrorBody } from "../../provider-error.js";
 import { refuseCloudModelSend } from "../../session/private-session.js";
 
 const logger = createLogger("providers.adapters.ollama-native");
@@ -83,7 +83,7 @@ export function thinkFor(spec: ThinkingSpec | undefined, effort: WireReasoningEf
 interface Flags { tools: boolean; think: boolean }
 
 async function errorText(res: Response): Promise<string> {
-  const text = await res.text().catch(() => "");
+  const text = await readErrorBody(res);
   try {
     const parsed = JSON.parse(text) as { error?: unknown };
     if (typeof parsed.error === "string") return parsed.error;

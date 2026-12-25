@@ -6,10 +6,11 @@
 //   3. security/secret-scanner.ts            → CREDENTIAL_PATTERNS (position-aware scan)
 //
 // Add new credential shapes to CREDENTIAL_PATTERNS, not in the call sites. A
-// shape too weak to block or ask about on its own (a short key, a short Bearer
-// token) is masked without being reported: credential-mask-shapes.ts.
+// key format to mask without reporting it goes in known-key-formats.ts; what
+// only looks like a credential is masked in error text and logs alone
+// (error-text-mask.ts).
 
-import { maskLooseShapes, maskValue } from "./credential-mask-shapes.js";
+import { maskKnownKeyFormats, maskValue } from "./known-key-formats.js";
 
 /**
  * Env-var NAME prefixes that indicate the value is credential-bearing.
@@ -241,7 +242,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // ── Generic shapes ──
   // The 20-character floor is deliberate: every real bearer token is longer,
   // and without it ordinary prose ("Bearer token") would be reported too. A
-  // shorter one is masked by its shape (credential-mask-shapes.ts).
+  // shorter one is masked in error text and logs (error-text-mask.ts).
   { type: "generic", name: "Bearer Token", regex: /Bearer\s+([a-zA-Z0-9._\-]{20,})/gi },
   // `oauth:<token>` (chat-platform OAuth). The Anthropic adapter's own redactor
   // masked it before provider errors moved to this catalog (acbef40a7).
@@ -316,7 +317,7 @@ export function isMaskedDisplay(value: string): boolean {
  * entire match (PEM blocks, etc.).
  */
 export function redact(text: string): string {
-  let result = maskLooseShapes(text);
+  let result = maskKnownKeyFormats(text);
   for (const pattern of CREDENTIAL_PATTERNS) {
     const p = new RegExp(pattern.regex.source, pattern.regex.flags);
     result = result.replace(p, (match, captured) => {

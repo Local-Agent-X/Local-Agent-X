@@ -20,6 +20,13 @@ function redactLeaves(value: unknown): unknown {
   return value;
 }
 
+/** A stored chat message as a client may read it back: whatever the assistant or
+ *  a tool put in it, masked as the live stream masked it. The user's own words
+ *  are theirs and were never hidden from them. */
+export function redactStoredMessage<T extends { role: string }>(message: T): T {
+  return message.role === "user" ? message : redactLeaves(message) as T;
+}
+
 /** A chat event as a client may see it: the text it carries (stream and
  *  reasoning text, tool args, progress and results, error text) with credentials masked.
  *  The one step every transport sends through (SSE, the chat socket and its

@@ -16,6 +16,7 @@ import { pcmToWav } from "./wav-encoder.js";
 import { vocabularyPrompt } from "./vocabulary.js";
 import { isWhisperHallucination } from "./hallucination-filter.js";
 import { refuseCloudModelSend } from "../../session/private-session.js";
+import { readErrorBody } from "../../provider-error.js";
 
 const logger = createLogger("voice.stt.openai");
 
@@ -66,7 +67,7 @@ export function createOpenAITranscriber(cfg: SttProviderConfig = {}): WhisperTra
         signal: ctl.signal,
       });
       if (!res.ok) {
-        const body = await res.text().catch(() => "");
+        const body = await readErrorBody(res);
         throw new Error(`OpenAI STT ${res.status}: ${body.slice(0, 300)}`);
       }
       const json = (await res.json()) as { text?: string };

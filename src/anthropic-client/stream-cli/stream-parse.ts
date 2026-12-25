@@ -12,7 +12,6 @@ import { NATIVE_CLI_TOOL_SET } from "./cli-args.js";
 import type { StreamEvent } from "../types.js";
 import { ReplyParts } from "../../providers/reply-parts.js";
 import { createLogger } from "../../logger.js";
-import { redactCredentials } from "../../security/secrets/index.js";
 
 const logger = createLogger("anthropic-client.stream-cli.parse");
 
@@ -202,7 +201,7 @@ function* resultFrameEvents(
       typeof ev.result === "string" && ev.result.trim()
         ? ev.result.trim()
         : `Claude CLI reported an error result${typeof ev.subtype === "string" ? ` (${ev.subtype})` : ""}`;
-    logger.warn(`[claude] error result frame: ${redactCredentials(errText).slice(0, 200)}`);
+    logger.warn(`[claude] error result frame: ${errText.slice(0, 200)}`);
     yield { type: "error", error: errText };
     return;
   }

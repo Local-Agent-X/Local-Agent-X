@@ -20,6 +20,7 @@ import {
   AUTH_URL, CLIENT_ID, CODE_REDIRECT_URI, SCOPES, TOKEN_URL,
   getClaudeCredentialsPath, saveAnthropicTokens, type AnthropicTokens,
 } from "./anthropic.js";
+import { readErrorBody } from "../provider-error.js";
 
 const logger = createLogger("auth-anthropic");
 
@@ -95,7 +96,7 @@ export async function completeAnthropicCliOAuth(rawCode: string): Promise<void> 
     signal: AbortSignal.timeout(30_000),
   });
   if (!res.ok) {
-    const body = await res.text();
+    const body = await readErrorBody(res);
     throw new Error(`Token exchange failed (${res.status}): ${body.slice(0, 300)}`);
   }
   const data = (await res.json()) as {

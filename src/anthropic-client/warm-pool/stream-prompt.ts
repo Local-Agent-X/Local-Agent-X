@@ -12,6 +12,7 @@
 
 import { ReplyParts } from "../../providers/reply-parts.js";
 import type { StreamEvent } from "../types.js";
+import { maskErrorText } from "../../security/secrets/index.js";
 import { createLogger } from "../../logger.js";
 import { killProcessTree } from "../../process-tree-kill.js";
 import { acquire, release } from "./pool.js";
@@ -121,7 +122,7 @@ export async function* streamViaWarmPool(
       if (queue.length > 0) {
         next = { done: false, frame: queue.shift() };
       } else if (wp.state === "dead") {
-        yield { type: "error", error: `warm process died: ${wp.stderr.slice(-300) || "no output"}` };
+        yield { type: "error", error: `warm process died: ${maskErrorText(wp.stderr).slice(-300) || "no output"}` };
         return;
       } else {
         next = await new Promise<WakeUp>((r) => { resolveNext = r; });

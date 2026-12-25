@@ -63,7 +63,7 @@
 import { classify, classifyProviderError, isRetryable, backoffMs, type ErrorCategory, type ProviderErrorVerdict } from "../../resilience-policy.js";
 import { createLogger } from "../../logger.js";
 import { providerErrorFieldsOf, type ProviderErrorFields } from "../../provider-error.js";
-import { redactCredentials } from "../../security/secrets/index.js";
+import { maskErrorText } from "../../security/secrets/index.js";
 import type { AdapterReport } from "../adapter-contract.js";
 import type { TransportRetryNotice } from "./anthropic/types.js";
 import { STREAM_CLOSED_STOP } from "../../providers/adapter/types.js";
@@ -165,13 +165,13 @@ function waitsPastTheCall(retryAfterMs: number | undefined): boolean {
 /** Invariant 8, for an error event. */
 function maskedEvent<T extends { type: string }>(ev: T): T {
   const { message } = ev as unknown as ErrorLike;
-  return message ? { ...ev, message: redactCredentials(message) } : ev;
+  return message ? { ...ev, message: maskErrorText(message) } : ev;
 }
 
 /** Invariant 8, for a thrown error: the same one unless its text held a
  *  credential, then one with the masked text and the reply's fields. */
 function maskedThrow(e: unknown, message: string): unknown {
-  const masked = redactCredentials(message);
+  const masked = maskErrorText(message);
   return masked === message ? e : Object.assign(new Error(masked), providerErrorFieldsOf(e));
 }
 
@@ -268,7 +268,7 @@ export async function* withTransportRetry<T extends { type: string }>(
 
     const wait = Math.max(backoffMs(attempt, retry.category), retry.retryAfterMs ?? 0);
     logger.warn(
-      `[${opts.label}] transient provider failure (${retry.category}) attempt ${attempt}/${MAX_TRANSPORT_ATTEMPTS}; retrying in ${Math.round(wait)}ms — ${redactCredentials(retry.reason).slice(0, 120)}`,
+      `[${opts.label}] transient provider failure (${retry.category}) attempt ${attempt}/${MAX_TRANSPORT_ATTEMPTS}; retrying in ${Math.round(wait)}ms — ${maskErrorText(retry.reason).slice(0, 120)}`,
     );
     yield { type: "retry_notice", attempt: attempt + 1, of: MAX_TRANSPORT_ATTEMPTS + repairSends, waitMs: Math.round(wait), reason: retry.category };
     await delay(wait, opts.signal);

@@ -1,6 +1,7 @@
 import { createLogger } from "../logger.js";
 import { emptyVector, fetchWithRetry } from "./helpers.js";
 import type { ExtendedEmbeddingProvider } from "./types.js";
+import { readErrorBody } from "../provider-error.js";
 
 const logger = createLogger("embedding-providers");
 
@@ -61,7 +62,7 @@ export class OpenAIEmbeddings implements ExtendedEmbeddingProvider {
     );
 
     if (!res.ok) {
-      const body = await res.text().catch(() => "");
+      const body = await readErrorBody(res);
       if (res.status === 404 || body.includes("model_not_found")) {
         const err: any = new Error(`Model ${model} not available`);
         err.modelUnavailable = true;

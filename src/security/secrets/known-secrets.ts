@@ -295,3 +295,29 @@ export function knownSecretMatchers(): KnownSecretMatcher[] {
 export function hasKnownSecretValues(): boolean {
   return REGISTERED.size > 0;
 }
+
+/**
+ * Redact all known secret values from a string. Safe to call on any content.
+ *
+ * The registry it reads is populated by browser_fill_from_secret / clipboard
+ * writes AND proactively from the SecretsStore on load/add, so a value sitting
+ * in a DOM input or echoed by a tool result can't leak back via snapshot,
+ * extract, screenshot OCR, or any other tool result flowing through
+ * wrapExternalContent.
+ *
+ * ENCODING: each value matches in plaintext AND in the JSON-escaped renderings
+ * this codebase produces — layout_report writes non-ASCII, `<`, `>`, `[` and
+ * control chars as \uXXXX, which a plaintext-only byte match sailed past. The
+ * matchers are precomputed at registration; the SCOPE note above
+ * states what is NOT covered (base64,
+ * URL-encoding, HTML entities — unreachable by substring matching).
+ */
+export function redactKnownSecrets(content: string): string {
+  // Longest-first so a value that is a substring of another redacts the most
+  // specific match first. Each pattern is /g, so String.replace scans from 0.
+  const matchers = knownSecretMatchers();
+  if (matchers.length === 0) return content;
+  let out = content;
+  for (const { pattern } of matchers) out = out.replace(pattern, "[REDACTED_SECRET]");
+  return out;
+}

@@ -10,6 +10,9 @@
 - `TOOL_PATH_ARGS` (`src/tool-registry.ts`, derived from policy `pathArgs`) names which args are paths; a path-taking tool missing there is a confinement bypass.
 - Tool egress URLs go through `evaluateEgressForUrl` / `evaluateWebFetch` (`layer/network-policy.ts`) with the resolved host pinned (`resolveAndPinHost`); never a raw `fetch` for tool egress.
 
+- Three tiers of credential detection in `secrets/`. `credential-patterns.ts` (the catalog) masks, blocks egress, asks and registers. `known-key-formats.ts` only masks, everywhere `redact()` runs, so it takes exact key formats and nothing that ordinary text could be. `error-text-mask.ts` (`maskErrorText`) masks whatever stands in a credential's place, for provider errors and log lines only: never chat text, tool output or memory.
+- `src/logger.ts` imports `secrets/error-text-mask.ts` directly, not through the barrel: that file and what it imports must never import anything that logs (`secrets/error-text-mask.test.ts` walks the imports).
+
 ## Coupled to
 | If you change | Also check | Guard |
 |---|---|---|

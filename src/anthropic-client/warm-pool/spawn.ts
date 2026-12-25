@@ -14,7 +14,7 @@ import { npmAugmentedEnv } from "../cli-path.js";
 import { writeMcpConfig } from "../mcp-config.js";
 import { disallowedTools } from "../stream-cli/cli-args.js";
 import { createLogger } from "../../logger.js";
-import { redactCredentials } from "../../security/secrets/index.js";
+import { maskErrorText } from "../../security/secrets/index.js";
 import type { WarmPoolKey, WarmProcess } from "./types.js";
 import { keyStr } from "./types.js";
 
@@ -100,7 +100,8 @@ export function spawnWarmProcess(key: WarmPoolKey, callbacks: SpawnCallbacks): W
 
   proc.stderr?.on("data", (chunk: Buffer) => {
     wp.stderr += chunk.toString();
-    if (wp.stderr.length > 4096) wp.stderr = wp.stderr.slice(-2048);
+    // Masked before the cut: a key that loses its prefix is not recognizable.
+    if (wp.stderr.length > 4096) wp.stderr = maskErrorText(wp.stderr).slice(-2048);
   });
 
   // Streaming decoder, NOT chunk.toString(): toString() decodes each pipe
@@ -123,7 +124,7 @@ export function spawnWarmProcess(key: WarmPoolKey, callbacks: SpawnCallbacks): W
     if (wp.mcpConfigPath) {
       try { unlinkSync(wp.mcpConfigPath); } catch { /* already gone */ }
     }
-    logger.info(`[warm-pool] process exited code=${code} key=${wp.key} age=${Math.round((Date.now() - wp.spawnedAt) / 1000)}s stderr_tail=${redactCredentials(wp.stderr).slice(-200)}`);
+    logger.info(`[warm-pool] process exited code=${code} key=${wp.key} age=${Math.round((Date.now() - wp.spawnedAt) / 1000)}s stderr_tail=${maskErrorText(wp.stderr).slice(-200)}`);
     die();
     callbacks.onExit(wp.key);
   });

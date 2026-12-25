@@ -3,6 +3,7 @@ import type { ServerContext } from "../server-context.js";
 import { isValidSessionId, jsonResponse } from "../server-utils.js";
 import { exportSession } from "../session/export.js";
 import { loadSessionPage } from "../progressive-loader.js";
+import { redactStoredMessage } from "../security/index.js";
 
 /**
  * Reading one stored session out: GET /api/sessions/:id/export and
@@ -10,6 +11,8 @@ import { loadSessionPage } from "../progressive-loader.js";
  * mode reads its new session back this way). Both read the SessionStore after
  * the session's queued write lands (the session-helpers rule for readers);
  * they used to open `.json` files no store writes, and answered 404 always.
+ * What is stored is what the model saw, so credentials are masked on the way
+ * out, as the live stream masks them.
  */
 export async function handleSessionReadRoutes(
   method: string,
@@ -30,13 +33,14 @@ export async function handleSessionReadRoutes(
     const session = ctx.sessionStore.load(id);
     if (!session) { json(404, { error: `Session not found: ${id}` }); return true; }
     const format = (url.searchParams.get("format") || "json") as "json" | "markdown";
-    json(200, exportSession(session as unknown as Parameters<typeof exportSession>[0], format));
+    json(200, exportSession({ ...session, messages: session.messages.map(redactStoredMessage) } as unknown as Parameters<typeof exportSession>[0], format));
     return true;
   }
   const session = ctx.sessionStore.loadForUI(id);
   if (!session) { json(404, { error: `Session not found: ${id}` }); return true; }
   const page = parseInt(url.searchParams.get("page") || "0");
   const pageSize = parseInt(url.searchParams.get("pageSize") || "50");
-  json(200, loadSessionPage(session, page, pageSize));
+  const read = loadSessionPage(session, page, pageSize);
+  json(200, { ...read, messages: read.messages.map(redactStoredMessage) });
   return true;
 }

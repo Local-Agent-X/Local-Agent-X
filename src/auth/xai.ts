@@ -6,6 +6,7 @@ import { readProviderCredentials, writeProviderCredentials } from "./storage.js"
 
 import { createLogger } from "../logger.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
+import { readErrorBody } from "../provider-error.js";
 const logger = createLogger("auth-xai");
 
 /**
@@ -148,7 +149,7 @@ export async function refreshXaiTokens(tokens: XaiTokens): Promise<XaiTokens> {
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
-      const body = await res.text();
+      const body = await readErrorBody(res);
       throw new Error(`xAI token refresh failed (${res.status}): ${body}`);
     }
     const data = await res.json() as {

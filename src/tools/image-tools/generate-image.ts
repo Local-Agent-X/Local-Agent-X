@@ -9,6 +9,7 @@ import { requestCodexImage } from "./codex-images.js";
 import { noFreeMediaMessage, paidMediaApisAllowed } from "./paid-media.js";
 import { CODEX_IMAGE_MODEL } from "../../codex-client/images.js";
 import { sessionIdOf } from "../../tool-execution/internal-args.js";
+import { readErrorBody } from "../../provider-error.js";
 
 /** Stable Diffusion server URL — configurable via config.sdServerUrl */
 function getSDServerUrl(): string { return getRuntimeConfig().sdServerUrl; }
@@ -42,7 +43,7 @@ async function generateViaXai(
     timeoutMs: 60_000,
   });
   if (!res.ok) {
-    const errText = await res.text();
+    const errText = await readErrorBody(res);
     return err(`xAI image generation failed (${res.status}): ${errText.slice(0, 300)}`);
   }
   const data = (await res.json()) as { data: Array<{ url?: string; b64_json?: string }> };
@@ -85,7 +86,7 @@ async function generateViaOpenai(prompt: string, apiKey: string): Promise<ToolRe
     timeoutMs: 60_000,
   });
   if (!res.ok) {
-    const errText = await res.text();
+    const errText = await readErrorBody(res);
     return err(`OpenAI image generation failed (${res.status}): ${errText.slice(0, 300)}`);
   }
   const data = (await res.json()) as { data: Array<{ url: string; revised_prompt?: string }> };
@@ -234,7 +235,7 @@ export const generateImageTool: ToolDefinition = {
       });
 
       if (!res.ok) {
-        const errBody = await res.text();
+        const errBody = await readErrorBody(res);
         return err(`Image generation failed: ${errBody.slice(0, 300)}`);
       }
 

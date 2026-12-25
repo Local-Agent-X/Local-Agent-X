@@ -9,6 +9,7 @@ import { ok, err } from "../result-helpers.js";
 import { requestCodexImage } from "./codex-images.js";
 import { noFreeMediaMessage, paidMediaApisAllowed, PAID_MEDIA_SETTING_LABEL } from "./paid-media.js";
 import { CODEX_IMAGE_MODEL } from "../../codex-client/images.js";
+import { readErrorBody } from "../../provider-error.js";
 
 interface LoadedImage { buf: Buffer; mime: string; filename: string; source: string; }
 
@@ -91,7 +92,7 @@ async function editViaOpenai(
     timeoutMs: 180_000,
   });
   if (!res.ok) {
-    const errText = await res.text();
+    const errText = await readErrorBody(res);
     return err(`OpenAI image edit failed (${res.status}): ${errText.slice(0, 300)}`);
   }
 
@@ -137,7 +138,7 @@ async function editViaXai(
     timeoutMs: 120_000,
   });
   if (!res.ok) {
-    const errText = await res.text();
+    const errText = await readErrorBody(res);
     return err(`xAI image edit failed (${res.status}): ${errText.slice(0, 300)}`);
   }
 

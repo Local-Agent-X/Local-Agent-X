@@ -8,6 +8,7 @@ import { generatePkce } from "./pkce.js";
 import { startLoopbackCallback, type CallbackResponse, type InvalidCallback, type LoopbackCallback } from "./loopback-callback.js";
 
 import { createLogger } from "../logger.js";
+import { readErrorBody } from "../provider-error.js";
 const logger = createLogger("auth");
 
 // OpenAI Codex OAuth endpoints (shared public client ID for CLI tools)
@@ -90,7 +91,7 @@ export async function refreshTokens(tokens: OAuthTokens): Promise<OAuthTokens> {
     });
 
     if (!res.ok) {
-      const body = await res.text();
+      const body = await readErrorBody(res);
       throw new Error(`Token refresh failed (${res.status}): ${body}`);
     }
 
@@ -187,7 +188,7 @@ async function exchangeCodeForTokens(code: string, verifier: string): Promise<OA
   });
 
   if (!tokenRes.ok) {
-    const body = await tokenRes.text();
+    const body = await readErrorBody(tokenRes);
     throw new Error(`Token exchange failed (${tokenRes.status}): ${body}`);
   }
 

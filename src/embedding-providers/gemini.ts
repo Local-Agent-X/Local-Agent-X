@@ -1,6 +1,7 @@
 import { createLogger } from "../logger.js";
 import { emptyVector, fetchWithRetry } from "./helpers.js";
 import type { ExtendedEmbeddingProvider } from "./types.js";
+import { readErrorBody } from "../provider-error.js";
 
 const logger = createLogger("embedding-providers");
 
@@ -45,7 +46,7 @@ export class GeminiEmbeddings implements ExtendedEmbeddingProvider {
         },
       );
       if (!res.ok) {
-        const body = await res.text().catch(() => "");
+        const body = await readErrorBody(res);
         throw new Error(`Gemini embeddings HTTP ${res.status}: ${body}`);
       }
       const json = (await res.json()) as {
@@ -73,7 +74,7 @@ export class GeminiEmbeddings implements ExtendedEmbeddingProvider {
         },
       );
       if (!res.ok) {
-        const body = await res.text().catch(() => "");
+        const body = await readErrorBody(res);
         throw new Error(`Gemini embed HTTP ${res.status}: ${body}`);
       }
       const json = (await res.json()) as {

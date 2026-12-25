@@ -24,7 +24,7 @@ import type { ProviderId } from "../providers/provider-ids.js";
 import { anthropicStreamText, codexStreamText } from "./stream-text.js";
 import type { ProviderRequest } from "../providers/adapter/types.js";
 import { createLogger } from "../logger.js";
-import { redactCredentials } from "../security/secrets/index.js";
+import { readErrorBody } from "../provider-error.js";
 import { detectMime } from "../tools/shared/image-binary-meta.js";
 import { refuseCloudModelSend } from "../session/private-session.js";
 
@@ -51,7 +51,7 @@ export async function callAnthropic(provider: "anthropic" | "anthropic-api", pro
     if (rejectOAuth && !token.startsWith("sk-ant-api")) return null;
     return await streamedAnthropicAnswer(token, prompt, model, temperature, maxTokens, timeoutMs, images);
   } catch (e) {
-    logger.warn(`anthropic call threw: ${redactCredentials((e as Error).message)}`);
+    logger.warn(`anthropic call threw: ${(e as Error).message}`);
     return null;
   }
 }
@@ -88,7 +88,7 @@ async function streamedAnthropicAnswer(token: string, prompt: string, model: str
       }), { signal: ac.signal });
       return text || null;
     })().catch((e: Error) => {
-      logger.warn(`anthropic call threw: ${redactCredentials(e.message)}`);
+      logger.warn(`anthropic call threw: ${e.message}`);
       return null;
     });
     // The claude CLI doesn't reliably honor abort signals (cold spawns can
@@ -99,7 +99,7 @@ async function streamedAnthropicAnswer(token: string, prompt: string, model: str
     });
     return await Promise.race([run, wallclock]);
   } catch (e) {
-    logger.warn(`anthropic call threw: ${redactCredentials((e as Error).message)}`);
+    logger.warn(`anthropic call threw: ${(e as Error).message}`);
     return null;
   } finally {
     clearTimeout(abortTimer);
@@ -189,8 +189,8 @@ export async function callOpenAICompatible(
       // best-effort here, so surface the server's complaint and retry exactly
       // once without it — no persistent learning at this layer (the adapter
       // path owns that); second failure degrades to null as before.
-      const snippet = (await res.text().catch(() => "")).slice(0, 200);
-      logger.warn(`${label} HTTP 400 with response_format sent (${redactCredentials(snippet)}) — retrying once without structured output`);
+      const snippet = (await readErrorBody(res)).slice(0, 200);
+      logger.warn(`${label} HTTP 400 with response_format sent (${snippet}) — retrying once without structured output`);
       res = await send(undefined);
     }
     if (!res.ok) {
@@ -210,7 +210,7 @@ export async function callOpenAICompatible(
     if (promptCutToFit(model, promptTokens) !== null) return null;
     return text || null;
   } catch (e) {
-    logger.warn(`${label} call threw: ${redactCredentials((e as Error).message)}`);
+    logger.warn(`${label} call threw: ${(e as Error).message}`);
     return null;
   }
 }
@@ -267,7 +267,7 @@ export async function callCodex(prompt: string, model: string, temperature: numb
       clearTimeout(timer);
     }
   } catch (e) {
-    logger.warn(`codex call threw: ${redactCredentials((e as Error).message)}`);
+    logger.warn(`codex call threw: ${(e as Error).message}`);
     return null;
   }
 }

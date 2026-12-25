@@ -12,6 +12,7 @@
 import { createLogger } from "../logger.js";
 import { resolveCredential } from "../auth/resolve.js";
 import { refuseCloudModelSend } from "../session/private-session.js";
+import { readErrorBody } from "../provider-error.js";
 
 const logger = createLogger("voice.xai");
 
@@ -45,7 +46,7 @@ export async function synthesizeXai(text: string, voice?: string): Promise<Buffe
       signal: AbortSignal.timeout(60_000),
     });
     if (!res.ok) {
-      const body = await res.text();
+      const body = await readErrorBody(res);
       logger.warn(`[synthesize] xAI TTS failed (${res.status}): ${body.slice(0, 200)}`);
       return null;
     }

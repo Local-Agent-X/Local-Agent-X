@@ -10,6 +10,7 @@ import { buildCodexImageRequest, readCodexImageResponse } from "../../codex-clie
 import { canonicalFetch } from "../web-egress.js";
 import { mediaCallFailed } from "./shared.js";
 import { err } from "../result-helpers.js";
+import { readErrorBody } from "../../provider-error.js";
 
 // Codex's own tool description gives an image a few minutes and its first
 // wait 120 s; the generate_image / edit_image policy rows allow for this.
@@ -45,7 +46,7 @@ export async function requestCodexImage(
     return { result: mediaCallFailed(e, `ChatGPT ${action} failed`) };
   }
   if (!res.ok) {
-    const errText = await res.text();
+    const errText = await readErrorBody(res);
     return { result: err(`ChatGPT ${action} failed (${res.status}): ${errText.slice(0, 300)}${refusalHint(res.status)}`) };
   }
   const b64 = readCodexImageResponse(await res.json().catch(() => null));

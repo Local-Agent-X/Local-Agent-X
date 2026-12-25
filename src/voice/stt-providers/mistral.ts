@@ -19,6 +19,7 @@ import { pcmToWav } from "./wav-encoder.js";
 import { CONTEXT_BIAS_MAX } from "./vocabulary.js";
 import { isWhisperHallucination } from "./hallucination-filter.js";
 import { refuseCloudModelSend } from "../../session/private-session.js";
+import { readErrorBody } from "../../provider-error.js";
 
 const logger = createLogger("voice.stt.mistral");
 
@@ -63,7 +64,7 @@ export function createMistralTranscriber(cfg: SttProviderConfig = {}): WhisperTr
         signal: ctl.signal,
       });
       if (!res.ok) {
-        const body = await res.text().catch(() => "");
+        const body = await readErrorBody(res);
         throw new Error(`Mistral Voxtral STT ${res.status}: ${body.slice(0, 300)}`);
       }
       // Voxtral returns { text } at minimum; some builds also return

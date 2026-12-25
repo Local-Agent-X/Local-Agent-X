@@ -11,6 +11,7 @@ import {
   type XaiTokens,
   type OidcEndpoints,
 } from "./xai.js";
+import { readErrorBody } from "../provider-error.js";
 
 const logger = createLogger("auth-xai");
 
@@ -97,7 +98,7 @@ async function performXaiTokenExchange(params: {
     signal: AbortSignal.timeout(30_000),
   });
   if (!tokenRes.ok) {
-    const body = await tokenRes.text();
+    const body = await readErrorBody(tokenRes);
     throw new Error(`xAI token exchange failed (${tokenRes.status}): ${body}`);
   }
   const data = await tokenRes.json() as {

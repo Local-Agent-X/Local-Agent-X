@@ -56,6 +56,32 @@ describe("session messages and export read the stored conversation", () => {
     expect(r.body).toContain("build the recipe library");
   });
 
+  // The model's copy keeps what it was shown; the live stream masks it on the
+  // way to a client, so every way of reading it back does too.
+  it("masks a credential the assistant or a tool put there, and keeps the user's own words", async () => {
+    const key = "ghp_" + "a1B2".repeat(10);
+    const holding: Session = {
+      ...session, id: "chat-keys",
+      messages: [
+        { role: "user", content: `use ${key}` },
+        { role: "assistant", content: `saving ${key}`, tool_calls: [{ id: "c1", type: "function", function: { name: "bash", arguments: JSON.stringify({ command: `echo ${key}` }) } }] },
+        { role: "tool", tool_call_id: "c1", content: key },
+        { role: "assistant", content: `saved ${key}, done` },
+      ],
+    };
+    const ctx = storeWith(holding);
+    (ctx as unknown as { getOrCreateSession: () => Session }).getOrCreateSession = () => ctx.sessionStore.load("chat-keys")!;
+    for (const path of ["/messages", "/export", "", "?view=raw"]) {
+      const { status, body } = await get(ctx, `/api/sessions/chat-keys${path}`);
+      expect(status, path).toBe(200);
+      const messages = (typeof body === "string" ? JSON.parse(body).session : body).messages as Array<{ role: string }>;
+      expect(messages.length, path).toBeGreaterThan(1);
+      for (const m of messages) (m.role === "user" ? expect(JSON.stringify(m), path) : expect(JSON.stringify(m), path).not).toContain(key);
+      expect(JSON.stringify(messages), path).toContain(", done");
+    }
+    expect(JSON.stringify(ctx.sessionStore.load("chat-keys"))).toContain(`saved ${key}`);
+  });
+
   it("answers 404 for a session that does not exist", async () => {
     const ctx = storeWith(session);
     expect((await get(ctx, "/api/sessions/chat-missing/messages")).status).toBe(404);

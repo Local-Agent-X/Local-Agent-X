@@ -13,6 +13,8 @@ import { GENERATE_VIDEO_PARAMETERS, xaiOnlyArgsSet, xaiVideoOptions, type XaiVid
 import { xaiVideoBody } from "./xai-video-models.js";
 import { pinnedFrame, videoImageLines, videoReferenceImages } from "./xai-video-inputs.js";
 import { mp4FrameSize, saveLastFrame } from "./video-file.js";
+import { readErrorBody } from "../../provider-error.js";
+import { maskErrorText } from "../../security/secrets/index.js";
 
 const xaiLogger = createLogger("image-tools.xai");
 
@@ -38,7 +40,7 @@ async function awaitXaiVideo(requestId: string, headers: Record<string, string>)
     await new Promise(r => setTimeout(r, 5000));
     const poll = await canonicalFetch(`https://api.x.ai/v1/videos/${requestId}`, { headers });
     if (!poll.ok) {
-      const errText = await poll.text();
+      const errText = await readErrorBody(poll);
       return { error: `xAI video poll failed (${poll.status}): ${errText.slice(0, 500)}` };
     }
     const pollBody = await poll.json() as XaiPollBody;
@@ -48,11 +50,11 @@ async function awaitXaiVideo(requestId: string, headers: Record<string, string>)
       return url ? { url, model: pollBody.model } : { error: `xAI video generation finished without a video URL. request=${requestId}` };
     }
     if (["failed", "error", "expired", "cancelled"].includes(lastStatus)) {
-      const reason =
+      const reason = maskErrorText(
         (typeof pollBody.error === "string" ? pollBody.error : [pollBody.error?.code, pollBody.error?.message].filter(Boolean).join(": ")) ||
         pollBody.failure_reason ||
         pollBody.message ||
-        "no reason returned by xAI";
+        "no reason returned by xAI");
       xaiLogger.error(`[xai-video] STATUS=${lastStatus} reason=${reason} request=${requestId} full=${JSON.stringify(pollBody).slice(0, 800)}`);
       return { error: `xAI video generation ${lastStatus} (${reason}). request=${requestId}` };
     }
@@ -89,7 +91,7 @@ async function generateViaXaiVideo(prompt: string, apiKey: string, call: XaiVide
     timeoutMs: 60_000,
   });
   if (!submit.ok) {
-    const errText = await submit.text();
+    const errText = await readErrorBody(submit);
     xaiLogger.error(`[xai-video] SUBMIT FAILED (${submit.status}): ${errText.slice(0, 500)}`);
     return err(`xAI video submit failed (${submit.status}): ${errText.slice(0, 500)}`);
   }
@@ -166,7 +168,7 @@ async function generateViaLocalServer(prompt: string, args: Record<string, unkno
     });
 
     if (!res.ok) {
-      const errBody = await res.text();
+      const errBody = await readErrorBody(res);
       return err(`Video generation failed: ${errBody.slice(0, 300)}`);
     }
 

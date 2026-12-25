@@ -12,6 +12,7 @@
 // could ride in leaves here.
 
 import { isLoopbackAddress } from "./security/layer/ip-classification.js";
+import { maskErrorText } from "./security/secrets/index.js";
 
 export interface ProviderErrorFields {
   /** The HTTP status of the reply that failed the request. */
@@ -291,6 +292,16 @@ export function rateLimitSummary(status: number | undefined, headers: HeaderSour
     if (value && RATE_LIMIT_VALUE.test(value)) parts.push(`${name.replace(/^anthropic-ratelimit-|^x-ratelimit-/, "")}=${value}`);
   }
   return parts.length ? parts.join(" ").slice(0, RATE_LIMIT_SUMMARY_MAX) : undefined;
+}
+
+/**
+ * The body of a reply that refused a request, credentials masked: the one way
+ * provider-calling code reads it (provider-error-body.test.ts), because it goes
+ * into an error, a log line or a tool's result, and it can quote the request it
+ * refused. Masked whole, before any caller cuts it. "" when it cannot be read.
+ */
+export async function readErrorBody(res: { text(): Promise<string> }): Promise<string> {
+  return maskErrorText(await res.text().catch(() => ""));
 }
 
 /** The fields of a reply that failed: its status, headers and body text. */

@@ -19,7 +19,7 @@ import type { TransportMessage, TransportTool, TransportEvent } from "./anthropi
 import { toGeminiTools } from "../../providers/shared/tool-shape.js";
 import { PROVIDER_SEARCH_TOOL, searchesOnProvider, withoutLaxSearch } from "../../providers/provider-web-search.js";
 import { imagesToOpenAIParts } from "./images-to-openai-parts.js";
-import { providerErrorFields, providerErrorFieldsOf } from "../../provider-error.js";
+import { providerErrorFields, providerErrorFieldsOf, readErrorBody } from "../../provider-error.js";
 import { refuseCloudModelSend } from "../../session/private-session.js";
 
 /** Google Search grounding: Gemini's own web search (providers/provider-web-search.ts),
@@ -233,7 +233,7 @@ export function defaultGeminiNativeTransport(): GeminiNativeTransport {
         // Google sends no Retry-After on a 429: the wait rides the body's
         // RetryInfo ("retryDelay": "7s"), and the code is error.status
         // ("RESOURCE_EXHAUSTED"); providerErrorFields reads both.
-        const text = await res.text().catch(() => "");
+        const text = await readErrorBody(res);
         const fields = res.ok ? {} : providerErrorFields(res.status, res.headers, text);
         yield { type: "error", code: `http_${res.status}`, message: `HTTP ${res.status}: ${text.slice(0, 500) || res.statusText}`, retryable: false, ...fields };
         yield { type: "done" };

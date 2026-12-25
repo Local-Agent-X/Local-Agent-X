@@ -15,6 +15,15 @@
  * repository only commands that cannot change a file run (ls, grep, git log,
  * …). Anything else there — a build, a script, `git commit` — is refused,
  * because which programs write is not knowable from the command line.
+ *
+ * It reads the command as the shell will run it, by the one reading the delete
+ * proofs use (shell-proof-text.ts `proofText`): under Git Bash on Windows
+ * `/c/Users/x` is `C:\Users\x`, and a name assigned one literal on the line is
+ * that literal. Read as written, `cd /c/<tree> && npx vitest` was a cd this
+ * could not place, so a worker's test run in a tree outside the fenced
+ * repository was refused (scan campaign, 2026-12-24: 4 of 5 such commands,
+ * while `cd C:/<tree> && …` ran 306 times of 306), and `cp x /c/<repo>/f`
+ * resolved to `C:\c\<repo>\f`, outside the repository, and was let through.
  */
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
@@ -27,6 +36,7 @@ import type { CommandPosition } from "./shell-command-positions.js";
 import { positionOnlyReads } from "./shell-read-only.js";
 import { declaredPaths, pathSpecsForCall, shellCommandOf } from "../../tool-registry.js";
 import { cwdOf } from "../../tool-execution/internal-args.js";
+import { proofText } from "../../tool-execution/shell-proof-text.js";
 
 export interface WorktreeFence {
   /** The agent's worktree: everything under it is the agent's to change. */
@@ -117,16 +127,17 @@ function absoluteOperands(p: CommandPosition): string[] {
  * command that can write runs inside the fenced repository (after a `cd`, or
  * at a `git -C`), names a path there it may write, or redirects output into it
  * — and when a `cd` this cannot place is followed by a command that can write,
- * since that command could be anywhere.
+ * since that command could be anywhere. `gitBash` is whether a Windows run is
+ * in Git Bash; left out, it is what the bash tool would use.
  */
-export function fenceShellRefusal(fence: WorktreeFence, command: string, base: string): SecurityDecision | null {
+export function fenceShellRefusal(fence: WorktreeFence, command: string, base: string, gitBash?: boolean): SecurityDecision | null {
   // A top-level cd to a folder that exists lands, so its folder carries past
   // `;` too: `cd sub; npm test` runs in sub (the delete proofs' same hook).
   const cdLands = (dir: string) => existsSync(dir) && statSync(dir).isDirectory();
   // Without CDPATH a bare `cd sub` is `cd ./sub`: place it, unless CDPATH is
   // in the server's environment (the shell inherits it) or the command sets it.
   const bareNamesRelative = !process.env.CDPATH && !/\bCDPATH\b/.test(command);
-  for (const { position: p, cwd } of positionsWithCwd(command, base, cdLands, bareNamesRelative)) {
+  for (const { position: p, cwd } of positionsWithCwd(proofText(command, gitBash), base, cdLands, bareNamesRelative)) {
     const dir = gitDir(p, cwd);
     const writes = !positionOnlyReads(p);
     const name = p.words.slice(p.at).join(" ");

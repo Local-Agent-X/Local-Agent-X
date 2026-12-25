@@ -129,6 +129,49 @@ describe("worktree fence — shell", () => {
     expect(refused("cd $REPO && ls")).toBe(false);
   });
 
+  // A folder held in a name assigned one literal on the line is that folder,
+  // so it is judged by where it is, not refused as a cd nothing can place.
+  it("places a cd to a name the line assigns one literal", () => {
+    const slashed = (p: string) => p.replace(/\\/g, "/");
+    expect(refused(`T="${slashed(elsewhere)}"; cd "$T" && npx vitest run a.test.ts`)).toBe(false);
+    const inRepo = fenceShellRefusal(fence, `R="${slashed(repo)}"; cd "$R" && npm install`, wt);
+    expect(inRepo?.reason).toContain("would run in");
+    expect(refused(`T="${slashed(elsewhere)}"; T=$OTHER; cd "$T" && make`)).toBe(true);
+  });
+
+  // Scan campaign, 2026-12-24: a worker's `cd /c/<tree>/apps/mobile && npx
+  // vitest run …` was refused as a cd nothing could place, the worker reported
+  // blocked, and the orchestrator finished the fix by hand.
+  describe.runIf(process.platform === "win32")("Git Bash's /c/ spelling of a drive", () => {
+    const msys = (p: string) => `/${p[0].toLowerCase()}${p.slice(2).replace(/\\/g, "/")}`;
+    const inGitBash = (command: string) => fenceShellRefusal(fence, command, wt, true);
+
+    it("runs a test in a tree outside the repo, however the folder is spelled", () => {
+      expect(inGitBash(`cd ${msys(elsewhere)} && npx vitest run a.test.ts 2>&1 | tail -40`)).toBeNull();
+      expect(inGitBash(`cd ${q(msys(elsewhere))} && git commit -am fix`)).toBeNull();
+      expect(inGitBash(`git -C ${msys(elsewhere)} commit -am fix`)).toBeNull();
+    });
+
+    it("refuses the same command in the repo, naming the worktree", () => {
+      const refusal = inGitBash(`cd ${msys(repo)} && npm install`);
+      expect(refusal?.reason).toContain("would run in");
+      expect(refusal?.reason).toContain(wt);
+      expect(inGitBash(`git -C ${msys(repo)} commit -am wip`)).not.toBeNull();
+    });
+
+    it("refuses a write into the repo spelled that way, which read as written landed outside it", () => {
+      expect(inGitBash(`cp out.txt ${msys(join(repo, "out.txt"))}`)).not.toBeNull();
+      expect(inGitBash(`echo hi > ${msys(join(repo, "f.txt"))}`)).not.toBeNull();
+      expect(inGitBash(`node build.js --out=${msys(join(repo, "dist"))}`)).not.toBeNull();
+      expect(inGitBash(`cp ${msys(join(repo, "README.md"))} ./README.md`)).toBeNull();
+    });
+
+    it("keeps it a cd nothing can place under PowerShell, where it names another folder", () => {
+      expect(fenceShellRefusal(fence, `cd ${msys(elsewhere)} && make`, wt, false)).not.toBeNull();
+      expect(fenceShellRefusal(fence, `cd ${msys(elsewhere)} && ls`, wt, false)).toBeNull();
+    });
+  });
+
   it("sees into a nested shell body", () => {
     expect(refused(`bash -c "cd ${repo.replace(/\\/g, "/")} && rm -rf build"`)).toBe(true);
   });

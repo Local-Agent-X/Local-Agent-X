@@ -3,9 +3,11 @@
  * dependency install on the live tree and the git commands both git-route
  * halves (prepare, land) run. Every one runs off the event loop.
  */
+import { clearDepsInstallPending } from "./desktop-contract/deps-install-pending.js";
 import { composeGitArgs, execGit } from "./git-safety.js";
 import { createLogger } from "./logger.js";
 import { runNpmAt } from "./self-edit/sandbox-gates.js";
+import { noteLiveDepsBehind } from "./update-deps-record.js";
 
 const logger = createLogger("update-pipeline");
 const GIT_TIMEOUT_MS = 60_000;
@@ -133,16 +135,25 @@ export function isDeferrableFileLock(msg: string, platform: NodeJS.Platform = pr
  * in-place swap is safe. Rethrows any other npm error (a real dependency
  * problem). Shared by the git and rolling paths so both defer identically
  * instead of one reverting where the other defers.
+ *
+ * From before npm starts until an install succeeds the folder is on record as
+ * owing one, so a deferral, a failure or a crash half-way is finished by the
+ * next launch even when nothing else there says the packages are behind.
  */
 export async function syncLiveDeps(installDir: string): Promise<{ deferred: boolean }> {
+  noteLiveDepsBehind(installDir, "the install did not finish");
   // Async: a synchronous install held the server for its whole run (19-28 s
   // freezes logged during one update).
   // --no-save: the lockfile stays as committed. A plain install under another
   // npm major rewrites it, and a git install then refuses the next update over
-  // a "local change" it made itself (desktop/src/reconcile.ts NPM_INSTALL_ARGS).
+  // a "local change" it made itself (desktop/src/reconcile-deps.ts NPM_INSTALL_ARGS).
   const r = await runNpmAt(installDir, ["install", "--no-save"]);
-  if (r.ok) return { deferred: false };
+  if (r.ok) {
+    clearDepsInstallPending(installDir);
+    return { deferred: false };
+  }
   const msg = r.stderr || r.stdout || "npm install failed";
+  noteLiveDepsBehind(installDir, msg.split("\n").find((line) => line.trim() && !/^npm warn\b/i.test(line)) ?? "npm install failed");
   if (!isDeferrableFileLock(msg)) throw new Error(msg.slice(-1500));
   logger.warn(`[update] live npm install hit a file lock; deferring deps to next-launch reconcile: ${msg.split("\n")[0]}`);
   return { deferred: true };

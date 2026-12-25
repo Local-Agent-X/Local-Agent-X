@@ -64,3 +64,9 @@ export function supersededRollbackDir(dataDir: string, tag: string): string {
 export function prebuildMarkerPath(dataDir: string = laxDataDir()): string {
   return join(dataDir, "desktop-prebuild-pending.json");
 }
+
+/** Written by the server's update pipeline while an install's node_modules may
+ *  not match its lockfile, read by the next launch (deps-install-pending.ts). */
+export function depsInstallPendingPath(dataDir: string = laxDataDir()): string {
+  return join(dataDir, "deps-install-pending.json");
+}

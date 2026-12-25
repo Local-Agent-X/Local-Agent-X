@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2685 non-test source files · 15 oversized · 350 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2686 non-test source files · 15 oversized · 350 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -39,17 +39,17 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/threat/` | 43 | 13 | L |  |
 | `src/auth/` | 42 | 14 | L |  |
 | `src/agents/` | 39 | 51 | XL |  |
+| `src/inbox/` | 38 | 9 | L |  |
 | `src/autonomy/` | 37 | 7 | M |  |
-| `src/inbox/` | 37 | 9 | L |  |
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
 | `src/context-manager/` | 33 | 19 | M |  |
 | `src/protocols/` | 32 | 53 | XL |  |
 | `src/agent-request/` | 31 | 21 | L |  |
 | `src/context/` | 31 | 12 | M |  |
 | `src/classifiers/` | 30 | 19 | L |  |
+| `src/desktop-contract/` | 30 | 14 | M |  |
 | `src/server/` *(entrypoint)* | 29 | 92 | XL |  |
 | `src/app-runtime/` | 28 | 14 | L |  |
-| `src/desktop-contract/` | 28 | 13 | M |  |
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/voice/` | 26 | 87 | XL |  |
@@ -247,6 +247,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/update-boot-recovery.ts` | S |
 | `src/update-boot-status.ts` | S |
 | `src/update-changed-paths.ts` | S |
+| `src/update-deps-record.ts` | S |
 | `src/update-download.ts` | S |
 | `src/update-extracted-validation.ts` | S |
 | `src/update-file-pool.ts` | S |

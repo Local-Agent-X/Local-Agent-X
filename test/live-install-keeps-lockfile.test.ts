@@ -31,7 +31,7 @@ describe("live installs never write the lockfile", () => {
 
   it("finds the install call sites (the scan is not empty)", () => {
     const files = new Set(found.map((f) => f.file.replace(/\\/g, "/")));
-    expect(files).toContain("desktop/src/reconcile.ts");
+    expect(files).toContain("desktop/src/reconcile-deps.ts");
     expect(files).toContain("src/update-live-deps.ts");
     expect(files).toContain("scripts/installer/core-steps.mjs");
   });

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { pendingDepsInstall } from "../src/desktop-contract/deps-install-pending.js";
 import type { GateRun } from "../src/self-edit/sandbox-gates.js";
 
 const runNpmAt = vi.hoisted(() => vi.fn<(cwd: string, args: string[]) => Promise<GateRun>>());
@@ -156,6 +157,31 @@ describe("syncLiveDeps", () => {
 
     expect(await syncLiveDeps(installDir)).toEqual({ deferred: true });
     expect(runNpmAt).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the folder on record as owing an install until one succeeds", async () => {
+    expect(pendingDepsInstall(installDir)).toBeNull();
+    npmFails({ stderr: `${CLEANUP_WARNINGS}\n${UNLINK_REFUSED}` });
+    await syncLiveDeps(installDir);
+    expect(pendingDepsInstall(installDir)).toMatchObject({ detail: "npm error code EPERM" });
+
+    npmFails({ stderr: NOT_FOUND });
+    await rejection();
+    expect(pendingDepsInstall(installDir)).toMatchObject({ detail: "npm error code E404" });
+
+    runNpmAt.mockResolvedValue({ ok: true, durationMs: 1, stdout: "", stderr: "" });
+    await syncLiveDeps(installDir);
+    expect(pendingDepsInstall(installDir)).toBeNull();
+  });
+
+  it("has the folder on record while npm runs, so a crash half-way is finished too", async () => {
+    let during: unknown = null;
+    runNpmAt.mockImplementation(async () => {
+      during = pendingDepsInstall(installDir);
+      return { ok: true, durationMs: 1, stdout: "", stderr: "" };
+    });
+    await syncLiveDeps(installDir);
+    expect(during).toMatchObject({ detail: "the install did not finish" });
   });
 
   it.each(["linux", "darwin"] as const)("rejects on %s when this user may not write the install", async (platform) => {

@@ -119,6 +119,24 @@ export function inboxUpdateCurrent(): void {
   resolveInboxWhere((item) => item.kind === "update");
 }
 
+const UPDATE_DEPS_KEY = "update-deps-owed";
+
+/** An update landed, but some of its packages are not installed yet
+ *  (update-boot-recovery.ts): open until a start finds them all in place. */
+export function inboxUpdateDepsOwed(): void {
+  postToInbox({
+    kind: "notice",
+    title: "An update has not finished installing",
+    body: "Some components of the last update could not be installed, usually because a file was in use. Local Agent X tries again each time it starts. Quit it completely and start it again; if this is still here afterwards, restart the computer.",
+    needsYou: true,
+    key: UPDATE_DEPS_KEY,
+  });
+}
+
+export function inboxUpdateDepsSettled(): void {
+  resolveInboxWhere((item) => item.key === UPDATE_DEPS_KEY);
+}
+
 /** A one-time notice the app owes the user (a default it changed under them):
  *  recorded durably here, so it is read on whichever screen they open next.
  *  Returns whether the inbox took it. */

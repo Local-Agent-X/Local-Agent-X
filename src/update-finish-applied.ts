@@ -19,6 +19,7 @@ import { join } from "node:path";
 
 import { createLogger } from "./logger.js";
 import { readUpdateHistory, upsertAppliedHistory } from "./ota-update-state.js";
+import { noteLiveDepsBehind } from "./update-deps-record.js";
 import type { UpdateRollbackJournal } from "./update-rollback.js";
 
 const logger = createLogger("ota-update");
@@ -48,9 +49,12 @@ export async function finishAppliedUpdate(installDir: string, journal: UpdateRol
   steps.onStart?.();
   logger.info(`[ota] finishing update ${commit.slice(0, 7)}: its files were all copied before it stopped`);
   const install = steps.installDeps ?? (async (dir: string) => (await import("./update-live-deps.js")).syncLiveDeps(dir));
+  const installed: string[] = [];
   try {
     for (const dir of packagesWithChangedDeps(journal)) {
-      const { deferred } = await install(dir ? join(installDir, dir) : installDir);
+      const packageDir = dir ? join(installDir, dir) : installDir;
+      const { deferred } = await install(packageDir);
+      installed.push(packageDir);
       if (deferred) logger.warn(`[ota] dependencies of ${dir || "the server"} deferred to the next launch's reconcile`);
     }
     // The land step records the update right after the copy; a stop before
@@ -66,6 +70,7 @@ export async function finishAppliedUpdate(installDir: string, journal: UpdateRol
     await steps.markVerified(commit);
   } catch (error) {
     logger.warn(`[ota] could not finish update ${commit.slice(0, 7)}, undoing it: ${(error as Error).message}`);
+    for (const dir of installed) noteLiveDepsBehind(dir, "the update was undone");
     return false;
   }
   logger.info(`[ota] finished update ${commit.slice(0, 7)}`);

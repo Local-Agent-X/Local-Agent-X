@@ -105,7 +105,7 @@ export async function landGitUpdate(staged: StagedGitUpdate, repoRoot: string): 
     for (const rel of outputs) await swapIn(repoRoot, rel);
   } catch (e) {
     restoreUpdateLanding(mergeInfo);
-    if (staged.depsChanged) await syncLiveDeps(repoRoot).catch(() => { /* old lockfile restored, next boot retries */ });
+    if (staged.depsChanged) await syncLiveDeps(repoRoot).catch(() => { /* on record: the next launch installs the restored lockfile */ });
     await dropNext();
     return { ok: false, ...ids, detail: `Update reverted — landing on the live tree failed: ${(e as Error).message.slice(0, 600)}` };
   }

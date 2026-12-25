@@ -177,10 +177,11 @@ export class AgentxosApiClient {
 
   /** Revoke a pairing — the desktop's "Disconnect phone" action. Server-side and permanent;
    *  the phone can only rejoin by scanning a new QR (constitution §11, no remote add). The
-   *  server confirms with a JSON object; a 2xx without one (a network's sign-in page) did
-   *  not come from it, so nothing is known to be revoked. */
+   *  server confirms with `ok: true`; on a 2xx without it nothing is known to be revoked,
+   *  and a phone that took it for a yes would erase the desktop's saved data. */
   async revokePairing(token: string, pairingId: string): Promise<void> {
-    await this.post("/api/devices/revoke", { pairingId }, token);
+    const data = await this.post("/api/devices/revoke", { pairingId }, token);
+    if (data.ok !== true) throw unreadableAnswer();
   }
 
   private post(path: string, body: unknown, token?: string): Promise<Record<string, unknown>> {

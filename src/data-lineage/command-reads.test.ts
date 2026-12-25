@@ -33,6 +33,23 @@ describe("a credential file named by a path relative to the shell's folder", () 
     "dd if=.env", "F=.env; cat $F", "cat $PWD/.env", "cat $(pwd)/.env", "ls && cat .env",
   ])("%s", (command) => expect(reads(command)).toEqual([at(".env")]));
 
+  // PowerShell opens `.\.env` as `./.env` on every system; Node's own path
+  // rules split on a backslash on Windows alone, and placed a file named `.\.env`.
+  it("a cmdlet's backslash ends a folder's name on every system", () => {
+    for (const platform of [process.platform, "linux", "darwin"]) {
+      vi.stubGlobal("process", Object.create(process, { platform: { value: platform } }));
+      try {
+        for (const command of ["Get-Content sub\\.env", "gc sub\\.env", `pwsh -c "Get-Content sub\\.env"`, "Select-String KEY sub\\.env", "Get-Content -Path sub\\.env"]) {
+          expect(reads(command), `${command} on ${platform}`).toEqual([at("sub", ".env")]);
+        }
+      } finally { vi.unstubAllGlobals(); }
+    }
+  });
+
+  it.runIf(process.platform !== "win32")("a backslash in a word bash hands a program is not a folder's end", () => {
+    expect(reads("cat sub\\.env")).not.toContain(at("sub", ".env"));
+  });
+
   it("follows a cd to the folder the command runs in", () => {
     for (const command of ["cd sub && cat .env", "cd ./sub; cat .env", `cd "${root.replace(/\\/g, "/")}/sub" && cat .env`, "(cd sub && cat .env)", "bash -c 'cd sub && cat .env'"]) {
       expect(reads(command), command).toEqual([at("sub", ".env")]);

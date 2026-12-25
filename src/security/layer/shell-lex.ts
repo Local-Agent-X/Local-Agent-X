@@ -247,6 +247,23 @@ export function shellSegments(command: string, opts: LexOptions = {}): ShellSegm
   return segments;
 }
 
+// A PowerShell cmdlet, by its verb or its alias. A closed list: `apt-get` and
+// `ssh-keygen` are programs bash starts, whose words bash has already read.
+const CMDLET = /^(?:gc|sls|gci|gi|ri|ni|mi|rni|cpi|sl|sc|ac|(?:get|set|select|copy|move|rename|remove|new|add|clear|out|tee|test|resolve|split|join|push|pop|import|export|convertfrom|convertto|compare|measure|format|read|invoke|start)-[a-z]+)$/;
+
+/**
+ * A word a command takes as a path, spelled so Node's path rules place it where
+ * the command opens it. A cmdlet (`bin`, an {@link execBasename}) opens its own
+ * files and takes a backslash as the end of a folder's name on every system;
+ * Node does on Windows alone, so off Windows `Remove-Item ..\..\x` was placed
+ * inside the folder it climbs out of. Every rule that places a command's word
+ * with `resolve` reads it through here. A word bash hands a program is left as
+ * bash made it: there a backslash is part of the name.
+ */
+export function cmdletPath(bin: string, word: string): string {
+  return process.platform !== "win32" && CMDLET.test(bin) ? word.replace(/\\/g, "/") : word;
+}
+
 // The basename of an executable token, lowercased, with any path prefix and a
 // trailing Windows .exe removed. `/usr/bin/perl` → "perl", `Ruby.EXE` → "ruby".
 // The python family collapses to a bare "python": `pythonw`, `python2`,

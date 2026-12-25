@@ -28,6 +28,7 @@ import { holdoutRoot } from "../../holdout/paths.js";
 import { pathIsWithin } from "./path-within.js";
 import { realpathDeep, resolveAgentPathFrom } from "../../workspace/paths.js";
 import { positionsWithCwd } from "./shell-delete-targets.js";
+import { cmdletPath } from "./shell-lex.js";
 import { declaredPaths, pathSpecsForCall, shellCommandOf } from "../../tool-registry.js";
 import { cwdOf } from "../../tool-execution/internal-args.js";
 
@@ -76,14 +77,14 @@ export function holdoutShellRefusal(command: string, base: string): SecurityDeci
     const targets = [...operands, ...p.redirections.map((r) => r.target).filter((t) => t && !/^\d+$/.test(t))];
     const walked = TREE_COPIERS.has(p.bin) ? new Set(operands.slice(0, -1)) : TREE_READERS.has(p.bin) ? new Set(operands) : new Set<string>();
     for (const word of targets) {
-      const path = placed(word, cwd);
+      const path = placed(cmdletPath(p.bin, word), cwd);
       // From a folder this cannot place (a cd to `~` or an expansion), a relative
       // name that starts with the suite's own folder name is taken to be it.
       if (path === null ? /^holdout(?:[\\/]|$)/i.test(word) : inSeal(path)) return refuse(`\`${word}\``);
       if (path && walked.has(word) && aboveSeal(path)) return refuse(`\`${p.bin}\` over ${word}`);
     }
     // `rg foo` walks the folder it runs in: its only operand is the pattern.
-    const namesFolder = operands.some((w) => { const path = placed(w, cwd); return path !== null && existsSync(path); });
+    const namesFolder = operands.some((w) => { const path = placed(cmdletPath(p.bin, w), cwd); return path !== null && existsSync(path); });
     if (TREE_READERS.has(p.bin) && !namesFolder && cwd && aboveSeal(cwd)) {
       return refuse(`\`${p.bin}\` over ${cwd}`);
     }

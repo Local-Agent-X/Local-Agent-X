@@ -31,7 +31,7 @@
  */
 import { isAbsolute, resolve } from "node:path";
 import { commandPositions, type CommandPosition } from "./shell-command-positions.js";
-import { execBasename, shellSegments } from "./shell-lex.js";
+import { cmdletPath, execBasename, shellSegments } from "./shell-lex.js";
 
 /** The form of a delete, which fixes how its words read: POSIX `rm`,
  *  `unlink`, `shred` and `rmdir`; cmd.exe `rd` and `del`; PowerShell
@@ -75,7 +75,7 @@ const DOS_SWITCH = /^\/[a-z?]{1,2}(?::\S*)?$/i;
 
 /** The delete one command position makes, or null when it makes none. */
 export function deleteOf(p: CommandPosition): DeleteCall | null {
-  const args = p.words.slice(p.at + 1);
+  const args = p.words.slice(p.at + 1).map((w) => cmdletPath(p.bin, w));
   const wrapped = p.depth > 0 || p.at > 0;
   // A delete xargs feeds removes what arrived on stdin, not only its own words.
   const fed = p.words.slice(0, p.at).some((w) => execBasename(w) === "xargs");
@@ -209,7 +209,8 @@ const MAX_FOLDER_LENGTH = 8192;
 /** The folder a `cd` names. bash's -P/-L/-e and PowerShell's -Path name none;
  *  `cd -` does, one placeCd refuses. */
 function cdOperand(p: CommandPosition): string | undefined {
-  return p.words.slice(p.at + 1).find((w) => !/^-(?:[PLe]|path|literalpath)$/i.test(w));
+  const dir = p.words.slice(p.at + 1).find((w) => !/^-(?:[PLe]|path|literalpath)$/i.test(w));
+  return dir === undefined ? dir : cmdletPath(p.bin, dir);
 }
 
 /** The folder a cd position leaves the next command in. Only `&&` carries it:

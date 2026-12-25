@@ -5,6 +5,7 @@ import { canonicalizeAttachmentPath } from "./http-egress-guard.js";
 import { fingerprintOf } from "./idempotency.js";
 import { smtpConfigured } from "./email-config.js";
 import { describeMailLoginError } from "./email-login-help.js";
+import { openSmtp } from "./email-transport.js";
 import { MAILBOX_PARAMETER, imapForLookup, smtpForCall } from "./email-mailbox-choice.js";
 import { recipientsIn, recordSent } from "./email-sent-log.js";
 import { repeatCheckDepsFor, repeatSendReason } from "./email-repeat-check.js";
@@ -188,8 +189,7 @@ export const emailSend: ToolDefinition = {
     const { to, cc, bcc, subject, text, html, inReplyTo, references, attachmentsRaw } = composed;
 
     try {
-      const { createTransport } = await import("nodemailer"); // loaded on first send, not at server start
-      const transport = createTransport({ host: cfg.host, port: cfg.port, secure: cfg.port === 465, auth: { user: cfg.user, pass: cfg.pass } });
+      const transport = await openSmtp(cfg);
       const mailOpts: Record<string, unknown> = {
         from: cfg.from,
         to,

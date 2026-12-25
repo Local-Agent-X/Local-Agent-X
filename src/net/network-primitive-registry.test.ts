@@ -33,7 +33,6 @@ const ENFORCEMENT_POINTS: readonly Registered[] = [
   { file: "src/tools/web-egress-pinned-origin.ts", uses: ["outbound"], why: "canonicalFetch's dispatcher for a paired Agent X's origin (pinnedOrigin): dials with canonicalFetch's DNS pin and hands over a TLS connection only when its certificate is the paired pin; every hop's checks and the send-time judge stay canonicalFetch's" },
   { file: "src/net/egress-proxy-core.ts", uses: ["outbound", "server"], why: "the loopback proxy, the caged shell's and sandboxed MCP servers' only route out: judges each request, then dials" },
   { file: "src/net/shell-egress-bridge.ts", uses: ["outbound", "server"], why: "relays a Linux cage's namespace to the proxy's loopback port (and sanctioned local-service ports) over a unix socket" },
-  { file: "src/tools/email-send-tool.ts", uses: ["outbound"], why: "email_send: the composed message is judged by assertMailSendAllowed before nodemailer sends it" },
   { file: "src/browser/runtime.ts", uses: ["browser"], why: "launches the agent browser; its page traffic answers to the browser egress worker per request" },
   { file: "src/browser/electron-cdp.ts", uses: ["browser"], why: "attaches to the in-app browser over CDP; page traffic answers to the browser egress worker" },
   { file: "src/browser/windows-chat-chrome-runtime.ts", uses: ["browser"], why: "launches the per-session Chrome behind the browser egress proxy" },
@@ -109,9 +108,8 @@ const ACCOUNT_PHONE_AND_CHANNELS: readonly Registered[] = [
 
 /** The user's own mail server, with the vault's mail credential. */
 const MAIL: readonly Registered[] = [
+  { file: "src/tools/email-transport.ts", uses: ["outbound"], why: "every SMTP connection: email_send's, whose composed message assertMailSendAllowed judges before it is sent; email_setup's and the Settings mail test's logins, which send no message, to a host the secret-destination gate approved" },
   { file: "src/tools/email-imap-session.ts", uses: ["outbound"], why: "IMAP to the user's configured mail server (the email read and mailbox tools)" },
-  { file: "src/tools/email-compose-tools.ts", uses: ["outbound"], why: "email_setup verifies the SMTP login, sending no message; the password's destination is approved by the secret-destination gate first" },
-  { file: "src/routes/bridges/integrations.ts", uses: ["outbound"], why: "the Settings mail test: the same SMTP login email_send makes, to the host in email.json" },
 ];
 
 /** Loopback to processes LAX starts or owns: local runtimes, sidecars, its

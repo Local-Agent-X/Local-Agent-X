@@ -21,9 +21,23 @@ export function isLoginRefused(error: unknown): boolean {
   return LOGIN_REFUSED.test(text);
 }
 
-/** What to check when `host` refused the login, as text to put after the
- *  error; "" when the error is not a refused login. */
+/** nodemailer's and imapflow's words for a connection that had to be upgraded
+ *  to TLS (email-transport.ts) and could not be. */
+const NO_ENCRYPTION = /upgrading connection with STARTTLS|does not support (?:required )?STARTTLS/i;
+
+/** True when the server would only take the login unencrypted. */
+export function isEncryptionMissing(error: unknown): boolean {
+  const message = (error as { message?: unknown } | null)?.message;
+  return typeof message === "string" && NO_ENCRYPTION.test(message);
+}
+
+/** What to check when `host` refused the login, or offered no encryption to
+ *  make it over, as text to put after the error; "" for any other error. */
 export function mailLoginHelp(host: string, error: unknown): string {
+  if (isEncryptionMissing(error)) {
+    return ` ${host} did not offer an encrypted connection (STARTTLS) on this port, so the password was not sent. ` +
+      "Use the provider's TLS port (465 for sending, 993 for reading). If this server normally offers encryption here, something on this network may be removing it: try another network.";
+  }
   if (!isLoginRefused(error)) return "";
   if (GMAIL_HOST.test(host.trim())) {
     return " Gmail refused the login. Check these three things: " +

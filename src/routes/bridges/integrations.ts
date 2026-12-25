@@ -12,6 +12,7 @@ import { revokeSignIn } from "../../integrations/oauth-signin.js";
 import { getMessagingChannelDefinition, messagingChannelIds } from "../../session/channel-registry.js";
 import { DEFAULT_MAILBOX, SENDING_KEYS, emailSettingsForForm, getImapConfig, getSmtpConfig, imapConfigured, ownsEmailConfig, removeEmailJsonKeys, writeEmailCredentials } from "../../tools/email-config.js";
 import { describeMailLoginError } from "../../tools/email-login-help.js";
+import { openSmtp } from "../../tools/email-transport.js";
 import { isSecretRequirement } from "../../credentials/requirements.js";
 import { appHeldSecretRefusal, normalizeSecretName } from "../../secrets.js";
 import { apiHostOf, resolveInstallValues, type InstallBody } from "./integration-install.js";
@@ -71,19 +72,9 @@ export async function testSmtpMailbox(
   if (typeof cfg === "string" && imapConfigured(mailboxId)) return testImapMailbox(transport, mailboxId);
   if (typeof cfg === "string") return { ok: false, transport, error: cfg };
   try {
-    // nodemailer loads with the first SMTP check or send, not at server start.
-    const { createTransport } = await import("nodemailer");
-    await createTransport({
-      host: cfg.host,
-      port: cfg.port,
-      secure: cfg.port === 465,
-      auth: { user: cfg.user, pass: cfg.pass },
-      // Matched to the HTTP probe's timeoutMs so neither branch can hang the
-      // Settings button longer than the other.
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 10000,
-    }).verify();
+    // Matched to the HTTP probe's timeoutMs so neither branch can hang the
+    // Settings button longer than the other.
+    await (await openSmtp(cfg, 10000)).verify();
     return { ok: true, transport, status: "SMTP", statusText: `authenticated as ${cfg.user} at ${cfg.host}:${cfg.port}` };
   } catch (e) {
     return { ok: false, transport, error: `SMTP ${cfg.host}:${cfg.port} — ${describeMailLoginError(cfg.host, e)}` };

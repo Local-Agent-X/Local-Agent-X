@@ -26,7 +26,9 @@ const {
 const { ProcessExecutionBackend, PROCESS_EXECUTION_BACKEND_ID, PROCESS_EXECUTION_TARGET_ID } =
   await import("./process-execution-backend.js");
 const { _setExecutionBackendResolverForTest, enqueueOp, pumpScheduler, resetScheduler } = await import("./scheduler.js");
-const { opCancel } = await import("./control-api.js");
+const { opCancel, opResume } = await import("./control-api.js");
+const { acquireLease, releaseLease } = await import("./lease.js");
+const { transitionOp } = await import("./state-machine.js");
 const { readCanonicalEvents } = await import("./store.js");
 const { earlierWorkerFor } = await import("./agent-runner/queued-beat.js");
 const { readOp, writeOp } = await import("../ops/op-store.js");
@@ -175,6 +177,18 @@ describe("a launch an earlier worker refuses", () => {
     expect(waitNotices(claim.opId)).toHaveLength(1);
   });
 
+  it("counts a heartbeat from the future as now, so the wait is one ceiling long", async () => {
+    const claim = await launchOver(-6 * 60 * 60_000);
+    const started = Date.now();
+    await vi.advanceTimersByTimeAsync(STALE);
+    const until = Date.parse(readOp(claim.opId)!.canonical!.ownerWait!.until!);
+    expect(until - started).toBeLessThanOrEqual(STALE_OWNER_DEAD_CEILING_MS);
+    await vi.advanceTimersByTimeAsync(STALE_OWNER_DEAD_CEILING_MS - STALE - 1_000);
+    expect(spawn).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(spawn).toHaveBeenCalledOnce();
+  });
+
   it("does not spin: a long wait asks about twice a minute", async () => {
     const claim = await launchOver(STALE);
     await vi.advanceTimersByTimeAsync(120_000);
@@ -193,6 +207,35 @@ describe("a launch an earlier worker refuses", () => {
     expect(readOp(claim.opId)?.canonical?.state).toBe("cancelled");
     await vi.advanceTimersByTimeAsync(STALE_OWNER_DEAD_CEILING_MS);
     expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("an op resumed while its worker is still exiting launches again without spending an attempt", async () => {
+    const opId = newOpId();
+    writeOp({
+      id: opId, type: "freeform", task: "paused", model: "test-model", contextPack: {} as Op["contextPack"],
+      lane: "background", retryPolicy: { maxRecoveryAttempts: 0, backoffMs: [] }, ownerId: "test", visibility: "private",
+      status: "pending", createdAt: new Date().toISOString(), attemptCount: 0, canonical: { flagValue: true, state: "queued" },
+    });
+    enqueueOp(opId, "background");
+    pumpScheduler();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(spawn).toHaveBeenCalledOnce();
+    const worker = spawn.mock.results[0].value as EventEmitter;
+
+    // The worker runs the op, pauses it and lets its lease go; the user resumes it before the process is gone.
+    const lease = acquireLease(opId, "worker-1");
+    if (!lease.ok) throw new Error(lease.reason);
+    transitionOp(readOp(opId)!, "running", "leased");
+    transitionOp(readOp(opId)!, "paused", "pause_at_turn_boundary");
+    expect(releaseLease(opId, lease.claim).ok).toBe(true);
+    expect(opResume(opId, "user")).toEqual({ ok: true });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(spawn).toHaveBeenCalledOnce();
+
+    worker.emit("exit", 0, null);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(readOp(opId)).toMatchObject({ attemptCount: 0, canonical: { state: "queued" } });
   });
 
   it("still counts a launch that failed for another reason", async () => {

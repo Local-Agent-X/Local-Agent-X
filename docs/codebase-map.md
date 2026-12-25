@@ -53,7 +53,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/voice/` | 26 | 88 | XL |  |
-| `src/persistence/` | 25 | 4 | M |  |
+| `src/persistence/` | 24 | 4 | M |  |
 | `src/cron/` | 23 | 16 | L |  |
 | `src/integrations/` | 23 | 33 | L |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
@@ -330,6 +330,7 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/agents/chunk-runner.ts` — 310+ code lines (cap 350)
 - `src/browser/extract-script.ts` — 310+ code lines (cap 350)
 - `src/browser/in-app-resolve-scripts.ts` — 310+ code lines (cap 350)
+- `src/canonical-loop/process-execution-backend.ts` — 310+ code lines (cap 350)
 - `src/canonical-loop/scheduler.ts` — 310+ code lines (cap 350)
 - `src/cron/cron-service.ts` — 310+ code lines (cap 350)
 - `src/memory/promotion-gate.ts` — 310+ code lines (cap 350)
@@ -339,7 +340,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/input-driver.ts` — 310+ code lines (cap 350)
 - `src/tools/spreadsheet-tools.ts` — 310+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
-- `src/canonical-loop/process-execution-backend.ts` — 300+ code lines (cap 350)
 - `src/context/system-prompt-builder.ts` — 300+ code lines (cap 350)
 - `src/local-runtimes/certification-runner.ts` — 300+ code lines (cap 350)
 - `src/memory/index-core.ts` — 300+ code lines (cap 350)

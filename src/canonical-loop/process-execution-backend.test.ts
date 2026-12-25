@@ -306,8 +306,8 @@ describe("process execution backend handoff", () => {
       targetId: PROCESS_EXECUTION_TARGET_ID, placementRevision: 1, token: "live",
       pid: process.pid, processStartedAt: now, heartbeatAt: now,
     })).toBe(true);
-    expect(() => new ProcessExecutionBackend({ isPidAlive: () => true })
-      .startWithoutAdapter({ op: live, placement: placement() })).toThrow("live process owner");
+    await expect(new ProcessExecutionBackend({ isPidAlive: () => true })
+      .startWithoutAdapter({ op: live, placement: placement() }).done).rejects.toThrow("live process owner");
   });
 
   it("never heartbeats or removes a replacement owner's claim", () => {

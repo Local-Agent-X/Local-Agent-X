@@ -17,8 +17,8 @@ const logger = createLogger("canonical-loop.execution-owner-wait");
 /** The error-event code the wait is announced under; not a failure of the run. */
 export const EXECUTION_OWNER_WAIT_CODE = "execution_owner_wait";
 
-/** Asking again can cost a process spawn (the owner's start time), so it slows
- *  as the wait grows: half the time waited so far, within these bounds. */
+/** Asking again slows as the wait grows: half the time waited so far, within
+ *  these bounds. */
 const RECHECK_MIN_MS = 5_000;
 const RECHECK_MAX_MS = 30_000;
 

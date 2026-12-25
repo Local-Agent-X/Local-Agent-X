@@ -312,6 +312,7 @@ async function launch(
 ): Promise<void> {
   const lane = op.lane as CanonicalLane;
   const releaseReservation = () => { if (launching.get(op.id) === reservation) launching.delete(op.id); };
+  const leaseGenerationAtLaunch = op.canonical?.leaseGeneration ?? 0;
   let handle: ExecutionHandle | null = null;
   let launchError: Error | null = null;
   let launchPhase: "factory" | "backend" = "factory";
@@ -351,7 +352,7 @@ async function launch(
     const backendOwnedSettlement = backend.adapterProvisioning === "backend";
     if ((launchError || backendOwnedSettlement) && (stillOurs || neverRegistered)) {
       const recovery = recoverRejectedExecutionLaunch(
-        op.id, launchPhase === "backend", launchError,
+        op.id, launchPhase === "backend", launchError, leaseGenerationAtLaunch,
       );
       if (recovery.kind === "retry") scheduleQueuedRetry(op.id, lane, recovery.delayMs);
       else if (backendOwnedSettlement && readOp(op.id)?.canonical?.state !== "queued") {

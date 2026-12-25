@@ -4,7 +4,6 @@ import { fork, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { getRuntimeConfig } from "../config.js";
 import { getInternalAgentToken } from "../rbac.js";
-import { processAlive } from "../persistence/process-incarnation.js";
 import type { ExactDelegatedRuntimeDescriptor, Op } from "../ops/types.js";
 import { unifiedRegistry } from "../tools/registry.js";
 import { descriptorOwnerSessionId } from "./provider-adapter-factory.js";
@@ -19,12 +18,14 @@ import { notifyProcessRelayParent } from "./process-relay-parent-hook.js";
 import type { ProcessRelayNotice } from "./process-relay-contract.js";
 import {
   claimProcessExecution,
+  countSilenceFromNow,
   isIncarnationOf,
   LiveExecutionOwnerError,
   ownerEvidence,
+  readClaimOwner,
   readProcessExecutionClaim,
   removeProcessExecutionClaim,
-  type ProcessClaimIdentity,
+  type ProcessClaimLivenessOptions,
   type ProcessExecutionClaim,
 } from "./process-execution-claim.js";
 import { OP_TYPE, DELEGATED_OP_LABEL } from "../ops/op-types.js";
@@ -40,7 +41,7 @@ export interface ProcessBackendOptions {
   execArgv?: string[];
   now?: () => number;
   spawn?: typeof fork;
-  isPidAlive?: (pid: number, incarnation?: string) => boolean;
+  isPidAlive?: ProcessClaimLivenessOptions["isPidAlive"];
   readyTimeoutMs?: number;
   onRelayNotice?: (notice: ProcessRelayNotice) => void;
   onFinalReconcile?: (opId: string) => void;
@@ -61,7 +62,7 @@ export class ProcessExecutionBackend implements ExecutionBackend {
   private readonly execArgv: string[] | undefined;
   private readonly now: () => number;
   private readonly spawn: typeof fork;
-  private readonly pidAlive: (pid: number, incarnation?: string) => boolean;
+  private readonly pidAlive: ProcessClaimLivenessOptions["isPidAlive"];
   private readonly readyTimeoutMs: number;
   private readonly onRelayNotice: (notice: ProcessRelayNotice) => void;
   private readonly onFinalReconcile: (opId: string) => void;
@@ -71,7 +72,7 @@ export class ProcessExecutionBackend implements ExecutionBackend {
     this.execArgv = options.execArgv;
     this.now = options.now ?? Date.now;
     this.spawn = options.spawn ?? fork;
-    this.pidAlive = options.isPidAlive ?? processAlive;
+    this.pidAlive = options.isPidAlive;
     this.readyTimeoutMs = options.readyTimeoutMs ?? READY_TIMEOUT_MS;
     this.onRelayNotice = options.onRelayNotice ?? notifyProcessRelayParent;
     this.onFinalReconcile = options.onFinalReconcile ?? notifyProcessRelayParent;
@@ -123,7 +124,16 @@ export class ProcessExecutionBackend implements ExecutionBackend {
 
   startWithoutAdapter(request: ExecutionBackendStartWithoutAdapterRequest): ExecutionHandle {
     this.assertEligible(request.op, request.placement);
-    this.reclaimDeadClaim(request.op.id);
+    // Only a claim left behind costs a look at its owner, and not a blocking
+    // one; an op with none starts its worker at once.
+    return {
+      done: readProcessExecutionClaim(request.op.id)
+        ? this.reclaimDeadClaim(request.op.id).then(() => this.runInWorker(request))
+        : this.runInWorker(request),
+    };
+  }
+
+  private runInWorker(request: ExecutionBackendStartWithoutAdapterRequest): Promise<void> {
     const token = randomUUID();
     const spawnedAt = this.now();
     const runtimeConfig = getRuntimeConfig();
@@ -144,20 +154,18 @@ export class ProcessExecutionBackend implements ExecutionBackend {
         LAX_WORKSPACE: runtimeConfig.workspace,
       },
     });
-    return {
-      done: handoffAndWait({
-        child,
-        opId: request.op.id,
-        backendId: this.id,
-        placement: request.placement,
-        token,
-        spawnedAt,
-        now: this.now,
-        readyTimeoutMs: this.readyTimeoutMs,
-        onRelayNotice: this.onRelayNotice,
-        onFinalReconcile: this.onFinalReconcile,
-      }),
-    };
+    return handoffAndWait({
+      child,
+      opId: request.op.id,
+      backendId: this.id,
+      placement: request.placement,
+      token,
+      spawnedAt,
+      now: this.now,
+      readyTimeoutMs: this.readyTimeoutMs,
+      onRelayNotice: this.onRelayNotice,
+      onFinalReconcile: this.onFinalReconcile,
+    });
   }
 
   private assertEligible(op: Op, placement: ExecutionPlacement): void {
@@ -169,9 +177,13 @@ export class ProcessExecutionBackend implements ExecutionBackend {
     }
   }
 
-  private reclaimDeadClaim(opId: string): void {
-    const existing = readProcessExecutionClaim(opId);
-    if (!existing) return;
+  private async reclaimDeadClaim(opId: string): Promise<void> {
+    const seen = readProcessExecutionClaim(opId);
+    if (seen && !this.pidAlive) await readClaimOwner(seen, this.now());
+    // Read again: the owner may have let its claim go meanwhile.
+    const recorded = readProcessExecutionClaim(opId);
+    if (!recorded) return;
+    const existing = countSilenceFromNow(recorded, this.now());
     // Reclaim requires EVIDENCE of death, not absence of a heartbeat: a claim
     // whose pid is still alive with a stale heartbeat ("unknown") is a starved
     // owner, and stealing its claim would put two processes on one op. Throw

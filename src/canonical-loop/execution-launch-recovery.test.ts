@@ -96,6 +96,36 @@ describe("recoverRejectedExecutionLaunch", () => {
     expect(readOp(opId)?.lastFailureReason).toBe("execution_launch_retry");
   });
 
+  describe("when the worker it launched ran the op and it is queued again", () => {
+    const requeued = (canonical: Partial<NonNullable<Op["canonical"]>>): string => {
+      const opId = writeOpInState(uid("requeued"), "queued", 2);
+      const op = readOp(opId)!;
+      op.canonical = { ...op.canonical, leaseGeneration: 4, ...canonical };
+      writeOp(op);
+      return opId;
+    };
+
+    it("starts again at once, attempts untouched even when they are used up", () => {
+      const opId = requeued({ leaseOwner: null });
+      expect(recoverRejectedExecutionLaunch(opId, true, new Error("exited"), 3)).toEqual({ kind: "retry", delayMs: 0 });
+      expect(readOp(opId)).toMatchObject({ attemptCount: 2, canonical: { state: "queued" } });
+    });
+
+    it("keeps the wait the worker left on it", () => {
+      const until = Date.now() + 60_000;
+      const opId = requeued({ leaseOwner: null, retryNotBefore: new Date(until).toISOString() });
+      const recovery = recoverRejectedExecutionLaunch(opId, true, null, 3) as { delayMs: number };
+      expect(recovery.delayMs).toBeGreaterThan(50_000);
+      expect(readOp(opId)?.canonical?.retryNotBefore).toBe(new Date(until).toISOString());
+    });
+
+    it("counts a launch whose worker never took the op, or died holding it", () => {
+      expect(recoverRejectedExecutionLaunch(requeued({ leaseOwner: null }), true, null, 4)).toEqual({ kind: "terminal" });
+      const held = requeued({ leaseOwner: "dead-worker", leaseExpiresAt: new Date(Date.now() + 60_000).toISOString() });
+      expect(recoverRejectedExecutionLaunch(held, true, null, 3)).toEqual({ kind: "terminal" });
+    });
+  });
+
   it("stops at the retry-policy attempt cap", () => {
     const opId = writeOpInState(uid("exhausted"), "queued", 2);
 

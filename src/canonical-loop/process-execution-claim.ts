@@ -11,7 +11,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { ensureDurableDirectory, fsyncDirectory } from "../persistence/durable-directory.js";
-import { processAlive } from "../persistence/process-incarnation.js";
+import { processAliveAsRead, readProcessStart } from "../persistence/process-incarnation.js";
 import { opDir } from "../ops/event-log.js";
 import { tryWithOpLock } from "../ops/op-store.js";
 
@@ -74,7 +74,7 @@ export const PROCESS_EXECUTION_CLAIM_FRESH_MS = 30_000;
 
 export interface ProcessClaimLivenessOptions {
   now?: () => number;
-  isPidAlive?: (pid: number, incarnation?: string) => boolean;
+  isPidAlive?: (pid: number, incarnation?: string, readSince?: number) => boolean;
   isContainerAlive?: (claim: ContainerExecutionClaim) => boolean;
   inspectContainer?: (claim: ContainerExecutionClaim) => ContainerClaimInspection;
   stopContainer?: (claim: ContainerExecutionClaim) => boolean;
@@ -171,12 +171,39 @@ export function ownerEvidence(
       : options.inspectContainer?.(claim) ?? "unavailable";
     exists = inspection === "live";
   } else {
-    exists = (options.isPidAlive ?? processAlive)(claim.pid, claim.incarnation);
+    exists = (options.isPidAlive ?? processAliveAsRead)(claim.pid, claim.incarnation, ownerDoubtedSince(claim, age));
   }
   if (!exists) return "dead";
   if (fresh) return "alive";
   if (age > STALE_OWNER_DEAD_CEILING_MS) return "dead";
   return "unknown";
+}
+
+/** When a silent owner became one to doubt: its pid may have been given to
+ *  another process since it was last looked at. 0 while it reports. */
+function ownerDoubtedSince(claim: ExecutionOwnerClaim, age: number): number {
+  return age > PROCESS_EXECUTION_CLAIM_FRESH_MS ? Date.parse(claim.heartbeatAt) + PROCESS_EXECUTION_CLAIM_FRESH_MS : 0;
+}
+
+/** Read what ownerEvidence needs to know a process owner by, without blocking.
+ *  Without it an owner not looked at yet reads as existing. */
+export async function readClaimOwner(claim: ExecutionOwnerClaim, now: number): Promise<void> {
+  if (!claim.incarnation) return;
+  await readProcessStart(claim.pid, claim.incarnation, ownerDoubtedSince(claim, now - Date.parse(claim.heartbeatAt)));
+}
+
+/**
+ * A process claim whose heartbeat is later than now, beyond the skew: the clock
+ * was set back after its owner wrote it. Its silence cannot be counted from a
+ * time that has not come, so it is counted from now, on the claim itself, or
+ * the count would start over at every look. An owner that still runs writes its
+ * own next heartbeat over it within seconds.
+ */
+export function countSilenceFromNow(claim: ExecutionOwnerClaim, now: number): ExecutionOwnerClaim {
+  if (claim.ownerKind === "container" || Date.parse(claim.heartbeatAt) - now <= FUTURE_HEARTBEAT_SKEW_MS) return claim;
+  const heartbeatAt = new Date(now).toISOString();
+  heartbeatProcessExecutionClaim(claim, heartbeatAt);
+  return { ...claim, heartbeatAt };
 }
 
 /** A launch refused because the op's claim still has an owner. Not a failed
@@ -207,8 +234,9 @@ export function checkProcessExecutionRecoveryOwnership(
   cleanupStale = false,
   options: ProcessClaimLivenessOptions = {},
 ): "live" | "clear" | "changed" {
-  const claim = readProcessExecutionClaim(opId);
-  if (!claim) return "clear";
+  const recorded = readProcessExecutionClaim(opId);
+  if (!recorded) return "clear";
+  const claim = countSilenceFromNow(recorded, (options.now ?? Date.now)());
   const evidence = ownerEvidence(claim, options);
   if (evidence === "alive") return "live";
   // A stale-but-existing PROCESS owner is starved, not dead — its pid is

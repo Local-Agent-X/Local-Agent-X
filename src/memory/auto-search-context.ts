@@ -228,8 +228,8 @@ export async function autoSearchContext(
     // appends bump a whole entity page's mtime while its old facts stay old,
     // and virtual paths (session-live/…, import/…) have no file to stat.
     // indexChunksIdempotent only re-stamps changed chunks, so unchanged
-    // content keeps its original clock. Snippets older than ~1 day also get
-    // a caveat that any file/line citations inside may have drifted. `now`
+    // content keeps its original clock. Snippets older than ~1 day by that
+    // same clock also get a caveat that any file/line citations inside may have drifted. `now`
     // is captured once so every entry is scored against a single clock.
     const now = Date.now();
     const entries = newestFirst(results)
@@ -241,7 +241,7 @@ export async function autoSearchContext(
         const ageStr = said > 0
           ? `, ${relativeAge(said, now)}`
           : (r.metadata?.date ? `, ${r.metadata.date}` : "");
-        const caveat = r.updatedAt !== undefined ? memoryStaleCaveat(r.updatedAt, now) : "";
+        const caveat = said > 0 ? memoryStaleCaveat(said, now) : "";
         const topic = r.metadata?.topic ? `, topic: ${r.metadata.topic}` : "";
         const entities = r.entities?.length ? `, about: ${r.entities.join(",")}` : "";
         const score = `, relevance ${r.score.toFixed(2)}`;

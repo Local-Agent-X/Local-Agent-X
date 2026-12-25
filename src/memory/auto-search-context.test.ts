@@ -136,7 +136,7 @@ describe("autoSearchContext — extraction preserved (non-task-start)", () => {
 
 describe("autoSearchContext — task-start cross-session recall", () => {
   it("merges cross-session leads with PAST SESSION furniture and session provenance", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-07-11T12:00:00Z") });
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 6, 11, 12) });
     const { memory, search } = stubMemory(
       [result({ snippet: "Same-session note about the bambu printer nozzles." })],
       [crossResult({ snippet: "Prior session: we chose hardened steel nozzles for carbon fiber." })],
@@ -354,7 +354,7 @@ describe("recall shows what the user said, not past replies", () => {
   });
 
   it("ages an old chat imported today by the chat's date, and does not list it as newest", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-07-11T12:00:00Z") });
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 6, 11, 12) });
     const { memory } = stubMemory([
       result({ snippet: "taking 10 units of reta", source: "import", path: "import/old", metadata: { source_type: "import", date: "2024-07-11" }, updatedAt: Date.now(), score: 0.95 }),
       result({ snippet: "now taking 20 units of reta", updatedAt: Date.now() - 2 * DAY_MS, score: 0.6, path: "new" }),
@@ -366,6 +366,23 @@ describe("recall shows what the user said, not past replies", () => {
     expect(texts[1]).toContain("taking 10 units");
     expect(texts[1]).toContain(", 730 days ago");
     expect(texts[1]).not.toContain("just now");
+    // The caveat reads the same clock as the age.
+    expect(texts[1]).toContain("may be outdated");
+  });
+
+  it("ages today's day-only note by when it was written, above something said earlier today", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 6, 11, 15) });
+    const { memory } = stubMemory([
+      result({ snippet: "taking 10 units of reta", source: "session", path: "chat", metadata: { source_type: "agent-x-session", date: "2026-07-11", datetime: new Date(2026, 6, 11, 9).toISOString() }, updatedAt: Date.now(), score: 0.95 }),
+      result({ snippet: "now taking 20 units of reta", source: "daily-log", path: "memory/2026-07-11.md", metadata: { source_type: "memory-file", date: "2026-07-11" }, updatedAt: Date.now() - 5 * 60_000, score: 0.6 }),
+    ]);
+    const recalled = await recallForTurn(memory, QUERY);
+    const texts = recalled!.entries.map((e) => e.text);
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toContain("now taking 20 units");
+    expect(texts[0]).toContain(", 5 minutes ago");
+    expect(texts[1]).toContain(", 6 hours ago");
+    expect(recalled!.entries.some((e) => e.text.includes("may be outdated"))).toBe(false);
   });
 
   it("lists an undated entry last and claims no age for it", async () => {
@@ -378,6 +395,6 @@ describe("recall shows what the user said, not past replies", () => {
     expect(texts).toHaveLength(2);
     expect(texts[0]).toContain("60 days ago");
     expect(texts[1]).toContain("undated note");
-    expect(texts[1]).not.toMatch(/ ago|just now/);
+    expect(texts[1]).not.toMatch(/ ago|just now|may be outdated/);
   });
 });

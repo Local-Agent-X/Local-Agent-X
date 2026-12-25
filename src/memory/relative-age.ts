@@ -6,8 +6,9 @@
  * age ("47 days ago") does. So when a recalled memory snippet is rendered into
  * the prompt, we express its age relative to "now" instead of an absolute stamp.
  *
- * The timestamp callers should feed in is the chunk's DB `updated_at` (when
- * that snippet's content last changed) — NOT the source file's mtime, which
+ * The timestamp callers should feed in is when the content was said (`saidAt`
+ * in tools/search/unshown-newer.ts), which falls back to the chunk's DB
+ * `updated_at` (when that snippet's content last changed) — NOT the source file's mtime, which
  * gets bumped wholesale by consolidation appends and doesn't exist at all for
  * virtual paths (session-live/…, import/…).
  *

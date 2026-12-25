@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2704 non-test source files · 14 oversized · 352 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2704 non-test source files · 14 oversized · 351 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -67,9 +67,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/mcp-client/` | 16 | 31 | XL | 1 |
 | `src/drive-mode/` | 15 | 7 | M |  |
 | `src/sync/` | 14 | 30 | L |  |
+| `src/messaging-bridge/` | 13 | 6 | M |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
-| `src/messaging-bridge/` | 12 | 6 | M |  |
 | `src/calendar/` | 11 | 10 | M |  |
 | `src/codex-client/` | 11 | 8 | M |  |
 | `src/whatsapp-bridge/` | 11 | 9 | M |  |
@@ -648,5 +648,4 @@ job. Comments are free: never cut them to fit.
 - `src/voice/voice-session/index.ts#createVoiceSessionFactory:returned` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/settings.ts#resolveVoiceSettings` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/turn-runner.ts#runAgentTurn` — 60+ own code lines (cap 100)
-- `src/whatsapp-bridge/message-handler.ts#handleMessagesUpsert` — 60+ own code lines (cap 100)
 

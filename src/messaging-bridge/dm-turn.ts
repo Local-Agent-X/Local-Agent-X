@@ -1,5 +1,5 @@
 // One direct message from a bot channel's owner, run as a chat turn. The same
-// for every bot-token channel (Telegram, Discord, Slack): a /stop reaches the
+// for every messaging channel (Telegram, WhatsApp, Discord, Slack): a /stop reaches the
 // running turn at once, a message sent while a turn runs steers it, and
 // otherwise the message starts a turn with the channel's typing signal kept
 // alive until the reply is sent.
@@ -83,26 +83,40 @@ export interface DmTurn {
   send: ReplySender;
   /** Re-sent every `everyMs` while the turn runs. */
   typing?: { send: () => Promise<unknown>; everyMs: number };
-  /** Runs once the turn is over, delivered or not. */
+  /** Runs as the message starts a turn; a stop or a steer starts none. */
+  started?: () => void;
+  /** Runs once a turn that started is over, delivered or not. */
   settled?: () => void;
 }
 
-/** Run one owner message. False when its reply did not reach the channel. */
+/** Hand the message over without starting a turn: a stop, or steering for the
+ *  running turn. A failure is the caller's to retry, so it never throws. */
+async function answerOutsideTurn(turn: DmTurn, message: InboundMessage): Promise<boolean> {
+  try {
+    return await deliverReply(turn.channel, turn.key, await turn.onMessage(message), turn.send);
+  } catch (e) {
+    logger.error(`[${turn.channel}] Stop or steer failed for ${turn.key}:`, (e as Error).message);
+    return false;
+  }
+}
+
+/** Run one owner message. False when it failed or its reply did not reach the channel; never throws. */
 export async function runDmTurn(turn: DmTurn): Promise<boolean> {
   const { channel, key, message, onMessage, running, send } = turn;
   const cmd = controlCommandKey(message.text);
   // Intercepted before the running-turn check, so a stop works mid-turn and
   // does not depend on the model cooperating.
   if (cmd === "/stop" || cmd === "/cancel") {
-    return deliverReply(channel, key, await onMessage({ ...message, text: cmd }), send);
+    return answerOutsideTurn(turn, { ...message, text: cmd });
   }
   if (running.has(key)) {
-    return deliverReply(channel, key, await onMessage({ ...message, intent: "steer" }), send);
+    return answerOutsideTurn(turn, { ...message, intent: "steer" });
   }
   const sendTyping = () => { turn.typing?.send().catch(() => {}); };
   sendTyping();
   const typingTimer = turn.typing ? setInterval(sendTyping, turn.typing.everyMs) : null;
   running.add(key);
+  turn.started?.();
   try {
     return await deliverReply(channel, key, await onMessage(message), send);
   } catch (e) {

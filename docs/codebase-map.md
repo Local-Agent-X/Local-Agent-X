@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2685 non-test source files · 15 oversized · 350 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2686 non-test source files · 15 oversized · 350 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/providers/` | 102 | 32 | L |  |
 | `src/memory/` | 85 | 170 | XL | 1 |
 | `src/data-lineage/` | 72 | 13 | L |  |
-| `src/agency/` | 69 | 61 | XL |  |
+| `src/agency/` | 69 | 62 | XL |  |
 | `src/chat-ws/` | 68 | 25 | L |  |
 | `src/browser/` | 63 | 111 | XL | 1 |
 | `src/local-runtimes/` | 56 | 36 | XL |  |
@@ -508,7 +508,6 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/loop/handle-action.ts#handleAction` — 70+ own code lines (cap 100)
 - `src/auto-build/loop/handle-push-back.ts#handlePushBack` — 70+ own code lines (cap 100)
 - `src/auto-build/loop/run.ts#runBuildLoop` — 70+ own code lines (cap 100)
-- `src/autopilot/validate.ts#validateRound` — 70+ own code lines (cap 100)
 - `src/browser/iframe-detector.ts#listIframes` — 70+ own code lines (cap 100)
 - `src/browser/in-app-resolve-scripts.ts#textSearchScript` — 70+ own code lines (cap 100)
 - `src/browser/launcher.ts#launchAgentChrome` — 70+ own code lines (cap 100)
@@ -586,6 +585,7 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/orchestrator/resume.ts#computeResumeWindow` — 60+ own code lines (cap 100)
 - `src/auto-build/scenario-scorer/driver.ts#driveScenario` — 60+ own code lines (cap 100)
 - `src/autopilot/round-agent.ts#runAutopilotRound` — 60+ own code lines (cap 100)
+- `src/autopilot/validate.ts#validateRound` — 60+ own code lines (cap 100)
 - `src/broker-transport/vendor/voice.ts#parseVoiceEvent` — 60+ own code lines (cap 100)
 - `src/browser/actions.ts#tryResolutionChain` — 60+ own code lines (cap 100)
 - `src/browser/observation.ts#ObservationRegistry.reconcileRefs` — 60+ own code lines (cap 100)

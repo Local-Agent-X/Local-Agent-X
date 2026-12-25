@@ -141,6 +141,31 @@ describe("gateDeps env", () => {
   }, 120_000);
 });
 
+describe("gateDeps on what the edit changed", () => {
+  const commitAll = (dir: string): void => {
+    for (const args of [["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "manifest"]]) {
+      execFileSync("git", args, { cwd: dir, stdio: "pipe", windowsHide: true, env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" } });
+    }
+  };
+
+  it("installs when a lone uncommitted package.json edit is the whole change", async () => {
+    const { name, dir } = registerDepsTree();
+    commitAll(dir);
+    const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf-8")) as object;
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ ...manifest, description: "changed" }));
+
+    expect(await gateDeps(name)).toMatchObject({ ok: true, skipped: false, detail: "isolated npm ci passed" });
+  }, 120_000);
+
+  it("installs nothing when no manifest changed", async () => {
+    const { name, dir } = registerDepsTree();
+    commitAll(dir);
+    writeFileSync(join(dir, "dump-env.cjs"), "// changed\n");
+
+    expect(await gateDeps(name)).toMatchObject({ ok: true, skipped: true });
+  });
+});
+
 // ── The blocking twin must be gone, not merely unused ───────────────────────
 describe("gateBuildAt retirement", () => {
   it("the execSync twin is no longer exported", async () => {

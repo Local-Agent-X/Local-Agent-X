@@ -33,6 +33,11 @@ describe("changedFilesTouchDeps", () => {
   it("returns true for a nested workspace package.json", () => {
     expect(changedFilesTouchDeps(["packages/arikernel/package.json"])).toBe(true);
   });
+
+  it("returns true for a manifest in another case, which npm reads all the same on Windows and macOS", () => {
+    expect(changedFilesTouchDeps(["Package.json"])).toBe(true);
+    expect(changedFilesTouchDeps(["PACKAGE-LOCK.JSON"])).toBe(true);
+  });
 });
 
 describe("securitySensitiveChangedFiles", () => {

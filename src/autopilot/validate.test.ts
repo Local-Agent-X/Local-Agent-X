@@ -2,7 +2,7 @@
 // are whatever the round's agent created, so the read must never hand one to a
 // shell: a name carrying $( ) or backticks would run as a command on the host.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -64,14 +64,10 @@ describe("validateRound under the shift's signal", () => {
 describe("validateRound size gate", () => {
   it("measures a file named with $( ) and backticks at HEAD without running either as a command", async () => {
     // A shell would run both substitutions and measure "abc.ts" instead: already
-    // over the limit, so the gate would wave the oversized change through. No
-    // spaces in the name: porcelain quotes those, and the gate reads it raw.
+    // over the limit, so the gate would wave the oversized change through.
     const weird = "abc$(true)`true`.ts";
     const repo = repoWith({ [weird]: lines(10), "abc.ts": lines(100) });
     writeFileSync(join(repo, weird), lines(20));
-    // Staged: the status reader trims its output, which eats the leading
-    // blank of an unstaged first entry (" M") along with the name's first byte.
-    git(repo, "add", "-A");
     const name = `validate-${process.pid}-${Date.now()}`;
     activeWorktrees.set(name, { path: repo, branch: "main", baseBranch: "main", repoRoot: repo, mergedSuccessfully: false });
     cleanups.push(() => activeWorktrees.delete(name));
@@ -85,9 +81,14 @@ describe("validateRound size gate", () => {
   // The gate applies the kit's rule (app-scaffold/kit-size.ts), not a count of
   // its own: code lines only, and functions too.
   async function roundOn(files: Record<string, string>, edits: Record<string, string>, fileCap: number) {
+    return roundThat(files, (repo) => {
+      for (const [rel, text] of Object.entries(edits)) writeFileSync(join(repo, rel), text);
+      git(repo, "add", "-A");
+    }, fileCap);
+  }
+  async function roundThat(files: Record<string, string>, change: (repo: string) => void, fileCap: number) {
     const repo = repoWith(files);
-    for (const [rel, text] of Object.entries(edits)) writeFileSync(join(repo, rel), text);
-    git(repo, "add", "-A");
+    change(repo);
     const name = `validate-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     activeWorktrees.set(name, { path: repo, branch: "main", baseBranch: "main", repoRoot: repo, mergedSuccessfully: false });
     cleanups.push(() => activeWorktrees.delete(name));
@@ -108,5 +109,39 @@ describe("validateRound size gate", () => {
   it("lets a round edit a file that was already over its cap", async () => {
     const result = await roundOn({ "big.ts": lines(30) }, { "big.ts": lines(31) }, 15);
     expect(result.outcome).not.toBe("failed-size");
+  });
+
+  // A failed round is wiped, so a move read as a new oversized file loses the work.
+  const MOVES: Array<[how: string, move: (repo: string) => void]> = [
+    ["by git mv", (repo) => git(repo, "mv", "big.ts", "z.ts")],
+    ["without git", (repo) => renameSync(join(repo, "big.ts"), join(repo, "z.ts"))],
+    ["by git mv and then again without git", (repo) => {
+      git(repo, "mv", "big.ts", "mid.ts");
+      renameSync(join(repo, "mid.ts"), join(repo, "z.ts"));
+      git(repo, "add", "-N", "z.ts");
+    }],
+  ];
+  const distinct = (n: number) => Array.from({ length: n }, (_, i) => `call(${i});\n`).join("");
+
+  it.each(MOVES)("lets a round move a file that was already over its cap %s", async (_how, move) => {
+    const result = await roundThat({ "big.ts": distinct(30) }, move, 15);
+    expect(result).toMatchObject({ outcome: "passed", oversizedFiles: [] });
+    expect(result.filesChanged).toEqual(expect.arrayContaining(["big.ts", "z.ts"]));
+  });
+
+  it.each(MOVES)("still holds a file pushed over its cap while it moved %s", async (_how, move) => {
+    const result = await roundThat({ "big.ts": distinct(12) }, (repo) => {
+      move(repo);
+      writeFileSync(join(repo, "z.ts"), distinct(18));
+    }, 15);
+    expect(result.oversizedFiles).toEqual(["z.ts (18 code lines, cap 15)"]);
+  });
+
+  it("measures a new file in a new folder", async () => {
+    const result = await roundThat({ "a.ts": lines(1) }, (repo) => {
+      mkdirSync(join(repo, "made"));
+      writeFileSync(join(repo, "made", "big file.ts"), lines(20));
+    }, 15);
+    expect(result.oversizedFiles).toEqual(["made/big file.ts (20 code lines, cap 15)"]);
   });
 });

@@ -9,18 +9,23 @@ import { join } from "node:path";
 
 import { activeWorktrees, git, gitAsync, commitWithFallbackIdentity, logger } from "./worktree-core.js";
 import { unlinkSharedJunctions } from "./worktree-junctions.js";
-import { loadProtectedFiles } from "../config-loader.js";
+import { committedFiles, uncommittedFiles } from "./changed-files.js";
+import { foldPathCase, loadProtectedFiles } from "../config-loader.js";
 import { killProcessTree } from "../process-tree-kill.js";
 import { buildSelfEditChildEnv } from "../self-edit/child-env.js";
 
 /**
  * True when `file` (a repo-relative path) is covered by a protected-files.json
  * entry. A trailing-slash entry matches the whole subtree; a plain entry is an
- * exact file match. Backslashes are normalized so Windows `git` paths match.
+ * exact file match. Backslashes are normalized so Windows `git` paths match,
+ * and case is ignored (foldPathCase).
  */
 function isProtectedPath(file: string, protectedEntries: string[]): boolean {
-  const p = file.replace(/\\/g, "/");
-  return protectedEntries.some(e => e.endsWith("/") ? p.startsWith(e) : p === e);
+  const p = foldPathCase(file.replace(/\\/g, "/"));
+  return protectedEntries.some(entry => {
+    const e = foldPathCase(entry);
+    return e.endsWith("/") ? p.startsWith(e) : p === e;
+  });
 }
 
 /** Get worktree path for an agent */
@@ -43,13 +48,6 @@ export function getWorktreeRepoRoot(name: string): string | undefined {
   return activeWorktrees.get(name)?.repoRoot;
 }
 
-/** Worktree-scoped git status --porcelain. Returns empty string for clean. */
-export function getWorktreeStatus(name: string): string {
-  const wt = activeWorktrees.get(name);
-  if (!wt) throw new Error(`No worktree found for ${name}`);
-  return git("status --porcelain", wt.path);
-}
-
 /**
  * True if any changed file is a dependency manifest (root or nested package).
  *
@@ -57,11 +55,12 @@ export function getWorktreeStatus(name: string): string {
  * `npm ci` installs, so it must trigger an isolated real install instead of
  * letting the write pass through the shared node_modules junction into the
  * parent repo. Matches on basename so nested workspace manifests
- * (e.g. packages/arikernel/package.json) count too.
+ * (e.g. packages/arikernel/package.json) count too, in any case: where the
+ * file system ignores it, npm reads `Package.json` as the manifest.
  */
 export function changedFilesTouchDeps(files: string[]): boolean {
   return files.some(f => {
-    const base = f.split(/[\\/]/).pop() ?? f;
+    const base = foldPathCase(f.split(/[\\/]/).pop() ?? f);
     return base === "package.json" || base === "package-lock.json";
   });
 }
@@ -102,31 +101,24 @@ export async function isolateNodeModules(name: string): Promise<{ ok: boolean; d
   return { ok: true, detail: "junction dropped; ready for isolated install" };
 }
 
-/** `git status --porcelain` text → changed-file list. The ONE parse, shared by
- *  the sync and async readers so they can't disagree about what changed. */
-function parsePorcelain(status: string): string[] {
-  if (!status) return [];
-  return status.split("\n")
-    .filter(Boolean)
-    .map(line => line.slice(3).trim()) // strip 2-char status + space
-    .filter(Boolean);
-}
-
-/** List of files changed (added/modified/deleted) in the worktree's uncommitted state. */
-export function getWorktreeChangedFiles(name: string): string[] {
-  return parsePorcelain(getWorktreeStatus(name));
+/** List of files changed (added/modified/deleted) in the worktree's uncommitted
+ *  state; a moved file is both its names. Empty for a clean tree. */
+export async function getWorktreeChangedFiles(name: string): Promise<string[]> {
+  const wt = activeWorktrees.get(name);
+  if (!wt) throw new Error(`No worktree found for ${name}`);
+  return (await uncommittedFiles(wt.path)).map(f => f.path);
 }
 
 // The worktree's config and .gitattributes are the surgeon's to write, so the
-// merge-delta reads start no fsmonitor hook, external diff driver or textconv
+// merge-delta diff starts no fsmonitor hook, external diff driver or textconv
 // filter on the host. Each would also rewrite what the gates are shown.
-const NO_HOOKS = ["-c", "core.fsmonitor=false"];
-const DIFF = [...NO_HOOKS, "diff", "--no-ext-diff", "--no-textconv"];
+const DIFF = ["-c", "core.fsmonitor=false", "diff", "--no-ext-diff", "--no-textconv"];
 
 /**
  * The files that will actually land on the base branch if this worktree merges
  * NOW — the full merge delta, committed history included, plus any still-
- * uncommitted changes the merge step will auto-commit.
+ * uncommitted changes the merge step will auto-commit. A moved file is both its
+ * names (changed-files.ts).
  *
  * This is the security boundary the gates must measure. getWorktreeChangedFiles
  * sees only `git status --porcelain` (uncommitted), so a surgeon that commits
@@ -145,12 +137,10 @@ export async function getMergeDeltaFiles(name: string): Promise<string[]> {
   const base = await gitAsync(["rev-parse", wt.baseBranch], wt.repoRoot);
   const head = await gitAsync(["rev-parse", "HEAD"], wt.path);
   if (base !== head) {
-    for (const f of (await gitAsync([...DIFF, "--name-only", `${base}...${head}`], wt.path)).split("\n")) {
-      if (f.trim()) files.add(f.trim());
-    }
+    for (const f of await committedFiles(wt.path, `${base}...${head}`)) files.add(f);
   }
   // Uncommitted changes the merge step will `git add -A` and commit.
-  for (const f of parsePorcelain(await gitAsync([...NO_HOOKS, "status", "--porcelain"], wt.path))) files.add(f);
+  for (const f of await uncommittedFiles(wt.path)) files.add(f.path);
   return [...files];
 }
 

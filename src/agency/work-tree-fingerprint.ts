@@ -13,27 +13,24 @@
 import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
-import { composeGitArgs, execGit } from "../git-safety.js";
+import { uncommittedFiles, type UncommittedFile } from "./changed-files.js";
 
 /** Asynchronous, so a slow status (seconds on a busy machine) never holds the
  *  server's event loop. */
 export async function workTreeFingerprint(root: string): Promise<string | null> {
-  let porcelain: string;
+  let files: UncommittedFile[];
   try {
-    porcelain = await execGit(composeGitArgs(["-C", root, "status", "--porcelain", "--untracked-files=all"]), {
-      cwd: root, timeout: 10_000, maxBuffer: 16 * 1024 * 1024,
-    });
+    files = await uncommittedFiles(root, 10_000);
   } catch {
     return null;
   }
-  const hash = createHash("sha1").update(porcelain);
-  for (const line of porcelain.split("\n")) {
-    const rel = line.slice(3).trim();
-    if (!rel) continue;
+  const hash = createHash("sha1");
+  for (const { status, path } of files) {
+    hash.update(`${status} ${path}\0`);
     try {
-      const st = await stat(join(root, rel.replace(/^"|"$/g, "")));
-      hash.update(`${rel}:${st.size}:${st.mtimeMs}\n`);
-    } catch { /* deleted or renamed away: the porcelain line already carries that */ }
+      const st = await stat(join(root, path));
+      hash.update(`${st.size}:${st.mtimeMs}\0`);
+    } catch { /* deleted or moved away: its status already carries that */ }
   }
   return hash.digest("hex");
 }

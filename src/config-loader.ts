@@ -169,17 +169,28 @@ export function loadProtectedFiles(): string[] {
 }
 
 /**
+ * A path as a case-insensitive file system compares it. Windows and macOS open
+ * `SRC/Auth/index.ts` as `src/auth/index.ts`, so a protected path is recognised
+ * in any spelling, on every platform: a change made on one lands on the others.
+ * Upper case first, so a letter with no single lower-case form folds too.
+ */
+export function foldPathCase(path: string): string {
+  return path.normalize("NFC").toUpperCase().toLowerCase();
+}
+
+/**
  * Match a candidate path against a single manifest entry. The candidate is
  * already normalized to forward slashes and may be absolute or repo-relative.
  * A trailing "/" on the entry protects the entire subtree (so splitting a
  * protected file into a directory keeps it protected). Matching is anchored to
  * path-segment boundaries: "src/security/" never matches "src/security-notes.ts"
- * and "src/auth.ts" never matches a file ending in "oauth.ts".
+ * and "src/auth.ts" never matches a file ending in "oauth.ts". Case is ignored.
  */
-export function pathMatchesProtected(candidate: string, entry: string): boolean {
+export function pathMatchesProtected(path: string, entry: string): boolean {
   const isDir = entry.endsWith("/");
-  const e = normalize(entry).replace(/\\/g, "/").replace(/\/+$/, "");
+  const e = foldPathCase(normalize(entry).replace(/\\/g, "/").replace(/\/+$/, ""));
   if (!e) return false;
+  const candidate = foldPathCase(path);
   // File, or the directory node itself: candidate equals e or ends with "/<e>".
   const atBoundary = candidate === e || candidate.endsWith("/" + e);
   if (!isDir) return atBoundary;
@@ -202,7 +213,7 @@ export function isProtectedFile(filePath: string): { protected: boolean; reason?
   if (!raw) return { protected: false };
 
   const abs = isAbsolute(raw) ? normalize(raw) : resolve(PLATFORM_ROOT, raw);
-  const rel = relative(PLATFORM_ROOT, abs).replace(/\\/g, "/");
+  const rel = relative(foldPathCase(PLATFORM_ROOT), foldPathCase(abs)).replace(/\\/g, "/");
   // Outside the platform tree (../… or a different drive) → another project's
   // file → never protected. This is the anchor the old suffix match lacked.
   if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return { protected: false };

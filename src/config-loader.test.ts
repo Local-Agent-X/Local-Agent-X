@@ -34,6 +34,13 @@ describe("isProtectedFile — anchored to the platform root", () => {
     }
   });
 
+  it("protects the same files in any case: Windows and macOS open them all the same", () => {
+    for (const p of ["SRC/Index.ts", "src/Security/layer/file-access.ts", join(REPO_ROOT, "Src/AUTH/index.ts"), join(REPO_ROOT.toUpperCase(), "src/types.ts")]) {
+      expect(isProtectedFile(p).protected, p).toBe(true);
+    }
+    expect(isProtectedFile("SRC/Security-notes.ts").protected).toBe(false);
+  });
+
   it("surfaces the configured reason for a genuinely protected file", () => {
     const r = isProtectedFile("src/index.ts");
     expect(r.protected).toBe(true);

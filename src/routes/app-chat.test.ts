@@ -318,6 +318,15 @@ describe("what the app's stream sends", () => {
     expect(sent[6]).toEqual({ type: "done" });
   });
 
+  it("masks a credential in the thread's history too", async () => {
+    const id = appChatSessionId("hub", "keys");
+    stored[id] = { id, title: "hub: keys", createdAt: 1, updatedAt: 2, messages: [{ role: "user", content: `use ${KEY}` }, { role: "assistant", content: `the key is ${KEY}, saved` }] };
+    const { messages } = await (await page("hub", "/api/app-chat/hub/threads/keys/messages")).json() as { messages: Array<{ role: string; text: string }> };
+    expect(JSON.stringify(messages)).not.toContain(KEY);
+    expect(messages[0].text).toMatch(/^use ./);
+    expect(messages[1].text).toMatch(/^the key is .*, saved$/);
+  });
+
   it("opens with its own headers, keeps alive every 15 s, and writes nothing once the page is gone", async () => {
     let finish: () => void = () => {};
     let sink: (e: unknown) => void = () => {};

@@ -25,6 +25,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { RouteHandler, ServerContext } from "../server-context.js";
 import { jsonResponse, openEventStream, safeParseBody, sseWrite } from "../server-utils.js";
+import { redactCredentials } from "../security/index.js";
 import { appChatAnswer, forgetAppChatAnswer, listAppChatGrants } from "../app-runtime/chat-grants.js";
 import { inboxAppChatRequest } from "../inbox/app-chat-approval.js";
 import { projectSessionForUI } from "../memory/session-message-log.js";
@@ -63,6 +64,7 @@ function grantRefusal(appId: string): AppChatRefusal | null {
   return { status: 403, code: "needs_approval", error: "The user has not yet allowed this app to talk to their agents. A request is waiting in the Local Agent X inbox; try again once they approve it." };
 }
 
+/** The thread as the app reads it back, credentials masked as in its stream. */
 function threadHistory(ctx: ServerContext, appId: string, thread: string): Array<{ role: "user" | "assistant"; text: string }> {
   const session = ctx.sessionStore.load(appChatSessionId(appId, thread));
   if (!session) return [];
@@ -70,7 +72,7 @@ function threadHistory(ctx: ServerContext, appId: string, thread: string): Array
   for (const message of projectSessionForUI(session).messages) {
     if (message.role !== "user" && message.role !== "assistant") continue;
     const text = typeof message.content === "string" ? message.content : "";
-    if (text) out.push({ role: message.role, text });
+    if (text) out.push({ role: message.role, text: redactCredentials(text) });
   }
   return out;
 }

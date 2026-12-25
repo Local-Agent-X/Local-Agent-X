@@ -43,6 +43,7 @@ const SITES: Record<string, { how: How; why: string }> = {
   "src/agents/job-trigger-checks.ts": { how: "outside", why: "a job's mail trigger, run by the trigger pass in no session; it reads only a mailbox the agent's job is switched on to read (job-triggers.ts passes connectorsFor), and hands the run the mail as outside content" },
   "src/server/background-jobs/mail-watch-mail.ts": { how: "outside", why: "the mail watch background job, which runs for the user and not in any agent's session" },
   "src/routes/bridges/integrations.ts": { how: "outside", why: "the Settings routes: the user's own connection test and install" },
+  "src/integrations/connection-check.ts": { how: "outside", why: "the Settings Test button's check of a connected service, called only by the route above" },
   "src/routes/bridges/mailboxes.ts": { how: "outside", why: "the Settings routes for the user's mailboxes, refused in an agent's role" },
   "src/routes/connector-proxy.ts": { how: "outside", why: "an app's connector proxy, which serves a built app's page and has no chat session" },
   "src/integrations/builtins/email.ts": { how: "outside", why: "the email integration's declaration and its connection test, run from Settings" },

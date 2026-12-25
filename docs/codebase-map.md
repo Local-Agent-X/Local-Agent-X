@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 252 | 37 | XL |  |
 | `src/security/` | 210 | 72 | XL | 2 |
 | `src/tools/` | 205 | 314 | XL | 3 |
-| `src/session/` | 180 | 22 | L |  |
+| `src/session/` | 190 | 22 | L |  |
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
 | `src/canonical-loop/` | 116 | 352 | XL |  |
 | `src/workspace/` | 112 | 4 | M |  |
@@ -387,7 +387,7 @@ job. Comments are free: never cut them to fit.
 - `src/server/index.ts#startServer` — 100+ own code lines (cap 100)
 - `src/server/voice-ws.ts#runVoiceTurn` — 100+ own code lines (cap 100)
 - `src/agency/handler-tools.ts#createHandlerTools` — 90+ own code lines (cap 100)
-- `src/agent-request/prepare-request.ts#prepareAgentRequest` — 90+ own code lines (cap 100)
+- `src/agent-request/prepare-request.ts#buildAgentRequest` — 90+ own code lines (cap 100)
 - `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 90+ own code lines (cap 100)
 - `src/agent-request/resolve-provider.ts#resolveProvider` — 90+ own code lines (cap 100)
 - `src/agents/tools.ts#createAgentTools` — 90+ own code lines (cap 100)
@@ -428,6 +428,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/agents/personal.ts#handlePersonalAgentRoutes` — 90+ own code lines (cap 100)
 - `src/routes/agents/templates.ts#handleAgentTemplateRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/cron.ts#handleCronRoutes` — 90+ own code lines (cap 100)
+- `src/routes/bridges/integrations.ts#handleIntegrationsRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/voice-setup/handlers.ts#handleVoiceSetupRoutes` — 90+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/canonical-run.ts#persistTurnState` — 90+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/orchestrator.ts#runChatTurn` — 90+ own code lines (cap 100)
@@ -476,7 +477,6 @@ job. Comments are free: never cut them to fit.
 - `src/providers/adapters/openai-http.ts#call:callback` — 80+ own code lines (cap 100)
 - `src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream` — 80+ own code lines (cap 100)
 - `src/routes/agents/projects.ts#handleProjectRoutes` — 80+ own code lines (cap 100)
-- `src/routes/bridges/integrations.ts#handleIntegrationsRoutes` — 80+ own code lines (cap 100)
 - `src/routes/bridges/secrets.ts#handleSecretsRoutes` — 80+ own code lines (cap 100)
 - `src/routes/chat.ts#handleChatRoutes` — 80+ own code lines (cap 100)
 - `src/routes/connector-proxy.ts#handleConnectorProxyRoutes` — 80+ own code lines (cap 100)
@@ -642,7 +642,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/image-tools/edit-image.ts#editImageTool.execute` — 60+ own code lines (cap 100)
 - `src/tools/mcp-admin-tools.ts#createMcpAdminTools` — 60+ own code lines (cap 100)
 - `src/tools/project-tools.ts#createProjectTools` — 60+ own code lines (cap 100)
-- `src/voice/audio-ws.ts#ws.on:callback@215` — 60+ own code lines (cap 100)
+- `src/voice/audio-ws.ts#ws.on:callback@230` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/index.ts#createVoiceSessionFactory:returned` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/settings.ts#resolveVoiceSettings` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/turn-runner.ts#runAgentTurn` — 60+ own code lines (cap 100)

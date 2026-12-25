@@ -1,6 +1,6 @@
 import type { RouteHandler, ServerContext } from "../../server-context.js";
 import type { Role } from "../../rbac.js";
-import { jsonResponse, safeParseBody } from "../../server-utils.js";
+import { jsonResponse, safeErrorMessage, safeParseBody } from "../../server-utils.js";
 import { IntegrationRegistry, type IntegrationConfig } from "../../integrations/index.js";
 import { normalizeTransport, type IntegrationTransport } from "../../integrations/types.js";
 import { checkConnection } from "../../integrations/connection-check.js";
@@ -202,6 +202,12 @@ function installIntegration(ctx: ServerContext, role: Role, body: InstallBody): 
     // it is metadata, not an ownership record â€” nothing reads it back.
     ctx.secretsStore.set(name, value, config.name);
   }
+  // The user connected these keys to the address the form shows: that is the
+  // approval for them to go there (the vault's destination ladder). A built-in's
+  // address ships with the app and needs none; an agent's request is no approval.
+  if (!config.builtin && role === "operator") {
+    for (const name of [...vaulted.map((v) => v.name), ...resolved.kept]) ctx.secretsStore.approveDestination(name, config.baseUrl);
+  }
   ctx.integrations.markInstalled(body.id, true);
   // Handing over a key for a service is the consent the web-access allowlist
   // records, so its host is allowed here: under strict web access a run with
@@ -311,7 +317,9 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
     body.builtin = false; body.installed = false; body.enabled = true;
     if (!body.endpoints) body.endpoints = [];
     if (!body.headers) body.headers = {};
-    ctx.integrations.addIntegration(body as unknown as import("../../integrations/index.js").IntegrationConfig);
+    try {
+      ctx.integrations.addIntegration(body as unknown as import("../../integrations/index.js").IntegrationConfig);
+    } catch (e) { json(400, { error: safeErrorMessage(e) }); return true; }
     json(200, { ok: true, id: body.id }); return true;
   }
   if (method === "DELETE" && url.pathname.startsWith("/api/integrations/")) {

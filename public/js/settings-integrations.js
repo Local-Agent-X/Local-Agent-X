@@ -219,6 +219,11 @@ async function loadIntegrations() {
   }
 }
 
+/** The site an integration's address really is: https://good.com@evil.com is evil.com. */
+function integrationOrigin(baseUrl) {
+  try { return new URL(baseUrl).origin; } catch { return String(baseUrl || ''); }
+}
+
 async function showInstallModal(id) {
   try {
     const config = await apiJson('/api/integrations/' + id);
@@ -265,6 +270,7 @@ async function showInstallModal(id) {
           </div>
           ${saved.length > 0 && saved.length === credentials.filter(c => c.secret !== false).length ? `<div style="font-size:.72rem;color:var(--text);margin-bottom:12px">Your key is already saved. Press Connect to use it, or paste a new one to replace it.</div>` : ''}
           ${fields}
+          ${config.builtin === false && credentials.length > 0 ? `<div data-install-address style="font-size:.72rem;color:var(--text);margin-bottom:12px">Connecting sends ${credentials.filter(c => c.secret !== false).map(c => esc(c.name)).join(', ')} to <strong>${esc(integrationOrigin(config.baseUrl))}</strong>.</div>` : ''}
           <div data-install-error role="alert" style="display:none;color:var(--danger);font-size:.75rem;margin-bottom:12px"></div>
           ${config.docsUrl ? `<div style="margin-bottom:16px"><a href="${/^https?:\/\//i.test(config.docsUrl || '') ? esc(config.docsUrl) : '#'}" target="_blank" style="font-size:.72rem;color:var(--accent)">📄 Official API Docs →</a></div>` : ''}
           <div style="display:flex;gap:8px;justify-content:flex-end">
@@ -328,6 +334,10 @@ async function testIntegration(id) {
   show('busy', 'Testing…');
   try {
     const r = await apiPost('/api/integrations/test', { id });
+    if (r.needsApproval && confirm(`Send ${r.needsApproval.secret} to ${r.needsApproval.origin}? It has not been sent there before.`)) {
+      const approved = await apiPost('/api/secrets/' + encodeURIComponent(r.needsApproval.secret) + '/approve-origin', { origin: r.needsApproval.origin });
+      if (approved.ok) return testIntegration(id);
+    }
     if (r.ok) show('ok', 'Connected: the service accepted the credential (HTTP ' + r.status + ').');
     else show('bad', 'Not working: ' + (r.reason || r.error || 'HTTP ' + r.status + ' ' + r.statusText));
   } catch (e) {

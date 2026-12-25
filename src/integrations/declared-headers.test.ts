@@ -52,14 +52,14 @@ describe("declared headers", () => {
     const discord = BUILTIN_INTEGRATIONS.find((i) => i.id === "discord")!;
     const config = { ...discord, secretName: "DISCORD_BOT_TOKEN" } as IntegrationConfig;
     sent.length = 0;
-    const result = await checkConnection(config, { get: () => "tok", set: () => {} });
+    const result = await checkConnection(config, { get: () => "tok", set: () => {}, destinationDecision: () => "ask" });
     expect(result.ok).toBe(true);
     expect(sent[0].headers["User-Agent"]).toMatch(DISCORD_UA);
     expect(sent[0].headers.Authorization).toBe("Bot tok");
 
     const github = BUILTIN_INTEGRATIONS.find((i) => i.id === "github")!;
     sent.length = 0;
-    await checkConnection({ ...github, secretName: github.credentials[0].name } as IntegrationConfig, { get: () => "t", set: () => {} });
+    await checkConnection({ ...github, secretName: github.credentials[0].name } as IntegrationConfig, { get: () => "t", set: () => {}, destinationDecision: () => "ask" });
     expect(sent[0].headers["User-Agent"]).toBe(BROWSER_USER_AGENT);
   });
 });

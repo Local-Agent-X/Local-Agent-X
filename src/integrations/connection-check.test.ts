@@ -13,7 +13,7 @@ import { checkConnection } from "./connection-check.js";
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
 import type { IntegrationConfig } from "./types.js";
 
-const vault = { get: () => "fake", set: () => {} };
+const vault = { get: () => "fake", set: () => {}, destinationDecision: () => "ask" as const };
 function config(id: string, extra: Partial<IntegrationConfig> = {}): IntegrationConfig {
   const d = BUILTIN_INTEGRATIONS.find((i) => i.id === id)!;
   return { ...d, secretName: d.credentials[0].name, ...extra } as IntegrationConfig;

@@ -164,6 +164,25 @@ describe("an app's panel", () => {
     expect(result.textContent).toBe("Not working: GitHub rejected the credential.");
   });
 
+  it("asks before a secret first goes to an integration's address, and tests again after a yes", async () => {
+    const { window, doc } = await setup();
+    window.eval("openCatalogApp('github')");
+    const posts: unknown[] = [];
+    const runtime = window as unknown as Record<string, unknown>;
+    const answers = [{ ok: false, needsApproval: { secret: "ACME_KEY", origin: "https://api.acme.example" }, reason: "not approved" }, { ok: true }, { ok: true, status: 200 }];
+    runtime.apiPost = async (...call: unknown[]) => { posts.push(call); return answers.shift(); };
+    let asked = "";
+    runtime.confirm = (text: string) => { asked = text; return true; };
+    await window.eval("testIntegration('github')") as Promise<void>;
+    expect(asked).toContain("Send ACME_KEY to https://api.acme.example?");
+    expect(posts).toEqual([
+      ["/api/integrations/test", { id: "github" }],
+      ["/api/secrets/ACME_KEY/approve-origin", { origin: "https://api.acme.example" }],
+      ["/api/integrations/test", { id: "github" }],
+    ]);
+    expect(doc.getElementById("cat-result")!.className).toContain("ok");
+  });
+
   it("closes on Escape", async () => {
     const { window, doc } = await setup();
     window.eval("openCatalogApp('github')");

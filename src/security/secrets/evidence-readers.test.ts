@@ -20,7 +20,7 @@ const FINDERS = [
   "envCredentials", "isStrongValue", "isPlainValue", "isStoredSetting", "identifierStanding",
   "isPublicName", "isPublicSetting", "isPublicValue", "isShownInFiles",
   "isSecretShaped", "isHeldSecret", "knownEvidence", "knownSecretsIn", "knownSecretValues", "hasKnownSecretValues", "heldSecretsIn", "redactKnownSecrets",
-  "carriesOnly", "coversFinding", "holdsLargerSecret", "userGaveFinding", "userGaveSecret",
+  "carriesOnly", "holdsLargerSecret", "userGaveSecret", "addsNothingTo",
 ];
 /** Its other exports: the table, text mechanics, sources, names of files. */
 const NOT_FINDERS = [
@@ -30,7 +30,7 @@ const NOT_FINDERS = [
   "ValueReader", "assignmentIn", "maskFrom", "parseEnvFile", "outboundPayloadParts", "isReferenceField", "isSecretScannedFile", "secretMatchPhrase",
   "ENCODED_SCHEMES", "decodeBudgetFor", "peelEncodedRuns", "decodedPayloadViews", "buildNormalizedView", "uninspectedMatch",
   "APP_AT_REST_SECRET_BASENAMES", "CONTAINER_SECRETS_MOUNT", "PROJECTION_ROOT_DIRNAME", "PROJECTION_SECRETS_DIRNAME", "isAppAtRestSecretBasename", "isContainerSecretsMountPath", "isProjectedSecretsRelPath",
-  "appSecretSource", "envSecretSource", "sessionOutputSource", "vaultNameOf", "vaultSecretSource", "keepOnlyFromSource", "registerRedactedSecretValue", "unregisterRedactedSecretValue", "recordUserGiven",
+  "appSecretSource", "envSecretSource", "sessionOutputSource", "vaultNameOf", "vaultSecretSource", "vaultEntriesNote", "keepOnlyFromSource", "registerRedactedSecretValue", "unregisterRedactedSecretValue", "recordUserGiven",
 ];
 /** Finders built on them elsewhere, and where. */
 const FINDERS_ELSEWHERE: Record<string, string> = {
@@ -129,8 +129,8 @@ const OTHERWISE: Record<string, Listed & { why: string }> = {
   "src/security-tests.ts": { uses: ["classifyData"], why: "checks the classifier itself" },
   "src/threat/threat-engine.ts": { uses: ["classifyData"], why: "scores the labels classification.ts let through (restrict:result)" },
   "src/tool-execution/capture-rollback.ts": { uses: ["isCredentialShapedFile"], why: "seals the copy when paths.ts says so (seal:undo-copy)" },
-  "src/tool-execution/egress-gates.ts": { uses: ["userGaveFinding"], why: "hands the guard what the user typed" },
-  "src/tools/http-request.ts": { uses: ["userGaveFinding", "withholdSecretValues"], why: "hands the guard what the user typed; masks the response" },
+  "src/tool-execution/egress-gates.ts": { uses: ["userGaveSecret"], why: "hands the guard what the user typed" },
+  "src/tools/http-request.ts": { uses: ["userGaveSecret", "withholdSecretValues"], why: "hands the guard what the user typed; masks the response" },
 };
 
 /** This folder's own modules that ask, the maskers for display, memory and logs
@@ -140,7 +140,7 @@ const OWN_ASKS: Record<string, readonly string[]> = {
   "error-text-mask.ts": ["hide:error-text"],
   "known-secrets.ts": ["(given)"], // redactKnownSecrets: hide:known, or hide:error-text
   "secret-scanner.ts": ["(given)", "hide:record", "send"],
-  "user-given.ts": ["outlive:user-typed", "user-typed"],
+  "user-given.ts": ["outlive:cleared-part", "user-typed"],
 };
 
 const LISTED: Record<string, Listed> = {

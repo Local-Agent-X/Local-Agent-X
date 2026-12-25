@@ -46,7 +46,7 @@ const EFFECTS: Record<SecretEffect, string> = {
   "restrict:result":                    "...    ..     .xx.x..        ..    .",
   "restrict:sent":                      "xxx    ..     .xxxxxx        x.    x",
   "keep-taint":                         "xxx    ..     .xxxxxx        ..    x",
-  "outlive:user-typed":                 "x..    ..     .x.x.x.        ..    x",
+  "outlive:cleared-part":               "xx.    ..     .......        ..    .",
   "seal:undo-copy":                     "xxx    ..     .xxxxxx        x.    x",
 };
 const SEND =                             "RRR    ..     .AAAAAA        A.    R";

@@ -8,7 +8,7 @@ import { TAINTED_CONTENT_SOURCES } from "@arikernel/core";
 import { USER_HINTS, type ToolResult } from "../types.js";
 import { hasCapability } from "../tool-registry.js";
 import { findTaintInPayload, detectSecretsInOutput } from "../data-lineage/index.js";
-import { canClearSecret, carriesOnly, hasSecretEffect, knownSecretsIn, scanKnownSecretValues } from "../security/secrets/index.js";
+import { canClearSecret, carriesOnly, hasSecretEffect, knownSecretsIn, scanKnownSecretValues, vaultEntriesNote } from "../security/secrets/index.js";
 import { commandSinksOnlyLocal } from "../security/layer/shell-local-sink.js";
 import { WORKER_CONTEXTS } from "../security/layer/index.js";
 import { storedSecretRoute } from "./stored-secret-route.js";
@@ -134,7 +134,7 @@ export function knownSecretShellBlockReason(toolName: string, args: unknown, use
   if (hits === 0 || commandSinksOnlyLocal(payload)) return null;
   return (
     `Shell is blocked for this command: it carries a stored secret value (${hits} occurrence${hits === 1 ? "" : "s"}, plain or encoded) — ` +
-    `a value the vault holds or one that was masked out of an earlier tool result. Credentials never go on a command line. ` +
+    `a value the vault holds or one that was masked out of an earlier tool result. Credentials never go on a command line.${vaultEntriesNote(payload)} ` +
     `${storedSecretRoute(toolName)} Other commands are not affected.`
   );
 }

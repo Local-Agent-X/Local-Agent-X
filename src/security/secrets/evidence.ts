@@ -143,9 +143,10 @@ const EFFECTS = {
   "restrict:sent": ANY,
   /** An outbound call keeps the taint labels the kernel denies on. */
   "keep-taint": NOT_RANDOM,
-  /** Found beside a value the user typed, in the same encoded text or address, it
-   *  is not cleared with it. */
-  "outlive:user-typed": ["held", "format", "connection", "disguised-format", "uninspected"],
+  /** With a cleared value inside it (typed by the user, or approved for this
+   *  send), it is not cleared with it. A fact only: what an output masker caught
+   *  is as often the text around the value (`T&grant_type=…`). */
+  "outlive:cleared-part": ["held", "sourced"],
   // ── Copies ──
   /** An undo copy is sealed and short-lived. */
   "seal:undo-copy": ANY,

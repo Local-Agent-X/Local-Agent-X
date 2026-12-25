@@ -23,7 +23,7 @@ import { judgeEgress, type EgressJudgement } from "../net/egress-judge.js";
 import { destinationSpecsOf, hasCapability, requestMethodOf } from "../tool-registry.js";
 import { checkOutboundRequest, checkOutboundPayload, checkOutboundEmail, checkAttachmentPaths, hostOf, isTrustedDestination, recipientFields, type GuardBlock } from "../tools/http-egress-guard.js";
 import { lastBrowserPageUrl, vouchedFor } from "../browser/site-provenance.js";
-import { userGaveFinding } from "../security/secrets/index.js";
+import { userGaveSecret, vaultEntriesNote } from "../security/secrets/index.js";
 import { egressPayload } from "./egress-payload.js";
 import { recordEgressBlocks } from "./egress-block-audit.js";
 import { outboundSecretRecovery } from "./stored-secret-route.js";
@@ -117,7 +117,7 @@ export function probeEgressGuard(ctx: ToolCallContext): EgressBlocker | null {
   // through the destination-less payload scan.
   let block: GuardBlock | null = null;
   const vouched = vouchedFor(tc.name, args as Record<string, unknown>, ctx.sessionId ?? "");
-  const given = (value: string) => userGaveFinding(ctx.sessionId ?? "", value);
+  const given = (value: string) => userGaveSecret(ctx.sessionId ?? "", value);
   const specs = destinationSpecsOf(tc.name, args as Record<string, unknown>) ?? [];
   const site = specs.find((s) => s.to === "site" && s.allowlisted);
   const mail = specs.find((s) => s.to === "recipients");
@@ -152,7 +152,7 @@ export function probeEgressGuard(ctx: ToolCallContext): EgressBlocker | null {
   }
   if (!block) return null;
   return {
-    layer: "egress-guard", label: "egress guard", reason: block.message,
+    layer: "egress-guard", label: "egress guard", reason: block.tier === "control" ? block.message + vaultEntriesNote(text) : block.message,
     recovery: outboundSecretRecovery(tc.name),
     userHint: USER_HINTS.outboundContent, meta: block.meta,
     confirmable: block.confirmable,

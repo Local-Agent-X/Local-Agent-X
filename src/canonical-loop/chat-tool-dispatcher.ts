@@ -24,8 +24,7 @@ import type { ThreatEngine } from "../threat/threat-engine.js";
 import type { RBACManager, Role } from "../rbac.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { executeToolCalls } from "../tool-execution/index.js";
-import { readOpMessages } from "./store.js";
-import { opMessageRowToChatParam } from "./chat-runner/message-convert.js";
+import { opConversation } from "./session-conversation.js";
 import { registerToolsForOp } from "./runtime.js";
 import { unifiedRegistry } from "../tools/registry.js";
 import { isDeniedForDelegatedWorker } from "../ops/tools/delegated-toolset.js";
@@ -112,17 +111,10 @@ export function makeChatToolDispatcher(opts: ChatToolDispatcherOptions): ToolDis
   // The dispatcher is constructed once per op, but self_edit's intent
   // gate ("did the user actually ask for this edit") and the
   // session-repeat dedup need the conversation as of THIS call — so read
-  // the op's persisted messages fresh on each dispatch. Sanctioned: we
-  // are inside canonical-loop and project rows through the canonical
-  // opMessageRowToChatParam adapter (see the SEAL in store.ts). Passing
-  // undefined here — the prior behavior — silently failed both guards
-  // open on every canonical-path tool call. opId is absent only on
-  // non-op callers, which keep the old (guardless) behavior.
-  const readPriorMessages = (): ChatCompletionMessageParam[] | undefined => opts.opId
-    ? readOpMessages(opts.opId)
-        .map(opMessageRowToChatParam)
-        .filter((m): m is ChatCompletionMessageParam => m !== null)
-    : undefined;
+  // the op's persisted messages fresh on each dispatch. opId is absent only
+  // on non-op callers: they get no dedup, and a tool that needs the user's
+  // own words finds none and refuses.
+  const readPriorMessages = (): ChatCompletionMessageParam[] | undefined => opts.opId ? opConversation(opts.opId) : undefined;
 
   // A call by name to a tool the schema does not carry (EXP-20): load it the
   // way a tool_search hit is loaded, then dispatch it through every per-call

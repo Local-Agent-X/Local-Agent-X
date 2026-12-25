@@ -23,6 +23,7 @@ import { READ_DEDUP_STUB_LEAD } from "./read-dedup-evidence.js";
 import { cwdOf, isInternalArgKey, withoutInternalArgs } from "./internal-args.js";
 import { takeStepAdvance } from "./step-advance-carry.js";
 import { outsideMessageOpensTurn } from "./unnamed-delete-gate.js";
+import { isHarnessRow } from "../harness-rows.js";
 import { createLogger } from "../logger.js";
 import { DISCOVERY_TOOL } from "../tools/tier-tool-set.js";
 import { questionTurnGate } from "./question-turn-gate.js";
@@ -106,9 +107,12 @@ export function withoutRepeatNote(result: string): string {
 
 /**
  * The last exchange before a call, as the stamps a `lastTurn` tool reads
- * (internal-args.ts lastTurnOf): the last user message, the last assistant
+ * (internal-args.ts lastTurnOf): the user's newest message, the last assistant
  * text, and what the assistant said just before that user message, the
  * question a short "yes" answers (op_submit_async's casual-reply guard).
+ * A newest message with no words (a photo with no caption) stamps none: an
+ * older one never speaks for it. A row the harness wrote in the user's role
+ * (harness-rows.ts) is not a message.
  * A message someone else sent (unnamed-delete-gate.ts outsideMessageOpensTurn:
  * another Agent X's, an approved app's) is never stamped as the user's: the
  * stamp then says the newest message came from outside instead.
@@ -117,10 +121,10 @@ export function lastExchangeArgs(priorMessages: ReadonlyArray<{ role?: string; c
   const out: Record<string, string> = {};
   const isText = (m: { role?: string; content?: unknown } | undefined, role: string) => m?.role === role && typeof m.content === "string" && m.content.trim() !== "";
   const reversed = [...priorMessages].reverse();
-  const userAt = reversed.findIndex((m) => isText(m, "user"));
+  const userAt = reversed.findIndex((m) => m.role === "user" && !isHarnessRow(m as ChatCompletionMessageParam));
   const lastAssistant = reversed.find((m) => isText(m, "assistant"));
   if (outsideMessageOpensTurn(priorMessages as readonly ChatCompletionMessageParam[])) out._lastMessageFromOutside = "true";
-  else if (userAt >= 0) out._lastUserMessage = String(reversed[userAt].content);
+  else if (isText(reversed[userAt], "user")) out._lastUserMessage = String(reversed[userAt].content);
   if (lastAssistant) out._lastAssistantMessage = String(lastAssistant.content);
   const asked = userAt >= 0 ? reversed.slice(userAt + 1).find((m) => isText(m, "assistant")) : undefined;
   if (asked) out._previousAssistantMessage = String(asked.content);

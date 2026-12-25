@@ -13,18 +13,18 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2686 non-test source files · 15 oversized · 350 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2687 non-test source files · 15 oversized · 350 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 252 | 37 | XL |  |
+| `src/ops/` | 253 | 37 | XL |  |
 | `src/security/` | 210 | 72 | XL | 2 |
 | `src/tools/` | 206 | 314 | XL | 3 |
 | `src/session/` | 180 | 22 | L |  |
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
-| `src/canonical-loop/` | 116 | 352 | XL |  |
+| `src/canonical-loop/` | 117 | 353 | XL |  |
 | `src/workspace/` | 112 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 102 | 32 | L |  |
@@ -549,6 +549,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/chat/delegation-handoff.ts#runDelegationHandoff` — 70+ own code lines (cap 100)
 - `src/routes/issues.ts#handleIssueRoutes` — 70+ own code lines (cap 100)
 - `src/routes/mcp-servers.ts#handleMcpServerRoutes` — 70+ own code lines (cap 100)
+- `src/routes/mcp.ts#handleMcpRoutes` — 70+ own code lines (cap 100)
 - `src/routes/memory-upkeep.ts#handleMemoryUpkeepRoutes` — 70+ own code lines (cap 100)
 - `src/routes/memory.ts#handleMemoryRoutes` — 70+ own code lines (cap 100)
 - `src/routes/sessions.ts#handleSessionRoutes` — 70+ own code lines (cap 100)
@@ -621,7 +622,6 @@ job. Comments are free: never cut them to fit.
 - `src/routes/app-live-data.ts#handleAppLiveDataRoutes` — 60+ own code lines (cap 100)
 - `src/routes/bridges/cron/reports.ts#handleCronReportRoutes` — 60+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/canonical-run.ts#runCanonicalChat` — 60+ own code lines (cap 100)
-- `src/routes/mcp.ts#handleMcpRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/diagnostics.ts#handleDiagnosticsRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/plugins.ts#handlePluginsRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/preferences.ts#handleSidebarPinRoutes` — 60+ own code lines (cap 100)

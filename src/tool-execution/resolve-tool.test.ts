@@ -17,7 +17,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
-import { REPEATED_CALL_NOTE, resolvePhase, withoutRepeatNote } from "./resolve-tool.js";
+import { REPEATED_CALL_NOTE, lastExchangeArgs, resolvePhase, withoutRepeatNote } from "./resolve-tool.js";
+import { lastTurnOf } from "./internal-args.js";
+import { markHarnessRow } from "../harness-rows.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
 import { createContext } from "./context.js";
 import type { SecurityLayer } from "../security/index.js";
@@ -58,6 +60,26 @@ async function dispatch(name: string, args: Record<string, unknown>) {
   expect(outcome.kind).toBe("continue");
   return ctx;
 }
+
+describe("lastExchangeArgs: only the user's newest message is theirs", () => {
+  const user = (content: string, more: object = {}) => ({ role: "user", content, ...more }) as ChatCompletionMessageParam;
+  const agent = (content: string): ChatCompletionMessageParam => ({ role: "assistant", content });
+  const PHOTO = { images: [{ name: "shot.png", url: "/uploads/shot.png" }] };
+
+  it("a photo with no caption says nothing, and the older message does not speak for it", () => {
+    const turn = lastTurnOf(lastExchangeArgs([user("yes, fix it"), agent("Done. Anything else?"), user("", PHOTO), agent("I see a settings page.")]));
+    expect(turn).toEqual({ user: "", assistant: "I see a settings page.", asked: "Done. Anything else?", fromOutside: false });
+    // Control: with a caption, the caption is the message.
+    expect(lastTurnOf(lastExchangeArgs([user("yes, fix it"), user("why is this red?", PHOTO)])).user).toBe("why is this red?");
+  });
+
+  it("a row the harness wrote in the user's role is not the user's message", () => {
+    const nudge = markHarnessRow(user("Yes, go ahead: finish the change you described."), "nudge");
+    const turn = lastTurnOf(lastExchangeArgs([agent("Shall I?"), user("not yet"), agent("Understood."), nudge]));
+    expect(turn).toMatchObject({ user: "not yet", asked: "Shall I?" });
+    expect(lastTurnOf(lastExchangeArgs([nudge])).user).toBe("");
+  });
+});
 
 describe("work-rooted session tool anchoring (dispatch → resolver seam)", () => {
   it("read gets _sessionId stamped and its relative path anchors to the work root", async () => {

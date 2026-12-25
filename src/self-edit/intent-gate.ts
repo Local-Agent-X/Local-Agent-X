@@ -2,9 +2,10 @@
  * Layer 1 — intent gate. Sanity-check the self_edit task against the
  * user's most recent message via a small LLM call on the SAME provider+
  * model the chat is currently using (no provider hardcode → no migration
- * tax when switching models). Returns null on any classifier failure
- * (no creds, timeout, invalid reply after the schema retry) and the
- * caller fails open.
+ * tax when switching models). The check returns null on any classifier
+ * failure (no creds, timeout, invalid reply after the schema retry), and the
+ * gate fails closed on that: without a verdict only an explicit go-ahead
+ * runs. With no message from the user there is no permission at all.
  *
  * The gate prompt is intentionally narrow: "does the task match the
  * intent?" rather than open-ended. Yes/no/unsure with a one-line
@@ -37,13 +38,15 @@ const SYSTEM_PROMPT =
 // go ahead" so a flaky/slow classifier can't strand a real go-ahead — the
 // affirmative usually answers a pending offer in the PRIOR assistant turn, so
 // the classifier (which scores the task against this short reply) may read it
-// as "unsure". Anchored at the start so observations like "i dont see the
-// committed change" never match.
-const AFFIRMATIVE_GO_AHEAD =
-  /^\s*(yes|yep|yeah|yup|ya|sure|ok|okay|k|go|go ahead|do it|please do|go for it|ship it|send it|make it so|proceed|continue|fix it|land it|get it done)\b/i;
+// as "unsure". The go-ahead is the WHOLE message: one or more of these phrases
+// and nothing else. Any other word can turn it around ("do it later", "ok
+// stop", "yeah no"), and "yes?" asks, so those are the classifier's to judge.
+const GO_AHEAD_PHRASE = "(?:yes|yep|yeah|yup|ya|sure|ok|okay|k|go ahead|go for it|go|please do|do it|ship it|send it|make it so|proceed|continue|fix it|land it|get it done)";
+const AFFIRMATIVE_GO_AHEAD = new RegExp(
+  `^(?:please )?${GO_AHEAD_PHRASE}(?:(?: ?[,.!] ?| )(?:please )?${GO_AHEAD_PHRASE})*(?:,? please)?(?:\\.|!+)?$`, "i");
 
 export function isAffirmativeGoAhead(msg: string): boolean {
-  return AFFIRMATIVE_GO_AHEAD.test(msg.trim());
+  return AFFIRMATIVE_GO_AHEAD.test(msg.trim().replace(/\s+/g, " "));
 }
 
 export interface IntentVerdict {
@@ -90,15 +93,18 @@ export async function checkSelfEditIntent(
   });
 }
 
-/** The last exchange the gate judges the task against (internal-args.ts lastTurnOf). */
-export interface SelfEditLastTurn { user: string; assistant: string; fromOutside: boolean }
+/** The last exchange the gate judges the task against (internal-args.ts
+ *  lastTurnOf). `approved`: the owner said yes to this exact call from the
+ *  inbox (userGrantOf), which runs with no conversation around it. */
+export interface SelfEditLastTurn { user: string; assistant: string; fromOutside: boolean; approved?: boolean }
 
 /**
  * Why self_edit refuses this task, by the gate in tool.ts (layer 1), or null
  * when it may run. Fails closed: only a "match", or an explicit go-ahead the
  * classifier does not call off-topic, lets it through. A turn someone else's
  * message opens (another Agent X's, an approved app's) is refused outright:
- * the user asked for nothing, so there is nothing to match.
+ * the user asked for nothing, so there is nothing to match. So is a call with
+ * no message from the user: none was said, or the caller could not say which.
  */
 export async function selfEditIntentRefusal(task: string, turn: SelfEditLastTurn, onProgress: (message: string) => void): Promise<string | null> {
   if (turn.fromOutside) {
@@ -106,7 +112,12 @@ export async function selfEditIntentRefusal(task: string, turn: SelfEditLastTurn
       "self_edit changes the agent's own code and config/, so it runs only on the user's own request. Tell them what you would change; they can ask for it themselves.";
   }
   const lastUserMessage = turn.user;
-  if (!lastUserMessage) return null;
+  if (!lastUserMessage) {
+    if (turn.approved) return null;
+    return "BLOCKED — there is no message from the user asking for this change: their newest message has no words in it, or none came with this call.\n\n" +
+      "self_edit changes the agent's own code and config/, so it runs only on the user's own request. Reply in plain text: tell the user what you'd change and ask if they want it, " +
+      "then wait for their go-ahead before calling self_edit again.";
+  }
   onProgress("Verifying intent against your last message…");
   const affirmative = isAffirmativeGoAhead(lastUserMessage);
   let verdict: IntentVerdict | null = null;

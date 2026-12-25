@@ -17,7 +17,7 @@
  * SECURITY: never log, echo, or otherwise emit the registered values.
  */
 
-import type { SecretEvidence } from "./evidence.js";
+import { hasSecretEffect, type SecretEvidence } from "./evidence.js";
 
 // ── App-owned at-rest secret/key/seed files ──────────────────────────────
 //
@@ -441,11 +441,11 @@ export function hasKnownSecretValues(): boolean {
  * NOT covered (base64, URL-encoding, HTML entities — unreachable by substring
  * matching).
  */
-export function redactKnownSecrets(content: string): string {
+export function redactKnownSecrets(content: string, effect: "hide:known" | "hide:error-text" = "hide:known"): string {
   if (REGISTERED.size === 0) return content;
   // Longest-first so a value that is a substring of another redacts the most
   // specific match first. Each pattern is /g, so String.replace scans from 0.
   let out = content;
-  for (const value of possiblyIn(content)) out = out.replace((SECRET_MATCHERS.get(value) ?? buildMatcher(value)).pattern, "[REDACTED_SECRET]");
+  for (const value of possiblyIn(content)) if (hasSecretEffect(knownEvidence(value), effect)) out = out.replace((SECRET_MATCHERS.get(value) ?? buildMatcher(value)).pattern, "[REDACTED_SECRET]");
   return out;
 }

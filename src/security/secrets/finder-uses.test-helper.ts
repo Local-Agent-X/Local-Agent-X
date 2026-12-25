@@ -121,6 +121,28 @@ function isCompared(node: ts.Node): boolean {
   return ts.isPropertyAccessExpression(parent) && parent.expression === node && MEMBERSHIP.has(parent.name.text);
 }
 
+/** The rows each module of this folder asks for: by name, or `(given)` when its
+ *  caller names the row. */
+export function rowsAskedByOwners(p: Program): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const source of p.program.getSourceFiles()) {
+    const file = relOf(p, source.fileName);
+    if (!isOwner(file) || isTest(file) || file === `${HERE}evidence.ts`) continue;
+    const asked = new Set<string>();
+    const visit = (node: ts.Node): void => {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+        if (node.expression.text === "sendVerdict") asked.add("send");
+        const row = ASKS.has(node.expression.text) ? node.arguments[1] : undefined;
+        if (row) asked.add(ts.isStringLiteralLike(row) ? row.text : "(given)");
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    if (asked.size > 0) out[file.slice(HERE.length)] = [...asked].toSorted();
+  }
+  return out;
+}
+
 /** What every source file outside this folder does with findings; a file that
  *  does nothing with any is left out. `finders`: the declared names to look for. */
 export function usesOf(p: Program, finders: ReadonlySet<string>, ownedBy: (name: string, file: string) => boolean): Map<string, FileUse> {

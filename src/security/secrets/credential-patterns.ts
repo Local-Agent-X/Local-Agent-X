@@ -11,7 +11,7 @@
 // (error-text-mask.ts).
 
 import { looksRandom } from "./entropy-detector.js";
-import type { SecretEvidence } from "./evidence.js";
+import { hasSecretEffect, type SecretEvidence } from "./evidence.js";
 import { maskKnownKeyFormats, maskValue, replacePemBlocks } from "./known-key-formats.js";
 
 /**
@@ -377,10 +377,13 @@ export function isMaskedDisplay(value: string): boolean {
  * `spare`: matches the caller has already judged harmless and wants kept
  * (error-text-mask.ts). Numbers are kept here too: `tokens: 128000000000` is a
  * count, except under a password's name, where a number is a password.
+ * `effect`: the row of evidence.ts the text answers to.
  */
-export function redact(text: string, spare?: (pattern: CredentialPattern, value: string) => boolean): string {
-  let result = replacePemBlocks(maskKnownKeyFormats(text), maskValue);
+export function redact(text: string, spare?: (pattern: CredentialPattern, value: string) => boolean, effect: "hide:display" | "hide:error-text" = "hide:display"): string {
+  let result = hasSecretEffect("exact", effect) ? maskKnownKeyFormats(text) : text;
+  if (hasSecretEffect("format", effect)) result = replacePemBlocks(result, maskValue);
   for (const pattern of CREDENTIAL_PATTERNS) {
+    if (!hasSecretEffect(patternEvidence(pattern), effect)) continue;
     if (pattern.name === PEM_BLOCK) continue; // replaced above: as a pattern it is quadratic
     const p = new RegExp(pattern.regex.source, pattern.regex.flags);
     result = result.replace(p, function mask(match: string, captured: unknown): string {

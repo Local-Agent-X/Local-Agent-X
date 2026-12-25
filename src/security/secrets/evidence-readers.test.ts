@@ -9,7 +9,7 @@
 // What it cannot see: a listed file that puts a finder's answer in a variable
 // and then decides by that, and a pattern built from a template.
 import { beforeAll, describe, expect, it } from "vitest";
-import { exportsOfOwners, programOf, usesOf, type FileUse } from "./finder-uses.test-helper.js";
+import { exportsOfOwners, programOf, rowsAskedByOwners, usesOf, type FileUse } from "./finder-uses.test-helper.js";
 
 /** This folder's exports that find a secret or say whether something is one. */
 const FINDERS = [
@@ -122,7 +122,7 @@ const OTHERWISE: Record<string, Listed & { why: string }> = {
   "src/ari-kernel/benchmarks.ts": { uses: ["scanForSecrets"], reads: ["ScanResult.clean"], why: "measures the scanner: whether it found anything is the result reported" },
   "src/data-lineage/index.ts": { uses: ["detectSecretsInOutput", "isSensitiveAttachmentPath", "maskHeldValues", "maskSecretValues", "withholdSecretValues"], why: "a barrel" },
   "src/hooks/hook-engine.ts": { uses: ["CREDENTIAL_ENV_PREFIXES"], why: "leaves credential-named variables out of a hook's environment: a rule about names" },
-  "src/logger.ts": { uses: ["maskErrorText", "namesCredential"], why: "masks a log line; may load nothing more (error-text-mask.test.ts)" },
+  "src/logger.ts": { uses: ["maskErrorText", "namesCredential"], why: "masks a log line" },
   "src/ops/redactor.ts": { uses: ["redactSecrets"], ownPatterns: 2, why: "masks what goes to disk: the scanner's finds, and by field names and auth-header patterns of its own whatever stands there. Masking a log costs nothing, so it asks nobody" },
   "src/routes/security.ts": { uses: ["scanForSecrets"], why: "returns the scan of a text the owner typed to the owner" },
   "src/sanitize.ts": { uses: ["isSecretShaped", "redactKnownSecrets"], why: "re-exports them, and masks what wraps outside content" },
@@ -131,6 +131,16 @@ const OTHERWISE: Record<string, Listed & { why: string }> = {
   "src/tool-execution/capture-rollback.ts": { uses: ["isCredentialShapedFile"], why: "seals the copy when paths.ts says so (seal:undo-copy)" },
   "src/tool-execution/egress-gates.ts": { uses: ["userGaveFinding"], why: "hands the guard what the user typed" },
   "src/tools/http-request.ts": { uses: ["userGaveFinding", "withholdSecretValues"], why: "hands the guard what the user typed; masks the response" },
+};
+
+/** This folder's own modules that ask, the maskers for display, memory and logs
+ *  among them. `(given)`: the caller names the row. */
+const OWN_ASKS: Record<string, readonly string[]> = {
+  "credential-patterns.ts": ["(given)"], // redact: hide:display, or hide:error-text
+  "error-text-mask.ts": ["hide:error-text"],
+  "known-secrets.ts": ["(given)"], // redactKnownSecrets: hide:known, or hide:error-text
+  "secret-scanner.ts": ["(given)", "hide:record", "send"],
+  "user-given.ts": ["outlive:user-typed", "user-typed"],
 };
 
 const LISTED: Record<string, Listed> = {
@@ -183,6 +193,7 @@ describe("every reader of a finding is listed, with what it asks", () => {
   let exported: Map<string, string>;
   let uses: Map<string, FileUse>;
   let edited: Map<string, FileUse>;
+  let ownRows: Record<string, string[]>;
   const names = new Set([...FINDERS, ...Object.keys(FINDERS_ELSEWHERE)]);
   const owned = (name: string, file: string) => (FINDERS_ELSEWHERE[name] ?? exported.get(name)) === file;
 
@@ -191,11 +202,16 @@ describe("every reader of a finding is listed, with what it asks", () => {
     const program = programOf(Object.fromEntries(Object.entries(PLANTED).map(([what, text]) => [plantedAt(what), text])));
     exported = exportsOfOwners(program);
     uses = usesOf(program, names, owned);
+    ownRows = rowsAskedByOwners(program);
     edited = usesOf(programOf(Object.fromEntries(Object.values(IN_LISTED).map(({ file, add }) => [file, `${readFileSync(file, "utf-8")}\n${add}\n`]))), names, owned);
   }, 180_000);
 
   it("knows each export of this folder for a finder or not one", () => {
     expect([...exported.keys()].toSorted()).toEqual([...FINDERS, ...NOT_FINDERS].toSorted());
+  });
+
+  it("in this folder's own modules", () => {
+    expect(ownRows).toEqual(OWN_ASKS);
   });
 
   it("in every source file", () => {

@@ -9,12 +9,8 @@
 // The same evidence does not have the same effect in every lane, and the rows
 // say so: each lane is a row of its own, as it behaves, not as it should.
 //
-// Not here: chat display, memory, metadata, wrapped web content, provider errors
-// and log lines (redact, redactKnownSecrets, maskErrorText). They mask whatever
-// they find and do nothing else with it, and they are what the logger loads,
-// which may load nothing more (error-text-mask.test.ts).
-//
-// A leaf: it imports nothing, so anything may import it.
+// A leaf: it imports nothing, so anything may import it, the logger's masker
+// included (error-text-mask.test.ts).
 
 /** What a finding rests on. */
 export type SecretEvidence =
@@ -95,6 +91,14 @@ const EFFECTS = {
   "hide:page-storage": [...KNOWN, "format", "connection", "label", "disguised-format", "disguised-guess", "uninspected"],
   /** Event logs, transcripts, a self-edit's report (redactSecrets). */
   "hide:record": ANY,
+  /** Chat display, memory, metadata: the shapes in them (redact). */
+  "hide:display": ["exact", "format", "marker", "connection", "label"],
+  /** Memory, transcripts, metadata, wrapped web content: the registry's values
+   *  in them (redactKnownSecrets). */
+  "hide:known": KNOWN,
+  /** Provider errors and log lines (maskErrorText): both, and what only stands
+   *  in a credential's place. */
+  "hide:error-text": [...KNOWN, "exact", "format", "marker", "connection", "label"],
   // ── Whole content withheld ──
   /** A work root's own env file, else shown as written. */
   "withhold:work-root-env": NOT_RANDOM,

@@ -152,14 +152,26 @@ export interface ShellSegment { text: string; after: SegmentJoin | null }
  * substitution of a subshell, and so is -1 here.
  */
 export function arithmeticSpanEnd(command: string, i: number): number {
-  const open = command.startsWith("$((", i) ? 3 : command.startsWith("((", i) ? 2 : 0;
-  if (open === 0) return -1;
-  let depth = 2;
-  for (let j = i + open; j < command.length; j++) {
-    if (command[j] === "(") depth++;
-    else if (command[j] === ")" && --depth === 0) return command[j - 1] === ")" ? j + 1 : -1;
+  const first = command.startsWith("$((", i) ? i + 1 : command.startsWith("((", i) ? i : -1;
+  if (first === -1) return -1;
+  const close = closingParens(command).get(first);
+  return close !== undefined && command[close - 1] === ")" ? close + 1 : -1;
+}
+
+/** Where each `(` of a command closes, counted without regard to quotes. The
+ *  last command's are kept: every `(` of one asks, and a scan each made a run
+ *  of them quadratic. */
+let paired: { command: string; closes: Map<number, number> } = { command: "", closes: new Map() };
+function closingParens(command: string): Map<number, number> {
+  if (paired.command === command) return paired.closes;
+  const closes = new Map<number, number>();
+  const open: number[] = [];
+  for (let j = 0; j < command.length; j++) {
+    if (command[j] === "(") open.push(j);
+    else if (command[j] === ")" && open.length > 0) closes.set(open.pop()!, j);
   }
-  return -1;
+  paired = { command, closes };
+  return closes;
 }
 
 /** splitShellSegments, keeping which separator started each segment — a rule
@@ -174,11 +186,15 @@ export function shellSegments(command: string, opts: LexOptions = {}): ShellSegm
   let cur = "";
   let after: SegmentJoin | null = null;
   let quote: string | null = null;
-  const cut = (join: SegmentJoin) => { segments.push({ text: cur, after }); cur = ""; after = join; };
+  // Whether this segment holds anything yet. Asked of `cur`, it would copy the
+  // whole segment at every `(`.
+  let blank = true;
+  const cut = (join: SegmentJoin) => { segments.push({ text: cur, after }); cur = ""; after = join; blank = true; };
   for (let i = 0; i < command.length; i++) {
     const c = command[i];
     if (escapeAt(command, i, quote, opts)) {
       cur += command.slice(i, i + 2);
+      blank = false;
       i++;
       continue;
     }
@@ -195,12 +211,14 @@ export function shellSegments(command: string, opts: LexOptions = {}): ShellSegm
     if (c === '"' || c === "'") {
       quote = c;
       cur += c;
+      blank = false;
       continue;
     }
     // `$(( … ))` anywhere, `(( … ))` where a command starts: one word.
-    const arithmetic = c === "$" || (c === "(" && command[i + 1] === "(" && cur.trim() === "") ? arithmeticSpanEnd(command, i) : -1;
+    const arithmetic = c === "$" || (c === "(" && command[i + 1] === "(" && blank) ? arithmeticSpanEnd(command, i) : -1;
     if (arithmetic > 0) {
       cur += command.slice(i, arithmetic);
+      blank = false;
       i = arithmetic - 1;
       continue;
     }
@@ -215,6 +233,7 @@ export function shellSegments(command: string, opts: LexOptions = {}): ShellSegm
     const prev = command[i - 1];
     if (c === "&" && (prev === ">" || prev === "<" || next === ">")) {
       cur += c;
+      blank = false;
       continue;
     }
     if (c === "|" || c === ";" || c === "&" || c === "\n") {
@@ -222,6 +241,7 @@ export function shellSegments(command: string, opts: LexOptions = {}): ShellSegm
       continue;
     }
     cur += c;
+    if (blank && !/\s/.test(c)) blank = false;
   }
   segments.push({ text: cur, after });
   return segments;

@@ -198,8 +198,13 @@ export function placeCd(dir: string | undefined, cwd: string | undefined, bareNa
   if (!isAbsolute(dir) && (cwd === undefined || (!bareNamesRelative && !/^\.\.?(?:[\\/]|$)/.test(dir)))) return null;
   if (/^[a-z]:/i.test(dir) && (cwd === undefined || dir[0].toLowerCase() !== resolve(cwd)[0].toLowerCase())) return null;
   if (process.platform === "win32" && /^[\\/]/.test(dir)) return null;
-  return resolve(cwd ?? "", dir);
+  const placed = resolve(cwd ?? "", dir);
+  return placed.length > MAX_FOLDER_LENGTH ? null : placed;
 }
+
+/** No system opens a folder whose path is longer. A line of `cd a && cd a …`
+ *  would otherwise resolve one that grows with every step. */
+const MAX_FOLDER_LENGTH = 8192;
 
 /** The folder a `cd` names. bash's -P/-L/-e and PowerShell's -Path name none;
  *  `cd -` does, one placeCd refuses. */
@@ -256,10 +261,12 @@ export function positionsWithCwd(command: string, base?: string, cdSucceeds?: Cd
     else cwds.length = written.length = p.depth + 1;
     const cwd = cwds[p.depth];
     if (CD_BINS.has(p.bin) || CD_UNPLACEABLE.has(p.bin)) {
-      const next = positions.slice(i + 1).find((q) => q.depth <= p.depth);
+      let n = i + 1;
+      while (n < positions.length && positions[n].depth > p.depth) n++;
+      const next = positions[n];
       cwds[p.depth] = afterCd(p, next, cwd, cdSucceeds, bareNamesRelative);
       const dir = cdOperand(p);
-      if (dir) written[p.depth] = written[p.depth] === undefined || /^(?:[\\/~$%]|[a-z]:)/i.test(dir) ? dir : `${written[p.depth]}/${dir}`;
+      if (dir && (written[p.depth]?.length ?? 0) < MAX_FOLDER_LENGTH) written[p.depth] = written[p.depth] === undefined || /^(?:[\\/~$%]|[a-z]:)/i.test(dir) ? dir : `${written[p.depth]}/${dir}`;
       return;
     }
     out.push({ position: p, cwd, ...(written[p.depth] === undefined ? {} : { asWritten: written[p.depth] }) });

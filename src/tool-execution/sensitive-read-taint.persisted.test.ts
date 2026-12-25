@@ -80,7 +80,7 @@ describe("a delivered sensitive read persists the taint it committed", () => {
     const sid = session();
     const args = { command: `cat ${keyFile(".env")} | sed 's/=.*/=<set>/'; ls apps/mobile/.env` };
     const floor = setPreExecuteTaintFloor("bash", args, sid);
-    expect(floor.pairs.length).toBe(1);
+    expect(floor.pairs).toEqual([]); // a dotenv file's values never arrive, so it never taints
     const out = applyResultTaintPolicy("bash", args, sid, { content: "KEY=<set>\nls: cannot access 'apps/mobile/.env': No such file", isError: true, status: "error", metadata: { exit_code: 2 } }, floor)!;
     expect(out.metadata?.taint_sources).toBeUndefined();
     expect(getTaintSummary(sid).count).toBe(0);
@@ -95,21 +95,20 @@ describe("a delivered sensitive read persists the taint it committed", () => {
   });
 });
 
-// Peter, 2026-11-01: a .env looked at through the shell is treated like the
-// read tool's keys-only view. The harness masks every value itself; the
-// output is delivered only when, masked, it carries none of the file's bytes.
+// A .env looked at through the shell: the harness masks its credentials where
+// they stand and delivers the rest (dotenv-view.ts). Until 2026-12-25 output
+// that still carried any value of the file was withheld whole, `development`
+// included; the owner's ruling is that a dotenv match never withholds.
 describe("a shell read of a dotenv file", () => {
   const env = () => keyFile(".env", "OPENAI_API_KEY=sk-live-0123456789abcdef\nDB_PASSWORD=correct-horse-battery\n# a comment\n");
 
-  it("delivers the key names with every value masked, and taints nothing", () => {
+  it("leaves alone what the command masked itself, and taints nothing", () => {
     const sid = session();
     const args = { command: `cat ${env()} | sed 's/=.*/=<set>/'` };
     const floor = setPreExecuteTaintFloor("bash", args, sid);
-    expect(floor.pairs.length).toBe(1);
     const out = applyResultTaintPolicy("bash", args, sid, { content: "OPENAI_API_KEY=<set>\nDB_PASSWORD=<set>\n# a comment" }, floor)!;
     expect(out.status).not.toBe("blocked");
-    expect(out.content).toContain("OPENAI_API_KEY=");
-    expect(out.metadata?.keys_only).toBe(true);
+    expect(out.content).toBe("OPENAI_API_KEY=<set>\nDB_PASSWORD=<set>\n# a comment");
     expect(getTaintSummary(sid).count).toBe(0);
   });
 
@@ -123,13 +122,15 @@ describe("a shell read of a dotenv file", () => {
     expect(getTaintSummary(sid).count).toBe(0);
   });
 
-  it("withholds output that prints a value bare", () => {
+  it("masks a value printed bare", () => {
     const sid = session();
     const args = { command: `cut -d= -f2 ${env()}` };
     const floor = setPreExecuteTaintFloor("bash", args, sid);
     const out = applyResultTaintPolicy("bash", args, sid, { content: "sk-live-0123456789abcdef\ncorrect-horse-battery" }, floor)!;
-    expect(out.status).toBe("blocked");
-    expect(String(out.content)).not.toContain("sk-live");
+    expect(out.status).not.toBe("blocked");
+    expect(String(out.content)).toMatch(/^<set>\n<set>\n/);
+    expect(JSON.stringify(out)).not.toMatch(/sk-live|correct-horse/);
+    expect(getTaintSummary(sid).count).toBe(0);
   });
 
   it("withholds a command that also reads a non-dotenv secrets file", () => {

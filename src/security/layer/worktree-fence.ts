@@ -36,7 +36,7 @@ import type { CommandPosition } from "./shell-command-positions.js";
 import { positionOnlyReads } from "./shell-read-only.js";
 import { declaredPaths, pathSpecsForCall, shellCommandOf } from "../../tool-registry.js";
 import { cwdOf } from "../../tool-execution/internal-args.js";
-import { proofText } from "../../tool-execution/shell-proof-text.js";
+import { proofText } from "./shell-proof-text.js";
 
 export interface WorktreeFence {
   /** The agent's worktree: everything under it is the agent's to change. */

@@ -102,7 +102,7 @@ const CODE_NAME_RES: readonly RegExp[] = [
 // a possible password (Shop Helper, 2026-11-27). A real key has digits or
 // mixed case, so it is still read as one.
 const PLACEHOLDER_VALUE = /^[a-z]+(?:[-_][a-z]+)+$/;
-const PLACEHOLDER_WORD = /(?:^|[-_])(?:demo|test|testing|example|dummy|fake|placeholder|sample|changeme|your|replace|xxx+)(?:[-_]|$)/;
+const PLACEHOLDER_WORD = /(?:^|[-_])(?:demo|test|testing|example|dummy|fake|placeholder|sample|changeme|your|replace|xxx+|change[-_]me)(?:[-_]|$)/;
 
 /** Whether a Key-Value value is a stand-in, such as `demo-api-key`. */
 export function isPlaceholderValue(value: string): boolean {
@@ -164,6 +164,25 @@ const CREDENTIAL_NAME_RE = new RegExp(`(?:${CREDENTIAL_KEY_NAMES})$`, "i");
 export function namesCredential(name: string): boolean {
   const words = name.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
   return CREDENTIAL_NAME_RE.test(words);
+}
+
+// What an environment variable is called when it holds a credential and the
+// name does not END in a credential's: a trailing qualifier (`SECRET_KEY_BASE`,
+// `API_KEY_2`, `GITHUB_TOKEN_OLD`), or a short form only variables use.
+const ENV_CREDENTIAL_SUFFIX = /_(?:KEY|TOKEN|SECRET|PASS|PASSWORD|PWD|DSN|AUTH|SALT|CREDS|MNEMONIC)$/i;
+const ENV_CREDENTIAL_WORD = /(?:^|_)(?:SECRETS?|PASSWORD|PASSWD|PASSPHRASE|TOKEN|API_?KEY|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?)(?:_|\d|$)/i;
+/** What such a variable names when it is ABOUT a credential. */
+const ENV_CREDENTIAL_FACT = /_(?:URL|URI|NAME|PATH|FILE|DIR|HOST|PORT|TTL|EXPIRY|EXPIRATION|EXPIRES(?:_IN|_AT)?|LIMIT|LENGTH|COUNT|TYPE|ALGORITHM|ENABLED|ISSUER|AUDIENCE|HEADER)$/i;
+
+/**
+ * Whether an environment variable's name says its value is a credential.
+ * Narrower than CREDENTIAL_ENV_PREFIXES, which drops every variable of a known
+ * vendor from a hook's environment (`AWS_REGION`, `GITHUB_OWNER`): there a
+ * wrong yes costs nothing, here it hides an ordinary setting.
+ */
+export function namesEnvCredential(name: string): boolean {
+  if (namesCredential(name) || ENV_CREDENTIAL_SUFFIX.test(name)) return true;
+  return ENV_CREDENTIAL_WORD.test(name) && !ENV_CREDENTIAL_FACT.test(name);
 }
 
 const PEM_BLOCK = "Private Key (PEM)";
@@ -246,7 +265,10 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   { type: "crypto", name: "JWT", regex: /\b(eyJ[A-Za-z0-9_-]{18,}\.eyJ[A-Za-z0-9_-]{18,}\.[A-Za-z0-9_-]{18,})/g },
 
   // ── Database ──
-  { type: "database", name: "Database Connection String", regex: /(?:mongodb|postgres|mysql|redis):\/\/[^\s"']{10,}/gi },
+  // One with a password in it (`redis://:pw@host` names no user). Without one
+  // it is an address: `postgres://localhost:5432/app` was masked and registered,
+  // so a server's "connected" line lost it and every later call was refused.
+  { type: "database", name: "Database Connection String", regex: /(?:mongodb|postgres(?:ql)?|mysql|rediss?)(?:\+[a-z]+)?:\/\/[^\s"'/@:]*:[^\s"'@]+@[^\s"']+/gi },
 
   // ── Generic shapes ──
   // The 20-character floor is deliberate: every real bearer token is longer,

@@ -43,6 +43,7 @@ import {
   isMaskedDisplay,
   namesCredential,
   knownKeyFormatSpans,
+  isPublicFormat,
 } from "../security/secrets/index.js";
 import { SECRET_SCAN_CAP } from "./paths.js";
 import { createLogger } from "../logger.js";
@@ -126,6 +127,9 @@ export interface MaskOptions {
    *  a credential-SHAPED string is the content being worked on — a test
    *  fixture's example key — and masking it would break the edit after. */
   knownOnly?: boolean;
+  /** Values a template file (`.env.example`) publishes: a label beside one
+   *  (`JWT_SECRET=…`) is no reason to mask it. */
+  published?: ReadonlySet<string>;
   /** The text came from a secrets-serving endpoint (isSecretEndpointUrl):
    *  every JSON `"value"` that could be a secret is one, shape or not. */
   endpoint?: boolean;
@@ -173,6 +177,7 @@ function scannerSpans(head: string, opts: MaskOptions): Span[] {
     if (m.marker || m.type === "high-entropy-token") continue;
     if (m.valueStart !== undefined && m.valueEnd !== undefined) {
       const value = head.slice(m.valueStart, m.valueEnd);
+      if (m.type === "generic" && opts.published?.has(value)) continue;
       spans.push({ start: m.valueStart, end: m.valueEnd, replacement: maskForDisplay(value), value, kind: m.pattern });
       continue;
     }
@@ -186,10 +191,12 @@ function scannerSpans(head: string, opts: MaskOptions): Span[] {
   return spans;
 }
 
-/** Keys in an exact vendor format: masked in every scope, never registered. */
-function keyFormatSpans(head: string): Span[] {
-  return knownKeyFormatSpans(head).map(({ start, end, name }) =>
-    ({ start, end, replacement: maskForDisplay(head.slice(start, end)), value: null, kind: name }));
+/** Keys in an exact vendor format: masked in every scope, never registered. A
+ *  format its vendor publishes stays in a file being read (public-values.ts). */
+function keyFormatSpans(head: string, opts: MaskOptions): Span[] {
+  return knownKeyFormatSpans(head)
+    .filter(({ start, end }) => !(opts.knownOnly && isPublicFormat(head.slice(start, end))))
+    .map(({ start, end, name }) => ({ start, end, replacement: maskForDisplay(head.slice(start, end)), value: null, kind: name }));
 }
 
 /**
@@ -202,7 +209,7 @@ export function maskSecretValues(text: string, opts: MaskOptions = {}): MaskedSe
   const head = text.length > SECRET_SCAN_CAP ? text.slice(0, SECRET_SCAN_CAP) : text;
   const tail = text.length > SECRET_SCAN_CAP ? text.slice(SECRET_SCAN_CAP) : "";
 
-  const spans = [...(opts.knownOnly ? [] : jsonFieldSpans(head, !!opts.endpoint)), ...scannerSpans(head, opts), ...keyFormatSpans(head)];
+  const spans = [...(opts.knownOnly ? [] : jsonFieldSpans(head, !!opts.endpoint)), ...scannerSpans(head, opts), ...keyFormatSpans(head, opts)];
   const { text: out, kept } = replaceSpans(head, spans);
   const kinds = new Set<string>();
   const values = new Set<string>();

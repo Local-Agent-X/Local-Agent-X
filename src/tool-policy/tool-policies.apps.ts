@@ -299,7 +299,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // data dir's brands/ folder; the file a call copies in or reads is the
   // `path` arg, gated like any read. Every action is listed so the gate's
   // fail-closed action check passes the ones that open no path.
-  brand: { writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [],
+  brand: { writesFiles: { forActions: ["save", "add_asset", "import"] }, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [],
     destructiveActions: {
       remove: "moves a saved brand to the trash and removes it from the user's synced machines",
       remove_file: "moves one of a brand's files to the trash",
@@ -310,7 +310,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // Writes only inside the data dir's skins/ folder; the picture a call
   // copies in is the `path` arg, gated like any read. The effect code it
   // saves runs only in a sandboxed frame (public/js/skin-effect-frame.js).
-  skin: { writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [],
+  skin: { writesFiles: { forActions: ["save", "set_background", "set_effect_code", "set_style", "add_file", "import", "set_overlay"] }, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [],
     changesApp: { what: "its look", forActions: ["save", "set_background", "clear_background", "set_effect_code", "set_style", "add_file", "remove_file", "import", "apply", "remove", "set_overlay", "clear_overlay"] },
     destructiveActions: {
       remove: "moves a saved theme to the trash and removes it from the user's synced machines",

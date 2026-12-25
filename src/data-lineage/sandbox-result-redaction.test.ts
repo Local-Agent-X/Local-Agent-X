@@ -379,13 +379,13 @@ describe("run-sandboxed redacts sensitive results before delivery (no taint on s
         const out = String(ctx.result!.content);
         for (const gone of ["MIIE", "hunter2x", "older-one"]) expect(out, `${ctx.tc.name} ${gone}`).not.toContain(gone);
         expect(out).toContain("PASSWORD=<set>");
-        expect(ctx.result!.metadata).toMatchObject({ keys_only: true });
+        expect(ctx.result!.metadata).toMatchObject(ctx.tc.name === "read" ? { keys_only: true } : { env_values_masked: 2 });
         expect(checkEgressTaint(sessionId).blocked).toBe(false);
       }
-      // A value printed bare is still withheld whole.
+      // A value printed bare is masked where it stands.
       const cut = makeCtx({ name: "bash", args: { command: "cut -d= -f2 .env", _cwd: dir }, tool: stub("bash", "hunter2x"), sessionId });
       await runSandboxedPhase(cut);
-      expect(cut.result!.metadata).toMatchObject({ redacted: true });
+      expect(String(cut.result!.content)).toMatch(/^<set>\n/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

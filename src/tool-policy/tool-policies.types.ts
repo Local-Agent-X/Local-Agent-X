@@ -420,8 +420,10 @@ interface ToolPolicyRowFacts {
    *  argument to say so (a page, a scaffold, a config entry): judged for held
    *  secrets as a file write is (tool-execution/held-secret-write-gate.ts). A
    *  tool with a `write` or `edit` path is already. Absent: it writes no such
-   *  file, or held-secret-write-gate.test.ts says why it need not be judged. */
-  writesFiles?: true;
+   *  file, or held-secret-write-gate.test.ts says why it need not be judged.
+   *  A family names the actions that write (`forActions`), so its searches and
+   *  listings are not judged. */
+  writesFiles?: true | { forActions: readonly string[] };
   /** Arguments of a tool that writes files quoting text already there, which
    *  the call takes out (`old_string`; `edits.old_string` inside an argument):
    *  not judged for held secrets, so a leaked one can be removed. Absent: every

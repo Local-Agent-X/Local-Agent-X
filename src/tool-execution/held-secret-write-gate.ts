@@ -28,19 +28,36 @@ import { blocked } from "../tools/result-helpers.js";
 import { USER_HINTS } from "../types.js";
 import { CONTINUE, terminate, type PhaseOutcome, type ToolCallContext } from "./context.js";
 import { withoutInternalArgs } from "./internal-args.js";
+import { maskOverValue } from "./mask-over-value.js";
 
-/** Every string in `value`, but under the `skip` keys: an argument's name, or
- *  `edits.old_string` for one inside an argument, array positions left out. */
-function textsIn(value: unknown, skip: readonly string[], at = ""): string[] {
-  if (typeof value === "string") return skip.includes(at) ? [] : [value];
-  if (Array.isArray(value)) return value.flatMap((v) => textsIn(v, skip, at));
-  if (!value || typeof value !== "object") return [];
-  return Object.entries(value).flatMap(([key, v]) => [key, ...textsIn(v, skip, at ? `${at}.${key}` : key)]);
+/** Every string in a call's arguments, but under the `skip` keys: an argument's
+ *  name, or `edits.old_string` for one inside an argument, array positions left
+ *  out. A list of what is left to look at, not recursion: the model decides how
+ *  deep the arguments go. */
+function textsIn(args: Record<string, unknown>, skip: readonly string[]): string[] {
+  const texts: string[] = [];
+  const left: Array<{ value: unknown; at: string }> = [{ value: args, at: "" }];
+  for (let next = left.pop(); next; next = left.pop()) {
+    const { value, at } = next;
+    if (typeof value === "string") {
+      if (!skip.includes(at)) texts.push(value);
+    } else if (Array.isArray(value)) {
+      for (const v of value) left.push({ value: v, at });
+    } else if (value && typeof value === "object") {
+      for (const [key, v] of Object.entries(value)) {
+        texts.push(key);
+        // Two names deep is as far as a `skip` reaches; past it none matches.
+        left.push({ value: v, at: at === "" ? key : /[.*]/.test(at) ? "*" : `${at}.${key}` });
+      }
+    }
+  }
+  return texts;
 }
 
 /** Does this call put text of its own in a file? A delete does not. */
 export function writesText(toolName: string, args: Record<string, unknown>): boolean {
-  if (policyRowOf(toolName)?.writesFiles) return true;
+  const places = policyRowOf(toolName)?.writesFiles;
+  if (places === true || (places && places.forActions.includes(String(args.action ?? "")))) return true;
   return hasCapability(toolName, "workspace-write", args) && callPaths(toolName, args).writes.length > 0;
 }
 
@@ -53,8 +70,28 @@ export function writesHeldSecret(toolName: string, args: Record<string, unknown>
   return heldSecretValuesIn(texts.join("\n")).length > 0;
 }
 
+/** A write that would save a mask over the value it hides (mask-over-value.ts),
+ *  or an edit that quotes one the file does not hold. */
+function maskedValueRefusal(ctx: ToolCallContext): PhaseOutcome {
+  if (!writesText(ctx.tc.name, ctx.args)) return CONTINUE;
+  const over = maskOverValue(ctx.tc.name, ctx.args, ctx.sessionId, textsIn(withoutInternalArgs(ctx.args), []));
+  if (!over) return CONTINUE;
+  return terminate(ctx, {
+    rendered: "model",
+    allowed: false,
+    result: blocked(
+      `BLOCKED: "${over.mask}" is not in ${over.path}. It is a mask: the real value there was hidden from you, and saving this would put the mask in its place and lose it.`,
+      {
+        layer: "security",
+        recovery: "Leave that line as it is: change the rest with edit, using an old_string and a new_string that do not include the masked value.",
+        userHint: USER_HINTS.policy,
+      },
+    ),
+  });
+}
+
 export function heldSecretWriteGate(ctx: ToolCallContext): PhaseOutcome {
-  if (!writesHeldSecret(ctx.tc.name, ctx.args)) return CONTINUE;
+  if (!writesHeldSecret(ctx.tc.name, ctx.args)) return maskedValueRefusal(ctx);
   return terminate(ctx, {
     rendered: "model",
     allowed: false,

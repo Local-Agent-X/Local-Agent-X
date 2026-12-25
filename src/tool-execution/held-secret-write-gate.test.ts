@@ -10,7 +10,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { ToolDefinition } from "../types.js";
 import { appSecretSource, registerRedactedSecretValue, unregisterRedactedSecretValue, vaultSecretSource } from "../security/secrets/index.js";
 import { TOOL_POLICIES } from "../tool-policy/tool-policies.data.js";
-import { TOOL_PATH_ARGS } from "../tool-registry.js";
+import { hasCapability, TOOL_PATH_ARGS } from "../tool-registry.js";
 import { collectRuntimeTools } from "../tools/runtime-tool-names.js";
 import { editTool } from "../tools/edit-tools.js";
 import { writeTool } from "../tools/read-write-tools.js";
@@ -77,6 +77,13 @@ describe("what is refused in a file", () => {
     }
   });
 
+  it("reads arguments nested as deep as a model can send them", () => {
+    registerRedactedSecretValue(STORED, VAULT);
+    let deep: unknown = STORED;
+    for (let i = 0; i < 20_000; i++) deep = i % 2 ? [deep] : { a: deep };
+    expect(refused("write", { path: "/app/a.js", content: deep })).toBe(true);
+  });
+
   it("a call of the same tool that writes nothing is not judged", () => {
     registerRedactedSecretValue(STORED, VAULT);
     expect(refused("spreadsheet", { action: "read", file_path: "/a.xlsx", range: STORED })).toBe(false);
@@ -85,8 +92,9 @@ describe("what is refused in a file", () => {
 });
 
 describe("every tool that writes a file is judged", () => {
-  // A tool whose row says it changes things in the workspace, and that writes
-  // no path and is not `writesFiles`, says here why its text needs no look.
+  // Every tool that is not read-only and that no fact below accounts for says
+  // here why its text needs no look, whatever its risk tier: file writers rated
+  // `safe` and `destructive` were never asked while only `workspace-write` was.
   const NOT_JUDGED: Record<string, string> = Object.fromEntries(Object.entries({
     "its text goes to the owner, an app or a service, never to a file: the outbound guard judges what leaves": [
       "show_card", "email_mark", "email_draft", "email_setup", "calendar_create_event", "clipboard_write", "generate_image", "edit_image", "generate_video",
@@ -107,6 +115,23 @@ describe("every tool that writes a file is judged", () => {
       "sidebar_unpin", "sidebar_clear", "setting", "restart", "session_start",
     ],
     "a row in a database": ["sql_query", "ari_database", "ari_sqlite"],
+    "it asks, lists, reads or searches; it changes no file": [
+      "tool_search", "clipboard_read", "build_plan_status", "list_monitors", "ocr", "transcribe_media", "read_video_frames", "process_status", "process_list", "calendar_list_events",
+      "calendar_check_availability", "sql_schema", "sql_explain", "task_list", "task_get", "autopilot_status", "op_wait", "op_status", "doctor", "usage_report",
+      "memory_search", "search_past_sessions", "memory_get", "memory_recall", "memory_stats", "memory_discover", "memory_changes", "list_secrets",
+      "get_secret_meta", "mission_schedule_list", "mission_schedule_reports", "agent_list", "project_list", "project_brief_read", "agent_status", "agent_output",
+      "app_read", "app_query", "app_list", "app_design_brief", "issue_list", "issue_search", "agent_team_list", "agent_whoami", "ari_retrieval", "camera_watch",
+      "voice_visual",
+    ],
+    "it hands over a file that exists, or stops, removes or installs something named": [
+      "send_video", "send_image", "send_file", "code_handoff", "process_kill", "autopilot_stop", "op_kill", "apply_update", "email_delete", "email_move", "forget",
+      "memory_forget", "memory_forget_imports", "marketplace_install", "mission_schedule_delete", "agent_cancel", "app_delete", "delete_file", "scratch_checkout",
+    ],
+    "words to the owner, an agent or the run that asked, kept in the app's own record": [
+      "enter_plan_mode", "exit_plan_mode", "chunk_report", "skeptic_verdict", "breaker_findings", "build_decide", "notify_user", "agent_note", "ask_agent", "room_ask",
+      "leave_note", "work_note",
+    ],
+    "it calls the owner's own helper program": ["helper_run"],
   }).flatMap(([why, names]) => names.map((name) => [name, why])));
 
   let tools: Map<string, ToolDefinition>;
@@ -129,14 +154,31 @@ describe("every tool that writes a file is judged", () => {
     }
   });
 
-  it("each tool that changes the workspace is judged, or says why not", () => {
-    const missing = [...tools.keys()].filter((name) => {
+  it("every tool that can change something is judged, or says why not", () => {
+    // What leaves is the outbound guard's, a command line the shell gate's.
+    const judgedElsewhere = (name: string) => hasCapability(name, "egress") || hasCapability(name, "shell") || ["network-read", "external-comms", "secrets"].includes(TOOL_POLICIES[name].risk!);
+    const unaccounted = [...tools].filter(([name, tool]) => {
       const row = TOOL_POLICIES[name];
-      return row?.risk === "workspace-write" && !row.writesFiles && !(TOOL_PATH_ARGS[name] ?? []).some((s) => s.action !== "read") && !NOT_JUDGED[name];
-    });
-    expect(missing, "give the row `writesFiles: true`, or say in NOT_JUDGED why its text needs no look").toEqual([]);
+      return row && !tool.readOnly && !row.writesFiles && !writing().includes(name) && !judgedElsewhere(name) && !NOT_JUDGED[name];
+    }).map(([name]) => name);
+    expect(unaccounted, "give the row `writesFiles`, or say in NOT_JUDGED why its text needs no look").toEqual([]);
     expect(Object.keys(NOT_JUDGED).filter((name) => !tools.has(name) || TOOL_POLICIES[name]?.writesFiles), "stale").toEqual([]);
-    for (const [name, row] of Object.entries(TOOL_POLICIES)) if (row.writesFiles) expect(refused(name, { any: [STORED] }), name).toBe(true);
+    for (const name of ["agent_new", "agent_change", "self_edit", "room_add_helper"]) expect(TOOL_POLICIES[name].writesFiles, name).toBe(true);
+  });
+
+  it("a family is judged on the actions that write, each of which it has, and on no other", () => {
+    for (const [name, row] of Object.entries(TOOL_POLICIES)) {
+      if (!row.writesFiles) continue;
+      const actions = row.writesFiles === true ? [undefined] : row.writesFiles.forActions;
+      const has = ((tools.get(name)?.parameters as { properties?: { action?: { enum?: string[] } } })?.properties?.action?.enum) ?? [];
+      for (const action of actions) {
+        if (action) expect(has, name).toContain(action);
+        expect(refused(name, { action, any: [STORED] }), `${name} ${action}`).toBe(true);
+      }
+    }
+    for (const [name, action] of [["protocol", "search"], ["protocol", "get"], ["brand", "list"], ["skin", "apply"]]) {
+      expect(refused(name, { action, query: STORED }), `${name} ${action}`).toBe(false);
+    }
   });
 
   it("each argument a row says takes text out is one the tool has", () => {
@@ -173,5 +215,48 @@ describe("the gate in the pipeline", () => {
       setAriRequired(true);
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+// `read` shows a key as a mask; writing back what was read put the mask on disk
+// and the user's key was gone (review of 2026-12-25).
+describe("a mask over the value it hides", () => {
+  const RUN = "aB3dE5fG7hJ9kL2mN4pQ6rS8tU1vW3xY5zA7bC9dE2fG4hJ6kL8mN1pQ3rS5tU7v";
+  const KEY = `gsk_${RUN.slice(0, 52)}`;
+  let dir: string;
+  let file: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "mask-over-")); file = join(dir, "config.js"); writeFileSync(file, `export const groq = "${KEY}";\nexport const port = 3000;\n`); });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  const gate = (name: string, args: Record<string, unknown>) => { const ctx = makeCtx(name, args, "mask-over"); return { stopped: heldSecretWriteGate(ctx).kind !== "continue", text: ctx.result?.content ?? "" }; };
+
+  it("is refused in whatever form the app showed it, by every tool that writes the file, and says what to do", () => {
+    for (const mask of ["gsk_****", "gsk_...[REDACTED]"]) {
+      const content = `export const groq = "${mask}";\nexport const port = 4000;\n`;
+      for (const [name, args] of [
+        ["write", { content }], ["edit", { old_string: `export const groq = "${mask}";`, new_string: "x" }], ["edit", { old_string: "x", new_string: content }],
+        ["edit_lines", { start_line: 1, end_line: 1, new_string: content }], ["multi_edit", { edits: [{ old_string: "x", new_string: content }] }],
+      ] as const) {
+        const { stopped, text } = gate(name, { path: file, ...args });
+        expect(stopped, `${name} ${mask}`).toBe(true);
+        expect(text).toContain("hidden from you");
+        expect(text).not.toContain(KEY);
+      }
+    }
+  });
+
+  it("the rest of the file can be changed, and a file that hides nothing takes any text", () => {
+    expect(gate("edit", { path: file, old_string: "port = 3000", new_string: "port = 4000" }).stopped).toBe(false);
+    expect(gate("write", { path: file, content: `export const groq = process.env.GROQ;\n// shown as **** in logs\n` }).stopped).toBe(false);
+    for (const [name, had] of [["docs.md", "# Keys\nSet KEY=<set> first\n"], ["other.md", "nothing"], ["new.md", null]] as const) {
+      const path = join(dir, name);
+      if (had !== null) writeFileSync(path, had);
+      expect(gate("write", { path, content: "# Keys\nSet KEY=<set> first, shown as gsk_**** or **** or [REDACTED]\n" }).stopped, name).toBe(false);
+    }
+  });
+
+  it("a nameless mask is one where the value's own label stands before it", () => {
+    writeFileSync(file, "db:\n  password: hunter2hunter2x\n  note: a\n");
+    expect(gate("write", { path: file, content: "db:\n  password: ****\n  note: b\n" }).stopped).toBe(true);
+    expect(gate("write", { path: file, content: "db:\n  password: ${DB_PASSWORD}\n  note: ****\n" }).stopped).toBe(false);
   });
 });

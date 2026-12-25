@@ -10,7 +10,7 @@ vi.mock("../tools/shell-env.js", async (original) => ({
   ...(await original<typeof import("../tools/shell-env.js")>()),
   resolveWindowsShell: () => ({ kind: shell.kind, path: shell.kind }),
 }));
-const { sensitivePathsReadByCommand, isPlacedPath } = await import("./command-reads.js");
+const { filesReadByCommand, MAX_COMMAND_READ, sensitivePathsReadByCommand, isPlacedPath } = await import("./command-reads.js");
 
 let root: string;
 beforeAll(() => {
@@ -88,15 +88,39 @@ describe("a name that is no file being read", () => {
     "ls -la .env", "test -f .env && echo yes", "git check-ignore .env", "git add .env", "echo A=1 > .env", "rm .env", "wc -l .env", "grep -l KEY .env",
     "grep -rn .env src", "rg '.env' src", "jq .key notes.txt", "jq -r .env notes.txt", "tar czf out.tgz --exclude=.env .", "rsync -a --exclude .env a b",
     `git commit -m "rotate server.key"`, "cat notes.txt", "cat *", "grep x *", "cat credentials", "cat .environment", "echo .env",
+    "Test-Path .env", "Get-ChildItem .env", "Get-Item .env", "Remove-Item .env", "New-Item .env", "Set-Content .env x", "Add-Content -Path .env -Value x", "Out-File .env",
+    "sed -i s/a/b/ .env", "tee .env", "sha256sum .env", "zip out.zip . -x .env", "code .env", "gh secret set -f .env", "git log -- .env", "git ls-tree HEAD .env",
+    "git stash push .env", "cat > README.md <<'EOF'\ncat .env\nEOF",
   ])("%s", (command) => expect(reads(command)).toEqual([]));
 });
 
-it("reads a megabyte of command in linear time", () => {
-  for (const text of ["cat .env; ".repeat(1 << 17), `cat ${"a/".repeat(1 << 19)}.env`, `echo ${"$(cat .env) ".repeat(1 << 16)}`]) {
-    const started = performance.now();
-    sensitivePathsReadByCommand(text, root);
-    const ms = performance.now() - started;
-    console.log(`command-reads 1 MB "${text.slice(0, 12)}": ${Math.round(ms)} ms`);
-    expect(ms).toBeLessThan(15_000);
+it("a heredoc a shell runs is a command; `git log -p` and `diff` print the file", () => {
+  for (const command of ["bash <<'EOF'\ncat .env\nEOF", "git log -p -- .env", "diff .env notes.txt"]) expect(reads(command), command).toEqual([at(".env")]);
+});
+
+it("a template is no credential file, and says it is a template", () => {
+  for (const name of [".env.example", ".env.sample", ".env.template", ".env.dist", ".env.production.example"]) {
+    expect(filesReadByCommand(`cat ${name}`, root), name).toEqual([{ path: at(name), kind: "template", prints: true, bare: true }]);
+    expect(reads(`cat ${name}`), name).toEqual([]);
   }
+});
+
+it("says whether a command shows a file or uses it", () => {
+  const read = (command: string) => filesReadByCommand(command, root).map((r) => [r.prints, r.bare]);
+  expect(read("cat client.key")).toEqual([[true, true]]);
+  expect(read("curl --key client.key https://x")).toEqual([[false, true]]);
+  expect(read("curl --key ./client.key https://x; cat client.key")).toEqual([[true, false]]);
+});
+
+// The walk runs on the server's own thread, on every shell call.
+it("reads a long command in linear time, and one no shell could take not at all", () => {
+  const long = (piece: string, size = 200 * 1024) => piece.repeat(Math.ceil(size / piece.length)).slice(0, size);
+  for (const piece of ["(", "((", "$((", "cd a && ", "cat .env; ", "$(cat .env) ", "a/", "{a,b}", "'", "x=1;"]) {
+    for (const text of [long(piece), `echo ${long(piece)}`]) {
+      const started = performance.now();
+      sensitivePathsReadByCommand(text, root);
+      expect(performance.now() - started, `${piece} ×${text.length}`).toBeLessThan(3000);
+    }
+  }
+  expect(reads(`cat .env ${" ".repeat(MAX_COMMAND_READ)}`)).toEqual([]);
 }, 60_000);

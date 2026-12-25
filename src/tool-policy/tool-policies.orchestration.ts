@@ -36,11 +36,11 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // every change waits for the user's yes on its own card (alwaysAsk), or in
   // the inbox with nobody watching, so a second card from the approval rules
   // would only ask twice. Called with only the agent, it reads.
-  agent_change:    { kernel: "internal", risk: "safe", capabilities: [], tags: [], changesApp: { what: "its personal agents" }, blurb: { say: "give Invo what he needs to do purchase orders", does: "Change one of your personal agents' jobs, capabilities or picture, on your yes." }, timeoutMs: 0, reads: ["session"] },
+  agent_change:    { writesFiles: true, kernel: "internal", risk: "safe", capabilities: [], tags: [], changesApp: { what: "its personal agents" }, blurb: { say: "give Invo what he needs to do purchase orders", does: "Change one of your personal agents' jobs, capabilities or picture, on your yes." }, timeoutMs: 0, reads: ["session"] },
   // The main chat making a personal agent the user described
   // (agents/personal-new-tool.ts). `safe` for the same reason as agent_change:
   // the tool asks itself, on its own card (alwaysAsk) or in the inbox.
-  agent_new:       { kernel: "internal", risk: "safe", capabilities: [], tags: [], changesApp: { what: "its personal agents" }, blurb: { say: "set up an agent that keeps running these experiments every hour", does: "Make a new agent of your own on the Agents page, with the tools its job needs, on your yes." }, timeoutMs: 0, reads: ["session"] },
+  agent_new:       { writesFiles: true, kernel: "internal", risk: "safe", capabilities: [], tags: [], changesApp: { what: "its personal agents" }, blurb: { say: "set up an agent that keeps running these experiments every hour", does: "Make a new agent of your own on the Agents page, with the tools its job needs, on your yes." }, timeoutMs: 0, reads: ["session"] },
   // A personal agent's own two tools (agents/personal-tools.ts); each refuses
   // any other session. Neither puts anything outside the app at stake, so the
   // approval rules let both run: agent_note writes only the calling agent's own
@@ -71,7 +71,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // for the user; their answers are other sessions' words, fenced. Within the
   // room's daily token cap. room_add_helper only records a role in the room.
   room_ask:        { kernel: "internal", risk: "safe", capabilities: [], tags: ["room"], reads: ["session", "operation"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-room-ask", decision: "allow", reason: "Asks the room's agents and helpers, which work under their own approval rules", priority: 50 }] },
-  room_add_helper: { kernel: "internal", risk: "safe", capabilities: [], tags: ["room"], changesApp: { what: "the helpers in a room" }, reads: ["session"], rules: [{ id: "allow-room-add-helper", decision: "allow", reason: "Records a role as a helper in the room; it acts only when asked, under its own rules", priority: 50 }] },
+  room_add_helper: { writesFiles: true, kernel: "internal", risk: "safe", capabilities: [], tags: ["room"], changesApp: { what: "the helpers in a room" }, reads: ["session"], rules: [{ id: "allow-room-add-helper", decision: "allow", reason: "Records a role as a helper in the room; it acts only when asked, under its own rules", priority: 50 }] },
   agent_pause:     { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], hiddenFrom: { ide: "an in-editor chat does not steer workers" } },
   agent_resume:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], hiddenFrom: { ide: "an in-editor chat does not steer workers" } },
   agent_cancel:    { kernel: "internal", risk: "destructive", capabilities: [], tags: [], blurb: { does: "Cancel a spawned agent." }, hiddenFrom: { ide: "an in-editor chat does not steer workers" }, undo: { irreversible: "a spawned agent's run", uncarded: "stops a spawned agent's run; nothing the user owns is destroyed" } },
@@ -140,7 +140,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // Dispatch only ever sees `protocol`, so the stamps its inner actions read
   // (the calling session, the op it runs in) are declared here.
   protocol: {
-    writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"],
+    writesFiles: { forActions: ["create", "edit", "from_template", "save_preference", "chain_create", "var_set", "install", "update"] }, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"],
     changesApp: { what: "the skills it has installed", forActions: ["install", "update"] },
     destructiveActions: {
       delete: "deletes a saved protocol",

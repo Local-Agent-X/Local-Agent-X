@@ -98,7 +98,9 @@ describe("a key file this session's own command made", () => {
   it("is this session's alone: another session naming it is withheld", async () => {
     const key = `${dir}/c.key`;
     await run(session(), `openssl genpkey -algorithm RSA -out ${key} && ls ${key}`, key, () => writeFileSync(key, PRIVATE_KEY));
-    expect(withheld(await run(session(), `openssl pkey -in ${key} -noout`, ""))).toBe(true);
+    expect(withheld(await run(session(), `openssl pkey -in ${key} -pubout`, "-----BEGIN PUBLIC KEY-----"))).toBe(true);
+    // With nothing printed there is nothing to withhold.
+    expect(withheld(await run(session(), `openssl pkey -in ${key} -noout`, ""))).toBe(false);
   });
 });
 

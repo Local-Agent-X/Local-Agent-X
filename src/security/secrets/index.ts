@@ -28,5 +28,6 @@ export { knownKeyFormatSpans } from "./known-key-formats.js";
 export { maskErrorText } from "./error-text-mask.js";
 export { isReferenceField, redactReference } from "./reference-fields.js";
 export { outboundPayloadParts } from "./outbound-payload.js";
-export { parseEnvFile, assignmentIn, maskFrom, ValueReader, ENV_VALUE_MASK } from "./env-file.js";
+export { isPublicFormat } from "./public-values.js";
+export { parseEnvFile, isEnvCredential, assignmentIn, maskFrom, ValueReader, ENV_VALUE_MASK } from "./env-file.js";
 export type { EnvAssignment, EnvFile, EnvLine } from "./env-file.js";

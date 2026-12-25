@@ -11,7 +11,8 @@
  * The reading is the one the worktree fence and the delete proofs share:
  * proofText for the command's text (Git Bash's `/c/…`, a name assigned one
  * literal), positionsWithCwd for the folder each command runs in,
- * splitNestedCommands for `$(…)`, subshells and groups.
+ * splitNestedCommands for `$(…)`, subshells and groups, readSourceText to leave
+ * out a heredoc that is only text (`cat > README <<EOF … cat .env … EOF`).
  */
 
 import { readdirSync, statSync } from "node:fs";
@@ -20,9 +21,11 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { positionsWithCwd, type PlacedPosition } from "../security/layer/shell-delete-targets.js";
 import { commandPositions, type CommandPosition } from "../security/layer/shell-command-positions.js";
 import { shellGlobMatches } from "../security/layer/shell-glob.js";
+import { isEnvTemplate } from "../security/layer/sensitive-paths.js";
 import { splitNestedCommands } from "../security/layer/shell-nested-commands.js";
+import { readSourceText } from "../security/layer/shell-source-text.js";
 import { searchPatternOperand } from "../security/layer/search-pattern-operand.js";
-import { proofText } from "../tool-execution/shell-proof-text.js";
+import { proofText } from "../security/layer/shell-proof-text.js";
 import { isSensitivePath } from "./paths.js";
 
 // Commands whose output never carries a byte of their path operands' CONTENTS:
@@ -35,10 +38,20 @@ import { isSensitivePath } from "./paths.js";
 const NAME_ONLY_BINS: ReadonlySet<string> = new Set([
   "ls", "dir", "test", "[", "stat", "file", "du", "find", "realpath", "readlink", "dirname", "basename",
   "touch", "chmod", "chown", "chgrp", "mkdir", "rmdir", "rm", "unlink", "echo", "printf", "wc",
-  "which", "where", "whereis",
+  "which", "where", "whereis", "tee", "zip", "code", "md5sum", "sha1sum", "sha256sum", "sha512sum", "shasum", "get-filehash",
+  "test-path", "resolve-path", "split-path", "get-childitem", "gci", "get-item", "gi", "remove-item", "ri", "del", "erase", "new-item", "ni",
+  "set-content", "sc", "add-content", "ac", "out-file", "clear-content",
+]);
+// Commands that show their operands' text. Anything else that takes a key file
+// (`curl --key client.key`, `tar czf b.tgz credentials.json`, `openssl x509
+// -in cert.pem -noout`) uses it, and prints it only sometimes.
+const PRINTS_BINS: ReadonlySet<string> = new Set([
+  "cat", "tac", "nl", "head", "tail", "less", "more", "bat", "batcat", "type", "get-content", "gc", "select-string", "sls", "sed", "awk", "gawk", "mawk",
+  "sort", "uniq", "cut", "paste", "tr", "column", "fold", "rev", "dd", "iconv", "strings", "xxd", "od", "hexdump", "base64", "base32", "diff", "comm",
+  "grep", "egrep", "fgrep", "rg", "ag", "ack", "jq", "yq", "gojq", "jaq", "git", "cp", "copy", "copy-item",
 ]);
 const GIT_NAME_ONLY: ReadonlySet<string> = new Set([
-  "check-ignore", "ls-files", "add", "rm", "mv", "status", "restore", "checkout", "update-index", "check-attr", "commit",
+  "check-ignore", "ls-files", "add", "rm", "mv", "status", "restore", "checkout", "update-index", "check-attr", "commit", "ls-tree",
 ]);
 // A shell's operands are the body it re-parses (walked as its own positions)
 // or a script to run; the shell itself prints nothing of them.
@@ -56,8 +69,12 @@ function readsOperands(p: CommandPosition): boolean {
   if (NAME_ONLY_BINS.has(p.bin) || SHELL_BINS.has(p.bin)) return false;
   if (p.bin === "git") {
     const sub = args.find((a) => !a.startsWith("-"));
+    // Both list commits, and print a file's text only when asked for the patch.
+    if (sub === "log" || sub === "stash") return args.some((a) => /^(?:-p|-u|--patch|-G.*|-L.*)$/.test(a));
     return !(sub !== undefined && GIT_NAME_ONLY.has(sub));
   }
+  if (p.bin === "gh") return !/^(?:secret|variable)$/.test(args[0] ?? "");
+  if (p.bin === "sed") return !args.some((a) => /^(?:-[a-zA-Z]*i|--in-place)/.test(a));
   if (GREP_BINS.has(p.bin)) return !args.some((a) => GREP_NAME_ONLY_FLAGS.test(a));
   return true;
 }
@@ -116,20 +133,37 @@ function expandGlob(path: string): string[] {
   const dir = dirname(path);
   // `cat *` and `grep x *` name files by the hundred. Only a pattern that is
   // itself a credential file's shape, or that asks for dotfiles, is expanded.
-  if (!pattern.startsWith(".") && !isSensitivePath(path.replace(/[*?]/g, ""))) return [];
+  if (!pattern.startsWith(".") && !kindOf(path.replace(/[*?]/g, ""))) return [];
   let found: string[] = [];
   if (isPlacedPath(dir) && (pattern.match(/\*/g)?.length ?? 0) <= 4) {
     try { found = shellGlobMatches(pattern, readdirSync(dir)); } catch { /* unreadable: judged as written */ }
   }
   if (found.length > 0) return found.map((name) => join(dir, name));
-  return isSensitivePath(path.replace(/[*?]/g, "")) ? [path] : [];
+  return kindOf(path.replace(/[*?]/g, "")) === "sensitive" ? [path] : [];
 }
 
 interface Folder { cwd: string | null | undefined; asWritten?: string }
 
+/** A file a command reads: one a rule about credentials turns on. */
+export interface CommandRead {
+  /** The absolute path the shell opens, or as written when it cannot be placed
+   *  ({@link isPlacedPath}). */
+  path: string;
+  /** What it is: a credential file, or a dotenv template, which is none. */
+  kind: "sensitive" | "template";
+  /** The command shows the text of its operands, rather than using them. */
+  prints: boolean;
+  /** Named with no separator (`server.key`), so only its name says what it is. */
+  bare: boolean;
+}
+
+type Judged = Pick<CommandRead, "path" | "kind">;
+const kindOf = (path: string): CommandRead["kind"] | null => (isEnvTemplate(path) ? "template" : isSensitivePath(path) ? "sensitive" : null);
+const judged = (path: string, by = path): Judged[] => { const kind = kindOf(by); return kind ? [{ path, kind }] : []; };
+
 /** `written` as the credential files it names from `folder`, placed where that
  *  can be done and as written where it cannot. */
-function credentialFilesAt(written: string, folder: Folder, placing: boolean): string[] {
+function filesAt(written: string, folder: Folder, placing: boolean): Judged[] {
   const path = placing ? written.replace(HOME, () => homedir()).replace(HERE, () => folder.cwd ?? "$PWD") : written.replace(/^~(?=$|[\\/])/, () => homedir());
   const relative = !isAbsolute(path) && !EXPANDS.test(path) && !REMOTE.test(path);
   const at = placing && relative && folder.cwd ? resolve(folder.cwd, path) : path;
@@ -137,38 +171,40 @@ function credentialFilesAt(written: string, folder: Folder, placing: boolean): s
   if (relative && /\s/.test(path) && !/[\\/]/.test(path) && !(isAbsolute(at) && statOf(at)?.isFile())) return [];
   // `HEAD:.env` is the file inside a git revision, `box:.env` one on another host.
   const inside = /^[^\\/:]{2,}:(.+)$/s.exec(path);
-  if (inside && !REMOTE.test(path)) return isSensitivePath(inside[1]) ? [path] : [];
-  if (GLOB.test(basename(at))) return expandGlob(at).filter(isSensitivePath);
-  // Where the last `cd` could not be placed, or may have failed, the folder it
-  // names still says what the file is: `cd "$X/.ssh"; cat config`.
-  const named = relative && folder.asWritten !== undefined ? `${folder.asWritten.replace(HOME, () => homedir())}/${path}` : null;
-  if (isSensitivePath(at)) {
-    if (!placing || !isPlacedPath(at)) return [placing ? at : written];
+  if (inside && !REMOTE.test(path)) return judged(path, inside[1]);
+  if (GLOB.test(basename(at))) return expandGlob(at).flatMap((file) => judged(file));
+  const kind = kindOf(at);
+  if (kind) {
+    if (!placing || !isPlacedPath(at)) return [{ path: placing ? at : written, kind }];
     // The shell's home can be another than this process's: with nothing there,
     // where the file is was a guess.
-    return [HOME.test(written) && !statOf(at) ? written : resolve(at)];
+    return [{ path: HOME.test(written) && !statOf(at) ? written : resolve(at), kind }];
   }
-  return named !== null && isSensitivePath(named) ? [named] : [];
+  // Where the last `cd` could not be placed, or may have failed, the folder it
+  // names still says what the file is: `cd "$X/.ssh"; cat config`.
+  return relative && folder.asWritten !== undefined ? judged(`${folder.asWritten.replace(HOME, () => homedir())}/${path}`) : [];
 }
 
+interface Walk { placed: PlacedPosition[]; bare: Array<{ target: string } & Folder> }
+
 /** Every command of `text`, nested ones included, with the folder each runs in. */
-function placedCommands(text: string, cwd: string | undefined, depth: number, out: PlacedPosition[], bare: Array<{ target: string } & Folder>): void {
+function placedCommands(text: string, cwd: string | undefined, depth: number, out: Walk): void {
   const split = splitNestedCommands(text);
   const line = split.unreadable ? text : split.line;
   const lands = (dir: string) => statOf(dir)?.isDirectory() === true;
   const bareNamesRelative = !process.env.CDPATH && !/\bCDPATH\b/.test(text);
   const placed = positionsWithCwd(line, cwd, lands, bareNamesRelative);
-  for (const p of placed) out.push(p);
-  for (const r of commandPositions(line).bareRedirections) if (r.op === "<" || r.op === "<>") bare.push({ target: r.target, cwd });
+  for (const p of placed) out.placed.push(p);
+  for (const r of commandPositions(line).bareRedirections) if (r.op === "<" || r.op === "<>") out.bare.push({ target: r.target, cwd });
   if (split.unreadable || depth >= 6) return;
   // A nested command runs in the folder its line had reached, which is one
   // folder unless the line moves.
   const moves = placed.some((p) => p.cwd !== cwd || p.asWritten !== undefined);
   const inner = moves ? soleFolder(placed) : cwd;
   for (const body of split.bodies) {
-    const from = out.length;
-    placedCommands(body, inner ?? undefined, depth + 1, out, bare);
-    if (inner === null) for (let i = from; i < out.length; i++) out[i].cwd ??= null;
+    const from = out.placed.length;
+    placedCommands(body, inner ?? undefined, depth + 1, out);
+    if (inner === null) for (let i = from; i < out.placed.length; i++) out.placed[i].cwd ??= null;
   }
 }
 
@@ -180,34 +216,54 @@ function soleFolder(placed: readonly PlacedPosition[]): string | null {
 }
 
 /**
- * The sensitive paths a shell command READS: the operands and option values of
- * a command position whose output can carry the file's bytes, plus any `< path`
- * stdin redirect. A path that is only NAMED — the operand of a query command
- * like `git check-ignore`, `ls`, `test -f`, `grep -l`, a search pattern, or a
- * `> path` write target — is not a read. A `bash -c "cat …"` body, a `$(cat …)`
- * and a subshell are walked too.
- *
- * With `cwd`, the folder the shell starts in, each is returned as the absolute
- * path the shell opens, or as written when it cannot be placed
- * ({@link isPlacedPath}). Without it they are returned as written (quotes
- * removed, `~` unexpanded). Deduped, in order.
+ * Past this a command is not read here, so it names no file: its output gets
+ * what any command's does (exact key formats, labels, stored secrets) and
+ * nothing for the file it may have printed. No shell takes one this long on
+ * its command line (32 K characters on Windows, 128 K an argument on Linux);
+ * the bound is for the walk, which runs on the server's own thread.
  */
-export function sensitivePathsReadByCommand(command: string, cwd?: string): string[] {
-  if (!command) return [];
-  const text = proofText(command).replace(/\$\(\s*pwd\s*\)|`\s*pwd\s*`/g, "$PWD");
-  const placed: PlacedPosition[] = [];
-  const bare: Array<{ target: string } & Folder> = [];
-  placedCommands(text, cwd, 0, placed, bare);
-  const found = new Set<string>();
-  const consider = (word: string, folder: Folder) => {
-    for (const path of pathsIn(word)) for (const file of credentialFilesAt(path, folder, cwd !== undefined)) found.add(file);
+export const MAX_COMMAND_READ = 256 * 1024;
+
+/**
+ * The credential files and dotenv templates a shell command READS: the operands
+ * and option values of a command position whose output can carry the file's
+ * bytes, plus any `< path` stdin redirect. A path that is only NAMED — the
+ * operand of a query command like `git check-ignore`, `ls`, `test -f`, `grep
+ * -l`, a search pattern, a `> path` write target, a heredoc's text — is not a
+ * read. A `bash -c "cat …"` body, a `$(cat …)` and a subshell are walked too.
+ * `cwd` is the folder the shell starts in; without it paths stay as written.
+ */
+export function filesReadByCommand(command: string, cwd?: string): CommandRead[] {
+  if (!command || command.length > MAX_COMMAND_READ) return [];
+  const source = readSourceText(command);
+  const walk: Walk = { placed: [], bare: [] };
+  // A heredoc a shell runs is a command of its own; one that is text is not.
+  for (const script of [source.command, ...source.scripts]) {
+    placedCommands(proofText(script).replace(/\$\(\s*pwd\s*\)|`\s*pwd\s*`/g, "$PWD"), cwd, 0, walk);
+  }
+  const found = new Map<string, CommandRead>();
+  const consider = (word: string, folder: Folder, prints: boolean) => {
+    for (const written of pathsIn(word)) {
+      const bare = !/[\\/]/.test(written);
+      for (const file of filesAt(written, folder, cwd !== undefined)) {
+        const before = found.get(file.path);
+        found.set(file.path, { ...file, prints: prints || before?.prints === true, bare: bare && before?.bare !== false });
+      }
+    }
   };
-  for (const { position: p, ...folder } of placed) {
+  for (const { position: p, ...folder } of walk.placed) {
+    const prints = PRINTS_BINS.has(p.bin);
     // An input redirection reads its file whatever the command is; a `>`
     // target is written, never read; `<<`/`<<<` name no file; `2>&1` an fd.
-    for (const r of p.redirections) if (r.op === "<" || r.op === "<>") consider(r.target, folder);
-    for (const word of fileWords(p)) consider(word, folder);
+    for (const r of p.redirections) if (r.op === "<" || r.op === "<>") consider(r.target, folder, prints);
+    for (const word of fileWords(p)) consider(word, folder, prints);
   }
-  for (const { target, ...folder } of bare) consider(target, folder);
-  return [...found];
+  for (const { target, ...folder } of walk.bare) consider(target, folder, true);
+  return [...found.values()];
+}
+
+/** The paths of the credential files a command reads ({@link filesReadByCommand}):
+ *  absolute, or as written without `cwd` and where one cannot be placed. */
+export function sensitivePathsReadByCommand(command: string, cwd?: string): string[] {
+  return filesReadByCommand(command, cwd).filter((r) => r.kind === "sensitive").map((r) => r.path);
 }

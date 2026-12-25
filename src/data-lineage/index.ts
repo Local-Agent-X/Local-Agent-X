@@ -52,7 +52,8 @@ export {
   detectSecretsInOutput,
 } from "./paths.js";
 
-export { sensitivePathsReadByCommand, isPlacedPath, isRemotePath } from "./command-reads.js";
+export { filesReadByCommand, sensitivePathsReadByCommand, isPlacedPath } from "./command-reads.js";
+export type { CommandRead } from "./command-reads.js";
 
 export {
   isSecretEndpointUrl,

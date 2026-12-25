@@ -54,7 +54,11 @@ describe("an exact vendor key format is masked in every result", () => {
 
   it("leaves a public anon JWT in a file being read, and text that only starts like a key", () => {
     const jwt = `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIn0.${RUN.slice(0, 43)}`;
-    for (const text of [`const anon = "${jwt}";`, "hf_transfer gsk_settings whsec_placeholder"]) {
+    const maps = `AIza${RUN.slice(0, 35)}`;
+    expect(maskDeliveredSecrets("bash", {}, { content: maps }).content).not.toContain(maps);
+    used.push(maps);
+    unregisterRedactedSecretValue(maps);
+    for (const text of [`const anon = "${jwt}";`, `apiKey: "${maps}"`, `pk_live_${RUN.slice(0, 24)}`, "hf_transfer gsk_settings whsec_placeholder"]) {
       expect(maskDeliveredSecrets("read", {}, { content: text }).content).toBe(text);
     }
   });

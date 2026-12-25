@@ -1,6 +1,8 @@
 /**
- * The command text the disposable-delete proofs read (disposable-tree-delete.ts,
- * and the card's words in approval-card-text.ts), with two spellings resolved
+ * The command text the disposable-delete proofs read
+ * (tool-execution/disposable-tree-delete.ts, and the card's words in
+ * approval-card-text.ts), the worktree fence, and the credential-file reads
+ * (data-lineage/command-reads.ts), with two spellings resolved
  * that the proofs could not place, and so carded:
  *
  *  - `$NAME` and `${NAME}` after `NAME=<literal>` earlier on the same line.
@@ -23,9 +25,9 @@
  * pattern.
  */
 import { tmpdir } from "node:os";
-import { shellSegments } from "../security/layer/shell-lex.js";
-import { resolveWindowsShell } from "../tools/shell-env.js";
-import { segmentDepths } from "./delete-prefix.js";
+import { resolveWindowsShell } from "../../tools/shell-env.js";
+import { segmentDepths } from "./shell-compound.js";
+import { shellSegments } from "./shell-lex.js";
 
 const ASSIGNMENT = /^(?:export\s+)?([A-Za-z_]\w*)=(.*)$/s;
 const BARE_WORD = /^[^\s"'`$*?~%&|;<>()\\{}[\]]+$/;

@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { appSecretSource, heldSecretValuesIn, isHeldSecret, registerRedactedSecretValue, unregisterRedactedSecretValue } from "./known-secrets.js";
+import { appSecretSource, envSecretSource, heldSecretsIn, isHeldSecret, keepOnlyFromSource, knownSecretValues, registerRedactedSecretValue, unregisterRedactedSecretValue } from "./known-secrets.js";
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 /** The one caller that registers a value nobody vouches for: the output masker. */
@@ -32,10 +32,21 @@ describe("who vouches for a registered value", () => {
 
   it("a held value stays held once an output showed it too; a seen one is not held", () => {
     registerRedactedSecretValue(TOKEN);
-    expect(heldSecretValuesIn(`token ${TOKEN}`)).toEqual([]);
+    expect(heldSecretsIn(`token ${TOKEN}`)).toEqual([]);
     registerRedactedSecretValue(TOKEN, appSecretSource("operator-token"));
     expect(isHeldSecret(TOKEN)).toBe(true);
-    expect(heldSecretValuesIn(`token ${TOKEN}`)).toEqual([TOKEN]);
-    expect(heldSecretValuesIn("no token")).toEqual([]);
+    expect(heldSecretsIn(`token ${TOKEN}`)).toEqual([{ value: TOKEN, sources: [appSecretSource("operator-token")] }]);
+    expect(heldSecretsIn("no token")).toEqual([]);
+  });
+
+  it("a source withdraws what it no longer holds, and no one else's claim", () => {
+    const [a, b] = [envSecretSource("/a/.env"), envSecretSource("/b/.env")];
+    for (const source of [a, b]) registerRedactedSecretValue(TOKEN, source);
+    keepOnlyFromSource(a, new Set());
+    expect(knownSecretValues()).toContain(TOKEN);
+    keepOnlyFromSource(b, new Set([TOKEN]));
+    expect(knownSecretValues()).toContain(TOKEN);
+    keepOnlyFromSource(b, new Set());
+    expect(knownSecretValues()).not.toContain(TOKEN);
   });
 });

@@ -106,8 +106,19 @@ function maskScope(toolName: string, args: Record<string, unknown>, isSensitiveR
  * would otherwise print a value's first 60 characters.
  */
 export function maskDeliveredSecrets(toolName: string, args: Record<string, unknown>, result: ToolResult, floor?: PreExecuteFloor): ToolResult {
+  try {
+    return maskedResult(toolName, args, result, floor);
+  } catch (e) {
+    // The command has run, and what it printed could not be judged: withheld,
+    // never delivered unmasked.
+    logger.error(`a result could not be masked, so it is withheld: ${(e as Error).name}`);
+    return redactionStub(`${toolName} printed something this check could not read`, finishedCommandOf(toolName, args));
+  }
+}
+
+function maskedResult(toolName: string, args: Record<string, unknown>, result: ToolResult, floor: PreExecuteFloor | undefined): ToolResult {
   const env = envOf(toolName, args, result, floor);
-  const scope = { ...maskScope(toolName, args, hasCapability(toolName, "sensitive-read")), published: env?.published, vendorShapes: isTemplateRead(toolName, args) };
+  const scope = { ...maskScope(toolName, args, hasCapability(toolName, "sensitive-read")), ordinary: env?.ordinary, vendorShapes: isTemplateRead(toolName, args) };
   let masked = 0;
   const kinds = new Set<string>();
   const mask = (text: string): string => {
@@ -132,12 +143,12 @@ export function maskDeliveredSecrets(toolName: string, args: Record<string, unkn
 
 /** The files a finished command read, and the mask they put over its output;
  *  null for any other call. */
-function envOf(toolName: string, args: Record<string, unknown>, result: ToolResult, floor: PreExecuteFloor | undefined): { mask: EnvMask; published: ReadonlySet<string> } | null {
+function envOf(toolName: string, args: Record<string, unknown>, result: ToolResult, floor: PreExecuteFloor | undefined): { mask: EnvMask; ordinary: ReadonlySet<string> } | null {
   const command = finishedCommandOf(toolName, args);
   if (command === undefined) return null;
   const files = floor ? floor.files : commandFilesBefore(command, shellFolder(args));
   if (!files) return null;
-  return { mask: maskOf(files, typeof result.content === "string" ? result.content : ""), published: files.published };
+  return { mask: maskOf(files, typeof result.content === "string" ? result.content : ""), ordinary: files.ordinary };
 }
 
 /** Does this call read one dotenv template by path? */

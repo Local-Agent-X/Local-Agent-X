@@ -1,8 +1,8 @@
 // Which settings of a credential file are credentials, both ways. Each name
 // here was one the first rule missed, or hid for nothing (review of 2026-12-25).
 import { describe, expect, it } from "vitest";
-import { envCredentials } from "./env-credentials.js";
-import { isPlainValue, isStrongSecret } from "./plain-value.js";
+import { envCredentials, isStoredSetting } from "./env-credentials.js";
+import { isPlainValue, isStrongValue } from "./plain-value.js";
 import { jwtRole } from "./public-values.js";
 
 export const RND = "q7RzLm2Vx9Tb4Kd8Ws3N";
@@ -15,7 +15,7 @@ const texts = (name: string, value: string) => secrets(name, value).map((s) => s
 describe("a credential", () => {
   it.each([
     "PASS", "KEY", "AUTH", "SALT", "DSN", "CREDS", "CRED", "DB_PW", "GH_PAT", "JWT_SIGNING", "SESSION_SIGN", "COOKIE_SIGNING", "ENCRYPTION_IV", "HMAC", "PEPPER",
-    "TOTP_SEED", "PIN", "ADMIN_PIN", "LICENSE", "SIGNING_CERT", "NEXTAUTH", "BEARER", "SUPABASE_JWT", "PWD_HASH", "TWILIO_SID", "MASTER_KEY_URL", "TOKEN_HEADER",
+    "TOTP_SEED", "PIN", "ADMIN_PIN", "LICENSE", "SIGNING_CERT", "NEXTAUTH", "BEARER", "SUPABASE_JWT", "PWD_HASH", "MASTER_KEY_URL", "TOKEN_HEADER",
     "ENCRYPTION_SECRET_PATH", "PASSWORD_HOST", "ANYTHING_AT_ALL",
   ])("%s with random key material", (name) => expect(texts(name, RND)).toContain(RND));
 
@@ -56,11 +56,55 @@ describe("not a credential", () => {
   ])("%s=%s", (name, value) => expect(texts(name, value)).toEqual([]));
 });
 
+const STRONG = [RND, "pw12ab34", "tr0ub4dor&3xyz", "Tr0ub4dor&3", "Summer2026!", "aB3$kL9@xZ", "aB3kL9xZ7q2", "xkqjvbzmwp", "correct-horse-battery-staple", "correct horse battery", "my-super-secret-jwt-key", "keyboard-cat-forever",
+  "PurpleMonkeyDishwasher99", "kobexarituno", "correcthorse", "hunter2hunter2"];
+const COMMON = ["postgres", "postgresql", "password", "Password1", "admin123", "12345678", "hunter", "s3cr3t", "minioadmin", "changeme", "secret", "administrator", "root"];
+
+// The table at the top of env-credentials.ts, row by row.
+describe("hidden, and remembered", () => {
+  const facts = (name: string, value: string) => {
+    const found = secrets(name, value);
+    return `${found.length > 0 ? "hide" : "show"}${found.some((s) => s.remember) ? "+remember" : ""}`;
+  };
+  const VENDOR = `sk_live_${SIG.slice(0, 24)}`;
+  const HOOK = `https://hooks.slack.com/services/T0ABCDEF1/B0ABCDEF2/${RND}`;
+  it.each([
+    //  name                 vendor's secret   in an address     ordinary setting        random
+    ["DB_PASSWORD", "hide+remember", "hide+remember", ["postgres", "hide"], "hide+remember"],
+    ["JWT_SECRET", "hide+remember", "hide+remember", ["true", "show"], "hide+remember"],
+    ["MAILGUN_KEY", "hide+remember", "hide+remember", ["uploads/images", "show"], "hide+remember"],
+    ["ALGOLIA_ADMIN", "hide+remember", "hide+remember", ["development", "show"], "hide"],
+    ["MASTER_KEY_URL", "hide+remember", "hide+remember", ["https://a.io/x", "show"], "hide"],
+    ["GOOGLE_SHEET_ID", "hide+remember", "hide+remember", ["my-sheet", "show"], "show"],
+    ["NEXT_PUBLIC_THING", "hide+remember", "hide+remember", ["my-app", "show"], "show"],
+  ] as const)("%s", (name, vendor, address, [setting, ordinary], random) => {
+    expect([facts(name, VENDOR), facts(name, HOOK), facts(name, setting), facts(name, RND)]).toEqual([vendor, address, ordinary, random]);
+  });
+
+  it.each(["9f2e5253c1a7be2d04685a1c97be04f6", "7c9e6679-7425-40de-944b-e07fc1f90ae7", "JBSWY3DPEHPK3PXPJBSWY3DP", "v1stgxr8z5jdhi6bmyt3k", "QwErTyUiOpAsDfGhJkLz", "AXasdkjh2Kjh3kjhASDkjh3k4jhASDkjhasd="])("random in any alphabet is hidden under a name that says nothing, and never remembered: %s", (value) => {
+    expect(facts("AZURE_OPENAI", value)).toBe("hide");
+    expect(facts("API_KEY", value)).toBe("hide+remember");
+  });
+
+  it("a passphrase is remembered, a common word is not, nor a bare count", () => {
+    for (const value of STRONG) expect(facts("DB_PASSWORD", value), value).toBe("hide+remember");
+    for (const value of [...COMMON, "834729104857"]) expect(facts("DB_PASSWORD", value), value).toBe("hide");
+  });
+});
+
+describe("a stored value that is plainly a setting", () => {
+  it.each([["AWS", "us-east-1"], ["X", "abc.example.com"], ["X", "https://abcdefgh.supabase.co"], ["GCP_PROJECT", "my-gcp-project-prod"], ["GITHUB_USER", "peterman"], ["SITE_NAME", "my-shop-helper"]])("%s=%s is", (name, value) => expect(isStoredSetting(name, value)).toBe(true));
+  it.each([...STRONG, ...COMMON, `https://hooks.slack.com/services/T0ABCDEF1/B0ABCDEF2/${RND}`, `postgres://app:${RND}@h/db`, "https://user:hunter2hunter2@h.io"])("%s is not, whatever its name", (value) => {
+    for (const name of ["X", "API_KEY"]) expect(isStoredSetting(name, value), name).toBe(false);
+  });
+  it("nor is an address with a credential under an address's name", () => expect(isStoredSetting("DATABASE_URL", "postgres://app:pw9@h/db")).toBe(false));
+});
+
 describe("how far a secret can be told from ordinary text", () => {
   const strong = (name: string, value: string, others: Array<[string, string]> = []) => secrets(name, value, others)[0].strong;
   it("random text is known anywhere; a word, a word and a number, or a count only where its name is", () => {
-    for (const value of [RND, "pw12ab34", "tr0ub4dor&3xyz", "correct-horse-battery-staple"]) expect(strong("DB_PASSWORD", value), value).toBe(true);
-    for (const value of ["postgres", "admin123", "12345678", "hunter", "s3cr3t", "correcthorse", "minioadmin"]) expect(strong("DB_PASSWORD", value), value).toBe(false);
+    for (const value of STRONG) expect(strong("DB_PASSWORD", value), value).toBe(true);
+    for (const value of COMMON) expect(strong("DB_PASSWORD", value), value).toBe(false);
   });
   it("one that is another setting's value, or an address's user, host or database, is not", () => {
     expect(strong("DB_PASSWORD", "shop-helper-prod-9x", [["APP_NAME", "shop-helper-prod-9x"]])).toBe(false);
@@ -69,9 +113,9 @@ describe("how far a secret can be told from ordinary text", () => {
 });
 
 it("a plain value, and a strong one", () => {
-  for (const v of ["us-east-1", "https://abc.supabase.co", "my-shop-helper", "peter@example.com", "createdAt", "./a/b.key", "C:\\app\\x.txt", "3.5", "10s"]) expect(isPlainValue(v), v).toBe(true);
-  for (const v of [RND, "aB3x", "pw12ab34", "two words", "8f14e45f-ceea-467f-9d0e-3b1c2a4d5e6f"]) expect(isPlainValue(v), v).toBe(false);
-  expect([isStrongSecret(RND), isStrongSecret("pw12ab34"), isStrongSecret("my-shop-helper")]).toEqual([true, false, false]);
+  for (const v of ["us-east-1", "my-shop-helper", "peter@example.com", "createdAt", "./a/b.key", "C:\\app\\x.txt", "3.5", "10s"]) expect(isPlainValue(v), v).toBe(true);
+  for (const v of ["https://abc.supabase.co", RND, "aB3x", "pw12ab34", "two words", "8f14e45f-ceea-467f-9d0e-3b1c2a4d5e6f"]) expect(isPlainValue(v), v).toBe(false);
+  expect([isStrongValue(RND), isStrongValue("pw12ab34"), isStrongValue("postgres")]).toEqual([true, true, false]);
 });
 
 it("a JWT's role is read from its payload", () => {
@@ -80,7 +124,8 @@ it("a JWT's role is read from its payload", () => {
 
 it("judges a large file in linear time", () => {
   const many = Array.from({ length: 20_000 }, (_, i) => ({ name: `API_KEY_${i}`, value: `\${API_KEY_${i + 1}}https://a.b/?x=${i}` }));
-  for (const settings of [many, [{ name: "K", value: "a".repeat(1 << 20) }], [{ name: "U", value: "https://" + "a@:".repeat(1 << 18) }], [{ name: "C", value: ";a=".repeat(1 << 18) }]]) {
+  for (const settings of [many, [{ name: "K", value: "a".repeat(1 << 20) }], [{ name: "U", value: "https://" + "a@:".repeat(1 << 18) }], [{ name: "C", value: ";a=".repeat(1 << 18) }],
+    [{ name: "A", value: "x".repeat(60_000) }, { name: "B_SECRET", value: "${A}".repeat(50_000) }], Array.from({ length: 400 }, (_, i) => ({ name: `V${i}`, value: `\${V${i + 1}}\${V${i + 1}}` }))]) {
     const started = performance.now();
     envCredentials(settings);
     expect(performance.now() - started, settings[0].name).toBeLessThan(4000);

@@ -17,7 +17,7 @@ import { isDotenvFile, isEnvTemplate } from "../security/layer/sensitive-paths.j
 import { ENV_VALUE_MASK, parseEnvFile } from "../security/secrets/index.js";
 import { callPaths } from "../tool-registry.js";
 import { resolveAgentPath } from "../workspace/paths.js";
-import { isDotenvByAnotherName } from "./command-files.js";
+import { isDotenvByAnotherName, templateMask } from "./command-files.js";
 
 const MAX_FILE = 4 * 1024 * 1024;
 
@@ -30,7 +30,11 @@ function hiddenIn(text: string, path: string): HiddenValue[] {
   if ((isDotenvFile(path) || isDotenvByAnotherName(path))) {
     return parseEnvFile(text).assignments.filter((a) => a.value !== "").map(({ name, value }) => ({ value, shown: ENV_VALUE_MASK, name }));
   }
-  return maskSecretValues(text, { knownOnly: true, vendorShapes: isEnvTemplate(path) }).hidden;
+  const hidden: HiddenValue[] = maskSecretValues(text, { knownOnly: true, vendorShapes: isEnvTemplate(path) }).hidden;
+  if (!isEnvTemplate(path)) return hidden;
+  // The mask `read` puts over a template (command-files.ts templateMask).
+  const mask = templateMask(path);
+  return [...hidden, ...parseEnvFile(text).assignments.filter((a) => mask.mask(a.value) === ENV_VALUE_MASK).map(({ name, value }) => ({ value, shown: ENV_VALUE_MASK, name }))];
 }
 
 /** Does `text` have the mask where the value stood: its own token, which nothing

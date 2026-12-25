@@ -23,6 +23,7 @@ import { judgeEgress, type EgressJudgement } from "../net/egress-judge.js";
 import { destinationSpecsOf, hasCapability, requestMethodOf } from "../tool-registry.js";
 import { checkOutboundRequest, checkOutboundPayload, checkOutboundEmail, checkAttachmentPaths, hostOf, isTrustedDestination, recipientFields, type GuardBlock } from "../tools/http-egress-guard.js";
 import { lastBrowserPageUrl, vouchedFor } from "../browser/site-provenance.js";
+import { userGaveSecret } from "../security/secrets/index.js";
 import { egressPayload } from "./egress-payload.js";
 import { recordEgressBlocks } from "./egress-block-audit.js";
 import { outboundSecretRecovery } from "./stored-secret-route.js";
@@ -116,6 +117,7 @@ export function probeEgressGuard(ctx: ToolCallContext): EgressBlocker | null {
   // through the destination-less payload scan.
   let block: GuardBlock | null = null;
   const vouched = vouchedFor(tc.name, args as Record<string, unknown>, ctx.sessionId ?? "");
+  const given = (value: string) => userGaveSecret(ctx.sessionId ?? "", value);
   const specs = destinationSpecsOf(tc.name, args as Record<string, unknown>) ?? [];
   const site = specs.find((s) => s.to === "site" && s.allowlisted);
   const mail = specs.find((s) => s.to === "recipients");
@@ -134,7 +136,7 @@ export function probeEgressGuard(ctx: ToolCallContext): EgressBlocker | null {
       method: requestMethodOf(tc.name, args as Record<string, unknown>) ?? "POST",
       body: args.body,
       headers: args.headers,
-    }, vouched) ?? (isTrustedDestination(url) ? null : checkOutboundPayload(tc.name, text, vouched, hostOf(url)));
+    }, vouched, given) ?? (isTrustedDestination(url) ? null : checkOutboundPayload(tc.name, text, vouched, hostOf(url), given));
   } else if (mail?.to === "recipients") {
     block = checkOutboundEmail(recipientFields(mail.args, args as Record<string, unknown>), text);
   } else {
@@ -145,7 +147,7 @@ export function probeEgressGuard(ctx: ToolCallContext): EgressBlocker | null {
     // stored secret is refused here whatever the list says: a real credential
     // goes in through the browser's secret fill, not a typed value.
     const page = browserPageOf(specs, args as Record<string, unknown>, ctx.sessionId);
-    block = checkOutboundPayload(tc.name, text, vouched, page ? hostOf(page) : undefined);
+    block = checkOutboundPayload(tc.name, text, vouched, page ? hostOf(page) : undefined, given);
     if (block?.tier === "advisory" && page && isTrustedDestination(page)) block = null;
   }
   if (!block) return null;

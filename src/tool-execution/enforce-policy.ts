@@ -28,6 +28,7 @@ import { ownServerChangeGate } from "./own-server-change-gate.js";
 import { runningBuildGate } from "./running-build-gate.js";
 import { appChangeGate } from "./app-change-gate.js";
 import { heldSecretWriteGate } from "./held-secret-write-gate.js";
+import { recordUserGiven } from "../security/secrets/index.js";
 import { peerLoopGate } from "./peer-loop-gate.js";
 import { outboundIsTaintFree, withoutUntrustedContent } from "./taint-scope.js";
 import { kernelDenyBlocker, kernelDenyResult } from "./kernel-block.js";
@@ -356,6 +357,9 @@ function rateLimitGate(ctx: ToolCallContext): PhaseOutcome {
  *  evaluations (no committing side effects), so a second pass is safe; the
  *  counting gates (circuit breaker, rate limit) stay outside and run once. */
 async function securityAndValidationGates(ctx: ToolCallContext): Promise<PhaseOutcome> {
+  // What the user typed in this chat is theirs to use, in a request as on a
+  // command line, and in what either sends (security/secrets/user-given.ts).
+  recordUserGiven(ctx.sessionId ?? "", allHumanText(ctx.priorMessages));
   // FIRST, before any gate judges the call: a name that isn't a tool is not a
   // policy question, it's a typo. The kernel used to see it first and
   // fail-closed, because an unmapped name is indistinguishable there from a

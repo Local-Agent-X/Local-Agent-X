@@ -64,7 +64,8 @@ export interface DispatchEgressState extends PageEgressState {
  *  tool built, so a value the model never wrote can be among them. The caller
  *  removes the values this call was approved to send before judging. */
 export interface SendEgressState extends PageEgressState {
-  containsKnownSecretValue(payload: string): boolean;
+  /** A stored value, or one an output hid, less those the user typed in this session. */
+  containsKnownSecretValue(payload: string, sessionId: string): boolean;
 }
 
 /** A user channel reads no taint; it is judged on the canary and on any
@@ -97,7 +98,7 @@ export function judgeEgress(state: PageEgressState | DispatchEgressState | SendE
   if (channel === "user-channel") {
     return { canary, taint: null, secretShape: (state as UserChannelEgressState).containsSecretShape(payload) === true };
   }
-  const knownSecret = channel === "tool-send" ? (state as SendEgressState).containsKnownSecretValue(payload) : undefined;
+  const knownSecret = channel === "tool-send" ? (state as SendEgressState).containsKnownSecretValue(payload, sessionId) : undefined;
   let taint: EgressJudgement["taint"] = null;
   if (EGRESS_CHANNEL_TAINT[channel] === "floor") {
     const floor = (state as DispatchEgressState).checkEgressTaintWithPayload(sessionId, payload);

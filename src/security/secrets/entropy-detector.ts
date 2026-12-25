@@ -36,6 +36,7 @@
  * detection remains the primary control.
  */
 
+import { kindChanges } from "./known-key-formats.js";
 import { hexWordRuns, isStdBase64Char, isUrlBase64Char, paddedClassRuns } from "./char-runs.js";
 import { encodedFileSpans } from "./encoded-file-spans.js";
 import { integrityDigestSpans } from "./integrity-digest-spans.js";
@@ -288,6 +289,22 @@ export function looksRandom(value: string): boolean {
   if (value.length < 16 || value.length > 4096 || !/^[A-Za-z0-9+/_.~=-]+$/.test(value)) return false;
   if (/^[0-9a-fA-F]+$/.test(value)) return value.length >= MIN_HEX_LEN && !isExcludedHex(value) && shannonEntropy(value) >= MIN_HEX_ENTROPY;
   return /\d/.test(value) && !isExcludedBase64(value) && shannonEntropy(value) >= Math.min(MIN_BASE64_ENTROPY, 0.8 * Math.log2(value.length));
+}
+
+/**
+ * {@link looksRandom}, or key material in an alphabet a scan of running text
+ * must leave alone: hex of a hash's length, base32, a lower-case id, a UUID.
+ * Only for hiding a value of a credential file in the output that shows it.
+ * It proves nothing: a sheet's id is as random as a key.
+ */
+export function looksLikeKeyMaterial(value: string): boolean {
+  if (value.length < 16 || value.length > 4096) return false;
+  if (looksRandom(value) || UUID_RE.test(value)) return true;
+  if (/^[A-Z2-7]+=*$/.test(value)) return (value.match(/\d/g)?.length ?? 0) >= 2;
+  if (!/^[A-Za-z0-9+/_=-]+$/.test(value) || isSlug(value) || isCamelIdentifier(value) || isNameWithCode(value)) return false;
+  const digits = value.match(/\d/g)?.length ?? 0;
+  if (/^[A-Za-z]+$/.test(value)) return kindChanges(value) >= 0.38;
+  return digits >= 4 && digits < value.length && new Set(value).size >= 8 && kindChanges(value) >= 0.2;
 }
 
 // ── Public keys are not secrets ──────────────────────────────────────────────

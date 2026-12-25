@@ -22,7 +22,7 @@
 // leave: a web request (tools/http-egress-guard.ts) and a push or deploy
 // (publish-key-findings.ts).
 
-import { heldSecretValuesIn, isSecretScannedFile } from "../security/secrets/index.js";
+import { heldSecretsIn, isSecretScannedFile, isStoredSetting, vaultNameOf } from "../security/secrets/index.js";
 import { hasCapability, policyRowOf, callPaths } from "../tool-registry.js";
 import { blocked } from "../tools/result-helpers.js";
 import { USER_HINTS } from "../types.js";
@@ -67,7 +67,9 @@ export function writesHeldSecret(toolName: string, args: Record<string, unknown>
   const { writes } = callPaths(toolName, args);
   if (writes.length > 0 && !writes.some(isSecretScannedFile)) return false;
   const texts = textsIn(withoutInternalArgs(args), policyRowOf(toolName)?.replacesText ?? []);
-  return heldSecretValuesIn(texts.join("\n")).length > 0;
+  // A vault also keeps a region or a project's name, and those go in files.
+  return heldSecretsIn(texts.join("\n")).some(({ value, sources }) =>
+    !sources.every((source) => { const name = vaultNameOf(source); return name !== null && isStoredSetting(name, value); }));
 }
 
 /** A write that would save the mask the model was shown over the value it hides,

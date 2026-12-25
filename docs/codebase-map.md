@@ -13,14 +13,14 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2732 non-test source files · 14 oversized · 350 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2733 non-test source files · 14 oversized · 350 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 257 | 39 | XL |  |
-| `src/security/` | 228 | 82 | XL | 2 |
+| `src/security/` | 231 | 83 | XL | 2 |
 | `src/tools/` | 211 | 318 | XL | 3 |
 | `src/session/` | 199 | 24 | L |  |
 | `src/tool-execution/` | 150 | 109 | XL | 2 |
@@ -362,6 +362,7 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/learned-effectiveness.ts` — 290+ code lines (cap 350)
 - `src/protocols/skills-install.ts` — 290+ code lines (cap 350)
 - `src/rbac.ts` — 290+ code lines (cap 350)
+- `src/tool-execution/sensitive-read-taint.ts` — 290+ code lines (cap 350)
 - `src/tools/http-request.ts` — 290+ code lines (cap 350)
 - `src/tools/mac-accessibility.ts` — 290+ code lines (cap 350)
 - `src/agency/work-claims.ts` — 280+ code lines (cap 350)
@@ -376,7 +377,6 @@ job. Comments are free: never cut them to fit.
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
 - `src/tool-execution/pre-dispatch.ts` — 280+ code lines (cap 350)
-- `src/tool-execution/sensitive-read-taint.ts` — 280+ code lines (cap 350)
 - `src/tools/build-app-spawn.ts` — 280+ code lines (cap 350)
 - `src/tools/http-egress-guard.ts` — 280+ code lines (cap 350)
 - `src/tools/pdf-tools.ts` — 280+ code lines (cap 350)

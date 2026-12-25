@@ -16,14 +16,14 @@
 import type { FormData } from "undici";
 import { findTaintInPayload } from "../data-lineage/index.js";
 import { checkCanariesInPayload, recordCanaryExfilAudit } from "../threat/canaries.js";
-import { scanKnownSecretValues } from "../security/secrets/index.js";
+import { scanKnownSecretValues, userGaveSecret } from "../security/secrets/index.js";
 import { judgeEgress, type SendEgressState } from "./egress-judge.js";
 import { egressSessionId } from "./egress-scope.js";
 
 const LIVE: SendEgressState = {
   checkCanariesInPayload,
   findTaintInPayload,
-  containsKnownSecretValue: (payload) => scanKnownSecretValues(payload).length > 0,
+  containsKnownSecretValue: (payload, sessionId) => scanKnownSecretValues(payload).some((m) => !userGaveSecret(sessionId, payload.slice(m.startIndex, m.endIndex))),
 };
 
 // A multipart file part past this is judged on its head: the scanners cap

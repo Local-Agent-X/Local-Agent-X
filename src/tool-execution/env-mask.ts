@@ -1,11 +1,12 @@
 // A command's output with the credentials of the files it read hidden where
 // they stand, and every other byte as printed. Which values are credentials,
-// and which are strong enough to know anywhere, is security/secrets/
+// and what is proven of each, is security/secrets/
 // env-credentials.ts; this finds them.
 //
 //  - A strong one is hidden wherever it stands, as written, JSON-escaped or
-//    percent-encoded, and is remembered (known-secrets.ts envSecretSource), so
-//    it stays hidden in a later log and is refused in a later request.
+//    percent-encoded. One that is a credential for certain (`remember`) is
+//    also remembered (known-secrets.ts envSecretSource); one that only looks
+//    random is hidden in this output and nothing more.
 //  - A weak one is also a word or a count: with `POSTGRES_PASSWORD=postgres`,
 //    `psql -l` lists a database and an owner of that name. It is hidden only
 //    where the output shows the assignment (`NAME=value`, `NAME: value`,
@@ -14,7 +15,7 @@
 //    there one alone on a line is a value too.
 
 import {
-  credentialNameClass, ENV_VALUE_MASK, envSecretSource, registerRedactedSecretValue, isStrongSecret, type EnvCredential,
+  ENV_VALUE_MASK, envSecretSource, nameHoldsCredential, registerRedactedSecretValue, type EnvCredential,
 } from "../security/secrets/index.js";
 import { MIN_PIECE, Pieces } from "./text-pieces.js";
 
@@ -26,11 +27,16 @@ const WORD = /[^\s"'`,;|()[\]{}<>]+/g;
 const isWord = (value: string): boolean => /^(?:[A-Za-z]+|\d+)$/.test(value);
 
 interface Hidden { start: number; end: number; name: string; secret?: Known }
-interface Known { name: string; text: string; from: string }
+interface Known { name: string; text: string; from: Set<string>; remember: boolean }
 
 export interface FileCredential { credential: EnvCredential; from: string }
 
-const decoded = (text: string): string[] => { try { return [decodeURIComponent(text)]; } catch { return []; } };
+/** `text` percent-encoded and decoded; neither for a lone surrogate or a stray `%`. */
+function percentForms(text: string): string[] {
+  const forms: string[] = [];
+  for (const form of [encodeURIComponent, decodeURIComponent]) try { forms.push(form(text)); } catch { /* it has no such form */ }
+  return forms;
+}
 
 export class EnvMask {
   private readonly anywhere = new Pieces();
@@ -45,8 +51,8 @@ export class EnvMask {
   /** `printed`: the command shows the text of the files, rather than using them. */
   constructor(credentials: readonly FileCredential[], private readonly printed: boolean) {
     for (const { credential, from } of credentials) {
-      for (const { text, strong } of credential.secrets) {
-        if (strong) this.addStrong(credential.name, text, from);
+      for (const { text, strong, remember } of credential.secrets) {
+        if (strong) this.addStrong(credential.name, text, from, remember);
         else this.addWeak(credential.name, text);
       }
     }
@@ -57,13 +63,15 @@ export class EnvMask {
     this.weakOf.set(name, (this.weakOf.get(name) ?? new Set<string>()).add(text));
   }
 
-  private addStrong(name: string, text: string, from: string): void {
+  private addStrong(name: string, text: string, from: string, remember: boolean): void {
     const lines = text.split(/[\r\n]+/).map((l) => l.trim()).filter((l) => l !== "" && !PEM_EDGE.test(l));
-    for (const form of new Set([text, JSON.stringify(text).slice(1, -1), encodeURIComponent(text), ...decoded(text), ...lines])) {
+    for (const form of new Set([text, JSON.stringify(text).slice(1, -1), ...percentForms(text), ...lines])) {
       const piece = form.trim();
       if (piece.length >= MIN_PIECE) {
         this.anywhere.add(piece);
-        this.known.set(piece, { name, text, from });
+        // Two files may hold it, and one of them may drop it later.
+        const other = this.known.get(piece);
+        this.known.set(piece, { name, text, from: new Set([...(other?.from ?? []), from]), remember: remember || other?.remember === true });
       } else if (lines.length > 1) this.tails.add(piece);
     }
   }
@@ -82,7 +90,7 @@ export class EnvMask {
   private weakIn(text: string, hidden: Hidden[]): void {
     for (const m of text.matchAll(NAMED)) {
       // `MY_DB_PASS=…` prints the same value under a name of its own.
-      const own = this.weakOf.get(m[1]) ?? (credentialNameClass(m[1]) ? this.weak : null);
+      const own = this.weakOf.get(m[1]) ?? (nameHoldsCredential(m[1]) ? this.weak : null);
       if (!own) continue;
       const start = m.index + m[0].length;
       const next = /^[^\s"'`,;|}]{1,512}/.exec(text.slice(start, start + 512))?.[0];
@@ -144,11 +152,11 @@ export class EnvMask {
     return this.found.size;
   }
 
-  /** Remember the strong ones that were hidden: the model never saw them, and
-   *  they are as secret in the next result. */
+  /** Remember those hidden that are credentials for certain: the model never saw
+   *  them, and they are as secret in the next result. */
   register(): void {
     for (const secret of this.hid) {
-      if (isStrongSecret(secret.text)) registerRedactedSecretValue(secret.text, envSecretSource(secret.from));
+      if (secret.remember) for (const from of secret.from) registerRedactedSecretValue(secret.text, envSecretSource(from));
     }
   }
 

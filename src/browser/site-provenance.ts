@@ -165,12 +165,12 @@ function spanReadings(text: string, start: number, end: number): string[] {
 }
 
 /** Secret-shaped spans in `text`, less entropy-heuristic hits the caller can
- *  vouch for: the one rule every outbound scan applies. */
-export function unvouchedSecretMatches(text: string, vouched?: (token: string) => boolean): SecretMatch[] {
-  const { matches } = scanForSecrets(text);
-  return vouched
-    ? matches.filter((m) => !(m.type === "high-entropy-token" && spanReadings(text, m.startIndex, m.endIndex).some(vouched)))
-    : matches;
+ *  vouch for and known values the user typed in this chat (`given`,
+ *  security/secrets/user-given.ts): the one rule every outbound scan applies. */
+export function unvouchedSecretMatches(text: string, vouched?: (token: string) => boolean, given?: (value: string) => boolean): SecretMatch[] {
+  return scanForSecrets(text).matches.filter((m) =>
+    !(vouched && m.type === "high-entropy-token" && spanReadings(text, m.startIndex, m.endIndex).some(vouched)) &&
+    !(given && m.type === "known-secret-value" && given(text.slice(m.startIndex, m.endIndex))));
 }
 
 /** The page the session's browser is on, as of its last result ("" if none). */

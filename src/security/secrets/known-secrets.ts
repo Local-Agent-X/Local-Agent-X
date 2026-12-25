@@ -17,8 +17,6 @@
  * SECURITY: never log, echo, or otherwise emit the registered values.
  */
 
-import { isStrongSecret } from "./plain-value.js";
-
 // ── App-owned at-rest secret/key/seed files ──────────────────────────────
 //
 // The basenames of the key/seed/vault files THIS app persists under
@@ -113,6 +111,8 @@ export function isContainerSecretsMountPath(segments: readonly string[]): boolea
 // no source still vouches for it.
 const SEEN = "seen";
 const REGISTERED = new Map<string, Set<string>>();
+/** The same claims by who makes them. */
+const BY_SOURCE = new Map<string, Set<string>>();
 
 // ── JSON-escaped renderings ──────────────────────────────────────────────
 //
@@ -306,6 +306,7 @@ export function registerRedactedSecretValue(value: string, source = SEEN): void 
     const sources = REGISTERED.get(value) ?? new Set<string>();
     sources.add(source);
     REGISTERED.set(value, sources);
+    BY_SOURCE.set(source, (BY_SOURCE.get(source) ?? new Set<string>()).add(value));
     if (!SECRET_MATCHERS.has(value)) {
       SECRET_MATCHERS.set(value, buildMatcher(value));
       fileUnderHeads(value);
@@ -319,6 +320,9 @@ export function unregisterRedactedSecretValue(value: string, source = SEEN): voi
   const sources = REGISTERED.get(value);
   if (!sources) return;
   sources.delete(source);
+  const own = BY_SOURCE.get(source);
+  own?.delete(value);
+  if (own?.size === 0) BY_SOURCE.delete(source);
   if (sources.size > 0) return;
   REGISTERED.delete(value);
   SECRET_MATCHERS.delete(value);
@@ -334,27 +338,37 @@ export function isHeldSecret(value: string): boolean {
 const ENV_SOURCE = "env:";
 
 /**
- * The source of a value the dotenv masker hid from a command's output, read
- * from the file at `path`. What it does, effect by effect: masked in every
- * later result, a file read included; refused in a request and on a command
- * line, unless the user typed it themselves; masked in memory and transcripts.
- * What it does not: refuse a write. The project's own file holds it already,
- * so it is not a vault's secret getting out. Only a strong value has it
- * (plain-value.ts isStrongSecret), so `postgres` is never one.
+ * The source of a credential hidden from a command's output, read from the file
+ * at `path`. What it does, effect by effect: masked in every later result, a
+ * file read included; refused in a request and on a command line, unless the
+ * user typed it in this chat (user-given.ts, one rule for both); masked in
+ * memory and transcripts; withdrawn when the file is next read and no longer
+ * holds it. What it does not: refuse a write. The project's own file holds it
+ * already, so it is not a vault's secret getting out. Which values have it is
+ * env-credentials.ts's `remember`.
  */
 export function envSecretSource(path: string): string {
   return `${ENV_SOURCE}${path}`;
 }
 
-/** The held values that stand in `text`, byte for byte or JSON-escaped, and are
- *  a secret to a reader: a vault also keeps a region, a project's name and its
- *  public address, and those go in files. */
-export function heldSecretValuesIn(text: string): string[] {
+/** Withdraw what `source` registered and no longer vouches for: every value of
+ *  its own not in `still`. */
+export function keepOnlyFromSource(source: string, still: ReadonlySet<string>): void {
+  for (const value of BY_SOURCE.get(source) ?? []) if (!still.has(value)) unregisterRedactedSecretValue(value, source);
+}
+
+/** The registered values that stand in `text`, byte for byte or JSON-escaped. */
+export function knownSecretsIn(text: string): string[] {
   if (REGISTERED.size === 0) return [];
   return possiblyIn(text).filter((value) => {
     const pattern = SECRET_MATCHERS.get(value)?.pattern;
-    return !!pattern && isHeldSecret(value) && isStrongSecret(value) && text.search(pattern) !== -1;
+    return !!pattern && text.search(pattern) !== -1;
   });
+}
+
+/** Those of them somebody holds, each with who vouches for it. */
+export function heldSecretsIn(text: string): Array<{ value: string; sources: string[] }> {
+  return knownSecretsIn(text).filter(isHeldSecret).map((value) => ({ value, sources: [...REGISTERED.get(value)!].filter((s) => s !== SEEN && !s.startsWith(ENV_SOURCE)) }));
 }
 
 /** The source a credential the app holds outside the vault registers under. */
@@ -362,9 +376,16 @@ export function appSecretSource(name: string): string {
   return `app:${name}`;
 }
 
+const VAULT_SOURCE = "vault:";
+
 /** The source a vault entry registers its value under. */
 export function vaultSecretSource(name: string): string {
-  return `vault:${name}`;
+  return `${VAULT_SOURCE}${name}`;
+}
+
+/** The vault entry a source names, or null for a source that is not one. */
+export function vaultNameOf(source: string): string | null {
+  return source.startsWith(VAULT_SOURCE) ? source.slice(VAULT_SOURCE.length) : null;
 }
 
 /**

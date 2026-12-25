@@ -286,13 +286,26 @@ describe("a mask over the value it hides", () => {
 
 // A vault also keeps what is no secret to a file: a region, a project's name.
 describe("a stored value that is not a secret", () => {
-  it.each(["https://abcdefgh.supabase.co", "us-east-1", "peterman", "my-shop-helper", "hunter2x"])("%s goes in files", (value) => {
-    registerRedactedSecretValue(value, VAULT);
+  it.each([["SUPABASE_URL", "https://abcdefgh.supabase.co"], ["AWS_REGION", "us-east-1"], ["GITHUB_USER", "peterman"], ["GCP_PROJECT", "my-gcp-project-prod"], ["API_HOST", "api.example.com"]])("%s=%s goes in files", (name, value) => {
+    const source = vaultSecretSource(name);
+    registerRedactedSecretValue(value, source);
     try {
       for (const [tool, args] of [["write", { path: "/a.ts", content: value }], ["edit", { path: "/a.ts", old_string: "a", new_string: value }], ["connector_create", { upstream: value }], ["self_edit", { task: value }], ["agent_new", { job: value }]] as const) {
         expect(refused(tool, args), tool).toBe(false);
       }
-    } finally { unregisterRedactedSecretValue(value, VAULT); }
+    } finally { unregisterRedactedSecretValue(value, source); }
+  });
+
+  // The owner put it in the vault, so it is a secret however short it is.
+  it.each(["https://hooks.slack.com/services/T0ABCDEF1/B0ABCDEF2/q7RzLm2Vx9Tb4Kd8Ws3N", "postgres://app:q7RzLm2Vx9Tb4Kd8@h/db", "https://user:hunter2hunter2@h.io", "aB3$kL9@xZ", "aB3kL9xZ7q2", "Tr0ub4dor&3", "Summer2026!", "hunter2x",
+    "correct-horse-battery-staple", "PurpleMonkeyDishwasher99", "my-shop-helper"])("%s does not, under a name that does not say it is a setting", (value) => {
+    registerRedactedSecretValue(value, VAULT);
+    try {
+      expect(refused("write", { path: "/a.ts", content: `const p = "${value}";` })).toBe(true);
+      // Another entry that calls it a setting does not make it one.
+      registerRedactedSecretValue(value, vaultSecretSource("APP_NAME"));
+      expect(refused("write", { path: "/a.ts", content: `const p = "${value}";` })).toBe(true);
+    } finally { for (const s of [VAULT, vaultSecretSource("APP_NAME")]) unregisterRedactedSecretValue(value, s); }
   });
 
   it("nor is one read from a project's dotenv file: the project holds it already", () => {

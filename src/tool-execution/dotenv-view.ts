@@ -18,8 +18,9 @@ const KEYS_ONLY_NOTE =
 
 /** Above this size a file is not read to judge an echo: taken as carried. */
 const FILE_OVERLAP_CAP = 1 << 20;
-/** No dotenv file is this large; one that is has no values to look for. */
-const DOTENV_CAP = 1 << 24;
+/** A credential file past this is not parsed: it is no file of settings, and
+ *  the parse runs on the server's own thread. Its text is withheld whole. */
+const DOTENV_CAP = 1 << 20;
 export function fileText(path: string, cap = DOTENV_CAP): string | null {
   try {
     return statSync(path).size > cap ? null : readFileSync(path, "utf-8");

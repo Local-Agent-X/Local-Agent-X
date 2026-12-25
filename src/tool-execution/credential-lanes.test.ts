@@ -24,7 +24,7 @@ const JWT = (role: string) => `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${Buffer.fro
 let dir: string;
 const slashed = () => dir.replace(/\\/g, "/");
 const sources = new Set<string>();
-const forget = () => { for (const v of knownSecretValues()) { unregisterRedactedSecretValue(v); for (const p of sources) unregisterRedactedSecretValue(v, envSecretSource(p)); } };
+const forget = () => { for (const v of knownSecretValues()) { unregisterRedactedSecretValue(v); for (const p of sources) for (const s of [p, `${p}, as a command printed it`, "a credential file, as a command printed it"]) unregisterRedactedSecretValue(v, envSecretSource(s)); } };
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "credential-lanes-")); for (const f of [".env", ".env.example", ".env.sample", ".npmrc", "credentials.json", join("$APP", ".env")]) sources.add(join(dir, f)); });
 afterEach(() => { forget(); sources.clear(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -41,21 +41,24 @@ const bash = (command: string, output: string | (() => string), fails = false) =
 const env = (text: string) => writeFileSync(join(dir, ".env"), text);
 
 describe("each credential, in each lane", () => {
-  /** name, value, what must not be seen, and whether it is weak: a word or a
-   *  count, hidden with its name and not where it stands alone in other text. */
-  const CASES: Array<[string, string, string?, "weak"?]> = [
+  /** name, value, what must not be seen, and whether it is `weak`: a word or a
+   *  count, hidden with its name and not where it stands alone in other text; or
+   *  hidden `here` only: random, under a name that says it is no credential, so
+   *  nothing of it is remembered (all of these were shown at 5cb528ea1). */
+  const CASES: Array<[string, string, string?, ("weak" | "here")?]> = [
     ["STRIPE_SECRET_KEY", STRIPE], ...["SESSION_SECRET", "SALT", "JWT_SIGNING", "ENCRYPTION_IV", "SESSION_SIGN", "DB_PASS", "PGPASSWORD", "SMTP_PASS", "AUTH", "LICENSE", "LICENSE_KEY",
       "SIGNING_CERT", "TOTP_SEED", "PASS", "PWD_HASH", "COOKIE_SIGNING", "HMAC", "PEPPER", "KEY", "APIKEY", "GH_PAT", "TWILIO_AUTH", "NEXTAUTH", "BEARER", "CRED", "CREDS", "DB_PW", "REDIS_AUTH",
-      "SUPABASE_JWT", "MASTER_KEY_URL", "TOKEN_HEADER", "SIGNED_URL_TOKEN_NAME", "DB_PASSWORD_PROD_URL", "ENCRYPTION_SECRET_PATH", "PASSWORD_HOST", "db.password", "spring.datasource.password"].map((name): [string, string] => [name, RND]),
-    ["DSN", `https://${RND}@o1.ingest.sentry.io/4`, RND], ["WEBHOOK_URL", `https://hooks.slack.com/services/T0ABCDEF1/B0ABCDEF2/${RND}`, RND], ["DISCORD_WEBHOOK_URL", `https://discord.com/api/webhooks/123456789012345678/${RND}`, RND],
+      "SUPABASE_JWT", "db.password", "spring.datasource.password"].map((name): [string, string] => [name, RND]),
+    ...["MASTER_KEY_URL", "TOKEN_HEADER", "SIGNED_URL_TOKEN_NAME", "DB_PASSWORD_PROD_URL", "ENCRYPTION_SECRET_PATH", "PASSWORD_HOST"].map((name): [string, string, undefined, "here"] => [name, RND, undefined, "here"]),
+    ["DSN", `https://${RND}@o1.ingest.sentry.io/4`, RND, "here"], ["WEBHOOK_URL", `https://hooks.slack.com/services/T0ABCDEF1/B0ABCDEF2/${RND}`, RND], ["DISCORD_WEBHOOK_URL", `https://discord.com/api/webhooks/123456789012345678/${RND}`, RND],
     ["REDIS_URL", `redis://:${RND}@redis.prod.io:6379`, RND], ["MONGO_URI", `mongodb+srv://app:${RND}@cluster0.mongodb.net/db`, RND], ["MONGO_URI", "mongodb://app:p@ss/w0rdZ@db.host/x", "w0rdZ"],
     ["DATABASE_URL", `postgresql://db.prod.io/app?user=app&password=${RND}`, RND], ["DATABASE_URL", `Server=db;User Id=sa;Password=${RND};`, RND], ["BASIC_AUTH", `admin:${RND}`, RND],
     ["PRIVATE_PEM", `"-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBgkqhkiG9w0BAQEF\\n-----END PRIVATE KEY-----"`, "MIIEvQIB"], ["SEED_PHRASE", "abandon ability able about above absent absorb abstract absurd abuse access accident"],
-    ["OPENAI", `sk-proj-${RND}${RND}${RND}`, RND], ["GITHUB_PAT", `ghp_${RUN.slice(0, 36)}`], ["TWILIO_SID", "AC0123456789abcdef0123456789abcdef"], ["AWS_ACCESS_KEY_ID", "AKIAIOSFODNN7ABCDEFG"],
+    ["OPENAI", `sk-proj-${RND}${RND}${RND}`, RND], ["GITHUB_PAT", `ghp_${RUN.slice(0, 36)}`], ["AWS_ACCESS_KEY_ID", "AKIAIOSFODNN7ABCDEFG"],
     ["AZURE_STORAGE_CONNECTION_STRING", `DefaultEndpointsProtocol=https;AccountName=x;AccountKey=${RND}${RND}==;EndpointSuffix=core.windows.net`, RND], ["SERVICE_ACCOUNT_JSON", `{"private_key":"${RND}","client_email":"a@b"}`, RND],
     ["SUPABASE_SERVICE_ROLE", JWT("service_role")], ["PRESIGNED_URL", `https://s3.amazonaws.com/b/k?X-Amz-Signature=${"0a1b2c3d".repeat(8)}`, "0a1b2c3d0a1b"], ["API_URL", `https://api.x.io/v1?api_key=${RND}`, RND],
     ["PROXY", `http://user:${RND}@proxy:8080`, RND], ["INTERNAL_AUTHORIZATION_HEADER", `Bearer ${RND}`, RND], ["DB_PASS", "pw12ab34"],
-    ["DB_PASS", "pw12ab", undefined, "weak"], ["DB_PASS", "hunter", undefined, "weak"], ["DB_PASSWORD", "correcthorse", undefined, "weak"], ["DB_PASSWORD", "postgres", undefined, "weak"], ["PIN", "4839", undefined, "weak"], ["ADMIN_PIN", "483920", undefined, "weak"],
+    ["DB_PASS", "pw12ab", undefined, "weak"], ["DB_PASS", "hunter", undefined, "weak"], ["DB_PASSWORD", "correcthorse"], ["DB_PASSWORD", "postgres", undefined, "weak"], ["PIN", "4839", undefined, "weak"], ["ADMIN_PIN", "483920", undefined, "weak"],
     ["REDIS_URL", "redis://:pw@h:6379/0", ":pw@", "weak"],
   ];
 
@@ -68,7 +71,7 @@ describe("each credential, in each lane", () => {
       "cat .env": () => bash("cat .env", line), "cat P/.env": () => bash(`cat ${at}`, line), "cat P/.env, failing": () => bash(`cat ${at} nope`, `${line}\ncat: nope: No such file`, true),
       "cut .env": () => bash("cut -d= -f2- .env", `3000\n${bare}`), "cut P/.env": () => bash(`cut -d= -f2- ${at}`, `3000\n${bare}`), "out of reach": () => bash("cat $APP/.env", line),
       "env dump": () => bash("source .env && env", `HOME=/x\n${name}=${bare}`), "read": () => deliver("read", { path: join(dir, ".env") }, `1\tPORT=3000\n2\t${name}=${value}`),
-      ...(weak ? {} : { "a log line": () => bash("source .env && node a.js", `starting with ${bare} now`), "a failing one": () => bash("source .env && node a.js", `Error: bad ${bare}`, true) }),
+      ...(weak === "weak" ? {} : { "a log line": () => bash("source .env && node a.js", `starting with ${bare} now`), "a failing one": () => bash("source .env && node a.js", `Error: bad ${bare}`, true) }),
     };
     for (const [lane, run] of Object.entries(lanes)) {
       forget();
@@ -261,13 +264,14 @@ describe("ordinary commands", () => {
     expect(bash("head -1 client.key", "-----BEGIN PRIVATE KEY-----").withheld).toBe(true);
   });
 
-  // Hidden at 5cb528ea1 under a path-qualified name alone, because it withheld
-  // the whole output for any value of the file, and shown now: a password that
-  // is a common word is not looked for where nothing says it is one.
+  // A password that is a common word is not looked for where nothing says it is
+  // one; twelve letters are no common word.
   it("a common word is a password only beside its name", () => {
+    env("DB_PASSWORD=minioadmin\n");
+    expect(bash(`source ${slashed()}/.env && node a.js`, "auth failed for user minioadmin").text).toBe("auth failed for user minioadmin");
+    expect(bash(`source ${slashed()}/.env && node a.js`, "DB_PASSWORD: minioadmin").text).toContain("DB_PASSWORD: <set>");
     env("DB_PASSWORD=correcthorse\n");
-    expect(bash(`source ${slashed()}/.env && node a.js`, "auth failed for password correcthorse").text).toBe("auth failed for password correcthorse");
-    expect(bash(`source ${slashed()}/.env && node a.js`, "DB_PASSWORD: correcthorse").text).toContain("DB_PASSWORD: <set>");
+    expect(bash(`source ${slashed()}/.env && node a.js`, "auth failed for password correcthorse").text).not.toContain("correcthorse");
   });
 });
 

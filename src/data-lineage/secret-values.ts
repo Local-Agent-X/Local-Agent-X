@@ -131,9 +131,10 @@ export interface MaskOptions {
    *  are masked in it too. It is committed for others to read, so a real key
    *  there is a leak and not the content being worked on. */
   vendorShapes?: boolean;
-  /** Values a template file (`.env.example`) publishes: a label beside one
-   *  (`JWT_SECRET=…`) is no reason to mask it. */
-  published?: ReadonlySet<string>;
+  /** Values a credential file's own judge found to be no credential (a public
+   *  key under a public name, an identifier) or a template publishes: a label
+   *  beside one, or a public key's format, is no reason to mask it here. */
+  ordinary?: ReadonlySet<string>;
   /** The text came from a secrets-serving endpoint (isSecretEndpointUrl):
    *  every JSON `"value"` that could be a secret is one, shape or not. */
   endpoint?: boolean;
@@ -188,7 +189,7 @@ function scannerSpans(head: string, opts: MaskOptions): Span[] {
     if (m.marker || m.type === "high-entropy-token") continue;
     if (m.valueStart !== undefined && m.valueEnd !== undefined) {
       const value = head.slice(m.valueStart, m.valueEnd);
-      if (m.type === "generic" && opts.published?.has(value)) continue;
+      if (opts.ordinary?.has(value) && (m.type === "generic" || isShownInFiles(value))) continue;
       if (opts.knownOnly && m.type !== "known-secret-value" && isShownInFiles(value)) continue;
       spans.push({ start: m.valueStart, end: m.valueEnd, replacement: maskForDisplay(value), value, kind: m.pattern });
       continue;
@@ -207,7 +208,7 @@ function scannerSpans(head: string, opts: MaskOptions): Span[] {
  *  format its vendor publishes stays in a file being read (public-values.ts). */
 function keyFormatSpans(head: string, opts: MaskOptions): Span[] {
   return knownKeyFormatSpans(head)
-    .filter(({ start, end }) => !(opts.knownOnly && isShownInFiles(head.slice(start, end))))
+    .filter(({ start, end }) => { const v = head.slice(start, end); return !(isShownInFiles(v) && (opts.knownOnly || opts.ordinary?.has(v))); })
     .map(({ start, end, name }) => ({ start, end, replacement: maskForDisplay(head.slice(start, end)), value: null, kind: name }));
 }
 

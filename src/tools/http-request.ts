@@ -7,6 +7,7 @@ import { gateSecretDestinations, referencedSecretNames } from "../secret-destina
 import { ok, err, blocked } from "./result-helpers.js";
 import { checkOutboundRequest } from "./http-egress-guard.js";
 import { vouchedFor } from "../browser/site-provenance.js";
+import { userGaveSecret } from "../security/secrets/index.js";
 import { formatMissingPageLeads, gatherMissingPageLeads, isMissingPageStatus } from "./missing-page-leads.js";
 import { withholdSecretValues, secretsMaskedNote, isSecretEndpointUrl } from "../data-lineage/index.js";
 import { EgressRedirectBlocked, canonicalFetch } from "./web-egress.js";
@@ -111,7 +112,7 @@ export function createHttpRequestTool(secrets?: SecretsStore): ToolDefinition {
       const fromFile = bodyFromFile(args, sessionIdOf(args));
       if (fromFile && "error" in fromFile) return err(fromFile.error, { recovery: "Fix body_file (or pass the body inline) and retry." });
 
-      const guard = checkOutboundRequest({ url, method, body: fromFile ? fromFile.body : args.body, headers: args.headers }, vouchedFor("http_request", args, sessionIdOf(args) ?? ""));
+      const guard = checkOutboundRequest({ url, method, body: fromFile ? fromFile.body : args.body, headers: args.headers }, vouchedFor("http_request", args, sessionIdOf(args) ?? ""), (value) => userGaveSecret(sessionIdOf(args) ?? "", value));
       // A confirmable block over the inline url/body/headers was put to the
       // user by the egress gate before this ran (an unattended run never got
       // here), so only a hard block is this check's to refuse. A body_file's

@@ -16,12 +16,15 @@
 
 import { lstatSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { filesReadByCommand, isPlacedPath, isSensitivePath, type CommandRead } from "../data-lineage/index.js";
+import { credentialFilesNamed, filesReadByCommand, isPlacedPath, isSensitivePath, type CommandRead } from "../data-lineage/index.js";
+import { createLogger } from "../logger.js";
 import { realpathDeep } from "../security/layer/index.js";
 import { isDotenvFile, isEnvTemplate } from "../security/layer/sensitive-paths.js";
-import { envCredentials, parseEnvFile, type Setting } from "../security/secrets/index.js";
+import { envCredentials, envSecretSource, keepOnlyFromSource, parseEnvFile, type Setting } from "../security/secrets/index.js";
 import { fileText } from "./dotenv-view.js";
 import { EnvMask, type FileCredential } from "./env-mask.js";
+
+const logger = createLogger("tool-execution");
 
 /** The path in `HEAD:.env` (a git revision's file) or `box:.env`; any other as it is. */
 const pathInside = (path: string): string => path.replace(/^[^\\/:]{2,}:/, "");
@@ -71,7 +74,27 @@ function settingsPrinted(output: string): Setting[] {
 const from = (path: string, settings: readonly Setting[]): FileCredential[] =>
   envCredentials(settings).map((credential) => ({ credential, from: path }));
 
-const dotenvCredentials = (path: string): FileCredential[] => from(path, parseEnvFile(fileText(path) ?? "").assignments);
+/** The settings of the file at `path` now; null for one that is not there. */
+const settingsOf = (path: string, dotenv: boolean): Setting[] | null => {
+  const text = fileText(path);
+  return text === null ? null : dotenv ? parseEnvFile(text).assignments : settingsIn(text);
+};
+
+/** Its credentials. Reading it is when what it held before is let go: a value
+ *  rotated out of the file is no longer remembered from it. */
+function credentialsOf(path: string, dotenv = true): FileCredential[] {
+  const settings = settingsOf(path, dotenv);
+  if (settings === null) return [];
+  const found = from(path, settings);
+  keepOnlyFromSource(envSecretSource(path), new Set(found.flatMap((f) => f.credential.secrets.filter((s) => s.remember).map((s) => s.text))));
+  return found;
+}
+
+/** Of a file's credentials, those that are nobody's stand-in: what a template
+ *  beside it may not show. `cp .env.example .env` gives both the same
+ *  `POSTGRES_PASSWORD=postgres`, and the template goes on publishing it. */
+const forCertain = (credentials: readonly FileCredential[]): FileCredential[] =>
+  credentials.map((c) => ({ ...c, credential: { ...c.credential, secrets: c.credential.secrets.filter((s) => s.remember) } })).filter((c) => c.credential.secrets.length > 0);
 
 /** Key material has no setting to show; anything else may be mostly settings. */
 const KEY_MATERIAL = /\.(?:pem|key|p12|pfx|jks|keystore|keychain-db|enc|dpapi|db)$|^id_/i;
@@ -81,17 +104,30 @@ export interface CommandFiles {
   /** Files whose text a command withholds. */
   keyFiles: CommandRead[];
   /** Files judged value by value, and what they held before the command ran. */
-  valued: Array<{ path: string; settings: boolean; credentials: FileCredential[] }>;
-  /** Values the templates publish, as they stood before the command. */
-  published: ReadonlySet<string>;
+  valued: Array<{ path: string; as: "dotenv" | "settings" | "beside a template"; credentials: FileCredential[] }>;
+  /** Values judged no credential here, whatever they look like: the templates'
+   *  own, and the ordinary settings of the files read. */
+  ordinary: ReadonlySet<string>;
   /** Some file could not be placed, so its values are read off the output. */
   outOfReach: boolean;
   printed: boolean;
 }
 
+/** What the command reads, or null for nothing. Should judging it fail, every
+ *  credential file it names is withheld: never shown unjudged. */
 export function commandFilesBefore(command: string, cwd: string): CommandFiles | null {
-  const reads = filesReadByCommand(command, cwd);
-  if (reads.length === 0) return null;
+  let reads: CommandRead[] = [];
+  try {
+    reads = filesReadByCommand(command, cwd);
+    return reads.length === 0 ? null : judged(reads, cwd);
+  } catch (e) {
+    logger.error(`credential files of a command could not be judged, so they are withheld: ${(e as Error).name}`);
+    const named = reads.length > 0 ? reads.filter((r) => r.kind === "sensitive") : credentialFilesNamed(command, cwd);
+    return { keyFiles: named, valued: [], ordinary: new Set(), outOfReach: false, printed: false };
+  }
+}
+
+function judged(reads: readonly CommandRead[], cwd: string): CommandFiles {
   // `git show HEAD:.env`: the committed file is nearly always the one on disk.
   const onDisk = (r: CommandRead) => (isPlacedPath(r.path) ? r.path : resolve(cwd, pathInside(r.path)));
   const kind = (r: CommandRead): "key" | "dotenv" | "template" | "settings" => {
@@ -103,22 +139,26 @@ export function commandFilesBefore(command: string, cwd: string): CommandFiles |
   };
   const kinds = reads.map((r) => ({ r, is: kind(r) }));
   const valued: CommandFiles["valued"] = [];
-  const add = (path: string, settings: boolean) => {
+  const ordinary = new Set<string>();
+  const add = (path: string, as: "dotenv" | "settings" | "beside a template") => {
     if (valued.some((v) => v.path === path)) return;
-    valued.push({ path, settings, credentials: settings ? from(path, settingsIn(fileText(path) ?? "")) : dotenvCredentials(path) });
+    const credentials = credentialsOf(path, as !== "settings");
+    valued.push({ path, as, credentials: as === "beside a template" ? forCertain(credentials) : credentials });
+    if (as !== "beside a template") for (const s of settingsOf(path, as !== "settings") ?? []) ordinary.add(s.value);
   };
-  const published = new Set<string>();
+  for (const { r, is } of kinds) if (is === "dotenv" || is === "settings") add(onDisk(r), is);
   for (const { r, is } of kinds) {
-    if (is === "dotenv" || is === "settings") add(onDisk(r), is === "settings");
     if (is !== "template") continue;
-    for (const path of dotenvBeside(onDisk(r))) add(path, false);
-    for (const a of parseEnvFile(fileText(onDisk(r)) ?? "").assignments) published.add(a.value);
+    for (const path of dotenvBeside(onDisk(r))) add(path, "beside a template");
+    for (const a of settingsOf(onDisk(r), true) ?? []) ordinary.add(a.value);
   }
-  // A value a dotenv file holds is that file's, whatever a template says.
-  for (const v of valued) for (const { credential } of v.credentials) for (const s of [credential.value, ...credential.secrets.map((x) => x.text)]) published.delete(s);
+  // A credential of a file read is that, whatever a template says.
+  for (const v of valued) for (const { credential } of v.credentials) for (const s of [credential.value, ...credential.secrets.map((x) => x.text)]) ordinary.delete(s);
+  // Re-wrapped or encoded, a value cannot be found in the output to be hidden.
+  const holdsOne = (r: CommandRead) => valued.find((v) => v.path === onDisk(r))?.credentials.some((c) => c.credential.secrets.some((s) => s.remember)) === true;
   return {
-    keyFiles: kinds.filter((k) => k.is === "key").map((k) => k.r),
-    valued, published,
+    keyFiles: kinds.filter(({ r, is }) => is === "key" || (r.reshaped && is !== "template" && holdsOne(r))).map((k) => k.r),
+    valued, ordinary,
     outOfReach: kinds.some(({ r, is }) => is === "dotenv" && !isPlacedPath(r.path)),
     printed: kinds.some(({ r, is }) => (is === "dotenv" || is === "settings") && r.prints),
   };
@@ -126,12 +166,20 @@ export function commandFilesBefore(command: string, cwd: string): CommandFiles |
 
 /** The mask over what the command printed, by its files before it ran and now. */
 export function maskOf(files: CommandFiles, output: string): EnvMask {
-  const now = files.valued.flatMap(({ path, settings }) => (settings ? from(path, settingsIn(fileText(path) ?? "")) : dotenvCredentials(path)));
-  const printed = files.outOfReach || files.printed ? from(files.valued[0]?.path ?? "a credential file", settingsPrinted(output)) : [];
-  return new EnvMask([...files.valued.flatMap((v) => v.credentials), ...now, ...printed], files.printed || files.outOfReach);
+  // The files as they are now, for one the command made (`vercel env pull && cat`).
+  const now = files.valued.flatMap(({ path, as }) => { const all = credentialsOf(path, as !== "settings"); return as === "beside a template" ? forCertain(all) : all; });
+  const held = [...files.valued.flatMap((v) => v.credentials), ...now];
+  // What no file read here holds: one out of reach, or gone. Nothing withdraws
+  // it later, so a value a file does hold is that file's and not the output's.
+  const texts = new Set(held.flatMap((c) => c.credential.secrets.map((s) => s.text)));
+  const printed = files.outOfReach || files.printed
+    ? from(`${files.valued[0]?.path ?? "a credential file"}, as a command printed it`, settingsPrinted(output)).filter((c) => !c.credential.secrets.every((s) => texts.has(s.text)))
+    : [];
+  return new EnvMask([...held, ...printed], files.printed || files.outOfReach);
 }
 
-/** The mask over a template's text: every value a dotenv file beside it holds. */
+/** The mask over a template's text: every credential a dotenv file beside it
+ *  holds for certain. */
 export function templateMask(path: string): EnvMask {
-  return new EnvMask(dotenvBeside(path).flatMap(dotenvCredentials), true);
+  return new EnvMask(dotenvBeside(path).flatMap((file) => forCertain(credentialsOf(file))), false);
 }

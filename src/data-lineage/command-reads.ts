@@ -61,6 +61,18 @@ const GREP_BINS: ReadonlySet<string> = new Set(["grep", "egrep", "fgrep", "rg", 
 const GREP_NAME_ONLY_FLAGS = /^(?:-[a-zA-Z]*[lLcq][a-zA-Z]*|--files-with(?:out)?-match(?:es)?|--count|--quiet|--silent)$/;
 // Their first operand is a program, and `.key` is one (`jq .key config.json`).
 const JSON_QUERY_BINS: ReadonlySet<string> = new Set(["jq", "yq", "gojq", "jaq"]);
+// Commands whose output is their input in another shape, where no value of it
+// can be found: re-wrapped, reversed, encoded, dumped.
+const RESHAPES_BINS: ReadonlySet<string> = new Set(["fold", "fmt", "xxd", "od", "hexdump", "base64", "base32", "basenc", "rev", "split", "csplit", "uuencode", "gzip", "bzip2", "xz", "zstd"]);
+
+/** `tr a-z A-Z` and `cut -c1-30` do too; `tr -d '"'` and `cut -d= -f2` leave values whole. */
+function reshapes(p: CommandPosition): boolean {
+  const args = p.words.slice(p.at + 1);
+  if (p.bin === "tr") return args.filter((a) => !a.startsWith("-")).length > 1 && args.some((a) => /[A-Za-z0-9!]-[A-Za-z0-9~]|\[:/.test(a));
+  if (p.bin === "cut") return args.some((a) => /^(?:-[a-zA-Z]*[cb]|--(?:characters|bytes))/.test(a));
+  return RESHAPES_BINS.has(p.bin);
+}
+
 /** An option naming what a command is to leave alone. */
 const LEAVES_OUT = /^--(?:exclude|ignore)(?:-[a-z]+)*(?:=|$)/;
 
@@ -172,6 +184,8 @@ export interface CommandRead {
   prints: boolean;
   /** Named with no separator (`server.key`), so only its name says what it is. */
   bare: boolean;
+  /** The command shows it, and one of its programs reshapes what it is given. */
+  reshaped?: true;
   /** The command was too long to read, so nothing else about it is known. */
   unread?: true;
 }
@@ -243,7 +257,8 @@ function soleFolder(placed: readonly PlacedPosition[]): string | null {
  */
 export const MAX_COMMAND_READ = 256 * 1024;
 
-function namedInLongText(command: string, cwd: string | undefined): CommandRead[] {
+/** Every credential file the text of a command names, read or not. */
+export function credentialFilesNamed(command: string, cwd: string | undefined): CommandRead[] {
   const found = new Set<string>();
   for (const [word] of command.matchAll(/[^\s"'`;|&()<>=,{}@]{1,4096}/g)) if (isSensitivePath(word)) found.add(word);
   return [...found].slice(0, 64).map((word) => ({
@@ -262,7 +277,7 @@ function namedInLongText(command: string, cwd: string | undefined): CommandRead[
  */
 export function filesReadByCommand(command: string, cwd?: string): CommandRead[] {
   if (!command) return [];
-  if (command.length > MAX_COMMAND_READ) return namedInLongText(command, cwd);
+  if (command.length > MAX_COMMAND_READ) return credentialFilesNamed(command, cwd);
   const source = readSourceText(command);
   const walk: Walk = { placed: [], bare: [] };
   // A heredoc a shell runs is a command of its own; one that is text is not.
@@ -287,7 +302,8 @@ export function filesReadByCommand(command: string, cwd?: string): CommandRead[]
     for (const word of fileWords(p)) consider(word, folder, prints);
   }
   for (const { target, ...folder } of walk.bare) consider(target, folder, true);
-  return [...found.values()];
+  const reshaped = walk.placed.some((p) => reshapes(p.position));
+  return [...found.values()].map((r) => (reshaped && r.prints ? { ...r, reshaped: true } : r));
 }
 
 /** The paths of the credential files a command reads ({@link filesReadByCommand}):

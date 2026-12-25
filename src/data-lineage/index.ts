@@ -52,7 +52,7 @@ export {
   detectSecretsInOutput,
 } from "./paths.js";
 
-export { filesReadByCommand, sensitivePathsReadByCommand, isPlacedPath } from "./command-reads.js";
+export { credentialFilesNamed, filesReadByCommand, sensitivePathsReadByCommand, isPlacedPath } from "./command-reads.js";
 export type { CommandRead } from "./command-reads.js";
 
 export {

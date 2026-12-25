@@ -11,7 +11,9 @@ export {
 	unregisterRedactedSecretValue,
 	isHeldSecret,
 	envSecretSource,
-	heldSecretValuesIn,
+	heldSecretsIn,
+	keepOnlyFromSource,
+	vaultNameOf,
 	appSecretSource,
 	vaultSecretSource,
 	isAppAtRestSecretBasename,
@@ -22,7 +24,7 @@ export {
 	PROJECTION_SECRETS_DIRNAME,
 	CONTAINER_SECRETS_MOUNT,
 } from "./known-secrets.js";
-export { CREDENTIAL_ENV_PREFIXES, CREDENTIAL_KEY_PATTERNS, redact, maskForDisplay, isMaskedDisplay, namesCredential, credentialNameClass } from "./credential-patterns.js";
+export { CREDENTIAL_ENV_PREFIXES, CREDENTIAL_KEY_PATTERNS, redact, maskForDisplay, isMaskedDisplay, namesCredential, credentialNameClass, nameHoldsCredential } from "./credential-patterns.js";
 export type { SecretMatch } from "./secret-scanner.js";
 export { redactCredentials, redactEventCredentials, redactLeaves } from "./credentials.js";
 export { knownKeyFormatSpans } from "./known-key-formats.js";
@@ -30,8 +32,8 @@ export { maskErrorText } from "./error-text-mask.js";
 export { isReferenceField, redactReference } from "./reference-fields.js";
 export { outboundPayloadParts } from "./outbound-payload.js";
 export { isShownInFiles } from "./public-values.js";
-export { isStrongSecret } from "./plain-value.js";
-export { envCredentials } from "./env-credentials.js";
+export { envCredentials, isStoredSetting } from "./env-credentials.js";
+export { recordUserGiven, userGaveSecret } from "./user-given.js";
 export type { EnvCredential, Setting } from "./env-credentials.js";
 export { parseEnvFile, assignmentIn, maskFrom, ValueReader, ENV_VALUE_MASK } from "./env-file.js";
 export type { EnvAssignment, EnvFile, EnvLine } from "./env-file.js";

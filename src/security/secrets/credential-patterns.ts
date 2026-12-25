@@ -169,29 +169,44 @@ export function namesCredential(name: string): boolean {
 
 // ── A variable's name, in a file of credentials ──
 // Read word by word (`DB_PASS`, `db.password`, `apiKey`, `GH_PAT`). What the
-// name proves differs, so the answer is a class and not a yes: under a
-// password's name any value is one (`postgres`); under a secret's, any but a
-// switch or a number; and a key, a salt or a signature may be an ordinary
-// identifier (`PRIMARY_KEY=order_id`), which only the value can tell
+// name proves differs, so the answer is a class and not a yes. The last word
+// decides what the value IS: a `GOOGLE_SHEET_ID` is an identifier and a
+// `TOKEN_ENDPOINT` an address, whatever stands before. Otherwise a password's
+// name makes any value one (`postgres`); a secret's, any but a switch or an
+// address; and a key, a salt or a signature may be an ordinary identifier
+// (`PRIMARY_KEY=order_id`), which only the value can tell
 // (env-credentials.ts).
-const PASSWORD_WORD = /^(?:pass|pwd|pw|pin|pins|\w*(?:password|passwd|passphrase))$/;
+const PASSWORD_WORD = /^(?:pass|pwd|pw|pin|pins|passcode|\w*(?:password|passwd|passphrase))$/;
 const SECRET_WORD = /^(?:secrets?|credentials?|creds?|bearer|pat|mnemonic|phrase|\w*(?:secret|token|apikey))$/;
-const KEY_WORD = /^(?:key|auth|nextauth|authorization|salt|pepper|dsn|hmac|sign|signing|signature|sig|iv|nonce|seed|totp|otp|license|licence|jwt|sid|cookie|cert|encryption)$/;
-/** A key whose kind says it is secret, unlike a sort key or a cache key. */
-const SECRET_KEY = /(?:^|_)(?:api|access|private|secret|master|encryption|signing|session|license|service|account)_key(?:_|$)/;
-/** What a last word says the value is ABOUT a credential, rather than one. */
-const ABOUT = /_(?:url|uri|name|path|file|dir|host|port|ttl|expiry|expiration|expires|in|at|limit|length|count|budget|type|algorithm|alg|enabled|issuer|audience|header|prefix|rounds)$/;
+const KEY_WORD = /^(?:key|auth|nextauth|authorization|salt|pepper|dsn|hmac|sign|signing|signature|sig|iv|nonce|seed|totp|otp|license|licence|jwt|cookie|cert|encryption)$/;
+/** A key whose kind says it is secret, and one whose kind says it is not. */
+const SECRET_KEY = /(?:^|_)(?:api|access|private|secret|master|encryption|signing|session|license|service|account)_key(?:_|$)|(?:^|_)(?:recovery|backup)_codes?$/;
+const LOOKUP_KEY = /(?:^|_)(?:cache|sort|primary|partition|idempotency|foreign|object|row|routing|translation|i18n|sitemap)_key$/;
+/** Last words of a thing's own name: random-looking, and meant to be passed around. */
+const IDENTIFIER = /(?:^|_)(?:ids?|sids?|address|addr|ref|arn|region|bucket|project|org|organization|team|tenant|account|channel|pool|scopes?|hash|hasher|program|mint|table|image|sha|commit|fingerprint|digest|checksum|revision|version|email|user|username|domain|namespace|cluster|zone|audience|issuer|realm)$/;
+/** Last words that say the value is a fact ABOUT a credential, or where one is. */
+const ABOUT = /_(?:url|uri|name|path|file|dir|host|port|ttl|expiry|expiration|expires|in|at|limit|length|count|budget|type|algorithm|alg|enabled|header|prefix|rounds|endpoint|template|options)$|(?:token|auth)_cookie$/;
 
-export type CredentialNameClass = "password" | "secret" | "key";
+export type CredentialNameClass = "password" | "secret" | "key" | "identifier" | "about";
 
 /** What a variable's name says its value is, or null when it says nothing. */
 export function credentialNameClass(name: string): CredentialNameClass | null {
   const words = name.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
   const each = words.split("_");
-  const cls = each.some((w) => PASSWORD_WORD.test(w)) ? "password"
-    : each.some((w) => SECRET_WORD.test(w)) || SECRET_KEY.test(words) || (namesCredential(name) && !/(?:^|_)(?:key|cookie|authorization)$/.test(words)) ? "secret"
-    : each.some((w) => KEY_WORD.test(w)) ? "key" : null;
-  return cls !== null && ABOUT.test(words) ? "key" : cls;
+  const password = each.some((w) => PASSWORD_WORD.test(w));
+  // A password's hash is the password to whoever can guess at it.
+  if (password && each[each.length - 1] === "hash") return "password";
+  if (IDENTIFIER.test(words) || LOOKUP_KEY.test(words)) return "identifier";
+  if (ABOUT.test(words)) return "about";
+  if (password) return "password";
+  if (each.some((w) => SECRET_WORD.test(w)) || SECRET_KEY.test(words) || (namesCredential(name) && !/(?:^|_)(?:key|cookie|authorization)$/.test(words))) return "secret";
+  return each.some((w) => KEY_WORD.test(w)) ? "key" : null;
+}
+
+/** Does the name say the value IS a credential, and not a fact about one? */
+export function nameHoldsCredential(name: string): boolean {
+  const cls = credentialNameClass(name);
+  return cls === "password" || cls === "secret" || cls === "key";
 }
 
 const PEM_BLOCK = "Private Key (PEM)";

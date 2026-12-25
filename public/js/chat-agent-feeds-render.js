@@ -88,6 +88,20 @@ function isTerminalStatus(status) {
   return !!TERMINAL_AGENT_STATUSES[String(status == null ? '' : status).trim().toLowerCase()];
 }
 
+// Pure: what an agent was asked to do, above its card. The text is the words
+// of whoever started it: an orchestrator opens its workers' instructions with
+// notes to the worker ("How this harness works…"). Shown bare, those read as
+// the app talking to the user (2026-12-25), so the block says whose words
+// they are and shows two lines until it is opened (chat-agent-feeds-actions.js).
+function agentPromptHtml(rec) {
+  var prompt = String(rec.currentTask || '').trim();
+  if (!prompt) return '';
+  var long = prompt.length > 120 || prompt.indexOf('\n') >= 0;
+  return '<div class="job-prompt"><div class="job-prompt-label">What it was asked to do</div>' +
+    '<div class="job-prompt-text">' + esc(prompt) + '</div>' +
+    (long ? '<button class="job-prompt-more" data-prompt-toggle>Show more</button>' : '') + '</div>';
+}
+
 // Single owner of the control row. Both the initial render and
 // updateAgentFeed's targeted rewrite call this — they used to carry separate
 // copies of the markup, which had already drifted (the rewrite silently

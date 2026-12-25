@@ -219,6 +219,21 @@ describe("renderBackgroundTasks", () => {
     expect(detail.querySelector(".job-prompt-text")!.textContent).toBe("Build the CRM\nwith three pages");
   });
 
+  it("a worker's instructions are shown as what it was asked to do, never as bare text of the app's", () => {
+    const brief = "How this harness works (not part of the problem): your harness work folder is an empty scratch folder.\n\nFix the sign-out race.";
+    const job = { root: root(), a: worker("a", { currentTask: brief }) };
+    const el = toEl(api.renderBackgroundTasks(job, { expanded: { a: 1 } }, NOW));
+    const prompt = [...el.querySelectorAll(".job-prompt")].find((p) => p.textContent!.includes("harness work folder"))!;
+    expect(prompt.firstElementChild!.className).toBe("job-prompt-label");
+    expect(prompt.firstElementChild!.textContent).toBe("What it was asked to do");
+    // Whole, behind the toggle: the user can still read every word of it.
+    expect(prompt.querySelector(".job-prompt-text")!.textContent).toBe(brief);
+    expect(prompt.querySelector("[data-prompt-toggle]")!.textContent).toBe("Show more");
+    // A one-line prompt has nothing more to show.
+    const short = { root: root(), a: worker("a", { currentTask: "Fix the sign-out race." }) };
+    expect(toEl(api.renderBackgroundTasks(short, { expanded: { a: 1 } }, NOW)).querySelector('#agent-row-a ~ .job-row-detail [data-prompt-toggle]')).toBeNull();
+  });
+
   it("a stalled op says so on its row", () => {
     const map = { solo: root({ id: "solo", lastActivityMs: NOW - api.JOB_STALL_MS - 60_000 }) };
     const el = toEl(api.renderBackgroundTasks(map, {}, NOW));

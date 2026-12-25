@@ -235,11 +235,8 @@ function jobActivityLabel(rec) {
 // until expanded; kept in the DOM so targeted writes never miss their
 // selectors.
 function jobDetailHtml(rec, expanded) {
-  var prompt = String(rec.currentTask || '').trim();
   return '<div class="job-row-detail" style="display:' + (expanded ? 'block' : 'none') + '">' +
-    (prompt ? '<div class="job-prompt"><div class="job-prompt-text">' + esc(prompt) + '</div>' +
-      (prompt.length > 280 ? '<button class="job-prompt-more" data-prompt-toggle>Show more</button>' : '') + '</div>' : '') +
-    renderAgentCard(rec) + '</div>';
+    agentPromptHtml(rec) + renderAgentCard(rec) + '</div>';
 }
 
 // Pure: one worker row. The row id mirrors the card id so the sync tick can

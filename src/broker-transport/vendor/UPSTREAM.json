@@ -3,7 +3,7 @@
   "files": {
     "protocol.ts": {
       "upstream": "packages/protocol/src/index.ts",
-      "sha256": "83221ae0b1cb3bb08e6a96dbe655c2c735fcecbfd0f09108371186e4ff0895c5"
+      "sha256": "b5d35d80526be845c4acf8cb58962c3dfd0b83b51b0041c0ea60fb89430c54b0"
     },
     "guards.ts": {
       "upstream": "packages/protocol/src/guards.ts",
@@ -23,7 +23,7 @@
     },
     "chat.ts": {
       "upstream": "packages/protocol/src/chat.ts",
-      "sha256": "f4f1cb7ff28330d721cd5cd64b5ee0f845632cea182f7e92174063704f73c7e1"
+      "sha256": "6ac7b60cbc149c9855400242e43138fbf46745719a77c24ace178cb4ad107845"
     },
     "approval.ts": {
       "upstream": "packages/protocol/src/approval.ts",
@@ -71,7 +71,7 @@
     },
     "account-api.ts": {
       "upstream": "packages/client/src/account-api.ts",
-      "sha256": "7e006a1a61d4cd5745b1e739a7a397b12afaa440b737b2c3a90900b5b8f10ca2"
+      "sha256": "01dc2932b7a030f68f636d7a524b9fcd2d80b4ce7ba8b1b439107fc9d89e252e"
     },
     "device-code-login.ts": {
       "upstream": "packages/client/src/device-code-login.ts",
@@ -132,6 +132,10 @@
     "projects.ts": {
       "upstream": "packages/protocol/src/projects.ts",
       "sha256": "2597229dd9efb5d2986aa8109f8fc6eeb98374d3fc6d37c19a66e4d831bd84b7"
+    },
+    "message-ids.ts": {
+      "upstream": "packages/protocol/src/message-ids.ts",
+      "sha256": "e1d06a4f14e74c54a2434a4d776719e2e80fd9338f85147cf28117c1d7c076e2"
     }
   }
 }

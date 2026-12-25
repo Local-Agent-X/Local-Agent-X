@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2686 non-test source files · 15 oversized · 350 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2687 non-test source files · 15 oversized · 350 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -28,20 +28,20 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/workspace/` | 112 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 102 | 32 | L |  |
-| `src/memory/` | 85 | 170 | XL | 1 |
+| `src/memory/` | 87 | 170 | XL | 1 |
 | `src/data-lineage/` | 72 | 13 | L |  |
 | `src/agency/` | 69 | 61 | XL |  |
-| `src/chat-ws/` | 68 | 25 | L |  |
+| `src/chat-ws/` | 67 | 25 | L |  |
 | `src/browser/` | 63 | 111 | XL | 1 |
 | `src/local-runtimes/` | 56 | 36 | XL |  |
 | `src/tool-policy/` | 54 | 22 | L |  |
+| `src/broker-transport/` | 50 | 58 | XL | 1 |
 | `src/agent-store/` | 47 | 9 | M |  |
 | `src/threat/` | 43 | 13 | L |  |
 | `src/auth/` | 42 | 14 | L |  |
 | `src/agents/` | 39 | 51 | XL |  |
 | `src/autonomy/` | 37 | 7 | M |  |
 | `src/inbox/` | 37 | 9 | L |  |
-| `src/broker-transport/` | 36 | 57 | XL | 1 |
 | `src/context-manager/` | 33 | 19 | M |  |
 | `src/protocols/` | 32 | 53 | XL |  |
 | `src/agent-request/` | 31 | 21 | L |  |
@@ -479,6 +479,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/bridges/integrations.ts#handleIntegrationsRoutes` — 80+ own code lines (cap 100)
 - `src/routes/bridges/secrets.ts#handleSecretsRoutes` — 80+ own code lines (cap 100)
 - `src/routes/chat.ts#handleChatRoutes` — 80+ own code lines (cap 100)
+- `src/routes/chat/delegation-handoff.ts#runDelegationHandoff` — 80+ own code lines (cap 100)
 - `src/routes/connector-proxy.ts#handleConnectorProxyRoutes` — 80+ own code lines (cap 100)
 - `src/routes/settings/local-runtimes.ts#handleLocalRuntimesRoutes` — 80+ own code lines (cap 100)
 - `src/routes/settings/providers.ts#handleProvidersRoutes` — 80+ own code lines (cap 100)
@@ -547,7 +548,6 @@ job. Comments are free: never cut them to fit.
 - `src/routes/apps.ts#handleAppRoutes` — 70+ own code lines (cap 100)
 - `src/routes/autopilot.ts#handleAutopilotRoutes` — 70+ own code lines (cap 100)
 - `src/routes/bridges/auth/core-openai.ts#handleCoreAuthRoutes` — 70+ own code lines (cap 100)
-- `src/routes/chat/delegation-handoff.ts#runDelegationHandoff` — 70+ own code lines (cap 100)
 - `src/routes/issues.ts#handleIssueRoutes` — 70+ own code lines (cap 100)
 - `src/routes/mcp-servers.ts#handleMcpServerRoutes` — 70+ own code lines (cap 100)
 - `src/routes/memory-upkeep.ts#handleMemoryUpkeepRoutes` — 70+ own code lines (cap 100)

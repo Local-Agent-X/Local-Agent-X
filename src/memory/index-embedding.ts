@@ -158,6 +158,8 @@ export function cacheEmbedding(
   // All-zero vectors are the providers' degraded-mode value (Ollama wedged,
   // key missing), not data. Persisting one poisons recall for that chunk
   // permanently — it would never be re-embedded once the provider recovers.
+  // purgeZeroVectorEmbeddingCache runs once per database on the strength of
+  // this refusal: a second writer to the cache must refuse them too.
   if (embedding.length === 0 || embedding.every((v) => v === 0)) return;
   db
     .prepare(

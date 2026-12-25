@@ -1,8 +1,7 @@
 import type { RouteHandler } from "../../../server-context.js";
 import { jsonResponse, safeParseBody, safeErrorMessage } from "../../../server-utils.js";
 import { createLogger } from "../../../logger.js";
-import { execSync as _execSync } from "node:child_process";
-import { npmAugmentedEnv, resetNpmAugmentedEnvCache } from "../../../anthropic-client/cli-path.js";
+import { cliVersionOutput, npmAugmentedEnv, resetNpmAugmentedEnvCache, resolveNpmGlobalBin } from "../../../anthropic-client/cli-path.js";
 
 const logger = createLogger("routes.bridges.auth");
 
@@ -18,6 +17,7 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
     try {
       const { exec } = await import("node:child_process");
       const { promisify } = await import("node:util");
+      await resolveNpmGlobalBin();
       const { stdout, stderr } = await promisify(exec)("claude auth logout", {
         timeout: 15_000,
         env: npmAugmentedEnv(),
@@ -42,8 +42,10 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
     let cliInstalled = false;
     let cliAuthenticated = false;
     let cliVersion: string | null = null;
-    try {
-      const out = _execSync("claude --version", { timeout: 5000, stdio: "pipe", env: npmAugmentedEnv() }).toString().trim();
+    // Asked without holding the event loop: the UI polls this as it loads,
+    // and the CLI takes about a second to answer (cli-path.ts).
+    const out = await cliVersionOutput("claude");
+    if (out !== null) {
       cliInstalled = true;
       // Output looks like "2.1.116 (Claude Code)" — keep just the semver head.
       const m = out.match(/(\d+\.\d+\.\d+)/);
@@ -55,7 +57,7 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
         const { isAnthropicCliAuthenticated } = await import("../../../auth/anthropic.js");
         cliAuthenticated = isAnthropicCliAuthenticated();
       } catch {}
-    } catch {}
+    }
     // Treat as authenticated if we have valid tokens OR the CLI itself is logged in
     const hasValidTokens = !!tokens && !isAnthropicTokenExpired(tokens);
     const authenticated = hasValidTokens || cliAuthenticated;
@@ -71,20 +73,13 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
     // short-circuiting on a cached version. UI exposes this separately so
     // users can refresh without removing the package first.
     try {
-      const before = (() => {
-        try {
-          return _execSync("claude --version", { timeout: 5000, stdio: "pipe", env: npmAugmentedEnv() }).toString().trim().match(/(\d+\.\d+\.\d+)/)?.[1] ?? null;
-        } catch { return null; }
-      })();
+      const before = (await cliVersionOutput("claude"))?.match(/(\d+\.\d+\.\d+)/)?.[1] ?? null;
       const { exec } = await import("node:child_process");
       const { promisify } = await import("node:util");
       const { stdout, stderr } = await promisify(exec)("npm install -g @anthropic-ai/claude-code@latest", { timeout: 180_000 });
       resetNpmAugmentedEnvCache();
-      let after = "unknown";
-      try {
-        const out = _execSync("claude --version", { timeout: 5000, stdio: "pipe", env: npmAugmentedEnv() }).toString().trim();
-        after = out.match(/(\d+\.\d+\.\d+)/)?.[1] ?? out;
-      } catch {}
+      const out = await cliVersionOutput("claude");
+      const after = out === null ? "unknown" : out.match(/(\d+\.\d+\.\d+)/)?.[1] ?? out;
       json(200, { ok: true, before, after, changed: before !== after, output: (stdout + stderr).slice(-500) });
     } catch (e) { json(500, { error: `Update failed: ${safeErrorMessage(e)}` }); }
     return true;
@@ -95,8 +90,7 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
       const { promisify } = await import("node:util");
       const { stdout, stderr } = await promisify(exec)("npm install -g @anthropic-ai/claude-code", { timeout: 120_000 });
       resetNpmAugmentedEnvCache(); // re-detect in case the prefix changed
-      let version = "unknown";
-      try { version = _execSync("claude --version", { timeout: 5000, stdio: "pipe", env: npmAugmentedEnv() }).toString().trim(); } catch {}
+      const version = (await cliVersionOutput("claude")) ?? "unknown";
       json(200, { ok: true, version, output: (stdout + stderr).slice(-500) });
     } catch (e) { json(500, { error: `Install failed: ${safeErrorMessage(e)}` }); }
     return true;

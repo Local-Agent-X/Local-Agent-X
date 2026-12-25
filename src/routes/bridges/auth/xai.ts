@@ -1,10 +1,9 @@
 import type { RouteHandler } from "../../../server-context.js";
 import { jsonResponse, safeParseBody, safeErrorMessage } from "../../../server-utils.js";
 import { createLogger } from "../../../logger.js";
-import { execSync as _execSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { npmAugmentedEnv } from "../../../anthropic-client/cli-path.js";
+import { cliVersionOutput, npmAugmentedEnv } from "../../../anthropic-client/cli-path.js";
 
 const logger = createLogger("routes.bridges.auth");
 
@@ -82,8 +81,8 @@ export const handleXaiAuthRoutes: RouteHandler = async (method, url, req, res, c
       // distinction as Codex/Claude): the `grok` binary signs into its own
       // store at ~/.grok/auth.json via `grok login`, which is what the
       // self_edit surgeon reads. Surface install + sign-in as distinct states.
-      let cliInstalled = false;
-      try { _execSync("grok --version", { timeout: 5000, stdio: "pipe", env: grokAugmentedEnv() }); cliInstalled = true; } catch {}
+      // Asked without holding the event loop: the UI polls this as it loads.
+      const cliInstalled = (await cliVersionOutput("grok", grokAugmentedEnv)) !== null;
       let cliAuthenticated = false;
       if (cliInstalled) {
         try { const { existsSync } = await import("node:fs"); cliAuthenticated = existsSync(join(homedir(), ".grok", "auth.json")); }
@@ -106,8 +105,7 @@ export const handleXaiAuthRoutes: RouteHandler = async (method, url, req, res, c
         ? `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://x.ai/cli/install.ps1 | iex"`
         : "curl -fsSL https://x.ai/cli/install.sh | bash";
       const { stdout, stderr } = await promisify(exec)(installCmd, { timeout: 180_000 });
-      let version = "unknown";
-      try { version = _execSync("grok --version", { timeout: 5000, stdio: "pipe", env: grokAugmentedEnv() }).toString().trim(); } catch {}
+      const version = (await cliVersionOutput("grok", grokAugmentedEnv)) ?? "unknown";
       json(200, { ok: true, version, output: (stdout + stderr).slice(-500) });
     } catch (e) { json(500, { error: `Install failed: ${safeErrorMessage(e)}` }); }
     return true;
@@ -122,9 +120,8 @@ export const handleXaiAuthRoutes: RouteHandler = async (method, url, req, res, c
   if (method === "POST" && url.pathname === "/api/auth/xai/cli-login") {
     try {
       const { spawn } = await import("node:child_process");
+      if ((await cliVersionOutput("grok", grokAugmentedEnv)) === null) { json(400, { error: "Grok Build CLI not installed. Install it first." }); return true; }
       const env = grokAugmentedEnv();
-      try { _execSync("grok --version", { timeout: 5000, stdio: "pipe", env }); }
-      catch { json(400, { error: "Grok Build CLI not installed. Install it first." }); return true; }
 
       if (grokCliLoginProc && grokCliLoginProc.exitCode === null) {
         try { grokCliLoginProc.kill(); } catch {}

@@ -18,7 +18,7 @@ export interface VoiceTier {
   kind?: "sidecar" | "native";
   // Lowercase substrings that ALL must appear in a process's command line to
   // identify it as this tier's sidecar. Used by the orphan reaper to find
-  // hung sidecars by signature when they've stopped listening (so pidOnPort
+  // hung sidecars by signature when they've stopped listening (so the port lookup
   // misses them). Omit for native tiers.
   procMatch?: string[];
   // Import-name dirs that must be present in the venv's site-packages for the

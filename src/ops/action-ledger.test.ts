@@ -1,9 +1,24 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, existsSync, readdirSync } from "node:fs";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { mkdtempSync, rmSync, existsSync, readdirSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+
+// Which ledger files a read opened. The real read runs.
+const openedLedgers = vi.hoisted(() => [] as string[]);
+vi.mock("../persistence/durable-jsonl.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../persistence/durable-jsonl.js")>();
+  return {
+    ...actual,
+    readDurableJsonl: ((path: string, ...rest: unknown[]) => {
+      openedLedgers.push(basename(path));
+      return (actual.readDurableJsonl as (...a: unknown[]) => unknown)(path, ...rest);
+    }) as typeof actual.readDurableJsonl,
+  };
+});
+
 import {
   appendActionLedger,
+  readAllEntriesSince,
   readSessionActions,
   recentActions,
   type ActionLedgerEntry,
@@ -89,5 +104,53 @@ describe("action-ledger IO", () => {
     appendActionLedger(entry({ actions: [{ tool: "c", status: "ok" }] }));
     const flat = recentActions("sess-1", 2);
     expect(flat).toEqual([{ tool: "b", status: "error" }, { tool: "c", status: "ok" }]);
+  });
+});
+
+// One ledger per session, and a consolidation run wants only what was logged
+// since its last one. On a machine with 2,737 ledgers, opening every one of
+// them (a lock each) held the event loop for four seconds (2026-12-25).
+describe("readAllEntriesSince", () => {
+  const WATERMARK = "2026-06-06T10:30:00.000Z";
+  const ledgerOf = (sessionId: string): string => join(dir, "action-log", `${sessionId}.jsonl`);
+  const lastWrittenAt = (sessionId: string, iso: string): void => utimesSync(ledgerOf(sessionId), new Date(iso), new Date(iso));
+
+  beforeEach(() => {
+    appendActionLedger(entry({ sessionId: "sess-idle", opId: "op-old", ts: "2026-05-30T09:00:00.000Z" }));
+    lastWrittenAt("sess-idle", "2026-05-30T09:00:01.000Z");
+    appendActionLedger(entry({ sessionId: "sess-busy", opId: "op-before", ts: "2026-06-06T10:00:00.000Z" }));
+    appendActionLedger(entry({ sessionId: "sess-busy", opId: "op-after", ts: "2026-06-06T11:00:00.000Z" }));
+    appendActionLedger(entry({ sessionId: "sess-new", opId: "op-newest", ts: "2026-06-06T12:00:00.000Z" }));
+    openedLedgers.length = 0;
+  });
+
+  it("returns what every session logged after the given time, oldest first, without opening a ledger not written since", async () => {
+    const entries = await readAllEntriesSince(WATERMARK);
+    expect(entries.map((e) => e.opId)).toEqual(["op-after", "op-newest"]);
+    expect(openedLedgers.sort()).toEqual(["sess-busy.jsonl", "sess-new.jsonl"]);
+  });
+
+  it("opens a ledger written just before the given time: a coarse file clock is not read as 'unchanged'", async () => {
+    lastWrittenAt("sess-idle", "2026-06-06T10:29:59.000Z");
+    await readAllEntriesSince(WATERMARK);
+    expect(openedLedgers).toContain("sess-idle.jsonl");
+  });
+
+  it("with no time given, reads every ledger", async () => {
+    const entries = await readAllEntriesSince("");
+    expect(entries.map((e) => e.opId)).toEqual(["op-old", "op-before", "op-after", "op-newest"]);
+    expect(openedLedgers).toHaveLength(3);
+  });
+
+  it("lets other work run between ledgers when there are many to open", async () => {
+    for (let i = 0; i < 40; i++) appendActionLedger(entry({ sessionId: `sess-many-${i}`, opId: `op-m${i}`, ts: "2026-06-06T13:00:00.000Z" }));
+    let turns = 0;
+    let watching = true;
+    const turn = (): void => { if (watching) { turns++; setImmediate(turn); } };
+    setImmediate(turn);
+    const entries = await readAllEntriesSince(WATERMARK);
+    watching = false;
+    expect(entries).toHaveLength(42);
+    expect(turns).toBeGreaterThanOrEqual(5);
   });
 });

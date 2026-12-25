@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2699 non-test source files · 15 oversized · 351 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2699 non-test source files · 14 oversized · 352 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -26,7 +26,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
 | `src/canonical-loop/` | 117 | 353 | XL |  |
 | `src/workspace/` | 112 | 4 | M |  |
-| `src/util/` | 105 | 5 | S |  |
+| `src/util/` | 106 | 5 | S |  |
 | `src/providers/` | 103 | 32 | L |  |
 | `src/memory/` | 87 | 170 | XL | 1 |
 | `src/data-lineage/` | 72 | 13 | L |  |
@@ -59,9 +59,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/self-edit/` | 19 | 22 | L | 1 |
 | `src/cognition/` | 18 | 34 | XL |  |
-| `src/routes/` | 17 | 152 | XL | 3 |
+| `src/anthropic-client/` | 17 | 28 | L |  |
+| `src/routes/` | 17 | 152 | XL | 2 |
 | `src/agent-loop/` | 16 | 1 | S |  |
-| `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 112 | XL |  |
 | `src/mcp-client/` | 16 | 31 | XL | 1 |
@@ -280,7 +280,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/browser/secret-fill.ts#withBrowserLock:callback`
 - `src/mcp-client/manifest.ts#assessMcpManifest`
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
-- `src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes`
 - `src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes`
 - `src/routes/security.ts#handleSecurityRoutes`
 - `src/security/layer/file-access.ts#evaluateFileAccess`
@@ -430,6 +429,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/agents/personal.ts#handlePersonalAgentRoutes` — 90+ own code lines (cap 100)
 - `src/routes/agents/projects.ts#handleProjectRoutes` — 90+ own code lines (cap 100)
 - `src/routes/agents/templates.ts#handleAgentTemplateRoutes` — 90+ own code lines (cap 100)
+- `src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/cron.ts#handleCronRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/integrations.ts#handleIntegrationsRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/voice-setup/handlers.ts#handleVoiceSetupRoutes` — 90+ own code lines (cap 100)

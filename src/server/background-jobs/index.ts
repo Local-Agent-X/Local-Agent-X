@@ -37,6 +37,7 @@ import { registerMachineFacts } from "./machine-facts-job.js";
 import { registerOpRetention } from "./op-retention-job.js";
 import { relaunchKeptProcesses } from "../../tools/kept-process-boot.js";
 import { reportCutOffCommands } from "../../tools/cut-off-commands.js";
+import { resolveNpmGlobalBin } from "../../anthropic-client/cli-path.js";
 
 const logger = createLogger("server.background-jobs");
 
@@ -423,6 +424,9 @@ export function startBackgroundJobs(deps: {
   // The background commands the last run was cut off from: the chats that
   // started them hear on their next turn. Never throws.
   reportCutOffCommands();
+  // Where npm puts global CLIs, looked up off the event loop now, so the
+  // first spawn that needs it does not stop the server to ask (cli-path.ts).
+  void resolveNpmGlobalBin();
 
   // Foreground-idle gate shared by every LLM-heavy background job. See
   // isForegroundBusy() for why these must not contend with a live turn.

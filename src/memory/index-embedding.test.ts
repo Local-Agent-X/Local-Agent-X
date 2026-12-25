@@ -19,6 +19,7 @@ import {
   nullDimensionMismatchedEmbeddings,
   nullZeroVectorEmbeddings,
   purgeZeroVectorEmbeddingCache,
+  cacheEmbedding,
 } from "./index-embedding.js";
 import { DEFAULT_MEMORY_CONFIG, type EmbeddingProvider } from "./types.js";
 
@@ -202,7 +203,7 @@ describe("nullZeroVectorEmbeddings + purgeZeroVectorEmbeddingCache (degraded-mod
     expect(embeddingOf(negative)).toEqual([0, 0, 0, -0.5]);
   });
 
-  it("purges all-zero cache rows and keeps real ones", () => {
+  it("purges all-zero cache rows and keeps real ones", async () => {
     const db = memory["db"];
     const ins = db.prepare(
       "INSERT INTO embedding_cache (hash, provider, model, embedding, updated_at) VALUES (?, 'ollama', 'mxbai', ?, ?)"
@@ -210,9 +211,55 @@ describe("nullZeroVectorEmbeddings + purgeZeroVectorEmbeddingCache (degraded-mod
     ins.run("h-zero", "[0,0,0,0]", Date.now());
     ins.run("h-real", "[0.1,0.2,0.3,0.4]", Date.now());
 
-    expect(purgeZeroVectorEmbeddingCache(db)).toBe(1);
+    expect(await purgeZeroVectorEmbeddingCache(db)).toBe(1);
     const rows = db.prepare("SELECT hash FROM embedding_cache ORDER BY hash").all() as { hash: string }[];
     expect(rows.map((r) => r.hash)).toEqual(["h-real"]);
+  });
+
+  // The cache is capped at 50,000 rows, about 240 MB of vectors: comparing
+  // every one at each start held the event loop for seconds (2026-12-25).
+  it("goes through the cache once per database, in steps that let other work run", async () => {
+    const db = memory["db"];
+    db.prepare("DELETE FROM embedding_cache").run();
+    db.prepare("DELETE FROM meta WHERE key = 'embedding_cache_zero_purged'").run();
+    const ins = db.prepare(
+      "INSERT INTO embedding_cache (hash, provider, model, embedding, updated_at) VALUES (?, 'ollama', 'mxbai', ?, 0)"
+    );
+    for (let i = 0; i < 1200; i++) ins.run(`h-${i}`, i % 400 === 0 || i === 1199 ? "[0,0,0,0]" : "[0.1,0.2,0.3,0.4]");
+
+    // Other work queued on the loop gets its turn between steps.
+    let turns = 0;
+    let watching = true;
+    const turn = (): void => { if (watching) { turns++; setImmediate(turn); } };
+    setImmediate(turn);
+    const purged = await purgeZeroVectorEmbeddingCache(db);
+    watching = false;
+    expect(purged).toBe(4);
+    expect(turns).toBeGreaterThanOrEqual(4);
+    expect(db.prepare("SELECT value FROM meta WHERE key = 'embedding_cache_zero_purged'").get()).toBeTruthy();
+
+    // Recorded as done, so the next start reads none of it: a row only a scan
+    // would find is still there. (cacheEmbedding refuses to write one.)
+    ins.run("h-late-zero", "[0,0,0,0]");
+    expect(await purgeZeroVectorEmbeddingCache(db)).toBe(0);
+    expect(db.prepare("SELECT 1 FROM embedding_cache WHERE hash = 'h-late-zero'").get()).toBeTruthy();
+    cacheEmbedding(db, "h-refused", "ollama", "mxbai", [0, 0, 0, 0]);
+    expect(db.prepare("SELECT 1 FROM embedding_cache WHERE hash = 'h-refused'").get()).toBeUndefined();
+  });
+
+  it("a pass that was superseded part-way is not recorded as done", async () => {
+    const db = memory["db"];
+    db.prepare("DELETE FROM embedding_cache").run();
+    db.prepare("DELETE FROM meta WHERE key = 'embedding_cache_zero_purged'").run();
+    const ins = db.prepare(
+      "INSERT INTO embedding_cache (hash, provider, model, embedding, updated_at) VALUES (?, 'ollama', 'mxbai', '[0,0,0,0]', 0)"
+    );
+    for (let i = 0; i < 600; i++) ins.run(`z-${i}`);
+
+    let steps = 0;
+    expect(await purgeZeroVectorEmbeddingCache(db, () => steps++ < 1)).toBe(250);
+    expect(db.prepare("SELECT 1 FROM meta WHERE key = 'embedding_cache_zero_purged'").get()).toBeUndefined();
+    expect(await purgeZeroVectorEmbeddingCache(db)).toBe(350);
   });
 
   it("PROVES the heal: a zero-vector chunk the other passes can't see is re-embedded and made searchable", async () => {

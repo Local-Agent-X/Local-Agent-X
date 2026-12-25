@@ -65,9 +65,9 @@ function writeWatermark(lastTs: string): void {
  * Ingest new operational failures into `memory`. Returns how many facts were
  * written and how many ledger entries were scanned this run.
  */
-export function ingestOperationalOutcomes(memory: MemoryIndex): OperationalIngestResult {
+export async function ingestOperationalOutcomes(memory: MemoryIndex): Promise<OperationalIngestResult> {
   const since = readWatermark();
-  const entries = readAllEntriesSince(since);
+  const entries = await readAllEntriesSince(since);
   if (entries.length === 0) return { ingested: 0, scanned: 0 };
 
   // One fact per op that had ≥1 failure. Group failures by op, preserving the

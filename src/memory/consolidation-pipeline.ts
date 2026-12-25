@@ -98,7 +98,7 @@ export async function runConsolidation(
 
   if (opts.operational !== false) {
     const { ingestOperationalOutcomes } = await import("./operational-ingest.js");
-    summary.operational = ingestOperationalOutcomes(memory);
+    summary.operational = await ingestOperationalOutcomes(memory);
   }
 
   summary.elapsedMs = Date.now() - startedAt;

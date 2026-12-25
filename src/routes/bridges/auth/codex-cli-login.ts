@@ -3,10 +3,10 @@
 // just-in-time mirror. The Settings panel triggers the CLI login without
 // requiring the user to open Terminal (POST /api/auth/openai/cli-login and
 // cli-login-cancel, routed by core-openai.ts).
-import { execSync, spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { safeErrorMessage } from "../../../server-utils.js";
 import { createLogger } from "../../../logger.js";
-import { npmAugmentedEnv } from "../../../anthropic-client/cli-path.js";
+import { cliVersionOutput, npmAugmentedEnv } from "../../../anthropic-client/cli-path.js";
 
 const logger = createLogger("routes.bridges.auth");
 
@@ -17,9 +17,8 @@ let codexCliLoginProc: ChildProcess | null = null;
 /** Start `codex login` and answer with the sign-in URL it prints. */
 export async function startCodexCliLogin(json: Json): Promise<void> {
   try {
+    if ((await cliVersionOutput("codex")) === null) { json(400, { error: "Codex CLI not installed. Install it first." }); return; }
     const env = npmAugmentedEnv();
-    try { execSync("codex --version", { timeout: 5000, stdio: "pipe", env }); }
-    catch { json(400, { error: "Codex CLI not installed. Install it first." }); return; }
 
     if (codexCliLoginProc && codexCliLoginProc.exitCode === null) {
       try { codexCliLoginProc.kill(); } catch {}

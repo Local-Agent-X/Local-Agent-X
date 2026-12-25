@@ -103,14 +103,14 @@ describe("all-zero poison self-heal across both encodings", () => {
 });
 
 describe("zero-vector cache purge across both encodings", () => {
-  it("purges all-zero blob and text rows, keeps real ones", () => {
+  it("purges all-zero blob and text rows, keeps real ones", async () => {
     const ins = db.prepare("INSERT INTO embedding_cache VALUES (?, 'ollama', 'm', ?, 0)");
     ins.run("a", encodeEmbedding(real(8)));
     ins.run("b", encodeEmbedding(zeros(8)));
     ins.run("c", JSON.stringify(real(8)));
     ins.run("d", JSON.stringify(zeros(8)));
 
-    expect(purgeZeroVectorEmbeddingCache(db)).toBe(2);
+    expect(await purgeZeroVectorEmbeddingCache(db)).toBe(2);
     expect(
       (db.prepare("SELECT hash FROM embedding_cache ORDER BY hash").all() as Array<{ hash: string }>)
         .map((r) => r.hash)

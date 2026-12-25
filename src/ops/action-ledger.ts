@@ -17,12 +17,13 @@
  * reads cheap (no global scan) and lets a session's history be dropped wholesale
  * if needed.
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { createLogger } from "../logger.js";
 import type { ToolDispatchStatus } from "../canonical-loop/public/op-facts.js";
 import { readDurableJsonl, updateDurableJsonl } from "../persistence/durable-jsonl.js";
+import { yieldEventLoop } from "../util/time.js";
 
 const logger = createLogger("ops.action-ledger");
 
@@ -143,13 +144,25 @@ export function readSessionActions(
   }
 }
 
+// Slack for filesystems that keep a file's modification time to two seconds.
+const MTIME_SLACK_MS = 2_000;
+const LEDGERS_OPENED_PER_STEP = 8;
+const LEDGERS_LOOKED_AT_PER_STEP = 200;
+
 /**
  * Read entries from EVERY session's ledger with ts strictly after `sinceTs`
  * (pass "" for all), sorted oldest→newest across sessions. For cross-session
  * consumers like operational memory consolidation. Dotfiles (e.g. a consumer's
  * watermark state) are skipped.
+ *
+ * A ledger last written before `sinceTs` holds nothing after it (an entry's
+ * timestamp is taken before it is appended), so it is not opened. There is one
+ * ledger per session and each read takes that file's lock: with 2,737 of them,
+ * opening every one to find the 70 entries a run was after held the event loop
+ * for four seconds at each consolidation (2026-12-25). The ones that are
+ * opened are read a few at a time, with the loop turning in between.
  */
-export function readAllEntriesSince(sinceTs: string): ActionLedgerEntry[] {
+export async function readAllEntriesSince(sinceTs: string): Promise<ActionLedgerEntry[]> {
   const dir = ledgerDir();
   if (!existsSync(dir)) return [];
   let files: string[];
@@ -158,13 +171,21 @@ export function readAllEntriesSince(sinceTs: string): ActionLedgerEntry[] {
   } catch {
     return [];
   }
+  const since = sinceTs ? Date.parse(sinceTs) : NaN;
+  const unchangedBefore = Number.isFinite(since) ? since - MTIME_SLACK_MS : -Infinity;
   const out: ActionLedgerEntry[] = [];
+  let lookedAt = 0;
+  let opened = 0;
   for (const f of files) {
+    if (++lookedAt % LEDGERS_LOOKED_AT_PER_STEP === 0) await yieldEventLoop();
+    const path = join(dir, f);
     try {
-      for (const entry of readDurableJsonl(join(dir, f), isActionLedgerEntry)) {
+      if (statSync(path).mtimeMs < unchangedBefore) continue;
+      for (const entry of readDurableJsonl(path, isActionLedgerEntry)) {
         if (!sinceTs || entry.ts > sinceTs) out.push(entry);
       }
     } catch { /* skip unreadable file */ }
+    if (++opened % LEDGERS_OPENED_PER_STEP === 0) await yieldEventLoop();
   }
   out.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
   return out;

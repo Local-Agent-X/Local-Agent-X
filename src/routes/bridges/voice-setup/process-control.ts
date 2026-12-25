@@ -1,4 +1,4 @@
-import { spawn, execFileSync, execFile } from "node:child_process";
+import { spawn, execFile } from "node:child_process";
 import { mkdirSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -53,29 +53,16 @@ function openSidecarLogFd(tierId: string): number {
 }
 
 /**
- * Find the PID listening on a TCP port (Windows-only — uses
- * Get-NetTCPConnection). Used as a fallback so Stop can kill an orphan
- * sidecar from a previous LAX run that wasn't tracked in the running map.
- */
-function pidOnPort(port: number): number | null {
-  return portOwner(port)?.pid ?? null;
-}
-
-/** The listener on a port and its parent pid (Windows-only, like pidOnPort). */
-function portOwner(port: number): SidecarProc | null {
-  if (!IS_WIN) return null;
-  try {
-    return parsePortOwner(execFileSync("powershell", portOwnerArgs(port), { encoding: "utf-8", timeout: 5000, windowsHide: true }));
-  } catch {
-    return null;
-  }
-}
-
-/**
- * portOwner without blocking the event loop, for the 60s reaper timer. The
- * PowerShell spawn takes 0.6-0.7s, and run sync it froze the whole server that
- * long once a minute: a phone voice reply playing through it lost 0.7s of
- * audio and then got the backlog in a burst (2026-11-03).
+ * The listener on a TCP port and its parent pid (Windows-only — uses
+ * Get-NetTCPConnection). How Stop and a fresh start find an orphan sidecar
+ * from a previous LAX run that isn't tracked in the running map, and what the
+ * reaper keeps.
+ *
+ * Never run synchronously. The PowerShell spawn takes 0.6-0.9s, and run sync
+ * it froze the whole server that long: once a minute from the reaper timer (a
+ * phone voice reply playing through it lost 0.7s of audio and then got the
+ * backlog in a burst, 2026-11-03), and at every start from killTier, where it
+ * was one of the jobs behind the freeze that followed a launch (2026-12-25).
  */
 async function portOwnerAsync(port: number): Promise<SidecarProc | null> {
   if (!IS_WIN) return null;
@@ -100,10 +87,10 @@ function parsePortOwner(out: string): SidecarProc | null {
   return Number.isInteger(pid) && pid > 0 ? { pid, ppid: Number.isInteger(ppid) ? ppid : 0 } : null;
 }
 
-function killPid(pid: number): boolean {
+async function killPid(pid: number): Promise<boolean> {
   try {
     if (IS_WIN) {
-      execFileSync("taskkill", ["/F", "/T", "/PID", String(pid)], { timeout: 5000, windowsHide: true, stdio: "ignore" });
+      await execFileAsync("taskkill", ["/F", "/T", "/PID", String(pid)], { timeout: 5000, windowsHide: true });
     } else {
       process.kill(pid, "SIGTERM");
     }
@@ -117,7 +104,7 @@ function killPid(pid: number): boolean {
  * Find every process matching a tier's command signature, regardless of
  * whether it's still listening on its port. This is what catches a sidecar
  * that crashed its HTTP server but didn't exit (CUDA OOM / driver deadlock) —
- * pidOnPort can't see it because it's no longer bound, but the python process
+ * the port lookup can't see it because it's no longer bound, but the python process
  * is still alive eating GPU. Matches on `tier.procMatch` (all substrings must
  * be present in the command line).
  */
@@ -230,14 +217,14 @@ export async function reapOrphanSidecars(): Promise<number> {
     const healthy = (await probeHealth(tier.healthUrl)).ok;
     // A responding /healthz means a working server is serving this port — the
     // reaper is for hung/orphan processes, not live ones. If we can't pin the
-    // listener's pid (pidOnPort is racy: a transient PowerShell failure returns
+    // listener's pid (the port lookup is racy: a transient PowerShell failure returns
     // null) and we don't own it, skip the tier entirely rather than blind-kill
     // every matching pid — that blind kill was taking down healthy sidecars.
     if (healthy && !onPort && !mine) continue;
     const keep = reaperKeepSet(procs, mine, owner);
     for (const { pid } of procs) {
       if (keep.has(pid)) continue;
-      if (killPid(pid)) {
+      if (await killPid(pid)) {
         killed++;
         logger.info(`[voice-setup] reaped orphan ${tier.id} pid=${pid} (port ${tier.port}, healthy=${healthy})`);
       }
@@ -306,7 +293,8 @@ async function spawnTierAndWait(tier: VoiceTier): Promise<StartOutcome> {
     logger.info(`[voice-setup] ${tier.id}: already running on ${tier.port}, adopting`);
     return { ok: true, adopted: true };
   }
-  killTier(tier.id);
+  // Awaited: whatever holds the port must be gone before the new one binds it.
+  await killTier(tier.id);
   const cmd = tier.startCmd();
   logger.info(`[voice-setup] Starting ${tier.id}: ${cmd.command} ${cmd.args.join(" ")}`);
   // Detach + log-file stdio: the child must outlive a tsx hot-reload of the
@@ -341,7 +329,8 @@ async function spawnTierAndWait(tier: VoiceTier): Promise<StartOutcome> {
   return { ok: false, reason: "timeout", pid: proc.pid, logTail: sidecarLogTail(tier.id) };
 }
 
-export function killTier(tierId: string): void {
+/** Stop a tier: the tracked process at once, then whatever else holds its port. */
+export async function killTier(tierId: string): Promise<void> {
   const proc = running.get(tierId);
   if (proc && proc.exitCode === null) {
     try { proc.kill(); } catch {}
@@ -351,14 +340,15 @@ export function killTier(tierId: string): void {
   // by port and kill so Stop is reliable across restarts.
   const tier = tierById(tierId);
   if (tier && tier.kind !== "native" && tier.port > 0) {
-    const orphan = pidOnPort(tier.port);
-    if (orphan) {
+    const orphan = (await portOwnerAsync(tier.port))?.pid ?? null;
+    // Not a replacement someone started while the lookup ran.
+    if (orphan && orphan !== running.get(tierId)?.pid) {
       logger.info(`[voice-setup] killing orphan ${tierId} pid=${orphan} on port ${tier.port}`);
-      killPid(orphan);
+      await killPid(orphan);
     }
     // Also sweep by command signature: a sidecar that crashed its HTTP server
-    // but didn't exit is no longer on the port, so pidOnPort missed it above.
-    // Fire-and-forget (killTier is sync; callers don't await death). Skip
+    // but didn't exit is no longer on the port, so the lookup above missed it.
+    // Fire-and-forget (callers don't wait for those to die). Skip
     // whatever's in the running map at resolution time so a replacement that
     // startTierAndWait spawns right after this call isn't killed.
     if (tier.procMatch) {
@@ -367,7 +357,7 @@ export function killTier(tierId: string): void {
         const keep = withDescendants(procs, [running.get(tierId)?.pid ?? 0]);
         const victims = procs.map(p => p.pid).filter(pid => !keep.has(pid));
         if (victims.length) logger.info(`[voice-setup] killTier ${tierId} sweep: keep=[${[...keep].join(",")}] killing=[${victims.join(",")}]`);
-        for (const pid of victims) killPid(pid);
+        for (const pid of victims) void killPid(pid);
       }).catch(() => {});
     }
   }

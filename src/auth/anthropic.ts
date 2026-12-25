@@ -150,12 +150,9 @@ export async function getAnthropicApiKey(): Promise<string> {
     // Hidden legacy path, explicitly re-enabled: the subprocess authenticates
     // from its own credential store, so the sentinel carries no bearer.
     if (tokens) return "cli";
-    try {
-      const { execSync } = await import("child_process");
-      const { npmAugmentedEnv } = await import("../anthropic-client/cli-path.js");
-      execSync("claude --version", { timeout: 3000, stdio: "pipe", env: npmAugmentedEnv() });
-      return "cli";
-    } catch { /* binary absent → fall through to the direct path below */ }
+    const { cliVersionOutput } = await import("../anthropic-client/cli-path.js");
+    if ((await cliVersionOutput("claude")) !== null) return "cli";
+    // binary absent → fall through to the direct path below
   }
 
   // Default path. Every remaining subscription source — a legacy refreshable

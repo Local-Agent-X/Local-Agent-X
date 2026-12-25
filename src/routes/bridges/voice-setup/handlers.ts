@@ -131,7 +131,7 @@ export const handleVoiceSetupRoutes: RouteHandler = async (method, url, req, res
 
       const wasRunning = !!running.get(tier.id) || (await probeHealth(tier.healthUrl)).ok;
       logger.info(`[voice-setup] repairing ${tier.id} (wasRunning=${wasRunning})`);
-      killTier(tier.id);
+      await killTier(tier.id);
       const r = await runInstaller(tier);
       if (!r.ok) { json(500, { ...r, restarted: false }); return true; }
       let restarted = false;
@@ -171,7 +171,7 @@ export const handleVoiceSetupRoutes: RouteHandler = async (method, url, req, res
       if (tier.kind === "native") {
         json(400, { error: "Tier 4 native runs in-process — nothing to stop." }); return true;
       }
-      killTier(tier.id);
+      await killTier(tier.id);
       json(200, { ok: true });
     } catch (e) { json(500, { error: safeErrorMessage(e) }); }
     return true;

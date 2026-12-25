@@ -244,28 +244,67 @@ export async function nullZeroVectorEmbeddings(
   return healed;
 }
 
+const CACHE_PURGED_KEY = "embedding_cache_zero_purged";
+// Rows are a few kilobytes each (4 bytes per dimension), so this is about a
+// megabyte read per step.
+const CACHE_PURGE_BATCH_ROWS = 250;
+
+function cachePurgeIsRecorded(db: InstanceType<typeof Database>): boolean {
+  try {
+    return !!db.prepare("SELECT 1 FROM meta WHERE key = ?").get(CACHE_PURGED_KEY);
+  } catch {
+    return false; // no meta table to ask: the purge runs
+  }
+}
+
 /**
  * Drop all-zero rows from the content-keyed embedding cache. cacheEmbedding
- * now refuses to write them, but rows persisted before that guard would be
- * served straight back by getCachedEmbedding — re-poisoning the very chunk
- * nullZeroVectorEmbeddings just cleared. One statement: the cache is
- * LRU-capped, so it stays small.
+ * refuses to write them, but rows persisted before that guard would be served
+ * straight back by getCachedEmbedding — re-poisoning the very chunk
+ * nullZeroVectorEmbeddings just cleared.
+ *
+ * Once per database. cacheEmbedding is the cache's only writer, so with its
+ * guard no zero row can appear again: a cache that has been through this pass
+ * stays clean, and the meta table records that it has.
+ *
+ * Until 2026-12-25 this ran at every start as one statement, on the grounds
+ * that the cache "is LRU-capped, so it stays small". The cap is 50,000 rows,
+ * which at 1024 dimensions is about 240 MB of vectors, and comparing every one
+ * of them read cold from disk held the event loop for 5.6 s shortly after each
+ * start. The one pass that remains goes by rowid range and yields between
+ * ranges, and stops at the next range once `shouldContinue` reports the attach
+ * superseded (unrecorded, so the winner's attach runs it whole).
  */
-export function purgeZeroVectorEmbeddingCache(
-  db: InstanceType<typeof Database>
-): number {
+export async function purgeZeroVectorEmbeddingCache(
+  db: InstanceType<typeof Database>,
+  shouldContinue: () => boolean = () => true
+): Promise<number> {
+  if (cachePurgeIsRecorded(db)) return 0;
+  let purged = 0;
   try {
-    return db
-      .prepare(
+    const bounds = db
+      .prepare("SELECT MIN(rowid) AS lo, MAX(rowid) AS hi FROM embedding_cache")
+      .get() as { lo: number | null; hi: number | null };
+    if (bounds.lo !== null && bounds.hi !== null) {
+      const stmt = db.prepare(
         // Same two-encoding test as nullZeroVectorEmbeddings — see its comment.
-        "DELETE FROM embedding_cache WHERE " +
+        "DELETE FROM embedding_cache WHERE rowid BETWEEN ? AND ? AND (" +
         "(typeof(embedding) = 'blob' AND embedding = zeroblob(length(embedding))) OR " +
-        "(typeof(embedding) = 'text' AND embedding NOT GLOB '*[1-9]*')"
-      )
-      .run().changes;
+        "(typeof(embedding) = 'text' AND embedding NOT GLOB '*[1-9]*'))"
+      );
+      for (let lo = bounds.lo; lo <= bounds.hi; lo += CACHE_PURGE_BATCH_ROWS) {
+        if (!shouldContinue()) return purged;
+        purged += stmt.run(lo, Math.min(lo + CACHE_PURGE_BATCH_ROWS - 1, bounds.hi)).changes;
+        await yieldEventLoop();
+      }
+    }
   } catch {
-    return 0;
+    return purged; // not finished, so not recorded: the next start tries again
   }
+  try {
+    db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(CACHE_PURGED_KEY, new Date().toISOString());
+  } catch { /* unrecorded: the next start runs the pass again, which is only slow */ }
+  return purged;
 }
 
 /**
@@ -306,7 +345,8 @@ export async function attachEmbeddingProvider(
   // keyword-searching a NULLed chunk than never returning a zero-vector one.
   // NULLed chunks re-embed on the next healthy backfill; the cache purge stops
   // getCachedEmbedding re-serving a stale zero into a chunk just cleared.
-  const purged = purgeZeroVectorEmbeddingCache(db);
+  const purged = await purgeZeroVectorEmbeddingCache(db, shouldContinue);
+  if (!shouldContinue()) return { verdict: "superseded", hasVec };
   const zeroed = await nullZeroVectorEmbeddings(db, shouldContinue);
   if (!shouldContinue()) return { verdict: "superseded", hasVec };
   if (zeroed > 0 || purged > 0) {

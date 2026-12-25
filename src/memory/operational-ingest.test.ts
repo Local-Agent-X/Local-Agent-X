@@ -64,37 +64,37 @@ describe("operational ingest", () => {
     expect(f.length).toBeLessThan(400);
   });
 
-  it("keeps failed operations in the ledger instead of promoting them to facts", () => {
+  it("keeps failed operations in the ledger instead of promoting them to facts", async () => {
     failedTurn("op1", "2026-06-06T10:00:00.000Z", [["bash", "error"], ["edit", "ok"]]);
     failedTurn("op1", "2026-06-06T10:01:00.000Z", [["http_request", "error"]]);
     const { memory, remembered, relations } = stubMemory();
 
-    const res = ingestOperationalOutcomes(memory);
+    const res = await ingestOperationalOutcomes(memory);
 
     expect(res.ingested).toBe(0);
     expect(remembered).toHaveLength(0);
     expect(relations).toHaveLength(0);
   });
 
-  it("ignores ops with no failures", () => {
+  it("ignores ops with no failures", async () => {
     failedTurn("op-ok", "2026-06-06T10:00:00.000Z", [["edit", "ok"], ["bash", "ok"]]);
     const { memory, remembered } = stubMemory();
-    expect(ingestOperationalOutcomes(memory).ingested).toBe(0);
+    expect((await ingestOperationalOutcomes(memory)).ingested).toBe(0);
     expect(remembered).toHaveLength(0);
   });
 
-  it("is idempotent via the watermark — a second run ingests nothing new", () => {
+  it("is idempotent via the watermark — a second run ingests nothing new", async () => {
     failedTurn("op1", "2026-06-06T10:00:00.000Z", [["bash", "error"]]);
     const first = stubMemory();
-    expect(ingestOperationalOutcomes(first.memory).ingested).toBe(0);
+    expect((await ingestOperationalOutcomes(first.memory)).ingested).toBe(0);
 
     const second = stubMemory();
-    expect(ingestOperationalOutcomes(second.memory).ingested).toBe(0);
+    expect((await ingestOperationalOutcomes(second.memory)).ingested).toBe(0);
 
     // a NEW failure after the watermark is picked up
     failedTurn("op2", "2026-06-06T11:00:00.000Z", [["web_fetch", "error"]]);
     const third = stubMemory();
-    expect(ingestOperationalOutcomes(third.memory).ingested).toBe(0);
+    expect((await ingestOperationalOutcomes(third.memory)).ingested).toBe(0);
     expect(third.remembered).toHaveLength(0);
   });
 });

@@ -1,8 +1,7 @@
 import type { RouteHandler } from "../../../server-context.js";
 import { jsonResponse, safeErrorMessage, safeParseBody } from "../../../server-utils.js";
 import { createLogger } from "../../../logger.js";
-import { execSync as _execSync } from "node:child_process";
-import { npmAugmentedEnv, resetNpmAugmentedEnvCache } from "../../../anthropic-client/cli-path.js";
+import { cliVersionOutput, resetNpmAugmentedEnvCache } from "../../../anthropic-client/cli-path.js";
 import { CODEX_BASE_URL } from "../../../codex-client/types.js";
 import { cancelCodexCliLogin, startCodexCliLogin } from "./codex-cli-login.js";
 
@@ -58,8 +57,8 @@ export const handleCoreAuthRoutes: RouteHandler = async (method, url, req, res, 
     const operatorEntry = ctx.rbac.listTokens().find(t => t.id === "operator-default");
     const expiresAt = operatorEntry?.expiresAt || null;
     const daysRemaining = expiresAt ? Math.max(0, Math.ceil((expiresAt - Date.now()) / (24 * 60 * 60 * 1000))) : null;
-    let cliInstalled = false;
-    try { _execSync("codex --version", { timeout: 5000, stdio: "pipe", env: npmAugmentedEnv() }); cliInstalled = true; } catch {}
+    // Asked without holding the event loop: the UI polls this as it loads.
+    const cliInstalled = (await cliVersionOutput("codex")) !== null;
     // Persistent CLI-native auth is separate from LAX's encrypted OAuth
     // envelope. This status reports only whether ~/.codex/auth.json exists;
     // build_app may create a temporary mirror later for one subprocess run.
@@ -87,8 +86,7 @@ export const handleCoreAuthRoutes: RouteHandler = async (method, url, req, res, 
       const { promisify } = await import("node:util");
       const { stdout, stderr } = await promisify(exec)("npm install -g @openai/codex", { timeout: 180_000 });
       resetNpmAugmentedEnvCache(); // re-detect in case the prefix changed
-      let version = "unknown";
-      try { version = _execSync("codex --version", { timeout: 5000, stdio: "pipe", env: npmAugmentedEnv() }).toString().trim(); } catch {}
+      const version = (await cliVersionOutput("codex")) ?? "unknown";
       json(200, { ok: true, version, output: (stdout + stderr).slice(-500) });
     } catch (e) { json(500, { error: `Install failed: ${safeErrorMessage(e)}` }); }
     return true;

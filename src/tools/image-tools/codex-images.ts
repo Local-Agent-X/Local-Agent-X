@@ -46,7 +46,7 @@ export async function requestCodexImage(
     return { result: mediaCallFailed(e, `ChatGPT ${action} failed`) };
   }
   if (!res.ok) {
-    const errText = await readErrorBody(res);
+    const { text: errText } = await readErrorBody(res);
     return { result: err(`ChatGPT ${action} failed (${res.status}): ${errText.slice(0, 300)}${refusalHint(res.status)}`) };
   }
   const b64 = readCodexImageResponse(await res.json().catch(() => null));

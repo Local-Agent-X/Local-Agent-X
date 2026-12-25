@@ -34,7 +34,7 @@ import { appliedContext } from "../../local-runtimes/context-sizing.js";
 import { observeChatResidency, type ReplyDecode } from "../../local-runtimes/context-sizing-adapt.js";
 import { MODEL_KEEP_ALIVE } from "../../local-runtimes/residency.js";
 import { createLogger } from "../../logger.js";
-import { providerErrorFields, providerErrorFieldsOf, readErrorBody } from "../../provider-error.js";
+import { providerErrorFieldsOf, readErrorBody } from "../../provider-error.js";
 import { refuseCloudModelSend } from "../../session/private-session.js";
 
 const logger = createLogger("providers.adapters.ollama-native");
@@ -82,15 +82,6 @@ export function thinkFor(spec: ThinkingSpec | undefined, effort: WireReasoningEf
 
 interface Flags { tools: boolean; think: boolean }
 
-async function errorText(res: Response): Promise<string> {
-  const text = await readErrorBody(res);
-  try {
-    const parsed = JSON.parse(text) as { error?: unknown };
-    if (typeof parsed.error === "string") return parsed.error;
-  } catch { /* not JSON: the raw body is the message */ }
-  return text || res.statusText;
-}
-
 export class OllamaNativeAdapter extends BaseAdapter {
   readonly name = "ollama-native";
 
@@ -136,18 +127,19 @@ export class OllamaNativeAdapter extends BaseAdapter {
       // status is certain. Ollama itself sends no Retry-After (a full queue
       // is a bare 503); a proxy in front of it may, and the headers are read.
       if (!res.ok) {
-        const message = await errorText(res);
+        const refusal = await readErrorBody(res);
+        const message = refusal.message ?? (refusal.text || res.statusText);
         const healed = this.selfHeal(req, flags, message);
         if (!healed) {
-          yield { type: "error", message: `${res.status} ${message}`, ...providerErrorFields(res.status, res.headers, message) };
+          yield { type: "error", message: `${res.status} ${message}`, ...refusal.fields };
           return;
         }
         flags = healed;
         body = build(flags);
         res = await post(body);
         if (!res.ok) {
-          const retried = await errorText(res);
-          yield { type: "error", message: `${res.status} ${retried}`, ...providerErrorFields(res.status, res.headers, retried) };
+          const retried = await readErrorBody(res);
+          yield { type: "error", message: `${res.status} ${retried.message ?? (retried.text || res.statusText)}`, ...retried.fields };
           return;
         }
       }

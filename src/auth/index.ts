@@ -91,7 +91,7 @@ export async function refreshTokens(tokens: OAuthTokens): Promise<OAuthTokens> {
     });
 
     if (!res.ok) {
-      const body = await readErrorBody(res);
+      const { text: body } = await readErrorBody(res);
       throw new Error(`Token refresh failed (${res.status}): ${body}`);
     }
 
@@ -188,7 +188,7 @@ async function exchangeCodeForTokens(code: string, verifier: string): Promise<OA
   });
 
   if (!tokenRes.ok) {
-    const body = await readErrorBody(tokenRes);
+    const { text: body } = await readErrorBody(tokenRes);
     throw new Error(`Token exchange failed (${tokenRes.status}): ${body}`);
   }
 

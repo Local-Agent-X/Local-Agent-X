@@ -405,6 +405,18 @@ describe("a credential in a provider's error text", () => {
     for (const secret of [RUN.slice(0, 8), ...SECRETS]) expect(log).not.toContain(secret);
   });
 
+  it.each(rows)("from %s over %s takes nothing from the wait and the code beside it", async (provider, wire) => {
+    const said = 'sent "api_key=ab@cdefgh12" here';
+    const body = wire === "ollama-native" ? { error: said } : { error: { type: "rate_limit_exceeded", code: "rate_limit_exceeded", message: said, resets_in_seconds: 60, details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "60s" }] } };
+    const headers: Record<string, string> = { "content-type": "application/json", ...(wire === "codex" || wire === "gemini-native" ? {} : { "retry-after": "60" }) };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status: 429, headers })));
+    const reports: AdapterReport[] = [];
+    await runTurn(provider, wire, (r) => { reports.push(r); });
+    const error = reports.find((r) => r.kind === "error");
+    expect(error).toMatchObject({ statusCode: 429, retryAfterMs: 60_000, ...(wire === "ollama-native" ? {} : { providerCode: "rate_limit_exceeded" }) });
+    expect((error as { message: string }).message).not.toContain("cdefgh12");
+  });
+
   it("is masked at every call site when the transport throws", async () => {
     const { withTransportRetry } = await import("./transport-retry.js");
     const thrown = async function* (): AsyncIterable<{ type: string }> { throw Object.assign(new Error(quoted), { status: 400 }); };

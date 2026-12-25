@@ -46,7 +46,7 @@ export class GeminiEmbeddings implements ExtendedEmbeddingProvider {
         },
       );
       if (!res.ok) {
-        const body = await readErrorBody(res);
+        const { text: body } = await readErrorBody(res);
         throw new Error(`Gemini embeddings HTTP ${res.status}: ${body}`);
       }
       const json = (await res.json()) as {
@@ -74,7 +74,7 @@ export class GeminiEmbeddings implements ExtendedEmbeddingProvider {
         },
       );
       if (!res.ok) {
-        const body = await readErrorBody(res);
+        const { text: body } = await readErrorBody(res);
         throw new Error(`Gemini embed HTTP ${res.status}: ${body}`);
       }
       const json = (await res.json()) as {

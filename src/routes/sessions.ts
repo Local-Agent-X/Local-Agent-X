@@ -6,7 +6,7 @@ import type { RouteHandler } from "../server-context.js";
 import { isValidSessionId, safeErrorMessage, safeParseBody, jsonResponse } from "../server-utils.js";
 import { importSession } from "../session/export.js";
 import { handleSessionReadRoutes } from "./session-read.js";
-import { redactStoredMessage } from "../security/index.js";
+import { displayCopy, displaySnippet } from "../session/display-copy.js";
 import { isExcludedFromSessionSummaries } from "../memory/synthetic-sessions.js";
 import { handleSessionBranchRoutes } from "./session-branches.js";
 import { isListedChat } from "../session/remove.js";
@@ -41,13 +41,8 @@ export function searchSessions(store: Parameters<RouteHandler>[4]["sessionStore"
     const matches: Array<{ role: string; snippet: string; index: number }> = [];
     for (let i = 0; i < session.messages.length; i++) {
       const m = session.messages[i];
-      const content = typeof m.content === "string" ? m.content : "";
-      const idx = content.toLowerCase().indexOf(query);
-      if (idx >= 0) {
-        const start = Math.max(0, idx - 50);
-        const end = Math.min(content.length, idx + query.length + 100);
-        matches.push({ role: m.role as string, snippet: content.slice(start, end), index: i });
-      }
+      const snippet = displaySnippet(m, query);
+      if (snippet !== null) matches.push({ role: m.role as string, snippet, index: i });
     }
     if (matches.length > 0) {
       results.push({ sessionId: meta.id, title: session.title, matches: matches.slice(0, 5) });
@@ -140,7 +135,7 @@ export const handleSessionRoutes: RouteHandler = async (method, url, req, res, c
       const content = readFileSync(join(summaryDir, f), "utf-8");
       const id = f.replace(".md", "");
       const titleMatch = content.match(/^# (.+)$/m);
-      return { id, title: titleMatch?.[1] || id, summary: content.slice(0, 500) };
+      return { id, title: titleMatch?.[1] || id, summary: displayCopy(content).slice(0, 500) };
     });
     json(200, { summaries });
     return true;
@@ -170,7 +165,7 @@ export const handleSessionRoutes: RouteHandler = async (method, url, req, res, c
       const assistLines = assistMsgs.slice(0, 3).map(m => `- Agent: ${String(m.content).split("\n")[0]?.slice(0, 120)}`);
       const summary = `# ${session.title}\n\nDate: ${new Date(session.createdAt).toISOString().split("T")[0]}\nMessages: ${session.messages.length}\n\n## Key Topics\n${topicLines.join("\n")}\n\n## Key Responses\n${assistLines.join("\n")}`;
       writeFileSync(summaryFile, summary, "utf-8");
-      summaries.push({ id: meta.id, title: session.title, summary });
+      summaries.push({ id: meta.id, title: session.title, summary: displayCopy(summary) });
     }
     json(200, { ok: true, summarized: summaries.length, total: stale.length, summaries });
     return true;
@@ -208,13 +203,12 @@ export const handleSessionRoutes: RouteHandler = async (method, url, req, res, c
     const asOf = Date.now();
     const session = ctx.getOrCreateSession(id);
     // Stored as the model saw it: masked here, as the live stream masks it.
-    if (raw) { json(200, { ...session, messages: session.messages.map(redactStoredMessage) }); return true; }
+    if (raw) { json(200, displayCopy(session)); return true; }
     // Whether this machine holds the chat: an unknown id also answers 200 with
     // an empty "New Chat", which getOrCreateSession caches, so only a message
     // or a saved log counts. Messages first: a turn's may not be saved yet.
     const exists = session.messages.length > 0 || ctx.sessionStore.load(id) !== null;
-    const shown = ctx.sessionStore.projectForUI(session);
-    json(200, { ...shown, messages: shown.messages.map(redactStoredMessage), asOf, exists });
+    json(200, { ...displayCopy(ctx.sessionStore.projectForUI(session)), asOf, exists });
     return true;
   }
 

@@ -294,14 +294,39 @@ export function rateLimitSummary(status: number | undefined, headers: HeaderSour
   return parts.length ? parts.join(" ").slice(0, RATE_LIMIT_SUMMARY_MAX) : undefined;
 }
 
+/** A refusal as a caller may use it. The raw body is not here on purpose:
+ *  masking can break its JSON, and unmasked it must not be shown. */
+export interface RefusalBody {
+  /** The whole body, credentials masked: for an error, a log line, a tool's result. */
+  text: string;
+  /** The provider's own sentence, masked, when the body is JSON that has one. */
+  message?: string;
+  /** What the reply said about the refusal, read from the raw body. */
+  fields: ProviderErrorFields & { statusCode: number };
+}
+
 /**
- * The body of a reply that refused a request, credentials masked: the one way
- * provider-calling code reads it (provider-error-body.test.ts), because it goes
- * into an error, a log line or a tool's result, and it can quote the request it
- * refused. Masked whole, before any caller cuts it. "" when it cannot be read.
+ * Read the body of a reply that refused a request: the one way provider-calling
+ * code does (provider-error-body.test.ts). It can quote the request it refused,
+ * key included, so it is masked here, whole, before any caller cuts it, and
+ * after the fields were read from it. "" when it cannot be read.
  */
-export async function readErrorBody(res: { text(): Promise<string> }): Promise<string> {
-  return maskErrorText(await res.text().catch(() => ""));
+export async function readErrorBody(res: { status: number; headers: HeaderSource; text(): Promise<string> }): Promise<RefusalBody> {
+  const raw = await res.text().catch(() => "");
+  const message = refusalMessage(raw);
+  return {
+    text: maskErrorText(raw),
+    ...(message ? { message: maskErrorText(message) } : {}),
+    fields: providerErrorFields(res.status, res.headers, raw),
+  };
+}
+
+function refusalMessage(raw: string): string | undefined {
+  let error: unknown;
+  try { error = (JSON.parse(raw) as { error?: unknown } | null)?.error; } catch { return undefined; }
+  if (typeof error === "string") return error;
+  const message = error && typeof error === "object" ? (error as { message?: unknown }).message : undefined;
+  return typeof message === "string" ? message : undefined;
 }
 
 /** The fields of a reply that failed: its status, headers and body text. */

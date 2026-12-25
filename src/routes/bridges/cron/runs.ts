@@ -1,3 +1,4 @@
+import { displayCopy } from "../../../session/display-copy.js";
 import type { RouteHandler } from "../../../server-context.js";
 import { jsonResponse } from "../../../server-utils.js";
 
@@ -53,7 +54,7 @@ export const handleCronRunRoutes: RouteHandler = async (method, url, req, res, c
     const job = ctx.cronService.get(id);
     if (!job) { json(404, { error: "Job not found" }); return true; }
     const limit = Math.min(parseInt(url.searchParams.get("limit") || "50") || 50, 200);
-    json(200, { runs: ctx.cronService.listHistory(id, limit) });
+    json(200, { runs: displayCopy(ctx.cronService.listHistory(id, limit)) });
     return true;
   }
   // Live status of a cron job — includes any active sub-agents for this job

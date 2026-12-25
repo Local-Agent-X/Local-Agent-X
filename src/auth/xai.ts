@@ -149,7 +149,7 @@ export async function refreshXaiTokens(tokens: XaiTokens): Promise<XaiTokens> {
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
-      const body = await readErrorBody(res);
+      const { text: body } = await readErrorBody(res);
       throw new Error(`xAI token refresh failed (${res.status}): ${body}`);
     }
     const data = await res.json() as {

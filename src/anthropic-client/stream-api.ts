@@ -17,7 +17,7 @@ import { deferSearchLoads } from "./deferred-tools.js";
 import { CLAUDE_SEARCH_TOOL, claudeSearchPlan } from "./server-side-search.js";
 import { newSseState, sseEvents } from "./stream-events.js";
 import { PROGRESS_UPDATES_BETA, refusesProgressUpdates, thinkingDisplayFor, type ThinkingDisplay } from "./thinking-display.js";
-import { providerErrorFields, providerErrorFieldsOf, readErrorBody } from "../provider-error.js";
+import { providerErrorFieldsOf, readErrorBody } from "../provider-error.js";
 import { recordProviderUsage } from "../providers/usage-windows.js";
 import { keepAliveFor } from "./cache-keep-alive.js";
 import { refuseCloudModelSend } from "../session/private-session.js";
@@ -437,7 +437,7 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
     conn.clear();
 
     if (!response.ok) {
-      const errorText = await readErrorBody(response);
+      const { text: errorText, fields } = await readErrorBody(response);
       if (response.status === 401 && oauth) {
         // Nothing left to retry with. The message names the control as the
         // UI labels it (public/app.html "Anthropic Authentication"), because
@@ -450,7 +450,7 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
       const hint = buildAnthropicRateLimitHint(response.status, oauth ? "oauth:direct" : token);
       // The status, the wait it asked for (retry-after, anthropic-ratelimit-*-reset)
       // and its error type ("overloaded_error") ride beside the message.
-      yield { type: "error", error: `Anthropic ${response.status}: ${errorText.slice(0, 500)}${hint}`, ...providerErrorFields(response.status, response.headers, errorText) };
+      yield { type: "error", error: `Anthropic ${response.status}: ${errorText.slice(0, 500)}${hint}`, ...fields };
       return;
     }
 

@@ -46,7 +46,7 @@ export async function synthesizeXai(text: string, voice?: string): Promise<Buffe
       signal: AbortSignal.timeout(60_000),
     });
     if (!res.ok) {
-      const body = await readErrorBody(res);
+      const { text: body } = await readErrorBody(res);
       logger.warn(`[synthesize] xAI TTS failed (${res.status}): ${body.slice(0, 200)}`);
       return null;
     }

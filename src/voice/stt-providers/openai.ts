@@ -67,7 +67,7 @@ export function createOpenAITranscriber(cfg: SttProviderConfig = {}): WhisperTra
         signal: ctl.signal,
       });
       if (!res.ok) {
-        const body = await readErrorBody(res);
+        const { text: body } = await readErrorBody(res);
         throw new Error(`OpenAI STT ${res.status}: ${body.slice(0, 300)}`);
       }
       const json = (await res.json()) as { text?: string };

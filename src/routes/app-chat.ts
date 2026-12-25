@@ -25,7 +25,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { RouteHandler, ServerContext } from "../server-context.js";
 import { jsonResponse, openEventStream, safeParseBody, sseWrite } from "../server-utils.js";
-import { redactCredentials } from "../security/index.js";
+import { displayCopy } from "../session/display-copy.js";
 import { appChatAnswer, forgetAppChatAnswer, listAppChatGrants } from "../app-runtime/chat-grants.js";
 import { inboxAppChatRequest } from "../inbox/app-chat-approval.js";
 import { projectSessionForUI } from "../memory/session-message-log.js";
@@ -72,9 +72,9 @@ function threadHistory(ctx: ServerContext, appId: string, thread: string): Array
   for (const message of projectSessionForUI(session).messages) {
     if (message.role !== "user" && message.role !== "assistant") continue;
     const text = typeof message.content === "string" ? message.content : "";
-    if (text) out.push({ role: message.role, text: redactCredentials(text) });
+    if (text) out.push({ role: message.role, text });
   }
-  return out;
+  return displayCopy(out, { userWords: "masked" });
 }
 
 async function streamTurn(req: IncomingMessage, res: ServerResponse, ctx: ServerContext, appId: string, thread: string): Promise<true> {

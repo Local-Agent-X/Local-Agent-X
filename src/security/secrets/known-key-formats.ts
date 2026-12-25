@@ -15,41 +15,94 @@ export function maskValue(value: string): string {
   return value.slice(0, 4) + "...[REDACTED]";
 }
 
-/** Digits and both cases: what a slug of the same length is not. */
-function mixed(value: string): boolean {
-  return /\d/.test(value) && /[a-z]/.test(value) && /[A-Z]/.test(value);
+// ── Random, or words? ──
+// `Phase2-Settings-Page` and `TransformerTokenizerConfigurations` have a key's
+// alphabet too. What they do not have is a key's texture: in random characters
+// the kind (lower, upper, digit) changes at about 6 of 10 steps, in words
+// joined together, Title Case included, at 1 to 3 of 10.
+
+const kindOf = (code: number): number => (code >= 97 && code <= 122 ? 1 : code >= 65 && code <= 90 ? 2 : code >= 48 && code <= 57 ? 3 : 0);
+
+/** The share of steps, inside unbroken runs of letters and digits, where the
+ *  kind of character changes. */
+export function kindChanges(value: string): number {
+  let steps = 0;
+  let changes = 0;
+  for (let i = 1; i < value.length; i++) {
+    const a = kindOf(value.charCodeAt(i - 1));
+    const b = kindOf(value.charCodeAt(i));
+    if (!a || !b) continue;
+    steps++;
+    if (a !== b) changes++;
+  }
+  return steps === 0 ? 0 : changes / steps;
 }
+
+function random(value: string): boolean {
+  return /\d/.test(value) && /[a-z]/.test(value) && /[A-Z]/.test(value) && kindChanges(value) >= 0.38;
+}
+
+/** One unbroken random run of 20 or more, or the marker OpenAI puts in its keys. */
+function hasRandomRun(value: string): boolean {
+  return value.includes("T3BlbkFJ") || (value.match(/[A-Za-z0-9]{20,}/g) ?? []).some(random);
+}
+
+const count = (value: string, kind: RegExp): number => value.match(kind)?.length ?? 0;
 
 interface KeyFormat {
   regex: RegExp;
-  /** A further check on the match, for a prefix a slug could carry too. */
+  /** What the body has to be, where words could fill the format as well. */
   accept?: (value: string) => boolean;
 }
 
-// Every one but the two typed `sk-` shapes stands on its own: not a stretch of
-// a longer run of the same characters, which is what a base64 blob is. The
-// source of each length is named; "assumed" means none was found.
+// Every one stands on its own: not the end of a word (`task-`, `fork_`), nor a
+// stretch of a longer run, which is what a base64 blob is. When in doubt the
+// text is left alone: a wrong mask in a chat or a memory is permanent, and
+// error text and logs have error-text-mask.ts behind them. The source of each
+// length is named; "assumed" means none was found.
 const KEY_FORMATS: readonly KeyFormat[] = [
-  // The type tag is 12 characters no other text has, so a key glued onto a word is one too.
-  { regex: /sk-ant-(?:api|oat|ort|sid|admin)\d\d-[\w-]{20,}/g },
   // The catalog stops at the first `-` or `_` of the body (gitleaks: 58 or 74 a side).
-  { regex: /sk-(?:proj|svcacct|admin)-[\w-]{40,}/g, accept: mixed },
-  { regex: /sk-or-v1-[0-9a-f]{64}(?![\w-])/g }, // OpenRouter's documentation
-  { regex: /(?<![\w-])xai-\w{80}(?![\w-])/g }, // trufflehog; the catalog stops at `_`
-  { regex: /(?<![\w+/-])AIza[\w-]{35}(?![\w-])/g }, // gitleaks; the catalog misses one ending in `-`
+  { regex: /(?<![A-Za-z0-9])sk-(?:proj|svcacct|admin)-[\w-]{40,}/g, accept: hasRandomRun },
+  { regex: /(?<![A-Za-z0-9])sk-or-v1-[0-9a-f]{64}(?![\w-])/g }, // OpenRouter's documentation
+  { regex: /(?<![\w-])xai-\w{80}(?![\w-])/g, accept: random }, // trufflehog; the catalog stops at `_`
+  { regex: /(?<![\w+/-])AIza[\w-]{35}(?![\w-])/g, accept: random }, // gitleaks; the catalog misses one ending in `-`
   // Cerebras: the prefix is documented, the body assumed (lower case and digits).
-  { regex: /(?<![\w-])csk-[a-z0-9]{40,64}(?![\w-])/g, accept: (v) => /\d/.test(v) },
-  { regex: /(?<![\w-])gsk_[A-Za-z0-9]{52}(?![\w-])/g }, // Groq: trufflehog
-  { regex: /(?<![\w-])hf_[A-Za-z]{34}(?![\w-])/g }, // Hugging Face: gitleaks
-  { regex: /(?<![\w-])pplx-[A-Za-z0-9]{48}(?![\w-])/g }, // Perplexity: gitleaks
-  { regex: /(?<![\w-])nvapi-[\w-]{64}(?![\w-])/g }, // NVIDIA: trufflehog
+  { regex: /(?<![\w-])csk-[a-z0-9]{40,64}(?![\w-])/g, accept: (v) => count(v, /\d/g) >= 5 },
+  { regex: /(?<![\w-])gsk_[A-Za-z0-9]{52}(?![\w-])/g, accept: random }, // Groq: trufflehog
+  // Hugging Face: gitleaks. Letters only, so a CamelCase name fits but for its few capitals.
+  { regex: /(?<![\w-])hf_[A-Za-z]{34}(?![\w-])/g, accept: (v) => count(v, /[A-Z]/g) >= 9 && count(v, /[a-z]/g) >= 9 },
+  { regex: /(?<![\w-])pplx-[A-Za-z0-9]{48}(?![\w-])/g, accept: random }, // Perplexity: gitleaks
+  { regex: /(?<![\w-])nvapi-[\w-]{64}(?![\w-])/g, accept: random }, // NVIDIA: trufflehog
   { regex: /(?<![\w-])sk_[a-f0-9]{48}(?![\w-])/g }, // ElevenLabs: trufflehog
-  { regex: /(?<![\w-])GOCSPX-[\w-]{20,28}(?![\w-])/g }, // Google OAuth client secret: keyhog
+  { regex: /(?<![\w-])GOCSPX-[\w-]{20,28}(?![\w-])/g, accept: random }, // Google OAuth client secret: keyhog
   { regex: /(?<![\w-])xapp-\d-[A-Z0-9]{5,20}-\d{5,20}-[a-z0-9]{20,128}(?![\w-])/g }, // Slack app token: gitleaks
-  { regex: /(?<![\w-])rk_(?:live|test|prod)_[A-Za-z0-9]{10,247}(?![\w-])/g }, // Stripe restricted key: gitleaks
-  { regex: /(?<![\w-])whsec_[A-Za-z0-9]{32,64}(?![\w-])/g }, // Stripe webhook secret: keyhog
-  { regex: /(?<![\w+/-])ASIA[A-Z2-7]{16}(?![\w+/-])/g }, // AWS temporary key: gitleaks
+  { regex: /(?<![\w-])rk_(?:live|test|prod)_[A-Za-z0-9]{10,247}(?![\w-])/g, accept: (v) => random(v.slice(8)) }, // Stripe restricted key: gitleaks
+  { regex: /(?<![\w-])whsec_[A-Za-z0-9]{32,64}(?![\w-])/g, accept: random }, // Stripe webhook secret: keyhog
+  // AWS temporary key: gitleaks. One in thirty has no digit and is left: so is a company's name.
+  { regex: /(?<![\w+/-])ASIA[A-Z2-7]{16}(?![\w+/-])/g, accept: (v) => /\d/.test(v) },
 ];
+
+const PEM_BEGIN = /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g;
+const PEM_END = /-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g;
+
+/** Every whole private key block, replaced. As one pattern (`BEGIN…END`) each
+ *  BEGIN with no END rescans the rest of the text; here the END is looked for
+ *  once from where the last block closed, and not again once there is none. */
+export function replacePemBlocks(text: string, replace: (block: string) => string): string {
+  const begin = new RegExp(PEM_BEGIN.source, "g");
+  const end = new RegExp(PEM_END.source, "g");
+  let out = "";
+  let done = 0;
+  for (let open = begin.exec(text); open; open = begin.exec(text)) {
+    end.lastIndex = begin.lastIndex;
+    const close = end.exec(text);
+    if (!close) break;
+    out += text.slice(done, open.index) + replace(text.slice(open.index, end.lastIndex));
+    done = end.lastIndex;
+    begin.lastIndex = done;
+  }
+  return done === 0 ? text : out + text.slice(done);
+}
 
 /**
  * JWTs whose segments are under the catalog's 18 characters, or that sit

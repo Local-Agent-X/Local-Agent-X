@@ -98,7 +98,7 @@ async function performXaiTokenExchange(params: {
     signal: AbortSignal.timeout(30_000),
   });
   if (!tokenRes.ok) {
-    const body = await readErrorBody(tokenRes);
+    const { text: body } = await readErrorBody(tokenRes);
     throw new Error(`xAI token exchange failed (${tokenRes.status}): ${body}`);
   }
   const data = await tokenRes.json() as {

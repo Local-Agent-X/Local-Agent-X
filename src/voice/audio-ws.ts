@@ -32,6 +32,7 @@ import type { RawData } from "ws";
 import type { Server } from "node:http";
 
 import { createLogger } from "../logger.js";
+import { maskErrorText } from "../security/secrets/index.js";
 import { serveOperatorSocket } from "../server/ws-operator-auth.js";
 import type { RtcIceCandidate } from "../webrtc/werift.js";
 import { createPeerAudioRouter } from "./voice-peer-session.js";
@@ -43,6 +44,19 @@ const logger = createLogger("voice.audio-ws");
  *  chat's attachment shape, which prepareAgentRequest reads. Its bytes are inline
  *  (`dataUrl`), or already in the uploads folder (`url`): the phone sends a file that is
  *  not a photo in pieces before it shares it, as it does for a typed message. */
+/** A voice event as the client gets it. What failed is said in the words of the
+ *  provider or engine that failed (`message`, a fallback's `reason`), which can
+ *  quote the key they refused. */
+export function maskEventErrors(event: Record<string, unknown>): Record<string, unknown> {
+  const { message, reason } = event;
+  if (typeof message !== "string" && typeof reason !== "string") return event;
+  return {
+    ...event,
+    ...(typeof message === "string" ? { message: maskErrorText(message) } : {}),
+    ...(typeof reason === "string" ? { reason: maskErrorText(reason) } : {}),
+  };
+}
+
 export interface VoiceAttachment {
   name: string;
   type: string;
@@ -199,7 +213,7 @@ export function setupVoiceWebSocket(server: Server, authToken: string, maxPayloa
       },
       sendEvent(event) {
         if (closed || ws.readyState !== ws.OPEN) return;
-        ws.send(JSON.stringify(event));
+        ws.send(JSON.stringify(maskEventErrors(event)));
       },
     };
 

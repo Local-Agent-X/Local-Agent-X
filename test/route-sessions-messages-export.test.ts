@@ -69,6 +69,7 @@ describe("session messages and export read the stored conversation", () => {
         { role: "assistant", content: `saved ${key}, done` },
       ],
     };
+    holding.compactionCheckpoint = { summary: `the key is ${key}, done`, coversThrough: 1 };
     const ctx = storeWith(holding);
     (ctx as unknown as { getOrCreateSession: () => Session }).getOrCreateSession = () => ctx.sessionStore.load("chat-keys")!;
     for (const path of ["/messages", "/export", "", "?view=raw"]) {
@@ -78,6 +79,7 @@ describe("session messages and export read the stored conversation", () => {
       expect(messages.length, path).toBeGreaterThan(1);
       for (const m of messages) (m.role === "user" ? expect(JSON.stringify(m), path) : expect(JSON.stringify(m), path).not).toContain(key);
       expect(JSON.stringify(messages), path).toContain(", done");
+      expect(JSON.stringify(typeof body === "string" ? JSON.parse(body).session.compactionCheckpoint : body.compactionCheckpoint) ?? "", path).not.toContain(key);
     }
     expect(JSON.stringify(ctx.sessionStore.load("chat-keys"))).toContain(`saved ${key}`);
   });

@@ -1,5 +1,6 @@
 import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeParseBody, safeErrorMessage } from "../../server-utils.js";
+import { displayCopy } from "../../session/display-copy.js";
 
 export const handleAgentHistoryRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
@@ -45,7 +46,7 @@ export const handleAgentHistoryRoutes: RouteHandler = async (method, url, req, r
     // stale AgentRun got persisted while the Handler entry is still active.
     const seen = new Set(live.map((r) => r.id));
     const merged = [...live, ...historical.runs.filter((r) => !seen.has(r.id))];
-    json(200, { runs: merged, total: historical.total + live.length });
+    json(200, { runs: displayCopy(merged), total: historical.total + live.length });
     return true;
   }
 
@@ -53,7 +54,7 @@ export const handleAgentHistoryRoutes: RouteHandler = async (method, url, req, r
     const id = url.pathname.split("/").pop()!;
     const run = ctx.agentRunStore.get(id);
     if (!run) { json(404, { error: "Run not found" }); return true; }
-    json(200, run); return true;
+    json(200, displayCopy(run)); return true;
   }
 
   if (method === "DELETE" && url.pathname.match(/^\/api\/agents\/history\/[^/]+$/)) {

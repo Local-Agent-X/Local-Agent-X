@@ -96,7 +96,7 @@ export async function completeAnthropicCliOAuth(rawCode: string): Promise<void> 
     signal: AbortSignal.timeout(30_000),
   });
   if (!res.ok) {
-    const body = await readErrorBody(res);
+    const { text: body } = await readErrorBody(res);
     throw new Error(`Token exchange failed (${res.status}): ${body.slice(0, 300)}`);
   }
   const data = (await res.json()) as {

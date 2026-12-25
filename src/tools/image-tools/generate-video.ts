@@ -40,7 +40,7 @@ async function awaitXaiVideo(requestId: string, headers: Record<string, string>)
     await new Promise(r => setTimeout(r, 5000));
     const poll = await canonicalFetch(`https://api.x.ai/v1/videos/${requestId}`, { headers });
     if (!poll.ok) {
-      const errText = await readErrorBody(poll);
+      const { text: errText } = await readErrorBody(poll);
       return { error: `xAI video poll failed (${poll.status}): ${errText.slice(0, 500)}` };
     }
     const pollBody = await poll.json() as XaiPollBody;
@@ -91,7 +91,7 @@ async function generateViaXaiVideo(prompt: string, apiKey: string, call: XaiVide
     timeoutMs: 60_000,
   });
   if (!submit.ok) {
-    const errText = await readErrorBody(submit);
+    const { text: errText } = await readErrorBody(submit);
     xaiLogger.error(`[xai-video] SUBMIT FAILED (${submit.status}): ${errText.slice(0, 500)}`);
     return err(`xAI video submit failed (${submit.status}): ${errText.slice(0, 500)}`);
   }
@@ -168,7 +168,7 @@ async function generateViaLocalServer(prompt: string, args: Record<string, unkno
     });
 
     if (!res.ok) {
-      const errBody = await readErrorBody(res);
+      const { text: errBody } = await readErrorBody(res);
       return err(`Video generation failed: ${errBody.slice(0, 300)}`);
     }
 

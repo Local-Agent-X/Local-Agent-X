@@ -64,7 +64,7 @@ export function createMistralTranscriber(cfg: SttProviderConfig = {}): WhisperTr
         signal: ctl.signal,
       });
       if (!res.ok) {
-        const body = await readErrorBody(res);
+        const { text: body } = await readErrorBody(res);
         throw new Error(`Mistral Voxtral STT ${res.status}: ${body.slice(0, 300)}`);
       }
       // Voxtral returns { text } at minimum; some builds also return

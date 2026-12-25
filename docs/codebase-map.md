@@ -13,16 +13,16 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2707 non-test source files · 14 oversized · 351 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2708 non-test source files · 14 oversized · 351 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 257 | 39 | XL |  |
-| `src/security/` | 218 | 74 | XL | 2 |
+| `src/security/` | 217 | 74 | XL | 2 |
 | `src/tools/` | 207 | 318 | XL | 3 |
-| `src/session/` | 190 | 22 | L |  |
+| `src/session/` | 196 | 23 | L |  |
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
 | `src/canonical-loop/` | 117 | 354 | XL |  |
 | `src/workspace/` | 113 | 4 | M |  |
@@ -644,7 +644,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/image-tools/edit-image.ts#editImageTool.execute` — 60+ own code lines (cap 100)
 - `src/tools/mcp-admin-tools.ts#createMcpAdminTools` — 60+ own code lines (cap 100)
 - `src/tools/project-tools.ts#createProjectTools` — 60+ own code lines (cap 100)
-- `src/voice/audio-ws.ts#ws.on:callback@230` — 60+ own code lines (cap 100)
+- `src/voice/audio-ws.ts#ws.on:callback@244` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/index.ts#createVoiceSessionFactory:returned` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/settings.ts#resolveVoiceSettings` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/turn-runner.ts#runAgentTurn` — 60+ own code lines (cap 100)

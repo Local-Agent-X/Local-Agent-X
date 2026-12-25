@@ -34,6 +34,14 @@ export function warmPoolMcpTag(sessionId: string): string {
   return `warmpool-${sessionId}-${randomUUID().slice(0, 8)}`;
 }
 
+const STDERR_KEPT = 32_768;
+
+/** The last `chars` of what a warm process said on stderr, credentials masked:
+ *  masked whole and then cut, so a key is never cut out of recognition. */
+export function stderrTail(wp: Pick<WarmProcess, "stderr">, chars: number): string {
+  return maskErrorText(wp.stderr).slice(-chars);
+}
+
 export function spawnWarmProcess(key: WarmPoolKey, callbacks: SpawnCallbacks): WarmProcess {
   const args = [
     "-p",
@@ -100,8 +108,9 @@ export function spawnWarmProcess(key: WarmPoolKey, callbacks: SpawnCallbacks): W
 
   proc.stderr?.on("data", (chunk: Buffer) => {
     wp.stderr += chunk.toString();
-    // Masked before the cut: a key that loses its prefix is not recognizable.
-    if (wp.stderr.length > 4096) wp.stderr = maskErrorText(wp.stderr).slice(-2048);
+    // Kept raw, and far longer than any reader shows: masking what has arrived
+    // so far would take a key's first half and let its second in unrecognized.
+    if (wp.stderr.length > STDERR_KEPT * 2) wp.stderr = wp.stderr.slice(-STDERR_KEPT);
   });
 
   // Streaming decoder, NOT chunk.toString(): toString() decodes each pipe
@@ -124,7 +133,7 @@ export function spawnWarmProcess(key: WarmPoolKey, callbacks: SpawnCallbacks): W
     if (wp.mcpConfigPath) {
       try { unlinkSync(wp.mcpConfigPath); } catch { /* already gone */ }
     }
-    logger.info(`[warm-pool] process exited code=${code} key=${wp.key} age=${Math.round((Date.now() - wp.spawnedAt) / 1000)}s stderr_tail=${maskErrorText(wp.stderr).slice(-200)}`);
+    logger.info(`[warm-pool] process exited code=${code} key=${wp.key} age=${Math.round((Date.now() - wp.spawnedAt) / 1000)}s stderr_tail=${stderrTail(wp, 200)}`);
     die();
     callbacks.onExit(wp.key);
   });

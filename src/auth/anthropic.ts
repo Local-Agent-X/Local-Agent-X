@@ -108,7 +108,7 @@ async function requestAnthropicRefresh(tokens: AnthropicTokens): Promise<Anthrop
   });
 
   if (!res.ok) {
-    const body = await readErrorBody(res);
+    const { text: body } = await readErrorBody(res);
     throw new Error(`Anthropic token refresh failed (${res.status}): ${body}`);
   }
 

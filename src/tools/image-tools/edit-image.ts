@@ -92,7 +92,7 @@ async function editViaOpenai(
     timeoutMs: 180_000,
   });
   if (!res.ok) {
-    const errText = await readErrorBody(res);
+    const { text: errText } = await readErrorBody(res);
     return err(`OpenAI image edit failed (${res.status}): ${errText.slice(0, 300)}`);
   }
 
@@ -138,7 +138,7 @@ async function editViaXai(
     timeoutMs: 120_000,
   });
   if (!res.ok) {
-    const errText = await readErrorBody(res);
+    const { text: errText } = await readErrorBody(res);
     return err(`xAI image edit failed (${res.status}): ${errText.slice(0, 300)}`);
   }
 

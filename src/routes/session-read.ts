@@ -3,7 +3,7 @@ import type { ServerContext } from "../server-context.js";
 import { isValidSessionId, jsonResponse } from "../server-utils.js";
 import { exportSession } from "../session/export.js";
 import { loadSessionPage } from "../progressive-loader.js";
-import { redactStoredMessage } from "../security/index.js";
+import { displayCopy } from "../session/display-copy.js";
 
 /**
  * Reading one stored session out: GET /api/sessions/:id/export and
@@ -33,7 +33,7 @@ export async function handleSessionReadRoutes(
     const session = ctx.sessionStore.load(id);
     if (!session) { json(404, { error: `Session not found: ${id}` }); return true; }
     const format = (url.searchParams.get("format") || "json") as "json" | "markdown";
-    json(200, exportSession({ ...session, messages: session.messages.map(redactStoredMessage) } as unknown as Parameters<typeof exportSession>[0], format));
+    json(200, exportSession(displayCopy(session) as unknown as Parameters<typeof exportSession>[0], format));
     return true;
   }
   const session = ctx.sessionStore.loadForUI(id);
@@ -41,6 +41,6 @@ export async function handleSessionReadRoutes(
   const page = parseInt(url.searchParams.get("page") || "0");
   const pageSize = parseInt(url.searchParams.get("pageSize") || "50");
   const read = loadSessionPage(session, page, pageSize);
-  json(200, { ...read, messages: read.messages.map(redactStoredMessage) });
+  json(200, displayCopy(read));
   return true;
 }

@@ -13,17 +13,21 @@
 // Every pattern is linear in the text: no two neighbouring quantifiers share a
 // character they could trade, and nothing is rescanned from inside a run.
 import { CREDENTIAL_KEY_NAMES, redact } from "./credential-patterns.js";
+import { kindChanges, replacePemBlocks } from "./known-key-formats.js";
 import { redactKnownSecrets } from "./known-secrets.js";
 
 const MASK = "[REDACTED]";
 
 /** What a value is made of, percent-encoding and `user:pass` included. */
-const VALUE = String.raw`(?!%(?:20|09|0A|0D|22|3A|3D))[\w.~+/=%:-]+`;
+const VALUE = String.raw`(?!%(?:25)?(?:20|09|0A|0D|22|27|3A|3D|5B))[\w.~+/=%:-]+`;
+/** The same with the punctuation a password has. */
+const ANY_VALUE = VALUE.replace("%:-]", "%:@!#$^*-]");
 /** A mask already standing right after a value belongs to it. */
 const TAIL = String.raw`(?:\[REDACTED\w*\])*`;
-/** What stands between a label and its value, written out, quoted or encoded. */
-const GAP = String.raw`(?:\\[nrt]|%(?:20|09|0A|0D|22|3A|3D)|[\s:=,"'<+]|\\(?![nrt]))+`;
-const ASSIGN = String.raw`(?:\\?["'])?\s*(?::|=|%3A|%3D)(?:%20|%22|[\s"'<\\])*`;
+/** What stands between a label and its value, written out, quoted or encoded.
+ *  Not the bracket of a mask, whole or shortened by the catalog (`[RED...`). */
+const GAP = String.raw`(?:\\[nrt]|\\u00[23][0-9a-f]|%(?:25)?(?:20|09|0A|0D|22|27|3A|3D|5B)|&(?:quot|apos|lt|#34|#39);|[\s:=,"'<+(\{—` + "`" + String.raw`]|\[(?!RED)|\\(?![nrtu]))+`;
+const ASSIGN = String.raw`(?:\\?["'])?\s*(?::|=|%3A|%3D)(?:%20|%22|[\s"'<\\(\{]|\[(?!RED))*`;
 
 /** What follows `Bearer` in a sentence or a challenge about one. Everything
  *  else there is taken for the token. */
@@ -40,6 +44,13 @@ function trimEnd(value: string): string {
   return value.slice(0, end);
 }
 
+/** Where the full stops ending `value` start. */
+function withoutStops(value: string): number {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === ".") end--;
+  return end;
+}
+
 const HAS_ALNUM = /[A-Za-z0-9]/;
 
 function isBearerToken(value: string): boolean {
@@ -48,11 +59,25 @@ function isBearerToken(value: string): boolean {
 
 const SCHEME = /^(?:Bearer|Basic|Token|Api-?Key|Key|OAuth|Digest|Negotiate)(?:%20)?$/i;
 
-/** A value under a credential's name: not a word that describes it
- *  ("password: incorrect") and not a count or a status. */
+/** A value under a credential's name: not the words that describe it
+ *  ("token: expired", "authorization: allowed-by-policy"), not a count or a status. */
 function isLabelledValue(value: string): boolean {
   const v = trimEnd(value);
+  if (/^[a-z]{1,14}(?:[-_][a-z]{1,14})*$/.test(v)) return false;
   return v.length > 2 && HAS_ALNUM.test(v) && !/^[A-Z]?[a-z]{1,14}$/.test(v) && !/^\d{1,6}$/.test(v) && !SCHEME.test(v);
+}
+
+/** A value where only prose stands around it ("Invalid API key …"): random
+ *  letters and digits, never a word, a model's name or an id made of words. */
+function looksRandom(value: string): boolean {
+  const v = trimEnd(value);
+  if (v.length < 12 || !/[A-Za-z]/.test(v)) return false;
+  return kindChanges(v) >= (/\d/.test(v) ? 0.25 : 0.36);
+}
+
+/** A password: anything but one word of a sentence about it. */
+function isPassword(value: string): boolean {
+  return !/^[A-Z]?[a-z]{1,14}[.!]?$/.test(value) && !/^\d{1,3}$/.test(value);
 }
 
 // ── `sk-` ──
@@ -87,14 +112,48 @@ interface LabelledShape {
   isCredential: (value: string) => boolean;
 }
 
+const KEY_WORDS = "(?:api|access|secret|private|subscription|auth)[ _-]?keys?|(?:(?:bearer|access|auth|api|refresh|session)[ _-]?)?tokens?|bearer auth|credentials?|secrets?";
+
 const LABELLED: readonly LabelledShape[] = [
   // An Authorization header in a scheme other than Bearer: the scheme is kept.
   { regex: new RegExp(`(authorization${ASSIGN}(?:Basic|Token|Api-?Key|Key|OAuth|Digest|Negotiate)${GAP})(${VALUE})${TAIL}`, "gi"), isCredential: isBearerToken },
+  { regex: new RegExp(`(authorization${ASSIGN}[A-Za-z][\\w-]{0,30}[ \\t]+)(${VALUE})${TAIL}`, "gi"), isCredential: isLabelledValue },
   { regex: new RegExp(`(Bearer${GAP})(${VALUE})${TAIL}`, "gi"), isCredential: isBearerToken },
   // Not the registered OAuth names (`urn:ietf:params:oauth:grant-type:…`).
   { regex: new RegExp(`((?<!urn:ietf:(?:params|wg):)oauth(?::|%3A))(${VALUE})${TAIL}`, "gi"), isCredential: (v) => HAS_ALNUM.test(v) },
-  { regex: new RegExp(`((?:${CREDENTIAL_KEY_NAMES}|[?&](?:key|sig|signature|auth|code))${ASSIGN})(${VALUE})${TAIL}`, "gi"), isCredential: isLabelledValue },
+  // A quoted JSON string under one of these is the value itself, a plain word included.
+  { regex: /((?:password|passwd|secret|api_?key)\\?"\s*:\s*\\?")([^"\\]{1,512})/gi, isCredential: (v) => !v.startsWith("[REDACTED") },
+  { regex: /((?:password|passwd|pwd|passphrase)\\?["']?\s{0,4}[:=]\s{0,4}\\?["']?)((?!\[REDACTED)[^\s"',;&<>\\]+)/gi, isCredential: isPassword },
+  { regex: new RegExp(`((?:${CREDENTIAL_KEY_NAMES}|subscription-key|signature|[?&](?:key|sig|auth|code))${ASSIGN})(${ANY_VALUE})${TAIL}`, "gi"), isCredential: isLabelledValue },
+  // "Incorrect API key provided: …", the usual shape of a refusal; then the same with no colon.
+  { regex: new RegExp(`((?:${KEY_WORDS})(?: [a-z]{1,12}){0,3} ?[:=]${GAP}?)(${VALUE})${TAIL}`, "gi"), isCredential: isLabelledValue },
+  { regex: new RegExp(`((?:${KEY_WORDS}|["']key["'])${GAP})(${VALUE})${TAIL}`, "gi"), isCredential: looksRandom },
 ];
+
+// ── Shapes with more than one value, or none named ──
+
+/** Every cookie of a header, not the first alone; a Set-Cookie's attributes stay. */
+function maskCookies(text: string): string {
+  return text.replace(/(cookie\\?["']?\s{0,4}[:=]\s{0,4}\\?["']?)([^\r\n"'\\]+)/gi, (_match, label: string, cookies: string) =>
+    label + cookies.replace(/[^;,\s]+/g, (pair) => {
+      const name = pair.slice(0, Math.max(0, pair.indexOf("=")));
+      return !name || /^(?:path|domain|expires|max-age|samesite|priority)$/i.test(name) ? pair : `${name}=${MASK}`;
+    }));
+}
+
+/** The user part of a URL. The catalog takes `user:pass@`; this adds a key
+ *  alone (`https://key@host`) and a password with a slash in it. Not a name
+ *  (`git@`), nor a port and path that hold an `@` (`localhost:3000/@vite`). */
+function maskUrlUsers(text: string): string {
+  if (!text.includes("@")) return text;
+  return text
+    .replace(/(:\/\/)([^\s/@"'<>?#]{1,512})@(?=[\w[])/g, (match, slashes: string, user: string) =>
+      (/^[a-z][a-z-]{0,20}$/i.test(user) || user.startsWith("[REDACTED") ? match : `${slashes}${MASK}@`))
+    .replace(/(:\/\/[^\s/@:"'<>]{1,64}:)(?!\d{1,5}\/|\[REDACTED)([^\s@"'<>]{1,256})@(?=[\w[])/g, `$1${MASK}@`);
+}
+
+/** A private key whose END was cut off: what follows its BEGIN, as far as it is key. */
+const PEM_CUT = /-----BEGIN [A-Z ]{0,24}PRIVATE KEY(?: BLOCK)?-----(?:(?:\\[nr]|\s)*[A-Za-z0-9+/=]{16,})*/g;
 
 // ── Known prefixes, cut short or of no confirmed length ──
 const PREFIXED: readonly RegExp[] = [
@@ -110,9 +169,15 @@ const PREFIXED: readonly RegExp[] = [
 /** Error text or a log line with every credential in it masked: the user's
  *  stored values, then anything standing where a credential stands. */
 export function maskErrorText(text: string): string {
-  let out = maskSkKeys(redactKnownSecrets(text));
+  let out = replacePemBlocks(redactKnownSecrets(text), () => MASK).replace(PEM_CUT, MASK);
+  out = maskUrlUsers(maskCookies(maskSkKeys(out)));
   for (const { regex, isCredential } of LABELLED) {
-    out = out.replace(regex, (match: string, kept: string, value: string) => (isCredential(value) ? kept + MASK : match));
+    out = out.replace(regex, (match: string, kept: string, value: string) => {
+      if (!isCredential(value)) return match;
+      // The full stop of the sentence is not the value's, unless a mask follows it.
+      const ownsAll = match.length > kept.length + value.length;
+      return kept + MASK + (ownsAll ? "" : value.slice(withoutStops(value)));
+    });
   }
   for (const regex of PREFIXED) out = out.replace(regex, MASK);
   return redact(out);

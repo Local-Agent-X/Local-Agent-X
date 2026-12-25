@@ -69,13 +69,49 @@ describe("maskErrorText", () => {
     ["xeyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln", "xeyJh...[REDACTED]"],
     ["key AIzaZq8Rk2Wm", "key [REDACTED]"],
     [`xai-${K}`, "[REDACTED]"],
+    [`Incorrect API key provided: ${K}. You can`, "Incorrect API key provided: [REDACTED]. You can"],
+    [`API key: ${HEX}`, "API key: [REDACTED]"],
+    [`Invalid API key ${K}`, "Invalid API key [REDACTED]"],
+    [`api key '${K}' not valid`, "api key '[REDACTED]' not valid"],
+    [`Bearer token ${K}`, "Bearer token [REDACTED]"],
+    ...["`", "[", "(", "{", "&quot;", "%2520"].map((open): [string, string] => [`Bearer ${open}${K}`, `Bearer ${open}[REDACTED]`]),
+    [`Authorization: Custom ${K}`, "Authorization: Custom [REDACTED]"],
+    [`{"secret":["${K}"]}`, '{"secret":["[REDACTED]"]}'],
+    ['{"password":"hunter"}', '{"password":"[REDACTED]"}'],
+    [`"key":"${K}"`, '"key":"[REDACTED]"'],
+    [`https://${K}@host/x`, "https://[REDACTED]@host/x"],
+    [`GET /x?X-Amz-Signature=${HEX} failed`, "GET /x?X-Amz-Signature=[REDACTED] failed"],
   ])("masks %j", (text, masked) => {
     const out = maskErrorText(text);
     expect(out).toBe(masked);
     expect(maskErrorText(out)).toBe(out);
   });
 
+  it("masks every cookie of a header, and none of a Set-Cookie's attributes", () => {
+    expect(maskErrorText(`Cookie: theme=dark; session=${K}`)).not.toMatch(/dark|Zq8R/);
+    const set = maskErrorText(`Set-Cookie: sid=${K}; Path=/x; Max-Age=60`);
+    expect(set).not.toContain("Zq8R");
+    expect(set).toContain("Path=/x; Max-Age=60");
+  });
+
+  it("changes nothing on a second pass over several values in one query", () => {
+    const once = maskErrorText(`client_secret=${K}&code=${K}&code_verifier=${K}`);
+    expect(once).not.toContain("Zq8R");
+    expect(maskErrorText(once)).toBe(once);
+  });
+
+  it("masks a URL password with a slash in it", () => {
+    expect(maskErrorText("GET https://user:pa/ss@host/x failed")).not.toMatch(/pa\/ss/);
+  });
+
+  it("masks a private key whose END was cut off", () => {
+    expect(maskErrorText(`bad -----BEGIN PRIVATE KEY-----\nMIIE${K}\n${K}${K} was refused`)).toBe("bad [REDACTED] was refused");
+  });
+
   it.each([
+    "Invalid API key provided", "No API key found for provider openai", "API key: missing", "the API key was rejected by the server", "token limit reached for claude-opus-5-6",
+    "authorization: by-policy", "git clone ssh://git@github.com/x/y.git", "GET http://localhost:3000/@vite/client", "https://medium.com/@someone",
+    "session expired, sign in again", "tokens in=12000 out=300", "per-token cost for gpt-4o-mini-2024-07-18",
     "the task-runner setting", "disk-full on disk-01", "a risk-free trial", "ask-user", "C:\\task-runner\\bin", `task-${HEX}`, "asterisk-pbx",
     "send a Bearer token.", "missing Bearer authentication", 'WWW-Authenticate: Bearer realm="api", error="invalid_token"', "password: incorrect", "token: 401", "token expired",
     "urn:ietf:params:oauth:grant-type:device_code", "model xai-grok-4-0709-fast not found", "request id req_011CSHoEeqs5C35K2UUqR7Fy", "commit 795fec8ae1db8b7518379f1f451f9153b224f6cf",
@@ -83,6 +119,21 @@ describe("maskErrorText", () => {
   ])("leaves %j", (text) => {
     expect(maskErrorText(text)).toBe(text);
   });
+
+  it("finds a stored secret at a cost that does not follow how many are stored", () => {
+    const stored = Array.from({ length: 2000 }, (_, i) => `v${i}-${HEX.slice(i % 9)}${K}`);
+    const line = "[canonical-loop.turn] op=op_019a2b step 14 tool=bash took 1532ms at src/server/index.ts:122:14";
+    const perLine = () => Math.min(...[1, 2, 3].map(() => { const t = performance.now(); for (let i = 0; i < 2000; i++) maskErrorText(line); return performance.now() - t; }));
+    const before = perLine();
+    for (const value of stored) registerRedactedSecretValue(value);
+    try {
+      expect(perLine()).toBeLessThan(before * 3 + 20);
+      expect(maskErrorText(`refused ${stored[1234]}!`)).toBe("refused [REDACTED_SECRET]!");
+    } finally {
+      for (const value of stored) unregisterRedactedSecretValue(value);
+    }
+    expect(maskErrorText(`x ${stored[7].slice(0, 5)}`)).toBe(`x ${stored[7].slice(0, 5)}`);
+  }, 60_000);
 
   it("masks a stored secret of no known shape", () => {
     const stored = "plain-looking-7-stored-value";
@@ -101,10 +152,10 @@ describe("the cost of masking", () => {
   const INPUTS: Record<string, (n: number) => string> = {
     "Bearer 1====a": run("Bearer 1", "=", "a"), "authorization: 1----a": run("authorization: 1", "-", "a"), "Bearer A////B": run("Bearer A", "/", "B"),
     "Bearer and spaces": run("Bearer", " ", "!"), "authorization and spaces": run("authorization", " ", "!"), "authorization: and spaces": run("authorization:", " ", "!"),
-    "Bearer value then a cut mask": run("Bearer ", "a/", "[REDACTED"), "sk- then dots": run("sk-", "a", "...[REDACTE"), "Bearer %20": run("Bearer", "%20", "!"),
+    "Bearer value then a cut mask": run("Bearer ", "a/", "[REDACTED"), "sk- then dots": run("sk-", "a", "...[REDACTE"), "Bearer %20": run("Bearer", "%20", "!"), "cookie: aaaa": run("cookie: ", "a", ""), "https://aaaa": run("https://", "a", ""), "https://a:bbbb": run("https://a:", "b", ""), "BEGIN then a long body": run("-----BEGIN PRIVATE KEY-----", "A", ""),
     ...Object.fromEntries(["eyJ", "xeyJaaaaaaaaaa", "eyJaaaaaaaaaaaa.", ".eyJ", "a.eyJaaaaaaaaaaaaa", "sk-", "xsk-", "task-", "sk-a:", "sk-ant-api03-", "sk-proj-", "sk-or-v1-", "xai-", "csk-", "gsk_", "hf_", "pplx-", "nvapi-", "sk_",
       "GOCSPX-", "xapp-1-AAAAA-", "rk_live_", "whsec_", "ASIA", "AIza", "AQ.", "ya29.", `${HEX}.`, "Bearer ", "Bearer a ", "Bearer:", "bearer", "oauth:", "authorization:", "authorization: Basic ", "api_key", "api_key=", "?key=",
-      "%20", "\\n", "[REDACTED]", "=", "-", "a", "0", " "].map((u) => [`${JSON.stringify(u)} repeated`, fill(u)])),
+      "%20", "\\n", "[REDACTED]", "-----BEGIN PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----\n-----END CERTIFICATE-----", "API key provided ", "api key: ", "token ", "Cookie: a=b; ", "https://a:", "https://a@", "\"password\":\"", "Bearer [", "&quot;", "authorization: a ", "=", "-", "a", "0", " "].map((u) => [`${JSON.stringify(u)} repeated`, fill(u)])),
   };
 
   it.each(Object.entries(INPUTS))("stays within reach of the catalog's own time on %s", (_name, make) => {

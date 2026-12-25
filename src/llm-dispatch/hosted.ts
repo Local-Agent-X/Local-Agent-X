@@ -189,7 +189,7 @@ export async function callOpenAICompatible(
       // best-effort here, so surface the server's complaint and retry exactly
       // once without it — no persistent learning at this layer (the adapter
       // path owns that); second failure degrades to null as before.
-      const snippet = (await readErrorBody(res)).slice(0, 200);
+      const snippet = (await readErrorBody(res)).text.slice(0, 200);
       logger.warn(`${label} HTTP 400 with response_format sent (${snippet}) — retrying once without structured output`);
       res = await send(undefined);
     }

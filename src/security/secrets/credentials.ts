@@ -10,21 +10,14 @@ export function redactCredentials(text: string): string {
   return redact(text);
 }
 
-/** Every string inside a tool's args, redacted; the shape is kept. */
-function redactLeaves(value: unknown): unknown {
+/** Every string inside `value`, redacted; the shape is kept. */
+export function redactLeaves(value: unknown): unknown {
   if (typeof value === "string") return redact(value);
   if (Array.isArray(value)) return value.map(redactLeaves);
   if (value && typeof value === "object") {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactLeaves(v)]));
   }
   return value;
-}
-
-/** A stored chat message as a client may read it back: whatever the assistant or
- *  a tool put in it, masked as the live stream masked it. The user's own words
- *  are theirs and were never hidden from them. */
-export function redactStoredMessage<T extends { role: string }>(message: T): T {
-  return message.role === "user" ? message : redactLeaves(message) as T;
 }
 
 /** A chat event as a client may see it: the text it carries (stream and

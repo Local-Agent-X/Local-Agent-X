@@ -10,7 +10,7 @@
 // only looks like a credential is masked in error text and logs alone
 // (error-text-mask.ts).
 
-import { maskKnownKeyFormats, maskValue } from "./known-key-formats.js";
+import { maskKnownKeyFormats, maskValue, replacePemBlocks } from "./known-key-formats.js";
 
 /**
  * Env-var NAME prefixes that indicate the value is credential-bearing.
@@ -166,6 +166,8 @@ export function namesCredential(name: string): boolean {
   return CREDENTIAL_NAME_RE.test(words);
 }
 
+const PEM_BLOCK = "Private Key (PEM)";
+
 /**
  * The structured catalog — union of every credential shape recognized
  * across the codebase. Source of truth for both the inline-value redactor
@@ -225,7 +227,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   { type: "comm", name: "Discord Token", regex: /([MN][A-Za-z\d]{23,32}\.[\w-]{6}\.[\w-]{27,})/g },
 
   // ── Cryptographic ──
-  { type: "crypto", name: "Private Key (PEM)", regex: /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----[\s\S]*?-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g },
+  { type: "crypto", name: PEM_BLOCK, regex: /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----[\s\S]*?-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g },
   // Bare PEM BEGIN marker. "Private Key (PEM)" above requires a matching END
   // block; a truncated/streamed key that shows only the header must still trip
   // (taint + egress). A bare BEGIN-PRIVATE-KEY line is never benign content.
@@ -317,8 +319,9 @@ export function isMaskedDisplay(value: string): boolean {
  * entire match (PEM blocks, etc.).
  */
 export function redact(text: string): string {
-  let result = maskKnownKeyFormats(text);
+  let result = replacePemBlocks(maskKnownKeyFormats(text), maskValue);
   for (const pattern of CREDENTIAL_PATTERNS) {
+    if (pattern.name === PEM_BLOCK) continue; // replaced above: as a pattern it is quadratic
     const p = new RegExp(pattern.regex.source, pattern.regex.flags);
     result = result.replace(p, (match, captured) => {
       if (typeof captured === "string" && pattern.namesNotValue?.(captured)) return match;

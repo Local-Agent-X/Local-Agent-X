@@ -15,6 +15,7 @@
 import type { RouteHandler } from "../server-context.js";
 import { isValidSessionId, jsonResponse } from "../server-utils.js";
 import { sendNow } from "../tools/shell-handoff.js";
+import { displayCopy } from "../session/display-copy.js";
 
 type Row = { role?: string; tool_call_id?: string; content?: unknown; tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }> };
 
@@ -64,6 +65,6 @@ export const handleChatToolCallRoute: RouteHandler = async (method, url, req, re
     jsonResponse(res, 404, { error: "No such tool call in this chat" }, req);
     return true;
   }
-  jsonResponse(res, 200, found, req);
+  jsonResponse(res, 200, displayCopy(found), req);
   return true;
 };

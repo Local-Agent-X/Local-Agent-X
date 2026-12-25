@@ -4,10 +4,14 @@
 //
 // What this can see: a `.text()` on something in the modules that call model,
 // speech, image and sign-in providers. What it cannot: a provider's words that
-// arrive another way, as a JSON field (generate-video.ts masks xAI's by hand),
-// an error frame inside a stream, a websocket message, or an SDK's own error
-// (openai-http.ts). Those are masked where they leave: the retry seam
-// (canonical-loop/adapters/transport-retry.ts) and the logger.
+// arrive another way. Those are masked, each at its own place: a chat model's
+// stream error frame or SDK error (openai-http.ts, ollama-native-stream.ts,
+// codex-cli.ts) at the retry seam (canonical-loop/adapters/transport-retry.ts);
+// a voice provider's or engine's error, websocket messages included, where the
+// voice socket sends an event (voice/audio-ws.ts maskEventErrors); an xAI video
+// job's JSON reason in generate-video.ts; a failed image or video call's thrown
+// error in image-tools/shared.ts mediaCallFailed; and every log line in logger.ts.
+// A new path of that kind is not caught here.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,12 +52,23 @@ describe("a provider's refusal body", () => {
   it("comes back masked whole, before a caller cuts it", async () => {
     const body = JSON.stringify({ error: { code: "invalid_api_key", message: "Incorrect API key provided: sk-Zq8Rk2Wm5Tn9. Authorization: Bearer Zq8R%2Fk2" } });
     const read = await readErrorBody(new Response(body, { status: 401 }));
-    expect(JSON.parse(read)).toEqual({ error: { code: "invalid_api_key", message: "Incorrect API key provided: [REDACTED]. Authorization: Bearer [REDACTED]" } });
+    expect(JSON.parse(read.text)).toEqual({ error: { code: "invalid_api_key", message: "Incorrect API key provided: [REDACTED]. Authorization: Bearer [REDACTED]" } });
+    expect(read.message).toBe("Incorrect API key provided: [REDACTED]. Authorization: Bearer [REDACTED]");
+    expect(read.fields).toEqual({ statusCode: 401, providerCode: "invalid_api_key" });
+  });
+
+  // Masking can take the backslash of an escaped quote, and the masked text is
+  // then no longer JSON: the fields must have been read from the raw body.
+  it.each(['sent "api_key=ab@cdefgh12" here', 'sent "token=ab@cdefgh1234\\" here'])("keeps the wait and the code when masking breaks the body's JSON: %s", async (message) => {
+    const body = JSON.stringify({ error: { type: "usage_limit_reached", resets_in_seconds: 60, message } });
+    const { text, fields } = await readErrorBody(new Response(body, { status: 429 }));
+    expect(text).not.toContain("cdefgh12");
+    expect(fields).toEqual({ statusCode: 429, retryAfterMs: 60_000, providerCode: "usage_limit_reached" });
   });
 
   it("is empty when it cannot be read", async () => {
     const res = new Response("x", { status: 500 });
     await res.text();
-    expect(await readErrorBody(res)).toBe("");
+    expect(await readErrorBody(res)).toEqual({ text: "", fields: { statusCode: 500 } });
   });
 });

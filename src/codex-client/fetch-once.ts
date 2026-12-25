@@ -1,6 +1,6 @@
 import { createLogger } from "../logger.js";
 import { connectTimeout } from "../providers/connect-timeout.js";
-import { ProviderHttpError, providerErrorFields, readErrorBody } from "../provider-error.js";
+import { ProviderHttpError, readErrorBody } from "../provider-error.js";
 import { recordProviderUsage } from "../providers/usage-windows.js";
 import { refuseCloudModelSend } from "../session/private-session.js";
 
@@ -31,10 +31,9 @@ export async function fetchCodexOnce(input: FetchOnceInput): Promise<Response> {
     recordProviderUsage("codex", res.headers);
     if (res.ok) return res;
 
-    const errText = await readErrorBody(res);
     // The status, the wait the reply asked for and its error code travel on
     // the thrown error, for the adapter to put on its error chunk.
-    const fields = providerErrorFields(res.status, res.headers, errText);
+    const { text: errText, fields } = await readErrorBody(res);
     if (res.status === 401 || res.status === 403) {
       logger.error(`[provider] auth ${res.status}:`, errText.slice(0, 300));
       throw new ProviderHttpError(

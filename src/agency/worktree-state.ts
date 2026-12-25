@@ -12,7 +12,7 @@ import { unlinkSharedJunctions } from "./worktree-junctions.js";
 import { committedFiles, uncommittedFiles } from "./changed-files.js";
 import { foldPathCase, loadProtectedFiles } from "../config-loader.js";
 import { killProcessTree } from "../process-tree-kill.js";
-import { buildSelfEditChildEnv } from "../self-edit/child-env.js";
+import { buildToolchainEnv } from "../desktop-contract/child-env-policy.js";
 
 /**
  * True when `file` (a repo-relative path) is covered by a protected-files.json
@@ -303,7 +303,7 @@ function runProcess(
       // needs the server's credentials. It is the scrub the self_edit build gate
       // already runs the same `npm run build` under, so the post-merge re-run
       // of that build never sees more than the gate did.
-      env: opts.env ?? buildSelfEditChildEnv(),
+      env: opts.env ?? buildToolchainEnv(),
     });
     let stdout = "";
     let stderr = "";

@@ -22,7 +22,7 @@ import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createLogger } from "../logger.js";
-import { buildSelfEditChildEnv } from "./child-env.js";
+import { buildToolchainEnv } from "../desktop-contract/child-env-policy.js";
 
 const logger = createLogger("self-edit.parent-deps");
 
@@ -52,7 +52,7 @@ export function restoreParentDeps(repoRoot: string): { ok: boolean; detail: stri
     // Scrubbed env: this path runs only after a self_edit child broke the
     // sandbox contract, and `npm ci` executes lifecycle scripts. The install
     // needs the registry, not the server's credentials.
-    execSync("npm ci", { cwd: repoRoot, timeout: 5 * 60_000, stdio: "pipe", env: buildSelfEditChildEnv(), windowsHide: true });
+    execSync("npm ci", { cwd: repoRoot, timeout: 5 * 60_000, stdio: "pipe", env: buildToolchainEnv(), windowsHide: true });
     return { ok: true, detail: "npm ci restored parent node_modules" };
   } catch (e) {
     logger.error(`[self-edit.parent-deps] npm ci restore failed: ${(e as Error).message}`);

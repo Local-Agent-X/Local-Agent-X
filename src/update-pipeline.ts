@@ -115,8 +115,11 @@ export async function applyRollingUpdate(installDir: string, authToken: string):
       return withoutStaged(prepared);
     }
     const landed = await landRollingUpdate(staged, installDir, ota);
+    // Only a landed version ends a failing streak. A stale one changed nothing:
+    // no success, and no failure of the update either.
+    if (landed.ok) recordUpdateSuccess(getLaxDir());
+    else await discardRollingStaged(staged, ota).catch(() => { /* removed by the next prepare */ });
     staged = undefined;
-    recordUpdateSuccess(getLaxDir());
     return { ok: landed.ok, fromCommit: landed.fromCommit, toCommit: landed.toCommit, detail: landed.detail, gates: landed.gates };
   } catch (e) {
     if (staged) await discardRollingStaged(staged, ota).catch(() => { /* removed by the next prepare */ });
@@ -128,7 +131,7 @@ export async function applyRollingUpdate(installDir: string, authToken: string):
     let detail = (e as Error).message;
     const health = recordUpdateFailure(laxDir, detail);
     if (health.consecutiveFailures >= REPAIR_THRESHOLD && !health.repairAttempted) {
-      const cleared = repairStuckUpdateState(laxDir);
+      const cleared = await repairStuckUpdateState(laxDir);
       markRepairAttempted(laxDir);
       if (cleared.length) {
         logger.warn(`[update] ${health.consecutiveFailures} consecutive update failures — cleared stale state (${cleared.join(", ")}); retry should start clean`);

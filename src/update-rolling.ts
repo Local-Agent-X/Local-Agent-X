@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { createLogger } from "./logger.js";
 import { OTAManager } from "./ota-update.js";
 import { validateExtractedUpdate } from "./update-extracted-validation.js";
+import { noteLiveDepsBehind } from "./update-deps-record.js";
 import { syncLiveDeps } from "./update-live-deps.js";
 import type { GitUpdateResult } from "./update-pipeline.js";
 import type { StagedRollingUpdate, StagedUpdate } from "./update-staging.js";
@@ -65,6 +66,8 @@ export async function landRollingUpdate(staged: StagedRollingUpdate, installDir:
     await ota.writeInstalledCommit(staged.target);
     await ota.confirmUpdate(staged.target);
   } catch (error) {
+    if (staged.depsChanged) noteLiveDepsBehind(installDir, "the update was undone");
+    if (staged.desktopDepsChanged) noteLiveDepsBehind(join(installDir, "desktop"), "the update was undone");
     await ota.rollbackUpdate(installDir, staged.target);
     throw new Error(`Update rolled back after post-copy verification failed: ${(error as Error).message}`);
   }

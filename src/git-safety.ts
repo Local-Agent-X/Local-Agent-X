@@ -25,16 +25,46 @@
 
 import { execFile, execFileSync, type ExecFileSyncOptionsWithStringEncoding } from "node:child_process";
 import { statSync } from "node:fs";
+import { devNull } from "node:os";
 import { resolve } from "node:path";
 
+import { isToolchainEnv, pickChildEnv } from "./desktop-contract/child-env-policy.js";
 import { killOrphansOfSync } from "./process-tree-kill.js";
 
 /** Config flags prepended to EVERY git invocation the app makes. With auto-gc
  *  off, the `git maintenance run --auto` that commit, merge and fetch still
  *  start in the background has nothing to do, and on Windows each start costs
  *  ~60 ms: three per worker merge (2026-12-12). `maintenance.auto=false` stops
- *  the start; a git too old to know the key ignores it. */
-export const GIT_SAFETY_ARGS: readonly string[] = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
+ *  the start; a git too old to know the key ignores it.
+ *
+ *  No repository hook and no fsmonitor program runs either. The app's own git
+ *  is plumbing in checkouts whose files an agent wrote (a worker's worktree, a
+ *  self_edit, a downloaded update), and a hook folder named by such a repo's
+ *  config runs on the host outside every gate the agent's commands pass. A
+ *  user's or a worker's own git runs their hooks as before. */
+export const GIT_SAFETY_ARGS: readonly string[] = [
+  "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.fsmonitor=false", "-c", `core.hooksPath=${devNull}`,
+];
+
+// Beyond a build tool's environment: how git reaches a remote and asks for a
+// login (ssh-agent, a credential helper on the desktop's keyring), and signing.
+const GIT_REACH_ENV: ReadonlySet<string> = new Set([
+  "SSH_AUTH_SOCK", "SSH_AGENT_PID", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "GNUPGHOME", "GPG_TTY", "EMAIL",
+  "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "XDG_CONFIG_DIRS", "XDG_DATA_DIRS",
+]);
+// Config handed over in the environment can hold a login (http.extraHeader).
+const GIT_ENV_CONFIG = /^GIT_CONFIG_(?:PARAMETERS|COUNT|KEY_|VALUE_)/;
+
+/**
+ * The environment of every git the app runs: what git needs to work and to
+ * reach a remote, its own GIT_* settings, and none of the credentials the
+ * server holds. Git runs programs a repository names (filters, diff drivers),
+ * and hands them its environment.
+ */
+export function gitChildEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return pickChildEnv(base, (name) =>
+    isToolchainEnv(name) || GIT_REACH_ENV.has(name) || (name.startsWith("GIT_") && !GIT_ENV_CONFIG.test(name)));
+}
 
 /**
  * The identity the harness commits under when git has none for the repo: its
@@ -109,11 +139,12 @@ export function gitExecutable(): string {
  * when the call's timeout or maxBuffer cuts it off, nothing git started is
  * left running. On Windows a hook's programs outlive the git that ran them
  * ({@link killOrphansOfSync}). The args are passed as given: compose them first.
+ * Runs on {@link gitChildEnv} unless the caller brings an environment.
  */
 export function execGitSync(args: string[], options: ExecFileSyncOptionsWithStringEncoding): string {
   const startedAt = Date.now();
   try {
-    return execFileSync(gitExecutable(), args, options);
+    return execFileSync(gitExecutable(), args, { ...options, env: options.env ?? gitChildEnv() });
   } catch (e) {
     const err = e as { code?: string; pid?: number };
     if (err.pid && (err.code === "ETIMEDOUT" || err.code === "ENOBUFS")) killOrphansOfSync(err.pid, startedAt, Date.now());
@@ -130,7 +161,7 @@ export function execGit(args: string[], options: { cwd: string; timeout?: number
   const startedAt = Date.now();
   return new Promise((resolveRun, rejectRun) => {
     const child = execFile(gitExecutable(), args, {
-      cwd: options.cwd, encoding: "utf-8", windowsHide: true,
+      cwd: options.cwd, encoding: "utf-8", windowsHide: true, env: gitChildEnv(),
       timeout: options.timeout ?? 60_000, maxBuffer: options.maxBuffer ?? 10 * 1024 * 1024,
     }, (err, stdout, stderr) => {
       if (!err) { resolveRun(stdout); return; }

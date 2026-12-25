@@ -5,9 +5,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { runDesktopTscBuildAsync } from "./agency/worktree.js";
-import { linkDirectoryInto, unlinkSharedJunctions } from "./agency/worktree-junctions.js";
+import { linkDirectoryInto, removeTreeAroundLinks, unlinkSharedJunctions } from "./agency/worktree-junctions.js";
 import { createLogger } from "./logger.js";
-import { removeTreeRetrying } from "./util/remove-tree.js";
 import { gateBuildAtAsync, gateBindAt, gateSmoke, killProbe, runNpmAt, SKIPPED_GATE, BUILD_TIMEOUT_MS, gateFailureDetail, type GateResult } from "./self-edit/sandbox-gates.js";
 import { gateDetailTail } from "./self-edit/gate-detail-tail.js";
 import { pickProbePort } from "./self-edit/sandbox-naming.js";
@@ -27,7 +26,7 @@ export interface ExtractValidation {
 /** Windows can retain just-killed probe handles briefly; cleanup retries must
  * never decide whether an otherwise valid update succeeds. */
 export async function rmUpdatePathRetry(path: string, label: string): Promise<void> {
-  await removeTreeRetrying(path, (reason) => logger.warn(`[update] could not remove ${label} at ${path}: ${reason}`));
+  await removeTreeAroundLinks(path, (reason) => logger.warn(`[update] could not remove ${label} at ${path}: ${reason}`));
 }
 
 function dependencyFileContents(path: string): string {

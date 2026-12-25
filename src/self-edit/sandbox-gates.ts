@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { getWorktreePath, getMergeDeltaFiles, isolateNodeModules, changedFilesTouchDeps, stoppedWithoutFinishing } from "../agency/worktree.js";
 import { killProcessTree } from "../process-tree-kill.js";
 import { runSmokeAssertions } from "./smoke-suite.js";
+import { buildToolchainEnv } from "../desktop-contract/child-env-policy.js";
 import { buildSelfEditChildEnv } from "./child-env.js";
 import { readActiveProvider } from "./surgeon.js";
 import { getLaxDir } from "../lax-data-dir.js";
@@ -88,11 +89,11 @@ async function runGateCommand(name: string, args: string[], signal: AbortSignal 
 }
 
 /** An npm command in `cwd` that never holds the event loop, for the update
- *  paths' installs (`ci` in a candidate, `install` on the live tree). The
- *  caller's own environment: an update comes from the project's own origin, not
- *  from a self_edit child. */
+ *  paths' installs (`ci` in a candidate, `install` on the live tree). An
+ *  install runs the scripts of every package it brings in, whoever published
+ *  the update, so it gets the build tools' environment and no credential. */
 export function runNpmAt(cwd: string, args: string[]): Promise<GateRun> {
-  return runGateCommandAt(cwd, args, undefined, process.env);
+  return runGateCommandAt(cwd, args, undefined, buildToolchainEnv());
 }
 
 /** The ONE npm-gate runner. Registered worktrees resolve their path first
@@ -141,7 +142,7 @@ export async function gateDeps(name: string, signal?: AbortSignal): Promise<Gate
   // An install needs the registry, not the server's credentials; npm still
   // reads its registry/proxy/auth config from ~/.npmrc via the home dir vars
   // the scrub keeps.
-  const r = await runGateCommand(name, ["ci"], signal, buildSelfEditChildEnv());
+  const r = await runGateCommand(name, ["ci"], signal, buildToolchainEnv());
   return {
     ok: r.ok,
     skipped: false,
@@ -175,7 +176,7 @@ export async function gateBuild(name: string, signal?: AbortSignal, script: Buil
   // Scrubbed env: `npm run build` runs the worktree's build scripts (authored
   // by the untrusted self_edit child). It needs no credentials — strip them so
   // a malicious build script can't read+exfil the server's secrets.
-  return buildVerdict(await runGateCommand(name, ["run", script], signal, buildSelfEditChildEnv()));
+  return buildVerdict(await runGateCommand(name, ["run", script], signal, buildToolchainEnv()));
 }
 
 /**
@@ -185,7 +186,7 @@ export async function gateBuild(name: string, signal?: AbortSignal, script: Buil
  * gate, not two implementations that can drift.
  */
 export async function gateBuildAtAsync(dir: string, signal?: AbortSignal, script: BuildScript = "build"): Promise<GateResult> {
-  return buildVerdict(await runGateCommandAt(dir, ["run", script], signal, buildSelfEditChildEnv()));
+  return buildVerdict(await runGateCommandAt(dir, ["run", script], signal, buildToolchainEnv()));
 }
 
 // The provider loop reads this one canonical credential path when the probe
@@ -307,11 +308,11 @@ export async function gateBindAt(wt: string, port: number, authToken: string, si
       await killProbe(proc);
       return { result: { ok: false, skipped: false, durationMs: Date.now() - start, detail: "aborted" }, proc: null, dataDir };
     }
-    if (proc.exitCode !== null) {
+    if (hasExited(proc)) {
       return {
         result: {
           ok: false, skipped: false, durationMs: Date.now() - start,
-          detail: `probe exited (code ${proc.exitCode}) before binding\nstdout: ${probeStdout.slice(-800)}\nstderr: ${probeStderr.slice(-800)}`,
+          detail: `probe exited (code ${proc.exitCode ?? proc.signalCode}) before binding\nstdout: ${probeStdout.slice(-800)}\nstderr: ${probeStderr.slice(-800)}`,
         },
         proc: null,
         dataDir,
@@ -411,8 +412,28 @@ export async function gateSmoke(port: number, authToken: string, signal?: AbortS
 
 // ── Probe process cleanup helper ───────────────────────────────────────────
 
+/** A process ended by a signal has no exit code, only the signal's name. */
+function hasExited(proc: ChildProcess): boolean {
+  return typeof proc.exitCode === "number" || typeof proc.signalCode === "string";
+}
+
+/** How long a killed probe gets to report its exit before the caller goes on. */
+export const PROBE_EXIT_WAIT_MS = 10_000;
+
+/** Kills the probe and waits for it to go, never longer than
+ *  PROBE_EXIT_WAIT_MS: the caller holds the machine-wide update lock, and a
+ *  process stuck in the kernel never reports an exit. A probe that outlives
+ *  the wait still ends itself with this process (src/probe-self-destruct.ts). */
 export async function killProbe(proc: ChildProcess | null): Promise<void> {
-  if (!proc || proc.exitCode !== null) return;
+  if (!proc || hasExited(proc)) return;
+  let giveUp: NodeJS.Timeout | undefined;
+  const exited = new Promise<true>((resolveExit) => proc.once("exit", () => resolveExit(true)));
+  const waitedEnough = new Promise<false>((resolveWait) => {
+    giveUp = setTimeout(() => resolveWait(false), PROBE_EXIT_WAIT_MS);
+  });
   killProcessTree(proc, "SIGKILL");
-  await new Promise<void>((resolveExit) => proc.once("exit", () => resolveExit()));
+  if (!await Promise.race([exited, waitedEnough])) {
+    logger.warn(`[self-edit] probe ${proc.pid ?? "(no pid)"} did not exit within ${PROBE_EXIT_WAIT_MS / 1000}s of being killed; going on without it`);
+  }
+  clearTimeout(giveUp);
 }

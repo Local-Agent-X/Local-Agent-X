@@ -1,7 +1,7 @@
 # Code-size ratchet: what was over a cap when the caps were adopted, at its recorded size.
 # An item may only shrink. When one shrinks, lower its number (--tighten does it); when it is
 # back under the cap, its line goes. Never add a line: move the job that grew into its own module.
-desktop/src/reconcile.ts#runReconcile 130
+desktop/src/reconcile.ts#runReconcile 120
 desktop/src/splash.ts#buildSplashDataUrl 142
 public/js/chat-status-bar.js#updateStatusBar 107
 public/js/chat-stream-reducer.js#window._chatStreamReduce 165

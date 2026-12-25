@@ -1,10 +1,11 @@
 import { existsSync } from "node:fs";
 import { dirname, basename, join } from "node:path";
 import { execFile } from "node:child_process";
+import { buildToolchainEnv } from "./desktop-contract/child-env-policy.js";
 
 function shell(cmd: string, args: string[], cwd?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { cwd, timeout: 120000 }, (err, stdout) => {
+    execFile(cmd, args, { cwd, timeout: 120000, env: buildToolchainEnv() }, (err, stdout) => {
       if (err) reject(err);
       else resolve(stdout.toString().trim());
     });

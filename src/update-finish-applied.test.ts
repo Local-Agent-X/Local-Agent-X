@@ -1,11 +1,12 @@
 // Finishing an update whose files were all copied: it installs the
 // dependencies the update changed, records it, and marks it verified; a real
 // dependency failure leaves it for the caller to undo.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { pendingDepsInstall } from "./desktop-contract/deps-install-pending.js";
 import { readUpdateHistory } from "./ota-update-state.js";
 import { finishAppliedUpdate, packagesWithChangedDeps } from "./update-finish-applied.js";
 import type { UpdateRollbackJournal } from "./update-rollback.js";
@@ -55,5 +56,13 @@ describe("finishing an applied update", () => {
     expect(await finishAppliedUpdate("/install", journal(["package.json"]), s)).toBe(false);
     expect(s.writeInstalledCommit).not.toHaveBeenCalled();
     expect(s.markVerified).not.toHaveBeenCalled();
+  });
+
+  it("puts the packages it had installed on record when the update is undone after them", async () => {
+    const s = steps();
+    s.installDeps.mockResolvedValueOnce({ deferred: false }).mockRejectedValueOnce(new Error("npm ERR! 404"));
+    mkdirSync(join(s.dir, "desktop"));
+    expect(await finishAppliedUpdate(s.dir, journal(["package.json", "desktop/package.json"]), s)).toBe(false);
+    expect(pendingDepsInstall(s.dir)).toMatchObject({ detail: "the update was undone" });
   });
 });

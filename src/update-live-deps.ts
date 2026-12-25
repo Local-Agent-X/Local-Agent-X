@@ -3,9 +3,11 @@
  * dependency install on the live tree and the git commands both git-route
  * halves (prepare, land) run. Every one runs off the event loop.
  */
+import { clearDepsInstallPending } from "./desktop-contract/deps-install-pending.js";
 import { composeGitArgs, execGit } from "./git-safety.js";
 import { createLogger } from "./logger.js";
 import { runNpmAt } from "./self-edit/sandbox-gates.js";
+import { noteLiveDepsBehind } from "./update-deps-record.js";
 
 const logger = createLogger("update-pipeline");
 const GIT_TIMEOUT_MS = 60_000;
@@ -82,11 +84,40 @@ async function sourceChange(sha: string, cwd: string): Promise<string> {
   return diff.split("\n").filter((l) => /^(diff --git |[+-])/.test(l)).join("\n");
 }
 
-/** A Windows file lock (a loaded native module, AV, or the file indexer), as
- *  opposed to a real dependency error. The update can DEFER these to next-launch
- *  reconcile; it must NOT revert over them. */
-export function isDeferrableFileLock(msg: string): boolean {
-  return /EBUSY|EPERM|EACCES|resource busy or locked/i.test(msg);
+const LOCK_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
+/** The file operations npm reports a lock on. The same codes on `connect` are a
+ *  firewall, and on `spawn` a blocked program: waiting fixes neither. */
+const FILE_SYSCALLS = new Set(["unlink", "rmdir", "rm", "rename", "open", "copyfile", "link", "symlink", "mkdir", "scandir", "lstat", "stat", "write", "utime", "futime", "chmod"]);
+
+/** Values of `npm error <field> <value>` lines, npm's own account of the
+ *  failure (`npm ERR!` before npm 10). */
+function npmErrorField(lines: string[], field: string): string[] {
+  const line = new RegExp(`^npm (?:error|ERR!) ${field} (\\S+)`);
+  return lines.flatMap((l) => line.exec(l)?.[1] ?? []);
+}
+
+/**
+ * A Windows file lock (a loaded native module, AV, or the file indexer), as
+ * opposed to a real dependency error. The update can DEFER these to next-launch
+ * reconcile; it must NOT revert over them.
+ *
+ * Judged by the code npm says it failed with, never by a lock code anywhere in
+ * the output: a failed install also warns about the folders it could not clean
+ * up (`npm warn cleanup ... EPERM`), beside whatever really went wrong. Only
+ * Windows refuses to replace a file in use. Elsewhere the same codes mean this
+ * user may not write there, which no relaunch changes.
+ */
+export function isDeferrableFileLock(msg: string, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform !== "win32") return false;
+  const lines = msg.split(/\r?\n/).map((l) => l.trim()).filter((l) => !/^npm warn\b/i.test(l));
+  const codes = npmErrorField(lines, "code");
+  if (codes.length > 0) {
+    return codes.every((c) => LOCK_CODES.has(c)) && npmErrorField(lines, "syscall").every((s) => FILE_SYSCALLS.has(s));
+  }
+  // An npm error without a code is not known to be a lock; text that is not
+  // npm's at all is a raw file error.
+  if (lines.some((l) => /^npm (?:error|ERR!)/.test(l))) return false;
+  return /\b(?:EBUSY|EPERM|EACCES)\b|resource busy or locked/i.test(lines.join("\n"));
 }
 
 /**
@@ -104,16 +135,25 @@ export function isDeferrableFileLock(msg: string): boolean {
  * in-place swap is safe. Rethrows any other npm error (a real dependency
  * problem). Shared by the git and rolling paths so both defer identically
  * instead of one reverting where the other defers.
+ *
+ * From before npm starts until an install succeeds the folder is on record as
+ * owing one, so a deferral, a failure or a crash half-way is finished by the
+ * next launch even when nothing else there says the packages are behind.
  */
 export async function syncLiveDeps(installDir: string): Promise<{ deferred: boolean }> {
+  noteLiveDepsBehind(installDir, "the install did not finish");
   // Async: a synchronous install held the server for its whole run (19-28 s
   // freezes logged during one update).
   // --no-save: the lockfile stays as committed. A plain install under another
   // npm major rewrites it, and a git install then refuses the next update over
-  // a "local change" it made itself (desktop/src/reconcile.ts NPM_INSTALL_ARGS).
+  // a "local change" it made itself (desktop/src/reconcile-deps.ts NPM_INSTALL_ARGS).
   const r = await runNpmAt(installDir, ["install", "--no-save"]);
-  if (r.ok) return { deferred: false };
+  if (r.ok) {
+    clearDepsInstallPending(installDir);
+    return { deferred: false };
+  }
   const msg = r.stderr || r.stdout || "npm install failed";
+  noteLiveDepsBehind(installDir, msg.split("\n").find((line) => line.trim() && !/^npm warn\b/i.test(line)) ?? "npm install failed");
   if (!isDeferrableFileLock(msg)) throw new Error(msg.slice(-1500));
   logger.warn(`[update] live npm install hit a file lock; deferring deps to next-launch reconcile: ${msg.split("\n")[0]}`);
   return { deferred: true };

@@ -14,8 +14,8 @@ import { runMergeStep } from "../agency/merge-undo.js";
 import { recordWorkerMerge } from "../agency/merge-ledger.js";
 import type { MergeLanding } from "../agency/worktree-lifecycle.js";
 import { closeSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { execSync } from "node:child_process";
 import { join } from "node:path";
+import { composeGitArgs, execGitSync } from "../git-safety.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import { getBranchHead, revertBranchTo, runRepoBuildAsync } from "../agency/worktree.js";
 import { BUILD_TIMEOUT_MS } from "./sandbox-gates.js";
@@ -121,7 +121,7 @@ export function readLastMerge(): MergeRecord | null {
  *  block the normal revert path on an inconclusive check. */
 function repoWorkingTreeDirty(repoRoot: string): boolean {
   try {
-    const out = execSync("git status --porcelain", {
+    const out = execGitSync(composeGitArgs("status --porcelain"), {
       cwd: repoRoot,
       encoding: "utf-8",
       windowsHide: true,

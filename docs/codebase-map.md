@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2687 non-test source files · 15 oversized · 350 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2688 non-test source files · 15 oversized · 350 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -26,11 +26,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
 | `src/canonical-loop/` | 117 | 353 | XL |  |
 | `src/workspace/` | 112 | 4 | M |  |
+| `src/providers/` | 103 | 32 | L |  |
 | `src/util/` | 103 | 5 | S |  |
-| `src/providers/` | 102 | 32 | L |  |
 | `src/memory/` | 85 | 170 | XL | 1 |
 | `src/data-lineage/` | 72 | 13 | L |  |
-| `src/agency/` | 69 | 62 | XL |  |
+| `src/agency/` | 71 | 62 | XL |  |
 | `src/chat-ws/` | 68 | 25 | L |  |
 | `src/browser/` | 63 | 111 | XL | 1 |
 | `src/local-runtimes/` | 56 | 36 | XL |  |
@@ -39,8 +39,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/threat/` | 43 | 13 | L |  |
 | `src/auth/` | 42 | 14 | L |  |
 | `src/agents/` | 39 | 51 | XL |  |
+| `src/desktop-contract/` | 39 | 15 | M |  |
+| `src/inbox/` | 38 | 9 | L |  |
 | `src/autonomy/` | 37 | 7 | M |  |
-| `src/inbox/` | 37 | 9 | L |  |
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
 | `src/context-manager/` | 33 | 19 | M |  |
 | `src/protocols/` | 32 | 53 | XL |  |
@@ -49,22 +50,21 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/classifiers/` | 30 | 19 | L |  |
 | `src/server/` *(entrypoint)* | 29 | 92 | XL |  |
 | `src/app-runtime/` | 28 | 14 | L |  |
-| `src/desktop-contract/` | 28 | 13 | M |  |
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/voice/` | 26 | 87 | XL |  |
 | `src/cron/` | 23 | 16 | L |  |
 | `src/integrations/` | 23 | 33 | L |  |
 | `src/persistence/` | 22 | 3 | M |  |
-| `src/self-edit/` | 20 | 21 | L | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
+| `src/self-edit/` | 19 | 21 | L | 1 |
 | `src/cognition/` | 18 | 34 | XL |  |
-| `src/mcp-client/` | 18 | 32 | XL | 1 |
 | `src/routes/` | 17 | 152 | XL | 3 |
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 112 | XL |  |
+| `src/mcp-client/` | 16 | 31 | XL | 1 |
 | `src/drive-mode/` | 15 | 7 | M |  |
 | `src/sync/` | 14 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
@@ -247,6 +247,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/update-boot-recovery.ts` | S |
 | `src/update-boot-status.ts` | S |
 | `src/update-changed-paths.ts` | S |
+| `src/update-deps-record.ts` | S |
 | `src/update-download.ts` | S |
 | `src/update-extracted-validation.ts` | S |
 | `src/update-file-pool.ts` | S |

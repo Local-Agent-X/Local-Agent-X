@@ -1,12 +1,13 @@
 /**
  * The environment self_edit's child processes RECEIVE: the coding CLI
- * (surgeon.ts) and the trial server (gateBind in sandbox-gates.ts).
+ * (surgeon.ts), the trial server and an update's npm (gateBind and runNpmAt in
+ * sandbox-gates.ts).
  *
  * self-edit-child-env.test.ts covers the scrub as a function; this file covers
- * that the two launch sites use it, by calling the real functions and reading
+ * that the launch sites use it, by calling the real functions and reading
  * the `env` handed to spawn.
  *
- * Both functions start real programs in the app, so nothing here may: every
+ * These functions start real programs in the app, so nothing here may: every
  * child_process export is a stand-in, and process-tree-kill is stood in whole
  * because it reaches child_process through createRequire, which a module mock
  * does not cover.
@@ -58,7 +59,9 @@ vi.mock("../src/agency/worktree.js", () => ({
 }));
 
 const { runSurgeon } = await import("../src/self-edit/surgeon.js");
-const { gateBind } = await import("../src/self-edit/sandbox-gates.js");
+const { gateBind, runNpmAt } = await import("../src/self-edit/sandbox-gates.js");
+
+const { PROVIDERS } = await import("../src/providers/registry.js");
 
 const fake = (name: string) => ["planted", "fake", name.toLowerCase()].join("-");
 
@@ -71,6 +74,7 @@ const PROVIDER_AUTH = [
   "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
   "OPENAI_API_KEY", "CODEX_API_KEY",
   "XAI_API_KEY", "GROK_API_KEY", "GROK_DEPLOYMENT_KEY",
+  "GEMINI_API_KEY", "CEREBRAS_API_KEY", "OLLAMA_CLOUD_API_KEY", "CUSTOM_API_KEY",
 ];
 const PLANTED_PATH = join(tmpdir(), "planted-path-entry");
 const BASICS: Record<string, string> = { LANG: "planted_LANG", LC_ALL: "planted_LC_ALL", NODE_PATH: join(tmpdir(), "planted-node-path") };
@@ -79,6 +83,19 @@ const CLIS = [
   { provider: "anthropic", bin: "claude", promptVia: "stdin", ownAuth: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"] },
   { provider: "codex", bin: "codex", promptVia: "stdin", ownAuth: ["OPENAI_API_KEY", "CODEX_API_KEY"] },
   { provider: "xai", bin: "grok", promptVia: "file", ownAuth: ["XAI_API_KEY", "GROK_API_KEY", "GROK_DEPLOYMENT_KEY"] },
+];
+
+/** What the provider setting can name beyond the three CLIs. The trial server
+ *  boots on the setting as it is. */
+const SETTINGS_WITHOUT_OWN_CLI = [
+  { provider: "openai", ownAuth: ["OPENAI_API_KEY", "CODEX_API_KEY"] },
+  { provider: "anthropic-api", ownAuth: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"] },
+  { provider: "gemini", ownAuth: ["GEMINI_API_KEY"] },
+  { provider: "cerebras", ownAuth: ["CEREBRAS_API_KEY"] },
+  { provider: "ollama-cloud", ownAuth: ["OLLAMA_CLOUD_API_KEY"] },
+  { provider: "custom", ownAuth: ["CUSTOM_API_KEY"] },
+  { provider: "local", ownAuth: [] },
+  { provider: "a-provider-nobody-knows", ownAuth: [] },
 ];
 
 class FakeChild extends EventEmitter {
@@ -184,7 +201,12 @@ describe("the trial server self_edit boots", () => {
   const PROBE_TOKEN = ["probe", "only", "token"].join("-");
   const PORT = 59_321;
 
-  it.each(CLIS)("on $provider gets that provider's auth, the probe's own settings and no other credential", async ({ provider, ownAuth }) => {
+  it("covers every provider there is", () => {
+    const covered = [...CLIS, ...SETTINGS_WITHOUT_OWN_CLI].map((c) => c.provider);
+    expect(Object.keys(PROVIDERS).filter((id) => !covered.includes(id))).toEqual([]);
+  });
+
+  it.each([...CLIS, ...SETTINGS_WITHOUT_OWN_CLI])("on $provider gets that provider's auth, the probe's own settings and no other credential", async ({ provider, ownAuth }) => {
     seam.provider = provider;
     // Already exited, so the bind loop returns before it polls the port.
     seam.childExitCode = 1;
@@ -211,5 +233,25 @@ describe("the trial server self_edit boots", () => {
 
     expect(fetchStandIn).not.toHaveBeenCalled();
     expect(seam.refused).not.toHaveBeenCalled();
+  });
+});
+
+describe("the npm an update installs with", () => {
+  it("gets no credential at all, and what it needs to reach the registry", async () => {
+    const REACH: Record<string, string> = {
+      HTTPS_PROXY: "http://proxy.invalid:8080", NODE_EXTRA_CA_CERTS: join(tmpdir(), "planted-ca.pem"),
+      npm_config_registry: "https://registry.invalid/",
+    };
+    for (const [name, value] of Object.entries(REACH)) vi.stubEnv(name, value);
+
+    const run = runNpmAt(seam.worktree, ["ci"]);
+    expect(launches.map((l) => [l.command, ...l.args])).toEqual([["npm", "ci"]]);
+    const { env, cwd } = launches[0];
+    children[0].emit("exit", 0);
+
+    expect((await run).ok).toBe(true);
+    expect(cwd).toBe(seam.worktree);
+    expectScrubbed(env, BYSTANDERS, []);
+    for (const [name, value] of Object.entries(REACH)) expect(env[name] === value, `${name} reaches npm`).toBe(true);
   });
 });

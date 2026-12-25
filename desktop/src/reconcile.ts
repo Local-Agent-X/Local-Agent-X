@@ -21,17 +21,10 @@ import { join, relative } from "path";
 import { serverDistIsFresh, desktopDistIsFresh, desktopDistMtimeFresh } from "./dist-freshness";
 import { EMPTY_SHA256, sha256File, srcTreeHashCached, loadState, saveState, depsInstalled, foreignPmCorruption, staleDistDecision, desktopRebuildRequired, readDesktopPrebuildMarker, clearDesktopPrebuildMarker } from "./reconcile-hash";
 import { firstUnparseableJs, rebuildDesktopDist, runStep } from "./reconcile-build";
+import { reconcileDeps, type DepsOutcome } from "./reconcile-deps";
 import { surfaceForeignPmRewrite } from "./reconcile-surface";
 
 export { killReconcileStepsSync } from "./reconcile-build";
-
-/**
- * Installs what the committed lockfile names and never writes the lockfile.
- * A different npm major rewrites it on a plain install (npm 10 drops the
- * "libc" fields npm 11 records), and a git install whose tracked lockfile
- * changed refuses every update as "local changes" (2026-11-19).
- */
-export const NPM_INSTALL_ARGS = ["install", "--no-save", "--no-audit", "--no-fund"];
 
 export interface ReconcileResult {
   /** Whether desktop/src was rebuilt. When true, caller MUST app.relaunch()
@@ -128,15 +121,13 @@ export async function runReconcile(opts: ReconcileOpts): Promise<ReconcileResult
   // correct. EXCEPTION: if deps are missing, heal first — the Repair button wipes
   // reconcile-state.json to force this path, so without this Repair couldn't fix
   // a gutted node_modules (it'd skip the install and relaunch into the same brick).
+  // An install an update left to this launch runs here too: the baseline below
+  // records its lockfile as installed, so no later launch would see it changed.
   if (!stored) {
-    if (rootDepsMissing) {
-      onStatus?.("Restoring components…");
-      await runStep("npm", NPM_INSTALL_ARGS, projectRoot, 300_000);
-    }
-    if (desktopDepsMissing) {
-      onStatus?.("Restoring desktop components…");
-      await runStep("npm", NPM_INSTALL_ARGS, join(projectRoot, "desktop"), 300_000);
-    }
+    const installs = [
+      await reconcileDeps({ dir: projectRoot, name: "root", missing: rootDepsMissing, lockChanged: false }, onStatus),
+      await reconcileDeps({ dir: join(projectRoot, "desktop"), name: "desktop", missing: desktopDepsMissing, lockChanged: false }, onStatus),
+    ];
     const needsDesktopBuild = desktopRebuildRequired({
       srcChanged: false,
       depsWereMissing: desktopDepsMissing,
@@ -156,8 +147,8 @@ export async function runReconcile(opts: ReconcileOpts): Promise<ReconcileResult
     const healed = rootDepsMissing || desktopDepsMissing;
     return {
       needsRelaunch: needsDesktopBuild,
-      ranSteps: [healed ? "first-launch heal (deps were missing)" : "first-launch (recorded baseline)", ...(needsDesktopBuild ? ["desktop tsc build"] : [])],
-      warnings: [],
+      ranSteps: [healed ? "first-launch heal (deps were missing)" : "first-launch (recorded baseline)", ...installs.flatMap((i) => i.step ?? []), ...(needsDesktopBuild ? ["desktop tsc build"] : [])],
+      warnings: installs.flatMap((i) => i.warning ?? []),
       // First launch never rebuilds desktop AND just baselined the src hash, so
       // no later boot will either — a stale dist must be loud NOW or never.
       staleDesktopDist: decideStale(needsDesktopBuild),
@@ -168,11 +159,11 @@ export async function runReconcile(opts: ReconcileOpts): Promise<ReconcileResult
   const desktopChanged = stored.desktopLock !== currentDesktopLock;
   const srcChanged     = stored.desktopSrc  !== currentDesktopSrc;
 
-  if (rootChanged || rootDepsMissing) {
-    onStatus?.(rootDepsMissing ? "Restoring components…" : "Updating components…");
-    await runStep("npm", NPM_INSTALL_ARGS, projectRoot, 300_000);
-    ranSteps.push(rootDepsMissing ? "root npm install (deps were missing)" : "root npm install");
-  }
+  const noteInstall = ({ step, warning }: DepsOutcome): void => {
+    if (step) ranSteps.push(step);
+    if (warning) warnings.push(warning);
+  };
+  noteInstall(await reconcileDeps({ dir: projectRoot, name: "root", missing: rootDepsMissing, lockChanged: rootChanged }, onStatus));
   // Server build. An OTA/git update that only touches src/ used to leave
   // dist/ frozen forever (reconcile only watched lockfiles + desktop/src) —
   // the server then booted via the tsx-staleness fallback every launch:
@@ -240,11 +231,7 @@ export async function runReconcile(opts: ReconcileOpts): Promise<ReconcileResult
       rmSync(rootBackup, { recursive: true, force: true });
     }
   }
-  if (desktopChanged || desktopDepsMissing) {
-    onStatus?.(desktopDepsMissing ? "Restoring desktop components…" : "Updating desktop components…");
-    await runStep("npm", NPM_INSTALL_ARGS, join(projectRoot, "desktop"), 300_000);
-    ranSteps.push(desktopDepsMissing ? "desktop npm install (deps were missing)" : "desktop npm install");
-  }
+  noteInstall(await reconcileDeps({ dir: join(projectRoot, "desktop"), name: "desktop", missing: desktopDepsMissing, lockChanged: desktopChanged }, onStatus));
   // Same freshness short-circuit the server build uses above: a gated update
   // pre-builds desktop/dist (update-pipeline.ts), so the post-update boot loads
   // a current main process — skip the redundant tsc AND the relaunch it forces.

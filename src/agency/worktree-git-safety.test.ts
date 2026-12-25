@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -66,7 +66,9 @@ afterEach(() => {
 // ── Layer 3: every git invocation carries -c gc.auto=0 ───────────────────────
 describe("git safety flags", () => {
   it("composeGitArgs prepends -c gc.auto=0 to array and string commands", () => {
-    expect(GIT_SAFETY_ARGS).toEqual(["-c", "gc.auto=0", "-c", "maintenance.auto=false"]);
+    expect(GIT_SAFETY_ARGS).toEqual([
+      "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.fsmonitor=false", "-c", `core.hooksPath=${devNull}`,
+    ]);
     expect(composeGitArgs(["worktree", "prune"])).toEqual([...GIT_SAFETY_ARGS, "worktree", "prune"]);
     expect(composeGitArgs("status --porcelain")).toEqual([...GIT_SAFETY_ARGS, "status", "--porcelain"]);
   });
@@ -171,23 +173,24 @@ describe("gitAsync", () => {
 describe("git() limits", () => {
   it("throws at its timeout, and nothing git started is left when it does", () => {
     const repo = initRepo();
-    // git waits on a hook that outlives the 30 s limit and runs a native
-    // program in the repo, as this repo's own pre-commit runs node.
+    // git waits on a checkout filter that outlives the 30 s limit and runs a
+    // native program in the repo, as git-lfs does.
     // execFileSync kills its own child and nothing under it. On Windows that
     // child was Git for Windows' launcher, and the real git ran on in the repo;
-    // with the real git killed, the hook's program still ran there. Either way
+    // with the real git killed, the filter's program still ran there. Either way
     // the folder could not be removed (EPERM) — no retries here. The output
     // limit cannot stand in for the timeout: past maxBuffer a git that is
-    // writing dies on the closed pipe anyway, and a hook that floods the pipe
-    // has processes of its own dying in the repo right then. The hook script
-    // lives outside the repo, as a linked worktree's hooks do (in the common
-    // dir), so the folder is held only by what git started.
-    const hooks = mkdtempSync(join(tmpdir(), "lax-gitsafety-hooks-"));
-    roots.push(hooks);
+    // writing dies on the closed pipe anyway, and a filter that floods the pipe
+    // has processes of its own dying in the repo right then.
     const node = JSON.stringify(process.execPath.replace(/\\/g, "/"));
-    writeFileSync(join(hooks, "post-checkout"), `#!/bin/sh\n${node} -e "setTimeout(()=>{},45000)"\n`, { mode: 0o755 });
-    run(repo, ["config", "core.hooksPath", hooks]);
-    expect(() => git(["checkout", "-q", "-b", "slow-hook"], repo)).toThrow(/^git checkout -q -b slow-hook failed: .*ETIMEDOUT/);
+    run(repo, ["checkout", "-q", "-b", "slow-filter"]);
+    writeFileSync(join(repo, "filtered.txt"), "x\n");
+    run(repo, ["add", "filtered.txt"]);
+    run(repo, ["commit", "-q", "-m", "filtered"]);
+    run(repo, ["checkout", "-q", "main"]);
+    writeFileSync(join(repo, ".git", "info", "attributes"), "filtered.txt filter=slow\n");
+    run(repo, ["config", "filter.slow.smudge", `${node} -e "setTimeout(()=>{},45000)"`]);
+    expect(() => git(["checkout", "-q", "slow-filter"], repo)).toThrow(/^git checkout -q slow-filter failed: .*ETIMEDOUT/);
     expect(() => rmSync(dirname(repo), { recursive: true, force: true })).not.toThrow();
   }, 120_000);
 });
@@ -336,10 +339,11 @@ describe("boot sweep repo scoping", () => {
 // ── Layer 3: update pipeline git commands carry -c gc.auto=0 ──────────────────
 describe("update-pipeline gitSafeCmd", () => {
   it("injects -c gc.auto=0 into fetch / merge / commit, leaves npm alone", () => {
-    expect(gitSafeCmd("git fetch origin main --quiet")).toBe("git -c gc.auto=0 -c maintenance.auto=false fetch origin main --quiet");
-    expect(gitSafeCmd("git merge origin/main --no-edit")).toBe("git -c gc.auto=0 -c maintenance.auto=false merge origin/main --no-edit");
-    expect(gitSafeCmd("git commit -m msg")).toBe("git -c gc.auto=0 -c maintenance.auto=false commit -m msg");
-    expect(gitSafeCmd("git rev-parse HEAD")).toBe("git -c gc.auto=0 -c maintenance.auto=false rev-parse HEAD");
+    const git = `git -c gc.auto=0 -c maintenance.auto=false -c core.fsmonitor=false -c core.hooksPath=${devNull}`;
+    expect(gitSafeCmd("git fetch origin main --quiet")).toBe(`${git} fetch origin main --quiet`);
+    expect(gitSafeCmd("git merge origin/main --no-edit")).toBe(`${git} merge origin/main --no-edit`);
+    expect(gitSafeCmd("git commit -m msg")).toBe(`${git} commit -m msg`);
+    expect(gitSafeCmd("git rev-parse HEAD")).toBe(`${git} rev-parse HEAD`);
     expect(gitSafeCmd("npm install")).toBe("npm install");
   });
 });

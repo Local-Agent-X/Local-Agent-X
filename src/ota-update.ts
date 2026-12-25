@@ -2,6 +2,7 @@ import { mkdir, writeFile, rm, utimes, readdir, readFile } from "node:fs/promise
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import { removeTreeAroundLinks } from "./agency/worktree-junctions.js";
 import { extractTarball } from "./ota-extract.js";
 import { getLaxDir } from "./lax-data-dir.js";
 import { fetchRollingPointer } from "./ota-rolling-pointer.js";
@@ -29,18 +30,12 @@ const ARCHIVE_NAME = /^main-([0-9a-f]{40})-verified\.tar\.gz$/;
 
 // Cleanup must never decide an update's outcome: a probe process's handles
 // can linger for a couple of seconds after kill on Windows, making an
-// immediate rm throw EBUSY — which previously masked the real result.
-async function rmBestEffort(path: string): Promise<void> {
-  for (let attempt = 0; ; attempt++) {
-    try { await rm(path, { recursive: true, force: true }); return; }
-    catch (e) {
-      if (attempt >= 5) {
-        logger.warn(`[ota] could not remove ${path}: ${(e as Error).message} — leaving it for the next sweep`);
-        return;
-      }
-      await new Promise(resolve => setTimeout(resolve, 600));
-    }
-  }
+// immediate rm throw EBUSY — which previously masked the real result. An
+// extract is linked to the live install's node_modules while it is validated,
+// so it is never deleted with one of those links still in it.
+async function rmBestEffort(path: string): Promise<boolean> {
+  return removeTreeAroundLinks(path, (reason) =>
+    logger.warn(`[ota] could not remove ${path}: ${reason} — leaving it for the next sweep`));
 }
 
 /**
@@ -222,7 +217,12 @@ export class OTAManager {
     // failing candidate never lands — this replaces the old blind copy.
     let depsChanged = false;
     if (validate) {
-      const verdict = await validate(extractDir);
+      let verdict: Awaited<ReturnType<typeof validate>>;
+      try { verdict = await validate(extractDir); }
+      catch (e) {
+        await rmBestEffort(extractDir);
+        throw e;
+      }
       depsChanged = verdict.depsChanged;
       if (!verdict.ok) {
         await rmBestEffort(extractDir);
@@ -340,8 +340,9 @@ export class OTAManager {
     const mtime = (n: string): number => { try { return statSync(join(this.updatesDir, n)).mtimeMs; } catch { return 0; } };
     const keep = pending.sort((a, b) => mtime(b) - mtime(a))[0];
     const leftovers = names.filter((n) => /^extract-\d+$/.test(n) || (ARCHIVE_NAME.test(n) && n !== keep));
-    for (const name of leftovers) await rmBestEffort(join(this.updatesDir, name));
-    return leftovers.length;
+    let removed = 0;
+    for (const name of leftovers) if (await rmBestEffort(join(this.updatesDir, name))) removed++;
+    return removed;
   }
 
   async confirmUpdate(commit: string): Promise<void> {

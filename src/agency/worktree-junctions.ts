@@ -15,9 +15,10 @@
 
 import { exec } from "node:child_process";
 import { existsSync, readdirSync, lstatSync, realpathSync, unlinkSync, symlinkSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 
+import { removeTreeRetrying } from "../util/remove-tree.js";
 import { branchesBeingCut, gitAsync, logger } from "./worktree-core.js";
 
 /** The shell runner for `mklink` and `rmdir`, awaited: they are cmd builtins,
@@ -162,6 +163,32 @@ export async function unlinkAllShallowReparsePoints(wtPath: string): Promise<str
   const remaining = scanReparsePoints(wtPath);
   const escaped = shallowNodeModules(wtPath).filter(path => escapesSandbox(path, wtPath));
   return [...new Set([...stuck, ...remaining, ...escaped])];
+}
+
+/**
+ * Delete the tree at `path` without ever deleting through a link: every place
+ * the app links a tree to the live install is unlinked first, and a tree
+ * holding a link that will not unlink is left alone, as cleanupWorktree
+ * leaves its folder. A `path` that is itself a link loses the link, never what
+ * it points at. Never throws; returns whether it is gone, and says why through
+ * `onGiveUp` when it is not.
+ */
+export async function removeTreeAroundLinks(path: string, onGiveUp: (reason: string) => void): Promise<boolean> {
+  await unlinkReparsePoint(path);
+  let entry;
+  try { entry = lstatSync(path); } catch { return true; } // absent, or the link just removed
+  if (entry.isSymbolicLink() || escapesSandbox(path, dirname(path))) {
+    onGiveUp("it is a link that would not unlink");
+    return false;
+  }
+  if (entry.isDirectory()) {
+    const stuck = await unlinkAllShallowReparsePoints(path);
+    if (stuck.length > 0) {
+      onGiveUp(`a link inside would not unlink (${stuck.join(", ")})`);
+      return false;
+    }
+  }
+  return removeTreeRetrying(path, onGiveUp);
 }
 
 /** Branch prefixes the merged-branch sweep may delete. Every prefix here is

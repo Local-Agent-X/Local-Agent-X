@@ -129,19 +129,25 @@ describe("isDeferrableFileLock — defer vs revert decision", () => {
       "npm error syscall unlink\n" +
       "npm error path C:\\Users\\peter\\AppData\\Local\\Local Agent X\\node_modules\\sqlite-vec-windows-x64\\vec0.dll\n" +
       "npm error errno -4048";
-    expect(isDeferrableFileLock(reported)).toBe(true);
+    expect(isDeferrableFileLock(reported, "win32")).toBe(true);
   });
 
   it("classifies EBUSY / resource-busy-or-locked as deferrable", () => {
-    expect(isDeferrableFileLock("EBUSY: resource busy or locked, unlink 'skia.node'")).toBe(true);
-    expect(isDeferrableFileLock("Error: EACCES: permission denied")).toBe(true);
+    expect(isDeferrableFileLock("EBUSY: resource busy or locked, unlink 'skia.node'", "win32")).toBe(true);
+    expect(isDeferrableFileLock("Error: EACCES: permission denied", "win32")).toBe(true);
   });
 
   it("does NOT defer a real dependency-resolution error (must revert)", () => {
-    expect(isDeferrableFileLock("npm error code ERESOLVE\nnpm error could not resolve dependency")).toBe(false);
+    expect(isDeferrableFileLock("npm error code ERESOLVE\nnpm error could not resolve dependency", "win32")).toBe(false);
   });
 
   it("does NOT defer a registry 404 (must revert)", () => {
-    expect(isDeferrableFileLock("npm error 404 Not Found - GET https://registry.npmjs.org/nope")).toBe(false);
+    expect(isDeferrableFileLock("npm error 404 Not Found - GET https://registry.npmjs.org/nope", "win32")).toBe(false);
+  });
+
+  it.each(["linux", "darwin"] as const)("does NOT defer on %s, where the same codes mean no permission", (platform) => {
+    expect(isDeferrableFileLock("npm error code EACCES\nnpm error syscall rename", platform)).toBe(false);
+    expect(isDeferrableFileLock("npm error code EPERM\nnpm error syscall unlink", platform)).toBe(false);
+    expect(isDeferrableFileLock("Error: EACCES: permission denied", platform)).toBe(false);
   });
 });

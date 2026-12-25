@@ -12,19 +12,20 @@
  * the booted probe: only the assistant's own words from the chat route, then
  * healthy endpoints, pass.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, type ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { openEventStream, sseWrite } from "../server-utils.js";
 import type { ServerEvent } from "../types.js";
 import { activeWorktrees } from "../agency/worktree-core.js";
-import { BUILD_TIMEOUT_MS, gateBuild, gateBuildAtAsync, gateDeps, gateFailureDetail, gateSmoke, SMOKE_TIMEOUT_MS } from "./sandbox-gates.js";
+import { BUILD_TIMEOUT_MS, gateBuild, gateBuildAtAsync, gateDeps, gateFailureDetail, gateSmoke, killProbe, PROBE_EXIT_WAIT_MS, SMOKE_TIMEOUT_MS } from "./sandbox-gates.js";
 import { gateDetailTail } from "./gate-detail-tail.js";
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
@@ -474,5 +475,54 @@ describe("smoke gate", () => {
     expect(timeout).toHaveBeenCalledWith(SMOKE_TIMEOUT_MS);
     expect(r).toMatchObject({ ok: false, skipped: false });
     expect(r.detail).toContain("ceiling reached");
+  });
+});
+
+// ── Stopping the probe ───────────────────────────────────────────────────────
+describe("killProbe", () => {
+  // No pid, so nothing on this machine is signalled: the kill lands on `kill`.
+  function standInProbe(state: { exitCode?: number | null; signalCode?: NodeJS.Signals | null } = {}) {
+    const kill = vi.fn();
+    const proc = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, ...state, kill });
+    return { proc: proc as unknown as ChildProcess, kill };
+  }
+
+  /** Whether `work` has finished after `ms` of stood-in time. */
+  async function finishesWithin(work: Promise<void>, ms: number): Promise<boolean> {
+    let finished = false;
+    void work.then(() => { finished = true; });
+    await vi.advanceTimersByTimeAsync(ms);
+    return finished;
+  }
+
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("goes on after its time limit when the killed probe never reports an exit", async () => {
+    const { proc, kill } = standInProbe();
+    const killed = killProbe(proc);
+
+    expect(await finishesWithin(killed, PROBE_EXIT_WAIT_MS - 1)).toBe(false);
+    expect(await finishesWithin(killed, 1)).toBe(true);
+    expect(kill).toHaveBeenCalledWith("SIGKILL");
+  });
+
+  it("goes on the moment the probe exits, and leaves no timer behind", async () => {
+    const { proc } = standInProbe();
+    const killed = killProbe(proc);
+    proc.emit("exit", null, "SIGKILL");
+
+    expect(await finishesWithin(killed, 0)).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([
+    ["with a code", { exitCode: 1 }],
+    ["by a signal, which leaves no code", { signalCode: "SIGKILL" as const }],
+  ])("waits for nothing when the probe already ended %s", async (_how, state) => {
+    const { proc, kill } = standInProbe(state);
+
+    expect(await finishesWithin(killProbe(proc), 0)).toBe(true);
+    expect(kill).not.toHaveBeenCalled();
   });
 });

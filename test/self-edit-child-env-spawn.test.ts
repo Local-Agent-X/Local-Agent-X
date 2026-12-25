@@ -61,6 +61,7 @@ vi.mock("../src/agency/worktree.js", () => ({
 const { runSurgeon } = await import("../src/self-edit/surgeon.js");
 const { gateBind, runNpmAt } = await import("../src/self-edit/sandbox-gates.js");
 
+const { SCRIPTED_MODEL_SETTINGS } = await import("../src/self-edit/scripted-model.js");
 const { PROVIDERS } = await import("../src/providers/registry.js");
 
 const fake = (name: string) => ["planted", "fake", name.toLowerCase()].join("-");
@@ -83,19 +84,6 @@ const CLIS = [
   { provider: "anthropic", bin: "claude", promptVia: "stdin", ownAuth: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"] },
   { provider: "codex", bin: "codex", promptVia: "stdin", ownAuth: ["OPENAI_API_KEY", "CODEX_API_KEY"] },
   { provider: "xai", bin: "grok", promptVia: "file", ownAuth: ["XAI_API_KEY", "GROK_API_KEY", "GROK_DEPLOYMENT_KEY"] },
-];
-
-/** What the provider setting can name beyond the three CLIs. The trial server
- *  boots on the setting as it is. */
-const SETTINGS_WITHOUT_OWN_CLI = [
-  { provider: "openai", ownAuth: ["OPENAI_API_KEY", "CODEX_API_KEY"] },
-  { provider: "anthropic-api", ownAuth: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"] },
-  { provider: "gemini", ownAuth: ["GEMINI_API_KEY"] },
-  { provider: "cerebras", ownAuth: ["CEREBRAS_API_KEY"] },
-  { provider: "ollama-cloud", ownAuth: ["OLLAMA_CLOUD_API_KEY"] },
-  { provider: "custom", ownAuth: ["CUSTOM_API_KEY"] },
-  { provider: "local", ownAuth: [] },
-  { provider: "a-provider-nobody-knows", ownAuth: [] },
 ];
 
 class FakeChild extends EventEmitter {
@@ -201,12 +189,7 @@ describe("the trial server self_edit boots", () => {
   const PROBE_TOKEN = ["probe", "only", "token"].join("-");
   const PORT = 59_321;
 
-  it("covers every provider there is", () => {
-    const covered = [...CLIS, ...SETTINGS_WITHOUT_OWN_CLI].map((c) => c.provider);
-    expect(Object.keys(PROVIDERS).filter((id) => !covered.includes(id))).toEqual([]);
-  });
-
-  it.each([...CLIS, ...SETTINGS_WITHOUT_OWN_CLI])("on $provider gets that provider's auth, the probe's own settings and no other credential", async ({ provider, ownAuth }) => {
+  it.each(Object.keys(PROVIDERS))("gets no provider's credential when the user is on %s", async (provider) => {
     seam.provider = provider;
     // Already exited, so the bind loop returns before it polls the port.
     seam.childExitCode = 1;
@@ -219,7 +202,10 @@ describe("the trial server self_edit boots", () => {
     const { env, cwd } = launches[0];
     expect(cwd).toBe(seam.worktree);
 
-    expectScrubbed(env, BYSTANDERS, ownAuth);
+    expectScrubbed(env, BYSTANDERS, []);
+    expect(Object.keys(env).filter((name) => /PROVIDER_AUTH/.test(name))).toEqual([]);
+    expect(env.LAX_OLLAMA_URL).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(JSON.parse(readFileSync(join(dataDir ?? "", "settings.json"), "utf-8"))).toEqual(SCRIPTED_MODEL_SETTINGS);
     expect(env.LAX_AUTH_TOKEN === PROBE_TOKEN, "LAX_AUTH_TOKEN is the probe's token").toBe(true);
     expect(env.LAX_PORT).toBe(String(PORT));
     expect(env.LAX_DISABLE_BACKGROUND_JOBS).toBe("1");

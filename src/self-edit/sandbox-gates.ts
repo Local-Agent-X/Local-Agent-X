@@ -15,14 +15,13 @@ import { killProcessTree } from "../process-tree-kill.js";
 import { runSmokeAssertions } from "./smoke-suite.js";
 import { buildToolchainEnv } from "../desktop-contract/child-env-policy.js";
 import { buildSelfEditChildEnv } from "./child-env.js";
-import { readActiveProvider } from "./surgeon.js";
+import { SCRIPTED_MODEL_SETTINGS, SCRIPTED_REPLY, startScriptedModel } from "./scripted-model.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import { readSseEvents } from "../mcp-client/sse-parse.js";
 import type { ServerEvent } from "../types.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("self-edit.sandbox-gates");
-const PROBE_CREDENTIAL_PATH_ENV = "LAX_PROBE_PROVIDER_AUTH_PATH";
 
 // ── Config ─────────────────────────────────────────────────────────────────
 
@@ -39,8 +38,8 @@ export const BUILD_TIMEOUT_MS = 10 * 60_000;
 // so a higher ceiling only buys margin for slow boots — it never masks a real
 // failure. 150s is comfortably under the build gate's ceiling.
 export const BIND_TIMEOUT_MS = 150_000;
-// Covers a real model's first words, not just the route answering: a reasoning
-// model or a cold local one can think for most of a minute before its reply.
+// Covers a whole turn on a server that has only just bound: the scripted model
+// answers at once, but a slow machine is still loading what a first turn needs.
 export const SMOKE_TIMEOUT_MS = 120_000;
 
 export interface GateResult {
@@ -200,15 +199,11 @@ const PROVIDER_TOKEN_FILE: Record<string, string> = {
 };
 
 /**
- * Seed the probe's fresh data dir so its booted LAX authenticates as the
- * ACTIVE provider — the same provider the edited code runs on in production —
- * instead of defaulting to anthropic with no credential (which made the smoke
- * gate fail for every non-anthropic / subscription-only user). Writes
- * settings.json {provider} and returns the canonical credential path.
- *
- * Confidentiality (generalizes the Pass-4 anthropic-only residual): the probe
- * runs the untrusted edited code with access to only the active provider's
- * canonical credential path. Every other credential stays scrubbed.
+ * Seed a fresh data dir so a LAX booted on it runs on `provider`, reading that
+ * provider's credential in place: writes settings.json {provider} and returns
+ * the canonical credential path. For the evals (eval/op-outcomes,
+ * eval/hybrid-build), which measure a real model on trusted code. The gates'
+ * trial server runs on the scripted model and is given no credential.
  */
 export function seedProbeProvider(
   dataDir: string,
@@ -256,12 +251,11 @@ export async function gateBindAt(wt: string, port: number, authToken: string, si
   // block an unrelated self_edit — but unlike a full skip, the missing file
   // is still logged as a warning so it stays visible. The REAL server boot
   // (parent process) still enforces integrity normally.
+  const model = await startScriptedModel();
   const dataDir = mkdtempSync(join(tmpdir(), "lax-probe-"));
-  // Seed the probe to authenticate as the user's ACTIVE provider (not the
-  // anthropic default) so the smoke gate's /api/chat gets a real completion
-  // for codex/xai/subscription users too.
-  const provider = readActiveProvider();
-  const probeSeed = seedProbeProvider(dataDir, provider);
+  // The probe talks to the scripted model, whatever provider the user is on
+  // (scripted-model.ts), for as long as the probe lives.
+  writeFileSync(join(dataDir, "settings.json"), JSON.stringify(SCRIPTED_MODEL_SETTINGS), { mode: 0o600 });
   // Boot the COMPILED build (`npm start` → node dist/index.js), not
   // `dev:nowatch` (tsx). The build gate just produced dist/; tsx would instead
   // cold-recompile the whole codebase from scratch (esbuild caches per project
@@ -271,12 +265,9 @@ export async function gateBindAt(wt: string, port: number, authToken: string, si
   //
   // Scrubbed env: the probe BOOTS the full app from the worktree — code the
   // untrusted self_edit child wrote — so it's the richest exfil runtime (agent
-  // loop, fetch, the lot). buildSelfEditChildEnv strips the server's bystander
-  // credentials (GitHub/AWS/Stripe/…) but passes the ACTIVE provider's auth
-  // (env API key, if any) through; the seeded data dir above adds that
-  // provider's OAuth token. So the probe authenticates as the same provider the
-  // edited code runs on, and every other credential stays scrubbed. The
-  // explicit LAX_* overrides below are layered on top.
+  // loop, fetch, the lot). It gets no provider's credential either: the local
+  // provider it runs on has none. The explicit LAX_* overrides below are
+  // layered on top.
   const proc = spawn("npm", ["start"], {
     cwd: wt,
     stdio: ["ignore", "pipe", "pipe"],
@@ -289,13 +280,16 @@ export async function gateBindAt(wt: string, port: number, authToken: string, si
     // gate-runner) dies before killProbe runs — otherwise the orphan lives
     // forever (Windows never reaps it). See src/probe-self-destruct.ts.
     env: {
-      ...buildSelfEditChildEnv(process.env, provider),
-      ...(probeSeed.credentialPath ? { [PROBE_CREDENTIAL_PATH_ENV]: probeSeed.credentialPath } : {}),
+      ...buildSelfEditChildEnv(process.env, SCRIPTED_MODEL_SETTINGS.provider),
+      ...model.env,
       LAX_PORT: String(port), LAX_DISABLE_BACKGROUND_JOBS: "1", LAX_DATA_DIR: dataDir,
       LAX_AUTH_TOKEN: authToken, LAX_INTEGRITY_WARN_ONLY: "1", LAX_SELF_EDIT_PROBE: "1",
       LAX_PROBE_PARENT_PID: String(process.pid),
     },
   });
+
+  proc.once("exit", () => model.close());
+  proc.once("error", () => model.close());
 
   let probeStdout = "";
   let probeStderr = "";
@@ -341,14 +335,15 @@ export async function gateBindAt(wt: string, port: number, authToken: string, si
 // ── Gate 3: smoke ──────────────────────────────────────────────────────────
 //
 // POST /api/chat to the probe instance with a tiny ping, and read its event
-// stream until the assistant says something. The route sends its 200 before the
-// turn starts, so neither the status nor the bytes prove the agent loop ran: a
-// missing sign-in or a crashed turn arrives as an `error` event, and a hung one
-// still sends a heartbeat. Only the assistant's own words pass.
+// stream until the scripted model's reply (scripted-model.ts) is in it. The
+// route sends its 200 before the turn starts, so neither the status nor the
+// bytes prove the agent loop ran: a crashed turn arrives as an `error` event,
+// and a hung one still sends a heartbeat. Only the model's own words pass, so
+// a failure here is the candidate's code and never the user's sign-in.
 
-/** What the chat stream proved: the assistant's first words, or the error the
- *  turn reported instead (null when it said nothing at all). */
-type ChatProof = { reply: string } | { reply: null; error: string | null };
+/** What the chat stream proved: that the model's reply came through, or what
+ *  the chat said and which error the turn reported instead. */
+type ChatProof = { replied: true } | { replied: false; said: string; error: string | null };
 
 /** The assistant's streamed words in one event, or null. After an error, a `replace` is
  *  the chat re-sending the error line it already shows, not a reply. */
@@ -362,17 +357,19 @@ async function readAssistantReply(body: ReadableStream<Uint8Array>): Promise<Cha
   // Loaded here: tools/ registers self_edit, so a static import would be a cycle.
   const { closingAnswerOf } = await import("../tools/wrap-up.js");
   let error: string | null = null;
+  let said = "";
   for await (const { data } of readSseEvents(body)) {
     let event: ServerEvent | null;
     try { event = JSON.parse(data) as ServerEvent | null; } catch { continue; }
     if (!event || typeof event !== "object") continue;
     // A turn that answered only in wrap_up's recap streams no text of its own.
     const reply = assistantWords(event, error !== null) ?? closingAnswerOf(event);
-    if (reply) return { reply };
+    if (reply) said += reply;
+    if (said.includes(SCRIPTED_REPLY)) return { replied: true };
     if (event.type === "error") error = String(event.message);
     if (event.type === "done") break;
   }
-  return { reply: null, error };
+  return { replied: false, said, error };
 }
 
 export async function gateSmoke(port: number, authToken: string, signal?: AbortSignal): Promise<GateResult> {
@@ -390,11 +387,13 @@ export async function gateSmoke(port: number, authToken: string, signal?: AbortS
       const body = await res.text().catch(() => "");
       return { ok: false, skipped: false, durationMs: Date.now() - start, detail: `chat returned ${res.status}: ${body.slice(0, 600)}` };
     }
-    const proof: ChatProof = res.body ? await readAssistantReply(res.body) : { reply: null, error: null };
-    if (proof.reply === null) {
+    const proof: ChatProof = res.body ? await readAssistantReply(res.body) : { replied: false, said: "", error: null };
+    if (!proof.replied) {
       const why = proof.error !== null
         ? `the turn failed instead of replying: ${proof.error.slice(0, 600)}`
-        : "its reply was empty: the stream ended without a word from the assistant";
+        : proof.said
+          ? `the chat did not carry the model's reply, only: ${proof.said.slice(0, 600)}`
+          : "its reply was empty: the stream ended without a word from the assistant";
       return { ok: false, skipped: false, durationMs: Date.now() - start, detail: `chat returned 200 but ${why}` };
     }
     const suite = await runSmokeAssertions(port, authToken, signal);

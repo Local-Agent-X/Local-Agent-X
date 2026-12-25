@@ -116,7 +116,8 @@ Key files:
   SQLite/memory/secrets untouched. Integrity downgraded from full skip
   (`LAX_SKIP_INTEGRITY`) to logged warning (`LAX_INTEGRITY_WARN_ONLY`). Temp
   dir removed in the sandbox `finally`.
-- **Smoke depth** — after the chat ping, `runSmokeAssertions` requires
+- **Smoke depth** — the chat ping passes only when the scripted model's reply
+  comes back through the chat route; after it, `runSmokeAssertions` requires
   `/api/health`, `/api/tools/stats`, `/api/sessions` to each return 200.
 - **Merge re-gate + rollback** — capture pre-merge base SHA, rebuild the merged
   main tree, auto-revert the merge if that build fails. Persist
@@ -210,10 +211,10 @@ than forking a new scrubber.
     then run with the full env. So `gateBuild` (`npm run build`) and the
     `gateBind` probe (which BOOTS the worktree app — the richest exfil runtime)
     now run under `buildSelfEditChildEnv()` too (`runCommandInWorktree` gained an
-    optional `env`). The probe defaults to the `anthropic` provider on its fresh
-    empty data dir, so the only provider cred it can use is the Anthropic auth
-    the scrub already passes through — verified end-to-end: LAX boots, binds, and
-    the smoke chat returns 200 under the scrubbed env.
+    optional `env`). The probe gets no provider's credential
+    at all: it runs on the scripted model (`src/self-edit/scripted-model.ts`), a
+    loopback server the gate starts, so the smoke chat proves a whole turn on
+    every install whatever its provider, sign-in or quota.
 - **M4 — Staged-secret tripwire (detective).** `scanWorktreeForStagedSecrets`
   (`src/self-edit/exfil-scan.ts`) scans the ADDED content of the worktree diff
   (tracked additions + new untracked files) against the canonical

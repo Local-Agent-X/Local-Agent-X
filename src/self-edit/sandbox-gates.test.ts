@@ -424,6 +424,19 @@ describe("smoke gate", () => {
     expect(r.detail).toContain("ceiling reached");
   });
 
+  it("takes a reply that arrives in pieces", async () => {
+    const { port } = await startProbe({ "/api/chat": streamOf([{ type: "stream", delta: "po" }, { type: "stream", delta: "ng" }, DONE]) });
+    expect(await gateSmoke(port, SMOKE_TOKEN)).toMatchObject({ ok: true, skipped: false });
+  });
+
+  it("refuses words that are not the model's, and quotes them", async () => {
+    const { port } = await startProbe({ "/api/chat": streamOf([{ type: "stream", delta: "The model returned nothing. Try again." }, DONE]) });
+    const r = await gateSmoke(port, SMOKE_TOKEN);
+
+    expect(r).toMatchObject({ ok: false, skipped: false });
+    expect(r.detail).toContain("The model returned nothing");
+  });
+
   it("refuses a 200 with nothing in it", async () => {
     const { port } = await startProbe({ "/api/chat": answerWith(200, "") });
     const r = await gateSmoke(port, SMOKE_TOKEN);

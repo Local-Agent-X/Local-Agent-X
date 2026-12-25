@@ -757,18 +757,6 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .tool-io-file:hover{text-decoration:underline}
 button.diff-path{background:none;border:none;padding:0;cursor:pointer;color:inherit}
 button.diff-path:hover{color:var(--accent);text-decoration:underline}
-.subagent-cards{display:flex;flex-direction:column;gap:6px;margin:8px 0}
-.subagent-card{border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:.78rem}
-.subagent-head{display:flex;align-items:center;gap:8px}
-.subagent-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex-shrink:0}
-.subagent-dot.running{background:var(--accent)}
-.subagent-dot.ok{background:#2ea043}
-.subagent-dot.failed{background:var(--danger)}
-.subagent-name{font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.subagent-time{margin-left:auto;color:var(--muted);font-size:.72rem}
-.subagent-task{color:var(--muted);font-size:.74rem;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.subagent-meta{display:flex;align-items:center;gap:10px;margin-top:5px;color:var(--muted);font-size:.72rem;flex-wrap:wrap}
-.subagent-actions{margin-left:auto;display:flex;gap:6px}
 .diff-scope{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--border)}
 .diff-scope-total{margin-left:auto;font-size:.72rem;color:var(--muted)}
 .ovf-body{font-family:var(--mono);font-size:.72rem;line-height:1.5;padding:6px 0;overflow-x:auto}

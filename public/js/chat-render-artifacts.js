@@ -451,8 +451,10 @@ function _renderAssistantToolArtifacts(bodyEl, data) {
         try { bodyEl.appendChild(renderKernelBlockNotice(blockEnd, (window.activeChat && activeChat.id) || '')); }
         catch (e) { console.error('[chat] block notice render error:', e); }
       }
-      // The workers the turn started, live, outside the folded group (chat-subagent-cards.js).
-      if (typeof renderSubagentCards === 'function') renderSubagentCards(bodyEl, toolEvents);
+      // The workers the turn started are a line in the group above and a row in
+      // the Agents panel, which has their transcript and Stop. A card per worker
+      // on the reply repeated the panel and showed the first line of the
+      // worker's instructions as what it was doing (2026-12-24).
       const folded = _drawFileChanges(bodyEl, toolEvents, data.notices || []);
       if (folded) foldedNotices.add(folded);
       // The cards the turn showed (show_card), outside the group too: they are

@@ -50,6 +50,18 @@ describe("files a shell command changes without naming them", () => {
     expect(findClashes("chat-other", [join(repo, "dirty-before.ts")])).toEqual([]);
   });
 
+  it("are found under their real names, a moved file under both", async () => {
+    const ctx = shell("chat-me", "npm run codegen");
+    await claimClashGate(ctx);
+    writeFileSync(join(repo, "r\u00e9sum\u00e9 page.ts"), "new file the command wrote\n");
+    g("mv", "gen.ts", "moved.ts");
+    await recordWrittenClaims(ctx, { content: "done" });
+
+    for (const file of ["r\u00e9sum\u00e9 page.ts", "gen.ts", "moved.ts"]) {
+      expect(findClashes("chat-other", [join(repo, file)]).map((c) => c.other.sessionId), file).toEqual(["chat-me"]);
+    }
+  });
+
   it("says so on the result when the file was in another agent's work", async () => {
     recordClaims({ sessionId: "chat-other", opId: "op-other", paths: [join(repo, "gen.ts")], source: "written", displayName: "Codegen chat" });
     const ctx = shell("chat-me", "npm run codegen");

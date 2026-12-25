@@ -33,7 +33,7 @@ export interface AutopilotConfig {
   withTests: boolean;
   /** Worktree path on disk, set by start.ts. */
   worktreePath: string;
-  /** Worktree map key (used for getWorktreeStatus / commitInWorktree etc). */
+  /** Worktree map key (used for getWorktreeChangedFiles / commitInWorktree etc). */
   worktreeName: string;
   /** Branch name, set by start.ts (autopilot/<slug>/<ts>). */
   branchName: string;

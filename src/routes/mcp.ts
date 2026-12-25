@@ -1,7 +1,7 @@
 import type { RouteHandler } from "../server-context.js";
 import { jsonResponse, readBody, safeErrorMessage } from "../server-utils.js";
 import { toolMessageResult } from "../tool-execution/tool-message-carry.js";
-import { hiddenFrom } from "../tool-registry.js";
+import { hiddenFrom, readsStamp } from "../tool-registry.js";
 
 // Tools deliberately NOT exposed to the MCP bridge (= the chat supervisor
 // running as claude CLI) are each row's `hiddenFrom.mcp`, with why: they block
@@ -108,6 +108,12 @@ export const handleMcpRoutes: RouteHandler = async (method, url, req, res, ctx, 
       const { executeToolCalls } = await import("../tool-execution/index.js");
       const { releaseAriKernelScope } = await import("../ari-kernel/index.js");
       const toolMap = new Map(ctx.allAgentTools.map(t => [t.name, t]));
+      // A tool that judges its task by what the user said (self_edit's intent
+      // gate) gets the running turn's own record of it. Nothing in the
+      // request body can supply those words.
+      const priorMessages = readsStamp(body.name, "lastTurn")
+        ? (await import("../canonical-loop/index.js")).liveConversationOf(sessionId)
+        : undefined;
       // Each bridge call is its own kernel run: with no run id every call from
       // every session shared the process's default scope, so one session's
       // quarantine restricted every later bridge call until restart.
@@ -125,7 +131,7 @@ export const handleMcpRoutes: RouteHandler = async (method, url, req, res, ctx, 
           sessionId,
           ctx.getActiveOnEvent(sessionId), // pipe tool_start / tool_end / tool_progress to that session's SSE stream
           undefined, // signal
-          undefined, // priorMessages
+          priorMessages,
           callId, // runId: this call's own kernel scope
           undefined, // operationId
           "api", // trusted route origin; body.sessionId never affects privilege classification

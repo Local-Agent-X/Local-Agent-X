@@ -32,7 +32,6 @@ export {
   getWorktreeBaseBranch,
   getWorktreeBranch,
   getWorktreeRepoRoot,
-  getWorktreeStatus,
   getWorktreeChangedFiles,
   getMergeDeltaFiles,
   getMergeDeltaDiff,

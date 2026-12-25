@@ -76,7 +76,7 @@ describe("checkSelfEditIntent — schema-validated path (injected _llm)", () => 
     expect(result?.reason).toHaveLength(200);
   });
 
-  it("LLM unavailable (null) → null without a retry (caller fails open)", async () => {
+  it("LLM unavailable (null) → null without a retry (the gate then fails closed)", async () => {
     const llm = vi.fn<Llm>(async () => null);
     await expect(check(llm)).resolves.toBeNull();
     expect(llm).toHaveBeenCalledTimes(1);
@@ -108,6 +108,21 @@ describe("isAffirmativeGoAhead — deterministic backstop", () => {
     expect(isAffirmativeGoAhead("fix it please")).toBe(true);
   });
 
+  it("matches a go-ahead said more than one way", () => {
+    for (const said of ["Yes!", "ok.", "yes, please", "yes please", "please do", "please fix it", "yes, go ahead", "Yes. Ship it!!", "ok\ngo for it", "sure, do it please"]) {
+      expect(isAffirmativeGoAhead(said), said).toBe(true);
+    }
+  });
+
+  it("is the whole message: a word after the go-ahead leaves it to the classifier", () => {
+    for (const said of [
+      "yes?", "ok...", "do it later", "fix it later", "ok stop", "yeah no", "yes, but not yet", "ok but first tell me why",
+      "go to sleep", "go ahead and explain it", "continue explaining", "ok thanks", "sure, what would it change?", "yes\nno", "goyes", "",
+    ]) {
+      expect(isAffirmativeGoAhead(said), said).toBe(false);
+    }
+  });
+
   it("does not match observations or questions", () => {
     expect(isAffirmativeGoAhead("i dont see the committed change")).toBe(false);
     expect(isAffirmativeGoAhead("did that actually work?")).toBe(false);
@@ -120,6 +135,7 @@ describe("selfEditIntentRefusal — who may start a self_edit", () => {
   const QUESTION = "why did the caret stay on screen after the reply?";
   const REMARK = "i dont see the committed change";
   const GO_AHEAD = "yes do it";
+  const NOT_YET = "do it later";
 
   function classifierAnswers(answer: Answer) {
     if (answer === "check throws") checkFault.error = new Error("classifier broke");
@@ -156,6 +172,12 @@ describe("selfEditIntentRefusal — who may start a self_edit", () => {
     [GO_AHEAD, "unavailable", "runs"],
     [GO_AHEAD, "model call fails", "runs"],
     [GO_AHEAD, "check throws", "runs"],
+    [NOT_YET, "match", "runs"],
+    [NOT_YET, "mismatch", "refused"],
+    [NOT_YET, "unsure", "refused"],
+    [NOT_YET, "unavailable", "refused"],
+    [NOT_YET, "model call fails", "refused"],
+    [NOT_YET, "check throws", "refused"],
   ])("last message %j, classifier: %s → %s", async (user, answer, outcome) => {
     classifierAnswers(answer);
     const refusal = await refusalFor(user);
@@ -182,6 +204,24 @@ describe("selfEditIntentRefusal — who may start a self_edit", () => {
       expect(askModel).not.toHaveBeenCalled();
     },
   );
+
+  it.each<Answer>(["match", "mismatch", "unsure", "unavailable", "model call fails", "check throws"])(
+    "no message from the user is no permission, and nothing to ask the classifier about (which would say: %s)",
+    async (answer) => {
+      classifierAnswers(answer);
+      const refusal = await refusalFor("");
+      expect(refusal).toMatch(/^BLOCKED/);
+      expect(refusal).toContain("no message from the user");
+      expect(askModel).not.toHaveBeenCalled();
+    },
+  );
+
+  it("the owner's yes to this exact call stands in for a message, never against one", async () => {
+    const approved = (user: string) => selfEditIntentRefusal(TASK, { user, assistant: "", fromOutside: false, approved: true }, () => {});
+    await expect(approved("")).resolves.toBeNull();
+    classifierAnswers("mismatch");
+    await expect(approved(QUESTION)).resolves.toMatch(/^BLOCKED/);
+  });
 
   it.each<Answer>(["mismatch", "unsure"])("a refusal (%s) quotes only the first 200 characters of a long message and task", async (answer) => {
     classifierAnswers(answer);

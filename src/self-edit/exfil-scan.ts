@@ -136,10 +136,10 @@ export function collectAddedContent(worktreePath: string, baseSha?: string): Add
   const items: AddedContent[] = [];
   for (const [file, texts] of byFile) items.push({ file, text: texts.join("\n") });
 
-  // Untracked new files — full content (capped).
-  const untracked = git(worktreePath, ["ls-files", "--others", "--exclude-standard"])
-    .split("\n")
-    .map(s => s.trim())
+  // Untracked new files — full content (capped). NUL-separated: the line form
+  // quotes a non-ASCII name, and the file by that name is not there to read.
+  const untracked = git(worktreePath, ["ls-files", "-z", "--others", "--exclude-standard"])
+    .split("\0")
     .filter(Boolean);
   for (const rel of untracked) {
     const abs = join(worktreePath, rel);

@@ -23,6 +23,8 @@ export async function runSmokeAssertions(port: number, authToken: string, signal
     }
     try {
       const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+        // The endpoint itself must answer, not a page it redirects to.
+        redirect: "manual",
         headers: { Authorization: `Bearer ${authToken}` },
         signal: AbortSignal.timeout(5000),
       });

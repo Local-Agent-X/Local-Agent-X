@@ -29,6 +29,13 @@ describe("workTreeFingerprint", () => {
     expect(await workTreeFingerprint(repo)).not.toBe(added);
   });
 
+  it.each(["with space.ts", "\u00e9t\u00e9.ts"])("moves when a changed file named %s is written again", async (name) => {
+    writeFileSync(join(repo, name), "one\n");
+    const first = await workTreeFingerprint(repo);
+    writeFileSync(join(repo, name), "one, and more\n");
+    expect(await workTreeFingerprint(repo)).not.toBe(first);
+  });
+
   it("is null off a git root", async () => {
     expect(await workTreeFingerprint(plain)).toBeNull();
   });

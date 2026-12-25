@@ -283,6 +283,7 @@ export { isEmbeddingModel } from "./model-capabilities.js";
 
 // Chat/session bridge helpers.
 export { opMessageRowToChatParam } from "./chat-runner.js";
+export { liveConversationOf } from "./session-conversation.js";
 export { extractFinalAssistantText } from "./session-bridge-extractors.js";
 export { getSessionBaselineTokens } from "./session-baseline.js";
 export { persistOpKeepingSignals } from "./op-persist.js";

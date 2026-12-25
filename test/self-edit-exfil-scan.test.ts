@@ -66,6 +66,19 @@ describe("findSecretsInAddedContent", () => {
   });
 });
 
+describe("scanWorktreeForStagedSecrets on a file not committed yet", () => {
+  it.each(["leak.ts", "with space.ts", "zug\u00e4nge.ts"])("reads a new file named %s", (file) => {
+    const repo = mkdtempSync(join(tmpdir(), "lax-exfil-untracked-"));
+    try {
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo, stdio: "ignore" });
+      writeFileSync(join(repo, file), `export const t = "ghp_${"a".repeat(36)}";\n`);
+      expect(scanWorktreeForStagedSecrets(repo).hits.map((h) => h.file)).toEqual([file]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
 // The scan runs on the host against a worktree whose .git config and
 // .gitattributes the child wrote. Each of these would run a command of the
 // child's choosing, and the diff driver and textconv filter would also hand

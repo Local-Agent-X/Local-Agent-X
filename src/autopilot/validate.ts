@@ -2,7 +2,7 @@
  * Validate one autopilot round against its uncommitted worktree state.
  *
  * Order of gates (per plan):
- *   1. git status --porcelain → empty? → noop
+ *   1. no changed file → noop
  *   2. build command → fail? → revert + report error
  *   3. size delta check (the kit's rule, app-scaffold/kit-size.ts) → a changed
  *      file, or a function in one, pushed over its cap? → revert
@@ -13,13 +13,13 @@
  */
 
 import { readFileSync, existsSync } from "node:fs";
-import { join, isAbsolute } from "node:path";
+import { join } from "node:path";
 import {
-  getWorktreeStatus,
   getWorktreeChangedFiles,
   resetWorktree,
   runCommandInWorktreeAsync,
 } from "../agency/worktree.js";
+import { movedSinceHead } from "../agency/changed-files.js";
 import { composeGitArgs, execGitSync } from "../git-safety.js";
 import type { AutopilotConfig, RoundOutcome } from "./types.js";
 import { KIT_LIMITS, overCapItems } from "../app-scaffold/kit-size.js";
@@ -67,18 +67,40 @@ function headText(worktreePath: string, relPath: string): string {
   }
 }
 
+/**
+ * What this round pushed over a cap, one line each. A moved file is measured
+ * against the file HEAD holds under its old name: moving one that was over
+ * already pushes nothing over.
+ */
+async function newlyOverCap(filesChanged: string[], config: AutopilotConfig): Promise<string[]> {
+  const limits = { ...KIT_LIMITS, maxCode: config.fileSizeLimit };
+  const root = config.worktreePath;
+  let moved: Map<string, string> | null = null;
+  const over: string[] = [];
+  for (const rel of filesChanged) {
+    const abs = join(root, rel);
+    if (!existsSync(abs)) continue; // deleted or moved away
+    const now = overCapItems(abs, rel, readText(abs), root, limits);
+    if (now.length === 0) continue;
+    moved ??= await movedSinceHead(root);
+    const before = new Set(overCapItems(abs, rel, headText(root, moved.get(rel) ?? rel), root, limits).map((item) => item.key));
+    for (const item of now) {
+      if (!before.has(item.key)) over.push(`${item.key} (${item.size} ${item.unit}, cap ${item.cap})`);
+    }
+  }
+  return over;
+}
+
 export async function validateRound(
   worktreeName: string,
   config: AutopilotConfig,
   signal?: AbortSignal,
 ): Promise<RoundValidation> {
   // Gate 1: any changes at all?
-  const status = getWorktreeStatus(worktreeName);
-  if (!status) {
+  const filesChanged = await getWorktreeChangedFiles(worktreeName);
+  if (filesChanged.length === 0) {
     return { outcome: "noop", filesChanged: [], detail: "", oversizedFiles: [] };
   }
-
-  const filesChanged = getWorktreeChangedFiles(worktreeName);
 
   // Gate 2: build
   if (config.buildCommand) {
@@ -106,18 +128,7 @@ export async function validateRound(
   // Gate 3: size delta, by the kit's rule (code lines; comments are free). A
   // part already over its cap at HEAD may be edited; one this round pushed
   // over may not.
-  const limits = { ...KIT_LIMITS, maxCode: config.fileSizeLimit };
-  const oversizedFiles: string[] = [];
-  for (const rel of filesChanged) {
-    const abs = isAbsolute(rel) ? rel : join(config.worktreePath, rel);
-    if (!existsSync(abs)) continue; // deleted file — skip
-    const now = overCapItems(abs, rel, readText(abs), config.worktreePath, limits);
-    if (now.length === 0) continue;
-    const before = new Set(overCapItems(abs, rel, headText(config.worktreePath, rel), config.worktreePath, limits).map((item) => item.key));
-    for (const item of now) {
-      if (!before.has(item.key)) oversizedFiles.push(`${item.key} (${item.size} ${item.unit}, cap ${item.cap})`);
-    }
-  }
+  const oversizedFiles = await newlyOverCap(filesChanged, config);
   if (oversizedFiles.length > 0) {
     logger.warn(`[autopilot.validate] size limit exceeded: ${oversizedFiles.join(", ")}`);
     try { resetWorktree(worktreeName); } catch (e) { logger.warn(`[autopilot.validate] reset failed: ${(e as Error).message}`); }

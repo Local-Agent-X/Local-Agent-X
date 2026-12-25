@@ -19,6 +19,8 @@ vi.mock("./global-lock.js", () => ({
   releaseGlobalSelfEditLock: vi.fn(async () => undefined),
   formatGlobalLockBusy: vi.fn(() => "busy"),
 }));
+// The intent gate's classifier: the user's message asks for this task.
+vi.mock("../classifiers/classify-with-llm.js", () => ({ classifyWithLLM: vi.fn(async () => `{"verdict": "match", "reason": "asked for"}`) }));
 vi.mock("../config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config.js")>()),
   getRuntimeConfig: () => ({ authToken: "test-token" }),
@@ -27,6 +29,7 @@ vi.mock("../config.js", async (importOriginal) => ({
 const { selfEditTool } = await import("./tool.js");
 const { setSetting } = await import("../settings.js");
 const { executeToolCalls } = await import("../tool-execution/execute-tool.js");
+const { dispatchApprovedCall } = await import("../tool-execution/approved-call.js");
 const { setAriRequired } = await import("../ari-kernel/state.js");
 const { registerAutopilotSession, unregisterAutopilotSession } = await import("../autopilot/registry.js");
 
@@ -57,7 +60,7 @@ async function dispatchInAutopilot(): Promise<string> {
   const msgs = await executeToolCalls(
     [{ id: `self-edit-${callSeq++}`, name: "self_edit", arguments: JSON.stringify({ task: `${TASK} (${callSeq})` }) }],
     new Map([["self_edit", selfEditTool]]), undefined as never, undefined, undefined, undefined, undefined, SESSION,
-    undefined, undefined, undefined, undefined, undefined, "local",
+    undefined, undefined, [{ role: "user", content: "Begin round 1." }], undefined, undefined, "local",
   );
   return String(msgs.find((m) => m.role === "tool")?.content ?? "");
 }
@@ -85,9 +88,27 @@ describe("self_edit requires developer_mode on every path", () => {
 
   it("with developer_mode on, `_unsafe` still takes the gated sandbox, never the bypass", async () => {
     setSetting("developer_mode", true);
-    await selfEditTool.execute({ task: TASK, _unsafe: true });
+    await selfEditTool.execute({ task: TASK, _unsafe: true, _lastUserMessage: "the theme flip breaks settings, fix it" });
     expect(runSelfEditInSandbox).toHaveBeenCalledTimes(1);
     expect(runSelfEditBypass).not.toHaveBeenCalled();
+  });
+
+  it("with developer_mode on, a call that came with no user message changes nothing", async () => {
+    setSetting("developer_mode", true);
+    const result = await selfEditTool.execute({ task: TASK });
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("no message from the user");
+    expect(runSelfEditInSandbox).not.toHaveBeenCalled();
+  });
+
+  it("with developer_mode on, the owner's inbox yes to this exact call runs it, with no conversation around it", async () => {
+    setSetting("developer_mode", true);
+    const out = await dispatchApprovedCall(
+      { toolName: "self_edit", args: { task: `${TASK} (approved)` }, callContext: "cron", reason: "BLOCKED (unattended)", jobLabel: "Scheduled job", sessionId: "cron-nightly-1700000000000", cronJobId: "nightly" },
+      "inb_self_edit", { tools: [selfEditTool], security: undefined as never },
+    );
+    expect(out.text).toContain("sandbox ran");
+    expect(runSelfEditInSandbox).toHaveBeenCalledTimes(1);
   });
 
   it("with developer_mode on, a turn another Agent X's or an app's message opens changes nothing: the user asked for nothing", async () => {

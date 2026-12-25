@@ -6,7 +6,7 @@
  * file makes in its own temp folder.
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -27,6 +27,13 @@ const PROTECTED: Array<[kind: string, file: string]> = [
   ["the merge that lands a self-edit", "src/agency/worktree-lifecycle.ts"],
 ];
 const ORDINARY = ["src/widgets/clock.test.ts", "public/clock.html", "docs/clock.md"];
+// Names git quotes and escapes in its line-by-line lists: a space, a non-ASCII
+// letter, and a line separator some readers split on.
+const ODD_NAMES: Array<[kind: string, file: string]> = [
+  ["a space", "src/security/file access.ts"],
+  ["a non-ASCII letter", "src/security/zug\u00e4nge.ts"],
+  ["a Unicode line separator", "src/auth/a\u2028b.ts"],
+];
 
 const nullDevice = process.platform === "win32" ? "NUL" : "/dev/null";
 const git = (cwd: string, ...args: string[]): string =>
@@ -70,7 +77,7 @@ beforeAll(() => {
   git(repo, "config", "user.email", "t@test.invalid");
   git(repo, "config", "user.name", "t");
   git(repo, "config", "core.autocrlf", "false");
-  for (const file of [...PROTECTED.map(([, f]) => f), ...ORDINARY]) put(repo, file, "base\n");
+  for (const file of [...PROTECTED, ...ODD_NAMES].map(([, f]) => f).concat(ORDINARY)) put(repo, file, "base\n");
   git(repo, "add", "-A");
   git(repo, "commit", "-qm", "base");
   git(repo, "branch", "-M", "main");
@@ -120,6 +127,50 @@ describe("a self-edit that touches a protected file", () => {
     expect(held).toEqual(heldResult(expect.stringContaining("Auto-merge is BLOCKED")));
     expect(listedFiles(held)).toEqual(["src/security/layer/extra.ts"]);
   }, REAL_PROCESS_TEST_TIMEOUT_MS);
+
+  const inSandbox = (file: string): string => join(sandbox.path, file);
+  /** The change left as the surgeon made it, or committed. */
+  const LEFT: Array<[how: string, leave: () => void]> = [
+    ["left unstaged", () => {}],
+    ["committed", () => { git(sandbox.path, "add", "-A"); git(sandbox.path, "commit", "-qm", "change"); }],
+  ];
+
+  describe.each(LEFT)("and is %s", (_how, leave) => {
+    it("is held when the file is moved out of its folder, unchanged", async () => {
+      renameSync(inSandbox("src/auth/index.ts"), inSandbox("src/widgets/index.ts"));
+      leave();
+      expect(listedFiles(await review())).toEqual(["src/auth/index.ts"]);
+    }, REAL_PROCESS_TEST_TIMEOUT_MS);
+
+    it.each(ODD_NAMES)("is held when the file's name has %s", async (_kind, file) => {
+      appendFileSync(inSandbox(file), "changed\n");
+      leave();
+      const held = await review();
+      expect(held).toEqual(heldResult(expect.stringContaining("Auto-merge is BLOCKED")));
+      expect(held?.failure).toContain(`    - ${file}\n`);
+    }, REAL_PROCESS_TEST_TIMEOUT_MS);
+
+    it("is held when one edit is the whole change", async () => {
+      appendFileSync(inSandbox("config/protected-files.json"), "changed\n");
+      leave();
+      expect(listedFiles(await review())).toEqual(["config/protected-files.json"]);
+    }, REAL_PROCESS_TEST_TIMEOUT_MS);
+
+    it("is held when one deletion is the whole change", async () => {
+      rmSync(inSandbox("src/auth/index.ts"));
+      leave();
+      expect(listedFiles(await review())).toEqual(["src/auth/index.ts"]);
+    }, REAL_PROCESS_TEST_TIMEOUT_MS);
+  });
+
+  // Written straight into the index, so the spelling is kept on a file system that ignores case.
+  it("is held when the change is committed under the same path in another case", async () => {
+    const spelled = "SRC/Auth/Index.ts";
+    const blob = git(sandbox.path, "hash-object", "-w", "docs/clock.md");
+    git(sandbox.path, "update-index", "--add", "--cacheinfo", `100644,${blob},${spelled}`);
+    git(sandbox.path, "commit", "-qm", "change");
+    expect(listedFiles(await review())).toContain(spelled);
+  }, REAL_PROCESS_TEST_TIMEOUT_MS);
 });
 
 describe("a self-edit that touches only ordinary files", () => {
@@ -142,6 +193,11 @@ describe("a self-edit that touches only ordinary files", () => {
 describe("the protected-file match", () => {
   it("recognises the same paths spelled with backslashes", () => {
     const spelled = PROTECTED.map(([, file]) => file.replace(/\//g, "\\"));
+    expect(securitySensitiveChangedFiles(spelled)).toEqual(spelled);
+  });
+
+  it("recognises the same paths in any case", () => {
+    const spelled = PROTECTED.flatMap(([, file]) => [file.toUpperCase(), file.replace("s", "S")]);
     expect(securitySensitiveChangedFiles(spelled)).toEqual(spelled);
   });
 });

@@ -23,7 +23,7 @@
  */
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
-import { composeGitArgs, execGit } from "../git-safety.js";
+import { uncommittedFiles, type UncommittedFile } from "./changed-files.js";
 
 const MAX_ENTRIES = 5_000;
 /** A status slower than this is not re-run for ten times as long as it took:
@@ -39,35 +39,23 @@ function key(sessionId: string, checkout: string): string {
   return `${sessionId}\0${checkout.replace(/\\/g, "/").toLowerCase()}`;
 }
 
-/** A porcelain line's path: the destination of a rename, unquoted. */
-function pathOf(line: string): string {
-  const raw = line.slice(3);
-  const dest = raw.includes(" -> ") ? raw.slice(raw.indexOf(" -> ") + 4) : raw;
-  return dest.trim().replace(/^"|"$/g, "");
-}
-
 /** Every changed or untracked file in `checkout` with its size and mtime, or
  *  null when git cannot say. */
 export async function treeStamps(checkout: string): Promise<Stamps | null> {
-  let porcelain: string;
+  let files: UncommittedFile[];
   try {
-    porcelain = await execGit(composeGitArgs(["-C", checkout, "status", "--porcelain", "--untracked-files=all"]), {
-      cwd: checkout, timeout: 10_000, maxBuffer: 16 * 1024 * 1024,
-    });
+    files = await uncommittedFiles(checkout, 10_000);
   } catch {
     return null;
   }
-  const lines = porcelain.split("\n").filter((l) => l.length > 3);
-  if (lines.length > MAX_ENTRIES) return null;
+  if (files.length > MAX_ENTRIES) return null;
   const stamps: Stamps = new Map();
-  for (const line of lines) {
-    const rel = pathOf(line);
-    if (!rel) continue;
+  for (const { path: rel } of files) {
     try {
       const st = await stat(join(checkout, rel));
       stamps.set(rel, `${st.size}:${st.mtimeMs}`);
     } catch {
-      stamps.set(rel, "gone"); // deleted: still a change this session may have made
+      stamps.set(rel, "gone"); // deleted or moved away: still a change this session may have made
     }
   }
   return stamps;

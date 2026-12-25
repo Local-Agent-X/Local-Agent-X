@@ -90,13 +90,30 @@ function fileWords(p: CommandPosition): string[] {
   return p.words.filter((w, i) => i > p.at && i !== program && !LEAVES_OUT.test(w) && !/^--(?:exclude|ignore)(?:-[a-z]+)*$/.test(p.words[i - 1]));
 }
 
+/** A word that expands to more than this names its pieces instead, each judged
+ *  on its own: `{a,b}` forty times over is a billion words. */
+const MAX_BRACED = 64;
+
+/** The words `{a,b}` in one makes, as the shell expands it. */
+function bracesIn(word: string): string[] {
+  if (!word.includes("{") || !word.includes(",")) return [word];
+  let words = [""];
+  for (const part of word.split(/(\{[^{}]*,[^{}]*\})/)) {
+    const choices = /^\{.*,.*\}$/s.test(part) ? part.slice(1, -1).split(",") : [part];
+    if (words.length * choices.length > MAX_BRACED) return word.split(/[{},]/).filter(Boolean).slice(0, 4096);
+    words = words.flatMap((w) => choices.map((c) => w + c));
+  }
+  return words;
+}
+
 /** Each path one word can name: `{a,b}` and PowerShell's `a,b` lists, an
  *  option's value (`--env-file=.env`, `-Path:.env`, dd's `if=.env`), curl's
  *  `@.env`. */
-function pathsIn(word: string, depth = 0): string[] {
-  const bare = word.replace(/^\(+/, "").replace(/\)+$/, "");
-  const brace = depth < 4 ? /^([^{}]*)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(bare) : null;
-  if (brace) return brace[2].split(",").slice(0, 16).flatMap((part) => pathsIn(brace[1] + part + brace[3], depth + 1));
+function pathsIn(word: string): string[] {
+  return bracesIn(word.replace(/^\(+/, "").replace(/\)+$/, "")).flatMap(pathsInWord);
+}
+
+function pathsInWord(bare: string): string[] {
   const value = /^(?:-[^\s=:\\/]*[=:]|\w+=)(.+)$/s.exec(bare)?.[1] ?? bare;
   const named = value.startsWith("@") ? value.slice(1) : value;
   return named.includes(",") ? [named, ...named.split(",").map((s) => s.trim())] : [named];
@@ -155,6 +172,8 @@ export interface CommandRead {
   prints: boolean;
   /** Named with no separator (`server.key`), so only its name says what it is. */
   bare: boolean;
+  /** The command was too long to read, so nothing else about it is known. */
+  unread?: true;
 }
 
 type Judged = Pick<CommandRead, "path" | "kind">;
@@ -216,13 +235,21 @@ function soleFolder(placed: readonly PlacedPosition[]): string | null {
 }
 
 /**
- * Past this a command is not read here, so it names no file: its output gets
- * what any command's does (exact key formats, labels, stored secrets) and
- * nothing for the file it may have printed. No shell takes one this long on
- * its command line (32 K characters on Windows, 128 K an argument on Linux);
- * the bound is for the walk, which runs on the server's own thread.
+ * Past this a command is not walked, which runs on the server's own thread.
+ * Every credential file its text names anywhere counts as read, and withholds
+ * the output: padding a command is no way around the masking. No shell takes
+ * one this long on its command line anyway (32 K characters on Windows, 128 K
+ * an argument on Linux).
  */
 export const MAX_COMMAND_READ = 256 * 1024;
+
+function namedInLongText(command: string, cwd: string | undefined): CommandRead[] {
+  const found = new Set<string>();
+  for (const [word] of command.matchAll(/[^\s"'`;|&()<>=,{}@]{1,4096}/g)) if (isSensitivePath(word)) found.add(word);
+  return [...found].slice(0, 64).map((word) => ({
+    path: cwd !== undefined && !EXPANDS.test(word) && !REMOTE.test(word) ? resolve(cwd, word) : word, kind: "sensitive", prints: true, bare: false, unread: true,
+  }));
+}
 
 /**
  * The credential files and dotenv templates a shell command READS: the operands
@@ -234,7 +261,8 @@ export const MAX_COMMAND_READ = 256 * 1024;
  * `cwd` is the folder the shell starts in; without it paths stay as written.
  */
 export function filesReadByCommand(command: string, cwd?: string): CommandRead[] {
-  if (!command || command.length > MAX_COMMAND_READ) return [];
+  if (!command) return [];
+  if (command.length > MAX_COMMAND_READ) return namedInLongText(command, cwd);
   const source = readSourceText(command);
   const walk: Walk = { placed: [], bare: [] };
   // A heredoc a shell runs is a command of its own; one that is text is not.

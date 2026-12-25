@@ -70,20 +70,22 @@ export function writesHeldSecret(toolName: string, args: Record<string, unknown>
   return heldSecretValuesIn(texts.join("\n")).length > 0;
 }
 
-/** A write that would save a mask over the value it hides (mask-over-value.ts),
- *  or an edit that quotes one the file does not hold. */
+/** A write that would save the mask the model was shown over the value it hides,
+ *  and lose that value (mask-over-value.ts), or an edit that quotes the mask. */
 function maskedValueRefusal(ctx: ToolCallContext): PhaseOutcome {
   if (!writesText(ctx.tc.name, ctx.args)) return CONTINUE;
-  const over = maskOverValue(ctx.tc.name, ctx.args, ctx.sessionId, textsIn(withoutInternalArgs(ctx.args), []));
+  const over = maskOverValue(ctx.tc.name, ctx.args, ctx.sessionId);
   if (!over) return CONTINUE;
   return terminate(ctx, {
     rendered: "model",
     allowed: false,
     result: blocked(
-      `BLOCKED: "${over.mask}" is not in ${over.path}. It is a mask: the real value there was hidden from you, and saving this would put the mask in its place and lose it.`,
+      over.quoted
+        ? `BLOCKED: "${over.mask}" is not in ${over.path}. It is the mask read showed you there in place of a value it hides, so an old_string holding it matches nothing.`
+        : `BLOCKED: this would save "${over.mask}" in ${over.path} where the file holds a value read hid from you behind that mask, and the value would be nowhere in the file any more.`,
       {
         layer: "security",
-        recovery: "Leave that line as it is: change the rest with edit, using an old_string and a new_string that do not include the masked value.",
+        recovery: "To change the rest of the file, edit other lines and leave that one out. To take the value out on purpose, delete its line or write what replaces it (an environment variable, a {{NAME}} from the vault), not the mask.",
         userHint: USER_HINTS.policy,
       },
     ),

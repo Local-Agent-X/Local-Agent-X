@@ -43,7 +43,7 @@ import {
   isMaskedDisplay,
   namesCredential,
   knownKeyFormatSpans,
-  isPublicFormat,
+  isShownInFiles,
 } from "../security/secrets/index.js";
 import { SECRET_SCAN_CAP } from "./paths.js";
 import { createLogger } from "../logger.js";
@@ -127,6 +127,10 @@ export interface MaskOptions {
    *  a credential-SHAPED string is the content being worked on — a test
    *  fixture's example key — and masking it would break the edit after. */
   knownOnly?: boolean;
+  /** With `knownOnly`, a dotenv template's text: the catalog's vendor shapes
+   *  are masked in it too. It is committed for others to read, so a real key
+   *  there is a leak and not the content being worked on. */
+  vendorShapes?: boolean;
   /** Values a template file (`.env.example`) publishes: a label beside one
    *  (`JWT_SECRET=…`) is no reason to mask it. */
   published?: ReadonlySet<string>;
@@ -143,6 +147,8 @@ export interface MaskedSecrets {
   kinds: string[];
   /** The plaintext values, for registration only. Never log or return to the model. */
   values: string[];
+  /** Each value hidden and what stands in its place. Never log or return to the model. */
+  hidden: Array<{ value: string; shown: string }>;
 }
 
 interface Span { start: number; end: number; replacement: string; value: string | null; kind: string }
@@ -171,13 +177,19 @@ function jsonFieldSpans(head: string, endpoint: boolean): Span[] {
   return spans;
 }
 
+const GUESSED_TYPES: ReadonlySet<string> = new Set(["generic", "database", "high-entropy-token"]);
+
 function scannerSpans(head: string, opts: MaskOptions): Span[] {
   const spans: Span[] = [];
-  for (const m of opts.knownOnly ? scanKnownSecretValues(head) : scanForSecrets(head).matches) {
+  const scanned = !opts.knownOnly ? scanForSecrets(head).matches
+    : opts.vendorShapes ? scanForSecrets(head).matches.filter((m) => !GUESSED_TYPES.has(m.type))
+    : scanKnownSecretValues(head);
+  for (const m of scanned) {
     if (m.marker || m.type === "high-entropy-token") continue;
     if (m.valueStart !== undefined && m.valueEnd !== undefined) {
       const value = head.slice(m.valueStart, m.valueEnd);
       if (m.type === "generic" && opts.published?.has(value)) continue;
+      if (opts.knownOnly && m.type !== "known-secret-value" && isShownInFiles(value)) continue;
       spans.push({ start: m.valueStart, end: m.valueEnd, replacement: maskForDisplay(value), value, kind: m.pattern });
       continue;
     }
@@ -195,7 +207,7 @@ function scannerSpans(head: string, opts: MaskOptions): Span[] {
  *  format its vendor publishes stays in a file being read (public-values.ts). */
 function keyFormatSpans(head: string, opts: MaskOptions): Span[] {
   return knownKeyFormatSpans(head)
-    .filter(({ start, end }) => !(opts.knownOnly && isPublicFormat(head.slice(start, end))))
+    .filter(({ start, end }) => !(opts.knownOnly && isShownInFiles(head.slice(start, end))))
     .map(({ start, end, name }) => ({ start, end, replacement: maskForDisplay(head.slice(start, end)), value: null, kind: name }));
 }
 
@@ -205,7 +217,7 @@ function keyFormatSpans(head: string, opts: MaskOptions): Span[] {
  * through unchanged — the accepted edge for a >256KB output).
  */
 export function maskSecretValues(text: string, opts: MaskOptions = {}): MaskedSecrets {
-  if (!text || typeof text !== "string") return { text: text ?? "", masked: 0, kinds: [], values: [] };
+  if (!text || typeof text !== "string") return { text: text ?? "", masked: 0, kinds: [], values: [], hidden: [] };
   const head = text.length > SECRET_SCAN_CAP ? text.slice(0, SECRET_SCAN_CAP) : text;
   const tail = text.length > SECRET_SCAN_CAP ? text.slice(SECRET_SCAN_CAP) : "";
 
@@ -217,7 +229,7 @@ export function maskSecretValues(text: string, opts: MaskOptions = {}): MaskedSe
     kinds.add(s.kind);
     if (s.value !== null) values.add(s.value);
   }
-  return { text: out + tail, masked: kept.length, kinds: [...kinds], values: [...values] };
+  return { text: out + tail, masked: kept.length, kinds: [...kinds], values: [...values], hidden: kept.map((s) => ({ value: head.slice(s.start, s.end), shown: s.replacement })) };
 }
 
 /** `text` with each span replaced. Earliest start first, longest first on a
@@ -263,7 +275,7 @@ export function maskHeldValues(text: string, values: readonly string[], kind: st
  */
 export function withholdSecretValues(text: string, opts: MaskOptions = {}): { text: string; masked: number; kinds: string[] } {
   const r = maskSecretValues(text, opts);
-  for (const v of r.values) registerRedactedSecretValue(v);
+  if (!opts.vendorShapes) for (const v of r.values) registerRedactedSecretValue(v);
   if (r.masked > 0) {
     logger.info(`${r.masked} secret value(s) masked before delivery, ${r.values.length} registered as known secrets (${r.kinds.join(", ")})`);
   }

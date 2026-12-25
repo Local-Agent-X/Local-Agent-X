@@ -4,7 +4,7 @@
 // `pageToken=` / `$skiptoken=` as one masked Google, AWS and Graph paging out of
 // every response and refused the next-page request.
 import { describe, expect, it } from "vitest";
-import { namesCredential, namesEnvCredential } from "./credential-patterns.js";
+import { credentialNameClass, namesCredential } from "./credential-patterns.js";
 import { scanForSecrets } from "./secret-scanner.js";
 
 const VALUE = "Zq8vN2kR7tLw4Xp9Hs3Jd6Fb1Mc5Gy0Ae8Uo2Ki7";
@@ -64,13 +64,15 @@ describe("login sessions and password spellings are credential names", () => {
   });
 });
 
-// A dotenv file's settings are shown in a command's output and its credentials
-// are not: the name decides, and a vendor's ordinary settings are not a yes.
+// The name rule for a file of credentials: read word by word, it says how much
+// the name proves, and the value settles the rest (env-credentials.test.ts).
 describe("an environment variable's name", () => {
-  it.each(["STRIPE_SECRET_KEY", "DB_PASS", "MYSQL_PWD", "SENTRY_DSN", "SECRET_KEY_BASE", "API_KEY_2", "GITHUB_TOKEN_OLD", "SUPABASE_KEY", "JWT_SECRET", "AWS_SECRET_ACCESS_KEY", "PASSWORD_SALT", "apiKey"])("%s is a credential's", (name) => {
-    expect(namesEnvCredential(name)).toBe(true);
-  });
-  it.each(["NODE_ENV", "PORT", "HOST", "APP_NAME", "LOG_LEVEL", "DATABASE_URL", "AWS_REGION", "GITHUB_OWNER", "GOOGLE_CLOUD_PROJECT", "MAX_TOKENS", "TOKEN_LIMIT", "SECRET_NAME", "ACCESS_TOKEN_EXPIRES_IN", "KEYCLOAK_HOST", "NEXT_PUBLIC_API_URL"])("%s is not", (name) => {
-    expect(namesEnvCredential(name)).toBe(false);
+  it.each([
+    ["password", ["PASS", "DB_PASS", "MYSQL_PWD", "DB_PW", "PGPASSWORD", "PWD_HASH", "PIN", "ADMIN_PIN", "KEY_PASSPHRASE", "db.password", "spring.datasource.password"]],
+    ["secret", ["STRIPE_SECRET_KEY", "SECRET_KEY_BASE", "API_KEY_2", "GITHUB_TOKEN_OLD", "JWT_SECRET", "CRED", "CREDS", "GH_PAT", "BEARER", "SEED_PHRASE", "APIKEY", "apiKey", "LICENSE_KEY"]],
+    ["key", ["KEY", "AUTH", "SALT", "DSN", "SENTRY_DSN", "JWT_SIGNING", "SESSION_SIGN", "ENCRYPTION_IV", "HMAC", "PEPPER", "TOTP_SEED", "LICENSE", "NEXTAUTH", "SUPABASE_JWT", "TWILIO_SID", "SUPABASE_KEY", "SORT_KEY", "TOKEN_HEADER", "ACCESS_TOKEN_EXPIRES_IN", "PASSWORD_HOST"]],
+    [null, ["NODE_ENV", "PORT", "HOST", "APP_NAME", "LOG_LEVEL", "DATABASE_URL", "AWS_REGION", "GITHUB_OWNER", "GOOGLE_CLOUD_PROJECT", "MAX_TOKENS", "KEYCLOAK_HOST", "AUTHOR", "MONKEY", "BYPASS", "SPINNER"]],
+  ] as const)("%s", (cls, names) => {
+    for (const name of names) expect(credentialNameClass(name), name).toBe(cls);
   });
 });

@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { appSecretSource, heldSecretValuesIn, registeredOnlyAsSeen, registerRedactedSecretValue, unregisterRedactedSecretValue } from "./known-secrets.js";
+import { appSecretSource, heldSecretValuesIn, isHeldSecret, registerRedactedSecretValue, unregisterRedactedSecretValue } from "./known-secrets.js";
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 /** The one caller that registers a value nobody vouches for: the output masker. */
@@ -34,7 +34,7 @@ describe("who vouches for a registered value", () => {
     registerRedactedSecretValue(TOKEN);
     expect(heldSecretValuesIn(`token ${TOKEN}`)).toEqual([]);
     registerRedactedSecretValue(TOKEN, appSecretSource("operator-token"));
-    expect(registeredOnlyAsSeen(TOKEN)).toBe(false);
+    expect(isHeldSecret(TOKEN)).toBe(true);
     expect(heldSecretValuesIn(`token ${TOKEN}`)).toEqual([TOKEN]);
     expect(heldSecretValuesIn("no token")).toEqual([]);
   });

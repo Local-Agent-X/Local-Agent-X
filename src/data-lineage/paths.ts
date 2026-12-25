@@ -9,10 +9,22 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { containsNulByte } from "../binary-sniff.js";
-import { scanForSecrets } from "../security/secrets/index.js";
+import { envCredentials, parseEnvFile, scanForSecrets } from "../security/secrets/index.js";
+import { isEnvTemplate } from "../security/layer/sensitive-paths.js";
 import { isAppAtRestSecretBasename } from "../security/secrets/index.js";
 import { classifySensitivePath, isAppAtRestSecretUnderLax } from "../security/layer/index.js";
 import { getLaxDir } from "../lax-data-dir.js";
+
+function isCleanText(filePath: string): boolean {
+  try {
+    const bytes = readFileSync(filePath);
+    if (bytes.length > SECRET_SCAN_CAP || containsNulByte(bytes)) return false;
+    const text = bytes.toString("utf-8");
+    return scanForSecrets(text).clean && envCredentials(parseEnvFile(text).assignments).length === 0;
+  } catch {
+    return false; // not there to be judged
+  }
+}
 
 function pathSegments(p: string): string[] {
   return p.split(/[\\/]/).filter(Boolean);
@@ -120,6 +132,9 @@ export function isSensitiveAttachmentPath(filePath: string): boolean {
   // The narrow read-taint predicate already covers the anchored cases
   // (.env, id_rsa, *.pem, .aws/credentials, .gnupg/*, ...).
   if (isSensitivePath(filePath)) return true;
+  // A dotenv template is an ordinary file to read. Sent away, one that turns
+  // out to hold a real key cannot be taken back, so its text must be clean.
+  if (isEnvTemplate(filePath)) return !isCleanText(filePath);
 
   const segs = pathSegments(filePath);
   if (segs.length === 0) return false;

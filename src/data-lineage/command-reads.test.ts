@@ -113,14 +113,20 @@ it("says whether a command shows a file or uses it", () => {
 });
 
 // The walk runs on the server's own thread, on every shell call.
+it("a word of too many braces is judged by its pieces", () => {
+  expect(reads("cat {a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{x,.env}")).toEqual([at(".env")]);
+});
+
 it("reads a long command in linear time, and one no shell could take not at all", () => {
   const long = (piece: string, size = 200 * 1024) => piece.repeat(Math.ceil(size / piece.length)).slice(0, size);
-  for (const piece of ["(", "((", "$((", "cd a && ", "cat .env; ", "$(cat .env) ", "a/", "{a,b}", "'", "x=1;"]) {
+  for (const piece of ["(", "((", "$((", "cd a && ", "cat .env; ", "$(cat .env) ", "a/", "{a,b}", "cat {a,b} ", "`", "'", "x=1;"]) {
     for (const text of [long(piece), `echo ${long(piece)}`]) {
       const started = performance.now();
       sensitivePathsReadByCommand(text, root);
       expect(performance.now() - started, `${piece} ×${text.length}`).toBeLessThan(3000);
     }
   }
-  expect(reads(`cat .env ${" ".repeat(MAX_COMMAND_READ)}`)).toEqual([]);
+  // Longer than any shell takes: whatever credential file it names is read.
+  expect(filesReadByCommand(`cat ./.env # ${"x".repeat(MAX_COMMAND_READ)}`, root)).toEqual([{ path: at(".env"), kind: "sensitive", prints: true, bare: false, unread: true }]);
+  expect(reads(`cat notes.txt # ${"x".repeat(MAX_COMMAND_READ)}`)).toEqual([]);
 }, 60_000);

@@ -6,16 +6,22 @@
 // its value, any other credential file's line is left out and counted.
 
 import { isAbsolute, resolve } from "node:path";
-import { detectSecretsInOutput, isSensitivePath } from "../data-lineage/index.js";
+import { detectSecretsInOutput, isSensitivePath, maskSecretValues } from "../data-lineage/index.js";
 import { isSanctionedWorkRootEnvFile, realpathDeep } from "../security/layer/index.js";
-import { isDotenvFile } from "../security/layer/sensitive-paths.js";
+import { isDotenvFile, isEnvTemplate } from "../security/layer/sensitive-paths.js";
 import { withMetadata } from "../tools/result-helpers.js";
 import type { ToolResult } from "../types.js";
+import { isDotenvByAnotherName, templateMask } from "./command-files.js";
 import { dotenvLinesShown } from "./dotenv-view.js";
 
 const LOCATOR = /([:-])(\d+)\1/g;
 
-type Judgement = "ordinary" | "dotenv" | "sensitive";
+type Judgement = "ordinary" | "dotenv" | "template" | "sensitive";
+
+function judge(at: string): Judgement {
+  if (isEnvTemplate(at)) return isDotenvByAnotherName(at) ? "dotenv" : "template";
+  return !isSensitivePath(at) ? "ordinary" : isDotenvFile(at) ? "dotenv" : "sensitive";
+}
 
 function realPathOf(path: string, root: string | undefined): string {
   const at = isAbsolute(path) || !root ? path : resolve(root, path);
@@ -42,8 +48,7 @@ export function maskPrintedFiles(result: ToolResult, sessionId: string | undefin
   if (!prints || !("located" in prints) || typeof result.content !== "string") return result;
   const files = new Map(prints.located.map((path) => {
     const at = realPathOf(path, prints.root);
-    const is: Judgement = !isSensitivePath(at) ? "ordinary" : isDotenvFile(at) ? "dotenv" : "sensitive";
-    return [path, { at, is }] as const;
+    return [path, { at, is: judge(at) }] as const;
   }));
   if (![...files.values()].some((f) => f.is !== "ordinary")) return result;
 
@@ -57,7 +62,7 @@ export function maskPrintedFiles(result: ToolResult, sessionId: string | undefin
     if (is === "sensitive") {
       leftOut.set(owner!.path, (leftOut.get(owner!.path) ?? 0) + 1);
       lines[i] = null;
-    } else if (is === "dotenv") {
+    } else if (is === "dotenv" || is === "template") {
       const printed = ofDotenv.get(owner!.path) ?? [];
       printed.push({ i, textAt: owner!.textAt });
       ofDotenv.set(owner!.path, printed);
@@ -66,6 +71,16 @@ export function maskPrintedFiles(result: ToolResult, sessionId: string | undefin
 
   let masked = 0;
   for (const [path, printed] of ofDotenv) {
+    if (files.get(path)!.is === "template") {
+      const mask = templateMask(files.get(path)!.at);
+      for (const { i, textAt } of printed) {
+        const shown = maskSecretValues(mask.mask(lines[i]!.slice(textAt)), { knownOnly: true, vendorShapes: true });
+        masked += shown.masked;
+        lines[i] = lines[i]!.slice(0, textAt) + shown.text;
+      }
+      masked += mask.count;
+      continue;
+    }
     const texts = printed.map(({ i, textAt }) => lines[i]!.slice(textAt));
     // The session's own scaffold is shown as `read` shows it.
     if (isSanctionedWorkRootEnvFile(sessionId, files.get(path)!.at) && !detectSecretsInOutput(texts.join("\n")).structured) continue;

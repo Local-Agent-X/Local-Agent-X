@@ -17,8 +17,7 @@
 // One pass, linear in the text: a look ahead for a closing quote stops at the
 // next line holding that quote, which every line that opens one does.
 
-import { isPlaceholderValue, namesEnvCredential, redact } from "./credential-patterns.js";
-import { knownKeyFormatSpans } from "./known-key-formats.js";
+import { redact } from "./credential-patterns.js";
 
 /** What stands where a value was. */
 export const ENV_VALUE_MASK = "<set>";
@@ -33,22 +32,6 @@ export interface EnvAssignment {
   end: number;
   /** Written in a comment, so nothing loads it. */
   commented: boolean;
-}
-
-/** A password in an address: `postgres://app:pw@host`, `redis://:pw@host`. */
-const PASSWORD_IN_URL = /^[a-z][a-z0-9+.-]*:\/\/[^\s/@:]*:[^\s@/]+@/i;
-/** A value that switches something, or takes another variable's. */
-const NOT_ITSELF_A_VALUE = /^(?:true|false|yes|no|on|off|null|none|\$\{[^}]+\})$/i;
-
-/**
- * Does this assignment hold a credential, by its facts: its name is a
- * credential's, or its value is a vendor's exact key format or an address with
- * a password in it. `NODE_ENV=development`, `PORT`, a localhost address and a
- * stand-in (`your_key_here`) are settings.
- */
-export function isEnvCredential({ name, value }: Pick<EnvAssignment, "name" | "value">): boolean {
-  if (value === "" || NOT_ITSELF_A_VALUE.test(value) || isPlaceholderValue(value)) return false;
-  return namesEnvCredential(name) || PASSWORD_IN_URL.test(value) || value.includes("-----BEGIN ") || knownKeyFormatSpans(value).length > 0;
 }
 
 export interface EnvLine {

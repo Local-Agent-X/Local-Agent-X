@@ -14,7 +14,7 @@ import { RBACManager } from "../rbac.js";
 import { getRuntimeConfig, setRuntimeConfig } from "../config.js";
 import type { LAXConfig } from "../types.js";
 import { maskSecretValues } from "../data-lineage/index.js";
-import { appSecretSource, registeredOnlyAsSeen, unregisterRedactedSecretValue } from "../security/secrets/index.js";
+import { appSecretSource, isHeldSecret, unregisterRedactedSecretValue } from "../security/secrets/index.js";
 import { handleSecurityRoutes } from "./security.js";
 
 vi.mock("../desktop-bridge.js", () => ({ desktopBridgeAvailable: () => false, desktopRestartServer: () => false }));
@@ -83,7 +83,7 @@ describe("/api/security/operator-token", () => {
       const shown = maskSecretValues(`http://127.0.0.1:7007/?token=${token}`, { knownOnly: true });
       expect(shown.masked).toBe(1);
       expect(shown.text).not.toContain(token);
-      expect(registeredOnlyAsSeen(token), "held by the app, not merely seen").toBe(false);
+      expect(isHeldSecret(token), "held by the app, not merely seen").toBe(true);
     } finally {
       unregisterRedactedSecretValue(token, appSecretSource("operator-token"));
     }

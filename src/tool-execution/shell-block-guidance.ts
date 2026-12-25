@@ -8,7 +8,7 @@ import { TAINTED_CONTENT_SOURCES } from "@arikernel/core";
 import { USER_HINTS, type ToolResult } from "../types.js";
 import { hasCapability } from "../tool-registry.js";
 import { findTaintInPayload, detectSecretsInOutput } from "../data-lineage/index.js";
-import { registeredOnlyAsSeen, scanKnownSecretValues } from "../security/secrets/index.js";
+import { isHeldSecret, scanKnownSecretValues } from "../security/secrets/index.js";
 import { commandSinksOnlyLocal } from "../security/layer/shell-local-sink.js";
 import { WORKER_CONTEXTS } from "../security/layer/index.js";
 import { storedSecretRoute } from "./stored-secret-route.js";
@@ -123,7 +123,7 @@ export function knownSecretShellBlockReason(toolName: string, args: unknown, use
   if (!hasCapability(toolName, "shell")) return null;
   const payload = shellCommandPayload(args);
   if (!payload) return null;
-  const userGave = (value: string) => userWords.includes(value) && registeredOnlyAsSeen(value);
+  const userGave = (value: string) => userWords.includes(value) && !isHeldSecret(value);
   // The known-value pass alone: the full scan keeps one match per span, so a
   // registered value with a recognizable shape (an AWS key) came back typed
   // as that shape and was not counted as known (found replaying TB2

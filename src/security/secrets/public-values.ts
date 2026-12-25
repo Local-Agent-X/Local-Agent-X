@@ -1,22 +1,42 @@
-// Values that look like a credential and are public by design: the service
-// that issues one means every visitor to have it. A public value is still
-// masked where a guess masks it (command output, a dotenv file's keys-only
-// view); it is not masked in a file the model reads, because the model edits
-// what it read, and a mask in place of the value breaks the edit or replaces
-// the user's key.
-//
-// This is the one list of them. Rules that read the NAME a value stands under
-// (`NEXT_PUBLIC_`, `VITE_`, `EXPO_PUBLIC_`, … ship the value to every browser)
-// are a later change and belong here too. Built-in sign-ins' client IDs are
-// integrations/public-client-ids.ts.
+// Values that look like a credential and are public by design: every visitor to
+// the site is meant to have them. The one list, by the two facts there are: the
+// name a value stands under, and its own format.
 
-const PUBLIC_FORMATS: readonly RegExp[] = [
-  /^AIza[\w-]{35}$/, // Google's browser key (Maps, Firebase): restricted by site, not by secrecy
-  /^pk_(?:live|test)_/, // Stripe's publishable key
-  /^eyJ[\w-]+\.eyJ[\w-]+\.[\w-]*$/, // a JWT: a Supabase anon key is one, and nothing in its format says which
-];
+/** A bundler ships a variable under one of these to every browser; a
+ *  publishable or public key says so itself. */
+const PUBLIC_NAME = /^(?:NEXT_PUBLIC|VITE|EXPO_PUBLIC|REACT_APP|NUXT_PUBLIC|GATSBY|PUBLIC)_|(?:^|_)(?:PUBLISHABLE|PUBLIC_KEY)(?:_|$)/i;
 
-/** Whether `value` is in a format its issuer publishes. */
-export function isPublicFormat(value: string): boolean {
-  return PUBLIC_FORMATS.some((format) => format.test(value));
+export function isPublicName(name: string): boolean {
+  return PUBLIC_NAME.test(name);
+}
+
+/** Google's browser key (Maps, Firebase): restricted by site and not by secrecy,
+ *  but in the same format as a server key, so only a name or a browser's own
+ *  config file says which one it is. */
+const GOOGLE_BROWSER_KEY = /^AIza[\w-]{35}$/;
+/** Stripe's, Clerk's publishable key. */
+const PUBLISHABLE_KEY = /^pk_(?:live|test)_/;
+const JWT = /^eyJ[\w-]+\.(eyJ[\w-]+)\.[\w-]*$/;
+
+/** The `role` a JWT's payload claims (Supabase's keys are JWTs), or null. */
+export function jwtRole(value: string): string | null {
+  const payload = JWT.exec(value)?.[1];
+  if (!payload || payload.length > 8192) return null;
+  try {
+    const role = (JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")) as { role?: unknown }).role;
+    return typeof role === "string" ? role : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Public whatever name it stands under. */
+export function isPublicValue(value: string): boolean {
+  return PUBLISHABLE_KEY.test(value) || jwtRole(value) === "anon";
+}
+
+/** Not masked in a file the model reads, because the model edits what it read:
+ *  a mask in place of a site's own browser key breaks the edit. */
+export function isShownInFiles(value: string): boolean {
+  return GOOGLE_BROWSER_KEY.test(value) || isPublicValue(value);
 }

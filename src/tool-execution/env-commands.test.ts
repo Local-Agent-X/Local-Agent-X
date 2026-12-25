@@ -3,11 +3,12 @@
 // is in it; and then the key goes and nothing else does. Both halves were
 // wrong on 2026-12-25: `source .env && npm run build` was withheld whole for
 // saying "development", and one that failed blocked every outside call.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkEgressTaint, checkEgressTaintWithPayload } from "../data-lineage/index.js";
+import { envSecretSource, knownSecretValues, unregisterRedactedSecretValue } from "../security/secrets/index.js";
 import { TOOL_POLICIES } from "../tool-policy/tool-policies.data.js";
 import { fallbackSearch, grepTool } from "../tools/grep-tool.js";
 import { structuralSearchTool } from "../tools/structural-search-tool.js";
@@ -39,6 +40,10 @@ describe("output that holds no secret", () => {
     free(sid);
   });
 });
+
+// What a command hides is remembered for the process (known-secrets.ts
+// envSecretSource); each case here starts with nothing remembered.
+beforeEach(() => { for (const v of knownSecretValues()) unregisterRedactedSecretValue(v, envSecretSource(join(dir, ".env"))); });
 
 describe("output that holds a key of the file", () => {
   it.each(KEY_PRINTING_COMMANDS.map((c) => [`${c.command}${c.fails ? " (fails)" : ""}`, c] as const))("loses the key and nothing else: %s", (_name, c) => {

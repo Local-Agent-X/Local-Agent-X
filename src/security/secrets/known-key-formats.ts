@@ -11,6 +11,8 @@
 // They are kept out of CREDENTIAL_PATTERNS because a catalog match also blocks
 // egress, asks the owner and registers the value as a secret.
 
+import { jwtRole } from "./public-values.js";
+
 /** Mask a secret value: prefix only, never suffix. */
 export function maskValue(value: string): string {
   if (value.length <= 12) return "[REDACTED]";
@@ -148,11 +150,18 @@ export function maskKnownKeyFormats(text: string): string {
   return out;
 }
 
+/** A Supabase service key, which bypasses every row's access rule: a JWT like
+ *  the public anon key beside it, told apart only by the role it claims. */
+const SERVICE_KEY: KeyFormat = {
+  name: "Supabase Service Key", regex: /(?<![\w-])eyJ[\w-]{8,2000}\.eyJ[\w-]{8,8000}\.[\w-]{8,2000}/g, accept: (v) => jwtRole(v) === "service_role",
+};
+const SPAN_FORMATS: readonly KeyFormat[] = [...KEY_FORMATS, SERVICE_KEY];
+
 /** Where each key of a known format stands in `text`, for a caller that masks
- *  in its own form. JWTs are not in it: they are the catalog's, and one in a
- *  file is often public (a Supabase anon key). */
+ *  in its own form. No other JWT is in it: they are the catalog's, and one in a
+ *  file is often public. */
 export function knownKeyFormatSpans(text: string): Array<{ start: number; end: number; name: string }> {
-  return KEY_FORMATS.flatMap(({ name, regex, accept }) =>
+  return SPAN_FORMATS.flatMap(({ name, regex, accept }) =>
     [...text.matchAll(regex)]
       .filter(([value]) => !accept || accept(value))
       .map((m) => ({ start: m.index, end: m.index + m[0].length, name })));

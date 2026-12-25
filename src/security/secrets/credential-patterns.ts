@@ -10,6 +10,7 @@
 // only looks like a credential is masked in error text and logs alone
 // (error-text-mask.ts).
 
+import { looksRandom } from "./entropy-detector.js";
 import { maskKnownKeyFormats, maskValue, replacePemBlocks } from "./known-key-formats.js";
 
 /**
@@ -166,26 +167,36 @@ export function namesCredential(name: string): boolean {
   return CREDENTIAL_NAME_RE.test(words);
 }
 
-// What an environment variable is called when it holds a credential and the
-// name does not END in a credential's: a trailing qualifier (`SECRET_KEY_BASE`,
-// `API_KEY_2`, `GITHUB_TOKEN_OLD`), or a short form only variables use.
-const ENV_CREDENTIAL_SUFFIX = /_(?:KEY|TOKEN|SECRET|PASS|PASSWORD|PWD|DSN|AUTH|SALT|CREDS|MNEMONIC)$/i;
-const ENV_CREDENTIAL_WORD = /(?:^|_)(?:SECRETS?|PASSWORD|PASSWD|PASSPHRASE|TOKEN|API_?KEY|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?)(?:_|\d|$)/i;
-/** What such a variable names when it is ABOUT a credential. */
-const ENV_CREDENTIAL_FACT = /_(?:URL|URI|NAME|PATH|FILE|DIR|HOST|PORT|TTL|EXPIRY|EXPIRATION|EXPIRES(?:_IN|_AT)?|LIMIT|LENGTH|COUNT|TYPE|ALGORITHM|ENABLED|ISSUER|AUDIENCE|HEADER)$/i;
+// ── A variable's name, in a file of credentials ──
+// Read word by word (`DB_PASS`, `db.password`, `apiKey`, `GH_PAT`). What the
+// name proves differs, so the answer is a class and not a yes: under a
+// password's name any value is one (`postgres`); under a secret's, any but a
+// switch or a number; and a key, a salt or a signature may be an ordinary
+// identifier (`PRIMARY_KEY=order_id`), which only the value can tell
+// (env-credentials.ts).
+const PASSWORD_WORD = /^(?:pass|pwd|pw|pin|pins|\w*(?:password|passwd|passphrase))$/;
+const SECRET_WORD = /^(?:secrets?|credentials?|creds?|bearer|pat|mnemonic|phrase|\w*(?:secret|token|apikey))$/;
+const KEY_WORD = /^(?:key|auth|nextauth|authorization|salt|pepper|dsn|hmac|sign|signing|signature|sig|iv|nonce|seed|totp|otp|license|licence|jwt|sid|cookie|cert|encryption)$/;
+/** A key whose kind says it is secret, unlike a sort key or a cache key. */
+const SECRET_KEY = /(?:^|_)(?:api|access|private|secret|master|encryption|signing|session|license|service|account)_key(?:_|$)/;
+/** What a last word says the value is ABOUT a credential, rather than one. */
+const ABOUT = /_(?:url|uri|name|path|file|dir|host|port|ttl|expiry|expiration|expires|in|at|limit|length|count|budget|type|algorithm|alg|enabled|issuer|audience|header|prefix|rounds)$/;
 
-/**
- * Whether an environment variable's name says its value is a credential.
- * Narrower than CREDENTIAL_ENV_PREFIXES, which drops every variable of a known
- * vendor from a hook's environment (`AWS_REGION`, `GITHUB_OWNER`): there a
- * wrong yes costs nothing, here it hides an ordinary setting.
- */
-export function namesEnvCredential(name: string): boolean {
-  if (namesCredential(name) || ENV_CREDENTIAL_SUFFIX.test(name)) return true;
-  return ENV_CREDENTIAL_WORD.test(name) && !ENV_CREDENTIAL_FACT.test(name);
+export type CredentialNameClass = "password" | "secret" | "key";
+
+/** What a variable's name says its value is, or null when it says nothing. */
+export function credentialNameClass(name: string): CredentialNameClass | null {
+  const words = name.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
+  const each = words.split("_");
+  const cls = each.some((w) => PASSWORD_WORD.test(w)) ? "password"
+    : each.some((w) => SECRET_WORD.test(w)) || SECRET_KEY.test(words) || (namesCredential(name) && !/(?:^|_)(?:key|cookie|authorization)$/.test(words)) ? "secret"
+    : each.some((w) => KEY_WORD.test(w)) ? "key" : null;
+  return cls !== null && ABOUT.test(words) ? "key" : cls;
 }
 
 const PEM_BLOCK = "Private Key (PEM)";
+const DATABASE_URL = "Database Connection String";
+const DATABASE_SCHEME = "(?:mongodb|postgres(?:ql)?|mysql|mariadb|rediss?)(?:\\+[a-z]{1,8})?:\\/\\/";
 const KEY_VALUE = "Key-Value Secret";
 const PASSWORD_LABEL = /^(?:password|passwd|pwd|passphrase)/i;
 
@@ -265,10 +276,15 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   { type: "crypto", name: "JWT", regex: /\b(eyJ[A-Za-z0-9_-]{18,}\.eyJ[A-Za-z0-9_-]{18,}\.[A-Za-z0-9_-]{18,})/g },
 
   // ── Database ──
-  // One with a password in it (`redis://:pw@host` names no user). Without one
-  // it is an address: `postgres://localhost:5432/app` was masked and registered,
-  // so a server's "connected" line lost it and every later call was refused.
-  { type: "database", name: "Database Connection String", regex: /(?:mongodb|postgres(?:ql)?|mysql|rediss?)(?:\+[a-z]+)?:\/\/[^\s"'/@:]*:[^\s"'@]+@[^\s"']+/gi },
+  // One that carries a credential: a password (`redis://:pw@host` names no
+  // user, and one may hold `/` or `?`), a credential-named parameter, or a
+  // token standing as the user. Without one it is an address:
+  // `postgres://localhost:5432/app` was masked and registered, so a server's
+  // "connected" line lost it and every later call was refused. Each part is
+  // bounded: left open, `mysql://:` repeated was quadratic (600 KB, 19 s).
+  { type: "database", name: DATABASE_URL, regex: new RegExp(`${DATABASE_SCHEME}[^\\s"'@:]{0,128}:[^\\s"'@]{1,256}@[^\\s"']*`, "gi") },
+  { type: "database", name: DATABASE_URL, regex: new RegExp(`${DATABASE_SCHEME}[^\\s"'?]{0,256}\\?(?:[^\\s"']{0,256}?[&;])?(?:ssl)?(?:password|passwd|pass|pwd|secret|token)=[^\\s"'&]+[^\\s"']*`, "gi") },
+  { type: "database", name: DATABASE_URL, regex: new RegExp(`${DATABASE_SCHEME}([^\\s"'@:/?]{16,256})@`, "gi"), namesNotValue: (user) => !looksRandom(user) },
 
   // ── Generic shapes ──
   // The 20-character floor is deliberate: every real bearer token is longer,

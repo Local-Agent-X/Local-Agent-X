@@ -93,6 +93,8 @@ describe("credential-patterns — inline value redaction", () => {
     ["client_secret base64", `client_secret: ${"A".repeat(40)}=`],
     ["Certificate", `-----BEGIN CERTIFICATE-----`],
     ["Database URL (also covers password-in-URL)", `postgres://user:pass@db.example.com:5432/mydb`],
+    ["Database URL with its password in the query", `postgres://db.example.com/mydb?user=app&password=pw9`],
+    ["Database URL with a token as its user", `redis://q7RzLm2Vx9Tb4Kd8Ws3N@h:6379`],
     [
       "PEM private key",
       `-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAKCAQEAvJ34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1PtQQ\n-----END RSA PRIVATE KEY-----`,

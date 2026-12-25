@@ -1,7 +1,7 @@
 // The one reader of a dotenv file: what loads as which value, and that no
 // line of a value, or of one commented out, is left in what is shown.
 import { describe, expect, it } from "vitest";
-import { isEnvCredential, parseEnvFile } from "./env-file.js";
+import { parseEnvFile } from "./env-file.js";
 
 const BODY = ["MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", "c2VjcmV0LWtleS1ib2R5LWxpbmUtdHdv", "bGFzdC1saW5lLW9mLXRoZS1rZXk9PT0=="];
 const PEM = ["-----BEGIN PRIVATE KEY-----", ...BODY, "-----END PRIVATE KEY-----"].join("\n");
@@ -69,16 +69,5 @@ describe("what is shown of one", () => {
       parseEnvFile(text);
       expect(performance.now() - started, text.slice(0, 20)).toBeLessThan(4000);
     }
-  });
-});
-
-describe("which assignments are credentials, by their facts", () => {
-  const credentials = (text: string) => parseEnvFile(text).assignments.filter(isEnvCredential).map((a) => a.name);
-  it("a credential's name, a password in an address, a vendor's format", () => {
-    const groq = `gsk_${"aB3dE5fG7hJ9kL2mN4pQ6rS8tU1vW3xY5zA7bC9dE2fG4hJ6kL8m"}`;
-    expect(credentials(`DB_PASS=x1\nDATABASE_URL=postgres://app:pw@db/app\nREDIS=redis://:pw@db\nTHING=${groq}\nCERT="${PEM}"`)).toEqual(["DB_PASS", "DATABASE_URL", "REDIS", "THING", "CERT"]);
-  });
-  it("not a setting, a stand-in, a switch or another variable", () => {
-    expect(credentials("NODE_ENV=development\nDATABASE_URL=postgres://localhost:5432/app\nAPI_KEY=your_key_here\nUSE_TOKEN=true\nA_TOKEN=${B_TOKEN}\nB_SECRET=\n")).toEqual([]);
   });
 });

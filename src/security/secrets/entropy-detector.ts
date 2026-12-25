@@ -278,6 +278,18 @@ function isExcludedBase64(run: string): boolean {
   return false;
 }
 
+/**
+ * Is this one value random key material. For a value already known to stand
+ * alone (an assignment's in a credential file, a URL's user), so its bounds are
+ * certain and the floor is lower than a scan of running text can afford; every
+ * benign shape above is still no.
+ */
+export function looksRandom(value: string): boolean {
+  if (value.length < 16 || value.length > 4096 || !/^[A-Za-z0-9+/_.~=-]+$/.test(value)) return false;
+  if (/^[0-9a-fA-F]+$/.test(value)) return value.length >= MIN_HEX_LEN && !isExcludedHex(value) && shannonEntropy(value) >= MIN_HEX_ENTROPY;
+  return /\d/.test(value) && !isExcludedBase64(value) && shannonEntropy(value) >= Math.min(MIN_BASE64_ENTROPY, 0.8 * Math.log2(value.length));
+}
+
 // ── Public keys are not secrets ──────────────────────────────────────────────
 // A public key is key material by every entropy measure — random-looking
 // bytes, mixed case, decodes to binary — and it is made to be published: a

@@ -207,7 +207,8 @@ describe("the logger", () => {
     };
     walk(join(src, "logger.ts"));
     expect([...seen].sort()).toEqual([
-      "logger.ts", "security/secrets/credential-patterns.ts", "security/secrets/error-text-mask.ts", "security/secrets/known-key-formats.ts", "security/secrets/known-secrets.ts",
+      "logger.ts", ...["char-runs", "credential-patterns", "encoded-file-spans", "entropy-detector", "error-text-mask", "integrity-digest-spans", "known-key-formats", "known-secrets", "plain-value", "public-values"]
+        .map((name) => `security/secrets/${name}.ts`),
     ]);
   });
 });

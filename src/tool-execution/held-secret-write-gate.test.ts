@@ -6,9 +6,10 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { ToolDefinition } from "../types.js";
-import { appSecretSource, registerRedactedSecretValue, unregisterRedactedSecretValue, vaultSecretSource } from "../security/secrets/index.js";
+import { appSecretSource, envSecretSource, redact, registerRedactedSecretValue, unregisterRedactedSecretValue, vaultSecretSource } from "../security/secrets/index.js";
 import { TOOL_POLICIES } from "../tool-policy/tool-policies.data.js";
 import { hasCapability, TOOL_PATH_ARGS } from "../tool-registry.js";
 import { collectRuntimeTools } from "../tools/runtime-tool-names.js";
@@ -219,44 +220,83 @@ describe("the gate in the pipeline", () => {
 });
 
 // `read` shows a key as a mask; writing back what was read put the mask on disk
-// and the user's key was gone (review of 2026-12-25).
+// and the user's key was gone. Everything else that looks like it is somebody
+// redacting on purpose, and was refused with the wrong reason (both 2026-12-25).
 describe("a mask over the value it hides", () => {
   const RUN = "aB3dE5fG7hJ9kL2mN4pQ6rS8tU1vW3xY5zA7bC9dE2fG4hJ6kL8mN1pQ3rS5tU7v";
   const KEY = `gsk_${RUN.slice(0, 52)}`;
   let dir: string;
-  let file: string;
-  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "mask-over-")); file = join(dir, "config.js"); writeFileSync(file, `export const groq = "${KEY}";\nexport const port = 3000;\n`); });
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "mask-over-")); });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
-  const gate = (name: string, args: Record<string, unknown>) => { const ctx = makeCtx(name, args, "mask-over"); return { stopped: heldSecretWriteGate(ctx).kind !== "continue", text: ctx.result?.content ?? "" }; };
+  const file = (name: string, text: string) => { const path = join(dir, name); writeFileSync(path, text); return path; };
+  const gate = (name: string, args: Record<string, unknown>) => { const ctx = makeCtx(name, args, "mask-over"); return { stopped: heldSecretWriteGate(ctx).kind !== "continue", text: ctx.result?.content ?? "", recovery: String(ctx.result?.metadata?.recovery ?? "") }; };
+  const ENV = "DB_PASS=abc12345\nPORT=3000\n";
 
-  it("is refused in whatever form the app showed it, by every tool that writes the file, and says what to do", () => {
-    for (const mask of ["gsk_****", "gsk_...[REDACTED]"]) {
-      const content = `export const groq = "${mask}";\nexport const port = 4000;\n`;
-      for (const [name, args] of [
-        ["write", { content }], ["edit", { old_string: `export const groq = "${mask}";`, new_string: "x" }], ["edit", { old_string: "x", new_string: content }],
-        ["edit_lines", { start_line: 1, end_line: 1, new_string: content }], ["multi_edit", { edits: [{ old_string: "x", new_string: content }] }],
-      ] as const) {
-        const { stopped, text } = gate(name, { path: file, ...args });
-        expect(stopped, `${name} ${mask}`).toBe(true);
-        expect(text).toContain("hidden from you");
-        expect(text).not.toContain(KEY);
+  it.each<[string, string, string, string, Record<string, unknown>]>([
+    ["a file saved back as it was read", "a.js", `export const groq = "${KEY}";\n`, "write", { content: `export const groq = "gsk_****";\nexport const port = 4000;\n` }],
+    ["other quotes and indentation", "b.yml", `groq: "${KEY}"\n`, "write", { content: "keys:\n    groq: 'gsk_****'\n" }],
+    ["its line replaced by number", "c.js", `a\nconst k = "${KEY}";\nb\n`, "edit_lines", { start_line: 2, end_line: 2, new_string: `const k = "gsk_****";` }],
+    ["a dotenv file as read showed it", ".env", ENV, "write", { content: "DB_PASS=<set>\nPORT=4000\n" }],
+    ["the same, reordered, quoted and exported", ".env", ENV, "write", { content: `PORT=4000\nexport DB_PASS="<set>"\n` }],
+  ])("is refused: %s", (_name, name, had, tool, args) => {
+    const { stopped, text, recovery } = gate(tool, { path: file(name, had), ...args });
+    expect(stopped).toBe(true);
+    expect(text).toContain("read hid from you");
+    expect(recovery).toContain("on purpose");
+    expect(text + recovery).not.toContain(KEY);
+  });
+
+  it("an edit that quotes the mask is told why it matches nothing", () => {
+    for (const [name, args] of [
+      ["edit", { old_string: `const k = "gsk_****";`, new_string: "x" }], ["multi_edit", { edits: [{ old_string: `const k = "gsk_****";`, new_string: "x" }] }],
+    ] as const) expect(gate(name, { path: file("d.js", `const k = "${KEY}";\n`), ...args }).text, name).toContain("matches nothing");
+    expect(gate("edit", { path: file(".env", ENV), old_string: "PORT=<set>", new_string: "PORT=4000" }).text).toContain("matches nothing");
+  });
+
+  it.each<[string, string, string, string, Record<string, unknown>]>([
+    ["a password in a log", "a.log", "login password=hunter2hunter2x ok\n", "write", { content: "login password=**** ok\n" }],
+    ["the same as [REDACTED]", "a.log", "login password=hunter2hunter2x ok\n", "write", { content: "login password=[REDACTED] ok\n" }],
+    ["a line of a doc", "b.md", "db password: hunter2hunter2x\n", "edit", { old_string: "db password: hunter2hunter2x", new_string: "db password: ****" }],
+    ["by line number", "b.md", "db password: hunter2hunter2x\n", "edit_lines", { start_line: 1, end_line: 1, new_string: "db password: ****" }],
+    ["a key the edit quotes", "c.md", `leaked ${KEY}\n`, "edit", { old_string: KEY, new_string: "gsk_****" }],
+    ["a connection string", "d.ts", `const u = "postgres://a:hunter2x@h/db";\n`, "write", { content: `const u = "[redacted-secret:Database Connection String]";\n` }],
+    ["a test that expects the mask, in the file that holds the key", "e.test.ts", `const k = "${KEY}";\n`, "write", { content: `const k = "${KEY}";\nexpect(mask(k)).toBe("gsk_****");\n` }],
+    ["a stand-in in a template", ".env.example", "API_KEY=abcdef0123456789\n", "write", { content: "API_KEY=<set>\n" }],
+    ["the rest of a file that hides one", "f.js", `const k = "${KEY}";\nport = 3000\n`, "edit", { old_string: "port = 3000", new_string: "port = 4000" }],
+    ["a line inserted beside one", "g.js", `const k = "${KEY}";\n`, "edit_lines", { start_line: 1, insert: "after", new_string: "// shown as gsk_****" }],
+    ["the value taken out for a reference", "h.js", `const k = "${KEY}";\n`, "write", { content: "const k = process.env.GROQ;\n" }],
+  ])("is allowed: %s", (_name, name, had, tool, args) => {
+    expect(gate(tool, { path: file(name, had), ...args }).stopped).toBe(false);
+  });
+
+  it("a replacement over a folder has seen what it replaces", () => {
+    file("a.md", `leaked ${KEY}\n`);
+    expect(gate("bulk_replace", { path: dir, old_string: KEY, new_string: "gsk_****" }).stopped).toBe(false);
+  });
+
+  it("no file of this repository is refused when its secrets are redacted on purpose, or when it is saved as it is", () => {
+    for (const name of ["credential-patterns.ts", "known-key-formats.ts", "secret-scanner.test.ts", "error-text-mask.test.ts"]) {
+      const path = fileURLToPath(new URL(`../security/secrets/${name}`, import.meta.url));
+      const text = readFileSync(path, "utf-8");
+      expect(gate("write", { path, content: text }).stopped, name).toBe(false);
+      expect(gate("write", { path, content: redact(text) }).stopped, name).toBe(false);
+    }
+  });
+});
+
+// A vault also keeps what is no secret to a file: a region, a project's name.
+describe("a stored value that is not a secret", () => {
+  it.each(["https://abcdefgh.supabase.co", "us-east-1", "peterman", "my-shop-helper", "hunter2x"])("%s goes in files", (value) => {
+    registerRedactedSecretValue(value, VAULT);
+    try {
+      for (const [tool, args] of [["write", { path: "/a.ts", content: value }], ["edit", { path: "/a.ts", old_string: "a", new_string: value }], ["connector_create", { upstream: value }], ["self_edit", { task: value }], ["agent_new", { job: value }]] as const) {
+        expect(refused(tool, args), tool).toBe(false);
       }
-    }
+    } finally { unregisterRedactedSecretValue(value, VAULT); }
   });
 
-  it("the rest of the file can be changed, and a file that hides nothing takes any text", () => {
-    expect(gate("edit", { path: file, old_string: "port = 3000", new_string: "port = 4000" }).stopped).toBe(false);
-    expect(gate("write", { path: file, content: `export const groq = process.env.GROQ;\n// shown as **** in logs\n` }).stopped).toBe(false);
-    for (const [name, had] of [["docs.md", "# Keys\nSet KEY=<set> first\n"], ["other.md", "nothing"], ["new.md", null]] as const) {
-      const path = join(dir, name);
-      if (had !== null) writeFileSync(path, had);
-      expect(gate("write", { path, content: "# Keys\nSet KEY=<set> first, shown as gsk_**** or **** or [REDACTED]\n" }).stopped, name).toBe(false);
-    }
-  });
-
-  it("a nameless mask is one where the value's own label stands before it", () => {
-    writeFileSync(file, "db:\n  password: hunter2hunter2x\n  note: a\n");
-    expect(gate("write", { path: file, content: "db:\n  password: ****\n  note: b\n" }).stopped).toBe(true);
-    expect(gate("write", { path: file, content: "db:\n  password: ${DB_PASSWORD}\n  note: ****\n" }).stopped).toBe(false);
+  it("nor is one read from a project's dotenv file: the project holds it already", () => {
+    registerRedactedSecretValue(STORED, envSecretSource("/app/.env"));
+    try { expect(refused("write", { path: "/app/compose.yml", content: STORED })).toBe(false); } finally { unregisterRedactedSecretValue(STORED, envSecretSource("/app/.env")); }
   });
 });

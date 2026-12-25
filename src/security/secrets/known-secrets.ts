@@ -17,6 +17,8 @@
  * SECURITY: never log, echo, or otherwise emit the registered values.
  */
 
+import { isStrongSecret } from "./plain-value.js";
+
 // ── App-owned at-rest secret/key/seed files ──────────────────────────────
 //
 // The basenames of the key/seed/vault files THIS app persists under
@@ -100,7 +102,8 @@ export function isContainerSecretsMountPath(segments: readonly string[]): boolea
 // registers under its own source (`vault:<name>`) and withdraws it when the
 // entry is deleted or its value replaced — the user retracting "this is a
 // secret". A credential the app itself holds (its operator token, a worker's
-// provider key) registers under a source of its own too. Only a value masked
+// provider key) registers under a source of its own too, and a value read from
+// a project's dotenv file under that file's (envSecretSource). Only one masked
 // out of tool output registers as `seen`: a value nobody vouches for, which may
 // be a guess, so `write` accepts it in a file and the user may use one they
 // typed. A holder that leaves the source out gives its secret that weaker
@@ -322,20 +325,35 @@ export function unregisterRedactedSecretValue(value: string, source = SEEN): voi
   removeFromHeads(value);
 }
 
-/** True when the only claim on `value` is the output masker's (`seen`): no
- *  vault entry, operator token or other source vouches for it. */
-export function registeredOnlyAsSeen(value: string): boolean {
-  const sources = REGISTERED.get(value);
-  return !!sources && sources.size === 1 && sources.has(SEEN);
+/** Is `value` one the vault or the app holds? Not one an output only showed
+ *  (`seen`), nor one read from a project's dotenv file ({@link envSecretSource}). */
+export function isHeldSecret(value: string): boolean {
+  return [...(REGISTERED.get(value) ?? [])].some((source) => source !== SEEN && !source.startsWith(ENV_SOURCE));
 }
 
-/** The held values (vouched for by the vault or the app, never only `seen`) that
- *  stand in `text`, byte for byte or JSON-escaped. */
+const ENV_SOURCE = "env:";
+
+/**
+ * The source of a value the dotenv masker hid from a command's output, read
+ * from the file at `path`. What it does, effect by effect: masked in every
+ * later result, a file read included; refused in a request and on a command
+ * line, unless the user typed it themselves; masked in memory and transcripts.
+ * What it does not: refuse a write. The project's own file holds it already,
+ * so it is not a vault's secret getting out. Only a strong value has it
+ * (plain-value.ts isStrongSecret), so `postgres` is never one.
+ */
+export function envSecretSource(path: string): string {
+  return `${ENV_SOURCE}${path}`;
+}
+
+/** The held values that stand in `text`, byte for byte or JSON-escaped, and are
+ *  a secret to a reader: a vault also keeps a region, a project's name and its
+ *  public address, and those go in files. */
 export function heldSecretValuesIn(text: string): string[] {
   if (REGISTERED.size === 0) return [];
   return possiblyIn(text).filter((value) => {
     const pattern = SECRET_MATCHERS.get(value)?.pattern;
-    return !!pattern && !registeredOnlyAsSeen(value) && text.search(pattern) !== -1;
+    return !!pattern && isHeldSecret(value) && isStrongSecret(value) && text.search(pattern) !== -1;
   });
 }
 

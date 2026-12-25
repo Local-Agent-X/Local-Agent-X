@@ -24,6 +24,7 @@ import { auditPhase } from "./audit-tool-call.js";
 import { attachStepPlan } from "./step-advance-carry.js";
 import { hasCapability, pathSpecsForCall } from "../tool-registry.js";
 import { createLogger } from "../logger.js";
+import { runForSession } from "../session/private-session.js";
 import { bargeIn, notDoneResults } from "../drive-mode/barge-in.js";
 import {
   heapRefusalResult, isHeapGuardExempt, maxParallelToolBatch, newHeapGuardTurn, sampleHeapPressure, shouldRefuseToolCall,
@@ -211,7 +212,10 @@ export async function executeToolCalls(
   const runBatch = (calls: typeof toolCalls): Promise<ChatCompletionMessageParam[][]> => {
     const heap: HeapGuard = { pressure: sampleHeapPressure(), turn };
     return Promise.all(
-      calls.map((c) => executeSingleTool(c, toolMap, security, toolPolicy, threatEngine, rbac, callerRole, sessionId, onEvent, signal, priorMessages, runId, operationId, callContext, heap)),
+      // Run as its chat's work, whichever door the call came through (the loop,
+      // the MCP bridge, a call the owner approved later): a tool may ask a model
+      // something of its own (session/private-session.ts).
+      calls.map((c) => runForSession(sessionId, () => executeSingleTool(c, toolMap, security, toolPolicy, threatEngine, rbac, callerRole, sessionId, onEvent, signal, priorMessages, runId, operationId, callContext, heap))),
     );
   };
 

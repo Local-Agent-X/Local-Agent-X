@@ -140,6 +140,7 @@ describe("private chat: what an Ollama send does", () => {
     // callOllama turns every failure into null for its callers; the reason is in its warning.
     it.each(LEAVES_THE_MACHINE)("never reaches $what", async ({ base, model }) => {
       expect(await sideWork(PRIVATE_CHAT, base, model)).toBeNull();
+      expect(requests, "refused before the server is asked anything, its loaded models included").toEqual([]);
       expect(requests.map((r) => r.url)).not.toContain(`${base}/api/generate`);
       expect(promptSentTo()).toEqual([]);
       expect(warnings.join("\n")).toContain(new PrivateSessionRefusal("Side work", { provider: "ollama", baseUrl: base, model }).message);

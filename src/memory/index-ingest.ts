@@ -4,7 +4,7 @@ import type { Chunk, EmbeddingProvider, MemoryConfig } from "./types.js";
 import { embedChunksWithRetry } from "./index-embedding.js";
 import { encodeEmbedding } from "./embedding-codec.js";
 import { withChunkProvenance } from "./search-helpers.js";
-import { mayEmbed } from "./embedding-reach.js";
+import { embeddableChunks } from "./embedding-reach.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("memory.index-ingest");
@@ -22,13 +22,13 @@ export async function indexChunks(
 ): Promise<void> {
   removeFile(virtualPath);
   if (chunks.length === 0) return;
-  if (embeddingProvider && !mayEmbed(embeddingProvider, source)) embeddingProvider = null;
   for (const chunk of chunks) {
     chunk.metadata = withChunkProvenance(source, chunk.metadata ?? {});
   }
-  if (embeddingProvider) {
+  const toEmbed = embeddingProvider ? embeddableChunks(embeddingProvider, source, chunks) : [];
+  if (toEmbed.length > 0) {
     try {
-      await embedChunksWithRetry(db, embeddingProvider, config, chunks);
+      await embedChunksWithRetry(db, embeddingProvider, config, toEmbed);
     } catch (e) {
       // Never swallow: an unexpected throw here (not the normal retry-exhaustion
       // path, which resolves with no vectors) still leaves chunks unembedded.
@@ -41,10 +41,10 @@ export async function indexChunks(
     // background backfill once the provider returns — but if we log nothing, a
     // wholesale-failed import (e.g. Ollama down) is silently vector-invisible and
     // the caller marks it ingested. Surface the gap so it is observable.
-    const unembedded = chunks.reduce((n, c) => n + (c.embedding ? 0 : 1), 0);
+    const unembedded = toEmbed.reduce((n, c) => n + (c.embedding ? 0 : 1), 0);
     if (unembedded > 0) {
       logger.warn(
-        `[memory] ${unembedded}/${chunks.length} chunk(s) for ${virtualPath} indexed WITHOUT embeddings ` +
+        `[memory] ${unembedded}/${toEmbed.length} chunk(s) for ${virtualPath} indexed WITHOUT embeddings ` +
         `(vector-invisible until background re-embed) — embedding provider likely unavailable`
       );
     }
@@ -91,7 +91,6 @@ export async function indexChunksIdempotent(
   virtualPath: string,
   source: string
 ): Promise<{ added: number; removed: number; unchanged: number }> {
-  if (embeddingProvider && !mayEmbed(embeddingProvider, source)) embeddingProvider = null;
   for (const chunk of chunks) {
     chunk.metadata = withChunkProvenance(source, chunk.metadata ?? {});
   }
@@ -101,8 +100,9 @@ export async function indexChunksIdempotent(
     return { added: 0, removed: 0, unchanged: plan.existingCount };
   }
 
-  if (plan.toInsert.length > 0 && embeddingProvider) {
-    try { await embedChunksWithRetry(db, embeddingProvider, config, plan.toInsert); }
+  const toEmbed = embeddingProvider ? embeddableChunks(embeddingProvider, source, plan.toInsert) : [];
+  if (toEmbed.length > 0) {
+    try { await embedChunksWithRetry(db, embeddingProvider, config, toEmbed); }
     catch { /* keyword search still works without embeddings */ }
   }
 

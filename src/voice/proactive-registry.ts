@@ -11,6 +11,7 @@
  * (setVoiceProactiveSpeaker) so ops never imports the voice layer directly.
  */
 import { createLogger } from "../logger.js";
+import { runForSession } from "../session/private-session.js";
 const logger = createLogger("voice.proactive-registry");
 
 /** What a line may ask of the session: to be said in another voice (a room agent's). */
@@ -40,7 +41,8 @@ export function speakToActiveVoice(sessionId: string, text: string, opts?: Proac
   const speak = sessionId ? speakers.get(sessionId) : undefined;
   if (!speak) return false;
   try {
-    speak(text, opts);
+    // The caller is whatever finished in the background; the line is the call's chat's.
+    runForSession(sessionId, () => speak(text, opts));
     return true;
   } catch (e) {
     logger.warn(`[proactive] speak threw for ${sessionId}: ${(e as Error).message}`);

@@ -10,6 +10,7 @@ import { chunkText } from "./chunking.js";
 import { redactForMemoryIndex, safeReadTextFile } from "./utils.js";
 import { encodeEmbedding } from "./embedding-codec.js";
 import { embedChunksWithRetry, pruneEmbeddingCache } from "./index-embedding.js";
+import { embeddableChunks } from "./embedding-reach.js";
 import { listMemoryFiles, listSessionFiles, extractDateFromPath } from "./index-files.js";
 import { PROJECT_DOC_PATH_ROOT } from "./project-docs/paths.js";
 import { INBOX_PATH_ROOT } from "./inbox-recall.js";
@@ -195,7 +196,7 @@ async function indexFile(
   if (chunks.length === 0) return;
 
   if (embeddingProvider) {
-    await embedChunksWithRetry(db, embeddingProvider, config, chunks);
+    await embedChunksWithRetry(db, embeddingProvider, config, embeddableChunks(embeddingProvider, file.source, chunks));
   }
 
   const insertChunk = db.prepare(`

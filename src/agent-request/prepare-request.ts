@@ -31,6 +31,7 @@ import { noteBrowserSurface } from "../browser/off-screen-sessions.js";
 import { handBackBrowser } from "../browser/live-view/user-hold.js";
 import { toolsTagged } from "../tool-registry.js";
 import type { ToolDefinition } from "../types.js";
+import { runForSession } from "../session/private-session.js";
 
 const logger = createLogger("agent-request.prepare-request");
 
@@ -198,7 +199,13 @@ function stepTimer(sessionId: string): (label: string) => () => void {
   };
 }
 
-export async function prepareAgentRequest(input: AgentRequestInput): Promise<PreparedAgentRequest> {
+/** Runs as its chat's work: recall, the routing classifiers and the history
+ *  summary make model calls of their own (session/private-session.ts). */
+export function prepareAgentRequest(input: AgentRequestInput): Promise<PreparedAgentRequest> {
+  return runForSession(input.sessionId, () => buildAgentRequest(input));
+}
+
+async function buildAgentRequest(input: AgentRequestInput): Promise<PreparedAgentRequest> {
   const stepStart = stepTimer(input.sessionId);
 
   // 1. Resolve provider + keys

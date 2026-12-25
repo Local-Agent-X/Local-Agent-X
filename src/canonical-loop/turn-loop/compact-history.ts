@@ -339,7 +339,7 @@ async function summarizeHead(req: SummarizeRequest): Promise<{ messages: Canonic
 
   const since = toChatParams(rows.slice(covered, splitIdx));
   const segment: ChatCompletionMessageParam[] = pin ? [{ role: "user", content: PRIOR_SUMMARY_LEAD + pin.summary }, ...since] : since;
-  const summary = gate.skip ? null : await summarizeOldMessages(segment, { windowTokens: status.maxTokens });
+  const summary = gate.skip ? null : await summarizeOldMessages(segment, { sessionId: null /* the op's launch runs it as its chat's work (scheduler.ts) */, windowTokens: status.maxTokens });
   // The view MUST shrink when the request cannot fit as-is: the provider (or
   // the adapter's own preflight) already refused it, or the estimate is past
   // the critical band.

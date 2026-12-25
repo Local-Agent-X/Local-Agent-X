@@ -42,7 +42,7 @@ export async function handleEvalCompactRoute(
   const oldMessages = nonSystem.slice(0, -keepLast);
   const recentMessages = nonSystem.slice(-keepLast);
 
-  const summary = oldMessages.length > 0 ? await summarizeOldMessages(oldMessages) : null;
+  const summary = oldMessages.length > 0 ? await summarizeOldMessages(oldMessages, { sessionId: null }) : null;
 
   const compacted: ChatCompletionMessageParam[] = summary
     ? [

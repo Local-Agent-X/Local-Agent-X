@@ -34,6 +34,7 @@ import { withAttachedFiles, withoutAttachedFiles, type VoiceTurnInput, type Voic
 import { VOICE_BUSY_REPLY, canaryWatch, carriedToolRows, carriedHarnessRows, claimVoiceTurn, isCardMetadata, commitVoiceTurn, spokenUserRow, voiceTurnRows, type VoiceTurnSlot } from "./voice-turn-guard.js";
 import { createVoiceTurnClock, type VoiceTurnClock } from "./voice-turn-timing.js";
 import { pinnedRequestOverrides } from "../session/model-pin.js";
+import { runForSession } from "../session/private-session.js";
 const logger = createLogger("server.lifecycle");
 
 /**
@@ -395,7 +396,8 @@ export async function setupVoiceWs(deps: {
         return { assistantText: VOICE_BUSY_REPLY, updatedHistory: getOrCreateSession(sessionId).messages };
       }
       try {
-        return await runVoiceTurn(input, sessionId, slot, clock);
+        // The chat may have been made private since the call opened.
+        return await runForSession(sessionId, () => runVoiceTurn(input, sessionId, slot, clock));
       } finally {
         slot.release();
       }

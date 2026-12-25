@@ -60,7 +60,7 @@ describe("summarizeOldMessages — an auth-error backend must never become a sum
     // falls back to the deterministic [User]/[Agent] digest instead of
     // persisting "Not logged in · Please run /login" as the conversation.
     transportCalls = [[{ type: "error", error: "Not logged in · Please run /login" }]];
-    const summary = await summarizeOldMessages(OLD_MESSAGES);
+    const summary = await summarizeOldMessages(OLD_MESSAGES, { sessionId: null });
     expect(summary).toBeNull();
     // A transport failure is terminal — the rewrite guard must NOT burn a
     // second 30s attempt on a backend that already declined.
@@ -78,7 +78,7 @@ describe("summarizeOldMessages — an auth-error backend must never become a sum
         { type: "error", error: "network error mid-stream" },
       ],
     ];
-    const summary = await summarizeOldMessages(OLD_MESSAGES);
+    const summary = await summarizeOldMessages(OLD_MESSAGES, { sessionId: null });
     expect(summary).toBeNull();
   });
 
@@ -89,7 +89,7 @@ describe("summarizeOldMessages — an auth-error backend must never become a sum
         { type: "done" },
       ],
     ];
-    const summary = await summarizeOldMessages(OLD_MESSAGES);
+    const summary = await summarizeOldMessages(OLD_MESSAGES, { sessionId: null });
     expect(summary).toBe("User asked X; agent did Y; constraint Z remains open.");
     expect(capturedPrompts).toHaveLength(1);
   });
@@ -110,7 +110,7 @@ describe("summarizeOldMessages — degenerate-output guard (looping model output
       [{ type: "text", delta: LOOPING_SUMMARY }, { type: "done" }],
       [{ type: "text", delta: "DECISIONS: use vitest. CONSTRAINTS: none." }, { type: "done" }],
     ];
-    const summary = await summarizeOldMessages(OLD_MESSAGES);
+    const summary = await summarizeOldMessages(OLD_MESSAGES, { sessionId: null });
     expect(summary).toBe("DECISIONS: use vitest. CONSTRAINTS: none.");
     expect(capturedPrompts).toHaveLength(2);
     // The second attempt's prompt carries the rejection reason so the model
@@ -125,7 +125,7 @@ describe("summarizeOldMessages — degenerate-output guard (looping model output
       [{ type: "text", delta: LOOPING_SUMMARY }, { type: "done" }],
       [{ type: "text", delta: LOOPING_SUMMARY }, { type: "done" }],
     ];
-    const summary = await summarizeOldMessages(OLD_MESSAGES);
+    const summary = await summarizeOldMessages(OLD_MESSAGES, { sessionId: null });
     expect(summary).toBeNull();
     // Hard bound: exactly maxAttempts (2) calls, never a third.
     expect(capturedPrompts).toHaveLength(2);
@@ -214,7 +214,7 @@ describe("summarizeOldMessages — bounded transcript (local 16k dispatch window
       [{ type: "text", delta: continuation }, { type: "done" }],
       [{ type: "text", delta: continuation }, { type: "done" }],
     ];
-    expect(await summarizeOldMessages(OLD_MESSAGES)).toBeNull();
+    expect(await summarizeOldMessages(OLD_MESSAGES, { sessionId: null })).toBeNull();
     expect(capturedPrompts).toHaveLength(2);
     expect(capturedPrompts[1]).toMatch(/continued the conversation/);
   });
@@ -243,14 +243,14 @@ describe("summarizeOldMessages — 'nothing notable' over real work is rejected"
 
   it("retries with feedback, and takes the corrected summary", async () => {
     transportCalls = [text("NOTHING_NOTABLE"), text("CURRENT_TASK_STATE: mid-way through fixing added().")];
-    const out = await summarizeOldMessages(WORK);
+    const out = await summarizeOldMessages(WORK, { sessionId: null });
     expect(out).toMatch(/CURRENT_TASK_STATE/);
     expect(capturedPrompts[1]).toMatch(/real work|summarize what was decided/i);
   });
 
   it("returns null when it insists, so the caller keeps history instead of a summary that says nothing", async () => {
     transportCalls = [text("NOTHING_NOTABLE"), text("NOTHING_NOTABLE")];
-    expect(await summarizeOldMessages(WORK)).toBeNull();
+    expect(await summarizeOldMessages(WORK, { sessionId: null })).toBeNull();
   });
 
   it("still accepts it for a genuinely thin segment", async () => {
@@ -259,6 +259,6 @@ describe("summarizeOldMessages — 'nothing notable' over real work is rejected"
       { role: "user", content: "hi" },
       { role: "assistant", content: "hello" },
     ];
-    expect(await summarizeOldMessages(thin)).toBe("NOTHING_NOTABLE");
+    expect(await summarizeOldMessages(thin, { sessionId: null })).toBe("NOTHING_NOTABLE");
   });
 });

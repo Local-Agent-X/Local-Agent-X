@@ -38,6 +38,7 @@ export async function turnHistory(
     { compactionCheckpoint: input.compactionCheckpoint },
     effectiveContextWindow(resolved.model),
     {
+      sessionId: input.sessionId,
       windowIsGuess: provenance === "floor" || provenance === "declared",
       overheadTokens: getSessionBaselineTokens(input.sessionId, resolved.model) ?? 0,
     },

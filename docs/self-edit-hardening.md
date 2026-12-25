@@ -99,7 +99,7 @@ Key files:
 - `src/self-edit/bypass-runner.ts` — autopilot bypass path (no gates)
 - `src/self-edit/child-env.ts` — confidentiality scrub of the `claude -p` child env (Pass 4, M1)
 - `src/self-edit/exfil-scan.ts` — staged-secret tripwire on the produced diff (Pass 4, M4)
-- `src/mcp-client/env-credential-patterns.ts` — shared child-env policy data (allowlist + credential-deny tables); canonical for env scrubbing across MCP + self_edit
+- `src/desktop-contract/child-env-policy.ts` — shared child-env policy data (allowlist + credential-deny tables); canonical for env scrubbing across MCP + self_edit
 - `src/autopilot/validate.ts` + `loop.ts` — autopilot's own per-round validation
 - `src/autopilot/boot-proof.ts` — end-of-shift bind+smoke boot proof for the run summary (#3)
 - `src/startup-integrity.ts` — boot integrity check + warn-only probe mode
@@ -191,7 +191,7 @@ The first non-brick gap addressed. Passes 1–3 defend INTEGRITY/AVAILABILITY
 (injection via the task text OR via repo/workspace content it reads) reading
 secrets/tokens and bashing them out to the network. Canonical owner: the child
 env scrubber already used for MCP children (`buildMcpChildEnv` +
-`env-credential-patterns.ts`); Pass 4 extends it to the self_edit child rather
+`child-env-policy.ts`); Pass 4 extends it to the self_edit child rather
 than forking a new scrubber.
 
 - **M1 — Child env scrub (the root-cause fix).** Both surgeon spawn sites
@@ -202,7 +202,7 @@ than forking a new scrubber.
   allowlist passes through (binary resolution / shell / locale / temp / home),
   plus the child's OWN Anthropic auth (`ANTHROPIC_API_KEY` /
   `ANTHROPIC_AUTH_TOKEN` / `CLAUDE_CODE_OAUTH_TOKEN`) so API-key installs still
-  authenticate. The `ENV_ALLOWLIST` was moved to `env-credential-patterns.ts`
+  authenticate. The `ENV_ALLOWLIST` was moved to `child-env-policy.ts`
   so the MCP and self_edit scrubbers share one source of truth.
   - **Gate-execution scrub (M1 follow-up).** Scrubbing only the `claude -p`
     child left a side door: an injected child needn't read creds itself — it can

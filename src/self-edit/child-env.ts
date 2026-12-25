@@ -30,9 +30,9 @@
 
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isCredentialKey } from "../mcp-client/child-env.js";
-import { ENV_ALLOWLIST } from "../mcp-client/env-credential-patterns.js";
+import { ENV_ALLOWLIST, isCredentialKey } from "../desktop-contract/child-env-policy.js";
 import { getNpmGlobalBin } from "../anthropic-client/cli-path.js";
+import { PROVIDERS } from "../providers/registry.js";
 
 /**
  * The ONLY credential keys each surgeon CLI may inherit — its own provider
@@ -48,6 +48,24 @@ const AUTH_PASSTHROUGH_BY_PROVIDER: Record<string, ReadonlySet<string>> = {
   xai: new Set(["XAI_API_KEY", "GROK_API_KEY", "GROK_DEPLOYMENT_KEY"]),
 };
 
+/** The provider settings served by another entry's sign-in (surgeon.ts maps
+ *  them to the same CLI). */
+const SAME_AUTH_AS: Record<string, string> = { "anthropic-api": "anthropic", openai: "codex" };
+
+/**
+ * The credentials a child running on `provider` may inherit: its own provider's
+ * and no other's. The trial server runs on whatever provider is set, CLI or
+ * not, so one without a CLI gets the key the provider registry names, and one
+ * nobody knows gets none.
+ */
+function ownAuthOf(provider: string): ReadonlySet<string> {
+  const id = provider.toLowerCase();
+  const cli = AUTH_PASSTHROUGH_BY_PROVIDER[SAME_AUTH_AS[id] ?? id];
+  if (cli) return cli;
+  const envKey = Object.entries(PROVIDERS).find(([known]) => known === id)?.[1].envKey;
+  return new Set(envKey ? [envKey] : []);
+}
+
 /** Back-compat: the default (anthropic) passthrough set. */
 export const CHILD_AUTH_PASSTHROUGH = AUTH_PASSTHROUGH_BY_PROVIDER.anthropic;
 
@@ -55,12 +73,12 @@ export const CHILD_AUTH_PASSTHROUGH = AUTH_PASSTHROUGH_BY_PROVIDER.anthropic;
  * Build the scrubbed env for a self_edit surgeon subprocess.
  *
  * @param base source env to scrub (defaults to process.env; injectable for tests)
- * @param provider which surgeon CLI — selects the auth passthrough set and any
+ * @param provider the CLI's or the trial server's provider — selects the auth passthrough set and any
  *        provider-specific PATH fixup (defaults to "anthropic")
  */
 export function buildSelfEditChildEnv(base: NodeJS.ProcessEnv = process.env, provider: string = "anthropic"): NodeJS.ProcessEnv {
   const out: Record<string, string> = {};
-  const passthrough = AUTH_PASSTHROUGH_BY_PROVIDER[provider] ?? AUTH_PASSTHROUGH_BY_PROVIDER.anthropic;
+  const passthrough = ownAuthOf(provider);
 
   // 1. Allowlist passthrough — non-credential vars the child needs to run.
   for (const key of ENV_ALLOWLIST) {

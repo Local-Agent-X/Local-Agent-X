@@ -1,4 +1,5 @@
 import { execSync } from "node:child_process";
+import { buildToolchainEnv } from "../desktop-contract/child-env-policy.js";
 
 // On Windows, `npm install -g` puts CLIs (claude.cmd, codex.cmd) at the npm
 // global prefix, but the running Node process's PATH doesn't include that
@@ -16,7 +17,7 @@ let _npmGlobalBin: string | null = null;
 export function getNpmGlobalBin(): string {
   if (_npmGlobalBin === null) {
     try {
-      const prefix = execSync("npm config get prefix", { timeout: 5000, stdio: "pipe" }).toString().trim();
+      const prefix = execSync("npm config get prefix", { timeout: 5000, stdio: "pipe", env: buildToolchainEnv() }).toString().trim();
       _npmGlobalBin = process.platform === "win32" ? prefix : `${prefix}/bin`;
     } catch { _npmGlobalBin = ""; }
   }

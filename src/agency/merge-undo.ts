@@ -19,7 +19,7 @@ import { randomBytes } from "node:crypto";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { composeGitArgs, execGitSync, HARNESS_COMMIT_IDENTITY, isNoGitIdentity } from "../git-safety.js";
+import { composeGitArgs, execGitSync, gitChildEnv, HARNESS_COMMIT_IDENTITY, isNoGitIdentity } from "../git-safety.js";
 import { git } from "./worktree-core.js";
 import { lastMergeCommit, mergeState, readMergeRecord, saveMergeRecord, type WorkerMergeRecord } from "./merge-ledger.js";
 
@@ -96,7 +96,7 @@ export function previewMergeStep(agentId: string): MergeStepPreview | null {
 /** A commit on `tip` whose `files` are as they are in `state`, the rest untouched. */
 function commitFilesAt(record: WorkerMergeRecord, tip: string, state: string, message: string): string {
   const index = join(tmpdir(), `lax-merge-undo-${randomBytes(6).toString("hex")}.index`);
-  const env = { ...process.env, GIT_INDEX_FILE: index };
+  const env = { ...gitChildEnv(), GIT_INDEX_FILE: index };
   try {
     gitWith(["read-tree", tip], record.repoRoot, env);
     const present = new Map<string, string>();

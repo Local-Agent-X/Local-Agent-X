@@ -2,6 +2,7 @@ import { ChildProcess, execSync, spawn } from "child_process";
 import { cpSync, existsSync, readFileSync, readdirSync, rmSync, statSync } from "fs";
 import { join, relative } from "path";
 import { Script } from "vm";
+import { buildToolchainEnv } from "./contract/child-env-policy.js";
 import { buildAugmentedPath } from "./server-process";
 
 // In-flight reconcile children. Quitting during a build must stop the whole
@@ -28,7 +29,9 @@ export function runStep(cmd: string, args: string[], cwd: string, timeoutMs?: nu
       shell: process.platform === "win32",
       detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, PATH: buildAugmentedPath() },
+      // The app holds its user's credentials and an install or a build runs
+      // the scripts of every package, so neither gets them.
+      env: { ...buildToolchainEnv(), PATH: buildAugmentedPath() },
     });
     liveSteps.add(proc);
     let stderrTail = "";

@@ -13,6 +13,7 @@
 // in scripts/install-common.mjs ("Verifying native module ABI…"), bound to the
 // runtime node instead of the installer's node so the two can't disagree.
 import { spawn } from "child_process";
+import { buildToolchainEnv } from "./contract/child-env-policy.js";
 import { buildAugmentedPath } from "./server-process";
 import { getProjectRoot } from "./config";
 
@@ -38,7 +39,7 @@ export async function rebuildNativeModules(): Promise<{ ok: boolean; detail: str
       ["rebuild", ...REBUILD_TARGETS, "--no-audit", "--no-fund", "--loglevel=error"],
       {
         cwd: projectRoot,
-        env: { ...process.env, PATH: buildAugmentedPath() },
+        env: { ...buildToolchainEnv(), PATH: buildAugmentedPath() },
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
       },

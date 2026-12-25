@@ -17,7 +17,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getLaxDir } from "../lax-data-dir.js";
 import { createLogger } from "../logger.js";
-import { isCredentialKey } from "../mcp-client/child-env.js";
+import { isCredentialKey } from "../desktop-contract/child-env-policy.js";
 
 const logger = createLogger("mcp-config");
 

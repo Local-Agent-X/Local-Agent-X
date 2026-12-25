@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
 
 import { createLogger } from "../logger.js";
-import { composeGitArgs, execGitSync, gitExecutable, HARNESS_COMMIT_IDENTITY, isNoGitIdentity } from "../git-safety.js";
+import { composeGitArgs, execGitSync, gitChildEnv, gitExecutable, HARNESS_COMMIT_IDENTITY, isNoGitIdentity } from "../git-safety.js";
 import { killProcessTree } from "../process-tree-kill.js";
 
 export const logger = createLogger("agency.worktree");
@@ -190,7 +190,6 @@ export function git(args: string[] | string, cwd: string): string {
       encoding: "utf-8",
       timeout: GIT_TIMEOUT_MS,
       windowsHide: true,
-      env: process.env,
     }).trim();
   } catch (e) {
     const err = e as { stderr?: string; message: string };
@@ -249,7 +248,7 @@ export function gitAsync(args: string[] | string, cwd: string): Promise<string> 
     const child = spawn(gitExecutable(), composeGitArgs(argv), {
       cwd,
       windowsHide: true,
-      env: process.env,
+      env: gitChildEnv(),
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";

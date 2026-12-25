@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { getWorktreePath, getMergeDeltaFiles, isolateNodeModules, changedFilesTouchDeps, stoppedWithoutFinishing } from "../agency/worktree.js";
 import { killProcessTree } from "../process-tree-kill.js";
 import { runSmokeAssertions } from "./smoke-suite.js";
+import { buildToolchainEnv } from "../desktop-contract/child-env-policy.js";
 import { buildSelfEditChildEnv } from "./child-env.js";
 import { readActiveProvider } from "./surgeon.js";
 import { getLaxDir } from "../lax-data-dir.js";
@@ -84,11 +85,11 @@ async function runGateCommand(name: string, args: string[], signal: AbortSignal 
 }
 
 /** An npm command in `cwd` that never holds the event loop, for the update
- *  paths' installs (`ci` in a candidate, `install` on the live tree). The
- *  caller's own environment: an update comes from the project's own origin, not
- *  from a self_edit child. */
+ *  paths' installs (`ci` in a candidate, `install` on the live tree). An
+ *  install runs the scripts of every package it brings in, whoever published
+ *  the update, so it gets the build tools' environment and no credential. */
 export function runNpmAt(cwd: string, args: string[]): Promise<GateRun> {
-  return runGateCommandAt(cwd, args, undefined, process.env);
+  return runGateCommandAt(cwd, args, undefined, buildToolchainEnv());
 }
 
 /** The ONE npm-gate runner. Registered worktrees resolve their path first
@@ -137,7 +138,7 @@ export async function gateDeps(name: string, signal?: AbortSignal): Promise<Gate
   // An install needs the registry, not the server's credentials; npm still
   // reads its registry/proxy/auth config from ~/.npmrc via the home dir vars
   // the scrub keeps.
-  const r = await runGateCommand(name, ["ci"], signal, buildSelfEditChildEnv());
+  const r = await runGateCommand(name, ["ci"], signal, buildToolchainEnv());
   return {
     ok: r.ok,
     skipped: false,
@@ -171,7 +172,7 @@ export async function gateBuild(name: string, signal?: AbortSignal, script: Buil
   // Scrubbed env: `npm run build` runs the worktree's build scripts (authored
   // by the untrusted self_edit child). It needs no credentials — strip them so
   // a malicious build script can't read+exfil the server's secrets.
-  return buildVerdict(await runGateCommand(name, ["run", script], signal, buildSelfEditChildEnv()));
+  return buildVerdict(await runGateCommand(name, ["run", script], signal, buildToolchainEnv()));
 }
 
 /**
@@ -181,7 +182,7 @@ export async function gateBuild(name: string, signal?: AbortSignal, script: Buil
  * gate, not two implementations that can drift.
  */
 export async function gateBuildAtAsync(dir: string, signal?: AbortSignal, script: BuildScript = "build"): Promise<GateResult> {
-  return buildVerdict(await runGateCommandAt(dir, ["run", script], signal, buildSelfEditChildEnv()));
+  return buildVerdict(await runGateCommandAt(dir, ["run", script], signal, buildToolchainEnv()));
 }
 
 // The provider loop reads this one canonical credential path when the probe

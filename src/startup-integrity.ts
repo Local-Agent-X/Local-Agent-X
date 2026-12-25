@@ -23,7 +23,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { execGitSync } from "./git-safety.js";
+import { composeGitArgs, execGitSync } from "./git-safety.js";
 import { createLogger } from "./logger.js";
 const logger = createLogger("startup-integrity");
 
@@ -82,7 +82,7 @@ function tryAutoRestore(missingPaths: string[]): { restored: boolean; error?: st
   const arikernelPaths = missingPaths.filter(p => p.startsWith("packages/arikernel/"));
   if (arikernelPaths.length === 0) return { restored: false, error: "no arikernel paths to restore" };
   try {
-    execGitSync(["checkout", "HEAD", "--", "packages/arikernel/"], {
+    execGitSync(composeGitArgs(["checkout", "HEAD", "--", "packages/arikernel/"]), {
       cwd: process.cwd(),
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "pipe"],

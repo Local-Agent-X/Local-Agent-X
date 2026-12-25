@@ -151,8 +151,8 @@ describe("baseline ignore rules + failure text", () => {
 describe("git runs in the shell cage, hardened against the agent's own repo", () => {
   const CREDENTIAL = "GIT_HELPERS_TEST_API_KEY";
   const HARDENED = [
-    "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never",
-    "-c", `core.hooksPath=${devNull}`, "-c", "commit.gpgSign=false", "--no-pager",
+    "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.fsmonitor=false", "-c", `core.hooksPath=${devNull}`,
+    "-c", "protocol.ext.allow=never", "-c", "commit.gpgSign=false", "--no-pager",
   ];
   const IDENTITY_ENV = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL", "GIT_CONFIG_NOSYSTEM"];
   const savedEnv: Record<string, string | undefined> = {};

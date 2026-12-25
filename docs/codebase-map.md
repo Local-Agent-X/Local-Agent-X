@@ -26,8 +26,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
 | `src/canonical-loop/` | 116 | 352 | XL |  |
 | `src/workspace/` | 112 | 4 | M |  |
+| `src/providers/` | 103 | 32 | L |  |
 | `src/util/` | 103 | 5 | S |  |
-| `src/providers/` | 102 | 32 | L |  |
 | `src/memory/` | 85 | 170 | XL | 1 |
 | `src/data-lineage/` | 72 | 13 | L |  |
 | `src/agency/` | 71 | 61 | XL |  |
@@ -39,6 +39,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/threat/` | 43 | 13 | L |  |
 | `src/auth/` | 42 | 14 | L |  |
 | `src/agents/` | 39 | 51 | XL |  |
+| `src/desktop-contract/` | 39 | 15 | M |  |
 | `src/inbox/` | 38 | 9 | L |  |
 | `src/autonomy/` | 37 | 7 | M |  |
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
@@ -47,7 +48,6 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-request/` | 31 | 21 | L |  |
 | `src/context/` | 31 | 12 | M |  |
 | `src/classifiers/` | 30 | 19 | L |  |
-| `src/desktop-contract/` | 30 | 14 | M |  |
 | `src/server/` *(entrypoint)* | 29 | 92 | XL |  |
 | `src/app-runtime/` | 28 | 14 | L |  |
 | `src/net/` | 26 | 14 | L |  |
@@ -56,16 +56,16 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/cron/` | 23 | 16 | L |  |
 | `src/integrations/` | 23 | 33 | L |  |
 | `src/persistence/` | 22 | 3 | M |  |
-| `src/self-edit/` | 20 | 21 | L | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
+| `src/self-edit/` | 19 | 21 | L | 1 |
 | `src/cognition/` | 18 | 34 | XL |  |
-| `src/mcp-client/` | 17 | 32 | XL | 1 |
 | `src/routes/` | 17 | 152 | XL | 3 |
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 112 | XL |  |
 | `src/drive-mode/` | 15 | 7 | M |  |
+| `src/mcp-client/` | 15 | 31 | XL | 1 |
 | `src/sync/` | 14 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |

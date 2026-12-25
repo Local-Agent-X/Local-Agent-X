@@ -1,7 +1,7 @@
 // The env an MCP child subprocess is spawned with. Split from connection.ts;
-// the credential tables live in env-credential-patterns.ts.
+// the credential tables live in desktop-contract/child-env-policy.ts.
+import { ENV_ALLOWLIST, isCredentialKey } from "../desktop-contract/child-env-policy.js";
 import { createLogger } from "../logger.js";
-import { DENY_PREFIXES, DENY_SUBSTRINGS, DENY_EXACT, ENV_ALLOWLIST } from "./env-credential-patterns.js";
 
 const logger = createLogger("mcp-client");
 
@@ -16,32 +16,6 @@ const logger = createLogger("mcp-client");
 // merge so a caller cannot grant a credential via configEnv either —
 // credentials must flow through the secret vault, never env injection.
 // ─────────────────────────────────────────────────────────────────────
-
-// ENV_ALLOWLIST moved to ./env-credential-patterns.js so the self_edit child
-// env builder can share the same allowlist (one source of truth).
-
-/**
- * Match `key` against the shared credential-deny tables.
- *
- * `exemptCredentialKeys` lets a trusted-code caller (warm-pool bridge env
- * builder in src/anthropic-client/mcp-config.ts) bypass the deny for
- * specific keys it legitimately needs to pass through — currently
- * `LAX_MCP_TOKEN`, which the bridge needs to authenticate back to LAX but
- * which the external-MCP path must still strip. Pass keys in their
- * canonical (uppercase) form; the comparison is case-insensitive.
- */
-export function isCredentialKey(key: string, exemptCredentialKeys?: ReadonlySet<string>): boolean {
-  const upper = key.toUpperCase();
-  if (exemptCredentialKeys && exemptCredentialKeys.has(upper)) return false;
-  if (DENY_EXACT.includes(upper)) return true;
-  for (const prefix of DENY_PREFIXES) {
-    if (upper.startsWith(prefix)) return true;
-  }
-  for (const sub of DENY_SUBSTRINGS) {
-    if (upper.includes(sub)) return true;
-  }
-  return false;
-}
 
 let allowlistLogged = false;
 

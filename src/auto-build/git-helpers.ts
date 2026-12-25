@@ -17,7 +17,6 @@
  */
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync } from "node:fs";
-import { devNull } from "node:os";
 import { join, isAbsolute } from "node:path";
 import { composeGitArgs, HARNESS_COMMIT_IDENTITY, isNoGitIdentity } from "../git-safety.js";
 import { awaitSandboxProof, getSandboxMode } from "../sandbox/index.js";
@@ -48,14 +47,11 @@ interface GitRunResult {
 // on Windows with AV scanning in the way.
 const SWEEP_TIMEOUT_MS = 180_000;
 
-// Repo config that would start a program is overridden: an fsmonitor daemon,
-// an ext:: transport, a pager, a commit signer (the cage hides the signing
-// keys anyway). Hooks do not run: they are the agent's scripts, and the
-// loop's commits are plumbing a hook could only block or rewrite.
+// Repo config that would start a program is overridden: an ext:: transport, a
+// pager, a commit signer (the cage hides the signing keys anyway). Hooks and
+// an fsmonitor daemon are off in every git the app runs (git-safety.ts).
 const AGENT_REPO_HARDENING = [
-  "-c", "core.fsmonitor=false",
   "-c", "protocol.ext.allow=never",
-  "-c", `core.hooksPath=${devNull}`,
   "-c", "commit.gpgSign=false",
   "--no-pager",
 ];

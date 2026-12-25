@@ -87,7 +87,7 @@ var laxCollab = (function () {
     c.members.forEach(function (m) {
       if (chatList().some(function (x) { return x.id === m.sessionId; })) return;
       var now = Date.now();
-      chatList().unshift({ id: m.sessionId, title: m.label, messages: [], createdAt: now, updatedAt: now, startedFrom: c.hostId, _needsHydrate: true });
+      chatList().unshift({ id: m.sessionId, title: m.label, messages: [], createdAt: now, updatedAt: now, startedFrom: c.hostId, _needsHydrate: true, _partial: true });
       added = true;
     });
     if (!added) return;

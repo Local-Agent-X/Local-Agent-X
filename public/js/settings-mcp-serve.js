@@ -184,7 +184,7 @@ var laxMcpServe = (function () {
     if (typeof chats === 'undefined' || !Array.isArray(chats)) return;
     if (!chats.some(function (c) { return c.id === id; })) {
       var now = Date.now();
-      chats.unshift({ id: id, title: title, messages: [], createdAt: now, updatedAt: now, _needsHydrate: true });
+      chats.unshift({ id: id, title: title, messages: [], createdAt: now, updatedAt: now, _needsHydrate: true, _partial: true });
     }
     if (typeof closeSettings === 'function') closeSettings();
     if (typeof selectChat === 'function') selectChat(id);

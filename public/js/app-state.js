@@ -57,8 +57,17 @@ let pinnedChatIds = loadPinnedChats(); // Pinned chat IDs
 function loadPinnedChats() { try { return JSON.parse(localStorage.getItem('lax_pinned_chats') || '[]'); } catch { return []; } }
 function savePinnedChats() { localStorage.setItem('lax_pinned_chats', JSON.stringify(pinnedChatIds)); }
 
-// Cache-only load (instant, for page load)
-function loadChatsFromCache() { try { return JSON.parse(localStorage.getItem('lax_chats_v2') || '[]'); } catch { return []; } }
+// Cache-only load (instant, for page load). The cache keeps each chat's last
+// ten messages as bare text (saveChats), so every copy read from it is
+// `_partial`: this page holds only part of the chat, and the server's copy is
+// the chat until a fetch brings it in (hydrateChat, app-sync.js). A chat made
+// here with no messages of its own (a list row, a chat the server made) is
+// `_partial` for the same reason. Never saved: it is a fact about this page.
+function loadChatsFromCache() {
+  try {
+    return JSON.parse(localStorage.getItem('lax_chats_v2') || '[]').map(c => Object.assign(c, { _partial: true }));
+  } catch { return []; }
+}
 
 // Save: write to localStorage immediately, push to server in background
 function saveChats() {

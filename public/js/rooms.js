@@ -35,7 +35,7 @@ var laxRooms = (function () {
   function adopt(room) {
     if (chatList().some(function (c) { return c.id === room.chatId; })) return false;
     var now = Date.now();
-    chatList().unshift({ id: room.chatId, title: '# ' + room.title, messages: [], createdAt: now, updatedAt: now, _needsHydrate: true });
+    chatList().unshift({ id: room.chatId, title: '# ' + room.title, messages: [], createdAt: now, updatedAt: now, _needsHydrate: true, _partial: true });
     return true;
   }
 

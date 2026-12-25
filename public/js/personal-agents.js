@@ -42,7 +42,7 @@ var laxPersonalAgents = (function () {
   function adopt(agent) {
     if (!agent.chatId || chatList().some(function (c) { return c.id === agent.chatId; })) return false;
     var now = Date.now();
-    chatList().unshift({ id: agent.chatId, title: agent.name, messages: [], createdAt: now, updatedAt: now, _needsHydrate: true });
+    chatList().unshift({ id: agent.chatId, title: agent.name, messages: [], createdAt: now, updatedAt: now, _needsHydrate: true, _partial: true });
     return true;
   }
 

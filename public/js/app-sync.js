@@ -48,7 +48,7 @@ async function syncChatsFromServer() {
         // knows to hydrate on click.
         const listTruncated = local.messages && typeof srv.messageCount === 'number' && srv.messageCount > local.messages.length;
         const hasTruncated = local.messages && local.messages.some(m => m._truncated || (typeof m.content === 'string' && m.content.length >= 9_900));
-        if (!isActiveNow && (listTruncated || hasTruncated)) local._needsHydrate = true;
+        if (!isActiveNow && (listTruncated || hasTruncated || local._partial)) local._needsHydrate = true;
         local.serverBacked = true; // confirmed present on the server this sync
         // Heal a local copy that lost its projectId (older cache, or a prior
         // sync that dropped it) from the server's now-durable value. Local is
@@ -77,6 +77,8 @@ async function syncChatsFromServer() {
           _needsHydrate: true,
           serverBacked: true, // present in the server list this sync
         };
+        // No messages here, or only the part the copy before it held (app-state.js).
+        if (!local || local._partial) stub._partial = true;
         // Server's projectId is now durable and authoritative; fall back to
         // the local value only for sessions saved before the backend tracked
         // it. This is the fix for the sync-drops-projectId bug that silently
@@ -197,7 +199,15 @@ async function hydrateChat(chat, opts) {
     // messages and the newer timestamp.
     const localMsgs = Array.isArray(chat.messages) ? chat.messages : [];
     const serverMsgs = Array.isArray(session.messages) ? session.messages : [];
-    const keptLocal = !force && ((chat.updatedAt || 0) > (session.updatedAt || 0) || localMsgs.length > serverMsgs.length);
+    const localAhead = (chat.updatedAt || 0) > (session.updatedAt || 0) || localMsgs.length > serverMsgs.length;
+    // That holds for a copy this page has all of. One it holds only part of
+    // (`_partial`, app-state.js) never stands in for the server's: a restart
+    // left a long chat at the cache's last ten messages, because its time
+    // there was the newer one (2026-12-25). The exception is a turn this page
+    // is running on it now, whose messages the server may not have saved; the
+    // fetch stays owed, and the turn's save asks for it again.
+    const turnHere = typeof window.isActive === 'function' && window.isActive(chat.id);
+    const keptLocal = !force && localAhead && (!chat._partial || turnHere);
     if (keptLocal) {
       delete session.messages;
       session.updatedAt = Math.max(chat.updatedAt || 0, session.updatedAt || 0);
@@ -205,7 +215,8 @@ async function hydrateChat(chat, opts) {
     // Mutate in place so the activeChat pointer (and any closures holding it)
     // stay valid. Replace messages, copy server fields.
     Object.assign(chat, session);
-    delete chat._needsHydrate;
+    if (keptLocal && chat._partial) chat._needsHydrate = true;
+    else { delete chat._needsHydrate; delete chat._partial; }
     // A live anchor was sampled against the PRE-hydrate array. When the
     // hydrate replaced chat.messages (reload mid-turn: the user's prompt is
     // only persisted server-side at send, never saved locally, so the server

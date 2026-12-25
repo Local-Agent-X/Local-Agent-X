@@ -204,7 +204,7 @@ function openAppCodeSession(appId, name) {
   const id = `ide-${appId}`;
   if (typeof clearDeleted === 'function') clearDeleted(id);
   if (!chats.some(c => c.id === id)) {
-    chats.unshift({ id, title: name || appId, mode: 'code', messages: [], createdAt: Date.now(), updatedAt: Date.now(), _needsHydrate: true });
+    chats.unshift({ id, title: name || appId, mode: 'code', messages: [], createdAt: Date.now(), updatedAt: Date.now(), _needsHydrate: true, _partial: true });
   }
   showAppsGroup();
   if (sidebarMode !== 'code') setSidebarMode('code');

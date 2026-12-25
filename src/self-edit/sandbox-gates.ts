@@ -303,11 +303,11 @@ export async function gateBindAt(wt: string, port: number, authToken: string, si
       await killProbe(proc);
       return { result: { ok: false, skipped: false, durationMs: Date.now() - start, detail: "aborted" }, proc: null, dataDir };
     }
-    if (proc.exitCode !== null) {
+    if (hasExited(proc)) {
       return {
         result: {
           ok: false, skipped: false, durationMs: Date.now() - start,
-          detail: `probe exited (code ${proc.exitCode}) before binding\nstdout: ${probeStdout.slice(-800)}\nstderr: ${probeStderr.slice(-800)}`,
+          detail: `probe exited (code ${proc.exitCode ?? proc.signalCode}) before binding\nstdout: ${probeStdout.slice(-800)}\nstderr: ${probeStderr.slice(-800)}`,
         },
         proc: null,
         dataDir,
@@ -383,8 +383,28 @@ export async function gateSmoke(port: number, authToken: string, signal?: AbortS
 
 // ── Probe process cleanup helper ───────────────────────────────────────────
 
+/** A process ended by a signal has no exit code, only the signal's name. */
+function hasExited(proc: ChildProcess): boolean {
+  return typeof proc.exitCode === "number" || typeof proc.signalCode === "string";
+}
+
+/** How long a killed probe gets to report its exit before the caller goes on. */
+export const PROBE_EXIT_WAIT_MS = 10_000;
+
+/** Kills the probe and waits for it to go, never longer than
+ *  PROBE_EXIT_WAIT_MS: the caller holds the machine-wide update lock, and a
+ *  process stuck in the kernel never reports an exit. A probe that outlives
+ *  the wait still ends itself with this process (src/probe-self-destruct.ts). */
 export async function killProbe(proc: ChildProcess | null): Promise<void> {
-  if (!proc || proc.exitCode !== null) return;
+  if (!proc || hasExited(proc)) return;
+  let giveUp: NodeJS.Timeout | undefined;
+  const exited = new Promise<true>((resolveExit) => proc.once("exit", () => resolveExit(true)));
+  const waitedEnough = new Promise<false>((resolveWait) => {
+    giveUp = setTimeout(() => resolveWait(false), PROBE_EXIT_WAIT_MS);
+  });
   killProcessTree(proc, "SIGKILL");
-  await new Promise<void>((resolveExit) => proc.once("exit", () => resolveExit()));
+  if (!await Promise.race([exited, waitedEnough])) {
+    logger.warn(`[self-edit] probe ${proc.pid ?? "(no pid)"} did not exit within ${PROBE_EXIT_WAIT_MS / 1000}s of being killed; going on without it`);
+  }
+  clearTimeout(giveUp);
 }

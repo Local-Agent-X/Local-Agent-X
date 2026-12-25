@@ -17,6 +17,7 @@
 import WebSocket from "ws";
 
 import { createLogger } from "../../logger.js";
+import { maskErrorText } from "../../security/secrets/index.js";
 import { refuseCloudModelSend } from "../../session/private-session.js";
 const logger = createLogger("voice.realtime");
 
@@ -140,7 +141,7 @@ export function createRealtimeClient(
         cb.onResponseDone?.();
         break;
       case "error": {
-        const msg = evt.error?.message || "unknown realtime error";
+        const msg = maskErrorText(evt.error?.message || "unknown realtime error");
         logger.warn(`[realtime-client] server error: ${msg}`);
         cb.onError?.(msg);
         if (!sessionReady && readyReject) {

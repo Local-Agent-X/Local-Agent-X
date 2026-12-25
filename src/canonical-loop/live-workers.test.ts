@@ -64,6 +64,17 @@ describe("listLiveWorkers", () => {
   });
 });
 
+describe("a queued worker an earlier one still holds", () => {
+  it("says what it waits for instead of its last turn, only while queued", () => {
+    const ownerWait = { since: "2026-10-14T20:00:00.000Z", until: null };
+    writeOp(mkOp("op_held", OP_TYPE.appBuild, { state: "queued", flagValue: true, sessionId: "s3", ownerWait }));
+    writeOp(mkOp("op_going", OP_TYPE.appBuild, { state: "running", flagValue: true, sessionId: "s3", ownerWait }));
+    const byId = Object.fromEntries(listLiveWorkers().map((w) => [w.opId, w]));
+    expect(byId.op_held).toMatchObject({ status: "queued", lastLine: "Waiting for an earlier worker of this run to finish" });
+    expect(byId.op_going?.lastLine).toBeUndefined();
+  });
+});
+
 describe("the wording the observer streams live", () => {
   it("a turn reads as its tools, a failed one flagged, or thinking", () => {
     expect(turnProgressLine(3, [{ tool: "write", status: "ok" }, { tool: "bash", status: "error" }])).toBe("✓ turn 3 · write, bash ✗");

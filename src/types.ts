@@ -200,11 +200,13 @@ interface ToolResultBase {
  *  - `numbered`: a read that appended its imports. `<n>\t<text>` lines of this
  *    file, then of each import under its own `--- import: <path> ---` header.
  *  - `located`: a content search. `<path>:<n>:<text>` and `<path>-<n>-<text>`
- *    lines of exactly these files, each spelled as the result prints it.
+ *    lines of exactly these files, each spelled as the result prints it, and
+ *    under `root` when it prints them relative to one. With a `root` the text is
+ *    trimmed, so it shows no file's lines whole (shell-sightings.ts).
  *  - `lines`: a content search of this one file. `<n>:<text>` and
  *    `<n>-<text>` lines, with no path on them.
  */
-export type PrintedFileText = { numbered: string } | { located: string[] } | { lines: string };
+export type PrintedFileText = { numbered: string } | { located: string[]; root?: string } | { lines: string };
 
 /** `status` is optional (unset, it derives from `isError`). A blocked result
  *  must name the gate that refused it (metadata.layer, one of BLOCK_LAYERS)

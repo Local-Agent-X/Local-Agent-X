@@ -305,7 +305,7 @@ function renderHandoffNotice(n) {
     el.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     const chatId = (typeof activeChat !== 'undefined' && activeChat) ? activeChat.id : null;
     const opened = chatId && typeof continueInCodeSession === 'function'
-      ? await continueInCodeSession(chatId, null, { folder: n.folder, brief: n.brief })
+      ? await continueInCodeSession(chatId, null, { id: n.id, folder: n.folder, brief: n.brief })
       : false;
     if (opened) { n.status = 'opened'; delete n.error; } else { n.error = 'Could not open the code session. Try the sidebar\u2019s Code tab.'; }
     try { if (typeof saveChats === 'function') saveChats(); } catch { /* the notice still shows the outcome */ }

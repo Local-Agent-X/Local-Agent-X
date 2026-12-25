@@ -23,10 +23,10 @@
  *
  * This tool is the collapse of the legacy build_app + build_app_canonical.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { getSetting } from "../settings.js";
 import { workspacePath } from "../config.js";
+import { writeAppBuildBrief } from "../app-runtime/app-build-brief.js";
 import type { ToolDefinition } from "../types.js";
 import { PROVIDERS } from "../providers/registry.js";
 import { APP_CHAT_TOOL_HINT, FULL_STACK_SOURCE_ROOTS, renderPerBuildContext, listAssetsDir } from "./render-builder-prompt.js";
@@ -135,36 +135,6 @@ export function resolveBuildStrategy(provider: string): AgentExecStrategy {
   return (strategy[provider] ?? strategy.default ?? "in-canonical-sub-agent");
 }
 
-/** What a build started with, kept beside the app so its check (app-check-tool.ts)
- *  judges it against what was asked, in a later turn or after a restart. */
-export interface AppBuildBrief {
-  prompt: string;
-  tier: AppTier;
-  /** The build creates the app; false when it changes one that exists. */
-  newBuild: boolean;
-  /** The design system the build was given (a new app only). */
-  designSpec?: string;
-}
-
-const BRIEF_FILE = join(".lax-build", "brief.json");
-
-export function writeAppBuildBrief(appDir: string, brief: AppBuildBrief): void {
-  mkdirSync(join(appDir, ".lax-build"), { recursive: true });
-  writeFileSync(join(appDir, BRIEF_FILE), JSON.stringify(brief, null, 2) + "\n");
-}
-
-/** The brief the app's last build started with; null for an app written without build_app. */
-export function readAppBuildBrief(appDir: string): AppBuildBrief | null {
-  try {
-    const raw = JSON.parse(readFileSync(join(appDir, BRIEF_FILE), "utf-8")) as Partial<AppBuildBrief>;
-    if (typeof raw.prompt !== "string" || typeof raw.tier !== "string") return null;
-    return { prompt: raw.prompt, tier: raw.tier as AppTier, newBuild: raw.newBuild === true, ...(typeof raw.designSpec === "string" ? { designSpec: raw.designSpec } : {}) };
-  } catch {
-    // No brief, or one that does not parse: the app is checked without one.
-    return null;
-  }
-}
-
 /** What the chat does after the brief: build it here, then have it checked. */
 function buildItHere(appName: string, appDir: string, tier: AppTier): string {
   // The serving and process tools the larger sizes call are not in every
@@ -184,7 +154,7 @@ function buildItHere(appName: string, appDir: string, tier: AppTier): string {
 
 export const buildAppTool: ToolDefinition = {
   name: "build_app",
-  compactDescription: "Start a web app in workspace/apps/: sets up its folder and returns the build brief. You then write the app yourself and call app_check. For NEW apps and LARGE rewrites; small edits use read + edit.",
+  compactDescription: "Start a web app in workspace/apps/: sets up its folder and returns the build brief. Then write it yourself and call app_check. For NEW apps and LARGE rewrites; small edits use read + edit.",
   description:
     "Start building a web app in workspace/apps/. It sizes the request, sets up the app's folder (a starter page, or the structure kit for a project), " +
     "and returns the build brief: where the files go, the rules for this size of app, and the design system. You then build the app yourself in this " +
@@ -195,8 +165,9 @@ export const buildAppTool: ToolDefinition = {
   parameters: {
     type: "object",
     properties: {
-      name: { type: "string", description: "App directory name (e.g. 'trading-bot', 'todo-app')" },
+      name: { type: "string", description: "App directory name (e.g. 'todo-app')" },
       prompt: { type: "string", description: "Build brief — what to make, target features, styling notes, behavior. Be specific." },
+      about: { type: "string", description: "What the app is, in one sentence. Use the user's own words where you can (e.g. 'Shows a photo the way someone who needs glasses sees it'). Stored with the app, so it is recognized later when the user describes it instead of naming it. Give it for every new app; on an update, only when what the app is has changed." },
       update: { type: "boolean", description: "Set true ONLY when modifying an EXISTING app under the same name — e.g. user said 'make it green', 'update X', 'add Y to it'. Omit/false for a new app; if the name collides, the tool refuses rather than overwrite. For a new variant on the same theme, pick a different name instead." },
     },
     required: ["name", "prompt"],
@@ -262,7 +233,7 @@ export const buildAppTool: ToolDefinition = {
     writeAppBuildBrief(appDir, {
       prompt, tier, newBuild: !isUpdate,
       ...(isUpdate ? {} : { designSpec: selectDesignBrief(prompt).brief }),
-    });
+    }, { about: String(args.about || ""), update: args.update === true });
 
     return {
       content: `${isUpdate ? "Update" : "New app"} "${appName}" (${tierLabel(tier)}) is set up at ${appDir}.\n\n${brief}\n${buildItHere(appName, appDir, tier)}`,

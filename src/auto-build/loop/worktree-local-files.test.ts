@@ -81,11 +81,13 @@ describe("copyLocalFiles", () => {
 // the chunk worker, kept to its worktree, never found it and stopped uncompiled.
 describe("projectOnlyFolders", () => {
   beforeEach(() => {
-    writeFileSync(join(repo, ".gitignore"), [readFileSync(join(repo, ".gitignore"), "utf-8"), ".runtime/", ".skeptic/", ""].join("\n"));
+    writeFileSync(join(repo, ".gitignore"), [readFileSync(join(repo, ".gitignore"), "utf-8"), ".runtime/", ".skeptic/", ".lax-build/", ""].join("\n"));
     mkdirSync(join(repo, ".runtime", "sdk"), { recursive: true });
     writeFileSync(join(repo, ".runtime", "sdk", "api.h"), "// staged by the owner\n");
     mkdirSync(join(repo, ".skeptic", "finish-baseline"), { recursive: true });
     writeFileSync(join(repo, ".skeptic", "finish-baseline", "x.json"), "{}\n");
+    mkdirSync(join(repo, ".lax-build"));
+    writeFileSync(join(repo, ".lax-build", "brief.json"), "{}\n");
   });
 
   it("names the worktree's project and the ignored folders only the project has", () => {

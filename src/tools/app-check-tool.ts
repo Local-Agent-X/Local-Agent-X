@@ -14,7 +14,7 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { verifyBuiltApp, type AppVerifyGates, type AppVerifyOutcome } from "../canonical-loop/public/build-adapters.js";
 import { onProgressOf, operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 import { selfPort } from "../security/layer/loopback-grant.js";
-import { readAppBuildBrief } from "./build-app.js";
+import { readAppBuildBrief } from "../app-runtime/app-build-brief.js";
 
 const linkLine = (url: string): string =>
   `App URL: ${url} (include this URL verbatim in your reply to the user so it renders as a clickable link).`;

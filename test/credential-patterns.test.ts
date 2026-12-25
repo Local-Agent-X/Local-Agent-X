@@ -5,6 +5,9 @@ import {
   redact,
 } from "../src/security/secrets/index.js";
 import { redactCredentials } from "../src/security/secrets/index.js";
+import { maskSecretValues } from "../src/data-lineage/index.js";
+import { catalogMatches, CREDENTIAL_PATTERNS, maskForDisplay } from "../src/security/secrets/credential-patterns.js";
+import { maskValue } from "../src/security/secrets/known-key-formats.js";
 
 const TAIL = "abcdef1234567890ABCDEFGH";
 
@@ -93,6 +96,8 @@ describe("credential-patterns — inline value redaction", () => {
     ["client_secret base64", `client_secret: ${"A".repeat(40)}=`],
     ["Certificate", `-----BEGIN CERTIFICATE-----`],
     ["Database URL (also covers password-in-URL)", `postgres://user:pass@db.example.com:5432/mydb`],
+    ["Database URL with its password in the query", `postgres://db.example.com/mydb?user=app&password=pw9`],
+    ["Database URL with a token as its user", `redis://q7RzLm2Vx9Tb4Kd8Ws3N@h:6379`],
     [
       "PEM private key",
       `-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAKCAQEAvJ34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1PtQQ\n-----END RSA PRIVATE KEY-----`,
@@ -111,6 +116,31 @@ describe("credential-patterns — inline value redaction", () => {
   it("redactCredentials and redact() produce identical output", () => {
     const fixtureText = fixtures.map(([, s]) => s).join("\n");
     expect(redactCredentials(fixtureText)).toBe(redact(fixtureText));
+  });
+
+  // A masked text that still had a credential's shape was masked again, whole,
+  // and its masked form registered as a secret (review of 2026-12-25).
+  it.each(fixtures)("%s: once masked, in any of the app's own ways, it is no secret", (_label, value) => {
+    const matched = CREDENTIAL_PATTERNS.filter((p) => !p.marker).flatMap((p) => [...catalogMatches(p, value)].map((m) => ({ p, m })));
+    for (const { p, m } of matched) {
+      const secret = m[1] || p.secretPart?.exec(m[0])?.[1] || m[0];
+      for (const mask of ["<set>", "****", maskForDisplay(secret), maskValue(secret)]) {
+        const shown = value.replace(secret, mask);
+        expect(CREDENTIAL_PATTERNS.filter((q) => !q.marker).flatMap((q) => [...catalogMatches(q, shown)].map((x) => x[0])), shown).toEqual([]);
+        expect(redact(shown)).toBe(shown);
+      }
+    }
+    const once = maskSecretValues(value).text;
+    expect(maskSecretValues(once).values).toEqual([]);
+    expect(redact(redact(value))).toBe(redact(value));
+  });
+
+  it("a masked address beside a real one hides the real one", () => {
+    const real = "postgres://b:hunter2x@h2/db";
+    for (const text of [`postgres://a:<set>@h1,${real}`, `postgres://a:<set>@h1/db ${real}`]) {
+      expect(maskSecretValues(text).text).not.toContain("hunter2x");
+      expect(redact(text)).not.toContain("hunter2x");
+    }
   });
 
   it("every pattern in CREDENTIAL_KEY_PATTERNS matches at least one fixture", () => {

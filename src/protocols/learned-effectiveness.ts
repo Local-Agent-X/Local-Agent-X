@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
-  existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync,
+  existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync,
 } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { getRuntimeConfig } from "../config.js";
 import { atomicWriteFileSync } from "../util/json-store.js";
-import { currentProcessIncarnation, processAlive } from "../persistence/process-incarnation.js";
+import { acquireFolderLock } from "../persistence/folder-lock.js";
 
 export type LearnedOutcome = "clean" | "partial" | "aborted";
 export type LearnedOutcomeStatus = "pending" | "committed";
@@ -57,6 +57,9 @@ const RECEIPT_KEYS = new Set([
   "schemaVersion", "status", "opId", "sessionId", "slug", "versionId",
   "candidateId", "outcome", "timestamp",
 ]);
+/** How long a ledger call waits for another process's. A terminal op records its
+ *  outcome once, so a call that gives up loses that outcome for good. */
+const LEDGER_WAIT_MS = 2_000;
 const MISSING_OP_TTL_MS = 24 * 60 * 60 * 1000;
 let writeHook: ((phase: WritePhase, receipt: Readonly<LearnedOutcomeReceipt>) => void) | undefined;
 
@@ -93,39 +96,9 @@ function withLedgerLock<T>(fn: () => T): T {
   const dir = ledgerDir();
   rejectSymlink(dir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const lock = join(dir, ".ledger-lock");
-  let acquired = false;
-  // Read before the lock is taken: a process's first read can take a second.
-  const incarnation = currentProcessIncarnation();
-  for (let attempt = 0; attempt < 2 && !acquired; attempt++) {
-    try {
-      mkdirSync(lock, { mode: 0o700 });
-      atomicWriteFileSync(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, incarnation, claimedAt: Date.now() }), { mode: 0o600 });
-      acquired = true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-        if (existsSync(lock)) rmSync(lock, { recursive: true, force: true });
-        throw error;
-      }
-      let ownerAlive = true;
-      try {
-        const owner = JSON.parse(readFileSync(join(lock, "owner.json"), "utf8")) as { pid?: unknown; incarnation?: unknown; claimedAt?: unknown };
-        if (!Number.isInteger(owner.pid) || typeof owner.claimedAt !== "number") throw new Error("invalid lock owner");
-        const incarnation = typeof owner.incarnation === "string" ? owner.incarnation : undefined;
-        ownerAlive = processAlive(owner.pid as number, incarnation) && Date.now() - owner.claimedAt < 5 * 60_000;
-      } catch {
-        ownerAlive = Date.now() - statSync(lock).mtimeMs < 30_000;
-      }
-      if (ownerAlive) throw new Error("Learned effectiveness ledger is busy");
-      rmSync(lock, { recursive: true, force: true });
-    }
-  }
-  if (!acquired) throw new Error("Unable to acquire learned effectiveness ledger lock");
-  try {
-    return fn();
-  } finally {
-    rmSync(lock, { recursive: true, force: true });
-  }
+  const release = acquireFolderLock(join(dir, ".ledger-lock"), LEDGER_WAIT_MS);
+  if (!release) throw new Error("Learned effectiveness ledger is busy");
+  try { return fn(); } finally { release(); }
 }
 
 function validateReceipt(value: unknown, path?: string): LearnedOutcomeReceipt {

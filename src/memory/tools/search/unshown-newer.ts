@@ -12,12 +12,30 @@ import type { MemorySearchResult } from "../../types.js";
 /** How many newer chats the note names. */
 const NAMED_MAX = 3;
 
+const DAY_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A stamp that is only a day, as an instant. Some writers stamp the local day
+ *  and some the UTC day, so the day is the span both cover: from whichever
+ *  starts first to whichever ends last. Text indexed inside that span was
+ *  written that day, and `updatedAt` is the better clock. Otherwise (an old
+ *  chat imported later) it is the local midnight the day starts at, so it is
+ *  never later than anything said on that local day. */
+function dayInstant(year: number, month: number, day: number, updatedAt: number | undefined): number {
+  const localStart = new Date(year, month - 1, day).getTime();
+  const start = Math.min(localStart, Date.UTC(year, month - 1, day));
+  const end = Math.max(new Date(year, month - 1, day + 1).getTime(), Date.UTC(year, month - 1, day + 1));
+  return updatedAt !== undefined && updatedAt >= start && updatedAt < end ? updatedAt : localStart;
+}
+
 /** When a hit was said, in epoch ms: the exchange's own time, else its chat's
- *  day, else when its text was last indexed. 0 when nothing dates it. */
+ *  day (`dayInstant`), else when its text was last indexed. 0 when nothing
+ *  dates it. */
 export function saidAt(r: MemorySearchResult): number {
   for (const stamp of [r.metadata?.datetime, r.provenance?.date, r.metadata?.date]) {
     const t = stamp ? Date.parse(stamp) : NaN;
-    if (Number.isFinite(t)) return t;
+    if (!stamp || !Number.isFinite(t)) continue;
+    const day = DAY_ONLY.exec(stamp);
+    return day ? dayInstant(Number(day[1]), Number(day[2]), Number(day[3]), r.updatedAt) : t;
   }
   return r.updatedAt ?? 0;
 }

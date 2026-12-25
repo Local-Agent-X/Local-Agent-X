@@ -128,12 +128,12 @@ function fakeChild(
   return child;
 }
 
-function spawnWithToken(child: MockChild): SpawnFunction {
+function spawnWithToken(child: MockChild, incarnation?: string): SpawnFunction {
   return vi.fn((_path, _args, options) => {
     const token = options?.env?.LAX_PROCESS_HANDOFF_TOKEN;
     child.expectedToken = token;
     queueMicrotask(() => child.emit("message", {
-      type: "ready", token, pid: child.pid, processStartedAt: new Date().toISOString(),
+      type: "ready", token, pid: child.pid, processStartedAt: new Date().toISOString(), incarnation,
     }));
     return child;
   }) as unknown as SpawnFunction;
@@ -229,6 +229,26 @@ describe("process execution backend handoff", () => {
     }
   });
 
+  it("records the worker's incarnation in the claim, and keeps it through a heartbeat", async () => {
+    const candidate = makeOp("incarnation");
+    let claimed: ReturnType<typeof readProcessExecutionClaim> = null;
+    const child = fakeChild((callback, emitter) => {
+      claimed = readProcessExecutionClaim(candidate.id);
+      expect(heartbeatProcessExecutionClaim(claimed!, new Date().toISOString())).toBe(true);
+      claimed = readProcessExecutionClaim(candidate.id);
+      queueMicrotask(() => { callback(null); emitter.emit("exit", 0, null); });
+      return true;
+    });
+    await new ProcessExecutionBackend({ spawn: spawnWithToken(child, `${child.pid}:start`) })
+      .startWithoutAdapter({ op: candidate, placement: placement() }).done;
+    expect(claimed).toMatchObject({ pid: child.pid, incarnation: `${child.pid}:start` });
+
+    const other = fakeChild(() => true);
+    await expect(new ProcessExecutionBackend({ spawn: spawnWithToken(other, "1:start") })
+      .startWithoutAdapter({ op: makeOp("other-incarnation"), placement: placement() }).done)
+      .rejects.toThrow("ambiguous handoff identity");
+  });
+
   it("rejects send callback errors and cleans only its claim", async () => {
     const candidate = makeOp("send-error");
     const child = fakeChild(callback => {
@@ -286,8 +306,8 @@ describe("process execution backend handoff", () => {
       targetId: PROCESS_EXECUTION_TARGET_ID, placementRevision: 1, token: "live",
       pid: process.pid, processStartedAt: now, heartbeatAt: now,
     })).toBe(true);
-    expect(() => new ProcessExecutionBackend({ isPidAlive: () => true })
-      .startWithoutAdapter({ op: live, placement: placement() })).toThrow("live process owner");
+    await expect(new ProcessExecutionBackend({ isPidAlive: () => true })
+      .startWithoutAdapter({ op: live, placement: placement() }).done).rejects.toThrow("live process owner");
   });
 
   it("never heartbeats or removes a replacement owner's claim", () => {
@@ -419,8 +439,12 @@ describe("process execution backend handoff", () => {
     const entryPath = new URL("./process-worker-entry.ts", import.meta.url)
       .pathname.replace(/^\/(.:\/)/, "$1");
     const tsxLoader = import.meta.resolve("tsx");
+    let claimed: ReturnType<typeof readProcessExecutionClaim> = null;
+    const watch = setInterval(() => { claimed ??= readProcessExecutionClaim(candidate.id); }, 5);
     await new ProcessExecutionBackend({ entryPath, execArgv: ["--import", tsxLoader] })
-      .startWithoutAdapter({ op: candidate, placement: placement(4) }).done;
+      .startWithoutAdapter({ op: candidate, placement: placement(4) }).done.finally(() => clearInterval(watch));
+    const owner = claimed as ReturnType<typeof readProcessExecutionClaim>;
+    expect(owner?.incarnation).toMatch(new RegExp(`^${owner?.pid}:.+`));
     expect(readOp(candidate.id)?.canonical?.state).toBe("failed");
     expect(readOp(candidate.id)?.lastFailureReason).toBe("runtime_reconstruction:identity_mismatch");
     expect(readProcessExecutionClaim(candidate.id)).toBeNull();

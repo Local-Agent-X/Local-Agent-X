@@ -48,6 +48,8 @@ function _notSent(text) {
 
 // `opts.fromApp`: the app wrote this message (a handoff's first turn), so it is
 // sent like any other but never offered back by Up/Down as the user's own.
+// `opts.answer`: it is a tap on a recap's answer, named by its call
+// (chat-progress.js); the server sends the agent's own words for it.
 async function sendMessage(opts) {
   // What is sent, and from which chat, is taken BEFORE anything below waits
   // (a compaction, an upload): a chat switch during a wait must neither send
@@ -64,7 +66,8 @@ async function sendMessage(opts) {
   // the user's new message gets injected into the running turn instead of
   // starting a new one. Backend's interjectDrainMiddleware drains the
   // queue at the start of the next iteration so the agent sees it.
-  if (activeIsStreaming) return _sendInject(origin, composer);
+  const answer = (opts && opts.answer) || null;
+  if (activeIsStreaming) return _sendInject(origin, composer, answer);
   // No cross-session guard: if a DIFFERENT session is streaming (e.g. IDE
   // app-builder mid-turn while user switches to main chat), the active
   // chat can still send. Per-session via the store — a singular pointer
@@ -75,7 +78,7 @@ async function sendMessage(opts) {
   const text = (origin ? origin.value : input.value).trim();
   if (!text && files.length === 0) return;
   if (await _awaitUploads(files) && composer && !composer.stillCurrent(origin)) return _notSent(_OVERTAKEN);
-  return _startTurn(origin, text, files);
+  return _startTurn(origin, text, files, answer);
 }
 
 // Wait for any in-flight uploads to finish before capturing attachments.
@@ -105,7 +108,7 @@ const _OVERTAKEN = "Not sent: the chat changed before the message was ready. It'
 
 // A message typed while this chat's turn runs joins that turn, with its files:
 // a photo sent mid-turn reaches the model beside the words (inject-drain.ts).
-async function _sendInject(origin, composer) {
+async function _sendInject(origin, composer, answer) {
   const input = document.getElementById('msg-input');
   const files = origin ? origin.attachments : pendingUploads;
   const text = (origin ? origin.value : input.value).trim();
@@ -125,7 +128,7 @@ async function _sendInject(origin, composer) {
   const injectChat = activeChat;
   if (composer) composer.begin(origin, { id: injectId, kind: 'inject', chatId: injectChat.id, text, attachments: attachments || [], at: Date.now() });
   try {
-    chatWs.send(JSON.stringify({ type: 'inject', sessionId: injectChat.id, message: text, injectId, ...(attachments ? { attachments } : {}) }));
+    chatWs.send(JSON.stringify({ type: 'inject', sessionId: injectChat.id, message: text, injectId, ...(answer ? { answer } : {}), ...(attachments ? { attachments } : {}) }));
   } catch (e) {
     // The frame never left: the box keeps the message.
     if (composer) composer.settle(injectId);
@@ -163,7 +166,7 @@ async function _sendInject(origin, composer) {
 
 // Paints the user's row and the live bubble, then hands the message to the
 // WebSocket or HTTP transport. The box is emptied here, of exactly what is sent.
-async function _startTurn(origin, text, files) {
+async function _startTurn(origin, text, files, answer) {
   const composer = window.laxComposer || null;
   const input = document.getElementById('msg-input');
   // Capture attachments before clearing
@@ -246,6 +249,7 @@ async function _startTurn(origin, text, files) {
     finalText,
     msgAttachments,
     clientMessageId,
+    answer,
     isViewingThis: () => activeChat && activeChat.id === streamSessionId,
   };
 

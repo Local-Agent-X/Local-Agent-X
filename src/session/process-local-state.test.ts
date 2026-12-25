@@ -89,6 +89,7 @@ const NOT_PROCESS_LOCAL: Record<string, string> = {
   "src/orchestrator/state.ts": "the orchestrator's cadence, on this server",
   "src/server/background-jobs/skill-review-queue.ts": "a background queue this server drains",
   "src/threat/canaries.ts": "the run's threat engine re-registers them in the worker from the snapshot its record carries",
+  "src/tools/process-ledger.ts": "keyed by a background command's id, not a chat's; its record is on disk, and the map is how the process running the command reads its output",
   "src/tools/read-state.ts": "built by the run's own reads, in whichever process runs them",
   "src/tools/task-tools.ts": "tasks are on disk; the map only remembers what was last pushed to the tabs",
   "src/workspace/paths.ts": "the work root is carried on the run's record and installed in the worker",

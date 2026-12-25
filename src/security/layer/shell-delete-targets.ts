@@ -198,7 +198,18 @@ export function placeCd(dir: string | undefined, cwd: string | undefined, bareNa
   if (!isAbsolute(dir) && (cwd === undefined || (!bareNamesRelative && !/^\.\.?(?:[\\/]|$)/.test(dir)))) return null;
   if (/^[a-z]:/i.test(dir) && (cwd === undefined || dir[0].toLowerCase() !== resolve(cwd)[0].toLowerCase())) return null;
   if (process.platform === "win32" && /^[\\/]/.test(dir)) return null;
-  return resolve(cwd ?? "", dir);
+  const placed = resolve(cwd ?? "", dir);
+  return placed.length > MAX_FOLDER_LENGTH ? null : placed;
+}
+
+/** No system opens a folder whose path is longer. A line of `cd a && cd a …`
+ *  would otherwise resolve one that grows with every step. */
+const MAX_FOLDER_LENGTH = 8192;
+
+/** The folder a `cd` names. bash's -P/-L/-e and PowerShell's -Path name none;
+ *  `cd -` does, one placeCd refuses. */
+function cdOperand(p: CommandPosition): string | undefined {
+  return p.words.slice(p.at + 1).find((w) => !/^-(?:[PLe]|path|literalpath)$/i.test(w));
 }
 
 /** The folder a cd position leaves the next command in. Only `&&` carries it:
@@ -207,8 +218,7 @@ export function placeCd(dir: string | undefined, cwd: string | undefined, bareNa
 function afterCd(p: CommandPosition, next: CommandPosition | undefined, cwd: string | null | undefined, cdSucceeds?: CdSucceeds, bareNamesRelative = false): string | null | undefined {
   if (!next || next.depth < p.depth) return cwd;
   if (CD_UNPLACEABLE.has(p.bin) || cwd === null) return null;
-  // bash's -P/-L/-e and PowerShell's -Path name no folder; `cd -` does, one placeCd refuses.
-  const dir = placeCd(p.words.slice(p.at + 1).find((w) => !/^-(?:[PLe]|path|literalpath)$/i.test(w)), cwd, bareNamesRelative);
+  const dir = placeCd(cdOperand(p), cwd, bareNamesRelative);
   if (next.join === "&&") return dir;
   return dir !== null && p.depth === 0 && cdSucceeds?.(dir, p.segment) ? dir : null;
 }
@@ -225,6 +235,10 @@ export type CdSucceeds = (dir: string, segment: number) => boolean;
 export interface PlacedPosition {
   position: CommandPosition;
   cwd: string | null | undefined;
+  /** The folder the `cd`s before it name, as written, whether or not one could
+   *  be placed; absent when none ran. Never a proof of where the command runs:
+   *  for a rule that asks only what kind of folder that would be. */
+  asWritten?: string;
 }
 
 /** Every command position of `command` that is not itself a `cd`, with the
@@ -238,19 +252,24 @@ export interface PlacedPosition {
 export function positionsWithCwd(command: string, base?: string, cdSucceeds?: CdSucceeds, bareNamesRelative = false): PlacedPosition[] {
   const positions = commandPositions(command).positions;
   const cwds: Array<string | null | undefined> = [base];
+  const written: Array<string | undefined> = [undefined];
   const out: PlacedPosition[] = [];
   positions.forEach((p, i) => {
     // A body is walked right after the shell that runs it, one level deeper,
     // and starts where that shell is; leaving it drops what it moved.
-    if (p.depth >= cwds.length) cwds.push(cwds[cwds.length - 1]);
-    else cwds.length = p.depth + 1;
+    if (p.depth >= cwds.length) { cwds.push(cwds[cwds.length - 1]); written.push(written[written.length - 1]); }
+    else cwds.length = written.length = p.depth + 1;
     const cwd = cwds[p.depth];
     if (CD_BINS.has(p.bin) || CD_UNPLACEABLE.has(p.bin)) {
-      const next = positions.slice(i + 1).find((q) => q.depth <= p.depth);
+      let n = i + 1;
+      while (n < positions.length && positions[n].depth > p.depth) n++;
+      const next = positions[n];
       cwds[p.depth] = afterCd(p, next, cwd, cdSucceeds, bareNamesRelative);
+      const dir = cdOperand(p);
+      if (dir && (written[p.depth]?.length ?? 0) < MAX_FOLDER_LENGTH) written[p.depth] = written[p.depth] === undefined || /^(?:[\\/~$%]|[a-z]:)/i.test(dir) ? dir : `${written[p.depth]}/${dir}`;
       return;
     }
-    out.push({ position: p, cwd });
+    out.push({ position: p, cwd, ...(written[p.depth] === undefined ? {} : { asWritten: written[p.depth] }) });
   });
   return out;
 }

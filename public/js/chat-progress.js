@@ -27,13 +27,17 @@ function isProgressTool(name) {
   return _PROGRESS_TOOLS.has(name);
 }
 
-function _lastMetadata(toolEvents, key) {
+function _lastEventWith(toolEvents, key) {
   let found = null;
   for (const t of toolEvents || []) {
-    const v = t && t.type === 'end' && t.metadata && t.metadata[key];
-    if (v) found = v;
+    if (t && t.type === 'end' && t.metadata && t.metadata[key]) found = t;
   }
   return found;
+}
+
+function _lastMetadata(toolEvents, key) {
+  const event = _lastEventWith(toolEvents, key);
+  return event ? event.metadata[key] : null;
 }
 
 // The turn's newest step list; null when the turn kept none.
@@ -64,7 +68,7 @@ function renderReplyClose(bodyEl, toolEvents, turnEnd) {
   let steps = planOf(toolEvents);
   if (steps && cut) steps = steps.map((s) => (s.status === 'in_progress' ? { ...s, status: 'stopped' } : s));
   if (steps) bodyEl.appendChild(renderPlanList(steps));
-  if (wrap) bodyEl.appendChild(renderWrapUp(wrap));
+  if (wrap) bodyEl.appendChild(renderWrapUp(wrap, _lastEventWith(toolEvents, 'wrapUp').toolCallId));
   const note = cut ? renderCutOff(cut, steps) : null;
   if (note) bodyEl.appendChild(note);
   for (const offer of sessionOffersOf(toolEvents)) bodyEl.appendChild(renderSessionOffer(offer));
@@ -107,8 +111,10 @@ function renderCutOff(cut, steps) {
   return el;
 }
 
-// A button that sends `words` as the user's next message.
-function _answerButton(label, words, primary) {
+// A button that sends `words` as the user's next message. `answer` names a
+// recap's option by its call: what is drawn may be a masked copy, and the server
+// sends the agent's own words (src/session/stored-offer.ts).
+function _answerButton(label, words, primary, answer) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'chat-wrapup-action' + (primary ? ' primary' : '');
@@ -117,7 +123,7 @@ function _answerButton(label, words, primary) {
     const input = document.getElementById('msg-input');
     if (!input || typeof window.sendMessage !== 'function') return;
     input.value = words;
-    window.sendMessage({ fromApp: true });
+    window.sendMessage({ fromApp: true, ...(answer ? { answer } : {}) });
   });
   return btn;
 }
@@ -125,7 +131,7 @@ function _answerButton(label, words, primary) {
 // The recap is the reply's closing answer, so it reads as the reply's last
 // paragraph (markdown, like the reply above it); only the question and its
 // buttons sit in a box.
-function renderWrapUp(wrap) {
+function renderWrapUp(wrap, callId) {
   const el = document.createElement('div');
   el.className = 'chat-wrapup';
   const actions = wrap.ask && Array.isArray(wrap.actions) ? wrap.actions.filter((a) => typeof a === 'string' && a) : [];
@@ -144,14 +150,18 @@ function renderWrapUp(wrap) {
   const docBtn = el.querySelector('[data-wrapup-doc]');
   if (docBtn) docBtn.addEventListener('click', () => { if (window.laxOverview && window.laxOverview.showDoc) window.laxOverview.showDoc(doc); });
   const row = el.querySelector('.chat-wrapup-actions');
-  actions.forEach((label, i) => row.appendChild(_answerButton(label, label, i === 0)));
+  actions.forEach((label, i) => row.appendChild(_answerButton(label, label, i === 0, callId ? { callId, option: i } : null)));
   return el;
 }
 
 // Every offer the turn made, in order.
 function sessionOffersOf(toolEvents) {
   return (toolEvents || [])
-    .map((t) => t && t.type === 'end' && t.metadata && t.metadata.sessionOffer)
+    .map((t) => {
+      const offer = t && t.type === 'end' && t.metadata && t.metadata.sessionOffer;
+      // The call that made it: how the tap names the offer to the server.
+      return offer && t.toolCallId ? { ...offer, toolCallId: t.toolCallId } : offer;
+    })
     .filter((o) => o && typeof o.title === 'string' && o.title && typeof o.brief === 'string' && o.brief);
 }
 
@@ -188,7 +198,7 @@ function renderSessionOffer(offer) {
       const res = await apiFetch('/api/sessions/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId: originId, title: offer.title, brief: offer.brief, ...(offer.folder ? { folder: offer.folder } : {}) }),
+        body: JSON.stringify({ sessionId: originId, ...(offer.toolCallId ? { toolCallId: offer.toolCallId } : {}), title: offer.title, brief: offer.brief, ...(offer.folder ? { folder: offer.folder } : {}) }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);

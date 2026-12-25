@@ -6,7 +6,14 @@
  *
  * Level filter via env: LAX_LOG_LEVEL=debug|info|warn|error  (default: info)
  * JSON-line output via env: LAX_LOG_JSON=1                    (default: human-readable)
+ *
+ * Every line is masked here (security/secrets/error-text-mask.ts), because any
+ * line can quote a provider's refusal, a header or a subprocess's stderr. A
+ * caller that cuts text from its FRONT masks it first: a key without its prefix
+ * is not recognizable.
  */
+import { maskErrorText } from "./security/secrets/error-text-mask.js";
+import { namesCredential } from "./security/secrets/credential-patterns.js";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -20,6 +27,12 @@ function fmtArg(a: unknown): string {
   if (a instanceof Error) return a.stack ?? a.message;
   if (typeof a === "string") return a;
   try { return JSON.stringify(a); } catch { return String(a); }
+}
+
+/** JSON mode masks each string before it is quoted, so the line stays valid JSON. */
+function maskJsonString(key: string, value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  return key !== "" && namesCredential(key) ? "[REDACTED]" : maskErrorText(value);
 }
 
 function emit(level: LogLevel, ns: string, msg: string, extra: unknown[]): void {
@@ -39,12 +52,12 @@ function emit(level: LogLevel, ns: string, msg: string, extra: unknown[]): void 
     const record: Record<string, unknown> = { ts: new Date().toISOString(), level, ns, msg };
     if (extra.length === 1) record.extra = extra[0] instanceof Error ? { message: extra[0].message, stack: extra[0].stack } : extra[0];
     else if (extra.length > 1) record.extra = extra;
-    const line = JSON.stringify(record);
+    const line = JSON.stringify(record, maskJsonString);
     try { useStderr ? console.error(line) : console.log(line); } catch { /* writes can't fail the agent */ }
     return;
   }
   const tail = extra.length > 0 ? " " + extra.map(fmtArg).join(" ") : "";
-  const line = `[${ns}] ${msg}${tail}`;
+  const line = maskErrorText(`[${ns}] ${msg}${tail}`);
   try { useStderr ? console.error(line) : console.log(line); } catch { /* writes can't fail the agent */ }
 }
 

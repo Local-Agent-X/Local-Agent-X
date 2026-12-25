@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { finishedRunFailure, type FinishedRunFailure } from "../agents/result-guard.js";
 import { createLogger } from "../logger.js";
 import type { ExecuteResult } from "./cron-service-types.js";
+import { redactCredentials } from "../security/secrets/index.js";
 
 const logger = createLogger("cron.mission-report");
 
@@ -96,5 +97,5 @@ export function fileMissionReport(m: FinishedMission): Pick<ExecuteResult, "outp
     logger.warn(`[cron] Job ${m.jobId} copy of its report to ${m.missionDir} failed (the report at ${reportPath} is fine): ${(e as Error).message}`);
   }
   logger.info(`[cron] Report saved: ${reportPath}`);
-  return { output: m.output.slice(0, 500), reportPath, status: "success" };
+  return { output: redactCredentials(m.output).slice(0, 500), reportPath, status: "success" };
 }

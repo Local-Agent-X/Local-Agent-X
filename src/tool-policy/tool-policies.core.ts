@@ -66,7 +66,7 @@ export const TOOL_POLICIES_CORE: Record<string, ToolPolicyRow> = {
     ],
   },
   edit: {
-    kernel: "file", ariAction: "write", risk: "workspace-write", capabilities: [], tags: ["file-edit"], essentialRank: 3, blurb: { say: "edit index.html and change the title", does: "Make a targeted edit to a file." }, timeoutMs: 10_000,
+    replacesText: ["old_string"], kernel: "file", ariAction: "write", risk: "workspace-write", capabilities: [], tags: ["file-edit"], essentialRank: 3, blurb: { say: "edit index.html and change the title", does: "Make a targeted edit to a file." }, timeoutMs: 10_000,
     pathArgs: [{ arg: "path", action: "edit", knowsContent: true }],
     loop: { mechanical: true }, category: "coding",
     prompt: "Use edit for targeted find-and-replace instead of bash sed/awk. Read the file first.",
@@ -91,7 +91,7 @@ export const TOOL_POLICIES_CORE: Record<string, ToolPolicyRow> = {
     ],
   },
   multi_edit: {
-    kernel: "file", ariAction: "write", risk: "workspace-write", capabilities: [], tags: ["file-edit-variant"],
+    replacesText: ["edits.old_string"], kernel: "file", ariAction: "write", risk: "workspace-write", capabilities: [], tags: ["file-edit-variant"],
     pathArgs: [{ arg: "path", action: "edit", knowsContent: true }],
     loop: { mechanical: true }, category: "coding",
     rules: [
@@ -107,7 +107,7 @@ export const TOOL_POLICIES_CORE: Record<string, ToolPolicyRow> = {
   // sensitive-pattern skip), so the root gate + per-file screen together cover
   // what the argMatch rules cover for the single-file tools.
   bulk_replace: {
-    kernel: "file", ariAction: "write", risk: "workspace-write", capabilities: [], tags: ["file-edit-variant"],
+    replacesText: ["old_string"], kernel: "file", ariAction: "write", risk: "workspace-write", capabilities: [], tags: ["file-edit-variant"],
     pathArgs: [{ arg: "path", action: "edit" }], category: "coding",
     rules: [
       { id: "deny-bulk-replace-system", decision: "deny", reason: "Blocked: cannot edit system files", priority: 90, argMatch: { path: "C:\\Windows*" } },

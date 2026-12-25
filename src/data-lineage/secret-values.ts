@@ -18,6 +18,8 @@
  *     session is not tainted. The model never saw the bytes, so under the
  *     delivery-point invariant nothing entered context and nothing else is
  *     locked; the registry, not session taint, is what stops the value leaving.
+ *     A key recognised only by its vendor's exact format (known-key-formats.ts)
+ *     is masked and not registered: the format finds it again wherever it goes.
  *
  * Detection is the canonical catalog: credential formats, registered values,
  * fields whose NAME is a credential's (credential-patterns.ts
@@ -40,6 +42,8 @@ import {
   maskForDisplay,
   isMaskedDisplay,
   namesCredential,
+  knownKeyFormatSpans,
+  isShownInFiles,
 } from "../security/secrets/index.js";
 import { SECRET_SCAN_CAP } from "./paths.js";
 import { createLogger } from "../logger.js";
@@ -119,10 +123,18 @@ const MIN_REGISTERED_ENDPOINT_VALUE = 12;
 
 export interface MaskOptions {
   /** Mask only registered values (the user's stored secrets, the operator
-   *  token, values an earlier mask withheld). For a file read or search, where
+   *  token, values an earlier mask withheld) and exact vendor key formats. For a file read or search, where
    *  a credential-SHAPED string is the content being worked on — a test
    *  fixture's example key — and masking it would break the edit after. */
   knownOnly?: boolean;
+  /** With `knownOnly`, a dotenv template's text: the catalog's vendor shapes
+   *  are masked in it too. It is committed for others to read, so a real key
+   *  there is a leak and not the content being worked on. */
+  vendorShapes?: boolean;
+  /** Values a credential file's own judge found to be no credential (a public
+   *  key under a public name, an identifier) or a template publishes: a label
+   *  beside one, or a public key's format, is no reason to mask it here. */
+  ordinary?: ReadonlySet<string>;
   /** The text came from a secrets-serving endpoint (isSecretEndpointUrl):
    *  every JSON `"value"` that could be a secret is one, shape or not. */
   endpoint?: boolean;
@@ -136,6 +148,8 @@ export interface MaskedSecrets {
   kinds: string[];
   /** The plaintext values, for registration only. Never log or return to the model. */
   values: string[];
+  /** Each value hidden and what stands in its place. Never log or return to the model. */
+  hidden: Array<{ value: string; shown: string }>;
 }
 
 interface Span { start: number; end: number; replacement: string; value: string | null; kind: string }
@@ -164,12 +178,19 @@ function jsonFieldSpans(head: string, endpoint: boolean): Span[] {
   return spans;
 }
 
+const GUESSED_TYPES: ReadonlySet<string> = new Set(["generic", "database", "high-entropy-token"]);
+
 function scannerSpans(head: string, opts: MaskOptions): Span[] {
   const spans: Span[] = [];
-  for (const m of opts.knownOnly ? scanKnownSecretValues(head) : scanForSecrets(head).matches) {
+  const scanned = !opts.knownOnly ? scanForSecrets(head).matches
+    : opts.vendorShapes ? scanForSecrets(head).matches.filter((m) => !GUESSED_TYPES.has(m.type))
+    : scanKnownSecretValues(head);
+  for (const m of scanned) {
     if (m.marker || m.type === "high-entropy-token") continue;
     if (m.valueStart !== undefined && m.valueEnd !== undefined) {
       const value = head.slice(m.valueStart, m.valueEnd);
+      if (opts.ordinary?.has(value) && (m.type === "generic" || isShownInFiles(value))) continue;
+      if (opts.knownOnly && m.type !== "known-secret-value" && isShownInFiles(value)) continue;
       spans.push({ start: m.valueStart, end: m.valueEnd, replacement: maskForDisplay(value), value, kind: m.pattern });
       continue;
     }
@@ -183,17 +204,25 @@ function scannerSpans(head: string, opts: MaskOptions): Span[] {
   return spans;
 }
 
+/** Keys in an exact vendor format: masked in every scope, never registered. A
+ *  format its vendor publishes stays in a file being read (public-values.ts). */
+function keyFormatSpans(head: string, opts: MaskOptions): Span[] {
+  return knownKeyFormatSpans(head)
+    .filter(({ start, end }) => { const v = head.slice(start, end); return !(isShownInFiles(v) && (opts.knownOnly || opts.ordinary?.has(v))); })
+    .map(({ start, end, name }) => ({ start, end, replacement: maskForDisplay(head.slice(start, end)), value: null, kind: name }));
+}
+
 /**
  * Mask every secret value in `text` in place. Pure: registers nothing. The
  * scan is capped like detectSecretsInOutput (the tail past the cap passes
  * through unchanged — the accepted edge for a >256KB output).
  */
 export function maskSecretValues(text: string, opts: MaskOptions = {}): MaskedSecrets {
-  if (!text || typeof text !== "string") return { text: text ?? "", masked: 0, kinds: [], values: [] };
+  if (!text || typeof text !== "string") return { text: text ?? "", masked: 0, kinds: [], values: [], hidden: [] };
   const head = text.length > SECRET_SCAN_CAP ? text.slice(0, SECRET_SCAN_CAP) : text;
   const tail = text.length > SECRET_SCAN_CAP ? text.slice(SECRET_SCAN_CAP) : "";
 
-  const spans = [...(opts.knownOnly ? [] : jsonFieldSpans(head, !!opts.endpoint)), ...scannerSpans(head, opts)];
+  const spans = [...(opts.knownOnly ? [] : jsonFieldSpans(head, !!opts.endpoint)), ...scannerSpans(head, opts), ...keyFormatSpans(head, opts)];
   const { text: out, kept } = replaceSpans(head, spans);
   const kinds = new Set<string>();
   const values = new Set<string>();
@@ -201,7 +230,7 @@ export function maskSecretValues(text: string, opts: MaskOptions = {}): MaskedSe
     kinds.add(s.kind);
     if (s.value !== null) values.add(s.value);
   }
-  return { text: out + tail, masked: kept.length, kinds: [...kinds], values: [...values] };
+  return { text: out + tail, masked: kept.length, kinds: [...kinds], values: [...values], hidden: kept.map((s) => ({ value: head.slice(s.start, s.end), shown: s.replacement })) };
 }
 
 /** `text` with each span replaced. Earliest start first, longest first on a
@@ -240,16 +269,16 @@ export function maskHeldValues(text: string, values: readonly string[], kind: st
 
 /**
  * Mask every secret value in a tool output AND register each one as a known
- * secret, so the outbound scan blocks it at every egress sink. The one call
+ * secret (but a key known only by its vendor's format), so the outbound scan blocks it at every egress sink. The one call
  * every output channel makes (http_request / web_fetch before their `find`
  * filter, and the delivery seam over every tool result). Idempotent: masked
  * text scans clean, so a second pass changes nothing.
  */
 export function withholdSecretValues(text: string, opts: MaskOptions = {}): { text: string; masked: number; kinds: string[] } {
   const r = maskSecretValues(text, opts);
-  for (const v of r.values) registerRedactedSecretValue(v);
+  if (!opts.vendorShapes) for (const v of r.values) registerRedactedSecretValue(v);
   if (r.masked > 0) {
-    logger.info(`${r.masked} secret value(s) masked before delivery and registered as known secrets (${r.kinds.join(", ")})`);
+    logger.info(`${r.masked} secret value(s) masked before delivery, ${r.values.length} registered as known secrets (${r.kinds.join(", ")})`);
   }
   return { text: r.text, masked: r.masked, kinds: r.kinds };
 }
@@ -258,7 +287,7 @@ export function withholdSecretValues(text: string, opts: MaskOptions = {}): { te
 export function secretsMaskedNote(masked: number, kinds: string[]): string {
   return (
     `[${masked} secret value${masked === 1 ? "" : "s"} masked (${kinds.join(", ")}): the values were withheld from the model context ` +
-    `and registered so they cannot be sent off-box. Names and everything else are shown as-is. ` +
+    `and must not be sent off-box. Names and everything else are shown as-is. ` +
     `If a credential is needed, use a {{SECRET_NAME}} placeholder or ask the user.]`
   );
 }

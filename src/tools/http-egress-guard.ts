@@ -71,7 +71,7 @@ const tierOf = (matches: readonly SecretMatch[]): "control" | "advisory" =>
 /** Returns null if the call may proceed, or a GuardBlock describing the refusal.
  *  `vouchedToken` clears an entropy-heuristic hit the destination's own site
  *  showed (site-provenance.ts vouchedFor). */
-export function checkOutboundRequest(args: GuardArgs, vouchedToken?: (token: string) => boolean): GuardBlock | null {
+export function checkOutboundRequest(args: GuardArgs, vouchedToken?: (token: string) => boolean, given?: (value: string) => boolean): GuardBlock | null {
   const { url, method } = args;
 
   if ((method === "GET" || method === "HEAD") && args.body) {
@@ -92,7 +92,7 @@ export function checkOutboundRequest(args: GuardArgs, vouchedToken?: (token: str
   const preScanText = outboundPayloadParts(args, { includeUrl: true });
   if (!preScanText) return null;
 
-  const matches = unvouchedSecretMatches(preScanText, vouchedToken);
+  const matches = unvouchedSecretMatches(preScanText, vouchedToken, given);
   if (matches.length > 0) {
     if (isTrustedDestination(url)) return null;
     const kinds = [...new Set(matches.map(m => m.pattern))].join(", ");
@@ -193,9 +193,11 @@ export function checkOutboundPayload(
   /** The site the payload goes to, when the call has one: a guess there is
    *  put to the user, as checkOutboundRequest does for the request itself. */
   siteHost?: string,
+  /** Whether the user typed this known value in this chat (user-given.ts). */
+  given?: (value: string) => boolean,
 ): GuardBlock | null {
   if (!text) return null;
-  const matches = unvouchedSecretMatches(text, vouchedToken);
+  const matches = unvouchedSecretMatches(text, vouchedToken, given);
   if (matches.length > 0) {
     const kinds = [...new Set(matches.map(m => m.pattern))].join(", ");
     const tier = tierOf(matches);
@@ -302,9 +304,12 @@ export function isTrustedSend(toolName: string, args: Record<string, unknown>): 
 export function checkOutboundEmail(
   recipients: EmailRecipients,
   text: string,
+  /** Whether the user typed this known value in this chat (user-given.ts). */
+  given?: (value: string) => boolean,
 ): GuardBlock | null {
   if (!text) return null;
-  const scan = scanForSecrets(text);
+  const matches = unvouchedSecretMatches(text, undefined, given);
+  const scan = { matches, clean: matches.length === 0 };
   const financial = loadDataEgressGuard() && hasSensitiveEgressData(text);
   if (scan.clean && !financial) return null;
 

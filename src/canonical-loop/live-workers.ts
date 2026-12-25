@@ -9,6 +9,7 @@
  * and a live event never describe one worker two ways.
  */
 import { listActiveCanonicalOps } from "./active-ops.js";
+import { earlierWorkerFor } from "./agent-runner/queued-beat.js";
 import { aggregateOpUsage } from "./op-usage.js";
 import { readLatestOpTurn } from "./store.js";
 import { isDispatchFailure } from "./types.js";
@@ -69,7 +70,10 @@ export function listLiveWorkers(): LiveWorker[] {
 
     const status = active.state === "queued" ? "queued" : active.state === "paused" ? suspendedWorkerStatus(op) : "running";
     let lastLine: string | undefined;
-    if (status !== "queued" && status !== "running") {
+    const earlierWorker = earlierWorkerFor(op);
+    if (earlierWorker) {
+      lastLine = `Waiting for ${earlierWorker}`;
+    } else if (status !== "queued" && status !== "running") {
       lastLine = suspensionLine(op);
     } else {
       const turn = readLatestOpTurn(active.opId);

@@ -8,6 +8,7 @@
  *     Fact-overlap checks, where "the/and/is" would dominate Jaccard.
  *   - contentWords: the same, minus STOP_WORDS (conversational filler too).
  *     Search keywords, topics and labels, where "please" and "thanks" are noise.
+ *   - nameWords: the words of a folder's or file's name, camelCase included.
  *
  * Plus jaccardSimilarity, which works on any Iterable<string>.
  *
@@ -27,6 +28,14 @@ const SYLLABIC = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script
  *  term is quoted, so the index splits it the way it split the stored text.) */
 export function splitWords(text: string): string[] {
   return text.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+}
+
+/** A name's words, lowercased: "invoice-tracker", "invoice_tracker" and
+ *  "InvoiceTracker" all give invoice and tracker. A name with humps gives its
+ *  unsplit words too, so "YouTube" is still found as youtube. */
+export function nameWords(name: string): string[] {
+  const parted = name.replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2").replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2");
+  return [...new Set([...splitWords(parted), ...splitWords(name)])];
 }
 
 /** A word long enough to mean something: `minLength` characters, or any length

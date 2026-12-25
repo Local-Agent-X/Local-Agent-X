@@ -115,8 +115,19 @@ const BROWSER_PROFILE_DIR_NAMES: ReadonlySet<string> = new Set(["user data", "pa
  */
 export function isDotenvFile(filePath: string): boolean {
   const base = filePath.split(/[\\/]/).filter(Boolean).pop()?.toLowerCase() ?? "";
+  if (isEnvTemplate(filePath)) return false;
   if (base === ".env") return true;
   return base.startsWith(".env.") && !SENSITIVE_EXTENSIONS.some((ext) => base.endsWith(ext));
+}
+
+/**
+ * A dotenv template: `.env.example`, `.env.production.sample`, … It is
+ * committed for whoever sets the project up and holds the names with stand-in
+ * values, so it is an ordinary file: read, written and printed in full. A real
+ * key left in one is still masked by its format.
+ */
+export function isEnvTemplate(filePath: string): boolean {
+  return /(?:^|[\\/])\.env(?:\.[\w-]+)*\.(?:example|sample|template|dist)$/i.test(filePath);
 }
 
 export function classifySensitivePath(filePath: string): boolean {
@@ -128,7 +139,7 @@ export function classifySensitivePath(filePath: string): boolean {
 
   if (SENSITIVE_BASENAMES.has(base)) return true;
   // `.env.local`, `.env.production`, etc. Open-ended, so not in the basename set.
-  if (base.startsWith(".env.")) return true;
+  if (base.startsWith(".env.") && !isEnvTemplate(filePath)) return true;
   for (const ext of SENSITIVE_EXTENSIONS) {
     if (base.endsWith(ext)) return true;
   }

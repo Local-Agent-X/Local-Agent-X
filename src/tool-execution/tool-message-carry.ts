@@ -15,7 +15,7 @@ import { win32 } from "node:path";
 import type { KernelQuarantine, ToolBlockRecord, ToolResult, ToolResultStatus } from "../types.js";
 import { isBlockLayer } from "../types.js";
 import { BLOCKED_WITHOUT_RECOVERY, parseStatusHeader, renderToolResultForModel, statusOf } from "../tools/result-helpers.js";
-import { redact } from "../security/secrets/index.js";
+import { isReferenceField, redact, redactReference } from "../security/secrets/index.js";
 import { redactKnownSecrets } from "../sanitize.js";
 
 const REASON_MAX = 300;
@@ -83,11 +83,15 @@ export function blockRecordOf(result: ToolResult): ToolBlockRecord | undefined {
 /** Every string in `value`, nested, through the redaction the rendered content
  *  gets on its way out (`redact`: credential shapes; `redactKnownSecrets`: the
  *  user's registered values). Numbers, booleans and null pass through. */
-export function scrubMetadata<T>(value: T): T {
-  if (typeof value === "string") return redact(redactKnownSecrets(value)) as T;
-  if (Array.isArray(value)) return value.map(scrubMetadata) as T;
+export function scrubMetadata<T>(value: T, field = ""): T {
+  if (typeof value === "string") {
+    const text = redactKnownSecrets(value);
+    // A path, an id or a link the card acts on stays usable (security/secrets/reference-fields.ts).
+    return (isReferenceField(field) ? redactReference(text) : redact(text)) as T;
+  }
+  if (Array.isArray(value)) return value.map((item: unknown) => scrubMetadata(item, field)) as T;
   if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrubMetadata(v)])) as T;
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrubMetadata(v, k)])) as T;
   }
   return value;
 }

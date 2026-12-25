@@ -17,6 +17,8 @@ import { getApprovalManager } from "../approval-manager.js";
 import { getChatHandler } from "./chat-handler.js";
 import { parseClientMessageId } from "../broker-transport/vendor/message-ids.js";
 import { parseChatMode } from "../session/mode.js";
+import { messageText } from "../session/stored-offer.js";
+import { readRecentSessionMessages } from "../ops/session-bridge.js";
 import { getLearningNoticesForSession, getMessageCountForSession } from "./state.js";
 import { broadcastToSession, terminateChat } from "./broadcast.js";
 import { sendFrame } from "./frames.js";
@@ -164,7 +166,7 @@ export function attachMessageRouter(ctx: RouterContext): void {
     // as a `chat` frame does.
     if (type === "inject" && sessionId) {
       const injectAtts = Array.isArray(msg.attachments) ? (msg.attachments as RawAttachment[]) : [];
-      const injectText = typeof msg.message === "string" ? msg.message.trim() : "";
+      const injectText = sentText(sessionId, msg).trim();
       if (!injectText && injectAtts.length === 0) return;
       noteMessageSurface(sessionId, msg.surface);
       handleInject(
@@ -223,12 +225,18 @@ function handleStop(sessionId: string): void {
   terminateChat(sessionId, { abort: true, errorMessage: "Stopped by user" });
 }
 
+/** The words of a `chat` or `inject` frame. A tap on a recap's answer names the
+ *  recap's call and the option (`answer`), since the label drawn may be masked. */
+function sentText(sessionId: string, msg: Record<string, unknown>): string {
+  return messageText(() => readRecentSessionMessages(sessionId), msg.answer, typeof msg.message === "string" ? msg.message : "");
+}
+
 async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<string, unknown>): Promise<void> {
   // Accept the message if there's text OR at least one attachment.
   // Image-only sends (paste-and-send with no typed caption) have
   // msg.message === "" and would silently drop without this guard.
   const _atts = (msg.attachments || []) as unknown[];
-  const _msgText = typeof msg.message === "string" ? msg.message : "";
+  const _msgText = sentText(sessionId, msg);
   const handler = getChatHandler();
   // [chat-diag] grep-able trace for the fresh-install chat-doesnt-work
   // bug. Routes through console.log so it lands in ~/.lax/logs/server.log

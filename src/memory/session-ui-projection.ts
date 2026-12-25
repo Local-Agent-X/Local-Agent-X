@@ -13,6 +13,7 @@ import { isSlashCommandExpansion, userAuthoredRequest } from "../slash-commands.
 import { parseResultHeader } from "../tools/result-helpers.js";
 import { messageProvenance } from "./session-message-provenance.js";
 import { turnFiles } from "../workspace/named-files.js";
+import { displayCopy } from "../session/display-copy.js";
 import type { TurnFileRef } from "../broker-transport/vendor/turn-files.js";
 import { LAX_SEARCH_TOOL, PROVIDER_SEARCH_RESULT } from "../providers/provider-web-search.js";
 import { mediaRefOf, toolMessageBlock, toolMessageMedia, toolMessageMetadata, toolMessageStatus, type ToolEndMedia } from "../tool-execution/tool-message-carry.js";
@@ -43,7 +44,8 @@ function metadataOf(message: ChatCompletionMessageParam, block: ToolBlockRecord 
  *  path cut mid-name became a second, broken image preview (2026-10-17). The
  *  live reducer (public/js/chat-stream-reducer.js) cuts the same way. A cut
  *  row says so (`resultCut`) and names its call (`toolCallId`), which is what
- *  "Show all output" reads the whole result by (routes/chat-tool-call.ts). */
+ *  "Show all output" reads the whole result by (routes/chat-tool-call.ts).
+ *  Pass it masked text: a key cut in half is no longer recognizable. */
 export const UI_TOOL_RESULT_MAX_CHARS = 500;
 export function uiToolResultText(result: string): string {
   return result.length > UI_TOOL_RESULT_MAX_CHARS
@@ -228,8 +230,8 @@ export function projectSessionForUI(session: Session): Session {
           const callId = tc.id ? { toolCallId: tc.id } : {};
           pendingTools.push({ type: "start", name, ...callId, args });
           const { content: result, status, metadata, media } = toolResults.get(tc.id) ?? { content: "", status: "ok" as const };
-          const shown = uiToolResultText(result);
-          pendingTools.push({ type: "end", name, ...callId, allowed: true, result: shown, ...(shown.length < result.length ? { resultCut: true as const } : {}), status, ...(metadata ? { metadata } : {}), ...(media ? { media } : {}) });
+          const shown = uiToolResultText(displayCopy(result));
+          pendingTools.push({ type: "end", name, ...callId, allowed: true, result: shown, ...(result.length > UI_TOOL_RESULT_MAX_CHARS ? { resultCut: true as const } : {}), status, ...(metadata ? { metadata } : {}), ...(media ? { media } : {}) });
           const handoff = handoffNoticeOf(tc.id, name, args, status, metadata);
           if (handoff) pendingNotices.push(handoff);
         }

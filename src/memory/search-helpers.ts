@@ -165,6 +165,32 @@ function hybridMergeKey(chunk: Chunk): string {
     : `loc:${chunk.path}:${chunk.startLine}:${chunk.hash}`;
 }
 
+/**
+ * One hit per text of a path, before the two channels are scored together. The
+ * keyword search runs before the query is embedded and the vector search after,
+ * so a file indexed again in between answers the first from its old rows and the
+ * second from its new ones, and the same text came back twice under two ids. A
+ * keyword hit takes the id of the vector hit with its text, the newer row, so
+ * everything after this sees one chunk found by both.
+ */
+export function foldSameText<T extends Chunk & { score: number }>(keyword: T[], vector: T[]): { keyword: T[]; vector: T[] } {
+  const textKey = (c: Chunk) => `${c.path}\0${c.text.trim().replace(/\s+/g, " ")}`;
+  const rowOf = new Map<string, number | undefined>();
+  const once = (hits: T[]) => {
+    const seen = new Set<string>();
+    return hits.flatMap((hit) => {
+      const key = textKey(hit);
+      if (seen.has(key)) return [];
+      seen.add(key);
+      if (!rowOf.has(key)) rowOf.set(key, hit.id);
+      const id = rowOf.get(key);
+      return [id === hit.id ? hit : { ...hit, id }];
+    });
+  };
+  const newer = once(vector);
+  return { vector: newer, keyword: once(keyword) };
+}
+
 export function mergeHybridResults(
   keywordResults: Array<Chunk & { score: number }>,
   vectorResults: Array<Chunk & { score: number }>,

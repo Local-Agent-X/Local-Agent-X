@@ -53,7 +53,7 @@ const SENSITIVE_PATTERNS = [
   /[/\\]\.gnupg[/\\]/i,
   /[/\\]\.kube[/\\]/i,
   /[/\\]\.env$/i,
-  /[/\\]\.env\./i,
+  /[/\\]\.env\.(?!(?:[\w-]+\.)*(?:example|sample|template|dist)$)/i, // a template (isEnvTemplate) is an ordinary file
   /id_rsa/i,
   /id_ed25519/i,
   /[/\\]\.netrc/i,

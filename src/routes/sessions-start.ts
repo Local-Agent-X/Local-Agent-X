@@ -5,6 +5,11 @@
  * waiting for it (session/start-linked-chat.ts); the starting chat hears when
  * the turn is done.
  *
+ * The client names the offer by its chat and the call that made it
+ * (`toolCallId`), and the server reads it from the stored chat; the text it
+ * sends beside that is used only when the offer is not stored yet, or by a
+ * client that sends no id.
+ *
  * The offer came from a tool call, so its title, brief and folder are bounded
  * here as the tool bounds them, and the starting chat must exist. A second tap
  * on the same offer (both clients, a double tap) returns the chat the first one
@@ -16,6 +21,7 @@ import { createHash } from "node:crypto";
 import type { ServerContext } from "../server-context.js";
 import { isValidSessionId, readBody, jsonResponse } from "../server-utils.js";
 import { sessionOfferOf } from "../tools/session-start-tool.js";
+import { carriesMask, storedSessionOffer } from "../session/stored-offer.js";
 import { StartChatError, startLinkedChat, type StartedChat } from "../session/start-linked-chat.js";
 
 /** Offers already started: offer key → the chat it started, for 24 hours. */
@@ -34,9 +40,18 @@ export async function handleSessionStart(req: IncomingMessage, res: ServerRespon
   try { body = JSON.parse(await readBody(req)); } catch { json(400, { error: "Invalid JSON" }); return; }
   const originId = String(body.sessionId || "");
   if (!originId || !isValidSessionId(originId)) { json(400, { error: "Invalid session ID" }); return; }
-  const offer = sessionOfferOf(body);
-  if (!offer) { json(400, { error: "A title and a brief are required." }); return; }
+  const posted = sessionOfferOf(body);
+  const callId = typeof body.toolCallId === "string" && body.toolCallId ? body.toolCallId : undefined;
+  if (!posted && !callId) { json(400, { error: "A title and a brief are required." }); return; }
   if (!ctx.sessionStore.load(originId)) { json(404, { error: "The chat that offered this is gone." }); return; }
+  // What the card showed may be a masked copy: the offer itself is the stored
+  // one. A tap while the offering turn still runs finds none stored yet, and
+  // that live card shows the offer as it was made.
+  const offer = storedSessionOffer(ctx.getOrCreateSession(originId).messages, { callId }, posted) ?? posted;
+  if (!offer || (offer === posted && carriesMask(offer.title, offer.brief, offer.folder))) {
+    json(409, { error: "This offer could not be found in its chat. Ask for it again there." });
+    return;
+  }
 
   const now = Date.now();
   for (const [k, v] of started) if (now - v.at > STARTED_TTL_MS) started.delete(k);

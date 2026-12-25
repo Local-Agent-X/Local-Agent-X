@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeErrorMessage, corsHeaders } from "../../server-utils.js";
-import { redactCredentials } from "../../security/index.js";
+import { displayCopy } from "../../session/display-copy.js";
 import { listAuditFiles } from "../../threat/audit-crypto.js";
 
 export const handleExportRoutes: RouteHandler = async (method, url, req, res, ctx) => {
@@ -18,8 +18,8 @@ export const handleExportRoutes: RouteHandler = async (method, url, req, res, ct
     const id = url.pathname.split("/").pop()!;
     await ctx.flushSession(id);
     const session = ctx.getOrCreateSession(id);
-    const redacted = session.messages.map(m => ({ role: m.role, content: typeof m.content === "string" ? redactCredentials(m.content) : m.content }));
-    json(200, { ...session, messages: redacted }); return true;
+    const messages = session.messages.map(m => ({ role: m.role, content: m.content }));
+    json(200, displayCopy({ ...session, messages }, { userWords: "masked" })); return true;
   }
 
   // SIEM log export

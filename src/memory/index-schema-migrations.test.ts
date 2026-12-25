@@ -73,7 +73,7 @@ describe("schema v12 fact provenance migration", () => {
       const rows = db.prepare("SELECT provenance FROM facts ORDER BY id").all() as Array<{ provenance: string | null }>;
       expect(rows).toEqual([{ provenance: null }, { provenance: null }]);
       expect(schemaVersion(db)).toBe(CURRENT_SCHEMA_VERSION);
-      expect(CURRENT_SCHEMA_VERSION).toBe(22);
+      expect(CURRENT_SCHEMA_VERSION).toBe(23);
     } finally {
       db.close();
     }
@@ -248,11 +248,11 @@ describe("schema v17/v18 re-chunks sessions (harness rows as user text; duplicat
     initSchema(db);
     db.exec(`UPDATE meta SET value = '16' WHERE key = 'schema_version'`);
     db.prepare("INSERT INTO files (path, source, hash, mtime, size) VALUES ('sessions/chat-a.jsonl', 'session', 'abc', 0, 0)").run();
-    db.prepare("INSERT INTO files (path, source, hash, mtime, size) VALUES ('bank/entities/odalys.md', 'entity', 'def', 0, 0)").run();
+    db.prepare("INSERT INTO files (path, source, hash, mtime, size) VALUES ('import/chatgpt/c1', 'import', 'def', 0, 0)").run();
     initSchema(db);
     const hash = (p: string) => (db.prepare("SELECT hash FROM files WHERE path = ?").get(p) as { hash: string }).hash;
     expect(hash("sessions/chat-a.jsonl")).toBe("");
-    expect(hash("bank/entities/odalys.md")).toBe("def");
+    expect(hash("import/chatgpt/c1")).toBe("def");
   });
 
   it("an install already at v17 re-chunks once more for v18", () => {
@@ -276,6 +276,27 @@ describe("schema v20 project document text", () => {
       expect(hashes).toEqual([{ path: "memory/x.md", hash: "keep" }, { path: "project/proj-a/docs/a.md", hash: "" }]);
       db.prepare("INSERT INTO project_doc_text (path, file, text) VALUES ('project/proj-a/docs/a.md', '/w/a.md', 'body')").run();
       expect(schemaVersion(db)).toBe(CURRENT_SCHEMA_VERSION);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("schema v23 re-cuts memory files", () => {
+  it("queues every re-cut kind once, leaves the others, and adds the change clock", () => {
+    const db = new Database(":memory:");
+    try {
+      initSchema(db);
+      db.exec(`UPDATE meta SET value = '22' WHERE key = 'schema_version'`);
+      const kinds = ["entity", "daily-log", "session-summary", "personality", "mind", "session", "import", "project-doc", "inbox"];
+      for (const kind of kinds) db.prepare("INSERT INTO files (path, source, hash, mtime, size) VALUES (?, ?, 'stamp', 1, 1)").run(kind, kind);
+      const queued = () => (db.prepare("SELECT source FROM files WHERE hash = '' ORDER BY source").all() as Array<{ source: string }>).map((r) => r.source);
+      initSchema(db);
+      expect(queued()).toEqual(["daily-log", "entity", "mind", "personality", "session-summary"]);
+      expect((db.prepare("PRAGMA table_info(chunks)").all() as Array<{ name: string }>).map((c) => c.name)).toContain("changed_at");
+      db.exec("UPDATE files SET hash = 'stamp'");
+      initSchema(db);
+      expect(queued()).toEqual([]);
     } finally {
       db.close();
     }

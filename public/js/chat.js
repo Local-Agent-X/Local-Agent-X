@@ -62,7 +62,7 @@ async function moveChatToCode(chatId, e) {
   if (!chat) return;
   if (chat._needsHydrate && typeof hydrateChat === 'function') { try { await hydrateChat(chat); } catch {} }
   const offer = latestHandoffOf(chat);
-  if (offer && await continueInCodeSession(chat.id, null, { folder: offer.folder, brief: offer.brief })) {
+  if (offer && await continueInCodeSession(chat.id, null, offer)) {
     offer.status = 'opened';
     saveChats();
     return;
@@ -74,9 +74,16 @@ async function moveChatToCode(chatId, e) {
   sendMessage({ fromApp: true });
 }
 
+// A handoff notice as the server is told it: by the call that offered it (its
+// id is "ch-<call id>"), since a reloaded chat draws it from a masked copy.
+function _handoffRef(n) {
+  const callId = typeof n.id === 'string' && n.id.startsWith('ch-') ? n.id.slice(3) : '';
+  return { ...(callId ? { toolCallId: callId } : {}), folder: n.folder, brief: n.brief };
+}
+
 /**
  * Continue a chat's work as a code session, from the agent's code_handoff
- * offer ({ folder, brief }): a code session (fewer prompt parts, the coding
+ * offer (its notice, { id, folder, brief }): a code session (fewer prompt parts, the coding
  * kit up front) on that repo, as its project, starting from the brief rather
  * than the whole chat. A session's mode is fixed at creation, so this is how
  * a chat "switches". Its first turn starts on the brief at once. Resolves
@@ -90,7 +97,7 @@ async function continueInCodeSession(chatId, e, handoff) {
     const res = await apiFetch('/api/sessions/fork', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId: chat.id, atIndex: chat.messages.length - 1, mode: 'code', handoff }),
+      body: JSON.stringify({ sessionId: chat.id, atIndex: chat.messages.length - 1, mode: 'code', handoff: _handoffRef(handoff) }),
     });
     const data = await res.json();
     if (!data.ok) return false;
@@ -112,7 +119,7 @@ async function continueInCodeSession(chatId, e, handoff) {
     selectChat(data.forkId);
     // The click is the go-ahead: the session starts on the brief rather than
     // opening blank and waiting for the user to say "go" (2026-11-20).
-    startFromHandoff(handoff.brief);
+    startFromHandoff(data.handoffBrief || handoff.brief);
     return true;
   } catch (err) {
     console.warn('[continue-in-code] Error:', err.message);

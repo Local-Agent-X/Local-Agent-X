@@ -263,6 +263,33 @@ describe("autoExtractAndSave — Phase 2 write paths", () => {
     expect(readDailyLogOrEmpty()).toContain("Aria");
   });
 
+  it("user_name → goes in the top block, never on a relative's Name line or a second one below", async () => {
+    __nextReturn = { user_name: "Alex" };
+    writeFileSync(join(memoryDir(), "USER.md"), "# About Me\n- Role: owner\n\n## Family\n- Name: Jenny\n", "utf-8");
+
+    await autoExtractAndSave(memory, "I'm Alex", "hey Alex");
+
+    expect(readFileSync(join(memoryDir(), "USER.md"), "utf-8")).toMatch(/^# About Me\n- Name: Alex\n- Role: owner\n\n## Family\n- Name: Jenny\s*$/);
+  });
+
+  it("user_name → keeps a name typed without the dash", async () => {
+    __nextReturn = { user_name: "Pierre" };
+    writeFileSync(join(memoryDir(), "USER.md"), "# About Me\nName: Peter\n", "utf-8");
+
+    await autoExtractAndSave(memory, "Je m'appelle Pierre.", "ok");
+
+    expect(readFileSync(join(memoryDir(), "USER.md"), "utf-8")).toBe("# About Me\nName: Peter\n");
+  });
+
+  it("agent_name → a file with no title gets the agent's, not the user's", async () => {
+    __nextReturn = { agent_name: "Aria" };
+    writeFileSync(join(memoryDir(), "IDENTITY.md"), "- Vibe: direct\n", "utf-8");
+
+    await autoExtractAndSave(memory, "call yourself Aria", "ok");
+
+    expect(readFileSync(join(memoryDir(), "IDENTITY.md"), "utf-8")).toMatch(/^# Agent Identity\n\n- Name: Aria\n\n- Vibe: direct\s*$/);
+  });
+
   it("user_name → appends Name bullet to USER.md when missing", async () => {
     __nextReturn = { user_name: "Alex" };
     writeFileSync(join(memoryDir(), "USER.md"), "# User\n- Role: developer\n", "utf-8");

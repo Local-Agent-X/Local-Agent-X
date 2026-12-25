@@ -124,7 +124,7 @@ export function createSaveTools(memory: MemoryIndex) {
         const filePath = join(memory["memoryDir"], fileName);
         return withProfileWrite(memory["memoryDir"], async () => {
           const existing = existsSync(filePath) ? readFileSync(filePath, "utf-8") : "";
-          const updated = setUserScalarField(existing, field, value);
+          const updated = setUserScalarField(existing, field, value, args.profile === "identity" ? "identity" : "user");
           // Funnel through the same dedupe + safety gate every other write uses.
           const safe = await dedupeProfileMarkdownConfirmed(updated);
           try {

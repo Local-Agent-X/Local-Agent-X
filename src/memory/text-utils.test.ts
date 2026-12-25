@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { STOP_WORDS, contentWords, jaccardSimilarity, splitWords, tokenizeBasic, tokenizeStrict } from "./text-utils.js";
+import { STOP_WORDS, contentWords, jaccardSimilarity, nameWords, splitWords, tokenizeBasic, tokenizeStrict } from "./text-utils.js";
 import { extractKeywords } from "./utils.js";
 
 describe("jaccardSimilarity", () => {
@@ -31,6 +31,15 @@ describe("splitWords", () => {
     expect(splitWords("मुझे हिंदी पसंद है")).toEqual(["मुझे", "हिंदी", "पसंद", "है"]);
     expect(splitWords("أُحِبُّ القهوة")).toEqual(["أُحِبُّ", "القهوة"]);
     expect(splitWords("ฉันชอบกาแฟ ร้อน")).toEqual(["ฉันชอบกาแฟ", "ร้อน"]);
+  });
+});
+
+describe("nameWords", () => {
+  it("splits a name at hyphens, underscores and humps, and keeps a humped name whole too", () => {
+    expect(nameWords("invoice-tracker_v2")).toEqual(["invoice", "tracker", "v2"]);
+    expect(nameWords("InvoiceTracker")).toEqual(["invoice", "tracker", "invoicetracker"]);
+    expect(nameWords("PDFViewer")).toEqual(["pdf", "viewer", "pdfviewer"]);
+    expect(nameWords("учёт-расходов")).toEqual(["учёт", "расходов"]);
   });
 });
 

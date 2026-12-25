@@ -18,10 +18,14 @@ import { notifyProcessRelayParent } from "./process-relay-parent-hook.js";
 import type { ProcessRelayNotice } from "./process-relay-contract.js";
 import {
   claimProcessExecution,
+  countSilenceFromNow,
+  isIncarnationOf,
+  LiveExecutionOwnerError,
   ownerEvidence,
+  readClaimOwner,
   readProcessExecutionClaim,
   removeProcessExecutionClaim,
-  type ProcessClaimIdentity,
+  type ProcessClaimLivenessOptions,
   type ProcessExecutionClaim,
 } from "./process-execution-claim.js";
 import { OP_TYPE, DELEGATED_OP_LABEL } from "../ops/op-types.js";
@@ -37,7 +41,7 @@ export interface ProcessBackendOptions {
   execArgv?: string[];
   now?: () => number;
   spawn?: typeof fork;
-  isPidAlive?: (pid: number) => boolean;
+  isPidAlive?: ProcessClaimLivenessOptions["isPidAlive"];
   readyTimeoutMs?: number;
   onRelayNotice?: (notice: ProcessRelayNotice) => void;
   onFinalReconcile?: (opId: string) => void;
@@ -48,6 +52,7 @@ interface ReadyMessage {
   token: string;
   pid: number;
   processStartedAt: string;
+  incarnation?: string;
 }
 
 export class ProcessExecutionBackend implements ExecutionBackend {
@@ -57,7 +62,7 @@ export class ProcessExecutionBackend implements ExecutionBackend {
   private readonly execArgv: string[] | undefined;
   private readonly now: () => number;
   private readonly spawn: typeof fork;
-  private readonly pidAlive: (pid: number) => boolean;
+  private readonly pidAlive: ProcessClaimLivenessOptions["isPidAlive"];
   private readonly readyTimeoutMs: number;
   private readonly onRelayNotice: (notice: ProcessRelayNotice) => void;
   private readonly onFinalReconcile: (opId: string) => void;
@@ -67,7 +72,7 @@ export class ProcessExecutionBackend implements ExecutionBackend {
     this.execArgv = options.execArgv;
     this.now = options.now ?? Date.now;
     this.spawn = options.spawn ?? fork;
-    this.pidAlive = options.isPidAlive ?? isPidAlive;
+    this.pidAlive = options.isPidAlive;
     this.readyTimeoutMs = options.readyTimeoutMs ?? READY_TIMEOUT_MS;
     this.onRelayNotice = options.onRelayNotice ?? notifyProcessRelayParent;
     this.onFinalReconcile = options.onFinalReconcile ?? notifyProcessRelayParent;
@@ -119,7 +124,16 @@ export class ProcessExecutionBackend implements ExecutionBackend {
 
   startWithoutAdapter(request: ExecutionBackendStartWithoutAdapterRequest): ExecutionHandle {
     this.assertEligible(request.op, request.placement);
-    this.reclaimDeadClaim(request.op.id);
+    // Only a claim left behind costs a look at its owner, and not a blocking
+    // one; an op with none starts its worker at once.
+    return {
+      done: readProcessExecutionClaim(request.op.id)
+        ? this.reclaimDeadClaim(request.op.id).then(() => this.runInWorker(request))
+        : this.runInWorker(request),
+    };
+  }
+
+  private runInWorker(request: ExecutionBackendStartWithoutAdapterRequest): Promise<void> {
     const token = randomUUID();
     const spawnedAt = this.now();
     const runtimeConfig = getRuntimeConfig();
@@ -140,20 +154,18 @@ export class ProcessExecutionBackend implements ExecutionBackend {
         LAX_WORKSPACE: runtimeConfig.workspace,
       },
     });
-    return {
-      done: handoffAndWait({
-        child,
-        opId: request.op.id,
-        backendId: this.id,
-        placement: request.placement,
-        token,
-        spawnedAt,
-        now: this.now,
-        readyTimeoutMs: this.readyTimeoutMs,
-        onRelayNotice: this.onRelayNotice,
-        onFinalReconcile: this.onFinalReconcile,
-      }),
-    };
+    return handoffAndWait({
+      child,
+      opId: request.op.id,
+      backendId: this.id,
+      placement: request.placement,
+      token,
+      spawnedAt,
+      now: this.now,
+      readyTimeoutMs: this.readyTimeoutMs,
+      onRelayNotice: this.onRelayNotice,
+      onFinalReconcile: this.onFinalReconcile,
+    });
   }
 
   private assertEligible(op: Op, placement: ExecutionPlacement): void {
@@ -165,17 +177,20 @@ export class ProcessExecutionBackend implements ExecutionBackend {
     }
   }
 
-  private reclaimDeadClaim(opId: string): void {
-    const existing = readProcessExecutionClaim(opId);
-    if (!existing) return;
+  private async reclaimDeadClaim(opId: string): Promise<void> {
+    const seen = readProcessExecutionClaim(opId);
+    if (seen && !this.pidAlive) await readClaimOwner(seen, this.now());
+    // Read again: the owner may have let its claim go meanwhile.
+    const recorded = readProcessExecutionClaim(opId);
+    if (!recorded) return;
+    const existing = countSilenceFromNow(recorded, this.now());
     // Reclaim requires EVIDENCE of death, not absence of a heartbeat: a claim
     // whose pid is still alive with a stale heartbeat ("unknown") is a starved
     // owner, and stealing its claim would put two processes on one op. Throw
-    // on both "alive" and "unknown" — the launch retries after the owner
-    // either recovers (refreshes) or verifiably dies.
-    if (ownerEvidence(existing, { now: this.now, isPidAlive: this.pidAlive }) !== "dead") {
-      throw new Error("operation already has a live process owner");
-    }
+    // on both "alive" and "unknown" — the op waits, spending no launch attempt
+    // (execution-owner-wait.ts), until the owner exits or its claim goes stale.
+    const evidence = ownerEvidence(existing, { now: this.now, isPidAlive: this.pidAlive });
+    if (evidence !== "dead") throw new LiveExecutionOwnerError(existing, evidence);
     if (!removeProcessExecutionClaim(existing)) {
       throw new Error("process ownership changed during reclaim");
     }
@@ -274,6 +289,7 @@ function handoffAndWait(input: HandoffInput): Promise<void> {
         token,
         pid: ready.pid,
         processStartedAt: ready.processStartedAt,
+        ...(ready.incarnation ? { incarnation: ready.incarnation } : {}),
         heartbeatAt: new Date(now()).toISOString(),
       };
       if (!claimProcessExecution(claim)) {
@@ -315,7 +331,8 @@ function parseReady(
   const ready = value as Partial<ReadyMessage> | null;
   if (!ready || ready.type !== "ready" || ready.token !== token
     || !Number.isSafeInteger(ready.pid) || ready.pid !== childPid
-    || typeof ready.processStartedAt !== "string") return null;
+    || typeof ready.processStartedAt !== "string"
+    || (ready.incarnation !== undefined && !isIncarnationOf(ready.pid as number, ready.incarnation))) return null;
   const startedAt = Date.parse(ready.processStartedAt);
   if (!Number.isFinite(startedAt)
     || new Date(startedAt).toISOString() !== ready.processStartedAt
@@ -334,13 +351,4 @@ export function defaultEntryPath(): string {
   const js = fileURLToPath(new URL("./process-worker-entry.js", import.meta.url));
   if (existsSync(js)) return js;
   return fileURLToPath(new URL("./process-worker-entry.ts", import.meta.url));
-}
-
-function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }

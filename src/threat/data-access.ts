@@ -9,6 +9,7 @@
 import type { DataClassification } from "./classification.js";
 import { isSensitivePath, sensitivePathsReadByCommand } from "../data-lineage/index.js";
 import { callPaths, hasCapability, shellCommandOf, TOOL_PATH_ARGS } from "../tool-registry.js";
+import { cwdOf } from "../tool-execution/internal-args.js";
 
 /** The kinds of source an exfil pattern is attributed to (and the trust
  *  ledger's fingerprint prefix): a read that names a path, a shell command,
@@ -44,9 +45,9 @@ function declaredCallPaths(toolName: string, args: Record<string, unknown>): { r
 /** Does a shell command READ sensitive data? A credential-file operand of a
  *  command whose output can carry its bytes (the same argv walk the taint
  *  policy uses), or a read verb over /etc or the registry. */
-function isCommandSensitive(command: string): boolean {
+function isCommandSensitive(command: string, cwd: string | undefined): boolean {
   const c = command.toLowerCase();
-  if (sensitivePathsReadByCommand(command).length > 0) return true;
+  if (sensitivePathsReadByCommand(command, cwd).length > 0) return true;
   return /\b(cat|type|more|less|head|tail|get-content)\b/.test(c) && (/\/etc\//.test(c) || /registry/.test(c));
 }
 
@@ -69,7 +70,7 @@ export function classifyAccess(
   if ((hasCapability(toolName, "sensitive-read") || shell) && paths.writes.length === 0) {
     if (shell) {
       const command = shellCommandOf(toolName, args) ?? "";
-      return { type: "shell", target: command || toolName, sensitive: contentSensitive || isCommandSensitive(command), timestamp };
+      return { type: "shell", target: command || toolName, sensitive: contentSensitive || isCommandSensitive(command, cwdOf(args)), timestamp };
     }
     if (TOOL_PATH_ARGS[toolName]) {
       const sensitive = contentSensitive || paths.reads.some((p) => isSensitivePath(p));

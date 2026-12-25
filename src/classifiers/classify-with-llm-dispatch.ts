@@ -122,7 +122,7 @@ export async function resolveProviderCall(input: ProviderCallInput): Promise<Pro
       // derived budget could go to reasoning and leave no answer. The reader's
       // maxChars cut bounds the call instead. A failed or cut request throws
       // (stream-text.ts), so the caller falls back to its regex verdict.
-      return anthropicStreamText(stream, { maxChars });
+      return anthropicStreamText(stream, { maxChars, signal: linkedSignal });
     })());
   } else if (provider === "codex") {
     return callResult((async () => {

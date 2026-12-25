@@ -71,7 +71,7 @@ export function defaultAnthropicTransport(pinned?: { credential: string; source:
         yield {
           type: "error",
           code: "auth_unavailable",
-          message: scrub((e as Error).message ?? "anthropic auth not configured"),
+          message: (e as Error).message ?? "anthropic auth not configured",
           retryable: false,
         };
         yield { type: "done" };
@@ -138,7 +138,7 @@ export function defaultAnthropicTransport(pinned?: { credential: string; source:
             yield {
               type: "error",
               code: "transport_error",
-              message: scrub(ev.error ?? "unknown anthropic transport error"),
+              message: ev.error ?? "unknown anthropic transport error",
               retryable: false,
               ...carriedErrorFields(ev),
             };
@@ -158,7 +158,7 @@ export function defaultAnthropicTransport(pinned?: { credential: string; source:
         yield {
           type: "error",
           code: "transport_exception",
-          message: scrub((e as Error).message ?? String(e)),
+          message: (e as Error).message ?? String(e),
           retryable: false,
           ...providerErrorFieldsOf(e),
         };
@@ -251,13 +251,4 @@ function toOpenAiMessage(m: AnthropicTransportRequest["messages"][number]): Chat
     tool_call_id: m.toolCallId ?? "tc-unknown",
     content: m.content,
   } as ChatCompletionMessageParam;
-}
-
-function scrub(s: string): string {
-  if (!s) return s;
-  return s
-    .replace(/sk-ant-[a-zA-Z0-9_\-]+/g, "[REDACTED_API_KEY]")
-    .replace(/sk-ant-oat[a-zA-Z0-9_\-]+/g, "[REDACTED_OAUTH]")
-    .replace(/oauth:[a-zA-Z0-9_\-\.]+/g, "[REDACTED_OAUTH]")
-    .replace(/Bearer\s+[a-zA-Z0-9_\-\.]+/gi, "Bearer [REDACTED]");
 }

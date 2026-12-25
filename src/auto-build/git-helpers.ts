@@ -209,6 +209,10 @@ const LOOP_EXCLUDES = [
   "out/",
   "coverage/",
   "*.log",
+  // What LAX keeps beside an app (app-runtime/app-build-brief.ts, the smoke
+  // check's screenshots). Out of commits, but not one of the engine's files
+  // below: those stay out of sync too, and the app's description must sync.
+  ".lax-build/",
   ...ENGINE_STATE_PATTERNS,
 ];
 const EXCLUDE_MARKER = "# lax-auto-build excludes";

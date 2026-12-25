@@ -8,22 +8,34 @@ import { join } from "node:path";
 function queryProcessStart(pid: number): string | null {
   try {
     process.kill(pid, 0);
-    if (process.platform === "win32") {
-      return execFileSync("powershell.exe", startTimeArgs(pid), { encoding: "utf-8", timeout: 5_000, windowsHide: true }).trim();
-    }
-    return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
-      encoding: "utf-8", timeout: 5_000,
-    }).trim() || null;
+    const [file, args] = startTimeCommand(pid);
+    return execFileSync(file, args, START_TIME_OPTIONS).trim() || null;
   } catch {
     return null;
   }
 }
 
-function startTimeArgs(pid: number): string[] {
-  return [
+/** queryProcessStart without blocking the event loop. */
+function queryProcessStartInBackground(pid: number): Promise<string | null> {
+  return new Promise(resolve => {
+    try {
+      process.kill(pid, 0);
+      const [file, args] = startTimeCommand(pid);
+      execFile(file, args, START_TIME_OPTIONS, (err, out) => resolve(err ? null : out.trim() || null));
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+const START_TIME_OPTIONS = { encoding: "utf-8", timeout: 5_000, windowsHide: true } as const;
+
+function startTimeCommand(pid: number): [file: string, args: string[]] {
+  if (process.platform !== "win32") return ["ps", ["-o", "lstart=", "-p", String(pid)]];
+  return ["powershell.exe", [
     "-NoProfile", "-NonInteractive", "-Command",
     `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().Ticks`,
-  ];
+  ]];
 }
 
 // This process's own start, read once. Read in the background as the module
@@ -32,19 +44,17 @@ function startTimeArgs(pid: number): string[] {
 // synchronously once.
 let selfStart: string | undefined;
 function readSelfStartInBackground(): void {
-  const done = (out: string | null) => { if (selfStart === undefined) selfStart = out || fallbackSelfStart(); };
-  try {
-    if (process.platform === "win32") {
-      execFile("powershell.exe", startTimeArgs(process.pid), { encoding: "utf-8", timeout: 5_000, windowsHide: true }, (err, out) => done(err ? null : out.trim()));
-    } else {
-      execFile("ps", ["-o", "lstart=", "-p", String(process.pid)], { encoding: "utf-8", timeout: 5_000 }, (err, out) => done(err ? null : out.trim()));
-    }
-  } catch { done(null); }
+  void queryProcessStartInBackground(process.pid)
+    .then(start => { if (selfStart === undefined) selfStart = start ?? fallbackSelfStart(); });
 }
 readSelfStartInBackground();
 
+const FALLBACK_START = "fallback-";
+
+/** This process's start by its own clock, for when the OS's record of it could
+ *  not be read. Another process can never match it against that record. */
 function fallbackSelfStart(): string {
-  return `fallback-${Math.round(Date.now() - process.uptime() * 1000)}`;
+  return `${FALLBACK_START}${Math.round(Date.now() - process.uptime() * 1000)}`;
 }
 
 function processStart(pid: number): string | null {
@@ -61,12 +71,15 @@ export function currentProcessIncarnation(): string {
  * Whether the process at `pid` is the one `incarnation` names: true when its
  * start time matches, false when the pid is gone or now belongs to a later
  * process (Windows reuses pids quickly), null when its start time can't be
- * read. A caller that must never let two runs act at once treats null as
+ * read, or when the process could not read its own as it recorded itself (its
+ * incarnation then holds its own clock's start, which the OS's never equals).
+ * A caller that must never let two runs act at once treats null as
  * alive; a caller cleaning up after the dead may treat it as gone.
  */
 export function processIncarnationMatches(pid: number, incarnation: string): boolean | null {
   try { process.kill(pid, 0); }
   catch (e) { if ((e as NodeJS.ErrnoException).code === "ESRCH") return false; }
+  if (pid !== process.pid && incarnation.startsWith(`${pid}:${FALLBACK_START}`)) return null;
   const started = processStart(pid);
   if (started === null) return null;
   return incarnation === `${pid}:${started}`;
@@ -89,6 +102,60 @@ export function processAlive(pid: number, incarnation?: string): boolean {
   if (incarnation) return processIncarnationMatches(pid, incarnation) !== false;
   try { process.kill(pid, 0); return true; }
   catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
+}
+
+// What was read of an owner's start time, by the incarnation it was compared
+// with: whether they matched, and when the read began. A match holds while the
+// pid exists; a mismatch is final; a start time that could not be read is asked
+// for again after a while (the lookup may only have timed out).
+const startReads = new Map<string, { same: boolean | null; at: number }>();
+const startReadsUnderway = new Map<string, Promise<void>>();
+const UNREADABLE_RETRY_MS = 60_000;
+
+/** processIncarnationMatches from what has been read so far, never asking the
+ *  OS for another process's start time; undefined when that has to be read. */
+function matchAsRead(pid: number, incarnation: string, readSince: number): boolean | null | undefined {
+  if (processGone(pid)) {
+    startReads.delete(incarnation);
+    return false;
+  }
+  if (pid === process.pid || incarnation.startsWith(`${pid}:${FALLBACK_START}`)) return processIncarnationMatches(pid, incarnation);
+  const read = startReads.get(incarnation);
+  if (!read || (read.same === true && read.at < readSince)
+    || (read.same === null && Date.now() - read.at >= UNREADABLE_RETRY_MS)) return undefined;
+  return read.same;
+}
+
+/**
+ * Read, without blocking the event loop, what processAliveAsRead needs to judge
+ * this owner. Spawns nothing when that is already known. `readSince` asks for a
+ * match read no earlier than that: a pid can be reused between two looks, so a
+ * caller with a new reason to doubt its owner (it went silent) has it read again.
+ */
+export function readProcessStart(pid: number, incarnation: string, readSince = 0): Promise<void> {
+  if (matchAsRead(pid, incarnation, readSince) !== undefined) return Promise.resolve();
+  const underway = startReadsUnderway.get(incarnation);
+  if (underway) return underway;
+  const at = Date.now();
+  const reading = queryProcessStartInBackground(pid).then(start => {
+    startReadsUnderway.delete(incarnation);
+    startReads.set(incarnation, { same: start === null ? null : incarnation === `${pid}:${start}`, at });
+  });
+  startReadsUnderway.set(incarnation, reading);
+  return reading;
+}
+
+/**
+ * processAlive for a caller on the server's event loop that asks again and
+ * again: it never blocks on the start-time lookup (0.6 s, up to 5 s on a busy
+ * Windows machine). An owner whose start time has not been read yet reads as
+ * alive, and the read is started for the next time it is asked.
+ */
+export function processAliveAsRead(pid: number, incarnation?: string, readSince = 0): boolean {
+  if (!incarnation) return processAlive(pid);
+  const match = matchAsRead(pid, incarnation, readSince);
+  if (match === undefined) void readProcessStart(pid, incarnation, readSince);
+  return match !== false;
 }
 
 /**

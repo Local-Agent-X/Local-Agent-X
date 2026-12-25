@@ -50,8 +50,11 @@ export {
   isSensitivePath,
   isSensitiveAttachmentPath,
   detectSecretsInOutput,
-  sensitivePathsReadByCommand,
 } from "./paths.js";
+
+export { credentialFilesNamed, filesReadByCommand, sensitivePathsReadByCommand, isPlacedPath } from "./command-reads.js";
+export type { CommandRead } from "./command-reads.js";
+export type { CommandStage } from "./command-pipelines.js";
 
 export {
   isSecretEndpointUrl,

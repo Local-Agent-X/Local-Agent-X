@@ -21,7 +21,7 @@ import { shellCommandOf } from "../tool-registry.js";
 import { shellDeletes, type ShellDelete } from "../security/layer/shell-delete-targets.js";
 import { deleteLine } from "./delete-prefix.js";
 import { shellTreeDeleteScope } from "./tree-delete-scope.js";
-import { proofText } from "./shell-proof-text.js";
+import { proofText } from "../security/layer/shell-proof-text.js";
 import { argsLine } from "./approval-context.js";
 import { strongerConsent, type Consent } from "../autonomy/agent-in-command.js";
 

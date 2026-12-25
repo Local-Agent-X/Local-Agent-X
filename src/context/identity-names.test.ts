@@ -51,12 +51,9 @@ describe("identityNamesFrom — the two names, from their own blocks only", () =
   });
 
   it.each([
-    "- Name: (not yet named)\n- Emoji:\n- Name: Nova\n",
     "- Name: (not yet named)\n\n## Retired names\n- Name: Pinch\n",
     "- Name:\n- Location:\n\n## Family\n- Name: Jenny\n",
-    "- Name:\n- Name: Peter\n",
-    "- Name:\nPeter\nName: Jenny\n",
-  ])("only the first Name line counts for the prompt: no later one fills in for it: %j", (profile) => {
+  ])("a Name under a later heading never fills in for a blank one: %j", (profile) => {
     expect(both(profile)).toEqual({});
   });
 
@@ -71,8 +68,11 @@ describe("identityNamesFrom — the two names, from their own blocks only", () =
     ["- name: Peter\n\n## Family\n- Name: Jenny\n", "Peter"],
     ["- name: Nova\n\n## Retired names\n- Name: Pinch\n", "Nova"],
     ["Name: Peter  \r\n- Name: Jenny\r\n", "Peter"],
-    ["  -  NAME:Peter\n", "Peter"],
-  ])("the first name typed wins, however its line was typed: %j", (profile, name) => {
+    ["-  NAME:Peter\n", "Peter"],
+    ["- Name: (not yet named)\n- Emoji:\n- Name: Nova\n", "Nova"],
+    ["- Name:\n- Name: Peter\n", "Peter"],
+    ["- Name:\nPeter\nName: Jenny\n", "Jenny"],
+  ])("the first real name in the top block wins, however its line was typed: %j", (profile, name) => {
     expect(both(profile)).toEqual({ agent: name, user: name });
   });
 

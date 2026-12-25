@@ -51,7 +51,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   calls.length = 0;
   transcribeOggBuffer.mockReset();
-  dispatchReplyToJid.mockReset().mockResolvedValue(true);
+  dispatchReplyToJid.mockReset().mockImplementation(async (deps, jid, _phone, reply) => deps.sendToJid(jid, reply.text));
 });
 afterEach(() => { vi.useRealTimers(); });
 

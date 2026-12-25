@@ -24,6 +24,24 @@ import { onEventOf, sessionIdOf, toolCallIdOf } from "../tool-execution/internal
 const isDir = (p: string) => existsSync(p) && statSync(p).isDirectory();
 const isFile = (p: string) => existsSync(p) && statSync(p).isFile();
 
+export interface CodeHandoff {
+  folder: string;
+  /** The brief's path inside the folder, with forward slashes. */
+  brief: string;
+}
+
+/** The handoff the arguments describe, or why it cannot be offered. */
+export function handoffOf(args: Record<string, unknown>, sessionId: string | undefined): CodeHandoff | { error: string } {
+  const folder = resolveAgentPath(String(args.folder ?? ""), sessionId);
+  const brief = resolveAgentPath(String(args.brief ?? ""), sessionId);
+  if (!isDir(folder)) return { error: `${folder} is not a folder. Pass the repo the work happens in.` };
+  const rel = relative(folder, brief);
+  if (rel.startsWith("..") || isAbsolute(rel) || !isFile(brief)) {
+    return { error: `${brief} is not a file inside ${folder}. Write the brief inside the repo first (e.g. docs/handoff/), then offer it.` };
+  }
+  return { folder, brief: rel.replace(/\\/g, "/") };
+}
+
 export const codeHandoffTool: ToolDefinition = {
   name: "code_handoff",
   description:
@@ -40,22 +58,15 @@ export const codeHandoffTool: ToolDefinition = {
     required: ["folder", "brief"],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const sessionId = sessionIdOf(args);
-    const folder = resolveAgentPath(String(args.folder ?? ""), sessionId);
-    const brief = resolveAgentPath(String(args.brief ?? ""), sessionId);
-    if (!isDir(folder)) return err(`${folder} is not a folder. Pass the repo the work happens in.`);
-    const rel = relative(folder, brief);
-    if (rel.startsWith("..") || isAbsolute(rel) || !isFile(brief)) {
-      return err(`${brief} is not a file inside ${folder}. Write the brief inside the repo first (e.g. docs/handoff/), then offer it.`);
-    }
-    const handoff = { folder, brief: rel.replace(/\\/g, "/") };
+    const handoff = handoffOf(args, sessionIdOf(args));
+    if ("error" in handoff) return err(handoff.error);
     onEventOf(args)?.({ type: "code_handoff", toolCallId: toolCallIdOf(args) ?? "", ...handoff });
     // The result keeps the offer too: the event lives only in the open tab, and
     // a reloaded chat rebuilds the button from this (session-ui-projection.ts).
     return ok(
-      `Offered: a "Continue in Code mode" button is under your reply; it opens a code session on ${folder} starting from ${rel}. ` +
+      `Offered: a "Continue in Code mode" button is under your reply; it opens a code session on ${handoff.folder} starting from ${handoff.brief}. ` +
       "Say in a line why Code mode suits this work. The user decides; if they keep going here, keep going here.",
-      { handoff },
+      { handoff: { ...handoff } },
     );
   },
 };

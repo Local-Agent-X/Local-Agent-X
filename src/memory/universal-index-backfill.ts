@@ -30,6 +30,7 @@ import { readdir } from "node:fs/promises";
 import { basename } from "node:path";
 import { yieldEventLoop } from "../util/time.js";
 import type { CanonicalSource } from "./types.js";
+import type { IndexFileOptions } from "./index-memory-file.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("memory.universal-index-backfill");
@@ -59,18 +60,11 @@ export interface BackfillDirs {
 /** The per-file indexers the walk drives. UniversalIndex implements this —
  *  the walk owns iteration + pacing only, never how a file is chunked. */
 export interface BackfillIndexers {
-  indexEntityPage(slug: string): Promise<IndexResult>;
-  indexDailyLog(date?: Date): Promise<IndexResult>;
-  indexSessionSummary(sessionId: string): Promise<IndexResult>;
-  indexSessionTranscript(sessionId: string): Promise<IndexResult>;
-  indexPersonalityFile(filename: string): Promise<IndexResult>;
-}
-
-export interface BackfillOptions {
-  force?: boolean;
-  /** Clears path-level idempotency so the indexers re-insert from scratch.
-   *  Owned by the caller because it reaches into the MemoryIndex db handle. */
-  forceClear?: () => void;
+  indexEntityPage(slug: string, opts?: IndexFileOptions): Promise<IndexResult>;
+  indexDailyLog(date?: Date, opts?: IndexFileOptions): Promise<IndexResult>;
+  indexSessionSummary(sessionId: string, opts?: IndexFileOptions): Promise<IndexResult>;
+  indexSessionTranscript(sessionId: string, opts?: IndexFileOptions): Promise<IndexResult>;
+  indexPersonalityFile(filename: string, opts?: IndexFileOptions): Promise<IndexResult>;
 }
 
 /** Regular files in `dir` ending in `ext`; empty when the dir doesn't exist. */
@@ -83,7 +77,7 @@ async function listFiles(dir: string, ext: string): Promise<string[]> {
 export async function runBackfill(
   dirs: BackfillDirs,
   indexers: BackfillIndexers,
-  opts?: BackfillOptions,
+  opts?: IndexFileOptions,
 ): Promise<BackfillReport> {
   const t0 = Date.now();
   const report: BackfillReport = {
@@ -105,12 +99,10 @@ export async function runBackfill(
     report.totalChunksUnchanged += res.unchanged;
   };
 
-  if (opts?.force) opts.forceClear?.();
-
   // Entity pages
   for (const f of await listFiles(dirs.entities, ".md")) {
     const slug = basename(f, ".md");
-    try { accum("entity", await indexers.indexEntityPage(slug)); }
+    try { accum("entity", await indexers.indexEntityPage(slug, opts)); }
     catch (e) { logger.warn(`[universal-index] entity ${slug}:`, (e as Error).message); }
     await yieldEventLoop();
   }
@@ -120,9 +112,9 @@ export async function runBackfill(
     try {
       if (/^\d{4}-\d{2}-\d{2}\.md$/.test(name)) {
         const dateStr = name.replace(".md", "");
-        accum("daily-log", await indexers.indexDailyLog(new Date(dateStr)));
+        accum("daily-log", await indexers.indexDailyLog(new Date(dateStr), opts));
       } else {
-        accum("personality", await indexers.indexPersonalityFile(name));
+        accum("personality", await indexers.indexPersonalityFile(name, opts));
       }
     } catch (e) {
       logger.warn(`[universal-index] ${name}:`, (e as Error).message);
@@ -133,7 +125,7 @@ export async function runBackfill(
   // Session summaries
   for (const f of await listFiles(dirs.summaries, ".md")) {
     const sessionId = basename(f, ".md");
-    try { accum("session-summary", await indexers.indexSessionSummary(sessionId)); }
+    try { accum("session-summary", await indexers.indexSessionSummary(sessionId, opts)); }
     catch (e) { logger.warn(`[universal-index] summary ${sessionId}:`, (e as Error).message); }
     await yieldEventLoop();
   }
@@ -143,7 +135,7 @@ export async function runBackfill(
   // idempotent path. Hash-deduped, so already-indexed sessions cost ~nothing.
   for (const f of await listFiles(dirs.sessions, ".jsonl")) {
     const sessionId = basename(f, ".jsonl");
-    try { accum("session", await indexers.indexSessionTranscript(sessionId)); }
+    try { accum("session", await indexers.indexSessionTranscript(sessionId, opts)); }
     catch (e) { logger.warn(`[universal-index] session ${sessionId}:`, (e as Error).message); }
     await yieldEventLoop();
   }

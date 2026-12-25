@@ -12,7 +12,7 @@ import { readCheckpoint } from "../checkpoint.js";
 import { readEvents } from "../event-log.js";
 import { listRecentOps, readOp } from "../op-store.js";
 import { listOpsForSession } from "../session-bridge.js";
-import { extractFinalAssistantText } from "../../canonical-loop/index.js";
+import { earlierWorkerFor, extractFinalAssistantText } from "../../canonical-loop/index.js";
 import {
   POLL_LOOP_MAX,
   POLL_LOOP_WINDOW_MS,
@@ -155,11 +155,13 @@ export const opStatusTool: ToolDefinition = {
     // The legacy status column says "completed" for a checkpoint stop; the
     // result's status is the honest one.
     const shownStatus = terminalResult?.status === "partial" ? "partial" : op.status;
+    const earlierWorker = earlierWorkerFor(op);
 
     return {
       content:
         `op ${op.id} [${shownStatus}]  type=${op.type}  attempts=${op.attemptCount}\n` +
         `task: ${op.task}\n` +
+        (earlierWorker ? `not started again yet: waiting for ${earlierWorker}\n` : "") +
         (checkpoint ? `checkpoint: ${checkpoint.lastSafeBoundary.label} @ ${checkpoint.lastSafeBoundary.timestamp}\n` : "") +
         iterationCheckpointLine +
         (op.lastFailureReason ? `last failure: ${op.lastFailureReason}\n` : "") +

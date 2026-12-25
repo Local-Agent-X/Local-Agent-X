@@ -91,16 +91,18 @@ export function runWordFallback(
       if (!out) {
         return resolve(ok(`No matches for "${symbol}" under ${root} — text fallback (word-boundary).`));
       }
+      const files = new Set<string>();
       const lines = out.split("\n").map((line) => {
         const m = /^(.+?):(\d+):(.*)$/.exec(line);
         if (m === null) return line;
+        files.add(relative(root, m[1]) || m[1]);
         return `${relative(root, m[1]) || m[1]}:${m[2]}:  ${m[3].trim()}`;
       });
       const header = `structural_search "${symbol}" under ${root} — text fallback (word-boundary), ${lines.length} hit(s):`;
       const warning = truncated
         ? `\nWARNING: output exceeded the buffer cap — this list is TRUNCATED; narrow the path or use a more specific symbol.`
         : "";
-      resolve(ok(`${header}\n${truncate(lines, limit)}${warning}`));
+      resolve({ ...ok(`${header}\n${truncate(lines, limit)}${warning}`), _prints: { located: [...files], root } });
     });
     child.stdin?.end();
   });

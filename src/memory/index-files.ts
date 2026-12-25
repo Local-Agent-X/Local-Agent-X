@@ -14,6 +14,16 @@ export function extractDateFromPath(path: string): string | undefined {
   return match ? match[1] : undefined;
 }
 
+/** Which kind of memory a Markdown file in the memory folder's root is, by name. */
+export function rootMemoryFileSource(name: string): "mind" | "daily-log" | "personality" {
+  // MIND.md was its own source in the pre-May-2026 era; the file is no longer
+  // created, but a stray copy left by old sync repos shouldn't index back into
+  // the personality stream. Tag as the retired "mind" source so it sorts into
+  // the legacy bucket and doesn't poison <user_profile>.
+  if (name === "MIND.md") return "mind";
+  return /^\d{4}-\d{2}-\d{2}\.md$/.test(name) ? "daily-log" : "personality";
+}
+
 export function listMemoryFiles(memoryDir: string): FileRecord[] {
   if (!existsSync(memoryDir)) return [];
   const records: FileRecord[] = [];
@@ -31,16 +41,7 @@ export function listMemoryFiles(memoryDir: string): FileRecord[] {
           scanDir(fullPath, childSource);
         }
       } else if (entry.name.endsWith(".md")) {
-        let fileSource = source;
-        if (source === "personality") {
-          // MIND.md was its own source in the pre-May-2026 era; the file is
-          // no longer created, but a stray copy left by old sync repos
-          // shouldn't index back into the personality stream. Tag as the
-          // retired "mind" source so it sorts into the legacy bucket and
-          // doesn't poison <user_profile>.
-          if (entry.name === "MIND.md") fileSource = "mind";
-          else if (/^\d{4}-\d{2}-\d{2}\.md$/.test(entry.name)) fileSource = "daily-log";
-        }
+        const fileSource = source === "personality" ? rootMemoryFileSource(entry.name) : source;
         try {
           const stat = statSync(fullPath);
           records.push({

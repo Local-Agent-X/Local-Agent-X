@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import type { EmbeddingProvider, MemoryConfig } from "./types.js";
 import * as Embedding from "./index-embedding.js";
+import { withholdsFromThisWork } from "./embedding-reach.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("memory.index-core");
@@ -13,6 +14,8 @@ const logger = createLogger("memory.index-core");
 // consecutive failure doubles the wait. A pass that embeds everything resets.
 const BACKOFF_INITIAL_MS = 60_000;
 const BACKOFF_MAX_MS = 15 * 60_000;
+/** How long chunks that missed their vector wait before a pass goes back for them. */
+const RETRY_MS = 60_000;
 
 /**
  * What a re-embed pass reads from the index at the moment it runs. Read live,
@@ -35,10 +38,12 @@ export interface SwapToken {
 /**
  * The one background re-embed lane of a MemoryIndex. Chunks indexed while the
  * embedding provider was down (or still probing at boot) land with a NULL
- * vector — keyword-searchable, vector-invisible. Two things bring them back:
- * the attach-time kick in setEmbeddingProvider, and the provider's own
- * recovery signal (EmbeddingProvider.onRecovered), which is exactly the
- * moment a pass can succeed. Before the recovery hook, a chunk that missed
+ * vector — keyword-searchable, vector-invisible. Three things bring them back:
+ * the attach-time kick in setEmbeddingProvider; the provider's own recovery
+ * signal (EmbeddingProvider.onRecovered), which is exactly the moment a pass can
+ * succeed; and retryLater(), because the cloud providers have no such signal,
+ * nor has an Ollama call that timed out without its health being doubted: those
+ * chunks waited for the next start however long the provider had been back. Before the recovery hook, a chunk that missed
  * the attach-time pass waited for the next boot.
  *
  * Kicks coalesce: one pass at a time, and a kick that lands mid-pass is
@@ -57,6 +62,9 @@ export class BackgroundReembed {
   private detachRecovery: (() => void) | null = null;
   /** Bumped by beginSwap()/dispose(); a pass and an attach tail belong to the epoch they started in. */
   private epoch = 0;
+  /** False on the stand-in embedder used while the real one cannot be reached:
+   *  chunks missing a vector are waiting for the real one. */
+  mayRetry = false;
   /** Delay applied before the NEXT pass after the current consecutive-failure streak. */
   private backoffMs = 0;
   /** Epoch-ms floor before which no new pass may start (0 = none). */
@@ -85,6 +93,7 @@ export class BackgroundReembed {
     }
     this.backoffMs = 0;
     this.notBefore = 0;
+    this.mayRetry = false;
     return { stale: () => this.epoch !== epoch };
   }
 
@@ -107,6 +116,21 @@ export class BackgroundReembed {
   unwatch(): void {
     this.detachRecovery?.();
     this.detachRecovery = null;
+  }
+
+  /** Chunks were left without a vector: go back for them after a while, and
+   *  again, further apart, for as long as a pass leaves some behind. */
+  retryLater(): void {
+    if (!this.mayRetry || this.deferredKick || withholdsFromThisWork(this.ctx.provider())) return;
+    this.deferKick("chunks were left without vectors", Math.max(RETRY_MS, this.notBefore - this.now()));
+  }
+
+  private deferKick(reason: string, waitMs: number): void {
+    this.deferredKick = setTimeout(() => {
+      this.deferredKick = null;
+      this.kick(reason);
+    }, waitMs);
+    this.deferredKick.unref?.();
   }
 
   kick(reason: string): void {
@@ -133,11 +157,7 @@ export class BackgroundReembed {
         // investigation at the provider when the passes were failing for their
         // own reason.
         logger.info(`[memory] Background re-embed deferred ${Math.round(waitMs / 1000)}s (${reason}) — previous pass left chunks unembedded`);
-        this.deferredKick = setTimeout(() => {
-          this.deferredKick = null;
-          this.kick(reason);
-        }, waitMs);
-        this.deferredKick.unref?.();
+        this.deferKick(reason, waitMs);
       }
       return;
     }
@@ -158,7 +178,7 @@ export class BackgroundReembed {
         }
         logger.info(
           `[memory] Background re-embed done: ${r.embedded} embedded` +
-          (r.missing > 0 ? `, ${r.missing} still missing (resumes when the provider recovers, or next boot)` : "")
+          (r.missing > 0 ? `, ${r.missing} still missing (tried again later)` : "")
         );
         if (r.missing > 0) this.armBackoff();
         else this.resetBackoff();
@@ -182,6 +202,7 @@ export class BackgroundReembed {
         const rerun = this.rerun;
         this.rerun = null;
         if (rerun) this.kick(rerun);
+        else if (this.backoffMs > 0) this.retryLater();
       });
   }
 

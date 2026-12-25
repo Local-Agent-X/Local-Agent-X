@@ -7,8 +7,8 @@
 //   4. Self-chat detection (compare remoteJid to owner's lid / phone JIDs)
 //   5. Dedup by msg.key.id; skip stale "append" history
 //   6. Allow-list gate (owner + explicit allowedNumbers; default-deny)
-//   7. Concurrent-call lock per phone
-//   8. Run agent via ctx.onMessage; dispatch reply (voice or text)
+//   7. Run it as a chat turn, a stop or a steer (messaging-bridge/dm-turn.ts);
+//      a reply that did not arrive is retried
 //
 // Context is the WhatsAppBridge instance — structural typing means we
 // read/mutate the same Sets the class holds (processedMessages,
@@ -18,16 +18,13 @@
 import { createLogger } from "../logger.js";
 import { markVoiceMirror, clearVoiceMirror, dispatchReplyToJid } from "./voice-reply.js";
 import { isOwnerSelfChat } from "./text-utils.js";
-import type { BridgeReply, WhatsAppBridgeConfig } from "./types.js";
+import type { WhatsAppBridgeConfig } from "./types.js";
+import { runDmTurn } from "../messaging-bridge/dm-turn.js";
+import { describeFailedFile, describeInboundFile, saveInboundUpload } from "../messaging-bridge/inbound-file.js";
 import { buildMessagingSessionId } from "../session/channel-registry.js";
 
 const logger = createLogger("whatsapp-bridge");
 const UNSAFE_INBOUND_FORMAT = /[\u00AD\u034F\u061C\u180E\u200B\u200E\u200F\u202A-\u202E\u2061-\u206F\uFEFF\uFFF9-\uFFFB]/g;
-const CONTROL_COMMAND_IGNORABLE = /[\x00-\x1F\x7F\u00AD\u034F\u061C\u180E\u200B-\u200F\u2028-\u202F\u2060-\u206F\uFEFF\uFFF9-\uFFFB]/g;
-
-function controlCommandKey(text: string): string {
-  return text.replace(CONTROL_COMMAND_IGNORABLE, "").trim().toLowerCase();
-}
 
 export interface MessageHandlerContext {
   readonly phoneNumber: string | null;
@@ -42,27 +39,16 @@ export interface MessageHandlerContext {
   sendVoiceToJid(jid: string, ogg: Buffer): Promise<boolean>;
 }
 
-// Pick a filesystem-safe extension for a downloaded media file. Prefer the
-// document's own filename extension, else the mimetype subtype; strip to
-// [a-z0-9] so the served /uploads/<name> route (which rejects anything outside
-// [a-zA-Z0-9._-]) will hand the file back.
+/** The file's extension: from a document's own name, else from its mimetype. */
 function mediaExt(mimetype?: string, fileName?: string): string {
-  if (fileName && fileName.includes(".")) {
-    const e = (fileName.split(".").pop() || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-    if (e) return e;
-  }
-  const sub = ((mimetype || "").split("/")[1] || "").split(";")[0].toLowerCase().replace(/[^a-z0-9]/g, "");
-  return sub || "bin";
+  const named = fileName?.includes(".") ? fileName.split(".").pop() : "";
+  return named || (mimetype ?? "").split("/")[1]?.split(";")[0] || "bin";
 }
 
 /**
  * Detect image/video/document/sticker messages, download the bytes via Baileys,
- * save them to ~/.lax/uploads, and return a text description the agent can
- * reason about (reference URL + local path + any caption). Returns "" when the
- * message carries no media we know how to forward. Mirrors the Telegram inbound
- * path (describeNonTextMessage) so a captioned photo no longer forwards a
- * caption with no hint an image exists, and an uncaptioned photo/doc no longer
- * gets dead silence.
+ * and return the shared description of the saved file. Returns "" when the
+ * message carries no media we know how to forward.
  */
 export async function describeInboundMedia(msg: any): Promise<string> {
   const m = msg?.message || {};
@@ -73,28 +59,15 @@ export async function describeInboundMedia(msg: any): Promise<string> {
   else if (m.stickerMessage) { node = m.stickerMessage; kind = "sticker"; extra = node.mimetype || "image/webp"; }
   else return "";
 
-  const caption = typeof node.caption === "string" && node.caption ? ` Caption: "${node.caption}".` : "";
   try {
     const { downloadMediaMessage } = await import("@whiskeysockets/baileys");
-    const { uploadsDir, getRuntimeConfig } = await import("../config.js");
-    const { mkdirSync, writeFileSync } = await import("node:fs");
-    const { join, basename } = await import("node:path");
-    const buf = await downloadMediaMessage(msg as any, "buffer", {}) as Buffer;
-    if (!buf || buf.length === 0) throw new Error("empty download");
-    const dir = uploadsDir();
-    mkdirSync(dir, { recursive: true });
-    const fullPath = join(dir, `wa-${kind}-${Date.now()}.${mediaExt(node.mimetype, node.fileName)}`);
-    writeFileSync(fullPath, buf);
-    // Present the served /uploads URL (same convention web/mobile uploads + the
-    // image/video tools use) as the reference the agent passes to tools; a raw
-    // local path can't be fetched by generate_video/generate_image (xAI side)
-    // and trips the attachment-egress gate. Keep the local path for local-only
-    // tools (OCR, video analysis) that read the file directly.
-    const url = `http://127.0.0.1:${getRuntimeConfig().port}/uploads/${basename(fullPath)}`;
-    return `[User sent a ${kind} message via WhatsApp. Reference URL: ${url} — pass THIS to media tools (generate_video / generate_image / view_image); a local path won't work for those. Local copy: ${fullPath} (for OCR / video analysis that read the file directly). Metadata: ${extra}.${caption} If handling this requires a capability you don't have yet (OCR, video analysis), use self_edit to add it — then re-read this file.]`;
+    const bytes = await downloadMediaMessage(msg as any, "buffer", {}) as Buffer;
+    if (!bytes || bytes.length === 0) throw new Error("empty download");
+    const localPath = saveInboundUpload(bytes, "wa", kind, mediaExt(node.mimetype, node.fileName));
+    return describeInboundFile("WhatsApp", kind, localPath, extra, typeof node.caption === "string" ? node.caption : undefined);
   } catch (e) {
     logger.error(`[whatsapp] Failed to download ${kind}:`, (e as Error).message);
-    return `[User sent a ${kind} message via WhatsApp but download failed: ${(e as Error).message}. Tell the user you couldn't process it.]`;
+    return describeFailedFile("WhatsApp", kind, (e as Error).message);
   }
 }
 
@@ -167,97 +140,39 @@ export function createMessagesUpsertHandler(
     timer.unref?.();
   };
 
-  // Hands the message to the bridge without starting a turn of its own (a
-  // control command, or steering for the running turn) and delivers any reply.
-  async function answerOutsideTurn(inbound: AdmittedMessage, said: { text: string; intent?: "steer" }): Promise<void> {
+  // Runs the message through the shared turn (a stop, a steer, or a turn of its
+  // own) and retries it later when its reply did not arrive.
+  async function answer(inbound: AdmittedMessage, text: string): Promise<void> {
     const { msg, msgId, remoteJid, phone, name, sessionId, preferVoiceReply } = inbound;
-    const raw = await ctx.onMessage({
-      from: phone, name, sessionId, ...said,
-      deliveryId: `message:${String(msgId)}`, deliveryFingerprint: JSON.stringify(msg.message),
-      deliveryTarget: remoteJid, preferVoiceReply,
-    });
-    const reply = !raw ? null : typeof raw === "string" ? { text: raw, speakable: raw } : raw;
-    if (reply?.deferDelivery) {
-      ctx.processedMessages.delete(msgId);
-      scheduleDeliveryRetry(msg);
-    } else if (reply) {
-      const delivered = await dispatchReplyToJid(
-        { sendToJid: (j, t) => ctx.sendToJid(j, t), sendVoiceToJid: (j, o) => ctx.sendVoiceToJid(j, o) },
-        remoteJid, phone, reply,
-      );
-      await reply.acknowledgeDelivery?.(delivered);
-      if (!delivered) {
-        ctx.processedMessages.delete(msgId);
-        scheduleDeliveryRetry(msg);
-      }
-    }
-  }
-
-  // Runs the agent on the message and delivers its reply, holding the phone's
-  // processingLock and showing the typing indicator while it works.
-  async function runAgentTurn(inbound: AdmittedMessage, text: string): Promise<void> {
-    const { msg, msgId, remoteJid, phone, name, sessionId, preferVoiceReply } = inbound;
-    // Reply to the same JID the message came from (important for @lid self-chat).
-    const replyJid = remoteJid;
-
-    // "composing" presence expires in ~20s — re-send every 15s so the
-    // user sees a continuous typing indicator while the agent works.
-    const sendTyping = () => ctx.sock?.sendPresenceUpdate("composing", replyJid).catch(() => {});
-    sendTyping();
-    const typingInterval = setInterval(sendTyping, 15000);
-
-    ctx.processingLock.add(phone);
-    replyingTo.add(replyJid);
-    let retryDelivery = false;
-    try {
-      const replyRaw = await ctx.onMessage({
+    const showPresence = async (state: "composing" | "paused") => { await ctx.sock?.sendPresenceUpdate(state, remoteJid); };
+    const delivered = await runDmTurn({
+      channel: "whatsapp", key: phone, running: ctx.processingLock,
+      onMessage: (message) => ctx.onMessage(message),
+      message: {
         from: phone, name, text, sessionId,
         deliveryId: `message:${String(msgId)}`,
         deliveryFingerprint: JSON.stringify(msg.message),
-        deliveryTarget: replyJid, preferVoiceReply,
-      });
-      const reply: BridgeReply | null = !replyRaw ? null
-        : typeof replyRaw === "string" ? { text: replyRaw, speakable: replyRaw }
-        : replyRaw;
-      if (reply?.deferDelivery) {
-        ctx.processedMessages.delete(msgId);
-        retryDelivery = true;
-        return;
-      }
-      if (reply) {
-        let delivered: boolean;
-        try {
-          delivered = await dispatchReplyToJid(
-            { sendToJid: (j, t) => ctx.sendToJid(j, t), sendVoiceToJid: (j, o) => ctx.sendVoiceToJid(j, o) },
-            replyJid,
-            phone,
-            reply,
-          );
-        } catch (error) {
-          await reply.acknowledgeDelivery?.(false).catch(() => {});
-          throw error;
-        }
-        try { await reply.acknowledgeDelivery?.(delivered); }
-        catch (error) { logger.error(`[whatsapp] Delivery acknowledgement failed for ${phone}:`, (error as Error).message); }
-        if (!delivered) {
-          ctx.processedMessages.delete(msgId);
-          retryDelivery = true;
-        }
-      }
-    } catch (e) {
+        // The JID the message came from, which matters for an @lid self-chat.
+        deliveryTarget: remoteJid, preferVoiceReply,
+      },
+      send: (wire, speakable, progress) => dispatchReplyToJid(
+        { sendToJid: (j, t) => ctx.sendToJid(j, t), sendVoiceToJid: (j, o) => ctx.sendVoiceToJid(j, o) },
+        remoteJid, phone, progress ?? { text: wire, speakable },
+      ),
+      // "composing" presence expires in ~20s, so it is re-sent every 15s.
+      typing: { send: () => showPresence("composing"), everyMs: 15_000 },
+      started: () => { replyingTo.add(remoteJid); },
+      settled: () => {
+        showPresence("paused").catch(() => {});
+        // Small delay before clearing — gives time for the sent message
+        // event to be processed.
+        setTimeout(() => replyingTo.delete(remoteJid), 3000);
+        clearVoiceMirror(phone);
+      },
+    });
+    if (!delivered) {
       ctx.processedMessages.delete(msgId);
-      retryDelivery = true;
-      logger.error(`[whatsapp] Agent error for ${phone}:`, (e as Error).message);
-      await ctx.sendToJid(replyJid, "Something went wrong. Try again?");
-    } finally {
-      clearInterval(typingInterval);
-      try { await ctx.sock?.sendPresenceUpdate("paused", replyJid); } catch {}
-      // Small delay before clearing — gives time for the sent message
-      // event to be processed.
-      setTimeout(() => replyingTo.delete(replyJid), 3000);
-      ctx.processingLock.delete(phone);
-      clearVoiceMirror(phone);
-      if (retryDelivery) scheduleDeliveryRetry(msg);
+      scheduleDeliveryRetry(msg);
     }
   }
 
@@ -350,24 +265,7 @@ export function createMessagesUpsertHandler(
         try { await ctx.sock.readMessages([{ remoteJid, id: msgId, fromMe: false }]); } catch {}
       }
 
-      // /stop | /cancel — hard-kill the running turn. Intercepted BEFORE the
-      // processingLock bounce so it works mid-turn. Doesn't depend on the
-      // model cooperating.
-      const cmd = controlCommandKey(sanitizedText);
-      if (cmd === "/stop" || cmd === "/cancel") {
-        await answerOutsideTurn(inbound, { text: cmd });
-        continue;
-      }
-
-      // A message arriving mid-turn is steering the running turn — inject it
-      // instead of bouncing. Falls back to the old notice only if the op
-      // already finished out from under us.
-      if (ctx.processingLock.has(phone)) {
-        await answerOutsideTurn(inbound, { text: sanitizedText, intent: "steer" });
-        continue;
-      }
-
-      await runAgentTurn(inbound, sanitizedText);
+      await answer(inbound, sanitizedText);
     }
   }
   return handleMessagesUpsert;

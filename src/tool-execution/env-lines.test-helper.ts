@@ -1,0 +1,266 @@
+// Two tables of real-looking `.env` lines, with what the model may see of each
+// and what is remembered of it. From the fourth review (2026-12-25): the first
+// is what a project of today's services holds, the second is settings alone,
+// each named with a credential's word somewhere. The values are made up, in
+// their vendors' shapes, and assembled here so no scanner reads one as real.
+
+let state = 12345;
+const next = () => (state = (state * 1103515245 + 12345) & 0x7fffffff) >> 8;
+const of = (from: string, n: number) => Array.from({ length: n }, () => from[next() % from.length]).join("");
+const an = (n: number) => of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789", n);
+const hx = (n: number) => of("0123456789abcdef", n);
+const lo = (n: number) => of("abcdefghijklmnopqrstuvwxyz0123456789", n);
+const up = (n: number) => of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", n);
+const dg = (n: number) => `1${of("0123456789", n - 1)}`;
+const uuid = () => `${hx(8)}-${hx(4)}-4${hx(3)}-a${hx(3)}-${hx(12)}`;
+const jwt = (claims: object) => `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.${an(43)}`;
+
+/** Name, value, hidden (`h`) or shown (`s`), remembered (`r`) or not (`-`), and
+ *  which part of the value is meant: its password, its last path part, one line
+ *  of its private key, its account key. */
+type Row = readonly [name: string, value: string, hide: string, remember: string, part?: string];
+
+const SERVICES: readonly Row[] = [
+["DATABASE_URL",`postgresql://postgres.abcdefghijklmnopqrst:${an(16)}@aws-0-us-east-1.pooler.supabase.com:6543/postgres`,"h","r","pw"],
+["DIRECT_URL","postgresql://postgres:postgres@localhost:5432/shop","s","-"],
+["DATABASE_URL_LOCAL","postgres://localhost:5432/shop","s","-"],
+["DATABASE_URL_FILE","file:./dev.db","s","-"],
+["NEON_DATABASE_URL",`postgresql://neondb_owner:npg_${an(12)}@ep-cool-darkness-a1b2c3d4-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require`,"h","r","pw"],
+["PLANETSCALE_URL",`mysql://${lo(20)}:pscale_pw_${an(43)}@aws.connect.psdb.cloud/shop?sslaccept=strict`,"h","r","pw"],
+["MONGODB_URI",`mongodb+srv://shopuser:${an(16)}@cluster0.ab1cd.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`,"h","r","pw"],
+["REDIS_URL","redis://localhost:6379","s","-"],
+["REDIS_TLS_URL",`rediss://default:AX${an(40)}@eu1-sharp-cat-38211.upstash.io:6379`,"h","r","pw"],
+["UPSTASH_REDIS_REST_URL","https://eu1-sharp-cat-38211.upstash.io","s","-"],
+["UPSTASH_REDIS_REST_TOKEN",`AZ${an(52)}==`,"h","r"],
+["KV_REST_API_TOKEN",`AZ${an(52)}==`,"h","r"],
+["RABBITMQ_URL","amqp://guest:guest@localhost:5672","s","-"],
+["CLOUDAMQP_URL",`amqps://abcdwxyz:${an(32)}@sparrow.rmq.cloudamqp.com/abcdwxyz`,"h","r","pw"],
+["NEXTAUTH_URL","http://localhost:3000","s","-"],
+["NEXTAUTH_SECRET",an(43)+"=","h","r"],
+["AUTH_SECRET",an(44),"h","r"],
+["AUTH_TRUST_HOST","true","s","-"],
+["JWT_SECRET","dev","h","-"],
+["SESSION_SECRET","keyboard cat","h","-"],
+["APP_KEY","base64:"+an(43)+"=","h","r"],
+["SECRET_KEY_BASE",hx(128),"h","r"],
+["DJANGO_SECRET_KEY","django-insecure-#8v&k2$x(p0q!z7w)e5r^t3y","h","r"],
+["ENCRYPTION_KEY",hx(64),"h","r"],
+["NEXT_PUBLIC_SUPABASE_URL","https://abcdefghijklmnopqrst.supabase.co","s","-"],
+["NEXT_PUBLIC_SUPABASE_ANON_KEY",jwt({iss:"supabase",ref:"abcdefghijklmnopqrst",role:"anon",iat:1,exp:2}),"s","-"],
+["SUPABASE_ANON_KEY",jwt({iss:"supabase",ref:"abcdefghijklmnopqrst",role:"anon",iat:1,exp:2}),"s","-"],
+["SUPABASE_SERVICE_ROLE_KEY",jwt({iss:"supabase",ref:"abcdefghijklmnopqrst",role:"service_role",iat:1,exp:2}),"h","r"],
+["SUPABASE_SECRET_KEY","sb_secret_"+an(22)+"_"+an(8),"h","r"],
+["SUPABASE_PROJECT_ID","abcdefghijklmnopqrst","s","-"],
+["SUPABASE_JWT_SECRET",an(86)+"==","h","r"],
+["SUPABASE_ACCESS_TOKEN","sbp_"+hx(40),"h","r"],
+["NEXT_PUBLIC_FIREBASE_API_KEY","AIzaSy"+an(33),"s","-"],
+["FIREBASE_AUTH_DOMAIN","shop-1a2b3.firebaseapp.com","s","-"],
+["FIREBASE_MESSAGING_SENDER_ID",dg(12),"s","-"],
+["FIREBASE_VAPID_KEY","B"+an(86),"s","-"],
+["FIREBASE_PRIVATE_KEY","-----BEGIN PRIVATE KEY-----\\n"+an(64)+"\\n"+an(40)+"\\n-----END PRIVATE KEY-----\\n","h","r","pem"],
+["FIREBASE_CLIENT_EMAIL","firebase-adminsdk-x1y2z@shop-1a2b3.iam.gserviceaccount.com","s","-"],
+["STRIPE_SECRET_KEY","sk_test_51"+an(97),"h","r"],
+["STRIPE_PUBLISHABLE_KEY","pk_test_51"+an(97),"s","-"],
+["STRIPE_WEBHOOK_SECRET","whsec_"+an(32),"h","r"],
+["STRIPE_PRICE_PRO","price_1"+an(23),"s","-"],
+["STRIPE_PRICE_ID_PRO_MONTHLY","price_1"+an(23),"s","-"],
+["STRIPE_CONNECT_CLIENT_ID","ca_"+an(32),"s","-"],
+["CLERK_SECRET_KEY","sk_test_"+an(42),"h","r"],
+["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY","pk_test_"+an(40),"s","-"],
+["CLERK_WEBHOOK_SIGNING_SECRET","whsec_"+an(32),"h","r"],
+["AUTH0_DOMAIN","dev-ab12cd34.us.auth0.com","s","-"],
+["AUTH0_CLIENT_ID",an(32),"s","-"],
+["AUTH0_CLIENT_SECRET",an(64),"h","r"],
+["AUTH0_AUDIENCE","https://api.shop.io","s","-"],
+["GOOGLE_CLIENT_ID",dg(12)+"-"+lo(32)+".apps.googleusercontent.com","s","-"],
+["GOOGLE_CLIENT_SECRET","GOCSPX-"+an(28),"h","r"],
+["GOOGLE_CLIENT_KEY",dg(12)+"-"+lo(32)+".apps.googleusercontent.com","s","-"],
+["TWILIO_ACCOUNT_SID","AC"+hx(32),"s","-"],
+["TWILIO_AUTH_TOKEN",hx(32),"h","r"],
+["TWILIO_API_KEY_SID","SK"+hx(32),"s","-"],
+["TWILIO_API_KEY","SK"+hx(32),"s","-"],
+["TWILIO_MESSAGING_SERVICE","MG"+hx(32),"s","-"],
+["TWILIO_PHONE_NUMBER","+14695550123","s","-"],
+["SENDGRID_API_KEY","SG."+an(22)+"."+an(43),"h","r"],
+["SENDGRID_TEMPLATE_WELCOME","d-"+hx(32),"s","-"],
+["RESEND_API_KEY","re_"+an(8)+"_"+an(24),"h","r"],
+["RESEND_AUDIENCE",uuid(),"s","-"],
+["POSTMARK_SERVER_TOKEN",uuid(),"h","r"],
+["MAILGUN_API_KEY",hx(32)+"-"+hx(8)+"-"+hx(8),"h","r"],
+["AWS_ACCESS_KEY_ID","AKIA"+"Q3EGRW7MZT4KXN2P","s","-"],
+["AWS_SECRET_ACCESS_KEY",an(40),"h","r"],
+["AWS_SESSION_TOKEN","IQoJb3JpZ2luX2Vj"+an(200),"h","r"],
+["AWS_REGION","us-east-1","s","-"],
+["AWS_S3_BUCKET","shop-prod-assets","s","-"],
+["AWS_CLOUDFRONT_DISTRIBUTION","E1A2B3C4D5E6F7","s","-"],
+["CLOUDFRONT_KEY_PAIR","K"+up(13),"s","-"],
+["COGNITO_CLIENT",lo(26),"s","-"],
+["SQS_QUEUE_URL","https://sqs.us-east-1.amazonaws.com/123456789012/orders","s","-"],
+["GOOGLE_APPLICATION_CREDENTIALS","./service-account.json","s","-"],
+["GCP_PROJECT_ID","shop-prod-412309","s","-"],
+["GCP_SERVICE_ACCOUNT_KEY",`{"type":"service_account","project_id":"shop","private_key_id":"${hx(40)}","private_key":"-----BEGIN PRIVATE KEY-----\\n${an(64)}\\n-----END PRIVATE KEY-----\\n","client_email":"a@shop.iam.gserviceaccount.com"}`,"h","r","json"],
+["AZURE_TENANT_ID",uuid(),"s","-"],
+["AZURE_CLIENT_SECRET","abc8Q~"+an(34),"h","r"],
+["AZURE_OPENAI_ENDPOINT","https://shop-ai.openai.azure.com/","s","-"],
+["AZURE_OPENAI_API_KEY",hx(32),"h","r"],
+["AZURE_OPENAI_DEPLOYMENT","gpt-4o-2024-08-06","s","-"],
+["AZURE_OPENAI",hx(32),"h","-"],
+["AZURE_STORAGE_CONNECTION_STRING",`DefaultEndpointsProtocol=https;AccountName=shopstore;AccountKey=${an(86)}==;EndpointSuffix=core.windows.net`,"h","r","acct"],
+["CLOUDFLARE_ACCOUNT_ID",hx(32),"s","-"],
+["CLOUDFLARE_ZONE_ID",hx(32),"s","-"],
+["CLOUDFLARE_API_TOKEN",an(40),"h","r"],
+["R2_ACCESS_KEY_ID",hx(32),"s","-"],
+["R2_SECRET_ACCESS_KEY",hx(64),"h","r"],
+["R2_ACCOUNT",hx(32),"s","-"],
+["TURNSTILE_SITE_KEY","0x4AAAAAAA"+an(14),"s","-"],
+["TURNSTILE_SECRET_KEY","0x4AAAAAAA"+an(25),"h","r"],
+["RECAPTCHA_SITE_KEY","6L"+an(38),"s","-"],
+["VERCEL_TOKEN",an(24),"h","r"],
+["VERCEL_OIDC_TOKEN",jwt({iss:"https://oidc.vercel.com",sub:"x"}),"h","r"],
+["VERCEL_PROJECT_ID","prj_"+an(28),"s","-"],
+["VERCEL_GIT_COMMIT_SHA",hx(40),"s","-"],
+["BLOB_READ_WRITE_TOKEN","vercel_blob_rw_"+an(16)+"_"+an(30),"h","r"],
+["SENTRY_DSN",`https://${hx(32)}@o123456.ingest.us.sentry.io/4506789012345678`,"s","-"],
+["NEXT_PUBLIC_SENTRY_DSN",`https://${hx(32)}@o123456.ingest.us.sentry.io/4506789012345678`,"s","-"],
+["SENTRY_AUTH_TOKEN","sntrys_"+an(120),"h","r"],
+["SENTRY_RELEASE",hx(40),"s","-"],
+["POSTHOG_KEY","phc_"+an(43),"s","-"],
+["POSTHOG_PERSONAL_API_KEY","phx_"+an(43),"h","r"],
+["POSTHOG_HOST","https://us.i.posthog.com","s","-"],
+["ALGOLIA_APP_ID",up(10),"s","-"],
+["ALGOLIA_SEARCH_KEY",hx(32),"s","-"],
+["ALGOLIA_ADMIN_KEY",hx(32),"h","r"],
+["ALGOLIA_INDEX","products_prod","s","-"],
+["OPENAI_API_KEY","sk-proj-"+an(74)+"T3BlbkFJ"+an(74),"h","r"],
+["OPENAI_ORG_ID","org-"+an(24),"s","-"],
+["OPENAI_ASSISTANT","asst_"+an(24),"s","-"],
+["OPENAI_VECTOR_STORE","vs_"+hx(32),"s","-"],
+["ANTHROPIC_API_KEY","sk-ant-api03-"+an(93)+"AA","h","r"],
+["PINECONE_API_KEY","pcsk_"+an(6)+"_"+an(60),"h","r"],
+["PINECONE_ENVIRONMENT","us-east1-gcp","s","-"],
+["PINECONE_INDEX_HOST","https://docs-a1b2c3d.svc.aped-4627-b74a.pinecone.io","s","-"],
+["ELASTIC_CLOUD_ID","shop:"+Buffer.from("us-east-1.aws.found.io$abc123def456$789abc").toString("base64"),"s","-"],
+["SMTP_HOST","smtp.gmail.com","s","-"],
+["SMTP_USER","peter@shop.io","s","-"],
+["SMTP_PASS","abcd efgh ijkl mnop","h","r"],
+["SMTP_PASSWORD","hunter2","h","-"],
+["SMTP_PORT","587","s","-"],
+["ADMIN_EMAIL","admin@shop.io","s","-"],
+["MAPBOX_TOKEN","pk.eyJ1IjoiYWJjZGVmIiwiYSI6ImNsYWJjZGVmZ2hpamsifQ."+an(22),"s","-"],
+["MAPBOX_SECRET_TOKEN","sk.eyJ1IjoiYWJjZGVmIiwiYSI6ImNsYWJjZGVmZ2hpamsifQ."+an(22),"h","r"],
+["GOOGLE_MAPS_API_KEY","AIzaSy"+an(33),"s","-"],
+["GEMINI_API_KEY","AIzaSy"+an(33),"h","r"],
+["PLAID_CLIENT_ID",hx(24),"s","-"],
+["PLAID_SECRET",hx(30),"h","r"],
+["PLAID_ENV","sandbox","s","-"],
+["SHOPIFY_API_KEY",hx(32),"h","r"],
+["SHOPIFY_ADMIN_TOKEN","shpat_"+hx(32),"h","r"],
+["SHOPIFY_STORE_DOMAIN","shop.myshopify.com","s","-"],
+["DISCORD_TOKEN","MTA"+an(23)+"."+an(6)+"."+an(38),"h","r"],
+["DISCORD_CLIENT_ID",dg(18),"s","-"],
+["DISCORD_GUILD",dg(18),"s","-"],
+["DISCORD_PUBLIC_KEY",hx(64),"s","-"],
+["DISCORD_WEBHOOK",`https://discord.com/api/webhooks/${dg(18)}/${an(68)}`,"h","r","seg"],
+["SLACK_BOT_TOKEN",`xoxb-${dg(12)}-${dg(13)}-${an(24)}`,"h","r"],
+["SLACK_SIGNING_SECRET",hx(32),"h","r"],
+["SLACK_CHANNEL","C"+up(10),"s","-"],
+["TELEGRAM_BOT_TOKEN",dg(10)+":AA"+an(33),"h","r"],
+["TELEGRAM_CHAT_ID","-100"+dg(10),"s","-"],
+["GITHUB_APP_ID","412309","s","-"],
+["GITHUB_APP_INSTALLATION_ID","45123098","s","-"],
+["GITHUB_TOKEN","ghp_"+an(36),"h","r"],
+["ETHEREUM_RPC_URL",`https://eth-mainnet.g.alchemy.com/v2/${an(32)}`,"h","-","seg"],
+["INFURA_URL",`https://mainnet.infura.io/v3/${hx(32)}`,"h","-","seg"],
+["QUICKNODE_RPC",`https://shy-quick-river.quiknode.pro/${hx(40)}/`,"h","-","seg"],
+["ALCHEMY_KEY",an(32),"h","r"],
+["PRIVATE_KEY","0x"+hx(64),"h","r"],
+["DEPLOYER_PRIVATE_KEY",hx(64),"h","r"],
+["DEPLOYER","0x"+hx(64),"h","-"],
+["MNEMONIC","test test test test test test test test test test test junk","h","r"],
+["SEED_PHRASE","legal winner thank year wave sausage worth useful legal winner thank yellow","h","r"],
+["CONTRACT_ADDRESS","0x"+hx(40),"s","-"],
+["NFT_CONTRACT","0x"+hx(40),"s","-"],
+["TREASURY_WALLET","0x"+hx(40),"s","-"],
+["USDC_TOKEN","0x"+hx(40),"s","-"],
+["WETH_TOKEN_MAINNET","0x"+hx(40),"s","-"],
+["ETHERSCAN_API_KEY",up(34),"h","r"],
+["CSRF_COOKIE_NAME","csrftoken","s","-"],
+["SESSION_COOKIE","shop_session","s","-"],
+["AUTH_PROVIDERS","google,github","s","-"],
+["AUTH_MODE","jwt-rs256","s","-"],
+["JWT_ALGORITHM","RS256","s","-"],
+["JWT_EXPIRES","7 days","s","-"],
+["JWT_ACCESS_EXPIRATION","15m","s","-"],
+["JWT_KID","2024-05-key-1","s","-"],
+["TOKEN_SYMBOL","SHOPCOIN","s","-"],
+["MAX_OUTPUT_TOKENS","8192","s","-"],
+["TOKENIZER","cl100k_base","s","-"],
+["SSH_KEY_COMMENT","deploy@shop.io","s","-"],
+["SIGNING_KEY_ALIAS","upload-key-v2","s","-"],
+["EXPO_PROJECT",uuid(),"s","-"],
+["ONESIGNAL_APP",uuid(),"s","-"],
+["CRON_SECRET",an(32),"h","r"],
+["SECRETS_BACKEND","aws-secretsmanager","s","-"],
+["CREDENTIALS_MODE","include","s","-"],
+["COOKIE_SECRET","change-me","s","-"],
+["COOKIE_DOMAIN",".shop.io","s","-"],
+["HEALTHCHECK","https://hc-ping.com/"+uuid(),"h","-","seg"],
+["GHOST_ADMIN_API_KEY",hx(24)+":"+hx(64),"h","r"],
+["LOG_FORMAT",":method :url :status :response-time ms","s","-"],
+["ALLOWED_ORIGINS","http://localhost:3000,https://shop.io","s","-"],
+["FEATURE_FLAGS","new-checkout,dark-mode","s","-"],
+["DOCKER_IMAGE_TAG","sha-"+hx(7),"s","-"],
+["GIT_REVISION",hx(40),"s","-"],
+["RELEASE",hx(40),"s","-"],
+["INSTANCE","i-0"+hx(16),"s","-"],
+["SUBNETS","subnet-0"+hx(16)+",subnet-0"+hx(16),"s","-"],
+["CLOUDINARY_URL",`cloudinary://${dg(15)}:${an(27)}@shop`,"h","r","pw"],
+["GA_ID","G-ABC123DEF4","s","-"],
+["NEXT_PUBLIC_GTM","GTM-ABC1234","s","-"],
+];
+
+const SETTINGS: ReadonlyArray<readonly [name: string, value: string]> = [
+["AUTH_PROVIDERS","google,github"],["AUTH_METHODS","password,otp,passkey"],["AUTH_STRATEGY","session-cookie"],["AUTH_SCOPES_EXTRA","read:org,user:email"],["AUTH_REDIRECT","http://localhost:3000/cb"],["NEXTAUTH_PROVIDERS","google,credentials"],
+["LICENSE","Apache-2.0"],["LICENSE","BSD-3-Clause"],["LICENSE","AGPL-3.0-or-later"],["LICENSE","GPL-3.0"],
+["SEED_USERS","alice,bob,carol"],["SEED_DATA","demo-users,products"],["DB_SEED_MODE","only-if-empty"],["SEED","20240501"],
+["JWT_CLAIMS","sub,email,role"],["JWT_ALGORITHMS","RS256,ES256"],["JWT_ALGS","HS256,HS512"],["JWT_PUBLIC","keys/jwt.pub"],["JWT_LEEWAY","30 seconds"],["JWT_TTL_ACCESS","15 minutes"],
+["KEY_COLUMNS","id,tenant_id"],["PRIMARY_KEYS","id,tenant_id"],["KEY_PREFIXES","shop:cart:,shop:user:"],["REDIS_KEY_PATTERN","shop:{tenant}:*"],["CACHE_KEY_SALT_VERSION","v2-2024"],
+["SIGN_IN_FALLBACK","/dashboard"],["NEXT_PUBLIC_CLERK_SIGN_IN_URL","/sign-in"],["CLERK_SIGN_IN_FORCE_REDIRECT","/dashboard"],["SIGN_IN_PROVIDERS","google,apple"],
+["COOKIE_SAMESITE","lax"],["COOKIE_OPTIONS_JSON","{\"path\":\"/\",\"httpOnly\":true}"],["SESSION_COOKIE_SAMESITE","strict"],["SESSION_COOKIE_ATTRS","Path=/; HttpOnly; SameSite=Lax"],
+["CERT_ISSUER_URL","https://acme-v02.api.letsencrypt.org/directory"],["CERT_DOMAINS","shop.io,www.shop.io"],["CERT_PROVIDER","lets-encrypt-staging-v2"],
+["PASS_THROUGH_HEADERS","x-request-id,x-trace-id"],["PASS_THROUGH_ENV","NODE_ENV,PORT,LOG_LEVEL"],["PASSWORD_POLICY","min-length-12"],["PASSWORD_STRATEGY","argon2id-interactive"],["PASSWORD_RESET_SUBJECT","Reset your Shop password"],["PASSWORD_REGEX","^(?=.*[a-z])(?=.*\\d).{8,}$"],["PASSWORD_HINT","use your work login"],["DB_PASSWORD_SECRET_NAME","prod/shop/db-password"],["PASSWORD_MANAGER","1password-connect"],
+["SECRETS_BACKEND","aws-secretsmanager"],["SECRETS_PROVIDER","hashicorp-vault"],["SECRET_STORE","vault-prod-east"],["SECRET_NAMES","db-password,stripe-key"],["SECRETS_PREFIX","/shop/prod"],["SECRET_NAME","shop/prod/db"],["CREDENTIALS_PROVIDER","web-identity"],["K8S_IMAGE_PULL_SECRET","regcred-dockerhub"],["TLS_SECRET","shop-io-wildcard-tls"],["DOCKER_CREDENTIAL_HELPER","ecr-login"],["GIT_CREDENTIAL_HELPER","manager-core"],
+["TOKEN_STRATEGY","refresh-rotation"],["TOKEN_STANDARD","ERC-1155"],["TOKEN_STORE","redis-cluster"],["TOKEN_TYPES","access,refresh"],["TOKEN_SYMBOL","SHOPCOIN"],["TOKEN_ISSUERS","https://a.io,https://b.io"],["TOKEN_GRANT","client_credentials"],["MAX_TOKENS_PER_REQUEST","4096"],["CONTEXT_TOKENS","200k"],["TOKEN_LIMITS","{\"free\":1000,\"pro\":50000}"],["TOKENS_BY_PLAN","free:1000,pro:50000"],["CSRF_TOKEN_FIELD","_csrf_token"],["DESIGN_TOKENS","tokens/brand.json"],["DESIGN_TOKEN_THEME","shop-light-theme"],["USDC_TOKEN","0x"+hx(40)],["WETH_TOKEN_MAINNET","0x"+hx(40)],["FEE_TOKENS","ETH,USDC,WBTC"],["API_KEY_HEADER_NAME","x-api-key"],["API_KEY_HEADERS","x-api-key,authorization"],["API_KEY_LOCATION","query-string"],["ACCESS_KEY_ROTATION","every-90-days"],["SIGNING_KEY_ALIAS","upload-key-v2"],["KMS_KEY_ALIAS","alias/shop-prod"],["KMS_KEY","arn:aws:kms:us-east-1:123456789012:key/7c9e6679-7425-40de-944b-e07fc1f90ae7"],["SSH_KEY_COMMENT","deploy@shop.io"],["ENCRYPTION_MODE","aes-256-gcm"],["ENCRYPTION","aes-256-gcm"],["ENCRYPTION_CIPHERS","aes-256-gcm,chacha20-poly1305"],["ENCRYPTION_KEY_SOURCE","aws-kms-us-east-1"],["ENCRYPTION_CONTEXT","service=shop,env=prod"],
+["GPIO_PINS","GPIO17,GPIO27"],["PINS_ENABLED_FOR","admins,staff"],["OTP_CHANNELS","sms,email"],["OTP_MESSAGE","Your Shop code is {{code}}"],["OTP_ISSUER_LABEL","Shop Inc"],["TOTP_ISSUER_NAME","Shop"],["TOTP_LABEL","Shop (prod)"],["COOKIE_SECRET","change-me"],["COOKIE_CATEGORIES","necessary,analytics,marketing"],["COOKIE_BANNER_TEXT","We use cookies"],["SIGNATURE_VERSIONS","v2,v4"],["AWS_SIGNATURE","s3v4-unsigned-payload"],["HMAC_ALGOS","sha256,sha512"],["DSN_FORMAT","sentry-v7-envelope"],["EMAIL_SIGNATURE","The Shop Team"],["EMAIL_SIGNATURE_HTML","<p>Cheers, Shop</p>"],["SALT_LAKE_CITY_STORE","slc-warehouse-01"],["IV_DRIP_MODE","gravity-assist"],["CREDENTIALS_MODE","same-origin"],["PAT_SCOPES","repo,workflow"],["PHRASE_PROJECT","shop-web-app"],["BEARER_FORMAT","JWT-RS256"],
+["STRIPE_API_KEY_VERSION","2024-06-20"],["STRIPE_API_VERSION","2024-06-20.acacia"],["SESSION_KEY","shop:session"],["SESSION_KEY_PREFIXES","sess:,anon:"],["SERVICE_ACCOUNT","shop-runner@shop-prod.iam.gserviceaccount.com"],["ACCOUNT_KEY_FIELDS","name,email"],["LICENSE_KEY_FORMAT","XXXX-XXXX-XXXX"],["PUBLIC_API_KEY",an(32)],["ALGOLIA_SEARCH_ONLY_API_KEY",hx(32)],["ALGOLIA_SEARCH_API_KEY",hx(32)],["TYPESENSE_SEARCH_ONLY_KEY",an(32)],["VAPID_KEY","B"+an(86)],["PUSHER_KEY",hx(20)],["PUSHER_APP_KEY",hx(20)],["GOOGLE_MAPS_KEY","AIzaSy"+an(33)],["MAPS_KEY","AIzaSy"+an(33)],["SEGMENT_WRITE_KEY",an(32)],["MIXPANEL_TOKEN",hx(32)],["AMPLITUDE_API_KEY",hx(32)],["LAUNCHDARKLY_CLIENT_SIDE_ID",hx(24)],["DD_CLIENT_TOKEN","pub"+hx(32)],["PADDLE_CLIENT_TOKEN","live_"+hx(27)],["HCAPTCHA_SITEKEY","10000000-ffff-ffff-ffff-000000000001"],["RECAPTCHA_SITEKEY","6L"+an(38)],["EXPO_PUBLIC_KEY",an(32)]
+];
+
+/** Where the answer here is not the reviewer's, and why. */
+export const JUDGED_OTHERWISE: Readonly<Record<string, readonly [answer: string, why: string]>> = {
+  ALCHEMY_KEY: ["h-", "a bare KEY is not on the closed list: half the names here that end in it are public"],
+  ...Object.fromEntries(["FIREBASE_VAPID_KEY", "CLOUDFRONT_KEY_PAIR", "ALGOLIA_SEARCH_KEY", "VAPID_KEY", "PUSHER_APP_KEY", "SEGMENT_WRITE_KEY", "TYPESENSE_SEARCH_ONLY_KEY"]
+    .map((name) => [name, ["h-", "random, under a name that mentions a key"]])),
+  ...Object.fromEntries(["ALGOLIA_SEARCH_ONLY_API_KEY", "ALGOLIA_SEARCH_API_KEY", "MIXPANEL_TOKEN", "AMPLITUDE_API_KEY", "DD_CLIENT_TOKEN", "PADDLE_CLIENT_TOKEN"]
+    .map((name) => [name, ["h-", "public by its vendor's meaning, which its shape does not show"]])),
+  AWS_ACCESS_KEY_ID: ["h-", "half a pair, and a send is asked about its format"],
+  TWILIO_API_KEY: ["h-", "an id kept under a key's name"],
+};
+
+/** The text looked for in the output: the whole value, or the part meant. */
+function meant(value: string, part: string | undefined): string {
+  if (part === "pw") return /:\/\/[^:]+:([^@]+)@/.exec(value)![1];
+  if (part === "seg") return value.replace(/\/$/, "").split("/").pop()!;
+  if (part === "pem" || part === "json") return /\\n([A-Za-z0-9]{40,})/.exec(value)![1];
+  return part === "acct" ? /AccountKey=([^;]+)/.exec(value)![1] : value;
+}
+
+export interface EnvCase { name: string; value: string; line: string; looked: string; answer: string }
+
+const quoted = (value: string) => (value.startsWith("{") ? `'${value}'` : /[\s#$]/.test(value) || value.includes("\\n") ? `"${value}"` : value);
+const lineOf = ([name, value, hide, remember, part]: Row): EnvCase =>
+  ({ name, value, line: `${name}=${quoted(value)}`, looked: meant(value, part), answer: JUDGED_OTHERWISE[name]?.[0] ?? hide + remember });
+
+export const SERVICE_LINES: readonly EnvCase[] = SERVICES
+  // Their stock password is masked in the address and the rest of it shown (its own test).
+  .filter(([name]) => name !== "DIRECT_URL" && name !== "RABBITMQ_URL").map(lineOf);
+export const SETTING_LINES: readonly EnvCase[] = SETTINGS.map(([name, value]) => lineOf([name, value, "s", "-"]));

@@ -1,9 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  _setDurableJsonlLockHookForTests,
-  updateDurableJsonl,
-} from "../../src/persistence/durable-jsonl.js";
+import { updateDurableJsonl } from "../../src/persistence/durable-jsonl.js";
+import { _setFolderLockHookForTests } from "../../src/persistence/folder-lock.js";
 
 const [path, id, gate] = process.argv.slice(2);
 const sleep = new Int32Array(new SharedArrayBuffer(4));
@@ -17,7 +15,7 @@ const waitFor = (target: string): void => {
 
 writeFileSync(join(gate, `ready-${id}`), "ready");
 waitFor(join(gate, "go"));
-_setDurableJsonlLockHookForTests((point) => {
+_setFolderLockHookForTests((point) => {
   if (point === "after_reclaim_observe") {
     writeFileSync(join(gate, `observed-${id}`), "observed");
     waitFor(join(gate, "observed-a"));

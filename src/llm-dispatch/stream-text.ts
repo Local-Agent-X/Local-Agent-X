@@ -2,7 +2,7 @@
  * One finished text from a streaming provider client, for a short side call.
  *
  * Every side call that reads a stream instead of a single HTTP response goes
- * through here: llm-dispatch's own Anthropic-subscription and Codex legs
+ * through here: llm-dispatch's own Anthropic and Codex legs
  * (hosted.ts) and the classifiers' (classifiers/classify-with-llm-dispatch.ts).
  * Each of the four kept its own read loop, and they disagreed on the one rule
  * that matters: a reply that did not finish is no reply. An Anthropic auth
@@ -23,17 +23,24 @@ export interface StreamTextOptions {
   signal?: AbortSignal;
 }
 
-interface AnthropicTextEvent { type: string; delta?: string; error?: string }
+interface AnthropicTextEvent { type: string; delta?: string; error?: string; stopReason?: string }
 interface CodexTextEvent { type: string; delta?: string; stopReason?: string }
 
-/** The Anthropic client reports a failed or cut request as an `error` event
- *  (the CLI's "Please run /login", a dropped connection). */
+/** The Anthropic client reports a failed request as an `error` event (the CLI's
+ *  "Please run /login", a dropped connection), but ends a stream that was cut
+ *  (an abort, a body that closed early) like a finished one, minus the `done`
+ *  event's `stopReason`. */
 export async function anthropicStreamText(stream: AsyncIterable<AnthropicTextEvent>, opts: StreamTextOptions = {}): Promise<string> {
   let text = "";
+  let finished = false;
   for await (const event of stream) {
     if (event.type === "error") throw new Error(event.error || "anthropic transport error");
     if (event.type === "text") text += event.delta || "";
-    if (opts.maxChars !== undefined && text.length >= opts.maxChars) break;
+    if (event.type === "done") finished = event.stopReason !== undefined;
+    if (opts.maxChars !== undefined && text.length >= opts.maxChars) return text;
+  }
+  if (!finished) {
+    throw new Error(opts.signal?.aborted ? "anthropic call aborted" : "anthropic stream closed before the reply finished");
   }
   return text;
 }

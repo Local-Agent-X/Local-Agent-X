@@ -1,3 +1,5 @@
+import { cronJobView } from "./job-view.js";
+import { displayCopy } from "../../../session/display-copy.js";
 import type { RouteHandler } from "../../../server-context.js";
 import { jsonResponse } from "../../../server-utils.js";
 
@@ -53,7 +55,7 @@ export const handleCronRunRoutes: RouteHandler = async (method, url, req, res, c
     const job = ctx.cronService.get(id);
     if (!job) { json(404, { error: "Job not found" }); return true; }
     const limit = Math.min(parseInt(url.searchParams.get("limit") || "50") || 50, 200);
-    json(200, { runs: ctx.cronService.listHistory(id, limit) });
+    json(200, { runs: displayCopy(ctx.cronService.listHistory(id, limit)) });
     return true;
   }
   // Live status of a cron job — includes any active sub-agents for this job
@@ -64,7 +66,7 @@ export const handleCronRunRoutes: RouteHandler = async (method, url, req, res, c
     const running = ctx.cronService.isRunning(id);
     const nextRunAt = ctx.cronService.getNextRunAt(job);
     const subAgents = await activeSubAgents(id);
-    json(200, { running, job, nextRunAt, subAgents }); return true;
+    json(200, { running, job: cronJobView(job), nextRunAt, subAgents: displayCopy(subAgents) }); return true;
   }
 
   return false;

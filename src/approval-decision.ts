@@ -30,7 +30,7 @@ import { changesOnlyStepList, closesTurn, declaredPaths, hasCapability, isReadOn
 import { TOOL_POLICIES } from "./tool-policy/tool-policies.js";
 import { declaredDestinations, destinationKey } from "./tool-execution/send-destinations.js";
 import { isDisposableTreeDelete, type TreeDeleteScope } from "./tool-execution/disposable-tree-delete.js";
-import { proofText } from "./tool-execution/shell-proof-text.js";
+import { proofText } from "./security/layer/shell-proof-text.js";
 import { commandsBashRuns } from "./security/layer/shell-source-text.js";
 import { shellSegments } from "./security/layer/shell-lex.js";
 import { consentedInChat, type ChatTurn } from "./tool-execution/chat-consent.js";

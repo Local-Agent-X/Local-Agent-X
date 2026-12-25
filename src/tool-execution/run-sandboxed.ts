@@ -238,7 +238,7 @@ export const runSandboxedPhase: Phase = async (ctx) => {
       // Rows built here still carry tool bytes (streamed stdout/stderr, an
       // error message), so they pass the delivery-point mask too: a hanging
       // command that printed a registered secret must not show it.
-      ctx.result = maskDeliveredSecrets(tc.name, args, failureRow(e, reconciliation, progressLog));
+      ctx.result = maskDeliveredSecrets(tc.name, args, failureRow(e, reconciliation, progressLog), floor);
     }
   }
 

@@ -10,6 +10,7 @@ import { localDate } from "./retrieval-format.js";
 import { factTrustSuffix } from "./fact-provenance-label.js";
 import { eraseFactHistory, withFactActor } from "./fact-events.js";
 import { writeEntityPage } from "./entity-page-write.js";
+import { pageRebuiltLine } from "./entity-page-lines.js";
 
 export const MAX_FACTS_PER_ENTITY = 50;
 export const MAX_FACTS_PER_KIND = 15;
@@ -248,7 +249,7 @@ export function updateEntityPage(
   const lines: string[] = [
     `# ${displayName}`,
     "",
-    `*Page rebuilt: ${localDate(Date.now())} (memory maintenance — NOT when these things happened; each fact carries its own date below)*`,
+    pageRebuiltLine(localDate(Date.now())),
     "",
   ];
 

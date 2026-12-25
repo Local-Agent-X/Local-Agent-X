@@ -75,9 +75,9 @@ describe("POST /api/sessions/fork", () => {
 // A chat that turned into repo work continues in Code mode from the brief the
 // agent wrote (code_handoff), on the repo it worked in — not on the whole chat.
 describe("POST /api/sessions/fork with a handoff", () => {
-  async function forkWithStore(body: Record<string, unknown>) {
+  async function forkWithStore(body: Record<string, unknown>, from: Session = source) {
     const created: Array<{ name: string; workspace: string }> = [];
-    const { ctx, saved } = makeCtx({ ...source, projectId: undefined });
+    const { ctx, saved } = makeCtx({ ...from, projectId: undefined });
     (ctx as unknown as { projectStore: unknown }).projectStore = {
       list: () => [],
       findByName: () => undefined,
@@ -107,6 +107,24 @@ describe("POST /api/sessions/fork with a handoff", () => {
       expect(String(saved[0].messages[0].content)).not.toContain("now the seed script");
     } finally {
       rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("opens the folder that was offered, though the reloaded chat showed its name masked", async () => {
+    const root = mkdtempSync(join(tmpdir(), "lax-handoff-"));
+    try {
+      const repo = join(root, "vercel_dashboard_redesign_2026");
+      mkdirSync(repo);
+      writeFileSync(join(repo, "plan.md"), "# Left\n1. header");
+      const offered: Session = { ...source, messages: [...source.messages, { role: "assistant", content: "", tool_calls: [{ id: "h1", type: "function", function: { name: "code_handoff", arguments: JSON.stringify({ folder: repo, brief: join(repo, "plan.md") }) } }] }] };
+      for (const handoff of [{ toolCallId: "h1", folder: "verc...[REDACTED]", brief: "p...[REDACTED]" }, { toolCallId: "h1" }]) {
+        const { status, body, created } = await forkWithStore({ sessionId: source.id, atIndex: 3, mode: "code", handoff }, offered);
+        expect(status).toBe(200);
+        expect(created[0].workspace).toBe(repo);
+        expect(body.handoffBrief).toBe("plan.md");
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 

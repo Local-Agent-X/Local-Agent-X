@@ -24,10 +24,11 @@ export interface AtlasResult {
 }
 
 // Signature that changes whenever the embedded-chunk set changes — drives
-// atlas layout cache invalidation.
+// atlas layout cache invalidation. By id, not by clock: a re-indexed chunk keeps
+// its old clock, and a layout for ids that are gone draws nothing.
 export function getAtlasSignature(db: InstanceType<typeof Database>): string {
   const r = db
-    .prepare("SELECT COUNT(*) AS c, MAX(updated_at) AS m FROM chunks WHERE embedding IS NOT NULL")
+    .prepare("SELECT COUNT(*) AS c, MAX(id) AS m FROM chunks WHERE embedding IS NOT NULL")
     .get() as { c: number; m: number | null };
   return `${r.c}:${r.m ?? 0}`;
 }

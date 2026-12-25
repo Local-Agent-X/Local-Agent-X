@@ -99,13 +99,19 @@ export function isContainerSecretsMountPath(segments: readonly string[]): boolea
 // content heading off-box, each with who vouches for it. A vault entry
 // registers under its own source (`vault:<name>`) and withdraws it when the
 // entry is deleted or its value replaced — the user retracting "this is a
-// secret". Everything else (the operator token, a browser fill, a clipboard
-// write, a value masked out of tool output) registers as `seen` and stays for
-// the process: once a value has been treated as a secret in one channel it is
-// one in every channel, every session. A value leaves the registry only when
-// no source still vouches for it.
+// secret". A credential the app itself holds (its operator token, a worker's
+// provider key) registers under a source of its own too, and a value read from
+// a project's dotenv file under that file's (envSecretSource). Only one masked
+// out of tool output registers as `seen`: a value nobody vouches for, which may
+// be a guess, so `write` accepts it in a file and the user may use one they
+// typed. A holder that leaves the source out gives its secret that weaker
+// standing; held-secret-sources.test.ts fails on one. While it is here a value
+// is a secret in every channel and every session, and it leaves only when no
+// source still vouches for it: a `seen` one, never, until the app restarts.
 const SEEN = "seen";
 const REGISTERED = new Map<string, Set<string>>();
+/** The same claims by who makes them. */
+const BY_SOURCE = new Map<string, Set<string>>();
 
 // ── JSON-escaped renderings ──────────────────────────────────────────────
 //
@@ -190,7 +196,7 @@ function variantToPatternSource(variant: string): string {
 }
 
 /** A registered value plus the compiled matcher over all of its renderings. */
-export interface KnownSecretMatcher {
+interface KnownSecretMatcher {
   /** The registered plaintext value. */
   value: string;
   /** Global regex matching the plaintext AND every JSON-escaped rendering. */
@@ -201,6 +207,60 @@ export interface KnownSecretMatcher {
 // over every piece of external content, so the variants and their regex are
 // built once here rather than rebuilt on each call.
 const SECRET_MATCHERS = new Map<string, KnownSecretMatcher>();
+
+// ── Which values could be in this text? ──
+// The registry grows all day (every value masked out of tool output joins it)
+// and redaction runs on every log line, so its cost must not follow the
+// registry's size. Every rendering of every value is filed under its first four
+// characters; one pass over the text looks up each four in turn, and only the
+// values found there are matched for real.
+const HEAD = 4;
+const VALUES_BY_HEAD = new Map<number, Set<string>>();
+/** Which heads exist at all, folded to 16 bits: nearly every lookup stops here. */
+let headSeen = new Uint8Array(1 << 16);
+
+/** ASCII case folded, because an escape's hex digits match in either case. */
+function headAt(text: string, at: number): number {
+  let head = 0;
+  for (let i = at; i < at + HEAD; i++) {
+    const code = text.charCodeAt(i);
+    head = (Math.imul(head, 31) + (code >= 65 && code <= 90 ? code + 32 : code)) | 0;
+  }
+  return head;
+}
+
+const folded = (head: number): number => (head ^ (head >>> 16)) & 0xffff;
+
+function fileUnderHeads(value: string): void {
+  for (const variant of matchVariants(value)) {
+    const head = headAt(variant, 0);
+    const values = VALUES_BY_HEAD.get(head) ?? new Set<string>();
+    values.add(value);
+    VALUES_BY_HEAD.set(head, values);
+    headSeen[folded(head)] = 1;
+  }
+}
+
+function removeFromHeads(value: string): void {
+  for (const variant of matchVariants(value)) {
+    const values = VALUES_BY_HEAD.get(headAt(variant, 0));
+    values?.delete(value);
+    if (values?.size === 0) VALUES_BY_HEAD.delete(headAt(variant, 0));
+  }
+  headSeen = new Uint8Array(1 << 16);
+  for (const head of VALUES_BY_HEAD.keys()) headSeen[folded(head)] = 1;
+}
+
+/** The registered values whose first characters stand somewhere in `text`, longest first. */
+function possiblyIn(text: string): string[] {
+  const found = new Set<string>();
+  for (let i = 0; i + HEAD <= text.length; i++) {
+    const head = headAt(text, i);
+    if (headSeen[folded(head)] === 0) continue;
+    for (const value of VALUES_BY_HEAD.get(head) ?? []) found.add(value);
+  }
+  return [...found].sort((a, b) => b.length - a.length);
+}
 
 function buildMatcher(value: string): KnownSecretMatcher {
   const source = matchVariants(value).map(variantToPatternSource).join("|");
@@ -245,7 +305,11 @@ export function registerRedactedSecretValue(value: string, source = SEEN): void 
     const sources = REGISTERED.get(value) ?? new Set<string>();
     sources.add(source);
     REGISTERED.set(value, sources);
-    if (!SECRET_MATCHERS.has(value)) SECRET_MATCHERS.set(value, buildMatcher(value));
+    BY_SOURCE.set(source, (BY_SOURCE.get(source) ?? new Set<string>()).add(value));
+    if (!SECRET_MATCHERS.has(value)) {
+      SECRET_MATCHERS.set(value, buildMatcher(value));
+      fileUnderHeads(value);
+    }
   }
 }
 
@@ -255,21 +319,82 @@ export function unregisterRedactedSecretValue(value: string, source = SEEN): voi
   const sources = REGISTERED.get(value);
   if (!sources) return;
   sources.delete(source);
+  const own = BY_SOURCE.get(source);
+  own?.delete(value);
+  if (own?.size === 0) BY_SOURCE.delete(source);
   if (sources.size > 0) return;
   REGISTERED.delete(value);
   SECRET_MATCHERS.delete(value);
+  removeFromHeads(value);
 }
 
-/** True when the only claim on `value` is the output masker's (`seen`): no
- *  vault entry, operator token or other source vouches for it. */
-export function registeredOnlyAsSeen(value: string): boolean {
-  const sources = REGISTERED.get(value);
-  return !!sources && sources.size === 1 && sources.has(SEEN);
+/** Is `value` one the vault or the app holds? Not one an output only showed
+ *  (`seen`), nor one read from a project's dotenv file ({@link envSecretSource}). */
+export function isHeldSecret(value: string): boolean {
+  return [...(REGISTERED.get(value) ?? [])].some((source) => source !== SEEN && !source.startsWith(ENV_SOURCE));
 }
+
+const ENV_SOURCE = "env:";
+
+/**
+ * The source of a credential hidden from a command's output, read from the file
+ * at `path`. What it does, effect by effect: masked in every later result, a
+ * file read included; refused in a request and on a command line, unless the
+ * user typed it in this chat (user-given.ts, one rule for both); masked in
+ * memory and transcripts; withdrawn when the file is next read, by a command or
+ * a file tool, and no longer holds it or is gone. What it does not: refuse a write. The project's own file holds it
+ * already, so it is not a vault's secret getting out. Which values have it is
+ * env-credentials.ts's `remember`.
+ */
+export function envSecretSource(path: string): string {
+  return `${ENV_SOURCE}${path}`;
+}
+
+/**
+ * The source of a credential hidden from a command's output that no file read
+ * on this machine holds: `git show HEAD:.env`, a path nobody could place. No
+ * file's next reading can withdraw it, so it lasts as long as the chat it was
+ * printed in: until that chat is erased or started over, or the app restarts.
+ */
+export function sessionOutputSource(sessionId: string): string {
+  return `${ENV_SOURCE}printed in ${sessionId}`;
+}
+
+/** Withdraw what `source` registered and no longer vouches for: every value of
+ *  its own not in `still`. */
+export function keepOnlyFromSource(source: string, still: ReadonlySet<string>): void {
+  for (const value of BY_SOURCE.get(source) ?? []) if (!still.has(value)) unregisterRedactedSecretValue(value, source);
+}
+
+/** The registered values that stand in `text`, byte for byte or JSON-escaped. */
+export function knownSecretsIn(text: string): string[] {
+  if (REGISTERED.size === 0) return [];
+  return possiblyIn(text).filter((value) => {
+    const pattern = SECRET_MATCHERS.get(value)?.pattern;
+    return !!pattern && text.search(pattern) !== -1;
+  });
+}
+
+/** Those of them somebody holds, each with who vouches for it. */
+export function heldSecretsIn(text: string): Array<{ value: string; sources: string[] }> {
+  return knownSecretsIn(text).filter(isHeldSecret).map((value) => ({ value, sources: [...REGISTERED.get(value)!].filter((s) => s !== SEEN && !s.startsWith(ENV_SOURCE)) }));
+}
+
+/** The source a credential the app holds outside the vault registers under. */
+export function appSecretSource(name: string): string {
+  return `app:${name}`;
+}
+
+const VAULT_SOURCE = "vault:";
 
 /** The source a vault entry registers its value under. */
 export function vaultSecretSource(name: string): string {
-  return `vault:${name}`;
+  return `${VAULT_SOURCE}${name}`;
+}
+
+/** The vault entry a source names, or null for a source that is not one. */
+export function vaultNameOf(source: string): string | null {
+  return source.startsWith(VAULT_SOURCE) ? source.slice(VAULT_SOURCE.length) : null;
 }
 
 /**
@@ -281,17 +406,32 @@ export function knownSecretValues(): string[] {
   return [...REGISTERED.keys()].sort((a, b) => b.length - a.length);
 }
 
-/**
- * The matchers for every registered value, longest value first (same ordering
- * rationale as knownSecretValues). Each matcher's pattern covers the plaintext
- * AND the JSON-escaped renderings this codebase produces — see the SCOPE note
- * above for what is deliberately NOT covered.
- */
-export function knownSecretMatchers(): KnownSecretMatcher[] {
-  return knownSecretValues().map((value) => SECRET_MATCHERS.get(value) ?? buildMatcher(value));
-}
-
 /** Whether any known values are registered (cheap fast-path guard). */
 export function hasKnownSecretValues(): boolean {
   return REGISTERED.size > 0;
+}
+
+/**
+ * Redact all known secret values from a string. Safe to call on any content.
+ *
+ * The registry it reads is populated by browser_fill_from_secret / clipboard
+ * writes AND proactively from the SecretsStore on load/add, so a value sitting
+ * in a DOM input or echoed by a tool result can't leak back via snapshot,
+ * extract, screenshot OCR, or any other tool result flowing through
+ * wrapExternalContent.
+ *
+ * ENCODING: each value matches in plaintext AND in the JSON-escaped renderings
+ * this codebase produces — layout_report writes non-ASCII, `<`, `>`, `[` and
+ * control chars as \uXXXX, which a plaintext-only byte match sailed past. The
+ * matchers are precomputed at registration; the SCOPE note above states what is
+ * NOT covered (base64, URL-encoding, HTML entities — unreachable by substring
+ * matching).
+ */
+export function redactKnownSecrets(content: string): string {
+  if (REGISTERED.size === 0) return content;
+  // Longest-first so a value that is a substring of another redacts the most
+  // specific match first. Each pattern is /g, so String.replace scans from 0.
+  let out = content;
+  for (const value of possiblyIn(content)) out = out.replace((SECRET_MATCHERS.get(value) ?? buildMatcher(value)).pattern, "[REDACTED_SECRET]");
+  return out;
 }

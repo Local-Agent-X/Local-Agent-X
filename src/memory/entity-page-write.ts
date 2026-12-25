@@ -3,8 +3,9 @@
  * Facts DB, rebuilt from it in full each time; the DB row is the record.
  *
  * The page is swapped into place with atomicWriteFileSync. On Windows the swap
- * is refused while any handle has the page open, and the commonest holder is
- * this process: each save re-indexes the page with an async read, and the next
+ * is refused while any handle has the page open, and the commonest holder was
+ * this process: each save re-indexed the page with an async read (now one step,
+ * index-memory-file.ts; a sync client or a scanner can still hold it), and the next
  * save about the same entity (dream saves several facts about the user within
  * a second) arrives while that read is in flight. The write's own contention
  * retry waits synchronously, which blocks the event loop the read needs to

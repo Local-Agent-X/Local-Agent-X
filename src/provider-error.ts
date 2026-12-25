@@ -12,6 +12,7 @@
 // could ride in leaves here.
 
 import { isLoopbackAddress } from "./security/layer/ip-classification.js";
+import { maskErrorText } from "./security/secrets/index.js";
 
 export interface ProviderErrorFields {
   /** The HTTP status of the reply that failed the request. */
@@ -291,6 +292,60 @@ export function rateLimitSummary(status: number | undefined, headers: HeaderSour
     if (value && RATE_LIMIT_VALUE.test(value)) parts.push(`${name.replace(/^anthropic-ratelimit-|^x-ratelimit-/, "")}=${value}`);
   }
   return parts.length ? parts.join(" ").slice(0, RATE_LIMIT_SUMMARY_MAX) : undefined;
+}
+
+/** A refusal as a caller may use it. The raw body is not here on purpose:
+ *  masking can break its JSON, and unmasked it must not be shown. */
+export interface RefusalBody {
+  /** The whole body, credentials masked: for an error, a log line, a tool's result. */
+  text: string;
+  /** The provider's own sentence, masked, when the body is JSON that has one. */
+  message?: string;
+  /** What the reply said about the refusal, read from the raw body. */
+  fields: ProviderErrorFields & { statusCode: number };
+  /** Whether the raw body says something, for code that acts on its words. */
+  says(pattern: RegExp): boolean;
+}
+
+/** A sign-in provider refused to renew a token. The message is masked; what the
+ *  refusal means is asked of what the provider really said. */
+export class RefreshRefusedError extends Error {
+  constructor(message: string, readonly says: RefusalBody["says"]) {
+    super(message);
+    this.name = "RefreshRefusedError";
+  }
+}
+
+/** Whether a failed renewal says `pattern`: its raw words when the provider
+ *  refused it, else the error's own. */
+export function refreshFailureSays(failure: unknown, pattern: RegExp): boolean {
+  if (failure instanceof RefreshRefusedError) return failure.says(pattern);
+  return pattern.test(typeof failure === "string" ? failure : (failure as Error)?.message ?? "");
+}
+
+/**
+ * Read the body of a reply that refused a request: the one way provider-calling
+ * code does (provider-error-body.test.ts). It can quote the request it refused,
+ * key included, so it is masked here, whole, before any caller cuts it, and
+ * after the fields were read from it. "" when it cannot be read.
+ */
+export async function readErrorBody(res: { status: number; headers: HeaderSource; text(): Promise<string> }): Promise<RefusalBody> {
+  const raw = await res.text().catch(() => "");
+  const message = refusalMessage(raw);
+  return {
+    text: maskErrorText(raw),
+    ...(message ? { message: maskErrorText(message) } : {}),
+    fields: providerErrorFields(res.status, res.headers, raw),
+    says: (pattern) => pattern.test(raw),
+  };
+}
+
+function refusalMessage(raw: string): string | undefined {
+  let error: unknown;
+  try { error = (JSON.parse(raw) as { error?: unknown } | null)?.error; } catch { return undefined; }
+  if (typeof error === "string") return error;
+  const message = error && typeof error === "object" ? (error as { message?: unknown }).message : undefined;
+  return typeof message === "string" ? message : undefined;
 }
 
 /** The fields of a reply that failed: its status, headers and body text. */

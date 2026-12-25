@@ -11,6 +11,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { ensureDurableDirectory, fsyncDirectory } from "../persistence/durable-directory.js";
+import { processAliveAsRead, readProcessStart } from "../persistence/process-incarnation.js";
 import { opDir } from "../ops/event-log.js";
 import { tryWithOpLock } from "../ops/op-store.js";
 
@@ -22,7 +23,12 @@ export interface ProcessExecutionClaim {
   placementRevision: number;
   token: string;
   pid: number;
+  /** The worker's own clock when it started. */
   processStartedAt: string;
+  /** The OS's identity for the worker (persistence/process-incarnation.ts): its
+   *  pid and start time. Absent on a claim written before it was kept, which
+   *  is judged by its pid alone. */
+  incarnation?: string;
   heartbeatAt: string;
   ownerKind?: "process";
   containerId?: never;
@@ -39,6 +45,8 @@ export interface ContainerExecutionClaim {
   token: string;
   pid: number;
   processStartedAt: string;
+  /** A container is asked for by its id; its pid is not one of this machine's. */
+  incarnation?: never;
   heartbeatAt: string;
   ownerKind: "container";
   containerId: string;
@@ -66,7 +74,7 @@ export const PROCESS_EXECUTION_CLAIM_FRESH_MS = 30_000;
 
 export interface ProcessClaimLivenessOptions {
   now?: () => number;
-  isPidAlive?: (pid: number) => boolean;
+  isPidAlive?: (pid: number, incarnation?: string, readSince?: number) => boolean;
   isContainerAlive?: (claim: ContainerExecutionClaim) => boolean;
   inspectContainer?: (claim: ContainerExecutionClaim) => ContainerClaimInspection;
   stopContainer?: (claim: ContainerExecutionClaim) => boolean;
@@ -83,6 +91,11 @@ function canonicalIso(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
+}
+
+/** Whether `value` is the shape of an incarnation of `pid`. */
+export function isIncarnationOf(pid: number, value: unknown): value is string {
+  return typeof value === "string" && value.startsWith(`${pid}:`) && value.length > `${pid}:`.length;
 }
 
 export function parseProcessExecutionClaim(value: unknown): ExecutionOwnerClaim {
@@ -108,6 +121,9 @@ export function parseProcessExecutionClaim(value: unknown): ExecutionOwnerClaim 
     || claim.containerCreatedAt !== undefined || claim.imageDigest !== undefined) {
     throw new Error("ambiguous process execution claim owner");
   }
+  if (claim.incarnation !== undefined && !isIncarnationOf(claim.pid as number, claim.incarnation)) {
+    throw new Error("ambiguous process execution claim incarnation");
+  }
   return claim as ExecutionOwnerClaim;
 }
 
@@ -132,9 +148,10 @@ export function readProcessExecutionClaim(opId: string): ExecutionOwnerClaim | n
  *               may act on it — takeover would double-drive an op whose owner
  *               is still executing (the 2026-07-25 lease-death class).
  *
- * The ceiling exists because pid reuse makes process existence unverifiable at
- * long horizons: a recycled pid would otherwise hold an op in "unknown"
- * forever. Ten minutes mirrors MAX_LEASE_DURATION_MS — the longest the lease
+ * A pid another process has since been given reads as gone at once: the claim
+ * keeps its owner's incarnation. The ceiling is for what that cannot settle: a
+ * claim without one, or a process whose start time may not be read, would
+ * otherwise hold an op in "unknown" forever. Ten minutes mirrors MAX_LEASE_DURATION_MS — the longest the lease
  * system itself lets a silent owner run.
  */
 export type OwnerEvidence = "alive" | "dead" | "unknown";
@@ -154,12 +171,55 @@ export function ownerEvidence(
       : options.inspectContainer?.(claim) ?? "unavailable";
     exists = inspection === "live";
   } else {
-    exists = (options.isPidAlive ?? isPidAlive)(claim.pid);
+    exists = (options.isPidAlive ?? processAliveAsRead)(claim.pid, claim.incarnation, ownerDoubtedSince(claim, age));
   }
   if (!exists) return "dead";
   if (fresh) return "alive";
   if (age > STALE_OWNER_DEAD_CEILING_MS) return "dead";
   return "unknown";
+}
+
+/** When a silent owner became one to doubt: its pid may have been given to
+ *  another process since it was last looked at. 0 while it reports. */
+function ownerDoubtedSince(claim: ExecutionOwnerClaim, age: number): number {
+  return age > PROCESS_EXECUTION_CLAIM_FRESH_MS ? Date.parse(claim.heartbeatAt) + PROCESS_EXECUTION_CLAIM_FRESH_MS : 0;
+}
+
+/** Read what ownerEvidence needs to know a process owner by, without blocking.
+ *  Without it an owner not looked at yet reads as existing. */
+export async function readClaimOwner(claim: ExecutionOwnerClaim, now: number): Promise<void> {
+  if (!claim.incarnation) return;
+  await readProcessStart(claim.pid, claim.incarnation, ownerDoubtedSince(claim, now - Date.parse(claim.heartbeatAt)));
+}
+
+/**
+ * A process claim whose heartbeat is later than now, beyond the skew: the clock
+ * was set back after its owner wrote it. Its silence cannot be counted from a
+ * time that has not come, so it is counted from now, on the claim itself, or
+ * the count would start over at every look. An owner that still runs writes its
+ * own next heartbeat over it within seconds.
+ */
+export function countSilenceFromNow(claim: ExecutionOwnerClaim, now: number): ExecutionOwnerClaim {
+  if (claim.ownerKind === "container" || Date.parse(claim.heartbeatAt) - now <= FUTURE_HEARTBEAT_SKEW_MS) return claim;
+  const heartbeatAt = new Date(now).toISOString();
+  heartbeatProcessExecutionClaim(claim, heartbeatAt);
+  return { ...claim, heartbeatAt };
+}
+
+/** A launch refused because the op's claim still has an owner. Not a failed
+ *  launch: the op waits for that owner (execution-owner-wait.ts). */
+export class LiveExecutionOwnerError extends Error {
+  /** When the claim stops holding the op if its owner stays silent: the last
+   *  heartbeat plus the ceiling, in epoch ms. Null while the owner reports. */
+  readonly silentUntil: number | null;
+
+  constructor(claim: ExecutionOwnerClaim, evidence: Exclude<OwnerEvidence, "dead">) {
+    super("operation already has a live process owner");
+    this.name = "LiveExecutionOwnerError";
+    this.silentUntil = evidence === "unknown"
+      ? Date.parse(claim.heartbeatAt) + STALE_OWNER_DEAD_CEILING_MS
+      : null;
+  }
 }
 
 export function isLiveProcessExecutionClaim(
@@ -174,8 +234,9 @@ export function checkProcessExecutionRecoveryOwnership(
   cleanupStale = false,
   options: ProcessClaimLivenessOptions = {},
 ): "live" | "clear" | "changed" {
-  const claim = readProcessExecutionClaim(opId);
-  if (!claim) return "clear";
+  const recorded = readProcessExecutionClaim(opId);
+  if (!recorded) return "clear";
+  const claim = countSilenceFromNow(recorded, (options.now ?? Date.now)());
   const evidence = ownerEvidence(claim, options);
   if (evidence === "alive") return "live";
   // A stale-but-existing PROCESS owner is starved, not dead — its pid is
@@ -259,13 +320,4 @@ export function processClaimMatches(
     && claim.containerId === expected.containerId
     && claim.containerCreatedAt === expected.containerCreatedAt
     && claim.imageDigest === expected.imageDigest;
-}
-
-function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }

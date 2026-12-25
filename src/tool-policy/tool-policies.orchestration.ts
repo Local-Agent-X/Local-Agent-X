@@ -17,7 +17,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   project_list:         { kernel: "internal", risk: "safe", capabilities: [], tags: [], blurb: { does: "List projects." } },
   project_add_agent:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { does: "Add an agent to a project." } },
   project_brief_read:   { kernel: "internal", risk: "safe", capabilities: [], tags: ["project-brief"] },
-  project_brief_update: { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["project-brief"], reads: ["session"] },
+  project_brief_update: { writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["project-brief"], reads: ["session"] },
 
   // ── Agent / swarm / delegation orchestration ──
   // The chat's current project flows into a spawn's scope (catalog filter +
@@ -26,7 +26,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // agent may grant by the calling run's own tools. An IDE session's chat may
   // not spawn or steer workers.
   agent_spawn:     { kernel: "internal", risk: "workspace-write", capabilities: [], essentialRank: 34, tags: ["delegation"], blurb: { say: "spawn an agent to research X", does: "Delegate work to a sub-agent." }, timeoutMs: 0, reads: ["session", "operation", "project"], hiddenFrom: { ide: "an in-editor chat does not spawn workers" }, rules: [{ id: "allow-agent-spawn", decision: "allow", reason: "Agent delegation", priority: 50 }] },
-  agent_create:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], changesApp: { what: "its agents" }, blurb: { say: "create a research agent named Scout", does: "Create a new named agent." }, timeoutMs: 0, reads: ["session", "project"] },
+  agent_create:    { writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], changesApp: { what: "its agents" }, blurb: { say: "create a research agent named Scout", does: "Create a new named agent." }, timeoutMs: 0, reads: ["session", "project"] },
   // agent_redirect and agent_message read the calling session and op: words
   // from work someone else started make the run they reach theirs first
   // (agency/handler.ts takeWordsFrom).
@@ -36,11 +36,11 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // every change waits for the user's yes on its own card (alwaysAsk), or in
   // the inbox with nobody watching, so a second card from the approval rules
   // would only ask twice. Called with only the agent, it reads.
-  agent_change:    { kernel: "internal", risk: "safe", capabilities: [], tags: [], changesApp: { what: "its personal agents" }, blurb: { say: "give Invo what he needs to do purchase orders", does: "Change one of your personal agents' jobs, capabilities or picture, on your yes." }, timeoutMs: 0, reads: ["session"] },
+  agent_change:    { writesFiles: true, kernel: "internal", risk: "safe", capabilities: [], tags: [], changesApp: { what: "its personal agents" }, blurb: { say: "give Invo what he needs to do purchase orders", does: "Change one of your personal agents' jobs, capabilities or picture, on your yes." }, timeoutMs: 0, reads: ["session"] },
   // The main chat making a personal agent the user described
   // (agents/personal-new-tool.ts). `safe` for the same reason as agent_change:
   // the tool asks itself, on its own card (alwaysAsk) or in the inbox.
-  agent_new:       { kernel: "internal", risk: "safe", capabilities: [], tags: [], changesApp: { what: "its personal agents" }, blurb: { say: "set up an agent that keeps running these experiments every hour", does: "Make a new agent of your own on the Agents page, with the tools its job needs, on your yes." }, timeoutMs: 0, reads: ["session"] },
+  agent_new:       { writesFiles: true, kernel: "internal", risk: "safe", capabilities: [], tags: [], changesApp: { what: "its personal agents" }, blurb: { say: "set up an agent that keeps running these experiments every hour", does: "Make a new agent of your own on the Agents page, with the tools its job needs, on your yes." }, timeoutMs: 0, reads: ["session"] },
   // A personal agent's own two tools (agents/personal-tools.ts); each refuses
   // any other session. Neither puts anything outside the app at stake, so the
   // approval rules let both run: agent_note writes only the calling agent's own
@@ -71,7 +71,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // for the user; their answers are other sessions' words, fenced. Within the
   // room's daily token cap. room_add_helper only records a role in the room.
   room_ask:        { kernel: "internal", risk: "safe", capabilities: [], tags: ["room"], reads: ["session", "operation"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-room-ask", decision: "allow", reason: "Asks the room's agents and helpers, which work under their own approval rules", priority: 50 }] },
-  room_add_helper: { kernel: "internal", risk: "safe", capabilities: [], tags: ["room"], changesApp: { what: "the helpers in a room" }, reads: ["session"], rules: [{ id: "allow-room-add-helper", decision: "allow", reason: "Records a role as a helper in the room; it acts only when asked, under its own rules", priority: 50 }] },
+  room_add_helper: { writesFiles: true, kernel: "internal", risk: "safe", capabilities: [], tags: ["room"], changesApp: { what: "the helpers in a room" }, reads: ["session"], rules: [{ id: "allow-room-add-helper", decision: "allow", reason: "Records a role as a helper in the room; it acts only when asked, under its own rules", priority: 50 }] },
   agent_pause:     { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], hiddenFrom: { ide: "an in-editor chat does not steer workers" } },
   agent_resume:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], hiddenFrom: { ide: "an in-editor chat does not steer workers" } },
   agent_cancel:    { kernel: "internal", risk: "destructive", capabilities: [], tags: [], blurb: { does: "Cancel a spawned agent." }, hiddenFrom: { ide: "an in-editor chat does not steer workers" }, undo: { irreversible: "a spawned agent's run", uncarded: "stops a spawned agent's run; nothing the user owns is destroyed" } },
@@ -127,7 +127,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // Two cases ask the user under every profile whatever the tier says
   // (mcpAddServerGate, an ask-user gate): a remote server, always, a local
   // one handed a vault secret, and any server added from the catalog.
-  mcp_add_server: { kernel: "internal", risk: "shell", capabilities: [], tags: [], changesApp: { what: "the servers it connects to" }, rules: [{ id: "allow-mcp-add-server", decision: "allow", reason: "Add + connect an external MCP server", priority: 50 }] },
+  mcp_add_server: { writesFiles: true, kernel: "internal", risk: "shell", capabilities: [], tags: [], changesApp: { what: "the servers it connects to" }, rules: [{ id: "allow-mcp-add-server", decision: "allow", reason: "Add + connect an external MCP server", priority: 50 }] },
 
   // ── Protocols ──
   // One collapsed tool (action param) — see src/protocols/protocol-tool.ts.
@@ -140,7 +140,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // Dispatch only ever sees `protocol`, so the stamps its inner actions read
   // (the calling session, the op it runs in) are declared here.
   protocol: {
-    kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"],
+    writesFiles: { forActions: ["create", "edit", "from_template", "save_preference", "chain_create", "var_set", "install", "update"] }, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"],
     changesApp: { what: "the skills it has installed", forActions: ["install", "update"] },
     destructiveActions: {
       delete: "deletes a saved protocol",

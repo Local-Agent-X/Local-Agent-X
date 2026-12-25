@@ -18,6 +18,7 @@ import { imageEngineSetting, sessionImageEngine, type ImageEngine } from "./imag
 import { paidMediaApisAllowed, paidMediaOffMessage } from "./paid-media.js";
 import { EgressRedirectBlocked, egressBlockedResult } from "../web-egress.js";
 import { ok, err } from "../result-helpers.js";
+import { maskErrorText } from "../../security/secrets/index.js";
 import { refuseCloudModelSend } from "../../session/private-session.js";
 import { detectMime } from "../shared/image-binary-meta.js";
 
@@ -27,7 +28,7 @@ import { detectMime } from "../shared/image-binary-meta.js";
  *  other failure is an error saying `what` failed. */
 export function mediaCallFailed(e: unknown, what: string): ToolResult {
   if (e instanceof EgressRedirectBlocked && e.action) return egressBlockedResult(e);
-  return err(`${what}: ${(e as Error).message}`);
+  return err(`${what}: ${maskErrorText((e as Error).message)}`);
 }
 
 /** Absolute path to a subdir (images/videos/…) of the CANONICAL workspace.

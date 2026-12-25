@@ -6,7 +6,7 @@
  * the agent a served /uploads URL + local path (mirroring the Telegram path).
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,19 +23,20 @@ vi.mock("./voice-reply.js", () => ({
   dispatchReplyToJid,
 }));
 
-const UPLOADS = mkdtempSync(join(tmpdir(), "wa-media-test-"));
+const DATA_DIR = mkdtempSync(join(tmpdir(), "wa-media-test-"));
+const UPLOADS = join(DATA_DIR, "uploads");
 
 const downloadMediaMessage = vi.fn(async () => Buffer.from("fake-media-bytes"));
 vi.mock("@whiskeysockets/baileys", () => ({ downloadMediaMessage }));
 vi.mock("../config.js", () => ({
-  uploadsDir: () => UPLOADS,
   getRuntimeConfig: () => ({ port: 7007 }),
 }));
 
 import { createMessagesUpsertHandler, describeInboundMedia } from "./message-handler.js";
 
 describe("describeInboundMedia — inbound media reaches the model", () => {
-  beforeEach(() => downloadMediaMessage.mockClear());
+  beforeEach(() => { downloadMediaMessage.mockClear(); vi.stubEnv("LAX_DATA_DIR", DATA_DIR); });
+  afterEach(() => { vi.unstubAllEnvs(); });
 
   it("returns '' for a plain text message (no media to forward)", async () => {
     expect(await describeInboundMedia({ message: { conversation: "hi" } })).toBe("");
@@ -59,6 +60,12 @@ describe("describeInboundMedia — inbound media reaches the model", () => {
     expect(out).toMatch(/User sent a image message via WhatsApp/);
   });
 
+  it("names the tools that read a photo, and never sends the agent to change the app", async () => {
+    const out = await describeInboundMedia({ message: { imageMessage: { mimetype: "image/jpeg" } } });
+    for (const tool of ["ocr", "read_video_frames", "transcribe_media"]) expect(out).toContain(tool);
+    expect(out).not.toContain("self_edit");
+  });
+
   it("handles a document, preferring the filename extension for the served path", async () => {
     const out = await describeInboundMedia({ message: { documentMessage: { mimetype: "application/pdf", fileName: "report.pdf" } } });
     expect(out).toMatch(/\/uploads\/wa-document-\d+\.pdf/);
@@ -69,6 +76,47 @@ describe("describeInboundMedia — inbound media reaches the model", () => {
     downloadMediaMessage.mockRejectedValueOnce(new Error("boom"));
     const out = await describeInboundMedia({ message: { videoMessage: { mimetype: "video/mp4" } } });
     expect(out).toContain("download failed: boom");
+  });
+});
+
+describe("an error in the middle of a WhatsApp batch", () => {
+  beforeEach(() => { vi.useFakeTimers(); dispatchReplyToJid.mockReset().mockResolvedValue(true); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const failures: Array<[string, "onMessage" | "send" | "acknowledgement"]> = [
+    ["/stop", "onMessage"], ["/stop", "send"], ["/stop", "acknowledgement"],
+    ["make it blue", "onMessage"], ["make it blue", "send"], ["make it blue", "acknowledgement"],
+  ];
+  it.each(failures)("%s failing in its %s leaves the next message handled", async (text, where) => {
+    const acknowledgeDelivery = vi.fn().mockResolvedValue(undefined);
+    const onMessage = vi.fn().mockResolvedValue({ text: "ok", speakable: "ok", acknowledgeDelivery });
+    if (where === "onMessage") onMessage.mockRejectedValueOnce(new Error("boom"));
+    if (where === "send") dispatchReplyToJid.mockRejectedValueOnce(new Error("boom"));
+    if (where === "acknowledgement") acknowledgeDelivery.mockRejectedValueOnce(new Error("boom"));
+    const processedMessages = new Set<string>();
+    const handler = createMessagesUpsertHandler({
+      phoneNumber: "15550001", selfLid: "owner", allowedNumbers: new Set(), processedMessages,
+      processingLock: new Set(["15550001"]),
+      sock: { readMessages: vi.fn(), sendPresenceUpdate: vi.fn().mockResolvedValue(undefined) },
+      onMessage, sendMessage: vi.fn().mockResolvedValue(true), sendToJid: vi.fn().mockResolvedValue(true),
+      sendVoiceToJid: vi.fn().mockResolvedValue(true),
+    }, null);
+    const message = (id: string, conversation: string) => ({
+      key: { id, remoteJid: "owner@lid", fromMe: true }, pushName: "Peter",
+      message: { conversation }, messageTimestamp: Math.floor(Date.now() / 1000),
+    });
+
+    await handler({ type: "notify", messages: [message("FIRST", text), message("SECOND", "and bigger")] });
+
+    const ids = () => onMessage.mock.calls.map(([sent]) => sent.deliveryId);
+    expect(ids()).toEqual(["message:FIRST", "message:SECOND"]);
+    if (where === "send") expect(acknowledgeDelivery.mock.calls).toEqual([[false], [true]]);
+
+    // A reply that reached WhatsApp is not sent twice; anything else is retried.
+    const retried = where !== "acknowledgement";
+    expect(processedMessages.has("FIRST")).toBe(!retried);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(ids()).toEqual(["message:FIRST", "message:SECOND", ...(retried ? ["message:FIRST"] : [])]);
   });
 });
 

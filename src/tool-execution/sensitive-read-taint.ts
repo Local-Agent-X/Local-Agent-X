@@ -18,20 +18,20 @@
 // saw is not security — the invariant is what makes the block trustworthy.
 
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import type { ToolResult } from "../types.js";
 import {
   recordSensitiveRead,
   retractProvisionalTaint,
   isSensitivePath,
   sensitivePathsReadByCommand,
+  isPlacedPath,
   detectSecretsInOutput,
   withholdSecretValues,
   secretsMaskedNote,
   isSecretEndpointUrl,
 } from "../data-lineage/index.js";
-import type { TaintSource, MaskOptions } from "../data-lineage/index.js";
+import type { CommandRead, TaintSource, MaskOptions } from "../data-lineage/index.js";
 import { recordExternalIngestion, isExternalIngestingTool } from "../data-lineage/external.js";
 import { isMintedKey, recordMintedKey } from "../data-lineage/minted-keys.js";
 import { workspaceRoot } from "../config.js";
@@ -41,7 +41,11 @@ import { MAX_DELIVERED_RESULT_CHARS } from "../context-manager/tool-result-cap.j
 import { hasCapability, outputOf, shellCommandOf, waitsForShellCommand } from "../tool-registry.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { realpathDeep, isSanctionedWorkRootEnvFile } from "../security/layer/index.js";
-import { isDotenvFile } from "../security/layer/sensitive-paths.js";
+import { isDotenvFile, isEnvTemplate } from "../security/layer/sensitive-paths.js";
+import { commandFilesBefore, isDotenvByAnotherName, letGoOfDropped, maskOf, templateMask, type CommandFiles } from "./command-files.js";
+import { dotenvKeysOnly, outputCarriesFile } from "./dotenv-view.js";
+import { maskPrintedFiles } from "./printed-files.js";
+import type { EnvMask } from "./env-mask.js";
 import { recordPrivateReadFromResult } from "./private-read-record.js";
 import { createLogger } from "../logger.js";
 import { lastBrowserPageUrl, recordLinks, recordResponseTokens } from "../browser/site-provenance.js";
@@ -74,7 +78,7 @@ function finishedCommandOf(toolName: string, args: Record<string, unknown>): str
  *    channel masks on looks alone (secret-values.ts): exfil of a random-looking
  *    token is caught at send time.
  *  - every other tool (file reads, searches, documents): registered values
- *    only. A credential shape in a source file is content the model is working
+ *    and exact vendor key formats only. A looser credential shape in a source file is content the model is working
  *    on; the user's stored secrets and the operator token never are, whichever
  *    tool happens to carry them.
  */
@@ -101,12 +105,24 @@ function maskScope(toolName: string, args: Record<string, unknown>, isSensitiveR
  * stderr in the header. Masking runs before the header's 60-char cut, which
  * would otherwise print a value's first 60 characters.
  */
-export function maskDeliveredSecrets(toolName: string, args: Record<string, unknown>, result: ToolResult): ToolResult {
-  const scope = maskScope(toolName, args, hasCapability(toolName, "sensitive-read"));
+export function maskDeliveredSecrets(toolName: string, args: Record<string, unknown>, result: ToolResult, floor?: PreExecuteFloor): ToolResult {
+  try {
+    return maskedResult(toolName, args, result, floor);
+  } catch (e) {
+    // The command has run, and what it printed could not be judged: withheld,
+    // never delivered unmasked.
+    logger.error(`a result could not be masked, so it is withheld: ${(e as Error).name}`);
+    return redactionStub(`${toolName} printed something this check could not read`, finishedCommandOf(toolName, args));
+  }
+}
+
+function maskedResult(toolName: string, args: Record<string, unknown>, result: ToolResult, floor: PreExecuteFloor | undefined): ToolResult {
+  const env = envOf(toolName, args, result, floor);
+  const scope = { ...maskScope(toolName, args, hasCapability(toolName, "sensitive-read")), ordinary: env?.ordinary, vendorShapes: isTemplateRead(toolName, args) };
   let masked = 0;
   const kinds = new Set<string>();
   const mask = (text: string): string => {
-    const m = withholdSecretValues(text, scope);
+    const m = withholdSecretValues(env ? env.mask.mask(text) : text, scope);
     masked += m.masked;
     for (const kind of m.kinds) kinds.add(kind);
     return m.text;
@@ -115,12 +131,29 @@ export function maskDeliveredSecrets(toolName: string, args: Record<string, unkn
   const metadata = Object.fromEntries(
     Object.entries(result.metadata ?? {}).map(([key, value]) => [key, typeof value === "string" ? mask(value) : value]),
   );
-  if (masked === 0) return result;
-  const note = secretsMaskedNote(masked, [...kinds]);
+  env?.mask.register();
+  const envNote = env?.mask.note();
+  if (masked === 0 && !envNote) return result;
+  const note = [envNote, masked > 0 ? secretsMaskedNote(masked, [...kinds]) : null].filter(Boolean).join("\n");
   // A tool that masked its own body (http_request, web_fetch) already counted
   // those; this pass adds what it found beyond them.
   const prior = typeof metadata.secrets_masked === "number" ? metadata.secrets_masked : 0;
-  return withMetadata({ ...result, content: content ? `${content}\n\n${note}` : note }, { ...metadata, secrets_masked: prior + masked });
+  return withMetadata({ ...result, content: content ? `${content}\n\n${note}` : note }, { ...metadata, ...(masked > 0 ? { secrets_masked: prior + masked } : {}), ...(envNote ? { env_values_masked: env!.mask.count } : {}) });
+}
+
+/** The files a finished command read, and the mask they put over its output;
+ *  null for any other call. */
+function envOf(toolName: string, args: Record<string, unknown>, result: ToolResult, floor: PreExecuteFloor | undefined): { mask: EnvMask; ordinary: ReadonlySet<string> } | null {
+  const command = finishedCommandOf(toolName, args);
+  if (command === undefined) return null;
+  const files = floor ? floor.files : commandFilesBefore(command, shellFolder(args), "default");
+  if (!files) return null;
+  return { mask: maskOf(files, typeof result.content === "string" ? result.content : ""), ordinary: files.ordinary };
+}
+
+/** Does this call read one dotenv template by path? */
+function isTemplateRead(toolName: string, args: Record<string, unknown>): boolean {
+  return outputOf(toolName) !== "command" && typeof args.path === "string" && isEnvTemplate(args.path);
 }
 
 interface TaintPair {
@@ -139,22 +172,26 @@ export interface PreExecuteFloor {
   /** The sensitive files its output redirections write that did not exist
    *  before it ran (`cat x.key x.crt > x.pem`), resolved where the shell runs. */
   unbornWrites: string[];
+  /** The credential files the command names, as they stood before it ran. */
+  files: CommandFiles | null;
 }
+
+/** The folder a command's shell starts in. */
+const shellFolder = (args: Record<string, unknown>): string => cwdOf(args) || workspaceRoot();
 
 /** The sensitive files a command's output redirections create, absent now.
  *  A wrong placement is safe: only a regular file there after the command records. */
 function unbornKeyWrites(command: string, args: Record<string, unknown>): string[] {
   try {
-    return shellCreateTargets(command, cwdOf(args) || workspaceRoot()).filter((p) => isSensitivePath(p) && !existsSync(p));
+    return shellCreateTargets(command, shellFolder(args)).filter((p) => isSensitivePath(p) && !existsSync(p));
   } catch {
     return []; // best-effort, like created-files.ts: an unplaced target stays the user's
   }
 }
 
-// Only an absolute operand is judged by where it lives: a relative one
-// resolves where the shell runs, which is not followed here, so it stays
-// sensitive.
-const mintedKey = (sid: string, p: string): boolean => isAbsolute(p) && isMintedKey(sid, p);
+// Only an operand that was placed is judged by where it lives; one that could
+// not be stays sensitive.
+const mintedKey = (sid: string, p: string): boolean => isPlacedPath(p) && isMintedKey(sid, p);
 
 /** What is at a path now: a regular file, nothing, or something else (a link,
  *  which reaches bytes this command need not have made). */
@@ -176,8 +213,8 @@ function kindNow(p: string): "file" | "none" | "other" {
  * the command also removed (TB2's `… > /tmp/key_pub.pem && diff … && rm …`)
  * just isn't withheld, and a link is withheld.
  */
-function withheldCommandPaths(sid: string, command: string, floor: PreExecuteFloor, result: ToolResult | undefined): string[] {
-  const existing = sensitivePathsReadByCommand(command).filter((p) => !floor.unborn.includes(p) && !mintedKey(sid, p));
+function withheldCommandPaths(sid: string, reads: readonly CommandRead[], floor: PreExecuteFloor, result: ToolResult | undefined): string[] {
+  const existing = reads.map((r) => r.path).filter((p) => !floor.unborn.includes(p) && !mintedKey(sid, p));
   const ownWork = existing.length === 0 && !!result && !result.isError;
   const made = ownWork ? floor.unborn.filter((p) => kindNow(p) !== "other") : [];
   for (const p of ownWork ? [...made, ...floor.unbornWrites] : []) if (kindNow(p) === "file") recordMintedKey(sid, p);
@@ -185,7 +222,30 @@ function withheldCommandPaths(sid: string, command: string, floor: PreExecuteFlo
     retractProvisionalTaint(sid, floor.pairs.filter((f) => made.includes(f.target)), floor.id);
     floor.pairs = floor.pairs.filter((f) => !made.includes(f.target));
   }
-  return [...existing, ...floor.unborn.filter((p) => !made.includes(p))];
+  const output = typeof result?.content === "string" ? result.content : "";
+  if (output.trim() === "") return []; // nothing came back to withhold
+  const read = new Map(reads.map((r) => [r.path, r]));
+  return [...existing, ...floor.unborn.filter((p) => !made.includes(p))].filter((p) => !showsNothingOf(read.get(p), output));
+}
+
+/** Is it a fact that `output` holds nothing secret of this file: it holds only
+ *  certificates, or a command that uses the file rather than showing it (`curl
+ *  --key client.key`) printed none of its lines? The second is asked only of a
+ *  bare name, which nothing but its extension marks. */
+function showsNothingOf(read: CommandRead | undefined, output: string): boolean {
+  if (!read || !isPlacedPath(read.path)) return false;
+  return isPublicPem(read.path) || (read.bare && !read.prints && !outputCarriesFile(output, read.path));
+}
+
+/** A PEM file of certificates and public keys alone: `cat fullchain.pem`. */
+function isPublicPem(path: string): boolean {
+  if (!/\.pem$/i.test(path)) return false;
+  try {
+    const labels = [...readFileSync(path, "utf-8").matchAll(/-----BEGIN ([A-Z0-9 ]+)-----/g)].map((m) => m[1]);
+    return labels.length > 0 && labels.every((l) => /^(?:(?:X509 |TRUSTED )?CERTIFICATE|CERTIFICATE REQUEST|(?:RSA )?PUBLIC KEY|(?:DH|EC) PARAMETERS)$/.test(l));
+  } catch {
+    return false;
+  }
 }
 
 // Resolve a path arg the SAME way the file sinks do (project-root anchored,
@@ -211,7 +271,7 @@ export function callReadsSensitivePath(
   sessionId: string | undefined,
 ): boolean {
   const command = finishedCommandOf(toolName, args);
-  if (command !== undefined) return sensitivePathsReadByCommand(command).length > 0;
+  if (command !== undefined) return sensitivePathsReadByCommand(command, shellFolder(args)).length > 0;
   if (!hasCapability(toolName, "sensitive-read") || typeof args.path !== "string" || !args.path) return false;
   return isSensitivePath(resolveTaintPath(args.path, sessionId));
 }
@@ -236,7 +296,7 @@ export function setPreExecuteTaintFloor(
   sessionId: string | undefined,
 ): PreExecuteFloor {
   const sid = sessionId || "default";
-  const floor: PreExecuteFloor = { id: randomUUID(), pairs: [], preTaintedPath: null, unborn: [], unbornWrites: [] };
+  const floor: PreExecuteFloor = { id: randomUUID(), pairs: [], preTaintedPath: null, unborn: [], unbornWrites: [], files: null };
   const isSensitiveReadCap = hasCapability(toolName, "sensitive-read");
   const command = finishedCommandOf(toolName, args);
   if (isSensitiveReadCap && command === undefined && typeof args.path === "string" && args.path) {
@@ -251,9 +311,10 @@ export function setPreExecuteTaintFloor(
       floor.preTaintedPath = taintPath;
     }
   } else if (command !== undefined) {
-    for (const p of sensitivePathsReadByCommand(command)) {
+    floor.files = commandFilesBefore(command, shellFolder(args), sid);
+    for (const { path: p } of floor.files?.keyFiles ?? []) {
       if (mintedKey(sid, p)) continue;
-      if (isAbsolute(p) && !existsSync(p)) floor.unborn.push(p);
+      if (isPlacedPath(p) && !existsSync(p)) floor.unborn.push(p);
       recordSensitiveRead(sid, "sensitive_file", p, undefined, floor.id);
       floor.pairs.push({ source: "sensitive_file", target: p });
     }
@@ -298,15 +359,20 @@ export function applyResultTaintPolicy(
     const fileContent = typeof result?.content === "string" ? result.content : undefined;
     const sanctionedEnv = isSanctionedWorkRootEnvFile(sessionId, taintPath);
     const envHoldsRealSecret = sanctionedEnv && !!fileContent && detectSecretsInOutput(fileContent).structured;
-    if (isSensitivePath(taintPath) && isDotenvFile(taintPath) && !sanctionedEnv && result) {
+    const template = isEnvTemplate(taintPath) && typeof result?.content === "string";
+    if (template && !isDotenvByAnotherName(taintPath)) {
+      const mask = templateMask(taintPath);
+      const text = mask.mask(String(result!.content));
+      if (mask.count > 0) result = withMetadata({ ...result!, content: `${text}\n[${mask.count} value${mask.count === 1 ? "" : "s"} of this template masked: the dotenv file beside it holds the same.]` }, { values_masked: mask.count });
+    } else if ((template || (isSensitivePath(taintPath) && isDotenvFile(taintPath))) && !sanctionedEnv && result) {
       // Keys only: the file-access gate let the read through for this, and
       // every value goes before delivery, so nothing sensitive enters context
       // and nothing is tainted (the provisional floor is withdrawn as a stub's
-      // is). What a secret-shaped value in a comment or a continuation line
-      // would leave is masked below with everything else delivered.
+      // is).
       if (floor.pairs.length > 0) retractProvisionalTaint(sid, floor.pairs, floor.id);
       floor.pairs = [];
-      result = dotenvKeysOnly(result);
+      letGoOfDropped(taintPath);
+      result = dotenvKeysOnly(result, taintPath);
     } else if (isSensitivePath(taintPath) && (!sanctionedEnv || envHoldsRealSecret)) {
       // Content-bearing UPGRADE of the pre-execute floor entry: fingerprints
       // let a later egress block name which tainted bytes are in the payload.
@@ -320,24 +386,22 @@ export function applyResultTaintPolicy(
     }
   }
 
+  // Lines a search printed out of files under the folder it was given: each is
+  // judged by its own file, since the argument names only the folder.
+  if (result && !redactReason) result = maskPrintedFiles(result, sessionId);
+
   if (command !== undefined) {
-    const withheld = withheldCommandPaths(sid, command, floor, result);
-    const keysOnly = withheld.length > 0 ? dotenvCommandKeysOnly(withheld, command, args, result) : null;
-    if (keysOnly) {
-      // Only dotenv files, and with every value masked the output carries none
-      // of their bytes: delivered keys-only and untainted, as the read tool
-      // delivers a .env (Peter, 2026-11-01).
-      if (floor.pairs.length > 0) retractProvisionalTaint(sid, floor.pairs, floor.id);
+    // The floor for these paths was set pre-execute; whether it stands is
+    // decided by the stub branch below (stubbed → retracted, delivered →
+    // kept). No content-bearing re-record — these reads carry no per-path
+    // content to fingerprint. A command that names a secrets FILE gets the
+    // whole-result stub; any other command's output, one that read a dotenv
+    // file, and one naming only keys this session made, is masked below.
+    const withheld = withheldCommandPaths(sid, floor.files?.keyFiles ?? [], floor, result);
+    if (withheld.length > 0) redactReason = `${toolName} command referenced sensitive path(s): ${withheld.join(", ")}`;
+    else if (!result?.isError && floor.pairs.length > 0) {
+      retractProvisionalTaint(sid, floor.pairs, floor.id);
       floor.pairs = [];
-      result = keysOnly;
-    } else if (withheld.length > 0) {
-      // The floor for these paths was set pre-execute; whether it stands is
-      // decided by the stub branch below (stubbed → retracted, delivered →
-      // kept). No content-bearing re-record — these reads carry no per-path
-      // content to fingerprint. A command that names a secrets FILE gets the
-      // whole-result stub; any other command's output, and one naming only
-      // keys this session made, is masked below.
-      redactReason = `${toolName} command referenced sensitive path(s): ${withheld.join(", ")}`;
     }
   }
 
@@ -345,7 +409,7 @@ export function applyResultTaintPolicy(
   // echo of a sensitive file is judged against these bytes.
   const rawOutput = typeof result?.content === "string" ? result.content : "";
   // A result the stub below replaces is never delivered, so it is not masked.
-  if (result && !(redactReason && !result.isError)) result = maskDeliveredSecrets(toolName, args, result);
+  if (result && !(redactReason && !result.isError)) result = maskDeliveredSecrets(toolName, args, result, floor);
 
   // What a network response showed the model, after masking, it may send back
   // to that site: an id an API returned is the next request's path, and the
@@ -415,8 +479,9 @@ export function applyResultTaintPolicy(
   // no bytes behind it, quarantined every outbound call of the chat until the
   // user clicked Declassify.
   if (result?.isError && floor.pairs.length > 0) {
-    const cwd = command === undefined ? undefined : cwdOf(args) || workspaceRoot();
-    const carries = (target: string) => outputCarriesFile(rawOutput, isAbsolute(target) || cwd === undefined ? target : resolve(cwd, target));
+    // One that could not be placed has no bytes to compare: an error's own words
+    // ("not a git repository") are no evidence that it was read.
+    const carries = (target: string) => outputCarriesFile(rawOutput, target);
     const dropped = floor.pairs.filter((f) => f.source === "sensitive_file" && !carries(f.target));
     if (dropped.length > 0) {
       retractProvisionalTaint(sid, dropped, floor.id);
@@ -468,80 +533,6 @@ function redactionStub(redactReason: string, command: string | undefined): ToolR
       recovery: "Do not re-read this source from the shell. Report what it was for as not checked, and continue with the rest of the request. For an app's key names open its .env with the read tool (values come back masked); for the vault's names call list_secrets.",
     },
   };
-}
-
-// A dotenv assignment anywhere on a line, after whatever a tool put in front
-// of it (`12\t`, `path:12:`, `export `): the name, then the value to the end
-// of the line.
-const DOTENV_ASSIGNMENT = /^(.*?)([A-Za-z_][A-Za-z0-9_.-]*\s*=)(.*)$/;
-const VALUE_MASK = "<set>";
-const KEYS_ONLY_NOTE =
-  "[values masked: this is a secrets file, so its keys are shown and its values never are. " +
-  "list_secrets names what the vault holds; a {{NAME}} placeholder in http_request, or secret_env for a command, uses one.]";
-
-/** The dotenv file with every value masked: each assignment keeps its name
- *  and loses what follows `=` (an empty value stays empty); every other line
- *  stays. The note tells the model what it is looking at and the way to use
- *  a value without seeing it. */
-export function dotenvKeysOnly(result: ToolResult): ToolResult {
-  if (typeof result.content !== "string") return result;
-  let values = 0;
-  const content = result.content.split("\n").map((line) => {
-    const m = DOTENV_ASSIGNMENT.exec(line);
-    if (!m || m[3].trim() === "") return line;
-    values++;
-    return `${m[1]}${m[2]}${/^\s*/.exec(m[3])![0]}${VALUE_MASK}`;
-  }).join("\n");
-  return withMetadata({ ...result, content: `${content}\n${KEYS_ONLY_NOTE}` }, { values_masked: values, keys_only: true });
-}
-
-/**
- * A finished command whose only sensitive operands are dotenv files (`cat
- * .env`, the model's own sed over it blanking each value, a `grep KEY .env`):
- * its output with every assignment's value masked, when what is left carries
- * none of those files' bytes. Null otherwise — a value printed bare (`cut -d=
- * -f2 .env`), an errored run, another sensitive file — and the stub stands.
- * The masking is this harness's own, never the command's.
- */
-function dotenvCommandKeysOnly(
-  withheld: string[], command: string, args: Record<string, unknown>, result: ToolResult | undefined,
-): ToolResult | null {
-  if (!result || result.isError || typeof result.content !== "string") return null;
-  if (!withheld.every((p) => isDotenvFile(p))) return null;
-  const masked = dotenvKeysOnly(result);
-  const cwd = cwdOf(args) || workspaceRoot();
-  const carried = withheld.some((p) => outputCarriesFile(String(masked.content), isAbsolute(p) ? p : resolve(cwd, p)));
-  if (carried) {
-    logger.info(`dotenv command output still carries file bytes after masking — withheld (${command.slice(0, 80)})`);
-    return null;
-  }
-  return masked;
-}
-
-/** Above this size the file is not read to judge an echo: taken as carried. */
-const FILE_OVERLAP_CAP = 1 << 20;
-
-/** Does delivered `output` carry bytes of the file at `path`: one of its
- *  non-comment lines, or a value after `=`, of eight characters or more. A
- *  file this process cannot read gave the shell, which runs as this user,
- *  nothing to echo. */
-function outputCarriesFile(output: string, path: string): boolean {
-  let text: string;
-  try {
-    if (statSync(path).size > FILE_OVERLAP_CAP) return true;
-    text = readFileSync(path, "utf-8");
-  } catch {
-    return false; // absent or unreadable: no bytes to have echoed
-  }
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line.length < 8 || line.startsWith("#")) continue;
-    if (output.includes(line)) return true;
-    const eq = line.indexOf("=");
-    const value = eq < 0 ? "" : line.slice(eq + 1).trim().replace(/^(["'])(.*)\1$/, "$2");
-    if (value.length >= 8 && output.includes(value)) return true;
-  }
-  return false;
 }
 
 /** The persisted shape of a taint record: source and target only, deduped.

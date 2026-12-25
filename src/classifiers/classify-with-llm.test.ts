@@ -37,6 +37,10 @@ const codexMock = vi.hoisted(() => ({ streamCodexResponse: vi.fn() }));
 vi.mock("../codex-client/index.js", () => ({
   streamCodexResponse: codexMock.streamCodexResponse,
 }));
+const anthropicMock = vi.hoisted(() => ({ streamAnthropicResponse: vi.fn() }));
+vi.mock("../anthropic-client/index.js", () => ({
+  streamAnthropicResponse: anthropicMock.streamAnthropicResponse,
+}));
 
 // classifyYesNo lives in classify-conveniences.ts and reaches call sites via
 // this re-export — importing it from here doubles as the seam's regression test.
@@ -417,6 +421,36 @@ describe("classify-with-llm codex branch", () => {
     const params: CodexCallParams = codexMock.streamCodexResponse.mock.calls[0][0];
     expect(params.model).toBe("gpt-5.5");
     expect(params.reasoningEffort).toBeUndefined();
+  });
+});
+
+describe("classify-with-llm anthropic leg — half a reply is no verdict", () => {
+  const classify = () => classifyWithLLM({
+    category: "test", role: "routing", systemPrompt: "s", userPrompt: "u", timeoutMs: 2000, parse: (raw: string) => raw.trim(),
+  });
+  const reply = (delta: string, stopReason?: string) => (async function* () {
+    yield { type: "text", delta };
+    yield { type: "done", stopReason };
+  })();
+
+  beforeEach(() => {
+    anthropicMock.streamAnthropicResponse.mockReset();
+    // The API-key entry: it carries its own key, so no sign-in is looked up.
+    mocks.ctx = { provider: "anthropic-api", apiKey: "sk-ant-api-test", model: "claude-opus-5-5" };
+  });
+  afterEach(() => {
+    mocks.ctx = { provider: "xai", apiKey: "k", model: "grok-4.3" };
+  });
+
+  it("a stream that closed before the reply finished is no verdict", async () => {
+    anthropicMock.streamAnthropicResponse.mockImplementationOnce(() => reply("YES, the user asked for"));
+    expect(await classify()).toBeNull();
+    expect(anthropicMock.streamAnthropicResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it("the same stream ended by the API is one", async () => {
+    anthropicMock.streamAnthropicResponse.mockImplementationOnce(() => reply("YES", "end_turn"));
+    expect(await classify()).toBe("YES");
   });
 });
 

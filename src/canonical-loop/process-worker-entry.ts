@@ -1,3 +1,4 @@
+import { currentProcessIncarnation } from "../persistence/process-incarnation.js";
 import { runClaimedExecutionWorker } from "./execution-worker-runtime.js";
 import {
   processClaimMatches,
@@ -23,7 +24,7 @@ const identity: ProcessClaimIdentity = {
 };
 
 if (!Number.isSafeInteger(placementRevision) || placementRevision < 1) process.exit(2);
-send({ type: "ready", token, pid: process.pid, processStartedAt });
+send({ type: "ready", token, pid: process.pid, processStartedAt, incarnation: currentProcessIncarnation() });
 
 let started = false;
 let finishing = false;

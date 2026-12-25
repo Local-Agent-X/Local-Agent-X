@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { MAX_INJECTION_SCAN_LENGTH } from "./safe-regex.js";
 import {
   isSecretShaped,
-  knownSecretMatchers,
+  redactKnownSecrets,
   registerRedactedSecretValue,
   unregisterRedactedSecretValue,
 } from "./security/secrets/known-secrets.js";
@@ -25,7 +25,7 @@ import { externalContentClose, externalContentOpen, externalContentOpens } from 
 // (security/known-secrets.ts) so existing importers of sanitize.ts keep
 // working. The registry was moved out of this file so secret-scanner.ts can
 // also read it without an import cycle (it already imports sanitize.ts).
-export { isSecretShaped, registerRedactedSecretValue, unregisterRedactedSecretValue };
+export { isSecretShaped, redactKnownSecrets, registerRedactedSecretValue, unregisterRedactedSecretValue };
 
 /**
  * Strip HTML comments from memory/profile text before it is shown or folded
@@ -173,31 +173,6 @@ export function detectInjection(text: string): Array<{ label: string; score: num
  * @param metadata - Optional metadata (url, status code, etc.)
  * @returns Wrapped content safe for LLM context injection
  */
-/**
- * Redact all known secret values from a string. Safe to call on any content.
- *
- * The registry it reads is populated by browser_fill_from_secret / clipboard
- * writes AND proactively from the SecretsStore on load/add, so a value sitting
- * in a DOM input or echoed by a tool result can't leak back via snapshot,
- * extract, screenshot OCR, or any other tool result flowing through
- * wrapExternalContent.
- *
- * ENCODING: each value matches in plaintext AND in the JSON-escaped renderings
- * this codebase produces — layout_report writes non-ASCII, `<`, `>`, `[` and
- * control chars as \uXXXX, which a plaintext-only byte match sailed past. The
- * matchers are precomputed at registration; the SCOPE note in
- * security/secrets/known-secrets.ts states what is NOT covered (base64,
- * URL-encoding, HTML entities — unreachable by substring matching).
- */
-export function redactKnownSecrets(content: string): string {
-  // Longest-first so a value that is a substring of another redacts the most
-  // specific match first. Each pattern is /g, so String.replace scans from 0.
-  const matchers = knownSecretMatchers();
-  if (matchers.length === 0) return content;
-  let out = content;
-  for (const { pattern } of matchers) out = out.replace(pattern, "[REDACTED_SECRET]");
-  return out;
-}
 
 // Was this content fetched from this machine: a loopback address (all of
 // 127.0.0.0/8, ::1) or one of the loopback names, each as ip-classification

@@ -9,6 +9,7 @@
 import type { RouteHandler } from "../server-context.js";
 import { jsonResponse } from "../server-utils.js";
 import { readTrace } from "../agents/run-trace.js";
+import { displayCopy } from "../session/display-copy.js";
 
 export const handleRunsRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
@@ -17,7 +18,7 @@ export const handleRunsRoutes: RouteHandler = async (method, url, req, res, ctx,
     const limit = Math.min(Math.max(parseInt(url.searchParams.get("limit") || "20", 10) || 20, 1), 200);
     const { runs } = ctx.agentRunStore.list({ limit });
     json(200, {
-      runs: runs.map((r) => ({
+      runs: displayCopy(runs.map((r) => ({
         id: r.id,
         role: r.role,
         name: r.name,
@@ -25,7 +26,7 @@ export const handleRunsRoutes: RouteHandler = async (method, url, req, res, ctx,
         status: r.status,
         startedAt: r.startedAt,
         completedAt: r.completedAt,
-      })),
+      }))),
     });
     return true;
   }
@@ -34,7 +35,7 @@ export const handleRunsRoutes: RouteHandler = async (method, url, req, res, ctx,
   if (method === "GET" && traceMatch) {
     const id = traceMatch[1];
     const events = readTrace(id);
-    json(200, { runId: id, events });
+    json(200, { runId: id, events: displayCopy(events) });
     return true;
   }
 

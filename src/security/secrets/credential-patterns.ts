@@ -5,7 +5,13 @@
 //   2. security/credentials.ts redactCredentials() → redact() (inline VALUES)
 //   3. security/secret-scanner.ts            → CREDENTIAL_PATTERNS (position-aware scan)
 //
-// Add new credential shapes to CREDENTIAL_PATTERNS, not in the call sites.
+// Add new credential shapes to CREDENTIAL_PATTERNS, not in the call sites. A
+// key format to mask without reporting it goes in known-key-formats.ts; what
+// only looks like a credential is masked in error text and logs alone
+// (error-text-mask.ts).
+
+import { looksRandom } from "./entropy-detector.js";
+import { maskKnownKeyFormats, maskValue, replacePemBlocks } from "./known-key-formats.js";
 
 /**
  * Env-var NAME prefixes that indicate the value is credential-bearing.
@@ -40,6 +46,9 @@ export interface CredentialPattern {
   /** The captured value is code naming where the credential lives, not the
    *  credential. Every scan of the catalog drops such a match (`catalogMatches`). */
   namesNotValue?: (value: string) => boolean;
+  /** In a pattern with no capture group, the part of the match that is the
+   *  secret (group 1). The match is more than that: an address, with its host. */
+  secretPart?: RegExp;
   /**
    * A value that is a stand-in for the credential (`demo-api-key`): a scan for
    * credentials does not report it, so nobody is asked about it. Redaction
@@ -56,13 +65,38 @@ export interface CredentialPattern {
  * through this, so the rule is the same for the raw text, its normalized view
  * and its decoded views.
  */
-export function* catalogMatches(pattern: Pick<CredentialPattern, "regex" | "namesNotValue" | "standIn">, text: string): Generator<RegExpExecArray> {
+export function* catalogMatches(pattern: Pick<CredentialPattern, "regex" | "namesNotValue" | "standIn" | "secretPart">, text: string): Generator<RegExpExecArray> {
   pattern.regex.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = pattern.regex.exec(text)) !== null) {
     const value = match[1] || match[0];
+    const masked = maskedUpTo(pattern, match);
+    if (masked !== null) {
+      // What follows the mask in the match may be a second address with a real one.
+      pattern.regex.lastIndex = match.index + masked;
+      continue;
+    }
     if (!pattern.namesNotValue?.(value) && !pattern.standIn?.(value)) yield match;
   }
+}
+
+// ── A mask is not a secret ──
+// This app's own marks for a value it hid. An address whose password was masked
+// (`postgresql://app:<set>@db/shop`) still has the shape of one with a
+// password: it was hidden a second time, host and all, and the masked address
+// was registered, so a README holding that text read as redacted and could not
+// be sent (review of 2026-12-25).
+
+/** What stands where a dotenv file's value was. */
+export const ENV_VALUE_MASK = "<set>";
+const MASKS = /^(?:<set>|[^*]{0,4}\*{4}|\[redacted-secret:[A-Za-z -]{1,40}\]?|.{0,4}(?:\.\.\.)?\[REDACTED\])$/;
+
+/** How far into the match its secret part ends, when that part is a mask; null
+ *  when it is not one. */
+function maskedUpTo(pattern: Pick<CredentialPattern, "secretPart">, match: RegExpExecArray | readonly string[]): number | null {
+  const part = match[1] || pattern.secretPart?.exec(match[0])?.[1];
+  if (!part || !MASKS.test(part)) return null;
+  return match[0].indexOf(part) + part.length;
 }
 
 // ── A name is not a value ──
@@ -97,7 +131,7 @@ const CODE_NAME_RES: readonly RegExp[] = [
 // a possible password (Shop Helper, 2026-11-27). A real key has digits or
 // mixed case, so it is still read as one.
 const PLACEHOLDER_VALUE = /^[a-z]+(?:[-_][a-z]+)+$/;
-const PLACEHOLDER_WORD = /(?:^|[-_])(?:demo|test|testing|example|dummy|fake|placeholder|sample|changeme|your|replace|xxx+)(?:[-_]|$)/;
+const PLACEHOLDER_WORD = /(?:^|[-_])(?:demo|test|testing|example|dummy|fake|placeholder|sample|changeme|your|replace|xxx+|change[-_]me)(?:[-_]|$)/;
 
 /** Whether a Key-Value value is a stand-in, such as `demo-api-key`. */
 export function isPlaceholderValue(value: string): boolean {
@@ -161,6 +195,18 @@ export function namesCredential(name: string): boolean {
   return CREDENTIAL_NAME_RE.test(words);
 }
 
+const PEM_BLOCK = "Private Key (PEM)";
+const DATABASE_URL = "Database Connection String";
+const DATABASE_SCHEME = "(?:mongodb|postgres(?:ql)?|mysql|mariadb|rediss?)(?:\\+[a-z]{1,8})?:\\/\\/";
+const KEY_VALUE = "Key-Value Secret";
+const USERINFO_PASSWORD = /:\/\/[^\s"'@:]{0,128}:([^\s"'@]{1,256})@/;
+const PASSWORD_LABEL = /^(?:password|passwd|pwd|passphrase)/i;
+
+/** Digits, with the separators a count is written with. */
+export function isPlainNumber(value: unknown): boolean {
+  return typeof value === "string" && /^\d[\d.,_%]*$/.test(value);
+}
+
 /**
  * The structured catalog — union of every credential shape recognized
  * across the codebase. Source of truth for both the inline-value redactor
@@ -220,7 +266,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   { type: "comm", name: "Discord Token", regex: /([MN][A-Za-z\d]{23,32}\.[\w-]{6}\.[\w-]{27,})/g },
 
   // ── Cryptographic ──
-  { type: "crypto", name: "Private Key (PEM)", regex: /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----[\s\S]*?-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g },
+  { type: "crypto", name: PEM_BLOCK, regex: /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----[\s\S]*?-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g },
   // Bare PEM BEGIN marker. "Private Key (PEM)" above requires a matching END
   // block; a truncated/streamed key that shows only the header must still trip
   // (taint + egress). A bare BEGIN-PRIVATE-KEY line is never benign content.
@@ -232,11 +278,20 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   { type: "crypto", name: "JWT", regex: /\b(eyJ[A-Za-z0-9_-]{18,}\.eyJ[A-Za-z0-9_-]{18,}\.[A-Za-z0-9_-]{18,})/g },
 
   // ── Database ──
-  { type: "database", name: "Database Connection String", regex: /(?:mongodb|postgres|mysql|redis):\/\/[^\s"']{10,}/gi },
+  // One that carries a credential: a password (`redis://:pw@host` names no
+  // user, and one may hold `/` or `?`), a credential-named parameter, or a
+  // token standing as the user. Without one it is an address:
+  // `postgres://localhost:5432/app` was masked and registered, so a server's
+  // "connected" line lost it and every later call was refused. Each part is
+  // bounded: left open, `mysql://:` repeated was quadratic (600 KB, 19 s).
+  { type: "database", name: DATABASE_URL, regex: new RegExp(`${DATABASE_SCHEME}[^\\s"'@:]{0,128}:[^\\s"'@]{1,256}@[^\\s"']*`, "gi"), secretPart: USERINFO_PASSWORD },
+  { type: "database", name: DATABASE_URL, regex: new RegExp(`${DATABASE_SCHEME}[^\\s"'?]{0,256}\\?(?:[^\\s"']{0,256}?[&;])?(?:ssl)?(?:password|passwd|pass|pwd|secret|token)=[^\\s"'&]+[^\\s"']*`, "gi"), secretPart: /[?&;](?:ssl)?(?:password|passwd|pass|pwd|secret|token)=([^\s"'&]+)/i },
+  { type: "database", name: DATABASE_URL, regex: new RegExp(`${DATABASE_SCHEME}([^\\s"'@:/?]{16,256})@`, "gi"), namesNotValue: (user) => !looksRandom(user) },
 
   // ── Generic shapes ──
   // The 20-character floor is deliberate: every real bearer token is longer,
-  // and without it ordinary prose ("Bearer token") would be redacted too.
+  // and without it ordinary prose ("Bearer token") would be reported too. A
+  // shorter one is masked in error text and logs (error-text-mask.ts).
   { type: "generic", name: "Bearer Token", regex: /Bearer\s+([a-zA-Z0-9._\-]{20,})/gi },
   // `oauth:<token>` (chat-platform OAuth). The Anthropic adapter's own redactor
   // masked it before provider errors moved to this catalog (acbef40a7).
@@ -253,7 +308,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // without it the greedy class ate a whole 150KB alphanumeric run, failed the
   // "://", and unwound one char at a time from EVERY offset -- 21,200ms of a
   // 21,236ms view scan. Capping the scheme makes that unwind O(32), not O(n).
-  { type: "generic", name: "Password in URL", regex: /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:@/"']+:[^\s@/"']+@[^\s/"']+/gi },
+  { type: "generic", name: "Password in URL", regex: /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:@/"']+:[^\s@/"']+@[^\s/"']+/gi, secretPart: USERINFO_PASSWORD },
   // Key list from CREDENTIAL_KEY_NAMES so this and the threat-scoring classifier
   // can never recognise different keys again (see that constant's doc comment).
   // The value needs 8 characters that aren't mask characters: a masked display
@@ -268,7 +323,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // property path, a placeholder, a call) is not the credential: see
   // namesWhereCredentialLives above.
   {
-    type: "generic", name: "Key-Value Secret",
+    type: "generic", name: KEY_VALUE,
     regex: new RegExp(`(?:${CREDENTIAL_KEY_NAMES})[ \\t]*[:=][ \\t]*["']?(?=(?:[*•]*[^\\s"',*•]){8})([^\\s"',]{12,})`, "gi"),
     namesNotValue: namesWhereCredentialLives,
     standIn: isPlaceholderValue,
@@ -282,12 +337,6 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
  * through `catalogMatches` (or call `redact()` / `scanForSecrets`), never these.
  */
 export const CREDENTIAL_KEY_PATTERNS: readonly RegExp[] = CREDENTIAL_PATTERNS.map((p) => p.regex);
-
-/** Mask a secret value: prefix only, never suffix. */
-function maskValue(value: string): string {
-  if (value.length <= 12) return "[REDACTED]";
-  return value.slice(0, 4) + "...[REDACTED]";
-}
 
 /**
  * The display form of a value the model is shown INSTEAD of a secret: its
@@ -315,14 +364,23 @@ export function isMaskedDisplay(value: string): boolean {
  * Patterns with a capture group mask just the captured secret (preserving
  * surrounding label/punctuation); patterns without a capture group mask the
  * entire match (PEM blocks, etc.).
+ *
+ * `spare`: matches the caller has already judged harmless and wants kept
+ * (error-text-mask.ts). Numbers are kept here too: `tokens: 128000000000` is a
+ * count, except under a password's name, where a number is a password.
  */
-export function redact(text: string): string {
-  let result = text;
+export function redact(text: string, spare?: (pattern: CredentialPattern, value: string) => boolean): string {
+  let result = replacePemBlocks(maskKnownKeyFormats(text), maskValue);
   for (const pattern of CREDENTIAL_PATTERNS) {
+    if (pattern.name === PEM_BLOCK) continue; // replaced above: as a pattern it is quadratic
     const p = new RegExp(pattern.regex.source, pattern.regex.flags);
-    result = result.replace(p, (match, captured) => {
+    result = result.replace(p, function mask(match: string, captured: unknown): string {
+      const masked = maskedUpTo(pattern, [match, typeof captured === "string" ? captured : ""]);
+      if (masked !== null) return match.slice(0, masked) + match.slice(masked).replace(p, mask);
       if (typeof captured === "string" && pattern.namesNotValue?.(captured)) return match;
-      if (captured && captured.length > 12) {
+      if (pattern.name === KEY_VALUE && isPlainNumber(captured) && !PASSWORD_LABEL.test(match)) return match;
+      if (spare?.(pattern, typeof captured === "string" ? captured : match)) return match;
+      if (typeof captured === "string" && captured.length > 12) {
         return match.replace(captured, maskValue(captured));
       }
       return maskValue(match);

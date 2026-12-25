@@ -50,7 +50,7 @@ describe("the Code mode handoff notice", () => {
 		expect(el.textContent).toContain("Continue in Code mode");
 		(el.querySelector(".handoff-notice-open") as HTMLButtonElement).click();
 		await vi.waitFor(() => expect(n.status).toBe("opened"));
-		expect(calls).toEqual([["chat-1", null, { folder: EVENT.folder, brief: EVENT.brief }]]);
+		expect(calls).toEqual([["chat-1", null, { id: "ch-tc-1", folder: EVENT.folder, brief: EVENT.brief }]]);
 		expect(el.textContent).toContain("Moved to Code mode");
 		expect(el.querySelector(".handoff-notice-open")).toBeNull();
 	});
@@ -120,7 +120,7 @@ describe("the Code mode handoff notice", () => {
 		const offer = { id: "ch-tc-1", kind: "handoff", folder: EVENT.folder, brief: EVENT.brief, status: "offered" };
 		const s = sidebarMove([{ role: "user", content: "move it" }, { role: "assistant", content: "ok", _notices: [offer] }]);
 		await s.move("chat-1", null);
-		expect(s.forks).toEqual([expect.objectContaining({ mode: "code", handoff: { folder: EVENT.folder, brief: EVENT.brief } })]);
+		expect(s.forks).toEqual([expect.objectContaining({ mode: "code", handoff: { toolCallId: "tc-1", folder: EVENT.folder, brief: EVENT.brief } })]);
 		expect(s.selected).toEqual(["fork-3"]);
 		expect(s.sent[0]).toContain(EVENT.brief);
 		expect(offer.status).toBe("opened");

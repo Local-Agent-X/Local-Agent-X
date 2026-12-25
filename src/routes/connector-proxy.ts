@@ -23,6 +23,9 @@
  *            "header" ({header, secret} — secret sent in a named header),
  *            "none"   (client supplies everything via forwardHeaders).
  * allow:     "METHOD /path" entries; a trailing "/*" matches the subtree.
+ * timeoutMs: the whole exchange with the upstream, headers and body (default
+ *            20 s, at most 120 s). The reply is read in full before it is
+ *            answered, so an endless stream ends in the timeout's 502.
  * Secrets resolve from the vault by name and never leave the server.
  */
 
@@ -31,7 +34,6 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { Agent, fetch as undiciFetch } from "undici";
-import type { Response as UndiciResponse } from "undici";
 import type { RouteHandler } from "../server-context.js";
 import { jsonResponse, safeErrorMessage } from "../server-utils.js";
 import { appHeldSecretRefusal, getSecretsStoreSingleton } from "../secrets.js";
@@ -203,6 +205,13 @@ interface ForwardInit {
   body?: Uint8Array;
 }
 
+/** The upstream's reply, read in full. */
+interface UpstreamReply {
+  status: number;
+  contentType: string | null;
+  body: Buffer;
+}
+
 // One long-lived SSRF-pinning dispatcher for all connector traffic. The pin is
 // applied per-CONNECT (resolveAndPinHost runs inside connect.lookup), so a
 // shared pool still revalidates DNS for every new connection; reuse is faster
@@ -214,6 +223,11 @@ function pinnedDispatcher(): Agent {
 }
 
 /** Forward to the upstream with a timeout AND a connect-time SSRF guard.
+ *
+ *  The timeout covers the whole exchange, as canonicalFetch's timeoutMs does:
+ *  the body is read here, under the same clock as the headers, so an upstream
+ *  that stalls after its headers is aborted (its connection closed) and fails
+ *  with the same error as one that never answered.
  *
  *  Parse-time validation only sees the manifest STRING, so a public wildcard-DNS
  *  host like `https://169.254.169.254.nip.io` (or a DNS-rebind) passes it yet
@@ -241,23 +255,25 @@ export async function forwardWithTimeout(
   init: ForwardInit,
   timeoutMs: number,
   isLocalUpstream: boolean,
-): Promise<Response | UndiciResponse> {
+): Promise<UpstreamReply> {
   if (isLocalOnlyMode() && !isLoopbackUrl(u)) throw new Error(LOCAL_ONLY_BLOCK_MESSAGE);
   assertInitialEgressAllowed(u);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    let response: Response | UndiciResponse;
     await assertLiteralIpEgressAllowed(u);
-    if (isLocalUpstream) {
-      response = await fetch(u, { ...init, redirect: "manual", signal: ctrl.signal });
-    } else {
-      response = await undiciFetch(u, { ...init, redirect: "manual", signal: ctrl.signal, dispatcher: pinnedDispatcher() });
-    }
+    const response = isLocalUpstream
+      ? await fetch(u, { ...init, redirect: "manual", signal: ctrl.signal })
+      : await undiciFetch(u, { ...init, redirect: "manual", signal: ctrl.signal, dispatcher: pinnedDispatcher() });
     if (response.status >= 300 && response.status < 400) {
+      ctrl.abort(); // its body is never read, so nothing else would close it
       throw new Error("Connector upstream redirects are disabled; configure the manifest with the final origin.");
     }
-    return response;
+    return {
+      status: response.status,
+      contentType: response.headers.get("content-type"),
+      body: Buffer.from(await response.arrayBuffer()),
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -417,9 +433,8 @@ export const handleConnectorProxyRoutes: RouteHandler = async (method, url, req,
       manifest.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       LOCAL_UPSTREAM_RE.test(manifest.upstream),
     );
-    const responseBody = Buffer.from(await up.arrayBuffer());
-    res.writeHead(up.status, { "Content-Type": up.headers.get("content-type") || "application/json" });
-    res.end(responseBody);
+    res.writeHead(up.status, { "Content-Type": up.contentType || "application/json" });
+    res.end(up.body);
   } catch (e) {
     if (e instanceof EgressRedirectBlocked) {
       json(403, { error: e.message, code: "EGRESS_BLOCKED", ...(e.action ? { action: e.action } : {}) });

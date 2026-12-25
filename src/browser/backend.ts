@@ -85,7 +85,11 @@ export interface BrowserBackend {
   /** Text report + inline downscaled JPEG for the `_image` vision envelope
    *  (see page-ops.ts ScreenshotResult). */
   screenshot(): Promise<ScreenshotResult>;
+  /** Run a fixed script of ours in the page. */
   evaluate(script: string): Promise<string>;
+  /** Run a script the model wrote: it can read the page and change nothing
+   *  (inspect-script.ts). Throws InspectionRefused when it would. */
+  inspect(script: string): Promise<string>;
   getInfo(): Promise<string>;
   listTabs(): Promise<string>;
   switchTab(index: number): Promise<string>;

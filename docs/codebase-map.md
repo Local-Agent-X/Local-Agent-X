@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2686 non-test source files · 15 oversized · 350 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2687 non-test source files · 15 oversized · 350 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -32,7 +32,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/data-lineage/` | 72 | 13 | L |  |
 | `src/agency/` | 69 | 61 | XL |  |
 | `src/chat-ws/` | 68 | 25 | L |  |
-| `src/browser/` | 63 | 111 | XL | 1 |
+| `src/browser/` | 63 | 112 | XL | 1 |
 | `src/local-runtimes/` | 56 | 36 | XL |  |
 | `src/tool-policy/` | 54 | 22 | L |  |
 | `src/agent-store/` | 47 | 9 | M |  |
@@ -47,9 +47,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-request/` | 31 | 21 | L |  |
 | `src/context/` | 31 | 12 | M |  |
 | `src/classifiers/` | 30 | 19 | L |  |
+| `src/desktop-contract/` | 29 | 13 | M |  |
 | `src/server/` *(entrypoint)* | 29 | 92 | XL |  |
 | `src/app-runtime/` | 28 | 14 | L |  |
-| `src/desktop-contract/` | 28 | 13 | M |  |
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/voice/` | 26 | 87 | XL |  |
@@ -318,6 +318,7 @@ job. Comments are free: never cut them to fit.
 - `src/agency/worktree-lifecycle.ts` — 320+ code lines (cap 350)
 - `src/auto-build/workflow-resolver.ts` — 320+ code lines (cap 350)
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)
+- `src/browser/manager.ts` — 320+ code lines (cap 350)
 - `src/canonical-loop/adapters/tool-call-text-corpus.ts` — 320+ code lines (cap 350)
 - `src/plugin-system.ts` — 320+ code lines (cap 350)
 - `src/protocols/learned-effectiveness.ts` — 320+ code lines (cap 350)
@@ -330,7 +331,6 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/agents/chunk-runner.ts` — 310+ code lines (cap 350)
 - `src/browser/extract-script.ts` — 310+ code lines (cap 350)
 - `src/browser/in-app-resolve-scripts.ts` — 310+ code lines (cap 350)
-- `src/browser/manager.ts` — 310+ code lines (cap 350)
 - `src/canonical-loop/process-execution-backend.ts` — 310+ code lines (cap 350)
 - `src/canonical-loop/scheduler.ts` — 310+ code lines (cap 350)
 - `src/cron/cron-service.ts` — 310+ code lines (cap 350)

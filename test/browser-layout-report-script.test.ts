@@ -35,7 +35,7 @@ import {
 import { evaluateScript } from "../src/browser/page-ops.js";
 import { MAX_TEXT_LENGTH } from "../src/browser/launcher.js";
 import { scanEvaluateScript } from "../src/browser/guards.js";
-import { evaluateMutationReason } from "../src/tools/browser-tools/page.js";
+import { evaluateMutationReason } from "../src/browser/inspect-script.js";
 
 const VIEWPORT = 390;
 

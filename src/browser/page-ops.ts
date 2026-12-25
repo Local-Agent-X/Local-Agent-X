@@ -153,9 +153,8 @@ export async function screenshotAsBase64(page: Page, engine: string): Promise<Sc
 // through to the wedge — CDP can't interrupt that without a reset.
 const EVAL_TIMEOUT = 12_000;
 
-async function evaluateWithTimeout(page: Page, expression: string, ms: number): Promise<unknown> {
+export async function withinEvalTimeout<T>(work: Promise<T>, ms = EVAL_TIMEOUT): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const work = page.evaluate(expression);
   work.catch(() => { /* swallow the late rejection if the timeout already won */ });
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
@@ -213,7 +212,12 @@ export async function evaluateScript(page: Page, script: string, timeoutMs = EVA
     `(()=>{try{return eval(${src})}` +
     `catch(e){if(e instanceof SyntaxError&&/Illegal return/i.test(String(e&&e.message)))` +
     `return (function(){${trimmed}})();throw e}})()`;
-  const result = await evaluateWithTimeout(page, wrapped, timeoutMs);
+  const result = await withinEvalTimeout(page.evaluate(wrapped), timeoutMs);
+  return evaluateOutput(result);
+}
+
+/** A script's value as the text the agent reads. */
+export function evaluateOutput(result: unknown): string {
   let output = typeof result === "string" ? result : JSON.stringify(result, null, 2);
   if (output && output.length > MAX_TEXT_LENGTH) {
     output = output.slice(0, MAX_TEXT_LENGTH) + `\n\n[Truncated at ${MAX_TEXT_LENGTH} chars]`;

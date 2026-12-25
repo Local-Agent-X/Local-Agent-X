@@ -25,6 +25,7 @@ import {
   listTabs as listTabsOp, resolveSwitchTab, pageInfo,
   type ScreenshotResult,
 } from "./page-ops.js";
+import { inspectOnPage } from "./inspect-script.js";
 import { isBlankish } from "./blankish.js";
 import { consoleCaptureRefusal, networkCaptureRefusal, responseCaptureRefusal } from "./cdp-capture-refusals.js";
 import type { BrowserMode } from "../types.js";
@@ -354,6 +355,9 @@ export class BrowserManager implements BrowserBackend {
   }
   async evaluate(script: string): Promise<string> {
     return evaluateScript(await this.getPage(), script);
+  }
+  async inspect(script: string): Promise<string> {
+    return inspectOnPage(await this.getPage(), this.currentEngine, script);
   }
   async listTabs(): Promise<string> {
     return listTabsOp(this.listOwnedPages(), this.page);

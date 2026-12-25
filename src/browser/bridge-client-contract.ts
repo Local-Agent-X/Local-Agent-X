@@ -8,7 +8,7 @@ import { BROWSER_RESULT_TYPES } from "../desktop-contract/browser-bridge.js";
 export type {
 	BridgeConsoleEntry, BridgeInputEvent, BridgeInputModifier, BridgeKeyEvent, BridgeMouseEvent,
 	BridgeMouseWheelEvent, BridgeNetworkEntry, BridgePingResult, BridgeRect, BridgeReply,
-	BrowserLifecycleOp, BrowserUploadRequest, BrowserViewInfo, InAppDialogSummary,
+	BrowserLifecycleOp, BrowserUploadRequest, BrowserViewInfo, InAppDialogSummary, InspectionReply,
 } from "../desktop-contract/browser-bridge.js";
 
 // navigate: the desktop enforces its own load deadline (sent in the message);

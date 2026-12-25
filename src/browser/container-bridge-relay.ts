@@ -63,7 +63,7 @@ const ALLOWED_OPS = new Set([
 	"lifecycle:create", "lifecycle:show", "lifecycle:hide", "lifecycle:close",
 	"lifecycle:setBounds", "lifecycle:ping", "lifecycle:list", "navigate",
 	"read-console", "read-network", "dialogs:list", "dialogs:accept",
-	"dialogs:dismiss", "exec", "input", "capture", "clear-partition",
+	"dialogs:dismiss", "exec", "inspect", "input", "capture", "clear-partition",
 ]);
 const activeServers = new Map<string, BrowserRelayServerHandle>();
 

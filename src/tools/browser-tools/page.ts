@@ -8,21 +8,13 @@ import type { ToolResult } from "../../types.js";
 import type { BrowserBackend, ScreenshotImage, SecretBrowserOps } from "../../browser/index.js";
 import { findSecretOnScreen, secretOnScreenMessage } from "../../browser/secret-on-screen.js";
 import { heldSecretValues, maskHeldSecrets } from "../../browser/evaluate-held-secrets.js";
+import { InspectionRefused } from "../../browser/inspect-script.js";
 import { closeBrowser } from "../../browser/index.js";
 import { evaluateBlockMessage, scanEvaluateScript, sensitivePageStub } from "../../browser/guards.js";
 import { wrapExternalContent } from "../../sanitize.js";
 import { appendPostActionSnapshot, withheld } from "./shared.js";
 import { ok, err, blocked } from "../result-helpers.js";
 import { downloadApprovalOf } from "../../tool-execution/internal-args.js";
-
-const EVALUATE_MUTATION =
-  /\.(?:click|focus|blur|remove|dispatchEvent|setAttribute|removeAttribute|append|prepend|appendChild|removeChild|insertAdjacent\w*)\s*\(|\.set\??\.\s*call\s*\(|\.(?:value|checked|selected|innerHTML|outerHTML|textContent)\s*=|\.style(?:\.\w+|\[['"][^'"]+['"]\])?\s*=|\b(?:location|window\.location|document\.location)\s*=/;
-
-export function evaluateMutationReason(script: string): string | null {
-  return EVALUATE_MUTATION.test(script)
-    ? "evaluate is inspection-only and cannot click, type, focus, remove, or mutate page controls. Use snapshot/observe, then click/fill/select with a fresh ref."
-    : null;
-}
 
 export async function handleExtract(
   manager: BrowserBackend,
@@ -58,14 +50,17 @@ export async function handleEvaluate(
   if (sensitive) return withheld(sensitive);
   const script = String(args.script || "");
   if (!script) return err("'script' parameter is required for evaluate action.");
-  const mutationReason = evaluateMutationReason(script);
-  if (mutationReason) return err(mutationReason);
   const blockedPattern = scanEvaluateScript(script);
   if (blockedPattern) return err(evaluateBlockMessage(blockedPattern, script));
   // The script blocklist above is spelling-based; the result guard is not.
   // What the page holds is read BEFORE the script runs (evaluate-held-secrets.ts).
   const held = await heldSecretValues(secretOps);
-  return ok(maskHeldSecrets(await manager.evaluate(script), held));
+  try {
+    return ok(maskHeldSecrets(await manager.inspect(script), held));
+  } catch (e) {
+    if (e instanceof InspectionRefused) return err(e.message);
+    throw e;
+  }
 }
 
 export async function handleInfo(manager: BrowserBackend): Promise<ToolResult> {

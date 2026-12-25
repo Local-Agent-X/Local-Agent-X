@@ -53,6 +53,7 @@ import {
 import { isUserActive, markAgentAction, markAgentInput, showAgentCursor } from "./in-app-browser";
 import { dispatchAgentClick, dispatchAgentInput, toElectronInputEvent } from "./browser-agent-input";
 import { uploadIntoView } from "./browser-file-upload";
+import { inspectInView } from "./browser-inspect";
 import { settleNavigation } from "./navigate-settle";
 import { cookieHostsOf, signOutOfHosts } from "./browser-partition-sites";
 
@@ -152,6 +153,12 @@ export async function handleBrowserBridgeMessage(proc: ChildProcess, msg: Browse
 						EXEC_ISOLATED_WORLD_ID,
 						[{ code: msg.script }],
 					) as unknown,
+			}));
+			return;
+		}
+		case "lax:browser-inspect": {
+			reply(proc, "lax:browser-inspect-result", msg.id, async () => ({
+				result: await inspectInView(requireWebContents(msg.viewId).debugger, msg.expression, msg.timeoutMs),
 			}));
 			return;
 		}

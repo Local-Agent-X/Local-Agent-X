@@ -20,9 +20,9 @@ import { credentialFilesNamed, filesReadByCommand, isPlacedPath, isSensitivePath
 import { createLogger } from "../logger.js";
 import { realpathDeep } from "../security/layer/index.js";
 import { isDotenvFile, isEnvTemplate } from "../security/layer/sensitive-paths.js";
-import { envCredentials, envSecretSource, keepOnlyFromSource, parseEnvFile, sessionOutputSource, type Setting } from "../security/secrets/index.js";
+import { envCredentials, envSecretEvidence, envSecretSource, hasSecretEffect, keepOnlyFromSource, parseEnvFile, sessionOutputSource, type Setting } from "../security/secrets/index.js";
 import { fileText } from "./dotenv-view.js";
-import { EnvMask, type FileCredential } from "./env-mask.js";
+import { EnvMask, isRemembered, type FileCredential } from "./env-mask.js";
 import { carriesAny } from "./pipeline-carry.js";
 import { settingsInText } from "./settings-text.js";
 
@@ -94,7 +94,7 @@ function credentialsOf(path: string, dotenv = true): FileCredential[] {
     return [];
   }
   const found = from(source, settings);
-  keepOnlyFromSource(source, new Set(found.flatMap((f) => f.credential.secrets.filter((s) => s.remember).map((s) => s.text))));
+  keepOnlyFromSource(source, new Set(found.flatMap((f) => f.credential.secrets.filter(isRemembered).map((s) => s.text))));
   return found;
 }
 
@@ -105,7 +105,7 @@ export const letGoOfDropped = (path: string): void => { credentialsOf(path); };
  *  beside it may not show. `cp .env.example .env` gives both the same
  *  `POSTGRES_PASSWORD=postgres`, and the template goes on publishing it. */
 const forCertain = (credentials: readonly FileCredential[]): FileCredential[] =>
-  credentials.map((c) => ({ ...c, credential: { ...c.credential, secrets: c.credential.secrets.filter((s) => s.remember) } })).filter((c) => c.credential.secrets.length > 0);
+  credentials.map((c) => ({ ...c, credential: { ...c.credential, secrets: c.credential.secrets.filter((s) => hasSecretEffect(envSecretEvidence(s), "hide:beside-template")) } })).filter((c) => c.credential.secrets.length > 0);
 
 /** Key material has no setting to show; anything else may be mostly settings. */
 const KEY_MATERIAL = /\.(?:pem|key|p12|pfx|jks|keystore|keychain-db|enc|dpapi|db)$|^id_/i;
@@ -176,7 +176,7 @@ function judged(reads: readonly CommandRead[], cwd: string, sessionId: string): 
   // withheld when one of the file's can get that far.
   const reshapesOne = (r: CommandRead): boolean => {
     if (r.reshapedAfter === undefined) return false;
-    const held = valued.find((v) => v.path === onDisk(r))?.credentials.flatMap((c) => c.credential.secrets.filter((s) => s.remember).map((s) => s.text)) ?? [];
+    const held = valued.find((v) => v.path === onDisk(r))?.credentials.flatMap((c) => c.credential.secrets.filter((s) => hasSecretEffect(envSecretEvidence(s), "withhold:reshaped")).map((s) => s.text)) ?? [];
     return held.length > 0 && r.reshapedAfter.some((stages) => carriesAny(fileText(onDisk(r)) ?? "", held, stages));
   };
   return {

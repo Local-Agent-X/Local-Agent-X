@@ -26,7 +26,7 @@
  * over the top document, like visibleValues).
  */
 import { maskHeldValues } from "../data-lineage/secret-values.js";
-import { isEmailAddress, isSecretShaped, namesCredential, scanForSecrets } from "../security/secrets/index.js";
+import { isEmailAddress, isSecretShaped, namesCredential, secretsWithEffect } from "../security/secrets/index.js";
 import type { HeldSecret, SecretBrowserOps } from "./secret-ops.js";
 
 /** The masker's name for a hit, and the note the model reads. */
@@ -37,7 +37,7 @@ export const HELD_SECRET_KIND = "Page-held Secret";
 const MIN_HELD_COOKIE = 12;
 
 function hasCredentialFormat(value: string): boolean {
-  return scanForSecrets(value).matches.some((m) => m.type !== "high-entropy-token" && !m.marker);
+  return secretsWithEffect(value, "hide:page-storage").length > 0;
 }
 
 function counts(h: HeldSecret): boolean {

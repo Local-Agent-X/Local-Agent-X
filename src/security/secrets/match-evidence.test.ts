@@ -1,0 +1,70 @@
+// What each finder says its finding rests on. evidence.ts decides by that
+// alone, so a finder that says the wrong kind gives a value another's effects.
+import { afterEach, describe, expect, it } from "vitest";
+import { CREDENTIAL_PATTERNS, patternEvidence } from "./credential-patterns.js";
+import { envCredentials, envSecretEvidence } from "./env-credentials.js";
+import { envSecretSource, knownEvidence, registerRedactedSecretValue, unregisterRedactedSecretValue, vaultSecretSource } from "./known-secrets.js";
+import { scanForSecrets, scanHeldValues, scanKnownSecretValues } from "./secret-scanner.js";
+import { decodeBudgetFor, peelEncodedRuns, scanEncodedViews } from "./secret-decode-engine.js";
+
+const VENDOR = `ghp_${"aB3x".repeat(9)}`;
+const RANDOM = "q7Zp2Lx9Vw4Tn8Rk3Bm6Yd1Hc5Jf0Gs";
+const VALUE = "correct-Horse7battery";
+const ENV = envSecretSource("C:/p/.env");
+const VAULT = vaultSecretSource("DB");
+const kinds = (text: string) => scanForSecrets(text).matches.map((m) => m.evidence);
+const b64 = (text: string) => Buffer.from(text).toString("base64");
+
+describe("a match says what it rests on", () => {
+  afterEach(() => { for (const source of [undefined, ENV, VAULT]) unregisterRedactedSecretValue(VALUE, source); });
+
+  it.each([
+    ["a vendor's key", `x ${VENDOR} y`, "format"],
+    ["a certificate's first line", "-----BEGIN CERTIFICATE-----", "marker"],
+    ["a database address with a token for its user", `postgres://${RANDOM}@db.host/x`, "connection"],
+    ["a labelled value", "password: abcdef1234567890ABCDE", "label"],
+    ["random-looking text", `see ${RANDOM} here`, "random"],
+    ["a vendor's key, encoded", b64(`k ${VENDOR}`), "disguised-format"],
+    ["a labelled value, encoded", b64("password: abcdef1234567890ABCDE"), "disguised-guess"],
+    ["a vendor's key, split by a zero-width character", `x ${VENDOR.slice(0, 9)}\u200b${VENDOR.slice(9)}`, "disguised-format"],
+  ] as const)("%s", (_what, text, evidence) => {
+    expect(kinds(text)).toContain(evidence);
+  });
+
+  it("content the scan could not look inside", () => {
+    const peeled = peelEncodedRuns(b64("nothing much to see here"), { remaining: 0 });
+    expect(decodeBudgetFor(0)).toBeGreaterThan(0);
+    expect(scanEncodedViews(peeled).map((m) => m.evidence)).toEqual(["uninspected"]);
+  });
+
+  it("a registered value, by the strongest of those who vouch for it, plain or encoded", () => {
+    const now = () => [knownEvidence(VALUE), scanKnownSecretValues(`a ${VALUE} b`)[0]?.evidence, scanKnownSecretValues(b64(VALUE))[0]?.evidence];
+    registerRedactedSecretValue(VALUE);
+    expect(now()).toEqual(["seen", "seen", "seen"]);
+    registerRedactedSecretValue(VALUE, ENV);
+    expect(now()).toEqual(["sourced", "sourced", "sourced"]);
+    registerRedactedSecretValue(VALUE, VAULT);
+    expect(now()).toEqual(["held", "held", "held"]);
+    unregisterRedactedSecretValue(VALUE, VAULT);
+    expect(now()).toEqual(["sourced", "sourced", "sourced"]);
+  });
+
+  it("a value the open page holds is the page's, whatever the registry says", () => {
+    registerRedactedSecretValue(VALUE, VAULT);
+    expect(scanHeldValues(`a ${VALUE} b`, [VALUE], "Page-held Secret").map((m) => m.evidence)).toEqual(["page-held"]);
+  });
+
+  it("a dotenv file's setting: proven, or hidden to be careful", () => {
+    const evidence = (name: string, value: string) => envCredentials([{ name, value }]).flatMap((c) => c.secrets.map(envSecretEvidence));
+    expect(evidence("DB_PASSWORD", VALUE)).toEqual(["sourced"]);
+    expect(evidence("DB_PASSWORD", "postgres")).toEqual(["setting-guess"]);
+  });
+
+  it("every shape of the catalog rests on one of four", () => {
+    const by = new Map<string, Set<string>>();
+    for (const p of CREDENTIAL_PATTERNS) by.set(patternEvidence(p), (by.get(patternEvidence(p)) ?? new Set()).add(p.type));
+    expect(Object.fromEntries([...by].map(([evidence, types]) => [evidence, [...types].toSorted()]))).toEqual({
+      format: ["api_key", "cloud", "comm", "crypto", "vcs"], marker: ["cloud", "crypto"], connection: ["database"], label: ["generic"],
+    });
+  });
+});

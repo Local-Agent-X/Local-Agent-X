@@ -15,8 +15,9 @@
  * decodedPayloadViews, SecretMatch, ScanResult) is re-exported here unchanged.
  */
 
-import { CREDENTIAL_PATTERNS, catalogMatches } from "./credential-patterns.js";
+import { CREDENTIAL_PATTERNS, catalogMatches, patternEvidence } from "./credential-patterns.js";
 import { detectHighEntropyTokens } from "./entropy-detector.js";
+import { hasSecretEffect, sendVerdict, type SecretEffect } from "./evidence.js";
 import {
   type SecretMatch,
   maskSecret,
@@ -68,6 +69,7 @@ export function scanForSecrets(text: string): ScanResult {
       const valueStart = match.index + match[0].lastIndexOf(value);
       matches.push({
         type: pattern.type,
+        evidence: patternEvidence(pattern),
         pattern: pattern.name,
         value: value.slice(0, 20) + (value.length > 20 ? "..." : ""),
         masked: maskSecret(value),
@@ -107,6 +109,7 @@ export function scanForSecrets(text: string): ScanResult {
     if (covered(e.startIndex, e.endIndex)) continue;
     matches.push({
       type: "high-entropy-token",
+      evidence: "random",
       pattern: "High-Entropy Token",
       value: e.value.slice(0, 20) + (e.value.length > 20 ? "..." : ""),
       masked: maskSecret(e.value),
@@ -140,6 +143,12 @@ export function scanForSecrets(text: string): ScanResult {
   };
 }
 
+/** The matches in `text` that have this effect (evidence.ts): what a caller that
+ *  acts on a secret asks for, instead of scanning and judging the matches itself. */
+export function secretsWithEffect(text: string, effect: SecretEffect): SecretMatch[] {
+  return scanForSecrets(text).matches.filter((m) => hasSecretEffect(m.evidence, effect));
+}
+
 /**
  * Only the known-secret-value pass of scanForSecrets: registered values, raw,
  * encoded or normalized. For output whose credential SHAPES are legitimate
@@ -162,14 +171,14 @@ export function scanHeldValues(text: string, held: readonly string[], pattern: s
 }
 
 /**
- * The tier of a match's evidence (ADR 0004). "control": the user's own stored
- * secret, found byte for byte, or encoded content the scan could not inspect —
- * nobody can vouch for either at a glance, so it always blocks. "advisory": a
- * known key shape or a random-looking token — a guess, which a person who
- * recognizes the destination can resolve.
+ * What a send meets for this match, as a refusal names it. "control": refused
+ * outright (the user's own stored secret, found byte for byte, or encoded
+ * content the scan could not inspect: nobody can vouch for either at a glance).
+ * "advisory": a guess, which a person who recognizes the destination can
+ * resolve. Which evidence is which is evidence.ts's `sendVerdict`.
  */
 export function matchTier(m: SecretMatch): "control" | "advisory" {
-  return m.type === "known-secret-value" || m.type === "uninspected-encoded" ? "control" : "advisory";
+  return sendVerdict(m.evidence) === "refuse" ? "control" : "advisory";
 }
 
 /**
@@ -182,7 +191,7 @@ export function matchTier(m: SecretMatch): "control" | "advisory" {
  * web address; `("Calcium-…sional")` alone read as nothing (2026-11-21).
  */
 export function secretMatchPhrase(scanned: string, match: SecretMatch, where: string): string {
-  const what = match.type === "high-entropy-token"
+  const what = match.evidence === "random"
     ? "random-looking text"
     : `the shape of ${/^[aeiou]/i.test(match.pattern) ? "an" : "a"} ${match.pattern}`;
   const seen = scanned.slice(match.startIndex, match.endIndex);
@@ -216,12 +225,12 @@ export function isSecretScannedFile(filePath: string): boolean {
 
 /** Redact all detected secrets from text */
 export function redactSecrets(text: string): string {
-  const result = scanForSecrets(text);
-  if (result.clean) return text;
+  const matches = secretsWithEffect(text, "hide:record");
+  if (matches.length === 0) return text;
 
   let redacted = text;
   // Process from end to start to maintain indices
-  const sorted = [...result.matches].sort((a, b) => b.startIndex - a.startIndex);
+  const sorted = matches.sort((a, b) => b.startIndex - a.startIndex);
   for (const match of sorted) {
     const before = redacted.slice(0, match.startIndex);
     const after = redacted.slice(match.endIndex);

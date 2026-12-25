@@ -44,6 +44,10 @@ import {
   namesCredential,
   knownKeyFormatSpans,
   isShownInFiles,
+  hasSecretEffect,
+  canClearSecret,
+  readsShapes,
+  type SecretEvidence,
 } from "../security/secrets/index.js";
 import { SECRET_SCAN_CAP } from "./paths.js";
 import { createLogger } from "../logger.js";
@@ -146,13 +150,30 @@ export interface MaskedSecrets {
   masked: number;
   /** Catalog names of what was masked — never the values. */
   kinds: string[];
-  /** The plaintext values, for registration only. Never log or return to the model. */
+  /** The plaintext values to register, for registration only. Never log or return to the model. */
   values: string[];
   /** Each value hidden and what stands in its place. Never log or return to the model. */
   hidden: Array<{ value: string; shown: string }>;
 }
 
-interface Span { start: number; end: number; replacement: string; value: string | null; kind: string }
+/** `value`: what registering the span would register; null when it is a value no
+ *  registry should match on, whatever the span rests on. */
+interface Span { start: number; end: number; replacement: string; value: string | null; kind: string; evidence: SecretEvidence }
+
+/** Which rows of evidence.ts this text answers to. */
+function lanesOf(opts: MaskOptions): { hide: "hide:output" | "hide:file" | "hide:template"; remember: "remember:output" | "remember:file" | "remember:template" } {
+  return {
+    hide: !opts.knownOnly ? "hide:output" : opts.vendorShapes ? "hide:template" : "hide:file",
+    remember: opts.vendorShapes ? "remember:template" : opts.knownOnly ? "remember:file" : "remember:output",
+  };
+}
+
+/** Is `value` nothing to hide here: public by design, or its own file's setting? */
+function isCleared(evidence: SecretEvidence, value: string, opts: MaskOptions): boolean {
+  const ordinary = opts.ordinary?.has(value) === true;
+  if (ordinary && canClearSecret(evidence, "ordinary-setting")) return true;
+  return (ordinary || opts.knownOnly === true) && canClearSecret(evidence, "public") && isShownInFiles(value);
+}
 
 function jsonFieldSpans(head: string, endpoint: boolean): Span[] {
   const spans: Span[] = [];
@@ -173,33 +194,29 @@ function jsonFieldSpans(head: string, endpoint: boolean): Span[] {
       start, end: start + raw.length, replacement: maskForDisplay(value),
       value: LOCATOR_VALUE_RE.test(value) || value.length < MIN_REGISTERED_ENDPOINT_VALUE ? null : value,
       kind: fromEndpoint ? "Secrets Endpoint Value" : fromRecord ? "Credential Record" : "Credential Field",
+      evidence: "field",
     });
   }
   return spans;
 }
 
-const GUESSED_TYPES: ReadonlySet<string> = new Set(["generic", "database", "high-entropy-token"]);
-
 function scannerSpans(head: string, opts: MaskOptions): Span[] {
   const spans: Span[] = [];
-  const scanned = !opts.knownOnly ? scanForSecrets(head).matches
-    : opts.vendorShapes ? scanForSecrets(head).matches.filter((m) => !GUESSED_TYPES.has(m.type))
-    : scanKnownSecretValues(head);
-  for (const m of scanned) {
-    if (m.marker || m.type === "high-entropy-token") continue;
+  const { hide } = lanesOf(opts);
+  for (const m of readsShapes(hide) ? scanForSecrets(head).matches : scanKnownSecretValues(head)) {
+    if (!hasSecretEffect(m.evidence, hide)) continue;
+    const { evidence } = m;
     if (m.valueStart !== undefined && m.valueEnd !== undefined) {
       const value = head.slice(m.valueStart, m.valueEnd);
-      if (opts.ordinary?.has(value) && (m.type === "generic" || isShownInFiles(value))) continue;
-      if (opts.knownOnly && m.type !== "known-secret-value" && isShownInFiles(value)) continue;
-      spans.push({ start: m.valueStart, end: m.valueEnd, replacement: maskForDisplay(value), value, kind: m.pattern });
+      if (isCleared(evidence, value, opts)) continue;
+      spans.push({ start: m.valueStart, end: m.valueEnd, replacement: maskForDisplay(value), value, kind: m.pattern, evidence });
       continue;
     }
     // No nameable value (a PEM block, an encoded or normalized view, a
-    // registered value): the whole span is the secret. A registered value is
-    // already in the registry; an encoded blob is registered as-is so its
-    // verbatim form is caught too.
-    const value = m.type === "known-secret-value" ? null : head.slice(m.startIndex, m.endIndex);
-    spans.push({ start: m.startIndex, end: m.endIndex, replacement: `[redacted-secret:${m.pattern}]`, value, kind: m.pattern });
+    // registered value): the whole span is the secret, and an encoded blob is
+    // registered as-is so its verbatim form is caught too.
+    const value = head.slice(m.startIndex, m.endIndex);
+    spans.push({ start: m.startIndex, end: m.endIndex, replacement: `[redacted-secret:${m.pattern}]`, value, kind: m.pattern, evidence });
   }
   return spans;
 }
@@ -207,9 +224,10 @@ function scannerSpans(head: string, opts: MaskOptions): Span[] {
 /** Keys in an exact vendor format: masked in every scope, never registered. A
  *  format its vendor publishes stays in a file being read (public-values.ts). */
 function keyFormatSpans(head: string, opts: MaskOptions): Span[] {
+  if (!hasSecretEffect("exact", lanesOf(opts).hide)) return [];
   return knownKeyFormatSpans(head)
-    .filter(({ start, end }) => { const v = head.slice(start, end); return !(isShownInFiles(v) && (opts.knownOnly || opts.ordinary?.has(v))); })
-    .map(({ start, end, name }) => ({ start, end, replacement: maskForDisplay(head.slice(start, end)), value: null, kind: name }));
+    .map(({ start, end, name }) => ({ start, end, replacement: maskForDisplay(head.slice(start, end)), value: head.slice(start, end), kind: name, evidence: "exact" as const }))
+    .filter(({ value }) => !isCleared("exact", value, opts));
 }
 
 /**
@@ -222,13 +240,14 @@ export function maskSecretValues(text: string, opts: MaskOptions = {}): MaskedSe
   const head = text.length > SECRET_SCAN_CAP ? text.slice(0, SECRET_SCAN_CAP) : text;
   const tail = text.length > SECRET_SCAN_CAP ? text.slice(SECRET_SCAN_CAP) : "";
 
-  const spans = [...(opts.knownOnly ? [] : jsonFieldSpans(head, !!opts.endpoint)), ...scannerSpans(head, opts), ...keyFormatSpans(head, opts)];
+  const { hide, remember } = lanesOf(opts);
+  const spans = [...(!hasSecretEffect("field", hide) ? [] : jsonFieldSpans(head, !!opts.endpoint)), ...scannerSpans(head, opts), ...keyFormatSpans(head, opts)];
   const { text: out, kept } = replaceSpans(head, spans);
   const kinds = new Set<string>();
   const values = new Set<string>();
   for (const s of kept) {
     kinds.add(s.kind);
-    if (s.value !== null) values.add(s.value);
+    if (s.value !== null && hasSecretEffect(s.evidence, remember)) values.add(s.value);
   }
   return { text: out + tail, masked: kept.length, kinds: [...kinds], values: [...values], hidden: kept.map((s) => ({ value: head.slice(s.start, s.end), shown: s.replacement })) };
 }
@@ -260,8 +279,8 @@ function replaceSpans(text: string, spans: Span[]): { text: string; kept: Span[]
  */
 export function maskHeldValues(text: string, values: readonly string[], kind: string): { text: string; masked: number } {
   if (!text || values.length === 0) return { text, masked: 0 };
-  const spans: Span[] = scanHeldValues(text, values, kind).map((m) => ({
-    start: m.startIndex, end: m.endIndex, replacement: `[redacted-secret:${kind}]`, value: null, kind,
+  const spans: Span[] = scanHeldValues(text, values, kind).filter((m) => hasSecretEffect(m.evidence, "hide:output")).map((m) => ({
+    start: m.startIndex, end: m.endIndex, replacement: `[redacted-secret:${kind}]`, value: null, kind, evidence: m.evidence,
   }));
   const { text: out, kept } = replaceSpans(text, spans);
   return { text: out, masked: kept.length };
@@ -276,7 +295,7 @@ export function maskHeldValues(text: string, values: readonly string[], kind: st
  */
 export function withholdSecretValues(text: string, opts: MaskOptions = {}): { text: string; masked: number; kinds: string[] } {
   const r = maskSecretValues(text, opts);
-  if (!opts.vendorShapes) for (const v of r.values) registerRedactedSecretValue(v);
+  for (const v of r.values) registerRedactedSecretValue(v);
   if (r.masked > 0) {
     logger.info(`${r.masked} secret value(s) masked before delivery, ${r.values.length} registered as known secrets (${r.kinds.join(", ")})`);
   }

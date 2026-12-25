@@ -4,6 +4,7 @@ import type { DataClassification } from "./classification.js";
 import { classifyAccess, isAccessType, isSourceKind, type DataAccess } from "./data-access.js";
 import { exfilPatternFingerprint, isLearned } from "./trust-ledger.js";
 import { unvouchedSecretMatches, vouchedFor } from "../browser/site-provenance.js";
+import { hasSecretEffect } from "../security/secrets/evidence.js";
 import { egressPayload } from "../tool-execution/egress-payload.js";
 import { STATEFUL_LIVE_STATE_TOOLS } from "../tool-execution/stateful-tools.js";
 import { hasCapability } from "../tool-registry.js";
@@ -249,7 +250,7 @@ export class ToolChainAnalyzer {
     // The same rule the egress gate applied before the call ran
     // (site-provenance.ts), so this post-call scan cannot re-judge an ID the
     // destination's own site showed as exfiltration after the gate allowed it.
-    const kinds = [...new Set(unvouchedSecretMatches(payload, vouchedFor(toolName, args, this.sessionId)).map((m) => m.pattern))];
+    const kinds = [...new Set(unvouchedSecretMatches(payload, vouchedFor(toolName, args, this.sessionId)).filter((m) => hasSecretEffect(m.evidence, "restrict:sent")).map((m) => m.pattern))];
     if (kinds.length === 0) return null;
 
     // Attribute to the most recent in-window sensitive read for the audit

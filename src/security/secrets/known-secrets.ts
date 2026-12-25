@@ -17,6 +17,8 @@
  * SECURITY: never log, echo, or otherwise emit the registered values.
  */
 
+import type { SecretEvidence } from "./evidence.js";
+
 // ── App-owned at-rest secret/key/seed files ──────────────────────────────
 //
 // The basenames of the key/seed/vault files THIS app persists under
@@ -331,10 +333,17 @@ export function unregisterRedactedSecretValue(value: string, source = SEEN): voi
 /** Is `value` one the vault or the app holds? Not one an output only showed
  *  (`seen`), nor one read from a project's dotenv file ({@link envSecretSource}). */
 export function isHeldSecret(value: string): boolean {
-  return [...(REGISTERED.get(value) ?? [])].some((source) => source !== SEEN && !source.startsWith(ENV_SOURCE));
+  return REGISTERED.has(value) && knownEvidence(value) === "held";
 }
 
 const ENV_SOURCE = "env:";
+const isHolder = (source: string): boolean => source !== SEEN && !source.startsWith(ENV_SOURCE);
+
+/** What is known of a registered value, by the strongest of those who vouch for it. */
+export function knownEvidence(value: string): Extract<SecretEvidence, "held" | "sourced" | "seen"> {
+  const sources = [...(REGISTERED.get(value) ?? [])];
+  return sources.some(isHolder) ? "held" : sources.some((source) => source !== SEEN) ? "sourced" : "seen";
+}
 
 /**
  * The source of a credential hidden from a command's output, read from the file
@@ -375,9 +384,14 @@ export function knownSecretsIn(text: string): string[] {
   });
 }
 
-/** Those of them somebody holds, each with who vouches for it. */
-export function heldSecretsIn(text: string): Array<{ value: string; sources: string[] }> {
-  return knownSecretsIn(text).filter(isHeldSecret).map((value) => ({ value, sources: [...REGISTERED.get(value)!].filter((s) => s !== SEEN && !s.startsWith(ENV_SOURCE)) }));
+/** Those of them somebody holds, or that `wanted` picks, each with who vouches
+ *  for it: its holders, when it has any. */
+export function heldSecretsIn(text: string, wanted: (value: string) => boolean = isHeldSecret): Array<{ value: string; sources: string[] }> {
+  return knownSecretsIn(text).filter(wanted).map((value) => {
+    const sources = [...REGISTERED.get(value)!];
+    const holders = sources.filter(isHolder);
+    return { value, sources: holders.length > 0 ? holders : sources };
+  });
 }
 
 /** The source a credential the app holds outside the vault registers under. */

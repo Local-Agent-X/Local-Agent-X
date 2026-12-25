@@ -16,7 +16,7 @@
  * before. The judgement is the canonical scanner's (security/secrets), the
  * same one that guards a web request.
  */
-import { isSecretScannedFile, scanForSecrets, secretMatchPhrase } from "../security/secrets/index.js";
+import { isSecretScannedFile, secretMatchPhrase, secretsWithEffect } from "../security/secrets/index.js";
 import type { ChangeSet, ChangeSetPart, FileDiff } from "../publish-review/change-set-types.js";
 import type { PublishReview, ReviewFinding } from "../canonical-loop/public/publish-review.js";
 
@@ -55,7 +55,7 @@ function findingsIn(part: ChangeSetPart, file: FileDiff): ReviewFinding[] {
   // One finding per line: a key often matches twice (its own shape, and the
   // `name = value` around it), and the person is asked about the line once.
   const seenLines = new Set<number>();
-  return scanForSecrets(added.text).matches.flatMap((match): ReviewFinding[] => {
+  return secretsWithEffect(added.text, "hold:publish").flatMap((match): ReviewFinding[] => {
     const line = added.lineNumbers[added.text.slice(0, match.startIndex).split("\n").length - 1];
     if (seenLines.has(line)) return [];
     seenLines.add(line);

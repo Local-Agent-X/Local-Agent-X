@@ -11,6 +11,7 @@
 // (error-text-mask.ts).
 
 import { looksRandom } from "./entropy-detector.js";
+import type { SecretEvidence } from "./evidence.js";
 import { maskKnownKeyFormats, maskValue, replacePemBlocks } from "./known-key-formats.js";
 
 /**
@@ -49,6 +50,9 @@ export interface CredentialPattern {
   /** In a pattern with no capture group, the part of the match that is the
    *  secret (group 1). The match is more than that: an address, with its host. */
   secretPart?: RegExp;
+  /** Any value after a credential's label: some are a count or a word about the
+   *  credential, which only the caller's own reading of the value can tell. */
+  anyValue?: true;
   /**
    * A value that is a stand-in for the credential (`demo-api-key`): a scan for
    * credentials does not report it, so nobody is asked about it. Redaction
@@ -57,6 +61,12 @@ export interface CredentialPattern {
    * be the reason it reaches the model unmasked.
    */
   standIn?: (value: string) => boolean;
+}
+
+/** What a match of `pattern` rests on. */
+export function patternEvidence(pattern: Pick<CredentialPattern, "type" | "marker">): Extract<SecretEvidence, "format" | "marker" | "connection" | "label"> {
+  if (pattern.marker) return "marker";
+  return pattern.type === "database" ? "connection" : pattern.type === "generic" ? "label" : "format";
 }
 
 /**
@@ -198,7 +208,6 @@ export function namesCredential(name: string): boolean {
 const PEM_BLOCK = "Private Key (PEM)";
 const DATABASE_URL = "Database Connection String";
 const DATABASE_SCHEME = "(?:mongodb|postgres(?:ql)?|mysql|mariadb|rediss?)(?:\\+[a-z]{1,8})?:\\/\\/";
-const KEY_VALUE = "Key-Value Secret";
 const USERINFO_PASSWORD = /:\/\/[^\s"'@:]{0,128}:([^\s"'@]{1,256})@/;
 const PASSWORD_LABEL = /^(?:password|passwd|pwd|passphrase)/i;
 
@@ -323,7 +332,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // property path, a placeholder, a call) is not the credential: see
   // namesWhereCredentialLives above.
   {
-    type: "generic", name: KEY_VALUE,
+    type: "generic", name: "Key-Value Secret", anyValue: true,
     regex: new RegExp(`(?:${CREDENTIAL_KEY_NAMES})[ \\t]*[:=][ \\t]*["']?(?=(?:[*•]*[^\\s"',*•]){8})([^\\s"',]{12,})`, "gi"),
     namesNotValue: namesWhereCredentialLives,
     standIn: isPlaceholderValue,
@@ -378,7 +387,7 @@ export function redact(text: string, spare?: (pattern: CredentialPattern, value:
       const masked = maskedUpTo(pattern, [match, typeof captured === "string" ? captured : ""]);
       if (masked !== null) return match.slice(0, masked) + match.slice(masked).replace(p, mask);
       if (typeof captured === "string" && pattern.namesNotValue?.(captured)) return match;
-      if (pattern.name === KEY_VALUE && isPlainNumber(captured) && !PASSWORD_LABEL.test(match)) return match;
+      if (pattern.anyValue && isPlainNumber(captured) && !PASSWORD_LABEL.test(match)) return match;
       if (spare?.(pattern, typeof captured === "string" ? captured : match)) return match;
       if (typeof captured === "string" && captured.length > 12) {
         return match.replace(captured, maskValue(captured));

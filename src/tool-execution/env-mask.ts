@@ -15,7 +15,7 @@
 //    there one alone on a line is a value too.
 
 import {
-  ENV_VALUE_MASK, nameHoldsCredential, registerRedactedSecretValue, type EnvCredential,
+  ENV_VALUE_MASK, envSecretEvidence, hasSecretEffect, nameHoldsCredential, registerRedactedSecretValue, type EnvCredential, type EnvSecret,
 } from "../security/secrets/index.js";
 import { MIN_PIECE, Pieces } from "./text-pieces.js";
 
@@ -28,7 +28,7 @@ const isWord = (value: string): boolean => /^(?:[A-Za-z]+|\d+)$/.test(value);
 
 interface Hidden { start: number; end: number; name: string; secret?: Known }
 /** `within`: the other secrets its text holds, a private key's lines. */
-interface Known { name: string; text: string; from: Set<string>; remember: boolean; within: readonly string[] }
+interface Known { name: string; text: string; from: Set<string>; remembered: boolean; within: readonly string[] }
 
 /** `from`: the source it is remembered under (known-secrets.ts). */
 export interface FileCredential { credential: EnvCredential; from: string }
@@ -39,6 +39,9 @@ function percentForms(text: string): string[] {
   for (const form of [encodeURIComponent, decodeURIComponent]) try { forms.push(form(text)); } catch { /* it has no such form */ }
   return forms;
 }
+
+/** Is it kept hidden after this output? */
+export const isRemembered = (secret: EnvSecret): boolean => hasSecretEffect(envSecretEvidence(secret), "remember:env-file");
 
 export class EnvMask {
   private readonly anywhere = new Pieces();
@@ -56,9 +59,11 @@ export class EnvMask {
   /** `printed`: the command shows the text of the files, rather than using them. */
   constructor(credentials: readonly FileCredential[], private readonly printed: boolean) {
     for (const { credential, from } of credentials) {
-      for (const { text, strong, remember } of credential.secrets) {
-        const within = credential.secrets.filter((s) => s.remember && s.text !== text && text.includes(s.text)).map((s) => s.text);
-        if (strong) this.addStrong(credential.name, text, from, remember, within);
+      for (const secret of credential.secrets) {
+        if (!hasSecretEffect(envSecretEvidence(secret), "hide:output")) continue;
+        const { text, strong } = secret;
+        const within = credential.secrets.filter((s) => isRemembered(s) && s.text !== text && text.includes(s.text)).map((s) => s.text);
+        if (strong) this.addStrong(credential.name, text, from, isRemembered(secret), within);
         else this.addWeak(credential.name, text);
       }
     }
@@ -74,7 +79,7 @@ export class EnvMask {
     this.spacedOf.set(name, spaced);
   }
 
-  private addStrong(name: string, text: string, from: string, remember: boolean, within: readonly string[]): void {
+  private addStrong(name: string, text: string, from: string, remembered: boolean, within: readonly string[]): void {
     const lines = text.split(/[\r\n]+/).map((l) => l.trim()).filter((l) => l !== "" && !PEM_EDGE.test(l));
     for (const form of new Set([text, JSON.stringify(text).slice(1, -1), ...percentForms(text), ...lines])) {
       const piece = form.trim();
@@ -82,7 +87,7 @@ export class EnvMask {
         this.anywhere.add(piece);
         // Two files may hold it, and one of them may drop it later.
         const other = this.known.get(piece);
-        this.known.set(piece, { name, text, from: new Set([...(other?.from ?? []), from]), remember: remember || other?.remember === true, within });
+        this.known.set(piece, { name, text, from: new Set([...(other?.from ?? []), from]), remembered: remembered || other?.remembered === true, within });
       } else if (lines.length > 1) this.tails.add(piece);
     }
   }
@@ -176,7 +181,7 @@ export class EnvMask {
    *  them, and they are as secret in the next result. */
   register(): void {
     for (const secret of this.hid) {
-      if (secret.remember) for (const from of secret.from) for (const text of [secret.text, ...secret.within]) registerRedactedSecretValue(text, from);
+      if (secret.remembered) for (const from of secret.from) for (const text of [secret.text, ...secret.within]) registerRedactedSecretValue(text, from);
     }
   }
 

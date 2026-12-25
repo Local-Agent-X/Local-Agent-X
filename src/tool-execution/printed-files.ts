@@ -83,7 +83,7 @@ export function maskPrintedFiles(result: ToolResult, sessionId: string | undefin
     }
     const texts = printed.map(({ i, textAt }) => lines[i]!.slice(textAt));
     // The session's own scaffold is shown as `read` shows it.
-    if (isSanctionedWorkRootEnvFile(sessionId, files.get(path)!.at) && !detectSecretsInOutput(texts.join("\n")).structured) continue;
+    if (isSanctionedWorkRootEnvFile(sessionId, files.get(path)!.at) && !detectSecretsInOutput(texts.join("\n"), "withhold:work-root-env").structured) continue;
     letGoOfDropped(files.get(path)!.at);
     // Numbered, as the file's own lines: one it does not recognise is hidden.
     const shown = dotenvLinesShown(texts.map((t) => `0\t${t}`).join("\n"), files.get(path)!.at);

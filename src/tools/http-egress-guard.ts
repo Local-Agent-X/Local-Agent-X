@@ -19,7 +19,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { containsNulByte } from "../binary-sniff.js";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
-import { scanForSecrets, decodedPayloadViews, matchTier, secretMatchPhrase, type SecretMatch } from "../security/secrets/index.js";
+import { decodedPayloadViews, matchTier, secretMatchPhrase, secretsWithEffect, sendVerdict, type SecretMatch } from "../security/secrets/index.js";
 import { outboundPayloadParts } from "../security/secrets/index.js";
 import { matchEgressList } from "../security/layer/index.js";
 import { classifyData } from "../threat/classification.js";
@@ -68,6 +68,10 @@ export interface GuardBlock {
 const tierOf = (matches: readonly SecretMatch[]): "control" | "advisory" =>
   matches.some((m) => matchTier(m) === "control") ? "control" : "advisory";
 
+/** The findings a send of `text` has to answer for. */
+const flaggedIn = (...args: Parameters<typeof unvouchedSecretMatches>): SecretMatch[] =>
+  unvouchedSecretMatches(...args).filter((m) => sendVerdict(m.evidence) !== "pass");
+
 /** Returns null if the call may proceed, or a GuardBlock describing the refusal.
  *  `vouchedToken` clears an entropy-heuristic hit the destination's own site
  *  showed (site-provenance.ts vouchedFor). */
@@ -92,7 +96,7 @@ export function checkOutboundRequest(args: GuardArgs, vouchedToken?: (token: str
   const preScanText = outboundPayloadParts(args, { includeUrl: true });
   if (!preScanText) return null;
 
-  const matches = unvouchedSecretMatches(preScanText, vouchedToken, given);
+  const matches = flaggedIn(preScanText, vouchedToken, given);
   if (matches.length > 0) {
     if (isTrustedDestination(url)) return null;
     const kinds = [...new Set(matches.map(m => m.pattern))].join(", ");
@@ -197,7 +201,7 @@ export function checkOutboundPayload(
   given?: (value: string) => boolean,
 ): GuardBlock | null {
   if (!text) return null;
-  const matches = unvouchedSecretMatches(text, vouchedToken, given);
+  const matches = flaggedIn(text, vouchedToken, given);
   if (matches.length > 0) {
     const kinds = [...new Set(matches.map(m => m.pattern))].join(", ");
     const tier = tierOf(matches);
@@ -308,16 +312,16 @@ export function checkOutboundEmail(
   given?: (value: string) => boolean,
 ): GuardBlock | null {
   if (!text) return null;
-  const matches = unvouchedSecretMatches(text, undefined, given);
-  const scan = { matches, clean: matches.length === 0 };
+  const matches = flaggedIn(text, undefined, given);
+  const clean = matches.length === 0;
   const financial = loadDataEgressGuard() && hasSensitiveEgressData(text);
-  if (scan.clean && !financial) return null;
+  if (clean && !financial) return null;
 
   const { addrs, untrusted } = sortRecipients(recipients);
   if (addrs.length > 0 && untrusted.length === 0) return null;
 
-  const kinds = scan.clean ? "" : [...new Set(scan.matches.map((m) => m.pattern))].join(", ");
-  const what = scan.clean
+  const kinds = clean ? "" : [...new Set(matches.map((m) => m.pattern))].join(", ");
+  const what = clean
     ? "sensitive personal data (a financial account number or SSN)"
     : `something that looks like a password or access key (${kinds})`;
   const many = untrusted.length > 1;
@@ -327,7 +331,7 @@ export function checkOutboundEmail(
   // The user's own stored secret (or content too big to inspect) going to a
   // stranger is not a question to put on a card: it is refused, and allowing
   // the recipient is the way to send it.
-  const tier = scan.clean ? undefined : tierOf(scan.matches);
+  const tier = clean ? undefined : tierOf(matches);
   const ask = tier !== "control";
   return {
     message:
@@ -338,7 +342,7 @@ export function checkOutboundEmail(
       `To stop being asked about a domain, allow it in Settings → Security → Web access.`,
     meta: {
       sink: "email_send",
-      blocked_by: scan.clean ? "data-egress-guard" : "outbound-secret-scan",
+      blocked_by: clean ? "data-egress-guard" : "outbound-secret-scan",
       ...(kinds ? { secret_kinds: kinds } : {}),
       untrusted_recipients: untrusted,
     },
@@ -389,7 +393,7 @@ export function canonicalizeAttachmentPath(p: string, sessionId: string | undefi
  * supplied string — so a symlink `/tmp/notes.txt → ~/.ssh/id_rsa` is caught
  * because the predicate now sees the real `.ssh` target. A symlink CYCLE
  * (ELOOP) is treated as an attack and blocked. Beyond the path check, the
- * attachment BYTES are streamed through scanForSecrets (C3-9 second leg): a
+ * attachment BYTES are streamed through secretsWithEffect (C3-9 second leg): a
  * file whose path looks innocent but whose contents are a key is still blocked.
  * Residual window: a swap between this check's realpath and the tool's later
  * read is not closed by realpath alone (would need O_NOFOLLOW+fstat); the email
@@ -477,10 +481,10 @@ export function checkAttachmentPaths(sink: string, paths: readonly string[], ses
       // / send_video / email_send-of-an-image. Binary secret CONTAINERS (.enc vault,
       // keystores) are caught by the PATH leg above (extension/dir), not by scanning
       // their opaque bytes, so skipping the text scan here loses no real coverage.
-      const scan = isProbablyBinary(slice) ? null : scanForSecrets(slice.toString("utf-8"));
-      if (scan && !scan.clean) {
+      const flagged = isProbablyBinary(slice) ? [] : secretsWithEffect(slice.toString("utf-8"), "refuse:attachment");
+      if (flagged.length > 0) {
         offending.push(p);
-        findings.push({ path: p, why: whyFlagged(scan.matches) });
+        findings.push({ path: p, why: whyFlagged(flagged) });
         if (underLaxDir(real)) appOwned.push(p);
         continue;
       }

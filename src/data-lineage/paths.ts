@@ -9,7 +9,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { containsNulByte } from "../binary-sniff.js";
-import { envCredentials, parseEnvFile, scanForSecrets } from "../security/secrets/index.js";
+import { envCredentials, envSecretEvidence, hasSecretEffect, parseEnvFile, scanForSecrets, secretsWithEffect, type SecretEffect } from "../security/secrets/index.js";
 import { isEnvTemplate } from "../security/layer/sensitive-paths.js";
 import { isAppAtRestSecretBasename } from "../security/secrets/index.js";
 import { classifySensitivePath, isAppAtRestSecretUnderLax } from "../security/layer/index.js";
@@ -20,7 +20,8 @@ function isCleanText(filePath: string): boolean {
     const bytes = readFileSync(filePath);
     if (bytes.length > SECRET_SCAN_CAP || containsNulByte(bytes)) return false;
     const text = bytes.toString("utf-8");
-    return scanForSecrets(text).clean && envCredentials(parseEnvFile(text).assignments).length === 0;
+    return secretsWithEffect(text, "withhold:template").length === 0 &&
+      !envCredentials(parseEnvFile(text).assignments).some((c) => c.secrets.some((s) => hasSecretEffect(envSecretEvidence(s), "withhold:template")));
   } catch {
     return false; // not there to be judged
   }
@@ -191,7 +192,7 @@ export function isCredentialShapedFile(filePath: string): boolean {
     if (!statSync(filePath).isFile()) return false;
     const buf = readFileSync(filePath);
     const head = buf.length > SECRET_SCAN_CAP ? buf.subarray(0, SECRET_SCAN_CAP) : buf;
-    return !containsNulByte(head) && !scanForSecrets(head.toString("utf-8")).clean;
+    return !containsNulByte(head) && secretsWithEffect(head.toString("utf-8"), "seal:undo-copy").length > 0;
   } catch {
     return false; /* unreadable or gone: nothing in it to judge */
   }
@@ -218,7 +219,7 @@ export const SECRET_SCAN_CAP = 256 * 1024;
  * Caller responsibility: if `matched` is true, call recordSensitiveRead with
  * source "secret" to taint the session.
  */
-export function detectSecretsInOutput(text: string): { matched: boolean; kinds: string[]; structured: boolean } {
+export function detectSecretsInOutput(text: string, effect: SecretEffect = "refuse:tainted-command"): { matched: boolean; kinds: string[]; structured: boolean } {
   if (!text || typeof text !== "string") return { matched: false, kinds: [], structured: false };
   const slice = text.length > SECRET_SCAN_CAP ? text.slice(0, SECRET_SCAN_CAP) : text;
   const kinds = new Set<string>();
@@ -226,14 +227,13 @@ export function detectSecretsInOutput(text: string): { matched: boolean; kinds: 
 
   for (const m of scanForSecrets(slice).matches) {
     kinds.add(m.pattern);
-    // `structured` = a real credential SHAPE (API-key/PEM/JWT/known stored value)
-    // — high confidence. The high-entropy pass is a deliberately-loose catch-all
-    // for UNKNOWN secrets; it also fires on long camelCase identifiers and hashes
-    // in ordinary source. Callers that gate a heavy response (tainting + shell
-    // block) should key on `structured`, not `matched`, so a coincidental
-    // identifier can't brick a benign read. `matched` stays for outbound/egress
-    // scanning, where any secret-shaped span — even coincidental — must be caught.
-    if (m.type !== "high-entropy-token") structured = true;
+    // `structured` = some finding has the effect the caller is about to have
+    // (evidence.ts): a real credential SHAPE does. The high-entropy pass is a
+    // deliberately-loose catch-all that also fires on long camelCase
+    // identifiers and hashes in ordinary source, so a caller that gates a heavy
+    // response keys on `structured`, not `matched`, and a coincidental
+    // identifier can't brick a benign read.
+    if (hasSecretEffect(m.evidence, effect)) structured = true;
   }
 
   return { matched: kinds.size > 0, kinds: [...kinds], structured };

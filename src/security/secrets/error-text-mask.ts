@@ -12,7 +12,7 @@
 //
 // Every pattern is linear in the text: no two neighbouring quantifiers share a
 // character they could trade, and nothing is rescanned from inside a run.
-import { CREDENTIAL_KEY_NAMES, isPlainNumber, redact, type CredentialPattern } from "./credential-patterns.js";
+import { CREDENTIAL_KEY_NAMES, isPlainNumber, patternEvidence, redact, type CredentialPattern } from "./credential-patterns.js";
 import { kindChanges, replacePemBlocks } from "./known-key-formats.js";
 import { redactKnownSecrets } from "./known-secrets.js";
 
@@ -170,8 +170,8 @@ const PREFIXED: readonly RegExp[] = [
  *  judges by length, must not take the reason of a failure after all ("refused
  *  the token: invalid_auth"), nor a database address with no sign-in in it. */
 function alreadyJudged(pattern: CredentialPattern, value: string): boolean {
-  if (pattern.name === "Key-Value Secret") return !isLabelledValue(value);
-  return pattern.name === "Database Connection String" && !/[@?]/.test(value);
+  if (pattern.anyValue) return !isLabelledValue(value);
+  return patternEvidence(pattern) === "connection" && !/[@?]/.test(value);
 }
 
 /** Error text or a log line with every credential in it masked: the user's

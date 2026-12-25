@@ -99,6 +99,15 @@ describe("browser evaluate with a page that holds a credential", () => {
     expect(String(result.content)).toMatch(/the page holds as a credential/);
   });
 
+  it("an error the script throws loses it too, and still says what went wrong", async () => {
+    const m = manager("");
+    (m.inspect as ReturnType<typeof vi.fn>).mockRejectedValue(new Error(`the script threw: Error: got ${SESSION_COOKIE}`));
+    const thrown = await handleEvaluate(m, { script: "throw new Error('got ' + x)" }, holding([{ kind: "cookie", name: "session", value: SESSION_COOKIE }]))
+      .then(() => "", (e: Error) => `${e.message}\n${e.stack}`);
+    expect(thrown).toContain("the script threw: Error: got [redacted-secret:");
+    expect(thrown).not.toContain(SESSION_COOKIE);
+  });
+
   it("an ordinary result passes through byte-identical", async () => {
     const result = await handleEvaluate(manager("Dashboard"), { script: "document.title" }, holding([{ kind: "cookie", name: "session", value: SESSION_COOKIE }]));
     expect(result.content).toBe("Dashboard");

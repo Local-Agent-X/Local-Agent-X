@@ -59,7 +59,10 @@ export async function handleEvaluate(
     return ok(maskHeldSecrets(await manager.inspect(script), held));
   } catch (e) {
     if (e instanceof InspectionRefused) return err(e.message);
-    throw e;
+    // What a script throws is as much its output as what it returns.
+    const message = (e as Error).message;
+    const masked = maskHeldSecrets(message, held);
+    throw masked === message ? e : new Error(masked);
   }
 }
 

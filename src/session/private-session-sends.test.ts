@@ -52,6 +52,7 @@ const NO_CHAT_CONTENT: Record<string, string> = {
   "src/server/lifecycle.ts": "this server's own chat WebSocket route, not a model endpoint",
   "src/self-edit/sandbox-gates.ts": "smoke-tests this app's own /api/chat on a sandboxed copy",
   "src/self-edit/smoke-suite.ts": "smoke-tests this app's own /api/chat",
+  "src/self-edit/scripted-model.ts": "the loopback stand-in that answers the smoke test's chat; it receives requests and sends none",
   "src/screen-stream/ffmpeg-capture.ts": "screen capture; 'realtime' is an ffmpeg flag",
   "src/voice/keep-ready.ts": "the local voice sidecar",
   "src/voice/tts-model-fetch.ts": "downloads a TTS model file",

@@ -373,7 +373,7 @@ export async function setupVoiceWs(deps: {
         session, sessionId, turnSignal: slot.signal, userText: text, replyText: finalAssistantText,
         rows: withCompletionsCarried(withRecallCarried([spokenUserRow(said, prepared.images), ...carried, assistantRow], prepared.recall), prepared.backgroundCompletions),
         turnMessages: await voiceTurnRows(turnOpId),
-        memoryManager, saveSession,
+        memoryManager, saveSession, recorded: prepared.backgroundCompletions,
       });
 
       return { assistantText: finalAssistantText, updatedHistory: session.messages };

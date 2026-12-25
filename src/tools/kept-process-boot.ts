@@ -12,6 +12,7 @@ import { existsSync } from "node:fs";
 import { awaitCageReady } from "./caged-spawn.js";
 import { listKeptProcesses, type KeptProcess } from "./kept-processes.js";
 import { startSession } from "./process-session.js";
+import { recordKept } from "./process-ledger.js";
 import { resolveSecretEnv } from "./shell-secret-env.js";
 import { createLogger } from "../logger.js";
 
@@ -30,6 +31,7 @@ export async function startKeptProcess(entry: KeptProcess): Promise<{ sessionId:
   const res = startSession(entry.command, entry.cwd || undefined, entry.env, undefined, secrets);
   if ("error" in res) return { error: res.error };
   res.session.keptAs = entry.key;
+  recordKept(res.session.sessionId);
   return { sessionId: res.session.sessionId };
 }
 

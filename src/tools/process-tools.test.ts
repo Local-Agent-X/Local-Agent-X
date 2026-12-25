@@ -91,7 +91,8 @@ import {
 } from "./process-tools.js";
 import { forgetKeptProcess, keepProcess, listKeptProcesses } from "./kept-processes.js";
 import { relaunchKeptProcesses } from "./kept-process-boot.js";
-import { SESSIONS, startSession } from "./process-session.js";
+import { SESSIONS, endAllSessionsNow, startSession } from "./process-session.js";
+import { pastSession } from "./process-ledger.js";
 import type { ToolResult } from "../types.js";
 
 // A node one-liner that stays alive until killed. It says "ready" once it runs,
@@ -629,4 +630,43 @@ describe("process_start keep_running", () => {
     expect((await processListTool.execute({})).content).toMatch(/kp-broken {2}kept, not running/);
     await untilStarted(relaunched.sessionId);
   }, 30_000);
+});
+
+// A session id answers for as long as the ledger holds it, not only for as
+// long as memory does (process-ledger.ts).
+describe("a session that memory no longer holds", () => {
+  const PRINTS = `"${nodeExecutable}" -e "console.log('suite 1 ok');console.log('9 of 9 suites passed');process.exit(3)" ${MARK}`;
+
+  async function untilExited(id: string): Promise<void> {
+    const deadline = Date.now() + 8000;
+    while (SESSIONS.get(id)?.exitedAt === null && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+  }
+
+  it("still gives its exit code and last output once it has been forgotten", async () => {
+    const id = sessionIdOf(await processStartTool.execute({ command: PRINTS }));
+    await untilExited(id);
+    SESSIONS.delete(id);
+
+    const status = await processStatusTool.execute({ session_id: id });
+    expect(status.isError).toBeFalsy();
+    expect(status.metadata).toMatchObject({ running: false, exit_code: 3, from_record: true });
+    expect(status.content).toContain("9 of 9 suites passed");
+    expect(status.content).toMatch(/no longer held in memory/);
+  }, 20_000);
+
+  it("is on record as cut off, with its output so far, when the app ends it on its way out", async () => {
+    const res = startSession(FOREVER, undefined, undefined, "chat-ledger-wiring");
+    if ("error" in res) throw new Error(res.error);
+    const id = res.session.sessionId;
+    spawned.add(id);
+    await untilStarted(id);
+    expect(pastSession(id)).toBeNull();
+
+    endAllSessionsNow();
+    const past = pastSession(id);
+    expect(past?.outcome).toBe("cut-off");
+    expect(past?.record).toMatchObject({ startedBy: "chat-ledger-wiring", command: FOREVER });
+    expect(past?.record.tail).toContain("ready");
+    await untilExited(id);
+  }, 20_000);
 });

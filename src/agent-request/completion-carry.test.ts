@@ -62,3 +62,29 @@ describe("a re-check that could only measure a figure differently", () => {
     expect(text).not.toContain("did not match");
   });
 });
+
+describe("a background command a restart cut off stays in the chat", () => {
+  const cutOff: PendingNotification = {
+    opId: "process-px-gate", status: "cancelled", summary: "", filesChanged: [], task: "node gate.mjs check B-fd1edd",
+    completedAt: Date.UTC(2026, 11, 25, 6, 2), cutOff: { sessionId: "px-gate", ranMs: 21 * 60_000 },
+  };
+
+  it("is recorded as unfinished, under its own lead, never under the one that forbids running it again", () => {
+    const text = String(completionRow([cutOff])!.content);
+    expect(text).toContain("node gate.mjs check B-fd1edd");
+    expect(text).toContain("px-gate");
+    expect(text).toMatch(/did not finish and nothing started them again/);
+    expect(text).not.toMatch(/never redo/);
+  });
+
+  it("sits beside finished work in the one row, each under its own lead", () => {
+    const row = completionRow([sent, cutOff])!;
+    expect(harnessRowKind(row)).toBe("completion");
+    const [finished, unfinished] = String(row.content).split("\n\n");
+    expect(finished).toMatch(/never redo/);
+    expect(finished).toContain("Email Jenny");
+    expect(finished).not.toContain("gate.mjs");
+    expect(unfinished).toContain("gate.mjs");
+    expect(unfinished).not.toContain("Email Jenny");
+  });
+});

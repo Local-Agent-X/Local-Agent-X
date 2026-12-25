@@ -407,7 +407,13 @@ export async function persistTurnState(input: PersistInput): Promise<void> {
     logger.warn(`[chat] canonical turn produced no assistant text — persisting user turn only (sess=${sessionId.slice(0, 16)})`);
   }
 
-  ctx.saveSession(session);
+  // What this turn was told had finished leaves its queue once the
+  // conversation that now records it is on disk (ops/pending-notifications.ts).
+  const saved = ctx.saveSession(session);
+  if (backgroundCompletions?.length) {
+    const { settleWhenSaved } = await import("../../../ops/pending-notifications.js");
+    settleWhenSaved(sessionId, backgroundCompletions, saved);
+  }
 
   // An interrupted or errored turn changed session.messages; the cached
   // memory/situational block built from the pre-interruption state is now

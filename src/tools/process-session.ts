@@ -8,7 +8,9 @@
  * Sessions live in-memory only — a server restart wipes them. Completed
  * sessions are kept for ~5 minutes after exit so the agent can poll one
  * last time, then evicted. Stdout/stderr buffer is capped per session
- * to bound memory.
+ * to bound memory. What outlives both is the ledger (process-ledger.ts): each
+ * session's start, its end and its last lines, so a session id still answers
+ * after an eviction or a restart.
  */
 import { type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -23,6 +25,7 @@ import { resolveAgentPath } from "../workspace/paths.js";
 import { secretEnvProgram, withheldOutputNote, type ResolvedSecretEnv, type SecretEnv } from "./shell-secret-env.js";
 import { inboxWithheldOutput } from "../inbox/producers.js";
 import { forgetKeptProcess, keepProcess } from "./kept-processes.js";
+import { ledgerTail, recordExited, recordKept, recordStarted, recordStoppedWithApp } from "./process-ledger.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("tools.process");
@@ -82,6 +85,7 @@ export function keepSession(session: ProcessSession, key?: string): string {
     ...(session.envHint ? { env: session.envHint } : {}),
     ...(session.secretEnv ? { secretEnv: session.secretEnv } : {}),
   }, key);
+  recordKept(session.sessionId);
   return session.keptAs;
 }
 
@@ -93,11 +97,17 @@ export function keepSession(session: ProcessSession, key?: string): string {
  * before LAX was restarted, kept port 5173 and the next chunk's judge was
  * refused. The app server's own dev servers were already ended on exit
  * (dev-server.ts); this covers process_start's. Synchronous, as an exit
- * handler runs after the event loop has drained.
+ * handler runs after the event loop has drained. The ledger notes each one
+ * first, with its output so far: the chat that started it is told after the
+ * restart (cut-off-commands.ts).
  */
 export function endAllSessionsNow(): void {
-  for (const s of SESSIONS.values()) {
-    if (s.exitedAt !== null || !s.pid) continue;
+  const running = [...SESSIONS.values()].filter((s) => s.exitedAt === null);
+  try {
+    recordStoppedWithApp(running.map((s) => ({ sessionId: s.sessionId, tail: ledgerTail(s.stdout, s.stderr), kept: !!s.keptAs })));
+  } catch { /* exiting: the next start still finds them unended */ }
+  for (const s of running) {
+    if (!s.pid) continue;
     try { killProcessGroupSync(s.pid, s.child ?? undefined); } catch { /* exiting: what could not be ended is left */ }
   }
 }
@@ -262,6 +272,7 @@ export function startSession(
     totalBytes: 0,
   };
   SESSIONS.set(sessionId, session);
+  recordStarted({ sessionId, command, cwd: effectiveCwd, startedBy: callSessionId, startedAt: session.startedAt }, () => ledgerTail(session.stdout, session.stderr));
   // A port this session (or a child it forks) listens on is reachable to the
   // agent's HTTP tools for as long as it runs — see owned-listeners.ts.
   registerOwnedProcess(child.pid);
@@ -286,6 +297,7 @@ export function startSession(
     session.exitedAt = Date.now();
     raw.stderr += `\n[spawn error] ${e.message}`;
     unregisterOwnedProcess(child.pid);
+    recordExited(sessionId, { exitedAt: Date.now(), exitCode: -1, exitSignal: null, tail: ledgerTail(session.stdout, session.stderr) });
     deliverWithheld();
     markExited();
   });
@@ -306,6 +318,7 @@ function recordExit(session: ProcessSession, pid: number | undefined, code: numb
   session.exitedAt = Date.now();
   session.child = null;
   unregisterOwnedProcess(pid);
+  recordExited(session.sessionId, { exitedAt: Date.now(), exitCode: code, exitSignal: signal, tail: ledgerTail(session.stdout, session.stderr) });
   // A signal death (code null) is the dev-server "code null" gremlin: log the
   // signal + age so a SIGKILL (our killProcessGroup) is distinguishable from an
   // external SIGTERM/SIGSEGV at the source, not just in the persisted failure.
@@ -319,7 +332,8 @@ function recordExit(session: ProcessSession, pid: number | undefined, code: numb
  * process_kill reach it: a bash call the user moved to the background to have
  * their message read (shell-handoff.ts). `output` is the run's own capture,
  * which keeps filling. The command keeps the deadline it had: past `killAt`
- * it is ended as its timeout would have ended it.
+ * it is ended as its timeout would have ended it. `forChat` is the chat whose
+ * bash call it was, for the ledger: the chat told if a restart cuts it off.
  */
 export function adoptSession(
   child: ChildProcess,
@@ -328,6 +342,7 @@ export function adoptSession(
   output: { readonly stdout: string; readonly stderr: string },
   startedAt: number,
   killAt: number,
+  forChat?: string,
 ): ProcessSession {
   let markExited!: () => void;
   const session: ProcessSession = {
@@ -348,6 +363,7 @@ export function adoptSession(
     totalBytes: 0,
   };
   SESSIONS.set(session.sessionId, session);
+  recordStarted({ sessionId: session.sessionId, command, cwd, startedBy: forChat, startedAt }, () => ledgerTail(session.stdout, session.stderr));
   registerOwnedProcess(child.pid);
   child.unref();
   const deadline = setTimeout(() => killSession(session), Math.max(0, killAt - Date.now()));

@@ -98,9 +98,10 @@ export function movedToBackgroundResult(
   cwd: string,
   timeoutMs: number,
   reason: HandoffReason = "send-now",
+  forChat?: string,
 ): ToolResult {
   const startedAt = Date.now() - run.durationMs;
-  const session = adoptSession(run.child, command, cwd, run.captured, startedAt, startedAt + timeoutMs);
+  const session = adoptSession(run.child, command, cwd, run.captured, startedAt, startedAt + timeoutMs, forChat);
   const soFar = tailLines((run.captured.stdout + (run.captured.stderr ? `\n[stderr]\n${run.captured.stderr}` : "")).trim(), 40);
   const id = session.sessionId;
   const ran = Math.round(run.durationMs / 1000);

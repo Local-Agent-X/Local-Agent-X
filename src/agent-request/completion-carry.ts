@@ -13,13 +13,19 @@
  * the user's message, replayed on every later turn. It records what finished
  * and how; the one-turn instructions on how to announce it stay in that turn's
  * prompt.
+ *
+ * A background command a restart cut off is recorded the same way, under its
+ * own lead: it did not finish, so "never redo it" would be wrong for it.
  */
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { isHarnessRow, markHarnessRow } from "../harness-rows.js";
+import { cutOffLine } from "../ops/cut-off-notice.js";
 import type { PendingNotification } from "../ops/pending-notifications.js";
 
 const ROW_LEAD = "Background work that finished before the user's message above — recorded by the app, not written by the user. "
   + "It already happened: never redo, resend or re-submit it unless the user asks.";
+const CUT_OFF_LEAD = "Background commands this chat started that were cut off before the user's message above, when the app restarted — recorded by the app, not written by the user. "
+  + "They did not finish and nothing started them again.";
 const TASK_CHARS = 200;
 const SUMMARY_CHARS = 400;
 
@@ -51,7 +57,13 @@ function recordLine(n: PendingNotification): string {
 /** The row recording what finished, or null when nothing did. */
 export function completionRow(completions: readonly PendingNotification[]): ChatCompletionMessageParam | null {
   if (completions.length === 0) return null;
-  return markHarnessRow({ role: "user", content: `${ROW_LEAD}\n${completions.map(recordLine).join("\n")}` }, "completion");
+  const cutOff = completions.filter((n) => n.cutOff);
+  const finished = completions.filter((n) => !n.cutOff);
+  const content = [
+    finished.length ? `${ROW_LEAD}\n${finished.map(recordLine).join("\n")}` : "",
+    cutOff.length ? `${CUT_OFF_LEAD}\n${cutOff.map(cutOffLine).join("\n")}` : "",
+  ].filter(Boolean).join("\n\n");
+  return markHarnessRow({ role: "user", content }, "completion");
 }
 
 /**

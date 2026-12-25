@@ -120,6 +120,28 @@ describe("commitVoiceTurn", () => {
     expect(saveSession).toHaveBeenCalledWith(s);
   });
 
+  it("the background results the turn recorded leave their queue once the thread is saved, and not before", async () => {
+    const { drainPendingNotifications, hasPendingNotification, pushPendingNotification } = await import("../ops/pending-notifications.js");
+    const id = sid(); opened.push(id);
+    pushPendingNotification(id, { opId: "op-bg", status: "completed", summary: "sent", filesChanged: [], task: "send the email", completedAt: Date.now() });
+    const recorded = drainPendingNotifications(id);
+    const slot = await claimVoiceTurn(id, new AbortController().signal);
+    let landed!: () => void;
+    const saveSession = vi.fn(() => new Promise<void>((done) => { landed = done; }));
+    const stillQueued = async () => {
+      vi.resetModules();
+      const fresh = await import("../ops/pending-notifications.js");
+      return fresh.drainPendingNotifications(id).map((n) => n.opId);
+    };
+    expect(await commitVoiceTurn({ session: session(id, []), sessionId: id, turnSignal: slot!.signal, rows, turnMessages: rows, userText: "hi", replyText: "", memoryManager: { persistTurn: vi.fn() }, saveSession, recorded })).toBe(true);
+    // Held by the turn, so not waiting for another; on disk until the save lands.
+    expect(hasPendingNotification(id, "op-bg")).toBe(false);
+    expect(await stillQueued()).toEqual(["op-bg"]);
+    landed();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await stillQueued()).toEqual([]);
+  });
+
   it("a turn a newer one replaced saves nothing", async () => {
     const id = sid(); opened.push(id);
     const slot = await claimVoiceTurn(id, new AbortController().signal);

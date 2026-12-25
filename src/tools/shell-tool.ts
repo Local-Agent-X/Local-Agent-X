@@ -327,7 +327,7 @@ export const bashTool: ToolDefinition = {
       if (outcome.kind === "abort") {
         return err("Aborted", { duration_ms: outcome.durationMs });
       }
-      if (outcome.kind === "handoff") return movedToBackgroundResult(outcome, cmd, cwd, timeout, sendNowHold?.reason());
+      if (outcome.kind === "handoff") return movedToBackgroundResult(outcome, cmd, cwd, timeout, sendNowHold?.reason(), sessionIdOf(args));
       if (outcome.kind === "timeout") {
         const [stdout, stderr] = [scrub(outcome.stdout), scrub(outcome.stderr)];
         if (withheldRun) return withheldRunResult(withheldRun, `timed out after ${timeout / 1000}s`, stdout, stderr, true, { duration_ms: outcome.durationMs });

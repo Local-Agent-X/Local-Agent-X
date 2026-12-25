@@ -1,4 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { getLaxDir } from "../src/lax-data-dir.js";
 import {
   buildTurnContextCached,
   invalidateTurnContextCache,
@@ -118,6 +121,49 @@ describe("persistTurnState — interrupted turn is salvaged, not erased", () => 
     expect(msgs.some((m) => m.role === "user" && m.content === "run the long browser task")).toBe(true);
     expect(msgs.some((m) => m.role === "assistant" && /25-iteration checkpoint/i.test(m.content))).toBe(true);
   });
+});
+
+// A turn reads the background results waiting for its chat as it starts, and
+// this is where it records them. They leave the queue here and no earlier, and
+// only once the conversation holding the record is saved: a restart during
+// the turn, or before the save lands, hands them to the next turn.
+describe("persistTurnState — what the turn was told had finished", () => {
+  const finished = {
+    opId: "agent-w1", status: "completed" as const, summary: "verdict: held", filesChanged: [],
+    task: "skeptic w1", completedAt: Date.now(), subAgent: true, agentId: "w1",
+  };
+
+  it("leaves the queue when the turn has recorded it and the save has landed, interrupted or not", async () => {
+    const pending = await import("../src/ops/pending-notifications.js");
+    for (const interrupted of [false, true]) {
+      const sessionId = `sess-settle-${interrupted}`;
+      pending.pushPendingNotification(sessionId, { ...finished });
+      const read = pending.drainPendingNotifications(sessionId);
+      let landed!: () => void;
+      const saveSession = vi.fn(() => new Promise<void>((done) => { landed = done; }));
+      const session = { messages: [] as Array<{ content: unknown }>, updatedAt: 0 };
+
+      await persistTurnState({
+        canonicalOpId: "", message: "how are the checks going", assistantText: "",
+        session: session as never, ctx: { saveSession } as never, sessionId, images: [],
+        backgroundCompletions: read, interrupted,
+      });
+      expect(session.messages.some((m) => String(m.content).includes("verdict: held"))).toBe(true);
+      // Recorded in memory, not yet on disk: still held.
+      expect(queued(sessionId)).toEqual(["agent-w1"]);
+
+      landed();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(queued(sessionId)).toEqual([]);
+    }
+  });
+
+  /** The op ids in a chat's queue on disk. */
+  function queued(sessionId: string): string[] {
+    const file = join(getLaxDir(), "pending-notifications.json");
+    const all = JSON.parse(readFileSync(file, "utf-8")) as Record<string, Array<{ opId: string }>>;
+    return (all[sessionId] ?? []).map((n) => n.opId);
+  }
 });
 
 describe("invalidateTurnContextCache — stale context evicted on interrupt", () => {

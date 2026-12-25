@@ -29,10 +29,19 @@
  *     system message before the LLM call
  *   - Notifications older than 24h are auto-pruned (handles the case
  *     where user never replies — keeps the queue small)
+ *   - The queues are written through to disk and read back by the next
+ *     process (pending-notification-store.ts): a result waiting for its chat
+ *     is not lost to a restart.
+ *   - A notification leaves its queue when the turn that read it has recorded
+ *     it in the conversation, not when that turn starts. A turn can run for
+ *     half an hour, and the record is written as it ends: one taken out at the
+ *     start was held nowhere but in that turn, and went with it at a restart.
  */
 
 import { filesChangedList } from "./files-changed-list.js";
 import { harnessNotice } from "../context/system-prompt-builder.js";
+import { formatCutOffCommands } from "./cut-off-notice.js";
+import { loadPendingQueues, savePendingQueues } from "./pending-notification-store.js";
 
 export interface PendingNotification {
   opId: string;
@@ -81,9 +90,22 @@ export interface PendingNotification {
   // tools/transcription-notify.ts): `task` names the job, `next` is the call
   // that reads its result. There is no op behind it to query.
   toolJob?: { next: string };
+  // Set when the app stopped while a background command this chat started
+  // (process_start, or a bash call moved to the background) was still running
+  // (tools/cut-off-commands.ts): `task` is the command. It did not finish and
+  // nothing started it again, so it is never "a task that finished": the
+  // history dedup and the idle nudge ignore it.
+  cutOff?: { sessionId: string; ranMs?: number };
+  // Set while the turn that was handed this has not yet recorded it
+  // (settlePendingNotifications). Never set on what a caller is given.
+  handed?: true;
 }
 
-const queues = new Map<string, PendingNotification[]>();
+let stored: Map<string, PendingNotification[]> | null = null;
+/** The queues, read from disk the first time this process asks. */
+function live(): Map<string, PendingNotification[]> {
+  return (stored ??= loadPendingQueues());
+}
 // Separate from `queues`: this map tracks recently-completed ops as a guard
 // against re-delegation. `queues` gets DRAINED when the user sends a message
 // (so the same op isn't narrated twice), but the guard needs to remember
@@ -97,6 +119,7 @@ const MAX_HISTORY_PER_SESSION = 30;
 
 export function pushPendingNotification(sessionId: string, n: PendingNotification): void {
   if (!sessionId) return;
+  const queues = live();
   let q = queues.get(sessionId);
   if (!q) { q = []; queues.set(sessionId, q); }
   q.push(n);
@@ -106,7 +129,7 @@ export function pushPendingNotification(sessionId: string, n: PendingNotificatio
   // agent name, and matching new op tasks against it produces false BLOCKs.
   // So does a PARTIAL stop: the way to continue it IS a follow-up op naming
   // the same task, which the "already completed" guard would block.
-  if (!n.subAgent && !n.verification && n.status !== "partial") {
+  if (!n.subAgent && !n.verification && !n.cutOff && n.status !== "partial") {
     let h = completionHistory.get(sessionId);
     if (!h) { h = []; completionHistory.set(sessionId, h); }
     h.push(n);
@@ -114,26 +137,62 @@ export function pushPendingNotification(sessionId: string, n: PendingNotificatio
   }
 
   prune();
+  savePendingQueues(queues);
 }
 
 /** Whether `opId`'s notification is still waiting for the session's next turn. */
 export function hasPendingNotification(sessionId: string, opId: string): boolean {
-  return !!queues.get(sessionId)?.some((n) => n.opId === opId);
+  return !!live().get(sessionId)?.some((n) => n.opId === opId && !n.handed);
 }
 
 /**
- * Drain all pending notifications for a session. Returns them and clears
- * the queue (so the same op doesn't get narrated twice across turns).
+ * Hand a session's waiting notifications to the turn that is starting. Each is
+ * handed once (so the same op doesn't get narrated twice across turns) and
+ * stays in the queue, marked, until that turn has recorded it
+ * ({@link settlePendingNotifications}). A process that starts finds the marks
+ * of the one before it and clears them: those turns ended with it, so what
+ * they held is handed to the next turn.
  */
 export function drainPendingNotifications(sessionId: string): PendingNotification[] {
   if (!sessionId) return [];
+  const queues = live();
   const q = queues.get(sessionId);
   if (!q || q.length === 0) return [];
   // Filter out expired ones first
   const now = Date.now();
   const fresh = q.filter(n => now - n.completedAt < TTL_MS);
-  queues.delete(sessionId);
-  return fresh;
+  const waiting = fresh.filter(n => !n.handed);
+  if (fresh.length === 0) queues.delete(sessionId);
+  else queues.set(sessionId, fresh);
+  if (waiting.length === 0 && fresh.length === q.length) return [];
+  const given = waiting.map((n) => ({ ...n }));
+  for (const n of waiting) n.handed = true;
+  savePendingQueues(queues);
+  return given;
+}
+
+/** The turn that was handed these has recorded them in the conversation
+ *  (agent-request/completion-carry.ts): they leave the queue. */
+export function settlePendingNotifications(sessionId: string, recorded: readonly PendingNotification[]): void {
+  if (!sessionId || recorded.length === 0) return;
+  const queues = live();
+  const q = queues.get(sessionId);
+  if (!q) return;
+  const left = q.filter(n => !(n.handed && recorded.some(r => r.opId === n.opId && r.completedAt === n.completedAt)));
+  if (left.length === q.length) return;
+  if (left.length === 0) queues.delete(sessionId);
+  else queues.set(sessionId, left);
+  savePendingQueues(queues);
+}
+
+/** Settle once the conversation that records them is saved (`saved` is that
+ *  write's promise). A save that fails settles nothing: they stay queued. */
+export function settleWhenSaved(sessionId: string, recorded: readonly PendingNotification[] | undefined, saved: unknown): void {
+  if (!recorded || recorded.length === 0) return;
+  void Promise.resolve(saved).then(
+    () => settlePendingNotifications(sessionId, recorded),
+    () => { /* the save's owner reports it; nothing was recorded, so nothing is settled */ },
+  );
 }
 
 /**
@@ -144,14 +203,17 @@ export function drainPendingNotifications(sessionId: string): PendingNotificatio
  * by the next turn's prompt and the idle notice.
  */
 export function takeWorkerReports(sessionId: string): PendingNotification[] {
+  const queues = live();
   const q = sessionId ? queues.get(sessionId) : undefined;
   if (!q || q.length === 0) return [];
   const now = Date.now();
-  const reports = q.filter(n => n.subAgent && now - n.completedAt < TTL_MS);
+  // One already handed to this turn is in its prompt: not a second time.
+  const reports = q.filter(n => n.subAgent && !n.handed && now - n.completedAt < TTL_MS);
   if (reports.length === 0) return [];
-  const rest = q.filter(n => !n.subAgent);
+  const rest = q.filter(n => !n.subAgent || n.handed);
   if (rest.length === 0) queues.delete(sessionId);
   else queues.set(sessionId, rest);
+  savePendingQueues(queues);
   return reports;
 }
 
@@ -166,6 +228,7 @@ export function takeWorkerReports(sessionId: string): PendingNotification[] {
  */
 export function markSurfacedViaNudge(sessionId: string): PendingNotification[] {
   if (!sessionId) return [];
+  const queues = live();
   const q = queues.get(sessionId);
   if (!q || q.length === 0) return [];
   const now = Date.now();
@@ -175,10 +238,14 @@ export function markSurfacedViaNudge(sessionId: string): PendingNotification[] {
     if (n.surfacedViaNudge) continue;
     // Sub-agent completions are internal orchestration — never announce them
     // to the user via a nudge; they surface to the agent on the next drain.
-    if (n.subAgent) continue;
+    // A command a restart cut off did not finish: the nudge's "that just
+    // finished" would be false for it.
+    // One a running turn has been handed is being dealt with by that turn.
+    if (n.subAgent || n.cutOff || n.handed) continue;
     n.surfacedViaNudge = true;
     newly.push(n);
   }
+  if (newly.length > 0) savePendingQueues(queues);
   return newly;
 }
 
@@ -231,10 +298,13 @@ const SUMMARY_PREVIEW_CHARS = 180;
 export function formatNotificationsForSystemPrompt(notifications: PendingNotification[]): string {
   if (notifications.length === 0) return "";
   const reworks = notifications.filter(n => n.verification);
-  const finished = notifications.filter(n => !n.verification);
-  const reworkBlock = reworks.length ? formatVerificationRework(reworks) : "";
-  if (finished.length === 0) return reworkBlock;
-  return formatFinishedOps(finished) + (reworkBlock ? `\n\n${reworkBlock}` : "");
+  const cutOff = notifications.filter(n => n.cutOff);
+  const finished = notifications.filter(n => !n.verification && !n.cutOff);
+  return [
+    finished.length ? formatFinishedOps(finished) : "",
+    reworks.length ? formatVerificationRework(reworks) : "",
+    cutOff.length ? harnessNotice("BACKGROUND COMMANDS CUT OFF BY A RESTART", formatCutOffCommands(cutOff)) : "",
+  ].filter(Boolean).join("\n\n");
 }
 
 /** The harness re-checked the agent's last deliverable against its sources.
@@ -355,6 +425,7 @@ function formatFinishedOps(notifications: PendingNotification[]): string {
 
 function prune(): void {
   const now = Date.now();
+  const queues = live();
   for (const [sid, q] of queues) {
     const fresh = q.filter(n => now - n.completedAt < TTL_MS);
     if (fresh.length === 0) queues.delete(sid);

@@ -35,6 +35,7 @@ import {
   tailLines,
 } from "./process-session.js";
 import { forgetKeptProcess, listKeptProcesses } from "./kept-processes.js";
+import { pastSessionNote, pastSessionStatus } from "./process-past.js";
 import { sleep } from "../util/time.js";
 import { resolveSecretEnv, secretEnvOf, type ResolvedSecretEnv, type SecretEnv } from "./shell-secret-env.js";
 
@@ -142,13 +143,15 @@ export const processStatusTool: ToolDefinition = {
   async execute(args): Promise<ToolResult> {
     const sessionId = String(args.session_id || "").trim();
     if (!sessionId) return err("process_status: session_id is required");
-    const session = SESSIONS.get(sessionId);
-    if (!session) {
-      return err(`process_status: no such session "${sessionId}". Sessions are evicted ~5 minutes after exit.`);
-    }
-
     const requested = typeof args.lines === "number" ? args.lines : 80;
     const lines = Math.max(1, Math.min(500, Math.floor(requested)));
+    const session = SESSIONS.get(sessionId);
+    // One memory no longer holds: it ended more than five minutes ago, or the
+    // app stopped while it ran. The ledger says which, with its last output.
+    if (!session) {
+      return pastSessionStatus(sessionId, lines)
+        ?? err(`process_status: there is no record of a session "${sessionId}". process_list shows the sessions there are.`);
+    }
     const stdoutTail = tailLines(session.stdout, lines);
     const stderrTail = tailLines(session.stderr, lines);
     const isRunning = session.exitedAt === null;
@@ -192,7 +195,10 @@ export const processKillTool: ToolDefinition = {
     const sessionId = String(args.session_id || "").trim();
     if (!sessionId) return err("process_kill: session_id is required");
     const session = SESSIONS.get(sessionId);
-    if (!session) return err(`process_kill: no such session "${sessionId}"`);
+    if (!session) {
+      const past = pastSessionNote(sessionId);
+      return past ? ok(`Session ${sessionId} is not running, so there is nothing to kill. ${past}`) : err(`process_kill: no such session "${sessionId}"`);
+    }
     if (session.exitedAt !== null) {
       if (session.keptAs) forgetKeptProcess(session.keptAs);
       return ok(`Session ${sessionId} already exited (code=${session.exitCode}).${session.keptAs ? " It is no longer kept: it will not start with Local Agent X again." : ""}`);
@@ -259,7 +265,12 @@ export const processRestartTool: ToolDefinition = {
     // Replace a tracked session: inherit its command/cwd/env, kill it, wait.
     const oldSessionId = typeof args.session_id === "string" ? args.session_id.trim() : "";
     const old = oldSessionId ? SESSIONS.get(oldSessionId) : undefined;
-    if (oldSessionId && !old) return err(`process_restart: no such session "${oldSessionId}"`);
+    if (oldSessionId && !old) {
+      const past = pastSessionNote(oldSessionId);
+      return err(past
+        ? `process_restart: session "${oldSessionId}" is not running. ${past} Nothing was stopped or started: start it with process_start.`
+        : `process_restart: no such session "${oldSessionId}"`);
+    }
     const keepKey = old?.keptAs;
     // Only an unchanged respawn reuses the session's secret_env: the user okayed
     // that program with those secrets, so a new command, cwd or env names it again.

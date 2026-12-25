@@ -19,6 +19,7 @@ import type { Session } from "../types.js";
 import { isSeededHistoryRow } from "../canonical-loop/public/message-ids.js";
 import { createLogger } from "../logger.js";
 import { harnessRowKind, isHarnessRow } from "../harness-rows.js";
+import { settleWhenSaved, type PendingNotification } from "../ops/pending-notifications.js";
 
 const logger = createLogger("server.voice-turn-guard");
 
@@ -182,6 +183,9 @@ export async function commitVoiceTurn(input: {
   replyText: string;
   memoryManager: Pick<MemoryManager, "persistTurn">;
   saveSession: (session: Session) => unknown;
+  /** The background results `rows` records (completion-carry.ts): they leave
+   *  their queue once the thread holding the record is saved. */
+  recorded?: readonly PendingNotification[];
 }): Promise<boolean> {
   const { session, sessionId } = input;
   if (!isCurrentTurnWriter(sessionId, input.turnSignal)) {
@@ -203,6 +207,6 @@ export async function commitVoiceTurn(input: {
       logger.warn(`[voice] persistTurn failed (proceeding): ${(e as Error).message}`);
     }
   }
-  void input.saveSession(session);
+  settleWhenSaved(sessionId, input.recorded, input.saveSession(session));
   return true;
 }

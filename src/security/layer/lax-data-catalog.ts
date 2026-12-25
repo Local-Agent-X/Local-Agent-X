@@ -142,6 +142,12 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // Every command in it runs again at each launch, with no one asked
   // (tools/kept-process-boot.ts); only the owner keeps a program running.
   ...at("blocked", "holds the programs the app starts again every time it starts", "kept-processes.json"),
+  // What chats are told the app itself recorded: the results waiting for a
+  // chat's next turn (ops/pending-notification-store.ts) and the background
+  // commands it ran and how each ended (tools/process-ledger.ts). A write to
+  // either would reach a chat's prompt as the app's own word.
+  ...at("blocked", "holds the results of background work that a chat has not been told yet, which it reads as the app's own record", "pending-notifications.json"),
+  ...at("blocked", "records the background commands the agent ran and how each ended, which chats are told as the app's own record", "process-sessions.json"),
   // The repository the sync heartbeat pushes memory and chats to over git,
   // a channel the egress gate never sees.
   ...at("blocked", "decides where sync sends your memory and chats", "sync-config.json"),

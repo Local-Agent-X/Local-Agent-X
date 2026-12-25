@@ -36,6 +36,7 @@ import { JOB_TRIGGER_TICK_MS, triggerPass } from "../../agents/job-triggers.js";
 import { registerMachineFacts } from "./machine-facts-job.js";
 import { registerOpRetention } from "./op-retention-job.js";
 import { relaunchKeptProcesses } from "../../tools/kept-process-boot.js";
+import { reportCutOffCommands } from "../../tools/cut-off-commands.js";
 
 const logger = createLogger("server.background-jobs");
 
@@ -419,6 +420,9 @@ export function startBackgroundJobs(deps: {
   // Programs the owner asked to keep running (process_start keep_running)
   // come back with the app. Never throws; one that fails is logged.
   void relaunchKeptProcesses();
+  // The background commands the last run was cut off from: the chats that
+  // started them hear on their next turn. Never throws.
+  reportCutOffCommands();
 
   // Foreground-idle gate shared by every LLM-heavy background job. See
   // isForegroundBusy() for why these must not contend with a live turn.

@@ -12,20 +12,22 @@
  *  - Nothing is removed by the lock's path alone. A release removes its own
  *    token, a reclaimer the tokens it judged, and the folder goes by rmdir,
  *    which refuses one that holds anybody else's.
+ *  - A holder known to be running is never overtaken, however long it takes. Age
+ *    decides only about an owner nobody can judge.
  */
 import {
   existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, utimesSync, writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { currentProcessIncarnation, lockOwnersGone, processAlive } from "./process-incarnation.js";
+import { currentProcessIncarnation, lockOwnersGone, processAlive, processIncarnationMatches } from "./process-incarnation.js";
 
-/** Past this a lock whose owner cannot be read, or whose pid may have been
- *  reused, is looked at more closely; before it, only a pid that is gone counts. */
+/** Past this a lock's owner is looked at more closely (its start time read, a
+ *  process spawn on Windows); before it, only a pid that is gone counts. */
 const STALE_MS = 2_000;
-/** A lock older than this is abandoned whatever its owner looks like: it guards
- *  one small synchronous change, so no live holder keeps it a minute, and a pid
- *  the system reused for another program must not hold it forever. */
+/** Past this a lock is abandoned when its owner cannot be judged: a record that
+ *  will not open, a pid without a start time to tell it from a later process that
+ *  reused it, a start time that cannot be read. */
 const ABANDONED_MS = 60_000;
 /** An empty folder holds no claim: it is a release whose rmdir failed. The grace
  *  leaves a release under way time to finish. */
@@ -36,6 +38,10 @@ const RETRY_MS = 10;
 const WAIT_RETRY_MAX_MS = 60;
 /** How often a waiter looks at whether the holder is gone; the first look is at once. */
 const JUDGE_EVERY_MS = 100;
+/** How often one lock's leftover staging folders are looked for: it lists the parent folder. */
+const SWEEP_EVERY_MS = 60_000;
+/** How soon a release Windows kept refusing is tried again. */
+const UNRELEASED_RETRY_MS = 1_000;
 
 /** What Windows answers for a moment while a scanner or indexer has a folder
  *  open, or while a folder of that name is still being deleted. */
@@ -45,6 +51,10 @@ const LOCK_HELD_CODES = new Set(["EEXIST", "ENOTEMPTY", ...TRANSIENT_CODES]);
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
 /** The locks this call stack already holds: taking one again runs under it. */
 const held = new Set<string>();
+/** Tokens this process is done with but could not delete, and the lock each is in.
+ *  They name a live process, so nobody else may take those locks over. */
+const unreleased = new Map<string, string>();
+const sweptAt = new Map<string, number>();
 
 export type FolderLockPoint = "before_publish" | "after_acquire" | "after_reclaim_observe";
 let lockHook: ((point: FolderLockPoint, lock: string) => void) | null = null;
@@ -66,6 +76,10 @@ export function acquireFolderLock(lock: string, waitMs: number): (() => void) | 
   let judgeAt = 0;
   try {
     for (let tries = 0; !claim.publish(); tries++) {
+      if (tries === 0) {
+        finishReleases(lock);
+        sweepStaging(lock, claim.token);
+      }
       if (Date.now() >= judgeAt) {
         if (reclaimDeadLock(lock)) continue;
         judgeAt = Date.now() + JUDGE_EVERY_MS;
@@ -108,6 +122,11 @@ class StagedClaim {
       this.made = false;
       return true;
     } catch (error) {
+      if (errorCode(error) === "ENOENT" && this.staged && !existsSync(this.path)) {
+        // Swept as abandoned: build it again. A missing parent folder throws there.
+        this.made = this.staged = false;
+        return false;
+      }
       if (!existsSync(this.lock) && !LOCK_HELD_CODES.has(errorCode(error))) throw error;
       return false;
     }
@@ -137,10 +156,40 @@ class StagedClaim {
 }
 
 function releaseOwned(lock: string, token: string): void {
-  retryRemoval(() => {
-    rmSync(join(lock, token), { force: true });
-    rmdirSync(lock);
-  }, (error) => isTransient(error) || (errorCode(error) === "ENOTEMPTY" && !heldByAnother(lock, token)));
+  if (retryRemoval(() => removeClaim(lock, token), (error) => releaseMayPass(error, lock, token))) return;
+  unreleased.set(token, lock);
+  retryReleasesLater();
+}
+
+function removeClaim(lock: string, token: string): void {
+  rmSync(join(lock, token), { force: true });
+  rmdirSync(lock);
+}
+
+function releaseMayPass(error: unknown, lock: string, token: string): boolean {
+  return isTransient(error) || (errorCode(error) === "ENOTEMPTY" && !heldByAnother(lock, token));
+}
+
+/** Try once more to delete what earlier releases left, in `only` or anywhere. */
+function finishReleases(only?: string): void {
+  for (const [token, lock] of unreleased) {
+    if (only !== undefined && lock !== only) continue;
+    try { removeClaim(lock, token); } catch (error) {
+      if (releaseMayPass(error, lock, token)) continue;
+    }
+    unreleased.delete(token);
+  }
+}
+
+let releaseTimer: NodeJS.Timeout | null = null;
+function retryReleasesLater(): void {
+  if (releaseTimer) return;
+  releaseTimer = setTimeout(() => {
+    releaseTimer = null;
+    finishReleases();
+    if (unreleased.size > 0) retryReleasesLater();
+  }, UNRELEASED_RETRY_MS);
+  releaseTimer.unref();
 }
 
 /** Whether the folder holds a claim that is not `token`. Windows can list a
@@ -177,18 +226,65 @@ function reclaimDeadLock(lock: string): boolean {
 
 function isAbandoned(lock: string, names: readonly string[], age: number): boolean {
   if (names.length === 0) return age > EMPTY_GRACE_MS;
-  if (age > ABANDONED_MS) return true;
   // A fresh lock is a writer at work, unless every owner it names is gone.
   if (age <= STALE_MS) return lockOwnersGone(lock, names);
-  return !names.some((name) => ownerAlive(join(lock, name)));
+  const owners = names.map((name) => ownerState(join(lock, name)));
+  if (owners.includes("alive")) return false;
+  return age > ABANDONED_MS || !owners.includes("unknown");
 }
 
-function ownerAlive(tokenPath: string): boolean {
-  try {
-    const owner = JSON.parse(readFileSync(tokenPath, "utf-8")) as { pid?: unknown; incarnation?: unknown };
-    const incarnation = typeof owner.incarnation === "string" ? owner.incarnation : undefined;
-    return typeof owner.pid === "number" && processAlive(owner.pid, incarnation);
-  } catch { return false; /* a malformed owner past STALE_MS is reclaimable */ }
+/** Whether the owner a token names still runs: "alive" and "gone" are known,
+ *  "unknown" is not dead, and only age settles it. */
+function ownerState(tokenPath: string): "alive" | "gone" | "unknown" {
+  let text: string;
+  try { text = readFileSync(tokenPath, "utf-8"); } catch { return "unknown"; }
+  let owner: { pid?: unknown; incarnation?: unknown } | null;
+  // A lock appears with its record complete, so a malformed one is nobody's.
+  try { owner = JSON.parse(text) as typeof owner; } catch { return "gone"; }
+  if (typeof owner?.pid !== "number") return "gone";
+  if (typeof owner.incarnation !== "string") return processAlive(owner.pid) ? "unknown" : "gone";
+  const same = processIncarnationMatches(owner.pid, owner.incarnation);
+  if (same === null) return "unknown";
+  return same ? "alive" : "gone";
+}
+
+const STAGED_SUFFIX = /^\.[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(\.swept)?$/;
+
+/** Remove the staging folders of waiters that were killed. Only a caller that had
+ *  to wait looks, and once a minute per lock. */
+function sweepStaging(lock: string, ownToken: string): void {
+  const now = Date.now();
+  if (now - (sweptAt.get(lock) ?? 0) < SWEEP_EVERY_MS) return;
+  if (sweptAt.size >= 1_000) sweptAt.clear();
+  sweptAt.set(lock, now);
+  const parent = dirname(lock);
+  const prefix = basename(lock);
+  let names: string[];
+  try { names = readdirSync(parent); } catch { return; }
+  for (const name of names) {
+    const suffix = name.startsWith(prefix) ? name.slice(prefix.length) : "";
+    if (!STAGED_SUFFIX.test(suffix) || suffix === `.${ownToken}`) continue;
+    const path = join(parent, name);
+    try {
+      if (!stagingIsLeftover(path, now)) continue;
+      // Moved aside whole first: were its owner running after all, deleting the
+      // token in place could let it publish a lock with no token in it.
+      const aside = suffix.endsWith(".swept") ? path : `${path}.swept`;
+      if (aside !== path) renameSync(path, aside);
+      rmSync(aside, { recursive: true, force: true });
+    } catch { /* published, swept by another, or refused for now */ }
+  }
+}
+
+function stagingIsLeftover(path: string, now: number): boolean {
+  const stat = lstatSync(path);
+  if (!stat.isDirectory()) return false;
+  if (path.endsWith(".swept")) return true;
+  const tokens = readdirSync(path);
+  // Most are live waiters, and a waiter keeps its folder's time fresh: a start
+  // time is read only for one that stopped doing so.
+  if (now - stat.mtimeMs <= ABANDONED_MS) return lockOwnersGone(path, tokens);
+  return !tokens.some((token) => ownerState(join(path, token)) === "alive");
 }
 
 function errorCode(error: unknown): string {
@@ -199,10 +295,12 @@ function isTransient(error: unknown): boolean {
   return TRANSIENT_CODES.has(errorCode(error));
 }
 
-function retryRemoval(remove: () => void, mayPass: (error: unknown) => boolean): void {
+/** False when the removal was still refused after every retry. */
+function retryRemoval(remove: () => void, mayPass: (error: unknown) => boolean): boolean {
   for (let attempt = 0; ; attempt++) {
-    try { remove(); return; } catch (error) {
-      if (attempt >= REMOVAL_RETRIES || !mayPass(error)) return;
+    try { remove(); return true; } catch (error) {
+      if (!mayPass(error)) return true;
+      if (attempt >= REMOVAL_RETRIES) return false;
       pause(RETRY_MS);
     }
   }

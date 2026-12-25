@@ -62,6 +62,11 @@ describe("processAlive", () => {
     expect(processAlive(process.pid, `${process.pid}:an-earlier-start`)).toBe(false);
   });
 
+  it("is true for a running process that could not read its own start time when it recorded itself", () => {
+    expect(processAlive(process.ppid, `${process.ppid}:fallback-1766600000000`)).toBe(true);
+    expect(processAlive(NO_SUCH_PID, `${NO_SUCH_PID}:fallback-1766600000000`)).toBe(false);
+  });
+
   it("judges a record without an incarnation by its pid", () => {
     expect(processAlive(process.pid)).toBe(true);
   });

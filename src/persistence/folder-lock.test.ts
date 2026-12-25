@@ -8,12 +8,12 @@ import { join } from "node:path";
 // Refusals and swaps a test plants under the lock: `refuse` throws in place of a
 // call, `afterLook` runs once, after a reclaimer's first look at the lock.
 const planted = vi.hoisted(() => ({
-  refuse: null as ((op: "rm" | "rmdir" | "rename" | "write", path: string) => string | null) | null,
+  refuse: null as ((op: "rm" | "rmdir" | "rename" | "write" | "read", path: string) => string | null) | null,
   afterLook: null as (() => void) | null,
 }));
 vi.mock("node:fs", async (importActual) => {
   const actual = await importActual<typeof import("node:fs")>();
-  const refuse = (op: "rm" | "rmdir" | "rename" | "write", path: string): void => {
+  const refuse = (op: "rm" | "rmdir" | "rename" | "write" | "read", path: string): void => {
     const code = planted.refuse?.(op, path);
     if (code) throw Object.assign(new Error(`${code}: refused ${op} ${path}`), { code });
   };
@@ -29,14 +29,18 @@ vi.mock("node:fs", async (importActual) => {
     rmdirSync: ((path: string) => { refuse("rmdir", path); actual.rmdirSync(path); }) as typeof actual.rmdirSync,
     renameSync: ((from: string, to: string) => { refuse("rename", to); actual.renameSync(from, to); }) as typeof actual.renameSync,
     writeFileSync: ((path: string, data: string, options?: object) => { refuse("write", path); actual.writeFileSync(path, data, options); }) as typeof actual.writeFileSync,
+    readFileSync: ((path: string, options?: BufferEncoding) => { refuse("read", String(path)); return actual.readFileSync(path, options); }) as typeof actual.readFileSync,
     lstatSync: ((path: string) => looked(actual.lstatSync(path))) as unknown as typeof actual.lstatSync,
     readdirSync: ((path: string) => looked(actual.readdirSync(path))) as unknown as typeof actual.readdirSync,
   };
 });
 
 const { _setFolderLockHookForTests, acquireFolderLock } = await import("./folder-lock.js");
+const { currentProcessIncarnation } = await import("./process-incarnation.js");
 
+/** A pid that runs, with nothing to tell it from a later process that reused it. */
 const LIVE = JSON.stringify({ pid: process.pid });
+const verified = (): string => JSON.stringify({ pid: process.pid, incarnation: currentProcessIncarnation() });
 const DEAD = JSON.stringify({ pid: 99_999_999 });
 let root: string;
 let lock: string;
@@ -93,6 +97,29 @@ describe("folder lock release", () => {
   });
 });
 
+describe("a release Windows keeps refusing", () => {
+  const refuseReleases = (): void => { planted.refuse = (op, target) => (op === "rm" && target.startsWith(join(lock, "/")) ? "EBUSY" : null); };
+
+  it("is finished by this process's next take, though the token names a live process", () => {
+    refuseReleases();
+    acquireFolderLock(lock, 0)!();
+    expect(readdirSync(lock)).toHaveLength(1);
+    planted.refuse = null;
+    const release = acquireFolderLock(lock, 1_000);
+    expect(release).not.toBeNull();
+    release!();
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  it("is finished in the background when nothing here takes the lock again", async () => {
+    refuseReleases();
+    acquireFolderLock(lock, 0)!();
+    expect(existsSync(lock)).toBe(true);
+    planted.refuse = null;
+    await vi.waitFor(() => expect(existsSync(lock)).toBe(false), { timeout: 5_000 });
+  });
+});
+
 describe("folder lock acquire", () => {
   it("an inner take runs under the outer one, and only the outer release frees it", () => {
     const outer = acquireFolderLock(lock, 0)!;
@@ -131,7 +158,41 @@ describe("folder lock reclaim", () => {
     expect(existsSync(lock)).toBe(false);
   });
 
-  it("abandons a lock over a minute old even when its pid looks alive, and not a younger one", () => {
+  it("never overtakes a holder known to be running, however old its lock is", () => {
+    plant("holder", verified(), 24 * 60 * 60_000);
+    expect(acquireFolderLock(lock, 0)).toBeNull();
+    expect(readdirSync(lock)).toEqual(["holder"]);
+  });
+
+  it("takes an old lock at once when its pid now belongs to another process", () => {
+    plant("holder", JSON.stringify({ pid: process.pid, incarnation: `${process.pid}:an-earlier-start` }), 3_000);
+    acquireFolderLock(lock, 0)!();
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  // The parent is another running process, so its record is judged from outside.
+  it.each([
+    ["the owner could not read its own start time", () => JSON.stringify({ pid: process.ppid, incarnation: `${process.ppid}:fallback-1766600000000` }), false],
+    ["the owner's record will not open", verified, true],
+  ])("when %s, unknown is not dead: held for a minute, then abandoned", (_label, owner, refuseRead) => {
+    plant("holder", owner(), 30_000);
+    if (refuseRead) planted.refuse = (op, target) => (op === "read" && target.endsWith("holder") ? "EBUSY" : null);
+    expect(acquireFolderLock(lock, 0)).toBeNull();
+    expect(readdirSync(lock)).toEqual(["holder"]);
+    age(61_000);
+    acquireFolderLock(lock, 0)!();
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("takes a lock whose record is malformed after two seconds, not before", () => {
+    plant("holder", "{");
+    expect(acquireFolderLock(lock, 0)).toBeNull();
+    age(3_000);
+    acquireFolderLock(lock, 0)!();
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("abandons a lock over a minute old when only a pid says its owner runs, and not a younger one", () => {
     plant("holder", LIVE, 30_000);
     expect(acquireFolderLock(lock, 0)).toBeNull();
     expect(readdirSync(lock)).toEqual(["holder"]);
@@ -171,5 +232,63 @@ describe("folder lock reclaim", () => {
     expect(acquireFolderLock(lock, 0)).toBeNull();
     expect(readdirSync(elsewhere)).toEqual(["keep.txt"]);
     expect(existsSync(lock)).toBe(true);
+  });
+});
+
+describe("staging folders left by killed waiters", () => {
+  const uuid = (digit: string): string => [8, 4, 4, 4, 12].map((length) => digit.repeat(length)).join("-");
+  const stage = (digit: string, owner: string | null, ageMs = 0): string => {
+    const name = `record.lock.${uuid(digit)}`;
+    mkdirSync(join(root, name));
+    if (owner !== null) writeFileSync(join(root, name, uuid(digit)), owner);
+    const at = new Date(Date.now() - ageMs);
+    utimesSync(join(root, name), at, at);
+    return name;
+  };
+  /** A take that has to wait: the lock is held by this running process. */
+  const contend = (): void => {
+    plant("holder", verified());
+    expect(acquireFolderLock(lock, 0)).toBeNull();
+    rmSync(lock, { recursive: true });
+  };
+
+  it("are removed by the next caller that has to wait; a running waiter's never is", () => {
+    stage("1", DEAD);
+    stage("2", LIVE, 120_000);
+    stage("3", null, 120_000);
+    const kept = [stage("4", verified(), 120_000), stage("5", LIVE), stage("6", null)];
+    contend();
+    expect(readdirSync(root).sort()).toEqual(kept);
+  });
+
+  it("are not looked for by a take that did not have to wait", () => {
+    const left = stage("1", DEAD);
+    acquireFolderLock(lock, 0)!();
+    expect(readdirSync(root)).toEqual([left]);
+  });
+
+  it("are not links, nor anything else that shares the lock's name", () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), "folder-lock-elsewhere-"));
+    try {
+      writeFileSync(join(elsewhere, "keep"), DEAD);
+      symlinkSync(elsewhere, join(root, `record.lock.${uuid("1")}`), "junction");
+      mkdirSync(join(root, "record.lock.notes"));
+      contend();
+      expect(readdirSync(root).sort()).toEqual([`record.lock.${uuid("1")}`, "record.lock.notes"]);
+      expect(readdirSync(elsewhere)).toEqual(["keep"]);
+    } finally { rmSync(elsewhere, { recursive: true, force: true }); }
+  });
+
+  it("a waiter whose own folder was swept builds it again", () => {
+    let swept = false;
+    _setFolderLockHookForTests((point) => {
+      if (point !== "before_publish" || swept) return;
+      swept = true;
+      rmSync(join(root, readdirSync(root)[0]), { recursive: true });
+    });
+    const release = acquireFolderLock(lock, 1_000)!;
+    expect(readdirSync(lock)).toHaveLength(1);
+    release();
+    expect(readdirSync(root)).toEqual([]);
   });
 });

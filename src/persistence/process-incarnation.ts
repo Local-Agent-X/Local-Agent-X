@@ -43,8 +43,12 @@ function readSelfStartInBackground(): void {
 }
 readSelfStartInBackground();
 
+const FALLBACK_START = "fallback-";
+
+/** This process's start by its own clock, for when the OS's record of it could
+ *  not be read. Another process can never match it against that record. */
 function fallbackSelfStart(): string {
-  return `fallback-${Math.round(Date.now() - process.uptime() * 1000)}`;
+  return `${FALLBACK_START}${Math.round(Date.now() - process.uptime() * 1000)}`;
 }
 
 function processStart(pid: number): string | null {
@@ -61,12 +65,15 @@ export function currentProcessIncarnation(): string {
  * Whether the process at `pid` is the one `incarnation` names: true when its
  * start time matches, false when the pid is gone or now belongs to a later
  * process (Windows reuses pids quickly), null when its start time can't be
- * read. A caller that must never let two runs act at once treats null as
+ * read, or when the process could not read its own as it recorded itself (its
+ * incarnation then holds its own clock's start, which the OS's never equals).
+ * A caller that must never let two runs act at once treats null as
  * alive; a caller cleaning up after the dead may treat it as gone.
  */
 export function processIncarnationMatches(pid: number, incarnation: string): boolean | null {
   try { process.kill(pid, 0); }
   catch (e) { if ((e as NodeJS.ErrnoException).code === "ESRCH") return false; }
+  if (pid !== process.pid && incarnation.startsWith(`${pid}:${FALLBACK_START}`)) return null;
   const started = processStart(pid);
   if (started === null) return null;
   return incarnation === `${pid}:${started}`;

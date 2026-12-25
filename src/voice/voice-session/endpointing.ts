@@ -36,6 +36,47 @@ const CONTINUATION_TAIL = new Set([
   "um", "uh", "er", "uhm", "like",
 ]);
 
+/**
+ * The wait between VAD speech-end and the commit. It ends when `ms` of audio has been
+ * heard since, or `ms` of clock time has passed, whichever is first. Live, the two are
+ * the same moment, and the clock covers a mic that stops sending. When audio arrives in
+ * a burst (what was said while the models loaded), only the audio says how long the
+ * user paused: by the clock the whole burst is one instant and every sentence in it,
+ * with the quiet between, would run into one utterance.
+ */
+export function createEndpointHold(commit: () => void) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let msLeft = 0;
+
+  /** True when a commit was waiting (and now is not). */
+  function cancel(): boolean {
+    if (!timer) return false;
+    clearTimeout(timer);
+    timer = null;
+    return true;
+  }
+  function finish(): void {
+    cancel();
+    commit();
+  }
+
+  return {
+    cancel,
+    arm(ms: number): void {
+      cancel();
+      if (ms <= 0) { commit(); return; }
+      msLeft = ms;
+      timer = setTimeout(finish, ms);
+    },
+    /** 16 kHz mic samples went by. */
+    heard(samples: number): void {
+      if (!timer) return;
+      msLeft -= samples / 16;
+      if (msLeft <= 0) finish();
+    },
+  };
+}
+
 export function classifyEndpointPartial(partial: string): EndpointVerdict {
   const text = (partial || "").trim();
   if (!text) return "neutral";

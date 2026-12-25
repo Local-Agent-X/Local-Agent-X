@@ -15,13 +15,14 @@ import type { StreamingVAD } from "../vad-stream.js";
 import type { WhisperTranscriber } from "../whisper-stream.js";
 import { sttVocabularyFor } from "../stt-vocabulary.js";
 import { createGpuSession } from "../gpu-session.js";
+import { createMicBacklog, EARLY_MIC_SECONDS } from "../mic-backlog.js";
 import { createRealtimeSessionFromEnv, realtimeReadiness } from "../realtime/index.js";
 import type { Tier4StreamingTTS } from "../tier4/types.js";
 
 import { resolveVoiceSettings } from "./settings.js";
 import { speakableVoice, withAgentVoice } from "./agent-voice.js";
 import { createAudioBuffers } from "./audio-buffers.js";
-import { classifyEndpointPartial, ENDPOINT_HOLD_MS } from "./endpointing.js";
+import { classifyEndpointPartial, createEndpointHold, ENDPOINT_HOLD_MS } from "./endpointing.js";
 import { createBargeInConfirm, createNearFieldGate } from "./near-field-gate.js";
 import { initializeVoiceStack } from "./model-init.js";
 import { createVoiceTurnMachine } from "./turn-runner.js";
@@ -75,15 +76,24 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
     let stackReady = false;
     let closed = false;
     let ttsSampleRate = 22050;
-    const pendingFrames: Int16Array[] = [];
+    // What the user says while the models load, heard at ready.
+    const micBacklog = createMicBacklog({ newestSeconds: EARLY_MIC_SECONDS });
 
     const buffers = createAudioBuffers();
 
     // Smart-endpointing state: the deferred utterance commit (armed on VAD
     // speech-end, cancelled if speech resumes) and the newest streaming
     // partial, which picks the hold length. See endpointing.ts.
-    let pendingCommit: ReturnType<typeof setTimeout> | null = null;
+    const endpointHold = createEndpointHold(commitUtterance);
     let lastPartial = "";
+
+    // Transcripts reach the turn machine in the order they were said, though a cloud
+    // engine may answer the second first.
+    let lastDelivery: Promise<void> = Promise.resolve();
+    let undelivered = 0;
+    // The utterance being buffered began before the one ahead of it was delivered, so
+    // no reply existed for its barge-in to cut off (see deliverTranscript).
+    let beganBeforeDelivery = false;
 
     // Near-field (proximity) gate — rejects background talkers VAD can't tell
     // from the user (see near-field-gate.ts). Barge-in is DEFERRED until this
@@ -200,13 +210,29 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
         tts: result.ttsRuntime,
         stt: result.sttRuntime,
       });
-      logger.info(`[voice-session] ${ctx.sessionId}: ready — draining ${pendingFrames.length} pending frames`);
-      while (pendingFrames.length > 0 && !closed && stt) {
-        const f = pendingFrames.shift()!;
-        stt.feedAudio(f);
-        vad?.feedAudio(f);
-      }
+      const early = micBacklog.take();
+      logger.info(`[voice-session] ${ctx.sessionId}: ready — hearing ${early.length} frames said while loading`);
+      for (const f of early) hear(f);
     })();
+
+    /** One mic frame, live or held while the models loaded. */
+    function hear(frame: Int16Array): void {
+      // No engines: the browser transcribes, so the audio is not ours to hear.
+      if (closed || (!stt && !vad)) return;
+      stt?.feedAudio(frame);
+      vad?.feedAudio(frame);
+      if (buffers.isBuffering) {
+        buffers.append(frame);
+        // Deferred barge-in: only once enough NEAR-FIELD-loud audio has
+        // accumulated do we treat this as the user cutting in and interrupt
+        // the reply. A far-field talker never reaches the threshold, so the
+        // reply plays on and their utterance is dropped at commit.
+        if (bargeIn.frame(frame)) machine.interrupt();
+      } else {
+        buffers.pushPreroll(frame);
+      }
+      endpointHold.heard(frame.length);
+    }
 
     function handleSpeechStart(): void {
       if (closed) return;
@@ -216,11 +242,7 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
       // buffered audio) and the client still believes speech is live, so no
       // duplicate vad_speech_start either. No turn started (commit deferred),
       // so there is nothing to barge into.
-      if (pendingCommit) {
-        clearTimeout(pendingCommit);
-        pendingCommit = null;
-        return;
-      }
+      if (endpointHold.cancel()) return;
       // Barge-in is DEFERRED to near-field confirmation (in onMicFrame): a
       // room-away talker fires VAD too, and interrupting the reply here would
       // let background cut it off. We still open the utterance + live-partial
@@ -228,6 +250,7 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
       // audio proves it's the person at the mic. (interrupt is a no-op when
       // idle, so deferring costs nothing there.)
       ctx.sendEvent({ type: "vad_speech_start" });
+      beganBeforeDelivery = undelivered > 0;
       lastPartial = "";
       bargeIn.reset();
       buffers.begin();
@@ -242,16 +265,8 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
       // and the utterance continues unbroken.
       const verdict = classifyEndpointPartial(lastPartial);
       const holdMs = ENDPOINT_HOLD_MS[verdict];
-      if (pendingCommit) clearTimeout(pendingCommit);
-      if (holdMs <= 0) {
-        commitUtterance();
-        return;
-      }
-      logger.debug(`[voice-session] ${ctx.sessionId}: endpoint hold ${holdMs}ms (${verdict})`);
-      pendingCommit = setTimeout(() => {
-        pendingCommit = null;
-        commitUtterance();
-      }, holdMs);
+      if (holdMs > 0) logger.debug(`[voice-session] ${ctx.sessionId}: endpoint hold ${holdMs}ms (${verdict})`);
+      endpointHold.arm(holdMs);
     }
 
     function commitUtterance(): void {
@@ -277,8 +292,21 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
       if (!whisper) return;
 
       ctx.sendEvent({ type: "whisper_transcribing" });
+      deliverTranscript(whisper.transcribe(audio), beganBeforeDelivery);
+    }
+
+    /** Hands an utterance's transcript to the turn machine once the ones said before it
+     *  are handed over. `cutsIn`: it was said before the reply to the previous utterance
+     *  began, so it interrupts that reply now, as its barge-in would have, and the turn
+     *  carries on with both. Without that the machine ignores a final that arrives
+     *  during a turn, and of two sentences said while the models loaded the second was
+     *  lost. */
+    function deliverTranscript(transcript: Promise<string>, cutsIn: boolean): void {
       const sttStart = Date.now();
-      whisper.transcribe(audio)
+      undelivered++;
+      transcript.catch(() => { /* reported below, once the earlier ones are delivered */ });
+      lastDelivery = lastDelivery
+        .then(() => transcript)
         .then((text) => {
           if (closed) return;
           const t = text.trim();
@@ -287,35 +315,21 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
             machine.discardUtterance("empty transcript");
             return;
           }
+          if (cutsIn) machine.interrupt();
           void machine.handleFinalTranscript(t, Date.now() - sttStart);
         })
         .catch((e: Error) => {
           logger.warn(`[voice-session] ${ctx.sessionId}: whisper failed: ${e.message}`);
           if (!closed) ctx.sendEvent({ type: "whisper_error", message: e.message });
-        });
+        })
+        .finally(() => { undelivered--; });
     }
 
     return {
       onMicFrame(frame: Int16Array) {
         if (closed) return;
-        // Browser tier: server-side STT disabled, PCM frames are noise.
-        if (!stt && !vad) return;
-        if (!stackReady) {
-          if (pendingFrames.length < 17) pendingFrames.push(new Int16Array(frame));
-          return;
-        }
-        stt?.feedAudio(frame);
-        vad?.feedAudio(frame);
-        if (buffers.isBuffering) {
-          buffers.append(frame);
-          // Deferred barge-in: only once enough NEAR-FIELD-loud audio has
-          // accumulated do we treat this as the user cutting in and interrupt
-          // the reply. A far-field talker never reaches the threshold, so the
-          // reply plays on and their utterance is dropped at commit.
-          if (bargeIn.frame(frame)) machine.interrupt();
-        } else {
-          buffers.pushPreroll(frame);
-        }
+        if (stackReady) hear(frame);
+        else micBacklog.hold(frame);
       },
 
       onEndOfSpeech() {
@@ -359,14 +373,14 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
       close() {
         if (closed) return;
         closed = true;
-        if (pendingCommit) { clearTimeout(pendingCommit); pendingCommit = null; }
+        endpointHold.cancel();
         unregisterVoiceSpeaker(ctx.sessionId);
         machine.close();
         try { stt?.close(); } catch {}
         try { tts?.close(); } catch {}
         try { vad?.close(); } catch {}
         try { whisper?.close(); } catch {}
-        pendingFrames.length = 0;
+        micBacklog.take();
         buffers.clear();
       },
     };

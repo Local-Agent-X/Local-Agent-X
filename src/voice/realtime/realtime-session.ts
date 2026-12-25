@@ -14,6 +14,7 @@
 import type { VoiceSession, VoiceSessionContext } from "../audio-ws.js";
 import { createRealtimeClient, DEFAULT_MODEL, DEFAULT_VOICE, VALID_VOICES, type RealtimeClient } from "./openai-realtime-client.js";
 import { upsample16to24 } from "./resampler.js";
+import { createMicBacklog } from "../mic-backlog.js";
 
 import { createLogger } from "../../logger.js";
 const logger = createLogger("voice.realtime");
@@ -32,7 +33,9 @@ export function createRealtimeSession(opts: RealtimeSessionOptions, ctx: VoiceSe
   const voice = opts.voice && VALID_VOICES.has(opts.voice) ? opts.voice : DEFAULT_VOICE;
   let closed = false;
   let clientReady = false;
-  const pendingFrames: Int16Array[] = [];
+  // ~500 ms of the browser's 30 ms frames. It is sent to a paid API, so it stays this
+  // short rather than the EARLY_MIC_SECONDS the sessions that transcribe here keep.
+  const micBacklog = createMicBacklog({ firstFrames: 17 });
   let activeResponse = false; // model is currently generating audio
 
   logger.info(
@@ -66,11 +69,9 @@ export function createRealtimeSession(opts: RealtimeSessionOptions, ctx: VoiceSe
         ctx.sendEvent({ type: "vad_model_ready" });
         // Drain anything the browser sent before the upstream finished
         // its handshake. Frames arrive at 16kHz and need 24kHz upsample.
-        while (pendingFrames.length > 0 && !closed && client) {
-          const f = pendingFrames.shift()!;
-          client.sendAudio(upsample16to24(f));
-        }
-        logger.info(`[realtime-session] ${ctx.sessionId}: bridge ready, drained ${pendingFrames.length} pending frames`);
+        const early = micBacklog.take();
+        for (const f of early) client?.sendAudio(upsample16to24(f));
+        logger.info(`[realtime-session] ${ctx.sessionId}: bridge ready, drained ${early.length} pending frames`);
       },
       onSpeechStarted: () => {
         if (closed) return;
@@ -122,9 +123,7 @@ export function createRealtimeSession(opts: RealtimeSessionOptions, ctx: VoiceSe
     onMicFrame(frame: Int16Array) {
       if (closed) return;
       if (!clientReady) {
-        // Bound the buffer — at 30ms per frame, 17 frames is ~500ms which
-        // matches how voice-session.ts sizes its own pending queue.
-        if (pendingFrames.length < 17) pendingFrames.push(new Int16Array(frame));
+        micBacklog.hold(frame);
         return;
       }
       client?.sendAudio(upsample16to24(frame));
@@ -150,7 +149,7 @@ export function createRealtimeSession(opts: RealtimeSessionOptions, ctx: VoiceSe
       closed = true;
       try { client?.close(); } catch {}
       client = null;
-      pendingFrames.length = 0;
+      micBacklog.take();
       logger.info(`[realtime-session] ${ctx.sessionId}: closed`);
     },
   };

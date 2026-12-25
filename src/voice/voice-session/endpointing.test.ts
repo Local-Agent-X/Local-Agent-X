@@ -1,7 +1,7 @@
 // Partial-aware endpoint classification — picks how long the utterance
 // commit holds after VAD flags silence (smart endpointing).
-import { describe, expect, it } from "vitest";
-import { classifyEndpointPartial, ENDPOINT_HOLD_MS } from "./endpointing.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { classifyEndpointPartial, createEndpointHold, ENDPOINT_HOLD_MS } from "./endpointing.js";
 
 describe("classifyEndpointPartial", () => {
 	it("terminal punctuation reads as complete (commit immediately)", () => {
@@ -31,5 +31,40 @@ describe("classifyEndpointPartial", () => {
 	it("hold table: complete commits instantly, incomplete waits longest", () => {
 		expect(ENDPOINT_HOLD_MS.complete).toBe(0);
 		expect(ENDPOINT_HOLD_MS.incomplete).toBeGreaterThan(ENDPOINT_HOLD_MS.neutral);
+	});
+});
+
+describe("createEndpointHold", () => {
+	const commit = vi.fn();
+	beforeEach(() => { commit.mockClear(); vi.useFakeTimers(); });
+	afterEach(() => { vi.useRealTimers(); });
+
+	it("commits once that much audio went by, with no clock time passing", () => {
+		const hold = createEndpointHold(commit);
+		hold.arm(450);
+		hold.heard(7199);
+		expect(commit).not.toHaveBeenCalled();
+		hold.heard(1);
+		expect(commit).toHaveBeenCalledTimes(1);
+		vi.advanceTimersByTime(1000);
+		hold.heard(16000);
+		expect(commit).toHaveBeenCalledTimes(1);
+	});
+
+	it("commits by the clock when the mic stops sending", () => {
+		const hold = createEndpointHold(commit);
+		hold.arm(450);
+		vi.advanceTimersByTime(450);
+		expect(commit).toHaveBeenCalledTimes(1);
+	});
+
+	it("cancel says whether a commit was waiting, and stops it", () => {
+		const hold = createEndpointHold(commit);
+		expect(hold.cancel()).toBe(false);
+		hold.arm(450);
+		expect(hold.cancel()).toBe(true);
+		hold.heard(16000);
+		vi.advanceTimersByTime(1000);
+		expect(commit).not.toHaveBeenCalled();
 	});
 });

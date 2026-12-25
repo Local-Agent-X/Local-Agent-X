@@ -11,6 +11,7 @@
 
 import type { VoiceSession, VoiceSessionContext } from "./audio-ws.js";
 import { createGPUBridge, type GPUBridge } from "./gpu-bridge.js";
+import { createMicBacklog, EARLY_MIC_SECONDS } from "./mic-backlog.js";
 import { createVoiceTurnMachine, type TurnSpeaker } from "./voice-session/turn-runner.js";
 import { createSentenceChunker } from "./voice-session/sentence-chunker.js";
 import { registerVoiceSpeaker, unregisterVoiceSpeaker } from "./proactive-registry.js";
@@ -45,13 +46,11 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
   let cancelledThroughId = 0;
   // What the user says before the sidecar is ready. On a cold start it loads its speech
   // model for the call (~3 s), and the phone already shows "Listening": only the first 17
-  // frames were kept, so the first words of a call were lost (2026-11-16). Now up to
-  // PENDING_MAX_SAMPLES are kept, newest kept when it overflows, and fed in at ready.
-  const pendingFrames: Int16Array[] = [];
-  let pendingSamples = 0;
-  const PENDING_MAX_SAMPLES = 16000 * 15;
-  // The drained audio, for the near-field gate: the sidecar hears it after the drain, so
-  // its speech_start resets the utterance after those frames went by. The next utterance
+  // frames were kept, so the first words of a call were lost (2026-11-16). Now the newest
+  // EARLY_MIC_SECONDS are kept and fed in at ready.
+  const micBacklog = createMicBacklog({ newestSeconds: EARLY_MIC_SECONDS });
+  // The drained audio, for the near-field gate, until the sidecar has heard it all: its
+  // speech_start comes after those frames went by. An utterance that begins meanwhile
   // starts from them instead of from silence that follows them.
   let backlog: Int16Array[] | null = null;
   // The utterance began in that audio: where in it the words start is not known here.
@@ -133,6 +132,13 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
     isClosed: () => closed,
     logger,
   });
+  /** Barge-in (no-op when idle): the machine aborts the turn, cancels TTS, tells the
+   *  client to drop pending audio. Our chunk counter restarts so late audio_done
+   *  callbacks from the killed turn don't bleed into the next. */
+  function interruptReply(): void {
+    machine.interrupt();
+    pendingTtsCount = 0;
+  }
   // A line in another voice (a room agent's reply) is said in it where the sidecar can.
   registerVoiceSpeaker(ctx.sessionId, (text, opts) => machine.speakProactive(text, settings ? speakableVoice(opts?.voice, settings) : undefined));
 
@@ -143,12 +149,13 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
       ctx.sendEvent({ type: "stt_model_ready" });
       ctx.sendEvent({ type: "tts_model_ready" });
       ctx.sendEvent({ type: "vad_model_ready" });
-      logger.info(`[gpu-session] ${ctx.sessionId}: bridge ready (gpu=${gpu}). draining ${pendingFrames.length} pending frames`);
-      if (pendingFrames.length > 0) backlog = [...pendingFrames];
-      while (pendingFrames.length > 0 && !closed && bridge) {
-        bridge.feedAudio(pendingFrames.shift()!);
-      }
-      pendingSamples = 0;
+      const early = micBacklog.take();
+      logger.info(`[gpu-session] ${ctx.sessionId}: bridge ready (gpu=${gpu}). draining ${early.length} pending frames`);
+      if (early.length > 0) backlog = early;
+      early.forEach((f, i) => {
+        if (i < early.length - 1) bridge?.feedAudio(f);
+        else bridge?.feedAudio(f, () => { backlog = null; });
+      });
     },
     onSpeechStart: () => {
       inUtterance = true;
@@ -158,10 +165,7 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
       utterance.length = 0;
       utteranceSamples = 0;
       fromBacklog = backlog !== null;
-      if (backlog) {
-        for (const f of backlog) { utterance.push(f); utteranceSamples += f.length; }
-        backlog = null;
-      }
+      for (const f of backlog ?? []) { utterance.push(f); utteranceSamples += f.length; }
     },
     onSpeechEnd: () => { inUtterance = false; ctx.sendEvent({ type: "vad_speech_end" }); },
     onPartial: (text) => { if (inUtterance) ctx.sendEvent({ type: "partial", text }); },
@@ -173,7 +177,6 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
         utterance.length = 0;
         utteranceSamples = 0;
         const nf = nearField.accept(fromBacklog ? trimQuietEdges(pcm) : pcm);
-        fromBacklog = false;
         logger.info(`[gpu-session] ${ctx.sessionId}: utterance loudness=${nf.loudness.toFixed(4)} floor=${nf.floor.toFixed(4)} ${nf.pass ? "kept" : "dropped"}`);
         if (!nf.pass) {
           logger.info(`[gpu-session] ${ctx.sessionId}: dropped far-field utterance "${text.slice(0, 40)}" (loudness=${nf.loudness.toFixed(4)} < floor=${nf.floor.toFixed(4)})`);
@@ -181,6 +184,11 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
           return;
         }
       }
+      // Said before ready, so before any reply its barge-in could have cut off: it cuts
+      // off the reply to the sentence before it now, and the turn carries on with both.
+      // The machine ignores a final that arrives during a turn, so the second of two
+      // sentences was lost. The in-process session does the same (deliverTranscript).
+      if (fromBacklog && text.trim()) interruptReply();
       // The machine emits the `final` event (with sttMs) after its guards.
       void machine.handleFinalTranscript(text, ms);
     },
@@ -238,9 +246,7 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
     onMicFrame(frame: Int16Array) {
       if (closed || clientStt) return;
       if (!bridgeReady) {
-        pendingFrames.push(new Int16Array(frame));
-        pendingSamples += frame.length;
-        while (pendingSamples > PENDING_MAX_SAMPLES) pendingSamples -= pendingFrames.shift()!.length;
+        micBacklog.hold(frame);
         return;
       }
       bridge?.feedAudio(frame);
@@ -249,13 +255,7 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
         utterance.push(new Int16Array(frame));
         utteranceSamples += frame.length;
       }
-      if (bargeIn.frame(frame)) {
-        // Barge-in (no-op when idle): machine aborts the turn, cancels TTS, tells
-        // the client to drop pending audio. Reset our chunk counter so late
-        // audio_done callbacks from the killed turn don't bleed into the next.
-        machine.interrupt();
-        pendingTtsCount = 0;
-      }
+      if (bargeIn.frame(frame)) interruptReply();
     },
 
     onEndOfSpeech() {
@@ -270,8 +270,7 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
       if (closed || !clientStt) return;
       const t = text.trim();
       if (!isFinal) {
-        machine.interrupt();
-        pendingTtsCount = 0;
+        interruptReply();
         if (t) ctx.sendEvent({ type: "partial", text: t });
         return;
       }
@@ -300,7 +299,7 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
       unregisterVoiceSpeaker(ctx.sessionId);
       machine.close();
       try { bridge?.close(); } catch {}
-      pendingFrames.length = 0;
+      micBacklog.take();
     },
   };
 }

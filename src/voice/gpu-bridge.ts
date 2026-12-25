@@ -39,8 +39,10 @@ export type GPUBridgeCallbacks = {
 
 export interface GPUBridge {
   ready(): Promise<void>;
-  /** Push a 16kHz Int16 mic frame. Server-side VAD handles endpointing. */
-  feedAudio(pcm: Int16Array): void;
+  /** Push a 16kHz Int16 mic frame. Server-side VAD handles endpointing. `onHeard` runs
+   *  once the sidecar has worked through everything up to and including this frame, after
+   *  any speech event or final that audio caused. */
+  feedAudio(pcm: Int16Array, onHeard?: () => void): void;
   /** Force the server to emit a final transcript now (e.g. user toggled mute). */
   flush(): void;
   /** Queue a sentence for synthesis. Audio chunks come back via onAudioChunk.
@@ -100,6 +102,9 @@ export function createGPUBridge(cb: GPUBridgeCallbacks = {}, port: number = DEFA
   });
   let closed = false;
   let connected = false;
+  // The sidecar handles commands one at a time, a frame's transcription included, so the
+  // answer to a ping sent after a frame says the frame was heard. Only feedAudio pings.
+  const heardWaiters: Array<() => void> = [];
 
   function connect(): void {
     const url = `ws://127.0.0.1:${port}/voice`;
@@ -194,6 +199,7 @@ export function createGPUBridge(cb: GPUBridgeCallbacks = {}, port: number = DEFA
         cb.onError?.(msg.message || "unknown");
         break;
       case "pong":
+        heardWaiters.shift()?.();
         break;
       default:
         logger.warn(`[gpu-bridge] unknown server msg type: ${msg.type}`);
@@ -213,7 +219,7 @@ export function createGPUBridge(cb: GPUBridgeCallbacks = {}, port: number = DEFA
 
     ready() { return readyPromise; },
 
-    feedAudio(pcm: Int16Array) {
+    feedAudio(pcm: Int16Array, onHeard?: () => void) {
       if (!connected || closed) return;
       // Base64 encode the Int16 buffer for the JSON-over-WS protocol.
       // Binary frames would be lighter but mixing binary+JSON on the same
@@ -221,6 +227,10 @@ export function createGPUBridge(cb: GPUBridgeCallbacks = {}, port: number = DEFA
       // mono int16 = 32KB/s, ~10x smaller than typical WS payloads).
       const b64 = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString("base64");
       send({ cmd: "audio", pcm: b64 });
+      if (onHeard) {
+        heardWaiters.push(onHeard);
+        send({ cmd: "ping" });
+      }
     },
 
     flush() { send({ cmd: "flush" }); },

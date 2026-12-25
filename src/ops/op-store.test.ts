@@ -16,9 +16,10 @@ import type { Op } from "./types.js";
 const fsReads = vi.hoisted(() => ({ operations: 0 }));
 // Runs after a lock token is written: a test plants a rival claim there.
 const lockWrite = vi.hoisted(() => ({ after: null as (() => void) | null }));
-// How many times the next lock mkdirs are refused, and with which code: Windows
-// refuses one for a moment while the last release's folder is still being deleted.
-const lockMkdir = vi.hoisted(() => ({ refusals: 0, code: "EPERM" }));
+// How many times putting the lock folder in place is refused next, and with which
+// code: Windows refuses it for a moment while the last release's folder is still
+// being deleted.
+const lockPublish = vi.hoisted(() => ({ refusals: 0, code: "EPERM" }));
 vi.mock("node:fs", async (importActual) => {
   const actual = await importActual<typeof import("node:fs")>();
   return {
@@ -27,16 +28,16 @@ vi.mock("node:fs", async (importActual) => {
       if (typeof path === "string" && path.endsWith("operation.json")) fsReads.operations++;
       return (actual.readFileSync as (...args: unknown[]) => unknown)(path, ...rest);
     }) as typeof actual.readFileSync,
-    mkdirSync: ((path: unknown, ...rest: unknown[]) => {
-      if (typeof path === "string" && path.endsWith("operation.lock") && lockMkdir.refusals > 0) {
-        lockMkdir.refusals--;
-        throw Object.assign(new Error(`${lockMkdir.code}: operation not permitted, mkdir ${path}`), { code: lockMkdir.code });
+    renameSync: ((from: string, to: string) => {
+      if (to.endsWith("operation.lock") && lockPublish.refusals > 0) {
+        lockPublish.refusals--;
+        throw Object.assign(new Error(`${lockPublish.code}: operation not permitted, rename ${to}`), { code: lockPublish.code });
       }
-      return (actual.mkdirSync as (...args: unknown[]) => unknown)(path, ...rest);
-    }) as typeof actual.mkdirSync,
+      actual.renameSync(from, to);
+    }) as typeof actual.renameSync,
     writeFileSync: ((path: unknown, ...rest: unknown[]) => {
       (actual.writeFileSync as (...args: unknown[]) => unknown)(path, ...rest);
-      if (typeof path === "string" && /operation\.lock[\\/]/.test(path)) lockWrite.after?.();
+      if (typeof path === "string" && /operation\.lock\.[^\\/]+[\\/]/.test(path)) lockWrite.after?.();
     }) as typeof actual.writeFileSync,
   };
 });
@@ -287,22 +288,22 @@ describe("withOpLock — a lock folder Windows refuses for a moment", () => {
     const op = newOpId("lockrefused");
     writeOp({ id: op, status: "pending" } as unknown as Op);
     for (const code of ["EPERM", "EBUSY", "EACCES"]) {
-      lockMkdir.code = code;
-      lockMkdir.refusals = 3;
+      lockPublish.code = code;
+      lockPublish.refusals = 3;
       expect(withOpLock(op, () => code)).toBe(code);
-      expect(lockMkdir.refusals).toBe(0);
+      expect(lockPublish.refusals).toBe(0);
     }
   });
 
   it("still gives up at the deadline when the refusal does not pass", () => {
     const op = newOpId("lockrefusedforever");
     writeOp({ id: op, status: "pending" } as unknown as Op);
-    lockMkdir.code = "EPERM";
-    lockMkdir.refusals = Number.MAX_SAFE_INTEGER;
+    lockPublish.code = "EPERM";
+    lockPublish.refusals = Number.MAX_SAFE_INTEGER;
     try {
       expect(tryWithOpLock(op, () => "ran", 50)).toEqual({ acquired: false });
     } finally {
-      lockMkdir.refusals = 0;
+      lockPublish.refusals = 0;
     }
   });
 });
@@ -327,11 +328,12 @@ describe("withOpLock — an empty lock directory is not a claim", () => {
     expect(Date.now() - t0).toBeGreaterThanOrEqual(200);
   });
 
-  it("a caller that finds a rival claim beside its own token backs off and leaves the rival's", () => {
+  it("a caller whose lock is taken while it builds its own claim backs off and leaves the rival's", () => {
     const id = "op_lock_rival";
     writeOp(mkOp(id));
     lockWrite.after = () => {
       lockWrite.after = null;
+      mkdirSync(lockOf(id));
       writeFileSync(join(lockOf(id), "rival-token"), JSON.stringify({ token: "rival-token", pid: process.pid }));
     };
     let ran = false;

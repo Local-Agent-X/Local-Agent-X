@@ -3,7 +3,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 import {
   existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, utimesSync, writeFileSync,
 } from "node:fs";
-import { _setDurableJsonlLockHookForTests, updateDurableJsonl } from "../src/persistence/durable-jsonl.js";
+import { updateDurableJsonl } from "../src/persistence/durable-jsonl.js";
+import { _setFolderLockHookForTests } from "../src/persistence/folder-lock.js";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -71,7 +72,7 @@ describe("durable JSONL lock reclamation", () => {
     const points: string[] = [];
     let visibleBeforeToken = false;
     let removedWhileHeld = false;
-    _setDurableJsonlLockHookForTests((point) => {
+    _setFolderLockHookForTests((point) => {
       points.push(point);
       if (point === "before_publish") visibleBeforeToken = existsSync(lock);
       if (point === "after_acquire") {
@@ -80,7 +81,7 @@ describe("durable JSONL lock reclamation", () => {
     });
     try {
       updateDurableJsonl(path, (v): v is { id: string } => !!v && typeof (v as { id?: unknown }).id === "string", () => ({ id: "solo" }));
-    } finally { _setDurableJsonlLockHookForTests(null); }
+    } finally { _setFolderLockHookForTests(null); }
     expect(points).toEqual(["before_publish", "after_acquire"]);
     expect(visibleBeforeToken).toBe(false);
     expect(removedWhileHeld).toBe(false);

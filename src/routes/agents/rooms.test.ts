@@ -18,6 +18,7 @@ const personal = await import("../../agents/personal.js");
 const { createRoomStore, _setRoomStoreForTest, roomStore } = await import("../../rooms/room-store.js");
 const { handleRoomRoutes, ROOMS_CHANGED_FRAME } = await import("./rooms.js");
 const { takeRoomMessage } = await import("../../rooms/room-message.js");
+const { messageProvenance } = await import("../../memory/session-message-provenance.js");
 
 type Args = Parameters<typeof handleRoomRoutes>;
 interface Session { id: string; title: string; messages: Array<{ role: string; content: string }>; createdAt: number; updatedAt: number }
@@ -134,6 +135,12 @@ describe("a message in a room's chat", () => {
     expect(taken).toHaveBeenCalledOnce();
     expect(saved.get(made.chatId)!.messages[0]).toEqual({ role: "user", content: "@Bob morning" });
     expect(broadcastAll).toHaveBeenCalledWith({ type: "history_changed", sessionId: made.chatId });
+  });
+
+  it("keeps the id it was sent under", async () => {
+    const made = (await call("POST", "/api/rooms", { title: "Shop week", members: [bob] })).body.room!;
+    await takeRoomMessage(ctx, made.chatId, "@Bob morning", vi.fn(), { clientMessageId: "cid-1" });
+    expect(messageProvenance(saved.get(made.chatId)!.messages[0])?.sentIds).toEqual({ clientMessageId: "cid-1" });
   });
 
   it("that @mentions no one is left to the turn: the main agent leads the room", async () => {

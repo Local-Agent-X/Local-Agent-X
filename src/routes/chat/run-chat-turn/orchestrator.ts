@@ -22,6 +22,7 @@ import { anchorOwnCopy } from "../../../agency/chat-own-copy.js";
 import { applyFolderRule } from "../../../agency/orchestrator-role.js";
 import type { Session } from "../../../types.js";
 import { quietForMs } from "../../../memory/manager.js";
+import { parseSentMessageIds } from "../../../broker-transport/vendor/message-ids.js";
 import { isListedChat } from "../../../session/remove.js";
 import { nameChatAtFirstMessage, titleFromFirstMessage } from "../../../session/chat-title.js";
 
@@ -316,7 +317,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
       // simply live after the lock for every path.
       announceProvider();
       const handoff = await runDelegationHandoff({
-        message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey: args.ingressKey, startedBy: args.startedBy, handedOff: args.handedOff, clientMessageId: args.clientMessageId,
+        message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey: args.ingressKey, startedBy: args.startedBy, handedOff: args.handedOff, clientMessageId: args.clientMessageId, injectId: args.injectId,
       });
       if (handoff.onEventInstalled) onEventInstalled = true;
       if (handoff.doneEmitted) doneEmitted = true;
@@ -361,7 +362,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
     runtimeInstalled = true;
 
     const result = await runCanonicalChat({
-      message, sessionId, prepared, sessionTools, session, ctx, requestRole, channel,
+      message, sentIds: parseSentMessageIds(args), sessionId, prepared, sessionTools, session, ctx, requestRole, channel,
       threatEngine: wiring.threatEngine,
       abortSignal: turnAbort.signal,
       primaryEventProxy: wiring.primaryEventProxy,

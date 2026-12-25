@@ -8,7 +8,7 @@
 //   - the broker WebSocket (this file): what each device and the broker exchange;
 //   - device to device, over the peer the broker introduced (link.ts, control.ts,
 //     tunnel.ts, chat.ts, workers.ts, inbox.ts, voice.ts, and the device REST shapes in
-//     apps.ts, sessions.ts, projects.ts, memory-sync.ts and personal-agents.ts): the broker never sees these frames.
+//     apps.ts, sessions.ts, message-ids.ts, projects.ts, memory-sync.ts and personal-agents.ts): the broker never sees these frames.
 //
 // COMPATIBILITY RULE. Phones and desktops update on their own schedules, so any build
 // in the field may talk to any other. Within one BROKER_PROTOCOL_VERSION a change may
@@ -28,6 +28,7 @@ export * from "./control.js";
 export * from "./chunks.js";
 export * from "./tunnel.js";
 export * from "./chat.js";
+export * from "./message-ids.js";
 export * from "./file-change.js";
 export * from "./turn-files.js";
 export * from "./card.js";

@@ -464,6 +464,34 @@ describe("CT-8 — a chat re-send during a live turn is absorbed as an inject", 
     expect(drainInjects(sessionId).map(i => i.id)).toEqual(["msg-absorbed"]);
   });
 
+  it("keeps a mid-turn message's ids: both for a chat frame, and the inject's when it becomes the turn", async () => {
+    const metas: unknown[] = [];
+    setChatHandler((_sid, _message, _attachments, meta) => { metas.push(meta); });
+    const r = subscribedRouter();
+    await r.dispatch({ type: "inject", sessionId, message: "one", injectId: "inj-1" });
+    await r.dispatch({ type: "inject", sessionId, message: "two", injectId: "not an id!" });
+    await r.dispatch({ type: "inject", sessionId, message: "three" });
+    expect(metas).toEqual([{ typed: true, injectId: "inj-1" }, { typed: true }, { typed: true }]);
+
+    expect(registry.acquireTurn(sessionId, new AbortController(), "long-turn")).toBe(true);
+    await r.dispatch({ type: "chat", sessionId, message: "four", clientMessageId: "cid-4" });
+    await r.dispatch({ type: "chat", sessionId, message: "five" });
+    expect(drainInjects(sessionId).map(i => i.clientMessageId)).toEqual(["cid-4", undefined]);
+  });
+
+  it("a message left over when the turn ends keeps its ids; several joined into one have none", async () => {
+    const metas: unknown[] = [];
+    setChatHandler((_sid, _message, _attachments, meta) => { metas.push(meta); });
+    const r = subscribedRouter();
+    for (const messages of [["one"], ["two", "three"]]) {
+      expect(registry.acquireTurn(sessionId, new AbortController(), "salvaging")).toBe(true);
+      for (const message of messages) await r.dispatch({ type: "chat", sessionId, message, clientMessageId: `cid-${message}` });
+      releaseTurn(sessionId);
+      await new Promise<void>(resolve => setImmediate(resolve));
+    }
+    expect(metas).toEqual([{ clientMessageId: "cid-one", injectId: "cid-one" }, undefined]);
+  });
+
   it("still starts a normal new turn when nothing is live (unchanged)", async () => {
     // No turn lock held → behavior is exactly as before: the chat handler runs.
     const r = subscribedRouter();

@@ -29,6 +29,7 @@ import { atomicWriteFileSync } from "./utils.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { Session } from "../types.js";
 import { isCompactionSummaryText } from "../types.js";
+import { parseSentMessageIds } from "../broker-transport/vendor/message-ids.js";
 
 export type { SessionMetaRow, SessionMessageRow, SessionSummaryRow, SessionCheckpointRow, SessionLogRow } from "./session-log-rows.js";
 import { readLegacySessionBlob, readSessionLogRows, type SessionLogRow, type SessionMetaRow, type SessionMessageRow, type SessionSummaryRow, type SessionCheckpointRow } from "./session-log-rows.js";
@@ -98,6 +99,7 @@ export function readSessionLog(dir: string, id: string): Session | null {
         id: typeof row.id === "string" ? row.id : undefined,
         createdAt: typeof row.createdAt === "string" ? row.createdAt : undefined,
         timeUnknown: row.timeUnknown,
+        sentIds: parseSentMessageIds(row.sentIds),
       });
     } else if (row.kind === "summary") {
       summaryContent = row.content;

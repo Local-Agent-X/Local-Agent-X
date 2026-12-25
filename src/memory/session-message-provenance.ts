@@ -1,6 +1,6 @@
 /**
- * The provenance of each chat message — its id and when it was said — kept
- * once, beside the message rather than on it.
+ * The provenance of each chat message — its id, when it was said, and the ids
+ * its sender knows it by — kept once, beside the message rather than on it.
  *
  * A message object carries only role and content (it is sent to providers as
  * is), so its id and time live on its session-log row. Every consumer that
@@ -22,6 +22,7 @@
  * turns. Leaf module.
  */
 import { randomUUID } from "node:crypto";
+import type { SentMessageIds } from "../broker-transport/vendor/message-ids.js";
 
 export interface MessageProvenance {
   id: string;
@@ -29,6 +30,10 @@ export interface MessageProvenance {
   /** The recorded time is known to be wrong (pre-2026-10-07 re-stamp that no
    *  op record recovered); createdAt then says when the row was last written. */
   timeUnknown?: true;
+  /** The ids the user's message was sent under, when its device gave one. The
+   *  history view returns them (session-ui-projection.ts), so the device knows
+   *  its own message; the model is never shown them. */
+  sentIds?: SentMessageIds;
 }
 
 const provenance = new WeakMap<object, Partial<MessageProvenance>>();
@@ -41,6 +46,7 @@ export function recordMessageProvenance(message: object, known: Partial<MessageP
     id: prev.id ?? known.id,
     createdAt: prev.createdAt ?? known.createdAt,
     timeUnknown: prev.timeUnknown ?? known.timeUnknown,
+    sentIds: prev.sentIds ?? (known.sentIds && Object.keys(known.sentIds).length > 0 ? known.sentIds : undefined),
   });
 }
 
@@ -55,6 +61,7 @@ export function provenanceForWrite(message: object, now: string): MessageProvena
     id: known.id ?? `sm-${randomUUID()}`,
     createdAt: known.createdAt ?? now,
     ...(known.timeUnknown ? { timeUnknown: true as const } : {}),
+    ...(known.sentIds ? { sentIds: known.sentIds } : {}),
   };
   provenance.set(message, out);
   return out;

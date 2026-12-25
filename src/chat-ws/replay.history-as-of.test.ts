@@ -90,4 +90,11 @@ describe("replayBufferedEvents — the turn's user message", () => {
     expect(types.slice(0, 2)).toEqual(["user_message", "chat_op_started"]);
     expect(types.filter((t) => t === "user_message")).toHaveLength(1);
   });
+
+  it("replays under the id its sender gave it", () => {
+    buildManager().startChat("s-id").onEvent({ type: "user_message", text: "continue", clientMessageId: "cid-1" });
+    const { ws, frames } = makeWs();
+    replayBufferedEvents(ws, "s-id");
+    expect(frames()[0]?.event).toEqual({ type: "user_message", text: "continue", clientMessageId: "cid-1" });
+  });
 });

@@ -8,6 +8,7 @@
 
 import { asNumber, asRecord, asString } from "./guards.js";
 import { parseApprovalEvent } from "./approval.js";
+import { parseClientMessageId } from "./message-ids.js";
 import { parseFileChange } from "./file-change.js";
 import { parseCardMetadata, type ChatCard } from "./card.js";
 import { parsePlanMetadata, parseSessionOfferMetadata, parseWrapUpMetadata, type PlanStep, type SessionOffer, type WrapUp } from "./progress.js";
@@ -96,8 +97,9 @@ export type UserMessageImage = { name: string; url: string };
 /** The user's message that started this turn, as the desktop received it from any
  *  device. Every device viewing the chat gets it, the sender included, and a replay
  *  sends it again: a device that already shows the message (it sent it, or holds it in
- *  history) leaves it alone. */
-export type UserMessageEvent = { type: "user_message"; text: string; images?: UserMessageImage[] };
+ *  history) leaves it alone. `clientMessageId` is the id its sender gave it
+ *  (message-ids.ts); absent when it was sent without one, or by an older desktop. */
+export type UserMessageEvent = { type: "user_message"; text: string; images?: UserMessageImage[]; clientMessageId?: string };
 
 export type ChatServerEvent =
   | StreamDeltaEvent
@@ -147,6 +149,9 @@ export type ChatSendFrame = {
    *  message only and fixes it there; a client may send it on every message. Left
    *  out, the session is a chat. */
   mode?: SessionMode;
+  /** The client's own id for this message (message-ids.ts), which the desktop returns
+   *  on its `user_message` event and its history row. Left out by older phones. */
+  clientMessageId?: string;
 };
 
 /** A session's mode, fixed when it is created. */
@@ -162,7 +167,8 @@ export type ChatStopFrame = { type: "stop"; sessionId: string };
 
 /** A message for the turn that is running now. `injectId` (client-made) ties the
  *  inject_queued / inject_consumed events back to it. A plain `chat` frame sent
- *  mid-turn is taken in the same way, but without an id to follow. */
+ *  mid-turn is taken in the same way, its `clientMessageId` standing in as the
+ *  `injectId`; one without either has no id to follow. */
 export type InjectFrame = { type: "inject"; sessionId: string; message: string; injectId: string };
 
 export type ChatOutboundFrame = ChatSendFrame | SubscribeFrame | ChatStopFrame | InjectFrame | ApprovalResponseFrame;
@@ -296,8 +302,8 @@ function parseEvent(raw: Record<string, unknown>): ChatServerEvent | null {
   }
 }
 
-/** A user message keeps its text and the pictures that name a file; a picture
- *  without a url is dropped. */
+/** A user message keeps its text, the pictures that name a file and its sender's id; a
+ *  picture without a url is dropped, and so is an id that is not one. */
 function parseUserMessage(raw: Record<string, unknown>): UserMessageEvent | null {
   const text = asString(raw.text);
   if (text === null) return null;
@@ -308,7 +314,13 @@ function parseUserMessage(raw: Record<string, unknown>): UserMessageEvent | null
     if (r === null || url === null || url === "") continue;
     images.push({ name: asString(r.name) ?? "", url });
   }
-  return images.length > 0 ? { type: "user_message", text, images } : { type: "user_message", text };
+  const clientMessageId = parseClientMessageId(raw.clientMessageId);
+  return {
+    type: "user_message",
+    text,
+    ...(images.length > 0 ? { images } : {}),
+    ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+  };
 }
 
 /** A heartbeat keeps only the fields a client may show; anything else it carries

@@ -201,8 +201,11 @@ export function projectSessionForUI(session: Session): Session {
       const typed = typeof m.content === "string" && isSlashCommandExpansion(m.content)
         ? userAuthoredRequest(m.content) : undefined;
       // A copy: the stored message is what providers are sent.
-      messages.push(at === undefined && typed === undefined ? m : ({
+      const sentIds = messageProvenance(m)?.sentIds;
+      messages.push(at === undefined && typed === undefined && !sentIds ? m : ({
         ...m,
+        // The device that sent the message knows it by these (vendor/message-ids.ts).
+        ...sentIds,
         ...(typed === undefined ? {} : { content: typed }),
         ...(at === undefined ? {} : { _at: at }),
       } as ChatCompletionMessageParam));

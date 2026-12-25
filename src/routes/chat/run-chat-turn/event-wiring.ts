@@ -31,7 +31,8 @@ export interface InstallEventWiringInput {
   /** The message as the user typed it, before slash expansion: what every
    *  device viewing the chat shows as the user's row. */
   typed: string;
-  /** RunChatTurnArgs.clientMessageId: acknowledged here, once the turn holds its slot. */
+  /** RunChatTurnArgs.clientMessageId: acknowledged here, once the turn holds its slot,
+   *  and carried on the turn's `user_message`. */
   clientMessageId?: string;
   attachments: Array<{ name: string; url: string; isImage: boolean }>;
   prepared: PreparedAgentRequest;
@@ -74,10 +75,13 @@ export function mirroredErrorText(message: string): string {
 }
 
 /** The user's row for this turn, as every device viewing the chat shows it. */
-export function userMessageEvent(text: string, images: ReadonlyArray<{ name: string; url: string }>): ServerEvent {
-  return images.length > 0
-    ? { type: "user_message", text, images: images.map(({ name, url }) => ({ name, url })) }
-    : { type: "user_message", text };
+export function userMessageEvent(text: string, images: ReadonlyArray<{ name: string; url: string }>, clientMessageId?: string): ServerEvent {
+  return {
+    type: "user_message",
+    text,
+    ...(images.length > 0 ? { images: images.map(({ name, url }) => ({ name, url })) } : {}),
+    ...(clientMessageId ? { clientMessageId } : {}),
+  };
 }
 
 export async function installEventWiring(input: InstallEventWiringInput): Promise<EventWiring> {
@@ -89,7 +93,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
   const wsChat = ctx.chatWs.startChat(sessionId);
   input.onChatRegistered(wsChat.abort);
   // Straight to the chat socket: an SSE or messaging caller sent the message itself.
-  wsChat.onEvent(userMessageEvent(input.typed, prepared.images));
+  wsChat.onEvent(userMessageEvent(input.typed, prepared.images, input.clientMessageId));
   // The turn holds its slot: the message is taken.
   // Broadcast, not wsChat.onEvent: an answer to one send is never buffered for replay.
   acceptanceOnce(input.clientMessageId, [emitSse, (event) => ctx.chatWs.emit(sessionId, event)])();

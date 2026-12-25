@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { PreparedAgentRequest } from "../../agent-request/types.js";
 import type { OpMessageRow } from "../types.js";
+import type { SentMessageIds } from "../../broker-transport/vendor/message-ids.js";
 import { appendOpMessage } from "../store.js";
 import { SEEDED_HISTORY_PREFIX, USER_MESSAGE_PREFIX } from "../public/message-ids.js";
 import { messageRoleToCanonicalRole, extractTextContent } from "./message-convert.js";
@@ -32,8 +33,9 @@ export type SeededConversation = Pick<PreparedAgentRequest, "cleanHistory"> & { 
  * `recalledContext`: the prompt's per-op sections as a row of their own, right
  * after the current message (local-prompt-split.ts recalledContextText) — a
  * harness row, so the turn's save keeps it and later messages replay it here.
+ * `sentIds`: the ids the current message was sent under, kept on its row.
  */
-export function seedOpMessages(opId: string, prepared: SeededConversation, currentMessage: string, recalledContext: string | null = null): void {
+export function seedOpMessages(opId: string, prepared: SeededConversation, currentMessage: string, recalledContext: string | null = null, sentIds?: SentMessageIds): void {
   let seqInTurn = 0;
   const turnIdx = 0;
   const revivalPlan = buildRevivalPlan(prepared.cleanHistory);
@@ -153,6 +155,7 @@ export function seedOpMessages(opId: string, prepared: SeededConversation, curre
     role: "user",
     content: userContent,
     createdAt: new Date().toISOString(),
+    ...(sentIds ? { sentIds } : {}),
   });
   if (!recalledContext) return;
   seqInTurn += 1;

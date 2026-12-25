@@ -7,6 +7,7 @@
  */
 import type { OpLane, OpStartedByOther } from "../ops/types.js";
 import type { ActionPreview, ToolResultStatus } from "../types.js";
+import type { SentMessageIds } from "../broker-transport/vendor/message-ids.js";
 
 // ── Canonical state machine (PRD §10) ─────────────────────────────────────
 
@@ -293,6 +294,10 @@ export interface OpMessageRow {
   role: CanonicalMessageRole;
   content: unknown;
   createdAt: string;
+  /** The ids the user's message was sent under. Beside `content`, which is what
+   *  the model is shown: buildTurnInput copies the row's fields by name and
+   *  leaves this one out, for every provider. */
+  sentIds?: SentMessageIds;
 }
 
 // ── op_events row (PRD §12) ───────────────────────────────────────────────

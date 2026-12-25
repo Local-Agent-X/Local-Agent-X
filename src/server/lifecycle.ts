@@ -169,6 +169,7 @@ export function wireWsChat(deps: {
         channel: meta?.channel ?? "web",
         mode: meta?.mode,
         clientMessageId: meta?.clientMessageId,
+        injectId: meta?.injectId,
         startedBy: meta?.typed ? OWNER_TURN : APP_TURN,
       });
     } catch (e) {

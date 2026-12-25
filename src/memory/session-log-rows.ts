@@ -10,6 +10,7 @@
 import { readFileSync } from "node:fs";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { ChatMode } from "../session/mode.js";
+import type { SentMessageIds } from "../broker-transport/vendor/message-ids.js";
 
 export interface SessionMetaRow {
   kind: "meta";
@@ -42,6 +43,8 @@ export interface SessionMessageRow {
    *  before 2026-10-07 and no op record recovered it (session-time-backfill).
    *  createdAt then says when the row was last written, not when it was said. */
   timeUnknown?: true;
+  /** The ids the user's message was sent under (session-message-provenance). */
+  sentIds?: SentMessageIds;
 }
 
 /**

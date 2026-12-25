@@ -105,6 +105,23 @@ describe("drainInjectsIntoTurn with a photo", () => {
   });
 });
 
+describe("drainInjectsIntoTurn keeps the ids the message was sent under", () => {
+  it("an inject frame's id, and both names for a chat frame taken into the turn, beside the content", () => {
+    pushInject("sess-drain", "make it blue", "inj-1");
+    pushInject("sess-drain", "and bigger", "cid-2", undefined, "cid-2");
+    drainInjectsIntoTurn(op, 1);
+    expect(rows.map((r) => r.sentIds)).toEqual([{ injectId: "inj-1" }, { clientMessageId: "cid-2", injectId: "cid-2" }]);
+    expect(rows[0].content).toEqual({ text: `${MID_TURN_TEXT_PREFIX}make it blue` });
+  });
+
+  it("leaves out an id that is not one, and still delivers the message", () => {
+    pushInject("sess-drain", "make it blue", "not an id!");
+    drainInjectsIntoTurn(op, 1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].sentIds).toEqual({});
+  });
+});
+
 // The chat shows a mid-turn message as "queued" until this notice arrives
 // (public/js/chat-ws-handler.js handleInjectConsumed). The page finds the
 // bubble by `injectId`, and draws it from `message` when it no longer has it.

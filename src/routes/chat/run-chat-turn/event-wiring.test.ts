@@ -147,11 +147,12 @@ describe("the user's message", () => {
 describe("the page's message id", () => {
 	async function wireWithId(clientMessageId?: string) {
 		const order: string[] = [];
+		const buffered: ServerEvent[] = [];
 		const broadcast: ServerEvent[] = [];
 		const sse: ServerEvent[] = [];
 		const ctx = {
 			chatWs: {
-				startChat: vi.fn(() => ({ abort: new AbortController(), onEvent: (ev: ServerEvent) => { order.push(`buffered:${ev.type}`); } })),
+				startChat: vi.fn(() => ({ abort: new AbortController(), onEvent: (ev: ServerEvent) => { order.push(`buffered:${ev.type}`); buffered.push(ev); } })),
 				emit: (_id: string, ev: ServerEvent) => { order.push(`broadcast:${ev.type}`); broadcast.push(ev); },
 			},
 			setActiveOnEvent: vi.fn(), setActiveBrowserSessionId: vi.fn(), setActiveRuntime: vi.fn(),
@@ -163,7 +164,7 @@ describe("the page's message id", () => {
 			ctx: ctx as never, emitSse: (ev) => { order.push(`sse:${ev.type}`); sse.push(ev); },
 			abortController: new AbortController(), onChatRegistered: () => {},
 		});
-		return { order, broadcast, sse };
+		return { order, broadcast, sse, buffered };
 	}
 
 	it("is acknowledged once the turn holds its slot, on the SSE sink and the chat socket, never into the replay buffer", async () => {
@@ -171,6 +172,11 @@ describe("the page's message id", () => {
 		expect(order).toEqual(["buffered:user_message", "sse:message_accepted", "broadcast:message_accepted"]);
 		expect(broadcast).toEqual([{ type: "message_accepted", clientMessageId: "msg-1" }]);
 		expect(sse).toEqual(broadcast);
+	});
+
+	it("goes out on the user's message, and a message sent without one has no such field", async () => {
+		expect((await wireWithId("msg-1")).buffered[0]).toEqual({ type: "user_message", text: "hi", clientMessageId: "msg-1" });
+		expect((await wireWithId(undefined)).buffered[0]).toEqual({ type: "user_message", text: "hi" });
 	});
 
 	it("without one, nothing is acknowledged", async () => {

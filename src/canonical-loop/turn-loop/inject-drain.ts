@@ -12,7 +12,7 @@ import type { Op } from "../../ops/types.js";
 import type { OpMessageRow } from "../types.js";
 import { appendOpMessage, readOpMessages } from "../store.js";
 import { emit } from "../event-emitter.js";
-import { drainInjects } from "../../agent-loop/inject-queue.js";
+import { drainInjects, sentIdsOfInject } from "../../agent-loop/inject-queue.js";
 import { getSessionForOp } from "../../ops/session-bridge.js";
 import { recordInjectRun } from "../../chat-ws/state.js";
 import { broadcastToSession } from "../../chat-ws/broadcast.js";
@@ -129,6 +129,7 @@ export function drainInjectsIntoTurn(op: Op, turnIdx: number): void {
       role: "user",
       content: images.length > 0 ? { text, images } : { text },
       createdAt: now,
+      sentIds: sentIdsOfInject(item),
     };
     appendOpMessage(row);
     emit(op.id, "message_appended", { turnIdx, role: row.role, messageId: row.messageId });

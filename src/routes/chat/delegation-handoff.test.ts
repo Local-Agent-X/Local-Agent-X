@@ -19,6 +19,7 @@ import {
 } from "../../prompt-telemetry.js";
 import { renderPromptSection, type RenderedPromptSection } from "../../context/system-prompt-builder.js";
 import type { Op } from "../../ops/types.js";
+import { messageProvenance } from "../../memory/session-message-provenance.js";
 
 const { runAgentViaCanonical, canonicalLoopEntry, storedOps } = vi.hoisted(() => ({
   runAgentViaCanonical: vi.fn(async () => ({
@@ -138,8 +139,10 @@ describe("delegation-handoff orphaned-ActiveChat net", () => {
       usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 },
     });
 
-    await runDelegationHandoff(args as never);
+    await runDelegationHandoff({ ...args, clientMessageId: "cid-1", ctx: { ...ctx, chatWs: { ...ctx.chatWs, emit: vi.fn() } } } as never);
 
+    // The id it was sent under stays with the message, not on it.
+    expect(messageProvenance(args.session.messages[older.length] as object)?.sentIds).toEqual({ clientMessageId: "cid-1" });
     expect(args.session.messages).toEqual([
       ...older,
       { role: "user", content: "build me a thing" },

@@ -4,6 +4,7 @@ import type { RunChatTurnArgs, SseSink } from "./types.js";
 import { isUserChat, sendAppMessageWhenIdle } from "../../../chat-ws/app-message.js";
 import { roomStore } from "../../../rooms/room-store.js";
 import { acceptanceOnce } from "./acceptance.js";
+import { parseSentMessageIds } from "../../../broker-transport/vendor/message-ids.js";
 
 const logger = createLogger("routes.chat.slash-interceptors");
 
@@ -39,7 +40,7 @@ export async function answeredOutsideTurn(args: RunChatTurnArgs, message: string
     // The room's code (its agents' runs) is loaded only for a room's message.
     const { takeRoomMessage } = await import("../../../rooms/room-message.js");
     const done = { type: "done", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } } as ServerEvent;
-    if (await takeRoomMessage(ctx, sessionId, message, () => (sseSink ? sseSink(done) : emitToChat(done)))) return true;
+    if (await takeRoomMessage(ctx, sessionId, message, () => (sseSink ? sseSink(done) : emitToChat(done)), parseSentMessageIds(args))) return true;
   }
   if (args.slashCommands === false) return false;
   return (await handleApproveInTurn(message, sessionId, { sseSink, channel, emitToChat })).handled;

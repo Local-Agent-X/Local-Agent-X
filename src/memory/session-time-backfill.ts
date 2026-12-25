@@ -108,6 +108,7 @@ export function applySessionTimes(path: string, logText: string, plan: SessionTi
       id: prev.id ?? t.id ?? `sm-${randomUUID()}`,
       createdAt: t.createdAt ?? prev.createdAt,
       ...(t.createdAt ? {} : { timeUnknown: true as const }),
+      ...(prev.sentIds ? { sentIds: prev.sentIds } : {}),
     };
     lines[t.line] = JSON.stringify(row);
   }

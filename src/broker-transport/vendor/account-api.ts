@@ -12,7 +12,10 @@
 export const DEFAULT_ACCOUNT_API_URL = "https://app.agentxos.ai";
 
 /** A failed API call — carries the HTTP status + the route's machine code + message.
- *  Status 0 is a network/DNS/TLS failure (code `network_error`), worth retrying. */
+ *  Status 0 means no usable answer arrived, worth retrying: a network/DNS/TLS failure
+ *  (code `network_error`), or a 2xx whose body can't be read (code `unreadable_answer`:
+ *  cut off, not JSON, or without what the call asked for). Neither says anything about
+ *  the account, so a caller must not act on one as if it did. */
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -115,23 +118,28 @@ export class AgentxosApiClient {
     return this.request<RedeemedPairing>(connectUrl, "POST", input, token);
   }
 
-  /** List the account's active pairings — how each device discovers its paired peer. */
+  /** List the account's active pairings — how each device discovers its paired peer. An
+   *  empty list means the server said there are none: a phone unpairs and erases its data
+   *  on that, so an answer without a list is an error. */
   async listPairings(token: string): Promise<PairingEntry[]> {
-    const data = await this.get<{ pairings?: PairingEntry[] }>("/api/pairings", token);
-    return data.pairings ?? [];
+    const data = await this.get<{ pairings?: unknown }>("/api/pairings", token);
+    if (!Array.isArray(data.pairings)) throw unreadableAnswer();
+    return data.pairings as PairingEntry[];
   }
 
   /** Swap a still-valid session token for a fresh one. The server renews only for a
    *  device of this account that is still paired, so a revoked pairing ends the chain. */
   async refreshSession(token: string, deviceId: string): Promise<string> {
-    const data = await this.post<{ token: string }>("/api/session/refresh", { deviceId }, token);
+    const data = await this.post<{ token?: unknown }>("/api/session/refresh", { deviceId }, token);
+    if (typeof data.token !== "string" || data.token === "") throw unreadableAnswer();
     return data.token;
   }
 
   /** Revoke a pairing — the desktop's "Disconnect phone" action. Server-side and permanent;
-   *  the phone can only rejoin by scanning a new QR (constitution §11, no remote add). */
+   *  the phone can only rejoin by scanning a new QR (constitution §11, no remote add). The
+   *  2xx is the whole answer, so its body is not read. */
   async revokePairing(token: string, pairingId: string): Promise<void> {
-    await this.post<{ ok: boolean }>("/api/devices/revoke", { pairingId }, token);
+    await this.send(`${this.baseUrl}/api/devices/revoke`, "POST", { pairingId }, token);
   }
 
   private post<T>(path: string, body: unknown, token?: string): Promise<T> {
@@ -142,7 +150,15 @@ export class AgentxosApiClient {
     return this.request<T>(this.baseUrl + path, "GET", undefined, token);
   }
 
+  /** Send, and read the answer the caller asked for: a 2xx without one is an error. */
   private async request<T>(url: string, method: "GET" | "POST", body: unknown, token?: string): Promise<T> {
+    const data = await this.send(url, method, body, token);
+    if (data === null) throw unreadableAnswer();
+    return data as T;
+  }
+
+  /** Send, throwing on a failure or a non-2xx. Null when a 2xx's body is not a JSON object. */
+  private async send(url: string, method: "GET" | "POST", body: unknown, token?: string): Promise<Record<string, unknown> | null> {
     const headers: Record<string, string> = { accept: "application/json" };
     if (body !== undefined) headers["content-type"] = "application/json";
     if (token) headers["authorization"] = `Bearer ${token}`;
@@ -157,12 +173,17 @@ export class AgentxosApiClient {
       throw new ApiError(0, "network_error", `Couldn't reach agentxos: ${(e as Error).message}`);
     }
 
-    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    const parsed: unknown = await res.json().catch(() => null);
+    const data = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
     if (!res.ok) {
       const code = typeof data?.code === "string" ? data.code : `http_${res.status}`;
       const message = typeof data?.message === "string" ? data.message : `Request failed (${res.status}).`;
       throw new ApiError(res.status, code, message);
     }
-    return (data ?? {}) as T;
+    return data;
   }
+}
+
+function unreadableAnswer(): ApiError {
+  return new ApiError(0, "unreadable_answer", "agentxos sent an answer that couldn't be read. Try again.");
 }

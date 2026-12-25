@@ -40,6 +40,18 @@ describe("session time backfill", () => {
     return log;
   }
 
+  it("keeps the ids a message was sent under", () => {
+    const path = () => join(lax, "sessions", "chat-a.jsonl");
+    const log = setup();
+    const lines = log.split("\n");
+    lines[1] = JSON.stringify({ ...JSON.parse(lines[1]), sentIds: { clientMessageId: "cid-1" } });
+    writeFileSync(path(), lines.join("\n"));
+    applyAllSessions(lax, planAllSessions(lax), "test");
+    const rows = readFileSync(path(), "utf-8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    expect(rows[1]).toMatchObject({ createdAt: "2026-10-05T03:28:12.000Z", sentIds: { clientMessageId: "cid-1" } });
+    expect(rows[2]).not.toHaveProperty("sentIds");
+  });
+
   it("dates each matched turn by its op, keeps a harness nudge inside its turn, marks an unmatched turn unknown", () => {
     setup();
     const [plan] = planAllSessions(lax);

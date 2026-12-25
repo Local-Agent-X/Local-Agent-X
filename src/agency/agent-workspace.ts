@@ -11,14 +11,18 @@
  *   - a git repo → a fresh worktree of THAT repo, merged back when the run ends
  *   - a new name → a folder created under the workspace
  *   - another existing folder → that folder as the run's scoped work root
- *   - no folder at all → a scratch folder of the run's own under the workspace
+ *   - no folder at all → a scratch folder of the run's own, outside the
+ *     folders the user works in (run-folders.ts)
  * A folder that cannot be a work root, or a required worktree that cannot be
  * made, fails the spawn with the reason instead of starting a crippled agent.
+ *
+ * Every folder made here for a run is taken away again when nothing was left
+ * in it (run-folders.ts), wherever on disk it is.
  */
 import { folderRepoFor, noteFolderLanding } from "./folder-repo.js";
 import { projectAgentsMd } from "../context/project-agents-md.js";
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmdirSync, statSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { isAbsolute, join, parse, relative, resolve } from "node:path";
 import { workspaceRoot } from "../config.js";
@@ -29,6 +33,7 @@ import { recordClaims } from "./work-claims.js";
 import type { SecurityLayer } from "../security/index.js";
 import { git, gitAsync } from "./worktree-core.js";
 import { createWorktree } from "./worktree-lifecycle.js";
+import { dropEmptyScratch, holdRunFolder, makeRunFolder, releaseRunFolders, scratchFolderFor } from "./run-folders.js";
 
 export class AgentWorkspaceError extends Error {
   override name = "AgentWorkspaceError";
@@ -44,8 +49,8 @@ export interface AgentWorkspace {
   worktree: { path: string; branch: string } | null;
   /** The folder relative paths and the shell anchor to, when one is set. */
   workRoot: string | null;
-  /** The work root is a scratch folder made for this run (removed if left empty). */
-  scratch?: true;
+  /** A scratch folder made for this run (removed when it ends, if left empty). */
+  scratch?: string;
   /** The run's file tools are fenced to a folder inside the work root (writesOnlyUnder). */
   writeFenced?: true;
   /** Prompt block telling the agent where it works. */
@@ -77,7 +82,7 @@ export function planWorkDir(raw: string, roots = { workspace: workspaceRoot(), l
     if (!inside(target, workspace)) {
       throw new AgentWorkspaceError(`work_dir ${target} does not exist (only folders under the workspace, ${workspace}, are created automatically)`);
     }
-    mkdirSync(target, { recursive: true });
+    makeRunFolder(target);
   }
   if (!statSync(target).isDirectory()) throw new AgentWorkspaceError(`work_dir ${target} is not a folder`);
   const dir = realDir(target);
@@ -118,7 +123,14 @@ function anchor(security: SecurityLayer, runSessionId: string, path: string): vo
  * — the id the delegated-shell gate checks.
  */
 export async function provisionAgentWorkspace(opts: ProvisionOpts): Promise<AgentWorkspace> {
-  const ws = await provisionFolder(opts);
+  let ws: AgentWorkspace;
+  try {
+    ws = await provisionFolder(opts);
+  } catch (e) {
+    // A spawn refused after its folder was made leaves nothing behind.
+    releaseRunFolders(opts.runSessionId);
+    throw e;
+  }
   declareTouches(ws, opts);
   // The project's own rules for agents changing it, as a code chat gets them
   // (context/project-agents-md.ts): every worker with a folder, a spawned
@@ -147,7 +159,8 @@ interface ProvisionOpts {
   /** A plain folder (not a repo) is worked on as a mirror repo of LAX's own,
    *  whose merged work is copied back (folder-repo.ts): a merge-gated run's. */
   mirrorFolder?: true;
-  /** The workspace a scratch folder is made under (default: the configured one). */
+  /** The workspace a run with no folder is told to put the files it was asked
+   *  for in (default: the configured one). */
   workspace?: string;
   /** Files or folders the run was started to change, relative to its work
    *  folder or absolute: claimed for it before it writes (work-claims.ts), so
@@ -187,7 +200,7 @@ export async function worktreeRefusal(repoRoot: string): Promise<string> {
  *  beyond it is told the folder is where its work goes, and that what it can
  *  open elsewhere is decided per call, so it tries instead of refusing itself. */
 function readerPrompt(root: string, scratch: string): string {
-  return `\n\n--- WORK FOLDER ---\nThe project: ${root}\nRead it where it is, uncommitted changes included; relative paths in file tools resolve against it. For bash, cd "${root}" first.\nYou change nothing in it. Files you make (notes, probes, a report) go in your own folder: ${scratch}\n--- END WORK FOLDER ---\n`;
+  return `\n\n--- WORK FOLDER ---\nThe project: ${root}\nRead it where it is, uncommitted changes included; relative paths in file tools resolve against it. For bash, cd "${root}" first.\nYou change nothing in it. Files you make (notes, probes, a report) go in your own folder, which is cleared a week after the run: ${scratch}\n--- END WORK FOLDER ---\n`;
 }
 
 /**
@@ -203,7 +216,7 @@ export function readerWorkspace(workDir: string, roots?: Parameters<typeof planW
   if (plan.kind !== "repo") return null;
   return {
     workRoot: plan.subdir ? join(plan.repoRoot, plan.subdir) : plan.repoRoot,
-    writesOnlyUnder: join(tmpdir(), "lax-reader-scratch", randomBytes(6).toString("hex")),
+    writesOnlyUnder: scratchFolderFor("reader", randomBytes(6).toString("hex")),
   };
 }
 
@@ -234,6 +247,8 @@ async function provisionFolder(opts: ProvisionOpts): Promise<AgentWorkspace> {
   const { agentId, runSessionId, security } = opts;
   if (opts.workDir) {
     const plan = planWorkDir(opts.workDir);
+    // Before anything waits: from here the folder is in use, if the harness made it.
+    holdRunFolder(runSessionId, plan.kind === "repo" ? join(plan.repoRoot, plan.subdir) : plan.path);
     if (plan.kind === "repo") {
       const carry = await carryOnFrom(plan.repoRoot, opts.continueBranch);
       const worktree = await createWorktree(agentId, plan.repoRoot, carry);
@@ -270,6 +285,7 @@ async function provisionFolder(opts: ProvisionOpts): Promise<AgentWorkspace> {
       worktree: null,
       workRoot: opts.workRoot,
       ...(opts.writesOnlyUnder ? { writeFenced: true as const } : {}),
+      ...(scratch ? { scratch } : {}),
       promptBlock: scratch
         ? readerPrompt(opts.workRoot.replace(/\\/g, "/"), scratch.replace(/\\/g, "/"))
         : workRootPrompt(opts.workRoot.replace(/\\/g, "/"), opts.readsBeyondWorkRoot === true),
@@ -289,17 +305,20 @@ async function provisionFolder(opts: ProvisionOpts): Promise<AgentWorkspace> {
       promptBlock: `\n\n--- WORKTREE ---\nYou are in an isolated git worktree at: ${worktree.path}\nCode changes: cd here first. Output files (reports, exports) go to ${workspaceRoot()}/ (worktree gets cleaned up).\n${carryOnNote(carry)}--- END WORKTREE ---\n`,
     };
   }
-  // No folder named: a scratch folder of the run's own under the workspace,
-  // the same anchor a scheduled job gets (its missions folder). Without one
-  // the prompt promised bash and the delegated-shell gate refused every call.
-  const scratch = join(opts.workspace ?? workspaceRoot(), "agents", agentId);
+  // No folder named: a scratch folder of the run's own, the same anchor a
+  // scheduled job gets (its missions folder). Without one the prompt promised
+  // bash and the delegated-shell gate refused every call. It was made under
+  // the workspace, where each run left one in the user's own files; what the
+  // task asks the run to produce still goes there, by name.
+  const scratch = scratchFolderFor("run", agentId);
   mkdirSync(scratch, { recursive: true });
   anchor(security, runSessionId, scratch);
+  const keep = (opts.workspace ?? workspaceRoot()).replace(/\\/g, "/");
   return {
     worktree: null,
     workRoot: scratch,
-    scratch: true,
-    promptBlock: `\n\n--- WORK FOLDER ---\nYour own folder for this run: ${scratch.replace(/\\/g, "/")}\nRelative paths and bash start here; put files you make (notes, exports, scripts) here. Do NOT edit Local Agent X's source code.\n--- END WORK FOLDER ---\n`,
+    scratch,
+    promptBlock: `\n\n--- WORK FOLDER ---\nYour own folder for this run: ${scratch.replace(/\\/g, "/")}\nRelative paths and bash start here. It is for working files (notes, probes, scripts) and is cleared a week after the run. A file the task asks you to produce (a report, an export) goes where the task says, or in the workspace: ${keep}\nDo NOT edit Local Agent X's source code.\n--- END WORK FOLDER ---\n`,
   };
 }
 
@@ -321,8 +340,9 @@ function carryOnNote(carry: { startFrom?: string }): string {
   return `This branch carries on from ${from}, an earlier worker's: its commits are already here (git log shows them). Pick up where it stopped; do not redo what it finished.\n`;
 }
 
-/** Undo provisionAgentWorkspace's registrations. Idempotent. A scratch folder
- *  the run left empty is removed; one it wrote into stays for the user. */
+/** Undo provisionAgentWorkspace's registrations. Idempotent. A folder made for
+ *  the run and left empty is removed (run-folders.ts): its scratch, and a
+ *  `work_dir` name that did not exist before it. */
 export function releaseAgentWorkspace(ws: AgentWorkspace, security: SecurityLayer, runSessionId: string): void {
   // The other agents in the project learn what this run changed (finished-note.ts).
   noteRunFinished(runSessionId);
@@ -334,8 +354,7 @@ export function releaseAgentWorkspace(ws: AgentWorkspace, security: SecurityLaye
     security.removeAllowedPath(ws.workRoot, runSessionId);
     if (ws.writeFenced) security.releaseFence(runSessionId);
     clearSessionWorkRoot(runSessionId);
-    if (ws.scratch) {
-      try { if (readdirSync(ws.workRoot).length === 0) rmdirSync(ws.workRoot); } catch { /* already gone, or in use: leave it */ }
-    }
   }
+  if (ws.scratch) dropEmptyScratch(ws.scratch);
+  releaseRunFolders(runSessionId);
 }

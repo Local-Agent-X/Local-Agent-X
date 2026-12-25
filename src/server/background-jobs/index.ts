@@ -35,6 +35,7 @@ import { isLocalOnlyMode, registerLocalOnlyTeardown } from "../../local-only-pol
 import { JOB_TRIGGER_TICK_MS, triggerPass } from "../../agents/job-triggers.js";
 import { registerMachineFacts } from "./machine-facts-job.js";
 import { registerOpRetention } from "./op-retention-job.js";
+import { registerRunLeftovers } from "./run-leftovers-job.js";
 import { relaunchKeptProcesses } from "../../tools/kept-process-boot.js";
 import { reportCutOffCommands } from "../../tools/cut-off-commands.js";
 import { resolveNpmGlobalBin } from "../../anthropic-client/cli-path.js";
@@ -61,6 +62,7 @@ export type RegisteredJobName =
   | "travel-watch"
   | "update-prepare"
   | "op-retention"
+  | "run-leftovers"
   | "machine-facts"
   | "job-triggers";
 
@@ -149,6 +151,11 @@ export type RegisteredJobName =
  *     will send (server/bridge-media-forward.ts). A second pass would only
  *     find them gone; a dropped tick costs a day.
  *
+ *   run-leftovers (skip)
+ *     Removes the folders finished runs left empty, their scratch once it is a
+ *     week old, and the mirrors of folders that are gone (agency/run-folders.ts).
+ *     A second pass would only find them gone; a dropped tick costs a day.
+ *
  *   machine-facts (skip)
  *     Checks what this computer allows and has installed (machine-facts/)
  *     and rewrites one JSON file. A second pass at once would run the same
@@ -179,6 +186,7 @@ export const JOB_OVERLAP: Record<RegisteredJobName, OverlapPolicy> = {
   "travel-watch": "skip",
   "update-prepare": "skip",
   "op-retention": "skip",
+  "run-leftovers": "skip",
   "machine-facts": "skip",
   "job-triggers": "skip",
 };
@@ -521,6 +529,7 @@ export function startBackgroundJobs(deps: {
   registerLearningUpkeep(scheduler, foregroundIdle, { config, dataDir, secretsStore, security, toolPolicy });
   registerUpdatePrepare(scheduler, foregroundIdle, config);
   registerOpRetention(scheduler, foregroundIdle, withOverlapPolicy("op-retention"));
+  registerRunLeftovers(scheduler, foregroundIdle, withOverlapPolicy("run-leftovers"));
   registerMachineFacts(scheduler, withOverlapPolicy("machine-facts"));
   registerWatchers(scheduler, deps);
 

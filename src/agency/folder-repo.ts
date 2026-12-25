@@ -26,8 +26,8 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { cp, mkdir, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { cp, mkdir, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { dirname, join, parse } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { HARNESS_COMMIT_IDENTITY } from "../git-safety.js";
 import { committedFiles } from "./changed-files.js";
@@ -191,4 +191,33 @@ async function landRunInFolder(agentId: string, merge: MirrorMerge): Promise<str
 /** A folder run that ended without landing: forget its mirror. */
 export function forgetFolderLanding(agentId: string): void {
   landings.delete(agentId);
+}
+
+/**
+ * Remove the mirrors of folders that no longer exist; returns how many went.
+ * Every plain folder a code worker was pointed at left its mirror here for
+ * good: 62 of them by 2026-12-25, most of folders made for one run and since
+ * deleted. A mirror goes when its folder is gone, the drive the folder was on
+ * is there (a folder on a drive not plugged in is not gone), no run is landing
+ * in it, and git last wrote to it before `before`: until then a run that
+ * names the folder again can still carry on from a branch kept in the mirror.
+ */
+export async function pruneOrphanMirrors(before: number, laxDir = getLaxDir()): Promise<number> {
+  const base = join(laxDir, "folder-repos");
+  let names: string[];
+  try { names = await readdir(base); } catch { return 0; }
+  let pruned = 0;
+  for (const name of names) {
+    const repoRoot = join(base, name);
+    const folder = await readFile(join(repoRoot, ".git", "lax-source-folder"), "utf-8").catch(() => "");
+    if (!folder) continue;
+    pruned += await oneAtATimeIn(folder, async () => {
+      if (existsSync(folder) || !existsSync(parse(folder).root)) return 0;
+      if ([...landings.values()].some((repo) => repo.repoRoot === repoRoot)) return 0;
+      if ((await stat(join(repoRoot, ".git"))).mtimeMs >= before) return 0;
+      await rm(repoRoot, { recursive: true, force: true });
+      return 1;
+    }).catch(() => 0);
+  }
+  return pruned;
 }

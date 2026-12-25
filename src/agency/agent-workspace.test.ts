@@ -8,6 +8,7 @@ import { SecurityLayer } from "../security/layer/layer-core.js";
 import { sessionWorkRootOf } from "../workspace/paths.js";
 import { AgentWorkspaceError, planWorkDir, provisionAgentWorkspace, readerWorkspace, releaseAgentWorkspace } from "./agent-workspace.js";
 import { cleanupWorktree } from "./worktree.js";
+import { scratchFolderFor } from "./run-folders.js";
 
 // Pin a confined sandbox so the delegated-shell gate's OS-containment half is
 // deterministic on any host; the worktree half is what these tests exercise.
@@ -224,7 +225,7 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
     const ws = await provisionAgentWorkspace({ agentId: "ws-test-reader", runSessionId: session, security: sec, requiresWorktree: false, ...reader });
     try {
       expect(ws.worktree).toBeNull();
-      expect(ws.promptBlock).toContain(`You change nothing in it. Files you make (notes, probes, a report) go in your own folder: ${reader.writesOnlyUnder.replace(/\\/g, "/")}`);
+      expect(ws.promptBlock).toContain(`You change nothing in it. Files you make (notes, probes, a report) go in your own folder, which is cleared a week after the run: ${reader.writesOnlyUnder.replace(/\\/g, "/")}`);
       const write = (path: string) => sec.evaluate({ toolName: "write", args: { path, content: "x" }, sessionId: session, callContext: "delegated" });
       expect(write(join(repo, "app", "pending.ts")).allowed).toBe(false);
       expect(write(join(reader.writesOnlyUnder, "notes.md")).allowed).toBe(true);
@@ -232,8 +233,15 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
       expect(read.allowed).toBe(true);
     } finally {
       releaseAgentWorkspace(ws, sec, session);
-      rmSync(reader.writesOnlyUnder, { recursive: true, force: true });
     }
+    // Left empty, its scratch goes with the run; with a file in it, it waits out its week.
+    expect(existsSync(reader.writesOnlyUnder)).toBe(false);
+    const noted = readerWorkspace(join(repo, "app"), roots)!;
+    const again = await provisionAgentWorkspace({ agentId: "ws-test-reader-2", runSessionId: "agent-run-reader-2", security: sec, requiresWorktree: false, ...noted });
+    writeFileSync(join(noted.writesOnlyUnder, "notes.md"), "found it");
+    releaseAgentWorkspace(again, sec, "agent-run-reader-2");
+    expect(existsSync(join(noted.writesOnlyUnder, "notes.md"))).toBe(true);
+    rmSync(noted.writesOnlyUnder, { recursive: true, force: true });
   });
 
   // The project's AGENTS.md reached a code chat and no worker.
@@ -283,23 +291,64 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
     }
   });
 
-  it("no folder named: a scratch folder of the run's own, where bash runs; removed when left empty, kept when written to", async () => {
+  // Each run's folder was made under the workspace, among the user's own files
+  // (2026-12-25): it is the harness's, so it lives in the temp directory, and
+  // what the task asks for is sent to the workspace by name.
+  it("no folder named: a scratch folder of the run's own outside the workspace, where bash runs; removed when left empty, kept when written to", async () => {
     const sec = new SecurityLayer(roots.workspace, "common");
     const session = "agent-run-scratch";
-    const ws = await provisionAgentWorkspace({ agentId: "ws-test-scratch", runSessionId: session, security: sec, requiresWorktree: false, workspace: roots.workspace });
-    expect(ws.workRoot).toBe(join(roots.workspace, "agents", "ws-test-scratch"));
+    const agentId = `ws-test-scratch-${randomBytes(4).toString("hex")}`;
+    const ws = await provisionAgentWorkspace({ agentId, runSessionId: session, security: sec, requiresWorktree: false, workspace: roots.workspace });
+    expect(ws.workRoot).toBe(scratchFolderFor("run", agentId));
+    expect(ws.workRoot!.startsWith(roots.workspace)).toBe(false);
     expect(existsSync(ws.workRoot!)).toBe(true);
     expect(sessionWorkRootOf(session)).toBe(realpathSync(ws.workRoot!));
     expect(ws.promptBlock).toContain("Your own folder for this run");
+    expect(ws.promptBlock).toContain(`A file the task asks you to produce (a report, an export) goes where the task says, or in the workspace: ${roots.workspace.replace(/\\/g, "/")}`);
     expect(bash(sec, session).allowed).toBe(true);
+    const write = (path: string) => sec.evaluate({ toolName: "write", args: { path, content: "x" }, sessionId: session, callContext: "delegated" });
+    expect(write(join(ws.workRoot!, "probe.mjs")).allowed).toBe(true);
+    expect(write(join(roots.workspace, "report.md")).allowed).toBe(true);
     releaseAgentWorkspace(ws, sec, session);
     expect(existsSync(ws.workRoot!)).toBe(false);
     expect(bash(sec, session).allowed).toBe(false);
 
-    const kept = await provisionAgentWorkspace({ agentId: "ws-test-scratch-kept", runSessionId: "agent-run-scratch-kept", security: sec, requiresWorktree: false, workspace: roots.workspace });
+    const keptId = `ws-test-scratch-kept-${randomBytes(4).toString("hex")}`;
+    const kept = await provisionAgentWorkspace({ agentId: keptId, runSessionId: "agent-run-scratch-kept", security: sec, requiresWorktree: false, workspace: roots.workspace });
     writeFileSync(join(kept.workRoot!, "notes.md"), "found it");
     releaseAgentWorkspace(kept, sec, "agent-run-scratch-kept");
     expect(existsSync(join(kept.workRoot!, "notes.md"))).toBe(true);
+    rmSync(kept.workRoot!, { recursive: true, force: true });
+  });
+
+  // A campaign gave each worker a new folder name to start in and had it work
+  // elsewhere by full path: 59 empty folders stayed in the workspace (2026-12-25).
+  it("a work_dir name the harness had to make is removed when the run leaves it empty, and kept once something is in it", async () => {
+    const sec = new SecurityLayer(roots.workspace, "common");
+    const made = planWorkDir("campaign/scratch-B-1", roots);
+    expect(made.kind).toBe("folder");
+    const dir = join(roots.workspace, "campaign", "scratch-B-1");
+    const ws = await provisionAgentWorkspace({ agentId: "ws-test-made", runSessionId: "agent-run-made", security: sec, requiresWorktree: false, workDir: dir });
+    expect(ws.workRoot).toBe(dir);
+    releaseAgentWorkspace(ws, sec, "agent-run-made");
+    expect(existsSync(dir)).toBe(false);
+    expect(existsSync(join(roots.workspace, "campaign"))).toBe(false);
+
+    planWorkDir("campaign/scratch-B-2", roots);
+    const used = join(roots.workspace, "campaign", "scratch-B-2");
+    const wrote = await provisionAgentWorkspace({ agentId: "ws-test-made-2", runSessionId: "agent-run-made-2", security: sec, requiresWorktree: false, workDir: used });
+    writeFileSync(join(used, "report.md"), "done");
+    releaseAgentWorkspace(wrote, sec, "agent-run-made-2");
+    expect(existsSync(join(used, "report.md"))).toBe(true);
+  });
+
+  it("a folder that was there before the run is never removed, empty or not", async () => {
+    const dir = join(BASE, "owners-empty-folder");
+    mkdirSync(dir);
+    const sec = new SecurityLayer(roots.workspace, "common");
+    const ws = await provisionAgentWorkspace({ agentId: "ws-test-owned", runSessionId: "agent-run-owned", security: sec, requiresWorktree: false, workDir: dir });
+    releaseAgentWorkspace(ws, sec, "agent-run-owned");
+    expect(existsSync(dir)).toBe(true);
   });
 
   it("refuses a folder it can't isolate before the run starts", async () => {

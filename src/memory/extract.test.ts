@@ -65,6 +65,19 @@ describe("memory consolidation persistence", () => {
     expect(recall.content).toContain("origin=import");
   });
 
+  it("reads a chunk an old page gained a fact in, though its age is still old", async () => {
+    const path = "memory/bank/entities/bambu.md";
+    const page = (text: string) => [{ path, source: "entity", startLine: 1, endLine: 2, text, hash: text }];
+    await memory.indexChunks(page("- The printer is blue."), path, "entity");
+    memory["db"].prepare("UPDATE chunks SET updated_at = 1000, changed_at = NULL").run();
+    dispatch.mockResolvedValue("- W(c=0.9) @bambu: The printer moved to the garage");
+    expect((await runExtraction(memory, { lookbackHours: 1 })).chunksAnalyzed).toBe(0);
+
+    await memory.indexChunks(page("- The printer moved to the garage.\n- The printer is blue."), path, "entity");
+    expect(memory["db"].prepare("SELECT updated_at FROM chunks").get()).toEqual({ updated_at: 1000 });
+    expect((await runExtraction(memory, { lookbackHours: 1 })).chunksAnalyzed).toBe(1);
+  });
+
   it("classifies a mixed group conservatively when any member is untrusted", async () => {
     seedChunk(memory, "session-live/mixed", "clean member");
     seedChunk(memory, "session-live/mixed", "untrusted member", {

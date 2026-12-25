@@ -6,8 +6,7 @@
 import { lstatSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { MemoryIndex } from "../index-core.js";
-import type { Chunk } from "../types.js";
-import { chunkText } from "../chunking.js";
+import { chunkDocument } from "../chunk-documents.js";
 import { forgetDocumentText, saveDocumentText } from "./full-text.js";
 import { isSensitivePath } from "../../data-lineage/paths.js";
 import { createLogger } from "../../logger.js";
@@ -68,8 +67,7 @@ function indexedPaths(memory: MemoryIndex, projectId: string): Map<string, strin
 
 async function indexDoc(memory: MemoryIndex, doc: FoundDoc): Promise<void> {
   const text = await documentText(doc.file);
-  const { maxChunkChars, overlapChars } = memory.getChunkConfig();
-  const chunks = chunkText(text, doc.virtualPath, "project-doc", maxChunkChars, overlapChars, { file_path: doc.file }) as Chunk[];
+  const chunks = chunkDocument("project-doc", doc.virtualPath, text, memory.getChunkConfig(), { file_path: doc.file });
   await memory.indexChunksIdempotent(chunks, doc.virtualPath, "project-doc");
   // A photo with no words in it is not a document to hand the model.
   if (text.trim()) saveDocumentText(memory, doc.virtualPath, doc.file, text);

@@ -16,9 +16,8 @@
 
 import { EventBus } from "../event-bus.js";
 import { createLogger } from "../logger.js";
-import { chunkText } from "./chunking.js";
+import { chunkDocument } from "./chunk-documents.js";
 import type { MemoryIndex } from "./index-core.js";
-import type { Chunk } from "./types.js";
 
 const logger = createLogger("memory.inbox-recall");
 
@@ -46,10 +45,9 @@ export function inboxItemText(item: IndexableInboxItem): string {
 
 export async function indexInboxItem(memory: MemoryIndex, item: IndexableInboxItem): Promise<number> {
   const path = inboxItemPath(item.id);
-  const { maxChunkChars, overlapChars } = memory.getChunkConfig();
-  const chunks = chunkText(inboxItemText(item), path, "inbox", maxChunkChars, overlapChars, {
+  const chunks = chunkDocument("inbox", path, inboxItemText(item), memory.getChunkConfig(), {
     date: new Date(item.createdAt).toISOString().slice(0, 10),
-  }) as Chunk[];
+  });
   const r = await memory.indexChunksIdempotent(chunks, path, "inbox");
   memory["db"].prepare("INSERT OR REPLACE INTO files (path, source, hash, mtime, size) VALUES (?, 'inbox', ?, ?, ?)")
     .run(path, `${item.createdAt}:${item.body.length}`, item.createdAt, item.body.length);

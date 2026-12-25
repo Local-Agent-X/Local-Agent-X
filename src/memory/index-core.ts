@@ -14,9 +14,12 @@ import * as Embedding from "./index-embedding.js";
 import * as BlobMigration from "./index-embedding-blob-migration.js";
 import * as Sync from "./index-sync.js";
 import * as Ingest from "./index-ingest.js";
+import { indexMemoryFile, type FileSource, type IndexFileOptions } from "./index-memory-file.js";
+import type { IndexResult } from "./universal-index-backfill.js";
 import * as Forget from "./index-forget.js";
 import * as Search from "./index-search.js";
 import type { SearchOptions } from "./index-search.js";
+import type { ChunkLimits } from "./chunk-documents.js";
 import { startWatcher, type WatcherHandle } from "./index-watcher.js";
 import { getStats, topEntities } from "./index-stats.js";
 import * as Atlas from "./index-atlas.js";
@@ -214,7 +217,7 @@ export class MemoryIndex extends MemoryFactsBase {
     const dirtyRef = { value: true };
     this.syncRun = Sync.syncIndex({
       db: this.db,
-      embeddingProvider: this.embeddingProvider,
+      indexFile: (path, source) => this.indexFile(path, source),
       config: this.config,
       hasFts: this.hasFts,
       hasVec: this.hasVec,
@@ -245,22 +248,29 @@ export class MemoryIndex extends MemoryFactsBase {
 
   // ── Public ingest ──
 
-  async indexChunks(chunks: Chunk[], virtualPath: string, source: string): Promise<void> {
-    return Ingest.indexChunks(
-      this.db, this.embeddingProvider, this.config, this.hasFts, this.hasVec,
-      (path) => Sync.removeFile(this.db, this.hasFts, this.hasVec, path),
-      chunks, virtualPath, source,
+  /** Bring one file of the memory folder, or one transcript, up to date. */
+  async indexFile(path: string, source: FileSource, options?: IndexFileOptions): Promise<IndexResult> {
+    return indexMemoryFile(
+      (chunks, at, from, write) => this.indexChunksIdempotent(chunks, at, from, write),
+      this.getChunkConfig(), path, source, options,
     );
+  }
+
+  /** Index a conversation's chunks at a virtual path, for a caller that has no
+   *  use for the counts. */
+  async indexChunks(chunks: Chunk[], virtualPath: string, source: string): Promise<void> {
+    await this.indexChunksIdempotent(chunks, virtualPath, source);
   }
 
   async indexChunksIdempotent(
     chunks: Chunk[],
     virtualPath: string,
-    source: string
-  ): Promise<{ added: number; removed: number; unchanged: number }> {
+    source: string,
+    options?: Ingest.IndexWriteOptions,
+  ): Promise<IndexResult> {
     return Ingest.indexChunksIdempotent(
       this.db, this.embeddingProvider, this.config, this.hasFts, this.hasVec,
-      chunks, virtualPath, source,
+      chunks, virtualPath, source, options,
     );
   }
 
@@ -276,7 +286,7 @@ export class MemoryIndex extends MemoryFactsBase {
   getMemoryDir(): string { return this.memoryDir; }
   getDataDir(): string { return this.dataDir; }
   getConfig(): Readonly<MemoryConfig> { return this.config; }
-  getChunkConfig(): { maxChunkChars: number; overlapChars: number } {
+  getChunkConfig(): ChunkLimits {
     return {
       maxChunkChars: this.config.chunkTokens * this.config.charsPerToken,
       overlapChars: this.config.chunkOverlap * this.config.charsPerToken,

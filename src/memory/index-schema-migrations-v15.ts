@@ -1,5 +1,5 @@
 /**
- * Memory schema steps v15–v21 (split from index-schema-migrations.ts):
+ * Memory schema steps v15–v23 (split from index-schema-migrations.ts):
  * the retrieval and provenance repairs of October 2026, and the change log
  * of November. Runs inside migrateSchema's transaction, after the earlier
  * steps.
@@ -88,5 +88,19 @@ export function migrateRetrievalAndProvenance(db: InstanceType<typeof Database>,
         if (unique !== row.evidence_for) update.run(unique, row.id);
       }
     }
+  }
+
+  if (fromVersion < 23) {
+    // v23: one cut per kind of file (chunk-documents.ts). The sync pass and the
+    // write-through path cut the same file two ways, and a section over 3200
+    // characters was stored as ever-longer copies of itself. Blank the stamp of
+    // every file of a re-cut kind: the next sync or backfill pass indexes each
+    // one once, in the background, and stamps it in the transaction that writes
+    // its chunks, so a pass cut short goes on where it stopped. Until then its
+    // old chunks stay searchable, and re-cut text keeps its age (chunk-clock.ts).
+    // changed_at is when content was last added to a chunk; NULL reads as
+    // updated_at.
+    try { db.exec(`ALTER TABLE chunks ADD COLUMN changed_at INTEGER`); } catch { /* column may already exist */ }
+    try { db.exec(`UPDATE files SET hash = '' WHERE source IN ('entity', 'daily-log', 'session-summary', 'personality', 'mind')`); } catch { /* a database without a files table has nothing to re-cut */ }
   }
 }

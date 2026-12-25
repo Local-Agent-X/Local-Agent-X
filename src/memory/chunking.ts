@@ -2,8 +2,9 @@
  * Memory Chunking — text splitting strategies for the memory system.
  *
  * Two strategies:
- *   1. Line-based (for markdown files, entity pages, daily logs)
+ *   1. Line-based (chunkText)
  *   2. Conversation-pair (for chat sessions — preserves Q+A semantic units)
+ * Which kind of memory is cut which way is chunk-documents.ts.
  */
 
 import { isHarnessRow } from "../harness-rows.js";
@@ -69,8 +70,10 @@ export function chunkText(
       }
 
       if (i < lines.length - 1) {
-        const overlapText = currentText.slice(-overlapChars);
-        const overlapLines = overlapText.split("\n").length;
+        // Not slice(-0), which is the whole text: with no overlap every later
+        // chunk repeated everything before it, one more chunk per line.
+        const overlapText = overlapChars > 0 ? currentText.slice(-overlapChars) : "";
+        const overlapLines = overlapText ? overlapText.split("\n").length : 0;
         currentStart = i + 2 - overlapLines;
         currentText = overlapText;
         currentChars = overlapText.length;

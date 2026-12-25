@@ -7,6 +7,8 @@
 ## Invariants
 - Every memory write goes through `runMemoryGate` / `appendToDailyLogSafely` (`write-safely.ts`): taint check → sanitize → secret redaction → write. Callers may raise the threshold, never skip the chain.
 - Schema changes are migrations in `index-schema-migrations.ts`; `index-schema.ts` must keep working when FTS5 or sqlite-vec is unavailable (that search mode degrades, nothing throws).
+- One writer, one cut, one clock for search chunks. `index-ingest.ts` `indexChunksIdempotent` is the only code that writes a chunk row; a file reaches it through `index-memory-file.ts` whether LAX wrote it (`universal-index.ts`) or the sync pass noticed it (`index-sync.ts`). `chunk-documents.ts` says how each kind is cut. Changing a cut needs a migration that blanks those files' stamps (v23), so they are cut again once in the background.
+- `chunks.updated_at` is the age recall shows and is decided by `chunk-clock.ts`: re-indexing never makes old content read as new. For "what is new since", read `changed_at`.
 - Vectors are only comparable within one provider+model; `index-embedding-reconcile.ts` records the signature and a switch goes through the re-embed path (`index-core-reembed.ts`), not a schema edit.
 - Every change to a fact is logged by SQLite triggers in `fact_events` (`fact-events.ts`) and can be undone (`fact-undo.ts`). Set who is acting with `withFactActor`. Upkeep never deletes a fact: the only delete is the user's explicit erase (`index-forget.ts` `forgetFacts`), which scrubs the log and tells sync never to bring it back.
 - Every end of a fact goes through `invalidateFact`, which checks who may end what: a resolver needs `resolverMayEnd`, a session no person started (`actsWithoutUser`) may end only what a model wrote.
@@ -20,6 +22,7 @@
 |---|---|---|
 | `write-safely.ts` | `src/sanitize.ts` (`checkMemoryTaint`), `src/security/secrets/index.ts` (`redact`) | `write-safely.test.ts` |
 | `index-schema.ts` | `index-schema-migrations.ts`, `index-sync.ts` | `index-schema-migrations.test.ts` |
+| `chunk-documents.ts`, `index-ingest.ts` | `retrieval-format.ts` (reads a chunk as lines or as an exchange), a re-cut migration | `index-lane-hash-consistency.test.ts`, `recut-existing-index.test.ts`, `chunk-documents.bench.test.ts` |
 | `session-store.ts` / `session-message-log.ts` | `src/routes/chat/`, `src/sync/` | `session-store-metadata.test.ts`, `session-provenance-contract.test.ts` |
 | `index-facts-invalidate.ts` (who may end a fact) | `fact-events.ts`, `fact-undo.ts`, `supersede-sweep.ts`, `tools/facts.ts` | `fact-events.test.ts`, `supersede-sweep.test.ts` |
 | `facts` columns | `fact-events.ts` (its triggers copy every column), `db-backup.ts`, `src/sync/facts-sync.ts` | `fact-events.test.ts`, `db-backup.test.ts` |

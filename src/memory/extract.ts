@@ -135,7 +135,7 @@ export async function runExtraction(
   const rows = (memory as unknown as { db: { prepare: (sql: string) => { all: (...args: unknown[]) => unknown[] } } }).db
     .prepare(
       `SELECT id, path, source, text, updated_at, metadata, session_id FROM chunks
-       WHERE updated_at >= ?
+       WHERE COALESCE(changed_at, updated_at) >= ?
        ORDER BY path, updated_at ASC`
     )
     .all(since) as ChunkRow[];

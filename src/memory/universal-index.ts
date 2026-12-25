@@ -6,6 +6,8 @@
  * every entity page, daily log, session summary and raw session transcript
  * becomes searchable the moment it lands on disk.
  *
+ * Reading, cutting and writing a file is MemoryIndex.indexFile, which the sync
+ * pass calls too; this module says which files there are and when to index them.
  * Idempotent via content_hash dedup (see MemoryIndex.indexChunksIdempotent).
  * Repeated backfill passes only embed genuinely new chunks.
  *
@@ -15,36 +17,20 @@
  * pre-migration; the 'mind' value remains in the CanonicalSource union so
  * those rows stay readable, but no new chunks are written.
  *
- * Every file read here is ASYNC on purpose. These indexers are driven both
- * from write-through paths and from the corpus-wide backfill walk
- * (universal-index-backfill.ts, which also yields between files); a
- * synchronous read on either path blocks the whole server's event loop.
+ * These indexers are driven both from write-through paths and from the
+ * corpus-wide backfill walk (universal-index-backfill.ts). One file is read in
+ * one step (index-memory-file.ts says why); the walk yields between files, which
+ * is what keeps it from blocking the server's event loop.
  */
 
 import { existsSync, readdirSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { join, basename } from "node:path";
-import { createHash } from "node:crypto";
 import type { MemoryIndex } from "../memory/index.js";
-import type { CanonicalSource, ChunkMetadata, Chunk } from "./types.js";
-import { withChunkProvenance } from "./search-helpers.js";
-import { chunkText, buildSessionChunks } from "./chunking.js";
+import type { CanonicalSource } from "./types.js";
+import type { IndexFileOptions } from "./index-memory-file.js";
+import { rootMemoryFileSource } from "./index-files.js";
 import { isExcludedFromTranscriptSearch } from "./synthetic-sessions.js";
 import { runBackfill, type BackfillReport, type IndexResult } from "./universal-index-backfill.js";
-
-import { createLogger } from "../logger.js";
-const logger = createLogger("memory.universal-index");
-
-const SECTION_CHUNK_CHARS = 3200;
-const SECTION_OVERLAP_CHARS = 0;
-
-function sha256(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
-}
-
-async function safeRead(path: string): Promise<string | null> {
-  try { return await readFile(path, "utf-8"); } catch { return null; }
-}
 
 function slugifyEntity(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -53,70 +39,6 @@ function slugifyEntity(name: string): string {
 // Both shapes now live with the walk that produces them; re-exported here so
 // existing importers of this module keep working.
 export type { IndexResult, BackfillReport } from "./universal-index-backfill.js";
-
-// ── Heading-aware section chunker ────────────────────────────────────────
-//
-// Markdown files in the memory dir have meaningful sections (## Facts,
-// ## Opinions, ## Consolidated YYYY-MM-DD). Splitting at heading boundaries
-// keeps each chunk semantically self-contained — search hits land on a
-// coherent slice of context, not mid-paragraph.
-//
-// Falls back to simple char-cap chunking when sections are too long.
-
-function chunkBySections(
-  content: string,
-  path: string,
-  source: string,
-  metadata: ChunkMetadata,
-  maxChunkChars = SECTION_CHUNK_CHARS,
-): Chunk[] {
-  const lines = content.split("\n");
-  const sections: { startLine: number; endLine: number; text: string }[] = [];
-  let buf: string[] = [];
-  let bufStart = 1;
-
-  const flush = (endLine: number) => {
-    if (buf.length === 0) return;
-    const text = buf.join("\n").trim();
-    if (text.length > 0) sections.push({ startLine: bufStart, endLine, text });
-    buf = [];
-  };
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const isHeading = /^#{1,6}\s/.test(line);
-    if (isHeading && buf.length > 0) {
-      flush(i);
-      bufStart = i + 1;
-    }
-    if (buf.length === 0) bufStart = i + 1;
-    buf.push(line);
-  }
-  flush(lines.length);
-
-  // Split oversize sections at the char cap
-  const chunks: Chunk[] = [];
-  for (const sec of sections) {
-    if (sec.text.length <= maxChunkChars) {
-      chunks.push({
-        path, source, startLine: sec.startLine, endLine: sec.endLine,
-        text: sec.text, hash: sha256(sec.text), metadata,
-      });
-    } else {
-      const subs = chunkText(sec.text, path, source, maxChunkChars, SECTION_OVERLAP_CHARS, metadata);
-      for (const s of subs) {
-        chunks.push({
-          path, source,
-          startLine: sec.startLine + (s.startLine - 1),
-          endLine: sec.startLine + (s.endLine - 1),
-          text: s.text, hash: s.hash, metadata,
-        });
-      }
-    }
-  }
-
-  return chunks;
-}
 
 // ── UniversalIndex ───────────────────────────────────────────────────────
 
@@ -142,52 +64,26 @@ export class UniversalIndex {
 
   // ── Per-store indexers ─────────────────────────────────────────────────
 
-  async indexEntityPage(slug: string): Promise<IndexResult> {
-    const path = join(this.entitiesDir, `${slug}.md`);
-    const raw = await safeRead(path);
-    if (!raw || !raw.trim()) return { added: 0, removed: 0, unchanged: 0 };
-    const metadata: ChunkMetadata = withChunkProvenance("entity", { source_type: "entity-page" });
-    const chunks = chunkBySections(raw, path, "entity", metadata);
-    return this.memory.indexChunksIdempotent(chunks, path, "entity");
+  async indexEntityPage(slug: string, opts?: IndexFileOptions): Promise<IndexResult> {
+    return this.memory.indexFile(join(this.entitiesDir, `${slug}.md`), "entity", opts);
   }
 
-  async indexDailyLog(date?: Date): Promise<IndexResult> {
-    const d = date || new Date();
-    const dateStr = d.toISOString().split("T")[0];
-    const path = join(this.memoryDir, `${dateStr}.md`);
-    const raw = await safeRead(path);
-    if (!raw || !raw.trim()) return { added: 0, removed: 0, unchanged: 0 };
-    const metadata: ChunkMetadata = withChunkProvenance("daily-log", { source_type: "memory-file", date: dateStr });
-    const chunks = chunkBySections(raw, path, "daily-log", metadata);
-    return this.memory.indexChunksIdempotent(chunks, path, "daily-log");
+  async indexDailyLog(date?: Date, opts?: IndexFileOptions): Promise<IndexResult> {
+    const dateStr = (date || new Date()).toISOString().split("T")[0];
+    return this.memory.indexFile(join(this.memoryDir, `${dateStr}.md`), "daily-log", opts);
   }
 
-  async indexSessionSummary(sessionId: string): Promise<IndexResult> {
-    const path = join(this.summariesDir, `${sessionId}.md`);
-    const raw = await safeRead(path);
-    if (!raw || !raw.trim()) return { added: 0, removed: 0, unchanged: 0 };
-    const metadata: ChunkMetadata = withChunkProvenance("session-summary", {
-      source_type: "memory-file", session_id: sessionId,
-    });
-    const chunks = chunkBySections(raw, path, "session-summary", metadata);
-    return this.memory.indexChunksIdempotent(chunks, path, "session-summary");
+  async indexSessionSummary(sessionId: string, opts?: IndexFileOptions): Promise<IndexResult> {
+    return this.memory.indexFile(join(this.summariesDir, `${sessionId}.md`), "session-summary", opts);
   }
 
-  async indexSessionTranscript(sessionId: string): Promise<IndexResult> {
-    const path = join(this.sessionsDir, `${sessionId}.jsonl`);
-    if (!existsSync(path) || isExcludedFromTranscriptSearch(sessionId)) return { added: 0, removed: 0, unchanged: 0 };
-    const chunks = buildSessionChunks(path, sessionId) as Chunk[];
-    if (chunks.length === 0) return { added: 0, removed: 0, unchanged: 0 };
-    return this.memory.indexChunksIdempotent(chunks, path, "session");
+  async indexSessionTranscript(sessionId: string, opts?: IndexFileOptions): Promise<IndexResult> {
+    if (isExcludedFromTranscriptSearch(sessionId)) return { added: 0, removed: 0, unchanged: 0 };
+    return this.memory.indexFile(join(this.sessionsDir, `${sessionId}.jsonl`), "session", opts);
   }
 
-  async indexPersonalityFile(filename: string): Promise<IndexResult> {
-    const path = join(this.memoryDir, filename);
-    const raw = await safeRead(path);
-    if (!raw || !raw.trim()) return { added: 0, removed: 0, unchanged: 0 };
-    const metadata: ChunkMetadata = withChunkProvenance("personality", { source_type: "memory-file" });
-    const chunks = chunkBySections(raw, path, "personality", metadata);
-    return this.memory.indexChunksIdempotent(chunks, path, "personality");
+  async indexPersonalityFile(filename: string, opts?: IndexFileOptions): Promise<IndexResult> {
+    return this.memory.indexFile(join(this.memoryDir, filename), rootMemoryFileSource(filename), opts);
   }
 
   // ── Backfill ───────────────────────────────────────────────────────────
@@ -207,29 +103,17 @@ export class UniversalIndex {
       this,
       {
         force: opts?.force,
-        forceClear: () => this.clearStoreChunks(["entity", "daily-log", "mind", "session-summary", "session", "personality"]),
       },
     );
   }
 
-  // Force mode: clear path-level idempotency by wiping the stores' chunks.
-  // The per-file indexers then re-insert from scratch. (Cheap on the
-  // embedding side because embedding_cache hits by content_hash.)
-  private clearStoreChunks(sources: CanonicalSource[]): void {
-    const marks = sources.map(() => "?").join(",");
-    try {
-      this.memory["db"].prepare(`DELETE FROM chunks WHERE source IN (${marks})`).run(...sources);
-    } catch (e) { logger.warn("[universal-index] force-clear failed:", (e as Error).message); }
-  }
-
   async reindexStore(source: CanonicalSource, opts?: { force?: boolean }): Promise<number> {
-    if (opts?.force) this.clearStoreChunks([source]);
     let added = 0;
     switch (source) {
       case "entity": {
         if (!existsSync(this.entitiesDir)) return 0;
         for (const f of readdirSync(this.entitiesDir).filter(f => f.endsWith(".md"))) {
-          const r = await this.indexEntityPage(basename(f, ".md"));
+          const r = await this.indexEntityPage(basename(f, ".md"), opts);
           added += r.added;
         }
         return added;
@@ -237,7 +121,7 @@ export class UniversalIndex {
       case "daily-log": {
         if (!existsSync(this.memoryDir)) return 0;
         for (const f of readdirSync(this.memoryDir).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f))) {
-          const r = await this.indexDailyLog(new Date(f.replace(".md", "")));
+          const r = await this.indexDailyLog(new Date(f.replace(".md", "")), opts);
           added += r.added;
         }
         return added;
@@ -257,7 +141,7 @@ export class UniversalIndex {
       case "session-summary": {
         if (!existsSync(this.summariesDir)) return 0;
         for (const f of readdirSync(this.summariesDir).filter(f => f.endsWith(".md"))) {
-          const r = await this.indexSessionSummary(basename(f, ".md"));
+          const r = await this.indexSessionSummary(basename(f, ".md"), opts);
           added += r.added;
         }
         return added;
@@ -265,7 +149,7 @@ export class UniversalIndex {
       case "session": {
         if (!existsSync(this.sessionsDir)) return 0;
         for (const f of readdirSync(this.sessionsDir).filter(f => f.endsWith(".jsonl") && !f.startsWith("."))) {
-          const r = await this.indexSessionTranscript(basename(f, ".jsonl"));
+          const r = await this.indexSessionTranscript(basename(f, ".jsonl"), opts);
           added += r.added;
         }
         return added;
@@ -273,7 +157,7 @@ export class UniversalIndex {
       case "personality": {
         if (!existsSync(this.memoryDir)) return 0;
         for (const f of readdirSync(this.memoryDir).filter(f => f.endsWith(".md") && !/^\d{4}-\d{2}-\d{2}\.md$/.test(f))) {
-          const r = await this.indexPersonalityFile(f);
+          const r = await this.indexPersonalityFile(f, opts);
           added += r.added;
         }
         return added;
@@ -320,4 +204,4 @@ export function _createUniversalIndexForTest(memory: MemoryIndex): UniversalInde
 }
 
 // Re-export for test inspection
-export { slugifyEntity as _slugifyEntity, chunkBySections as _chunkBySections };
+export { slugifyEntity as _slugifyEntity };

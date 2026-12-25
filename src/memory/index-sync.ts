@@ -1,17 +1,14 @@
 import { isHarnessRow } from "../harness-rows.js";
-import { basename, join, sep } from "node:path";
+import { join, sep } from "node:path";
 import type Database from "better-sqlite3";
 import type { Session } from "../types.js";
-import type { CanonicalSource, Chunk, ChunkMetadata, EmbeddingProvider, FileRecord, MemoryConfig } from "./types.js";
-import { buildSessionChunks } from "./chunking.js";
+import type { MemoryConfig } from "./types.js";
+import type { FileSource } from "./index-memory-file.js";
 import { readLegacySessionBlob, readSessionLogRows } from "./session-log-rows.js";
-import { withChunkProvenance } from "./search-helpers.js";
-import { chunkText } from "./chunking.js";
-import { redactForMemoryIndex, safeReadTextFile } from "./utils.js";
-import { encodeEmbedding } from "./embedding-codec.js";
-import { embedChunksWithRetry, pruneEmbeddingCache } from "./index-embedding.js";
-import { embeddableChunks } from "./embedding-reach.js";
-import { listMemoryFiles, listSessionFiles, extractDateFromPath } from "./index-files.js";
+import { redactForMemoryIndex } from "./utils.js";
+import { yieldEventLoop } from "../util/time.js";
+import { pruneEmbeddingCache } from "./index-embedding.js";
+import { listMemoryFiles, listSessionFiles } from "./index-files.js";
 import { PROJECT_DOC_PATH_ROOT } from "./project-docs/paths.js";
 import { INBOX_PATH_ROOT } from "./inbox-recall.js";
 
@@ -125,138 +122,10 @@ export function repointFile(
   return doRepoint();
 }
 
-async function indexFile(
-  db: InstanceType<typeof Database>,
-  embeddingProvider: EmbeddingProvider | null,
-  config: MemoryConfig,
-  hasFts: boolean,
-  hasVec: boolean,
-  file: FileRecord
-): Promise<void> {
-  // Clock preservation. This lane drops and reinserts EVERY chunk of a
-  // changed file, so without this snapshot any file touch (consolidation's
-  // nightly appendFileSync on entity pages, most commonly) would re-stamp
-  // 90-day-old facts with updated_at = now — and updated_at is the staleness
-  // clock the recall formatter renders as relative age. Snapshot the prior
-  // chunks before the wipe; on reinsert a chunk keeps its original clock when
-  //   (a) its content_hash matches a prior chunk exactly (unchanged content), or
-  //   (b) its text CONTAINS a prior chunk's text — the append case. A small
-  //       entity page is a single chunk (well under chunkTokens), so a nightly
-  //       append merges old+new into one chunk with a NEW hash; without the
-  //       containment rule the 90-day-old fact inside would read "just now".
-  // Ties/multiple matches keep the OLDEST clock — never freshen by accident;
-  // a mixed old+new chunk is aged by its oldest content so the stale caveat
-  // stays honest. Genuinely new or edited content gets Date.now().
-  const priorChunks: Array<{ hash: string | null; text: string; updated_at: number }> = [];
-  try {
-    const rows = db
-      .prepare("SELECT content_hash, text, updated_at FROM chunks WHERE path = ?")
-      .all(file.path) as Array<{ content_hash: string | null; text: string | null; updated_at: number }>;
-    for (const r of rows) {
-      priorChunks.push({ hash: r.content_hash, text: (r.text ?? "").trim(), updated_at: r.updated_at });
-    }
-  } catch {}
-  const preservedClock = (newHash: string, newText: string): number | undefined => {
-    let clock: number | undefined;
-    for (const p of priorChunks) {
-      const match = p.hash === newHash || (p.text.length > 0 && newText.includes(p.text));
-      if (match && (clock === undefined || p.updated_at < clock)) clock = p.updated_at;
-    }
-    return clock;
-  };
-
-  removeFile(db, hasFts, hasVec, file.path);
-
-  let chunks: Chunk[];
-
-  if (file.source === "session") {
-    // Strip whichever extension is on the file path (.jsonl post migration,
-    // .json on legacy callers) to recover the bare session id.
-    const sessionId = basename(file.path, file.path.endsWith(".jsonl") ? ".jsonl" : ".json");
-    chunks = buildSessionChunks(file.path, sessionId) as Chunk[];
-    if (chunks.length === 0) return;
-    if (!file.path.endsWith(".jsonl")) {
-      const date = legacySessionDate(file.path);
-      for (const c of chunks) if (c.metadata) c.metadata = { ...c.metadata, date: c.metadata.date ?? date };
-    }
-  } else {
-    const raw = safeReadTextFile(file.path);
-    if (!raw) return;
-    if (!raw.trim()) return;
-    const maxChunkChars = config.chunkTokens * config.charsPerToken;
-    const overlapChars = config.chunkOverlap * config.charsPerToken;
-    const metadata: ChunkMetadata = withChunkProvenance(file.source as CanonicalSource, {
-      source_type: file.source === "entity" ? "entity-page" : "memory-file",
-      date: extractDateFromPath(file.path),
-    });
-    chunks = chunkText(raw, file.path, file.source, maxChunkChars, overlapChars) as Chunk[];
-    for (const c of chunks) c.metadata = metadata;
-  }
-
-  if (chunks.length === 0) return;
-
-  if (embeddingProvider) {
-    await embedChunksWithRetry(db, embeddingProvider, config, embeddableChunks(embeddingProvider, file.source, chunks));
-  }
-
-  const insertChunk = db.prepare(`
-    INSERT INTO chunks (path, source, start_line, end_line, text, hash, content_hash, embedding, updated_at, metadata, session_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  const insertFts = hasFts
-    ? db.prepare(
-        `INSERT INTO chunks_fts (rowid, text) VALUES (?, ?)`
-      )
-    : null;
-
-  const now = Date.now();
-
-  const insertMany = db.transaction(() => {
-    for (const chunk of chunks) {
-      const result = insertChunk.run(
-        chunk.path,
-        chunk.source,
-        chunk.startLine,
-        chunk.endLine,
-        chunk.text,
-        chunk.hash,
-        chunk.hash,
-        chunk.embedding ? encodeEmbedding(chunk.embedding) : null,
-        preservedClock(chunk.hash, chunk.text) ?? now,
-        chunk.metadata ? JSON.stringify(chunk.metadata) : null,
-        chunk.metadata?.session_id ?? null
-      );
-
-      const chunkId = result.lastInsertRowid;
-
-      if (insertFts) {
-        insertFts.run(chunkId, chunk.text);
-      }
-
-      if (hasVec && chunk.embedding) {
-        try {
-          db
-            .prepare("INSERT INTO chunks_vec (chunk_id, embedding) VALUES (?, ?)")
-            .run(chunkId, new Float32Array(chunk.embedding));
-        } catch {
-        }
-      }
-    }
-
-    db
-      .prepare(
-        "INSERT OR REPLACE INTO files (path, source, hash, mtime, size) VALUES (?, ?, ?, ?, ?)"
-      )
-      .run(file.path, file.source, file.hash, file.mtime, file.size);
-  });
-
-  insertMany();
-}
-
 export interface SyncDeps {
   db: InstanceType<typeof Database>;
-  embeddingProvider: EmbeddingProvider | null;
+  /** Bring one changed file's chunks up to date (index-memory-file.ts). */
+  indexFile(path: string, source: FileSource): Promise<unknown>;
   config: MemoryConfig;
   hasFts: boolean;
   hasVec: boolean;
@@ -308,7 +177,9 @@ export async function syncIndex(deps: SyncDeps): Promise<void> {
         }
       }
 
-      await indexFile(deps.db, deps.embeddingProvider, deps.config, deps.hasFts, deps.hasVec, file);
+      await deps.indexFile(file.path, file.source as FileSource);
+      // A pass over many changed files runs beside chats and searches.
+      await yieldEventLoop();
 
       if (file.source === "session") {
         deps.sessionDeltas.set(file.path, {
@@ -346,11 +217,4 @@ export async function syncIndex(deps: SyncDeps): Promise<void> {
   } finally {
     deps.syncInProgressRef.value = false;
   }
-}
-
-/** A pre-migration `{id}.json` blob's start date — the only format the row
- *  reader does not cover. */
-function legacySessionDate(path: string): string | undefined {
-  const createdAt = readLegacySessionBlob(path)?.createdAt;
-  return createdAt ? new Date(createdAt).toISOString().split("T")[0] : undefined;
 }

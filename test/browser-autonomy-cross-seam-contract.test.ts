@@ -9,10 +9,6 @@ import {
 	scanEvaluateScript,
 	sensitivePageActionDecision,
 } from "../src/browser/guards.js";
-import {
-	buildComposerInjector,
-	TWITTER_COMPOSER_SELECTORS,
-} from "../src/protocols/packs/composer-inject.js";
 
 /**
  * C8 cross-seam CONTRACT test.
@@ -23,7 +19,7 @@ import {
  * remove the sensitive-page safety net, supervised mode still gates on demand,
  * the CSP built for a page is correctly registrable-domain-scoped, and the
  * retired egress regex is now covered by CSP while the read-into-context /
- * dynamic-exec blocklist and the composer injector still agree.
+ * dynamic-exec blocklist still holds.
  */
 describe("C8 cross-seam contract — autonomous browser + CSP egress defense compose", () => {
 	// ── Seam 1: Autonomous default (C1) ──────────────────────────────
@@ -98,25 +94,14 @@ describe("C8 cross-seam contract — autonomous browser + CSP egress defense com
 	// site). The CSP must NOT scope connect-src/img-src/etc. anymore — a page's
 	// own CDN loads have to render — and cross-origin exfil is covered instead by
 	// src/browser/page-egress-taint.ts (a payload-inspecting per-hop gate).
-	// ── Seam 5: Egress is now CSP-not-regex; reads + composer still agree (C6/C7) ─
-	describe("egress regex retired, read/exec blocklist + composer injector still hold", () => {
+	// ── Seam 5: Egress is now CSP-not-regex; reads still agree (C6/C7) ─
+	describe("egress regex retired, read/exec blocklist still holds", () => {
 		it("fetch(...) is NO LONGER blocked by the evaluate scanner (CSP owns egress now)", () => {
 			expect(scanEvaluateScript("fetch('https://x')")).toBeNull();
 		});
 
 		it("a document.cookie READ is STILL blocked (CSP can't stop read-into-model-context)", () => {
 			expect(scanEvaluateScript("return document.cookie")).not.toBeNull();
-		});
-
-		it("the SHARED composer injector passes the REAL scanEvaluateScript (C7 seam intact)", () => {
-			const js = buildComposerInjector(
-				"Line one\nLine two — don't break!",
-				TWITTER_COMPOSER_SELECTORS,
-			);
-			// The injector is an arrow IIFE with no fetch/eval/Function/window[…]/
-			// document.cookie tokens — it must NOT trip the blocklist, or every
-			// composer post would be spuriously blocked.
-			expect(scanEvaluateScript(js)).toBeNull();
 		});
 	});
 });

@@ -36,6 +36,7 @@ import { serveOperatorSocket } from "../server/ws-operator-auth.js";
 import type { RtcIceCandidate } from "../webrtc/werift.js";
 import { createPeerAudioRouter } from "./voice-peer-session.js";
 import type { VoiceDevice } from "../channel-context.js";
+import { runForSession } from "../session/private-session.js";
 const logger = createLogger("voice.audio-ws");
 
 /** A photo or file the user showed the agent on the call (or the camera's frame): the
@@ -118,9 +119,23 @@ export function closeAllVoiceSessions(): void {
 }
 
 /** Register the real voice-session factory. Called from server.ts once the
- *  voice orchestrator is initialized (Phase 3). */
+ *  voice orchestrator is initialized (Phase 3). A call runs as its chat's
+ *  work, its transcription and speech included, on every transport: a private
+ *  chat's sound and words go to no cloud model (session/private-session.ts). */
 export function setVoiceSessionFactory(factory: VoiceSessionFactory): void {
-  sessionFactory = factory;
+  sessionFactory = (ctx) => asChatWork(ctx.sessionId, runForSession(ctx.sessionId, () => factory(ctx)));
+}
+
+/** `session` with every method run as the work of its chat. Read per call, so
+ *  a chat made private during a call is private from the next frame on. */
+function asChatWork(sessionId: string, session: VoiceSession): VoiceSession {
+  return new Proxy(session, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => runForSession(sessionId, () => value.apply(target, args) as unknown);
+    },
+  });
 }
 
 /** The currently-registered factory. The broker voice bridge reuses the SAME factory

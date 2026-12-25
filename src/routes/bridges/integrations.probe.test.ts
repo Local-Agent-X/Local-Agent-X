@@ -91,7 +91,7 @@ async function probe(config: unknown, vaultSeed: Record<string, string>) {
     req as unknown as Parameters<typeof handleIntegrationsRoutes>[2],
     res as unknown as Parameters<typeof handleIntegrationsRoutes>[3],
     {
-      secretsStore: { get: (name: string) => vaultSeed[name], set: (name: string, value: string) => { vaultSeed[name] = value; } },
+      secretsStore: { get: (name: string) => vaultSeed[name], set: (name: string, value: string) => { vaultSeed[name] = value; }, destinationDecision: () => "approved" },
       integrations: { get: () => config },
     } as unknown as Parameters<typeof handleIntegrationsRoutes>[4],
     "operator",

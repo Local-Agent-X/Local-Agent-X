@@ -20,8 +20,8 @@ import { socialProtocols } from "./packs/social.js";
 import { developerProtocols } from "./packs/developer.js";
 import { researchProtocols } from "./packs/research.js";
 import { communicationProtocols } from "./packs/communication.js";
-import { buildCaptionInjector, formatCaptionForInstagram, instagramPost } from "./packs/instagram.js";
-import { buildComposerToolContent, COMPOSER_SITES } from "./packs/composer-inject.js";
+import { formatCaptionForInstagram, instagramPost } from "./packs/instagram.js";
+import { buildComposerToolContent, COMPOSER_SITES, composerInsertSteps } from "./packs/composer-text.js";
 import {
   loadBundledProtocols, loadImportedProtocols,
   stampBuiltinSource, stampCustomSource, mergeByName,
@@ -289,7 +289,7 @@ export function createCoreProtocolTools(): ToolDefinition[] {
 
     {
       name: "protocol_format_caption",
-      description: "Format a caption for Instagram posting. Returns the properly formatted caption AND the JavaScript code to inject it into Instagram's composer without breaking line breaks or duplicating text. Use it before inserting a caption.",
+      description: "Format a caption for Instagram posting. Returns the properly formatted caption and how to insert it into Instagram's composer with its line breaks kept and no duplicate. Use it before inserting a caption.",
       parameters: {
         type: "object",
         properties: {
@@ -300,7 +300,6 @@ export function createCoreProtocolTools(): ToolDefinition[] {
       async execute(args) {
         const raw = String(args.caption || "");
         const formatted = formatCaptionForInstagram(raw);
-        const jsCode = buildCaptionInjector(formatted);
 
         // Character count check
         const charCount = formatted.length;
@@ -318,12 +317,7 @@ export function createCoreProtocolTools(): ToolDefinition[] {
             `Characters: ${charCount}/2200 | Hashtags: ${hashtagCount}/30`,
             warnings.length ? warnings.join("\n") : "✅ Within limits",
             "",
-            "## To insert into Instagram, use browser 'evaluate' action with this code:",
-            "```js",
-            jsCode,
-            "```",
-            "",
-            "⚠️ After inserting, ALWAYS take a snapshot to verify the caption appears exactly ONCE and is properly formatted.",
+            composerInsertSteps(COMPOSER_SITES.instagram),
           ].join("\n"),
         };
       },
@@ -331,7 +325,7 @@ export function createCoreProtocolTools(): ToolDefinition[] {
 
     {
       name: "protocol_format_composer",
-      description: "Format text for ANY rich-text social composer (Instagram, X/Twitter, and future sites) and get the JavaScript to inject it via the browser 'evaluate' action without breaking line breaks or duplicating text. Use this instead of the structured 'fill' action for Lexical/contenteditable composers.",
+      description: "Format text for ANY rich-text social composer (Instagram, X/Twitter, and future sites) and learn how to insert it with the browser 'fill' action, line breaks kept and no duplicate.",
       parameters: {
         type: "object",
         properties: {

@@ -66,7 +66,7 @@ async function compactSession(ctx: ServerContext, sessionId: string): Promise<Re
   // compaction uses — so the button produces a real digest, not a flat quote
   // dump. Fall back to a transcript digest when the LLM call is disabled,
   // times out, or fails, so the button never errors.
-  let summaryBody = await summarizeOldMessages(oldMessages);
+  let summaryBody = await summarizeOldMessages(oldMessages, { sessionId });
   if (!summaryBody) {
     const lines: string[] = [];
     for (const m of oldMessages) {

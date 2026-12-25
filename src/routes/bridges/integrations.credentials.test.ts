@@ -101,6 +101,7 @@ async function request(
     set: vi.fn((name: string, value: string) => { vault.set(name, value); }),
     delete: vi.fn((name: string) => vault.delete(name)),
     has: vi.fn((name: string) => vault.has(name)),
+    approveDestination: vi.fn(() => true),
   };
   const integrations = {
     get: vi.fn(() => config),

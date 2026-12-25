@@ -2,9 +2,10 @@
 // every path that embeds (first index and the background re-embed), and the
 // memory sync never sweeps project documents away as missing files.
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { markSessionPrivate } from "../session/private-session.js";
 import { MemoryIndex } from "./index.js";
 import { countChunksMissingEmbedding, reembedMissingChunks } from "./index-embedding.js";
 import { DEFAULT_MEMORY_CONFIG, type Chunk, type EmbeddingProvider } from "./types.js";
@@ -70,6 +71,50 @@ describe("which embedder sees a project document", () => {
     await reembedMissingChunks(memory["db"], cloud, DEFAULT_MEMORY_CONFIG, false);
     expect(cloud.seen).toEqual([]);
     expect(countChunksMissingEmbedding(memory["db"], recordingProvider(true))).toBe(1);
+  });
+});
+
+describe("which embedder sees a private chat's transcript", () => {
+  const before = process.env.LAX_DATA_DIR;
+  beforeEach(() => { process.env.LAX_DATA_DIR = tempDir; markSessionPrivate("chat-private"); });
+  afterEach(() => { if (before === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = before; });
+
+  const said = (sessionId: string): Chunk => ({ ...chunk(`said in ${sessionId}`), metadata: { session_id: sessionId } as Chunk["metadata"] });
+
+  it("a cloud one never does, on first index or re-embed; another chat's it does", async () => {
+    const cloud = recordingProvider(false);
+    await memory.setEmbeddingProvider(cloud);
+    for (const id of ["chat-private", "chat-plain"]) {
+      await memory.indexChunks([said(id)], `session-live/${id}`, "session");
+      await memory.indexChunksIdempotent([said(id)], `session-live/${id}-2`, "session");
+    }
+    expect(cloud.seen).toContain("said in chat-plain");
+    expect(cloud.seen).not.toContain("said in chat-private");
+
+    memory["db"].prepare("UPDATE chunks SET embedding = NULL").run();
+    memory["db"].prepare("DELETE FROM embedding_cache").run();
+    cloud.seen.length = 0;
+    expect(countChunksMissingEmbedding(memory["db"], cloud)).toBe(2);
+    await reembedMissingChunks(memory["db"], cloud, DEFAULT_MEMORY_CONFIG, false);
+    expect(new Set(cloud.seen)).toEqual(new Set(["said in chat-plain"]));
+    expect(countChunksMissingEmbedding(memory["db"], recordingProvider(true))).toBe(2);
+  });
+
+  it("nor when the sync reads it from the sessions folder", async () => {
+    const cloud = recordingProvider(false);
+    await memory.setEmbeddingProvider(cloud);
+    mkdirSync(join(tempDir, "sessions"), { recursive: true });
+    for (const id of ["chat-private", "chat-plain"]) {
+      const row = (role: string, content: string) => JSON.stringify({ kind: "msg", message: { role, content } });
+      writeFileSync(join(tempDir, "sessions", `${id}.jsonl`), [
+        JSON.stringify({ kind: "meta", id, title: id, createdAt: 1, updatedAt: 2 }),
+        row("user", `a long enough question asked in ${id}`), row("assistant", `a long enough answer given in ${id}`),
+      ].join("\n") + "\n");
+    }
+    memory["dirty"] = true;
+    await memory.sync();
+    expect(cloud.seen.join("\n")).toContain("asked in chat-plain");
+    expect(cloud.seen.join("\n")).not.toContain("asked in chat-private");
   });
 });
 

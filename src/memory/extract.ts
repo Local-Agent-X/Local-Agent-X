@@ -20,6 +20,7 @@ import { guardedRewrite } from "../context-manager/llm-rewrite-guard.js";
 import { runMemoryGate } from "./write-safely.js";
 import { createImportedMemoryContext, createInternalMemoryContext } from "./promotion-gate.js";
 import { IMPORTED_FACT_SOURCE_PREFIX } from "./fact-provenance-label.js";
+import { runForSession } from "../session/private-session.js";
 
 export interface ExtractionOptions {
   lookbackHours?: number;       // default 24
@@ -49,6 +50,7 @@ interface ChunkRow {
   text: string;
   updated_at: number;
   metadata: string | null;
+  session_id: string | null;
 }
 
 /**
@@ -132,7 +134,7 @@ export async function runExtraction(
   // Fetch chunks from the lookback window, grouped by session path
   const rows = (memory as unknown as { db: { prepare: (sql: string) => { all: (...args: unknown[]) => unknown[] } } }).db
     .prepare(
-      `SELECT id, path, source, text, updated_at, metadata FROM chunks
+      `SELECT id, path, source, text, updated_at, metadata, session_id FROM chunks
        WHERE updated_at >= ?
        ORDER BY path, updated_at ASC`
     )
@@ -161,9 +163,11 @@ export async function runExtraction(
     const chunks = bySession.get(sessionPath)!.slice(0, maxChunksPerSession);
     result.sessionsAnalyzed++;
     result.chunksAnalyzed += chunks.length;
+    // A chat's transcript is read as that chat's work (session/private-session.ts).
+    const chat = chunks[0].session_id ?? undefined;
 
     try {
-      const extractedText = await extractFactsFromSession(sessionPath, chunks, opts);
+      const extractedText = await runForSession(chat, () => extractFactsFromSession(sessionPath, chunks, opts));
       if (!extractedText) {
         // Every null response is a silent failure — log the first few so
         // the user knows something's wrong (e.g., Ollama unreachable,
@@ -199,11 +203,11 @@ export async function runExtraction(
         target: "memory:retain",
         promotion,
       });
-      const { facts, decisions } = await memory.retainSmart(gated, sourceFile, 0, {
+      const { facts, decisions } = await runForSession(chat, () => memory.retainSmart(gated, sourceFile, 0, {
         resolverOpts: { provider: opts.provider, model: opts.model },
         promotion,
         occurredAt: occurredAtFromChunks(chunks),
-      });
+      }));
 
       result.factsExtracted += facts.length;
       for (const d of decisions) {

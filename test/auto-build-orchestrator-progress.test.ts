@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,11 +8,14 @@ const scripted = vi.hoisted(() => ({
   lastChunk: 2,
   /** The landed chunks the last run was started with. */
   landedGiven: undefined as number[] | undefined,
+  /** The private chat the last run's judgments would answer to. */
+  privateTo: undefined as string | null | undefined,
 }));
 
 vi.mock("../src/auto-build/loop.js", () => ({
   runBuildLoop: vi.fn(async (opts: { onEvent?: (event: Record<string, unknown>) => void; landedChunks?: number[] }) => {
     scripted.landedGiven = opts.landedChunks;
+    scripted.privateTo = privateSessionInScope();
     const events = scripted.events.map(event => ({ ...event, elapsedMs: 0 }));
     for (const event of events) opts.onEvent?.(event);
     return {
@@ -38,6 +41,7 @@ vi.mock("../src/ops/session-bridge.js", () => ({
 
 import { startOrchestration } from "../src/auto-build/orchestrator/manager.js";
 import * as state from "../src/auto-build/orchestrator/state.js";
+import { markSessionPrivate, privateSessionInScope } from "../src/session/private-session.js";
 
 let projectDir: string;
 
@@ -62,6 +66,29 @@ beforeEach(() => {
 
 afterEach(() => {
   try { rmSync(projectDir, { recursive: true, force: true }); } catch { /* best-effort */ }
+});
+
+describe("a private chat's build", () => {
+  it("runs as that chat's work with no chat turn around it, as a restart resumes it", async () => {
+    const before = process.env.LAX_DATA_DIR;
+    process.env.LAX_DATA_DIR = projectDir;
+    try {
+      markSessionPrivate("chat-private-build");
+      for (const [sessionId, expected] of [["chat-private-build", "chat-private-build"], ["chat-plain-build", null]] as const) {
+        const dir = join(projectDir, sessionId);
+        mkdirSync(dir);
+        scripted.privateTo = undefined;
+        startOrchestration({
+          sessionId, projectDir: dir, planPath: join(dir, "spec", "plan.md"),
+          plan: { chunks: [{ number: 1 }, { number: 2 }, { number: 3 }] } as never, startingChunk: 1,
+        });
+        await vi.waitFor(() => expect(scripted.privateTo).toBe(expected));
+        await vi.waitFor(() => expect(state.read(dir)?.phase).toBe("halted"));
+      }
+    } finally {
+      if (before === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = before;
+    }
+  });
 });
 
 describe("orchestrator durable chunk progress", () => {

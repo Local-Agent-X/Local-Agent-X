@@ -34,6 +34,14 @@ export function safeReadTextFile(filePath: string): string | null {
   } catch { return null; }
 }
 
+// ── SQL text matching ──
+
+/** Escape `text` for a LIKE pattern, so its `%` and `_` match themselves. The
+ *  statement must say `ESCAPE '\\'`. */
+export function escapeLike(text: string): string {
+  return text.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
 // ── Credential redaction ──
 
 // Memory-only PII shapes (NOT credentials — they stay out of the shared

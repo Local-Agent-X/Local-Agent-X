@@ -3,6 +3,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import { createLogger } from "../logger.js";
 import { stripHarnessMarkers, TOOL_RESULT_ROW_PREFIX } from "../harness-text.js";
 import { guardedRewrite } from "./llm-rewrite-guard.js";
+import { runForSession } from "../session/private-session.js";
 import { currentSummaryBudget, LOCAL_SUMMARY_BUDGET, type SummaryBudget } from "./summary-budget.js";
 
 const logger = createLogger("context-manager");
@@ -34,14 +35,24 @@ Rules:
  * (turn-loop/compact-history.ts), the chat-lane digest (providers/sanitize.ts),
  * and the /api/compact route.
  */
-export async function summarizeOldMessages(
+export function summarizeOldMessages(
   oldMessages: ChatCompletionMessageParam[],
-  /** The chat model's context window, when the caller knows it: a hosted
-   *  summarizer then reads and writes in proportion (summary-budget.ts).
-   *  Absent → the local bound. */
-  opts: { windowTokens?: number } = {},
+  opts: {
+    /** Whose conversation this is, so a private chat's is summarized on this
+     *  machine or not at all (session/private-session.ts). null: no chat's, or
+     *  the caller already runs as the chat's work. */
+    sessionId: string | null;
+    /** The chat model's context window, when the caller knows it: a hosted
+     *  summarizer then reads and writes in proportion (summary-budget.ts).
+     *  Absent → the local bound. */
+    windowTokens?: number;
+  },
 ): Promise<string | null> {
-  const budget = await currentSummaryBudget(opts.windowTokens);
+  return runForSession(opts.sessionId ?? undefined, () => writeSummary(oldMessages, opts.windowTokens));
+}
+
+async function writeSummary(oldMessages: ChatCompletionMessageParam[], windowTokens: number | undefined): Promise<string | null> {
+  const budget = await currentSummaryBudget(windowTokens);
   const transcript = buildSummaryTranscript(oldMessages, budget);
 
   const basePrompt = `Conversation segment to summarize (${oldMessages.length} messages):\n\n${transcript}`;

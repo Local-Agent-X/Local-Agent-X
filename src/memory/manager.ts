@@ -21,6 +21,7 @@ import { appendToDailyLogSafely } from "./write-safely.js";
 import { requestEndOfTurnExtraction } from "./extraction-coalescer.js";
 import { runAsSideWork } from "../local-runtimes/conversation-quiet.js";
 import { getSessionProject } from "../session/project.js";
+import { privateSessionInScope, runForSession } from "../session/private-session.js";
 import { createLogger } from "../logger.js";
 import { createUserEvidenceCapability } from "./promotion-gate.js";
 
@@ -282,10 +283,16 @@ export class MemoryManager {
 
   /**
    * Post-turn: extract durable facts from the exchange and append a daily-log
-   * entry. Skipped for trivial tool requests.
+   * entry. Skipped for trivial tool requests. Run as the chat's work, whoever
+   * calls it (a typed turn, a spoken one, a turn saved after a restart), so a
+   * private chat's words go to no cloud model (session/private-session.ts).
    */
   async persistTurn(input: PersistTurnInput): Promise<void> {
     if (input.skip) return;
+    await runForSession(input.sessionId, () => this.learnFromTurn(input));
+  }
+
+  private async learnFromTurn(input: PersistTurnInput): Promise<void> {
     try {
       await autoExtractAndSave(this.index, input.userMessage, input.agentResponse, input.sessionId, input.hasExternalTaint, input.userMessageId);
     } catch (e) {
@@ -302,7 +309,9 @@ export class MemoryManager {
       .catch((e) => logger.warn("plan notice failed:", (e as Error).message));
     try {
       const userSnippet = input.userMessage.slice(0, 300).replace(/\n/g, " ");
-      if (userSnippet.length > 10) {
+      // The daily log is read by every chat and by cloud models: a private
+      // chat's own words stay in its transcript, which memory search indexes.
+      if (userSnippet.length > 10 && !privateSessionInScope()) {
         const content = `User: ${userSnippet}`;
         const target = this.index.getDailyLogPath();
         const sessionId = input.sessionId ?? "default";

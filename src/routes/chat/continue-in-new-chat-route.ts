@@ -4,7 +4,10 @@ import { summarizeOldMessages } from "../../context-manager/compaction.js";
 import { ContinueInNewChatSchema, validateBody } from "../../route-schemas.js";
 import type { ServerContext } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
+import { isPrivateSession, keepCopyPrivate } from "../../session/private-session.js";
 import { hasActiveTurn } from "../../session/turn-lock.js";
+
+const NO_PRIVATE_SUMMARY = "This chat is private, so only a model on this machine may summarize it, and none answered. Pick a local model for this chat and try again.";
 
 /**
  * POST /api/compact/continue — carry a long chat into a new one as a summary.
@@ -35,8 +38,10 @@ export async function handleContinueInNewChatRoute(
   const target = ctx.getOrCreateSession(newSessionId);
   if (target.messages.length > 0) { json(200, { ok: false, reason: "The new chat already has messages." }); return true; }
 
-  const summary = await summarizeOldMessages(from.messages);
-  if (!summary) { json(200, { ok: false, reason: "The summary could not be written (the model did not answer). Try again, or use Compact." }); return true; }
+  const summary = await summarizeOldMessages(from.messages, { sessionId });
+  if (!summary) { json(200, { ok: false, reason: isPrivateSession(sessionId) ? NO_PRIVATE_SUMMARY : "The summary could not be written (the model did not answer). Try again, or use Compact." }); return true; }
+  // Before the summary is in it: the new chat holds the old one's content.
+  keepCopyPrivate(sessionId, newSessionId);
   target.messages = [{
     role: "system",
     content: `[CONTINUED FROM AN EARLIER CHAT — its ${from.messages.length} messages, summarized]\n${summary}\n[END OF SUMMARY — the conversation continues here]`,

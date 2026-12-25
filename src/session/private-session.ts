@@ -8,11 +8,15 @@
  * (local-only-policy.ts) is broader and separate.
  *
  * Which chat a model call serves is carried by an async scope, opened where a
- * chat's work runs (the scheduler's op launch, the execution worker), so the
- * calls inside it (the turn, its classifiers, compaction, a build's
- * judgments) are checked without each one passing the session down. Every
- * place that sends a model request calls refuseCloudModelSend first
- * (private-session-sends.test.ts holds the list).
+ * chat's work runs, so the calls inside it (the turn, its classifiers,
+ * compaction, a build's judgments) are checked without each one passing the
+ * session down. The functions a chat's work goes through open it themselves
+ * (the scheduler's op launch, tool calls, request preparation, the end of a
+ * turn, the conversation summary, a voice call), so no route or job calling
+ * one has to remember to; private-session-callers.test.ts lists them and every
+ * file that makes a single model call. Every place that sends a model request
+ * calls refuseCloudModelSend first (private-session-sends.test.ts holds the
+ * list).
  *
  * A chat is marked by a file of its own under private-sessions/, so the mark
  * cannot be lost to a damaged shared record: once private, it stays private.
@@ -20,11 +24,11 @@
  * after a restart.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { isLoopbackUrl } from "../local-only-policy.js";
-import { isPinnableSessionId } from "./model-pin.js";
+import { isPinnableSessionId, sessionModelPins } from "./model-pin.js";
 
 const scope = new AsyncLocalStorage<{ sessionId: string }>();
 
@@ -41,6 +45,22 @@ export function markSessionPrivate(sessionId: string): void {
   if (!isPinnableSessionId(sessionId)) throw new Error("invalid session id");
   mkdirSync(join(getLaxDir(), "private-sessions"), { recursive: true });
   writeFileSync(markerPath(sessionId), new Date().toISOString());
+}
+
+/** Every chat marked private. */
+export function privateSessionIds(): string[] {
+  const dir = join(getLaxDir(), "private-sessions");
+  return existsSync(dir) ? readdirSync(dir).filter(isPinnableSessionId) : [];
+}
+
+/** A chat that starts from a private one's words (a fork, a summary carried
+ *  into a new chat) is private too, on the model the first one ran on. */
+export function keepCopyPrivate(fromId: string, toId: string): void {
+  if (!isPrivateSession(fromId)) return;
+  markSessionPrivate(toId);
+  const pins = sessionModelPins();
+  const pin = pins.get(fromId);
+  if (pin) pins.set(toId, { provider: pin.provider, model: pin.model, ...(pin.effort ? { effort: pin.effort } : {}) });
 }
 
 /** Run `fn` as the work of `sessionId`; a private session's scope makes every

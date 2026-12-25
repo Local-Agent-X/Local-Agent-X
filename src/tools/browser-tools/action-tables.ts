@@ -75,10 +75,11 @@ export const READ_ONLY_ACTIONS = sealedTable(["snapshot", "extract", "screenshot
 // content is private like any page's, and no one site holds it
 // (tool-execution/private-read-record.ts).
 export const BROWSER_LIST_ACTIONS = sealedTable(["tabs", "history", "bookmarks", "downloads"]);
-// Page-script evaluation is nominally inspection-only, but executing arbitrary
-// page JavaScript can still invoke getters or site-defined functions with side
-// effects. Dialog responses can likewise advance a challenge. Keep escape and
-// observation actions available while the user completes verification.
+// Page-script evaluation is inspection-only (Chromium enforces it; Firefox and
+// WebKit go by the script's spelling, browser/inspect-script.ts), but a
+// challenge page is no place to run a model's script. Dialog responses can
+// advance a challenge. Keep escape and observation actions available while the
+// user completes verification.
 //
 // Two more are blocked here despite not being "advancing" actions:
 //   - emulate destroys the session's browser context and re-navigates, which

@@ -9,15 +9,19 @@
  * and it trusted HTTP 200, which Slack sends for a bad token too.
  *
  * Only the integration's own credentials are ever placed: a built-in's, or a
- * custom integration's primary. A custom integration's base URL and headers
- * are authored over the network, and resolving any {{NAME}} would make this
- * button send any stored secret anywhere.
+ * custom integration's primary. A custom integration's base URL, headers and
+ * credential names are authored over the network, by the agent as readily as by
+ * the user, so naming a secret does not make it the integration's: the vault
+ * must hold that secret as bound to this address (ADR 0005), which the user
+ * does by connecting the integration. Whatever is sent goes to the declared
+ * address's own origin, redirects included.
  */
 import { canonicalFetch } from "../tools/web-egress.js";
 import { outboundStartingHeaders } from "../tools/http-request-transport.js";
 import { credentialHeader, keptSecretName, otherHeaders } from "./auth.js";
 import { freshenAppTokens, type AppTokenVault } from "./app-tokens.js";
 import { baseUrlOf } from "./site.js";
+import { normalizeDestination, type DestinationDecision } from "../secret-destinations.js";
 import type { IntegrationConfig } from "./types.js";
 
 export interface ConnectionCheckResult {
@@ -26,6 +30,20 @@ export interface ConnectionCheckResult {
   statusText?: string;
   /** Why it failed, in words for the user. */
   reason?: string;
+  /** Nothing was sent: the user has not approved this secret for this address. */
+  needsApproval?: { secret: string; origin: string };
+}
+
+/** The vault as Test uses it: the values, and where each may go. */
+export interface ConnectionCheckVault extends AppTokenVault {
+  destinationDecision(name: string, destination: string): DestinationDecision;
+}
+
+/** The first of a custom integration's `names` the vault does not hold as
+ *  bound to `origin`: saved for that site, or approved for it by the user.
+ *  The ladder's passing yeses (a running job's) are not a binding. */
+function unboundSecret(names: Iterable<string>, origin: string, vault: ConnectionCheckVault): string | undefined {
+  return [...names].find((name) => vault.get(name) !== undefined && !["origin", "approved"].includes(vault.destinationDecision(name, origin)));
 }
 
 /** The address Test reads: the declared check, or for a custom integration
@@ -89,11 +107,21 @@ function reasonGiven(answer: Record<string, unknown>): string {
   return typeof first?.message === "string" ? first.message : "no reason given";
 }
 
-export async function checkConnection(config: IntegrationConfig, vault: AppTokenVault): Promise<ConnectionCheckResult> {
+/** The credential is for the declared address: a hop elsewhere is not taken,
+ *  since a header with a name of its own would go along. */
+function refuseOtherOrigin(location: string): never {
+  throw new Error(`it redirected to another site (${normalizeDestination(location) ?? "unknown"}), and the credential stays with its own`);
+}
+
+export async function checkConnection(config: IntegrationConfig, vault: ConnectionCheckVault): Promise<ConnectionCheckResult> {
   const base = baseUrlOf(config);
   if (!base) return { ok: false, reason: `${config.name} needs its address. Set it up again in Settings.` };
   const url = checkUrl(config, base);
   if (!url) return { ok: false, reason: `${config.name} declares no way to check its credential.` };
+  // A path can move the host (`@other.example/`), so it is the joined address
+  // that must be the declared one's.
+  const origin = normalizeDestination(base);
+  if (!origin || normalizeDestination(url) !== origin) return { ok: false, reason: `${config.name}'s check is not at its own address.` };
   const kept = keptSecretName(config);
   if (kept) {
     const [failed] = await freshenAppTokens([kept], vault);
@@ -105,12 +133,16 @@ export async function checkConnection(config: IntegrationConfig, vault: AppToken
   const sent = credentialHeader(config);
   if (sent) {
     const own = new Set(kept ? [kept] : config.builtin ? config.credentials.map((c) => c.name) : [config.secretName]);
+    const unbound = config.builtin ? undefined : unboundSecret(own, origin, vault);
+    if (unbound) {
+      return { ok: false, needsApproval: { secret: unbound, origin }, reason: `${unbound} is not approved for ${origin}, so nothing was sent. Test it from Settings to approve it.` };
+    }
     headers[sent.header] = sent.value.replace(/\{\{(\w+)\}\}/g, (match, name: string) => (own.has(name) ? vault.get(name) ?? match : match));
   }
   const post = config.check?.body !== undefined;
   if (post) headers["Content-Type"] = "application/json";
   try {
-    const res = await canonicalFetch(url, { headers, timeoutMs: 10_000, ...(post ? { method: "POST", body: config.check!.body } : {}) });
+    const res = await canonicalFetch(url, { headers, timeoutMs: 10_000, beforeCrossOriginRedirect: refuseOtherOrigin, ...(post ? { method: "POST", body: config.check!.body } : {}) });
     if (!res.ok) {
       const reason = statusReason(config.name, res.status, await failedAnswer(res), config.site !== undefined);
       return { ok: false, status: res.status, statusText: res.statusText, reason };

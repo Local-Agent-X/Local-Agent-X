@@ -17,6 +17,7 @@
 import type { Frame, Locator, Page } from "playwright";
 import type { DurableRef, ObservationRegistry } from "./observation.js";
 import { waitForStability } from "./stability.js";
+import { LINE_BREAK, pressKeyCdp } from "./key-press.js";
 import { stableSelectors } from "./stable-ids.js";
 import { rowContextInPage, rowMatches, rowOfName } from "./ref-row.js";
 import { PASSWORD_FIELD_REFUSAL, PasswordFieldRefused, isPasswordFieldType } from "./password-field-rule.js";
@@ -216,7 +217,16 @@ async function applyOp(page: Page, loc: Locator, op: RefOp, value: string, files
   else {
     // The element itself decides, whatever the snapshot recorded.
     if (isPasswordFieldType(await loc.getAttribute("type", { timeout: CLICK_TIMEOUT }))) throw new PasswordFieldRefused();
-    await loc.fill(value, { timeout: CLICK_TIMEOUT });
+    const lines = value.split(/\r\n?|\n/);
+    const richText = lines.length > 1 && (await loc.evaluate((el) => (el as unknown as { isContentEditable?: boolean }).isContentEditable === true));
+    if (!richText) return loc.fill(value, { timeout: CLICK_TIMEOUT });
+    // A rich-text box gets its lines the way a person types them: handed one
+    // text with newlines in it, an editor that keeps its own document drops them.
+    await loc.fill("", { timeout: CLICK_TIMEOUT });
+    for (const [i, line] of lines.entries()) {
+      if (i > 0) await pressKeyCdp(page, LINE_BREAK, { guard: false });
+      if (line) await page.keyboard.insertText(line);
+    }
   }
 }
 

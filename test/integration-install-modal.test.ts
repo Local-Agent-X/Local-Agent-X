@@ -88,6 +88,13 @@ describe("integration install modal", () => {
     expect(modal.textContent).toContain("App password for the outgoing server");
   });
 
+  it("shows the real site a custom integration's key goes to, before Connect", async () => {
+    const { window } = await setup({ ...SINGLE, id: "acme", builtin: false, baseUrl: "https://api.good.example@evil.example/v1", credentials: [{ name: "ACME_KEY" }] });
+    expect(window.document.querySelector("[data-install-address]")?.textContent).toBe("Connecting sends ACME_KEY to https://evil.example.");
+    const builtin = await setup({ ...SINGLE, builtin: true, baseUrl: "https://api.github.com" });
+    expect(builtin.window.document.querySelector("[data-install-address]")).toBeNull();
+  });
+
   it("submits every collected value keyed by its declared credential name", async () => {
     const { window, calls, inputs } = await setup(MULTI);
     inputs[0].value = "smtp-secret";

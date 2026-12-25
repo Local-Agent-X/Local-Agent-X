@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import type Database from "better-sqlite3";
 import type { FactKind, RetainedFact } from "./types.js";
-import { atomicWriteFileSync, slugify } from "./utils.js";
+import { atomicWriteFileSync, escapeLike, slugify } from "./utils.js";
+import { importPathsOfConversation } from "./import-recall.js";
 import { recallByEntity } from "./index-facts.js";
 import { localDate } from "./retrieval-format.js";
 import { factTrustSuffix } from "./fact-provenance-label.js";
@@ -27,7 +28,7 @@ export function forgetFacts(
   reindexEntity: (slug: string) => void,
   pattern: string
 ): number {
-  const facts = db.prepare("SELECT id, kind, content, entities FROM facts WHERE content LIKE ?").all(`%${pattern}%`) as
+  const facts = db.prepare("SELECT id, kind, content, entities FROM facts WHERE content LIKE ? ESCAPE '\\'").all(`%${escapeLike(pattern)}%`) as
     Array<{ id: number; kind: string; content: string; entities: string }>;
   const affectedEntities = new Set<string>();
   withFactActor(db, "user:erase", () => {
@@ -74,15 +75,25 @@ export function findFacts(
   db: InstanceType<typeof Database>,
   pattern: string
 ): Array<{ id: number; content: string; entities: string[] }> {
-  const rows = db.prepare("SELECT id, content, entities FROM facts WHERE content LIKE ?").all(`%${pattern}%`) as Array<{ id: number; content: string; entities: string }>;
+  const rows = db.prepare("SELECT id, content, entities FROM facts WHERE content LIKE ? ESCAPE '\\'").all(`%${escapeLike(pattern)}%`) as Array<{ id: number; content: string; entities: string }>;
   return rows.map(r => ({ id: r.id, content: r.content, entities: JSON.parse(r.entities || "[]") }));
+}
+
+/** Rows whose path holds the pattern as whole path segments: 'import/chatgpt'
+ *  takes that import source and not 'import/chatgpt-old', and a pattern ending
+ *  in one conversation's id never takes an id that merely starts with it. */
+const PATH_HOLDS = "('/' || replace(path, '\\', '/') || '/') LIKE ? ESCAPE '\\'";
+
+function pathHoldsArg(pathPattern: string): string {
+  const segments = pathPattern.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  return `%/${escapeLike(segments)}/%`;
 }
 
 function forgetChunksWhere(
   db: InstanceType<typeof Database>,
   hasFts: boolean,
   hasVec: boolean,
-  pathClause: "path LIKE ?" | "path = ?",
+  pathClause: typeof PATH_HOLDS | "path = ?",
   pathArg: string
 ): number {
   const run = db.transaction(() => {
@@ -99,15 +110,15 @@ function forgetChunksWhere(
   return run();
 }
 
-/** Delete every chunk whose path CONTAINS `pathPattern` (the documented
- *  `path` pattern scope — 'import/chatgpt' clears a whole import source). */
+/** Delete every chunk whose path holds `pathPattern` (the documented `path`
+ *  pattern scope — 'import/chatgpt' clears a whole import source). */
 export function forgetChunks(
   db: InstanceType<typeof Database>,
   hasFts: boolean,
   hasVec: boolean,
   pathPattern: string
 ): number {
-  return forgetChunksWhere(db, hasFts, hasVec, "path LIKE ?", `%${pathPattern}%`);
+  return forgetChunksWhere(db, hasFts, hasVec, PATH_HOLDS, pathHoldsArg(pathPattern));
 }
 
 /** Delete the chunks of exactly ONE indexed path — a search hit's path.
@@ -122,22 +133,36 @@ export function forgetChunksAtPath(
   return forgetChunksWhere(db, hasFts, hasVec, "path = ?", path);
 }
 
+/** Forget exactly ONE imported conversation, by the paths it is indexed at.
+ *  Ids nest (`sqlite-db1-messages-1` and `-10`), so a match on part of a path
+ *  wiped other chats that then stayed listed as imported (2026-12-24). */
 export function forgetConversation(
   db: InstanceType<typeof Database>,
   hasFts: boolean,
   hasVec: boolean,
   conversationId: string
 ): number {
-  const deleted = forgetChunks(db, hasFts, hasVec, conversationId);
+  let deleted = 0;
+  for (const path of importPathsOfConversation(db, conversationId)) {
+    deleted += forgetChunksAtPath(db, hasFts, hasVec, path);
+  }
   db.prepare("DELETE FROM conversation_ingest_log WHERE conversation_id = ?").run(conversationId);
   return deleted;
 }
 
+/** How many chunks forgetConversation would delete. */
+export function countConversationChunks(db: InstanceType<typeof Database>, conversationId: string): number {
+  const count = db.prepare("SELECT COUNT(*) as c FROM chunks WHERE path = ?");
+  return importPathsOfConversation(db, conversationId)
+    .reduce((n, path) => n + (count.get(path) as { c: number }).c, 0);
+}
+
+/** How many chunks forgetChunks would delete. */
 export function countChunks(
   db: InstanceType<typeof Database>,
   pathPattern: string
 ): number {
-  return (db.prepare("SELECT COUNT(*) as c FROM chunks WHERE path LIKE ?").get(`%${pathPattern}%`) as { c: number }).c;
+  return (db.prepare(`SELECT COUNT(*) as c FROM chunks WHERE ${PATH_HOLDS}`).get(pathHoldsArg(pathPattern)) as { c: number }).c;
 }
 
 /** One fact as a page line: its content, when it happened, its source label

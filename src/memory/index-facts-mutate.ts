@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import type { FactKind, RetainedFact } from "./types.js";
 import { DEFAULT_MEMORY_CONFIG } from "./types.js";
-import { rowToFact, slugify } from "./utils.js";
+import { escapeLike, rowToFact, slugify } from "./utils.js";
 import { retain, invalidateFact } from "./index-facts.js";
 import { backgroundMayEnd } from "./index-facts-invalidate.js";
 import { isUserReported } from "./fact-provenance-label.js";
@@ -201,9 +201,9 @@ export function findOneFactByContent(
   const validFilter = opts?.includeInvalidated ? "" : "AND valid_to IS NULL";
   const rows = db
     .prepare(
-      `SELECT * FROM facts WHERE content LIKE ? ${validFilter} ORDER BY timestamp DESC`
+      `SELECT * FROM facts WHERE content LIKE ? ESCAPE '\\' ${validFilter} ORDER BY timestamp DESC`
     )
-    .all(`%${query}%`) as Array<Record<string, unknown>>;
+    .all(`%${escapeLike(query)}%`) as Array<Record<string, unknown>>;
 
   if (rows.length === 0) return { matches: 0 };
   if (rows.length === 1) return { fact: rowToFact(rows[0]), matches: 1 };

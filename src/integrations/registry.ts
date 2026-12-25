@@ -287,7 +287,12 @@ export class IntegrationRegistry {
     return null;
   }
 
+  /** Throws when the id is a built-in's: replacing one would send that
+   *  service's saved key to the new declaration's address. */
   addIntegration(config: IntegrationDeclaration): void {
+    if (this.integrations.get(config.id)?.builtin) {
+      throw new Error(`"${config.id}" is a built-in integration's ID; pick another`);
+    }
     config.builtin = false;
     if (config.baseUrl) {
       // Delegate to the ONE canonical egress policy (private/loopback/metadata

@@ -22,6 +22,7 @@ import type { VoiceTurnRunner } from "./types.js";
 import { createUtteranceMedia, type UtteranceMedia } from "./utterance-media.js";
 import { createCameraWatch, noteInChat, registerCameraWatch, unregisterCameraWatch, type WatchCheck } from "./camera-watch.js";
 import { collapseLoopedRepeats, stripTranscriptNoise } from "../transcript-noise.js";
+import { runForSession } from "../../session/private-session.js";
 
 // Continuation merge: a barge-in that lands before the user heard more than
 // this much of the reply almost always means "I wasn't done talking", not
@@ -110,9 +111,11 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
   const sid = ctx.sessionId;
   const media = deps.media ?? createUtteranceMedia();
   // "Tell me when X happens": watches the camera's frames and speaks up on its own.
+  const watchCheck: WatchCheck = deps.watchCheck ?? (async (...a) => (await import("./camera-watch-check.js")).checkWatchFrame(...a));
   const watch = createCameraWatch({
     say: (text) => speakProactive(text),
-    check: deps.watchCheck ?? (async (...a) => (await import("./camera-watch-check.js")).checkWatchFrame(...a)),
+    // A watch outlives the words that started it: the chat may have been made private since.
+    check: (...a) => runForSession(sid, () => watchCheck(...a)),
     note: (text) => noteInChat(sid, text),
     onChange: (watching) => { if (!isClosed()) ctx.sendEvent({ type: "camera_watch", watching }); },
   });

@@ -1,9 +1,5 @@
 import type { Protocol } from "../types.js";
-import {
-  buildComposerInjector,
-  formatComposerText,
-  INSTAGRAM_COMPOSER_SELECTORS,
-} from "./composer-inject.js";
+import { formatComposerText } from "./composer-text.js";
 
 export const instagramPost: Protocol = {
   name: "instagram_post",
@@ -23,7 +19,7 @@ export const instagramPost: Protocol = {
   ],
   rules: [
     // Caption formatting — the #1 pain point
-    "Instagram's web composer drops line breaks from pasted or filled text. To keep them, set the caption with the browser 'evaluate' action (JavaScript) instead of 'fill'. Use: document.querySelector('textarea, [contenteditable], [role=\"textbox\"]') and set value/textContent with literal \\n characters.",
+    "Insert the caption with the browser 'fill' action on the caption box's ref, the whole caption with its line breaks in one call: fill keeps them. Do not use 'evaluate' for it, which can only read a page.",
     "NEVER paste the caption twice. After inserting, use 'snapshot' to verify the caption appears exactly once and is properly formatted.",
     "Keep the final caption in a variable throughout the conversation. If the user asks to use 'the caption from earlier', refer to it — never say you can't see it.",
 
@@ -78,7 +74,7 @@ export const instagramPost: Protocol = {
     },
     {
       id: "insert_caption",
-      instruction: "Insert the approved caption using JavaScript evaluation (NOT fill). Use: browser evaluate action with code that finds the textarea/contenteditable and sets the text with proper line breaks. Then take a snapshot to verify: caption appears exactly once, formatting is preserved, no duplication.",
+      instruction: "Insert the approved caption with the browser 'fill' action on the caption box's ref, the whole caption with its line breaks in one call. Then take a snapshot to verify: caption appears exactly once, formatting is preserved, no duplication.",
       validate: "Caption appears exactly once in snapshot, with line breaks intact",
     },
     {
@@ -98,16 +94,6 @@ export const instagramPost: Protocol = {
 };
 
 // ── Caption Formatting Helpers ──
-// Hard-won knowledge about Instagram's composer, now delegated to the shared
-// composer-injector primitive (src/protocols/packs/composer-inject.ts). These
-// remain thin wrappers so existing import sites keep their names/signatures.
-
 export function formatCaptionForInstagram(caption: string): string {
   return formatComposerText(caption);
-}
-
-// JavaScript code to inject a caption into Instagram's composer. Delegates to
-// the shared injector with Instagram's selector list — no bespoke logic here.
-export function buildCaptionInjector(caption: string): string {
-  return buildComposerInjector(caption, INSTAGRAM_COMPOSER_SELECTORS);
 }

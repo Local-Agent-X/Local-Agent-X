@@ -116,7 +116,7 @@ export async function checkpointedHistory(
   messages: ChatCompletionMessageParam[],
   session: Pick<Session, "compactionCheckpoint">,
   modelWindowTokens: number,
-  opts: { windowIsGuess?: boolean; overheadTokens?: number } = {},
+  opts: { windowIsGuess?: boolean; overheadTokens?: number; sessionId?: string } = {},
 ): Promise<CheckpointedHistory> {
   const existing = session.compactionCheckpoint;
   const applied = applyCheckpoint(messages, existing, modelWindowTokens);
@@ -136,7 +136,7 @@ export async function checkpointedHistory(
   const coversThrough = Math.max(from, messages.length - CHECKPOINT_KEEP_RECENT);
   if (coversThrough <= from) return { messages: applied };
 
-  const summary = await summarizeOldMessages(messages.slice(0, coversThrough));
+  const summary = await summarizeOldMessages(messages.slice(0, coversThrough), { sessionId: opts.sessionId ?? null });
   if (!summary) {
     // A failed summarize is not a reason to drop the user's conversation: send
     // what we have and let the turn-loop's in-op compaction bound the request.

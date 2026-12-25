@@ -2,6 +2,7 @@ import { classifyJson } from "../classifiers/classify-conveniences.js";
 import { userAuthoredRows } from "../harness-rows.js";
 import { createLogger } from "../logger.js";
 import { userAuthoredRequest } from "../slash-commands.js";
+import { runForSession } from "./private-session.js";
 import { isCompactionSummaryText, type Session } from "../types.js";
 
 // A chat's title.
@@ -148,7 +149,7 @@ export function nameChatAtFirstMessage(args: {
   announce(null);
   const call = Promise.resolve().then(async () => {
     try {
-      const title = await (args.name ?? nameWithModel)({ userMessage: typed });
+      const title = await runForSession(session.id, () => (args.name ?? nameWithModel)({ userMessage: typed }));
       // Renamed while the call ran: the user's name stands.
       if (!title || session.title !== autoTitle) return;
       session.title = title;
@@ -182,11 +183,11 @@ export async function nameChatAfterReply(args: {
   const autoTitle = titleFromFirstMessage(typed[0]);
   if (session.title !== autoTitle) return;
   try {
-    const title = await (args.name ?? nameWithModel)({
+    const title = await runForSession(session.id, () => (args.name ?? nameWithModel)({
       userMessage: userAuthoredRequest(typed[0]),
       ...(typed.length > 1 ? { latestMessage: userAuthoredRequest(typed[typed.length - 1]) } : {}),
       reply,
-    });
+    }));
     // Renamed while the call ran: the user's name stands.
     if (!title || session.title !== autoTitle) return;
     session.title = title;

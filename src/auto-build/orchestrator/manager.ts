@@ -47,6 +47,7 @@ import { forgetWorkStarter, noteWorkStarter } from "../../ops/op-starter.js";
 import type { OpStartedByOther } from "../../ops/types.js";
 import { updateAppBuildWorkflow } from "../workflow-state.js";
 import { OP_TYPE } from "../../ops/op-types.js";
+import { runForSession } from "../../session/private-session.js";
 import type { FinishProgress } from "../finish-gates/fix-chunk.js";
 import { endStoppedRun, type BuildStop } from "./stopped-run.js";
 import { keepBuildStarter } from "./build-starters.js";
@@ -247,7 +248,8 @@ export function startOrchestration(opts: StartOrchestrationOptions): StartOrches
 
   // Run the loop async. Errors caught and emitted as halts; never throw
   // out of this function (it returned immediately).
-  void runOrchestrationLoop(orch, opts);
+  // Run as its chat's work: a restart resumes it with no chat turn around it.
+  void runForSession(opts.sessionId, () => runOrchestrationLoop(orch, opts));
 
   return {
     opId,

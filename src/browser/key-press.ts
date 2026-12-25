@@ -74,6 +74,9 @@ export function parseKeyPress(rawKey: unknown, rawHold?: unknown): KeyPress {
   return { key, modifiers, holdMs: Math.round(hold) };
 }
 
+/** Starts a new line in a text area or a rich-text box, and sends or submits nothing. */
+export const LINE_BREAK = parseKeyPress("Shift+Enter");
+
 /** The character a press puts into a text field, or null when it puts none. */
 function typedChar(press: KeyPress): string | null {
   if (press.modifiers.some((m) => m === "control" || m === "meta" || m === "alt")) return null;

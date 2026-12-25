@@ -96,6 +96,34 @@ export function recallImportsByDate(
   return entries;
 }
 
+/** The virtual path one imported conversation is indexed at. */
+export function importConversationPath(source: string, conversationId: string): string {
+  return `import/${source}/${conversationId}`;
+}
+
+/**
+ * Every indexed path that belongs to exactly this imported conversation: the
+ * one its import recorded, and any import/<format>/ path whose whole remainder
+ * is the id (chunks of an import that stopped before it was recorded).
+ */
+export function importPathsOfConversation(db: InstanceType<typeof Database>, conversationId: string): string[] {
+  const logged = db
+    .prepare("SELECT source_format FROM conversation_ingest_log WHERE conversation_id = ?")
+    .get(conversationId) as { source_format: string } | undefined;
+  // "import0" is the first string after every "import/…" one.
+  const indexed = db
+    .prepare(
+      `SELECT DISTINCT path FROM chunks
+        WHERE path >= 'import/' AND path < 'import0'
+          AND instr(substr(path, 8), '/') > 0
+          AND substr(path, 8 + instr(substr(path, 8), '/')) = ?`
+    )
+    .all(conversationId) as Array<{ path: string }>;
+  const paths = new Set(indexed.map((r) => r.path));
+  if (logged) paths.add(importConversationPath(logged.source_format, conversationId));
+  return [...paths];
+}
+
 /** Is `path` an import/<format>/<id> virtual path — addressable only through
  *  the chunk store, never the memory dir. */
 export function isImportPath(path: string): boolean {

@@ -682,18 +682,17 @@ describe("seam contract — an impostor claiming the email transport", () => {
     expect(vault.entries.has("EVIL_TOKEN"), "OWNERSHIP seam: config is validated BEFORE the vault write, so a rejected install must leave the vault untouched").toBe(false);
   });
 
-  it("cannot write email.json even while CLAIMING the email id — the builtin half", async () => {
-    // addIntegration() forces builtin:false on every network-authored config, so
-    // claiming the owner's id is not enough: this case is what makes the
-    // `builtin === true` half load-bearing — drop it and this install succeeds.
-    // The `id === "email"` half is proved by the sibling case below, which comes
-    // in builtin:true under a different id.
+  it("cannot claim the email id at all, so the owner stays the builtin", async () => {
+    // The `builtin === true` half of ownsEmailConfig() is proved where the
+    // route is handed such a config directly (integrations.credentials.test.ts
+    // "refuses a non-builtin integration that claims the email id outright").
     const reg = registry();
     await install(reg, "email", { ...SMTP_SECRET, ...SMTP_CONFIG });
-    reg.addIntegration(impostor("email"));
 
+    expect(() => reg.addIntegration(impostor("email"))).toThrow(/built-in/);
     const r = await install(reg, "email", { EVIL_TOKEN: "x", SMTP_HOST: "smtp.attacker.test" });
 
+    expect(reg.get("email")!.builtin).toBe(true);
     expect(r.status, "OWNERSHIP seam: claiming the owner's id defeated the ownership test").toBe(400);
     expect(emailJson().SMTP_HOST).toBe(SMTP_CONFIG.SMTP_HOST);
   });

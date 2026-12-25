@@ -18,6 +18,7 @@ import type { ReasoningEffort } from "../providers/reasoning-effort.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { TaskDelegation } from "../ops/types.js";
 import { createLogger } from "../logger.js";
+import { runForSession } from "../session/private-session.js";
 
 const logger = createLogger("agents.runtime");
 
@@ -127,6 +128,9 @@ export function _resetAgentRunDriverForTest(): void {
  * responsibility to surface — `invokeDefinition` catches it and emits a
  * `handler:agent-result` with success: false so subscribers (chunk-runner,
  * AgentRunStore persistence) see the terminal state.
+ *
+ * The run is work of the chat that started it, its merge review included,
+ * whatever called this (session/private-session.ts).
  */
 export async function dispatchAgentRun(
   req: AgentRunDriverRequest,
@@ -139,5 +143,6 @@ export async function dispatchAgentRun(
       "stub the driver before exercising invokeDefinition.",
     );
   }
-  return activeDriver(req, signal);
+  const driver = activeDriver;
+  return runForSession(req.parentSessionId, () => runForSession(req.sessionId, () => driver(req, signal)));
 }

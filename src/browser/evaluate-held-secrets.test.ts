@@ -84,14 +84,14 @@ describe("maskHeldSecrets — the result loses the values and keeps everything e
 
 describe("browser evaluate with a page that holds a credential", () => {
   const manager = (result: string) =>
-    ({ getCurrentUrl: () => "https://app.example/dashboard", evaluate: vi.fn(async () => result) }) as unknown as BrowserBackend;
+    ({ getCurrentUrl: () => "https://app.example/dashboard", inspect: vi.fn(async () => result) }) as unknown as BrowserBackend;
 
   it("reads what the page holds BEFORE the script runs, and the result loses it", async () => {
     const order: string[] = [];
     const ops = holding([{ kind: "cookie", name: "session", value: SESSION_COOKIE }]);
     const reading = { ...ops, heldSecrets: async () => { order.push("read"); return ops.heldSecrets(); } };
     const m = manager(`cookie=${SESSION_COOKIE}`);
-    (m.evaluate as ReturnType<typeof vi.fn>).mockImplementation(async () => { order.push("script"); return `cookie=${SESSION_COOKIE}`; });
+    (m.inspect as ReturnType<typeof vi.fn>).mockImplementation(async () => { order.push("script"); return `cookie=${SESSION_COOKIE}`; });
 
     const result = await handleEvaluate(m, { script: "(() => { const d = document; return d['coo' + 'kie']; })()" }, reading);
     expect(order).toEqual(["read", "script"]);

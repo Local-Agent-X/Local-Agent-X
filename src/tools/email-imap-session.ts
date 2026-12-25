@@ -34,7 +34,8 @@ import {
   type MimeNode,
 } from "./email-body-render.js";
 import { htmlToText } from "../app-renderer/sanitize.js";
-import { describeMailLoginError, isLoginRefused } from "./email-login-help.js";
+import { describeMailLoginError, isEncryptionMissing, isLoginRefused } from "./email-login-help.js";
+import { imapOptions } from "./email-transport.js";
 // TYPE-ONLY, and it has to stay that way: email-imap.ts imports this module for
 // real, so a value import back would close a runtime cycle. `import type` is
 // erased, so there is no cycle to reason about at all.
@@ -72,7 +73,7 @@ export class MailboxOpenError extends Error {
 // (server/boot-static-imports.test.ts).
 async function newClient(cfg: ImapCredentials): Promise<ImapFlow> {
   const { ImapFlow: Client } = await import("imapflow");
-  return new Client({ host: cfg.host, port: cfg.port, secure: true, auth: { user: cfg.user, pass: cfg.pass }, logger: false });
+  return new Client({ ...imapOptions(cfg), logger: false });
 }
 
 /** Close a client exactly once, however the operation ended. `logout` is the
@@ -392,8 +393,8 @@ export async function withSession<T>(cfg: ImapCredentials, fn: (session: ImapSes
       await client.connect();
     } catch (err) {
       client.close();
-      // A refused login says what to check for this provider, whoever reads it.
-      if (isLoginRefused(err) && err instanceof Error) err.message = describeMailLoginError(cfg.host, err);
+      // A refused login, or a server with no encryption, says what to check, whoever reads it.
+      if ((isLoginRefused(err) || isEncryptionMissing(err)) && err instanceof Error) err.message = describeMailLoginError(cfg.host, err);
       throw err;
     }
     return client;

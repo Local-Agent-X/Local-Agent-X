@@ -87,6 +87,7 @@ export async function callOllama(
 ): Promise<string | null> {
   try {
     const base = (exactBaseUrl ?? getRuntimeConfig().ollamaUrl).replace(/\/+$/, "");
+    refuseCloudModelSend("Side work", { provider: "ollama", baseUrl: base, model });
     // Never a fixed size: a num_ctx different from the loaded runner makes
     // Ollama reload the model, and when this dispatch targets the chat model
     // that shrinks the window the chat turn is sized against (residency.ts).
@@ -94,7 +95,6 @@ export async function callOllama(
       base, model, localModelSizeBytes(model), Math.min(2_000, Math.max(250, Math.floor(timeoutMs / 4))),
       exactBaseUrl ? "manual" : undefined,
     );
-    refuseCloudModelSend("Side work", { provider: "ollama", baseUrl: base, model });
     const live = liveness ? new AbortController() : undefined;
     const res = await fetch(`${base}/api/generate`, {
       method: "POST",

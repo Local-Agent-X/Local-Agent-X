@@ -19,6 +19,7 @@ import { isHarnessRow } from "../harness-rows.js";
 import type { ServerContext } from "../server-context.js";
 import { isValidSessionId, readBody, jsonResponse } from "../server-utils.js";
 import { parseChatMode } from "../session/mode.js";
+import { keepCopyPrivate } from "../session/private-session.js";
 import { codeSessionFolder } from "../session/project-folder.js";
 import { codeFolderProject } from "../agent-store/code-folder-project.js";
 
@@ -77,6 +78,7 @@ export async function handleSessionFork(req: IncomingMessage, res: ServerRespons
     ...(mode === "code" ? { mode } : {}),
     ...(projectId ? { projectId } : {}),
   };
+  keepCopyPrivate(sourceId, forkId);
   ctx.saveSession(forkSession);
   json(200, { ok: true, forkId, title: forkSession.title, messageCount: forkedMessages.length, mode: mode ?? "chat", projectId: projectId ?? null });
 }

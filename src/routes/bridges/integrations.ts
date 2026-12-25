@@ -1,6 +1,6 @@
 import type { RouteHandler, ServerContext } from "../../server-context.js";
 import type { Role } from "../../rbac.js";
-import { jsonResponse, safeParseBody } from "../../server-utils.js";
+import { jsonResponse, safeErrorMessage, safeParseBody } from "../../server-utils.js";
 import { IntegrationRegistry, type IntegrationConfig } from "../../integrations/index.js";
 import { normalizeTransport, type IntegrationTransport } from "../../integrations/types.js";
 import { checkConnection } from "../../integrations/connection-check.js";
@@ -12,6 +12,7 @@ import { revokeSignIn } from "../../integrations/oauth-signin.js";
 import { getMessagingChannelDefinition, messagingChannelIds } from "../../session/channel-registry.js";
 import { DEFAULT_MAILBOX, SENDING_KEYS, emailSettingsForForm, getImapConfig, getSmtpConfig, imapConfigured, ownsEmailConfig, removeEmailJsonKeys, writeEmailCredentials } from "../../tools/email-config.js";
 import { describeMailLoginError } from "../../tools/email-login-help.js";
+import { openSmtp } from "../../tools/email-transport.js";
 import { isSecretRequirement } from "../../credentials/requirements.js";
 import { appHeldSecretRefusal, normalizeSecretName } from "../../secrets.js";
 import { apiHostOf, resolveInstallValues, type InstallBody } from "./integration-install.js";
@@ -71,19 +72,9 @@ export async function testSmtpMailbox(
   if (typeof cfg === "string" && imapConfigured(mailboxId)) return testImapMailbox(transport, mailboxId);
   if (typeof cfg === "string") return { ok: false, transport, error: cfg };
   try {
-    // nodemailer loads with the first SMTP check or send, not at server start.
-    const { createTransport } = await import("nodemailer");
-    await createTransport({
-      host: cfg.host,
-      port: cfg.port,
-      secure: cfg.port === 465,
-      auth: { user: cfg.user, pass: cfg.pass },
-      // Matched to the HTTP probe's timeoutMs so neither branch can hang the
-      // Settings button longer than the other.
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 10000,
-    }).verify();
+    // Matched to the HTTP probe's timeoutMs so neither branch can hang the
+    // Settings button longer than the other.
+    await (await openSmtp(cfg, 10000)).verify();
     return { ok: true, transport, status: "SMTP", statusText: `authenticated as ${cfg.user} at ${cfg.host}:${cfg.port}` };
   } catch (e) {
     return { ok: false, transport, error: `SMTP ${cfg.host}:${cfg.port} — ${describeMailLoginError(cfg.host, e)}` };
@@ -202,6 +193,12 @@ function installIntegration(ctx: ServerContext, role: Role, body: InstallBody): 
     // it is metadata, not an ownership record â€” nothing reads it back.
     ctx.secretsStore.set(name, value, config.name);
   }
+  // The user connected these keys to the address the form shows: that is the
+  // approval for them to go there (the vault's destination ladder). A built-in's
+  // address ships with the app and needs none; an agent's request is no approval.
+  if (!config.builtin && role === "operator") {
+    for (const name of [...vaulted.map((v) => v.name), ...resolved.kept]) ctx.secretsStore.approveDestination(name, config.baseUrl);
+  }
   ctx.integrations.markInstalled(body.id, true);
   // Handing over a key for a service is the consent the web-access allowlist
   // records, so its host is allowed here: under strict web access a run with
@@ -311,7 +308,9 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
     body.builtin = false; body.installed = false; body.enabled = true;
     if (!body.endpoints) body.endpoints = [];
     if (!body.headers) body.headers = {};
-    ctx.integrations.addIntegration(body as unknown as import("../../integrations/index.js").IntegrationConfig);
+    try {
+      ctx.integrations.addIntegration(body as unknown as import("../../integrations/index.js").IntegrationConfig);
+    } catch (e) { json(400, { error: safeErrorMessage(e) }); return true; }
     json(200, { ok: true, id: body.id }); return true;
   }
   if (method === "DELETE" && url.pathname.startsWith("/api/integrations/")) {

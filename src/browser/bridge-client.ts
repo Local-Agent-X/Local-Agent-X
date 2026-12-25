@@ -24,7 +24,7 @@ import {
 	RESULT_TYPES,
 	type BridgeInputEvent, type BridgeReply, type BridgeRect, type BrowserInputResult,
 	type BrowserLifecycleOp, type BrowserLifecycleResult, type BrowserNavigateResult,
-	type BrowserUploadRequest, type InAppDialogSummary, type UserActiveResult,
+	type BrowserUploadRequest, type InAppDialogSummary, type InspectionReply, type UserActiveResult,
 } from "./bridge-client-contract.js";
 
 export {
@@ -278,6 +278,13 @@ export async function browserExec(
 		EXEC_TIMEOUT_MS,
 	);
 	return reply.result;
+}
+
+/** Run `expression` in the view with side effects refused by Chromium; for a
+ *  script the model wrote (inspect-script.ts). */
+export async function browserInspect(viewId: string, expression: string, timeoutMs: number): Promise<InspectionReply> {
+	const reply = await request("inspect", viewId, { type: "lax:browser-inspect", viewId, expression, timeoutMs }, EXEC_TIMEOUT_MS);
+	return (reply.result ?? {}) as InspectionReply;
 }
 
 /** Dispatch one input event. Resolves { userActive: true } — WITHOUT the

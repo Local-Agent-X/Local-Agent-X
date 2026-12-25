@@ -1,6 +1,7 @@
 import type { ServerEvent, ToolDefinition, ToolResult } from "../types.js";
 import { DEFAULT_MAILBOX, SENDING_KEYS, findMailbox, getSmtpFrom, mailboxPasswordName, newMailboxId, vault, writeMailboxSetup } from "./email-config.js";
 import { describeMailLoginError } from "./email-login-help.js";
+import { openSmtp } from "./email-transport.js";
 import { MAILBOX_PARAMETER, chooseMailbox } from "./email-mailbox-choice.js";
 
 /** The mailbox email_setup writes: the first one when none is named, the one
@@ -88,8 +89,7 @@ async function loginRefusal(logins: MailLogin[], password: (login: MailLogin) =>
   for (const login of logins) {
     try {
       if (login.kind === "SMTP") {
-        const { createTransport } = await import("nodemailer"); // loaded on first use, not at server start
-        await createTransport({ host: login.host, port: login.port, secure: login.port === 465, auth: { user: login.user, pass: password(login) } }).verify();
+        await (await openSmtp({ host: login.host, port: login.port, user: login.user, pass: password(login) })).verify();
       } else {
         const { listFolders } = await import("./email-imap.js");
         await listFolders({ host: login.host, port: login.port, user: login.user, pass: password(login) });

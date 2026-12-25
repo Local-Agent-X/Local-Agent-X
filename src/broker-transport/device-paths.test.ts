@@ -34,6 +34,7 @@ describe("device allowlist", () => {
       "POST ^\\/api\\/inbox\\/edit$",
       "POST ^\\/api\\/retract$",
       "GET ^\\/api\\/chat-tool-call$",
+      "GET ^\\/api\\/project-names$",
     ]);
     expect(isDeviceAllowedRequest("patch", "/api/personal-agents/tpl-1")).toBe(true);
     expect(isDeviceAllowedRequest("GET", "/api/apps")).toBe(true);
@@ -71,6 +72,20 @@ describe("device allowlist", () => {
     expect(isDeviceAllowedRequest("POST", "/api/chat-tool-call")).toBe(false);
     expect(isDeviceAllowedRequest("POST", "/api/chat-tool-call/background")).toBe(false);
     expect(isDeviceAllowedRequest("GET", "/api/chat-tool-call/background")).toBe(false);
+  });
+
+  // The phone groups its chats by project: it reads the names, and the projects
+  // themselves stay refused whatever the method.
+  it("lets the phone read project names and never a project", () => {
+    expect(isDeviceAllowedRequest("GET", "/api/project-names")).toBe(true);
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      expect(isDeviceAllowedRequest(method, "/api/project-names"), method).toBe(false);
+    }
+    for (const p of ["/api/project-names/", "/api/project-names/proj-1", "/api/project-namesX", "/api/projects", "/api/projects/proj-1", "/api/projects/proj-1/agents"]) {
+      for (const method of ["GET", "POST", "PUT", "DELETE"]) {
+        expect(isDeviceAllowedRequest(method, p), `${method} ${p}`).toBe(false);
+      }
+    }
   });
 
   // The phone shows the desktop's themes (owner's call, 2026-11-29): it reads
@@ -123,7 +138,7 @@ describe("device allowlist", () => {
       "/api/config",
       "/api/upload",
       "/api/artifacts",
-      "/api/projects", // the phone reaches code folders only, never a project's rosters, secrets or tools
+      "/api/projects", // the phone reaches code folders and project names only, never a project's rosters, secrets or tools
       "/api/projects/proj-1",
       "/api/connectors", // the listing names every connector and its folder
       "/api/connectorsX/evil",

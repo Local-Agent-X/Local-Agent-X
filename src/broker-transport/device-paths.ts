@@ -116,6 +116,10 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   // already gets every result whole as a turn runs; this is the same text later.
   // Only GET: POST /api/chat-tool-call/background stays on the desktop.
   { path: /^\/api\/chat-tool-call$/, methods: ["GET"] },
+  // Every project's id, name and whether it is a code folder (routes/agents/
+  // projects.ts), so the phone groups its chats by project. Read only, and
+  // /api/projects (folders, agents, secrets, tools, and the writes) stays out.
+  { path: /^\/api\/project-names$/, methods: ["GET"] },
 ];
 
 /** The prefixes that name a file by its path, whose path is checked here too. */

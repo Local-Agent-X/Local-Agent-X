@@ -22,6 +22,7 @@ exchange:
 | Agent Sync as the phone presses it: status, Sync now, Force pull, Force push | `memory-sync.ts` |
 | Offline apps: the state snapshot, the bundle, the POST /state body and the merge both devices run | `apps.ts` |
 | The sessions list row, the `chat_list_changed` frame, and the session-id pattern | `sessions.ts` |
+| The projects by id and name, for grouping the sessions list | `projects.ts` |
 | Broker signaling client | `broker-client.ts`, `connect-url.ts`, `parse-server-frame.ts`, `socket-adapter.ts`, `index.ts` |
 | Account API client and device-code login (sign in, register, pair, renew) | `account-api.ts`, `device-code-login.ts` |
 

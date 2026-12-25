@@ -56,8 +56,8 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
     reach: { kind: "local-device", why: "xcrun, idb and pymobiledevice3 reach a USB iPhone or a Simulator on this box" }, pathArgs: [{ arg: "app_path", action: "read" }], rules: [{ id: "allow-ios", decision: "allow", reason: "iOS Simulator/device control allowed at policy layer (subprocess spawn via xcrun/idb/pymobiledevice3, same tier as bash)", priority: 40 }] },
 
   // ── Apps (app_* glob) ──
-  app_create:      { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { does: "Create a new app scaffold." } },
-  app_update:      { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [] },
+  app_create:      { writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { does: "Create a new app scaffold." } },
+  app_update:      { writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [] },
   app_read:        { kernel: "internal", risk: "safe", capabilities: [], tags: [] },
   app_action:      { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [] },
   app_query:       { kernel: "internal", risk: "safe", capabilities: [], tags: [] },
@@ -127,7 +127,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // by design: timeoutMs 0, since killing a real long-runner is the bigger bug.
   // A build reports to, and its workflow state belongs to, the chat that
   // started or resumed it; its builder installs packages and fetches assets.
-  build_app:             { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build"], essentialRank: 12, blurb: { say: "build me a todo app", does: "Start an app from a description: set up its folder and return the build brief." }, timeoutMs: 0, reads: ["session"], category: "coding", companions: ["app_check"],
+  build_app:             { writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build"], essentialRank: 12, blurb: { say: "build me a todo app", does: "Start an app from a description: set up its folder and return the build brief." }, timeoutMs: 0, reads: ["session"], category: "coding", companions: ["app_check"],
     reach: { kind: "indirect-network", why: "its builder installs packages and fetches assets" }, hiddenFrom: { ide: "an in-editor chat does not spawn builds" },
     rules: [{ id: "allow-build-app", decision: "allow", reason: "Build workspace apps", priority: 50 }] },
   // app_check loads the app the chat built in a headless browser, clicks it,
@@ -139,7 +139,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // The manifest names the upstream the connector proxy will then reach, so
   // the call is gated as the off-box sink it opens. It runs the secret
   // destination ladder, whose same-session rung is keyed on the session.
-  connector_create:      { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: [], changesApp: { what: "the services it connects to" }, offBoxFetch: true, reads: ["session"], category: "connector",
+  connector_create:      { writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: [], changesApp: { what: "the services it connects to" }, offBoxFetch: true, reads: ["session"], category: "connector",
     reach: { kind: "indirect-network", why: "routes an app's traffic to the upstream it names" }, rules: [{ id: "allow-connector-create", decision: "allow", reason: "Define an external-API connector manifest (data file; egress stays gated by the per-manifest allow-list + connector proxy)", priority: 50 }] },
   // Spawns a real dev-server subprocess (via process-session) for a full-stack
   // app, so it's classed "shell" like process_start — the spawned command gets
@@ -153,12 +153,12 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // glob. Its runner has its own 240 s deadline and returns a timed-out
   // envelope, so the harness timeout sits above it or the envelope is never seen.
   app_rebuild:           { kernel: "shell", ariAction: "exec", risk: "shell", capabilities: ["egress", "shell"], tags: [], timeoutMs: 300_000, output: "command" },
-  create_page:           { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], rules: [{ id: "allow-create-page", decision: "allow", reason: "Create custom pages", priority: 50 }] },
-  start_app_build:       { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], timeoutMs: 0, reads: ["session"], reach: { kind: "indirect-network", why: "its builder installs packages and fetches assets" }, rules: [{ id: "allow-start-app-build", decision: "allow", reason: "App-build kickoff handle", priority: 50 }] },
+  create_page:           { writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], rules: [{ id: "allow-create-page", decision: "allow", reason: "Create custom pages", priority: 50 }] },
+  start_app_build:       { writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], timeoutMs: 0, reads: ["session"], reach: { kind: "indirect-network", why: "its builder installs packages and fetches assets" }, rules: [{ id: "allow-start-app-build", decision: "allow", reason: "App-build kickoff handle", priority: 50 }] },
   // A build's held-out scenarios (src/holdout/): written and sealed by name,
   // never by path, so the seal refuses every path that reaches the store.
   // Writing replaces a scenario until the seal; the seal cannot be undone.
-  holdout_write:         { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build-spec"], rules: [{ id: "allow-holdout-write", decision: "allow", reason: "Write a held-out scenario into the sealed store, by project name", priority: 50 }] },
+  holdout_write:         { writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build-spec"], rules: [{ id: "allow-holdout-write", decision: "allow", reason: "Write a held-out scenario into the sealed store, by project name", priority: 50 }] },
   holdout_seal:          { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build-spec"], rules: [{ id: "allow-holdout-seal", decision: "allow", reason: "Seal a build's held-out scenarios", priority: 50 }] },
   // Reads the connected phone's log, properties and package list (never
   // changes the device) and appends its verdict to the project's ledger
@@ -274,7 +274,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
     { arg: "file_path", action: "read",  forActions: ["read", "query"] },
     { arg: "file_path", action: "write", forActions: ["write", "edit"] },
   ] },
-  document: { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["office-doc"], essentialRank: 25, rules: [{ id: "allow-document", decision: "allow", reason: "Word document create/read/edit", priority: 50 }],
+  document: { replacesText: ["find"], kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["office-doc"], essentialRank: 25, rules: [{ id: "allow-document", decision: "allow", reason: "Word document create/read/edit", priority: 50 }],
     prompt: "action:'create' content is markdown with \\n newlines. # for headings, - for bullets, **bold**.", pathArgs: [
     { arg: "file_path", action: "write",     forActions: ["create", "edit"] },
     { arg: "file_path", action: "read",      forActions: ["read"] },
@@ -299,7 +299,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // data dir's brands/ folder; the file a call copies in or reads is the
   // `path` arg, gated like any read. Every action is listed so the gate's
   // fail-closed action check passes the ones that open no path.
-  brand: { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [],
+  brand: { writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [],
     destructiveActions: {
       remove: "moves a saved brand to the trash and removes it from the user's synced machines",
       remove_file: "moves one of a brand's files to the trash",
@@ -310,7 +310,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // Writes only inside the data dir's skins/ folder; the picture a call
   // copies in is the `path` arg, gated like any read. The effect code it
   // saves runs only in a sandboxed frame (public/js/skin-effect-frame.js).
-  skin: { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [],
+  skin: { writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [],
     changesApp: { what: "its look", forActions: ["save", "set_background", "clear_background", "set_effect_code", "set_style", "add_file", "remove_file", "import", "apply", "remove", "set_overlay", "clear_overlay"] },
     destructiveActions: {
       remove: "moves a saved theme to the trash and removes it from the user's synced machines",

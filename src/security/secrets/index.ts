@@ -10,6 +10,8 @@ export {
 	registerRedactedSecretValue,
 	unregisterRedactedSecretValue,
 	registeredOnlyAsSeen,
+	heldSecretValuesIn,
+	appSecretSource,
 	vaultSecretSource,
 	isAppAtRestSecretBasename,
 	APP_AT_REST_SECRET_BASENAMES,
@@ -22,6 +24,9 @@ export {
 export { CREDENTIAL_ENV_PREFIXES, CREDENTIAL_KEY_PATTERNS, redact, maskForDisplay, isMaskedDisplay, namesCredential } from "./credential-patterns.js";
 export type { SecretMatch } from "./secret-scanner.js";
 export { redactCredentials, redactEventCredentials, redactLeaves } from "./credentials.js";
+export { knownKeyFormatSpans } from "./known-key-formats.js";
 export { maskErrorText } from "./error-text-mask.js";
 export { isReferenceField, redactReference } from "./reference-fields.js";
 export { outboundPayloadParts } from "./outbound-payload.js";
+export { parseEnvFile, assignmentIn, maskFrom, ValueReader, ENV_VALUE_MASK } from "./env-file.js";
+export type { EnvAssignment, EnvFile, EnvLine } from "./env-file.js";

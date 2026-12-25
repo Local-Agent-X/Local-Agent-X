@@ -99,9 +99,13 @@ export function isContainerSecretsMountPath(segments: readonly string[]): boolea
 // content heading off-box, each with who vouches for it. A vault entry
 // registers under its own source (`vault:<name>`) and withdraws it when the
 // entry is deleted or its value replaced — the user retracting "this is a
-// secret". Everything else (the operator token, a browser fill, a clipboard
-// write, a value masked out of tool output) registers as `seen` and stays for
-// the process: once a value has been treated as a secret in one channel it is
+// secret". A credential the app itself holds (its operator token, a worker's
+// provider key) registers under a source of its own too. Only a value masked
+// out of tool output registers as `seen`: a value nobody vouches for, which may
+// be a guess, so `write` accepts it in a file and the user may use one they
+// typed. A holder that leaves the source out gives its secret that weaker
+// standing; held-secret-sources.test.ts fails on one. A value stays for the
+// process: once a value has been treated as a secret in one channel it is
 // one in every channel, every session. A value leaves the registry only when
 // no source still vouches for it.
 const SEEN = "seen";
@@ -323,6 +327,21 @@ export function unregisterRedactedSecretValue(value: string, source = SEEN): voi
 export function registeredOnlyAsSeen(value: string): boolean {
   const sources = REGISTERED.get(value);
   return !!sources && sources.size === 1 && sources.has(SEEN);
+}
+
+/** The held values (vouched for by the vault or the app, never only `seen`) that
+ *  stand in `text`, byte for byte or JSON-escaped. */
+export function heldSecretValuesIn(text: string): string[] {
+  if (REGISTERED.size === 0) return [];
+  return possiblyIn(text).filter((value) => {
+    const pattern = SECRET_MATCHERS.get(value)?.pattern;
+    return !!pattern && !registeredOnlyAsSeen(value) && text.search(pattern) !== -1;
+  });
+}
+
+/** The source a credential the app holds outside the vault registers under. */
+export function appSecretSource(name: string): string {
+  return `app:${name}`;
 }
 
 /** The source a vault entry registers its value under. */

@@ -1,6 +1,8 @@
 // ── Key formats that are masked but never reported ──
 // `redact()` runs these beside the catalog (credential-patterns.ts), on
-// everything it is given: chat text, tool metadata, memory writes. So only a
+// everything it is given: chat text, tool metadata, memory writes. Every tool
+// result is masked for them too, a file's own text included
+// (data-lineage/secret-values.ts, through knownKeyFormatSpans). So only a
 // format with a fixed prefix and a known length or alphabet belongs here, one
 // that ordinary text, a file name or a base64 blob cannot be. What only looks
 // like a key (a short value, a word after `Bearer`) is masked in error text
@@ -50,6 +52,8 @@ function hasRandomRun(value: string): boolean {
 const count = (value: string, kind: RegExp): number => value.match(kind)?.length ?? 0;
 
 interface KeyFormat {
+  /** What the note on a masked result calls it. */
+  name: string;
   regex: RegExp;
   /** What the body has to be, where words could fill the format as well. */
   accept?: (value: string) => boolean;
@@ -62,24 +66,24 @@ interface KeyFormat {
 // length is named; "assumed" means none was found.
 const KEY_FORMATS: readonly KeyFormat[] = [
   // The catalog stops at the first `-` or `_` of the body (gitleaks: 58 or 74 a side).
-  { regex: /(?<![A-Za-z0-9])sk-(?:proj|svcacct|admin)-[\w-]{40,}/g, accept: hasRandomRun },
-  { regex: /(?<![A-Za-z0-9])sk-or-v1-[0-9a-f]{64}(?![\w-])/g }, // OpenRouter's documentation
-  { regex: /(?<![\w-])xai-\w{80}(?![\w-])/g, accept: random }, // trufflehog; the catalog stops at `_`
-  { regex: /(?<![\w+/-])AIza[\w-]{35}(?![\w-])/g, accept: random }, // gitleaks; the catalog misses one ending in `-`
+  { name: "OpenAI Key", regex: /(?<![A-Za-z0-9])sk-(?:proj|svcacct|admin)-[\w-]{40,}/g, accept: hasRandomRun },
+  { name: "OpenRouter Key", regex: /(?<![A-Za-z0-9])sk-or-v1-[0-9a-f]{64}(?![\w-])/g }, // OpenRouter's documentation
+  { name: "xAI Key", regex: /(?<![\w-])xai-\w{80}(?![\w-])/g, accept: random }, // trufflehog; the catalog stops at `_`
+  { name: "Google API Key", regex: /(?<![\w+/-])AIza[\w-]{35}(?![\w-])/g, accept: random }, // gitleaks; the catalog misses one ending in `-`
   // Cerebras: the prefix is documented, the body assumed (lower case and digits).
-  { regex: /(?<![\w-])csk-[a-z0-9]{40,64}(?![\w-])/g, accept: (v) => count(v, /\d/g) >= 5 },
-  { regex: /(?<![\w-])gsk_[A-Za-z0-9]{52}(?![\w-])/g, accept: random }, // Groq: trufflehog
+  { name: "Cerebras Key", regex: /(?<![\w-])csk-[a-z0-9]{40,64}(?![\w-])/g, accept: (v) => count(v, /\d/g) >= 5 },
+  { name: "Groq Key", regex: /(?<![\w-])gsk_[A-Za-z0-9]{52}(?![\w-])/g, accept: random }, // Groq: trufflehog
   // Hugging Face: gitleaks. Letters only, so a CamelCase name fits but for its few capitals.
-  { regex: /(?<![\w-])hf_[A-Za-z]{34}(?![\w-])/g, accept: (v) => count(v, /[A-Z]/g) >= 9 && count(v, /[a-z]/g) >= 9 },
-  { regex: /(?<![\w-])pplx-[A-Za-z0-9]{48}(?![\w-])/g, accept: random }, // Perplexity: gitleaks
-  { regex: /(?<![\w-])nvapi-[\w-]{64}(?![\w-])/g, accept: random }, // NVIDIA: trufflehog
-  { regex: /(?<![\w-])sk_[a-f0-9]{48}(?![\w-])/g }, // ElevenLabs: trufflehog
-  { regex: /(?<![\w-])GOCSPX-[\w-]{20,28}(?![\w-])/g, accept: random }, // Google OAuth client secret: keyhog
-  { regex: /(?<![\w-])xapp-\d-[A-Z0-9]{5,20}-\d{5,20}-[a-z0-9]{20,128}(?![\w-])/g }, // Slack app token: gitleaks
-  { regex: /(?<![\w-])rk_(?:live|test|prod)_[A-Za-z0-9]{10,247}(?![\w-])/g, accept: (v) => random(v.slice(8)) }, // Stripe restricted key: gitleaks
-  { regex: /(?<![\w-])whsec_[A-Za-z0-9]{32,64}(?![\w-])/g, accept: random }, // Stripe webhook secret: keyhog
+  { name: "Hugging Face Token", regex: /(?<![\w-])hf_[A-Za-z]{34}(?![\w-])/g, accept: (v) => count(v, /[A-Z]/g) >= 9 && count(v, /[a-z]/g) >= 9 },
+  { name: "Perplexity Key", regex: /(?<![\w-])pplx-[A-Za-z0-9]{48}(?![\w-])/g, accept: random }, // Perplexity: gitleaks
+  { name: "NVIDIA Key", regex: /(?<![\w-])nvapi-[\w-]{64}(?![\w-])/g, accept: random }, // NVIDIA: trufflehog
+  { name: "ElevenLabs Key", regex: /(?<![\w-])sk_[a-f0-9]{48}(?![\w-])/g }, // ElevenLabs: trufflehog
+  { name: "Google OAuth Client Secret", regex: /(?<![\w-])GOCSPX-[\w-]{20,28}(?![\w-])/g, accept: random }, // Google OAuth client secret: keyhog
+  { name: "Slack App Token", regex: /(?<![\w-])xapp-\d-[A-Z0-9]{5,20}-\d{5,20}-[a-z0-9]{20,128}(?![\w-])/g }, // Slack app token: gitleaks
+  { name: "Stripe Restricted Key", regex: /(?<![\w-])rk_(?:live|test|prod)_[A-Za-z0-9]{10,247}(?![\w-])/g, accept: (v) => random(v.slice(8)) }, // Stripe restricted key: gitleaks
+  { name: "Stripe Webhook Secret", regex: /(?<![\w-])whsec_[A-Za-z0-9]{32,64}(?![\w-])/g, accept: random }, // Stripe webhook secret: keyhog
   // AWS temporary key: gitleaks. One in thirty has no digit and is left: so is a company's name.
-  { regex: /(?<![\w+/-])ASIA[A-Z2-7]{16}(?![\w+/-])/g, accept: (v) => /\d/.test(v) },
+  { name: "AWS Temporary Key", regex: /(?<![\w+/-])ASIA[A-Z2-7]{16}(?![\w+/-])/g, accept: (v) => /\d/.test(v) },
 ];
 
 const PEM_BEGIN = /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g;
@@ -142,4 +146,14 @@ export function maskKnownKeyFormats(text: string): string {
     out = out.replace(regex, (value) => (accept && !accept(value) ? value : maskValue(value)));
   }
   return out;
+}
+
+/** Where each key of a known format stands in `text`, for a caller that masks
+ *  in its own form. JWTs are not in it: they are the catalog's, and one in a
+ *  file is often public (a Supabase anon key). */
+export function knownKeyFormatSpans(text: string): Array<{ start: number; end: number; name: string }> {
+  return KEY_FORMATS.flatMap(({ name, regex, accept }) =>
+    [...text.matchAll(regex)]
+      .filter(([value]) => !accept || accept(value))
+      .map((m) => ({ start: m.index, end: m.index + m[0].length, name })));
 }

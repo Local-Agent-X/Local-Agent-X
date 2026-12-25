@@ -5,7 +5,6 @@ import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
 import { moveToTrash, moveToTaskTrash } from "../safe-delete.js";
 import { isTaskArtifact, unrecordTaskArtifact } from "../data-lineage/task-artifacts.js";
 import { readValidatedFile, writeValidatedFile, FileAccessDeniedError } from "../security/layer/index.js";
-import { isSecretScannedFile, knownSecretValues, registeredOnlyAsSeen } from "../security/secrets/index.js";
 import type { ToolDefinition } from "../types.js";
 import { detectInjection, injectionFinding } from "../sanitize.js";
 import { ok, err, blocked } from "./result-helpers.js";
@@ -36,30 +35,6 @@ export function isScreenExemptAgentCode(filePath: string): boolean {
     normalized.includes("workspace/apps/") &&
     /\.(ts|tsx|js|jsx|mjs|cjs|css|svelte|vue)$/i.test(normalized)
   );
-}
-
-/**
- * A file the model writes must not carry one of the user's stored secrets:
- * the vault holds those, and one found byte for byte is refused.
- *
- * Anything else that merely looks like a key is saved without a question. A
- * shape is a guess (a TV remote's `PAIRING_REQ_TOKEN: pairing.token`, a
- * Python file of protein sequences, an NIH page named
- * `Calcium-HealthProfessional`), saving a file sends nothing off the machine,
- * and a card asking a person to rule on text they cannot judge teaches them to
- * approve everything; unattended, it failed the step (a build worker's files
- * sat in the inbox, 2026-11-21). The question belongs where the content would
- * leave: a web request (tools/http-egress-guard.ts) and a push or deploy
- * (tool-execution/publish-key-findings.ts).
- */
-function holdsVaultSecret(content: string): boolean {
-  return knownSecretValues().some((v) => !registeredOnlyAsSeen(v) && content.includes(v));
-}
-
-export function secretInContentRejection(filePath: string, content: string): string | null {
-  if (!isSecretScannedFile(filePath) || !holdsVaultSecret(content)) return null;
-  return "BLOCKED: The content contains one of the user's stored secrets. Stored secrets stay in the vault: " +
-    "reference one by name ({{SECRET_NAME}} in http_request, secret_env in the shell), never by value in a file.";
 }
 
 export const readTool: ToolDefinition = {
@@ -241,8 +216,6 @@ export const writeTool: ToolDefinition = {
     const content = String(args.content);
     const connectorRejection = connectorManifestWriteRejection(filePath);
     if (connectorRejection) return err(connectorRejection);
-    const secretRejection = secretInContentRejection(filePath, content);
-    if (secretRejection) return err(secretRejection);
     const containerRejection = binaryContainerRejection(filePath, content);
     if (containerRejection) return err(containerRejection);
     const guard = checkAppWrite(filePath, content, sessionIdOf(args));

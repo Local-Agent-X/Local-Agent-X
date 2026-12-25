@@ -355,6 +355,42 @@ describe("run-sandboxed redacts sensitive results before delivery (no taint on s
     }
   });
 
+  // Until 2026-12-25 `cat .env` typed in the project's own folder named no
+  // credential file, and a value over several lines showed all but its first.
+  it("a bare `cat .env` in the command's folder, and a read of the file: the same names, no line of a value", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lineage-dotenv-bare-"));
+    const body = `KEY="-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----"\nPASSWORD=hunter2x\n# PASSWORD=older-one\n`;
+    writeFileSync(join(dir, ".env"), body, "utf-8");
+    const stub = (name: string, content: string): ToolDefinition => ({
+      name, description: "test stub", parameters: { type: "object", properties: {}, required: [] },
+      async execute() { return { content, isError: false }; },
+    });
+    const sessionId = "redact-dotenv-bare";
+    clearSessionTaint(sessionId);
+    const numbered = body.split("\n").map((l, i) => `${i + 1}\t${l}`).join("\n");
+    try {
+      for (const ctx of [
+        makeCtx({ name: "bash", args: { command: "cat .env", _cwd: dir }, tool: stub("bash", body), sessionId }),
+        makeCtx({ name: "bash", args: { command: "tail -n 5 < .env", _cwd: dir }, tool: stub("bash", body.split("\n").slice(1).join("\n")), sessionId }),
+        makeCtx({ name: "read", args: { path: join(dir, ".env") }, tool: stub("read", numbered), sessionId }),
+        makeCtx({ name: "read", args: { path: join(dir, ".env"), offset: 2 }, tool: stub("read", numbered.split("\n").slice(1).join("\n")), sessionId }),
+      ]) {
+        await runSandboxedPhase(ctx);
+        const out = String(ctx.result!.content);
+        for (const gone of ["MIIE", "hunter2x", "older-one"]) expect(out, `${ctx.tc.name} ${gone}`).not.toContain(gone);
+        expect(out).toContain("PASSWORD=<set>");
+        expect(ctx.result!.metadata).toMatchObject({ keys_only: true });
+        expect(checkEgressTaint(sessionId).blocked).toBe(false);
+      }
+      // A value printed bare is still withheld whole.
+      const cut = makeCtx({ name: "bash", args: { command: "cut -d= -f2 .env", _cwd: dir }, tool: stub("bash", "hunter2x"), sessionId });
+      await runSandboxedPhase(cut);
+      expect(cut.result!.metadata).toMatchObject({ redacted: true });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   // An owned-source record with a secret VALUE in it keeps the record and
   // loses the value: masked in place, registered so the outbound scan refuses
   // it, session not tainted (the bytes never entered context).

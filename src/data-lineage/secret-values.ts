@@ -18,6 +18,8 @@
  *     session is not tainted. The model never saw the bytes, so under the
  *     delivery-point invariant nothing entered context and nothing else is
  *     locked; the registry, not session taint, is what stops the value leaving.
+ *     A key recognised only by its vendor's exact format (known-key-formats.ts)
+ *     is masked and not registered: the format finds it again wherever it goes.
  *
  * Detection is the canonical catalog: credential formats, registered values,
  * fields whose NAME is a credential's (credential-patterns.ts
@@ -40,6 +42,7 @@ import {
   maskForDisplay,
   isMaskedDisplay,
   namesCredential,
+  knownKeyFormatSpans,
 } from "../security/secrets/index.js";
 import { SECRET_SCAN_CAP } from "./paths.js";
 import { createLogger } from "../logger.js";
@@ -119,7 +122,7 @@ const MIN_REGISTERED_ENDPOINT_VALUE = 12;
 
 export interface MaskOptions {
   /** Mask only registered values (the user's stored secrets, the operator
-   *  token, values an earlier mask withheld). For a file read or search, where
+   *  token, values an earlier mask withheld) and exact vendor key formats. For a file read or search, where
    *  a credential-SHAPED string is the content being worked on — a test
    *  fixture's example key — and masking it would break the edit after. */
   knownOnly?: boolean;
@@ -183,6 +186,12 @@ function scannerSpans(head: string, opts: MaskOptions): Span[] {
   return spans;
 }
 
+/** Keys in an exact vendor format: masked in every scope, never registered. */
+function keyFormatSpans(head: string): Span[] {
+  return knownKeyFormatSpans(head).map(({ start, end, name }) =>
+    ({ start, end, replacement: maskForDisplay(head.slice(start, end)), value: null, kind: name }));
+}
+
 /**
  * Mask every secret value in `text` in place. Pure: registers nothing. The
  * scan is capped like detectSecretsInOutput (the tail past the cap passes
@@ -193,7 +202,7 @@ export function maskSecretValues(text: string, opts: MaskOptions = {}): MaskedSe
   const head = text.length > SECRET_SCAN_CAP ? text.slice(0, SECRET_SCAN_CAP) : text;
   const tail = text.length > SECRET_SCAN_CAP ? text.slice(SECRET_SCAN_CAP) : "";
 
-  const spans = [...(opts.knownOnly ? [] : jsonFieldSpans(head, !!opts.endpoint)), ...scannerSpans(head, opts)];
+  const spans = [...(opts.knownOnly ? [] : jsonFieldSpans(head, !!opts.endpoint)), ...scannerSpans(head, opts), ...keyFormatSpans(head)];
   const { text: out, kept } = replaceSpans(head, spans);
   const kinds = new Set<string>();
   const values = new Set<string>();
@@ -240,7 +249,7 @@ export function maskHeldValues(text: string, values: readonly string[], kind: st
 
 /**
  * Mask every secret value in a tool output AND register each one as a known
- * secret, so the outbound scan blocks it at every egress sink. The one call
+ * secret (but a key known only by its vendor's format), so the outbound scan blocks it at every egress sink. The one call
  * every output channel makes (http_request / web_fetch before their `find`
  * filter, and the delivery seam over every tool result). Idempotent: masked
  * text scans clean, so a second pass changes nothing.
@@ -249,7 +258,7 @@ export function withholdSecretValues(text: string, opts: MaskOptions = {}): { te
   const r = maskSecretValues(text, opts);
   for (const v of r.values) registerRedactedSecretValue(v);
   if (r.masked > 0) {
-    logger.info(`${r.masked} secret value(s) masked before delivery and registered as known secrets (${r.kinds.join(", ")})`);
+    logger.info(`${r.masked} secret value(s) masked before delivery, ${r.values.length} registered as known secrets (${r.kinds.join(", ")})`);
   }
   return { text: r.text, masked: r.masked, kinds: r.kinds };
 }
@@ -258,7 +267,7 @@ export function withholdSecretValues(text: string, opts: MaskOptions = {}): { te
 export function secretsMaskedNote(masked: number, kinds: string[]): string {
   return (
     `[${masked} secret value${masked === 1 ? "" : "s"} masked (${kinds.join(", ")}): the values were withheld from the model context ` +
-    `and registered so they cannot be sent off-box. Names and everything else are shown as-is. ` +
+    `and must not be sent off-box. Names and everything else are shown as-is. ` +
     `If a credential is needed, use a {{SECRET_NAME}} placeholder or ask the user.]`
   );
 }

@@ -7,13 +7,11 @@
  * callers feed results into the taint registry (taint.ts).
  */
 
-import { homedir } from "node:os";
 import { readFileSync, statSync } from "node:fs";
 import { containsNulByte } from "../binary-sniff.js";
 import { scanForSecrets } from "../security/secrets/index.js";
 import { isAppAtRestSecretBasename } from "../security/secrets/index.js";
 import { classifySensitivePath, isAppAtRestSecretUnderLax } from "../security/layer/index.js";
-import { commandPositions, type CommandPosition } from "../security/layer/shell-command-positions.js";
 import { getLaxDir } from "../lax-data-dir.js";
 
 function pathSegments(p: string): string[] {
@@ -184,25 +182,6 @@ export function isCredentialShapedFile(filePath: string): boolean {
   }
 }
 
-function looksLikePathToken(token: string): boolean {
-  if (!token) return false;
-  if (token.startsWith("/")) return true;
-  if (token.startsWith("~")) return true;
-  if (/^[A-Za-z]:[\\/]/.test(token)) return true;
-  // Relative or bare token with a separator — only treat as path if it has
-  // a dot or recognisable directory segment so things like `echo foo/bar`
-  // (no extension, no leading dot) don't false-positive on the `.ssh`
-  // pattern when the substring happens to appear.
-  if ((token.includes("/") || token.includes("\\")) && /\./.test(token)) return true;
-  return false;
-}
-
-function expandTilde(p: string): string {
-  if (p === "~") return homedir();
-  if (p.startsWith("~/") || p.startsWith("~\\")) return homedir() + p.slice(1);
-  return p;
-}
-
 // Max bytes scanned for secrets. Larger inputs are sliced; missed taint on a
 // >256KB response is acceptable (rare) and bounded scan keeps the regex pass
 // cheap on huge stdout dumps. Shared with the value masker (secret-values.ts)
@@ -243,72 +222,4 @@ export function detectSecretsInOutput(text: string): { matched: boolean; kinds: 
   }
 
   return { matched: kinds.size > 0, kinds: [...kinds], structured };
-}
-
-// Commands whose output never carries a byte of their path operands' CONTENTS:
-// they answer about the name (exists, ignored, size, type, tracked) or move,
-// create, remove or re-permission the file. Every other command word — cat,
-// head, sed, awk, openssl, an interpreter, an unknown binary — is taken to
-// read the operand. `git check-ignore -v .env` names the file; it does not
-// read it, and on 2026-09-28 naming it withheld the whole of a three-command
-// output that held no credential byte.
-const NAME_ONLY_BINS: ReadonlySet<string> = new Set([
-  "ls", "dir", "test", "[", "stat", "file", "du", "find", "realpath", "readlink", "dirname", "basename",
-  "touch", "chmod", "chown", "chgrp", "mkdir", "rmdir", "rm", "unlink", "echo", "printf", "wc",
-  "which", "where", "whereis",
-]);
-const GIT_NAME_ONLY: ReadonlySet<string> = new Set([
-  "check-ignore", "ls-files", "add", "rm", "mv", "status", "restore", "checkout", "update-index", "check-attr",
-]);
-// A shell's operands are the body it re-parses (walked as its own positions)
-// or a script to run; the shell itself prints nothing of them.
-const SHELL_BINS: ReadonlySet<string> = new Set(["bash", "sh", "zsh", "dash", "ksh", "ash", "cmd", "powershell", "pwsh"]);
-const GREP_BINS: ReadonlySet<string> = new Set(["grep", "egrep", "fgrep", "rg", "ag", "ack"]);
-// grep prints matching LINES unless one of these makes it print names or counts.
-const GREP_NAME_ONLY_FLAGS = /^(?:-[a-zA-Z]*[lLcq][a-zA-Z]*|--files-with(?:out)?-match(?:es)?|--count|--quiet|--silent)$/;
-
-function readsOperands(p: CommandPosition): boolean {
-  const args = p.words.slice(p.at + 1);
-  if (NAME_ONLY_BINS.has(p.bin) || SHELL_BINS.has(p.bin)) return false;
-  if (p.bin === "git") {
-    const sub = args.find((a) => !a.startsWith("-"));
-    return !(sub !== undefined && GIT_NAME_ONLY.has(sub));
-  }
-  if (GREP_BINS.has(p.bin)) return !args.some((a) => GREP_NAME_ONLY_FLAGS.test(a));
-  return true;
-}
-
-/**
- * The sensitive paths a shell command READS: path-shaped operands (leading
- * `/`, `~`, drive letter, or separator+dot) of a command position whose output
- * can carry the file's bytes, plus any `< path` stdin redirect. A path that is
- * only NAMED — the operand of a query command like `git check-ignore`, `ls`,
- * `test -f`, `grep -l`, or a `> path` write target — is not a read. Walks the
- * same command positions the shell rules read, so a `bash -c "cat …"` body is
- * seen too. Returns the operands as written (quotes removed, `~` unexpanded),
- * deduped.
- */
-export function sensitivePathsReadByCommand(command: string): string[] {
-  if (!command) return [];
-  const seen = new Set<string>();
-  const matches: string[] = [];
-  const consider = (token: string) => {
-    const bare = token.replace(/^\(+/, "").replace(/\)+$/, "");
-    if (!looksLikePathToken(bare)) return;
-    if (!isSensitivePath(expandTilde(bare))) return;
-    if (seen.has(bare)) return;
-    seen.add(bare);
-    matches.push(bare);
-  };
-  for (const p of commandPositions(command).positions) {
-    // An input redirection reads its file whatever the command is; a `>`
-    // target is written, never read; `<<`/`<<<` name no file; `2>&1` an fd.
-    for (const r of p.redirections) {
-      if (r.op === "<" || r.op === "<>") consider(r.target);
-    }
-    if (readsOperands(p)) {
-      for (const word of p.words.slice(p.at + 1)) consider(word);
-    }
-  }
-  return matches;
 }

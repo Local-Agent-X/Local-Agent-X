@@ -198,7 +198,7 @@ export function shellSegments(command: string, opts: LexOptions = {}): ShellSegm
       continue;
     }
     // `$(( … ))` anywhere, `(( … ))` where a command starts: one word.
-    const arithmetic = c === "$" || (c === "(" && cur.trim() === "") ? arithmeticSpanEnd(command, i) : -1;
+    const arithmetic = c === "$" || (c === "(" && command[i + 1] === "(" && cur.trim() === "") ? arithmeticSpanEnd(command, i) : -1;
     if (arithmetic > 0) {
       cur += command.slice(i, arithmetic);
       i = arithmetic - 1;

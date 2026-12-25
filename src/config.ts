@@ -5,7 +5,7 @@ import { MIN_MAX_ITERATIONS, type LAXConfig } from "./types.js";
 import { getLaxDir } from "./lax-data-dir.js";
 import { DESKTOP_ENV } from "./desktop-contract/env.js";
 import { atomicWriteFileSync } from "./util/json-store.js";
-import { registerRedactedSecretValue } from "./security/secrets/known-secrets.js";
+import { appSecretSource, registerRedactedSecretValue } from "./security/secrets/known-secrets.js";
 import {
   deOneDrive,
   isCloudStoragePath,
@@ -117,7 +117,7 @@ function generateAuthToken(): string {
 export function rotateAuthToken(): string {
   const config = getRuntimeConfig();
   config.authToken = generateAuthToken();
-  registerRedactedSecretValue(config.authToken);
+  registerRedactedSecretValue(config.authToken, appSecretSource("operator-token"));
   saveConfig(config);
   return config.authToken;
 }
@@ -369,8 +369,9 @@ export function loadConfig(): LAXConfig {
   // The operator credential is a known secret: every tool result masks it and
   // every egress scan refuses it. config.json sits in the data dir the agent
   // may read, and a token the model has seen opens every route the agent role
-  // is denied.
-  registerRedactedSecretValue(config.authToken);
+  // is denied. Held, not seen: it may go in no file either, and the user having
+  // typed it once does not free it for a command line.
+  registerRedactedSecretValue(config.authToken, appSecretSource("operator-token"));
 
   if (diskDirty) writeConfigFile(diskRaw);
 

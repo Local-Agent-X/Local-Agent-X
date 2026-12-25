@@ -1,0 +1,71 @@
+// A call that puts text in a file must not put a held secret there: a value
+// the vault holds, or a credential of the app's own (its operator token, a
+// worker's provider key), byte for byte. The vault keeps those, and a tool
+// that needs one names it.
+//
+// One gate, at the seam every model call passes, for every tool that writes a
+// file: until 2026-12-25 only `write` looked, inside its own body, so `edit`,
+// a page, a spreadsheet or a scaffold put the same value on disk. Which calls
+// write is their policy row's fact: a path they write or edit (`pathArgs`), or
+// `writesFiles` for a tool that places its file itself. Every argument is
+// judged, so a new tool, or a new argument, is covered the day it exists,
+// except one the row says quotes text the call takes out (`replacesText`):
+// removing a leaked key from a file means naming it.
+//
+// Anything else that merely looks like a key is saved without a question. A
+// shape is a guess (a TV remote's `PAIRING_REQ_TOKEN: pairing.token`, a
+// Python file of protein sequences, an NIH page named
+// `Calcium-HealthProfessional`), saving a file sends nothing off the machine,
+// and a card asking a person to rule on text they cannot judge teaches them to
+// approve everything; unattended, it failed the step (a build worker's files
+// sat in the inbox, 2026-11-21). The question belongs where the content would
+// leave: a web request (tools/http-egress-guard.ts) and a push or deploy
+// (publish-key-findings.ts).
+
+import { heldSecretValuesIn, isSecretScannedFile } from "../security/secrets/index.js";
+import { hasCapability, policyRowOf, callPaths } from "../tool-registry.js";
+import { blocked } from "../tools/result-helpers.js";
+import { USER_HINTS } from "../types.js";
+import { CONTINUE, terminate, type PhaseOutcome, type ToolCallContext } from "./context.js";
+import { withoutInternalArgs } from "./internal-args.js";
+
+/** Every string in `value`, but under the `skip` keys: an argument's name, or
+ *  `edits.old_string` for one inside an argument, array positions left out. */
+function textsIn(value: unknown, skip: readonly string[], at = ""): string[] {
+  if (typeof value === "string") return skip.includes(at) ? [] : [value];
+  if (Array.isArray(value)) return value.flatMap((v) => textsIn(v, skip, at));
+  if (!value || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, v]) => [key, ...textsIn(v, skip, at ? `${at}.${key}` : key)]);
+}
+
+/** Does this call put text of its own in a file? A delete does not. */
+export function writesText(toolName: string, args: Record<string, unknown>): boolean {
+  if (policyRowOf(toolName)?.writesFiles) return true;
+  return hasCapability(toolName, "workspace-write", args) && callPaths(toolName, args).writes.length > 0;
+}
+
+/** Whether this call would write a held secret into a file. */
+export function writesHeldSecret(toolName: string, args: Record<string, unknown>): boolean {
+  if (!writesText(toolName, args)) return false;
+  const { writes } = callPaths(toolName, args);
+  if (writes.length > 0 && !writes.some(isSecretScannedFile)) return false;
+  const texts = textsIn(withoutInternalArgs(args), policyRowOf(toolName)?.replacesText ?? []);
+  return heldSecretValuesIn(texts.join("\n")).length > 0;
+}
+
+export function heldSecretWriteGate(ctx: ToolCallContext): PhaseOutcome {
+  if (!writesHeldSecret(ctx.tc.name, ctx.args)) return CONTINUE;
+  return terminate(ctx, {
+    rendered: "model",
+    allowed: false,
+    result: blocked(
+      "BLOCKED: The content contains one of the user's stored secrets. Stored secrets stay in the vault: " +
+      "reference one by name ({{SECRET_NAME}} in http_request, secret_env in the shell), never by value in a file.",
+      {
+        layer: "security",
+        recovery: "Write the file without the value: have the code read it from an environment variable, and pass it by name with secret_env when you run it.",
+        userHint: USER_HINTS.policy,
+      },
+    ),
+  });
+}

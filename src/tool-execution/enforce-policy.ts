@@ -27,6 +27,7 @@ import { askUserGates } from "./ask-user-gates.js";
 import { ownServerChangeGate } from "./own-server-change-gate.js";
 import { runningBuildGate } from "./running-build-gate.js";
 import { appChangeGate } from "./app-change-gate.js";
+import { heldSecretWriteGate } from "./held-secret-write-gate.js";
 import { peerLoopGate } from "./peer-loop-gate.js";
 import { outboundIsTaintFree, withoutUntrustedContent } from "./taint-scope.js";
 import { kernelDenyBlocker, kernelDenyResult } from "./kernel-block.js";
@@ -395,6 +396,9 @@ async function securityAndValidationGates(ctx: ToolCallContext): Promise<PhaseOu
   // A change to the app itself in this process is the owner's to ask for;
   // decided before pre-dispatch, whose gates raise cards.
   outcome = appChangeGate(ctx);
+  if (outcome.kind !== "continue") return outcome;
+  // A stored secret goes in no file, whichever tool would write it.
+  outcome = heldSecretWriteGate(ctx);
   if (outcome.kind !== "continue") return outcome;
 
   outcome = await runPreDispatch(ctx);

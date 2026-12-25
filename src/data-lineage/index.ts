@@ -50,8 +50,9 @@ export {
   isSensitivePath,
   isSensitiveAttachmentPath,
   detectSecretsInOutput,
-  sensitivePathsReadByCommand,
 } from "./paths.js";
+
+export { sensitivePathsReadByCommand, isPlacedPath, isRemotePath } from "./command-reads.js";
 
 export {
   isSecretEndpointUrl,

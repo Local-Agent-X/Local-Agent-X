@@ -475,7 +475,7 @@ describe("work-root .env carve-out", () => {
   });
 
   // A READ of any dotenv file is let through for the keys-only view
-  // (sensitive-read-taint.ts dotenvKeysOnly masks every value before
+  // (dotenv-view.ts dotenvKeysOnly masks every value before
   // delivery); a write outside the work root, and every other sensitive
   // shape, stay refused.
   it("lets a session WITHOUT a work root read .env (keys only), never write it", () => {

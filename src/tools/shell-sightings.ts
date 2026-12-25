@@ -47,6 +47,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { PrintedFileText } from "../types.js";
 import { matchesSensitivePath, realpathDeep } from "../security/layer/index.js";
+import { shellGlobMatches } from "../security/layer/shell-glob.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { importSectionPath } from "./read-imports.js";
 
@@ -241,15 +242,6 @@ function runAt(reading: Reading, want: string[], taken: boolean[], at?: number):
 
 const GLOB = /[*?[\]]/;
 
-/** The names a last-segment glob (`*.ts`) matches, the way a shell expands it:
- *  `*` and `?` within one name, and a leading dot only when written. */
-function globbed(pattern: string, names: string[]): string[] {
-  if (/[[\]]/.test(pattern)) return [];
-  const source = pattern.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, "[^/\\\\]*").replace(/\?/g, "[^/\\\\]");
-  const re = new RegExp(`^${source}$`, process.platform === "win32" ? "i" : "");
-  return names.filter((name) => re.test(name) && (pattern.startsWith(".") || !name.startsWith(".")));
-}
-
 /** A command that prints the files it is given, where a command starts: at the
  *  head of a simple command, after a `|` or an opening bracket, or run by
  *  xargs, -exec, do or then. `echo cat x` is not one. A printer not listed here
@@ -265,7 +257,7 @@ function under(dir: string, pattern: string, view: FileView, out: Set<string>): 
   for (let visited = 0; queue.length > 0 && visited < 64 && out.size < MAX_NAMED; visited++) {
     const here = queue.shift()!;
     const entries = view.entries(here);
-    for (const name of globbed(pattern, entries.filter((e) => !e.folder).map((e) => e.name))) out.add(join(here, name));
+    for (const name of shellGlobMatches(pattern, entries.filter((e) => !e.folder).map((e) => e.name))) out.add(join(here, name));
     for (const e of entries) {
       if (e.folder && !SKIPPED_FOLDERS.has(e.name)) queue.push(join(here, e.name));
     }
@@ -314,7 +306,7 @@ function namedByCommand(command: string, view: FileView): { files: string[]; bas
       const dir = GLOB.test(folder) ? null : view.resolve(folder, base);
       if (!dir) continue;
       const names = view.entries(dir).filter((e) => !e.folder).map((e) => e.name);
-      for (const name of globbed(word.slice(cut + 1), names)) named.add(join(dir, name));
+      for (const name of shellGlobMatches(word.slice(cut + 1), names)) named.add(join(dir, name));
     }
   });
   // Folders are looked for only when the command wrote a bare name pattern.

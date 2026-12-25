@@ -416,6 +416,17 @@ interface ToolPolicyRowFacts {
    *  mechanical one is a file tool, a searchKey is a declared parameter
    *  (loop-detection.test.ts, step-effort.test.ts, tool-registration-completeness.test.ts). */
   loop?: LoopFacts;
+  /** Puts text from its arguments in a file it places itself, with no path
+   *  argument to say so (a page, a scaffold, a config entry): judged for held
+   *  secrets as a file write is (tool-execution/held-secret-write-gate.ts). A
+   *  tool with a `write` or `edit` path is already. Absent: it writes no such
+   *  file, or held-secret-write-gate.test.ts says why it need not be judged. */
+  writesFiles?: true;
+  /** Arguments of a tool that writes files quoting text already there, which
+   *  the call takes out (`old_string`; `edits.old_string` inside an argument):
+   *  not judged for held secrets, so a leaked one can be removed. Absent: every
+   *  argument is text the call writes. */
+  replacesText?: readonly string[];
   /** Writes the agent's memory and returns nothing the model needs to read
    *  back: silent for the wrap-up question, and the agent's own bookkeeping
    *  rather than work on the user's request for the termination question

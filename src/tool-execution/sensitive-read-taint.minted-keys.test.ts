@@ -39,14 +39,14 @@ function session(): string {
 }
 
 /** Run `command` through the execute phase as `bash`; `effect` is what it does to the disk. */
-async function run(sessionId: string, command: string, stdout: string, effect: () => void = () => {}): Promise<ToolResult> {
+async function run(sessionId: string, command: string, stdout: string, effect: () => void = () => {}, cwd?: string): Promise<ToolResult> {
   const tool = {
     name: "bash",
     description: "stand-in",
     parameters: { type: "object", properties: {} },
     execute: async () => { effect(); return { content: stdout }; },
   } as ToolDefinition;
-  const args = { command };
+  const args = { command, ...(cwd ? { _cwd: cwd } : {}) };
   const ctx = {
     tc: { id: `tc${seq++}`, name: "bash", arguments: JSON.stringify(args) },
     toolMap: new Map([["bash", tool]]),
@@ -130,8 +130,18 @@ describe("a key file that is not this session's own", () => {
     expect(withheld(r)).toBe(true);
   });
 
-  it("is withheld when named by a relative path, which is not followed to where the shell runs", async () => {
+  // A relative name is followed to where the shell runs (data-lineage/
+  // command-reads.ts), and there it is judged as an absolute one is.
+  it("is withheld when named by a relative path, or a home folder nobody can check; one the command made is not", async () => {
     const sid = session();
-    expect(withheld(await run(sid, `openssl genpkey -out ssl/rel.key && cat ssl/rel.key`, PRIVATE_KEY))).toBe(true);
+    const cwd = `${dir}/rel`;
+    mkdirSync(cwd, { recursive: true });
+    writeFileSync(`${cwd}/user.key`, PRIVATE_KEY);
+    for (const command of ["cat user.key", "cat ./user.key", `cd ${cwd} && cat user.key`]) {
+      expect(withheld(await run(sid, command, PRIVATE_KEY, undefined, cwd)), command).toBe(true);
+    }
+    expect(withheld(await run(sid, "openssl genpkey -out ~/no-such-folder/rel.key && cat ~/no-such-folder/rel.key", PRIVATE_KEY, undefined, cwd))).toBe(true);
+    const made = await run(sid, "openssl genpkey -out rel.key && ls && cat rel.key", "rel.key", () => writeFileSync(`${cwd}/rel.key`, PRIVATE_KEY), cwd);
+    expect(withheld(made)).toBe(false);
   });
 });

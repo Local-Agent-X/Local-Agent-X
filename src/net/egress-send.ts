@@ -16,7 +16,7 @@
 import type { FormData } from "undici";
 import { findTaintInPayload } from "../data-lineage/index.js";
 import { checkCanariesInPayload, recordCanaryExfilAudit } from "../threat/canaries.js";
-import { canClearSecret, hasSecretEffect, scanKnownSecretValues, userGaveSecret } from "../security/secrets/index.js";
+import { canClearSecret, hasSecretEffect, holdsLargerSecret, scanKnownSecretValues, userGaveSecret } from "../security/secrets/index.js";
 import { judgeEgress, type SendEgressState } from "./egress-judge.js";
 import { egressSessionId } from "./egress-scope.js";
 
@@ -73,10 +73,16 @@ export function assertMailSendAllowed(recipients: string, parts: ReadonlyArray<s
 }
 
 function judgeOrThrow(payload: string, what: string, approvedSecretValues: readonly string[]): void {
+  // Looked for before the approved values are taken out: one of them may be a
+  // piece of a secret nobody approved.
+  if (holdsLargerSecret(payload, approvedSecretValues)) throw storedSecretRefusal(what);
   let text = payload;
   for (const value of approvedSecretValues) if (value) text = text.split(value).join("");
   judgeSendText(egressSessionId() ?? "", text, what);
 }
+
+const storedSecretRefusal = (what: string): EgressPayloadBlocked =>
+  new EgressPayloadBlocked(`Blocked at send: ${what} carries a stored secret's value that this call was not approved to send. Nothing was sent. To send a stored secret, use http_request with a {{SECRET_NAME}} placeholder so the user approves where it goes.`, "egress-guard");
 
 /** judgeSendText as a value, for a sender that refuses in its own way (a 403,
  *  an aborted browser request): the refusal's message, or null. */
@@ -100,7 +106,7 @@ export function judgeSendText(sessionId: string, text: string, what: string): vo
     throw new EgressPayloadBlocked(`Blocked at send: ${what} carries this session's canary token — definitive exfiltration of protected context. Nothing was sent, and the attempt was recorded.`, "canary");
   }
   if (judged.knownSecret) {
-    throw new EgressPayloadBlocked(`Blocked at send: ${what} carries a stored secret's value that this call was not approved to send. Nothing was sent. To send a stored secret, use http_request with a {{SECRET_NAME}} placeholder so the user approves where it goes.`, "egress-guard");
+    throw storedSecretRefusal(what);
   }
   if (judged.taint) {
     const named = [...new Set(judged.taint.sources.map((t) => `${t.source}:${t.target.slice(0, 40)}`))].join(", ");

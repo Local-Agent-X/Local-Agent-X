@@ -20,7 +20,7 @@ const FINDERS = [
   "envCredentials", "isStrongValue", "isPlainValue", "isStoredSetting", "identifierStanding",
   "isPublicName", "isPublicSetting", "isPublicValue", "isShownInFiles",
   "isSecretShaped", "isHeldSecret", "knownEvidence", "knownSecretsIn", "knownSecretValues", "hasKnownSecretValues", "heldSecretsIn", "redactKnownSecrets",
-  "carriesOnly", "userGaveSecret",
+  "carriesOnly", "coversFinding", "holdsLargerSecret", "userGaveFinding", "userGaveSecret",
 ];
 /** Its other exports: the table, text mechanics, sources, names of files. */
 const NOT_FINDERS = [
@@ -58,7 +58,7 @@ const ASKS: Record<string, Listed> = {
   "src/browser/site-provenance.ts": { uses: ["detectHighEntropyTokens", "scanForSecrets", "unvouchedSecretMatches"], asks: ["shown-by-site", "user-typed"], why: "records the random-looking text a site showed; the caller asks for the effect" },
   "src/data-lineage/paths.ts": { uses: ["detectSecretsInOutput", "envCredentials", "isCredentialShapedFile", "isSensitiveAttachmentPath", "scanForSecrets", "secretsWithEffect"], asks: ["refuse:template-file", "seal:undo-copy"], reads: NAMES_IT, why: "detectSecretsInOutput asks for the row its caller names" },
   "src/data-lineage/secret-values.ts": { uses: ["isSecretShaped", "isShownInFiles", "knownKeyFormatSpans", "maskHeldValues", "maskSecretValues", "namesCredential", "scanForSecrets", "scanHeldValues", "scanKnownSecretValues", "withholdSecretValues"], asks: ["hide:output", "ordinary-setting", "public"], reads: ["SecretFinding.evidence", ...NAMES_IT], why: "the lane's row is worked out from the result (lanesOf); a template, and what clears a value, go by what it rests on first" },
-  "src/net/egress-send.ts": { uses: ["scanKnownSecretValues", "userGaveSecret"], asks: ["refuse:wire", "user-typed"] },
+  "src/net/egress-send.ts": { uses: ["holdsLargerSecret", "scanKnownSecretValues", "userGaveSecret"], asks: ["refuse:wire", "user-typed"], why: "a secret with an approved one inside it is looked for before the approved one is taken out" },
   "src/net/egress-user-channel.ts": { uses: ["scanForSecrets"], asks: ["refuse:user-channel"], reads: ["ScanResult.clean"], why: "`clean` is the answer only while the row covers whatever is found (hasEffectWhateverFound)" },
   "src/self-edit/exfil-scan.ts": { uses: ["secretsWithEffect"], asks: ["hold:self-edit"], reads: NAMES_IT },
   "src/threat/classification.ts": { uses: ["CREDENTIAL_KEY_NAMES", "CREDENTIAL_PATTERNS", "classifyData", "patternEvidence"], asks: ["restrict:result"], reads: ["CredentialPattern.type compared", "patternEvidence() compared"], ownPatterns: 3, why: "picks the vendors' shapes to score; the crypto ones have patterns of their own here, under another label" },
@@ -129,8 +129,8 @@ const OTHERWISE: Record<string, Listed & { why: string }> = {
   "src/security-tests.ts": { uses: ["classifyData"], why: "checks the classifier itself" },
   "src/threat/threat-engine.ts": { uses: ["classifyData"], why: "scores the labels classification.ts let through (restrict:result)" },
   "src/tool-execution/capture-rollback.ts": { uses: ["isCredentialShapedFile"], why: "seals the copy when paths.ts says so (seal:undo-copy)" },
-  "src/tool-execution/egress-gates.ts": { uses: ["userGaveSecret"], why: "hands the guard what the user typed" },
-  "src/tools/http-request.ts": { uses: ["userGaveSecret", "withholdSecretValues"], why: "hands the guard what the user typed; masks the response" },
+  "src/tool-execution/egress-gates.ts": { uses: ["userGaveFinding"], why: "hands the guard what the user typed" },
+  "src/tools/http-request.ts": { uses: ["userGaveFinding", "withholdSecretValues"], why: "hands the guard what the user typed; masks the response" },
 };
 
 const LISTED: Record<string, Listed> = {

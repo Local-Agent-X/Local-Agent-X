@@ -139,6 +139,9 @@ const EFFECTS = {
   "restrict:sent": ANY,
   /** An outbound call keeps the taint labels the kernel denies on. */
   "keep-taint": NOT_RANDOM,
+  /** Found beside a value the user typed, in the same encoded text or address, it
+   *  is not cleared with it. */
+  "outlive:user-typed": ["held", "format", "connection", "disguised-format", "uninspected"],
   // ── Copies ──
   /** An undo copy is sealed and short-lived. */
   "seal:undo-copy": ANY,
@@ -166,9 +169,9 @@ const CLEARANCES = {
   "ordinary-setting": ["label"],
   /** The site the call goes to showed the agent this text (site-provenance.ts). */
   "shown-by-site": ["random"],
-  /** Whether the user typed what stands there is worth asking (user-given.ts,
-   *  which never frees a value that is itself held). */
-  "user-typed": ANY.filter((e) => e !== "uninspected"),
+  /** The user typed the value that stands there (user-given.ts): never one
+   *  that is held, nor what nobody could look inside. */
+  "user-typed": ["sourced", "seen", ...SHAPES, "random"],
 } as const satisfies Record<string, readonly SecretEvidence[]>;
 
 export type SecretClearance = keyof typeof CLEARANCES;

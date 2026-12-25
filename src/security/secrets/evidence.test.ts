@@ -43,6 +43,7 @@ const EFFECTS: Record<SecretEffect, string> = {
   "restrict:result":                    "...    ..     .xx.x..        ..    .",
   "restrict:sent":                      "xxx    ..     .xxxxxx        x.    x",
   "keep-taint":                         "xxx    ..     .xxxxxx        ..    x",
+  "outlive:user-typed":                 "x..    ..     .x.x.x.        ..    x",
   "seal:undo-copy":                     "xxx    ..     .xxxxxx        x.    x",
 };
 const SEND =                             "RRR    ..     .AAAAAA        A.    R";
@@ -50,7 +51,7 @@ const CLEARANCES: Record<SecretClearance, string> = {
   "public":                              "...    ..     xx.xx..        ..    .",
   "ordinary-setting":                    "...    ..     ....x..        ..    .",
   "shown-by-site":                       "...    ..     .......        x.    .",
-  "user-typed":                          "xxx    ..     .xxxxxx        x.    .",
+  "user-typed":                          ".xx    ..     .xxxxxx        x.    .",
 };
 
 const row = (cells: string) => cells.replace(/\s+/g, "");

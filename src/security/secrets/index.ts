@@ -40,7 +40,7 @@ export { outboundPayloadParts } from "./outbound-payload.js";
 export { isShownInFiles } from "./public-values.js";
 export { envCredentials, envSecretEvidence } from "./env-credentials.js";
 export { isStoredSetting } from "./stored-setting.js";
-export { carriesOnly, recordUserGiven, userGaveSecret } from "./user-given.js";
+export { carriesOnly, holdsLargerSecret, recordUserGiven, userGaveFinding, userGaveSecret } from "./user-given.js";
 export type { EnvCredential, EnvSecret, Setting } from "./env-credentials.js";
 export { parseEnvFile, assignmentIn, maskFrom, ValueReader, ENV_VALUE_MASK } from "./env-file.js";
 export type { EnvAssignment, EnvFile, EnvLine } from "./env-file.js";

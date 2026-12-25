@@ -82,11 +82,40 @@ async function sourceChange(sha: string, cwd: string): Promise<string> {
   return diff.split("\n").filter((l) => /^(diff --git |[+-])/.test(l)).join("\n");
 }
 
-/** A Windows file lock (a loaded native module, AV, or the file indexer), as
- *  opposed to a real dependency error. The update can DEFER these to next-launch
- *  reconcile; it must NOT revert over them. */
-export function isDeferrableFileLock(msg: string): boolean {
-  return /EBUSY|EPERM|EACCES|resource busy or locked/i.test(msg);
+const LOCK_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
+/** The file operations npm reports a lock on. The same codes on `connect` are a
+ *  firewall, and on `spawn` a blocked program: waiting fixes neither. */
+const FILE_SYSCALLS = new Set(["unlink", "rmdir", "rm", "rename", "open", "copyfile", "link", "symlink", "mkdir", "scandir", "lstat", "stat", "write", "utime", "futime", "chmod"]);
+
+/** Values of `npm error <field> <value>` lines, npm's own account of the
+ *  failure (`npm ERR!` before npm 10). */
+function npmErrorField(lines: string[], field: string): string[] {
+  const line = new RegExp(`^npm (?:error|ERR!) ${field} (\\S+)`);
+  return lines.flatMap((l) => line.exec(l)?.[1] ?? []);
+}
+
+/**
+ * A Windows file lock (a loaded native module, AV, or the file indexer), as
+ * opposed to a real dependency error. The update can DEFER these to next-launch
+ * reconcile; it must NOT revert over them.
+ *
+ * Judged by the code npm says it failed with, never by a lock code anywhere in
+ * the output: a failed install also warns about the folders it could not clean
+ * up (`npm warn cleanup ... EPERM`), beside whatever really went wrong. Only
+ * Windows refuses to replace a file in use. Elsewhere the same codes mean this
+ * user may not write there, which no relaunch changes.
+ */
+export function isDeferrableFileLock(msg: string, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform !== "win32") return false;
+  const lines = msg.split(/\r?\n/).map((l) => l.trim()).filter((l) => !/^npm warn\b/i.test(l));
+  const codes = npmErrorField(lines, "code");
+  if (codes.length > 0) {
+    return codes.every((c) => LOCK_CODES.has(c)) && npmErrorField(lines, "syscall").every((s) => FILE_SYSCALLS.has(s));
+  }
+  // An npm error without a code is not known to be a lock; text that is not
+  // npm's at all is a raw file error.
+  if (lines.some((l) => /^npm (?:error|ERR!)/.test(l))) return false;
+  return /\b(?:EBUSY|EPERM|EACCES)\b|resource busy or locked/i.test(lines.join("\n"));
 }
 
 /**

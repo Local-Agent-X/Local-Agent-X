@@ -278,6 +278,10 @@ describe("approval_response on a live card: what the waiting tool call gets", ()
     ["no approved field", {}],
     ["approved: null", { approved: null }],
     ["approved: 0", { approved: 0 }],
+    ['approved: "false"', { approved: "false" }],
+    ['approved: "true"', { approved: "true" }],
+    ["approved: 1", { approved: 1 }],
+    ["approved: an object", { approved: {} }],
   ])("a frame with no yes in it (%s) never approves the call", async (_name, answer) => {
     const page = connectPage();
     const first = askOwner();
@@ -286,6 +290,14 @@ describe("approval_response on a live card: what the waiting tool call gets", ()
     // Ending the session settles the card if the frame left it waiting.
     manager.clearSession(sessionId);
     expect(await first.outcome).toMatchObject({ approved: false });
+  });
+
+  it('Allow with rememberForSession: "false" approves once; the same call asks again', async () => {
+    const page = connectPage();
+    const first = askOwner();
+    await page.send({ type: "approval_response", approvalId: first.cardId, approved: true, rememberForSession: "false" });
+    expect(await first.outcome).toMatchObject({ approved: true });
+    expect(askOwner().cardId).not.toBeNull();
   });
 
   type Asked = ReturnType<typeof askOwner>;

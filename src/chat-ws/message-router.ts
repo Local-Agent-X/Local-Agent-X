@@ -300,8 +300,10 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
 
 async function handleApprovalResponse(ws: WebSocket, msg: Record<string, unknown>): Promise<void> {
   const approvalId = String(msg.approvalId);
-  const approved = Boolean(msg.approved);
-  const rememberForSession = Boolean(msg.rememberForSession);
+  // Only a JSON true is a yes. Any other value, the text "false" included, is
+  // an unclear answer, and an unclear answer denies.
+  const approved = msg.approved === true;
+  const rememberForSession = msg.rememberForSession === true;
   try {
     // Happy path: the card is live in-process — the waiting tool call's
     // promise settles and the manager's settle hook does the durable

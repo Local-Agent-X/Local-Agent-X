@@ -62,6 +62,7 @@ import { persistTurnState, runCanonicalChat } from "./canonical-run.js";
 import { INTERRUPTED_TURN_BOUNDARY, renderTurnErrorBoundary, type TurnError } from "../../../providers/sanitize.js";
 import type { ServerEvent } from "../../../types.js";
 import type { ChannelId } from "../../../channel-context.js";
+import { messageProvenance } from "../../../memory/session-message-provenance.js";
 
 let seq = 0;
 function freshInput(opts: {
@@ -99,6 +100,28 @@ const JUNK_REPLY = `${CLEAN_REPLY}</blockquote>\n<execute_tool>\nNone\n</execute
 
 beforeEach(() => {
 	fixtureRowsByOp.clear();
+});
+
+describe("persistTurnState — the ids a message was sent under", () => {
+	const idsOf = (session: Session) => session.messages.map((m) => messageProvenance(m)?.sentIds);
+
+	it("stay with the messages read from the op's rows, never on them", async () => {
+		fixtureRowsByOp.set("op-ids", [
+			{ messageId: "um-1", role: "user", content: { text: "make it red" }, sentIds: { clientMessageId: "cid-1" } },
+			{ messageId: "inject-1", role: "user", content: { text: "[mid-turn user message] no, blue" }, sentIds: { injectId: "inj-2" } },
+			{ messageId: "a-1", role: "assistant", content: { text: "Done." } },
+		]);
+		const { session, input } = freshInput({ assistantText: "Done.", canonicalOpId: "op-ids" });
+		await persistTurnState(input);
+		expect(idsOf(session)).toEqual([{ clientMessageId: "cid-1" }, { injectId: "inj-2" }, undefined]);
+		expect(JSON.stringify(session.messages)).not.toMatch(/cid-1|inj-2/);
+	});
+
+	it("stay with a message whose turn never made an op", async () => {
+		const { session, input } = freshInput({ assistantText: "" });
+		await persistTurnState({ ...input, sentIds: { clientMessageId: "cid-3" } });
+		expect(idsOf(session)).toEqual([{ clientMessageId: "cid-3" }]);
+	});
 });
 
 describe("persistTurnState — persist-profile hygiene (fallback path, no op rows)", () => {

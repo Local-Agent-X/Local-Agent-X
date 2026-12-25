@@ -32,6 +32,7 @@ import type { SecurityLayer } from "../security/index.js";
 import type { ToolPolicy } from "../tool-policy/index.js";
 import type { ThreatEngine } from "../threat/threat-engine.js";
 import type { RBACManager, Role } from "../rbac.js";
+import type { SentMessageIds } from "../broker-transport/vendor/message-ids.js";
 
 import { canonicalLoopEntry } from "./index.js";
 import { enableDefaultMiddlewareStack, getActiveMiddlewareStack } from "./middlewares/host.js";
@@ -48,6 +49,8 @@ const logger = createLogger("canonical-loop.chat-runner");
 export interface CanonicalChatContext {
   message: string;
   sessionId: string;
+  /** The ids the message was sent under, kept on its op row (types.ts OpMessageRow). */
+  sentIds?: SentMessageIds;
   prepared: PreparedAgentRequest;
   /** Full tool list to register with the dispatcher (post IDE filtering). */
   tools: PreparedAgentRequest["tools"];

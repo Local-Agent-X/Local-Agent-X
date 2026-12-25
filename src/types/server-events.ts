@@ -310,8 +310,9 @@ export type ServerEvent =
   // on the desktop (and the other way) before the reply is saved with it.
   // Buffered for replay. The client that sent it already shows it and skips it
   // (chat-message-echo.js; the phone's chat reducer). `images` are the
-  // turn's pictures as stored (`/uploads/<file>`).
-  | { type: "user_message"; text: string; images?: Array<{ name: string; url: string }> }
+  // turn's pictures as stored (`/uploads/<file>`). `clientMessageId` is the
+  // sender's own id for it, when it gave one.
+  | { type: "user_message"; text: string; images?: Array<{ name: string; url: string }>; clientMessageId?: string }
   // The server took the message a page sent under `clientMessageId` (the chat
   // frame's or /api/chat body's): a turn holds it, or it was answered without
   // one (a room's message, `/approve`, a delegation). Sent once, before any

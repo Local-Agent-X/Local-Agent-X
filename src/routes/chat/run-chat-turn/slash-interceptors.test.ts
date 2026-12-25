@@ -134,10 +134,10 @@ describe("a message in a room", () => {
     rooms.create({ chatId: "chat-room-9", title: "Shop week", members: ["a-bob"] });
     _setRoomStoreForTest(rooms);
     const toChat: ServerEvent[] = [];
-    const args = { sessionId: "chat-room-9", sseSink: null, ctx: { chatWs: { emit: (_id: string, e: ServerEvent) => { toChat.push(e); } } } } as unknown as Parameters<typeof answeredOutsideTurn>[0];
+    const args = { sessionId: "chat-room-9", clientMessageId: "cid-9", sseSink: null, ctx: { chatWs: { emit: (_id: string, e: ServerEvent) => { toChat.push(e); } } } } as unknown as Parameters<typeof answeredOutsideTurn>[0];
     expect(await answeredOutsideTurn(args, "@Bob hi", "web")).toBe(true);
-    expect(takeRoomMessage).toHaveBeenCalledWith(args.ctx, "chat-room-9", "@Bob hi", expect.any(Function));
-    expect(toChat.map((e) => e.type)).toEqual(["done"]);
+    expect(takeRoomMessage).toHaveBeenCalledWith(args.ctx, "chat-room-9", "@Bob hi", expect.any(Function), { clientMessageId: "cid-9" });
+    expect(toChat.map((e) => e.type)).toEqual(["message_accepted", "done"]);
     // Another chat's message is left to the turn.
     expect(await answeredOutsideTurn({ ...args, sessionId: "chat-plain" } as typeof args, "hello", "web")).toBe(false);
     expect(takeRoomMessage).toHaveBeenCalledOnce();

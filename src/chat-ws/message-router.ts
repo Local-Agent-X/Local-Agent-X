@@ -14,7 +14,8 @@ import { noteClientReport, noteSubscribed } from "./connection-log.js";
 import type { WebSocket } from "ws";
 import { createLogger } from "../logger.js";
 import { getApprovalManager } from "../approval-manager.js";
-import { getChatHandler, parseClientMessageId } from "./chat-handler.js";
+import { getChatHandler } from "./chat-handler.js";
+import { parseClientMessageId } from "../broker-transport/vendor/message-ids.js";
 import { parseChatMode } from "../session/mode.js";
 import { getLearningNoticesForSession, getMessageCountForSession } from "./state.js";
 import { broadcastToSession, terminateChat } from "./broadcast.js";
@@ -256,7 +257,7 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
   const clientMessageId = parseClientMessageId(msg.clientMessageId);
   if (hasActiveTurn(sessionId)) {
     ctx.subscriptions.add(sessionId); // so this socket receives the inject_* acks
-    handleInject(sessionId, _msgText, (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId, _atts as RawAttachment[]);
+    handleInject(sessionId, _msgText, (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId, _atts as RawAttachment[], clientMessageId);
     return;
   }
   // Stamp the chat's current project onto the session so agent_* tool

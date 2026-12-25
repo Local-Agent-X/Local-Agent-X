@@ -21,6 +21,8 @@ import { readOp, tryWithOpLock } from "../../ops/op-store.js";
 import { resolveCredential } from "../../auth/resolve.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { appendTurnToSession } from "./append-turn.js";
+import { recordMessageProvenance } from "../../memory/session-message-provenance.js";
+import { parseSentMessageIds } from "../../broker-transport/vendor/message-ids.js";
 import { acceptanceOnce } from "./run-chat-turn/acceptance.js";
 import { opStarterStamp } from "../../ops/op-starter.js";
 import type { TurnStarter } from "../../session/turn-starter.js";
@@ -126,6 +128,8 @@ interface DelegationHandoffArgs {
   handedOff?: (opId: string) => void;
   /** RunChatTurnArgs.clientMessageId: acknowledged once the worker's op is queued. */
   clientMessageId?: string;
+  /** RunChatTurnArgs.injectId. */
+  injectId?: string;
 }
 
 interface DelegationHandoffResult {
@@ -255,7 +259,9 @@ export async function runDelegationHandoff(args: DelegationHandoffArgs): Promise
     // result.messages is the run's own view: [system prompt, ...the history it
     // was given (compacted), this message, ...its reply]. Only the last two
     // parts are this turn's; the rest is already in the session, in full.
-    appendTurnToSession(session, result.messages.slice(1 + prepared.cleanHistory.length));
+    const turnRows = result.messages.slice(1 + prepared.cleanHistory.length);
+    if (turnRows[0]) recordMessageProvenance(turnRows[0], { sentIds: parseSentMessageIds(args) });
+    appendTurnToSession(session, turnRows);
     session.updatedAt = Date.now();
     ctx.saveSession(session as Parameters<typeof ctx.saveSession>[0]);
 

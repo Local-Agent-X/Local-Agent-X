@@ -3,7 +3,7 @@
  * Used by route handlers to validate incoming JSON bodies at system boundaries.
  */
 import { z } from "zod";
-import { CLIENT_MESSAGE_ID_PATTERN } from "./chat-ws/chat-handler.js";
+import { CLIENT_MESSAGE_ID_PATTERN } from "./broker-transport/vendor/message-ids.js";
 
 // ── Chat ──
 

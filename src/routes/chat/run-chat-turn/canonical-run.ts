@@ -10,6 +10,8 @@ import { sanitizeModelOutput } from "../../../providers/output-sanitize.js";
 import type { TurnError } from "../../../providers/sanitize.js";
 import { createLogger } from "../../../logger.js";
 import { markTurnPersisted } from "../../../chat-ws/state.js";
+import { recordMessageProvenance } from "../../../memory/session-message-provenance.js";
+import type { SentMessageIds } from "../../../broker-transport/vendor/message-ids.js";
 import { markTurnFinishing } from "../../../session/turn-lock.js";
 import { appendTurnToSession } from "../append-turn.js";
 import { claimChatTurn, releaseChatTurn } from "./orphaned-turn.js";
@@ -23,6 +25,8 @@ const TURN_ERROR_MESSAGE_MAX = 240;
 
 export interface CanonicalRunInput {
   message: string;
+  /** The ids the message was sent under; its session row keeps them. */
+  sentIds?: SentMessageIds;
   sessionId: string;
   prepared: PreparedAgentRequest;
   sessionTools: PreparedAgentRequest["tools"];
@@ -54,7 +58,7 @@ function noteDeliveredMedia(ev: ServerEvent, into: DeliveredMedia[]): void {
 
 export async function runCanonicalChat(input: CanonicalRunInput): Promise<CanonicalRunResult> {
   const {
-    message, sessionId, prepared, sessionTools, session, ctx, requestRole,
+    message, sentIds, sessionId, prepared, sessionTools, session, ctx, requestRole,
     threatEngine, abortSignal, primaryEventProxy, wrappedOnEvent,
     getFullResponseText,
   } = input;
@@ -82,7 +86,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
     salvaged = true;
     try {
       await persistTurnState({
-        canonicalOpId, message, assistantText: getFullResponseText().trim(),
+        canonicalOpId, message, sentIds, assistantText: getFullResponseText().trim(),
         session, ctx, sessionId,
         images: prepared.images.map((im) => ({ name: im.name, url: im.url })),
         recall: prepared.recall,
@@ -116,6 +120,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
     const { runChatViaCanonical } = await import("../../../canonical-loop/index.js");
     const eventStream = runChatViaCanonical({
       message,
+      sentIds,
       sessionId,
       prepared,
       tools: sessionTools,
@@ -226,6 +231,8 @@ async function opEndedFailed(opId: string): Promise<boolean> {
 interface PersistInput {
   canonicalOpId: string;
   message: string;
+  /** CanonicalRunInput.sentIds, for a message with no op row to read them from. */
+  sentIds?: SentMessageIds;
   assistantText: string;
   session: Session;
   ctx: ServerContext;
@@ -297,7 +304,6 @@ export async function persistTurnState(input: PersistInput): Promise<void> {
   if (canonicalOpId) {
     try {
       const { readOpMessages, opMessageRowToChatParam } = await import("../../../canonical-loop/index.js");
-      const { recordMessageProvenance } = await import("../../../memory/session-message-provenance.js");
       const projected: ChatCompletionMessageParam[] = [];
       for (const row of readOpMessages(canonicalOpId)) {
         if (isSeededHistoryRow(row.messageId)) continue;
@@ -306,7 +312,7 @@ export async function persistTurnState(input: PersistInput): Promise<void> {
         // The session row keeps the op row's own identity and time (the
         // projection to a chat message otherwise drops both).
         const adopted = sanitizeAssistantRowParam(param);
-        recordMessageProvenance(adopted, { id: row.messageId, createdAt: row.createdAt });
+        recordMessageProvenance(adopted, { id: row.messageId, createdAt: row.createdAt, sentIds: row.sentIds });
         projected.push(adopted);
       }
       newChatMessages.push(...projected);
@@ -323,6 +329,7 @@ export async function persistTurnState(input: PersistInput): Promise<void> {
   if (newChatMessages.length === 0) {
     const userMsg: ChatCompletionMessageParam & { images?: typeof images } = { role: "user", content: message };
     if (images.length > 0) userMsg.images = images;
+    recordMessageProvenance(userMsg, { sentIds: input.sentIds });
     newChatMessages.push(userMsg);
     if (assistantText) {
       newChatMessages.push({ role: "assistant", content: assistantText });

@@ -20,17 +20,12 @@ export interface ChatFrameMeta {
   /** The owner sent this message themselves, from a signed-in client. Absent
    *  for a message the app posts into a chat (session/turn-starter.ts). */
   typed?: true;
-  /** The sending page's id for this message, echoed in `message_accepted`
-   *  once the server takes it (types/server-events.ts). */
+  /** The sending device's id for this message, echoed in `message_accepted` once
+   *  the server takes it (types/server-events.ts) and kept with the message. */
   clientMessageId?: string;
-}
-
-/** What a page may send as a message's id: a UUID or a short token of its own. */
-export const CLIENT_MESSAGE_ID_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
-
-/** The frame's client message id when it is one, else undefined. */
-export function parseClientMessageId(value: unknown): string | undefined {
-  return typeof value === "string" && CLIENT_MESSAGE_ID_PATTERN.test(value) ? value : undefined;
+  /** Set when an `inject` frame's message became this turn: its id, kept with
+   *  the message. */
+  injectId?: string;
 }
 
 /** Settles when the turn it started has finished (lifecycle.ts awaits the run);

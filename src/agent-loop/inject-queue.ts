@@ -18,21 +18,29 @@
 import { randomUUID } from "node:crypto";
 import { OP_TYPE } from "../ops/op-types.js";
 import type { RawAttachment } from "../agent-request/attachments.js";
+import { parseSentMessageIds, type SentMessageIds } from "../broker-transport/vendor/message-ids.js";
 
 /** `attachments`: the files the user sent with the message (a photo), read
- *  into the turn beside its text when it is drained. */
-export interface InjectItem { id: string; text: string; attachments?: RawAttachment[] }
+ *  into the turn beside its text when it is drained. `clientMessageId`: the id
+ *  of the `chat` frame it came in on, when it was one. */
+export interface InjectItem { id: string; text: string; attachments?: RawAttachment[]; clientMessageId?: string }
 
 const queues = new Map<string, InjectItem[]>();
 
-export function pushInject(sessionId: string, message: string, injectId?: string, attachments?: RawAttachment[]): string {
+export function pushInject(sessionId: string, message: string, injectId?: string, attachments?: RawAttachment[], clientMessageId?: string): string {
   const id = injectId || randomUUID();
   const files = attachments && attachments.length > 0 ? attachments : undefined;
   if (!sessionId || (!message && !files)) return id;
   let q = queues.get(sessionId);
   if (!q) { q = []; queues.set(sessionId, q); }
-  q.push({ id, text: message, ...(files ? { attachments: files } : {}) });
+  q.push({ id, text: message, ...(files ? { attachments: files } : {}), ...(clientMessageId ? { clientMessageId } : {}) });
   return id;
+}
+
+/** The ids an inject's message is kept under. An `inject` frame's id is echoed as
+ *  it came, so one that is not a message id is left out here. */
+export function sentIdsOfInject(item: Pick<InjectItem, "id" | "clientMessageId">): SentMessageIds {
+  return parseSentMessageIds({ clientMessageId: item.clientMessageId, injectId: item.id });
 }
 
 export function drainInjects(sessionId: string): InjectItem[] {

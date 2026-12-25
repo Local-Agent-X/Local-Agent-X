@@ -26,7 +26,7 @@ import { getChatHandler } from "./chat-handler.js";
 // race: enqueue happens in one event-loop turn, the guard sees it.
 import { listOpsForSession, hasChatHandlerPending } from "../ops/session-bridge.js";
 import { hasActiveTurn, onTurnRelease } from "../session/turn-lock.js";
-import { pushInject, drainInjects, hasInjects, hasQueuedInjectText } from "../agent-loop/inject-queue.js";
+import { pushInject, drainInjects, hasInjects, hasQueuedInjectText, sentIdsOfInject } from "../agent-loop/inject-queue.js";
 import { isDriveSession, newestMessageFromOrb } from "../drive-mode/turn-surface.js";
 import { spokenYes } from "../drive-mode/confirm.js";
 import type { RawAttachment } from "../agent-request/attachments.js";
@@ -48,8 +48,9 @@ function answeredByVoice(sessionId: string, text: string, clientInjectId?: strin
 }
 
 /** Handle one `inject` frame. Synchronous by contract — see the import note.
- *  `attachments`: files sent with the message; they go wherever its text goes. */
-export function handleInject(sessionId: string, text: string, clientInjectId?: string, attachments: RawAttachment[] = []): void {
+ *  `attachments`: files sent with the message; they go wherever its text goes.
+ *  `clientMessageId`: its id, when it came in as a `chat` frame. */
+export function handleInject(sessionId: string, text: string, clientInjectId?: string, attachments: RawAttachment[] = [], clientMessageId?: string): void {
   // A link typed mid-turn vouches for its own ids, like one in a new message.
   recordUserLinks(sessionId, text);
   try {
@@ -97,7 +98,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
         // re-emits it BELOW the very answer it produced, and app-sync skips
         // hydrate for the active chat so a reload doesn't clear it either.
         if (clientInjectId) broadcastToSession(sessionId, { type: "inject_consumed", injectId: clientInjectId });
-        handler(sessionId, text, attachments, { typed: true });
+        handler(sessionId, text, attachments, { typed: true, ...sentIdsOfInject({ id: clientInjectId ?? "", clientMessageId }) });
         return;
       }
       logger.warn(`[ws-chat] inject dropped sess=${sessionId} — no live ops and no chat handler`);
@@ -124,7 +125,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
       broadcastToSession(sessionId, { type: "inject_consumed", injectId: dupId });
       return;
     }
-    const injectId = pushInject(sessionId, text, clientInjectId, attachments);
+    const injectId = pushInject(sessionId, text, clientInjectId, attachments, clientMessageId);
     // A queued message is read at the agent's next step, and a shell command
     // holds that step until it returns. So every command the chat waits on
     // moves to the background now (it keeps running; the agent reaches it with
@@ -210,7 +211,8 @@ function promoteOrphanedInjects(sessionId: string): void {
     // be able to strand a message that no longer exists anywhere else. The
     // handler emits nothing before its first await, so the client still sees
     // the acks ahead of any turn output.
-    handler(sessionId, text, items.flatMap(i => i.attachments ?? []));
+    // Several messages joined into one are none of them, so that one has no id.
+    handler(sessionId, text, items.flatMap(i => i.attachments ?? []), items.length === 1 ? sentIdsOfInject(items[0]) : undefined);
     // Same ack as the fresh-turn branch, and for the same reason: these echoes
     // are dimmed "queued" rows on the client and this is what un-dims them.
     for (const item of items) broadcastToSession(sessionId, { type: "inject_consumed", injectId: item.id });

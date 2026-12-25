@@ -301,6 +301,14 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
     emitter: "server/handler-events.ts UNDO_NOTE",
   },
   {
+    // Rides a worker's report into the chat when the run could have changed
+    // something and changed nothing. Runs about 190 characters inside its brackets.
+    id: "worker-nothing-changed-note",
+    pattern: /\s*\[The run's record: none of its tool calls wrote a file[^\]\n]{0,300}\]?/g,
+    sample: "[The run's record: none of its tool calls wrote a file, ran a command or sent anything. If the report says something was saved, changed or sent, this run did not do it.]",
+    emitter: "agents/result-guard.ts NOTHING_CHANGED_NOTE",
+  },
+  {
     id: "retrieval-results-frame",
     pattern: new RegExp(
       `<\\/?search_results(?:\\s+count="\\d{0,9}")?(?:\\s+query="[^"\\n]{0,120}")?>|${escapeRe(RETRIEVAL_RESULTS_INSTRUCTION)}`,

@@ -29,11 +29,11 @@ vi.mock("../src/config.js", async (importOriginal) => {
 
 import {
   buildAppTool,
-  readAppBuildBrief,
   pickForcedProviderFromRuntime,
   resolveBuildProvider,
   resolveBuildStrategy,
 } from "../src/tools/build-app.js";
+import { readAppBuildBrief, storedAppDescription } from "../src/app-runtime/app-build-brief.js";
 import { designDelivered } from "../src/tools/app-tools/design-gate.js";
 import { builderToolsForTier } from "../src/tools/build-app-runtime.js";
 import { checkBuildCollision } from "../src/tools/build-app-collision.js";
@@ -395,6 +395,34 @@ describe("build_app — the chat builds the app itself", () => {
       try { rmSync(appDir, { recursive: true, force: true }); } catch { /* swallow */ }
     }
   });
+});
+
+describe("build_app — every size of app is stored with what it is", () => {
+  const PROMPTS: Record<string, string> = {
+    "quick-html": "A tiny tip calculator with a bill field and a tip slider.",
+    "frontend-spa": "A React + Vite single-page app for comparing paint colors.",
+    "full-stack": "A habit tracker with a real backend API server that saves habits to a database file.",
+    "compiled-native": "A Rust command line tool that renames photos by date.",
+  };
+
+  for (const [tier, prompt] of Object.entries(PROMPTS)) {
+    it(`${tier}: from the request, or from \`about\``, async () => {
+      const appName = `routing-about-${tier}`;
+      const appDir = workspacePath("apps", appName);
+      const build = (args: Record<string, unknown>) => buildAppTool.execute({ name: appName, _sessionId: "test-session-routing", ...args });
+      try {
+        const r = await build({ prompt });
+        expect(r.metadata?.tier).toBe(tier);
+        expect(storedAppDescription(appDir)).toBe(prompt);
+        await build({ prompt: `${prompt} Make it green.`, update: true });
+        expect(storedAppDescription(appDir)).toBe(prompt);
+        await build({ prompt, update: true, about: "Something else entirely now" });
+        expect(storedAppDescription(appDir)).toBe("Something else entirely now");
+      } finally {
+        try { rmSync(appDir, { recursive: true, force: true }); } catch { /* swallow */ }
+      }
+    });
+  }
 });
 
 describe("builderToolsForTier — real-build tiers get the process tools", () => {

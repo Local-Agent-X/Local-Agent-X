@@ -18,7 +18,7 @@ vi.mock("../config.js", async (importOriginal) => {
 });
 
 import { createAppCheckTool } from "./app-check-tool.js";
-import { writeAppBuildBrief } from "./build-app.js";
+import { writeAppBuildBrief } from "../app-runtime/app-build-brief.js";
 import type { AppVerifyGates } from "../canonical-loop/public/build-adapters.js";
 
 beforeAll(() => { configMock.workspace = mkdtempSync(join(tmpdir(), "lax-app-check-")); });

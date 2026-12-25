@@ -1,7 +1,10 @@
 import { existsSync } from "node:fs";
 import { bossJudgmentProvider, buildStartNotes, settleBuildModels } from "./build-models.js";
 import { runWithJudgmentProvider } from "../classifiers/judgment-provider-scope.js";
-import { isAbsolute, resolve } from "node:path";
+import { dirname, isAbsolute, resolve } from "node:path";
+import { recordAppDescription } from "../app-runtime/app-build-brief.js";
+import { specSummary } from "../app-runtime/app-description.js";
+import { realpathDeep } from "../workspace/paths.js";
 import type { ToolResult } from "../types.js";
 import { blocked } from "../tools/result-helpers.js";
 import { DEFAULT_CHUNK_REVIEW } from "./chunk-review/default-review.js";
@@ -13,7 +16,7 @@ import type {
   StartOrchestrationResult,
 } from "./orchestrator/manager.js";
 import { parsePlanFile } from "./plan-parser.js";
-import { resolveProjectDir } from "./project-paths.js";
+import { projectsDir, resolveProjectDir } from "./project-paths.js";
 import { planCoverageNotes, planCoverageProblem, suiteDriveProblem } from "./scenario-coverage.js";
 
 export const FEATURE_FLAG_ENV = "LAX_AUTO_BUILD_ENABLED";
@@ -46,6 +49,13 @@ function disabledResult(): ToolResult {
 function withCoverageNotes(message: string, projectDir: string): string {
   const notes = planCoverageNotes(projectDir);
   return notes.length ? `${message}\n\nNot checked in this run:\n${notes.map((n) => `- ${n}`).join("\n")}` : message;
+}
+
+/** An app this builds is described by its spec, read again at every start so a
+ *  new spec for the same app replaces the line. Only for a project that is one
+ *  of the user's apps: the record is not written into any other folder. */
+function describeFromSpec(projectDir: string): void {
+  if (dirname(projectDir) === realpathDeep(projectsDir())) recordAppDescription(projectDir, specSummary(projectDir));
 }
 
 export interface BuildPlanKickoffInput {
@@ -183,6 +193,7 @@ export function createBuildPlanKickoff(
     let kick: StartOrchestrationResult;
     try {
       if (input.signal?.aborted) return cancelledKickoff();
+      describeFromSpec(projectDir);
       kick = deps.start({
         sessionId,
         projectDir,

@@ -163,7 +163,7 @@ export function searchPastSessionsTool(memory: MemoryIndex) {
 
       const appsBlock = appMatches.length > 0
         ? `\n<built_apps count="${appMatches.length}">\n` +
-          appMatches.map((a) => `- ${a.name}  (workspace/apps/${a.name}/${a.entryFile ? "  entry: " + a.entryFile : ""})`).join("\n") +
+          appMatches.map((a) => `- ${a.name}  (workspace/apps/${a.name}/${a.entryFile ? "  entry: " + a.entryFile : ""})${a.description ? `: "${a.description}"` : ""}`).join("\n") +
           `\n</built_apps>\n`
         : "";
 

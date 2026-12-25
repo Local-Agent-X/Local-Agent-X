@@ -134,6 +134,8 @@ describe("baseline ignore rules + failure text", () => {
     mkdirSync(join(dir, "node_modules", "pkg"), { recursive: true });
     writeFileSync(join(dir, "node_modules", "pkg", "index.js"), "x");
     writeFileSync(join(dir, ".lax-build-run.json"), "{}");
+    mkdirSync(join(dir, ".lax-build"));
+    writeFileSync(join(dir, ".lax-build", "brief.json"), "{}");
     expect(git(dir, "status", "--porcelain").trim()).toBe("");
   });
 

@@ -21,7 +21,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { AppDefinition } from "./types.js";
 import { workspacePath } from "../config.js";
-import { decodeHtmlEntities } from "../app-renderer/sanitize.js";
+import { pageTitle } from "./app-description.js";
 import { createLogger } from "../logger.js";
 import { loadSettings } from "../settings.js";
 import { listDevServerRecords, readDevServerRecord } from "../tools/dev-server-records.js";
@@ -69,21 +69,6 @@ export interface AppListDeps {
 /** Title-case a folder slug: "ai-video-stitch-next" → "Ai Video Stitch Next". */
 function slugToName(id: string): string {
   return id.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase());
-}
-
-/** The page's own <title>, from the head of its index.html, or "" when it has none.
- *  An app the agent builds names itself there ("Through Her Eyes"); its folder is a
- *  slug picked before the name was ("blurry-vision"). */
-export function pageTitle(indexPath: string): string {
-  try {
-    const head = readFileSync(indexPath, "utf-8").slice(0, 8192);
-    // The title is HTML text: "Baddies &amp; Sugar Daddies" reached the phone's app
-    // list with the entity spelled out (2026-12-14).
-    const raw = head.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1] ?? "";
-    return decodeHtmlEntities(raw).replace(/\s+/g, " ").trim();
-  } catch {
-    return "";
-  }
 }
 
 export function buildAppList(deps: AppListDeps): AppListEntry[] {

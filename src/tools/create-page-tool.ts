@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ToolDefinition } from "../types.js";
 import { workspaceRoot } from "../config.js";
+import { PAGE_TITLE_SUFFIX } from "../app-runtime/app-description.js";
 import { confineToDir, writeValidatedFile } from "../security/layer/index.js";
 import { err } from "./result-helpers.js";
 import { acquireImages, IMAGES_PARAM_SCHEMA, type ImageSpec } from "./shared/image-acquire.js";
@@ -65,7 +66,7 @@ export const createPageTool: ToolDefinition = {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   ${PAGE_MARKER}
-  <title>${title} — Local Agent X</title>
+  <title>${title}${PAGE_TITLE_SUFFIX}</title>
   <link rel="stylesheet" href="/css/theme.css">
   <style>
     body { background: var(--bg, #0a0a0a); color: var(--fg, #e0e0e0); font-family: var(--sans, system-ui, sans-serif); margin: 0; padding: 20px; }

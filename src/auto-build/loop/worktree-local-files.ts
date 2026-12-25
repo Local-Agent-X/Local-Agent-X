@@ -50,8 +50,9 @@ function ignoredFiles(projectDir: string): string[] {
   return ignoredEntries(projectDir).filter((entry) => !entry.endsWith("/"));
 }
 
-/** Installed per tree: a worktree makes its own, and the project's is never the one to use. */
-const INSTALLED_FOLDERS = new Set(["node_modules"]);
+/** Never offered to a worktree: installed dependencies, which it makes for
+ *  itself, and LAX's own records beside the app, which no build reads. */
+const NOT_OFFERED = new Set(["node_modules", ".lax-build"]);
 
 const samePath = (a: string, b: string): boolean => {
   const norm = (p: string) => resolve(p).replace(/\\/g, "/").replace(/\/$/, "");
@@ -73,7 +74,7 @@ export function projectOnlyFolders(worktreePath: string): { projectDir: string; 
   let folders: string[];
   try {
     folders = ignoredEntries(projectDir).filter((entry) =>
-      entry.endsWith("/") && !INSTALLED_FOLDERS.has(entry.slice(0, -1).split("/").pop()!) && !existsSync(join(worktreePath, entry)));
+      entry.endsWith("/") && !NOT_OFFERED.has(entry.slice(0, -1).split("/").pop()!) && !existsSync(join(worktreePath, entry)));
   } catch {
     return null; // the project's ignores could not be read: say nothing rather than guess
   }

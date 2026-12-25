@@ -87,7 +87,7 @@ describe("summarizeOldMessages — an auth-error backend must never become a sum
     transportCalls = [
       [
         { type: "text", delta: "User asked X; agent did Y; constraint Z remains open." },
-        { type: "done" },
+        { type: "done", stopReason: "end_turn" },
       ],
     ];
     const summary = await summarizeOldMessages(OLD_MESSAGES, { sessionId: null });
@@ -108,8 +108,8 @@ describe("summarizeOldMessages — degenerate-output guard (looping model output
 
   it("retries a looping first output with rejection feedback, then accepts the fix", async () => {
     transportCalls = [
-      [{ type: "text", delta: LOOPING_SUMMARY }, { type: "done" }],
-      [{ type: "text", delta: "DECISIONS: use vitest. CONSTRAINTS: none." }, { type: "done" }],
+      [{ type: "text", delta: LOOPING_SUMMARY }, { type: "done", stopReason: "end_turn" }],
+      [{ type: "text", delta: "DECISIONS: use vitest. CONSTRAINTS: none." }, { type: "done", stopReason: "end_turn" }],
     ];
     const summary = await summarizeOldMessages(OLD_MESSAGES, { sessionId: null });
     expect(summary).toBe("DECISIONS: use vitest. CONSTRAINTS: none.");
@@ -123,8 +123,8 @@ describe("summarizeOldMessages — degenerate-output guard (looping model output
 
   it("returns null (breaker food) when both attempts loop — never a degenerate summary", async () => {
     transportCalls = [
-      [{ type: "text", delta: LOOPING_SUMMARY }, { type: "done" }],
-      [{ type: "text", delta: LOOPING_SUMMARY }, { type: "done" }],
+      [{ type: "text", delta: LOOPING_SUMMARY }, { type: "done", stopReason: "end_turn" }],
+      [{ type: "text", delta: LOOPING_SUMMARY }, { type: "done", stopReason: "end_turn" }],
     ];
     const summary = await summarizeOldMessages(OLD_MESSAGES, { sessionId: null });
     expect(summary).toBeNull();
@@ -260,8 +260,8 @@ describe("summarizeOldMessages — bounded transcript (local 16k dispatch window
   it("rejects a reply that continues the conversation instead of summarizing", async () => {
     const continuation = "I've selected the matching promotion messages. Now I'll archive them.\n\n[called browser({\"action\":\"click\",\"ref\":867})]";
     transportCalls = [
-      [{ type: "text", delta: continuation }, { type: "done" }],
-      [{ type: "text", delta: continuation }, { type: "done" }],
+      [{ type: "text", delta: continuation }, { type: "done", stopReason: "end_turn" }],
+      [{ type: "text", delta: continuation }, { type: "done", stopReason: "end_turn" }],
     ];
     expect(await summarizeOldMessages(OLD_MESSAGES, { sessionId: null })).toBeNull();
     expect(capturedPrompts).toHaveLength(2);
@@ -275,7 +275,7 @@ describe("summarizeOldMessages — bounded transcript (local 16k dispatch window
 // ~8,900 tokens of history, and the model then re-read the same files up to 30
 // times in a run.
 describe("summarizeOldMessages — 'nothing notable' over real work is rejected", () => {
-  const text = (delta: string): StreamEvent[] => [{ type: "text", delta } as StreamEvent];
+  const text = (delta: string): StreamEvent[] => [{ type: "text", delta } as StreamEvent, { type: "done", stopReason: "end_turn" } as StreamEvent];
   // A segment with real work in it: tool results and analysis, not chatter.
   const WORK: ChatCompletionMessageParam[] = Array.from({ length: 12 }, (_, i) => (
     i % 2 === 0

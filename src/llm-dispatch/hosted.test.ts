@@ -132,6 +132,7 @@ describe("callAnthropic subscription leg forwards maxTokens (client stubbed — 
     mocks.resolveCredential.mockResolvedValue({ credential: "oauth:sub-token" });
     mocks.streamAnthropicResponse.mockImplementation(async function* () {
       yield { type: "text", delta: "sub-reply" };
+      yield { type: "done", stopReason: "end_turn" };
     });
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("raw fetch must not run for subscription creds"); }));
   });
@@ -166,7 +167,7 @@ describe("dispatch images carry the type their bytes are", () => {
 
   it("a JPEG on the subscription leg goes as a JPEG data URL", async () => {
     mocks.resolveCredential.mockResolvedValue({ credential: "oauth:sub-token" });
-    mocks.streamAnthropicResponse.mockImplementation(async function* () { yield { type: "text", delta: "NO" }; });
+    mocks.streamAnthropicResponse.mockImplementation(async function* () { yield { type: "text", delta: "NO" }; yield { type: "done", stopReason: "end_turn" }; });
     await callAnthropic("anthropic", "look", "claude-opus-5-5", 0, 120, 1000, false, [jpeg]);
     const opts = mocks.streamAnthropicResponse.mock.calls[0][0] as { messages: Array<{ content: Array<{ type: string; image_url?: { url: string } }> }> };
     expect(opts.messages[0]!.content[0]!.image_url!.url.startsWith("data:image/jpeg;base64,")).toBe(true);

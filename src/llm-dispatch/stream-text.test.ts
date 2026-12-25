@@ -10,7 +10,7 @@ async function* events<T>(...list: T[]): AsyncGenerator<T> {
 describe("anthropicStreamText", () => {
   it("joins the text of a finished reply", async () => {
     expect(await anthropicStreamText(events(
-      { type: "text", delta: "YES" }, { type: "text", delta: ", because" }, { type: "done" },
+      { type: "text", delta: "YES" }, { type: "text", delta: ", because" }, { type: "done", stopReason: "end_turn" },
     ))).toBe("YES, because");
   });
 
@@ -18,6 +18,26 @@ describe("anthropicStreamText", () => {
     await expect(anthropicStreamText(events(
       { type: "text", delta: "Here is the sum" }, { type: "error", error: "Please run /login" },
     ))).rejects.toThrow("Please run /login");
+  });
+
+  it("keeps a reply the API cut at its output limit: it ended, with a reason", async () => {
+    expect(await anthropicStreamText(events(
+      { type: "text", delta: "a long summary" }, { type: "done", stopReason: "max_tokens" },
+    ))).toBe("a long summary");
+  });
+
+  it("throws when the stream closed before the API ended the reply", async () => {
+    await expect(anthropicStreamText(events(
+      { type: "text", delta: "The conversation so far cov" }, { type: "done" },
+    ))).rejects.toThrow("closed before the reply finished");
+    await expect(anthropicStreamText(events({ type: "text", delta: "partial" }))).rejects.toThrow("closed before");
+  });
+
+  it("names the caller's own abort as the reason when that is what closed it", async () => {
+    const ac = new AbortController();
+    ac.abort();
+    await expect(anthropicStreamText(events({ type: "text", delta: "par" }, { type: "done" }), { signal: ac.signal }))
+      .rejects.toThrow("aborted");
   });
 
   it("stops at the caller's cut and returns the text so far", async () => {

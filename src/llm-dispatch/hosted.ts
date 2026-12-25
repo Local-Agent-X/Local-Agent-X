@@ -19,7 +19,6 @@ import { promptCutToFit } from "./prompt-fit.js";
 import { readLiveStream, type StreamLiveness } from "./stream-liveness.js";
 import { resolveCredential } from "../auth/resolve.js";
 import { isMaxTokensRejection } from "../providers/adapters/openai-param-rejections.js";
-import type { StreamEvent } from "../anthropic-client/types.js";
 import { resolveBaseURL } from "../providers/registry.js";
 import type { ProviderId } from "../providers/provider-ids.js";
 import { anthropicStreamText, codexStreamText } from "./stream-text.js";
@@ -75,7 +74,7 @@ async function streamedAnthropicAnswer(token: string, prompt: string, model: str
         ]
       : prompt;
     const run = (async () => {
-      const text = await anthropicStreamText(finishedReply(streamAnthropicResponse({
+      const text = await anthropicStreamText(streamAnthropicResponse({
         // Without an explicit maxTokens the client defaults to the model's
         // full output budget (64k on Haiku) — dispatch callers pass tight
         // caps (200 for classifiers/rerank).
@@ -85,7 +84,7 @@ async function streamedAnthropicAnswer(token: string, prompt: string, model: str
         disableThinking: true, effort: "low",
         messages: [{ role: "user", content } as never],
         systemPrompt: "", tools: [], signal: ac.signal,
-      })));
+      }), { signal: ac.signal });
       return text || null;
     })().catch((e: Error) => {
       logger.warn(`anthropic call threw: ${e.message}`);
@@ -104,15 +103,6 @@ async function streamedAnthropicAnswer(token: string, prompt: string, model: str
   } finally {
     clearTimeout(abortTimer);
     if (raceTimer) clearTimeout(raceTimer);
-  }
-}
-
-/** The client ends a stream that was cut (the timeout, a dropped connection)
- *  like a finished one, minus the stop reason. Half an answer is no answer. */
-async function* finishedReply(stream: AsyncIterable<StreamEvent>): AsyncGenerator<StreamEvent> {
-  for await (const event of stream) {
-    if (event.type === "done" && !event.stopReason) throw new Error("anthropic stream closed before the reply finished");
-    yield event;
   }
 }
 

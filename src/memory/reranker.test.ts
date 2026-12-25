@@ -81,7 +81,7 @@ describe("rerankWithLLM anthropic leg rides the canonical dispatch (fetch stubbe
     // An API key's request is the real client's, against the stubbed fetch.
     mocks.streamAnthropicResponse.mockImplementation(async function* (options: { token: string }) {
       if (options.token.startsWith("sk-ant-api")) yield* real.streamAnthropicResponse(options as never);
-      else yield { type: "text", delta: "[8, 2]" };
+      else { yield { type: "text", delta: "[8, 2]" }; yield { type: "done", stopReason: "end_turn" }; }
     });
   });
 

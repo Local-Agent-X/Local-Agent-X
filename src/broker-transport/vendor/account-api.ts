@@ -139,7 +139,7 @@ export class AgentxosApiClient {
    *  the phone can only rejoin by scanning a new QR (constitution §11, no remote add). The
    *  2xx is the whole answer, so its body is not read. */
   async revokePairing(token: string, pairingId: string): Promise<void> {
-    await this.send(`${this.baseUrl}/api/devices/revoke`, "POST", { pairingId }, token);
+    await fetchJsonObject(this.fetchImpl, `${this.baseUrl}/api/devices/revoke`, "POST", { pairingId }, token);
   }
 
   private post<T>(path: string, body: unknown, token?: string): Promise<T> {
@@ -152,36 +152,37 @@ export class AgentxosApiClient {
 
   /** Send, and read the answer the caller asked for: a 2xx without one is an error. */
   private async request<T>(url: string, method: "GET" | "POST", body: unknown, token?: string): Promise<T> {
-    const data = await this.send(url, method, body, token);
+    const data = await fetchJsonObject(this.fetchImpl, url, method, body, token);
     if (data === null) throw unreadableAnswer();
     return data as T;
   }
+}
 
-  /** Send, throwing on a failure or a non-2xx. Null when a 2xx's body is not a JSON object. */
-  private async send(url: string, method: "GET" | "POST", body: unknown, token?: string): Promise<Record<string, unknown> | null> {
-    const headers: Record<string, string> = { accept: "application/json" };
-    if (body !== undefined) headers["content-type"] = "application/json";
-    if (token) headers["authorization"] = `Bearer ${token}`;
+/** Send, throwing on a failure or a non-2xx. Null when a 2xx's body is not a JSON object.
+ *  Outside the class: a member here, private or not, would take its name from subclasses. */
+async function fetchJsonObject(fetchImpl: FetchLike, url: string, method: "GET" | "POST", body: unknown, token?: string): Promise<Record<string, unknown> | null> {
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (body !== undefined) headers["content-type"] = "application/json";
+  if (token) headers["authorization"] = `Bearer ${token}`;
 
-    const init: RequestInit = { method, headers };
-    if (body !== undefined) init.body = JSON.stringify(body);
+  const init: RequestInit = { method, headers };
+  if (body !== undefined) init.body = JSON.stringify(body);
 
-    let res: Response;
-    try {
-      res = await this.fetchImpl(url, init);
-    } catch (e) {
-      throw new ApiError(0, "network_error", `Couldn't reach agentxos: ${(e as Error).message}`);
-    }
-
-    const parsed: unknown = await res.json().catch(() => null);
-    const data = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
-    if (!res.ok) {
-      const code = typeof data?.code === "string" ? data.code : `http_${res.status}`;
-      const message = typeof data?.message === "string" ? data.message : `Request failed (${res.status}).`;
-      throw new ApiError(res.status, code, message);
-    }
-    return data;
+  let res: Response;
+  try {
+    res = await fetchImpl(url, init);
+  } catch (e) {
+    throw new ApiError(0, "network_error", `Couldn't reach agentxos: ${(e as Error).message}`);
   }
+
+  const parsed: unknown = await res.json().catch(() => null);
+  const data = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  if (!res.ok) {
+    const code = typeof data?.code === "string" ? data.code : `http_${res.status}`;
+    const message = typeof data?.message === "string" ? data.message : `Request failed (${res.status}).`;
+    throw new ApiError(res.status, code, message);
+  }
+  return data;
 }
 
 function unreadableAnswer(): ApiError {

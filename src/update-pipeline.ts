@@ -131,7 +131,7 @@ export async function applyRollingUpdate(installDir: string, authToken: string):
     let detail = (e as Error).message;
     const health = recordUpdateFailure(laxDir, detail);
     if (health.consecutiveFailures >= REPAIR_THRESHOLD && !health.repairAttempted) {
-      const cleared = repairStuckUpdateState(laxDir);
+      const cleared = await repairStuckUpdateState(laxDir);
       markRepairAttempted(laxDir);
       if (cleared.length) {
         logger.warn(`[update] ${health.consecutiveFailures} consecutive update failures — cleared stale state (${cleared.join(", ")}); retry should start clean`);

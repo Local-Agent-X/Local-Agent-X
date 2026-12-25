@@ -12,10 +12,11 @@
  * is not on, and the next launch's freshness check rebuilds it.
  */
 import { existsSync, readdirSync } from "node:fs";
-import { cp, rename, rm } from "node:fs/promises";
+import { cp, rename } from "node:fs/promises";
 import { join } from "node:path";
 
 import { getBranchHead, getMergeBaseInfo, mergeWorktree } from "./agency/worktree.js";
+import { removeTreeAroundLinks } from "./agency/worktree-junctions.js";
 import { recordDesktopPrebuildOutcome } from "./desktop-prebuild-marker.js";
 import { createLogger } from "./logger.js";
 import { cancelUpdateLanding, confirmUpdateLanding, prepareUpdateLanding, restoreUpdateLanding } from "./update-git-rollback.js";
@@ -42,13 +43,19 @@ export function buildOutputDirs(root: string, desktopBuilt: boolean): string[] {
   return dirs;
 }
 
+/** Clears `dir` for what is about to take its place; throws when it could not. */
+async function clearDir(dir: string): Promise<void> {
+  let why = "";
+  if (!await removeTreeAroundLinks(dir, (reason) => { why = reason; })) throw new Error(`could not remove ${dir}: ${why}`);
+}
+
 /** Moves `from` to `to`, copying when a rename can't (another volume, a held file). */
 async function moveDir(from: string, to: string): Promise<void> {
-  await rm(to, { recursive: true, force: true });
+  await clearDir(to);
   try { await rename(from, to); }
   catch {
     await cp(from, to, { recursive: true, force: true });
-    await rm(from, { recursive: true, force: true }).catch(() => { /* the worktree cleanup removes it */ });
+    await clearDir(from).catch(() => { /* the worktree cleanup removes it */ });
   }
 }
 
@@ -57,7 +64,7 @@ async function swapIn(liveRoot: string, rel: string): Promise<void> {
   const live = join(liveRoot, rel);
   const next = `${live}.next`;
   const prev = `${live}.prev`;
-  await rm(prev, { recursive: true, force: true });
+  await clearDir(prev);
   try {
     if (existsSync(live)) await rename(live, prev);
     await rename(next, live);
@@ -65,8 +72,8 @@ async function swapIn(liveRoot: string, rel: string): Promise<void> {
     // A file under the live dir is held open (Windows): write over it instead.
     await cp(next, live, { recursive: true, force: true });
   }
-  await rm(next, { recursive: true, force: true });
-  rm(prev, { recursive: true, force: true }).catch(() => { /* removed on the next landing */ });
+  await clearDir(next);
+  clearDir(prev).catch(() => { /* removed on the next landing */ });
 }
 
 export async function landGitUpdate(staged: StagedGitUpdate, repoRoot: string): Promise<LandGitResult> {
@@ -79,7 +86,7 @@ export async function landGitUpdate(staged: StagedGitUpdate, repoRoot: string): 
   const outputs = buildOutputDirs(staged.worktreePath, staged.desktopBuilt);
   // Out of the worktree before the merge removes it: the merge cleans the worktree up.
   for (const rel of outputs) await moveDir(join(staged.worktreePath, rel), `${join(repoRoot, rel)}.next`);
-  const dropNext = () => Promise.all(outputs.map((rel) => rm(`${join(repoRoot, rel)}.next`, { recursive: true, force: true })));
+  const dropNext = () => Promise.all(outputs.map((rel) => clearDir(`${join(repoRoot, rel)}.next`)));
 
   const mergeInfo = await getMergeBaseInfo(staged.worktree);
   if (!mergeInfo) { await dropNext(); return { ok: false, stale: true, ...ids, detail: "The prepared update's worktree is gone; it is prepared again." }; }

@@ -14,6 +14,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { removeTreeRetrying } from "./util/remove-tree.js";
 
 type Call = [step: string, ...args: unknown[]];
 
@@ -67,19 +68,14 @@ vi.mock("./agency/worktree-junctions.js", () => ({
     h.calls.push(["unlink", dir]);
     return h.answers.stuck;
   },
+  removeTreeAroundLinks: async (path: string, onGiveUp: (reason: string) => void) => {
+    if (!h.root || !resolve(path).startsWith(h.root + sep)) throw new Error(`refusing to delete outside the test root: ${path}`);
+    h.calls.push(["remove", path]);
+    return removeTreeRetrying(path, onGiveUp);
+  },
 }));
 vi.mock("./self-edit/sandbox-naming.js", () => ({ pickProbePort: async () => 7123 }));
 vi.mock("./update-progress.js", () => ({ updateStep: () => {}, recordBuildDuration: () => {} }));
-vi.mock("./util/remove-tree.js", async (importOriginal) => {
-  const real = await importOriginal<typeof import("./util/remove-tree.js")>();
-  return {
-    removeTreeRetrying: async (path: string, onGiveUp: (reason: string) => void) => {
-      if (!h.root || !resolve(path).startsWith(h.root + sep)) throw new Error(`refusing to delete outside the test root: ${path}`);
-      h.calls.push(["remove", path]);
-      return real.removeTreeRetrying(path, onGiveUp);
-    },
-  };
-});
 
 const { validateExtractedUpdate } = await import("./update-extracted-validation.js");
 

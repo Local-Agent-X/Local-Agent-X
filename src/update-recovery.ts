@@ -1,6 +1,10 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { removeTreeAroundLinks } from "./agency/worktree-junctions.js";
+import { createLogger } from "./logger.js";
 import { gateDetailTail } from "./self-edit/gate-detail-tail.js";
+
+const logger = createLogger("update-recovery");
 
 /**
  * Local-only update-health tracking + self-repair. No telemetry, no network —
@@ -71,16 +75,30 @@ export function recordUpdateFailure(laxDir: string, detail: string): UpdateHealt
  * config, history, or installed-source records. Returns what it cleared. Never
  * throws. Safe to call only when updates are already failing (nothing in flight
  * is worth preserving once attempts are consistently failing).
+ *
+ * Each entry goes on its own first: an extract a crash left in `updates` can
+ * still hold its links to the live install's node_modules.
  */
-export function repairStuckUpdateState(laxDir: string): string[] {
+export async function repairStuckUpdateState(laxDir: string): Promise<string[]> {
   const cleared: string[] = [];
   for (const rel of ["update-rollback", "updates"]) {
-    try {
-      const target = join(laxDir, rel);
-      if (existsSync(target)) { rmSync(target, { recursive: true, force: true }); cleared.push(rel); }
-    } catch { /* best-effort */ }
+    const target = join(laxDir, rel);
+    if (existsSync(target) && await clearStateDir(target)) cleared.push(rel);
   }
   return cleared;
+}
+
+async function clearStateDir(dir: string): Promise<boolean> {
+  const keep = (path: string) => (reason: string) => logger.warn(`[update] stale update state kept at ${path}: ${reason}`);
+  let entries: string[] = [];
+  // A link's entries are someone else's; removing `dir` below drops the link.
+  try { if (!lstatSync(dir).isSymbolicLink()) entries = readdirSync(dir); } catch { return false; }
+  let emptied = true;
+  for (const name of entries) {
+    const path = join(dir, name);
+    if (!await removeTreeAroundLinks(path, keep(path))) emptied = false;
+  }
+  return emptied && await removeTreeAroundLinks(dir, keep(dir));
 }
 
 /** Mark that repair has been attempted for the current failure streak (so it

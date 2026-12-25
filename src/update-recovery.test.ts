@@ -23,13 +23,13 @@ describe("update-recovery (local-only health + self-repair)", () => {
     expect(readUpdateHealth(d).lastError).toBeUndefined();
   });
 
-  it("repairStuckUpdateState clears ONLY the rollback + updates dirs, never config/history", () => {
+  it("repairStuckUpdateState clears ONLY the rollback + updates dirs, never config/history", async () => {
     const d = lax();
     for (const rel of ["update-rollback", "updates"]) mkdirSync(join(d, rel), { recursive: true });
     writeFileSync(join(d, "config.json"), "{}");
     writeFileSync(join(d, "installed-source.json"), "{}");
     writeFileSync(join(d, "update-history.json"), "[]");
-    const cleared = repairStuckUpdateState(d).sort();
+    const cleared = (await repairStuckUpdateState(d)).sort();
     expect(cleared).toEqual(["update-rollback", "updates"]);
     expect(existsSync(join(d, "update-rollback"))).toBe(false);
     expect(existsSync(join(d, "updates"))).toBe(false);
@@ -53,10 +53,10 @@ describe("update-recovery (local-only health + self-repair)", () => {
     expect(readUpdateHealth(d).repairAttempted).toBe(false);
   });
 
-  it("tolerates corrupt/missing health file (never throws)", () => {
+  it("tolerates corrupt/missing health file (never throws)", async () => {
     const d = lax();
     writeFileSync(join(d, "update-health.json"), "{ not json");
     expect(readUpdateHealth(d)).toEqual({ consecutiveFailures: 0, repairAttempted: false });
-    expect(repairStuckUpdateState(join(d, "does-not-exist"))).toEqual([]);
+    expect(await repairStuckUpdateState(join(d, "does-not-exist"))).toEqual([]);
   });
 });

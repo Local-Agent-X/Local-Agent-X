@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-// Credential resolution mocked so callAnthropic's raw API-key leg can be
+// Credential resolution mocked so callAnthropic's API-key requests can be
 // driven against a stubbed fetch — no network, no secrets store.
 const mocks = vi.hoisted(() => ({
   resolveCredential: vi.fn(),
@@ -11,21 +11,35 @@ vi.mock("../anthropic-client/index.js", () => ({ streamAnthropicResponse: mocks.
 
 import { callAnthropic, imageMediaType } from "./hosted.js";
 
-// Regression lock: the raw API-key leg used to put the caller's model id on
+/** A Messages API reply as the wire streams it: one content block per entry. */
+function anthropicSse(...blocks: Array<{ type: "text" | "thinking"; text: string }>): Response {
+  const frames: unknown[] = [{ type: "message_start", message: { usage: { input_tokens: 1 } } }];
+  blocks.forEach((b, index) => frames.push(
+    { type: "content_block_start", index, content_block: b.type === "text" ? { type: "text", text: "" } : { type: "thinking", thinking: "", signature: "" } },
+    { type: "content_block_delta", index, delta: b.type === "text" ? { type: "text_delta", text: b.text } : { type: "thinking_delta", thinking: b.text } },
+    { type: "content_block_stop", index },
+  ));
+  frames.push({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } }, { type: "message_stop" });
+  return new Response(frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join(""), { status: 200 });
+}
+
+// Regression lock: API-key side calls used to put the caller's model id on
 // the wire UNNORMALIZED. The Messages API only accepts runtime ids, so every
 // alias users actually have in settings — "anthropic/…" prefixes, dotted
-// versions, "[1m]" suffixes, dated snapshots — 404'd on this leg while the
-// canonical client (stream-api.ts) resolved them fine. The fix runs
-// normalizeAnthropicModel (the one alias map) at the seam; these pins keep the
+// versions, "[1m]" suffixes, dated snapshots — 404'd while the
+// canonical client (stream-api.ts) resolved them fine. They now go through that
+// client, run for real here against a stubbed fetch; these pins keep the
 // wire model normalized and the adaptive-thinking temperature gate keyed off
 // the normalized id.
-describe("callAnthropic raw leg normalizes the model id (fetch stubbed — no network)", () => {
+describe("callAnthropic with an API key normalizes the model id (fetch stubbed — no network)", () => {
   let fetchSpy: ReturnType<typeof vi.fn>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    const real = await vi.importActual<typeof import("../anthropic-client/index.js")>("../anthropic-client/index.js");
+    mocks.streamAnthropicResponse.mockImplementation(real.streamAnthropicResponse);
     mocks.resolveCredential.mockResolvedValue({ credential: "sk-ant-api-test" });
     fetchSpy = vi.fn(async () =>
-      new Response(JSON.stringify({ content: [{ text: "reply" }] }), { status: 200 }),
+      anthropicSse({ type: "text", text: "reply" }),
     );
     vi.stubGlobal("fetch", fetchSpy);
   });
@@ -68,6 +82,7 @@ describe("callAnthropic raw leg normalizes the model id (fetch stubbed — no ne
       max_tokens: 200,
       temperature: 0,
       messages: [{ role: "user", content: "ping" }],
+      stream: true,
     });
   });
 
@@ -81,6 +96,23 @@ describe("callAnthropic raw leg normalizes the model id (fetch stubbed — no ne
     const body = sentBody();
     expect(body.model).toBe("claude-fable-5");
     expect("temperature" in body).toBe(false);
+  });
+
+  it("a reply that opens with a thinking block still returns its answer, every text block of it", async () => {
+    fetchSpy.mockResolvedValueOnce(anthropicSse({ type: "thinking", text: "hmm" }, { type: "text", text: "the " }, { type: "text", text: "answer" }));
+    expect(await callAnthropic("anthropic-api", "ping", "claude-fable-5", 0, 4096, 1000, false)).toBe("the answer");
+  });
+
+  it("a reply cut off before it finished is no answer", async () => {
+    fetchSpy.mockResolvedValueOnce(new Response(`data: ${JSON.stringify({ type: "content_block_delta", delta: { type: "text_delta", text: "half an ans" } })}\n\n`, { status: 200 }));
+    expect(await callAnthropic("anthropic-api", "ping", "claude-haiku-4-5", 0, 200, 1000, false)).toBeNull();
+  });
+
+  it("a timeout partway through a reply is no answer, not the text so far", async () => {
+    fetchSpy.mockResolvedValueOnce(new Response(new ReadableStream({
+      start(c) { c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ type: "content_block_delta", delta: { type: "text_delta", text: "half an ans" } })}\n\n`)); },
+    }), { status: 200 }));
+    expect(await callAnthropic("anthropic-api", "ping", "claude-haiku-4-5", 0, 200, 50, false)).toBeNull();
   });
 
   it("legacy alias keeps temperature: dated Haiku snapshot normalizes AND still sends temperature 0", async () => {

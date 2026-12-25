@@ -62,12 +62,17 @@ vi.mock("./auth/resolve.js", () => ({
 
 // Canonical Anthropic client mocked so the subscription-auth tests can assert
 // dispatch routes through it (CLI proxy) instead of a direct fetch.
-vi.mock("./anthropic-client/index.js", () => ({
-  streamAnthropicResponse: vi.fn(async function* () {
-    yield { type: "text", delta: "cli-proxy-reply" };
-    yield { type: "done" };
-  }),
-}));
+// An API key's request is the real client's, against the stubbed fetch.
+vi.mock("./anthropic-client/index.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./anthropic-client/index.js")>();
+  return {
+    streamAnthropicResponse: vi.fn(async function* (options: { token: string }) {
+      if (options.token.startsWith("sk-ant-api")) { yield* real.streamAnthropicResponse(options as never); return; }
+      yield { type: "text", delta: "cli-proxy-reply" };
+      yield { type: "done", stopReason: "end_turn" };
+    }),
+  };
+});
 
 // Codex client mocked so the codex vision test can assert dispatch forwards the
 // image content (convertMessagesToInput maps it to input_image downstream).
@@ -142,12 +147,15 @@ describe("dispatch request shape (fetch stubbed — no network)", () => {
 
   beforeEach(() => {
     localRuntimes = [INSTALLED];
-    fetchSpy = vi.fn(async () =>
-      new Response(
-        JSON.stringify({ content: [{ text: "anthropic-reply" }], choices: [{ message: { content: "openai-reply" } }] }),
-        { status: 200 },
-      ),
-    );
+    fetchSpy = vi.fn(async (url: unknown) => new Response(
+      String(url).startsWith("https://api.anthropic.com/")
+        ? [
+            { type: "content_block_delta", delta: { type: "text_delta", text: "anthropic-reply" } },
+            { type: "message_delta", delta: { stop_reason: "end_turn" } },
+          ].map((f) => `data: ${JSON.stringify(f)}\n\n`).join("")
+        : JSON.stringify({ choices: [{ message: { content: "openai-reply" } }] }),
+      { status: 200 },
+    ));
     vi.stubGlobal("fetch", fetchSpy);
   });
 
@@ -169,7 +177,7 @@ describe("dispatch request shape (fetch stubbed — no network)", () => {
   it("anthropic (legacy model) WITHOUT images sends the exact pre-images body (string content, no extra keys)", async () => {
     const out = await dispatch({ prompt: "ping", provider: "anthropic", anthropicModel: "claude-haiku-4-5" });
     expect(out).toBe("anthropic-reply");
-    expect(sentBody()).toEqual({ model: "claude-haiku-4-5", max_tokens: 200, temperature: 0, messages: [{ role: "user", content: "ping" }] });
+    expect(sentBody()).toEqual({ model: "claude-haiku-4-5", max_tokens: 200, temperature: 0, stream: true, messages: [{ role: "user", content: "ping" }] });
   });
 
   // Fable 5 / Opus 5 / Opus 4.7+ / Sonnet 5 return 400 "`temperature` is
@@ -181,17 +189,17 @@ describe("dispatch request shape (fetch stubbed — no network)", () => {
   // takes one, and low effort. Fable 5 cannot turn thinking off, so it gets low
   // effort and the headroom cap instead.
   const DISABLED_BLOCK = ["claude-opus-5", "claude-opus-4-7", "claude-opus-4-8", "claude-sonnet-5"];
-  it.each(DISABLED_BLOCK)("anthropic adaptive model %s: raw API-key body carries NO temperature, thinking disabled, low effort", async (model) => {
+  it.each(DISABLED_BLOCK)("anthropic adaptive model %s: API-key body carries NO temperature, thinking disabled, low effort", async (model) => {
     await dispatch({ prompt: "ping", provider: "anthropic", anthropicModel: model });
     expect(sentBody()).toEqual({
-      model, max_tokens: 200, thinking: { type: "disabled" }, output_config: { effort: "low" }, messages: [{ role: "user", content: "ping" }],
+      model, max_tokens: 200, stream: true, thinking: { type: "disabled" }, output_config: { effort: "low" }, messages: [{ role: "user", content: "ping" }],
     });
   });
 
   it("anthropic always-on model claude-fable-5: NO temperature, no thinking block, low effort, the headroom cap", async () => {
     await dispatch({ prompt: "ping", provider: "anthropic", anthropicModel: "claude-fable-5" });
     expect(sentBody()).toEqual({
-      model: "claude-fable-5", max_tokens: THINKING_HEADROOM_TOKENS, output_config: { effort: "low" }, messages: [{ role: "user", content: "ping" }],
+      model: "claude-fable-5", max_tokens: THINKING_HEADROOM_TOKENS, stream: true, output_config: { effort: "low" }, messages: [{ role: "user", content: "ping" }],
     });
   });
 
@@ -337,7 +345,7 @@ describe("dispatch request shape (fetch stubbed — no network)", () => {
 
   it("anthropic (legacy model) drops responseFormat silently — body unchanged", async () => {
     await dispatch({ prompt: "ping", provider: "anthropic", anthropicModel: "claude-haiku-4-5", responseFormat: RESPONSE_FORMAT });
-    expect(sentBody()).toEqual({ model: "claude-haiku-4-5", max_tokens: 200, temperature: 0, messages: [{ role: "user", content: "ping" }] });
+    expect(sentBody()).toEqual({ model: "claude-haiku-4-5", max_tokens: 200, temperature: 0, stream: true, messages: [{ role: "user", content: "ping" }] });
   });
 
   it("ollama drops responseFormat silently — body unchanged", async () => {
@@ -439,13 +447,15 @@ describe("dispatch request shape (fetch stubbed — no network)", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("anthropic API keys go over direct HTTP with x-api-key, never Bearer", async () => {
+  it("anthropic API keys go through the canonical client, over direct HTTP with x-api-key, never Bearer", async () => {
+    vi.mocked(streamAnthropicResponse).mockClear();
     await dispatch({ prompt: "ping", provider: "anthropic" });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const headers = fetchSpy.mock.calls[0][1].headers as Record<string, string>;
     expect(headers["x-api-key"]).toBe("sk-ant-api-test-key");
     expect(headers["Authorization"]).toBeUndefined();
-    expect(vi.mocked(streamAnthropicResponse)).not.toHaveBeenCalled();
+    expect(vi.mocked(streamAnthropicResponse)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(streamAnthropicResponse).mock.calls[0][0]).toMatchObject({ token: "sk-ant-api-test-key" });
   });
 });
 

@@ -70,14 +70,18 @@ describe("rerankWithLLM ollama URL comes from config (fetch stubbed — no netwo
 describe("rerankWithLLM anthropic leg rides the canonical dispatch (fetch stubbed — no network)", () => {
   let fetchSpy: ReturnType<typeof vi.fn>;
 
-  beforeEach(() => {
-    fetchSpy = vi.fn(async () =>
-      new Response(JSON.stringify({ content: [{ text: "[8, 2]" }] }), { status: 200 }),
-    );
+  beforeEach(async () => {
+    const real = await vi.importActual<typeof import("../anthropic-client/index.js")>("../anthropic-client/index.js");
+    fetchSpy = vi.fn(async () => new Response([
+      { type: "content_block_delta", delta: { type: "text_delta", text: "[8, 2]" } },
+      { type: "message_delta", delta: { stop_reason: "end_turn" } },
+    ].map((f) => `data: ${JSON.stringify(f)}\n\n`).join(""), { status: 200 }));
     vi.stubGlobal("fetch", fetchSpy);
     mocks.resolveCredential.mockResolvedValue({ credential: "sk-ant-api-test" });
-    mocks.streamAnthropicResponse.mockImplementation(async function* () {
-      yield { type: "text", delta: "[8, 2]" };
+    // An API key's request is the real client's, against the stubbed fetch.
+    mocks.streamAnthropicResponse.mockImplementation(async function* (options: { token: string }) {
+      if (options.token.startsWith("sk-ant-api")) yield* real.streamAnthropicResponse(options as never);
+      else yield { type: "text", delta: "[8, 2]" };
     });
   });
 

@@ -2,7 +2,7 @@
  * One finished text from a streaming provider client, for a short side call.
  *
  * Every side call that reads a stream instead of a single HTTP response goes
- * through here: llm-dispatch's own Anthropic-subscription and Codex legs
+ * through here: llm-dispatch's own Anthropic and Codex legs
  * (hosted.ts) and the classifiers' (classifiers/classify-with-llm-dispatch.ts).
  * Each of the four kept its own read loop, and they disagreed on the one rule
  * that matters: a reply that did not finish is no reply. An Anthropic auth

@@ -11,17 +11,15 @@
  * Every function keeps the module's contract — returns `null` on any failure
  * (network, auth, non-OK HTTP, parse error), never throws.
  *
- * Anthropic subscription credentials (cli sentinel / oauth: / sk-ant-oat) are
- * NEVER sent over direct HTTP — that path is banned (429 since April 2026) and
- * callAnthropic routes them through the canonical client instead.
+ * Every Anthropic credential, API key or subscription, goes through the
+ * canonical client (anthropic-client), which owns that request and its reader.
  */
 
 import { promptCutToFit } from "./prompt-fit.js";
 import { readLiveStream, type StreamLiveness } from "./stream-liveness.js";
 import { resolveCredential } from "../auth/resolve.js";
-import { anthropicThinkingOffMode, anthropicUsesAdaptiveThinking, normalizeAnthropicModel, planAnthropicReasoning, usesAnthropicSubscriptionAuth } from "../anthropic-models.js";
 import { isMaxTokensRejection } from "../providers/adapters/openai-param-rejections.js";
-import { API_BASE, ANTHROPIC_VERSION } from "../anthropic-client/request.js";
+import type { StreamEvent } from "../anthropic-client/types.js";
 import { resolveBaseURL } from "../providers/registry.js";
 import type { ProviderId } from "../providers/provider-ids.js";
 import { anthropicStreamText, codexStreamText } from "./stream-text.js";
@@ -34,9 +32,6 @@ import { refuseCloudModelSend } from "../session/private-session.js";
 // "[llm-dispatch]" before the split and callers grep for them.
 const logger = createLogger("llm-dispatch");
 
-// Anthropic Messages API user-content shape: a bare string, or content blocks
-// when images ride along (images precede the text so the model reads the
-// question with the pixels already in context).
 /** An image's media type, read from its leading bytes: a camera frame is JPEG, a
  *  screenshot PNG, and the Anthropic API rejects an image whose declared type is not
  *  what its bytes are. Unrecognized bytes keep the old default, PNG. */
@@ -45,13 +40,6 @@ export function imageMediaType(base64: string): "image/png" | "image/jpeg" | "im
   return mime === "image/jpeg" || mime === "image/webp" || mime === "image/gif" ? mime : "image/png";
 }
 
-type AnthropicUserContent =
-  | string
-  | Array<
-      | { type: "image"; source: { type: "base64"; media_type: ReturnType<typeof imageMediaType>; data: string } }
-      | { type: "text"; text: string }
-    >;
-
 /** `provider` is the picker entry the credential comes from: "anthropic" (the
  *  subscription sign-in) or "anthropic-api" (a key saved in LAX). Never
  *  cross-resolved — the entry the user picked is the one that is billed. */
@@ -59,86 +47,20 @@ export async function callAnthropic(provider: "anthropic" | "anthropic-api", pro
   try {
     const resolved = await resolveCredential(provider, { rejectOAuth });
     if (!resolved) return null;
-    const apiKey = resolved.credential;
-    if (usesAnthropicSubscriptionAuth(apiKey)) {
-      // Anthropic banned subscription auth over direct HTTP (April 2026 —
-      // every request 429s). Subscription-style credentials ("cli" sentinel,
-      // oauth: prefix, sk-ant-oat tokens) must go through the canonical
-      // anthropic client, which routes them via the official CLI proxy —
-      // same seam chat and classify-with-llm use. Never Bearer-fetch them.
-      if (rejectOAuth) return null;
-      // Images ride the CLI-proxy path too: streamAnthropicResponse's
-      // convertUserContent turns image_url parts into Anthropic image blocks and
-      // the OAuth/Claude-Code-identity request carries them (chat vision uses the
-      // very same seam). Previously degraded to null on the mistaken belief the
-      // proxy was text-only — that dropped every Claude-on-subscription vision
-      // check (the build design judge included).
-      return callAnthropicViaCliProxy(apiKey, prompt, model, temperature, maxTokens, timeoutMs, images);
-    }
-    if (rejectOAuth && !apiKey.startsWith("sk-ant-api")) return null;
-    // The raw wire only accepts runtime ids — aliases users actually have in
-    // settings ("anthropic/…" prefixes, dotted versions, "[1m]" suffixes,
-    // dated snapshots) 404. normalizeAnthropicModel is the one alias map (the
-    // canonical client normalizes with it in stream-api.ts); "api" mode is
-    // this path's auth mode. Runtime ids pass through byte-identical, and the
-    // CLI-proxy leg above normalizes inside the client itself.
-    const wireModel = normalizeAnthropicModel(model);
-    const headers: Record<string, string> = { "Content-Type": "application/json", "anthropic-version": ANTHROPIC_VERSION, "x-api-key": apiKey };
-    // No images → content stays the bare prompt string, so existing call
-    // sites produce the exact request body they always have.
-    const content: AnthropicUserContent = images && images.length > 0
-      ? [
-          ...images.map((data) => ({ type: "image" as const, source: { type: "base64" as const, media_type: imageMediaType(data), data } })),
-          { type: "text" as const, text: prompt },
-        ]
-      : prompt;
-    refuseCloudModelSend("Side work", { provider: "anthropic", model: wireModel });
-    const res = await fetch(`${API_BASE}/v1/messages`, {
-      method: "POST",
-      headers,
-      // Fable 5 / Opus 5 / Opus 4.7+ / Sonnet 5 reject `temperature` with a 400
-      // ("`temperature` is deprecated for this model"), which nulled every
-      // API-key classifier call against them. anthropicUsesAdaptiveThinking is
-      // the one source of truth for "this model rejects sampling params" — the
-      // same predicate the CLI-proxy leg gates on in stream-api.ts, and it
-      // resolves aliases itself (api mode, which is this path's auth mode).
-      // Legacy models keep the byte-identical body, key order included.
-      body: JSON.stringify({ model: wireModel, max_tokens: maxTokens, ...(anthropicUsesAdaptiveThinking(wireModel) ? {} : { temperature }), ...shortAnswerShape(wireModel), messages: [{ role: "user", content }] }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) {
-      logger.warn(`anthropic call failed: HTTP ${res.status}`);
-      return null;
-    }
-    const data = await res.json() as { content?: Array<{ text?: string }> };
-    return data.content?.[0]?.text || null;
+    const token = resolved.credential;
+    if (rejectOAuth && !token.startsWith("sk-ant-api")) return null;
+    return await streamedAnthropicAnswer(token, prompt, model, temperature, maxTokens, timeoutMs, images);
   } catch (e) {
     logger.warn(`anthropic call threw: ${(e as Error).message}`);
     return null;
   }
 }
 
-/**
- * A dispatch wants the answer, not a reasoning pass: thinking off in this model's
- * own off-shape, and low effort where thinking stays on (Fable 5 / Opus 5.5).
- * Omitting the field is not "off" on Opus 5 / Sonnet 5 (it runs adaptive), which
- * would spend an 80-token cap thinking. The same two rules stream-api.ts applies;
- * a legacy model (Haiku 4.5) gets nothing added, so its body is as before.
- */
-function shortAnswerShape(wireModel: string): Record<string, unknown> {
-  const plan = planAnthropicReasoning(wireModel, { effort: "low", disableThinking: true });
-  return {
-    ...(anthropicThinkingOffMode(wireModel) === "disabled-block" ? { thinking: { type: "disabled" } } : {}),
-    ...(plan.effort ? { output_config: { effort: plan.effort } } : {}),
-  };
-}
-
-/** Single-shot completion over the canonical Anthropic client for
- *  subscription-style credentials. streamAnthropicResponse owns the
- *  CLI-proxy-vs-direct-HTTP decision, so this can never regress into a
- *  banned Bearer fetch. Pass the credential UNSTRIPPED — the client's own
- *  usesAnthropicSubscriptionAuth check needs the oauth:/cli shape intact. */
-async function callAnthropicViaCliProxy(token: string, prompt: string, model: string, temperature: number, maxTokens: number, timeoutMs: number, images?: string[]): Promise<string | null> {
+/** Single-shot completion over the canonical Anthropic client, which owns the
+ *  transport for every credential: an API key goes out as x-api-key, a
+ *  subscription credential never as a bare Bearer fetch. Pass the credential
+ *  UNSTRIPPED, since the client tells the two apart by its shape. */
+async function streamedAnthropicAnswer(token: string, prompt: string, model: string, temperature: number, maxTokens: number, timeoutMs: number, images?: string[]): Promise<string | null> {
   const ac = new AbortController();
   const abortTimer = setTimeout(() => ac.abort(), timeoutMs);
   let raceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -153,21 +75,20 @@ async function callAnthropicViaCliProxy(token: string, prompt: string, model: st
         ]
       : prompt;
     const run = (async () => {
-      const text = await anthropicStreamText(streamAnthropicResponse({
+      const text = await anthropicStreamText(finishedReply(streamAnthropicResponse({
         // Without an explicit maxTokens the client defaults to the model's
         // full output budget (64k on Haiku) — dispatch callers pass tight
-        // caps (200 for classifiers/rerank) and the subscription leg must
-        // honor them the same as the raw leg's max_tokens.
+        // caps (200 for classifiers/rerank).
         token, model, temperature, maxTokens,
-        // The answer, not a reasoning pass (shortAnswerShape says why); the client
-        // applies both per model.
+        // The answer, not a reasoning pass, which would spend a tight cap
+        // thinking; the client applies both per model.
         disableThinking: true, effort: "low",
         messages: [{ role: "user", content } as never],
         systemPrompt: "", tools: [], signal: ac.signal,
-      }));
+      })));
       return text || null;
     })().catch((e: Error) => {
-      logger.warn(`anthropic (cli proxy) call threw: ${e.message}`);
+      logger.warn(`anthropic call threw: ${e.message}`);
       return null;
     });
     // The claude CLI doesn't reliably honor abort signals (cold spawns can
@@ -178,11 +99,20 @@ async function callAnthropicViaCliProxy(token: string, prompt: string, model: st
     });
     return await Promise.race([run, wallclock]);
   } catch (e) {
-    logger.warn(`anthropic (cli proxy) call threw: ${(e as Error).message}`);
+    logger.warn(`anthropic call threw: ${(e as Error).message}`);
     return null;
   } finally {
     clearTimeout(abortTimer);
     if (raceTimer) clearTimeout(raceTimer);
+  }
+}
+
+/** The client ends a stream that was cut (the timeout, a dropped connection)
+ *  like a finished one, minus the stop reason. Half an answer is no answer. */
+async function* finishedReply(stream: AsyncIterable<StreamEvent>): AsyncGenerator<StreamEvent> {
+  for await (const event of stream) {
+    if (event.type === "done" && !event.stopReason) throw new Error("anthropic stream closed before the reply finished");
+    yield event;
   }
 }
 

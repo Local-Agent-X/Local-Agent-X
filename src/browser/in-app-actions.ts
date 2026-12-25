@@ -31,6 +31,7 @@ import {
 	type BridgeInputEvent,
 	type BridgeInputModifier,
 } from "./bridge-client.js";
+import { LINE_BREAK, bridgeKeyEvents } from "./key-press.js";
 import { execChecked } from "./in-app-observe.js";
 import { asExecResult } from "./in-app-scripts.js";
 import { resolutionScript, textSearchScript } from "./in-app-resolve-scripts.js";
@@ -293,8 +294,11 @@ export async function clickAtPoint(ctx: InAppActionContext, hit: { x: number; y:
 }
 
 /** Select-all + Delete, then REAL per-character typing (char events). Works
- *  for <input>/<textarea> and contenteditable alike — key events, no .value. */
-async function typeReplace(ctx: InAppActionContext, value: string): Promise<"done" | "userActive"> {
+ *  for <input>/<textarea> and contenteditable alike — key events, no .value.
+ *  A newline is no character: typed as one it vanishes. In a field that holds
+ *  lines it is Shift+Enter, which starts a line where a bare Enter may send
+ *  the message; anywhere else it is a space, since there Enter submits. */
+async function typeReplace(ctx: InAppActionContext, value: string, holdsLines: boolean): Promise<"done" | "userActive"> {
 	const mod = selectAllModifier(ctx.platform ?? process.platform);
 	const events: BridgeInputEvent[] = [
 		{ type: "keyDown", keyCode: "a", modifiers: [mod] },
@@ -302,7 +306,12 @@ async function typeReplace(ctx: InAppActionContext, value: string): Promise<"don
 		{ type: "keyDown", keyCode: "Delete" },
 		{ type: "keyUp", keyCode: "Delete" },
 	];
-	for (const ch of value) events.push({ type: "char", keyCode: ch });
+	const lineBreak = bridgeKeyEvents(LINE_BREAK);
+	for (const ch of value.replace(/\r\n?/g, "\n")) {
+		if (ch !== "\n") events.push({ type: "char", keyCode: ch });
+		else if (holdsLines) events.push(...lineBreak.down, ...lineBreak.up);
+		else events.push({ type: "char", keyCode: " " });
+	}
 	for (const event of events) {
 		if (isUserActiveResult(await browserInput(ctx.viewId, event))) return "userActive";
 	}
@@ -360,7 +369,7 @@ export async function fillRefInApp(ctx: InAppActionContext, refId: number, value
 		return { ok: true, text: `${viaMessage(ref, "fill", hit)}${note} — ${value.length} chars` };
 	}
 	if ((await clickAtPoint(ctx, hit)) === "userActive") return userTookWheel();
-	if ((await typeReplace(ctx, value)) === "userActive") return userTookWheel();
+	if ((await typeReplace(ctx, value, hit.tag === "TEXTAREA" || hit.editable)) === "userActive") return userTookWheel();
 	return { ok: true, text: `${viaMessage(ref, "fill", hit)}${note} — ${value.length} chars` };
 }
 

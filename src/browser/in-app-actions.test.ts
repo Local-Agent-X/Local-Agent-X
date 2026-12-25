@@ -273,6 +273,30 @@ describe("fillRefInApp — typed input, select, contenteditable, file", () => {
 		expect(vi.mocked(browserInput).mock.calls.map(([, e]) => e).at(-1)).toMatchObject({ type: "char", keyCode: "z" });
 	});
 
+	// A newline sent as a character vanishes in Chromium, a text area included.
+	it.each([
+		["a text area", { tag: "TEXTAREA" }],
+		["a rich-text box", { tag: "DIV", editable: true }],
+	])("types a line break into %s as Shift+Enter, never a bare Enter", async (_what, over) => {
+		vi.mocked(browserExec).mockResolvedValue(resolved(over));
+		expect((await fillRefInApp(makeCtx(makeRef({ role: "textbox", name: "Body" })), 1, "a\r\nb")).ok).toBe(true);
+		expect(vi.mocked(browserInput).mock.calls.map(([, e]) => e).slice(7)).toEqual([
+			{ type: "char", keyCode: "a" },
+			{ type: "keyDown", keyCode: "Enter", modifiers: ["shift"] },
+			{ type: "char", keyCode: "\r", modifiers: ["shift"] },
+			{ type: "keyUp", keyCode: "Enter", modifiers: ["shift"] },
+			{ type: "char", keyCode: "b" },
+		]);
+	});
+
+	it("never presses Enter in a one-line input, where it submits the form", async () => {
+		vi.mocked(browserExec).mockResolvedValue(resolved({ tag: "INPUT", type: "text" }));
+		await fillRefInApp(makeCtx(makeRef({ role: "textbox", name: "Search" })), 1, "a\nb");
+		expect(vi.mocked(browserInput).mock.calls.map(([, e]) => e).slice(7)).toEqual([
+			{ type: "char", keyCode: "a" }, { type: "char", keyCode: " " }, { type: "char", keyCode: "b" },
+		]);
+	});
+
 	it("routes a file input to the human without dispatching input", async () => {
 		vi.mocked(browserExec).mockResolvedValue(resolved({ tag: "INPUT", type: "file" }));
 		const res = await fillRefInApp(makeCtx(makeRef({ role: "button", name: "Upload" })), 1, "/tmp/x");

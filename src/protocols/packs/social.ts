@@ -32,9 +32,7 @@ export const twitterPostMission: Protocol = {
   triggers: ["tweet", "post on twitter", "post on x", "tweet this", "share on twitter", "post to x"],
   learnablePreferences: ["twitter_username", "tweet_style", "default_hashtags_twitter", "thread_style"],
   rules: [
-    // Composer formatting — X's tweet box is a Lexical editor that DESTROYS
-    // line breaks on a structured 'fill'. Mirror Instagram: inject via JS.
-    "CRITICAL: X's tweet composer is a Lexical editor ([data-testid=\"tweetTextarea_0\"]) that drops line breaks from the browser 'fill' action. To keep them, get the injector from the 'protocol_format_composer' tool (site: 'twitter') and run it with the browser 'evaluate' action instead of 'fill'.",
+    "Format the tweet body with the 'protocol_format_composer' tool (site: 'twitter'), then insert it with the browser 'fill' action on the composer's ref ([data-testid=\"tweetTextarea_0\"]), all of it in one call: fill keeps the line breaks. Do not use 'evaluate' for it, which can only read a page.",
     "NEVER paste the tweet body twice. After inserting, use 'snapshot' to verify it appears exactly once with formatting intact.",
     "X character limit is 280 per post (or 25,000 for premium).",
     "For threads: number each post mentally, aim for 1-3 key points per post.",
@@ -47,7 +45,7 @@ export const twitterPostMission: Protocol = {
     { id: "draft", instruction: "Draft the post(s). Show character count. Get approval." },
     { id: "open_x", instruction: "Navigate to x.com, verify login." },
     { id: "compose", instruction: "Open the post composer." },
-    { id: "insert_content", instruction: "Insert the tweet body using the 'protocol_format_composer' tool (site: 'twitter') to get the injector, then run it via the browser 'evaluate' action (NOT 'fill') so line breaks survive X's Lexical editor. Attach media if any. Take a snapshot to verify the text appears exactly once with formatting intact." },
+    { id: "insert_content", instruction: "Format the tweet body with the 'protocol_format_composer' tool (site: 'twitter'), then insert it with the browser 'fill' action on the composer's ref, all of it in one call. Attach media if any. Take a snapshot to verify the text appears exactly once with formatting intact." },
     { id: "review", instruction: "Preview before posting.", validate: "Post content and media correct" },
     { id: "publish", instruction: "Click Post. Confirm the post is live.", requiresUserAction: true },
   ],

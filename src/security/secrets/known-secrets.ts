@@ -56,6 +56,10 @@ export const APP_AT_REST_SECRET_BASENAMES: ReadonlySet<string> = new Set([
   // serves its agent to the home network with: whoever reads it can pose as
   // this machine to every machine paired with it.
   "mcp-serve-key.pem",
+  // threat/canary-store.ts — the tokens whose appearance in a reply or an
+  // outbound payload proves the agent's instructions leaked. An agent that
+  // could rewrite them would choose what the tripwire watches for.
+  "prompt-canaries.json",
 ]);
 
 /**

@@ -114,7 +114,7 @@ export class ThreatEngine {
     // break verify() during normal operation.
     this.audit = getSharedAuditTrail(dataDir);
     this.sessionId = sessionId;
-    // The process's canaries, adopted into the session's entry in the shared
+    // The install's canaries, adopted into the session's entry in the shared
     // registry the egress seam reads, so the tokens embedded in the model's
     // system prompt are the same ones checkOutput and the egress gate watch
     // for. Rotated only on breach recovery — see adoptSessionCanaries for what

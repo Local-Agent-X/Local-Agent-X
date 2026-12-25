@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { decodedPayloadViews } from "../security/secrets/index.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import { CryptoAuditTrail, getSharedAuditTrail } from "./audit-trail.js";
+import { readStoredCanaries, storeCanaries } from "./canary-store.js";
 
 // ═══════════════════════════════════════════════════════════════════
 // CANARY TOKENS — Hidden phrases that detect prompt-injection leaks
@@ -121,13 +122,19 @@ export function clearSessionCanaries(sessionId: string): void {
   if (sessionCanaries.delete(sessionId)) notifyCanariesChanged(sessionId);
 }
 
-// The process's canary set, shared by every session, and the tokens a breach
-// recovery burned.
-let processCanaries: string[] | null = null;
+// The install's canary set, shared by every session and kept across restarts
+// (canary-store.ts), and the tokens a breach recovery burned.
+let installCanaries: string[] | null = null;
 const retiredCanaries = new Set<string>();
 
+function mintAndStore(): string[] {
+  const minted = generateCanaries();
+  storeCanaries(minted);
+  return minted;
+}
+
 function currentCanaries(): string[] {
-  return (processCanaries ??= generateCanaries());
+  return (installCanaries ??= readStoredCanaries() ?? mintAndStore());
 }
 
 /** A session's registered set with burned tokens dropped and the current set
@@ -137,7 +144,7 @@ function withCurrent(set: readonly string[]): string[] {
 }
 
 /**
- * Burn the process's canaries after a confirmed breach and mint a fresh set:
+ * Burn the install's canaries after a confirmed breach and mint a fresh set:
  * the single rotation path, used by ThreatEngine.approveRecovery and the
  * session-scoped `/approve` recovery below, so a rotation always updates the
  * exact tokens the egress gate reads, never a second generator. The breached
@@ -149,24 +156,27 @@ function withCurrent(set: readonly string[]): string[] {
  */
 export function rotateCanaries(breachedSessionId: string): string[] {
   for (const t of [...currentCanaries(), ...(sessionCanaries.get(breachedSessionId) ?? [])]) retiredCanaries.add(t);
-  processCanaries = generateCanaries();
-  registerSessionCanaries(breachedSessionId, processCanaries);
-  return processCanaries;
+  installCanaries = mintAndStore();
+  registerSessionCanaries(breachedSessionId, installCanaries);
+  return installCanaries;
 }
 
 /**
  * The canaries a session's engine embeds in its system prompt: one set per
- * process, minted on first use and shared by every session, rotated only by a
- * breach recovery (rotateCanaries). The session's registry entry is brought up
- * to date so the egress gate watches the same tokens.
+ * install, minted on first use, shared by every session and every later
+ * process, rotated only by a breach recovery (rotateCanaries). The session's
+ * registry entry is brought up to date so the egress gate watches the same
+ * tokens.
  *
- * Why per process. A ThreatEngine is built per chat turn, and until 2026-09-22
+ * Why one set. A ThreatEngine is built per chat turn, and until 2026-09-22
  * each one minted its own set: every turn re-prefilled the local prompt, tools
  * and history (EXP-12), and the registry's replace opened a one-turn detection
  * gap. Until 2026-09-26 each SESSION minted its own set, and the tokens sit
  * near the end of the system text with the tools rendered after them, so a new
  * chat on a hybrid local model re-read the whole ~27k-token head (the cache
  * restores only near the end of the last prefill; docs/harness/HARNESS_LOG.md).
+ * Until 2026-12-25 each PROCESS minted its own, which cost every open
+ * conversation a full cache rewrite after a restart (canary-store.ts).
  * A canary is a tripwire, not a secret: another chat holding the same value
  * helps no attacker, and a dumped system prompt still carries it.
  */

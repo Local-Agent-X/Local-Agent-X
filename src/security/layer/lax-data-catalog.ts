@@ -72,6 +72,9 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   ...at("blocked", "decides which local ports the shell's network proxy listens on, which the Windows cage permits", "shell-proxy-ports.json"),
   ...at("blocked", "decides which access tokens the app accepts and what each may do", "tokens.json"),
   ...at("blocked", "lists the data flows you approved, which then run without asking", "threat-trust-ledger.json"),
+  // The canary tokens every chat's instructions carry (threat/canary-store.ts):
+  // a written set would decide what the leak check looks for.
+  ...at("blocked", "holds the codes that reveal a leak of the agent's instructions", "prompt-canaries.json"),
   ...at("blocked", "decides which apps may start conversations with your agents, with your powers", "app-chat-grants.json"),
   // Whether this machine serves its agent over MCP, on which port, and the
   // hashed tokens of the machines and apps allowed to call it (mcp-serve/).

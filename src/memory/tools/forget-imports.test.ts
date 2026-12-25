@@ -90,6 +90,22 @@ async function expectOnlyImported(...kept: ParsedConversation[]): Promise<void> 
 }
 
 describe("memory_forget_imports", () => {
+  it("undoes one chat and leaves the chats whose id only contains its id", async () => {
+    const one = chat("sqlite-messages", "sqlite-db1-messages-1", "First thread", "The gate code changed.");
+    const ten = chat("sqlite-messages", "sqlite-db1-messages-10", "Tenth thread", "Paint the fence green.");
+    const wild = chat("sqlite-messages", "sqlite-db1xmessages-1", "Other table", "Order more nails.");
+    const app = chat("claude-code", "claude-code-memory-sqlite-db1-messages-1", "Project notes", "Use the blue logo.");
+    await importChatsMinutesAgo(180, ten, wild, app);
+    await importChats(one);
+
+    const reply = await forgetImports({ since_minutes: 60, confirm: true });
+
+    expect(await read(one)).toContain("Memory file not found");
+    for (const kept of [ten, wild, app]) expect(await read(kept)).toContain(kept.messages[1].content);
+    expect(listedTitles()).toEqual([ten.title, wild.title, app.title].sort());
+    expect(reply).toContain("Deleted 1 imported conversation(s) and 1 memory chunk(s)");
+  });
+
   it("undoes one app's recent import and leaves another app's from the same minute", async () => {
     await importChats(...ALL);
     await expectOnlyImported(...ALL);

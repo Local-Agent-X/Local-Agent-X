@@ -13,6 +13,7 @@
  */
 import { createHash } from "node:crypto";
 import type Database from "better-sqlite3";
+import { escapeLike } from "./utils.js";
 
 type Db = InstanceType<typeof Database>;
 
@@ -169,7 +170,7 @@ export function listFactEvents(db: Db, opts: { limit?: number; ops?: FactEventOp
   if (opts.factId != null) { where.push("fact_id = ?"); args.push(opts.factId); }
   if (opts.contains) {
     where.push("(json_extract(before, '$.content') LIKE ? ESCAPE '\\' OR json_extract(after, '$.content') LIKE ? ESCAPE '\\')");
-    const like = `%${opts.contains.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const like = `%${escapeLike(opts.contains)}%`;
     args.push(like, like);
   }
   if (opts.beforeId != null) { where.push("id < ?"); args.push(opts.beforeId); }

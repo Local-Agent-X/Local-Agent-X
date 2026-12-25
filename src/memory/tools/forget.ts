@@ -94,7 +94,7 @@ export function createForgetTool(memory: MemoryIndex) {
         query: { type: "string", description: "Search query — finds matching chunks and deletes them" },
         fact: { type: "string", description: "Exact or partial fact text to remove from retained facts" },
         conversation_id: { type: "string", description: "Conversation ID to remove (from imported chats)" },
-        path: { type: "string", description: "Path pattern to delete chunks from (e.g. 'import/chatgpt/abc123')" },
+        path: { type: "string", description: "Path to delete chunks from, whole folders or file names (e.g. 'import/chatgpt/abc123', or 'import/chatgpt' for all of it)" },
         confirm: { type: "boolean", description: "Must be true to actually delete. If false or missing, shows what would be deleted." },
       },
     },
@@ -151,7 +151,7 @@ export function createForgetTool(memory: MemoryIndex) {
       }
 
       if (conversationId) {
-        const count = memory.countChunks(conversationId);
+        const count = memory.countConversationChunks(conversationId);
         if (!confirm) {
           results.push(`Would delete ${count} chunk(s) from conversation ${conversationId}`);
         } else {

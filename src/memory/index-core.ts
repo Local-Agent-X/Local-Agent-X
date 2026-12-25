@@ -332,6 +332,8 @@ export class MemoryIndex extends MemoryFactsBase {
     return Forget.forgetConversation(this.db, this.hasFts, this.hasVec, conversationId);
   }
 
+  countConversationChunks(conversationId: string): number { return Forget.countConversationChunks(this.db, conversationId); }
+
   countChunks(pathPattern: string): number {
     return Forget.countChunks(this.db, pathPattern);
   }

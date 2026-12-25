@@ -10,6 +10,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, extname, basename } from "node:path";
 import { parseExportFile, detectFormat, type ParsedConversation } from "./parsers.js";
 import { chunkConversationPairs } from "../memory/chunking.js";
+import { importConversationPath } from "../memory/import-recall.js";
 import type { ChunkMetadata } from "../memory/index.js";
 
 import { createLogger } from "../logger.js";
@@ -255,7 +256,7 @@ async function indexConversations(
       };
 
       // Chunk as conversation pairs
-      const virtualPath = `import/${convo.source}/${convo.id}`;
+      const virtualPath = importConversationPath(convo.source, convo.id);
       const chunks = chunkConversationPairs(convo.messages, virtualPath, "import", metadata);
 
       if (chunks.length === 0) {

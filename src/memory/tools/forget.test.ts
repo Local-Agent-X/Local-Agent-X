@@ -47,6 +47,39 @@ describe("forgetChunksAtPath", () => {
   });
 });
 
+describe("memory_forget takes only what was named", () => {
+  const paths = ["import/chatgpt/a_1", "import/chatgpt/a_10", "import/chatgpt/ax1", "import/chatgpt-old/a_2", "C:\\notes\\a_1\\log.md"];
+  beforeEach(async () => {
+    for (const p of paths) await memory.indexChunks([chunkAt(p, `text of ${p}`)], p, "memory-file");
+  });
+  const left = () => paths.filter((p) => countAt(p) > 0);
+
+  it.each([
+    ["conversation_id", { conversation_id: "a_1" }, [0]],
+    ["a path to one conversation", { path: "import/chatgpt/a_1" }, [0]],
+    ["a path to one source", { path: "import/chatgpt/" }, [0, 1, 2]],
+    ["a folder name, in either slash style", { path: "notes/a_1" }, [4]],
+  ])("by %s: the preview counts what the delete takes", async (_label, args, gone) => {
+    const tool = createForgetTool(memory);
+    expect((await tool.execute(args)).content).toContain(`Would delete ${gone.length} chunk(s)`);
+    expect(left()).toEqual(paths);
+    expect((await tool.execute({ ...args, confirm: true })).content).toContain(`Deleted ${gone.length} chunk(s)`);
+    expect(left()).toEqual(paths.filter((_, i) => !gone.includes(i)));
+  });
+
+  it("reads % and _ in a fact as those characters", () => {
+    for (const fact of ["Tips are 20% at lunch", "Tips are 200 at dinner", "File is a_b", "File is axb"]) {
+      const promotion = createInternalMemoryContext(fact, "memory:retain", "test");
+      expect(memory.rememberFact(fact, { kind: "world", promotion }).ok).toBe(true);
+    }
+    expect(memory.findFacts("20%").map((f) => f.content)).toEqual(["Tips are 20% at lunch"]);
+    expect(memory.findOneFact("a_b")).toMatchObject({ matches: 1 });
+    expect(memory.forgetFacts("20% ")).toBe(1);
+    expect(memory.forgetFacts("a_b")).toBe(1);
+    expect(memory.recallRecentFacts().map((f) => f.content).sort()).toEqual(["File is axb", "Tips are 200 at dinner"]);
+  });
+});
+
 describe("memory_forget query mode", () => {
   it("forgets each hit's exact path once, never by substring", async () => {
     const hit = (path: string) => ({ path, source: "memory-file", snippet: "zebra", score: 0.9 });

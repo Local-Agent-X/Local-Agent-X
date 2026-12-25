@@ -18,13 +18,13 @@ import { writeTool } from "../tools/read-write-tools.js";
 import { setAriRequired } from "../ari-kernel/state.js";
 import { SecurityLayer } from "../security/index.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
-import { heldSecretWriteGate, writesHeldSecret, writesText } from "./held-secret-write-gate.js";
+import { heldSecretsWritten, heldSecretWriteGate, writesText } from "./held-secret-write-gate.js";
 import { makeCtx } from "./capability-class-gates.test-helper.js";
 
 const STORED = "vT9qL2xW7mK4pR8nZ3cY6bH1";
 const VAULT = vaultSecretSource("TV_TEST_KEY");
 const HELD_BY_APP = appSecretSource("operator-token");
-const refused = (tool: string, args: Record<string, unknown>) => writesHeldSecret(tool, args);
+const refused = (tool: string, args: Record<string, unknown>) => heldSecretsWritten(tool, args).length > 0;
 
 afterEach(() => { for (const s of [undefined, VAULT, HELD_BY_APP]) unregisterRedactedSecretValue(STORED, s); });
 
@@ -285,8 +285,15 @@ describe("a mask over the value it hides", () => {
 });
 
 // A vault also keeps what is no secret to a file: a region, a project's name.
+it("the refusal names the vault's entry, so the owner can see why", () => {
+  registerRedactedSecretValue(STORED, VAULT);
+  const ctx = makeCtx("write", { path: "/app/a.ts", content: STORED }, "s");
+  expect(heldSecretWriteGate(ctx).kind).not.toBe("continue");
+  expect(String(ctx.result?.content)).toContain('the vault\'s "TV_TEST_KEY"');
+});
+
 describe("a stored value that is not a secret", () => {
-  it.each([["SUPABASE_URL", "https://abcdefgh.supabase.co"], ["AWS_REGION", "us-east-1"], ["GITHUB_USER", "peterman"], ["GCP_PROJECT", "my-gcp-project-prod"], ["API_HOST", "api.example.com"]])("%s=%s goes in files", (name, value) => {
+  it.each([["SUPABASE_URL", "https://abcdefgh.supabase.co"], ["AWS_REGION", "us-east-1"], ["GITHUB_USER", "octocat"], ["GCP_PROJECT", "my-gcp-project-prod"], ["API_HOST", "api.example.com"]])("%s=%s goes in files", (name, value) => {
     const source = vaultSecretSource(name);
     registerRedactedSecretValue(value, source);
     try {

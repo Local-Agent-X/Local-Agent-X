@@ -170,7 +170,7 @@ function spanReadings(text: string, start: number, end: number): string[] {
 export function unvouchedSecretMatches(text: string, vouched?: (token: string) => boolean, given?: (value: string) => boolean): SecretMatch[] {
   return scanForSecrets(text).matches.filter((m) =>
     !(vouched && m.type === "high-entropy-token" && spanReadings(text, m.startIndex, m.endIndex).some(vouched)) &&
-    !(given && m.type === "known-secret-value" && given(text.slice(m.startIndex, m.endIndex))));
+    !(given && m.type !== "uninspected-encoded" && given(text.slice(m.startIndex, m.endIndex))));
 }
 
 /** The page the session's browser is on, as of its last result ("" if none). */

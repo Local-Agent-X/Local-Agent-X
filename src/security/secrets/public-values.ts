@@ -4,7 +4,7 @@
 
 /** A bundler ships a variable under one of these to every browser; a
  *  publishable, public, anonymous or site key says so itself. */
-const PUBLIC_NAME = /^(?:NEXT_PUBLIC|VITE|EXPO_PUBLIC|REACT_APP|NUXT_PUBLIC|GATSBY|PUBLIC)_|(?:^|_)(?:PUBLISHABLE|PUBLIC_KEY|SITE_KEY|ANON_KEY)(?:_|$)/i;
+const PUBLIC_NAME = /^(?:NEXT_PUBLIC|VITE|EXPO_PUBLIC|REACT_APP|NUXT_PUBLIC|GATSBY|PUBLIC)_|(?:^|_)(?:PUBLISHABLE|PUBLIC_KEY|PUBLIC_API_KEY|SITE_?KEY|ANON_KEY)(?:_|$)/i;
 
 export function isPublicName(name: string): boolean {
   return PUBLIC_NAME.test(name);

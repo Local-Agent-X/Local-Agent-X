@@ -100,8 +100,23 @@ export function currentHumanText(priorMessages: readonly ChatCompletionMessagePa
 
 /** Everything a person wrote in this history, by the same row test: every
  *  human row, minus any carrying untrusted-content markers. */
-export function allHumanText(priorMessages: readonly ChatCompletionMessageParam[] | undefined): string {
+function allHumanText(priorMessages: readonly ChatCompletionMessageParam[] | undefined): string {
   return (priorMessages ?? []).filter(isHumanRow).map((m) => m.content).filter((c) => !UNTRUSTED.test(c)).join("\n");
+}
+
+/** Text a client marked as pasted: the user put it there and may not have
+ *  written it, or read it. */
+const PASTED = /<pasted_content\b[^>]*>[\s\S]*?(?:<\/pasted_content\b[^>]*>|$)/gi;
+
+/**
+ * What the owner typed in this chat, for a turn that is theirs: "" when another
+ * agent's or an app's message opened it, or when this is a worker's or a
+ * scheduled run, whose user message is the task somebody else wrote. A paste is
+ * not typing: it may be a web page.
+ */
+export function ownerTyped(ctx: { priorMessages?: readonly ChatCompletionMessageParam[]; callContext: string; runId?: string }): string {
+  if (ctx.callContext === "delegated" || ctx.callContext === "cron" || ctx.runId !== undefined) return "";
+  return outsideMessageOpensTurn(ctx.priorMessages) ? "" : allHumanText(ctx.priorMessages).replace(PASTED, "\n");
 }
 
 /** How many messages a person wrote in this history, by the same row test. */

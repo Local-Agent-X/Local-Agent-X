@@ -17,10 +17,9 @@
 // One pass, linear in the text: a look ahead for a closing quote stops at the
 // next line holding that quote, which every line that opens one does.
 
-import { redact } from "./credential-patterns.js";
+import { ENV_VALUE_MASK, redact } from "./credential-patterns.js";
 
-/** What stands where a value was. */
-export const ENV_VALUE_MASK = "<set>";
+export { ENV_VALUE_MASK };
 
 export interface EnvAssignment {
   name: string;

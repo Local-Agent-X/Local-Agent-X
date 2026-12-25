@@ -105,10 +105,9 @@ export function isContainerSecretsMountPath(segments: readonly string[]): boolea
 // out of tool output registers as `seen`: a value nobody vouches for, which may
 // be a guess, so `write` accepts it in a file and the user may use one they
 // typed. A holder that leaves the source out gives its secret that weaker
-// standing; held-secret-sources.test.ts fails on one. A value stays for the
-// process: once a value has been treated as a secret in one channel it is
-// one in every channel, every session. A value leaves the registry only when
-// no source still vouches for it.
+// standing; held-secret-sources.test.ts fails on one. While it is here a value
+// is a secret in every channel and every session, and it leaves only when no
+// source still vouches for it: a `seen` one, never, until the app restarts.
 const SEEN = "seen";
 const REGISTERED = new Map<string, Set<string>>();
 /** The same claims by who makes them. */
@@ -342,13 +341,23 @@ const ENV_SOURCE = "env:";
  * at `path`. What it does, effect by effect: masked in every later result, a
  * file read included; refused in a request and on a command line, unless the
  * user typed it in this chat (user-given.ts, one rule for both); masked in
- * memory and transcripts; withdrawn when the file is next read and no longer
- * holds it. What it does not: refuse a write. The project's own file holds it
+ * memory and transcripts; withdrawn when the file is next read, by a command or
+ * a file tool, and no longer holds it or is gone. What it does not: refuse a write. The project's own file holds it
  * already, so it is not a vault's secret getting out. Which values have it is
  * env-credentials.ts's `remember`.
  */
 export function envSecretSource(path: string): string {
   return `${ENV_SOURCE}${path}`;
+}
+
+/**
+ * The source of a credential hidden from a command's output that no file read
+ * on this machine holds: `git show HEAD:.env`, a path nobody could place. No
+ * file's next reading can withdraw it, so it lasts as long as the chat it was
+ * printed in: until that chat is erased or started over, or the app restarts.
+ */
+export function sessionOutputSource(sessionId: string): string {
+  return `${ENV_SOURCE}printed in ${sessionId}`;
 }
 
 /** Withdraw what `source` registered and no longer vouches for: every value of

@@ -11,7 +11,7 @@ import { checkSessionPolicy } from "../session/policy.js";
 import { getKernelTaintSources } from "../data-lineage/index.js";
 import { anchorsShellAtCwd, hasCapability, pathSpecsForCall } from "../tool-registry.js";
 import { taintedShellBlockReason, knownSecretShellBlock, blockedSelfVerifyGuidance, runShellAvailable, SHELL_TAINT_DENY_SOURCES } from "./shell-block-guidance.js";
-import { allHumanText } from "./unnamed-delete-gate.js";
+import { ownerTyped } from "./unnamed-delete-gate.js";
 import { getHookEngine } from "../hooks/hook-engine.js";
 import { checkCircuit, circuitArgsSig } from "../circuit-breaker.js";
 import { checkToolRateLimit } from "./rate-limiter.js";
@@ -102,7 +102,7 @@ async function ariKernelGate(ctx: ToolCallContext): Promise<PhaseOutcome> {
     // regardless of taint (shell-block-guidance.ts): the command line is the
     // one egress channel the outbound scan does not cover.
     // A value the user wrote in their own messages may be used (shell-block-guidance.ts).
-    const knownSecretBlock = knownSecretShellBlock(tc.name, args, allHumanText(ctx.priorMessages));
+    const knownSecretBlock = knownSecretShellBlock(tc.name, args, ownerTyped(ctx));
     if (knownSecretBlock) return terminate(ctx, { rendered: "model", result: knownSecretBlock, allowed: false });
     // Tainted-shell PAYLOAD-EVIDENCE pre-gate (chunk L). LAX owns the tainted-shell
     // decision — it front-runs the kernel's PURELY-TEMPORAL deny-tainted-shell. The
@@ -359,7 +359,7 @@ function rateLimitGate(ctx: ToolCallContext): PhaseOutcome {
 async function securityAndValidationGates(ctx: ToolCallContext): Promise<PhaseOutcome> {
   // What the user typed in this chat is theirs to use, in a request as on a
   // command line, and in what either sends (security/secrets/user-given.ts).
-  recordUserGiven(ctx.sessionId ?? "", allHumanText(ctx.priorMessages));
+  recordUserGiven(ctx.sessionId ?? "", ownerTyped(ctx));
   // FIRST, before any gate judges the call: a name that isn't a tool is not a
   // policy question, it's a typo. The kernel used to see it first and
   // fail-closed, because an unmapped name is indistinguishable there from a

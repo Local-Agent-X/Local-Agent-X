@@ -1,7 +1,8 @@
 // Which settings of a credential file are credentials, both ways. Each name
 // here was one the first rule missed, or hid for nothing (review of 2026-12-25).
 import { describe, expect, it } from "vitest";
-import { envCredentials, isStoredSetting } from "./env-credentials.js";
+import { envCredentials } from "./env-credentials.js";
+import { isStoredSetting } from "./stored-setting.js";
 import { isPlainValue, isStrongValue } from "./plain-value.js";
 import { jwtRole } from "./public-values.js";
 
@@ -56,9 +57,9 @@ describe("not a credential", () => {
   ])("%s=%s", (name, value) => expect(texts(name, value)).toEqual([]));
 });
 
-const STRONG = [RND, "pw12ab34", "tr0ub4dor&3xyz", "Tr0ub4dor&3", "Summer2026!", "aB3$kL9@xZ", "aB3kL9xZ7q2", "xkqjvbzmwp", "correct-horse-battery-staple", "correct horse battery", "my-super-secret-jwt-key", "keyboard-cat-forever",
+const STRONG = [RND, "pw12ab34", "tr0ub4dor&3xyz", "Tr0ub4dor&3", "Summer2026!", "aB3$kL9@xZ", "aB3kL9xZ7q2", "xkqjvbzmwp", "correct-horse-battery-staple", "correct horse battery staple", "my-super-secret-jwt-key", "keyboard-cat-forever",
   "PurpleMonkeyDishwasher99", "kobexarituno", "correcthorse", "hunter2hunter2"];
-const COMMON = ["postgres", "postgresql", "password", "Password1", "admin123", "12345678", "hunter", "s3cr3t", "minioadmin", "changeme", "secret", "administrator", "root"];
+const COMMON = ["postgres", "postgresql", "password", "Password1", "admin123", "12345678", "hunter", "s3cr3t", "minioadmin", "changeme", "secret", "administrator", "root", "keyboard cat"];
 
 // The table at the top of env-credentials.ts, row by row.
 describe("hidden, and remembered", () => {
@@ -72,7 +73,7 @@ describe("hidden, and remembered", () => {
     //  name                 vendor's secret   in an address     ordinary setting        random
     ["DB_PASSWORD", "hide+remember", "hide+remember", ["postgres", "hide"], "hide+remember"],
     ["JWT_SECRET", "hide+remember", "hide+remember", ["true", "show"], "hide+remember"],
-    ["MAILGUN_KEY", "hide+remember", "hide+remember", ["uploads/images", "show"], "hide+remember"],
+    ["AUTH_PROVIDERS", "hide+remember", "hide+remember", ["google,github", "show"], "hide"],
     ["ALGOLIA_ADMIN", "hide+remember", "hide+remember", ["development", "show"], "hide"],
     ["MASTER_KEY_URL", "hide+remember", "hide+remember", ["https://a.io/x", "show"], "hide"],
     ["GOOGLE_SHEET_ID", "hide+remember", "hide+remember", ["my-sheet", "show"], "show"],
@@ -81,9 +82,29 @@ describe("hidden, and remembered", () => {
     expect([facts(name, VENDOR), facts(name, HOOK), facts(name, setting), facts(name, RND)]).toEqual([vendor, address, ordinary, random]);
   });
 
-  it.each(["9f2e5253c1a7be2d04685a1c97be04f6", "7c9e6679-7425-40de-944b-e07fc1f90ae7", "JBSWY3DPEHPK3PXPJBSWY3DP", "v1stgxr8z5jdhi6bmyt3k", "QwErTyUiOpAsDfGhJkLz", "AXasdkjh2Kjh3kjhASDkjh3k4jhASDkjhasd="])("random in any alphabet is hidden under a name that says nothing, and never remembered: %s", (value) => {
+  it.each(["9f2e5253c1a7be2d04685a1c97be04f6", "JBSWY3DPEHPK3PXPJBSWY3DP", "v1stgxr8z5jdhi6bmyt3k", "QwErTyUiOpAsDfGhJkLz", "AXasdkjh2Kjh3kjhASDkjh3k4jhASDkjhasd="])("random in any alphabet is hidden under a name that says nothing, and never remembered: %s", (value) => {
     expect(facts("AZURE_OPENAI", value)).toBe("hide");
     expect(facts("API_KEY", value)).toBe("hide+remember");
+  });
+
+  it.each([
+    ["USDC_TOKEN", "0xdAC17F958D2ee523a2206206994597C13D831ec7", "show"], ["NFT_CONTRACT", "0xdAC17F958D2ee523a2206206994597C13D831ec7", "show"], ["STRIPE_PRICE_PRO", "price_1MoBy5LkdIwHu7ixZhnattbh", "show"],
+    ["KMS_KEY", "arn:aws:kms:us-east-1:123456789012:key/7c9e6679-7425-40de-944b-e07fc1f90ae7", "show"], ["ONESIGNAL_APP", "7c9e6679-7425-40de-944b-e07fc1f90ae7", "show"], ["RELEASE", "9f2e5253c8fe1b2a77d01c4e5f60718293a4b5c6", "show"],
+    ["HEROKU_API_KEY", "7c9e6679-7425-40de-944b-e07fc1f90ae7", "hide+remember"], ["MAILGUN_KEY", "9f2e5253c8fe1b2a77d01c4e5f60718293a4b5c6", "hide"], ["API_KEY", "9f2e5253c8fe1b2a77d01c4e5f60718293a4b5c6", "hide+remember"],
+    ["TWILIO_API_KEY", `SK${"9f2e5253".repeat(4)}`, "hide"], ["TWILIO_API_KEY_SID", `SK${"9f2e5253".repeat(4)}`, "show"], ["AWS_ACCESS_KEY_ID", "AKIAQ3EGRW7MZT4KXN2P", "hide"], ["API_KEY", "AKIAQ3EGRW7MZT4KXN2P", "hide"],
+  ])("a vendor's identifier is one, whatever it looks like: %s=%s", (name, value, answer) => expect(facts(name, value)).toBe(answer));
+
+  it.each([
+    ["ETHEREUM_RPC_URL", `https://eth-mainnet.g.alchemy.com/v2/${RND}abcdefghijkl`, "hide"], ["INFURA_URL", "https://mainnet.infura.io/v3/9f2e5253c1a7be2d04685a1c97be04f6", "hide"], ["QUICKNODE_RPC", "https://shy-river.quiknode.pro/9f2e5253c1a7be2d04685a1c97be04f6d2e83b71/", "hide"],
+    ["SHEET_URL", "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit", "show"], ["CALLBACK", "https://shop.io/v1/customers/list", "show"],
+    ["SENTRY_DSN", `https://${RND}@o1.ingest.sentry.io/4`, "hide"], ["PROXY_URL", `https://${RND}@gate.example.com`, "hide+remember"], ["DIRECT_URL", "postgresql://postgres:postgres@localhost:5432/shop", "hide"],
+    ["MONGO_URI", "mongodb://app:p@ss/w0rdZ9@db.host/x", "hide+remember"], ["DATABASE_URL", "postgres://localhost:5432/app?to=a@b.c", "show"],
+  ])("a key in an address: %s=%s", (name, value, answer) => expect(facts(name, value)).toBe(answer));
+
+  it("a private key is remembered whole and by its lines", () => {
+    const line = `${SIG}${SIG}`.slice(0, 64);
+    const found = secrets("FIREBASE_THING", `-----BEGIN PRIVATE KEY-----\n${line}\n-----END PRIVATE KEY-----\n`);
+    expect(found.filter((s) => s.remember).map((s) => s.text)).toContain(line);
   });
 
   it("a passphrase is remembered, a common word is not, nor a bare count", () => {
@@ -93,10 +114,16 @@ describe("hidden, and remembered", () => {
 });
 
 describe("a stored value that is plainly a setting", () => {
-  it.each([["AWS", "us-east-1"], ["X", "abc.example.com"], ["X", "https://abcdefgh.supabase.co"], ["GCP_PROJECT", "my-gcp-project-prod"], ["GITHUB_USER", "peterman"], ["SITE_NAME", "my-shop-helper"]])("%s=%s is", (name, value) => expect(isStoredSetting(name, value)).toBe(true));
+  it.each([["AWS", "us-east-1"], ["X", "abc.example.com"], ["X", "https://abcdefgh.supabase.co"], ["GCP_PROJECT", "my-gcp-project-prod"], ["GITHUB_USER", "octocat"], ["API", "https://api.shop.io/v1?sslmode=require"], ["GCP", "europe-west4"], ["X", "localhost:5432"], ["KEY", `pk_live_${SIG.slice(0, 24)}`], ["COIN", "0xdAC17F958D2ee523a2206206994597C13D831ec7"]])("%s=%s is", (name, value) => expect(isStoredSetting(name, value)).toBe(true));
   it.each([...STRONG, ...COMMON, `https://hooks.slack.com/services/T0ABCDEF1/B0ABCDEF2/${RND}`, `postgres://app:${RND}@h/db`, "https://user:hunter2hunter2@h.io"])("%s is not, whatever its name", (value) => {
     for (const name of ["X", "API_KEY"]) expect(isStoredSetting(name, value), name).toBe(false);
   });
+  it.each([
+    ["TG", "https://api.telegram.org/bot1234567890:AAaB3dE5fG7hJ9kL2mN4pQ6rS8tU1vW3xYz/sendMessage"], ["URL", `https://shop.io/magic#access_token=${RND}`], ["INVITE", `https://shop.io/reset?code=${RND}`], ["SUPABASE_URL", `https://x.supabase.co/rest/v1?k=${RND}`],
+    ["RPC_URL", `https://eth-mainnet.g.alchemy.com/v2/${RND}`], ["SHEET_URL", `https://script.google.com/macros/s/AKfycb${RND}${RND}/exec`], ["ZAP", `https://api.zapier.com/x/${RND}`], ["MAKE_URL", "https://hook.eu1.make.com/abcdefghijklmnopqrstuvwxyz123456"],
+    ["ICAL", "https://calendar.google.com/calendar/ical/x%40gmail.com/private-9f2e5253c1a7be2d04685a1c97be04f6/basic.ics"], ["GMAIL_ACCOUNT", "sunshine-rainbow"], ["WIFI_NAME", "sunshine"], ["DB_USER", "shop-admin-pass"], ["DB_USER", "admin"],
+    ["DATABASE_NAME", "purplemonkey"], ["ROUTER_ADDRESS", "Winter-Summer"], ["SITE_LOGIN_URL", "correct-horse"], ["GITHUB_USER", "correcthorsebattery"], ["X", "Purple.Monkey.Dishwasher"], ["X", "horse.battery"], ["X", "my-gcp-project-prod"],
+  ])("in doubt it is a secret: %s=%s", (name, value) => expect(isStoredSetting(name, value)).toBe(false));
   it("nor is an address with a credential under an address's name", () => expect(isStoredSetting("DATABASE_URL", "postgres://app:pw9@h/db")).toBe(false));
 });
 

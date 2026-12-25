@@ -46,6 +46,8 @@ export function isPath(value: string): boolean {
   return /^(?:\.{0,2}|~|[A-Za-z]:)[/\\][^\s]*$/.test(value);
 }
 
+/** Two or three short words with a space or a sign between: `keyboard cat`. */
+const FEW_WORDS = /^[A-Za-z]+(?:[\s._-][A-Za-z]+){1,2}$/;
 /** Passwords nobody would call one, longer than the rule below reaches. */
 const COMMON = new Set(["administrator", "passwordpassword", "password123456"]);
 
@@ -54,12 +56,14 @@ const COMMON = new Set(["administrator", "passwordpassword", "password123456"]);
  * common word with at most a number after it (`postgres`, `admin123`,
  * `minioadmin`, `changeme`). Such a password is known only beside its name.
  * Anything else is `strong`: mixed letters, digits and signs, a word nobody can
- * say, twelve letters or more, several words. It is recognised wherever it
- * stands, and it is what a file's credential must be to be remembered.
+ * say, twelve letters or more, several words (sixteen characters of them). It
+ * is recognised wherever it stands, and it is what a file's credential must be
+ * to be remembered.
  */
 export function isStrongValue(value: string): boolean {
   if (value.length < 8 || COMMON.has(value.toLowerCase())) return false;
   if (/^\d+$/.test(value)) return value.length >= 12;
+  if (FEW_WORDS.test(value) && value.length < 16) return false;
   if (value.length >= 12) return true;
   // One word and at most a number: common, unless it has hardly a vowel in it.
   if (/^[A-Za-z]+\d{0,4}$/.test(value)) return vowelShare(value) < 0.15 || /[a-z][A-Z]/.test(value);

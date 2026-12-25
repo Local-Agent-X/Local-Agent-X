@@ -23,7 +23,7 @@ import { egressSessionId } from "./egress-scope.js";
 const LIVE: SendEgressState = {
   checkCanariesInPayload,
   findTaintInPayload,
-  containsKnownSecretValue: (payload, sessionId) => scanKnownSecretValues(payload).some((m) => !userGaveSecret(sessionId, payload.slice(m.startIndex, m.endIndex))),
+  containsKnownSecretValue: (payload, sessionId) => scanKnownSecretValues(payload).some((m) => m.type !== "known-secret-value" || !userGaveSecret(sessionId, payload.slice(m.startIndex, m.endIndex))),
 };
 
 // A multipart file part past this is judged on its head: the scanners cap

@@ -304,9 +304,12 @@ export function isTrustedSend(toolName: string, args: Record<string, unknown>): 
 export function checkOutboundEmail(
   recipients: EmailRecipients,
   text: string,
+  /** Whether the user typed this known value in this chat (user-given.ts). */
+  given?: (value: string) => boolean,
 ): GuardBlock | null {
   if (!text) return null;
-  const scan = scanForSecrets(text);
+  const matches = unvouchedSecretMatches(text, undefined, given);
+  const scan = { matches, clean: matches.length === 0 };
   const financial = loadDataEgressGuard() && hasSensitiveEgressData(text);
   if (scan.clean && !financial) return null;
 

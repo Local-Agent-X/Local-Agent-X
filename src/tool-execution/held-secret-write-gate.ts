@@ -61,15 +61,16 @@ export function writesText(toolName: string, args: Record<string, unknown>): boo
   return hasCapability(toolName, "workspace-write", args) && callPaths(toolName, args).writes.length > 0;
 }
 
-/** Whether this call would write a held secret into a file. */
-export function writesHeldSecret(toolName: string, args: Record<string, unknown>): boolean {
-  if (!writesText(toolName, args)) return false;
+/** Who holds each secret this call would write into a file: the vault's entries
+ *  by name, else the app. Empty when it writes none. */
+export function heldSecretsWritten(toolName: string, args: Record<string, unknown>): string[] {
+  if (!writesText(toolName, args)) return [];
   const { writes } = callPaths(toolName, args);
-  if (writes.length > 0 && !writes.some(isSecretScannedFile)) return false;
+  if (writes.length > 0 && !writes.some(isSecretScannedFile)) return [];
   const texts = textsIn(withoutInternalArgs(args), policyRowOf(toolName)?.replacesText ?? []);
   // A vault also keeps a region or a project's name, and those go in files.
-  return heldSecretsIn(texts.join("\n")).some(({ value, sources }) =>
-    !sources.every((source) => { const name = vaultNameOf(source); return name !== null && isStoredSetting(name, value); }));
+  const holders = heldSecretsIn(texts.join("\n")).flatMap(({ value, sources }) => sources.map(vaultNameOf).filter((name) => name === null || !isStoredSetting(name, value)));
+  return [...new Set(holders.map((name) => (name === null ? "a credential the app itself holds" : `the vault's "${name}"`)))];
 }
 
 /** A write that would save the mask the model was shown over the value it hides,
@@ -95,12 +96,13 @@ function maskedValueRefusal(ctx: ToolCallContext): PhaseOutcome {
 }
 
 export function heldSecretWriteGate(ctx: ToolCallContext): PhaseOutcome {
-  if (!writesHeldSecret(ctx.tc.name, ctx.args)) return maskedValueRefusal(ctx);
+  const held = heldSecretsWritten(ctx.tc.name, ctx.args);
+  if (held.length === 0) return maskedValueRefusal(ctx);
   return terminate(ctx, {
     rendered: "model",
     allowed: false,
     result: blocked(
-      "BLOCKED: The content contains one of the user's stored secrets. Stored secrets stay in the vault: " +
+      `BLOCKED: The content contains one of the user's stored secrets: ${held.join(", ")}. Stored secrets stay in the vault: ` +
       "reference one by name ({{SECRET_NAME}} in http_request, secret_env in the shell), never by value in a file.",
       {
         layer: "security",

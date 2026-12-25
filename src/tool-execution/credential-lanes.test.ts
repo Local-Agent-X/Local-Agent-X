@@ -10,9 +10,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkEgressTaintWithPayload, isSensitiveAttachmentPath } from "../data-lineage/index.js";
-import { envSecretSource, knownSecretValues, redact, scanForSecrets, unregisterRedactedSecretValue } from "../security/secrets/index.js";
+import { knownSecretValues, redact, scanForSecrets } from "../security/secrets/index.js";
 import { checkOutboundRequest } from "../tools/http-egress-guard.js";
 import type { ToolResult } from "../types.js";
+import { forgetValues } from "./forget-values.test-helper.js";
 import { applyResultTaintPolicy, setPreExecuteTaintFloor } from "./sensitive-read-taint.js";
 import { knownSecretShellBlockReason } from "./shell-block-guidance.js";
 
@@ -24,7 +25,8 @@ const JWT = (role: string) => `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${Buffer.fro
 let dir: string;
 const slashed = () => dir.replace(/\\/g, "/");
 const sources = new Set<string>();
-const forget = () => { for (const v of knownSecretValues()) { unregisterRedactedSecretValue(v); for (const p of sources) for (const s of [p, `${p}, as a command printed it`, "a credential file, as a command printed it"]) unregisterRedactedSecretValue(v, envSecretSource(s)); } };
+const sessions = new Set<string>();
+const forget = () => { forgetValues(sources, sessions); sessions.clear(); };
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "credential-lanes-")); for (const f of [".env", ".env.example", ".env.sample", ".npmrc", "credentials.json", join("$APP", ".env")]) sources.add(join(dir, f)); });
 afterEach(() => { forget(); sources.clear(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -32,6 +34,7 @@ let n = 0;
 /** `result`: what the tool returned, made after the floor is up, as a run is. */
 function deliver(tool: string, args: Record<string, unknown>, result: string | (() => string), fails = false) {
   const sid = `lanes-${n++}`;
+  sessions.add(sid);
   const floor = setPreExecuteTaintFloor(tool, args, sid);
   const content = typeof result === "string" ? result : result();
   const out = applyResultTaintPolicy(tool, args, sid, { content, isError: fails, metadata: fails ? { stderr: content, exit_code: 1 } : {} } as ToolResult, floor)!;
@@ -43,16 +46,15 @@ const env = (text: string) => writeFileSync(join(dir, ".env"), text);
 describe("each credential, in each lane", () => {
   /** name, value, what must not be seen, and whether it is `weak`: a word or a
    *  count, hidden with its name and not where it stands alone in other text; or
-   *  hidden `here` only: random, under a name that says it is no credential, so
-   *  nothing of it is remembered (all of these were shown at 5cb528ea1). */
+   *  hidden `here` only: random, under a name that does not end in a
+   *  credential's word, so nothing of it is remembered (all of these were shown at 5cb528ea1). */
   const CASES: Array<[string, string, string?, ("weak" | "here")?]> = [
-    ["STRIPE_SECRET_KEY", STRIPE], ...["SESSION_SECRET", "SALT", "JWT_SIGNING", "ENCRYPTION_IV", "SESSION_SIGN", "DB_PASS", "PGPASSWORD", "SMTP_PASS", "AUTH", "LICENSE", "LICENSE_KEY",
-      "SIGNING_CERT", "TOTP_SEED", "PASS", "PWD_HASH", "COOKIE_SIGNING", "HMAC", "PEPPER", "KEY", "APIKEY", "GH_PAT", "TWILIO_AUTH", "NEXTAUTH", "BEARER", "CRED", "CREDS", "DB_PW", "REDIS_AUTH",
-      "SUPABASE_JWT", "db.password", "spring.datasource.password"].map((name): [string, string] => [name, RND]),
-    ...["MASTER_KEY_URL", "TOKEN_HEADER", "SIGNED_URL_TOKEN_NAME", "DB_PASSWORD_PROD_URL", "ENCRYPTION_SECRET_PATH", "PASSWORD_HOST"].map((name): [string, string, undefined, "here"] => [name, RND, undefined, "here"]),
+    ["STRIPE_SECRET_KEY", STRIPE], ...["SESSION_SECRET", "DB_PASS", "PGPASSWORD", "SMTP_PASS", "TOTP_SEED", "PASS", "APIKEY", "GH_PAT", "BEARER", "CRED", "CREDS", "DB_PW", "db.password", "spring.datasource.password"].map((name): [string, string] => [name, RND]),
+    ...["SALT", "JWT_SIGNING", "ENCRYPTION_IV", "SESSION_SIGN", "AUTH", "LICENSE", "LICENSE_KEY", "SIGNING_CERT", "PWD_HASH", "COOKIE_SIGNING", "HMAC", "PEPPER", "KEY", "TWILIO_AUTH", "NEXTAUTH", "REDIS_AUTH", "SUPABASE_JWT",
+      "MASTER_KEY_URL", "TOKEN_HEADER", "SIGNED_URL_TOKEN_NAME", "DB_PASSWORD_PROD_URL", "ENCRYPTION_SECRET_PATH", "PASSWORD_HOST"].map((name): [string, string, undefined, "here"] => [name, RND, undefined, "here"]),
     ["DSN", `https://${RND}@o1.ingest.sentry.io/4`, RND, "here"], ["WEBHOOK_URL", `https://hooks.slack.com/services/T0ABCDEF1/B0ABCDEF2/${RND}`, RND], ["DISCORD_WEBHOOK_URL", `https://discord.com/api/webhooks/123456789012345678/${RND}`, RND],
     ["REDIS_URL", `redis://:${RND}@redis.prod.io:6379`, RND], ["MONGO_URI", `mongodb+srv://app:${RND}@cluster0.mongodb.net/db`, RND], ["MONGO_URI", "mongodb://app:p@ss/w0rdZ@db.host/x", "w0rdZ"],
-    ["DATABASE_URL", `postgresql://db.prod.io/app?user=app&password=${RND}`, RND], ["DATABASE_URL", `Server=db;User Id=sa;Password=${RND};`, RND], ["BASIC_AUTH", `admin:${RND}`, RND],
+    ["DATABASE_URL", `postgresql://db.prod.io/app?user=app&password=${RND}`, RND], ["DATABASE_URL", `Server=db;User Id=sa;Password=${RND};`, RND], ["BASIC_AUTH", `admin:${RND}`, RND, "here"],
     ["PRIVATE_PEM", `"-----BEGIN PRIVATE KEY-----\\nMIIEvQIBADANBgkqhkiG9w0BAQEF\\n-----END PRIVATE KEY-----"`, "MIIEvQIB"], ["SEED_PHRASE", "abandon ability able about above absent absorb abstract absurd abuse access accident"],
     ["OPENAI", `sk-proj-${RND}${RND}${RND}`, RND], ["GITHUB_PAT", `ghp_${RUN.slice(0, 36)}`], ["AWS_ACCESS_KEY_ID", "AKIAIOSFODNN7ABCDEFG"],
     ["AZURE_STORAGE_CONNECTION_STRING", `DefaultEndpointsProtocol=https;AccountName=x;AccountKey=${RND}${RND}==;EndpointSuffix=core.windows.net`, RND], ["SERVICE_ACCOUNT_JSON", `{"private_key":"${RND}","client_email":"a@b"}`, RND],

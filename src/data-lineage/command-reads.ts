@@ -26,6 +26,7 @@ import { splitNestedCommands } from "../security/layer/shell-nested-commands.js"
 import { readSourceText } from "../security/layer/shell-source-text.js";
 import { searchPatternOperand } from "../security/layer/search-pattern-operand.js";
 import { proofText } from "../security/layer/shell-proof-text.js";
+import { containersOf, COPY_BINS, MAX_WAYS, numberPipelines, reshapes, waysToReshape, type CommandStage, type Folder, type Walk } from "./command-pipelines.js";
 import { isSensitivePath } from "./paths.js";
 
 // Commands whose output never carries a byte of their path operands' CONTENTS:
@@ -61,17 +62,7 @@ const GREP_BINS: ReadonlySet<string> = new Set(["grep", "egrep", "fgrep", "rg", 
 const GREP_NAME_ONLY_FLAGS = /^(?:-[a-zA-Z]*[lLcq][a-zA-Z]*|--files-with(?:out)?-match(?:es)?|--count|--quiet|--silent)$/;
 // Their first operand is a program, and `.key` is one (`jq .key config.json`).
 const JSON_QUERY_BINS: ReadonlySet<string> = new Set(["jq", "yq", "gojq", "jaq"]);
-// Commands whose output is their input in another shape, where no value of it
-// can be found: re-wrapped, reversed, encoded, dumped.
-const RESHAPES_BINS: ReadonlySet<string> = new Set(["fold", "fmt", "xxd", "od", "hexdump", "base64", "base32", "basenc", "rev", "split", "csplit", "uuencode", "gzip", "bzip2", "xz", "zstd"]);
-
-/** `tr a-z A-Z` and `cut -c1-30` do too; `tr -d '"'` and `cut -d= -f2` leave values whole. */
-function reshapes(p: CommandPosition): boolean {
-  const args = p.words.slice(p.at + 1);
-  if (p.bin === "tr") return args.filter((a) => !a.startsWith("-")).length > 1 && args.some((a) => /[A-Za-z0-9!]-[A-Za-z0-9~]|\[:/.test(a));
-  if (p.bin === "cut") return args.some((a) => /^(?:-[a-zA-Z]*[cb]|--(?:characters|bytes))/.test(a));
-  return RESHAPES_BINS.has(p.bin);
-}
+const LOOP_ENDS: ReadonlySet<string> = new Set(["done", "fi", "esac", "}"]);
 
 /** An option naming what a command is to leave alone. */
 const LEAVES_OUT = /^--(?:exclude|ignore)(?:-[a-z]+)*(?:=|$)/;
@@ -150,9 +141,6 @@ export function isPlacedPath(path: string): boolean {
   return process.platform !== "win32" || !path.startsWith("/");
 }
 
-/** A path on another machine: nothing here holds its bytes. */
-export const isRemotePath = (path: string): boolean => REMOTE.test(path);
-
 const statOf = (path: string) => { try { return statSync(path); } catch { return null; } };
 
 /** The files a glob in the last segment of `path` names now: itself when its
@@ -171,8 +159,6 @@ function expandGlob(path: string): string[] {
   return kindOf(path.replace(/[*?]/g, "")) === "sensitive" ? [path] : [];
 }
 
-interface Folder { cwd: string | null | undefined; asWritten?: string }
-
 /** A file a command reads: one a rule about credentials turns on. */
 export interface CommandRead {
   /** The absolute path the shell opens, or as written when it cannot be placed
@@ -184,8 +170,9 @@ export interface CommandRead {
   prints: boolean;
   /** Named with no separator (`server.key`), so only its name says what it is. */
   bare: boolean;
-  /** The command shows it, and one of its programs reshapes what it is given. */
-  reshaped?: true;
+  /** Each way the file's text reaches a program that reshapes it: the stages it
+   *  goes through first, the one that reads it included. Absent when none does. */
+  reshapedAfter?: CommandStage[][];
   /** The command was too long to read, so nothing else about it is known. */
   unread?: true;
 }
@@ -218,25 +205,26 @@ function filesAt(written: string, folder: Folder, placing: boolean): Judged[] {
   return relative && folder.asWritten !== undefined ? judged(`${folder.asWritten.replace(HOME, () => homedir())}/${path}`) : [];
 }
 
-interface Walk { placed: PlacedPosition[]; bare: Array<{ target: string } & Folder> }
-
 /** Every command of `text`, nested ones included, with the folder each runs in. */
-function placedCommands(text: string, cwd: string | undefined, depth: number, out: Walk): void {
+function placedCommands(text: string, cwd: string | undefined, depth: number, out: Walk, container: readonly number[] | null = []): void {
   const split = splitNestedCommands(text);
   const line = split.unreadable ? text : split.line;
   const lands = (dir: string) => statOf(dir)?.isDirectory() === true;
   const bareNamesRelative = !process.env.CDPATH && !/\bCDPATH\b/.test(text);
   const placed = positionsWithCwd(line, cwd, lands, bareNamesRelative);
-  for (const p of placed) out.placed.push(p);
+  const ownFrom = out.placed.length;
+  numberPipelines(placed, container, out);
+  const own = out.placed.slice(ownFrom);
   for (const r of commandPositions(line).bareRedirections) if (r.op === "<" || r.op === "<>") out.bare.push({ target: r.target, cwd });
   if (split.unreadable || depth >= 6) return;
   // A nested command runs in the folder its line had reached, which is one
   // folder unless the line moves.
   const moves = placed.some((p) => p.cwd !== cwd || p.asWritten !== undefined);
   const inner = moves ? soleFolder(placed) : cwd;
-  for (const body of split.bodies) {
+  const containers = containersOf(split.bodies, line, own);
+  for (const [n, body] of split.bodies.entries()) {
     const from = out.placed.length;
-    placedCommands(body, inner ?? undefined, depth + 1, out);
+    placedCommands(body, inner ?? undefined, depth + 1, out, containers[n]);
     if (inner === null) for (let i = from; i < out.placed.length; i++) out.placed[i].cwd ??= null;
   }
 }
@@ -279,31 +267,41 @@ export function filesReadByCommand(command: string, cwd?: string): CommandRead[]
   if (!command) return [];
   if (command.length > MAX_COMMAND_READ) return credentialFilesNamed(command, cwd);
   const source = readSourceText(command);
-  const walk: Walk = { placed: [], bare: [] };
+  const walk: Walk = { placed: [], bare: [], into: new Map(), shellOf: new Map() };
   // A heredoc a shell runs is a command of its own; one that is text is not.
   for (const script of [source.command, ...source.scripts]) {
     placedCommands(proofText(script).replace(/\$\(\s*pwd\s*\)|`\s*pwd\s*`/g, "$PWD"), cwd, 0, walk);
   }
   const found = new Map<string, CommandRead>();
-  const consider = (word: string, folder: Folder, prints: boolean) => {
+  const readBy = new Map<string, Set<number | null>>();
+  const consider = (word: string, folder: Folder, prints: boolean, by: number | null) => {
     for (const written of pathsIn(word)) {
       const bare = !/[\\/]/.test(written);
       for (const file of filesAt(written, folder, cwd !== undefined)) {
         const before = found.get(file.path);
+        readBy.set(file.path, (readBy.get(file.path) ?? new Set<number | null>()).add(by));
         found.set(file.path, { ...file, prints: prints || before?.prints === true, bare: bare && before?.bare !== false });
       }
     }
   };
-  for (const { position: p, ...folder } of walk.placed) {
+  walk.placed.forEach(({ position: p, pipe: _pipe, ...folder }, i) => {
     const prints = PRINTS_BINS.has(p.bin);
     // An input redirection reads its file whatever the command is; a `>`
     // target is written, never read; `<<`/`<<<` name no file; `2>&1` an fd.
-    for (const r of p.redirections) if (r.op === "<" || r.op === "<>") consider(r.target, folder, prints);
-    for (const word of fileWords(p)) consider(word, folder, prints);
-  }
-  for (const { target, ...folder } of walk.bare) consider(target, folder, true);
-  const reshaped = walk.placed.some((p) => reshapes(p.position));
-  return [...found.values()].map((r) => (reshaped && r.prints ? { ...r, reshaped: true } : r));
+    // `done < .env` feeds the whole loop before it, whatever that does with it.
+    const loop = LOOP_ENDS.has(p.bin);
+    for (const r of p.redirections) if (r.op === "<" || r.op === "<>") consider(r.target, folder, prints || loop, loop ? null : i);
+    for (const word of fileWords(p)) consider(word, folder, prints, i);
+  });
+  for (const { target, ...folder } of walk.bare) consider(target, folder, true, null);
+  const reshaping = walk.placed.flatMap((p, i) => (reshapes(p.position) ? [i] : []));
+  if (reshaping.length === 0) return [...found.values()];
+  return [...found.values()].map((r) => {
+    const by = [...readBy.get(r.path)!];
+    // One way straight through says as much as thousands to work out.
+    const ways = !r.prints && !by.some((i) => i !== null && COPY_BINS.has(walk.placed[i].position.bin)) ? [] : by.length * reshaping.length > MAX_WAYS ? [[]] : by.flatMap((i) => waysToReshape(i, reshaping, walk));
+    return ways.length > 0 ? { ...r, prints: true, reshapedAfter: ways } : r;
+  });
 }
 
 /** The paths of the credential files a command reads ({@link filesReadByCommand}):

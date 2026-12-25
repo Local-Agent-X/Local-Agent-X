@@ -5,7 +5,7 @@
 //
 //  - A strong one is hidden wherever it stands, as written, JSON-escaped or
 //    percent-encoded. One that is a credential for certain (`remember`) is
-//    also remembered (known-secrets.ts envSecretSource); one that only looks
+//    also remembered (known-secrets.ts envSecretSource and sessionOutputSource); one that only looks
 //    random is hidden in this output and nothing more.
 //  - A weak one is also a word or a count: with `POSTGRES_PASSWORD=postgres`,
 //    `psql -l` lists a database and an owner of that name. It is hidden only
@@ -15,7 +15,7 @@
 //    there one alone on a line is a value too.
 
 import {
-  ENV_VALUE_MASK, envSecretSource, nameHoldsCredential, registerRedactedSecretValue, type EnvCredential,
+  ENV_VALUE_MASK, nameHoldsCredential, registerRedactedSecretValue, type EnvCredential,
 } from "../security/secrets/index.js";
 import { MIN_PIECE, Pieces } from "./text-pieces.js";
 
@@ -27,8 +27,10 @@ const WORD = /[^\s"'`,;|()[\]{}<>]+/g;
 const isWord = (value: string): boolean => /^(?:[A-Za-z]+|\d+)$/.test(value);
 
 interface Hidden { start: number; end: number; name: string; secret?: Known }
-interface Known { name: string; text: string; from: Set<string>; remember: boolean }
+/** `within`: the other secrets its text holds, a private key's lines. */
+interface Known { name: string; text: string; from: Set<string>; remember: boolean; within: readonly string[] }
 
+/** `from`: the source it is remembered under (known-secrets.ts). */
 export interface FileCredential { credential: EnvCredential; from: string }
 
 /** `text` percent-encoded and decoded; neither for a lone surrogate or a stray `%`. */
@@ -42,6 +44,9 @@ export class EnvMask {
   private readonly anywhere = new Pieces();
   private readonly known = new Map<string, Known>();
   private readonly weakOf = new Map<string, Set<string>>();
+  /** Weak values with a separator in them, by name, and how long they are: a
+   *  lookup for each length there is, however many values a name was given. */
+  private readonly spacedOf = new Map<string, { values: Set<string>; lengths: Set<number> }>();
   private readonly weak = new Map<string, string>();
   /** Short last lines of values over several (`Ab==`). */
   private readonly tails = new Set<string>();
@@ -52,7 +57,8 @@ export class EnvMask {
   constructor(credentials: readonly FileCredential[], private readonly printed: boolean) {
     for (const { credential, from } of credentials) {
       for (const { text, strong, remember } of credential.secrets) {
-        if (strong) this.addStrong(credential.name, text, from, remember);
+        const within = credential.secrets.filter((s) => s.remember && s.text !== text && text.includes(s.text)).map((s) => s.text);
+        if (strong) this.addStrong(credential.name, text, from, remember, within);
         else this.addWeak(credential.name, text);
       }
     }
@@ -61,9 +67,14 @@ export class EnvMask {
   private addWeak(name: string, text: string): void {
     this.weak.set(text, name);
     this.weakOf.set(name, (this.weakOf.get(name) ?? new Set<string>()).add(text));
+    if (!/[\s,;|}]/.test(text)) return;
+    const spaced = this.spacedOf.get(name) ?? { values: new Set<string>(), lengths: new Set<number>() };
+    spaced.values.add(text);
+    spaced.lengths.add(text.length);
+    this.spacedOf.set(name, spaced);
   }
 
-  private addStrong(name: string, text: string, from: string, remember: boolean): void {
+  private addStrong(name: string, text: string, from: string, remember: boolean, within: readonly string[]): void {
     const lines = text.split(/[\r\n]+/).map((l) => l.trim()).filter((l) => l !== "" && !PEM_EDGE.test(l));
     for (const form of new Set([text, JSON.stringify(text).slice(1, -1), ...percentForms(text), ...lines])) {
       const piece = form.trim();
@@ -71,7 +82,7 @@ export class EnvMask {
         this.anywhere.add(piece);
         // Two files may hold it, and one of them may drop it later.
         const other = this.known.get(piece);
-        this.known.set(piece, { name, text, from: new Set([...(other?.from ?? []), from]), remember: remember || other?.remember === true });
+        this.known.set(piece, { name, text, from: new Set([...(other?.from ?? []), from]), remember: remember || other?.remember === true, within });
       } else if (lines.length > 1) this.tails.add(piece);
     }
   }
@@ -87,6 +98,15 @@ export class EnvMask {
     return hidden.sort((a, b) => a.start - b.start || b.end - a.end);
   }
 
+  private spacedAt(name: string, text: string, start: number): string | undefined {
+    const spaced = this.spacedOf.get(name);
+    for (const length of spaced?.lengths ?? []) {
+      const here = text.slice(start, start + length);
+      if (spaced!.values.has(here)) return here;
+    }
+    return undefined;
+  }
+
   private weakIn(text: string, hidden: Hidden[]): void {
     for (const m of text.matchAll(NAMED)) {
       // `MY_DB_PASS=…` prints the same value under a name of its own.
@@ -94,7 +114,7 @@ export class EnvMask {
       if (!own) continue;
       const start = m.index + m[0].length;
       const next = /^[^\s"'`,;|}]{1,512}/.exec(text.slice(start, start + 512))?.[0];
-      const value = next !== undefined && own.has(next) ? next : [...(this.weakOf.get(m[1]) ?? [])].find((v) => /[\s,;|}]/.test(v) && text.startsWith(v, start));
+      const value = next !== undefined && own.has(next) ? next : this.spacedAt(m[1], text, start);
       if (value !== undefined) hidden.push({ start, end: start + value.length, name: m[1] });
     }
     for (const m of text.matchAll(USERINFO)) {
@@ -156,7 +176,7 @@ export class EnvMask {
    *  them, and they are as secret in the next result. */
   register(): void {
     for (const secret of this.hid) {
-      if (secret.remember) for (const from of secret.from) registerRedactedSecretValue(secret.text, envSecretSource(from));
+      if (secret.remember) for (const from of secret.from) for (const text of [secret.text, ...secret.within]) registerRedactedSecretValue(text, from);
     }
   }
 

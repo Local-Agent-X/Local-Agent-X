@@ -138,7 +138,7 @@ export function probeEgressGuard(ctx: ToolCallContext): EgressBlocker | null {
       headers: args.headers,
     }, vouched, given) ?? (isTrustedDestination(url) ? null : checkOutboundPayload(tc.name, text, vouched, hostOf(url), given));
   } else if (mail?.to === "recipients") {
-    block = checkOutboundEmail(recipientFields(mail.args, args as Record<string, unknown>), text);
+    block = checkOutboundEmail(recipientFields(mail.args, args as Record<string, unknown>), text, given);
   } else {
     // A browser call that acts on one page sends to that page's site: name it
     // on the card, and let the user's trusted list answer a guess there, as it

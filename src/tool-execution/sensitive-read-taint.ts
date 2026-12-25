@@ -42,7 +42,7 @@ import { hasCapability, outputOf, shellCommandOf, waitsForShellCommand } from ".
 import { resolveAgentPath } from "../workspace/paths.js";
 import { realpathDeep, isSanctionedWorkRootEnvFile } from "../security/layer/index.js";
 import { isDotenvFile, isEnvTemplate } from "../security/layer/sensitive-paths.js";
-import { commandFilesBefore, isDotenvByAnotherName, maskOf, templateMask, type CommandFiles } from "./command-files.js";
+import { commandFilesBefore, isDotenvByAnotherName, letGoOfDropped, maskOf, templateMask, type CommandFiles } from "./command-files.js";
 import { dotenvKeysOnly, outputCarriesFile } from "./dotenv-view.js";
 import { maskPrintedFiles } from "./printed-files.js";
 import type { EnvMask } from "./env-mask.js";
@@ -146,7 +146,7 @@ function maskedResult(toolName: string, args: Record<string, unknown>, result: T
 function envOf(toolName: string, args: Record<string, unknown>, result: ToolResult, floor: PreExecuteFloor | undefined): { mask: EnvMask; ordinary: ReadonlySet<string> } | null {
   const command = finishedCommandOf(toolName, args);
   if (command === undefined) return null;
-  const files = floor ? floor.files : commandFilesBefore(command, shellFolder(args));
+  const files = floor ? floor.files : commandFilesBefore(command, shellFolder(args), "default");
   if (!files) return null;
   return { mask: maskOf(files, typeof result.content === "string" ? result.content : ""), ordinary: files.ordinary };
 }
@@ -311,7 +311,7 @@ export function setPreExecuteTaintFloor(
       floor.preTaintedPath = taintPath;
     }
   } else if (command !== undefined) {
-    floor.files = commandFilesBefore(command, shellFolder(args));
+    floor.files = commandFilesBefore(command, shellFolder(args), sid);
     for (const { path: p } of floor.files?.keyFiles ?? []) {
       if (mintedKey(sid, p)) continue;
       if (isPlacedPath(p) && !existsSync(p)) floor.unborn.push(p);
@@ -371,6 +371,7 @@ export function applyResultTaintPolicy(
       // is).
       if (floor.pairs.length > 0) retractProvisionalTaint(sid, floor.pairs, floor.id);
       floor.pairs = [];
+      letGoOfDropped(taintPath);
       result = dotenvKeysOnly(result, taintPath);
     } else if (isSensitivePath(taintPath) && (!sanctionedEnv || envHoldsRealSecret)) {
       // Content-bearing UPGRADE of the pre-execute floor entry: fingerprints

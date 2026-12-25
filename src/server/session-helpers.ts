@@ -1,3 +1,4 @@
+import { keepOnlyFromSource, sessionOutputSource } from "../security/secrets/index.js";
 import { join } from "node:path";
 import type { SessionStore, MemoryIndex } from "../memory/index.js";
 import type { Session } from "../types.js";
@@ -116,6 +117,7 @@ export function createSessionHelpers(deps: {
 
   function dropSession(id: string): void {
     sessions.delete(id);
+    keepOnlyFromSource(sessionOutputSource(id), new Set());
   }
 
   function appendAssistantRow(id: string, content: string): void {

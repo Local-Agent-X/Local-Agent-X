@@ -11,7 +11,7 @@ import { isSanctionedWorkRootEnvFile, realpathDeep } from "../security/layer/ind
 import { isDotenvFile, isEnvTemplate } from "../security/layer/sensitive-paths.js";
 import { withMetadata } from "../tools/result-helpers.js";
 import type { ToolResult } from "../types.js";
-import { isDotenvByAnotherName, templateMask } from "./command-files.js";
+import { isDotenvByAnotherName, letGoOfDropped, templateMask } from "./command-files.js";
 import { dotenvLinesShown } from "./dotenv-view.js";
 
 const LOCATOR = /([:-])(\d+)\1/g;
@@ -84,6 +84,7 @@ export function maskPrintedFiles(result: ToolResult, sessionId: string | undefin
     const texts = printed.map(({ i, textAt }) => lines[i]!.slice(textAt));
     // The session's own scaffold is shown as `read` shows it.
     if (isSanctionedWorkRootEnvFile(sessionId, files.get(path)!.at) && !detectSecretsInOutput(texts.join("\n")).structured) continue;
+    letGoOfDropped(files.get(path)!.at);
     // Numbered, as the file's own lines: one it does not recognise is hidden.
     const shown = dotenvLinesShown(texts.map((t) => `0\t${t}`).join("\n"), files.get(path)!.at);
     masked += shown.masked;

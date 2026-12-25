@@ -46,6 +46,9 @@ export interface CredentialPattern {
   /** The captured value is code naming where the credential lives, not the
    *  credential. Every scan of the catalog drops such a match (`catalogMatches`). */
   namesNotValue?: (value: string) => boolean;
+  /** In a pattern with no capture group, the part of the match that is the
+   *  secret (group 1). The match is more than that: an address, with its host. */
+  secretPart?: RegExp;
   /**
    * A value that is a stand-in for the credential (`demo-api-key`): a scan for
    * credentials does not report it, so nobody is asked about it. Redaction
@@ -62,13 +65,38 @@ export interface CredentialPattern {
  * through this, so the rule is the same for the raw text, its normalized view
  * and its decoded views.
  */
-export function* catalogMatches(pattern: Pick<CredentialPattern, "regex" | "namesNotValue" | "standIn">, text: string): Generator<RegExpExecArray> {
+export function* catalogMatches(pattern: Pick<CredentialPattern, "regex" | "namesNotValue" | "standIn" | "secretPart">, text: string): Generator<RegExpExecArray> {
   pattern.regex.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = pattern.regex.exec(text)) !== null) {
     const value = match[1] || match[0];
+    const masked = maskedUpTo(pattern, match);
+    if (masked !== null) {
+      // What follows the mask in the match may be a second address with a real one.
+      pattern.regex.lastIndex = match.index + masked;
+      continue;
+    }
     if (!pattern.namesNotValue?.(value) && !pattern.standIn?.(value)) yield match;
   }
+}
+
+// ── A mask is not a secret ──
+// This app's own marks for a value it hid. An address whose password was masked
+// (`postgresql://app:<set>@db/shop`) still has the shape of one with a
+// password: it was hidden a second time, host and all, and the masked address
+// was registered, so a README holding that text read as redacted and could not
+// be sent (review of 2026-12-25).
+
+/** What stands where a dotenv file's value was. */
+export const ENV_VALUE_MASK = "<set>";
+const MASKS = /^(?:<set>|[^*]{0,4}\*{4}|\[redacted-secret:[A-Za-z -]{1,40}\]?|.{0,4}(?:\.\.\.)?\[REDACTED\])$/;
+
+/** How far into the match its secret part ends, when that part is a mask; null
+ *  when it is not one. */
+function maskedUpTo(pattern: Pick<CredentialPattern, "secretPart">, match: RegExpExecArray | readonly string[]): number | null {
+  const part = match[1] || pattern.secretPart?.exec(match[0])?.[1];
+  if (!part || !MASKS.test(part)) return null;
+  return match[0].indexOf(part) + part.length;
 }
 
 // ── A name is not a value ──
@@ -167,52 +195,11 @@ export function namesCredential(name: string): boolean {
   return CREDENTIAL_NAME_RE.test(words);
 }
 
-// ── A variable's name, in a file of credentials ──
-// Read word by word (`DB_PASS`, `db.password`, `apiKey`, `GH_PAT`). What the
-// name proves differs, so the answer is a class and not a yes. The last word
-// decides what the value IS: a `GOOGLE_SHEET_ID` is an identifier and a
-// `TOKEN_ENDPOINT` an address, whatever stands before. Otherwise a password's
-// name makes any value one (`postgres`); a secret's, any but a switch or an
-// address; and a key, a salt or a signature may be an ordinary identifier
-// (`PRIMARY_KEY=order_id`), which only the value can tell
-// (env-credentials.ts).
-const PASSWORD_WORD = /^(?:pass|pwd|pw|pin|pins|passcode|\w*(?:password|passwd|passphrase))$/;
-const SECRET_WORD = /^(?:secrets?|credentials?|creds?|bearer|pat|mnemonic|phrase|\w*(?:secret|token|apikey))$/;
-const KEY_WORD = /^(?:key|auth|nextauth|authorization|salt|pepper|dsn|hmac|sign|signing|signature|sig|iv|nonce|seed|totp|otp|license|licence|jwt|cookie|cert|encryption)$/;
-/** A key whose kind says it is secret, and one whose kind says it is not. */
-const SECRET_KEY = /(?:^|_)(?:api|access|private|secret|master|encryption|signing|session|license|service|account)_key(?:_|$)|(?:^|_)(?:recovery|backup)_codes?$/;
-const LOOKUP_KEY = /(?:^|_)(?:cache|sort|primary|partition|idempotency|foreign|object|row|routing|translation|i18n|sitemap)_key$/;
-/** Last words of a thing's own name: random-looking, and meant to be passed around. */
-const IDENTIFIER = /(?:^|_)(?:ids?|sids?|address|addr|ref|arn|region|bucket|project|org|organization|team|tenant|account|channel|pool|scopes?|hash|hasher|program|mint|table|image|sha|commit|fingerprint|digest|checksum|revision|version|email|user|username|domain|namespace|cluster|zone|audience|issuer|realm)$/;
-/** Last words that say the value is a fact ABOUT a credential, or where one is. */
-const ABOUT = /_(?:url|uri|name|path|file|dir|host|port|ttl|expiry|expiration|expires|in|at|limit|length|count|budget|type|algorithm|alg|enabled|header|prefix|rounds|endpoint|template|options)$|(?:token|auth)_cookie$/;
-
-export type CredentialNameClass = "password" | "secret" | "key" | "identifier" | "about";
-
-/** What a variable's name says its value is, or null when it says nothing. */
-export function credentialNameClass(name: string): CredentialNameClass | null {
-  const words = name.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
-  const each = words.split("_");
-  const password = each.some((w) => PASSWORD_WORD.test(w));
-  // A password's hash is the password to whoever can guess at it.
-  if (password && each[each.length - 1] === "hash") return "password";
-  if (IDENTIFIER.test(words) || LOOKUP_KEY.test(words)) return "identifier";
-  if (ABOUT.test(words)) return "about";
-  if (password) return "password";
-  if (each.some((w) => SECRET_WORD.test(w)) || SECRET_KEY.test(words) || (namesCredential(name) && !/(?:^|_)(?:key|cookie|authorization)$/.test(words))) return "secret";
-  return each.some((w) => KEY_WORD.test(w)) ? "key" : null;
-}
-
-/** Does the name say the value IS a credential, and not a fact about one? */
-export function nameHoldsCredential(name: string): boolean {
-  const cls = credentialNameClass(name);
-  return cls === "password" || cls === "secret" || cls === "key";
-}
-
 const PEM_BLOCK = "Private Key (PEM)";
 const DATABASE_URL = "Database Connection String";
 const DATABASE_SCHEME = "(?:mongodb|postgres(?:ql)?|mysql|mariadb|rediss?)(?:\\+[a-z]{1,8})?:\\/\\/";
 const KEY_VALUE = "Key-Value Secret";
+const USERINFO_PASSWORD = /:\/\/[^\s"'@:]{0,128}:([^\s"'@]{1,256})@/;
 const PASSWORD_LABEL = /^(?:password|passwd|pwd|passphrase)/i;
 
 /** Digits, with the separators a count is written with. */
@@ -297,8 +284,8 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // `postgres://localhost:5432/app` was masked and registered, so a server's
   // "connected" line lost it and every later call was refused. Each part is
   // bounded: left open, `mysql://:` repeated was quadratic (600 KB, 19 s).
-  { type: "database", name: DATABASE_URL, regex: new RegExp(`${DATABASE_SCHEME}[^\\s"'@:]{0,128}:[^\\s"'@]{1,256}@[^\\s"']*`, "gi") },
-  { type: "database", name: DATABASE_URL, regex: new RegExp(`${DATABASE_SCHEME}[^\\s"'?]{0,256}\\?(?:[^\\s"']{0,256}?[&;])?(?:ssl)?(?:password|passwd|pass|pwd|secret|token)=[^\\s"'&]+[^\\s"']*`, "gi") },
+  { type: "database", name: DATABASE_URL, regex: new RegExp(`${DATABASE_SCHEME}[^\\s"'@:]{0,128}:[^\\s"'@]{1,256}@[^\\s"']*`, "gi"), secretPart: USERINFO_PASSWORD },
+  { type: "database", name: DATABASE_URL, regex: new RegExp(`${DATABASE_SCHEME}[^\\s"'?]{0,256}\\?(?:[^\\s"']{0,256}?[&;])?(?:ssl)?(?:password|passwd|pass|pwd|secret|token)=[^\\s"'&]+[^\\s"']*`, "gi"), secretPart: /[?&;](?:ssl)?(?:password|passwd|pass|pwd|secret|token)=([^\s"'&]+)/i },
   { type: "database", name: DATABASE_URL, regex: new RegExp(`${DATABASE_SCHEME}([^\\s"'@:/?]{16,256})@`, "gi"), namesNotValue: (user) => !looksRandom(user) },
 
   // ── Generic shapes ──
@@ -321,7 +308,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // without it the greedy class ate a whole 150KB alphanumeric run, failed the
   // "://", and unwound one char at a time from EVERY offset -- 21,200ms of a
   // 21,236ms view scan. Capping the scheme makes that unwind O(32), not O(n).
-  { type: "generic", name: "Password in URL", regex: /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:@/"']+:[^\s@/"']+@[^\s/"']+/gi },
+  { type: "generic", name: "Password in URL", regex: /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:@/"']+:[^\s@/"']+@[^\s/"']+/gi, secretPart: USERINFO_PASSWORD },
   // Key list from CREDENTIAL_KEY_NAMES so this and the threat-scoring classifier
   // can never recognise different keys again (see that constant's doc comment).
   // The value needs 8 characters that aren't mask characters: a masked display
@@ -387,11 +374,13 @@ export function redact(text: string, spare?: (pattern: CredentialPattern, value:
   for (const pattern of CREDENTIAL_PATTERNS) {
     if (pattern.name === PEM_BLOCK) continue; // replaced above: as a pattern it is quadratic
     const p = new RegExp(pattern.regex.source, pattern.regex.flags);
-    result = result.replace(p, (match, captured) => {
+    result = result.replace(p, function mask(match: string, captured: unknown): string {
+      const masked = maskedUpTo(pattern, [match, typeof captured === "string" ? captured : ""]);
+      if (masked !== null) return match.slice(0, masked) + match.slice(masked).replace(p, mask);
       if (typeof captured === "string" && pattern.namesNotValue?.(captured)) return match;
       if (pattern.name === KEY_VALUE && isPlainNumber(captured) && !PASSWORD_LABEL.test(match)) return match;
       if (spare?.(pattern, typeof captured === "string" ? captured : match)) return match;
-      if (captured && captured.length > 12) {
+      if (typeof captured === "string" && captured.length > 12) {
         return match.replace(captured, maskValue(captured));
       }
       return maskValue(match);

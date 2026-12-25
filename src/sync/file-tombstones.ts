@@ -33,6 +33,8 @@ import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 
 import { createLogger } from "../logger.js";
+import { ABORT_THRESHOLD } from "./mass-delete-guard.js";
+import { lostItems, tombstonedItems, type TombstonePaths } from "./tombstones.js";
 
 const logger = createLogger("sync.file-tombstones");
 
@@ -125,9 +127,10 @@ async function missingLocally(workspace: string, rels: Iterable<string>): Promis
 /**
  * Before the workspace is mirrored: tombstone the files this machine deleted
  * since it last synced, take them out of the mirror, and clear the tombstone
- * of a file written again since its deletion. Returns the paths tombstoned.
+ * of a file written again since its deletion. Returns the paths tombstoned:
+ * none when the workspace itself is lost (workspaceLooksLost).
  */
-export async function recordFileDeletions(paths: FileSyncPaths, now = Date.now()): Promise<string[]> {
+export async function recordFileDeletions(paths: FileSyncPaths, now = Date.now(), workspaceLost = false): Promise<string[]> {
   const tombstones = readFileTombstones(paths);
   let changed = false;
   for (const [rel, t] of Object.entries(tombstones)) {
@@ -139,7 +142,8 @@ export async function recordFileDeletions(paths: FileSyncPaths, now = Date.now()
   const manifest = readSyncedFiles(paths);
   const missing = manifest === null ? new Set<string>() : await missingLocally(paths.workspace, manifest);
   const deleted = [...missing].filter((rel) => !insideDeletedApp(paths.workspace, rel) && !tombstones[rel]);
-  if (manifest !== null && deleted.length > MASS_DELETE_FILES && deleted.length > manifest.size * MASS_DELETE_SHARE) {
+  const mass = manifest !== null && deleted.length > MASS_DELETE_FILES && deleted.length > manifest.size * MASS_DELETE_SHARE;
+  if (manifest !== null && deleted.length > 0 && (workspaceLost || mass)) {
     logger.warn(`[sync] ${deleted.length} of ${manifest.size} synced workspace files are missing here; not recording them as deleted. Check the workspace folder is the right one.`);
     if (changed) writeJson(paths.tombstonesFile, tombstones);
     return [];
@@ -154,12 +158,30 @@ export async function recordFileDeletions(paths: FileSyncPaths, now = Date.now()
   return deleted;
 }
 
+/**
+ * The workspace is not one the user has been deleting things from, but one that
+ * went missing: emptied, unmounted, or pointed at another folder. Either more
+ * apps went at once than a user deletes by hand (tombstones.ts lostItems), or
+ * every synced file did. Neither push nor pull then reads what is missing as
+ * deleted: the push keeps it in the repo and the pull brings it back.
+ */
+export function workspaceLooksLost(apps: TombstonePaths, files: FileSyncPaths): boolean {
+  if (lostItems(apps).length > 0) return true;
+  const deletedApps = tombstonedItems(apps);
+  const deletedFiles = readFileTombstones(files);
+  const expected = [...(readSyncedFiles(files) ?? [])].filter((rel) => {
+    const app = /^apps\/([^/]+)\//.exec(rel)?.[1];
+    return !Object.hasOwn(deletedFiles, rel) && (app === undefined || !deletedApps.has(app));
+  });
+  return expected.length >= ABORT_THRESHOLD && !expected.some((rel) => existsSync(join(files.workspace, rel)));
+}
+
 /** What a pull must not copy into the workspace: a tombstoned file, over a
  *  local copy or not, and one this machine deleted that its next push will
- *  tombstone. */
-export function pullSkips(paths: FileSyncPaths): (rel: string, localExists: boolean) => boolean {
+ *  tombstone. In a lost workspace nothing missing counts as deleted here. */
+export function pullSkips(paths: FileSyncPaths, workspaceLost = false): (rel: string, localExists: boolean) => boolean {
   const tombstones = readFileTombstones(paths);
-  const manifest = readSyncedFiles(paths);
+  const manifest = workspaceLost ? null : readSyncedFiles(paths);
   return (rel, localExists) => Object.hasOwn(tombstones, rel) || (!localExists && manifest !== null && manifest.has(rel));
 }
 

@@ -7,8 +7,8 @@ import type { CronJob } from "../../cron/cron-service-types.js";
 import { carriesForeignGrant, locallyGrantedAuthority, MISSION_GRANT_FIELDS } from "../../cron/job-authority.js";
 import { createLogger } from "../../logger.js";
 import { pullDir } from "../mirror.js";
-import { applyTombstones, tombstonePaths } from "../tombstones.js";
-import { applyFileTombstones, fileSyncPaths, pullSkips, recordSyncedFiles } from "../file-tombstones.js";
+import { applyTombstones, tombstonedItemSkip, tombstonePaths } from "../tombstones.js";
+import { applyFileTombstones, fileSyncPaths, pullSkips, recordSyncedFiles, workspaceLooksLost } from "../file-tombstones.js";
 import { moveToTrash } from "../../safe-delete.js";
 import { sessionLogIsAhead } from "../session-log-ahead.js";
 import { yieldEventLoop } from "../../util/time.js";
@@ -127,9 +127,17 @@ export async function pullWorkspaceOrProtocols(dataDir: string, syncDir: string,
       // deleted by missing-from-remote. Deletions go through tombstones: whole
       // apps (tombstones.ts) and single files (file-tombstones.ts).
       const files = fileSyncPaths(dataDir, syncDir, ws);
-      await pullDir(syncWs, ws, /* additiveOnly */ true, pullSkips(files));
-      applyTombstones(tombstonePaths(dataDir, syncDir));
-      await applyFileTombstones(files, (path) => moveToTrash(path, "deleted on another machine"));
+      const apps = tombstonePaths(dataDir, syncDir);
+      const toTrash = (path: string) => moveToTrash(path, "deleted on another machine");
+      // Read before the copy below fills the workspace back in.
+      const skipFile = pullSkips(files, workspaceLooksLost(apps, files));
+      // Before the copy too: what is dated against the deletion must be what
+      // this machine had, not files the pull has just written.
+      await applyTombstones(apps, toTrash);
+      const inDeletedApp = tombstonedItemSkip(apps);
+      await pullDir(syncWs, ws, /* additiveOnly */ true, (rel, localExists) =>
+        (rel.startsWith("apps/") && inDeletedApp(rel.slice("apps/".length))) || skipFile(rel, localExists));
+      await applyFileTombstones(files, toTrash);
       await recordSyncedFiles(files, "pull");
     }
   } else if (config.syncProtocols) {

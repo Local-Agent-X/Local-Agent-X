@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BRAIN_DIRS, BRAIN_DIR_EXTENSIONS } from "./constants.js";
 import { mirrorDir } from "./mirror.js";
 import { applyTombstones, libraryTombstonePaths, writeTombstonesForDeletedApps } from "./tombstones.js";
@@ -37,7 +37,7 @@ describe("brand sync", () => {
     expect(existsSync(join(root, "repo2", "acme", "deck.potx"))).toBe(false);
   });
 
-  it("a brand deleted on one machine is deleted on the next, and pruned from the repo", () => {
+  it("a brand deleted on one machine is deleted on the next, and pruned from the repo", async () => {
     const root = mkdtempSync(join(tmpdir(), "brand-sync-"));
     const repo = join(root, "repo");
     const a = machine(root, "a"), b = machine(root, "b");
@@ -46,11 +46,14 @@ describe("brand sync", () => {
     writeTombstonesForDeletedApps(libraryTombstonePaths(a, repo, "brands")); // baseline
     // Deleted on A.
     rmSync(join(a, "brands", "acme"), { recursive: true, force: true });
+    // A second on: the disk's clock and Date.now() differ by milliseconds.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 1_000 });
     writeTombstonesForDeletedApps(libraryTombstonePaths(a, repo, "brands"));
+    vi.useRealTimers();
     expect(existsSync(join(repo, ".tombstones", "brands", "acme.json"))).toBe(true);
     expect(existsSync(join(repo, "brands", "acme"))).toBe(false);
     // B pulls.
-    applyTombstones(libraryTombstonePaths(b, repo, "brands"));
+    await applyTombstones(libraryTombstonePaths(b, repo, "brands"), async (path) => rmSync(path, { recursive: true }));
     expect(existsSync(join(b, "brands", "acme"))).toBe(false);
     expect(existsSync(join(b, "brands", "keep"))).toBe(true);
     // App tombstones live one level up and are not touched by brands.

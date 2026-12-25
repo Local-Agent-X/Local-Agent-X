@@ -16,7 +16,7 @@ import {
 import { engineCheckoutMarker, mirrorDir, pruneUnsyncedEntries } from "./mirror.js";
 import { exportFactsForSync } from "./facts-sync.js";
 import { libraryTombstonePaths, tombstonePaths, writeTombstonesForDeletedApps } from "./tombstones.js";
-import { fileSyncPaths, recordFileDeletions, recordSyncedFiles } from "./file-tombstones.js";
+import { fileSyncPaths, recordFileDeletions, recordSyncedFiles, workspaceLooksLost } from "./file-tombstones.js";
 import { readSyncedNotes, recordSyncedNotes } from "./synced-notes.js";
 import { forgetNoteBase, recordNoteBase } from "./note-merge.js";
 import { pushSessions } from "./push-sessions.js";
@@ -71,7 +71,25 @@ function pushMemoryNotes(dataDir: string, syncDir: string): void {
   recordSyncedNotes(dataDir, localMemFiles);
 }
 
-export async function copyToSync(dataDir: string, syncDir: string, config: SyncConfig): Promise<void> {
+export interface PushReport {
+  /** The workspace was read as lost, so nothing missing from it was taken for a deletion (file-tombstones.ts). */
+  workspaceLost: boolean;
+  /** Apps missing here that nothing deleted, kept in the repo (tombstones.ts lostItems). */
+  lostApps: string[];
+}
+
+/** What a push did not do as the files stood, for the message the Sync settings show. */
+export function pushReportNotes(report: PushReport): string {
+  const { lostApps, workspaceLost } = report;
+  if (lostApps.length === 0) {
+    return workspaceLost ? ". This computer's workspace files are missing, so nothing was deleted from the sync repo. The next download brings them back." : "";
+  }
+  const names = lostApps.slice(0, 10).join(", ") + (lostApps.length > 10 ? `, and ${lostApps.length - 10} more` : "");
+  return `. ${lostApps.length} app(s) are missing from this computer's workspace but were not deleted in the app, so they were kept for your other computers and come back here with the next download: ${names}. To remove one everywhere, delete it on the Apps page.`;
+}
+
+export async function copyToSync(dataDir: string, syncDir: string, config: SyncConfig): Promise<PushReport> {
+  const report: PushReport = { workspaceLost: false, lostApps: [] };
   pushMemoryNotes(dataDir, syncDir);
 
   // Sidebar pins (user-level UI state — per-user, not per-machine).
@@ -121,11 +139,13 @@ export async function copyToSync(dataDir: string, syncDir: string, config: SyncC
       // writeTombstonesForDeletedApps + applyTombstones). The mirror is
       // additive-only so local-only apps on other machines aren't
       // obliterated when this machine pushes.
-      writeTombstonesForDeletedApps(tombstonePaths(dataDir, syncDir));
+      const apps = tombstonePaths(dataDir, syncDir);
+      const files = fileSyncPaths(dataDir, syncDir, workspace);
+      const lost = report.workspaceLost = workspaceLooksLost(apps, files);
+      report.lostApps = writeTombstonesForDeletedApps(apps, lost);
       // A file deleted inside an app leaves the mirror with a tombstone, or
       // the next pull copies it back (file-tombstones.ts).
-      const files = fileSyncPaths(dataDir, syncDir, workspace);
-      await recordFileDeletions(files);
+      await recordFileDeletions(files, Date.now(), lost);
       await mirrorDir(workspace, mirroredWorkspace, /* additiveOnly */ true);
       await recordSyncedFiles(files, "push");
     }
@@ -215,4 +235,5 @@ export async function copyToSync(dataDir: string, syncDir: string, config: SyncC
   } catch (e) {
     logger.warn(`[sync] facts export skipped: ${(e as Error).message}`);
   }
+  return report;
 }

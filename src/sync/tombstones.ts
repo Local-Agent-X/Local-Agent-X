@@ -1,9 +1,11 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 
 import { createLogger } from "../logger.js";
 import { workspacePath } from "../config.js";
+import { SKIP_DIRS } from "./constants.js";
+import { ABORT_THRESHOLD } from "./mass-delete-guard.js";
 
 const logger = createLogger("sync.tombstones");
 
@@ -21,7 +23,8 @@ const logger = createLogger("sync.tombstones");
 // intentionally deleted this since last push" → write a tombstone file
 // into sync-repo/.tombstones/<name>.json. Tombstones are git-tracked so
 // they propagate to all machines via the existing sync-repo git push/pull.
-// On pull, every tombstone in remote → ensure local doesn't have that app.
+// On pull, every tombstone in remote → ensure local doesn't have that app,
+// unless it was built again here after the deletion.
 // Local-only apps (never in last-snapshot, never tombstoned) survive.
 //
 // First-run safety: if the snapshot doesn't exist yet, we initialize it
@@ -68,10 +71,74 @@ function listWorkspaceApps(appsDir: string): string[] {
   });
 }
 
+/** The items with a tombstone in the sync repo. */
+export function tombstonedItems(paths: TombstonePaths): Set<string> {
+  if (!existsSync(paths.tombstonesDir)) return new Set();
+  return new Set(readdirSync(paths.tombstonesDir).filter(f => f.endsWith(".json")).map(f => f.slice(0, -5)));
+}
+
+/** When the item was deleted, or NaN for a tombstone that does not say. */
+function deletedAtMs(paths: TombstonePaths, name: string): number {
+  try {
+    return Date.parse((JSON.parse(readFileSync(join(paths.tombstonesDir, `${name}.json`), "utf-8")) as { deletedAt: string }).deletedAt);
+  } catch {
+    return NaN;
+  }
+}
+
+/** Something in the folder was written, or the folder itself was put here
+ *  (built again, restored from the trash), after `since`. Trees the sync never
+ *  carries (SKIP_DIRS) do not count: a dependency install is not the user's work. */
+function touchedAfter(dir: string, since: number): boolean {
+  const own = lstatSync(dir);
+  if (Math.max(own.mtimeMs, own.ctimeMs) > since) return true;
+  const walk = (at: string): boolean => readdirSync(at, { withFileTypes: true }).some((entry) => {
+    if (entry.isDirectory()) return !SKIP_DIRS.has(entry.name) && walk(join(at, entry.name));
+    return entry.isFile() && lstatSync(join(at, entry.name)).mtimeMs > since;
+  });
+  return walk(dir);
+}
+
+/** The item is here because it was made again since its deletion, not because
+ *  the deletion has not reached this machine yet. The tombstone alone cannot
+ *  tell the two apart, and taking the first for the second deleted the app the
+ *  user had just rebuilt. */
+function madeAgain(paths: TombstonePaths, name: string): boolean {
+  const dir = join(paths.appsDir, name);
+  try { return existsSync(dir) && touchedAfter(dir, deletedAtMs(paths, name)); } catch { return true; }
+}
+
+/** What this machine had at its last push, or null before the first one. */
+function lastPushed(paths: TombstonePaths): string[] | null {
+  if (!existsSync(paths.snapshotFile)) return null;
+  try { return JSON.parse(readFileSync(paths.snapshotFile, "utf-8")) as string[]; } catch { return []; }
+}
+
+/** Items gone since the last push that nothing says were deleted: a delete made
+ *  in the app leaves its tombstone at once (tombstoneEagerly). */
+function goneWithoutTombstone(paths: TombstonePaths): string[] {
+  const here = new Set(listWorkspaceApps(paths.appsDir));
+  const deleted = tombstonedItems(paths);
+  return (lastPushed(paths) ?? []).filter(name => !here.has(name) && !deleted.has(name));
+}
+
+/** The missing items to read as lost, not deleted: their whole folder is gone,
+ *  or as many went at once as the push guard refuses. Inferring deletions from
+ *  them would write the very tombstones that guard takes as permission, so an
+ *  emptied workspace deleted every app on every computer. */
+export function lostItems(paths: TombstonePaths): string[] {
+  const gone = goneWithoutTombstone(paths);
+  return gone.length >= ABORT_THRESHOLD || !existsSync(paths.appsDir) ? gone : [];
+}
+
 /**
  * Pre-push: detect apps deleted on this machine since the last push,
  * write tombstones for them into sync-repo/.tombstones/, update the
  * per-machine snapshot. Idempotent — re-running doesn't re-tombstone.
+ *
+ * Returns the missing apps it did NOT take for deletions (lostItems, or every
+ * unexplained one when the caller says the workspace is lost). They stay in the
+ * repo and leave the snapshot, so the next pull brings them back.
  *
  * Also handles two edge cases that bite without explicit care:
  *   1. Resurrection: an app deleted last cycle and recreated this cycle
@@ -81,50 +148,45 @@ function listWorkspaceApps(appsDir: string): string[] {
  *      sync-repo/workspace/apps/ forever. We prune the tree of any app
  *      we just tombstoned in the same step.
  */
-export function writeTombstonesForDeletedApps(paths: TombstonePaths): void {
+export function writeTombstonesForDeletedApps(paths: TombstonePaths, workspaceLost = false): string[] {
   const { snapshotFile, tombstonesDir, appsDir } = paths;
   const current = new Set(listWorkspaceApps(appsDir));
-  let last: string[] = [];
-  let snapshotExisted = false;
-  if (existsSync(snapshotFile)) {
-    snapshotExisted = true;
-    try { last = JSON.parse(readFileSync(snapshotFile, "utf-8")); } catch { last = []; }
-  }
-  if (!snapshotExisted) {
+  const last = lastPushed(paths);
+  if (last === null) {
     // First run on this machine — DO NOT tombstone everything not in snapshot.
     // Just initialize snapshot to current state. Future pushes will detect
     // real deletions vs. this baseline.
     mkdirSync(dirname(snapshotFile), { recursive: true });
     writeFileSync(snapshotFile, JSON.stringify([...current].sort(), null, 2));
     logger.info(`[sync] tombstone snapshot initialized (${current.size} apps baseline)`);
-    return;
+    return [];
   }
 
-  // Resurrection: clear any tombstone for an app that exists locally again.
+  // Resurrection: clear any tombstone for an app that was made again here.
   // Without this, the old tombstone keeps deleting the recreated app on
-  // every pull anywhere in the fleet.
-  if (existsSync(tombstonesDir)) {
-    for (const file of readdirSync(tombstonesDir)) {
-      if (!file.endsWith(".json")) continue;
-      const name = file.slice(0, -5);
-      if (current.has(name)) {
-        try {
-          unlinkSync(join(tombstonesDir, file));
-          logger.info(`[sync] tombstone cleared — "${name}" exists again locally`);
-        } catch (e) {
-          logger.warn(`[sync] failed to clear tombstone for ${name}: ${(e as Error).message}`);
-        }
-      }
+  // every pull anywhere in the fleet. A copy from before the deletion is not
+  // that: this machine has yet to pull it, and clearing would undo the delete.
+  const tombstoned = tombstonedItems(paths);
+  for (const name of tombstoned) {
+    if (!current.has(name) || !madeAgain(paths, name)) continue;
+    try {
+      unlinkSync(join(tombstonesDir, `${name}.json`));
+      logger.info(`[sync] tombstone cleared — "${name}" exists again locally`);
+    } catch (e) {
+      logger.warn(`[sync] failed to clear tombstone for ${name}: ${(e as Error).message}`);
     }
   }
 
-  const deletedSinceLast = last.filter(name => !current.has(name));
+  const lost = new Set(workspaceLost ? goneWithoutTombstone(paths) : lostItems(paths));
+  if (lost.size > 0) logger.warn(`[sync] ${lost.size} synced item(s) are missing from ${appsDir} and nothing here deleted them; keeping them in the sync repo: ${[...lost].slice(0, 5).join(", ")}`);
+  const deletedSinceLast = last.filter(name => !current.has(name) && !lost.has(name));
   if (deletedSinceLast.length > 0) {
-    if (!existsSync(tombstonesDir)) mkdirSync(tombstonesDir, { recursive: true });
     for (const name of deletedSinceLast) {
-      const tombstone = { name, deletedAt: new Date().toISOString(), deletedBy: hostname() };
-      writeFileSync(join(tombstonesDir, `${name}.json`), JSON.stringify(tombstone, null, 2));
-      logger.info(`[sync] tombstone written for "${name}" (deleted on ${tombstone.deletedBy})`);
+      // One already there keeps its date: madeAgain measures from it.
+      if (!tombstoned.has(name)) {
+        writeTombstone(tombstonesDir, name);
+        logger.info(`[sync] tombstone written for "${name}" (deleted on ${hostname()})`);
+      }
       // Prune the dead app tree from sync-repo so it doesn't accumulate.
       // additiveOnly mirroring leaves these behind otherwise.
       const syncAppDir = join(paths.syncItemsDir, name);
@@ -136,6 +198,13 @@ export function writeTombstonesForDeletedApps(paths: TombstonePaths): void {
   }
   // Update snapshot to current state
   writeFileSync(snapshotFile, JSON.stringify([...current].sort(), null, 2));
+  return [...lost];
+}
+
+function writeTombstone(tombstonesDir: string, name: string): void {
+  mkdirSync(tombstonesDir, { recursive: true });
+  const tombstone = { name, deletedAt: new Date().toISOString(), deletedBy: hostname() };
+  writeFileSync(join(tombstonesDir, `${name}.json`), JSON.stringify(tombstone, null, 2));
 }
 
 /**
@@ -144,14 +213,12 @@ export function writeTombstonesForDeletedApps(paths: TombstonePaths): void {
  * sequence "user deletes folder → server restart before push → pull
  * from remote re-creates folder (remote still has it)" caused the
  * folder to reappear on next boot. Writing the tombstone here means
- * even a restart-before-push survives the round-trip — applyTombstones
- * during the next pull reads this tombstone and re-deletes the local
- * copy that just got resurrected by pullDir(additiveOnly).
+ * even a restart-before-push survives the round-trip: the next pull skips
+ * the files of a tombstoned app.
  *
  * Idempotent. Writes only to the synced store (sync-repo/.tombstones).
- * The push-time diff in writeTombstonesForDeletedApps will harmlessly
- * re-overwrite this same file on the next push — same content, no new
- * git churn. The snapshot file is left alone so push-time diff still
+ * The push-time diff in writeTombstonesForDeletedApps keeps this file as
+ * it is. The snapshot file is left alone so push-time diff still
  * sees the name as "deleted since last push" and prunes the synced
  * workspace/apps/<name> tree (eager doesn't prune; only push does).
  */
@@ -170,29 +237,34 @@ export function tombstoneLibraryItemEagerly(dataDir: string, dir: string, slug: 
 
 /** The eager tombstone for any tombstoned item kind, given its tombstone dir. */
 export function tombstoneEagerly(tombstonesDir: string, name: string): void {
-  if (!existsSync(tombstonesDir)) mkdirSync(tombstonesDir, { recursive: true });
-  const tombstone = { name, deletedAt: new Date().toISOString(), deletedBy: hostname() };
-  writeFileSync(join(tombstonesDir, `${name}.json`), JSON.stringify(tombstone, null, 2));
+  writeTombstone(tombstonesDir, name);
   logger.info(`[sync] eager tombstone written for "${name}"`);
 }
 
 /**
- * Post-pull: read tombstones in sync-repo and ensure local doesn't have
- * any tombstoned apps. Idempotent — apps already absent locally are skipped.
+ * On pull, before the repo's files are copied in: move every tombstoned app
+ * this machine still has to the trash. One made again here since its deletion
+ * stays, and this machine's next push clears its tombstone. Idempotent — apps
+ * already absent locally are skipped.
  */
-export function applyTombstones(paths: TombstonePaths): void {
-  const { tombstonesDir, appsDir } = paths;
-  if (!existsSync(tombstonesDir)) return;
-  if (!existsSync(appsDir)) return;
-  for (const file of readdirSync(tombstonesDir)) {
-    if (!file.endsWith(".json")) continue;
-    const name = file.slice(0, -5);
-    const localApp = join(appsDir, name);
-    if (existsSync(localApp)) {
-      logger.info(`[sync] tombstone — removing local "${name}"`);
-      try { rmSync(localApp, { recursive: true, force: true }); } catch (e) {
-        logger.warn(`[sync] tombstone removal failed for ${name}: ${(e as Error).message}`);
-      }
+export async function applyTombstones(paths: TombstonePaths, trash: (path: string) => Promise<unknown>): Promise<void> {
+  for (const name of tombstonedItems(paths)) {
+    const localApp = join(paths.appsDir, name);
+    if (!existsSync(localApp)) continue;
+    if (madeAgain(paths, name)) {
+      logger.info(`[sync] "${name}" was made again here after its deletion; keeping it`);
+      continue;
+    }
+    logger.info(`[sync] tombstone — removing local "${name}"`);
+    try { await trash(localApp); } catch (e) {
+      logger.warn(`[sync] tombstone removal failed for ${name}: ${(e as Error).message}`);
     }
   }
+}
+
+/** What a pull must not copy in: any file of a tombstoned item. `rel` starts at
+ *  the folder holding the items, "/"-separated. */
+export function tombstonedItemSkip(paths: TombstonePaths): (rel: string) => boolean {
+  const names = tombstonedItems(paths);
+  return (rel) => names.has(rel.split("/", 1)[0]);
 }

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { homedir, tmpdir } from "node:os";
 
@@ -9,6 +9,7 @@ import { getLaxDir } from "../src/lax-data-dir.js";
 import { settingsPath } from "../src/settings.js";
 import { AgentSync } from "../src/sync/index.js";
 import { ABORT_THRESHOLD, findUnauthorizedAppDeletions } from "../src/sync/mass-delete-guard.js";
+import { tombstoneAppEagerly } from "../src/sync/tombstones.js";
 import type { LAXConfig } from "../src/types.js";
 import { removeTestRoot } from "./setup/leftover-temp-roots.js";
 
@@ -32,11 +33,14 @@ import { removeTestRoot } from "./setup/leftover-temp-roots.js";
 // tombstones" — which is exactly what happened to four apps the user had
 // legitimately deleted.
 
-// Deletions come from porcelain (git is the only thing that knows a tree was
-// pruned); authorization comes from the tombstones directory on disk, which
-// after copyToSync holds the intended state.
+// Deletions come from git (the only thing that knows a tree was pruned);
+// authorization comes from the tombstones directory on disk, which after
+// copyToSync holds the intended state. The cases write one "X  path" line per
+// staged change; the guard reads git's NUL-ended form of the same list.
 function unauthorizedDeletes(porcelain: string, dir: string): string[] {
-  return findUnauthorizedAppDeletions(porcelain, dir);
+  const staged = porcelain.split("\n").filter((line) => line !== "")
+    .map((line) => `${line.slice(0, 2).trim()}\0${line.slice(3)}\0`).join("");
+  return findUnauthorizedAppDeletions(staged, dir);
 }
 
 function aborts(porcelain: string, dir: string): boolean {
@@ -314,6 +318,30 @@ describe("AgentSync.push — obeys the mass-delete guard", () => {
     expect(remoteApps()).toEqual([KEPT, ...lost].sort());
   }, 60_000);
 
+  it("refuses the same for names git quotes, and for apps whose files match an app being added", async () => {
+    const names = ["my app 1", "my app 2", "caf\u00e9 app"];
+    for (const name of names) {
+      mkdirSync(join(repo, "workspace", "apps", name), { recursive: true });
+      writeFileSync(join(repo, "workspace", "apps", name, "index.html"), `<h1>${name}, long enough to be matched as a rename</h1>\n`);
+    }
+    git(repo, "add", "-A");
+    git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "more apps");
+    git(repo, "push", "-q", "origin", "main");
+    const sent = remoteHead();
+    // Each lost app's page turns up in a new app here, which git calls a move.
+    names.forEach((name, i) => {
+      mkdirSync(join(workspace, "apps", `new-${i}`), { recursive: true });
+      writeFileSync(join(workspace, "apps", `new-${i}`, "index.html"), `<h1>${name}, long enough to be matched as a rename</h1>\n`);
+    });
+    loseFromSyncRepo(names);
+
+    const result = await sync.push();
+
+    expect(result.success, result.message).toBe(false);
+    for (const name of names) expect(result.message).toContain(name);
+    expect(remoteHead()).toBe(sent);
+  }, 60_000);
+
   it("pushes the same deletions when each has a tombstone", async () => {
     loseFromSyncRepo(lost);
     mkdirSync(join(repo, ".tombstones"));
@@ -344,5 +372,76 @@ describe("AgentSync.push — obeys the mass-delete guard", () => {
 
     expect(result, result.message).toMatchObject({ success: true });
     expect(remoteApps()).toEqual([KEPT, "new-here", ...lost].sort());
+  }, 60_000);
+
+  /** This computer has the apps and has pushed them; `lost` are among them. */
+  async function pushedFromHere(): Promise<void> {
+    for (const name of [...lost, KEPT]) {
+      mkdirSync(join(workspace, "apps", name), { recursive: true });
+      writeFileSync(join(workspace, "apps", name, "index.html"), `<h1>${name}</h1>\n`);
+    }
+    expect(await sync.push()).toMatchObject({ success: true });
+  }
+  const here = (name: string): boolean => existsSync(join(workspace, "apps", name, "index.html"));
+
+  it("a workspace emptied since the last push deletes nothing from the remote, says so, and fills back in on the next pull", async () => {
+    await pushedFromHere();
+    rmSync(join(workspace, "apps"), { recursive: true });
+    mkdirSync(join(workspace, "apps"));
+
+    const result = await sync.push();
+
+    expect(result).toMatchObject({ success: true });
+    for (const name of [...lost, KEPT]) expect(result.message).toContain(name);
+    expect(remoteApps()).toEqual([KEPT, ...lost].sort());
+    expect(existsSync(join(repo, ".tombstones"))).toBe(false);
+
+    expect(await sync.pull()).toMatchObject({ success: true });
+    for (const name of [...lost, KEPT]) expect(here(name), name).toBe(true);
+  }, 60_000);
+
+  it("a pull that runs before the push fills an emptied workspace back in too", async () => {
+    await pushedFromHere();
+    rmSync(join(workspace, "apps"), { recursive: true });
+
+    expect(await sync.pull()).toMatchObject({ success: true });
+
+    for (const name of [...lost, KEPT]) expect(here(name), name).toBe(true);
+    expect(await sync.push()).toMatchObject({ success: true });
+    expect(remoteApps()).toEqual([KEPT, ...lost].sort());
+  }, 60_000);
+
+  it("the same apps deleted in the app, each leaving its tombstone, are deleted from the remote and stay deleted", async () => {
+    await pushedFromHere();
+    for (const name of lost) {
+      rmSync(join(workspace, "apps", name), { recursive: true });
+      tombstoneAppEagerly(repo, name);
+    }
+
+    expect(await sync.pull()).toMatchObject({ success: true });
+    for (const name of lost) expect(here(name), name).toBe(false);
+    expect(await sync.push()).toEqual({ success: true, message: "Synced" });
+    expect(remoteApps()).toEqual([KEPT]);
+    expect(await sync.pull()).toMatchObject({ success: true });
+    for (const name of lost) expect(here(name), name).toBe(false);
+  }, 60_000);
+
+  it("an app deleted and built again under its name survives the pull that comes before the next push", async () => {
+    await pushedFromHere();
+    const [app] = lost;
+    rmSync(join(workspace, "apps", app), { recursive: true });
+    tombstoneAppEagerly(repo, app);
+    mkdirSync(join(workspace, "apps", app));
+    const page = join(workspace, "apps", app, "index.html");
+    writeFileSync(page, "<h1>rebuilt</h1>\n");
+    const later = new Date(Date.now() + 1_000);
+    utimesSync(page, later, later);
+
+    expect(await sync.pull()).toMatchObject({ success: true });
+    expect(readFileSync(page, "utf-8")).toBe("<h1>rebuilt</h1>\n");
+
+    expect(await sync.push()).toMatchObject({ success: true });
+    expect(git(origin, "show", `main:workspace/apps/${app}/index.html`)).toBe("<h1>rebuilt</h1>");
+    expect(existsSync(join(repo, ".tombstones", `${app}.json`))).toBe(false);
   }, 60_000);
 });

@@ -82,6 +82,28 @@ describe("a sync whose commits conflict with another machine's", () => {
     expect(readFileSync(join(seedDir, "plan.md"), "utf-8")).toBe("the plan, revised elsewhere\n");
   }, 60_000);
 
+  it("settles a conflict in a file whose name git quotes", async () => {
+    const name = "my caf\u00e9 notes.md";
+    writeFileSync(join(seedDir, name), "line one\n");
+    await git(seedDir, "add", "-A");
+    await git(seedDir, ...ID, "commit", "-m", "a name with a space and an accent");
+    await git(seedDir, "push", "origin", "main");
+    await git(syncRepo, "pull", "origin", "main");
+    writeFileSync(join(seedDir, name), "line one\nfrom the other machine\n");
+    await git(seedDir, ...ID, "commit", "-am", "other machine");
+    await git(seedDir, "push", "origin", "main");
+    writeFileSync(join(syncRepo, name), "line one\nfrom this machine\n");
+    await git(syncRepo, "commit", "-am", "this machine");
+
+    const out = await sync.push();
+
+    expect(out, out.message).toMatchObject({ success: true });
+    const merged = readFileSync(join(syncRepo, name), "utf-8");
+    expect(merged).toContain("from this machine");
+    expect(merged).toContain("from the other machine");
+    expect(merged).not.toContain("<<<<<<<");
+  }, 60_000);
+
   it("a merge an earlier sync left half done is undone at the next one", async () => {
     writeFileSync(join(seedDir, "notes.md"), "remote\n");
     await git(seedDir, "add", "-A");

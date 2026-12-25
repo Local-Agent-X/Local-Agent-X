@@ -9,8 +9,8 @@ import { syncRepoRefusal } from "./sync-repo-trust.js";
 import { DEFAULT_CONFIG, type SyncConfig } from "./constants.js";
 import { resolveConflicts } from "./conflict-resolver.js";
 import { copyFromSync, pullReportNotes } from "./pull-files.js";
-import { copyToSync } from "./push-files.js";
-import { ABORT_THRESHOLD, findUnauthorizedAppDeletions, massDeleteAbortMessage } from "./mass-delete-guard.js";
+import { copyToSync, pushReportNotes } from "./push-files.js";
+import { ABORT_THRESHOLD, findUnauthorizedAppDeletions, massDeleteAbortMessage, STAGED_CHANGES_ARGS } from "./mass-delete-guard.js";
 import { AUTH_REJECTION_MESSAGE, formatGitError, isAuthRejection, pushFailureMessage } from "./git-error.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
 
@@ -234,7 +234,7 @@ export class AgentSync {
       if (!await this.init()) { this.isSyncing = false; return { success: false, message: "Sync token missing from vault — add GITHUB_SYNC_TOKEN in Secrets, or re-paste your token in Settings → Sync." }; }
       const refused = await this.refusal();
       if (refused) return { success: false, message: refused };
-      await copyToSync(this.dataDir, this.syncDir, this.config);
+      const notes = pushReportNotes(await copyToSync(this.dataDir, this.syncDir, this.config));
       await this.git("add", "-A");
       let porcelain = "";
       try { porcelain = await this.git("status", "--porcelain"); } catch {}
@@ -245,10 +245,10 @@ export class AgentSync {
       // while the heartbeat's pull keeps the "last synced" clock looking fresh).
       let ahead = false;
       try { ahead = (await this.git("rev-list", "--count", "origin/main..HEAD")) !== "0"; } catch {}
-      if (!porcelain && !ahead) { this.lastSyncTime = Date.now(); this.isSyncing = false; return { success: true, message: "Nothing to sync" }; }
+      if (!porcelain && !ahead) { this.lastSyncTime = Date.now(); this.isSyncing = false; return { success: true, message: `Nothing to sync${notes}` }; }
 
       // Mass-deletion circuit breaker — see sync/mass-delete-guard.ts.
-      const unauthorizedDeletes = findUnauthorizedAppDeletions(porcelain, this.syncDir);
+      const unauthorizedDeletes = findUnauthorizedAppDeletions(await this.git(...STAGED_CHANGES_ARGS), this.syncDir);
       if (unauthorizedDeletes.length >= ABORT_THRESHOLD) {
         // Don't auto-reset — leave the staged state so the user can inspect
         // what was about to happen (`git status` / `git diff --cached` in
@@ -306,7 +306,7 @@ export class AgentSync {
         return { success: false, message: finalMsg };
       }
       this.lastSyncTime = Date.now();
-      return { success: true, message: "Synced" };
+      return { success: true, message: `Synced${notes}` };
     } catch (e) {
       return { success: false, message: (e as Error).message };
     } finally { this.isSyncing = false; }

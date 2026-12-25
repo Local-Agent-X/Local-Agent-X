@@ -74,19 +74,21 @@ export function mergeJsonSides(oursText: string, theirsText: string): string | n
 
 export async function resolveConflicts(syncDir: string, git: GitFn): Promise<void> {
   try {
-    const status = await git("status", "--porcelain");
-    const unmerged = status.split("\n").filter(l => UNMERGED.has(l.slice(0, 2)));
+    // NUL-ended, not lines: git quotes a path holding a space or an accent, and
+    // the quoted name is no file, so its conflict was never settled.
+    const status = await git("status", "--porcelain", "-z", "--no-renames");
+    const unmerged = status.split("\0").filter(l => UNMERGED.has(l.slice(0, 2)));
     const conflicted = unmerged.filter(l => l.startsWith("UU ") || l.startsWith("AA "));
     // One side deleted or added a file the other changed. Nothing is lost by
     // keeping whatever the working tree holds: the side that changed it.
     // Left unmerged, they failed the commit below and the merge stayed open.
     for (const line of unmerged.filter(l => !conflicted.includes(l))) {
-      const file = line.slice(3).trim();
+      const file = line.slice(3);
       if (existsSync(join(syncDir, file))) await git("add", file);
       else await git("rm", "--cached", "--quiet", file);
     }
     for (const line of conflicted) {
-      const file = line.slice(3).trim();
+      const file = line.slice(3);
       const fullPath = join(syncDir, file);
       if (file.endsWith(".json")) {
         // Structured merge from the index stages (:2 = ours/local, :3 = theirs/

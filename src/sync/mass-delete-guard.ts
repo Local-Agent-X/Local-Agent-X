@@ -23,14 +23,12 @@ export const ABORT_THRESHOLD = 3;
  *  from an app that is still there is not the app being deleted: the push
  *  that pruned the build engine's own files from five apps' mirrors read as
  *  deleting all five, and every later sync push aborted (2026-11-25). */
-function deletedAppDirs(porcelain: string, syncDir: string): Set<string> {
+function deletedAppDirs(stagedChanges: string, syncDir: string): Set<string> {
   const names = new Set<string>();
-  for (const line of porcelain.split("\n")) {
-    const status = line.slice(0, 2);
-    const path = line.slice(3).trim();
-    if (!path) continue;
-    if (!status.includes("D")) continue;
-    const m = path.match(/^workspace\/apps\/([^/]+)\//);
+  const fields = stagedChanges.split("\0");
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    if (fields[i] !== "D") continue;
+    const m = fields[i + 1].match(/^workspace\/apps\/([^/]+)\//);
     if (m && !appStillMirrored(syncDir, m[1])) names.add(m[1]);
   }
   return names;
@@ -58,7 +56,8 @@ function appStillMirrored(syncDir: string, name: string): boolean {
  * with a fresh deletedAt (staged M, not A) and only THEN prunes
  * workspace/apps/<name> (staged D). That pairing — D with an M tombstone — is
  * the normal UI-delete path, and it counted as unauthorized. Three such apps
- * and every subsequent sync aborted forever.
+ * and every subsequent sync aborted forever. (A tombstone is no longer
+ * re-stamped: its date says when the app was deleted.)
  *
  * Reading the dir also covers the tracked-and-unchanged case (D paired with a
  * tombstone that isn't in porcelain at all), and stays strict in the direction
@@ -81,10 +80,17 @@ function tombstonedNames(syncDir: string): Set<string> {
   return names;
 }
 
-/** Apps this push would delete without a tombstone authorizing it. */
-export function findUnauthorizedAppDeletions(porcelain: string, syncDir: string): string[] {
+/** How the push asks git what it is about to commit: a status and a path per
+ *  change, each ended by a NUL. Read as lines, git quotes a path holding a space
+ *  or an accent, and such an app was never seen as deleted; with renames on, a
+ *  deleted app whose files match another's is reported as a move. */
+export const STAGED_CHANGES_ARGS = ["diff", "--cached", "--name-status", "--no-renames", "-z"] as const;
+
+/** Apps this push would delete without a tombstone authorizing it, from the
+ *  output of STAGED_CHANGES_ARGS. */
+export function findUnauthorizedAppDeletions(stagedChanges: string, syncDir: string): string[] {
   const authorized = tombstonedNames(syncDir);
-  return [...deletedAppDirs(porcelain, syncDir)].filter(name => !authorized.has(name));
+  return [...deletedAppDirs(stagedChanges, syncDir)].filter(name => !authorized.has(name));
 }
 
 /** The abort message shown in the UI, listing at most 10 offenders. */

@@ -10,8 +10,9 @@ import {
   TOMBSTONED_BRAIN_DIRS,
   type SyncConfig,
 } from "../constants.js";
+import { moveToTrash } from "../../safe-delete.js";
 import { pullDir } from "../mirror.js";
-import { applyTombstones, libraryTombstonePaths } from "../tombstones.js";
+import { applyTombstones, libraryTombstonePaths, tombstonedItemSkip } from "../tombstones.js";
 import { MERGED_BRAIN_FILES } from "./merge-helpers.js";
 
 const logger = createLogger("sync.pull-files.brain");
@@ -58,9 +59,11 @@ export async function pullBrainDirs(dataDir: string, syncDir: string): Promise<v
     if (!existsSync(remote)) continue;
     const local = join(dataDir, dir);
     try {
-      await pullDir(remote, local, /* additiveOnly */ true);
+      if (!TOMBSTONED_BRAIN_DIRS.has(dir)) { await pullDir(remote, local, /* additiveOnly */ true); continue; }
       // Brands and skins removed on another machine (push-files.ts writes these).
-      if (TOMBSTONED_BRAIN_DIRS.has(dir)) applyTombstones(libraryTombstonePaths(dataDir, syncDir, dir));
+      const items = libraryTombstonePaths(dataDir, syncDir, dir);
+      await applyTombstones(items, (path) => moveToTrash(path, "deleted on another machine"));
+      await pullDir(remote, local, /* additiveOnly */ true, tombstonedItemSkip(items));
     } catch (e) {
       logger.warn(`[sync] brain pull skipped dir ${dir}: ${(e as Error).message}`);
     }

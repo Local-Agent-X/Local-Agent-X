@@ -18,7 +18,7 @@
  *     session is not tainted. The model never saw the bytes, so under the
  *     delivery-point invariant nothing entered context and nothing else is
  *     locked; the registry, not session taint, is what stops the value leaving.
- *     A key recognised only by its vendor's exact format (known-key-formats.ts)
+ *     A key recognised only by its vendor's exact format (an `exact` entry of credential-patterns.ts)
  *     is masked and not registered: the format finds it again wherever it goes.
  *
  * Detection is the canonical catalog: credential formats, registered values,

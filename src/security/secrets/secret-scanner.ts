@@ -15,7 +15,7 @@
  * decodedPayloadViews, SecretMatch, ScanResult) is re-exported here unchanged.
  */
 
-import { CREDENTIAL_PATTERNS, catalogMatches, patternEvidence } from "./credential-patterns.js";
+import { REPORTED_PATTERNS, catalogMatches, patternEvidence } from "./credential-patterns.js";
 import { detectHighEntropyTokens } from "./entropy-detector.js";
 import { hasSecretEffect, restsAlsoOn, sendVerdict, type SecretEffect } from "./evidence.js";
 import {
@@ -61,7 +61,7 @@ function coverageOf(spans: readonly SecretMatch[]): (start: number, end: number)
 export function scanForSecrets(text: string): ScanResult {
   const matches: SecretMatch[] = [];
 
-  for (const pattern of CREDENTIAL_PATTERNS) {
+  for (const pattern of REPORTED_PATTERNS) {
     for (const match of catalogMatches(pattern, text)) {
       const value = match[1] || match[0];
       // The captured value is the tail of every capturing catalog shape
@@ -69,14 +69,14 @@ export function scanForSecrets(text: string): ScanResult {
       const valueStart = match.index + match[0].lastIndexOf(value);
       matches.push({
         type: pattern.type,
-        evidence: patternEvidence(pattern),
+        evidence: patternEvidence(pattern, value),
         pattern: pattern.name,
         value: value.slice(0, 20) + (value.length > 20 ? "..." : ""),
         masked: maskSecret(value),
         startIndex: match.index,
         endIndex: match.index + match[0].length,
         ...(match[1] ? { valueStart, valueEnd: valueStart + value.length } : {}),
-        ...(pattern.marker ? { marker: true as const } : {}),
+        ...(pattern.evidence === "marker" ? { marker: true as const } : {}),
       });
     }
   }

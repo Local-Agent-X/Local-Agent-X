@@ -17,7 +17,7 @@
  * the payload buys silence; the most it buys is a block of its own payload.
  */
 
-import { CREDENTIAL_PATTERNS, catalogMatches, patternEvidence, type CredentialPattern } from "./credential-patterns.js";
+import { REPORTED_PATTERNS, catalogMatches, patternEvidence, type CredentialPattern } from "./credential-patterns.js";
 import type { SecretEvidence, SecretFinding } from "./evidence.js";
 import { type CharRun, hexWordRuns, isAnyBase64Char, maximalRuns, paddedClassRuns } from "./char-runs.js";
 
@@ -41,9 +41,9 @@ export interface SecretMatch extends SecretFinding {
 
 /** What a catalog shape rests on when it shows only in a decoded or normalized
  *  view of the text. */
-export function disguisedEvidence(pattern: Pick<CredentialPattern, "type" | "marker">): "disguised-format" | "disguised-guess" {
-  const plain = patternEvidence(pattern);
-  return plain === "format" || plain === "marker" ? "disguised-format" : "disguised-guess";
+export function disguisedEvidence(pattern: Pick<CredentialPattern, "evidence" | "confirmed">, match: RegExpExecArray): "disguised-format" | "disguised-guess" {
+  const plain = patternEvidence(pattern, match[1] || match[0]);
+  return plain === "exact" || plain === "format" || plain === "marker" ? "disguised-format" : "disguised-guess";
 }
 
 export function maskSecret(value: string): string {
@@ -65,33 +65,22 @@ export function maskSecret(value: string): string {
 // gated by decode round-trips / normalization, never raw prose, and (b) the
 // pattern body itself (`sk-ant-…{20,}`, `AKIA…{16}`, an `eyJ…` JWT triple) is the
 // discriminating signal — the `\b` was a cheap pre-filter, not the security.
-const DERIVED_VIEW_PATTERNS: ReadonlyArray<Pick<CredentialPattern, "type" | "marker" | "name" | "regex" | "namesNotValue" | "standIn" | "secretPart">> =
-  CREDENTIAL_PATTERNS.map((p) => ({
-    type: p.type,
-    marker: p.marker,
-    name: p.name,
-    regex: new RegExp(p.regex.source.replace(/^\\b/, ""), p.regex.flags),
-    namesNotValue: p.namesNotValue,
-    standIn: p.standIn,
-    secretPart: p.secretPart,
-  }));
+const DERIVED_VIEW_PATTERNS: readonly CredentialPattern[] =
+  REPORTED_PATTERNS.map((p) => ({ ...p, regex: new RegExp(p.regex.source.replace(/^\\b/, ""), p.regex.flags) }));
 
-// The first catalog shape a DERIVED view trips: the anchor-relaxed
-// catalog, so a synthetic prefix byte can't hide a key behind a broken `\b`.
-function firstShapeDerived(text: string): (typeof DERIVED_VIEW_PATTERNS)[number] | undefined {
-  return DERIVED_VIEW_PATTERNS.find((pattern) => !catalogMatches(pattern, text).next().done);
-}
-
-/** What the views under a run hold: named by the first shape found, and resting
- *  on the strongest, so a label in one view does not speak for a key in another. */
+/** What the views under a run hold, by the anchor-relaxed catalog: named by the
+ *  first shape found, and resting on the strongest, so a guess does not speak
+ *  for a key found after it. */
 function shapeInViews(views: readonly string[]): { name: string; evidence: SecretEvidence } | undefined {
   let found: { name: string; evidence: SecretEvidence } | undefined;
   for (const view of views) {
-    const shape = firstShapeDerived(view);
-    if (!shape) continue;
-    const evidence = disguisedEvidence(shape);
-    found = { name: found?.name ?? shape.name, evidence };
-    if (evidence === "disguised-format") break;
+    for (const shape of DERIVED_VIEW_PATTERNS) {
+      const match = catalogMatches(shape, view).next();
+      if (match.done) continue;
+      const evidence = disguisedEvidence(shape, match.value);
+      found = { name: found?.name ?? shape.name, evidence };
+      if (evidence === "disguised-format") return found;
+    }
   }
   return found;
 }

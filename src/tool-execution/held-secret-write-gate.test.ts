@@ -275,7 +275,7 @@ describe("a mask over the value it hides", () => {
   });
 
   it("no file of this repository is refused when its secrets are redacted on purpose, or when it is saved as it is", () => {
-    for (const name of ["credential-patterns.ts", "known-key-formats.ts", "secret-scanner.test.ts", "error-text-mask.test.ts"]) {
+    for (const name of ["credential-patterns.ts", "known-key-formats.test.ts", "secret-scanner.test.ts", "error-text-mask.test.ts"]) {
       const path = fileURLToPath(new URL(`../security/secrets/${name}`, import.meta.url));
       const text = readFileSync(path, "utf-8");
       expect(gate("write", { path, content: text }).stopped, name).toBe(false);

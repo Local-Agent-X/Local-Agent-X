@@ -29,14 +29,15 @@
 //   A value in a vendor's IDENTIFIER format is one (identifier-formats.ts): it
 //   does not look random, whatever its characters.
 
-import { CREDENTIAL_PATTERNS, catalogMatches, isPlaceholderValue, patternEvidence } from "./credential-patterns.js";
+import { CREDENTIAL_PATTERNS, catalogMatches, isVendorsKey } from "./credential-patterns.js";
 import { credentialNameClass } from "./credential-name-words.js";
 import { looksLikeKeyMaterial, looksRandom } from "./entropy-detector.js";
 import type { SecretEvidence } from "./evidence.js";
 import { identifierStanding } from "./identifier-formats.js";
-import { kindChanges, knownKeyFormatSpans } from "./known-key-formats.js";
+import { isPlaceholderValue } from "./names-not-values.js";
 import { isPath, isPlainValue, isStrongValue, isSwitchOrNumber, isUrl } from "./plain-value.js";
 import { isPublicName, isPublicSetting, isPublicValue, isShownInFiles } from "./public-values.js";
+import { kindChanges } from "./random-texture.js";
 
 export interface Setting { name: string; value: string }
 
@@ -58,8 +59,8 @@ export interface EnvCredential extends Setting { secrets: EnvSecret[] }
 /** A secret, and whether one of the three facts above proves it. */
 interface Found { text: string; proven: boolean }
 
-/** Vendor shapes that are exact: not a label's guess, nor an address's. */
-const VENDOR_SHAPES = CREDENTIAL_PATTERNS.filter((p) => patternEvidence(p) === "format");
+/** Vendors' own shapes: not a label's guess, nor an address's. */
+const VENDOR_SHAPES = CREDENTIAL_PATTERNS.filter((p) => isVendorsKey(p.evidence));
 /** Every one of them has a sign in it or one of these; most values have neither. */
 const MAY_BE_VENDORS = /[-_.:]|A[KS]IA|AIza|eyJ/;
 
@@ -89,9 +90,7 @@ function partsOf(value: string): readonly (string | undefined)[] | null {
 
 function vendorKeys(value: string): string[] {
   if (value.length < 16 || !MAY_BE_VENDORS.test(value)) return [];
-  const found = knownKeyFormatSpans(value).map(({ start, end }) => value.slice(start, end));
-  for (const shape of VENDOR_SHAPES) for (const m of catalogMatches(shape, value)) found.push(m[1] || m[0]);
-  return found;
+  return VENDOR_SHAPES.flatMap((shape) => [...catalogMatches(shape, value)].map((m) => m[1] || m[0]));
 }
 
 /** A private key's block, and each line of it: output often shows one line. */

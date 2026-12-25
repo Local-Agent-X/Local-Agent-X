@@ -27,10 +27,14 @@ export type SecretEvidence =
   /** The value of a field, or of a store's record, that is named as a credential. */
   | "field"
   // ── Shapes ──
-  /** A vendor's exact key format (known-key-formats.ts). The scanner does not know these. */
+  /** A vendor's whole key format, bounds and texture included, so that nothing
+   *  else can be it. The scanner does not report these. */
   | "exact"
-  /** The catalog's shape for one vendor's key, a JWT or a private key's block. */
+  /** A value with the structure a vendor confirms, a JWT or a private key's
+   *  block: a key, or an example of one. */
   | "format"
+  /** A vendor's prefix over a body nobody confirms: a guess. */
+  | "prefix"
   /** A line that says a credential is near and holds none of it. */
   | "marker"
   /** A database address that carries a credential. */
@@ -68,7 +72,7 @@ export function restsAlsoOn(finding: SecretFinding, evidence: readonly SecretEvi
 /** Values the registry holds. */
 const KNOWN = ["held", "sourced", "seen"] as const;
 /** What only the full scan finds, not the registry's own pass. */
-const SHAPES = ["format", "marker", "connection", "label", "disguised-format", "disguised-guess"] as const;
+const SHAPES = ["format", "prefix", "marker", "connection", "label", "disguised-format", "disguised-guess"] as const;
 /** Everything scanForSecrets can report, and the same less what only looks random. */
 const NOT_RANDOM = [...KNOWN, ...SHAPES, "uninspected"] as const;
 const ANY = [...NOT_RANDOM, "random"] as const;
@@ -80,25 +84,25 @@ const ANY = [...NOT_RANDOM, "random"] as const;
 const EFFECTS = {
   // ── Hidden from the model, in place ──
   /** A command's output, a response body, mail, memory and database rows. */
-  "hide:output": [...KNOWN, "page-held", "field", "exact", "format", "connection", "label", "disguised-format", "disguised-guess", "setting-guess", "uninspected"],
+  "hide:output": [...KNOWN, "page-held", "field", "exact", "format", "prefix", "connection", "label", "disguised-format", "disguised-guess", "setting-guess", "uninspected"],
   /** A file read, a search, a page: a shape there is the content being worked on. */
   "hide:file": [...KNOWN, "exact", "uninspected"],
   /** A dotenv template's text. */
-  "hide:template": [...KNOWN, "exact", "format", "disguised-format", "disguised-guess", "uninspected"],
+  "hide:template": [...KNOWN, "exact", "format", "prefix", "disguised-format", "disguised-guess", "uninspected"],
   /** A template's values that the dotenv file beside it holds too. */
   "hide:beside-template": ["sourced"],
   /** An entry of the open page's storage, wherever an evaluate result shows it. */
-  "hide:page-storage": [...KNOWN, "format", "connection", "label", "disguised-format", "disguised-guess", "uninspected"],
+  "hide:page-storage": [...KNOWN, "format", "prefix", "connection", "label", "disguised-format", "disguised-guess", "uninspected"],
   /** Event logs, transcripts, a self-edit's report (redactSecrets). */
   "hide:record": ANY,
   /** Chat display, memory, metadata: the shapes in them (redact). */
-  "hide:display": ["exact", "format", "marker", "connection", "label"],
+  "hide:display": ["exact", "format", "prefix", "marker", "connection", "label"],
   /** Memory, transcripts, metadata, wrapped web content: the registry's values
    *  in them (redactKnownSecrets). */
   "hide:known": KNOWN,
   /** Provider errors and log lines (maskErrorText): both, and what only stands
    *  in a credential's place. */
-  "hide:error-text": [...KNOWN, "exact", "format", "marker", "connection", "label"],
+  "hide:error-text": [...KNOWN, "exact", "format", "prefix", "marker", "connection", "label"],
   // ── Whole content withheld ──
   /** A work root's own env file, else shown as written. */
   "withhold:work-root-env": NOT_RANDOM,
@@ -109,7 +113,7 @@ const EFFECTS = {
   "withhold:reshaped": ["sourced"],
   // ── Registered: masked and refused from then on, in every chat ──
   /** By the masker, as `seen`. What the registry already holds is not registered again. */
-  "remember:output": ["field", "format", "connection", "label", "disguised-format", "disguised-guess", "uninspected"],
+  "remember:output": ["field", "format", "prefix", "connection", "label", "disguised-format", "disguised-guess", "uninspected"],
   "remember:file": ["uninspected"],
   "remember:template": [],
   /** By a credential file's own mask, under that file. */
@@ -138,7 +142,7 @@ const EFFECTS = {
   "hold:self-edit": ANY,
   // ── The chat ──
   /** A tool's result scores toward cutting the chat off from outside. */
-  "restrict:result": ["format", "marker", "label"],
+  "restrict:result": ["format", "prefix", "marker", "label"],
   /** So does a send that already went out, and its result is withheld. */
   "restrict:sent": ANY,
   /** An outbound call keeps the taint labels the kernel denies on. */
@@ -157,7 +161,7 @@ export type SecretEffect = keyof typeof EFFECTS;
 /** A send, judged before it is made: refused, put to the user, or passed. */
 const SEND: Readonly<Record<SecretEvidence, "refuse" | "ask" | "pass">> = {
   held: "refuse", sourced: "refuse", seen: "refuse", uninspected: "refuse",
-  format: "ask", marker: "ask", connection: "ask", label: "ask", "disguised-format": "ask", "disguised-guess": "ask", random: "ask",
+  format: "ask", prefix: "ask", marker: "ask", connection: "ask", label: "ask", "disguised-format": "ask", "disguised-guess": "ask", random: "ask",
   // The scan of a send finds none of these.
   "page-held": "pass", field: "pass", exact: "pass", "setting-guess": "pass",
 };
@@ -169,7 +173,7 @@ const SEND: Readonly<Record<SecretEvidence, "refuse" | "ask" | "pass">> = {
 const CLEARANCES = {
   /** The value is public by its own format (public-values.ts), in a file being
    *  read or in the output of a command whose own file has it as a setting. */
-  public: ["exact", "format", "connection", "label"],
+  public: ["exact", "format", "prefix", "connection", "label"],
   /** The command's own file has the value as an ordinary setting. */
   "ordinary-setting": ["label"],
   /** The site the call goes to showed the agent this text (site-provenance.ts). */

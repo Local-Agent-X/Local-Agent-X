@@ -14,7 +14,7 @@ import { exportsOfOwners, programOf, rowsAskedByOwners, usesOf, type FileUse } f
 /** This folder's exports that find a secret or say whether something is one. */
 const FINDERS = [
   "scanForSecrets", "scanKnownSecretValues", "scanHeldValues", "scanKnownValues", "scanNormalizedView", "scanEncodedViews", "secretsWithEffect", "redactSecrets",
-  "CREDENTIAL_PATTERNS", "CREDENTIAL_KEY_PATTERNS", "CREDENTIAL_KEY_NAMES", "CREDENTIAL_KEY_TERMS", "CREDENTIAL_ENV_PREFIXES", "catalogMatches", "patternEvidence",
+  "CREDENTIAL_PATTERNS", "CREDENTIAL_KEY_PATTERNS", "CREDENTIAL_KEY_NAMES", "CREDENTIAL_KEY_TERMS", "CREDENTIAL_ENV_PREFIXES", "REPORTED_PATTERNS", "catalogMatches", "patternEvidence", "isVendorsKey",
   "namesCredential", "namesWhereCredentialLives", "isPlaceholderValue", "credentialNameClass", "nameHoldsCredential", "redact", "redactCredentials", "redactEventCredentials", "redactLeaves", "redactReference", "maskErrorText",
   "knownKeyFormatSpans", "maskKnownKeyFormats", "replacePemBlocks", "detectHighEntropyTokens", "looksRandom", "looksLikeKeyMaterial",
   "envCredentials", "isStrongValue", "isPlainValue", "isStoredSetting", "identifierStanding",
@@ -25,7 +25,7 @@ const FINDERS = [
 /** Its other exports: the table, text mechanics, sources, names of files. */
 const NOT_FINDERS = [
   "SECRET_EFFECTS", "SECRET_CLEARANCES", "hasSecretEffect", "canClearSecret", "sendVerdict", "matchTier", "readsShapes", "hasEffectWhateverFound", "restsAlsoOn", "envSecretEvidence", "disguisedEvidence",
-  "hexWordRuns", "isAnyBase64Char", "isDigit", "isHexDigit", "isStdBase64Char", "isUrlBase64Char", "isWordChar", "maximalRuns", "paddedClassRuns", "encodedFileSpans", "integrityDigestSpans", "isNameWithCode", "kindChanges",
+  "hexWordRuns", "isAnyBase64Char", "isDigit", "isHexDigit", "isStdBase64Char", "isUrlBase64Char", "isWordChar", "maximalRuns", "paddedClassRuns", "encodedFileSpans", "integrityDigestSpans", "isNameWithCode", "kindChanges", "hasRandomTexture", "hasRandomRun",
   "ENV_VALUE_MASK", "isMaskedDisplay", "maskForDisplay", "maskSecret", "maskValue", "isPlainNumber", "isPath", "isSwitchOrNumber", "isUrl", "isEmailAddress", "jwtRole",
   "ValueReader", "assignmentIn", "maskFrom", "parseEnvFile", "outboundPayloadParts", "isReferenceField", "isSecretScannedFile", "secretMatchPhrase",
   "ENCODED_SCHEMES", "decodeBudgetFor", "peelEncodedRuns", "decodedPayloadViews", "buildNormalizedView", "uninspectedMatch",
@@ -61,7 +61,7 @@ const ASKS: Record<string, Listed> = {
   "src/net/egress-send.ts": { uses: ["holdsLargerSecret", "scanKnownSecretValues", "userGaveSecret"], asks: ["refuse:wire", "user-typed"], why: "a secret with an approved one inside it is looked for before the approved one is taken out" },
   "src/net/egress-user-channel.ts": { uses: ["scanForSecrets"], asks: ["refuse:user-channel"], reads: ["ScanResult.clean"], why: "`clean` is the answer only while the row covers whatever is found (hasEffectWhateverFound)" },
   "src/self-edit/exfil-scan.ts": { uses: ["secretsWithEffect"], asks: ["hold:self-edit"], reads: NAMES_IT },
-  "src/threat/classification.ts": { uses: ["CREDENTIAL_KEY_NAMES", "CREDENTIAL_PATTERNS", "classifyData", "patternEvidence"], asks: ["restrict:result"], reads: ["CredentialPattern.type compared", "patternEvidence() compared"], ownPatterns: 3, why: "picks the vendors' shapes to score; the crypto ones have patterns of their own here, under another label" },
+  "src/threat/classification.ts": { uses: ["CREDENTIAL_KEY_NAMES", "CREDENTIAL_PATTERNS", "classifyData", "isVendorsKey"], asks: ["restrict:result"], reads: ["CredentialPattern.type compared"], ownPatterns: 3, why: "picks the vendors' shapes to score; the crypto ones have patterns of their own here, under another label" },
   "src/threat/tool-chain.ts": { uses: ["unvouchedSecretMatches"], asks: ["restrict:sent"], reads: NAMES_IT },
   "src/tool-execution/command-files.ts": { uses: ["envCredentials"], asks: ["hide:beside-template", "withhold:reshaped"] },
   "src/tool-execution/env-mask.ts": { uses: ["nameHoldsCredential"], asks: ["hide:output", "remember:env-file"], why: "a name beside a file's own value says where that value is printed" },

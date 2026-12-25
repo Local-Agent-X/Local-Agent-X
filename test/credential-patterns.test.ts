@@ -6,10 +6,11 @@ import {
 } from "../src/security/secrets/index.js";
 import { redactCredentials } from "../src/security/secrets/index.js";
 import { maskSecretValues } from "../src/data-lineage/index.js";
-import { catalogMatches, CREDENTIAL_PATTERNS, maskForDisplay } from "../src/security/secrets/credential-patterns.js";
-import { maskValue } from "../src/security/secrets/known-key-formats.js";
+import { catalogMatches, CREDENTIAL_PATTERNS, maskForDisplay, maskValue } from "../src/security/secrets/credential-patterns.js";
 
 const TAIL = "abcdef1234567890ABCDEFGH";
+const MIXED = "Zq8Rk2Wm5Tn9Xc4Vb7Lp".repeat(5);
+const b64url = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
 
 describe("credential-patterns — env-var name scrubbing", () => {
   it.each([
@@ -73,6 +74,23 @@ describe("credential-patterns — inline value redaction", () => {
     ["Telegram bot token", `123456789:${"A".repeat(35)}`],
     ["Discord token", `M${"A".repeat(23)}.Gabcd1.${"a".repeat(27)}`],
     ["GitLab PAT", `glpat-${TAIL}`],
+    // The exact formats, whose bodies must look random.
+    ["OpenAI scoped key, whole", `sk-proj-${MIXED.slice(0, 60)}_${MIXED.slice(0, 20)}`],
+    ["OpenRouter", `sk-or-v1-${"3f9a1c0e7b2d4f6a".repeat(4)}`],
+    ["xAI, whole", `xai-${MIXED.slice(0, 80)}`],
+    ["Google API key, random", `AIza${MIXED.slice(0, 35)}`],
+    ["Cerebras", `csk-${MIXED.toLowerCase().slice(0, 48)}`],
+    ["Groq", `gsk_${MIXED.slice(0, 52)}`],
+    ["Hugging Face", `hf_${"AbCdEfGhIjKlMnOpQ".repeat(2)}`],
+    ["Perplexity", `pplx-${MIXED.slice(0, 48)}`],
+    ["NVIDIA", `nvapi-${MIXED.slice(0, 64)}`],
+    ["ElevenLabs", `sk_${"3f9a1c0e7b2d4f6a".repeat(3)}`],
+    ["Google OAuth client secret", `GOCSPX-${MIXED.slice(0, 28)}`],
+    ["Slack app token", `xapp-1-A0123456789-1234567890123-${"3f9a1c0e7b2d4f6a".repeat(4)}`],
+    ["Stripe restricted", `rk_live_${MIXED.slice(0, 40)}`],
+    ["Stripe webhook secret", `whsec_${MIXED.slice(0, 32)}`],
+    ["AWS temporary key", `ASIA${"ZQ7RK2WM5TN3XC4V"}`],
+    ["Supabase service key", `${b64url({ alg: "HS256", typ: "JWT" })}.${b64url({ role: "service_role", iss: "supabase" })}.${MIXED.slice(0, 43)}`],
     ["AWS access key", `AKIAABCDEFGHIJKLMNOP`],
     ["AWS secret key", `aws_secret_access_key = ${"A".repeat(40)}`],
     ["GCP service account", `"type": "service_account"`],

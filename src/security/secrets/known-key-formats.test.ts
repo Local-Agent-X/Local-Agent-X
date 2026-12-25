@@ -3,8 +3,7 @@
 // and leaves everything that only resembles one.
 import { randomBytes, randomInt } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { redact } from "./credential-patterns.js";
-import { maskKnownKeyFormats } from "./known-key-formats.js";
+import { maskKnownKeyFormats, redact } from "./credential-patterns.js";
 import { scanForSecrets } from "./secret-scanner.js";
 
 const B62 = "Zq8Rk2Wm5Tn9Xc4Vb7Lp".repeat(8);

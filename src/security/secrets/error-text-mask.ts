@@ -12,10 +12,10 @@
 //
 // Every pattern is linear in the text: no two neighbouring quantifiers share a
 // character they could trade, and nothing is rescanned from inside a run.
-import { CREDENTIAL_KEY_NAMES, isPlainNumber, patternEvidence, redact, type CredentialPattern } from "./credential-patterns.js";
+import { CREDENTIAL_KEY_NAMES, isPlainNumber, patternEvidence, redact, replacePemBlocks, type CredentialPattern } from "./credential-patterns.js";
 import { hasSecretEffect } from "./evidence.js";
-import { kindChanges, replacePemBlocks } from "./known-key-formats.js";
 import { redactKnownSecrets } from "./known-secrets.js";
+import { kindChanges } from "./random-texture.js";
 
 const MASK = "[REDACTED]";
 

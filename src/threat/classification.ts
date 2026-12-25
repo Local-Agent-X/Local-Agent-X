@@ -2,7 +2,7 @@
 // DATA CLASSIFICATION — Tag tool results with sensitivity labels
 // ═══════════════════════════════════════════════════════════════════
 
-import { CREDENTIAL_KEY_NAMES, CREDENTIAL_PATTERNS, hasSecretEffect, patternEvidence, type SecretEvidence } from "../security/secrets/index.js";
+import { CREDENTIAL_KEY_NAMES, CREDENTIAL_PATTERNS, hasSecretEffect, isVendorsKey, type SecretEvidence } from "../security/secrets/index.js";
 import { EXTERNAL_CONTENT_BLOCK_RE, EXTERNAL_CONTENT_UNTERMINATED_RE } from "../external-content-markers.js";
 
 export type DataLabel =
@@ -99,8 +99,8 @@ export function isLiveCredentialAssignment(match: string): boolean {
 // guess and the crypto entries are scored below, under their own label.
 // Non-global copies: `test` on a /g regex keeps lastIndex.
 const VENDOR_TOKEN_PATTERNS = CREDENTIAL_PATTERNS
-  .filter((p) => patternEvidence(p) === "format" && p.type !== "crypto")
-  .map((p) => new RegExp(p.regex.source, p.regex.flags.replace("g", "")));
+  .filter((p) => isVendorsKey(p.evidence) && p.evidence !== "exact" && p.type !== "crypto")
+  .map((p) => ({ evidence: p.evidence, pattern: new RegExp(p.regex.source, p.regex.flags.replace("g", "")) }));
 
 interface ClassificationPattern {
   label: DataLabel;
@@ -116,7 +116,7 @@ const ALL_PATTERNS: readonly ClassificationPattern[] = [
   // Credentials. A prefix alone is not a credential: case-insensitive bare
   // prefixes scored the sk-SK locale, "Akiane", and "bearer of this card".
   // Each needs its exact case and a token body, as the redaction catalog does.
-  ...VENDOR_TOKEN_PATTERNS.map((pattern) => ({ label: "credentials" as const, pattern, confidence: 0.95, evidence: "format" as const })),
+  ...VENDOR_TOKEN_PATTERNS.map((shape) => ({ label: "credentials" as const, ...shape, confidence: 0.95 })),
   { label: "credentials", pattern: /\b[Bb]earer\s+[A-Za-z0-9._~+/-]{20,}/, confidence: 0.95, evidence: "label" },
   // Key list comes from the credential catalog (CREDENTIAL_KEY_NAMES), NOT a local
   // copy. The local copy had drifted: it omitted authorization / access_key /

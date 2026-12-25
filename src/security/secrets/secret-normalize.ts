@@ -10,7 +10,7 @@
  * encoding handling.
  */
 
-import { CREDENTIAL_PATTERNS, catalogMatches, patternEvidence } from "./credential-patterns.js";
+import { REPORTED_PATTERNS, catalogMatches, isVendorsKey } from "./credential-patterns.js";
 import { normalizeHomoglyphs, stripControlChars } from "../../sanitize.js";
 import { restsAlsoOn, type SecretEvidence } from "./evidence.js";
 import { knownEvidence, knownSecretValues, hasKnownSecretValues } from "./known-secrets.js";
@@ -97,8 +97,9 @@ export function scanNormalizedView(
   if (normalized === text) return [];
 
   const out: SecretMatch[] = [];
-  for (const pattern of CREDENTIAL_PATTERNS) {
+  for (const pattern of REPORTED_PATTERNS) {
     for (const match of catalogMatches(pattern, normalized)) {
+      const evidence = disguisedEvidence(pattern, match);
       const ns = match.index;
       const ne = match.index + match[0].length;
       const origStart = outToOrig[ns] ?? ns;
@@ -109,15 +110,15 @@ export function scanNormalizedView(
       // A label's guess over it does not speak for a key it did not recognise.
       const covering = rawMatches.filter(r => r.startIndex <= origStart && r.endIndex >= origEnd);
       if (covering.length > 0) {
-        if (patternEvidence(pattern) === "format" && covering.every((r) => r.evidence === "label" || r.evidence === "connection")) {
-          for (const r of covering) restsAlsoOn(r, [disguisedEvidence(pattern)]);
+        if (isVendorsKey(pattern.evidence) && covering.every((r) => r.evidence === "label" || r.evidence === "connection")) {
+          for (const r of covering) restsAlsoOn(r, [evidence]);
         }
         continue;
       }
       const value = match[1] || match[0];
       out.push({
         type: "obfuscated",
-        evidence: disguisedEvidence(pattern),
+        evidence,
         pattern: `${pattern.name} (unicode)`,
         value: value.slice(0, 20) + (value.length > 20 ? "..." : ""),
         masked: maskSecret(value),

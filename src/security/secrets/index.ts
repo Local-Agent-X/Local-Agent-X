@@ -27,13 +27,12 @@ export {
 	PROJECTION_SECRETS_DIRNAME,
 	CONTAINER_SECRETS_MOUNT,
 } from "./known-secrets.js";
-export { CREDENTIAL_ENV_PREFIXES, CREDENTIAL_KEY_PATTERNS, CREDENTIAL_KEY_NAMES, CREDENTIAL_PATTERNS, patternEvidence, redact, maskForDisplay, isMaskedDisplay, namesCredential } from "./credential-patterns.js";
+export { CREDENTIAL_ENV_PREFIXES, CREDENTIAL_KEY_PATTERNS, CREDENTIAL_KEY_NAMES, CREDENTIAL_PATTERNS, isVendorsKey, redact, maskForDisplay, isMaskedDisplay, namesCredential, knownKeyFormatSpans } from "./credential-patterns.js";
 export { credentialNameClass, nameHoldsCredential } from "./credential-name-words.js";
 export { hasSecretEffect, sendVerdict, canClearSecret, readsShapes, hasEffectWhateverFound } from "./evidence.js";
 export type { SecretEvidence, SecretEffect, SecretFinding } from "./evidence.js";
 export type { SecretMatch } from "./secret-scanner.js";
 export { redactCredentials, redactEventCredentials, redactLeaves } from "./credentials.js";
-export { knownKeyFormatSpans } from "./known-key-formats.js";
 export { maskErrorText } from "./error-text-mask.js";
 export { isReferenceField, redactReference } from "./reference-fields.js";
 export { outboundPayloadParts } from "./outbound-payload.js";

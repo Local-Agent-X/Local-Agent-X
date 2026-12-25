@@ -36,7 +36,7 @@
  * detection remains the primary control.
  */
 
-import { kindChanges } from "./known-key-formats.js";
+import { kindChanges } from "./random-texture.js";
 import { hexWordRuns, isStdBase64Char, isUrlBase64Char, paddedClassRuns } from "./char-runs.js";
 import { encodedFileSpans } from "./encoded-file-spans.js";
 import { integrityDigestSpans } from "./integrity-digest-spans.js";

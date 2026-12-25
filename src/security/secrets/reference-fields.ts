@@ -7,8 +7,7 @@
 // URL's sign-in and query, where credentials ride.
 //
 // The one list. A new field that names something to open or address goes here.
-import { redact } from "./credential-patterns.js";
-import { maskKnownKeyFormats } from "./known-key-formats.js";
+import { maskKnownKeyFormats, redact } from "./credential-patterns.js";
 
 const REFERENCE_FIELDS: ReadonlySet<string> = new Set([
   // Files and folders: tool arguments, metadata.fileChange.path, a chart's or deck's file, wrapUp.open, a row's _files.

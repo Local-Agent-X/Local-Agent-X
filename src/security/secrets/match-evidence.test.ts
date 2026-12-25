@@ -1,7 +1,7 @@
 // What each finder says its finding rests on. evidence.ts decides by that
 // alone, so a finder that says the wrong kind gives a value another's effects.
 import { afterEach, describe, expect, it } from "vitest";
-import { CREDENTIAL_PATTERNS, patternEvidence } from "./credential-patterns.js";
+import { CREDENTIAL_PATTERNS } from "./credential-patterns.js";
 import { envCredentials, envSecretEvidence } from "./env-credentials.js";
 import { canClearSecret, hasSecretEffect, sendVerdict } from "./evidence.js";
 import { envSecretSource, knownEvidence, registerRedactedSecretValue, unregisterRedactedSecretValue, vaultSecretSource } from "./known-secrets.js";
@@ -90,11 +90,23 @@ describe("a match says what it rests on", () => {
     expect(evidence("DB_PASSWORD", "postgres")).toEqual(["setting-guess"]);
   });
 
-  it("every shape of the catalog rests on one of four", () => {
+  it("every entry of the catalog says what it rests on, and a confirmed one who confirms it", () => {
     const by = new Map<string, Set<string>>();
-    for (const p of CREDENTIAL_PATTERNS) by.set(patternEvidence(p), (by.get(patternEvidence(p)) ?? new Set()).add(p.type));
+    for (const p of CREDENTIAL_PATTERNS) by.set(p.evidence, (by.get(p.evidence) ?? new Set()).add(p.type));
     expect(Object.fromEntries([...by].map(([evidence, types]) => [evidence, [...types].toSorted()]))).toEqual({
-      format: ["api_key", "cloud", "comm", "crypto", "vcs"], marker: ["cloud", "crypto"], connection: ["database"], label: ["generic"],
+      exact: ["api_key", "cloud", "comm"], format: ["crypto"], prefix: ["api_key", "cloud", "comm", "vcs"], marker: ["cloud", "crypto"], connection: ["database"], label: ["generic"],
     });
+    for (const p of CREDENTIAL_PATTERNS) {
+      expect(p.source !== undefined, p.name).toBe(p.evidence === "exact" || p.evidence === "format");
+      expect(p.confirmed === undefined || p.evidence === "prefix", p.name).toBe(true);
+    }
+  });
+
+  it.each([
+    ["the structure the vendor confirms", VENDOR, "format"],
+    ["the prefix and other text", `ghp_${"a".repeat(40)}`, "prefix"],
+    ["a prefix whose vendor confirms no structure", `lin_api_${RANDOM}`, "prefix"],
+  ] as const)("a vendor's prefix over %s", (_what, key, evidence) => {
+    expect(kinds(`x ${key} y`)).toContain(evidence);
   });
 });

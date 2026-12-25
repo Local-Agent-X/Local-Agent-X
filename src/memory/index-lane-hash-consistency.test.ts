@@ -139,10 +139,15 @@ describe.each(LANES)("a change to a 90-day-old page through the %s lane", (_lane
       expect(changed.n).toBeGreaterThan(0);
     });
 
-  it("an edited fact is fresh and its neighbours keep their age", async () => {
+  it("CRLF line ends and a byte-order mark change no chunk and no age", async () => {
+    await change(LONG_PAGE, `\uFEFF${LONG_PAGE.replace(/\n/g, "\r\n")}`);
+    for (const old of ["hardened nozzles", "plate fact line 59 ", "slicer fact line 2 "]) expect(ageDays(old)).toBe(90);
+    expect(memory["db"].prepare("SELECT COUNT(*) AS n FROM chunks WHERE changed_at IS NOT NULL").get()).toEqual({ n: 0 });
+  });
+
+  it("an edited fact leaves its neighbours their age, in its own section too", async () => {
     await change("uses hardened nozzles", "uses brass nozzles");
-    expect(ageDays("brass nozzles")).toBe(0);
-    for (const old of ["plate fact line 0 ", "plate fact line 59 ", "slicer fact line 2 "]) expect(ageDays(old)).toBe(90);
+    for (const old of ["nozzle fact line 0 ", "plate fact line 0 ", "plate fact line 59 ", "slicer fact line 2 "]) expect(ageDays(old)).toBe(90);
   });
 });
 
@@ -154,6 +159,21 @@ it("both lanes at once leave one set of chunks, found once", async () => {
   expect(new Set(hashes).size).toBe(hashes.length);
   const hits = (await memory.search("bambu hardened nozzles", { maxResults: 10 })).filter((h) => h.snippet.includes("uses hardened"));
   expect(hits).toHaveLength(1);
+});
+
+it("a file indexed again between a search's two lookups is found once", async () => {
+  const embedder = countingEmbedder();
+  const embed = embedder.embed;
+  // The query is embedded after the keyword lookup and before the vector one.
+  embedder.embed = async (text) => { await uni.reindexStore("entity", { force: true }); return embed(text); };
+  await memory.setEmbeddingProvider(embedder);
+  writeFileSync(join(tempDir, "memory/bank/entities/bambu.md"), LONG_PAGE);
+  await sync();
+  const ids = rows(memory, "id").map((r) => r.id);
+  const hits = await memory.search("hardened nozzles", { maxResults: 20 });
+  expect(rows(memory, "id").some((r) => ids.includes(r.id))).toBe(false);
+  expect(hits.length).toBeGreaterThan(1);
+  expect(new Set(hits.map((h) => h.snippet)).size).toBe(hits.length);
 });
 
 it("an older read that finishes last does not put the old text back", async () => {

@@ -9,6 +9,7 @@ import { redactForMemoryIndex } from "./utils.js";
 import { yieldEventLoop } from "../util/time.js";
 import { pruneEmbeddingCache } from "./index-embedding.js";
 import { listMemoryFiles, listSessionFiles } from "./index-files.js";
+import { dropOldCopies } from "./index-old-copies.js";
 import { PROJECT_DOC_PATH_ROOT } from "./project-docs/paths.js";
 import { INBOX_PATH_ROOT } from "./inbox-recall.js";
 
@@ -126,6 +127,8 @@ export interface SyncDeps {
   db: InstanceType<typeof Database>;
   /** Bring one changed file's chunks up to date (index-memory-file.ts). */
   indexFile(path: string, source: FileSource): Promise<unknown>;
+  /** Whether chunks written now would get no vector (embedding-reach.ts). */
+  embedderWithheld(): boolean;
   config: MemoryConfig;
   hasFts: boolean;
   hasVec: boolean;
@@ -153,6 +156,12 @@ export async function syncIndex(deps: SyncDeps): Promise<void> {
         .get(file.path) as { hash: string } | undefined;
 
       if (existing && existing.hash === file.hash) continue;
+      // Queued to be cut again (a blank stamp), its text already searchable. A
+      // pass a private chat's search started would trade its vectors for none.
+      if (existing?.hash === "" && deps.embedderWithheld()) {
+        deps.dirtyRef.value = true;
+        continue;
+      }
 
       if (file.source === "session" && existing) {
         const delta = deps.sessionDeltas.get(file.path);
@@ -177,7 +186,17 @@ export async function syncIndex(deps: SyncDeps): Promise<void> {
         }
       }
 
-      await deps.indexFile(file.path, file.source as FileSource);
+      try {
+        await deps.indexFile(file.path, file.source as FileSource);
+      } catch (e) {
+        if (!deps.db.open) throw e; // the index was closed under the pass
+        // One file's trouble must not keep the files after it, or the sweep of
+        // removed ones below, from being done. It stays unstamped: tried again.
+        logger.error(`[memory] Could not index ${file.path}, kept as it was:`, (e as Error).message);
+        deps.dirtyRef.value = true;
+        await yieldEventLoop();
+        continue;
+      }
       // A pass over many changed files runs beside chats and searches.
       await yieldEventLoop();
 
@@ -206,6 +225,7 @@ export async function syncIndex(deps: SyncDeps): Promise<void> {
         !path.startsWith(INBOX_PATH_ROOT) &&
         !path.startsWith(archivePrefix)
       ) {
+        await dropOldCopies(deps.db, deps.hasFts, deps.hasVec, path);
         removeFile(deps.db, deps.hasFts, deps.hasVec, path);
       }
     }

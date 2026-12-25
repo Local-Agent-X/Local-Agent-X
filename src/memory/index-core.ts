@@ -27,6 +27,7 @@ import * as ImportRecall from "./import-recall.js";
 import { getLayout } from "./atlas-layout.js";
 import { MemoryFactsBase } from "./index-core/facts-base.js";
 import { BackgroundReembed } from "./index-core-reembed.js";
+import { withholdsFromThisWork } from "./embedding-reach.js";
 import { restoreFacts, snapshotFacts, type FactsRestoreResult, type SnapshotResult } from "./db-backup.js";
 
 import { createLogger } from "../logger.js";
@@ -166,7 +167,10 @@ export class MemoryIndex extends MemoryFactsBase {
       if (!ui) return;
       if (target === "daily-log") await ui.indexDailyLog();
       else if (target === "entity" && slug) await ui.indexEntityPage(slug);
-    } catch { /* no-op */ }
+    } catch (e) {
+      // The file is on disk and the index is dirty, so the next pass retries it.
+      logger.warn(`[memory] ${slug ?? target} not indexed as it was saved, left to the next pass: ${(e as Error).message}`);
+    }
   }
 
   // ── Embedding Provider ──
@@ -187,6 +191,7 @@ export class MemoryIndex extends MemoryFactsBase {
     this.embeddingProvider = provider;
     const { verdict, hasVec } = await Embedding.attachEmbeddingProvider(this.db, provider, () => !swap.stale());
     if (swap.stale()) return;
+    this.reembed.mayRetry = verdict !== "degraded";
     if (hasVec) this.hasVec = true;
     // Drain legacy JSON-text vectors to float32 blobs, THEN backfill anything
     // missing a vector — a provider switch just wiped them, an earlier embed
@@ -218,6 +223,7 @@ export class MemoryIndex extends MemoryFactsBase {
     this.syncRun = Sync.syncIndex({
       db: this.db,
       indexFile: (path, source) => this.indexFile(path, source),
+      embedderWithheld: () => withholdsFromThisWork(this.embeddingProvider),
       config: this.config,
       hasFts: this.hasFts,
       hasVec: this.hasVec,
@@ -270,7 +276,7 @@ export class MemoryIndex extends MemoryFactsBase {
   ): Promise<IndexResult> {
     return Ingest.indexChunksIdempotent(
       this.db, this.embeddingProvider, this.config, this.hasFts, this.hasVec,
-      chunks, virtualPath, source, options,
+      chunks, virtualPath, source, { onUnembedded: () => this.reembed.retryLater(), ...options },
     );
   }
 

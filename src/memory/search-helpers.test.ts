@@ -16,7 +16,7 @@ import { migrateSchema } from "./index-schema.js";
 import { searchKeyword } from "./index-search/keyword-search.js";
 import { postProcess } from "./index-search/post-process.js";
 import { searchVector } from "./index-search/vector-search.js";
-import { describeChunkProvenance, mergeHybridResults, toSearchResult } from "./search-helpers.js";
+import { describeChunkProvenance, foldSameText, mergeHybridResults, toSearchResult } from "./search-helpers.js";
 import { DEFAULT_MEMORY_CONFIG, type Chunk, type ChunkMetadata, type ChunkSourceType, type MemorySearchResult } from "./types.js";
 import { memorySearchTool } from "./tools/search/memory-search.js";
 import { searchPastSessionsTool } from "./tools/search/search-past-sessions.js";
@@ -77,6 +77,28 @@ describe("mergeHybridResults chunk identity (CM-4)", () => {
     expect(results).toHaveLength(2);
     expect(results.find((r) => r.snippet === "chunk a")!.score).toBeCloseTo(0.5 * 0.9 + 0.5 * 0.5);
     expect(results.find((r) => r.snippet === "chunk b")!.score).toBeCloseTo(0.35);
+  });
+});
+
+describe("foldSameText: a file indexed again between the two searches", () => {
+  it("gives one hit for one text of a path, under the newer row's id", () => {
+    const old = chunk({ id: 1, path: "memory/a.md", text: "- likes tea\n", score: 0.6 });
+    const now = chunk({ id: 9, path: "memory/a.md", text: "- likes  tea", score: 0.8 });
+    const { keyword, vector } = foldSameText([old], [now]);
+    expect(keyword.map((c) => c.id)).toEqual([9]);
+    const merged = mergeHybridResults(keyword, vector, 0.7, 0.3, SNIPPET_MAX);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].score).toBeCloseTo(0.7 * 0.8 + 0.3 * 0.6);
+  });
+
+  it("drops a second row of the same text within one channel, keeping the better hit", () => {
+    const rows = [chunk({ id: 1, text: "same", score: 0.9 }), chunk({ id: 2, text: "same", score: 0.4 })];
+    expect(foldSameText(rows, []).keyword.map((c) => [c.id, c.score])).toEqual([[1, 0.9]]);
+  });
+
+  it("keeps the same words said in two places", () => {
+    const [a, b] = [chunk({ id: 1, path: "sessions/a.jsonl", text: "ok", score: 1 }), chunk({ id: 2, path: "sessions/b.jsonl", text: "ok", score: 1 })];
+    expect(foldSameText([a], [b])).toEqual({ keyword: [a], vector: [b] });
   });
 });
 

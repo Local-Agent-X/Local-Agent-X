@@ -6,6 +6,7 @@ import { encodeEmbedding } from "./embedding-codec.js";
 import { withChunkProvenance } from "./search-helpers.js";
 import { embeddableChunks } from "./embedding-reach.js";
 import { chunkClocks, type PriorChunk } from "./chunk-clock.js";
+import { dropOldCopies } from "./index-old-copies.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("memory.index-ingest");
@@ -25,6 +26,8 @@ export interface IndexWriteOptions {
   stamp?: FileStamp;
   /** Rewrite every chunk, not only those whose text changed. */
   force?: boolean;
+  /** Told when chunks are stored without the vector the provider owed them. */
+  onUnembedded?: () => void;
 }
 
 export function fileStamp(path: string): FileStamp | null {
@@ -38,15 +41,16 @@ export function fileStamp(path: string): FileStamp | null {
 
 /** Give each chunk its vector where the provider may have it
  *  (embedding-reach.ts: a project document and a private chat's transcript go to
- *  no embedder off this machine). Every chunk row is written here, so no path to
- *  the index, a re-cut included, goes round that. Never throws: a
- *  chunk without one is still found by keyword and is embedded later by the
- *  background pass (index-core-reembed.ts), so the gap is logged, not fatal. */
+ *  no embedder off this machine); returns how many it owed and did not give.
+ *  Every chunk row is written here, so no path to the index, a re-cut included,
+ *  goes round that. Never throws: a chunk without one is still found by keyword
+ *  and is embedded later by the background pass (index-core-reembed.ts), so the
+ *  gap is logged, not fatal. */
 async function embedForIndex(
   db: InstanceType<typeof Database>, provider: EmbeddingProvider | null, config: MemoryConfig, chunks: Chunk[], path: string, source: string,
-): Promise<void> {
+): Promise<number> {
   const toEmbed = provider ? embeddableChunks(provider, source, chunks) : [];
-  if (toEmbed.length === 0) return;
+  if (toEmbed.length === 0) return 0;
   try {
     await embedChunksWithRetry(db, provider, config, toEmbed);
   } catch (e) {
@@ -61,6 +65,7 @@ async function embedForIndex(
       `(vector-invisible until background re-embed) — embedding provider likely unavailable`
     );
   }
+  return unembedded;
 }
 
 /**
@@ -88,10 +93,11 @@ export async function indexChunksIdempotent(
   for (const chunk of chunks) {
     chunk.metadata = withChunkProvenance(source, chunk.metadata ?? {});
   }
+  await dropOldCopies(db, hasFts, hasVec, virtualPath);
   const { toInsert } = planChunkWrites(db, chunks, virtualPath, source, force);
-  await embedForIndex(db, embeddingProvider, config, toInsert, virtualPath, source);
+  const unembedded = await embedForIndex(db, embeddingProvider, config, toInsert, virtualPath, source);
 
-  return db.transaction(() => {
+  const result = db.transaction(() => {
     if (stamp && supersededRead(db, virtualPath, stamp)) return { added: 0, removed: 0, unchanged: countRows(db, virtualPath) };
     // Decided again here, not from the read before the embedding await: two
     // re-indexes of one path in flight both planned the same insert and both
@@ -106,6 +112,8 @@ export async function indexChunksIdempotent(
       unchanged: plan.existing.length - plan.toDelete.length,
     };
   }).immediate();
+  if (unembedded > 0) options.onUnembedded?.();
+  return result;
 }
 
 /** True when this read of a file must not be written: the file is gone, or a
@@ -139,8 +147,8 @@ function replaceChunks(
   db: InstanceType<typeof Database>, hasFts: boolean, hasVec: boolean,
   plan: ChunkWritePlan, chunks: Chunk[], path: string, source: string,
 ): void {
-  const prior = (db.prepare("SELECT content_hash AS hash, text, updated_at AS age, COALESCE(changed_at, updated_at) AS changed FROM chunks WHERE path = ?")
-    .all(path) as PriorChunk[]);
+  const prior = db.prepare(`SELECT content_hash AS hash, text, start_line AS startLine, end_line AS endLine,
+    updated_at AS age, COALESCE(changed_at, updated_at) AS changed FROM chunks WHERE path = ? ORDER BY start_line, end_line, id`).all(path) as PriorChunk[];
   const clockOf = chunkClocks(prior, chunks, source, Date.now());
 
   const delChunk = db.prepare("DELETE FROM chunks WHERE id = ?");

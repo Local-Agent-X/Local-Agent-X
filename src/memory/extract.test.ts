@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -70,12 +70,24 @@ describe("memory consolidation persistence", () => {
     const page = (text: string) => [{ path, source: "entity", startLine: 1, endLine: 2, text, hash: text }];
     await memory.indexChunks(page("- The printer is blue."), path, "entity");
     memory["db"].prepare("UPDATE chunks SET updated_at = 1000, changed_at = NULL").run();
-    dispatch.mockResolvedValue("- W(c=0.9) @bambu: The printer moved to the garage");
+    dispatch.mockImplementation(async (args: { prompt: string }) =>
+      args.prompt.includes("memory-consolidation assistant") ? "- W(c=0.9) @bambu: The printer moved to the garage" : "OP=ADD TARGET=- REASON=new info");
     expect((await runExtraction(memory, { lookbackHours: 1 })).chunksAnalyzed).toBe(0);
 
     await memory.indexChunks(page("- The printer moved to the garage.\n- The printer is blue."), path, "entity");
     expect(memory["db"].prepare("SELECT updated_at FROM chunks").get()).toEqual({ updated_at: 1000 });
     expect((await runExtraction(memory, { lookbackHours: 1 })).chunksAnalyzed).toBe(1);
+    // Nothing on the page dates the new fact, and the chunk's age is the old
+    // fact's: it is saved with no date of its own, which the page says.
+    expect(memory.recallByKind("world")[0]).toMatchObject({ content: expect.stringContaining("The printer moved to the garage"), occurredAt: null });
+    expect(readFileSync(join(dir, "memory", "bank", "entities", "bambu.md"), "utf-8")).toMatch(/moved to the garage — \*date unknown\* \(recorded \d{4}/);
+  });
+
+  it("dates a fact by the day its chunk records", async () => {
+    seedChunk(memory, "memory/2026-03-04.md", "Moved the printer.", { metadata: { date: "2026-03-04" } });
+    dispatch.mockResolvedValue("- W(c=0.9) @bambu: The printer moved");
+    await runExtraction(memory, { lookbackHours: 1 });
+    expect(memory.recallByKind("world")[0].occurredAt).toBe(Date.parse("2026-03-04"));
   });
 
   it("classifies a mixed group conservatively when any member is untrusted", async () => {

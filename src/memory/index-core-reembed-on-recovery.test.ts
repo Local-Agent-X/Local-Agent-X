@@ -10,7 +10,7 @@
  * instead of re-scanning back-to-back on every serving↔non-serving flap.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtempSync, rmSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryIndex } from "./index.js";
@@ -220,5 +220,42 @@ describe("re-embed flap backoff", () => {
     reembed.dispose();
     expect(reembed["deferredKick"]).toBeNull();
     expect(reembed["backoffMs"]).toBe(0);
+  });
+});
+
+describe("chunks left without a vector by a provider that signals nothing", () => {
+  /** A cloud embedder: no onRecovered, empty vectors while it cannot be reached. */
+  const cloud = () => {
+    const provider = recoverableProvider();
+    return Object.assign(provider, { onRecovered: undefined });
+  };
+
+  it("are embedded by a later pass, with no restart, attach or signal", async () => {
+    const provider = cloud();
+    await memory.setEmbeddingProvider(provider);
+    const page = join(tempDir, "memory", "note.md");
+    writeFileSync(page, "# Note\n\n- likes tea\n");
+    await memory.indexFile(page, "personality");
+    expect(missing()).toBe(0);
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      // As in a re-cut: a stored chunk is replaced while the embedder is down.
+      provider.serving = false;
+      writeFileSync(page, "# Note\n\n- likes tea\n- and boats\n");
+      await memory.indexFile(page, "personality");
+      expect(missing()).toBe(1);
+      await vi.advanceTimersByTimeAsync(61_000); // the first retry fails too
+      await vi.waitFor(() => expect(memory["reembed"]["inProgress"]).toBe(false));
+      expect(missing()).toBe(1);
+
+      provider.serving = true;
+      await vi.advanceTimersByTimeAsync(121_000);
+      await vi.waitFor(() => expect(missing()).toBe(0));
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(memory["reembed"]["deferredKick"]).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

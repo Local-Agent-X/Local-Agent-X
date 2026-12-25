@@ -1,11 +1,13 @@
 // A project document's text goes only to an embedder on this machine, on
 // every path that embeds (first index and the background re-embed), and the
 // memory sync never sweeps project documents away as missing files.
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { markSessionPrivate } from "../session/private-session.js";
+import { LocalOnlyEmbeddingGuard } from "../embedding-providers/local-only-guard.js";
+import type { ExtendedEmbeddingProvider } from "../embedding-providers/types.js";
+import { markSessionPrivate, runForSession } from "../session/private-session.js";
 import { MemoryIndex } from "./index.js";
 import { _createUniversalIndexForTest, type UniversalIndex } from "./universal-index.js";
 import { countChunksMissingEmbedding, reembedMissingChunks } from "./index-embedding.js";
@@ -150,6 +152,73 @@ describe("which embedder sees a private chat's transcript", () => {
     const kept = memory["db"].prepare("SELECT embedding FROM chunks WHERE session_id = 'chat-private'").all() as Array<{ embedding: unknown }>;
     expect(kept.length).toBeGreaterThan(1);
     expect(kept.every((c) => c.embedding === null)).toBe(true);
+  });
+});
+
+describe("work done for a private chat, with a cloud embedder that refuses it", () => {
+  const before = process.env.LAX_DATA_DIR;
+  beforeEach(() => { process.env.LAX_DATA_DIR = tempDir; markSessionPrivate("chat-private"); });
+  afterEach(() => { if (before === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = before; });
+  const forPrivateChat = <T>(work: () => Promise<T>) => runForSession("chat-private", work);
+  const guarded = (cloud: EmbeddingProvider) =>
+    new LocalOnlyEmbeddingGuard({ ...cloud, maxBatchSize: 100, embedQuery: cloud.embed } as ExtendedEmbeddingProvider);
+  const page = () => join(tempDir, "memory", "note.md");
+
+  it("a search of its does not cut the memory files again without their vectors; the next chat's does, with them", async () => {
+    const cloud = recordingProvider(false);
+    await memory.setEmbeddingProvider(guarded(cloud));
+    writeFileSync(page(), "# Note\n\n- likes tea\n");
+    await memory.indexFile(page(), "personality");
+    expect(embeddedCount(page())).toBe(1);
+    const db = memory["db"];
+    db.prepare("UPDATE chunks SET content_hash = 'old-cut'").run();
+    db.prepare("UPDATE files SET hash = ''").run();
+    db.prepare("DELETE FROM embedding_cache").run();
+    cloud.seen.length = 0;
+
+    memory.markDirty();
+    const hits = await forPrivateChat(() => memory.search("tea", { minScore: -1 }));
+    await memory.sync(); // the pass that search started, if it still runs
+    expect(hits.some((h) => h.path === page())).toBe(true);
+    await memory.sync();
+    expect(cloud.seen.filter((t) => t.includes("likes tea"))).toEqual(["# Note\n\n- likes tea"]);
+    expect(embeddedCount(page())).toBe(1);
+    expect(db.prepare("SELECT hash FROM files WHERE hash = ''").all()).toEqual([]);
+  });
+
+  it("sends nothing, and is not taken for an outage to retry; another chat's outage is", async () => {
+    const cloud = recordingProvider(false);
+    await memory.setEmbeddingProvider(guarded(cloud));
+    writeFileSync(page(), "# Note\n\n- likes tea\n");
+    await forPrivateChat(() => memory.indexFile(page(), "personality"));
+    expect(cloud.seen).toEqual([]);
+    expect(memory["reembed"]["deferredKick"]).toBeNull();
+
+    cloud.embedBatch = async (texts) => texts.map(() => [0, 0, 0, 0]);
+    await memory.setEmbeddingProvider(guarded(cloud));
+    writeFileSync(page(), "# Note\n\n- likes tea and boats\n");
+    await memory.indexFile(page(), "personality");
+    expect(memory["reembed"]["deferredKick"]).not.toBeNull();
+  });
+
+  it("the pass that goes back for missing vectors leaves a private transcript out", async () => {
+    const cloud = recordingProvider(false);
+    await memory.setEmbeddingProvider(cloud);
+    for (const id of ["chat-private", "chat-plain"]) {
+      await memory.indexChunks([{ ...chunk(`said in ${id}`), metadata: { session_id: id } as Chunk["metadata"] }], `sessions/${id}.jsonl`, "session");
+    }
+    memory["db"].prepare("UPDATE chunks SET embedding = NULL").run();
+    memory["db"].prepare("DELETE FROM embedding_cache").run();
+    cloud.seen.length = 0;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      memory["reembed"].retryLater();
+      await vi.advanceTimersByTimeAsync(61_000);
+      await vi.waitFor(() => expect(countChunksMissingEmbedding(memory["db"], cloud)).toBe(0));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(cloud.seen).toEqual(["said in chat-plain"]);
   });
 });
 

@@ -1,5 +1,5 @@
 import type { Chunk, EmbeddingProvider } from "./types.js";
-import { isPrivateSession, privateSessionIds } from "../session/private-session.js";
+import { isPrivateSession, privateSessionIds, privateSessionInScope } from "../session/private-session.js";
 
 // Which chunks a provider may be handed to embed. A project document is the
 // user's file, so its text goes only to an embedder running on this machine:
@@ -16,6 +16,14 @@ export function mayEmbed(provider: EmbeddingProvider, source: string, sessionId?
 /** The chunks of `source` that `provider` may embed. */
 export function embeddableChunks(provider: EmbeddingProvider, source: string, chunks: Chunk[]): Chunk[] {
   return chunks.filter((c) => mayEmbed(provider, source, c.metadata?.session_id));
+}
+
+/** Whether `provider` gives no vectors to the work now running: a private chat's,
+ *  with an embedder off this machine (embedding-providers/local-only-guard.ts).
+ *  It refuses rather than fails, and serves the next chat, so nothing is gained
+ *  by trying it again and nothing should be rewritten to do without it. */
+export function withholdsFromThisWork(provider: EmbeddingProvider | null): boolean {
+  return !!provider && provider.onBox !== true && privateSessionInScope() !== null;
 }
 
 /** SQL fragment (leading AND) narrowing `chunks` to rows `provider` may embed. */

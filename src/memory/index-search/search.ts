@@ -1,5 +1,5 @@
 import type { Chunk, MemorySearchResult } from "../types.js";
-import { toSearchResult, mergeHybridResults, type IdentifiedSearchResult } from "../search-helpers.js";
+import { foldSameText, toSearchResult, mergeHybridResults, type IdentifiedSearchResult } from "../search-helpers.js";
 import { createLogger } from "../../logger.js";
 import type { SearchDeps, SearchOptions } from "./types.js";
 import { searchKeyword } from "./keyword-search.js";
@@ -62,6 +62,8 @@ export async function searchInIndex(
       logger.warn("[memory] Vector search failed:", (e as Error).message);
     }
   }
+
+  ({ keyword: keywordResults, vector: vectorResults } = foldSameText(keywordResults, vectorResults));
 
   let merged: IdentifiedSearchResult[];
   if (keywordResults.length > 0 && vectorResults.length > 0) {

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2715 non-test source files · 14 oversized · 350 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2717 non-test source files · 14 oversized · 350 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -26,9 +26,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
 | `src/canonical-loop/` | 117 | 354 | XL |  |
 | `src/workspace/` | 113 | 4 | M |  |
-| `src/util/` | 107 | 5 | S |  |
+| `src/util/` | 108 | 5 | S |  |
 | `src/providers/` | 103 | 32 | L |  |
-| `src/memory/` | 88 | 175 | XL | 1 |
+| `src/memory/` | 88 | 177 | XL | 1 |
 | `src/data-lineage/` | 72 | 13 | L |  |
 | `src/agency/` | 71 | 62 | XL |  |
 | `src/chat-ws/` | 67 | 25 | L |  |
@@ -537,6 +537,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/auto-search-context.ts#autoSearchContext` — 70+ own code lines (cap 100)
 - `src/memory/dream.ts#buildDreamPromptForBatch` — 70+ own code lines (cap 100)
 - `src/memory/index-facts.ts#retain` — 70+ own code lines (cap 100)
+- `src/memory/index-sync.ts#syncIndex` — 70+ own code lines (cap 100)
 - `src/memory/manager.ts#MemoryManager.buildTurnContext` — 70+ own code lines (cap 100)
 - `src/memory/session-ui-projection.ts#projectSessionForUI` — 70+ own code lines (cap 100)
 - `src/memory/tools/search/memory-recall.ts#memory_recall.execute` — 70+ own code lines (cap 100)
@@ -614,7 +615,6 @@ job. Comments are free: never cut them to fit.
 - `src/mcp-client/integrity.ts#verifyOrTrust` — 60+ own code lines (cap 100)
 - `src/memory/end-of-turn-write.ts#runEndOfTurnMemoryWrite` — 60+ own code lines (cap 100)
 - `src/memory/index-search/vector-search-worker.ts#scanChunks` — 60+ own code lines (cap 100)
-- `src/memory/index-sync.ts#syncIndex` — 60+ own code lines (cap 100)
 - `src/memory/tools/facts.ts#update_fact.execute` — 60+ own code lines (cap 100)
 - `src/ops/tools/op-status.ts#opStatusTool.execute` — 60+ own code lines (cap 100)
 - `src/ops/tools/op-submit-batch.ts#runDependencyBatch` — 60+ own code lines (cap 100)

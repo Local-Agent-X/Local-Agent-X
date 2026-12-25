@@ -8,7 +8,6 @@ import { dirname, join } from "node:path";
 import type { MemoryIndex } from "./index.js";
 import type { FileSource } from "./index-memory-file.js";
 import type { Chunk, EmbeddingProvider } from "./types.js";
-import { HEADING_LINE } from "./chunk-documents.js";
 import { chunkText } from "./chunking.js";
 import { sha256 } from "./utils.js";
 
@@ -93,15 +92,15 @@ export function retiredSectionCut(path: string, source: string, text: string): C
   const lines = text.split("\n");
   for (let start = 0; start < lines.length;) {
     let end = start + 1;
-    while (end < lines.length && !HEADING_LINE.test(lines[end])) end++;
+    while (end < lines.length && !/^#{1,6}\s/.test(lines[end])) end++;
     const section = lines.slice(start, end).join("\n").trim();
     if (section && section.length <= 3200) add(start + 1, end, section);
     else if (section) {
-      const own = section.split("\n");
-      own.forEach((_, i) => {
-        const upTo = own.slice(0, i + 1).join("\n");
-        if (upTo.length + 1 >= 3200 || i === own.length - 1) add(start + 1, start + 1 + i, upTo);
-      });
+      let line = start + 1;
+      for (let at = section.indexOf("\n"); at >= 0; at = section.indexOf("\n", at + 1), line++) {
+        if (at + 1 >= 3200) add(start + 1, line, section.slice(0, at));
+      }
+      add(start + 1, line, section);
     }
     start = end;
   }

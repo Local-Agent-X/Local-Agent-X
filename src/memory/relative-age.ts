@@ -8,7 +8,7 @@
  *
  * The timestamp callers should feed in is when the content was said (`saidAt`
  * in tools/search/unshown-newer.ts), which falls back to the chunk's DB
- * `updated_at` (when that snippet's content last changed) — NOT the source file's mtime, which
+ * `updated_at` (the age of the oldest content in that snippet) — NOT the source file's mtime, which
  * gets bumped wholesale by consolidation appends and doesn't exist at all for
  * virtual paths (session-live/…, import/…).
  *

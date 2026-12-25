@@ -48,7 +48,6 @@ interface ChunkRow {
   path: string;
   source: string;
   text: string;
-  updated_at: number;
   metadata: string | null;
   session_id: string | null;
 }
@@ -63,8 +62,10 @@ interface ChunkRow {
  * Preference order is deliberate. `metadata.date` is the chunk's own recorded
  * date (session and daily-log chunks carry it; it is the same field
  * search_past_sessions renders), so it is the closest thing to ground truth.
- * `updated_at` is when the chunk row was last written — still far better than
- * consolidation time, since chunks are written as the conversation happens.
+ * A page of notes or an entity page carries none, and then the date is unknown:
+ * the chunk's `updated_at` is the age of its OLDEST line (chunk-clock.ts) and
+ * would put a fact added today to an old page 90 days back, and its `changed_at`
+ * is only when it was written down.
  *
  * Returns null when NOTHING carries a date. Null is a real answer here: the
  * renderer prints "date unknown" rather than inventing one, which is the whole
@@ -86,9 +87,6 @@ function occurredAtFromChunks(chunks: ChunkRow[]): number | null {
           if (Number.isFinite(parsed)) when = parsed;
         }
       } catch { /* unparseable metadata is not a date */ }
-    }
-    if (when === null && Number.isFinite(chunk.updated_at) && chunk.updated_at > 0) {
-      when = chunk.updated_at;
     }
     if (when !== null && (earliest === null || when < earliest)) earliest = when;
   }
@@ -134,7 +132,7 @@ export async function runExtraction(
   // Fetch chunks from the lookback window, grouped by session path
   const rows = (memory as unknown as { db: { prepare: (sql: string) => { all: (...args: unknown[]) => unknown[] } } }).db
     .prepare(
-      `SELECT id, path, source, text, updated_at, metadata, session_id FROM chunks
+      `SELECT id, path, source, text, metadata, session_id FROM chunks
        WHERE COALESCE(changed_at, updated_at) >= ?
        ORDER BY path, updated_at ASC`
     )

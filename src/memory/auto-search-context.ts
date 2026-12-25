@@ -223,12 +223,12 @@ export async function autoSearchContext(
     // stamp — models reason about staleness far better from relative age.
     // The clock is `saidAt`: the content's own time or day, so a chat imported
     // today is as old as the chat, not the import. Content with no date of its
-    // own falls back to the chunk's DB `updated_at` (when THIS snippet last
-    // changed), NOT the source file's mtime: nightly consolidation
+    // own falls back to the chunk's DB `updated_at` (the age of the oldest
+    // content THIS snippet holds), NOT the source file's mtime: nightly consolidation
     // appends bump a whole entity page's mtime while its old facts stay old,
     // and virtual paths (session-live/…, import/…) have no file to stat.
-    // indexChunksIdempotent only re-stamps changed chunks, so unchanged
-    // content keeps its original clock. Snippets older than ~1 day by that
+    // A re-indexed chunk keeps the clock of the content it retains
+    // (chunk-clock.ts). Snippets older than ~1 day by that
     // same clock also get a caveat that any file/line citations inside may have drifted. `now`
     // is captured once so every entry is scored against a single clock.
     const now = Date.now();

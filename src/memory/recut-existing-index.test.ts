@@ -5,10 +5,13 @@
  * and a pass that is cut short goes on where it stopped.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryIndex } from "./index.js";
+import { pageRebuiltLine } from "./entity-page-lines.js";
+import { dropOldCopies } from "./index-old-copies.js";
+import { searchKeyword } from "./index-search/keyword-search.js";
 import { UniversalIndex } from "./universal-index.js";
 import { countingEmbedder, indexAsBefore, makeCorpus, retiredSectionCut, retiredWindowCut, rewrite, type CorpusFile } from "./chunk-corpus.test-helper.js";
 
@@ -119,7 +122,7 @@ it("a pass killed part way goes on from the files it had not done", async () => 
   await upgrade(retiredWindowCut);
   let left = 5;
   const real = memory.indexFile.bind(memory);
-  memory.indexFile = async (...args) => { if (left-- === 0) throw new Error("killed"); return real(...args); };
+  memory.indexFile = async (...args) => { if (left-- <= 0) throw new Error("killed"); return real(...args); };
   await sync();
   expect(waiting()).toBe(files.length - 5);
 
@@ -131,6 +134,89 @@ it("a pass killed part way goes on from the files it had not done", async () => 
   expect(seen).toHaveLength(files.length - 5);
   expect(waiting()).toBe(0);
   expect(chunkRows().map((r) => r.text)).toEqual(await freshTexts());
+});
+
+it("a file that cannot be indexed stops neither the files after it nor the sweep of removed ones", async () => {
+  await upgrade(retiredWindowCut);
+  const [bad, gone] = files.filter((f) => f.source === "entity");
+  rmSync(gone.path);
+  const real = memory.indexFile.bind(memory);
+  let broken = true;
+  memory.indexFile = async (...args) => { if (broken && args[0] === bad.path) throw new Error("bad file"); return real(...args); };
+  await sync();
+  expect(memory["db"].prepare("SELECT path FROM files WHERE hash = ''").all()).toEqual([{ path: bad.path }]);
+  expect(chunkRows().some((r) => r.path === gone.path)).toBe(false);
+  expect(chunkRows().some((r) => r.path === bad.path)).toBe(true);
+  broken = false;
+  await memory.sync(); // still owed, with nothing marking the index dirty again
+  expect(waiting()).toBe(0);
+});
+
+it("a rebuilt page's own date line does not make its old facts new", async () => {
+  await upgrade(retiredWindowCut);
+  const page = files.find((f) => f.source === "entity")!;
+  const later = page.text.replace(/\*Page rebuilt: .*\*/, pageRebuiltLine("2026-12-24")).replace("## Facts\n\n", "## Facts\n\n- brand new\n");
+  expect(later).toContain("2026-12-24");
+  rewrite(page.path, later);
+  await sync();
+  for (const r of chunkRows().filter((c) => c.path === page.path)) expect(Date.now() - r.updated_at).toBeGreaterThan(89 * DAY_MS);
+});
+
+describe("a log an old index holds hundreds of copies of", () => {
+  /** A log with no heading; `every` nth entry repeats one short line. */
+  const log = (entries: number, every: number) => Array.from({ length: entries }, (_, i) =>
+    `[chat-a] [10:00:${i}] did thing ${i} ${"pad ".repeat(20)}${i % every === 0 ? "\n  Status: ok" : ""}`).join("\n");
+
+  it.each([[150, 1], [400, 3], [1000, 10]])("%i entries, one line in every %i: re-cut, and as old as each stretch was", async (entries, every) => {
+    rmSync(join(dir, "memory"), { recursive: true });
+    const path = join(dir, "memory", "2026-01-05.md");
+    mkdirSync(join(dir, "memory", "bank", "entities"), { recursive: true });
+    const text = log(entries, every);
+    writeFileSync(path, text);
+    files = [{ path, source: "daily-log", text, facts: [] }];
+    await upgrade(retiredSectionCut);
+    // Written as it grew: a longer copy is a younger one, 100 to 50 days old.
+    const copies = memory["db"].prepare("SELECT id FROM chunks ORDER BY end_line").all() as Array<{ id: number }>;
+    const start = Date.now() - 100 * DAY_MS;
+    const setAge = memory["db"].prepare("UPDATE chunks SET updated_at = ? WHERE id = ?");
+    copies.forEach(({ id }, i) => setAge.run(Math.round(start + (50 * DAY_MS * i) / copies.length), id));
+
+    await sync();
+    expect(waiting()).toBe(0);
+    const rows = chunkRows();
+    expect(rows.map((r) => r.text)).toEqual(await freshTexts());
+    const ages = rows.map((r) => (Date.now() - r.updated_at) / DAY_MS);
+    expect(Math.min(...ages)).toBeGreaterThan(49.9);
+    // Never younger than it was, and the end of the log younger than its start.
+    expect(ages[0]).toBeCloseTo(100, 0);
+    expect(ages[ages.length - 1]).toBeLessThan(60);
+    expect(ages).toEqual([...ages].sort((a, b) => b - a));
+  }, 60_000);
+});
+
+it("copies are cleared a little at a time, and search finds the whole log all the while", async () => {
+  const text = Array.from({ length: 700 }, (_, i) => `[10:00:${i}] entry word${i} ${"pad ".repeat(20)}`).join("\n");
+  const path = join(dir, "memory", "2026-01-06.md");
+  files = [{ path, source: "daily-log", text, facts: [] }];
+  memory = new MemoryIndex(dir, { minScore: -1 });
+  await indexAsBefore(memory, files, retiredSectionCut, 1000);
+  const db = memory["db"];
+  const copies = () => (db.prepare("SELECT COUNT(*) AS n FROM chunks WHERE path = ?").get(path) as { n: number }).n;
+  const had = copies();
+  const seen: number[] = [];
+  let going = true;
+  const watch = () => {
+    if (!going) return;
+    seen.push(copies());
+    for (const w of ["word0", "word350", "word699"]) expect(searchKeyword(db, w, 5, undefined, undefined, "all").length).toBeGreaterThan(0);
+    setImmediate(watch);
+  };
+  setImmediate(watch);
+  await dropOldCopies(db, true, memory["hasVec"], path);
+  going = false;
+  expect(copies()).toBeLessThanOrEqual(33);
+  expect(new Set(seen.filter((n) => n > 33 && n < had)).size).toBeGreaterThan(5);
+  expect(db.prepare("SELECT DISTINCT updated_at FROM chunks WHERE path = ?").all(path)).toEqual([{ updated_at: 1000 }]);
 });
 
 it("embeds only chunks whose text the old index did not hold", async () => {

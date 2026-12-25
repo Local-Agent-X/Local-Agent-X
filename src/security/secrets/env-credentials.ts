@@ -29,9 +29,10 @@
 //   A value in a vendor's IDENTIFIER format is one (identifier-formats.ts): it
 //   does not look random, whatever its characters.
 
-import { CREDENTIAL_PATTERNS, catalogMatches, isPlaceholderValue } from "./credential-patterns.js";
+import { CREDENTIAL_PATTERNS, catalogMatches, isPlaceholderValue, patternEvidence } from "./credential-patterns.js";
 import { credentialNameClass } from "./credential-name-words.js";
 import { looksLikeKeyMaterial, looksRandom } from "./entropy-detector.js";
+import type { SecretEvidence } from "./evidence.js";
 import { identifierStanding } from "./identifier-formats.js";
 import { kindChanges, knownKeyFormatSpans } from "./known-key-formats.js";
 import { isPath, isPlainValue, isStrongValue, isSwitchOrNumber, isUrl } from "./plain-value.js";
@@ -47,13 +48,18 @@ export interface EnvSecret {
   remember: boolean;
 }
 
+/** What hiding it rests on: proof, or care (evidence.ts). */
+export function envSecretEvidence(secret: Pick<EnvSecret, "remember">): Extract<SecretEvidence, "sourced" | "setting-guess"> {
+  return secret.remember ? "sourced" : "setting-guess";
+}
+
 export interface EnvCredential extends Setting { secrets: EnvSecret[] }
 
 /** A secret, and whether one of the three facts above proves it. */
 interface Found { text: string; proven: boolean }
 
 /** Vendor shapes that are exact: not a label's guess, nor an address's. */
-const VENDOR_SHAPES = CREDENTIAL_PATTERNS.filter((p) => !p.marker && !["generic", "database"].includes(p.type));
+const VENDOR_SHAPES = CREDENTIAL_PATTERNS.filter((p) => patternEvidence(p) === "format");
 /** Every one of them has a sign in it or one of these; most values have neither. */
 const MAY_BE_VENDORS = /[-_.:]|A[KS]IA|AIza|eyJ/;
 

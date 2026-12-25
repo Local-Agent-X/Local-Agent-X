@@ -28,7 +28,7 @@
  * formats and tainted bytes are judged as before.
  */
 import { detectHighEntropyTokens } from "../security/secrets/entropy-detector.js";
-import { scanForSecrets, type SecretMatch } from "../security/secrets/index.js";
+import { canClearSecret, scanForSecrets, type SecretMatch } from "../security/secrets/index.js";
 import { registrableDomain } from "./registrable-domain.js";
 import { destinationSpecsOf } from "../tool-registry.js";
 
@@ -169,8 +169,8 @@ function spanReadings(text: string, start: number, end: number): string[] {
  *  security/secrets/user-given.ts): the one rule every outbound scan applies. */
 export function unvouchedSecretMatches(text: string, vouched?: (token: string) => boolean, given?: (value: string) => boolean): SecretMatch[] {
   return scanForSecrets(text).matches.filter((m) =>
-    !(vouched && m.type === "high-entropy-token" && spanReadings(text, m.startIndex, m.endIndex).some(vouched)) &&
-    !(given && m.type !== "uninspected-encoded" && given(text.slice(m.startIndex, m.endIndex))));
+    !(vouched && canClearSecret(m, "shown-by-site") && spanReadings(text, m.startIndex, m.endIndex).some(vouched)) &&
+    !(given && canClearSecret(m, "user-typed") && given(text.slice(m.startIndex, m.endIndex))));
 }
 
 /** The page the session's browser is on, as of its last result ("" if none). */

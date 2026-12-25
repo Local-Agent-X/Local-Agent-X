@@ -70,7 +70,7 @@ export function outboundIsTaintFree(
   // Secret-shaped content never clears, whatever its provenance: a secret read
   // is cleared with the rest, and a payload that looks like a credential is not something
   // to wave through on the strength of a fingerprint miss.
-  if (detectSecretsInOutput(text).structured) return false;
+  if (detectSecretsInOutput(text, "keep-taint").structured) return false;
   return !checkEgressTaintWithPayload(sessionId, text).blocked;
 }
 

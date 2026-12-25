@@ -18,7 +18,7 @@
  * id), and refusing the screenshot over it stalled the work; code blocks full
  * of commit hashes would likewise block every screenshot of a repository.
  */
-import { scanForSecrets } from "../security/secrets/secret-scanner.js";
+import { secretsWithEffect } from "../security/secrets/secret-scanner.js";
 import { namesCredential } from "../security/secrets/credential-patterns.js";
 import type { SecretBrowserOps } from "./secret-ops.js";
 
@@ -32,7 +32,7 @@ export interface SecretOnScreen {
 export async function findSecretOnScreen(ops: SecretBrowserOps): Promise<SecretOnScreen | null> {
   for (const v of await ops.visibleValues()) {
     const holdsCredential = v.field && (v.inDialog || v.names.some(namesCredential));
-    const match = scanForSecrets(v.value).matches.find((m) => m.type !== "high-entropy-token" || holdsCredential);
+    const [match] = secretsWithEffect(v.value, holdsCredential ? "refuse:screenshot-credential-field" : "refuse:screenshot");
     if (match) return { kind: match.pattern, selector: v.selector, field: v.field };
   }
   return null;

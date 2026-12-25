@@ -8,7 +8,7 @@ import { TAINTED_CONTENT_SOURCES } from "@arikernel/core";
 import { USER_HINTS, type ToolResult } from "../types.js";
 import { hasCapability } from "../tool-registry.js";
 import { findTaintInPayload, detectSecretsInOutput } from "../data-lineage/index.js";
-import { carriesOnly, knownSecretsIn, scanKnownSecretValues } from "../security/secrets/index.js";
+import { canClearSecret, carriesOnly, hasSecretEffect, knownSecretsIn, scanKnownSecretValues, vaultEntriesNote } from "../security/secrets/index.js";
 import { commandSinksOnlyLocal } from "../security/layer/shell-local-sink.js";
 import { WORKER_CONTEXTS } from "../security/layer/index.js";
 import { storedSecretRoute } from "./stored-secret-route.js";
@@ -59,8 +59,8 @@ function shellCommandPayload(args: unknown): string {
  *   (1) it OVERLAPS the session's tainted bytes — findTaintInPayload, matching the
  *       raw text or any decoded/normalized evasion view (base64/hex/percent/
  *       homoglyph) against the recorded content fingerprints; or
- *   (2) it carries SECRET-SHAPED content — detectSecretsInOutput, keyed on
- *       `structured` only (a real API-key/PEM/JWT/known-credential shape), NOT the
+ *   (2) it carries SECRET-SHAPED content — detectSecretsInOutput, on evidence
+ *       with the "refuse:tainted-command" effect only (a real API-key/PEM/JWT/known-credential shape), NOT the
  *       loose high-entropy catch-all, so a long build hash or git SHA in an
  *       argument can't brick a benign command.
  * No evidence → ALLOW. The mere sequence "web read → shell" is not exfil.
@@ -84,7 +84,7 @@ export function taintedShellBlockReason(
 
   const payload = shellCommandPayload(args);
   const overlap = findTaintInPayload(sessionId, payload); // tainted bytes in the command
-  const secret = detectSecretsInOutput(payload); // secret-shaped content in the command
+  const secret = detectSecretsInOutput(payload, "refuse:tainted-command"); // secret-shaped content in the command
   // No deterministic evidence the command carries the tainted/secret data → ALLOW.
   if (overlap.length === 0 && !secret.structured) return null;
 
@@ -130,11 +130,11 @@ export function knownSecretShellBlockReason(toolName: string, args: unknown, use
   // as that shape and was not counted as known (found replaying TB2
   // sanitize-git-repo's commands, 2026-10-31).
   const hits = scanKnownSecretValues(payload)
-    .filter((m) => m.type !== "known-secret-value" || !carriesOnly(payload.slice(m.startIndex, m.endIndex), typed)).length;
+    .filter((m) => hasSecretEffect(m, "refuse:command") && !(canClearSecret(m, "user-typed") && carriesOnly(payload.slice(m.startIndex, m.endIndex), typed))).length;
   if (hits === 0 || commandSinksOnlyLocal(payload)) return null;
   return (
     `Shell is blocked for this command: it carries a stored secret value (${hits} occurrence${hits === 1 ? "" : "s"}, plain or encoded) — ` +
-    `a value the vault holds or one that was masked out of an earlier tool result. Credentials never go on a command line. ` +
+    `a value the vault holds or one that was masked out of an earlier tool result. Credentials never go on a command line.${vaultEntriesNote(payload)} ` +
     `${storedSecretRoute(toolName)} Other commands are not affected.`
   );
 }

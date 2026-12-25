@@ -23,7 +23,7 @@ import { judgeEgress, type EgressJudgement } from "../net/egress-judge.js";
 import { destinationSpecsOf, hasCapability, requestMethodOf } from "../tool-registry.js";
 import { checkOutboundRequest, checkOutboundPayload, checkOutboundEmail, checkAttachmentPaths, hostOf, isTrustedDestination, recipientFields, type GuardBlock } from "../tools/http-egress-guard.js";
 import { lastBrowserPageUrl, vouchedFor } from "../browser/site-provenance.js";
-import { userGaveSecret } from "../security/secrets/index.js";
+import { userGaveSecret, vaultEntriesNote } from "../security/secrets/index.js";
 import { egressPayload } from "./egress-payload.js";
 import { recordEgressBlocks } from "./egress-block-audit.js";
 import { outboundSecretRecovery } from "./stored-secret-route.js";
@@ -152,7 +152,7 @@ export function probeEgressGuard(ctx: ToolCallContext): EgressBlocker | null {
   }
   if (!block) return null;
   return {
-    layer: "egress-guard", label: "egress guard", reason: block.message,
+    layer: "egress-guard", label: "egress guard", reason: block.tier === "control" ? block.message + vaultEntriesNote(text) : block.message,
     recovery: outboundSecretRecovery(tc.name),
     userHint: USER_HINTS.outboundContent, meta: block.meta,
     confirmable: block.confirmable,

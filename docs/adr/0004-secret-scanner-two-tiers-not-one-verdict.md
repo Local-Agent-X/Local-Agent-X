@@ -31,6 +31,12 @@ Since then (current as of 2026-11-22):
   the user's trusted list answers an advisory match there as it does for
   `http_request`. Control-tier content is refused in the browser whatever the
   list says: a real credential goes in through the secret fill.
+- 2026-12-25: a match says what it rests on (`evidence`), and one table,
+  `src/security/secrets/evidence.ts`, says what each kind may cause in each
+  lane. `matchTier` is that table's answer for a send ("control" is refused,
+  "advisory" is asked about); masking, registration, shell, attachments, the
+  phone, publishing, scoring and undo copies read their own rows. No answer
+  changed with it.
 
 ## Context
 

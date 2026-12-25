@@ -2,7 +2,7 @@
 // DATA CLASSIFICATION — Tag tool results with sensitivity labels
 // ═══════════════════════════════════════════════════════════════════
 
-import { CREDENTIAL_KEY_NAMES, CREDENTIAL_PATTERNS } from "../security/secrets/credential-patterns.js";
+import { CREDENTIAL_KEY_NAMES, CREDENTIAL_PATTERNS, hasSecretEffect, patternEvidence, type SecretEvidence } from "../security/secrets/index.js";
 import { EXTERNAL_CONTENT_BLOCK_RE, EXTERNAL_CONTENT_UNTERMINATED_RE } from "../external-content-markers.js";
 
 export type DataLabel =
@@ -95,29 +95,38 @@ export function isLiveCredentialAssignment(match: string): boolean {
 // redactor masks: a local copy here had drifted both ways — it let `_`/`-`
 // into an sk- body (a hyphenated product name scored as a key) and never
 // learned gho_/ghs_/ghu_/ghr_, xai-, Stripe, npm and the rest, so those were
-// hidden from the model but never scored. Marker entries carry no secret
-// bytes, and the generic/crypto/database entries are scored below or under
-// their own label. Non-global copies: `test` on a /g regex keeps lastIndex.
-const VENDOR_TOKEN_TYPES = new Set(["api_key", "cloud", "vcs", "comm"]);
+// hidden from the model but never scored. Only vendors' formats: a label's
+// guess and the crypto entries are scored below, under their own label.
+// Non-global copies: `test` on a /g regex keeps lastIndex.
 const VENDOR_TOKEN_PATTERNS = CREDENTIAL_PATTERNS
-  .filter((p) => VENDOR_TOKEN_TYPES.has(p.type) && !p.marker)
+  .filter((p) => patternEvidence(p) === "format" && p.type !== "crypto")
   .map((p) => new RegExp(p.regex.source, p.regex.flags.replace("g", "")));
 
-const CLASSIFICATION_PATTERNS: Array<{ label: DataLabel; pattern: RegExp; confidence: number; validate?: (match: string) => boolean }> = [
+interface ClassificationPattern {
+  label: DataLabel;
+  pattern: RegExp;
+  confidence: number;
+  /** For a credential or a secret: what the match rests on (evidence.ts), which
+   *  decides whether it counts against the chat. */
+  evidence?: SecretEvidence;
+  validate?: (match: string) => boolean;
+}
+
+const ALL_PATTERNS: readonly ClassificationPattern[] = [
   // Credentials. A prefix alone is not a credential: case-insensitive bare
   // prefixes scored the sk-SK locale, "Akiane", and "bearer of this card".
   // Each needs its exact case and a token body, as the redaction catalog does.
-  ...VENDOR_TOKEN_PATTERNS.map((pattern) => ({ label: "credentials" as const, pattern, confidence: 0.95 })),
-  { label: "credentials", pattern: /\b[Bb]earer\s+[A-Za-z0-9._~+/-]{20,}/, confidence: 0.95 },
+  ...VENDOR_TOKEN_PATTERNS.map((pattern) => ({ label: "credentials" as const, pattern, confidence: 0.95, evidence: "format" as const })),
+  { label: "credentials", pattern: /\b[Bb]earer\s+[A-Za-z0-9._~+/-]{20,}/, confidence: 0.95, evidence: "label" },
   // Key list comes from the credential catalog (CREDENTIAL_KEY_NAMES), NOT a local
   // copy. The local copy had drifted: it omitted authorization / access_key /
   // private_key, so a raw `AWS_SECRET_ACCESS_KEY=…` was redacted out of the model's
   // view but never SCORED — hidden, yet never raising the alarm scoring exists for.
   // `g` flag is required: validated entries are scanned via matchAll, so one
   // placeholder can't mask a real assignment later in the same content.
-  { label: "credentials", pattern: new RegExp(`(?:${CREDENTIAL_KEY_NAMES})\\s*[:=]\\s*["']?[^\\s"',]{8,}`, "gi"), confidence: 0.85, validate: isLiveCredentialAssignment },
-  { label: "credentials", pattern: /\b(ya29\.[0-9A-Za-z_-]+)\b/, confidence: 0.9 },     // Google OAuth token
-  { label: "credentials", pattern: /\b(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/, confidence: 0.85 },  // JWT
+  { label: "credentials", pattern: new RegExp(`(?:${CREDENTIAL_KEY_NAMES})\\s*[:=]\\s*["']?[^\\s"',]{8,}`, "gi"), confidence: 0.85, evidence: "label", validate: isLiveCredentialAssignment },
+  { label: "credentials", pattern: /\b(ya29\.[0-9A-Za-z_-]+)\b/, confidence: 0.9, evidence: "format" },     // Google OAuth token
+  { label: "credentials", pattern: /\b(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/, confidence: 0.85, evidence: "format" },  // JWT
   // PII
   { label: "pii", pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z]{2,}\b/i, confidence: 0.8 },
   { label: "pii", pattern: /\b\d{3}[-.]?\d{3}[-.]?\d{4}\b/, confidence: 0.7 },           // US phone
@@ -125,9 +134,9 @@ const CLASSIFICATION_PATTERNS: Array<{ label: DataLabel; pattern: RegExp; confid
   { label: "pii", pattern: /\(\d{3}\)\s*\d{3}[-.]?\d{4}\b/, confidence: 0.75 },           // (234) 567-8900
   { label: "pii", pattern: /\b\d{3}-\d{2}-\d{4}\b/, confidence: 0.95 },                   // SSN
   // Secrets — expanded PEM types
-  { label: "secrets", pattern: /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+)?PRIVATE\s+KEY-----/, confidence: 0.99 },
-  { label: "secrets", pattern: /-----BEGIN\s+CERTIFICATE-----/, confidence: 0.8 },
-  { label: "secrets", pattern: /-----BEGIN\s+PGP\s+PRIVATE\s+KEY\s+BLOCK-----/, confidence: 0.99 },
+  { label: "secrets", pattern: /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+)?PRIVATE\s+KEY-----/, confidence: 0.99, evidence: "marker" },
+  { label: "secrets", pattern: /-----BEGIN\s+CERTIFICATE-----/, confidence: 0.8, evidence: "marker" },
+  { label: "secrets", pattern: /-----BEGIN\s+PGP\s+PRIVATE\s+KEY\s+BLOCK-----/, confidence: 0.99, evidence: "marker" },
   // Financial — issuer-prefix regex narrows the candidates, Luhn confirms.
   // (The 'g' flag is required: validated entries are scanned via matchAll so
   // one non-Luhn candidate can't mask a real PAN later in the content.)
@@ -138,6 +147,8 @@ const CLASSIFICATION_PATTERNS: Array<{ label: DataLabel; pattern: RegExp; confid
   { label: "internal_path", pattern: /[/\\]\.ssh[/\\]|[/\\]\.aws[/\\]|[/\\]\.env\b/i, confidence: 0.9 },
   { label: "internal_path", pattern: /[/\\]etc[/\\](passwd|shadow|hosts)\b/i, confidence: 0.9 },
 ];
+
+const CLASSIFICATION_PATTERNS = ALL_PATTERNS.filter((p) => !p.evidence || hasSecretEffect(p.evidence, "restrict:result"));
 
 /** Classify the content of a tool result */
 export function classifyData(content: string): DataClassification {

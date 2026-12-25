@@ -20,7 +20,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { scanForSecrets } from "../security/secrets/index.js";
+import { secretsWithEffect } from "../security/secrets/index.js";
 import { composeGitArgs, execGitSync } from "../git-safety.js";
 
 /** Per-file scan budget — skip pathological large additions (e.g. a vendored
@@ -56,9 +56,9 @@ export function findSecretsInAddedContent(items: AddedContent[]): ExfilScanResul
   const hits: ExfilHit[] = [];
   for (const { file, text } of items) {
     if (!text) continue;
-    const result = scanForSecrets(text);
-    if (!result.clean) {
-      const patterns = [...new Set(result.matches.map(m => m.pattern))];
+    const matches = secretsWithEffect(text, "hold:self-edit");
+    if (matches.length > 0) {
+      const patterns = [...new Set(matches.map(m => m.pattern))];
       hits.push({ file, patterns });
     }
   }

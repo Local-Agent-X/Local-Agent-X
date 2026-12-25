@@ -22,7 +22,7 @@
 // leave: a web request (tools/http-egress-guard.ts) and a push or deploy
 // (publish-key-findings.ts).
 
-import { heldSecretsIn, isSecretScannedFile, isStoredSetting, vaultNameOf } from "../security/secrets/index.js";
+import { hasSecretEffect, heldSecretsIn, isSecretScannedFile, isStoredSetting, knownEvidence, vaultNameOf } from "../security/secrets/index.js";
 import { hasCapability, policyRowOf, callPaths } from "../tool-registry.js";
 import { blocked } from "../tools/result-helpers.js";
 import { USER_HINTS } from "../types.js";
@@ -69,7 +69,8 @@ export function heldSecretsWritten(toolName: string, args: Record<string, unknow
   if (writes.length > 0 && !writes.some(isSecretScannedFile)) return [];
   const texts = textsIn(withoutInternalArgs(args), policyRowOf(toolName)?.replacesText ?? []);
   // A vault also keeps a region or a project's name, and those go in files.
-  const holders = heldSecretsIn(texts.join("\n")).flatMap(({ value, sources }) => sources.map(vaultNameOf).filter((name) => name === null || !isStoredSetting(name, value)));
+  const refused = heldSecretsIn(texts.join("\n"), (value) => hasSecretEffect(knownEvidence(value), "refuse:write"));
+  const holders = refused.flatMap(({ value, sources }) => sources.map(vaultNameOf).filter((name) => name === null || !isStoredSetting(name, value)));
   return [...new Set(holders.map((name) => (name === null ? "a credential the app itself holds" : `the vault's "${name}"`)))];
 }
 

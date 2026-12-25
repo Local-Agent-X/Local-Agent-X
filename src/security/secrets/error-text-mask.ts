@@ -12,7 +12,8 @@
 //
 // Every pattern is linear in the text: no two neighbouring quantifiers share a
 // character they could trade, and nothing is rescanned from inside a run.
-import { CREDENTIAL_KEY_NAMES, isPlainNumber, redact, type CredentialPattern } from "./credential-patterns.js";
+import { CREDENTIAL_KEY_NAMES, isPlainNumber, patternEvidence, redact, type CredentialPattern } from "./credential-patterns.js";
+import { hasSecretEffect } from "./evidence.js";
 import { kindChanges, replacePemBlocks } from "./known-key-formats.js";
 import { redactKnownSecrets } from "./known-secrets.js";
 
@@ -170,15 +171,15 @@ const PREFIXED: readonly RegExp[] = [
  *  judges by length, must not take the reason of a failure after all ("refused
  *  the token: invalid_auth"), nor a database address with no sign-in in it. */
 function alreadyJudged(pattern: CredentialPattern, value: string): boolean {
-  if (pattern.name === "Key-Value Secret") return !isLabelledValue(value);
-  return pattern.name === "Database Connection String" && !/[@?]/.test(value);
+  if (pattern.anyValue) return !isLabelledValue(value);
+  return patternEvidence(pattern) === "connection" && !/[@?]/.test(value);
 }
 
-/** Error text or a log line with every credential in it masked: the user's
- *  stored values, then anything standing where a credential stands. */
-export function maskErrorText(text: string): string {
-  let out = replacePemBlocks(redactKnownSecrets(text), () => MASK).replace(PEM_CUT, MASK);
-  out = maskUrlUsers(maskCookies(maskSkKeys(out)));
+/** The shapes of this file: a key by its prefix, or what a label names. */
+const hides = (evidence: "format" | "label"): boolean => hasSecretEffect(evidence, "hide:error-text");
+
+function maskLabelled(text: string): string {
+  let out = text;
   for (const { regex, isCredential } of LABELLED) {
     out = out.replace(regex, (match: string, kept: string, value: string) => {
       if (!isCredential(value)) return match;
@@ -187,6 +188,15 @@ export function maskErrorText(text: string): string {
       return kept + MASK + (ownsAll ? "" : value.slice(withoutStops(value)));
     });
   }
-  for (const regex of PREFIXED) out = out.replace(regex, MASK);
-  return redact(out, alreadyJudged);
+  return out;
+}
+
+/** Error text or a log line with every credential in it masked: the user's
+ *  stored values, then anything standing where a credential stands. */
+export function maskErrorText(text: string): string {
+  let out = redactKnownSecrets(text, "hide:error-text");
+  if (hides("format")) out = maskSkKeys(replacePemBlocks(out, () => MASK).replace(PEM_CUT, MASK));
+  if (hides("label")) out = maskLabelled(maskUrlUsers(maskCookies(out)));
+  if (hides("format")) for (const regex of PREFIXED) out = out.replace(regex, MASK);
+  return redact(out, alreadyJudged, "hide:error-text");
 }

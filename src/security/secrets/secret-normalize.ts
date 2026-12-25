@@ -10,12 +10,14 @@
  * encoding handling.
  */
 
-import { CREDENTIAL_PATTERNS, catalogMatches } from "./credential-patterns.js";
+import { CREDENTIAL_PATTERNS, catalogMatches, patternEvidence } from "./credential-patterns.js";
 import { normalizeHomoglyphs, stripControlChars } from "../../sanitize.js";
-import { knownSecretValues, hasKnownSecretValues } from "./known-secrets.js";
+import { restsAlsoOn, type SecretEvidence } from "./evidence.js";
+import { knownEvidence, knownSecretValues, hasKnownSecretValues } from "./known-secrets.js";
 import {
   type SecretMatch,
   type PeeledRun,
+  disguisedEvidence,
   maskSecret,
   uninspectedMatch,
 } from "./secret-decode-engine.js";
@@ -104,10 +106,18 @@ export function scanNormalizedView(
         ? (outToOrig[ne - 1] ?? ne - 1) + 1
         : text.length;
       // Skip if this span is already covered by a raw match (additive only).
-      if (rawMatches.some(r => r.startIndex <= origStart && r.endIndex >= origEnd)) continue;
+      // A label's guess over it does not speak for a key it did not recognise.
+      const covering = rawMatches.filter(r => r.startIndex <= origStart && r.endIndex >= origEnd);
+      if (covering.length > 0) {
+        if (patternEvidence(pattern) === "format" && covering.every((r) => r.evidence === "label" || r.evidence === "connection")) {
+          for (const r of covering) restsAlsoOn(r, [disguisedEvidence(pattern)]);
+        }
+        continue;
+      }
       const value = match[1] || match[0];
       out.push({
         type: "obfuscated",
+        evidence: disguisedEvidence(pattern),
         pattern: `${pattern.name} (unicode)`,
         value: value.slice(0, 20) + (value.length > 20 ? "..." : ""),
         masked: maskSecret(value),
@@ -142,11 +152,12 @@ function findAllSpans(hay: string, needle: string): Array<{ start: number; end: 
   return spans;
 }
 
-function knownValueMatch(start: number, end: number, pattern: string): SecretMatch {
+function knownValueMatch(start: number, end: number, pattern: string, evidence: SecretEvidence): SecretMatch {
   // Never echo the value: mask is fixed and `value` is empty so the literal
   // secret can't leak through a logged SecretMatch.
   return {
     type: "known-secret-value",
+    evidence,
     pattern,
     value: "",
     masked: "***",
@@ -154,6 +165,9 @@ function knownValueMatch(start: number, end: number, pattern: string): SecretMat
     endIndex: end,
   };
 }
+
+/** An encoded run that hides several values answers for the strongest. */
+const STRONGEST_FIRST = ["held", "sourced", "seen", "page-held"] as const;
 
 /**
  * Detect any registered known secret value in `text` — raw, in a decoded
@@ -176,11 +190,12 @@ export function scanKnownValues(
 ): SecretMatch[] {
   if (held ? held.length === 0 : !hasKnownSecretValues()) return [];
   const values = held ? [...held].sort((a, b) => b.length - a.length) : knownSecretValues(); // longest-first
+  const evidenceOf = (value: string) => (held ? "page-held" as const : knownEvidence(value));
   const out: SecretMatch[] = [];
 
   // 1) Raw occurrences.
   for (const v of values) {
-    for (const s of findAllSpans(text, v)) out.push(knownValueMatch(s.start, s.end, pattern));
+    for (const s of findAllSpans(text, v)) out.push(knownValueMatch(s.start, s.end, pattern, evidenceOf(v)));
   }
 
   // 2) Encoded views: a value hidden inside a base64/hex/percent run. Attribute
@@ -192,8 +207,9 @@ export function scanKnownValues(
     // A value sitting raw inside the run (a cookie with one `%3A`, which
     // makes the whole line a percent run) is the raw pass's span, not a
     // reason to attribute the entire run.
-    if (values.some((v) => !p.run.includes(v) && p.views.some((d) => d.includes(v)))) {
-      out.push(knownValueMatch(p.index, p.index + p.run.length, pattern));
+    const inside = values.filter((v) => !p.run.includes(v) && p.views.some((d) => d.includes(v))).map(evidenceOf);
+    if (inside.length > 0) {
+      out.push(knownValueMatch(p.index, p.index + p.run.length, pattern, STRONGEST_FIRST.find((e) => inside.includes(e))!));
     } else if (!p.complete) {
       out.push(uninspectedMatch(p));
     }
@@ -208,7 +224,7 @@ export function scanKnownValues(
         const origStart = outToOrig[s.start] ?? s.start;
         const origEnd =
           s.end - 1 < outToOrig.length ? (outToOrig[s.end - 1] ?? s.end - 1) + 1 : text.length;
-        out.push(knownValueMatch(origStart, origEnd, pattern));
+        out.push(knownValueMatch(origStart, origEnd, pattern, evidenceOf(v)));
       }
     }
   }

@@ -358,7 +358,7 @@ export function applyResultTaintPolicy(
     // path — must not redact the session's own scaffold.
     const fileContent = typeof result?.content === "string" ? result.content : undefined;
     const sanctionedEnv = isSanctionedWorkRootEnvFile(sessionId, taintPath);
-    const envHoldsRealSecret = sanctionedEnv && !!fileContent && detectSecretsInOutput(fileContent).structured;
+    const envHoldsRealSecret = sanctionedEnv && !!fileContent && detectSecretsInOutput(fileContent, "withhold:work-root-env").structured;
     const template = isEnvTemplate(taintPath) && typeof result?.content === "string";
     if (template && !isDotenvByAnotherName(taintPath)) {
       const mask = templateMask(taintPath);

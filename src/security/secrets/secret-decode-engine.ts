@@ -17,10 +17,13 @@
  * the payload buys silence; the most it buys is a block of its own payload.
  */
 
-import { CREDENTIAL_PATTERNS, catalogMatches, type CredentialPattern } from "./credential-patterns.js";
+import { CREDENTIAL_PATTERNS, catalogMatches, patternEvidence, type CredentialPattern } from "./credential-patterns.js";
+import type { SecretEvidence, SecretFinding } from "./evidence.js";
 import { type CharRun, hexWordRuns, isAnyBase64Char, maximalRuns, paddedClassRuns } from "./char-runs.js";
 
-export interface SecretMatch {
+/** What it rests on (`evidence`, `also`) is for evidence.ts to judge. Its `type`
+ *  and `pattern` only name it. */
+export interface SecretMatch extends SecretFinding {
   type: string;
   pattern: string;
   value: string;
@@ -34,6 +37,13 @@ export interface SecretMatch {
   valueEnd?: number;
   /** Presence-only match carrying none of the secret's bytes (CredentialPattern.marker). */
   marker?: true;
+}
+
+/** What a catalog shape rests on when it shows only in a decoded or normalized
+ *  view of the text. */
+export function disguisedEvidence(pattern: Pick<CredentialPattern, "type" | "marker">): "disguised-format" | "disguised-guess" {
+  const plain = patternEvidence(pattern);
+  return plain === "format" || plain === "marker" ? "disguised-format" : "disguised-guess";
 }
 
 export function maskSecret(value: string): string {
@@ -55,8 +65,10 @@ export function maskSecret(value: string): string {
 // gated by decode round-trips / normalization, never raw prose, and (b) the
 // pattern body itself (`sk-ant-…{20,}`, `AKIA…{16}`, an `eyJ…` JWT triple) is the
 // discriminating signal — the `\b` was a cheap pre-filter, not the security.
-const DERIVED_VIEW_PATTERNS: ReadonlyArray<Pick<CredentialPattern, "name" | "regex" | "namesNotValue" | "standIn" | "secretPart">> =
+const DERIVED_VIEW_PATTERNS: ReadonlyArray<Pick<CredentialPattern, "type" | "marker" | "name" | "regex" | "namesNotValue" | "standIn" | "secretPart">> =
   CREDENTIAL_PATTERNS.map((p) => ({
+    type: p.type,
+    marker: p.marker,
     name: p.name,
     regex: new RegExp(p.regex.source.replace(/^\\b/, ""), p.regex.flags),
     namesNotValue: p.namesNotValue,
@@ -64,13 +76,24 @@ const DERIVED_VIEW_PATTERNS: ReadonlyArray<Pick<CredentialPattern, "name" | "reg
     secretPart: p.secretPart,
   }));
 
-// The first catalog shape a DERIVED view trips, by name: the anchor-relaxed
+// The first catalog shape a DERIVED view trips: the anchor-relaxed
 // catalog, so a synthetic prefix byte can't hide a key behind a broken `\b`.
-function firstMatchNameDerived(text: string): string | undefined {
-  for (const pattern of DERIVED_VIEW_PATTERNS) {
-    if (!catalogMatches(pattern, text).next().done) return pattern.name;
+function firstShapeDerived(text: string): (typeof DERIVED_VIEW_PATTERNS)[number] | undefined {
+  return DERIVED_VIEW_PATTERNS.find((pattern) => !catalogMatches(pattern, text).next().done);
+}
+
+/** What the views under a run hold: named by the first shape found, and resting
+ *  on the strongest, so a label in one view does not speak for a key in another. */
+function shapeInViews(views: readonly string[]): { name: string; evidence: SecretEvidence } | undefined {
+  let found: { name: string; evidence: SecretEvidence } | undefined;
+  for (const view of views) {
+    const shape = firstShapeDerived(view);
+    if (!shape) continue;
+    const evidence = disguisedEvidence(shape);
+    found = { name: found?.name ?? shape.name, evidence };
+    if (evidence === "disguised-format") break;
   }
-  return undefined;
+  return found;
 }
 
 // ── Decoders ────────────────────────────────────────────────────────────────
@@ -294,6 +317,7 @@ export function peelEncodedRuns(text: string, budget = { remaining: decodeBudget
 export function uninspectedMatch(p: PeeledRun): SecretMatch {
   return {
     type: "uninspected-encoded",
+    evidence: "uninspected",
     pattern: `Uninspected encoded content (${p.scheme.label})`,
     value: "",
     masked: "***",
@@ -311,15 +335,14 @@ export function uninspectedMatch(p: PeeledRun): SecretMatch {
 export function scanEncodedViews(peeled: readonly PeeledRun[]): SecretMatch[] {
   const out: SecretMatch[] = [];
   for (const p of peeled) {
-    let name: string | undefined;
-    for (const decoded of p.views) {
-      name = firstMatchNameDerived(decoded);
-      if (name) break;
-    }
-    if (name) {
+    const shape = shapeInViews(p.views);
+    if (shape) {
       out.push({
         type: "obfuscated",
-        pattern: `${name} (${p.scheme.label})`,
+        evidence: shape.evidence,
+        // What the budget did not reach may be a key, whatever was found first.
+        ...(p.complete ? {} : { also: ["uninspected" as const] }),
+        pattern: `${shape.name} (${p.scheme.label})`,
         value: p.run.slice(0, 20) + (p.run.length > 20 ? "..." : ""),
         masked: maskSecret(p.run),
         startIndex: p.index,

@@ -1,7 +1,7 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 
 import { createLogger } from "../logger.js";
-import { stripHarnessMarkers, TOOL_RESULT_ROW_PREFIX } from "../harness-text.js";
+import { factNotesIn, stripHarnessMarkers, TOOL_RESULT_ROW_PREFIX } from "../harness-text.js";
 import { guardedRewrite } from "./llm-rewrite-guard.js";
 import { currentSummaryBudget, LOCAL_SUMMARY_BUDGET, type SummaryBudget } from "./summary-budget.js";
 
@@ -124,13 +124,21 @@ function clip(text: string, max: number): string {
  *  instruction, which is longer than a tool row's whole allowance: the clip
  *  kept the envelope and cut every retrieved value, leaving a summary that
  *  read like the search had returned nothing (2026-09-23). Framing the
- *  harness wrote tells a summarizer nothing it needs. */
+ *  harness wrote tells a summarizer nothing it needs.
+ *
+ *  A fact the harness stated about the call is different (a worker's run that
+ *  changed nothing, a call that never got a result): it is the one part of
+ *  the row a summary must not lose, so it follows the clipped output whole. */
 export function buildSummaryTranscript(messages: ChatCompletionMessageParam[], budget: SummaryBudget = LOCAL_SUMMARY_BUDGET): string {
   const rows = messages.map((m) => {
     const text = messageText(m);
     const kind = m.role === "tool" || text.startsWith(TOOL_RESULT_ROW_PREFIX) ? "tool" : m.role === "user" ? "user" : "assistant";
     const body = kind === "tool" ? stripHarnessMarkers(text).trim() : text;
-    return { line: `[${m.role}]: ${clip(body, budget.rowChars[kind])}`, isUser: kind === "user", dropped: false };
+    // What the harness stated about the call is kept whole, after the clip:
+    // inside it, a long result would cut the note off its own end.
+    const facts = kind === "tool" ? factNotesIn(text) : [];
+    const line = [clip(body, budget.rowChars[kind]), ...facts].filter(Boolean).join(" ");
+    return { line: `[${m.role}]: ${line}`, isUser: kind === "user", dropped: false };
   });
   let total = rows.reduce((sum, r) => sum + r.line.length + 2, 0);
   for (const dropUsers of [false, true]) {

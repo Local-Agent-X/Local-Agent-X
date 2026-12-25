@@ -38,7 +38,8 @@ vi.mock("../anthropic-client/index.js", () => ({
 }));
 
 import { buildSummaryTranscript, summarizeOldMessages } from "./compaction.js";
-import { RETRIEVAL_RESULTS_INSTRUCTION } from "../harness-text.js";
+import { HARNESS_MARKERS, RETRIEVAL_RESULTS_INSTRUCTION, TOOL_RESULT_ROW_PREFIX, containsHarnessMarker } from "../harness-text.js";
+import { LOCAL_SUMMARY_BUDGET } from "./summary-budget.js";
 
 const OLD_MESSAGES: ChatCompletionMessageParam[] = Array.from(
   { length: 30 },
@@ -176,6 +177,54 @@ describe("summarizeOldMessages — bounded transcript (local 16k dispatch window
     expect(transcript).toContain("891");
     expect(transcript).not.toContain("DO NOT paste these snippets verbatim");
     expect(transcript).not.toContain("<search_results");
+  });
+
+  // A fact the harness stated about a call is the one part of its row a
+  // summary must not lose. Every such marker in the registry is tried, so a
+  // new one is covered the day it is registered.
+  describe("a fact the harness stated about a call survives the summary", () => {
+    const facts = HARNESS_MARKERS.filter((m) => m.kind === "fact");
+    const longOutput = "the worker's own report, at length. ".repeat(60);
+
+    it("has fact markers to try, so the cases below cannot pass by being empty", () => {
+      expect(facts.length).toBeGreaterThan(5);
+      expect(longOutput.length).toBeGreaterThan(LOCAL_SUMMARY_BUDGET.rowChars.tool * 4);
+    });
+
+    it.each(facts.map((m) => [m.id, m.sample] as const))("%s: kept whole after a result far longer than the row's allowance", (_id, sample) => {
+      const transcript = buildSummaryTranscript([{ role: "tool", tool_call_id: "t1", content: `${longOutput}\n\n${sample}` } as ChatCompletionMessageParam]);
+      expect(transcript).toContain(sample.trim());
+      expect(transcript).toContain("chars clipped");
+    });
+
+    it.each(facts.map((m) => [m.id, m.sample] as const))("%s: kept on the canonical loop's tool-result row too, written once", (_id, sample) => {
+      const row = `${TOOL_RESULT_ROW_PREFIX} ${sample}\n\nshort output`;
+      const transcript = buildSummaryTranscript([{ role: "user", content: row } as ChatCompletionMessageParam]);
+      expect(transcript.split(sample.trim())).toHaveLength(2);
+      expect(transcript).toContain("short output");
+    });
+
+    it("keeps two different facts on one row, in the order they were stated", () => {
+      const [first, second] = [facts[0].sample.trim(), facts[1].sample.trim()];
+      const transcript = buildSummaryTranscript([{ role: "tool", tool_call_id: "t1", content: `${second} ${longOutput} ${first} ${second}` } as ChatCompletionMessageParam]);
+      expect(transcript.indexOf(second)).toBeGreaterThan(-1);
+      expect(transcript.indexOf(first)).toBeGreaterThan(transcript.indexOf(second));
+      expect(transcript.split(second)).toHaveLength(2);
+    });
+
+    it("still drops framing, which states nothing", () => {
+      for (const marker of HARNESS_MARKERS.filter((m) => m.kind === "framing")) {
+        const transcript = buildSummaryTranscript([{ role: "tool", tool_call_id: "t1", content: `${marker.sample}\nthe output` } as ChatCompletionMessageParam]);
+        // Some samples carry prose after their label; the label is what goes.
+        expect(containsHarnessMarker(transcript), marker.id).toBe(false);
+        expect(transcript, marker.id).toMatch(/^\[tool\]: [\s\S]*the output$/);
+      }
+    });
+
+    it("leaves a person's own row alone: a fact quoted there is their words", () => {
+      const said = `why did it say ${facts[0].sample.trim()}?`;
+      expect(buildSummaryTranscript([{ role: "user", content: said }])).toBe(`[user]: ${said}`);
+    });
   });
 
   it("drops the oldest non-user rows before any user row when clipping is not enough", () => {

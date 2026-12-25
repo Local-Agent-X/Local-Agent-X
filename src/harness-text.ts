@@ -134,8 +134,22 @@ export const RETRIEVAL_RESULTS_INSTRUCTION =
   "into your reply — they include old user/assistant turns that aren't your current response.\n" +
   "Summarize the relevant facts in your own words.";
 
+/**
+ * What a marker is, which decides where it may stay.
+ *
+ * `framing` says nothing by itself: a wrapper, a label, an instruction block
+ * around content. `fact` is the harness stating what happened ("this run
+ * changed nothing", "no result was recorded for this call").
+ *
+ * Both leave a model's reply, so the user never reads harness text. Only
+ * framing leaves a tool row on its way into a summary: a fact dropped there
+ * is gone from the conversation for good (factNotesIn, context-manager/compaction.ts).
+ */
+export type HarnessMarkerKind = "framing" | "fact";
+
 export interface HarnessMarker {
   id: string;
+  kind: HarnessMarkerKind;
   /** Matches the marker itself — never the prose around it. */
   pattern: RegExp;
   /** A real instance, as its emitter writes it. Used by the contract test. */
@@ -147,60 +161,70 @@ export interface HarnessMarker {
 export const HARNESS_MARKERS: readonly HarnessMarker[] = [
   {
     id: "untrusted-content-wrapper",
+    kind: "framing",
     pattern: EXTERNAL_CONTENT_MARKER_RE,
     sample: '<<<EXTERNAL_UNTRUSTED_CONTENT id="a1b2c3">>>',
     emitter: "sanitize.ts wrapExternalContent (markers in external-content-markers.ts)",
   },
   {
     id: "untrusted-content-wrapper-close",
+    kind: "framing",
     pattern: EXTERNAL_CONTENT_CLOSE_ANY_RE,
     sample: '<<<END_EXTERNAL_UNTRUSTED_CONTENT id="a1b2c3">>>',
     emitter: "sanitize.ts wrapExternalContent (markers in external-content-markers.ts)",
   },
   {
     id: "tool-result-row",
+    kind: "framing",
     pattern: /\[tool result\]/g,
     sample: TOOL_RESULT_ROW_PREFIX,
     emitter: "canonical-loop/turn-loop/compact-history.ts",
   },
   {
     id: "elided-tool-result",
+    kind: "fact",
     pattern: /\[earlier tool result elided — [^\]\n]{0,200}\]?/g,
     sample: elidedToolResultStub("read", 5000),
     emitter: "context-manager/prune-tool-results.ts",
   },
   {
     id: "harness-notice",
+    kind: "framing",
     pattern: /\[HARNESS NOTE: [^\]\n]{0,60}\]|\[END HARNESS NOTE\]/g,
     sample: "[HARNESS NOTE: FILE ACCESS]",
     emitter: "context/system-prompt-builder.ts harnessNotice",
   },
   {
     id: "situational-context",
+    kind: "framing",
     pattern: /\[SITUATIONAL CONTEXT[^\]\n]{0,200}\]|\[END CONTEXT\]/g,
     sample: "[SITUATIONAL CONTEXT — system-generated, not from the user. Orientation only; never quote or mention this block in your reply.]",
     emitter: "canonical-loop/turn-loop/situational-awareness.ts",
   },
   {
     id: "turn-context-tail",
+    kind: "framing",
     pattern: /\[From the app, not from the user: this turn's context\.[^\]\n]{0,120}\]/g,
     sample: "[From the app, not from the user: this turn's context. It continues your system prompt and has the same standing.]",
     emitter: "anthropic-client/cache-breakpoints.ts withSystemTail (a spoken turn's per-turn system tail)",
   },
   {
     id: "automatic-check",
+    kind: "framing",
     pattern: /\[automatic check\]/gi,
     sample: "[automatic check] 1 tool call in your last turn returned a non-ok status.",
     emitter: "canonical-loop/turn-loop/tool-failure-summary.ts",
   },
   {
     id: "mid-turn-inject-frame",
+    kind: "framing",
     pattern: /\[mid-turn user message\]/gi,
     sample: "[mid-turn user message] actually, stop",
     emitter: "canonical-loop/turn-loop/inject-drain.ts",
   },
   {
     id: "repeated-call-short-circuit",
+    kind: "fact",
     // The note runs 201 characters inside its brackets. The cap here was 200,
     // so the note as it is really written was never stripped: only the
     // shortened sample that stood below was (found 2026-11-26, when the note
@@ -216,18 +240,21 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
   // every other marker instead of under one subsystem's private scrubber.
   {
     id: "turn-error-boundary",
+    kind: "fact",
     pattern: TURN_ERROR_ECHO,
     sample: "[The previous assistant turn ended with an error (rate_limit: 429 from the provider). Work completed before the error stands; do not repeat side-effecting actions — explain the error to the user and continue from the current state.]",
     emitter: "harness-text.ts (rendered by providers/sanitize.ts renderTurnErrorBoundary)",
   },
   {
     id: "interrupted-turn-boundary",
+    kind: "fact",
     pattern: new RegExp(`\\s*${escapeRe(INTERRUPTED_TURN_BOUNDARY)}`, "g"),
     sample: INTERRUPTED_TURN_BOUNDARY,
     emitter: "harness-text.ts (written by canonical-run.ts persistTurnState)",
   },
   {
     id: "missing-tool-result",
+    kind: "fact",
     pattern: /\s*\[No result was recorded for this tool call\.[^\]\n]{0,200}\]?/g,
     sample: "[No result was recorded for this tool call. It may or may not have run; check current state before repeating any action with side effects.]",
     emitter: "codex-message-convert.ts MISSING_TOOL_OUTPUT",
@@ -236,6 +263,7 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
     // The answer a call the loop guard held back as an exact repeat gets in
     // place of a result. Runs about 270 characters inside its brackets.
     id: "repeat-withheld",
+    kind: "fact",
     pattern: /\s*\[Not run: this exact call \(same tool, same arguments\)[^\]\n]{0,400}\]/g,
     sample: "[Not run: this exact call (same tool, same arguments) had already succeeded earlier in this run and nothing has changed since, so the loop guard held it back. Its earlier result stands. Do not send it again; if you need a different outcome, change what you send.]",
     emitter: "canonical-loop/turn-loop/orphan-tool-results.ts REPEAT_WITHHELD_TEXT",
@@ -244,6 +272,7 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
     // The answer a call gets when its step was held back for want of a word
     // to the user. Runs about 250 characters inside its brackets.
     id: "words-first-withheld",
+    kind: "fact",
     pattern: /\s*\[Not run: this call was held back before it started,[^\]\n]{0,400}\]/g,
     sample: "[Not run: this call was held back before it started, because the user was still waiting for a word from you. Nothing was changed. Write the user their update, then make this call again in the same reply if it is still needed.]",
     emitter: "canonical-loop/turn-loop/orphan-tool-results.ts WORDS_FIRST_WITHHELD_TEXT",
@@ -252,12 +281,14 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
     // What stands in a tool result for a screenshot left out of the model's
     // view because a newer one of the same screen comes later.
     id: "superseded-screenshot",
+    kind: "fact",
     pattern: /\s*\[Screenshot left out: a newer one of this screen comes later\.\]/g,
     sample: "[Screenshot left out: a newer one of this screen comes later.]",
     emitter: "canonical-loop/turn-loop/supersede-screenshots.ts SUPERSEDED_SCREENSHOT_NOTE",
   },
   {
     id: "compaction-prefix",
+    kind: "framing",
     pattern: /\[COMPACTED CONTEXT —[^\]\n]{0,200}\]?/g,
     sample: "[COMPACTED CONTEXT — the earlier part of this conversation was summarized.]",
     // The label deliberately does not spell the constant's identifier.
@@ -270,6 +301,7 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
   },
   {
     id: "recalled-context",
+    kind: "framing",
     pattern: new RegExp(`\\s*(?:${escapeRe(RECALLED_CONTEXT_OPEN)}|${escapeRe(RECALLED_CONTEXT_CLOSE)})`, "g"),
     sample: RECALLED_CONTEXT_OPEN,
     emitter: "harness-text.ts (framed by canonical-loop/chat-runner/local-prompt-split.ts recalledContextText)",
@@ -277,18 +309,21 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
   // Found by the derived scan, not by anyone remembering it existed.
   {
     id: "refetched-response-body",
+    kind: "fact",
     pattern: /\s*\[re-fetched — original response body[^\]\n]{0,200}\]?/g,
     sample: "[re-fetched — original response body was no longer buffered; a param-driven or one-shot endpoint may differ]",
     emitter: "browser/cdp-network.ts REFETCH_PREFIX",
   },
   {
     id: "degenerate-reply-kept",
+    kind: "fact",
     pattern: /\s*\[This reply degenerated into repetition[^\]\n]{0,200}\]?/g,
     sample: "[This reply degenerated into repetition and was stopped before any tool call. Continue by making the next tool call.]",
     emitter: "canonical-loop/turn-loop/cut-off-turn.ts DEGENERATE_KEPT",
   },
   {
     id: "dotenv-keys-only-note",
+    kind: "fact",
     pattern: /\s*\[values masked: this is a secrets file[^\]\n]{0,300}\]?/g,
     sample: "[values masked: this is a secrets file, so its keys are shown and its values never are. list_secrets names what the vault holds; a {{NAME}} placeholder in http_request, or secret_env for a command, uses one.]",
     emitter: "tool-execution/sensitive-read-taint.ts KEYS_ONLY_NOTE",
@@ -296,6 +331,7 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
   {
     // Rides a worker's result into the chat when its merge can be undone.
     id: "worker-merge-undo-note",
+    kind: "fact",
     pattern: /\s*\[The owner can undo this merge, and redo it[^\]\n]{0,200}\]?/g,
     sample: "[The owner can undo this merge, and redo it, from the worker's card or Settings → Worker merges; undo is a new commit, never a reset.]",
     emitter: "server/handler-events.ts UNDO_NOTE",
@@ -304,12 +340,14 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
     // Rides a worker's report into the chat when the run could have changed
     // something and changed nothing. Runs about 190 characters inside its brackets.
     id: "worker-nothing-changed-note",
+    kind: "fact",
     pattern: /\s*\[The run's record: none of its tool calls wrote a file[^\]\n]{0,300}\]?/g,
     sample: "[The run's record: none of its tool calls wrote a file, ran a command or sent anything. If the report says something was saved, changed or sent, this run did not do it.]",
     emitter: "agents/result-guard.ts NOTHING_CHANGED_NOTE",
   },
   {
     id: "retrieval-results-frame",
+    kind: "framing",
     pattern: new RegExp(
       `<\\/?search_results(?:\\s+count="\\d{0,9}")?(?:\\s+query="[^"\\n]{0,120}")?>|${escapeRe(RETRIEVAL_RESULTS_INSTRUCTION)}`,
       "g",
@@ -326,6 +364,19 @@ export function stripHarnessMarkers(text: string): string {
   let out = text;
   for (const marker of HARNESS_MARKERS) out = out.replace(marker.pattern, "");
   return out;
+}
+
+/** The facts the harness stated in this text, each once, in the order they
+ *  appear. For a reader that shortens the text and must not lose them. */
+export function factNotesIn(text: string): string[] {
+  if (!text) return [];
+  const found: Array<{ at: number; note: string }> = [];
+  for (const marker of HARNESS_MARKERS) {
+    if (marker.kind !== "fact") continue;
+    for (const m of text.matchAll(marker.pattern)) found.push({ at: m.index, note: m[0].trim() });
+  }
+  found.sort((a, b) => a.at - b.at);
+  return [...new Set(found.map((f) => f.note))];
 }
 
 /** Does this text carry harness plumbing the model echoed back? */

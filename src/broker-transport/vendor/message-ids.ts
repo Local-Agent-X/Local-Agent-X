@@ -18,19 +18,39 @@ export function parseClientMessageId(value: unknown): string | undefined {
   return typeof value === "string" && CLIENT_MESSAGE_ID_PATTERN.test(value) ? value : undefined;
 }
 
-/** The ids a user message was sent under, as its history row carries them.
+/** The most ids `joinedMessageIds` may list. */
+export const JOINED_MESSAGE_IDS_MAX = 50;
+
+/** The ids a user message was sent under, as its history row and its `user_message`
+ *  event carry them.
  *  `clientMessageId` is the one on its `chat` frame and `injectId` the one on its
  *  `inject` frame. A `chat` frame taken into a turn already running has both, with the
- *  same value, because the inject events follow it by its `clientMessageId`. */
-export type SentMessageIds = { clientMessageId?: string; injectId?: string };
+ *  same value, because the inject events follow it by its `clientMessageId`.
+ *
+ *  `joinedMessageIds`: messages still waiting when a turn ended are joined into one, which
+ *  starts the next turn. That one message has neither id of its own; it lists, in the order
+ *  they were sent, the ids of the messages it stands for. */
+export type SentMessageIds = { clientMessageId?: string; injectId?: string; joinedMessageIds?: string[] };
 
-/** The ids on a history row; one that is missing or malformed is left out. */
+/** The ids on a history row or a `user_message` event; one that is missing or malformed is
+ *  left out. So is a malformed entry of `joinedMessageIds`, a repeated one, and any past the
+ *  cap; the rest of the list still counts. A list with nothing left is absent. */
 export function parseSentMessageIds(row: unknown): SentMessageIds {
   const r = asRecord(row);
   const clientMessageId = parseClientMessageId(r?.clientMessageId);
   const injectId = parseClientMessageId(r?.injectId);
+  const joined = Array.isArray(r?.joinedMessageIds) ? r.joinedMessageIds : [];
+  const joinedMessageIds = [...new Set(joined.map(parseClientMessageId).filter((id) => id !== undefined))].slice(0, JOINED_MESSAGE_IDS_MAX);
   return {
     ...(clientMessageId !== undefined ? { clientMessageId } : {}),
     ...(injectId !== undefined ? { injectId } : {}),
+    ...(joinedMessageIds.length > 0 ? { joinedMessageIds } : {}),
   };
+}
+
+/** Every id this row or event stands for, once each: a device that sent a message under any
+ *  of them shows this in its place. Empty when it has none. */
+export function messageIdsOf(row: unknown): string[] {
+  const { clientMessageId, injectId, joinedMessageIds = [] } = parseSentMessageIds(row);
+  return [...new Set([clientMessageId, injectId, ...joinedMessageIds].filter((id) => id !== undefined))];
 }

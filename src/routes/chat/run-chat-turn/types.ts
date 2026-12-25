@@ -56,6 +56,8 @@ export interface RunChatTurnArgs {
   clientMessageId?: string;
   /** The id of the `inject` frame whose message became this turn; the message keeps it. */
   injectId?: string;
+  /** The ids of the waiting messages joined into this one (chat-ws/inject-router.ts); it keeps them. */
+  joinedMessageIds?: string[];
   /** Who sent the message this turn answers (session/turn-starter.ts). Absent
    *  means the app posted it into the owner's chat: a caller carrying a
    *  message the owner sent, or another sender's, says so. */

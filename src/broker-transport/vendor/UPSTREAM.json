@@ -23,7 +23,7 @@
     },
     "chat.ts": {
       "upstream": "packages/protocol/src/chat.ts",
-      "sha256": "6ac7b60cbc149c9855400242e43138fbf46745719a77c24ace178cb4ad107845"
+      "sha256": "8d210b19e35f7384537e30ee25e25e1a0deeb81770648136978c6d47960c1348"
     },
     "approval.ts": {
       "upstream": "packages/protocol/src/approval.ts",
@@ -135,7 +135,7 @@
     },
     "message-ids.ts": {
       "upstream": "packages/protocol/src/message-ids.ts",
-      "sha256": "e1d06a4f14e74c54a2434a4d776719e2e80fd9338f85147cf28117c1d7c076e2"
+      "sha256": "3fa362237074843d57b006bcaaca7b040187f869470053da02499a91be31175f"
     }
   }
 }

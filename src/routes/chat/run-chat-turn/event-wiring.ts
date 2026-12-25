@@ -7,6 +7,7 @@ import { sanitizeModelOutput, stripLeakedSpecialTokensStreaming } from "../../..
 import { DIRECTIVE_VERB_RE, type SseSink } from "./types.js";
 import { APP_TURN, recordTurnStarter, type TurnStarter } from "../../../session/turn-starter.js";
 import { acceptanceOnce } from "./acceptance.js";
+import type { SentMessageIds } from "../../../broker-transport/vendor/message-ids.js";
 
 export interface EventWiring {
   wsChat: ReturnType<ServerContext["chatWs"]["startChat"]>;
@@ -34,6 +35,8 @@ export interface InstallEventWiringInput {
   /** RunChatTurnArgs.clientMessageId: acknowledged here, once the turn holds its slot,
    *  and carried on the turn's `user_message`. */
   clientMessageId?: string;
+  /** RunChatTurnArgs.joinedMessageIds: carried on the turn's `user_message`. */
+  joinedMessageIds?: string[];
   attachments: Array<{ name: string; url: string; isImage: boolean }>;
   prepared: PreparedAgentRequest;
   ctx: ServerContext;
@@ -75,12 +78,13 @@ export function mirroredErrorText(message: string): string {
 }
 
 /** The user's row for this turn, as every device viewing the chat shows it. */
-export function userMessageEvent(text: string, images: ReadonlyArray<{ name: string; url: string }>, clientMessageId?: string): ServerEvent {
+export function userMessageEvent(text: string, images: ReadonlyArray<{ name: string; url: string }>, sent: Pick<SentMessageIds, "clientMessageId" | "joinedMessageIds"> = {}): ServerEvent {
   return {
     type: "user_message",
     text,
     ...(images.length > 0 ? { images: images.map(({ name, url }) => ({ name, url })) } : {}),
-    ...(clientMessageId ? { clientMessageId } : {}),
+    ...(sent.clientMessageId ? { clientMessageId: sent.clientMessageId } : {}),
+    ...(sent.joinedMessageIds?.length ? { joinedMessageIds: sent.joinedMessageIds } : {}),
   };
 }
 
@@ -93,7 +97,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
   const wsChat = ctx.chatWs.startChat(sessionId);
   input.onChatRegistered(wsChat.abort);
   // Straight to the chat socket: an SSE or messaging caller sent the message itself.
-  wsChat.onEvent(userMessageEvent(input.typed, prepared.images, input.clientMessageId));
+  wsChat.onEvent(userMessageEvent(input.typed, prepared.images, input));
   // The turn holds its slot: the message is taken.
   // Broadcast, not wsChat.onEvent: an answer to one send is never buffered for replay.
   acceptanceOnce(input.clientMessageId, [emitSse, (event) => ctx.chatWs.emit(sessionId, event)])();

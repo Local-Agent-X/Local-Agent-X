@@ -125,6 +125,17 @@ describe("orchestrator transport parity", () => {
     }));
     expect(routeMessage).toHaveBeenCalledWith("xai", "continue", "telegram");
   });
+
+  it("hands the ids a message was sent under to its event and to the turn that saves it", async () => {
+    const turn = { sessionId: SESSION_CHANNEL, message: "one\n\ntwo", attachments: [], projectId: null, requestRole: "operator" as const, sseSink: vi.fn() };
+    for (const ids of [{ joinedMessageIds: ["cid-1", "inj-2"] }, { clientMessageId: "cid-3" }, { injectId: "inj-4" }, {}]) {
+      vi.clearAllMocks();
+      await runChatTurn({ ...turn, ...ids, ctx: makeCtx(() => {}).ctx as never });
+      const { injectId: _saved, ...onEvent } = ids as { injectId?: string };
+      expect(installEventWiring).toHaveBeenCalledWith(expect.objectContaining(onEvent));
+      expect(runCanonicalChat).toHaveBeenCalledWith(expect.objectContaining({ sentIds: ids }));
+    }
+  });
 });
 
 function makeCtx(onEmit: (id: string, ev: ServerEvent) => void) {

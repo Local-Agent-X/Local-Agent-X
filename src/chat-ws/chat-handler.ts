@@ -26,6 +26,9 @@ export interface ChatFrameMeta {
   /** Set when an `inject` frame's message became this turn: its id, kept with
    *  the message. */
   injectId?: string;
+  /** Set when messages still waiting as a turn ended were joined into this one:
+   *  the ids of each, kept with the message in place of an id of its own. */
+  joinedMessageIds?: string[];
 }
 
 /** Settles when the turn it started has finished (lifecycle.ts awaits the run);

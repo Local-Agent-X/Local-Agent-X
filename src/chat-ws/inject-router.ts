@@ -26,7 +26,7 @@ import { getChatHandler } from "./chat-handler.js";
 // race: enqueue happens in one event-loop turn, the guard sees it.
 import { listOpsForSession, hasChatHandlerPending } from "../ops/session-bridge.js";
 import { hasActiveTurn, onTurnRelease } from "../session/turn-lock.js";
-import { pushInject, drainInjects, hasInjects, hasQueuedInjectText, sentIdsOfInject } from "../agent-loop/inject-queue.js";
+import { pushInject, drainInjects, hasInjects, hasQueuedInjectText, sentIdsOfInject, sentIdsOfJoined } from "../agent-loop/inject-queue.js";
 import { isDriveSession, newestMessageFromOrb } from "../drive-mode/turn-surface.js";
 import { spokenYes } from "../drive-mode/confirm.js";
 import type { RawAttachment } from "../agent-request/attachments.js";
@@ -211,8 +211,8 @@ function promoteOrphanedInjects(sessionId: string): void {
     // be able to strand a message that no longer exists anywhere else. The
     // handler emits nothing before its first await, so the client still sees
     // the acks ahead of any turn output.
-    // Several messages joined into one are none of them, so that one has no id.
-    handler(sessionId, text, items.flatMap(i => i.attachments ?? []), items.length === 1 ? sentIdsOfInject(items[0]) : undefined);
+    // Several messages joined into one are none of them: it lists theirs instead.
+    handler(sessionId, text, items.flatMap(i => i.attachments ?? []), items.length === 1 ? sentIdsOfInject(items[0]) : sentIdsOfJoined(items));
     // Same ack as the fresh-turn branch, and for the same reason: these echoes
     // are dimmed "queued" rows on the client and this is what un-dims them.
     for (const item of items) broadcastToSession(sessionId, { type: "inject_consumed", injectId: item.id });

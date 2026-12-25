@@ -11,7 +11,7 @@ import type { ServerContext } from "../src/server-context.js";
 import { handleSessionRoutes } from "../src/routes/sessions.js";
 import { mockJsonRequest, mockResponse } from "./helpers/http-mocks.js";
 import type { Session } from "../src/types.js";
-import { parseSentMessageIds, type ChatSendFrame } from "../src/broker-transport/vendor/protocol.js";
+import { messageIdsOf, parseSentMessageIds, type ChatSendFrame } from "../src/broker-transport/vendor/protocol.js";
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lax-message-ids-")); });
@@ -43,6 +43,16 @@ describe("message ids on a chat's history", () => {
     expect(rows.map(parseSentMessageIds)).toEqual([
       { clientMessageId: "cid-1" }, { clientMessageId: "cid-2" }, { injectId: "inj-3" }, { clientMessageId: "cid-4", injectId: "cid-4" },
     ]);
+  });
+
+  it("messages joined into one come back as one row that names them all, in order", async () => {
+    save([["one\n\ntwo", { joinedMessageIds: ["cid-1", "inj-2"] }]]);
+    const [row] = await history();
+    expect(row).toMatchObject({ role: "user", content: "one\n\ntwo", joinedMessageIds: ["cid-1", "inj-2"] });
+    expect(row).not.toHaveProperty("clientMessageId");
+    expect(row).not.toHaveProperty("injectId");
+    expect(messageIdsOf(row)).toEqual(["cid-1", "inj-2"]);
+    expect(await history("?view=raw")).toEqual([{ role: "user", content: "one\n\ntwo" }]);
   });
 
   it("a message sent without an id (an older phone, the desktop's own) has neither field", async () => {

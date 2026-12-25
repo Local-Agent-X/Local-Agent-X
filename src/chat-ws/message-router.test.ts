@@ -479,17 +479,25 @@ describe("CT-8 — a chat re-send during a live turn is absorbed as an inject", 
     expect(drainInjects(sessionId).map(i => i.clientMessageId)).toEqual(["cid-4", undefined]);
   });
 
-  it("a message left over when the turn ends keeps its ids; several joined into one have none", async () => {
+  it("a message left over when the turn ends keeps its ids; several joined into one are listed in it, in order", async () => {
     const metas: unknown[] = [];
     setChatHandler((_sid, _message, _attachments, meta) => { metas.push(meta); });
     const r = subscribedRouter();
-    for (const messages of [["one"], ["two", "three"]]) {
+    const chat = (message: string) => ({ type: "chat", sessionId, message, clientMessageId: `cid-${message}` });
+    // The last has no id of its own: the one the desktop made for it is listed.
+    const frames = [[chat("one")], [chat("two"), { type: "inject", sessionId, message: "three", injectId: "inj-three" }, { type: "inject", sessionId, message: "four" }]];
+    for (const sent of frames) {
       expect(registry.acquireTurn(sessionId, new AbortController(), "salvaging")).toBe(true);
-      for (const message of messages) await r.dispatch({ type: "chat", sessionId, message, clientMessageId: `cid-${message}` });
+      for (const frame of sent) await r.dispatch(frame);
       releaseTurn(sessionId);
       await new Promise<void>(resolve => setImmediate(resolve));
     }
-    expect(metas).toEqual([{ clientMessageId: "cid-one", injectId: "cid-one" }, undefined]);
+    const consumed = r.frames().filter(f => f.type === "event" && f.event.type === "inject_consumed").map(f => f.event.injectId);
+    expect(consumed.slice(0, 3)).toEqual(["cid-one", "cid-two", "inj-three"]);
+    expect(metas).toEqual([
+      { clientMessageId: "cid-one", injectId: "cid-one" },
+      { joinedMessageIds: ["cid-two", "inj-three", consumed[3]] },
+    ]);
   });
 
   it("still starts a normal new turn when nothing is live (unchanged)", async () => {

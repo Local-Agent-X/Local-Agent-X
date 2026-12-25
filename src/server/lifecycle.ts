@@ -170,6 +170,7 @@ export function wireWsChat(deps: {
         mode: meta?.mode,
         clientMessageId: meta?.clientMessageId,
         injectId: meta?.injectId,
+        joinedMessageIds: meta?.joinedMessageIds,
         startedBy: meta?.typed ? OWNER_TURN : APP_TURN,
       });
     } catch (e) {

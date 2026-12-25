@@ -130,6 +130,8 @@ interface DelegationHandoffArgs {
   clientMessageId?: string;
   /** RunChatTurnArgs.injectId. */
   injectId?: string;
+  /** RunChatTurnArgs.joinedMessageIds. */
+  joinedMessageIds?: string[];
 }
 
 interface DelegationHandoffResult {

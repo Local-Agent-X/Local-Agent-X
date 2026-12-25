@@ -8,7 +8,7 @@
 
 import { asNumber, asRecord, asString } from "./guards.js";
 import { parseApprovalEvent } from "./approval.js";
-import { parseClientMessageId } from "./message-ids.js";
+import { parseSentMessageIds } from "./message-ids.js";
 import { parseFileChange } from "./file-change.js";
 import { parseCardMetadata, type ChatCard } from "./card.js";
 import { parsePlanMetadata, parseSessionOfferMetadata, parseWrapUpMetadata, type PlanStep, type SessionOffer, type WrapUp } from "./progress.js";
@@ -98,8 +98,9 @@ export type UserMessageImage = { name: string; url: string };
  *  device. Every device viewing the chat gets it, the sender included, and a replay
  *  sends it again: a device that already shows the message (it sent it, or holds it in
  *  history) leaves it alone. `clientMessageId` is the id its sender gave it
- *  (message-ids.ts); absent when it was sent without one, or by an older desktop. */
-export type UserMessageEvent = { type: "user_message"; text: string; images?: UserMessageImage[]; clientMessageId?: string };
+ *  (message-ids.ts); absent when it was sent without one, or by an older desktop.
+ *  `joinedMessageIds` are the ids of the waiting messages that were joined into this one. */
+export type UserMessageEvent = { type: "user_message"; text: string; images?: UserMessageImage[]; clientMessageId?: string; joinedMessageIds?: string[] };
 
 export type ChatServerEvent =
   | StreamDeltaEvent
@@ -314,12 +315,13 @@ function parseUserMessage(raw: Record<string, unknown>): UserMessageEvent | null
     if (r === null || url === null || url === "") continue;
     images.push({ name: asString(r.name) ?? "", url });
   }
-  const clientMessageId = parseClientMessageId(raw.clientMessageId);
+  const { clientMessageId, joinedMessageIds } = parseSentMessageIds(raw);
   return {
     type: "user_message",
     text,
     ...(images.length > 0 ? { images } : {}),
     ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+    ...(joinedMessageIds !== undefined ? { joinedMessageIds } : {}),
   };
 }
 

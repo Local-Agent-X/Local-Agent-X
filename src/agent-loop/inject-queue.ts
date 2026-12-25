@@ -18,7 +18,7 @@
 import { randomUUID } from "node:crypto";
 import { OP_TYPE } from "../ops/op-types.js";
 import type { RawAttachment } from "../agent-request/attachments.js";
-import { parseSentMessageIds, type SentMessageIds } from "../broker-transport/vendor/message-ids.js";
+import { messageIdsOf, parseSentMessageIds, type SentMessageIds } from "../broker-transport/vendor/message-ids.js";
 
 /** `attachments`: the files the user sent with the message (a photo), read
  *  into the turn beside its text when it is drained. `clientMessageId`: the id
@@ -41,6 +41,11 @@ export function pushInject(sessionId: string, message: string, injectId?: string
  *  it came, so one that is not a message id is left out here. */
 export function sentIdsOfInject(item: Pick<InjectItem, "id" | "clientMessageId">): SentMessageIds {
   return parseSentMessageIds({ clientMessageId: item.clientMessageId, injectId: item.id });
+}
+
+/** The ids the one message made of several injects is kept under: each one's, in order. */
+export function sentIdsOfJoined(items: readonly InjectItem[]): SentMessageIds {
+  return parseSentMessageIds({ joinedMessageIds: items.flatMap((item) => messageIdsOf(sentIdsOfInject(item))) });
 }
 
 export function drainInjects(sessionId: string): InjectItem[] {

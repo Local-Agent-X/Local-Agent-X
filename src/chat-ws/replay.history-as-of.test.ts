@@ -97,4 +97,12 @@ describe("replayBufferedEvents — the turn's user message", () => {
     replayBufferedEvents(ws, "s-id");
     expect(frames()[0]?.event).toEqual({ type: "user_message", text: "continue", clientMessageId: "cid-1" });
   });
+
+  it("replays a joined message with the ids of the ones in it", () => {
+    const event = { type: "user_message" as const, text: "a\n\nb", joinedMessageIds: ["cid-1", "cid-2"] };
+    buildManager().startChat("s-joined").onEvent(event);
+    const { ws, frames } = makeWs();
+    replayBufferedEvents(ws, "s-joined");
+    expect(frames()[0]?.event).toEqual(event);
+  });
 });

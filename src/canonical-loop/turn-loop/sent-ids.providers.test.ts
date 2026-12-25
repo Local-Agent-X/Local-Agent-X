@@ -30,7 +30,7 @@ const WIRES: Record<ProviderId, (input: TurnInput) => unknown> = {
   anthropic: transport, "anthropic-api": transport, codex, gemini: (input) => toGeminiContents(transport(input)),
   xai: openaiCompat, openai: openaiCompat, local: openaiCompat, "ollama-cloud": openaiCompat, cerebras: openaiCompat, custom: openaiCompat,
 };
-const IDS = /cid-first|inj-second|sentIds|clientMessageId|injectId/;
+const IDS = /cid-first|inj-second|cid-j1|inj-j2|sentIds|clientMessageId|injectId|joinedMessageIds/;
 
 let seq = 0;
 const opFor = (provider: ProviderId): Op => ({
@@ -59,6 +59,17 @@ describe("the ids a message was sent under never reach the model", () => {
     expect(sent).toContain("no, blue");
     expect(sent).not.toMatch(IDS);
     expect(JSON.stringify(input)).not.toMatch(IDS);
+
+    // A message made of several that were waiting, which starts a turn of its own.
+    const joined = opFor(provider);
+    const joinedIds = { joinedMessageIds: ["cid-j1", "inj-j2"] };
+    seedOpMessages(joined.id, { cleanHistory: [] }, "one\n\ntwo", null, joinedIds);
+    const [joinedRow] = readOpMessages(joined.id);
+    expect(joinedRow.sentIds).toEqual(joinedIds);
+    const joinedSent = JSON.stringify(WIRES[provider](await buildTurnInput(joined, 0, null)));
+    expect(joinedSent).toContain("two");
+    expect(joinedSent).not.toMatch(IDS);
+    rows.push(joinedRow);
 
     // The next turn starts from the chat as saved: the rows' messages, ids beside them.
     const saved = rows.map((row) => {

@@ -145,7 +145,7 @@ describe("the user's message", () => {
 });
 
 describe("the page's message id", () => {
-	async function wireWithId(clientMessageId?: string) {
+	async function wireWithId(clientMessageId?: string, joinedMessageIds?: string[]) {
 		const order: string[] = [];
 		const buffered: ServerEvent[] = [];
 		const broadcast: ServerEvent[] = [];
@@ -159,7 +159,7 @@ describe("the page's message id", () => {
 			dataDir: "unused-threat-engine-mocked",
 		};
 		await installEventWiring({
-			sessionId: "sess-ack", message: "hi", typed: "hi", clientMessageId, attachments: [],
+			sessionId: "sess-ack", message: "hi", typed: "hi", clientMessageId, joinedMessageIds, attachments: [],
 			prepared: { provider: "xai", model: "grok", tools: [], images: [] } as never,
 			ctx: ctx as never, emitSse: (ev) => { order.push(`sse:${ev.type}`); sse.push(ev); },
 			abortController: new AbortController(), onChatRegistered: () => {},
@@ -177,6 +177,12 @@ describe("the page's message id", () => {
 	it("goes out on the user's message, and a message sent without one has no such field", async () => {
 		expect((await wireWithId("msg-1")).buffered[0]).toEqual({ type: "user_message", text: "hi", clientMessageId: "msg-1" });
 		expect((await wireWithId(undefined)).buffered[0]).toEqual({ type: "user_message", text: "hi" });
+	});
+
+	it("a message made of several goes out with theirs, and none of them is acknowledged again", async () => {
+		const { buffered, order } = await wireWithId(undefined, ["cid-1", "inj-2"]);
+		expect(buffered[0]).toEqual({ type: "user_message", text: "hi", joinedMessageIds: ["cid-1", "inj-2"] });
+		expect(order).toEqual(["buffered:user_message"]);
 	});
 
 	it("without one, nothing is acknowledged", async () => {

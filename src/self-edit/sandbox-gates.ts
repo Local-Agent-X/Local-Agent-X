@@ -16,6 +16,8 @@ import { runSmokeAssertions } from "./smoke-suite.js";
 import { buildSelfEditChildEnv } from "./child-env.js";
 import { readActiveProvider } from "./surgeon.js";
 import { getLaxDir } from "../lax-data-dir.js";
+import { readSseEvents } from "../mcp-client/sse-parse.js";
+import type { ServerEvent } from "../types.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("self-edit.sandbox-gates");
@@ -36,7 +38,9 @@ export const BUILD_TIMEOUT_MS = 10 * 60_000;
 // so a higher ceiling only buys margin for slow boots — it never masks a real
 // failure. 150s is comfortably under the build gate's ceiling.
 export const BIND_TIMEOUT_MS = 150_000;
-export const SMOKE_TIMEOUT_MS = 30_000;
+// Covers a real model's first words, not just the route answering: a reasoning
+// model or a cold local one can think for most of a minute before its reply.
+export const SMOKE_TIMEOUT_MS = 120_000;
 
 export interface GateResult {
   ok: boolean;
@@ -335,15 +339,48 @@ export async function gateBindAt(wt: string, port: number, authToken: string, si
 
 // ── Gate 3: smoke ──────────────────────────────────────────────────────────
 //
-// POST /api/chat to the probe instance with a tiny ping. Drains a small
-// chunk of the SSE stream to confirm the agent loop actually ran. Catches
-// the case where the server boots but the agent code path is broken.
+// POST /api/chat to the probe instance with a tiny ping, and read its event
+// stream until the assistant says something. The route sends its 200 before the
+// turn starts, so neither the status nor the bytes prove the agent loop ran: a
+// missing sign-in or a crashed turn arrives as an `error` event, and a hung one
+// still sends a heartbeat. Only the assistant's own words pass.
+
+/** What the chat stream proved: the assistant's first words, or the error the
+ *  turn reported instead (null when it said nothing at all). */
+type ChatProof = { reply: string } | { reply: null; error: string | null };
+
+/** The assistant's streamed words in one event, or null. After an error, a `replace` is
+ *  the chat re-sending the error line it already shows, not a reply. */
+function assistantWords(event: ServerEvent, afterError: boolean): string | null {
+  if (event.type !== "stream") return null;
+  const words = "delta" in event ? event.delta : afterError ? "" : event.text;
+  return typeof words === "string" && words.trim() ? words : null;
+}
+
+async function readAssistantReply(body: ReadableStream<Uint8Array>): Promise<ChatProof> {
+  // Loaded here: tools/ registers self_edit, so a static import would be a cycle.
+  const { closingAnswerOf } = await import("../tools/wrap-up.js");
+  let error: string | null = null;
+  for await (const { data } of readSseEvents(body)) {
+    let event: ServerEvent | null;
+    try { event = JSON.parse(data) as ServerEvent | null; } catch { continue; }
+    if (!event || typeof event !== "object") continue;
+    // A turn that answered only in wrap_up's recap streams no text of its own.
+    const reply = assistantWords(event, error !== null) ?? closingAnswerOf(event);
+    if (reply) return { reply };
+    if (event.type === "error") error = String(event.message);
+    if (event.type === "done") break;
+  }
+  return { reply: null, error };
+}
 
 export async function gateSmoke(port: number, authToken: string, signal?: AbortSignal): Promise<GateResult> {
   const start = Date.now();
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/chat`, {
       method: "POST",
+      // The chat route itself must answer: whatever page a redirect leads to is not it.
+      redirect: "manual",
       headers: { "Content-Type": "application/json", "Authorization": `Bearer ${authToken}` },
       body: JSON.stringify({ message: "ping", sessionId: "selfedit-smoke" }),
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(SMOKE_TIMEOUT_MS)]) : AbortSignal.timeout(SMOKE_TIMEOUT_MS),
@@ -352,27 +389,18 @@ export async function gateSmoke(port: number, authToken: string, signal?: AbortS
       const body = await res.text().catch(() => "");
       return { ok: false, skipped: false, durationMs: Date.now() - start, detail: `chat returned ${res.status}: ${body.slice(0, 600)}` };
     }
-    let total = 0;
-    if (res.body) {
-      const reader = res.body.getReader();
-      const drainDeadline = Date.now() + 10_000;
-      while (Date.now() < drainDeadline) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value?.byteLength || 0;
-        if (total > 50) break; // any non-trivial response is enough proof
-        if (signal?.aborted) break;
-      }
-      reader.cancel().catch(() => {});
-    }
-    if (total < 1) {
-      return { ok: false, skipped: false, durationMs: Date.now() - start, detail: "chat returned 200 but stream was empty" };
+    const proof: ChatProof = res.body ? await readAssistantReply(res.body) : { reply: null, error: null };
+    if (proof.reply === null) {
+      const why = proof.error !== null
+        ? `the turn failed instead of replying: ${proof.error.slice(0, 600)}`
+        : "its reply was empty: the stream ended without a word from the assistant";
+      return { ok: false, skipped: false, durationMs: Date.now() - start, detail: `chat returned 200 but ${why}` };
     }
     const suite = await runSmokeAssertions(port, authToken, signal);
     if (!suite.ok) {
       return { ok: false, skipped: false, durationMs: Date.now() - start, detail: `chat ok but ${suite.detail}` };
     }
-    return { ok: true, skipped: false, durationMs: Date.now() - start, detail: `chat replied (${total} bytes) + ${suite.detail}` };
+    return { ok: true, skipped: false, durationMs: Date.now() - start, detail: `chat replied + ${suite.detail}` };
   } catch (e) {
     return { ok: false, skipped: false, durationMs: Date.now() - start, detail: `smoke test threw: ${(e as Error).message}` };
   }

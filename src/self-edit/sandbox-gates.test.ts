@@ -9,7 +9,8 @@
  * pinned to the same credential-scrubbed env as the build.
  *
  * The smoke gate runs for real too, against a loopback server standing in for
- * the booted probe: only a 200 with a reply, then healthy endpoints, passes.
+ * the booted probe: only the assistant's own words from the chat route, then
+ * healthy endpoints, pass.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -20,6 +21,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { openEventStream, sseWrite } from "../server-utils.js";
+import type { ServerEvent } from "../types.js";
 import { activeWorktrees } from "../agency/worktree-core.js";
 import { BUILD_TIMEOUT_MS, gateBuild, gateBuildAtAsync, gateDeps, gateFailureDetail, gateSmoke, SMOKE_TIMEOUT_MS } from "./sandbox-gates.js";
 import { gateDetailTail } from "./gate-detail-tail.js";
@@ -240,13 +243,20 @@ afterEach(async () => {
 const answerWith = (status: number, body: string, headers: Record<string, string> = {}): Answer =>
   (res) => { res.writeHead(status, headers).end(body); };
 
-/** A reply past the gate's early-exit size whose stream is still open, as a
- *  live turn's is: the gate must not wait for the turn to end. */
-const streamReply: Answer = (res) => {
-  res.writeHead(200, { "Content-Type": "text/event-stream" });
-  res.write(`data: ${JSON.stringify({ type: "text", delta: "pong ".repeat(10) })}\n\n`);
-  res.write(`data: ${JSON.stringify({ type: "text", delta: "still here ".repeat(10) })}\n\n`);
+/** The chat route's stream, written by the route's own helpers. `ends: false`
+ *  leaves it open, as a live turn's is. */
+const streamOf = (events: ServerEvent[], { ends = true } = {}): Answer => (res) => {
+  const close = openEventStream(res, {});
+  for (const event of events) sseWrite(res, event);
+  if (ends) close();
+  else res.on("close", close);
 };
+
+const USAGE = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+const DONE: ServerEvent = { type: "done", usage: USAGE };
+
+/** A reply whose stream is still open: the gate must not wait for the turn to end. */
+const streamReply = streamOf([{ type: "stream", delta: "pong" }], { ends: false });
 
 /** Listens on a port the OS assigns; a path with no answer here is a 404. */
 async function startProbe(answers: Record<string, Answer>): Promise<{ port: number; seen: SeenRequest[] }> {
@@ -310,13 +320,82 @@ describe("smoke gate", () => {
     expect(r.detail).toContain(why);
   });
 
-  it("judges a followed redirect by where it lands", async () => {
-    const { port, seen } = await startProbe({ "/api/chat": answerWith(302, "", { Location: "/moved" }) });
+  it("refuses a chat route that redirects, even to a page that holds a reply", async () => {
+    const { port, seen } = await startProbe({
+      "/api/chat": answerWith(302, "", { Location: "/moved" }),
+      "/moved": streamReply,
+    });
     const r = await gateSmoke(port, SMOKE_TOKEN);
 
-    expect(seen.map((q) => q.path)).toEqual(["/api/chat", "/moved"]);
+    expect(seen.map((q) => q.path)).toEqual(["/api/chat"]);
+    expect(r).toMatchObject({ ok: false, skipped: false });
+    expect(r.detail).toContain("302");
+  });
+
+  it("refuses a turn that ends in an error, and says which", async () => {
+    const message = "Claude isn't authenticated: the sign-in has expired";
+    const { port } = await startProbe({ "/api/chat": streamOf([{ type: "error", message }, DONE]) });
+    const r = await gateSmoke(port, SMOKE_TOKEN);
+
+    expect(r).toMatchObject({ ok: false, skipped: false });
+    expect(r.detail).toContain(message);
+  });
+
+  // The chat repairs its shown text at the turn's end, error line included.
+  it("does not take the error line re-sent as the chat's text for a reply", async () => {
+    const { port } = await startProbe({
+      "/api/chat": streamOf([{ type: "error", message: "provider down" }, { type: "stream", replace: true, text: "Error: provider down" }, DONE]),
+    });
+    const r = await gateSmoke(port, SMOKE_TOKEN);
+
     expect(r.ok).toBe(false);
-    expect(r.detail).toContain("404");
+    expect(r.detail).toContain("provider down");
+  });
+
+  it.each<[string, Answer]>([
+    ["only a heartbeat", (res) => { res.writeHead(200, { "Content-Type": "text/event-stream" }).end(": heartbeat\n\n".repeat(20)); }],
+    ["a turn that starts and ends without a word", streamOf([
+      { type: "user_message", text: "ping, as every device viewing the chat shows it" },
+      { type: "reasoning", delta: "The user sent a ping, so I should answer it." },
+      { type: "stream", delta: "\n\n" },
+      DONE,
+    ])],
+    ["a web page", answerWith(200, `<html><body>${"Welcome. ".repeat(40)}</body></html>`, { "Content-Type": "text/html" })],
+    ["a JSON body", answerWith(200, JSON.stringify({ type: "stream", delta: "pong" }), { "Content-Type": "application/json" })],
+  ])("refuses a 200 that holds %s", async (_what, answer) => {
+    const { port } = await startProbe({ "/api/chat": answer });
+    const r = await gateSmoke(port, SMOKE_TOKEN);
+
+    expect(r).toMatchObject({ ok: false, skipped: false });
+    expect(r.detail).toContain("without a word from the assistant");
+  });
+
+  it.each<[string, ServerEvent[]]>([
+    ["after an error the turn recovered from", [{ type: "error", message: "overloaded" }, { type: "stream", delta: "pong" }, DONE]],
+    ["sent whole", [{ type: "stream", replace: true, text: "pong" }, DONE]],
+    ["given as wrap_up's recap", [
+      { type: "tool_end", toolName: "wrap_up", result: "ok", allowed: true, metadata: { wrapUp: { recap: "pong" } } }, DONE,
+    ]],
+  ])("takes a reply %s", async (_how, events) => {
+    const { port } = await startProbe({ "/api/chat": streamOf(events) });
+    expect(await gateSmoke(port, SMOKE_TOKEN)).toMatchObject({ ok: true, skipped: false });
+  });
+
+  it("gives up on a turn that only ever sends heartbeats", async () => {
+    const ceiling = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(ceiling.signal);
+    const { port } = await startProbe({
+      "/api/chat": (res) => {
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        res.write(": heartbeat\n\n".repeat(20), () => {
+          setTimeout(() => ceiling.abort(new DOMException("ceiling reached", "TimeoutError")), 50);
+        });
+      },
+    });
+    const r = await gateSmoke(port, SMOKE_TOKEN);
+
+    expect(r).toMatchObject({ ok: false, skipped: false });
+    expect(r.detail).toContain("ceiling reached");
   });
 
   it("refuses a 200 with nothing in it", async () => {
@@ -334,6 +413,14 @@ describe("smoke gate", () => {
     expect(r).toMatchObject({ ok: false, skipped: false });
     expect(r.detail).toContain(path);
     expect(r.detail).toContain("500");
+  });
+
+  it.each(HEALTH_PATHS)("refuses a probe whose %s redirects to a page that answers", async (path) => {
+    const { port } = await startProbe({ [path]: answerWith(302, "", { Location: "/moved" }), "/moved": answerWith(200, "{}") });
+    const r = await gateSmoke(port, SMOKE_TOKEN);
+
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain(`${path} returned 302`);
   });
 
   // The abort comes the moment the probe has the request, so nothing here

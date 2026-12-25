@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 252 | 37 | XL |  |
 | `src/security/` | 210 | 72 | XL | 2 |
-| `src/tools/` | 205 | 314 | XL | 3 |
+| `src/tools/` | 206 | 314 | XL | 3 |
 | `src/session/` | 180 | 22 | L |  |
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
 | `src/canonical-loop/` | 116 | 352 | XL |  |
@@ -59,7 +59,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/self-edit/` | 20 | 21 | L | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 18 | 34 | XL |  |
-| `src/mcp-client/` | 17 | 32 | XL | 1 |
+| `src/mcp-client/` | 18 | 32 | XL | 1 |
 | `src/routes/` | 17 | 152 | XL | 3 |
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 28 | L |  |

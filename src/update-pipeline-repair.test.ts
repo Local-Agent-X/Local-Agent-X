@@ -177,6 +177,21 @@ describe("applyRollingUpdate after repeated failures", () => {
     expect(readUpdateHealth(getLaxDir())).toMatchObject({ consecutiveFailures: 1, repairAttempted: false });
   });
 
+  it("keeps the count when the prepared version no longer fits the install and did not land", async () => {
+    plantLeftovers();
+    await failUpdate();
+    calls.landRolling.mockResolvedValueOnce({ ...landed, ok: false, stale: true, detail: "This install changed." });
+
+    expect(await update()).toMatchObject({ ok: false, detail: "This install changed." });
+
+    expect(readUpdateHealth(getLaxDir())).toEqual({ consecutiveFailures: 1, lastError: FAILURE, repairAttempted: false });
+    expect(calls.discardRolling).toHaveBeenCalledExactlyOnceWith(staged, expect.anything());
+    expectLeftoversKept();
+
+    expect(await failUpdate()).toMatch(/failed 2 times/);
+    expectLeftoversCleared();
+  });
+
   it("repairs again in a new streak after a success", async () => {
     plantLeftovers();
     await failUpdate();

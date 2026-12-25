@@ -11,6 +11,7 @@
 - Tool egress URLs go through `evaluateEgressForUrl` / `evaluateWebFetch` (`layer/network-policy.ts`) with the resolved host pinned (`resolveAndPinHost`); never a raw `fetch` for tool egress.
 
 - Three tiers of credential detection in `secrets/`. `credential-patterns.ts` (the catalog) masks, blocks egress, asks and registers. `known-key-formats.ts` only masks, everywhere `redact()` runs, so it takes exact key formats and nothing that ordinary text could be. `error-text-mask.ts` (`maskErrorText`) masks whatever stands in a credential's place, for provider errors and log lines only: never chat text, tool output or memory.
+- Stored chats, runs and job history reach a client only through `displayCopy` (`src/session/display-copy.ts`), and a display copy is never an input: an action on stored content names it by id and the server reads the original (`src/session/stored-offer.ts`). A field that names something to open or address is listed in `secrets/reference-fields.ts` and stays usable. `test/display-copy-routes.test.ts` checks every route on those stores.
 - `src/logger.ts` imports `secrets/error-text-mask.ts` directly, not through the barrel: that file and what it imports must never import anything that logs (`secrets/error-text-mask.test.ts` walks the imports).
 
 ## Coupled to

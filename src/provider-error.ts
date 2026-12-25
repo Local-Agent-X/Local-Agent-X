@@ -303,6 +303,24 @@ export interface RefusalBody {
   message?: string;
   /** What the reply said about the refusal, read from the raw body. */
   fields: ProviderErrorFields & { statusCode: number };
+  /** Whether the raw body says something, for code that acts on its words. */
+  says(pattern: RegExp): boolean;
+}
+
+/** A sign-in provider refused to renew a token. The message is masked; what the
+ *  refusal means is asked of what the provider really said. */
+export class RefreshRefusedError extends Error {
+  constructor(message: string, readonly says: RefusalBody["says"]) {
+    super(message);
+    this.name = "RefreshRefusedError";
+  }
+}
+
+/** Whether a failed renewal says `pattern`: its raw words when the provider
+ *  refused it, else the error's own. */
+export function refreshFailureSays(failure: unknown, pattern: RegExp): boolean {
+  if (failure instanceof RefreshRefusedError) return failure.says(pattern);
+  return pattern.test(typeof failure === "string" ? failure : (failure as Error)?.message ?? "");
 }
 
 /**
@@ -318,6 +336,7 @@ export async function readErrorBody(res: { status: number; headers: HeaderSource
     text: maskErrorText(raw),
     ...(message ? { message: maskErrorText(message) } : {}),
     fields: providerErrorFields(res.status, res.headers, raw),
+    says: (pattern) => pattern.test(raw),
   };
 }
 

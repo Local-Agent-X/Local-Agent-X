@@ -9,6 +9,7 @@ import type { CronRunStatus } from "./run-history.js";
 import type { ProfileName } from "../autonomy/profiles.js";
 import type { ImageEngine } from "../tools/image-tools/image-engine.js";
 import type { SecretPlanPair } from "./job-secret-plan.js";
+import { redactCredentials } from "../security/secrets/index.js";
 
 export interface CronJob {
   id: string;
@@ -136,6 +137,6 @@ export function classifyStatus(result: ExecuteResult): CronRunStatus {
 export function extractErrorMessage(output: string): string | undefined {
   const trimmed = (output || "").trim();
   if (!trimmed) return undefined;
-  const firstLine = trimmed.split("\n")[0].trim();
+  const firstLine = redactCredentials(trimmed).split("\n")[0].trim();
   return firstLine.length > 240 ? firstLine.slice(0, 240) + "…" : firstLine;
 }

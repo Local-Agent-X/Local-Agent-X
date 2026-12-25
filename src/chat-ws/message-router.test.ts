@@ -27,7 +27,7 @@ import { activeChats, clients } from "./state.js";
 import { terminateChat, broadcastActiveChats } from "./broadcast.js";
 import { setChatHandler, type ChatHandler } from "./chat-handler.js";
 import { replayBufferedEvents } from "./replay.js";
-import { markChatHandlerPending, clearChatHandlerPending, listOpsForSession, hasChatHandlerPending } from "../ops/session-bridge.js";
+import { markChatHandlerPending, clearChatHandlerPending, listOpsForSession, hasChatHandlerPending, setSessionMessageReader } from "../ops/session-bridge.js";
 import { getTurnRegistry, releaseTurn } from "../session/turn-lock.js";
 import { drainInjects, hasInjects, _resetInjectQueues } from "../agent-loop/inject-queue.js";
 
@@ -634,6 +634,22 @@ describe("a link sent mid-turn is recorded for site provenance", () => {
     } finally {
       _resetInjectQueues();
       _clearSiteProvenance();
+    }
+  });
+});
+
+describe("a tap on a recap's answer", () => {
+  it("reaches the turn as the agent's own words, not the masked label the page drew", async () => {
+    const label = "vercel_preview_settings_page_2";
+    setSessionMessageReader(() => [{ role: "assistant", content: "", tool_calls: [{ id: "w1", type: "function", function: { name: "wrap_up", arguments: JSON.stringify({ recap: "Done.", ask: "Which?", actions: [label] }) } }] }]);
+    const heard: string[] = [];
+    setChatHandler((_id, message) => { heard.push(message); });
+    try {
+      const r = makeRouter();
+      await r.dispatch({ type: "chat", sessionId: "s-recap", message: "verc...[REDACTED]", answer: { callId: "w1", option: 0 } });
+      await vi.waitFor(() => expect(heard).toEqual([label]));
+    } finally {
+      setSessionMessageReader(() => []);
     }
   });
 });

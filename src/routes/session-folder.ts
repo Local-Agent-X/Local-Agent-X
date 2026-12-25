@@ -46,6 +46,7 @@
  * conversation the model is sent is spent on (context-manager/context-breakdown.ts),
  * the view sized for the window the meter last reported.
  */
+import { displayCopy } from "../session/display-copy.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -91,7 +92,7 @@ function processDetail(p: ProcessSession) {
   return {
     id: p.sessionId, command: p.command, cwd: p.cwdHint ?? null, pid: p.pid, startedAt: p.startedAt,
     endsBy: p.endsBy ?? null, exitedAt: p.exitedAt, exitCode: p.exitCode,
-    output: tailLines(p.stdout, OUTPUT_LINES), errors: tailLines(p.stderr, OUTPUT_LINES), truncated: p.truncated,
+    output: tailLines(displayCopy(p.stdout), OUTPUT_LINES), errors: tailLines(displayCopy(p.stderr), OUTPUT_LINES), truncated: p.truncated,
   };
 }
 

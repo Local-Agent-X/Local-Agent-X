@@ -12,7 +12,7 @@
 //
 // Every pattern is linear in the text: no two neighbouring quantifiers share a
 // character they could trade, and nothing is rescanned from inside a run.
-import { CREDENTIAL_KEY_NAMES, redact } from "./credential-patterns.js";
+import { CREDENTIAL_KEY_NAMES, isPlainNumber, redact, type CredentialPattern } from "./credential-patterns.js";
 import { kindChanges, replacePemBlocks } from "./known-key-formats.js";
 import { redactKnownSecrets } from "./known-secrets.js";
 
@@ -64,7 +64,7 @@ const SCHEME = /^(?:Bearer|Basic|Token|Api-?Key|Key|OAuth|Digest|Negotiate)(?:%2
 function isLabelledValue(value: string): boolean {
   const v = trimEnd(value);
   if (/^[a-z]{1,14}(?:[-_][a-z]{1,14})*$/.test(v)) return false;
-  return v.length > 2 && HAS_ALNUM.test(v) && !/^[A-Z]?[a-z]{1,14}$/.test(v) && !/^\d{1,6}$/.test(v) && !SCHEME.test(v);
+  return v.length > 2 && HAS_ALNUM.test(v) && !/^[A-Z]?[a-z]{1,14}$/.test(v) && !isPlainNumber(v) && !SCHEME.test(v);
 }
 
 /** A value where only prose stands around it ("Invalid API key …"): random
@@ -123,7 +123,7 @@ const LABELLED: readonly LabelledShape[] = [
   { regex: new RegExp(`((?<!urn:ietf:(?:params|wg):)oauth(?::|%3A))(${VALUE})${TAIL}`, "gi"), isCredential: (v) => HAS_ALNUM.test(v) },
   // A quoted JSON string under one of these is the value itself, a plain word included.
   { regex: /((?:password|passwd|secret|api_?key)\\?"\s*:\s*\\?")([^"\\]{1,512})/gi, isCredential: (v) => !v.startsWith("[REDACTED") },
-  { regex: /((?:password|passwd|pwd|passphrase)\\?["']?\s{0,4}[:=]\s{0,4}\\?["']?)((?!\[REDACTED)[^\s"',;&<>\\]+)/gi, isCredential: isPassword },
+  { regex: /((?:password|passwd|pwd|passphrase|\bpin)\\?["']?\s{0,4}[:=]\s{0,4}\\?["']?)((?!\[REDACTED)[^\s"',;&<>\\]+)/gi, isCredential: isPassword },
   { regex: new RegExp(`((?:${CREDENTIAL_KEY_NAMES}|subscription-key|signature|[?&](?:key|sig|auth|code))${ASSIGN})(${ANY_VALUE})${TAIL}`, "gi"), isCredential: isLabelledValue },
   // "Incorrect API key provided: …", the usual shape of a refusal; then the same with no colon.
   { regex: new RegExp(`((?:${KEY_WORDS})(?: [a-z]{1,12}){0,3} ?[:=]${GAP}?)(${VALUE})${TAIL}`, "gi"), isCredential: isLabelledValue },
@@ -166,6 +166,14 @@ const PREFIXED: readonly RegExp[] = [
   /(?<![\w-])[0-9a-f]{32}\.[\w-]{20,}/g, // Ollama Cloud, as reported; no source found
 ];
 
+/** What the shapes above looked at and left: the catalog, which runs last and
+ *  judges by length, must not take the reason of a failure after all ("refused
+ *  the token: invalid_auth"), nor a database address with no sign-in in it. */
+function alreadyJudged(pattern: CredentialPattern, value: string): boolean {
+  if (pattern.name === "Key-Value Secret") return !isLabelledValue(value);
+  return pattern.name === "Database Connection String" && !/[@?]/.test(value);
+}
+
 /** Error text or a log line with every credential in it masked: the user's
  *  stored values, then anything standing where a credential stands. */
 export function maskErrorText(text: string): string {
@@ -180,5 +188,5 @@ export function maskErrorText(text: string): string {
     });
   }
   for (const regex of PREFIXED) out = out.replace(regex, MASK);
-  return redact(out);
+  return redact(out, alreadyJudged);
 }

@@ -62,8 +62,8 @@ export class OpenAIEmbeddings implements ExtendedEmbeddingProvider {
     );
 
     if (!res.ok) {
-      const { text: body, fields } = await readErrorBody(res);
-      if (res.status === 404 || fields.providerCode === "model_not_found" || body.includes("model_not_found")) {
+      const { text: body, says } = await readErrorBody(res);
+      if (res.status === 404 || says(/model_not_found/)) {
         const err: any = new Error(`Model ${model} not available`);
         err.modelUnavailable = true;
         throw err;

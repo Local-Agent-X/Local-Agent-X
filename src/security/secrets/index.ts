@@ -23,4 +23,5 @@ export { CREDENTIAL_ENV_PREFIXES, CREDENTIAL_KEY_PATTERNS, redact, maskForDispla
 export type { SecretMatch } from "./secret-scanner.js";
 export { redactCredentials, redactEventCredentials, redactLeaves } from "./credentials.js";
 export { maskErrorText } from "./error-text-mask.js";
+export { isReferenceField, redactReference } from "./reference-fields.js";
 export { outboundPayloadParts } from "./outbound-payload.js";

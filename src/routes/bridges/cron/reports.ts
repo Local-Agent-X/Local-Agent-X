@@ -1,5 +1,6 @@
 import type { RouteHandler } from "../../../server-context.js";
 import { jsonResponse } from "../../../server-utils.js";
+import { displayCopy } from "../../../session/display-copy.js";
 
 /** A report's markdown as the readable page the "latest report" link opens. */
 function reportPageHtml(fileName: string, md: string): string {
@@ -57,7 +58,7 @@ export const handleCronReportRoutes: RouteHandler = async (method, url, req, res
     const { confineToDir } = await import("../../../security/layer/index.js");
     const reportPath = confineToDir(pjoin(ctx.dataDir, "cron", "reports"), pjoin(id, file));
     if (!reportPath || !exists(reportPath)) { json(404, { error: "Report not found" }); return true; }
-    json(200, { content: readF(reportPath, "utf-8") }); return true;
+    json(200, { content: displayCopy(readF(reportPath, "utf-8")) }); return true;
   }
   // Stable "latest report" alias — used by the AGENTS sidebar to link a
   // completed mission's worker card to its most recent report. The
@@ -88,9 +89,8 @@ export const handleCronReportRoutes: RouteHandler = async (method, url, req, res
       .map(f => ({ f, mtime: statSync(path.join(reportDir, f)).mtimeMs }))
       .sort((a, b) => b.mtime - a.mtime)[0];
     const md = readF(path.join(reportDir, newest.f), "utf-8");
-    const html = reportPageHtml(newest.f, md);
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" });
-    res.end(html);
+    res.end(reportPageHtml(newest.f, displayCopy(md)));
     return true;
   }
   // Delete a single report (removes from both .lax/cron/reports and workspace/missions mirror)

@@ -5,7 +5,8 @@
  * continues under the code prompt profile, since a session's mode is fixed at
  * creation and cannot be switched mid-conversation.
  *
- * With a `handoff` ({ folder, brief }, from the agent's code_handoff offer) the
+ * With a `handoff` ({ toolCallId, folder, brief }: the agent's code_handoff
+ * offer, named by its call and read from the stored chat) the
  * code session opens on the repo the chat worked in, as that folder's
  * code-folder project, and starts from the brief the agent wrote instead of the
  * whole chat: the goal, what is done and left, decisions and constraints, not
@@ -20,6 +21,7 @@ import type { ServerContext } from "../server-context.js";
 import { isValidSessionId, readBody, jsonResponse } from "../server-utils.js";
 import { parseChatMode } from "../session/mode.js";
 import { keepCopyPrivate } from "../session/private-session.js";
+import { storedHandoff } from "../session/stored-offer.js";
 import { codeSessionFolder } from "../session/project-folder.js";
 import { codeFolderProject } from "../agent-store/code-folder-project.js";
 
@@ -56,7 +58,11 @@ export async function handleSessionFork(req: IncomingMessage, res: ServerRespons
   const source = ctx.getOrCreateSession(sourceId);
   if (atIndex < 0 || atIndex >= source.messages.length) { json(400, { error: "Invalid message index" }); return; }
   const mode = parseChatMode(body.mode);
-  const handoff = mode === "code" && body.handoff !== undefined ? readHandoff(body.handoff) : null;
+  // The button may have been drawn from a masked copy: the offer itself is the stored one.
+  const posted = (body.handoff ?? {}) as { folder?: unknown; brief?: unknown; toolCallId?: unknown };
+  const callId = typeof posted.toolCallId === "string" && posted.toolCallId ? posted.toolCallId : undefined;
+  const offered = mode === "code" && body.handoff !== undefined ? storedHandoff(source.messages, sourceId, { callId }, posted) ?? posted : null;
+  const handoff = offered ? readHandoff(offered) : null;
   if (handoff && "error" in handoff) { json(400, { error: handoff.error }); return; }
   const forkId = `fork-${randomBytes(8).toString("hex")}`;
   // Never end a fork on a harness row: a nudge is not a message the user
@@ -80,5 +86,5 @@ export async function handleSessionFork(req: IncomingMessage, res: ServerRespons
   };
   keepCopyPrivate(sourceId, forkId);
   ctx.saveSession(forkSession);
-  json(200, { ok: true, forkId, title: forkSession.title, messageCount: forkedMessages.length, mode: mode ?? "chat", projectId: projectId ?? null });
+  json(200, { ok: true, forkId, title: forkSession.title, messageCount: forkedMessages.length, mode: mode ?? "chat", projectId: projectId ?? null, ...(offered && handoff ? { handoffBrief: String(offered.brief) } : {}) });
 }

@@ -13,16 +13,16 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2708 non-test source files · 14 oversized · 351 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2711 non-test source files · 14 oversized · 350 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 257 | 39 | XL |  |
-| `src/security/` | 217 | 74 | XL | 2 |
-| `src/tools/` | 207 | 318 | XL | 3 |
-| `src/session/` | 196 | 23 | L |  |
+| `src/security/` | 222 | 75 | XL | 2 |
+| `src/tools/` | 208 | 318 | XL | 3 |
+| `src/session/` | 199 | 24 | L |  |
 | `src/tool-execution/` | 149 | 102 | XL | 2 |
 | `src/canonical-loop/` | 117 | 354 | XL |  |
 | `src/workspace/` | 113 | 4 | M |  |
@@ -53,14 +53,14 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/voice/` | 26 | 88 | XL |  |
+| `src/cron/` | 24 | 16 | L |  |
 | `src/persistence/` | 24 | 4 | M |  |
-| `src/cron/` | 23 | 16 | L |  |
 | `src/integrations/` | 23 | 33 | L |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/self-edit/` | 19 | 22 | L | 1 |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/anthropic-client/` | 17 | 28 | L |  |
-| `src/routes/` | 17 | 152 | XL | 2 |
+| `src/routes/` | 17 | 153 | XL | 2 |
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 112 | XL |  |
@@ -622,7 +622,6 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/variables.ts#createVariableTools` — 60+ own code lines (cap 100)
 - `src/response-classifier.ts#classifyCodexResponse` — 60+ own code lines (cap 100)
 - `src/routes/app-live-data.ts#handleAppLiveDataRoutes` — 60+ own code lines (cap 100)
-- `src/routes/bridges/cron/reports.ts#handleCronReportRoutes` — 60+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/canonical-run.ts#runCanonicalChat` — 60+ own code lines (cap 100)
 - `src/routes/settings/diagnostics.ts#handleDiagnosticsRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/plugins.ts#handlePluginsRoutes` — 60+ own code lines (cap 100)

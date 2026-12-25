@@ -6,7 +6,7 @@ import { readProviderCredentials, writeProviderCredentials } from "./storage.js"
 
 import { createLogger } from "../logger.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
-import { readErrorBody } from "../provider-error.js";
+import { readErrorBody, RefreshRefusedError, refreshFailureSays } from "../provider-error.js";
 const logger = createLogger("auth-xai");
 
 /**
@@ -149,8 +149,8 @@ export async function refreshXaiTokens(tokens: XaiTokens): Promise<XaiTokens> {
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
-      const { text: body } = await readErrorBody(res);
-      throw new Error(`xAI token refresh failed (${res.status}): ${body}`);
+      const { text: body, says } = await readErrorBody(res);
+      throw new RefreshRefusedError(`xAI token refresh failed (${res.status}): ${body}`, says);
     }
     const data = await res.json() as {
       access_token: string;
@@ -173,8 +173,8 @@ export async function refreshXaiTokens(tokens: XaiTokens): Promise<XaiTokens> {
 
 // invalid_grant/revoked/expired = xAI killed the refresh token (terminal — re-login
 // needed). Network/timeout/5xx are transient; keep the token. Exported for tests.
-export function isTerminalRefreshError(message: string): boolean {
-  return /invalid_grant|invalid_token|\brevoked\b|token has expired|unauthorized_client/i.test(message);
+export function isTerminalRefreshError(failure: unknown): boolean {
+  return refreshFailureSays(failure, /invalid_grant|invalid_token|\brevoked\b|token has expired|unauthorized_client/i);
 }
 
 export async function getXaiApiKey(): Promise<string | null> {
@@ -184,7 +184,7 @@ export async function getXaiApiKey(): Promise<string | null> {
     try { tokens = await refreshXaiTokens(tokens); }
     catch (e) {
       const msg = (e as Error).message;
-      if (isTerminalRefreshError(msg)) {
+      if (isTerminalRefreshError(e)) {
         // Quarantine the dead token so status reads "not connected" honestly and
         // we stop hammering xAI with a revoked refresh token on every call.
         // A store that already holds a newer refresh token is a working

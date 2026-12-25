@@ -159,13 +159,14 @@ export const handleSessionRoutes: RouteHandler = async (method, url, req, res, c
       if (existsSync(summaryFile)) continue;
       const session = ctx.sessionStore.load(meta.id);
       if (!session) continue;
+      // Masked before each line is cut, and stored so: half a key is not recognizable.
       const userMsgs = session.messages.filter(m => m.role === "user" && typeof m.content === "string" && !isHarnessRow(m));
       const assistMsgs = session.messages.filter(m => m.role === "assistant" && typeof m.content === "string");
-      const topicLines = userMsgs.slice(0, 5).map(m => `- User: ${String(m.content).slice(0, 120)}`);
-      const assistLines = assistMsgs.slice(0, 3).map(m => `- Agent: ${String(m.content).split("\n")[0]?.slice(0, 120)}`);
+      const topicLines = userMsgs.slice(0, 5).map(m => `- User: ${displayCopy(String(m.content)).slice(0, 120)}`);
+      const assistLines = assistMsgs.slice(0, 3).map(m => `- Agent: ${displayCopy(String(m.content)).split("\n")[0]?.slice(0, 120)}`);
       const summary = `# ${session.title}\n\nDate: ${new Date(session.createdAt).toISOString().split("T")[0]}\nMessages: ${session.messages.length}\n\n## Key Topics\n${topicLines.join("\n")}\n\n## Key Responses\n${assistLines.join("\n")}`;
       writeFileSync(summaryFile, summary, "utf-8");
-      summaries.push({ id: meta.id, title: session.title, summary: displayCopy(summary) });
+      summaries.push({ id: meta.id, title: session.title, summary });
     }
     json(200, { ok: true, summarized: summaries.length, total: stale.length, summaries });
     return true;

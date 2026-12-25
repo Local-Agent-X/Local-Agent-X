@@ -14,12 +14,12 @@ function _takeHttpAcceptance(sessionId, event) {
 }
 
 async function _sendMessageHttp(ctx) {
-  const { streamSessionId, streamChat, finalText, msgAttachments, clientMessageId } = ctx;
+  const { streamSessionId, streamChat, finalText, msgAttachments, clientMessageId, answer } = ctx;
   try {
     const res = await fetch(`${API}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AUTH_TOKEN}` },
-      body: JSON.stringify({ message: finalText, sessionId: streamSessionId, attachments: msgAttachments || [], projectId: streamChat.projectId || null, ...(streamChat.mode === 'code' ? { mode: 'code' } : {}), ...(clientMessageId ? { clientMessageId } : {}) }),
+      body: JSON.stringify({ message: finalText, ...(answer ? { answer } : {}), sessionId: streamSessionId, attachments: msgAttachments || [], projectId: streamChat.projectId || null, ...(streamChat.mode === 'code' ? { mode: 'code' } : {}), ...(clientMessageId ? { clientMessageId } : {}) }),
     });
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -51,7 +51,7 @@ async function _sendMessageHttp(ctx) {
 }
 
 async function _retryHttpStream(ctx, originalErr) {
-  const { streamSessionId, streamChat, finalText, msgAttachments, clientMessageId } = ctx;
+  const { streamSessionId, streamChat, finalText, msgAttachments, clientMessageId, answer } = ctx;
   const entry = ChatStreamStore.get(streamSessionId);
   const hasContent = !!(entry && entry.content);
   const isNetworkErr = originalErr.message && (originalErr.message.includes('network') || originalErr.message.includes('Failed to fetch') || originalErr.message.includes('CONNECTION'));
@@ -70,7 +70,7 @@ async function _retryHttpStream(ctx, originalErr) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AUTH_TOKEN}` },
         // Same id as the first try: a retry the server takes is acknowledged once.
-        body: JSON.stringify({ message: finalText, sessionId: streamSessionId, attachments: msgAttachments || [], projectId: streamChat.projectId || null, ...(clientMessageId ? { clientMessageId } : {}) }),
+        body: JSON.stringify({ message: finalText, ...(answer ? { answer } : {}), sessionId: streamSessionId, attachments: msgAttachments || [], projectId: streamChat.projectId || null, ...(clientMessageId ? { clientMessageId } : {}) }),
       });
       const reader2 = res2.body.getReader();
       const decoder2 = new TextDecoder();

@@ -39,6 +39,8 @@ async function call(method: string, path: string) {
     cronService: {
       get: (id: string) => (id === JOB.id ? JOB : undefined),
       isRunning: () => true,
+      list: () => [JOB],
+      getSettings: () => ({}),
       getNextRunAt: () => "2026-01-01T00:00:00.000Z",
     },
   } as unknown as ServerContext;
@@ -103,4 +105,31 @@ describe("a mission's live status", () => {
 
 it("a path none of the mission routes own is left to the next handler", async () => {
   expect((await call("GET", "/api/cron/job1/unknown")).handled).toBe(false);
+});
+
+describe("what a mission's last run said", () => {
+  const KEY = "ghp_" + "a1B2".repeat(10);
+
+  it("is masked in the list, the status and its reports; what the page edits is not", async () => {
+    Object.assign(JOB, { prompt: `use ${KEY}`, lastResult: `result ${KEY}`, lastErrorMessage: `failed ${KEY}` });
+    agency.getInstance.mockReturnValue({ getAgentStatus: () => [] });
+    writeFileSync(join(reportDir, "2026-01-01.md"), `# Report\n${KEY}\n`);
+    try {
+      for (const path of ["/api/cron", `/api/cron/${JOB.id}/status`]) {
+        const body = JSON.parse((await call("GET", path)).body);
+        const job = body.job ?? body.missions[0];
+        expect(job.lastResult, path).toMatch(/^result ghp_/);
+        expect(job.lastResult + job.lastErrorMessage, path).not.toContain(KEY);
+        expect(job.prompt, path).toBe(`use ${KEY}`);
+      }
+      for (const path of ["2026-01-01.md", "latest"]) {
+        const { status, body } = await call("GET", `/api/cron/${JOB.id}/reports/${path}`);
+        expect(status).toBe(200);
+        expect(body).toContain("Report");
+        expect(body).not.toContain(KEY);
+      }
+    } finally {
+      for (const key of ["prompt", "lastResult", "lastErrorMessage"]) delete (JOB as Record<string, unknown>)[key];
+    }
+  });
 });

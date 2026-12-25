@@ -20,6 +20,7 @@ import { ENDING_LIFETIME_MS, noteSignInEnding, noteSignInHealthy, noteSignInLost
 import { isLocalOnlyMode, registerLocalOnlyTeardown } from "../local-only-policy.js";
 
 import { createLogger } from "../logger.js";
+import { refreshFailureSays } from "../provider-error.js";
 const logger = createLogger("auth-refresh");
 
 const CHECK_INTERVAL_MS = 2 * 60 * 1000;     // Every 2 minutes
@@ -34,11 +35,11 @@ let timer: ReturnType<typeof setInterval> | null = null;
  * failures (network, 5xx, timeout) is the whole point: without it the 2-minute
  * timer hammers a permanently-dead credential forever, flooding the log
  * (live: a 12-day-expired legacy Anthropic token logged an error every 2 min).
- * Both refresh fns throw with the raw OAuth error body in the message, so the
- * standard error codes are matchable there.
+ * The refresh fns throw a RefreshRefusedError, which answers from the raw body:
+ * the message is masked, and a masked code would be retried forever.
  */
-export function isUnrecoverableRefreshError(message: string): boolean {
-  return /\b(invalid_grant|invalid_client|unauthorized_client)\b/.test(message);
+export function isUnrecoverableRefreshError(failure: unknown): boolean {
+  return refreshFailureSays(failure, /\b(invalid_grant|invalid_client|unauthorized_client)\b/);
 }
 
 // Refresh tokens we've given up on: retrying them is pointless until the user
@@ -89,7 +90,7 @@ async function tickTarget<T>(t: RefreshTarget<T>): Promise<void> {
     else noteSignInHealthy(t.provider);
   } catch (e) {
     const msg = (e as Error).message;
-    if (!isUnrecoverableRefreshError(msg)) {
+    if (!isUnrecoverableRefreshError(e)) {
       logger.warn(`[auth-refresh] ${t.provider} refresh failed (will retry next tick): ${msg}`);
       return;
     }

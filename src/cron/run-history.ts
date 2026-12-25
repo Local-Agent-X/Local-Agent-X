@@ -11,6 +11,7 @@
 import { existsSync, readFileSync, appendFileSync, writeFileSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { randomId } from "../util/ids.js";
+import { redactCredentials } from "../security/secrets/index.js";
 
 export type CronRunStatus = "success" | "failed" | "error" | "skipped";
 
@@ -142,7 +143,7 @@ export function newRunId(): string {
 /** Truncate an output snippet for safe storage in history. */
 export function summarize(output: string, max = SUMMARY_MAX_CHARS): string {
   if (!output) return "";
-  const trimmed = output.trim();
+  const trimmed = redactCredentials(output.trim()); // before the cut: half a key is not recognizable
   if (trimmed.length <= max) return trimmed;
   return trimmed.slice(0, max - 1) + "…";
 }

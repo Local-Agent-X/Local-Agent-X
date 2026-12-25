@@ -1,3 +1,5 @@
+import { messageText } from "../session/stored-offer.js";
+import { displayCopy } from "../session/display-copy.js";
 import type { RouteHandler } from "../server-context.js";
 import type { ServerEvent } from "../types.js";
 import { openEventStream, sseWrite, corsHeaders, jsonResponse, safeParseBody, safeErrorMessage } from "../server-utils.js";
@@ -39,9 +41,9 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
     if (!raw) { json(400, { error: "Invalid JSON body" }); return true; }
     const parsed = validateBody(raw, ChatRequestSchema);
     if (!parsed.success) { json(400, { error: parsed.error }); return true; }
-    const message = parsed.data.message ?? "";
     const attachments = parsed.data.attachments!;
     const sessionId = parsed.data.sessionId!;
+    const message = messageText(() => ctx.sessionStore.load(sessionId)?.messages ?? [], (raw as Record<string, unknown>).answer, parsed.data.message ?? "");
     const projectId = (raw as Record<string, unknown>).projectId;
     // A new session's mode, as the WS frame carries it (session/mode.ts).
     const mode = parseChatMode((raw as Record<string, unknown>).mode);
@@ -151,7 +153,7 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
       clearTimeout(timer);
     }
 
-    json(200, { firstTool, allTools, assistantText: assistantText.slice(0, 500), error: errorMsg });
+    json(200, { firstTool, allTools, assistantText: displayCopy(assistantText).slice(0, 500), error: displayCopy(errorMsg) });
     return true;
   }
 

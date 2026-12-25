@@ -69,6 +69,6 @@ describe("a provider's refusal body", () => {
   it("is empty when it cannot be read", async () => {
     const res = new Response("x", { status: 500 });
     await res.text();
-    expect(await readErrorBody(res)).toEqual({ text: "", fields: { statusCode: 500 } });
+    expect(await readErrorBody(res)).toMatchObject({ text: "", fields: { statusCode: 500 } });
   });
 });

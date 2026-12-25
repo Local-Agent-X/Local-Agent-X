@@ -20,6 +20,7 @@ vi.mock("../inbox/producers.js", () => ({ inboxJobResult: vi.fn() }));
 
 import { handleSessionStart, _resetStartedOffersForTest } from "./sessions-start.js";
 import { startLinkedChat } from "../session/start-linked-chat.js";
+import { displayCopy } from "../session/display-copy.js";
 import { setChatHandler } from "../chat-ws/chat-handler.js";
 import { drainPendingNotifications, formatNotificationsForSystemPrompt } from "../ops/pending-notifications.js";
 import { scheduleIdleNudge } from "../ops/idle-nudge.js";
@@ -199,6 +200,41 @@ describe("POST /api/sessions/start", () => {
     expect((await post({ sessionId: "origin", title: "x" })).status).toBe(400);
     expect((await post({ ...offer, sessionId: "../etc" })).status).toBe(400);
     expect((await post({ ...offer, sessionId: "nope" })).status).toBe(404);
+    expect(ran).toHaveLength(0);
+  });
+});
+
+describe("a card drawn from a reloaded chat", () => {
+  // No credential here: the catalog takes these ordinary names for one.
+  const real = { title: "Rename the settings page", brief: "Dev database: postgres://localhost:5432/shop_dev. Rename vercel_dashboard_settings_page.tsx", folder: "vercel_dashboard_redesign_2026" };
+  const offering = () => sessions.get("origin")!.messages.push({ role: "assistant", content: "", tool_calls: [{ id: "c9", type: "function", function: { name: "session_start", arguments: JSON.stringify(real) } }] });
+  const masked = { ...real, brief: displayCopy(real.brief) };
+
+  it("starts the chat on the stored brief, byte for byte", async () => {
+    offering();
+    expect(masked.brief).toContain("[REDACTED]");
+    const done = settled();
+    const { status, data } = await post({ sessionId: "origin", toolCallId: "c9", ...masked });
+    expect(status).toBe(200);
+    await done;
+    expect(ran).toHaveLength(1);
+    expect(ran[0].message).toContain(real.brief);
+    expect(String(data.folder)).toContain(real.folder);
+  });
+
+  it("starts one chat for a live tap, a reloaded one and one from a client that sends no id", async () => {
+    const live = await post({ sessionId: "origin", toolCallId: "c9", ...real }); // the offering turn is not stored yet
+    offering();
+    const reloaded = await post({ sessionId: "origin", toolCallId: "c9", ...masked });
+    const phone = await post({ sessionId: "origin", ...masked });
+    expect(live.status).toBe(200);
+    expect(reloaded.data).toMatchObject({ sessionId: live.data.sessionId, alreadyStarted: true });
+    expect(phone.data).toMatchObject({ sessionId: live.data.sessionId, alreadyStarted: true });
+  });
+
+  it("refuses masked text whose offer is not in the chat, rather than start on it", async () => {
+    const { status } = await post({ sessionId: "origin", toolCallId: "gone", ...masked });
+    expect(status).toBe(409);
     expect(ran).toHaveLength(0);
   });
 });

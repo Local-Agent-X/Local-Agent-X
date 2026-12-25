@@ -188,3 +188,23 @@ describe("a separate task offered its own chat", () => {
     expect(select).toHaveBeenCalledWith("task-1");
   });
 });
+
+describe("what a tap sends to the server", () => {
+  it("names a recap's answer and an offer by the call that made them", async () => {
+    const send = vi.fn();
+    g.sendMessage = send;
+    const body = document.createElement("div");
+    const posts: Array<Record<string, unknown>> = [];
+    Object.assign(g, { chats: [], activeChat: { id: "chat-1" }, saveChats: () => {}, renderSidebar: () => {},
+      apiFetch: async (_url: string, init: { body: string }) => { posts.push(JSON.parse(init.body)); return { ok: true, json: async () => ({ ok: true, sessionId: "task-1", title: "T" }) }; } });
+    p.renderReplyClose(body, [
+      { type: "end", name: "session_start", toolCallId: "c1", metadata: { sessionOffer: { title: "T", brief: "B" } } },
+      { type: "end", name: "wrap_up", toolCallId: "w1", metadata: { wrapUp: { recap: "Done.", ask: "Which?", actions: ["One", "Two"] } } },
+    ], null);
+    (body.querySelectorAll(".chat-wrapup-actions button")[1] as HTMLButtonElement).click();
+    expect(send).toHaveBeenCalledWith({ fromApp: true, answer: { callId: "w1", option: 1 } });
+    (body.querySelector(".chat-session-offer button") as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ sessionId: "chat-1", toolCallId: "c1" });
+  });
+});

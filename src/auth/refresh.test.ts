@@ -57,6 +57,19 @@ describe("isUnrecoverableRefreshError", () => {
   });
 });
 
+describe("a dead credential whose body is worded so that masking takes the code", () => {
+  it("is still given up on: the code is read from what the provider said", async () => {
+    const { readErrorBody, RefreshRefusedError } = await import("../provider-error.js");
+    const { text, says } = await readErrorBody(new Response("refused password=invalid_grant", { status: 400 }));
+    expect(text).not.toContain("invalid_grant");
+    loadAnthropicTokens.mockReturnValue(EXPIRED);
+    refreshAnthropicTokens.mockRejectedValue(new RefreshRefusedError(`Anthropic token refresh failed (400): ${text}`, says));
+    await tickAnthropic();
+    await tickAnthropic();
+    expect(refreshAnthropicTokens).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("tickAnthropic give-up behavior", () => {
   it("stops retrying after an invalid_grant — second tick does not call refresh", async () => {
     loadAnthropicTokens.mockReturnValue(EXPIRED);

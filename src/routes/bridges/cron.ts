@@ -1,3 +1,4 @@
+import { cronJobView } from "./cron/job-view.js";
 import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeParseBody, safeErrorMessage } from "../../server-utils.js";
 import { isProfileName } from "../../autonomy/profiles.js";
@@ -54,12 +55,11 @@ export const handleCronRoutes: RouteHandler = async (method, url, req, res, ctx,
   // ── Scheduled Missions ──
   if (method === "GET" && (url.pathname === "/api/missions" || url.pathname === "/api/cron" || url.pathname === "/api/schedules")) {
     const jobs = ctx.cronService.list();
-    const missions = jobs.map(j => ({
-      ...j,
+    json(200, { missions: jobs.map(j => ({
+      ...cronJobView(j),
       nextRunAt: ctx.cronService.getNextRunAt(j),
       isRunning: ctx.cronService.isRunning(j.id),
-    }));
-    json(200, { missions, settings: ctx.cronService.getSettings() }); return true;
+    })), settings: ctx.cronService.getSettings() }); return true;
   }
   // Natural-language → schedule translation for the New Mission form. The
   // model produces a cron/interval; the deterministic parser validates it
@@ -98,7 +98,7 @@ export const handleCronRoutes: RouteHandler = async (method, url, req, res, ctx,
     const tz = typeof body.tz === "string" && body.tz.trim() ? body.tz.trim() : undefined;
     try {
       const job = ctx.cronService.create(body.name, body.schedule, body.prompt, body.systemJob, missionOptions(body, tz));
-      json(200, { ok: true, job });
+      json(200, { ok: true, job: cronJobView(job) });
     } catch (e) { json(400, { error: safeErrorMessage(e) }); }
     return true;
   }
@@ -116,7 +116,7 @@ export const handleCronRoutes: RouteHandler = async (method, url, req, res, ctx,
     try {
       const job = ctx.cronService.update(id, body);
       if (!job) { json(404, { error: "Job not found" }); return true; }
-      json(200, { ok: true, job });
+      json(200, { ok: true, job: cronJobView(job) });
     } catch (e) { json(400, { error: safeErrorMessage(e) }); }
     return true;
   }
@@ -126,14 +126,14 @@ export const handleCronRoutes: RouteHandler = async (method, url, req, res, ctx,
   if (method === "POST" && url.pathname.match(/^\/api\/cron\/[^/]+\/toggle$/)) {
     const job = ctx.cronService.toggle(url.pathname.split("/")[3]);
     if (!job) { json(404, { error: "Job not found" }); return true; }
-    json(200, { ok: true, job }); return true;
+    json(200, { ok: true, job: cronJobView(job) }); return true;
   }
   if (await handleCronRunRoutes(method, url, req, res, ctx, role)) return true;
   if (method === "POST" && url.pathname.match(/^\/api\/cron\/[^/]+\/clear-error$/)) {
     const id = url.pathname.split("/")[3];
     const cleared = ctx.cronService.clearLastError(id);
     if (!cleared) { json(404, { error: "Job not found" }); return true; }
-    json(200, { ok: true, job: ctx.cronService.get(id) });
+    json(200, { ok: true, job: cronJobView(ctx.cronService.get(id)!) });
     return true;
   }
   // "Clear sign-ins": wipe the job's own browser profile. The job keeps its

@@ -27,6 +27,7 @@ import { agentInbox } from "../../agents/agent-inbox.js";
 import { reorderPersonalAgents } from "../../agents/personal-order.js";
 import { homeStandingChats } from "../../agents/personal-chat-home.js";
 import type { ServerContext } from "../../server-context.js";
+import { displayCopy } from "../../session/display-copy.js";
 
 const BASE = "/api/personal-agents";
 
@@ -119,16 +120,16 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
   const activity = method === "GET" && id !== null ? /^([^/]+)\/activity(?:\/(.+))?$/.exec(id) : null;
   if (activity) {
     if (role === "agent") { json(403, { error: "An agent's activity is the user's to read" }); return true; }
-    if (!activity[2]) { json(200, { activity: listAgentActivity(activity[1]) }); return true; }
+    if (!activity[2]) { json(200, { activity: displayCopy(listAgentActivity(activity[1])) }); return true; }
     const replay = replayAgentActivity(activity[1], activity[2]);
-    json(replay ? 200 : 404, replay ?? { error: "No such entry in this agent's activity" });
+    json(replay ? 200 : 404, displayCopy(replay) ?? { error: "No such entry in this agent's activity" });
     return true;
   }
   // GET /api/personal-agents/<id>/approvals: what the user answered to its drafts.
   const record = method === "GET" && id !== null ? /^([^/]+)\/approvals$/.exec(id) : null;
   if (record) {
     if (role === "agent") { json(403, { error: "An agent's approval record is the user's to read" }); return true; }
-    json(200, { approvals: approvalRecordOf(record[1]) });
+    json(200, { approvals: displayCopy(approvalRecordOf(record[1])) });
     return true;
   }
   const creating = method === "POST" && id === null;

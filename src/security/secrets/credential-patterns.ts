@@ -167,6 +167,13 @@ export function namesCredential(name: string): boolean {
 }
 
 const PEM_BLOCK = "Private Key (PEM)";
+const KEY_VALUE = "Key-Value Secret";
+const PASSWORD_LABEL = /^(?:password|passwd|pwd|passphrase)/i;
+
+/** Digits, with the separators a count is written with. */
+export function isPlainNumber(value: unknown): boolean {
+  return typeof value === "string" && /^\d[\d.,_%]*$/.test(value);
+}
 
 /**
  * The structured catalog — union of every credential shape recognized
@@ -276,7 +283,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // property path, a placeholder, a call) is not the credential: see
   // namesWhereCredentialLives above.
   {
-    type: "generic", name: "Key-Value Secret",
+    type: "generic", name: KEY_VALUE,
     regex: new RegExp(`(?:${CREDENTIAL_KEY_NAMES})[ \\t]*[:=][ \\t]*["']?(?=(?:[*•]*[^\\s"',*•]){8})([^\\s"',]{12,})`, "gi"),
     namesNotValue: namesWhereCredentialLives,
     standIn: isPlaceholderValue,
@@ -317,14 +324,20 @@ export function isMaskedDisplay(value: string): boolean {
  * Patterns with a capture group mask just the captured secret (preserving
  * surrounding label/punctuation); patterns without a capture group mask the
  * entire match (PEM blocks, etc.).
+ *
+ * `spare`: matches the caller has already judged harmless and wants kept
+ * (error-text-mask.ts). Numbers are kept here too: `tokens: 128000000000` is a
+ * count, except under a password's name, where a number is a password.
  */
-export function redact(text: string): string {
+export function redact(text: string, spare?: (pattern: CredentialPattern, value: string) => boolean): string {
   let result = replacePemBlocks(maskKnownKeyFormats(text), maskValue);
   for (const pattern of CREDENTIAL_PATTERNS) {
     if (pattern.name === PEM_BLOCK) continue; // replaced above: as a pattern it is quadratic
     const p = new RegExp(pattern.regex.source, pattern.regex.flags);
     result = result.replace(p, (match, captured) => {
       if (typeof captured === "string" && pattern.namesNotValue?.(captured)) return match;
+      if (pattern.name === KEY_VALUE && isPlainNumber(captured) && !PASSWORD_LABEL.test(match)) return match;
+      if (spare?.(pattern, typeof captured === "string" ? captured : match)) return match;
       if (captured && captured.length > 12) {
         return match.replace(captured, maskValue(captured));
       }

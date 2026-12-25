@@ -69,7 +69,7 @@ export const handleAgentHistoryRoutes: RouteHandler = async (method, url, req, r
   if (method === "GET" && url.pathname === "/api/agents/active") {
     try {
       const handler = (await import("../../agency/handler.js")).Handler.getInstance();
-      json(200, handler.getAgentStatus());
+      json(200, displayCopy(handler.getAgentStatus()));
     } catch { json(200, []); }
     return true;
   }
@@ -113,7 +113,7 @@ export const handleAgentHistoryRoutes: RouteHandler = async (method, url, req, r
     function buildNode(run: typeof runs[0]): AgentTreeNode {
       return { ...run, children: (childMap.get(run.id) || []).map(buildNode) };
     }
-    json(200, rootRuns.map(buildNode)); return true;
+    json(200, displayCopy(rootRuns.map(buildNode))); return true;
   }
 
   return false;

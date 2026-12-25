@@ -87,6 +87,13 @@ describe("maskErrorText", () => {
     expect(maskErrorText(out)).toBe(out);
   });
 
+  it("takes a number for a password only under a password's name", () => {
+    expect(maskErrorText("password: 48213377")).toBe("password: [REDACTED]");
+    expect(maskErrorText("pin: 4821")).toBe("pin: [REDACTED]");
+    expect(redact("tokens token: 128000000000")).toBe("tokens token: 128000000000");
+    expect(redact("password: 128000000000")).not.toContain("128000000000");
+  });
+
   it("masks every cookie of a header, and none of a Set-Cookie's attributes", () => {
     expect(maskErrorText(`Cookie: theme=dark; session=${K}`)).not.toMatch(/dark|Zq8R/);
     const set = maskErrorText(`Set-Cookie: sid=${K}; Path=/x; Max-Age=60`);
@@ -109,6 +116,8 @@ describe("maskErrorText", () => {
   });
 
   it.each([
+    "Slack refused the bot token: invalid_auth", "Discord refused the token: Unauthorized", "token: invalid_grant", "redis://localhost:6379", "postgres://localhost:5432/shop_dev",
+    "max_tokens: 1280000 > 1048576", "1100000 tokens: 1090000 tokens", "api_key: 12345678",
     "Invalid API key provided", "No API key found for provider openai", "API key: missing", "the API key was rejected by the server", "token limit reached for claude-opus-5-6",
     "authorization: by-policy", "git clone ssh://git@github.com/x/y.git", "GET http://localhost:3000/@vite/client", "https://medium.com/@someone",
     "session expired, sign in again", "tokens in=12000 out=300", "per-token cost for gpt-4o-mini-2024-07-18",

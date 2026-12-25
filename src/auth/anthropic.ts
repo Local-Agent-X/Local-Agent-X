@@ -6,7 +6,7 @@ import { readProviderCredentials, writeProviderCredentials } from "./storage.js"
 
 import { createLogger } from "../logger.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
-import { readErrorBody } from "../provider-error.js";
+import { readErrorBody, RefreshRefusedError } from "../provider-error.js";
 const logger = createLogger("auth-anthropic");
 
 /**
@@ -108,8 +108,8 @@ async function requestAnthropicRefresh(tokens: AnthropicTokens): Promise<Anthrop
   });
 
   if (!res.ok) {
-    const { text: body } = await readErrorBody(res);
-    throw new Error(`Anthropic token refresh failed (${res.status}): ${body}`);
+    const { text: body, says } = await readErrorBody(res);
+    throw new RefreshRefusedError(`Anthropic token refresh failed (${res.status}): ${body}`, says);
   }
 
   const data = (await res.json()) as {

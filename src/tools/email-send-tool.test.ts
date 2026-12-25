@@ -1,10 +1,11 @@
 /**
- * email_send: reply threading, BCC and the HTML/plain-text alternative.
+ * email_send: reply threading, BCC, the HTML/plain-text alternative, the mail
+ * server it connects to and the attachments it sends.
  *
- * The transport is the only thing stubbed — `createTransport` records the mail
- * options nodemailer would compose. Everything else (the sent log,
- * the config loader, the subject rules) is the real code, because those are
- * what these tests are about.
+ * The transport is the only thing stubbed — `createTransport` records the
+ * server options it is given and the mail options nodemailer would compose.
+ * Everything else (the sent log, the config loader, the subject rules) is the
+ * real code, because those are what these tests are about.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -14,20 +15,26 @@ import { join } from "node:path";
 
 const smtp = vi.hoisted(() => ({
   sent: [] as Array<Record<string, unknown>>,
+  transports: [] as Array<Record<string, unknown>>,
   sendError: undefined as Error | undefined,
 }));
 vi.mock("nodemailer", () => ({
-  createTransport: () => ({
-    sendMail: async (opts: Record<string, unknown>) => {
-      if (smtp.sendError) throw smtp.sendError;
-      smtp.sent.push(opts);
-      return { messageId: `<generated-${smtp.sent.length}@example.com>` };
-    },
-  }),
+  createTransport: (server: Record<string, unknown>) => {
+    smtp.transports.push(server);
+    return {
+      sendMail: async (opts: Record<string, unknown>) => {
+        if (smtp.sendError) throw smtp.sendError;
+        smtp.sent.push(opts);
+        return { messageId: `<generated-${smtp.sent.length}@example.com>` };
+      },
+    };
+  },
 }));
 
 import { emailSend, normalizeMessageId, buildReferences, composeEmail, emailFingerprint } from "./email-send-tool.js";
 import { loadSent } from "./email-sent-log.js";
+import { mailboxPasswordName, saveMailbox } from "./email-config.js";
+import { SecretsStore, getSecretsStoreSingleton, setSecretsStoreSingleton } from "../secrets.js";
 
 const ENV_KEYS = ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM"] as const;
 const saved: Record<string, string | undefined> = {};
@@ -41,6 +48,7 @@ beforeEach(() => {
   process.env.SMTP_PASS = "app-password";
   process.env.SMTP_FROM = "bob@example.com";
   smtp.sent.length = 0;
+  smtp.transports.length = 0;
   smtp.sendError = undefined;
   saved.LAX_DATA_DIR = process.env.LAX_DATA_DIR;
   dataDir = mkdtempSync(join(tmpdir(), "lax-email-send-"));
@@ -322,5 +330,136 @@ describe("judged at send, attachments included", () => {
       clearSessionTaint(SID);
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the mail server the transport is opened to", () => {
+  /** The options of the one transport the send opened. */
+  function openedTransport(): Record<string, unknown> {
+    expect(smtp.transports).toHaveLength(1);
+    return smtp.transports[0]!;
+  }
+
+  it.each([
+    ["587", 587, false],
+    ["465", 465, true],
+    ["25", 25, false],
+    ["2525", 2525, false],
+  ])("port %s: the configured server and login, with TLS from the first byte only on 465", async (configured, port, secure) => {
+    process.env.SMTP_PORT = configured;
+    expect((await send({})).isError).toBeFalsy();
+    expect(openedTransport()).toMatchObject({
+      host: "smtp.example.com", port, secure, auth: { user: "bob@example.com", pass: "app-password" },
+    });
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["not a number", "submission"],
+  ])("a port that is %s means 587", async (_label, configured) => {
+    if (configured === undefined) delete process.env.SMTP_PORT; else process.env.SMTP_PORT = configured;
+    expect((await send({})).isError).toBeFalsy();
+    expect(openedTransport()).toMatchObject({ host: "smtp.example.com", port: 587, secure: false });
+  });
+
+  it("the mail is from the configured sender, not the login", async () => {
+    process.env.SMTP_FROM = "Bob Example <hello@example.com>";
+    await send({});
+    expect(lastMail().from).toBe("Bob Example <hello@example.com>");
+    expect(openedTransport()).toMatchObject({ auth: { user: "bob@example.com" } });
+  });
+
+  it("a call that names a mailbox uses that mailbox's server, login and sender; one that names none uses the first", async () => {
+    const before = getSecretsStoreSingleton();
+    const store = new SecretsStore(dataDir);
+    setSecretsStoreSingleton(store);
+    try {
+      saveMailbox("travel", "Travel", {
+        SMTP_HOST: "smtp.travel.example.com", SMTP_PORT: "465", SMTP_USER: "trips@example.com", SMTP_FROM: "Trips <trips@example.com>",
+      });
+      store.set(mailboxPasswordName("travel", "SMTP"), "travel-password");
+
+      expect((await send({ mailbox: "Travel" })).isError).toBeFalsy();
+      expect((await send({ subject: "Other notes" })).isError).toBeFalsy();
+
+      expect(smtp.transports).toHaveLength(2);
+      expect(smtp.transports[0]).toMatchObject({
+        host: "smtp.travel.example.com", port: 465, secure: true, auth: { user: "trips@example.com", pass: "travel-password" },
+      });
+      expect(smtp.transports[1]).toMatchObject({
+        host: "smtp.example.com", port: 587, secure: false, auth: { user: "bob@example.com", pass: "app-password" },
+      });
+      expect(smtp.sent.map((mail) => mail.from)).toEqual(["Trips <trips@example.com>", "bob@example.com"]);
+    } finally {
+      // Null before the first store is registered, which the setter's type leaves out.
+      setSecretsStoreSingleton(before as SecretsStore);
+    }
+  });
+});
+
+describe("attachments reach the mail library as the file's own bytes", () => {
+  const SID = "email-send-attachments";
+  let dir = "";
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lax-email-attach-")); });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+
+  /** A PDF-like head that is not valid UTF-8, then bytes over the whole range. */
+  function binaryBytes(seed: number): Buffer {
+    const head = [0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0xfe, 0x80, 0x81, 0x0d, 0x0a];
+    return Buffer.from([...head, ...Array.from({ length: 400 }, (_, i) => (i * 73 + seed) % 256)]);
+  }
+
+  function write(name: string, bytes: Buffer): string {
+    const file = join(dir, name);
+    writeFileSync(file, bytes);
+    return file;
+  }
+
+  async function attach(...files: string[]) {
+    const { runInEgressScope } = await import("../net/egress-scope.js");
+    return runInEgressScope(SID, () => send({ attachments: JSON.stringify(files) }));
+  }
+
+  function expectAttached(expected: Array<{ filename: string; bytes: Buffer }>): void {
+    const attached = lastMail().attachments as Array<{ filename: string; content: unknown }>;
+    expect(attached.map((a) => a.filename)).toEqual(expected.map((e) => e.filename));
+    attached.forEach(({ filename, content }, i) => {
+      expect(Buffer.isBuffer(content), `${filename} was not handed over as bytes`).toBe(true);
+      expect(Buffer.compare(content as Buffer, expected[i]!.bytes), `${filename} differs from the file`).toBe(0);
+    });
+  }
+
+  it("a binary file arrives byte for byte, under its base name", async () => {
+    const bytes = binaryBytes(7);
+    expect(Buffer.from(bytes.toString("utf-8")).equals(bytes), "the sample must not survive a text round trip").toBe(false);
+    expect((await attach(write("report.pdf", bytes))).isError).toBeFalsy();
+    expectAttached([{ filename: "report.pdf", bytes }]);
+  });
+
+  it("two files arrive in order, each with its own bytes", async () => {
+    const first = binaryBytes(11);
+    const second = binaryBytes(42);
+    expect((await attach(write("z-first.pdf", first), write("a-second.zip", second))).isError).toBeFalsy();
+    expectAttached([{ filename: "z-first.pdf", bytes: first }, { filename: "a-second.zip", bytes: second }]);
+  });
+
+  it("a name with spaces and non-ASCII letters is kept", async () => {
+    const bytes = binaryBytes(3);
+    expect((await attach(write("Résumé für Zoë 日本.pdf", bytes))).isError).toBeFalsy();
+    expectAttached([{ filename: "Résumé für Zoë 日本.pdf", bytes }]);
+  });
+
+  it("an empty file arrives as zero bytes", async () => {
+    expect((await attach(write("empty.txt", Buffer.alloc(0)))).isError).toBeFalsy();
+    expectAttached([{ filename: "empty.txt", bytes: Buffer.alloc(0) }]);
+  });
+
+  it("one missing file fails the whole send, names the file, and nothing goes out", async () => {
+    const r = await attach(write("here.pdf", binaryBytes(5)), join(dir, "missing.pdf"));
+    expect(r.isError).toBe(true);
+    expect(r.content).toContain("Failed to send email");
+    expect(r.content).toContain("missing.pdf");
+    expect(smtp.sent).toEqual([]);
+    expect(loadSent()).toEqual([]);
   });
 });

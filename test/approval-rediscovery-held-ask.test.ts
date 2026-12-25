@@ -5,7 +5,7 @@
 // through the op, so reconnect rediscovery must give the ask the page already
 // holds the opId from GET /api/approvals/pending. Runs the real page scripts
 // over a fake socket and a fake fetch.
-import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
+import { describe, it, expect, afterAll, beforeAll, beforeEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -75,7 +75,21 @@ function serverEntry(over: Record<string, unknown> = {}) {
 
 const held = () => store.get(SESSION)!.approvals;
 
+// The page scripts start timers of their own: a card with a deadline starts a
+// countdown that ticks once a second and reads `document`. This file can finish
+// inside that second, and a tick after the DOM is gone throws "document is not
+// defined" into the run. So every timer started here is stopped with the file.
+const started: Array<ReturnType<typeof setTimeout>> = [];
+
 beforeAll(() => {
+	for (const name of ["setTimeout", "setInterval"] as const) {
+		const real = globalThis[name];
+		vi.spyOn(globalThis, name).mockImplementation(((...args: Parameters<typeof setTimeout>) => {
+			const id = real(...args);
+			started.push(id);
+			return id;
+		}) as typeof setTimeout);
+	}
 	g.WebSocket = FakeSocket;
 	g.AUTH_TOKEN = "test-token";
 	g.API = "";
@@ -94,6 +108,12 @@ beforeAll(() => {
 	({ renderApproval } = new Function(pageScript("chat-render-approvals.js") + "\nreturn { renderApproval };")());
 	// Once per file: it defines window.chatWs, which cannot be redefined.
 	({ connectChatWs } = new Function(pageScript("chat-ws.js") + "\nreturn { connectChatWs };")());
+});
+
+afterAll(() => {
+	// One call stops either kind: Node keeps timeouts and intervals in one table.
+	for (const id of started) clearTimeout(id);
+	vi.restoreAllMocks();
 });
 
 beforeEach(() => {

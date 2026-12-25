@@ -17,7 +17,7 @@ import { describe, it, expect } from "vitest";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HARNESS_MARKERS, containsHarnessMarker, stripHarnessMarkers } from "./harness-text.js";
+import { HARNESS_MARKERS, containsHarnessMarker, factNotesIn, stripHarnessMarkers } from "./harness-text.js";
 import { sanitizeModelOutput, stripLeakedSpecialTokensStreaming } from "./providers/output-sanitize.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)));
@@ -157,5 +157,50 @@ describe("the registry points at real code", () => {
         `${marker.id} names emitter ${file} — that file no longer exists`,
       ).toBe(true);
     }
+  });
+});
+
+// What a marker IS decides where it may stay (HarnessMarkerKind). The kind is
+// written beside each entry, never inferred, so a new marker cannot skip the
+// question of whether a summary may lose it.
+describe("every marker says whether it is framing or a fact", () => {
+  it("each entry declares one of the two kinds", () => {
+    for (const marker of HARNESS_MARKERS) {
+      expect(["framing", "fact"], `${marker.id} declares no kind`).toContain(marker.kind);
+    }
+  });
+
+  it("a fact is read back out of text whole, once, and framing never is", () => {
+    for (const marker of HARNESS_MARKERS) {
+      const text = `before ${marker.sample} between ${marker.sample} after`;
+      const found = factNotesIn(text);
+      if (marker.kind === "fact") expect(found, marker.id).toEqual([marker.sample.trim()]);
+      else expect(found, marker.id).toEqual([]);
+    }
+  });
+
+  it("both kinds leave a model's reply, so the user reads neither", () => {
+    for (const marker of HARNESS_MARKERS) {
+      const out = sanitizeModelOutput(`Done.\n${marker.sample}\nThat is all.`, "delivery");
+      expect(containsHarnessMarker(out), `${marker.id} (${marker.kind}) reached the user`).toBe(false);
+    }
+  });
+
+  it("the facts are the ones that state what happened to a call or a run", () => {
+    expect(HARNESS_MARKERS.filter((m) => m.kind === "fact").map((m) => m.id).sort()).toEqual([
+      "degenerate-reply-kept",
+      "dotenv-keys-only-note",
+      "elided-tool-result",
+      "interrupted-turn-boundary",
+      "missing-tool-result",
+      "refetched-response-body",
+      "repeat-withheld",
+      "repeated-call-short-circuit",
+      "superseded-screenshot",
+      "turn-error-boundary",
+      "words-first-withheld",
+      "worker-merge-undo-note",
+      "worker-nothing-changed-note",
+    ]);
   });
 });

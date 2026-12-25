@@ -3,7 +3,7 @@
   "files": {
     "protocol.ts": {
       "upstream": "packages/protocol/src/index.ts",
-      "sha256": "d7f21faab625945e0feea1b3a69dbf0c4885dda067347b3f9f11b653c21fec8e"
+      "sha256": "83221ae0b1cb3bb08e6a96dbe655c2c735fcecbfd0f09108371186e4ff0895c5"
     },
     "guards.ts": {
       "upstream": "packages/protocol/src/guards.ts",
@@ -128,6 +128,10 @@
     "personal-agents.ts": {
       "upstream": "packages/protocol/src/personal-agents.ts",
       "sha256": "3cbac49f78dcbbbe44e65a89b70aa2b2b192be06e8fef139a8a31a68c818b9db"
+    },
+    "projects.ts": {
+      "upstream": "packages/protocol/src/projects.ts",
+      "sha256": "2597229dd9efb5d2986aa8109f8fc6eeb98374d3fc6d37c19a66e4d831bd84b7"
     }
   }
 }

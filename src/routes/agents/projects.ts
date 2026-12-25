@@ -1,6 +1,7 @@
 import type { RouteHandler, ServerContext } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import type { Project } from "../../agent-store/index.js";
+import type { ProjectName } from "../../broker-transport/vendor/index.js";
 import { seedProjectRosters } from "../../project-rosters.js";
 import { createLogger } from "../../logger.js";
 import { codeSessionFolder } from "../../session/project-folder.js";
@@ -33,6 +34,11 @@ export const handleProjectRoutes: RouteHandler = async (method, url, req, res, c
     const folder = codeSessionFolder(typeof body?.workspace === "string" ? body.workspace : undefined);
     if (!folder) { json(400, { error: "That is not a folder on this computer." }); return true; }
     json(200, codeFolderView(await codeFolderProject(folder, ctx.projectStore))); return true;
+  }
+
+  // Every project by name, for the phone to group its chats by (the same allowlist).
+  if (method === "GET" && url.pathname === "/api/project-names") {
+    json(200, ctx.projectStore.list().map(projectNameView)); return true;
   }
 
   if (method === "GET" && url.pathname === "/api/projects") {
@@ -131,4 +137,9 @@ async function createCodeFolder(
 /** A code folder as /api/code-folders shows it: what a session is filed under. */
 function codeFolderView(p: Project): { id: string; name: string; workspace: string } {
   return { id: p.id, name: p.name, workspace: p.workspace ?? "" };
+}
+
+/** A project as /api/project-names shows it: no folder, agents, secrets or tools. */
+function projectNameView(p: Project): ProjectName {
+  return { id: p.id, name: p.name, codeFolder: p.codeFolder === true };
 }

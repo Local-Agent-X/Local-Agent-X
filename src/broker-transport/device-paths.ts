@@ -1,10 +1,10 @@
 // The HTTP path allowlist for a remote (phone) principal reaching the desktop
 // over the broker http-tunnel. This is the security boundary the broker phone
 // is held to: it can read the app viewer/state and its OWN conversations (the
-// phone shows the same chat history + list as the desktop â€” load history then
+// phone shows the same chat history + list as the desktop — load history then
 // subscribe for the live tail, like the web client). It also reads the media
 // that conversation references: /uploads (photos it attached) plus /videos and
-// /images (media the agent generated) â€” without these a generated video/image
+// /images (media the agent generated) — without these a generated video/image
 // renders as a dead placeholder on the phone.
 //
 // /files (the workspace) is in since 2026-10-24, by the owner's call: a reply
@@ -116,6 +116,10 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   // already gets every result whole as a turn runs; this is the same text later.
   // Only GET: POST /api/chat-tool-call/background stays on the desktop.
   { path: /^\/api\/chat-tool-call$/, methods: ["GET"] },
+  // Every project's id, name and whether it is a code folder (routes/agents/
+  // projects.ts), so the phone groups its chats by project. Read only, and
+  // /api/projects (folders, agents, secrets, tools, and the writes) stays out.
+  { path: /^\/api\/project-names$/, methods: ["GET"] },
 ];
 
 /** The prefixes that name a file by its path, whose path is checked here too. */

@@ -68,3 +68,44 @@ describe("canonicalToChatParam — reasoning replay", () => {
     expect(reasoningOf(out[3])).toBe("I should read the file first.\n\nLet me look.");
   });
 });
+
+// A Chat Completions request must answer every call of an assistant row before
+// any other row, so a screenshot's image row waits for the whole batch.
+describe("canonicalToChatParam — images and redirects", () => {
+  const shot = { mime: "image/png", b64: "aGVsbG8=" };
+  const imagePart = { type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=", detail: "auto" } };
+  const parallel: CanonicalMessage[] = [
+    { messageId: "u1", role: "user", content: { text: "look and read" } },
+    { messageId: "a1", role: "assistant", content: { text: "", toolCalls: [{ id: "t1", name: "browser", arguments: "{}" }, { ...call, id: "t2" }] } },
+    { messageId: "r1", role: "tool_result", content: { toolCallId: "t1", result: { text: "screenshot taken", images: [shot] } } },
+    { messageId: "r2", role: "tool_result", content: { toolCallId: "t2", result: "hello" } },
+  ];
+  const redirect = { instructionId: "ri-1", text: "do something else", receivedAt: "2026-07-02T00:00:00Z" };
+
+  it("keeps parallel tool results together when the first one carries an image", () => {
+    const out = canonicalToChatParam(parallel, undefined);
+    expect(out.slice(2)).toEqual([
+      { role: "tool", tool_call_id: "t1", content: "screenshot taken" },
+      { role: "tool", tool_call_id: "t2", content: "hello" },
+      { role: "user", content: [
+        { type: "text", text: "[Tool returned 1 image — analyze and use them in your reply.]" },
+        imagePart,
+      ] },
+    ]);
+  });
+
+  it("folds a redirect into the trailing image row, image kept", () => {
+    const out = canonicalToChatParam(parallel, redirect);
+    expect(out.map((m) => m.role)).toEqual(["user", "assistant", "tool", "tool", "user"]);
+    expect(out[4].content).toEqual([
+      { type: "text", text: "[Tool returned 1 image — analyze and use them in your reply.]\n\n[REDIRECT] do something else" },
+      imagePart,
+    ]);
+  });
+
+  it("sends a redirect as its own row when the last row is not the user's", () => {
+    const out = canonicalToChatParam(history, redirect);
+    expect(out).toHaveLength(history.length + 1);
+    expect(out.at(-1)).toEqual({ role: "user", content: "[REDIRECT] do something else" });
+  });
+});

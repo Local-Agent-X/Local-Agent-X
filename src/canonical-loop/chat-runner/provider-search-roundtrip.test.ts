@@ -1,6 +1,6 @@
 // A provider's own web search is shown in the chat live, and again when the
-// chat is reloaded, as LAX's search is shown: and it never reaches a provider,
-// whose request would carry a field it does not know.
+// chat is reloaded, as LAX's search is shown, and the next op is seeded with it
+// (what each provider is then sent: turn-loop/search-record-rows.providers.test.ts).
 import { describe, expect, it, vi } from "vitest";
 
 const seeded: unknown[] = [];
@@ -62,11 +62,11 @@ describe("the search, kept", () => {
     expect(ui._tools[1].result).toBe(PROVIDER_SEARCH_RESULT);
   });
 
-  it("is never seeded back into an op, so no provider is sent it", () => {
+  it("is seeded into the next op on the step that made it, and on no other", () => {
     seedOpMessages("op-next", { cleanHistory: session.messages }, "and dessert?");
     const assistantRows = seeded.filter((r) => (r as { role: string }).role === "assistant");
     expect(assistantRows.map((r) => (r as { content: unknown }).content)).toEqual([
-      { text: "", toolCalls: [{ id: "c1", name: "show_card", arguments: "{\"title\":\"Harvest\"}" }] },
+      { text: "", toolCalls: [{ id: "c1", name: "show_card", arguments: "{\"title\":\"Harvest\"}" }], webSearches: [QUERY] },
       { text: "I'd pick Harvest." },
     ]);
   });

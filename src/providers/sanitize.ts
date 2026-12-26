@@ -1,5 +1,6 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { isHarnessRow } from "../harness-rows.js";
+import { addSearches, searchesOn } from "./provider-search-history.js";
 import { MODEL_REFUSAL_CODE } from "../canonical-loop/public/model-stop.js";
 import {
   INTERRUPTED_TURN_BOUNDARY,
@@ -324,7 +325,7 @@ export function sanitizeHistory(history: ChatCompletionMessageParam[]): ChatComp
       if (orphanedCallIds.size > 0) {
         const cleaned = (rec.tool_calls as Array<{ id: string }>).filter((tc) => !orphanedCallIds.has(tc.id));
         if (cleaned.length === 0) {
-          if (m.content) out.push({ role: m.role, content: m.content } as ChatCompletionMessageParam);
+          if (m.content) out.push(addSearches({ role: m.role, content: m.content } as ChatCompletionMessageParam, searchesOn(m)));
         } else {
           out.push({ ...m, tool_calls: cleaned } as typeof m);
         }
@@ -373,7 +374,7 @@ export function sanitizeHistory(history: ChatCompletionMessageParam[]): ChatComp
       // enforceMarkerInvariant returns the original when nothing applies);
       // mutating it would persist the merged text into stored history and the
       // reloaded transcript would show the boundary sentence twice.
-      coalesced[coalesced.length - 1] = { ...last, content: `${last.content}\n${m.content}` } as ChatCompletionMessageParam;
+      coalesced[coalesced.length - 1] = addSearches({ ...last, content: `${last.content}\n${m.content}` } as ChatCompletionMessageParam, searchesOn(m));
       continue;
     }
     coalesced.push(m);

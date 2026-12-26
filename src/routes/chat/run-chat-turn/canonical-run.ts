@@ -8,6 +8,7 @@ import { isSeededHistoryRow } from "../../../canonical-loop/public/message-ids.j
 import { ThreatEngine } from "../../../threat/threat-engine.js";
 import { sanitizeModelOutput } from "../../../providers/output-sanitize.js";
 import type { TurnError } from "../../../providers/sanitize.js";
+import { keepSearches, providerSearchIn, type SearchArgs } from "../../../providers/provider-search-history.js";
 import { createLogger } from "../../../logger.js";
 import { markTurnPersisted } from "../../../chat-ws/state.js";
 import { recordMessageProvenance } from "../../../memory/session-message-provenance.js";
@@ -68,6 +69,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
   const cutOff = await import("../../../auto-build/continue-cut-off-turn.js");
   cutOff.noteChatTurnStarted(sessionId);
   const deliveredMedia: DeliveredMedia[] = [];
+  const searches: SearchArgs[] = [];
   let canonicalOpId = "";
   let salvaged = false;
   let iterationCheckpoint = false;
@@ -91,6 +93,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
         images: prepared.images.map((im) => ({ name: im.name, url: im.url })),
         recall: prepared.recall,
         backgroundCompletions: prepared.backgroundCompletions,
+        searches,
         interrupted,
         terminalError,
         abortSignal,
@@ -153,6 +156,8 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
         // op's final state after the drain (opEndedFailed) — not guessed here.
         lastError = turnErrorFromEvent(ev.message);
       }
+      const searched = providerSearchIn(ev);
+      if (searched) searches.push(searched);
       primaryEventProxy(ev);
     }
     const canonicalElapsed = Date.now() - turnStart;
@@ -242,6 +247,8 @@ interface PersistInput {
   /** Recall this turn showed the model; kept after the user's message. */
   recall?: PreparedAgentRequest["recall"];
   backgroundCompletions?: PreparedAgentRequest["backgroundCompletions"];
+  /** The searches the provider was seen running this turn, a cut-off step's included. */
+  searches?: readonly SearchArgs[];
   /** Turn ended by user-stop / abort rather than a clean done. Salvage the
    *  committed work, mark the boundary, and refresh the stale context cache. */
   interrupted?: boolean;
@@ -367,6 +374,8 @@ export async function persistTurnState(input: PersistInput): Promise<void> {
       _error: { code: terminalError.code, message: terminalError.message },
     } as ChatCompletionMessageParam);
   }
+
+  keepSearches(newChatMessages, input.searches ?? []);
 
   // The recall this turn showed the model, and the background work it was
   // told finished, stay in the chat for later turns.

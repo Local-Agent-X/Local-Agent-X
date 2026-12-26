@@ -10,6 +10,7 @@
 - `sanitize.ts` is the only place chat history is truncated and digested per channel; its keep counts and clip boundaries are golden-pinned.
 - Adapters speak the wire format only; routing, failover and credential choice happen above them.
 - Which search a turn uses is `provider-web-search.ts`: the provider's own search where the lane has one (each lane adds its tool where it builds the request), LAX's `web_search` elsewhere and in strict web access. A new provider is placed in `provider-web-search.test.ts`.
+- A search the provider ran is no tool call, so the model only knows of it because it is told: `provider-search-history.ts` keeps it on the assistant row and words it, `src/canonical-loop/turn-loop/search-record-rows.ts` states it in every request. Code that copies, merges or summarizes an assistant row carries `_webSearches` along.
 
 ## Coupled to
 | If you change | Also check | Guard |

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { acquireTurn, getActiveTurn, getTurnRegistry, releaseTurn, tryAcquireOrReplace } from "../session/turn-lock.js";
 import type { Session } from "../types.js";
-import { canaryWatch, carriedToolRows, carriedHarnessRows, claimVoiceTurn, commitVoiceTurn, isCardMetadata, spokenUserRow, voiceTurnRows } from "./voice-turn-guard.js";
+import { canaryWatch, carriedToolRows, carriedHarnessRows, claimVoiceTurn, commitVoiceTurn, isCardMetadata, spokenReplyRow, spokenUserRow, voiceTurnRows } from "./voice-turn-guard.js";
 import { markHarnessRow } from "../harness-rows.js";
 import { turnStarterOf } from "../session/turn-starter.js";
 import { clearExternalIngestion, hasExternalIngestion } from "../data-lineage/external.js";
@@ -265,6 +265,24 @@ describe("carriedToolRows: what a spoken turn did, saved like a typed turn's row
     expect(isCardMetadata({ card: { title: "Glider" } })).toBe(true);
     expect(isCardMetadata({ fileChange: {} })).toBe(false);
     expect(isCardMetadata(undefined)).toBe(false);
+  });
+});
+
+describe("spokenReplyRow: the reply as it was spoken, with what the provider searched for it", () => {
+  it("keeps every search, so the chat draws them and the next turn's model is told", () => {
+    // Saved without them, a call's model said on every later message that it
+    // had never looked Clint Eastwood up, and looked him up again (2026-12-25).
+    expect(spokenReplyRow("He died on Tuesday.", false, [{ query: "Clint Eastwood news today" }, { query: "second" }])).toEqual({
+      role: "assistant", content: "He died on Tuesday.", _webSearches: [{ query: "Clint Eastwood news today" }, { query: "second" }],
+    });
+  });
+
+  it("keeps them on a reply the user talked over, which finished no row of its own", () => {
+    expect(spokenReplyRow("", true, [{ query: "q" }])).toEqual({ role: "assistant", content: "[no reply]", _interrupted: true, _webSearches: [{ query: "q" }] });
+  });
+
+  it("adds nothing to a reply that searched for nothing", () => {
+    expect(spokenReplyRow("hey", false, [])).toEqual({ role: "assistant", content: "hey" });
   });
 });
 

@@ -17,6 +17,7 @@ import type { SentMessageIds } from "../../broker-transport/vendor/message-ids.j
 import { appendOpMessage } from "../store.js";
 import { SEEDED_HISTORY_PREFIX, USER_MESSAGE_PREFIX } from "../public/message-ids.js";
 import { messageRoleToCanonicalRole, extractTextContent } from "./message-convert.js";
+import { searchesOn } from "../../providers/provider-search-history.js";
 import { buildRevivalPlan, historyImagesOf, reviveRowImages } from "../history-image-revival.js";
 
 // Bounded history-image revival: caps, most-recent dedupe, and placeholder
@@ -114,8 +115,10 @@ export function seedOpMessages(opId: string, prepared: SeededConversation, curre
       const toolMsg = msg as ChatCompletionMessageParam & { tool_call_id?: string };
       if (toolMsg.tool_call_id) content = { text, toolCallId: toolMsg.tool_call_id };
     }
-    if (role === "assistant" && toolCalls) {
-      content = { text, toolCalls };
+    if (role === "assistant") {
+      const webSearches = searchesOn(msg);
+      if (toolCalls) content = { text, toolCalls };
+      if (webSearches.length > 0) content = { ...(content as object), webSearches };
     }
     // Same content shape as the current-message row below — adapters extract
     // `images` and hand them to the shared provider converters. Placeholder

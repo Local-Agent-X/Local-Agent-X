@@ -6,6 +6,7 @@
  * question of which rows a PERSON should see and how a turn's assistant
  * fragments collapse into one bubble.
  */
+import { searchesOn } from "../providers/provider-search-history.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { Session, ToolBlockRecord, ToolResultStatus } from "../types.js";
 import { isHarnessRow } from "../harness-rows.js";
@@ -76,13 +77,6 @@ function handoffNoticeOf(callId: string, name: string, args: Record<string, unkn
   const h = (metadata?.handoff ?? args) as { folder?: unknown; brief?: unknown };
   if (typeof h.folder !== "string" || typeof h.brief !== "string" || !h.folder || !h.brief) return null;
   return { id: `ch-${callId}`, kind: "handoff", folder: h.folder, brief: h.brief, status: "offered" };
-}
-
-/** What each of a step's provider searches searched for (`_webSearches`, chat-runner/message-convert.ts). */
-function providerSearchesOf(m: ChatCompletionMessageParam): Record<string, unknown>[] {
-  const searches = (m as { _webSearches?: unknown })._webSearches;
-  if (!Array.isArray(searches)) return [];
-  return searches.map((s) => (s && typeof s === "object" && !Array.isArray(s) ? s as Record<string, unknown> : {}));
 }
 
 /**
@@ -217,7 +211,7 @@ export function projectSessionForUI(session: Session): Session {
       if (pendingTools.length === 0 && pendingText.length === 0) pendingAt = saidAt(m);
       // The provider's own searches in this step, before the calls it made
       // from what they found (canonical-loop/chat-runner/provider-search-events.ts).
-      for (const args of providerSearchesOf(m)) {
+      for (const args of searchesOn(m)) {
         pendingTools.push({ type: "start", name: LAX_SEARCH_TOOL, args });
         pendingTools.push({ type: "end", name: LAX_SEARCH_TOOL, allowed: true, result: PROVIDER_SEARCH_RESULT, status: "ok" });
       }

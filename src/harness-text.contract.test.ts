@@ -193,6 +193,7 @@ describe("every marker says whether it is framing or a fact", () => {
       "elided-tool-result",
       "interrupted-turn-boundary",
       "missing-tool-result",
+      "provider-search-record",
       "refetched-response-body",
       "repeat-withheld",
       "repeated-call-short-circuit",

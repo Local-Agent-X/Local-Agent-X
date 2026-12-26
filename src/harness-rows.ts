@@ -31,8 +31,11 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
  *  (canonical-loop/turn-loop/inject-drain.ts). Stored like the others, but it
  *  is the model's own words, so it goes to the model as its own turn
  *  (modelRoleOfRow). */
-export type HarnessRowKind = "nudge" | "recall" | "digest" | "completion" | "context" | "cutoff";
-const KINDS: ReadonlySet<string> = new Set<HarnessRowKind>(["nudge", "recall", "digest", "completion", "context", "cutoff"]);
+/** "search": what the model searched for on its provider's own servers, stated
+ *  after the step that searched. Only ever in the model's view, never stored
+ *  (canonical-loop/turn-loop/search-record-rows.ts). */
+export type HarnessRowKind = "nudge" | "recall" | "digest" | "completion" | "context" | "cutoff" | "search";
+const KINDS: ReadonlySet<string> = new Set<HarnessRowKind>(["nudge", "recall", "digest", "completion", "context", "cutoff", "search"]);
 
 /** True for a `kind` an op row may carry to mark it as a harness row. */
 export function isHarnessRowKind(kind: unknown): kind is HarnessRowKind {
@@ -54,17 +57,18 @@ export function modelRoleOfRow<R extends string>(role: R, content: unknown): R |
 }
 
 /** The kinds of row the harness writes while a request is being worked on. */
-export type MidLoopRowKind = "nudge" | "digest" | "completion";
+export type MidLoopRowKind = "nudge" | "digest" | "completion" | "search";
 
 /**
  * True for the content of an op row the harness wrote while a request was
  * being worked on: a nudge (turn-loop/nudges.ts), the situational digest
- * (turn-loop/digest-row.ts) or a worker's report (turn-loop/worker-reports.ts).
+ * (turn-loop/digest-row.ts), a worker's report (turn-loop/worker-reports.ts)
+ * or the record of a provider's searches (turn-loop/search-record-rows.ts).
  * It wears the user's role, but the request it sits in runs on across it.
  */
 export function isMidLoopRow(content: unknown): content is { kind: MidLoopRowKind } {
   const kind = content && typeof content === "object" ? (content as { kind?: unknown }).kind : undefined;
-  return kind === "nudge" || kind === "digest" || kind === "completion";
+  return kind === "nudge" || kind === "digest" || kind === "completion" || kind === "search";
 }
 
 type Tagged = ChatCompletionMessageParam & { _harness?: HarnessRowKind };

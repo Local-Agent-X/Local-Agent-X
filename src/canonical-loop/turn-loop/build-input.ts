@@ -24,6 +24,7 @@ import { OP_TYPE } from "../../ops/op-types.js";
 import { isMidLoopRow, modelRoleOfRow, type MidLoopRowKind } from "../../harness-rows.js";
 import { supersedeScreenshots } from "./supersede-screenshots.js";
 import { settledRows } from "./settled-rows.js";
+import { withSearchRecords } from "./search-record-rows.js";
 
 export async function buildTurnInput(
   op: Op,
@@ -32,14 +33,14 @@ export async function buildTurnInput(
 ): Promise<TurnInput> {
   const history = readOpMessages(op.id);
   let messages: CanonicalMessage[] = collapseAdjacentUserMessages(
-    dropStrandedToolResults(history).map(m => ({
+    withSearchRecords(dropStrandedToolResults(history).map(m => ({
       messageId: m.messageId,
       role: modelRoleOfRow(m.role, m.content),
       content: m.content,
       turnIdx: m.turnIdx,
       seqInTurn: m.seqInTurn,
       createdAt: m.createdAt,
-    })),
+    }))),
   );
   // Compact older history when near the model's context window, before any
   // adapter sees it. Ephemeral (never persisted to op_messages), recomputed each
@@ -199,7 +200,10 @@ export function collapseAdjacentUserMessages(messages: CanonicalMessage[]): Cano
   for (const m of messages) {
     const prev = out[out.length - 1];
     if (prev && prev.role === "user" && m.role === "user" && !hasImages(prev.content) && !hasImages(m.content)) {
-      out[out.length - 1] = { ...prev, content: { text: joinUserText(prev.content, m.content), ...mergedKind(prev.content, m.content) } };
+      // The person's message is the merged row's identity when a mid-loop row
+      // leads into it: where a turn starts is read off the row's id.
+      const row = isMidLoopRow(prev.content) && !isMidLoopRow(m.content) ? m : prev;
+      out[out.length - 1] = { ...row, content: { text: joinUserText(prev.content, m.content), ...mergedKind(prev.content, m.content) } };
       continue;
     }
     out.push(m);

@@ -31,9 +31,10 @@ import { withCompletionsCarried } from "../agent-request/completion-carry.js";
 import { OP_TYPE } from "../ops/op-types.js";
 import { ThreatEngine } from "../threat/threat-engine.js";
 import { withAttachedFiles, withoutAttachedFiles, type VoiceTurnInput, type VoiceTurnRunner } from "../voice/voice-session/index.js";
-import { VOICE_BUSY_REPLY, canaryWatch, carriedToolRows, carriedHarnessRows, claimVoiceTurn, isCardMetadata, commitVoiceTurn, spokenUserRow, voiceTurnRows, type VoiceTurnSlot } from "./voice-turn-guard.js";
+import { VOICE_BUSY_REPLY, canaryWatch, carriedToolRows, carriedHarnessRows, claimVoiceTurn, isCardMetadata, commitVoiceTurn, spokenReplyRow, spokenUserRow, voiceTurnRows, type VoiceTurnSlot } from "./voice-turn-guard.js";
 import { createVoiceTurnClock, type VoiceTurnClock } from "./voice-turn-timing.js";
 import { pinnedRequestOverrides } from "../session/model-pin.js";
+import { providerSearchIn, type SearchArgs } from "../providers/provider-search-history.js";
 import { runForSession } from "../session/private-session.js";
 const logger = createLogger("server.lifecycle");
 
@@ -220,6 +221,7 @@ export async function setupVoiceWs(deps: {
       // TTS + transcript hygiene: strips leaked template tokens from each
       // spoken delta and runs the full pass on the stored text (see the class).
       const hygiene = new VoiceTurnHygiene();
+      const searches: SearchArgs[] = [];
       const threatEngine = new ThreatEngine(dataDir, sessionId);
       const canaryTripped = canaryWatch(threatEngine, slot.abort);
       const approvals = createSpokenApprovals({ speak: (line) => onDelta(hygiene.said(line)), awaitAnswer, turnSignal: slot.signal, log: (line) => logger.info(line) });
@@ -230,6 +232,8 @@ export async function setupVoiceWs(deps: {
           const spoken = hygiene.delta(event.delta);
           if (spoken !== null) onDelta(spoken);
         } else if (event.type === "tool_start") {
+          const searched = providerSearchIn(event);
+          if (searched) searches.push(searched);
           const line = hygiene.lookupStarted(event.toolName, (event.args ?? {}) as Record<string, unknown>);
           if (line) onDelta(line);
         } else if (event.type === "visual" && onVisual) {
@@ -364,11 +368,7 @@ export async function setupVoiceWs(deps: {
       // Commit this turn to the durable thread (same store + shape the
       // messaging bridges use). saveSession is queued and serialized per
       // session; the next turn flushSession's before reading it back.
-      const assistantRow = {
-        role: "assistant" as const,
-        content: finalAssistantText || "[no reply]",
-        ...(aborted ? { _interrupted: true } : {}),
-      };
+      const assistantRow = spokenReplyRow(finalAssistantText, aborted, searches);
       await commitVoiceTurn({
         session, sessionId, turnSignal: slot.signal, userText: text, replyText: finalAssistantText,
         rows: withCompletionsCarried(withRecallCarried([spokenUserRow(said, prepared.images), ...carried, assistantRow], prepared.recall), prepared.backgroundCompletions),

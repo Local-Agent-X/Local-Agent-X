@@ -10,6 +10,7 @@ import type { OpMessageRow } from "../types.js";
 import type { ToolBlockRecord } from "../../types.js";
 import type { ToolMessageCarry } from "../../tool-execution/tool-message-carry.js";
 import { recordedToolResultStatus } from "../turn-loop/content-extract.js";
+import { addSearches, searchList } from "../../providers/provider-search-history.js";
 
 export function messageRoleToCanonicalRole(role: ChatCompletionMessageParam["role"]): "user" | "assistant" | "tool_result" | null {
   switch (role) {
@@ -146,11 +147,10 @@ export function opMessageRowToChatParam(row: OpMessageRow): ChatCompletionMessag
     return param;
   }
   if (row.role === "assistant") {
-    // The provider's own searches in this step, for the chat only
-    // (turn-loop/provider-search-record.ts); seed-messages.ts never sends them on.
-    const searched = Array.isArray(content.webSearches) && content.webSearches.length > 0 ? { _webSearches: content.webSearches } : {};
+    // The provider's own searches in this step stay on its row (providers/provider-search-history.ts).
+    const searches = searchList(content.webSearches);
     if (Array.isArray(content.toolCalls) && content.toolCalls.length > 0) {
-      return {
+      return addSearches({
         role: "assistant",
         content: text,
         tool_calls: content.toolCalls.map(tc => ({
@@ -158,11 +158,10 @@ export function opMessageRowToChatParam(row: OpMessageRow): ChatCompletionMessag
           type: "function" as const,
           function: { name: tc.name, arguments: tc.arguments },
         })),
-        ...searched,
-      } as ChatCompletionMessageParam;
+      } as ChatCompletionMessageParam, searches);
     }
     if (!text) return null;
-    return { role: "assistant", content: text, ...searched } as ChatCompletionMessageParam;
+    return addSearches({ role: "assistant", content: text }, searches);
   }
   if (row.role === "tool_result") {
     // Tool result rows have two shapes:

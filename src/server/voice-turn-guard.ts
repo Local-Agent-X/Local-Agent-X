@@ -19,6 +19,7 @@ import type { Session } from "../types.js";
 import { isSeededHistoryRow } from "../canonical-loop/public/message-ids.js";
 import { createLogger } from "../logger.js";
 import { harnessRowKind, isHarnessRow } from "../harness-rows.js";
+import { keepSearches, type SearchArgs } from "../providers/provider-search-history.js";
 import { settleWhenSaved, type PendingNotification } from "../ops/pending-notifications.js";
 
 const logger = createLogger("server.voice-turn-guard");
@@ -85,6 +86,22 @@ export function carriedToolRows(turnMessages: readonly ChatCompletionMessagePara
     }
   }
   return out;
+}
+
+/**
+ * The turn's whole spoken reply as its saved row, with every search the
+ * provider ran for it. The searches are the ones heard as they started, not
+ * the ones on the run's rows: carriedToolRows leaves the run's own replies out,
+ * and a reply the user talked over never finished the row that held them.
+ */
+export function spokenReplyRow(text: string, aborted: boolean, searches: readonly SearchArgs[]): ChatCompletionMessageParam {
+  const row = {
+    role: "assistant" as const,
+    content: text || "[no reply]",
+    ...(aborted ? { _interrupted: true } : {}),
+  };
+  keepSearches([row], searches);
+  return row;
 }
 
 /** A tool result's metadata that carries a card (show_card). */

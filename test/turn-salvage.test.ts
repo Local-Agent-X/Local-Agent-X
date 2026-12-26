@@ -56,6 +56,16 @@ describe("persistTurnState — interrupted turn is salvaged, not erased", () => 
     expect(saveSession).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the searches the provider ran for a reply that was stopped before it finished", async () => {
+    const session = { messages: [] as unknown[], updatedAt: 0 } as never;
+    await persistTurnState({
+      canonicalOpId: "", message: "who won last night", assistantText: "", session, ctx: { saveSession: vi.fn() } as never,
+      sessionId: "sess-salvage-search", images: [], interrupted: true, searches: [{ query: "score last night" }],
+    });
+    const msgs = (session as unknown as { messages: Array<Record<string, unknown>> }).messages;
+    expect(msgs.at(-1)).toMatchObject({ role: "assistant", _interrupted: true, _webSearches: [{ query: "score last night" }] });
+  });
+
   it("does NOT add the interrupted marker on a clean turn", async () => {
     const session = { messages: [] as unknown[], updatedAt: 0 } as never;
     const ctx = { saveSession: vi.fn(), memoryManager: { persistTurn: vi.fn(async () => {}) } } as never;

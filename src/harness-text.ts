@@ -287,6 +287,15 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
     emitter: "canonical-loop/turn-loop/supersede-screenshots.ts SUPERSEDED_SCREENSHOT_NOTE",
   },
   {
+    // What the model searched for on its provider's servers. Runs to about
+    // 1,700 characters inside its brackets, which it never writes itself.
+    id: "provider-search-record",
+    kind: "fact",
+    pattern: /\s*\[App record, not from the user: [^\]\n]{0,2000}\]?/g,
+    sample: "[App record, not from the user: while writing your message above you ran 1 web lookup on your provider's own servers, for \"top restaurants\". What came back is not kept in this chat. Never quote or mention this record.]",
+    emitter: "providers/provider-search-history.ts searchRecord",
+  },
+  {
     id: "compaction-prefix",
     kind: "framing",
     pattern: /\[COMPACTED CONTEXT —[^\]\n]{0,200}\]?/g,

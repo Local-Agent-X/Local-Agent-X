@@ -2,6 +2,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 
 import { createLogger } from "../logger.js";
 import { factNotesIn, stripHarnessMarkers, TOOL_RESULT_ROW_PREFIX } from "../harness-text.js";
+import { searchesOn, searchRecord } from "../providers/provider-search-history.js";
 import { guardedRewrite } from "./llm-rewrite-guard.js";
 import { runForSession } from "../session/private-session.js";
 import { currentSummaryBudget, LOCAL_SUMMARY_BUDGET, type SummaryBudget } from "./summary-budget.js";
@@ -147,7 +148,8 @@ export function buildSummaryTranscript(messages: ChatCompletionMessageParam[], b
     const body = kind === "tool" ? stripHarnessMarkers(text).trim() : text;
     // What the harness stated about the call is kept whole, after the clip:
     // inside it, a long result would cut the note off its own end.
-    const facts = kind === "tool" ? factNotesIn(text) : [];
+    // A search the provider ran is on the reply's row, not in its words.
+    const facts = kind === "tool" ? factNotesIn(text) : [searchRecord(searchesOn(m))];
     const line = [clip(body, budget.rowChars[kind]), ...facts].filter(Boolean).join(" ");
     return { line: `[${m.role}]: ${line}`, isUser: kind === "user", dropped: false };
   });

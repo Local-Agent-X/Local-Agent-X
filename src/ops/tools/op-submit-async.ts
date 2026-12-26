@@ -27,10 +27,9 @@ import {
 } from "./shared.js";
 import { WorkRootRefused } from "./work-root.js";
 
-/** The assistant ended its message on a question to the user: the ASCII mark, or
- *  the fullwidth, Arabic, Greek or Ethiopic one. */
+/** The assistant ended its message on a question to the user. */
 export function answersAQuestion(asked: string): boolean {
-  return /[?\uFF1F\u061F\u037E\u1367]\s*(?:["'”*_)\]]*\s*)?$/.test(asked.trim().slice(-400)) || /[?\uFF1F\u061F\u037E\u1367]\s*\n/.test(asked.trim().slice(-400));
+  return /\?\s*(?:["'”*_)\]]*\s*)?$/.test(asked.trim().slice(-400)) || /\?\s*\n/.test(asked.trim().slice(-400));
 }
 
 /** The answer to a submission whose work this session already has in flight:

@@ -16,6 +16,7 @@ import { CREDENTIAL_KEY_NAMES, isPlainNumber, patternEvidence, redact, replacePe
 import { hasSecretEffect } from "./evidence.js";
 import { redactKnownSecrets } from "./known-secrets.js";
 import { kindChanges } from "./random-texture.js";
+import { forAnyLength } from "./token-search.js";
 
 const MASK = "[REDACTED]";
 
@@ -158,14 +159,14 @@ const PEM_CUT = /-----BEGIN [A-Z ]{0,24}PRIVATE KEY(?: BLOCK)?-----(?:(?:\\[nr]|
 
 // ── Known prefixes, cut short or of no confirmed length ──
 const PREFIXED: readonly RegExp[] = [
-  /(?<![\w.-])eyJ[\w-]{6,}(?:\.[\w-]*)+/g, // a JWT cut short, or an encrypted one
+  /(?<![\w.-])eyJ[\w-]{6,}\.[\w.-]*/g, // a JWT cut short, or an encrypted one
   /(?<![A-Za-z0-9])(?:xai|csk|pplx|nvapi)-\w{16,}[\w-]*/g, // not `xai-grok-4-fast`
   /(?<![A-Za-z0-9])(?:gsk|hf|fw|r8|whsec)_[A-Za-z0-9]{16,}/g,
   /(?<![A-Za-z0-9])AIza[\w-]{8,}/g,
   /(?<![\w+/])AQ\.[\w-]{20,}/g, // the newer Gemini key: the prefix is all that is known
   /(?<!\w)ya29\.[\w.-]{8,}/g,
   /(?<![\w-])[0-9a-f]{32}\.[\w-]{20,}/g, // Ollama Cloud, as reported; no source found
-];
+].map(forAnyLength);
 
 /** What the shapes above looked at and left: the catalog, which runs last and
  *  judges by length, must not take the reason of a failure after all ("refused

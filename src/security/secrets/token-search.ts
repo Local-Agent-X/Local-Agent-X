@@ -97,3 +97,14 @@ export function blockSearch(begin: RegExp, end: RegExp): FindNext {
     return closes.exec(text) ? matchOf(text, open.index, closes.lastIndex, false) : null;
   };
 }
+
+// A class repeated without an end, `[\w-]{20,}`, puts a mark on the engine's
+// stack for each character it reads, and at some eight million the stack is
+// full: `replace` throws, and what was to be masked is not. The same written as
+// twenty and then `*` keeps no marks, at any length.
+const OPEN_REPEAT = /(\[(?:[^\]\\]|\\.)*\]|\\[wWdDsS])\{(\d+),\}/g;
+
+/** `regex` as it stands, matching the same, over a text of any length. */
+export function forAnyLength(regex: RegExp): RegExp {
+  return new RegExp(regex.source.replace(OPEN_REPEAT, "$1{$2}$1*"), regex.flags);
+}

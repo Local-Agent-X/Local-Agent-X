@@ -2,7 +2,7 @@
 // DATA CLASSIFICATION — Tag tool results with sensitivity labels
 // ═══════════════════════════════════════════════════════════════════
 
-import { CREDENTIAL_KEY_NAMES, CREDENTIAL_PATTERNS, catalogMatches, hasSecretEffect, isVendorsKey, jwtSearch, type SecretEvidence } from "../security/secrets/index.js";
+import { CREDENTIAL_KEY_NAMES, CREDENTIAL_PATTERNS, catalogMatches, hasSecretEffect, isVendorsKey, forAnyLength, jwtSearch, type SecretEvidence } from "../security/secrets/index.js";
 import { EXTERNAL_CONTENT_BLOCK_RE, EXTERNAL_CONTENT_UNTERMINATED_RE } from "../external-content-markers.js";
 
 export type DataLabel =
@@ -157,7 +157,9 @@ const ALL_PATTERNS: readonly ClassificationPattern[] = [
   { label: "internal_path", pattern: /[/\\]etc[/\\](passwd|shadow|hosts)\b/i, confidence: 0.9 },
 ];
 
-const CLASSIFICATION_PATTERNS = ALL_PATTERNS.filter((p) => !p.evidence || hasSecretEffect(p.evidence, "restrict:result"));
+const CLASSIFICATION_PATTERNS = ALL_PATTERNS
+  .filter((p) => !p.evidence || hasSecretEffect(p.evidence, "restrict:result"))
+  .map((p) => ({ ...p, pattern: p.pattern && forAnyLength(p.pattern) }));
 
 /** Classify the content of a tool result */
 export function classifyData(content: string): DataClassification {

@@ -4,8 +4,9 @@ import { describe, expect, it } from "vitest";
 import { classifyData } from "../../threat/classification.js";
 import { catalogMatches, CREDENTIAL_PATTERNS, redact, type CredentialPattern } from "./credential-patterns.js";
 import { maskErrorText } from "./error-text-mask.js";
-import { scanForSecrets } from "./secret-scanner.js";
+import { redactSecrets, scanForSecrets } from "./secret-scanner.js";
 import { credentialsOfGuesses, syntheticCredentials } from "./synthetic-credentials.test-helper.js";
+import { forAnyLength } from "./token-search.js";
 
 /** What keeps an entry from starting inside a word: dropped for decoded bytes. */
 const BOUNDARY = /^(?:\\b|\(\?<!\[[^\]]*\]\))/;
@@ -36,11 +37,46 @@ describe("a search written by hand finds what its regex finds", () => {
   });
 });
 
+describe("an entry read by its head finds what its regex finds", () => {
+  const ADDRESS = ["postgres://", "redis+tls://", "mysql://", "a", "app", ":", "@", "/", "?", "&", ";", "password=", "token=", "ssl", "****", "<set>", " ", "\"", "'", "\n", "aB3xK9mQ7z"];
+
+  it.each(CREDENTIAL_PATTERNS.filter((p) => p.head).map((p) => [p.regex.source.slice(0, 120), p] as const))("%s", (_source, { regex, head }) => {
+    let matched = 0;
+    for (let i = 0; i < 20_000; i++) {
+      const text = `${pick(["postgres://", ""])}${Array.from({ length: 1 + Math.floor(next() * 14) }, () => pick(ADDRESS)).join("")}`;
+      const expected = [...text.matchAll(new RegExp(regex.source, regex.flags))].map((m) => [m.index, m[0]]);
+      expect([...catalogMatches({ evidence: "connection", regex, head }, text)].map((m) => [m.index, m[0]]), text).toEqual(expected);
+      matched += expected.length;
+    }
+    expect(matched).toBeGreaterThan(200);
+  });
+});
+
+it("an address run together with a masked one is masked, as a scan finds it", () => {
+  const text = "https://a:[REDACTED]@bhttps://shop:Config72Client30@example.com/x";
+  expect(scanForSecrets(text).matches.map((m) => m.pattern)).toContain("Password in URL");
+  expect(redact(text)).toMatch(/^https:\/\/a:\[REDACTED\]@b[^C]*\[REDACTED\]\/x$/);
+});
+
+describe("a repeat without an end, over any length", () => {
+  it("is written so that it keeps no marks, and means the same", () => {
+    expect(forAnyLength(/a[^\]\s]{12,}(?:b\w{3,}){2,}\d{4,8}/gi)).toEqual(/a[^\]\s]{12}[^\]\s]*(?:b\w{3}\w*){2,}\d{4,8}/gi);
+    const long = "a".repeat(9 << 20);
+    expect(() => long.replace(/[\w-]{20,}/g, "")).toThrow(RangeError); // what it is for
+    expect(long.replace(forAnyLength(/[\w-]{20,}/g), "")).toBe("");
+  });
+
+  it("is so in every entry", () => {
+    expect(CREDENTIAL_PATTERNS.filter((p) => forAnyLength(p.regex).source !== p.regex.source).map((p) => p.name)).toEqual([]);
+  });
+});
+
 // A key that is nearly one, over and over: what a regex starts on and gives up,
 // again from every start. The budget is for a loaded machine: alone the slowest
 // takes 0.3 seconds. A search in the square of this length takes four to thirty.
 const LENGTH = 256 * 1024;
 const BUDGET_MS = 2500;
+const READERS = { scan: scanForSecrets, record: redactSecrets, redact, score: classifyData, "error text": maskErrorText };
 
 describe(`every entry's near misses, ${LENGTH / 1024} KB of them`, () => {
   const makers: Record<string, () => string> = { ...syntheticCredentials(3), ...credentialsOfGuesses(3) };
@@ -55,13 +91,16 @@ describe(`every entry's near misses, ${LENGTH / 1024} KB of them`, () => {
     return [...cuts].filter((n) => n > 1).flatMap((n) => ["", "-", "a", " "].map((between) => key.slice(0, n) + between));
   };
   const filled = (unit: string, length = LENGTH) => unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
-  const slowOnes = (runs: Iterable<readonly [what: string, run: () => unknown]>): string[] => {
+  /** Lines a log or a file holds by the thousand: many matches, masks already
+   *  written, addresses no secret is in. */
+  const LINES = ["-----BEGIN PRIVATE KEY-----", "-----BEGIN RSA PRIVATE KEY-----\n", "cookie=a;", "password=[REDACTED];", "token=****,", "postgres://a:****@b/", "postgres://user:pass@b/", "postgres://h?token=****&"];
+  const slowOnes = (runs: Iterable<readonly [what: string, run: () => unknown]>, budget = BUDGET_MS): string[] => {
     const slow: string[] = [];
     for (const [what, run] of runs) {
       const from = performance.now();
       run();
       const ms = performance.now() - from;
-      if (ms > BUDGET_MS) slow.push(`${what}: ${Math.round(ms)} ms`);
+      if (ms > budget) slow.push(`${what}: ${Math.round(ms)} ms`);
     }
     return slow;
   };
@@ -80,7 +119,7 @@ describe(`every entry's near misses, ${LENGTH / 1024} KB of them`, () => {
     const key = makers[name]();
     const part = /[-_.:/@=]+/.exec(key);
     const [short, nearly] = [`${key.slice(0, part ? part.index + part[0].length + 1 : key.length >> 1)}-`, key.slice(0, -1)].map((unit) => filled(unit));
-    const readers = Object.entries({ scan: scanForSecrets, redact, score: classifyData, "error text": maskErrorText });
+    const readers = Object.entries(READERS);
     expect(slowOnes([
       ...[short, nearly].flatMap((text) => readers.map(([what, read]) => [`${what}, ${text.slice(0, 40)}`, () => read(text)] as const)),
       ["scan, in base64", () => scanForSecrets(Buffer.from(short.slice(0, (LENGTH * 3) >> 2)).toString("base64"))] as const,
@@ -88,7 +127,18 @@ describe(`every entry's near misses, ${LENGTH / 1024} KB of them`, () => {
   }, 120_000);
 
   it("a value under a label, and text of one kind of character", () => {
-    const texts = ["token=" + filled("a."), filled("eyJ"), filled("eyJ-"), filled("a-"), filled("a@"), filled("token="), filled("password: A_B."), Buffer.from(filled("eyJ", LENGTH >> 1)).toString("hex")];
-    expect(slowOnes(texts.flatMap((text) => Object.entries({ scan: scanForSecrets, redact, score: classifyData, "error text": maskErrorText }).map(([what, read]) => [`${what}, ${text.slice(0, 20)}`, () => read(text)] as const)))).toEqual([]);
+    const texts = ["token=" + filled("a."), filled("eyJ"), filled("eyJ-"), filled("a-"), filled("a@"), filled("token="), filled("password: A_B."), ...LINES.map((line) => filled(line)), Buffer.from(filled("eyJ", LENGTH >> 1)).toString("hex")];
+    expect(slowOnes(texts.flatMap((text) => Object.entries(READERS).map(([what, read]) => [`${what}, ${text.slice(0, 20)}`, () => read(text)] as const)))).toEqual([]);
   }, 120_000);
+
+  // Sixteen times the text, in a budget sixteen times as long as it takes: no
+  // reader throws on its length, and none takes the square of it.
+  it.each([
+    ["dots after a token's start", "eyJhbGciOiJIUzI1NiJ9", "."], ["dots after two", "eyJhbGciOiJIUzI1NiJ9.eyJ", "."], ["one run of letters", "token=", "a"],
+    ...LINES.map((line) => [`lines of ${line.trim()}`, "", line] as const),
+  ] as const)("4 MB: %s", (_what, start, unit) => {
+    const text = start + filled(unit, 4 << 20);
+    const { scan: _part, ...readers } = READERS; // `record` scans too
+    expect(slowOnes(Object.entries(readers).map(([what, read]) => [what, () => read(text)] as const), 16 * BUDGET_MS)).toEqual([]);
+  }, 180_000);
 });

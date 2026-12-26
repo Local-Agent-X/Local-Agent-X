@@ -12,7 +12,7 @@ import { hasSecretEffect, type SecretEvidence } from "./evidence.js";
 import { isCodeForCredential, isDocumentedSignIn, isFiller, isStandInValue, type MatchInContext } from "./names-not-values.js";
 import { jwtRole } from "./public-values.js";
 import { hasRandomTexture } from "./random-texture.js";
-import { blockSearch, jwtSearch, type FindNext } from "./token-search.js";
+import { blockSearch, forAnyLength, jwtSearch, type FindNext } from "./token-search.js";
 
 /**
  * Env-var NAME prefixes that indicate the value is credential-bearing.
@@ -41,6 +41,10 @@ export interface CredentialPattern {
   /** What `regex` finds, in time linear in the text (token-search.ts), where
    *  the regex would read a run again from every start in it. */
   find?: FindNext;
+  /** `regex` up to its open tail, the rest of the word an address stands in
+   *  (REST_OF_WORD). What is masked or a stand-in is passed over by this much:
+   *  with the tail, a line of masked addresses was read to its end from each. */
+  head?: RegExp;
   /** The entry as decoded bytes are searched: it may start inside a word. */
   loose?: true;
   /** What a match rests on (evidence.ts). `exact` and `format` are a vendor's
@@ -112,11 +116,25 @@ function inContext(pattern: Pick<CredentialPattern, "secretPart">, match: RegExp
   };
 }
 
-/** The next match of the entry's shape, from where its regex stands. */
-function nextMatch({ regex, find, loose }: Pick<CredentialPattern, "regex" | "find" | "loose">, text: string): RegExpExecArray | null {
-  if (!find) return regex.exec(text);
-  const match = find(text, regex.lastIndex, loose === true);
+/** The next match of the entry's shape, from where its regex stands. One with a
+ *  `head` is the head alone until `withTail`. */
+function nextMatch({ regex, find, head, loose }: Pick<CredentialPattern, "regex" | "find" | "head" | "loose">, text: string): RegExpExecArray | null {
+  if (!find && !head) return regex.exec(text);
+  if (head) head.lastIndex = regex.lastIndex;
+  const match = head ? head.exec(text) : find!(text, regex.lastIndex, loose === true);
   regex.lastIndex = match ? match.index + match[0].length : 0;
+  return match;
+}
+
+const REST_OF_WORD = "[^\\s\"']*";
+
+/** The match with its tail, and the search standing behind it. */
+function withTail({ regex, head }: Pick<CredentialPattern, "regex" | "head">, match: RegExpExecArray, text: string): RegExpExecArray {
+  if (!head) return match;
+  const rest = new RegExp(REST_OF_WORD, "y");
+  rest.lastIndex = regex.lastIndex;
+  match[0] += rest.exec(text)![0];
+  regex.lastIndex = match.index + match[0].length;
   return match;
 }
 
@@ -126,7 +144,7 @@ function nextMatch({ regex, find, loose }: Pick<CredentialPattern, "regex" | "fi
  * this, so the rules are the same for the raw text, its normalized view and its
  * decoded views.
  */
-export function* catalogMatches(pattern: Pick<CredentialPattern, "evidence" | "regex" | "find" | "loose" | "accept" | "namesNotValue" | "standIn" | "secretPart">, text: string): Generator<RegExpExecArray> {
+export function* catalogMatches(pattern: Pick<CredentialPattern, "evidence" | "regex" | "find" | "head" | "loose" | "accept" | "namesNotValue" | "standIn" | "secretPart">, text: string): Generator<RegExpExecArray> {
   pattern.regex.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = nextMatch(pattern, text)) !== null) {
@@ -146,7 +164,7 @@ export function* catalogMatches(pattern: Pick<CredentialPattern, "evidence" | "r
         continue;
       }
     }
-    yield match;
+    yield withTail(pattern, match, text);
   }
 }
 
@@ -237,6 +255,7 @@ const PEM_BEGIN = /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?
 const PEM_END = /-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g;
 const DATABASE_URL = "Database Connection String";
 const DATABASE_SCHEME = "(?:mongodb|postgres(?:ql)?|mysql|mariadb|rediss?)(?:\\+[a-z]{1,8})?:\\/\\/";
+const openTailed = (head: string): Pick<CredentialPattern, "regex" | "head"> => ({ head: new RegExp(head, "gi"), regex: new RegExp(head + REST_OF_WORD, "gi") });
 const USERINFO_PASSWORD = /:\/\/[^\s"'@:]{0,128}:([^\s"'@]{1,256})@/;
 const PASSWORD_LABEL = /^(?:password|passwd|pwd|passphrase)/i;
 
@@ -250,7 +269,7 @@ export function isPlainNumber(value: unknown): boolean {
  * across the codebase. Source of truth for both the inline-value redactor
  * (CREDENTIAL_KEY_PATTERNS, below) and the position-aware scanner.
  */
-export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
+export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = ([
   // ── Exact formats ──
   // Masked in a file being read too (evidence.ts), where a wrong mask breaks the
   // edit that follows, so only what ordinary text, a file name or a base64 blob
@@ -363,8 +382,8 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // `postgres://localhost:5432/app` was masked and registered, so a server's
   // "connected" line lost it and every later call was refused. Each part is
   // bounded: left open, `mysql://:` repeated was quadratic (600 KB, 19 s).
-  { type: "database", name: DATABASE_URL, evidence: "connection", regex: new RegExp(`${DATABASE_SCHEME}[^\\s"'@:]{0,128}:[^\\s"'@]{1,256}@[^\\s"']*`, "gi"), secretPart: USERINFO_PASSWORD, standIn: isDocumentedSignIn },
-  { type: "database", name: DATABASE_URL, evidence: "connection", regex: new RegExp(`${DATABASE_SCHEME}[^\\s"'?]{0,256}\\?(?:[^\\s"']{0,256}?[&;])?(?:ssl)?(?:password|passwd|pass|pwd|secret|token)=[^\\s"'&]+[^\\s"']*`, "gi"), secretPart: /[?&;](?:ssl)?(?:password|passwd|pass|pwd|secret|token)=([^\s"'&]+)/i },
+  { type: "database", name: DATABASE_URL, evidence: "connection", ...openTailed(`${DATABASE_SCHEME}[^\\s"'@:]{0,128}:[^\\s"'@]{1,256}@`), secretPart: USERINFO_PASSWORD, standIn: isDocumentedSignIn },
+  { type: "database", name: DATABASE_URL, evidence: "connection", ...openTailed(`${DATABASE_SCHEME}[^\\s"'?]{0,256}\\?(?:[^\\s"']{0,256}?[&;])?(?:ssl)?(?:password|passwd|pass|pwd|secret|token)=[^\\s"'&]+`), secretPart: /[?&;](?:ssl)?(?:password|passwd|pass|pwd|secret|token)=([^\s"'&]+)/i },
   { type: "database", name: DATABASE_URL, evidence: "connection", regex: new RegExp(`${DATABASE_SCHEME}([^\\s"'@:/?]{16,256})@`, "gi"), namesNotValue: ({ value }) => !looksRandom(value) },
 
   // ── Generic shapes ──
@@ -408,7 +427,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
     standIn: isStandInValue,
   },
   { type: "generic", name: "Base64 Secret Assignment", evidence: "label", regex: /(?:private[_-]?key|client[_-]?secret|signing[_-]?key)[ \t]*[:=][ \t]*["']?([A-Za-z0-9+/=]{40,})/gi },
-];
+] satisfies CredentialPattern[] as CredentialPattern[]).map((entry) => ({ ...entry, regex: forAnyLength(entry.regex) }));
 
 /**
  * Flat list of just the regexes, derived from the structured catalog.
@@ -459,7 +478,7 @@ export function replacePemBlocks(text: string, replace: (block: string) => strin
  */
 function maskJwts(text: string): string {
   if (!text.includes(".eyJ")) return text;
-  return text.replace(/(?<![\w-])[\w-]+(?:\.[\w-]*)+/g, (run) => {
+  return text.replace(/(?<![\w-])[\w-]+\.[\w.-]*/g, (run) => {
     let out = "";
     let done = 0;
     for (let dot = run.indexOf(".eyJ"); dot !== -1; dot = run.indexOf(".eyJ", dot + 1)) {
@@ -509,16 +528,24 @@ export function isMaskedDisplay(value: string): boolean {
   return /^[^*]{0,4}\*{4}$/.test(value);
 }
 
-/** `text.replace(regex, by)`, by the entry's own search when it has one. */
-function replaceEach(text: string, { find }: CredentialPattern, regex: RegExp, by: (match: string, ...rest: unknown[]) => string): string {
-  if (!find) return text.replace(regex, by);
-  let out = "";
+/** `text` with every match of the entry replaced. One whose secret is a mask
+ *  already stays, and the search goes on right behind the mask, as in
+ *  `catalogMatches`: in a loop, since a line may hold any number of them. */
+function replaceEach(text: string, pattern: CredentialPattern, by: (match: RegExpExecArray) => string): string {
+  const own = { ...pattern, regex: new RegExp(pattern.regex.source, pattern.regex.flags) };
+  const out: string[] = [];
   let done = 0;
-  for (let m = find(text, 0, false); m; m = find(text, done, false)) {
-    out += text.slice(done, m.index) + by(m[0], m[1], m.index, text);
-    done = m.index + m[0].length;
+  for (let match = nextMatch(own, text); match; match = nextMatch(own, text)) {
+    const masked = maskedUpTo(own, match);
+    if (masked !== null) {
+      own.regex.lastIndex = match.index + masked;
+      continue;
+    }
+    withTail(own, match, text);
+    out.push(text.slice(done, match.index), by(match));
+    done = own.regex.lastIndex;
   }
-  return done === 0 ? text : out + text.slice(done);
+  return done === 0 ? text : out.join("") + text.slice(done);
 }
 
 /**
@@ -539,16 +566,15 @@ export function redact(text: string, spare?: (pattern: CredentialPattern, value:
   if (hasSecretEffect("format", effect)) result = replacePemBlocks(result, maskValue);
   for (const pattern of CREDENTIAL_PATTERNS) {
     if (pattern.block || pattern.evidence === "exact") continue; // replaced above
-    const p = new RegExp(pattern.regex.source, pattern.regex.flags);
-    result = replaceEach(result, pattern, p, function mask(match: string, captured: unknown, ...rest: unknown[]): string {
-      const value = typeof captured === "string" ? captured : match;
+    const before = result;
+    result = replaceEach(before, pattern, (found) => {
+      const [match, captured] = found;
+      const value = captured ?? match;
       if (!hasSecretEffect(patternEvidence(pattern, value), effect) || (pattern.accept && !pattern.accept(value))) return match;
-      const masked = maskedUpTo(pattern, [match, typeof captured === "string" ? captured : ""]);
-      if (masked !== null) return match.slice(0, masked) + match.slice(masked).replace(p, mask);
-      if (typeof captured === "string" && pattern.namesNotValue?.(inContext(pattern, [match, captured], rest[0] as number, rest[1] as string))) return match;
+      if (captured !== undefined && pattern.namesNotValue?.(inContext(pattern, found, found.index, before))) return match;
       if (pattern.anyValue && isPlainNumber(captured) && !PASSWORD_LABEL.test(match)) return match;
       if (spare?.(pattern, value)) return match;
-      if (typeof captured === "string" && captured.length > 12) {
+      if (captured !== undefined && captured.length > 12) {
         return match.replace(captured, maskValue(captured));
       }
       return maskValue(match);

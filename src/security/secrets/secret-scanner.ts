@@ -245,18 +245,28 @@ export function isSecretScannedFile(filePath: string): boolean {
 
 /** Redact all detected secrets from text */
 export function redactSecrets(text: string): string {
-  const matches = secretsWithEffect(text, "hide:record");
-  if (matches.length === 0) return text;
-
-  let redacted = text;
-  // Process from end to start to maintain indices
-  const sorted = matches.sort((a, b) => b.startIndex - a.startIndex);
-  for (const match of sorted) {
-    const before = redacted.slice(0, match.startIndex);
-    const after = redacted.slice(match.endIndex);
-    redacted = before + `[REDACTED:${match.pattern}]` + after;
+  // From the end to the start, so that no index moves. What is already written
+  // is kept in pieces, the next to come out last, and joined once: rebuilt for
+  // each match, a text of ten thousand key lines was copied ten thousand times.
+  const written: string[] = [];
+  let from = text.length;
+  for (const match of secretsWithEffect(text, "hide:record").sort((a, b) => b.startIndex - a.startIndex)) {
+    if (match.endIndex <= from) written.push(text.slice(match.endIndex, from));
+    else dropFrom(written, match.endIndex - from); // it runs into what is written
+    written.push(`[REDACTED:${match.pattern}]`);
+    from = match.startIndex;
   }
-  return redacted;
+  return text.slice(0, from) + written.reverse().join("");
+}
+
+/** Take the first `count` characters off a text kept in pieces, last piece first. */
+function dropFrom(pieces: string[], count: number): void {
+  let left = count;
+  while (left > 0 && pieces.length > 0) {
+    const piece = pieces.pop()!;
+    if (piece.length > left) pieces.push(piece.slice(left));
+    left -= piece.length;
+  }
 }
 
 /**

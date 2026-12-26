@@ -4,7 +4,8 @@
 // src/routes/artifacts.ts). Also owns tab switching for the sidebar; the
 // AGENTS tab keeps everything it had (chat-agent-feeds*.js untouched).
 // A row whose file is on this computer carries a button that opens the file's
-// location (file-location.js), in the desktop app only.
+// location, in the desktop app only, and one that copies its full path
+// (file-location.js).
 
 var sidePanelTab = 'agents';
 var artifactsCache = null;
@@ -121,8 +122,18 @@ function setArtifactsFilter(filter) {
   renderArtifacts();
 }
 
-// The folder button of a row. Its click is its own: the row's click opens the file.
+// The buttons of a row: open its location, copy its location. A button's
+// click is its own: the row's click opens the file.
 var ARTIFACT_REVEAL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+var ARTIFACT_COPY_PATH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
+var ARTIFACT_COPIED_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+var ARTIFACT_COPIED_MS = 1500;
+
+// One of a row's buttons. `does` is the page function its click runs.
+function artifactButton(cls, label, a, does, filter, i, icon) {
+  return '<button type="button" class="artifact-action ' + cls + '" title="' + label + '" aria-label="' + label + ' of ' + esc(a.name) + '" ' +
+    'onclick="event.stopPropagation();' + does + '(\'' + filter + '\',' + i + ',this)">' + icon + '</button>';
+}
 
 // Pure: can this row's file be shown in its folder? The server marks the rows
 // whose file is on disk now (onDisk); a link has no file.
@@ -176,6 +187,7 @@ function renderArtifacts() {
     return;
   }
   var locations = typeof canOpenFileLocation === 'function' && canOpenFileLocation();
+  var copyable = typeof canCopyFileLocation === 'function' && canCopyFileLocation();
   listEl.innerHTML = visible.map(function(a, i) {
     var copies = artifactOnlyCopies(a);
     return '<div class="artifact-row" data-idx="' + i + '" onclick="openArtifact(\'' + artifactsFilter + '\',' + i + ')" title="' + esc(copies ? 'Copy the path: ' + a.ref : a.ref) + '">' +
@@ -186,10 +198,8 @@ function renderArtifacts() {
         '<div class="artifact-session">' + esc(a.sessionTitle || a.sessionId) + ' &middot; ' + artifactDate(a.ts) + '</div>' +
         (copies ? '<div class="artifact-session">Outside this chat\'s folder and the workspace: click copies its path</div>' : '') +
       '</div>' +
-      (locations && artifactHasLocation(a)
-        ? '<button type="button" class="artifact-reveal" title="Open file location" aria-label="Open file location of ' + esc(a.name) + '" ' +
-          'onclick="event.stopPropagation();revealArtifact(\'' + artifactsFilter + '\',' + i + ')">' + ARTIFACT_REVEAL_ICON + '</button>'
-        : '') +
+      (locations && artifactHasLocation(a) ? artifactButton('artifact-reveal', 'Open file location', a, 'revealArtifact', artifactsFilter, i, ARTIFACT_REVEAL_ICON) : '') +
+      (copyable && artifactHasLocation(a) ? artifactButton('artifact-copy-path', 'Copy file location', a, 'copyArtifactPath', artifactsFilter, i, ARTIFACT_COPY_PATH_ICON) : '') +
     '</div>';
   }).join('');
 }
@@ -214,6 +224,25 @@ function artifactAt(filter, idx) {
 function revealArtifact(filter, idx) {
   var a = artifactAt(filter, idx);
   if (a) openFileLocation(a.ref, a.sessionId, a.name);
+}
+
+// Copies the full path of the row's file. The button shows a tick for a moment
+// once the path is on the clipboard; a refusal says why (file-location.js).
+function copyArtifactPath(filter, idx, button) {
+  var a = artifactAt(filter, idx);
+  if (!a) return Promise.resolve(false);
+  return copyFileLocation(a.ref, a.sessionId, a.name).then(function(copied) {
+    if (!copied || !button) return copied;
+    button.innerHTML = ARTIFACT_COPIED_ICON;
+    button.classList.add('copied');
+    button.title = 'Copied';
+    setTimeout(function() {
+      button.innerHTML = ARTIFACT_COPY_PATH_ICON;
+      button.classList.remove('copied');
+      button.title = 'Copy file location';
+    }, ARTIFACT_COPIED_MS);
+    return copied;
+  });
 }
 
 function openArtifact(filter, idx) {

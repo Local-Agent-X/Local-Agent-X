@@ -1987,11 +1987,13 @@ body:not(.agents-panel-open) .side-panel-tab .agent-count,.side-panel-tab:not(.a
 .artifact-row:hover{border-color:var(--accent)}
 .artifact-icon{font-size:1rem;line-height:1.2;flex-shrink:0}
 .artifact-main{min-width:0;flex:1}
-/* Open file location (chat-artifacts.js): quiet until the row or it is pointed at. */
-.artifact-reveal{flex-shrink:0;align-self:center;display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:1px solid transparent;border-radius:6px;background:none;color:var(--muted);cursor:pointer;opacity:.7;transition:opacity .15s,color .15s,border-color .15s,background .15s}
-.artifact-reveal svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.artifact-row:hover .artifact-reveal{opacity:1}
-.artifact-reveal:hover,.artifact-reveal:focus-visible{opacity:1;color:var(--accent);border-color:var(--accent);background:var(--hover)}
+/* Open file location, Copy file location (chat-artifacts.js): quiet until the row or one is pointed at. */
+.artifact-action{flex-shrink:0;align-self:center;display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:1px solid transparent;border-radius:6px;background:none;color:var(--muted);cursor:pointer;opacity:.7;transition:opacity .15s,color .15s,border-color .15s,background .15s}
+.artifact-action svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.artifact-row:hover .artifact-action{opacity:1}
+.artifact-action:hover,.artifact-action:focus-visible{opacity:1;color:var(--accent);border-color:var(--accent);background:var(--hover)}
+.artifact-action + .artifact-action{margin-left:-6px}
+.artifact-action.copied{opacity:1;color:var(--ok)}
 .artifact-name{font-size:.78rem;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .artifact-ref{font-family:var(--mono);font-size:.62rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 .artifact-session{font-size:.62rem;color:var(--muted);opacity:.75;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

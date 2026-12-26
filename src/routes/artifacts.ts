@@ -2,6 +2,7 @@
  * Artifacts routes — GET /api/artifacts[?session=<id>]
  *                    GET /api/artifacts/reveal            can this server show a file in its folder?
  *                    POST /api/artifacts/reveal { ref, session? }  show one in its folder
+ *                    POST /api/artifacts/path { ref, session? }    where one is on this computer
  *
  * With `session`, that chat's artifacts only: the tab opens on the chat on
  * screen, and reading one chat does not load every session on disk.
@@ -224,6 +225,14 @@ function revealTarget(ctx: ServerContext, ref: string, sessionId: string): strin
   return listed ? artifactFile(listed, places()) : null;
 }
 
+/** The listed file a request's `{ ref, session? }` names, when it is on disk now. */
+async function namedFile(ctx: ServerContext, req: Parameters<RouteHandler>[2]): Promise<string | null> {
+  const body = await safeParseBody(req);
+  const ref = typeof body?.ref === "string" ? body.ref : "";
+  const file = ref ? revealTarget(ctx, ref, typeof body?.session === "string" ? body.session : "") : null;
+  return (await isOnDisk(file)) ? file : null;
+}
+
 /** Show a listed file in its folder: the desktop app does it, on the machine
  *  that holds the file. Answers why not when it cannot. */
 const handleReveal: RouteHandler = async (method, _url, req, res, ctx, role) => {
@@ -231,18 +240,30 @@ const handleReveal: RouteHandler = async (method, _url, req, res, ctx, role) => 
   if (role !== "operator") { json(403, { error: "Only the operator can open a file's location." }); return true; }
   if (method === "GET") { json(200, { available: desktopBridgeAvailable() }); return true; }
   if (method !== "POST") return false;
-  const body = await safeParseBody(req);
-  const ref = typeof body?.ref === "string" ? body.ref : "";
-  const file = ref ? revealTarget(ctx, ref, typeof body?.session === "string" ? body.session : "") : null;
-  if (!(await isOnDisk(file))) { json(404, { error: "That file is no longer on this computer." }); return true; }
+  const file = await namedFile(ctx, req);
+  if (!file) { json(404, { error: "That file is no longer on this computer." }); return true; }
   if (!desktopBridgeAvailable()) { json(409, { error: "Opening a file's location needs the desktop app." }); return true; }
-  if (await desktopRevealFile(file!)) json(200, { ok: true });
+  if (await desktopRevealFile(file)) json(200, { ok: true });
   else json(502, { error: "The desktop app could not show that file." });
+  return true;
+};
+
+/** Where a listed file is on this computer, for the owner to copy and paste
+ *  elsewhere. The same files as a reveal, and no other: the request names one,
+ *  it never asks about a path. */
+const handlePath: RouteHandler = async (method, _url, req, res, ctx, role) => {
+  const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
+  if (role !== "operator") { json(403, { error: "Only the operator can copy a file's location." }); return true; }
+  if (method !== "POST") return false;
+  const file = await namedFile(ctx, req);
+  if (file) json(200, { path: file });
+  else json(404, { error: "That file is no longer on this computer." });
   return true;
 };
 
 export const handleArtifactRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   if (url.pathname === "/api/artifacts/reveal") return handleReveal(method, url, req, res, ctx, role);
+  if (url.pathname === "/api/artifacts/path") return handlePath(method, url, req, res, ctx, role);
   if (method !== "GET" || url.pathname !== "/api/artifacts") return false;
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 

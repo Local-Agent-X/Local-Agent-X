@@ -7,8 +7,9 @@
 //
 // A generated picture's preview was a link that opened a small window of its
 // own. Every chat picture now opens in the viewer inside the app, and a
-// right-click offers Copy image and Open file location. Drives the REAL source
-// files, in the order public/app.html loads them.
+// right-click offers Copy image, Open file location and (the owner, the same
+// day: "lets also add a copy file location") Copy file location. Drives the
+// REAL source files, in the order public/app.html loads them.
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -31,12 +32,14 @@ const apiPost = vi.fn(async (_path: string, _body: unknown): Promise<unknown> =>
 const apiJson = vi.fn(async (_path: string): Promise<unknown> => ({ available: true }));
 const toast = vi.fn();
 const windowOpen = vi.fn();
+const writeText = vi.fn(async (_text: string): Promise<void> => undefined);
 let page: Page;
 
 beforeAll(async () => {
   (window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL(ORIGIN + "/");
   (window as unknown as { desktop: unknown }).desktop = { isDesktop: true, copyImageAt };
   window.open = windowOpen as unknown as typeof window.open;
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
   const files = ["file-location.js", "context-menu.js", "image-viewer.js", "chat-tool-cards.js", "chat-image-menu.js"];
   page = new Function(
     "apiJson", "apiPost", "showControlErrorToast", "AUTH_TOKEN",
@@ -47,7 +50,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   document.body.innerHTML = '<div id="messages"><div class="msg assistant"><div class="msg-body"><div class="tool-card"></div></div></div></div>';
-  for (const fn of [copyImageAt, apiPost, toast, windowOpen]) fn.mockClear();
+  for (const fn of [copyImageAt, apiPost, toast, windowOpen, writeText]) fn.mockClear();
 });
 
 const body = () => document.querySelector(".msg-body")!;
@@ -149,10 +152,10 @@ describe("how large the viewer shows a picture", () => {
 });
 
 describe("right-click on a picture in the chat", () => {
-  it("offers Copy image and Open file location for a picture this app serves", () => {
+  it("offers Copy image, Open file location and Copy file location for a picture this app serves", () => {
     const e = rightClick(generatedPicture());
     expect(e.defaultPrevented).toBe(true);
-    expect(menuLabels()).toEqual(["Copy image", "Open file location"]);
+    expect(menuLabels()).toEqual(["Copy image", "Open file location", "Copy file location"]);
   });
 
   it("copies the picture under the pointer, not its address", () => {
@@ -185,6 +188,41 @@ describe("right-click on a picture in the chat", () => {
     expect(menuLabels()).toEqual(["Copy image"]);
   });
 
+  it("copies the file's full path, which the server answers for the address the picture was served from", async () => {
+    apiPost.mockResolvedValueOnce({ path: "C:\\Users\\me\\workspace\\images\\f176f896-couple.jpg" });
+    rightClick(generatedPicture());
+    pick("Copy file location");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(apiPost).toHaveBeenCalledWith("/api/artifacts/path", { ref: "/images/f176f896-couple.jpg", session: "" });
+    expect(writeText.mock.calls).toEqual([["C:\\Users\\me\\workspace\\images\\f176f896-couple.jpg"]]);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("says why when the path could not be copied, and copies nothing in its place", async () => {
+    apiPost.mockResolvedValueOnce({ error: "That file is no longer on this computer." });
+    rightClick(generatedPicture());
+    pick("Copy file location");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(writeText).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenLastCalledWith("Couldn't copy the location of f176f896-couple.jpg: That file is no longer on this computer.");
+    apiPost.mockResolvedValueOnce({ path: "C:\\x.jpg" });
+    writeText.mockRejectedValueOnce(new Error("NotAllowedError"));
+    rightClick(generatedPicture());
+    pick("Copy file location");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(toast).toHaveBeenLastCalledWith("Couldn't copy the location of f176f896-couple.jpg: this window was not allowed to copy");
+  });
+
+  it("offers no Copy file location where this window may not write to the clipboard", () => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    try {
+      rightClick(generatedPicture());
+      expect(menuLabels()).toEqual(["Copy image", "Open file location"]);
+    } finally {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    }
+  });
+
   it("says why when the file's location could not be opened", async () => {
     apiPost.mockResolvedValueOnce({ error: "That file is no longer on this computer." });
     rightClick(generatedPicture());
@@ -196,7 +234,7 @@ describe("right-click on a picture in the chat", () => {
   it("offers the same on the picture open in the viewer, and Escape closes the menu before the viewer", () => {
     click(generatedPicture());
     rightClick(viewer()!.querySelector("img"));
-    expect(menuLabels()).toEqual(["Copy image", "Open file location"]);
+    expect(menuLabels()).toEqual(["Copy image", "Open file location", "Copy file location"]);
     const pageEscape = vi.fn();
     document.addEventListener("keydown", pageEscape);
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

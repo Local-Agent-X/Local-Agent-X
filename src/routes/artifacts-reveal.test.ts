@@ -162,3 +162,51 @@ describe("POST /api/artifacts/reveal", () => {
     expect(bridge.shown).toEqual([]);
   });
 });
+
+// "lets also add a copy file location" (the owner, 2026-12-25): the full path
+// of a listed file, for the page to put on the clipboard. It needs no desktop
+// app, and answers for the same files a reveal does and no other.
+describe("POST /api/artifacts/path", () => {
+  const where = (body: unknown, role?: string) => ask("POST", "/api/artifacts/path", body, role);
+
+  it("answers the full path of a chat picture and of an artifact row's file", async () => {
+    expect((await where({ ref: "/images/f176f896-couple.jpg" })).data).toEqual({ path: served });
+    expect((await where({ ref: "/uploads/abc123.png" })).data).toEqual({ path: upload });
+    expect((await where({ ref: "/files/photo-private/couple.jpg" })).data).toEqual({ path: original });
+    expect((await where({ ref: "photo-private/couple.jpg", session: "reveal-a" })).data).toEqual({ path: original });
+    expect((await where({ ref: "spec/plan.md", session: "reveal-b" })).data).toEqual({ path: plan });
+    expect((await where({ ref: outside, session: "reveal-a" })).data).toEqual({ path: outside });
+  });
+
+  it("answers without a desktop app, and asks none", async () => {
+    bridge.available = false;
+    expect((await where({ ref: "/images/f176f896-couple.jpg" })).status).toBe(200);
+    expect(bridge.shown).toEqual([]);
+  });
+
+  it("answers nothing about a path the app did not list, or a file that is gone", async () => {
+    for (const body of [
+      { ref: unlisted },
+      { ref: unlisted, session: "reveal-a" },
+      { ref: outside },
+      { ref: outside, session: "reveal-b" },
+      { ref: "/images/../../notes.txt" },
+      { ref: "/files/..%2Fnotes.txt" },
+      { ref: "https://example.com/page", session: "reveal-a" },
+      { ref: "/images/gone.png" },
+      {},
+    ]) {
+      const { status, data } = await where(body);
+      expect(status).toBe(404);
+      expect(data).toEqual({ error: "That file is no longer on this computer." });
+    }
+  });
+
+  it("is the operator's alone", async () => {
+    for (const role of ["user", "readonly", "agent"]) {
+      const { status, data } = await where({ ref: "/images/f176f896-couple.jpg" }, role);
+      expect(status).toBe(403);
+      expect(data.path).toBeUndefined();
+    }
+  });
+});

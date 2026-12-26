@@ -43,8 +43,10 @@ jobs:
     name: Fast lane
     runs-on: ubuntu-latest
     # Ten minutes is the target. The limit sits above it so a slow runner is
-    # not a red run, and below the full lane so a hang still fails fast.
-    timeout-minutes: 15
+    # not a red run, and below the full lane so a hang still fails fast. At 724
+    # test files the lane takes about fifteen minutes with every step passing
+    # (2026-12-26), so fifteen cut off green runs.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
 

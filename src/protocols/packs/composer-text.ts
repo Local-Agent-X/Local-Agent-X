@@ -19,6 +19,15 @@ export function formatComposerText(text: string): string {
 	return clean;
 }
 
+/**
+ * How many hashtags a text holds: a # (or fullwidth ＃) with a letter, digit or
+ * underscore of any script right after it. A mark there belongs to the sign, not
+ * to a word: the keycap emoji #️⃣ is a # and two marks.
+ */
+export function countHashtags(text: string): number {
+	return (text.match(/[#＃][\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*/gu) || []).length;
+}
+
 // ── Site selector lists ──────────────────────────────────────────
 
 /** Instagram caption composer selectors (order matters — most specific last). */
@@ -77,7 +86,7 @@ export function buildComposerToolContent(site: string, rawText: string): string 
 
 	const formatted = formatComposerText(rawText);
 	const charCount = formatted.length;
-	const hashtagCount = (formatted.match(/#\w+/g) || []).length;
+	const hashtagCount = countHashtags(formatted);
 	const warnings: string[] = [];
 	if (cfg.charLimit && charCount > cfg.charLimit) {
 		warnings.push(`⚠️ Text is ${charCount} chars (${cfg.label} limit: ${cfg.charLimit})`);

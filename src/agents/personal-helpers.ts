@@ -20,6 +20,7 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, extname, isAbsolute } from "node:path";
+import { isLocalPath } from "../security/layer/local-path.js";
 import { getSecretsStoreSingleton } from "../secrets.js";
 import { AgentTemplateStore } from "../agent-store/index.js";
 import { killProcessTree } from "../process-tree-kill.js";
@@ -63,6 +64,8 @@ function parseHelper(raw: unknown, hasSecret: (name: string) => boolean): Person
   if (!description) throw new HelperError(`say what the helper "${name}" does`);
   const path = typeof helper.path === "string" ? helper.path.trim() : "";
   if (!isAbsolute(path)) throw new HelperError(`the helper "${name}" needs the full path of its script`);
+  // Before the script is looked at: a path on another machine contacts it.
+  if (!isLocalPath(path)) throw new HelperError(`the script of "${name}" must be on this computer; a shared folder needs a drive letter`);
   if (!RUNNERS[extname(path).toLowerCase()]) throw new HelperError(`the helper "${name}" must be a ${Object.keys(RUNNERS).join(", ")} script`);
   let size: number;
   try { const stat = statSync(path); if (!stat.isFile()) throw new Error(); size = stat.size; } catch { throw new HelperError(`no script at ${path}`); }

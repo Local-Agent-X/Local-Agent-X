@@ -32,6 +32,7 @@ export { evaluateShellCommand, detectObfuscation } from "./shell-policy.js";
 export { commandedShellFor } from "./commanded-shell-turn.js";
 export type { CommandedShell } from "./commanded-shell.js";
 export { evaluateShellCommandAndPaths } from "./shell-path-guard.js";
+export { isLocalPath } from "./local-path.js";
 export { isAppAtRestSecretUnderLax, isInLaxDataDir } from "./lax-control-files.js";
 export { registerTrackedShellSessions } from "./kernel-class-policy.js";
 export { shellCommandWritesFiles } from "./shell-write-detector.js";

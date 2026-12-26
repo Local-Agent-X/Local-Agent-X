@@ -10,6 +10,7 @@ import { onDiskPath } from "./on-disk-name.js";
 import { resolveAgentPathFrom, realpathDeep, sessionWorkRootOf } from "../../workspace/paths.js";
 import { getLaxDir } from "../../lax-data-dir.js";
 import { pathIsWithin } from "./path-within.js";
+import { isLocalPath } from "./local-path.js";
 import { INSTALL_CHANGE_ROUTE, protectedFolderOf } from "./install-root.js";
 import { DISPOSABLE_SANDBOX_HINT, isDisposableSandbox } from "./disposable-sandbox.js";
 
@@ -120,9 +121,15 @@ export function isSanctionedWorkRootEnvFile(sessionId: string | undefined, realP
  * BOTH sides with realpathDeep (resolves every segment) and comparing with
  * relative() closes both, and matchesSensitivePath() reproduces the file-tool
  * sensitivity gate these raw routes skipped.
+ *
+ * Nothing is asked of the disk before the spelling has passed: a request that
+ * names another machine is refused without that machine being contacted
+ * (local-path.ts). Only a `root` the user keeps on a network share reaches one.
  */
 export function confineToDir(root: string, requestedPath: string): string | null {
   if (root.includes("\x00") || requestedPath.includes("\x00")) return null;
+  const named = resolve(root, requestedPath);
+  if (!isLocalPath(named) && leaves(resolve(root), named)) return null;
   let realRoot: string;
   let realPath: string;
   try {
@@ -131,11 +138,16 @@ export function confineToDir(root: string, requestedPath: string): string | null
   } catch {
     return null; // ELOOP (symlink cycle) → treat as an attack
   }
-  const rel = relative(realRoot, realPath);
-  if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) return null;
+  if (leaves(realRoot, realPath)) return null;
   const normalized = process.platform === "win32" ? realPath.toLowerCase() : realPath;
   if (matchesSensitivePath(normalized)) return null;
   return realPath;
+}
+
+/** Whether `path` is spelled as a place outside `root`. */
+function leaves(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel);
 }
 
 // Folder names common mode treats as the user's own content.

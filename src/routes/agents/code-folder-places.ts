@@ -9,7 +9,8 @@ import type { ProjectStore } from "../../agent-store/index.js";
 import { workspacePath } from "../../config.js";
 import { DESKTOP_ENV } from "../../desktop-contract/env.js";
 import { userContentDirs } from "../../security/layer/file-access.js";
-import { isLocalPath, realLocation, type FolderReach } from "./folder-reach.js";
+import { isLocalPath } from "../../security/layer/local-path.js";
+import { realLocation, type FolderReach } from "./folder-reach.js";
 
 export interface FolderPlace {
   name: string;

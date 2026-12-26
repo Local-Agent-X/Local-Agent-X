@@ -25,16 +25,20 @@ import { isAbsolute, relative, sep } from "node:path";
 import { workspacePath } from "../config.js";
 import { ProjectStore } from "../agent-store/project-store.js";
 import { sessionWorkRootOf, setSessionWorkRoot } from "../workspace/paths.js";
+import { isLocalPath } from "../security/layer/local-path.js";
 import { sessionModeOf, type ChatMode } from "./mode.js";
 import { ownCopyFolder } from "../agency/chat-own-copy.js";
 import { ideAppDir } from "./ide-work-root.js";
 import { declareProcessLocalState } from "./process-local-state.js";
 
-/** A real directory at `named` (absolute, or relative to the workspace), or nothing. */
+/** A real directory at `named` (absolute, or relative to the workspace), or nothing.
+ *  A folder on another machine is none, and is refused without asking for it
+ *  (security/layer/local-path.ts), unless the workspace itself is kept there. */
 function realFolder(named: string | undefined): string | undefined {
   const trimmed = named?.trim();
   if (!trimmed) return undefined;
   const dir = isAbsolute(trimmed) ? trimmed : workspacePath(trimmed);
+  if (!isLocalPath(dir) && workspaceRelative(dir) === null) return undefined;
   try {
     return existsSync(dir) && statSync(dir).isDirectory() ? dir : undefined;
   } catch {

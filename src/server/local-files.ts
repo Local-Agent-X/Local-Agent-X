@@ -11,7 +11,7 @@
  *   - never a credential file (isSensitivePath), as /files refuses one;
  *   - only a document, picture, media file or zip: the address is on the UI's own
  *     origin, so nothing that runs there (a page, an SVG, a script) is served;
- *   - an existing file, exactly as named.
+ *   - an existing file on this computer, exactly as named.
  * The resolver that names these in a reply (workspace/named-files.ts) and the
  * phone's path allowlist (broker-transport/device-paths.ts) read the same rule.
  */
@@ -22,7 +22,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { jsonResponse } from "../server-utils.js";
 import { workspaceRoot } from "../config.js";
 import { isSensitivePath } from "../data-lineage/index.js";
-import { evaluateFileAccess, loadFileAccessMode } from "../security/layer/index.js";
+import { evaluateFileAccess, isLocalPath, loadFileAccessMode } from "../security/layer/index.js";
 
 export const LOCAL_FILES_PREFIX = "/local-files/";
 
@@ -50,6 +50,8 @@ export function localFilesAddress(absPath: string): string {
 /** Why a device may not open `absPath`, or null when it may. */
 export function localFileRefusal(absPath: string): string | null {
   if (!isAbsolute(absPath) || absPath.includes("\x00")) return "not a full path";
+  // Before the first file call: asking for a path on another machine contacts it.
+  if (!isLocalPath(absPath)) return "not on this computer";
   if (!(extOf(absPath) in LOCAL_FILE_TYPES)) return "not a document, picture or media file";
   if (isSensitivePath(absPath)) return "a credential file";
   let real: string;

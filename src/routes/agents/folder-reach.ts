@@ -10,7 +10,7 @@ import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { workspaceRoot } from "../../config.js";
 import { getLaxDir } from "../../lax-data-dir.js";
-import { evaluateFileAccess, loadFileAccessMode, realpathDeep } from "../../security/layer/index.js";
+import { evaluateFileAccess, isLocalPath, loadFileAccessMode, realpathDeep } from "../../security/layer/index.js";
 import { pathIsWithin } from "../../security/layer/path-within.js";
 import { getSetting } from "../../settings.js";
 import { isUnlistedPath, listedWorkspaceFolder } from "../workspace-files.js";
@@ -53,13 +53,6 @@ export async function realLocation(path: string): Promise<string | null> {
   } finally {
     clearTimeout(timer);
   }
-}
-
-/** A full path on a drive of this computer. A network address is never opened:
- *  asking for one signs this computer in to whatever server it names. */
-export function isLocalPath(path: string): boolean {
-  if (path.includes("\x00") || !isAbsolute(path) || resolve(path) !== path) return false;
-  return process.platform !== "win32" || /^[A-Z]:\\/i.test(path);
 }
 
 /** What one request may reach. */

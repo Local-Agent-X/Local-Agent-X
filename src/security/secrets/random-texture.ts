@@ -22,3 +22,9 @@ export function kindChanges(value: string): number {
   }
   return steps === 0 ? 0 : changes / steps;
 }
+
+/** Lower case, capitals and digits, and the kind changing as often as in random
+ *  characters. A value with it is no name; one without it may still be a key. */
+export function hasRandomTexture(value: string): boolean {
+  return /\d/.test(value) && /[a-z]/.test(value) && /[A-Z]/.test(value) && kindChanges(value) >= 0.38;
+}

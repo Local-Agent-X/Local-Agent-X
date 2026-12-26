@@ -51,56 +51,69 @@ export function credentialsOfGuesses(seed: number): Record<string, () => string>
   };
 }
 
-/** One maker for each entry of the catalog that has a confirmed structure. */
-export function syntheticCredentials(seed: number): Record<string, () => string> {
+/** Every shape a vendor's keys come in, one maker each, for each entry of the
+ *  catalog that has a confirmed structure: each prefix, each length. */
+export function shapesOfCredentials(seed: number): Record<string, ReadonlyArray<() => string>> {
   const next = seeded(seed);
   const of = (alphabet: string, n: number) => Array.from({ length: n }, () => alphabet[Math.floor(next() * alphabet.length)]).join("");
-  // A maker added later draws from numbers of its own, so the others' keys, and
-  // what is on record about them, stay the same.
-  const later = seeded(seed + 1);
   const json = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
   const jwt = (claims: object) => `${json({ alg: "HS256", typ: "JWT" })}.${json(claims)}.${of(URL64, 43)}`;
+  const LOWER = `${DIGITS}${UPPER.toLowerCase()}`;
+  const each = (prefixes: readonly string[], ...bodies: Array<() => string>) => prefixes.flatMap((p) => bodies.map((body) => () => p + body()));
+  const b62 = (n: number) => () => of(BASE62, n);
+  const url64 = (n: number) => () => of(URL64, n);
+  const hex = (n: number) => () => of(HEX, n);
+  const marked = (n: number) => () => `${of(URL64, n)}T3BlbkFJ${of(URL64, n)}`;
+  const pem = (label: string) => () => `-----BEGIN ${label}-----\n${of(`${BASE62}+/`, 64)}\n-----END ${label}-----`;
   return {
-    "OpenAI Scoped Key": () => `sk-proj-${of(URL64, 74)}T3BlbkFJ${of(URL64, 74)}`,
-    "OpenRouter Key": () => `sk-or-v1-${of(HEX, 64)}`,
-    "xAI API Key": () => `xai-${of(`${BASE62}_`, 80)}`,
-    "Google API Key": () => `AIzaSy${of(URL64, 33)}`,
-    "Cerebras Key": () => `csk-${Array.from({ length: 48 }, () => later().toString(36)[2]).join("")}`,
-    "Groq Key": () => `gsk_${of(BASE62, 52)}`,
-    "Hugging Face Token": () => `hf_${of(LETTERS, 34)}`,
-    "Perplexity Key": () => `pplx-${of(BASE62, 48)}`,
-    "NVIDIA Key": () => `nvapi-${of(URL64, 64)}`,
-    "ElevenLabs Key": () => `sk_${of(HEX, 48)}`,
-    "Google OAuth Client Secret": () => `GOCSPX-${of(URL64, 28)}`,
-    "Slack App Token": () => `xapp-1-A${of(UPPER + DIGITS, 10)}-${of(DIGITS, 13)}-${of(`${DIGITS}${UPPER.toLowerCase()}`, 64)}`,
-    "Stripe Restricted Key": () => `rk_live_${of(BASE62, 99)}`,
-    "Stripe Webhook Secret": () => `whsec_${of(BASE62, 32)}`,
-    "AWS Temporary Key": () => `ASIA${of(BASE32, 16)}`,
-    "Supabase Service Key": () => jwt({ iss: "supabase", ref: of(LETTERS, 20), role: "service_role" }),
-    "Anthropic API Key": () => `sk-ant-api03-${of(URL64, 93)}AA`,
-    "Stripe Live Key": () => `sk_live_${of(BASE62, 24)}`,
-    "Stripe Test Key": () => `sk_test_${of(BASE62, 99)}`,
-    "Sendgrid Key": () => `SG.${of(URL64, 22)}.${of(URL64, 43)}`,
-    "WooCommerce Consumer Key": () => `ck_${of(HEX, 40)}`,
-    "WooCommerce Consumer Secret": () => `cs_${of(HEX, 40)}`,
-    "Vercel Token": () => `vcp_${of(BASE62, 56)}`,
-    "npm Token": () => `npm_${of(BASE62, 36)}`,
-    "Supabase Token": () => `sbp_${of(HEX, 40)}`,
-    "Local Agent X Peer Token": () => `laxpeer_${of(URL64, 43)}`,
-    "AWS Access Key": () => `AKIA${of(BASE32, 16)}`,
-    "GitHub PAT": () => `ghp_${of(BASE62, 36)}`,
-    "GitHub Fine-grained PAT": () => `github_pat_11${of(UPPER + DIGITS, 20)}_${of(BASE62, 59)}`,
-    "GitHub OAuth": () => `gho_${of(BASE62, 36)}`,
-    "GitHub App": () => `ghs_${of(DIGITS, 7)}_${jwt({ iss: of(DIGITS, 7), exp: 1_800_000_000 })}`,
-    "GitHub User-to-Server": () => `ghu_${of(BASE62, 36)}`,
-    "GitHub Refresh Token": () => `ghr_${of(BASE62, 36)}`,
-    "GitLab PAT": () => `glpat-${of(URL64, 20)}`,
-    "Slack Token": () => `xoxb-${of(DIGITS, 12)}-${of(DIGITS, 13)}-${of(BASE62, 24)}`,
-    "Telegram Bot Token": () => `${of("123456789", 10)}:AA${of(URL64, 33)}`,
-    "Discord Token": () => `${Buffer.from(`1${of(DIGITS, 17)}`).toString("base64")}.G${of(URL64, 5)}.${of(URL64, 38)}`,
-    "Private Key (PEM)": () => `-----BEGIN PRIVATE KEY-----\n${of(`${BASE62}+/`, 64)}\n-----END PRIVATE KEY-----`,
-    JWT: () => jwt({ sub: of(DIGITS, 10), iat: 1_800_000_000 }),
+    "OpenAI Scoped Key": [...each(["sk-proj-"], marked(74), url64(120), b62(48)), ...each(["sk-svcacct-", "sk-admin-"], marked(58), url64(120))],
+    "OpenRouter Key": each(["sk-or-v1-"], hex(64)),
+    "xAI API Key": each(["xai-"], () => of(`${BASE62}_`, 80), b62(80)),
+    "Google API Key": each(["AIzaSy"], url64(33)),
+    "Cerebras Key": each(["csk-"], () => of(LOWER, 48)),
+    "Groq Key": each(["gsk_"], b62(52)),
+    "Hugging Face Token": each(["hf_"], () => of(LETTERS, 34)),
+    "Perplexity Key": each(["pplx-"], b62(48)),
+    "NVIDIA Key": each(["nvapi-"], url64(64)),
+    "ElevenLabs Key": each(["sk_"], hex(48)),
+    "Google OAuth Client Secret": each(["GOCSPX-"], url64(28)),
+    "Slack App Token": [() => `xapp-1-A${of(UPPER + DIGITS, 10)}-${of(DIGITS, 13)}-${of(LOWER, 64)}`],
+    "Stripe Restricted Key": each(["rk_live_", "rk_test_", "rk_prod_"], b62(24), b62(99)),
+    "Stripe Webhook Secret": each(["whsec_"], b62(32)),
+    "AWS Temporary Key": each(["ASIA"], () => of(BASE32, 16)),
+    "Supabase Service Key": [() => jwt({ iss: "supabase", ref: of(LETTERS, 20), role: "service_role" })],
+    "Anthropic API Key": each(["sk-ant-api03-", "sk-ant-admin01-", "sk-ant-oat01-", "sk-ant-ort01-", "sk-ant-sid01-"], () => `${of(URL64, 93)}AA`),
+    "Stripe Live Key": each(["sk_live_"], b62(24), b62(99)),
+    "Stripe Test Key": each(["sk_test_"], b62(24), b62(99)),
+    "Sendgrid Key": [() => `SG.${of(URL64, 22)}.${of(URL64, 43)}`],
+    "WooCommerce Consumer Key": each(["ck_"], hex(40)),
+    "WooCommerce Consumer Secret": each(["cs_"], hex(40)),
+    "Vercel Token": each(["vcp_", "vci_", "vca_", "vcr_", "vck_"], b62(56)),
+    "npm Token": each(["npm_"], b62(36)),
+    "Supabase Token": each(["sbp_"], hex(40)),
+    "Local Agent X Peer Token": each(["laxpeer_"], url64(43)),
+    "AWS Access Key": each(["AKIA"], () => of(BASE32, 16)),
+    "GitHub PAT": each(["ghp_"], b62(36)),
+    "GitHub Fine-grained PAT": [() => `github_pat_11${of(UPPER + DIGITS, 20)}_${of(BASE62, 59)}`],
+    "GitHub OAuth": each(["gho_"], b62(36)),
+    "GitHub App": [...each(["ghs_"], b62(36)), () => `ghs_${of(DIGITS, 7)}_${jwt({ iss: of(DIGITS, 7), exp: 1_800_000_000 })}`],
+    "GitHub User-to-Server": each(["ghu_"], b62(36)),
+    "GitHub Refresh Token": each(["ghr_"], b62(36)),
+    "GitLab PAT": each(["glpat-"], url64(20)),
+    "Slack Token": [() => `xoxb-${of(DIGITS, 12)}-${of(DIGITS, 13)}-${of(BASE62, 24)}`, ...each(["xoxp-", "xoxa-", "xoxs-"], () => `${of(DIGITS, 12)}-${of(DIGITS, 12)}-${of(DIGITS, 13)}-${of(HEX, 32)}`)],
+    "Telegram Bot Token": [8, 9, 10].map((n) => () => `${of("123456789", n)}:AA${of(URL64, 33)}`),
+    "Discord Token": [() => `${Buffer.from(`1${of(DIGITS, 17)}`).toString("base64")}.G${of(URL64, 5)}.${of(URL64, 38)}`],
+    "Private Key (PEM)": ["PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY", "OPENSSH PRIVATE KEY", "ENCRYPTED PRIVATE KEY", "PGP PRIVATE KEY BLOCK"].map(pem),
+    JWT: [() => jwt({ sub: of(DIGITS, 10), iat: 1_800_000_000 })],
   };
+}
+
+/** One maker for each of those entries, which gives its shapes in turn. */
+export function syntheticCredentials(seed: number): Record<string, () => string> {
+  return Object.fromEntries(Object.entries(shapesOfCredentials(seed)).map(([name, shapes]) => {
+    let turn = 0;
+    return [name, () => shapes[turn++ % shapes.length]()];
+  }));
 }
 
 /** The exact formats whose vendor does not hold to one length, by the shortest and

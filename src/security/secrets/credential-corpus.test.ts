@@ -10,11 +10,11 @@
 // The same question over the names in node_modules: entropy-corpus.test.ts.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CREDENTIAL_FREE } from "./credential-free-text.test-helper.js";
+import { CREDENTIAL_FREE, TAKEN_FOR_KEYS } from "./credential-free-text.test-helper.js";
 import { catalogMatches, CREDENTIAL_PATTERNS, patternEvidence, type CredentialPattern } from "./credential-patterns.js";
-import { nearMissesOf, syntheticCredentials } from "./synthetic-credentials.test-helper.js";
+import { nearMissesOf, shapesOfCredentials, syntheticCredentials } from "./synthetic-credentials.test-helper.js";
 
-const recorded = JSON.parse(readFileSync(new URL("./credential-corpus.json", import.meta.url), "utf8")) as { missedOf2000: Record<string, number>; guessesTook: Record<string, number> };
+const recorded = JSON.parse(readFileSync(new URL("./credential-corpus.json", import.meta.url), "utf8")) as { mostMissedOf2000: Record<string, number>; guessesTook: Record<string, number> };
 
 const isConfirmed = (evidence: string) => evidence === "exact" || evidence === "format";
 /** What `pattern` finds in `text`, by whether its structure is confirmed. */
@@ -25,9 +25,8 @@ const TEXTS = Object.values(CREDENTIAL_FREE).flat();
 const CONFIRMED = [...new Set(CREDENTIAL_PATTERNS.filter((p) => isConfirmed(p.evidence) || p.confirmed).map((p) => p.name))];
 const TRIES = 2000;
 /** The most keys of 2,000 any entry may miss, whatever the record says. A key an
- *  exact entry misses may be shown; one a looser entry does not confirm is
- *  hidden all the same. */
-const CEILING = { exact: 10, confirmed: 20 };
+ *  exact entry misses may be shown. */
+const CEILING = { exact: 1, confirmed: 1 };
 
 describe("the catalog over a corpus", () => {
   it.each(CONFIRMED)("%s: its confirmed structure matches no credential-free text", (name) => {
@@ -50,22 +49,27 @@ describe("the catalog over a corpus", () => {
     expect(Object.keys(syntheticCredentials(1)).toSorted()).toEqual(CONFIRMED.toSorted());
   });
 
-  // Every key is known for one with its whole text, or counted as missed.
-  it(`the keys missed of ${TRIES} per format are the recorded ones: lower a number that shrank, never raise one`, () => {
-    const makers = syntheticCredentials(20261225);
+  it("what an exact entry takes that is no key is written down, at the entry and as an example", () => {
+    const exact = CREDENTIAL_PATTERNS.filter((p) => p.evidence === "exact");
+    expect(exact.filter((p) => !p.alsoTakes).map((p) => p.name)).toEqual([]);
+    // A service key's cost is a token that claims the role: any maker's is one.
+    expect(Object.keys(TAKEN_FOR_KEYS).toSorted()).toEqual(exact.map((p) => p.name).filter((n) => n !== "Supabase Service Key").toSorted());
+    for (const p of exact) for (const text of TAKEN_FOR_KEYS[p.name] ?? []) expect(found(p, `see ${text} here`).map((m) => m.text), p.name).toEqual([text]);
+  });
+
+  // Every key, of every shape, is known for one with its whole text, or counted
+  // as missed.
+  it(`the keys missed of ${TRIES} of each shape are the recorded ones: lower a number that shrank, never raise one`, () => {
+    const shapes = shapesOfCredentials(20261225);
     const missed: Record<string, number> = {};
     for (const name of CONFIRMED) {
       const entries = CREDENTIAL_PATTERNS.filter((p) => p.name === name);
-      let n = 0;
-      for (let i = 0; i < TRIES; i++) {
-        const key = makers[name]();
-        if (!entries.some((p) => found(p, `key ${key} end`).some((m) => m.confirmed && m.text === key && m.at === 4))) n++;
-      }
-      missed[name] = n;
+      const known = (key: string) => entries.some((p) => found(p, `key ${key} end`).some((m) => m.confirmed && m.text === key && m.at === 4));
+      missed[name] = Math.max(...shapes[name].map((make) => Array.from({ length: TRIES }, make).filter((key) => !known(key)).length));
     }
     const exact = new Set(CREDENTIAL_PATTERNS.filter((p) => p.evidence === "exact").map((p) => p.name));
     expect(Object.entries(missed).filter(([name, n]) => n > (exact.has(name) ? CEILING.exact : CEILING.confirmed))).toEqual([]);
-    expect(missed).toEqual(recorded.missedOf2000);
+    expect(missed).toEqual(recorded.mostMissedOf2000);
   }, 60_000);
 
   it("what the guesses take of it is on record", () => {

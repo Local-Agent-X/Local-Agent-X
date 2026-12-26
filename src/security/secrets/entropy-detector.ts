@@ -253,21 +253,31 @@ const LEAST_CHANGES = 0.3;
 const SLUG_PART = /^(?:[A-Z]?[a-z]+|[A-Z]+)?\d{0,3}$/;
 
 /**
- * Does the body of a would-be key read as a name someone wrote? For a body whose
- * prefix and length are a vendor's own: such a key is one unless it is plainly
- * words (`gsk_` and 52 letters of a function's name), so nothing is asked of its
- * characters beyond that. The body alone: the capitals of `GOCSPX-` say nothing.
+ * Is the body of a would-be key nothing but words, a name somebody wrote (`gsk_`
+ * and 52 letters of a function's)? The one thing asked of a body that has its
+ * vendor's prefix, length and alphabet. No key is lost to it: letters of one
+ * case, or at most three digits and three words or more for nearly all the rest,
+ * is what a random body of 24 characters is once in 60,000 and a longer one less
+ * (measured on two million of each). Words with a digit here and there, and
+ * a digest in hex, stay taken for keys.
+ */
+export function isWrittenName(body: string): boolean {
+  if (/^(?:[a-z_-]+|[A-Z_-]+)$/.test(body)) return true;
+  if ((body.match(/\d/g)?.length ?? 0) > 3) return false;
+  const pieces = body.split(/[-_]+/).flatMap((part) => part.match(NAME_PIECE) ?? []).filter((p) => !/\d/.test(p));
+  const words = pieces.filter((p) => isSayableWord(p.toLowerCase()));
+  const lettersOf = (some: readonly string[]) => some.reduce((n, p) => n + p.length, 0);
+  const letters = lettersOf(pieces);
+  return (words.length >= 3 || pieces.length === 1) && letters >= 3.5 * pieces.length && lettersOf(words) >= 0.87 * letters && lettersOf(words.filter((p) => p.length >= 5)) >= 0.55 * letters;
+}
+
+/**
+ * Does a body read as a name, where its length is not the vendor's usual one?
+ * The body alone: the capitals of `GOCSPX-` say nothing.
  */
 export function readsAsWords(body: string): boolean {
   const parts = body.split(/[-_]+/).filter(Boolean);
   return isNameWithCode(body) || kindChanges(body) < LEAST_CHANGES || (parts.length >= 5 && parts.every((p) => SLUG_PART.test(p)));
-}
-
-/** The same for a body of capitals and digits, where the kind hardly changes: a
- *  name and perhaps a number (`PACIFICLOGISTICS`, `PACLOGISTICS2345`). */
-export function readsAsCapitalWords(body: string): boolean {
-  const letters = /^([A-Z]+)\d*$/.exec(body)?.[1];
-  return letters !== undefined && isSayableWord(letters.toLowerCase());
 }
 
 function isExcludedBase64(run: string): boolean {

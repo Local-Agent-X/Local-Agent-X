@@ -1,11 +1,10 @@
 // No entry of the catalog may come to protect a real key less than it did. One
-// row per entry, and for a well-formed key of it, standing alone in the text:
-//   F  hidden in a file being read      O  hidden in a command's output
-//   A  a send is asked about at least   S  it scores against the chat
-// Each row is what 8fc52b645 did, before the lists became one (a dot: it did
-// not), measured there over the same 200 keys, and how many of them fell short
-// of it even then. An entry may do more than its row, and never less. A new entry fails until it has a row and a maker of its keys; a
-// vendor whose pages say nothing of a format is no reason to lower one.
+// row per entry: of 200 well-formed keys of it, every shape its vendor gives in
+// turn, each standing alone in the text, how many 8fc52b645 did NOT hide in a
+// file being read, did not hide in a command's output, did not ask about at a
+// send, did not score against the chat. An entry may lack fewer than its row, and
+// never more. A new entry fails until it has a row and a maker of its keys; a
+// vendor whose pages say nothing of a format is no reason to raise one.
 import { describe, expect, it } from "vitest";
 import { maskSecretValues } from "../../data-lineage/secret-values.js";
 import { classifyData } from "../../threat/classification.js";
@@ -13,65 +12,65 @@ import { checkOutboundRequest } from "../../tools/http-egress-guard.js";
 import { CREDENTIAL_PATTERNS } from "./credential-patterns.js";
 import { credentialsOfGuesses, syntheticCredentials, valuesByTexture } from "./synthetic-credentials.test-helper.js";
 
-const AT_LEAST: Record<string, readonly [cells: string, short: number]> = {
-  "OpenAI Scoped Key": ["FOA.", 0],
-  "OpenRouter Key": ["FO..", 0],
-  "xAI API Key": ["FOAS", 0],
-  "Google API Key": [".OAS", 0],
-  "Cerebras Key": ["FO..", 0],
-  "Groq Key": ["FOA.", 1],
-  "Hugging Face Token": ["FOA.", 0],
-  "Perplexity Key": ["FOA.", 1],
-  "NVIDIA Key": ["FOA.", 0],
-  "ElevenLabs Key": ["FO..", 0],
-  "Google OAuth Client Secret": ["FOA.", 11],
-  "Slack App Token": ["FOA.", 88],
-  "Stripe Restricted Key": ["FOA.", 0],
-  "Stripe Webhook Secret": ["FOA.", 6],
-  "AWS Temporary Key": ["FO..", 10],
-  "Supabase Service Key": ["FOAS", 0],
-  "Anthropic API Key": [".OAS", 0],
-  "Stripe Live Key": [".OAS", 0],
-  "Stripe Test Key": [".OAS", 0],
-  "Sendgrid Key": [".OAS", 0],
-  "WooCommerce Consumer Key": [".OAS", 0],
-  "WooCommerce Consumer Secret": [".OAS", 0],
-  "Vercel Token": ["..A.", 0],
-  "npm Token": [".OAS", 0],
-  "Supabase Token": [".OAS", 0],
-  "Local Agent X Peer Token": [".OAS", 0],
-  "AWS Access Key": [".OAS", 0],
-  "GitHub PAT": [".OAS", 0],
-  "GitHub Fine-grained PAT": [".OAS", 0],
-  "GitHub OAuth": [".OAS", 0],
-  "GitHub App": ["..A.", 0],
-  "GitHub User-to-Server": [".OAS", 0],
-  "GitHub Refresh Token": [".OAS", 0],
-  "GitLab PAT": [".OAS", 0],
-  "Slack Token": [".OAS", 0],
-  "Telegram Bot Token": [".OAS", 5],
-  "Discord Token": [".OAS", 0],
-  "Private Key (PEM)": [".OAS", 0],
-  "JWT": [".OAS", 0],
-  "OpenAI Scoped Key #2": [".OAS", 0],
-  "OpenAI API Key": [".OAS", 0],
-  "Google API Key #2": [".OAS", 0],
-  "xAI API Key #2": [".OAS", 0],
-  "Linear API Key": [".OAS", 0],
-  "Square Token": [".OAS", 0],
-  "Google OAuth Token": ["..AS", 0],
-  "AWS Secret Key": [".OAS", 0],
-  "GCP Service Account": ["..A.", 0],
-  "Private Key Marker (PEM)": ["..AS", 0],
-  "Database Connection String": [".OA.", 0],
-  "Database Connection String #2": [".OAS", 0],
-  "Database Connection String #3": [".OA.", 1],
-  "Bearer Token": [".OAS", 0],
-  "OAuth Token (oauth: prefix)": [".OA.", 0],
-  "Basic Auth Header": [".OA.", 0],
-  "Password in URL": [".OA.", 0],
-  "Key-Value Secret": [".OAS", 0],
-  "Base64 Secret Assignment": [".OAS", 0],
+const LACKED: Record<string, readonly [file: number, output: number, send: number, score: number]> = {
+  "OpenAI Scoped Key": [0, 0, 0, 81],
+  "OpenRouter Key": [0, 0, 200, 200],
+  "xAI API Key": [0, 0, 0, 18],
+  "Google API Key": [200, 0, 0, 0],
+  "Cerebras Key": [0, 0, 200, 200],
+  "Groq Key": [1, 1, 0, 200],
+  "Hugging Face Token": [0, 0, 0, 200],
+  "Perplexity Key": [1, 1, 0, 200],
+  "NVIDIA Key": [0, 0, 0, 200],
+  "ElevenLabs Key": [0, 0, 200, 200],
+  "Google OAuth Client Secret": [11, 11, 0, 200],
+  "Slack App Token": [0, 0, 88, 200],
+  "Stripe Restricted Key": [2, 2, 0, 200],
+  "Stripe Webhook Secret": [6, 6, 0, 200],
+  "AWS Temporary Key": [10, 10, 200, 200],
+  "Supabase Service Key": [0, 0, 0, 0],
+  "Anthropic API Key": [200, 0, 0, 0],
+  "Stripe Live Key": [200, 0, 0, 0],
+  "Stripe Test Key": [200, 0, 0, 0],
+  "Sendgrid Key": [200, 0, 0, 0],
+  "WooCommerce Consumer Key": [200, 0, 0, 0],
+  "WooCommerce Consumer Secret": [200, 0, 0, 0],
+  "Vercel Token": [200, 200, 0, 200],
+  "npm Token": [200, 0, 0, 0],
+  "Supabase Token": [200, 0, 0, 0],
+  "Local Agent X Peer Token": [200, 0, 0, 0],
+  "AWS Access Key": [200, 0, 0, 0],
+  "GitHub PAT": [200, 0, 0, 0],
+  "GitHub Fine-grained PAT": [200, 0, 0, 0],
+  "GitHub OAuth": [200, 0, 0, 0],
+  "GitHub App": [200, 100, 0, 100],
+  "GitHub User-to-Server": [200, 0, 0, 0],
+  "GitHub Refresh Token": [200, 0, 0, 0],
+  "GitLab PAT": [200, 0, 0, 0],
+  "Slack Token": [200, 0, 0, 0],
+  "Telegram Bot Token": [200, 3, 0, 3],
+  "Discord Token": [200, 0, 0, 0],
+  "Private Key (PEM)": [200, 0, 0, 0],
+  "JWT": [200, 0, 0, 0],
+  "OpenAI Scoped Key #2": [200, 0, 0, 0],
+  "OpenAI API Key": [200, 0, 0, 0],
+  "Google API Key #2": [200, 0, 0, 0],
+  "xAI API Key #2": [200, 0, 0, 0],
+  "Linear API Key": [200, 0, 0, 0],
+  "Square Token": [200, 0, 0, 0],
+  "Google OAuth Token": [200, 200, 0, 0],
+  "AWS Secret Key": [200, 0, 0, 0],
+  "GCP Service Account": [200, 200, 0, 200],
+  "Private Key Marker (PEM)": [200, 200, 0, 0],
+  "Database Connection String": [200, 0, 0, 200],
+  "Database Connection String #2": [200, 0, 0, 0],
+  "Database Connection String #3": [200, 1, 0, 200],
+  "Bearer Token": [200, 0, 0, 0],
+  "OAuth Token (oauth: prefix)": [200, 0, 0, 200],
+  "Basic Auth Header": [200, 0, 0, 200],
+  "Password in URL": [200, 0, 0, 200],
+  "Key-Value Secret": [200, 0, 0, 0],
+  "Base64 Secret Assignment": [200, 0, 0, 0],
 };
 
 /** Every entry by its name, and its place among those that share it. */
@@ -94,13 +93,14 @@ const lost = (least: string, now: string) => [...least].filter((c) => c !== "." 
 
 describe("no key is protected less than it was", () => {
   it("every entry has its row and a maker of its keys", () => {
-    expect(Object.keys(AT_LEAST).toSorted()).toEqual(ENTRIES.toSorted());
+    expect(Object.keys(LACKED).toSorted()).toEqual(ENTRIES.toSorted());
     expect(Object.keys(makers()).toSorted()).toEqual(ENTRIES.toSorted());
   });
 
-  it.each(Object.entries(AT_LEAST).map(([name, [cells, short]]) => [name, cells, short] as const))("%s: %s", (name, cells, short) => {
-    const worse = keysOf(name).filter((key) => lost(cells, protectionOf(`x ${key} y`)) !== "");
-    expect(worse.length, worse[0]).toBeLessThanOrEqual(short);
+  it.each(Object.entries(LACKED).map(([name, row]) => [name, row] as const))("%s", (name, row) => {
+    const now = keysOf(name).map((key) => protectionOf(`x ${key} y`));
+    const lacks = [..."FOAS"].map((cell, at) => now.filter((cells) => cells[at] !== cell).length);
+    expect(lacks.every((n, at) => n <= row[at]), `${lacks.join()} against ${row.join()}`).toBe(true);
   });
 
   it("nor is a token of a second shape under the same entry", () => {

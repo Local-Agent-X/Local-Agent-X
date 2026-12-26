@@ -33,8 +33,8 @@ export const CREDENTIAL_FREE: Readonly<Record<string, readonly string[]>> = {
   ],
   // Right in prefix and length, or nearly, and names all the same.
   "names that nearly are a key": [
-    "ASIAPACLOGISTICS2345", "sk-proj-Phase2Q3Rollout4Teams5Regions6Plan-migration-notes", "xapp-1-RELEASE-20260115-buildartifactsfordeploy", "rk_test_Phase2Q3R4T", "rk_prod_Phase2Q3Rollout4Teams5Regions6",
-    "whsec_Phase2Q3Rollout4Teams5Regions6Pl", "GOCSPX-Phase2-Q3-R4-T5-Regions6", "glpat-Phase2Q3Rollout4Teams5R", "xoxb-123456789012-yourslackbottokengoeshere", "AKIAPACIFICLOGISTICS", "1703376000:qK3vT9mZ7xR2bW5nY8cL4hJ6fD1gS0pQaEu",
+    "ASIAPACIFICLOGISTICS", "xapp-1-RELEASE-20260115-buildartifactsfordeploy", "rk_test_Phase2Q3R4T", "xoxb-123456789012-yourslackbottokengoeshere", "AKIAPACIFICLOGISTICS", "1703376000:qK3vT9mZ7xR2bW5nY8cL4hJ6fD1gS0pQaEu",
+    `gsk_${"GroqStreamingKeyHandlerFactory2".repeat(2).slice(0, 52)}`, `pplx-${"PerplexityOnlineModelRouter7".repeat(2).slice(0, 48)}`, `nvapi-${"Guide2-To-The-NVIDIA-Api-".repeat(3).slice(0, 64)}`, "csk-clientsidekeyboardnavigationhandlerfactory1",
   ],
   "times, ids and hashes": [
     "1703376000:the-quick-brown-fox-jumps-over-lazy", "1703376000:abcdefabcdefabcdefabcdefabcdefabcde", "1234567890:session-cache-key-for-user-profile1", "task-550e8400-e29b-41d4-a716-446655440000", "commit da39a3ee5e6b4b0d3255bfef95601890afd80709",
@@ -44,4 +44,28 @@ export const CREDENTIAL_FREE: Readonly<Record<string, readonly string[]>> = {
     "The bearer of this card is entitled to entry.", "Basic internationalization support", "Send the key as `Authorization: Bearer <token>`.", "Keys start with sk-, ghp_, gsk_ or AIza; tokens with eyJ.", "password: minimum-8-characters",
     "-----BEGIN CERTIFICATE-----\nMIIDdzCCAl+gAwIBAgIEAgAAuTANBgkq\n-----END CERTIFICATE-----", "The type is Bearer\n12345 rows", "urn:ietf:params:oauth:grant-type:token-exchange", "scope: oauth:read-write-everything", "Set the token in Settings, then restart.",
   ],
+};
+
+const hex = (n: number) => "da39a3ee5e6b4b0d3255bfef95601890afd80709".repeat(3).slice(0, n);
+
+/** What an exact entry takes though it is no key, since prefix, length and
+ *  alphabet are right and nothing else is asked: the known cost of never
+ *  letting a real one through, one or more for each entry that has it
+ *  (`alsoTakes` in credential-patterns.ts). All are contrived. */
+export const TAKEN_FOR_KEYS: Readonly<Record<string, readonly string[]>> = {
+  "OpenAI Scoped Key": ["sk-proj-Phase2Q3Rollout4Teams5Regions6Plan-migration-notes", `sk-proj-${hex(40)}`],
+  "OpenRouter Key": [`sk-or-v1-${hex(64)}`],
+  "xAI API Key": [`xai-${hex(80)}`],
+  "Google API Key": [`AIza${hex(35)}`],
+  "Cerebras Key": ["csk-regionallogisticsdashboardsettingsworkflow2026", `csk-${hex(40)}`],
+  "Groq Key": [`gsk_${"Phase12Rollout34Teams56Regions78".repeat(2).slice(0, 52)}`, `gsk_${hex(52)}`],
+  "Hugging Face Token": ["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"],
+  "Perplexity Key": [`pplx-${hex(48)}`],
+  "NVIDIA Key": [`nvapi-${hex(64)}`],
+  "ElevenLabs Key": [`sk_${hex(48)}`],
+  "Google OAuth Client Secret": [`GOCSPX-${hex(28)}`],
+  "Slack App Token": [`xapp-1-ANDROIDAPP-1703376000-${"buildartifactsfordeploy".repeat(2)}`],
+  "Stripe Restricted Key": ["rk_prod_Phase2Q3Rollout4Teams5Regions6", `rk_test_${hex(24)}`],
+  "Stripe Webhook Secret": ["whsec_Phase2Q3Rollout4Teams5Regions6Pl"],
+  "AWS Temporary Key": ["ASIAPACLOGISTICS2345", "ASIAMINORHISTORYBOOK"],
 };

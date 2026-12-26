@@ -57,26 +57,30 @@ function coverageOf(spans: readonly SecretMatch[]): (start: number, end: number)
   };
 }
 
-/** Does [start, end) lie inside one of `spans`, and is less than all of it? */
-function strictlyWithin(spans: readonly SecretMatch[]): (start: number, end: number) => boolean {
-  if (spans.length === 0) return () => false;
+/** The one of `spans` that [start, end) lies inside of, being less than all of it. */
+function keyAround(spans: readonly SecretMatch[]): (start: number, end: number) => SecretMatch | undefined {
+  if (spans.length === 0) return () => undefined;
   const found = [...spans];
   const overlaps = coverageOf(found);
-  return (start, end) => overlaps(start, end) && found.some((m) => m.startIndex <= start && end <= m.endIndex && end - start < m.endIndex - m.startIndex);
+  return (start, end) => (!overlaps(start, end) ? undefined : found.find((m) => m.startIndex <= start && end <= m.endIndex && end - start < m.endIndex - m.startIndex));
 }
 
 /** Scan text for secret patterns */
 export function scanForSecrets(text: string): ScanResult {
   const matches: SecretMatch[] = [];
 
-  let inExactKey: ((start: number, end: number) => boolean) | undefined;
+  let inExactKey: ((start: number, end: number) => SecretMatch | undefined) | undefined;
   for (const pattern of CREDENTIAL_PATTERNS) {
     // The exact formats come first in the catalog: what a looser prefix takes of
-    // a key already found whole (`sk-proj-` up to its first `_`) is no other key.
-    if (pattern.evidence !== "exact") inExactKey ??= strictlyWithin(matches);
+    // a key already found whole (`sk-proj-` up to its first `_`) is no other key,
+    // and says of that one what it rests on too.
+    if (pattern.evidence !== "exact") inExactKey ??= keyAround(matches);
     for (const match of catalogMatches(pattern, text)) {
       const value = match[1] || match[0];
-      if (pattern.evidence === "prefix" && inExactKey!(match.index, match.index + match[0].length)) continue;
+      if (pattern.evidence === "prefix") {
+        const whole = inExactKey!(match.index, match.index + match[0].length);
+        if (whole) { restsAlsoOn(whole, ["prefix"]); continue; }
+      }
       // The captured value is the tail of every capturing catalog shape
       // (label, then value), so its last occurrence in the match is its span.
       const valueStart = match.index + match[0].lastIndexOf(value);

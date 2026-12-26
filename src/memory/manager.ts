@@ -109,6 +109,10 @@ export interface TurnContext {
 
 export interface PersistTurnInput {
   userMessage: string;
+  /** The part of `userMessage` the user wrote, when the app sent the message
+   *  or part of it (a task ended, another chat handed work over). Only this is
+   *  saved as the user's words; "" saves nothing as theirs. Absent: all of it. */
+  typedText?: string;
   agentResponse: string;
   /** Skip auto-extraction + daily log (trivial tool requests). */
   skip?: boolean;
@@ -293,10 +297,13 @@ export class MemoryManager {
   }
 
   private async learnFromTurn(input: PersistTurnInput): Promise<void> {
-    try {
-      await autoExtractAndSave(this.index, input.userMessage, input.agentResponse, input.sessionId, input.hasExternalTaint, input.userMessageId);
-    } catch (e) {
-      logger.warn("autoExtractAndSave failed:", (e as Error).message);
+    const typed = input.typedText ?? input.userMessage;
+    if (typed.trim()) {
+      try {
+        await autoExtractAndSave(this.index, typed, input.agentResponse, input.sessionId, input.hasExternalTaint, input.userMessageId);
+      } catch (e) {
+        logger.warn("autoExtractAndSave failed:", (e as Error).message);
+      }
     }
     // Plans with a time the exchange settled go to the calendar, and a clash
     // with another commitment is raised (calendar/notice.ts). Not awaited:
@@ -307,8 +314,11 @@ export class MemoryManager {
         sessionId: input.sessionId ?? "", hasExternalTaint: input.hasExternalTaint,
       })))
       .catch((e) => logger.warn("plan notice failed:", (e as Error).message));
+    // Nothing the user wrote: no line of theirs to log, and the profile pass
+    // is not asked for, so what it was waiting on stays for a turn of theirs.
+    if (!typed.trim()) return;
     try {
-      const userSnippet = input.userMessage.slice(0, 300).replace(/\n/g, " ");
+      const userSnippet = typed.slice(0, 300).replace(/\n/g, " ");
       // The daily log is read by every chat and by cloud models: a private
       // chat's own words stay in its transcript, which memory search indexes.
       if (userSnippet.length > 10 && !privateSessionInScope()) {
@@ -318,7 +328,7 @@ export class MemoryManager {
         const capability = createUserEvidenceCapability({
           content, target, source: "persist-turn", sessionId,
           provenance: "user_statement", confidence: 1,
-          userMessage: input.userMessage, evidenceSpan: input.userMessage.slice(0, 300),
+          userMessage: typed, evidenceSpan: typed.slice(0, 300),
         });
         appendToDailyLogSafely({
           memory: this.index,
@@ -342,7 +352,7 @@ export class MemoryManager {
       try {
         requestEndOfTurnExtraction({
           sessionId: input.sessionId,
-          userMessage: input.userMessage,
+          userMessage: typed,
           assistantReply: input.agentResponse,
           turnMessages: input.turnMessages,
           memory: this.index,

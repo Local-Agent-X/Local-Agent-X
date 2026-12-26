@@ -14,6 +14,7 @@ import { markTurnPersisted } from "../../../chat-ws/state.js";
 import { recordMessageProvenance } from "../../../memory/session-message-provenance.js";
 import type { SentMessageIds } from "../../../broker-transport/vendor/message-ids.js";
 import { markTurnFinishing } from "../../../session/turn-lock.js";
+import { learnableText } from "../../../session/turn-starter.js";
 import { appendTurnToSession } from "../append-turn.js";
 import { claimChatTurn, releaseChatTurn } from "./orphaned-turn.js";
 import { turnFiles, type DeliveredMedia } from "../../../workspace/named-files.js";
@@ -65,6 +66,8 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
   } = input;
 
   const turnStart = Date.now();
+  // Read now: a user stop can release the slot, and the record with it, before the save.
+  const typedText = learnableText(sessionId, message);
   // A turn starting cancels an auto-continue not yet sent: it answers the chat instead.
   const cutOff = await import("../../../auto-build/continue-cut-off-turn.js");
   cutOff.noteChatTurnStarted(sessionId);
@@ -88,7 +91,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
     salvaged = true;
     try {
       await persistTurnState({
-        canonicalOpId, message, sentIds, assistantText: getFullResponseText().trim(),
+        canonicalOpId, message, typedText, sentIds, assistantText: getFullResponseText().trim(),
         session, ctx, sessionId,
         images: prepared.images.map((im) => ({ name: im.name, url: im.url })),
         recall: prepared.recall,
@@ -236,6 +239,9 @@ async function opEndedFailed(opId: string): Promise<boolean> {
 interface PersistInput {
   canonicalOpId: string;
   message: string;
+  /** The part of `message` memory may learn from as the user's words
+   *  (session/turn-starter.ts learnableText). Absent: all of it. */
+  typedText?: string;
   /** CanonicalRunInput.sentIds, for a message with no op row to read them from. */
   sentIds?: SentMessageIds;
   assistantText: string;
@@ -399,6 +405,7 @@ export async function persistTurnState(input: PersistInput): Promise<void> {
       const { latestUserMessageId } = await import("../../../tool-execution/index.js");
       await ctx.memoryManager.persistTurn({
         userMessage: message,
+        typedText: input.typedText,
         agentResponse: assistantText,
         skip: isTrivialCanonical,
         sessionId,

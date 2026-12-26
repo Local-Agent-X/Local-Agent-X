@@ -63,6 +63,7 @@ import { INTERRUPTED_TURN_BOUNDARY, renderTurnErrorBoundary, type TurnError } fr
 import type { ServerEvent } from "../../../types.js";
 import type { ChannelId } from "../../../channel-context.js";
 import { messageProvenance } from "../../../memory/session-message-provenance.js";
+import { recordTurnStarter, type TurnStarter } from "../../../session/turn-starter.js";
 
 let seq = 0;
 function freshInput(opts: {
@@ -547,5 +548,51 @@ describe("runCanonicalChat — the turn is finishing by the time done goes out",
 			releaseTurn(sessionId);
 		}
 		expect(finishingAtDone).toEqual([true]);
+	});
+});
+
+describe("runCanonicalChat — the part of the message memory may take as the user's words", () => {
+	const message = "(From the app.) Book the movers\n\nand no peanuts please";
+	const cases: Array<[string, TurnStarter | null, string]> = [
+		["the owner's message, whole", { who: "owner" }, message],
+		["none of a message the app sent", { who: "app" }, ""],
+		["only what the owner typed in a message the app sent", { who: "app", typedText: "and no peanuts please" }, "and no peanuts please"],
+		["someone else's message, whole", { who: "other", by: "a WhatsApp message from Sam" }, message],
+		["the whole message when nobody is on record", null, message],
+	];
+
+	it.each(cases)("is %s, also when a stop gives the slot back before the save", async (_name, starter, typedText) => {
+		const { getTurnRegistry, releaseTurn } = await import("../../../session/turn-lock.js");
+		for (const stopped of [false, true]) {
+			const sessionId = `sess-typed-part-${seq++}`;
+			const turnAbort = new AbortController();
+			expect(getTurnRegistry().acquireTurn(sessionId, turnAbort, "chat")).toBe(true);
+			if (starter) recordTurnStarter(sessionId, starter);
+			runChatViaCanonical.mockImplementationOnce(async function* () {
+				yield { type: "stream", delta: "Done." } as ServerEvent;
+				if (stopped) releaseTurn(sessionId);
+			});
+			const persistTurn = vi.fn(async (_input: unknown) => {});
+			try {
+				await runCanonicalChat({
+					message, sessionId,
+					prepared: { model: "test-model", images: [] } as never,
+					sessionTools: [],
+					session: { messages: [], updatedAt: 0 } as unknown as Session,
+					ctx: { memoryManager: { persistTurn }, saveSession: vi.fn() } as never,
+					requestRole: "owner" as never,
+					channel: "web",
+					threatEngine: {} as never,
+					abortSignal: turnAbort.signal,
+					primaryEventProxy: vi.fn(),
+					wrappedOnEvent: vi.fn(),
+					emitSse: vi.fn(),
+					getFullResponseText: () => "Done.",
+				});
+			} finally {
+				releaseTurn(sessionId);
+			}
+			expect(persistTurn).toHaveBeenCalledWith(expect.objectContaining({ userMessage: message, typedText }));
+		}
 	});
 });

@@ -173,7 +173,7 @@ export async function replyFromInbox(ctx: ServerContext, id: string, text: strin
     send: (sessionId, message) => {
       const handler = getChatHandler();
       if (!handler) { logger.warn(`[inbox] reply chat ${sessionId}: the chat runner is not up`); return; }
-      void Promise.resolve(handler(sessionId, message, [], { channel: "web" }))
+      void Promise.resolve(handler(sessionId, message, [], { channel: "web", typedText: message }))
         .catch((e) => logger.warn(`[inbox] reply chat ${sessionId}: ${(e as Error).message}`));
     },
     markExternal: (sessionId) => recordExternalIngestion(sessionId),

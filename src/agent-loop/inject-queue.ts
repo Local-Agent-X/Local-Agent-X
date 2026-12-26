@@ -22,18 +22,20 @@ import { messageIdsOf, parseSentMessageIds, type SentMessageIds } from "../broke
 
 /** `attachments`: the files the user sent with the message (a photo), read
  *  into the turn beside its text when it is drained. `clientMessageId`: the id
- *  of the `chat` frame it came in on, when it was one. */
-export interface InjectItem { id: string; text: string; attachments?: RawAttachment[]; clientMessageId?: string }
+ *  of the `chat` frame it came in on, when it was one. `typed`: the owner sent
+ *  it from a signed-in client; absent for a message the app queued itself (a
+ *  task another chat handed over, a new instruction to an agent). */
+export interface InjectItem { id: string; text: string; attachments?: RawAttachment[]; clientMessageId?: string; typed?: true }
 
 const queues = new Map<string, InjectItem[]>();
 
-export function pushInject(sessionId: string, message: string, injectId?: string, attachments?: RawAttachment[], clientMessageId?: string): string {
+export function pushInject(sessionId: string, message: string, injectId?: string, attachments?: RawAttachment[], clientMessageId?: string, typed?: true): string {
   const id = injectId || randomUUID();
   const files = attachments && attachments.length > 0 ? attachments : undefined;
   if (!sessionId || (!message && !files)) return id;
   let q = queues.get(sessionId);
   if (!q) { q = []; queues.set(sessionId, q); }
-  q.push({ id, text: message, ...(files ? { attachments: files } : {}), ...(clientMessageId ? { clientMessageId } : {}) });
+  q.push({ id, text: message, ...(files ? { attachments: files } : {}), ...(clientMessageId ? { clientMessageId } : {}), ...(typed ? { typed } : {}) });
   return id;
 }
 

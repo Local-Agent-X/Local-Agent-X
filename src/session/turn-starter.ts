@@ -31,8 +31,10 @@ import { recordExternalIngestion } from "../data-lineage/external.js";
 export type TurnStarter =
   /** A message the owner sent. */
   | { who: "owner" }
-  /** A message the app posted into the owner's chat. */
-  | { who: "app" }
+  /** A message the app posted into the owner's chat. `typedText`: the part of
+   *  it the owner typed, when there is one (chat-ws/chat-handler.ts
+   *  ChatFrameMeta.typedText). The turn is still the app's to every gate. */
+  | { who: "app"; typedText?: string }
   /** `by` names the sender for a refusal: "a WhatsApp message from Sam (15555550123)".
    *  `peerId`: the sender is a peer this machine serves (another Agent X or an
    *  app on this computer the owner approved, mcp-serve/config.ts), and `by`
@@ -65,6 +67,15 @@ export function recordTurnStarter(sessionId: string, starter: TurnStarter): void
 /** Who started the session's running turn, or null when none is on record. */
 export function turnStarterOf(sessionId: string | undefined): TurnStarter | null {
   return (sessionId && live.get(sessionId)) || null;
+}
+
+/** The part of `message`, which the session's running turn answers, that
+ *  memory may learn from as the user's words: of a message the app posted,
+ *  only what the owner typed in it, "" when nothing. Any other turn's message,
+ *  and one with no turn on record, is taken whole. */
+export function learnableText(sessionId: string, message: string): string {
+  const starter = turnStarterOf(sessionId);
+  return starter?.who === "app" ? starter.typedText ?? "" : message;
 }
 
 /** When the owner last sent this chat a message, as epoch ms; 0 when never

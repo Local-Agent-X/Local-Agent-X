@@ -171,7 +171,7 @@ export function wireWsChat(deps: {
         clientMessageId: meta?.clientMessageId,
         injectId: meta?.injectId,
         joinedMessageIds: meta?.joinedMessageIds,
-        startedBy: meta?.typed ? OWNER_TURN : APP_TURN,
+        startedBy: meta?.typed ? OWNER_TURN : meta?.typedText ? { who: "app", typedText: meta.typedText } : APP_TURN,
       });
     } catch (e) {
       const msg = (e as Error).message;

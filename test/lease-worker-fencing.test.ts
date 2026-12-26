@@ -26,6 +26,8 @@ class AbortCompletesAdapter implements Adapter {
   readonly name = "abort-completes";
   readonly version = "0.0.1";
   abortCalls = 0;
+  /** Runs as the worker gives up its turn, before anything the worker does next. */
+  onAbort: (() => void) | null = null;
   get turnRunning(): boolean { return this.finish !== null; }
   private finish: ((result: TurnResult) => void) | null = null;
 
@@ -35,6 +37,7 @@ class AbortCompletesAdapter implements Adapter {
 
   async abort(): Promise<void> {
     this.abortCalls++;
+    this.onAbort?.();
     this.finish?.({
       providerState: { adapterName: this.name, adapterVersion: this.version, providerPayload: {} },
       terminalReason: undefined,
@@ -91,10 +94,16 @@ describe("worker lease fencing", () => {
     // as abandoned, and the third heartbeat reclaims it instead of giving up.
     await waitFor(() => adapter.turnRunning);
 
+    // The foreign holder leaves as the worker gives up. Left in place it blocks
+    // the worker's release of its claim, which then got through only when its
+    // wait happened to outlast the 2 s after which the lock counts as abandoned:
+    // four 500 ms waits against a 2 s line, held on some runs and not on others.
     const lock = join(opsBase, opId, "operation.lock");
+    adapter.onAbort = () => rmSync(lock, { force: true });
     writeFileSync(lock, "foreign-live-holder", { flag: "wx" });
     await waitFor(() => adapter.abortCalls > 0);
-    rmSync(lock, { force: true });
+    // spawnSync stops this process, so the claim has to be given up before it.
+    await waitFor(() => !readOp(opId)?.canonical?.leaseOwner);
 
     const gate = join(opsBase, opId, "lease-child-gate");
     mkdirSync(gate);

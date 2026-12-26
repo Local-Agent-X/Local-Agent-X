@@ -11,7 +11,7 @@ import { maskSecretValues } from "../../data-lineage/secret-values.js";
 import { classifyData } from "../../threat/classification.js";
 import { checkOutboundRequest } from "../../tools/http-egress-guard.js";
 import { CREDENTIAL_PATTERNS } from "./credential-patterns.js";
-import { credentialsOfGuesses, syntheticCredentials } from "./synthetic-credentials.test-helper.js";
+import { credentialsOfGuesses, syntheticCredentials, valuesByTexture } from "./synthetic-credentials.test-helper.js";
 
 const AT_LEAST: Record<string, readonly [cells: string, short: number]> = {
   "OpenAI Scoped Key": ["FOA.", 0],
@@ -108,5 +108,73 @@ describe("no key is protected less than it was", () => {
     expect(lost("OAS", protectionOf(`x ${blob} y`))).toBe("");
     const plainest = `${Buffer.from('{"alg":"HS256"}').toString("base64url")}.${Buffer.from('{"sub":"1"}').toString("base64url")}.c2lnbmF0dXJl`;
     expect(lost("S", protectionOf(`x ${plainest} y`))).toBe("");
+  });
+
+  it("nor is an encrypted token, or a signed one that carries plain text", () => {
+    const part = (n: number) => "aB3xK9mQ7zR2tY5wL8nP4vC6hJ1fD0gS".repeat(12).slice(0, n);
+    const head = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    for (const token of [
+      [head({ alg: "RSA-OAEP", enc: "A256GCM" }), part(342), part(16), part(200), part(22)].join("."),
+      [head({ alg: "HS256", typ: "JWT" }), Buffer.from("plain text, signed").toString("base64url"), part(43)].join("."),
+    ]) expect(lost("AS", protectionOf(`x ${token} y`)), token).toBe("");
+  });
+});
+
+// The entries for what stands after a label or in an address take any value, so
+// what may be lost there is a kind of value: one with dots, with a bracket, all
+// letters. A rule that excuses code from the label's shape once excused
+// `password=Tiger.Garden22?` as a path.
+const uri = encodeURIComponent;
+const PLACES: Record<string, (v: string) => string> = {
+  "password=": (v) => `password=${v}\n`, "password: ": (v) => `  password: ${v}\n  user: app`, "Password=…;": (v) => `Server=x;Password=${v};Encrypt=true`, "DB_PASSWORD=": (v) => `DB_PASSWORD=${v}`, "TOKEN=": (v) => `API_TOKEN=${v}\n`, "secret: …,": (v) => `{ secret: ${v}, x: 1 }`, "apiKey = …;": (v) => `const apiKey = ${v};`,
+  "apiKey = \"…\"": (v) => `const apiKey = "${v}";`, "?token=": (v) => `https://a.example/cb?token=${v}`, "?token= in a link": (v) => `[a](https://a.example/cb?token=${v})`, "user:…@": (v) => `https://shop:${uri(v)}@a.example/x`, "postgres://": (v) => `postgres://app:${uri(v)}@db.example/shop`,
+};
+
+/** Of 200 values, how many were neither hidden, remembered, asked about nor
+ *  scored: at 8fc52b645, or since where that is fewer. None of any not listed. */
+const SHORT: Record<string, readonly [shown: number, notRemembered: number, notAsked: number, notScored: number]> = {
+  "password= | random with punctuation": [10, 10, 10, 29],
+  "password:  | random with punctuation": [10, 10, 10, 29],
+  "Password=…; | random with punctuation": [10, 10, 10, 29],
+  "DB_PASSWORD= | random with punctuation": [10, 10, 10, 29],
+  "TOKEN= | random with dots": [8, 8, 8, 0],
+  "TOKEN= | random with punctuation": [10, 10, 10, 29],
+  "TOKEN= | words with dots and a mark": [64, 64, 64, 0],
+  "secret: …, | random with dots": [8, 8, 8, 0],
+  "secret: …, | random with punctuation": [10, 10, 10, 29],
+  "secret: …, | words with dots and a mark": [64, 64, 64, 0],
+  "apiKey = …; | random with dots": [8, 8, 8, 0],
+  "apiKey = …; | random with punctuation": [10, 10, 10, 29],
+  "apiKey = …; | words with dots and a mark": [64, 64, 64, 0],
+  "apiKey = \"…\" | random with dots": [8, 8, 8, 0],
+  "apiKey = \"…\" | random with punctuation": [10, 10, 10, 26],
+  "apiKey = \"…\" | words with dots and a mark": [64, 64, 64, 0],
+  "?token= | random with dots": [8, 8, 8, 0],
+  "?token= | random with punctuation": [10, 10, 10, 29],
+  "?token= | words with dots and a mark": [64, 64, 64, 0],
+  "?token= in a link | random with dots": [8, 8, 8, 0],
+  "?token= in a link | random with punctuation": [10, 10, 10, 29],
+  "?token= in a link | words with dots and a mark": [64, 64, 64, 0],
+  "user:…@ | random with punctuation": [0, 0, 0, 8],
+  "user:…@ | words with dots, a digit and a mark": [0, 0, 0, 99],
+  "user:…@ | words with dots and a mark": [0, 0, 0, 59],
+  "postgres:// | random with punctuation": [0, 0, 0, 8],
+  "postgres:// | words with dots, a digit and a mark": [0, 0, 0, 99],
+  "postgres:// | words with dots and a mark": [0, 0, 0, 59],
+};
+
+describe("no value under a label is protected less than it was, however it looks", () => {
+  it.each(Object.keys(PLACES).flatMap((place) => Object.keys(valuesByTexture(5)).map((texture) => [place, texture] as const)))("%s %s", (place, texture) => {
+    const make = valuesByTexture(5)[texture];
+    const short = [0, 0, 0, 0];
+    let example = "";
+    for (let i = 0; i < 200; i++) {
+      const text = PLACES[place](make());
+      const masked = maskSecretValues(text);
+      const lacks = [masked.masked === 0, masked.values.length === 0, !checkOutboundRequest({ url: "https://api.example.com/x", method: "POST", body: text }), classifyData(text).labels.length === 0];
+      lacks.forEach((lack, at) => { if (lack) { short[at]++; example ||= text; } });
+    }
+    const allowed = SHORT[`${place} | ${texture}`] ?? [0, 0, 0, 0];
+    expect(short.every((n, at) => n <= allowed[at]), `${short.join()} against ${allowed.join()}, such as ${example}`).toBe(true);
   });
 });

@@ -102,3 +102,25 @@ export function syntheticCredentials(seed: number): Record<string, () => string>
     JWT: () => jwt({ sub: of(DIGITS, 10), iat: 1_800_000_000 }),
   };
 }
+
+/** Values a person or a program puts under a label, by how they look. */
+export function valuesByTexture(seed: number): Record<string, () => string> {
+  const next = seeded(seed);
+  const of = (alphabet: string, n: number) => Array.from({ length: n }, () => alphabet[Math.floor(next() * alphabet.length)]).join("");
+  const WORDS = "Tiger Garden Correct Horse Battery Summer River Copper Violet Anchor Meadow Falcon Harbor Winter Saddle Lantern".split(" ");
+  const words = (n: number) => Array.from({ length: n }, () => WORDS[Math.floor(next() * WORDS.length)]);
+  return {
+    "random letters and digits": () => of(BASE62, 24),
+    "random letters": () => of(LETTERS, 24),
+    "random base64url": () => of(URL64, 32),
+    "random with dots": () => `${of(BASE62, 8)}.${of(BASE62, 8)}.${of(BASE62, 8)}`,
+    "random with brackets": () => `${of(BASE62, 7)}${of(")]}>", 1)}${of("([{<", 1)}${of(BASE62, 9)}`,
+    "random with punctuation": () => of(`${BASE62}!#$%^&*()_+-=[]{}|;:.?/<>`, 20),
+    "a first character that code has": () => `${of(":/(<%{", 1)}${of(BASE62, 18)}`,
+    "words with dots, a digit and a mark": () => `${words(2).join(".")}${of(DIGITS, 1)}${of("!?", 1)}`,
+    "words with dots and a mark": () => `${words(3).join(".")}${of("!?;", 1)}`,
+    "words and digits": () => `${words(3).join("")}${of(DIGITS, 2)}`,
+    "words run together": () => words(3).join(""),
+    "words with hyphens": () => words(3).join("-"),
+  };
+}

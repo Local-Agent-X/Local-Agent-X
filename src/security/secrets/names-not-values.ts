@@ -2,8 +2,8 @@
 // side of `token = …` is as often a name for the credential, or a stand-in.
 // The catalog's label rules ask here (credential-patterns.ts).
 
-import { nameHoldsCredential } from "./credential-name-words.js";
-import { kindChanges } from "./random-texture.js";
+import { credentialNameClass, nameHoldsCredential } from "./credential-name-words.js";
+import { isCamelIdentifier } from "./entropy-detector.js";
 
 /** A match of the catalog, as its entry's own rules see it. */
 export interface MatchInContext {
@@ -77,57 +77,83 @@ export function namesWhereCredentialLives(value: string): boolean {
 // The same, told by what stands around the value. A census of 9,660 files
 // (2026-12-25) found 128 matches of the label rule outside tests, nearly all of
 // them code: a type (`credential: CredentialResolution`), a path with `?.` in it, a
-// `${secret:NAME}` reference, a badge's address. A quoted value is a literal, and
-// under a password's name words may be the password: neither is judged here but
-// by what no password is.
-/** `r?.credential`, `config.apiKey!`, `env.TOKEN?.trim();` */
-const isPathWithMarks = (value: string): boolean => isPath(value.split("(")[0].replace(/[!?;:)}\]]{1,8}$/, ""), /[?!]?\./);
-const GENERIC_TYPE = /^(?:Record|Map|Set|Array|Readonly[A-Za-z]*|Promise|Partial|Pick|Omit|Extract|Exclude)</;
+// `${secret:NAME}` reference, a badge's address. Two rules keep these from
+// excusing a secret:
+//
+//   - under a password's name nothing is excused for how it LOOKS. A person
+//     chose it, so it may look like anything: `Tiger.Garden22?` has the shape of a
+//     path. Only what is written as a reference (`${…}`, `$NAME`, a call), or a
+//     path or a name that says it leads to a credential, is none.
+//   - under any other label an excuse needs the value to be made of words, or to
+//     be syntax no generated value has. Letters at random are neither.
+/** `r?.credential`, `config.apiKey!`, `env.TOKEN?.trim();`: a path that says it
+ *  leads to a credential. `Tiger.Garden22?` leads nowhere. */
+function isPathWithMarks(value: string): boolean {
+  const path = value.split("(")[0].replace(/[!?;:)}\]]{1,8}$/, "");
+  return isPath(path, /[?!]?\./) && path.split(/[?!]?\./).some((s) => credentialNameClass(s) !== null);
+}
+const GENERIC_TYPE = /^(?:Record|Map|Set|Array|Readonly[A-Za-z]*|Promise|Partial|Pick|Omit|Extract|Exclude)<[A-Za-z]/;
 const PASSWORD_NAME = /(?:password|passwd|pwd|passphrase)$/i;
+/** Where a program keeps its settings: `process.env.X`, `this.config.db`. */
+const SETTINGS_ROOT = /^(?:process|env|environ|os|import|config|settings|options|opts|props|args|params|this|self|req|request|ctx|secrets|vault)$/;
 /** What ends an expression, right after the value. */
 const EXPRESSION_ENDS = /^(?:,|\s*(?:\?\?|\|\||&&|=>|as\b|[|})?:]))/;
+/** How a type or a variable that is no secret's own name ends. */
+const CODE_NOUN = /(?:Controller|Definition|Env|Config|Options|Settings|Props|Provider|Store|Source|Reader|Writer|Manager|Handler|Service|Resolver|Factory|Client|Request|Response|Context|Type|Ref|Signal)s?$/;
+const CLOSERS = /[`;)}\]!?:]+$/;
 
 /** Whether the value of a label is code that names, types or computes the
  *  credential, by the value and what stands around it. */
 export function isCodeForCredential(match: MatchInContext): boolean {
   const { value } = match;
-  if (namesWhereCredentialLives(value)) return true;
-  if (value.includes("[REDACTED")) return false; // masked in part already: a log line's, by the thousand
+  if (value.includes("[REDACTED")) return namesWhereCredentialLives(value); // masked in part: a log's, by the thousand
   if (/^(?:\$+|&#36;)\{|^\{\{resolve:/.test(value) || (value.startsWith("`") && value.includes("${"))) return true;
   const { before } = match;
   if (/^(?:[([]|[A-Z][A-Z0-9_]*\\?\})/.test(value) && /(?:\$|&#36;)\\?\{secret:$/.test(before)) return true;
+  if (PASSWORD_NAME.test(match.name)) return isReferenceToPassword(value);
+  if (namesWhereCredentialLives(value)) return true;
   if (/["'`]$/.test(before) || value.startsWith("`")) return false;
-  if (isPathWithMarks(value) || GENERIC_TYPE.test(value)) return true;
-  if (PASSWORD_NAME.test(match.name)) return false;
-  return isExpression(value) || isIdentifierInCode(match) || isShortUrlParameter(value, before);
+  return isPathWithMarks(value) || GENERIC_TYPE.test(value) || isExpression(value, before) || isIdentifierInCode(match) || isBadgeToken(value, before);
 }
 
-/** `token::make()`, `= /[a-z]+/`, `= (message.params`, `Token<Value>`, `{token:o}=e`. */
-const isExpression = (value: string): boolean =>
-  /^:[A-Za-z_{]|^\/[^/\s]*[\\[(]|^\([A-Za-z_$][\w$]*(?:\??\.|[[()]|$)|^[A-Z][A-Za-z]*<[A-Za-z]|^[\w$]{1,8}\}=[\w$]/.test(value);
+/** What stands under a password's name and is plainly none. */
+function isReferenceToPassword(value: string): boolean {
+  if (GENERIC_TYPE.test(value)) return true;
+  if (!namesWhereCredentialLives(value)) return false;
+  const bare = value.replace(/^`/, "").replace(CLOSERS, "");
+  if (/[$([{]/.test(value)) return true; // written as a reference
+  return SETTINGS_ROOT.test(bare.split(".")[0]) || bare.split(".").some((s) => credentialNameClass(s) !== null);
+}
 
-/** A variable or a type: words run together, that say they hold a credential or
- *  stand where an expression ends. */
+/** `token::make()`, `= /^[a-z]+$/`, `= (message.params`, `Token<Value>`, `{token:o}=e`. */
+function isExpression(value: string, before: string): boolean {
+  if (/^:(?:\{|[A-Za-z_]\w*(?:::|[({;`]|$))/.test(value)) return before.endsWith(":");
+  if (/^[\w$]{1,2}\}=[\w$]{1,2}[;,.)]/.test(value)) return true;
+  return /[:=][ \t]$/.test(before) && /^\/(?:\^|\[[a-zA-Z^]|\\[a-zA-Z.]|\.[a-zA-Z]+\\)|^\([A-Za-z_$][\w$]*\??\.[A-Za-z_$]|^[A-Z][A-Za-z]*<[A-Za-z]+(?:>|$)/.test(value);
+}
+
+/** A variable or a type: words run together that say they hold a credential, or
+ *  that end as code's nouns do where an expression ends. Any other words may be
+ *  the secret somebody chose (`secret: TigerGardenLamp,`). */
 function isIdentifierInCode({ value, before, after }: MatchInContext): boolean {
-  const bare = value.replace(/[`;)}\]!?:]+$/, "");
+  const bare = value.replace(CLOSERS, "");
   const ends = bare !== value || EXPRESSION_ENDS.test(after);
   if (/^[a-z]+(?:_[a-z]+)+$/.test(bare)) return ends && nameHoldsCredential(bare);
-  if (!/^[A-Za-z$]+[0-9]{0,3}$/.test(bare) || !/[a-z][A-Z]/.test(bare) || kindChanges(bare) >= 0.38) return false;
-  return /credential|secret|token|password|api_?key|cookie/i.test(bare) || (ends && /[:=][ \t]$/.test(before));
+  if (!/^[A-Za-z]+$/.test(bare) || !/[a-z][A-Z]/.test(bare) || !isCamelIdentifier(bare)) return false;
+  return /credential|secret|token|password|api_?key|cookie/i.test(bare) || (ends && CODE_NOUN.test(bare) && /[:=][ \t]$/.test(before));
 }
 
-/** `?token=<ten characters>)](https://…`: a link's own brackets carried the
- *  value past the length a credential has. */
-const isShortUrlParameter = (value: string, before: string): boolean =>
-  /[?&][\w.-]*=$/.test(before) && /[)\]]/.test(value) && value.split(/[)\]>]/)[0].length < 12;
+/** `?token=<ten characters>)](https://…`: a badge's link, whose own brackets
+ *  carried the value past the length a credential has. */
+const isBadgeToken = (value: string, before: string): boolean => /[?&][\w.-]*=$/.test(before) && /^[\w-]{1,11}\)\]\(https?:/.test(value);
 
 // ── Stand-ins, as documentation writes them ──
 const TEMPLATE = /^(?:\$\{[^}]*\}|\$[A-Z][A-Z_]*|\{\{[^}]*\}\}|\{\w+\}|<[^<>]*>|%[A-Z_]+%|\.{3})$/;
 
 /** Whether a label's value is a stand-in: `demo-api-key`, `<your-token>`, `%TOKEN%`. */
 export function isStandInValue({ value }: MatchInContext): boolean {
-  if (isPlaceholderValue(value) || /^%\w+%/.test(value)) return true;
-  return value.startsWith("<") && !/[A-Za-z0-9]/.test(value.replace(/<[^<>]*>/g, ""));
+  if (isPlaceholderValue(value) || /^%[A-Z][A-Z_]*%[;)}\]]*$/.test(value)) return true;
+  return value.startsWith("<") && !/[A-Za-z0-9]/.test(value.replace(/<\d?[A-Za-z][A-Za-z _-]*>/g, ""));
 }
 
 /** Whether an address carries no real sign-in: `user:pass@`, a template, or a host

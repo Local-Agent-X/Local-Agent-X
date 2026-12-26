@@ -195,7 +195,7 @@ function isHashedName(run: string): boolean {
 // only 773; known key formats and the user's stored secrets are caught by
 // their own passes regardless.
 const CAMEL_PART = /^(?:[A-Z][a-z]+|[a-z]{2,}|[A-Z]+|[0-9]+|[A-Z]+[0-9][A-Z]+)$/;
-function isCamelIdentifier(run: string): boolean {
+export function isCamelIdentifier(run: string): boolean {
   if (!/^[A-Za-z][A-Za-z0-9]*$/.test(run)) return false;
   const parts = run.match(/[A-Z]+[0-9][A-Z]+(?![a-z])|[A-Z]+(?=[A-Z][a-z]|[0-9]|$)|[A-Z]?[a-z]+|[A-Z]+|[0-9]+/g);
   if (!parts || parts.join("") !== run) return false;

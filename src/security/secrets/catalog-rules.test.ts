@@ -17,14 +17,14 @@ describe("a label over code", () => {
   it.each([
     "credential: CredentialResolution }", "token: AbortController;", "const secret: Record<string, string> = {}", "password: Record<string, string>", "apiKey: config.apiKey!,", "const apiKey = r?.credential ?? x;",
     "const token = env.BROKER_TOKEN?.trim();", "secret=client_secret,", "token::make_token(x.raw())", "const token = (message.params as P)", "const TOKEN = /^(Expo)Token\\[[a-z]+\\]$/;", "let {token:t}=e;switch(n){",
-    "TOKEN=<your-token-here>", "password={{resolve:secretsmanager:prod/db:SecretString:password}}", "const token = `job-${id}`;", "x ${secret:GITHUB_TOKEN} y", "<code>TOKEN=&#36;{secret:GITHUB_TOKEN}</code>", "[c](https://c.example/b.svg?token=aB3xK9mQ7z)](https://c.example/gh)",
+    "TOKEN=<your-token-here>", "password={{OPENAI_KEY}}", "password: process.env.PGPASS", "password=MY_DB_PASSWORD", "password={{resolve:secretsmanager:prod/db:SecretString:password}}", "const token = `job-${id}`;", "x ${secret:GITHUB_TOKEN} y", "<code>TOKEN=&#36;{secret:GITHUB_TOKEN}</code>", "[c](https://c.example/b.svg?token=aB3xK9mQ7z)](https://c.example/gh)",
   ])("is no credential: %s", (text) => {
     expect(names(text)).toEqual([]);
   });
 
   it.each([
     "password: CorrectHorseBattery;", "password=CorrectHorseBattery)", "secret=CorrectHorseBattery", "secret=CorrectHorseBattery;", "token: \"AbortController9x\"", "token=blue-horse-battery-lamp", `token = ${BODY};`, `https://x.example/cb?token=${BODY})`,
-    "password=correct_horse_battery;", `token=<${BODY}>${BODY}`, `password=(${BODY}`, "password: (hunter2hunter2",
+    "password=correct_horse_battery;", "password=Correct.Horse7!", "password: Tiger.Garden22?", "DB_PASSWORD=Correct.Horse.Battery", "token=Tiger.Garden22?", "{ secret: TigerGardenLamp, x: 1 }", "TOKEN=%41bc%2Fdefghijk", `token=<${BODY}>${BODY}`, `password=(${BODY}`, "password: (hunter2hunter2",
   ])("is one still: %s", (text) => {
     expect(names(text)).toContain("Key-Value Secret");
   });

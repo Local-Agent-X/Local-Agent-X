@@ -58,7 +58,7 @@ async function loadRollbackList() {
       const summary = rollbackArtifactSummary(e.artifacts);
       const button = e.restored
         ? '<span style="color:var(--muted);font-size:.7rem">restored</span>'
-        : `<button class="action-btn" style="font-size:.7rem;padding:3px 10px" onclick="undoRollback('${escapeHtml(e.toolCallId)}', this)">Undo</button>`;
+        : `<button class="action-btn" style="font-size:.7rem;padding:3px 10px" data-tool-call-id="${escapeHtml(e.toolCallId)}" onclick="undoRollback(this.dataset.toolCallId, this)">Undo</button>`;
       return `<div style="padding:8px 0;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px">
         <div style="flex:1;min-width:0">
           <div style="font-family:var(--mono);font-size:.72rem;color:var(--muted)">${escapeHtml(e.toolCallId)} · ${escapeHtml(when)}</div>

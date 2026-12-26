@@ -8,7 +8,10 @@
 //
 // Split out of protocols.js. Loads BEFORE protocols.js, which
 // calls protocolPacksLoad() from protocolLoad(); the render helpers below call
-// esc() from protocols.js at click time, after every script has loaded.
+// esc() from protocols.js at click time, after every script has loaded. A pack's
+// name is a folder name off the disk, so it rides in data-pack-name (escAttr)
+// and never in a handler's text, where an escaped quote is a quote again before
+// the handler runs.
 
 let packsList = [];          // rows from /api/protocols/packs
 let packPreview = null;      // last dry-run report for the Add form
@@ -45,8 +48,8 @@ function protocolPacksRender() {
         <span class="proto-tag" title="pinned commit">${esc(packShort(s.commit))}</span>
         <span class="proto-tag">${esc(s.license)}${s.licenseAssertedBy ? ' (asserted)' : ''}</span>
         <span style="flex:1"></span>
-        <button class="proto-btn" onclick="protocolPackRefresh('${escAttr(p.name)}')">Check for update</button>
-        <button class="proto-btn danger" onclick="protocolPackRemove('${escAttr(p.name)}')">Remove</button>
+        <button class="proto-btn" data-pack-name="${escAttr(p.name)}" onclick="protocolPackRefresh(this.dataset.packName)">Check for update</button>
+        <button class="proto-btn danger" data-pack-name="${escAttr(p.name)}" onclick="protocolPackRemove(this.dataset.packName)">Remove</button>
       </div>
       <div class="proto-meta" style="margin:6px 0 0">installed ${esc(String(s.installedAt || '').slice(0, 10))} · ${esc(String((s.files || []).length))} file(s) · <a href="${escAttr(s.url || '')}" target="_blank" rel="noopener">source</a></div>
       ${warn}
@@ -113,7 +116,7 @@ function protocolPackRenderPreview() {
     </div>` : ''}
     <div id="pack-rows" style="${many ? 'max-height:420px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px 10px' : ''}">
     ${r.installed.map(s => `<label class="pack-row" data-name="${escAttr(s.name)}" data-text="${escAttr((s.name + ' ' + s.description).toLowerCase())}">
-      <input type="checkbox" ${packPreview.checked.has(s.name) ? 'checked' : ''} onchange="protocolPackToggle('${escAttr(s.name)}', this.checked)"/>
+      <input type="checkbox" ${packPreview.checked.has(s.name) ? 'checked' : ''} data-pack-name="${escAttr(s.name)}" onchange="protocolPackToggle(this.dataset.packName, this.checked)"/>
       <span><strong style="font-family:var(--mono)">${esc(s.name)}</strong> — ${esc(s.description)} <span class="proto-meta" style="display:inline">(${s.files.length} file(s))</span>${s.warnings.length ? `<div style="color:#e9a93a;font-size:.7rem">⚠ ${esc(s.warnings.join(' · '))}</div>` : ''}</span>
     </label>`).join('')}
     </div>
@@ -208,7 +211,7 @@ async function protocolPackRefresh(name, apply = false) {
     slot.innerHTML = `
       <div class="proto-meta" style="margin:8px 0 4px">${esc(d.repo)}@${esc(d.ref)} moved ${esc(packShort(d.installedCommit))} → ${esc(packShort(d.upstreamCommit))}; changed: ${esc((d.changedFiles || []).join(', ') || 'sibling files only')}</div>
       ${d.patch ? `<pre style="max-height:260px;overflow:auto;font-size:.68rem;background:var(--surface-2);border:1px solid var(--border);border-radius:4px;padding:8px;white-space:pre-wrap">${esc(d.patch)}</pre>` : ''}
-      <div class="proto-actions" style="margin-top:6px"><button class="proto-btn primary" onclick="protocolPackRefresh('${escAttr(name)}', true)">Apply update</button></div>`;
+      <div class="proto-actions" style="margin-top:6px"><button class="proto-btn primary" data-pack-name="${escAttr(name)}" onclick="protocolPackRefresh(this.dataset.packName, true)">Apply update</button></div>`;
   } catch (e) {
     slot.innerHTML = `<div style="color:#e88;font-size:.74rem;margin-top:6px">${esc(e.message)}</div>`;
   }

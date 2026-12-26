@@ -60,8 +60,13 @@ export function driveAsksFirst(sessionId: string | undefined, toolName: string, 
 
 const YES = /^(yes|yeah|yep|yup|ya|sure|ok|okay|do it|go ahead|go for it|confirm|confirmed|correct|please do|send it|buy it|delete it|yes please|yes do it|yes go ahead|yes send it|yes buy it|yes delete it|ok do it|okay do it)$/;
 
+/** A number, or an accent or vowel sign written as its own character: something
+ *  more than a yes. U+FE0E and U+FE0F only pick how an emoji is drawn. */
+const SAYS_MORE = /\p{N}|(?![\uFE0E\uFE0F])\p{M}/u;
+
 /** A spoken answer that is a plain yes and nothing more. "Yes, but change the
  *  subject" is not one: it goes to the turn as words, and the step waits. */
 export function spokenYes(text: string): boolean {
+  if (SAYS_MORE.test(text)) return false;
   return YES.test(text.toLowerCase().replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim());
 }

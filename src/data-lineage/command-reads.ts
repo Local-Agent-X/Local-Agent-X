@@ -26,6 +26,7 @@ import { splitNestedCommands } from "../security/layer/shell-nested-commands.js"
 import { readSourceText } from "../security/layer/shell-source-text.js";
 import { searchPatternOperand } from "../security/layer/search-pattern-operand.js";
 import { proofText } from "../security/layer/shell-proof-text.js";
+import { cmdletPath } from "../security/layer/shell-lex.js";
 import { containersOf, COPY_BINS, MAX_WAYS, numberPipelines, reshapes, waysToReshape, type CommandStage, type Folder, type Walk } from "./command-pipelines.js";
 import { isSensitivePath } from "./paths.js";
 
@@ -291,7 +292,7 @@ export function filesReadByCommand(command: string, cwd?: string): CommandRead[]
     // `done < .env` feeds the whole loop before it, whatever that does with it.
     const loop = LOOP_ENDS.has(p.bin);
     for (const r of p.redirections) if (r.op === "<" || r.op === "<>") consider(r.target, folder, prints || loop, loop ? null : i);
-    for (const word of fileWords(p)) consider(word, folder, prints, i);
+    for (const word of fileWords(p)) consider(cmdletPath(p.bin, word), folder, prints, i);
   });
   for (const { target, ...folder } of walk.bare) consider(target, folder, true, null);
   const reshaping = walk.placed.flatMap((p, i) => (reshapes(p.position) ? [i] : []));

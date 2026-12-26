@@ -9,7 +9,7 @@ import { evaluateShellCommand } from "./shell-policy.js";
 import { detectScriptWrite } from "./shell-detectors.js";
 import { inPlaceEditOperands } from "./shell-in-place-edit.js";
 import {
-  execBasename, isShellReparseFlag, maskQuotedRedirects, resolveRealArgv0Index, splitShellSegments, tokenizeCommand,
+  cmdletPath, execBasename, isShellReparseFlag, maskQuotedRedirects, resolveRealArgv0Index, splitShellSegments, tokenizeCommand,
 } from "./shell-lex.js";
 import { detectControlFileMutation, detectLockedBaselineMutation, detectProtectedEngineMutation, shellMutationTargets } from "./shell-mutation-guard.js";
 import { positionsWithCwd, shellDeletes } from "./shell-delete-targets.js";
@@ -418,7 +418,7 @@ function extractPathTokens(command: string, depth = 0): PathToken[] {
     // A grep/rg search pattern is not a file (search-pattern-operand.ts).
     const patternAt = searchPatternOperand(words, argv0Index, shellVerb);
     for (let i = 0; i < words.length; i++) {
-      let raw = words[i];
+      let raw = cmdletPath(shellVerb, words[i]);
       if (!raw || i === patternAt) continue;
       // Command position: argv[0] is a binary name/path that legitimately lives
       // outside the workspace, so it is exempt — UNLESS a redirect operator is

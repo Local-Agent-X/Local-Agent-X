@@ -76,6 +76,13 @@ describe("holdout seal — shell", () => {
     expect(refused("cd ~/.lax && cat holdout/petbook/first-pet.md")).toBe(true);
   });
 
+  // Off Windows Node placed this at a file named `holdout\petbook\first-pet.md`.
+  it("refuses a cmdlet's backslash path into the suite, on every system", () => {
+    expect(refused("Get-Content holdout\\petbook\\first-pet.md", DATA)).toBe(true);
+    expect(refused(`pwsh -c "Get-Content holdout\\petbook\\first-pet.md"`, DATA)).toBe(true);
+    expect(refused("Set-Location .\\holdout\\petbook && Get-Content first-pet.md", DATA)).toBe(true);
+  });
+
   it("refuses a tree walk or copy from a folder above the suite", () => {
     expect(refused(`grep -r pet ${q(BASE)}`)).toBe(true);
     expect(refused(`cd ${q(DATA)} && rg pet`)).toBe(true);

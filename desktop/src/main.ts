@@ -35,6 +35,7 @@ import { disposeAllTerminals } from "./terminal-pty";
 import { createTray, destroyTray } from "./tray";
 import { registerAutostart } from "./autostart";
 import { runReconcile, killReconcileStepsSync } from "./reconcile";
+import { rebuildNativeModules } from "./reconcile-build";
 import { surfaceStaleDesktopDist } from "./reconcile-surface";
 import { healUninstallRegistration } from "./uninstall-heal";
 import { shutdownNativeSpeech } from "./native-speech";
@@ -228,14 +229,17 @@ if (!nothingToRecover && !refuseUnsandboxedLinuxStart()) app.on("ready", async (
         // onNodeTooOld; setSplashStatus keeps the spinner informative without
         // swapping in the recovery buttons mid-rebuild.
         const { setSplashStatus } = await import("./splash-recovery");
-        const { rebuildNativeModules } = await import("./native-rebuild");
         setSplashStatus("Rebuilding native modules…");
-        const result = await rebuildNativeModules();
-        if (result.ok) void startServer();
-        else showSplashRecovery(
-          "Native modules need rebuilding",
-          `${result.detail} Run \`npm rebuild better-sqlite3\` in the install directory, then relaunch.`,
-        );
+        try {
+          await rebuildNativeModules(liveProjectRoot);
+        } catch (e) {
+          showSplashRecovery(
+            "Native modules need rebuilding",
+            `${(e as Error).message.slice(-400)} Run \`npm rebuild better-sqlite3\` in the install directory, then relaunch.`,
+          );
+          return;
+        }
+        void startServer();
       },
       onAlreadyRunning: ({ competingPid, pidfilePath }) => {
         // src/lifecycle.ts exited 75: another LAX server still owns

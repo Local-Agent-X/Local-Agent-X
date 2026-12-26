@@ -18,6 +18,7 @@
 // AbortSignal so the panic hotkey can halt an in-flight action.
 
 import { createLogger } from "../logger.js";
+import { sleep } from "../util/time.js";
 
 const logger = createLogger("tools.input");
 
@@ -315,7 +316,7 @@ export async function pressKeys(keyNames: string[], signal?: AbortSignal, holdMs
       await kb.pressKey(key);
       pressed.push(key);
     }
-    if (holdMs > 0) await heldFor(holdMs, signal);
+    if (holdMs > 0) await sleep(holdMs, signal);
     checkAbort(signal);
   } finally {
     // ALWAYS release, last pressed first so modifiers lift last: a thrown
@@ -351,7 +352,7 @@ export async function playKeyEdges(edges: readonly KeyEdge[], signal?: AbortSign
   try {
     for (let i = 0; i < edges.length; i++) {
       const wait = edges[i].at - (performance.now() - start);
-      if (wait > 0) await heldFor(wait, signal);
+      if (wait > 0) await sleep(wait, signal);
       checkAbort(signal);
       const code = codes[i];
       const n = held.get(code) ?? 0;
@@ -366,16 +367,6 @@ export async function playKeyEdges(edges: readonly KeyEdge[], signal?: AbortSign
   } finally {
     await releaseAll(kb, [...held.keys()].reverse());
   }
-}
-
-/** Wait `ms`, or until `signal` fires, whichever comes first. */
-function heldFor(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal?.aborted) return resolve();
-    const done = () => { clearTimeout(timer); signal?.removeEventListener("abort", done); resolve(); };
-    const timer = setTimeout(done, ms);
-    signal?.addEventListener("abort", done, { once: true });
-  });
 }
 
 // Release each key, attempting every one even when one throws (a key left down

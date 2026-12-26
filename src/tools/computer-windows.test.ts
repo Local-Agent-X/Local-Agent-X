@@ -186,4 +186,15 @@ describe("computer wait", () => {
       vi.useRealTimers();
     }
   });
+
+  it("returns at once when the stop came before the wait began", async () => {
+    vi.useFakeTimers();
+    try {
+      const p = waitTool.execute({ ms: 5000 }, AbortSignal.abort());
+      expect(vi.getTimerCount()).toBe(0);
+      expect((await p).content).toBe("Wait stopped.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

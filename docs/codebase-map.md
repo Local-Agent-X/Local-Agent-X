@@ -26,8 +26,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tool-execution/` | 150 | 113 | XL | 2 |
 | `src/canonical-loop/` | 117 | 355 | XL |  |
 | `src/workspace/` | 115 | 4 | M |  |
+| `src/util/` | 113 | 5 | S |  |
 | `src/providers/` | 109 | 33 | L |  |
-| `src/util/` | 109 | 5 | S |  |
 | `src/memory/` | 88 | 178 | XL | 1 |
 | `src/data-lineage/` | 77 | 16 | L |  |
 | `src/agency/` | 72 | 63 | XL |  |
@@ -338,7 +338,6 @@ job. Comments are free: never cut them to fit.
 - `src/routes/connector-proxy.ts` — 310+ code lines (cap 350)
 - `src/security/layer/security-audit.ts` — 310+ code lines (cap 350)
 - `src/tool-execution/side-effect-journal.ts` — 310+ code lines (cap 350)
-- `src/tools/input-driver.ts` — 310+ code lines (cap 350)
 - `src/tools/spreadsheet-tools.ts` — 310+ code lines (cap 350)
 - `src/voice/voice-session/turn-runner.ts` — 310+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
@@ -348,6 +347,7 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/index.ts` — 300+ code lines (cap 350)
 - `src/screen-capture.ts` — 300+ code lines (cap 350)
 - `src/settings-schema.controls.ts` — 300+ code lines (cap 350)
+- `src/tools/input-driver.ts` — 300+ code lines (cap 350)
 - `src/tools/process-session.ts` — 300+ code lines (cap 350)
 - `src/auth/storage.ts` — 290+ code lines (cap 350)
 - `src/browser/runtime.ts` — 290+ code lines (cap 350)

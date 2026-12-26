@@ -23,6 +23,7 @@
 import { createLogger } from "../logger.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isServingChat, lastChatEndedAt } from "./residency.js";
+import { sleep } from "../util/time.js";
 
 const logger = createLogger("local-runtimes.conversation-quiet");
 
@@ -48,11 +49,6 @@ export interface QuietDeps {
   lastEnded: (model: string) => number | null;
   sideWork: () => boolean;
 }
-
-const sleep = (ms: number, signal?: AbortSignal): Promise<void> => new Promise((resolve) => {
-  const timer = setTimeout(resolve, ms);
-  signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
-});
 
 const defaults: QuietDeps = { now: Date.now, sleep, serving: isServingChat, lastEnded: lastChatEndedAt, sideWork: () => sideWorkScope.getStore() === true };
 

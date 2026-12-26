@@ -3,12 +3,9 @@
 // nor come back out in a reply.
 import { describe, expect, it } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
-import type { ServerEvent } from "../types.js";
 import { stripHarnessMarkers } from "../harness-text.js";
 import { buildSummaryTranscript } from "../context-manager/compaction.js";
-import { providerSearchEvents } from "../canonical-loop/chat-runner/provider-search-events.js";
-import { providerSearchChunk, providerSearchOf } from "../canonical-loop/turn-loop/provider-search-record.js";
-import { keepSearches, providerSearchIn, searchesOn, searchRecord } from "./provider-search-history.js";
+import { keepSearches, searchesOn, searchRecord } from "./provider-search-history.js";
 
 const reply = (content: string, searches?: unknown) =>
   ({ role: "assistant", content, ...(searches ? { _webSearches: searches } : {}) }) as ChatCompletionMessageParam;
@@ -48,15 +45,6 @@ describe("keepSearches", () => {
     keepSearches(rows, [{ query: "a" }]);
     expect(rows[1]).toEqual({ role: "assistant", content: "two" });
     expect(() => keepSearches([{ role: "user", content: "hi" }], [{ query: "a" }])).not.toThrow();
-  });
-});
-
-describe("providerSearchIn", () => {
-  it("reads a provider's search from the event the loop shows it as, and not LAX's own search", () => {
-    const [start, end] = providerSearchEvents(providerSearchChunk(providerSearchOf('{"query":"q"}')).providerSearch)!;
-    expect(providerSearchIn(start)).toEqual({ query: "q" });
-    expect(providerSearchIn(end)).toBeNull();
-    expect(providerSearchIn({ ...start, toolCallId: "toolu_1" } as ServerEvent)).toBeNull();
   });
 });
 

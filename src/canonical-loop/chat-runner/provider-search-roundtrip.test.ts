@@ -8,12 +8,13 @@ vi.mock("../store.js", () => ({ appendOpMessage: (row: unknown) => { seeded.push
 
 import { providerSearchEvents } from "./provider-search-events.js";
 import { PROVIDER_SEARCH_RESULT } from "../../providers/provider-web-search.js";
+import { providerSearchIn } from "../../providers/provider-search-history.js";
 import { opMessageRowToChatParam } from "./message-convert.js";
 import { seedOpMessages } from "./seed-messages.js";
 import { projectSessionForUI } from "../../memory/session-ui-projection.js";
 import { providerSearchChunk, providerSearchOf, withProviderSearches } from "../turn-loop/provider-search-record.js";
 import type { OpMessageRow } from "../types.js";
-import type { Session } from "../../types.js";
+import type { ServerEvent, Session } from "../../types.js";
 
 const QUERY = { type: "search", query: "top restaurants in mckinney" };
 
@@ -23,6 +24,13 @@ describe("the search, live", () => {
     const [start, end] = providerSearchEvents(providerSearchChunk(search).providerSearch)!;
     expect(start).toMatchObject({ type: "tool_start", toolName: "web_search", toolCallId: search.id, args: QUERY });
     expect(end).toEqual({ type: "tool_end", toolName: "web_search", toolCallId: search.id, result: PROVIDER_SEARCH_RESULT, allowed: true, status: "ok" });
+  });
+
+  it("is read back as the provider's search from its start event, and LAX's own search is not", () => {
+    const [start, end] = providerSearchEvents(providerSearchChunk(providerSearchOf('{"query":"q"}')).providerSearch)!;
+    expect(providerSearchIn(start)).toEqual({ query: "q" });
+    expect(providerSearchIn(end)).toBeNull();
+    expect(providerSearchIn({ ...start, toolCallId: "toolu_1" } as ServerEvent)).toBeNull();
   });
 
   it("a chunk without a search, or a wire that said nothing, still reads safely", () => {

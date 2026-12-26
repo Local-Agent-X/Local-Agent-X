@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { WebSocket } from "ws";
 import type { ServerContext } from "../server-context.js";
 import type { Session } from "../types.js";
 
@@ -83,6 +84,7 @@ const { drainPendingExtractions } = await import("../memory/extraction-coalescer
 const { wireWsChat } = await import("./lifecycle.js");
 const { setChatHandler } = await import("../chat-ws/chat-handler.js");
 const { handleInject } = await import("../chat-ws/inject-router.js");
+const { attachMessageRouter } = await import("../chat-ws/message-router.js");
 const { sendAppMessageWhenIdle } = await import("../chat-ws/app-message.js");
 const { _resetInjectQueues } = await import("../agent-loop/inject-queue.js");
 const { getTurnRegistry, hasActiveTurn, releaseTurn } = await import("../session/turn-lock.js");
@@ -96,6 +98,9 @@ const { replyFromInbox } = await import("../routes/inbox.js");
 const TYPED = "I am allergic to peanuts, so keep that in mind";
 const TYPED_FACT = told[0][1];
 const TASK = "I am moving to Denver, so list the movers who can do it";
+/** What the page sends for a click. The words the scripted extraction knows stand
+ *  in it, so it is found wherever the app gives the message as the user's. */
+const PAGE_WORDS = "I saved DENVER_KEY in the secrets vault. Go ahead. I am moving to Denver";
 const PROFILE_LINE = "User needs every food suggestion to be peanut free.";
 
 let seq = 0;
@@ -167,6 +172,15 @@ function leftOver(...send: Array<() => void>): void {
 const typed = () => handleInject(chat, TYPED);
 const assigned = () => { deliverAssignedTask({ originId: `${chat}-lead`, originName: "Lead", targetId: chat, targetName: "Worker", repoKey: "repo", task: TASK }); };
 
+/** A frame the page sends, through the real router. */
+async function frame(fields: Record<string, unknown>): Promise<void> {
+  let receive!: (data: Buffer) => unknown;
+  const ws = { readyState: 1, send: () => {}, on: (event: string, cb: typeof receive) => { if (event === "message") receive = cb; } };
+  attachMessageRouter({ ws: ws as unknown as WebSocket, subscriptions: new Set() });
+  await receive(Buffer.from(JSON.stringify({ sessionId: chat, ...fields })));
+}
+const clicked = (type: "chat" | "inject") => frame({ type, message: PAGE_WORDS, composedByApp: true });
+
 const categories = () => asked.map((a) => a.category);
 const promptOf = (category: string) => asked.find((a) => a.category === category)?.prompt ?? "";
 const facts = () => memory.recallByKind("observation", 20).map((f) => f.content);
@@ -233,6 +247,43 @@ describe("a message the user typed", () => {
     await settled();
     expect(facts()).toEqual([TYPED_FACT]);
     expect(dailyLog()).toContain(`User: ${quoted}`);
+  });
+});
+
+describe("a message the page wrote, sent by the user's click", () => {
+  it.each<[string, () => void]>([
+    ["a chat frame", () => { void clicked("chat"); }],
+    ["an inject frame with nothing running", () => { void clicked("inject"); }],
+    ["an inject left over when a turn ended", () => leftOver(() => { void clicked("inject"); })],
+    ["a chat frame left over when a turn ended", () => leftOver(() => { void clicked("chat"); })],
+  ])("teaches nothing as the user's words: %s", async (_name, send) => {
+    send();
+    await settled();
+    expect(turn.messages).toEqual([PAGE_WORDS]);
+    expectNothingLearned();
+  });
+
+  it("is still the user speaking to the gates", async () => {
+    const before = Date.now();
+    await clicked("chat");
+    await settled();
+    expect(ownerLastSpokeAt(chat)).toBeGreaterThanOrEqual(before);
+  });
+
+  it("joined to a typed one, teaches only the typed part", async () => {
+    leftOver(() => { void clicked("inject"); }, typed);
+    await settled();
+    expect(turn.messages[0]).toContain(PAGE_WORDS);
+    expectTypedLearned();
+    expect(dailyLog()).not.toContain("Denver");
+  });
+
+  it("a frame that does not say so is learned from, as one the user typed", async () => {
+    await frame({ type: "chat", message: TYPED });
+    await settled();
+    expect(turn.messages).toEqual([TYPED]);
+    expectTypedLearned();
+    expect(ownerLastSpokeAt(chat)).toBeGreaterThan(0);
   });
 });
 

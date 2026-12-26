@@ -29,8 +29,10 @@ import { holdsCallerWrittenText } from "../memory/synthetic-sessions.js";
 import { recordExternalIngestion } from "../data-lineage/external.js";
 
 export type TurnStarter =
-  /** A message the owner sent. */
-  | { who: "owner" }
+  /** A message the owner sent. `composedByApp`: with a button whose words the
+   *  page wrote. Only learnableText and startedWithAppWords read it: to every
+   *  gate the click is the owner speaking. */
+  | { who: "owner"; composedByApp?: true }
   /** A message the app posted into the owner's chat. `typedText`: the part of
    *  it the owner typed, when there is one (chat-ws/chat-handler.ts
    *  ChatFrameMeta.typedText). The turn is still the app's to every gate. */
@@ -46,6 +48,7 @@ export type TurnStarter =
   | { who: "other"; by: string; peerId?: string; peerTask?: string };
 
 export const OWNER_TURN: TurnStarter = Object.freeze({ who: "owner" });
+export const OWNER_TURN_APP_WORDS: TurnStarter = Object.freeze({ who: "owner", composedByApp: true });
 export const APP_TURN: TurnStarter = Object.freeze({ who: "app" });
 
 const live = new Map<string, TurnStarter>();
@@ -71,11 +74,44 @@ export function turnStarterOf(sessionId: string | undefined): TurnStarter | null
 
 /** The part of `message`, which the session's running turn answers, that
  *  memory may learn from as the user's words: of a message the app posted,
- *  only what the owner typed in it, "" when nothing. Any other turn's message,
- *  and one with no turn on record, is taken whole. */
+ *  only what the owner typed in it, "" when nothing; "" for one the page wrote
+ *  and the owner sent with a button. Any other turn's message, and one with no
+ *  turn on record, is taken whole. */
 export function learnableText(sessionId: string, message: string): string {
   const starter = turnStarterOf(sessionId);
-  return starter?.who === "app" ? starter.typedText ?? "" : message;
+  if (starter?.who === "app") return starter.typedText ?? "";
+  return starter?.who === "owner" && starter.composedByApp ? "" : message;
+}
+
+/** Whether the app wrote the message the session's running turn answers. What
+ *  the owner types while such a turn runs is learned with it (canonical-run.ts). */
+export function startedWithAppWords(sessionId: string): boolean {
+  const starter = turnStarterOf(sessionId);
+  return starter?.who === "app" || (starter?.who === "owner" && starter.composedByApp === true);
+}
+
+/** What the owner typed while a turn ran, by the turn's op, from the step that
+ *  read it (turn-loop/inject-drain.ts) to the save (canonical-run.ts). Kept by
+ *  op, not session: a stopped turn's session may already be on its next turn. */
+const typedMidTurn = new Map<string, string[]>();
+const TYPED_MID_TURN_OPS_MAX = 64;
+
+/** Keep a message the owner typed that op `opId` has just read. */
+export function noteTypedMidTurn(opId: string, text: string): void {
+  if (!text.trim()) return;
+  const texts = [...typedMidTurn.get(opId) ?? [], text];
+  typedMidTurn.delete(opId);
+  typedMidTurn.set(opId, texts);
+  // An op no live request saves (one resumed after a restart) never takes its
+  // entry; the oldest such go first.
+  while (typedMidTurn.size > TYPED_MID_TURN_OPS_MAX) typedMidTurn.delete(typedMidTurn.keys().next().value!);
+}
+
+/** What the owner typed while op `opId` ran, in order; forgotten once taken. */
+export function takeTypedMidTurn(opId: string): string[] {
+  const texts = typedMidTurn.get(opId) ?? [];
+  typedMidTurn.delete(opId);
+  return texts;
 }
 
 /** When the owner last sent this chat a message, as epoch ms; 0 when never

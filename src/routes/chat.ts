@@ -16,7 +16,7 @@ import { runChatTurn } from "./chat/run-chat-turn.js";
 import { parseChatMode } from "../session/mode.js";
 import { markDryRunSession, unmarkDryRunSession } from "../tool-execution/index.js";
 import { holdSessionStream } from "../chat-ws/broadcast.js";
-import { chatRouteStarter } from "../session/turn-starter.js";
+import { chatRouteStarter, OWNER_TURN_APP_WORDS } from "../session/turn-starter.js";
 
 const logger = createLogger("routes.chat");
 void logger;
@@ -48,6 +48,10 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
     // A new session's mode, as the WS frame carries it (session/mode.ts).
     const mode = parseChatMode((raw as Record<string, unknown>).mode);
 
+    const starter = chatRouteStarter(requestRole);
+    // The page wrote the message itself, as the WS frame says it.
+    const appWords = starter.who === "owner" && (raw as Record<string, unknown>).composedByApp === true;
+
     const closeStream = openEventStream(res, corsHeaders(req));
 
     // While this response is open its reader can answer an approval card;
@@ -66,7 +70,7 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
         sseSink: (event) => sseWrite(res, event),
         mode,
         clientMessageId: parsed.data.clientMessageId,
-        startedBy: chatRouteStarter(requestRole),
+        startedBy: appWords ? OWNER_TURN_APP_WORDS : starter,
       });
     } finally {
       releaseStream();

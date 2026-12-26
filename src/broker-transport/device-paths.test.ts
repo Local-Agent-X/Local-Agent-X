@@ -74,6 +74,15 @@ describe("device allowlist", () => {
     expect(isDeviceAllowedRequest("GET", "/api/chat-tool-call/background")).toBe(false);
   });
 
+  // The phone makes a new folder to code in (owner's call, 2026-12-26); a project
+  // and the workspace's file writes stay refused.
+  it("lets the phone make a new code folder, and still no project or workspace file change", () => {
+    expect(isDeviceAllowedRequest("POST", "/api/code-folders/new")).toBe(true);
+    for (const p of ["/api/code-foldersX", "/api/code-folders-new", "/api/projects", "/api/projects/from-starter", "/api/workspace/files", "/api/workspace/files/a.md/rename"]) {
+      expect(isDeviceAllowedRequest("POST", p), p).toBe(false);
+    }
+  });
+
   // The phone groups its chats by project and makes one by name (owner's call,
   // 2026-12-25); the projects themselves stay refused whatever the method.
   it("lets the phone read project names and add one, and never reach a project", () => {

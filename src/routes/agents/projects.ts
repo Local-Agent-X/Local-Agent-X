@@ -6,6 +6,7 @@ import { seedProjectRosters } from "../../project-rosters.js";
 import { createLogger } from "../../logger.js";
 import { codeSessionFolder } from "../../session/project-folder.js";
 import { broadcastProjectsChanged, codeFolderProject } from "../../agent-store/code-folder-project.js";
+import { makeNewCodeFolder } from "./new-code-folder.js";
 
 const logger = createLogger("routes.agents.projects");
 
@@ -33,6 +34,7 @@ export const handleProjectRoutes: RouteHandler = async (method, url, req, res, c
     if (!folder) { json(400, { error: "That is not a folder on this computer." }); return true; }
     json(200, codeFolderView(await codeFolderProject(folder, ctx.projectStore))); return true;
   }
+  if (method === "POST" && url.pathname === "/api/code-folders/new") { await answerNewCodeFolder(await safeParseBody(req), ctx, json); return true; }
 
   // Every project by name, for the phone to group its chats by, and making one
   // from a name alone (the same allowlist).
@@ -161,6 +163,17 @@ async function createCodeFolder(
   const folder = codeSessionFolder(typeof body.workspace === "string" ? body.workspace : undefined);
   if (!folder) { json(400, { error: "That is not a folder on this computer." }); return; }
   json(200, await codeFolderProject(folder, ctx.projectStore));
+}
+
+/** POST /api/code-folders/new: a paired phone making a folder to code in, not typing a path. */
+async function answerNewCodeFolder(
+  body: Record<string, unknown> | null,
+  ctx: ServerContext,
+  json: (status: number, data: unknown) => void,
+): Promise<void> {
+  const made = await makeNewCodeFolder(body?.parent, body?.name, ctx.projectStore);
+  if ("project" in made) { json(200, codeFolderView(made.project)); return; }
+  json(made.status, { error: made.error, code: made.code });
 }
 
 /** A code folder as /api/code-folders shows it: what a session is filed under. */

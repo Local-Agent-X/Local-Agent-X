@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { confineToDir } from "../security/layer/file-access.js";
+import { onDiskPath } from "../security/layer/on-disk-name.js";
 import { isSensitivePath } from "../data-lineage/index.js";
 import { realpathDeep } from "../workspace/paths.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -127,15 +128,42 @@ export interface WorkspaceEntry {
   mtime: number;
 }
 
+/** A name the listing leaves out, and so no folder to make another in: a dot-file,
+ *  node_modules, or a credential path. `path` is where it is inside the workspace. */
+export function isUnlistedPath(name: string, path: string): boolean {
+  return name.startsWith(".") || name === "node_modules" || isSensitivePath(path);
+}
+
+/**
+ * The real folder a listing path (`WorkspaceEntry.path`, or "" for the top) names,
+ * or null when the listing would never have shown it. The spelling must be the one
+ * the listing gives: the folder's own name on disk has to match, so "..", an
+ * absolute path, a link, or a Windows short name for a dot-folder is refused.
+ */
+export function listedWorkspaceFolder(wsRoot: string, dir: string): string | null {
+  const folder = confineToDir(wsRoot, dir || ".");
+  if (!folder) return null;
+  try {
+    if (!statSync(folder).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  const onDisk = relative(onDiskPath(wsRoot), onDiskPath(folder)).split(sep).join("/");
+  if (onDisk !== dir) return null;
+  const names = dir ? dir.split("/") : [];
+  return names.some((name, i) => isUnlistedPath(name, names.slice(0, i + 1).join("/"))) ? null : folder;
+}
+
 /**
  * One workspace folder's folders and files, for the phone's file explorer (2026-10-24).
  * `dir` is resolved through confineToDir (symlinks followed to their real target and
  * kept inside the workspace, credential paths refused), so a link planted in the
  * workspace cannot list the folder it points at. Inside, a link is not listed at all,
- * nor a dot-file, node_modules, or a credential file. Folders first, then by name.
- * Null when `dir` is not a folder inside the workspace.
+ * nor a dot-file, node_modules, or a credential file. Folders first, then by name; the
+ * cap cuts from the end of that order, so files go before any folder does, and
+ * `truncated` says it cut. Null when `dir` is not a folder inside the workspace.
  */
-export function browseWorkspaceFolder(wsRoot: string, dir: string): { dir: string; entries: WorkspaceEntry[] } | null {
+export function browseWorkspaceFolder(wsRoot: string, dir: string): { dir: string; entries: WorkspaceEntry[]; truncated?: true } | null {
   const folder = confineToDir(wsRoot, dir || ".");
   if (!folder) return null;
   let realRoot: string;
@@ -146,17 +174,15 @@ export function browseWorkspaceFolder(wsRoot: string, dir: string): { dir: strin
     return null;
   }
   const relDir = relative(realRoot, folder).split(sep).join("/");
+  const pathOf = (name: string) => (relDir ? `${relDir}/${name}` : name);
+  const listed = readdirSync(folder, { withFileTypes: true })
+    .filter((e) => !e.isSymbolicLink() && (e.isDirectory() || e.isFile()) && !isUnlistedPath(e.name, pathOf(e.name)))
+    .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
   const entries: WorkspaceEntry[] = [];
-  for (const entry of readdirSync(folder, { withFileTypes: true })) {
-    if (entries.length >= BROWSE_MAX_ENTRIES) break;
-    if (entry.name.startsWith(".") || entry.name === "node_modules" || entry.isSymbolicLink()) continue;
-    if (!entry.isDirectory() && !entry.isFile()) continue;
-    const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
-    if (isSensitivePath(rel)) continue;
+  for (const entry of listed.slice(0, BROWSE_MAX_ENTRIES)) {
     let st;
     try { st = statSync(join(folder, entry.name)); } catch { continue; /* gone between the read and the stat */ }
-    entries.push({ name: entry.name, kind: entry.isDirectory() ? "dir" : "file", path: rel, size: entry.isDirectory() ? 0 : st.size, mtime: st.mtimeMs });
+    entries.push({ name: entry.name, kind: entry.isDirectory() ? "dir" : "file", path: pathOf(entry.name), size: entry.isDirectory() ? 0 : st.size, mtime: st.mtimeMs });
   }
-  entries.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "dir" ? -1 : 1));
-  return { dir: relDir, entries };
+  return { dir: relDir, entries, ...(listed.length > BROWSE_MAX_ENTRIES ? { truncated: true as const } : {}) };
 }

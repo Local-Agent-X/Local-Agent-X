@@ -54,6 +54,24 @@ describe("browseWorkspaceFolder", () => {
     expect(browseWorkspaceFolder(ws, "")!.entries.map((e) => e.name)).not.toContain("escape");
     expect(browseWorkspaceFolder(ws, "escape")).toBeNull();
   });
+
+  it("cuts files, never folders, when a folder holds more than the cap, and says so", () => {
+    const big = join(ws, "big");
+    mkdirSync(big);
+    for (let i = 0; i < 998; i++) writeFileSync(join(big, `a${String(i).padStart(4, "0")}.txt`), "");
+    mkdirSync(join(big, "y-folder"));
+    mkdirSync(join(big, "z-folder"));
+    const atCap = browseWorkspaceFolder(ws, "big")!;
+    expect(atCap.entries).toHaveLength(1000);
+    expect(atCap).not.toHaveProperty("truncated");
+
+    mkdirSync(join(big, "zz-folder"));
+    const over = browseWorkspaceFolder(ws, "big")!;
+    expect(over.truncated).toBe(true);
+    expect(over.entries).toHaveLength(1000);
+    expect(over.entries.slice(0, 4).map((e) => e.name)).toEqual(["y-folder", "z-folder", "zz-folder", "a0000.txt"]);
+    expect(over.entries.at(-1)!.name).toBe("a0996.txt");
+  });
 });
 
 /** Every file under the test's temp folder, outside the workspace included, with its content. */

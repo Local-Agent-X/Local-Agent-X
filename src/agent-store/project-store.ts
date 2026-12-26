@@ -67,7 +67,14 @@ export class ProjectStore {
     const id = "proj-" + Date.now().toString(36) + "-" + randomBytes(3).toString("hex");
     const full: Project = { ...project, id, createdAt: Date.now(), updatedAt: Date.now() };
     this.projects.push(full);
-    this.persist();
+    try {
+      this.persist();
+    } catch (e) {
+      // Not saved, so not created: the caller is told it failed, and may undo
+      // what it made for the project (routes/agents/new-code-folder.ts).
+      this.projects = this.projects.filter(p => p !== full);
+      throw e;
+    }
     return full;
   }
 

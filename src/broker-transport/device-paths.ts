@@ -22,6 +22,9 @@
 // /api/code-folders lists the code-session folders and adds one (routes/agents/
 // projects.ts), so a code session started on the phone works in a folder: it
 // exposes a folder's id, name and path, and no other project field or route.
+// /api/code-folders/new under it makes one new, empty folder inside the workspace
+// and adds it (routes/agents/new-code-folder.ts): never outside the workspace,
+// never over something already there.
 // /api/voices/setup/call-system reads and starts the voice system the user's
 // saved voice needs (routes/bridges/voice-setup/call-system.ts), so a call from
 // the phone works when the desktop restarted with its sidecars down. It starts

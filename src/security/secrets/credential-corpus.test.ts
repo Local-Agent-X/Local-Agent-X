@@ -1,8 +1,10 @@
 // The catalog measured, both ways, as part of the build
 // (`check:credential-corpus`). An entry that says a vendor confirms its
 // structure may be wrong about no text at all, since a match of it is treated
-// as a key wherever it stands; what it misses of real keys is recorded per
-// format in credential-corpus.json and may only shrink. What the guesses take
+// as a key wherever it stands; nor may an exact one take what is nearly a key,
+// made out of its own keys, so a bound that is loosened shows. What an entry
+// misses of real keys is recorded per format in credential-corpus.json, under a
+// ceiling no record can raise. What the guesses take
 // of the same text is recorded there to be looked at, and fails nothing.
 //
 // The same question over the names in node_modules: entropy-corpus.test.ts.
@@ -10,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CREDENTIAL_FREE } from "./credential-free-text.test-helper.js";
 import { catalogMatches, CREDENTIAL_PATTERNS, patternEvidence, type CredentialPattern } from "./credential-patterns.js";
-import { syntheticCredentials } from "./synthetic-credentials.test-helper.js";
+import { nearMissesOf, syntheticCredentials } from "./synthetic-credentials.test-helper.js";
 
 const recorded = JSON.parse(readFileSync(new URL("./credential-corpus.json", import.meta.url), "utf8")) as { missedOf2000: Record<string, number>; guessesTook: Record<string, number> };
 
@@ -22,6 +24,10 @@ const found = (pattern: CredentialPattern, text: string) =>
 const TEXTS = Object.values(CREDENTIAL_FREE).flat();
 const CONFIRMED = [...new Set(CREDENTIAL_PATTERNS.filter((p) => isConfirmed(p.evidence) || p.confirmed).map((p) => p.name))];
 const TRIES = 2000;
+/** The most keys of 2,000 any entry may miss, whatever the record says. A key an
+ *  exact entry misses may be shown; one a looser entry does not confirm is
+ *  hidden all the same. */
+const CEILING = { exact: 10, confirmed: 20 };
 
 describe("the catalog over a corpus", () => {
   it.each(CONFIRMED)("%s: its confirmed structure matches no credential-free text", (name) => {
@@ -32,6 +38,12 @@ describe("the catalog over a corpus", () => {
   it("each of them together, in one file, matches none either", () => {
     const all = TEXTS.join("\n");
     expect(CREDENTIAL_PATTERNS.flatMap((p) => found(p, all).filter((m) => m.confirmed).map((m) => `${p.name}: ${m.text}`))).toEqual([]);
+  });
+
+  it.each(CREDENTIAL_PATTERNS.filter((p) => p.evidence === "exact").map((p) => [p.name, p] as const))("%s: takes nothing that is only nearly its key", (name, pattern) => {
+    const keys = Array.from({ length: 60 }, syntheticCredentials(11)[name]);
+    const taken = Object.entries(nearMissesOf(keys, name)).flatMap(([how, texts]) => texts.filter((text) => found(pattern, `key ${text} end`).length > 0).map((text) => `${how}: ${text}`));
+    expect(taken).toEqual([]);
   });
 
   it("has a maker of keys for every confirmed structure", () => {
@@ -51,6 +63,8 @@ describe("the catalog over a corpus", () => {
       }
       missed[name] = n;
     }
+    const exact = new Set(CREDENTIAL_PATTERNS.filter((p) => p.evidence === "exact").map((p) => p.name));
+    expect(Object.entries(missed).filter(([name, n]) => n > (exact.has(name) ? CEILING.exact : CEILING.confirmed))).toEqual([]);
     expect(missed).toEqual(recorded.missedOf2000);
   }, 60_000);
 

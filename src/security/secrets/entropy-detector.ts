@@ -247,6 +247,29 @@ export function isNameWithCode(run: string): boolean {
   return length(words) >= 0.8 * length(letters) && length(leftover) <= 6;
 }
 
+/** Least share of steps that change kind in a key's body: random ones change at
+ *  about 6 of 10, names at 1 to 3. */
+const LEAST_CHANGES = 0.3;
+const SLUG_PART = /^(?:[A-Z]?[a-z]+|[A-Z]+)?\d{0,3}$/;
+
+/**
+ * Does the body of a would-be key read as a name someone wrote? For a body whose
+ * prefix and length are a vendor's own: such a key is one unless it is plainly
+ * words (`gsk_` and 52 letters of a function's name), so nothing is asked of its
+ * characters beyond that. The body alone: the capitals of `GOCSPX-` say nothing.
+ */
+export function readsAsWords(body: string): boolean {
+  const parts = body.split(/[-_]+/).filter(Boolean);
+  return isNameWithCode(body) || kindChanges(body) < LEAST_CHANGES || (parts.length >= 5 && parts.every((p) => SLUG_PART.test(p)));
+}
+
+/** The same for a body of capitals and digits, where the kind hardly changes: a
+ *  name and perhaps a number (`PACIFICLOGISTICS`, `PACLOGISTICS2345`). */
+export function readsAsCapitalWords(body: string): boolean {
+  const letters = /^([A-Z]+)\d*$/.exec(body)?.[1];
+  return letters !== undefined && isSayableWord(letters.toLowerCase());
+}
+
 function isExcludedBase64(run: string): boolean {
   // UUIDs contain `-`, so they surface in the base64-ish run; exclude them.
   if (UUID_RE.test(run)) return true;

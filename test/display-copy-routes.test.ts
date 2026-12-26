@@ -210,7 +210,7 @@ describe("displayCopy", () => {
 
   it("keeps what a card opens or addresses, with no credential in it, and masks the text beside it", () => {
     const file = "C:\\work\\github_pat_dashboard_settings_page.tsx";
-    const row = { role: "assistant", _tools: [{ type: "end", toolCallId: "vercel_aaaaaaaaaaaaaaaaaaaaaaaa", result: file, metadata: { fileChange: { path: file }, card: { links: [{ label: "x", url: "https://u:pw12345@h.test/github_pat_dashboard_settings_page?api_key=abcdef123456" }] } } }], _files: [{ path: file }] };
+    const row = { role: "assistant", _tools: [{ type: "end", toolCallId: "github_pat_aaaaaaaaaaaaaaaaaaaaaaaa", result: file, metadata: { fileChange: { path: file }, card: { links: [{ label: "x", url: "https://u:pw12345@h.test/github_pat_dashboard_settings_page?api_key=abcdef123456" }] } } }], _files: [{ path: file }] };
     const copy = displayCopy(row);
     expect(copy._tools[0].metadata.fileChange.path).toBe(file);
     expect(copy._files[0].path).toBe(file);

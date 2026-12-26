@@ -206,7 +206,7 @@ describe("POST /api/sessions/start", () => {
 
 describe("a card drawn from a reloaded chat", () => {
   // No credential here: the catalog takes these ordinary names for one.
-  const real = { title: "Rename the settings page", brief: "Dev database: postgres://localhost:5432/shop_dev. Rename github_pat_dashboard_settings_page.tsx", folder: "vercel_dashboard_redesign_2026" };
+  const real = { title: "Rename the settings page", brief: "Dev database: postgres://localhost:5432/shop_dev. Rename github_pat_dashboard_settings_page.tsx", folder: "github_pat_dashboard_redesign_2026" };
   const offering = () => sessions.get("origin")!.messages.push({ role: "assistant", content: "", tool_calls: [{ id: "c9", type: "function", function: { name: "session_start", arguments: JSON.stringify(real) } }] });
   const masked = { ...real, brief: displayCopy(real.brief) };
 

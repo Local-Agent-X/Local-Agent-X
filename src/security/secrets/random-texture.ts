@@ -22,12 +22,3 @@ export function kindChanges(value: string): number {
   }
   return steps === 0 ? 0 : changes / steps;
 }
-
-export function hasRandomTexture(value: string): boolean {
-  return /\d/.test(value) && /[a-z]/.test(value) && /[A-Z]/.test(value) && kindChanges(value) >= 0.38;
-}
-
-/** One unbroken random run of 20 or more, or the marker OpenAI puts in its keys. */
-export function hasRandomRun(value: string): boolean {
-  return value.includes("T3BlbkFJ") || (value.match(/[A-Za-z0-9]{20,}/g) ?? []).some(hasRandomTexture);
-}

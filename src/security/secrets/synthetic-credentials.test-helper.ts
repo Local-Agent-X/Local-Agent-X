@@ -63,7 +63,7 @@ export function syntheticCredentials(seed: number): Record<string, () => string>
   return {
     "OpenAI Scoped Key": () => `sk-proj-${of(URL64, 74)}T3BlbkFJ${of(URL64, 74)}`,
     "OpenRouter Key": () => `sk-or-v1-${of(HEX, 64)}`,
-    "xAI API Key": () => `xai-${of(BASE62, 80)}`,
+    "xAI API Key": () => `xai-${of(`${BASE62}_`, 80)}`,
     "Google API Key": () => `AIzaSy${of(URL64, 33)}`,
     "Cerebras Key": () => `csk-${Array.from({ length: 48 }, () => later().toString(36)[2]).join("")}`,
     "Groq Key": () => `gsk_${of(BASE62, 52)}`,
@@ -72,7 +72,7 @@ export function syntheticCredentials(seed: number): Record<string, () => string>
     "NVIDIA Key": () => `nvapi-${of(URL64, 64)}`,
     "ElevenLabs Key": () => `sk_${of(HEX, 48)}`,
     "Google OAuth Client Secret": () => `GOCSPX-${of(URL64, 28)}`,
-    "Slack App Token": () => `xapp-1-A${of(UPPER + DIGITS, 10)}-${of(DIGITS, 13)}-${of(HEX, 64)}`,
+    "Slack App Token": () => `xapp-1-A${of(UPPER + DIGITS, 10)}-${of(DIGITS, 13)}-${of(`${DIGITS}${UPPER.toLowerCase()}`, 64)}`,
     "Stripe Restricted Key": () => `rk_live_${of(BASE62, 99)}`,
     "Stripe Webhook Secret": () => `whsec_${of(BASE62, 32)}`,
     "AWS Temporary Key": () => `ASIA${of(BASE32, 16)}`,
@@ -100,6 +100,39 @@ export function syntheticCredentials(seed: number): Record<string, () => string>
     "Discord Token": () => `${Buffer.from(`1${of(DIGITS, 17)}`).toString("base64")}.G${of(URL64, 5)}.${of(URL64, 38)}`,
     "Private Key (PEM)": () => `-----BEGIN PRIVATE KEY-----\n${of(`${BASE62}+/`, 64)}\n-----END PRIVATE KEY-----`,
     JWT: () => jwt({ sub: of(DIGITS, 10), iat: 1_800_000_000 }),
+  };
+}
+
+/** The exact formats whose vendor does not hold to one length, by the shortest and
+ *  the longest whole key; every other is as long as the keys made above. */
+const LENGTHS: Record<string, readonly [shortest: number, longest: number]> = {
+  "OpenAI Scoped Key": [48, Infinity], "Cerebras Key": [44, 68], "Google OAuth Client Secret": [27, 35], "Stripe Restricted Key": [28, 255], "Stripe Webhook Secret": [38, 70],
+  "Slack App Token": [72, 161], "Supabase Service Key": [0, Infinity],
+};
+
+/** Text that is nearly a key of this exact format and is none, made out of its
+ *  keys: words for a body, too short, too long, inside a longer word, with a character from
+ *  outside its alphabet, under a prefix that is not quite the vendor's. An
+ *  entry that takes one has lost a bound. */
+export function nearMissesOf(keys: readonly string[], name: string): Record<string, string[]> {
+  const [first] = keys;
+  let prefix = 0;
+  while (prefix < first.length && keys.every((k) => k[prefix] === first[prefix])) prefix++;
+  const alphabet = new Set(keys.flatMap((k) => [...k.slice(prefix)]));
+  const [shortest, longest] = LENGTHS[name] ?? [first.length, first.length];
+  const strange = [..."zZgG0189_-.!"].filter((c) => !alphabet.has(c));
+  const has = (kind: RegExp) => [...alphabet].some((c) => kind.test(c));
+  const phrase = "PacificRegionalLogisticsStreamingHandlerFactory";
+  const words = [...(has(/[a-z]/) ? (has(/[A-Z]/) ? phrase : phrase.toLowerCase()) : phrase.toUpperCase())];
+  const early = prefix + Math.max(1, Math.floor((shortest - prefix) / 2));
+  return {
+    "too short": shortest === 0 ? [] : keys.map((k) => k.slice(0, shortest - 1)),
+    "too long": longest === Infinity ? [] : keys.map((k) => (k + k.slice(-20).repeat(longest)).slice(0, longest + 1)),
+    // `gsk_` and a function's name, as long as a key.
+    "words for a body": words.some((c) => !alphabet.has(c)) ? [] : [first.slice(0, prefix) + words.join("").repeat(9).slice(0, Math.max(shortest, first.length) - prefix)],
+    "at the end of a word": keys.map((k) => `ta${k}`),
+    "a strange character in it": keys.flatMap((k) => strange.map((c) => k.slice(0, early) + c + k.slice(early + 1))),
+    "another prefix": keys.flatMap((k) => [k.slice(1), k[0] === k[0].toLowerCase() ? k[0].toUpperCase() + k.slice(1) : k[0].toLowerCase() + k.slice(1)]),
   };
 }
 

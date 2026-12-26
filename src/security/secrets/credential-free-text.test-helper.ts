@@ -31,6 +31,11 @@ export const CREDENTIAL_FREE: Readonly<Record<string, readonly string[]>> = {
     "MinecraftServerConfigurationLoader.config.loadDefaultConfigurationFromDisk", "NetworkConnectionStateManager.states.reconnectingAfterUnexpectedClose", "SG.your-sendgrid-key-id-here.your-sendgrid-secret-here", "glpat-your-gitlab-token-goes-here",
     "sk-ant-your-api-key-goes-here", "sk-ant-api03-exported-for-another-project", "xoxb-your-slack-bot-token-here", "xoxb-token-from-the-slack-dashboard-2026", "laxpeer_token_issued_by_the_other_computer_goes_here_now", "sq0idp-your-application-id-goes-here",
   ],
+  // Right in prefix and length, or nearly, and names all the same.
+  "names that nearly are a key": [
+    "ASIAPACLOGISTICS2345", "sk-proj-Phase2Q3Rollout4Teams5Regions6Plan-migration-notes", "xapp-1-RELEASE-20260115-buildartifactsfordeploy", "rk_test_Phase2Q3R4T", "rk_prod_Phase2Q3Rollout4Teams5Regions6",
+    "whsec_Phase2Q3Rollout4Teams5Regions6Pl", "GOCSPX-Phase2-Q3-R4-T5-Regions6", "glpat-Phase2Q3Rollout4Teams5R", "xoxb-123456789012-yourslackbottokengoeshere", "AKIAPACIFICLOGISTICS", "1703376000:qK3vT9mZ7xR2bW5nY8cL4hJ6fD1gS0pQaEu",
+  ],
   "times, ids and hashes": [
     "1703376000:the-quick-brown-fox-jumps-over-lazy", "1703376000:abcdefabcdefabcdefabcdefabcdefabcde", "1234567890:session-cache-key-for-user-profile1", "task-550e8400-e29b-41d4-a716-446655440000", "commit da39a3ee5e6b4b0d3255bfef95601890afd80709",
     "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",

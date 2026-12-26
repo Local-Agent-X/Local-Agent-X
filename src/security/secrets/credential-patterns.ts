@@ -7,11 +7,10 @@
 // guess. What only looks like a credential is masked in error text and logs
 // alone (error-text-mask.ts).
 
-import { looksRandom } from "./entropy-detector.js";
+import { looksRandom, readsAsCapitalWords, readsAsWords } from "./entropy-detector.js";
 import { hasSecretEffect, type SecretEvidence } from "./evidence.js";
 import { isCodeForCredential, isDocumentedSignIn, isFiller, isStandInValue, type MatchInContext } from "./names-not-values.js";
 import { jwtRole } from "./public-values.js";
-import { hasRandomRun, hasRandomTexture } from "./random-texture.js";
 
 /**
  * Env-var NAME prefixes that indicate the value is credential-bearing.
@@ -203,10 +202,15 @@ export function namesCredential(name: string): boolean {
   return CREDENTIAL_NAME_RE.test(words);
 }
 
+/** For `accept` and `confirmed`: what follows the prefix is no name. */
+const isKeyBody = (prefixLength: number) => (value: string): boolean => !readsAsWords(value.slice(prefixLength));
+
 const GITHUB_FORMAT: NonNullable<CredentialPattern["confirmed"]> = {
-  is: (v) => v.length === 40 && hasRandomTexture(v.slice(4)),
-  source: "GitHub: about authentication (prefix), token formats post (30 base62 characters and a 6-character checksum)",
+  is: (v) => v.length === 40 && isKeyBody(4)(v),
+  source: "vendor pages: GitHub, about authentication (prefix) and the token formats post (30 base62 characters and a 6-character checksum)",
 };
+/** A run no name gives: one of 20 or more, unbroken and with a key's texture. */
+const hasRandomRun = (value: string): boolean => (value.match(/[A-Za-z0-9]{20,}/g) ?? []).some((run) => /\d/.test(run) && !readsAsWords(run));
 /** A hash's characters, and not one letter repeated. */
 const isMixedHex = (value: string): boolean => new Set(value.slice(4)).size >= 8;
 const DATABASE_URL = "Database Connection String";
@@ -232,32 +236,37 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // `fork_`), nor a stretch of a longer run, which is what a blob is. When in
   // doubt the text is left alone. First, so that a key which also fits a looser
   // entry below is named and judged by this one.
-  { type: "api_key", name: "OpenAI Scoped Key", evidence: "exact", regex: /(?<![A-Za-z0-9])sk-(?:proj|svcacct|admin)-[\w-]{40,}/g, accept: hasRandomRun, source: "gitleaks (58 or 74 a side of a fixed marker)" },
-  { type: "api_key", name: "OpenRouter Key", evidence: "exact", regex: /(?<![A-Za-z0-9])sk-or-v1-[0-9a-f]{64}(?![\w-])/g, source: "OpenRouter's authentication page (64 lowercase hex)" },
-  { type: "api_key", name: "xAI API Key", evidence: "exact", regex: /(?<![\w-])xai-\w{80}(?![\w-])/g, accept: hasRandomTexture, source: "trufflehog (80 characters)" },
-  { type: "api_key", name: "Google API Key", evidence: "exact", regex: /(?<![\w+/-])AIza[\w-]{35}(?![\w-])/g, accept: hasRandomTexture, source: "Google Cloud: API keys (its example); gitleaks (39 characters)" },
-  // No page of Cerebras's gives the length and alphabet. It keeps its place here
-  // all the same: a vendor's silence is no reason to show its key.
-  { type: "api_key", name: "Cerebras Key", evidence: "exact", regex: /(?<![\w-])csk-[a-z0-9]{40,64}(?![\w-])/g, accept: (v) => (v.match(/\d/g)?.length ?? 0) >= 5, source: "assumed from its known prefix and usual length: no vendor page confirms it" },
-  { type: "api_key", name: "Groq Key", evidence: "exact", regex: /(?<![\w-])gsk_[A-Za-z0-9]{52}(?![\w-])/g, accept: hasRandomTexture, source: "trufflehog (52 characters)" },
-  // Letters only, so a CamelCase name fits but for its few capitals.
-  { type: "api_key", name: "Hugging Face Token", evidence: "exact", regex: /(?<![\w-])hf_[A-Za-z]{34}(?![\w-])/g, accept: (v) => (v.match(/[A-Z]/g)?.length ?? 0) >= 9 && (v.match(/[a-z]/g)?.length ?? 0) >= 9, source: "Hugging Face: user access tokens (prefix); gitleaks (34 letters)" },
-  { type: "api_key", name: "Perplexity Key", evidence: "exact", regex: /(?<![\w-])pplx-[A-Za-z0-9]{48}(?![\w-])/g, accept: hasRandomTexture, source: "gitleaks (48 characters)" },
-  { type: "api_key", name: "NVIDIA Key", evidence: "exact", regex: /(?<![\w-])nvapi-[\w-]{64}(?![\w-])/g, accept: hasRandomTexture, source: "trufflehog (64 characters)" },
-  { type: "api_key", name: "ElevenLabs Key", evidence: "exact", regex: /(?<![\w-])sk_[a-f0-9]{48}(?![\w-])/g, source: "trufflehog (48 hex)" },
-  { type: "api_key", name: "Google OAuth Client Secret", evidence: "exact", regex: /(?<![\w-])GOCSPX-[\w-]{20,28}(?![\w-])/g, accept: hasRandomTexture, source: "keyhog" },
-  { type: "comm", name: "Slack App Token", evidence: "exact", regex: /(?<![\w-])xapp-\d-[A-Z0-9]{5,20}-\d{5,20}-[a-z0-9]{20,128}(?![\w-])/g, source: "docs.slack.dev/authentication/tokens (prefix); gitleaks (parts)" },
-  { type: "api_key", name: "Stripe Restricted Key", evidence: "exact", regex: /(?<![\w-])rk_(?:live|test|prod)_[A-Za-z0-9]{10,247}(?![\w-])/g, accept: (v) => hasRandomTexture(v.slice(8)), source: "docs.stripe.com/keys (prefix); gitleaks (length)" },
-  { type: "api_key", name: "Stripe Webhook Secret", evidence: "exact", regex: /(?<![\w-])whsec_[A-Za-z0-9]{32,64}(?![\w-])/g, accept: hasRandomTexture, source: "keyhog" },
-  // One in thirty has no digit and is left: so is a company's name.
-  { type: "cloud", name: "AWS Temporary Key", evidence: "exact", regex: /(?<![\w+/-])ASIA[A-Z2-7]{16}(?![\w+/-])/g, accept: (v) => /\d/.test(v), source: "AWS IAM identifiers (prefix); gitleaks (20 characters, base32)" },
+  //
+  // A prefix, a length and an alphabet decide, and where words of the right
+  // length could fill them, `isKeyBody`: the texture of a body rejects names, and
+  // never has a say over more than that, since a key rejected here is shown.
+  // `source` says what each length rests on. "Noted" is a scanner's rule that was
+  // written down with the entry and not read again since.
+  { type: "api_key", name: "OpenAI Scoped Key", evidence: "exact", regex: /(?<![A-Za-z0-9])sk-(?:proj|svcacct|admin)-[\w-]{40,}/g, accept: (v) => v.includes("T3BlbkFJ") || hasRandomRun(v), source: "gitleaks (74 or 58 characters each side of T3BlbkFJ); without that marker, assumed from a long random run" },
+  { type: "api_key", name: "OpenRouter Key", evidence: "exact", regex: /(?<![A-Za-z0-9])sk-or-v1-[0-9a-f]{64}(?![\w-])/g, source: "vendor page: OpenRouter, authentication (prefix and 64 lowercase hex)" },
+  { type: "api_key", name: "xAI API Key", evidence: "exact", regex: /(?<![\w-])xai-\w{80}(?![\w-])/g, accept: isKeyBody(4), source: "trufflehog, noted (prefix and 80 characters); no vendor page gives it" },
+  { type: "api_key", name: "Google API Key", evidence: "exact", regex: /(?<![\w+/-])AIza[\w-]{35}(?![\w-])/g, accept: isKeyBody(4), source: "vendor page: Google Cloud, API keys (an example of 39 characters); gitleaks (the same length)" },
+  // Kept here though nobody confirms it: a vendor's silence is no reason to show its key.
+  { type: "api_key", name: "Cerebras Key", evidence: "exact", regex: /(?<![\w-])csk-[a-z0-9]{40,64}(?![\w-])/g, accept: (v) => (v.match(/\d/g)?.length ?? 0) >= 3, source: "assumed (prefix, alphabet and length); no vendor page or scanner's rule gives it" },
+  { type: "api_key", name: "Groq Key", evidence: "exact", regex: /(?<![\w-])gsk_[A-Za-z0-9]{52}(?![\w-])/g, accept: isKeyBody(4), source: "trufflehog, noted (prefix and 52 characters); no vendor page read gives it" },
+  // Letters only, and words are letters: few capitals make it a name.
+  { type: "api_key", name: "Hugging Face Token", evidence: "exact", regex: /(?<![\w-])hf_[A-Za-z]{34}(?![\w-])/g, accept: (v) => (v.match(/[A-Z]/g)?.length ?? 0) >= 9 && (v.match(/[a-z]/g)?.length ?? 0) >= 9, source: "vendor page: Hugging Face, user access tokens (prefix); gitleaks (34 letters)" },
+  { type: "api_key", name: "Perplexity Key", evidence: "exact", regex: /(?<![\w-])pplx-[A-Za-z0-9]{48}(?![\w-])/g, accept: isKeyBody(5), source: "gitleaks (prefix and 48 characters)" },
+  { type: "api_key", name: "NVIDIA Key", evidence: "exact", regex: /(?<![\w-])nvapi-[\w-]{64}(?![\w-])/g, accept: isKeyBody(6), source: "trufflehog, noted (prefix and 64 characters)" },
+  { type: "api_key", name: "ElevenLabs Key", evidence: "exact", regex: /(?<![\w-])sk_[a-f0-9]{48}(?![\w-])/g, source: "trufflehog, noted (prefix and 48 hex)" },
+  { type: "api_key", name: "Google OAuth Client Secret", evidence: "exact", regex: /(?<![\w-])GOCSPX-[\w-]{20,28}(?![\w-])/g, accept: isKeyBody(7), source: "keyhog, noted (prefix); the length, 28 as a rule, is assumed" },
+  // The app's id starts with A, a number follows, and the secret is one run.
+  { type: "comm", name: "Slack App Token", evidence: "exact", regex: /(?<![\w-])xapp-\d-A[A-Z0-9]{7,14}-\d{9,16}-[a-z0-9]{40,128}(?![\w-])/g, source: "vendor page: Slack, tokens (prefix); gitleaks (the parts); how long each is, is assumed" },
+  { type: "api_key", name: "Stripe Restricted Key", evidence: "exact", regex: /(?<![\w-])rk_(?:live|test|prod)_[A-Za-z0-9]{20,247}(?![\w-])/g, accept: isKeyBody(8), source: "vendor page: Stripe, API keys (prefix); gitleaks (the alphabet); the shortest length is that of `sk_live_`, assumed" },
+  { type: "api_key", name: "Stripe Webhook Secret", evidence: "exact", regex: /(?<![\w-])whsec_[A-Za-z0-9]{32,64}(?![\w-])/g, accept: isKeyBody(6), source: "keyhog, noted (prefix); the length, 32 as a rule, is assumed" },
+  { type: "cloud", name: "AWS Temporary Key", evidence: "exact", regex: /(?<![\w+/-])ASIA[A-Z2-7]{16}(?![\w+/-])/g, accept: (v) => !readsAsCapitalWords(v.slice(4)), source: "vendor page: AWS, IAM identifiers (prefix); gitleaks (20 characters of base32)" },
   // It bypasses every row's access rule: a JWT like the public anon key beside
   // it, told apart only by the role it claims. No other JWT is exact: one in a
   // file is often public.
-  { type: "api_key", name: "Supabase Service Key", evidence: "exact", regex: /(?<![\w-])eyJ[\w-]{8,2000}\.eyJ[\w-]{8,8000}\.[\w-]{8,2000}/g, accept: (v) => jwtRole(v) === "service_role", source: "Supabase: API keys (a JWT that claims the role)" },
+  { type: "api_key", name: "Supabase Service Key", evidence: "exact", regex: /(?<![\w-])eyJ[\w-]{8,2000}\.eyJ[\w-]{8,8000}\.[\w-]{8,2000}/g, accept: (v) => jwtRole(v) === "service_role", source: "vendor page: Supabase, API keys (a JWT that claims the role)" },
 
   // ── Provider / vendor API keys ──
-  { type: "api_key", name: "Anthropic API Key", evidence: "prefix", regex: /\b(sk-ant-[a-zA-Z0-9_-]{20,})/g, confirmed: { is: (v) => /^sk-ant-[a-z]{3,5}\d\d-[\w-]{60,}$/.test(v) && hasRandomTexture(v), source: "Anthropic's documentation (prefix)" } },
+  { type: "api_key", name: "Anthropic API Key", evidence: "prefix", regex: /\b(sk-ant-[a-zA-Z0-9_-]{20,})/g, confirmed: { is: (v) => /^sk-ant-(?:api|admin|oat|ort|sid)\d\d-[\w-]{80,}$/.test(v) && isKeyBody(13)(v), source: "vendor page: Claude Admin API (`sk-ant-admin`); gitleaks (`api03` and `admin01`, 95 characters)" } },
   // OpenAI project/service/admin keys: a typed prefix then a CONTIGUOUS base62
   // body. The generic "OpenAI API Key" shape below stops at the `-` after
   // `proj`/`svcacct`/`admin`, so these scoped keys need their own entry. The
@@ -268,41 +277,41 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   { type: "api_key", name: "OpenAI API Key", evidence: "prefix", regex: /\b(sk-[a-zA-Z0-9]{20,})/g },
   { type: "api_key", name: "Google API Key", evidence: "prefix", regex: /\b(AIza[0-9A-Za-z_-]{35})\b/g },
   { type: "api_key", name: "xAI API Key", evidence: "prefix", regex: /\b(xai-[a-zA-Z0-9]{20,})/g },
-  { type: "api_key", name: "Stripe Live Key", evidence: "prefix", regex: /\b(sk_live_[a-zA-Z0-9]{20,})/g, confirmed: { is: (v) => v.length >= 32 && hasRandomTexture(v.slice(8)), source: "docs.stripe.com/keys (prefix)" } },
-  { type: "api_key", name: "Stripe Test Key", evidence: "prefix", regex: /\b(sk_test_[a-zA-Z0-9]{20,})/g, confirmed: { is: (v) => v.length >= 32 && hasRandomTexture(v.slice(8)), source: "docs.stripe.com/keys (prefix)" } },
-  { type: "api_key", name: "Sendgrid Key", evidence: "prefix", regex: /\b(SG\.[a-zA-Z0-9_-]{22,}\.[a-zA-Z0-9_-]{20,})/g, confirmed: { is: (v) => /^SG\.[\w-]{22}\.[\w-]{43}$/.test(v) && hasRandomTexture(v), source: "Twilio's documentation (69 characters)" } },
+  { type: "api_key", name: "Stripe Live Key", evidence: "prefix", regex: /\b(sk_live_[a-zA-Z0-9]{20,})/g, confirmed: { is: (v) => v.length >= 32 && isKeyBody(8)(v), source: "vendor page: Stripe, API keys (prefix); the shortest length, 24, is assumed" } },
+  { type: "api_key", name: "Stripe Test Key", evidence: "prefix", regex: /\b(sk_test_[a-zA-Z0-9]{20,})/g, confirmed: { is: (v) => v.length >= 32 && isKeyBody(8)(v), source: "vendor page: Stripe, API keys (prefix); the shortest length, 24, is assumed" } },
+  { type: "api_key", name: "Sendgrid Key", evidence: "prefix", regex: /\b(SG\.[a-zA-Z0-9_-]{22,}\.[a-zA-Z0-9_-]{20,})/g, confirmed: { is: (v) => /^SG\.[\w-]{22}\.[\w-]{43}$/.test(v) && isKeyBody(3)(v), source: "vendor page: Twilio SendGrid, API keys (69 characters); the parts are assumed" } },
   { type: "api_key", name: "Linear API Key", evidence: "prefix", regex: /\b(lin_api_[a-zA-Z0-9]{20,})/g },
-  { type: "api_key", name: "WooCommerce Consumer Key", evidence: "prefix", regex: /\b(ck_[a-f0-9]{40})\b/g, confirmed: { is: isMixedHex, source: "WooCommerce REST documentation (prefix), wc_rand_hash (40 hex)" } },
-  { type: "api_key", name: "WooCommerce Consumer Secret", evidence: "prefix", regex: /\b(cs_[a-f0-9]{40})\b/g, confirmed: { is: isMixedHex, source: "WooCommerce REST documentation (prefix), wc_rand_hash (40 hex)" } },
+  { type: "api_key", name: "WooCommerce Consumer Key", evidence: "prefix", regex: /\b(ck_[a-f0-9]{40})\b/g, confirmed: { is: isMixedHex, source: "vendor page: WooCommerce REST API (prefix); 40 hex from its wc_rand_hash, from memory" } },
+  { type: "api_key", name: "WooCommerce Consumer Secret", evidence: "prefix", regex: /\b(cs_[a-f0-9]{40})\b/g, confirmed: { is: isMixedHex, source: "vendor page: WooCommerce REST API (prefix); 40 hex from its wc_rand_hash, from memory" } },
   { type: "api_key", name: "Square Token", evidence: "prefix", regex: /\b(sq0[a-z]{3}-[a-zA-Z0-9_-]{20,})/g },
   // Not `vercel_` and anything: no token starts so but a blob store's, and
   // `vercel_dashboard_settings_page` was hidden as one.
-  { type: "api_key", name: "Vercel Token", evidence: "prefix", regex: /\b(vc[piark]_[A-Za-z0-9]{24,}|vercel_blob_rw_[A-Za-z0-9]+_[A-Za-z0-9]{20,})/g, accept: (v) => /\d/.test(v), confirmed: { is: (v) => v.startsWith("vc") && hasRandomTexture(v), source: "Vercel changelog, new token formats (prefix)" } },
+  { type: "api_key", name: "Vercel Token", evidence: "prefix", regex: /\b(vc[piark]_[A-Za-z0-9]{24,}|vercel_blob_rw_[A-Za-z0-9]+_[A-Za-z0-9]{20,})/g, accept: (v) => /\d/.test(v), confirmed: { is: (v) => v.startsWith("vc") && v.length >= 44 && isKeyBody(4)(v), source: "vendor page: Vercel changelog, new token formats (prefix); the length is assumed" } },
   { type: "api_key", name: "Google OAuth Token", evidence: "prefix", regex: /\b(ya29\.[\w.-]{20,})/g },
-  { type: "api_key", name: "npm Token", evidence: "prefix", regex: /\b(npm_[a-zA-Z0-9]{36,})/g, confirmed: { is: (v) => v.length === 40 && hasRandomTexture(v), source: "GitHub changelog 2021-09-23 (prefix, base62 checksum at the end)" } },
-  { type: "api_key", name: "Supabase Token", evidence: "prefix", regex: /\b(sbp_[a-zA-Z0-9]{20,})/g, confirmed: { is: (v) => /^sbp_[a-f0-9]{40}$/.test(v) && isMixedHex(v), source: "Supabase Management API reference (prefix, 40 characters)" } },
+  { type: "api_key", name: "npm Token", evidence: "prefix", regex: /\b(npm_[a-zA-Z0-9]{36,})/g, confirmed: { is: (v) => v.length === 40 && isKeyBody(4)(v), source: "vendor page: GitHub changelog 2021-09-23 (prefix, checksum); gitleaks (36 characters)" } },
+  { type: "api_key", name: "Supabase Token", evidence: "prefix", regex: /\b(sbp_[a-zA-Z0-9]{20,})/g, confirmed: { is: (v) => /^sbp_[a-f0-9]{40}$/.test(v) && isMixedHex(v), source: "vendor page: Supabase Management API (a masked example of 40 characters)" } },
   // A token this app issues another Agent X or an app on this computer (mcp-serve/peer-auth.ts).
-  { type: "api_key", name: "Local Agent X Peer Token", evidence: "prefix", regex: /\b(laxpeer_[A-Za-z0-9_-]{40,})/g, confirmed: { is: (v) => hasRandomTexture(v), source: "mcp-serve/peer-auth.ts" } },
+  { type: "api_key", name: "Local Agent X Peer Token", evidence: "prefix", regex: /\b(laxpeer_[A-Za-z0-9_-]{40,})/g, confirmed: { is: isKeyBody(8), source: "this app: mcp-serve/peer-auth.ts" } },
 
   // ── Cloud provider ──
-  { type: "cloud", name: "AWS Access Key", evidence: "prefix", regex: /\b(AKIA[A-Z0-9]{16})/g, confirmed: { is: (v) => /^AKIA[A-Z2-7]{16}$/.test(v) && /\d/.test(v) && !v.endsWith("EXAMPLE"), source: "AWS IAM identifiers (prefix); gitleaks (20 characters, base32)" } },
+  { type: "cloud", name: "AWS Access Key", evidence: "prefix", regex: /\b(AKIA[A-Z0-9]{16})/g, confirmed: { is: (v) => /^AKIA[A-Z2-7]{16}$/.test(v) && !readsAsCapitalWords(v.slice(4)) && !v.endsWith("EXAMPLE"), source: "vendor page: AWS, IAM identifiers (prefix); gitleaks (20 characters, base32)" } },
   // A name and a length: forty characters with no structure of their own.
   { type: "cloud", name: "AWS Secret Key", evidence: "prefix", regex: /(?:aws_secret_access_key|secret_key)\s*[:=]\s*["']?([A-Za-z0-9/+=]{40})["']?/gi },
   { type: "cloud", name: "GCP Service Account", evidence: "marker", regex: /"type"\s*:\s*"service_account"/g },
 
   // ── Version control ──
   { type: "vcs", name: "GitHub PAT", evidence: "prefix", regex: /\b(ghp_[a-zA-Z0-9]{36,})/g, confirmed: GITHUB_FORMAT },
-  { type: "vcs", name: "GitHub Fine-grained PAT", evidence: "prefix", regex: /\b(github_pat_[a-zA-Z0-9_]{20,})/g, confirmed: { is: (v) => v.length >= 60 && hasRandomTexture(v.slice(11)), source: "GitHub: about authentication (prefix)" } },
+  { type: "vcs", name: "GitHub Fine-grained PAT", evidence: "prefix", regex: /\b(github_pat_[a-zA-Z0-9_]{20,})/g, confirmed: { is: (v) => /^github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59}$/.test(v) && isKeyBody(11)(v), source: "vendor page: GitHub, about authentication (prefix); gitleaks (82 characters); the two parts are assumed" } },
   { type: "vcs", name: "GitHub OAuth", evidence: "prefix", regex: /\b(gho_[a-zA-Z0-9]{36,})/g, confirmed: GITHUB_FORMAT },
   // An installation token is `ghs_`, the app's id and a JWT since April 2026.
   { type: "vcs", name: "GitHub App", evidence: "prefix", regex: /\b(ghs_(?:[a-zA-Z0-9]{36,}|[a-zA-Z0-9]{1,20}_eyJ[\w-]{10,400}\.eyJ[\w-]{10,}\.[\w-]{20,}))/g, confirmed: { is: (v) => v.includes(".eyJ") || GITHUB_FORMAT.is(v), source: `${GITHUB_FORMAT.source}; ghs_APPID_JWT` } },
   { type: "vcs", name: "GitHub User-to-Server", evidence: "prefix", regex: /\b(ghu_[a-zA-Z0-9]{36,})/g, confirmed: GITHUB_FORMAT },
   { type: "vcs", name: "GitHub Refresh Token", evidence: "prefix", regex: /\b(ghr_[a-zA-Z0-9]{36,})/g, confirmed: GITHUB_FORMAT },
-  { type: "vcs", name: "GitLab PAT", evidence: "prefix", regex: /\b(glpat-[a-zA-Z0-9_-]{20,})/g, confirmed: { is: (v) => hasRandomTexture(v.slice(6)), source: "docs.gitlab.com/security/tokens (prefix)" } },
+  { type: "vcs", name: "GitLab PAT", evidence: "prefix", regex: /\b(glpat-[a-zA-Z0-9_-]{20,})/g, confirmed: { is: isKeyBody(6), source: "vendor page: GitLab, token overview (prefix); gitleaks (20 characters)" } },
 
   // ── Communication ──
-  { type: "comm", name: "Slack Token", evidence: "prefix", regex: /\b(xox[bpas]-[a-zA-Z0-9-]{20,})/g, confirmed: { is: (v) => /^xox[bpas]-(?:\d{9,14}-){1,3}[A-Za-z0-9]{24,64}$/.test(v), source: "docs.slack.dev/authentication/tokens (prefix, 32-character secret)" } },
-  { type: "comm", name: "Telegram Bot Token", evidence: "prefix", regex: /\b(\d{8,10}:[A-Za-z0-9_-]{35})\b/g, confirmed: { is: (v) => hasRandomTexture(v.slice(v.indexOf(":"))), source: "core.telegram.org/bots/api (an id, a colon and 35 characters)" } },
+  { type: "comm", name: "Slack Token", evidence: "prefix", regex: /\b(xox[bpas]-[a-zA-Z0-9-]{20,})/g, confirmed: { is: (v) => /^xox[bpas]-(?:\d{9,14}-){1,3}[A-Za-z0-9]{24,64}$/.test(v) && !readsAsWords(v.slice(v.lastIndexOf("-") + 1)), source: "vendor page: Slack, tokens (prefix, a secret of 32 as a rule); gitleaks (the numbers before it)" } },
+  { type: "comm", name: "Telegram Bot Token", evidence: "prefix", regex: /\b(\d{8,10}:[A-Za-z0-9_-]{35})(?!\w)/g, confirmed: { is: (v) => v.includes(":A") && !readsAsWords(v.slice(v.indexOf(":") + 1)), source: "vendor page: Telegram Bot API (its example: an id, a colon, 35 characters from an A); gitleaks (the same)" } },
   // The first segment is base64 of a snowflake user id — 24 chars for an
   // 18-digit id, 28 for a 20-digit one — so it is BOUNDED. Left open as
   // `{23,}` it was the one catastrophic backtracker in the catalog: on a long
@@ -311,7 +320,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // `\.`, and unwound a character at a time from every `M`/`N` — O(n^2). It
   // measured 1634ms of the 1638ms spent scanning one 150KB view, and 21.8s of
   // a 21.9s encoded-view scan. An upper bound costs no real token.
-  { type: "comm", name: "Discord Token", evidence: "prefix", regex: /([MN][A-Za-z\d]{23,32}\.[\w-]{6}\.[\w-]{27,})/g, confirmed: { is: (v) => /^\d{17,20}$/.test(Buffer.from(v.split(".")[0], "base64").toString("latin1")), source: "Discord API reference (the bot's numeric id in base64, then two parts)" } },
+  { type: "comm", name: "Discord Token", evidence: "prefix", regex: /([MN][A-Za-z\d]{23,32}\.[\w-]{6}\.[\w-]{27,})/g, confirmed: { is: (v) => /^\d{17,20}$/.test(Buffer.from(v.split(".")[0], "base64").toString("latin1")), source: "vendor page: Discord API reference (its example: the bot's numeric id in base64, then two parts)" } },
 
   // ── Cryptographic ──
   { type: "crypto", name: "Private Key (PEM)", evidence: "format", source: "RFC 7468", block: true, regex: /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----[\s\S]*?-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g },

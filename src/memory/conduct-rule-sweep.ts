@@ -103,6 +103,20 @@ function copyWithContent(db: InstanceType<typeof Database>, hasFts: boolean, id:
   return newId;
 }
 
+/** Three letters or digits in a row, of any script. A vowel sign written as a
+ *  mark counts as one (दवा is three); it can't open the run. */
+const THREE_IN_A_ROW = /[\p{L}\p{N}_](?:[\p{L}\p{N}_]|(?=\p{M})\p{Alphabetic}){2}/u;
+/** Two in a row where each is a syllable or a word of its own (素食, 채식, キー). */
+const TWO_SYLLABLES = /(?:(?=[\p{L}\p{N}])[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]){2}/u;
+/** Marks that are no letter of their own: accents, viramas, an emoji's variation selector. */
+const SILENT_MARKS = /(?!\p{Alphabetic})[\p{Mn}\p{Mc}]/gu;
+
+/** What is left of a fact once its rule is out still says something. */
+export function worthKeeping(rest: string): boolean {
+  const letters = rest.normalize("NFC").replace(SILENT_MARKS, "");
+  return THREE_IN_A_ROW.test(letters) || TWO_SYLLABLES.test(letters);
+}
+
 /** Take the rules out of every live fact that holds one the user did not ask for. */
 export function sweepConductRuleFacts(db: InstanceType<typeof Database>, hasFts: boolean): ConductFactSweep {
   const result: ConductFactSweep = { ended: [] };
@@ -116,7 +130,7 @@ export function sweepConductRuleFacts(db: InstanceType<typeof Database>, hasFts:
     if (cleaned.removed.length === 0) continue;
     const rest = cleaned.text.trim();
     withFactActor(db, "conduct-rule-sweep", () => {
-      const replacedBy = /\w{3}/.test(rest) ? copyWithContent(db, hasFts, row.id, rest) : undefined;
+      const replacedBy = worthKeeping(rest) ? copyWithContent(db, hasFts, row.id, rest) : undefined;
       const ended = invalidateFact(db, row.id, {
         by: "conduct-rule",
         reason: `took out a model-written rule for how to treat the user: ${cleaned.removed.join(" ")}`,

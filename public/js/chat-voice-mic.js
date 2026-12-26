@@ -389,6 +389,7 @@ function cleanupVoiceResources() {
   voiceBrowserTtsActive = false;
   _voiceBrowserTtsBuf = "";
   voiceWS = null; voiceCtx = null; voiceMicNode = null; voicePlaybackNode = null; voiceMicStream = null;
+  endVoiceTurn();
   voiceCurrentMsgEl = null; voiceCurrentMsgBody = null; voiceCurrentMsgText = '';
   if (voicePartialEl) { try { voicePartialEl.remove(); } catch {} voicePartialEl = null; }
   const ttsBtn = document.getElementById('tts-toggle');

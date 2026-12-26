@@ -61,7 +61,8 @@ beforeEach(() => {
 	(window as any).activeChat = null;
 	(window as any).updateVoiceUI = vi.fn();
 	(window as any).appendDictatedText = vi.fn();
-	(window as any).thinkingHTML = () => "<span>thinking</span>";
+	// The reply bubble's own content is chat-voice-turn-now.js's (its test covers it).
+	(window as any).beginVoiceTurn = vi.fn();
 	// Deterministic rAF so the agent_start re-pin runs inline.
 	(window as any).requestAnimationFrame = (cb: () => void) => { cb(); return 0; };
 	// Stand-in for chat-helpers.js addMessageEl: append the bubble and, for

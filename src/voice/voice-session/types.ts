@@ -7,6 +7,12 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import type { VoiceAttachment } from "../audio-ws.js";
 import type { VoiceDevice } from "../../channel-context.js";
 
+/** One tool call of a spoken turn starting or ending, as the page's status line
+ *  names it (server/voice-tool-steps.ts makes them, credentials masked). */
+export type VoiceToolStep =
+  | { type: "tool_start"; toolName: string; toolCallId?: string; args: Record<string, string | number | boolean> }
+  | { type: "tool_end"; toolName: string; toolCallId?: string };
+
 export interface VoiceTurnInput {
   text: string;
   /** What the user showed the agent with these words (utterance-media.ts). */
@@ -27,6 +33,9 @@ export interface VoiceTurnInput {
   onVisual?: (kind: "emoji" | "text" | "shape" | "mood", value: string, durationMs: number) => void;
   /** A card the agent showed (show_card's metadata.card): drawn in the chat, not spoken. */
   onCard?: (card: Record<string, unknown>) => void;
+  /** A tool call started or ended: what the turn is doing, for the screen. Set on
+   *  the desktop only; the phone's contract has no such frame. */
+  onToolStep?: (step: VoiceToolStep) => void;
   /** Wait for the user's next words as the answer to a question the turn just
    *  spoke (a spoken approval): they do not start a turn and do not barge in.
    *  Resolves null when the window closes, the turn ends, or `cancel` fires. */

@@ -47,6 +47,9 @@ function handleVoiceWsMessage(e) {
   try { msg = JSON.parse(e.data); } catch { return; }
 
   switch (msg.type) {
+    case 'ready': noteVoiceCall(msg.sessionId); break;
+    case 'tool_start':
+    case 'tool_end': noteVoiceTurnEvent(msg); break;
     case 'voice_ready':
       if (voicePlaybackNode && msg.ttsSampleRate) {
         voicePlaybackNode.port.postMessage({ cmd: 'setRate', rate: msg.ttsSampleRate });
@@ -94,32 +97,7 @@ function handleVoiceWsMessage(e) {
       // tries to start a turn, just drop the events instead of injecting
       // a phantom assistant bubble into the chat thread.
       if (dictateMode) break;
-      _voiceStopContinuing();
-      // Any live-partial bubble still on screen here is an orphan — the real
-      // utterance was already committed by `final` (that's what triggered this
-      // turn), so a leftover preview is echo/noise that would otherwise sit
-      // blinking until the next vad_speech_start. (Also the only cleanup path
-      // for the browser STT tier, which never emits vad_speech_start.)
-      if (voicePartialEl) { try { voicePartialEl.remove(); } catch {} voicePartialEl = null; }
-      if (typeof addMessageEl === 'function') {
-        voiceCurrentMsgEl = addMessageEl('assistant', '');
-        voiceCurrentMsgBody = voiceCurrentMsgEl?.querySelector('.msg-body');
-        if (voiceCurrentMsgBody) voiceCurrentMsgBody.innerHTML = thinkingHTML();
-      }
-      voiceCurrentMsgText = '';
-      // addMessageEl just migrated pin-bottom onto the new assistant bubble,
-      // so for the first time this turn there is a viewport of room below the
-      // utterance. Re-run the pin-to-top that clamped at max-scroll when the
-      // utterance was still the last element — this is what keeps the spoken
-      // prompt (and the thread above it) on screen while the reply streams
-      // below it, mirroring chat-send.js's rAF pin for typed turns.
-      const pinEl = voiceLastUserEl;
-      if (pinEl && typeof pinEl.scrollIntoView === 'function') {
-        requestAnimationFrame(() => {
-          try { pinEl.scrollIntoView({ block: 'start' }); } catch {}
-        });
-      }
-      isSpeaking = true; updateVoiceUI();
+      _voiceStartReply();
       // Sphere stays in 'thinking' here — it transitions to 'speaking' when
       // the first audio frame actually arrives at the playback worklet,
       // which is when the user hears anything (clone synth + sentence
@@ -129,12 +107,10 @@ function handleVoiceWsMessage(e) {
     case 'assistant_delta':
       if (!voiceCurrentMsgBody) break;
       voiceCurrentMsgText += msg.text || '';
-      // Plain text, not markdown re-parsed every token: voice replies are
-      // spoken conversational text, and re-rendering the whole block per delta
-      // was the on-screen jitter. No autoscroll-to-bottom here either — that
+      // Drawn by chat-voice-turn-now.js. No autoscroll-to-bottom here: that
       // yanked the user's utterance off the top. The reply grows below the
       // pinned utterance (and is spoken), so the user keeps their read-back.
-      voiceCurrentMsgBody.textContent = voiceCurrentMsgText;
+      noteVoiceTurnEvent({ type: 'stream', delta: msg.text || '' });
       // Browser tier — server isn't sending TTS PCM frames; speak deltas
       // locally via window.speechSynthesis. Buffer until a sentence
       // terminator so we don't speak fragmented words.
@@ -162,6 +138,7 @@ function handleVoiceWsMessage(e) {
       break;
     case 'assistant_done':
     case 'assistant_interrupted':
+      endVoiceTurn();
       if (voiceCurrentMsgText.trim() && typeof activeChat !== 'undefined' && activeChat) {
         activeChat.messages.push({ role: 'assistant', content: voiceCurrentMsgText });
         activeChat.updatedAt = Date.now();
@@ -224,8 +201,8 @@ function handleVoiceWsMessage(e) {
         'Voice input switched to CPU after a GPU error — the mic works but responds slower. ' +
         'Settings → Media → Repair the Lite sidecar to fix permanently.');
       break;
+    case 'agent_error': endVoiceTurn(); // falls through: shown like the rest
     case 'voice_error':
-    case 'agent_error':
     case 'stt_error':
     case 'whisper_error':
     case 'tts_error':
@@ -238,6 +215,34 @@ function handleVoiceWsMessage(e) {
         'if this keeps happening, use Settings → Media → Repair.');
       break;
   }
+}
+
+// The agent began answering: its bubble, with the turn's status line in it.
+function _voiceStartReply() {
+  _voiceStopContinuing();
+  // Any live-partial bubble still on screen here is an orphan — the real
+  // utterance was already committed by `final` (that's what triggered this
+  // turn), so a leftover preview is echo/noise that would otherwise sit
+  // blinking until the next vad_speech_start. (Also the only cleanup path
+  // for the browser STT tier, which never emits vad_speech_start.)
+  if (voicePartialEl) { try { voicePartialEl.remove(); } catch {} voicePartialEl = null; }
+  if (typeof addMessageEl === 'function') voiceCurrentMsgEl = addMessageEl('assistant', '');
+  voiceCurrentMsgBody = voiceCurrentMsgEl?.querySelector('.msg-body');
+  beginVoiceTurn(voiceCurrentMsgBody);
+  voiceCurrentMsgText = '';
+  // addMessageEl just migrated pin-bottom onto the new assistant bubble,
+  // so for the first time this turn there is a viewport of room below the
+  // utterance. Re-run the pin-to-top that clamped at max-scroll when the
+  // utterance was still the last element — this is what keeps the spoken
+  // prompt (and the thread above it) on screen while the reply streams
+  // below it, mirroring chat-send.js's rAF pin for typed turns.
+  const pinEl = voiceLastUserEl;
+  if (pinEl && typeof pinEl.scrollIntoView === 'function') {
+    requestAnimationFrame(() => {
+      try { pinEl.scrollIntoView({ block: 'start' }); } catch {}
+    });
+  }
+  isSpeaking = true; updateVoiceUI();
 }
 
 // ── Voice issue banner ──

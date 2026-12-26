@@ -545,6 +545,7 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
    the turn's time and its tokens so far (chat-turn-flow.js). */
 .turn-now{display:flex;align-items:center;gap:8px;margin:10px 0 2px;font-size:.78rem;color:var(--muted)}
 .turn-now::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--accent);animation:turn-now-pulse 1.4s var(--loop-steps) infinite;flex:none}
+.voice-reply-text{white-space:pre-wrap}
 .turn-now-what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .turn-now-what::after{content:'…'}
 /* "(15s of 2m 11s · ↓ ~1.5k tokens)" right after the action. */

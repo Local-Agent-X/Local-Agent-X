@@ -190,6 +190,11 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
     // Told now, not at the final: the client shows the words being said in the
     // message they carry on, instead of starting a second one.
     ctx.sendEvent(continues ? { type: "tts_interrupt", continues: true } : { type: "tts_interrupt" });
+    // The reply ends here, not when the aborted run settles: a run cut off in a
+    // tool can take seconds, and an end sent then lands on the turn that
+    // replaced it and drops that turn's bubble. A finished reply already said
+    // assistant_done.
+    if (!llmDone) ctx.sendEvent({ type: "assistant_interrupted" });
     finishTurn();
   }
 
@@ -408,6 +413,9 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
           if (isClosed() || turn.signal.aborted) return;
           ctx.sendEvent({ type: "card", card });
         },
+        ...(ctx.device === "desktop" ? { onToolStep: (step) => {
+          if (!isClosed() && !turn.signal.aborted) ctx.sendEvent(step);
+        } } : {}),
         ...(ctx.mode === "dictate" ? {} : { awaitAnswer: (timeoutMs, cancel) => awaitAnswer(turn, timeoutMs, cancel) }),
       });
       answerWaiter?.(null);
@@ -417,7 +425,6 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
         // assistant row carries `_interrupted: true` (rendered for the model
         // by providers/sanitize.ts) so the next turn keeps the record.
         history = result.updatedHistory;
-        ctx.sendEvent({ type: "assistant_interrupted" });
         if (activeTurn === turn) activeTurn = null;
         return;
       }
@@ -451,7 +458,6 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
       const msg = (e as Error).message || String(e);
       if (turn.signal.aborted) {
         logger.info(`[turn] ${sid}: turn aborted (barge-in)`);
-        ctx.sendEvent({ type: "assistant_interrupted" });
       } else {
         logger.warn(`[turn] ${sid}: turn failed: ${msg}`);
         ctx.sendEvent({ type: "agent_error", message: msg });

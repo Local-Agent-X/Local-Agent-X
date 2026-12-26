@@ -13,14 +13,14 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2752 non-test source files · 14 oversized · 350 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2753 non-test source files · 14 oversized · 350 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 257 | 39 | XL |  |
-| `src/security/` | 239 | 88 | XL | 2 |
+| `src/security/` | 240 | 88 | XL | 2 |
 | `src/tools/` | 212 | 319 | XL | 3 |
 | `src/session/` | 200 | 24 | L |  |
 | `src/tool-execution/` | 150 | 113 | XL | 2 |
@@ -49,10 +49,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-request/` | 31 | 21 | L |  |
 | `src/context/` | 31 | 12 | M |  |
 | `src/classifiers/` | 30 | 19 | L |  |
-| `src/server/` *(entrypoint)* | 30 | 94 | XL |  |
+| `src/server/` *(entrypoint)* | 30 | 95 | XL |  |
+| `src/voice/` | 27 | 88 | XL |  |
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
-| `src/voice/` | 26 | 88 | XL |  |
 | `src/cron/` | 24 | 16 | L |  |
 | `src/persistence/` | 24 | 4 | M |  |
 | `src/integrations/` | 23 | 33 | L |  |
@@ -340,6 +340,7 @@ job. Comments are free: never cut them to fit.
 - `src/tool-execution/side-effect-journal.ts` — 310+ code lines (cap 350)
 - `src/tools/input-driver.ts` — 310+ code lines (cap 350)
 - `src/tools/spreadsheet-tools.ts` — 310+ code lines (cap 350)
+- `src/voice/voice-session/turn-runner.ts` — 310+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
 - `src/context/system-prompt-builder.ts` — 300+ code lines (cap 350)
 - `src/local-runtimes/certification-runner.ts` — 300+ code lines (cap 350)
@@ -348,7 +349,6 @@ job. Comments are free: never cut them to fit.
 - `src/screen-capture.ts` — 300+ code lines (cap 350)
 - `src/settings-schema.controls.ts` — 300+ code lines (cap 350)
 - `src/tools/process-session.ts` — 300+ code lines (cap 350)
-- `src/voice/voice-session/turn-runner.ts` — 300+ code lines (cap 350)
 - `src/auth/storage.ts` — 290+ code lines (cap 350)
 - `src/browser/runtime.ts` — 290+ code lines (cap 350)
 - `src/canonical-loop/turn-commit-store.ts` — 290+ code lines (cap 350)

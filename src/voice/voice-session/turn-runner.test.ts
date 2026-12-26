@@ -116,6 +116,41 @@ describe("voice turn machine", () => {
     expect(h.types()).not.toContain("assistant_done");
   });
 
+  it("ends a cut-off reply before the next turn begins, however long its tool takes to stop", async () => {
+    const h = harness();
+    let release!: () => void;
+    let first = true;
+    const run: VoiceTurnRunner = async (input) => {
+      if (!first) return twoDeltaRun(input);
+      first = false;
+      await new Promise<void>((r) => { release = r; });
+      return { assistantText: "", updatedHistory: input.history };
+    };
+    const machine = createVoiceTurnMachine({ ctx: h.ctx, runTurn: run, speaker: h.speaker, cancelTts: () => {}, isClosed: () => false, logger });
+
+    const slow = machine.handleFinalTranscript("check the site");
+    machine.interrupt();
+    await machine.handleFinalTranscript("never mind");
+    release();
+    await slow;
+
+    expect(h.types().filter((t) => t === "assistant_interrupted")).toHaveLength(1);
+    expect(h.types().indexOf("assistant_interrupted")).toBeLessThan(h.types().lastIndexOf("agent_start"));
+  });
+
+  it("sends the turn's tool steps to the desktop's page, and none to the phone", async () => {
+    for (const device of ["desktop", "phone"] as const) {
+      const h = harness();
+      h.ctx.device = device;
+      const run: VoiceTurnRunner = async (input) => {
+        input.onToolStep?.({ type: "tool_start", toolName: "read", toolCallId: "c1", args: { path: "a.ts" } });
+        return twoDeltaRun(input);
+      };
+      await createVoiceTurnMachine({ ctx: h.ctx, runTurn: run, speaker: h.speaker, cancelTts: () => {}, isClosed: () => false, logger }).handleFinalTranscript("hi");
+      expect(h.events.some((e) => e.type === "tool_start")).toBe(device === "desktop");
+    }
+  });
+
   it("queued turn holds until drain, then schedules playback_complete", async () => {
     vi.useFakeTimers();
     const h = harness({ queued: true });

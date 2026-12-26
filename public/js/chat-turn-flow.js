@@ -25,8 +25,9 @@
 // working never looks like it is doing nothing.
 //
 // Exposes (global): isSegmentBreak, toolSegmentsOf, renderTurnNow, formatElapsed,
-//   activitySummaryOf, turnTokenEstimate
-// External deps (resolved at call time): toolSummary (chat-tool-cards.js).
+//   activitySummaryOf, turnTokenEstimate, turnStepText
+// External deps (resolved at call time): toolSummary (chat-tool-cards.js),
+//   isProgressTool (chat-progress.js), isContentIdle, _endsInText (chat-render-artifacts.js).
 
 // Does this block start a new segment? The same test renderTimelineBlocks uses
 // to decide a block is drawn at all.
@@ -154,6 +155,23 @@ function _thinkingPhrase(now) {
   return _phrase;
 }
 
+// What a call in flight is doing: toolSummary's own phrase where it has one
+// ("Running: npm test", "Reading a.ts"); for the rest it prints the raw
+// arguments, so name the tool alone.
+function _callText(call) {
+  const summary = toolSummary(call.name, call.args || '');
+  return summary.startsWith(call.name + ' ') ? 'Running ' + call.name : summary;
+}
+
+// The step a running turn is on, for the side panel's Now (side-overview.js):
+// the call in flight, or Thinking / Writing between calls. `store` is a
+// ChatStreamStore entry or a spoken turn's (chat-voice-turn-now.js).
+function turnStepText(store) {
+  const call = _runningCall((store.toolEvents || []).filter((t) => !isProgressTool(t.name)));
+  if (call) return _callText(call);
+  return !isContentIdle(store) && !store.toolsSinceText && _endsInText(store.blocks || []) ? 'Writing' : 'Thinking';
+}
+
 // The last line of a running reply, the one place the action in flight is
 // named: "Running: npm run build… (15s of 2m 11s · ↓ ~1.5k tokens)", or
 // "Thinking… (46s · ↓ ~15 tokens)" between calls. `turn` (the live bubble
@@ -180,10 +198,7 @@ function renderTurnNow(toolEvents, turn) {
   const what = document.createElement('span');
   what.className = 'turn-now-what';
   if (call) {
-    // toolSummary's own phrase where it has one ("Running: npm test", "Reading
-    // a.ts"); for the rest it prints the raw arguments, so name the tool alone.
-    const summary = toolSummary(call.name, call.args || '');
-    what.textContent = summary.startsWith(call.name + ' ') ? 'Running ' + call.name : summary;
+    what.textContent = _callText(call);
   } else if (t.retry && typeof providerRetryText === 'function') {
     // The provider refused the request and it is re-sent at retryAt
     // (chat-provider-retry.js); the tick below counts it down.

@@ -1,10 +1,11 @@
 // ── Side panel: Overview ──
 //
 // The right panel's first view: what the chat on screen is doing now (its
-// live build or job), its project's plan and spec to read, how much of its
+// live build or job, else its reply in progress), its project's plan and spec to read, how much of its
 // context is used, and its background work. A summary over what other parts
 // already keep, so it adds no state of its own beyond the open document:
 //   agentFeedsData / visibleAgentFeeds   chat-agent-feeds*.js
+//   the reply in progress                ChatStreamStore, chat-voice-turn-now.js
 //   window.lastContextStatus             chat-status-bar-indicators.js
 //   GET /api/session-folder/docs, /doc   src/routes/session-folder.ts
 //   GET /api/session-folder/processes    the programs it started, still running
@@ -36,8 +37,9 @@ function overviewLabel(rec) {
 }
 
 // Pure: the chat's live work. `now`: the root job still running (a build, a
-// delegated task), with the worker it is on; `background`: every live record.
-function overviewWork(feeds, now) {
+// delegated task), with the worker it is on, else the reply in progress
+// (`turn`, overviewTurn); `background`: every live record.
+function overviewWork(feeds, now, turn) {
   var ids = Object.keys(feeds || {});
   var live = ids.map(function (id) { return feeds[id]; }).filter(function (r) { return r && !isTerminalStatus(r.status); });
   var roots = live.filter(function (r) { return !r.parentOpId || !feeds[r.parentOpId]; });
@@ -49,9 +51,19 @@ function overviewWork(feeds, now) {
     if (r && (r.id === root.id || r.parentOpId === root.id)) tokens += Number(r.totalTokens) || 0;
   }
   return {
-    now: root ? { id: root.id, title: overviewLabel(root), on: worker ? overviewLabel(worker) : '', elapsed: jobElapsedLabel(root.startedAt, 0, now), tokens: tokens } : null,
+    now: root ? { id: root.id, title: overviewLabel(root), on: worker ? overviewLabel(worker) : '', elapsed: jobElapsedLabel(root.startedAt, 0, now), tokens: tokens }
+      : turn ? { id: '', title: 'Working on your message', on: turn.step, elapsed: formatElapsed(now - turn.startedAt), tokens: 0 } : null,
     background: live.map(function (r) { return { id: r.id, title: overviewLabel(r), status: r.status }; }),
   };
+}
+
+// The reply in progress in this chat, typed (ChatStreamStore) or spoken
+// (chat-voice-turn-now.js), or null. Only jobs counted once, so this said
+// "Nothing running" through every ordinary reply (2026-12-25).
+function overviewTurn(chatId) {
+  var typed = window.ChatStreamStore && ChatStreamStore.isStreaming(chatId) ? ChatStreamStore.get(chatId) : null;
+  var entry = typed || (typeof voiceTurnOf === 'function' ? voiceTurnOf(chatId) : null);
+  return entry ? { step: turnStepText(entry), startedAt: entry.turnStartedMs || Date.now() } : null;
 }
 
 // Pure: the documents in reading order: the known ones first, then the rest by name.
@@ -89,7 +101,7 @@ function overviewHtml(view) {
   var o = v.open || {};
   var w = v.work || { now: null, background: [] };
   var now = w.now
-    ? '<div class="overview-open" data-overview-job="' + esc(w.now.id) + '" title="Open in Agents">' +
+    ? (w.now.id ? '<div class="overview-open" data-overview-job="' + esc(w.now.id) + '" title="Open in Agents">' : '<div>') +
       '<div class="overview-now-title">' + esc(w.now.title) + '</div>' +
       (w.now.on ? '<div class="overview-muted">' + esc(w.now.on) + '</div>' : '') +
       '<div class="overview-muted">' + esc(w.now.elapsed) + (w.now.tokens > 0 ? ' · ' + esc(formatTokens(w.now.tokens)) + ' tokens' : '') + '</div></div>'
@@ -262,7 +274,7 @@ function renderOverview() {
   var feeds = typeof visibleAgentFeeds === 'function' ? visibleAgentFeeds() : (typeof agentFeedsData !== 'undefined' ? agentFeedsData : {});
   var files = typeof _chatChangeEvents === 'function' ? _chatChangeEvents() : [];
   var changes = { files: files.length, added: files.reduce(function (n, f) { return n + f.added; }, 0), removed: files.reduce(function (n, f) { return n + f.removed; }, 0) };
-  var html = overviewHtml({ open: open, asked: document.querySelectorAll('#messages .msg.user').length, changes: changes, work: overviewWork(feeds, Date.now()), docs: overviewState.docs, context: window.lastContextStatus || null, processes: overviewChatId() === overviewState.chatId ? overviewState.processes : [] });
+  var html = overviewHtml({ open: open, asked: document.querySelectorAll('#messages .msg.user').length, changes: changes, work: overviewWork(feeds, Date.now(), overviewTurn(overviewChatId())), docs: overviewState.docs, context: window.lastContextStatus || null, processes: overviewChatId() === overviewState.chatId ? overviewState.processes : [] });
   // The 2-second refresh redraws only when something changed, so an open
   // dropdown keeps its scroll and a selection in it survives.
   if (body._html !== html) { body._html = html; body.innerHTML = html; }

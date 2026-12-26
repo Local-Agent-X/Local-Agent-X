@@ -32,6 +32,7 @@ import { OP_TYPE } from "../ops/op-types.js";
 import { ThreatEngine } from "../threat/threat-engine.js";
 import { withAttachedFiles, withoutAttachedFiles, type VoiceTurnInput, type VoiceTurnRunner } from "../voice/voice-session/index.js";
 import { VOICE_BUSY_REPLY, canaryWatch, carriedToolRows, carriedHarnessRows, claimVoiceTurn, isCardMetadata, commitVoiceTurn, spokenReplyRow, spokenUserRow, voiceTurnRows, type VoiceTurnSlot } from "./voice-turn-guard.js";
+import { voiceToolStep } from "./voice-tool-steps.js";
 import { createVoiceTurnClock, type VoiceTurnClock } from "./voice-turn-timing.js";
 import { pinnedRequestOverrides } from "../session/model-pin.js";
 import { providerSearchIn, type SearchArgs } from "../providers/provider-search-history.js";
@@ -164,7 +165,7 @@ export async function setupVoiceWs(deps: {
     // end-of-turn memory pass, and the threat engine with its canary watch. It
     // differs in having no fallback chain (voice picks the configured provider;
     // an error surfaces as agent_error to the client, which will retry).
-    const runVoiceTurn = async ({ text, attachments, continuationOf, device, onDelta, onVisual, onCard, awaitAnswer }: VoiceTurnInput, sessionId: string, slot: VoiceTurnSlot, clock: VoiceTurnClock) => {
+    const runVoiceTurn = async ({ text, attachments, continuationOf, device, onDelta, onVisual, onCard, onToolStep, awaitAnswer }: VoiceTurnInput, sessionId: string, slot: VoiceTurnSlot, clock: VoiceTurnClock) => {
       // Durable, continuous memory: load the persisted thread from the same
       // store text chat uses, rather than a per-connection in-memory history
       // that resets on every reconnect. The client sends the chat thread's own
@@ -226,6 +227,8 @@ export async function setupVoiceWs(deps: {
       const canaryTripped = canaryWatch(threatEngine, slot.abort);
       const approvals = createSpokenApprovals({ speak: (line) => onDelta(hygiene.said(line)), awaitAnswer, turnSignal: slot.signal, log: (line) => logger.info(line) });
       const onEvent = (event: ServerEvent) => {
+        const step = onToolStep && voiceToolStep(event);
+        if (step) onToolStep(step);
         if (event.type === "stream" && "delta" in event && event.delta) {
           clock.firstToken();
           if (canaryTripped(event.delta)) return;

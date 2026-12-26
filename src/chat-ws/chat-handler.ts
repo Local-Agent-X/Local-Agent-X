@@ -20,10 +20,6 @@ export interface ChatFrameMeta {
   /** The owner sent this message themselves, from a signed-in client. Absent
    *  for a message the app posts into a chat (session/turn-starter.ts). */
   typed?: true;
-  /** The page wrote the words of this `typed` message (the owner clicked a
-   *  button that sends them), so memory does not learn them as the owner's.
-   *  No gate reads it: the click is still the owner acting. */
-  composedByApp?: true;
   /** The part of a message without `typed` that is the owner's own text: all of
    *  a reply to an inbox item, and of messages joined as a turn ended, the ones
    *  they typed. What the turn may learn as their words; no gate reads it. */

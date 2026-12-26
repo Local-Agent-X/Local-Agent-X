@@ -31,7 +31,7 @@ import { agentOriginPorts } from "../security/layer/agent-origin-port.js";
 import { createLogger } from "../logger.js";
 import { liveQuickCommandDeps, runQuickCommand } from "../drive-mode/quick-commands.js";
 import { startTurnSurface } from "../drive-mode/turn-surface.js";
-import { APP_TURN, OWNER_TURN, OWNER_TURN_APP_WORDS } from "../session/turn-starter.js";
+import { APP_TURN, OWNER_TURN } from "../session/turn-starter.js";
 const logger = createLogger("server.lifecycle");
 
 // Re-export for backward compatibility — server/index.ts imports it from here.
@@ -171,7 +171,7 @@ export function wireWsChat(deps: {
         clientMessageId: meta?.clientMessageId,
         injectId: meta?.injectId,
         joinedMessageIds: meta?.joinedMessageIds,
-        startedBy: meta?.typed ? (meta.composedByApp ? OWNER_TURN_APP_WORDS : OWNER_TURN) : meta?.typedText ? { who: "app", typedText: meta.typedText } : APP_TURN,
+        startedBy: meta?.typed ? OWNER_TURN : meta?.typedText ? { who: "app", typedText: meta.typedText } : APP_TURN,
       });
     } catch (e) {
       const msg = (e as Error).message;

@@ -49,9 +49,8 @@ function answeredByVoice(sessionId: string, text: string, clientInjectId?: strin
 
 /** Handle one `inject` frame. Synchronous by contract — see the import note.
  *  `attachments`: files sent with the message; they go wherever its text goes.
- *  `clientMessageId`: its id, when it came in as a `chat` frame.
- *  `composedByApp`: the page wrote its words (ChatFrameMeta.composedByApp). */
-export function handleInject(sessionId: string, text: string, clientInjectId?: string, attachments: RawAttachment[] = [], clientMessageId?: string, composedByApp?: true): void {
+ *  `clientMessageId`: its id, when it came in as a `chat` frame. */
+export function handleInject(sessionId: string, text: string, clientInjectId?: string, attachments: RawAttachment[] = [], clientMessageId?: string): void {
   // A link typed mid-turn vouches for its own ids, like one in a new message.
   recordUserLinks(sessionId, text);
   try {
@@ -99,7 +98,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
         // re-emits it BELOW the very answer it produced, and app-sync skips
         // hydrate for the active chat so a reload doesn't clear it either.
         if (clientInjectId) broadcastToSession(sessionId, { type: "inject_consumed", injectId: clientInjectId });
-        handler(sessionId, text, attachments, { typed: true, ...(composedByApp ? { composedByApp } : {}), ...sentIdsOfInject({ id: clientInjectId ?? "", clientMessageId }) });
+        handler(sessionId, text, attachments, { typed: true, ...sentIdsOfInject({ id: clientInjectId ?? "", clientMessageId }) });
         return;
       }
       logger.warn(`[ws-chat] inject dropped sess=${sessionId} — no live ops and no chat handler`);
@@ -126,7 +125,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
       broadcastToSession(sessionId, { type: "inject_consumed", injectId: dupId });
       return;
     }
-    const injectId = pushInject(sessionId, text, clientInjectId, attachments, clientMessageId, true, composedByApp);
+    const injectId = pushInject(sessionId, text, clientInjectId, attachments, clientMessageId, true);
     // A queued message is read at the agent's next step, and a shell command
     // holds that step until it returns. So every command the chat waits on
     // moves to the background now (it keeps running; the agent reaches it with
@@ -208,7 +207,7 @@ function promoteOrphanedInjects(sessionId: string): void {
     // handed over waits in the same queue, so the turn is also told which part
     // the user typed.
     const text = items.map(i => i.text).join("\n\n");
-    const typedText = items.filter(i => i.typed && !i.composedByApp).map(i => i.text).join("\n\n");
+    const typedText = items.filter(i => i.typed).map(i => i.text).join("\n\n");
     logger.info(`[ws-chat] promoting ${items.length} undrained inject(s) to a new turn sess=${sessionId} len=${text.length} (lock released, queue not empty)`);
     // Turn first, acks second — the reverse of the fresh-turn branch, because
     // here the text is already OUT of the queue: a throwing broadcast must not

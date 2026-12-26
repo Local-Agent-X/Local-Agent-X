@@ -5,11 +5,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ServerContext } from "../server-context.js";
 import type { ServerEvent } from "../types.js";
 
-const turn = vi.hoisted(() => ({ startedBy: undefined as unknown, sink: (() => {}) as (e: unknown) => void, finish: () => {}, started: false }));
+const turn = vi.hoisted(() => ({ sink: (() => {}) as (e: unknown) => void, finish: () => {}, started: false }));
 vi.mock("./chat/run-chat-turn.js", () => ({
-  runChatTurn: ({ sseSink, startedBy }: { sseSink: (e: unknown) => void; startedBy: unknown }) => new Promise<void>((resolve) => {
+  runChatTurn: ({ sseSink }: { sseSink: (e: unknown) => void }) => new Promise<void>((resolve) => {
     turn.sink = sseSink;
-    turn.startedBy = startedBy;
     turn.finish = resolve;
     turn.started = true;
   }),
@@ -21,7 +20,7 @@ const { sessionAttended } = await import("../chat-ws/broadcast.js");
 const ORIGIN = "http://localhost:7007";
 const KEY = "ghp_" + "a".repeat(40);
 
-function open(sessionId: string, fields: Record<string, unknown> = {}, role = "operator") {
+function open(sessionId: string) {
   const written: string[] = [];
   const head: unknown[] = [];
   const res = {
@@ -31,29 +30,13 @@ function open(sessionId: string, fields: Record<string, unknown> = {}, role = "o
     write: (s: string) => written.push(s),
     end() { this.writableEnded = true; },
   };
-  const req = { headers: { origin: ORIGIN }, async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ message: "hi", sessionId, ...fields })); } } as unknown as IncomingMessage;
-  const handled = handleChatRoutes("POST", new URL(`${ORIGIN}/api/chat`), req, res as unknown as ServerResponse, {} as ServerContext, role as Parameters<typeof handleChatRoutes>[5]);
+  const req = { headers: { origin: ORIGIN }, async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ message: "hi", sessionId })); } } as unknown as IncomingMessage;
+  const handled = handleChatRoutes("POST", new URL(`${ORIGIN}/api/chat`), req, res as unknown as ServerResponse, {} as ServerContext, "operator");
   return { written, head, res, handled };
 }
 
 beforeEach(() => { turn.started = false; vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
-
-describe("who POST /api/chat says started the turn", () => {
-  const AGENT = { who: "other", by: "the agent's own request to the chat route" };
-  it.each<[string, Record<string, unknown>, string, unknown]>([
-    ["the owner, for a typed message", {}, "operator", { who: "owner" }],
-    ["the owner with the page's words, for one the page wrote", { composedByApp: true }, "operator", { who: "owner", composedByApp: true }],
-    ["the owner, when the flag is anything but true", { composedByApp: "true" }, "operator", { who: "owner" }],
-    ["the agent, whatever it claims", { composedByApp: true }, "agent", AGENT],
-  ])("%s", async (_name, fields, role, starter) => {
-    const { handled } = open("s-starter", fields, role);
-    await vi.waitFor(() => expect(turn.started).toBe(true));
-    expect(turn.startedBy).toEqual(starter);
-    turn.finish();
-    await handled;
-  });
-});
 
 describe("POST /api/chat's stream", () => {
   it("sends its headers, a heartbeat every 15 s and each event as a data line, and closes when the turn ends", async () => {

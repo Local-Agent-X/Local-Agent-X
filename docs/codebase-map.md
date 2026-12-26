@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 257 | 39 | XL |  |
 | `src/security/` | 241 | 92 | XL | 2 |
 | `src/tools/` | 212 | 319 | XL | 3 |
-| `src/session/` | 201 | 24 | L |  |
+| `src/session/` | 200 | 24 | L |  |
 | `src/tool-execution/` | 150 | 113 | XL | 2 |
 | `src/canonical-loop/` | 117 | 355 | XL |  |
 | `src/workspace/` | 115 | 4 | M |  |
@@ -385,6 +385,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/process-tools-defs.ts` — 280+ code lines (cap 350)
 - `src/tools/shell-sightings.ts` — 280+ code lines (cap 350)
 - `src/tools/ui-automation-win.ts` — 280+ code lines (cap 350)
+- `src/chat-ws/message-router.ts#ws.on:callback` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/index.ts#startServer` — 100+ own code lines (cap 100)
 - `src/agency/handler-tools.ts#createHandlerTools` — 90+ own code lines (cap 100)
@@ -412,7 +413,6 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/checkpoint.ts#commitOwnedTurn` — 90+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/decide-outcome.ts#decideTurnOutcome` — 90+ own code lines (cap 100)
 - `src/canonical-loop/worker.ts#drive` — 90+ own code lines (cap 100)
-- `src/chat-ws/message-router.ts#ws.on:callback` — 90+ own code lines (cap 100)
 - `src/classifiers/classify-with-llm.ts#classifyWithLLM` — 90+ own code lines (cap 100)
 - `src/codex-client/index.ts#streamCodexResponse` — 90+ own code lines (cap 100)
 - `src/codex-client/stream-parse.ts#processCodexEvent` — 90+ own code lines (cap 100)

@@ -108,6 +108,7 @@ describe("no key is protected less than it was", () => {
     expect(lost("OAS", protectionOf(`x ${blob} y`))).toBe("");
     const plainest = `${Buffer.from('{"alg":"HS256"}').toString("base64url")}.${Buffer.from('{"sub":"1"}').toString("base64url")}.c2lnbmF0dXJl`;
     expect(lost("S", protectionOf(`x ${plainest} y`))).toBe("");
+    expect(lost("S", protectionOf("x ya29.a0Af\u200bByC1x2y3z4w5v6u7t8s9 y"))).toBe("");
   });
 
   it("nor is an encrypted token, or a signed one that carries plain text", () => {

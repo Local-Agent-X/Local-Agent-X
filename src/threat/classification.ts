@@ -135,6 +135,8 @@ const ALL_PATTERNS: readonly ClassificationPattern[] = [
   { label: "credentials", pattern: new RegExp(`(?:${CREDENTIAL_KEY_NAMES})\\s*[:=]\\s*["']?[^\\s"',]{8,}`, "gi"), confidence: 0.85, evidence: "label", validate: isLiveCredentialAssignment },
   // Looser than the catalog's JWT: the plainest header (`{"alg":"HS256"}`) is a
   // character too short for that one, and such a token scores all the same.
+  // One cut short scores too, as behind a zero-width character put into it.
+  { label: "credentials", pattern: /\bya29\.[0-9A-Za-z_-]+\b/, confidence: 0.9, evidence: "format" },
   { label: "credentials", found: (text) => anyJwt(text, 0, false) !== null, confidence: 0.85, evidence: "format" },
   // PII
   // An address from the last letter before its `@`: from its first, a long run

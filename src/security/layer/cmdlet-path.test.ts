@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { cmdletPath } from "./shell-lex.js";
-import { positionsWithCwd, shellDeletes } from "./shell-delete-targets.js";
+import { positionsWithCwd, shellDeletes, shellDeleteTargets } from "./shell-delete-targets.js";
 import { evaluateShellPaths } from "./shell-path-guard.js";
 
 const BASE = realpathSync(mkdtempSync(join(tmpdir(), "lax-cmdlet-path-")));
@@ -21,6 +21,19 @@ afterEach(() => { vi.unstubAllGlobals(); });
 const on = (platform: string) => vi.stubGlobal("process", Object.create(process, { platform: { value: platform } }));
 
 describe("cmdletPath", () => {
+  // PowerShell reads `C:` as a drive on every system, and there is none off
+  // Windows: the path names a place on a Windows machine and is reported as
+  // written, which the delete card and the startup-folder rule both read.
+  it("leaves a path that starts at a drive or a share as written", () => {
+    for (const platform of ["linux", "darwin", "win32"]) {
+      on(platform);
+      expect(cmdletPath("remove-item", "C:\\Users\\me\\notes.md"), platform).toBe("C:\\Users\\me\\notes.md");
+      expect(cmdletPath("get-content", "\\\\host\\share\\a.txt"), platform).toBe("\\\\host\\share\\a.txt");
+      expect(shellDeleteTargets("Remove-Item C:\\Users\\me\\notes.md"), platform).toEqual(["C:\\Users\\me\\notes.md"]);
+      expect(shellDeletes("Remove-Item -Recurse C:\\x")[0].targets, platform).toEqual(["C:\\x"]);
+    }
+  });
+
   it("respells a cmdlet's word off Windows, by verb or by alias", () => {
     for (const platform of ["linux", "darwin"]) {
       on(platform);

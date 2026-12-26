@@ -258,10 +258,13 @@ const CMDLET = /^(?:gc|sls|gci|gi|ri|ni|mi|rni|cpi|sl|sc|ac|(?:get|set|select|co
  * Node does on Windows alone, so off Windows `Remove-Item ..\..\x` was placed
  * inside the folder it climbs out of. Every rule that places a command's word
  * with `resolve` reads it through here. A word bash hands a program is left as
- * bash made it: there a backslash is part of the name.
+ * bash made it: there a backslash is part of the name. So is a path that starts
+ * at a drive or a share (`C:\x`, `\\host\share`): it names a place on a Windows
+ * machine, which no rule here can place, and it is reported as written.
  */
 export function cmdletPath(bin: string, word: string): string {
-  return process.platform !== "win32" && CMDLET.test(bin) ? word.replace(/\\/g, "/") : word;
+  if (process.platform === "win32" || !CMDLET.test(bin) || /^(?:[a-z]:|\\\\)/i.test(word)) return word;
+  return word.replace(/\\/g, "/");
 }
 
 // The basename of an executable token, lowercased, with any path prefix and a

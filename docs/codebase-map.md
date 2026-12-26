@@ -50,9 +50,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/context/` | 31 | 12 | M |  |
 | `src/classifiers/` | 30 | 19 | L |  |
 | `src/server/` *(entrypoint)* | 30 | 95 | XL |  |
-| `src/voice/` | 27 | 88 | XL |  |
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
+| `src/voice/` | 26 | 88 | XL |  |
 | `src/cron/` | 24 | 16 | L |  |
 | `src/persistence/` | 24 | 4 | M |  |
 | `src/integrations/` | 23 | 33 | L |  |

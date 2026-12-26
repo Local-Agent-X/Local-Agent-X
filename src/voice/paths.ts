@@ -26,7 +26,7 @@ export const piperVoice = (): string => join(voiceDir(), "piper", "voices", "en_
 export const kokoroModel = (): string => join(voiceDir(), "kokoro", "kokoro-v1.0.onnx");
 export const kokoroVoicesFile = (): string => join(voiceDir(), "kokoro", "voices-v1.0.bin");
 
-/** The scratch folder for audio, camera and screen files that are deleted
+/** The scratch folder for audio and screen files that are deleted
  *  after use. Resolved and created on each call, so it follows the data
  *  folder in force at the time rather than the one at import. */
 export function voiceTmpDir(): string {
@@ -36,7 +36,7 @@ export function voiceTmpDir(): string {
 }
 
 /** A fresh file path in the scratch folder. `prefix` names the caller in the
- *  file name ("cam_", "spk_"). */
+ *  file name ("cue_", "monitors_"). */
 export function tmpPath(ext: string, prefix = ""): string {
   return join(voiceTmpDir(), `${prefix}${randomBytes(6).toString("hex")}.${ext}`);
 }

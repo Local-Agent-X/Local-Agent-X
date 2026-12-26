@@ -1,5 +1,26 @@
-import { describe, it, expect } from "vitest";
-import { parseProbeOutput } from "./ffmpeg-run.js";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { parseProbeOutput, runFfmpeg, runFfmpegForLog } from "./ffmpeg-run.js";
+
+// Node stands in for ffmpeg: a real process that writes to stderr and exits non-zero.
+describe("a run that ends with an error exit", () => {
+  const FAILS = ["-e", "process.stderr.write('x'.repeat(300) + 'END'); process.exitCode = 1;"];
+  beforeEach(() => { vi.stubEnv("LAX_FFMPEG", process.execPath); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("is a failure to runFfmpeg", async () => {
+    await expect(runFfmpeg(FAILS, null, 30_000)).rejects.toThrow(/exited with code 1: x+$/);
+  });
+
+  it("gives runFfmpegForLog everything that was printed", async () => {
+    expect(await runFfmpegForLog(FAILS, 30_000)).toBe("x".repeat(300) + "END");
+  });
+
+  it("still rejects from runFfmpegForLog when it hangs or cannot start", async () => {
+    await expect(runFfmpegForLog(["-e", "setInterval(() => {}, 1000)"], 300)).rejects.toThrow(/timed out/);
+    vi.stubEnv("LAX_FFMPEG", "no-such-ffmpeg-binary");
+    await expect(runFfmpegForLog([], 5_000)).rejects.toThrow(/spawn error/);
+  });
+});
 
 // ffprobe's `default=noprint_wrappers=1` output is order-independent and lists
 // one codec_type per stream. The parse has to survive: audio-only files, files

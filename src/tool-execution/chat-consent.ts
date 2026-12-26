@@ -27,6 +27,12 @@ const YES =
   /^\s*(?:yes|yep|yeah|sure|ok(?:ay)?|go ahead|do it|approved?|confirm(?:ed)?|proceed|go for it)\b|\b(?:approved? to|go ahead and)\s+\w+|^\s*(?:delete|remove|drop|force[- ]delete)\s+(?:it|them|that|those)\b/i;
 const HEDGE = /\b(?:no|not|don'?t|do not|wait|stop|hold on|cancel|never|instead)\b|\?/i;
 
+/** A letter the English lists above cannot judge: any outside a-z, or an a-z
+ *  letter with a combining mark. "yes, но не удаляй" is not a yes read in full.
+ *  A target's own name is no exception: the model writes the command, so it
+ *  could make the refusal's words its targets. */
+const UNJUDGED_LETTER = /[^\P{L}a-zA-Z]|[a-zA-Z]\p{M}/u;
+
 /** The user's latest message and the agent message it answered. */
 export function chatTurnOf(priorMessages: readonly ChatCompletionMessageParam[] | undefined): ChatTurn {
   const user = currentHumanText(priorMessages);
@@ -59,6 +65,7 @@ function namedAsWord(text: string, target: string): boolean {
 
 export function consentedInChat(command: string, said: ChatTurn | undefined): boolean {
   if (!said || !YES.test(said.user) || HEDGE.test(said.user)) return false;
+  if (UNJUDGED_LETTER.test(said.user)) return false;
   const targets = targetsOf(command);
   if (!targets || targets.length === 0) return false;
   const named = `${said.assistant ?? ""}\n${said.user}`;

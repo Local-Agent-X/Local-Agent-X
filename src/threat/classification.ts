@@ -2,7 +2,7 @@
 // DATA CLASSIFICATION — Tag tool results with sensitivity labels
 // ═══════════════════════════════════════════════════════════════════
 
-import { CREDENTIAL_KEY_NAMES, CREDENTIAL_PATTERNS, catalogMatches, hasSecretEffect, isVendorsKey, type SecretEvidence } from "../security/secrets/index.js";
+import { CREDENTIAL_KEY_NAMES, CREDENTIAL_PATTERNS, catalogMatches, hasSecretEffect, isVendorsKey, jwtSearch, type SecretEvidence } from "../security/secrets/index.js";
 import { EXTERNAL_CONTENT_BLOCK_RE, EXTERNAL_CONTENT_UNTERMINATED_RE } from "../external-content-markers.js";
 
 export type DataLabel =
@@ -75,7 +75,8 @@ const CREDENTIAL_VALUE_NOT_LIVE: RegExp[] = [
   // A CALL expression — `z.string().min(8)`, `getToken()`. Anchored on an
   // identifier immediately before `(` so a real secret that merely CONTAINS a
   // paren (`Tr0ub4dor&3(x)`) is not excused.
-  /[A-Za-z_$][\w.$]*\(/,
+  // From the last such letter before the paren, not from every one.
+  /[A-Za-z_$][\d.]*\(/,
 ];
 
 /**
@@ -104,6 +105,9 @@ const CATALOG_SHAPES = CREDENTIAL_PATTERNS
     found: (text: string) => !catalogMatches(shape, text).next().done,
   }));
 
+/** `eyJ`, two more parts of ten characters or more: JSON inside or not. */
+const anyJwt = jwtSearch({ header: [10, Infinity], payload: [10, Infinity], signature: [10, Infinity], jsonPayload: false, endsAtWord: true, captured: true });
+
 interface ClassificationPattern {
   label: DataLabel;
   pattern?: RegExp;
@@ -131,9 +135,11 @@ const ALL_PATTERNS: readonly ClassificationPattern[] = [
   { label: "credentials", pattern: new RegExp(`(?:${CREDENTIAL_KEY_NAMES})\\s*[:=]\\s*["']?[^\\s"',]{8,}`, "gi"), confidence: 0.85, evidence: "label", validate: isLiveCredentialAssignment },
   // Looser than the catalog's JWT: the plainest header (`{"alg":"HS256"}`) is a
   // character too short for that one, and such a token scores all the same.
-  { label: "credentials", pattern: /\b(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/, confidence: 0.85, evidence: "format" },
+  { label: "credentials", found: (text) => anyJwt(text, 0, false) !== null, confidence: 0.85, evidence: "format" },
   // PII
-  { label: "pii", pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z]{2,}\b/i, confidence: 0.8 },
+  // An address from the last letter before its `@`: from its first, a long run
+  // with no `@` in it was read again from every word.
+  { label: "pii", pattern: /[A-Za-z0-9_][.%+-]*@[A-Za-z0-9.-]+\.[A-Z]{2,}\b/i, confidence: 0.8 },
   { label: "pii", pattern: /\b\d{3}[-.]?\d{3}[-.]?\d{4}\b/, confidence: 0.7 },           // US phone
   { label: "pii", pattern: /\b\+\d{1,3}[-.\s]?\d{1,4}[-.\s]?\d{3,4}[-.\s]?\d{3,4}\b/, confidence: 0.7 },  // International phone
   { label: "pii", pattern: /\(\d{3}\)\s*\d{3}[-.]?\d{4}\b/, confidence: 0.75 },           // (234) 567-8900

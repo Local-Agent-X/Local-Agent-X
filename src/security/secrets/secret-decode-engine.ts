@@ -66,7 +66,7 @@ export function maskSecret(value: string): string {
 // pattern body itself (`sk-ant-…{20,}`, `AKIA…{16}`, an `eyJ…` JWT triple) is the
 // discriminating signal — the `\b` was a cheap pre-filter, not the security.
 const DERIVED_VIEW_PATTERNS: readonly CredentialPattern[] =
-  CREDENTIAL_PATTERNS.map((p) => ({ ...p, regex: new RegExp(p.regex.source.replace(/^(?:\\b|\(\?<!\[[^\]]*\]\))/, ""), p.regex.flags) }));
+  CREDENTIAL_PATTERNS.map((p) => ({ ...p, loose: true, regex: new RegExp(p.regex.source.replace(/^(?:\\b|\(\?<!\[[^\]]*\]\))/, ""), p.regex.flags) }));
 
 /** What the views under a run hold, by the anchor-relaxed catalog: named by the
  *  first shape found, and resting on the strongest, so a guess does not speak

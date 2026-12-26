@@ -25,7 +25,7 @@ const FINDERS = [
 /** Its other exports: the table, text mechanics, sources, names of files. */
 const NOT_FINDERS = [
   "SECRET_EFFECTS", "SECRET_CLEARANCES", "hasSecretEffect", "canClearSecret", "sendVerdict", "matchTier", "readsShapes", "hasEffectWhateverFound", "restsAlsoOn", "envSecretEvidence", "disguisedEvidence",
-  "hexWordRuns", "isAnyBase64Char", "isDigit", "isHexDigit", "isStdBase64Char", "isUrlBase64Char", "isWordChar", "maximalRuns", "paddedClassRuns", "encodedFileSpans", "integrityDigestSpans", "isNameWithCode", "isCamelIdentifier", "kindChanges", "readsAsWords", "readsAsCapitalWords",
+  "hexWordRuns", "isAnyBase64Char", "isDigit", "isHexDigit", "isStdBase64Char", "isUrlBase64Char", "isWordChar", "maximalRuns", "paddedClassRuns", "encodedFileSpans", "integrityDigestSpans", "isNameWithCode", "isCamelIdentifier", "kindChanges", "jwtSearch", "blockSearch", "readsAsWords", "readsAsCapitalWords",
   "ENV_VALUE_MASK", "isMaskedDisplay", "maskForDisplay", "maskSecret", "maskValue", "isPlainNumber", "isPath", "isSwitchOrNumber", "isUrl", "isEmailAddress", "jwtRole",
   "ValueReader", "assignmentIn", "maskFrom", "parseEnvFile", "outboundPayloadParts", "isReferenceField", "isSecretScannedFile", "secretMatchPhrase",
   "ENCODED_SCHEMES", "decodeBudgetFor", "peelEncodedRuns", "decodedPayloadViews", "buildNormalizedView", "uninspectedMatch",
@@ -61,7 +61,7 @@ const ASKS: Record<string, Listed> = {
   "src/net/egress-send.ts": { uses: ["holdsLargerSecret", "scanKnownSecretValues", "userGaveSecret"], asks: ["refuse:wire", "user-typed"], why: "a secret with an approved one inside it is looked for before the approved one is taken out" },
   "src/net/egress-user-channel.ts": { uses: ["scanForSecrets"], asks: ["refuse:user-channel"], reads: ["ScanResult.clean"], why: "`clean` is the answer only while the row covers whatever is found (hasEffectWhateverFound)" },
   "src/self-edit/exfil-scan.ts": { uses: ["secretsWithEffect"], asks: ["hold:self-edit"], reads: NAMES_IT },
-  "src/threat/classification.ts": { uses: ["CREDENTIAL_KEY_NAMES", "CREDENTIAL_PATTERNS", "catalogMatches", "classifyData", "isVendorsKey"], asks: ["restrict:result"], reads: ["CredentialPattern.type compared"], ownPatterns: 2, why: "scores every key shape of the catalog, and shorter JWTs than it takes; what stands after a label has a guard of its own here, stricter than the catalog's, since a false alarm costs the chat its network" },
+  "src/threat/classification.ts": { uses: ["CREDENTIAL_KEY_NAMES", "CREDENTIAL_PATTERNS", "catalogMatches", "classifyData", "isVendorsKey"], asks: ["restrict:result"], reads: ["CredentialPattern.type compared"], ownPatterns: 1, why: "scores every key shape of the catalog, and shorter JWTs than it takes; what stands after a label has a guard of its own here, stricter than the catalog's, since a false alarm costs the chat its network" },
   "src/threat/tool-chain.ts": { uses: ["unvouchedSecretMatches"], asks: ["restrict:sent"], reads: NAMES_IT },
   "src/tool-execution/command-files.ts": { uses: ["envCredentials"], asks: ["hide:beside-template", "withhold:reshaped"] },
   "src/tool-execution/env-mask.ts": { uses: ["nameHoldsCredential"], asks: ["hide:output", "remember:env-file"], why: "a name beside a file's own value says where that value is printed" },

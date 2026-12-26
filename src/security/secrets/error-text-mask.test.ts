@@ -207,7 +207,7 @@ describe("the logger", () => {
     };
     walk(join(src, "logger.ts"));
     expect([...seen].sort()).toEqual([
-      "logger.ts", ...["char-runs", "credential-name-words", "credential-patterns", "encoded-file-spans", "entropy-detector", "error-text-mask", "evidence", "integrity-digest-spans", "known-secrets", "names-not-values", "public-values", "random-texture"]
+      "logger.ts", ...["char-runs", "credential-name-words", "credential-patterns", "encoded-file-spans", "entropy-detector", "error-text-mask", "evidence", "integrity-digest-spans", "known-secrets", "names-not-values", "public-values", "random-texture", "token-search"]
         .map((name) => `security/secrets/${name}.ts`),
     ]);
   });

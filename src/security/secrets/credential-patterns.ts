@@ -11,6 +11,7 @@ import { looksRandom, readsAsCapitalWords, readsAsWords } from "./entropy-detect
 import { hasSecretEffect, type SecretEvidence } from "./evidence.js";
 import { isCodeForCredential, isDocumentedSignIn, isFiller, isStandInValue, type MatchInContext } from "./names-not-values.js";
 import { jwtRole } from "./public-values.js";
+import { blockSearch, jwtSearch, type FindNext } from "./token-search.js";
 
 /**
  * Env-var NAME prefixes that indicate the value is credential-bearing.
@@ -36,14 +37,16 @@ export interface CredentialPattern {
   type: string;
   name: string;
   regex: RegExp;
-  /** The match signals that a credential is PRESENT but carries none of its
-   *  bytes (a PEM BEGIN line, a service-account type tag). Detection counts
-   *  it; the value masker neither hides nor registers it, since blocking the
-   *  literal `-----BEGIN CERTIFICATE-----` from ever leaving the box would
-   *  protect nothing and break every certificate upload. */
-  marker?: true;
+  /** What `regex` finds, in time linear in the text (token-search.ts), where
+   *  the regex would read a run again from every start in it. */
+  find?: FindNext;
+  /** The entry as decoded bytes are searched: it may start inside a word. */
+  loose?: true;
   /** What a match rests on (evidence.ts). `exact` and `format` are a vendor's
-   *  confirmed structure, and name who confirms it; every other is a guess. */
+   *  confirmed structure, and name who confirms it; every other is a guess. A
+   *  `marker` says a credential is near and carries none of its bytes (a key
+   *  block's first line): it counts, and is neither hidden in a result nor
+   *  registered. */
   evidence: Extract<SecretEvidence, "exact" | "format" | "prefix" | "marker" | "connection" | "label">;
   /** Who says the structure is so. */
   source?: string;
@@ -105,16 +108,24 @@ function inContext(pattern: Pick<CredentialPattern, "secretPart">, match: RegExp
   };
 }
 
+/** The next match of the entry's shape, from where its regex stands. */
+function nextMatch({ regex, find, loose }: Pick<CredentialPattern, "regex" | "find" | "loose">, text: string): RegExpExecArray | null {
+  if (!find) return regex.exec(text);
+  const match = find(text, regex.lastIndex, loose === true);
+  regex.lastIndex = match ? match.index + match[0].length : 0;
+  return match;
+}
+
 /**
  * Every match of `pattern` in `text` that is a credential: the regex's matches
  * minus those its own rules drop. Every scan of the catalog reads through
  * this, so the rules are the same for the raw text, its normalized view and its
  * decoded views.
  */
-export function* catalogMatches(pattern: Pick<CredentialPattern, "evidence" | "regex" | "accept" | "namesNotValue" | "standIn" | "secretPart">, text: string): Generator<RegExpExecArray> {
+export function* catalogMatches(pattern: Pick<CredentialPattern, "evidence" | "regex" | "find" | "loose" | "accept" | "namesNotValue" | "standIn" | "secretPart">, text: string): Generator<RegExpExecArray> {
   pattern.regex.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = pattern.regex.exec(text)) !== null) {
+  while ((match = nextMatch(pattern, text)) !== null) {
     const masked = maskedUpTo(pattern, match);
     if (masked !== null) {
       // What follows the mask in the match may be a second address with a real one.
@@ -213,6 +224,8 @@ const GITHUB_FORMAT: NonNullable<CredentialPattern["confirmed"]> = {
 const hasRandomRun = (value: string): boolean => (value.match(/[A-Za-z0-9]{20,}/g) ?? []).some((run) => /\d/.test(run) && !readsAsWords(run));
 /** A hash's characters, and not one letter repeated. */
 const isMixedHex = (value: string): boolean => new Set(value.slice(4)).size >= 8;
+const PEM_BEGIN = /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g;
+const PEM_END = /-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g;
 const DATABASE_URL = "Database Connection String";
 const DATABASE_SCHEME = "(?:mongodb|postgres(?:ql)?|mysql|mariadb|rediss?)(?:\\+[a-z]{1,8})?:\\/\\/";
 const USERINFO_PASSWORD = /:\/\/[^\s"'@:]{0,128}:([^\s"'@]{1,256})@/;
@@ -263,7 +276,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // It bypasses every row's access rule: a JWT like the public anon key beside
   // it, told apart only by the role it claims. No other JWT is exact: one in a
   // file is often public.
-  { type: "api_key", name: "Supabase Service Key", evidence: "exact", regex: /(?<![\w-])eyJ[\w-]{8,2000}\.eyJ[\w-]{8,8000}\.[\w-]{8,2000}/g, accept: (v) => jwtRole(v) === "service_role", source: "vendor page: Supabase, API keys (a JWT that claims the role)" },
+  { type: "api_key", name: "Supabase Service Key", evidence: "exact", regex: /(?<![\w-])eyJ[\w-]{8,2000}\.eyJ[\w-]{8,8000}\.[\w-]{8,2000}/g, find: jwtSearch({ header: [8, 2000], payload: [8, 8000], signature: [8, 2000], jsonPayload: true, standsAlone: true, captured: false }), accept: (v) => jwtRole(v) === "service_role", source: "vendor page: Supabase, API keys (a JWT that claims the role)" },
 
   // ── Provider / vendor API keys ──
   { type: "api_key", name: "Anthropic API Key", evidence: "prefix", regex: /\b(sk-ant-[a-zA-Z0-9_-]{20,})/g, confirmed: { is: (v) => /^sk-ant-(?:api|admin|oat|ort|sid)\d\d-[\w-]{80,}$/.test(v) && isKeyBody(13)(v), source: "vendor page: Claude Admin API (`sk-ant-admin`); gitleaks (`api03` and `admin01`, 95 characters)" } },
@@ -323,7 +336,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   { type: "comm", name: "Discord Token", evidence: "prefix", regex: /([MN][A-Za-z\d]{23,32}\.[\w-]{6}\.[\w-]{27,})/g, confirmed: { is: (v) => /^\d{17,20}$/.test(Buffer.from(v.split(".")[0], "base64").toString("latin1")), source: "vendor page: Discord API reference (its example: the bot's numeric id in base64, then two parts)" } },
 
   // ── Cryptographic ──
-  { type: "crypto", name: "Private Key (PEM)", evidence: "format", source: "RFC 7468", block: true, regex: /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----[\s\S]*?-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g },
+  { type: "crypto", name: "Private Key (PEM)", evidence: "format", source: "RFC 7468", block: true, find: blockSearch(PEM_BEGIN, PEM_END), regex: /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----[\s\S]*?-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g },
   // Bare PEM BEGIN marker. "Private Key (PEM)" above requires a matching END
   // block; a truncated/streamed key that shows only the header must still trip
   // (taint + egress). A bare BEGIN-PRIVATE-KEY line is never benign content.
@@ -332,7 +345,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // JWT: three base64url segments. The leading `eyJ` is base64url of `{"`, so a
   // JWT header/payload always starts there — a strong, low-FP anchor. Gates
   // egress now too: a model-emitted JWT in an outbound body is a token leak.
-  { type: "crypto", name: "JWT", evidence: "format", source: "RFC 7519", regex: /\b(eyJ[A-Za-z0-9_-]{18,}\.eyJ[A-Za-z0-9_-]{18,}\.[A-Za-z0-9_-]{18,})/g },
+  { type: "crypto", name: "JWT", evidence: "format", source: "RFC 7519", regex: /\b(eyJ[A-Za-z0-9_-]{18,}\.eyJ[A-Za-z0-9_-]{18,}\.[A-Za-z0-9_-]{18,})/g, find: jwtSearch({ header: [18, Infinity], payload: [18, Infinity], signature: [18, Infinity], jsonPayload: true, captured: true }) },
 
   // ── Database ──
   // One that carries a credential: a password (`redis://:pw@host` names no
@@ -408,9 +421,6 @@ export function maskValue(value: string): string {
   if (value.length <= 12) return "[REDACTED]";
   return value.slice(0, 4) + "...[REDACTED]";
 }
-
-const PEM_BEGIN = /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g;
-const PEM_END = /-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g;
 
 /** Every whole private key block, replaced. As one pattern (`BEGIN…END`) each
  *  BEGIN with no END rescans the rest of the text; here the END is looked for
@@ -490,6 +500,18 @@ export function isMaskedDisplay(value: string): boolean {
   return /^[^*]{0,4}\*{4}$/.test(value);
 }
 
+/** `text.replace(regex, by)`, by the entry's own search when it has one. */
+function replaceEach(text: string, { find }: CredentialPattern, regex: RegExp, by: (match: string, ...rest: unknown[]) => string): string {
+  if (!find) return text.replace(regex, by);
+  let out = "";
+  let done = 0;
+  for (let m = find(text, 0, false); m; m = find(text, done, false)) {
+    out += text.slice(done, m.index) + by(m[0], m[1], m.index, text);
+    done = m.index + m[0].length;
+  }
+  return done === 0 ? text : out + text.slice(done);
+}
+
 /**
  * Replace inline credentials in `text` with masked placeholders.
  * Use for tool output / log lines before they reach the model or persistent storage.
@@ -509,7 +531,7 @@ export function redact(text: string, spare?: (pattern: CredentialPattern, value:
   for (const pattern of CREDENTIAL_PATTERNS) {
     if (pattern.block || pattern.evidence === "exact") continue; // replaced above
     const p = new RegExp(pattern.regex.source, pattern.regex.flags);
-    result = result.replace(p, function mask(match: string, captured: unknown, ...rest: unknown[]): string {
+    result = replaceEach(result, pattern, p, function mask(match: string, captured: unknown, ...rest: unknown[]): string {
       const value = typeof captured === "string" ? captured : match;
       if (!hasSecretEffect(patternEvidence(pattern, value), effect) || (pattern.accept && !pattern.accept(value))) return match;
       const masked = maskedUpTo(pattern, [match, typeof captured === "string" ? captured : ""]);

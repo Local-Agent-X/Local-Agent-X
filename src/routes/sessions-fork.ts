@@ -6,18 +6,25 @@
  * creation and cannot be switched mid-conversation.
  *
  * With a `handoff` ({ toolCallId, folder, brief }: the agent's code_handoff
- * offer, named by its call and read from the stored chat) the
- * code session opens on the repo the chat worked in, as that folder's
+ * offer, named by its call and read from the stored chat, never from the
+ * request) the code session opens on the repo the chat worked in, as that folder's
  * code-folder project, and starts from the brief the agent wrote instead of the
  * whole chat: the goal, what is done and left, decisions and constraints, not
  * the hundreds of turns (and an earlier compaction) that led there.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
-import { relative, resolve, isAbsolute } from "node:path";
+import { closeSync, lstatSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { isHarnessRow } from "../harness-rows.js";
 import type { ServerContext } from "../server-context.js";
+import type { Session } from "../types.js";
+import type { CodeHandoff } from "../tools/code-handoff-tool.js";
+import { workspaceRoot } from "../config.js";
+import { isSensitivePath } from "../data-lineage/index.js";
+import { isInLaxDataDir, openValidatedRead, realpathDeep } from "../security/layer/index.js";
+import { onDiskPath } from "../security/layer/on-disk-name.js";
+import { pathIsWithin } from "../security/layer/path-within.js";
 import { isValidSessionId, readBody, jsonResponse } from "../server-utils.js";
 import { parseChatMode } from "../session/mode.js";
 import { keepCopyPrivate } from "../session/private-session.js";
@@ -27,22 +34,56 @@ import { codeFolderProject } from "../agent-store/code-folder-project.js";
 
 const MAX_BRIEF_BYTES = 200 * 1024;
 
-/** The handoff's folder and brief text, or why it cannot be used. The brief
- *  must be a file inside the folder: the offer came from a tool call, so its
- *  paths are checked here rather than trusted. */
-function readHandoff(raw: unknown): { folder: string; brief: string; briefPath: string } | { error: string } {
-  const h = (raw ?? {}) as { folder?: unknown; brief?: unknown };
-  const folder = codeSessionFolder(typeof h.folder === "string" ? h.folder : undefined);
+/**
+ * The handoff's folder and brief text, or why it cannot be used.
+ *
+ * Invariant: this route reads one kind of file, a brief the agent offered in
+ * this chat (`handoff` is the stored offer, never the request's words), and only
+ * when the chat's own file tools may read it now, it is no credential file, and
+ * it is not the app's own data. A paired phone reaches this route and can read
+ * the fork back, so a brief read on any other terms is a file handed to it. The
+ * bytes come from the real path those checks were made on.
+ */
+function readHandoff(handoff: CodeHandoff, sourceId: string, security: ServerContext["security"]): { folder: string; brief: string; briefPath: string } | { error: string } {
+  const folder = codeSessionFolder(handoff.folder);
   if (!folder) return { error: "The handoff folder is not a folder on this computer." };
-  const briefPath = typeof h.brief === "string" ? resolve(folder, h.brief) : "";
-  const rel = relative(folder, briefPath);
-  if (!briefPath || rel.startsWith("..") || isAbsolute(rel)) return { error: "The handoff brief must be a file inside the folder." };
+  const briefPath = resolve(folder, handoff.brief);
+  if (!pathIsWithin(folder, briefPath)) return { error: "The handoff brief must be a file inside the folder." };
+  const real = readablePath(briefPath, sourceId, security);
+  if (!real || !readablePath(folder, sourceId, security)) return { error: "The handoff brief is not a file this chat may read." };
   try {
-    if (!statSync(briefPath).isFile() || statSync(briefPath).size > MAX_BRIEF_BYTES) return { error: "The handoff brief is missing or too large." };
-    return { folder, briefPath, brief: readFileSync(briefPath, "utf-8") };
+    const st = lstatSync(real);
+    if (!st.isFile() || st.size > MAX_BRIEF_BYTES) return { error: "The handoff brief is missing or too large." };
+    const { fd, canonicalPath } = openValidatedRead(real, sourceId);
+    try {
+      // A folder on the way swapped for a link since the checks leads elsewhere.
+      if (canonicalPath !== real) return { error: "The handoff brief could not be read." };
+      return { folder, briefPath, brief: readFileSync(fd, "utf-8") };
+    } finally {
+      closeSync(fd);
+    }
   } catch {
     return { error: "The handoff brief could not be read." };
   }
+}
+
+/** The real path of `path` when the chat's file tools may read it and it holds
+ *  neither credentials nor the app's own data; null otherwise. The gate alone is
+ *  not enough: it lets the agent read a .env (its values masked on the way to
+ *  the model) and the app's data dir (its access token is in config.json). */
+function readablePath(path: string, sessionId: string, security: ServerContext["security"]): string | null {
+  const decision = security.evaluateFilePath("read", path, sessionId);
+  const real = decision.allowed ? decision.canonicalPath : undefined;
+  if (!real || [path, real, onDiskPath(real)].some(isSensitivePath)) return null;
+  // The workspace may be kept inside the data dir; what is in it is the user's.
+  return isInLaxDataDir(real) && !pathIsWithin(realpathDeep(workspaceRoot()), real) ? null : real;
+}
+
+/** Where the chat's offers are: its transcript, and the log of a turn still
+ *  running, whose button is up before its rows join the transcript. */
+async function offersOnRecord(source: Session): Promise<Session["messages"]> {
+  const { liveConversationOf } = await import("../canonical-loop/index.js");
+  return [...source.messages, ...(liveConversationOf(source.id) ?? [])];
 }
 
 export async function handleSessionFork(req: IncomingMessage, res: ServerResponse, ctx: ServerContext): Promise<void> {
@@ -58,11 +99,14 @@ export async function handleSessionFork(req: IncomingMessage, res: ServerRespons
   const source = ctx.getOrCreateSession(sourceId);
   if (atIndex < 0 || atIndex >= source.messages.length) { json(400, { error: "Invalid message index" }); return; }
   const mode = parseChatMode(body.mode);
-  // The button may have been drawn from a masked copy: the offer itself is the stored one.
   const posted = (body.handoff ?? {}) as { folder?: unknown; brief?: unknown; toolCallId?: unknown };
   const callId = typeof posted.toolCallId === "string" && posted.toolCallId ? posted.toolCallId : undefined;
-  const offered = mode === "code" && body.handoff !== undefined ? storedHandoff(source.messages, sourceId, { callId }, posted) ?? posted : null;
-  const handoff = offered ? readHandoff(offered) : null;
+  const wanted = mode === "code" && body.handoff !== undefined;
+  // The request only says which offer: its folder and brief are the stored ones. The
+  // agent's code_handoff call makes every offer, so one with no call on record is refused.
+  const offered = wanted ? storedHandoff(await offersOnRecord(source), sourceId, { callId }, posted) : null;
+  if (wanted && !offered) { json(409, { error: "This handoff could not be found in its chat. Ask for it again there." }); return; }
+  const handoff = offered ? readHandoff(offered, sourceId, ctx.security) : null;
   if (handoff && "error" in handoff) { json(400, { error: handoff.error }); return; }
   const forkId = `fork-${randomBytes(8).toString("hex")}`;
   // Never end a fork on a harness row: a nudge is not a message the user
@@ -86,5 +130,5 @@ export async function handleSessionFork(req: IncomingMessage, res: ServerRespons
   };
   keepCopyPrivate(sourceId, forkId);
   ctx.saveSession(forkSession);
-  json(200, { ok: true, forkId, title: forkSession.title, messageCount: forkedMessages.length, mode: mode ?? "chat", projectId: projectId ?? null, ...(offered && handoff ? { handoffBrief: String(offered.brief) } : {}) });
+  json(200, { ok: true, forkId, title: forkSession.title, messageCount: forkedMessages.length, mode: mode ?? "chat", projectId: projectId ?? null, ...(offered && handoff ? { handoffBrief: offered.brief } : {}) });
 }

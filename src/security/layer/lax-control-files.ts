@@ -52,6 +52,7 @@ import { isAppAtRestSecretBasename, isContainerSecretsMountPath, isProjectedSecr
 import { getLaxDir } from "../../lax-data-dir.js";
 import { LAX_DATA_CATALOG, UNLISTED_LAX_NOTE, laxDataEntry } from "./lax-data-catalog.js";
 import { onDiskPath } from "./on-disk-name.js";
+import { pathIsWithin } from "./path-within.js";
 
 /** True when every path segment before the basename contains a `.lax` dir. */
 function underLaxDir(segs: string[]): boolean {
@@ -111,6 +112,18 @@ function belowConfiguredDataDir(p: string): string[] | null {
   const segs = split(p);
   if (segs.length <= dir.length || dir.some((s, i) => segs[i] !== s)) return null;
   return segs.slice(dir.length);
+}
+
+/**
+ * Whether `p` is the app's data dir or anything in it, by the spelling given or
+ * by the name it has on disk. For whoever hands files to someone other than the
+ * agent: the agent may read much of what is there, but it is the app's own
+ * (config.json holds its access token). A workspace kept inside the data dir is
+ * in it too; a caller that serves the workspace asks about that first.
+ */
+export function isInLaxDataDir(p: string): boolean {
+  const dataDir = onDiskPath(getLaxDir());
+  return spellings(p).some((s) => pathIsWithin(dataDir, s) || belowDataDir(s) !== null);
 }
 
 /** Each spelling a classifier must judge `p` by: the file a write reaches

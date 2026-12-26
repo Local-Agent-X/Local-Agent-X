@@ -20,16 +20,16 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 257 | 39 | XL |  |
-| `src/security/` | 242 | 92 | XL | 2 |
-| `src/tools/` | 212 | 319 | XL | 3 |
+| `src/security/` | 243 | 92 | XL | 2 |
+| `src/tools/` | 213 | 319 | XL | 3 |
 | `src/session/` | 201 | 24 | L |  |
 | `src/tool-execution/` | 150 | 113 | XL | 2 |
-| `src/canonical-loop/` | 117 | 355 | XL |  |
+| `src/canonical-loop/` | 118 | 355 | XL |  |
 | `src/workspace/` | 115 | 4 | M |  |
 | `src/providers/` | 109 | 33 | L |  |
 | `src/util/` | 109 | 5 | S |  |
 | `src/memory/` | 88 | 177 | XL | 1 |
-| `src/data-lineage/` | 78 | 16 | L |  |
+| `src/data-lineage/` | 79 | 16 | L |  |
 | `src/agency/` | 72 | 63 | XL |  |
 | `src/chat-ws/` | 67 | 25 | L |  |
 | `src/browser/` | 63 | 112 | XL | 1 |

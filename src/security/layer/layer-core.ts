@@ -312,6 +312,12 @@ export class SecurityLayer {
     return decision;
   }
 
+  /** The file gate's answer for one path as `sessionId`'s own file tools get it,
+   *  for a route that acts on a path a tool call of that session named. */
+  evaluateFilePath(action: PathArgSpec["action"], path: string, sessionId?: string): SecurityDecision {
+    return evaluateFileAccess(this.workspace, this.fileAccessMode, (rp, sid) => this.isInAllowedPaths(rp, sid), action, path, sessionId);
+  }
+
   /**
    * Gate every declared file-path argument through the file-access mode — the
    * single confinement boundary for ALL file sinks (raw fs tools and structured-
@@ -351,14 +357,7 @@ export class SecurityLayer {
         };
       }
       for (const p of paths) {
-        const decision = evaluateFileAccess(
-          this.workspace,
-          this.fileAccessMode,
-          (rp, sid) => this.isInAllowedPaths(rp, sid),
-          spec.action,
-          p,
-          ctx.sessionId,
-        );
+        const decision = this.evaluateFilePath(spec.action, p, ctx.sessionId);
         if (!decision.allowed) return decision;
       }
     }

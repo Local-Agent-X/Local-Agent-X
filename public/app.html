@@ -12,7 +12,9 @@
 <link rel="manifest" href="/manifest.json"/>
 <meta name="mobile-web-app-capable" content="yes"/>
 <meta name="theme-color" content="#0a0a0f"/>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:* wss://127.0.0.1:* wss://localhost:*; img-src 'self' data: https: blob:; font-src 'self'; media-src 'self' blob: mediastream:; worker-src 'self' blob: data:; frame-src 'self' http://127.0.0.1:* http://localhost:*;">
+<!-- This page's Content-Security-Policy is the response header alone (uiPageCsp,
+     src/server/app-serving-policy.ts). A second policy written here could only
+     disagree with it. -->
 <meta http-equiv="Permissions-Policy" content="microphone=*, camera=*">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/>
 <meta http-equiv="Pragma" content="no-cache"/>

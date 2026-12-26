@@ -457,7 +457,9 @@ describe("request-handler extraction preserves the recorded legacy contract", ()
       "content-security-policy", "x-content-type-options", "x-frame-options",
       "referrer-policy", "permissions-policy", "cache-control", "pragma",
     ].map(name => [name, core.headers.get(name)]))).toEqual({
-      "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; media-src 'self' blob: mediastream:; frame-src 'self' http://127.0.0.1:* http://localhost:*; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+      // img-src names the files origin: a workspace picture a chat reply embeds
+      // is drawn from there (app-serving-policy.ts uiPageCsp).
+      "content-security-policy": `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${agentOrigin()}; connect-src 'self' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; media-src 'self' blob: mediastream:; frame-src 'self' http://127.0.0.1:* http://localhost:*; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'`,
       "x-content-type-options": "nosniff",
       "x-frame-options": "DENY",
       "referrer-policy": "no-referrer",

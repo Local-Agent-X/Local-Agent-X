@@ -47,8 +47,9 @@
  * access does not mean "may rewrite my own permissions".
  */
 
-import { resolve } from "node:path";
-import { isAppAtRestSecretBasename, isContainerSecretsMountPath, isProjectedSecretsRelPath } from "../secrets/known-secrets.js";
+import { join, relative, resolve } from "node:path";
+import { isAppAtRestSecretBasename, isContainerSecretsMountPath, isProjectedSecretsRelPath, PROJECTION_SECRETS_DIRNAME } from "../secrets/known-secrets.js";
+import { workspaceRoot } from "../../config.js";
 import { getLaxDir } from "../../lax-data-dir.js";
 import { LAX_DATA_CATALOG, UNLISTED_LAX_NOTE, laxDataEntry } from "./lax-data-catalog.js";
 import { onDiskPath } from "./on-disk-name.js";
@@ -78,7 +79,9 @@ export function isAppAtRestSecretUnderLax(p: string): boolean {
   if (segs.length < 2) return false;
   // A worker's projected credentials: the whole directory is secret material,
   // under the data dir (`cr/<op>/secrets/`) or at the container's mount.
-  const below = belowDataDir(p);
+  // Asked of every path a search walks, so the disk is asked where the data dir is
+  // only for a path with such a directory in it.
+  const below = segs.some((s) => s.toLowerCase() === PROJECTION_SECRETS_DIRNAME) ? belowDataDir(p) : null;
   if (below && isProjectedSecretsRelPath(below)) return true;
   if (isContainerSecretsMountPath(segs)) return true;
   const base = segs[segs.length - 1];
@@ -105,13 +108,17 @@ function belowLaxNamedDir(p: string): string[] | null {
 
 /** `p`'s segments below the data dir LAX_DATA_DIR configures, lowercased, or
  *  null. A container or test deployment may name it anything, and its control
- *  files are the same switches as in a `.lax` folder. */
+ *  files are the same switches as in a `.lax` folder. The setting may itself be
+ *  a short name or a link, while a path judged by its name on disk is neither,
+ *  so the data dir is compared by both of its own names. */
 function belowConfiguredDataDir(p: string): string[] | null {
   const split = (x: string) => resolve(x).split(/[\\/]/).filter(Boolean).map((s) => s.toLowerCase());
-  const dir = split(getLaxDir());
   const segs = split(p);
-  if (segs.length <= dir.length || dir.some((s, i) => segs[i] !== s)) return null;
-  return segs.slice(dir.length);
+  for (const name of spellings(getLaxDir())) {
+    const dir = split(name);
+    if (segs.length > dir.length && dir.every((s, i) => segs[i] === s)) return segs.slice(dir.length);
+  }
+  return null;
 }
 
 /**
@@ -119,11 +126,47 @@ function belowConfiguredDataDir(p: string): string[] | null {
  * by the name it has on disk. For whoever hands files to someone other than the
  * agent: the agent may read much of what is there, but it is the app's own
  * (config.json holds its access token). A workspace kept inside the data dir is
- * in it too; a caller that serves the workspace asks about that first.
+ * in it too; isAppPrivateData is the question that leaves the workspace out.
  */
 export function isInLaxDataDir(p: string): boolean {
   const dataDir = onDiskPath(getLaxDir());
   return spellings(p).some((s) => pathIsWithin(dataDir, s) || belowDataDir(s) !== null);
+}
+
+/**
+ * Whether the file `p` reaches is the app's own data rather than the user's work:
+ * in the data dir, and not in a workspace kept inside it. A workspace that is the
+ * data dir, or a folder around it, makes nothing in the data dir the user's.
+ */
+export function isAppPrivateData(p: string): boolean {
+  if (!isInLaxDataDir(p)) return false;
+  const real = onDiskPath(p);
+  const workspace = onDiskPath(workspaceRoot());
+  if (!pathIsWithin(workspace, real)) return true;
+  const dataDir = onDiskPath(getLaxDir());
+  return pathIsWithin(workspace, dataDir) && pathIsWithin(dataDir, real);
+}
+
+/**
+ * Whether serving `p` out of the folder `root` would hand over the app's own
+ * data. Not when `root` is one of the data dir's folders (uploads, brands, mission
+ * reports): whoever serves it chose it by its own name. A link to such a folder is
+ * no such choice (an app folder that leads to the saved chats), nor is a folder
+ * that holds the data dir itself. Only the configured data dir counts here: a
+ * project may keep a `.lax` folder of its own.
+ */
+export function leaksAppData(root: string, p: string): boolean {
+  if (!pathIsWithin(onDiskPath(getLaxDir()), onDiskPath(p))) return false;
+  return !isDataDirFolder(root) && isAppPrivateData(p);
+}
+
+/** Whether `folder` is a folder below the data dir, reached through no link on the way down from it. */
+function isDataDirFolder(folder: string): boolean {
+  const onDisk = onDiskPath(getLaxDir());
+  return spellings(getLaxDir()).some((dataDir) => {
+    const below = relative(dataDir, resolve(folder));
+    return below !== "" && pathIsWithin(dataDir, resolve(folder)) && relative(join(onDisk, below), onDiskPath(folder)) === "";
+  });
 }
 
 /** Each spelling a classifier must judge `p` by: the file a write reaches

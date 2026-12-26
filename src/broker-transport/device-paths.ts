@@ -15,8 +15,9 @@
 // /local-files (a file outside the workspace a reply named: a photo in Pictures)
 // is in since 2026-11-26, by the owner's call: the agent the phone drives already
 // reads and moves those files. It reaches exactly what the agent's own read gate
-// allows under the File Access setting, never a credential file, and only a
-// document, picture, media file or zip (server/local-files.ts decides each one).
+// allows under the File Access setting, less the app's own data folder (owner's
+// call, 2026-12-26), never a credential file, and only a document, picture, media
+// file or zip (server/local-files.ts decides each one).
 // /api/workspace/browse lists a workspace folder for the phone's file explorer;
 // it lists no credential file and follows no link out (routes/workspace-files.ts).
 // /api/code-folders lists the code-session folders and adds one (routes/agents/

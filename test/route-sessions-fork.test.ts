@@ -224,6 +224,14 @@ describe("POST /api/sessions/fork with a handoff", () => {
       }
     });
 
+    it("refuses it though the workspace is the app's data folder, or holds it", async () => {
+      const path = file("agent-data", "config.json");
+      for (const around of [dirname(path), root]) {
+        setRuntimeConfig({ ...savedConfig, workspace: around });
+        for (const mode of MODES) await expectOfferRefused(dirname(path), path, mode);
+      }
+    });
+
     it("refuses an offer of a credential file, in every File Access mode", async () => {
       for (const path of [file("project", "workspace", ".ssh", "config"), file("project", "workspace", "repo", ".env"), file("project", "workspace", "repo", "audit-key")]) {
         for (const mode of MODES) await expectOfferRefused(dirname(path), path, mode);

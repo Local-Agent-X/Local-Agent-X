@@ -20,9 +20,8 @@ import { isHarnessRow } from "../harness-rows.js";
 import type { ServerContext } from "../server-context.js";
 import type { Session } from "../types.js";
 import type { CodeHandoff } from "../tools/code-handoff-tool.js";
-import { workspaceRoot } from "../config.js";
 import { isSensitivePath } from "../data-lineage/index.js";
-import { isInLaxDataDir, openValidatedRead, realpathDeep } from "../security/layer/index.js";
+import { isAppPrivateData, openValidatedRead } from "../security/layer/index.js";
 import { onDiskPath } from "../security/layer/on-disk-name.js";
 import { pathIsWithin } from "../security/layer/path-within.js";
 import { isValidSessionId, readBody, jsonResponse } from "../server-utils.js";
@@ -75,8 +74,7 @@ function readablePath(path: string, sessionId: string, security: ServerContext["
   const decision = security.evaluateFilePath("read", path, sessionId);
   const real = decision.allowed ? decision.canonicalPath : undefined;
   if (!real || [path, real, onDiskPath(real)].some(isSensitivePath)) return null;
-  // The workspace may be kept inside the data dir; what is in it is the user's.
-  return isInLaxDataDir(real) && !pathIsWithin(realpathDeep(workspaceRoot()), real) ? null : real;
+  return isAppPrivateData(real) ? null : real;
 }
 
 /** Where the chat's offers are: its transcript, and the log of a turn still

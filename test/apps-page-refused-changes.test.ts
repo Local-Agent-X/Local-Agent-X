@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
 import { afterEach, describe, expect, it } from "vitest";
 
-const appsJs = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../public/js/apps.js"), "utf8");
+const jsDir = join(dirname(fileURLToPath(import.meta.url)), "../public/js");
+const appsJs = ["shared-escape.js", "apps.js"].map((f) => readFileSync(join(jsDir, f), "utf8")).join("\n");
 
 const app = (id: string, over: Record<string, unknown> = {}) => ({
 	id, name: `${id} app`, description: "", layout: "custom", components: 1, version: 1,

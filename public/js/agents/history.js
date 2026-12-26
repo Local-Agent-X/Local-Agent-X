@@ -3,7 +3,7 @@
 // panel shows the task, tools used, result/error, and parent linkage for
 // runs spawned by another agent.
 
-import { esc, timeAgo, formatDuration } from './helpers.js';
+import { timeAgo, formatDuration } from './helpers.js';
 import { idSegment, UNUSABLE_ID } from './id-segment.js';
 import { openAgentPanel, closeAgentDetail } from './panel.js';
 

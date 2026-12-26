@@ -7,7 +7,7 @@
 //
 // External deps: apiFetch (shared-api.js).
 
-import { esc, timeAgo } from './helpers.js';
+import { timeAgo } from './helpers.js';
 
 function stateOf(note) {
   if (note.expired) return 'expired unread';

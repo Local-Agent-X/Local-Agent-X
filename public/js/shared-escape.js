@@ -1,5 +1,8 @@
 function uid() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7); }
 
+// The page-wide esc. Safe in text and inside a quoted attribute value. Not inside
+// the script of an inline on* handler: the parser turns &#39; back into a quote
+// before it runs.
 function esc(s) {
   const d = document.createElement('div');
   d.textContent = String(s || '');

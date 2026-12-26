@@ -6,6 +6,8 @@
  * the page puts it inside double-quoted attributes. The real modules under
  * public/js/agents/ draw into a real DOM; only the server's answer is a stand-in.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 
 const NAME = 'He said "hi"';
@@ -27,8 +29,8 @@ const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) 
 const handlerNames = (root: Element) => [...root.querySelectorAll("*")].flatMap((el) => el.getAttributeNames()).filter((n) => n.startsWith("on") && n !== "onclick");
 
 beforeAll(async () => {
-  // @ts-expect-error a page module, plain JS without types
-  ({ esc } = await import("../public/js/agents/helpers.js"));
+  esc = new Function(readFileSync(join(process.cwd(), "public", "js", "shared-escape.js"), "utf8") + "\nreturn esc;")();
+  Object.assign(globalThis, { esc });
   // @ts-expect-error a page module, plain JS without types
   templates = await import("../public/js/agents/templates.js");
 });

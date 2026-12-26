@@ -13,11 +13,11 @@
  *    review fork patches protocols it did not author and deliberately leaves
  *    `authoredBy` alone; `lastEditedBy` is the only trace.
  *
- * 2. `escAttr` is self-contained. Three files declare a global `esc()`
- *    (shared-escape.js, protocols.js, apps.js) and the last classic script in
- *    app.html wins, so an attribute escaper that called `esc()` would have its
+ * 2. `escAttr` is self-contained. The page-wide `esc()` is a classic-script
+ *    global (shared-escape.js), and a later script in app.html that declares
+ *    another replaces it, so an attribute escaper that called `esc()` would have its
  *    correctness decided by script order. These tests load a deliberately
- *    broken `esc()` LAST — exactly the position apps.js occupies — and assert
+ *    broken `esc()` LAST — the position that would win — and assert
  *    escaping still holds.
  */
 import { describe, it, expect } from "vitest";
@@ -66,7 +66,7 @@ interface Harness {
 
 /**
  * @param sabotageEsc append a broken global `esc()` after every module, in the
- *   slot apps.js occupies in app.html. Anything that still escapes correctly
+ *   last slot of app.html. Anything that still escapes correctly
  *   under it owns its escaping; anything that stops escaping was borrowing.
  */
 function mount(sabotageEsc = false): Harness {
@@ -300,38 +300,34 @@ describe("hostile fields cannot inject through provenance rendering", () => {
 });
 
 /**
- * The other half of the F26 seam. Three files declare a global `esc()` and
- * app.html loads apps.js LAST, so apps.js's body is the one every page module
- * actually runs — including ~40 attribute-position call sites (title=, alt=,
- * value=, data-*) across 16 files. It therefore has to be the strongest of the
- * three, not the weakest. These pin both halves of that: quotes are escaped
+ * The other half of the F26 seam. shared-escape.js declares the one global
+ * `esc()` every page script calls, including ~40 attribute-position call sites
+ * (title=, alt=, value=, data-*). These pin both halves of that: quotes are escaped
  * (attribute position is safe) AND nothing visible changes (text position
  * round-trips), which is the claim that made the change safe to land.
  */
-describe("the global esc() that actually wins (apps.js)", () => {
+describe("the global esc() every page script calls (shared-escape.js)", () => {
   const PAYLOADS = [`a&b<c>d"e'f`, `plain text`, `"quoted"`, `it's`, `<img src=x onerror=alert(1)>`, `5 > 3 && 2 < 4`, `émoji 🙂`];
 
-  function appsEsc(): (s: unknown) => string {
-    const src = readFileSync(join(here, "../public/js/apps.js"), "utf8");
-    // setInterval/window shadowed by parameters so loading the module has no
-    // side effects — apps.js arms a 5s poller at top level.
+  function pageEsc(): (s: unknown) => string {
+    const src = readFileSync(join(here, "../public/js/shared-escape.js"), "utf8");
     // eslint-disable-next-line no-new-func
-    return new Function("setInterval", "window", `${src}\nreturn esc;`)(() => 0, {}) as (s: unknown) => string;
+    return new Function(`${src}\nreturn esc;`)() as (s: unknown) => string;
   }
 
   it("escapes both quote characters", () => {
-    expect(appsEsc()(`a&b<c>d"e'f`)).toBe("a&amp;b&lt;c&gt;d&quot;e&#39;f");
+    expect(pageEsc()(`a&b<c>d"e'f`)).toBe("a&amp;b&lt;c&gt;d&quot;e&#39;f");
   });
 
   it.each(PAYLOADS)("keeps an attribute value intact: %s", (payload) => {
-    document.body.innerHTML = `<div id="probe" title="${appsEsc()(payload)}"></div>`;
+    document.body.innerHTML = `<div id="probe" title="${pageEsc()(payload)}"></div>`;
     expect(document.getElementById("probe")!.getAttribute("title")).toBe(payload);
   });
 
   it.each(PAYLOADS)("changes nothing visible in text position: %s", (payload) => {
     // The claim behind the change: entity-escaping quotes is invisible once
     // parsed, so no existing text-position caller renders differently.
-    document.body.innerHTML = `<div id="probe">${appsEsc()(payload)}</div>`;
+    document.body.innerHTML = `<div id="probe">${pageEsc()(payload)}</div>`;
     const probe = document.getElementById("probe")!;
     expect(probe.textContent).toBe(payload);
     expect(probe.children).toHaveLength(0);
@@ -346,7 +342,7 @@ describe("escAttr owns its escaping", () => {
 
   it("still escapes when a broken esc() wins the global binding", () => {
     // Same assertion, but a later script has replaced esc() with an identity
-    // function — the apps.js slot. If escAttr borrowed esc(), this returns the
+    // function. If escAttr borrowed esc(), this returns the
     // input unescaped and the attribute below breaks open.
     const ui = mount(true);
     expect(ui.escAttr(`a&b<c>d"e'f`)).toBe("a&amp;b&lt;c&gt;d&quot;e&#39;f");

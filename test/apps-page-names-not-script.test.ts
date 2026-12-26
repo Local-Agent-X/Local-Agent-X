@@ -74,7 +74,7 @@ function mount(files: string[], answers: Record<string, unknown>, record: string
 const ACTIONS = ["openApp", "openAppCodeSession", "exportApp", "suspendApp", "activateApp", "restartBackend", "deleteApp", "renameApp"];
 
 async function mountApps(app: Record<string, unknown>): Promise<Page> {
-	const page = mount(["apps.js"], {
+	const page = mount(["shared-escape.js", "apps.js"], {
 		"/api/apps": [{
 			id: "demo", name: "Demo", description: "", layout: "custom", components: 1, version: 1,
 			visibility: "team", updatedAt: 1, status: "active", hasBackend: true, url: "http://127.0.0.1:7007/apps/demo", ...app,
@@ -124,7 +124,7 @@ describe.each(HOSTILE)("an app called %s", (name) => {
 
 describe.each(HOSTILE)("a custom page called %s", (name) => {
 	const mountPages = async () => {
-		const page = mount(["apps.js"], { "/api/custom-pages": [{ name, title: "Page" }] }, ["open", "deleteCustomPage"]);
+		const page = mount(["shared-escape.js", "apps.js"], { "/api/custom-pages": [{ name, title: "Page" }] }, ["open", "deleteCustomPage"]);
 		await page.run("loadCustomPages()");
 		return page;
 	};

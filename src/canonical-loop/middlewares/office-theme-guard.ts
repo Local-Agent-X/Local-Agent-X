@@ -22,11 +22,17 @@ const OFFICE_TOOLS = new Set(OFFICE_KIT);
 const LOOK_REQUEST_RE =
   /\b(theme|colors?|colou?rs?|styles?|styling|styled|fonts?|typeface|brand|branding|branded|look|design|palette|aesthetic|red|blue|green|purple|violet|orange|pink|yellow|black|white|gr[ae]y|gold|silver|teal|cyan|magenta|crimson|navy|maroon|dark|light|minimal|modern|corporate|professional|playful|elegant|bold)\b/i;
 
+/** The look words above are English, so they cannot say whether a message
+ *  holding a letter outside ASCII asked for a look: the model's theme is kept.
+ *  Emoji, digits, punctuation and symbols are not letters. */
+const NON_ASCII_LETTER_RE = /(?![A-Za-z])\p{L}/u;
+
 export const officeThemeGuardMiddleware: CanonicalMiddleware = {
   name: "office-theme-guard",
 
   afterModelCall(ctx) {
     if (LOOK_REQUEST_RE.test(ctx.currentUserMessage)) return { kind: "continue" };
+    if (NON_ASCII_LETTER_RE.test(ctx.currentUserMessage)) return { kind: "continue" };
     let stripped = false;
     for (const tc of ctx.toolCalls) {
       if (!OFFICE_TOOLS.has(tc.tool)) continue;

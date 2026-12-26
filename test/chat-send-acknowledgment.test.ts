@@ -231,6 +231,66 @@ describe("over HTTP", () => {
   });
 });
 
+describe("words the page wrote itself", () => {
+  // `flag`: what the frame says; absent for what the user wrote.
+  const sends: Array<[string, Record<string, unknown> | undefined, true | undefined]> = [
+    ["typed", undefined, undefined],
+    ["written by the page", { fromApp: true }, true],
+    ["the user's own, sent by the page", { fromApp: true, ownerWords: true }, undefined],
+  ];
+
+  it.each(sends)("a chat frame says so only for the page's: %s", async (_name, opts, flag) => {
+    select(addChat("chat-a"));
+    input.value = "some words";
+    await g.sendMessage(opts);
+    expect(chatFrames()).toHaveLength(1);
+    expect(chatFrames()[0].composedByApp).toBe(flag);
+  });
+
+  it.each(sends)("an inject frame says so only for the page's: %s", async (_name, opts, flag) => {
+    select(addChat("chat-a"));
+    streaming.add("chat-a");
+    input.value = "some words";
+    await g.sendMessage(opts);
+    expect(frames.map((f) => f.type)).toEqual(["inject"]);
+    expect(frames[0].composedByApp).toBe(flag);
+  });
+
+  it.each(sends)("the HTTP body and its retry say so only for the page's: %s", async (_name, opts, flag) => {
+    page("chatWs = null;");
+    select(addChat("chat-h"));
+    input.value = "some words";
+    const realFetch = g.fetch;
+    const realTimeout = g.setTimeout;
+    let tries = 0;
+    g.fetch = async (url: string, init: { body: string }) => {
+      if (++tries > 1) return realFetch(url, init);
+      fetchBodies.push(JSON.parse(init.body));
+      throw new Error("Failed to fetch");
+    };
+    g.setTimeout = (fn: () => void) => realTimeout(fn, 0);
+    try { await g.sendMessage(opts); } finally { g.fetch = realFetch; g.setTimeout = realTimeout; }
+    expect(fetchBodies.map((b) => b.composedByApp)).toEqual([flag, flag]);
+  });
+
+  it("the Apps box and Stay inline send the user's own words as theirs", async () => {
+    for (const f of ["apps-build-entry.js", "chat-agent-feeds-actions.js"]) page(src(f));
+    const box = document.createElement("input");
+    box.id = "apps-chat-input";
+    box.value = "a recipe book";
+    document.body.appendChild(box);
+    Object.assign(g, { updateAgentFeed: () => {}, removeAgentFeed: () => {}, apiPost: async () => ({ json: async () => ({ message: "what breed is it?" }) }) });
+    try {
+      g.sendAppsChatMessage();
+      await expect.poll(() => chatFrames().length).toBe(1);
+      await g.onAgentStayInline("op_1");
+      await expect.poll(() => chatFrames().length).toBe(2);
+    } finally { box.remove(); }
+    expect(chatFrames().map((f) => f.message)).toEqual(["/greenfield a recipe book", "/discuss what breed is it?"]);
+    for (const f of chatFrames()) expect(f).not.toHaveProperty("composedByApp");
+  });
+});
+
 describe("the box", () => {
   it("has exactly one history handler on #msg-input, and a recalled /command opens no menu", async () => {
     const a = addChat("chat-s", ["/app-build my idea"]); select(a);

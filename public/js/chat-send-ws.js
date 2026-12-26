@@ -5,12 +5,13 @@
 // this module only handles per-turn lifecycle: send, persist, finalize.
 
 function _sendMessageWs(ctx) {
-  const { streamSessionId, streamChat, finalText, msgAttachments, clientMessageId, answer } = ctx;
+  const { streamSessionId, streamChat, finalText, msgAttachments, clientMessageId, answer, composedByApp } = ctx;
   const frame = JSON.stringify({
     type: 'chat',
     sessionId: streamSessionId,
     message: finalText,
     ...(answer ? { answer } : {}),
+    ...(composedByApp ? { composedByApp: true } : {}),
     attachments: msgAttachments || [],
     projectId: streamChat.projectId || null,
     // Read by the server on a session's first message only (src/session/mode.ts).

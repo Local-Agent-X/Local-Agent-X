@@ -3,12 +3,13 @@
  * "book me the dentist Tuesday at 10", "dinner at Mia's Friday 7pm".
  *
  * Runs after a turn (memory/manager.ts persistTurn), on every channel, and
- * only when the exchange mentions a time at all (mentionsTime), so most turns
- * cost nothing. The model resolves "tomorrow at 5" against the moment it is
- * given; a plan counts only when it was agreed or stated as happening, never
- * a proposal still in the air ("how about 5?"), and only with a verbatim span
- * from the exchange that says so. What it returns is recorded and checked for
- * clashes by src/calendar/plans.ts.
+ * only when the exchange mentions a time (mentionsTime) or the user's message
+ * may hold one the English list cannot read (mayHoldUnreadTime), so most turns
+ * in English cost nothing. The model resolves "tomorrow at 5" against the
+ * moment it is given; a plan counts only when it was agreed or stated as
+ * happening, never a proposal still in the air ("how about 5?"), and only with
+ * a verbatim span from the exchange that says so. What it returns is recorded
+ * and checked for clashes by src/calendar/plans.ts.
  */
 import { z, type ZodType } from "zod";
 import { classifySchema } from "./schema-output.js";
@@ -43,7 +44,21 @@ export function mentionsTime(text: string): boolean {
   return TIME_HINT.test(text);
 }
 
+/** A letter outside a-z: one character ("é"), or an ASCII letter with a combining mark. */
+const NON_ASCII_LETTER = /[^\P{L}a-zA-Z]|[a-zA-Z]\p{M}/u;
+
+/**
+ * The text may name a time TIME_HINT, an English list, cannot read. Asked of
+ * the user's message only: the reply follows its language, and one "naïve" in
+ * a reply to an English message is no reason for a model call.
+ */
+function mayHoldUnreadTime(userMessage: string): boolean {
+  return NON_ASCII_LETTER.test(userMessage);
+}
+
 function plansSchema(exchange: string): ZodType<ExtractedPlan[], unknown> {
+  // "é" is one character or two, and the model may write it the other way than the exchange does.
+  const said = exchange.normalize("NFC");
   return z
     .custom<{ plans?: unknown }>((v) => typeof v === "object" && v !== null, { message: "reply must be a JSON object" })
     .transform((root): ExtractedPlan[] => {
@@ -54,7 +69,7 @@ function plansSchema(exchange: string): ZodType<ExtractedPlan[], unknown> {
         const what = typeof p.what === "string" ? p.what.trim().slice(0, 120) : "";
         const start = typeof p.start === "string" ? p.start.trim() : "";
         const evidence = typeof p.evidence === "string" ? p.evidence : "";
-        if (!what || !Number.isFinite(Date.parse(start)) || !evidence || !exchange.includes(evidence)) continue;
+        if (!what || !Number.isFinite(Date.parse(start)) || !evidence || !said.includes(evidence.normalize("NFC"))) continue;
         const end = typeof p.end === "string" && Number.isFinite(Date.parse(p.end)) ? p.end : null;
         const where = typeof p.where === "string" && p.where.trim() ? p.where.trim().slice(0, 120) : null;
         const who = Array.isArray(p.who) ? p.who.filter((w): w is string => typeof w === "string" && w.trim().length > 0).slice(0, 8) : null;
@@ -69,7 +84,8 @@ export async function extractPlansWithLLM(
   opts?: { timeoutMs?: number; _llm?: (systemPrompt: string, userPrompt: string) => Promise<string | null> },
 ): Promise<ExtractedPlan[]> {
   const exchange = [input.userMessage, input.assistantResponse ?? ""].join("\n").trim();
-  if (!exchange || exchange.length > 6000 || !mentionsTime(exchange)) return [];
+  if (!exchange || exchange.length > 6000) return [];
+  if (!mentionsTime(exchange) && !mayHoldUnreadTime(input.userMessage)) return [];
   const now = `${input.now.toString()} (ISO local: ${localIso(input.now)})`;
   const result = await classifySchema<ExtractedPlan[]>({
     category: "plan-extract",

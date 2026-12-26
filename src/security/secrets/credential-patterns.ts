@@ -88,7 +88,7 @@ export function isVendorsKey(evidence: SecretEvidence): boolean {
   return evidence === "exact" || evidence === "format" || evidence === "prefix";
 }
 
-const CONTEXT_CHARS = 96;
+const CONTEXT_CHARS = 160;
 const NAME_BEFORE = /(?<![\w.$-])([\w.$-]+)\]?["'`]?[ \t]{0,8}[:=][ \t]{0,8}["'`]?$/;
 
 /** The match with the line around it, for the rules of its entry. */
@@ -104,7 +104,7 @@ function inContext(pattern: Pick<CredentialPattern, "secretPart">, match: RegExp
     whole, value,
     get before() { const near = text.slice(Math.max(0, start - CONTEXT_CHARS), start); return near.slice(near.lastIndexOf("\n") + 1); },
     get name() { return NAME_BEFORE.exec(this.before)?.[1] ?? ""; },
-    get after() { return text.slice(end, end + 8).split("\n")[0]; },
+    get after() { return text.slice(end, end + 12).split("\n")[0]; },
   };
 }
 

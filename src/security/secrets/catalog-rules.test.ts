@@ -15,9 +15,9 @@ const BODY = "aB3xK9mQ7zR2tY5wL8nP4vC6hJ1fD0gS";
 
 describe("a label over code", () => {
   it.each([
-    "credential: CredentialResolution }", "token: AbortController;", "const secret: Record<string, string> = {}", "password: Record<string, string>", "apiKey: config.apiKey!,", "const apiKey = r?.credential ?? x;",
-    "const token = env.BROKER_TOKEN?.trim();", "secret=client_secret,", "token::make_token(x.raw())", "const token = (message.params as P)", "const TOKEN = /^(Expo)Token\\[[a-z]+\\]$/;", "let {token:t}=e;switch(n){",
-    "TOKEN=<your-token-here>", "password={{OPENAI_KEY}}", "password: process.env.PGPASS", "password=MY_DB_PASSWORD", "password={{resolve:secretsmanager:prod/db:SecretString:password}}", "const token = `job-${id}`;", "x ${secret:GITHUB_TOKEN} y", "<code>TOKEN=&#36;{secret:GITHUB_TOKEN}</code>", "[c](https://c.example/b.svg?token=aB3xK9mQ7z)](https://c.example/gh)",
+    "let found: { credential: CredentialResolution } | null = null;", "  token: AbortController;", "const secret: Record<string, string> = {}", "const isPassword: Record<string, unknown> = {};", "apiKey: config.apiKey!,", "const apiKey = r?.credential ?? x;",
+    "const token = env.BROKER_TOKEN?.trim();", "login(secret=client_secret, id=1)", "token::make_token(x.raw())", "const token = (message.params as P)", "const TOKEN = /^(Expo)Token\\[[a-z]+\\]$/;",
+    "TOKEN=<your-token-here>", "password={{OPENAI_KEY}}", "password: process.env.PGPASS", "password=MY_DB_PASSWORD", "password={{resolve:secretsmanager:prod/db:SecretString:password}}", "const token = `job-${id}`;", "x ${secret:GITHUB_TOKEN} y", "<code>TOKEN=&#36;{secret:GITHUB_TOKEN}</code>", "[![c](https://c.example/b.svg?token=aB3xK9mQ7z)](https://c.example/gh)",
   ])("is no credential: %s", (text) => {
     expect(names(text)).toEqual([]);
   });

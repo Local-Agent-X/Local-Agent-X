@@ -15,7 +15,7 @@ import { exportsOfOwners, programOf, rowsAskedByOwners, usesOf, type FileUse } f
 const FINDERS = [
   "scanForSecrets", "scanKnownSecretValues", "scanHeldValues", "scanKnownValues", "scanNormalizedView", "scanEncodedViews", "secretsWithEffect", "redactSecrets",
   "CREDENTIAL_PATTERNS", "CREDENTIAL_KEY_PATTERNS", "CREDENTIAL_KEY_NAMES", "CREDENTIAL_KEY_TERMS", "CREDENTIAL_ENV_PREFIXES", "catalogMatches", "patternEvidence", "isVendorsKey",
-  "namesCredential", "namesWhereCredentialLives", "isPlaceholderValue", "isCodeForCredential", "isStandInValue", "isDocumentedSignIn", "isFiller", "credentialNameClass", "nameHoldsCredential", "redact", "redactCredentials", "redactEventCredentials", "redactLeaves", "redactReference", "maskErrorText",
+  "namesCredential", "namesWhereCredentialLives", "isPlaceholderValue", "isCodeForCredential", "isStandInValue", "excuseOf", "isDocumentedSignIn", "isFiller", "credentialNameClass", "nameHoldsCredential", "redact", "redactCredentials", "redactEventCredentials", "redactLeaves", "redactReference", "maskErrorText",
   "knownKeyFormatSpans", "maskKnownKeyFormats", "replacePemBlocks", "detectHighEntropyTokens", "looksRandom", "looksLikeKeyMaterial",
   "envCredentials", "isStrongValue", "isPlainValue", "isStoredSetting", "identifierStanding",
   "isPublicName", "isPublicSetting", "isPublicValue", "isShownInFiles",
@@ -24,6 +24,7 @@ const FINDERS = [
 ];
 /** Its other exports: the table, text mechanics, sources, names of files. */
 const NOT_FINDERS = [
+  "EXCUSES",
   "SECRET_EFFECTS", "SECRET_CLEARANCES", "hasSecretEffect", "canClearSecret", "sendVerdict", "matchTier", "readsShapes", "hasEffectWhateverFound", "restsAlsoOn", "envSecretEvidence", "disguisedEvidence",
   "hexWordRuns", "isAnyBase64Char", "isDigit", "isHexDigit", "isStdBase64Char", "isUrlBase64Char", "isWordChar", "maximalRuns", "paddedClassRuns", "encodedFileSpans", "integrityDigestSpans", "isNameWithCode", "isCamelIdentifier", "kindChanges", "jwtSearch", "blockSearch", "readsAsWords", "readsAsCapitalWords",
   "ENV_VALUE_MASK", "isMaskedDisplay", "maskForDisplay", "maskSecret", "maskValue", "isPlainNumber", "isPath", "isSwitchOrNumber", "isUrl", "isEmailAddress", "jwtRole",

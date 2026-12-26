@@ -1,9 +1,6 @@
 // ── Credential pattern catalog ──
 // Single source of truth for "what counts as a credential" across the codebase.
-// Consumers today:
-//   1. hooks/hook-engine.ts scrubEnv()      → CREDENTIAL_ENV_PREFIXES (env-var NAMES)
-//   2. security/credentials.ts redactCredentials() → redact() (inline VALUES)
-//   3. security/secret-scanner.ts            → CREDENTIAL_PATTERNS (position-aware scan)
+// Who reads it: evidence-readers.test.ts.
 //
 // Add new credential shapes to CREDENTIAL_PATTERNS, not in the call sites, and
 // say what a match rests on (`evidence`): a vendor's confirmed format, or a
@@ -12,7 +9,7 @@
 
 import { looksRandom } from "./entropy-detector.js";
 import { hasSecretEffect, type SecretEvidence } from "./evidence.js";
-import { isPlaceholderValue, namesWhereCredentialLives, type MatchInContext } from "./names-not-values.js";
+import { isCodeForCredential, isDocumentedSignIn, isFiller, isStandInValue, type MatchInContext } from "./names-not-values.js";
 import { jwtRole } from "./public-values.js";
 import { hasRandomRun, hasRandomTexture } from "./random-texture.js";
 
@@ -90,7 +87,7 @@ export function isVendorsKey(evidence: SecretEvidence): boolean {
 }
 
 const CONTEXT_CHARS = 96;
-const NAME_BEFORE = /([\w.$-]{1,80})\]?["'`]?[ \t]{0,8}[:=][ \t]{0,8}["'`]?$/;
+const NAME_BEFORE = /(?<![\w.$-])([\w.$-]+)\]?["'`]?[ \t]{0,8}[:=][ \t]{0,8}["'`]?$/;
 
 /** The match with the line around it, for the rules of its entry. */
 function inContext(pattern: Pick<CredentialPattern, "secretPart">, match: RegExpExecArray | readonly string[], at: number, text: string): MatchInContext {
@@ -100,8 +97,13 @@ function inContext(pattern: Pick<CredentialPattern, "secretPart">, match: RegExp
   // The value is the tail of what names it: its last occurrence is its place.
   const start = at + (part ? part.index + part[0].lastIndexOf(value) : whole.lastIndexOf(value));
   const end = start + value.length;
-  const before = text.slice(Math.max(0, start - CONTEXT_CHARS), start).split("\n").pop()!;
-  return { whole, value, name: NAME_BEFORE.exec(before)?.[1] ?? "", before, after: text.slice(end, end + 8).split("\n")[0] };
+  // Read only when a rule asks: a long text has thousands of labels.
+  return {
+    whole, value,
+    get before() { const near = text.slice(Math.max(0, start - CONTEXT_CHARS), start); return near.slice(near.lastIndexOf("\n") + 1); },
+    get name() { return NAME_BEFORE.exec(this.before)?.[1] ?? ""; },
+    get after() { return text.slice(end, end + 8).split("\n")[0]; },
+  };
 }
 
 /**
@@ -110,7 +112,7 @@ function inContext(pattern: Pick<CredentialPattern, "secretPart">, match: RegExp
  * this, so the rules are the same for the raw text, its normalized view and its
  * decoded views.
  */
-export function* catalogMatches(pattern: Pick<CredentialPattern, "regex" | "accept" | "namesNotValue" | "standIn" | "secretPart">, text: string): Generator<RegExpExecArray> {
+export function* catalogMatches(pattern: Pick<CredentialPattern, "evidence" | "regex" | "accept" | "namesNotValue" | "standIn" | "secretPart">, text: string): Generator<RegExpExecArray> {
   pattern.regex.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = pattern.regex.exec(text)) !== null) {
@@ -120,10 +122,15 @@ export function* catalogMatches(pattern: Pick<CredentialPattern, "regex" | "acce
       pattern.regex.lastIndex = match.index + masked;
       continue;
     }
-    if (pattern.accept && !pattern.accept(match[1] || match[0])) continue;
+    const taken = match[1] || match[0];
+    if ((pattern.accept && !pattern.accept(taken)) || (isVendorsKey(pattern.evidence) && isFiller(taken))) continue;
     if (pattern.namesNotValue || pattern.standIn) {
       const context = inContext(pattern, match, match.index, text);
-      if (pattern.namesNotValue?.(context) || pattern.standIn?.(context)) continue;
+      if (pattern.namesNotValue?.(context) || pattern.standIn?.(context)) {
+        // As after a mask: a real address may stand right behind a documented one.
+        if (pattern.secretPart) pattern.regex.lastIndex = match.index + match[0].indexOf("@") + 1;
+        continue;
+      }
     }
     yield match;
   }
@@ -196,7 +203,7 @@ export function namesCredential(name: string): boolean {
   return CREDENTIAL_NAME_RE.test(words);
 }
 
-const GITHUB_FORMAT: CredentialPattern["confirmed"] = {
+const GITHUB_FORMAT: NonNullable<CredentialPattern["confirmed"]> = {
   is: (v) => v.length === 40 && hasRandomTexture(v.slice(4)),
   source: "GitHub: about authentication (prefix), token formats post (30 base62 characters and a 6-character checksum)",
 };
@@ -225,11 +232,10 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // `fork_`), nor a stretch of a longer run, which is what a blob is. When in
   // doubt the text is left alone. First, so that a key which also fits a looser
   // entry below is named and judged by this one.
-  { type: "api_key", name: "OpenAI Key", evidence: "exact", regex: /(?<![A-Za-z0-9])sk-(?:proj|svcacct|admin)-[\w-]{40,}/g, accept: hasRandomRun, source: "gitleaks (58 or 74 a side of a fixed marker)" },
+  { type: "api_key", name: "OpenAI Scoped Key", evidence: "exact", regex: /(?<![A-Za-z0-9])sk-(?:proj|svcacct|admin)-[\w-]{40,}/g, accept: hasRandomRun, source: "gitleaks (58 or 74 a side of a fixed marker)" },
   { type: "api_key", name: "OpenRouter Key", evidence: "exact", regex: /(?<![A-Za-z0-9])sk-or-v1-[0-9a-f]{64}(?![\w-])/g, source: "OpenRouter's authentication page (64 lowercase hex)" },
-  { type: "api_key", name: "xAI Key", evidence: "exact", regex: /(?<![\w-])xai-\w{80}(?![\w-])/g, accept: hasRandomTexture, source: "trufflehog (80 characters)" },
+  { type: "api_key", name: "xAI API Key", evidence: "exact", regex: /(?<![\w-])xai-\w{80}(?![\w-])/g, accept: hasRandomTexture, source: "trufflehog (80 characters)" },
   { type: "api_key", name: "Google API Key", evidence: "exact", regex: /(?<![\w+/-])AIza[\w-]{35}(?![\w-])/g, accept: hasRandomTexture, source: "Google Cloud: API keys (its example); gitleaks (39 characters)" },
-  { type: "api_key", name: "Cerebras Key", evidence: "exact", regex: /(?<![\w-])csk-[a-z0-9]{40,64}(?![\w-])/g, accept: (v) => (v.match(/\d/g)?.length ?? 0) >= 5, source: "Cerebras's documentation (prefix); the body is assumed" },
   { type: "api_key", name: "Groq Key", evidence: "exact", regex: /(?<![\w-])gsk_[A-Za-z0-9]{52}(?![\w-])/g, accept: hasRandomTexture, source: "trufflehog (52 characters)" },
   // Letters only, so a CamelCase name fits but for its few capitals.
   { type: "api_key", name: "Hugging Face Token", evidence: "exact", regex: /(?<![\w-])hf_[A-Za-z]{34}(?![\w-])/g, accept: (v) => (v.match(/[A-Z]/g)?.length ?? 0) >= 9 && (v.match(/[a-z]/g)?.length ?? 0) >= 9, source: "Hugging Face: user access tokens (prefix); gitleaks (34 letters)" },
@@ -266,7 +272,12 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   { type: "api_key", name: "WooCommerce Consumer Key", evidence: "prefix", regex: /\b(ck_[a-f0-9]{40})\b/g, confirmed: { is: isMixedHex, source: "WooCommerce REST documentation (prefix), wc_rand_hash (40 hex)" } },
   { type: "api_key", name: "WooCommerce Consumer Secret", evidence: "prefix", regex: /\b(cs_[a-f0-9]{40})\b/g, confirmed: { is: isMixedHex, source: "WooCommerce REST documentation (prefix), wc_rand_hash (40 hex)" } },
   { type: "api_key", name: "Square Token", evidence: "prefix", regex: /\b(sq0[a-z]{3}-[a-zA-Z0-9_-]{20,})/g },
-  { type: "api_key", name: "Vercel Token", evidence: "prefix", regex: /\b(vercel_[a-zA-Z0-9_-]{20,})/g },
+  // Not `vercel_` and anything: no token starts so but a blob store's, and
+  // `vercel_dashboard_settings_page` was hidden as one.
+  { type: "api_key", name: "Vercel Token", evidence: "prefix", regex: /\b(vc[piark]_[A-Za-z0-9]{24,}|vercel_blob_rw_[A-Za-z0-9]+_[A-Za-z0-9]{20,})/g, accept: (v) => /\d/.test(v), confirmed: { is: (v) => v.startsWith("vc") && hasRandomTexture(v), source: "Vercel changelog, new token formats (prefix)" } },
+  // No page of Cerebras's gives the format: the length and alphabet are assumed.
+  { type: "api_key", name: "Cerebras Key", evidence: "prefix", regex: /(?<![\w-])(csk-[a-z0-9]{40,64})(?![\w-])/g, accept: (v) => (v.match(/\d/g)?.length ?? 0) >= 5 },
+  { type: "api_key", name: "Google OAuth Token", evidence: "prefix", regex: /\b(ya29\.[\w-]{20,})/g },
   { type: "api_key", name: "npm Token", evidence: "prefix", regex: /\b(npm_[a-zA-Z0-9]{36,})/g, confirmed: { is: (v) => v.length === 40 && hasRandomTexture(v), source: "GitHub changelog 2021-09-23 (prefix, base62 checksum at the end)" } },
   { type: "api_key", name: "Supabase Token", evidence: "prefix", regex: /\b(sbp_[a-zA-Z0-9]{20,})/g, confirmed: { is: (v) => /^sbp_[a-f0-9]{40}$/.test(v) && isMixedHex(v), source: "Supabase Management API reference (prefix, 40 characters)" } },
   // A token this app issues another Agent X or an app on this computer (mcp-serve/peer-auth.ts).
@@ -282,7 +293,8 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   { type: "vcs", name: "GitHub PAT", evidence: "prefix", regex: /\b(ghp_[a-zA-Z0-9]{36,})/g, confirmed: GITHUB_FORMAT },
   { type: "vcs", name: "GitHub Fine-grained PAT", evidence: "prefix", regex: /\b(github_pat_[a-zA-Z0-9_]{20,})/g, confirmed: { is: (v) => v.length >= 60 && hasRandomTexture(v.slice(11)), source: "GitHub: about authentication (prefix)" } },
   { type: "vcs", name: "GitHub OAuth", evidence: "prefix", regex: /\b(gho_[a-zA-Z0-9]{36,})/g, confirmed: GITHUB_FORMAT },
-  { type: "vcs", name: "GitHub App", evidence: "prefix", regex: /\b(ghs_[a-zA-Z0-9]{36,})/g, confirmed: GITHUB_FORMAT },
+  // An installation token is `ghs_`, the app's id and a JWT since April 2026.
+  { type: "vcs", name: "GitHub App", evidence: "prefix", regex: /\b(ghs_(?:[a-zA-Z0-9]{36,}|[a-zA-Z0-9]{1,20}_eyJ[\w-]{10,400}\.eyJ[\w-]{10,}\.[\w-]{20,}))/g, confirmed: { is: (v) => v.includes(".eyJ") || GITHUB_FORMAT.is(v), source: `${GITHUB_FORMAT.source}; ghs_APPID_JWT` } },
   { type: "vcs", name: "GitHub User-to-Server", evidence: "prefix", regex: /\b(ghu_[a-zA-Z0-9]{36,})/g, confirmed: GITHUB_FORMAT },
   { type: "vcs", name: "GitHub Refresh Token", evidence: "prefix", regex: /\b(ghr_[a-zA-Z0-9]{36,})/g, confirmed: GITHUB_FORMAT },
   { type: "vcs", name: "GitLab PAT", evidence: "prefix", regex: /\b(glpat-[a-zA-Z0-9_-]{20,})/g, confirmed: { is: (v) => hasRandomTexture(v.slice(6)), source: "docs.gitlab.com/security/tokens (prefix)" } },
@@ -306,7 +318,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // block; a truncated/streamed key that shows only the header must still trip
   // (taint + egress). A bare BEGIN-PRIVATE-KEY line is never benign content.
   { type: "crypto", name: "Private Key Marker (PEM)", evidence: "marker", regex: /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+|DSA\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g },
-  { type: "crypto", name: "Certificate", evidence: "marker", regex: /-----BEGIN\s+CERTIFICATE-----/g },
+  // No entry for a certificate: it is made to be shown to whoever connects.
   // JWT: three base64url segments. The leading `eyJ` is base64url of `{"`, so a
   // JWT header/payload always starts there — a strong, low-FP anchor. Gates
   // egress now too: a model-emitted JWT in an outbound body is a token leak.
@@ -319,7 +331,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // `postgres://localhost:5432/app` was masked and registered, so a server's
   // "connected" line lost it and every later call was refused. Each part is
   // bounded: left open, `mysql://:` repeated was quadratic (600 KB, 19 s).
-  { type: "database", name: DATABASE_URL, evidence: "connection", regex: new RegExp(`${DATABASE_SCHEME}[^\\s"'@:]{0,128}:[^\\s"'@]{1,256}@[^\\s"']*`, "gi"), secretPart: USERINFO_PASSWORD },
+  { type: "database", name: DATABASE_URL, evidence: "connection", regex: new RegExp(`${DATABASE_SCHEME}[^\\s"'@:]{0,128}:[^\\s"'@]{1,256}@[^\\s"']*`, "gi"), secretPart: USERINFO_PASSWORD, standIn: isDocumentedSignIn },
   { type: "database", name: DATABASE_URL, evidence: "connection", regex: new RegExp(`${DATABASE_SCHEME}[^\\s"'?]{0,256}\\?(?:[^\\s"']{0,256}?[&;])?(?:ssl)?(?:password|passwd|pass|pwd|secret|token)=[^\\s"'&]+[^\\s"']*`, "gi"), secretPart: /[?&;](?:ssl)?(?:password|passwd|pass|pwd|secret|token)=([^\s"'&]+)/i },
   { type: "database", name: DATABASE_URL, evidence: "connection", regex: new RegExp(`${DATABASE_SCHEME}([^\\s"'@:/?]{16,256})@`, "gi"), namesNotValue: ({ value }) => !looksRandom(value) },
 
@@ -343,7 +355,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // without it the greedy class ate a whole 150KB alphanumeric run, failed the
   // "://", and unwound one char at a time from EVERY offset -- 21,200ms of a
   // 21,236ms view scan. Capping the scheme makes that unwind O(32), not O(n).
-  { type: "generic", name: "Password in URL", evidence: "label", regex: /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:@/"']+:[^\s@/"']+@[^\s/"']+/gi, secretPart: USERINFO_PASSWORD },
+  { type: "generic", name: "Password in URL", evidence: "label", regex: /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:@/"']+:[^\s@/"']+@[^\s/"']+/gi, secretPart: USERINFO_PASSWORD, standIn: isDocumentedSignIn },
   // Key list from CREDENTIAL_KEY_NAMES so this and the threat-scoring classifier
   // can never recognise different keys again (see that constant's doc comment).
   // The value needs 8 characters that aren't mask characters: a masked display
@@ -360,8 +372,8 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   {
     type: "generic", name: "Key-Value Secret", evidence: "label", anyValue: true,
     regex: new RegExp(`(?:${CREDENTIAL_KEY_NAMES})[ \\t]*[:=][ \\t]*["']?(?=(?:[*•]*[^\\s"',*•]){8})([^\\s"',]{12,})`, "gi"),
-    namesNotValue: ({ value }) => namesWhereCredentialLives(value),
-    standIn: ({ value }) => isPlaceholderValue(value),
+    namesNotValue: isCodeForCredential,
+    standIn: isStandInValue,
   },
   { type: "generic", name: "Base64 Secret Assignment", evidence: "label", regex: /(?:private[_-]?key|client[_-]?secret|signing[_-]?key)[ \t]*[:=][ \t]*["']?([A-Za-z0-9+/=]{40,})/gi },
 ];
@@ -374,8 +386,6 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
 export const CREDENTIAL_KEY_PATTERNS: readonly RegExp[] = CREDENTIAL_PATTERNS.map((p) => p.regex);
 
 const EXACT_FORMATS = CREDENTIAL_PATTERNS.filter((p) => p.evidence === "exact");
-/** What the scanner reports: it does not know the exact formats yet. */
-export const REPORTED_PATTERNS: readonly CredentialPattern[] = CREDENTIAL_PATTERNS.filter((p) => p.evidence !== "exact");
 
 /** Where each key of an exact format stands in `text`: for a file being read,
  *  which gets no scan for the other shapes. */
@@ -486,16 +496,17 @@ export function isMaskedDisplay(value: string): boolean {
 export function redact(text: string, spare?: (pattern: CredentialPattern, value: string) => boolean, effect: "hide:display" | "hide:error-text" = "hide:display"): string {
   let result = hasSecretEffect("exact", effect) ? maskKnownKeyFormats(text) : text;
   if (hasSecretEffect("format", effect)) result = replacePemBlocks(result, maskValue);
-  for (const pattern of REPORTED_PATTERNS) {
-    if (pattern.block) continue; // replaced above
+  for (const pattern of CREDENTIAL_PATTERNS) {
+    if (pattern.block || pattern.evidence === "exact") continue; // replaced above
     const p = new RegExp(pattern.regex.source, pattern.regex.flags);
     result = result.replace(p, function mask(match: string, captured: unknown, ...rest: unknown[]): string {
-      if (!hasSecretEffect(patternEvidence(pattern, typeof captured === "string" ? captured : match), effect)) return match;
+      const value = typeof captured === "string" ? captured : match;
+      if (!hasSecretEffect(patternEvidence(pattern, value), effect) || (pattern.accept && !pattern.accept(value))) return match;
       const masked = maskedUpTo(pattern, [match, typeof captured === "string" ? captured : ""]);
       if (masked !== null) return match.slice(0, masked) + match.slice(masked).replace(p, mask);
       if (typeof captured === "string" && pattern.namesNotValue?.(inContext(pattern, [match, captured], rest[0] as number, rest[1] as string))) return match;
       if (pattern.anyValue && isPlainNumber(captured) && !PASSWORD_LABEL.test(match)) return match;
-      if (spare?.(pattern, typeof captured === "string" ? captured : match)) return match;
+      if (spare?.(pattern, value)) return match;
       if (typeof captured === "string" && captured.length > 12) {
         return match.replace(captured, maskValue(captured));
       }

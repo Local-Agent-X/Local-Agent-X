@@ -28,7 +28,8 @@ export type SecretEvidence =
   | "field"
   // ── Shapes ──
   /** A vendor's whole key format, bounds and texture included, so that nothing
-   *  else can be it. The scanner does not report these. */
+   *  else can be it. Hidden in a file too, and registered nowhere: the format
+   *  finds it again wherever it goes. */
   | "exact"
   /** A value with the structure a vendor confirms, a JWT or a private key's
    *  block: a key, or an example of one. */
@@ -72,7 +73,7 @@ export function restsAlsoOn(finding: SecretFinding, evidence: readonly SecretEvi
 /** Values the registry holds. */
 const KNOWN = ["held", "sourced", "seen"] as const;
 /** What only the full scan finds, not the registry's own pass. */
-const SHAPES = ["format", "prefix", "marker", "connection", "label", "disguised-format", "disguised-guess"] as const;
+const SHAPES = ["exact", "format", "prefix", "marker", "connection", "label", "disguised-format", "disguised-guess"] as const;
 /** Everything scanForSecrets can report, and the same less what only looks random. */
 const NOT_RANDOM = [...KNOWN, ...SHAPES, "uninspected"] as const;
 const ANY = [...NOT_RANDOM, "random"] as const;
@@ -92,7 +93,7 @@ const EFFECTS = {
   /** A template's values that the dotenv file beside it holds too. */
   "hide:beside-template": ["sourced"],
   /** An entry of the open page's storage, wherever an evaluate result shows it. */
-  "hide:page-storage": [...KNOWN, "format", "prefix", "connection", "label", "disguised-format", "disguised-guess", "uninspected"],
+  "hide:page-storage": [...KNOWN, "exact", "format", "prefix", "connection", "label", "disguised-format", "disguised-guess", "uninspected"],
   /** Event logs, transcripts, a self-edit's report (redactSecrets). */
   "hide:record": ANY,
   /** Chat display, memory, metadata: the shapes in them (redact). */
@@ -142,7 +143,7 @@ const EFFECTS = {
   "hold:self-edit": ANY,
   // ── The chat ──
   /** A tool's result scores toward cutting the chat off from outside. */
-  "restrict:result": ["format", "prefix", "marker", "label"],
+  "restrict:result": ["exact", "format", "prefix", "marker", "label"],
   /** So does a send that already went out, and its result is withheld. */
   "restrict:sent": ANY,
   /** An outbound call keeps the taint labels the kernel denies on. */
@@ -161,9 +162,9 @@ export type SecretEffect = keyof typeof EFFECTS;
 /** A send, judged before it is made: refused, put to the user, or passed. */
 const SEND: Readonly<Record<SecretEvidence, "refuse" | "ask" | "pass">> = {
   held: "refuse", sourced: "refuse", seen: "refuse", uninspected: "refuse",
-  format: "ask", prefix: "ask", marker: "ask", connection: "ask", label: "ask", "disguised-format": "ask", "disguised-guess": "ask", random: "ask",
+  exact: "ask", format: "ask", prefix: "ask", marker: "ask", connection: "ask", label: "ask", "disguised-format": "ask", "disguised-guess": "ask", random: "ask",
   // The scan of a send finds none of these.
-  "page-held": "pass", field: "pass", exact: "pass", "setting-guess": "pass",
+  "page-held": "pass", field: "pass", "setting-guess": "pass",
 };
 
 /**
@@ -216,9 +217,10 @@ export function canClearSecret(of: SecretEvidence | SecretFinding, by: SecretCle
   return allOf(of).every((evidence) => CLEARANCE_SETS.get(by)!.has(evidence));
 }
 
-/** Does this effect need the full scan, or is the registry's own pass enough? */
+/** Does this effect need the full scan, or are the registry's own pass and the
+ *  exact formats' enough? */
 export function readsShapes(effect: SecretEffect): boolean {
-  return [...SHAPES, "random" as const].some((evidence) => hasSecretEffect(evidence, effect));
+  return [...SHAPES, "random" as const].some((evidence) => evidence !== "exact" && hasSecretEffect(evidence, effect));
 }
 
 /** Every effect and clearance there is, for the test that pins each cell. */

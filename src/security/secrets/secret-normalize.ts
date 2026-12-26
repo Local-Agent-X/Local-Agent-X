@@ -10,7 +10,7 @@
  * encoding handling.
  */
 
-import { REPORTED_PATTERNS, catalogMatches, isVendorsKey } from "./credential-patterns.js";
+import { CREDENTIAL_PATTERNS, catalogMatches, isVendorsKey } from "./credential-patterns.js";
 import { normalizeHomoglyphs, stripControlChars } from "../../sanitize.js";
 import { restsAlsoOn, type SecretEvidence } from "./evidence.js";
 import { knownEvidence, knownSecretValues, hasKnownSecretValues } from "./known-secrets.js";
@@ -97,7 +97,7 @@ export function scanNormalizedView(
   if (normalized === text) return [];
 
   const out: SecretMatch[] = [];
-  for (const pattern of REPORTED_PATTERNS) {
+  for (const pattern of CREDENTIAL_PATTERNS) {
     for (const match of catalogMatches(pattern, normalized)) {
       const evidence = disguisedEvidence(pattern, match);
       const ns = match.index;

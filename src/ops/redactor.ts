@@ -42,8 +42,9 @@ import { redactSecrets } from "../security/secrets/index.js";
  *      match, mirroring SENSITIVE_FIELD_NAMES below. The canonical "Bearer Token"
  *      shape covers Bearer bodies but not the `Basic ` scheme or the bare
  *      authorization-line form, so this is kept to preserve that coverage.
- *   2. Stripe PUBLISHABLE / restricted keys (`pk_`/`rk_`) — a shape the canonical
- *      catalog doesn't carry. Kept so disk redaction doesn't regress.
+ *   2. Stripe PUBLISHABLE keys (`pk_`), which the catalog leaves out because they
+ *      are public, and restricted ones (`rk_`) whose body does not look random,
+ *      which it leaves alone. A log loses nothing by hiding both.
  *
  * (JWTs moved INTO the canonical catalog — they're scrubbed by redactSecrets in
  * redactString below, so no local JWT entry is needed here.)
@@ -56,7 +57,7 @@ const SUPPLEMENTAL_PATTERNS: Array<{ name: string; re: RegExp; replacement: stri
   { name: "bearer-header", re: /\b(Bearer|Basic)\s+[A-Za-z0-9._\-+/=]{16,}/g, replacement: "$1 <redacted>" },
   // Authorization: <anything> form (catch-all, field-name control)
   { name: "authorization-line", re: /(["']?[Aa]uthorization["']?\s*[:=]\s*["']?)([^"'\s]{16,})/g, replacement: "$1<redacted>" },
-  // Stripe publishable / restricted keys — canonical only carries sk_live/sk_test.
+  // Stripe publishable / restricted keys: see 2 above.
   { name: "stripe-pub-key", re: /\b(pk|rk)_(test|live)_[A-Za-z0-9]{16,}/g, replacement: "$1_$2_<redacted>" },
 ];
 

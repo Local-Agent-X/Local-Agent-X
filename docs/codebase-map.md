@@ -13,14 +13,14 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2754 non-test source files · 14 oversized · 350 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2755 non-test source files · 14 oversized · 351 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 257 | 39 | XL |  |
-| `src/security/` | 240 | 89 | XL | 2 |
+| `src/security/` | 240 | 90 | XL | 2 |
 | `src/tools/` | 212 | 319 | XL | 3 |
 | `src/session/` | 200 | 24 | L |  |
 | `src/tool-execution/` | 150 | 113 | XL | 2 |
@@ -628,6 +628,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/settings/preferences.ts#handleSidebarPinRoutes` — 60+ own code lines (cap 100)
 - `src/sandbox/docker-execution-runtime.ts#DockerCliExecutionRuntime.create` — 60+ own code lines (cap 100)
 - `src/security/layer/layer-core.ts#SecurityLayer.evaluate` — 60+ own code lines (cap 100)
+- `src/security/secrets/secret-scanner.ts#scanForSecrets` — 60+ own code lines (cap 100)
 - `src/server/bridge-media-forward.ts#forwardBridgeMedia` — 60+ own code lines (cap 100)
 - `src/server/workspace-app-serving.ts#serveWorkspaceApp` — 60+ own code lines (cap 100)
 - `src/sync/facts-sync.ts#db.transaction:callback` — 60+ own code lines (cap 100)

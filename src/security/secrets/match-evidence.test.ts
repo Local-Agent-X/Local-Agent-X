@@ -21,7 +21,7 @@ describe("a match says what it rests on", () => {
 
   it.each([
     ["a vendor's key", `x ${VENDOR} y`, "format"],
-    ["a certificate's first line", "-----BEGIN CERTIFICATE-----", "marker"],
+    ["a private key's first line", "-----BEGIN PRIVATE KEY-----", "marker"],
     ["a database address with a token for its user", `postgres://${RANDOM}@db.host/x`, "connection"],
     ["a labelled value", "password: abcdef1234567890ABCDE", "label"],
     ["random-looking text", `see ${RANDOM} here`, "random"],

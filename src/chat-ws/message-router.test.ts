@@ -640,13 +640,13 @@ describe("a link sent mid-turn is recorded for site provenance", () => {
 
 describe("a tap on a recap's answer", () => {
   it("reaches the turn as the agent's own words, not the masked label the page drew", async () => {
-    const label = "vercel_preview_settings_page_2";
+    const label = "sk-fadingCircleAnimation";
     setSessionMessageReader(() => [{ role: "assistant", content: "", tool_calls: [{ id: "w1", type: "function", function: { name: "wrap_up", arguments: JSON.stringify({ recap: "Done.", ask: "Which?", actions: [label] }) } }] }]);
     const heard: string[] = [];
     setChatHandler((_id, message) => { heard.push(message); });
     try {
       const r = makeRouter();
-      await r.dispatch({ type: "chat", sessionId: "s-recap", message: "verc...[REDACTED]", answer: { callId: "w1", option: 0 } });
+      await r.dispatch({ type: "chat", sessionId: "s-recap", message: "sk-f...[REDACTED]", answer: { callId: "w1", option: 0 } });
       await vi.waitFor(() => expect(heard).toEqual([label]));
     } finally {
       setSessionMessageReader(() => []);

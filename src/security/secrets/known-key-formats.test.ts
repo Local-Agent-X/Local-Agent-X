@@ -77,7 +77,7 @@ describe("known key formats", () => {
     };
     for (const [name, key] of Object.entries(formats)) {
       let missed = 0;
-      for (let i = 0; i < 1000; i++) if (!maskKnownKeyFormats(key()).includes("[REDACTED]")) missed++;
+      for (let i = 0; i < 1000; i++) if (!redact(key()).includes("[REDACTED]")) missed++;
       expect(missed, `${name} missed of 1000`).toBeLessThan(name === "asia" ? 70 : 40);
     }
   });
@@ -105,8 +105,8 @@ describe("known key formats", () => {
     expect(altered).toBe(0);
   }, 60_000);
 
-  it("is masking only: a format listed here alone is no finding of its own", () => {
-    const names = scanForSecrets(`key ${KEYS["Hugging Face token"]}`).matches.map((m) => m.pattern);
-    expect(names.filter((n) => n !== "High-Entropy Token")).toEqual([]);
+  it("is a finding of its own, named and judged by its exact format", () => {
+    const [found, ...more] = scanForSecrets(`key ${KEYS["Hugging Face token"]}`).matches;
+    expect([found.pattern, found.evidence, more]).toEqual(["Hugging Face Token", "exact", []]);
   });
 });

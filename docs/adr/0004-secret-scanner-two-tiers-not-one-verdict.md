@@ -37,6 +37,9 @@ Since then (current as of 2026-11-22):
   "advisory" is asked about); masking, registration, shell, attachments, the
   phone, publishing, scoring and undo copies read their own rows. No answer
   changed with it.
+- 2026-12-25: one list of shapes, `credential-patterns.ts`. The exact vendor
+  formats that were only masked (Groq, Hugging Face and others) are found by the
+  scan like every other key, so they stop a send too.
 
 ## Context
 

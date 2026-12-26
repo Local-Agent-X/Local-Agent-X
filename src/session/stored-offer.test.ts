@@ -12,7 +12,7 @@ import { scrubMetadata } from "../tool-execution/tool-message-carry.js";
 const call = (id: string, name: string, args: unknown): ChatCompletionMessageParam =>
   ({ role: "assistant", content: "", tool_calls: [{ id, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
 
-const OFFER = { title: "Fix vercel_dashboard_settings_page", brief: "Dev database: postgres://localhost:5432/shop_dev. Rename vercel_dashboard_settings_page.tsx" };
+const OFFER = { title: "Fix github_pat_dashboard_settings_page", brief: "Dev database: postgres://localhost:5432/shop_dev. Rename github_pat_dashboard_settings_page.tsx" };
 /** An offer as a reloaded chat shows it: masked when saved, and again when read. */
 const shown = <T>(offer: T): T => (displayCopy({ role: "assistant", metadata: scrubMetadata(offer) }) as { metadata: T }).metadata;
 
@@ -53,7 +53,7 @@ describe("a Code mode handoff", () => {
 });
 
 describe("a tap on a recap's answer", () => {
-  const label = "vercel_preview_settings_page_2";
+  const label = "sk-fadingCircleAnimation";
   const messages = [call("w1", "wrap_up", { recap: "Done.", ask: "Which?", actions: [label, "Not now"] })];
   const read = () => messages;
 

@@ -17,7 +17,7 @@
  * the payload buys silence; the most it buys is a block of its own payload.
  */
 
-import { REPORTED_PATTERNS, catalogMatches, patternEvidence, type CredentialPattern } from "./credential-patterns.js";
+import { CREDENTIAL_PATTERNS, catalogMatches, patternEvidence, type CredentialPattern } from "./credential-patterns.js";
 import type { SecretEvidence, SecretFinding } from "./evidence.js";
 import { type CharRun, hexWordRuns, isAnyBase64Char, maximalRuns, paddedClassRuns } from "./char-runs.js";
 
@@ -60,13 +60,13 @@ export function maskSecret(value: string): string {
 // an attacker can prepend one word char before `sk-ant` (`base64(utf16le("x"+KEY))`):
 // the leading `x` re-breaks the `\b` that precedes `sk-ant`, and the derived view
 // is `xsk-ant-…` which the `\b`-anchored regex misses. For derived views ONLY we
-// strip a leading `\b` from each pattern so the prefix byte can't mask the key.
+// strip a leading `\b` (or the lookbehind that does its job) from each pattern so the prefix byte can't mask the key.
 // This DOESN'T explode FPs because (a) it runs only on reconstructed bytes already
 // gated by decode round-trips / normalization, never raw prose, and (b) the
 // pattern body itself (`sk-ant-…{20,}`, `AKIA…{16}`, an `eyJ…` JWT triple) is the
 // discriminating signal — the `\b` was a cheap pre-filter, not the security.
 const DERIVED_VIEW_PATTERNS: readonly CredentialPattern[] =
-  REPORTED_PATTERNS.map((p) => ({ ...p, regex: new RegExp(p.regex.source.replace(/^\\b/, ""), p.regex.flags) }));
+  CREDENTIAL_PATTERNS.map((p) => ({ ...p, regex: new RegExp(p.regex.source.replace(/^(?:\\b|\(\?<!\[[^\]]*\]\))/, ""), p.regex.flags) }));
 
 /** What the views under a run hold, by the anchor-relaxed catalog: named by the
  *  first shape found, and resting on the strongest, so a guess does not speak

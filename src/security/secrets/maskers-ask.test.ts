@@ -16,7 +16,7 @@ const BODY = "aB3xK9mQ7zR2tY5wL8nP4vC6hJ1fD0gS";
 const TEXTS: Partial<Record<SecretEvidence, string>> = {
   exact: `gsk_${BODY}${BODY.slice(0, 20)}`,
   format: `AKIAQ7RZ2XWMK4TPLN3V`,
-  marker: "-----BEGIN CERTIFICATE-----",
+  marker: "-----BEGIN PRIVATE KEY-----",
   connection: "postgres://app:hunter2x@db.host/shop",
   label: "greeting password=blue7Horse9Kite",
 };

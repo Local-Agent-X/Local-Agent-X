@@ -2,7 +2,7 @@
 // DATA CLASSIFICATION — Tag tool results with sensitivity labels
 // ═══════════════════════════════════════════════════════════════════
 
-import { CREDENTIAL_KEY_NAMES, CREDENTIAL_PATTERNS, hasSecretEffect, isVendorsKey, type SecretEvidence } from "../security/secrets/index.js";
+import { CREDENTIAL_KEY_NAMES, CREDENTIAL_PATTERNS, catalogMatches, hasSecretEffect, isVendorsKey, type SecretEvidence } from "../security/secrets/index.js";
 import { EXTERNAL_CONTENT_BLOCK_RE, EXTERNAL_CONTENT_UNTERMINATED_RE } from "../external-content-markers.js";
 
 export type DataLabel =
@@ -91,20 +91,24 @@ export function isLiveCredentialAssignment(match: string): boolean {
   return !CREDENTIAL_VALUE_NOT_LIVE.some((p) => p.test(value));
 }
 
-// Vendor token shapes come from the credential catalog, the same entries the
-// redactor masks: a local copy here had drifted both ways — it let `_`/`-`
-// into an sk- body (a hyphenated product name scored as a key) and never
-// learned gho_/ghs_/ghu_/ghr_, xai-, Stripe, npm and the rest, so those were
-// hidden from the model but never scored. Only vendors' formats: a label's
-// guess and the crypto entries are scored below, under their own label.
-// Non-global copies: `test` on a /g regex keeps lastIndex.
-const VENDOR_TOKEN_PATTERNS = CREDENTIAL_PATTERNS
-  .filter((p) => isVendorsKey(p.evidence) && p.evidence !== "exact" && p.type !== "crypto")
-  .map((p) => ({ evidence: p.evidence, pattern: new RegExp(p.regex.source, p.regex.flags.replace("g", "")) }));
+// Every key, token and private key shape is the credential catalog's, read as the
+// scanner reads it: a local copy here had drifted both ways. A private key's
+// first line is enough to say one is there; its whole block adds nothing. What
+// stands after a label is scored below, by a guard of its own.
+const CATALOG_SHAPES = CREDENTIAL_PATTERNS
+  .filter((p) => !p.block && (isVendorsKey(p.evidence) || (p.evidence === "marker" && p.type === "crypto")))
+  .map((shape) => ({
+    label: shape.evidence === "marker" ? "secrets" as const : "credentials" as const,
+    confidence: shape.evidence === "marker" ? 0.99 : 0.95,
+    evidence: shape.evidence,
+    found: (text: string) => !catalogMatches(shape, text).next().done,
+  }));
 
 interface ClassificationPattern {
   label: DataLabel;
-  pattern: RegExp;
+  pattern?: RegExp;
+  /** In place of a pattern: the catalog's own search. */
+  found?: (text: string) => boolean;
   confidence: number;
   /** For a credential or a secret: what the match rests on (evidence.ts), which
    *  decides whether it counts against the chat. */
@@ -116,7 +120,7 @@ const ALL_PATTERNS: readonly ClassificationPattern[] = [
   // Credentials. A prefix alone is not a credential: case-insensitive bare
   // prefixes scored the sk-SK locale, "Akiane", and "bearer of this card".
   // Each needs its exact case and a token body, as the redaction catalog does.
-  ...VENDOR_TOKEN_PATTERNS.map((shape) => ({ label: "credentials" as const, ...shape, confidence: 0.95 })),
+  ...CATALOG_SHAPES,
   { label: "credentials", pattern: /\b[Bb]earer\s+[A-Za-z0-9._~+/-]{20,}/, confidence: 0.95, evidence: "label" },
   // Key list comes from the credential catalog (CREDENTIAL_KEY_NAMES), NOT a local
   // copy. The local copy had drifted: it omitted authorization / access_key /
@@ -125,18 +129,12 @@ const ALL_PATTERNS: readonly ClassificationPattern[] = [
   // `g` flag is required: validated entries are scanned via matchAll, so one
   // placeholder can't mask a real assignment later in the same content.
   { label: "credentials", pattern: new RegExp(`(?:${CREDENTIAL_KEY_NAMES})\\s*[:=]\\s*["']?[^\\s"',]{8,}`, "gi"), confidence: 0.85, evidence: "label", validate: isLiveCredentialAssignment },
-  { label: "credentials", pattern: /\b(ya29\.[0-9A-Za-z_-]+)\b/, confidence: 0.9, evidence: "format" },     // Google OAuth token
-  { label: "credentials", pattern: /\b(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/, confidence: 0.85, evidence: "format" },  // JWT
   // PII
   { label: "pii", pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z]{2,}\b/i, confidence: 0.8 },
   { label: "pii", pattern: /\b\d{3}[-.]?\d{3}[-.]?\d{4}\b/, confidence: 0.7 },           // US phone
   { label: "pii", pattern: /\b\+\d{1,3}[-.\s]?\d{1,4}[-.\s]?\d{3,4}[-.\s]?\d{3,4}\b/, confidence: 0.7 },  // International phone
   { label: "pii", pattern: /\(\d{3}\)\s*\d{3}[-.]?\d{4}\b/, confidence: 0.75 },           // (234) 567-8900
   { label: "pii", pattern: /\b\d{3}-\d{2}-\d{4}\b/, confidence: 0.95 },                   // SSN
-  // Secrets — expanded PEM types
-  { label: "secrets", pattern: /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+)?PRIVATE\s+KEY-----/, confidence: 0.99, evidence: "marker" },
-  { label: "secrets", pattern: /-----BEGIN\s+CERTIFICATE-----/, confidence: 0.8, evidence: "marker" },
-  { label: "secrets", pattern: /-----BEGIN\s+PGP\s+PRIVATE\s+KEY\s+BLOCK-----/, confidence: 0.99, evidence: "marker" },
   // Financial — issuer-prefix regex narrows the candidates, Luhn confirms.
   // (The 'g' flag is required: validated entries are scanned via matchAll so
   // one non-Luhn candidate can't mask a real PAN later in the content.)
@@ -155,9 +153,11 @@ export function classifyData(content: string): DataClassification {
   const labels = new Set<DataLabel>();
   let maxConfidence = 0;
 
-  for (const { label, pattern, confidence, validate } of CLASSIFICATION_PATTERNS) {
+  for (const { label, pattern, found, confidence, validate } of CLASSIFICATION_PATTERNS) {
     let hit: boolean;
-    if (validate) {
+    if (!pattern) {
+      hit = found!(content);
+    } else if (validate) {
       hit = false;
       for (const m of content.matchAll(pattern)) {
         if (validate(m[0])) {

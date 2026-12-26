@@ -1,7 +1,7 @@
 // Which fields of a tool's arguments or metadata, or of a chat row, say WHERE
 // something is: a path a card opens, an id a button names, a page a link goes
 // to. Masked as text they stop working: the catalog takes a file called
-// `vercel_dashboard_settings_page.tsx` for a Vercel token, and the card's
+// `github_pat_dashboard_settings_page.tsx` for a GitHub token, and the card's
 // "open file" then named a file that does not exist. So a reference keeps
 // everything but what is certainly a credential: an exact key format, and a
 // URL's sign-in and query, where credentials ride.

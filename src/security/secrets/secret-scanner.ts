@@ -15,7 +15,7 @@
  * decodedPayloadViews, SecretMatch, ScanResult) is re-exported here unchanged.
  */
 
-import { REPORTED_PATTERNS, catalogMatches, patternEvidence } from "./credential-patterns.js";
+import { CREDENTIAL_PATTERNS, catalogMatches, patternEvidence } from "./credential-patterns.js";
 import { detectHighEntropyTokens } from "./entropy-detector.js";
 import { hasSecretEffect, restsAlsoOn, sendVerdict, type SecretEffect } from "./evidence.js";
 import {
@@ -57,13 +57,26 @@ function coverageOf(spans: readonly SecretMatch[]): (start: number, end: number)
   };
 }
 
+/** Does [start, end) lie inside one of `spans`, and is less than all of it? */
+function strictlyWithin(spans: readonly SecretMatch[]): (start: number, end: number) => boolean {
+  if (spans.length === 0) return () => false;
+  const found = [...spans];
+  const overlaps = coverageOf(found);
+  return (start, end) => overlaps(start, end) && found.some((m) => m.startIndex <= start && end <= m.endIndex && end - start < m.endIndex - m.startIndex);
+}
+
 /** Scan text for secret patterns */
 export function scanForSecrets(text: string): ScanResult {
   const matches: SecretMatch[] = [];
 
-  for (const pattern of REPORTED_PATTERNS) {
+  let inExactKey: ((start: number, end: number) => boolean) | undefined;
+  for (const pattern of CREDENTIAL_PATTERNS) {
+    // The exact formats come first in the catalog: what a looser prefix takes of
+    // a key already found whole (`sk-proj-` up to its first `_`) is no other key.
+    if (pattern.evidence !== "exact") inExactKey ??= strictlyWithin(matches);
     for (const match of catalogMatches(pattern, text)) {
       const value = match[1] || match[0];
+      if (pattern.evidence === "prefix" && inExactKey!(match.index, match.index + match[0].length)) continue;
       // The captured value is the tail of every capturing catalog shape
       // (label, then value), so its last occurrence in the match is its span.
       const valueStart = match.index + match[0].lastIndexOf(value);
@@ -75,7 +88,7 @@ export function scanForSecrets(text: string): ScanResult {
         masked: maskSecret(value),
         startIndex: match.index,
         endIndex: match.index + match[0].length,
-        ...(match[1] ? { valueStart, valueEnd: valueStart + value.length } : {}),
+        ...(match[1] || pattern.evidence === "exact" ? { valueStart, valueEnd: valueStart + value.length } : {}),
         ...(pattern.evidence === "marker" ? { marker: true as const } : {}),
       });
     }

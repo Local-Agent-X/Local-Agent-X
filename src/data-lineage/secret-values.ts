@@ -45,6 +45,7 @@ import {
   knownKeyFormatSpans,
   isShownInFiles,
   hasSecretEffect,
+  restsAlsoOn,
   canClearSecret,
   readsShapes,
   type SecretFinding,
@@ -223,14 +224,16 @@ function scannerSpans(head: string, opts: MaskOptions): Span[] {
   return spans;
 }
 
-const EXACT: SecretFinding = { evidence: "exact" };
+const EXACT = { evidence: "exact" } as const satisfies SecretFinding;
 
-/** Keys in an exact vendor format: masked in every scope, never registered. A
- *  format its vendor publishes stays in a file being read (public-values.ts). */
+/** Keys in an exact vendor format, for a text that gets no scan for shapes (the
+ *  scan reports them itself). A format its vendor publishes stays in a file being
+ *  read (public-values.ts). */
 function keyFormatSpans(head: string, opts: MaskOptions): Span[] {
-  if (!hasSecretEffect("exact", lanesOf(opts).hide)) return [];
+  const { hide } = lanesOf(opts);
+  if (readsShapes(hide) || !hasSecretEffect("exact", hide)) return [];
   return knownKeyFormatSpans(head)
-    .map(({ start, end, name }) => ({ start, end, replacement: maskForDisplay(head.slice(start, end)), value: head.slice(start, end), kind: name, finding: EXACT }))
+    .map(({ start, end, name }) => ({ start, end, replacement: maskForDisplay(head.slice(start, end)), value: head.slice(start, end), kind: name, finding: { ...EXACT } }))
     .filter(({ value }) => !isCleared(EXACT, value, opts));
 }
 
@@ -259,12 +262,15 @@ export function maskSecretValues(text: string, opts: MaskOptions = {}): MaskedSe
 /** `text` with each span replaced. Earliest start first, longest first on a
  *  tie; a span overlapping one already kept is dropped (the full PEM block
  *  wins over its BEGIN line, the endpoint value over the shape match inside
- *  it). */
+ *  it), and one over the very same text rests on that as well: a key's exact
+ *  format does not take back what the label before it says. */
 function replaceSpans(text: string, spans: Span[]): { text: string; kept: Span[] } {
   spans.sort((a, b) => a.start - b.start || b.end - a.end);
   const kept: Span[] = [];
   let coveredTo = -1;
   for (const s of spans) {
+    const last = kept[kept.length - 1];
+    if (last && s.start === last.start && s.end === last.end) restsAlsoOn(last.finding, [s.finding.evidence, ...(s.finding.also ?? [])]);
     if (s.start < coveredTo) continue;
     kept.push(s);
     coveredTo = s.end;

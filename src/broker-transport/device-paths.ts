@@ -117,9 +117,10 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   // Only GET: POST /api/chat-tool-call/background stays on the desktop.
   { path: /^\/api\/chat-tool-call$/, methods: ["GET"] },
   // Every project's id, name and whether it is a code folder (routes/agents/
-  // projects.ts), so the phone groups its chats by project. Read only, and
-  // /api/projects (folders, agents, secrets, tools, and the writes) stays out.
-  { path: /^\/api\/project-names$/, methods: ["GET"] },
+  // projects.ts), so the phone groups its chats by project. POST makes an
+  // ordinary project from a name and reads nothing else sent. Changing or deleting
+  // one, and all of /api/projects (folders, agents, secrets, tools), stays out.
+  { path: /^\/api\/project-names$/, methods: ["GET", "POST"] },
 ];
 
 /** The prefixes that name a file by its path, whose path is checked here too. */

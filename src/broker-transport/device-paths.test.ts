@@ -34,7 +34,7 @@ describe("device allowlist", () => {
       "POST ^\\/api\\/inbox\\/edit$",
       "POST ^\\/api\\/retract$",
       "GET ^\\/api\\/chat-tool-call$",
-      "GET ^\\/api\\/project-names$",
+      "GET,POST ^\\/api\\/project-names$",
     ]);
     expect(isDeviceAllowedRequest("patch", "/api/personal-agents/tpl-1")).toBe(true);
     expect(isDeviceAllowedRequest("GET", "/api/apps")).toBe(true);
@@ -74,15 +74,16 @@ describe("device allowlist", () => {
     expect(isDeviceAllowedRequest("GET", "/api/chat-tool-call/background")).toBe(false);
   });
 
-  // The phone groups its chats by project: it reads the names, and the projects
-  // themselves stay refused whatever the method.
-  it("lets the phone read project names and never a project", () => {
+  // The phone groups its chats by project and makes one by name (owner's call,
+  // 2026-12-25); the projects themselves stay refused whatever the method.
+  it("lets the phone read project names and add one, and never reach a project", () => {
     expect(isDeviceAllowedRequest("GET", "/api/project-names")).toBe(true);
-    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+    expect(isDeviceAllowedRequest("POST", "/api/project-names")).toBe(true);
+    for (const method of ["PUT", "PATCH", "DELETE"]) {
       expect(isDeviceAllowedRequest(method, "/api/project-names"), method).toBe(false);
     }
-    for (const p of ["/api/project-names/", "/api/project-names/proj-1", "/api/project-namesX", "/api/projects", "/api/projects/proj-1", "/api/projects/proj-1/agents"]) {
-      for (const method of ["GET", "POST", "PUT", "DELETE"]) {
+    for (const p of ["/api/project-names/", "/api/project-names/x", "/api/project-names/proj-1", "/api/project-namesX", "/api/projects", "/api/projects/", "/api/projects/from-starter", "/api/projects/proj-1", "/api/projects/proj-1/agents", "/api/projects/proj-1/files"]) {
+      for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
         expect(isDeviceAllowedRequest(method, p), `${method} ${p}`).toBe(false);
       }
     }

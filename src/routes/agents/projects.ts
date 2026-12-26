@@ -18,9 +18,7 @@ export const handleProjectRoutes: RouteHandler = async (method, url, req, res, c
     if (!body || !body.name) { json(400, { error: "name required" }); return true; }
     const dup = ctx.projectStore.findByName(body.name as string);
     if (dup) { json(409, { error: `Project name '${body.name}' already exists`, existingId: dup.id, existing: dup }); return true; }
-    const project = ctx.projectStore.create({ name: body.name as string, description: (body.description as string) || "", agentIds: (body.agentIds as string[]) || [], workspace: body.workspace as string | undefined });
-    await seedProjectRosters(project.id, (body.agentIds as string[]) || [], ctx.projectStore);
-    await broadcastProjectsChanged();
+    const project = await createSeededProject({ name: body.name as string, description: (body.description as string) || "", agentIds: (body.agentIds as string[]) || [], workspace: body.workspace as string | undefined }, ctx);
     json(200, project); return true;
   }
 
@@ -36,9 +34,13 @@ export const handleProjectRoutes: RouteHandler = async (method, url, req, res, c
     json(200, codeFolderView(await codeFolderProject(folder, ctx.projectStore))); return true;
   }
 
-  // Every project by name, for the phone to group its chats by (the same allowlist).
+  // Every project by name, for the phone to group its chats by, and making one
+  // from a name alone (the same allowlist).
   if (method === "GET" && url.pathname === "/api/project-names") {
     json(200, ctx.projectStore.list().map(projectNameView)); return true;
+  }
+  if (method === "POST" && url.pathname === "/api/project-names") {
+    await createProjectByName(await safeParseBody(req), ctx, json); return true;
   }
 
   if (method === "GET" && url.pathname === "/api/projects") {
@@ -50,13 +52,7 @@ export const handleProjectRoutes: RouteHandler = async (method, url, req, res, c
     if (!body || !body.name) { json(400, { error: "name required" }); return true; }
     const dup = ctx.projectStore.findByName(body.name as string);
     if (dup) { json(409, { error: `Project name '${body.name}' already exists`, existingId: dup.id, existing: dup }); return true; }
-    const project = ctx.projectStore.create({ name: body.name as string, description: (body.description as string) || "", workspace: body.workspace as string | undefined, agentIds: (body.agentIds as string[]) || [], secretKeys: body.secretKeys as string[] | undefined, allowedTools: body.allowedTools as string[] | undefined });
-    // Mirror from-starter — any seeded agentIds become real roster entries
-    // (the L3 source of truth). Without this, a project created with
-    // agentIds:[...] looked populated on disk but had zero hires for the
-    // Team tab / org chart / membership reads.
-    await seedProjectRosters(project.id, (body.agentIds as string[]) || [], ctx.projectStore);
-    await broadcastProjectsChanged();
+    const project = await createSeededProject({ name: body.name as string, description: (body.description as string) || "", workspace: body.workspace as string | undefined, agentIds: (body.agentIds as string[]) || [], secretKeys: body.secretKeys as string[] | undefined, allowedTools: body.allowedTools as string[] | undefined }, ctx);
     json(200, project); return true;
   }
   if (method === "GET" && url.pathname.match(/^\/api\/projects\/proj-[^/]+$/)) {
@@ -117,6 +113,39 @@ export const handleProjectRoutes: RouteHandler = async (method, url, req, res, c
 
   return false;
 };
+
+/**
+ * Create a project, hire its agents and tell open tabs. The seeded agentIds
+ * become real roster entries (the L3 source of truth): without that, a project
+ * created with agentIds:[...] looked populated on disk but had zero hires for
+ * the Team tab / org chart / membership reads.
+ */
+async function createSeededProject(fields: Parameters<ServerContext["projectStore"]["create"]>[0], ctx: ServerContext): Promise<Project> {
+  const project = ctx.projectStore.create(fields);
+  await seedProjectRosters(project.id, fields.agentIds, ctx.projectStore);
+  await broadcastProjectsChanged();
+  return project;
+}
+
+/** The longest name a paired phone may give a project. */
+const MAX_PHONE_PROJECT_NAME = 80;
+
+/**
+ * POST /api/project-names: a paired phone making an ordinary project. The name
+ * is the only field read, so a phone can't set a folder, agents, secrets or
+ * tools; and a taken name is refused without the project that holds it.
+ */
+async function createProjectByName(
+  body: Record<string, unknown> | null,
+  ctx: ServerContext,
+  json: (status: number, data: unknown) => void,
+): Promise<void> {
+  const name = typeof body?.name === "string" ? body.name.trim() : "";
+  if (!name) { json(400, { error: "name required" }); return; }
+  if (name.length > MAX_PHONE_PROJECT_NAME) { json(400, { error: `A project name can be at most ${MAX_PHONE_PROJECT_NAME} characters.` }); return; }
+  if (ctx.projectStore.findByName(name)) { json(409, { error: `Project name '${name}' already exists` }); return; }
+  json(200, projectNameView(await createSeededProject({ name, description: "", agentIds: [] }, ctx)));
+}
 
 /**
  * POST /api/projects with `codeFolder: true`: the sidebar's Code side adding a

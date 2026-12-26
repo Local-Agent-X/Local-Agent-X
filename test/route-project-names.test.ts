@@ -1,15 +1,17 @@
 /**
  * GET /api/project-names: what a paired phone reads to group its chats by
  * project. It carries the id, the name and whether it is a code folder, and
- * nothing else a project holds.
+ * nothing else a project holds. POST makes an ordinary project from a name,
+ * reads nothing else sent, and answers with the same three fields.
  */
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerContext } from "../src/server-context.js";
 import type { Project } from "../src/agent-store/index.js";
 import { parseProjectNames } from "../src/broker-transport/vendor/index.js";
 import { mockJsonRequest, mockResponse } from "./helpers/http-mocks.js";
 
-vi.mock("../src/chat-ws/index.js", () => ({ broadcastAll: vi.fn() }));
+const broadcastAll = vi.hoisted(() => vi.fn());
+vi.mock("../src/chat-ws/index.js", () => ({ broadcastAll }));
 const { handleProjectRoutes } = await import("../src/routes/agents/projects.js");
 
 const PROJECTS: Project[] = [
@@ -45,8 +47,60 @@ describe("GET /api/project-names", () => {
   });
 
   it("answers no other method", async () => {
-    for (const method of ["POST", "PUT", "DELETE"]) {
+    for (const method of ["PUT", "PATCH", "DELETE"]) {
       expect((await request(method, PROJECTS)).handled, method).toBe(false);
     }
+  });
+});
+
+describe("POST /api/project-names", () => {
+  beforeEach(() => broadcastAll.mockClear());
+
+  async function create(body: unknown, projects: Project[] = []) {
+    const stored = [...projects];
+    const projectStore = {
+      findByName: (n: string) => stored.find((p) => p.name.trim().toLowerCase() === n.trim().toLowerCase()) ?? null,
+      create: (p: Omit<Project, "id" | "createdAt" | "updatedAt">) => {
+        const full: Project = { ...p, id: "proj-new", createdAt: 1, updatedAt: 1 };
+        stored.push(full);
+        return full;
+      },
+    };
+    const cap = mockResponse();
+    await handleProjectRoutes("POST", new URL("http://test/api/project-names"), mockJsonRequest(body), cap.res, { projectStore } as unknown as ServerContext, "user");
+    return { status: cap.status, body: JSON.parse(cap.body) as unknown, stored };
+  }
+
+  it("makes a project from the trimmed name, answers its name view and tells open tabs", async () => {
+    const r = await create({ name: "  Garden  " });
+    expect(r.status).toBe(200);
+    expect(r.body).toStrictEqual({ id: "proj-new", name: "Garden", codeFolder: false });
+    expect(parseProjectNames([r.body])).toEqual([r.body]);
+    expect(broadcastAll.mock.calls).toEqual([[{ type: "projects_changed" }]]);
+  });
+
+  it("ignores every other field sent", async () => {
+    const r = await create({ name: "Garden", id: "proj-mine", description: "x", workspace: "C:/", codeFolder: true, agentIds: ["builtin-ceo"], secretKeys: ["SHOP_KEY"], allowedTools: ["bash"] });
+    expect(r.body).toStrictEqual({ id: "proj-new", name: "Garden", codeFolder: false });
+    expect(r.stored).toStrictEqual([{ id: "proj-new", name: "Garden", description: "", agentIds: [], createdAt: 1, updatedAt: 1 }]);
+  });
+
+  it("refuses a taken name without the project that holds it", async () => {
+    const r = await create({ name: " shop " }, PROJECTS);
+    expect(r.status).toBe(409);
+    expect(r.body).toStrictEqual({ error: "Project name 'shop' already exists" });
+    expect(r.stored).toEqual(PROJECTS);
+    expect(broadcastAll).not.toHaveBeenCalled();
+  });
+
+  it("refuses a missing, empty, non-text or overlong name", async () => {
+    for (const body of [null, [], {}, { name: "" }, { name: "  \t " }, { name: 7 }, { name: ["Garden"] }, { name: "x".repeat(81) }]) {
+      const r = await create(body);
+      expect(r.status, JSON.stringify(body)).toBe(400);
+      expect(r.body).toStrictEqual({ error: expect.any(String) });
+      expect(r.stored).toEqual([]);
+    }
+    expect(broadcastAll).not.toHaveBeenCalled();
+    expect((await create({ name: "x".repeat(80) })).status).toBe(200);
   });
 });

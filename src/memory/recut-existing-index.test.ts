@@ -185,7 +185,10 @@ describe("a log an old index holds hundreds of copies of", () => {
     expect(waiting()).toBe(0);
     const rows = chunkRows();
     expect(rows.map((r) => r.text)).toEqual(await freshTexts());
-    const ages = rows.map((r) => (Date.now() - r.updated_at) / DAY_MS);
+    // One reading of the clock: read per row, a millisecond passing between two
+    // rows of the same age put them out of order.
+    const now = Date.now();
+    const ages = rows.map((r) => (now - r.updated_at) / DAY_MS);
     expect(Math.min(...ages)).toBeGreaterThan(49.9);
     // Never younger than it was, and the end of the log younger than its start.
     expect(ages[0]).toBeCloseTo(100, 0);

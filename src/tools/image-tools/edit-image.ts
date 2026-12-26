@@ -4,21 +4,16 @@ import type { ToolDefinition, ToolResult } from "../../types.js";
 import { sessionIdOf } from "../../workspace/paths.js";
 import { FormData } from "undici";
 import { canonicalFetch } from "../web-egress.js";
-import { okWithImage, resolveMediaProvider, resolveLocalImagePath, mediaProviderLabel, withMediaNote, findRecentLocalImage, workspaceDir, PROMPT_REFS_EARLIER_IMAGE, mediaCallFailed } from "./shared.js";
+import { imageMimeOf, okWithImage, resolveMediaProvider, resolveLocalImagePath, mediaProviderLabel, withMediaNote, findRecentLocalImage, workspaceDir, PROMPT_REFS_EARLIER_IMAGE, mediaCallFailed } from "./shared.js";
 import { ok, err } from "../result-helpers.js";
 import { requestCodexImage } from "./codex-images.js";
 import { noFreeMediaMessage, paidMediaApisAllowed, PAID_MEDIA_SETTING_LABEL } from "./paid-media.js";
 import { CODEX_IMAGE_MODEL } from "../../codex-client/images.js";
 import { readErrorBody } from "../../provider-error.js";
 
-interface LoadedImage { buf: Buffer; mime: string; filename: string; source: string; }
+interface LoadedImage { buf: Buffer; mime: string; source: string; }
 
 const EXT_FOR_MIME: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
-
-function mimeFromExt(path: string): string {
-  const ext = (path.split(".").pop() || "").toLowerCase();
-  return ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : "image/png";
-}
 
 /** Resolve an image reference (data URL, local path/URL, or remote http URL)
  *  into bytes + mime. Returns null if it can't be loaded. */
@@ -28,14 +23,13 @@ async function loadImage(ref: string, sessionId: string | undefined): Promise<Lo
 
   const data = s.match(/^data:(image\/[a-z+]+);base64,(.+)$/i);
   if (data) {
-    const mime = data[1].toLowerCase();
-    return { buf: Buffer.from(data[2], "base64"), mime, filename: `image.${EXT_FOR_MIME[mime] || "png"}`, source: "inline data URL" };
+    return { buf: Buffer.from(data[2], "base64"), mime: data[1].toLowerCase(), source: "inline data URL" };
   }
 
   const local = resolveLocalImagePath(s, sessionId);
   if (local) {
-    const mime = mimeFromExt(local);
-    return { buf: readFileSync(local), mime, filename: `image.${EXT_FOR_MIME[mime] || "png"}`, source: local };
+    const buf = readFileSync(local);
+    return { buf, mime: imageMimeOf(buf, local), source: local };
   }
 
   if (/^https?:\/\//i.test(s)) {
@@ -44,8 +38,8 @@ async function loadImage(ref: string, sessionId: string | undefined): Promise<Lo
     const res = await canonicalFetch(s, { timeoutMs: 30_000 });
     if (!res.ok) return null;
     const ct = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-    const mime = ct.startsWith("image/") ? ct : mimeFromExt(s);
-    return { buf: Buffer.from(await res.arrayBuffer()), mime, filename: `image.${EXT_FOR_MIME[mime] || "png"}`, source: s };
+    const buf = Buffer.from(await res.arrayBuffer());
+    return { buf, mime: imageMimeOf(buf, s, ct), source: s };
   }
 
   return null;
@@ -81,7 +75,7 @@ async function editViaOpenai(
   const form = new FormData();
   form.append("model", "gpt-image-1");
   form.append("prompt", prompt);
-  form.append("image", new Blob([image.buf], { type: image.mime }), image.filename);
+  form.append("image", new Blob([image.buf], { type: image.mime }), `image.${EXT_FOR_MIME[image.mime] || "png"}`);
   if (mask) form.append("mask", new Blob([mask.buf], { type: "image/png" }), "mask.png");
   if (size && size !== "auto") form.append("size", size);
 

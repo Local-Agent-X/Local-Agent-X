@@ -285,11 +285,15 @@ export function resolveLocalImagePath(u: string, sessionId: string | undefined):
   return null;
 }
 
-/** Read a local image file into a `data:` URL, mime from its bytes (the
- *  extension only when they are unrecognized: a `.png` can hold JPEG bytes). */
+/** An image's mime from its bytes (a `.png` can hold JPEG bytes). Only when they
+ *  are unrecognized: the type its host `claimed`, else the extension's. */
+export function imageMimeOf(buf: Buffer, pathOrUrl: string, claimed = ""): string {
+  const ext = (pathOrUrl.split(".").pop() || "png").toLowerCase();
+  return detectMime(buf) || (claimed.startsWith("image/") ? claimed : ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : "image/png");
+}
+
+/** Read a local image file into a `data:` URL. */
 export function imageFileToDataUrl(filePath: string): string {
   const buf = readFileSync(filePath);
-  const ext = (filePath.split(".").pop() || "png").toLowerCase();
-  const mime = detectMime(buf) || (ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : "image/png");
-  return `data:${mime};base64,${buf.toString("base64")}`;
+  return `data:${imageMimeOf(buf, filePath)};base64,${buf.toString("base64")}`;
 }

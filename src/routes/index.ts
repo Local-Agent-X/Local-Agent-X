@@ -25,6 +25,7 @@ export { handleConnectorProxyRoutes } from "./connector-proxy.js";
 export { handleHealthRoutes } from "./health.js";
 export { handleAccountRoutes } from "./account.js";
 export { handleArtifactRoutes } from "./artifacts.js";
+export { handleReplyPictureRoutes } from "./reply-pictures.js";
 export { handleSessionFolderRoute } from "./session-folder.js";
 export { handleChatToolCallRoute } from "./chat-tool-call.js";
 export { handleBrowserHistoryRoutes } from "./browser/history.js";

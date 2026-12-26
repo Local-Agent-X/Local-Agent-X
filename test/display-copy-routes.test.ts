@@ -81,6 +81,7 @@ const NOT_STORED_TEXT: Record<string, Record<string, string>> = {
     "{ item: result.item": "an item the owner is about to act on, masked when it is filed (src/inbox)", "listInbox()": "items masked when they are filed",
     "{ ok: true, unread:": "counts", result: "what acting on an item did", "{ ok: true, ...inboxStore().counts()": "counts", "{ ...result, ...inboxStore()": "what acting on an item did, and counts",
   },
+  "reply-pictures.ts": { "{ src }": "the served address of a saved picture, named by a hash", "{ src: kept }": "the same" },
   "runs.ts": {},
   "session-folder.ts": {
     "processDetail(p)": "its output is a displayCopy, then cut", "{ stopped:": "an id", "{ path: file, text": "a file of the project, opened to read", "{ messages: view.length": "counts",

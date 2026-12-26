@@ -10,23 +10,19 @@
  * The picture is found by the tool, not the model (card-picture.ts): an image search,
  * then the linked page in a hidden browser tab, then a picture the model passed.
  *
- * The image is the one thing fetched off this computer. It goes through the hardened
- * egress path (canonicalFetch: SSRF pin, redirect re-checks, the strict allowlist)
- * and is saved under the workspace's images/cards, served as /images/cards/<file>
- * like every image the chat shows, so a client never contacts the image's host and
- * the phone reaches it through the paths its tunnel already allows. Only raster
- * images (no SVG, which is a document), at most 5 MB, cached by the URL's hash. A
- * card whose image cannot be fetched still shows, without it.
+ * The image is the one thing fetched off this computer, and it is shown as a copy
+ * this app serves (shared/served-picture-copy.ts: the hardened egress path, raster
+ * only, at most 5 MB, saved under the workspace's images/cards), so a client never
+ * contacts the image's host. A card whose image cannot be fetched still shows,
+ * without it.
  *
  * Nothing fetched reaches the model: the result is only that the card was shown.
  */
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync } from "node:fs";
 
 import type { ToolDefinition, ToolResult } from "../types.js";
-import { getRuntimeConfig } from "../config.js";
-import { canonicalFetch } from "./web-egress.js";
+import type { canonicalFetch } from "./web-egress.js";
+import { keepWebPicture, servedImagesDir, webAddress } from "./shared/served-picture-copy.js";
 import { confineToDir } from "../security/layer/index.js";
 import { createLogger } from "../logger.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
@@ -47,56 +43,23 @@ export interface ShowCard {
   source?: string;
 }
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const IMAGE_EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
 const MAX_FACTS = 4;
 const MAX_LINKS = 3;
 
 const text = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
-function webUrl(v: unknown): string | null {
-  if (typeof v !== "string") return null;
-  try {
-    const u = new URL(v.trim());
-    return u.protocol === "https:" || u.protocol === "http:" ? u.href : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Where card images are saved, and the folder /images/ serves. */
-function imagesDir(): string {
-  return resolve(getRuntimeConfig().workspace, "images");
-}
-
 /** The image as a served /images path: an existing one passes through, a web URL is
  *  fetched and saved. Throws with the reason a card goes without it. */
-export async function cardImage(source: string, fetchImage: typeof canonicalFetch = canonicalFetch): Promise<string> {
+export async function cardImage(source: string, fetchImage?: typeof canonicalFetch): Promise<string> {
   if (source.startsWith("/images/")) {
     // The same confinement /images/ is served with (server/static-assets.ts).
-    const file = confineToDir(imagesDir(), source.slice("/images/".length));
+    const file = confineToDir(servedImagesDir(), source.slice("/images/".length));
     if (file === null || !existsSync(file)) throw new Error(`no such image: ${source}`);
     return source;
   }
-  const url = webUrl(source);
+  const url = webAddress(source);
   if (url === null) throw new Error("the image is not a web address or an /images path");
-  const name = createHash("sha256").update(url).digest("hex").slice(0, 24);
-  const dir = join(imagesDir(), "cards");
-  for (const ext of Object.values(IMAGE_EXT)) {
-    if (existsSync(join(dir, `${name}.${ext}`))) return `/images/cards/${name}.${ext}`;
-  }
-  const res = await fetchImage(url, { headers: { Accept: "image/*" }, timeoutMs: 10_000 });
-  if (!res.ok) throw new Error(`the image host answered ${res.status}`);
-  const type = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-  const ext = IMAGE_EXT[type];
-  if (ext === undefined) throw new Error(`not a picture the chat shows (${type || "no type"})`);
-  const declared = Number(res.headers.get("content-length") ?? 0);
-  if (declared > MAX_IMAGE_BYTES) throw new Error("the image is over 5 MB");
-  const bytes = Buffer.from(await res.arrayBuffer());
-  if (bytes.length > MAX_IMAGE_BYTES) throw new Error("the image is over 5 MB");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `${name}.${ext}`), bytes);
-  return `/images/cards/${name}.${ext}`;
+  return keepWebPicture(url, fetchImage);
 }
 
 /** The card the arguments describe, without its image; null when it has no title. */
@@ -116,7 +79,7 @@ export function cardOf(args: Record<string, unknown>): ShowCard | null {
   const links = (Array.isArray(args.links) ? args.links : []).flatMap((l) => {
     const o = (l ?? {}) as Record<string, unknown>;
     const label = text(o.label, 40);
-    const url = webUrl(o.url);
+    const url = webAddress(o.url);
     return label && url ? [{ label, url }] : [];
   }).slice(0, MAX_LINKS);
   if (links.length > 0) card.links = links;

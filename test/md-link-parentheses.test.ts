@@ -157,8 +157,12 @@ describe("an address with parentheses is as inert as one without", () => {
 	});
 
 	it("an image cannot gain a handler or a style", () => {
-		const img = render('![x](https://a/(1)" style="position:fixed" onerror="alert(1).png)').querySelector("img")!;
-		expect(img.getAttributeNames().sort()).toEqual(["alt", "class", "src"]);
+		// A web picture is written as a link (web-pictures.js shows the saved copy).
+		const web = render('![x](https://a/(1)" style="position:fixed" onerror="alert(1).png)');
+		expect(web.querySelectorAll("img, [style], [onerror]")).toHaveLength(0);
+		expect(web.querySelector("a.web-picture")!.getAttributeNames().sort()).toEqual(["class", "href", "rel", "target"]);
+		const img = render('![x](data:image/png;base64,AAAA" style="position:fixed" onerror="alert(1))').querySelector("img");
+		expect(img!.getAttributeNames().sort()).toEqual(["alt", "class", "src"]);
 	});
 
 	it("an image drawn inside an address is never restored as markup there", () => {

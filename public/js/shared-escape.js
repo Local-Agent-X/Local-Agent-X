@@ -19,6 +19,22 @@ function sanitizeUrl(url) {
   return decoded.replace(/"/g, '%22').replace(/'/g, '%27').replace(/</g, '%3C').replace(/>/g, '%3E');
 }
 
+// How md() (shared-md.js) writes a picture at a web address. The page loads
+// pictures from this app only (its Content-Security-Policy), so one on another
+// site is not the page's to fetch: written as an <img>, it was a broken
+// picture (until 2026-12-25). It is written as a link, which is what it stays
+// wherever nothing more is known, and web-pictures.js puts the server's saved
+// copy in its place when the server will fetch it (src/routes/reply-pictures.ts).
+// An address of this app's own draws as a picture. `url` is already through
+// sanitizeUrl.
+function webPictureHtml(url, alt) {
+  const attr = (value) => esc(value).replace(/\x00/g, '\uFFFD');
+  let own = false;
+  try { own = new URL(url).origin === location.origin; } catch { /* not an address: sanitizeUrl made it '#' */ }
+  if (own) return `<img src="${attr(url)}" alt="${attr(alt)}" class="inline-chat-img" />`;
+  return `<a href="${attr(url)}" target="_blank" rel="noopener noreferrer" class="md-link web-picture">${esc(alt && alt !== 'image' ? alt : url)}</a>`;
+}
+
 // Final output sanitizer — allowlist DOM sanitizer for all rendered markdown.
 // Parses the HTML into an inert <template> fragment (scripts don't run, img/src
 // don't fetch during parse), then walks the tree keeping only known-safe tags,

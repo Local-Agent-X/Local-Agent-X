@@ -207,8 +207,9 @@ describe("the agent's URL never becomes markup around a program link", () => {
 	});
 
 	it("an image nested in a URL the early bare-URL pass misses cannot style it", () => {
+		// A web picture is written as a link (web-pictures.js shows the saved copy).
 		const div = render(`_https://x/![x](https://y style=${COVER}).png now`);
-		expect(div.querySelector("img")).not.toBeNull();
+		expect(div.querySelector("a.web-picture")).not.toBeNull();
 		expect(div.querySelectorAll("[style]")).toHaveLength(0);
 	});
 

@@ -50,10 +50,21 @@ window.__draw = async (reply) => {
   const host = document.createElement('div');
   host.innerHTML = md(reply);
   const img = host.querySelector('img');
+  const link = host.querySelector('a.web-picture');
+  if (!img) { document.body.appendChild(host); return { drawn: false, src: '', link: link && link.getAttribute('href'), refused: window.__refused.splice(0) }; }
   const settled = new Promise((resolve) => { img.addEventListener('load', resolve); img.addEventListener('error', resolve); });
   document.body.appendChild(host);
   await settled;
-  return { drawn: img.naturalWidth > 0, src: img.getAttribute('src'), refused: window.__refused.splice(0) };
+  return { drawn: img.naturalWidth > 0, src: img.getAttribute('src'), link: null, refused: window.__refused.splice(0) };
+};
+// What the page's policy does with a picture markup names outright, should anything ever write one.
+window.__picture = async (src) => {
+  const img = document.createElement('img');
+  const settled = new Promise((resolve) => { img.addEventListener('load', resolve); img.addEventListener('error', resolve); });
+  img.src = src;
+  document.body.appendChild(img);
+  await settled;
+  return { drawn: img.naturalWidth > 0, src, link: null, refused: window.__refused.splice(0) };
 };</script>
 <script src="/js/shared-escape.js"></script><script src="/js/shared-md.js"></script></body></html>`;
 
@@ -105,7 +116,7 @@ afterAll(async () => {
 	rmSync(root, { recursive: true, force: true });
 });
 
-type Drawn = { drawn: boolean; src: string; refused: string[] };
+type Drawn = { drawn: boolean; src: string; link: string | null; refused: string[] };
 
 describe.skipIf(!chromiumAvailable)("a picture a chat reply embeds, in a real browser", () => {
 	it("draws from the workspace, and from nowhere else the reply could name", async () => {
@@ -121,12 +132,18 @@ describe.skipIf(!chromiumAvailable)("a picture a chat reply embeds, in a real br
 			expect(picture).toMatchObject({ drawn: true, refused: [] });
 			expect(await draw("![chart](workspace/photo-private/chart.svg)")).toMatchObject({ drawn: true, refused: [] });
 
-			// Another listener on this machine is not the files origin: the page
-			// never asks it. Nor a picture on the web.
+			// Another listener on this machine is not the files origin, and a
+			// picture on the web is not this app's: the reply shows a link, and the
+			// page asks neither (web-pictures.js asks the server for a copy).
 			const otherPort = (otherProgram.address() as AddressInfo).port;
-			expect(await draw(`![x](http://127.0.0.1:${otherPort}/original.png)`)).toMatchObject({ drawn: false, refused: ["img-src"] });
+			const other = `http://127.0.0.1:${otherPort}/original.png`;
+			expect(await draw(`![x](${other})`)).toEqual({ drawn: false, src: "", link: other, refused: [] });
+			expect(await draw("![x](https://pictures.invalid/original.png)")).toEqual({ drawn: false, src: "", link: "https://pictures.invalid/original.png", refused: [] });
+			// And were one written as a picture all the same, the policy refuses it.
+			const picture_ = (src: string) => page.evaluate((s) => (window as unknown as { __picture: (src: string) => Promise<Drawn> }).__picture(s), src);
+			expect(await picture_(other)).toMatchObject({ drawn: false, refused: ["img-src"] });
+			expect(await picture_("https://pictures.invalid/original.png")).toMatchObject({ drawn: false, refused: ["img-src"] });
 			expect(otherProgramAsked).toBe(0);
-			expect(await draw("![x](https://pictures.invalid/original.png)")).toMatchObject({ drawn: false, refused: ["img-src"] });
 		} finally {
 			await browser.close();
 		}

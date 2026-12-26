@@ -64,9 +64,16 @@ describe("a picture in the app-builder chat", () => {
     click(list().querySelector("img[alt=whole]"));
     expect(opened()).toEqual([PHOTO]);
 
-    page.ideUpdateAssistantMsg("![streamed](https://example.com/a.png)");
+    const streamed = PHOTO.replace("iVBOR", "iVBOS");
+    page.ideUpdateAssistantMsg(`![streamed](${streamed})`);
     click(list().querySelector("img[alt=streamed]"));
-    expect(opened()).toEqual(["https://example.com/a.png"]);
+    expect(opened()).toEqual([streamed]);
+  });
+
+  it("shows a picture on the web as a link, which the page may not load as a picture", () => {
+    page.ideAddMessage("assistant", "![on the web](https://example.com/a.png)");
+    expect(list().querySelectorAll("img")).toHaveLength(0);
+    expect(list().querySelector("a.web-picture")!.getAttribute("href")).toBe("https://example.com/a.png");
   });
 
   it("leaves a picture inside a link, and everything that is not a picture, alone", () => {

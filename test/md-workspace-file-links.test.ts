@@ -155,8 +155,16 @@ describe("md() shows an image embedded by its place in the workspace", () => {
     expect(imageSrcs(md("![Weight](/files/charts/w.png)"))).toEqual(["/files/charts/w.png"]);
   });
 
-  it("keeps web and data images as they were, and draws nothing for any other source", () => {
-    expect(imageSrcs(md("![a](https://example.com/a.png)"))).toEqual(["https://example.com/a.png"]);
+  it("keeps data images as they were, writes a web picture as a link, and draws nothing for any other source", () => {
+    // The page may not load a picture from the web (its policy): a link, which
+    // web-pictures.js replaces with the server's saved copy when there is one.
+    const web = document.createElement("div");
+    web.innerHTML = md("![a chair](https://example.com/a.png) and https://example.com/b.jpg");
+    expect(web.querySelectorAll("img")).toHaveLength(0);
+    expect([...web.querySelectorAll("a.web-picture")].map((a) => [a.getAttribute("href"), a.textContent])).toEqual([
+      ["https://example.com/a.png", "a chair"], ["https://example.com/b.jpg", "https://example.com/b.jpg"],
+    ]);
+    expect(imageSrcs(md(`![a](${location.origin}/images/a.png)`))).toEqual([`${location.origin}/images/a.png`]);
     expect(imageSrcs(md("![a](data:image/png;base64,AAAA)"))).toEqual(["data:image/png;base64,AAAA"]);
     expect(imageSrcs(md("![a](javascript:alert(1))"))).toEqual(["#"]);
     expect(imageSrcs(md("![a](workspace/tools/setup.exe)"))).toEqual(["#"]);

@@ -309,7 +309,6 @@ function md(s) {
     if (/^(?![a-z][a-z0-9+.-]*:)(?!\/)/i.test(path)) return filesUrl(path.replace(/^\.\//, ''));
     return null;
   }
-
   let h = s;
 
   // 1. Extract code blocks first (protect from further processing).
@@ -350,8 +349,8 @@ function md(s) {
 
   // 2. Extract inline images and links before escaping
   h = h.replace(new RegExp('!\\[([^\\]]*)\\]\\(' + LINK_ADDRESS + '\\)', 'g'), (_, alt, bracketed, src = bracketed) => {
-    const safeSrc = workspaceImageSrc(src) || (/^(https?:\/\/|data:image\/)/.test(src) ? src : '#');
-    return ph(`<img src="${attr(safeSrc)}" alt="${attr(alt)}" class="inline-chat-img" />`);
+    const ownSrc = workspaceImageSrc(src) || (/^data:image\//.test(src) ? src : null);
+    return ph(!ownSrc && /^https?:\/\//.test(src) ? webPictureHtml(sanitizeUrl(src), alt) : `<img src="${attr(ownSrc || '#')}" alt="${attr(alt)}" class="inline-chat-img" />`);
   });
   h = h.replace(new RegExp('\\[([^\\]]+)\\]\\(' + LINK_ADDRESS + '\\)', 'g'), (_, text, bracketed, url = bracketed) => {
     // Strip trailing sentence punctuation that the agent (or markdown
@@ -425,7 +424,7 @@ function md(s) {
     const [, url, trailing] = found.match(/^(.*?)([.,;:!?]*)$/);
     const safeUrl = sanitizeUrl(url);
     if (/\.(?:png|jpe?g|gif|webp|svg)(?:\?|#|$)/i.test(url)) {
-      return ph(`<img src="${attr(safeUrl)}" alt="image" class="inline-chat-img" />`) + trailing;
+      return ph(webPictureHtml(safeUrl, 'image')) + trailing;
     }
     return ph(`<a href="${attr(safeUrl)}" target="_blank" rel="noopener noreferrer" class="md-link">${esc(url)}</a>`) + trailing;
   });
@@ -553,7 +552,7 @@ function md(s) {
 
   // 10. Auto-link bare URLs
   h = h.replace(/(https?:\/\/[^\s<"']+\.(?:png|jpg|jpeg|gif|webp|svg))(\s|$)/gi, (_, url, after) => {
-    return ph(`<img src="${attr(sanitizeUrl(unesc(url)))}" alt="image" class="inline-chat-img" />`) + after;
+    return ph(webPictureHtml(sanitizeUrl(unesc(url)), 'image')) + after;
   });
   h = h.replace(/(https?:\/\/[^\s<"'\x00*]+)/g, (match) => {
     return ph(`<a href="${attr(sanitizeUrl(unesc(match)))}" target="_blank" rel="noopener noreferrer" class="md-link">${match}</a>`);

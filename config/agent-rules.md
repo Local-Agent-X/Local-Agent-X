@@ -41,4 +41,4 @@ others.
 ## Before changing anything
 
 - Open a file before you edit it. Never change code or config you haven't read.
-- Light theme is the default. Switch to dark only when the user asks.
+- The app's theme is dark by default. Change it only when the user asks.

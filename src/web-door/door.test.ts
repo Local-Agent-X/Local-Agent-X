@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { addAppOriginPort, removeAppOriginPort, setAgentOriginPort } from "../security/layer/agent-origin-port.js";
+import { uiPageCsp } from "../server/app-serving-policy.js";
 import { createDoor } from "./door.js";
 import { hashDoorPassword, makeDoorPassword } from "./passwords.js";
 import { newDoorSettings, type DoorSettings } from "./settings.js";
@@ -50,7 +51,8 @@ beforeAll(async () => {
     if (req.url === "/apps/demo/") { res.writeHead(302, { location: `http://127.0.0.1:${appPort}/apps/demo/` }); res.end(); return; }
     if (req.url === "/api/echo") { res.setHeader("content-type", "application/json"); req.pipe(res); return; }
     res.setHeader("content-type", "text/html");
-    res.setHeader("content-security-policy", `img-src 'self' data: blob: http://127.0.0.1:${filesPort}; frame-src 'self' http://127.0.0.1:* http://localhost:*; frame-ancestors 'none'`);
+    // The policy the interface really sends: a stand-in here once hid what the door left untranslated.
+    res.setHeader("content-security-policy", uiPageCsp({ filesOrigin: `http://127.0.0.1:${filesPort}`, framable: false }));
     res.end("<html><head><title>Agent X</title></head></html>");
   });
   const sockets = new WebSocketServer({ server: ui, path: "/ws/chat", handleProtocols: () => "lax-auth" });
@@ -115,7 +117,9 @@ describe("signed in", () => {
     expect(res.headers["content-security-policy"]).toContain(`frame-src 'self' ${ORIGIN} https://*.${HOST}`);
     // A workspace picture in a chat reply is drawn from the files name.
     expect(res.headers["content-security-policy"]).toContain(`img-src 'self' data: blob: https://files.${HOST};`);
-    expect(res.headers["content-security-policy"]).not.toContain("127.0.0.1");
+    // The chat's socket is named, and nothing of this machine's own addresses is left.
+    expect(res.headers["content-security-policy"]).toContain(`wss://${HOST} wss://*.${HOST}`);
+    expect(res.headers["content-security-policy"]).not.toMatch(/127\.0\.0\.1|localhost/);
   });
 
   it("puts the key in no page but the interface's own", async () => {

@@ -55,12 +55,23 @@ export function loopbackOriginOf(door: DoorAddress, origin: string): string | nu
   return port === null ? null : `http://127.0.0.1:${port}`;
 }
 
+/** A public origin as a socket's: a page's sockets have the page's names. */
+const forSockets = (origin: string): string => origin.replace(/^http/, "ws");
+
 /** Text a listener wrote with loopback origins in it (a redirect, a
  *  Content-Security-Policy, a page), with the public ones instead. `:*`, the
- *  policies' "any listener of this machine", becomes every name of the door. */
+ *  policies' "any listener of this machine", becomes every name of the door.
+ *
+ *  Every way such an origin is written is translated: either name of this
+ *  machine (127.0.0.1, localhost), and a socket's scheme (ws, wss) as a page's
+ *  (http, https). The policies name both, and one left as written tells a
+ *  browser somewhere else that the page may reach that browser's own machine
+ *  (addresses.test.ts reads every wildcard the server writes). */
 export function toPublicOrigins(door: DoorAddress, text: string): string {
-  return text.replace(/http:\/\/(127\.0\.0\.1|localhost):(\*|\d+)/g, (written, name: string, port: string) => {
-    if (port !== "*") return publicOriginOf(door, port) ?? written;
-    return name === "localhost" ? "" : `${door.origin} https://*.${door.host}`;
+  return text.replace(/(https?|wss?):\/\/(?:127\.0\.0\.1|localhost):(\*|\d+)/g, (written, scheme: string, port: string) => {
+    const named = scheme.startsWith("ws") ? forSockets : (origin: string) => origin;
+    if (port === "*") return `${named(door.origin)} ${named(`https://*.${door.host}`)}`;
+    const origin = publicOriginOf(door, port);
+    return origin === null ? written : named(origin);
   });
 }

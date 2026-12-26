@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -12,6 +11,7 @@ import { serveDocumentView } from "./document-view.js";
 import { LOCAL_FILES_PREFIX, serveLocalFile } from "./local-files.js";
 import { sendFileOrRange } from "./byte-range.js";
 import { servedMediaFile } from "./served-media-path.js";
+import { isOperatorToken } from "./ws-operator-auth.js";
 
 const UPLOAD_CONTENT_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", bmp: "image/bmp", pdf: "application/pdf", txt: "text/plain", json: "application/json", csv: "text/csv", md: "text/markdown", rtf: "application/rtf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", doc: "application/msword", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xls: "application/vnd.ms-excel", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", ppt: "application/vnd.ms-powerpoint" };
 const MEDIA_CONTENT_TYPES: Record<string, string> = { mp4: "video/mp4", webm: "video/webm", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml" };
@@ -36,7 +36,7 @@ export function serveProtectedAssets(method: string, url: URL, req: IncomingMess
 
   const authorization = req.headers.authorization || "";
   const provided = (authorization.startsWith("Bearer ") ? authorization.slice(7) : "") || url.searchParams.get("token") || "";
-  const operatorOk = !!provided && provided.length === config.authToken.length && timingSafeEqual(Buffer.from(provided), Buffer.from(config.authToken));
+  const operatorOk = isOperatorToken(provided, config.authToken);
   // A link the UI opens in a window carries this one file's signature
   // (routes/artifacts.ts openUrl), never the operator token.
   const signedOk = verifyServedMediaSignature(config.authToken, url.pathname, url.searchParams.get("sig") || "");

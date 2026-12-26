@@ -46,10 +46,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/app-runtime/` | 34 | 16 | L |  |
 | `src/context-manager/` | 33 | 19 | M |  |
 | `src/protocols/` | 32 | 53 | XL |  |
+| `src/server/` *(entrypoint)* | 32 | 95 | XL |  |
 | `src/agent-request/` | 31 | 21 | L |  |
 | `src/context/` | 31 | 12 | M |  |
 | `src/classifiers/` | 30 | 19 | L |  |
-| `src/server/` *(entrypoint)* | 30 | 95 | XL |  |
 | `src/voice/` | 27 | 88 | XL |  |
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |

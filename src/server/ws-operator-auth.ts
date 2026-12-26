@@ -30,11 +30,22 @@ export interface UpgradeAuthResult {
   reason?: string;
 }
 
-function constTimeEq(a: string, b: string): boolean {
-  const ab = Buffer.from(a);
-  const bb = Buffer.from(b);
-  if (ab.length !== bb.length) return false;
-  return timingSafeEqual(ab, bb);
+/** Whether `provided` is the operator's token, compared in constant time. By
+ *  bytes: timingSafeEqual throws on buffers of different lengths, and strings
+ *  of equal length can differ in bytes. An empty token on either side is a no. */
+export function isOperatorToken(provided: string, operatorToken: string): boolean {
+  if (!provided || !operatorToken) return false;
+  const given = Buffer.from(provided);
+  const expected = Buffer.from(operatorToken);
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+/** Whether a request's Authorization header carries the operator's token. The
+ *  authenticated UI's always does; the agent's own self-calls carry the
+ *  internal agent token instead. */
+export function hasOperatorBearer(req: IncomingMessage, operatorToken: string): boolean {
+  const header = req.headers.authorization || "";
+  return header.startsWith("Bearer ") && isOperatorToken(header.slice(7), operatorToken);
 }
 
 /**
@@ -43,7 +54,7 @@ function constTimeEq(a: string, b: string): boolean {
  * message instead of a silent hang.
  */
 export function authorizeUpgrade(token: string, operatorToken: string): UpgradeAuthResult {
-  if (token && operatorToken && constTimeEq(token, operatorToken)) {
+  if (isOperatorToken(token, operatorToken)) {
     return { ok: true, principal: "operator" };
   }
   return { ok: false, reason: "Unauthorized" };

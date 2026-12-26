@@ -50,4 +50,12 @@ describe("served media opened in a window", () => {
   it("still serves the UI's own requests, which send the token in the header", () => {
     expect(get("/images/cat.png", { authorization: `Bearer ${TOKEN}` }).status).toBe(200);
   });
+
+  it("refuses, without a throw, a token of as many characters and more bytes", () => {
+    const accented = "é".repeat(TOKEN.length);
+    for (const folder of ["images", "uploads"]) {
+      expect(get(`/${folder}/cat.png?token=${encodeURIComponent(accented)}`).status).toBe(401);
+      expect(get(`/${folder}/cat.png`, { authorization: `Bearer ${accented}` }).status).toBe(401);
+    }
+  });
 });

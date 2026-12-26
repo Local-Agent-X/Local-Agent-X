@@ -27,6 +27,15 @@ const YES =
   /^\s*(?:yes|yep|yeah|sure|ok(?:ay)?|go ahead|do it|approved?|confirm(?:ed)?|proceed|go for it)\b|\b(?:approved? to|go ahead and)\s+\w+|^\s*(?:delete|remove|drop|force[- ]delete)\s+(?:it|them|that|those)\b/i;
 const HEDGE = /\b(?:no|not|don'?t|do not|wait|stop|hold on|cancel|never|instead)\b|\?/i;
 
+/** A negative contraction: any word ending in n't, with whichever character
+ *  stands in for the apostrophe (phones and word processors type U+2019), and
+ *  the common ones typed without it. */
+const NEGATED = /n['’‘‛′ʼ＇`´]t\b|\b(?:dont|cant|wont|shouldnt|doesnt|isnt|didnt|cannot)\b/i;
+
+/** A word that makes the yes conditional or partial: "ok but only if tests pass". */
+const CONDITION =
+  /\b(?:but|unless|until|except|only|if|after|before|first|once|when|though|although|however|maybe|perhaps|later|rather|skip|leave|keep|without)\b/i;
+
 /** A letter the English lists above cannot judge: any outside a-z, or an a-z
  *  letter with a combining mark. "yes, но не удаляй" is not a yes read in full.
  *  A target's own name is no exception: the model writes the command, so it
@@ -66,6 +75,7 @@ function namedAsWord(text: string, target: string): boolean {
 export function consentedInChat(command: string, said: ChatTurn | undefined): boolean {
   if (!said || !YES.test(said.user) || HEDGE.test(said.user)) return false;
   if (UNJUDGED_LETTER.test(said.user)) return false;
+  if (NEGATED.test(said.user) || CONDITION.test(said.user)) return false;
   const targets = targetsOf(command);
   if (!targets || targets.length === 0) return false;
   const named = `${said.assistant ?? ""}\n${said.user}`;

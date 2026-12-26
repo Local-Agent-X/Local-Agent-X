@@ -105,6 +105,7 @@ const MASKS: Record<string, readonly string[]> = {
   "src/self-edit/bypass-runner.ts": ["redactSecrets"],
   "src/self-edit/sandbox.ts": ["redactSecrets"],
   "src/server-utils.ts": ["redactCredentials", "redactEventCredentials"],
+  "src/server/voice-tool-steps.ts": ["redactEventCredentials"],
   "src/session/display-copy.ts": ["redactCredentials", "redactLeaves"],
   "src/session/stored-offer.ts": ["redactKnownSecrets", "redactLeaves"],
   "src/tool-execution/dotenv-view.ts": ["redact"],

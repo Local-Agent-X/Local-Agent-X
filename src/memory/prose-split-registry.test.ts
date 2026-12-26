@@ -33,7 +33,7 @@ import { describe, expect, it } from "vitest";
 /** Prose, still cut by a Latin-only class: each is to read every script, most by
  *  taking their words from splitWords. */
 const TO_FOLD: Readonly<Record<string, string>> = {
-  "src/auto-build/chunk-review/gates.ts": "to fold: the words of a removed spec line, looked for in the line that replaced it",
+  "src/auto-build/chunk-review/gates.ts": "to fold: the ASCII words of a removed spec line, asked before splitWords is: a mixed line passes on them alone, so `API ключ нельзя показывать` may become `API ключ можно показывать всем`",
   "src/canonical-loop/middlewares/repeat-output.ts": "to fold: the model's reply, compared with its last ones to catch a loop",
   "src/cognition/inside-references.ts": "to fold: a phrase the user and the agent share, compared with the stored ones",
   "src/cognition/language-mirror.ts": "to fold: the words of the user's messages, counted for their style profile",

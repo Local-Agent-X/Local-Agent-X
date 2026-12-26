@@ -30,7 +30,7 @@ import { readOp } from "../ops/op-store.js";
 import { ofAutonomousBuild } from "../ops/op-types.js";
 import type { Op } from "../ops/types.js";
 import { isLeaseExpired } from "../canonical-loop/public/op-facts.js";
-import { locateInRepo } from "./repo-locate.js";
+import { isSameFolder, locateInRepo } from "./repo-locate.js";
 import { normRepoPath, repoPathsOverlap } from "./path-overlap.js";
 import { errandRootOf } from "../browser/session-owner-registry.js";
 import { isSentByApp } from "../chat-ws/app-message-text.js";
@@ -332,7 +332,7 @@ export function lastWrittenByOther(sessionId: string, absPath: string, fallbackR
   if (!place) return false;
   const target = normRepoPath(place.rel);
   const state = fileState(absPath);
-  return readAll().some((h) => h.sessionId !== sessionId && h.repoKey === place.repoKey && sameDir(h.checkout, place.checkout)
+  return readAll().some((h) => h.sessionId !== sessionId && h.repoKey === place.repoKey && isSameFolder(h.checkout, place.checkout)
     && h.claims.some((c) => c.left === state && normRepoPath(c.path) === target));
 }
 
@@ -383,15 +383,10 @@ export function findClashes(sessionId: string, absPaths: string[], fallbackRoot?
       if (other.sessionId === sessionId || onSameErrand(other.sessionId, sessionId)) continue;
       const claim = other.claims.find((c) => repoPathsOverlap(normRepoPath(c.path), target));
       if (!claim) continue;
-      out.push({ path: place.rel, other, claim, sameCheckout: sameDir(other.checkout, place.checkout), sameBuild: bothBuildWorkers(writerOpId, other.opId) });
+      out.push({ path: place.rel, other, claim, sameCheckout: isSameFolder(other.checkout, place.checkout), sameBuild: bothBuildWorkers(writerOpId, other.opId) });
     }
   }
   return out;
-}
-
-function sameDir(a: string, b: string): boolean {
-  const n = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
-  return process.platform === "linux" ? n(a) === n(b) : n(a).toLowerCase() === n(b).toLowerCase();
 }
 
 /** The repos `sessionId` holds claims in. */

@@ -31,6 +31,11 @@ function keyOf(p: string): string {
   return process.platform === "win32" || process.platform === "darwin" ? real.toLowerCase() : real;
 }
 
+/** Whether two paths name one folder, however each is spelled. */
+export function isSameFolder(a: string, b: string): boolean {
+  return keyOf(a) === keyOf(b);
+}
+
 function checkoutOf(dir: string): { repoKey: string; checkout: string } | null {
   // The build harness reuses worktree paths, even across different repos.
   // A folder path is not a stable cache key for its Git identity.

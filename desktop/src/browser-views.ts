@@ -16,6 +16,7 @@ import { getMainWindow } from "./window";
 import { applyChatOverlay, attachChatOverlay, detachChatOverlay, type BrowserChatOverlayState } from "./browser-chat-overlay";
 import { getHardenedPartitionSession, setViewTrustResolver, viewWebPreferences } from "./browser-partition";
 import { viewTrust } from "./browser-download-routing";
+import { rememberClosingView } from "./browser-closing-views";
 import { managePopups, type PopupTracker, type TabOpener } from "./browser-view-popups";
 import { armCoDrive } from "./in-app-browser";
 import { OFFSTAGE_SIZE, parkView, resizeParkedView, unparkView } from "./browser-offstage-host";
@@ -448,7 +449,11 @@ export function closeBrowserView(viewId: string): void {
 	} catch {
 		/* perception must never break view teardown */
 	}
-	if (!entry.view.webContents.isDestroyed()) entry.view.webContents.close();
+	if (!entry.view.webContents.isDestroyed()) {
+		// Its page can still send while it unloads, after the entry below is gone.
+		rememberClosingView(viewId, entry.wcId, entry.view.webContents);
+		entry.view.webContents.close();
+	}
 	pool.delete(viewId);
 	wcTrust.delete(entry.wcId);
 	adoptedViews.delete(viewId);

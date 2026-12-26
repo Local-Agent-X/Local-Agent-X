@@ -36,7 +36,6 @@ const TO_FOLD: Readonly<Record<string, string>> = {
   "src/auto-build/chunk-review/gates.ts": "to fold: the words of a removed spec line, looked for in the line that replaced it",
   "src/calendar/plans.ts": "to fold: event titles, compared to tell whether two events are the same plan",
   "src/canonical-loop/middlewares/repeat-output.ts": "to fold: the model's reply, compared with its last ones to catch a loop",
-  "src/cognition/correction-learning-detect.ts": "to fold: the words of a user's correction, looked for in what the agent said",
   "src/cognition/inside-references.ts": "to fold: a phrase the user and the agent share, compared with the stored ones",
   "src/cognition/language-mirror.ts": "to fold: the words of the user's messages, counted for their style profile",
   "src/drive-mode/quick-commands.ts": "to fold: a spoken message, pressed as a key when its English words are a command: words in another script are dropped first, so `не надо pause` presses play/pause",

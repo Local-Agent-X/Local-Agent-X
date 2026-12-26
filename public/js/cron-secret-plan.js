@@ -34,12 +34,18 @@
     } catch { return null; }
   }
 
-  function pairRow(pair, removeCall) {
+  /** A stored value inside a quoted attribute. The page-wide esc() can be protocols.js's, which leaves quotes alone. */
+  function quotedAttrValue(value) {
+    return esc(value).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  /** One pair with Remove, which calls the global named `removeFn` with `ownerId` (a job's or an editor's) and `index`. */
+  function pairRow(pair, removeFn, ownerId, index) {
     return `<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;margin-bottom:6px;font-size:.78rem">` +
       `<span style="font-family:var(--mono);font-weight:600">${esc(pair.name)}</span>` +
       `<span style="color:var(--muted)">at</span>` +
       `<span style="font-family:var(--mono);color:var(--text);overflow:hidden;text-overflow:ellipsis">${esc(pair.destination)}</span>` +
-      `<button type="button" class="action-btn secondary" style="margin-left:auto;padding:2px 10px;font-size:.72rem" onclick="${removeCall}">Remove</button>` +
+      `<button type="button" class="action-btn secondary" style="margin-left:auto;padding:2px 10px;font-size:.72rem" data-owner-id="${quotedAttrValue(ownerId)}" data-pair-index="${index}" onclick="${removeFn}(this.dataset.ownerId, Number(this.dataset.pairIndex))">Remove</button>` +
       `</div>`;
   }
 
@@ -48,7 +54,7 @@
     if (!el) return;
     const plan = editors[id] || [];
     const keys = vaultKeys || [];
-    const rows = plan.map((p, i) => pairRow(p, `cronSecretPlanRemove('${id}', ${i})`)).join('');
+    const rows = plan.map((p, i) => pairRow(p, 'cronSecretPlanRemove', id, i)).join('');
     const options = keys.length
       ? '<option value="">Pick a saved key…</option>' + keys.map((k) => `<option value="${esc(k.name)}">${esc(k.name)}</option>`).join('')
       : `<option value="">${vaultKeys ? 'No saved keys yet (Settings → Secrets)' : 'Loading saved keys…'}</option>`;
@@ -106,7 +112,7 @@
     if (!el) return;
     const plan = (job && job.secretPlan) || [];
     el.innerHTML = plan.length
-      ? plan.map((p, i) => pairRow(p, `removeCronPlanPair('${esc(job.id)}', ${i})`)).join('')
+      ? plan.map((p, i) => pairRow(p, 'removeCronPlanPair', job.id, i)).join('')
       : '<div class="field-hint" style="margin-top:0">None. A run asks in your inbox before it sends a key to a site the first time.</div>';
   };
 

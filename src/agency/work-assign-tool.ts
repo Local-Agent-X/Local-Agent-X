@@ -13,6 +13,7 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
 import { delegatingStarter } from "../ops/delegation.js";
+import { overLimitRefusal, uncutText } from "../tools/shared/uncut-text.js";
 import { rolesOf } from "./orchestrator-role.js";
 import { holdersOfSession, liveHolders, type HolderView } from "./work-claims.js";
 
@@ -61,8 +62,10 @@ export const workAssignTool: ToolDefinition = {
     // a turn someone else started (a bridge contact, another Agent X, an app)
     // is never handed on.
     if (delegatingStarter(sessionId) !== null) return err("This turn was not started by the user, so it hands no task to another chat. Tell whoever asked that the user hands work to other chats here.");
-    const task = typeof args.task === "string" ? args.task.trim().slice(0, ASSIGN_TASK_MAX) : "";
+    const task = uncutText(args.task);
     if (!task) return err("task is required.");
+    const tooLong = overLimitRefusal([{ name: "task", value: task, max: ASSIGN_TASK_MAX }]);
+    if (tooLong) return err(tooLong);
     const picked = pickChat(assignableChats(sessionId), String(args.chat ?? ""));
     if ("error" in picked) return err(picked.error);
     const originName = holdersOfSession(sessionId)[0]?.displayName ?? "the orchestrator chat";

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 import { resolveAgentPath, sessionWorkRootOf } from "../workspace/paths.js";
+import { overLimitRefusal, uncutText } from "../tools/shared/uncut-text.js";
 import { locateInRepo } from "./repo-locate.js";
 import { holdersOfSession, liveHolders, recordClaims } from "./work-claims.js";
 import { postNote, NOTE_TEXT_MAX } from "./handover-notes.js";
@@ -50,8 +51,10 @@ export const workNoteTool: ToolDefinition = {
   async execute(args) {
     const sessionId = sessionIdOf(args);
     if (!sessionId) return err("work_note needs a session.");
-    const text = typeof args.text === "string" ? args.text.trim() : "";
+    const text = uncutText(args.text);
     if (!text) return err("text is required.");
+    const tooLong = overLimitRefusal([{ name: "text", value: text, max: NOTE_TEXT_MAX }]);
+    if (tooLong) return err(tooLong);
     const paths = Array.isArray(args.paths) ? args.paths.filter((p): p is string => typeof p === "string" && p.trim() !== "") : [];
     if (args.claim === true && paths.length === 0) return err("claim=true needs the files or folders to claim in `paths`.");
     const places = placesFor(sessionId, paths);

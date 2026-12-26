@@ -16,12 +16,10 @@ describe("session_start", () => {
     expect(r.content).toMatch(/Nothing has started/);
   });
 
-  it("needs a title and a brief, and bounds both", async () => {
+  it("needs a title and a brief, and offers both whole up to their limits", async () => {
     expect((await sessionStartTool.execute!({ title: "x" })).isError).toBe(true);
-    const r = await sessionStartTool.execute!({ title: "t".repeat(200), brief: "b".repeat(9000) });
-    const offer = (r.metadata as { sessionOffer: { title: string; brief: string } }).sessionOffer;
-    expect(offer.title).toHaveLength(SESSION_TITLE_MAX);
-    expect(offer.brief).toHaveLength(SESSION_BRIEF_MAX);
+    const offer = { title: "t".repeat(SESSION_TITLE_MAX), brief: "b".repeat(SESSION_BRIEF_MAX) };
+    expect((await sessionStartTool.execute!(offer)).metadata).toEqual({ sessionOffer: offer });
   });
 });
 

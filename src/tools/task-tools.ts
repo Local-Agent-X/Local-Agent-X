@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
+import { overLimitRefusal } from "./shared/uncut-text.js";
 import { atomicWriteFileSync } from "../util/json-store.js";
 import { withAdjacentFileLock } from "../persistence/durable-jsonl.js";
 
@@ -186,6 +187,7 @@ const taskGet: ToolDefinition = {
 export interface PlanStep { text: string; status: Task["status"] }
 
 const MAX_PLAN_STEPS = 20;
+const MAX_STEP_CHARS = 200;
 
 /** The session's steps, in the order they were made: every task tool's result carries
  *  them, so the chat's step list follows the store whichever tool changed it. */
@@ -217,9 +219,11 @@ function replacePlan(tasks: Task[], sessionId: string, items: unknown[]): string
   const steps: Task[] = [];
   for (const raw of items) {
     const o = (raw ?? {}) as Record<string, unknown>;
-    const text = given(o.content)?.trim().slice(0, 120) ?? "";
+    const text = given(o.content)?.trim() ?? "";
     const status = given(o.status) ?? "pending";
     if (!text) return "Every step needs its content.";
+    const tooLong = overLimitRefusal([{ name: `items[${steps.length}].content`, value: text, max: MAX_STEP_CHARS }]);
+    if (tooLong) return tooLong;
     if (!VALID_STATUSES.has(status)) return `Invalid status: ${status}`;
     steps.push({ id: randomUUID(), description: text, status: status as Task["status"], session_id: sessionId, created_at: ts, updated_at: ts });
   }
@@ -243,7 +247,7 @@ const updatePlan: ToolDefinition = {
     properties: {
       items: {
         type: "array",
-        description: "The whole plan, in order; replaces the list.",
+        description: `The whole plan, in order; replaces the list. Each step at most ${MAX_STEP_CHARS} characters.`,
         items: {
           type: "object",
           properties: { content: { type: "string" }, status: { type: "string", enum: ["pending", "in_progress", "completed", "failed"] } },

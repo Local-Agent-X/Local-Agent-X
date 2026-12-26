@@ -10,7 +10,7 @@ import {
 } from "./orchestrator-wake.js";
 import { repoKeyOfFolder, takeOrchestratorRole, _setOrchestratorFileForTest } from "./orchestrator-role.js";
 import { recordClaims, _resetWorkClaimsForTest, _setWorkClaimsForTest } from "./work-claims.js";
-import { assignableChats, pickChat, workAssignTool } from "./work-assign-tool.js";
+import { ASSIGN_TASK_MAX, assignableChats, pickChat, workAssignTool } from "./work-assign-tool.js";
 import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
 import { recordTurnStarter } from "../session/turn-starter.js";
 import { peerStarter } from "../mcp-serve/peer-turn.js";
@@ -117,6 +117,14 @@ describe("handing a task to a chat already in the project", () => {
     } finally {
       releaseTurn("chat-boss");
     }
+  });
+
+  it("refuses a task too long to hand over whole", async () => {
+    takeOrchestratorRole("chat-boss", repoKey);
+    const res = await workAssignTool.execute({ chat: "Voice chat", task: "x".repeat(ASSIGN_TASK_MAX + 1), _sessionId: "chat-boss" });
+    expect(res.isError).toBe(true);
+    expect(res.content).toContain("`task`");
+    expect(sent).toEqual([]);
   });
 
   it("reaches only chats working in the orchestrator's project, by name or id", () => {

@@ -1,0 +1,229 @@
+// @vitest-environment happy-dom
+//
+// A picture in the chat, in the desktop app (2026-12-25, the owner's words:
+// "Clicking a pic in chat just opens it in a new window ... make it closer to
+// full screen. We should be able to right click photo in chat to copy or open
+// file location").
+//
+// A generated picture's preview was a link that opened a small window of its
+// own. Every chat picture now opens in the viewer inside the app, and a
+// right-click offers Copy image and Open file location. Drives the REAL source
+// files, in the order public/app.html loads them.
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const read = (f: string) => readFileSync(join(here, "../public/js/" + f), "utf8");
+
+interface Page {
+  attachMediaPreview: (card: Element, tool: string, result: string) => void;
+  openLightbox: (src: string) => void;
+  fitImageSize: (w: number, h: number, roomW: number, roomH: number) => { width: number; height: number } | null;
+  servedFileRef: (src: string, origin: string) => string | null;
+  fileLocationReady: Promise<boolean>;
+}
+
+const ORIGIN = "http://127.0.0.1:7007";
+const copyImageAt = vi.fn();
+const apiPost = vi.fn(async (_path: string, _body: unknown): Promise<unknown> => ({ ok: true }));
+const apiJson = vi.fn(async (_path: string): Promise<unknown> => ({ available: true }));
+const toast = vi.fn();
+const windowOpen = vi.fn();
+let page: Page;
+
+beforeAll(async () => {
+  (window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL(ORIGIN + "/");
+  (window as unknown as { desktop: unknown }).desktop = { isDesktop: true, copyImageAt };
+  window.open = windowOpen as unknown as typeof window.open;
+  const files = ["file-location.js", "context-menu.js", "image-viewer.js", "chat-tool-cards.js", "chat-image-menu.js"];
+  page = new Function(
+    "apiJson", "apiPost", "showControlErrorToast", "AUTH_TOKEN",
+    `${files.map(read).join("\n")}\nreturn { attachMediaPreview, openLightbox, fitImageSize, servedFileRef, fileLocationReady };`,
+  )(apiJson, apiPost, toast, "tok") as Page;
+  await page.fileLocationReady;
+});
+
+beforeEach(() => {
+  document.body.innerHTML = '<div id="messages"><div class="msg assistant"><div class="msg-body"><div class="tool-card"></div></div></div></div>';
+  for (const fn of [copyImageAt, apiPost, toast, windowOpen]) fn.mockClear();
+});
+
+const body = () => document.querySelector(".msg-body")!;
+const viewer = () => document.getElementById("img-preview-overlay");
+const isOpen = () => viewer()?.style.display === "flex";
+// The picture in the viewer: its path here for one this app serves, else its address.
+const viewed = () => {
+  const src = viewer()?.querySelector("img")?.getAttribute("src");
+  if (!src) return undefined;
+  const url = new URL(src, ORIGIN);
+  return url.origin === ORIGIN ? url.pathname + url.search : url.href;
+};
+const click = (el: Element | null) => el!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+const rightClick = (el: Element | null, at = { clientX: 300, clientY: 200 }) => {
+  const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, ...at });
+  el!.dispatchEvent(e);
+  return e;
+};
+const menuLabels = () => Array.from(document.querySelectorAll(".link-menu-item")).map((i) => i.textContent);
+const pick = (label: string) => click(Array.from(document.querySelectorAll(".link-menu-item")).find((i) => i.textContent === label) ?? null);
+
+function generatedPicture(): HTMLImageElement {
+  page.attachMediaPreview(document.querySelector(".tool-card")!, "generate_image", "Saved. View: /images/f176f896-couple.jpg");
+  return body().querySelector<HTMLImageElement>(".tool-media-preview img")!;
+}
+function replyPicture(src: string, inLink = false): HTMLImageElement {
+  const img = document.createElement("img");
+  img.className = "inline-chat-img";
+  img.setAttribute("src", src);
+  const host = inLink ? body().appendChild(Object.assign(document.createElement("a"), { href: "https://example.com/" })) : body();
+  return host.appendChild(img);
+}
+
+describe("clicking a picture in the chat", () => {
+  it("opens a generated picture in the viewer inside the app, not in a window of its own", () => {
+    const img = generatedPicture();
+    expect(img.closest("a")).toBeNull();
+    click(img);
+    expect(isOpen()).toBe(true);
+    expect(viewed()).toBe("/images/f176f896-couple.jpg?token=tok");
+    expect(windowOpen).not.toHaveBeenCalled();
+  });
+
+  it("opens a picture in a reply and a photo the user sent, by the same listener", () => {
+    click(replyPicture("https://example.com/chart.png"));
+    expect(viewed()).toBe("https://example.com/chart.png");
+    body().insertAdjacentHTML("beforeend", '<div class="msg-attachments"><img src="/uploads/photo.png?token=tok"></div>');
+    click(body().querySelector(".msg-attachments img"));
+    expect(viewed()).toBe("/uploads/photo.png?token=tok");
+  });
+
+  it("leaves a picture inside a link to the link", () => {
+    click(replyPicture("https://example.com/a.png", true));
+    expect(viewer()).toBeNull();
+  });
+
+  it("closes on its close button and on a click outside the picture, never on the picture itself", () => {
+    click(generatedPicture());
+    click(viewer()!.querySelector("img"));
+    expect(isOpen()).toBe(true);
+    click(viewer()!.querySelector(".image-viewer-close"));
+    expect(isOpen()).toBe(false);
+    page.openLightbox("/images/f176f896-couple.jpg");
+    click(viewer());
+    expect(isOpen()).toBe(false);
+  });
+});
+
+describe("how large the viewer shows a picture", () => {
+  it("fills the room it has, keeping the picture's shape", () => {
+    expect(page.fitImageSize(1080, 1350, 1852, 870)).toEqual({ width: 696, height: 870 });
+    expect(page.fitImageSize(4000, 1000, 1852, 870)).toEqual({ width: 1852, height: 463 });
+  });
+
+  it("enlarges a small picture, but no more than twice", () => {
+    expect(page.fitImageSize(800, 600, 1852, 870)).toEqual({ width: 1160, height: 870 });
+    expect(page.fitImageSize(200, 100, 1852, 870)).toEqual({ width: 400, height: 200 });
+  });
+
+  it("waits for a size it does not know yet", () => {
+    expect(page.fitImageSize(0, 0, 1852, 870)).toBeNull();
+    expect(page.fitImageSize(1080, 1350, 0, 0)).toBeNull();
+  });
+
+  it("sizes the picture to the window once it has loaded, and again when the window changes", () => {
+    page.openLightbox("/images/f176f896-couple.jpg");
+    const img = viewer()!.querySelector("img")!;
+    const room = { width: 1900, height: 918 };
+    Object.defineProperty(viewer(), "clientWidth", { configurable: true, get: () => room.width });
+    Object.defineProperty(viewer(), "clientHeight", { configurable: true, get: () => room.height });
+    Object.defineProperty(img, "naturalWidth", { value: 1080 });
+    Object.defineProperty(img, "naturalHeight", { value: 1350 });
+    img.dispatchEvent(new Event("load"));
+    expect([img.style.width, img.style.height]).toEqual(["696px", "870px"]);
+    room.height = 518;
+    window.dispatchEvent(new Event("resize"));
+    expect([img.style.width, img.style.height]).toEqual(["376px", "470px"]);
+  });
+});
+
+describe("right-click on a picture in the chat", () => {
+  it("offers Copy image and Open file location for a picture this app serves", () => {
+    const e = rightClick(generatedPicture());
+    expect(e.defaultPrevented).toBe(true);
+    expect(menuLabels()).toEqual(["Copy image", "Open file location"]);
+  });
+
+  it("copies the picture under the pointer, not its address", () => {
+    rightClick(generatedPicture(), { clientX: 412, clientY: 233 });
+    pick("Copy image");
+    expect(copyImageAt).toHaveBeenCalledWith(412, 233);
+    expect(document.querySelector(".link-menu")).toBeNull();
+  });
+
+  it("asks the server to show the file, naming it by the address it was served from and never a path or the token", () => {
+    rightClick(generatedPicture());
+    pick("Open file location");
+    expect(apiPost).toHaveBeenCalledWith("/api/artifacts/reveal", { ref: "/images/f176f896-couple.jpg", session: "" });
+  });
+
+  it("offers a location for a workspace picture and a sent photo too", () => {
+    rightClick(replyPicture("/files/photo-private/couple%20one.jpg?ft=cap"));
+    pick("Open file location");
+    expect(apiPost).toHaveBeenLastCalledWith("/api/artifacts/reveal", { ref: "/files/photo-private/couple%20one.jpg", session: "" });
+    body().insertAdjacentHTML("beforeend", '<div class="msg-attachments"><img src="/uploads/photo.png?token=tok"></div>');
+    rightClick(body().querySelector(".msg-attachments img"));
+    pick("Open file location");
+    expect(apiPost).toHaveBeenLastCalledWith("/api/artifacts/reveal", { ref: "/uploads/photo.png", session: "" });
+  });
+
+  it("offers only Copy image for a picture with no file here: another site's, or one not sent yet", () => {
+    rightClick(replyPicture("https://example.com/chart.png"));
+    expect(menuLabels()).toEqual(["Copy image"]);
+    rightClick(replyPicture("data:image/png;base64,iVBORw0KGgo="));
+    expect(menuLabels()).toEqual(["Copy image"]);
+  });
+
+  it("says why when the file's location could not be opened", async () => {
+    apiPost.mockResolvedValueOnce({ error: "That file is no longer on this computer." });
+    rightClick(generatedPicture());
+    pick("Open file location");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(toast).toHaveBeenCalledWith("Couldn't open the location of f176f896-couple.jpg: That file is no longer on this computer.");
+  });
+
+  it("offers the same on the picture open in the viewer, and Escape closes the menu before the viewer", () => {
+    click(generatedPicture());
+    rightClick(viewer()!.querySelector("img"));
+    expect(menuLabels()).toEqual(["Copy image", "Open file location"]);
+    const pageEscape = vi.fn();
+    document.addEventListener("keydown", pageEscape);
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    document.removeEventListener("keydown", pageEscape);
+    expect(document.querySelector(".link-menu")).toBeNull();
+    expect(pageEscape).not.toHaveBeenCalled();
+    expect(isOpen()).toBe(true);
+  });
+
+  it("leaves a picture inside a link, and everything that is not a picture, alone", () => {
+    expect(rightClick(replyPicture("https://example.com/a.png", true)).defaultPrevented).toBe(false);
+    expect(rightClick(body()).defaultPrevented).toBe(false);
+    expect(document.querySelector(".link-menu")).toBeNull();
+  });
+});
+
+describe("the address a picture's file is named by", () => {
+  it("is the path this app served it from, without the token or signature", () => {
+    expect(page.servedFileRef("/images/a.png?token=tok", ORIGIN)).toBe("/images/a.png");
+    expect(page.servedFileRef(ORIGIN + "/uploads/b.png?sig=abc", ORIGIN)).toBe("/uploads/b.png");
+    expect(page.servedFileRef("/videos/c.mp4", ORIGIN)).toBe("/videos/c.mp4");
+    expect(page.servedFileRef("/files/a/b%20c.png?ft=cap", ORIGIN)).toBe("/files/a/b%20c.png");
+  });
+
+  it("is nothing for a picture this app does not serve", () => {
+    for (const src of ["https://example.com/images/a.png", "http://127.0.0.1:9999/images/a.png", "data:image/png;base64,AAAA", "/apps/todo/logo.png", "/images/", "#", ""]) {
+      expect(page.servedFileRef(src, ORIGIN)).toBeNull();
+    }
+  });
+});

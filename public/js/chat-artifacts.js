@@ -3,6 +3,8 @@
 // "This chat / All chats" switch (server does the extraction, see
 // src/routes/artifacts.ts). Also owns tab switching for the sidebar; the
 // AGENTS tab keeps everything it had (chat-agent-feeds*.js untouched).
+// A row whose file is on this computer carries a button that opens the file's
+// location (file-location.js), in the desktop app only.
 
 var sidePanelTab = 'agents';
 var artifactsCache = null;
@@ -119,6 +121,21 @@ function setArtifactsFilter(filter) {
   renderArtifacts();
 }
 
+// The folder button of a row. Its click is its own: the row's click opens the file.
+var ARTIFACT_REVEAL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+
+// Pure: can this row's file be shown in its folder? The server marks the rows
+// whose file is on disk now (onDisk); a link has no file.
+function artifactHasLocation(a) {
+  return !!(a && a.onDisk && a.type !== 'link');
+}
+
+// The location button only where it works: the desktop app, with the server
+// able to reach it (canOpenFileLocation, file-location.js).
+if (typeof fileLocationReady !== 'undefined') {
+  fileLocationReady.then(function(ok) { if (ok && sidePanelTab === 'artifacts' && artifactsCache) renderArtifacts(); });
+}
+
 var ARTIFACT_ICONS = { image: '&#128444;', video: '&#127916;', file: '&#128196;', link: '&#128279;' };
 var ARTIFACT_FILTERS = [
   { key: 'all', label: 'All' },
@@ -158,6 +175,7 @@ function renderArtifacts() {
     listEl.innerHTML = '<div class="artifacts-empty">' + (artifactsCacheFor === 'all' ? 'No artifacts yet' : 'No artifacts in this chat yet') + '</div>';
     return;
   }
+  var locations = typeof canOpenFileLocation === 'function' && canOpenFileLocation();
   listEl.innerHTML = visible.map(function(a, i) {
     var copies = artifactOnlyCopies(a);
     return '<div class="artifact-row" data-idx="' + i + '" onclick="openArtifact(\'' + artifactsFilter + '\',' + i + ')" title="' + esc(copies ? 'Copy the path: ' + a.ref : a.ref) + '">' +
@@ -168,6 +186,10 @@ function renderArtifacts() {
         '<div class="artifact-session">' + esc(a.sessionTitle || a.sessionId) + ' &middot; ' + artifactDate(a.ts) + '</div>' +
         (copies ? '<div class="artifact-session">Outside this chat\'s folder and the workspace: click copies its path</div>' : '') +
       '</div>' +
+      (locations && artifactHasLocation(a)
+        ? '<button type="button" class="artifact-reveal" title="Open file location" aria-label="Open file location of ' + esc(a.name) + '" ' +
+          'onclick="event.stopPropagation();revealArtifact(\'' + artifactsFilter + '\',' + i + ')">' + ARTIFACT_REVEAL_ICON + '</button>'
+        : '') +
     '</div>';
   }).join('');
 }
@@ -182,10 +204,20 @@ function artifactOnlyCopies(a) {
   return !/^\/(images|videos|uploads)\//.test(a.ref);
 }
 
-function openArtifact(filter, idx) {
+// The row at `idx` of the list as `filter` shows it.
+function artifactAt(filter, idx) {
   var items = artifactsCache || [];
   var visible = filter === 'all' ? items : items.filter(function(a) { return a.type === filter; });
-  var a = visible[idx];
+  return visible[idx];
+}
+
+function revealArtifact(filter, idx) {
+  var a = artifactAt(filter, idx);
+  if (a) openFileLocation(a.ref, a.sessionId, a.name);
+}
+
+function openArtifact(filter, idx) {
+  var a = artifactAt(filter, idx);
   if (!a) return;
   if (a.type === 'link') {
     window.open(a.ref, '_blank', 'noopener');

@@ -351,7 +351,7 @@ function md(s) {
   // 2. Extract inline images and links before escaping
   h = h.replace(new RegExp('!\\[([^\\]]*)\\]\\(' + LINK_ADDRESS + '\\)', 'g'), (_, alt, bracketed, src = bracketed) => {
     const safeSrc = workspaceImageSrc(src) || (/^(https?:\/\/|data:image\/)/.test(src) ? src : '#');
-    return ph(`<img src="${attr(safeSrc)}" alt="${attr(alt)}" class="inline-chat-img" onclick="openLightbox(this.src)" />`);
+    return ph(`<img src="${attr(safeSrc)}" alt="${attr(alt)}" class="inline-chat-img" />`);
   });
   h = h.replace(new RegExp('\\[([^\\]]+)\\]\\(' + LINK_ADDRESS + '\\)', 'g'), (_, text, bracketed, url = bracketed) => {
     // Strip trailing sentence punctuation that the agent (or markdown
@@ -425,7 +425,7 @@ function md(s) {
     const [, url, trailing] = found.match(/^(.*?)([.,;:!?]*)$/);
     const safeUrl = sanitizeUrl(url);
     if (/\.(?:png|jpe?g|gif|webp|svg)(?:\?|#|$)/i.test(url)) {
-      return ph(`<img src="${attr(safeUrl)}" alt="image" class="inline-chat-img" onclick="openLightbox(this.src)" />`) + trailing;
+      return ph(`<img src="${attr(safeUrl)}" alt="image" class="inline-chat-img" />`) + trailing;
     }
     return ph(`<a href="${attr(safeUrl)}" target="_blank" rel="noopener noreferrer" class="md-link">${esc(url)}</a>`) + trailing;
   });
@@ -553,7 +553,7 @@ function md(s) {
 
   // 10. Auto-link bare URLs
   h = h.replace(/(https?:\/\/[^\s<"']+\.(?:png|jpg|jpeg|gif|webp|svg))(\s|$)/gi, (_, url, after) => {
-    return ph(`<img src="${attr(sanitizeUrl(unesc(url)))}" alt="image" class="inline-chat-img" onclick="openLightbox(this.src)" />`) + after;
+    return ph(`<img src="${attr(sanitizeUrl(unesc(url)))}" alt="image" class="inline-chat-img" />`) + after;
   });
   h = h.replace(/(https?:\/\/[^\s<"'\x00*]+)/g, (match) => {
     return ph(`<a href="${attr(sanitizeUrl(unesc(match)))}" target="_blank" rel="noopener noreferrer" class="md-link">${match}</a>`);

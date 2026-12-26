@@ -10,6 +10,7 @@ import { isMacPermission, openPermissionPane, permissionStatus } from "./mac-per
 import { join } from "path";
 import { reloadLAXConfig, getLAXConfig, LAX_DIR } from "./config";
 import { openLinkedFile, revealLinkedFile } from "./open-workspace-file";
+import { copyImageAt } from "./copy-image";
 import { type DesktopSettings, getSetting, setSetting } from "./settings";
 import { bgForTheme, applyNativeTheme } from "./theme";
 import {
@@ -162,6 +163,7 @@ export function setupIPC(): void {
   ipcMain.handle("show-about", () => app.showAboutPanel());
   ipcMain.handle("open-file", (_e, path: string) => openLinkedFile(path));
   ipcMain.handle("reveal-file", (_e, path: string) => revealLinkedFile(path));
+  ipcMain.handle("copy-image-at", (event, x: number, y: number) => copyImageAt(event.sender, x, y));
   ipcMain.handle("quit-app", async () => {
     setQuitting(true);
     await stopServer();

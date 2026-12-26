@@ -12,7 +12,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const LINK_SRC = readFileSync(join(here, "../public/js/chat-link-open.js"), "utf8");
+// The menu itself is drawn by context-menu.js, loaded before it on the page.
+const LINK_SRC = ["context-menu.js", "chat-link-open.js"].map((f) => readFileSync(join(here, "../public/js/" + f), "utf8")).join("\n");
 
 const g = globalThis as unknown as {
 	desktop?: { browser?: Record<string, unknown> };

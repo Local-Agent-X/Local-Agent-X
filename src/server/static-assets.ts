@@ -11,6 +11,7 @@ import { UI_PAGE_PERMISSIONS_POLICY } from "./app-serving-policy.js";
 import { serveDocumentView } from "./document-view.js";
 import { LOCAL_FILES_PREFIX, serveLocalFile } from "./local-files.js";
 import { sendFileOrRange } from "./byte-range.js";
+import { servedMediaFile } from "./served-media-path.js";
 
 const UPLOAD_CONTENT_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", bmp: "image/bmp", pdf: "application/pdf", txt: "text/plain", json: "application/json", csv: "text/csv", md: "text/markdown", rtf: "application/rtf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", doc: "application/msword", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xls: "application/vnd.ms-excel", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", ppt: "application/vnd.ms-powerpoint" };
 const MEDIA_CONTENT_TYPES: Record<string, string> = { mp4: "video/mp4", webm: "video/webm", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml" };
@@ -44,7 +45,7 @@ export function serveProtectedAssets(method: string, url: URL, req: IncomingMess
   if (url.pathname.startsWith("/uploads/")) {
     const filename = url.pathname.replace("/uploads/", "");
     if (/[^a-zA-Z0-9._-]/.test(filename)) { json(400, { error: "Invalid filename" }); return true; }
-    const file = confineToDir(join(dataDir, "uploads"), filename);
+    const file = servedMediaFile(url.pathname, config.workspace, join(dataDir, "uploads"));
     if (!file) { json(403, { error: "Path traversal blocked" }); return true; }
     if (!existsSync(file)) { json(404, { error: "File not found" }); return true; }
     if (url.searchParams.get("view") === "html") { void serveDocumentView(file, res); return true; }
@@ -66,10 +67,10 @@ export function serveProtectedAssets(method: string, url: URL, req: IncomingMess
     serveLocalFile(url, req, res);
     return true;
   }
-  for (const [prefix, subdir] of [["/videos/", "videos"], ["/images/", "images"]] as const) {
+  for (const prefix of ["/videos/", "/images/"] as const) {
     if (url.pathname.startsWith(prefix)) {
-      const file = confineToDir(resolve(config.workspace, subdir), url.pathname.replace(prefix, ""));
-      if (!file || url.pathname.includes("\x00")) { json(403, { error: "Path traversal blocked" }); return true; }
+      const file = servedMediaFile(url.pathname, config.workspace, join(dataDir, "uploads"));
+      if (!file) { json(403, { error: "Path traversal blocked" }); return true; }
       if (existsSync(file)) {
         const ext = file.split(".").pop() || "";
         const headers: Record<string, string> = { "Content-Type": MEDIA_CONTENT_TYPES[ext] || "application/octet-stream", "X-Content-Type-Options": "nosniff" };

@@ -3,6 +3,7 @@
 //   - trashItem — main calls shell.trashItem so deletes land in the real OS
 //     Trash / Recycle Bin with Put Back (macOS) / Restore (Windows, Linux),
 //     which a raw filesystem move into ~/.Trash can't record.
+//   - revealFile — main shows a file in its folder, selected.
 //   - probeApp — main loads a built app in an invisible BrowserWindow and
 //     returns runtime evidence (console errors, failed loads, blankness,
 //     optional screenshot) for the render-verify gate.
@@ -68,6 +69,7 @@ function ensureListener(): void {
     if (!isMainToServerMessage(msg)) return;
     switch (msg.type) {
       case "lax:trash-item-result":
+      case "lax:reveal-file-result":
         pending.get(msg.id)?.(!!msg.ok);
         return;
       case "lax:probe-app-result":
@@ -110,11 +112,9 @@ export function registerDesktopApprovalAwayHandler(handler: (approvalId: string)
   ensureListener();
 }
 
-/** Ask Electron main to move `path` to the OS Trash / Recycle Bin via
- *  shell.trashItem (records the original location for Put Back / Restore).
- *  Resolves false if the bridge is absent, errors, or doesn't reply in time —
- *  the caller then falls back to its own filesystem trash. */
-export function desktopTrashItem(path: string): Promise<boolean> {
+/** One request main answers with done or not done. Resolves false if the
+ *  bridge is absent, the send fails, or no reply comes in time. */
+function askMain(what: string, path: string, message: (id: number) => ServerToMainMessage): Promise<boolean> {
   if (!desktopBridgeAvailable()) return Promise.resolve(false);
   ensureListener();
   const id = ++seq;
@@ -122,14 +122,30 @@ export function desktopTrashItem(path: string): Promise<boolean> {
     let timer: ReturnType<typeof setTimeout>;
     const finish = (ok: boolean) => { clearTimeout(timer); pending.delete(id); resolve(ok); };
     pending.set(id, finish);
-    timer = setTimeout(() => { logger.warn(`[bridge] trashItem timed out for ${path}`); finish(false); }, REPLY_TIMEOUT_MS);
+    timer = setTimeout(() => { logger.warn(`[bridge] ${what} timed out for ${path}`); finish(false); }, REPLY_TIMEOUT_MS);
     try {
-      send({ type: "lax:trash-item", id, path });
+      send(message(id));
     } catch (e) {
-      logger.warn(`[bridge] trashItem send failed: ${(e as Error).message}`);
+      logger.warn(`[bridge] ${what} send failed: ${(e as Error).message}`);
       finish(false);
     }
   });
+}
+
+/** Ask Electron main to move `path` to the OS Trash / Recycle Bin via
+ *  shell.trashItem (records the original location for Put Back / Restore).
+ *  Resolves false if the bridge is absent, errors, or doesn't reply in time —
+ *  the caller then falls back to its own filesystem trash. */
+export function desktopTrashItem(path: string): Promise<boolean> {
+  return askMain("trashItem", path, (id) => ({ type: "lax:trash-item", id, path }));
+}
+
+/** Ask Electron main to show `path` in its folder, selected (Explorer / Finder
+ *  / the file manager). The path is one this server resolved for a file it
+ *  listed (routes/artifact-location.ts); main shows it as given. Resolves false
+ *  outside the desktop app, or when main finds no such file. */
+export function desktopRevealFile(path: string): Promise<boolean> {
+  return askMain("revealFile", path, (id) => ({ type: "lax:reveal-file", id, path }));
 }
 
 /** Ask Electron main to load `url` in an invisible BrowserWindow and report

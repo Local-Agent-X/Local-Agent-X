@@ -204,6 +204,8 @@ contextBridge.exposeInMainWorld("desktop", {
   // process decides what it may open or show (open-workspace-file.ts).
   openFile: (path: string) => ipcRenderer.invoke("open-file", path),
   revealFile: (path: string) => ipcRenderer.invoke("reveal-file", path),
+  // Copy the picture under a point of this page (copy-image.ts).
+  copyImageAt: (x: number, y: number): Promise<boolean> => ipcRenderer.invoke("copy-image-at", x, y),
 
   // Reveal the ~/.lax/uploads folder in the OS file manager.
   openUploadsFolder: () => ipcRenderer.invoke("open-uploads-folder"),

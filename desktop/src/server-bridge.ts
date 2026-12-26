@@ -9,7 +9,7 @@ import {
 import { captureScreenInMain } from "./screen-capture-native";
 import { captureLive, startScreenWatch, stopAllScreenWatches, stopScreenWatch } from "./screen-watch";
 import { handleAndroidFrameMessage } from "./android-view";
-import { setWorkspaceRoot } from "./open-workspace-file";
+import { revealListedFile, setWorkspaceRoot } from "./open-workspace-file";
 import { setControlGlow } from "./control-glow";
 import { isLoopbackAppUrl } from "./contract/loopback-app-url.js";
 import { isServerToMainMessage, type MainToServerMessage, type ProbeAppError, type ProbeAppReply, type ProbeAppRequest } from "./contract/ipc.js";
@@ -19,6 +19,8 @@ import { isServerToMainMessage, type MainToServerMessage, type ProbeAppError, ty
 //   - trashItem: server-side deletes land in the OS Trash / Recycle Bin with
 //     Put Back (macOS) / Restore (Windows, Linux) — a raw move into ~/.Trash
 //     records neither.
+//   - reveal-file: a file the server listed, shown in its folder
+//     (open-workspace-file.ts).
 //   - restart-server / relaunch-app: lets the agent self-restart over messaging
 //     (the `restart` / `apply_update` tools). The actions are injected as
 //     handlers so this module doesn't import server-process (which imports us).
@@ -81,6 +83,9 @@ export function attachServerBridge(proc: ChildProcess, handlers: ServerBridgeHan
         reply({ type: "lax:trash-item-result", id: msg.id, ok });
         return;
       }
+      case "lax:reveal-file":
+        reply({ type: "lax:reveal-file-result", id: msg.id, ok: revealListedFile(msg.path) });
+        return;
       case "lax:probe-app":
         reply({ type: "lax:probe-app-result", id: msg.id, ...(await probeApp(msg)) }); // probeApp never throws
         return;

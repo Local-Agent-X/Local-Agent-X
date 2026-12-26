@@ -247,11 +247,4 @@ function ideAddMessage(role, text, isPlaceholder, attachments) {
   if (imgs.length) imgs.forEach(img => img.onload = () => { msgs.scrollTop = msgs.scrollHeight; });
 }
 
-// Pictures here open from this listener: sanitizeHtml strips the inline onclick
-// their markup carries. One inside a link keeps the link's own click.
-document.getElementById('ide-chat-messages').addEventListener('click', (e) => {
-  const img = e.target.closest('.msg-attachments img, .inline-chat-img');
-  if (img && !img.closest('a')) openLightbox(img.src);
-});
-
 window.sendIdeChatMessage = sendIdeChatMessage;

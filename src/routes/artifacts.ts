@@ -1,5 +1,7 @@
 /**
- * Artifacts route — GET /api/artifacts[?session=<id>]
+ * Artifacts routes — GET /api/artifacts[?session=<id>]
+ *                    GET /api/artifacts/reveal            can this server show a file in its folder?
+ *                    POST /api/artifacts/reveal { ref, session? }  show one in its folder
  *
  * With `session`, that chat's artifacts only: the tab opens on the chat on
  * screen, and reading one chat does not load every session on disk.
@@ -13,11 +15,14 @@
  * sessions that actually changed.
  */
 import type { RouteHandler } from "../server-context.js";
-import { jsonResponse } from "../server-utils.js";
+import type { ServerContext } from "../server-context.js";
+import { jsonResponse, safeParseBody } from "../server-utils.js";
 import { isSyntheticSessionId } from "../memory/synthetic-sessions.js";
 import { declaredPaths, pathSpecsForCall } from "../tool-registry.js";
 import { signServedMediaPath } from "../server/agent-file-links.js";
-import { workspaceRoot } from "../config.js";
+import { uploadsDir, workspaceRoot } from "../config.js";
+import { desktopBridgeAvailable, desktopRevealFile } from "../desktop-bridge.js";
+import { artifactFile, isOnDisk, isServedAddress, servedAddressFile, type ArtifactPlaces } from "./artifact-location.js";
 import { resolveAgentPathIn } from "../workspace/paths.js";
 import { sessionFolderFor } from "../session/project-folder.js";
 import { workspaceFilesAddress } from "../workspace/named-files.js";
@@ -39,6 +44,9 @@ export interface ArtifactItem {
    *  Office file in its program). Added per response (it follows the token and
    *  the workspace), never cached. */
   openUrl?: string;
+  /** The row's file is on this machine's disk now, so its folder can be shown
+   *  (POST /api/artifacts/reveal). Added per response, never cached. */
+  onDisk?: boolean;
   /** The session's project folder, where a path it named relative ("spec/plan.md")
    *  lives: the tool resolved it there, not at the workspace root, so a /greenfield
    *  plan in apps/<app>/spec/ opened "File not found" (2026-12-03). Kept for the
@@ -186,11 +194,59 @@ export function extractSessionArtifacts(
 const scanCache = new Map<string, { updatedAt: number; items: ArtifactItem[] }>();
 const MAX_ITEMS = 1000;
 
-export const handleArtifactRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
+type SessionMeta = ReturnType<ServerContext["sessionStore"]["list"]>[number];
+
+/** One chat's artifacts, read from its session only when the chat has changed
+ *  since the last scan. Null when the session is gone. */
+function sessionArtifacts(ctx: ServerContext, meta: SessionMeta): { items: ArtifactItem[]; read: boolean } | null {
+  const cached = scanCache.get(meta.id);
+  if (cached && cached.updatedAt === meta.updatedAt) return { items: cached.items, read: false };
+  const session = ctx.sessionStore.load(meta.id);
+  if (!session) return null;
+  const folder = sessionFolderFor({ id: meta.id, mode: session.mode, projectId: session.projectId, folder: session.folder });
+  const items = extractSessionArtifacts(
+    session.messages as ScanMessage[],
+    { id: meta.id, title: meta.title, updatedAt: meta.updatedAt },
+  ).map((item) => (folder ? { ...item, folder } : item));
+  scanCache.set(meta.id, { updatedAt: meta.updatedAt, items });
+  return { items, read: true };
+}
+
+const liveSessions = (ctx: ServerContext): SessionMeta[] => ctx.sessionStore.list().filter(s => !isSyntheticSessionId(s.id));
+const places = (): ArtifactPlaces => ({ workspace: workspaceRoot(), uploads: uploadsDir() });
+
+/** The file a reveal request names: an address this app serves, or a row of
+ *  the named chat's own artifact list. Never a path taken from the request. */
+function revealTarget(ctx: ServerContext, ref: string, sessionId: string): string | null {
+  if (isServedAddress(ref)) return servedAddressFile(ref, places());
+  const meta = liveSessions(ctx).find((m) => m.id === sessionId);
+  const listed = meta && sessionArtifacts(ctx, meta)?.items.find((item) => item.ref === ref && item.type !== "link");
+  return listed ? artifactFile(listed, places()) : null;
+}
+
+/** Show a listed file in its folder: the desktop app does it, on the machine
+ *  that holds the file. Answers why not when it cannot. */
+const handleReveal: RouteHandler = async (method, _url, req, res, ctx, role) => {
+  const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
+  if (role !== "operator") { json(403, { error: "Only the operator can open a file's location." }); return true; }
+  if (method === "GET") { json(200, { available: desktopBridgeAvailable() }); return true; }
+  if (method !== "POST") return false;
+  const body = await safeParseBody(req);
+  const ref = typeof body?.ref === "string" ? body.ref : "";
+  const file = ref ? revealTarget(ctx, ref, typeof body?.session === "string" ? body.session : "") : null;
+  if (!(await isOnDisk(file))) { json(404, { error: "That file is no longer on this computer." }); return true; }
+  if (!desktopBridgeAvailable()) { json(409, { error: "Opening a file's location needs the desktop app." }); return true; }
+  if (await desktopRevealFile(file!)) json(200, { ok: true });
+  else json(502, { error: "The desktop app could not show that file." });
+  return true;
+};
+
+export const handleArtifactRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
+  if (url.pathname === "/api/artifacts/reveal") return handleReveal(method, url, req, res, ctx, role);
   if (method !== "GET" || url.pathname !== "/api/artifacts") return false;
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
-  const metas = ctx.sessionStore.list().filter(s => !isSyntheticSessionId(s.id));
+  const metas = liveSessions(ctx);
   const only = url.searchParams.get("session");
   const all: ArtifactItem[] = [];
   // list() is newest first and every item carries its session's time, so once
@@ -199,22 +255,11 @@ export const handleArtifactRoutes: RouteHandler = async (method, url, req, res, 
   // (520 MB on the owner's machine), on the server's one thread.
   for (const meta of only ? metas.filter((m) => m.id === only) : metas) {
     if (all.length >= MAX_ITEMS) break;
-    const cached = scanCache.get(meta.id);
-    if (cached && cached.updatedAt === meta.updatedAt) {
-      all.push(...cached.items);
-      continue;
-    }
-    const session = ctx.sessionStore.load(meta.id);
-    if (!session) continue;
-    const folder = sessionFolderFor({ id: meta.id, mode: session.mode, projectId: session.projectId, folder: session.folder });
-    const items = extractSessionArtifacts(
-      session.messages as ScanMessage[],
-      { id: meta.id, title: meta.title, updatedAt: meta.updatedAt },
-    ).map((item) => (folder ? { ...item, folder } : item));
-    scanCache.set(meta.id, { updatedAt: meta.updatedAt, items });
-    all.push(...items);
+    const scanned = sessionArtifacts(ctx, meta);
+    if (!scanned) continue;
+    all.push(...scanned.items);
     // A session read from disk is a synchronous parse: let other requests in.
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    if (scanned.read) await new Promise<void>((resolve) => setImmediate(resolve));
   }
   // Drop cache entries for deleted sessions so they can't leak stale rows.
   const live = new Set(metas.map(m => m.id));
@@ -222,7 +267,11 @@ export const handleArtifactRoutes: RouteHandler = async (method, url, req, res, 
 
   all.sort((a, b) => b.ts - a.ts);
   // `total` counts what was read, which stops at the cap: past it, "at least".
-  const workspace = workspaceRoot();
-  json(200, { artifacts: all.slice(0, MAX_ITEMS).map((item) => withOpenUrl(item, ctx.config.authToken, workspace)), total: all.length });
+  const where = places();
+  const listed = await Promise.all(all.slice(0, MAX_ITEMS).map(async (stored) => {
+    const item = withOpenUrl(stored, ctx.config.authToken, where.workspace);
+    return (await isOnDisk(artifactFile(stored, where))) ? { ...item, onDisk: true } : item;
+  }));
+  json(200, { artifacts: listed, total: all.length });
   return true;
 };

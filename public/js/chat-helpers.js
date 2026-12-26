@@ -1,4 +1,4 @@
-// ── Chat: Helpers (compaction / md toggle / worker bubbles / messageEl / lightbox) ──
+// ── Chat: Helpers (compaction / md toggle / worker bubbles / messageEl) ──
 //
 // Grab-bag of chat-page helpers that share no obvious larger module:
 //   - compactChat + the markdown-preview toggle (feature 90)
@@ -8,7 +8,6 @@
 //     intact for now; renderMessages still uses appendStaticWorkerBubble
 //     for persisted _worker rows from before that path was suppressed.)
 //   - addMessageEl (the workhorse DOM builder for every message bubble)
-//   - openLightbox (image preview overlay)
 //
 // Extracted from chat.js.
 //
@@ -206,15 +205,16 @@ function appendStaticWorkerBubble(opId, content, taskHint, status) {
 }
 
 // The files a user message carries, as its row shows them: images as
-// thumbnails that open the lightbox, other files as named badges. '' for none.
+// thumbnails that open in the viewer (image-viewer.js, by its one click
+// listener), other files as named badges. '' for none.
 function messageAttachmentsHtml(attachments) {
   if (!attachments || !attachments.length) return '';
   return '<div class="msg-attachments">' + attachments.map(a => {
     if (a.isImage && a.dataUrl) {
-      return `<img src="${esc(a.dataUrl)}" alt="${esc(a.name)}" onclick="openLightbox(this.src)" title="${esc(a.name)}" loading="lazy" />`;
+      return `<img src="${esc(a.dataUrl)}" alt="${esc(a.name)}" title="${esc(a.name)}" loading="lazy" />`;
     } else if (a.isImage && a.url) {
       const authedUrl = a.url.startsWith('/uploads/') ? a.url + (a.url.includes('?') ? '&' : '?') + 'token=' + AUTH_TOKEN : a.url;
-      return `<img src="${esc(authedUrl)}" alt="${esc(a.name)}" onclick="openLightbox(this.src)" title="${esc(a.name)}" loading="lazy" />`;
+      return `<img src="${esc(authedUrl)}" alt="${esc(a.name)}" title="${esc(a.name)}" loading="lazy" />`;
     } else if (a.isImage) {
       return `<div class="att-badge"><span>&#128444;</span> ${esc(a.name)}</div>`;
     } else {
@@ -270,24 +270,6 @@ function addMessageEl(role, text, attachments) {
   }
   autoScroll();
   return div;
-}
-
-function openLightbox(src) {
-  let lb = document.getElementById('img-preview-overlay');
-  if (!lb) {
-    lb = document.createElement('div');
-    lb.id = 'img-preview-overlay';
-    lb.className = 'window-overlay';
-    lb.style.cssText = 'background:rgba(0,0,0,.85);display:flex;z-index:10000;cursor:zoom-out;backdrop-filter:blur(4px)';
-    lb.onclick = () => lb.style.display = 'none';
-    document.body.appendChild(lb);
-  }
-  lb.textContent = '';
-  const img = document.createElement('img');
-  img.src = src;
-  img.style.cssText = 'max-width:90vw;max-height:90vh;border-radius:8px;box-shadow:0 0 40px rgba(0,0,0,.5)';
-  lb.appendChild(img);
-  lb.style.display = 'flex';
 }
 
 // ──────────────────

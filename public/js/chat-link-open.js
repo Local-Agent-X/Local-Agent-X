@@ -52,56 +52,17 @@
 		openInApp(url);
 	});
 
-	// ── Right-click menu: in app / external / copy ──
-	var menu = null;
-	function dismiss() { if (menu) { menu.remove(); menu = null; } }
-	document.addEventListener('click', dismiss);
-	document.addEventListener('contextmenu', function (e) {
-		// A right-click anywhere else drops the open menu. The opening event
-		// itself bubbles here too — it is the one the link handler below
-		// already claimed (preventDefault), so it must not dismiss its own menu.
-		if (e.defaultPrevented) return;
-		if (menu && !menu.contains(e.target)) dismiss();
-	});
-	document.addEventListener('keydown', function (e) { if (e.key === 'Escape') dismiss(); });
-	window.addEventListener('blur', dismiss);
-
-	function item(label, fn) {
-		var d = document.createElement('div');
-		d.className = 'link-menu-item';
-		d.setAttribute('role', 'menuitem');
-		d.textContent = label;
-		d.addEventListener('click', function (e) { e.stopPropagation(); dismiss(); fn(); });
-		return d;
-	}
-
-	// The menu at the click, its items clamped inside the window.
-	function showMenu(e, label, items) {
-		e.preventDefault();
-		dismiss();
-		menu = document.createElement('div');
-		menu.className = 'composer-pop link-menu';
-		menu.setAttribute('role', 'menu');
-		menu.setAttribute('aria-label', label);
-		items.forEach(function (el) { menu.appendChild(el); });
-		document.body.appendChild(menu);
-		// Clamp to the viewport so a menu near an edge stays fully visible.
-		var x = Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 8);
-		var y = Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 8);
-		menu.style.left = Math.max(8, x) + 'px';
-		menu.style.top = Math.max(8, y) + 'px';
-	}
-
+	// ── Right-click menu: in app / external / copy (context-menu.js draws it) ──
 	messages.addEventListener('contextmenu', function (e) {
 		var a = linkFrom(e.target);
 		if (!a) return;
 		var url = inAppUrl(a.getAttribute('href') || '');
 		if (!url) return; // loopback links keep the native context menu
-		showMenu(e, 'Link actions', [
-			item('Open in app browser', function () { openInApp(url); }),
+		showContextMenu(e, 'Link actions', [
+			contextMenuItem('Open in app browser', function () { openInApp(url); }),
 			// Rides the audited main-process window-open path (shell.openExternal).
-			item('Open in external browser', function () { window.open(url, '_blank', 'noopener'); }),
-			item('Copy link', function () {
+			contextMenuItem('Open in external browser', function () { window.open(url, '_blank', 'noopener'); }),
+			contextMenuItem('Copy link', function () {
 				if (navigator.clipboard) navigator.clipboard.writeText(url).catch(function () {});
 			}),
 		]);
@@ -115,9 +76,9 @@
 		if (!a || !window.desktop.revealFile) return;
 		var path = desktopPathOf(a);
 		if (!path) return;
-		showMenu(e, 'File actions', [
-			item('Open', function () { a.click(); }),
-			item('Show in folder', function () { showInFolder(path); }),
+		showContextMenu(e, 'File actions', [
+			contextMenuItem('Open', function () { a.click(); }),
+			contextMenuItem('Show in folder', function () { showInFolder(path); }),
 		]);
 	});
 })();

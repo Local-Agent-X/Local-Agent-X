@@ -8,6 +8,10 @@
 
 /** Move a path to the OS Trash / Recycle Bin with Put Back / Restore. */
 export interface TrashItemRequest { type: "lax:trash-item"; id: number; path: string }
+/** Show a file in its folder (Explorer / Finder / the file manager), selected.
+ *  The path is one the server resolved for a file it listed itself (a chat's
+ *  picture, an artifact): the page names a file by its address, never a path. */
+export interface RevealFileRequest { type: "lax:reveal-file"; id: number; path: string }
 /** Load a built app in a hidden window and report runtime evidence. */
 export interface ProbeAppRequest { type: "lax:probe-app"; id: number; url: string; timeoutMs?: number; wantScreenshot?: boolean }
 /** Capture the screen in main, which holds the macOS Screen Recording grant. */
@@ -57,18 +61,20 @@ export interface ScreenWatchStartMessage {
 export interface ScreenWatchStopMessage { type: "lax:screen-watch-stop"; id: number }
 
 export type ServerToMainMessage =
-  | TrashItemRequest | ProbeAppRequest | CaptureScreenRequest
+  | TrashItemRequest | RevealFileRequest | ProbeAppRequest | CaptureScreenRequest
   | RestartServerRequest | RelaunchAppRequest | AndroidFrameMessage | WorkspaceRootMessage | ComputerControlMessage
   | ScreenWatchStartMessage | ScreenWatchStopMessage;
 
 export const SERVER_TO_MAIN_TYPES = [
-  "lax:trash-item", "lax:probe-app", "lax:capture-screen", "lax:restart-server", "lax:relaunch-app", "lax:android-frame",
+  "lax:trash-item", "lax:reveal-file", "lax:probe-app", "lax:capture-screen", "lax:restart-server", "lax:relaunch-app", "lax:android-frame",
   "lax:workspace-root", "lax:computer-control", "lax:screen-watch", "lax:screen-watch-stop",
 ] as const satisfies readonly ServerToMainMessage["type"][];
 
 // ── Main → server ─────────
 
 export interface TrashItemReply { type: "lax:trash-item-result"; id: number; ok: boolean }
+/** `ok` false: no such file any more. */
+export interface RevealFileReply { type: "lax:reveal-file-result"; id: number; ok: boolean }
 
 /** One runtime finding from the probe window. `kind` maps onto the
  *  render-verify PreviewRuntimeError kinds: console | resource | error | blank. */
@@ -105,10 +111,10 @@ export interface ScreenWatchEventMessage {
 }
 
 export type MainToServerMessage =
-  | TrashItemReply | ProbeAppReply | CaptureScreenReply | PanicAbortMessage | ApprovalAwayMessage | ScreenWatchEventMessage;
+  | TrashItemReply | RevealFileReply | ProbeAppReply | CaptureScreenReply | PanicAbortMessage | ApprovalAwayMessage | ScreenWatchEventMessage;
 
 export const MAIN_TO_SERVER_TYPES = [
-  "lax:trash-item-result", "lax:probe-app-result", "lax:capture-screen-result", "lax:panic-abort", "lax:approval-away",
+  "lax:trash-item-result", "lax:reveal-file-result", "lax:probe-app-result", "lax:capture-screen-result", "lax:panic-abort", "lax:approval-away",
   "lax:screen-watch-event",
 ] as const satisfies readonly MainToServerMessage["type"][];
 

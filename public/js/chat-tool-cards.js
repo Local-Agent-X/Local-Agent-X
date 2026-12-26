@@ -412,17 +412,14 @@ function attachMediaPreview(card, toolName, result, media) {
       v.style.cssText = 'max-width:100%;max-height:520px;border-radius:8px;background:#000';
       wrap.appendChild(v);
     } else {
-      const a = document.createElement('a');
-      a.href = url;
-      a.target = '_blank';
-      a.rel = 'noopener';
+      // Not a link: a click opens the picture in the viewer (image-viewer.js).
+      // As a link it opened a small window of its own.
       const img = document.createElement('img');
       img.src = url;
       img.alt = 'generated image';
       img.loading = 'lazy';
-      img.style.cssText = 'max-width:100%;max-height:640px;border-radius:8px;display:block';
-      a.appendChild(img);
-      wrap.appendChild(a);
+      img.style.cssText = 'max-width:100%;max-height:640px;border-radius:8px;display:block;cursor:zoom-in';
+      wrap.appendChild(img);
     }
   }
   // Insert above the activity-group so the image is the first thing the

@@ -56,6 +56,34 @@ describe("desktop-bridge", () => {
     expect(await p).toBe(false);
   });
 
+  // "Open file location" (routes/artifacts.ts): main shows the file and says
+  // whether it could. Outside the desktop app nothing is sent.
+  it("asks main to show a file in its folder and resolves with main's answer", async () => {
+    process.env.LAX_DESKTOP_BRIDGE = "1";
+    const sent: Array<{ type: string; id: number; path: string }> = [];
+    process.send = ((m: { type: string; id: number; path: string }) => { sent.push(m); return true; }) as unknown as typeof process.send;
+    const onSpy = vi.spyOn(process, "on");
+    const { desktopRevealFile } = await import("./desktop-bridge.js");
+    const shown = desktopRevealFile("/data/uploads/abc123.png");
+    const gone = desktopRevealFile("/data/uploads/gone.png");
+    expect(sent.map((m) => [m.type, m.path])).toEqual([["lax:reveal-file", "/data/uploads/abc123.png"], ["lax:reveal-file", "/data/uploads/gone.png"]]);
+    const listener = onSpy.mock.calls.find((c) => c[0] === "message")![1] as (m: unknown) => void;
+    listener({ type: "lax:reveal-file-result", id: sent[1].id, ok: false });
+    listener({ type: "lax:reveal-file-result", id: sent[0].id, ok: true });
+    expect(await shown).toBe(true);
+    expect(await gone).toBe(false);
+    process.off("message", listener);
+  });
+
+  it("shows no file and sends nothing when the desktop flag is unset", async () => {
+    delete process.env.LAX_DESKTOP_BRIDGE;
+    const send = vi.fn();
+    process.send = send as unknown as typeof process.send;
+    const { desktopRevealFile } = await import("./desktop-bridge.js");
+    expect(await desktopRevealFile("/data/uploads/abc123.png")).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("resolves false on reply timeout (caller falls back)", async () => {
     vi.useFakeTimers();
     process.env.LAX_DESKTOP_BRIDGE = "1";

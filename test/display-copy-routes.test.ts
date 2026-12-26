@@ -66,7 +66,7 @@ const NOT_STORED_TEXT: Record<string, Record<string, string>> = {
     "{ error: refusal.error": "a refusal", "{ agents: appChatAgents()": "names and icons", "{ messages: threadHistory": "threadHistory returns a displayCopy",
     "{ stopped:": "a flag", "{ grants:": "which apps were answered", "{ ok: true, forgotten }": "a flag",
   },
-  "artifacts.ts": { "{ artifacts:": "the files and links a chat made, which open only if they are whole" },
+  "artifacts.ts": { "{ artifacts:": "the files and links a chat made, which open only if they are whole", "{ available:": "a flag: whether a desktop app is there to show a file's folder" },
   "bridges/cron.ts": { "{ ok: true, schedule:": "the caller's own words as a schedule", "{ ok: true, deleted:": "a flag", "{ ok: true, settings:": "settings" },
   "bridges/cron/reports.ts": { "{ reports: files.map": "file names", "{ ok: true, deleted }": "a count" },
   "bridges/cron/runs.ts": { "{ ok: true, message:": "the job's name", "{ ok: true, cancelled:": "a flag" },

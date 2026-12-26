@@ -150,3 +150,16 @@ export function revealLinkedFile(path: string): string {
   shell.showItemInFolder(resolved.file);
   return "";
 }
+
+/** Show a file the server vouches for in its folder, selected. The server
+ *  resolved the path itself, for a file it listed (a picture in a chat, a row
+ *  of the Artifacts panel: src/routes/artifact-location.ts), so it may sit where
+ *  a link from the page is never taken: the uploads folder under the data
+ *  directory. Nothing is run. False when there is no such file. */
+export function revealListedFile(path: unknown): boolean {
+  if (typeof path !== "string" || !isAbsolute(path)) return false;
+  const file = resolve(path);
+  try { realpathSync.native(file); } catch { return false; }
+  shell.showItemInFolder(file);
+  return true;
+}

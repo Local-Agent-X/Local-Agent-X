@@ -2,7 +2,8 @@
 //
 // The app-builder chat sanitizes its message markup, which strips the inline
 // click handler from every picture. A photo there showed a pointer cursor and
-// never opened. Drives the REAL source files, clicks included.
+// never opened. Pictures open from the viewer's one listener (image-viewer.js).
+// Drives the REAL source files, clicks included.
 import { afterEach, beforeEach, describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -23,7 +24,7 @@ interface Ide {
 // The scripts in the order public/app.html loads them, in one shared scope as
 // the page's classic scripts have.
 function loadPage(): Ide {
-  const files = ["shared-escape.js", "shared-md.js", "chat-helpers.js", "chat-uploads.js", "apps-ide-messaging.js", "apps-ide-ws.js"];
+  const files = ["shared-escape.js", "shared-md.js", "image-viewer.js", "chat-helpers.js", "chat-uploads.js", "apps-ide-messaging.js", "apps-ide-ws.js"];
   return new Function(
     "fetch", "ChatStreamStore",
     `let AUTH_TOKEN = "tok";\n${files.map(read).join("\n")}\nreturn { ideAddMessage, ideUpdateAssistantMsg, previewImage };`,

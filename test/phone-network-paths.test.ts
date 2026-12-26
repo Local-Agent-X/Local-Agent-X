@@ -156,6 +156,24 @@ describe.runIf(process.platform === "win32")("a path on another machine", () => 
   });
 });
 
+describe("a path the listing would never show", () => {
+  const climbing = ["../evil", "../../evil/x", "apps/../../evil", "apps/../evil", ...(process.platform === "win32" ? ["C:evil", "Q:evil", "..\\evil", "apps\\..\\..\\evil"] : [])];
+  // How long a refusal takes would say whether the thing it names is there.
+  it("is refused as a new folder's parent without a look at whether it is there", async () => {
+    for (const parent of [...climbing, ".evil", "apps/.evil/x", "apps/node_modules/evil"]) {
+      expect(await projects("POST", "/api/code-folders/new", { parent, name: "new" }), parent).toBe(404);
+      expect(disk.asked, parent).toEqual([]);
+    }
+  });
+
+  it("is refused without a look by every route that keeps a path in a folder", () => {
+    for (const path of climbing.filter((p) => p !== "apps/../evil" && p !== "C:evil")) {
+      expect(confineToDir(workspace, path), path).toBeNull();
+      expect(disk.asked, path).toEqual([]);
+    }
+  });
+});
+
 describe("a path on this computer", () => {
   it("is still served and added, in either slash", async () => {
     const forward = join(workspace, "apps", "shop").replace(/\\/g, "/");

@@ -122,14 +122,15 @@ export function isSanctionedWorkRootEnvFile(sessionId: string | undefined, realP
  * relative() closes both, and matchesSensitivePath() reproduces the file-tool
  * sensitivity gate these raw routes skipped.
  *
- * Nothing is asked of the disk before the spelling has passed: a request that
- * names another machine is refused without that machine being contacted
+ * Nothing is asked of the disk before the spelling has passed: a relative path
+ * that climbs out of `root` is refused without a look at what is there, and one
+ * that names another machine without that machine being contacted
  * (local-path.ts). Only a `root` the user keeps on a network share reaches one.
  */
 export function confineToDir(root: string, requestedPath: string): string | null {
   if (root.includes("\x00") || requestedPath.includes("\x00")) return null;
   const named = resolve(root, requestedPath);
-  if (!isLocalPath(named) && leaves(resolve(root), named)) return null;
+  if ((!isAbsolute(requestedPath) || !isLocalPath(named)) && leaves(resolve(root), named)) return null;
   let realRoot: string;
   let realPath: string;
   try {

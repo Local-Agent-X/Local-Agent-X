@@ -9,12 +9,16 @@ import { dirname, join, parse } from "node:path";
 import { setImmediate as nextTick } from "node:timers/promises";
 import type { ProjectStore } from "../../agent-store/index.js";
 import { codeSessionFolder } from "../../session/project-folder.js";
-import { BROWSE_MAX_ENTRIES } from "../workspace-files.js";
+import { BROWSE_MAX_ENTRIES, byName } from "../workspace-files.js";
 import { driveFolders, startingFolders, type FolderPlace } from "./code-folder-places.js";
 import { FolderReach, type PhoneFolderScope, type ReachableFolder } from "./folder-reach.js";
 
 /** Most names read from one folder, files included, before the listing says it was cut. */
 const MAX_NAMES_READ = 50_000;
+/** Most folders taken from one folder to be put in order: sorting holds up everything else the server does. */
+const MAX_FOLDERS_SORTED = 5_000;
+/** One collator for every comparison: localeCompare makes its own each time, which took 2 s for 50,000 names. */
+const IGNORING_CASE = new Intl.Collator(undefined, { sensitivity: "base" });
 /** Folders judged between two chances for the server's other work. */
 const JUDGED_AT_ONCE = 50;
 
@@ -54,7 +58,7 @@ export async function browseCodeFolders(path: string, store: ProjectStore): Prom
     return { status: 200, body: { scope, places: [...places, ...drives] } };
   }
   const folder = await reach.folderAt(path);
-  const names = folder && await folderNames(folder.path);
+  const names = folder && await folderNames(folder.real);
   if (!folder || !names) return NOT_AVAILABLE;
   const shown = await shownFolders(reach, folder, names.folders);
   return {
@@ -75,16 +79,18 @@ export async function browseCodeFolders(path: string, store: ProjectStore): Prom
 async function folderNames(path: string): Promise<{ folders: string[]; cut: boolean } | null> {
   const folders: string[] = [];
   let read = 0;
+  let cut = false;
   try {
     for await (const entry of await opendir(path, { bufferSize: 256 })) {
-      if (++read > MAX_NAMES_READ) break;
+      cut = ++read > MAX_NAMES_READ || (entry.isDirectory() && folders.length === MAX_FOLDERS_SORTED);
+      if (cut) break;
       if (entry.isDirectory()) folders.push(entry.name);
     }
   } catch {
     return null;
   }
-  folders.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }) || a.localeCompare(b));
-  return { folders, cut: read > MAX_NAMES_READ };
+  folders.sort((a, b) => IGNORING_CASE.compare(a, b) || byName(a, b));
+  return { folders, cut };
 }
 
 async function shownFolders(reach: FolderReach, folder: ReachableFolder, names: string[]): Promise<{ entries: FolderPlace[]; cut: boolean }> {

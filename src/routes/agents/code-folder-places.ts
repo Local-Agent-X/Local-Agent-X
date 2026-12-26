@@ -19,6 +19,8 @@ export interface FolderPlace {
 
 /** Most places taken from the code folders already added. */
 const MAX_PROJECT_PLACES = 5;
+/** Most folders the disk is asked about to find those, however many code folders there are. */
+const MAX_PROJECT_PARENTS_ASKED = 20;
 
 async function windowsDrives(): Promise<string[]> {
   const drives: string[] = [];
@@ -47,12 +49,13 @@ function userFolderCandidates(name: "Desktop" | "Documents" | "Downloads"): stri
   return [...(reported ? [reported] : []), ...userContentDirs(home).filter((d) => basename(d) === name), join(home, "OneDrive", name)];
 }
 
-/** The folders the code folders already added sit in, the last changed first. */
+/** The folders the last changed code folders sit in, each once, the newest first. */
 function projectParents(store: ProjectStore): string[] {
-  return store.list()
+  const parents = store.list()
     .flatMap((p) => (p.codeFolder && p.workspace ? [{ at: p.updatedAt, folder: p.workspace }] : []))
     .sort((a, b) => b.at - a.at)
     .map(({ folder }) => dirname(isAbsolute(folder) ? folder : workspacePath(folder)));
+  return [...new Set(parents)].slice(0, MAX_PROJECT_PARENTS_ASKED);
 }
 
 /** The places in the order they are shown, each folder once, under its first name. */

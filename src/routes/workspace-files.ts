@@ -119,6 +119,9 @@ export async function handleWorkspaceFilesRoutes(
 /** Most entries one folder listing returns, here and in the code-folder picker (agents/code-folder-browse.ts). */
 export const BROWSE_MAX_ENTRIES = 1000;
 
+/** Names in order, by one collator: localeCompare makes its own for each comparison. */
+export const byName = new Intl.Collator().compare;
+
 export interface WorkspaceEntry {
   name: string;
   kind: "dir" | "file";
@@ -138,9 +141,14 @@ export function isUnlistedPath(name: string, path: string): boolean {
  * The real folder a listing path (`WorkspaceEntry.path`, or "" for the top) names,
  * or null when the listing would never have shown it. The spelling must be the one
  * the listing gives: the folder's own name on disk has to match, so "..", an
- * absolute path, a link, or a Windows short name for a dot-folder is refused.
+ * absolute path, a link, or a Windows short name for a dot-folder is refused. A
+ * path it would never show is refused by its spelling, before the disk is asked, so
+ * how long the answer takes does not say whether anything is there.
  */
 export function listedWorkspaceFolder(wsRoot: string, dir: string): string | null {
+  if (process.platform === "win32" && /[:\\]/.test(dir)) return null; // a drive, a stream or a second separator
+  const names = dir ? dir.split("/") : [];
+  if (names.some((name, i) => isUnlistedPath(name, names.slice(0, i + 1).join("/")))) return null;
   const folder = confineToDir(wsRoot, dir || ".");
   if (!folder) return null;
   try {
@@ -149,9 +157,7 @@ export function listedWorkspaceFolder(wsRoot: string, dir: string): string | nul
     return null;
   }
   const onDisk = relative(onDiskPath(wsRoot), onDiskPath(folder)).split(sep).join("/");
-  if (onDisk !== dir) return null;
-  const names = dir ? dir.split("/") : [];
-  return names.some((name, i) => isUnlistedPath(name, names.slice(0, i + 1).join("/"))) ? null : folder;
+  return onDisk === dir ? folder : null;
 }
 
 /**
@@ -177,7 +183,7 @@ export function browseWorkspaceFolder(wsRoot: string, dir: string): { dir: strin
   const pathOf = (name: string) => (relDir ? `${relDir}/${name}` : name);
   const listed = readdirSync(folder, { withFileTypes: true })
     .filter((e) => !e.isSymbolicLink() && (e.isDirectory() || e.isFile()) && !isUnlistedPath(e.name, pathOf(e.name)))
-    .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || byName(a.name, b.name));
   const entries: WorkspaceEntry[] = [];
   for (const entry of listed.slice(0, BROWSE_MAX_ENTRIES)) {
     let st;

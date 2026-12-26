@@ -6,6 +6,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, parse } from "node:path";
 import type { ServerContext } from "../src/server-context.js";
@@ -19,6 +20,7 @@ import { mockJsonRequest, mockResponse } from "./helpers/http-mocks.js";
 vi.mock("../src/chat-ws/index.js", () => ({ broadcastAll: vi.fn() }));
 const { handleProjectRoutes } = await import("../src/routes/agents/projects.js");
 const { machine } = await import("../src/routes/agents/code-folder-places.js");
+const { FolderReach } = await import("../src/routes/agents/folder-reach.js");
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), "lax-code-folder-browse-")));
 const home = join(base, "home");
@@ -27,6 +29,13 @@ const outside = join(base, "outside");
 const drive = parse(base).root;
 const NOT_AVAILABLE = { status: 404, body: { error: "That folder isn't available. Go back and choose another one.", code: "not_available" } };
 const PARENT_MISSING = { status: 404, body: { error: "That location isn't available any more. Go back and choose another folder.", code: "parent_missing" } };
+
+/** The 8.3 name Windows gave `path`, or "" where the disk keeps none. */
+function shortName(path: string): string {
+  if (process.platform !== "win32") return "";
+  const short = execSync(`cmd /c for %I in ("${path}") do @echo %~sI`, { encoding: "utf8" }).trim();
+  return short.toLowerCase() === path.toLowerCase() ? "" : short;
+}
 
 let savedConfig: LAXConfig;
 let projects: Project[];
@@ -236,7 +245,7 @@ describe("whole computer: a folder's folders", () => {
     expect(names(await browse(workspace))).toEqual(["clients"]);
   });
 
-  it("leaves out files, links, dot folders, node_modules and credential folders, and opens none of them", async () => {
+  it("leaves out files, links, dot folders, node_modules and folders the credential catalog names, and opens none of them", async () => {
     writeFileSync(join(outside, "photo.png"), "x");
     symlinkSync(home, join(outside, "way-home"), "junction");
     for (const hidden of [".ssh", ".config", "node_modules", "legacy_credentials", "id_rsa"]) dir(outside, hidden, "inner");
@@ -265,6 +274,49 @@ describe("whole computer: a folder's folders", () => {
       expect(await browse(join(data, "holdout"))).toEqual(NOT_AVAILABLE);
     } finally {
       vi.stubEnv("LAX_DATA_DIR", join(home, ".lax"));
+    }
+  });
+
+  it("never opens the app's data folder when it is set up by its short name", async (ctx) => {
+    const data = dir(outside, "agent-data-folder");
+    dir(data, "holdout");
+    const short = shortName(data);
+    if (!short) return ctx.skip();
+    vi.stubEnv("LAX_DATA_DIR", short);
+    saveSettings({ phoneFolderBrowsing: "computer" });
+    try {
+      expect(names(await browse(outside))).toEqual(["client"]);
+      for (const path of [data, short, join(data, "holdout")]) expect(await browse(path), path).toEqual(NOT_AVAILABLE);
+    } finally {
+      vi.stubEnv("LAX_DATA_DIR", join(home, ".lax"));
+    }
+  });
+
+  it("works in a workspace set up by its short name", async (ctx) => {
+    const long = dir(base, "project", "workspace with a long name", "clients");
+    const short = shortName(dirname(long));
+    if (!short) return ctx.skip();
+    setRuntimeConfig({ ...savedConfig, workspace: short });
+    for (const mode of ["workspace", "unrestricted"] as const) {
+      setFileAccess(mode);
+      expect(names(await browse(short)), mode).toEqual(["clients"]);
+      expect((await create(join(short, "clients"), `made in ${mode}`)).status, mode).toBe(200);
+    }
+  });
+
+  // The folder is decided on, then read: what was swapped in between is not what was decided on.
+  it("shows and makes nothing in a folder swapped for a link after it was decided on", async () => {
+    const other = dir(base, "elsewhere");
+    dir(other, "private");
+    const reach = new FolderReach();
+    for (const at of [join(workspace, "clients"), dir(outside, "client")]) {
+      dir(at, "mine");
+      const folder = (await reach.folderAt(at))!;
+      expect(reach.shows(folder, "mine"), at).toBe(true);
+      rmSync(at, { recursive: true });
+      symlinkSync(other, at, "junction");
+      expect(reach.shows(folder, "private"), at).toBe(false);
+      expect(reach.newFolderPath(folder, "new"), at).toBeNull();
     }
   });
 
@@ -337,6 +389,31 @@ describe("whole computer: making a folder", () => {
       expect(await create(parent, name), name).toMatchObject({ status, body: { code } });
     }
     expect(readdirSync(documents).sort()).toEqual(["age", "taken"]);
+  });
+
+  it("answers a name the listing hides the same whether or not it is there", async () => {
+    const documents = dir(home, "Documents");
+    const short = shortName(dir(documents, ".ssh")) || join(documents, "SSH~1");
+    for (const [parent, name] of [
+      [documents, ".ssh"], [documents, basename(short)], [documents, "my_id_rsa_copy"], [documents, "server.pem"], [dir(documents, "age"), "keys.txt"],
+    ]) {
+      rmSync(join(parent, name), { recursive: true, force: true });
+      const missing = await create(parent, name);
+      dir(parent, name === basename(short) ? ".ssh" : name);
+      expect(missing, name).toMatchObject({ status: 400, body: { code: "invalid_name" } });
+      expect(await create(parent, name), name).toEqual(missing);
+    }
+  });
+
+  it("does not say that the app's data folder is there", async () => {
+    const data = dir(home, "Documents", "agent-data");
+    vi.stubEnv("LAX_DATA_DIR", data);
+    saveSettings({ phoneFolderBrowsing: "computer" });
+    try {
+      expect(await create(dirname(data), basename(data))).toMatchObject({ status: 400, body: { code: "invalid_name" } });
+    } finally {
+      vi.stubEnv("LAX_DATA_DIR", join(home, ".lax"));
+    }
   });
 
   it("is confined again by the next request once the user goes back to the workspace", async () => {

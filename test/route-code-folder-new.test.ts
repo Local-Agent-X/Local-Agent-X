@@ -72,7 +72,7 @@ describe("POST /api/code-folders/new", () => {
   });
 
   it("makes it in a nested folder, keeps the spaces in a name and trims its ends", async () => {
-    const r = await create({ parent: "clients/acme", name: "  My new shop " });
+    const r = await create({ parent: "clients/acme", name: " \t My new shop \t" });
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ name: "My new shop", workspace: join(ws, "clients", "acme", "My new shop") });
     expect(readdirSync(join(ws, "clients", "acme"))).toEqual(["My new shop"]);
@@ -98,7 +98,10 @@ describe("POST /api/code-folders/new", () => {
       [/Type a name/, ["", "   ", undefined, 7]],
       [/at most 80/, ["x".repeat(81)]],
       [/can't contain/, ["a<b", "a>b", "a:b", 'a"b', "a/b", "a\\b", "a|b", "a?b", "a*b", "../up", "C:\\x"]],
-      [/hidden character/, ["a\u0000b", "a\u001fb", "a\nb", "a\u007fb"]],
+      [/hidden character/, ["a\u0000b", "a\u001fb", "a\nb", "a\u007fb", "a\tb"]],
+      // Every space but the plain one, zero-width and direction marks, blanks that are letters, half a character.
+      [/hidden character/, ["a\u3000", "\u3000a", "a\u00a0b", "a\u2003b", "a\u2028b", "\ufeffa", "a\u200bb", "a\u200db", "a\u200fb", "\u202eb", "a\u2066b", "a\u00adb", "a\u3164", "a\u2800b", "a\ud800b"]],
+      [/~ and a number/, ["SSH~1", "keys~2.txt", "a~10"]],
       [/start with a dot/, [".git", "..", "."]],
       [/end with a dot/, ["shop.", "shop .."]],
       [/Windows keeps/, ["con", "PRN", "aux", "Nul", "com1", "LPT9", "con.txt", "nul.tar.gz", "com1 .txt"]],
@@ -114,7 +117,7 @@ describe("POST /api/code-folders/new", () => {
   });
 
   it("allows ordinary names close to the refused ones", () => {
-    for (const name of ["x".repeat(80), "console", "com10", "v1.2", "Café Ñandú", "日本", "secrets of tea", "node_modules2"]) {
+    for (const name of ["x".repeat(80), "console", "com10", "v1.2", "Café Ñandú", "日本", "עברית", "فارسی", "photos ❤️ 🎉", "notes ~ 2027", "v~1b", "secrets of tea", "node_modules2"]) {
       expect(typedFolderNameProblem(name), name).toBeNull();
     }
   });

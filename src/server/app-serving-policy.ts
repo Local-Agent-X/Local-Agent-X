@@ -63,6 +63,32 @@ export const AGENT_APP_PERMISSIONS_POLICY = appPermissionsPolicy();
  *  camera and microphone; nothing in the interface asks where you are. */
 export const UI_PAGE_PERMISSIONS_POLICY = "camera=(self), microphone=(self), geolocation=()";
 
+/** Content-Security-Policy for one of LAX's own pages (static-assets.ts). It is
+ *  the page's whole policy: the response header carries it, and app.html holds
+ *  no <meta> policy beside it that could say something else.
+ *
+ *  `filesOrigin` is this server's shared agent origin (agent-origin.ts), where
+ *  the UI origin's /files redirect lands. A picture from the workspace that a
+ *  chat reply embeds is drawn from there, so `img-src` names that one origin.
+ *  Never loopback at large, as `frame-src` and `connect-src` do: an <img> the
+ *  agent's reply wrote would then send a GET to any program listening on this
+ *  machine. Pictures from the web stay refused, since their address is a way
+ *  out for whatever the reply was talked into putting in it. The origin's port
+ *  is new at each server start, so a page that outlives a restart has to be
+ *  loaded again before it draws workspace pictures (the desktop reloads its
+ *  window itself).
+ *
+ *  `framable` is account.html alone, which settings frames. An agent frame
+ *  that navigates itself to any other UI page would otherwise sit inside the
+ *  shell same-origin. */
+export function uiPageCsp(page: { filesOrigin: string; framable: boolean }): string {
+  return "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+    `img-src 'self' data: blob: ${page.filesOrigin}; ` +
+    "connect-src 'self' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; " +
+    "media-src 'self' blob: mediastream:; frame-src 'self' http://127.0.0.1:* http://localhost:*; " +
+    `frame-ancestors ${page.framable ? "'self'" : "'none'"}; object-src 'none'; base-uri 'self'; form-action 'self'`;
+}
+
 /** Content-Security-Policy for a served workspace app's HTML document.
  *  `connect-src` deliberately admits loopback on any port: apps legitimately
  *  call their own dev server / local sidecars. Everything else off-origin is

@@ -50,7 +50,7 @@ beforeAll(async () => {
     if (req.url === "/apps/demo/") { res.writeHead(302, { location: `http://127.0.0.1:${appPort}/apps/demo/` }); res.end(); return; }
     if (req.url === "/api/echo") { res.setHeader("content-type", "application/json"); req.pipe(res); return; }
     res.setHeader("content-type", "text/html");
-    res.setHeader("content-security-policy", "frame-src 'self' http://127.0.0.1:* http://localhost:*; frame-ancestors 'none'");
+    res.setHeader("content-security-policy", `img-src 'self' data: blob: http://127.0.0.1:${filesPort}; frame-src 'self' http://127.0.0.1:* http://localhost:*; frame-ancestors 'none'`);
     res.end("<html><head><title>Agent X</title></head></html>");
   });
   const sockets = new WebSocketServer({ server: ui, path: "/ws/chat", handleProtocols: () => "lax-auth" });
@@ -113,6 +113,8 @@ describe("signed in", () => {
     expect(res.body).toContain(`localStorage.setItem("lax_token","${KEY}")`);
     expect(res.headers["cache-control"]).toBe("no-store");
     expect(res.headers["content-security-policy"]).toContain(`frame-src 'self' ${ORIGIN} https://*.${HOST}`);
+    // A workspace picture in a chat reply is drawn from the files name.
+    expect(res.headers["content-security-policy"]).toContain(`img-src 'self' data: blob: https://files.${HOST};`);
     expect(res.headers["content-security-policy"]).not.toContain("127.0.0.1");
   });
 

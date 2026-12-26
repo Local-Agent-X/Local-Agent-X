@@ -4,7 +4,7 @@ import { jsonResponse } from "../server-utils.js";
 import { authorizeRequest } from "./request-auth.js";
 import { routeApiRequest } from "./api-request-router.js";
 import { serveProtectedAssets, servePublicAsset } from "./static-assets.js";
-import { routeUiAgentPaths } from "./agent-origin.js";
+import { agentOrigin, routeUiAgentPaths } from "./agent-origin.js";
 import type { ServerContext } from "../server-context.js";
 import type { LAXConfig, ServerEvent, Session, ToolDefinition } from "../types.js";
 import type { SecurityLayer } from "../security/index.js";
@@ -104,7 +104,7 @@ export function createRequestHandler(deps: RequestHandlerDeps): RequestHandler {
     const ctx = createServerContext(deps);
     if (await routeApiRequest(method, url, req, res, ctx, authorization.role, deps.config, deps.dataDir)) return;
     if (serveProtectedAssets(method, url, req, res, deps.config, deps.dataDir)) return;
-    if (servePublicAsset(method, url, req, res, deps.publicDir)) return;
+    if (servePublicAsset(method, url, req, res, deps.publicDir, agentOrigin)) return;
     jsonResponse(res, 404, { error: "Not found" }, req);
   };
 }

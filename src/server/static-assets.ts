@@ -7,7 +7,7 @@ import { confineToDir } from "../security/layer/index.js";
 import { getPageBundle, stampAssetTags } from "./static-bundle.js";
 import { verifyAgentFileSignature, verifyServedMediaSignature } from "./agent-file-links.js";
 import type { LAXConfig } from "../types.js";
-import { UI_PAGE_PERMISSIONS_POLICY } from "./app-serving-policy.js";
+import { UI_PAGE_PERMISSIONS_POLICY, uiPageCsp } from "./app-serving-policy.js";
 import { serveDocumentView } from "./document-view.js";
 import { LOCAL_FILES_PREFIX, serveLocalFile } from "./local-files.js";
 import { sendFileOrRange } from "./byte-range.js";
@@ -135,7 +135,9 @@ export function serveAgentFile(method: string, url: URL, req: IncomingMessage, r
   sendFileOrRange(req, res, file, headers); return true;
 }
 
-export function servePublicAsset(method: string, url: URL, req: IncomingMessage, res: ServerResponse, publicDir: string): boolean {
+/** `filesOrigin` answers where workspace files are served (agent-origin.ts
+ *  agentOrigin); asked only for a page, whose policy names it. */
+export function servePublicAsset(method: string, url: URL, req: IncomingMessage, res: ServerResponse, publicDir: string, filesOrigin: () => string): boolean {
   if (method !== "GET") return false;
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
   const bundleMatch = url.pathname.match(/^\/js\/_bundle\/([a-z0-9_-]+)\.js$/i);
@@ -157,10 +159,9 @@ export function servePublicAsset(method: string, url: URL, req: IncomingMessage,
   const headers: Record<string, string> = { "Content-Type": contentTypes[ext] || "application/octet-stream" };
   if (ext === "html") {
     const page = (file.split(/[/\\]/).pop() || "").replace(/\.html$/i, "");
-    // Only settings frames a UI page (account.html). An agent frame that
-    // navigates itself here would otherwise sit inside the shell same-origin.
+    // Only settings frames a UI page (account.html).
     const framable = page === "account";
-    headers["Content-Security-Policy"] = `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; media-src 'self' blob: mediastream:; frame-src 'self' http://127.0.0.1:* http://localhost:*; frame-ancestors ${framable ? "'self'" : "'none'"}; object-src 'none'; base-uri 'self'; form-action 'self'`;
+    headers["Content-Security-Policy"] = uiPageCsp({ filesOrigin: filesOrigin(), framable });
     headers["X-Content-Type-Options"] = "nosniff"; headers["X-Frame-Options"] = framable ? "SAMEORIGIN" : "DENY"; headers["Referrer-Policy"] = "no-referrer"; headers["Permissions-Policy"] = UI_PAGE_PERMISSIONS_POLICY;
     headers["Cache-Control"] = "no-cache, must-revalidate"; headers["Pragma"] = "no-cache";
     const raw = readFileSync(file, "utf-8");

@@ -1,8 +1,8 @@
 // The catalog measured, both ways, as part of the build
 // (`check:credential-corpus`). An entry that says a vendor confirms its
 // structure may be wrong about no text at all, since a match of it is treated
-// as a key wherever it stands; nor may an exact one take what is nearly a key,
-// made out of its own keys, so a bound that is loosened shows. What an entry
+// as a key wherever it stands; nor may it take what is nearly a key, made
+// out of its own keys, so a bound that is loosened shows. What an entry
 // misses of real keys is recorded per format in credential-corpus.json, under a
 // ceiling no record can raise. What the guesses take
 // of the same text is recorded there to be looked at, and fails nothing.
@@ -39,10 +39,18 @@ describe("the catalog over a corpus", () => {
     expect(CREDENTIAL_PATTERNS.flatMap((p) => found(p, all).filter((m) => m.confirmed).map((m) => `${p.name}: ${m.text}`))).toEqual([]);
   });
 
-  it.each(CREDENTIAL_PATTERNS.filter((p) => p.evidence === "exact").map((p) => [p.name, p] as const))("%s: takes nothing that is only nearly its key", (name, pattern) => {
-    const keys = Array.from({ length: 60 }, syntheticCredentials(11)[name]);
-    const taken = Object.entries(nearMissesOf(keys, name)).flatMap(([how, texts]) => texts.filter((text) => found(pattern, `key ${text} end`).length > 0).map((text) => `${how}: ${text}`));
-    expect(taken).toEqual([]);
+  it.each(CONFIRMED)("%s: takes nothing that is only nearly its key", (name) => {
+    const entries = CREDENTIAL_PATTERNS.filter((p) => p.name === name);
+    const exact = entries.some((p) => p.evidence === "exact");
+    const taken = nearMissesOf(name, shapesOfCredentials(11)[name], exact).filter(([, text]) => entries.some((p) => found(p, `key ${text} end`).some((m) => m.confirmed)));
+    expect(taken.map(([how, text]) => `${how}: ${text}`)).toEqual([]);
+  });
+
+  it("a token that claims another role, or none, is no service key", () => {
+    const service = CREDENTIAL_PATTERNS.find((p) => p.name === "Supabase Service Key")!;
+    const token = (claims: object) => ["{\"alg\":\"HS256\"}", JSON.stringify(claims), "a signature of some length"].map((part) => Buffer.from(part).toString("base64url")).join(".");
+    expect(found(service, token({ role: "service_role" }))).toHaveLength(1);
+    for (const claims of [{ role: "anon" }, { role: "authenticated" }, { sub: "service_role" }]) expect(found(service, token(claims))).toEqual([]);
   });
 
   it("has a maker of keys for every confirmed structure", () => {

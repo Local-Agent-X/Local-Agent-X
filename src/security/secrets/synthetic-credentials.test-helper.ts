@@ -69,7 +69,7 @@ export function shapesOfCredentials(seed: number): Record<string, ReadonlyArray<
     "OpenAI Scoped Key": [...each(["sk-proj-"], marked(74), url64(120), b62(48)), ...each(["sk-svcacct-", "sk-admin-"], marked(58), url64(120))],
     "OpenRouter Key": each(["sk-or-v1-"], hex(64)),
     "xAI API Key": each(["xai-"], () => of(`${BASE62}_`, 80), b62(80)),
-    "Google API Key": each(["AIzaSy"], url64(33)),
+    "Google API Key": each(["AIza"], url64(35)),
     "Cerebras Key": each(["csk-"], () => of(LOWER, 48)),
     "Groq Key": each(["gsk_"], b62(52)),
     "Hugging Face Token": each(["hf_"], () => of(LETTERS, 34)),
@@ -116,37 +116,109 @@ export function syntheticCredentials(seed: number): Record<string, () => string>
   }));
 }
 
-/** The exact formats whose vendor does not hold to one length, by the shortest and
- *  the longest whole key; every other is as long as the keys made above. */
-const LENGTHS: Record<string, readonly [shortest: number, longest: number]> = {
-  "OpenAI Scoped Key": [48, Infinity], "Cerebras Key": [44, 68], "Google OAuth Client Secret": [27, 35], "Stripe Restricted Key": [28, 255], "Stripe Webhook Secret": [38, 70],
-  "Slack App Token": [72, 161], "Supabase Service Key": [0, Infinity],
-};
+// ── What is nearly a key ──
+// Derived from the keys themselves, one for each way a pattern can be loosened,
+// so a new entry has its near misses with its maker. What a vendor leaves open is
+// written down here, with the reason; everything else is held to be fixed.
 
-/** Text that is nearly a key of this exact format and is none, made out of its
- *  keys: words for a body, too short, too long, inside a longer word, with a character from
- *  outside its alphabet, under a prefix that is not quite the vendor's. An
- *  entry that takes one has lost a bound. */
-export function nearMissesOf(keys: readonly string[], name: string): Record<string, string[]> {
-  const [first] = keys;
-  let prefix = 0;
-  while (prefix < first.length && keys.every((k) => k[prefix] === first[prefix])) prefix++;
-  const alphabet = new Set(keys.flatMap((k) => [...k.slice(prefix)]));
-  const [shortest, longest] = LENGTHS[name] ?? [first.length, first.length];
-  const strange = [..."zZgG0189_-.!"].filter((c) => !alphabet.has(c));
-  const has = (kind: RegExp) => [...alphabet].some((c) => kind.test(c));
-  const phrase = "PacificRegionalLogisticsStreamingHandlerFactory";
-  const words = [...(has(/[a-z]/) ? (has(/[A-Z]/) ? phrase : phrase.toLowerCase()) : phrase.toUpperCase())];
-  const early = prefix + Math.max(1, Math.floor((shortest - prefix) / 2));
-  return {
-    "too short": shortest === 0 ? [] : keys.map((k) => k.slice(0, shortest - 1)),
-    "too long": longest === Infinity ? [] : keys.map((k) => (k + k.slice(-20).repeat(longest)).slice(0, longest + 1)),
-    // `gsk_` and a function's name, as long as a key.
-    "words for a body": words.some((c) => !alphabet.has(c)) ? [] : [first.slice(0, prefix) + words.join("").repeat(9).slice(0, Math.max(shortest, first.length) - prefix)],
-    "at the end of a word": keys.map((k) => `ta${k}`),
-    "a strange character in it": keys.flatMap((k) => strange.map((c) => k.slice(0, early) + c + k.slice(early + 1))),
-    "another prefix": keys.flatMap((k) => [k.slice(1), k[0] === k[0].toLowerCase() ? k[0].toUpperCase() + k.slice(1) : k[0].toLowerCase() + k.slice(1)]),
-  };
+const ANY = Infinity;
+/** How long each part of a key may be, where that is not one length: the parts
+ *  that differ from key to key, in order. */
+const PART_LENGTHS: Record<string, ReadonlyArray<readonly [shortest: number, longest: number]>> = {
+  // With its marker, the parts around it are not measured; without, the whole is.
+  "OpenAI Scoped Key": [[40, ANY]], "OpenAI Scoped Key, 2 parts": [[0, ANY], [0, ANY]],
+  "Cerebras Key": [[40, 64]], "Google OAuth Client Secret": [[20, 28]], "Stripe Restricted Key": [[20, 247]], "Stripe Webhook Secret": [[32, 64]],
+  "Slack App Token": [[7, 14], [9, 16], [40, 128]], "Slack Token": [[9, 14], [9, 14], [24, 64]], "Slack Token, 4 parts": [[9, 14], [9, 14], [9, 14], [24, 64]], "Telegram Bot Token": [[8, 10], [33, 33]],
+  "Anthropic API Key": [[78, ANY]], "Stripe Live Key": [[24, ANY]], "Stripe Test Key": [[24, ANY]], "Vercel Token": [[40, ANY]],
+};
+/** Entries no near miss is made of, and why. Nor is one made of a shape with a
+ *  JWT in it: any JSON in base64 will do there, of any length. */
+const OPAQUE: Record<string, string> = {
+  "Private Key (PEM)": "its two lines decide, not what is between",
+  "Discord Token": "its first part is a number in base64, and its last is open",
+};
+/** Near misses an entry takes on purpose, and why. */
+const TAKES: Record<string, Partial<Record<NearMiss, string>>> = {
+  "OpenAI Scoped Key": { "a character changed that never changes": "with the marker spoilt it is a key without one", "written on to a word": "`_` and `-` may stand before it, and its end is open" },
+  "Google API Key": { "in the middle of base64, more of it behind": "a `/` may follow a key in an address" },
+  "Anthropic API Key": { "words for a body": "no name is 95 characters long" },
+  "Stripe Live Key": { "a character its part never has": "no one length is confirmed, so what stands before it is taken" },
+  "Stripe Test Key": { "a character its part never has": "no one length is confirmed, so what stands before it is taken" },
+  "GitHub Fine-grained PAT": { "a character changed that never changes": "that it opens with 11 is not confirmed", "a character its part never has": "nor that capitals follow" },
+  "OpenRouter Key": { "written on to a word": "`_` and `-` may stand before it" },
+  "AWS Access Key": { "one character more or less": "what follows the twentieth is not seen: its evidence is told by the value" },
+};
+export type NearMiss = "one character more or less" | "a character changed that never changes" | "a character its part never has" | "written on to a word" | "in the middle of base64, more of it before" | "in the middle of base64, more of it behind" | "words for a body";
+
+const KINDS = ["01", "89", "234567", "abcdef", "ghijklmnopqrstuvwxyz", "ABCDEF", "GHIJKLMNOPQRSTUVWXYZ", "-", "_"];
+const kindOf = (c: string): string => KINDS.find((kind) => kind.includes(c)) ?? c;
+
+/** The parts of keys of one shape that differ from key to key: where each
+ *  starts and ends in them, and the kinds of character it has. */
+function partsOf(keys: readonly string[]): Array<{ from: number; to: number; kinds: Set<string> }> {
+  const parts: Array<{ from: number; to: number; kinds: Set<string> }> = [];
+  for (let i = 0; i < keys[0].length; i++) {
+    const kinds = new Set(keys.map((k) => kindOf(k[i])));
+    if (kinds.size === 1 && keys.every((k) => k[i] === keys[0][i])) continue;
+    const last = parts.at(-1);
+    if (last?.to === i) { last.to++; for (const kind of kinds) last.kinds.add(kind); } else parts.push({ from: i, to: i + 1, kinds });
+  }
+  return parts;
+}
+
+/** Texts that are nearly a key and are none, for each shape of the entry's keys:
+ *  a part one character short or long, a character of a kind its part never has,
+ *  each constant character changed, the key written on to a word at either end
+ *  (`exact` entries stand alone), and words of the right length. */
+export function nearMissesOf(name: string, shapes: ReadonlyArray<() => string>, exact: boolean): Array<readonly [NearMiss, string]> {
+  const out: Array<readonly [NearMiss, string]> = [];
+  if (name in OPAQUE) return out;
+  const samples = shapes.map((make) => Array.from({ length: 80 }, make)).filter((keys) => keys.every((k) => k.length === keys[0].length && !k.includes(".eyJ")));
+  const opens = (keys: readonly string[]) => keys[0].slice(0, partsOf(keys)[0].from);
+  const lastKinds = new Set(samples.flatMap((keys) => [...partsOf(keys).at(-1)!.kinds]));
+  for (const keys of samples) {
+    const parts = partsOf(keys);
+    const [key] = keys;
+    const lengths = PART_LENGTHS[`${name}, ${parts.length} parts`] ?? PART_LENGTHS[name] ?? parts.map((p) => [p.to - p.from, p.to - p.from] as const);
+    parts.forEach(({ from, to, kinds }, at) => {
+      const part = key.slice(from, to);
+      const [shortest, longest] = lengths[at] ?? [part.length, part.length];
+      const resized = (n: number) => key.slice(0, from) + part.repeat(Math.ceil(n / part.length)).slice(0, n) + key.slice(to);
+      if (shortest > 0) out.push(["one character more or less", resized(shortest - 1)]);
+      if (longest !== ANY) out.push(["one character more or less", resized(longest + 1)]);
+      // The last part, the secret itself, has what it has in any shape.
+      const has = at === parts.length - 1 ? lastKinds : kinds;
+      const middle = (from + to) >> 1;
+      for (const kind of KINDS) if (!has.has(kind)) out.push(["a character its part never has", key.slice(0, middle) + kind[0] + key.slice(middle + 1)]);
+      if (at === 0) {
+        const phrase = "PacificRegionalLogisticsStreamingHandlerFactory".repeat(9);
+        const words = [...(!has.has("abcdef") ? phrase.toUpperCase() : has.has("ABCDEF") ? phrase : phrase.toLowerCase())];
+        const fits = parts.length === 1 && words.every((c) => has.has(kindOf(c)));
+        if (fits) out.push(["words for a body", key.slice(0, from) + words.join("").slice(0, part.length) + key.slice(to)]);
+      }
+    });
+    const others = samples.map(opens);
+    [...key].forEach((c, i) => {
+      if (parts.some((p) => i >= p.from && i < p.to)) return;
+      const next = String.fromCharCode(c.charCodeAt(0) + 1);
+      const instead = /[a-z]/.test(c) ? [c.toUpperCase(), next] : /[A-Z]/.test(c) ? [c.toLowerCase(), next] : /\d/.test(c) ? ["x"] : ["~"];
+      for (const other of instead) {
+        const changed = key.slice(0, i) + other + key.slice(i + 1);
+        if (!others.some((prefix) => changed.startsWith(prefix))) out.push(["a character changed that never changes", changed]);
+      }
+    });
+    if (exact) {
+      // Letters and digits alone, prefix and all, also stand in the middle of base64.
+      const last = parts.at(-1)!;
+      const oneLength = (lengths.at(-1)?.[1] ?? 0) === last.to - last.from;
+      for (const c of "aZ9_-") {
+        out.push(["written on to a word", c + key]);
+        if (oneLength || !lastKinds.has(kindOf(c))) out.push(["written on to a word", key + c]);
+      }
+      if (!/[-_]/.test(opens(keys))) for (const c of "+/") out.push(["in the middle of base64, more of it before", c + key], ["in the middle of base64, more of it behind", key + c]);
+    }
+  }
+  return out.filter(([how]) => TAKES[name]?.[how] === undefined);
 }
 
 /** Values a person or a program puts under a label, by how they look. */

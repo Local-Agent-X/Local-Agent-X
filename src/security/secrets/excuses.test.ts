@@ -50,19 +50,24 @@ const EVERYWHERE = Object.keys(PLACES);
 const NEW: Record<string, readonly string[]> = {
   "secret reference": ["${secret:"],
   "typed or assigned identifier": ["const", "const type", "const as", "= ??", "= ||", "parameter", "generic parameter", "member"],
+  "type in a declaration, password": ["const type", "parameter", "generic parameter"],
   "type in a declaration": ["const type", "parameter", "generic parameter"],
   "cast or choice in a declaration": ["const as"],
   "badge": ["badge"],
   "destructuring": ["pairs"],
   "module path": ["pairs", "${secret:"],
+  "percent variable, password": EVERYWHERE.filter((p) => !["=;", "url &", "json", "`", "parameter", "badge"].includes(p)),
   "percent variable": EVERYWHERE.filter((p) => !["=;", "url &", "json", "`", "parameter", "badge"].includes(p)),
+  "words in angle brackets, password": EVERYWHERE.filter((p) => !["=;", "url &", "json", "`", "badge"].includes(p)),
   "words in angle brackets": EVERYWHERE.filter((p) => !["=;", "url &", "json", "`", "badge"].includes(p)),
   "regex in a declaration": ["const", "const as"],
   "optional path in code": ["const", "const type", "const as", "= ??", "= ||", "parameter", "generic parameter"],
   "same name again": EVERYWHERE.filter((p) => !["=;", "url &", "\"", "'", "json", "`", "const \"", "badge", "in a string"].includes(p)),
   "argument by a credential's name": ["f(= ,)", "login(=)", "link", "parameter", "generic parameter"],
   "a label inside a string": ["in a string"],
+  "cloud reference, password": EVERYWHERE.filter((p) => !["json", "`"].includes(p)),
   "cloud reference": EVERYWHERE.filter((p) => !["json", "`"].includes(p)),
+  "template literal, password": EVERYWHERE.filter((p) => !["json"].includes(p)),
   "template literal": EVERYWHERE.filter((p) => !["json"].includes(p)),
 };
 /** Values nobody would call code, that an excuse takes all the same: a cost. */
@@ -74,6 +79,7 @@ const PLAIN_EXCUSED: Record<string, string> = {
 
 describe("what excuses a value under a credential's name", () => {
   const label = CREDENTIAL_PATTERNS.find((p) => p.anyValue)!;
+  /** By the excuse, and apart for a password's name, where fewer hold. */
   const seen = new Map<string, Set<string>>();
   const excusedKinds = new Map<string, Set<string>>();
   const wrong: string[] = [];
@@ -85,8 +91,9 @@ describe("what excuses a value under a credential's name", () => {
       const excuse = excuseOf(match);
       if (!excuse || excusedBefore(match.value)) return false;
       excusedKinds.set(kind, (excusedKinds.get(kind) ?? new Set()).add(excuse.name));
-      seen.set(excuse.name, (seen.get(excuse.name) ?? new Set()).add(place));
-      if (!NEW[excuse.name]?.includes(place)) wrong.push(`${excuse.name} | ${place} | ${kind}: ${text}`);
+      const row = /pass/i.test(name) ? `${excuse.name}, password` : excuse.name;
+      seen.set(row, (seen.get(row) ?? new Set()).add(place));
+      if (!NEW[row]?.includes(place)) wrong.push(`${row} | ${place} | ${kind}: ${text}`);
       return false;
     };
     for (const _ of catalogMatches({ ...label, standIn: undefined, namesNotValue: look }, text)) void _;
@@ -99,7 +106,7 @@ describe("what excuses a value under a credential's name", () => {
 
   it("has no row or place that nothing uses, and each names an excuse", () => {
     expect(Object.fromEntries([...seen].map(([name, places]) => [name, EVERYWHERE.filter((p) => places.has(p))]))).toEqual(NEW);
-    expect(Object.keys(NEW).filter((name) => !EXCUSES.some((e) => e.name === name))).toEqual([]);
+    expect(Object.keys(NEW).filter((name) => !EXCUSES.some((e) => e.name === name.replace(", password", "")))).toEqual([]);
   });
 
   it("takes nothing that is random, nor words that say nothing of code", () => {

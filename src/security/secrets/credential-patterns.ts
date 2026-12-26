@@ -313,7 +313,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   { type: "api_key", name: "npm Token", evidence: "prefix", regex: /\b(npm_[a-zA-Z0-9]{36,})/g, confirmed: { is: (v) => v.length === 40 && notWritten(4)(v), source: "vendor page: GitHub changelog 2021-09-23 (prefix, checksum); gitleaks (36 characters)" } },
   { type: "api_key", name: "Supabase Token", evidence: "prefix", regex: /\b(sbp_[a-zA-Z0-9]{20,})/g, confirmed: { is: (v) => /^sbp_[a-f0-9]{40}$/.test(v) && isMixedHex(v), source: "vendor page: Supabase Management API (a masked example of 40 characters)" } },
   // A token this app issues another Agent X or an app on this computer (mcp-serve/peer-auth.ts).
-  { type: "api_key", name: "Local Agent X Peer Token", evidence: "prefix", regex: /\b(laxpeer_[A-Za-z0-9_-]{40,})/g, confirmed: { is: notWritten(8), source: "this app: mcp-serve/peer-auth.ts" } },
+  { type: "api_key", name: "Local Agent X Peer Token", evidence: "prefix", regex: /\b(laxpeer_[A-Za-z0-9_-]{40,})/g, confirmed: { is: (v) => v.length === 51 && notWritten(8)(v), source: "this app: mcp-serve/peer-auth.ts" } },
 
   // ── Cloud provider ──
   { type: "cloud", name: "AWS Access Key", evidence: "prefix", regex: /\b(AKIA[A-Z0-9]{16})/g, confirmed: { is: (v) => /^AKIA[A-Z2-7]{16}$/.test(v) && !/^AKIAPACIFIC|EXAMPLE$/.test(v), source: "vendor page: AWS, IAM identifiers (prefix); gitleaks (20 characters, base32)" } },
@@ -329,7 +329,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   { type: "vcs", name: "GitHub App", evidence: "prefix", regex: /\b(ghs_(?:[a-zA-Z0-9]{36,}|[a-zA-Z0-9]{1,20}_eyJ[\w-]{10,400}\.eyJ[\w-]{10,}\.[\w-]{20,}))/g, confirmed: { is: (v) => v.includes(".eyJ") || GITHUB_FORMAT.is(v), source: `${GITHUB_FORMAT.source}; ghs_APPID_JWT` } },
   { type: "vcs", name: "GitHub User-to-Server", evidence: "prefix", regex: /\b(ghu_[a-zA-Z0-9]{36,})/g, confirmed: GITHUB_FORMAT },
   { type: "vcs", name: "GitHub Refresh Token", evidence: "prefix", regex: /\b(ghr_[a-zA-Z0-9]{36,})/g, confirmed: GITHUB_FORMAT },
-  { type: "vcs", name: "GitLab PAT", evidence: "prefix", regex: /\b(glpat-[a-zA-Z0-9_-]{20,})/g, confirmed: { is: notWritten(6), source: "vendor page: GitLab, token overview (prefix); gitleaks (20 characters)" } },
+  { type: "vcs", name: "GitLab PAT", evidence: "prefix", regex: /\b(glpat-[a-zA-Z0-9_-]{20,})/g, confirmed: { is: (v) => v.length === 26 && notWritten(6)(v), source: "vendor page: GitLab, token overview (prefix); gitleaks (20 characters)" } },
 
   // ── Communication ──
   { type: "comm", name: "Slack Token", evidence: "prefix", regex: /\b(xox[bpas]-[a-zA-Z0-9-]{20,})/g, confirmed: { is: (v) => /^xox[bpas]-(?:\d{9,14}-){1,3}[A-Za-z0-9]{24,64}$/.test(v) && !isWrittenName(v.slice(v.lastIndexOf("-") + 1)), source: "vendor page: Slack, tokens (prefix, a secret of 32 as a rule); gitleaks (the numbers before it)" } },

@@ -1,5 +1,6 @@
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { utcDay } from "./utc-day.js";
 
 // Reads the daily-log files (YYYY-MM-DD.md) that back "what did we do on
 // <date>" queries. recallByTime (index-facts.ts) only queries the extracted
@@ -26,10 +27,6 @@ interface RangeOpts {
 
 function utcDayStart(d: Date): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-}
-
-function isoDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
 }
 
 /**
@@ -61,7 +58,7 @@ export function readDailyLogsInRange(
     d = new Date(d.getTime() + 86_400_000)
   ) {
     days++;
-    const date = isoDate(d);
+    const date = utcDay(d);
     const path = join(memoryDir, `${date}.md`);
     if (!existsSync(path)) continue;
 

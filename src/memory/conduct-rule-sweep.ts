@@ -37,6 +37,7 @@ import { isUserReported } from "./fact-provenance-label.js";
 import { invalidateFact } from "./index-facts-invalidate.js";
 import { withFactActor } from "./fact-events.js";
 import { linkFact } from "./fact-links.js";
+import { contentWords, splitWords } from "./text-utils.js";
 import { rowToFact } from "./utils.js";
 import { rewriteMemoryFileKeepingHistory } from "./write-safely.js";
 import type { RetainedFact } from "./types.js";
@@ -47,10 +48,27 @@ const logger = createLogger("memory.conduct-rule-sweep");
 /** Past messages searched for the user's own words behind a rule. */
 const MESSAGES_SEARCHED = 200;
 
+/** The words of `rule` to search past messages for: its runs of letters, cut
+ *  at digits ("reta10mg" is searched as reta). `ascii` are the unaccented
+ *  Latin stretches of four letters or more; `other` are the runs holding any
+ *  other letter, whole, of four characters or any length in a syllabic script. */
+function searchWordsOf(rule: string): { ascii: string[]; other: string[] } {
+  const letters = rule.replace(/\p{N}+/gu, " ");
+  const ascii = splitWords(letters).flatMap((run) => run.split(/\P{ASCII}+/u)).filter((word) => word.length >= 4);
+  const other = contentWords(letters, 4).filter((word) => /\P{ASCII}/u.test(word));
+  return { ascii: [...new Set(ascii)], other: [...new Set(other)] };
+}
+
 /** The user asked for `rule`: a message of theirs, as indexed from past
- *  chats, backs its words. */
+ *  chats, backs its words. The two kinds of words are searched for apart, so
+ *  neither takes the other's place among the messages a search returns. */
 export function userAskedFor(db: InstanceType<typeof Database>, hasFts: boolean, rule: string): boolean {
-  const words = [...new Set(rule.toLowerCase().match(/[a-z]{4,}/g) ?? [])];
+  const { ascii, other } = searchWordsOf(rule);
+  return messageBacks(db, hasFts, rule, ascii) || messageBacks(db, hasFts, rule, other);
+}
+
+/** A past message of the user's found by `words` backs `rule`. */
+function messageBacks(db: InstanceType<typeof Database>, hasFts: boolean, rule: string, words: string[]): boolean {
   if (words.length === 0) return false;
   const rows = (hasFts
     ? db.prepare("SELECT c.text FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?")

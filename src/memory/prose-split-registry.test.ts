@@ -42,7 +42,6 @@ const TO_FOLD: Readonly<Record<string, string>> = {
   "src/drive-mode/quick-commands.ts": "to fold: a spoken message, pressed as a key when its English words are a command: words in another script are dropped first, so `не надо pause` presses play/pause",
   "src/embedding-providers/local.ts": "to fold: any text the local embedder is given",
   "src/memory/cognitive/compression/text-utils.ts": "to fold: capitalised names in a memory's text",
-  "src/memory/conduct-rule-sweep.ts": "to fold: a rule's words, searched for in the user's past messages",
   "src/memory/entity-context.ts": "to fold: the user's message, matched against known entities",
   "src/memory/entity-derive.ts": "to fold: a fact's text, read for the names in it",
   "src/memory/index-facts-invalidate.ts": "to fold: a fact's numbers and negations",

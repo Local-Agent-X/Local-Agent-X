@@ -234,6 +234,107 @@ describe("MemoryIndex.sweepConductRules on memory files", () => {
   });
 });
 
+describe("the user's message behind a rule partly in another script", () => {
+  // conductRuleIn finds English-shaped rules only, so the English words open the
+  // rule and the user's own words, which name what it is about, close it.
+  const CASES: Array<[script: string, message: string, rule: string]> = [
+    ["Russian", "Больше не пиши мне про риски и дозировки BPC, GHK и CJC", "Never warn (дозировки BPC, GHK, CJC)."],
+    ["Hindi", "मुझे BPC, GHK और CJC की खुराक पर बार-बार मत टोको", "Never warn (BPC, GHK, CJC की खुराक)."],
+    ["Chinese", "以后别再提醒我 BPC、GHK、CJC 的剂量", "Never warn (BPC、GHK、CJC 的剂量)."],
+    ["Japanese", "BPC、GHK、CJC の用量については もう言わないで", "Never warn (BPC、GHK、CJC の用量については)."],
+  ];
+
+  async function pastMessage(content: string): Promise<void> {
+    const messages: Session["messages"] = [{ role: "user", content }, { role: "assistant", content: "OK." }];
+    writeSessionLog(join(tempDir, "sessions"), { id: "chat-past", title: "Chat", createdAt: 1, updatedAt: 2, messages });
+    expect((await _createUniversalIndexForTest(memory).indexSessionTranscript("chat-past")).added).toBeGreaterThan(0);
+  }
+
+  it.each(CASES)("keeps a %s rule the user asked for, in a fact and in a memory file", async (_script, message, rule) => {
+    expect(hasFts()).toBe(true);
+    await pastMessage(message);
+    const id = stored(rule, "assistant");
+    const file = join(memoryDir(), "project_notes.md");
+    writeFileSync(file, `# Notes\n\n- ${rule}\n`);
+    expect(await memory.sweepConductRules()).toEqual({ facts: 0, files: 0 });
+    expect(fact(id).valid_to).toBeNull();
+    expect(readFileSync(file, "utf-8")).toContain(rule);
+  });
+
+  it.each(CASES)("takes the same %s rule out when no message of the user's asked for it", async (_script, _message, rule) => {
+    await pastMessage("Привет! आज मौसम कैसा है? 今天天气怎么样?");
+    const id = stored(rule, "assistant");
+    expect((await memory.sweepConductRules()).facts).toBe(1);
+    expect(fact(id).valid_to).not.toBeNull();
+  });
+
+  it("keeps an English rule the user asked for when a number is glued to one of its words", async () => {
+    await pastMessage("Do not nag me on GHK, CJC or reta 10mg");
+    const id = stored("Do not warn on GHK, CJC or reta10mg.", "assistant");
+    expect(await memory.sweepConductRules()).toEqual({ facts: 0, files: 0 });
+    expect(fact(id).valid_to).toBeNull();
+  });
+
+  it.each([true, false])("finds a mixed rule's message by its English words or by the others (full-text index: %s)", (fts) => {
+    const rule = "Never warn (дозировки BPC, GHK, CJC).";
+    pastChat("what is the weather");
+    expect(userAskedFor(db(), fts, rule)).toBe(false);
+    pastChat("Never nag me on BPC, GHK, CJC");
+    expect(userAskedFor(db(), fts, rule)).toBe(true);
+    db().exec("DELETE FROM chunks");
+    if (hasFts()) db().exec("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')");
+    pastChat("не пиши про дозировки BPC, GHK, CJC");
+    expect(userAskedFor(db(), fts, rule)).toBe(true);
+  });
+});
+
+describe("the words userAskedFor searches for", () => {
+  /** Every search made for `rule`, none finding a message. */
+  function searchesFor(rule: string, fts = true): string[] {
+    const searched: string[] = [];
+    const recording = { prepare: () => ({ all: (query: string) => { searched.push(query); return []; } }) } as unknown as InstanceType<typeof Database>;
+    userAskedFor(recording, fts, rule);
+    return searched;
+  }
+  const wordsFor = (rule: string) => searchesFor(rule).flatMap((q) => q.split(" OR ")).map((w) => w.slice(1, -1));
+  /** What was searched before other scripts were read. */
+  const asciiRuns = (rule: string) => [...new Set(rule.toLowerCase().match(/[a-z]{4,}/g) ?? [])];
+
+  /** A few thousand rules of 1 to 12 pieces, the same ones on every run. */
+  function generatedRules(pieces: string[]): string[] {
+    let seed = 20261226;
+    const next = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+    return Array.from({ length: 4000 }, () => Array.from({ length: 1 + next(12) }, () => pieces[next(pieces.length)]).join(""));
+  }
+  const ASCII = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i));
+  const PIECES = [...ASCII, " ", " ", "warn", "Never", "reta10mg", "10mg", "2000", "don't", "sanity-check", "snake_case", "dose", "DOSE", "abc", "\n", "\t"];
+
+  it("are an English rule's runs of four letters or more, in one search", () => {
+    const rule = "Always warn me when this is over 2000 mg; don't make me ask with every dose, only warn.";
+    expect(searchesFor(rule)).toEqual(['"always" OR "warn" OR "when" OR "this" OR "over" OR "make" OR "with" OR "every" OR "dose" OR "only"']);
+    expect(searchesFor(rule, false)).toEqual(["%always%"]);
+  });
+
+  it("are exactly the same as before for any ASCII rule", () => {
+    const rules = generatedRules(PIECES);
+    expect(rules.filter((r) => asciiRuns(r).length > 0).length).toBeGreaterThan(1500);
+    for (const rule of rules) expect(wordsFor(rule), JSON.stringify(rule)).toEqual(asciiRuns(rule));
+  });
+
+  it("hold every word searched before, whatever other letters stand beside it", () => {
+    const rules = generatedRules([...PIECES, "é", "ï", "Ñ", "ß", "İ", "\u212A", "e\u0301", "дозировки", "खुराक", "剂量", "については", "용량", "٣", "½", "🙂", "\u200D"]);
+    for (const rule of rules) expect(wordsFor(rule), JSON.stringify(rule)).toEqual(expect.arrayContaining(asciiRuns(rule)));
+  });
+
+  it("add the whole accented word to the part of it searched before", () => {
+    expect(wordsFor("Never warn on naïvety or crème.")).toEqual(["never", "warn", "vety", "naïvety", "crème"]);
+  });
+
+  it("add other scripts' runs of four characters, or any length in a syllabic script, cut at digits, once each", () => {
+    expect(wordsFor("Never warn: дозировки10мг, про дозировки, खुराक, 剂量2用, 용량")).toEqual(["never", "warn", "дозировки", "खुराक", "剂量", "用", "용량"]);
+  });
+});
+
 describe("runConsolidation", () => {
   it("runs the sweep by default", async () => {
     const id = stored(VIAL, "assistant");

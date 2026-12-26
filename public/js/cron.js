@@ -67,10 +67,10 @@ function renderCronList() {
   el.innerHTML = cronJobs.map(j => {
     const failing = (j.consecutiveFailures || 0) > 0;
     const status = j.lastStatus ? cronStatusBadge(j.lastStatus) : '';
-    const lastTime = j.lastRun ? formatRelative(j.lastRun) : 'never';
+    const lastTime = j.lastRun ? esc(formatRelative(j.lastRun)) : 'never';
     const dotColor = !j.enabled ? 'var(--muted)' : (failing ? '#e07b5a' : '');
-    const failNote = failing ? `<span style="color:#e07b5a;font-weight:600"> · ${j.consecutiveFailures} fail${j.consecutiveFailures > 1 ? 's' : ''}</span>` : '';
-    const nextNote = (j.enabled && j.nextRunAt) ? ` · next ${formatRelativeFuture(j.nextRunAt)}` : '';
+    const failNote = failing ? `<span style="color:#e07b5a;font-weight:600"> · ${esc(j.consecutiveFailures)} fail${j.consecutiveFailures > 1 ? 's' : ''}</span>` : '';
+    const nextNote = (j.enabled && j.nextRunAt) ? ` · next ${esc(formatRelativeFuture(j.nextRunAt))}` : '';
     const errLine = (j.lastErrorMessage && (j.lastStatus === 'failed' || j.lastStatus === 'error'))
       ? `<div class="cron-row-err" title="${missionRowAttr(j.lastErrorMessage)}">⚠ ${esc(truncate(j.lastErrorMessage, 80))} <span style="color:var(--muted);cursor:pointer;margin-left:4px" title="Dismiss" data-mission-id="${missionRowAttr(j.id)}" onclick="event.stopPropagation();clearCronErrorById(this.dataset.missionId)">✕</span></div>` : '';
     const pauseGlyph = j.enabled ? '⏸' : '▶';

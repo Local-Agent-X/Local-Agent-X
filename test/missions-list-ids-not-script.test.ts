@@ -49,6 +49,10 @@ async function drawList(scripts: string[], job: Record<string, unknown>) {
 			if (!el) throw new Error(`nothing matches ${selector}`);
 			el.click();
 		},
+		failToLoad: () => {
+			for (const el of elements) el.dispatchEvent(new w.Event("error"));
+		},
+		text: () => list.textContent,
 		errorTitle: () => list.querySelector(".cron-row-err")?.getAttribute("title"),
 		shape: {
 			tags: elements.map((el) => el.tagName),
@@ -101,6 +105,34 @@ describe.each(PAGES)("when %s", (_page, scripts) => {
 		expect(page.pwned()).toBeUndefined();
 		expect(page.errorTitle()).toBe(lastErrorMessage);
 		expect(page.shape).toEqual((await drawList(scripts, { id: "cron_abc123", ...FAILED })).shape);
+	});
+
+	// The fail count is drawn only when it compares above zero, which no markup
+	// does, so a hostile one draws no count at all.
+	// No digit in the markup: Date reads "pwned=1" as a day in January. The
+	// handler is quoted because happy-dom cuts an unquoted one at its second "=".
+	const MARKUP = [`<img src=x onerror="window.pwned=true">`, `<b id=planted>`];
+	const FIELDS: Array<[string, boolean]> = [
+		["lastRun", true], ["nextRunAt", true], ["name", true], ["schedule", true], ["lastStatus", true], ["consecutiveFailures", false],
+	];
+	describe.each(FIELDS)("a stored %s", (field, drawn) => {
+		it.each(MARKUP)("that holds %s is only text in the row", async (value) => {
+			const job = { id: "cron_abc123", lastStatus: "success", lastRun: "yesterday", nextRunAt: "tomorrow" };
+			const page = await drawList(scripts, { ...job, [field]: value });
+			page.failToLoad();
+			page.hoverAll();
+			expect(page.pwned()).toBeUndefined();
+			expect(page.shape).toEqual((await drawList(scripts, job)).shape);
+			if (drawn) expect(page.text()).toContain(value);
+			else expect(page.text()).not.toContain("fail");
+		});
+	});
+
+	it("real dates and a real fail count draw as relative times and a count", async () => {
+		const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+		const page = await drawList(scripts, { id: "cron_abc123", lastRun: at(-125), nextRunAt: at(150), lastStatus: "failed", consecutiveFailures: 2 });
+		expect(page.text()).toContain("0 9 * * *  · last 2h ago · next in 2h · 2 fails");
+		expect((await drawList(scripts, { id: "cron_abc123" })).text()).toContain("· last never");
 	});
 });
 

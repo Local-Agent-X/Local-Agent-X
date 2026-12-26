@@ -3,27 +3,29 @@ import { htmlToText } from "../app-renderer/sanitize.js";
 // The ONE hardened fetch every off-box read uses: DNS-pinned, private-address
 // blocked at connect, every redirect hop re-checked. Search providers are
 // public hosts, but a provider redirect is still a redirect.
-import { canonicalFetch, EgressRedirectBlocked, egressBlockedResult } from "./web-egress.js";
+import { BROWSER_USER_AGENT, canonicalFetch, EgressRedirectBlocked, egressBlockedResult } from "./web-egress.js";
 import { wrapExternalContent } from "../sanitize.js";
 import { resolveServiceKey } from "../auth/resolve.js";
 
 interface SearchResult { title: string; url: string; snippet: string }
-
-const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0 Safari/537.36";
 
 // DuckDuckGo's own "this search found nothing" page. Any other page with no
 // result links is not an answer: it is its bot check (served to LAX on
 // 2026-12-02 for every query) or a layout change, and reporting it as "No
 // results found." sent the model rewording searches that never ran.
 const DDG_NO_RESULTS_RE = /class="no-results"/;
+export const DDG_DID_NOT_RUN = "DuckDuckGo sent a page with no results to read (a bot check or a changed page), so the search did not run";
+
+/** A request to DuckDuckGo, for web_search and image_search: a page unless
+ *  `headers` asks for something else. An error status throws. */
+export async function fetchDuckDuckGo(url: string, signal?: AbortSignal, headers: Record<string, string> = { Accept: "text/html", "Accept-Language": "en-US,en;q=0.9" }) {
+  const res = await canonicalFetch(url, { headers: { "User-Agent": BROWSER_USER_AGENT, ...headers }, signal });
+  if (!res.ok) throw new Error(`DuckDuckGo answered HTTP ${res.status}`);
+  return res;
+}
 
 async function searchDDG(query: string, max: number, signal?: AbortSignal): Promise<SearchResult[]> {
-  const res = await canonicalFetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
-    headers: { "User-Agent": UA, Accept: "text/html", "Accept-Language": "en-US,en;q=0.9" },
-    signal,
-  });
-  if (!res.ok) throw new Error(`DuckDuckGo answered HTTP ${res.status}`);
-  const html = await res.text();
+  const html = await (await fetchDuckDuckGo(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, signal)).text();
   const results: SearchResult[] = [];
   const blockRe = /<a rel="nofollow" class="result__a" href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<a class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g;
   let m: RegExpExecArray | null;
@@ -31,16 +33,14 @@ async function searchDDG(query: string, max: number, signal?: AbortSignal): Prom
     const url = decodeURIComponent(m[1].replace(/.*uddg=/, "").replace(/&.*/, ""));
     results.push({ title: htmlToText(m[2]), url, snippet: htmlToText(m[3]) });
   }
-  if (!results.length && !DDG_NO_RESULTS_RE.test(html)) {
-    throw new Error("DuckDuckGo sent a page with no results to read (a bot check or a changed page), so the search did not run");
-  }
+  if (!results.length && !DDG_NO_RESULTS_RE.test(html)) throw new Error(DDG_DID_NOT_RUN);
   return results;
 }
 
 async function searchBrave(query: string, max: number, apiKey: string, signal?: AbortSignal): Promise<SearchResult[]> {
   const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=${max}`;
   const res = await canonicalFetch(url, {
-    headers: { "User-Agent": UA, Accept: "application/json", "X-Subscription-Token": apiKey },
+    headers: { "User-Agent": BROWSER_USER_AGENT, Accept: "application/json", "X-Subscription-Token": apiKey },
     signal,
   });
   const json = (await res.json()) as { web?: { results?: { title: string; url: string; description: string }[] } };

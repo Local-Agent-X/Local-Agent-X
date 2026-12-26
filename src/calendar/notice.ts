@@ -3,9 +3,10 @@
 // in the inbox, which rings the phone. Called from memory/manager.ts
 // persistTurn, which every channel's turn reaches.
 //
-// A turn that read outside content (a web page, a mail) may only record what
-// the user's own words say: a plan the reply took from that content could be
-// planted there.
+// After a turn that read outside content (a web page, a mail), plans are looked
+// for in the user's message alone, never the reply: a plan the reply took from
+// that content could be planted there, and an "ok" from the user would not make
+// its title, time or place theirs.
 
 import { extractPlansWithLLM, type ExtractedPlan } from "../classifiers/plan-extract.js";
 import { inboxPlanClash } from "../inbox/producers.js";
@@ -39,14 +40,18 @@ export async function noticePlansInTurn(
 ): Promise<number> {
   if (!input.sessionId || isSyntheticSessionId(input.sessionId)) return 0;
   const now = (deps.now ?? (() => new Date()))();
+  const assistantResponse = input.hasExternalTaint ? "" : input.assistantResponse;
   let plans: ExtractedPlan[];
   try {
-    plans = await (deps.extract ?? extractPlansWithLLM)({ userMessage: input.userMessage, assistantResponse: input.assistantResponse, now });
+    plans = await (deps.extract ?? extractPlansWithLLM)({ userMessage: input.userMessage, assistantResponse, now });
   } catch (e) {
     logger.warn(`[plans] extraction failed: ${(e as Error).message}`);
     return 0;
   }
-  if (input.hasExternalTaint) plans = plans.filter((p) => input.userMessage.includes(p.evidence));
+  if (input.hasExternalTaint) {
+    const said = input.userMessage.normalize("NFC");
+    plans = plans.filter((p) => said.includes(p.evidence.normalize("NFC")));
+  }
   let clashes = 0;
   for (const p of plans) {
     const origin = { kind: "chat" as const, ref: input.sessionId };

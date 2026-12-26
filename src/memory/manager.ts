@@ -307,10 +307,11 @@ export class MemoryManager {
     }
     // Plans with a time the exchange settled go to the calendar, and a clash
     // with another commitment is raised (calendar/notice.ts). Not awaited:
-    // nothing after the turn waits on it.
+    // nothing after the turn waits on it. After outside content was read, only
+    // what the user typed may put a plan there, not words the app wrote.
     void import("../calendar/notice.js")
       .then(({ noticePlansInTurn }) => runAsSideWork(() => noticePlansInTurn({
-        userMessage: input.userMessage, assistantResponse: input.agentResponse,
+        userMessage: input.hasExternalTaint ? typed : input.userMessage, assistantResponse: input.agentResponse,
         sessionId: input.sessionId ?? "", hasExternalTaint: input.hasExternalTaint,
       })))
       .catch((e) => logger.warn("plan notice failed:", (e as Error).message));

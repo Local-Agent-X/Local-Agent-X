@@ -48,7 +48,7 @@ const TO_FOLD: Readonly<Record<string, string>> = {
   "src/memory/utils.ts": "to fold: the @names in a fact's leading label",
   "src/protocols/learned-review-drafting.ts": "to fold: a search query over pending learned procedures",
   "src/protocols/learned-suggestion.ts": "to fold: the user's message, matched against learned protocols",
-  "src/protocols/project-markers.ts": "to fold: the user's message, read for the project folders it names",
+  "src/protocols/project-markers.ts": "the user's message, read for the project folders it names: names in every script are looked up; what is left is the ASCII trim tried before them, which finds acme-api in `acme-api에서`",
   "src/protocols/search.ts": "to fold: a protocol's text and the query it is searched with",
   "src/server/voice-spoken-approval.ts": "to fold: a spoken answer to an approval: words in another script are dropped before every word is checked to be a yes, so `Yes, 不要删除` approves",
   "src/tool-execution/private-content-gate.ts": "to fold: the user's messages, read for the hosts they name: a host in another script is cut to its ASCII tail, so `münchen.de` names nchen.de (splitWords would cut every host at its dots: the class is what has to widen)",

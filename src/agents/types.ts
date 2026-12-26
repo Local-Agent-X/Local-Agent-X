@@ -216,6 +216,28 @@ export interface PersonalAgentBlock {
   chatId?: string;
 }
 
+/** A change to a personal agent, as sent: any of what the user may change, not
+ *  yet checked (agents/personal.ts checks each). `baseVersion` is the state it
+ *  was built on. Which of these the phone may change: agents/phone-changes.ts. */
+export interface PersonalAgentChange {
+  name?: unknown;
+  icon?: unknown;
+  instructions?: unknown;
+  jobs?: unknown;
+  tools?: unknown;
+  connectors?: unknown;
+  connectorTools?: unknown;
+  helpers?: unknown;
+  freed?: unknown;
+  browser?: unknown;
+  blockedSites?: unknown;
+  trustedSites?: unknown;
+  notesAskFirst?: unknown;
+  inCommand?: unknown;
+  voice?: unknown;
+  baseVersion?: unknown;
+}
+
 /** Org-level metadata about an agent definition. Lives separately from
  *  AgentDefinition so the "what" and "where in the org" are not coupled. */
 export interface OrganizationMember {

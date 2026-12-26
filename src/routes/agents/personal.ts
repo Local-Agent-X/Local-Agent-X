@@ -9,7 +9,8 @@ import {
   PersonalAgentError, createPersonalAgent, deletePersonalAgent, listPersonalAgents,
 } from "../../agents/personal.js";
 import { personalAgentFromRole } from "../../agents/personal-convert.js";
-import { PERSONAL_AGENTS_CHANGED_FRAME, StalePersonalAgentError, savePersonalAgentChange } from "../../agents/personal-agent-save.js";
+import { cameThroughPhoneTunnel } from "../../broker-transport/phone-tunnel-marker.js";
+import { DesktopOnlyChangeError, PERSONAL_AGENTS_CHANGED_FRAME, StalePersonalAgentError, savePersonalAgentChange } from "../../agents/personal-agent-save.js";
 import { agentBindings } from "../../session/agent-binding.js";
 import { ProjectRosterStore } from "../../project-rosters.js";
 import { connectedConnectors } from "../../integrations/connectors.js";
@@ -161,7 +162,7 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
     if (body === null) { json(400, { error: "Invalid JSON" }); return true; }
     if (method === "PATCH") {
       const agent = await savePersonalAgentChange(
-        { cron: ctx.cronService, broadcast: (frame) => ctx.broadcastAll(frame as typeof PERSONAL_AGENTS_CHANGED_FRAME), store: ctx.agentTemplateStore },
+        { cron: ctx.cronService, broadcast: (frame) => ctx.broadcastAll(frame as typeof PERSONAL_AGENTS_CHANGED_FRAME), store: ctx.agentTemplateStore, fromPhone: cameThroughPhoneTunnel(req) },
         id!, body,
       );
       json(200, { agent });
@@ -187,6 +188,7 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
   } catch (e) {
     // `agent` tells a stale change's 409 from a taken name's.
     if (e instanceof StalePersonalAgentError) { json(e.status, { error: e.message, agent: e.agent }); return true; }
+    if (e instanceof DesktopOnlyChangeError) { json(e.status, { error: e.message, code: e.code }); return true; }
     if (e instanceof PersonalAgentError) { json(e.status, { error: e.message }); return true; }
     throw e;
   }

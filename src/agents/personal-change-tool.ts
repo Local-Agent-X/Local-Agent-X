@@ -194,7 +194,8 @@ export function createAgentChangeTool(cron: CronService): ToolDefinition {
       if (yes !== true) return yes;
       const { broadcastAll } = await import("../chat-ws/index.js");
       try {
-        if (Object.keys(change.patch).length > 0) await savePersonalAgentChange({ cron, broadcast: (frame) => broadcastAll(frame as Parameters<typeof broadcastAll>[0]) }, agent.id, change.patch);
+        // Whoever drives the chat, buildChange sets no helper and no trigger.
+        if (Object.keys(change.patch).length > 0) await savePersonalAgentChange({ cron, fromPhone: false, broadcast: (frame) => broadcastAll(frame as Parameters<typeof broadcastAll>[0]) }, agent.id, change.patch);
       } catch (e) {
         if (e instanceof PersonalAgentError) return err(e.message);
         throw e;

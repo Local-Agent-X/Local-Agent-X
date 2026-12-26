@@ -17,6 +17,7 @@ import { deviceRequestTarget } from "./device-paths.js";
 import { deriveFilesLinkCapability } from "../server/agent-file-links.js";
 import { ChunkAssembler, MAX_CHUNK_CHARS, TUNNEL_MAX_BODY_BYTES, parseTunnelOutbound, parseTunnelRequest, splitFramed } from "./vendor/protocol.js";
 import type { TunnelRequest, TunnelResponse } from "./vendor/protocol.js";
+import { PHONE_TUNNEL_HEADER } from "./phone-tunnel-marker.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("broker-transport.http-tunnel");
@@ -56,6 +57,14 @@ function isTextContentType(contentType: string): boolean {
     ct.includes("ecmascript") ||
     ct.includes("x-www-form-urlencoded")
   );
+}
+
+/** The headers sent on: the phone's own, less any that say who is asking. Those
+ *  are the bridge's to say, so the phone's copies are dropped rather than
+ *  overwritten: fetch joins two spellings of one name into one value. */
+function loopbackHeaders(sent: Record<string, string> | undefined, token: string): Record<string, string> {
+  const own = Object.entries(sent ?? {}).filter(([name]) => !/^(?:x-lax-.*|authorization)$/i.test(name));
+  return { ...Object.fromEntries(own), Authorization: `Bearer ${token}`, [PHONE_TUNNEL_HEADER]: "1" };
 }
 
 export interface HttpTunnelDeps {
@@ -148,10 +157,10 @@ export class HttpTunnelBridge implements HttpChannel {
     try {
       const r = await this.fetchImpl(target.href, {
         method: req.method,
-        // x-lax-tunnel marks a request as coming from the phone over the broker,
-        // so the /apps proxy can inject the live-reload poller (the phone can't
-        // use Vite's HMR websocket) while leaving desktop native HMR untouched.
-        headers: { ...(req.headers ?? {}), Authorization: `Bearer ${token}`, "x-lax-tunnel": "1" },
+        // The marker is how a route knows the phone is asking: what it may change
+        // on an agent (agents/phone-changes.ts), and the live-reload poller the
+        // /apps proxy adds (the phone can't use Vite's HMR websocket).
+        headers: loopbackHeaders(req.headers, token),
         ...(req.body !== undefined ? { body: req.body } : {}),
       });
       const contentType = r.headers.get("content-type") ?? "application/json";

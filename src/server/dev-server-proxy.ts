@@ -20,12 +20,13 @@ import { phoneErrorPipeScript } from "./error-pipe-inject.js";
 import { ideFrameBridgeScript, uiOrigins } from "./ide-frame-bridge.js";
 import { appChatClientScript } from "./app-chat-inject.js";
 import { DOOR_HEADER } from "../web-door/forward.js";
+import { cameThroughPhoneTunnel } from "../broker-transport/phone-tunnel-marker.js";
 import { agentAppFramingCsp, connectorBootstrapScript } from "./app-serving-policy.js";
 
 const logger = createLogger("server.dev-server-proxy");
 
 // Live-reload over the broker: the phone can't use Vite's HMR websocket, so a
-// tiny injected poller (added only for phone requests, marked x-lax-tunnel)
+// tiny injected poller (added only for phone requests, cameThroughPhoneTunnel)
 // watches a source-change token over the same HTTP tunnel the page uses and
 // full-reloads on a save. Desktop keeps native (state-preserving) HMR untouched.
 const LIVERELOAD_PATH = "__lax-livereload";
@@ -211,7 +212,7 @@ export function proxyFrontendDevServer(
 
   // Phone requests are marked by the broker tunnel; only those get the live-
   // reload poller (the phone can't use Vite's HMR ws). Desktop keeps native HMR.
-  const tunneled = !!req.headers["x-lax-tunnel"];
+  const tunneled = cameThroughPhoneTunnel(req);
   // Through the web door the dev server's own address and HMR socket are out of
   // reach too; the page keeps the desktop's tools and polls for changes.
   const viaDoor = !!req.headers[DOOR_HEADER];

@@ -67,7 +67,9 @@
 // /api/personal-agents is in by method as well as path, by the owner's call
 // (2026-11-30): the phone lists the user's personal agents, opens one, runs a
 // job now and changes anything in its settings, freedoms included (PATCH, each
-// field held to the same rules as on the desktop, agents/personal.ts). Making an
+// field held to the same rules as on the desktop, agents/personal.ts), except its
+// helper scripts and the folders that start its jobs, which name a file or a place
+// on this computer and are set there (2026-12-26, agents/phone-changes.ts). Making an
 // agent (POST to the list) and deleting one (DELETE) stay on the desktop, so no
 // method but those named below reaches these paths. It also reads an agent's
 // activity, its approval record, its triggers' status, and the connector and

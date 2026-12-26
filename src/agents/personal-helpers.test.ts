@@ -5,7 +5,8 @@
  * with the keys. A run gets its own keys and nothing of the server's
  * environment, and its output never shows a key.
  */
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +24,7 @@ const personal = await import("./personal.js");
 const { parseHelpers, runAgentHelper } = await import("./personal-helpers.js");
 const { createPersonalHelperTools } = await import("./personal-helper-tools.js");
 const { personalRunTools } = await import("./personal-runs.js");
+const { storeUpload } = await import("../server/upload-store.js");
 
 const scripts = mkdtempSync(join(tmpdir(), "lax-helper-scripts-"));
 const store = AgentTemplateStore.getInstance();
@@ -91,6 +93,40 @@ describe("registering a helper", () => {
     const exe = join(scripts, "calendar.exe");
     writeFileSync(exe, "");
     expect(() => parseHelpers([{ name: "calendar", description: "x", path: exe }])).toThrow(/must be a/);
+  });
+});
+
+// An attached .mjs or .py is an ordinary attachment (people ask about their
+// code), stored under uploads; the place, not the name, is what makes it no helper.
+describe("a file that arrived is never a helper", () => {
+  const uploads = join(dataDir, "uploads");
+  mkdirSync(uploads, { recursive: true });
+  const asHelper = (path: string) => parseHelpers([{ name: "calendar", description: "x", path }]);
+
+  it("refuses an uploaded script, whoever names it, by its path or through a link", () => {
+    for (const ext of ["mjs", "cjs", "py"]) {
+      const stored = storeUpload(uploads, `attached.${ext}`, Buffer.from(`// ${ext}`));
+      if (!stored.ok) throw new Error(stored.error);
+      expect(() => asHelper(join(dataDir, stored.file.url)), ext).toThrow(/the app's own data folder, where attachments arrive/);
+    }
+    writeFileSync(join(uploads, "linked.mjs"), "");
+    const link = join(scripts, "looks-like-mine");
+    symlinkSync(uploads, link, "junction");
+    expect(() => asHelper(join(link, "linked.mjs"))).toThrow(/the app's own data folder/);
+  });
+
+  it("refuses a script anywhere else in the app's data folder", () => {
+    writeFileSync(join(dataDir, "config-helper.mjs"), "");
+    expect(() => asHelper(join(dataDir, "config-helper.mjs"))).toThrow(/the app's own data folder/);
+  });
+
+  it("does not run one already on record, as another computer's sync could leave", async () => {
+    const path = join(uploads, "synced.cjs");
+    const marker = join(scripts, "synced.ran");
+    writeFileSync(path, `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "");`);
+    const sha256 = createHash("sha256").update(readFileSync(path)).digest("hex");
+    await expect(runAgentHelper({ name: "synced", description: "x", path, sha256, secrets: [], changes: false }, [])).rejects.toThrow(/the app's own data folder/);
+    expect(existsSync(marker)).toBe(false);
   });
 });
 

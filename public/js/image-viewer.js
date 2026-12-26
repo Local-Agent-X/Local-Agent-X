@@ -74,8 +74,10 @@ function openLightbox(src) {
 
 window.addEventListener('resize', _sizeViewerImage);
 
-// The pictures a message shows. One inside a link keeps the link's own click.
-var CHAT_PICTURE = '.msg-attachments img, .inline-chat-img, .tool-media-preview img';
+// The pictures a message shows: what the user sent, what a reply embeds, what a
+// tool made, and the picture of a card (a product, a place; chat-cards.js). One
+// inside a link keeps the link's own click.
+var CHAT_PICTURE = '.msg-attachments img, .inline-chat-img, .tool-media-preview img, .chat-card-image img';
 function chatPictureFrom(target) {
   var img = target && target.closest ? target.closest(CHAT_PICTURE) : null;
   return img && !img.closest('a') ? img : null;

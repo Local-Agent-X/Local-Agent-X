@@ -1910,7 +1910,7 @@ body:not(.agents-panel-open) .side-panel-tab .agent-count,.side-panel-tab:not(.a
 .chat-cards{display:flex;gap:10px;margin-top:10px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x proximity}
 .chat-card{flex:0 0 220px;scroll-snap-align:start;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--surface,transparent);display:flex;flex-direction:column}
 .chat-card-image{aspect-ratio:4/3;background:var(--border);overflow:hidden}
-.chat-card-image img{width:100%;height:100%;object-fit:cover;display:block}
+.chat-card-image img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
 .chat-card-body{padding:10px 12px;display:flex;flex-direction:column;gap:6px;font-size:.82rem}
 .chat-card-title{font-weight:600;font-size:.9rem;line-height:1.25}
 .chat-card-subtitle{opacity:.75;line-height:1.3}

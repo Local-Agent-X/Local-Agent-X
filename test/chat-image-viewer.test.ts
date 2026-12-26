@@ -20,6 +20,7 @@ const read = (f: string) => readFileSync(join(here, "../public/js/" + f), "utf8"
 
 interface Page {
   attachMediaPreview: (card: Element, tool: string, result: string) => void;
+  renderChatCards: (cards: Array<Record<string, unknown>>) => HTMLElement;
   openLightbox: (src: string) => void;
   fitImageSize: (w: number, h: number, roomW: number, roomH: number) => { width: number; height: number } | null;
   servedFileRef: (src: string, origin: string) => string | null;
@@ -40,15 +41,18 @@ beforeAll(async () => {
   (window as unknown as { desktop: unknown }).desktop = { isDesktop: true, copyImageAt };
   window.open = windowOpen as unknown as typeof window.open;
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-  const files = ["file-location.js", "context-menu.js", "image-viewer.js", "chat-tool-cards.js", "chat-image-menu.js"];
+  const files = ["file-location.js", "context-menu.js", "image-viewer.js", "chat-tool-cards.js", "chat-cards.js", "chat-image-menu.js"];
+  const esc = (s: unknown) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
   page = new Function(
-    "apiJson", "apiPost", "showControlErrorToast", "AUTH_TOKEN",
-    `${files.map(read).join("\n")}\nreturn { attachMediaPreview, openLightbox, fitImageSize, servedFileRef, fileLocationReady };`,
-  )(apiJson, apiPost, toast, "tok") as Page;
+    "apiJson", "apiPost", "showControlErrorToast", "AUTH_TOKEN", "esc",
+    `${files.map(read).join("\n")}\nreturn { attachMediaPreview, renderChatCards, openLightbox, fitImageSize, servedFileRef, fileLocationReady };`,
+  )(apiJson, apiPost, toast, "tok", esc) as Page;
   await page.fileLocationReady;
 });
 
 beforeEach(() => {
+  // A test that clicks a link leaves the window at the link's address.
+  (window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL(ORIGIN + "/");
   document.body.innerHTML = '<div id="messages"><div class="msg assistant"><div class="msg-body"><div class="tool-card"></div></div></div></div>';
   for (const fn of [copyImageAt, apiPost, toast, windowOpen, writeText]) fn.mockClear();
 });
@@ -115,6 +119,39 @@ describe("clicking a picture in the chat", () => {
     expect(isOpen()).toBe(false);
     page.openLightbox("/images/f176f896-couple.jpg");
     click(viewer());
+    expect(isOpen()).toBe(false);
+  });
+});
+
+// The pictures of products and places are cards (show_card): the server saves
+// the picture and the card shows that copy, cropped. The owner asked about
+// exactly these ("amazon products or places to eat", 2026-12-25).
+describe("the picture of a card", () => {
+  const cardPicture = (): HTMLImageElement => {
+    const strip = page.renderChatCards([{ title: "Thai Basil", image: "/images/cards/0a1b2c3d4e5f.jpg", links: [{ label: "Directions", url: "https://example.com/thai" }] }]);
+    body().appendChild(strip);
+    return strip.querySelector<HTMLImageElement>(".chat-card-image img")!;
+  };
+
+  it("opens whole in the viewer", () => {
+    click(cardPicture());
+    expect(isOpen()).toBe(true);
+    expect(viewed()).toBe("/images/cards/0a1b2c3d4e5f.jpg?token=tok");
+    expect(windowOpen).not.toHaveBeenCalled();
+  });
+
+  it("has the chat pictures' menu, and its file is named by the address under images/cards", () => {
+    rightClick(cardPicture());
+    expect(menuLabels()).toEqual(["Copy image", "Open file location", "Copy file location"]);
+    pick("Open file location");
+    expect(apiPost).toHaveBeenLastCalledWith("/api/artifacts/reveal", { ref: "/images/cards/0a1b2c3d4e5f.jpg", session: "" });
+  });
+
+  it("leaves the card's links to open their pages", () => {
+    cardPicture();
+    const link = body().querySelector(".chat-card-link")!;
+    expect(rightClick(link).defaultPrevented).toBe(false);
+    click(link);
     expect(isOpen()).toBe(false);
   });
 });

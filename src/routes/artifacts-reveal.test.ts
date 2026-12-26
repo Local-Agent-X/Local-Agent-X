@@ -36,7 +36,7 @@ import { handleArtifactRoutes } from "./artifacts.js";
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), "lax-artifacts-reveal-")));
 dirs.workspace = join(base, "workspace");
 dirs.uploads = join(base, "data", "uploads");
-for (const dir of [join(dirs.workspace, "images"), join(dirs.workspace, "photo-private"), join(dirs.workspace, "apps", "habit", "spec"), dirs.uploads]) {
+for (const dir of [join(dirs.workspace, "images", "cards"), join(dirs.workspace, "photo-private"), join(dirs.workspace, "apps", "habit", "spec"), dirs.uploads]) {
   mkdirSync(dir, { recursive: true });
 }
 const served = join(dirs.workspace, "images", "f176f896-couple.jpg");
@@ -44,8 +44,10 @@ const original = join(dirs.workspace, "photo-private", "couple.jpg");
 const plan = join(dirs.workspace, "apps", "habit", "spec", "plan.md");
 const upload = join(dirs.uploads, "abc123.png");
 const outside = join(base, "notes.txt");
+// A card's picture (show_card saves it under images/cards; no chat lists it as an artifact).
+const card = join(dirs.workspace, "images", "cards", "0a1b2c3d4e5f.jpg");
 const unlisted = join(base, "unlisted.txt");
-for (const file of [served, original, plan, upload, outside, unlisted]) writeFileSync(file, "x");
+for (const file of [served, original, plan, upload, outside, unlisted, card]) writeFileSync(file, "x");
 afterAll(() => { rmSync(base, { recursive: true, force: true }); });
 
 const call = (name: string, args: Record<string, unknown>) => ({ function: { name, arguments: JSON.stringify(args) } });
@@ -110,7 +112,8 @@ describe("POST /api/artifacts/reveal", () => {
     expect((await reveal({ ref: "/images/f176f896-couple.jpg" })).status).toBe(200);
     expect((await reveal({ ref: "/uploads/abc123.png" })).status).toBe(200);
     expect((await reveal({ ref: "/files/photo-private/couple.jpg" })).status).toBe(200);
-    expect(bridge.shown).toEqual([served, upload, original]);
+    expect((await reveal({ ref: "/images/cards/0a1b2c3d4e5f.jpg" })).status).toBe(200);
+    expect(bridge.shown).toEqual([served, upload, original, card]);
   });
 
   it("shows an artifact row's file, resolved as the tool resolved it", async () => {
@@ -173,6 +176,7 @@ describe("POST /api/artifacts/path", () => {
     expect((await where({ ref: "/images/f176f896-couple.jpg" })).data).toEqual({ path: served });
     expect((await where({ ref: "/uploads/abc123.png" })).data).toEqual({ path: upload });
     expect((await where({ ref: "/files/photo-private/couple.jpg" })).data).toEqual({ path: original });
+    expect((await where({ ref: "/images/cards/0a1b2c3d4e5f.jpg" })).data).toEqual({ path: card });
     expect((await where({ ref: "photo-private/couple.jpg", session: "reveal-a" })).data).toEqual({ path: original });
     expect((await where({ ref: "spec/plan.md", session: "reveal-b" })).data).toEqual({ path: plan });
     expect((await where({ ref: outside, session: "reveal-a" })).data).toEqual({ path: outside });

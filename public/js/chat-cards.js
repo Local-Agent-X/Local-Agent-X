@@ -3,7 +3,9 @@
 // Under a reply whose agent called show_card (src/tools/show-card.ts): a strip of
 // cards, each an image, a title, a few short facts and links, side by side and
 // scrolling sideways when there are more than fit. A link opens its page in the
-// browser; nothing on a card does more than that.
+// browser. The picture, which the card crops to fit, opens whole in the viewer
+// and has the chat pictures' right-click menu (image-viewer.js,
+// chat-image-menu.js); its file is the copy show_card saved under images/cards.
 //
 // Data: each show_card tool_end's metadata.card, which the live event and the
 // reloaded row both carry (a spoken turn saves its show_card rows too), so the strip

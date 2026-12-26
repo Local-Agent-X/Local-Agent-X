@@ -116,8 +116,8 @@ export async function handleWorkspaceFilesRoutes(
   return false;
 }
 
-/** Most entries one folder listing returns. */
-const BROWSE_MAX_ENTRIES = 1000;
+/** Most entries one folder listing returns, here and in the code-folder picker (agents/code-folder-browse.ts). */
+export const BROWSE_MAX_ENTRIES = 1000;
 
 export interface WorkspaceEntry {
   name: string;

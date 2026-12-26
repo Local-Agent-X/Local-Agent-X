@@ -1,18 +1,17 @@
-// POST /api/code-folders/new: one new, empty folder inside the workspace, added
-// as a code folder (agent-store/code-folder-project.ts), for a paired phone that
-// browsed to the parent with GET /api/workspace/browse. The parent must be a
-// folder that listing shows (routes/workspace-files.ts), so nothing here reaches
-// outside the workspace or into a folder the phone was never shown.
+// POST /api/code-folders/new: one new, empty folder, added as a code folder
+// (agent-store/code-folder-project.ts), for a paired phone that browsed to the
+// parent: with GET /api/code-folders/browse (an absolute path) or with GET
+// /api/workspace/browse (a path inside the workspace). The parent must be a folder
+// that listing shows, and one the File Access setting lets a file be written in
+// (folder-reach.ts), so nothing here reaches further than the phone may browse.
 
 import { lstatSync, mkdirSync, rmdirSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import type { Project, ProjectStore } from "../../agent-store/index.js";
 import { codeFolderProject } from "../../agent-store/code-folder-project.js";
-import { workspacePath, workspaceRoot } from "../../config.js";
 import { isSensitivePath } from "../../data-lineage/index.js";
 import { createLogger } from "../../logger.js";
-import { confineToDir } from "../../security/layer/file-access.js";
-import { isUnlistedPath, listedWorkspaceFolder } from "../workspace-files.js";
+import { FolderReach } from "./folder-reach.js";
 
 const logger = createLogger("routes.agents.new-code-folder");
 
@@ -52,17 +51,19 @@ const PARENT_MISSING: NewCodeFolderRefusal = { status: 404, code: "parent_missin
 const NAME_EXISTS: NewCodeFolderRefusal = { status: 409, code: "name_exists", error: "Something with that name is already there. Choose another name." };
 const CREATE_FAILED: NewCodeFolderRefusal = { status: 500, code: "create_failed", error: "The computer couldn't create that folder. Try again, or choose another location." };
 
-/** Make `<workspace>/<parent>/<name>` and add it as a code folder; on a refusal nothing is left behind. */
+/** Make the folder `name` in `parent` and add it as a code folder; on a refusal nothing is left behind. */
 export async function makeNewCodeFolder(parent: unknown, typedName: unknown, store: ProjectStore): Promise<{ project: Project } | NewCodeFolderRefusal> {
   const name = typeof typedName === "string" ? typedName.trim() : "";
   const problem = typedFolderNameProblem(name);
   if (problem) return invalidName(problem);
-  const parentFolder = typeof parent === "string" ? listedWorkspaceFolder(workspaceRoot(), parent) : null;
-  if (!parentFolder) return PARENT_MISSING;
-  if (isTaken(join(parentFolder, name))) return NAME_EXISTS;
-  const path = parent ? `${parent}/${name}` : name;
+  const reach = new FolderReach();
+  const into = typeof parent !== "string" ? null : isAbsolute(parent) ? await reach.folderAt(parent) : reach.workspaceFolder(parent);
+  if (!into || !reach.canCreateIn(into)) return PARENT_MISSING;
+  // Spelled as the listing spells it, not by its real location, so adding it again finds this one.
+  const path = join(into.path, name);
+  if (isTaken(path)) return NAME_EXISTS;
   // The parent is good and nothing is there, so what is refused here is the name in that place.
-  const folder = isUnlistedPath(name, path) ? null : confineToDir(workspaceRoot(), path);
+  const folder = reach.newFolderPath(into, name);
   if (!folder) return invalidName(CREDENTIAL_NAME);
   try {
     mkdirSync(folder);
@@ -74,8 +75,7 @@ export async function makeNewCodeFolder(parent: unknown, typedName: unknown, sto
     return CREATE_FAILED;
   }
   try {
-    // Named through the workspace path, as every other folder in it is, so adding it again finds this one.
-    return { project: await codeFolderProject(workspacePath(path), store) };
+    return { project: await codeFolderProject(path, store) };
   } catch (e) {
     logger.warn(`[new-code-folder] could not add ${folder}: ${(e as Error).message}`);
     // Only an empty folder is removed: something may have been put in it meanwhile.

@@ -13,16 +13,16 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2758 non-test source files · 14 oversized · 352 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2761 non-test source files · 14 oversized · 352 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 257 | 39 | XL |  |
-| `src/security/` | 241 | 92 | XL | 2 |
+| `src/security/` | 242 | 92 | XL | 2 |
 | `src/tools/` | 212 | 319 | XL | 3 |
-| `src/session/` | 200 | 24 | L |  |
+| `src/session/` | 201 | 24 | L |  |
 | `src/tool-execution/` | 150 | 113 | XL | 2 |
 | `src/canonical-loop/` | 117 | 355 | XL |  |
 | `src/workspace/` | 115 | 4 | M |  |
@@ -36,10 +36,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/local-runtimes/` | 56 | 36 | XL |  |
 | `src/tool-policy/` | 54 | 22 | L |  |
 | `src/broker-transport/` | 53 | 58 | XL | 1 |
-| `src/agent-store/` | 48 | 9 | M |  |
+| `src/agent-store/` | 50 | 9 | M |  |
 | `src/auth/` | 43 | 14 | L |  |
 | `src/threat/` | 43 | 14 | L |  |
-| `src/desktop-contract/` | 40 | 15 | M |  |
+| `src/desktop-contract/` | 41 | 15 | M |  |
 | `src/agents/` | 39 | 51 | XL |  |
 | `src/inbox/` | 38 | 9 | L |  |
 | `src/autonomy/` | 37 | 7 | M |  |
@@ -60,7 +60,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/self-edit/` | 19 | 22 | L | 1 |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/anthropic-client/` | 17 | 28 | L |  |
-| `src/routes/` | 17 | 156 | XL | 2 |
+| `src/routes/` | 17 | 159 | XL | 2 |
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 112 | XL |  |

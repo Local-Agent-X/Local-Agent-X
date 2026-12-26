@@ -22,9 +22,15 @@
 // /api/code-folders lists the code-session folders and adds one (routes/agents/
 // projects.ts), so a code session started on the phone works in a folder: it
 // exposes a folder's id, name and path, and no other project field or route.
-// /api/code-folders/new under it makes one new, empty folder inside the workspace
-// and adds it (routes/agents/new-code-folder.ts): never outside the workspace,
-// never over something already there.
+// /api/code-folders/browse under it lists folders to pick one from, names and
+// paths only, never a file (routes/agents/code-folder-browse.ts), by the owner's
+// call (2026-12-26): the workspace, or, when the user chose "Whole computer" in
+// Settings → Security, any folder the File Access setting lets the agent read.
+// /api/code-folders/new makes one new, empty folder in a folder that listing shows
+// and adds it (routes/agents/new-code-folder.ts): outside the workspace only where
+// File Access allows a write, never over something already there. The choice itself
+// is saved by POST /api/settings, which is not in this list, so a phone can't
+// widen what it sees.
 // /api/voices/setup/call-system reads and starts the voice system the user's
 // saved voice needs (routes/bridges/voice-setup/call-system.ts), so a call from
 // the phone works when the desktop restarted with its sidecars down. It starts

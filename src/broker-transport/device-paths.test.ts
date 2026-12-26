@@ -83,6 +83,19 @@ describe("device allowlist", () => {
     }
   });
 
+  // It browses to that folder (owner's call, 2026-12-26). How far it may look is the
+  // user's own setting, so no path that reads or saves settings is ever let in.
+  it("lets the phone browse folders to code in, and never reach the setting that decides how far", () => {
+    expect(isDeviceAllowedRequest("GET", "/api/code-folders/browse")).toBe(true);
+    const origin = "http://127.0.0.1:7007";
+    expect(deviceRequestTarget(origin, "GET", "/api/code-folders/browse?path=C%3A%5Cdev")?.search).toBe("?path=C%3A%5Cdev");
+    for (const method of ["GET", "POST", "PUT", "PATCH"]) {
+      for (const p of ["/api/settings", "/api/settings/schema", "/api/security/file-access", "/api/code-folders/../settings", "/api/code-folders/%2e%2e/settings"]) {
+        expect(deviceRequestTarget(origin, method, p), `${method} ${p}`).toBeNull();
+      }
+    }
+  });
+
   // The phone groups its chats by project and makes one by name (owner's call,
   // 2026-12-25); the projects themselves stay refused whatever the method.
   it("lets the phone read project names and add one, and never reach a project", () => {

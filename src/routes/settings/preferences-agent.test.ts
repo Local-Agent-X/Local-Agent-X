@@ -8,9 +8,11 @@ import { getConfigPath, getRuntimeConfig, loadConfig, setRuntimeConfig } from ".
 import { platformRoot } from "../../platform-root.js";
 import { FLIPPABLE_SETTINGS, type SettingOwner } from "../../settings-schema.js";
 import { reloadSettings, settingsPath } from "../../settings.js";
+import { phoneFolderScope } from "../agents/folder-reach.js";
 import { isUserOwnedSetting } from "../../settings-change-direction.js";
 
-vi.mock("../../chat-ws/index.js", () => ({ broadcastAll: vi.fn(() => 0) }));
+const broadcastAll = vi.hoisted(() => vi.fn(() => 0));
+vi.mock("../../chat-ws/index.js", () => ({ broadcastAll }));
 
 // What the agent's own self-call (no operator token) may and may not do
 // through POST /api/settings, next to what the user's Settings page may do.
@@ -63,7 +65,7 @@ describe("POST /api/settings from the agent", () => {
   });
 
   it("holds the keys that hand the agent authority", () => {
-    expect(ownedBy("operator").map(([key]) => key).sort()).toEqual(["customBaseUrl", "localRuntimes", "port", "threat", "workspace"]);
+    expect(ownedBy("operator").map(([key]) => key).sort()).toEqual(["customBaseUrl", "localRuntimes", "phoneFolderBrowsing", "port", "threat", "workspace"]);
   });
 
   it.each(ownedBy("operator"))("refuses %s and names %s", async (key, where) => {
@@ -74,6 +76,27 @@ describe("POST /api/settings from the agent", () => {
     expect(String(r.body.error)).toContain(where);
     expect(readFileSync(getConfigPath(), "utf-8")).toBe(before);
     expect(existsSync(join(dataDir, "elsewhere"))).toBe(false);
+  });
+
+  it("lets only the user's Settings page choose how much a phone may browse", async () => {
+    reloadSettings();
+    expect(phoneFolderScope()).toBe("workspace");
+    expect((await post({ phoneFolderBrowsing: "computer" })).status).toBe(403);
+    expect(phoneFolderScope()).toBe("workspace");
+
+    broadcastAll.mockClear();
+    expect((await post({ phoneFolderBrowsing: "computer" }, OPERATOR)).status).toBe(200);
+    expect(broadcastAll.mock.calls).toEqual([[{ type: "settings_changed", settings: { phoneFolderBrowsing: "computer" } }]]);
+    expect((await call("GET", "/api/settings", { token: OPERATOR })).body.phoneFolderBrowsing).toBe("computer");
+    reloadSettings(); // from the file, as after a restart
+    expect(phoneFolderScope()).toBe("computer");
+    expect((await post({ phoneFolderBrowsing: "workspace" })).status).toBe(403);
+
+    // A value the setting does not take is told to no tab and gives the phone nothing.
+    broadcastAll.mockClear();
+    await post({ phoneFolderBrowsing: "everything" }, OPERATOR);
+    expect(broadcastAll).not.toHaveBeenCalled();
+    expect(phoneFolderScope()).toBe("workspace");
   });
 
   it("says where the user changes every user-owned setting", () => {

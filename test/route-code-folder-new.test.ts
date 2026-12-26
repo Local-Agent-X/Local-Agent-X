@@ -138,7 +138,7 @@ describe("POST /api/code-folders/new", () => {
     const errors = new Set<string>();
     for (const parent of [
       "..", "../outside", "clients/..", "clients/../clients", ".", "./clients", "clients/", "/clients", "clients\\acme",
-      ws, join(ws, "clients"), join(root, "outside"), "C:", "C:/", "/",
+      join(root, "outside"), root, join(ws, "clients", ".private"), join(ws, "missing"), "C:", "C:/", "/",
       "notes.txt", "missing", "clients/missing/deeper",
       "escape", "shortcut", "shortcut/acme",
       "clients/.private", "clients/node_modules", "clients/node_modules/pkg", "clients/node_modules.", "a\u0000b",

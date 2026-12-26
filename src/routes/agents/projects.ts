@@ -6,6 +6,7 @@ import { seedProjectRosters } from "../../project-rosters.js";
 import { createLogger } from "../../logger.js";
 import { codeSessionFolder } from "../../session/project-folder.js";
 import { broadcastProjectsChanged, codeFolderProject } from "../../agent-store/code-folder-project.js";
+import { browseCodeFolders } from "./code-folder-browse.js";
 import { makeNewCodeFolder } from "./new-code-folder.js";
 
 const logger = createLogger("routes.agents.projects");
@@ -33,6 +34,10 @@ export const handleProjectRoutes: RouteHandler = async (method, url, req, res, c
     const folder = codeSessionFolder(typeof body?.workspace === "string" ? body.workspace : undefined);
     if (!folder) { json(400, { error: "That is not a folder on this computer." }); return true; }
     json(200, codeFolderView(await codeFolderProject(folder, ctx.projectStore))); return true;
+  }
+  if (method === "GET" && url.pathname === "/api/code-folders/browse") {
+    const answer = await browseCodeFolders(url.searchParams.get("path") ?? "", ctx.projectStore);
+    json(answer.status, answer.body); return true;
   }
   if (method === "POST" && url.pathname === "/api/code-folders/new") { await answerNewCodeFolder(await safeParseBody(req), ctx, json); return true; }
 

@@ -56,6 +56,16 @@ describe("setting tool", () => {
     expect(disk()).toBe(before);
   });
 
+  it("refuses how much a paired phone may browse in either direction, with a value the setting takes", async () => {
+    const before = disk();
+    for (const value of ["computer", "workspace"]) {
+      const r = await run("phoneFolderBrowsing", value);
+      expect(r.status).toBe("blocked");
+      expect(r.content).toContain("Settings → Security → File Access");
+    }
+    expect(disk()).toBe(before);
+  });
+
   it("leaves operator-owned settings out of the field list it offers", async () => {
     const r = await run("?", undefined);
     for (const [field] of operatorOwned) expect(r.content).not.toMatch(new RegExp(`- ${field}\\b`));

@@ -50,7 +50,7 @@ const TO_FOLD: Readonly<Record<string, string>> = {
   "src/protocols/learned-suggestion.ts": "to fold: the user's message, matched against learned protocols",
   "src/protocols/project-markers.ts": "the user's message, read for the project folders it names: names in every script are looked up; what is left is the ASCII trim tried before them, which finds acme-api in `acme-api에서`",
   "src/protocols/search.ts": "to fold: a protocol's text and the query it is searched with",
-  "src/server/voice-spoken-approval.ts": "to fold: a spoken answer to an approval: words in another script are dropped before every word is checked to be a yes, so `Yes, 不要删除` approves",
+  "src/server/voice-spoken-approval.ts": "a spoken answer to an approval, each word looked up in an English list of yes words: what is left is that lookup's a-z split, and it can approve nothing it did not read, because a reply with any other letter or a digit in it is never a yes",
   "src/tool-execution/private-content-gate.ts": "to fold: the user's messages, read for the hosts they name: a host in another script is cut to its ASCII tail, so `münchen.de` names nchen.de (splitWords would cut every host at its dots: the class is what has to widen)",
   "src/tool-execution/question-turn.ts": "to fold: the user's message against English verbs, a sentence's first word looked up in a fixed list: words in another script are dropped first, so in `Почему build упал?` the first word is build and the question reads as an order",
   "src/tools/missing-page-leads.ts": "to fold: a web page's link text, matched against a missing page's address",

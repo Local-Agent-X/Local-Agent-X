@@ -21,6 +21,7 @@
  */
 import { getChatHandler } from "../chat-ws/chat-handler.js";
 import { hasActiveTurn, onTurnRelease } from "../session/turn-lock.js";
+import { APP_MESSAGE_LEAD } from "../harness-text.js";
 import { createLogger } from "../logger.js";
 import { orchestratorOf } from "./orchestrator-role.js";
 import { holdersOfSession, liveHolders } from "./work-claims.js";
@@ -46,7 +47,7 @@ export function oneLine(text: string, max = 160): string {
 
 export function wakeMessage(events: string[]): string {
   return [
-    "(Project update for the orchestrator, sent by the app. This is not a message from the user.)",
+    `${APP_MESSAGE_LEAD}: project update for the orchestrator. This is not a message from the user.)`,
     ...events.map((e) => `- ${e}`),
     "Settle each by your rules and post what you decided with work_note. If one needs nothing done, say so in a line. Do not start work nobody asked for.",
   ].join("\n");

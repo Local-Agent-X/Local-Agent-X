@@ -8,6 +8,7 @@ import {
   raiseAboutOp, raiseClash, raiseToOrchestrator, wakeMessage,
   _flushOrchestratorWakeForTest, _resetOrchestratorWakeForTest,
 } from "./orchestrator-wake.js";
+import { isSentByApp } from "../chat-ws/app-message-text.js";
 import { repoKeyOfFolder, takeOrchestratorRole, _setOrchestratorFileForTest } from "./orchestrator-role.js";
 import { recordClaims, _resetWorkClaimsForTest, _setWorkClaimsForTest } from "./work-claims.js";
 import { assignableChats, pickChat, workAssignTool } from "./work-assign-tool.js";
@@ -49,6 +50,17 @@ describe("waking the orchestrator", () => {
     expect(sent[0].sessionId).toBe("chat-boss");
     expect(sent[0].message).toBe(wakeMessage(["First thing happened.", "Second thing happened."]));
     expect(sent[0].message).toContain("This is not a message from the user.");
+  });
+
+  // Readers that ask whether the user typed a message (the agents card, build
+  // routing, the chat page) took the update for the user's own words.
+  it("sends a message that reads as the app's, not as typed by the user", () => {
+    takeOrchestratorRole("chat-boss", repoKey);
+    raiseToOrchestrator(repoKey, "a", "First thing happened.");
+    _flushOrchestratorWakeForTest(repoKey);
+    expect(isSentByApp(sent[0].message)).toBe(true);
+    expect(isSentByApp(wakeMessage(["First thing happened."]))).toBe(true);
+    expect(sent[0].message.split("\n")[0]).toContain("project update for the orchestrator");
   });
 
   it("raises the same event once, and nothing in a project with no orchestrator", () => {

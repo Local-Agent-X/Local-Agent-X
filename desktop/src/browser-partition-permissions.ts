@@ -18,7 +18,9 @@
  *     (describePermissionRequest), never just the raw permission name.
  *   - Everything meaningful (camera, microphone, geolocation, …) prompts, and
  *     the answer is remembered per (origin, permission) for the app's lifetime,
- *     which is how a normal browser behaves.
+ *     which is how a normal browser behaves. Camera and microphone share one
+ *     permission name, "media", so their answers are remembered per device
+ *     (decisionKeys): an answer covers only the devices its prompt named.
  *   - Simultaneous requests for the SAME (origin, permission) are COALESCED:
  *     one modal, every pending callback settled with its answer. Without this a
  *     page can queue several identical dialogs before the first is answered.
@@ -81,10 +83,22 @@ function siteOf(url: string): string {
 	try { return new URL(url).hostname.replace(/^www\./, "") || "an unknown site"; } catch { return "an unknown site"; }
 }
 
+/** Stands in for the device when a media request names neither: Electron lists
+ *  only camera and microphone, so it is some other capture, such as a screen. */
+const UNNAMED_DEVICE = "unnamed";
+
+/** The devices a media request is about: both when it carries no list at all. */
+function mediaDevices(mediaTypes: readonly string[] | undefined): readonly string[] {
+	if (!mediaTypes) return ["audio", "video"];
+	return mediaTypes.length > 0 ? mediaTypes : [UNNAMED_DEVICE];
+}
+
 function mediaWords(mediaTypes: readonly string[] | undefined): string {
-	const camera = !mediaTypes || mediaTypes.includes("video");
-	const microphone = !mediaTypes || mediaTypes.includes("audio");
+	const devices = mediaDevices(mediaTypes);
+	const camera = devices.includes("video");
+	const microphone = devices.includes("audio");
 	if (camera && microphone) return "use your camera and microphone";
+	if (!camera && !microphone) return "capture your camera, microphone or screen";
 	return camera ? "use your camera" : "use your microphone";
 }
 
@@ -113,6 +127,32 @@ export function describePermissionRequest(ask: PermissionAsk): { who: string; wh
 		? mediaWords(ask.mediaTypes)
 		: PERMISSION_WORDS[ask.permission] ?? `use a browser feature called "${ask.permission}"`;
 	return { who, what };
+}
+
+/** Where an answer is remembered; `device` for camera and microphone only. */
+function decisionKey(origin: string, permission: string, device?: string): string {
+	return device === undefined ? `${origin}|${permission}` : `${origin}|${permission}|${device}`;
+}
+
+/** Every answer a request needs: one per device for camera and microphone, one
+ *  for any other permission. */
+function decisionKeys(origin: string, permission: string, mediaTypes: readonly string[] | undefined): string[] {
+	if (permission !== "media") return [decisionKey(origin, permission)];
+	return mediaDevices(mediaTypes).map((device) => decisionKey(origin, permission, device));
+}
+
+/** What the remembered answers say to a request needing all of `keys`: one
+ *  refusal refuses it; undefined while something is still unanswered. */
+function rememberedAnswer(decisions: ReadonlyMap<string, boolean>, keys: readonly string[]): boolean | undefined {
+	if (keys.some((key) => decisions.get(key) === false)) return false;
+	return keys.every((key) => decisions.get(key) === true) ? true : undefined;
+}
+
+/** The device a media check is about, as a request would list it. A check that
+ *  does not say needs both; "unknown" is a capture that is neither. */
+function checkedMediaTypes(mediaType: string | undefined): readonly string[] | undefined {
+	if (!mediaType) return undefined;
+	return mediaType === "unknown" ? [] : [mediaType];
 }
 
 /** Asks the human. Injectable so tests never open a native modal. */
@@ -188,13 +228,52 @@ function quietBlock(wc: WebContents, ask: PermissionAsk): boolean {
 export function installPermissionHandlers(sess: Session, prompt: PermissionPrompt = nativePrompt): void {
 	const decisions = new Map<string, boolean>();
 	decisionsBySession.set(sess, decisions);
-	const pending = new Map<string, Array<(granted: boolean) => void>>();
+	// Requests waiting on the open prompt for a key, each looked at again once
+	// it is answered.
+	const pending = new Map<string, Array<() => void>>();
+
+	/** Answer from memory, else wait for the prompt already asking, else ask
+	 *  for exactly what is still unanswered. */
+	const decide = (wc: WebContents | null, ask: PermissionAsk, callback: (granted: boolean) => void): void => {
+		const origin = permissionOrigin(ask.requestingUrl);
+		const keys = decisionKeys(origin, ask.permission, ask.mediaTypes);
+		const remembered = rememberedAnswer(decisions, keys);
+		if (remembered !== undefined) {
+			callback(remembered);
+			return;
+		}
+		if (QUIET_BLOCKED_PERMISSIONS.has(ask.permission) && wc && quietBlock(wc, ask)) {
+			// Not remembered: the bar's Allow, or the page asking again on a later
+			// visit, must still be able to reach a grant.
+			callback(false);
+			return;
+		}
+		const retry = () => decide(wc, ask, callback);
+		const asking = keys.map((key) => pending.get(key)).find((queue) => queue !== undefined);
+		if (asking) {
+			asking.push(retry);
+			return;
+		}
+		const toAsk: PermissionAsk = ask.permission === "media"
+			? { ...ask, mediaTypes: mediaDevices(ask.mediaTypes).filter((device) => !decisions.has(decisionKey(origin, "media", device))) }
+			: ask;
+		const asked = decisionKeys(origin, ask.permission, toAsk.mediaTypes);
+		const queue = [retry];
+		for (const key of asked) pending.set(key, queue);
+		void prompt(origin, ask.permission, toAsk).then((granted) => {
+			for (const key of asked) {
+				decisions.set(key, granted);
+				pending.delete(key);
+			}
+			for (const settle of queue) settle();
+		});
+	};
 
 	sess.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) => {
 		if (SILENT_SAFE_PERMISSIONS.has(permission)) return true;
 		if (SILENT_DENIED_PERMISSIONS.has(permission)) return false;
 		const origin = permissionOrigin(details.requestingUrl || requestingOrigin);
-		return decisions.get(`${origin}|${permission}`) === true;
+		return rememberedAnswer(decisions, decisionKeys(origin, permission, checkedMediaTypes(details.mediaType))) === true;
 	});
 
 	sess.setPermissionRequestHandler(
@@ -208,33 +287,9 @@ export function installPermissionHandlers(sess: Session, prompt: PermissionPromp
 				return;
 			}
 			const requestingUrl = details.requestingUrl || (wc && !wc.isDestroyed() ? wc.getURL() : "");
-			const key = `${permissionOrigin(requestingUrl)}|${permission}`;
-			const remembered = decisions.get(key);
-			if (remembered !== undefined) {
-				callback(remembered);
-				return;
-			}
 			const pageUrl = wc && !wc.isDestroyed() ? wc.getURL() : "";
 			const mediaTypes = (details as { mediaTypes?: string[] }).mediaTypes;
-			const ask: PermissionAsk = { permission, requestingUrl, pageUrl, mediaTypes };
-			if (QUIET_BLOCKED_PERMISSIONS.has(permission) && wc && quietBlock(wc, ask)) {
-				// Not remembered: the bar's Allow, or the page asking again on a later
-				// visit, must still be able to reach a grant.
-				callback(false);
-				return;
-			}
-			const queued = pending.get(key);
-			if (queued) {
-				queued.push(callback);
-				return;
-			}
-			pending.set(key, [callback]);
-			void prompt(permissionOrigin(requestingUrl), permission, ask).then((granted) => {
-				decisions.set(key, granted);
-				const callbacks = pending.get(key) ?? [];
-				pending.delete(key);
-				for (const settle of callbacks) settle(granted);
-			});
+			decide(wc, { permission, requestingUrl, pageUrl, mediaTypes }, callback);
 		},
 	);
 }

@@ -77,7 +77,7 @@ describe("known key formats", () => {
     };
     for (const [name, key] of Object.entries(formats)) {
       let missed = 0;
-      for (let i = 0; i < 1000; i++) if (!redact(key()).includes("[REDACTED]")) missed++;
+      for (let i = 0; i < 1000; i++) if (!maskKnownKeyFormats(key()).includes("[REDACTED]")) missed++;
       expect(missed, `${name} missed of 1000`).toBeLessThan(name === "asia" ? 70 : 40);
     }
   });

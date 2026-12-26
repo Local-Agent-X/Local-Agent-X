@@ -236,6 +236,9 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   { type: "api_key", name: "OpenRouter Key", evidence: "exact", regex: /(?<![A-Za-z0-9])sk-or-v1-[0-9a-f]{64}(?![\w-])/g, source: "OpenRouter's authentication page (64 lowercase hex)" },
   { type: "api_key", name: "xAI API Key", evidence: "exact", regex: /(?<![\w-])xai-\w{80}(?![\w-])/g, accept: hasRandomTexture, source: "trufflehog (80 characters)" },
   { type: "api_key", name: "Google API Key", evidence: "exact", regex: /(?<![\w+/-])AIza[\w-]{35}(?![\w-])/g, accept: hasRandomTexture, source: "Google Cloud: API keys (its example); gitleaks (39 characters)" },
+  // No page of Cerebras's gives the length and alphabet. It keeps its place here
+  // all the same: a vendor's silence is no reason to show its key.
+  { type: "api_key", name: "Cerebras Key", evidence: "exact", regex: /(?<![\w-])csk-[a-z0-9]{40,64}(?![\w-])/g, accept: (v) => (v.match(/\d/g)?.length ?? 0) >= 5, source: "assumed from its known prefix and usual length: no vendor page confirms it" },
   { type: "api_key", name: "Groq Key", evidence: "exact", regex: /(?<![\w-])gsk_[A-Za-z0-9]{52}(?![\w-])/g, accept: hasRandomTexture, source: "trufflehog (52 characters)" },
   // Letters only, so a CamelCase name fits but for its few capitals.
   { type: "api_key", name: "Hugging Face Token", evidence: "exact", regex: /(?<![\w-])hf_[A-Za-z]{34}(?![\w-])/g, accept: (v) => (v.match(/[A-Z]/g)?.length ?? 0) >= 9 && (v.match(/[a-z]/g)?.length ?? 0) >= 9, source: "Hugging Face: user access tokens (prefix); gitleaks (34 letters)" },
@@ -275,9 +278,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   // Not `vercel_` and anything: no token starts so but a blob store's, and
   // `vercel_dashboard_settings_page` was hidden as one.
   { type: "api_key", name: "Vercel Token", evidence: "prefix", regex: /\b(vc[piark]_[A-Za-z0-9]{24,}|vercel_blob_rw_[A-Za-z0-9]+_[A-Za-z0-9]{20,})/g, accept: (v) => /\d/.test(v), confirmed: { is: (v) => v.startsWith("vc") && hasRandomTexture(v), source: "Vercel changelog, new token formats (prefix)" } },
-  // No page of Cerebras's gives the format: the length and alphabet are assumed.
-  { type: "api_key", name: "Cerebras Key", evidence: "prefix", regex: /(?<![\w-])(csk-[a-z0-9]{40,64})(?![\w-])/g, accept: (v) => (v.match(/\d/g)?.length ?? 0) >= 5 },
-  { type: "api_key", name: "Google OAuth Token", evidence: "prefix", regex: /\b(ya29\.[\w-]{20,})/g },
+  { type: "api_key", name: "Google OAuth Token", evidence: "prefix", regex: /\b(ya29\.[\w.-]{20,})/g },
   { type: "api_key", name: "npm Token", evidence: "prefix", regex: /\b(npm_[a-zA-Z0-9]{36,})/g, confirmed: { is: (v) => v.length === 40 && hasRandomTexture(v), source: "GitHub changelog 2021-09-23 (prefix, base62 checksum at the end)" } },
   { type: "api_key", name: "Supabase Token", evidence: "prefix", regex: /\b(sbp_[a-zA-Z0-9]{20,})/g, confirmed: { is: (v) => /^sbp_[a-f0-9]{40}$/.test(v) && isMixedHex(v), source: "Supabase Management API reference (prefix, 40 characters)" } },
   // A token this app issues another Agent X or an app on this computer (mcp-serve/peer-auth.ts).

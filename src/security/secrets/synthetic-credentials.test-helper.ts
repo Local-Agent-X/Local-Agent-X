@@ -21,10 +21,43 @@ function seeded(seed: number): () => number {
   };
 }
 
+/** A maker for each entry whose structure nobody confirms, or that takes what
+ *  stands in a credential's place: what a real one looks like, by the entry's
+ *  name and, where several share it, its place among them. */
+export function credentialsOfGuesses(seed: number): Record<string, () => string> {
+  const next = seeded(seed);
+  const of = (alphabet: string, n: number) => Array.from({ length: n }, () => alphabet[Math.floor(next() * alphabet.length)]).join("");
+  const b64 = (text: string) => Buffer.from(text).toString("base64");
+  return {
+    "OpenAI Scoped Key #2": () => `sk-proj-${of(BASE62, 32)}`,
+    "OpenAI API Key": () => `sk-${of(BASE62, 48)}`,
+    "Google API Key #2": () => `AIzaSy${of(BASE62, 33)}`,
+    "xAI API Key #2": () => `xai-${of(BASE62, 64)}`,
+    "Linear API Key": () => `lin_api_${of(BASE62, 40)}`,
+    "Square Token": () => `sq0csp-${of(URL64, 43)}`,
+    "Google OAuth Token": () => `ya29.c.${of(URL64, 120)}`,
+    "AWS Secret Key": () => `aws_secret_access_key = ${of(`${BASE62}+/`, 40)}`,
+    "GCP Service Account": () => `{"type": "service_account", "project_id": "shop"}`,
+    "Private Key Marker (PEM)": () => `-----BEGIN RSA PRIVATE KEY-----\n${of(`${BASE62}+/`, 64)}`,
+    "Database Connection String": () => `postgres://app:${of(BASE62, 16)}@db.example.com:5432/shop`,
+    "Database Connection String #2": () => `postgres://db.example.com/shop?user=app&password=${of(BASE62, 16)}`,
+    "Database Connection String #3": () => `redis://${of(BASE62, 32)}@cache.example.com:6379`,
+    "Bearer Token": () => `Authorization: Bearer ${of(URL64, 40)}`,
+    "OAuth Token (oauth: prefix)": () => `oauth:${of(`${DIGITS}${UPPER.toLowerCase()}`, 30)}`,
+    "Basic Auth Header": () => `Authorization: Basic ${b64(`shop:${of(BASE62, 16)}`)}`,
+    "Password in URL": () => `https://shop:${of(BASE62, 16)}@example.com/x`,
+    "Key-Value Secret": () => `password=${of(BASE62, 20)}`,
+    "Base64 Secret Assignment": () => `client_secret: ${of(`${BASE62}+/`, 44)}`,
+  };
+}
+
 /** One maker for each entry of the catalog that has a confirmed structure. */
 export function syntheticCredentials(seed: number): Record<string, () => string> {
   const next = seeded(seed);
   const of = (alphabet: string, n: number) => Array.from({ length: n }, () => alphabet[Math.floor(next() * alphabet.length)]).join("");
+  // A maker added later draws from numbers of its own, so the others' keys, and
+  // what is on record about them, stay the same.
+  const later = seeded(seed + 1);
   const json = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
   const jwt = (claims: object) => `${json({ alg: "HS256", typ: "JWT" })}.${json(claims)}.${of(URL64, 43)}`;
   return {
@@ -32,6 +65,7 @@ export function syntheticCredentials(seed: number): Record<string, () => string>
     "OpenRouter Key": () => `sk-or-v1-${of(HEX, 64)}`,
     "xAI API Key": () => `xai-${of(BASE62, 80)}`,
     "Google API Key": () => `AIzaSy${of(URL64, 33)}`,
+    "Cerebras Key": () => `csk-${Array.from({ length: 48 }, () => later().toString(36)[2]).join("")}`,
     "Groq Key": () => `gsk_${of(BASE62, 52)}`,
     "Hugging Face Token": () => `hf_${of(LETTERS, 34)}`,
     "Perplexity Key": () => `pplx-${of(BASE62, 48)}`,

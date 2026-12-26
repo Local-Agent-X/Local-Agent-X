@@ -129,6 +129,9 @@ const ALL_PATTERNS: readonly ClassificationPattern[] = [
   // `g` flag is required: validated entries are scanned via matchAll, so one
   // placeholder can't mask a real assignment later in the same content.
   { label: "credentials", pattern: new RegExp(`(?:${CREDENTIAL_KEY_NAMES})\\s*[:=]\\s*["']?[^\\s"',]{8,}`, "gi"), confidence: 0.85, evidence: "label", validate: isLiveCredentialAssignment },
+  // Looser than the catalog's JWT: the plainest header (`{"alg":"HS256"}`) is a
+  // character too short for that one, and such a token scores all the same.
+  { label: "credentials", pattern: /\b(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/, confidence: 0.85, evidence: "format" },
   // PII
   { label: "pii", pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z]{2,}\b/i, confidence: 0.8 },
   { label: "pii", pattern: /\b\d{3}[-.]?\d{3}[-.]?\d{4}\b/, confidence: 0.7 },           // US phone

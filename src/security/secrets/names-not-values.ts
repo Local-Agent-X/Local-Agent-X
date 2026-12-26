@@ -97,6 +97,8 @@ const isQuoted = ({ before, value }: MatchInContext): boolean => /["'`]$/.test(b
  *  object handed to a constructor. */
 const IN_CALL = /[\w$]<[\w$, ]+>\([\w$]+\??: $|\([^()]*[\w$]\??: ?[\w$<>[\]| ]+, *[\w$]+\??: $|\bnew [A-Z]\w*\(/;
 const inDeclaration = ({ before }: MatchInContext): boolean => DECLARES.test(before) || IN_CALL.test(before);
+/** The same without the words a sentence has too: `use password: Tiger<Garden`. */
+const declaresType = ({ before }: MatchInContext): boolean => /(?:^|[^\w.-])(?:const|let|var|function|interface|readonly|async)\s|^\s*(?:export\s+)?type\s+[\w$]+(?:<[^>]*>)?\s*=/.test(before) || IN_CALL.test(before);
 const inExpression = (match: MatchInContext): boolean => inDeclaration(match) || OPERATES.test(match.after) || /\)+:?$/.test(match.value) && OPERATES.test(match.after.trimStart());
 /** The letters of a name, however its words are joined. */
 const lettersOf = (name: string): string => name.slice(name.lastIndexOf(".") + 1).replace(/[^A-Za-z0-9]/g, "").toLowerCase();
@@ -125,9 +127,10 @@ interface Excuse {
  */
 export const EXCUSES: readonly Excuse[] = [
   // ── References ──
-  { name: "interpolation", why: "`${X}`, `$${X}`, and in HTML: a shell or a template fills it in", quoted: true, password: true, holds: ({ value }) => /^(?:\$+|&#36;)\{/.test(value) },
-  { name: "template literal", why: "a backtick string with a whole `${…}` in it is put together when it runs", quoted: true, password: true, holds: ({ value }) => value.startsWith("`") && /\$\{[^{}]*\}/.test(value) },
-  { name: "cloud reference", why: "`{{resolve:…}}`: AWS looks the value up", quoted: true, password: true, holds: ({ value }) => value.startsWith("{{resolve:") },
+  { name: "interpolation", why: "`${X}`, `$${X}`, `${A}:${B}`, and in HTML: a shell or a template fills it in", quoted: true, password: true, holds: isWholeInterpolation },
+  { name: "interpolation and more", why: "`${account}_KEY`, `${esc(secret)}</code>`: put together too, but under a password's name the rest may be the secret", quoted: true, holds: ({ value }) => /^`?(?:\$+|&#36;)\{[^{}]*\}/.test(value) },
+  { name: "template literal in a declaration", why: "`const token = `job-${id}`;`: a backtick string put together when it runs", quoted: true, holds: (m) => inDeclaration(m) && !/["']$/.test(m.before) && m.value.startsWith("`") && /\$\{[^{}]*\}/.test(m.value) },
+  { name: "cloud reference", why: "`{{resolve:…}}`: AWS looks the value up", quoted: true, password: true, holds: ({ value }) => /^\{\{resolve:[^{}]+\}\}[;)}\]]*$/.test(value) },
   { name: "secret reference", why: "inside this app's `${secret:NAME}`, or the regex that reads one", quoted: true, password: true, holds: ({ value, before }) => /^(?:[([]|[A-Z][A-Z0-9_]*\\?\})/.test(value) && /(?:\$|&#36;)\\?\{secret:$/.test(before) },
   { name: "name of a variable or a path", why: "`process.env.X`, `$NAME`, `{{NAME}}`, `MY_TOKEN`, a call; under a password's name a path or a name has to lead to settings or a credential", quoted: true, password: true, holds: isNameOfValue },
   { name: "placeholder words", why: "`demo-api-key`: a placeholder's word among lowercase ones", quoted: true, password: true, standIn: true, holds: ({ value }) => isPlaceholderValue(value) },
@@ -135,7 +138,7 @@ export const EXCUSES: readonly Excuse[] = [
   { name: "words in angle brackets", why: "`<your-token>`: documentation's own blank", quoted: true, password: true, standIn: true, holds: ({ value }) => value.startsWith("<") && !/[A-Za-z0-9]/.test(value.replace(/<([^<>]*)>/g, (all, inside: string) => (areWords(inside) ? "" : all))) },
   // ── Code, by what is around it ──
   { name: "module path", why: "`token::make(…)`, `use a::Authorization::{B`: the second colon is the path's", holds: ({ value, before }) => before.endsWith(":") && /^:(?:\{|[A-Za-z_]\w*(?:::|[({;`]))/.test(value) },
-  { name: "type in a declaration", why: "`const x: Record<string, T>`: a declaration, and the type's own bracket goes on or closes", password: true, holds: (m) => ((inDeclaration(m) && (/: ?$/.test(m.before) || /\btype [\w$<>, ]+= $/.test(m.before))) || (/\([\w$]+\??: $/.test(m.before) && />\):$/.test(m.value))) && /[:=][ \t]$/.test(m.before) && /^[A-Z][A-Za-z]*<[A-Za-z]+(?:>[;)}\]:]*)?$/.test(m.value) && (m.value.includes(">") || /^(?:[,>]|\s*\|)/.test(m.after)) },
+  { name: "type in a declaration", why: "`const x: Record<string, T>`: a declaration, and the type's own bracket goes on or closes", password: true, holds: (m) => ((declaresType(m) && (/: ?$/.test(m.before) || /\btype [\w$<>, ]+= $/.test(m.before))) || (/\([\w$]+\??: $/.test(m.before) && />\):$/.test(m.value))) && /[:=][ \t]$/.test(m.before) && /^[A-Z][A-Za-z]*<[A-Za-z]+(?:>[;)}\]:]*)?$/.test(m.value) && (m.value.includes(">") || /^(?:[,>]|\s*\|)/.test(m.after)) },
   { name: "destructuring", why: "`{parser:r,token:o}=e;`: pairs of short names in braces before it, and the braces are assigned from", holds: ({ value, before }) => /\{(?:[\w$]+:[\w$]{1,2},)+[\w$]+:$/.test(before) && /^[\w$]{1,2}\}=[\w$]{1,2}[;,.)]/.test(value) },
   { name: "a label inside a string", why: "`'secret:'.length)`: the quote before the value closes the one that opened before the label", quoted: true, holds: ({ value, before }) => /(["'`])[\w-]*[:=]\1$/.test(before) && /^\.[a-z]+[()]/.test(value) },
   { name: "a question about a credential", why: "`isCredential: isBearerToken`: a field that answers yes or no holds none, and what it is given asks too", holds: ({ name, value }) => /(?:^|\.)(?:is|has)[A-Z]/.test(name) && /^(?:is|has|looks)[A-Z][A-Za-z]*$/.test(bareOf(value)) && isCamelIdentifier(bareOf(value)) },
@@ -149,9 +152,14 @@ export const EXCUSES: readonly Excuse[] = [
   { name: "badge", why: "`[![x](https://…?token=<ten characters>)](https://…`: a README's picture, whose brackets carried the value past the length a credential has", holds: ({ name, before, value }) => name.endsWith("token") && before.includes("![") && /[?&][\w.-]*=$/.test(before) && /^[\w-]{1,11}\)\]\(https?:/.test(value) },
 ];
 
+/** Behind the mask in a value, a label with a value of its own that is no mask:
+ *  passed over with the first, that one stayed in sight. */
+const LABEL_WITH_VALUE = /(?:credential|secret|token|pass(?:word|wd|phrase)|pwd|api[_-]?key|cookie|authorization)["']?[:=](?![ \t]*["']?.{0,7}(?:\[REDACTED|\*{4})|[ \t]*["']?<set>)[ \t]*["']?[^\s]{8}/i;
+
 /** The first excuse a label's value has, or null: then it is taken for one. */
 export function excuseOf(match: MatchInContext): Excuse | null {
   const partlyMasked = match.value.includes("[REDACTED"); // a log's, by the thousand
+  if (partlyMasked && LABEL_WITH_VALUE.test(match.value.slice(match.value.indexOf("[REDACTED")))) return null;
   if (partlyMasked) return namesWhereCredentialLives(match.value) ? EXCUSES.find((e) => e.holds === isNameOfValue)! : null;
   const password = PASSWORD_NAME.test(match.name);
   const quoted = isQuoted(match);
@@ -169,7 +177,20 @@ export function isStandInValue(match: MatchInContext): boolean {
   return excuseOf(match)?.standIn === true;
 }
 
+/** An interpolation from its sign to its last brace, or several, and no letter
+ *  or digit beside them: `tiger${x}garden9` is not one, nor is `${Tiger` cut
+ *  short. Where the match stops inside the braces, at a space, a comma or a
+ *  quote, the code in them has to go on behind it to the brace. */
+function isWholeInterpolation({ value, after }: MatchInContext): boolean {
+  if (!/^`?(?:\$+|&#36;)\{/.test(value)) return false;
+  const rest = value.replace(/(?:\$+|&#36;)\{[^{}]*\}/g, "");
+  if (!/[A-Za-z0-9]/.test(rest)) return true;
+  if (!/^[^{}]*\}/.test(after)) return false;
+  return /^`?(?:\$+|&#36;)\{\w+:[-?+=]/.test(rest) || /^`?(?:\$+|&#36;)\{[\w$.?]+\(/.test(rest) || (/^`?(?:\$+|&#36;)\{[\w$.?]+$/.test(rest) && /^\s*[?|&+]/.test(after));
+}
+
 function isNameOfValue({ name, value }: MatchInContext): boolean {
+  if (/^`?\$\{/.test(value)) return false; // whole or not: isWholeInterpolation
   if (/^process\.env\.[A-Z_][A-Z0-9_]*![;)]*$/.test(value)) return true;
   if (!namesWhereCredentialLives(value)) return false;
   if (!PASSWORD_NAME.test(name) || /[$([{]/.test(value)) return true;

@@ -10,6 +10,10 @@
 // A leaf: logger.ts imports this, so nothing here may import anything that
 // logs (error-text-mask.test.ts walks the imports).
 //
+// A text of 8 MB made of nothing but what may stand between a label and its value
+// (GAP: spaces, quotes) throws a RangeError: the engine keeps a mark for each round
+// of a repeated group. It was so at 8fc52b645, and up to 4 MB nothing throws.
+//
 // Every pattern is linear in the text: no two neighbouring quantifiers share a
 // character they could trade, and nothing is rescanned from inside a run.
 import { CREDENTIAL_KEY_NAMES, isPlainNumber, patternEvidence, redact, replacePemBlocks, type CredentialPattern } from "./credential-patterns.js";

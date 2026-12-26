@@ -38,14 +38,14 @@ describe("a search written by hand finds what its regex finds", () => {
 });
 
 describe("an entry read by its head finds what its regex finds", () => {
-  const ADDRESS = ["postgres://", "redis+tls://", "mysql://", "a", "app", ":", "@", "/", "?", "&", ";", "password=", "token=", "ssl", "****", "<set>", " ", "\"", "'", "\n", "aB3xK9mQ7z"];
+  const ADDRESS = ["postgres://", "https://", "redis+tls://", "mysql://", "a", "app", ":", "@", "/", "?", "&", ";", "password=", "token=", "ssl", "****", "<set>", " ", "\"", "'", "\n", "aB3xK9mQ7z"];
 
-  it.each(CREDENTIAL_PATTERNS.filter((p) => p.head).map((p) => [p.regex.source.slice(0, 120), p] as const))("%s", (_source, { regex, head }) => {
+  it.each(CREDENTIAL_PATTERNS.filter((p) => p.head).map((p) => [p.regex.source.slice(0, 120), p] as const))("%s", (_source, { regex, head, tail }) => {
     let matched = 0;
     for (let i = 0; i < 20_000; i++) {
-      const text = `${pick(["postgres://", ""])}${Array.from({ length: 1 + Math.floor(next() * 14) }, () => pick(ADDRESS)).join("")}`;
+      const text = `${pick(["postgres://", "https://a:b@h", "redis://a:b@h", "mysql://h?token=a", ""])}${Array.from({ length: 1 + Math.floor(next() * 14) }, () => pick(ADDRESS)).join("")}`;
       const expected = [...text.matchAll(new RegExp(regex.source, regex.flags))].map((m) => [m.index, m[0]]);
-      expect([...catalogMatches({ evidence: "connection", regex, head }, text)].map((m) => [m.index, m[0]]), text).toEqual(expected);
+      expect([...catalogMatches({ evidence: "connection", regex, head, tail }, text)].map((m) => [m.index, m[0]]), text).toEqual(expected);
       matched += expected.length;
     }
     expect(matched).toBeGreaterThan(200);

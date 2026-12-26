@@ -44,7 +44,7 @@ import {
   namesCredential,
   knownKeyFormatSpans,
   isShownInFiles,
-  hasSecretEffect,
+  hasSecretEffect, isVendorsKey,
   restsAlsoOn,
   canClearSecret,
   readsShapes,
@@ -249,10 +249,10 @@ export function maskSecretValues(text: string, opts: MaskOptions = {}): MaskedSe
 
   const { hide, remember } = lanesOf(opts);
   const spans = [...(!hasSecretEffect("field", hide) ? [] : jsonFieldSpans(head, !!opts.endpoint)), ...scannerSpans(head, opts), ...keyFormatSpans(head, opts)];
-  const { text: out, kept } = replaceSpans(head, spans);
+  const { text: out, kept, beside } = replaceSpans(head, spans);
   const kinds = new Set<string>();
   const values = new Set<string>();
-  for (const s of kept) {
+  for (const s of [...kept, ...beside]) {
     kinds.add(s.kind);
     if (s.value !== null && hasSecretEffect(s.finding, remember)) values.add(s.value);
   }
@@ -260,24 +260,39 @@ export function maskSecretValues(text: string, opts: MaskOptions = {}): MaskedSe
 }
 
 /** `text` with each span replaced. Earliest start first, longest first on a
- *  tie; a span overlapping one already kept is dropped (the full PEM block
- *  wins over its BEGIN line, the endpoint value over the shape match inside
- *  it), and one over the very same text rests on that as well: a key's exact
- *  format does not take back what the label before it says. */
-function replaceSpans(text: string, spans: Span[]): { text: string; kept: Span[] } {
+ *  tie. A span inside one already kept is dropped (the full PEM block wins over
+ *  its BEGIN line, the endpoint value over the shape match inside it). One that
+ *  reaches past it is hidden to its own end by the same mask: dropped, it left
+ *  its end in sight. That one comes back in `beside`, to be remembered by itself,
+ *  and so does a vendor's key a labelled value or an address took in from behind
+ *  a space (`secret=…;token: ghp_…`). A span over the very same text rests on that
+ *  as well: a key's exact format does not take back what the label before it says. */
+function replaceSpans(text: string, spans: Span[]): { text: string; kept: Span[]; beside: Span[] } {
   spans.sort((a, b) => a.start - b.start || b.end - a.end);
   const kept: Span[] = [];
+  const beside: Span[] = [];
   let coveredTo = -1;
+  let space = -1; // the first behind the last kept span's start, once asked for
+  const takenIn = (s: Span, by: Span): boolean => {
+    if (!isVendorsKey(s.finding.evidence) || (by.finding.evidence !== "label" && by.finding.evidence !== "connection")) return false;
+    if (space === -1) space = by.start + text.slice(by.start, by.end).search(/\s|$/);
+    return space < s.start;
+  };
   for (const s of spans) {
     const last = kept[kept.length - 1];
     if (last && s.start === last.start && s.end === last.end) restsAlsoOn(last.finding, [s.finding.evidence, ...(s.finding.also ?? [])]);
-    if (s.start < coveredTo) continue;
+    if (s.start < coveredTo) {
+      if (s.end > coveredTo || takenIn(s, last)) beside.push(s);
+      if (s.end > coveredTo) last.end = coveredTo = s.end;
+      continue;
+    }
     kept.push(s);
+    space = -1;
     coveredTo = s.end;
   }
   let out = text;
   for (const s of [...kept].reverse()) out = out.slice(0, s.start) + s.replacement + out.slice(s.end);
-  return { text: out, kept };
+  return { text: out, kept, beside };
 }
 
 /**

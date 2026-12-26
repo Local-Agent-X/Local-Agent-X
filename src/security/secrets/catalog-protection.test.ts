@@ -1,10 +1,11 @@
-// No entry of the catalog may come to protect a real key less than it did. One
+// No entry of the catalog may come to protect a real key less than it does. One
 // row per entry: of 200 well-formed keys of it, every shape its vendor gives in
-// turn, each standing alone in the text, how many 8fc52b645 did NOT hide in a
-// file being read, did not hide in a command's output, did not ask about at a
-// send, did not score against the chat. An entry may lack fewer than its row, and
-// never more. A new entry fails until it has a row and a maker of its keys; a
-// vendor whose pages say nothing of a format is no reason to raise one.
+// turn, each standing alone in the text, how many are NOT hidden in a file being
+// read, not hidden in a command's output, not asked about at a send, not scored
+// against the chat. The numbers are what was measured last, none above what
+// 8fc52b645 lacked of the same keys; lower one that shrank, never raise one. A
+// new entry fails until it has a row and a maker of its keys; a vendor whose
+// pages say nothing of a format is no reason to raise one.
 import { describe, expect, it } from "vitest";
 import { maskSecretValues } from "../../data-lineage/secret-values.js";
 import { classifyData } from "../../threat/classification.js";
@@ -13,21 +14,21 @@ import { CREDENTIAL_PATTERNS } from "./credential-patterns.js";
 import { credentialsOfGuesses, syntheticCredentials, valuesByTexture } from "./synthetic-credentials.test-helper.js";
 
 const LACKED: Record<string, readonly [file: number, output: number, send: number, score: number]> = {
-  "OpenAI Scoped Key": [0, 0, 0, 81],
-  "OpenRouter Key": [0, 0, 200, 200],
-  "xAI API Key": [0, 0, 0, 18],
+  "OpenAI Scoped Key": [0, 0, 0, 0],
+  "OpenRouter Key": [0, 0, 0, 0],
+  "xAI API Key": [0, 0, 0, 0],
   "Google API Key": [200, 0, 0, 0],
-  "Cerebras Key": [0, 0, 200, 200],
-  "Groq Key": [1, 1, 0, 200],
-  "Hugging Face Token": [0, 0, 0, 200],
-  "Perplexity Key": [1, 1, 0, 200],
-  "NVIDIA Key": [0, 0, 0, 200],
-  "ElevenLabs Key": [0, 0, 200, 200],
-  "Google OAuth Client Secret": [11, 11, 0, 200],
-  "Slack App Token": [0, 0, 88, 200],
-  "Stripe Restricted Key": [2, 2, 0, 200],
-  "Stripe Webhook Secret": [6, 6, 0, 200],
-  "AWS Temporary Key": [10, 10, 200, 200],
+  "Cerebras Key": [0, 0, 0, 0],
+  "Groq Key": [0, 0, 0, 0],
+  "Hugging Face Token": [0, 0, 0, 0],
+  "Perplexity Key": [0, 0, 0, 0],
+  "NVIDIA Key": [0, 0, 0, 0],
+  "ElevenLabs Key": [0, 0, 0, 0],
+  "Google OAuth Client Secret": [0, 0, 0, 0],
+  "Slack App Token": [0, 0, 0, 0],
+  "Stripe Restricted Key": [0, 0, 0, 0],
+  "Stripe Webhook Secret": [0, 0, 0, 0],
+  "AWS Temporary Key": [0, 0, 0, 0],
   "Supabase Service Key": [0, 0, 0, 0],
   "Anthropic API Key": [200, 0, 0, 0],
   "Stripe Live Key": [200, 0, 0, 0],
@@ -35,7 +36,7 @@ const LACKED: Record<string, readonly [file: number, output: number, send: numbe
   "Sendgrid Key": [200, 0, 0, 0],
   "WooCommerce Consumer Key": [200, 0, 0, 0],
   "WooCommerce Consumer Secret": [200, 0, 0, 0],
-  "Vercel Token": [200, 200, 0, 200],
+  "Vercel Token": [200, 0, 0, 0],
   "npm Token": [200, 0, 0, 0],
   "Supabase Token": [200, 0, 0, 0],
   "Local Agent X Peer Token": [200, 0, 0, 0],
@@ -43,12 +44,12 @@ const LACKED: Record<string, readonly [file: number, output: number, send: numbe
   "GitHub PAT": [200, 0, 0, 0],
   "GitHub Fine-grained PAT": [200, 0, 0, 0],
   "GitHub OAuth": [200, 0, 0, 0],
-  "GitHub App": [200, 100, 0, 100],
+  "GitHub App": [200, 0, 0, 0],
   "GitHub User-to-Server": [200, 0, 0, 0],
   "GitHub Refresh Token": [200, 0, 0, 0],
   "GitLab PAT": [200, 0, 0, 0],
   "Slack Token": [200, 0, 0, 0],
-  "Telegram Bot Token": [200, 3, 0, 3],
+  "Telegram Bot Token": [200, 0, 0, 0],
   "Discord Token": [200, 0, 0, 0],
   "Private Key (PEM)": [200, 0, 0, 0],
   "JWT": [200, 0, 0, 0],
@@ -58,7 +59,7 @@ const LACKED: Record<string, readonly [file: number, output: number, send: numbe
   "xAI API Key #2": [200, 0, 0, 0],
   "Linear API Key": [200, 0, 0, 0],
   "Square Token": [200, 0, 0, 0],
-  "Google OAuth Token": [200, 200, 0, 0],
+  "Google OAuth Token": [200, 0, 0, 0],
   "AWS Secret Key": [200, 0, 0, 0],
   "GCP Service Account": [200, 200, 0, 200],
   "Private Key Marker (PEM)": [200, 200, 0, 0],
@@ -131,8 +132,8 @@ const PLACES: Record<string, (v: string) => string> = {
   "apiKey = \"…\"": (v) => `const apiKey = "${v}";`, "?token=": (v) => `https://a.example/cb?token=${v}`, "?token= in a link": (v) => `[a](https://a.example/cb?token=${v})`, "user:…@": (v) => `https://shop:${uri(v)}@a.example/x`, "postgres://": (v) => `postgres://app:${uri(v)}@db.example/shop`,
 };
 
-/** Of 200 values, how many were neither hidden, remembered, asked about nor
- *  scored: at 8fc52b645, or since where that is fewer. None of any not listed. */
+/** Of 200 values, how many are not hidden, not remembered, not asked about, not
+ *  scored, as measured last. None of any not listed. */
 const SHORT: Record<string, readonly [shown: number, notRemembered: number, notAsked: number, notScored: number]> = {
   "password= | random with punctuation": [10, 10, 10, 29],
   "password:  | random with punctuation": [10, 10, 10, 29],

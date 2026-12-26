@@ -42,9 +42,11 @@ export interface CredentialPattern {
    *  the regex would read a run again from every start in it. */
   find?: FindNext;
   /** `regex` up to its open tail, the rest of the word an address stands in
-   *  (REST_OF_WORD). What is masked or a stand-in is passed over by this much:
+   *  (`openTailed`). What is masked or a stand-in is passed over by this much:
    *  with the tail, a line of masked addresses was read to its end from each. */
   head?: RegExp;
+  /** That tail, sticky: read on from the head only when the match is reported. */
+  tail?: RegExp;
   /** The entry as decoded bytes are searched: it may start inside a word. */
   loose?: true;
   /** What a match rests on (evidence.ts). `exact` and `format` are a vendor's
@@ -112,7 +114,7 @@ function inContext(pattern: Pick<CredentialPattern, "secretPart">, match: RegExp
     whole, value,
     get before() { const near = text.slice(Math.max(0, start - CONTEXT_CHARS), start); return near.slice(near.lastIndexOf("\n") + 1); },
     get name() { return NAME_BEFORE.exec(this.before)?.[1] ?? ""; },
-    get after() { return text.slice(end, end + 12).split("\n")[0]; },
+    get after() { return text.slice(end, end + 80).split("\n")[0]; },
   };
 }
 
@@ -126,14 +128,11 @@ function nextMatch({ regex, find, head, loose }: Pick<CredentialPattern, "regex"
   return match;
 }
 
-const REST_OF_WORD = "[^\\s\"']*";
-
 /** The match with its tail, and the search standing behind it. */
-function withTail({ regex, head }: Pick<CredentialPattern, "regex" | "head">, match: RegExpExecArray, text: string): RegExpExecArray {
-  if (!head) return match;
-  const rest = new RegExp(REST_OF_WORD, "y");
-  rest.lastIndex = regex.lastIndex;
-  match[0] += rest.exec(text)![0];
+function withTail({ regex, tail }: Pick<CredentialPattern, "regex" | "tail">, match: RegExpExecArray, text: string): RegExpExecArray {
+  if (!tail) return match;
+  tail.lastIndex = regex.lastIndex;
+  match[0] += tail.exec(text)![0];
   regex.lastIndex = match.index + match[0].length;
   return match;
 }
@@ -144,7 +143,7 @@ function withTail({ regex, head }: Pick<CredentialPattern, "regex" | "head">, ma
  * this, so the rules are the same for the raw text, its normalized view and its
  * decoded views.
  */
-export function* catalogMatches(pattern: Pick<CredentialPattern, "evidence" | "regex" | "find" | "head" | "loose" | "accept" | "namesNotValue" | "standIn" | "secretPart">, text: string): Generator<RegExpExecArray> {
+export function* catalogMatches(pattern: Pick<CredentialPattern, "evidence" | "regex" | "find" | "head" | "tail" | "loose" | "accept" | "namesNotValue" | "standIn" | "secretPart">, text: string): Generator<RegExpExecArray> {
   pattern.regex.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = nextMatch(pattern, text)) !== null) {
@@ -255,7 +254,18 @@ const PEM_BEGIN = /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?
 const PEM_END = /-----END\s+(?:RSA\s+|EC\s+|OPENSSH\s+|ENCRYPTED\s+|PGP\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/g;
 const DATABASE_URL = "Database Connection String";
 const DATABASE_SCHEME = "(?:mongodb|postgres(?:ql)?|mysql|mariadb|rediss?)(?:\\+[a-z]{1,8})?:\\/\\/";
-const openTailed = (head: string): Pick<CredentialPattern, "regex" | "head"> => ({ head: new RegExp(head, "gi"), regex: new RegExp(head + REST_OF_WORD, "gi") });
+/** What an address's last word runs into and would hide from the search: the
+ *  scheme of the next address (`…@h1,https:` before `//user:password@h2`), or a
+ *  label whose value stands behind a space or a quote (`…@h1,token: …`). The
+ *  match takes that secret in too; ending before it, it left it in sight. */
+const LABEL = `(?:${CREDENTIAL_KEY_NAMES})`;
+/** The same for a labelled value that ends in another label: `cookie=…;token: …`. */
+const VALUE_BEHIND = `(?:(?<=${LABEL}[:=])[ \\t]+["']?[^\\s"',]{8,})*`;
+const RUNS_ON = `(?:(?<=:)\\/\\/[^\\s:@/"']+:[^\\s@/"']+@[^\\s/"']+|(?:(?<=${LABEL}[:=])[ \\t]*|(?<=${LABEL})[ \\t]+[:=][ \\t]*)["']?[^\\s"']{8,})*`;
+const openTailed = (scheme: string, rest: string): Pick<CredentialPattern, "regex" | "head" | "tail"> =>
+  ({ head: new RegExp(scheme, "gi"), tail: new RegExp(rest + RUNS_ON, "iy"), regex: new RegExp(scheme + rest + RUNS_ON, "gi") });
+/** To the end of the word: a database's address goes on with its name and options. */
+const REST_OF_WORD = "[^\\s\"']*";
 const USERINFO_PASSWORD = /:\/\/[^\s"'@:]{0,128}:([^\s"'@]{1,256})@/;
 const PASSWORD_LABEL = /^(?:password|passwd|pwd|passphrase)/i;
 
@@ -382,8 +392,8 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = ([
   // `postgres://localhost:5432/app` was masked and registered, so a server's
   // "connected" line lost it and every later call was refused. Each part is
   // bounded: left open, `mysql://:` repeated was quadratic (600 KB, 19 s).
-  { type: "database", name: DATABASE_URL, evidence: "connection", ...openTailed(`${DATABASE_SCHEME}[^\\s"'@:]{0,128}:[^\\s"'@]{1,256}@`), secretPart: USERINFO_PASSWORD, standIn: isDocumentedSignIn },
-  { type: "database", name: DATABASE_URL, evidence: "connection", ...openTailed(`${DATABASE_SCHEME}[^\\s"'?]{0,256}\\?(?:[^\\s"']{0,256}?[&;])?(?:ssl)?(?:password|passwd|pass|pwd|secret|token)=[^\\s"'&]+`), secretPart: /[?&;](?:ssl)?(?:password|passwd|pass|pwd|secret|token)=([^\s"'&]+)/i },
+  { type: "database", name: DATABASE_URL, evidence: "connection", ...openTailed(`${DATABASE_SCHEME}[^\\s"'@:]{0,128}:[^\\s"'@]{1,256}@`, REST_OF_WORD), secretPart: USERINFO_PASSWORD, standIn: isDocumentedSignIn },
+  { type: "database", name: DATABASE_URL, evidence: "connection", ...openTailed(`${DATABASE_SCHEME}[^\\s"'?]{0,256}\\?(?:[^\\s"']{0,256}?[&;])?(?:ssl)?(?:password|passwd|pass|pwd|secret|token)=[^\\s"'&]+`, REST_OF_WORD), secretPart: /[?&;](?:ssl)?(?:password|passwd|pass|pwd|secret|token)=([^\s"'&]+)/i },
   { type: "database", name: DATABASE_URL, evidence: "connection", regex: new RegExp(`${DATABASE_SCHEME}([^\\s"'@:/?]{16,256})@`, "gi"), namesNotValue: ({ value }) => !looksRandom(value) },
 
   // ── Generic shapes ──
@@ -406,7 +416,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = ([
   // without it the greedy class ate a whole 150KB alphanumeric run, failed the
   // "://", and unwound one char at a time from EVERY offset -- 21,200ms of a
   // 21,236ms view scan. Capping the scheme makes that unwind O(32), not O(n).
-  { type: "generic", name: "Password in URL", evidence: "label", regex: /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:@/"']+:[^\s@/"']+@[^\s/"']+/gi, secretPart: USERINFO_PASSWORD, standIn: isDocumentedSignIn },
+  { type: "generic", name: "Password in URL", evidence: "label", ...openTailed(`\\b[a-z][a-z0-9+.-]{0,31}:\\/\\/[^\\s:@/"']+:[^\\s@/"']+@[^\\s/"']`, "[^\\s/\"']*"), secretPart: USERINFO_PASSWORD, standIn: isDocumentedSignIn },
   // Key list from CREDENTIAL_KEY_NAMES so this and the threat-scoring classifier
   // can never recognise different keys again (see that constant's doc comment).
   // The value needs 8 characters that aren't mask characters: a masked display
@@ -422,12 +432,12 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = ([
   // namesWhereCredentialLives above.
   {
     type: "generic", name: "Key-Value Secret", evidence: "label", anyValue: true,
-    regex: new RegExp(`(?:${CREDENTIAL_KEY_NAMES})[ \\t]*[:=][ \\t]*["']?(?=(?:[*•]*[^\\s"',*•]){8})([^\\s"',]{12,})`, "gi"),
+    regex: new RegExp(`(?:${CREDENTIAL_KEY_NAMES})[ \\t]*[:=][ \\t]*["']?(?=(?:[*•]*[^\\s"',*•]){8})([^\\s"',]{12,}${VALUE_BEHIND})`, "gi"),
     namesNotValue: isCodeForCredential,
     standIn: isStandInValue,
   },
   { type: "generic", name: "Base64 Secret Assignment", evidence: "label", regex: /(?:private[_-]?key|client[_-]?secret|signing[_-]?key)[ \t]*[:=][ \t]*["']?([A-Za-z0-9+/=]{40,})/gi },
-] satisfies CredentialPattern[] as CredentialPattern[]).map((entry) => ({ ...entry, regex: forAnyLength(entry.regex) }));
+] satisfies CredentialPattern[] as CredentialPattern[]).map((entry) => ({ ...entry, regex: forAnyLength(entry.regex), ...(entry.tail && { tail: forAnyLength(entry.tail) }) }));
 
 /**
  * Flat list of just the regexes, derived from the structured catalog.

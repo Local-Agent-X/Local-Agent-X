@@ -24,7 +24,7 @@
     "check:canonical": "node src/app-scaffold/kit/check-canonical.mjs --root src --exclude [.]generated[.] --exclude src/app-scaffold/kit/ --exclude src/broker-transport/vendor/ --self \"npm run check:canonical --\"",
     "check:tool-registration": "vitest run src/tools/tool-registration-completeness.test.ts src/tools/tool-reference-coverage.test.ts src/tools/tool-list-registry.test.ts",
     "check:network-primitives": "vitest run src/net/network-primitives.test.ts src/net/network-primitive-registry.test.ts",
-    "check:credential-corpus": "vitest run src/security/secrets/credential-corpus.test.ts src/security/secrets/token-search.test.ts src/security/secrets/excuses.test.ts src/security/secrets/catalog-protection.test.ts src/security/secrets/catalog-rules.test.ts",
+    "check:credential-corpus": "vitest run src/security/secrets/credential-corpus.test.ts src/security/secrets/token-search.test.ts src/security/secrets/excuses.test.ts src/security/secrets/joined-addresses.test.ts src/security/secrets/catalog-protection.test.ts src/security/secrets/catalog-rules.test.ts",
     "check:codebase-map": "node scripts/gen-codebase-map.mjs --check",
     "check:vendor-sync": "node scripts/check-vendor-sync.mjs",
     "check:desktop-contract": "node scripts/check-desktop-contract.mjs",

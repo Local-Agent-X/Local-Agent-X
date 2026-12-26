@@ -12,9 +12,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CREDENTIAL_FREE, TAKEN_FOR_KEYS } from "./credential-free-text.test-helper.js";
 import { catalogMatches, CREDENTIAL_PATTERNS, patternEvidence, type CredentialPattern } from "./credential-patterns.js";
-import { nearMissesOf, shapesOfCredentials, syntheticCredentials } from "./synthetic-credentials.test-helper.js";
+import { digitsForABody, keysOfOtherLengths, nearMissesOf, shapesOfCredentials, syntheticCredentials } from "./synthetic-credentials.test-helper.js";
 
-const recorded = JSON.parse(readFileSync(new URL("./credential-corpus.json", import.meta.url), "utf8")) as { mostMissedOf2000: Record<string, number>; guessesTook: Record<string, number> };
+const recorded = JSON.parse(readFileSync(new URL("./credential-corpus.json", import.meta.url), "utf8")) as { mostMissedOf2000: Record<string, number>; missedAtOtherLengths: Record<string, number>; refusesDigitsAlone: string[]; guessesTook: Record<string, number> };
 
 const isConfirmed = (evidence: string) => evidence === "exact" || evidence === "format";
 /** What `pattern` finds in `text`, by whether its structure is confirmed. */
@@ -44,6 +44,24 @@ describe("the catalog over a corpus", () => {
     const exact = entries.some((p) => p.evidence === "exact");
     const taken = nearMissesOf(name, shapesOfCredentials(11)[name], exact).filter(([, text]) => entries.some((p) => found(p, `key ${text} end`).some((m) => m.confirmed)));
     expect(taken.map(([how, text]) => `${how}: ${text}`)).toEqual([]);
+  });
+
+  // A rule beside the pattern: `isMixedHex` wants letters and digits.
+  it("the entries that refuse a body of digits alone are the recorded ones", () => {
+    const shapes = shapesOfCredentials(11);
+    const refuses = CONFIRMED.filter((name) => {
+      const text = digitsForABody(shapes[name]);
+      return text !== null && !CREDENTIAL_PATTERNS.some((p) => p.name === name && found(p, `key ${text} end`).some((m) => m.confirmed));
+    });
+    expect(refuses).toEqual(recorded.refusesDigitsAlone);
+  });
+
+  it(`the keys of another length missed of ${TRIES} are the recorded ones: lower a number that shrank, never raise one`, () => {
+    const missed = Object.fromEntries(Object.entries(keysOfOtherLengths(20261225)).map(([name, make]) => {
+      const entry = CREDENTIAL_PATTERNS.find((p) => p.name === name)!;
+      return [name, Array.from({ length: TRIES }, make).filter((key) => found(entry, `key ${key} end`).length === 0).length];
+    }));
+    expect(missed).toEqual(recorded.missedAtOtherLengths);
   });
 
   it("a token that claims another role, or none, is no service key", () => {

@@ -166,6 +166,28 @@ function partsOf(keys: readonly string[]): Array<{ from: number; to: number; kin
   return parts;
 }
 
+/** A key with digits alone for its secret, where the vendor's has letters too:
+ *  right in every bound a pattern has. Null for an entry with no such key. */
+export function digitsForABody(shapes: ReadonlyArray<() => string>): string | null {
+  const keys = Array.from({ length: 80 }, shapes[0]);
+  if (keys.some((k) => k.length !== keys[0].length || k.includes(".eyJ"))) return null;
+  const { from, to, kinds } = partsOf(keys).at(-1)!;
+  if (!kinds.has("01") || kinds.size < 4) return null;
+  return keys[0].slice(0, from) + "3141592653".repeat(20).slice(0, to - from) + keys[0].slice(to);
+}
+
+/** Keys of a length its vendor's entry takes beside the usual one, where a body
+ *  that reads as words is left alone (`isKeyBody`). */
+export function keysOfOtherLengths(seed: number): Record<string, () => string> {
+  const next = seeded(seed);
+  const of = (alphabet: string, n: number) => Array.from({ length: n }, () => alphabet[Math.floor(next() * alphabet.length)]).join("");
+  return {
+    "Google OAuth Client Secret": () => `GOCSPX-${of(URL64, 24)}`,
+    "Stripe Restricted Key": () => `rk_live_${of(BASE62, 32)}`,
+    "Stripe Webhook Secret": () => `whsec_${of(BASE62, 40)}`,
+  };
+}
+
 /** Texts that are nearly a key and are none, for each shape of the entry's keys:
  *  a part one character short or long, a character of a kind its part never has,
  *  each constant character changed, the key written on to a word at either end
@@ -190,6 +212,11 @@ export function nearMissesOf(name: string, shapes: ReadonlyArray<() => string>, 
       const has = at === parts.length - 1 ? lastKinds : kinds;
       const middle = (from + to) >> 1;
       for (const kind of KINDS) if (!has.has(kind)) out.push(["a character its part never has", key.slice(0, middle) + kind[0] + key.slice(middle + 1)]);
+      // Of punctuation too. Right behind the prefix in the last part: what follows
+      // is no key without it, where an open end would let half of one pass. Not in
+      // a part of any length: a key may end before it.
+      const at1 = at === parts.length - 1 ? from + 1 : middle;
+      if (shortest > 0) for (const mark of ".~") out.push(["a character its part never has", key.slice(0, at1) + mark + key.slice(at1 + 1)]);
       if (at === 0) {
         const phrase = "PacificRegionalLogisticsStreamingHandlerFactory".repeat(9);
         const words = [...(!has.has("abcdef") ? phrase.toUpperCase() : has.has("ABCDEF") ? phrase : phrase.toLowerCase())];

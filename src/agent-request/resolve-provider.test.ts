@@ -260,6 +260,11 @@ describe("resolveProvider — a stored provider LAX does not have", () => {
     await expect(resolveProvider(CONFIG, SECRETS, "/tmp", "cerebras", "gpt-oss-120b")).rejects.toThrow(/"cerebras" is not available/);
   });
 
+  it("refuses an id that was never a provider the same way", async () => {
+    savedSettings = { provider: "skynet" };
+    await expect(resolveProvider(CONFIG, SECRETS, "/tmp")).rejects.toThrow(/"skynet" is not available in Local Agent X/);
+  });
+
   it("runs a chat pinned to a provider that works, whatever the default is", async () => {
     savedSettings = { provider: "cerebras" };
     await expect(resolveProvider(CONFIG, SECRETS, "/tmp", "xai", "grok-4.3")).resolves.toMatchObject({ provider: "xai", model: "grok-4.3" });
@@ -270,6 +275,38 @@ describe("resolveProvider — a stored provider LAX does not have", () => {
     const strict = { ...CONFIG, localOnlyMode: true, ollamaUrl: "http://127.0.0.1:11434" };
     const res = await resolveProvider(strict, SECRETS, "/tmp");
     expect(res).toMatchObject({ provider: "local", model: "qwen2:7b", providerSwitch: { from: "cerebras", to: "local", reason: "local-only" } });
+  });
+});
+
+/** "ollama" is an old name for `local` (provider-ids.ts canonicalProviderId). */
+describe("resolveProvider — a stored \"ollama\"", () => {
+  beforeEach(() => {
+    credsPresent.clear();
+    credsResolvable.clear();
+    credsPresent.add("local").add("anthropic").add("xai");
+    localModels = [{ name: "llama3:8b" }];
+  });
+
+  it("runs on local with the saved model, no switch reported, the settings left as they are", async () => {
+    savedSettings = { provider: "ollama", model: "llama3:8b" };
+    const res = await resolveProvider(CONFIG, SECRETS, "/tmp");
+    expect(res).toMatchObject({ provider: "local", model: "llama3:8b" });
+    expect(res.providerSwitch).toBeUndefined();
+    expect(savedSettings).toEqual({ provider: "ollama", model: "llama3:8b" });
+  });
+
+  it("runs a job that names it on local, over another default", async () => {
+    savedSettings = { provider: "anthropic", model: "claude-opus-4-8" };
+    const res = await resolveProvider(CONFIG, SECRETS, "/tmp", "ollama", "llama3:8b");
+    expect(res).toMatchObject({ provider: "local", model: "llama3:8b" });
+    expect(res.providerSwitch).toBeUndefined();
+  });
+
+  it("is what strict local-only mode asks for, not something it moved off", async () => {
+    savedSettings = { provider: "ollama", model: "llama3:8b" };
+    const res = await resolveProvider({ ...CONFIG, localOnlyMode: true, ollamaUrl: "http://127.0.0.1:11434" }, SECRETS, "/tmp");
+    expect(res).toMatchObject({ provider: "local", model: "llama3:8b" });
+    expect(res.providerSwitch).toBeUndefined();
   });
 });
 

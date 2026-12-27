@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { handlePreferencesRoutes } from "./preferences.js";
 import { loadConfig, setRuntimeConfig, getConfigPath, getRuntimeConfig } from "../../config.js";
+import { reloadSettings, settingsPath } from "../../settings.js";
+import { cronJobView } from "../bridges/cron/job-view.js";
 import type { LAXConfig } from "../../types.js";
 
 const routeMocks = vi.hoisted(() => ({
@@ -60,6 +62,25 @@ describe("POST /api/settings persists the live runtime config, not the stale boo
     if (savedLaxDir === undefined) delete process.env.LAX_DATA_DIR;
     else process.env.LAX_DATA_DIR = savedLaxDir;
     rmSync(suiteLaxDir, { recursive: true, force: true });
+  });
+
+  it("reads a stored \"ollama\" back as local, the provider it names, and leaves the file as it is", async () => {
+    const stored = JSON.stringify({ provider: "ollama", model: "llama3:8b" });
+    writeFileSync(settingsPath(), stored);
+    reloadSettings();
+    try {
+      const res = makeRes();
+      await handlePreferencesRoutes("GET", new URL("http://127.0.0.1/api/settings"), makeReq({}) as never, res as never, { dataDir: suiteLaxDir, config: getRuntimeConfig() } as never, "operator");
+      expect(JSON.parse(res.body)).toMatchObject({ provider: "local", model: "llama3:8b" });
+      expect(readFileSync(settingsPath(), "utf8")).toBe(stored);
+    } finally {
+      rmSync(settingsPath(), { force: true });
+      reloadSettings();
+    }
+    // A job's own pick reads the same way on the Missions page.
+    const job = { id: "j", provider: "ollama", model: "llama3:8b" };
+    expect(cronJobView(job as never)).toMatchObject({ provider: "local", model: "llama3:8b" });
+    expect(job.provider).toBe("ollama");
   });
 
   it("keeps a config.json hand edit picked up by the hot-reload watcher", async () => {

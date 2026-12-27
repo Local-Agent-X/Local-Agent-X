@@ -3,7 +3,7 @@ import { jsonResponse } from "../../server-utils.js";
 import { getRuntimeConfig } from "../../config.js";
 import { loadSettings } from "../../settings.js";
 import { isEmbeddingModel } from "../../canonical-loop/public/op-facts.js";
-import type { ProviderId } from "../../providers/provider-ids.js";
+import { canonicalProviderId, type ProviderId } from "../../providers/provider-ids.js";
 import { PROVIDERS, providerRegistryView } from "../../providers/registry.js";
 import { refreshCloudOllama, getCachedCloudModels } from "../../ollama-cloud.js";
 import { getLocalRuntimes, localRuntimesSettling, localRuntimesStale, refreshLocalRuntimes } from "../../local-runtimes/index.js";
@@ -97,7 +97,7 @@ export const handleProvidersRoutes: RouteHandler = async (method, url, req, res,
     let currentProvider = "", currentModel = "";
     {
       const s = loadSettings();
-      if (s.provider) currentProvider = String(s.provider);
+      if (s.provider) currentProvider = canonicalProviderId(String(s.provider));
       if (s.model) currentModel = String(s.model);
     }
     if (localOnly) {

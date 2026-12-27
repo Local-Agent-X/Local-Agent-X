@@ -1,3 +1,4 @@
+import { canonicalProviderId } from "../../../providers/provider-ids.js";
 import type { CronJob } from "../../../cron/cron-service-types.js";
 import { displayCopy } from "../../../session/display-copy.js";
 
@@ -9,6 +10,7 @@ import { displayCopy } from "../../../session/display-copy.js";
 export function cronJobView<T extends CronJob>(job: T): T {
   return {
     ...job,
+    ...(job.provider === undefined ? {} : { provider: canonicalProviderId(job.provider) }),
     ...(job.lastResult === undefined ? {} : { lastResult: displayCopy(job.lastResult) }),
     ...(job.lastErrorMessage === undefined ? {} : { lastErrorMessage: displayCopy(job.lastErrorMessage) }),
   };

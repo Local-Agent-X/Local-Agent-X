@@ -27,7 +27,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/canonical-loop/` | 118 | 355 | XL |  |
 | `src/workspace/` | 115 | 4 | M |  |
 | `src/util/` | 113 | 5 | S |  |
-| `src/providers/` | 109 | 33 | L |  |
+| `src/providers/` | 112 | 33 | L |  |
 | `src/memory/` | 91 | 179 | XL | 1 |
 | `src/data-lineage/` | 79 | 16 | L |  |
 | `src/agency/` | 73 | 63 | XL |  |
@@ -384,12 +384,12 @@ job. Comments are free: never cut them to fit.
 - `src/tools/process-tools-defs.ts` — 280+ code lines (cap 350)
 - `src/tools/shell-sightings.ts` — 280+ code lines (cap 350)
 - `src/tools/ui-automation-win.ts` — 280+ code lines (cap 350)
-- `src/agent-request/resolve-provider.ts#resolveProvider` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/index.ts#startServer` — 100+ own code lines (cap 100)
 - `src/agency/handler-tools.ts#createHandlerTools` — 90+ own code lines (cap 100)
 - `src/agent-request/prepare-request.ts#buildAgentRequest` — 90+ own code lines (cap 100)
 - `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 90+ own code lines (cap 100)
+- `src/agent-request/resolve-provider.ts#resolveProvider` — 90+ own code lines (cap 100)
 - `src/agents/tools.ts#createAgentTools` — 90+ own code lines (cap 100)
 - `src/anthropic-client/stream-cli.ts#streamViaColdSpawn` — 90+ own code lines (cap 100)
 - `src/app-renderer/client-script.ts#renderClientScript` — 90+ own code lines (cap 100)

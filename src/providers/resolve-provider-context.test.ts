@@ -15,7 +15,7 @@
  *     provider chat would reroute to (shared chain: xai → anthropic → codex),
  *     with the orphaned settings model blanked
  *   - NO provider credentialed → null (unchanged)
- *   - ollama/local sentinel path unchanged
+ *   - local needs no credential, and a stored "ollama" is local
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { SecretsStore } from "../secrets.js";
@@ -76,10 +76,10 @@ describe("resolveProviderContext — credentialed selected provider (pinned unch
     expect(ctx).toEqual({ provider: "codex", apiKey: "key-codex", model: "gpt-5.5" });
   });
 
-  it("keeps the ollama/local sentinel path unchanged", async () => {
-    savedSettings = { provider: "ollama", model: "llama3:8b" };
+  it.each(["ollama", "local"])("a stored %s is local, which needs no credential", async (stored) => {
+    savedSettings = { provider: stored, model: "llama3:8b" };
     const ctx = await resolveProviderContext();
-    expect(ctx).toEqual({ provider: "ollama", apiKey: "ollama", model: "llama3:8b" });
+    expect(ctx).toEqual({ provider: "local", apiKey: "ollama", model: "llama3:8b" });
   });
 });
 

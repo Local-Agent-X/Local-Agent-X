@@ -12,6 +12,7 @@ import { getRuntimeConfig } from "../../config.js";
 import { loadSettings } from "../../settings.js";
 import type { SecretsStore } from "../../secrets.js";
 import { resolveCredential } from "../../auth/resolve.js";
+import { canonicalProviderId } from "../../providers/provider-ids.js";
 import { isBillableSource } from "../../cost-tracker.js";
 import { resolveAgentPath } from "../../workspace/paths.js";
 import { imageEngineSetting, sessionImageEngine, type ImageEngine } from "./image-engine.js";
@@ -110,7 +111,7 @@ export function mediaProviderLabel(provider: string): string {
 
 /** The provider the user chats on (settings.provider). */
 function activeChatProvider(): string {
-  return (loadSettings() as { provider?: string }).provider || "local";
+  return canonicalProviderId((loadSettings() as { provider?: string }).provider) || "local";
 }
 
 /** The image engine a chat provider belongs to, or null for one with none

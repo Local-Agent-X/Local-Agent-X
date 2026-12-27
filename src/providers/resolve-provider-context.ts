@@ -39,7 +39,7 @@ import { loadSettings } from "../settings.js";
 import { resolveCredential } from "../auth/resolve.js";
 import { getSecretsStoreSingleton } from "../secrets.js";
 import { createLogger } from "../logger.js";
-import { PROVIDER_IDS, unavailableProviderMessage, type ProviderId } from "./provider-ids.js";
+import { PROVIDER_IDS, canonicalProviderId, unavailableProviderMessage, type ProviderId } from "./provider-ids.js";
 import { PROVIDERS } from "./registry.js";
 import { rerouteToCredentialedProvider } from "./credential-reroute.js";
 import { privateSessionInScope } from "../session/private-session.js";
@@ -72,7 +72,7 @@ export async function resolveProviderContext(): Promise<ProviderContext | null> 
   let provider = "anthropic";
   let model = "";
   const s = loadSettings() as { provider?: string; model?: string };
-  if (s.provider) provider = String(s.provider).toLowerCase();
+  if (s.provider) provider = canonicalProviderId(String(s.provider).toLowerCase());
   if (s.model) model = String(s.model);
   // A private chat's side work runs on the chat's own model, and only when
   // that is on this machine: no fallback to a cloud one (session/private-session.ts).
@@ -80,18 +80,18 @@ export async function resolveProviderContext(): Promise<ProviderContext | null> 
   if (privateId) {
     const pin = sessionModelPins().get(privateId);
     if (pin) { provider = pin.provider; model = pin.model; }
-    if (provider !== "ollama" && provider !== "local") return null;
+    if (provider !== "local") return null;
   }
   // Chat refuses a provider LAX does not have (agent-request/resolve-provider.ts),
   // so there is no effective provider for this work to follow.
-  if (provider !== "ollama" && unavailableProviderMessage(provider)) {
+  if (unavailableProviderMessage(provider)) {
     logger.debug(`'${provider}' is not a provider LAX has: no side call runs`);
     return null;
   }
 
   let apiKey = "";
   try {
-    if (provider === "ollama" || provider === "local") {
+    if (provider === "local") {
       // Local Ollama needs no real credential — the OpenAI-compat client
       // only requires a non-empty placeholder. Matches the chat path's
       // treatment of local transports.

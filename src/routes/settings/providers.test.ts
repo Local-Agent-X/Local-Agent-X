@@ -250,6 +250,13 @@ describe("GET /api/providers — a saved provider LAX does not have", () => {
     expect(store.get("CEREBRAS_API_KEY")).toBe("saved-key");
   });
 
+  it("shows a stored \"ollama\" as local, the provider it names", async () => {
+    settingsBag = { provider: "ollama", model: "llama3:8b" };
+    const { body } = await request("GET", "/api/providers", makeStore({}));
+    expect(body.current).toMatchObject({ provider: "local", model: "llama3:8b" });
+    expect(savedSettings).toEqual([]);
+  });
+
   it("shows a chat pinned to one the same way, not as a chat on the default", async () => {
     settingsBag = { provider: "xai", model: "grok-4.3" };
     writeFileSync(pinFile.path, JSON.stringify({ pins: { "chat-a": { provider: "cerebras", model: "gpt-oss-120b", setAt: "2026-12-01T00:00:00.000Z" } } }));

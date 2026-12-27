@@ -10,6 +10,10 @@ describe("explicitTargetPin", () => {
     expect(pin).not.toEqual(currentTarget);
   });
 
+  it("pins a job's stored \"ollama\" to local, the provider it names", () => {
+    expect(explicitTargetPin("ollama", "llama3:8b")).toEqual({ provider: "local", model: "llama3:8b" });
+  });
+
   it("does not create a pin without an explicit override", () => {
     expect(explicitTargetPin(undefined, undefined)).toBeUndefined();
     expect(explicitTargetPin("invalid", " ")).toBeUndefined();

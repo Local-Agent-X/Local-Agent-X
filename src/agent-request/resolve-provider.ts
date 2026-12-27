@@ -1,6 +1,6 @@
 import { MIN_MAX_ITERATIONS, type LAXConfig } from "../types.js";
 import type { SecretsStore } from "../secrets.js";
-import { PROVIDER_IDS, unavailableProviderMessage, type ProviderId } from "../providers/provider-ids.js";
+import { PROVIDER_IDS, canonicalProviderId, unavailableProviderMessage, type ProviderId } from "../providers/provider-ids.js";
 import { PROVIDERS, isHttpProvider } from "../providers/registry.js";
 import { providerServesModel } from "../providers/model-catalog.js";
 import { rerouteToCredentialedProvider } from "../providers/credential-reroute.js";
@@ -44,6 +44,18 @@ function refuseCloudProviderForPrivateChat(requested: ProviderId | ""): void {
   }
 }
 
+/** The provider the settings and the caller name, by its current id. Throws for
+ *  one LAX does not have, except in strict local-only mode, which runs on this
+ *  machine whatever was picked. */
+function readAskedProvider(saved: unknown, override: string | undefined, config: LAXConfig) {
+  const savedProvider = canonicalProviderId(String(saved || ""));
+  const providerOverride = canonicalProviderId(override);
+  const askedFor = providerOverride || savedProvider;
+  const unavailable = isLocalOnlyMode(config) ? null : unavailableProviderMessage(askedFor);
+  if (unavailable) throw new Error(unavailable);
+  return { savedProvider, providerOverride, askedFor };
+}
+
 /** Strict local-only mode: the requested provider when it is allowed there,
  *  else Ollama on loopback, else an error. */
 function localOnlyProvider(requested: ProviderId | "", config: LAXConfig): ProviderId {
@@ -75,7 +87,7 @@ export async function resolveProvider(
   /** Optional override — forces this provider id if creds are available;
    *  falls through to the normal auto-detect chain otherwise. An id LAX has
    *  no provider for, here or saved, throws (unavailableProviderMessage). */
-  providerOverride?: string,
+  overrideId?: string,
   /** Optional model override. Takes precedence over `saved.model` and the
    *  provider registry default. Only honored when non-empty. */
   modelOverride?: string,
@@ -112,10 +124,7 @@ export async function resolveProvider(
   // having to mutate settings.json.
   let provider: ProviderId | "" = "";
   let providerWasOverridden = false;
-  const savedProvider = String(saved.provider || "");
-  const askedFor = providerOverride || savedProvider;
-  const unavailable = isLocalOnlyMode(config) ? null : unavailableProviderMessage(askedFor);
-  if (unavailable) throw new Error(unavailable);
+  const { savedProvider, providerOverride, askedFor } = readAskedProvider(saved.provider, overrideId, config);
   // The provider the caller/settings actually asked for — a valid override
   // wins, else the saved provider. Empty on a fresh install with no
   // preference. Used below to tell an UNREQUESTED forced fallback (a silent

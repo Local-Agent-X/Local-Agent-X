@@ -93,6 +93,10 @@ describe("warmLocalVoiceModel", () => {
     expect(warmed).toEqual(["qwen4:35b-a3b-q4_K_M"]);
   });
 
+  it("reads a stored \"ollama\" as local", () => {
+    expect(warmLocalVoiceModel(settings({ provider: "ollama", model: "llama3:8b" }), () => {})).toBe("llama3:8b");
+  });
+
   it("loads the pinned voice model instead of the chat model", () => {
     const warmed: string[] = [];
     warmLocalVoiceModel(settings({ provider: "local", model: "qwen4:35b-a3b-q4_K_M", voiceModel: "qwen3:8b" }), (m) => warmed.push(m));

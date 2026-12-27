@@ -1,5 +1,5 @@
 import { talkerModelFor } from "../providers/registry.js";
-import type { ProviderId } from "../providers/provider-ids.js";
+import { canonicalProviderId, type ProviderId } from "../providers/provider-ids.js";
 
 /**
  * The model a SPOKEN voice turn runs on.
@@ -57,7 +57,7 @@ export function warmLocalVoiceModel(
 ): string | null {
   let provider = "", chatModel = "";
   try {
-    provider = getSetting<string>("provider") ?? "";
+    provider = canonicalProviderId(getSetting<string>("provider") ?? "");
     chatModel = getSetting<string>("model") ?? "";
   } catch { return null; /* settings unreadable: the turn warms the model itself */ }
   if (provider !== "local" || !chatModel) return null;

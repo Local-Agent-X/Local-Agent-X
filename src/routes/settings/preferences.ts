@@ -8,6 +8,7 @@ import { applySettings } from "../../settings-apply.js";
 import { isUserOwnedSetting, strictlyTightens } from "../../settings-change-direction.js";
 import { loadSettings, saveSettings } from "../../settings.js";
 import { getRuntimeConfig, patchConfigFile, readConfigFile } from "../../config.js";
+import { canonicalProviderId } from "../../providers/provider-ids.js";
 import { unsafeWorkspaceReason } from "../../workspace/workspace-location.js";
 import { levenshtein } from "../../edit-distance.js";
 import { hasOperatorBearer } from "../../server/ws-operator-auth.js";
@@ -199,6 +200,7 @@ export const handlePreferencesRoutes: RouteHandler = async (method, url, req, re
   }
   if (method === "GET" && url.pathname === "/api/settings") {
     const merged: Record<string, unknown> = { ...loadSettings() };
+    if (typeof merged.provider === "string") merged.provider = canonicalProviderId(merged.provider);
     // Overlay live runtime values for every schema-listed field. This is
     // what makes the source-of-truth refactor work: the UI sees what the
     // server actually uses, not whatever was last written to settings.json

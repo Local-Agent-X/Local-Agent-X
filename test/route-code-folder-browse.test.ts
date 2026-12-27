@@ -74,6 +74,11 @@ beforeAll(() => {
   vi.stubEnv("USERPROFILE", home);
   vi.stubEnv("LAX_DATA_DIR", join(home, ".lax"));
   for (const name of ["OneDrive", "OneDriveConsumer", "OneDriveCommercial", "LAX_DOCUMENTS_DIR"]) vi.stubEnv(name, "");
+  // The temp folder these tests work in is in the real AppData.
+  vi.stubEnv("APPDATA", join(home, "AppData", "Roaming"));
+  vi.stubEnv("LOCALAPPDATA", join(home, "AppData", "Local"));
+  // The suite's setup points this at a temp folder; the listing of a real drive needs the real one.
+  vi.stubEnv("ProgramData", join(parse(process.env.SystemRoot ?? "/").root, "ProgramData"));
   savedConfig = getRuntimeConfig();
 });
 beforeEach(() => {
@@ -308,7 +313,7 @@ describe("whole computer: a folder's folders", () => {
   it("shows and makes nothing in a folder swapped for a link after it was decided on", async () => {
     const other = dir(base, "elsewhere");
     dir(other, "private");
-    const reach = new FolderReach();
+    const reach = new FolderReach([]);
     for (const at of [join(workspace, "clients"), dir(outside, "client")]) {
       dir(at, "mine");
       const folder = (await reach.folderAt(at))!;
@@ -355,6 +360,77 @@ describe("whole computer: a folder's folders", () => {
     expect((await browse()).body.places[0]).toEqual({ name: "Workspace", path: linked });
     expect((await browse(join(workspace, "clients"))).body).toMatchObject({ path: join(linked, "clients"), parent: linked });
     expect((await create(join(workspace, "clients"), "garden")).body.workspace).toBe(join(linked, "clients", "garden"));
+  });
+});
+
+describe.runIf(process.platform === "win32")("whole computer: the folders of Windows itself", () => {
+  beforeEach(() => setScope("computer"));
+  const local = join(home, "AppData", "Local");
+
+  it("leaves them out of a listing, and opens none by its path", async () => {
+    dir(home, "projects", "Windows", "AppData");
+    dir(local, "Programs");
+    expect(names(await browse(home))).toEqual(["projects"]);
+    expect(names(await browse(join(home, "projects")))).toEqual(["Windows"]);
+    expect(names(await browse(join(home, "projects", "Windows")))).toEqual(["AppData"]);
+    for (const path of [dirname(local), local, join(local, "Programs")]) expect(await browse(path), path).toEqual(NOT_AVAILABLE);
+    const top = names(await browse(parse(process.env.SystemRoot!).root)).map((name) => name.toLowerCase());
+    expect(top).toContain("users");
+    for (const name of ["windows", "programdata", "program files", "$recycle.bin", "system volume information"]) expect(top, name).not.toContain(name);
+    for (const name of ["SystemRoot", "ProgramData", "ProgramFiles"]) expect(await browse(realpathSync.native(process.env[name]!)), name).toEqual(NOT_AVAILABLE);
+  });
+
+  it("lets none be made, and answers the same whether or not it is there", async () => {
+    // Making a folder is allowed in the home folder's Documents, so that is where this AppData is.
+    const documents = dir(home, "Documents");
+    vi.stubEnv("LOCALAPPDATA", join(documents, "Local"));
+    try {
+      const missing = await create(documents, "local");
+      expect(missing).toMatchObject({ status: 400, body: { code: "invalid_name", error: expect.stringMatching(/Windows keeps/) } });
+      expect(existsSync(join(documents, "Local"))).toBe(false);
+      expect(await create(join(documents, "Local"), "new")).toEqual(PARENT_MISSING);
+      dir(documents, "Local");
+      expect(await create(documents, "local")).toEqual(missing);
+      expect(await create(join(documents, "Local"), "new")).toEqual(PARENT_MISSING);
+    } finally {
+      vi.stubEnv("LOCALAPPDATA", local);
+    }
+  });
+
+  it("keeps a saved code folder in one reachable from where it starts, and nothing beside it", async () => {
+    const saved = dir(local, "dev", "one");
+    dir(saved, "src", "AppData");
+    dir(local, "dev", "two");
+    const place = { name: "dev", path: join(local, "dev") };
+    projects = [codeFolder(saved, 1)];
+    expect((await browse()).body.places).toContainEqual(place);
+    expect((await browse(place.path)).body).toMatchObject({ parent: null, canCreate: false, entries: [{ name: "one", path: saved }] });
+    expect((await browse(saved)).body).toMatchObject({ parent: place.path, canUse: true });
+    expect(names(await browse(join(saved, "src")))).toEqual(["AppData"]);
+    for (const path of [local, join(local, "dev", "two")]) expect(await browse(path), path).toEqual(NOT_AVAILABLE);
+    expect(names(await browse(home))).toEqual([]);
+    projects = [];
+    expect(await browse(saved)).toEqual(NOT_AVAILABLE);
+  });
+
+  it("keeps a workspace in one, by its own path or through a link", async () => {
+    const inside = dir(local, "agent", "workspace");
+    dir(inside, "Windows", "AppData");
+    const linked = join(base, "linked-workspace");
+    symlinkSync(inside, linked, "junction");
+    for (const workspacePath of [inside, linked]) {
+      setRuntimeConfig({ ...savedConfig, workspace: workspacePath });
+      for (const scope of ["workspace", "computer"]) {
+        setScope(scope);
+        expect((await browse()).body.places[0], scope).toEqual({ name: "Workspace", path: workspacePath });
+        expect(names(await browse(workspacePath)), scope).toEqual(["Windows"]);
+        expect(names(await browse(join(workspacePath, "Windows"))), scope).toEqual(["AppData"]);
+        expect((await create(workspacePath, "ProgramData")).status, scope).toBe(200);
+        rmSync(join(inside, "ProgramData"), { recursive: true });
+      }
+      expect((await browse(join(inside, "Windows"))).status).toBe(200);
+      expect(await browse(dirname(inside))).toEqual(NOT_AVAILABLE);
+    }
   });
 });
 

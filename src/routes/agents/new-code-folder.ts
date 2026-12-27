@@ -11,6 +11,7 @@ import type { Project, ProjectStore } from "../../agent-store/index.js";
 import { codeFolderProject } from "../../agent-store/code-folder-project.js";
 import { isSensitivePath } from "../../data-lineage/index.js";
 import { createLogger } from "../../logger.js";
+import { savedCodeFolders } from "./code-folder-places.js";
 import { FolderReach } from "./folder-reach.js";
 
 const logger = createLogger("routes.agents.new-code-folder");
@@ -24,6 +25,7 @@ const HIDDEN_CHARACTER = /(?![ \uFE0F])[\p{Cc}\p{Cf}\p{Cs}\p{Z}\p{Default_Ignora
 const SHORT_NAME = /~\d+(\.|$)/;
 /** Device names Windows keeps, with or without an extension, in every folder. */
 const WINDOWS_DEVICE_NAME = /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])\s*(\.|$)/i;
+const WINDOWS_NAME = "Windows keeps that name for itself. Choose another name.";
 const CREDENTIAL_NAME = "That name is used for files that hold passwords or keys. Choose another name.";
 
 /**
@@ -40,7 +42,7 @@ export function typedFolderNameProblem(name: string): string | null {
   if (name.startsWith(".")) return "A folder name can't start with a dot.";
   if (/[. ]$/.test(name)) return "A folder name can't end with a dot or a space.";
   if (SHORT_NAME.test(name)) return "A folder name can't end with ~ and a number. Windows makes up names like that for other folders.";
-  if (WINDOWS_DEVICE_NAME.test(name)) return "Windows keeps that name for itself. Choose another name.";
+  if (WINDOWS_DEVICE_NAME.test(name)) return WINDOWS_NAME;
   if (name.toLowerCase() === "node_modules") return "That name is kept for installed packages. Choose another name.";
   if (isSensitivePath(name)) return CREDENTIAL_NAME;
   return null;
@@ -67,10 +69,10 @@ export async function makeNewCodeFolder(parent: unknown, typedName: unknown, sto
   const name = typeof typedName === "string" ? typedName.replace(/^[ \t]+|[ \t]+$/g, "") : "";
   const problem = typedFolderNameProblem(name);
   if (problem) return invalidName(problem);
-  const reach = new FolderReach();
+  const reach = new FolderReach(savedCodeFolders(store));
   const into = typeof parent !== "string" ? null : isAbsolute(parent) ? await reach.folderAt(parent) : reach.workspaceFolder(parent);
   if (!into || !reach.canCreateIn(into)) return PARENT_MISSING;
-  if (reach.hidesName(into, name)) return invalidName(CREDENTIAL_NAME);
+  if (reach.hidesName(into, name)) return invalidName(reach.isSystemName(into, name) ? WINDOWS_NAME : CREDENTIAL_NAME);
   // Spelled as the listing spells it, not by its real location, so adding it again finds this one.
   const path = join(into.path, name);
   if (isTaken(join(into.real, name))) return NAME_EXISTS;

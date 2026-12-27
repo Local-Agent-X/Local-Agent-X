@@ -1,4 +1,7 @@
 import type { MemoryIndex } from "../../memory/index.js";
+import type Database from "better-sqlite3";
+import { importConversationPath } from "../import-recall.js";
+import { argsAsRun, cardCount, cardItems, cardLineOrUnread, cardListOf, cardQuote, cardRefusal, keepCardList } from "./forget.js";
 
 // Bulk-delete imported memories by source or recency. Read-only when called
 // without `confirm: true` — returns a preview of what would be removed.
@@ -28,9 +31,20 @@ export function createForgetImportsTool(memory: MemoryIndex) {
         },
       },
     },
+    describeCall(args: Record<string, unknown>): string {
+      const run = argsAsRun(args, this.parameters);
+      const { source, sinceMinutes } = importFilter(run);
+      if (!source && sinceMinutes === undefined) return "Lists the imported memories; deletes nothing.";
+      if (run.confirm !== true) return "Preview which imported memories would be deleted";
+      return cardLineOrUnread(() => {
+        const targets = collectTargets(memory, source, sinceMinutes);
+        const list: ImportsList = { targets, chunks: importChunkCounts(memory, targets) };
+        keepCardList(args, list);
+        return importsCardLine(list, source ? `source ${cardQuote(source)}` : `last ${sinceMinutes} min`);
+      });
+    },
     async execute(args: Record<string, unknown>) {
-      const source = args.source ? String(args.source) : undefined;
-      const sinceMinutes = typeof args.since_minutes === "number" ? args.since_minutes : undefined;
+      const { source, sinceMinutes } = importFilter(args);
       const confirm = args.confirm === true;
 
       // No filter → just list current imports
@@ -38,7 +52,11 @@ export function createForgetImportsTool(memory: MemoryIndex) {
         return { content: formatSummary(memory) };
       }
 
-      const targets = collectTargets(memory, source, sinceMinutes);
+      // The chats the card listed: a time window moves on while it is open.
+      const listed = confirm ? cardListOf<ImportsList>(args) : undefined;
+      const targets = listed?.targets ?? collectTargets(memory, source, sinceMinutes);
+      const refusal = confirm ? cardRefusal(args, listed !== undefined && exceedsList(memory, listed)) : null;
+      if (refusal) return refusal;
       if (targets.length === 0) {
         const filterDesc = source ? `source "${source}"` : `last ${sinceMinutes} min`;
         return { content: `No imports match ${filterDesc}.\n\n${formatSummary(memory)}` };
@@ -92,6 +110,47 @@ interface Target {
   source_format: string;
   ingested_at: number;
   title: string | null;
+}
+
+function importFilter(args: Record<string, unknown>): { source?: string; sinceMinutes?: number } {
+  return {
+    source: args.source ? String(args.source) : undefined,
+    sinceMinutes: typeof args.since_minutes === "number" ? args.since_minutes : undefined,
+  };
+}
+
+/** The chats a card listed, and how many chunks each held then. */
+interface ImportsList { targets: Target[]; chunks: Map<string, number> }
+
+/** How many chunks forgetConversation would delete for each chat
+ *  (importPathsOfConversation), from one pass over the imported chunks. */
+function importChunkCounts(memory: MemoryIndex, targets: Target[]): Map<string, number> {
+  const { db } = memory as unknown as { db: InstanceType<typeof Database> };
+  const rows = db.prepare("SELECT path, COUNT(*) AS n FROM chunks WHERE path >= 'import/' AND path < 'import0' GROUP BY path")
+    .all() as Array<{ path: string; n: number }>;
+  const idIn = (path: string) => path.split("/").slice(2).join("/");
+  const atPath = new Map(rows.map((r) => [r.path, r.n]));
+  const ofId = new Map<string, number>();
+  for (const { path, n } of rows) ofId.set(idIn(path), (ofId.get(idIn(path)) ?? 0) + n);
+  return new Map(targets.map((t) => {
+    // Under a source holding a slash, the recorded path does not end in just the id.
+    const recorded = importConversationPath(t.source_format, t.conversation_id);
+    const apart = idIn(recorded) === t.conversation_id ? 0 : atPath.get(recorded) ?? 0;
+    return [t.conversation_id, (ofId.get(t.conversation_id) ?? 0) + apart];
+  }));
+}
+
+/** Does a listed chat now hold more than it did on the card? */
+function exceedsList(memory: MemoryIndex, { targets, chunks }: ImportsList): boolean {
+  return [...importChunkCounts(memory, targets)].some(([id, n]) => n > (chunks.get(id) ?? 0));
+}
+
+function importsCardLine({ targets, chunks }: ImportsList, filter: string): string {
+  if (targets.length === 0) return `No imports match ${filter}; deletes nothing.`;
+  const total = [...chunks.values()].reduce((a, b) => a + b, 0);
+  const sources = [...new Set(targets.map((t) => t.source_format))];
+  return `Deletes ${cardCount(targets.length, "imported conversation")} (${cardCount(total, "memory chunk")}) from ${cardItems(sources)}: `
+    + `${cardItems(targets.map((t) => t.title || t.conversation_id))}.`;
 }
 
 function collectTargets(memory: MemoryIndex, source?: string, sinceMinutes?: number): Target[] {

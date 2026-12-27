@@ -48,6 +48,7 @@ export { ARI_ACTION_MAP, deriveAriAction } from "./ari-action-map.js";
 import { deriveAriAction } from "./ari-action-map.js";
 import { learnedProtocolEnvelopeGate } from "./learned-protocol-envelope.js";
 import { isInternalArgKey, withoutInternalArgs } from "./internal-args.js";
+import { buildApprovalContext } from "./approval-context.js";
 
 // Side-effect-free "what-else-would-block" probe of the gates a kernel-denied
 // egress request would traverse NEXT in the pre-dispatch chain, so their
@@ -438,6 +439,8 @@ export const enforcePolicyPhase: Phase = async (ctx) => {
     const stamps = Object.fromEntries(Object.entries(ctx.args).filter(([k]) => isInternalArgKey(k)));
     ctx.args = { ...stamps, ...withoutInternalArgs(ctx.hookRewrittenArgs) };
     ctx.hookRewrittenArgs = undefined;
+    // The card's line was built from the arguments the hook replaced.
+    ctx.approvalContext = buildApprovalContext(ctx.tool, ctx.tc.name, ctx.args);
     // Hooks are NOT re-fired on the second pass (the rewrite came from them;
     // re-firing would loop), but every security/validation gate re-judges the
     // rewritten args from scratch.

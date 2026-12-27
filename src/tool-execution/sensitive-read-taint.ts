@@ -44,6 +44,7 @@ import { realpathDeep, isSanctionedWorkRootEnvFile } from "../security/layer/ind
 import { isDotenvFile, isEnvTemplate } from "../security/layer/sensitive-paths.js";
 import { commandFilesBefore, isDotenvByAnotherName, letGoOfDropped, maskOf, templateMask, type CommandFiles } from "./command-files.js";
 import { dotenvKeysOnly, outputCarriesFile } from "./dotenv-view.js";
+import { outsideAddressesShown, recordOutsideFile } from "./outside-files.js";
 import { maskPrintedFiles } from "./printed-files.js";
 import type { EnvMask } from "./env-mask.js";
 import { recordPrivateReadFromResult } from "./private-read-record.js";
@@ -323,6 +324,86 @@ export function setPreExecuteTaintFloor(
   return floor;
 }
 
+/** The browser's gates whose refusals hold only this app's words: the user has
+ *  the browser, the user took the site away, a download was not released, an
+ *  action on a sensitive page. */
+const BROWSER_GATES_IN_OWN_WORDS: ReadonlySet<unknown> = new Set(["browser-held-by-user", "browser-agent-site", "browser-download", "browser-sensitive-page"]);
+
+/** A browser refusal that `layer` says came from one of those gates. Not the
+ *  stub put in place of a sensitive page: it names the page's address. */
+function refusedInOwnWords(result: ToolResult): boolean {
+  const meta = result.metadata ?? {};
+  return (result.status === "blocked" || result.status === "declined")
+    && BROWSER_GATES_IN_OWN_WORDS.has(meta.layer) && meta.browserStatus !== "sensitive-content-withheld";
+}
+
+/**
+ * Does an outside tool's failed result hold text the other side wrote? Read
+ * off the result's fields, never its words: a failure no field speaks for is
+ * taken as this app's own message ("no mailbox is set up"), and marking on it
+ * would cost a session that ingested nothing its memory promotion.
+ *  - `metadata.remote_text: true`: the tool says so. Any tool may set it.
+ *  - the browser: every action is ingestion by policy, so a failure counts
+ *    unless its fields say it is a refusal in this app's own words
+ *    (refusedInOwnWords). Every other refusal counts, `blocked` or not: the
+ *    order and commit gates quote the page's button, a secret on screen its
+ *    selector, a human check its site, and an upload's says nothing either
+ *    way. So does a failure with no field, a missing argument or an unknown
+ *    engine included: it looks the same as one that hands back the page.
+ *  - any other tool's `blocked`: refused, so nothing came back.
+ *  - web_fetch / http_request: a server answered (a numeric `status`), or
+ *    the refused address is a redirect's, which the server chose.
+ */
+function errorHoldsOutsideText(toolName: string, result: ToolResult): boolean {
+  const meta = result.metadata ?? {};
+  if (meta.remote_text === true) return true;
+  const output = outputOf(toolName);
+  if (output === "browser-page") return !refusedInOwnWords(result);
+  if (result.status === "blocked" || output !== "http-body") return false;
+  return typeof meta.status === "number" || (meta.blocked_url !== undefined && meta.blocked_url !== meta.url);
+}
+
+/**
+ * External-content ingestion mark (memory-promotion gate, NOT egress taint).
+ * TOOL-CLASS keyed (D8): a result from an off-box-ingesting tool
+ * (web_fetch/http_request/browser/search/mcp_*) means the model is about to
+ * SEE external content this turn — mark the session so the memory
+ * auto-promotion paths can refuse a durable write that carries its bytes: an
+ * LLM paraphrase of injected material erases the content markers
+ * checkMemoryTaint keys on (D6). A failed result marks when its fields say
+ * outside text is in it (errorHoldsOutsideText). So does a read of a file
+ * such a tool saved, known by its path (outside-files.ts). Deliberately NOT
+ * content-sniffing the wrapExternalContent boundary — that missed unwrapped
+ * browser reads and self-tainted any session that merely read a source file
+ * containing the boundary literal. The bytes fingerprinted are what the model
+ * can see: the audit phase delivers no result longer than
+ * MAX_DELIVERED_RESULT_CHARS, so the head up to that ceiling is the whole
+ * delivered content. The tail it spills to disk is written after this runs and
+ * is not known here: the session that got the head is marked by it, another
+ * session that reads the spill file is not. `result` is what the model sees,
+ * `built` what the tool returned, before masking could change a path in it.
+ */
+function recordOutsideContent(toolName: string, args: Record<string, unknown>, sessionId: string | undefined, result: ToolResult, built: ToolResult): void {
+  const sid = sessionId || "default";
+  const shown = result.content.slice(0, MAX_DELIVERED_RESULT_CHARS);
+  const mark = (text: string, page: string) => recordExternalIngestion(sid, text, page ? `${toolName} ${page}` : toolName);
+  if (isExternalIngestingTool(toolName)) {
+    if (result.isError && !errorHoldsOutsideText(toolName, result)) return;
+    // A browser read is named by the page it ended on: a snapshot or a click
+    // names no address, and a navigation can be redirected off the one it named.
+    // So a person sees the site, not "browser", and a trusted site's address
+    // that lands somewhere else is named by where it landed.
+    const asked = typeof args.url === "string" ? args.url : "";
+    mark(shown, outputOf(toolName) === "browser-page" ? lastBrowserPageUrl(sid) || asked : asked);
+    const saved = built.metadata?.saved_to;
+    if (!result.isError && typeof saved === "string") recordOutsideFile(saved, asked);
+    return;
+  }
+  // The registry keeps one entry per text, so each further site a search
+  // printed from leads its own: without that only the first would be named.
+  outsideAddressesShown(toolName, args, sessionId, built).forEach((page, i) => mark(i === 0 ? shown : `${page}\n${shown}`, page));
+}
+
 /**
  * Post-execute taint + redaction policy. Returns the result the model may see:
  * either the tool's own result (possibly with inbound secret spans redacted)
@@ -342,6 +423,7 @@ export function applyResultTaintPolicy(
   floor: PreExecuteFloor,
 ): ToolResult | undefined {
   const sid = sessionId || "default";
+  const built = result;
   let redactReason: string | null = null;
   const pending: Array<{ source: TaintSource; target: string; content?: string }> = [];
   const isSensitiveRead = hasCapability(toolName, "sensitive-read");
@@ -421,29 +503,7 @@ export function applyResultTaintPolicy(
   // own site only (site-provenance.ts says why, and what it trades).
   if (typeof result?.content === "string") recordLinks(sessionId ?? "", result.content);
 
-  // External-content ingestion mark (memory-promotion gate, NOT egress taint).
-  // TOOL-CLASS keyed (D8): a successful result from an off-box-ingesting tool
-  // (web_fetch/http_request/browser/search/mcp_*) means the model is about to
-  // SEE external content this turn — mark the session so the memory
-  // auto-promotion paths can refuse a durable write that carries its bytes: an
-  // LLM paraphrase of injected material erases the content markers
-  // checkMemoryTaint keys on (D6). Deliberately NOT content-sniffing the
-  // wrapExternalContent boundary — that missed unwrapped browser reads and
-  // self-tainted any session that merely read a source file containing the
-  // boundary literal. The bytes fingerprinted are what the model can see: the
-  // audit phase delivers no result longer than
-  // MAX_DELIVERED_RESULT_CHARS, so the head up to that ceiling is the whole
-  // delivered content (the spilled tail is reachable only through a later
-  // local `read`, which this tool-class axis does not cover).
-  if (result && !result.isError && isExternalIngestingTool(toolName)) {
-    // A browser read is named by the page it ended on: a snapshot or a click
-    // names no address, and a navigation can be redirected off the one it named.
-    // So a person sees the site, not "browser", and a trusted site's address
-    // that lands somewhere else is named by where it landed.
-    const asked = typeof args.url === "string" ? args.url : "";
-    const page = outputOf(toolName) === "browser-page" ? lastBrowserPageUrl(sid) || asked : asked;
-    recordExternalIngestion(sid, result.content.slice(0, MAX_DELIVERED_RESULT_CHARS), page ? `${toolName} ${page}` : toolName);
-  }
+  if (result && built) recordOutsideContent(toolName, args, sessionId, result, built);
   // Private content (an email body, a personal document): recorded so a send
   // to someone new can be put to the user (private-content-gate.ts).
   recordPrivateReadFromResult(sid, toolName, args, result, MAX_DELIVERED_RESULT_CHARS);

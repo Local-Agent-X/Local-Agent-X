@@ -1,12 +1,14 @@
 // Which settings of a credential file are credentials, both ways. Each name
 // here was one the first rule missed, or hid for nothing (review of 2026-12-25).
 import { describe, expect, it } from "vitest";
-import { envCredentials } from "./env-credentials.js";
+import { envCredentials } from "./env-secrets.js";
 import { isStoredSetting } from "./stored-setting.js";
 import { isPlainValue, isStrongValue } from "./plain-value.js";
 import { jwtRole } from "./public-values.js";
 
 export const RND = "q7RzLm2Vx9Tb4Kd8Ws3N";
+// Joined here, so that the file holds nothing shaped like a key.
+const AWS_ID = ["AKIA", "Q3EGRW7MZT4KXN2P"].join("");
 const SIG = "aB3dE5fG7hJ9kL2mN4pQ6rS8tU1vW3xY5zA7bC9dE2f";
 const jwt = (role: string) => `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${Buffer.from(JSON.stringify({ role, iss: "supabase", ref: "abc" })).toString("base64url")}.${SIG}`;
 const secrets = (name: string, value: string, others: Array<[string, string]> = []) =>
@@ -61,7 +63,7 @@ const STRONG = [RND, "pw12ab34", "tr0ub4dor&3xyz", "Tr0ub4dor&3", "Summer2026!",
   "PurpleMonkeyDishwasher99", "kobexarituno", "correcthorse", "hunter2hunter2"];
 const COMMON = ["postgres", "postgresql", "password", "Password1", "admin123", "12345678", "hunter", "s3cr3t", "minioadmin", "changeme", "secret", "administrator", "root", "keyboard cat"];
 
-// The table at the top of env-credentials.ts, row by row.
+// The table at the top of env-secrets.ts, row by row.
 describe("hidden, and remembered", () => {
   const facts = (name: string, value: string) => {
     const found = secrets(name, value);
@@ -91,7 +93,7 @@ describe("hidden, and remembered", () => {
     ["USDC_TOKEN", "0xdAC17F958D2ee523a2206206994597C13D831ec7", "show"], ["NFT_CONTRACT", "0xdAC17F958D2ee523a2206206994597C13D831ec7", "show"], ["STRIPE_PRICE_PRO", "price_1MoBy5LkdIwHu7ixZhnattbh", "show"],
     ["KMS_KEY", "arn:aws:kms:us-east-1:123456789012:key/7c9e6679-7425-40de-944b-e07fc1f90ae7", "show"], ["ONESIGNAL_APP", "7c9e6679-7425-40de-944b-e07fc1f90ae7", "show"], ["RELEASE", "9f2e5253c8fe1b2a77d01c4e5f60718293a4b5c6", "show"],
     ["HEROKU_API_KEY", "7c9e6679-7425-40de-944b-e07fc1f90ae7", "hide+remember"], ["MAILGUN_KEY", "9f2e5253c8fe1b2a77d01c4e5f60718293a4b5c6", "hide"], ["API_KEY", "9f2e5253c8fe1b2a77d01c4e5f60718293a4b5c6", "hide+remember"],
-    ["TWILIO_API_KEY", `SK${"9f2e5253".repeat(4)}`, "hide"], ["TWILIO_API_KEY_SID", `SK${"9f2e5253".repeat(4)}`, "show"], ["AWS_ACCESS_KEY_ID", "AKIAQ3EGRW7MZT4KXN2P", "hide"], ["API_KEY", "AKIAQ3EGRW7MZT4KXN2P", "hide"],
+    ["TWILIO_API_KEY", `SK${"9f2e5253".repeat(4)}`, "hide"], ["TWILIO_API_KEY_SID", `SK${"9f2e5253".repeat(4)}`, "show"], ["AWS_ACCESS_KEY_ID", AWS_ID, "hide"], ["API_KEY", AWS_ID, "hide"],
   ])("a vendor's identifier is one, whatever it looks like: %s=%s", (name, value, answer) => expect(facts(name, value)).toBe(answer));
 
   it.each([

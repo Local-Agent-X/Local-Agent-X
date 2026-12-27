@@ -1,6 +1,6 @@
 // Formats a vendor gives to a thing's own name: random-looking, and passed
 // around by design. The one list. Looking random hides a value of a dotenv file
-// (env-credentials.ts); a value in one of these does not look random, it looks
+// (env-secrets.ts); a value in one of these does not look random, it looks
 // like what it is.
 
 type Standing =

@@ -3,7 +3,7 @@
 // setting (`TOKEN_HEADER=X-Auth`, `S3_KEY=uploads/images`).
 //
 // It cannot see a credential inside an address, so it answers for none: an
-// address is env-credentials.ts's to judge. Imports nothing.
+// address is env-secrets.ts's to judge. Imports nothing.
 
 const SWITCH = /^(?:true|false|yes|no|on|off|null|none|undefined|enabled|disabled)$/i;
 /** A number, a count with separators, a duration or a size. */

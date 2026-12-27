@@ -92,4 +92,51 @@ describe("image_search", () => {
     expect(out.content).toMatch(/<<<EXTERNAL_UNTRUSTED_CONTENT/);
     expect(out.content).toContain('source: image_search');
   });
+
+  // The same bot check web_search met on 2026-12-02, at either of image
+  // search's two DuckDuckGo steps. Wikimedia answers and has nothing.
+  const BOT_CHECK = `<html><body><form id="challenge-form">Unfortunately, bots use DuckDuckGo too. Please complete the following challenge.</form></body></html>`;
+  const TOKEN_PAGE = `<script>vqd="4-12345"</script>`;
+  const duckDuckGoAnswers = (tokenPage: () => Response, results: () => Response) => {
+    fetchStub.fn = vi.fn(async (url: string) => {
+      if (url.includes("duckduckgo.com/i.js")) return results();
+      return url.includes("duckduckgo.com/") ? tokenPage() : Response.json({});
+    });
+  };
+
+  it.each([
+    ["a challenge page instead of the token page", () => new Response(BOT_CHECK), () => Response.json({ results: [] })],
+    ["a challenge page instead of the results", () => new Response(TOKEN_PAGE), () => new Response(BOT_CHECK)],
+    ["JSON with no results list", () => new Response(TOKEN_PAGE), () => Response.json({})],
+  ])("a DuckDuckGo bot check is a search that did not run, not one that found nothing: %s", async (_shape, tokenPage, results) => {
+    duckDuckGoAnswers(tokenPage, results);
+    const out = await imageSearchTool.execute({ query: "office" });
+    expect(out.isError).toBe(true);
+    expect(out.content).toMatch(/^Image search failed: DuckDuckGo sent a page with no results.*so the search did not run/);
+    expect(out.content).not.toContain("No images found");
+  });
+
+  it.each([
+    ["token", () => new Response("rate limited", { status: 403 }), () => Response.json({ results: [] })],
+    ["results", () => new Response(TOKEN_PAGE), () => Response.json({ results: [] }, { status: 403 })],
+  ])("a DuckDuckGo error status at the %s step is a failed search", async (_step, tokenPage, results) => {
+    duckDuckGoAnswers(tokenPage, results);
+    const out = await imageSearchTool.execute({ query: "office" });
+    expect(out.isError).toBe(true);
+    expect(out.content).toContain("DuckDuckGo answered HTTP 403");
+  });
+
+  it("DuckDuckGo's own empty results list is still a search that found nothing", async () => {
+    duckDuckGoAnswers(() => new Response(TOKEN_PAGE), () => Response.json({ results: [] }));
+    const out = await imageSearchTool.execute({ query: "zzqqxxnothing" });
+    expect(out.isError).toBe(false);
+    expect(out.content).toBe("No images found.");
+  });
+
+  it("a results body that never arrives keeps its own error, not the bot check's", async () => {
+    const stalled = () => new Response(new ReadableStream({ start: (c) => c.error(new Error("body timed out")) }));
+    duckDuckGoAnswers(() => new Response(TOKEN_PAGE), stalled);
+    const out = await imageSearchTool.execute({ query: "office" });
+    expect(out.content).toBe("Image search failed: body timed out");
+  });
 });

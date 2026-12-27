@@ -375,14 +375,3 @@ function protocolRun() {
   const input = document.getElementById('msg-input');
   if (input) { input.value = trigger; input.focus(); }
 }
-
-// Third of three global esc() declarations (shared-escape.js, here, apps.js).
-// app.html loads apps.js last, so THAT one wins for every call below — this
-// body never runs. Kept rather than deleted: deleting it would not promote
-// shared-escape.js to source of truth (apps.js still clobbers it), it would
-// only trade a visible implementation for a silent load-order dependency. The
-// real fix deletes all three duplicates so shared-escape.js is the sole
-// declaration, which needs apps.js and is therefore its own change. What
-// mattered here — escAttr's correctness — is fixed: it is self-contained in
-// protocols-provenance.js and calls nothing it does not own.
-function esc(s) { const d = document.createElement('div'); d.textContent = String(s ?? ''); return d.innerHTML; }

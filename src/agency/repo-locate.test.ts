@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { locateInRepo } from "./repo-locate.js";
+import { isSameFolder, locateInRepo } from "./repo-locate.js";
 
 // The key names a repo across processes: a changed spelling would split one
 // repo's claims in two, so these pin the exact string, not just equality.
@@ -54,5 +54,28 @@ describe("the repo key of each kind of checkout", () => {
     expect(keyFor(broken)).toBeUndefined();
     writeFileSync(join(broken, ".git"), "gitdir: \n");
     expect(keyFor(broken)).toBe(spelled(broken));
+  });
+});
+
+describe("whether two paths name one folder", () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  afterEach(() => { Object.defineProperty(process, "platform", platform); });
+
+  it("sees through a link, a trailing slash and the slash direction, and tells siblings apart", () => {
+    const root = mkdtempSync(join(tmpdir(), "lax-same-folder-"));
+    try {
+      const real = join(root, "real");
+      const link = join(root, "link");
+      mkdirSync(real);
+      symlinkSync(real, link, "junction");
+      expect(isSameFolder(real, link)).toBe(true);
+      expect(isSameFolder(real, `${real.replace(/\\/g, "/")}/`)).toBe(true);
+      expect(isSameFolder(real, root)).toBe(false);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it.each([["linux", false], ["darwin", true], ["win32", true]])("on %s, names differing only in letter case are one folder: %s", (name, same) => {
+    Object.defineProperty(process, "platform", { ...platform, value: name });
+    expect(isSameFolder("/no-such-root/Shop", "/no-such-root/shop")).toBe(same);
   });
 });

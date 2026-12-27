@@ -29,6 +29,7 @@ export function runStep(cmd: string, args: string[], cwd: string, timeoutMs?: nu
       shell: process.platform === "win32",
       detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
       // The app holds its user's credentials and an install or a build runs
       // the scripts of every package, so neither gets them.
       env: { ...buildToolchainEnv(), PATH: buildAugmentedPath() },
@@ -76,6 +77,19 @@ export function runStep(cmd: string, args: string[], cwd: string, timeoutMs?: nu
       else reject(new Error(`${cmd} ${args.join(" ")} (cwd=${cwd}) exited ${code}. Last stderr:\n${stderrTail.slice(-1500)}`));
     });
   });
+}
+
+/**
+ * Rebuild the native addon whose NODE_MODULE_VERSION no longer matches the
+ * node the server is started with. runStep resolves npm on that same PATH, so
+ * the addon is built for the node that will load it.
+ *
+ * Scoped to better-sqlite3, the addon that imports first and crashes boot: a
+ * full `npm rebuild` recompiles every package's install scripts. If a later
+ * boot trips on a different addon, its name joins this one.
+ */
+export function rebuildNativeModules(projectRoot: string): Promise<void> {
+  return runStep("npm", ["rebuild", "better-sqlite3", "--no-audit", "--no-fund", "--loglevel=error"], projectRoot, 480_000);
 }
 
 /** Return the first emitted JavaScript file V8 cannot parse. */

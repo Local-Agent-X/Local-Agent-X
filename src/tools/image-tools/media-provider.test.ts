@@ -5,7 +5,7 @@
 // here (`allowPaidMediaApis`), so this is the behavior with the switch on;
 // paid-media.test.ts covers it off.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getRuntimeConfig, setRuntimeConfig } from "../../config.js";
@@ -18,7 +18,7 @@ const TOKEN = `${Buffer.from("{}").toString("base64url")}.${Buffer.from(JSON.str
 
 let creds: Record<string, string | undefined> = {};
 let settingsBag: Record<string, unknown> = {};
-const fetchCalls: Array<{ url: string; opts: { headers?: Record<string, string> } }> = [];
+const fetchCalls: Array<{ url: string; opts: { headers?: Record<string, string>; body?: unknown } }> = [];
 
 // A sign-in (`codex`) resolves as "oauth"; the OpenAI and xAI keys as stored keys.
 vi.mock("../../auth/resolve.js", () => ({
@@ -188,6 +188,51 @@ describe("masked edits stay on the OpenAI API key", () => {
     expect(r.isError).toBe(true);
     expect(r.content).toMatch(/Masked editing needs OpenAI/);
     expect(fetchCalls).toHaveLength(0);
+  });
+});
+
+describe("a source picture is sent as the type its bytes are", () => {
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
+  /** What the last call told the backend the source picture is. */
+  const sentAs = (): string | undefined => {
+    const { body } = fetchCalls[fetchCalls.length - 1].opts;
+    if (typeof body !== "string") {
+      const file = (body as { get(name: string): unknown }).get("image") as File;
+      return `${file.type} ${file.name}`;
+    }
+    const sent = JSON.parse(body) as { image?: { url: string }; images?: Array<{ image_url: string }> };
+    return (sent.image?.url ?? sent.images?.[0].image_url)?.match(/^data:([^;]+);/)?.[1];
+  };
+  const hostAnswers = async (bytes: Buffer, contentType: string) => {
+    const { canonicalFetch } = await import("../web-egress.js");
+    vi.mocked(canonicalFetch).mockResolvedValueOnce(new Response(new Uint8Array(bytes), { headers: { "content-type": contentType } }) as never);
+  };
+
+  for (const [provider, expected] of [["grok", "image/jpeg"], ["chatgpt", "image/jpeg"], ["openai", "image/jpeg image.jpg"]]) {
+    it(`${provider}: a saved .png holding JPEG bytes goes out as JPEG`, async () => {
+      const image = join(workspace, "edit_1.png");
+      writeFileSync(image, JPEG);
+      const r = await editImageTool.execute({ prompt: "x", image, provider });
+      expect(r.isError).toBeFalsy();
+      expect(sentAs()).toBe(expected);
+    });
+
+    it(`${provider}: a fetched picture goes by its bytes, whatever the host or the URL calls it`, async () => {
+      for (const contentType of ["application/octet-stream", "image/png"]) {
+        await hostAnswers(JPEG, contentType);
+        const r = await editImageTool.execute({ prompt: "x", image: "https://pics.example.net/a.png", provider });
+        expect(r.isError).toBeFalsy();
+        expect(sentAs()).toBe(expected);
+      }
+    });
+  }
+
+  it("bytes it cannot place keep the host's type, else the extension's", async () => {
+    for (const [contentType, expected] of [["image/webp", "image/webp"], ["application/octet-stream", "image/jpeg"]]) {
+      await hostAnswers(Buffer.from("not an image at all"), contentType);
+      await editImageTool.execute({ prompt: "x", image: "https://pics.example.net/a.jpg", provider: "grok" });
+      expect(sentAs()).toBe(expected);
+    }
   });
 });
 

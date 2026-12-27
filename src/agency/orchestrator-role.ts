@@ -22,7 +22,7 @@
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { createJsonStore } from "../util/json-store.js";
-import { locateInRepo } from "./repo-locate.js";
+import { isSameFolder, locateInRepo } from "./repo-locate.js";
 import { holdersOfSession, liveHolders } from "./work-claims.js";
 import { ownCopyOf, startOwnCopy } from "./chat-own-copy.js";
 import { postNote } from "./handover-notes.js";
@@ -118,11 +118,6 @@ export function releaseOrchestratorRole(sessionId: string, repoKey: string): boo
   });
 }
 
-function sameDir(a: string, b: string): boolean {
-  const n = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-  return n(a) === n(b);
-}
-
 /**
  * The orchestrator's rule for a shared folder, applied as `sessionId` starts a
  * turn in `projectFolder`. Returns what it did, for the log; null when the
@@ -135,7 +130,7 @@ export async function applyFolderRule(sessionId: string, projectFolder: string, 
   const role = orchestratorOf(place.repoKey);
   if (!role || role.sessionId === sessionId || ownCopyOf(sessionId)) return null;
   const others = liveHolders(place.repoKey).filter((h) =>
-    h.sessionId !== sessionId && h.kind === "chat" && h.state !== "recent" && sameDir(h.checkout, place.checkout)
+    h.sessionId !== sessionId && h.kind === "chat" && h.state !== "recent" && isSameFolder(h.checkout, place.checkout)
     && h.claims.some((c) => c.source === "written"));
   if (others.length === 0) return null;
   const started = await startOwnCopy(sessionId, projectFolder);

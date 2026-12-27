@@ -21,6 +21,7 @@ import { selectTab } from "./ui-automation.js";
 import { wrapExternalContent } from "../sanitize.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
 import { runWatched, watchedLine, watchSpecOf } from "./screen-watch.js";
+import { sleep } from "../util/time.js";
 
 /** A wait no longer than this: past it, look and decide again. */
 export const MAX_WAIT_MS = 10_000;
@@ -34,13 +35,6 @@ const LAUNCHER_OPEN_MS = 400;
 const LAUNCHER_RESULTS_MS = 700;
 /** At most this many titles in a list the model reads. */
 const LISTED_MAX = 20;
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const t = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => { clearTimeout(t); resolve(); }, { once: true });
-  });
-}
 
 /**
  * The open window `name` means, or undefined. A title that is the name, or

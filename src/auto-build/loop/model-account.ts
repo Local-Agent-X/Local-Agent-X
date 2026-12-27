@@ -10,6 +10,7 @@
  */
 import { normalizeRuntimeFailure } from "../../canonical-loop/public/runtime-failure.js";
 import type { ChunkReviewOutcome } from "../chunk-review/index.js";
+import { sleep } from "../../util/time.js";
 
 const ACCOUNT_FAILURES: ReadonlySet<string> = new Set(["billing", "auth"]);
 
@@ -50,15 +51,6 @@ export function modelBusy(error: string | undefined): boolean {
   return kind !== null && BUSY_FAILURES.has(kind);
 }
 
-/** A wait a stop (the owner's Pause, the server closing) ends at once. */
-function waitOrStop(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal?.aborted) return resolve();
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
-  });
-}
-
 interface WorkerRun { exitCode: number; error?: string; chunkReport?: unknown }
 
 /** Run the worker, and again after each wait while the provider turns it away
@@ -77,7 +69,8 @@ export async function runThroughBusyModel<T extends WorkerRun>(
   for (const ms of busyWaitsMs) {
     if (!busy(run)) return { run, stillBusy: null };
     onWait?.(ms, run.error ?? "");
-    await waitOrStop(ms, signal);
+    // A stop (the owner's Pause, the server closing) ends the wait at once.
+    await sleep(ms, signal);
     if (signal?.aborted) return { run, stillBusy: null };
     waited += ms;
     run = await again(run, waited);

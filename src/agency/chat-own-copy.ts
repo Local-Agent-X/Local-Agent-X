@@ -30,6 +30,7 @@ import { createJsonStore } from "../util/json-store.js";
 import type { SecurityLayer } from "../security/index.js";
 import { activeWorktrees, gitAsync, commitWithFallbackIdentity, logger } from "./worktree-core.js";
 import { cleanupWorktree, createNamedWorktree, mergeWorktree } from "./worktree-lifecycle.js";
+import { isSameFolder } from "./repo-locate.js";
 import { holdersOfSession } from "./work-claims.js";
 
 export interface OwnCopy {
@@ -105,7 +106,7 @@ export async function startOwnCopy(sessionId: string, projectFolder: string): Pr
     return { ok: false, error: "This project is not a git repository, so it cannot be copied per chat." };
   }
   const changedHere = holdersOfSession(sessionId)
-    .flatMap((h) => h.claims.filter((c) => c.source === "written" && samePath(h.checkout, repoRoot)).map((c) => c.path));
+    .flatMap((h) => h.claims.filter((c) => c.source === "written" && isSameFolder(h.checkout, repoRoot)).map((c) => c.path));
   if (changedHere.length > 0) {
     return { ok: false, error: `This chat already changed ${changedHere.length} file(s) in the shared folder (${changedHere.slice(0, 3).join(", ")}${changedHere.length > 3 ? ", …" : ""}). They are uncommitted there and would be left behind: commit them first, or start a new chat in its own copy.` };
   }
@@ -123,11 +124,6 @@ export async function startOwnCopy(sessionId: string, projectFolder: string): Pr
 
 function realOf(p: string): string {
   try { return realpathSync.native(p); } catch { return resolve(p); }
-}
-
-function samePath(a: string, b: string): boolean {
-  const n = (p: string) => realOf(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-  return n(a) === n(b);
 }
 
 export interface MergeBackResult { merged: boolean; files: number; error?: string; overlapNote?: string }

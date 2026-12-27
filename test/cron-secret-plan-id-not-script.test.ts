@@ -3,18 +3,20 @@
 // key plan in a window where inline handlers run, and every row is hovered and
 // its Remove clicked: an id may only ever be data handed on unchanged.
 //
-// protocols.js declares a page-wide esc() that leaves quotes alone, in force
-// from its load until apps.js's, so each case runs under both.
+// The page's one esc() escapes quotes. Each case also runs under a weak one that
+// leaves them alone, put in force here, so the key plan is safe by its own quoting.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Window } from "happy-dom";
 import { describe, expect, it, vi } from "vitest";
+import { WEAK_PAGE_ESC } from "./helpers/weak-page-esc.js";
 
 const script = (name: string) => readFileSync(join(process.cwd(), "public", "js", `${name}.js`), "utf-8");
 
+const PAGE = ["shared-escape", "cron", "cron-secret-plan", "protocols"].map(script);
 const ESCAPES: Array<[string, string[], string]> = [
-  ["the quote-safe esc", ["shared-escape", "cron", "cron-secret-plan"], "&quot;&#39;"],
-  ["the esc that leaves quotes alone", ["shared-escape", "cron", "cron-secret-plan", "protocols"], `"'`],
+  ["the page's own esc", PAGE, "&quot;&#39;"],
+  ["a weak esc that leaves quotes alone", [...PAGE, WEAK_PAGE_ESC], `"'`],
 ];
 const HOSTILE = [`x" onmouseover="window.pwned=1" y="`, `a');window.__planted=1;('`];
 const CASES = ESCAPES.flatMap(([label, scripts, quotes]) =>
@@ -33,7 +35,7 @@ function openPage(scripts: string[], quotes: string) {
   const doc = window.document;
   doc.body.innerHTML = '<div id="cron-detail-keys"></div><div id="editor"></div>';
   const runtime = window as unknown as Record<string, any>;
-  for (const name of scripts) window.eval(script(name));
+  for (const source of scripts) window.eval(source);
   expect(runtime.esc(`"'`)).toBe(quotes);
   runtime.apiJson = vi.fn(async () => ({ ok: true }));
   runtime.refreshSelectedCronJob = vi.fn(async () => undefined);

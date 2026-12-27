@@ -1,7 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, readdirSync, mkdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { timingSafeEqual } from "node:crypto";
-import type { IncomingMessage } from "node:http";
 import type { RouteHandler } from "../../server-context.js";
 import type { SidebarPin } from "../../chat-ws/frames.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
@@ -12,6 +10,7 @@ import { loadSettings, saveSettings } from "../../settings.js";
 import { getRuntimeConfig, patchConfigFile, readConfigFile } from "../../config.js";
 import { unsafeWorkspaceReason } from "../../workspace/workspace-location.js";
 import { levenshtein } from "../../edit-distance.js";
+import { hasOperatorBearer } from "../../server/ws-operator-auth.js";
 
 /**
  * Why a request without the operator token may not apply `body`, or null when
@@ -32,23 +31,6 @@ export function agentSettingsRefusal(body: Record<string, unknown>): string | nu
     return `${widening.map((s) => s.field).join(", ")} can only be widened by the user (${places}). Use the \`setting\` tool, which asks the user to approve.`;
   }
   return null;
-}
-
-/**
- * True only when the request carries the real app auth token. The authenticated
- * UI always does; the agent's own self-calls carry the internal agent token
- * instead. Without it a request is held to agentSettingsRefusal — the
- * equivalent gate to the `setting` tool's approval prompt.
- */
-function hasValidOperatorToken(req: IncomingMessage, authToken: string): boolean {
-  const header = req.headers.authorization || "";
-  const provided = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (!provided || !authToken || provided.length !== authToken.length) return false;
-  try {
-    return timingSafeEqual(Buffer.from(provided), Buffer.from(authToken));
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -200,7 +182,7 @@ export const handlePreferencesRoutes: RouteHandler = async (method, url, req, re
       json(400, { error: `No such setting: ${undeclared.join(", ")}. GET /api/settings/schema lists every setting and who may change it.` });
       return true;
     }
-    if (!hasValidOperatorToken(req, runtimeConfig.authToken)) {
+    if (!hasOperatorBearer(req, runtimeConfig.authToken)) {
       const refusal = agentSettingsRefusal(body);
       if (refusal) { json(403, { error: refusal }); return true; }
     }

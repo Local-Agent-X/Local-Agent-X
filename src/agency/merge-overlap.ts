@@ -15,7 +15,7 @@
  */
 import { join } from "node:path";
 import { gitAsync } from "./worktree-core.js";
-import { locateInRepo } from "./repo-locate.js";
+import { isSameFolder, locateInRepo } from "./repo-locate.js";
 import { liveHolders, type HolderView } from "./work-claims.js";
 import { notesSince, postNote } from "./handover-notes.js";
 import { normRepoPath, repoPathsOverlap } from "./path-overlap.js";
@@ -42,17 +42,12 @@ function lines(out: string): string[] {
   return out.split("\n").map((l) => l.trim()).filter(Boolean);
 }
 
-function sameDir(a: string, b: string): boolean {
-  const n = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-  return n(a) === n(b);
-}
-
 /** The holder working in `worktreePath`, and the other live ones in its repo. */
 function holdersAround(f: MergeFacts): { mine: HolderView | undefined; others: HolderView[]; repoKey: string | null } {
   const place = locateInRepo(join(f.worktreePath, ".merge"));
   if (!place) return { mine: undefined, others: [], repoKey: null };
   const all = liveHolders(place.repoKey);
-  const mine = all.find((h) => sameDir(h.checkout, f.worktreePath));
+  const mine = all.find((h) => isSameFolder(h.checkout, f.worktreePath));
   return { mine, others: all.filter((h) => h !== mine), repoKey: place.repoKey };
 }
 

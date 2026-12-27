@@ -3,6 +3,7 @@
 // draw them in a window where inline handlers run, and every row and button is
 // clicked: a stored value may only ever be text, or data handed on unchanged.
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { build } from "esbuild";
 import { Window } from "happy-dom";
@@ -40,6 +41,7 @@ function openPage(answer: unknown) {
   runtime.AUTH_TOKEN = "test";
   runtime.fetch = async () => ({ json: async () => answer });
   runtime.setTimeout = () => 0;
+  window.eval(readFileSync(join(process.cwd(), "public", "js", "shared-escape.js"), "utf8"));
   window.eval(pageScript);
   const call = (name: string, ...args: unknown[]) => (runtime[name] as (...a: unknown[]) => Promise<void>)(...args);
   const record = () => {

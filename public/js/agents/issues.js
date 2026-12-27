@@ -3,7 +3,7 @@
 // an escalation in the inbox opens its issue here, to read, comment, change
 // status or delete.
 
-import { esc, timeAgo } from './helpers.js';
+import { timeAgo } from './helpers.js';
 import { idSegment, UNUSABLE_ID } from './id-segment.js';
 import { openAgentPanel, closeAgentDetail } from './panel.js';
 

@@ -3,6 +3,7 @@
 // real modules run with every request recorded: whatever a stored id says, the
 // request goes to that one role, run or issue, or it is not sent at all.
 import { beforeAll, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { build } from "esbuild";
 import { Window } from "happy-dom";
@@ -44,6 +45,7 @@ function openPage(answer: unknown) {
     sent.push({ method: init?.method ?? "GET", url });
     return { json: async () => answer };
   };
+  window.eval(readFileSync(join(process.cwd(), "public", "js", "shared-escape.js"), "utf8"));
   window.eval(pageScript);
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   const call = async (name: string, ...args: unknown[]) => {

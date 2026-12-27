@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Op } from "../ops/types.js";
@@ -54,6 +54,18 @@ describe("what a merge overlaps", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, () 
     commit(wt, "solo.ts", "two\n", "branch edits solo");
     recordClaims({ sessionId: "chat-b", opId: "op-b", paths: [join(repo, "solo.ts")], source: "written", displayName: "Tuning chat" });
     expect((await findMergeOverlaps(facts())).overlaps).toEqual([{ path: "solo.ts", with: "Tuning chat", why: "live-claim" }]);
+  });
+
+  it("knows the merging agent as itself when its worktree is named through a link", async () => {
+    commit(wt, "solo.ts", "two\n", "branch edits solo");
+    recordClaims({ sessionId: "agent-a", opId: "op-a", paths: [join(wt, "solo.ts")], source: "written", displayName: "Merging agent" });
+    const linked = join(wt, "..", "wt-link");
+    symlinkSync(wt, linked, "junction");
+    const f = { ...facts(), worktreePath: linked };
+    const { changed, overlaps } = await findMergeOverlaps(f);
+    expect(overlaps).toEqual([]);
+    noteMerged(f, changed, overlaps);
+    expect(notesSince(locateInRepo(join(repo, "x"))!.repoKey)).toMatchObject([{ sessionId: "agent-a", displayName: "Merging agent" }]);
   });
 
   it("reports nothing when the branch's files are its own", async () => {

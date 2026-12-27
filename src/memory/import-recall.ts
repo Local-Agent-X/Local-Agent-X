@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { utcDay } from "./utc-day.js";
 
 // Imported conversation history carries an ingest-owned import/<format>/<id>
 // path plus an exact importer source type. Current rows use source='import';
@@ -31,11 +32,6 @@ interface RangeOpts {
   maxTotalChars?: number;
 }
 
-const isoDay = (d: Date): string =>
-  new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
-    .toISOString()
-    .slice(0, 10);
-
 /**
  * Imported-conversation chunks whose stored date falls in [since, until]
  * (inclusive, UTC days; `until` defaults to `since`). Oldest→newest, bounded
@@ -51,8 +47,8 @@ export function recallImportsByDate(
   const maxCharsPerChunk = opts.maxCharsPerChunk ?? 1500;
   const maxTotalChars = opts.maxTotalChars ?? 16_000;
 
-  const from = isoDay(since);
-  const to = isoDay(until ?? since);
+  const from = utcDay(since);
+  const to = utcDay(until ?? since);
   if (to < from) return [];
 
   let rows: Array<{ date: string | null; session_id: string | null; path: string; text: string }>;
@@ -159,9 +155,9 @@ export function listNearbyImportDates(
   target: Date,
   windowDays = 12,
 ): string[] {
-  const center = isoDay(target);
-  const lo = isoDay(new Date(target.getTime() - windowDays * 86_400_000));
-  const hi = isoDay(new Date(target.getTime() + windowDays * 86_400_000));
+  const center = utcDay(target);
+  const lo = utcDay(new Date(target.getTime() - windowDays * 86_400_000));
+  const hi = utcDay(new Date(target.getTime() + windowDays * 86_400_000));
   try {
     const rows = db
       .prepare(

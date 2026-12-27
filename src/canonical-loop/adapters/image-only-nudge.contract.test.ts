@@ -414,3 +414,36 @@ describe("F. a photo sent mid-turn reaches every provider's wire", () => {
 		});
 	}
 });
+
+// Every provider wants all of a step's tool results straight after the calls,
+// so a screenshot's image follows the whole batch on every wire.
+describe("G. a screenshot never splits parallel tool results, on any provider", () => {
+	const PROVIDERS: Record<string, () => Promise<string>> = {
+		anthropic: async () => JSON.stringify(convertMessages((await pipeline(1)).params)),
+		codex: async () => JSON.stringify(codexItems((await pipeline(1)).params)),
+		gemini: async () => JSON.stringify(toGeminiContents((await pipeline(1)).transport)),
+		"openai-compat": async () => {
+			const input = await buildTurnInput(op(), 1, null);
+			return JSON.stringify(canonicalToChatParam(input.messages, input.pendingRedirect));
+		},
+	};
+	for (const [provider, wire] of Object.entries(PROVIDERS)) {
+		it(`${provider}: both results come before the image`, async () => {
+			row({ messageId: "u-0", turnIdx: 0, seqInTurn: 0, role: "user", content: { text: "look and read" } });
+			row({
+				messageId: "a-0", turnIdx: 0, seqInTurn: 1, role: "assistant",
+				content: { text: "", toolCalls: [{ id: "c1", name: "browser", arguments: "{}" }, { id: "c2", name: "read", arguments: "{}" }] },
+			});
+			row({
+				messageId: "r-0", turnIdx: 0, seqInTurn: 2, role: "tool_result",
+				content: { toolCallId: "c1", result: { text: "FIRST RESULT", images: [{ mime: "image/png", b64: PNG_B64 }] }, status: "ok" },
+			});
+			row({ messageId: "r-1", turnIdx: 0, seqInTurn: 3, role: "tool_result", content: { toolCallId: "c2", result: "SECOND RESULT", status: "ok" } });
+			const json = await wire();
+			const at = ["FIRST RESULT", "SECOND RESULT", PNG_B64].map((s) => json.indexOf(s));
+			expect(at[0]).toBeGreaterThan(-1);
+			expect(at[1]).toBeGreaterThan(at[0]);
+			expect(at[2]).toBeGreaterThan(at[1]);
+		});
+	}
+});

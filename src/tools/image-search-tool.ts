@@ -1,5 +1,6 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
-import { canonicalFetch, EgressRedirectBlocked, egressBlockedResult } from "./web-egress.js";
+import { BROWSER_USER_AGENT, canonicalFetch, EgressRedirectBlocked, egressBlockedResult } from "./web-egress.js";
+import { DDG_DID_NOT_RUN, fetchDuckDuckGo } from "./web-search-tool.js";
 import { wrapExternalContent } from "../sanitize.js";
 import { resolveServiceKey } from "../auth/resolve.js";
 
@@ -27,12 +28,11 @@ export interface ImageHit {
   page?: string;
 }
 
-const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0 Safari/537.36";
 const enc = encodeURIComponent;
 
 async function braveImages(query: string, max: number, apiKey: string, signal: AbortSignal): Promise<ImageHit[]> {
   const res = await canonicalFetch(`https://api.search.brave.com/res/v1/images/search?q=${enc(query)}&count=${max}`, {
-    headers: { "User-Agent": UA, Accept: "application/json", "X-Subscription-Token": apiKey }, signal,
+    headers: { "User-Agent": BROWSER_USER_AGENT, Accept: "application/json", "X-Subscription-Token": apiKey }, signal,
   });
   const json = (await res.json()) as { results?: { title?: string; url?: string; thumbnail?: { src?: string }; properties?: { url?: string } }[] };
   return (json.results ?? []).slice(0, max).flatMap((r) => {
@@ -44,16 +44,15 @@ async function braveImages(query: string, max: number, apiKey: string, signal: A
 
 async function ddgImages(query: string, max: number, signal: AbortSignal): Promise<ImageHit[]> {
   // DDG's image endpoint needs a `vqd` token minted by the HTML search page.
-  const tokenRes = await canonicalFetch(`https://duckduckgo.com/?q=${enc(query)}&iax=images&ia=images`, {
-    headers: { "User-Agent": UA, Accept: "text/html", "Accept-Language": "en-US,en;q=0.9" }, signal,
-  });
+  const tokenRes = await fetchDuckDuckGo(`https://duckduckgo.com/?q=${enc(query)}&iax=images&ia=images`, signal);
   const vqd = (await tokenRes.text()).match(/vqd=["']?([\d-]+)["']?/)?.[1];
-  if (!vqd) return [];
-  const res = await canonicalFetch(`https://duckduckgo.com/i.js?l=us-en&o=json&q=${enc(query)}&vqd=${vqd}&f=,,,&p=1`, {
-    headers: { "User-Agent": UA, Accept: "application/json", Referer: "https://duckduckgo.com/" }, signal,
-  });
-  const json = (await res.json()) as { results?: { image: string; thumbnail?: string; title?: string; width?: number; height?: number; source?: string; url?: string }[] };
-  return (json.results ?? []).slice(0, max).map((r) => ({
+  if (!vqd) throw new Error(DDG_DID_NOT_RUN);
+  const res = await fetchDuckDuckGo(`https://duckduckgo.com/i.js?l=us-en&o=json&q=${enc(query)}&vqd=${vqd}&f=,,,&p=1`, signal,
+    { Accept: "application/json", Referer: "https://duckduckgo.com/" });
+  // A body that is not JSON is the bot check's page; one that failed to arrive keeps its own error.
+  const json = (await res.json().catch((e) => { if (e instanceof SyntaxError) return {}; throw e; })) as { results?: { image: string; thumbnail?: string; title?: string; width?: number; height?: number; source?: string; url?: string }[] };
+  if (!json.results) throw new Error(DDG_DID_NOT_RUN);
+  return json.results.slice(0, max).map((r) => ({
     url: r.image, title: r.title ?? "", width: r.width ?? 0, height: r.height ?? 0, source: r.source ?? "duckduckgo",
     fallback: r.thumbnail && r.thumbnail !== r.image ? r.thumbnail : undefined,
     ...(r.url ? { page: r.url } : {}),
@@ -65,7 +64,7 @@ async function wikimediaImages(query: string, max: number, signal: AbortSignal):
   // rescues originals past the acquirer's 10MB/4096px caps.
   const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6` +
     `&gsrsearch=${enc(query)}&gsrlimit=${max}&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1600&format=json&origin=*`;
-  const res = await canonicalFetch(url, { headers: { "User-Agent": UA, Accept: "application/json" }, signal });
+  const res = await canonicalFetch(url, { headers: { "User-Agent": BROWSER_USER_AGENT, Accept: "application/json" }, signal });
   const json = (await res.json()) as { query?: { pages?: Record<string, { title: string; imageinfo?: { url: string; thumburl?: string; width: number; height: number; mime: string }[] }> } };
   const pages = json.query?.pages ? Object.values(json.query.pages) : [];
   const out: ImageHit[] = [];

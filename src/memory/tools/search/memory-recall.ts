@@ -3,8 +3,7 @@ import type { FactKind, RetainedFact } from "../../types.js";
 import { readDailyLogsInRange, listNearbyDailyLogDates } from "../../daily-log-range.js";
 import type { ImportChunkEntry } from "../../import-recall.js";
 import { localDate } from "../../retrieval-format.js";
-
-const isoOf = (d: Date): string => d.toISOString().slice(0, 10);
+import { endOfUtcDay, utcDay } from "../../utc-day.js";
 
 export function memoryRecallTool(memory: MemoryIndex) {
   return {
@@ -39,7 +38,7 @@ export function memoryRecallTool(memory: MemoryIndex) {
       const entity = args.entity ? String(args.entity) : undefined;
       const kind = args.kind as FactKind | undefined;
       const since = args.since ? new Date(String(args.since)) : undefined;
-      const until = args.until ? new Date(String(args.until)) : undefined;
+      const until = args.until ? endOfUtcDay(new Date(String(args.until))) : undefined;
 
       const memDir = (memory as unknown as { memoryDir: string }).memoryDir;
       let facts: RetainedFact[] = [];
@@ -84,8 +83,8 @@ export function memoryRecallTool(memory: MemoryIndex) {
           // confabulation, and forbid the worse failure: generalizing one empty
           // date into "we have no history that far back".
           const label = until
-            ? `${isoOf(since!)} – ${isoOf(until)}`
-            : isoOf(since!);
+            ? `${utcDay(since!)} – ${utcDay(until)}`
+            : utcDay(since!);
           const nearby = Array.from(
             new Set([
               ...listNearbyDailyLogDates(memDir, since!, 12),

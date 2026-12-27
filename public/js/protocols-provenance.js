@@ -9,13 +9,13 @@
 // load time.
 
 // Self-contained ON PURPOSE, and used for text positions here as well as
-// attributes. Three files declare a global esc() — shared-escape.js,
-// protocols.js, apps.js — and classic-script function declarations overwrite
-// the global binding, so the last <script> in app.html decides which one runs.
+// attributes. Classic-script function declarations overwrite the global binding,
+// so a second esc() in any later <script> of app.html would replace the one in
+// shared-escape.js.
 // An escaper used on agent-authored strings must not have its correctness
 // picked by script order. This one does the whole job itself: textContent →
 // innerHTML covers & < >, and both quote characters are added here rather than
-// borrowed. It is a strict superset of every esc() in the repo, so it is also
+// borrowed. It escapes everything esc() does, so it is also
 // correct in a text position — quotes just render as themselves.
 function escAttr(s) {
   const d = document.createElement('div');

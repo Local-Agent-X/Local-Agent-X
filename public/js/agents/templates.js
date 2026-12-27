@@ -6,7 +6,6 @@
 // opens one in the side panel to edit, and yours to delete. New agent starts
 // from any of them. GET /api/agents/templates lists only these.
 
-import { esc } from './helpers.js';
 import { idSegment, UNUSABLE_ID } from './id-segment.js';
 import { openAgentForm, closeAgentDetail } from './panel.js';
 

@@ -22,10 +22,8 @@ vi.mock("child_process", () => {
   return { ...api, default: api };
 });
 vi.mock("../desktop/src/server-process", () => ({ buildAugmentedPath: () => "augmented-path" }));
-vi.mock("../desktop/src/config", () => ({ getProjectRoot: () => "project-root" }));
 
-const { runStep } = await import("../desktop/src/reconcile-build");
-const { rebuildNativeModules } = await import("../desktop/src/native-rebuild");
+const { rebuildNativeModules, runStep } = await import("../desktop/src/reconcile-build");
 
 const CREDENTIALS = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "LAX_AUTH_TOKEN", "SOME_VENDOR_SECRET"];
 const NEEDED: Record<string, string> = {
@@ -42,7 +40,7 @@ afterEach(() => { vi.unstubAllEnvs(); });
 describe("the desktop app's npm", () => {
   it.each([
     ["the launch-time reconcile", () => runStep("npm", ["install"], "project-root")],
-    ["the native-module rebuild", () => rebuildNativeModules()],
+    ["the native-module rebuild", () => rebuildNativeModules("project-root")],
   ])("%s gets no credential, and still finds its programs and the registry", async (_name, launch) => {
     await launch();
 

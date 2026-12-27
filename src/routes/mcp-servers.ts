@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import type { RouteHandler } from "../server-context.js";
 import { jsonResponse, safeParseBody } from "../server-utils.js";
 import { MCPManager } from "../mcp-client/index.js";
@@ -8,15 +7,8 @@ import { forgetPeerToken } from "../mcp-client/peer-pairing.js";
 import { MCP_SERVER_CATALOG, findMcpCatalogEntry, mcpCatalogAddInput } from "../mcp-client/catalog.js";
 import { strictWebAccessRefusedHost } from "../security/layer/index.js";
 import { getRuntimeConfig } from "../config.js";
+import { hasOperatorBearer } from "../server/ws-operator-auth.js";
 import { handleMcpSignInRoutes } from "./mcp-sign-in.js";
-
-function hasOperatorToken(req: import("node:http").IncomingMessage): boolean {
-  const expected = getRuntimeConfig().authToken;
-  const header = req.headers.authorization || "";
-  const provided = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (!expected || provided.length !== expected.length) return false;
-  try { return timingSafeEqual(Buffer.from(provided), Buffer.from(expected)); } catch { return false; }
-}
 
 interface AddServerBody {
   name?: string; command?: string; args?: unknown; env?: unknown; executionMode?: unknown; manifest?: unknown;
@@ -176,7 +168,7 @@ export const handleMcpServerRoutes: RouteHandler = async (method, url, req, res,
   }
 
   if (method === "POST" && url.pathname === "/api/mcp/servers/trust") {
-    if (!hasOperatorToken(req)) { json(403, { error: "Trusted MCP approval requires an authenticated Settings action" }); return true; }
+    if (!hasOperatorBearer(req, getRuntimeConfig().authToken)) { json(403, { error: "Trusted MCP approval requires an authenticated Settings action" }); return true; }
     const body = await safeParseBody(req) as { name?: string; approved?: boolean } | null;
     if (body === null || !body.name || typeof body.approved !== "boolean") { json(400, { error: "name and approved are required" }); return true; }
     if (!mgr.setServerLocalTrust(body.name, body.approved)) { json(404, { error: "Trusted MCP server not found" }); return true; }

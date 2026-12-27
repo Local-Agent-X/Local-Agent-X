@@ -196,6 +196,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
   if (await answeredOutsideTurn(args, message, channel)) return;
 
   if (args.slashCommands !== false) message = await expandSlash(message, sessionId);
+  const unexpandedMessage = message === args.message ? undefined : args.message;
 
   await answerPendingCards(args);
 
@@ -362,7 +363,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
     runtimeInstalled = true;
 
     const result = await runCanonicalChat({
-      message, sentIds: parseSentMessageIds(args), sessionId, prepared, sessionTools, session, ctx, requestRole, channel,
+      message, unexpandedMessage, sentIds: parseSentMessageIds(args), sessionId, prepared, sessionTools, session, ctx, requestRole, channel,
       threatEngine: wiring.threatEngine,
       abortSignal: turnAbort.signal,
       primaryEventProxy: wiring.primaryEventProxy,

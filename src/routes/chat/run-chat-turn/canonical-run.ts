@@ -27,6 +27,10 @@ const TURN_ERROR_MESSAGE_MAX = 240;
 
 export interface CanonicalRunInput {
   message: string;
+  /** The message as it was sent, when a slash command in it was expanded into
+   *  `message`: memory learns from this, not from the command's instructions.
+   *  Absent: nothing was expanded. */
+  unexpandedMessage?: string;
   /** The ids the message was sent under; its session row keeps them. */
   sentIds?: SentMessageIds;
   sessionId: string;
@@ -67,7 +71,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
 
   const turnStart = Date.now();
   // Read now: a user stop can release the slot, and the record with it, before the save.
-  const typedAtStart = learnableText(sessionId, message);
+  const typedAtStart = learnableText(sessionId, input.unexpandedMessage ?? message);
   const appWords = startedWithAppWords(sessionId);
   // A turn starting cancels an auto-continue not yet sent: it answers the chat instead.
   const cutOff = await import("../../../auto-build/continue-cut-off-turn.js");
@@ -243,9 +247,10 @@ async function opEndedFailed(opId: string): Promise<boolean> {
 interface PersistInput {
   canonicalOpId: string;
   message: string;
-  /** What memory may learn from as the user's words: the part of `message`
-   *  they wrote (session/turn-starter.ts learnableText) and, in a turn that
-   *  answers the app's words, what they typed while it ran. Absent: all of `message`. */
+  /** What memory may learn from as the user's words: the part of the message
+   *  they wrote, as they typed it (session/turn-starter.ts learnableText) and, in
+   *  a turn that answers the app's words, what they typed while it ran. Absent:
+   *  all of `message`. */
   typedText?: string;
   /** CanonicalRunInput.sentIds, for a message with no op row to read them from. */
   sentIds?: SentMessageIds;

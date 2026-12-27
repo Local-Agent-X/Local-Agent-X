@@ -75,11 +75,14 @@ export function turnStarterOf(sessionId: string | undefined): TurnStarter | null
 /** The part of `message`, which the session's running turn answers, that
  *  memory may learn from as the user's words: of a message the app posted,
  *  only what the owner typed in it, "" when nothing; "" for one the page wrote
- *  and the owner sent with a button. Any other turn's message, and one with no
- *  turn on record, is taken whole. */
+ *  and the owner sent with a button; "" for one someone else sent. The owner's
+ *  own message is taken whole, so pass it as they typed it, before a slash
+ *  command in it is expanded. One with no turn on record is taken whole too: a
+ *  stop can release the owner's turn, and its record, before this is asked. */
 export function learnableText(sessionId: string, message: string): string {
   const starter = turnStarterOf(sessionId);
   if (starter?.who === "app") return starter.typedText ?? "";
+  if (starter?.who === "other") return "";
   return starter?.who === "owner" && starter.composedByApp ? "" : message;
 }
 

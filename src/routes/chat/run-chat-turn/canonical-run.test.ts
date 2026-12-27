@@ -557,7 +557,7 @@ describe("runCanonicalChat — the part of the message memory may take as the us
 		["the owner's message, whole", { who: "owner" }, message],
 		["none of a message the app sent", { who: "app" }, ""],
 		["only what the owner typed in a message the app sent", { who: "app", typedText: "and no peanuts please" }, "and no peanuts please"],
-		["someone else's message, whole", { who: "other", by: "a WhatsApp message from Sam" }, message],
+		["none of someone else's message", { who: "other", by: "a WhatsApp message from Sam" }, ""],
 		["the whole message when nobody is on record", null, message],
 	];
 

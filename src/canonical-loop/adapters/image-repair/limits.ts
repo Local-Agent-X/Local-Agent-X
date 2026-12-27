@@ -59,7 +59,7 @@ export const IMAGE_LIMITS = {
     formats: ["image/png", "image/jpeg", "image/webp"],
   },
   "openai-compatible": {
-    source: "No documented limit (Ollama, llama.cpp, vLLM, LM Studio, Cerebras, a custom endpoint); PNG and JPEG are the types every one of them decodes",
+    source: "No documented limit (Ollama, llama.cpp, vLLM, LM Studio, a custom endpoint); PNG and JPEG are the types every one of them decodes",
     formats: ["image/png", "image/jpeg"],
   },
 } as const satisfies Record<string, WireImageLimits>;

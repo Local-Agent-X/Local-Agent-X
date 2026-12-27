@@ -12,7 +12,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Readable } from "node:stream";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -96,7 +96,7 @@ import { PROVIDERS } from "../../providers/registry.js";
 /** Entries the route gates on a credential. `local` is gated on runtime
  *  discovery and `ollama-cloud` is listed keyless as a connect affordance —
  *  both are documented divergences in providers.ts, so neither belongs here. */
-const CREDENTIAL_GATED: ProviderId[] = ["xai", "gemini", "cerebras", "codex", "anthropic", "anthropic-api", "openai", "custom"];
+const CREDENTIAL_GATED: ProviderId[] = ["xai", "gemini", "codex", "anthropic", "anthropic-api", "openai", "custom"];
 
 /** A SecretsStore with the real `has`/`get` split: `has` is entry presence,
  *  `get` is the stored value. An entry holding "" is present but unusable. */
@@ -182,8 +182,8 @@ describe("GET /api/providers — availability comes from the canonical probe", (
       {},
       { GEMINI_API_KEY: "" },
       { GEMINI_API_KEY: "gem-key", XAI_API_KEY: "" },
-      { XAI_API_KEY: "xai-key", CEREBRAS_API_KEY: "", CUSTOM_API_KEY: "custom-key" },
-      { OPENAI_API_KEY: "", CEREBRAS_API_KEY: "cb-key" },
+      { XAI_API_KEY: "xai-key", CUSTOM_API_KEY: "custom-key" },
+      { OPENAI_API_KEY: "", CUSTOM_API_KEY: "" },
       { ANTHROPIC_API_KEY: "sk-ant-api03-saved" },
       { ANTHROPIC_API_KEY: "" },
     ];
@@ -231,6 +231,31 @@ describe("GET /api/providers — availability comes from the canonical probe", (
     const store = makeStore({});
     expect(await listedProviders(store, "sk-from-config")).toContain("openai");
     expect(probe("openai", store, "sk-from-config")).toBe(true);
+  });
+});
+
+describe("GET /api/providers — a saved provider LAX does not have", () => {
+  it("reports the choice as it is stored, connected to nothing, and changes neither it nor its key", async () => {
+    settingsBag = { provider: "cerebras", model: "gpt-oss-120b" };
+    const vault = { CEREBRAS_API_KEY: "saved-key", XAI_API_KEY: "xai-key" };
+    const store = makeStore(vault);
+    const { status, body } = await request("GET", "/api/providers", store);
+
+    expect(status).toBe(200);
+    expect(body.current).toMatchObject({ provider: "cerebras", model: "gpt-oss-120b" });
+    const listed = body.providers as Array<{ id: string; active: boolean }>;
+    expect(listed.map((p) => p.id)).not.toContain("cerebras");
+    expect(listed.filter((p) => p.active)).toEqual([]);
+    expect(savedSettings).toEqual([]);
+    expect(store.get("CEREBRAS_API_KEY")).toBe("saved-key");
+  });
+
+  it("shows a chat pinned to one the same way, not as a chat on the default", async () => {
+    settingsBag = { provider: "xai", model: "grok-4.3" };
+    writeFileSync(pinFile.path, JSON.stringify({ pins: { "chat-a": { provider: "cerebras", model: "gpt-oss-120b", setAt: "2026-12-01T00:00:00.000Z" } } }));
+    const { body } = await request("GET", "/api/providers?session=chat-a", makeStore({ XAI_API_KEY: "xai-key" }));
+    expect(body.current).toMatchObject({ provider: "cerebras", model: "gpt-oss-120b", pinned: true });
+    expect((body.providers as Array<{ active: boolean }>).filter((p) => p.active)).toEqual([]);
   });
 });
 

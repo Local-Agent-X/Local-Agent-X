@@ -88,7 +88,6 @@ const DRIVE_TIER: Record<ProviderId, { tier?: "priority"; why: string }> = {
   gemini: { why: "not measured in Handler mode" },
   local: { why: "a model on this machine has no serving tier" },
   "ollama-cloud": { why: "not measured in Handler mode" },
-  cerebras: { why: "not measured in Handler mode" },
   custom: { why: "an endpoint LAX does not know the tiers of" },
 };
 

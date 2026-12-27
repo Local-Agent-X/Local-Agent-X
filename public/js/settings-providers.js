@@ -35,7 +35,6 @@ function loadToolsList() {
 const PROVIDER_KEY_CONFIG = {
   xai: { label: 'xAI API Key', placeholder: 'xai-...', hint: 'Get your key at console.x.ai', secretName: 'XAI_API_KEY' },
   gemini: { label: 'Google API Key', placeholder: 'AIza...', hint: 'Get your key at ai.google.dev', secretName: 'GEMINI_API_KEY' },
-  cerebras: { label: 'Cerebras API Key', placeholder: 'csk-...', hint: 'Get your key at cloud.cerebras.ai — free tier includes 1M tokens/day', secretName: 'CEREBRAS_API_KEY' },
   openai: { label: 'OpenAI API Key', placeholder: 'sk-...', hint: 'Get your key at platform.openai.com/api-keys', secretName: 'OPENAI_API_KEY' },
   'anthropic-api': { label: 'Anthropic API Key', placeholder: 'sk-ant-api03-...', hint: 'Get your key at console.anthropic.com — pay-as-you-go, billed to your Anthropic account (the subscription sign-in is the separate "Anthropic Claude" entry)', secretName: 'ANTHROPIC_API_KEY' },
   custom: { label: 'API Key', placeholder: 'Enter API key...', hint: 'Key for your custom OpenAI-compatible provider', secretName: 'CUSTOM_API_KEY' },
@@ -156,7 +155,8 @@ async function onProviderChange(provider, keepModel) {
     if (ollamaStatus) ollamaStatus.style.display = 'none';
     if (hint) {
       if (provider === 'custom') hint.innerHTML = 'Enter the model name from your provider. <br><label class="field-label" style="margin-top:8px">Base URL</label><input class="field-input" id="cfg-custom-url" placeholder="https://api.example.com/v1" value="" style="margin-top:4px" /><div style="font-size:.6rem;color:var(--muted);margin-top:4px">Any OpenAI-compatible API endpoint (e.g. https://api.deepseek.com/v1)</div>';
-      else hint.textContent = '';
+      else hint.textContent = document.getElementById('cfg-provider')?.selectedOptions?.[0]?.dataset.unavailable
+        ? provider + ' is not available in Local Agent X. Pick another provider: chats on this one will not run. Any key you saved for it is still in Secrets.' : '';
     }
   }
   updateApiKeyField(provider);

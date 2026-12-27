@@ -24,7 +24,6 @@ const CONVERTER: Record<keyof typeof PROVIDERS, Converter> = {
   gemini: "canonical-to-transport",
   openai: "canonical-to-chat-param",
   xai: "canonical-to-chat-param",
-  cerebras: "canonical-to-chat-param",
   local: "canonical-to-chat-param",
   "ollama-cloud": "canonical-to-chat-param",
   custom: "canonical-to-chat-param",

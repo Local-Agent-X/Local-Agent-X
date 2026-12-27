@@ -74,6 +74,14 @@ describe("opening Settings, then SAVE without touching the model", () => {
     expect(await page.save()).toMatchObject({ provider: "anthropic", model });
   });
 
+  it("a provider the app does not have is shown as not available, and SAVE keeps it", async () => {
+    const page = await openSettings({ provider: "cerebras", model: "gpt-oss-120b" });
+    expect(page.el("cfg-provider").value).toBe("cerebras");
+    expect((page.el("cfg-provider") as unknown as HTMLSelectElement).selectedOptions[0].textContent).toBe("cerebras (not available)");
+    expect(page.el("cfg-model-hint").textContent).toMatch(/cerebras is not available in Local Agent X\. Pick another provider/);
+    expect(await page.save()).toMatchObject({ provider: "cerebras", model: "gpt-oss-120b" });
+  });
+
   it("keeps a model that is not in the list, shown as a custom model", async () => {
     const page = await openSettings({ provider: "anthropic", model: "claude-private" });
     expect(page.select.value).toBe("__custom__");

@@ -52,7 +52,6 @@ const PROVIDER_IMAGE_REPAIR: Record<ProviderId, { site: CallSite; wire: ImageWir
   local: { site: "openai-compat stream-once", wire: "openai-compatible" },
   "ollama-cloud": { site: "openai-compat stream-once", wire: "openai-compatible" },
   gemini: { site: "gemini-native", wire: "gemini" },
-  cerebras: { site: "openai-compat stream-once", wire: "openai-compatible" },
   custom: { site: "openai-compat stream-once", wire: "openai-compatible" },
 };
 

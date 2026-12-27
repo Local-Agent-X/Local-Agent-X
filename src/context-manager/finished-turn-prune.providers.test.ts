@@ -27,7 +27,6 @@ const WINDOWS: Record<ProviderId, number[]> = {
   openai: [effectiveContextWindow("gpt-6.2-sol"), effectiveContextWindow("gpt-4o")],
   xai: [effectiveContextWindow("grok-4.7")],
   gemini: [effectiveContextWindow("gemini-4-carbon")],
-  cerebras: [effectiveContextWindow("gpt-oss-120b")],
   "ollama-cloud": [effectiveContextWindow("gpt-oss-120b")],
   local: [262_144, 131_072, 32_768],
   custom: [effectiveContextWindow("custom-model")],

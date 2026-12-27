@@ -13,9 +13,8 @@
 export const LITELLM_PRICES_URL =
   "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 
-/** litellm_provider values that ARE the vendor we bill through. Cerebras is
- *  here because it is the provider our gpt-oss / GLM rows are billed on. */
-export const FIRST_PARTY_PROVIDERS = ["anthropic", "openai", "gemini", "xai", "cerebras"];
+/** litellm_provider values that ARE the vendor we bill through. */
+export const FIRST_PARTY_PROVIDERS = ["anthropic", "openai", "gemini", "xai"];
 
 /** Relative tolerance — the source stores floats like 2e-07, so 0.2/1e6 must
  *  equal it without an exact-bit comparison. */
@@ -83,7 +82,7 @@ function isPricedFirstParty(entry) {
 }
 
 /** The first-party entry for our model id: the plain key (anthropic / openai
- *  list plain ids) or `<provider>/<id>` (xai/, gemini/, cerebras/). Returns
+ *  list plain ids) or `<provider>/<id>` (xai/, gemini/). Returns
  *  null when there is none, or `{ ambiguous }` when two first-party entries
  *  disagree — neither is a confident match then. */
 export function findSourceEntry(source, id) {

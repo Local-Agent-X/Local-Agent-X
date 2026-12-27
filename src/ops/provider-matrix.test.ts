@@ -10,7 +10,7 @@ describe("provider profiles", () => {
 
   it("lists every provider with its ceiling and locks, and nothing that claims to be live", () => {
     const profiles = providerProfiles();
-    expect(profiles.length).toBeGreaterThanOrEqual(6);
+    expect(profiles.map((p) => p.id)).toEqual(["httpKeyOpenAi", "cliOauthAnthropic", "httpKeyXai", "httpKeyGemini", "localHttpOllama"]);
     const local = profiles.find((p) => p.id === "localHttpOllama");
     expect(local).toEqual({ id: "localHttpOllama", label: "Local model (Ollama)", maxConcurrent: 1, resourceLocks: ["gpu:0"] });
     for (const p of profiles) {

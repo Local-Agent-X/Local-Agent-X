@@ -36,7 +36,6 @@ const KEEP_ALIVE: Record<ProviderId, KeepAlive> = {
   gemini: { how: "none", why: "Gemini's implicit cache publishes no lifetime that a request renews; its explicit caches are a separate, billed store, not a keep-alive." },
   local: { how: "none", why: "A local server keeps the prompt's state as long as the model stays loaded, which the residency hold already does (local-runtimes/residency.ts); nothing expires to renew." },
   "ollama-cloud": { how: "none", why: "Hosted Ollama publishes no prompt cache lifetime that a request renews." },
-  cerebras: { how: "none", why: "Cerebras publishes no prompt cache lifetime that a request renews." },
   custom: { how: "none", why: "An endpoint the user adds can be anything; nothing is known about its cache to renew." },
 };
 

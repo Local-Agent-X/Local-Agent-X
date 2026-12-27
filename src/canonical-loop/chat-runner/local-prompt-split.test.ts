@@ -143,7 +143,6 @@ describe("per-message notices", () => {
     "anthropic-api": "split",
     "ollama-cloud": "split",
     gemini: "split",
-    cerebras: "split",
     custom: "split",
   };
 

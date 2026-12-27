@@ -13,7 +13,7 @@
  *     plain proc.kill leaks the descendant), and the runner promise rejects.
  *     Refused unless developer_mode is on (tools/build-app-cli-gate.ts).
  *
- *   - in-canonical-sub-agent (qwen, cerebras, grok, gemini, local, …):
+ *   - in-canonical-sub-agent (qwen, grok, gemini, local, …):
  *     delegates to the user's selected provider's HTTP adapter so the
  *     loop drives a real turn_loop with the write/read/edit/bash/glob tools.
  *     The persona prompt is the app-builder template's systemPrompt; the

@@ -23,7 +23,7 @@ import { join } from "node:path";
 import type { AgentModelPin } from "../agents/types.js";
 import { modelPinFromArg } from "../agents/spawn-model.js";
 import { isCloudModelTarget, isPrivateSession } from "../session/private-session.js";
-import { PROVIDER_IDS } from "../providers/provider-ids.js";
+import { unavailableProviderMessage } from "../providers/provider-ids.js";
 import { loadSettings } from "../settings.js";
 import type { JudgmentProvider } from "../classifiers/judgment-provider-scope.js";
 
@@ -38,8 +38,10 @@ export interface BuildModels {
   handoff?: AgentModelPin;
 }
 
+/** Kept even when its provider is one LAX no longer has: dropped here, the
+ *  role would run on another provider without a word (unavailableBuildModel). */
 const isPin = (v: unknown): v is AgentModelPin =>
-  !!v && typeof v === "object" && (PROVIDER_IDS as readonly string[]).includes((v as AgentModelPin).provider) && typeof (v as AgentModelPin).model === "string";
+  !!v && typeof v === "object" && typeof (v as AgentModelPin).provider === "string" && typeof (v as AgentModelPin).model === "string";
 
 /** The project's saved choice; empty when none was picked or the file is unreadable. */
 export function readBuildModels(projectDir: string): BuildModels {
@@ -112,6 +114,15 @@ export function privateBuildRefusal(sessionId: string | undefined, models: Build
   return `This chat is private, so its build cannot run on a cloud model: pick a model on this machine for the ${named.join(" and the ")}.`;
 }
 
+/** Why a kept choice cannot run: its provider is not one LAX has. Null when all can. */
+function unavailableBuildModel(models: BuildModels): string | null {
+  for (const role of ["boss", "worker", "handoff"] as const) {
+    const why = unavailableProviderMessage(models[role]?.provider);
+    if (why) return `This project's ${role} model is ${models[role]!.provider}/${models[role]!.model}. ${why}`;
+  }
+  return null;
+}
+
 /** What a cloud boss of local workers sees, said at build start. */
 export function hybridNotice(models: BuildModels): string {
   if (!isCloud(models.boss) || !models.worker || isCloud(models.worker)) return "";
@@ -144,6 +155,10 @@ export function settleBuildModels(
   if (refusal) {
     return { refused: blocked(refusal, { layer: "app-build", recovery: "Ask the user to pick a model on this machine for the build, then run it with that as boss_model and worker_model." }) };
   }
+  const unavailable = unavailableBuildModel(chosen.models);
+  if (unavailable) {
+    return { refused: blocked(unavailable, { layer: "app-build", recovery: "Ask the user which model to use instead, then run the build again with it as boss_model, worker_model or handoff_model (handoff_model also takes `off`)." }) };
+  }
   if (chosen.changed) saveBuildModels(projectDir, chosen.models);
   return { models: chosen.models };
 }
@@ -170,6 +185,8 @@ export function buildProjectDir(fallback: string): string {
 export async function bossUnreachable(projectDir: string): Promise<string | null> {
   const boss = readBuildModels(projectDir).boss;
   if (!boss || !isCloud(boss)) return null;
+  const unavailable = unavailableBuildModel({ boss });
+  if (unavailable) return unavailable;
   const ctx = await bossJudgmentProvider(projectDir);
   const { classifyWithLLM } = await import("../classifiers/classify-with-llm.js");
   const answer = await classifyWithLLM<string>({

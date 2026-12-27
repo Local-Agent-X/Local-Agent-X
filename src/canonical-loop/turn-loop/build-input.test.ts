@@ -249,7 +249,7 @@ describe("buildTurnInput — situational-awareness wiring", () => {
     const WIRE_BY_PROVIDER: Record<ProviderId, () => Array<string | undefined>> = {
       anthropic, "anthropic-api": anthropic, codex, gemini,
       xai: openaiCompat, openai: openaiCompat, local: openaiCompat,
-      "ollama-cloud": openaiCompat, cerebras: openaiCompat, custom: openaiCompat,
+      "ollama-cloud": openaiCompat, custom: openaiCompat,
     };
     expect(Object.keys(WIRE_BY_PROVIDER).sort()).toEqual([...PROVIDER_IDS].sort());
     for (const [provider, wire] of Object.entries(WIRE_BY_PROVIDER)) {

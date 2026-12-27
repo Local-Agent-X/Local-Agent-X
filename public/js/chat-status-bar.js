@@ -299,7 +299,7 @@ function updateStatusBar(force) {
   const providerName = connected ? activeP.name : laxProviderLabel(currentProvider);
   const chipTitle = connected
     ? 'Provider · model · thinking depth — click to change. Hover a model in the menu to set thinking depth.'
-    : `${providerName} is selected but has no credential on this machine, so it is not in the picker and turns against it will fail. Click to connect it or switch provider.`;
+    : laxDisconnectedReason(data?.current?.provider);
   const modelChip = `<button id="model-chip" class="model-chip${connected ? '' : ' disconnected'}" onclick="toggleModelMenu(event)" aria-haspopup="true"
     title="${esc(chipTitle)}">
     ${connected ? '' : '<span class="mc-warn" aria-hidden="true">&#9888;</span>'}<span class="mc-provider">${esc(providerName)}</span><span class="mc-caret mc-provider-sep">&#9654;</span><span class="mc-model">${esc(currentModel)}</span><span class="mc-caret mc-effort-sep">&#183;</span><span class="mc-effort">Think&nbsp;${esc(effortShort)}</span>

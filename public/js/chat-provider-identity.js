@@ -69,3 +69,15 @@ function laxProviderLabel(id) {
   if (!id) return '—';
   return (_providerLabels && _providerLabels[id]) || id;
 }
+
+// Why turns on the selected provider will fail, for the chip's tooltip. A stored
+// choice naming a provider this app does not have (one it stopped supporting)
+// has nothing to connect, only another to pick. An empty label map is a
+// registry that did not load, which proves nothing.
+function laxDisconnectedReason(id) {
+  const known = _providerLabels || {};
+  if (id && Object.keys(known).length > 0 && !(id in known)) {
+    return `${id} is not available in Local Agent X, so turns against it will fail. Click to pick another provider.`;
+  }
+  return `${laxProviderLabel(id)} is selected but has no credential on this machine, so it is not in the picker and turns against it will fail. Click to connect it or switch provider.`;
+}

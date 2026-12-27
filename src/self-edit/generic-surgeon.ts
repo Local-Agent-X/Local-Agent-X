@@ -1,6 +1,6 @@
 /**
  * Generic (non-CLI) self_edit surgeon — the last-resort surgeon for providers
- * with no coding CLI (gemini / cerebras / ollama / local / custom) AND no other
+ * with no coding CLI (gemini / ollama / local / custom) AND no other
  * CLI surgeon installed. Instead of spawning an external binary it drives LAX's
  * OWN agent loop (runAgentViaCanonical) scoped to the worktree, on whatever
  * provider the user is configured for.

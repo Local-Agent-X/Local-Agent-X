@@ -35,7 +35,7 @@ import { resolveSubmittedWorkRoot } from "./work-root.js";
 import { clearSessionWorkRoot, resolveAgentPath, setSessionWorkRoot } from "../../workspace/paths.js";
 import { operationIdOf, sessionIdOf } from "../../tool-execution/internal-args.js";
 import type { Op, OpLane, OpVisibility } from "../types.js";
-import type { ProviderId } from "../../providers/provider-ids.js";
+import { unavailableProviderMessage, type ProviderId } from "../../providers/provider-ids.js";
 import type { ReasoningEffort } from "../../providers/reasoning-effort.js";
 
 export interface SubmitArgs {
@@ -81,7 +81,9 @@ export async function configureDelegatedRuntime(
     getRuntimeConfig(),
     getOrInitSecretsStore(dataDir),
     dataDir,
-    routing.targetPin?.provider ?? routing.preferredProvider,
+    // The preference is a hint a model wrote, often a profile id: one that
+    // names no provider is no preference. The pin is the user's own choice.
+    routing.targetPin?.provider ?? (unavailableProviderMessage(routing.preferredProvider) ? undefined : routing.preferredProvider),
     routing.targetPin?.model,
   );
   const runtime = await resolveProviderRuntime(resolved.provider as import("../../providers/provider-ids.js").ProviderId, resolved.model, {

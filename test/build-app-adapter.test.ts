@@ -372,7 +372,7 @@ describe("createAppBuildAdapter — in-canonical-sub-agent strategy", () => {
     };
     const adapter = await createAppBuildAdapter({
       strategy: "in-canonical-sub-agent",
-      provider: "cerebras",
+      provider: "gemini",
       appName: "m",
       appDir: "/tmp/m",
       appUrl: "http://localhost/m",

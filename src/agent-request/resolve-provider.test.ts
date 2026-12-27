@@ -67,7 +67,6 @@ vi.mock("../providers/registry.js", () => {
     local: mk("qwen2:7b", "http"),
     "ollama-cloud": mk("gpt-oss-120b", "http"),
     gemini: mk("gemini-2.5-pro", "http"),
-    cerebras: mk("gpt-oss-120b", "http"),
     custom: mk("custom-model", "http"),
   };
   for (const [id, meta] of Object.entries(PROVIDERS)) {
@@ -234,6 +233,43 @@ describe("resolveProvider — provider-switch surfacing (PR-12)", () => {
       to: "xai",
       reason: "credential-unavailable",
     });
+  });
+});
+
+/**
+ * A provider LAX stopped supporting (Cerebras, removed 2026-12-26) stays in the
+ * settings, chat pins and jobs of whoever had picked it. It used to read as "no
+ * provider chosen", so the turn ran on whichever other provider had a sign-in.
+ */
+describe("resolveProvider — a stored provider LAX does not have", () => {
+  beforeEach(() => {
+    credsPresent.clear();
+    credsResolvable.clear();
+    credsPresent.add("anthropic").add("xai");
+    localModels = [{ name: "qwen2:7b" }];
+  });
+
+  it("refuses a saved one by name instead of running another provider", async () => {
+    savedSettings = { provider: "cerebras", model: "gpt-oss-120b" };
+    await expect(resolveProvider(CONFIG, SECRETS, "/tmp")).rejects.toThrow(/"cerebras" is not available in Local Agent X.*Pick another provider/);
+    expect(savedSettings).toEqual({ provider: "cerebras", model: "gpt-oss-120b" });
+  });
+
+  it("refuses a chat's or a job's own pick of one, over a default that works", async () => {
+    savedSettings = { provider: "anthropic" };
+    await expect(resolveProvider(CONFIG, SECRETS, "/tmp", "cerebras", "gpt-oss-120b")).rejects.toThrow(/"cerebras" is not available/);
+  });
+
+  it("runs a chat pinned to a provider that works, whatever the default is", async () => {
+    savedSettings = { provider: "cerebras" };
+    await expect(resolveProvider(CONFIG, SECRETS, "/tmp", "xai", "grok-4.3")).resolves.toMatchObject({ provider: "xai", model: "grok-4.3" });
+  });
+
+  it("strict local-only mode still runs on this machine, and says what it left", async () => {
+    savedSettings = { provider: "cerebras", model: "gpt-oss-120b" };
+    const strict = { ...CONFIG, localOnlyMode: true, ollamaUrl: "http://127.0.0.1:11434" };
+    const res = await resolveProvider(strict, SECRETS, "/tmp");
+    expect(res).toMatchObject({ provider: "local", model: "qwen2:7b", providerSwitch: { from: "cerebras", to: "local", reason: "local-only" } });
   });
 });
 

@@ -1,6 +1,6 @@
 import { MIN_MAX_ITERATIONS, type LAXConfig } from "../types.js";
 import type { SecretsStore } from "../secrets.js";
-import { PROVIDER_IDS, type ProviderId } from "../providers/provider-ids.js";
+import { PROVIDER_IDS, unavailableProviderMessage, type ProviderId } from "../providers/provider-ids.js";
 import { PROVIDERS, isHttpProvider } from "../providers/registry.js";
 import { providerServesModel } from "../providers/model-catalog.js";
 import { rerouteToCredentialedProvider } from "../providers/credential-reroute.js";
@@ -30,7 +30,8 @@ const isProviderId = (s: string): s is ProviderId =>
  *  than reroute. Anything the probe merely failed to SEE (env-only keys — see
  *  auth-provider.ts) is honored instead of reported here. */
 export interface ProviderSwitch {
-  from: ProviderId;
+  /** A stored id LAX has no provider for only when `reason` is `local-only`. */
+  from: string;
   to: ProviderId;
   reason: "credential-unavailable" | "local-only";
 }
@@ -72,7 +73,8 @@ export async function resolveProvider(
   secretsStore: SecretsStore,
   dataDir: string,
   /** Optional override — forces this provider id if creds are available;
-   *  falls through to the normal auto-detect chain otherwise. */
+   *  falls through to the normal auto-detect chain otherwise. An id LAX has
+   *  no provider for, here or saved, throws (unavailableProviderMessage). */
   providerOverride?: string,
   /** Optional model override. Takes precedence over `saved.model` and the
    *  provider registry default. Only honored when non-empty. */
@@ -111,6 +113,9 @@ export async function resolveProvider(
   let provider: ProviderId | "" = "";
   let providerWasOverridden = false;
   const savedProvider = String(saved.provider || "");
+  const askedFor = providerOverride || savedProvider;
+  const unavailable = isLocalOnlyMode(config) ? null : unavailableProviderMessage(askedFor);
+  if (unavailable) throw new Error(unavailable);
   // The provider the caller/settings actually asked for — a valid override
   // wins, else the saved provider. Empty on a fresh install with no
   // preference. Used below to tell an UNREQUESTED forced fallback (a silent
@@ -203,8 +208,8 @@ export async function resolveProvider(
       `rerouted to '${provider}'. Dropping model override; using ${provider} default.`,
     );
   }
-  if (isLocalOnlyMode(config) && requestedProvider && requestedProvider !== provider) {
-    providerSwitch = { from: requestedProvider, to: provider, reason: "local-only" };
+  if (isLocalOnlyMode(config) && askedFor && askedFor !== provider) {
+    providerSwitch = { from: askedFor, to: provider, reason: "local-only" };
     effectiveModelOverride = undefined;
   }
 

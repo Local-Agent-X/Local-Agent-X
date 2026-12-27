@@ -34,7 +34,6 @@ const PROVIDER_SITES: Record<ProviderId, Site> = {
   openai: "openai-compat",
   local: "openai-compat",
   "ollama-cloud": "openai-compat",
-  cerebras: "openai-compat",
   custom: "openai-compat",
 };
 

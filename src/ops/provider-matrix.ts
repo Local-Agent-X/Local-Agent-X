@@ -104,11 +104,6 @@ export function bootstrapProviderMatrix(): void {
     resourceLocks: [],
   });
   registerProvider({
-    id: "httpKeyCerebras", label: "Cerebras (HTTP)",
-    maxConcurrent: 4,
-    resourceLocks: [],
-  });
-  registerProvider({
     id: "localHttpOllama", label: "Local model (Ollama)",
     maxConcurrent: 1,
     resourceLocks: ["gpu:0"],

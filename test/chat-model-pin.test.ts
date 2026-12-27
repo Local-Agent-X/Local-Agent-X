@@ -35,9 +35,9 @@ const apiFetch = vi.fn(async (url: string, init?: { body?: string }) => {
 
 function load(): Bar {
   return new Function(
-    "esc", "laxResolveActiveProvider", "laxProviderLabel", "isProvidersComplete", "apiFetch", "chatModeOf",
+    "esc", "laxResolveActiveProvider", "laxProviderLabel", "laxDisconnectedReason", "isProvidersComplete", "apiFetch", "chatModeOf",
     `${source}\nreturn { laxSwitchModel, loadProviders, laxGetSavedEffort, laxOnSessionModelChanged, laxMakeChatPrivate, updateStatusBar };`,
-  )((s: unknown) => String(s), () => null, (id: string) => id, () => true, apiFetch, chatModeOf);
+  )((s: unknown) => String(s), () => null, (id: string) => id, (id: string) => id, () => true, apiFetch, chatModeOf);
 }
 
 let bar: Bar;

@@ -153,9 +153,6 @@ export const PRICING: Record<string, ModelPricing> = {
   "gemini-3.1-flash-lite": { input: 0.25, output: 1.5 },
   "gemini-3-flash-preview": { input: 0.5, output: 3 },
   "gemini-2.5-flash-lite": { input: 0.1, output: 0.4 },
-  // Cerebras (OSS inference — est, not gate-required)
-  "gpt-oss-120b": { input: 0.35, output: 0.75 },
-  "qwen-3.8-27b": { input: 0.99, output: 1.49 }, // LiteLLM-only: inference-docs.cerebras.ai lists the model, not a rate
   // Local models (free)
   "llama": { input: 0, output: 0 },
   "mistral": { input: 0, output: 0 },

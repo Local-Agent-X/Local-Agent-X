@@ -3,7 +3,7 @@
  * a baseURL that is the chat base of a DISCOVERED Ollama runtime rides
  * Ollama's native /api/chat (providers/adapters/ollama-native.ts), the only
  * endpoint that honours num_ctx and keep_alive; everything else — OpenAI,
- * xAI, Gemini compat, Cerebras, custom, Ollama Cloud, LM Studio, vLLM,
+ * xAI, Gemini compat, custom, Ollama Cloud, LM Studio, vLLM,
  * llama.cpp, an Ollama URL discovery never confirmed — rides Chat
  * Completions (openai-http.ts). Both share one contract, so stream-once is
  * transport-blind.

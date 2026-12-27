@@ -367,7 +367,7 @@ export async function bootstrapServices(config: LAXConfig): Promise<Bootstrapped
   }).catch(() => {});
 
   // Warm the key-based providers' own model lists (Anthropic / OpenAI / Gemini
-  // / xAI / Cerebras / custom list-models endpoints) so the picker shows a
+  // / xAI / custom list-models endpoints) so the picker shows a
   // model the provider released after this build. Refreshed on a key save via
   // the secrets listener and on the catalog TTL; never fetched on the
   // provider-list path. See src/providers/model-catalog.ts.

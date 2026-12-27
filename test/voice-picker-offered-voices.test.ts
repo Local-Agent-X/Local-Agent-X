@@ -55,11 +55,11 @@ async function loadPage(): Promise<Page> {
     <div id="voice-pop" style="display:none"></div>
     <select id="cfg-voice-tier"></select><select id="cfg-voice-voice"></select>`;
   const page = new Function(
-    "esc", "laxResolveActiveProvider", "laxProviderLabel", "openSettings", "apiFetch", "apiJson", "apiPost",
+    "esc", "laxResolveActiveProvider", "laxProviderLabel", "laxDisconnectedReason", "openSettings", "apiFetch", "apiJson", "apiPost",
     `${source}
     return { TIERS: C.TIERS, getTierById, voiceFitsTier, _voiceListForTier, loadVoicePicker,
       onVoicePickChange, _primeLaxSettings, updateStatusBar };`,
-  )(String, () => null, String, () => undefined, apiFetch, apiJson, apiPost) as Page;
+  )(String, () => null, String, String, () => undefined, apiFetch, apiJson, apiPost) as Page;
   await page._primeLaxSettings();
   await page.loadVoicePicker({ ...settings });
   page.updateStatusBar(true);

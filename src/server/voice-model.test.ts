@@ -34,7 +34,6 @@ describe("resolveVoiceModel", () => {
 			openai: "gpt-4o-mini",
 			xai: "grok-4.20-0309-non-reasoning",
 			gemini: "gemini-3.5-flash-lite",
-			cerebras: CHAT,
 			local: CHAT,
 			"ollama-cloud": CHAT,
 			custom: CHAT,

@@ -9,7 +9,7 @@
  * the agent never needs such a key for its own work, and to tell the agent
  * the same in the tool result. The two legitimate reasons remain the user's
  * call: their own app calls the provider, or they want the agent to run on
- * that provider (`anthropic-api`, `openai`, `xai`, `gemini`, `cerebras` read
+ * that provider (`anthropic-api`, `openai`, `xai`, `gemini` read
  * their key from the vault under the names pinned in the test).
  */
 
@@ -18,7 +18,6 @@ const MODEL_PROVIDERS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(openai|codex)\b/, "OpenAI"],
   [/\b(gemini|google[ _]?(generative|gen)[ _]?ai)\b/, "Google Gemini"],
   [/\b(xai|grok)\b/, "xAI"],
-  [/\bcerebras\b/, "Cerebras"],
   [/\bollama\b/, "Ollama"],
   [/\bopenrouter\b/, "OpenRouter"],
   [/\bgroq\b/, "Groq"],

@@ -43,7 +43,7 @@ import { PROVIDERS, chatModelsFor, isHttpProvider, resolveBaseURL } from "./regi
 const logger = createLogger("providers.model-catalog");
 
 /** Providers with a key and a list-models endpoint. */
-export const KEY_CATALOG_PROVIDERS: readonly ProviderId[] = ["anthropic-api", "openai", "gemini", "xai", "cerebras", "custom"];
+export const KEY_CATALOG_PROVIDERS: readonly ProviderId[] = ["anthropic-api", "openai", "gemini", "xai", "custom"];
 /** Sign-in lanes whose backend lists the models the account may call. xAI's
  *  OAuth shares the `xai` key entry; the discovered catalogs (local,
  *  ollama-cloud) list themselves elsewhere. */
@@ -158,7 +158,7 @@ async function listCodex(token: string): Promise<Listing> {
   return { ids: listed.filter((m) => m.visibility !== "hide" && typeof m.slug === "string" && m.slug).map((m) => m.slug as string), complete: true };
 }
 
-/** GET {base}/models — the OpenAI wire shape (OpenAI, Cerebras, custom, xAI). */
+/** GET {base}/models — the OpenAI wire shape (OpenAI, custom, xAI). */
 async function listOpenAIShape(baseURL: string, key: string): Promise<Listing> {
   const data = await getJson(`${baseURL.replace(/\/+$/, "")}/models`, { Authorization: `Bearer ${key}` }) as { data?: unknown };
   return { ids: ids(data.data), complete: true };

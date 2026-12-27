@@ -32,7 +32,7 @@ const view = (over: Partial<View> = {}): View => ({
 });
 const providers = { current: { provider: "xai", model: "grok" }, providers: [
   { id: "anthropic", name: "Claude", models: ["opus", "sonnet"] }, { id: "xai", name: "Grok", models: ["grok"] },
-  { id: "codex", name: "Codex", models: ["gpt"] }, { id: "cerebras", name: "Cerebras", models: ["fast"] },
+  { id: "codex", name: "Codex", models: ["gpt"] }, { id: "gemini", name: "Gemini", models: ["flash"] },
 ] };
 
 describe("the collab card on the chat page", () => {

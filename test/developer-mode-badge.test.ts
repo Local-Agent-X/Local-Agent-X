@@ -33,9 +33,9 @@ const esc = (s: unknown) => String(s);
 
 function loadStatusBar(): StatusBar {
   return new Function(
-    "esc", "laxResolveActiveProvider", "laxProviderLabel", "openSettings", "apiFetch",
+    "esc", "laxResolveActiveProvider", "laxProviderLabel", "laxDisconnectedReason", "openSettings", "apiFetch",
     `${statusBarJs}\nreturn { updateStatusBar, openDeveloperModeSettings, _primeLaxSettings };`,
-  )(esc, () => null, (id: string) => id, openSettings, apiFetch);
+  )(esc, () => null, (id: string) => id, (id: string) => id, openSettings, apiFetch);
 }
 
 function badge(): HTMLElement | null {

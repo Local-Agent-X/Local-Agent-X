@@ -49,7 +49,7 @@ vi.mock("../secrets.js", () => ({
 vi.mock("./registry.js", () => {
   const ids = [
     "anthropic", "anthropic-api", "codex", "xai", "openai", "gemini",
-    "cerebras", "ollama-cloud", "custom", "local",
+    "ollama-cloud", "custom", "local",
   ];
   const PROVIDERS: Record<string, { auth: { hasCredential: () => boolean } }> = {};
   for (const id of ids) {
@@ -117,6 +117,13 @@ describe("resolveProviderContext — the dead-classifier config class", () => {
     savedSettings = { provider: "codex" };
     const ctx = await resolveProviderContext();
     expect(ctx).toBeNull();
+  });
+
+  it("follows chat in refusing a provider LAX does not have: null, never another provider", async () => {
+    savedSettings = { provider: "cerebras", model: "gpt-oss-120b" };
+    credsPresent.add("anthropic");
+    resolvable.set("anthropic", "key-anthropic");
+    expect(await resolveProviderContext()).toBeNull();
   });
 
   it("returns null when the fallback probe passes but its credential does not resolve", async () => {

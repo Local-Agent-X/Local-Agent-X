@@ -43,7 +43,6 @@ const READER: Record<keyof typeof PROVIDERS, WireReader> = {
   openai: "op-tool-set",
   xai: "op-tool-set",
   gemini: "op-tool-set",
-  cerebras: "op-tool-set",
   local: "local-inline",
   "ollama-cloud": "op-tool-set",
   custom: "op-tool-set",

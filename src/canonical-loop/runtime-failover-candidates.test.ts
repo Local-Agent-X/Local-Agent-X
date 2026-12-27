@@ -23,7 +23,7 @@ const DEFAULT_OLLAMA = "http://127.0.0.1:11434";
 // A key exported on the machine running the tests must not add a candidate.
 const CREDENTIAL_ENV = [
   "ANTHROPIC_OAUTH_TOKEN", "XAI_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY",
-  "CEREBRAS_API_KEY", "OLLAMA_CLOUD_API_KEY", "LAX_OLLAMA_URL",
+  "OLLAMA_CLOUD_API_KEY", "LAX_OLLAMA_URL",
 ];
 
 const op = { id: "op_failover_candidates_unit", lane: "background" } as Op;

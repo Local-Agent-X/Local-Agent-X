@@ -13,7 +13,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  BUILD_MODELS_FILE, bossJudgmentProvider, handsOff, workerModelFor, bossUnreachable, buildProjectDir, runInBuildOf, buildModelsFromArgs, hybridNotice, privateBuildRefusal, readBuildModels, saveBuildModels,
+  BUILD_MODELS_FILE, bossJudgmentProvider, handsOff, workerModelFor, bossUnreachable, buildProjectDir, runInBuildOf, buildModelsFromArgs, hybridNotice, privateBuildRefusal, readBuildModels, saveBuildModels, settleBuildModels,
 } from "./build-models.js";
 import { isEngineStateEntry } from "./engine-state-files.js";
 import { markSessionPrivate } from "../session/private-session.js";
@@ -49,6 +49,17 @@ describe("a project's build models", () => {
     expect(buildModelsFromArgs(dir, "nope/x", undefined)).toEqual({ error: expect.stringMatching(/^boss_model: .*unknown provider/) });
     writeFileSync(join(dir, BUILD_MODELS_FILE), "{not json");
     expect(readBuildModels(dir)).toEqual({});
+  });
+
+  it("naming a provider LAX does not have refuse the build instead of running it on another", async () => {
+    const kept = JSON.stringify({ worker: { provider: "cerebras", model: "gpt-oss-120b" }, boss: opus });
+    writeFileSync(join(dir, BUILD_MODELS_FILE), kept);
+    const start = settleBuildModels(dir, "chat-x", undefined, undefined);
+    expect(start).toMatchObject({ refused: { content: expect.stringMatching(/worker model is cerebras\/gpt-oss-120b.*not available/) } });
+    expect(readFileSync(join(dir, BUILD_MODELS_FILE), "utf8")).toBe(kept);
+    // Another pick for that role starts it, and is kept.
+    expect(settleBuildModels(dir, "chat-x", undefined, "local/qwen3.8:27b")).toEqual({ models: { boss: opus, worker: qwen } });
+    expect(readBuildModels(dir)).toEqual({ boss: opus, worker: qwen });
   });
 
   it("stay out of the project's commits and sync", () => {
@@ -117,6 +128,13 @@ describe("inside a build", () => {
     expect(boss.asked.at(-1)).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
     boss.answer = "OK";
     expect(await bossUnreachable(dir)).toBeNull();
+  });
+
+  it("a boss on a provider LAX does not have pauses the build saying so, without a request", async () => {
+    writeFileSync(join(dir, BUILD_MODELS_FILE), JSON.stringify({ boss: { provider: "cerebras", model: "gpt-oss-120b" } }));
+    boss.asked.length = 0;
+    expect(await bossUnreachable(dir)).toMatch(/"cerebras" is not available/);
+    expect(boss.asked).toEqual([]);
   });
 
   it("only a cloud boss is checked for an outage: a local or absent one never pauses the build", async () => {

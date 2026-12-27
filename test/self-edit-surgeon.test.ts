@@ -24,7 +24,7 @@ describe("cliSpecForProvider (pure mapping)", () => {
   it("maps xai → grok", () => expect(cliSpecForProvider("xai")?.bin).toBe("grok"));
   it("is case-insensitive", () => expect(cliSpecForProvider("XAI")?.bin).toBe("grok"));
   it("returns null for providers with no coding CLI", () => {
-    for (const p of ["gemini", "cerebras", "ollama", "local", "custom"]) {
+    for (const p of ["gemini", "ollama", "local", "custom"]) {
       expect(cliSpecForProvider(p), `${p} has no CLI`).toBeNull();
     }
   });

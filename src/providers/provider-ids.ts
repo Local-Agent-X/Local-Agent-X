@@ -7,11 +7,21 @@ export const PROVIDER_IDS = [
   "local",
   "ollama-cloud",
   "gemini",
-  "cerebras",
   "custom",
 ] as const;
 
 export type ProviderId = typeof PROVIDER_IDS[number];
+
+/**
+ * Why a stored provider choice cannot run, for the user, when its id is not a
+ * provider LAX has: one it stopped supporting, or a hand-edited settings file.
+ * Null when it is one (or nothing was chosen). Nothing stands in for it: a turn
+ * on a provider the user did not pick is never the answer to a stale choice.
+ */
+export function unavailableProviderMessage(id: string | undefined): string | null {
+  if (!id || (PROVIDER_IDS as readonly string[]).includes(id)) return null;
+  return `The AI provider "${id}" is not available in Local Agent X. Nothing was sent to another provider in its place. Pick another provider and try again.`;
+}
 
 /**
  * The two Anthropic picker entries share one runtime (the native Messages

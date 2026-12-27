@@ -39,7 +39,7 @@ import { loadSettings } from "../settings.js";
 import { resolveCredential } from "../auth/resolve.js";
 import { getSecretsStoreSingleton } from "../secrets.js";
 import { createLogger } from "../logger.js";
-import { PROVIDER_IDS, type ProviderId } from "./provider-ids.js";
+import { PROVIDER_IDS, unavailableProviderMessage, type ProviderId } from "./provider-ids.js";
 import { PROVIDERS } from "./registry.js";
 import { rerouteToCredentialedProvider } from "./credential-reroute.js";
 import { privateSessionInScope } from "../session/private-session.js";
@@ -82,6 +82,12 @@ export async function resolveProviderContext(): Promise<ProviderContext | null> 
     if (pin) { provider = pin.provider; model = pin.model; }
     if (provider !== "ollama" && provider !== "local") return null;
   }
+  // Chat refuses a provider LAX does not have (agent-request/resolve-provider.ts),
+  // so there is no effective provider for this work to follow.
+  if (provider !== "ollama" && unavailableProviderMessage(provider)) {
+    logger.debug(`'${provider}' is not a provider LAX has: no side call runs`);
+    return null;
+  }
 
   let apiKey = "";
   try {
@@ -94,7 +100,6 @@ export async function resolveProviderContext(): Promise<ProviderContext | null> 
       const r = await resolveCredential(provider);
       apiKey = r?.credential || "";
     }
-    // Unknown provider strings fall through with apiKey "" → null below.
   } catch {
     /* fall through to the no-credential return below */
   }

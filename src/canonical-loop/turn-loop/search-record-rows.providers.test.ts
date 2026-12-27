@@ -31,7 +31,7 @@ const codex = (input: TurnInput) => convertMessagesToInput(
   } as ChatCompletionMessageParam))) as unknown[];
 const WIRES: Record<ProviderId, (input: TurnInput) => unknown[]> = {
   anthropic: transport, "anthropic-api": transport, codex, gemini: (input) => toGeminiContents(transport(input)),
-  xai: openaiCompat, openai: openaiCompat, local: openaiCompat, "ollama-cloud": openaiCompat, cerebras: openaiCompat, custom: openaiCompat,
+  xai: openaiCompat, openai: openaiCompat, local: openaiCompat, "ollama-cloud": openaiCompat, custom: openaiCompat,
 };
 
 let seq = 0;

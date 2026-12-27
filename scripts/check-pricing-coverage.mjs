@@ -45,7 +45,7 @@ const PRICE_FILE = "src/pricing/model-prices.ts";
 const WINDOW_FILE = "src/context-manager/model-windows.ts";
 
 // Providers that bill per token AND have a canonical public rate. local /
-// cerebras / ollama-cloud / custom are OSS / dynamic / user-defined endpoints
+// ollama-cloud / custom are OSS / dynamic / user-defined endpoints
 // with no single authoritative rate, so they're exempt (priced best-effort).
 const METERED = ["xai", "openai", "codex", "anthropic", "anthropic-api", "gemini"];
 const STALE_DAYS = 90;

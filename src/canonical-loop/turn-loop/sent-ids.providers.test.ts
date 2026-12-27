@@ -28,7 +28,7 @@ const codex = (input: TurnInput) => convertMessagesToInput(
   transport(input).map((m) => ({ role: m.role, content: m.content, tool_call_id: m.toolCallId } as ChatCompletionMessageParam)));
 const WIRES: Record<ProviderId, (input: TurnInput) => unknown> = {
   anthropic: transport, "anthropic-api": transport, codex, gemini: (input) => toGeminiContents(transport(input)),
-  xai: openaiCompat, openai: openaiCompat, local: openaiCompat, "ollama-cloud": openaiCompat, cerebras: openaiCompat, custom: openaiCompat,
+  xai: openaiCompat, openai: openaiCompat, local: openaiCompat, "ollama-cloud": openaiCompat, custom: openaiCompat,
 };
 const IDS = /cid-first|inj-second|cid-j1|inj-j2|sentIds|clientMessageId|injectId|joinedMessageIds/;
 

@@ -47,8 +47,8 @@ export const SEARCH_BY_LANE: Record<SearchLane, { provider: string } | { lax: st
   gemini: { provider: "canonical-loop/adapters/gemini-native-transport.ts: Google Search grounding" },
   "openai-compatible": {
     lax: "Chat Completions has no hosted search tool beside function tools: OpenAI's is on the Responses API "
-      + "(the ChatGPT sign-in lane, codex; an OpenAI API key stays on Chat Completions), and a local, "
-      + "Cerebras or custom endpoint has none",
+      + "(the ChatGPT sign-in lane, codex; an OpenAI API key stays on Chat Completions), and a local "
+      + "or custom endpoint has none",
   },
   ollama: { lax: "a local model has no provider to search for it" },
 };

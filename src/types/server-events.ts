@@ -94,7 +94,7 @@ export type ServerEvent =
    *  of appending. `delta` is omitted on this variant. Replay also uses it
    *  with text:"" as the wipe frame before re-sending the run deltas. */
   | ({ type: "stream"; replace: true; text: string; opId?: string } & TextFrameSeq)
-  /** Model-native chain-of-thought, normalized across providers (Grok/Cerebras/
+  /** Model-native chain-of-thought, normalized across providers (Grok/
    *  DeepSeek `reasoning`, Anthropic thinking blocks). Streamed live to a
    *  collapsible "Thinking" affordance rendered at its position in the turn's
    *  block timeline — never appended to message body and never persisted, so

@@ -106,7 +106,7 @@ export type AdapterReport =
   | { kind: "stream_chunk"; body: unknown }
   /**
    * A chunk of the model's chain-of-thought. Normalized across providers
-   * (Grok/Cerebras `delta.reasoning`, DeepSeek `reasoning_content`, Anthropic
+   * (Grok `delta.reasoning`, DeepSeek `reasoning_content`, Anthropic
    * thinking blocks) into one report kind so the loop publishes a single
    * canonical `reasoning` ServerEvent regardless of provider. The orchestrator
    * resets its idle watchdog on every report, so streaming reasoning also keeps

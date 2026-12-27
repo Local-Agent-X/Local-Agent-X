@@ -216,7 +216,6 @@ describe("the wire limits", () => {
     expect(imageWireForBaseURL("https://api.x.ai/v1")).toBe("xai");
     expect(imageWireForBaseURL("https://generativelanguage.googleapis.com/v1beta/openai/")).toBe("gemini");
     expect(imageWireForBaseURL("http://127.0.0.1:11434/v1")).toBe("openai-compatible");
-    expect(imageWireForBaseURL("https://api.cerebras.ai/v1")).toBe("openai-compatible");
   });
 
   it("tightens Claude's side past 20 images and shares a request's bytes among its images", () => {

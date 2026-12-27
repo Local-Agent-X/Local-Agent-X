@@ -26,7 +26,6 @@ const MODELS: Record<ProviderId, Array<{ model: string; transport?: "cli" | "api
 	openai: [{ model: "gpt-6.2-sol" }, { model: "gpt-4o" }],
 	xai: [{ model: "grok-4.7" }, { model: "grok-4.3" }],
 	gemini: [{ model: "gemini-4-carbon" }],
-	cerebras: [{ model: "gpt-oss-120b" }],
 	"ollama-cloud": [{ model: "gpt-oss-120b" }],
 	local: [{ model: "a-local-model-not-in-the-table" }],
 	custom: [{ model: "custom-model" }],

@@ -111,7 +111,7 @@ describe("resolveBuildStrategy — template-driven strategy split", () => {
     expect(resolveBuildStrategy("anthropic")).toBe("in-canonical-sub-agent");
   });
 
-  it.each(["qwen", "cerebras", "grok", "gemini", "local", "xai"])(
+  it.each(["qwen", "grok", "gemini", "local", "xai"])(
     "%s provider → in-canonical-sub-agent (template default)",
     (provider) => {
       expect(resolveBuildStrategy(provider)).toBe("in-canonical-sub-agent");

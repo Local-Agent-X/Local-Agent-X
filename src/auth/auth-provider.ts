@@ -163,7 +163,7 @@ function openaiAuth(envKey: string): AuthProvider {
   };
 }
 
-/** Plain env-key providers (gemini, cerebras, ollama-cloud): store → env. */
+/** Plain env-key providers (gemini, ollama-cloud): store → env. */
 function envKeyAuth(id: ProviderId, envKey: string): AuthProvider {
   return {
     async resolve(opts, store) {
@@ -223,7 +223,6 @@ export const AUTH_PROVIDERS: Record<ProviderId, AuthProvider> = {
   xai: xaiAuth("XAI_API_KEY"),
   openai: openaiAuth("OPENAI_API_KEY"),
   gemini: envKeyAuth("gemini", "GEMINI_API_KEY"),
-  cerebras: envKeyAuth("cerebras", "CEREBRAS_API_KEY"),
   "ollama-cloud": envKeyAuth("ollama-cloud", "OLLAMA_CLOUD_API_KEY"),
   custom: secretsOnlyAuth("custom", "CUSTOM_API_KEY"),
   local: sentinelAuth("local", "ollama"),

@@ -64,7 +64,6 @@ const PROVIDER_WIRES: Record<ProviderId, Wire[]> = {
   local: ["ollama-native", "openai-http"],
   "ollama-cloud": ["openai-http"],
   gemini: ["gemini-native"],
-  cerebras: ["openai-http"],
   custom: ["openai-http"],
 };
 
@@ -257,7 +256,6 @@ const PROVIDER_CALL_SITES: Record<ProviderId, CallSite> = {
   local: "openai-compat stream-once",
   "ollama-cloud": "openai-compat stream-once",
   gemini: "gemini-native",
-  cerebras: "openai-compat stream-once",
   custom: "openai-compat stream-once",
 };
 

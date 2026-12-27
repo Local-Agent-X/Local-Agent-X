@@ -10,7 +10,7 @@
 // turn as aborted (and the next driveTurn picks up the queued message).
 //
 // Reasoning-only fallback: if the model burned its entire output budget
-// on reasoning (Cerebras `delta.reasoning`, DeepSeek `reasoning_content`)
+// on reasoning (`delta.reasoning`, DeepSeek `reasoning_content`)
 // and never emitted `content`, we surface the reasoning as the assistant
 // text so the user sees something instead of an empty bubble.
 
@@ -139,7 +139,7 @@ export async function streamOnce(
         continue;
       }
       if (ev.type === "thinking") {
-        // Reasoning-model chain-of-thought (Cerebras `delta.reasoning`,
+        // Reasoning-model chain-of-thought (`delta.reasoning`,
         // DeepSeek-style `reasoning_content`). Stream it live on the
         // reasoning lane so the UI shows a "Thinking" affordance instead of
         // a silent spinner, and accumulate it so the reasoning-only fallback

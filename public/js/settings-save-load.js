@@ -162,6 +162,22 @@ function onRequestTimeLimitOffChange() {
   if (input) input.disabled = !!off?.checked;
 }
 
+// Selects the saved provider. One this app does not have gets an entry of its own
+// that says so: an empty list would post '' on the next SAVE, and the server would
+// then run a provider the user never picked.
+function selectSavedProvider(provider) {
+  const list = document.getElementById('cfg-provider');
+  if (!list || provider === undefined) return;
+  if (provider && ![...list.options].some(o => o.value === provider)) {
+    const gone = document.createElement('option');
+    gone.value = provider;
+    gone.textContent = provider + ' (not available)';
+    gone.dataset.unavailable = '1';
+    list.appendChild(gone);
+  }
+  list.value = provider;
+}
+
 async function loadSettings() {
   try {
     // Server is the source of truth — localStorage is just a cache
@@ -184,7 +200,7 @@ async function loadSettings() {
     // The native folder picker only works in the desktop app — hide it in a browser.
     const browseBtn = document.getElementById('cfg-workspace-browse');
     if (browseBtn && !window.desktop?.isDesktop) browseBtn.style.display = 'none';
-    set('cfg-provider', s.localOnlyMode && s.provider !== 'custom' ? 'local' : s.provider); set('cfg-model', s.model); set('cfg-temperature', s.temperature);
+    selectSavedProvider(s.localOnlyMode && s.provider !== 'custom' ? 'local' : s.provider); set('cfg-model', s.model); set('cfg-temperature', s.temperature);
     set('cfg-maxiter', s.maxIterations); set('cfg-maxsubagents', s.maxSubAgents);
     showRequestTimeLimit(s.requestTimeLimitMinutes);
     set('cfg-compact-at', s.compactAtPercent ?? 90);

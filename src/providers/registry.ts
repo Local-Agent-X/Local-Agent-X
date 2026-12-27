@@ -297,19 +297,6 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     capabilities: { tools: true, vision: true, streaming: true, localFiles: false, reasoning: REASONING_GEMINI },
     auth: AUTH_PROVIDERS.gemini,
   },
-  cerebras: {
-    transport: "http",
-    id: "cerebras",
-    label: "Cerebras",
-    // inference-docs.cerebras.ai/models/overview, read 2026-09-27: the shared
-    // catalog is these two; zai-glm-4.7 is no longer served.
-    models: ["gpt-oss-120b", "qwen-3.8-27b"],
-    defaultModel: "gpt-oss-120b",
-    baseURL: "https://api.cerebras.ai/v1",
-    envKey: "CEREBRAS_API_KEY",
-    capabilities: { tools: true, vision: false, streaming: true, localFiles: false, reasoning: REASONING_OSS, structuredOutput: true },
-    auth: AUTH_PROVIDERS.cerebras,
-  },
   local: {
     transport: "http",
     id: "local",

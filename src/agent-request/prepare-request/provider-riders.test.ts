@@ -14,7 +14,7 @@ describe("providerRiderFor", () => {
 
   // The owner's ask: every model keeps going the way Claude does.
   it("every other cloud provider, and an unknown one, gets the follow-through rider", () => {
-    for (const p of ["openai", "gemini", "ollama-cloud", "cerebras", "custom", ""]) {
+    for (const p of ["openai", "gemini", "ollama-cloud", "custom", ""]) {
       expect(providerRiderFor(p), p).toBe(FOLLOW_THROUGH_RIDER);
     }
   });

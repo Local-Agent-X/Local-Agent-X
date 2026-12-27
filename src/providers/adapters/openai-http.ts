@@ -128,9 +128,9 @@ async function* readCompletionStream(stream: Stream<OpenAI.Chat.ChatCompletionCh
       const delta = choice?.delta;
       if (!delta) continue;
 
-      // Reasoning models (Cerebras gpt-oss/glm/qwen, DeepSeek R1, etc.)
+      // Reasoning models (Grok, gpt-oss, DeepSeek R1, etc.)
       // stream their chain-of-thought in a separate delta field —
-      // `reasoning` on Cerebras, `reasoning_content` on DeepSeek-style.
+      // `reasoning` on some endpoints, `reasoning_content` on DeepSeek-style.
       const deltaExt = delta as { reasoning?: string; reasoning_content?: string };
       const reasoningDelta = deltaExt.reasoning ?? deltaExt.reasoning_content;
       // Time-to-first-token: the first delta that carries anything the model

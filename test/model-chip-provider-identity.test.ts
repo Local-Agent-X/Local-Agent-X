@@ -138,6 +138,17 @@ describe("model chip provider identity", () => {
     expect(statusBarJs).toContain("laxProviderLabel(currentProvider)");
   });
 
+  it("tells a provider the app does not have from one that is only not connected", async () => {
+    const load = (labels: Record<string, string>) => new Function("laxProviderRegistry", "laxProviderLabels",
+      `${identityJs}\nreturn loadProviderLabels().then(() => laxDisconnectedReason);`)(async () => [], () => labels) as Promise<(id: string) => string>;
+    const reason = await load({ xai: "xAI Grok" });
+    expect(reason("cerebras")).toMatch(/^cerebras is not available in Local Agent X.*pick another provider/);
+    expect(reason("xai")).toMatch(/^xAI Grok is selected but has no credential/);
+    // A registry that did not load says nothing about any provider.
+    expect((await load({}))("cerebras")).toMatch(/has no credential/);
+    expect(statusBarJs).toContain("laxDisconnectedReason(data?.current?.provider)");
+  });
+
   it("loads the identity module before the status bar that calls into it", () => {
     const idx = (f: string) => html.indexOf(`/js/${f}`);
     expect(idx("chat-provider-identity.js")).toBeGreaterThan(-1);

@@ -43,7 +43,6 @@ const BY_PROVIDER: Record<ProviderId, { model: string; workerTools: "loaded" } |
   openai: { model: "gpt-5.6-sol", workerTools: "loaded" },
   xai: { model: "grok-4.7", workerTools: "loaded" },
   gemini: { model: "gemini-3-pro", workerTools: "loaded" },
-  cerebras: { model: "llama-3.3-70b", workerTools: "loaded" },
   "ollama-cloud": { model: OLLAMA_CLOUD_MODEL, workerTools: "loaded" },
   // An endpoint the user configured: taken as a hosted one, like every other
   // default that reads the provider. A profile switches it off for a model

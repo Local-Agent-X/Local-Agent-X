@@ -34,7 +34,7 @@ const scratchRoot = mkdtempSync(join(tmpdir(), "build-app-runtime-"));
 const descriptor: AppBuildRuntimeDescriptor = {
   kind: "app-build",
   strategy: "in-canonical-sub-agent",
-  provider: "test-provider",
+  provider: "xai",
   appName: "resumable-app",
   appDir: resolve(scratchRoot, "apps", "resumable-app"),
   appUrl: "/apps/resumable-app/",

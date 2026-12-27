@@ -118,6 +118,14 @@ afterEach(() => {
 // Owner decision 2026-12-13: a worker runs on the chat's model and at its
 // think level, unless the task names another; agent_spawn's workers already did.
 describe("a submitted worker's model and think level", () => {
+  it.each(["httpKeyOpenAi", "cerebras"])("a preference that names no provider (%s) is no preference; a chat's pin is asked for as it stands", async (hint) => {
+    const op = (routing: object) => ({ id: "op-hint", lane: "interactive", contextPack: { routing: { lane: "interactive", preferredProvider: hint, ...routing } } }) as Op;
+    await configureDelegatedRuntime(op({}), "chat");
+    expect(fixture.resolveArgs.at(-1)).toEqual({ provider: undefined, model: undefined });
+    await configureDelegatedRuntime(op({ targetPin: { provider: "cerebras" } }), "chat");
+    expect(fixture.resolveArgs.at(-1)).toEqual({ provider: "cerebras", model: undefined });
+  });
+
   it("are the submitting chat's own", () => {
     fixture.pins["chat"] = { providerOverride: "anthropic", modelOverride: "claude-opus-5-5", reasoningEffortOverride: "low" };
     expect(chatModelFor("chat", undefined)).toEqual({ targetPin: { provider: "anthropic", model: "claude-opus-5-5" }, reasoningEffort: "low" });

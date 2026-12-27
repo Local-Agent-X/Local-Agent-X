@@ -49,7 +49,7 @@ const WIRES: Record<ProviderId, Array<(input: TurnInput) => unknown[]>> = {
   codex: [withReasoning("codex"), codexItems],
   gemini: [withReasoning("gemini"), (input) => toGeminiContents(withReasoning("gemini")(input))],
   xai: [openaiCompat], openai: [openaiCompat], local: [openaiCompat],
-  "ollama-cloud": [openaiCompat], cerebras: [openaiCompat], custom: [openaiCompat],
+  "ollama-cloud": [openaiCompat], custom: [openaiCompat],
 };
 const REASONING_OF: Partial<Record<ProviderId, ReasoningProvider>> = { anthropic: "anthropic", "anthropic-api": "anthropic", codex: "codex", gemini: "gemini" };
 

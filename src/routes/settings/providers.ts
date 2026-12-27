@@ -86,7 +86,6 @@ export const handleProvidersRoutes: RouteHandler = async (method, url, req, res,
     // saved a key must be able to pick the key.
     const hasAnthropicKey = !localOnly && hasCreds("anthropic-api");
     const hasXaiKey = hasCreds("xai");
-    const hasCerebrasKey = hasCreds("cerebras");
     const hasOpenAIKey = hasCreds("openai");
     // Resolve current provider/model the same way the request path does
     // (see src/agent-request/resolve-provider.ts). The previous default
@@ -147,7 +146,6 @@ export const handleProvidersRoutes: RouteHandler = async (method, url, req, res,
     };
     if (hasXaiKey && !localOnly) pushFromRegistry("xai");
     if (hasGeminiKey && !localOnly) pushFromRegistry("gemini");
-    if (hasCerebrasKey && !localOnly) pushFromRegistry("cerebras");
     if (hasOpenAIOAuth && !localOnly) pushFromRegistry("codex");
     if (hasAnthropicOAuth && !localOnly) pushFromRegistry("anthropic");
     if (hasAnthropicKey) pushFromRegistry("anthropic-api");

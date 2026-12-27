@@ -34,7 +34,6 @@ const LANES_OF: Record<(typeof PROVIDER_IDS)[number], Lane[]> = {
   gemini: ["gemini"],
   openai: ["openai-compatible"],
   xai: ["xai"],
-  cerebras: ["openai-compatible"],
   "ollama-cloud": ["ollama"],
   local: ["openai-compatible", "ollama"],
   custom: ["openai-compatible"],

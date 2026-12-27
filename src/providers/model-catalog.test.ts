@@ -62,7 +62,6 @@ const KEY_LANES = {
     list: (id: string) => ({ models: [{ name: `models/${id}`, supportedGenerationMethods: ["generateContent"] }] }),
   },
   xai: { url: "https://api.x.ai/v1/language-models", unshipped: "grok-9-unshipped", list: (id: string) => ({ models: [{ id }] }) },
-  cerebras: { url: "https://api.cerebras.ai/v1/models", unshipped: "llama-9-unshipped", list: (id: string) => ({ data: [{ id }] }) },
   custom: { url: "https://custom.example/v1/models", unshipped: "house-model-9", list: (id: string) => ({ data: [{ id }] }) },
 };
 type KeyLane = keyof typeof KEY_LANES;
@@ -117,7 +116,7 @@ describe("isCatalogChatModel — the endpoints list everything, the picker wants
     // Shipped but kept off the chat picker (chat completions refuses it); the
     // provider listing it does not put it back. Found in the picker 2026-10-31.
     expect(isCatalogChatModel("xai", "grok-4.20-multi-agent-0309")).toBe(false);
-    expect(isCatalogChatModel("cerebras", "llama-4-scout")).toBe(true);
+    expect(isCatalogChatModel("custom", "llama-4-scout")).toBe(true);
     expect(isCatalogChatModel("custom", "nomic-embed-text")).toBe(false);
   });
 });

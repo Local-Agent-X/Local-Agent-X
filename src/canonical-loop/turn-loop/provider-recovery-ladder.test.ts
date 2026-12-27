@@ -213,7 +213,6 @@ describe("a rate limit is waited until it lifts", () => {
     openai: { headers: { "x-ratelimit-remaining-tokens": "0", "x-ratelimit-reset-tokens": "6m0s" }, body: '{"error":{"message":"Rate limit reached for requests","type":"tokens","code":"rate_limit_exceeded"}}', waitMs: 360_000 },
     xai: { headers: { "retry-after": "90" }, body: '{"error":"Too many requests"}', waitMs: 90_000 },
     gemini: { headers: {}, body: '{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"You exceeded your current quota","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"41s"}]}}', waitMs: 41_000 },
-    cerebras: { headers: { "x-ratelimit-remaining-requests-day": "0", "x-ratelimit-reset-requests-day": "3600" }, body: '{"message":"Requests per day limit exceeded","type":"too_many_requests_error","code":"request_quota_exceeded"}', waitMs: 3_600_000 },
     "ollama-cloud": { headers: {}, body: '{"error":"you have reached your hourly usage limit, rate limit exceeded"}' },
     // A local server or a gateway in front of one: a bare 429.
     local: { headers: {}, body: "Too Many Requests" },

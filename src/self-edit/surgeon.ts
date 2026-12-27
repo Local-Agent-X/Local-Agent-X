@@ -9,7 +9,7 @@
  *      code-specialized agent on the box beats a generic loop.
  *   3. Last resort: the GENERIC surgeon — drive LAX's own agent loop
  *      (runAgentViaCanonical) on the active provider, for providers with no CLI
- *      and no other CLI available (gemini / cerebras / ollama / local / custom).
+ *      and no other CLI available (gemini / ollama / local / custom).
  *
  * CLI surgeons run single-shot, auto-approving, headless, editing the worktree
  * cwd in place. Prompt via stdin (claude/codex) or --prompt-file (grok). The

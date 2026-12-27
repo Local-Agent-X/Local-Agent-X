@@ -9,9 +9,9 @@ describe("modelProviderOfSecret", () => {
   // The vault names the agent's own credential resolver reads: a key saved
   // under one of these can run the agent, so each must be recognized.
   it("recognizes every vault key name the agent's own providers read", () => {
-    const own = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY", "CEREBRAS_API_KEY", "OLLAMA_CLOUD_API_KEY"];
+    const own = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY", "OLLAMA_CLOUD_API_KEY"];
     for (const name of own) expect(modelProviderOfSecret(name), name).not.toBeNull();
-    expect(Object.keys(AUTH_PROVIDERS)).toEqual(expect.arrayContaining(["anthropic-api", "openai", "xai", "gemini", "cerebras", "ollama-cloud"]));
+    expect(Object.keys(AUTH_PROVIDERS)).toEqual(expect.arrayContaining(["anthropic-api", "openai", "xai", "gemini", "ollama-cloud"]));
   });
 
   it("names the provider from the key name or the service", () => {

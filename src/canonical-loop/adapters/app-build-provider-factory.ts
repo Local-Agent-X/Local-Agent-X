@@ -43,7 +43,7 @@ export async function defaultProviderAdapterFactory(
       sessionId: opts.sessionId,
     });
   }
-  // openai-compat: qwen / cerebras / grok / gemini / local / openai / xai / custom / ollama-cloud
+  // openai-compat: qwen / grok / gemini / local / openai / xai / custom / ollama-cloud
   const { createOpenAICompatAdapter, resolveOpenAICompatTarget } = await import("./openai-compat.js");
   const { resolveProvider } = await import("../../agent-request/resolve-provider.js");
   const { getRuntimeConfig } = await import("../../config.js");

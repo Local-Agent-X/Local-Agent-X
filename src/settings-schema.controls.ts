@@ -265,7 +265,7 @@ export const CONTROL_SETTINGS: ReadonlyArray<FlippableSetting> = [
     validate: z.string().min(1),
     runtime: false,
     broadcast: true,
-    description: "LLM provider id (codex, anthropic, xai, gemini, cerebras, ollama, ollama-cloud, local). Switches the model picker",
+    description: "LLM provider id (codex, anthropic, xai, gemini, ollama-cloud, local). Switches the model picker",
   },
   {
     field: "model",

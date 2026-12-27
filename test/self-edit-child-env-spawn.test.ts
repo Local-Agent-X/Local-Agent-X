@@ -75,7 +75,7 @@ const PROVIDER_AUTH = [
   "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
   "OPENAI_API_KEY", "CODEX_API_KEY",
   "XAI_API_KEY", "GROK_API_KEY", "GROK_DEPLOYMENT_KEY",
-  "GEMINI_API_KEY", "CEREBRAS_API_KEY", "OLLAMA_CLOUD_API_KEY", "CUSTOM_API_KEY",
+  "GEMINI_API_KEY", "OLLAMA_CLOUD_API_KEY", "CUSTOM_API_KEY",
 ];
 const PLANTED_PATH = join(tmpdir(), "planted-path-entry");
 const BASICS: Record<string, string> = { LANG: "planted_LANG", LC_ALL: "planted_LC_ALL", NODE_PATH: join(tmpdir(), "planted-node-path") };

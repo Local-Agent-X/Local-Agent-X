@@ -3,7 +3,7 @@
  * adapters send. Claude (API and subscription), Codex and Gemini send the
  * shared TransportMessage, whose `images` each transport turns into its own
  * wire parts at send time (images-to-openai-parts.ts); the OpenAI-compatible
- * family (Grok, GPT, Cerebras, local runtimes, Ollama, a custom endpoint)
+ * family (Grok, GPT, local runtimes, Ollama, a custom endpoint)
  * sends Chat Completions messages whose `image_url` parts are already built.
  *
  * An image is known by a key that is the same in every request that carries

@@ -2,7 +2,8 @@
 // workspace/protocols/imported, read back as it stands. The installer makes that
 // name plain, but a folder copied in by hand or brought by sync can hold a quote.
 // These tests run the page's real scripts on such names and use the controls: a
-// name must come back whole, and never run.
+// name must come back whole, and never run, under the page's own esc() and under
+// a weak one that leaves quotes alone.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -13,18 +14,20 @@ import { afterEach, describe, expect, it } from "vitest";
 import { getRuntimeConfig, setRuntimeConfig } from "../src/config.js";
 import { importedProtocolsDir } from "../src/protocols/loader.js";
 import { listInstalledSkills } from "../src/protocols/skills-install.js";
+import { WEAK_PAGE_ESC } from "./helpers/weak-page-esc.js";
 
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), "../public");
 const read = (file: string) => readFileSync(join(publicDir, file), "utf8");
 
-/** The page's scripts in app.html's order, stopping short of apps.js (whose
- *  stronger esc() would replace the one in force): the Protocols page's own, and
- *  every one that declares a global escaper. */
+/** The page's scripts in app.html's order: the Protocols page's own, and every
+ *  one that declares a global escaper. */
 const pageScripts = (() => {
 	const all = [...read("app.html").matchAll(/<script src="\/(js\/[^"?]+)[^"]*"><\/script>/g)].map((m) => m[1]);
-	const beforeApps = all.slice(0, all.indexOf("js/apps.js"));
-	return beforeApps.filter((f) => f.startsWith("js/protocols") || /^function esc(Attr)?\(/m.test(read(f)));
+	return all.filter((f) => f.startsWith("js/protocols") || /^function esc(Attr)?\(/m.test(read(f)));
 })();
+
+/** What runs after the page's scripts, by which esc() that leaves in force. */
+const ESCAPERS: Array<[string, string]> = [["the page's own esc", ""], ["a weak esc that leaves quotes alone", WEAK_PAGE_ESC]];
 
 const NAMES = [
 	`a');window.__planted=1;('`,
@@ -39,7 +42,7 @@ afterEach(async () => {
 	for (const w of open.splice(0)) await w.happyDOM.close();
 });
 
-async function mountPacks(name: string) {
+async function mountPacks(name: string, escaper: string) {
 	const w = new Window({ url: "http://127.0.0.1:7007/", settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true } });
 	open.push(w);
 	const document = w.document;
@@ -68,6 +71,7 @@ async function mountPacks(name: string) {
 	// Run as scripts, not eval: a page's scripts see each other's top-level let.
 	const run = (code: string) => runInContext(code, w) as unknown;
 	for (const file of pageScripts) run(read(file));
+	run(escaper);
 	await run("protocolPacksLoad()");
 	run("protocolPacksRender()");
 	const view = document.getElementById("protocol-view") as unknown as HTMLElement;
@@ -86,8 +90,8 @@ async function mountPacks(name: string) {
 }
 
 /** The same handlers a harmless name gets: the name adds and changes none. */
-async function handlersFor(name: string, steps: (p: Awaited<ReturnType<typeof mountPacks>>) => Promise<void>) {
-	const p = await mountPacks(name);
+async function handlersFor(name: string, escaper: string, steps: (p: Awaited<ReturnType<typeof mountPacks>>) => Promise<void>) {
+	const p = await mountPacks(name, escaper);
 	await steps(p);
 	return p.handlers();
 }
@@ -101,12 +105,13 @@ const checkForUpdate = async (p: Awaited<ReturnType<typeof mountPacks>>) => {
 	await expect.poll(() => p.button("Apply update")).toBeDefined();
 };
 
-it("loads the escapers the page has in force before apps.js", async () => {
+it("loads the escapers the page has in force, and can put a weak esc in their place", async () => {
 	expect(pageScripts).toEqual([
 		"js/shared-escape.js", "js/protocols-provenance.js", "js/protocols-archive.js", "js/protocols-packs.js", "js/protocols.js",
 	]);
-	const p = await mountPacks("plain-pack");
-	expect(p.run(`esc('"')`)).toBe('"'); // the weak one: quotes pass through
+	const quoteUnder = async (escaper: string) => (await mountPacks("plain-pack", escaper)).run(`esc('"')`);
+	expect(await quoteUnder("")).toBe("&quot;");
+	expect(await quoteUnder(WEAK_PAGE_ESC)).toBe('"'); // quotes pass through
 });
 
 it("lists a pack under its folder's name, quotes and all", () => {
@@ -124,11 +129,11 @@ it("lists a pack under its folder's name, quotes and all", () => {
 	}
 });
 
-describe.each(NAMES)("a pack called %s", (name) => {
+describe.each(ESCAPERS)("under %s", (_label, escaper) => describe.each(NAMES)("a pack called %s", (name) => {
 	const refresh = `POST /api/protocols/${encodeURIComponent(name)}/refresh`;
 
 	it("is checked for an update, then updated, by its exact name", async () => {
-		const p = await mountPacks(name);
+		const p = await mountPacks(name, escaper);
 		await checkForUpdate(p);
 		p.expectNothingRan();
 		p.button("Apply update")!.click();
@@ -137,14 +142,14 @@ describe.each(NAMES)("a pack called %s", (name) => {
 	});
 
 	it("is removed by its exact name", async () => {
-		const p = await mountPacks(name);
+		const p = await mountPacks(name, escaper);
 		p.button("Remove")!.click();
 		await expect.poll(() => p.calls).toEqual([`DELETE /api/protocols/packs/${encodeURIComponent(name)} null`]);
 		p.expectNothingRan();
 	});
 
 	it("is unticked and ticked in the preview by its exact name", async () => {
-		const p = await mountPacks(name);
+		const p = await mountPacks(name, escaper);
 		await preview(p);
 		const box = p.view.querySelector(".pack-row input") as HTMLInputElement;
 		box.click();
@@ -159,7 +164,7 @@ describe.each(NAMES)("a pack called %s", (name) => {
 
 	it("puts nothing of its own in any handler", async () => {
 		for (const steps of [checkForUpdate, preview]) {
-			expect(await handlersFor(name, steps)).toEqual(await handlersFor("harmless", steps));
+			expect(await handlersFor(name, escaper, steps)).toEqual(await handlersFor("harmless", escaper, steps));
 		}
 	});
-});
+}));

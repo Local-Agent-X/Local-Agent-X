@@ -47,10 +47,9 @@ async function loadCronJobs() {
   renderCronList();
 }
 
-// A mission's stored text inside a quoted attribute of its row. More than one
-// page script declares esc(), the last one loaded wins, and not all of them
-// escape quotes, so the quotes are escaped here. An esc() that already did
-// leaves none to find.
+// A mission's stored text inside a quoted attribute of its row. The quotes are
+// escaped here too, so the row holds under an esc() that leaves them alone. One
+// that already escaped them leaves none to find.
 function missionRowAttr(value) {
   return esc(value).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }

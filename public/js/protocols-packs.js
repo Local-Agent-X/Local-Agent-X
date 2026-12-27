@@ -8,7 +8,7 @@
 //
 // Split out of protocols.js. Loads BEFORE protocols.js, which
 // calls protocolPacksLoad() from protocolLoad(); the render helpers below call
-// esc() from protocols.js at click time, after every script has loaded. A pack's
+// esc() from shared-escape.js at click time, after every script has loaded. A pack's
 // name is a folder name off the disk, so it rides in data-pack-name (escAttr)
 // and never in a handler's text, where an escaped quote is a quote again before
 // the handler runs.

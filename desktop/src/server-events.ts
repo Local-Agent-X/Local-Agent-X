@@ -30,7 +30,7 @@ export interface ServerEventHandlers {
   /** Fired when the server child exits with a native-addon ABI mismatch
    *  (NODE_MODULE_VERSION in its stderr) — better-sqlite3 was built against a
    *  different Node major than the one we spawn. Caller rebuilds the addon
-   *  against the runtime node (native-rebuild.ts) and retries startServer().
+   *  against the runtime node (reconcile-build.ts rebuildNativeModules) and retries startServer().
    *  Fired at most once per app session so a still-broken rebuild falls
    *  through to the normal crash-loop → repair path instead of looping. */
   onNativeAbiMismatch?: () => void;

@@ -34,7 +34,7 @@
     } catch { return null; }
   }
 
-  /** A stored value inside a quoted attribute. The page-wide esc() can be protocols.js's, which leaves quotes alone. */
+  /** A stored value inside a quoted attribute. Escapes quotes itself, so it holds under an esc() that leaves them alone. */
   function quotedAttrValue(value) {
     return esc(value).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }

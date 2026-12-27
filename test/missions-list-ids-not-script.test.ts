@@ -2,21 +2,23 @@
 // can be any text. The list draws each one into a row whose buttons have inline
 // handlers. These tests run the real scripts in a window where inline handlers
 // are live, hover and click every control, and expect the exact id handed on as
-// data, whichever script's esc() is the page's when the list draws.
+// data, under the page's own esc() and under a weak one that leaves quotes alone.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Window } from "happy-dom";
 import { afterEach, describe, expect, it } from "vitest";
+import { WEAK_PAGE_ESC } from "./helpers/weak-page-esc.js";
 
 const read = (file: string) => readFileSync(join(process.cwd(), "public", "js", file), "utf8");
 const HANDLERS = ["selectCronJob", "runCronById", "cancelCronRunById", "toggleCronById", "clearCronErrorById"];
 
-// The page's scripts in app.html's order. Each declares esc(), the last one
-// loaded wins, and the one in protocols.js leaves quotes alone.
-const UP_TO_PROTOCOLS = ["shared-escape.js", "cron.js", "protocols-provenance.js", "protocols-archive.js", "protocols-packs.js", "protocols.js"];
+// The page's scripts in app.html's order. Only shared-escape.js declares esc(),
+// so the weak one runs last to be the one in force.
+const PAGE = ["shared-escape.js", "cron.js", "protocols-provenance.js", "protocols-archive.js", "protocols-packs.js", "protocols.js", "apps.js"].map(read);
+const WEAK_PAGE = [...PAGE, WEAK_PAGE_ESC];
 const PAGES: Array<[string, string[]]> = [
-	["the whole page has loaded", [...UP_TO_PROTOCOLS, "apps.js"]],
-	["apps.js has not loaded after protocols.js", UP_TO_PROTOCOLS],
+	["the whole page has loaded", PAGE],
+	["a weak esc() that leaves quotes alone is in force", WEAK_PAGE],
 ];
 
 const open: Window[] = [];
@@ -32,7 +34,7 @@ async function drawList(scripts: string[], job: Record<string, unknown>) {
 	const page = w as unknown as Record<string, unknown>;
 	page.setInterval = () => 0;
 	page.apiJson = async () => ({ missions: [{ name: "Daily", schedule: "0 9 * * *", enabled: true, ...job }] });
-	for (const file of scripts) w.eval(read(file));
+	for (const source of scripts) w.eval(source);
 	await w.eval("loadCronJobs()");
 	const calls: unknown[][] = [];
 	for (const name of HANDLERS) page[name] = (...args: unknown[]) => { calls.push([name, ...args]); };
@@ -136,9 +138,12 @@ describe.each(PAGES)("when %s", (_page, scripts) => {
 	});
 });
 
-it("covers a page whose own esc() leaves quotes alone", () => {
+it.each([
+	["the page's own esc() escapes quotes", PAGE, "&quot;"],
+	["the weak esc() in force leaves quotes alone", WEAK_PAGE, '"'],
+])("%s", (_label, scripts, quote) => {
 	const w = new Window({ url: "http://127.0.0.1:7007/", settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true } });
 	open.push(w);
-	for (const file of UP_TO_PROTOCOLS) w.eval(read(file));
-	expect(w.eval(`esc('"')`)).toBe('"');
+	for (const source of scripts) w.eval(source);
+	expect(w.eval(`esc('"')`)).toBe(quote);
 });

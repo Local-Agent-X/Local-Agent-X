@@ -18,6 +18,7 @@
  */
 
 import { hasSecretEffect, type SecretEvidence } from "./evidence.js";
+import { renderingsOf, replaceStanding, standsIn } from "./secret-renderings.js";
 
 // ── App-owned at-rest secret/key/seed files ──────────────────────────────
 //
@@ -115,94 +116,6 @@ const REGISTERED = new Map<string, Set<string>>();
 /** The same claims by who makes them. */
 const BY_SOURCE = new Map<string, Set<string>>();
 
-// ── JSON-escaped renderings ──────────────────────────────────────────────
-//
-// Redaction matches the secret's BYTES, so a producer that re-encodes its
-// output slides a registered secret straight past it. That is not theoretical:
-// browser.layout_report's page script serializes every non-ASCII code point
-// plus `<`, `>`, `[` and the control chars as a \uXXXX escape, so a secret
-// containing any of those characters reached the model unredacted — the
-// encoding changed underneath a byte matcher. The fix belongs here, at the
-// redaction boundary: each registered value is matched against its plaintext
-// form AND against the JSON-escaped renderings THIS codebase produces.
-//
-// SCOPE — stated honestly. This covers JSON string / \uXXXX escaping ONLY:
-//   - plaintext;
-//   - `JSON.stringify(v).slice(1,-1)` (backslash, quote, the short escapes for
-//     backspace/tab/newline/formfeed/return, and the other control chars,
-//     which JSON.stringify writes as a 6-char escape);
-//   - that, plus the producer's extra class (`<`, `>`, `[`, and every code
-//     unit at or above U+007F) forced to \uXXXX — the layout-report rendering;
-//   - every code unit as \uXXXX (a maximally-escaped serializer).
-// It does NOT cover arbitrary re-encodings — base64, URL/percent-encoding,
-// HTML entities, quoted-printable, per-character splitting or interleaving.
-// Those are unfixable by substring matching and are explicitly out of scope
-// here; the secret SCANNER (secret-decode-engine.ts / secret-normalize.ts) is
-// the layer that peels and normalizes those.
-//
-// The producer class below is a local copy of layout-report.ts's
-// LAYOUT_REPORT_JSON_ESCAPE, deliberately NOT imported: this security leaf must
-// not depend on browser code. The two are pinned by the end-to-end test in
-// test/browser-layout-report-adversarial.test.ts, which runs the real script
-// through the real wrapper and asserts the secret appears in no form.
-
-/** The extra class the layout-report serializer forces to \uXXXX. */
-function isProducerEscaped(code: number): boolean {
-  return code === 0x3c /* < */ || code === 0x3e /* > */ || code === 0x5b /* [ */ || code >= 0x7f;
-}
-
-const hex4 = (code: number): string => "\\u" + code.toString(16).padStart(4, "0");
-
-/** Every rendering of `value` we match, plaintext first, de-duped. */
-function matchVariants(value: string): string[] {
-  // JSON.stringify's own escaping. Its output is ASCII-safe for the escapes it
-  // writes, so the producer pass below only rewrites characters it left literal.
-  const json = JSON.stringify(value).slice(1, -1);
-  let producer = "";
-  for (let i = 0; i < json.length; i++) {
-    const code = json.charCodeAt(i);
-    producer += isProducerEscaped(code) ? hex4(code) : json[i];
-  }
-  let all = "";
-  for (let i = 0; i < value.length; i++) all += hex4(value.charCodeAt(i));
-  return [...new Set([value, json, producer, all])];
-}
-
-const REGEX_META = /[.*+?^${}()|[\]\\]/g;
-// A \uXXXX run inside a variant matches case-insensitively on its hex digits
-// (the layout-report script emits lowercase, and so does JSON.stringify, but a
-// different serializer may not). Everything else matches EXACTLY — we do NOT
-// make the secret itself case-insensitive.
-const ESCAPE_RUN = /\\u[0-9a-fA-F]{4}/y;
-
-function variantToPatternSource(variant: string): string {
-  let src = "";
-  let i = 0;
-  while (i < variant.length) {
-    ESCAPE_RUN.lastIndex = i;
-    const run = ESCAPE_RUN.exec(variant);
-    if (run) {
-      src += "\\\\u";
-      for (const digit of run[0].slice(2).split("")) {
-        src += /[a-fA-F]/.test(digit)
-          ? `[${digit.toLowerCase()}${digit.toUpperCase()}]`
-          : digit;
-      }
-      i += 6;
-      continue;
-    }
-    src += variant[i].replace(REGEX_META, "\\$&");
-    i += 1;
-  }
-  return src;
-}
-
-// A registered value's global regex over the plaintext AND every JSON-escaped
-// rendering, built the first time the value may stand in a text and kept while
-// it is registered. Not at registration: a file can register 20,000 values at
-// once, or one of a million characters, and most are never met again.
-const SECRET_PATTERNS = new Map<string, RegExp>();
-
 // ── Which values could be in this text? ──
 // The registry grows all day (every value masked out of tool output joins it)
 // and redaction runs on every log line, so its cost must not follow the
@@ -231,7 +144,7 @@ const folded = (head: number): number => (head ^ (head >>> 16)) & 0xffff;
  *  from the value's first four at most, and from a fifth where the fourth is half
  *  of a surrogate pair, so a long value is not rendered whole. */
 function headsOf(value: string): Set<number> {
-  return new Set(matchVariants(value.slice(0, HEAD + 1)).map((variant) => headAt(variant, 0)));
+  return new Set(renderingsOf(value.slice(0, HEAD + 1)).map((rendering) => headAt(rendering, 0)));
 }
 
 function fileUnderHeads(value: string): void {
@@ -261,15 +174,6 @@ function possiblyIn(text: string): string[] {
     for (const value of VALUES_BY_HEAD.get(head) ?? []) found.add(value);
   }
   return [...found].sort((a, b) => b.length - a.length);
-}
-
-function patternOf(value: string): RegExp {
-  let pattern = SECRET_PATTERNS.get(value);
-  if (!pattern) {
-    pattern = new RegExp(matchVariants(value).map(variantToPatternSource).join("|"), "g");
-    SECRET_PATTERNS.set(value, pattern);
-  }
-  return pattern;
 }
 
 /**
@@ -328,7 +232,6 @@ export function unregisterRedactedSecretValue(value: string, source = SEEN): voi
   if (own?.size === 0) BY_SOURCE.delete(source);
   if (sources.size > 0) return;
   REGISTERED.delete(value);
-  SECRET_PATTERNS.delete(value);
   removeFromHeads(value);
 }
 
@@ -380,7 +283,7 @@ export function keepOnlyFromSource(source: string, still: ReadonlySet<string>): 
 /** The registered values that stand in `text`, byte for byte or JSON-escaped. */
 export function knownSecretsIn(text: string): string[] {
   if (REGISTERED.size === 0) return [];
-  return possiblyIn(text).filter((value) => text.search(patternOf(value)) !== -1);
+  return possiblyIn(text).filter((value) => standsIn(text, value));
 }
 
 /** Those of them somebody holds, or that `wanted` picks, each with who vouches
@@ -436,14 +339,14 @@ export function hasKnownSecretValues(): boolean {
  * ENCODING: each value matches in plaintext AND in the JSON-escaped renderings
  * this codebase produces — layout_report writes non-ASCII, `<`, `>`, `[` and
  * control chars as \uXXXX, which a plaintext-only byte match sailed past. The
- * SCOPE note above states what is NOT covered (base64, URL-encoding, HTML
+ * SCOPE note in secret-renderings.ts states what is NOT covered (base64, URL-encoding, HTML
  * entities — unreachable by substring matching).
  */
 export function redactKnownSecrets(content: string, effect: "hide:known" | "hide:error-text" = "hide:known"): string {
   if (REGISTERED.size === 0) return content;
   // Longest-first so a value that is a substring of another redacts the most
-  // specific match first. Each pattern is /g, so String.replace scans from 0.
+  // specific match first.
   let out = content;
-  for (const value of possiblyIn(content)) if (hasSecretEffect(knownEvidence(value), effect)) out = out.replace(patternOf(value), "[REDACTED_SECRET]");
+  for (const value of possiblyIn(content)) if (hasSecretEffect(knownEvidence(value), effect)) out = replaceStanding(out, value, "[REDACTED_SECRET]");
   return out;
 }

@@ -31,6 +31,7 @@ const NOT_FINDERS = [
   "ENV_VALUE_MASK", "isMaskedDisplay", "maskForDisplay", "maskSecret", "maskValue", "isPlainNumber", "isPath", "isSwitchOrNumber", "isUrl", "isEmailAddress", "jwtRole",
   "ValueReader", "assignmentIn", "maskFrom", "parseEnvFile", "outboundPayloadParts", "isReferenceField", "isSecretScannedFile", "secretMatchPhrase",
   "ENCODED_SCHEMES", "decodeBudgetFor", "peelEncodedRuns", "decodedPayloadViews", "buildNormalizedView", "uninspectedMatch",
+  "renderingsOf", "replaceStanding", "standsIn", // where a value they are given stands
   "APP_AT_REST_SECRET_BASENAMES", "CONTAINER_SECRETS_MOUNT", "PROJECTION_ROOT_DIRNAME", "PROJECTION_SECRETS_DIRNAME", "isAppAtRestSecretBasename", "isContainerSecretsMountPath", "isProjectedSecretsRelPath",
   "appSecretSource", "envSecretSource", "sessionOutputSource", "vaultNameOf", "vaultSecretSource", "vaultEntriesNote", "keepOnlyFromSource", "registerRedactedSecretValue", "unregisterRedactedSecretValue", "recordUserGiven",
 ];

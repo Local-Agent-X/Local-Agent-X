@@ -64,11 +64,11 @@ describe("forget asks before ending something the user said", () => {
     expect(ask("user's wife")).not.toBeNull();
   });
 
-  it("needs no card for a fact a model wrote, a forget the user asked for, or no single match", () => {
+  it("needs no card for a fact a model wrote or no single match, but asks even when the user asked for the forget", () => {
     seed("@user seems to like dark mode", "assistant");
     expect(ask("dark mode")).toBeNull();
     seed('@Odalys texted "did you sell Merriweather yet"', "user_statement");
-    expect(ask("Merriweather", "please forget the Merriweather thing")).toBeNull();
+    expect(ask("Merriweather", "please forget the Merriweather thing")).toContain("something you told it");
     expect(ask("nothing like this exists")).toBeNull();
   });
 });

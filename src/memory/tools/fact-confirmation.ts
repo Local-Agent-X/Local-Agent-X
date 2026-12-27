@@ -10,7 +10,6 @@ import { displayContent } from "../utils.js";
 import { localDate } from "../retrieval-format.js";
 import { isUserReported } from "../fact-provenance-label.js";
 import { tokenizeStrict } from "../text-utils.js";
-import { userAskedToForget } from "../../irreversible-tools.js";
 
 type Confirm = (args: Record<string, unknown>, ctx: { userText: string }) => string | null;
 
@@ -22,12 +21,13 @@ function userTold(memory: MemoryIndex, query: string): RetainedFact | null {
 const quoted = (fact: RetainedFact) => `"${displayContent(fact).slice(0, 160)}" (recorded ${localDate(fact.timestamp)})`;
 
 /** forget: qwen3.6:27b, told "you made that up" with the user's own message in
- *  front of it, forgot the true fact in 2 of 3 runs (2023610d). A forget the
- *  user asked for in their own words asks nothing. */
+ *  front of it, forgot the true fact in 2 of 3 runs (2023610d). Always asks,
+ *  whatever the user's message says: "delete the temp file" is no request to
+ *  forget a fact (owner, 2026-12-26). */
 export function confirmForget(memory: MemoryIndex): Confirm {
-  return (args, { userText }) => {
+  return (args) => {
     const query = String(args.query || "").trim();
-    if (!query || userAskedToForget(userText)) return null;
+    if (!query) return null;
     const fact = userTold(memory, query);
     return fact ? `The agent wants to forget something you told it: ${quoted(fact)}. Approve only if you want it forgotten.` : null;
   };

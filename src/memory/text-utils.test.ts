@@ -27,6 +27,11 @@ describe("splitWords", () => {
     expect(splitWords("  ...  ")).toEqual([]);
   });
 
+  it("keeps an address or a handle in one piece only for a caller that asks", () => {
+    expect(splitWords("Ask @Nova or peter@gmail.com", "@")).toEqual(["ask", "@nova", "or", "peter@gmail", "com"]);
+    expect(splitWords("Ask @Nova or peter@gmail.com")).toEqual(["ask", "nova", "or", "peter", "gmail", "com"]);
+  });
+
   it("keeps a word whole when its vowels are combining marks", () => {
     expect(splitWords("मुझे हिंदी पसंद है")).toEqual(["मुझे", "हिंदी", "पसंद", "है"]);
     expect(splitWords("أُحِبُّ القهوة")).toEqual(["أُحِبُّ", "القهوة"]);

@@ -28,7 +28,6 @@ const TO_FOLD: Readonly<Record<string, string>> = {
   "src/memory/entity-context.ts": "to fold: the user's message, matched against known entities",
   "src/memory/entity-derive.ts": "to fold: a fact's text, read for the names in it",
   "src/memory/index-search/post-process.ts": "to fold: the capitalised words of a search query",
-  "src/memory/promotion-gate.ts": "to fold: a proposed memory and the user's words behind it",
   "src/memory/same-subject.ts": "to fold: a fact's text, matched against another fact's entities",
   "src/memory/utils.ts": "to fold: the @names in a fact's leading label",
   "src/protocols/learned-review-drafting.ts": "to fold: a search query over pending learned procedures",

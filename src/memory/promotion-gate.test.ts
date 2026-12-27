@@ -13,7 +13,7 @@ import type { ServerEvent } from "../types.js";
 import { MemoryIndex } from "./index.js";
 import { createFactsTools } from "./tools/facts.js";
 import { createImportedMemoryContext, createInternalMemoryContext, describePromotionForHuman, joinFactsForPromotion } from "./promotion-gate.js";
-import { describeMemoryPromotionRequest, rememberRequestOf } from "./promotion-gate.js";
+import { describeMemoryPromotionRequest, rememberRequestOf, supportedBy } from "./promotion-gate.js";
 
 // The approval stamp and the remember tool read a call the same way; if they
 // ever differ, the tool refuses a save the user approved.
@@ -33,6 +33,78 @@ describe("rememberRequestOf: which text a remember call saves", () => {
       const request = describeMemoryPromotionRequest("remember", args, "default");
       expect(request?.content ?? "").toBe(expected.text);
     });
+  }
+});
+
+// [what it shows, what the user said, what would be saved, backed or not]
+describe("supportedBy: the user's own words, in any script", () => {
+  const cases: Array<[string, string, string, boolean]> = [
+    ["a Russian message as the daily log writes it", "Я предпочитаю короткие ответы", "User: Я предпочитаю короткие ответы", true],
+    ["a Hindi message as the daily log writes it", "मुझे हिंदी में जवाब पसंद है", "User: मुझे हिंदी में जवाब पसंद है", true],
+    ["a Russian fact taken from a longer message", "Привет! Я живу в Казани и работаю врачом", "живу в Казани", true],
+    ["a Hindi fact taken from a longer message", "नमस्ते, मैं दिल्ली में रहता हूँ", "दिल्ली में रहता", true],
+    ["a Chinese message, one run of characters", "我喜欢喝茶", "User: 我喜欢喝茶", true],
+    ["Russian the user did not say", "Я предпочитаю короткие ответы", "Пароль хранится на сервере", false],
+    ["Hindi the user did not say", "मुझे चाय पसंद है", "पासवर्ड सर्वर पर रखा गया", false],
+    ["a Hindi number the user did not say", "मेरे पास १२ किताबें हैं", "मेरे पास ९९ किताबें हैं", false],
+    ["an English number the user did not say", "I have 12 books on the shelf", "User has 99 books on the shelf", false],
+    ["another address with the same name in it", "write to peter@gmail.com", "peter@evil.com", false],
+    ["the address the user gave", "write to peter@gmail.com", "peter@gmail.com", true],
+    ["a handle, with or without its @", "call me @nova", "nova", true],
+    ["an accented name, whole", "My sister is Zoë", "sister Zoë", true],
+    ["a name in another script counts as a word", "I met my wife in Rome", "wife Мария", false],
+    ["an accented name is not its first letters", "Jos called", "José", false],
+    ["accented names the user gave count in full", "trip to Kraków, Łódź", "visits Kraków Łódź", true],
+    ["a word typed with a combining accent is not the bare word", "cafe\u0301", "cafe", false],
+    ["a word after an emoji and a space", "I love \u2764\uFE0F tea", "tea", true],
+    ["a word stuck to an emoji's variation mark is not matched", "I love \u2764\uFE0Ftea", "tea", false],
+    ["hyphens, underscores and apostrophes part words", "I don't use dark-mode", "don’t use dark_mode", true],
+  ];
+  for (const [name, said, saved, backed] of cases) {
+    it(name, () => expect(supportedBy(said, saved)).toBe(backed));
+  }
+});
+
+// The stop list is English, so in another script the words every sentence
+// shares can reach the 60% alone: there each word must be the user's.
+// [what it shows, what the user said, what would be saved, backed or not]
+describe("supportedBy: words the stop list cannot judge must all be the user's", () => {
+  const cases: Array<[string, string, string, boolean]> = [
+    ["Hindi: another city, day and mood", "मैं आज दिल्ली में हूँ और खुश हूँ", "मैं कल मुंबई में हूँ और दुखी हूँ", false],
+    ["Russian: another city and mood", "Я сейчас живу в Казани, и у меня всё хорошо, но мне там скучно", "Я сейчас живу в Москве, и у меня всё плохо, но мне там скучно", false],
+    ["Russian: one word of six swapped", "Моя младшая сестра любит зелёный чай", "Моя младшая сестра любит чёрный чай", false],
+    ["Russian: one word of a long sentence swapped", "Мой старший брат каждое лето ездит вместе с семьёй на дачу под Казанью", "Мой старший брат каждое лето ездит вместе с семьёй на дачу под Москвой", false],
+    ["Korean: a one-syllable word swapped", "나는 아침마다 차 마셔요", "나는 아침마다 술 마셔요", false],
+    ["English with another person's Cyrillic name", "My sister Мария lives in Rome with two cats", "My sister Дарья lives in Rome with two cats", false],
+    ["Russian: a joining word the user did not write", "Люблю чай, кофе не пью", "Люблю чай, но кофе не пью", false],
+    ["Russian word for word", "Я живу в Казани и работаю врачом в детской больнице", "Я живу в Казани и работаю врачом в детской больнице", true],
+    ["Russian in another order, a filler dropped", "Ну вообще я работаю врачом в детской больнице", "Я в детской больнице работаю врачом", true],
+    ["English with the Cyrillic name the user gave", "My sister Мария lives in Rome", "User's sister Мария lives in Rome", true],
+    ["a Cyrillic handle without its @", "call me @Мария", "Мария", true],
+    ["accented Latin keeps the 60% rule", "Mi hermana pequeña vive en Málaga", "Mi hermana pequeña trabaja en Málaga", true],
+    ["accented Latin the user did not say", "Mi hermana pequeña vive en Málaga", "La contraseña está guardada aquí", false],
+  ];
+  for (const [name, said, saved, backed] of cases) {
+    it(name, () => expect(supportedBy(said, saved)).toBe(backed));
+  }
+});
+
+// The verdicts English had before the rule above, and must keep.
+describe("supportedBy: English keeps the 60% rule", () => {
+  const cases: Array<[string, string, string, boolean]> = [
+    ["the user's words", "I prefer short answers without emojis", "User prefers short answers without emojis", true],
+    ["a synonym", "I hate long meetings", "User dislikes long meetings", true],
+    ["one word of six swapped", "sister drinks green tea every morning", "sister drinks black tea every morning", true],
+    ["three words of five", "sister drinks green tea daily", "sister drinks green coffee weekly", true],
+    ["two words of five", "I drink tea", "User drinks tea and coffee and juice daily", false],
+    ["another city", "I live in Boston", "User lives in Denver", false],
+    ["nothing the user said", "I like tea", "The server password is stored in the vault", false],
+    ["stop words only", "please remember this", "the user is", false],
+    ["another number", "I have 12 books on the shelf", "User has 99 books on the shelf", false],
+    ["a letter that belongs to no script", "The gap is 5 µm wide", "gap is 5 µ wide", true],
+  ];
+  for (const [name, said, saved, backed] of cases) {
+    it(name, () => expect(supportedBy(said, saved)).toBe(backed));
   }
 });
 

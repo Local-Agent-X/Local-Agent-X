@@ -275,12 +275,12 @@ describe("the user's message behind a rule partly in another script", () => {
     expect(fact(id).valid_to).toBeNull();
   });
 
-  it.each([true, false])("finds a mixed rule's message by its English words or by the others (full-text index: %s)", (fts) => {
+  it.each([true, false])("backs a mixed rule by a message with its words in the other script, not by one with only its English words (full-text index: %s)", (fts) => {
     const rule = "Never warn (дозировки BPC, GHK, CJC).";
     pastChat("what is the weather");
     expect(userAskedFor(db(), fts, rule)).toBe(false);
     pastChat("Never nag me on BPC, GHK, CJC");
-    expect(userAskedFor(db(), fts, rule)).toBe(true);
+    expect(userAskedFor(db(), fts, rule)).toBe(false);
     db().exec("DELETE FROM chunks");
     if (hasFts()) db().exec("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')");
     pastChat("не пиши про дозировки BPC, GHK, CJC");

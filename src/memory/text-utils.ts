@@ -25,9 +25,10 @@ const SYLLABIC = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script
  *  digits. Marks are part of a word: splitting on them cuts a Hindi, Thai or
  *  vowelled Arabic word into single letters, which every length filter then
  *  drops. (The index's unicode61 tokenizer does split at some marks. A search
- *  term is quoted, so the index splits it the way it split the stored text.) */
-export function splitWords(text: string): string[] {
-  return text.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+ *  term is quoted, so the index splits it the way it split the stored text.)
+ *  With `keep` "@", an address's name and domain stay one word (peter@gmail). */
+export function splitWords(text: string, keep: "" | "@" = ""): string[] {
+  return text.toLowerCase().split(new RegExp(`[^\\p{L}\\p{M}\\p{N}${keep}]+`, "u")).filter(Boolean);
 }
 
 /** A name's words, lowercased: "invoice-tracker", "invoice_tracker" and

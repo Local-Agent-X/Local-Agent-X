@@ -197,18 +197,11 @@ function variantToPatternSource(variant: string): string {
   return src;
 }
 
-/** A registered value plus the compiled matcher over all of its renderings. */
-interface KnownSecretMatcher {
-  /** The registered plaintext value. */
-  value: string;
-  /** Global regex matching the plaintext AND every JSON-escaped rendering. */
-  pattern: RegExp;
-}
-
-// Precomputed at registration — registered secrets are few and redaction runs
-// over every piece of external content, so the variants and their regex are
-// built once here rather than rebuilt on each call.
-const SECRET_MATCHERS = new Map<string, KnownSecretMatcher>();
+// A registered value's global regex over the plaintext AND every JSON-escaped
+// rendering, built the first time the value may stand in a text and kept while
+// it is registered. Not at registration: a file can register 20,000 values at
+// once, or one of a million characters, and most are never met again.
+const SECRET_PATTERNS = new Map<string, RegExp>();
 
 // ── Which values could be in this text? ──
 // The registry grows all day (every value masked out of tool output joins it)
@@ -218,8 +211,9 @@ const SECRET_MATCHERS = new Map<string, KnownSecretMatcher>();
 // values found there are matched for real.
 const HEAD = 4;
 const VALUES_BY_HEAD = new Map<number, Set<string>>();
-/** Which heads exist at all, folded to 16 bits: nearly every lookup stops here. */
-let headSeen = new Uint8Array(1 << 16);
+/** How many heads there are, by the head folded to 16 bits: nearly every lookup
+ *  stops at a zero here. */
+const headsFolded = new Uint32Array(1 << 16);
 
 /** ASCII case folded, because an escape's hex digits match in either case. */
 function headAt(text: string, at: number): number {
@@ -233,24 +227,29 @@ function headAt(text: string, at: number): number {
 
 const folded = (head: number): number => (head ^ (head >>> 16)) & 0xffff;
 
+/** The heads of every rendering of `value`. Four characters of a rendering come
+ *  from the value's first four at most, and from a fifth where the fourth is half
+ *  of a surrogate pair, so a long value is not rendered whole. */
+function headsOf(value: string): Set<number> {
+  return new Set(matchVariants(value.slice(0, HEAD + 1)).map((variant) => headAt(variant, 0)));
+}
+
 function fileUnderHeads(value: string): void {
-  for (const variant of matchVariants(value)) {
-    const head = headAt(variant, 0);
-    const values = VALUES_BY_HEAD.get(head) ?? new Set<string>();
-    values.add(value);
-    VALUES_BY_HEAD.set(head, values);
-    headSeen[folded(head)] = 1;
+  for (const head of headsOf(value)) {
+    const values = VALUES_BY_HEAD.get(head);
+    if (values) { values.add(value); continue; }
+    VALUES_BY_HEAD.set(head, new Set([value]));
+    headsFolded[folded(head)]++;
   }
 }
 
 function removeFromHeads(value: string): void {
-  for (const variant of matchVariants(value)) {
-    const values = VALUES_BY_HEAD.get(headAt(variant, 0));
-    values?.delete(value);
-    if (values?.size === 0) VALUES_BY_HEAD.delete(headAt(variant, 0));
+  for (const head of headsOf(value)) {
+    const values = VALUES_BY_HEAD.get(head);
+    if (!values?.delete(value) || values.size > 0) continue;
+    VALUES_BY_HEAD.delete(head);
+    headsFolded[folded(head)]--;
   }
-  headSeen = new Uint8Array(1 << 16);
-  for (const head of VALUES_BY_HEAD.keys()) headSeen[folded(head)] = 1;
 }
 
 /** The registered values whose first characters stand somewhere in `text`, longest first. */
@@ -258,15 +257,19 @@ function possiblyIn(text: string): string[] {
   const found = new Set<string>();
   for (let i = 0; i + HEAD <= text.length; i++) {
     const head = headAt(text, i);
-    if (headSeen[folded(head)] === 0) continue;
+    if (headsFolded[folded(head)] === 0) continue;
     for (const value of VALUES_BY_HEAD.get(head) ?? []) found.add(value);
   }
   return [...found].sort((a, b) => b.length - a.length);
 }
 
-function buildMatcher(value: string): KnownSecretMatcher {
-  const source = matchVariants(value).map(variantToPatternSource).join("|");
-  return { value, pattern: new RegExp(source, "g") };
+function patternOf(value: string): RegExp {
+  let pattern = SECRET_PATTERNS.get(value);
+  if (!pattern) {
+    pattern = new RegExp(matchVariants(value).map(variantToPatternSource).join("|"), "g");
+    SECRET_PATTERNS.set(value, pattern);
+  }
+  return pattern;
 }
 
 /**
@@ -304,14 +307,13 @@ export function isSecretShaped(value: string): boolean {
  *  `source` names who vouches for it (see REGISTERED); omitted, it is `seen`. */
 export function registerRedactedSecretValue(value: string, source = SEEN): void {
   if (value && isSecretShaped(value) && !isEmailAddress(value)) {
-    const sources = REGISTERED.get(value) ?? new Set<string>();
-    sources.add(source);
-    REGISTERED.set(value, sources);
-    BY_SOURCE.set(source, (BY_SOURCE.get(source) ?? new Set<string>()).add(value));
-    if (!SECRET_MATCHERS.has(value)) {
-      SECRET_MATCHERS.set(value, buildMatcher(value));
+    const sources = REGISTERED.get(value);
+    if (sources) sources.add(source);
+    else {
+      REGISTERED.set(value, new Set([source]));
       fileUnderHeads(value);
     }
+    BY_SOURCE.set(source, (BY_SOURCE.get(source) ?? new Set<string>()).add(value));
   }
 }
 
@@ -326,7 +328,7 @@ export function unregisterRedactedSecretValue(value: string, source = SEEN): voi
   if (own?.size === 0) BY_SOURCE.delete(source);
   if (sources.size > 0) return;
   REGISTERED.delete(value);
-  SECRET_MATCHERS.delete(value);
+  SECRET_PATTERNS.delete(value);
   removeFromHeads(value);
 }
 
@@ -378,10 +380,7 @@ export function keepOnlyFromSource(source: string, still: ReadonlySet<string>): 
 /** The registered values that stand in `text`, byte for byte or JSON-escaped. */
 export function knownSecretsIn(text: string): string[] {
   if (REGISTERED.size === 0) return [];
-  return possiblyIn(text).filter((value) => {
-    const pattern = SECRET_MATCHERS.get(value)?.pattern;
-    return !!pattern && text.search(pattern) !== -1;
-  });
+  return possiblyIn(text).filter((value) => text.search(patternOf(value)) !== -1);
 }
 
 /** Those of them somebody holds, or that `wanted` picks, each with who vouches
@@ -437,15 +436,14 @@ export function hasKnownSecretValues(): boolean {
  * ENCODING: each value matches in plaintext AND in the JSON-escaped renderings
  * this codebase produces — layout_report writes non-ASCII, `<`, `>`, `[` and
  * control chars as \uXXXX, which a plaintext-only byte match sailed past. The
- * matchers are precomputed at registration; the SCOPE note above states what is
- * NOT covered (base64, URL-encoding, HTML entities — unreachable by substring
- * matching).
+ * SCOPE note above states what is NOT covered (base64, URL-encoding, HTML
+ * entities — unreachable by substring matching).
  */
 export function redactKnownSecrets(content: string, effect: "hide:known" | "hide:error-text" = "hide:known"): string {
   if (REGISTERED.size === 0) return content;
   // Longest-first so a value that is a substring of another redacts the most
   // specific match first. Each pattern is /g, so String.replace scans from 0.
   let out = content;
-  for (const value of possiblyIn(content)) if (hasSecretEffect(knownEvidence(value), effect)) out = out.replace((SECRET_MATCHERS.get(value) ?? buildMatcher(value)).pattern, "[REDACTED_SECRET]");
+  for (const value of possiblyIn(content)) if (hasSecretEffect(knownEvidence(value), effect)) out = out.replace(patternOf(value), "[REDACTED_SECRET]");
   return out;
 }

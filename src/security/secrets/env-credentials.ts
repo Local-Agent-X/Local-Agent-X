@@ -192,13 +192,20 @@ function ordinaryNames(settings: readonly Setting[], credentials: ReadonlySet<Se
  *  borrows another (`${BASE}`) in both its forms. */
 export function envCredentials(settings: readonly Setting[]): EnvCredential[] {
   const values = new Map(settings.map((s) => [s.name, s.value]));
-  const found = settings.map((setting) => {
+  // A file that says one setting many times over has it judged once.
+  const judged = new Map<string, ReadonlyMap<string, boolean>>();
+  const provenOf = (setting: Setting): ReadonlyMap<string, boolean> => {
+    const key = `${setting.name}\0${setting.value}`;
+    const known = judged.get(key);
+    if (known) return known;
     const full = expanded(setting.value, values);
     const both = [...secretsOf({ ...setting, value: full }), ...(full === setting.value || /^\$\{?\w+\}?$/.test(setting.value) ? [] : secretsOf(setting))];
     const proven = new Map<string, boolean>();
     for (const f of both) proven.set(f.text, f.proven || proven.get(f.text) === true);
-    return { setting, proven };
-  }).filter((f) => f.proven.size > 0);
+    judged.set(key, proven);
+    return proven;
+  };
+  const found = settings.map((setting) => ({ setting, proven: provenOf(setting) })).filter((f) => f.proven.size > 0);
   const ordinary = ordinaryNames(settings, new Set(found.map((f) => f.setting)));
   return found.map(({ setting, proven }) => ({
     ...setting,

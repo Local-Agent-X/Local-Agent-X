@@ -60,23 +60,37 @@ const COMBINING_MARKS_RE = /[\p{Mn}\p{Me}]/gu;
 // the Mn/Me strip and the NFKC/NFKD fold.
 const FORMAT_CHARS_RE = /\p{Cf}/gu;
 
+/** What one character folds to, "" when it is dropped.
+ *
+ *  NFKC folds fullwidth/compatibility homoglyphs; NFKD then re-splits any
+ *  base+mark and we drop the marks, then we drop every category-Cf format
+ *  char (bidi controls, zero-width, soft hyphen, BOM), so an interleaved-
+ *  diacritic OR bidi-interleaved secret collapses to the detectable bare run.
+ *  A char that IS only a combining mark or a format char folds to "". */
+function foldChar(ch: string): string {
+  if (stripControlChars(ch) === "") return ""; // control / zero-width
+  return normalizeHomoglyphs(ch)
+    .normalize("NFKC")
+    .normalize("NFKD")
+    .replace(COMBINING_MARKS_RE, "")
+    .replace(FORMAT_CHARS_RE, "");
+}
+
+/** The fold of each ASCII character, kept from the first time it is met: nearly
+ *  all of any text is ASCII, and folding each one anew was most of a scan's time. */
+const asciiFolds: string[] = [];
+
+function foldAt(text: string, i: number): string {
+  const code = text.charCodeAt(i);
+  return code < 128 ? (asciiFolds[code] ??= foldChar(text[i])) : foldChar(text[i]);
+}
+
 export function buildNormalizedView(text: string): { normalized: string; outToOrig: number[] } {
   let normalized = "";
   const outToOrig: number[] = []; // normalized char index → original text index
   for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (stripControlChars(ch) === "") continue; // control / zero-width → dropped
-    // NFKC folds fullwidth/compatibility homoglyphs; NFKD then re-splits any
-    // base+mark and we drop the marks, then we drop every category-Cf format
-    // char (bidi controls, zero-width, soft hyphen, BOM), so an interleaved-
-    // diacritic OR bidi-interleaved secret collapses to the detectable bare run.
-    // A char that IS only a combining mark or a format char folds to "" and is
-    // dropped (no output index → not in the map).
-    const folded = normalizeHomoglyphs(ch)
-      .normalize("NFKC")
-      .normalize("NFKD")
-      .replace(COMBINING_MARKS_RE, "")
-      .replace(FORMAT_CHARS_RE, "");
+    // A dropped char folds to "": no output index, so it is not in the map.
+    const folded = foldAt(text, i);
     for (let k = 0; k < folded.length; k++) outToOrig.push(i);
     normalized += folded;
   }

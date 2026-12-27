@@ -265,7 +265,7 @@ export abstract class MemoryFactsBase {
     const { sweepConductRuleFacts, sweepConductRuleFiles, userAskedFor } = await import("../conduct-rule-sweep.js");
     const r = sweepConductRuleFacts(this.db, this.hasFts);
     this.refreshEntityPages(r.ended.flatMap((e) => (e.replacement ? [e.fact, e.replacement] : [e.fact])));
-    const files = sweepConductRuleFiles(this.memoryDir, (rule) => userAskedFor(this.db, this.hasFts, rule));
+    const files = sweepConductRuleFiles(this.memoryDir, (rule) => userAskedFor(this.db, this.hasFts, rule), { db: this.db, hasFts: this.hasFts });
     if (files.length > 0) this.dirty = true;
     return { facts: r.ended.length, files: files.length };
   }

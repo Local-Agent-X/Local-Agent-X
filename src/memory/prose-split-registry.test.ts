@@ -24,7 +24,7 @@ const TO_FOLD: Readonly<Record<string, string>> = {
   "src/drive-mode/quick-commands.ts": "to fold: a spoken message, pressed as a key when its English words are a command: words in another script are dropped first, so `не надо pause` presses play/pause",
   "src/embedding-providers/local.ts": "to fold: any text the local embedder is given",
   "src/memory/cognitive/compression/text-utils.ts": "to fold: capitalised names in a memory's text",
-  "src/memory/conduct-rule-sweep.ts": "a stored rule's text, searched for in the user's past messages: this cut takes the ASCII stretches of four letters or more (`orita` out of `señorita`), beside every word with a letter outside ASCII, whole; what is left unsearched is any word or stretch shorter than four characters outside the syllabic scripts (`não`, `без`)",
+  "src/memory/conduct-rule-sweep.ts": "a stored rule's text, searched for in the user's past messages: this cut takes the ASCII stretches of four letters or more (`orita` out of `señorita`), beside every word with a letter outside ASCII, whole; what is left unsearched is any word or stretch shorter than four characters outside the syllabic scripts (`não`, `без`). A second cut (runs of a-z, 0-9 and @) is not to fold: it is the check in force before supportedBy read every script, kept on purpose so a rule stored before that change keeps the verdict it had (the owner's decision, 2026-12-26)",
   "src/memory/entity-context.ts": "to fold: the user's message, matched against known entities",
   "src/memory/entity-derive.ts": "to fold: a fact's text, read for the names in it",
   "src/memory/index-search/post-process.ts": "to fold: the capitalised words of a search query",

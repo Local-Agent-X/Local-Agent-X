@@ -14,6 +14,13 @@
  * user told the agent so (isUserReported). Everything else in the text stays
  * too; only the rule's clauses go.
  *
+ * The sweep runs over everything stored, every few hours, so a stricter
+ * supportedBy would take out rules it kept until then. A rule stored before
+ * supportedBy read every script is kept when the check of that time backs it
+ * (askedForBefore). Which rules those are is on record in `meta`, written by
+ * the first sweep that knows of the change: the time it ran, for facts, and
+ * the rules it found in each file, for files, whose lines carry no date.
+ *
  * - A fact is replaced by a copy without the rule (same kind, entities,
  *   origin and dates), and the old one stays as history naming it, so sync
  *   carries the change and undo can restore it. A fact that was only a rule
@@ -63,12 +70,27 @@ function searchWordsOf(rule: string): { ascii: string[]; other: string[] } {
  *  chats, backs its words. The two kinds of words are searched for apart, so
  *  neither takes the other's place among the messages a search returns. */
 export function userAskedFor(db: InstanceType<typeof Database>, hasFts: boolean, rule: string): boolean {
+  return askedForBy(supportedBy, db, hasFts, rule);
+}
+
+/** `text` as supportedBy read it before it read every script: its runs of a-z, 0-9 and @. */
+const latinWordsOnly = (text: string): string => text.toLowerCase().replace(/[^a-z0-9@]+/g, " ");
+
+/** The user asked for `rule` by the check in force before supportedBy read
+ *  every script, which weighed only its Latin words. */
+function askedForBefore(db: InstanceType<typeof Database>, hasFts: boolean, rule: string): boolean {
+  return askedForBy((said, asked) => supportedBy(latinWordsOnly(said), latinWordsOnly(asked)), db, hasFts, rule);
+}
+
+type Backs = (said: string, rule: string) => boolean;
+
+function askedForBy(backs: Backs, db: InstanceType<typeof Database>, hasFts: boolean, rule: string): boolean {
   const { ascii, other } = searchWordsOf(rule);
-  return messageBacks(db, hasFts, rule, ascii) || messageBacks(db, hasFts, rule, other);
+  return messageBacks(backs, db, hasFts, rule, ascii) || messageBacks(backs, db, hasFts, rule, other);
 }
 
 /** A past message of the user's found by `words` backs `rule`. */
-function messageBacks(db: InstanceType<typeof Database>, hasFts: boolean, rule: string, words: string[]): boolean {
+function messageBacks(backs: Backs, db: InstanceType<typeof Database>, hasFts: boolean, rule: string, words: string[]): boolean {
   if (words.length === 0) return false;
   const rows = (hasFts
     ? db.prepare("SELECT c.text FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?")
@@ -77,8 +99,39 @@ function messageBacks(db: InstanceType<typeof Database>, hasFts: boolean, rule: 
       .all(`%${words.reduce((a, b) => (b.length > a.length ? b : a))}%`, MESSAGES_SEARCHED)) as Array<{ text: string }>;
   return rows.some((r) => {
     const said = userWordsOf(r.text);
-    return !!said && supportedBy(said, rule);
+    return !!said && backs(said, rule);
   });
+}
+
+/** `meta`: when the first sweep since supportedBy read every script ran (ms). */
+const FACTS_BEFORE = "conduct_rule_sweep_facts_before";
+/** `meta`: the rules memory files held at that sweep and at every one since (JSON):
+ *  each file's path under the memory dir, with the exact text of each rule clause,
+ *  listed as many times as the file held it. */
+const FILE_RULES_BEFORE = "conduct_rule_sweep_file_rules_before";
+
+function readMeta(db: InstanceType<typeof Database>, key: string): string | undefined {
+  return (db.prepare("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | undefined)?.value;
+}
+
+function writeMeta(db: InstanceType<typeof Database>, key: string, value: string): void {
+  db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(key, value);
+}
+
+// A database restored from a backup has neither record (db-backup.ts copies no
+// `meta`), so its next sweep counts as the first and what was stored up to then
+// as stored before. That too can only keep a rule the check of today would not.
+
+/** Facts saved up to this time were stored before the change. The first call
+ *  records now, so a fact saved between the update and the first sweep counts as
+ *  stored before. That can only keep a rule, never take one out: the old check
+ *  is asked beside today's, not in its place. */
+function factsStoredBefore(db: InstanceType<typeof Database>): number {
+  const recorded = readMeta(db, FACTS_BEFORE);
+  if (recorded !== undefined) return Number(recorded);
+  const now = Date.now();
+  writeMeta(db, FACTS_BEFORE, String(now));
+  return now;
 }
 
 export interface ConductFactSweep {
@@ -120,13 +173,16 @@ export function worthKeeping(rest: string): boolean {
 /** Take the rules out of every live fact that holds one the user did not ask for. */
 export function sweepConductRuleFacts(db: InstanceType<typeof Database>, hasFts: boolean): ConductFactSweep {
   const result: ConductFactSweep = { ended: [] };
-  const live = db.prepare("SELECT id, content, provenance, source_file FROM facts WHERE valid_to IS NULL")
-    .all() as Array<{ id: number; content: string; provenance: string | null; source_file: string }>;
+  const before = factsStoredBefore(db);
+  // `timestamp` is when a fact was first saved: a cleaned copy, an undo and a sync keep it.
+  const live = db.prepare("SELECT id, content, provenance, source_file, timestamp FROM facts WHERE valid_to IS NULL")
+    .all() as Array<{ id: number; content: string; provenance: string | null; source_file: string; timestamp: number }>;
   const factById = db.prepare("SELECT * FROM facts WHERE id = ?");
   for (const row of live) {
     if (conductRuleIn(row.content) === undefined) continue;
     if (isUserReported({ provenance: row.provenance, sourceFile: row.source_file })) continue;
-    const cleaned = withoutConductRules(row.content, (rule) => userAskedFor(db, hasFts, rule));
+    const cleaned = withoutConductRules(row.content, (rule) =>
+      userAskedFor(db, hasFts, rule) || (row.timestamp <= before && askedForBefore(db, hasFts, rule)));
     if (cleaned.removed.length === 0) continue;
     const rest = cleaned.text.trim();
     withFactActor(db, "conduct-rule-sweep", () => {
@@ -165,18 +221,64 @@ function memoryFiles(dir: string, root: string): string[] {
   return out;
 }
 
+/** The rules in files stored before the change, as `meta` has them. The first
+ *  sweep takes every rule it meets for one of them. A later sweep takes a rule
+ *  for one only as often as the file held it at the sweep before, so a line
+ *  written again after a sweep found it gone is judged as new. */
+class FileRulesBefore {
+  private readonly recorded: string | undefined;
+  private readonly unmet: Record<string, string[]>;
+  private readonly met: Record<string, string[]> = {};
+
+  constructor(private readonly db: InstanceType<typeof Database>) {
+    this.recorded = readMeta(db, FILE_RULES_BEFORE);
+    this.unmet = JSON.parse(this.recorded ?? "{}") as Record<string, string[]>;
+  }
+
+  /** Whether `rule`, met in file `name`, was there before. Ask once for each time it is met. */
+  heldIn(name: string, rule: string): boolean {
+    if (this.recorded !== undefined) {
+      const at = this.unmet[name]?.indexOf(rule) ?? -1;
+      if (at < 0) return false;
+      this.unmet[name].splice(at, 1);
+    }
+    (this.met[name] ??= []).push(rule);
+    return true;
+  }
+
+  /** Record the rules met. Call once every file is judged. */
+  write(): void {
+    const met = JSON.stringify(this.met);
+    if (met !== this.recorded) writeMeta(this.db, FILE_RULES_BEFORE, met);
+  }
+}
+
 /** Take the rules the user did not ask for out of every memory file under
- *  `memoryDir`. Returns each rewritten file with what was taken out. */
-export function sweepConductRuleFiles(memoryDir: string, userAsked: (rule: string) => boolean): Array<{ file: string; removed: string[] }> {
-  const changed: Array<{ file: string; removed: string[] }> = [];
+ *  `memoryDir`. Returns each rewritten file with what was taken out. With the
+ *  `index` of past chats, a rule a file held before the change (see the header)
+ *  is judged as it was then. */
+export function sweepConductRuleFiles(
+  memoryDir: string,
+  userAsked: (rule: string) => boolean,
+  index?: { db: InstanceType<typeof Database>; hasFts: boolean },
+): Array<{ file: string; removed: string[] }> {
+  const before = index && new FileRulesBefore(index.db);
+  const toRewrite: Array<{ file: string; name: string; text: string; removed: string[] }> = [];
   for (const file of memoryFiles(memoryDir, memoryDir)) {
     const text = readFileSync(file, "utf-8");
     if (conductRuleIn(text) === undefined) continue;
-    const cleaned = withoutConductRules(text, userAsked);
-    if (cleaned.removed.length === 0) continue;
-    rewriteMemoryFileKeepingHistory(file, cleaned.text);
-    logger.info(`[memory] ${relative(memoryDir, file)}: took out "${cleaned.removed.join(" ")}"`);
-    changed.push({ file, removed: cleaned.removed });
+    const name = relative(memoryDir, file);
+    const cleaned = withoutConductRules(text, (rule) => {
+      const heldBefore = before?.heldIn(name, rule);
+      return userAsked(rule) || (!!index && !!heldBefore && askedForBefore(index.db, index.hasFts, rule));
+    });
+    if (cleaned.removed.length > 0) toRewrite.push({ file, name, ...cleaned });
   }
-  return changed;
+  // Before any rewrite: one that fails must not leave the first sweep unrecorded.
+  before?.write();
+  return toRewrite.map(({ file, name, text, removed }) => {
+    rewriteMemoryFileKeepingHistory(file, text);
+    logger.info(`[memory] ${name}: took out "${removed.join(" ")}"`);
+    return { file, removed };
+  });
 }

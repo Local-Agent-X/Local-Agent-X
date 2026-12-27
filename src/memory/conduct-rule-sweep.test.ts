@@ -5,7 +5,7 @@ import { isAbsolute, join, relative } from "node:path";
 import type Database from "better-sqlite3";
 import { MemoryIndex } from "./index.js";
 import { authorizeTestFactMutations } from "./test-promotion.test-helper.js";
-import { sweepConductRuleFacts, sweepConductRuleFiles, userAskedFor } from "./conduct-rule-sweep.js";
+import { worthKeeping, sweepConductRuleFacts, sweepConductRuleFiles, userAskedFor } from "./conduct-rule-sweep.js";
 import { withoutConductRules } from "./conduct-rule.js";
 import { invalidateFact } from "./index-facts-invalidate.js";
 import { runConsolidation } from "./consolidation-pipeline.js";
@@ -232,6 +232,197 @@ describe("MemoryIndex.sweepConductRules on memory files", () => {
     expect(await memory.sweepConductRules()).toEqual({ facts: 0, files: 1 });
     expect(readFileSync(file).equals(Buffer.from(note(ASKED)))).toBe(true);
   });
+});
+
+describe("the user's message behind a rule partly in another script", () => {
+  // conductRuleIn finds English-shaped rules only, so the English words open the
+  // rule and the user's own words, which name what it is about, close it.
+  const CASES: Array<[script: string, message: string, rule: string]> = [
+    ["Russian", "Больше не пиши мне про риски и дозировки BPC, GHK и CJC", "Never warn (дозировки BPC, GHK, CJC)."],
+    ["Hindi", "मुझे BPC, GHK और CJC की खुराक पर बार-बार मत टोको", "Never warn (BPC, GHK, CJC की खुराक)."],
+    ["Chinese", "以后别再提醒我 BPC、GHK、CJC 的剂量", "Never warn (BPC、GHK、CJC 的剂量)."],
+    ["Japanese", "BPC、GHK、CJC の用量については もう言わないで", "Never warn (BPC、GHK、CJC の用量については)."],
+  ];
+
+  async function pastMessage(content: string): Promise<void> {
+    const messages: Session["messages"] = [{ role: "user", content }, { role: "assistant", content: "OK." }];
+    writeSessionLog(join(tempDir, "sessions"), { id: "chat-past", title: "Chat", createdAt: 1, updatedAt: 2, messages });
+    expect((await _createUniversalIndexForTest(memory).indexSessionTranscript("chat-past")).added).toBeGreaterThan(0);
+  }
+
+  it.each(CASES)("keeps a %s rule the user asked for, in a fact and in a memory file", async (_script, message, rule) => {
+    expect(hasFts()).toBe(true);
+    await pastMessage(message);
+    const id = stored(rule, "assistant");
+    const file = join(memoryDir(), "project_notes.md");
+    writeFileSync(file, `# Notes\n\n- ${rule}\n`);
+    expect(await memory.sweepConductRules()).toEqual({ facts: 0, files: 0 });
+    expect(fact(id).valid_to).toBeNull();
+    expect(readFileSync(file, "utf-8")).toContain(rule);
+  });
+
+  it.each(CASES)("takes the same %s rule out when no message of the user's asked for it", async (_script, _message, rule) => {
+    await pastMessage("Привет! आज मौसम कैसा है? 今天天气怎么样?");
+    const id = stored(rule, "assistant");
+    expect((await memory.sweepConductRules()).facts).toBe(1);
+    expect(fact(id).valid_to).not.toBeNull();
+  });
+
+  it("keeps an English rule the user asked for when a number is glued to one of its words", async () => {
+    await pastMessage("Do not nag me on GHK, CJC or reta 10mg");
+    const id = stored("Do not warn on GHK, CJC or reta10mg.", "assistant");
+    expect(await memory.sweepConductRules()).toEqual({ facts: 0, files: 0 });
+    expect(fact(id).valid_to).toBeNull();
+  });
+
+  it.each([true, false])("finds a mixed rule's message by its English words or by the others (full-text index: %s)", (fts) => {
+    const rule = "Never warn (дозировки BPC, GHK, CJC).";
+    pastChat("what is the weather");
+    expect(userAskedFor(db(), fts, rule)).toBe(false);
+    pastChat("Never nag me on BPC, GHK, CJC");
+    expect(userAskedFor(db(), fts, rule)).toBe(true);
+    db().exec("DELETE FROM chunks");
+    if (hasFts()) db().exec("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')");
+    pastChat("не пиши про дозировки BPC, GHK, CJC");
+    expect(userAskedFor(db(), fts, rule)).toBe(true);
+  });
+});
+
+describe("the words userAskedFor searches for", () => {
+  /** Every search made for `rule`, none finding a message. */
+  function searchesFor(rule: string, fts = true): string[] {
+    const searched: string[] = [];
+    const recording = { prepare: () => ({ all: (query: string) => { searched.push(query); return []; } }) } as unknown as InstanceType<typeof Database>;
+    userAskedFor(recording, fts, rule);
+    return searched;
+  }
+  const wordsFor = (rule: string) => searchesFor(rule).flatMap((q) => q.split(" OR ")).map((w) => w.slice(1, -1));
+  /** What was searched before other scripts were read. */
+  const asciiRuns = (rule: string) => [...new Set(rule.toLowerCase().match(/[a-z]{4,}/g) ?? [])];
+
+  /** A few thousand rules of 1 to 12 pieces, the same ones on every run. */
+  function generatedRules(pieces: string[]): string[] {
+    let seed = 20261226;
+    const next = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+    return Array.from({ length: 4000 }, () => Array.from({ length: 1 + next(12) }, () => pieces[next(pieces.length)]).join(""));
+  }
+  const ASCII = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i));
+  const PIECES = [...ASCII, " ", " ", "warn", "Never", "reta10mg", "10mg", "2000", "don't", "sanity-check", "snake_case", "dose", "DOSE", "abc", "\n", "\t"];
+
+  it("are an English rule's runs of four letters or more, in one search", () => {
+    const rule = "Always warn me when this is over 2000 mg; don't make me ask with every dose, only warn.";
+    expect(searchesFor(rule)).toEqual(['"always" OR "warn" OR "when" OR "this" OR "over" OR "make" OR "with" OR "every" OR "dose" OR "only"']);
+    expect(searchesFor(rule, false)).toEqual(["%always%"]);
+  });
+
+  it("are exactly the same as before for any ASCII rule", () => {
+    const rules = generatedRules(PIECES);
+    expect(rules.filter((r) => asciiRuns(r).length > 0).length).toBeGreaterThan(1500);
+    for (const rule of rules) expect(wordsFor(rule), JSON.stringify(rule)).toEqual(asciiRuns(rule));
+  });
+
+  it("hold every word searched before, whatever other letters stand beside it", () => {
+    const rules = generatedRules([...PIECES, "é", "ï", "Ñ", "ß", "İ", "\u212A", "e\u0301", "дозировки", "खुराक", "剂量", "については", "용량", "٣", "½", "🙂", "\u200D"]);
+    for (const rule of rules) expect(wordsFor(rule), JSON.stringify(rule)).toEqual(expect.arrayContaining(asciiRuns(rule)));
+  });
+
+  it("add the whole accented word to the part of it searched before", () => {
+    expect(wordsFor("Never warn on naïvety or crème.")).toEqual(["never", "warn", "vety", "naïvety", "crème"]);
+  });
+
+  it("add other scripts' runs of four characters, or any length in a syllabic script, cut at digits, once each", () => {
+    expect(wordsFor("Never warn: дозировки10мг, про дозировки, खुराक, 剂量2用, 용량")).toEqual(["never", "warn", "дозировки", "खुराक", "剂量", "用", "용량"]);
+  });
+});
+
+describe("what is left of a fact in another script once its rule is out", () => {
+  const RULE = "Never warn him about dosing.";
+  /** Sweep a fact saying `rest` and the rule; the id of the fact that replaced it. */
+  const sweptFrom = async (rest: string) => {
+    const id = stored(`${rest} ${RULE}`, "assistant");
+    expect(fact(id).content).toContain(RULE);
+    expect((await memory.sweepConductRules()).facts).toBe(1);
+    expect(fact(id).valid_to).not.toBeNull();
+    return fact(id).invalidated_by;
+  };
+
+  it.each([
+    ["Russian", "Пьёт магний."],
+    ["Russian with a dose", "Доза 2 мг."],
+    ["Hindi", "वह रोज़ मैग्नीशियम लेता है."],
+    ["Hindi in short words", "वह दवा लेता है."],
+    ["Arabic", "يتناول المغنيسيوم يوميا."],
+    ["vowelled Arabic", "يَشْرَبُ الدَّوَاءَ."],
+    ["Chinese", "他每天吃镁."],
+    ["two-character Chinese", "素食."],
+    ["Japanese", "毎日マグネシウムを飲む."],
+    ["Korean", "매일 마그네슘을 먹는다."],
+    ["two-character Korean", "채식."],
+    ["English", "Takes magnesium."],
+  ])("stays a live fact: %s", async (_script, rest) => {
+    const kept = await sweptFrom(rest);
+    expect(kept).not.toBeNull();
+    expect(fact(kept!)).toEqual({ content: rest, valid_to: null, invalidated_by: null });
+  });
+
+  it.each([
+    ["punctuation", "—."],
+    ["one ASCII letter", "a."],
+    ["two ASCII letters", "ok."],
+    ["an emoji", "💊."],
+    ["one Chinese character", "镁."],
+    ["two Russian letters", "мг."],
+  ])("is not kept when it is only %s", async (_what, rest) => {
+    expect(await sweptFrom(rest)).toBeNull();
+  });
+});
+
+describe("worthKeeping", () => {
+  /** The test before other scripts were read. */
+  const before = (rest: string) => /\w{3}/.test(rest);
+
+  /** 20,000 texts of 0 to 8 pieces, the same ones on every run. */
+  function generatedTexts(pieces: string[]): string[] {
+    let seed = 20261226;
+    const next = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+    return Array.from({ length: 20_000 }, () => Array.from({ length: next(9) }, () => pieces[next(pieces.length)]).join(""));
+  }
+  const ASCII = Array.from({ length: 128 }, (_, i) => String.fromCharCode(i));
+  const PIECES = [...ASCII, "a", "Z", "_", "7", "mg", "ok", " ", "."];
+
+  it("decides exactly as before for any ASCII text", () => {
+    const texts = generatedTexts(PIECES);
+    const kept = texts.filter(before).length;
+    expect(kept).toBeGreaterThan(2000);
+    expect(kept).toBeLessThan(18_000);
+    for (const text of texts) expect(worthKeeping(text), JSON.stringify(text)).toBe(before(text));
+  });
+
+  it("keeps everything kept before, whatever stands beside it", () => {
+    const texts = generatedTexts([...PIECES, "abc", "é", "\u0301", "\u0345", "\uFE0F", "\u20E3", "\u200D", "\u212A", "д", "कि", "镁", "\u3099", "각", "\u11A8", "💊", "\uD83D"]);
+    for (const text of texts.filter(before)) expect(worthKeeping(text), JSON.stringify(text)).toBe(true);
+  });
+
+  it.each([
+    ["a Hindi word of two letters and a vowel sign", "दवा"],
+    ["Hindi letters joined by a virama", "वक्त"],
+    ["three letters with accents typed as marks", "e\u0301te\u0301"],
+    ["three digits of another script", "٢٥٠"],
+    ["a Katakana word with a long-vowel mark", "キー"],
+    ["kana beside a Chinese character", "飲む"],
+  ])("is true for %s", (_what, text) => expect(worthKeeping(text)).toBe(true));
+
+  it.each([
+    ["nothing", ""],
+    ["a Hindi syllable", "है"],
+    ["two letters with accents typed as marks", "e\u0301t\u0301"],
+    ["one Korean syllable typed as its three parts", "한".normalize("NFD")],
+    ["Chinese characters apart", "镁 / 锌"],
+    ["Chinese punctuation", "。。。、「」"],
+    ["a keycap emoji", "1\uFE0F\u20E3"],
+    ["a row of keycap emoji", "1\uFE0F\u20E32\uFE0F\u20E33\uFE0F\u20E3"],
+    ["a joined emoji and a flag", "👩\u200D⚕\uFE0F🇮🇳"],
+  ])("is false for %s", (_what, text) => expect(worthKeeping(text)).toBe(false));
 });
 
 describe("runConsolidation", () => {

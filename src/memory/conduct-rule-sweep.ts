@@ -37,6 +37,7 @@ import { isUserReported } from "./fact-provenance-label.js";
 import { invalidateFact } from "./index-facts-invalidate.js";
 import { withFactActor } from "./fact-events.js";
 import { linkFact } from "./fact-links.js";
+import { contentWords, splitWords } from "./text-utils.js";
 import { rowToFact } from "./utils.js";
 import { rewriteMemoryFileKeepingHistory } from "./write-safely.js";
 import type { RetainedFact } from "./types.js";
@@ -47,10 +48,27 @@ const logger = createLogger("memory.conduct-rule-sweep");
 /** Past messages searched for the user's own words behind a rule. */
 const MESSAGES_SEARCHED = 200;
 
+/** The words of `rule` to search past messages for: its runs of letters, cut
+ *  at digits ("reta10mg" is searched as reta). `ascii` are the unaccented
+ *  Latin stretches of four letters or more; `other` are the runs holding any
+ *  other letter, whole, of four characters or any length in a syllabic script. */
+function searchWordsOf(rule: string): { ascii: string[]; other: string[] } {
+  const letters = rule.replace(/\p{N}+/gu, " ");
+  const ascii = splitWords(letters).flatMap((run) => run.split(/\P{ASCII}+/u)).filter((word) => word.length >= 4);
+  const other = contentWords(letters, 4).filter((word) => /\P{ASCII}/u.test(word));
+  return { ascii: [...new Set(ascii)], other: [...new Set(other)] };
+}
+
 /** The user asked for `rule`: a message of theirs, as indexed from past
- *  chats, backs its words. */
+ *  chats, backs its words. The two kinds of words are searched for apart, so
+ *  neither takes the other's place among the messages a search returns. */
 export function userAskedFor(db: InstanceType<typeof Database>, hasFts: boolean, rule: string): boolean {
-  const words = [...new Set(rule.toLowerCase().match(/[a-z]{4,}/g) ?? [])];
+  const { ascii, other } = searchWordsOf(rule);
+  return messageBacks(db, hasFts, rule, ascii) || messageBacks(db, hasFts, rule, other);
+}
+
+/** A past message of the user's found by `words` backs `rule`. */
+function messageBacks(db: InstanceType<typeof Database>, hasFts: boolean, rule: string, words: string[]): boolean {
   if (words.length === 0) return false;
   const rows = (hasFts
     ? db.prepare("SELECT c.text FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?")
@@ -85,6 +103,20 @@ function copyWithContent(db: InstanceType<typeof Database>, hasFts: boolean, id:
   return newId;
 }
 
+/** Three letters or digits in a row, of any script. A vowel sign written as a
+ *  mark counts as one (दवा is three); it can't open the run. */
+const THREE_IN_A_ROW = /[\p{L}\p{N}_](?:[\p{L}\p{N}_]|(?=\p{M})\p{Alphabetic}){2}/u;
+/** Two in a row where each is a syllable or a word of its own (素食, 채식, キー). */
+const TWO_SYLLABLES = /(?:(?=[\p{L}\p{N}])[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]){2}/u;
+/** Marks that are no letter of their own: accents, viramas, an emoji's variation selector. */
+const SILENT_MARKS = /(?!\p{Alphabetic})[\p{Mn}\p{Mc}]/gu;
+
+/** What is left of a fact once its rule is out still says something. */
+export function worthKeeping(rest: string): boolean {
+  const letters = rest.normalize("NFC").replace(SILENT_MARKS, "");
+  return THREE_IN_A_ROW.test(letters) || TWO_SYLLABLES.test(letters);
+}
+
 /** Take the rules out of every live fact that holds one the user did not ask for. */
 export function sweepConductRuleFacts(db: InstanceType<typeof Database>, hasFts: boolean): ConductFactSweep {
   const result: ConductFactSweep = { ended: [] };
@@ -98,7 +130,7 @@ export function sweepConductRuleFacts(db: InstanceType<typeof Database>, hasFts:
     if (cleaned.removed.length === 0) continue;
     const rest = cleaned.text.trim();
     withFactActor(db, "conduct-rule-sweep", () => {
-      const replacedBy = /\w{3}/.test(rest) ? copyWithContent(db, hasFts, row.id, rest) : undefined;
+      const replacedBy = worthKeeping(rest) ? copyWithContent(db, hasFts, row.id, rest) : undefined;
       const ended = invalidateFact(db, row.id, {
         by: "conduct-rule",
         reason: `took out a model-written rule for how to treat the user: ${cleaned.removed.join(" ")}`,

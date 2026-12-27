@@ -163,19 +163,35 @@ export function invalidateFact(
 
 /** Words that carry the claim however short — tokenizeStrict drops both:
  *  a number ("slip 31" is not "slip 14") and a negation ("does not own" is
- *  not "owns"). */
-const NUMBER = /^\d+$/;
-const NEGATION = new Set(["not", "no", "never"]);
+ *  not "owns"). Each stands apart from Latin letters: "31st" is no number,
+ *  "31号" is 31. */
+const NUMBER = /(?<![a-z0-9])\d+(?![a-z0-9])/g;
+const NEGATION = /(?<![a-z0-9])(?:not|no|never)(?![a-z0-9])/g;
 
-function claimWords(text: string): { words: Set<string>; numbers: Set<string>; negations: Set<string> } {
+const DIGIT = /\p{Nd}/u;
+
+/** The text with every script's digits written 0-9 (٣١ and ३१ are 31).
+ *  Unicode keeps each script's ten together, from its zero up, so a digit's
+ *  value is its distance from the start of its run. */
+function asciiDigits(text: string): string {
+  return text.replace(/\p{Nd}/gu, (digit) => {
+    const code = digit.codePointAt(0)!;
+    let start = code;
+    while (DIGIT.test(String.fromCodePoint(start - 1))) start--;
+    return String((code - start) % 10);
+  });
+}
+
+export function claimWords(text: string): { words: Set<string>; numbers: Set<string>; negations: Set<string> } {
   const words = tokenizeStrict(text);
   // The extractor names the speaker "the user"; the agent uses their name.
   words.delete("user");
-  const raw = text.toLowerCase().split(/[^a-z0-9]+/);
+  const lower = text.toLowerCase();
   return {
     words,
-    numbers: new Set(raw.filter((w) => NUMBER.test(w))),
-    negations: new Set(raw.filter((w) => NEGATION.has(w))),
+    // Both readings: beside another script's digit, an ASCII number is still one.
+    numbers: new Set([...(lower.match(NUMBER) ?? []), ...(asciiDigits(lower).match(NUMBER) ?? [])]),
+    negations: new Set(lower.match(NEGATION) ?? []),
   };
 }
 

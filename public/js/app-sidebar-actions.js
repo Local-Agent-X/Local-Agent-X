@@ -409,7 +409,7 @@ async function exportChat(id, e) {
   const blob = new Blob([md], { type: 'text/markdown' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = (chat.title || 'chat').replace(/[^a-z0-9]/gi, '_') + '.md';
+  a.download = (chat.title || 'chat').replace(/[^\p{L}\p{M}\p{N}]/gu, '_') + '.md';
   a.click();
   URL.revokeObjectURL(a.href);
 }

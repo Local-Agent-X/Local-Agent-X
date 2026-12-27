@@ -162,19 +162,8 @@ export function attachMessageRouter(ctx: RouterContext): void {
       return;
     }
 
-    // A mid-turn message may be a photo with no words; it carries its files
-    // as a `chat` frame does.
     if (type === "inject" && sessionId) {
-      const injectAtts = Array.isArray(msg.attachments) ? (msg.attachments as RawAttachment[]) : [];
-      const injectText = sentText(sessionId, msg).trim();
-      if (!injectText && injectAtts.length === 0) return;
-      noteMessageSurface(sessionId, msg.surface);
-      handleInject(
-        sessionId,
-        injectText,
-        typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined,
-        injectAtts,
-      );
+      handleInjectFrame(sessionId, msg);
       return;
     }
 
@@ -231,6 +220,23 @@ function sentText(sessionId: string, msg: Record<string, unknown>): string {
   return messageText(() => readRecentSessionMessages(sessionId), msg.answer, typeof msg.message === "string" ? msg.message : "");
 }
 
+/** Whether the page says it wrote this frame's words itself (public/js/chat-send.js).
+ *  An older page doesn't say, and its message is taken as typed. */
+function composedByApp(msg: Record<string, unknown>): true | undefined {
+  return msg.composedByApp === true || undefined;
+}
+
+/** A mid-turn message may be a photo with no words; it carries its files as a
+ *  `chat` frame does. */
+function handleInjectFrame(sessionId: string, msg: Record<string, unknown>): void {
+  const attachments = Array.isArray(msg.attachments) ? (msg.attachments as RawAttachment[]) : [];
+  const text = sentText(sessionId, msg).trim();
+  if (!text && attachments.length === 0) return;
+  noteMessageSurface(sessionId, msg.surface);
+  const injectId = typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined;
+  handleInject(sessionId, text, injectId, attachments, undefined, composedByApp(msg));
+}
+
 async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<string, unknown>): Promise<void> {
   // Accept the message if there's text OR at least one attachment.
   // Image-only sends (paste-and-send with no typed caption) have
@@ -265,7 +271,7 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
   const clientMessageId = parseClientMessageId(msg.clientMessageId);
   if (hasActiveTurn(sessionId)) {
     ctx.subscriptions.add(sessionId); // so this socket receives the inject_* acks
-    handleInject(sessionId, _msgText, (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId, _atts as RawAttachment[], clientMessageId);
+    handleInject(sessionId, _msgText, (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId, _atts as RawAttachment[], clientMessageId, composedByApp(msg));
     return;
   }
   // Stamp the chat's current project onto the session so agent_* tool
@@ -304,7 +310,7 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
   // A new session's mode (session/mode.ts); the turn reads it only when the
   // session has no messages yet.
   const mode = parseChatMode(msg.mode);
-  if (handler) handler(sessionId, _msgText, _atts, { ...(origin ? { channel: origin } : {}), ...projectMeta, ...(mode ? { mode } : {}), ...(clientMessageId ? { clientMessageId } : {}), typed: true });
+  if (handler) handler(sessionId, _msgText, _atts, { ...(origin ? { channel: origin } : {}), ...projectMeta, ...(mode ? { mode } : {}), ...(clientMessageId ? { clientMessageId } : {}), typed: true, ...(composedByApp(msg) ? { composedByApp: true } : {}) });
 }
 
 async function handleApprovalResponse(ws: WebSocket, msg: Record<string, unknown>): Promise<void> {

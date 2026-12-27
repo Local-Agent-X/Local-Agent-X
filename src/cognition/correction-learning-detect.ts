@@ -6,6 +6,8 @@
  * CorrectionLearner class — re-imported by correction-learning.ts.
  */
 
+import { tokenizeBasic } from "../memory/text-utils.js";
+
 // Cheap surface markers that a message might be correcting the agent. This is a
 // broad pre-gate; detectCorrection() does the precise extraction via DETECTION_RULES.
 // Word-boundary anchored: the old substring test on "no" matched "know", "note",
@@ -44,6 +46,24 @@ const FRAGMENT_STOPWORDS = new Set([
   "which", "one", "thing",
 ]);
 
+/** A letter of a script other than Latin. Common and Inherited are what scripts
+ *  share: the ʼ of "Hawaiʼi", an accent. */
+const OTHER_SCRIPT_LETTER = /(?![\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}])\p{L}/u;
+
+/** The words of a fragment to look for in the agent's message: its unaccented
+ *  Latin stretches, "_" and "-" included, and its words in other scripts. A
+ *  single character is no word here: one Han or kana character is found in
+ *  almost any message of its script. */
+function fragmentWords(fragment: string): string[] {
+  const latin = fragment
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}\p{N}_-]+/u)
+    .flatMap(run => run.split(/\P{ASCII}+/u))
+    .filter(t => t.length >= 3 && !FRAGMENT_STOPWORDS.has(t));
+  const other = tokenizeBasic(fragment).filter(w => OTHER_SCRIPT_LETTER.test(w) && [...w].length >= 2);
+  return [...latin, ...other];
+}
+
 /**
  * A contrast phrase ("not X, Y" / "not X but Y") only counts as a correction
  * when X refers to something the agent actually said — otherwise the pattern
@@ -59,11 +79,7 @@ function contrastExtract(
   if (HEDGE_FRAGMENT.test(fragment)) return null;
   const agent = agentMsg.toLowerCase();
   if (!agent) return null;
-  const tokens = fragment
-    .toLowerCase()
-    .split(/[^a-z0-9_-]+/)
-    .filter(t => t.length >= 3 && !FRAGMENT_STOPWORDS.has(t));
-  if (tokens.length === 0 || !tokens.some(t => agent.includes(t))) return null;
+  if (!fragmentWords(fragment).some(w => agent.includes(w))) return null;
   return {
     wrongInfo: fragment,
     correctInfo: match[2].replace(/[.!]+$/, "").trim(),

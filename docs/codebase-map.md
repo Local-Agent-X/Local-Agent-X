@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2766 non-test source files · 14 oversized · 350 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2767 non-test source files · 14 oversized · 351 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,13 +22,13 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 257 | 39 | XL |  |
 | `src/security/` | 246 | 93 | XL | 2 |
 | `src/tools/` | 215 | 320 | XL | 3 |
-| `src/session/` | 201 | 24 | L |  |
+| `src/session/` | 202 | 24 | L |  |
 | `src/tool-execution/` | 150 | 113 | XL | 2 |
 | `src/canonical-loop/` | 118 | 355 | XL |  |
 | `src/workspace/` | 115 | 4 | M |  |
 | `src/util/` | 113 | 5 | S |  |
 | `src/providers/` | 109 | 33 | L |  |
-| `src/memory/` | 88 | 178 | XL | 1 |
+| `src/memory/` | 91 | 179 | XL | 1 |
 | `src/data-lineage/` | 79 | 16 | L |  |
 | `src/agency/` | 73 | 63 | XL |  |
 | `src/chat-ws/` | 67 | 25 | L |  |
@@ -372,6 +372,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
 - `src/providers/adapters/openai-http.ts` — 280+ code lines (cap 350)
+- `src/routes/chat/run-chat-turn/canonical-run.ts` — 280+ code lines (cap 350)
 - `src/screen-stream/session.ts` — 280+ code lines (cap 350)
 - `src/security/secrets/credential-patterns.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)
@@ -383,7 +384,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/process-tools-defs.ts` — 280+ code lines (cap 350)
 - `src/tools/shell-sightings.ts` — 280+ code lines (cap 350)
 - `src/tools/ui-automation-win.ts` — 280+ code lines (cap 350)
-- `src/chat-ws/message-router.ts#ws.on:callback` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/index.ts#startServer` — 100+ own code lines (cap 100)
 - `src/agency/handler-tools.ts#createHandlerTools` — 90+ own code lines (cap 100)
@@ -411,6 +411,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/checkpoint.ts#commitOwnedTurn` — 90+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/decide-outcome.ts#decideTurnOutcome` — 90+ own code lines (cap 100)
 - `src/canonical-loop/worker.ts#drive` — 90+ own code lines (cap 100)
+- `src/chat-ws/message-router.ts#ws.on:callback` — 90+ own code lines (cap 100)
 - `src/classifiers/classify-with-llm.ts#classifyWithLLM` — 90+ own code lines (cap 100)
 - `src/codex-client/index.ts#streamCodexResponse` — 90+ own code lines (cap 100)
 - `src/codex-client/stream-parse.ts#processCodexEvent` — 90+ own code lines (cap 100)

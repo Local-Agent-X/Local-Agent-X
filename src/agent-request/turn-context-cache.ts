@@ -32,6 +32,7 @@
  */
 import { createHash } from "node:crypto";
 import type { MemoryManager, TurnContext, TurnContextInput } from "../memory/index.js";
+import { splitWords } from "../memory/text-utils.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("agent-request.turn-context-cache");
@@ -79,10 +80,7 @@ const cache = new Map<string, CacheEntry>();
  * cached context.
  */
 function fingerprintContext(input: TurnContextInput): bigint {
-  const tokens = (input.userMessage ?? "")
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter(t => t.length > 1);
+  const tokens = splitWords(input.userMessage ?? "").filter(t => t.length > 1);
   if (tokens.length === 0) return 0n;
   const votes = new Array<number>(64).fill(0);
   for (const token of tokens) {

@@ -52,6 +52,9 @@ export function newConductRule(next: string, before: string): string | undefined
 const SENTENCES = /(?<=[.!?])\s+/;
 const CLAUSES = /(?<=[.!?;:])\s+/;
 
+/** Text with something to keep: a letter or digit of any script, or an underscore. */
+const HAS_CONTENT = /[\p{L}\p{N}_]/u;
+
 /**
  * `text` with its rules for how to treat the user taken out, line by line, for
  * the sweep that cleans what was saved before the write gate (conduct-rule-sweep.ts).
@@ -78,8 +81,8 @@ export function withoutConductRules(text: string, keep: (rule: string) => boolea
       }
       // A kept fact that led into the rule ends where the rule began.
       return kept.join(" ").replace(/[;:,]$/, ".");
-    }).filter((sentence) => /\w/.test(sentence));
-    if (sentences.length === 0 && /\w/.test(body)) continue;
+    }).filter((sentence) => HAS_CONTENT.test(sentence));
+    if (sentences.length === 0 && HAS_CONTENT.test(body)) continue;
     lines.push(marker + sentences.join(" ").replace(/\s+$/, ""));
   }
   return { text: lines.join("\n"), removed };

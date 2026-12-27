@@ -87,11 +87,14 @@ class EmotionalMemoryImpl {
       scores.stressed.signals.push("punctuation:...");
     }
 
-    // 3) CAPS usage (more than 40% uppercase in a message > 10 chars)
+    // 3) CAPS usage (more than 40% A-Z in a message > 10 chars), as a share of
+    //    the letters of every script: a few acronyms in a Russian or Chinese
+    //    sentence are not shouting
     if (text.length > 10) {
       const alphaChars = text.replace(/[^a-zA-Z]/g, "");
       if (alphaChars.length > 5) {
-        const upperRatio = alphaChars.replace(/[^A-Z]/g, "").length / alphaChars.length;
+        const letterCount = [...text.replace(/\P{L}/gu, "")].length;
+        const upperRatio = alphaChars.replace(/[^A-Z]/g, "").length / letterCount;
         if (upperRatio > 0.4) {
           scores.angry.score += 1.5;
           scores.angry.signals.push("caps-usage");

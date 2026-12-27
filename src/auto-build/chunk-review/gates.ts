@@ -20,6 +20,7 @@
  * question only the owner can answer.
  */
 
+import { splitWords } from "../../memory/text-utils.js";
 import type { ParsedChunk, ParsedPlan } from "../plan-parser.js";
 
 export type ReviewAction = "proceed" | "amend_spec" | "push_back" | "halt";
@@ -142,7 +143,7 @@ export function classifyDiff(unifiedDiff: string): DiffFindings {
             break;
           }
           // Or: addition is a near-superset of removal (longer + adds words)
-          if (added.length > removed.length * 1.2 && containsMostWords(added, removed)) {
+          if (added.length > removed.length * 1.2 && (containsMostWords(added, removed) || keepsEveryWord(added, removed))) {
             foundStricter = true;
             break;
           }
@@ -155,12 +156,50 @@ export function classifyDiff(unifiedDiff: string): DiffFindings {
   return { weakened, stricterReplacements, additions };
 }
 
+/** Most of the needle's unaccented Latin words are in the haystack. The 70% was
+ *  chosen for English and is asked of no other script. */
 function containsMostWords(haystack: string, needle: string): boolean {
   const words = needle.toLowerCase().match(/\b\w{3,}\b/g) || [];
   if (words.length === 0) return false;
   const lower = haystack.toLowerCase();
   const present = words.filter(w => lower.includes(w));
   return present.length / words.length >= 0.7;
+}
+
+/** A number written with its separators ("10 000", "1.5", "10-20"), or a sign
+ *  that carries a limit ("≥", "%"): splitWords cuts the one and drops the other. */
+const NUMBER_OR_SIGN = /\p{Nd}+(?:[^\p{L}\p{M}\p{Nd}]\p{Nd}+)*|[\p{Sm}%٪％]/gu;
+
+/**
+ * For a removed line with a letter outside ASCII: the added line has every one
+ * of its words, as whole words and as many times. No word is too short to
+ * count, and none may be lost: "не", "لا" and "न" are the whole requirement. In
+ * a script written without spaces a "word" is all that stands between two
+ * punctuation marks, so a change inside a Chinese clause is no replacement.
+ */
+function keepsEveryWord(added: string, removed: string): boolean {
+  const kept = plainText(removed);
+  if (!/(?!\p{ASCII})\p{L}/u.test(kept)) return false;
+  const now = plainText(added);
+  return holdsAll(splitWords(now), splitWords(kept))
+    && holdsAll(now.match(NUMBER_OR_SIGN) ?? [], kept.match(NUMBER_OR_SIGN) ?? []);
+}
+
+/** One spelling per letter, without the parts of an emoji that Unicode calls
+ *  marks (its variation selectors, the keycap) or a letter (the ℹ sign). */
+function plainText(line: string): string {
+  return line.normalize("NFC").replace(/[\uFE00-\uFE0F\u20E3]/g, "").replace(/\u2139/g, " ");
+}
+
+/** Every item of `wanted` is in `items`, a repeated one as often. */
+function holdsAll(items: readonly string[], wanted: readonly string[]): boolean {
+  const left = new Map<string, number>();
+  for (const item of items) left.set(item, (left.get(item) ?? 0) + 1);
+  return wanted.every(item => {
+    const count = left.get(item) ?? 0;
+    left.set(item, count - 1);
+    return count > 0;
+  });
 }
 
 /**

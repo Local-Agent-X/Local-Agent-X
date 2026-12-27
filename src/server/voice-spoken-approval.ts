@@ -32,6 +32,10 @@ const YES_WORDS = new Set([
   "for", "sounds", "good", "great", "please", "of", "course", "that's", "thats", "fine", "perfect",
   "thanks", "thank", "you", "works",
 ]);
+/** What YES_WORDS cannot judge: a letter outside a-z (an accented one too, also
+ *  when the accent is its own character) or a digit, in any script. A reply
+ *  holding one is not a yes: "OK, но сначала покажи текст" sets a condition. */
+const UNREAD = /[^\P{L}a-z]|[a-z]\p{M}|\p{N}/u;
 const NEGATIVE = /\b(no|nope|nah|don'?t|do not|not|stop|cancel|wait|hold on|hold off|never|negative)\b/;
 /** A yes said as an answer, as opposed to an action named ("don't send it"):
  *  next to a no, it makes the reply unclear. */
@@ -41,7 +45,7 @@ const ANSWER_YES = /\b(yes|yeah|yep|yup|sure|ok|okay|alright|absolutely|definite
 export function classifySpokenAnswer(text: string): SpokenAnswer {
   const lower = text.toLowerCase().replace(/[’]/g, "'");
   const words = lower.replace(/[^a-z' ]+/g, " ").split(/\s+/).filter(Boolean);
-  const yes = AFFIRMATIVE.test(lower) && words.length <= MAX_YES_WORDS && words.every((w) => YES_WORDS.has(w));
+  const yes = AFFIRMATIVE.test(lower) && !UNREAD.test(lower) && words.length <= MAX_YES_WORDS && words.every((w) => YES_WORDS.has(w));
   const no = NEGATIVE.test(lower);
   if (yes && !no) return "yes";
   if (no) return ANSWER_YES.test(lower) ? "unclear" : "no";

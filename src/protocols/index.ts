@@ -21,7 +21,7 @@ import { developerProtocols } from "./packs/developer.js";
 import { researchProtocols } from "./packs/research.js";
 import { communicationProtocols } from "./packs/communication.js";
 import { formatCaptionForInstagram, instagramPost } from "./packs/instagram.js";
-import { buildComposerToolContent, COMPOSER_SITES, composerInsertSteps } from "./packs/composer-text.js";
+import { buildComposerToolContent, COMPOSER_SITES, composerInsertSteps, countHashtags } from "./packs/composer-text.js";
 import {
   loadBundledProtocols, loadImportedProtocols,
   stampBuiltinSource, stampCustomSource, mergeByName,
@@ -303,7 +303,7 @@ export function createCoreProtocolTools(): ToolDefinition[] {
 
         // Character count check
         const charCount = formatted.length;
-        const hashtagCount = (formatted.match(/#\w+/g) || []).length;
+        const hashtagCount = countHashtags(formatted);
         const warnings: string[] = [];
         if (charCount > 2200) warnings.push(`⚠️ Caption is ${charCount} chars (Instagram limit: 2,200)`);
         if (hashtagCount > 30) warnings.push(`⚠️ ${hashtagCount} hashtags (Instagram limit: 30)`);

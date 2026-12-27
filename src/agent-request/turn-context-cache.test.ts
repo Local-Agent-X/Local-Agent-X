@@ -178,3 +178,50 @@ describe("buildTurnContextCached for a continued utterance", () => {
     expect(r3.memoryContext).toBe("build-2");
   });
 });
+
+// The fingerprint's words were cut at everything outside a-z and 0-9, so a
+// message in another script had none: every one got the same fingerprint, and a
+// new topic was answered with the last topic's memories.
+describe("buildTurnContextCached in every script", () => {
+  beforeEach(() => clearTurnContextCache());
+  afterEach(() => clearTurnContextCache());
+
+  async function buildsFor(first: string, second: string): Promise<number> {
+    clearTurnContextCache();
+    const { mgr, build } = fakeManager();
+    await buildTurnContextCached(mgr, input(first));
+    await buildTurnContextCached(mgr, input(second, [first]));
+    return build.mock.calls.length;
+  }
+
+  it.each([
+    ["Russian", "Как настроить экспорт счетов в PDF для магазина", "Напомни, когда у мамы день рождения и что ей подарить"],
+    ["Russian, no Latin letters", "Давай обсудим поездку в горы на выходных", "Какие лекарства мне прописал врач в марте"],
+    ["Hindi", "मुझे दुकान का बिल बनाने में मदद करो", "मेरी बहन का जन्मदिन कब है"],
+    ["Arabic", "ساعدني في ترتيب رحلة إلى الجبال", "ما هي الأدوية التي وصفها الطبيب"],
+    ["Chinese", "帮我安排周末去山里的旅行", "医生三月份给我开了什么药"],
+    ["Japanese", "週末の山への旅行を計画して", "三月に医者が処方した薬は何ですか"],
+  ])("rebuilds when a message in %s turns to another topic", async (_script, first, pivot) => {
+    expect(await buildsFor(first, pivot)).toBe(2);
+  });
+
+  it.each([
+    ["Russian", "Давай обсудим поездку в горы на выходных", "давай обсудим поездку в горы на выходных!"],
+    ["Chinese", "帮我安排周末去山里的旅行", "帮我安排周末去山里的旅行。"],
+  ])("reuses the context for the same words in %s", async (_script, first, again) => {
+    expect(await buildsFor(first, again)).toBe(1);
+  });
+
+  // What English messages did before the split read every script.
+  it.each([
+    ["the same words, other case and punctuation", "How does the invoice PDF export work?", "how does the invoice, PDF export work", 1],
+    ["the same words in another order", "fix the billing invoice export", "export the billing invoice: fix", 1],
+    ["one-letter words are not counted", "make a plan for the store", "make plan for the store", 1],
+    ["an underscore and a hyphen cut a word", "run send_email for re-order v2", "run send email for re order v2", 1],
+    ["one word changed", "show me the sales report for March", "show me the sales report for April", 1],
+    ["another topic", "show me the sales report for March", "what did the doctor prescribe", 2],
+    ["no words at all", "?!", "...", 1],
+  ])("English is unchanged: %s", async (_case, first, second, builds) => {
+    expect(await buildsFor(first, second)).toBe(builds);
+  });
+});

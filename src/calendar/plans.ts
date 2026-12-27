@@ -10,6 +10,7 @@
 // not only when a model happens to notice both in one conversation.
 
 import { randomUUID } from "node:crypto";
+import { splitWords } from "../memory/text-utils.js";
 import { eventsBetween } from "./index.js";
 import { loadCalendar, saveCalendar, type StoredCalendarEvent } from "./local-store.js";
 import type { CalendarEvent, CalendarWindow, PlanOrigin } from "./types.js";
@@ -42,7 +43,17 @@ export interface PlanDeps {
 /** A start with a date and no time: an all-day event. */
 export const isAllDay = (start: string) => /^\d{4}-\d{2}-\d{2}$/.test(start.trim());
 
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+/** A title's words in any script, for telling whether two titles name the same
+ *  plan. An emoji is no word, but splitWords keeps three of its parts: the
+ *  variation selectors (FE00-FE0F) and the keycap (20E3) are marks, and the
+ *  information sign (2139) is a letter. After an ASCII letter or digit such a
+ *  part ends the word, so the keycaps 1 and 2 are not 12; anywhere else it goes. */
+export function planTitleWords(title: string): string {
+  const plain = title.normalize("NFC")
+    .replace(/(?<=[a-z0-9])[\uFE00-\uFE0F\u20E3]+|\u2139/gi, " ")
+    .replace(/[\uFE00-\uFE0F\u20E3]+/g, "");
+  return splitWords(plain).join(" ");
+}
 
 function endOf(plan: Pick<NoticedPlan, "start" | "end">): string {
   const s = Date.parse(plan.start);
@@ -55,7 +66,7 @@ function endOf(plan: Pick<NoticedPlan, "start" | "end">): string {
 function samePlan(e: StoredCalendarEvent, plan: NoticedPlan): boolean {
   if (Date.parse(e.start) !== Date.parse(plan.start)) return false;
   if (e.origin && e.origin.kind === plan.origin.kind && e.origin.ref === plan.origin.ref) return true;
-  return norm(e.title) === norm(plan.title);
+  return planTitleWords(e.title) === planTitleWords(plan.title);
 }
 
 /** Record a plan LAX noticed and find what it clashes with. A plan in the
@@ -73,7 +84,7 @@ export async function recordPlan(plan: NoticedPlan, deps: PlanDeps = {}): Promis
   const overlaps = (e: CalendarEvent) => Date.parse(e.start) < endMs && Date.parse(e.end || e.start) > startMs;
   // The plan itself, already recorded, or the same plan in a connected calendar.
   const isThisPlan = (e: CalendarEvent) => (already !== undefined && e.sourceId === "lax" && e.id === already.id)
-    || (Date.parse(e.start) === startMs && norm(e.title) === norm(plan.title));
+    || (Date.parse(e.start) === startMs && planTitleWords(e.title) === planTitleWords(plan.title));
   // An all-day event (a holiday, a birthday) does not take the time it spans.
   const clashes = window.events.filter((e) => !isAllDay(e.start) && overlaps(e) && !isThisPlan(e));
   if (already) return { recorded: null, clashes };

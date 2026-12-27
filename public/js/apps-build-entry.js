@@ -16,7 +16,7 @@ function sendAppsChatMessage() {
   const msg = document.getElementById('msg-input');
   if (msg) {
     msg.value = '/greenfield ' + text;
-    if (typeof sendMessage === 'function') sendMessage({ fromApp: true });
+    if (typeof sendMessage === 'function') sendMessage({ fromApp: true, ownerWords: true });
   }
 }
 
@@ -27,7 +27,10 @@ function sendAppsChatQuick() {
   const text = input.value.trim();
   if (!text) return;
   input.value = '';
-  const slug = text.slice(0, 40).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'new-app';
+  // An app id is ASCII, so a description in another script can leave nothing to
+  // make one of. The id is then a fresh one: the app's chat and folder go by it,
+  // and the apps list does not name a build that has no page yet.
+  const slug = text.slice(0, 40).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'new-app-' + uid();
   enterIdeView(slug, text.slice(0, 50), null, text);
 }
 

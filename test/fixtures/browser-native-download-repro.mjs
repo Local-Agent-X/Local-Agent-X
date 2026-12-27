@@ -118,9 +118,11 @@ try {
   if (!context) throw new Error("production launcher exposed no default browser context");
   const page = await context.newPage();
   await page.setContent(`<a id="download" href="http://download.test/review.txt">download</a>`);
-  let downloadSeen = false;
-  page.on("download", () => { downloadSeen = true; });
+  // The file can be on disk before the event about it is delivered, so the event
+  // is waited for in its own right and not read off when the file turns up.
+  const download = page.waitForEvent("download", { timeout: 10_000 }).then(() => true, () => false);
   await page.click("#download");
+  const downloadSeen = await download;
   let nativePath = "";
   for (let i = 0; i < 50; i++) {
     const file = readdirSync(downloadsPath).find((name) => !name.endsWith(".crdownload"));

@@ -24,8 +24,12 @@ export function jwtRole(value: string): string | null {
   if (value.length > 16_384) return null;
   const payload = JWT.exec(value)?.[1];
   if (!payload || payload.length > 8192) return null;
+  const claims = Buffer.from(payload, "base64url").toString("utf-8");
+  // `eyJ` opens an object. One that does not close is no JSON, and a parser that
+  // throws for each of a long file's thousands of them is most of its time.
+  if (!claims.trimEnd().endsWith("}")) return null;
   try {
-    const role = (JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")) as { role?: unknown }).role;
+    const role = (JSON.parse(claims) as { role?: unknown }).role;
     return typeof role === "string" ? role : null;
   } catch {
     return null;

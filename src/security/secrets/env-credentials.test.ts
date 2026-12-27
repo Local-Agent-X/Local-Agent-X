@@ -146,6 +146,9 @@ it("a plain value, and a strong one", () => {
 });
 
 it("a JWT's role is read from its payload", () => {
+  // A role is read from claims with space after them, and from none that never close.
+  const claims = (text: string) => `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(text).toString("base64url")}.x`;
+  expect([`{"role":"anon"} \n`, `{"role":"anon"`, `{"role":"anon"}}`, `{"role":"anon"}\u00a0`].map((text) => jwtRole(claims(text)))).toEqual(["anon", null, null, null]);
   expect([jwtRole(jwt("anon")), jwtRole(jwt("service_role")), jwtRole("eyJx.eyJ!.x"), jwtRole("a.b.c")]).toEqual(["anon", "service_role", null, null]);
 });
 

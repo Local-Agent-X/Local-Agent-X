@@ -355,7 +355,7 @@ export function knownEvidence(value: string): Extract<SecretEvidence, "held" | "
  * memory and transcripts; withdrawn when the file is next read, by a command or
  * a file tool, and no longer holds it or is gone. What it does not: refuse a write. The project's own file holds it
  * already, so it is not a vault's secret getting out. Which values have it is
- * env-credentials.ts's `remember`.
+ * env-secrets.ts's `remember`.
  */
 export function envSecretSource(path: string): string {
   return `${ENV_SOURCE}${path}`;

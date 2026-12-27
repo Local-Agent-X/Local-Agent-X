@@ -1,7 +1,7 @@
 // A command's output with the credentials of the files it read hidden where
 // they stand, and every other byte as printed. Which values are credentials,
 // and what is proven of each, is security/secrets/
-// env-credentials.ts; this finds them.
+// env-secrets.ts; this finds them.
 //
 //  - A strong one is hidden wherever it stands, as written, JSON-escaped or
 //    percent-encoded. One that is a credential for certain (`remember`) is

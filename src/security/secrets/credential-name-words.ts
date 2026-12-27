@@ -3,7 +3,7 @@
 //
 // `password` and `secret` are the closed list. A value under one of them is
 // remembered: hidden in every later result and refused in what leaves
-// (env-credentials.ts). That locks an ordinary value out of every chat, and the
+// (env-secrets.ts). That locks an ordinary value out of every chat, and the
 // reviews of 2026-12-25 found it done to `AUTH_PROVIDERS=google,github`,
 // `EMAIL_SIGNATURE` and a coin's address, each time because a credential's word
 // stood somewhere in the name. So only the last words count, after the

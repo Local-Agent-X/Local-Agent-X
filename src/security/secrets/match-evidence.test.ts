@@ -2,7 +2,7 @@
 // alone, so a finder that says the wrong kind gives a value another's effects.
 import { afterEach, describe, expect, it } from "vitest";
 import { CREDENTIAL_PATTERNS } from "./credential-patterns.js";
-import { envCredentials, envSecretEvidence } from "./env-credentials.js";
+import { envCredentials, envSecretEvidence } from "./env-secrets.js";
 import { canClearSecret, hasSecretEffect, sendVerdict } from "./evidence.js";
 import { envSecretSource, knownEvidence, registerRedactedSecretValue, unregisterRedactedSecretValue, vaultSecretSource } from "./known-secrets.js";
 import { scanForSecrets, scanHeldValues, scanKnownSecretValues } from "./secret-scanner.js";

@@ -18,7 +18,7 @@ export type SecretEvidence =
   /** The vault or the app holds it (known-secrets.ts). */
   | "held"
   /** Read from a project's dotenv file or a command's output, and proven a
-   *  credential there (env-credentials.ts). */
+   *  credential there (env-secrets.ts). */
   | "sourced"
   /** An output masker hid it once: nobody vouches for it, so it may be a guess. */
   | "seen"

@@ -67,7 +67,7 @@ describe("login sessions and password spellings are credential names", () => {
 
 // The name rule for a file of credentials: its last words, looked up in one
 // table (credential-name-words.ts); the value settles the rest
-// (env-credentials.test.ts).
+// (env-secrets.test.ts).
 describe("an environment variable's name", () => {
   it.each([
     ["password", ["PASS", "DB_PASS", "MYSQL_PWD", "DB_PW", "PGPASSWORD", "PIN", "ADMIN_PIN", "KEY_PASSPHRASE", "db.password", "spring.datasource.password", "PASSWORD2", "DB_PASSWORD_OLD"]],

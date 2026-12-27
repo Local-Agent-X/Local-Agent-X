@@ -59,7 +59,7 @@ const NOT_STORED_TEXT: Record<string, Record<string, string>> = {
   "agents/personal.ts": {
     "{ agents: personalAgentsWithWork": "the agents' own settings, which the page edits and posts back", "{ connectors:": "what is connected", "{ capabilities:": "the catalog",
     "{ suggestions:": "capabilities suggested for the caller's own words", "agent ? { agent }": "one agent's settings, edited and posted back", "{ ok: true, runId:": "an id",
-    "{ agent }": "the settings just saved", "{ error: e.message, agent:": "the settings as they now stand",
+    "{ agent }": "the settings just saved", "{ error: e.message, agent:": "the settings as they now stand", "{ error: e.message, code:": "a refusal and its fixed code",
   },
   "agents/work-claims.ts": { "{ holders, ...forChat }": "chat names and branches" },
   "app-chat.ts": {

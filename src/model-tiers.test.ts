@@ -215,7 +215,13 @@ describe("shrinkToolsForTier — medium manifest size", () => {
     // ~58 tokens. The ceiling moved 12,400 → 12,450.
     expect(before).toBeGreaterThan(12_000);
     expect(after).toBeLessThanOrEqual(before / 2);
-    expect(after).toBeLessThanOrEqual(12_450);
+    //
+    // Re-measured 2026-12-26: 12,467. update_plan and wrap_up state the
+    // character limits of the fields they refuse past (a61661352): text written
+    // for someone to read is sent back whole or refused, never cut, so the
+    // model has to be told the limit. ~18 tokens. The ceiling moved
+    // 12,450 -> 12,475.
+    expect(after).toBeLessThanOrEqual(12_475);
   });
 
   it("shortens parameter descriptions past the cap and leaves shorter ones verbatim", () => {

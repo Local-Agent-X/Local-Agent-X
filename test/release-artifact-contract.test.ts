@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 import { buildSourceArchive } from "../scripts/build-source-archive.mjs";
 
@@ -17,7 +17,7 @@ let entries: string[];
 beforeAll(() => {
   outDir = mkdtempSync(join(tmpdir(), "versioned-source-"));
   assetPath = buildSourceArchive(sha, join(outDir, `${prefix}.tar.gz`), prefix);
-  entries = execFileSync("tar", ["tzf", assetPath], { encoding: "utf-8" })
+  entries = execFileSync("tar", ["tzf", basename(assetPath)], { cwd: dirname(assetPath), encoding: "utf-8" })
     .trim()
     .split(/\r?\n/);
 });
@@ -131,7 +131,7 @@ describe("versioned source release contract", () => {
     );
 
     execFileSync(process.execPath, [helper, "HEAD", historicalAsset, "historical-release"], { cwd: historical });
-    const historicalEntries = execFileSync("tar", ["tzf", historicalAsset], { encoding: "utf-8" })
+    const historicalEntries = execFileSync("tar", ["tzf", basename(historicalAsset)], { cwd: dirname(historicalAsset), encoding: "utf-8" })
       .trim()
       .split(/\r?\n/);
     expect(historicalEntries).toContain("historical-release/package.json");

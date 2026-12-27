@@ -47,6 +47,8 @@ import {
 	setBrowserViewBounds,
 	setPaneTabOpener,
 	setPoolChangedListener,
+	setViewEndedNotifier,
+	type EndedView,
 	showBrowserView,
 	showBrowserViewIfPaneShowing,
 } from "./browser-views";
@@ -231,9 +233,9 @@ function pushAgentSurfaced(viewId: string): void {
  *  non-browser tab the retarget alone is enough (the next set-visible shows it),
  *  and the renderer adopts an attached view on its next re-list. `openedBy`
  *  hosts a page's own new-tab open (browser-view-popups.ts). */
-function openUserTab(openedBy?: BrowserWindowConstructorOptions): { viewId: string; view: WebContentsView } {
+function openUserTab(openedBy?: BrowserWindowConstructorOptions, openerViewId?: string): { viewId: string; view: WebContentsView } {
 	const viewId = `user-${++userTabSeq}`;
-	createBrowserView(viewId, { partition: SHARED_BROWSER_PARTITION, agentDriven: false, openedBy });
+	createBrowserView(viewId, { partition: SHARED_BROWSER_PARTITION, agentDriven: false, openedBy, openerViewId });
 	const view = getBrowserView(viewId)!;
 	claimUserView(viewId);
 	wireNavPushes(viewId, view.webContents);
@@ -242,6 +244,25 @@ function openUserTab(openedBy?: BrowserWindowConstructorOptions): { viewId: stri
 	showBrowserViewIfPaneShowing(viewId);
 	markHumanNavigation(viewId);
 	return { viewId, view };
+}
+
+/** A view left the pool, closed from the strip or by its own page: forget it,
+ *  tell the server when it was an agent's, and move a pane that was on it to the
+ *  tab that opened it (a finished sign-in returns to the site it was for), else
+ *  to the chat's home view. If it was on screen, that view takes its place, so
+ *  the pane isn't left painting a destroyed one. */
+function afterViewGone({ viewId, agentDriven, wasAttached, openerViewId }: EndedView): void {
+	const wasCurrent = currentViewId() === viewId;
+	forgetView(viewId);
+	if (agentDriven) emitAgentViewClosed(viewId);
+	if (!wasCurrent) return;
+	if (openerViewId && getBrowserView(openerViewId) && shownInBoundChat(openerViewId, agentDriven)) setCurrentViewId(openerViewId);
+	const win = getMainWindow();
+	if (!wasAttached || !win || win.isDestroyed()) return; // pages also end when the window goes
+	const next = ensureCurrentView();
+	if (lastBoundsDip) setBrowserViewBounds(next.viewId, lastBoundsDip); // negotiate BEFORE the attach
+	showBrowserView(next.viewId);
+	pushNavState(next.viewId, next.view.webContents);
 }
 
 /** Another chat came on screen (or none): the pane is that chat's now. The
@@ -283,8 +304,8 @@ export function setupBrowserIPC(): void {
 	// A link on a user's page that asks for a new tab opens as a tab here, not
 	// as a separate window. The opener is already loading it, so this only
 	// hosts it; the identity override covers the tab's later navigations.
-	setPaneTabOpener((_openerViewId, options) => {
-		const { view } = openUserTab(options);
+	setPaneTabOpener((openerViewId, options) => {
+		const { view } = openUserTab(options, openerViewId);
 		void prepareEmbeddedChromeIdentityForNavigation(view.webContents);
 		return view.webContents;
 	});
@@ -302,6 +323,7 @@ export function setupBrowserIPC(): void {
 	// its find/zoom page controls (browser-page-controls.ts).
 	setPoolChangedListener(() => { sendViewsChanged(); wirePageControlsForPool(); });
 	setAgentViewEvictedNotifier(emitAgentViewClosed); // LRU eviction → server, like a user ✕-close
+	setViewEndedNotifier(afterViewGone); // a page that closed itself → like a user ✕-close
 	// Find-in-page + per-view zoom command surface, acting on the current view.
 	setupBrowserPageControls(currentViewId);
 	setupBrowserDownloadsIPC();
@@ -456,20 +478,9 @@ export function setupBrowserIPC(): void {
 			return true;
 		}
 		if (!info) return false;
-		const wasCurrent = currentViewId() === viewId;
 		const wasAttached = getAttachedViewId() === viewId;
 		closeBrowserView(viewId); // fires the pool-change poke → renderer re-lists
-		forgetView(viewId);
-		if (info.agentDriven) emitAgentViewClosed(viewId);
-		if (wasCurrent && wasAttached) {
-			// The anchor's driven view just went away — forgetView put the chat back
-			// on its home view (recreated lazily). The closed tab was on screen, so
-			// show the fallback: the pane isn't left painting a destroyed view.
-			const home = ensureHomeView();
-			showBrowserView(home.viewId);
-			if (lastBoundsDip) setBrowserViewBounds(home.viewId, lastBoundsDip);
-			pushNavState(home.viewId, home.view.webContents);
-		}
+		afterViewGone({ viewId, agentDriven: info.agentDriven, wasAttached });
 		return true;
 	});
 
@@ -477,11 +488,12 @@ export function setupBrowserIPC(): void {
 	ipcMain.handle("browser-new-tab", async (event: IpcMainInvokeEvent, url?: string): Promise<BrowserNavState | null> => {
 		if (!isTrustedBrowserSender(event.sender)) return null;
 		const { viewId, view } = openUserTab();
+		const wc = view.webContents; // the page may close itself while it loads
 		const target = (typeof url === "string" && url.trim()) || "about:blank";
-		await prepareEmbeddedChromeIdentityForNavigation(view.webContents);
-		await view.webContents.loadURL(target).catch(() => { /* ERR_ABORTED etc. — nav-state carries the real outcome */ });
-		const state = readNavState(viewId, view.webContents);
-		pushNavState(viewId, view.webContents);
+		await prepareEmbeddedChromeIdentityForNavigation(wc);
+		await wc.loadURL(target).catch(() => { /* ERR_ABORTED etc. — nav-state carries the real outcome */ });
+		const state = readNavState(viewId, wc);
+		pushNavState(viewId, wc);
 		return state;
 	});
 }

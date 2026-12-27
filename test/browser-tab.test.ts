@@ -118,6 +118,7 @@ vi.mock("../desktop/src/browser-views", () => ({
   setAgentViewEvictedNotifier: () => {},
   setPaneTabOpener: (fn: typeof h.paneTabOpener) => { h.paneTabOpener = fn; },
   setAgentTabOpenedNotifier: (fn: typeof h.agentTabOpened) => { h.agentTabOpened = fn; },
+  setViewEndedNotifier: () => {},
   listBrowserViews: () => h.poolList,
   pingBrowserView: () => ({ ok: true }),
   hideBrowserView: () => { h.hideCalls++; },
@@ -888,7 +889,7 @@ describe("auto-surface + new-tab (browser-ipc.ts)", () => {
     const hosted = h.paneTabOpener!("foreground", options);
     const [mintedId, opts] = h.createCalls.at(-1)! as [string, { partition: string; agentDriven: boolean; openedBy: unknown }];
     expect(mintedId).toMatch(/^user-\d+$/);
-    expect(opts).toEqual({ partition: "persist:lax-profile-v2", agentDriven: false, openedBy: options });
+    expect(opts).toEqual({ partition: "persist:lax-profile-v2", agentDriven: false, openedBy: options, openerViewId: "foreground" });
     expect(hosted).toBe(h.viewsById.get(mintedId)!.webContents);
     expect(currentNavViewId()).toBe(mintedId);
     expect(h.showCalls).toBe(before + 1); // the pane is open → the tab is shown

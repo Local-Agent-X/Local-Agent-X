@@ -24,6 +24,7 @@ vi.mock("./browser-views", () => ({
 	setAgentViewEvictedNotifier: () => {},
 	setPaneTabOpener: () => {},
 	setAgentTabOpenedNotifier: () => {},
+	setViewEndedNotifier: () => {},
 }));
 vi.mock("./browser-partition", () => ({ SHARED_BROWSER_PARTITION: "persist:test" }));
 vi.mock("./browser-perception", () => ({ emitAgentTabOpened: () => {}, emitAgentViewClosed: () => {} }));

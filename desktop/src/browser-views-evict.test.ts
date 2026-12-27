@@ -14,6 +14,7 @@ vi.mock("electron", () => {
 			id: Math.floor(Math.random() * 1e9),
 			loadURL: () => Promise.resolve(),
 			executeJavaScript: () => Promise.resolve(),
+			on: () => {},
 			isDestroyed: () => false,
 			close: () => {},
 			getURL: () => "about:blank",

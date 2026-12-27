@@ -44,6 +44,7 @@ vi.mock("../desktop/src/browser-views", () => ({
   setAgentViewEvictedNotifier: () => {},
   setPaneTabOpener: () => {},
   setAgentTabOpenedNotifier: () => {},
+  setViewEndedNotifier: () => {},
   hideAttachedBrowserView: () => {},
   setBrowserChatOverlay: () => {},
   setBrowserViewBounds: () => {},

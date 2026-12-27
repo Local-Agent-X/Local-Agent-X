@@ -38,6 +38,11 @@ export interface BrowserViewInfo {
 
 interface PoolEntry {
 	view: WebContentsView;
+	/** The view's page, captured at creation: once it is destroyed Electron
+	 *  makes `view.webContents` undefined, while this still answers isDestroyed(). */
+	wc: WebContents;
+	/** The view whose page opened this one as a tab, if one did. */
+	openerViewId?: string;
 	partition: string;
 	bounds: Rectangle;
 	agentDriven: boolean;
@@ -96,6 +101,13 @@ export function setAgentTabOpenedNotifier(fn: typeof agentTabOpenedNotifier): vo
 	agentTabOpenedNotifier = fn;
 }
 let agentTabSeq = 0;
+// Ended-page seam (wired by browser-ipc): told when a view left the pool because
+// its page ended by itself, so the pane, the chat and the server can follow.
+export interface EndedView { viewId: string; agentDriven: boolean; wasAttached: boolean; openerViewId?: string }
+let viewEndedNotifier: ((ended: EndedView) => void) | null = null;
+export function setViewEndedNotifier(fn: typeof viewEndedNotifier): void {
+	viewEndedNotifier = fn;
+}
 
 const pool = new Map<string, PoolEntry>();
 // webContents.id → agentDriven, for the partition layer's per-request
@@ -200,6 +212,7 @@ export function createBrowserView(
 		/** A page's new-tab open: the options Electron passed `createWindow`,
 		 *  carrying the webContents the opener already holds a reference to. */
 		openedBy?: BrowserWindowConstructorOptions;
+		openerViewId?: string;
 	},
 ): BrowserViewInfo {
 	if (pool.has(viewId)) throw new Error(`browser view "${viewId}" already exists`);
@@ -222,6 +235,8 @@ export function createBrowserView(
 	});
 	const entry: PoolEntry = {
 		view,
+		wc: view.webContents,
+		openerViewId: opts.openerViewId,
 		partition: opts.partition,
 		bounds: opts.bounds ?? { ...DEFAULT_BOUNDS },
 		agentDriven: opts.agentDriven === true,
@@ -232,6 +247,7 @@ export function createBrowserView(
 	};
 	pool.set(viewId, entry);
 	wcTrust.set(entry.wcId, entry.agentDriven);
+	entry.wc.on("destroyed", () => dropEndedView(viewId, entry));
 	parkView(view, offstageSize(entry));
 	try {
 		viewObserver?.onViewCreated(viewId, view.webContents, entry.agentDriven);
@@ -241,6 +257,19 @@ export function createBrowserView(
 	evictDetachedAgentViewsOverCap(viewId);
 	notifyPoolChanged();
 	return describe(viewId, entry);
+}
+
+/** A page can end without closeBrowserView: a sign-in tab calls window.close()
+ *  when it is done. Its view leaves the pool the same way as a closed one. Kept,
+ *  the dead entry threw in every later listBrowserViews, the once-a-minute rest
+ *  check included, and each throw was an error dialog over the desktop
+ *  (2026-12-27). A view the app closed is already out of the pool here, and its
+ *  id may name a new view by now. */
+function dropEndedView(viewId: string, entry: PoolEntry): void {
+	if (pool.get(viewId) !== entry) return;
+	const wasAttached = attachedId === viewId;
+	closeBrowserView(viewId);
+	viewEndedNotifier?.({ viewId, agentDriven: entry.agentDriven, wasAttached, openerViewId: entry.openerViewId });
 }
 
 /** A view that opens nothing yet still gets a document and its CDP marker.
@@ -285,7 +314,7 @@ function tabOpenerFor(viewId: string): TabOpener | null {
  *  page that opens a tab and talks to it still works. */
 function openAgentTab(base: string, openerViewId: string, partition: string, options: BrowserWindowConstructorOptions): WebContents {
 	const viewId = `${base}-p${++agentTabSeq}`;
-	createBrowserView(viewId, { partition, agentDriven: true, openedBy: options });
+	createBrowserView(viewId, { partition, agentDriven: true, openedBy: options, openerViewId });
 	const contents = requireEntry(viewId).view.webContents;
 	agentTabOpenedNotifier?.(viewId, openerViewId);
 	return contents;
@@ -407,7 +436,7 @@ export function hideBrowserView(viewId: string): void {
 	if (win && !win.isDestroyed()) win.contentView.removeChildView(entry.view);
 	detachChatOverlay();
 	attachedId = null;
-	parkView(entry.view, offstageSize(entry));
+	if (!entry.wc.isDestroyed()) parkView(entry.view, offstageSize(entry));
 }
 
 /** The size a detached view renders at offstage: its pane rect once one was
@@ -449,10 +478,10 @@ export function closeBrowserView(viewId: string): void {
 	} catch {
 		/* perception must never break view teardown */
 	}
-	if (!entry.view.webContents.isDestroyed()) {
+	if (!entry.wc.isDestroyed()) {
 		// Its page can still send while it unloads, after the entry below is gone.
-		rememberClosingView(viewId, entry.wcId, entry.view.webContents);
-		entry.view.webContents.close();
+		rememberClosingView(viewId, entry.wcId, entry.wc);
+		entry.wc.close();
 	}
 	pool.delete(viewId);
 	wcTrust.delete(entry.wcId);
@@ -467,12 +496,12 @@ export function closeBrowserView(viewId: string): void {
  *  detached too). */
 export function pingBrowserView(viewId: string): { ok: boolean; url?: string; title?: string; bounds?: { width: number; height: number } } {
 	const entry = pool.get(viewId);
-	if (!entry || entry.view.webContents.isDestroyed()) return { ok: false };
+	if (!entry || entry.wc.isDestroyed()) return { ok: false };
 	entry.lastActiveSeq = ++activityClock; // agent driving a detached view keeps it off the LRU chopping block
 	return {
 		ok: true,
-		url: entry.view.webContents.getURL(),
-		title: entry.view.webContents.getTitle(),
+		url: entry.wc.getURL(),
+		title: entry.wc.getTitle(),
 		bounds: { width: entry.bounds.width, height: entry.bounds.height },
 	};
 }
@@ -487,13 +516,13 @@ export function listBrowserViews(): BrowserViewInfo[] {
  *  wcId (stable for the entry's life); a destroyed view is skipped. */
 export function viewIdForWebContents(webContentsId: number): string | null {
 	for (const [viewId, entry] of pool) {
-		if (entry.wcId === webContentsId && !entry.view.webContents.isDestroyed()) return viewId;
+		if (entry.wcId === webContentsId && !entry.wc.isDestroyed()) return viewId;
 	}
 	return null;
 }
 
 function describe(viewId: string, entry: PoolEntry): BrowserViewInfo {
-	const wc = entry.view.webContents;
+	const { wc } = entry;
 	const alive = !wc.isDestroyed();
 	return {
 		viewId,

@@ -16,6 +16,7 @@ vi.mock("electron", () => {
 			id: h.nextWcId++,
 			loadURL: () => Promise.resolve(),
 			executeJavaScript: () => Promise.resolve(),
+			on: () => {},
 			isDestroyed: () => false,
 			close: () => {},
 			getURL: () => "about:blank",

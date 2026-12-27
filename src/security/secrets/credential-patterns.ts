@@ -68,6 +68,9 @@ export interface CredentialPattern {
   /** A whole block, whose first line is an entry of its own. As a pattern it is
    *  quadratic, so `redact` replaces it another way. */
   block?: true;
+  /** Text that stands in every match: `redact` does not search a text without
+   *  it. */
+  holds?: string;
   /** The value is code naming where the credential lives, not the credential.
    *  Every scan of the catalog drops such a match (`catalogMatches`). */
   namesNotValue?: (match: MatchInContext) => boolean;
@@ -101,6 +104,16 @@ export function isVendorsKey(evidence: SecretEvidence): boolean {
 const CONTEXT_CHARS = 160;
 const NAME_BEFORE = /(?<![\w.$-])([\w.$-]+)\]?["'`]?[ \t]{0,8}[:=][ \t]{0,8}["'`]?$/;
 
+/** The line around a match, read only when a rule asks: a long text has thousands
+ *  of labels. A class, since an object literal's getters are defined anew for
+ *  every match, which took longer than judging it. */
+class LineAround implements MatchInContext {
+  constructor(readonly whole: string, readonly value: string, private readonly text: string, private readonly start: number) {}
+  get before(): string { const near = this.text.slice(Math.max(0, this.start - CONTEXT_CHARS), this.start); return near.slice(near.lastIndexOf("\n") + 1); }
+  get name(): string { return NAME_BEFORE.exec(this.before)?.[1] ?? ""; }
+  get after(): string { const end = this.start + this.value.length; return this.text.slice(end, end + 80).split("\n")[0]; }
+}
+
 /** The match with the line around it, for the rules of its entry. */
 function inContext(pattern: Pick<CredentialPattern, "secretPart">, match: RegExpExecArray | readonly string[], at: number, text: string): MatchInContext {
   const whole = match[0];
@@ -108,14 +121,7 @@ function inContext(pattern: Pick<CredentialPattern, "secretPart">, match: RegExp
   const value = match[1] || part?.[1] || whole;
   // The value is the tail of what names it: its last occurrence is its place.
   const start = at + (part ? part.index + part[0].lastIndexOf(value) : whole.lastIndexOf(value));
-  const end = start + value.length;
-  // Read only when a rule asks: a long text has thousands of labels.
-  return {
-    whole, value,
-    get before() { const near = text.slice(Math.max(0, start - CONTEXT_CHARS), start); return near.slice(near.lastIndexOf("\n") + 1); },
-    get name() { return NAME_BEFORE.exec(this.before)?.[1] ?? ""; },
-    get after() { return text.slice(end, end + 80).split("\n")[0]; },
-  };
+  return new LineAround(whole, value, text, start);
 }
 
 /** The next match of the entry's shape, from where its regex stands. One with a
@@ -392,9 +398,9 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = ([
   // `postgres://localhost:5432/app` was masked and registered, so a server's
   // "connected" line lost it and every later call was refused. Each part is
   // bounded: left open, `mysql://:` repeated was quadratic (600 KB, 19 s).
-  { type: "database", name: DATABASE_URL, evidence: "connection", ...openTailed(`${DATABASE_SCHEME}[^\\s"'@:]{0,128}:[^\\s"'@]{1,256}@`, REST_OF_WORD), secretPart: USERINFO_PASSWORD, standIn: isDocumentedSignIn },
-  { type: "database", name: DATABASE_URL, evidence: "connection", ...openTailed(`${DATABASE_SCHEME}[^\\s"'?]{0,256}\\?(?:[^\\s"']{0,256}?[&;])?(?:ssl)?(?:password|passwd|pass|pwd|secret|token)=[^\\s"'&]+`, REST_OF_WORD), secretPart: /[?&;](?:ssl)?(?:password|passwd|pass|pwd|secret|token)=([^\s"'&]+)/i },
-  { type: "database", name: DATABASE_URL, evidence: "connection", regex: new RegExp(`${DATABASE_SCHEME}([^\\s"'@:/?]{16,256})@`, "gi"), namesNotValue: ({ value }) => !looksRandom(value) },
+  { type: "database", name: DATABASE_URL, evidence: "connection", ...openTailed(`${DATABASE_SCHEME}[^\\s"'@:]{0,128}:[^\\s"'@]{1,256}@`, REST_OF_WORD), holds: "://", secretPart: USERINFO_PASSWORD, standIn: isDocumentedSignIn },
+  { type: "database", name: DATABASE_URL, evidence: "connection", ...openTailed(`${DATABASE_SCHEME}[^\\s"'?]{0,256}\\?(?:[^\\s"']{0,256}?[&;])?(?:ssl)?(?:password|passwd|pass|pwd|secret|token)=[^\\s"'&]+`, REST_OF_WORD), holds: "://", secretPart: /[?&;](?:ssl)?(?:password|passwd|pass|pwd|secret|token)=([^\s"'&]+)/i },
+  { type: "database", name: DATABASE_URL, evidence: "connection", regex: new RegExp(`${DATABASE_SCHEME}([^\\s"'@:/?]{16,256})@`, "gi"), holds: "://", namesNotValue: ({ value }) => !looksRandom(value) },
 
   // ── Generic shapes ──
   // The 20-character floor is deliberate: every real bearer token is longer,
@@ -416,7 +422,7 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = ([
   // without it the greedy class ate a whole 150KB alphanumeric run, failed the
   // "://", and unwound one char at a time from EVERY offset -- 21,200ms of a
   // 21,236ms view scan. Capping the scheme makes that unwind O(32), not O(n).
-  { type: "generic", name: "Password in URL", evidence: "label", ...openTailed(`\\b[a-z][a-z0-9+.-]{0,31}:\\/\\/[^\\s:@/"']+:[^\\s@/"']+@[^\\s/"']`, "[^\\s/\"']*"), secretPart: USERINFO_PASSWORD, standIn: isDocumentedSignIn },
+  { type: "generic", name: "Password in URL", evidence: "label", ...openTailed(`\\b[a-z][a-z0-9+.-]{0,31}:\\/\\/[^\\s:@/"']+:[^\\s@/"']+@[^\\s/"']`, "[^\\s/\"']*"), holds: "://", secretPart: USERINFO_PASSWORD, standIn: isDocumentedSignIn },
   // Key list from CREDENTIAL_KEY_NAMES so this and the threat-scoring classifier
   // can never recognise different keys again (see that constant's doc comment).
   // The value needs 8 characters that aren't mask characters: a masked display
@@ -542,8 +548,9 @@ export function isMaskedDisplay(value: string): boolean {
  *  already stays, and the search goes on right behind the mask, as in
  *  `catalogMatches`: in a loop, since a line may hold any number of them. */
 function replaceEach(text: string, pattern: CredentialPattern, by: (match: RegExpExecArray) => string): string {
+  if (pattern.holds && !text.includes(pattern.holds)) return text;
   const own = { ...pattern, regex: new RegExp(pattern.regex.source, pattern.regex.flags) };
-  const out: string[] = [];
+  let out = "";
   let done = 0;
   for (let match = nextMatch(own, text); match; match = nextMatch(own, text)) {
     const masked = maskedUpTo(own, match);
@@ -552,10 +559,20 @@ function replaceEach(text: string, pattern: CredentialPattern, by: (match: RegEx
       continue;
     }
     withTail(own, match, text);
-    out.push(text.slice(done, match.index), by(match));
+    out += text.slice(done, match.index) + by(match);
     done = own.regex.lastIndex;
   }
-  return done === 0 ? text : out.join("") + text.slice(done);
+  return done === 0 ? text : out + text.slice(done);
+}
+
+/** The match with its captured value masked, as `replace` gives it and in less
+ *  time. Only where the mask holds a `$`, which `replace` reads as its own, is it
+ *  left to `replace`. */
+function maskWithin(match: string, captured: string): string {
+  const masked = maskValue(captured);
+  if (masked.includes("$")) return match.replace(captured, masked);
+  const at = match.indexOf(captured);
+  return match.slice(0, at) + masked + match.slice(at + captured.length);
 }
 
 /**
@@ -585,7 +602,7 @@ export function redact(text: string, spare?: (pattern: CredentialPattern, value:
       if (pattern.anyValue && isPlainNumber(captured) && !PASSWORD_LABEL.test(match)) return match;
       if (spare?.(pattern, value)) return match;
       if (captured !== undefined && captured.length > 12) {
-        return match.replace(captured, maskValue(captured));
+        return maskWithin(match, captured);
       }
       return maskValue(match);
     });

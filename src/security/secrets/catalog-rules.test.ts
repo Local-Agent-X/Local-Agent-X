@@ -13,6 +13,17 @@ const names = (text: string) => scanForSecrets(text).matches.map((m) => m.patter
 const make = syntheticCredentials(7);
 const BODY = "aB3xK9mQ7zR2tY5wL8nP4vC6hJ1fD0gS";
 
+it("text an entry says stands in every match is written out in its pattern", () => {
+  const holding = CREDENTIAL_PATTERNS.filter((p) => p.holds);
+  expect(holding.length).toBeGreaterThan(0);
+  for (const { name, holds, regex, head } of holding) {
+    // Outside every group and class, so no match can go without it.
+    const required = (source: string) => source.replace(/\\\//g, "/").replace(/\[(?:\\.|[^\]])*\]/g, "").replace(/\((?:\\.|[^()]|\((?:\\.|[^()])*\))*\)\??/g, "");
+    expect(required(regex.source), name).toContain(holds);
+    if (head) expect(required(head.source), name).toContain(holds);
+  }
+});
+
 describe("a label over code", () => {
   it.each([
     "let found: { credential: CredentialResolution } | null = null;", "  token: AbortController;", "const secret: Record<string, string> = {}", "const isPassword: Record<string, unknown> = {};", "apiKey: config.apiKey!,", "const apiKey = r?.credential ?? x;",

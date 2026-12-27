@@ -36,13 +36,13 @@ export interface MatchInContext {
 // its run (`eyJ1Ijoi…`), so a dotted key such as `pk.eyJ1…` is still a value.
 const ENV_NAME = "[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+";
 const NAME_SEGMENT = new RegExp(`^(?:${ENV_NAME}|[A-Za-z_$][A-Za-z_$]{0,29}[0-9]{0,3})$`);
-const CODE_NAME_RES: readonly RegExp[] = [
+const CODE_NAME = new RegExp([
   /^\$\{/, // a template interpolation, ${{ secrets.X }}
   /^\{\{\s*[\w.-]+\s*\}\}$/, // a {{SECRET_NAME}} placeholder
   /^\$[A-Za-z_]\w*$/, // a shell variable
   /^[A-Za-z_$][\w$.]*[([]/, // a call or index: String(key), process.env["X"], os.getenv("X")
   new RegExp(`^${ENV_NAME}$`), // an environment variable's name
-];
+].map((shape) => shape.source).join("|"));
 
 // A stand-in is not a credential either: lowercase words joined by `-` or `_`,
 // no digits, one of them a placeholder word (`demo-api-key`, `your_secret_here`).
@@ -62,16 +62,22 @@ export function isPlaceholderValue(value: string): boolean {
 /** A property path. Taken apart, not matched as one: a segment can be read two
  *  ways, and as one pattern thirty of them (`A_B.A_B.…`) never came to an end. */
 function isPath(value: string, separator: string | RegExp = "."): boolean {
+  if (typeof separator === "string" && !value.includes(separator)) return false; // most values: nothing to take apart
   const segments = value.split(separator);
   return segments.length > 1 && segments.every((s) => NAME_SEGMENT.test(s));
 }
 
+/** The only names with a square bracket in them: an interpolation, a call or an index. */
+const NAME_WITH_BRACKET = /^`?(?:\$\{|[A-Za-z_$][\w$.]*[([])/;
+
 /** Whether a Key-Value value is a name for the credential rather than the
  *  credential. The punctuation code closes a value with is not part of it. */
 export function namesWhereCredentialLives(value: string): boolean {
+  if (value.includes("[")) return NAME_WITH_BRACKET.test(value); // a masked log's, by the thousand
   const unquoted = value.replace(/^`/, "");
   const bare = unquoted.replace(/[`;)}\]]+$/, "");
-  return isPath(bare) || isPath(unquoted) || CODE_NAME_RES.some((re) => re.test(bare) || re.test(unquoted));
+  const spellings = bare === unquoted ? [bare] : [bare, unquoted];
+  return spellings.some((v) => isPath(v)) || spellings.some((v) => CODE_NAME.test(v));
 }
 
 // ── What excuses a value under a credential's name ──
@@ -158,9 +164,11 @@ const LABEL_WITH_VALUE = /(?:credential|secret|token|pass(?:word|wd|phrase)|pwd|
 
 /** The first excuse a label's value has, or null: then it is taken for one. */
 export function excuseOf(match: MatchInContext): Excuse | null {
-  const partlyMasked = match.value.includes("[REDACTED"); // a log's, by the thousand
-  if (partlyMasked && LABEL_WITH_VALUE.test(match.value.slice(match.value.indexOf("[REDACTED")))) return null;
-  if (partlyMasked) return namesWhereCredentialLives(match.value) ? EXCUSES.find((e) => e.holds === isNameOfValue)! : null;
+  const masked = match.value.indexOf("[REDACTED"); // a log's, by the thousand
+  if (masked !== -1) {
+    if (!namesWhereCredentialLives(match.value) || LABEL_WITH_VALUE.test(match.value.slice(masked))) return null;
+    return EXCUSES.find((e) => e.holds === isNameOfValue)!;
+  }
   const password = PASSWORD_NAME.test(match.name);
   const quoted = isQuoted(match);
   return EXCUSES.find((e) => (e.quoted || !quoted) && (e.password || !password) && e.holds(match)) ?? null;

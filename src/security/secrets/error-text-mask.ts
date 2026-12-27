@@ -69,8 +69,8 @@ const SCHEME = /^(?:Bearer|Basic|Token|Api-?Key|Key|OAuth|Digest|Negotiate)(?:%2
  *  ("token: expired", "authorization: allowed-by-policy"), not a count or a status. */
 function isLabelledValue(value: string): boolean {
   const v = trimEnd(value);
-  if (/^[a-z]{1,14}(?:[-_][a-z]{1,14})*$/.test(v)) return false;
-  return v.length > 2 && HAS_ALNUM.test(v) && !/^[A-Z]?[a-z]{1,14}$/.test(v) && !isPlainNumber(v) && !SCHEME.test(v);
+  if (v.length <= 2 || /^[a-z]{1,14}(?:[-_][a-z]{1,14})*$/.test(v)) return false;
+  return HAS_ALNUM.test(v) && !/^[A-Z]?[a-z]{1,14}$/.test(v) && !isPlainNumber(v) && !SCHEME.test(v);
 }
 
 /** A value where only prose stands around it ("Invalid API key …"): random
@@ -138,13 +138,14 @@ const LABELLED: readonly LabelledShape[] = [
 
 // ── Shapes with more than one value, or none named ──
 
+/** One cookie of a header, `name=value`, read from its start; a Set-Cookie's
+ *  attributes are none. A replacement without a callback: a log has thousands. */
+const COOKIE = /(?<![^;,\s])(?!(?:path|domain|expires|max-age|samesite|priority)=)([^;,\s=]+)=[^;,\s]*/gi;
+
 /** Every cookie of a header, not the first alone; a Set-Cookie's attributes stay. */
 function maskCookies(text: string): string {
   return text.replace(/(cookie\\?["']?\s{0,4}[:=]\s{0,4}\\?["']?)([^\r\n"'\\]+)/gi, (_match, label: string, cookies: string) =>
-    label + cookies.replace(/[^;,\s]+/g, (pair) => {
-      const name = pair.slice(0, Math.max(0, pair.indexOf("=")));
-      return !name || /^(?:path|domain|expires|max-age|samesite|priority)$/i.test(name) ? pair : `${name}=${MASK}`;
-    }));
+    label + cookies.replace(COOKIE, `$1=${MASK}`));
 }
 
 /** The user part of a URL. The catalog takes `user:pass@`; this adds a key
@@ -183,18 +184,24 @@ function alreadyJudged(pattern: CredentialPattern, value: string): boolean {
 /** The shapes of this file: a key by its prefix, or what a label names. */
 const hides = (evidence: "format" | "label"): boolean => hasSecretEffect(evidence, "hide:error-text");
 
-function maskLabelled(text: string): string {
-  let out = text;
-  for (const { regex, isCredential } of LABELLED) {
-    out = out.replace(regex, (match: string, kept: string, value: string) => {
-      if (!isCredential(value)) return match;
-      // The full stop of the sentence is not the value's, unless a mask follows it.
-      const ownsAll = match.length > kept.length + value.length;
-      return kept + MASK + (ownsAll ? "" : value.slice(withoutStops(value)));
-    });
+/** Every value of one shape masked. Not `replace` with a callback, which writes
+ *  the whole text again for a match that stays as it is. */
+function maskShape(text: string, { regex, isCredential }: LabelledShape): string {
+  let out = "";
+  let done = 0;
+  regex.lastIndex = 0; // the shape's own regex: read from the start, whatever ended the last text
+  for (let found = regex.exec(text); found; found = regex.exec(text)) {
+    const [match, kept, value] = found;
+    if (!isCredential(value)) continue;
+    // The full stop of the sentence is not the value's, unless a mask follows it.
+    const ownsAll = match.length > kept.length + value.length;
+    out += text.slice(done, found.index + kept.length) + MASK + (ownsAll ? "" : value.slice(withoutStops(value)));
+    done = found.index + match.length;
   }
-  return out;
+  return done === 0 ? text : out + text.slice(done);
 }
+
+const maskLabelled = (text: string): string => LABELLED.reduce(maskShape, text);
 
 /** Error text or a log line with every credential in it masked: the user's
  *  stored values, then anything standing where a credential stands. */

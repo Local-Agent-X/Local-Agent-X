@@ -28,6 +28,8 @@
 import type { ChildProcess } from "child_process";
 import { connect, type Socket } from "net";
 
+import { closingViewIdForWebContents } from "./browser-closing-views";
+import { popupOpenerContentsId } from "./browser-view-popups";
 import { viewIdForWebContents } from "./browser-views";
 import type { EgressDecision, EgressRequest } from "./browser-partition";
 import type { BrowserEgressAsk } from "./contract/browser-bridge.js";
@@ -280,7 +282,19 @@ export function askServerEgress(proc: ChildProcess, req: EgressRequest): Promise
 	// wire carries only the URL policy input + the taint-scan context (method/
 	// pageUrl/body/viewId), each sent only when present. Same shape on both
 	// transports: the pipe takes it as-is, IPC adds the `type` tag.
-	const viewId = typeof req.webContentsId === "number" ? viewIdForWebContents(req.webContentsId) : null;
+	// A popup window is no pool view of its own: its requests are its opener's.
+	const openerId = typeof req.webContentsId === "number" ? popupOpenerContentsId(req.webContentsId) : undefined;
+	const viewContentsId = openerId ?? req.webContentsId;
+	const liveViewId = typeof viewContentsId === "number" ? viewIdForWebContents(viewContentsId) : null;
+	if (openerId !== undefined && liveViewId === null) {
+		// The opener's view has gone, and the popup is being closed with it. An ask
+		// without a view would skip the taint scan, so a popup that lingers (its
+		// page can hold the close) is refused rather than let out unscanned.
+		console.warn(`[server-bridge-egress] popup request DENIED, its opener's view is closed: ${describeUrl(req.url, "")}`);
+		return Promise.resolve({ allowed: false });
+	}
+	// A view's own page can send while the view closes; it is still that view's.
+	const viewId = liveViewId ?? (typeof viewContentsId === "number" ? closingViewIdForWebContents(viewContentsId) : null);
 	return new Promise<EgressDecision>((resolve) => {
 		let timer: ReturnType<typeof setTimeout>;
 		const finish = (allowed: boolean) => {

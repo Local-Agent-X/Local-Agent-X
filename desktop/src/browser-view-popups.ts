@@ -109,6 +109,17 @@ export interface PopupTracker {
 	closeAll(): void;
 }
 
+/** Live popup's webContents.id → that of the view it was opened from, whether by
+ *  the view's page or by another of its popups. An entry outlives the view, so a
+ *  popup whose view has closed is still known to be one. */
+const popupOpeners = new Map<number, number>();
+
+/** The webContents id of the view a popup belongs to; undefined for contents that
+ *  are not a popup. The view itself may have closed since. */
+export function popupOpenerContentsId(webContentsId: number): number | undefined {
+	return popupOpeners.get(webContentsId);
+}
+
 /**
  * Install the managed window-open discipline on a view's webContents.
  * Children get the same discipline, so a popup's own window.open is equally
@@ -116,6 +127,7 @@ export interface PopupTracker {
  */
 export function managePopups(wc: WebContents, deps: PopupDeps): PopupTracker {
 	const popups = new Set<BrowserWindow>();
+	const viewContentsId = wc.id;
 
 	const adopt = (contents: WebContents, isView: boolean): void => {
 		// The requested origin is captured HERE because it is the only place it
@@ -153,7 +165,10 @@ export function managePopups(wc: WebContents, deps: PopupDeps): PopupTracker {
 		});
 		contents.on("did-create-window", (child) => {
 			const openedFor = lastRequestedOrigin;
+			const popupId = child.webContents.id;
 			popups.add(child);
+			popupOpeners.set(popupId, viewContentsId);
+			child.webContents.on("destroyed", () => popupOpeners.delete(popupId));
 			console.log(`[browser-popup] ${openedFor} — opened`);
 			adopt(child.webContents, false);
 			traceLifecycle(child.webContents, openedFor);

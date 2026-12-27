@@ -140,7 +140,7 @@ async function make(plan: Plan, cron: CronService, broadcast: (frame: unknown) =
     await saveChat!(chatId, agent.name);
     if (plan.schedule) {
       const freed = plan.freed.length > 0 ? { freed: { actions: plan.freed } } : {};
-      await savePersonalAgentChange({ cron, broadcast }, agent.id, { jobs: agent.jobs.map((job) => ({ ...job, schedule: plan.schedule, ...freed })) });
+      await savePersonalAgentChange({ cron, broadcast, fromPhone: false }, agent.id, { jobs: agent.jobs.map((job) => ({ ...job, schedule: plan.schedule, ...freed })) });
     }
   } catch (e) {
     deletePersonalAgent(agent.id);

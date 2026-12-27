@@ -25,7 +25,7 @@ import { forgetAgentNotes } from "../memory/agent-notes.js";
 import { personalAgentIdentity } from "./personal-identity.js";
 import { allowedToolMatcher } from "../tools/tool-search.js";
 import { baseTools, parseAgentTools, parseCapabilityIds, toolsForCapabilities } from "./personal-capabilities.js";
-import { FREEABLE_ACTIONS, type AgentFreedoms, type FreeableAction, type PersonalAgentBlock, type PersonalAgentHelper, type PersonalAgentJob } from "./types.js";
+import { FREEABLE_ACTIONS, type AgentFreedoms, type FreeableAction, type PersonalAgentBlock, type PersonalAgentChange, type PersonalAgentHelper, type PersonalAgentJob } from "./types.js";
 import { HelperError, helperToolNames, parseHelpers } from "./personal-helpers.js";
 import { connectorCallRefusal, connectorCarries, connectorSecretRefusal, grantedConnectors, parseConnectorGrants, parseConnectorTools } from "./personal-connectors.js";
 import type { Connector } from "../integrations/connectors.js";
@@ -83,7 +83,7 @@ export interface PersonalAgentView {
 }
 
 export class PersonalAgentError extends Error {
-  constructor(message: string, readonly status: 400 | 404 | 409) { super(message); }
+  constructor(message: string, readonly status: 400 | 403 | 404 | 409) { super(message); }
 }
 
 const NAME_MAX = 60;
@@ -268,7 +268,7 @@ export function createPersonalAgent(
  *  never part of the record. */
 export function updatePersonalAgent(
   id: string,
-  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; tools?: unknown; connectors?: unknown; connectorTools?: unknown; helpers?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown; trustedSites?: unknown; notesAskFirst?: unknown; inCommand?: unknown; voice?: unknown; baseVersion?: unknown },
+  patch: PersonalAgentChange,
   store = AgentTemplateStore.getInstance(),
 ): PersonalAgentView {
   const current = store.get(id);

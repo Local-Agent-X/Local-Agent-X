@@ -938,6 +938,14 @@
             </select>
             <div class="field-hint" id="file-access-hint">Default: agent can read your Downloads, Documents, Desktop, and Pictures folders.</div>
           </div>
+          <div class="field">
+            <label class="field-label" for="tp-select-phone-folders">Folders your phone can browse</label>
+            <select class="field-select" id="tp-select-phone-folders" onchange="toolPolicySelect('phoneFolderBrowsing', this.value)">
+              <option value="workspace">Workspace only</option>
+              <option value="computer">Whole computer</option>
+            </select>
+            <div class="field-hint">With Whole computer, a paired phone can list the names of folders anywhere File Access allows when it picks one to code in; this never lists files or opens them.</div>
+          </div>
         </div>
         <div class="section-card">
           <div class="section-title">Autonomy</div>

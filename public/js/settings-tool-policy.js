@@ -21,6 +21,9 @@ async function loadToolPolicyToggles() {
     // Sensitive-page read ladder (enum select, default "ask").
     const secrecySelect = document.getElementById('tp-select-browser-secrecy');
     if (secrecySelect) secrecySelect.value = s.browserSecrecy || 'ask';
+    // Folders a paired phone may browse (File Access card); the workspace unless saved otherwise.
+    const phoneFolders = document.getElementById('tp-select-phone-folders');
+    if (phoneFolders) phoneFolders.value = s.phoneFolderBrowsing === 'computer' ? 'computer' : 'workspace';
     // Computer control + phone remote control both default OFF (=== true).
     setToolPolicyToggle('tp-toggle-computer', s.enableComputerControl === true);
     setToolPolicyToggle('tp-toggle-remote', s.enableRemoteControl === true);

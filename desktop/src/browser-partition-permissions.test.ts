@@ -20,12 +20,12 @@ import {
 	SILENT_SAFE_PERMISSIONS,
 } from "./browser-partition-permissions";
 
-type CheckHandler = (wc: unknown, permission: string, origin: string, details: { requestingUrl?: string }) => boolean;
+type CheckHandler = (wc: unknown, permission: string, origin: string, details: { requestingUrl?: string; mediaType?: string }) => boolean;
 type RequestHandler = (
 	wc: unknown,
 	permission: string,
 	callback: (granted: boolean) => void,
-	details: { requestingUrl?: string },
+	details: { requestingUrl?: string; mediaTypes?: string[] },
 ) => void;
 
 /** Captures the two handlers the module installs. */
@@ -144,6 +144,144 @@ describe("prompted decisions", () => {
 		await vi.waitFor(() => expect(prompt).toHaveBeenCalledWith(
 			"https://from-wc.example", "media", expect.objectContaining({ requestingUrl: "https://from-wc.example/page" }),
 		));
+	});
+});
+
+describe("camera and microphone — an answer covers only the devices the prompt named", () => {
+	const ORIGIN = "https://site.example";
+
+	/** Handlers over a prompt the test answers by hand, one dialog at a time. */
+	function mediaSite() {
+		const { sess, captured } = fakeSession();
+		const dialogs: Array<{ what: string; answer: (granted: boolean) => void }> = [];
+		installPermissionHandlers(sess, (_origin, _permission, ask) => new Promise((resolve) => {
+			dialogs.push({ what: describePermissionRequest(ask).what, answer: resolve });
+		}));
+		const request = (...mediaTypes: string[]) => {
+			const answers: boolean[] = [];
+			captured.request!(null, "media", (g) => answers.push(g), { ...PAGE, mediaTypes });
+			return answers;
+		};
+		const check = (mediaType?: string) => captured.check!(null, "media", ORIGIN, { ...PAGE, mediaType });
+		const answered = async (granted: boolean, ...mediaTypes: string[]) => {
+			const answers = request(...mediaTypes);
+			dialogs.at(-1)!.answer(granted);
+			await vi.waitFor(() => expect(answers).toEqual([granted]));
+		};
+		return { dialogs, request, check, answered };
+	}
+
+	it.each([
+		["audio", "video", "use your camera"],
+		["video", "audio", "use your microphone"],
+	])("allowing %s does not allow %s: that request asks, and can be refused", async (allowed, other, words) => {
+		const { dialogs, request, check, answered } = mediaSite();
+		await answered(true, allowed);
+
+		const later = request(other);
+		expect(later).toEqual([]);
+		expect(dialogs.map((d) => d.what).at(-1)).toBe(words);
+		dialogs[1].answer(false);
+		await vi.waitFor(() => expect(later).toEqual([false]));
+
+		// The first answer stands, without another dialog.
+		expect(request(allowed)).toEqual([true]);
+		expect(dialogs).toHaveLength(2);
+		expect(check(allowed)).toBe(true);
+		expect(check(other)).toBe(false);
+	});
+
+	it("a request for both asks only for the device not yet answered", async () => {
+		const { dialogs, request, answered } = mediaSite();
+		await answered(true, "audio");
+
+		const both = request("audio", "video");
+		expect(both).toEqual([]);
+		expect(dialogs[1].what).toBe("use your camera");
+		dialogs[1].answer(true);
+		await vi.waitFor(() => expect(both).toEqual([true]));
+		expect(request("video", "audio")).toEqual([true]);
+		expect(dialogs).toHaveLength(2);
+	});
+
+	it("a refused device refuses a request for both, without asking or answering for the other", async () => {
+		const { dialogs, request, check, answered } = mediaSite();
+		await answered(false, "audio");
+
+		expect(request("audio", "video")).toEqual([false]);
+		expect(dialogs).toHaveLength(1);
+		expect(check("video")).toBe(false);
+		expect(request("video")).toEqual([]);
+		expect(dialogs[1].what).toBe("use your camera");
+	});
+
+	it("one answer to a prompt that named both covers each of them", async () => {
+		const { dialogs, request, check, answered } = mediaSite();
+		await answered(true, "audio", "video");
+		expect(request("audio")).toEqual([true]);
+		expect(request("video")).toEqual([true]);
+		expect(check("audio") && check("video") && check()).toBe(true);
+		expect(dialogs).toHaveLength(1);
+	});
+
+	it("a check that does not say which device needs both allowed", async () => {
+		const { check, answered } = mediaSite();
+		await answered(true, "audio");
+		expect(check()).toBe(false);
+		await answered(true, "video");
+		expect(check()).toBe(true);
+	});
+
+	it("a request with no device list names, and records, only what is not yet answered", async () => {
+		const { sess, captured } = fakeSession();
+		const asked: string[] = [];
+		installPermissionHandlers(sess, async (_origin, _permission, ask) => {
+			asked.push(describePermissionRequest(ask).what);
+			return asked.length === 1;
+		});
+		const answers: boolean[] = [];
+		captured.request!(null, "media", (g) => answers.push(g), { ...PAGE, mediaTypes: ["audio"] });
+		await vi.waitFor(() => expect(answers).toEqual([true]));
+		captured.request!(null, "media", (g) => answers.push(g), PAGE);
+		await vi.waitFor(() => expect(answers).toEqual([true, false]));
+		expect(asked).toEqual(["use your microphone", "use your camera"]);
+		expect(captured.check!(null, "media", ORIGIN, { ...PAGE, mediaType: "audio" })).toBe(true);
+	});
+
+	it("requests made at once for different devices each get their own answer", async () => {
+		const { dialogs, request } = mediaSite();
+		const audio = request("audio");
+		const video = request("video");
+		expect(dialogs.map((d) => d.what)).toEqual(["use your microphone", "use your camera"]);
+		dialogs[0].answer(true);
+		dialogs[1].answer(false);
+		await vi.waitFor(() => expect([audio, video]).toEqual([[true], [false]]));
+	});
+
+	it("a request for both made while one is being asked waits, then asks for the rest", async () => {
+		const { dialogs, request } = mediaSite();
+		const audio = request("audio");
+		const both = request("audio", "video");
+		expect(dialogs).toHaveLength(1);
+		dialogs[0].answer(true);
+		await vi.waitFor(() => expect(audio).toEqual([true]));
+		expect(both).toEqual([]);
+		expect(dialogs[1].what).toBe("use your camera");
+		dialogs[1].answer(true);
+		await vi.waitFor(() => expect(both).toEqual([true]));
+		expect(dialogs).toHaveLength(2);
+	});
+
+	it("a request naming neither device is not answered by theirs, nor worded as one of them", async () => {
+		const { dialogs, request, check, answered } = mediaSite();
+		await answered(true, "audio", "video");
+		expect(check("unknown")).toBe(false);
+		const unnamed = request();
+		expect(unnamed).toEqual([]);
+		expect(dialogs[1].what).toBe("capture your camera, microphone or screen");
+		dialogs[1].answer(false);
+		await vi.waitFor(() => expect(unnamed).toEqual([false]));
+		expect(request("audio", "video")).toEqual([true]);
 	});
 });
 

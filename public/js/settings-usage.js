@@ -103,8 +103,8 @@ async function loadUsage() {
         const cat = modelCategory(m);
         const costCell = cat === 'local' ? 'Free' : cat === 'sub' ? `≈ ${fmtUsd(m.cost)}` : fmtUsd(m.cost);
         const capped = cat === 'api' && (_modelBudgets[model] ?? 0) > 0 ? ` <span style="color:var(--accent)">· cap ${fmtUsd(_modelBudgets[model])}</span>` : '';
-        return `<tr><td style="padding:6px 10px">${connectionLabel(m.provider, m.billable)}</td>` +
-          `<td style="padding:6px 10px">${model}</td>` +
+        return `<tr><td style="padding:6px 10px">${esc(connectionLabel(m.provider, m.billable))}</td>` +
+          `<td style="padding:6px 10px">${esc(model)}</td>` +
           `<td style="padding:6px 10px;text-align:right">${fmtTokens(m.input)}</td>` +
           `<td style="padding:6px 10px;text-align:right">${fmtTokens(m.output)}</td>` +
           `<td style="padding:6px 10px;text-align:right">${costCell}${capped}</td></tr>`;
@@ -121,7 +121,7 @@ async function loadUsage() {
     const apiModels = rows.filter(([, m]) => m.billable && m.provider !== 'local').map(([model, m]) => ({ model, provider: m.provider }));
     const prev = pick.value;
     pick.innerHTML = '<option value="">Pick an API model…</option>' +
-      apiModels.map(({ model, provider }) => `<option value="${model}">${connectionLabel(provider, true)} — ${model}</option>`).join('');
+      apiModels.map(({ model, provider }) => `<option value="${esc(model)}">${esc(connectionLabel(provider, true))} — ${esc(model)}</option>`).join('');
     if (apiModels.some(a => a.model === prev)) pick.value = prev;
     onUsageModelPick();
   }

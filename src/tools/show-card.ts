@@ -26,6 +26,7 @@ import { keepWebPicture, servedImagesDir, webAddress } from "./shared/served-pic
 import { confineToDir } from "../security/layer/index.js";
 import { createLogger } from "../logger.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
+import { overLimitRefusal, uncutText } from "./shared/uncut-text.js";
 import { findCardPicture } from "./card-picture.js";
 import { searchWebImages } from "./image-search-tool.js";
 import { pagePicture } from "../browser/page-picture.js";
@@ -46,7 +47,10 @@ export interface ShowCard {
 const MAX_FACTS = 4;
 const MAX_LINKS = 3;
 
-const text = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const TITLE_MAX = 200;
+const LINE_MAX = 160;
+const LABEL_MAX = 40;
+const VALUE_MAX = 80;
 
 /** The image as a served /images path: an existing one passes through, a web URL is
  *  fetched and saved. Throws with the reason a card goes without it. */
@@ -64,28 +68,42 @@ export async function cardImage(source: string, fetchImage?: typeof canonicalFet
 
 /** The card the arguments describe, without its image; null when it has no title. */
 export function cardOf(args: Record<string, unknown>): ShowCard | null {
-  const title = text(args.title, 120);
+  const title = uncutText(args.title);
   if (!title) return null;
   const card: ShowCard = { title };
-  const subtitle = text(args.subtitle, 160);
+  const subtitle = uncutText(args.subtitle);
   if (subtitle) card.subtitle = subtitle;
   const facts = (Array.isArray(args.facts) ? args.facts : []).flatMap((f) => {
     const o = (f ?? {}) as Record<string, unknown>;
-    const label = text(o.label, 40);
-    const value = text(o.value, 80);
+    const label = uncutText(o.label);
+    const value = uncutText(o.value);
     return label && value ? [{ label, value }] : [];
   }).slice(0, MAX_FACTS);
   if (facts.length > 0) card.facts = facts;
   const links = (Array.isArray(args.links) ? args.links : []).flatMap((l) => {
     const o = (l ?? {}) as Record<string, unknown>;
-    const label = text(o.label, 40);
+    const label = uncutText(o.label);
     const url = webAddress(o.url);
     return label && url ? [{ label, url }] : [];
   }).slice(0, MAX_LINKS);
   if (links.length > 0) card.links = links;
-  const source = text(args.source, 60);
+  const source = uncutText(args.source);
   if (source) card.source = source;
   return card;
+}
+
+/** The refusal for a card whose text does not fit it; null when it does. */
+function cardTextRefusal(card: ShowCard): string | null {
+  return overLimitRefusal([
+    { name: "title", value: card.title, max: TITLE_MAX },
+    { name: "subtitle", value: card.subtitle, max: LINE_MAX },
+    ...(card.facts ?? []).flatMap((f, i) => [
+      { name: `facts[${i}].label`, value: f.label, max: LABEL_MAX },
+      { name: `facts[${i}].value`, value: f.value, max: VALUE_MAX },
+    ]),
+    ...(card.links ?? []).map((l, i) => ({ name: `links[${i}].label`, value: l.label, max: LABEL_MAX })),
+    { name: "source", value: card.source, max: LINE_MAX },
+  ]);
 }
 
 export const showCardTool: ToolDefinition = {
@@ -103,17 +121,17 @@ export const showCardTool: ToolDefinition = {
   parameters: {
     type: "object",
     properties: {
-      title: { type: "string", description: "What the card is about (a product name, a recipe, a place)." },
-      subtitle: { type: "string", description: "One short line under the title." },
+      title: { type: "string", description: `What the card is about (a product name, a recipe, a place). At most ${TITLE_MAX} characters.` },
+      subtitle: { type: "string", description: `One short line under the title, at most ${LINE_MAX} characters.` },
       image: { type: "string", description: "Only for a card with no link: its https address, or an /images/... path. A card with a link finds its own picture." },
       facts: {
         type: "array",
-        description: "Up to 4 short label/value pairs, e.g. {label:'Price', value:'$189'}.",
+        description: `Up to 4 short label/value pairs, e.g. {label:'Price', value:'$189'}. Label at most ${LABEL_MAX} characters, value ${VALUE_MAX}.`,
         items: { type: "object", properties: { label: { type: "string" }, value: { type: "string" } }, required: ["label", "value"] },
       },
       links: {
         type: "array",
-        description: "Up to 3 links, e.g. {label:'View on Amazon', url:'https://...'}.",
+        description: `Up to 3 links, e.g. {label:'View on Amazon', url:'https://...'}. Label at most ${LABEL_MAX} characters.`,
         items: { type: "object", properties: { label: { type: "string" }, url: { type: "string" } }, required: ["label", "url"] },
       },
       source: { type: "string", description: "The site the card's details came from, e.g. 'amazon.com'." },
@@ -123,6 +141,8 @@ export const showCardTool: ToolDefinition = {
   async execute(args): Promise<ToolResult> {
     const card = cardOf(args);
     if (card === null) return { content: "show_card needs a title.", isError: true };
+    const tooLong = cardTextRefusal(card);
+    if (tooLong) return { content: tooLong, isError: true };
     const modelImage = typeof args.image === "string" && args.image.trim() ? args.image.trim() : undefined;
     const picture = await findCardPicture(card, modelImage, sessionIdOf(args) ?? "default", {
       search: searchWebImages,

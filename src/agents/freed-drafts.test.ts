@@ -28,7 +28,7 @@ let ivo = "";
 const park = (sessionId: string, toolName: string, args: Record<string, unknown>) =>
   inboxApprovalRequest({ toolName, args, callContext: "cron", reason: "BLOCKED (unattended)", jobLabel: "job", sessionId })!.id;
 const isOpen = (id: string) => !inboxStore().get(id)?.resolvedAt;
-const save = (id: string, patch: Record<string, unknown>) => savePersonalAgentChange({ cron: {} as never, broadcast: () => {} }, id, patch);
+const save = (id: string, patch: Record<string, unknown>) => savePersonalAgentChange({ cron: {} as never, broadcast: () => {}, fromPhone: false }, id, patch);
 
 beforeEach(() => {
   const made = personal.createPersonalAgent({ name: "Rita", job: "Run the experiments.", chatId: "chat-rita" });

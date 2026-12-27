@@ -5,8 +5,9 @@
  * is where the server and its UI live, localRuntimes names hosts the agent's
  * HTTP tools may then reach (security/layer/security-config.ts
  * manualRuntimeHostPorts), customBaseUrl is where a custom provider's API key
- * is sent, and threat tunes how much evidence the threat engine needs before
- * it restricts a session.
+ * is sent, threat tunes how much evidence the threat engine needs before it
+ * restricts a session, and phoneFolderBrowsing is how much of this computer a
+ * paired phone may look through.
  *
  * Part of FLIPPABLE_SETTINGS (settings-schema.ts). POST /api/settings applies
  * them only for a request carrying the operator token; the `setting` tool
@@ -57,5 +58,14 @@ export const OPERATOR_SETTINGS: ReadonlyArray<FlippableSetting> = [
     validate: z.object({ startingBudget: z.number().min(0), decayPerHour: z.number().min(0), decayPerTurn: z.number().min(0) }).partial(),
     runtime: false,
     description: "Threat-engine calibration: how much risk evidence a session may accumulate before it is restricted, and how fast it decays",
+  },
+  {
+    field: "phoneFolderBrowsing",
+    owner: "operator",
+    where: "Settings → Security → File Access",
+    validate: z.enum(["workspace", "computer"]),
+    runtime: false,
+    broadcast: true,
+    description: "Which folders a paired phone may list when it picks one to code in: the workspace only (the default), or any folder File Access allows",
   },
 ];

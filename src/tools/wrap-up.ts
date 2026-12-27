@@ -31,7 +31,8 @@
  *    closed its turn, and the list showed the install done with nothing
  *    installed (Label Check Sol, 2026-11-26).
  *
- * The recap is shown whole or not at all. It used to be cut at 1,500 characters
+ * The recap, the question and its buttons are shown whole or not at all
+ * (shared/uncut-text.ts). The recap used to be cut at 1,500 characters
  * without a word to the agent: a plan put up for approval ended mid-row, at
  * scenario 9 of 13, with the build plan under it gone (Shop Helper, 2026-11-28).
  * An over-long recap is now refused, and a document the user is asked to read
@@ -44,6 +45,7 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { confineToDir } from "../security/layer/file-access.js";
 import { sessionWorkRootOf } from "../workspace/paths.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
+import { overLimitRefusal, uncutText } from "./shared/uncut-text.js";
 import { opForbidsCapability, planModeForbidsCapability } from "../canonical-loop/public/plan-ledger.js";
 import { closingTextAdvice, deadEndClose, deadEndCloseRefusal, narrationPromisesFollowup } from "../canonical-loop/public/follow-up.js";
 import { isInteractiveHostOpType, readOp } from "../ops/op-store.js";
@@ -64,18 +66,21 @@ export interface WrapUp {
 
 /** Room for a closing answer, not a document. */
 export const RECAP_MAX_CHARS = 3000;
+/** Room for a question that says what each answer does; the detail goes in the recap. */
+export const ASK_MAX_CHARS = 300;
+export const ACTION_MAX_CHARS = 40;
+const MAX_ACTIONS = 2;
 
-const text = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
 /** The recap the arguments describe; null without one. Buttons need a question. */
 export function wrapUpOf(args: Record<string, unknown>): WrapUp | null {
   const recap = typeof args.recap === "string" ? args.recap.trim() : "";
   if (!recap) return null;
   const wrap: WrapUp = { recap };
-  const ask = text(args.ask, 120);
+  const ask = uncutText(args.ask);
   if (!ask) return wrap;
   wrap.ask = ask;
-  const actions = (Array.isArray(args.actions) ? args.actions : []).map((a) => text(a, 30)).filter(Boolean).slice(0, 2);
+  const actions = (Array.isArray(args.actions) ? args.actions : []).map(uncutText).filter(Boolean);
   if (actions.length > 0) wrap.actions = actions;
   return wrap;
 }
@@ -111,6 +116,17 @@ function tooLongRefusal(recap: string): string | null {
     "must read, write that to a markdown file in the project and pass its path in `open`: it opens beside the chat, where " +
     "they read all of it. Then call wrap_up again with a recap that says what the document is, what you decided, and what you need from them."
   );
+}
+
+/** The refusal for a question or buttons that cannot be shown as written; null when they can. */
+function questionRefusal({ ask, actions = [] }: WrapUp): string | null {
+  if (actions.length > MAX_ACTIONS) {
+    return `Not shown: ${actions.length} buttons, and the box holds ${MAX_ACTIONS}. Keep the ${MAX_ACTIONS} likeliest answers in \`actions\` and name any other choice in \`ask\`: the user can also type an answer. Then call wrap_up again.`;
+  }
+  return overLimitRefusal([
+    { name: "ask", value: ask, max: ASK_MAX_CHARS },
+    ...actions.map((value, i) => ({ name: `actions[${i}]`, value, max: ACTION_MAX_CHARS })),
+  ]);
 }
 
 /**
@@ -251,8 +267,8 @@ export const wrapUpTool: ToolDefinition = {
     type: "object",
     properties: {
       recap: { type: "string", description: "Your closing answer: what you changed, how you checked it, what is not done or not verified." },
-      ask: { type: "string", description: "One short question, only when the user must decide or approve something." },
-      actions: { type: "array", items: { type: "string" }, description: "One or two short answers to `ask`, recommendation first." },
+      ask: { type: "string", description: `One short question, only when the user must decide or approve something. At most ${ASK_MAX_CHARS} characters; background goes in the recap.` },
+      actions: { type: "array", items: { type: "string" }, description: `One or two short answers to \`ask\`, recommendation first, each at most ${ACTION_MAX_CHARS} characters.` },
       open: { type: "string", description: "A markdown file in the project (a plan, a spec) to open beside the chat for the user to read in full." },
     },
     required: ["recap"],
@@ -260,7 +276,7 @@ export const wrapUpTool: ToolDefinition = {
   async execute(args): Promise<ToolResult> {
     const wrapUp = wrapUpOf(args);
     if (wrapUp === null) return { content: "wrap_up needs a recap.", isError: true };
-    const tooLong = tooLongRefusal(wrapUp.recap);
+    const tooLong = tooLongRefusal(wrapUp.recap) ?? questionRefusal(wrapUp);
     if (tooLong) return { content: tooLong, isError: true };
     const sessionId = (sessionIdOf(args) ?? "").trim();
     const doc = documentToOpen(args.open, sessionId);

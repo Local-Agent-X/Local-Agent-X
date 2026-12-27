@@ -84,7 +84,9 @@ async function saveAnthropicSetupToken() {
   const prev = btn.textContent;
   btn.textContent = 'Saving...';
   try {
-    await apiPost('/api/auth/anthropic/setup-token', { token });
+    // apiPost returns a refusal like any other reply.
+    const reply = await apiPost('/api/auth/anthropic/setup-token', { token });
+    if (reply?.error || !reply?.ok) throw new Error(reply?.error || 'the server did not confirm the save');
     input.value = '';
     await checkAnthropicAuth();
     window.refreshProviderPicker?.();

@@ -17,7 +17,8 @@ export function handleAppFileListRoute(method: string, appPath: string, json: Js
   if (method === "GET" && filesMatch) {
     const id = filesMatch[1];
     const appDir = resolve(workspaceDir, "apps", id);
-    if (!existsSync(appDir)) { json(404, { error: "App directory not found" }); return true; }
+    // Not listed where nothing in it is served: an app folder that is a link into the app's own data.
+    if (!existsSync(appDir) || confineToDir(appDir, ".") === null) { json(404, { error: "App directory not found" }); return true; }
     try {
       const files: string[] = [];
       const scan = (dir: string, prefix: string) => {

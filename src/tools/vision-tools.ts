@@ -236,7 +236,7 @@ export const cameraCaptureTool: ToolDefinition = {
   async execute(args) {
     try {
       const { captureFrame } = await import("./camera-tool.js");
-      const result = captureFrame({
+      const result = await captureFrame({
         device: args.device ? String(args.device) : undefined,
         format: "jpg",
         quality: 85,

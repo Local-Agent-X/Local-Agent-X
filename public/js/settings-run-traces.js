@@ -139,7 +139,7 @@ async function loadRunTracesList() {
             <div style="font-size:.72rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtmlRT(r.task || '')}</div>
           </div>
           <div>
-            <button class="action-btn" style="font-size:.7rem;padding:3px 10px" onclick="toggleRunTrace('${escapeHtmlRT(r.id)}', this)">Expand</button>
+            <button class="action-btn" style="font-size:.7rem;padding:3px 10px" data-run-id="${escapeHtmlRT(r.id)}" onclick="toggleRunTrace(this.dataset.runId, this)">Expand</button>
           </div>
         </div>
         <div id="run-trace-${escapeHtmlRT(r.id)}" style="display:none;margin-top:6px;padding-left:8px"></div>

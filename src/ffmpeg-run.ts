@@ -15,7 +15,10 @@ import { ffmpegBin, ffprobeBin } from "./ffmpeg-bin.js";
 
 const logger = createLogger("ffmpeg-run");
 
-function run(bin: string, args: string[], stdin: Buffer | null, timeoutMs: number): Promise<Buffer> {
+interface Finished { code: number | null; stdout: Buffer; stderr: string }
+
+/** Runs to the end, whatever the exit code; rejects only when it could not start or hung. */
+function runToEnd(bin: string, args: string[], stdin: Buffer | null, timeoutMs: number): Promise<Finished> {
   return new Promise((resolve, reject) => {
     let proc;
     try {
@@ -37,7 +40,8 @@ function run(bin: string, args: string[], stdin: Buffer | null, timeoutMs: numbe
     }, timeoutMs);
 
     proc.stdout.on("data", (c: Buffer) => chunks.push(c));
-    proc.stderr.on("data", (c: Buffer) => { stderr += c.toString(); });
+    proc.stderr.setEncoding("utf8"); // a device name split across two chunks stays whole
+    proc.stderr.on("data", (c: string) => { stderr += c; });
     proc.on("error", (e) => {
       if (settled) return;
       settled = true;
@@ -48,11 +52,7 @@ function run(bin: string, args: string[], stdin: Buffer | null, timeoutMs: numbe
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (code !== 0) {
-        reject(new Error(`ffmpeg exited with code ${code}: ${stderr.slice(0, 200)}`));
-        return;
-      }
-      resolve(Buffer.concat(chunks));
+      resolve({ code, stdout: Buffer.concat(chunks), stderr });
     });
 
     if (stdin) {
@@ -64,8 +64,20 @@ function run(bin: string, args: string[], stdin: Buffer | null, timeoutMs: numbe
   });
 }
 
+async function run(bin: string, args: string[], stdin: Buffer | null, timeoutMs: number): Promise<Buffer> {
+  const { code, stdout, stderr } = await runToEnd(bin, args, stdin, timeoutMs);
+  if (code !== 0) throw new Error(`ffmpeg exited with code ${code}: ${stderr.slice(0, 200)}`);
+  return stdout;
+}
+
 export function runFfmpeg(args: string[], stdin: Buffer | null, timeoutMs: number): Promise<Buffer> {
   return run(ffmpegBin(), args, stdin, timeoutMs);
+}
+
+/** What ffmpeg printed, for the queries it answers on stderr before ending with
+ *  an error exit (`-list_devices`: there is no input to open). */
+export async function runFfmpegForLog(args: string[], timeoutMs: number): Promise<string> {
+  return (await runToEnd(ffmpegBin(), args, null, timeoutMs)).stderr;
 }
 
 /** Quick check whether ffmpeg is available. Cached. */

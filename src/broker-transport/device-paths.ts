@@ -15,13 +15,23 @@
 // /local-files (a file outside the workspace a reply named: a photo in Pictures)
 // is in since 2026-11-26, by the owner's call: the agent the phone drives already
 // reads and moves those files. It reaches exactly what the agent's own read gate
-// allows under the File Access setting, never a credential file, and only a
-// document, picture, media file or zip (server/local-files.ts decides each one).
+// allows under the File Access setting, less the app's own data folder (owner's
+// call, 2026-12-26), never a credential file, and only a document, picture, media
+// file or zip (server/local-files.ts decides each one).
 // /api/workspace/browse lists a workspace folder for the phone's file explorer;
 // it lists no credential file and follows no link out (routes/workspace-files.ts).
 // /api/code-folders lists the code-session folders and adds one (routes/agents/
 // projects.ts), so a code session started on the phone works in a folder: it
 // exposes a folder's id, name and path, and no other project field or route.
+// /api/code-folders/browse under it lists folders to pick one from, names and
+// paths only, never a file (routes/agents/code-folder-browse.ts), by the owner's
+// call (2026-12-26): the workspace, or, when the user chose "Whole computer" in
+// Settings → Security, any folder the File Access setting lets the agent read.
+// /api/code-folders/new makes one new, empty folder in a folder that listing shows
+// and adds it (routes/agents/new-code-folder.ts): outside the workspace only where
+// File Access allows a write, never over something already there. The choice itself
+// is saved by POST /api/settings, which is not in this list, so a phone can't
+// widen what it sees.
 // /api/voices/setup/call-system reads and starts the voice system the user's
 // saved voice needs (routes/bridges/voice-setup/call-system.ts), so a call from
 // the phone works when the desktop restarted with its sidecars down. It starts
@@ -57,7 +67,9 @@
 // /api/personal-agents is in by method as well as path, by the owner's call
 // (2026-11-30): the phone lists the user's personal agents, opens one, runs a
 // job now and changes anything in its settings, freedoms included (PATCH, each
-// field held to the same rules as on the desktop, agents/personal.ts). Making an
+// field held to the same rules as on the desktop, agents/personal.ts), except its
+// helper scripts and the folders that start its jobs, which name a file or a place
+// on this computer and are set there (2026-12-26, agents/phone-changes.ts). Making an
 // agent (POST to the list) and deleting one (DELETE) stay on the desktop, so no
 // method but those named below reaches these paths. It also reads an agent's
 // activity, its approval record, its triggers' status, and the connector and

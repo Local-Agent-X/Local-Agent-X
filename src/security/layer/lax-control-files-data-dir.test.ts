@@ -3,10 +3,11 @@
 // same switches as in a `.lax` folder, so they get the same hard block, card
 // and at-rest-secret refusal; before GHSA-9mv6 only a folder named `.lax` did.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isAppAtRestSecretUnderLax, isLaxControlFile, laxApprovalGatedFile } from "./lax-control-files.js";
+import { isAppAtRestSecretUnderLax, isInLaxDataDir, isLaxControlFile, laxApprovalGatedFile } from "./lax-control-files.js";
 
 const prev = process.env.LAX_DATA_DIR;
 let dir = "";
@@ -49,5 +50,31 @@ describe("a data folder not named .lax", () => {
     expect(isLaxControlFile(join(elsewhere, "settings.json"))).toBe(false);
     expect(laxApprovalGatedFile(join(elsewhere, "hooks.json"))).toBeNull();
     expect(isAppAtRestSecretUnderLax(join(elsewhere, "audit-key"))).toBe(false);
+  });
+});
+
+// LAX_DATA_DIR may be set to a name that is not the folder's own on disk. A path
+// judged by its name on disk then shares no spelling with the setting.
+describe("a data folder configured by another of its names", () => {
+  const WINDOWS = process.platform === "win32";
+  const otherNames: Array<[string, () => string]> = [
+    ["a link", () => { const at = join(elsewhere, "data-link"); symlinkSync(dir, at, WINDOWS ? "junction" : "dir"); return at; }],
+    ["an 8.3 short name", () => {
+      if (!WINDOWS) return "";
+      const out = execSync(`cmd /c for %I in ("${dir}") do @echo %~sI`, { encoding: "utf8" }).trim();
+      return out.toLowerCase() === dir.toLowerCase() ? "" : out;
+    }],
+  ];
+  it.each(otherNames)("%s: its files are the app's by either name", (_name, configure) => {
+    const configured = configure();
+    if (!configured) return; // this platform or volume has no such name
+    process.env.LAX_DATA_DIR = configured;
+    for (const at of [configured, dir, realpathSync.native(dir)]) {
+      expect(isLaxControlFile(join(at, "settings.json")), at).toBe(true);
+      expect(isInLaxDataDir(join(at, "config.json")), at).toBe(true);
+      expect(isAppAtRestSecretUnderLax(join(at, "audit-key")), at).toBe(true);
+      expect(laxApprovalGatedFile(join(at, "hooks.json")), at).not.toBeNull();
+    }
+    expect(isLaxControlFile(join(elsewhere, "settings.json"))).toBe(false);
   });
 });

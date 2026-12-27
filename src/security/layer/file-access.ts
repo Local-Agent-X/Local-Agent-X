@@ -5,11 +5,12 @@ import type { FileAccessMode } from "./types.js";
 import type { PathArgSpec } from "../../tool-registry.js";
 import { classifySensitivePath, isDotenvFile } from "./sensitive-paths.js";
 import { SYSTEM_DIR_PATTERNS } from "./catastrophic-paths.js";
-import { isLaxControlFile, isAppAtRestSecretUnderLax } from "./lax-control-files.js";
+import { isLaxControlFile, isAppAtRestSecretUnderLax, leaksAppData } from "./lax-control-files.js";
 import { onDiskPath } from "./on-disk-name.js";
 import { resolveAgentPathFrom, realpathDeep, sessionWorkRootOf } from "../../workspace/paths.js";
 import { getLaxDir } from "../../lax-data-dir.js";
 import { pathIsWithin } from "./path-within.js";
+import { isLocalPath } from "./local-path.js";
 import { INSTALL_CHANGE_ROUTE, protectedFolderOf } from "./install-root.js";
 import { DISPOSABLE_SANDBOX_HINT, isDisposableSandbox } from "./disposable-sandbox.js";
 
@@ -110,7 +111,14 @@ export function isSanctionedWorkRootEnvFile(sessionId: string | undefined, realP
  * routes that read a user-supplied path under a fixed root (app files, the
  * static /uploads//videos//images//files//apps/ sinks). Returns the canonical
  * on-disk path to use, or `null` if the request escapes `root` lexically OR
- * through a symlink/junction, or resolves to a sensitive file.
+ * through a symlink/junction, or resolves to a sensitive file or to the app's
+ * own data.
+ *
+ * Invariant: no `root` makes the app's data dir servable (leaksAppData). A
+ * workspace set to the data dir or to a folder around it, or an app folder that
+ * is a link into it, would otherwise serve config.json, which holds the operator
+ * token, to a paired phone. Only a folder of the data dir a route names itself
+ * (uploads, brands, mission reports) is served from there.
  *
  * The per-route `startsWith(root)` / `relative(root,p).startsWith("..")` guards
  * were string-only: they collapse `..` but do NOT resolve symlinks, so a symlink
@@ -120,9 +128,16 @@ export function isSanctionedWorkRootEnvFile(sessionId: string | undefined, realP
  * BOTH sides with realpathDeep (resolves every segment) and comparing with
  * relative() closes both, and matchesSensitivePath() reproduces the file-tool
  * sensitivity gate these raw routes skipped.
+ *
+ * Nothing is asked of the disk before the spelling has passed: a relative path
+ * that climbs out of `root` is refused without a look at what is there, and one
+ * that names another machine without that machine being contacted
+ * (local-path.ts). Only a `root` the user keeps on a network share reaches one.
  */
 export function confineToDir(root: string, requestedPath: string): string | null {
   if (root.includes("\x00") || requestedPath.includes("\x00")) return null;
+  const named = resolve(root, requestedPath);
+  if ((!isAbsolute(requestedPath) || !isLocalPath(named)) && leaves(resolve(root), named)) return null;
   let realRoot: string;
   let realPath: string;
   try {
@@ -131,11 +146,17 @@ export function confineToDir(root: string, requestedPath: string): string | null
   } catch {
     return null; // ELOOP (symlink cycle) → treat as an attack
   }
-  const rel = relative(realRoot, realPath);
-  if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) return null;
+  if (leaves(realRoot, realPath)) return null;
   const normalized = process.platform === "win32" ? realPath.toLowerCase() : realPath;
-  if (matchesSensitivePath(normalized)) return null;
-  return realPath;
+  // The JS realpath keeps an 8.3 short name as typed, so the name on disk is asked about too.
+  if (matchesSensitivePath(normalized) || sensitiveOnDisk(realPath)) return null;
+  return leaksAppData(root, realPath) ? null : realPath;
+}
+
+/** Whether `path` is spelled as a place outside `root`. */
+function leaves(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel);
 }
 
 // Folder names common mode treats as the user's own content.

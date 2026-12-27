@@ -7,6 +7,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { isAbsolute } from "node:path";
+import { isLocalPath } from "../security/layer/local-path.js";
 // A cycle with personal.ts, which parses jobs with this: the class is used
 // only when a trigger is parsed, never while either module loads.
 import { PersonalAgentError } from "./personal.js";
@@ -72,6 +73,8 @@ function one(raw: unknown): JobTrigger {
     case "folder": {
       const path = short(t.path, "a folder trigger's folder", 1000);
       if (!path || !isAbsolute(path)) throw new PersonalAgentError("a folder trigger needs the folder's full path", 400);
+      // Every look reads it, and reading a path on another machine contacts it.
+      if (!isLocalPath(path)) throw new PersonalAgentError("a folder trigger's folder must be on this computer; a shared folder needs a drive letter", 400);
       return { id: keep ?? newTriggerId("folder"), kind, path };
     }
     case "webhook":

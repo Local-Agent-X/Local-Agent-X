@@ -20,7 +20,7 @@ Without developer mode, the agent tells the user what change is needed.
 ## Invariants
 
 - **No AI-vendor self-identification in `system-prompt.md`.** Identity is "you are running inside Local Agent X." Third-party services may be named.
-- **Light theme is the default** in any behavioral config.
+- **Dark is the app's default theme** in any behavioral config.
 - **No embedded secrets.** `{{SECRET_NAME}}` placeholders; `http_request` resolves them from the vault.
 - **Edits hot-reload.** `system-prompt.md`, `agent-rules.md` and `protected-files.json` take effect on the next turn with no restart or build. If an edit doesn't show, the watcher in `src/config-loader.ts` is the place to look.
 - **Keep `system-prompt.md` lean.** It is measured in tokens, not lines (~18k on 2026-12-13; lines average about 170 characters). Every addition costs on every turn, and past a point agents skim.

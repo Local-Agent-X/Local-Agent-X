@@ -63,7 +63,13 @@ function __uploadCtx(ctxKey) { return window.__uploadContexts[ctxKey || 'main'] 
 function __uploadState(ctxKey) { return __uploadCtx(ctxKey).getState() || []; }
 
 function triggerUpload(ctxKey) {
-  document.getElementById(__uploadCtx(ctxKey).fileInputId)?.click();
+  const input = document.getElementById(__uploadCtx(ctxKey).fileInputId);
+  if (!input) return;
+  // Picking the files the input already holds fires no change event, so it is
+  // emptied before the picker opens. Not after the pick: a browser upload onto
+  // this page reads the input back to confirm the files landed.
+  input.value = '';
+  input.click();
 }
 function handleFileUpload(event, ctxKey) {
   addFilesToUpload(Array.from(event.target.files || []), ctxKey);

@@ -27,6 +27,7 @@
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { callContextOf, sessionIdOf } from "../tool-execution/internal-args.js";
+import { overLimitRefusal, uncutText } from "./shared/uncut-text.js";
 import { hasExternalIngestion } from "../data-lineage/external.js";
 import { delegatingStarter } from "../ops/delegation.js";
 import { getLinkedChatStarter, StartChatError } from "../session/start-linked-chat.js";
@@ -43,13 +44,11 @@ export const SESSION_TITLE_MAX = 60;
 export const SESSION_BRIEF_MAX = 4000;
 const FOLDER_MAX = 64;
 
-const text = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
-
 /** The offer the arguments describe; null without a title or brief. */
 export function sessionOfferOf(args: Record<string, unknown>): SessionOffer | null {
-  const title = text(args.title, SESSION_TITLE_MAX);
-  const brief = text(args.brief, SESSION_BRIEF_MAX);
-  const folder = text(args.folder, FOLDER_MAX);
+  const title = uncutText(args.title);
+  const brief = uncutText(args.brief);
+  const folder = uncutText(args.folder);
   return title && brief ? { title, brief, ...(folder ? { folder } : {}) } : null;
 }
 
@@ -93,7 +92,7 @@ export const sessionStartTool: ToolDefinition = {
     type: "object",
     properties: {
       title: { type: "string", description: `A few words naming the task (at most ${SESSION_TITLE_MAX} characters).` },
-      brief: { type: "string", description: "The new chat's first message: goal, area, what is known, constraints, what done looks like." },
+      brief: { type: "string", description: `The new chat's first message: goal, area, what is known, constraints, what done looks like. At most ${SESSION_BRIEF_MAX} characters; longer detail goes in a file the brief names.` },
       folder: { type: "string", description: "A new project's folder name (letters, digits, dot, dash, underscore): the chat runs in Code mode on workspace/apps/<folder>." },
       start: { type: "string", enum: ["now", "offer"], description: "\"now\" when the user asked for this chat in this conversation; default \"offer\" (a card)." },
     },
@@ -102,6 +101,12 @@ export const sessionStartTool: ToolDefinition = {
   async execute(args): Promise<ToolResult> {
     const offer = sessionOfferOf(args);
     if (offer === null) return { content: "session_start needs a title and a brief.", isError: true };
+    const tooLong = overLimitRefusal([
+      { name: "title", value: offer.title, max: SESSION_TITLE_MAX },
+      { name: "brief", value: offer.brief, max: SESSION_BRIEF_MAX },
+      { name: "folder", value: offer.folder, max: FOLDER_MAX },
+    ]);
+    if (tooLong) return { content: tooLong, isError: true };
     if (args.start !== "now") return offered(offer);
     const refusal = startNowRefusal(args);
     const starter = getLinkedChatStarter();

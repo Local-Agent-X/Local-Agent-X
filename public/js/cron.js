@@ -47,6 +47,14 @@ async function loadCronJobs() {
   renderCronList();
 }
 
+// A mission's stored text inside a quoted attribute of its row. More than one
+// page script declares esc(), the last one loaded wins, and not all of them
+// escape quotes, so the quotes are escaped here. An esc() that already did
+// leaves none to find.
+function missionRowAttr(value) {
+  return esc(value).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 function renderCronList() {
   const countEl = document.getElementById('cron-count');
   if (countEl) countEl.textContent = cronJobs.length;
@@ -59,25 +67,25 @@ function renderCronList() {
   el.innerHTML = cronJobs.map(j => {
     const failing = (j.consecutiveFailures || 0) > 0;
     const status = j.lastStatus ? cronStatusBadge(j.lastStatus) : '';
-    const lastTime = j.lastRun ? formatRelative(j.lastRun) : 'never';
+    const lastTime = j.lastRun ? esc(formatRelative(j.lastRun)) : 'never';
     const dotColor = !j.enabled ? 'var(--muted)' : (failing ? '#e07b5a' : '');
-    const failNote = failing ? `<span style="color:#e07b5a;font-weight:600"> · ${j.consecutiveFailures} fail${j.consecutiveFailures > 1 ? 's' : ''}</span>` : '';
-    const nextNote = (j.enabled && j.nextRunAt) ? ` · next ${formatRelativeFuture(j.nextRunAt)}` : '';
+    const failNote = failing ? `<span style="color:#e07b5a;font-weight:600"> · ${esc(j.consecutiveFailures)} fail${j.consecutiveFailures > 1 ? 's' : ''}</span>` : '';
+    const nextNote = (j.enabled && j.nextRunAt) ? ` · next ${esc(formatRelativeFuture(j.nextRunAt))}` : '';
     const errLine = (j.lastErrorMessage && (j.lastStatus === 'failed' || j.lastStatus === 'error'))
-      ? `<div class="cron-row-err" title="${esc(j.lastErrorMessage)}">⚠ ${esc(truncate(j.lastErrorMessage, 80))} <span style="color:var(--muted);cursor:pointer;margin-left:4px" title="Dismiss" onclick="event.stopPropagation();clearCronErrorById('${j.id}')">✕</span></div>` : '';
+      ? `<div class="cron-row-err" title="${missionRowAttr(j.lastErrorMessage)}">⚠ ${esc(truncate(j.lastErrorMessage, 80))} <span style="color:var(--muted);cursor:pointer;margin-left:4px" title="Dismiss" data-mission-id="${missionRowAttr(j.id)}" onclick="event.stopPropagation();clearCronErrorById(this.dataset.missionId)">✕</span></div>` : '';
     const pauseGlyph = j.enabled ? '⏸' : '▶';
     const stopping = cronStopping.has(j.id);
     const runAct = stopping
       ? `<span class="cron-row-act" title="Aborting…" style="color:#e07b5a;font-size:.65rem;font-weight:600;letter-spacing:.5px;cursor:wait;opacity:.85">STOPPING</span>`
       : j.isRunning
-        ? `<span class="cron-row-act" title="Stop run" style="color:#e07b5a" onclick="event.stopPropagation();cancelCronRunById('${j.id}')">■</span>`
-        : `<span class="cron-row-act" title="Run now" onclick="event.stopPropagation();runCronById('${j.id}')">▶▶</span>`;
+        ? `<span class="cron-row-act" title="Stop run" style="color:#e07b5a" data-mission-id="${missionRowAttr(j.id)}" onclick="event.stopPropagation();cancelCronRunById(this.dataset.missionId)">■</span>`
+        : `<span class="cron-row-act" title="Run now" data-mission-id="${missionRowAttr(j.id)}" onclick="event.stopPropagation();runCronById(this.dataset.missionId)">▶▶</span>`;
     const actions = `<span class="cron-row-actions">`
       + runAct
-      + `<span class="cron-row-act" title="${j.enabled ? 'Pause' : 'Resume'}" onclick="event.stopPropagation();toggleCronById('${j.id}')">${pauseGlyph}</span>`
+      + `<span class="cron-row-act" title="${j.enabled ? 'Pause' : 'Resume'}" data-mission-id="${missionRowAttr(j.id)}" onclick="event.stopPropagation();toggleCronById(this.dataset.missionId)">${pauseGlyph}</span>`
       + `</span>`;
     return `
-    <div class="drill-row" onclick="selectCronJob('${j.id}')">
+    <div class="drill-row" data-mission-id="${missionRowAttr(j.id)}" onclick="selectCronJob(this.dataset.missionId)">
       <span class="secret-dot" style="${dotColor ? `background:${dotColor};box-shadow:none` : ''};flex-shrink:0"></span>
       <div style="flex:1;min-width:0">
         <div style="font-family:var(--mono);font-size:.8rem;color:var(--text)">${esc(j.name)} ${status}</div>

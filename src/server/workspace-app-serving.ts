@@ -12,6 +12,7 @@ import { answerLiveReloadPoll, decideFrontendServe, proxyFrontendDevServer } fro
 import { phoneErrorPipeScript } from "./error-pipe-inject.js";
 import { ideFrameBridgeScript, uiOrigins } from "./ide-frame-bridge.js";
 import { DOOR_HEADER } from "../web-door/forward.js";
+import { cameThroughPhoneTunnel } from "../broker-transport/phone-tunnel-marker.js";
 import { appChatClientScript } from "./app-chat-inject.js";
 import type { LAXConfig } from "../types.js";
 import { selfPort } from "../security/layer/loopback-grant.js";
@@ -71,7 +72,7 @@ export function serveWorkspaceApp(
       try { warm = deps.ensureDevServerRunning(appId).status === "running"; } catch {}
       const decision = decideFrontendServe({
         warm,
-        tunneled: !!req.headers["x-lax-tunnel"] || !!req.headers[DOOR_HEADER],
+        tunneled: cameThroughPhoneTunnel(req) || !!req.headers[DOOR_HEADER],
         port: frontend.port,
         pathAndQuery: url.pathname + url.search,
       });
@@ -110,7 +111,7 @@ export function serveWorkspaceApp(
   // pipe; on the desktop the page may be the IDE preview, so it gets the frame
   // bridge, which is inert unless the UI frames it.
   const connectorCapability = deriveConnectorCapability(config.authToken);
-  const instrumentation = req.headers["x-lax-tunnel"]
+  const instrumentation = cameThroughPhoneTunnel(req)
     ? (appId ? phoneErrorPipeScript(publicDir, appId) : "")
     : ideFrameBridgeScript(publicDir, config.port) + appChatClientScript(publicDir, config.authToken, appId ?? "");
   const bootstrap = connectorBootstrapScript(connectorCapability) + instrumentation;

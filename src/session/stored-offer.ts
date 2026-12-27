@@ -61,9 +61,9 @@ export function storedSessionOffer(messages: Messages, ref: OfferReference, post
   return offerNamed(messages, "session_start", sessionOfferOf, ref.callId, (offer) => shownAs(offer.title) === posted?.title && shownAs(offer.brief) === posted?.brief);
 }
 
-/** The folder and brief a code_handoff button offered. */
+/** The folder and brief a code_handoff button offered, or null when no call in
+ *  the chat made that offer: what a client sent is never used in its place. */
 export function storedHandoff(messages: Messages, sessionId: string, ref: OfferReference, posted: { folder?: unknown; brief?: unknown }): CodeHandoff | null {
-  if (ref.callId === undefined && !carriesMask(posted.folder, posted.brief)) return null;
   const read = (args: Record<string, unknown>) => { const h = handoffOf(args, sessionId); return "error" in h ? null : h; };
   return offerNamed(messages, "code_handoff", read, ref.callId, (h) =>
     [h.folder, shownAs(h.folder)].includes(String(posted.folder)) && [h.brief, shownAs(h.brief)].includes(String(posted.brief)));

@@ -73,7 +73,7 @@ pinned at `/apps/calendar/`, not `public/calendar.html`. <!-- doc-paths:ignore -
 - **A model-path change lands for every provider.** A fix or feature in how a model's stream, tool calls, caching or prompts are handled is made for Claude, Codex, the OpenAI-compatible endpoints (Grok, GPT, local), Gemini and Ollama in the same change, never for the one the bug showed up on with the rest as a follow-up. Where a provider's API cannot support it, say so in the code with the reason and give that provider the nearest honest behavior. Back it with a test that lists every provider, so a new one fails until it is covered (`src/providers/provider-writing-signal.test.ts` is the pattern).
 - **Keep the diff on the task.** No comments, types, or cleanups in code you didn't need to touch. No error handling for cases that can't happen.
 - **No AI-vendor or tool attribution in code comments.** It belongs in commit metadata.
-- **Light theme is the default.**
+- **Dark is the default theme**, on the desktop and the phone. A saved choice always wins.
 - **Tests ship with behavior.** Colocated `*.test.ts`; contract tests for cross-module seams.
 
 ## Runtime invariants (what the code must keep true)

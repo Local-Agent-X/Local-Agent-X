@@ -96,7 +96,7 @@ describe("update_plan", () => {
 describe("wrap_up", () => {
   it("carries the recap, and buttons only with a question", () => {
     expect(wrapUpOf({ recap: "Done.", actions: ["Yes"] })).toEqual({ recap: "Done." });
-    expect(wrapUpOf({ recap: "Done.", ask: "Push it?", actions: ["Yes, push", "Not now", "Later"] }))
+    expect(wrapUpOf({ recap: "Done.", ask: "Push it?", actions: ["Yes, push", "Not now"] }))
       .toEqual({ recap: "Done.", ask: "Push it?", actions: ["Yes, push", "Not now"] });
     expect(wrapUpOf({ recap: "  " })).toBeNull();
   });

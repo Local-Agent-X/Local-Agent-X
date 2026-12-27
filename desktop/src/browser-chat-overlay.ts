@@ -15,6 +15,7 @@
 import { shell, WebContentsView, type Rectangle } from "electron";
 import { join } from "path";
 
+import { handleWindowOpen, isAppShellUrl } from "./app-windows";
 import { getMainWindow } from "./window";
 
 export interface BrowserChatOverlayState {
@@ -62,8 +63,16 @@ function ensureChatOverlayView(url: string): WebContentsView {
 		}
 		return { action: "deny" };
 	});
+	// This view carries the preload bridge, so like the main window it only ever
+	// shows the app shell. Same origin is not enough: the server redirects
+	// /apps/<name>/ to the agent origin. A frame inside the shell may redirect.
 	view.webContents.on("will-navigate", (event, url) => {
-		if (new URL(url).origin !== origin) event.preventDefault();
+		if (isAppShellUrl(url)) return;
+		event.preventDefault();
+		handleWindowOpen(url);
+	});
+	view.webContents.on("will-redirect", (event) => {
+		if (event.isMainFrame && !isAppShellUrl(event.url)) event.preventDefault();
 	});
 	view.webContents.on("did-finish-load", () => {
 		chatOverlayLoaded = true;

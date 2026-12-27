@@ -309,11 +309,19 @@ describe("what is hard to judge", () => {
       [".env", Array.from({ length: 20_000 }, (_, i) => `K${i}_SECRET=${secret(i)}`).join("\n").slice(0, 1_000_000)], ["credentials.json", big("a ")], ["credentials.json", big('a "')], ["credentials.json", big('"k_secret":"a",')],
       [".env", `K=${big("eyJaaaaaaaaaa.")}`], [".env", Array.from({ length: 30_000 }, (_, i) => `DB_PASSWORD="a ${i.toString(36).padStart(4, "0")}"`).join("\n")], ["credentials.json", `{"a":"${big('\\\\"')}`], ["credentials.json", big('a:"\\\\')], [".env", `K_SECRET=${big("a?b=c&")}`],
     ] as const) {
-      forgetValues([at(".env"), at("credentials.json")], sessions, before); // each file's own cost, not its neighbours'
-      env(text, file);
-      const started = performance.now();
-      bash(`cat ${file}`, text);
-      expect(performance.now() - started, `${file} ${text.slice(0, 24)}`).toBeLessThan(1500);
+      // The best of three: the code's own cost is the least a run takes, and a
+      // runner busy with other files adds to any one run (1.7 s and 1.9 s on CI
+      // for inputs that pass alone). A cost that grows with the input's square
+      // is over the line on every run.
+      let best = Infinity;
+      for (let run = 0; run < 3 && best >= 1500; run++) {
+        forgetValues([at(".env"), at("credentials.json")], sessions, before); // each file's own cost, not its neighbours'
+        env(text, file);
+        const started = performance.now();
+        bash(`cat ${file}`, text);
+        best = Math.min(best, performance.now() - started);
+      }
+      expect(best, `${file} ${text.slice(0, 24)}`).toBeLessThan(1500);
     }
   }, 60_000);
 });

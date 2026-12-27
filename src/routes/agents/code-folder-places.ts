@@ -49,13 +49,17 @@ function userFolderCandidates(name: "Desktop" | "Documents" | "Downloads"): stri
   return [...(reported ? [reported] : []), ...userContentDirs(home).filter((d) => basename(d) === name), join(home, "OneDrive", name)];
 }
 
-/** The folders the last changed code folders sit in, each once, the newest first. */
-function projectParents(store: ProjectStore): string[] {
-  const parents = store.list()
+/** Where the code folders already added are, the last changed first. */
+export function savedCodeFolders(store: ProjectStore): string[] {
+  return store.list()
     .flatMap((p) => (p.codeFolder && p.workspace ? [{ at: p.updatedAt, folder: p.workspace }] : []))
     .sort((a, b) => b.at - a.at)
-    .map(({ folder }) => dirname(isAbsolute(folder) ? folder : workspacePath(folder)));
-  return [...new Set(parents)].slice(0, MAX_PROJECT_PARENTS_ASKED);
+    .map(({ folder }) => (isAbsolute(folder) ? folder : workspacePath(folder)));
+}
+
+/** The folders the last changed code folders sit in, each once, the newest first. */
+function projectParents(store: ProjectStore): string[] {
+  return [...new Set(savedCodeFolders(store).map((folder) => dirname(folder)))].slice(0, MAX_PROJECT_PARENTS_ASKED);
 }
 
 /** The places in the order they are shown, each folder once, under its first name. */

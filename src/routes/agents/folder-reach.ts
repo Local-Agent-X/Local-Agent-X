@@ -8,7 +8,10 @@
 //
 // What is left out, in both: a dot-folder, node_modules, a folder whose name is in
 // the credential catalog, a link, and the app's own data folder. A folder of
-// passwords under an ordinary name is listed like any other.
+// passwords under an ordinary name is listed like any other. Outside the workspace,
+// on Windows, also what belongs to the system (system-folders.ts): Windows' own
+// folder, ProgramData, Program Files, AppData, and the recycle bin and the like at
+// the top of a drive. A folder left out can't be opened or made by its path either.
 //
 // Paths are compared by the name the disk gives them (onDiskPath), since one folder
 // answers to several (an 8.3 short name, another casing).
@@ -22,6 +25,7 @@ import { onDiskPath } from "../../security/layer/on-disk-name.js";
 import { pathIsWithin } from "../../security/layer/path-within.js";
 import { getSetting } from "../../settings.js";
 import { isUnlistedPath, listedWorkspaceFolder } from "../workspace-files.js";
+import { SystemFolders } from "./system-folders.js";
 
 export type PhoneFolderScope = "workspace" | "computer";
 
@@ -95,6 +99,12 @@ export class FolderReach {
   private readonly realWorkspace = onDiskPath(this.workspace);
   private readonly realDataDir = onDiskPath(getLaxDir());
   private readonly mode = loadFileAccessMode();
+  private readonly system: SystemFolders;
+
+  /** `savedFolders`: where the user's code folders are, which stay reachable inside a folder of the system's. */
+  constructor(savedFolders: string[]) {
+    this.system = new SystemFolders(this.realWorkspace, savedFolders);
+  }
 
   /**
    * The folder at `path`, or null when it is refused, missing or no folder. The
@@ -132,7 +142,12 @@ export class FolderReach {
     const path = join(folder.real, name);
     if (isUnlistedPath(name, judgedPath(folder, name))) return true;
     if (matchesSensitivePath(process.platform === "win32" ? path.toLowerCase() : path) !== null) return true;
-    return folder.rel === null && this.isAppData(path);
+    return folder.rel === null && (this.isAppData(path) || this.system.hides(path));
+  }
+
+  /** Whether `name` in `folder` is left out because it is one of the system's own folders. */
+  isSystemName(folder: ReachableFolder, name: string): boolean {
+    return folder.rel === null && this.system.hides(join(folder.real, name));
   }
 
   /** Whether a new folder may be made in `folder`. */
@@ -146,7 +161,7 @@ export class FolderReach {
   }
 
   private async computerFolder(path: string): Promise<ReachableFolder | null> {
-    if (!isLocalPath(path) || hasUnlistedPart(path)) return null;
+    if (!isLocalPath(path) || hasUnlistedPart(path) || !this.system.opens(path)) return null;
     if ((await realLocation(path)) !== path) return null;
     // The workspace by its real location, when it is set up through a link: the
     // same folder, so it keeps the one spelling its code folders are saved under.

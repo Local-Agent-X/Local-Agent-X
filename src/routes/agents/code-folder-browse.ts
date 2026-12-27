@@ -10,7 +10,7 @@ import { setImmediate as nextTick } from "node:timers/promises";
 import type { ProjectStore } from "../../agent-store/index.js";
 import { codeSessionFolder } from "../../session/project-folder.js";
 import { BROWSE_MAX_ENTRIES, byName } from "../workspace-files.js";
-import { driveFolders, startingFolders, type FolderPlace } from "./code-folder-places.js";
+import { driveFolders, savedCodeFolders, startingFolders, type FolderPlace } from "./code-folder-places.js";
 import { FolderReach, type PhoneFolderScope, type ReachableFolder } from "./folder-reach.js";
 
 /** Most names read from one folder, files included, before the listing says it was cut. */
@@ -49,7 +49,7 @@ type CodeFolderBrowseAnswer =
 const NOT_AVAILABLE: CodeFolderBrowseAnswer = { status: 404, body: { error: "That folder isn't available. Go back and choose another one.", code: "not_available" } };
 
 export async function browseCodeFolders(path: string, store: ProjectStore): Promise<CodeFolderBrowseAnswer> {
-  const reach = new FolderReach();
+  const reach = new FolderReach(savedCodeFolders(store));
   const { scope } = reach;
   if (!path) {
     const places = await startingFolders(reach, store);

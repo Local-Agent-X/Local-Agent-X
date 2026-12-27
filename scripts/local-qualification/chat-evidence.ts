@@ -15,9 +15,13 @@ const KNOWN_EVENT_TYPES = new Set([
   "context_status", "visual", "bg_op_queued", "bg_op_queue_reordered", "bg_op_started", "bg_op_progress",
   "bg_op_completed", "bg_op_nudge", "av_blocked_warning", "worker_stream", "worker_done", "chat_op_started",
   "inject_queued", "inject_consumed", "plan_mode_changed", "tool_chip", "op_heartbeat",
-  "prepare_progress", "turn_provider",
+  "prepare_progress", "turn_provider", "provider_retry",
 ]);
+/** A call waiting for the local model's one slot, which background work holds
+ *  (reportSlotWait, canonical-loop/adapters/openai-compat/stream-once.ts). */
+const SLOT_WAIT_REASONS: ReadonlySet<unknown> = new Set(["local_gpu_busy_build", "local_gpu_busy"]);
 const INVALID_SSE_MESSAGE = "qualification received invalid SSE data";
+const PROVIDER_FAILED_MESSAGE = "the model's provider failed a call during qualification";
 const CONTEXT_LEVELS: ReadonlySet<unknown> = new Set(["ok", "warning", "compact", "critical", "emergency"]);
 
 export type QualificationChatKind = "baseline" | "workspace-read" | "history" | "continuity";
@@ -45,7 +49,10 @@ export function chatEvidence(events: Array<Record<string, unknown>>): ChatResult
     && endIndex === startIndex + 1
     && isToolStart(starts[0])
     && isToolEnd(ends[0], String(starts[0].toolCallId), exactReadResult);
-  const prelude = events.slice(0, startIndex);
+  // The model call before the read and each one after it may first wait for the
+  // slot. A well-formed notice of that cannot carry the nonce.
+  const opened = events.findIndex(isChatOperationStarted);
+  const prelude = events.slice(0, startIndex).filter((event, index) => index < opened || !isSlotWait(event));
   const validPrelude = isContextStatus(prelude[0])
     && (
       (prelude.length === 2 && isChatOperationStarted(prelude[1]))
@@ -54,7 +61,7 @@ export function chatEvidence(events: Array<Record<string, unknown>>): ChatResult
     && !containsNonce(events.slice(0, endIndex));
   // The context meter updates after each committed round; a well-formed
   // status carries only numbers and a level, so it cannot carry the nonce.
-  const continuation = events.slice(endIndex + 1, doneIndex).filter((event) => !isContextStatus(event));
+  const continuation = events.slice(endIndex + 1, doneIndex).filter((event) => !isContextStatus(event) && !isSlotWait(event));
   const validContinuation = continuation.length > 0
     && continuation.every(isAppendStream);
   const readContinuation = validContinuation
@@ -86,6 +93,19 @@ function isContextStatus(event: Record<string, unknown>): boolean {
     && isNonnegativeInteger(event.usedTokens)
     && isPositiveInteger(event.maxTokens)
     && typeof event.compacted === "boolean";
+}
+
+// The exact notice of a wait: nothing was refused, so it is the first try of one
+// and sent without a delay. Any other `provider_retry` is a provider failing.
+function isSlotWait(event: Record<string, unknown>): boolean {
+  return hasExactOwnKeys(event, ["type", "attempt", "of", "waitMs", "retryAt", "reason", "durable"])
+    && event.type === "provider_retry"
+    && event.attempt === 1
+    && event.of === 1
+    && event.waitMs === 0
+    && isPositiveInteger(event.retryAt)
+    && SLOT_WAIT_REASONS.has(event.reason)
+    && event.durable === false;
 }
 
 // `startedAt` is when the turn began, in epoch ms (the chat's status-line
@@ -213,6 +233,8 @@ function parseSseFrame(frame: string): Array<Record<string, unknown>> {
       const parsed: unknown = JSON.parse(payload);
       if (!isPlainRecord(parsed) || typeof parsed.type !== "string" || !KNOWN_EVENT_TYPES.has(parsed.type)) {
         events.push({ type: "error", message: INVALID_SSE_MESSAGE });
+      } else if (parsed.type === "provider_retry" && !isSlotWait(parsed)) {
+        events.push({ type: "error", message: PROVIDER_FAILED_MESSAGE });
       } else {
         events.push(parsed);
       }

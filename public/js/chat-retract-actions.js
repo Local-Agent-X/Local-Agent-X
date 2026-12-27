@@ -106,7 +106,10 @@ async function regenerateLastTurn() {
   if (ChatStreamStore.isStreaming(activeChat.id)) return; // gated: no retract mid-stream
   const idx = _lastUserTurnIndex(activeChat.messages);
   if (idx < 0) return;
-  const { text, files, missing } = _lastTurnToResend(activeChat.messages[idx]); // grab FIRST — retract mutates
+  const row = activeChat.messages[idx];
+  const { text, files, missing } = _lastTurnToResend(row); // grab FIRST — retract mutates
+  // Words the page wrote are still the page's when sent again (chat-send.js).
+  const opts = row._composedByApp ? { fromApp: true } : undefined;
   if (missing.length) {
     _lastTurnNotice(`Not regenerated: this message's files are no longer available here (${missing.join(', ')}). Attach them again and send the message.`);
     return;
@@ -121,12 +124,12 @@ async function regenerateLastTurn() {
   const input = document.getElementById('msg-input');
   if (input && typeof window.sendMessage === 'function') {
     input.value = text;
-    if (files.length === 0) { window.sendMessage(); return; }
+    if (files.length === 0) { window.sendMessage(opts); return; }
     // Files waiting in the box belong to the user's next message: they stay
     // out of this one. sendMessage takes its list of files before it returns.
     const waiting = window.__uploadContexts.main.getState();
     _setWaitingFiles(files);
-    window.sendMessage();
+    window.sendMessage(opts);
     if (waiting.length) _setWaitingFiles(window.__uploadContexts.main.getState().concat(waiting));
   }
 }
@@ -134,7 +137,8 @@ async function regenerateLastTurn() {
 // Edit & resend: retract the last turn, drop it locally, then put the last
 // user prompt (display text, attachment prefix stripped) and its files back in
 // the composer for the user to edit. Does NOT auto-send. A file that can't be
-// put back is named, so the user can attach it again.
+// put back is named, so the user can attach it again. What the user then sends
+// from the box is theirs, whoever wrote the message it started from.
 async function editResendLastTurn() {
   if (!activeChat || typeof ChatStreamStore === 'undefined') return;
   if (ChatStreamStore.isStreaming(activeChat.id)) return; // gated

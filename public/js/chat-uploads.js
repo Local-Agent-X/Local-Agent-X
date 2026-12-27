@@ -12,6 +12,7 @@
 //   - apiFetch, esc, AUTH_TOKEN  (shared.js)
 //   - pendingUploads             (chat.js — closure-bound at call time)
 //   - sendMessage                (chat-send.js — auto-window)
+//   - activeChat                 (app-state.js)
 //   - retryMessage, showRetryError (chat.js — auto-window)
 //   - isVoiceModeActive, stopVoiceMode, stopSpeaking (chat-voice.js)
 //   - openGlobalSearch, closeGlobalSearch (chat-extras.js)
@@ -35,14 +36,25 @@ function showRetryError(el, originalMessage, errorMsg) {
   // Wire retry via a listener, not an inline onclick: originalMessage stays a
   // closure variable and is never interpolated into HTML, so there is no
   // string-in-attribute injection vector (the old onclick was XSS-prone).
+  const composedByApp = _pageWroteMessage(originalMessage);
   const retryBtn = el.querySelector('.error-retry button');
-  if (retryBtn) retryBtn.addEventListener('click', () => retryMessage(originalMessage));
+  if (retryBtn) retryBtn.addEventListener('click', () => retryMessage(originalMessage, composedByApp));
 }
 
-function retryMessage(text) {
+// Whether the page wrote the open chat's newest message with this text: its row
+// says so (chat-send.js).
+function _pageWroteMessage(text) {
+  const rows = (activeChat && activeChat.messages) || [];
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (rows[i].role === 'user' && rows[i].content === text) return !!rows[i]._composedByApp;
+  }
+  return false;
+}
+
+function retryMessage(text, composedByApp) {
   const input = document.getElementById('msg-input');
   if (input) { input.value = text; }
-  sendMessage();
+  sendMessage(composedByApp ? { fromApp: true } : undefined);
 }
 
 // ── Multi-surface upload context registry ──

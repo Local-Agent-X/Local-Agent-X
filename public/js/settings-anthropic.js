@@ -236,7 +236,7 @@ async function checkServer(type) {
 
 async function startServer(type) {
   const script = type === 'image' ? 'workspace/sd-server/server.py' : 'workspace/sd-server/video-server.py';
-  apiPost('/api/chat', { message: `start the ${type} server: python ${script}`, sessionId: 'settings-autostart' });
+  apiPost('/api/chat', { message: `start the ${type} server: python ${script}`, sessionId: 'settings-autostart', composedByApp: true });
   setTimeout(() => checkServer(type), 5000);
 }
 

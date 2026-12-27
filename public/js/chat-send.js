@@ -52,7 +52,8 @@ function _notSent(text) {
 // (chat-progress.js); the server sends the agent's own words for it.
 // `opts.ownerWords`: a `fromApp` message made of what the user wrote. Any other
 // `fromApp` message goes out as `composedByApp`, so memory never learns it as
-// something the user said.
+// something the user said. Its row keeps that as `_composedByApp`, for a resend
+// (Regenerate, Retry) to say again.
 async function sendMessage(opts) {
   // What is sent, and from which chat, is taken BEFORE anything below waits
   // (a compaction, an upload): a chat switch during a wait must neither send
@@ -156,7 +157,7 @@ async function _sendInject(origin, composer, answer, composedByApp) {
     // back to a normal appended user row so the text is never dropped.
     // Recall reaches an inject through the server's acknowledgment of it
     // (history-source.js), never through this row.
-    const userMessage = { role: 'user', content: text, attachments, timestamp: Date.now(), _injected: true, _injectId: injectId, _queueState: 'queued', _noRecall: true };
+    const userMessage = { role: 'user', content: text, attachments, timestamp: Date.now(), _injected: true, _injectId: injectId, _queueState: 'queued', _noRecall: true, ...(composedByApp ? { _composedByApp: true } : {}) };
     activeChat.messages.push(userMessage);
     if (typeof broadcastChatUserMessage === 'function') broadcastChatUserMessage(activeChat.id, userMessage);
     const painted = typeof appendMessagesInPlace === 'function'
@@ -196,7 +197,7 @@ async function _startTurn(origin, text, files, answer, composedByApp) {
   const empty = document.getElementById('empty'); if (empty) empty.remove();
   const msgTime = Date.now();
   const userMsgEl = addMessageEl('user', displayText, msgAttachments, msgTime);
-  const userMessage = { role: 'user', content: finalText, attachments: msgAttachments, timestamp: msgTime };
+  const userMessage = { role: 'user', content: finalText, attachments: msgAttachments, timestamp: msgTime, ...(composedByApp ? { _composedByApp: true } : {}) };
   // The server's acknowledgment names this id; until it does the row is not
   // recallable (composer.begin marks it, the acknowledgment clears the mark).
   const clientMessageId = _newClientMessageId('msg');

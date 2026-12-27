@@ -9,6 +9,7 @@ import { getRuntimeConfig } from "../config.js";
 import { createLogger } from "../logger.js";
 import { getBrowserInspectionDir, getBrowserNativeDownloadDir } from "./download-paths.js";
 import { pathIsWithin } from "../security/layer/path-within.js";
+import { forgetOutsideFile, recordOutsideFile } from "../tool-execution/outside-files.js";
 import { publishVerifiedDownload } from "./download-integrity.js";
 import { inspectZipFile, type ZipInspection } from "./download-zip.js";
 import { DETECT_HEAD_BYTES, detectType, downloadVerdict, type DownloadStatus } from "./download-policy.js";
@@ -145,6 +146,8 @@ export async function inspectBrowserDownload(input: InspectInput): Promise<Downl
     } else if (verdict.status === "released") {
       mkdirSync(releaseDir, { recursive: true, mode: 0o700 });
       record.releasePath = await publishVerifiedDownload(quarantinePath, releaseDir, filename, record);
+      // No tool result names this file: the page's download finishes on its own.
+      recordOutsideFile(record.releasePath, record.sourceUrl);
       delete record.quarantinePath;
     }
     await writeFile(metadataPath, JSON.stringify({ ...record, quarantinePath: record.quarantinePath ? "retained" : undefined }, null, 2), { mode: 0o600 });
@@ -245,7 +248,7 @@ export function getDownloadApprovalBinding(sessionId: string, id: string): Downl
   };
 }
 
-export async function releaseQuarantinedDownload(sessionId: string, id: string, approved: DownloadApprovalBinding, releaseDirOverride?: string): Promise<DownloadRecord> {
+export async function releaseQuarantinedDownload(sessionId: string, id: string, approved: DownloadApprovalBinding, releaseDirOverride?: string): Promise<DownloadRecord & { releasePath: string }> {
   const record = records.find((item) => item.id === id && item.sessionId === sessionId);
   if (!record) throw new Error("Download not found in this browser session.");
   if (record.status !== "quarantined" || !record.quarantinePath) throw new Error(`Download is ${record.status} and cannot be released.`);
@@ -254,12 +257,15 @@ export async function releaseQuarantinedDownload(sessionId: string, id: string, 
   const releaseDir = resolve(releaseDirOverride ?? join(getRuntimeConfig().workspace, "downloads"));
   mkdirSync(releaseDir, { recursive: true, mode: 0o700 });
   try {
-    record.releasePath = await publishVerifiedDownload(record.quarantinePath, releaseDir, record.filename, approved);
+    const releasePath = await publishVerifiedDownload(record.quarantinePath, releaseDir, record.filename, approved);
+    // Before the steps below, which can fail with the file already in place.
+    recordOutsideFile(releasePath, record.sourceUrl);
+    record.releasePath = releasePath;
     record.status = "released";
     record.reason = "Released after explicit user approval bound to the inspected digest and metadata.";
     delete record.quarantinePath;
     if (record.metadataPath) await writeFile(record.metadataPath, JSON.stringify(record, null, 2), { mode: 0o600 });
-    return { ...record };
+    return { ...record, releasePath };
   } catch (error) {
     record.status = "rejected";
     record.reason = `Release rejected: ${(error as Error).message}`;
@@ -268,6 +274,16 @@ export async function releaseQuarantinedDownload(sessionId: string, id: string, 
     if (record.metadataPath) await writeFile(record.metadataPath, JSON.stringify(record, null, 2), { mode: 0o600 });
     throw error;
   }
+}
+
+export interface ReleasedDownload {
+  message: string;
+  path: string;
+}
+
+/** A release as both backends report it. */
+export function releasedDownload(record: DownloadRecord & { releasePath: string }): ReleasedDownload {
+  return { message: `RELEASED: ${record.filename} (${record.size} bytes)\nReleased to: ${record.releasePath}`, path: record.releasePath };
 }
 
 async function responseContentType(response: Response, map: Map<string, string>): Promise<void> {
@@ -297,7 +313,10 @@ export function installDownloadHandler(page: Page, sessionId = "default"): void 
       });
       const failure = await download.failure();
       if (failure) {
-        if (record.releasePath) await rm(record.releasePath, { force: true });
+        if (record.releasePath) {
+          await rm(record.releasePath, { force: true });
+          forgetOutsideFile(record.releasePath);
+        }
         if (record.quarantinePath) await rm(record.quarantinePath, { force: true });
         delete record.releasePath;
         delete record.quarantinePath;

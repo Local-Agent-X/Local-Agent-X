@@ -40,6 +40,7 @@ function tool(name: string): ToolDefinition {
 function ctxWith(result: ToolResult, operationId?: string, tools: ToolDefinition[] = [], name = "web_fetch"): ToolCallContext {
   return {
     tc: { id: "call-1", name, arguments: "{}" },
+    args: {},
     result,
     operationId,
     toolMap: new Map(tools.map(t => [t.name, t])),

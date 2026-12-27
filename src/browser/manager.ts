@@ -13,8 +13,10 @@ import {
   formatRecentDownloads,
   getDownloadApprovalBinding,
   installDownloadHandler,
+  releasedDownload,
   releaseQuarantinedDownload,
   type DownloadApprovalBinding,
+  type ReleasedDownload,
 } from "./downloads.js";
 import { injectTokenIfLocal } from "./auth-context.js";
 import { safeHost, redirectMessage } from "./redirect.js";
@@ -376,9 +378,8 @@ export class BrowserManager implements BrowserBackend {
   getDownloadApproval(id: string): DownloadApprovalBinding {
     return getDownloadApprovalBinding(this.sessionId, id);
   }
-  async releaseDownload(id: string, approved: DownloadApprovalBinding): Promise<string> {
-    const record = await releaseQuarantinedDownload(this.sessionId, id, approved);
-    return `RELEASED: ${record.filename} (${record.size} bytes)\nReleased to: ${record.releasePath}`;
+  async releaseDownload(id: string, approved: DownloadApprovalBinding): Promise<ReleasedDownload> {
+    return releasedDownload(await releaseQuarantinedDownload(this.sessionId, id, approved));
   }
 
   /** Tear down only this session's tabs + refs. The shared Chrome stays up;

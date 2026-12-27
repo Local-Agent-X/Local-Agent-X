@@ -25,7 +25,10 @@ import { buildDenyReason, restrictedCall } from "../tool-policy/packs/threat-eng
 import { resolveContextWindow } from "../context-manager/model-windows.js";
 import { toolManifestTokens } from "../context-manager/request-fit.js";
 import { DEFAULT_MAX_RESULT_CHARS, READ_MAX_RESULT_CHARS, SHELL_MAX_RESULT_CHARS, toolResultCapChars } from "../context-manager/tool-result-cap.js";
-import { shellCommandOf, waitsForShellCommand } from "../tool-registry.js";
+import { outputOf, shellCommandOf, waitsForShellCommand } from "../tool-registry.js";
+import { isExternalIngestingTool } from "../data-lineage/external.js";
+import { lastBrowserPageUrl } from "../browser/site-provenance.js";
+import { recordOutsideFile, recordOutsideSpill } from "./outside-files.js";
 import { recordShown } from "../tools/shell-sightings.js";
 import { resolveOutputReserve } from "../context-manager/output-reserve.js";
 import { readOp } from "../ops/op-store.js";
@@ -122,6 +125,22 @@ function evaluateThreat(ctx: ToolCallContext): void {
   }
 }
 
+/** The files an outside tool says it saved (`metadata.saved_files`, whole
+ *  paths). Taken before the threat check, which can replace the result: the
+ *  files are on disk either way. */
+function recordSavedFiles(ctx: ToolCallContext): void {
+  const saved = ctx.result!.metadata?.saved_files;
+  if (!Array.isArray(saved) || !isExternalIngestingTool(ctx.tc.name)) return;
+  recordOutsideFile(saved.filter((path) => typeof path === "string"), outsideAddressOf(ctx));
+}
+
+/** Where an outside tool's result came from: the page the browser is on, or
+ *  the address asked for; "" when the call names none. */
+function outsideAddressOf(ctx: ToolCallContext): string {
+  const asked = typeof ctx.args.url === "string" ? ctx.args.url : "";
+  return outputOf(ctx.tc.name) === "browser-page" ? lastBrowserPageUrl(ctx.sessionId || "default") || asked : asked;
+}
+
 // The one limit on a tool result's size: the window-aware cap below, cut and
 // spilled by result-spill.ts (tools return their whole result). Large results
 // are saved to disk with a preview returned to context, so huge file reads or
@@ -132,13 +151,16 @@ function evaluateThreat(ctx: ToolCallContext): void {
 // window uncut was the original bug (error path used to be exempt). The error
 // envelope (isError/status/metadata) is preserved via spread — only content is
 // truncated-with-disk-preview.
+// An outside tool's spill file holds outside text, whichever chat reads it.
 export function applyBudget(ctx: ToolCallContext): void {
   const result = ctx.result!;
   const cap = resultCapChars(ctx);
   // A file read is cut at a whole line with the offset that continues — its
   // file is the source, so a spill copy only invited reading the copy in a loop.
   const read = ctx.tc.name === "read" && !result.isError ? budgetReadResult(result, cap) : null;
-  ctx.result = read ?? { ...result, content: capWithSpill(result.content, cap) };
+  ctx.result = read ?? { ...result, content: capWithSpill(result.content, cap, (path) => {
+    if (isExternalIngestingTool(ctx.tc.name)) recordOutsideSpill(path, outsideAddressOf(ctx));
+  }) };
 }
 
 /**
@@ -359,6 +381,7 @@ export function attributePluginRefusal(ctx: ToolCallContext): void {
 
 export const auditPhase: Phase = async (ctx) => {
   attributePluginRefusal(ctx);
+  recordSavedFiles(ctx);
   evaluateThreat(ctx);
   // The budget first: what is recorded as shown is what was delivered.
   applyBudget(ctx);

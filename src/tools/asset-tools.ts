@@ -184,7 +184,7 @@ async function brandLook(url: string, outDir: string, maxBytes: number): Promise
     logos.length ? `Logo candidates downloaded (look at them before choosing): ${logos.map((l) => relative(workspace, l.path)).join(", ")}` : "No logo image found on the page.",
     "Save it with the brand tool: save (name, colors, fonts), then add_asset with the logo's path and role \"logo\".",
   ];
-  return ok(wrapExternalContent(lines.join("\n"), url), { look: { ...look, logos: logos.map((l) => relative(workspace, l.path)) } });
+  return ok(wrapExternalContent(lines.join("\n"), url), { look: { ...look, logos: logos.map((l) => relative(workspace, l.path)) }, saved_files: logos.map((l) => l.path) });
 }
 
 export const extractSiteAssetsTool: ToolDefinition = {
@@ -303,6 +303,6 @@ export const extractSiteAssetsTool: ToolDefinition = {
     ];
     if (manifest.images.length > 20) lines.push(`  ... and ${manifest.images.length - 20} more`);
     if (errors.length > 0) lines.push("", `Skipped ${errors.length} (size/mime/fetch failures).`);
-    return { content: lines.join("\n"), metadata: { manifest } };
+    return { content: lines.join("\n"), metadata: { manifest, saved_files: results.map((r) => r.path) } };
   },
 };

@@ -45,11 +45,13 @@ export function spillFullResult(content: string): string | null {
  * content to disk so the model can keep reading past the cut. The preview ends
  * at a line break, the note names the path and the continuation moves, and an
  * external block the cut left open is re-closed. Under the cap: unchanged.
+ * `onSpill` is given the path when one was written.
  */
-export function capWithSpill(content: string, maxChars: number): string {
+export function capWithSpill(content: string, maxChars: number, onSpill?: (path: string) => void): string {
   if (content.length <= maxChars) return content;
   const path = spillFullResult(content);
   if (path) {
+    onSpill?.(path);
     const preview = content.slice(0, maxChars - 200);
     const lastNewline = preview.lastIndexOf("\n");
     const cleanPreview = lastNewline > 0 ? preview.slice(0, lastNewline) : preview;

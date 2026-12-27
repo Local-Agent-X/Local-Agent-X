@@ -186,7 +186,7 @@ describe("in an unattended run, a card becomes a needs-you refusal", () => {
 		seam.manager.getCurrentUrl = () => "https://example.com/files";
 		const binding = { id: "d1", digest: "sha256:abc" };
 		seam.manager.getDownloadApproval = () => binding;
-		const release = vi.fn(async () => "released d1");
+		const release = vi.fn(async () => ({ message: "released d1", path: "C:/downloads/d1.zip" }));
 		seam.manager.releaseDownload = release;
 		const parked = await tool().execute({ action: "release_download", download_id: "d1", ...unattended });
 		expect(seam.approval).not.toHaveBeenCalled();

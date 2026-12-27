@@ -55,7 +55,7 @@ import { closeMergedTab, formatTabsListing, surfaceActiveTab, switchMergedTab } 
 import { injectTokenIfLocal } from "./auth-context.js";
 import { safeHost } from "./redirect.js";
 import { EvaluateBlockedError, scanEvaluateScript, sensitivePageStub } from "./guards.js";
-import { formatRecentDownloads, getDownloadApprovalBinding, releaseQuarantinedDownload, type DownloadApprovalBinding } from "./downloads.js";
+import { formatRecentDownloads, getDownloadApprovalBinding, releasedDownload, releaseQuarantinedDownload, type DownloadApprovalBinding, type ReleasedDownload } from "./downloads.js";
 import { fingerprintPage } from "./interactions.js";
 import { INSPECT_COMPUTE_MS, inspectScript } from "./inspect-script.js";
 import { browserInspect } from "./bridge-client.js";
@@ -391,9 +391,8 @@ export class ElectronInAppBackend implements BrowserBackend {
 		return getDownloadApprovalBinding(this.sessionId, id);
 	}
 
-	async releaseDownload(id: string, approved: DownloadApprovalBinding): Promise<string> {
-		const record = await releaseQuarantinedDownload(this.sessionId, id, approved);
-		return `RELEASED: ${record.filename} (${record.size} bytes)\nReleased to: ${record.releasePath}`;
+	async releaseDownload(id: string, approved: DownloadApprovalBinding): Promise<ReleasedDownload> {
+		return releasedDownload(await releaseQuarantinedDownload(this.sessionId, id, approved));
 	}
 
 	// ── Lifecycle ──

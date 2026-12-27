@@ -202,11 +202,13 @@ interface ToolResultBase {
  *  - `located`: a content search. `<path>:<n>:<text>` and `<path>-<n>-<text>`
  *    lines of exactly these files, each spelled as the result prints it, and
  *    under `root` when it prints them relative to one. With a `root` the text is
- *    trimmed, so it shows no file's lines whole (shell-sightings.ts).
+ *    trimmed, so it shows no file's lines whole (shell-sightings.ts). `shown` is
+ *    for a tool whose lines do not all start with their path: the files, spelled
+ *    the same way, that each have a line in the result, on the tool's word.
  *  - `lines`: a content search of this one file. `<n>:<text>` and
  *    `<n>-<text>` lines, with no path on them.
  */
-export type PrintedFileText = { numbered: string } | { located: string[]; root?: string } | { lines: string };
+export type PrintedFileText = { numbered: string } | { located: string[]; root?: string; shown?: string[] } | { lines: string };
 
 /** `status` is optional (unset, it derives from `isError`). A blocked result
  *  must name the gate that refused it (metadata.layer, one of BLOCK_LAYERS)

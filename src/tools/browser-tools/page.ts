@@ -86,7 +86,8 @@ export async function handleReleaseDownload(
   if (!id) return err("'download_id' is required. Use action='downloads' to list quarantined downloads.");
   const approved = downloadApprovalOf<ReturnType<BrowserBackend["getDownloadApproval"]>>(args);
   if (!approved) return err("Download release is missing its digest-bound approval metadata.");
-  return { content: wrapExternalContent(await manager.releaseDownload(id, approved), "browser.download.release"), metadata: { browserStatus: "download-released", downloadId: id } };
+  const released = await manager.releaseDownload(id, approved);
+  return { content: wrapExternalContent(released.message, "browser.download.release"), metadata: { browserStatus: "download-released", downloadId: id, saved_to: released.path } };
 }
 
 export async function handleSwitchTab(

@@ -27,7 +27,7 @@
  */
 
 import type { BrowserObservation } from "./observation.js";
-import type { DownloadApprovalBinding } from "./downloads.js";
+import type { DownloadApprovalBinding, ReleasedDownload } from "./downloads.js";
 import type { BrowserEngine } from "./launcher.js";
 import type { ScreenshotResult } from "./page-ops.js";
 import type { RelayedInput } from "./relayed-input.js";
@@ -117,7 +117,8 @@ export interface BrowserBackend {
   // ── Downloads ──
   getDownloads(): string;
   getDownloadApproval(id: string): DownloadApprovalBinding;
-  releaseDownload(id: string, approved: DownloadApprovalBinding): Promise<string>;
+  /** What to tell the model, and where the file was put. */
+  releaseDownload(id: string, approved: DownloadApprovalBinding): Promise<ReleasedDownload>;
 
   // ── Lifecycle ──
   close(): Promise<void>;

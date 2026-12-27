@@ -34,16 +34,16 @@ const MAX_REACH_DEPTH = 3;
 const REACH_DEADLINE_MS = 8_000;
 
 /** Dedupe hits by file:line and format as `file:line:  lineText` (path
- *  relative to root), definition sites prefixed `[def]`. */
-function formatHits(hits: ReferenceHit[], root: string): string[] {
+ *  relative to root), definition sites prefixed `[def]`, each beside its file. */
+function formatHits(hits: ReferenceHit[], root: string): Array<{ file: string; line: string }> {
   const seen = new Set<string>();
-  const lines: string[] = [];
+  const lines: Array<{ file: string; line: string }> = [];
   for (const hit of hits) {
     const key = `${hit.file}:${hit.line}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const rel = relative(root, hit.file) || hit.file;
-    lines.push(`${hit.isDefinition ? "[def] " : ""}${rel}:${hit.line}:  ${hit.lineText.trim()}`);
+    lines.push({ file: rel, line: `${hit.isDefinition ? "[def] " : ""}${rel}:${hit.line}:  ${hit.lineText.trim()}` });
   }
   return lines;
 }
@@ -230,7 +230,8 @@ export const structuralSearchTool: ToolDefinition = {
       }
       const lines = formatHits(hits, root);
       const header = `structural_search ${mode} of "${symbol}" under ${root} — ${lines.length} hit(s):${origin.note}`;
-      return ok(`${header}\n${truncate(lines, limit)}`);
+      const shown = [...new Set(lines.slice(0, limit).map(({ file }) => file))];
+      return { ...ok(`${header}\n${truncate(lines.map(({ line }) => line), limit)}`), _prints: { located: [], root, shown } };
     }
     if (mode === "reach") {
       return err(`structural_search reach found no TS/JS symbol "${symbol}" under ${root}. Reach needs the language service; for other languages use mode "references" (text search).`);

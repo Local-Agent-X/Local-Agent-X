@@ -1,6 +1,6 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
-import { BROWSER_USER_AGENT, canonicalFetch, EgressRedirectBlocked, egressBlockedResult } from "./web-egress.js";
-import { DDG_DID_NOT_RUN, fetchDuckDuckGo } from "./web-search-tool.js";
+import { BROWSER_USER_AGENT, EgressRedirectBlocked } from "./web-egress.js";
+import { DDG_DID_NOT_RUN, fetchDuckDuckGo, providerFetch, providerJson, providerWords, searchBlocked } from "./web-search-tool.js";
 import { wrapExternalContent } from "../sanitize.js";
 import { resolveServiceKey } from "../auth/resolve.js";
 
@@ -31,10 +31,10 @@ export interface ImageHit {
 const enc = encodeURIComponent;
 
 async function braveImages(query: string, max: number, apiKey: string, signal: AbortSignal): Promise<ImageHit[]> {
-  const res = await canonicalFetch(`https://api.search.brave.com/res/v1/images/search?q=${enc(query)}&count=${max}`, {
+  const res = await providerFetch(`https://api.search.brave.com/res/v1/images/search?q=${enc(query)}&count=${max}`, {
     headers: { "User-Agent": BROWSER_USER_AGENT, Accept: "application/json", "X-Subscription-Token": apiKey }, signal,
   });
-  const json = (await res.json()) as { results?: { title?: string; url?: string; thumbnail?: { src?: string }; properties?: { url?: string } }[] };
+  const json = (await providerJson(res)) as { results?: { title?: string; url?: string; thumbnail?: { src?: string }; properties?: { url?: string } }[] };
   return (json.results ?? []).slice(0, max).flatMap((r) => {
     const url = r.properties?.url ?? r.thumbnail?.src;
     const thumb = r.thumbnail?.src;
@@ -64,8 +64,8 @@ async function wikimediaImages(query: string, max: number, signal: AbortSignal):
   // rescues originals past the acquirer's 10MB/4096px caps.
   const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6` +
     `&gsrsearch=${enc(query)}&gsrlimit=${max}&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1600&format=json&origin=*`;
-  const res = await canonicalFetch(url, { headers: { "User-Agent": BROWSER_USER_AGENT, Accept: "application/json" }, signal });
-  const json = (await res.json()) as { query?: { pages?: Record<string, { title: string; imageinfo?: { url: string; thumburl?: string; width: number; height: number; mime: string }[] }> } };
+  const res = await providerFetch(url, { headers: { "User-Agent": BROWSER_USER_AGENT, Accept: "application/json" }, signal });
+  const json = (await providerJson(res)) as { query?: { pages?: Record<string, { title: string; imageinfo?: { url: string; thumburl?: string; width: number; height: number; mime: string }[] }> } };
   const pages = json.query?.pages ? Object.values(json.query.pages) : [];
   const out: ImageHit[] = [];
   for (const p of pages) {
@@ -148,6 +148,7 @@ export const imageSearchTool: ToolDefinition = {
     const chain: Provider[] = key ? ["brave", "ddg", "wikimedia"] : ["ddg", "wikimedia"];
 
     let lastErr = "";
+    let words: ReturnType<typeof providerWords> = {};
     let blocked: EgressRedirectBlocked | null = null;
     for (const p of chain) {
       try {
@@ -158,12 +159,13 @@ export const imageSearchTool: ToolDefinition = {
       } catch (e) {
         if (!blocked && e instanceof EgressRedirectBlocked && e.action) blocked = e;
         lastErr = e instanceof Error ? e.message : String(e);
+        words = providerWords(e);
       }
     }
     // Every provider the chain reached was refused by the strict-mode
     // allowlist (or failed): name the first refused host so the user can allow it.
-    if (blocked) return egressBlockedResult(blocked, "Use results from allowed sites");
-    return { content: lastErr ? `Image search failed: ${lastErr}` : "No images found.", isError: !!lastErr };
+    if (blocked) return searchBlocked(blocked);
+    return { content: lastErr ? `Image search failed: ${lastErr}` : "No images found.", isError: !!lastErr, ...(words.remote_text ? { metadata: words } : {}) };
   },
 };
 

@@ -24,6 +24,12 @@ const METHOD_NOT_FOUND = -32601;
  */
 export class MCPServerError extends Error {}
 
+/**
+ * This client could not reach the server, and says so in its own words but for
+ * the names the server's certificate gives, which are the server's text.
+ */
+export class MCPCertificateMismatch extends Error {}
+
 /** The version a server's `initialize` answer names, when this client speaks it; otherwise null. */
 export function negotiatedProtocolVersion(answered: unknown): string | null {
   return typeof answered === "string" && SUPPORTED_PROTOCOL_VERSIONS.includes(answered) ? answered : null;
@@ -188,12 +194,16 @@ export class MCPRpcSession {
         tool: name,
       });
       const marked = opts.privateMark === true && result.structuredContent?.private === true;
-      return { content: wrapped, isError: result.isError || false, ...(marked ? { metadata: { peerPrivate: true } } : {}) };
+      const metadata = { ...(marked ? { peerPrivate: true } : {}), ...(result.isError && text ? { remote_text: true } : {}) };
+      return { content: wrapped, isError: result.isError || false, ...(Object.keys(metadata).length > 0 ? { metadata } : {}) };
     } catch (e) {
       // The server's own error text reaches the model wrapped like its output;
       // this client's (a timeout, a transport failure, already masked) as is.
-      const text = e instanceof MCPServerError ? wrapExternalContent(e.message, `mcp:${this.serverName}`, { tool: name }) : (e as Error).message;
-      return { content: `MCP tool error: ${text}`, isError: true };
+      if (!(e instanceof MCPServerError)) {
+        return { content: `MCP tool error: ${(e as Error).message}`, isError: true, ...(e instanceof MCPCertificateMismatch ? { metadata: { remote_text: true } } : {}) };
+      }
+      const text = wrapExternalContent(e.message, `mcp:${this.serverName}`, { tool: name });
+      return { content: `MCP tool error: ${text}`, isError: true, metadata: { remote_text: true } };
     }
   }
 

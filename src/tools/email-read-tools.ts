@@ -1,6 +1,7 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { imapConfigured } from "./email-config.js";
 import { MAILBOX_PARAMETER, imapForCall } from "./email-mailbox-choice.js";
+import { mailServerWords } from "./email-login-help.js";
 import { argReader } from "./email-tool-args.js";
 import {
   fetchBody,
@@ -83,7 +84,7 @@ export const emailRead: ToolDefinition = {
         : await fetchMessages(cfg, folder, null, limit);
       return pageResult(page);
     } catch (err) {
-      return { content: `Failed to read emails: ${(err as Error).message}`, isError: true };
+      return { content: `Failed to read emails: ${(err as Error).message}`, isError: true, ...mailServerWords(err) };
     }
   },
 };
@@ -143,7 +144,7 @@ export const emailSearch: ToolDefinition = {
       const page = await searchMessages(cfg, folder, criteria, limit);
       return pageResult(page);
     } catch (err) {
-      return { content: `Failed to search emails: ${(err as Error).message}`, isError: true };
+      return { content: `Failed to search emails: ${(err as Error).message}`, isError: true, ...mailServerWords(err) };
     }
   },
 };
@@ -207,7 +208,7 @@ export const emailReadMessage: ToolDefinition = {
         },
       };
     } catch (err) {
-      return { content: `Failed to read message: ${(err as Error).message}`, isError: true };
+      return { content: `Failed to read message: ${(err as Error).message}`, isError: true, ...mailServerWords(err) };
     }
   },
 };

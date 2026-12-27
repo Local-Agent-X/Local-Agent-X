@@ -75,7 +75,7 @@ function helperTool(name: "helper_read" | "helper_run", changes: boolean): ToolD
         const status = run.timedOut ? "it was stopped after running too long" : `it exited with code ${run.exitCode}`;
         return {
           content: `Helper "${helper.name}": ${status}.\n${wrapExternalContent(run.output || "(no output)", `helper:${helper.name}`)}`,
-          metadata: { helper: helper.name, exitCode: run.exitCode, timedOut: run.timedOut },
+          metadata: { helper: helper.name, exitCode: run.exitCode, timedOut: run.timedOut, ...(run.exitCode !== 0 && run.output ? { remote_text: true } : {}) },
           ...(run.exitCode === 0 ? {} : { isError: true }),
         };
       } catch (e) {

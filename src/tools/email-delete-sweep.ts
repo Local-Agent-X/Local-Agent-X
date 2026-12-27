@@ -281,7 +281,7 @@ export async function movePage(session: ImapSession, req: PageRequest): Promise<
     resolved = await session.resolveUids(req.folder, req.targets);
   } catch (err) {
     if (err instanceof MailboxOpenError) return refuse(openFailure(err));
-    return refuse(fail(`Refusing to delete: could not verify the messages in "${req.folder}": ${(err as Error).message}`));
+    return refuse(fail(`Refusing to delete: could not verify the messages in "${req.folder}": ${(err as Error).message}`, err));
   }
 
   // UIDVALIDITY: the one condition under which a held uid names DIFFERENT mail
@@ -358,7 +358,7 @@ export async function movePage(session: ImapSession, req: PageRequest): Promise<
     result = await session.moveMessages(req.folder, uids, req.destination);
   } catch (err) {
     if (err instanceof MailboxOpenError) return refuse(openFailure(err));
-    return refuse(fail(`Failed to delete from "${req.folder}": ${(err as Error).message}`));
+    return refuse(fail(`Failed to delete from "${req.folder}": ${(err as Error).message}`, err));
   }
 
   if (result.requested > 0 && result.moved === 0) {
@@ -375,10 +375,11 @@ export async function movePage(session: ImapSession, req: PageRequest): Promise<
     if (stillThere.length === 0) {
       return { ok: true, uids: [], requested: 0, moved: 0, confirmed: true, skipped: [...missing, ...uids], headers: [] };
     }
-    return refuse(fail(
+    // The destination is the Trash folder's name, as the server gives it.
+    return refuse({ isError: true, metadata: { remote_text: true }, content:
       `The server refused the move: 0 of ${result.requested} messages were moved from "${req.folder}" to "${result.destination}". `
       + `${stillThere.length} of them are still in "${req.folder}", so this is a refusal and not mail that had already been deleted. Nothing was deleted.`,
-    ));
+    });
   }
 
   return {

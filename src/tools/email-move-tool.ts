@@ -49,7 +49,7 @@ async function destinationFolder(
   try {
     await session.createFolder(requested);
   } catch (err) {
-    return fail(`Could not create the folder "${requested}": ${(err as Error).message}. Nothing was moved.`);
+    return fail(`Could not create the folder "${requested}": ${(err as Error).message}. Nothing was moved.`, err);
   }
   return { path: requested, created: true };
 }
@@ -115,6 +115,7 @@ export const emailMove: ToolDefinition = {
           );
         }
         const result = await session.moveMessages(folder, uids, destination.path);
+        const refused = result.confirmed && result.moved === 0;
         const note = result.confirmed
           ? `Moved ${result.moved} of ${result.requested} message(s) from "${folder}" to "${destination.path}".`
           : `The server accepted a move of ${result.requested} message(s) to "${destination.path}" but did not say which, so the number moved is UNKNOWN; re-read "${folder}" before reporting it.`;
@@ -124,12 +125,13 @@ export const emailMove: ToolDefinition = {
             requested: result.requested, moved: result.confirmed ? result.moved : null, confirmed: result.confirmed,
             messages: named(headers), note,
           }, null, 2),
-          metadata: { requested: result.requested, moved: result.moved, confirmed: result.confirmed, destination: destination.path },
-          ...(result.confirmed && result.moved === 0 ? { isError: true } : {}),
+          metadata: { requested: result.requested, moved: result.moved, confirmed: result.confirmed, destination: destination.path, ...(refused ? { remote_text: true } : {}) },
+          // Its text names each message, sender and subject: the senders' words.
+          ...(refused ? { isError: true } : {}),
         };
       } catch (err) {
         if (err instanceof MailboxOpenError) return openFailure(err);
-        return fail(`Failed to move messages from "${folder}": ${(err as Error).message}`);
+        return fail(`Failed to move messages from "${folder}": ${(err as Error).message}`, err);
       }
     });
   },

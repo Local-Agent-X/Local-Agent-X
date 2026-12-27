@@ -305,7 +305,7 @@ export const emailDelete: ToolDefinition = {
           found = await session.searchUids(folder, compiled);
         } catch (err) {
           if (err instanceof MailboxOpenError) return openFailure(err);
-          return fail(`Refusing to delete: ${(err as Error).message}`);
+          return fail(`Refusing to delete: ${(err as Error).message}`, err);
         }
         if (found.uids.length === 0) {
           return { content: JSON.stringify({ matched: 0, requested: 0, moved: 0, skipped: 0, confirmed: true, destination: trash.path, note: "Nothing matched those filters. No messages were moved." }, null, 2), metadata: { matched: 0, moved: 0 } };

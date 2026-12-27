@@ -3,11 +3,52 @@ import { htmlToText } from "../app-renderer/sanitize.js";
 // The ONE hardened fetch every off-box read uses: DNS-pinned, private-address
 // blocked at connect, every redirect hop re-checked. Search providers are
 // public hosts, but a provider redirect is still a redirect.
-import { BROWSER_USER_AGENT, canonicalFetch, EgressRedirectBlocked, egressBlockedResult } from "./web-egress.js";
+import { BROWSER_USER_AGENT, canonicalFetch, EgressRedirectBlocked, egressBlockedResult, type CanonicalFetchOptions } from "./web-egress.js";
 import { wrapExternalContent } from "../sanitize.js";
 import { resolveServiceKey } from "../auth/resolve.js";
 
 interface SearchResult { title: string; url: string; snippet: string }
+
+/** The failures whose message holds a search provider's words, noted where the
+ *  words get in. Every other message is this app's or the network's. */
+const quotesProvider = new WeakSet<object>();
+
+/** What a failed search's metadata adds when `e`'s message is in the result:
+ *  that outside text is (sensitive-read-taint.ts), if it is. */
+export function providerWords(e: unknown): { remote_text?: true } {
+  return e instanceof Error && quotesProvider.has(e) ? { remote_text: true } : {};
+}
+
+/** canonicalFetch to a search provider. A refusal of any address but the one
+ *  asked for names a redirect's, which the provider chose. */
+export async function providerFetch(url: string, opts: CanonicalFetchOptions): ReturnType<typeof canonicalFetch> {
+  try {
+    return await canonicalFetch(url, opts);
+  } catch (e) {
+    if (e instanceof EgressRedirectBlocked && e.blockedUrl !== url) quotesProvider.add(e);
+    throw e;
+  }
+}
+
+/** A provider's reply as JSON. The parser's error for a reply that is not JSON
+ *  can quote it, unless the reply was blank; one that cannot be read again to
+ *  tell is taken as quoted. */
+export async function providerJson(res: { json(): Promise<unknown>; clone?(): { text(): Promise<string> } }): Promise<unknown> {
+  const copy = res.clone?.();
+  try {
+    return await res.json();
+  } catch (e) {
+    if (e instanceof SyntaxError && (!copy || (await copy.text()).trim() !== "")) quotesProvider.add(e);
+    throw e;
+  }
+}
+
+/** The blocked result of a search whose provider the web-access policy refused. */
+export function searchBlocked(e: EgressRedirectBlocked): ToolResult {
+  const result = egressBlockedResult(e, "Use results from allowed sites");
+  Object.assign(result.metadata!, providerWords(e));
+  return result;
+}
 
 // DuckDuckGo's own "this search found nothing" page. Any other page with no
 // result links is not an answer: it is its bot check (served to LAX on
@@ -19,7 +60,7 @@ export const DDG_DID_NOT_RUN = "DuckDuckGo sent a page with no results to read (
 /** A request to DuckDuckGo, for web_search and image_search: a page unless
  *  `headers` asks for something else. An error status throws. */
 export async function fetchDuckDuckGo(url: string, signal?: AbortSignal, headers: Record<string, string> = { Accept: "text/html", "Accept-Language": "en-US,en;q=0.9" }) {
-  const res = await canonicalFetch(url, { headers: { "User-Agent": BROWSER_USER_AGENT, ...headers }, signal });
+  const res = await providerFetch(url, { headers: { "User-Agent": BROWSER_USER_AGENT, ...headers }, signal });
   if (!res.ok) throw new Error(`DuckDuckGo answered HTTP ${res.status}`);
   return res;
 }
@@ -39,11 +80,11 @@ async function searchDDG(query: string, max: number, signal?: AbortSignal): Prom
 
 async function searchBrave(query: string, max: number, apiKey: string, signal?: AbortSignal): Promise<SearchResult[]> {
   const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=${max}`;
-  const res = await canonicalFetch(url, {
+  const res = await providerFetch(url, {
     headers: { "User-Agent": BROWSER_USER_AGENT, Accept: "application/json", "X-Subscription-Token": apiKey },
     signal,
   });
-  const json = (await res.json()) as { web?: { results?: { title: string; url: string; description: string }[] } };
+  const json = (await providerJson(res)) as { web?: { results?: { title: string; url: string; description: string }[] } };
   return (json.web?.results ?? []).slice(0, max).map(r => ({ title: r.title, url: r.url, snippet: r.description }));
 }
 
@@ -129,17 +170,18 @@ export const webSearchTool: ToolDefinition = {
     const all: SearchResult[] = [];
     let anyFulfilled = false;
     let firstErr = "";
+    let words: ReturnType<typeof providerWords> = {};
     let blocked: EgressRedirectBlocked | null = null;
     for (const s of settled) {
       if (s.status === "fulfilled") { anyFulfilled = true; all.push(...s.value); }
       else {
         if (!blocked && s.reason instanceof EgressRedirectBlocked && s.reason.action) blocked = s.reason;
-        if (!firstErr) firstErr = s.reason instanceof Error ? s.reason.message : String(s.reason);
+        if (!firstErr) { firstErr = s.reason instanceof Error ? s.reason.message : String(s.reason); words = providerWords(s.reason); }
       }
     }
     // The provider is off the strict-mode allowlist: the same blocked result
     // the dispatch gate emits for web_fetch, so the chat offers "Allow & retry".
-    if (!anyFulfilled && blocked) return egressBlockedResult(blocked, "Use results from allowed sites");
+    if (!anyFulfilled && blocked) return searchBlocked(blocked);
     // Every provider failed: search itself is down, which is not a query that
     // found nothing. Rewording will not help, so the result says so.
     if (!anyFulfilled) {
@@ -147,6 +189,7 @@ export const webSearchTool: ToolDefinition = {
         content: `Search unavailable: ${firstErr || "no provider answered"}. Rewording the query will not help. ` +
           "Answer from what you already have and mark anything unverified as unconfirmed.",
         isError: true,
+        ...(words.remote_text ? { metadata: words } : {}),
       };
     }
     // Titles and snippets are text a search engine scraped off arbitrary

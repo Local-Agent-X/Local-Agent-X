@@ -14,6 +14,7 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { imapConfigured } from "./email-config.js";
 import { MAILBOX_PARAMETER, imapForCall } from "./email-mailbox-choice.js";
+import { mailServerWords } from "./email-login-help.js";
 import { listFolders, type MailboxFolder } from "./email-imap.js";
 
 /* `imapConfigured` is the SAME function the read tools use, imported from the
@@ -80,7 +81,7 @@ export const emailFolders: ToolDefinition = {
         metadata: { count: folders.length, total: folders.length },
       };
     } catch (err) {
-      return { content: `Failed to list folders: ${(err as Error).message}`, isError: true };
+      return { content: `Failed to list folders: ${(err as Error).message}`, isError: true, ...mailServerWords(err) };
     }
   },
 };

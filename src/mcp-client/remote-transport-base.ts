@@ -36,13 +36,14 @@ import { createLogger } from "../logger.js";
 import { parseRetryAfter, type HeaderSource } from "../provider-error.js";
 import { readCappedText, ReplyTooLarge } from "../net/capped-body.js";
 import { redactCredentials } from "../security/secrets/index.js";
+import { quotesCertificateNames } from "../tools/email-login-help.js";
 import { canonicalFetch, EgressRedirectBlocked } from "../tools/web-egress.js";
 import type { McpBearerAuth } from "./oauth-bearer.js";
 import { parseBearerChallenge } from "./oauth-discovery.js";
 import { pairedPeerToken } from "./peer-pairing.js";
 import { McpSecretNeedsApproval, resolveRemoteHeadersForSend } from "./placeholders.js";
 import { privateOriginGrant } from "./remote-config.js";
-import { negotiatedProtocolVersion } from "./rpc-session.js";
+import { MCPCertificateMismatch, negotiatedProtocolVersion } from "./rpc-session.js";
 import { McpServerDrivenLog } from "./server-text.js";
 import { readSseEvents, type SseEvent } from "./sse-parse.js";
 import { type MCPJsonRpcMessage, type MCPServerOrigin, type MCPTransport, REQUEST_TIMEOUT_MS } from "./types.js";
@@ -293,7 +294,7 @@ export abstract class MCPRemoteTransportBase implements MCPTransport {
       await tell({ jsonrpc: "2.0", method: "notifications/initialized" });
     } catch (e) {
       // Closed meanwhile (disconnected): nothing to end, and nobody waits on the reason.
-      throw this.closed ? e : this.fatal(`MCP server ${name} ended the session and would not start a new one: ${this.mask(e)}`);
+      throw this.closed ? e : this.fatal(`MCP server ${name} ended the session and would not start a new one: ${this.mask(e)}`, e);
     }
   }
 
@@ -444,12 +445,18 @@ export abstract class MCPRemoteTransportBase implements MCPTransport {
     if (message.method === undefined) { this.replyFailedLog.note(`An answer to the server's request did not go out: ${text}`); return; }
     if (message.id === undefined || message.id === null) { logger.warn(`[mcp:${this.opts.serverName}] ${this.mask(text)}`); return; }
     if (e instanceof MCPRequestFailed) e.message = this.mask(text);
-    this.onRequestFailed?.(message.id, e instanceof MCPRequestFailed ? e : new Error(this.mask(text)));
+    this.onRequestFailed?.(message.id, e instanceof MCPRequestFailed ? e : this.failure(text, e));
   }
 
-  /** Ends the transport for good: every pending request fails with this. */
-  protected fatal(text: string): Error {
-    const error = new Error(this.mask(text));
+  /** The error saying `text`, masked; `cause` is the failure it tells of, whose class says when the server's certificate is quoted. */
+  private failure(text: string, cause: unknown): Error {
+    const quoted = cause instanceof Error && quotesCertificateNames(toldError(cause));
+    return quoted ? new MCPCertificateMismatch(this.mask(text)) : new Error(this.mask(text));
+  }
+
+  /** Ends the transport for good: every pending request fails with this, `cause` being the failure `text` tells of. */
+  protected fatal(text: string, cause?: unknown): Error {
+    const error = this.failure(text, cause);
     if (!this.closed) {
       this.close();
       this.onClose?.(error);
@@ -459,7 +466,7 @@ export abstract class MCPRemoteTransportBase implements MCPTransport {
 
   /** Error text with every header secret's value and any URL credential masked. */
   protected mask(e: unknown): string {
-    let text = e instanceof Error ? describeError(e) : String(e);
+    let text = e instanceof Error ? toldError(e).message : String(e);
     for (const value of this.secretValues) if (value) text = text.split(value).join("••••");
     return redactCredentials(text);
   }
@@ -471,10 +478,10 @@ export function describeMcpMediaType(contentType: string): string {
   return !contentType ? "no content type" : MEDIA_TYPE_RE.test(media) ? media : "an unrecognized content type";
 }
 
-/** An error and the cause undici hides behind "fetch failed". */
-function describeError(e: Error): string {
+/** The error whose message is told: `e`, or the cause undici hides behind "fetch failed". */
+function toldError(e: Error): Error {
   const cause = (e as { cause?: unknown }).cause;
-  return cause instanceof Error && cause.message && e.message === "fetch failed" ? cause.message : e.message;
+  return cause instanceof Error && cause.message && e.message === "fetch failed" ? cause : e;
 }
 
 /** An event id as Last-Event-ID may carry it: one undici cannot send in a header, or a huge one, is dropped rather than kept. */

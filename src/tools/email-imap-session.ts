@@ -34,7 +34,7 @@ import {
   type MimeNode,
 } from "./email-body-render.js";
 import { htmlToText } from "../app-renderer/sanitize.js";
-import { describeMailLoginError, isEncryptionMissing, isLoginRefused } from "./email-login-help.js";
+import { explainConnectFailure } from "./email-login-help.js";
 import { imapOptions } from "./email-transport.js";
 // TYPE-ONLY, and it has to stay that way: email-imap.ts imports this module for
 // real, so a value import back would close a runtime cycle. `import type` is
@@ -393,8 +393,7 @@ export async function withSession<T>(cfg: ImapCredentials, fn: (session: ImapSes
       await client.connect();
     } catch (err) {
       client.close();
-      // A refused login, or a server with no encryption, says what to check, whoever reads it.
-      if ((isLoginRefused(err) || isEncryptionMissing(err)) && err instanceof Error) err.message = describeMailLoginError(cfg.host, err);
+      explainConnectFailure(cfg.host, err);
       throw err;
     }
     return client;

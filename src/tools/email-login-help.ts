@@ -6,6 +6,8 @@
 // One owner, so email_setup, Settings' Test, a send and an IMAP connection all
 // say the same thing about the same refusal.
 
+import { isIP } from "node:net";
+
 /** The server's answer to a refused login, across SMTP (535) and IMAP
  *  (AUTHENTICATIONFAILED), as Gmail, Outlook, Yahoo and iCloud word it. */
 const LOGIN_REFUSED = /username and password not accepted|authenticationfailed|authentication (?:failed|unsuccessful)|invalid (?:login|credentials)|\b535[ -]|login failed|badcredentials/i;
@@ -49,16 +51,60 @@ export function mailLoginHelp(host: string, error: unknown): string {
   return ` ${host} refused the username or password. Many providers (Outlook, Yahoo, iCloud) need an app password made in the account's security settings rather than the account's regular password. Replace a wrong saved password in Settings → Secrets → Update Value.`;
 }
 
+/** What the server answered, where imapflow keeps it. */
+function serverAnswer(error: unknown): string {
+  const said = (error as { responseText?: unknown } | null)?.responseText;
+  return typeof said === "string" ? said.trim() : "";
+}
+
 /** The server's own words for the refusal: imapflow puts them in
  *  `responseText` and leaves "Command failed" as the message. */
 function serverText(error: unknown): string {
-  const e = error as { message?: unknown; responseText?: unknown } | null;
+  const e = error as { message?: unknown } | null;
   const message = typeof e?.message === "string" ? e.message : String(error);
-  const said = typeof e?.responseText === "string" ? e.responseText.trim() : "";
+  const said = serverAnswer(error);
   return said && !message.includes(said) ? `${message}: ${said}` : message;
 }
 
 /** The error's text with what to check after it, for a tool result or Settings. */
 export function describeMailLoginError(host: string, error: unknown): string {
   return serverText(error) + mailLoginHelp(host, error);
+}
+
+/** Whether `error` is Node's for a certificate made out to another name, with
+ *  names from the certificate in its message. Read off the certificate on the
+ *  error, by what Node lists (tls.checkServerIdentity): for a host asked for
+ *  by address, the certificate's addresses; by name, its DNS names, or its
+ *  common name. With none of those Node says so in its own words. An error
+ *  without its certificate cannot be told apart, and counts as quoting it. */
+export function quotesCertificateNames(error: unknown): boolean {
+  const e = error as { code?: unknown; host?: unknown; cert?: { subjectaltname?: string; subject?: { CN?: unknown } } } | null | undefined;
+  if (e?.code !== "ERR_TLS_CERT_ALTNAME_INVALID") return false;
+  if (!e.cert) return true;
+  const listed = e.cert.subjectaltname ?? "";
+  if (isIP(String(e.host)) !== 0) return listed.includes("IP Address:");
+  return listed.includes("DNS:") || Boolean(e.cert.subject?.CN);
+}
+
+/** The errors whose message holds the mail server's words, noted where the
+ *  words get in (explainConnectFailure). Every other message is imapflow's,
+ *  Node's or this app's: a command the server refuses after the login is
+ *  "Command failed", its answer left in `responseText`. */
+const quotesServer = new WeakSet<object>();
+
+/** Rewords the error a connection failed with: a refused login, or a server
+ *  with no encryption, says what to check, whoever reads it. */
+export function explainConnectFailure(host: string, error: unknown): void {
+  if (!(error instanceof Error)) return;
+  if (quotesCertificateNames(error)) quotesServer.add(error);
+  if (!isLoginRefused(error) && !isEncryptionMissing(error)) return;
+  if (serverAnswer(error)) quotesServer.add(error);
+  error.message = describeMailLoginError(host, error);
+}
+
+/** What a mail tool's failed result carries beside `error`'s message: that
+ *  outside text is in it (sensitive-read-taint.ts), when the server's words
+ *  are; otherwise nothing. */
+export function mailServerWords(error: unknown): { metadata?: { remote_text: true } } {
+  return error instanceof Error && quotesServer.has(error) ? { metadata: { remote_text: true } } : {};
 }

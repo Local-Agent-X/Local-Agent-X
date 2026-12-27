@@ -19,10 +19,10 @@
  *
  * It states NO verdict — see page-structure.ts. It returns numbers and lists.
  */
-import type { ToolDefinition } from "../types.js";
+import type { ToolDefinition, ToolResult } from "../types.js";
 import { wrapExternalContent } from "../sanitize.js";
 import { ok, err } from "./result-helpers.js";
-import { canonicalFetch, BROWSER_USER_AGENT, BROWSER_ACCEPT_LANGUAGE } from "./web-egress.js";
+import { canonicalFetch, EgressRedirectBlocked, BROWSER_USER_AGENT, BROWSER_ACCEPT_LANGUAGE } from "./web-egress.js";
 import { EMULATION_PRESETS } from "../browser/emulation.js";
 import { comparePages, type SideInput } from "./page-structure.js";
 
@@ -34,6 +34,18 @@ const MAX_HTML_BYTES = 2_000_000;
 /** Headings echoed back per list. A page with more than this is pathological
  *  and the point is made by the first few either way. */
 const MAX_LISTED = 40;
+
+/** A page answered with an error status. `statusText` is that server's own words. */
+class PageStatusError extends Error {
+  constructor(status: number, readonly statusText: string) { super(`HTTP ${status} ${statusText}`); }
+}
+
+/** A side that could not be loaded. The result says outside text is in it when
+ *  the server's status text is, or a refused address it redirected to. */
+function sideFailure(side: "a" | "b", url: string, e: unknown): ToolResult {
+  const remote = e instanceof PageStatusError ? e.statusText !== "" : e instanceof EgressRedirectBlocked && e.blockedUrl !== url;
+  return err(`Could not fetch ${side} (${url}): ${(e as Error).message}`, remote ? { remote_text: true } : undefined);
+}
 
 async function fetchAs(url: string, userAgent: string, signal?: AbortSignal): Promise<string> {
   const res = await canonicalFetch(url, {
@@ -49,7 +61,7 @@ async function fetchAs(url: string, userAgent: string, signal?: AbortSignal): Pr
     },
     timeoutMs: 30_000,
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+  if (!res.ok) throw new PageStatusError(res.status, res.statusText);
   const body = await res.text();
   if (signal?.aborted) throw new Error("aborted");
   return body.length > MAX_HTML_BYTES ? body.slice(0, MAX_HTML_BYTES) : body;
@@ -92,12 +104,12 @@ export const comparePagesTool: ToolDefinition = {
     try {
       sideA = await loadSide(aUrl, signal);
     } catch (e) {
-      return err(`Could not fetch a (${aUrl}): ${(e as Error).message}`);
+      return sideFailure("a", aUrl, e);
     }
     try {
       sideB = await loadSide(bUrl, signal);
     } catch (e) {
-      return err(`Could not fetch b (${bUrl}): ${(e as Error).message}`);
+      return sideFailure("b", bUrl, e);
     }
 
     const report = comparePages(sideA, sideB);

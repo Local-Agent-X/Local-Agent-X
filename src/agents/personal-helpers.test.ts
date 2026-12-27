@@ -25,6 +25,8 @@ const { parseHelpers, runAgentHelper } = await import("./personal-helpers.js");
 const { createPersonalHelperTools } = await import("./personal-helper-tools.js");
 const { personalRunTools } = await import("./personal-runs.js");
 const { storeUpload } = await import("../server/upload-store.js");
+const { applyResultTaintPolicy, setPreExecuteTaintFloor } = await import("../tool-execution/sensitive-read-taint.js");
+const { clearExternalIngestion, hasExternalIngestion } = await import("../data-lineage/external.js");
 
 const scripts = mkdtempSync(join(tmpdir(), "lax-helper-scripts-"));
 const store = AgentTemplateStore.getInstance();
@@ -177,6 +179,30 @@ describe("the helper tools", () => {
     const notAgent = await helperRead.execute({ helper: "calendar", _sessionId: "chat-plain" });
     expect(notAgent.isError).toBe(true);
     expect(agentBindings().get("chat-plain")).toBeNull();
+  });
+
+  it("a failed helper marks the chat as having read outside content when its output is in the result, and only then", async () => {
+    const script = (name: string, body: string) => {
+      const path = join(scripts, `${name}.cjs`);
+      writeFileSync(path, body);
+      return { name, description: "Reads", path };
+    };
+    const { chatId } = mya([
+      script("says-why", 'console.log("the calendar service said: green umbrella"); process.exitCode = 3;'),
+      script("says-nothing", "process.exitCode = 3;"),
+    ]);
+    const marks = async (helper: string): Promise<{ text: string; marked: boolean }> => {
+      clearExternalIngestion(chatId);
+      const args = { helper, _sessionId: chatId };
+      const result = await helperRead.execute(args);
+      expect(result.isError).toBe(true);
+      applyResultTaintPolicy("helper_read", args, chatId, result, setPreExecuteTaintFloor("helper_read", args, chatId));
+      return { text: String(result.content), marked: hasExternalIngestion(chatId) };
+    };
+    expect(await marks("says-why")).toEqual({ text: expect.stringContaining("green umbrella"), marked: true });
+    expect(await marks("says-nothing")).toEqual({ text: expect.stringContaining("(no output)"), marked: false });
+    expect(await marks("not-there")).toEqual({ text: expect.stringContaining("No helper named"), marked: false });
+    clearExternalIngestion(chatId);
   });
 
   it("an agent with both kinds reads only through helper_read and changes only through helper_run", async () => {

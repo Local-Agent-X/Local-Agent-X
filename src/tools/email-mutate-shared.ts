@@ -8,6 +8,7 @@
  * question slightly differently.
  */
 import type { ToolResult } from "../types.js";
+import { mailServerWords } from "./email-login-help.js";
 import type { argReader } from "./email-tool-args.js";
 import {
   type EmailHeader,
@@ -56,8 +57,10 @@ export interface Resolved {
   folder: string;
 }
 
-export function fail(content: string): ToolResult {
-  return { content, isError: true };
+/** A failed result. `cause` is the error whose message `content` holds, if any:
+ *  the result says so when the mail server's words are in it. */
+export function fail(content: string, cause?: unknown): ToolResult {
+  return { content, isError: true, ...mailServerWords(cause) };
 }
 
 /** Resolve the folder list and the source folder's real path, ON THE CALLER'S
@@ -70,7 +73,7 @@ export async function resolveFolder(session: ImapSession, requested: string): Pr
   try {
     folders = await session.listFolders();
   } catch (err) {
-    return fail(`Could not list the mailbox's folders, so the folder to act on could not be verified: ${(err as Error).message}`);
+    return fail(`Could not list the mailbox's folders, so the folder to act on could not be verified: ${(err as Error).message}`, err);
   }
   // Case-insensitive, because INBOX is case-insensitive by RFC and models
   // routinely write "inbox". The SERVER's spelling is what gets used.
@@ -101,6 +104,7 @@ export function openFailure(err: MailboxOpenError): ToolResult {
     `${err.message}. `
     + `Some entries in a folder list are containers that hold other folders and cannot be opened directly — `
     + `call email_folders and pick a folder that actually holds mail. Nothing was changed.`,
+    err.reason,
   );
 }
 

@@ -134,7 +134,7 @@ export const emailMark: ToolDefinition = {
         };
       } catch (err) {
         if (err instanceof MailboxOpenError) return openFailure(err);
-        return fail(`Failed to mark messages in "${folder}": ${(err as Error).message}`);
+        return fail(`Failed to mark messages in "${folder}": ${(err as Error).message}`, err);
       }
     });
   },

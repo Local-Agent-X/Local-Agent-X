@@ -366,17 +366,6 @@ function rowText(row: unknown): string {
   return typeof content === "string" ? content : JSON.stringify(content ?? "");
 }
 
-function currentUserTurn(priorMessages: unknown[] | undefined): { text: string; turnTail: string } {
-  if (!priorMessages) return { text: "", turnTail: "" };
-  for (let i = priorMessages.length - 1; i >= 0; i--) {
-    const message = priorMessages[i] as { role?: string; content?: unknown };
-    if (message.role === "user" && typeof message.content === "string") {
-      return { text: message.content, turnTail: priorMessages.slice(i + 1).map(rowText).join("\n") };
-    }
-  }
-  return { text: "", turnTail: "" };
-}
-
 /** Any row carries an untrusted-content marker. No last-user-row anchor (unlike
  *  cleanTurnForModelSelfSave): a mid-turn user row — inject-drain commits injects
  *  as plain user rows — cannot shift the window past a marked tool result. For
@@ -390,14 +379,16 @@ export function rowsContainUntrustedMarker(rows: readonly unknown[]): boolean {
 // overlap + number checks) is the user's own words, which cannot be laundered
 // external content. Off-box laundering is guarded one level up by the
 // session-level ingestion taint and here by the untrusted-content markers.
+// `typed` is what the owner typed in this turn, as the one function that knows
+// says it (tool-execution/unnamed-delete-gate.ts ownerTyped): a row in the
+// user's role may be the harness's, the app's or somebody else's, so this gate
+// is given no rows to pick one from.
 export function trustedCurrentUserEvidence(
   request: MemoryPromotionRequest,
-  priorMessages: unknown[] | undefined,
+  typed: string,
 ): { userMessage: string; evidenceSpan: string } | null {
-  const turn = currentUserTurn(priorMessages);
-  const userMessage = turn.text;
-  if (!userMessage || UNTRUSTED_MARKERS.test(userMessage)) return null;
-  return supportedBy(userMessage, request.content) ? { userMessage, evidenceSpan: userMessage } : null;
+  if (!typed || UNTRUSTED_MARKERS.test(typed)) return null;
+  return supportedBy(typed, request.content) ? { userMessage: typed, evidenceSpan: typed } : null;
 }
 
 export function stampTrustedUserPromotion(args: Record<string, unknown>, request: MemoryPromotionRequest, evidence: { userMessage: string; evidenceSpan: string }): void {
@@ -409,12 +400,15 @@ export function stampTrustedUserPromotion(args: Record<string, unknown>, request
 // (hasExternalIngestion) is sticky across the whole session, but a single turn
 // can carry untrusted content BEFORE that flag is set — an external-marker
 // wrapper injected into the user span or into a tool result the model may now
-// be paraphrasing. Scan the whole current turn (user span + everything after
-// it) for the markers; a clean local tool result does NOT block the save —
-// on a clean session there is no off-box content to launder.
+// be paraphrasing. Scan the newest user-role row, whoever wrote it, and
+// everything after it for the markers; a clean local tool result does NOT block
+// the save — on a clean session there is no off-box content to launder.
 export function cleanTurnForModelSelfSave(priorMessages: unknown[] | undefined): boolean {
-  const turn = currentUserTurn(priorMessages);
-  return !UNTRUSTED_MARKERS.test(turn.text) && !UNTRUSTED_MARKERS.test(turn.turnTail);
+  const from = (priorMessages ?? []).findLastIndex((row) => {
+    const { role, content } = row as { role?: string; content?: unknown };
+    return role === "user" && typeof content === "string";
+  });
+  return from < 0 || !rowsContainUntrustedMarker(priorMessages!.slice(from));
 }
 
 export const CLEAN_SELF_SOURCE_SUFFIX = ":clean-self";

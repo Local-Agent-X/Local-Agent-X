@@ -44,7 +44,7 @@ import { AGENT_NOTES_TARGET } from "../memory/agent-notes.js";
 import { sessionExposed } from "./injection-exposure.js";
 import { classifyShellTier, isShellTierTool } from "./shell-approval-tier.js";
 import { getSandboxStatus } from "../sandbox/index.js";
-import { takeUnnamedDeleteDecision, UNNAMED_DELETE_DECLINED_TEXT, UNNAMED_DELETE_USE_TRASH_TEXT } from "./unnamed-delete-gate.js";
+import { ownerTyped, takeUnnamedDeleteDecision, UNNAMED_DELETE_DECLINED_TEXT, UNNAMED_DELETE_USE_TRASH_TEXT } from "./unnamed-delete-gate.js";
 import { secretEnvGate } from "./secret-env-approval.js";
 import { createLogger } from "../logger.js";
 import { attendedRun, buildRunsUnasked, nobodyWatching, parkOrRefuse, takeUserGrant, unattendedAdvice } from "./deferred-call.js";
@@ -122,8 +122,8 @@ function logCard(ctx: Parameters<Phase>[0], need: string): void {
 }
 
 /**
- * The memory saves that need no card, each stamped with why: the user's own
- * words this turn, the model's own reasoning on a clean session, or a personal
+ * The memory saves that need no card, each stamped with why: what the owner
+ * typed this turn, the model's own reasoning on a clean session, or a personal
  * agent that read only sites its user trusts it to learn from. True when the
  * save was stamped and may go on; false falls through to the rules after.
  */
@@ -135,7 +135,7 @@ function savesWithoutACard(ctx: ToolCallContext, promotion: MemoryPromotionReque
   // itself be laundered injection, so the silent stamp-and-continue path is
   // off — the promotion falls through to interactive approval (and therefore
   // hard-blocks in unattended runs, same as any risky promotion).
-  const trustedEvidence = sessionClean ? trustedCurrentUserEvidence(promotion, prior) : null;
+  const trustedEvidence = sessionClean ? trustedCurrentUserEvidence(promotion, ownerTyped(ctx, "turn")) : null;
   if (trustedEvidence) {
     stampTrustedUserPromotion(ctx.args, promotion, trustedEvidence);
     return true;

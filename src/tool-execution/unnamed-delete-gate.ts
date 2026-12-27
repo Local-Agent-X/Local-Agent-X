@@ -44,6 +44,8 @@ import { resolveAgentPath } from "../workspace/paths.js";
 import { folderFileCount } from "../tools/delete-folder.js";
 import { isHarnessRow } from "../harness-rows.js";
 import { containsHarnessMarker } from "../harness-text.js";
+import { learnableText, turnStarterOf, typedMidTurnOf } from "../session/turn-starter.js";
+import { userAuthoredRequest } from "../slash-commands.js";
 import { shellDeletes, shellDeleteTargets } from "../security/layer/shell-delete-targets.js";
 import { commandsBashRuns } from "../security/layer/shell-source-text.js";
 import { agentMadeFolderHoldsOnlyNew } from "./agent-made-folder.js";
@@ -98,25 +100,61 @@ export function currentHumanText(priorMessages: readonly ChatCompletionMessagePa
   return "";
 }
 
-/** Everything a person wrote in this history, by the same row test: every
- *  human row, minus any carrying untrusted-content markers. */
-function allHumanText(priorMessages: readonly ChatCompletionMessageParam[] | undefined): string {
-  return (priorMessages ?? []).filter(isHumanRow).map((m) => m.content).filter((c) => !UNTRUSTED.test(c)).join("\n");
-}
-
 /** Text a client marked as pasted: the user put it there and may not have
  *  written it, or read it. */
 const PASTED = /<pasted_content\b[^>]*>[\s\S]*?(?:<\/pasted_content\b[^>]*>|$)/gi;
 
+/** `text` as the owner's words: a slash command as they typed it, "" when it
+ *  carries outside content or the harness's own text. */
+function wordsIn(text: string): string {
+  return containsHarnessMarker(text) || UNTRUSTED.test(text) ? "" : userAuthoredRequest(text);
+}
+
+/** Whether `row` is `text`, typed mid-run: alone, or with the files sent with it named after it. */
+function isRowOfTyped(row: ChatCompletionMessageParam, text: string): boolean {
+  const said = text.trimStart();
+  return row.content === said || (typeof row.content === "string" && row.content.startsWith(`${said}\n\n`));
+}
+
 /**
- * What the owner typed in this chat, for a turn that is theirs: "" when another
- * agent's or an app's message opened it, or when this is a worker's or a
- * scheduled run, whose user message is the task somebody else wrote. A paste is
- * not typing: it may be a web page.
+ * What the owner typed: their newest message of this turn (`turn`), or that and
+ * every earlier message of the chat (`chat`). Asked for what a memory save
+ * rests on, and for the secret values the owner gave (enforce-policy.ts).
+ *
+ * "" for a worker's, a scheduled job's or a dream's run, whose user message is a
+ * task somebody else wrote. A chat turn, typed or spoken, has no run id: only a
+ * spawned agent's run, a call over the MCP bridge and the memory self-test have
+ * one, and none of them is the owner typing.
+ *
+ * Who wrote the message that opened the turn is the turn's record
+ * (session/turn-starter.ts learnableText): of one the app posted, only what the
+ * owner typed in it; of one the page wrote for a button, nothing. In a turn
+ * another person, another agent or an app opened, nothing said before it speaks
+ * for it either. What the owner types while a turn runs is on record by its op
+ * (typedMidTurnOf) and is theirs whoever opened it. Who sent an earlier message
+ * is not kept on its row, so each counts by the row test alone. A slash command
+ * counts as typed, without the protocol the app put around it. A paste is not
+ * typing: it may be a web page.
  */
-export function ownerTyped(ctx: { priorMessages?: readonly ChatCompletionMessageParam[]; callContext: string; runId?: string }): string {
+export function ownerTyped(
+  ctx: { priorMessages?: readonly ChatCompletionMessageParam[]; callContext: string; runId?: string; sessionId?: string; operationId?: string },
+  span: "turn" | "chat" = "chat",
+): string {
   if (ctx.callContext === "delegated" || ctx.callContext === "cron" || ctx.runId !== undefined) return "";
-  return outsideMessageOpensTurn(ctx.priorMessages) ? "" : allHumanText(ctx.priorMessages).replace(PASTED, "\n");
+  const midRun = typedMidTurnOf(ctx.operationId);
+  const said = (texts: readonly string[]) => texts.filter(Boolean).join("\n").replace(PASTED, "\n");
+  if (span === "turn" && midRun.length > 0) return said([wordsIn(midRun.at(-1)!)]);
+  const midRunWords = midRun.map(wordsIn);
+  if (turnStarterOf(ctx.sessionId)?.who === "other" || outsideMessageOpensTurn(ctx.priorMessages)) return said(midRunWords);
+  const rows = (ctx.priorMessages ?? []).filter((m) => m.role === "user" && !isHarnessRow(m));
+  // Behind what was typed mid-run stands the message the turn's record is about.
+  for (let i = 0; i < midRun.length && rows.length > 0 && midRun.some((text) => isRowOfTyped(rows.at(-1)!, text)); i++) rows.pop();
+  // A row that is no person's words stays in the list as "", so an older one
+  // never stands in for the newest.
+  const written = rows.map((m) => (typeof m.content === "string" ? wordsIn(m.content) : ""));
+  const newest = written.pop();
+  const typed = newest ? learnableText(ctx.sessionId ?? "", newest) : "";
+  return said(span === "turn" ? [typed] : [...written, typed, ...midRunWords]);
 }
 
 /** How many messages a person wrote in this history, by the same row test. */

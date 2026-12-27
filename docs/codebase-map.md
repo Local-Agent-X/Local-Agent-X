@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 257 | 39 | XL |  |
 | `src/security/` | 246 | 93 | XL | 2 |
 | `src/tools/` | 216 | 320 | XL | 3 |
-| `src/session/` | 202 | 24 | L |  |
+| `src/session/` | 203 | 24 | L |  |
 | `src/tool-execution/` | 151 | 114 | XL | 2 |
 | `src/canonical-loop/` | 118 | 355 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
@@ -311,7 +311,6 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/orchestrator/manager.ts` — 330+ code lines (cap 350)
 - `src/canonical-loop/container-runtime-projection.ts` — 330+ code lines (cap 350)
 - `src/mcp-client/index.ts` — 330+ code lines (cap 350)
-- `src/memory/promotion-gate.ts` — 330+ code lines (cap 350)
 - `src/memory/tools/facts.ts` — 330+ code lines (cap 350)
 - `src/net/egress-proxy-core.ts` — 330+ code lines (cap 350)
 - `src/secrets.ts` — 330+ code lines (cap 350)
@@ -321,6 +320,7 @@ job. Comments are free: never cut them to fit.
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)
 - `src/browser/manager.ts` — 320+ code lines (cap 350)
 - `src/canonical-loop/adapters/tool-call-text-corpus.ts` — 320+ code lines (cap 350)
+- `src/memory/promotion-gate.ts` — 320+ code lines (cap 350)
 - `src/plugin-system.ts` — 320+ code lines (cap 350)
 - `src/protocols/learned-lifecycle.ts` — 320+ code lines (cap 350)
 - `src/sandbox/docker-execution-runtime.ts` — 320+ code lines (cap 350)

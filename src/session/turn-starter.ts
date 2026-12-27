@@ -94,7 +94,7 @@ export function startedWithAppWords(sessionId: string): boolean {
 }
 
 /** What the owner typed while a turn ran, by the turn's op, from the step that
- *  read it (turn-loop/inject-drain.ts) to the save (canonical-run.ts). Kept by
+ *  read it (turn-loop/inject-drain.ts) to the save (canonical-run.ts) and the gates (typedMidTurnOf). Kept by
  *  op, not session: a stopped turn's session may already be on its next turn. */
 const typedMidTurn = new Map<string, string[]>();
 const TYPED_MID_TURN_OPS_MAX = 64;
@@ -108,6 +108,12 @@ export function noteTypedMidTurn(opId: string, text: string): void {
   // An op no live request saves (one resumed after a restart) never takes its
   // entry; the oldest such go first.
   while (typedMidTurn.size > TYPED_MID_TURN_OPS_MAX) typedMidTurn.delete(typedMidTurn.keys().next().value!);
+}
+
+/** What the owner has typed so far while op `opId` runs, in order. Left in place
+ *  for the save that takes it (takeTypedMidTurn). */
+export function typedMidTurnOf(opId: string | undefined): readonly string[] {
+  return (opId && typedMidTurn.get(opId)) || [];
 }
 
 /** What the owner typed while op `opId` ran, in order; forgotten once taken. */

@@ -23,7 +23,7 @@ import { runAsSideWork } from "../local-runtimes/conversation-quiet.js";
 import { getSessionProject } from "../session/project.js";
 import { privateSessionInScope, runForSession } from "../session/private-session.js";
 import { createLogger } from "../logger.js";
-import { createUserEvidenceCapability } from "./promotion-gate.js";
+import { copyTypedLogLine } from "./promotion-gate.js";
 
 const logger = createLogger("memory.manager");
 
@@ -319,28 +319,11 @@ export class MemoryManager {
     // is not asked for, so what it was waiting on stays for a turn of theirs.
     if (!typed.trim()) return;
     try {
-      const userSnippet = typed.slice(0, 300).replace(/\n/g, " ");
       // The daily log is read by every chat and by cloud models: a private
       // chat's own words stay in its transcript, which memory search indexes.
-      if (userSnippet.length > 10 && !privateSessionInScope()) {
-        const content = `User: ${userSnippet}`;
-        const target = this.index.getDailyLogPath();
-        const sessionId = input.sessionId ?? "default";
-        const capability = createUserEvidenceCapability({
-          content, target, source: "persist-turn", sessionId,
-          provenance: "user_statement", confidence: 1,
-          userMessage: typed, evidenceSpan: typed.slice(0, 300),
-        });
-        appendToDailyLogSafely({
-          memory: this.index,
-          source: "auto-extract",
-          content,
-          sessionId: input.sessionId,
-          promotion: {
-            origin: "user_statement", capability, evidenceContent: content, target, source: "persist-turn",
-            sessionId, provenance: "user_statement", confidence: 1,
-          },
-        });
+      if (typed.length > 10 && !privateSessionInScope()) {
+        const line = copyTypedLogLine({ typed, log: this.index, sessionId: input.sessionId ?? "default" });
+        if (line) appendToDailyLogSafely({ memory: this.index, source: "auto-extract", sessionId: input.sessionId, ...line });
       }
     } catch (e) {
       logger.warn("appendDailyLog failed:", (e as Error).message);

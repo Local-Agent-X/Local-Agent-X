@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { normalizeFactLine, splitDeclaredFacts, splitMultiFactBlob } from "./fact-split.js";
 import { EXTERNAL_CONTENT_EVIDENCE_RE } from "../external-content-markers.js";
+import { sanitizeForMemory } from "../sanitize.js";
 import { splitWords } from "./text-utils.js";
 
 export type MemoryContentOrigin =
@@ -81,6 +82,40 @@ export function createUserEvidenceCapability(input: Omit<MemoryPromotionClaims, 
     throw new Error("proposed memory is not supported by the current user span");
   }
   return mint({ ...input, origin: "user_statement" });
+}
+
+const TYPED_COPY_MAX = 300;
+
+/** The first TYPED_COPY_MAX characters of `text`, ending before a character that
+ *  would be cut in half (an emoji, a letter with its accents). */
+function startOf(text: string): string {
+  const cut = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text).containing(TYPED_COPY_MAX)?.index;
+  if (cut === undefined) return text;
+  if (cut > 0) return text.slice(0, cut);
+  // One character longer than the whole copy: only a surrogate pair is kept together.
+  return text.slice(0, TYPED_COPY_MAX).replace(/[\uD800-\uDBFF]$/, "");
+}
+
+/**
+ * The daily log's "User:" line for a turn, and the promotion that lets it be
+ * written. The line carries the user's label because it is a copy of what they
+ * typed, made here: the caller gives the typed text and gets the line back, and
+ * cannot give a line. No model wrote it, so no words are compared.
+ * The promotion names no `evidenceContent` and no `target`, so the gate checks
+ * the text and the file being written: only this copy, only in the daily log.
+ * Null when the write's own cleaning (sanitizeForMemory) leaves nothing of the
+ * copy: blanks, or characters nobody can see. For MemoryManager's turn only
+ * (promotion-gate.typed-log-line.test.ts lists who may name it).
+ */
+export function copyTypedLogLine(turn: { typed: string; log: { getDailyLogPath(): string }; sessionId: string }): { content: string; promotion: MemoryPromotionContext } | null {
+  const copy = startOf(turn.typed).replace(/\n/g, " ");
+  if (!sanitizeForMemory(copy)) return null;
+  const content = `User: ${copy}`;
+  const label = {
+    sessionId: turn.sessionId, source: "persist-turn",
+    origin: "user_statement" as const, provenance: "user_statement", confidence: 1,
+  };
+  return { content, promotion: { ...label, capability: mint({ ...label, content, target: turn.log.getDailyLogPath() }) } };
 }
 
 export function createInternalMemoryCapability(claims: Omit<MemoryPromotionClaims, "origin">): MemoryPromotionCapability {

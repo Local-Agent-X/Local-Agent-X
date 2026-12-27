@@ -165,7 +165,12 @@ describe("a folder with an ASCII name", () => {
   });
 
   it("is looked up exactly as before in any ASCII message", () => {
-    const names = ["a", "b", "ab", "a-b", "a.b", "b_a", "1", "a1", "ba", "bb", "aa", "b1", "1a", "11"];
+    // Many, so that some message names the twelve that fill the cap on Linux too:
+    // there `a.` is no folder, while Windows drops the dot and finds `a` again.
+    const names = [
+      "a", "b", "ab", "a-b", "a.b", "b_a", "1", "a1", "ba", "bb", "aa", "b1", "1a", "11",
+      "1b", "aaa", "aab", "aba", "baa", "abb", "bab", "bba", "bbb", "a_", "b_", "1_", "a-", "b-", "1-",
+    ];
     names.forEach(folder);
     folder(join("a", "b"));
     const next = randomFrom(11);

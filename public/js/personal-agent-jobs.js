@@ -64,7 +64,7 @@ var laxAgentJobs = (function () {
     if (job.id && agent) {
       var run = el('button', 'own-copy-btn quiet', 'Run now');
       run.type = 'button';
-      run.title = 'Run this job in the background now. Its report lands in this chat; anything that sends or changes something waits for your approval.';
+      run.title = 'Run this job in the background now. Its report lands in this chat, a question for you in your inbox.';
       run.addEventListener('click', function () {
         run.disabled = true;
         apiFetch('/api/personal-agents/' + encodeURIComponent(agent.id) + '/jobs/' + encodeURIComponent(job.id) + '/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })

@@ -7,7 +7,8 @@
 // (PATCH trustedSites, src/agents/personal-trusted-sites.ts). It saves without
 // asking only when everything its chat read is on this list.
 //
-// paint(box, agent) draws the field; read(box) gives the list to save.
+// paint(box, agent) draws the field; read(box) gives the list to save. What
+// trust in a site settles is said in the server's words (ask-texts.js).
 window.laxAgentTrusted = (function () {
   function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -17,7 +18,7 @@ window.laxAgentTrusted = (function () {
   }
 
   function paint(box, agent) {
-    box.appendChild(el('div', 'collab-card-note', 'Sites ' + agent.name + ' works on, that you trust. On these it fills in and submits forms (Apply, Save, Confirm) and enters what you gave it without asking, and after reading only these it saves what it learned without asking. Deleting, paying, sending a message and publishing still ask, here too. It never lets a page tell it what to do: that check stays on for every site.'));
+    box.appendChild(window.laxAskTexts.put(el('div', 'collab-card-note'), function (texts) { return texts.agent.trusted; }));
     var area = el('textarea', 'agent-card-input agent-trusted-sites');
     area.rows = 3;
     area.placeholder = 'One site per line, e.g. thrivemetrics.com';

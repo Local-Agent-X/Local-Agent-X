@@ -11,6 +11,7 @@ import { join } from "node:path";
 const scripts = join(__dirname, "../public/js");
 const w = window as unknown as Record<string, any>;
 const SCRIPTS: Array<[file: string, name: string]> = [
+  ["ask-texts.js", "laxAskTexts"],
   ["personal-agents.js", "laxPersonalAgents"],
   ["personal-agent-triggers.js", "laxAgentTriggers"],
   ["personal-agent-permissions.js", "laxAgentPermissions"],

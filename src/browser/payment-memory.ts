@@ -12,11 +12,15 @@
  * mail the code came in) and other tabs (a window the shop opens, one the agent
  * opens itself), so where else the session has been ends nothing: only time does.
  *
- * A site led to a payment when one of its pages led the tab to a payment
- * company's page or to one that takes a card, by the browser's own list of
- * where the tab has been (an address someone typed was led to by nobody), or
- * when a payment company's button or form on it was pressed. The shop's last
- * button after PayPal's page looks like any other.
+ * A site is where a payment is finished when a payment company's page, or one
+ * that takes a card, led the tab on to it, by the browser's own list of where
+ * the tab has been: the shop's last button after PayPal's page looks like any
+ * other. Where the tab came from says nothing: an invoice is opened from mail
+ * or a search, and the way back there is a step back or an address, not a link.
+ * A payment page in a window of its own leads nowhere, so there the page that
+ * opened it counts, and so does one a payment company's button or form was
+ * pressed on. Not known: a mail whose invoice link opened a new tab, which is
+ * asked about like a shop that opened one.
  *
  * AFTER_CARD_MS is half an hour from when the site last showed a card or led on. A bank's
  * check may stand open for ten minutes, a code can take minutes to arrive by
@@ -48,12 +52,24 @@ interface Seen {
 
 let pages = new WeakMap<Page, Seen>();
 const views = new Map<string, Seen>();
-type Why = "took card details" | "led to a payment page";
+type Why = "took card details" | "led to a payment page" | "was reached from a payment page";
 /** Session → site → what it last did, and when. */
 const paymentSites = new Map<string, Map<string, { why: Why; at: number }>>();
-/** Tab → the steps in it already gone by, by the browser's own number. */
-let pageSteps = new WeakMap<Page, Set<number>>();
-const viewSteps = new Map<string, Set<number>>();
+/** The number of the step put before a tab's own for the page that opened it. */
+export const OPENER_STEP = -1;
+/** What is known of a tab's steps, each by the browser's own number. */
+interface Been {
+  /** Payment pages already noted. */
+  gone: Set<number>;
+  /** Pages that showed a card. */
+  cards: Set<number>;
+  /** Pages a payment page led to, already noted. */
+  reached: Set<number>;
+  /** The payment page the tab was last seen on, and its place in the list. */
+  last?: { n: number; id: number; url: string };
+}
+let pageBeen = new WeakMap<Page, Been>();
+const viewBeen = new Map<string, Been>();
 /** Tab → the tab whose page opened it. */
 let pageOpeners = new WeakMap<Page, Tab>();
 const viewOpeners = new Map<string, Tab>();
@@ -92,28 +108,54 @@ export function noteOpened(tab: Tab, opener: Tab): void {
 }
 export const openerOf = (tab: Tab): Tab | undefined => (typeof tab === "string" ? viewOpeners.get(tab) : pageOpeners.get(tab));
 
+function beenIn(tab: Tab): Been {
+  const been = (typeof tab === "string" ? viewBeen.get(tab) : pageBeen.get(tab)) ?? { gone: new Set(), cards: new Set(), reached: new Set() };
+  if (typeof tab === "string") putLast(viewBeen, tab, been, MOST_VIEWS); else pageBeen.set(tab, been);
+  return been;
+}
+
 const isCompanyPage = (url: string): boolean => moneyPageReason(url) !== null && !isPublicPageOfCompany(url);
 
-/** The site whose page led to the nth step: past the company's own pages and
- *  others of the step's site. */
-function noteLedTo(sessionId: string, steps: readonly TabStep[], n: number): void {
-  for (let i = n; i > 0 && steps[i].led; i--) {
-    const { url } = steps[i - 1], site = siteOf(url);
-    if (!site || isCompanyPage(url) || site === siteOf(steps[n].url)) continue;
-    noteSite(sessionId, url, "led to a payment page");
+/** The way on from a payment page: `from` is the step after the one at `paid`.
+ *  The first other site its pages led the tab to is where the payment is
+ *  finished; a page the person went back to, or gave the address of, is not. */
+function noteReached(sessionId: string, been: Been, steps: readonly TabStep[], from: number, paid: string): void {
+  for (let i = from; steps[i]?.led; i++) {
+    const { id, url } = steps[i], site = siteOf(url);
+    if (!site || isCompanyPage(url) || site === siteOf(paid)) continue;
+    if (!been.reached.has(id)) noteSite(sessionId, url, "was reached from a payment page");
+    been.reached.add(id);
     return;
   }
 }
 
-/** Note the payment companies' pages the tab has been to, each once. The one it
- *  is on counts for as long as it is there. */
+/** The page that opened this tab, when the tab came from it straight to the
+ *  payment page at step n: a window that pays sends its own tab nowhere, and
+ *  the shop behind it goes on. */
+function noteOpener(sessionId: string, steps: readonly TabStep[], n: number): void {
+  const opener = steps[0];
+  if (opener?.id !== OPENER_STEP || isCompanyPage(opener.url) || siteOf(opener.url) === siteOf(steps[n].url)) return;
+  const straight = steps.slice(1, n + 1).every(({ led, url }) => led && (!siteOf(url) || isCompanyPage(url) || siteOf(url) === siteOf(steps[n].url)));
+  if (straight) noteSite(sessionId, opener.url, "led to a payment page");
+}
+
+/** Note where the payment pages in the tab's list led it. Called at every
+ *  press, before the page is read. */
 export function noteSteps(sessionId: string, tab: Tab, steps: readonly TabStep[]): void {
-  const gone = (typeof tab === "string" ? viewSteps.get(tab) : pageSteps.get(tab)) ?? new Set<number>();
+  const been = beenIn(tab), at = steps.findIndex((step) => step.now);
+  if (at < 0) return;
+  // A page that puts the next one in its own place leaves the list. What stands
+  // there now came from it, unless a press was seen on an earlier page since.
+  const { last } = been;
+  if (last && steps[last.n]?.id !== last.id && at >= last.n) noteReached(sessionId, been, steps, last.n, last.url);
+  if (last && (steps[last.n]?.id !== last.id || at < last.n)) been.last = undefined;
   steps.forEach(({ id, url, now }, n) => {
-    if (isCompanyPage(url) && (now || !gone.has(id))) noteLedTo(sessionId, steps, n);
-    gone.add(id);
+    if (!isCompanyPage(url) && !been.cards.has(id)) return;
+    noteReached(sessionId, been, steps, n + 1, url);
+    if (now || !been.gone.has(id)) noteOpener(sessionId, steps, n);
+    been.gone.add(id);
+    if (now) been.last = { n, id, url };
   });
-  if (typeof tab === "string") putLast(viewSteps, tab, gone, MOST_VIEWS); else pageSteps.set(tab, gone);
 }
 
 /** Note the page a press was read on, and say what is known of it. */
@@ -124,7 +166,8 @@ export function notePage(sessionId: string, tab: Tab, facts: PressFacts, backend
   const shows = cardPageReason(facts);
   if (shows) {
     noteSite(sessionId, facts.url, "took card details");
-    noteLedTo(sessionId, steps, steps.findIndex((step) => step.now));
+    const at = steps.find((step) => step.now);
+    if (at) { beenIn(tab).cards.add(at.id); noteSteps(sessionId, tab, steps); }
   }
   const card = shows ?? (seen?.page === page ? seen.card : null);
   const now = { page, backendUrl, card };
@@ -144,6 +187,6 @@ export function pageUnread(sessionId: string, tab: Tab, url: string): { read: bo
 
 /** Test seam. */
 export function _resetPaymentMemoryForTest(): void {
-  pages = new WeakMap(); pageSteps = new WeakMap(); pageOpeners = new WeakMap();
-  for (const map of [views, viewSteps, viewOpeners, paymentSites]) map.clear();
+  pages = new WeakMap(); pageBeen = new WeakMap(); pageOpeners = new WeakMap();
+  for (const map of [views, viewBeen, viewOpeners, paymentSites]) map.clear();
 }

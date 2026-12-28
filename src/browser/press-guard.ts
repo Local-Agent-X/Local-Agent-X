@@ -22,7 +22,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Page } from "playwright";
 import { beginsPayment, isOwnApp, pageKeyOf, paymentPressReason, type PressFacts } from "./payment-page.js";
-import { notePage, notePaymentBegun, noteSteps, openerOf, pageUnread, _resetPaymentMemoryForTest } from "./payment-memory.js";
+import { notePage, notePaymentBegun, noteSteps, OPENER_STEP, openerOf, pageUnread, _resetPaymentMemoryForTest } from "./payment-memory.js";
 import { pressOnFocus, type PressHow, type PressRead } from "./payment-page-script.js";
 import { tabAddress, tabSteps, readPage, readView, type TabStep } from "./isolated-read.js";
 import type { KeyPress } from "./key-press.js";
@@ -138,7 +138,7 @@ async function unreadable(state: GuardState, tab: Page | string, outdated: boole
 async function stepsTo(tab: Page | string): Promise<TabStep[]> {
   const steps = await tabSteps(tab), opener = openerOf(tab);
   if (opener === undefined || steps.length === 0) return steps;
-  return [{ id: -1, url: await tabAddress(opener), led: false, now: false }, { ...steps[0], led: true }, ...steps.slice(1)];
+  return [{ id: OPENER_STEP, url: await tabAddress(opener), led: false, now: false }, { ...steps[0], led: true }, ...steps.slice(1)];
 }
 
 /** Judge the press about to be made in `tab`; `read` reads what it lands on.

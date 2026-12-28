@@ -111,6 +111,12 @@ export interface DeferredCallRecord {
   callerRole?: Role;
   /** The scheduled job, when the run was one: its deferrals dedupe across runs. */
   cronJobId?: string;
+  /** The personal agent and the job of its the run was for: every run of the
+   *  job has a session and an operation of its own. */
+  agentJob?: string;
+  /** The profile the run had of its own, not the user's general one, and whose
+   *  job set it (tool-execution/approved-call.ts judges the call under it). */
+  pin?: import("../autonomy/profile-store.js").ProfilePin;
   sessionId?: string;
   /** The folder the run's relative paths and shell anchored to when it parked
    *  the call (workspace/paths.ts session work root). The run has ended by the

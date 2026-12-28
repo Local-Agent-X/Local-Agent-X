@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 258 | 39 | XL |  |
 | `src/security/` | 250 | 94 | XL | 2 |
 | `src/tools/` | 217 | 323 | XL | 3 |
-| `src/session/` | 208 | 24 | L |  |
+| `src/session/` | 209 | 24 | L |  |
 | `src/tool-execution/` | 165 | 123 | XL | 1 |
 | `src/canonical-loop/` | 118 | 358 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
@@ -40,8 +40,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/auth/` | 43 | 14 | L |  |
 | `src/threat/` | 43 | 14 | L |  |
 | `src/desktop-contract/` | 42 | 15 | M |  |
+| `src/autonomy/` | 41 | 8 | M |  |
 | `src/agents/` | 40 | 52 | XL |  |
-| `src/autonomy/` | 39 | 8 | M |  |
 | `src/inbox/` | 39 | 9 | L |  |
 | `src/app-runtime/` | 34 | 16 | L |  |
 | `src/context-manager/` | 34 | 19 | M |  |

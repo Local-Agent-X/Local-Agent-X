@@ -82,7 +82,7 @@ export function describeDeferredArgs(args: Record<string, unknown>): string[] {
  *  parks the same call on every run, so its key is the job, not the run. */
 function approvalKey(call: DeferredCallRecord): string {
   const fingerprint = createHash("sha256").update(`${call.toolName}\n${stableJson(call.args)}`).digest("hex").slice(0, 16);
-  const scope = call.cronJobId ? `cron:${call.cronJobId}` : call.opId ?? call.sessionId ?? call.callContext;
+  const scope = call.cronJobId ? `cron:${call.cronJobId}` : call.agentJob ? `agent-job:${call.agentJob}` : call.opId ?? call.sessionId ?? call.callContext;
   return `approval:${scope}:${fingerprint}`;
 }
 

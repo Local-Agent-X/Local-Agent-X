@@ -144,12 +144,14 @@ function sameContent(item: StoredInboxItem, next: ReturnType<typeof fromInput>):
 }
 
 /** The same request to the person, whichever run of the job made it: what they
- *  read and what a yes would run are equal, and only the run is another. */
+ *  read and what a yes would run are equal, and only the run is another: its
+ *  session, its name for the task (the title says it where the person sees
+ *  one), and for a personal agent's job the folder made for that run. */
 function sameRequest(item: StoredInboxItem, next: ReturnType<typeof fromInput>): boolean {
   const { deferredCall: was } = item;
   const { deferredCall: now } = next;
   if (!was || !now) return false;
-  const anyRun = (call: DeferredCallRecord) => ({ ...call, sessionId: undefined, opId: undefined, runId: undefined });
+  const anyRun = (call: DeferredCallRecord) => ({ ...call, sessionId: undefined, opId: undefined, runId: undefined, jobLabel: "", pin: undefined, ...(call.agentJob ? { workRoot: undefined } : {}) });
   return sameContent({ ...item, link: undefined, deferredCall: anyRun(was) }, { ...next, link: undefined, deferredCall: anyRun(now) });
 }
 

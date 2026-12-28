@@ -86,19 +86,24 @@ export const profileStorePath = storeFile;
 // override is keyed by sessionId and lives in memory only — set when the run
 // starts, cleared when it ends. Resolution: a session override wins over the
 // persisted global profile (see getToolDecision).
-const sessionProfiles = new Map<string, ProfileName>();
+const sessionProfiles = new Map<string, ProfilePin>();
+
+/** A session's own profile, and the job whose setting it is. */
+export interface ProfilePin { profile: ProfileName; jobId?: string }
 declareProcessLocalState("autonomy profile", (sessionId) => sessionProfiles.has(sessionId));
 
-export function setSessionProfile(sessionId: string, name: ProfileName): void {
-  sessionProfiles.set(sessionId, name);
+export function setSessionProfile(sessionId: string, name: ProfileName, jobId?: string): void {
+  sessionProfiles.set(sessionId, { profile: name, ...(jobId ? { jobId } : {}) });
 }
+
+export const sessionProfilePin = (sessionId: string): ProfilePin | undefined => sessionProfiles.get(sessionId);
 
 export function clearSessionProfile(sessionId: string): void {
   sessionProfiles.delete(sessionId);
 }
 
 export function getSessionProfile(sessionId: string): ProfileName | undefined {
-  return sessionProfiles.get(sessionId);
+  return sessionProfiles.get(sessionId)?.profile;
 }
 
 /** Copy a parent session's profile override onto a child session, if the
@@ -115,5 +120,5 @@ export function inheritSessionProfile(
   if (!parentSessionId) return undefined;
   const parent = sessionProfiles.get(parentSessionId);
   if (parent) sessionProfiles.set(childSessionId, parent);
-  return parent;
+  return parent?.profile;
 }

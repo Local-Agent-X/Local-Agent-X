@@ -50,6 +50,7 @@ function mkCtx(tools: ToolDefinition[] = [bash]) {
   const ctx = {
     broadcastAll, allAgentTools: tools, config: { workspace: join(dir, "workspace") }, dataDir: dir,
     getActiveOnEvent: () => undefined,
+    cronService: { get: () => undefined },
   } as unknown as ServerContext;
   return { ctx, broadcastAll };
 }

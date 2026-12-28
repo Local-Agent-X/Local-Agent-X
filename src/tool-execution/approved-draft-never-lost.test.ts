@@ -8,6 +8,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dispatchApprovedCall, type ApprovedCallDeps } from "./approved-call.js";
+import { deferUnattendedCall } from "./deferred-call.js";
+import { clearSessionWorkRoot, setSessionWorkRoot } from "../workspace/paths.js";
 import { executeToolCalls } from "./execute-tool.js";
 import { needsUser, blocked } from "../tools/result-helpers.js";
 import { unattendedCall, userGrantOf } from "./internal-args.js";
@@ -15,7 +17,9 @@ import { FLOOR_LINES, isFloor, EVERY_KIND, type AskKind } from "./owner-yes.js";
 import { inboxStore } from "../inbox/index.js";
 import { approveInboxItem } from "../inbox/approvals.js";
 import { activeChats, type ActiveChat } from "../chat-ws/state.js";
-import { saveProfileName } from "../autonomy/profile-store.js";
+import { clearSessionProfile, getSessionProfile, saveProfileName, setSessionProfile } from "../autonomy/profile-store.js";
+import { PROFILE_NAMES, tighterProfile, type ProfileName } from "../autonomy/profiles.js";
+import { agentBindings } from "../session/agent-binding.js";
 import { setAriRequired } from "../ari-kernel/state.js";
 import { SecurityLayer } from "../security/index.js";
 import type { CallContext } from "./context.js";
@@ -172,5 +176,53 @@ describe("an inbox file from before drafts kept their reasons", () => {
     const again = waiting().find((i) => i.body.includes(FLOOR_LINES.money))!;
     expect(await approve(again.id)).toMatchObject({ outcome: "ok" });
     expect(ran).toEqual(["https://api.stripe.com/v1/refunds"]);
+  });
+});
+
+describe("a job with a profile of its own", () => {
+  const RUN = "cron-numbers-1700000000000";
+  async function parkedByJob(profile: ProfileName): Promise<string> {
+    setSessionProfile(RUN, profile, "numbers");
+    toolAsks = "vault-secret";
+    await dispatch(RUN, "cron", "op_job");
+    clearSessionProfile(RUN);
+    expect(waiting()).toHaveLength(1);
+    return waiting()[0].id;
+  }
+
+  it("needs one yes: its call is judged under the job's profile, not the general one", async () => {
+    const id = await parkedByJob("Power");
+    expect(await approve(id, { jobProfile: () => "Power" })).toMatchObject({ outcome: "ok" });
+    expect(ran).toEqual([URL_]);
+    expect(getSessionProfile(RUN)).toBeUndefined();
+  });
+
+  it.each<[string, ProfileName | undefined]>([["tightened", "Normal"], ["removed, or its profile taken away", undefined]])("asks under the tighter rule once the job was %s, and names it", async (_what, now) => {
+    const id = await parkedByJob("Power");
+    expect(await approve(id, { jobProfile: () => now })).toMatchObject({ waits: true });
+    expect(waiting()[0].body).toContain("Your Normal setting asks before");
+    expect(ran).toEqual([]);
+  });
+
+  it("the tighter of two profiles, whichever came first", () => {
+    PROFILE_NAMES.forEach((a, i) => PROFILE_NAMES.forEach((b, j) => expect(tighterProfile(a, b)).toBe(PROFILE_NAMES[Math.min(i, j)])));
+  });
+});
+
+describe("the same call from a later run of a personal agent's job", () => {
+  it("is the item already waiting, though the run, its folder and its task's name are new", async () => {
+    const ids: Array<string | null> = [];
+    const sessions = ["agent-run-1", "agent-run-2"];
+    try {
+      for (const session of sessions) {
+        agentBindings().setRun(session, "tpl-rita", "job-0000000a");
+        setSessionWorkRoot(session, join(dir, session));
+        const args = { url: URL_, method: "POST" };
+        ids.push(deferUnattendedCall({ tc: { id: session, name: "http_request", arguments: "" }, args, sessionId: session, callContext: "delegated", operationId: `op_${session}` } as never, "Why.", [{ kind: "vault-secret" }]));
+      }
+    } finally { sessions.forEach((s) => { agentBindings().unbind(s); clearSessionWorkRoot(s); }); }
+    expect(waiting()).toHaveLength(1);
+    expect(ids[1]).toBe(ids[0]);
+    expect(waiting()[0].deferredCall).toMatchObject({ sessionId: "agent-run-2", workRoot: join(dir, "agent-run-2") });
   });
 });

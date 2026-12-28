@@ -84,7 +84,7 @@ function missionRunTools(tools: ToolDefinition[], jobId: string, limit: string[]
  * user let it use theirs.
  */
 function pinRunSession(sessionId: string, jobId: string, job: CronJob | null | undefined): void {
-  if (job?.profile) setSessionProfile(sessionId, job.profile);
+  if (job?.profile) setSessionProfile(sessionId, job.profile, jobId);
   if (job?.allowedTools?.length) setSessionAllowedTools(sessionId, new Set(job.allowedTools));
   if (job?.imageEngine) setSessionImageEngine(sessionId, job.imageEngine);
   registerSessionOwner(sessionId, { browserProfile: jobBrowserProfile(jobId, job?.useSignedInBrowser) });

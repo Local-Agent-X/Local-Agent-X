@@ -29,6 +29,8 @@
 
 import type { ToolCallContext } from "./context.js";
 import { sessionWorkRootOf } from "../workspace/paths.js";
+import { sessionProfilePin } from "../autonomy/profile-store.js";
+import { boundAgentJobOf, boundAgentOf } from "../session/agent-binding.js";
 import type { ToolResult } from "../types.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { commandAnswer } from "../autonomy/agent-in-command.js";
@@ -144,6 +146,8 @@ export function deferUnattendedCall(ctx: ToolCallContext, reason: string, asks: 
   const cronJobId = cronJobIdOf(ctx.sessionId);
   const asker = peerAsker(ctx);
   const workRoot = sessionWorkRootOf(ctx.sessionId);
+  const pin = ctx.sessionId ? sessionProfilePin(ctx.sessionId) : undefined;
+  const agentJob = boundAgentJobOf(ctx.sessionId);
   const item = inboxApprovalRequest({
     toolName: ctx.tc.name,
     args,
@@ -154,6 +158,8 @@ export function deferUnattendedCall(ctx: ToolCallContext, reason: string, asks: 
     ...(asker ? { askedBy: asker } : {}),
     ...(ctx.callerRole ? { callerRole: ctx.callerRole } : {}),
     ...(cronJobId ? { cronJobId } : {}),
+    ...(agentJob ? { agentJob: `${boundAgentOf(ctx.sessionId)}:${agentJob}` } : {}),
+    ...(pin ? { pin } : {}),
     ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
     ...(workRoot ? { workRoot } : {}),
     ...(ctx.operationId ? { opId: ctx.operationId } : {}),

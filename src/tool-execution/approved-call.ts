@@ -26,6 +26,8 @@ import { readAskRecords } from "./standing-asks.js";
 import { yesTo } from "./owner-yes.js";
 import { askedInOldDraft } from "./old-draft.js";
 import type { ApprovedCallOutcome } from "../inbox/approvals.js";
+import { tighterProfile, type ProfileName } from "../autonomy/profiles.js";
+import { clearSessionProfile, loadAutonomyRulesProfile, sessionProfilePin, setSessionProfile } from "../autonomy/profile-store.js";
 import { installSessionWorkRoot } from "../workspace/paths.js";
 
 export interface ApprovedCallDeps {
@@ -36,6 +38,22 @@ export interface ApprovedCallDeps {
   rbac?: RBACManager;
   threatEngine?: ThreatEngine;
   onEvent?: (event: ServerEvent) => void;
+  /** The profile a scheduled job is set to now; undefined when it has none or
+   *  is gone. */
+  jobProfile?: (jobId: string) => ProfileName | undefined;
+}
+
+/**
+ * The profile the call is judged under, when its run had one of its own or its
+ * job has one now; undefined leaves the user's general one. The user may have
+ * tightened the job, taken its profile away or removed it since: the tighter of
+ * then and now holds.
+ */
+function profileOf(call: DeferredCallRecord, jobProfile: ApprovedCallDeps["jobProfile"]): ProfileName | undefined {
+  const jobId = call.pin?.jobId ?? call.cronJobId;
+  const now = jobId ? jobProfile?.(jobId) : undefined;
+  if (!call.pin && !now) return undefined;
+  return tighterProfile(call.pin?.profile ?? loadAutonomyRulesProfile(), now ?? loadAutonomyRulesProfile());
 }
 
 /** The tool a stored call names, from the catalog or the registry of tools a
@@ -64,6 +82,9 @@ export async function dispatchApprovedCall(
   // Where the run worked when it parked the call: its relative paths and shell
   // anchor there again, not at the workspace root.
   const restoreRoot = call.sessionId && call.workRoot ? installSessionWorkRoot(call.sessionId, call.workRoot) : null;
+  // Not over a run of this session that has one now.
+  const pinned = call.sessionId && !sessionProfilePin(call.sessionId) ? profileOf(call, deps.jobProfile) : undefined;
+  if (call.sessionId && pinned) setSessionProfile(call.sessionId, pinned, call.pin?.jobId ?? call.cronJobId);
   try {
     const msgs = await executeToolCalls(
       [{ id: `inbox-${itemId}`, name: call.toolName, arguments: JSON.stringify(call.args) }],
@@ -80,6 +101,7 @@ export async function dispatchApprovedCall(
     return { status: toolMessageStatus(toolMsg), text, ...(waitsIn ? { waitsIn } : typeof why === "string" ? { stillAsks: why } : {}) };
   } finally {
     grants.revoke(given.id);
+    if (call.sessionId && pinned) clearSessionProfile(call.sessionId);
     restoreRoot?.();
   }
 }

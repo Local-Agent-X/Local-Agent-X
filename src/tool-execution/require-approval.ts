@@ -50,15 +50,10 @@ import { addAsk, clears, deleteCardSettles, isCleared, ownerSaidYes, profileAsk,
 import { publishReviewGate } from "./publish-review-gate.js";
 import { reviewCardContext, reviewNoteForModel, reviewPreview } from "./publish-review-text.js";
 import { rememberApprovedPrivateShares } from "./private-content-gate.js";
-import type { Decision } from "../autonomy/profiles.js";
+import { stricterDecision } from "../autonomy/profiles.js";
 import { driveSpeaksFor } from "../drive-mode/index.js";
 
 const logger = createLogger("tool-execution.require-approval");
-
-const STRICTNESS: Record<Decision, number> = { allow: 0, "allow-with-rollback": 1, ask: 2, deny: 3 };
-function stricterDecision(a: Decision, b: Decision): Decision {
-  return STRICTNESS[a] >= STRICTNESS[b] ? a : b;
-}
 
 const SAVE_NEEDS_A_YES = "risky content cannot become durable memory without explicit user approval";
 

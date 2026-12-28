@@ -231,6 +231,15 @@ export function decide(profile: Profile, risk: ToolRisk): Decision {
   return profile.rules[risk];
 }
 
+const HOW_TIGHT: Record<Decision, number> = { allow: 0, "allow-with-rollback": 1, ask: 2, deny: 3 };
+export const stricterDecision = (a: Decision, b: Decision): Decision => (HOW_TIGHT[a] >= HOW_TIGHT[b] ? a : b);
+
+/** Whichever of the two asks or refuses more; `now` when each does somewhere. */
+export function tighterProfile(then: ProfileName, now: ProfileName): ProfileName {
+  const stops = (profile: ProfileName, risk: ToolRisk): number => Math.max(HOW_TIGHT["allow-with-rollback"], HOW_TIGHT[getProfile(profile).rules[risk]]);
+  return (Object.keys(getProfile(now).rules) as ToolRisk[]).every((risk) => stops(then, risk) >= stops(now, risk)) ? then : now;
+}
+
 export function isProfileName(value: unknown): value is ProfileName {
   return typeof value === "string" && (PROFILE_NAMES as readonly string[]).includes(value);
 }

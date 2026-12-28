@@ -128,6 +128,7 @@ export async function actOnInbox(ctx: ServerContext, id: string, action: "approv
       security: new SecurityLayer(ctx.config.workspace, loadFileAccessModeAtLeast("workspace")),
       toolPolicy: ctx.toolPolicy,
       rbac: ctx.rbac,
+      jobProfile: (jobId) => ctx.cronService.get(jobId)?.profile,
       ...(call.sessionId ? { threatEngine: new ThreatEngine(ctx.dataDir, call.sessionId), onEvent: ctx.getActiveOnEvent(call.sessionId) } : {}),
     }),
   });

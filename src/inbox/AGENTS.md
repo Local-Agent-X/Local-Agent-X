@@ -28,7 +28,7 @@
 |---|---|---|
 | `agent-message` | `src/agents/escalation-core.ts` (an agent's escalation that resolves to the user) | none |
 | `job` | `src/canonical-loop/session-bridge-observer.ts` (background ops), `src/cron/cron-service-execute.ts` (scheduled runs), `src/server/handler-events-agent-result.ts` (spawned agents outside a chat). A background op or spawned agent an ordinary chat started reports in that chat and is not posted (`producers.ts` `reportsInItsChat`); a personal agent's run is. `approvals.ts` (an approved call's outcome). A finished run's `link.url` is where its result opens: the op's result URL (`src/canonical-loop/session-bridge-extractors.ts` `resultUrlOfOp`, reached through `src/canonical-loop/public/op-facts.ts`: a built app, the newest document it created, a scheduled job's latest report), rendered by the bell as the item's Open link | `op:<id>`, `cron-done:` / `cron-failed:<job>`, `agent-run:<id>`, `approval-result:<item id>` |
-| `approval` | `src/tool-execution/deferred-call.ts` (one function, called by `require-approval.ts`, `secret-env-approval.ts`, `run-sandboxed.ts`) | `approval:<cron:job, else op or session>:<call hash>` |
+| `approval` | `src/tool-execution/deferred-call.ts` (one function, called by `require-approval.ts`, `secret-env-approval.ts`, `run-sandboxed.ts`) | `approval:<cron:job, agent-job:agent:job, else op or session>:<call hash>` |
 | `approval` (an app asking to talk to the user's agents) | `src/routes/app-chat.ts`, on an app's first call (`app-chat-approval.ts` `inboxAppChatRequest`). Approve or Decline records the user's answer for that app (`src/app-runtime/chat-grants.ts`, through `src/routes/inbox.ts`); nothing runs | `app-chat:<app id>` |
 | `approval` (a live card's copy) | `live-approval.ts` `startLiveApprovalCopies`, on the desktop's `lax:approval-away` | `live-approval:<approval id>` |
 | `update` | `src/update-service.ts` `checkForUpdate` | `update:<version>` |
@@ -51,6 +51,7 @@ The bell also renders tab-local `app-error` items (a UI action in that tab that 
 | If you change | Also check | Guard |
 |---|---|---|
 | `DeferredCallRecord` (`types.ts`) | what `deferred-call.ts` records and what `approved-call.ts` dispatches from it | `src/tool-execution/deferred-call.test.ts`, `src/tool-execution/approved-call.test.ts` |
+| what a run is judged by (its own profile, `pin`) | `approved-call.ts` `profileOf`: the approved call is judged under the run's profile or the job's present one, whichever is tighter | `src/tool-execution/approved-draft-never-lost.test.ts` |
 | the cron session id format (`src/cron/cron-session.ts`) | the per-job approval key | `src/tool-execution/deferred-call.test.ts` |
 
 | the `InboxItem` / `InboxFrame` shapes (`types.ts`) | the phone contract (agentxos `inbox.ts`): within a protocol version, only add | `src/broker-transport/inbox-contract.test.ts` (compile-time) |

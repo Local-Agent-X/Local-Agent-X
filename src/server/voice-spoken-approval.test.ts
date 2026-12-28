@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { ASK_AGAIN, approvalQuestion, classifySpokenAnswer, createSpokenApprovals, type SpokenApprovalDeps } from "./voice-spoken-approval.js";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { ANSWER_IN_APP, ANSWER_WINDOW_MS, ASK_AGAIN, IN_APP_WINDOW_MS, LEFT_UNDONE, approvalQuestion, classifySpokenAnswer, createSpokenApprovals, type SpokenApprovalDeps } from "./voice-spoken-approval.js";
 
 describe("classifySpokenAnswer", () => {
   it.each(["Yes.", "yeah", "Yep, go ahead", "Sure, send it", "OK do it", "yes please", "Go for it", "Sounds good"])("%s is a yes", (text) => {
@@ -113,6 +113,43 @@ describe("createSpokenApprovals", () => {
     answer("yes");
     await s.done;
     expect(s.resolved).toEqual([["apr-1", false]]);
+  });
+
+  describe("a question too long to say", () => {
+    const LONG = { ...ASK, spoken: "" };
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("sends the user to the app, and leaves the card to be answered there", async () => {
+      const s = setup(["yes"]);
+      s.approvals.requested(LONG);
+      await vi.advanceTimersByTimeAsync(ANSWER_WINDOW_MS);
+      expect(s.spoken).toEqual([ANSWER_IN_APP]);
+      expect(ANSWER_IN_APP).toContain("answer it in the app");
+      expect(s.resolved).toEqual([]);
+      s.approvals.settled("apr-1");
+      await vi.advanceTimersByTimeAsync(IN_APP_WINDOW_MS);
+      expect(s.spoken).toEqual([ANSWER_IN_APP]);
+      expect(s.resolved).toEqual([]);
+    });
+
+    it("a barge-in ends it with the turn: declined, no card left behind", async () => {
+      const s = setup([]);
+      s.approvals.requested(LONG);
+      await vi.advanceTimersByTimeAsync(1_000);
+      s.turn.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(s.resolved).toEqual([["apr-1", false]]);
+      expect(s.spoken).toEqual([ANSWER_IN_APP]);
+    });
+
+    it("nobody answers: says so and declines, so the turn goes on", async () => {
+      const s = setup([]);
+      s.approvals.requested(LONG);
+      await vi.advanceTimersByTimeAsync(IN_APP_WINDOW_MS);
+      expect(s.spoken).toEqual([ANSWER_IN_APP, LEFT_UNDONE]);
+      expect(s.resolved).toEqual([["apr-1", false]]);
+    });
   });
 
   it("a turn that ends while waiting is not a yes", async () => {

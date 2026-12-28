@@ -234,7 +234,7 @@ function handleInjectFrame(sessionId: string, msg: Record<string, unknown>): voi
   if (!text && attachments.length === 0) return;
   noteMessageSurface(sessionId, msg.surface);
   const injectId = typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined;
-  handleInject(sessionId, text, injectId, attachments, undefined, composedByApp(msg));
+  handleInject(sessionId, text, injectId, attachments, undefined, composedByApp(msg), typeof msg.asked === "string" ? msg.asked : undefined);
 }
 
 async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<string, unknown>): Promise<void> {

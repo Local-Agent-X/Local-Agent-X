@@ -2,7 +2,9 @@
 // waits answers it, and is not sent to the turn as words. Anything else said,
 // or a yes in an ordinary chat, goes the usual way: the reply dismisses the card.
 import { afterEach, describe, expect, it } from "vitest";
+import type { WebSocket } from "ws";
 import { handleInject } from "./inject-router.js";
+import { attachMessageRouter } from "./message-router.js";
 import { getApprovalManager, type ApprovalOutcome } from "../approval-manager.js";
 import { getTurnRegistry, releaseTurn } from "../session/turn-lock.js";
 import { DRIVE_ORB_SURFACE, noteMessageSurface, resetTurnSurfaces } from "../drive-mode/turn-surface.js";
@@ -27,6 +29,51 @@ describe("a spoken yes in Handler mode", () => {
     handleInject(DRIVE, "Yes.");
     expect((await waiting).approved).toBe(true);
     expect(drainInjects(DRIVE)).toEqual([]);
+  });
+
+  describe("a question with a reason only a person shown it can answer", () => {
+    const ask = (over: Record<string, unknown> = {}) => {
+      const outcome = getApprovalManager().requestApprovalDetailed({
+        toolName: "computer", toolCallId: "tc-1", sessionId: DRIVE, context: "Press Pay on example.com.", action: "Press Pay on example.com.",
+        args: { action: "click", ...over }, asks: [{ kind: "money" }], emit: () => {}, ...over,
+      });
+      let settled = false;
+      void outcome.then(() => { settled = true; });
+      return { outcome, id: () => getApprovalManager().soleCardForSession(DRIVE)!, settled: () => settled };
+    };
+
+    it("is answered from the orb only when the orb had all of it in view", async () => {
+      getTurnRegistry().acquireTurn(DRIVE, new AbortController(), "running");
+      noteMessageSurface(DRIVE, DRIVE_ORB_SURFACE);
+      const card = ask();
+      const inject = (askedOnOrb?: string) => handleInject(DRIVE, "yes", undefined, [], undefined, undefined, askedOnOrb);
+      inject();
+      inject("apr-some-other-card");
+      await Promise.resolve();
+      // The card goes on waiting in the app, and the yes is not sent on as words.
+      expect(card.settled()).toBe(false);
+      expect(drainInjects(DRIVE)).toEqual([]);
+      inject(card.id());
+      expect((await card.outcome).approved).toBe(true);
+    });
+
+    it("carries the orb's word for it on its own frame", async () => {
+      getTurnRegistry().acquireTurn(DRIVE, new AbortController(), "running");
+      const card = ask();
+      let receive: ((data: Buffer) => unknown) | undefined;
+      const ws = { readyState: 1, send: () => {}, on: (event: string, cb: (data: Buffer) => unknown) => { if (event === "message") receive = cb; } } as unknown as WebSocket;
+      attachMessageRouter({ ws, subscriptions: new Set<string>() });
+      await receive!(Buffer.from(JSON.stringify({ type: "inject", sessionId: DRIVE, message: "yes", surface: DRIVE_ORB_SURFACE, asked: card.id() })));
+      expect((await card.outcome).approved).toBe(true);
+    });
+
+    it("typed in Agent X's window, the yes is to the card there", async () => {
+      getTurnRegistry().acquireTurn(DRIVE, new AbortController(), "running");
+      noteMessageSurface(DRIVE, "app");
+      const card = ask();
+      handleInject(DRIVE, "yes");
+      expect((await card.outcome).approved).toBe(true);
+    });
   });
 
   it("anything more than yes dismisses the card and reaches the turn", async () => {

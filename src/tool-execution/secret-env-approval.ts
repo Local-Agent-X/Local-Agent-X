@@ -15,6 +15,7 @@
  */
 import { USER_HINTS, type ToolResult } from "../types.js";
 import { decisionDenies, decisionRequiresPrompt, getApprovalManager, getRiskDecision, type ApprovalDenyReason } from "../approval-manager.js";
+import { workOf } from "../approval-decision.js";
 import { paidMediaSecretEnvRefusal, SECRET_ENV_TOOLS, secretEnvOf, secretEnvProgram, secretManipulation } from "../tools/shell-secret-env.js";
 import { spawnCommandOf } from "../tools/process-session.js";
 import type { ToolCallContext } from "./context.js";
@@ -42,7 +43,7 @@ export async function secretEnvGate(ctx: ToolCallContext, standing?: readonly As
 
   // The profile's secrets rule: Agent in Command and Autonomous run it, every
   // other profile asks (autonomy/profiles.ts).
-  const rule = getRiskDecision("secrets", ctx.sessionId, ctx);
+  const rule = getRiskDecision("secrets", ctx.sessionId, workOf(ctx));
   const names = [...new Set(Object.values(secretEnv))].sort();
   const blockedResult = (content: string, recovery: string): ToolResult =>
     ({ content, isError: true, status: "blocked", metadata: { layer: "approval", userHint: USER_HINTS.policy, recovery } });

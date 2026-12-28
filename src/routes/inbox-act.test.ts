@@ -116,6 +116,35 @@ describe("Approve", () => {
     expect(shellRuns).toEqual(["echo hi"]);
   });
 
+  // A yes whose run met a new reason parks the call again. The second Approve,
+  // from a list that still shows the first item, is not a yes to that reason.
+  it("a second Approve on the same item never answers the question that took its place", async () => {
+    const item = park();
+    const again = { ...inboxStore().get(item.id)!.deferredCall!, asks: [{ kind: "unattended-shell" as const }, { kind: "money" as const }], reason: "This pays." };
+    const reparks = { ...bash, execute: async () => { inboxApprovalRequest(again); return { content: "needs you", isError: true }; } } as unknown as ToolDefinition;
+    expect((await act({ id: item.id, action: "approve" }, "user", [reparks])).status).toBe(200);
+    const [open] = inboxStore().list().filter((i) => i.kind === "approval" && !i.resolvedAt);
+    expect(open.id).not.toBe(item.id);
+    expect(open.body).toContain("This can spend or move your money.");
+    const second = await act({ id: item.id, action: "approve" });
+    expect(second.status).toBe(409);
+    expect(shellRuns).toEqual([]);
+    expect(inboxStore().get(open.id)?.resolvedAt).toBeUndefined();
+    expect((await act({ id: open.id, action: "approve" })).body).toMatchObject({ ok: true, resolution: "approved" });
+    expect(shellRuns).toEqual(["echo hi"]);
+  });
+
+  it("an open item whose next run adds a reason is a new item: the old one's Approve is refused and says why", async () => {
+    const item = park();
+    const next = inboxApprovalRequest({ ...inboxStore().get(item.id)!.deferredCall!, asks: [{ kind: "money" }], reason: "This pays." })!;
+    expect(next.id).not.toBe(item.id);
+    const stale = await act({ id: item.id, action: "approve" });
+    expect(stale.status).toBe(409);
+    expect(String(stale.body.error)).toContain("has changed since you opened it");
+    expect(shellRuns).toEqual([]);
+    expect(inboxStore().get(next.id)?.resolvedAt).toBeUndefined();
+  });
+
   it("two Approves at once run it once: the store's claim, not the client, decides", async () => {
     const item = park();
     const both = await Promise.all([act({ id: item.id, action: "approve" }), act({ id: item.id, action: "approve" })]);

@@ -17,8 +17,10 @@ import {
   HUMAN_VERIFICATION_BLOCKED_ACTIONS,
   PAGE_WRITE_ACTIONS,
   PAGE_GET_ACTIONS,
+  PAGE_ACTING_ACTIONS,
 } from "./action-tables.js";
 import { BROWSER_TOOL_PARAMETERS } from "./description.js";
+import { sensitivePageActionDecision } from "../../browser/sensitive-pages.js";
 import { TOOL_POLICIES } from "../../tool-policy/tool-policies.js";
 
 const intersect = (a: ActionTable, b: ActionTable) => [...a].filter((x) => b.has(x));
@@ -30,6 +32,7 @@ const TABLES: [string, ActionTable][] = [
   ["HUMAN_VERIFICATION_BLOCKED_ACTIONS", HUMAN_VERIFICATION_BLOCKED_ACTIONS],
   ["PAGE_WRITE_ACTIONS", PAGE_WRITE_ACTIONS],
   ["PAGE_GET_ACTIONS", PAGE_GET_ACTIONS],
+  ["PAGE_ACTING_ACTIONS", PAGE_ACTING_ACTIONS],
 ];
 
 /** Every action the model can name — the tool's own schema enum. */
@@ -52,6 +55,12 @@ describe("the kernel's verdict on every browser action", () => {
     expect([...PAGE_WRITE_ACTIONS].sort()).toEqual(
       ["act", "bookmark_add", "click", "click_text", "dialog_accept", "evaluate", "fill", "press", "release_download", "select", "upload"],
     );
+  });
+
+  it("a bank's page asks before every write but the two that only touch this computer, and before emulate", () => {
+    const asks = ENUM_ACTIONS.filter((action) => sensitivePageActionDecision("https://www.chase.com/transfer", action).disposition === "approval-required");
+    expect(asks.sort()).toEqual([...[...PAGE_WRITE_ACTIONS].filter((a) => a !== "bookmark_add" && a !== "release_download"), "emulate"].sort());
+    expect(asks).toContain("press");
   });
 
   it("judges every read-only action and every context reset as a get", () => {

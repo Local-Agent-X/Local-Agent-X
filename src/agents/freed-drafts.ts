@@ -38,7 +38,7 @@ function settledToday(asks: readonly AskRecord[], work: WorkRef): boolean {
   return asks.every((ask) => {
     switch (ask.kind) {
       case "profile": {
-        const decision = getRiskDecision(ask.risk!, work.sessionId, work);
+        const decision = getRiskDecision(ask.risk!, work.sessionId, { operationId: work.operationId, callContext: work.callContext });
         return !decisionDenies(decision) && !decisionRequiresPrompt(decision);
       }
       case "first-contact": return freed.firstContact;

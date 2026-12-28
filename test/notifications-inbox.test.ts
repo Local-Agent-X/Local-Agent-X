@@ -148,6 +148,23 @@ describe("the bell renders the server inbox", () => {
     await vi.waitFor(() => expect(posted).toContainEqual({ path: "/api/inbox/act", body: { id: "inb_mail", action: "not-useful" } }));
   });
 
+  it("an answer the server refuses says why, and the list is read again", async () => {
+    const approval = { id: "inb_old", kind: "approval", title: "t", body: "b", createdAt: NOW, needsYou: true, actions: [{ id: "approve", label: "Approve" }, { id: "decline", label: "Decline" }] };
+    const next = { ...approval, id: "inb_new", body: "This can spend or move your money. b" };
+    let items = [approval];
+    g.apiFetch = vi.fn(async (_path: string, opts?: { method?: string }) => {
+      if (opts?.method !== "POST") return { ok: true, json: async () => ({ items, unread: 1, needsYou: 1 }) };
+      items = [next];
+      return { ok: false, status: 409, json: async () => ({ error: "That question has changed since you opened it." }) };
+    });
+    const bell = load();
+    await bell.loadInbox();
+    (document.querySelector('[data-inbox-id="inb_old"] [data-inbox-answer="approve"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(rows()).toContain("inb_new"));
+    expect(rows()).not.toContain("inb_old");
+    expect(document.getElementById("notif-list")!.textContent).toContain("That question has changed since you opened it.");
+  });
+
   it("an open approval shows its whole body and only Approve / Decline; Approve posts the answer once and shows the outcome item when it arrives", async () => {
     const longBody = "Tool: bash\nCommand: npm publish\n\nWhy it needs you: " + "x".repeat(600);
     const approval = { id: "inb_ok", kind: "approval", title: "Scheduled job wants to run bash", body: longBody, createdAt: NOW, needsYou: true, actions: [{ id: "approve", label: "Approve" }, { id: "decline", label: "Decline" }] };

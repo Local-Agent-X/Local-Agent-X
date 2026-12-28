@@ -37,6 +37,8 @@ export interface ToolCallContext {
   tool?: ToolDefinition;
   riskLevel: "low" | "medium" | "high";
   approvalContext: string;
+  /** The whole call as a sentence a spoken question can say (approval-context.ts). */
+  approvalAction?: string;
   /** The reasons gates found to put this call to a person, each of a kind
    *  that says what may settle it (standing-asks.ts). Only `addAsk` adds one;
    *  the approval phase owns the prompt. */

@@ -35,15 +35,25 @@ const logger = createLogger("chat-ws");
 
 /** In Handler mode, a plain spoken "yes" while one card waits is the answer
  *  to it (drive-mode/confirm.ts): approved, and not sent to the turn as words.
+ *  A question with a reason only a person shown it can answer is answered from
+ *  the orb only when the orb says it had that whole question in view
+ *  (`askedOnOrb`, public/js/drive-orb.js): what fits its bubble only it knows.
  *  Anything else said goes on below, where a waiting card is dismissed by the
  *  reply as in any chat. */
-function answeredByVoice(sessionId: string, text: string, clientInjectId?: string): boolean {
-  if (!(isDriveSession(sessionId) || newestMessageFromOrb(sessionId)) || !spokenYes(text)) return false;
+function answeredByVoice(sessionId: string, text: string, clientInjectId?: string, askedOnOrb?: string): boolean {
+  const fromOrb = newestMessageFromOrb(sessionId);
+  if (!(isDriveSession(sessionId) || fromOrb) || !spokenYes(text)) return false;
   const manager = getApprovalManager();
   const card = manager.soleCardForSession(sessionId);
-  // What the orb showed is the one-line question, when the card has one.
-  if (!card || !manager.resolveApproval(card, true, false, manager.pendingCard(card)?.spoken)) return false;
-  logger.info(`[ws-chat] spoken yes approved ${card} sess=${sessionId}`);
+  if (!card) return false;
+  // Typed in Agent X's window, the yes is to the card there. From the orb, it
+  // is to the one-line question, when the card has one and all of it showed.
+  const question = fromOrb ? manager.pendingCard(card)?.spoken : undefined;
+  const shown = question === undefined || askedOnOrb === card ? question : "";
+  if (manager.resolveApproval(card, true, false, shown)) logger.info(`[ws-chat] spoken yes approved ${card} sess=${sessionId}`);
+  // The orb said to answer in the app: this yes is not the answer, and not
+  // words that dismiss the card either. It goes on waiting there.
+  else if (!fromOrb) return false;
   if (clientInjectId) broadcastToSession(sessionId, { type: "inject_consumed", injectId: clientInjectId });
   return true;
 }
@@ -51,12 +61,13 @@ function answeredByVoice(sessionId: string, text: string, clientInjectId?: strin
 /** Handle one `inject` frame. Synchronous by contract — see the import note.
  *  `attachments`: files sent with the message; they go wherever its text goes.
  *  `clientMessageId`: its id, when it came in as a `chat` frame.
- *  `composedByApp`: the page wrote its words (ChatFrameMeta.composedByApp). */
-export function handleInject(sessionId: string, text: string, clientInjectId?: string, attachments: RawAttachment[] = [], clientMessageId?: string, composedByApp?: true): void {
+ *  `composedByApp`: the page wrote its words (ChatFrameMeta.composedByApp).
+ *  `askedOnOrb`: the approval whose whole question the orb was showing. */
+export function handleInject(sessionId: string, text: string, clientInjectId?: string, attachments: RawAttachment[] = [], clientMessageId?: string, composedByApp?: true, askedOnOrb?: string): void {
   // A link typed mid-turn vouches for its own ids, like one in a new message.
   recordUserLinks(sessionId, text);
   try {
-    if (attachments.length === 0 && answeredByVoice(sessionId, text, clientInjectId)) return;
+    if (attachments.length === 0 && answeredByVoice(sessionId, text, clientInjectId, askedOnOrb)) return;
     // Route as fresh turn ONLY when nothing is live, no chat handler is
     // mid-prep for this session, and the turn lock is free. The pending
     // check closes a start-of-turn race: the user types fast and the inject

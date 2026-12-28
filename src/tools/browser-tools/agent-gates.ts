@@ -27,7 +27,7 @@ import type { ServerEvent, ToolResult } from "../../types.js";
 import type { BrowserObservation } from "../../browser/observation-types.js";
 import type { ToolRisk } from "../../autonomy/risk.js";
 import { getApprovalManager } from "../../approval-manager.js";
-import { decisionRequiresPrompt, getRiskDecision } from "../../approval-decision.js";
+import { decisionRequiresPrompt, getRiskDecision, workOfArgs } from "../../approval-decision.js";
 import { boundAgentBrowser, boundAgentReadOnlyTrusted } from "../../session/agent-binding.js";
 import { blockedSiteOf, blockedSiteRefusal } from "../../agents/personal-browser.js";
 import { rowOfName } from "../../browser/ref-row.js";
@@ -161,7 +161,7 @@ export async function agentCommitGate(
 ): Promise<ToolResult | null> {
   if (!boundAgentBrowser(sessionId)) return null;
   const commit = await commitControlOf(action, args, look);
-  if (!commit || !decisionRequiresPrompt(getRiskDecision(commit.kind.risk, sessionId))) return null;
+  if (!commit || !decisionRequiresPrompt(getRiskDecision(commit.kind.risk, sessionId, workOfArgs(args)))) return null;
   const asks = [profileAsk(commit.kind.risk)];
   if (userGrantOf(args, asks) !== undefined) return null;
   const site = siteOf(pageUrl);

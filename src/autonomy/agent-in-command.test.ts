@@ -26,6 +26,9 @@ import type { SecretsStore } from "../secrets.js";
 import type { CallContext, ToolCallContext } from "../tool-execution/context.js";
 import type { ToolDefinition } from "../types.js";
 
+/** Only the session is known. */
+const NO_WORK = { operationId: undefined, callContext: undefined };
+
 let dir: string;
 const prev = process.env.LAX_DATA_DIR;
 beforeEach(() => {
@@ -137,7 +140,7 @@ describe("a vault secret handed to a command", () => {
 
   it("asks under Safe once the mode is off: no one can answer on a job, so it is refused there", async () => {
     saveProfileName("Safe");
-    expect(getRiskDecision("secrets")).toBe("ask");
+    expect(getRiskDecision("secrets", undefined, NO_WORK)).toBe("ask");
     const c = ctx("bash", { command: "gh release list", secret_env: { GH_TOKEN: "GITHUB_TOKEN" } }, "cron", op("op_job_env_safe"));
     const gate = await secretEnvGate(c);
     expect(gate.kind).toBe("blocked");

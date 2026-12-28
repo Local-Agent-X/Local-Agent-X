@@ -19,6 +19,7 @@ import {
   applyIrreversibleFloor,
   destructiveOperationReason,
 } from "../approval-manager.js";
+import { workOf } from "../approval-decision.js";
 import type { Halted, Phase, ToolCallContext } from "./context.js";
 import type { MemoryPromotionRequest } from "../memory/promotion-gate.js";
 import type { ActionPreview } from "../types/server-events.js";
@@ -174,8 +175,8 @@ function profileSays(ctx: ToolCallContext, commanded: boolean) {
   const publishOps = publishOperations(ctx.tc.name, ctx.args);
   const reclassified: ToolRisk[] = [...(destructive ? ["destructive" as const] : []), ...(publishOps.length > 0 ? ["publish" as const] : [])];
   const rules = reclassified.length > 0
-    ? reclassified.map((risk) => ({ risk, decision: getRiskDecision(risk, ctx.sessionId, ctx) }))
-    : [{ risk: classifyToolRisk(ctx.tc.name), decision: getCallDecision(ctx.tc.name, ctx.args, ctx.sessionId, ctx) }];
+    ? reclassified.map((risk) => ({ risk, decision: getRiskDecision(risk, ctx.sessionId, workOf(ctx)) }))
+    : [{ risk: classifyToolRisk(ctx.tc.name), decision: getCallDecision(ctx.tc.name, ctx.args, ctx.sessionId, workOf(ctx)) }];
   const decision = rules.map((rule) => rule.decision).reduce(stricterDecision);
   const asks: Ask[] = rules.filter((rule) => decisionRequiresPrompt(rule.decision)).map((rule) => profileAsk(rule.risk));
 
@@ -346,7 +347,7 @@ async function settleAsks(ctx: ToolCallContext): Promise<Halted | Cleared> {
     toolName: ctx.tc.name,
     toolCallId: ctx.tc.id,
     sessionId: ctx.sessionId || "default",
-    ...(card.preview ? { preview: card.preview } : {}), context: card.context, action: card.action ?? ctx.approvalContext, ...(card.offer ? { offer: card.offer.label } : {}),
+    ...(card.preview ? { preview: card.preview } : {}), context: card.context, action: card.action ?? ctx.approvalAction, ...(card.offer ? { offer: card.offer.label } : {}),
     args: promotion ? { ...promotion } : ctx.args,
     alwaysAsk: !!destructive || !!ctx.asks?.length || !!promotion,
     // Canonical op id (chat-tool-dispatcher threads opts.opId through

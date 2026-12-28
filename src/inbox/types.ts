@@ -131,6 +131,9 @@ export interface StoredInboxItem extends InboxItem {
    *  editApprovalDraft): the arguments the run parked. Kept once, never leaves
    *  the server, and tells the approval record the yes was to an edited draft. */
   editedFrom?: Record<string, unknown>;
+  /** The item that took this one's place when what it asks changed (store.ts
+   *  newVersion). An answer to this one is not an answer to that. */
+  replacedBy?: string;
   /** For a copy of a chat's live approval card (live-approval.ts): the card
    *  it answers. Never leaves the server, like `deferredCall`. */
   liveApprovalId?: string;

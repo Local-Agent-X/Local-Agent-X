@@ -6,9 +6,19 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 
-const seam = vi.hoisted(() => ({ manager: {} as Record<string, unknown>, filled: 0 }));
+const seam = vi.hoisted(() => ({ manager: {} as Record<string, unknown>, filled: 0, sites: [] as string[] }));
+// Which needsUser() each drive reached, as "file:line" of the call.
+vi.mock("../tools/result-helpers.js", async (original) => {
+  const actual = await original<typeof import("../tools/result-helpers.js")>();
+  return { ...actual, needsUser: (...args: Parameters<typeof actual.needsUser>) => {
+    const caller = new Error().stack!.split("\n").find((line) => /[\\/]src[\\/]/.test(line) && !line.includes("in-tool-gates-park"));
+    const at = caller && /[\\/]src[\\/](.+?\.ts)[^:]*:(\d+):\d+/.exec(caller);
+    if (at) seam.sites.push(`${at[1].replace(/\\/g, "/")}:${at[2]}`);
+    return actual.needsUser(...args);
+  } };
+});
 vi.mock("../browser/index.js", () => ({
   getBrowserManager: () => seam.manager,
   getSecretBrowserOps: () => ({
@@ -62,8 +72,6 @@ function onPage(url: string, name: string, extra: Record<string, unknown> = {}):
 
 interface Row {
   gate: string;
-  /** The file whose needsUser() this drives. */
-  file: string;
   tool: () => ToolDefinition;
   args: Record<string, unknown>;
   session?: string;
@@ -77,22 +85,22 @@ const shot = () => clicked.mock.calls.length > 0;
 let released = false;
 
 const ROWS: Row[] = [
-  { gate: "an order", file: "tools/browser-tools/purchase-guard.ts", tool: () => browser, args: click, set: () => onPage("https://www.amazon.com/checkout", "Place your order"), asks: [{ kind: "money" }], ran: shot },
+  { gate: "an order", tool: () => browser, args: click, set: () => onPage("https://www.amazon.com/checkout", "Place your order"), asks: [{ kind: "money" }], ran: shot },
   {
-    gate: "a second order", file: "tools/browser-tools/purchase-guard.ts", tool: () => browser, args: click, asks: [{ kind: "money" }, { kind: "repeat-order" }], ran: shot,
+    gate: "a second order", tool: () => browser, args: click, asks: [{ kind: "money" }, { kind: "repeat-order" }], ran: shot,
     set: () => { onPage("https://www.amazon.com/checkout", "Place your order"); noteOrderClick(ok("Clicked"), { kind: "order", site: "amazon.com", label: "Place your order" }); },
   },
-  { gate: "a personal agent's send", file: "tools/browser-tools/agent-gates.ts", tool: () => browser, args: click, session: RUN, set: () => onPage("https://mail.google.com/mail", "Send"), asks: [{ kind: "profile", risk: "external-comms" }], ran: shot },
-  { gate: "a CAPTCHA", file: "tools/browser-tools/gates.ts", tool: () => browser, args: click, set: () => onPage("https://dash.cloudflare.com/", "Verify you are human"), asks: [{ kind: "human-check" }] },
-  { gate: "a bank's page", file: "tools/browser-tools/gates.ts", tool: () => browser, args: click, set: () => onPage("https://www.chase.com/transfer", "Next"), asks: [{ kind: "money", risk: "money" }], ran: shot },
-  { gate: "a password manager's page read", file: "tools/browser-tools/gates.ts", tool: () => browser, args: { action: "read_console" }, set: () => onPage("https://vault.bitwarden.com/passwords", "Item", { readConsole: async () => { await clicked(); return "line"; } }), asks: [{ kind: "tool-card" }], ran: shot },
+  { gate: "a personal agent's send", tool: () => browser, args: click, session: RUN, set: () => onPage("https://mail.google.com/mail", "Send"), asks: [{ kind: "profile", risk: "external-comms" }], ran: shot },
+  { gate: "a CAPTCHA", tool: () => browser, args: click, set: () => onPage("https://dash.cloudflare.com/", "Verify you are human"), asks: [{ kind: "human-check" }] },
+  { gate: "a bank's page", tool: () => browser, args: click, set: () => onPage("https://www.chase.com/transfer", "Next"), asks: [{ kind: "money", risk: "money" }], ran: shot },
+  { gate: "a password manager's page read", tool: () => browser, args: { action: "read_console" }, set: () => onPage("https://vault.bitwarden.com/passwords", "Item", { readConsole: async () => { await clicked(); return "line"; } }), asks: [{ kind: "tool-card" }], ran: shot },
   {
-    gate: "a download let out", file: "tools/browser-tools/gates.ts", tool: () => browser, args: { action: "release_download", download_id: "d1" }, asks: [{ kind: "tool-card" }], ran: () => released,
+    gate: "a download let out", tool: () => browser, args: { action: "release_download", download_id: "d1" }, asks: [{ kind: "tool-card" }], ran: () => released,
     set: () => onPage("https://example.com/files", "File", { getDownloadApproval: () => ({ id: "d1", digest: "sha256:a" }), releaseDownload: async () => { released = true; return { message: "released", path: "C:/d1" }; } }),
   },
-  { gate: "a stored secret's first use", file: "secret-destination-gate.ts", tool: () => createBrowserSecretFillTool(store, () => JOB), args: { name: "SHOP_LOGIN", selector: "#pw" }, set: () => onPage("https://elsewhere.example/", "Log in"), asks: [{ kind: "vault-secret" }], ran: () => seam.filled > 0 },
-  { gate: "a new agent", file: "agents/personal-new-tool.ts", tool: () => createAgentNewTool(cron, async () => []), args: { name: "Rita", job: "Write up results.", capabilities: ["files-write"] }, session: "chat-main", asks: [{ kind: "tool-card" }] },
-  { gate: "a changed agent", file: "agents/personal-change-tool.ts", tool: () => createAgentChangeTool(cron), args: { agent: "Invo", add_capabilities: ["office"] }, session: "chat-main", asks: [{ kind: "tool-card" }] },
+  { gate: "a stored secret's first use", tool: () => createBrowserSecretFillTool(store, () => JOB), args: { name: "SHOP_LOGIN", selector: "#pw" }, set: () => onPage("https://elsewhere.example/", "Log in"), asks: [{ kind: "vault-secret" }], ran: () => seam.filled > 0 },
+  { gate: "a new agent", tool: () => createAgentNewTool(cron, async () => []), args: { name: "Rita", job: "Write up results.", capabilities: ["files-write"] }, session: "chat-main", asks: [{ kind: "tool-card" }] },
+  { gate: "a changed agent", tool: () => createAgentChangeTool(cron), args: { agent: "Invo", add_capabilities: ["office"] }, session: "chat-main", asks: [{ kind: "tool-card" }] },
 ];
 
 const parked = () => inboxStore().list().filter((i) => i.kind === "approval" && !i.resolvedAt);
@@ -179,16 +187,25 @@ describe("a CAPTCHA's yes", () => {
 describe("any other tool that marks its refusal", () => {
   const tool = { name: "browser", execute: async () => needsUser(blocked("BLOCKED: needs a person.", { layer: "unknown", recovery: "None." }), "It needs you.", [{ kind: "secret-out" }, { kind: "tool-card" }]) } as unknown as ToolDefinition;
   it("parks with the reasons it gave", async () => {
-    await drive({ gate: "stub", file: "", tool: () => tool, args: { action: "x" }, asks: [] });
+    await drive({ gate: "stub", tool: () => tool, args: { action: "x" }, asks: [] });
     expect(parked()[0].deferredCall!.asks).toEqual([{ kind: "secret-out" }, { kind: "tool-card" }]);
     expect(parked()[0].body).toContain(FLOOR_LINES["secret-out"]);
   });
 });
 
-it("every file whose gate marks a refusal has a row here", () => {
+it("every place a gate marks a refusal is reached by a row here", async () => {
   const src = join(import.meta.dirname, "..");
-  const files = readdirSync(src, { recursive: true, encoding: "utf8" })
-    .filter((f) => f.endsWith(".ts") && !f.includes(".test") && /\bneedsUser\(/.test(readFileSync(join(src, f), "utf8")))
-    .map((f) => relative(src, join(src, f)).replace(/\\/g, "/")).filter((f) => f !== "tools/result-helpers.ts");
-  expect(files.sort()).toEqual([...new Set(ROWS.map((row) => row.file))].sort());
+  const sites = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((f) => f.endsWith(".ts") && !f.includes(".test"))
+    .flatMap((f) => readFileSync(join(src, f), "utf8").split("\n").flatMap((line, i) => (/^(?!\s*(\/\/|\*)).*\bneedsUser\(/.test(line) && !/function needsUser\(/.test(line) ? [`${f.replace(/\\/g, "/")}:${i + 1}`] : [])));
+  expect(sites.length).toBeGreaterThan(7);
+  seam.sites = [];
+  for (const row of ROWS) {
+    const before = seam.sites.length;
+    row.set?.();
+    await drive(row);
+    expect(new Set(seam.sites.slice(before)).size, row.gate).toBe(1);
+    _resetPurchaseGuardForTest();
+  }
+  expect([...new Set(seam.sites)].sort()).toEqual(sites.sort());
 });

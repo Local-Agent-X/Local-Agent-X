@@ -23,7 +23,7 @@ import { screenUntrustedText, type InjectionFinding } from "../sanitize.js";
 import { instructsTheModel } from "../injection-patterns.js";
 import { classifyToolRisk } from "../autonomy/risk.js";
 import { decide } from "../autonomy/profiles.js";
-import { getActiveProfile } from "../approval-decision.js";
+import { getActiveProfile, workOf } from "../approval-decision.js";
 import { statusOf } from "../tools/result-helpers.js";
 import type { ToolResult } from "../types.js";
 import type { ToolCallContext } from "./context.js";
@@ -185,7 +185,7 @@ export function injectionExposureGate(ctx: ToolCallContext): void {
     if (changesSomething(ctx)) addAsk(ctx, "planted-text", plantedTextReason(ctx)!);
     return;
   }
-  const profile = getActiveProfile(ctx.sessionId);
+  const profile = getActiveProfile(ctx.sessionId, workOf(ctx));
   const risk = classifyToolRisk(ctx.tc.name);
   if (!profile.askAfterInjectionExposure.includes(risk)) return;
   const decision = decide(profile, risk);

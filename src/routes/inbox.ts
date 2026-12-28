@@ -53,7 +53,7 @@ const MUTATION_PATHS: Record<string, InboxMutation> = {
   "/api/inbox/resolve": "resolve",
 };
 
-const REFUSED_STATUS = { missing: 404, "not-approval": 400, answered: 409 } as const;
+const REFUSED_STATUS = { missing: 404, "not-approval": 400, answered: 409, changed: 409, "not-shown": 409 } as const;
 
 /** Tell every tab and device. The frame carries the item's new state when the
  *  answer concerned one item that is still visible (a dismissed one is gone). */
@@ -98,8 +98,10 @@ export async function actOnInbox(ctx: ServerContext, id: string, action: "approv
   // A copy of a chat's live card answers that card; nothing runs from here
   // (the card's own turn runs the call on the answer).
   if (liveApprovalOf(id)) {
-    return answerLiveApproval(id, action === "approve",
-      (approvalId, approved, shown) => getApprovalManager().resolveApproval(approvalId, approved, false, shown),
+    return answerLiveApproval(id, action === "approve", {
+      yesCounts: (approvalId, shown) => getApprovalManager().yesCounts(approvalId, shown),
+      resolve: (approvalId, approved, shown) => getApprovalManager().resolveApproval(approvalId, approved, false, shown),
+    },
       () => broadcastChanged(ctx, action, id));
   }
   // An app asking to talk to the user's agents: the answer is remembered for
@@ -134,8 +136,8 @@ export async function actOnInbox(ctx: ServerContext, id: string, action: "approv
 }
 
 /** A personal agent's draft, read or changed before the user answers it
- *  (inbox/approvals.ts). A change reaches every tab and the phone as the
- *  item's new state. True when the request was one of these two. */
+ *  (inbox/approvals.ts). A change reaches every tab and the phone as a new
+ *  item in the old one's place. True when the request was one of these two. */
 async function handleDraftRoutes(method: string, url: URL, req: Parameters<RouteHandler>[2], ctx: ServerContext, json: (status: number, data: unknown) => void): Promise<boolean> {
   const reading = method === "GET" && url.pathname === "/api/inbox/draft";
   if (!reading && !(method === "POST" && url.pathname === "/api/inbox/edit")) return false;
@@ -145,7 +147,11 @@ async function handleDraftRoutes(method: string, url: URL, req: Parameters<Route
   if (!id) { json(400, { error: "id is required" }); return true; }
   const result = reading ? draftOf(id) : editApprovalDraft(id, (body as Record<string, unknown>).args);
   if (!result.ok) { json(result.status, { error: result.error }); return true; }
-  if (!reading) ctx.broadcastAll({ type: "inbox_item", item: result.item, created: false, ...inboxStore().counts() });
+  if (!reading) {
+    // The edited draft is an item of its own (store.ts): the old words leave every screen.
+    broadcastChanged(ctx, "dismiss", id);
+    ctx.broadcastAll({ type: "inbox_item", item: result.item, created: true, ...inboxStore().counts() });
+  }
   json(200, { item: result.item, toolName: result.toolName, args: result.args, edited: result.edited });
   return true;
 }

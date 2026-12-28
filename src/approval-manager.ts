@@ -423,6 +423,14 @@ class ApprovalManager {
     }
   }
 
+  /** Would a yes to `shown` count for this card: does it say every reason only
+   *  a person shown it can answer? True for a card already settled, which is
+   *  the resolve's to report. */
+  yesCounts(id: string, shown?: string): boolean {
+    const p = this.pending.get(id);
+    return !p || yesCovers(yesTo({ id, call: p.toolCallId, asks: p.asks }, shown ?? p.context), p.asks, p.toolCallId);
+  }
+
   /** Called when user clicks Approve / Deny / Always allow in UI. On a card
    *  that made an offer, the checkbox is the offer: ticked, it is taken, and
    *  the call is not remembered for the session.
@@ -433,7 +441,7 @@ class ApprovalManager {
     const p = this.pending.get(id);
     if (!p) return false;
     const given = yesTo({ id, call: p.toolCallId, asks: p.asks }, shown ?? p.context);
-    if (approved && !yesCovers(given, p.asks, p.toolCallId)) {
+    if (approved && !this.yesCounts(id, shown)) {
       logger.warn(`[approval] a yes to ${id} (${p.toolName}) was not shown every reason; the card still waits`);
       return false;
     }

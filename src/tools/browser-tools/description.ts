@@ -17,7 +17,7 @@ export function describeBrowserCall(args: Record<string, unknown>): string {
     if (!resolved.error && resolved.urls.length === 1) return `Open website: ${resolved.urls[0]}`;
   }
   if (a === "navigate") return `Open website: ${args.url || ""}`;
-  if (a === "evaluate") return `Run script in browser: ${String(args.script || "").slice(0, 80)}`;
+  if (a === "evaluate") return `Run script in browser: ${String(args.script || "")}`;
   if (a === "upload") {
     const files = [args.path, ...(Array.isArray(args.paths) ? args.paths : [])].filter((p): p is string => typeof p === "string" && p !== "");
     if (files.length === 0) return "Upload to the open page: (no file named)";

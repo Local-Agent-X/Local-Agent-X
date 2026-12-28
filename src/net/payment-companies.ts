@@ -51,12 +51,41 @@ const HOSTS_BY_COMPANY: Readonly<Record<string, readonly string[]>> = {
   "Schwab": ["schwab.com"],
 };
 
+/**
+ * The hosts of those companies that hold nothing but reading: manuals, help,
+ * status and careers pages. They are the company's all the same
+ * (`paymentCompanyOf`), and pressing something there neither pays nor touches
+ * an account (`moneyHostOf`). Listed one by one, each covering its subdomains:
+ * a host that is not here is asked about, and so are the developer sites that
+ * are also a signed-in console with live keys (PayPal's, Square's, Schwab's).
+ */
+const READING_HOSTS: readonly string[] = [
+  "docs.stripe.com", "status.stripe.com",
+  "developers.braintreepayments.com",
+  "help.venmo.com",
+  "careers.squareup.com",
+  "docs.adyen.com", "careers.adyen.com",
+  "api-reference.checkout.com",
+  "developer.worldpay.com", "docs.worldpay.com",
+  "docs.klarna.com",
+  "docs.affirm.com", "helpcenter.affirm.com",
+  "developers.afterpay.com", "help.afterpay.com",
+  "docs.mollie.com", "help.mollie.com", "jobs.mollie.com",
+  "developer.paddle.com",
+  "developer.gocardless.com",
+  "docs.wise.com",
+  "developer.revolut.com", "help.revolut.com",
+  "docs.cdp.coinbase.com", "help.coinbase.com",
+  "careers.bankofamerica.com", "jobs.citi.com", "careers.usbank.com", "jobs.fidelity.com",
+];
+
 const COMPANY_BY_HOST: ReadonlyMap<string, string> = new Map(
   Object.entries(HOSTS_BY_COMPANY).flatMap(([company, hosts]) => hosts.map((host) => [host, company] as const)),
 );
 
 /** Every host on record, for tests that must cover each. */
 export const PAYMENT_HOSTS: readonly string[] = [...COMPANY_BY_HOST.keys()];
+export const PAYMENT_READING_HOSTS: readonly string[] = READING_HOSTS;
 
 /** The company a host belongs to, or null when it is none known here. A host
  *  that names itself a bank (`bank.example.com`, `banking.example.com`) is
@@ -72,7 +101,16 @@ export function paymentCompanyOf(rawHost: string): string | null {
   return /(^|\.)(bank|banking)\./.test(host) ? host : null;
 }
 
-/** The same for an address; null when it does not parse. */
-export function paymentCompanyOfUrl(rawUrl: string): string | null {
-  try { return paymentCompanyOf(new URL(rawUrl).hostname); } catch { return null; }
+/** The company whose money or accounts a host handles: any host of theirs but
+ *  the ones that only hold reading. Null for those and for everyone else's. */
+export function moneyHostOf(rawHost: string): string | null {
+  const host = canonicalizeHost(rawHost);
+  if (READING_HOSTS.some((reading) => host === reading || host.endsWith(`.${reading}`))) return null;
+  return paymentCompanyOf(host);
+}
+
+/** The company whose money or accounts an address handles; null when it does
+ *  not parse. */
+export function moneyHostOfUrl(rawUrl: string): string | null {
+  try { return moneyHostOf(new URL(rawUrl).hostname); } catch { return null; }
 }

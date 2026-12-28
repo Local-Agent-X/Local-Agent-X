@@ -9,6 +9,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolDefinition } from "../types.js";
 
+/** Only the session is known. */
+const NO_WORK = { operationId: undefined, callContext: undefined };
+
 process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-personal-tools-"));
 
 const { AgentTemplateStore } = await import("../agent-store/index.js");
@@ -71,7 +74,7 @@ describe("who holds the two tools", () => {
       expect(hiddenForSession(name, STEVE_CHAT), name).toBeUndefined();
       expect(checkSessionPolicy(STEVE_CHAT, name), name).toBeNull();
       expect(personalRunTools(store.get(steveId) as Parameters<typeof personalRunTools>[0])).toContain(name);
-      expect(getToolDecision(name, STEVE_CHAT), name).toBe("allow");
+      expect(getToolDecision(name, STEVE_CHAT, NO_WORK), name).toBe("allow");
     }
   });
 

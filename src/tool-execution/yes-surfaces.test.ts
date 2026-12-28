@@ -24,6 +24,7 @@ import { deleteCardSettles } from "./standing-asks.js";
 import { EVERY_KIND, FLOOR_LINES, isFloor, yesCovers, yesForCall, type AskRecord, type FloorKind, type OwnerYes } from "./owner-yes.js";
 import { setAriRequired } from "../ari-kernel/state.js";
 import { handleInject } from "../chat-ws/inject-router.js";
+import { DRIVE_ORB_SURFACE, noteMessageSurface, resetTurnSurfaces } from "../drive-mode/turn-surface.js";
 
 vi.mock("../drive-mode/turn-surface.js", async (original) => ({ ...(await original<object>()), isDriveSession: (id: string) => id === "chat-orb" }));
 
@@ -34,6 +35,7 @@ const prev = process.env.LAX_DATA_DIR;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lax-yes-surfaces-")); process.env.LAX_DATA_DIR = dir; setAriRequired(false); });
 afterEach(() => {
   setAriRequired(true);
+  resetTurnSurfaces();
   for (const id of ["chat-s", "chat-orb", "chat-op_less", "chat-op_unsaid", "chat-op_other"]) getApprovalManager().clearSession(id);
   if (prev === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prev;
   rmSync(dir, { recursive: true, force: true });
@@ -135,12 +137,33 @@ describe.each(floors)("%s", (floor) => {
     expect(getApprovalManager().resolveApproval(long.asked()[0].approvalId, true, false, PADDING.slice(0, 160))).toBe(false);
   });
 
-  it("on the orb: a spoken yes answers only a question the orb could show whole", async () => {
-    const short = raise(asks, { sessionId: "chat-orb" });
-    handleInject("chat-orb", "yes");
+  it("spoken without the reason, by a caller that dropped the short question: the yes is not one", async () => {
+    // Asked from the card's own words, a long question is cut at 160 and the last reason falls off.
+    const every = [...floors.filter((kind) => kind !== floor), floor].map((kind) => ({ kind }));
+    const { approvalId, context, toolName } = raise(every, { context: PADDING }).asked()[0];
+    const said: string[] = [];
+    const voice = createSpokenApprovals({ speak: (line) => said.push(line), awaitAnswer: async () => "yes", turnSignal: new AbortController().signal, log: () => {} });
+    voice.requested({ approvalId, context, toolName });
+    await vi.waitFor(() => expect(said).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(said[0]).not.toContain(FLOOR_LINES[floor]);
+    expect(getApprovalManager().pendingCard(approvalId)).toBeDefined();
+  });
+
+  it("on the orb: a spoken yes answers only the question the orb says it had whole in view", async () => {
+    const onOrb = { sessionId: "chat-orb", action: "Press Next on example.com." };
+    const yes = (asked?: string) => handleInject("chat-orb", "yes", undefined, [], undefined, undefined, asked);
+    noteMessageSurface("chat-orb", DRIVE_ORB_SURFACE);
+    const short = raise(asks, onOrb);
+    yes();
+    yes("apr-another");
+    expect(getApprovalManager().pendingCard(short.asked()[0].approvalId)).toBeDefined();
+    yes(short.asked()[0].approvalId);
     expect(covers((await short.outcome).yes, floor)).toBe(true);
+    // Too long for the orb: whatever it claims, the card in the app takes the yes.
     const long = raise(asks, { sessionId: "chat-orb", context: PADDING });
-    handleInject("chat-orb", "yes");
+    yes(long.asked()[0].approvalId);
+    expect(getApprovalManager().pendingCard(long.asked()[0].approvalId)).toBeDefined();
     getApprovalManager().clearSession("chat-orb");
     expect((await long.outcome).approved).toBe(false);
   });
@@ -199,10 +222,29 @@ describe("a yes kept for the session", () => {
 describe("the card's words", () => {
   it("lead with each floor once, whatever the gate wrote, and leave a plain card alone", () => {
     expect(cardWords({ asks: [{ kind: "profile", risk: "shell" }], context: "Run ls." })).toEqual({ context: "Run ls." });
-    const both = cardWords({ asks: [{ kind: "money" }, { kind: "planted-text" }, { kind: "money", risk: "money" }], context: "Pay.", asker: "Bo asked." });
+    const both = cardWords({ asks: [{ kind: "money" }, { kind: "planted-text" }, { kind: "money", risk: "money" }], context: "Pay.", action: "Pay.", asker: "Bo asked." });
     expect(both.context).toBe(`Bo asked. ${FLOOR_LINES.money} ${FLOOR_LINES["planted-text"]} Pay.`);
     expect(both.spoken).toBe(both.context);
   });
+
+  it("said out loud, always hold the call itself, whole, or are nothing", () => {
+    const words = (context: string, action?: string) => cardWords({ asks: [{ kind: "money" }], context, action }).spoken;
+    expect(words("The mail server asked for it.", "Send email to bo@example.com")).toBe(`${FLOOR_LINES.money} The mail server asked for it. Send email to bo@example.com`);
+    expect(words("r".repeat(SPOKEN_CHARS), "Send it")).toBe(`${FLOOR_LINES.money} Send it`);
+    expect(words("The mail server asked for it.")).toBe("");
+    expect(words("Why.", "x".repeat(SPOKEN_CHARS + 1))).toBe("");
+  });
+});
+
+it("no page answers a card but the ones above", () => {
+  const pub = join(import.meta.dirname, "../../public");
+  const users = (pattern: RegExp) => readdirSync(pub, { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.(js|html)$/.test(f) && !/(^|[\\/])(vendor|lib)[\\/]/.test(f) && pattern.test(readFileSync(join(pub, f), "utf8").replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "")))
+    .map((f) => f.replace(/\\/g, "/")).sort();
+  // The answer a card's buttons send, the inbox's, and the orb's.
+  expect(users(/\bapproval_response\b/), "approval_response").toEqual(["js/chat-ws.js"]);
+  expect(users(/\/api\/inbox\/act|['"]inbox_act['"]/), "inbox").toEqual(["js/notifications.js"]);
+  expect(users(/type:\s*['"]inject['"].*\basked:/), "the orb's claim that it showed the question").toEqual(["js/drive-orb.js"]);
 });
 
 it("nobody else takes a yes or carries one to another call", () => {

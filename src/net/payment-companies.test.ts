@@ -2,7 +2,7 @@
 // the browser's money gate and the API gate. A host the browser treats as a
 // financial page and the list disagreeing is the drift this pins.
 import { describe, expect, it } from "vitest";
-import { PAYMENT_HOSTS, paymentCompanyOf, paymentCompanyOfUrl } from "./payment-companies.js";
+import { moneyHostOf, moneyHostOfUrl, PAYMENT_HOSTS, PAYMENT_READING_HOSTS, paymentCompanyOf } from "./payment-companies.js";
 import { classifySensitivePage } from "../browser/sensitive-pages.js";
 
 describe("paymentCompanyOf", () => {
@@ -10,7 +10,7 @@ describe("paymentCompanyOf", () => {
     expect(paymentCompanyOf("stripe.com")).toBe("Stripe");
     expect(paymentCompanyOf("API.Stripe.com")).toBe("Stripe");
     expect(paymentCompanyOf("api-m.sandbox.paypal.com.")).toBe("PayPal");
-    expect(paymentCompanyOfUrl("https://checkout.stripe.com/c/pay/cs_live_1")).toBe("Stripe");
+    expect(moneyHostOfUrl("https://checkout.stripe.com/c/pay/cs_live_1")).toBe("Stripe");
   });
 
   it("takes a host that calls itself a bank as one", () => {
@@ -22,7 +22,26 @@ describe("paymentCompanyOf", () => {
     for (const host of ["notstripe.com", "stripe.com.evil.example", "stripe-com.example", "riverbank.org", "shop.example.com", "pay.example.com", "square.site", "acme.square.site", "amazon.com", "google.com", ""]) {
       expect(paymentCompanyOf(host), host).toBeNull();
     }
-    expect(paymentCompanyOfUrl("not a url")).toBeNull();
+    expect(moneyHostOfUrl("not a url")).toBeNull();
+  });
+});
+
+describe("moneyHostOf", () => {
+  it("leaves out a company's reading hosts, which are still the company's", () => {
+    expect(PAYMENT_READING_HOSTS.length).toBeGreaterThan(20);
+    for (const host of PAYMENT_READING_HOSTS) {
+      expect(paymentCompanyOf(host), host).not.toBeNull();
+      expect(moneyHostOf(host), host).toBeNull();
+      expect(moneyHostOf(`WWW.${host}.`), host).toBeNull();
+      expect(classifySensitivePage(`https://${host}/payments`), host).toBeNull();
+    }
+  });
+
+  it("asks at the checkout, the dashboard, the consumer site, a console with live keys and any host it does not know", () => {
+    for (const host of [
+      ...PAYMENT_HOSTS, "checkout.stripe.com", "dashboard.stripe.com", "buy.stripe.com", "www.paypal.com", "developer.paypal.com",
+      "developer.squareup.com", "portal.cdp.coinbase.com", "something-new.stripe.com", "docs.stripe.com.dashboard.stripe.com", "notdocs.stripe.com",
+    ]) expect(moneyHostOf(host), host).not.toBeNull();
   });
 });
 

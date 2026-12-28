@@ -31,7 +31,8 @@ import { getRuntimeConfig } from "../config.js";
 import { loadSettings } from "../settings.js";
 import type { BrowserSecrecy } from "../types/lax-config.js";
 import { BLOCKED_HOSTNAMES, isLoopbackHost } from "../security/layer/ip-classification.js";
-import { paymentCompanyOf } from "../net/payment-companies.js";
+import { PAGE_ACTING_ACTIONS } from "../tools/browser-tools/action-tables.js";
+import { moneyHostOf } from "../net/payment-companies.js";
 
 export type SensitivePageCategory =
   | "password manager"
@@ -52,13 +53,6 @@ export interface SensitivePageDecision {
   unlocksRead?: boolean;
 }
 
-// emulate belongs here: it tears down the session's browser context and
-// RE-NAVIGATES the current page in a fresh, cookieless identity. On a bank or
-// vault page that is a high-risk action on the user's live session (it drops
-// their login), so it takes the same approval path as a click or a fill.
-const MUTATING_BROWSER_ACTIONS = new Set([
-  "click", "click_text", "fill", "select", "upload", "act", "dialog_accept", "emulate",
-]);
 // read_console/read_network belong here too: a secret-bearing page's console
 // output and request URLs are page-controlled channels that can carry the
 // same secrets its DOM does. read_response is strictly MORE sensitive — it
@@ -152,7 +146,8 @@ export function sensitivePageStub(rawUrl: string): string | null {
  * api-keys page") and silently gating it walls off ordinary use.
  *
  * KEPT — HOST (always authoritative): cloud-metadata IPs; password-manager
- *   hosts; cloud consoles; known bank & payment hosts + `bank.`/`banking.`
+ *   hosts; cloud consoles; known bank & payment hosts where money or the
+ *   account is handled, not their docs or careers sites, + `bank.`/`banking.`
  *   (net/payment-companies.ts).
  * KEPT — PATH (specific enough on any host but loopback, every level):
  *   account-recovery / reset-password flows; literal key-material pages
@@ -196,7 +191,7 @@ export function classifySensitivePage(rawUrl: string): { category: SensitivePage
   if (["console.aws.amazon.com", "console.cloud.google.com", "portal.azure.com", "admin.microsoft.com"].includes(host)) {
     return { category: "administration panel", page };
   }
-  if (paymentCompanyOf(host)) {
+  if (moneyHostOf(host)) {
     return { category: "financial account", page };
   }
   return null;
@@ -225,7 +220,7 @@ export function sensitivePageActionDecision(rawUrl: string, action: string): Sen
       reason: `Reading page contents is withheld on this ${sensitive.category} page: browserSecrecy="lockdown" withholds ALL sensitive pages, administration and financial ones included.`,
     };
   }
-  if (MUTATING_BROWSER_ACTIONS.has(action) || action === "evaluate") {
+  if (PAGE_ACTING_ACTIONS.has(action)) {
     if (level === "open") return { disposition: "allow", category: sensitive.category, page: sensitive.page };
     return {
       disposition: "approval-required", category: sensitive.category, page: sensitive.page,

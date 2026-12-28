@@ -162,7 +162,7 @@ function postApprovedResult(item: StoredInboxItem, title: string, detail: string
 
 export type InboxActResult =
   | { ok: true; resolution: InboxResolution; outcome?: string; resultId?: string; error?: string }
-  | { ok: false; refused: "missing" | "not-approval" | "answered" };
+  | { ok: false; refused: "missing" | "not-approval" | "answered" | "changed" | "not-shown" };
 
 /** Why an answer was refused, as the user reads it (the HTTP route's error
  *  body, the phone's error frame). */
@@ -170,6 +170,8 @@ export const INBOX_REFUSAL_TEXT: Record<Extract<InboxActResult, { ok: false }>["
   missing: "No such inbox item",
   "not-approval": "That item is not waiting for an approval",
   answered: "That approval was already answered",
+  changed: "What this asks has changed since you opened it, so your answer was not used. Read the new one and answer that.",
+  "not-shown": "This copy leaves out a reason you are being asked, so Approve can't count here. Answer the card in the chat; it is still waiting.",
 };
 
 export function declineInboxItem(id: string): InboxActResult {
@@ -254,7 +256,7 @@ function isOpenDraft(item: StoredInboxItem | undefined): item is OpenDraft {
 }
 
 function draftView(item: OpenDraft): DraftResult {
-  const { key: _key, dismissedAt: _dismissed, deferredCall: call, editedFrom, liveApprovalId: _live, appChatRequest: _app, ...view } = item;
+  const { key: _key, dismissedAt: _dismissed, deferredCall: call, editedFrom, replacedBy: _replaced, liveApprovalId: _live, appChatRequest: _app, ...view } = item;
   return { ok: true, item: view, toolName: call.toolName, args: call.args, edited: editedFrom !== undefined };
 }
 
@@ -266,7 +268,9 @@ export function draftOf(id: string): DraftResult {
   return isOpenDraft(item) ? draftView(item) : NOT_A_DRAFT;
 }
 
-/** Change an open draft's arguments. The item is re-keyed to the edited call,
+/** Change an open draft's arguments. The edited draft has an id of its own
+ *  (store.ts), so an answer from a screen still showing the old words runs
+ *  nothing. It is re-keyed to the edited call,
  *  so the same call parked again by a later run is a new draft, not this one.
  *  The arguments the run parked are kept beside it (`editedFrom`). */
 export function editApprovalDraft(id: string, edit: unknown): DraftResult {

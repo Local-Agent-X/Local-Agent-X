@@ -103,10 +103,15 @@ describe("the user", () => {
     const edit = await request("POST", "/api/inbox/edit", { id: item.id, args: { command: "echo edited" } });
     expect(edit.status).toBe(200);
     expect(edit.body).toMatchObject({ args: { command: "echo edited" }, edited: true });
-    expect(edit.broadcastAll).toHaveBeenCalledWith(expect.objectContaining({ type: "inbox_item", created: false, item: expect.objectContaining({ id: item.id }) }));
+    expect(edit.broadcastAll).toHaveBeenCalledWith(expect.objectContaining({ type: "inbox_item", created: true, item: edit.body.item }));
+    // The words that were on screen are gone from it, and an answer to them runs nothing.
+    expect(edit.broadcastAll).toHaveBeenCalledWith(expect.objectContaining({ type: "inbox_changed", action: "dismiss", id: item.id }));
+    const stale = await request("POST", "/api/inbox/act", { id: item.id, action: "approve" });
+    expect(stale.status).toBe(409);
+    expect(String(stale.body.error)).toContain("has changed since you opened it");
     expect(shellRuns).toEqual([]); // saving runs nothing
 
-    const approve = await request("POST", "/api/inbox/act", { id: item.id, action: "approve" });
+    const approve = await request("POST", "/api/inbox/act", { id: (edit.body.item as { id: string }).id, action: "approve" });
     expect(approve.body).toMatchObject({ ok: true, resolution: "approved", outcome: "ok" });
     expect(shellRuns).toEqual(["echo edited"]);
     expect(approvalRecordOf("tpl-steve")).toEqual([{ jobId: "job-0000aaaa", action: "shell", approved: 0, edited: 1, declined: 0, streak: 0 }]);

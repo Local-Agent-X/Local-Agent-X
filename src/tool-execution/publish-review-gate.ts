@@ -257,7 +257,7 @@ async function overrideOutcome(ctx: ToolCallContext, op: PublishOperation, revie
     // Agent in Command never answers this one: it asks, as money does, so a
     // red finding or a deploy nobody reviewed waits for the owner's yes.
     asks: [{ kind: "override" }],
-    action: ctx.approvalContext,
+    action: ctx.approvalAction,
     callContext: ctx.callContext,
     emit: ctx.onEvent,
   });

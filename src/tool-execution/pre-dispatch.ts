@@ -357,7 +357,7 @@ async function profileConsentGate(call: ToolCallShape, ctx: PreDispatchCtx, d: R
         args: call.args,
         alwaysAsk: !!destructive,
         opId: ctx.opId,
-        asks: [profileAsk(destructive ? "destructive" : classifyToolRisk(call.name))], action: ctx.approval.context, callContext: ctx.callContext,
+        asks: [profileAsk(destructive ? "destructive" : classifyToolRisk(call.name))], callContext: ctx.callContext,
         emit: ctx.approval.onEvent,
       });
       if (!approved) {

@@ -181,9 +181,9 @@ describe("a draft nothing is known about", () => {
 
   it("stays open once the user has edited it", async () => {
     const id = park(RUN, "write", { path: "a.md" }, writes);
-    inboxStore().editDraft(id, (item) => ({ args: { path: "b.md" }, body: item.body, key: "edited" }));
+    const edited = inboxStore().editDraft(id, (item) => ({ args: { path: "b.md" }, body: item.body, key: "edited" }))!;
     await save(rita, { inCommand: true });
-    expect(isOpen(id)).toBe(true);
+    expect(isOpen(edited.id)).toBe(true);
   });
 });
 

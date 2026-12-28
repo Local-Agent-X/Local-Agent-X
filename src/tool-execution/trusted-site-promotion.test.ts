@@ -12,6 +12,9 @@ import { clearExternalIngestion, recordExternalIngestion } from "../data-lineage
 import { _setAgentBindingsForTest, createAgentBindingStore, setBoundAgentSource, type BoundAgentSource } from "../session/agent-binding.js";
 import { readOnlyTrustedSites } from "../agents/personal-trusted-sites.js";
 
+/** Only the session is known. */
+const NO_WORK = { operationId: undefined, callContext: undefined };
+
 const PAGE = "x".repeat(400);
 let n = 0;
 
@@ -162,16 +165,16 @@ describe("a personal agent's calls that write nothing ask nothing", () => {
       toolRefusal: () => undefined, secretRefusal: () => undefined, connectors: () => [], identity: () => "Invo",
       label: () => ({ name: "Invo" }), freedoms: () => ({ risks: [], firstContact: false, privateToPublic: false }),
     } as BoundAgentSource);
-    expect(getCallDecision("pdf", { action: "read", file_path: "invoice.pdf" }, "chat-invo")).toBe("allow");
-    expect(getCallDecision("update_plan", { items: [] }, "chat-invo")).toBe("allow");
-    expect(getCallDecision("update_plan", { title: "x" }, "chat-invo")).toBe("allow");
-    expect(getCallDecision("wrap_up", { recap: "Done." }, "chat-invo")).toBe("allow");
+    expect(getCallDecision("pdf", { action: "read", file_path: "invoice.pdf" }, "chat-invo", NO_WORK)).toBe("allow");
+    expect(getCallDecision("update_plan", { items: [] }, "chat-invo", NO_WORK)).toBe("allow");
+    expect(getCallDecision("update_plan", { title: "x" }, "chat-invo", NO_WORK)).toBe("allow");
+    expect(getCallDecision("wrap_up", { recap: "Done." }, "chat-invo", NO_WORK)).toBe("allow");
     // Word and Excel reads too: the rule is "writes nothing", not a list of tools.
-    expect(getCallDecision("document", { action: "read", file_path: "po.docx" }, "chat-invo")).toBe("allow");
-    expect(getCallDecision("spreadsheet", { action: "read", file_path: "items.xlsx" }, "chat-invo")).toBe("allow");
-    expect(getCallDecision("read", { path: "notes.txt" }, "chat-invo")).toBe("allow");
-    expect(getCallDecision("pdf", { action: "create", file_path: "out.pdf" }, "chat-invo")).toBe("ask");
-    expect(getCallDecision("document", { action: "create", file_path: "po.docx" }, "chat-invo")).toBe("ask");
-    expect(getCallDecision("write", { path: "a.txt", content: "x" }, "chat-invo")).toBe("ask");
+    expect(getCallDecision("document", { action: "read", file_path: "po.docx" }, "chat-invo", NO_WORK)).toBe("allow");
+    expect(getCallDecision("spreadsheet", { action: "read", file_path: "items.xlsx" }, "chat-invo", NO_WORK)).toBe("allow");
+    expect(getCallDecision("read", { path: "notes.txt" }, "chat-invo", NO_WORK)).toBe("allow");
+    expect(getCallDecision("pdf", { action: "create", file_path: "out.pdf" }, "chat-invo", NO_WORK)).toBe("ask");
+    expect(getCallDecision("document", { action: "create", file_path: "po.docx" }, "chat-invo", NO_WORK)).toBe("ask");
+    expect(getCallDecision("write", { path: "a.txt", content: "x" }, "chat-invo", NO_WORK)).toBe("ask");
   });
 });

@@ -41,6 +41,9 @@ let endNote = '';
 // purchase or a delete: src/drive-mode/confirm.ts), shown in place of the
 // reply until it is answered. A spoken "yes" answers it.
 let asking = '';
+// The approval whose whole question is in the bubble. A yes names it, so the
+// server never takes one to words this window had no room for.
+let askedInFull = '';
 
 function sphere() { return window.VoiceSphere || null; }
 
@@ -72,7 +75,29 @@ function showReply() {
   bubble.hidden = !text;
   bubble.textContent = text;
   bubble.classList.toggle('long', text.length > 120);
-  if (following) bubble.scrollTop = bubble.scrollHeight;
+  // A question is read from its first word, and its reasons come first.
+  bubble.classList.toggle('asking', !!asking);
+  if (asking) bubble.scrollTop = 0;
+  else if (following) bubble.scrollTop = bubble.scrollHeight;
+}
+
+const IN_THE_APP = 'Needs your OK in Agent X';
+
+/** Put an approval's question in the bubble. One this window can't show whole
+ *  is left to its card in the app, like one too long to say (`spoken` is ""). */
+function ask(ev) {
+  asking = ev.spoken === undefined ? askLine(ev.context) : ev.spoken;
+  askedInFull = '';
+  showReply();
+  const whole = asking !== '' && bubble.scrollHeight <= bubble.clientHeight + 1;
+  if (ev.spoken !== undefined && !whole) {
+    asking = `${IN_THE_APP}.`;
+    showReply();
+    setStatus(IN_THE_APP);
+    return;
+  }
+  askedInFull = ev.approvalId;
+  setStatus(ears && !muted ? 'Say yes or no' : IN_THE_APP);
 }
 
 function onEvent(ev) {
@@ -100,15 +125,13 @@ function onEvent(ev) {
       if (s && typeof s.handleDirective === 'function') s.handleDirective({ kind: ev.kind, value: ev.value, durationMs: ev.durationMs });
       break;
     case 'approval_requested':
-      // A question too long for the orb (`spoken` is "") is answered on its card.
-      asking = ev.spoken || (ev.spoken === '' ? 'Needs your OK in Agent X.' : askLine(ev.context));
-      showReply();
-      setStatus(ears && !muted && ev.spoken !== '' ? 'Say yes or no' : 'Needs your OK in Agent X');
+      ask(ev);
       break;
     case 'approval_resolved':
     case 'approval_timeout':
       if (!asking) break;
       asking = '';
+      askedInFull = '';
       showReply();
       setStatus(ev.approved ? 'Working' : 'Not done');
       break;
@@ -182,7 +205,7 @@ function say(text) {
   const injectId = `orb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   // surface: the server gives this chat a drive turn only for the orb's
   // words; typed in Agent X's window it is an ordinary chat (drive-mode/turn-surface.ts).
-  ws.send(JSON.stringify({ type: 'inject', sessionId, message: text, injectId, surface: 'drive-orb' }));
+  ws.send(JSON.stringify({ type: 'inject', sessionId, message: text, injectId, surface: 'drive-orb', ...(askedInFull ? { asked: askedInFull } : {}) }));
 }
 
 function onVoice(ev) {

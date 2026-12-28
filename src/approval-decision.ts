@@ -34,14 +34,26 @@ import { proofText } from "./security/layer/shell-proof-text.js";
 import { commandsBashRuns } from "./security/layer/shell-source-text.js";
 import { shellSegments } from "./security/layer/shell-lex.js";
 import { consentedInChat, type ChatTurn } from "./tool-execution/chat-consent.js";
+import { callContextOf, operationIdOf } from "./tool-execution/internal-args.js";
 
 // Profile name cached 1s — same shape as the prior approvalMode cache.
 // loadAutonomyRulesProfile() reads ~/.lax/autonomy-profile.json on miss.
 let _cachedProfile: ProfileName | null = null;
 let _profileCachedAt = 0;
 
-/** The rest of what says whose work a call is, beside its session. */
-export type WorkOf = Omit<WorkRef, "sessionId">;
+/** The rest of what says whose work a call is, beside its session. Every
+ *  question to a profile takes it, said or said to be unknown: without it a
+ *  background job of the owner's in command was judged by whichever profile
+ *  was set before that mode. A phase has it in `workOf`, a tool's own gate in
+ *  `workOfArgs`. */
+export type WorkOf = { [K in Exclude<keyof WorkRef, "sessionId">]-?: WorkRef[K] | undefined };
+
+/** The work a dispatched call belongs to. */
+export const workOf = (ctx: { operationId?: string; callContext: WorkRef["callContext"] }): WorkOf => ({ operationId: ctx.operationId, callContext: ctx.callContext });
+
+/** The same, for a gate inside a tool, from its arguments' stamps: the tool's
+ *  policy row must read "operation". */
+export const workOfArgs = (args: Record<string, unknown>): WorkOf => ({ operationId: operationIdOf(args), callContext: callContextOf(args) });
 
 function currentProfileName(sessionId?: string): ProfileName {
   // A per-session override (e.g. a cron job pinned to Autonomous) wins over
@@ -61,9 +73,8 @@ function currentProfileName(sessionId?: string): ProfileName {
  *  the personal-agent rules, whatever else is set; the owner's own work under
  *  Agent in Command's (autonomy/agent-in-command.ts), whichever profile was
  *  chosen before it; otherwise the session's own override (cron jobs) when
- *  one is pinned, else the persisted global one. `work` says whose work it is
- *  beyond the session (a background call's op), so pass it where known. */
-export function getActiveProfile(sessionId?: string, work: WorkOf = {}): Profile {
+ *  one is pinned, else the persisted global one. */
+export function getActiveProfile(sessionId: string | undefined, work: WorkOf): Profile {
   const freedoms = boundAgentFreedoms(sessionId);
   if (freedoms) return personalAgentProfile(freedoms.risks);
   if (inCommand({ sessionId, ...work })) return AGENT_IN_COMMAND_PROFILE;
@@ -72,7 +83,7 @@ export function getActiveProfile(sessionId?: string, work: WorkOf = {}): Profile
 
 /** What does the active profile say about this tool? Pass `sessionId` so a
  *  per-session profile override (cron jobs) is honored. */
-export function getToolDecision(toolName: string, sessionId?: string, work?: WorkOf): Decision {
+export function getToolDecision(toolName: string, sessionId: string | undefined, work: WorkOf): Decision {
   return decide(getActiveProfile(sessionId, work), classifyToolRisk(toolName));
 }
 
@@ -87,15 +98,15 @@ export function getToolDecision(toolName: string, sessionId?: string, work?: Wor
  * made it ask before reading a file the user had just given it (2026-11-29).
  * Every other session keeps the tool's tier, as before.
  */
-export function getCallDecision(toolName: string, args: Record<string, unknown>, sessionId?: string, work?: WorkOf): Decision {
-  if (boundAgentFreedoms(sessionId) && (changesOnlyStepList(toolName) || closesTurn(toolName) || isReadOnlyCall(toolName, args))) return getRiskDecision("safe", sessionId);
+export function getCallDecision(toolName: string, args: Record<string, unknown>, sessionId: string | undefined, work: WorkOf): Decision {
+  if (boundAgentFreedoms(sessionId) && (changesOnlyStepList(toolName) || closesTurn(toolName) || isReadOnlyCall(toolName, args))) return getRiskDecision("safe", sessionId, work);
   return getToolDecision(toolName, sessionId, work);
 }
 
 /** What does the active profile say about a specific risk tier? Used to
  *  re-decide a call that got RECLASSIFIED (a shell command carrying rm -rf
  *  is decided by the destructive rule, not the shell rule). */
-export function getRiskDecision(risk: Parameters<typeof decide>[1], sessionId?: string, work?: WorkOf): Decision {
+export function getRiskDecision(risk: Parameters<typeof decide>[1], sessionId: string | undefined, work: WorkOf): Decision {
   return decide(getActiveProfile(sessionId, work), risk);
 }
 

@@ -12,7 +12,10 @@
  * The level ladder itself is pinned in src/browser/sensitive-pages.test.ts.
  */
 import { ownerYes } from "../../tool-execution/owner-yes.test-helper.js";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const seam = vi.hoisted(() => ({
 	approval: vi.fn<(req: unknown) => Promise<{ approved: boolean }>>(),
@@ -31,7 +34,11 @@ vi.mock("../../approval-manager.js", () => ({
 }));
 
 import { createBrowserTools } from "./index.js";
-import { setSessionProfile, clearSessionProfile } from "../../autonomy/profile-store.js";
+import { AGENT_IN_COMMAND, saveProfileName, setSessionProfile, clearSessionProfile } from "../../autonomy/profile-store.js";
+import { writeOp } from "../../ops/op-store.js";
+import type { Op } from "../../ops/types.js";
+import type { ToolCallContext } from "../../tool-execution/context.js";
+import { resolvePhase } from "../../tool-execution/resolve-tool.js";
 
 const VAULT = "https://vault.bitwarden.com/passwords";
 
@@ -44,6 +51,44 @@ beforeEach(() => {
 	seam.approval.mockReset();
 	for (const k of Object.keys(seam.manager)) delete seam.manager[k];
 	seam.manager.getCurrentUrl = () => VAULT;
+});
+
+describe("a bank's page, for work of the owner's that runs with nobody watching", () => {
+	const prev = process.env.LAX_DATA_DIR;
+	let dir: string;
+	beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lax-bank-night-")); process.env.LAX_DATA_DIR = dir; });
+	afterEach(() => {
+		if (prev === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prev;
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	// The profile saved before the owner put agents in command must not judge
+	// that work: under it, moving money would run unasked.
+	it("asks about money although the profile chosen before was Autonomous", async () => {
+		saveProfileName("Autonomous");
+		saveProfileName(AGENT_IN_COMMAND, true);
+		const opId = "op_bank_night";
+		writeOp({
+			id: opId, type: "scheduled_mission", task: "nightly", contextPack: {} as Op["contextPack"], lane: "background", retryPolicy: { maxRecoveryAttempts: 1, backoffMs: [1] },
+			ownerId: "local-user", visibility: "private", status: "running", createdAt: new Date().toISOString(), attemptCount: 0,
+		} as Op);
+		seam.manager.getCurrentUrl = () => "https://www.chase.com/transfer";
+		const pressKey = vi.fn(async () => "Pressed");
+		const click = vi.fn(async () => "Clicked");
+		Object.assign(seam.manager, { pressKey, press: pressKey, click });
+		for (const call of [{ action: "click", selector: "#next" }, { action: "press", key: "Enter" }]) {
+			const ctx = {
+				tc: { id: `tc-${call.action}`, name: "browser", arguments: JSON.stringify(call) }, toolMap: new Map([["browser", tool()]]), security: {}, args: { ...call },
+				sessionId: "cron-bank-1", operationId: opId, callContext: "cron", approvalContext: "", riskLevel: "low", allowed: true, msgs: [],
+			} as unknown as ToolCallContext;
+			// The stamps the gate reads are the ones the pipeline gives this tool.
+			expect((await resolvePhase(ctx)).kind).toBe("continue");
+			const r = await tool().execute(ctx.args);
+			expect(String(r.content), call.action).toContain("approval");
+		}
+		expect(click).not.toHaveBeenCalled();
+		expect(pressKey).not.toHaveBeenCalled();
+	});
 });
 
 describe("browser tool sensitive-page gate (browserSecrecy default = ask)", () => {

@@ -9,6 +9,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PersonalAgentTemplate } from "./personal.js";
 
+/** Only the session is known. */
+const NO_WORK = { operationId: undefined, callContext: undefined };
+
 const dataDir = mkdtempSync(join(tmpdir(), "lax-personal-runs-"));
 process.env.LAX_DATA_DIR = dataDir;
 
@@ -146,11 +149,11 @@ describe("what a personal agent's sessions run under", () => {
     const { id, chatId, jobId } = steve();
     const run = runSessionOf(startPersonalAgentRun({ agentId: id, jobId, appAuthored: true }).runId);
     for (const sid of [chatId, run]) {
-      expect(getActiveProfile(sid)).toBe(PERSONAL_AGENT_PROFILE);
-      expect(getToolDecision("memory_search", sid)).toBe("allow");
-      expect(getToolDecision("web_fetch", sid)).toBe("allow");
+      expect(getActiveProfile(sid, NO_WORK)).toBe(PERSONAL_AGENT_PROFILE);
+      expect(getToolDecision("memory_search", sid, NO_WORK)).toBe("allow");
+      expect(getToolDecision("web_fetch", sid, NO_WORK)).toBe("allow");
       for (const risk of ["workspace-write", "shell", "network-write", "external-comms", "destructive", "money", "secrets", "publish"] as const) {
-        expect(getRiskDecision(risk, sid), risk).toBe("ask");
+        expect(getRiskDecision(risk, sid, NO_WORK), risk).toBe("ask");
       }
     }
   });
@@ -160,11 +163,11 @@ describe("what a personal agent's sessions run under", () => {
     const run = runSessionOf(startPersonalAgentRun({ agentId: id, jobId, appAuthored: true }).runId);
     for (const sid of [chatId, run]) {
       setSessionProfile(sid, "Autonomous");
-      try { expect(getRiskDecision("external-comms", sid)).toBe("ask"); } finally { clearSessionProfile(sid); }
+      try { expect(getRiskDecision("external-comms", sid, NO_WORK)).toBe("ask"); } finally { clearSessionProfile(sid); }
     }
     // An ordinary session pinned to Autonomous is still Autonomous.
     setSessionProfile("chat-an-ordinary-one", "Autonomous");
-    try { expect(getRiskDecision("external-comms", "chat-an-ordinary-one")).toBe("allow"); } finally { clearSessionProfile("chat-an-ordinary-one"); }
+    try { expect(getRiskDecision("external-comms", "chat-an-ordinary-one", NO_WORK)).toBe("allow"); } finally { clearSessionProfile("chat-an-ordinary-one"); }
   });
 });
 

@@ -19,7 +19,7 @@ import { redactString } from "../ops/redactor.js";
 import type { ActionPreview } from "../types.js";
 import { inboxStore, postToInbox, resolveInboxWhere } from "./index.js";
 import { APPROVAL_ACTIONS, describeDeferredArgs, type InboxActResult } from "./approvals.js";
-import { MAX_INBOX_BODY } from "./store.js";
+import { isPinned, MAX_INBOX_BODY } from "./store.js";
 import type { InboxItem } from "./types.js";
 
 export interface LiveCard {
@@ -115,24 +115,37 @@ export function liveApprovalOf(itemId: string): string | undefined {
   return inboxStore().get(itemId)?.liveApprovalId;
 }
 
+/** The approval manager, as an answer from the inbox needs it. */
+export interface LiveCards {
+  /** Would a yes to `shown` count for this card (approval-manager.ts)? */
+  yesCounts(approvalId: string, shown: string): boolean;
+  /** Settle the card; false when it had already settled. */
+  resolve(approvalId: string, approved: boolean, shown: string): boolean;
+}
+
 /**
  * Answer the card from its inbox copy: claim the item (one answer wins, as for
- * a parked call), then resolve the card, with the text the user answered.
- * `resolveCard` is the approval manager's resolve; false means the card had already settled, and the user
- * is told nothing ran on this answer.
+ * a parked call), then resolve the card, with the text the user answered. A
+ * yes this copy's words can't carry is refused before the claim: the copy
+ * stays open and its card waits. A card that had already settled is said to
+ * have, since nothing ran on this answer.
  */
 export function answerLiveApproval(
   itemId: string,
   approved: boolean,
-  resolveCard: (approvalId: string, approved: boolean, shown: string) => boolean,
+  cards: LiveCards,
   onAnswered?: () => void,
 ): InboxActResult {
+  const item = inboxStore().get(itemId);
+  if (approved && item && isPinned(item) && item.liveApprovalId && !cards.yesCounts(item.liveApprovalId, item.body)) {
+    return { ok: false, refused: "not-shown" };
+  }
   const claim = inboxStore().claimApproval(itemId, approved ? "approved" : "declined");
   if (claim.kind !== "claimed") return { ok: false, refused: claim.kind };
   const approvalId = claim.item.liveApprovalId;
   if (!approvalId) return { ok: false, refused: "not-approval" };
   onAnswered?.();
-  if (!resolveCard(approvalId, approved, claim.item.body)) {
+  if (!cards.resolve(approvalId, approved, claim.item.body)) {
     return { ok: true, resolution: "failed", error: "That card was already answered or had expired in the chat, so this answer changed nothing." };
   }
   return { ok: true, resolution: approved ? "approved" : "declined" };

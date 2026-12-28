@@ -24,7 +24,7 @@ import { sensitivePageActionDecision } from "../../browser/guards.js";
 import { getApprovalManager } from "../../approval-manager.js";
 import { HUMAN_VERIFICATION_MESSAGE, HUMAN_VERIFICATION_RECOVERY, requiresHumanVerification } from "../../browser/human-verification.js";
 import { RESET_ACTIONS, TRACKED_ACTIONS, READ_ONLY_ACTIONS, HUMAN_VERIFICATION_BLOCKED_ACTIONS } from "./action-tables.js";
-import { decisionRequiresPrompt, getRiskDecision } from "../../approval-decision.js";
+import { decisionRequiresPrompt, getRiskDecision, workOfArgs } from "../../approval-decision.js";
 import type { SensitivePageCategory } from "../../browser/sensitive-pages.js";
 import type { ToolRisk } from "../../autonomy/risk.js";
 import { createLogger } from "../../logger.js";
@@ -133,7 +133,7 @@ export async function runPreDispatchGates(
       // every cloud-console click and the user had no way to turn it off (live
       // 2026-09-16). The "blocked" disposition above is untouched either way —
       // a hard boundary, not a preference.
-      if (!pageDecision.unlocksRead && !decisionRequiresPrompt(getRiskDecision(sensitivePageRisk(pageDecision.category), sessionId))) {
+      if (!pageDecision.unlocksRead && !decisionRequiresPrompt(getRiskDecision(sensitivePageRisk(pageDecision.category), sessionId, workOfArgs(args)))) {
         gateLog.info(`sensitive-page ${action} on ${pageDecision.category} ran without a prompt — the autonomy profile allows browser actions`);
         return { kind: "proceed", grantedReadUrl: null };
       }

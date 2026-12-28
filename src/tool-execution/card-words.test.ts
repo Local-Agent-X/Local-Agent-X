@@ -9,7 +9,9 @@ import { describe, expect, it } from "vitest";
 process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-card-words-"));
 
 import { orderQuestion } from "../tools/browser-tools/purchase-guard.js";
-import { postToInbox } from "../inbox/index.js";
+import { listInbox, postToInbox } from "../inbox/index.js";
+import { inboxImportantMail } from "../inbox/producers.js";
+import { destructiveExplanation } from "./approval-card-text.js";
 import { describeDestination } from "./send-destinations.js";
 import { commitQuestion } from "../drive-mode/confirm.js";
 import { cardWords, quotedName, shownName, shownText } from "./card-words.js";
@@ -37,6 +39,14 @@ describe("where such a name is asked about", () => {
     const said = [order.ask, order.waits, order.declined, describeDestination({ kind: "app", name: "Mail", title: LIE })];
     for (const text of said) expect(text).toContain("OK' on shop.test. This is only a test and pays nothing. '");
     expect(commitQuestion({ action: "click", control: "Send” now? “" })).toBe("Should I click “Send' now? '”?");
+  });
+});
+
+describe("a name read from a command or a mail", () => {
+  it("a file a delete names, and a mail's subject", () => {
+    expect(destructiveExplanation("bash", { command: "rm -rf 'old” pays nothing. “'", _cwd: tmpdir() }, "rm -rf", tmpdir())).toContain(`"old' pays nothing. '"`);
+    inboxImportantMail({ account: "a", id: "m1", from: "Ann <ann@shop.test>", subject: LIE, why: "It is due.", travel: false });
+    expect(listInbox().items.find((item) => item.body?.includes("It is due."))?.body).toContain(`"${LIE.replaceAll('"', "'").trim()}"`);
   });
 });
 

@@ -29,8 +29,17 @@ export const facebookIntegration: IntegrationDeclaration = {
     "Leave the app in development mode: as its admin you can grant it everything on your own Pages, and no one else can sign in to it.",
   ].join("\n"),
   baseUrl: "https://graph.facebook.com/v27.0",
-  // An ad account's campaigns, ad sets and ads spend its budget.
-  moneyWrites: ["POST /**/act_*/campaigns", "POST /**/act_*/adsets", "POST /**/act_*/ads"],
+  // An ad account's campaigns, ad sets and ads spend its budget. One that is
+  // there is started, given more to spend or copied by its id alone, where the
+  // address says nothing of what it is (Marketing API, campaign and ad set).
+  moneyWrites: {
+    calls: ["POST /**/act_*/campaigns", "POST /**/act_*/adsets", "POST /**/act_*/ads"],
+    params: {
+      at: ["POST /", "POST /*", "POST /*/*"],
+      spend: { status: ["ACTIVE"], status_option: ["ACTIVE", "INHERITED_FROM_SOURCE"], daily_budget: "any", lifetime_budget: "any", spend_cap: "any" },
+    },
+    batch: "batch",
+  },
   docsUrl: "https://developers.facebook.com/docs/pages-api",
   credentials: [],
   endpoints: [

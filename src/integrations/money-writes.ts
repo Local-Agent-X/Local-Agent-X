@@ -12,8 +12,8 @@
  */
 import { canonicalizeHost } from "../security/layer/ip-classification.js";
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
-import { graphqlMayRun } from "./graphql-operation.js";
-import type { IntegrationDeclaration } from "./types.js";
+import { documentInAddress, graphqlMayRun } from "./graphql-operation.js";
+import type { IntegrationDeclaration, MoneyWrites } from "./types.js";
 
 export interface ApiRequest {
   url: string;
@@ -42,6 +42,46 @@ function plainPath(pathname: string): string {
   return path.replace(/\/{2,}/g, "/").replace(/\/$/, "").replace(/\.json$/i, "");
 }
 
+/** What a request sets, in its address and its body (JSON or a form); `read` is
+ *  false when there is a body, or may be, and it can't be told what it sets. */
+function paramsOf(address: URL, body: unknown): { params: Record<string, unknown>; read: boolean } {
+  const inAddress = Object.fromEntries(address.searchParams);
+  let sent = body;
+  if (typeof body === "string") {
+    try { sent = JSON.parse(body); } catch { sent = Object.fromEntries(new URLSearchParams(body)); }
+  }
+  const read = sent !== null && typeof sent === "object" && !Array.isArray(sent);
+  return { params: { ...inAddress, ...(read ? sent as object : {}) }, read };
+}
+
+type WrittenWrites = Exclude<MoneyWrites, string | readonly string[]>;
+
+/** The calls a batch carries, or null when they can't be read. */
+function callsIn(batch: unknown, address: URL): ApiRequest[] | null {
+  let list = batch;
+  if (typeof batch === "string") { try { list = JSON.parse(batch); } catch { return null; } }
+  if (!Array.isArray(list)) return null;
+  const calls: ApiRequest[] = [];
+  for (const one of list as Array<{ method?: unknown; relative_url?: unknown; body?: unknown } | null>) {
+    if (typeof one?.relative_url !== "string") return null;
+    calls.push({ url: `${address.origin}/${one.relative_url.replace(/^\/+/, "")}`, method: String(one.method ?? "GET"), body: one.body ?? "" });
+  }
+  return calls;
+}
+
+/** Whether what the request sets, or a call it carries, spends. */
+function setsMoney({ params, batch }: WrittenWrites, d: IntegrationDeclaration, address: URL, host: string, { method, body }: ApiRequest): boolean {
+  if (!params && !batch) return false;
+  const sent = paramsOf(address, body);
+  if (batch && batch in sent.params) {
+    const calls = callsIn(sent.params[batch], address);
+    if (!calls || calls.some((call) => moneyWriteOf(call) !== null)) return true;
+  }
+  if (!params) return false;
+  const spends = Object.entries(params.spend).some(([name, to]) => name in sent.params && (to === "any" || to.includes(String(sent.params[name]).toUpperCase())));
+  return spends || (!sent.read && params.at.some((call) => isCall(call, d, host, method, address.pathname)));
+}
+
 /** `*` is within one segment; `**` is any number of them, at the end at least one. */
 export function pathMatches(pattern: string, pathname: string): boolean {
   const parts = pattern.split("/").map((part, i, all) => (part === "**" ? (i === all.length - 1 ? ".+" : "(?:.+/)?") : part.split("*").map(literal).join("[^/]+")));
@@ -62,17 +102,22 @@ function isCall(call: string, d: IntegrationDeclaration, host: string, method: s
 
 /** The service whose money this request spends or moves, or null. */
 export function moneyWriteOf({ url, method, body }: ApiRequest): string | null {
-  if (onlyReads(method)) return null;
   let at: URL;
   try { at = new URL(url); } catch { return null; }
   const host = canonicalizeHost(at.hostname);
+  const reads = onlyReads(method);
   const spends = BUILTIN_INTEGRATIONS.find((d) => {
     const { moneyWrites = "none" } = d;
     if (moneyWrites === "none") return false;
-    if (moneyWrites === "all") return servesHost(d, host);
-    const { calls, graphql } = "calls" in moneyWrites ? moneyWrites : { calls: moneyWrites, graphql: undefined };
-    return calls.some((call) => isCall(call, d, host, method, at.pathname))
-      || (graphql !== undefined && isCall(graphql.path, d, host, method, at.pathname) && graphqlMayRun(body, graphql.mutations));
+    if (moneyWrites === "all") return !reads && servesHost(d, host);
+    const writes: WrittenWrites = "calls" in moneyWrites ? moneyWrites : { calls: moneyWrites };
+    const { calls, graphql } = writes;
+    if (graphql && isCall(graphql.path, d, host, method, at.pathname)) {
+      // One in the address counts whatever the method: what it says is what is asked for.
+      const written = documentInAddress(at);
+      if ((written && graphqlMayRun(written, graphql.mutations)) || (!reads && graphqlMayRun(body, graphql.mutations))) return true;
+    }
+    return !reads && (calls.some((call) => isCall(call, d, host, method, at.pathname)) || (servesHost(d, host) && setsMoney(writes, d, at, host, { url, method, body })));
   });
   return spends?.name ?? null;
 }

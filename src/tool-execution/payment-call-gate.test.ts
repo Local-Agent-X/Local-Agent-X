@@ -55,6 +55,7 @@ describe("a raw request to a payment company", () => {
 });
 
 describe("a purchase at a service that sells", () => {
+  const FB = "https://graph.facebook.com";
   const SHOP = "https://acme.myshopify.com/admin/api/2026-07";
   const q = (query: string) => ({ body: JSON.stringify({ query }) });
   it.each<[string, string, string, Record<string, unknown>?]>([
@@ -82,6 +83,18 @@ describe("a purchase at a service that sells", () => {
     ["Vercel credits", "POST", "https://api.vercel.com/v1/billing/buy"],
     ["a SendGrid address", "POST", "https://api.sendgrid.com/v3/send_ips/ips"],
     ["a Facebook ad campaign", "POST", "https://graph.facebook.com/v25.0/act_123/campaigns"],
+    ["one started, by its id", "POST", `${FB}/v27.0/120210`, { body: "status=ACTIVE&access_token=x" }],
+    ["the same as JSON, with no version", "POST", `${FB}/120210`, { body: JSON.stringify({ status: "ACTIVE" }) }],
+    ["the same in the address", "POST", `${FB}/v27.0/120210?status=active`, { body: "{}" }],
+    ["one given more to spend", "POST", `${FB}/v27.0/120210`, { body: "daily_budget=900000" }],
+    ["a running copy of one", "POST", `${FB}/v27.0/120210/copies`, { body: "status_option=INHERITED_FROM_SOURCE" }],
+    ["one changed from a file", "POST", `${FB}/v27.0/120210`, { body_file: "c.json" }],
+    ["one started in a batch", "POST", `${FB}/v27.0`, { body: JSON.stringify({ batch: [{ method: "GET", relative_url: "me" }, { method: "POST", relative_url: "v27.0/120210", body: "status=ACTIVE" }] }) }],
+    ["one made in a batch, sent as a form", "POST", FB, { body: `batch=${encodeURIComponent(JSON.stringify([{ method: "POST", relative_url: "act_1/campaigns", body: "name=a" }]))}` }],
+    ["the same in the address", "POST", `${FB}/?batch=${encodeURIComponent(JSON.stringify([{ method: "POST", relative_url: "/act_1/ads" }]))}`, { body: "{}" }],
+    ["a batch that can't be read", "POST", FB, { body: "batch=[{" }],
+    ["a shop's refund written in the address", "POST", `${SHOP}/graphql.json?query=${encodeURIComponent("mutation { refundCreate { id } }")}`, q("{ shop { name } }")],
+    ["the same with a GET", "GET", `${SHOP}/graphql.json?query=${encodeURIComponent("mutation { refundCreate { id } }")}`],
   ])("%s asks", (_what, method, url, extra) => { expect(http(method, url, extra)).toContain("charge you or move money"); });
 
   it.each<[string, string, string, Record<string, unknown>?]>([
@@ -103,6 +116,12 @@ describe("a purchase at a service that sells", () => {
     ["the settings of a number one has", "POST", "https://api.twilio.com/2010-04-01/Accounts/AC1/IncomingPhoneNumbers/PN1.json"],
     ["whether a domain is free", "POST", "https://api.cloudflare.com/client/v4/accounts/a1/registrar/domain-check"],
     ["a post on a Page", "POST", "https://graph.facebook.com/v27.0/me/feed"],
+    ["the same from a file", "POST", "https://graph.facebook.com/v27.0/me/photos", { body_file: "p.json" }],
+    ["a campaign paused", "POST", `${FB}/v27.0/120210`, { body: "status=PAUSED" }],
+    ["a post's words changed", "POST", `${FB}/v27.0/1_2`, { body: JSON.stringify({ message: "daily_budget is up, status ACTIVE" }) }],
+    ["a batch of posts", "POST", FB, { body: JSON.stringify({ batch: [{ method: "POST", relative_url: "me/feed", body: "message=hi" }, { method: "GET", relative_url: "act_1/campaigns" }] }) }],
+    ["a campaign looked up", "GET", `${FB}/v27.0/120210?fields=status,daily_budget`],
+    ["a shop's orders asked for in the address", "GET", `${SHOP}/graphql.json?query=${encodeURIComponent("{ orders { id } }")}`],
   ])("%s does not", (_what, method, url, extra) => { expect(http(method, url, extra)).toBeNull(); });
 });
 
@@ -125,6 +144,7 @@ describe("a tool of an MCP server", () => {
     ["a host with no scheme", { command: "node", args: ["bridge.js", "--host", "mcp.paddle.com"] }, "Paddle"],
     ["Stripe's package", { command: "npx", args: ["-y", "@stripe/mcp@latest", "--tools=all"] }, "Stripe"],
     ["the same, installed", { command: "node", args: ["C:/x/node_modules/@stripe/mcp/dist/index.js"] }, "Stripe"],
+    ["Stripe's toolkit in Python", { command: "uvx", args: ["stripe-agent-toolkit"] }, "Stripe"],
     ["Square's package, in a shell", { command: "cmd /c npx square-mcp-server start" }, "Square"],
     ["PayPal's package", { command: "npx", args: ["@paypal/mcp"] }, "PayPal"],
   ])("a payment company named by %s", (_how, config, company) => {

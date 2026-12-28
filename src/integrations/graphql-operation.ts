@@ -32,6 +32,12 @@ export function readsOnly(document: string): boolean {
   return depth === 0 && !started && operations > 0;
 }
 
+/** A document sent in the address (`?query=…`), as a body would hold it; null
+ *  when there is none. */
+export function documentInAddress(address: URL): Record<string, string> | null {
+  return address.searchParams.has("query") ? Object.fromEntries(address.searchParams) : null;
+}
+
 /** Every text in a value, keys aside. */
 function textsIn(value: unknown): string[] {
   if (typeof value === "string") return [value];

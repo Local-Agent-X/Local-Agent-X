@@ -103,6 +103,7 @@ const RUNS_ITS_API: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?:^|[^\w-])@stripe\//i, "api.stripe.com"],
   [/(?:^|[\s\\/"'])stripe(?:\.exe)?["']?\s+mcp\b/i, "api.stripe.com"],
   [/(?:^|[^\w-])mcp\/stripe\b/i, "api.stripe.com"],
+  [/(?:^|[^\w-])stripe-agent-toolkit\b/i, "api.stripe.com"],
   [/(?:^|[^\w-])@paypal\//i, "api.paypal.com"],
   [/(?:^|[^\w-])square-mcp-server\b/i, "connect.squareup.com"],
   [/(?:^|[^\w-])@paddle(?:hq)?\//i, "api.paddle.com"],

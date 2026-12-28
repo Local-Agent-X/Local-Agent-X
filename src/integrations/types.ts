@@ -210,10 +210,18 @@ export interface IntegrationCheck {
  *            segment, `**` any number of them.
  *   graphql — the same for a GraphQL API: the path it is at, and the mutations
  *            that spend, by the vendor's own names
+ *   params — for an API where the same address does many things, and what is
+ *            set says which: a parameter that spends whatever it is set to
+ *            ("any") or set to one of these, at any address. A body that can't
+ *            be read may set one where `at` says
+ *   batch  — the parameter that carries a list of calls
+ *            (`[{method, relative_url, body}]`), each judged as itself
  */
 export type MoneyWrites = "none" | "all" | readonly string[] | {
   calls: readonly string[];
-  graphql: { path: string; mutations: readonly string[] };
+  graphql?: { path: string; mutations: readonly string[] };
+  params?: { at: readonly string[]; spend: Readonly<Record<string, "any" | readonly string[]>> };
+  batch?: string;
 };
 
 /** Where Settings' catalog files an integration. Required on every built-in

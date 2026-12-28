@@ -32,9 +32,9 @@ export function paymentCallReason(name: string, args: Record<string, unknown>): 
   if (outputOf(name) !== "http-body") return null;
   const method = requestMethodOf(name, args);
   const site = destinationSpecsOf(name, args)?.find((d): d is DestinationSpec & { to: "site" } => d.to === "site");
-  if (method === undefined || onlyReads(method) || !site) return null;
+  if (method === undefined || !site) return null;
   const url = String(args[site.arg] ?? "");
-  const company = moneyHostOfUrl(url);
+  const company = onlyReads(method) ? null : moneyHostOfUrl(url);
   if (company) return `This sends a ${method} to ${hostOf(url)}. ${company} holds or moves money.`;
   // A body sent from a file is read when it is sent, not here.
   const service = moneyWriteOf({ url, method, body: args.body_file ? undefined : args.body });

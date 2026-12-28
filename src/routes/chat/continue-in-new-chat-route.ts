@@ -5,7 +5,10 @@ import { briefToSave, splitOpeningBriefs } from "../../context-manager/opening-r
 import { ContinueInNewChatSchema, validateBody } from "../../route-schemas.js";
 import type { ServerContext } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
-import { isPrivateSession, keepCopyPrivate } from "../../session/private-session.js";
+import { isEnforcedPlanMode } from "../../canonical-loop/public/plan-ledger.js";
+import { boundAgentOf, continuesAgentChat } from "../../session/agent-binding.js";
+import { chatGoesOnFrom } from "../../session/chat-goes-on.js";
+import { isPrivateSession } from "../../session/private-session.js";
 import { hasActiveTurn } from "../../session/turn-lock.js";
 
 const NO_PRIVATE_SUMMARY = "This chat is private, so only a model on this machine may summarize it, and none answered. Pick a local model for this chat and try again.";
@@ -39,6 +42,9 @@ export async function handleContinueInNewChatRoute(
   const from = ctx.getOrCreateSession(sessionId);
   if (from.messages.length < 2) { json(200, { ok: false, reason: "Nothing to carry over yet." }); return true; }
   if (hasMessages(ctx, newSessionId)) { json(200, { ok: false, reason: "The new chat already has messages." }); return true; }
+  // An agent's own chat keeps that agent's limits; it cannot take on another
+  // chat's. One an earlier try of this route bound, and failed to save, may.
+  if (boundAgentOf(newSessionId) && !continuesAgentChat(newSessionId)) { json(200, { ok: false, reason: "The new chat belongs to an agent." }); return true; }
 
   // A handoff brief keeps its own row beside the summary.
   const { briefs, rest } = splitOpeningBriefs(from.messages);
@@ -48,14 +54,18 @@ export async function handleContinueInNewChatRoute(
   await ctx.flushSession(newSessionId);
   if (hasActiveTurn(newSessionId) || hasMessages(ctx, newSessionId)) { json(200, { ok: false, reason: "The new chat already has messages." }); return true; }
   const target = ctx.getOrCreateSession(newSessionId);
-  // Before the summary is in it: the new chat holds the old one's content.
-  keepCopyPrivate(sessionId, newSessionId);
-  target.messages = [{
+  const opening: typeof target.messages = [{
     role: "system",
     content: `[CONTINUED FROM AN EARLIER CHAT — its ${from.messages.length} messages, summarized]\n${summary}\n[END OF SUMMARY — the conversation continues here]`,
   }, ...structuredClone(briefs.map(briefToSave))];
-  target.updatedAt = Date.now();
-  ctx.sessionStore.save(target);
-  json(200, { ok: true, carried: from.messages.length, summaryChars: summary.length });
+  // Before the summary is in it: the new chat holds the old one's content.
+  chatGoesOnFrom(sessionId, newSessionId, { messages: opening });
+  // Into the chat held in memory only once it is on disk: a save that failed
+  // must not leave a chat that has messages, which no retry could go into.
+  const updatedAt = Date.now();
+  ctx.sessionStore.save({ ...target, messages: opening, updatedAt });
+  target.messages = opening;
+  target.updatedAt = updatedAt;
+  json(200, { ok: true, carried: from.messages.length, summaryChars: summary.length, planMode: isEnforcedPlanMode(newSessionId) });
   return true;
 }

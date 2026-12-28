@@ -11,7 +11,7 @@ import { isExcludedFromSessionSummaries } from "../memory/synthetic-sessions.js"
 import { handleSessionBranchRoutes } from "./session-branches.js";
 import { isListedChat } from "../session/remove.js";
 import { handleSessionRemovalRoutes } from "./session-remove.js";
-import { agentBindings } from "../session/agent-binding.js";
+import { agentBindings, isStandingChat } from "../session/agent-binding.js";
 import { roomStore } from "../rooms/room-store.js";
 import { setSessionProject } from "../session/project.js";
 
@@ -106,7 +106,7 @@ export const handleSessionRoutes: RouteHandler = async (method, url, req, res, c
       const binding = bindings.get(row.id);
       const roomId = rooms.get(row.id);
       if (roomId) return { ...row, roomId };
-      return binding && !binding.run && !binding.app ? { ...row, agentId: binding.agentId } : row;
+      return binding && isStandingChat(binding) ? { ...row, agentId: binding.agentId } : row;
     });
     json(200, visible);
     return true;

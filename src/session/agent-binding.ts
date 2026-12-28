@@ -29,6 +29,32 @@ export interface AgentBinding {
   /** Present on an app's thread that runs as this agent (server/app-chat-turn.ts):
    *  the app's own conversation with it, never its standing chat. */
   app?: { appId: string };
+  /** Present on a chat the user went on in from another of this agent's (a fork,
+   *  a handoff, a summary in a new chat: session/chat-goes-on.ts), absent on its
+   *  standing chat. It is under the agent's limits and has none of its freedoms
+   *  (freeingSource). `connectors`: the first was a run for one job that names
+   *  its own: that list itself, since the job may be changed or deleted. */
+  continues?: { connectors?: readonly string[] };
+}
+
+/** Is this the agent's one standing chat, and not a run, an app's thread or a
+ *  chat that went on from another? */
+export function isStandingChat(binding: AgentBinding): boolean {
+  return !binding.run && !binding.app && !binding.continues;
+}
+
+/** The connectors a session is held to, of all its agent's: those of one job, by
+ *  its id, or these. Undefined: all of them. */
+export type ConnectorScope = string | readonly string[];
+const scopeOf = (binding: AgentBinding): ConnectorScope | undefined => binding.run?.jobId ?? binding.continues?.connectors;
+
+/** The connectors to keep with a chat that goes on from this one: those its job
+ *  names, connected at the moment or not. Undefined, for the agent's own as they
+ *  are at each time, when there is no job or the job names none. A job that is
+ *  gone cannot say what it named, so the chat holds none. */
+function connectorsToKeep(first: AgentBinding): readonly string[] | undefined {
+  if (first.run?.jobId === undefined) return first.continues?.connectors;
+  return source?.jobConnectors ? source.jobConnectors(first.agentId, first.run.jobId) : [];
 }
 
 /** A run's binding is kept after the run ends, so a call the user approves
@@ -61,7 +87,7 @@ export function createAgentBindingStore(file: string | (() => string)) {
     },
     /** The agent's standing chat, or null. */
     chatOf(agentId: string): string | null {
-      const found = Object.entries(bindings()).find(([, binding]) => binding.agentId === agentId && !binding.run && !binding.app);
+      const found = Object.entries(bindings()).find(([, binding]) => binding.agentId === agentId && isStandingChat(binding));
       return found ? found[0] : null;
     },
     /** Bind a background run's session to its agent (and its job). Runs
@@ -84,6 +110,16 @@ export function createAgentBindingStore(file: string | (() => string)) {
       const record: AgentBinding = { agentId, boundAt: new Date().toISOString(), app: { appId } };
       change((draft) => { draft[sessionId] = record; });
       return record;
+    },
+    /** The user goes on in `nextId` from one of an agent's sessions: the same
+     *  agent there too, never as its standing chat. Nothing for a session that
+     *  is no agent's. */
+    setContinued(nextId: string, firstId: string): void {
+      const first = bindings()[firstId];
+      if (!first) return;
+      if (!isPinnableSessionId(nextId)) throw new Error("invalid session id");
+      const connectors = connectorsToKeep(first);
+      change((draft) => { draft[nextId] = { agentId: first.agentId, boundAt: new Date().toISOString(), continues: connectors ? { connectors } : {} }; });
     },
     set(sessionId: string, agentId: string): AgentBinding {
       if (!isPinnableSessionId(sessionId)) throw new Error("invalid session id");
@@ -124,20 +160,24 @@ export function _setAgentBindingsForTest(store: AgentBindingStore | null): void 
 }
 
 /** What the agents module knows about a personal agent. Each answer for an
- *  agent that no longer exists is the refusing one. `jobId` is set for a
- *  background run that is for one job: it then holds only that job's connectors. */
+ *  agent that no longer exists is the refusing one. `scope` is set for a session
+ *  held to some of the agent's connectors: a background run for one job, or a
+ *  chat that went on from one. */
 export interface BoundAgentSource {
   /** Why this agent may not hold this tool, or, given the call's arguments,
    *  make this call; undefined when it may. */
-  toolRefusal(agentId: string, toolName: string, args?: Record<string, unknown>, jobId?: string): string | undefined;
+  toolRefusal(agentId: string, toolName: string, args?: Record<string, unknown>, scope?: ConnectorScope): string | undefined;
   /** Why this agent may not use this stored secret; undefined when it may. */
-  secretRefusal(agentId: string, secretName: string, jobId?: string): string | undefined;
+  secretRefusal(agentId: string, secretName: string, scope?: ConnectorScope): string | undefined;
   /** The connectors switched on for this agent (integrations/connectors.ts ids). */
-  connectors(agentId: string, jobId?: string): readonly string[];
+  connectors(agentId: string, scope?: ConnectorScope): readonly string[];
+  /** The connectors this job names as its own; undefined when it names none, and
+   *  none at all ([]) for a job or an agent that is gone. */
+  jobConnectors?(agentId: string, jobId: string): readonly string[] | undefined;
   /** The mailboxes (tools/email-config.ts ids) whose switch is on for this
    *  agent and lets it use this mail tool, in the order the user's mailboxes
    *  are listed. */
-  mailboxes?(agentId: string, toolName: string, jobId?: string): readonly string[];
+  mailboxes?(agentId: string, toolName: string, scope?: ConnectorScope): readonly string[];
   /** Who the agent is, as its chat's prompt says it; undefined when it is gone. */
   identity(agentId: string): string | undefined;
   /** The agent's name and icon, and the job's name when a run is for one, as
@@ -195,17 +235,37 @@ export interface BoundAgentLabel {
   job?: string;
 }
 
-let source: BoundAgentSource | null = null;
+/** The answers that limit a session or say whose it is. Every other one, a new
+ *  one included, frees it from asking and is reached through freeingSource alone. */
+type LimitingAnswer = "toolRefusal" | "secretRefusal" | "connectors" | "jobConnectors" | "mailboxes" | "browser" | "identity" | "label";
+
+let registered: BoundAgentSource | null = null;
+/** The registered source, as far as every session may read it. */
+let source: Pick<BoundAgentSource, LimitingAnswer> | null = null;
 
 /** The agents module registers itself when it loads (agents/personal.ts). */
 export function setBoundAgentSource(next: BoundAgentSource | null): void {
+  registered = next;
   source = next;
+}
+
+/** Whatever lets this session do something without asking: the one way to it.
+ *  Null for a chat that went on from one of an agent's: the user freed the agent
+ *  in its own chat and runs, and a copy of the conversation is neither. */
+function freeingSource(binding: AgentBinding): BoundAgentSource | null {
+  return binding.continues ? null : registered;
 }
 
 /** The personal agent this session belongs to, its standing chat or one of its
  *  background runs; undefined for every other session. */
 export function boundAgentOf(sessionId: string | undefined): string | undefined {
   return sessionId ? agentBindings().get(sessionId)?.agentId : undefined;
+}
+
+/** Did this chat go on from one of a personal agent's? Then it asks for whatever
+ *  either the agent or an ordinary chat would ask for (approval-decision.ts). */
+export function continuesAgentChat(sessionId: string | undefined): boolean {
+  return !!sessionId && !!agentBindings().get(sessionId)?.continues;
 }
 
 /** Is this session one of a personal agent's background runs (not its chat)? */
@@ -231,7 +291,7 @@ const NOT_THE_AGENTS =(toolName: string): string =>
 export function boundAgentToolRefusal(toolName: string, sessionId: string | undefined, args?: Record<string, unknown>): string | undefined {
   const binding = sessionId ? agentBindings().get(sessionId) : null;
   if (!binding) return undefined;
-  return source ? source.toolRefusal(binding.agentId, toolName, args, binding.run?.jobId) : NOT_THE_AGENTS(toolName);
+  return source ? source.toolRefusal(binding.agentId, toolName, args, scopeOf(binding)) : NOT_THE_AGENTS(toolName);
 }
 
 /** Why a personal agent's session may not use this stored secret, or
@@ -241,21 +301,21 @@ export function boundAgentToolRefusal(toolName: string, sessionId: string | unde
 export function boundAgentSecretRefusal(secretName: string, sessionId: string | undefined): string | undefined {
   const binding = sessionId ? agentBindings().get(sessionId) : null;
   if (!binding) return undefined;
-  return source ? source.secretRefusal(binding.agentId, secretName, binding.run?.jobId) : `the stored secret "${secretName}" is not this agent's to use`;
+  return source ? source.secretRefusal(binding.agentId, secretName, scopeOf(binding)) : `the stored secret "${secretName}" is not this agent's to use`;
 }
 
 /** The connectors switched on for a personal agent's session; undefined for
  *  every other session (which is told about everything connected). */
 export function boundAgentConnectors(sessionId: string | undefined): ReadonlySet<string> | undefined {
   const binding = sessionId ? agentBindings().get(sessionId) : null;
-  return binding ? new Set(source?.connectors(binding.agentId, binding.run?.jobId) ?? []) : undefined;
+  return binding ? new Set(source?.connectors(binding.agentId, scopeOf(binding)) ?? []) : undefined;
 }
 
 /** The mailboxes a personal agent's session may use this mail tool on;
  *  undefined for every other session (which may use every mailbox). */
 export function boundAgentMailboxes(sessionId: string | undefined, toolName: string): readonly string[] | undefined {
   const binding = sessionId ? agentBindings().get(sessionId) : null;
-  return binding ? source?.mailboxes?.(binding.agentId, toolName, binding.run?.jobId) ?? [] : undefined;
+  return binding ? source?.mailboxes?.(binding.agentId, toolName, scopeOf(binding)) ?? [] : undefined;
 }
 
 /** The identity section of a bound chat's prompt; empty for every other session. */
@@ -287,14 +347,14 @@ export function boundAgentBrowser(sessionId: string | undefined): ({ agentId: st
 export function boundAgentFreedoms(sessionId: string | undefined): BoundAgentFreedoms | undefined {
   const binding = sessionId ? agentBindings().get(sessionId) : null;
   if (!binding) return undefined;
-  return source?.freedoms(binding.agentId, binding.run?.jobId) ?? NOTHING_FREED;
+  return freeingSource(binding)?.freedoms(binding.agentId, binding.run?.jobId) ?? NOTHING_FREED;
 }
 
 /** A personal agent's session whose agent keeps its own notes without asking
  *  (agents/types.ts notesAskFirst). False for every other session. */
 export function boundAgentNotesFree(sessionId: string | undefined): boolean {
   const binding = sessionId ? agentBindings().get(sessionId) : null;
-  return !!binding && source?.notesFree?.(binding.agentId) === true;
+  return !!binding && freeingSource(binding)?.notesFree?.(binding.agentId) === true;
 }
 
 /** A personal agent's session that read only sites its user trusts it to
@@ -302,7 +362,7 @@ export function boundAgentNotesFree(sessionId: string | undefined): boolean {
  *  session, and for one that read nothing or anything else. */
 export function boundAgentReadOnlyTrusted(sessionId: string | undefined, sources: readonly string[]): boolean {
   const binding = sessionId ? agentBindings().get(sessionId) : null;
-  return !!binding && source?.readOnlyTrusted?.(binding.agentId, sources) === true;
+  return !!binding && freeingSource(binding)?.readOnlyTrusted?.(binding.agentId, sources) === true;
 }
 
 /** What a save card in a personal agent's chat may offer: to trust the sites
@@ -310,11 +370,12 @@ export function boundAgentReadOnlyTrusted(sessionId: string | undefined, sources
  *  Undefined for every other session, and when anything read was not a site. */
 export function boundAgentTrustOffer(sessionId: string | undefined, sources: readonly string[]): { label: string; take: () => void } | undefined {
   const binding = sessionId ? agentBindings().get(sessionId) : null;
-  if (!binding || !source?.trustSites) return undefined;
-  const sites = source.trustableSites?.(binding.agentId, sources);
-  const name = source.label(binding.agentId)?.name;
+  const freeing = binding && freeingSource(binding);
+  if (!binding || !freeing?.trustSites) return undefined;
+  const sites = freeing.trustableSites?.(binding.agentId, sources);
+  const name = freeing.label(binding.agentId)?.name;
   if (!sites || sites.length === 0 || !name) return undefined;
   const agentId = binding.agentId;
-  const trust = source.trustSites.bind(source);
+  const trust = freeing.trustSites.bind(freeing);
   return { label: `Always trust ${sites.join(", ")} for ${name}'s saves`, take: () => trust(agentId, sites) };
 }

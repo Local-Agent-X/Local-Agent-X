@@ -58,6 +58,17 @@ export function clearSessionPolicy(sessionId: string): void {
   sessionPolicies.delete(sessionId);
 }
 
+/** The same conversation goes on in another session (session/chat-goes-on.ts)
+ *  under the same preset, unless the user already gave that session one that
+ *  blocks as much. The whitelist stays behind: it is the running job's, taken
+ *  off when the job ends, and nothing would take it off the copy. */
+export function continueSessionPolicy(fromSessionId: string, toSessionId: string): void {
+  const from = sessionPolicies.get(fromSessionId);
+  if (!from || from.blockedClasses.every((cls) => getSessionPolicy(toSessionId).blockedClasses.includes(cls))) return;
+  const { allowedTools } = getSessionPolicy(toSessionId);
+  setSessionPolicy(toSessionId, from.preset).allowedTools = allowedTools;
+}
+
 /** Set a tool whitelist on a session (used by skill restrictions). Stores the policy if not already stored. */
 export function setSessionAllowedTools(sessionId: string, tools: Set<string>): void {
   let policy = sessionPolicies.get(sessionId);

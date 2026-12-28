@@ -44,6 +44,9 @@ export interface TaintEntry {
   // supersede it with content: two pipelines reading the same path under one
   // session id used to retract each other's floors by (source, target) alone.
   floorId?: string;
+  // A floor whose call is still running: no byte of it has reached the model.
+  // Gone once that call has answered (taint.ts settleProvisionalTaint).
+  arriving?: true;
 }
 
 /** Result of fingerprinting a piece of content: the shingle hashes plus whether

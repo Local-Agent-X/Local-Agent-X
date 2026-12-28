@@ -14,19 +14,19 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
-import { closeSync, lstatSync, readFileSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { isHarnessRow } from "../harness-rows.js";
 import type { ServerContext } from "../server-context.js";
 import type { Session } from "../types.js";
 import type { CodeHandoff } from "../tools/code-handoff-tool.js";
-import { isSensitivePath } from "../data-lineage/index.js";
+import { isSensitivePath, oldestArrivingRead, recordTextOfRunningRead } from "../data-lineage/index.js";
 import { isAppPrivateData, openValidatedRead } from "../security/layer/index.js";
 import { onDiskPath } from "../security/layer/on-disk-name.js";
 import { pathIsWithin } from "../security/layer/path-within.js";
 import { isValidSessionId, readBody, jsonResponse } from "../server-utils.js";
 import { parseChatMode } from "../session/mode.js";
-import { keepCopyPrivate } from "../session/private-session.js";
+import { chatGoesOnFrom } from "../session/chat-goes-on.js";
 import { storedHandoff } from "../session/stored-offer.js";
 import { codeSessionFolder } from "../session/project-folder.js";
 import { codeFolderProject } from "../agent-store/code-folder-project.js";
@@ -43,7 +43,7 @@ const MAX_BRIEF_BYTES = 200 * 1024;
  * the fork back, so a brief read on any other terms is a file handed to it. The
  * bytes come from the real path those checks were made on.
  */
-function readHandoff(handoff: CodeHandoff, sourceId: string, security: ServerContext["security"]): { folder: string; brief: string; briefPath: string } | { error: string } {
+function readHandoff(handoff: CodeHandoff, sourceId: string, security: ServerContext["security"]): { folder: string; brief: string; briefPath: string; changedAt: number } | { error: string } {
   const folder = codeSessionFolder(handoff.folder);
   if (!folder) return { error: "The handoff folder is not a folder on this computer." };
   const briefPath = resolve(folder, handoff.brief);
@@ -57,13 +57,31 @@ function readHandoff(handoff: CodeHandoff, sourceId: string, security: ServerCon
     try {
       // A folder on the way swapped for a link since the checks leads elsewhere.
       if (canonicalPath !== real) return { error: "The handoff brief could not be read." };
-      return { folder, briefPath, brief: readFileSync(fd, "utf-8") };
+      const brief = readFileSync(fd, "utf-8");
+      // Read after the text, so no change in it is newer than these. ctime too: a
+      // file copied or moved here with an old time was still put here just now.
+      const { mtimeMs, ctimeMs } = fstatSync(fd);
+      return { folder, briefPath, brief, changedAt: Math.max(mtimeMs, ctimeMs) };
     } finally {
       closeSync(fd);
     }
   } catch {
     return { error: "The handoff brief could not be read." };
   }
+}
+
+/** The coarsest step a file's time is kept in (FAT: two seconds). */
+const FILE_TIME_STEP_MS = 2000;
+
+/**
+ * May a command that reads a sensitive file, still running since `began`, have
+ * written into a file last changed at `changedAt`? Only one changed since it
+ * began, give or take the step of a coarse file time. A time that is missing
+ * says nothing against it, so then it may.
+ */
+export function changedSinceReadBegan(changedAt: number, began: number | undefined): boolean {
+  if (began === undefined) return false;
+  return !(changedAt > 0) || !(began > 0) || changedAt + FILE_TIME_STEP_MS >= began;
 }
 
 /** The real path of `path` when the chat's file tools may read it and it holds
@@ -105,6 +123,9 @@ export async function handleSessionFork(req: IncomingMessage, res: ServerRespons
   const offered = wanted ? storedHandoff(await offersOnRecord(source), sourceId, { callId }, posted) : null;
   if (wanted && !offered) { json(409, { error: "This handoff could not be found in its chat. Ask for it again there." }); return; }
   const handoff = offered ? readHandoff(offered, sourceId, ctx.security) : null;
+  // Asked in the same step as the read of the file: what such a command wrote
+  // into the brief by now is in the text, whatever becomes of the command next.
+  const briefMayHoldRead = handoff !== null && !("error" in handoff) && changedSinceReadBegan(handoff.changedAt, oldestArrivingRead(sourceId));
   if (handoff && "error" in handoff) { json(400, { error: handoff.error }); return; }
   const forkId = `fork-${randomBytes(8).toString("hex")}`;
   // Never end a fork on a harness row: a nudge is not a message the user
@@ -129,7 +150,9 @@ export async function handleSessionFork(req: IncomingMessage, res: ServerRespons
     ...(mode === "code" ? { mode } : {}),
     ...(projectId ? { projectId } : {}),
   };
-  keepCopyPrivate(sourceId, forkId);
+  // A handoff's first message is the page's own (public/js/chat.js startFromHandoff).
+  chatGoesOnFrom(sourceId, forkId, { messages: forkSession.messages, appSpeaksFirst: !!handoff });
+  if (handoff && briefMayHoldRead) recordTextOfRunningRead(forkId, handoff.briefPath, handoff.brief);
   ctx.saveSession(forkSession);
   json(200, { ok: true, forkId, title: forkSession.title, messageCount: forkedMessages.length, mode: mode ?? "chat", projectId: projectId ?? null, ...(offered && handoff ? { handoffBrief: offered.brief } : {}) });
 }

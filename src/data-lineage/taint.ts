@@ -10,7 +10,7 @@
  * source is tainted for the rest of the run. The LLM can't "un-see" it.
  */
 
-import { type TaintSource, type TaintEntry, computeFingerprints } from "./fingerprint.js";
+import { type TaintSource, type TaintEntry, computeFingerprints, MAX_FINGERPRINT_CONTENT } from "./fingerprint.js";
 import { adjudicatePayload, findTaintInEntries } from "./payload-overlap.js";
 import { declareProcessLocalState } from "../session/process-local-state.js";
 
@@ -87,6 +87,7 @@ export function recordSensitiveRead(sessionId: string, source: TaintSource, targ
     fingerprints: fp.fingerprints,
     complete: fp.complete,
     ...(floorId && fp.fingerprints.length === 0 ? { floorId } : {}),
+    ...(floorId && content === undefined ? { arriving: true as const } : {}),
   });
   notifyTaintChanged(sessionId);
 }
@@ -251,6 +252,35 @@ export function retractProvisionalTaint(sessionId: string, pairs: Array<{ source
   return removed;
 }
 
+/** The call that set this floor has answered: what is left of the floor stands
+ *  for bytes the model has, or may have. Until then it stands for none. */
+export function settleProvisionalTaint(sessionId: string, floorId: string): void {
+  for (const e of sessionTaint.get(sessionId) ?? []) if (e.floorId === floorId) delete e.arriving;
+}
+
+/** When the oldest call of this session's that is still running and reads a
+ *  sensitive file began; undefined when none is running. */
+export function oldestArrivingRead(sessionId: string): number | undefined {
+  const began = (sessionTaint.get(sessionId) ?? []).filter((e) => e.arriving).map((e) => e.timestamp);
+  return began.length > 0 ? Math.min(...began) : undefined;
+}
+
+const PIECE_OVERLAP = 1024;
+
+/**
+ * Mark a session with a text it opens on that a read still running may be
+ * writing into: the text itself is recorded as what was read, so sending it on
+ * is refused and other text is not. In pieces no longer than one entry covers,
+ * and never as a mark with nothing to compare: that would refuse everything,
+ * for good. So a text shorter than one fingerprint window leaves no mark.
+ */
+export function recordTextOfRunningRead(sessionId: string, target: string, text: string): void {
+  for (let at = 0; at < text.length; at += MAX_FINGERPRINT_CONTENT - PIECE_OVERLAP) {
+    const piece = text.slice(at, at + MAX_FINGERPRINT_CONTENT);
+    if (computeFingerprints(piece).fingerprints.length > 0) recordSensitiveRead(sessionId, "sensitive_file", target, piece);
+  }
+}
+
 /**
  * INTERNAL — declassify.ts only. Remove and return a session's taint entries:
  * all of them, or only those from one source. The audited declassify API lives
@@ -344,8 +374,20 @@ export function heldReads(entries: readonly TaintEntry[]): Set<readonly string[]
 
 export function propagateTaint(fromSessionId: string, toSessionId: string): number {
   if (!fromSessionId || !toSessionId || fromSessionId === toSessionId) return 0;
-  const fromTaints = sessionTaint.get(fromSessionId);
-  if (!fromTaints || fromTaints.length === 0) return 0;
+  return copyTaint(sessionTaint.get(fromSessionId) ?? [], toSessionId);
+}
+
+/** The same conversation goes on in another session (session/chat-goes-on.ts):
+ *  propagateTaint, less the floors of reads still running. Their bytes will
+ *  arrive in the first session and not in this one, where nothing would ever
+ *  withdraw the floor or put the content behind it. */
+export function continueTaint(fromSessionId: string, toSessionId: string): number {
+  if (!fromSessionId || !toSessionId || fromSessionId === toSessionId) return 0;
+  return copyTaint((sessionTaint.get(fromSessionId) ?? []).filter((e) => !e.arriving), toSessionId);
+}
+
+function copyTaint(fromTaints: readonly TaintEntry[], toSessionId: string): number {
+  if (fromTaints.length === 0) return 0;
   if (!sessionTaint.has(toSessionId)) sessionTaint.set(toSessionId, []);
   const target = sessionTaint.get(toSessionId)!;
   const held = heldReads(target);

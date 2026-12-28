@@ -17,13 +17,14 @@ import {
   decide,
   getProfile,
   personalAgentProfile,
+  stricterProfile,
   type Decision,
   type Profile,
   type ProfileName,
 } from "./autonomy/profiles.js";
 import { loadAutonomyRulesProfile, getSessionProfile } from "./autonomy/profile-store.js";
 import { inCommand, type WorkRef } from "./autonomy/agent-in-command.js";
-import { boundAgentFreedoms } from "./session/agent-binding.js";
+import { boundAgentFreedoms, continuesAgentChat } from "./session/agent-binding.js";
 import { classifyToolRisk } from "./autonomy/risk.js";
 import { irreversibleToolReason } from "./irreversible-tools.js";
 import { changesOnlyStepList, closesTurn, declaredPaths, hasCapability, isReadOnlyCall, pathSpecsForCall, policyRowOf, shellCommandOf, TOOL_PATH_ARGS, wholeToolGrant } from "./tool-registry.js";
@@ -65,7 +66,10 @@ function currentProfileName(sessionId?: string): ProfileName {
  *  beyond the session (a background call's op), so pass it where known. */
 export function getActiveProfile(sessionId?: string, work: WorkOf = {}): Profile {
   const freedoms = boundAgentFreedoms(sessionId);
-  if (freedoms) return personalAgentProfile(freedoms.risks);
+  if (freedoms) {
+    const agents = personalAgentProfile(freedoms.risks);
+    return continuesAgentChat(sessionId) ? stricterProfile(agents, getProfile(currentProfileName(sessionId))) : agents;
+  }
   if (inCommand({ sessionId, ...work })) return AGENT_IN_COMMAND_PROFILE;
   return getProfile(currentProfileName(sessionId));
 }
@@ -88,7 +92,10 @@ export function getToolDecision(toolName: string, sessionId?: string, work?: Wor
  * Every other session keeps the tool's tier, as before.
  */
 export function getCallDecision(toolName: string, args: Record<string, unknown>, sessionId?: string, work?: WorkOf): Decision {
-  if (boundAgentFreedoms(sessionId) && (changesOnlyStepList(toolName) || closesTurn(toolName) || isReadOnlyCall(toolName, args))) return getRiskDecision("safe", sessionId);
+  if (boundAgentFreedoms(sessionId) && (changesOnlyStepList(toolName) || closesTurn(toolName) || isReadOnlyCall(toolName, args))) {
+    // A chat that went on from an agent's gets what any chat of the user's gets.
+    return continuesAgentChat(sessionId) ? decide(getProfile(currentProfileName(sessionId)), classifyToolRisk(toolName)) : getRiskDecision("safe", sessionId);
+  }
   return getToolDecision(toolName, sessionId, work);
 }
 

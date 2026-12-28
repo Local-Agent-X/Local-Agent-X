@@ -10,6 +10,7 @@ import { withoutEvidenceJson } from "../memory/evidence-args.js";
 import { recordToolCall as recordToolStat } from "../tool-tracker.js";
 import { recordToolRateLimitUse } from "./rate-limiter.js";
 import { setPreExecuteTaintFloor, applyResultTaintPolicy, maskDeliveredSecrets } from "./sensitive-read-taint.js";
+import { settleProvisionalTaint } from "../data-lineage/index.js";
 import type { Phase, ToolCallContext } from "./context.js";
 import { commandAnswer, commandGrantId } from "../autonomy/agent-in-command.js";
 import { CONTINUE } from "./context.js";
@@ -241,6 +242,9 @@ export const runSandboxedPhase: Phase = async (ctx) => {
       // command that printed a registered secret must not show it.
       ctx.result = maskDeliveredSecrets(tc.name, args, failureRow(e, reconciliation, progressLog), floor);
     }
+  } finally {
+    // However it ended, what still stands of the floor may be in the model's hands.
+    settleProvisionalTaint(sessionId || "default", floor.id);
   }
 
   const result = ctx.result!;

@@ -29,7 +29,8 @@ import { setHookHandler } from "../broker-transport/hook-bridge.js";
 import type { MailCheckpoint } from "../server/background-jobs/mail-watch-state.js";
 import { DEFAULT_EVERY_MINUTES } from "./job-trigger-parse.js";
 import { LookFailed, lookAtFolder, lookAtMail, lookAtPage, type PageMark } from "./job-trigger-checks.js";
-import { connectorsFor, isPersonalAgent, type PersonalAgentTemplate } from "./personal.js";
+import { isPersonalAgent, type PersonalAgentTemplate } from "./personal.js";
+import { connectorsFor } from "./personal-connectors.js";
 import { runSessionOf, startPersonalAgentRun } from "./personal-runs.js";
 import type { JobTrigger, PersonalAgentJob } from "./types.js";
 

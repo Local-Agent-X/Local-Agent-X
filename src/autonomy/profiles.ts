@@ -213,6 +213,17 @@ export function personalAgentProfile(freed: readonly ToolRisk[]): Profile {
   return { ...PERSONAL_AGENT_PROFILE, rules };
 }
 
+const HOW_STRICT: readonly Decision[] = ["allow", "allow-with-rollback", "ask", "deny"];
+
+/** `one`, holding back wherever `other` holds back more. */
+export function stricterProfile(one: Profile, other: Profile): Profile {
+  const rules = { ...one.rules };
+  for (const risk of Object.keys(rules) as ToolRisk[]) {
+    if (HOW_STRICT.indexOf(other.rules[risk]) > HOW_STRICT.indexOf(rules[risk])) rules[risk] = other.rules[risk];
+  }
+  return { ...one, rules };
+}
+
 export const PROFILES: Record<ProfileName, Profile> = {
   Safe,
   Normal,

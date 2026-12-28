@@ -238,6 +238,18 @@ export function propagatePrivateContent(fromSessionId: string, toSessionId: stri
   return carried;
 }
 
+/** The same conversation goes on in another session (session/chat-goes-on.ts):
+ *  what was read goes along, and so do the links pages showed, which are in the
+ *  words it opens on. The user's yeses do not: the card promised one for the
+ *  chat it was in, so the next session asks for itself. */
+export function continuePrivateContent(fromSessionId: string, toSessionId: string): void {
+  const from = bySession.get(fromSessionId);
+  if (!from || fromSessionId === toSessionId) return;
+  propagatePrivateContent(fromSessionId, toSessionId);
+  const to = stateOf(toSessionId);
+  for (const link of from.links) to.links.add(link);
+}
+
 export function clearPrivateContent(sessionId: string): void {
   bySession.delete(sessionId);
 }

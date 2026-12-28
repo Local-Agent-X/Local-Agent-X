@@ -19,7 +19,7 @@
 import { randomBytes } from "node:crypto";
 import { AgentTemplateStore, type AgentTemplate } from "../agent-store/index.js";
 import { byUserOrder } from "./personal-order.js";
-import { agentBindings, setBoundAgentSource, type BoundAgentFreedoms } from "../session/agent-binding.js";
+import { agentBindings, setBoundAgentSource, type BoundAgentFreedoms, type ConnectorScope } from "../session/agent-binding.js";
 import { toolsTagged, type ToolRisk } from "../tool-registry.js";
 import { forgetAgentNotes } from "../memory/agent-notes.js";
 import { personalAgentIdentity } from "./personal-identity.js";
@@ -27,8 +27,7 @@ import { allowedToolMatcher } from "../tools/tool-search.js";
 import { baseTools, parseAgentTools, parseCapabilityIds, toolsForCapabilities } from "./personal-capabilities.js";
 import { FREEABLE_ACTIONS, type AgentFreedoms, type FreeableAction, type PersonalAgentBlock, type PersonalAgentChange, type PersonalAgentHelper, type PersonalAgentJob } from "./types.js";
 import { HelperError, helperToolNames, parseHelpers } from "./personal-helpers.js";
-import { connectorCallRefusal, connectorCarries, connectorSecretRefusal, grantedConnectors, parseConnectorGrants, parseConnectorTools } from "./personal-connectors.js";
-import type { Connector } from "../integrations/connectors.js";
+import { connectorCallRefusal, connectorCarries, connectorSecretRefusal, connectorsFor, jobConnectorsOf, parseConnectorGrants, parseConnectorTools } from "./personal-connectors.js";
 import { forgetApprovalRecord } from "./approval-record.js";
 import { browserCallRefusal, browserOf, browserToolNames, parseBlockedSites, parseBrowserMode } from "./personal-browser.js";
 import { parseTrustedSites, readOnlyTrustedSites, sitesOfSources } from "./personal-trusted-sites.js";
@@ -217,14 +216,6 @@ export function freedomsFor(personal: PersonalAgentBlock, jobId?: string): Bound
   return { risks, firstContact: agent.firstContact === true, privateToPublic: agent.privateToPublic === true, ...(personal.inCommand === true ? { inCommand: true } : {}) };
 }
 
-/** The connectors a session of this agent holds: all that are switched on, or,
- *  in a background run for one job that names its own, those of them. */
-export function connectorsFor(personal: PersonalAgentBlock, jobId?: string): Connector[] {
-  const granted = grantedConnectors(personal);
-  const job = jobId ? personal.jobs.find((candidate) => candidate.id === jobId) : undefined;
-  return job?.connectors ? granted.filter((connector) => job.connectors!.includes(connector.id)) : granted;
-}
-
 /** The tools a new agent starts with: its starting kit, plus the
  *  capabilities the user ticked on the New agent card. */
 function startingTools(capabilities: unknown): string[] {
@@ -385,31 +376,35 @@ const notTheAgents = (toolName: string): string =>
 /** Why this agent may not hold `toolName`, or, with `args`, make this call.
  *  It holds what it started with, its browser, and what its switched-on
  *  connectors carry (in a background run for one job, that job's connectors). */
-export function personalAgentToolRefusal(template: AgentTemplate | null, toolName: string, args?: Record<string, unknown>, jobId?: string): string | undefined {
+export function personalAgentToolRefusal(template: AgentTemplate | null, toolName: string, args?: Record<string, unknown>, scope?: ConnectorScope): string | undefined {
   if (!isPersonalAgent(template)) return notTheAgents(toolName);
   if (allowedToolMatcher(template.allowedTools)(toolName)) return undefined;
   if (browserToolNames().includes(toolName)) return args ? browserCallRefusal(template.personal, args) : undefined;
   if (personalAgentOwnTools().includes(toolName)) return undefined;
   if (helperToolNames(template.personal.helpers).includes(toolName)) return undefined;
-  const granted = connectorsFor(template.personal, jobId);
+  const granted = connectorsFor(template.personal, scope);
   if (!connectorCarries(granted, toolName)) return notTheAgents(toolName);
   return args ? connectorCallRefusal(granted, toolName, args) : undefined;
 }
 
 setBoundAgentSource({
-  toolRefusal: (agentId, toolName, args, jobId) => personalAgentToolRefusal(AgentTemplateStore.getInstance().get(agentId), toolName, args, jobId),
-  secretRefusal(agentId, secretName, jobId) {
+  toolRefusal: (agentId, toolName, args, scope) => personalAgentToolRefusal(AgentTemplateStore.getInstance().get(agentId), toolName, args, scope),
+  secretRefusal(agentId, secretName, scope) {
     const template = AgentTemplateStore.getInstance().get(agentId);
-    return connectorSecretRefusal(isPersonalAgent(template) ? connectorsFor(template.personal, jobId) : [], secretName);
+    return connectorSecretRefusal(isPersonalAgent(template) ? connectorsFor(template.personal, scope) : [], secretName);
   },
-  connectors(agentId, jobId) {
+  connectors(agentId, scope) {
     const template = AgentTemplateStore.getInstance().get(agentId);
-    return isPersonalAgent(template) ? connectorsFor(template.personal, jobId).map((connector) => connector.id) : [];
+    return isPersonalAgent(template) ? connectorsFor(template.personal, scope).map((connector) => connector.id) : [];
   },
-  mailboxes(agentId, toolName, jobId) {
+  jobConnectors(agentId, jobId) {
+    const template = AgentTemplateStore.getInstance().get(agentId);
+    return isPersonalAgent(template) ? jobConnectorsOf(template.personal, jobId) : [];
+  },
+  mailboxes(agentId, toolName, scope) {
     const template = AgentTemplateStore.getInstance().get(agentId);
     if (!isPersonalAgent(template)) return [];
-    return connectorsFor(template.personal, jobId).flatMap((connector) => connector.mailbox && connector.carries(toolName) ? [connector.mailbox] : []);
+    return connectorsFor(template.personal, scope).flatMap((connector) => connector.mailbox && connector.carries(toolName) ? [connector.mailbox] : []);
   },
   identity(agentId) {
     const template = AgentTemplateStore.getInstance().get(agentId);

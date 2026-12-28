@@ -9,6 +9,7 @@
  * integration stays installed, its secret stays in the vault, the MCP server
  * stays connected, and every other agent and the main chat keep theirs.
  */
+import type { ConnectorScope } from "../session/agent-binding.js";
 import { connectedConnectors, type Connector } from "../integrations/connectors.js";
 import { siteOf } from "../tool-execution/send-destinations.js";
 import { destinationSpecsOf } from "../tool-registry.js";
@@ -22,6 +23,22 @@ const CONNECTORS_MAX = 64;
 export function grantedConnectors(personal: PersonalAgentBlock, connected: readonly Connector[] = connectedConnectors()): Connector[] {
   const on = new Set(personal.connectors ?? []);
   return connected.filter((connector) => on.has(connector.id)).map((connector) => narrowed(connector, personal.connectorTools?.[connector.id]));
+}
+
+/** The connectors a session of this agent holds: all that are switched on, or,
+ *  in a background run for one job that names its own (`scope` its id), or in a
+ *  chat held to a list (`scope` the list), those of them. */
+export function connectorsFor(personal: PersonalAgentBlock, scope?: ConnectorScope): Connector[] {
+  const granted = grantedConnectors(personal);
+  const only = typeof scope === "string" ? personal.jobs.find((candidate) => candidate.id === scope)?.connectors : scope;
+  return only ? granted.filter((connector) => only.includes(connector.id)) : granted;
+}
+
+/** The connectors this job names as its own; undefined when it names none, and
+ *  none at all ([]) when the job is gone. */
+export function jobConnectorsOf(personal: PersonalAgentBlock, jobId: string): readonly string[] | undefined {
+  const job = personal.jobs.find((candidate) => candidate.id === jobId);
+  return job ? job.connectors : [];
 }
 
 /** `connector` holding only `tools` of its own; all of them when none are named.

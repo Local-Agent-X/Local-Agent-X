@@ -51,6 +51,12 @@ async function continueInNewChat() {
     if (bar) bar.innerHTML = `<span class="ctx-dot yellow"></span><span class="ctx-text">${esc((data && (data.reason || data.error)) || 'Could not start a new chat')}</span>`;
     return;
   }
+  // Plan mode goes along (src/session/chat-goes-on.ts), and this chat is not
+  // subscribed yet, so no session_snapshot has said so: show it on the Plan chip.
+  if (data.planMode === true) {
+    window._laxPlanMode = window._laxPlanMode || {};
+    window._laxPlanMode[newId] = true;
+  }
   newChat(from.projectId, from.mode, newId);
   activeChat.title = (from.title || 'Chat') + ' (continued)';
   activeChat.continuedFrom = from.id;

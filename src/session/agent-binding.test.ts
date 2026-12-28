@@ -8,6 +8,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import * as binding from "./agent-binding.js";
 import {
   _setAgentBindingsForTest, boundAgentConnectors, boundAgentIdentity, boundAgentOf, boundAgentSecretRefusal, boundAgentToolRefusal, createAgentBindingStore,
   setBoundAgentSource, type AgentBindingStore,
@@ -145,5 +146,35 @@ describe("the fence on a bound chat", () => {
 
   it("an in-editor session keeps its own rule", () => {
     expect(hiddenForSession("memory_search", "ide-some-app")).toBeUndefined();
+  });
+});
+
+// Asks every exported reader about a session, and notes which of the agent's
+// answers it reached: a freedom added later is caught here.
+describe("a chat that went on from the agent's own", () => {
+  const LIMITS = ["browser", "connectors", "identity", "jobConnectors", "label", "mailboxes", "secretRefusal", "toolRefusal"];
+  const readers = Object.entries(binding).filter(([name, value]) => /^(?:is)?BoundAgent/i.test(name) && typeof value === "function");
+
+  function answersReachedFor(sessionId: string): string[] {
+    const asked = new Set<string>();
+    setBoundAgentSource(new Proxy({} as binding.BoundAgentSource, { get: (_target, name) => { asked.add(String(name)); return () => undefined; } }));
+    for (const [name, read] of readers) {
+      const about = name === "boundAgentToolRefusal" || name === "boundAgentSecretRefusal" ? ["bash", sessionId] : [sessionId, ["shop.example"]];
+      (read as (...args: unknown[]) => unknown)(...about);
+    }
+    return [...asked].sort();
+  }
+
+  it("reaches only the agent's limits and who it is, never what frees it from asking", () => {
+    store.set(CHAT, "tpl-steve");
+    store.setContinued(OTHER, CHAT);
+    expect(answersReachedFor(OTHER).filter((name) => !LIMITS.includes(name))).toEqual([]);
+    expect(answersReachedFor(OTHER)).toEqual(expect.arrayContaining(["connectors", "secretRefusal", "toolRefusal"]));
+    expect(answersReachedFor(CHAT)).toEqual(expect.arrayContaining(["freedoms", "notesFree", "readOnlyTrusted", "trustSites"]));
+  });
+
+  it("is bound to nothing when the first chat was no agent's", () => {
+    store.setContinued(OTHER, CHAT);
+    expect(store.get(OTHER)).toBeNull();
   });
 });

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2793 non-test source files · 14 oversized · 358 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2794 non-test source files · 14 oversized · 358 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,14 +22,14 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 258 | 39 | XL |  |
 | `src/security/` | 247 | 94 | XL | 2 |
 | `src/tools/` | 216 | 324 | XL | 3 |
-| `src/session/` | 207 | 27 | L |  |
-| `src/tool-execution/` | 152 | 115 | XL | 2 |
-| `src/canonical-loop/` | 118 | 358 | XL |  |
+| `src/session/` | 208 | 28 | L |  |
+| `src/tool-execution/` | 153 | 115 | XL | 2 |
+| `src/canonical-loop/` | 120 | 358 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
 | `src/providers/` | 113 | 33 | L |  |
 | `src/util/` | 113 | 5 | S |  |
 | `src/memory/` | 103 | 183 | XL | 1 |
-| `src/data-lineage/` | 80 | 18 | L |  |
+| `src/data-lineage/` | 82 | 18 | L |  |
 | `src/agency/` | 73 | 63 | XL |  |
 | `src/browser/` | 67 | 114 | XL | 1 |
 | `src/chat-ws/` | 67 | 25 | L |  |
@@ -37,8 +37,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/broker-transport/` | 56 | 59 | XL | 1 |
 | `src/tool-policy/` | 54 | 22 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
+| `src/threat/` | 44 | 14 | L |  |
 | `src/auth/` | 43 | 14 | L |  |
-| `src/threat/` | 43 | 14 | L |  |
 | `src/desktop-contract/` | 41 | 15 | M |  |
 | `src/agents/` | 39 | 52 | XL |  |
 | `src/inbox/` | 38 | 9 | L |  |
@@ -55,7 +55,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/voice/` | 26 | 88 | XL |  |
 | `src/cron/` | 24 | 16 | L |  |
 | `src/persistence/` | 24 | 4 | M |  |
-| `src/integrations/` | 23 | 33 | L |  |
+| `src/integrations/` | 22 | 33 | L |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/self-edit/` | 19 | 22 | L | 1 |
 | `src/cognition/` | 18 | 34 | XL |  |
@@ -298,7 +298,7 @@ In the warning band (a file over 280 code lines, a function over 60 of its own),
 sizes in tens. Before adding to one, find the job that grew and move it to a module named after that
 job. Comments are free: never cut them to fit.
 
-- `src/agents/personal.ts` — 350+ code lines (cap 350)
+- `src/agents/personal.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/checkpoint.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)

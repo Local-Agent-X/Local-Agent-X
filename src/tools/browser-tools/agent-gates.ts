@@ -37,6 +37,7 @@ import { everyReason, whoAsks } from "../../tool-execution/ask-reasons.js";
 import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
 import { shownName, quotedName } from "../../tool-execution/card-words.js";
 import { siteNameOf } from "./money-ask.js";
+import { COMMIT_KINDS, type CommitKind } from "./commit-names.js";
 
 /** What an agent may still do while it stands on a page of a blocked site: leave. */
 const LEAVING = new Set(["navigate", "new_tab", "switch_tab", "close_tab", "close", "tabs", "history", "bookmarks"]);
@@ -60,35 +61,6 @@ export function blockedSiteResult(pageUrl: string, sessionId: string): ToolResul
   });
 }
 
-interface CommitKind {
-  risk: ToolRisk;
-  /** What the press would do: "… would <doing> on <site>". */
-  doing: string;
-  /** A control's own name. */
-  control: RegExp;
-  /** The same inside a sentence, a selector or script. */
-  phrase: RegExp;
-}
-
-// Order matters where a name fits two: "Delete and send report" is a delete.
-const KINDS: readonly CommitKind[] = [
-  { risk: "destructive", doing: "delete something",
-    control: /^(?:delete|remove|discard|erase|trash|unsubscribe|deactivate|cancel (?:my |your |the )?(?:subscription|membership|order|booking|reservation|account)|close (?:my |your )?account)\b/i,
-    phrase: /\b(?:delete|remove|discard|erase|unsubscribe|deactivate)\b/i },
-  { risk: "money", doing: "pay",
-    control: /^(?:pay|buy|purchase|checkout|check out|donate|transfer|subscribe|book now|reserve|place (?:your |my |the )?(?:order|bid))\b/i,
-    phrase: /\b(?:pay|buy|purchase|check ?out|donate)\b/i },
-  { risk: "external-comms", doing: "send a message",
-    control: /^(?:send(?! feedback)|reply|forward|invite)\b/i,
-    phrase: /\b(?:send(?! feedback)|reply|forward|invite)\b/i },
-  { risk: "publish", doing: "publish",
-    control: /^(?:post|publish|tweet|comment|go live)\b/i,
-    phrase: /\b(?:post|publish|tweet)\b/i },
-  { risk: "network-write", doing: "submit a form",
-    control: /^(?:submit|confirm|sign up|register|accept|approve|apply|agree)\b/i,
-    phrase: /\b(?:submit|confirm|sign up|register)\b/i },
-];
-
 /** The keys that press a focused button or send what is typed. */
 const ACTIVATION_KEY = /^(?:(?:control|ctrl|meta|cmd|command)\+)?(?:enter|return)$|^(?:space| )$/i;
 /** Sending by key is how messages go out; a form's Enter is too common to ask about. */
@@ -96,11 +68,11 @@ const SENT_BY_KEY: ReadonlySet<ToolRisk> = new Set(["external-comms", "publish"]
 
 type Look = () => Promise<Pick<BrowserObservation, "currentRefs">>;
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
-const byControl = (name: string): CommitKind | undefined => KINDS.find((kind) => kind.control.test(name));
-const byPhrase = (words: string): CommitKind | undefined => KINDS.find((kind) => kind.phrase.test(words));
+const byControl = (name: string): CommitKind | undefined => COMMIT_KINDS.find((kind) => kind.control.test(name));
+const byPhrase = (words: string): CommitKind | undefined => COMMIT_KINDS.find((kind) => kind.phrase.test(words));
 
 /** Whether a sentence says something is paid for. */
-export const namesPaying = (words: string): boolean => KINDS.some((kind) => kind.risk === "money" && kind.phrase.test(words));
+export const namesPaying = (words: string): boolean => COMMIT_KINDS.some((kind) => kind.risk === "money" && kind.phrase.test(words));
 
 /** What the control this call presses is called, or "". */
 export async function calledControl(action: string, args: Record<string, unknown>, look: Look): Promise<string> {
@@ -126,7 +98,7 @@ export async function commitControlOf(action: string, args: Record<string, unkno
     case "act": return found(byPhrase(text(args.text) || text(args.value)), text(args.text) || text(args.value));
     case "evaluate": {
       const script = text(args.script);
-      return /\.(?:click|submit|requestSubmit)\s*\(/.test(script) ? found(byPhrase(script.replace(/[_-]+/g, " ")) ?? KINDS[KINDS.length - 1], "a control, from page script") : null;
+      return /\.(?:click|submit|requestSubmit)\s*\(/.test(script) ? found(byPhrase(script.replace(/[_-]+/g, " ")) ?? COMMIT_KINDS[COMMIT_KINDS.length - 1], "a control, from page script") : null;
     }
     case "press": {
       if (!ACTIVATION_KEY.test(text(args.key))) return null;

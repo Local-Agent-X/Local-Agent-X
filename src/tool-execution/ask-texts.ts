@@ -27,7 +27,9 @@ export interface ActionText {
 
 const SAVED_SECRET = "using a password or key saved in your vault";
 const PLANTED = "changing anything after it reads text that looks like planted orders";
-const PAYS = "anything that can pay or move money";
+/** What is recognised as paying is settled in the browser and at the payment
+ *  services known here; what is not, the settings say (asking-rules-text.ts). */
+const PAYS = "a payment it recognises, in the browser or through a payment service";
 
 /** Every kind of action the profiles and an agent's Permissions decide. */
 export const ACTION_TEXTS: Record<ToolRisk, ActionText> = {
@@ -35,10 +37,10 @@ export const ACTION_TEXTS: Record<ToolRisk, ActionText> = {
   "network-read": { label: "Read the web", doing: "read the web", before: "reading the web", drafts: "look-ups" },
   "workspace-write": { label: "Write files", doing: "write and edit files", before: "writing or editing files", drafts: "file changes" },
   "shell": { label: "Run commands on this computer", doing: "run commands on this computer", before: "running commands on this computer", drafts: "commands", reach: "a command can reach any file or site this computer can" },
-  "network-write": { label: "Change things on websites and in connected services", doing: "change things on websites and in connected services", before: "changing things on websites and in connected services", drafts: "changes" },
+  "network-write": { label: "Change things on websites and in connected services", doing: "change things on websites and in connected services", before: "sending a change to a website or a service", drafts: "changes" },
   "external-comms": { label: "Send messages", doing: "send messages", before: "sending messages", drafts: "messages" },
   "destructive": { label: "Delete things", doing: "delete things", before: "deleting things", drafts: "deletions" },
-  "money": { label: "Pay", doing: "pay", before: PAYS, drafts: "payments" },
+  "money": { label: "Pay", doing: "pay", before: "anything that can pay or move money", drafts: "payments" },
   "secrets": { label: "Use saved passwords and keys", doing: "use passwords and keys saved in your vault", before: SAVED_SECRET, drafts: "uses of a saved key" },
   "publish": { label: "Publish", doing: "publish", before: "publishing", drafts: "posts" },
 };
@@ -51,7 +53,7 @@ export const ASK_TEXTS: Record<AskKind, string> = {
   "vault-secret": SAVED_SECRET,
   "policy-rule": "what one of your security rules says to ask about",
   "private-content": "sending private content somewhere you did not name",
-  "first-contact": "writing to someone it has not written to before",
+  "first-contact": "emailing or messaging someone it has not written to before",
   "figures-unchecked": "sending out figures nobody has checked",
   "control-file": "changing files that control LAX or this computer",
   "claim-clash": "changing files another agent is working on",
@@ -69,7 +71,7 @@ export const ASK_TEXTS: Record<AskKind, string> = {
   "money": PAYS,
   "repeat-order": PAYS,
   "app-outdated": PAYS,
-  "override": "going ahead over a safety check",
+  "override": "going ahead over a safety check (refused instead when nobody is watching)",
   "human-check": "a check only a person can complete",
 };
 

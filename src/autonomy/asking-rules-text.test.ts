@@ -25,6 +25,8 @@ const { getRiskDecision } = await import("../approval-decision.js");
 const { AGENT_IN_COMMAND, clearSessionProfile, saveProfileName, setSessionProfile } = await import("./profile-store.js");
 const { PROFILE_NAMES } = await import("./profiles.js");
 const { askingTexts } = await import("./asking-rules-text.js");
+const { DEEDS, riskOfDeed } = await import("./deeds.js");
+const { COMMIT_KINDS } = await import("../tools/browser-tools/commit-names.js");
 const { ACTION_TEXTS, ASK_TEXTS, whyAsked } = await import("../tool-execution/ask-texts.js");
 const { EVERY_KIND, FLOOR_LINES, isFloor } = await import("../tool-execution/owner-yes.js");
 type AskKind = import("../tool-execution/owner-yes.js").AskKind;
@@ -76,7 +78,7 @@ const NAMED_TOO: readonly AskKind[] = ["vault-secret", "private-content", "first
 const SAID_OF_AN_AGENT = EVERY_KIND.filter((kind) => isFloor(kind) || NAMED_TOO.includes(kind));
 const SAID_OF_THE_OWNER = SAID_OF_AN_AGENT.filter((kind) => kind !== "planted-text" && kind !== "first-contact");
 /** An agent is told the same in words that face it. */
-const facing = (text: string): string => text.replace("your vault", "the user's vault").replace("you did not", "the user did not").replace("it reads", "you read").replace("it has not", "you have not");
+const facing = (text: string): string => text.replace("your vault", "the user's vault").replace("you did not", "the user did not").replace("it reads", "you read").replace("it recognises", "you recognise").replace("it has not", "you have not");
 
 describe("every kind has its words", () => {
   it("each kind of reason and of action, in plain ones", () => {
@@ -137,21 +139,20 @@ describe("an agent set not to ask", () => {
     expect(after(runPrompt(), "What waits for the user's approval: ").includes(facing(ASK_TEXTS[kind]))).toBe(!settled);
   });
 
-  it("a run is told each kind of action as its rules decide it", async () => {
+  it("a run is told each thing its tools do as its rules decide it", async () => {
     await save({ freed: { actions: ["shell"], delete: true } });
-    const told = runPrompt();
-    const acts: ToolRisk[] = ["workspace-write", "shell", "network-write", "external-comms", "publish", "destructive"];
-    for (const risk of acts) {
-      const runs = getRiskDecision(risk, RUN, { operationId: OP, callContext: "delegated" }) === "allow";
-      expect(after(told, "The user has set you free to ").includes(ACTION_TEXTS[risk].doing), risk).toBe(runs);
-      expect(after(told, "What waits for the user's approval: ").split("; ").includes(ACTION_TEXTS[risk].before), risk).toBe(!runs);
+    const told = runPrompt().replace(/the user connected/g, "you connected").replace(/of your own/g, "of its own");
+    for (const deed of DEEDS) {
+      const runs = getRiskDecision(riskOfDeed(deed), RUN, { operationId: OP, callContext: "delegated" }) === "allow";
+      expect(after(told, "so do them yourself: ").split("; ").includes(deed.doing), deed.doing).toBe(runs);
+      expect(after(told, "What waits for the user's approval: ").split("; ").includes(deed.before), deed.before).toBe(!runs);
     }
   });
 
   it("trust in a site is said to leave every floor and every other kind of press asking", () => {
     const { trusted } = askingTexts().agent;
     for (const kind of EVERY_KIND.filter(isFloor)) expect(after(trusted, "it still asks before: ")).toContain(ASK_TEXTS[kind]);
-    for (const risk of ["destructive", "external-comms", "publish"] as const) expect(after(trusted, "Trust changes nothing else: ")).toContain(ACTION_TEXTS[risk].before);
+    for (const kind of COMMIT_KINDS.filter((one) => one.risk !== "money")) expect(after(trusted, "Trust changes nothing else: ").includes(`pressing ${kind.called.join(" or ")}`), kind.risk).toBe(kind.risk !== "network-write");
   });
 });
 
@@ -160,12 +161,14 @@ describe("a profile's choice", () => {
     setSessionProfile("chat-p", name);
     try {
       const { option, status } = askingTexts().profiles[name];
-      const [asks, never = ""] = option.split("; never allows ");
-      for (const risk of ["workspace-write", "shell", "network-write", "external-comms", "publish", "destructive", "secrets"] as const) {
-        const decision = getRiskDecision(risk, "chat-p", { operationId: undefined, callContext: undefined });
-        expect(asks.includes(ACTION_TEXTS[risk].before), `${risk} asks`).toBe(decision === "ask");
-        expect(never.includes(ACTION_TEXTS[risk].before), `${risk} never`).toBe(decision === "deny");
+      const [asks, never = ""] = option.split(". It never allows ");
+      const [alsoAsks, alsoNever] = ["It also asks before: ", "It never allows these either: "].map((lead) => (status.includes(lead) ? after(status, lead) : ""));
+      const decides = (risk: ToolRisk) => getRiskDecision(risk, "chat-p", { operationId: undefined, callContext: undefined });
+      for (const deed of DEEDS.filter((one) => !one.agentOnly)) {
+        expect(`${asks}; ${alsoAsks}`.includes(deed.before), `${deed.before} asks`).toBe(decides(riskOfDeed(deed)) === "ask");
+        expect(`${never}; ${alsoNever}`.includes(deed.before), `${deed.before} never`).toBe(decides(riskOfDeed(deed)) === "deny");
       }
+      expect(asks.includes(ASK_TEXTS["vault-secret"])).toBe(decides("secrets") === "ask");
       // Paying asks whatever the table says of it (payment-call-gate.ts, money-press-gate.ts).
       expect(asks).toContain(ASK_TEXTS.money);
       for (const kind of SAID_OF_THE_OWNER.filter(isFloor)) expect(after(status, "it always asks before: ")).toContain(ASK_TEXTS[kind]);

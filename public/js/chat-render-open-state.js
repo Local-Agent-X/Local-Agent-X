@@ -3,7 +3,8 @@
 // The live assistant bubble is rebuilt from scratch on every WS event
 // (chat-render-live.js), which would wipe any group the user manually
 // expanded and reset every internal scroller. These helpers capture that
-// state off the old node and re-apply it to the fresh one. Split out of
+// state off the old node and re-apply it to the fresh one, and move the media
+// players and pictures across as they are (carryMedia). Split out of
 // chat-render-live.js, which does the swap itself; loads BEFORE it (call-time
 // resolution either way, but keep the dependency direction obvious).
 
@@ -224,4 +225,57 @@ function restoreActivityScroll(fresh, saved) {
     const total = _activityTotal(group);
     _showUnseen(group, total, Math.min(seen, total));
   });
+}
+
+// Media is carried as the ELEMENT, not as state. A rebuilt <video> is a new
+// player: it starts over at 0:00, black, at a placeholder height until its
+// metadata arrives, so a clip sent mid-turn stopped seconds in and the thread
+// jumped on every event until the turn ended (2026-12-27). A rebuilt lazy
+// picture collapses the same way for a frame. Matched by tag + src, in order.
+function _mediaKey(el) { return el.tagName + ' ' + el.getAttribute('src'); }
+
+// One that failed is left behind: its fresh copy tries the file again.
+function _mediaFailed(el) {
+  return el.tagName === 'IMG' ? (el.complete && !el.naturalWidth) : !!el.error;
+}
+
+function captureMedia(root) {
+  const kept = new Map(); // key → elements, in document order
+  root.querySelectorAll('video[src], img[src]').forEach(el => {
+    if (_mediaFailed(el)) return;
+    const key = _mediaKey(el);
+    if (!kept.has(key)) kept.set(key, []);
+    kept.get(key).push(el);
+  });
+  return kept;
+}
+
+// Put the kept elements where `fresh` drew new ones. `fresh` must already be in
+// the document, and this must run in the same task as the swap: a player that
+// is back in the document by the end of the task keeps playing.
+function carryMedia(kept, fresh) {
+  if (!kept.size) return;
+  fresh.querySelectorAll('video[src], img[src]').forEach(el => {
+    const old = (kept.get(_mediaKey(el)) || []).shift();
+    if (!old) return;
+    // The copy was about to load the file; without a src it never does.
+    el.removeAttribute('src');
+    // moveBefore also keeps full screen and picture-in-picture, which a remove
+    // and insert ends. It only moves between two places in the document.
+    if (old.isConnected && typeof el.parentNode.moveBefore === 'function') el.parentNode.moveBefore(old, el);
+    else el.parentNode.insertBefore(old, el);
+    el.remove();
+  });
+}
+
+// Replace the live bubble with its rebuilt self. The two stand side by side
+// while the media moves, so it never leaves the document; nothing paints in
+// between.
+function swapBubble(oldNode, fresh) {
+  const activityScroll = captureActivityScroll(oldNode);
+  const media = captureMedia(oldNode);
+  oldNode.after(fresh);
+  carryMedia(media, fresh);
+  oldNode.remove();
+  restoreActivityScroll(fresh, activityScroll);
 }

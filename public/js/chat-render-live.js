@@ -12,7 +12,7 @@
 //   - finalizeLiveMessageInPlace         — terminal in-place swap (no thread wipe)
 //   - appendMessagesInPlace              — incremental row add
 //
-// preserveOpenState / captureActivityScroll / restoreActivityScroll live in
+// preserveOpenState / swapBubble live in
 // chat-render-open-state.js (loads before this file).
 
 // Per-session pointer to the live .msg.assistant DOM node — the bubble that
@@ -114,9 +114,7 @@ function _swapLiveMessage(sessionId) {
   // Carry the reserved-space class across the swap so the answer keeps
   // streaming into a full viewport of room and the prompt stays pinned.
   if (oldNode.classList.contains('pin-bottom')) fresh.classList.add('pin-bottom');
-  const activityScroll = captureActivityScroll(oldNode);
-  oldNode.replaceWith(fresh);
-  restoreActivityScroll(fresh, activityScroll);
+  swapBubble(oldNode, fresh);
   _liveMessageNodes.set(sessionId, fresh);
   // Record the idle state this paint actually rendered (same predicate the
   // build used) so the ticker above only fires on a genuine flip.
@@ -245,7 +243,6 @@ function finalizeLiveMessageInPlace(sessionId, finalizedMsg) {
   // user toggle (dataset.user) recorded on the old node.
   fresh.querySelectorAll('.reasoning-block').forEach(rb => { rb.open = false; });
   preserveOpenState(oldNode, fresh);
-  const activityScroll = captureActivityScroll(oldNode);
   // Drop the streaming affordance — this is the terminal paint. That includes
   // the data-live stamp _buildLiveAssistantInto applied: a finalized bubble
   // must never be adoptable by the last-assistant fallbacks above, or the
@@ -263,8 +260,7 @@ function finalizeLiveMessageInPlace(sessionId, finalizedMsg) {
   // What the turn took: "Worked 2m 14s · 48.2k tokens" (chat-tool-call-view.js).
   const took = typeof turnUsageLabel === 'function' ? turnUsageLabel(finalizedMsg._turn) : '';
   if (footer && took) footer.insertAdjacentHTML('beforeend', `<span class="msg-turn-usage">${esc(took)}</span>`);
-  oldNode.replaceWith(fresh);
-  restoreActivityScroll(fresh, activityScroll);
+  swapBubble(oldNode, fresh);
   // This is the last paint the turn gets: the full render that normally hangs
   // the footer controls off a finished answer doesn't run again until the
   // thread is re-entered, so a completed turn sat there with a timestamp and

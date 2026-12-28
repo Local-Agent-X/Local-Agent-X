@@ -168,6 +168,15 @@ export function invalidateFact(
 const NUMBER = /(?<![a-z0-9])\d+(?![a-z0-9])/g;
 const NEGATION = /(?<![a-z0-9])(?:not|no|never)(?![a-z0-9])/g;
 
+/** A run of Latin letters and digits with a point before a digit in it: "3.5",
+ *  ".5", "3.15rc1", "eur3.50", "1.2.3". After another point, as in "...5", a
+ *  point only separates. */
+const POINTED = /(?<![a-z\p{Nd}])[a-z\p{Nd}]*(?:(?<!\.)\.\p{Nd}[a-z\p{Nd}]*)+/gu;
+/** An abbreviation's point, before a number with a point of its own: "rs.3.50". */
+const ABBREVIATION_POINT = /(?<=[\p{L}\p{M}])\.(?=\p{Nd}+\.\p{Nd})/gu;
+/** An ASCII digit beside another script's. */
+const MIXED_DIGITS = /[0-9](?![0-9])\p{Nd}|(?![0-9])\p{Nd}[0-9]/u;
+
 const DIGIT = /\p{Nd}/u;
 
 /** The text with every script's digits written 0-9 (٣١ and ३१ are 31).
@@ -182,6 +191,30 @@ function asciiDigits(text: string): string {
   });
 }
 
+/** The numbers in lowercased `text`. A run with one point is one number, kept
+ *  whole with whatever is glued to it: "3.5" says neither 3 nor 5, ".5" is not
+ *  5, and "3.15rc1" is not 3.15. "3.5kg" is then not "3.5 kg" either: nothing
+ *  here tells a unit from a suffix, and a second copy costs less than a lost
+ *  fact. With more points (1.2.3, 12.05.2026) it is its parts. The full-width
+ *  point is a point, and an abbreviation's only separates.
+ *  A bare number with only zeros after its point also says its whole number,
+ *  except with exactly three: "1.000" is one thousand to many readers. */
+function numbersIn(text: string): Set<string> {
+  const numbers = new Set<string>();
+  const pointed = text.replaceAll("\uff0e", ".").replace(ABBREVIATION_POINT, " ");
+  const rest = pointed.replace(POINTED, (run) => {
+    if (run.indexOf(".") !== run.lastIndexOf(".")) return run;
+    const number = MIXED_DIGITS.test(run) ? run : asciiDigits(run);
+    numbers.add(number);
+    const whole = /^(\d+)\.(?!0{3}$)0+$/.exec(number);
+    if (whole) numbers.add(whole[1]);
+    return " ";
+  });
+  // Both readings: beside another script's digit, an ASCII number is still one.
+  for (const reading of [rest, asciiDigits(rest)]) for (const n of reading.match(NUMBER) ?? []) numbers.add(n);
+  return numbers;
+}
+
 export function claimWords(text: string): { words: Set<string>; numbers: Set<string>; negations: Set<string> } {
   const words = tokenizeStrict(text);
   // The extractor names the speaker "the user"; the agent uses their name.
@@ -189,8 +222,7 @@ export function claimWords(text: string): { words: Set<string>; numbers: Set<str
   const lower = text.toLowerCase();
   return {
     words,
-    // Both readings: beside another script's digit, an ASCII number is still one.
-    numbers: new Set([...(lower.match(NUMBER) ?? []), ...(asciiDigits(lower).match(NUMBER) ?? [])]),
+    numbers: numbersIn(lower),
     negations: new Set(lower.match(NEGATION) ?? []),
   };
 }

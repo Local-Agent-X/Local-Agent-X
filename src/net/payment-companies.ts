@@ -1,0 +1,78 @@
+/**
+ * The companies whose hosts hold or move money, and the one answer to "is this
+ * host theirs". A host is a fact the network layer dials, not something a page
+ * says about itself, so every payment check starts here:
+ *   - a page of theirs is a financial page (browser/sensitive-pages.ts);
+ *   - a card form in a frame of theirs makes any page a payment page
+ *     (browser/payment-page.ts);
+ *   - a call to them that changes something is a payment
+ *     (tool-execution/payment-call-gate.ts).
+ *
+ * A company that is not here is not known, and nothing downstream claims
+ * otherwise. Add one by the hosts it serves, never by what its pages say.
+ */
+import { canonicalizeHost } from "../security/layer/ip-classification.js";
+
+/** Company → the hosts it owns; each covers its subdomains. A company that
+ *  also hosts other people's shops is listed by its payment hosts only. */
+const HOSTS_BY_COMPANY: Readonly<Record<string, readonly string[]>> = {
+  "Stripe": ["stripe.com", "link.com"],
+  "PayPal": ["paypal.com", "paypal.me", "braintreegateway.com", "braintree-api.com", "braintreepayments.com"],
+  "Venmo": ["venmo.com"],
+  "Square": ["squareup.com", "squareupsandbox.com", "square.link", "checkout.square.site", "web.squarecdn.com"],
+  "Cash App": ["cash.app"],
+  "Shopify payments": ["shopifycs.com", "checkout.pci.shopifyinc.com", "pay.shopify.com"],
+  "Amazon Pay": ["pay.amazon.com", "payments.amazon.com"],
+  "Google Pay": ["pay.google.com", "payments.google.com"],
+  "Adyen": ["adyen.com", "adyenpayments.com"],
+  "Authorize.net": ["authorize.net"],
+  "Checkout.com": ["checkout.com"],
+  "Worldpay": ["worldpay.com"],
+  "Cybersource": ["cybersource.com"],
+  "Klarna": ["klarna.com"],
+  "Affirm": ["affirm.com"],
+  "Afterpay": ["afterpay.com", "clearpay.co.uk"],
+  "Mollie": ["mollie.com"],
+  "Razorpay": ["razorpay.com"],
+  "Paddle": ["paddle.com"],
+  "GoCardless": ["gocardless.com"],
+  "Plaid": ["plaid.com"],
+  "Wise": ["wise.com", "transferwise.com"],
+  "Revolut": ["revolut.com"],
+  "Coinbase": ["coinbase.com"],
+  "Chase": ["chase.com"],
+  "Bank of America": ["bankofamerica.com"],
+  "Wells Fargo": ["wellsfargo.com"],
+  "Capital One": ["capitalone.com"],
+  "Citi": ["citi.com"],
+  "U.S. Bank": ["usbank.com"],
+  "American Express": ["americanexpress.com"],
+  "Fidelity": ["fidelity.com"],
+  "Schwab": ["schwab.com"],
+};
+
+const COMPANY_BY_HOST: ReadonlyMap<string, string> = new Map(
+  Object.entries(HOSTS_BY_COMPANY).flatMap(([company, hosts]) => hosts.map((host) => [host, company] as const)),
+);
+
+/** Every host on record, for tests that must cover each. */
+export const PAYMENT_HOSTS: readonly string[] = [...COMPANY_BY_HOST.keys()];
+
+/** The company a host belongs to, or null when it is none known here. A host
+ *  that names itself a bank (`bank.example.com`, `banking.example.com`) is
+ *  taken at its word. */
+export function paymentCompanyOf(rawHost: string): string | null {
+  const host = canonicalizeHost(rawHost);
+  for (let at = 0; at >= 0 && at < host.length;) {
+    const company = COMPANY_BY_HOST.get(host.slice(at));
+    if (company) return company;
+    const dot = host.indexOf(".", at);
+    at = dot < 0 ? -1 : dot + 1;
+  }
+  return /(^|\.)(bank|banking)\./.test(host) ? host : null;
+}
+
+/** The same for an address; null when it does not parse. */
+export function paymentCompanyOfUrl(rawUrl: string): string | null {
+  try { return paymentCompanyOf(new URL(rawUrl).hostname); } catch { return null; }
+}

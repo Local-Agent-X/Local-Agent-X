@@ -26,6 +26,7 @@ import { RESET_ACTIONS, TRACKED_ACTIONS, READ_ONLY_ACTIONS, HUMAN_VERIFICATION_B
 import { decisionRequiresPrompt, getRiskDecision } from "../../approval-decision.js";
 import type { SensitivePageCategory } from "../../browser/sensitive-pages.js";
 import type { ToolRisk } from "../../autonomy/risk.js";
+import type { Consent } from "../../autonomy/agent-in-command.js";
 import { createLogger } from "../../logger.js";
 import { commandGrantOf, toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
 
@@ -77,8 +78,9 @@ export async function runPreDispatchGates(
 ): Promise<PreDispatchOutcome> {
   const halt = (result: ToolResult): PreDispatchOutcome => ({ kind: "halt", result });
   const nobodyToAsk = !onEvent || unattendedCall(args);
-  // Both cards here are actions, so Agent in Command's yes answers them too.
-  const granted = userGrantOf(args) !== undefined || commandGrantOf(args) !== undefined;
+  // Agent in Command's yes answers a card about an action, never one about
+  // money: those take the user's own (agent-in-command.ts).
+  const grantedFor = (consent: Consent): boolean => userGrantOf(args) !== undefined || (consent === "action" && commandGrantOf(args) !== undefined);
   // Set when an ask-level secret-read approval unlocked this page's
   // stub; the dispatch tail then runs inside runWithSensitiveReadGrant
   // so the unlock is visible to exactly this call's async chain
@@ -90,7 +92,7 @@ export async function runPreDispatchGates(
     let approvalBinding: ReturnType<BrowserBackend["getDownloadApproval"]>;
     try { approvalBinding = manager.getDownloadApproval(id); }
     catch (error) { return halt(blocked(`BLOCKED: ${(error as Error).message}`, { layer: "browser-download", browserStatus: "not-releasable", recovery: "List the downloads (action='downloads') and release one whose status is quarantined." })); }
-    if (!granted) {
+    if (!grantedFor("action")) {
       if (nobodyToAsk) return halt(needsUser(blocked(
         "BLOCKED: quarantined downloads can only be released from an interactive session with explicit user approval.",
         { layer: "browser-download", browserStatus: "approval-required", recovery: "This run cannot ask the user. Tell them which download is waiting in quarantine; they can approve releasing it when they next chat with you." },
@@ -133,7 +135,10 @@ export async function runPreDispatchGates(
         gateLog.info(`sensitive-page ${action} on ${pageDecision.category} ran without a prompt — the autonomy profile allows browser actions`);
         return { kind: "proceed", grantedReadUrl: null };
       }
-      if (!granted) {
+      // A press, a typed amount or a chosen account on a bank's or a payment
+      // company's page is about money, so in command it still asks.
+      const consent: Consent = !pageDecision.unlocksRead && sensitivePageRisk(pageDecision.category) === "money" ? "money" : "action";
+      if (!grantedFor(consent)) {
         if (nobodyToAsk) return halt(needsUser(blocked(
           `BLOCKED: ${pageDecision.reason} Explicit approval is unavailable in this run.`,
           { layer: "browser-sensitive-page", browserStatus: "approval-required", category: pageDecision.category, recovery: "This run cannot ask the user. Tell them what you need to do on this page; they can do it, or approve it when they next chat with you." },
@@ -145,7 +150,7 @@ export async function runPreDispatchGates(
           context: `${pageDecision.reason} Approve only if you expect this action. Page contents and form values are intentionally omitted.`,
           args: { action, category: pageDecision.category, page: pageDecision.page },
           alwaysAsk: true,
-          consent: "action",
+          consent,
           emit: onEvent as (event: ServerEvent) => void,
         });
         if (!outcome.approved) return halt(declined(

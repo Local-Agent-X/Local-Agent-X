@@ -205,3 +205,49 @@ describe("in an unattended run, a card becomes a needs-you refusal", () => {
 		expect(r.metadata?.needsUser).toBeUndefined();
 	});
 });
+
+// Agent in Command answers cards about actions. One about a bank's or a
+// payment company's page is about money, and money still asks (the owner,
+// 2026-12-26): the card used to be sent as an action, so the mode said yes.
+describe("in command, a bank's or a payment company's page still asks", () => {
+	const inCommand = { _commandGrant: "agent-in-command:1" };
+
+	it.each(["https://www.chase.com/transfer", "https://www.paypal.com/myaccount", "https://dashboard.stripe.com/payments"])("a click on %s waits for the owner, as money", async (page) => {
+		seam.manager.getCurrentUrl = () => page;
+		seam.approval.mockResolvedValue({ approved: false });
+		const click = vi.fn(async () => "Clicked");
+		seam.manager.click = click;
+		const r = await tool().execute({ action: "click", selector: "#go", _sessionId: "cmd-chat", _onEvent: () => {}, _callContext: "local", ...inCommand });
+		expect(seam.approval).toHaveBeenCalledOnce();
+		expect(seam.approval.mock.calls[0][0]).toMatchObject({ consent: "money" });
+		expect(click).not.toHaveBeenCalled();
+		expect(r.status).toBe("declined");
+	});
+
+	it("in a job it is left for the owner as a money draft", async () => {
+		seam.manager.getCurrentUrl = () => "https://www.paypal.com/myaccount/transfer";
+		const fill = vi.fn(async () => "Filled");
+		seam.manager.fill = fill;
+		const r = await tool().execute({ action: "fill", selector: "#amount", value: "50", _sessionId: "cmd-job", _onEvent: () => {}, _callContext: "cron", ...inCommand });
+		expect(fill).not.toHaveBeenCalled();
+		expect(r.metadata).toMatchObject({ browserStatus: "approval-required", needsUserAsk: { kind: "money", risk: "money" } });
+	});
+
+	it("a cloud console and an approved secret read are still actions, which the mode answers", async () => {
+		seam.manager.getCurrentUrl = () => "https://console.aws.amazon.com/s3";
+		setSessionProfile("cmd-console", "Safe");
+		try {
+			seam.manager.observe = async () => ({ title: "S3", currentRefs: [], crossOriginIframes: [] });
+			seam.manager.fingerprint = async () => "fp";
+			const click = vi.fn(async () => "Clicked");
+			seam.manager.click = click;
+			await tool().execute({ action: "click", selector: "#go", _sessionId: "cmd-console", _onEvent: () => {}, ...inCommand });
+			expect(click).toHaveBeenCalledOnce();
+		} finally { clearSessionProfile("cmd-console"); }
+		seam.manager.getCurrentUrl = () => VAULT;
+		seam.manager.readConsole = async () => "SECRET-CONSOLE-LINE";
+		const read = await tool().execute({ action: "read_console", _sessionId: "cmd-vault", _onEvent: () => {}, ...inCommand });
+		expect(String(read.content)).toContain("SECRET-CONSOLE-LINE");
+		expect(seam.approval).not.toHaveBeenCalled();
+	});
+});

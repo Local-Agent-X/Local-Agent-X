@@ -31,6 +31,7 @@ import { getRuntimeConfig } from "../config.js";
 import { loadSettings } from "../settings.js";
 import type { BrowserSecrecy } from "../types/lax-config.js";
 import { BLOCKED_HOSTNAMES, isLoopbackHost } from "../security/layer/ip-classification.js";
+import { paymentCompanyOf } from "../net/payment-companies.js";
 
 export type SensitivePageCategory =
   | "password manager"
@@ -151,7 +152,8 @@ export function sensitivePageStub(rawUrl: string): string | null {
  * api-keys page") and silently gating it walls off ordinary use.
  *
  * KEPT — HOST (always authoritative): cloud-metadata IPs; password-manager
- *   hosts; cloud consoles; known bank & payment hosts + `bank.`/`banking.`.
+ *   hosts; cloud consoles; known bank & payment hosts + `bank.`/`banking.`
+ *   (net/payment-companies.ts).
  * KEPT — PATH (specific enough on any host but loopback, every level):
  *   account-recovery / reset-password flows; literal key-material pages
  *   (private/ssh/signing keys). On localhost every PATH signal is off: that is
@@ -194,7 +196,7 @@ export function classifySensitivePage(rawUrl: string): { category: SensitivePage
   if (["console.aws.amazon.com", "console.cloud.google.com", "portal.azure.com", "admin.microsoft.com"].includes(host)) {
     return { category: "administration panel", page };
   }
-  if (/(^|\.)(paypal|stripe|coinbase|venmo|wise|chase|bankofamerica|wellsfargo|capitalone|fidelity|schwab|americanexpress)\.com$/.test(host) || /(^|\.)(bank|banking)\./.test(host)) {
+  if (paymentCompanyOf(host)) {
     return { category: "financial account", page };
   }
   return null;

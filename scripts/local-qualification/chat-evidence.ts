@@ -19,7 +19,7 @@ const KNOWN_EVENT_TYPES = new Set([
 ]);
 /** A call waiting for the local model's one slot, which background work holds
  *  (reportSlotWait, canonical-loop/adapters/openai-compat/stream-once.ts). */
-const SLOT_WAIT_REASONS: ReadonlySet<unknown> = new Set(["local_gpu_busy_build", "local_gpu_busy"]);
+const SLOT_WAIT_REASONS: ReadonlySet<unknown> = new Set(["local_gpu_busy_build", "local_gpu_busy", "local_model_reading"]);
 const INVALID_SSE_MESSAGE = "qualification received invalid SSE data";
 const PROVIDER_FAILED_MESSAGE = "the model's provider failed a call during qualification";
 const CONTEXT_LEVELS: ReadonlySet<unknown> = new Set(["ok", "warning", "compact", "critical", "emergency"]);

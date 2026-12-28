@@ -166,6 +166,26 @@ export function normalizePlainText(input: string): string {
   return input.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+/** A link longer than this is shown by its start only. Mailers wrap every link
+ *  in a tracking address of several hundred characters: 60% of twelve airline
+ *  emails was link text, and it pushed a local model out of its window. */
+const LINK_SHOWN_WHOLE = 120;
+const LINK_START_SHOWN = 60;
+
+/** The text with long links cut to their site and first characters, and how
+ *  many were cut. The site always shows whole: it is what tells a real sender
+ *  from a fake one. */
+export function shortenLongLinks(text: string): { text: string; shortened: number } {
+  let shortened = 0;
+  const out = text.replace(/https?:\/\/[^\s<>"')\]]+/gi, (url) => {
+    if (url.length <= LINK_SHOWN_WHOLE) return url;
+    shortened++;
+    const site = /^https?:\/\/[^/?#]*/i.exec(url)?.[0] ?? "";
+    return `${url.slice(0, Math.max(site.length, LINK_START_SHOWN))}…[link cut]`;
+  });
+  return { text: out, shortened };
+}
+
 export function capEmailBody(text: string): { text: string; truncated: boolean } {
   if (text.length <= BODY_CHAR_LIMIT) return { text, truncated: false };
   return { text: text.slice(0, BODY_CHAR_LIMIT), truncated: true };

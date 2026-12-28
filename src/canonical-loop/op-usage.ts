@@ -151,20 +151,27 @@ export interface LastTurnUsage {
 	viewShape: string;
 }
 
+/** The adapters whose prompt count is the whole prompt, cached part included.
+ *  Names, not imports: the adapters sit above this module. op-usage.test.ts
+ *  pins them to the adapters' own constants, for every provider. */
+export const WHOLE_PROMPT_INPUT: ReadonlySet<string> = new Set(["openai-compat", "codex", "gemini-native"]);
+
 /**
  * Real context size at the LAST turn that recorded usage, for the
  * anchor-plus-estimate context sizing in compact-history.ts. Pure and
  * non-throwing like aggregateOpUsage: any read failure → null (caller
  * falls back to the pure estimate).
  *
- * The formula input + cacheRead + cacheCreate + output equals the full
- * context ONLY under Anthropic usage semantics, where input_tokens EXCLUDES
- * the cached prefix. OpenAI-style prompt_tokens INCLUDES cached tokens, so
- * the same sum would double-count there. The anchor is therefore restricted
- * to turns the anthropic adapter recorded, and refused (null → pure-estimate
- * fallback) when any of these honesty conditions fail:
+ * Anthropic's input_tokens EXCLUDES the cached prefix, so the cache fields are
+ * added. Every other adapter's prompt count INCLUDES it (WHOLE_PROMPT_INPUT),
+ * so there the context is input + output. Until 2026-12-27 those were refused,
+ * and a local model's tool loop was sized by characters alone: twelve emails
+ * full of links read as 71k tokens and were 106k. The anchor is refused (null →
+ * pure-estimate fallback) when any of these honesty conditions fail:
  *
- *  - adapterName !== "anthropic": semantics unknown or OpenAI-style.
+ *  - an adapter this does not know: what its counts cover is unknown.
+ *  - cutOffContinuations: the reply took several requests, and the last one's
+ *    prompt already holds part of the summed output.
  *  - viewCompacted is not an explicit boolean: the stamp (turn-loop commit)
  *    doubles as an era marker. Rows without it predate reliable recording —
  *    store audit found pre-marker tool-LESS rows carrying cumulative usage
@@ -186,7 +193,7 @@ export interface LastTurnUsage {
  *    observedTools=2: 323k total for a plain chat turn). Post-marker
  *    tool-less turns satisfy the per-request identity — e.g.
  *    op_chat_turn_98d6d78d88a3465a total(t1)=141,877 ≈ cacheRead(t2)=141,728.
- *  - cache fields missing: "absent" is not "0". Old rows and the pre-cache-
+ *  - cache fields missing (Anthropic): "absent" is not "0". Old rows and the pre-cache-
  *    capture HTTP path omit them; treating that as zero would silently drop
  *    the cached prefix (the bulk of the context) from the anchor.
  *  - contextTokens above the EFFECTIVE context window for the op's billing
@@ -224,12 +231,14 @@ export function lastTurnUsage(opId: string, transport: AnthropicBillingLane = "c
 			// This IS the last usage-bearing turn. Refusals below return null
 			// outright — an earlier turn's usage predates even more history and
 			// the honest fallback is the whole-view estimate.
-			if (ps.adapterName !== ANTHROPIC_ADAPTER_NAME) return null;
+			const wholePrompt = WHOLE_PROMPT_INPUT.has(ps.adapterName);
+			if (!wholePrompt && ps.adapterName !== ANTHROPIC_ADAPTER_NAME) return null;
+			if (payload.cutOffContinuations) return null;
 			if (typeof ps.viewCompacted !== "boolean") return null; // pre-marker era
 			if (ps.viewCompacted && typeof ps.viewShape !== "string") return null;
 			if ((turn.observedTools?.length ?? 0) > 0) return null;
-			const cacheRead = payload.cacheReadTokens;
-			const cacheCreate = payload.cacheCreateTokens;
+			const cacheRead = wholePrompt ? 0 : payload.cacheReadTokens;
+			const cacheCreate = wholePrompt ? 0 : payload.cacheCreateTokens;
 			if (
 				typeof input !== "number" || typeof output !== "number" ||
 				typeof cacheRead !== "number" || typeof cacheCreate !== "number"

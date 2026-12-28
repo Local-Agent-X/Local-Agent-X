@@ -23,6 +23,7 @@ import { transitionOp } from "../state-machine.js";
 import { appendNudgeAsUserMessage } from "./nudges.js";
 import { classify, type ErrorCategory } from "../../resilience-policy.js";
 import { forceCompactNext } from "./compact-history.js";
+import { refusedPromptTokens } from "./refused-prompt-size.js";
 import { clearAdapterThrowStreak, RESUME_NUDGE_CAP, takeResumeAttempt } from "./provider-recovery-ladder.js";
 
 // Context-overflow recovery attempts, tracked SEPARATELY from the throw
@@ -59,7 +60,7 @@ export function recoverContextOverflow(op: Op, message: string, _turnIdx: number
     return null;
   }
   overflowAttempts.set(op.id, attempts);
-  forceCompactNext(op.id);
+  forceCompactNext(op.id, { promptTokens: refusedPromptTokens(message) });
   // Retract this turn's rendered-but-uncommitted partial so user-view matches
   // the committed history the retry rebuilds from.
   publishStreamChunk(op.id, { replace: true, text: "" });

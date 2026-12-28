@@ -69,6 +69,8 @@
     // no countdown, the wait ends when the call ahead of it does.
     if (notice.reason === 'local_gpu_busy_build') return 'Waiting for the build\'s current model call to finish';
     if (notice.reason === 'local_gpu_busy') return 'Waiting for the local model to finish another reply';
+    // Loading, or reading a long conversation: nothing comes back until it is done.
+    if (notice.reason === 'local_model_reading') return 'The local model is still reading the conversation';
     if (notice.durable && notice.reason === 'rateLimit') return rateLimitText(notice, now);
     var left = seconds(notice.retryAt - now);
     var when = left > 0 ? 'retrying in ' + left + ' s' : 'retrying now';

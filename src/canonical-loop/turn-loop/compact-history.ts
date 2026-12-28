@@ -24,12 +24,14 @@ import { clearSummaryCache, pinSummary, pinnedSummary, type PinnedSummary } from
 import { isSummaryRow, summaryBlock, withSummaryBlock } from "./summary-row.js";
 import { changedFilesCarry } from "./changed-files-line.js";
 import {
+  type ForcedCompaction,
   breakerGate,
   consumeForcedCompaction,
   recordBreakerFailure,
   recordBreakerSuccess,
 } from "./compact-breaker.js";
 import { prunedBoundaryId, pruneToolRounds } from "./prune-tool-rounds.js";
+import { cutResultsToFit, resultCutsKey, withResultCuts } from "./fit-tool-results.js";
 import { extractText, extractToolResultText } from "./content-extract.js";
 import { TOOL_RESULT_ROW_PREFIX } from "../../harness-text.js";
 import { createLogger } from "../../logger.js";
@@ -209,7 +211,58 @@ export interface CompactHistoryResult {
 /** The shape of an op's view as its pins stand (CompactHistoryResult.viewShape). */
 function viewShape(opId: string | undefined, pin: PinnedSummary | null): string {
   const boundary = (opId && prunedBoundaryId(opId)) || "";
-  return boundary || pin ? `${boundary}|${pin?.key ?? ""}` : "";
+  const cuts = resultCutsKey(opId);
+  return boundary || pin || cuts ? `${boundary}|${pin?.key ?? ""}${cuts ? `|${cuts}` : ""}` : "";
+}
+
+/** The share of the request budget a view that had to shrink is brought to:
+ *  under every compaction line, so the next steps have room. */
+const FITTED_SHARE = 0.7;
+const FITTED_SHARE_SIZE_UNSAID = 0.5;
+
+/** opId → what the last view handed out was estimated at. A refusal counts THAT
+ *  request, while the pass answering it starts from a view already rebuilt. */
+const lastViewEstimate = new Map<string, number>();
+const MAX_TRACKED_OPS = 500;
+
+function estimateView(rows: CanonicalMessage[]): number {
+  return toChatParams(rows).reduce((sum, p) => sum + messageTokens(p), 0);
+}
+
+function noteViewEstimate(opId: string | undefined, rows: CanonicalMessage[]): void {
+  if (!opId) return;
+  lastViewEstimate.delete(opId);
+  lastViewEstimate.set(opId, estimateView(rows));
+  if (lastViewEstimate.size > MAX_TRACKED_OPS) lastViewEstimate.delete(lastViewEstimate.keys().next().value as string);
+}
+
+/**
+ * The view cut to what the model really holds. The characters estimate reads
+ * link- and code-heavy text up to half low, so it is scaled by the best count
+ * there is of the view it was made from: the refusal's own, the provider's
+ * usage behind `status`, or, for a refusal that names no size, the budget the
+ * request was refused for exceeding. That last is only the least it can have
+ * been, so the view is cut further.
+ */
+function fitToWindow(
+  next: CanonicalMessage[],
+  before: CanonicalMessage[],
+  status: ReturnType<typeof getContextStatus>,
+  refused: ForcedCompaction["refused"],
+  baselineTokens: number,
+  opId: string | undefined,
+  stored: CanonicalMessage[],
+): CanonicalMessage[] {
+  const denser = (real: number, estimated: number) => real / Math.max(1, estimated + baselineTokens);
+  const beforeTokens = estimateView(before);
+  const scale = Math.max(
+    1,
+    denser(status.usedTokens, beforeTokens),
+    refused ? denser(refused.promptTokens ?? status.maxTokens, (opId && lastViewEstimate.get(opId)) || beforeTokens) : 0,
+  );
+  const share = refused && refused.promptTokens === undefined ? FITTED_SHARE_SIZE_UNSAID : FITTED_SHARE;
+  const budget = Math.floor((status.maxTokens * share) / scale) - baselineTokens;
+  return cutResultsToFit(next, estimateView(next), budget, opId, stored);
 }
 
 /**
@@ -226,7 +279,7 @@ function viewShape(opId: string | undefined, pin: PinnedSummary | null): string 
  * of an op is file dumps, and those come back by re-reading, not by summary.
  */
 export async function compactHistory(
-  messages: CanonicalMessage[],
+  stored: CanonicalMessage[],
   model: string,
   // Real usage of the op's last recorded turn (op-usage.ts lastTurnUsage).
   // Absent, or measured on a view of another shape → pure estimate.
@@ -246,7 +299,10 @@ export async function compactHistory(
   // Consume the overflow-recovery marker (set once per provider overflow), then
   // the breaker gate: while tripped it short-circuits, except on every
   // PROBE_INTERVAL-th call (a recovery probe) and when forced.
-  const forced = consumeForcedCompaction(opId);
+  const forcing = consumeForcedCompaction(opId);
+  const forced = forcing !== null;
+  // Results an earlier view of this op had to cut stay cut (fit-tool-results.ts).
+  const messages = withResultCuts(stored, opId);
   const gate = breakerGate(opId, forced);
   // NEVER keep the pin on a forced pass. `forced` means the provider already
   // rejected this conversation as over-window (adapter-throw-recovery.ts), and
@@ -271,6 +327,7 @@ export async function compactHistory(
   const view = inView(pruned.messages);
   const status = sizeOf(view, !pruned.batchTaken);
   const done = (out: CanonicalMessage[], compacted: boolean, outShape: string | undefined): CompactHistoryResult => {
+    noteViewEstimate(opId, out);
     const frontier = pruned.frontierMessageId;
     const kept = frontier !== undefined && out.some((m) => m.messageId === frontier);
     return {
@@ -281,7 +338,7 @@ export async function compactHistory(
     };
   };
   const asItStands = () => {
-    const reshaped = pin !== null || pruned.changed;
+    const reshaped = pin !== null || pruned.changed || messages !== stored;
     return done(view, reshaped, opId || !reshaped ? viewShape(opId, pin) : undefined);
   };
   if (!forced && !status.shouldCompact) return asItStands();
@@ -291,9 +348,15 @@ export async function compactHistory(
   // open (two-bucket, 2026-09-17).
   if (gate.skip && !status.forceCompact) return asItStands();
   const next = await summarizeHead({ rows: pruned.messages, view, pin, status, forced, gate, model, opId, baselineTokens, sessionBacked, transport });
-  if (!next) return asItStands();
-  const pinned = next.pinned && opId ? pinnedSummary(opId, messages) : null;
-  return done(next.messages, true, pinned ? viewShape(opId, pinned) : undefined);
+  // Dropping history is not always enough: one step's results can outgrow the
+  // window alone, and then the view is still refused whatever was summarized.
+  const mustFit = forcing?.refused !== undefined || status.forceCompact;
+  const shrunk = next?.messages ?? view;
+  const fitted = mustFit ? fitToWindow(shrunk, view, status, forcing?.refused, baselineTokens, opId, stored) : shrunk;
+  if (!next && fitted === view) return asItStands();
+  const pinned = next?.pinned && opId ? pinnedSummary(opId, messages) : null;
+  const matchable = opId !== undefined && (next ? pinned !== null : true);
+  return done(fitted, true, matchable ? viewShape(opId, next ? pinned : pin) : undefined);
 }
 
 interface SummarizeRequest {
@@ -331,7 +394,7 @@ async function summarizeHead(req: SummarizeRequest): Promise<{ messages: Canonic
   // Keep tiers (incl. the forced/overflow aggressive minimum) are policy —
   // context-manager/compaction-policy.ts owns the values.
   const keepLast = turnCompactionKeepLast(status.percentage, forced);
-  const inView = toChatParams(view).reduce((sum, p) => sum + messageTokens(p), 0);
+  const inView = estimateView(view);
   const tailBudget = turnTailBudgetTokens(status.percentage, forced, status.maxTokens, inView);
   const splitIdx = Math.min(safeSplitIndex(rows, keepLast), tailBudgetSplit(rows, toChatParams(rows), tailBudget));
   const covered = pin?.covered ?? 0;

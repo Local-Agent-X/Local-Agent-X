@@ -144,13 +144,22 @@ export function compactionBreakerState(
 // recovery (adapter-throw-recovery.ts) sets this marker; compactHistory
 // consumes it once: threshold check bypassed, aggressive keep, and the breaker
 // skip is overridden (the provider error IS the probe signal).
-const forcedOps = new Set<string>();
+//
+// `refused` is set only when a request was turned down as over-window: a
+// caller that wants a fresh summary for its own reasons (strategy-pivot.ts)
+// says nothing about size.
+export interface ForcedCompaction {
+  refused?: { /** What the refusal said the request was, when it did. */ promptTokens?: number };
+}
+const forcedOps = new Map<string, ForcedCompaction>();
 
-export function forceCompactNext(opId: string): void {
-  forcedOps.add(opId);
+export function forceCompactNext(opId: string, refused?: ForcedCompaction["refused"]): void {
+  forcedOps.set(opId, refused ? { refused } : {});
 }
 
 /** Consume the marker (once) for this attempt. */
-export function consumeForcedCompaction(opId: string | undefined): boolean {
-  return opId ? forcedOps.delete(opId) : false;
+export function consumeForcedCompaction(opId: string | undefined): ForcedCompaction | null {
+  const forced = opId ? forcedOps.get(opId) : undefined;
+  if (opId) forcedOps.delete(opId);
+  return forced ?? null;
 }

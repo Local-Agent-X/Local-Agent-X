@@ -18,6 +18,7 @@ import { hasNoToolSupport, markNoToolSupport, hasParamUnsupported, markParamUnsu
 import { createLogger } from "../../logger.js";
 import { resolveReasoningParam } from "./openai-param-support.js";
 import { isLocalOnlyMode, isLoopbackUrl } from "../../local-only-policy.js";
+import { patientFetchInit } from "../../local-runtimes/patient-fetch.js";
 import { cacheRoutingHeaders } from "./xai-cache-routing.js";
 import { searchesOnXai, xaiResponsesStream } from "./xai-responses.js";
 import { providerErrorFieldsOf } from "../../provider-error.js";
@@ -48,7 +49,7 @@ export function strictFetchFor(baseURL: string | undefined): ClientOptions["fetc
 function clientFor(req: ProviderRequest): OpenAI {
   refuseCloudModelSend("The chat model", { provider: req.baseURL && isLoopbackUrl(req.baseURL) ? "local" : "an OpenAI-compatible service", baseUrl: req.baseURL, model: req.model });
   const strictFetch = strictFetchFor(req.baseURL);
-  return new OpenAI({ apiKey: req.apiKey, baseURL: req.baseURL, defaultHeaders: cacheRoutingHeaders(req.baseURL, req.sessionId), ...CLIENT_RETRY, ...(strictFetch ? { fetch: strictFetch } : {}) });
+  return new OpenAI({ apiKey: req.apiKey, baseURL: req.baseURL, defaultHeaders: cacheRoutingHeaders(req.baseURL, req.sessionId), ...CLIENT_RETRY, fetchOptions: patientFetchInit(req.baseURL) as ClientOptions["fetchOptions"], ...(strictFetch ? { fetch: strictFetch } : {}) });
 }
 
 /**

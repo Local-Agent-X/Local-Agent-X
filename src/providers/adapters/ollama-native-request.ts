@@ -141,6 +141,13 @@ export function buildOllamaChatBody(req: ProviderRequest, opts: OllamaChatBodyOp
     messages: toOllamaMessages(req.systemPrompt, req.messages),
     ...(opts.useTools && req.tools.length > 0 ? { tools: toOpenAITools(req.tools) } : {}),
     stream: true,
+    // By default Ollama fits an oversized prompt by dropping messages from its
+    // front, and a reply that fills the window by dropping the start of what it
+    // is answering, and says neither. Off, the first is refused with the real
+    // token count, which the turn loop shrinks by and resends, and the second
+    // ends as a reply cut at its length (0.40.26, 2026-12-27).
+    truncate: false,
+    shift: false,
     keep_alive: opts.keepAlive,
     ...(opts.think !== undefined ? { think: opts.think } : {}),
     ...(opts.includeFormat && req.responseFormat ? { format: req.responseFormat.schema } : {}),

@@ -121,9 +121,11 @@ export type AdapterReport =
    * quiet stretch from reading as a stall. `writing`: the tool whose call the
    * model is streaming the arguments of (a long file write is minutes of
    * these and nothing else); the loop passes that on, a few seconds apart, so
-   * whoever watches the op sees it alive (turn-loop/model-call.ts).
+   * whoever watches the op sees it alive (turn-loop/model-call.ts). `silent`:
+   * the call is alive but the model has produced nothing, so it says nothing
+   * about reasoning (openai-compat/local-liveness.ts).
    */
-  | { kind: "heartbeat"; writing?: string }
+  | { kind: "heartbeat"; writing?: string; silent?: true }
   /**
    * Emitted when an adapter post-processes its already-streamed text and
    * needs the UI to retract part of it. Used by openai-compat after the

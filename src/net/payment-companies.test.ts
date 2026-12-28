@@ -2,7 +2,7 @@
 // the browser's money gate and the API gate. A host the browser treats as a
 // financial page and the list disagreeing is the drift this pins.
 import { describe, expect, it } from "vitest";
-import { moneyHostOf, moneyHostOfUrl, PAYMENT_HOSTS, PAYMENT_READING_HOSTS, paymentCompanyOf } from "./payment-companies.js";
+import { isPublicPageOfCompany, moneyHostOf, moneyHostOfUrl, PAYMENT_HOSTS, PAYMENT_READING_HOSTS, paymentCompanyOf } from "./payment-companies.js";
 import { classifySensitivePage } from "../browser/sensitive-pages.js";
 
 describe("paymentCompanyOf", () => {
@@ -47,5 +47,21 @@ describe("moneyHostOf", () => {
 
 it("a page on every listed host is a financial page to the browser", () => {
   expect(PAYMENT_HOSTS.length).toBeGreaterThan(20);
-  for (const host of PAYMENT_HOSTS) expect(classifySensitivePage(`https://${host}/x`)?.category, host).toBe("financial account");
+  for (const host of PAYMENT_HOSTS) {
+    expect(classifySensitivePage(`https://account.${host}/x`)?.category, host).toBe("financial account");
+    const url = `https://${host}/x`;
+    if (!isPublicPageOfCompany(url)) expect(classifySensitivePage(url)?.category, host).toBe("financial account");
+  }
+});
+
+it("their public pages are no financial page, by the whole host and only the paths that are public", () => {
+  for (const url of ["https://stripe.com/pricing", "https://www.stripe.com/", "https://plaid.com/blog/a", "https://squareup.com/us/en/point-of-sale", "https://www.mollie.com/products"]) {
+    expect(isPublicPageOfCompany(url), url).toBe(true);
+    expect(classifySensitivePage(url), url).toBeNull();
+    // Whose host it is does not change: a call to it that writes still asks.
+    expect(moneyHostOfUrl(url), url).not.toBeNull();
+  }
+  for (const url of ["https://buy.stripe.com/x", "https://dashboard.stripe.com/", "https://squareup.com/dashboard", "https://squareup.com/login", "https://www.mollie.com/checkout/select", "https://www.paypal.com/us/home", "https://stripe.com.evil.test/", "https://chase.com/"]) {
+    expect(isPublicPageOfCompany(url), url).toBe(false);
+  }
 });

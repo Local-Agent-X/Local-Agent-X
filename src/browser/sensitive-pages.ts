@@ -32,7 +32,7 @@ import { loadSettings } from "../settings.js";
 import type { BrowserSecrecy } from "../types/lax-config.js";
 import { BLOCKED_HOSTNAMES, isLoopbackHost } from "../security/layer/ip-classification.js";
 import { PAGE_ACTING_ACTIONS } from "../tools/browser-tools/action-tables.js";
-import { moneyHostOf } from "../net/payment-companies.js";
+import { isPublicPageOfCompany, moneyHostOf } from "../net/payment-companies.js";
 
 export type SensitivePageCategory =
   | "password manager"
@@ -148,7 +148,8 @@ export function sensitivePageStub(rawUrl: string): string | null {
  * KEPT — HOST (always authoritative): cloud-metadata IPs; password-manager
  *   hosts; cloud consoles; known bank & payment hosts where money or the
  *   account is handled, not their docs or careers sites, + `bank.`/`banking.`
- *   (net/payment-companies.ts).
+ *   (net/payment-companies.ts). Their public pages (prices, articles) are not
+ *   either.
  * KEPT — PATH (specific enough on any host but loopback, every level):
  *   account-recovery / reset-password flows; literal key-material pages
  *   (private/ssh/signing keys). On localhost every PATH signal is off: that is
@@ -191,7 +192,7 @@ export function classifySensitivePage(rawUrl: string): { category: SensitivePage
   if (["console.aws.amazon.com", "console.cloud.google.com", "portal.azure.com", "admin.microsoft.com"].includes(host)) {
     return { category: "administration panel", page };
   }
-  if (moneyHostOf(host)) {
+  if (moneyHostOf(host) && !isPublicPageOfCompany(rawUrl)) {
     return { category: "financial account", page };
   }
   return null;

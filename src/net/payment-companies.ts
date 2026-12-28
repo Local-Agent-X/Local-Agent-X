@@ -81,6 +81,19 @@ const READING_HOSTS: readonly string[] = [
 ];
 
 /**
+ * Where those companies show the public what they sell: prices, articles, help.
+ * Signing in, paying and being paid are on other hosts of theirs, or on the
+ * paths left out here. Each host by its whole name, never its subdomains.
+ */
+const PUBLIC_PAGES: ReadonlyArray<readonly [host: string, paths: RegExp]> = [
+  ["stripe.com", /^/], ["plaid.com", /^/], ["adyen.com", /^/], ["checkout.com", /^/],
+  ["paddle.com", /^/], ["gocardless.com", /^/], ["worldpay.com", /^/],
+  ["braintreepayments.com", /^/], ["authorize.net", /^/], ["afterpay.com", /^/],
+  ["mollie.com", /^\/(?!checkout\b|payscreen\b|paymentscreen\b)/],
+  ["squareup.com", /^\/[a-z]{2}\/[a-z]{2}(?:\/|$)/],
+];
+
+/**
  * What these companies publish to be run on this machine, and the host each
  * one calls: an npm scope only its owner can publish to, a package or image by
  * its whole name, a program by the name it is started with. From each
@@ -125,6 +138,16 @@ export function moneyHostOf(rawHost: string): string | null {
   const host = canonicalizeHost(rawHost);
   if (READING_HOSTS.some((reading) => host === reading || host.endsWith(`.${reading}`))) return null;
   return paymentCompanyOf(host);
+}
+
+/** Whether an address is one of their public pages, which anyone can open and
+ *  nobody's account is on. */
+export function isPublicPageOfCompany(rawUrl: string): boolean {
+  try {
+    const { hostname, pathname } = new URL(rawUrl);
+    const host = canonicalizeHost(hostname).replace(/^www\./, "");
+    return PUBLIC_PAGES.some(([name, paths]) => name === host && paths.test(pathname));
+  } catch { return false; }
 }
 
 /** The payment hosts a command line or a setting names, wherever in it: an

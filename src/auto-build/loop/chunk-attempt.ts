@@ -51,6 +51,7 @@ export async function buildChunkWithRetry(a: ChunkAttemptInput): Promise<ChunkAt
     // The judge finds the sealed suite by the project's name, never a worktree's.
     chunkJudge: opts.chunkJudge, baseProjectDir: opts.projectDir, workerIndex: a.workerIndex,
     buildLead: opts.buildLead,
+    passedSpecDiffs: new Set<string>(),
   };
 
   // A fix round goes back to the worker that built the chunk

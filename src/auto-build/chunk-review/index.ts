@@ -7,8 +7,9 @@
  * recorded for the surfaced report but don't override.
  *
  * Inputs are intentionally explicit (parsed report, chunk metadata,
- * full plan, optional spec diff). This keeps the function pure and
- * testable without touching git or the filesystem. The loop (chunk 5)
+ * full plan, optional spec diff). This keeps the function testable
+ * without touching git or the filesystem; its one model call is for an
+ * edited spec (gate-additive-diff.ts). The loop (chunk 5)
  * is responsible for git operations and feeds the diff in.
  */
 
@@ -18,6 +19,7 @@ import type { ParsedChunk, ParsedPlan } from "../plan-parser.js";
 import { chunkReportOf, renderChunkReport, type ChunkReport } from "./chunk-report.js";
 import type { ChunkReportCall } from "../agents/agent-report.js";
 import { gateAdditiveDiff, gatePhaseGate, type GateFinding, type ReviewAction } from "./gates.js";
+import { specChangeUnjudged } from "./gate-additive-diff.js";
 import { gateDoneWhen } from "./gate-done-when.js";
 import { gateConflictMarkers } from "./conflict-markers.js";
 import type { JudgmentHook } from "./judgment-hook.js";
@@ -45,6 +47,10 @@ export interface ChunkReviewInput {
    * `git diff <pre-sha> -- spec/` and passes the output.
    */
   specDiff?: string;
+  /** Why git could not give that diff: the change is then unjudged, not absent. */
+  specDiffError?: string;
+  /** The spec diffs this chunk's earlier rounds passed (gate-additive-diff.ts). */
+  passedSpecDiffs?: Set<string>;
   /** Judge the chunk against its held-out scenarios and a skeptic once the
    *  build-exec gate passes (chunk-judge.ts). Absent → no judging. */
   chunkJudge?: ChunkJudgeRun;
@@ -88,7 +94,7 @@ const ACTION_RANK: Record<ReviewAction, number> = {
   halt: 3,
 };
 
-export function runChunkReview(input: ChunkReviewInput): ChunkReviewOutcome {
+export async function runChunkReview(input: ChunkReviewInput, signal?: AbortSignal): Promise<ChunkReviewOutcome> {
   // A refusal the worker reports counts only when its run shows it
   // (claimed-refusals.ts); without the run, its word stands.
   const claimed = chunkReportOf(input.report, input.changed);
@@ -105,7 +111,8 @@ export function runChunkReview(input: ChunkReviewInput): ChunkReviewOutcome {
   // and the work holds up is measured after this (reviewChunkWork), and a
   // worker that reported nothing goes straight there.
   collect(gateDoneWhen(report, unshown));
-  if (input.specDiff && input.specDiff.trim()) collect(gateAdditiveDiff(input.specDiff));
+  if (input.specDiffError) collect(specChangeUnjudged(input.specDiffError));
+  if (input.specDiff) collect(await gateAdditiveDiff(input.specDiff, { signal, passed: input.passedSpecDiffs }));
   collect(gatePhaseGate(input.chunk, input.plan, input.allChunks));
 
   return verdictFrom(findings, report);
@@ -161,7 +168,7 @@ export async function runChunkReviewWithJudgment(
   signal?: AbortSignal,
   buildExec: BuildExecRunner = runBuildExecGate,
 ): Promise<ChunkReviewOutcome> {
-  const base = runChunkReview(input);
+  const base = await runChunkReview(input, signal);
   const pause = base.findings.find(f => f.gate === "phase-gate");
   if (!pause) return reviewChunkWork(input, base, hook, signal, buildExec);
   // A chunk that closes a phase is still built, tested and judged like any

@@ -47,7 +47,7 @@ export async function applyAdditiveSpecAmendment(
     ...addition.split("\n").map(l => "+" + l),
   ].join("\n");
 
-  const gateFinding = gateAdditiveDiff(synthDiff);
+  const gateFinding = await gateAdditiveDiff(synthDiff);
   if (gateFinding) {
     return { ok: false, error: `additive-diff gate refused: ${gateFinding.reasoning}` };
   }

@@ -20,7 +20,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync } from "no
 import { join, isAbsolute } from "node:path";
 import { composeGitArgs, HARNESS_COMMIT_IDENTITY, isNoGitIdentity } from "../git-safety.js";
 import { awaitSandboxProof, getSandboxMode } from "../sandbox/index.js";
-import { runCaged, type CagedRunOutcome } from "../tools/caged-spawn.js";
+import { runCaged, type CagedRunOptions, type CagedRunOutcome } from "../tools/caged-spawn.js";
 import { gitArgv } from "../tools/program-argv.js";
 import { ENGINE_STATE_PATTERNS, isEngineStateEntry } from "./engine-state-files.js";
 
@@ -31,6 +31,7 @@ export interface GitRunOptions {
   timeoutMs?: number;
   /** Variables for this git alone (GIT_INDEX_FILE: an index of the caller's own). */
   env?: Record<string, string>;
+  onOutput?: CagedRunOptions["onOutput"];
 }
 
 interface GitRunResult {
@@ -83,7 +84,7 @@ async function gitRun(args: string[], opts: GitRunOptions): Promise<GitRunResult
   try {
     // A timeout kills the whole tree: a git left running would hold
     // .git/index.lock and wedge every later op.
-    outcome = await runCaged(gitArgv(argv), { cwd: opts.cwd, timeoutMs: opts.timeoutMs ?? 30_000, ...(opts.env ? { env: opts.env } : {}) });
+    outcome = await runCaged(gitArgv(argv), { cwd: opts.cwd, timeoutMs: opts.timeoutMs ?? 30_000, ...(opts.env ? { env: opts.env } : {}), ...(opts.onOutput ? { onOutput: opts.onOutput } : {}) });
   } catch (e) {
     return { exitCode: null, stdout: "", stderr: (e as Error).message, timedOut: false };
   }
@@ -259,10 +260,18 @@ async function ensureLoopExcludes(cwd: string): Promise<void> {
   } catch { /* best-effort — a failed exclude write must not block the build */ }
 }
 
-export async function gitDiffPath(cwd: string, sinceSha: string, pathSpec: string): Promise<string> {
+export async function gitDiffPath(cwd: string, sinceSha: string, pathSpec: string, contextLines?: number): Promise<string> {
+  // Past its limit the capture drops what arrives: output came and nothing grew.
+  let kept = 0;
+  let cut = false;
+  const onOutput = ({ stdout, stderr }: { stdout: string; stderr: string }) => {
+    cut ||= stdout.length + stderr.length === kept;
+    kept = stdout.length + stderr.length;
+  };
   // No external diff or textconv driver: either is a program the repo config names.
-  const r = await gitRun(["diff", "--no-color", "--no-ext-diff", "--no-textconv", sinceSha, "--", pathSpec], { cwd });
+  const r = await gitRun(["diff", "--no-color", "--no-ext-diff", "--no-textconv", ...(contextLines === undefined ? [] : [`--unified=${contextLines}`]), sinceSha, "--", pathSpec], { cwd, onOutput });
   if (r.exitCode !== 0) throw new Error(gitFailText("git diff", r));
+  if (cut) throw new Error("git diff gave more output than one run captures, so its end was not seen");
   return r.stdout;
 }
 

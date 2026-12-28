@@ -31,6 +31,8 @@ export interface RunChunkOnceOptions {
    *  recheck of those findings (chunk-review/skeptic-bar.ts). */
   earlierFindings?: readonly string[];
   judgmentHook?: JudgmentHook;
+  /** The spec diffs this chunk's rounds passed, one set for all of them. */
+  passedSpecDiffs?: Set<string>;
   parentSessionId?: string;
   /** Orchestrator op id — threaded to the chunk worker's spawn as its
    *  parentAgentId so its AGENTS-panel card nests under the orchestrator card.
@@ -257,11 +259,14 @@ export async function runChunkOnce(opts: RunChunkOnceOptions): Promise<ChunkRevi
   // Capture spec/ diff since chunk start. The agent SHOULDN'T have
   // touched spec/, but we capture defensively — if it did, the
   // additive-diff gate will catch any weakening.
+  // Twelve lines around each change show a reviewer the heading or list it is under.
   let specDiff = "";
+  let specDiffError: string | undefined;
   try {
-    specDiff = await gitDiffPath(opts.projectDir, opts.preSha, "spec/");
-  } catch {
-    // Best-effort. If spec/ doesn't exist or git fails, we treat diff as empty.
+    specDiff = await gitDiffPath(opts.projectDir, opts.preSha, "spec/", 12);
+  } catch (e) {
+    // A project with no spec/ gives an empty diff, so this is git failing.
+    specDiffError = (e as Error).message;
   }
 
   const outcome = await runChunkReviewWithJudgment({
@@ -272,6 +277,8 @@ export async function runChunkOnce(opts: RunChunkOnceOptions): Promise<ChunkRevi
     ...(subResult.transcript ? { transcript: subResult.transcript } : {}),
     changed: await chunkChangedFiles(opts.projectDir, opts.preSha).catch(() => []),
     specDiff,
+    specDiffError,
+    passedSpecDiffs: opts.passedSpecDiffs,
     projectDir: opts.projectDir,
     ledgerDir: opts.baseProjectDir ?? opts.projectDir,
     chunkJudge: opts.chunkJudge ? {

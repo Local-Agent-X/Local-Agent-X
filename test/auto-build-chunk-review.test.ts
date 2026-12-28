@@ -35,6 +35,14 @@ vi.mock("../src/sandbox/index.js", async (importOriginal) => {
     },
   };
 });
+// The one model call the mechanical review makes: whether an edited spec is weaker.
+const askModel = vi.hoisted(() => vi.fn());
+vi.mock("../src/classifiers/classify-with-llm.js", () => ({
+  classifyWithLLM: async (asked: { parse: (raw: string) => unknown }) => {
+    const raw = await askModel(asked);
+    return raw === null ? null : asked.parse(raw);
+  },
+}));
 vi.mock("../src/tools/shell-proxy-env.js", () => ({ shellProxyEnv: async () => ({}), shellProxyEnvSync: () => ({}) }));
 
 import { runChunkReview, runChunkReviewWithJudgment } from "../src/auto-build/chunk-review/index.js";
@@ -46,7 +54,7 @@ import { structureCheckCommand } from "../src/app-scaffold/project-kit.js";
 import { SANDBOX_PROOF_PENDING_RETRY } from "../src/sandbox/index.js";
 import { chunkReportOf, renderChunkReport } from "../src/auto-build/chunk-review/chunk-report.js";
 import { gateDoneWhen } from "../src/auto-build/chunk-review/gate-done-when.js";
-import { gateAdditiveDiff, gatePhaseGate, classifyDiff } from "../src/auto-build/chunk-review/gates.js";
+import { gateAdditiveDiff, gatePhaseGate } from "../src/auto-build/chunk-review/gates.js";
 import type { ChunkReportCall } from "../src/auto-build/agents/agent-report.js";
 import type { ParsedChunk, ParsedPlan } from "../src/auto-build/plan-parser.js";
 
@@ -131,8 +139,8 @@ describe("chunkReportOf: the review's reading of what the worker delivered", () 
 // A missing or badly shaped report used to be the first gate, and a worker was
 // respawned to rewrite it. Its work is there to be measured either way.
 describe("a worker that made no report", () => {
-  it("is not sent back for it", () => {
-    const outcome = review(undefined, ["src/page.tsx"]);
+  it("is not sent back for it", async () => {
+    const outcome = await review(undefined, ["src/page.tsx"]);
     expect(outcome.action).toBe("proceed");
     expect(outcome.findings).toEqual([]);
     expect(outcome.report.reported).toBe(false);
@@ -160,27 +168,27 @@ describe("how a report is worded decides nothing", () => {
     "Build fails solely on missing Supabase credentials (runtime infra, not code).",
     "none observed",
     "I skipped the e2e run and was not able to run the device test.",
-  ])("a finished worker whose note says %j is not held or halted for the words", (note) => {
-    const outcome = review(done({ note }));
+  ])("a finished worker whose note says %j is not held or halted for the words", async (note) => {
+    const outcome = await review(done({ note }));
     expect(outcome.action).toBe("proceed");
     expect(outcome.findings).toEqual([]);
     expect(outcome.report.note).toBe(note);
   });
 
-  it("a deferral is the worker's typed word, however the plan's done-when is worded", () => {
+  it("a deferral is the worker's typed word, however the plan's done-when is worded", async () => {
     const deferred = done({ doneWhen: "deferred", launchReadiness: [{ what: "live check", howToVerify: "something about staging" }] });
     expect(gateDoneWhen(chunkReportOf(deferred))).toBeNull();
-    expect(review(deferred).action).toBe("proceed");
+    expect((await review(deferred)).action).toBe("proceed");
   });
 });
 
 describe("the worker's own typed word that it stopped", () => {
   // A blocked worker once went straight to a halt for "user attention"; it goes
   // to the lead or the advisor, and only they stop a build.
-  it("blocked goes back with what to do, never a halt from the gate", () => {
+  it("blocked goes back with what to do, never a halt from the gate", async () => {
     const f = gateDoneWhen(chunkReportOf(stopped({ note: "missing creds" })))!;
     expect(f).toMatchObject({ gate: "done-when", action: "push_back" });
-    expect(review(stopped()).action).toBe("push_back");
+    expect((await review(stopped())).action).toBe("push_back");
   });
 
   // label-check-sol chunk 1 (2026-11-24): the phone dropped off ADB, the
@@ -258,8 +266,8 @@ describe("a command the worker says this machine refused", () => {
   const reviewWithRun = (report: ChunkReportCall, transcript: ChatCompletionMessageParam[]) =>
     runChunkReview({ chunk: CHUNK, allChunks: [CHUNK], plan: emptyPlan(CHUNK), report, transcript });
 
-  it("goes back to the worker when no call in its run shows the refusal", () => {
-    const outcome = reviewWithRun(stopped({ machineBlocked: [kotlin] }), ranKotlin("error: unresolved reference: Slot\nexit code 1"));
+  it("goes back to the worker when no call in its run shows the refusal", async () => {
+    const outcome = await reviewWithRun(stopped({ machineBlocked: [kotlin] }), ranKotlin("error: unresolved reference: Slot\nexit code 1"));
     const f = outcome.findings.find((x) => x.gate === "done-when")!;
     expect(f.action).toBe("push_back");
     expect(f.reasoning).toContain("no call in its run shows that command refused");
@@ -267,8 +275,8 @@ describe("a command the worker says this machine refused", () => {
     expect(outcome.report.machineBlocked).toEqual([]);
   });
 
-  it("stays build-refused when its run shows the machine refusing the command", () => {
-    const outcome = reviewWithRun(stopped({ machineBlocked: [kotlin] }), ranKotlin("An Application Control policy has blocked this file."));
+  it("stays build-refused when its run shows the machine refusing the command", async () => {
+    const outcome = await reviewWithRun(stopped({ machineBlocked: [kotlin] }), ranKotlin("An Application Control policy has blocked this file."));
     expect(outcome.findings[0]).toMatchObject({ gate: "build-refused", refused: { command: "npm run check:kotlin" } });
   });
 
@@ -330,8 +338,15 @@ describe("the spec-gap judgment hook", () => {
   });
 });
 
+/** What the reviewing model says of an edit it is asked about. */
+const reviewerSays = (verdict: "stricter" | "weaker") => askModel.mockResolvedValue(JSON.stringify({
+  judged_whole_edit: true, weaker: verdict === "weaker",
+  weakened: verdict === "weaker" ? [{ line: "session tokens must be hashed at rest", reason: "they may be stored as is" }] : [],
+}));
+beforeEach(() => { askModel.mockReset(); askModel.mockResolvedValue(null); });
+
 describe("Additive-diff gate", () => {
-  it("permits pure-addition diffs", () => {
+  it("permits pure-addition diffs", async () => {
     const diff = [
       "--- a/spec/product.md",
       "+++ b/spec/product.md",
@@ -339,10 +354,11 @@ describe("Additive-diff gate", () => {
       " existing line",
       "+new constraint: must hash session tokens at rest",
     ].join("\n");
-    expect(gateAdditiveDiff(diff)).toBeNull();
+    expect(await gateAdditiveDiff(diff)).toBeNull();
+    expect(askModel).not.toHaveBeenCalled();
   });
 
-  it("halts on a weakening diff (removing a 'must' constraint without replacement)", () => {
+  it("halts on a weakening diff (removing a 'must' constraint without replacement)", async () => {
     const diff = [
       "--- a/spec/product.md",
       "+++ b/spec/product.md",
@@ -350,13 +366,14 @@ describe("Additive-diff gate", () => {
       " existing line",
       "-session tokens must be hashed at rest",
     ].join("\n");
-    const finding = gateAdditiveDiff(diff);
+    const finding = await gateAdditiveDiff(diff);
     expect(finding).not.toBeNull();
     expect(finding!.action).toBe("halt");
     expect(finding!.reasoning.toLowerCase()).toContain("weaken");
   });
 
-  it("permits replacement-with-stricter-equivalent", () => {
+  it("permits replacement-with-stricter-equivalent", async () => {
+    reviewerSays("stricter");
     const diff = [
       "--- a/spec/product.md",
       "+++ b/spec/product.md",
@@ -364,20 +381,25 @@ describe("Additive-diff gate", () => {
       "-session tokens are stored encrypted",
       "+session tokens must be hashed at rest with bcrypt; plaintext storage is forbidden",
     ].join("\n");
-    const finding = gateAdditiveDiff(diff);
+    const finding = await gateAdditiveDiff(diff);
     expect(finding).toBeNull();
   });
 
-  it("classifyDiff records weakened removals separately from stricter-replaced", () => {
+  it("asks about a diff that replaces one line and drops another, and halts on the dropped one", async () => {
     const diff = [
+      "--- a/spec/product.md",
+      "+++ b/spec/product.md",
+      "@@ -1,2 +1,1 @@",
       "-the old loose rule",
       "+the rule is now must always enforce X",
       "-another constraint silently dropped",
     ].join("\n");
-    const findings = classifyDiff(diff);
-    expect(findings.weakened.length).toBe(1);
-    expect(findings.weakened[0]).toContain("silently dropped");
-    expect(findings.stricterReplacements.length).toBe(1);
+    askModel.mockResolvedValue(JSON.stringify({ judged_whole_edit: true, weaker: true, weakened: [{ line: "another constraint silently dropped", reason: "it is gone" }] }));
+    const finding = await gateAdditiveDiff(diff);
+    expect(finding).toMatchObject({ action: "halt" });
+    expect(finding!.reasoning).toContain("silently dropped");
+    expect(finding!.reasoning).not.toContain("the old loose rule");
+    expect(JSON.parse(askModel.mock.calls[0][0].userPrompt).diff).toBe(diff);
   });
 });
 
@@ -392,12 +414,25 @@ describe("the review applies the additive-diff gate to a chunk's spec changes", 
   it.each([
     ["removes a requirement", specDiff("-session tokens must be hashed at rest")],
     ["swaps a requirement for a weaker one", specDiff("-session tokens must be hashed at rest", "+session tokens may be stored as is")],
-  ])("halts an otherwise clean chunk that %s, naming the spec change", (_what, diff) => {
-    const outcome = reviewSpec(diff);
+  ])("halts an otherwise clean chunk that %s, naming the spec change", async (_what, diff) => {
+    reviewerSays("weaker");
+    const outcome = await reviewSpec(diff);
     expect(outcome.action).toBe("halt");
     expect(outcome.findings.map((f) => f.gate)).toEqual(["additive-diff"]);
     expect(outcome.reasoning).toMatch(/spec/i);
     expect(outcome.reasoning).toContain("session tokens must be hashed at rest");
+  });
+
+  it.each([
+    ["the mechanical review", (input: Parameters<typeof runChunkReview>[0], signal: AbortSignal) => runChunkReview(input, signal)],
+    ["the whole review", (input: Parameters<typeof runChunkReview>[0], signal: AbortSignal) => runChunkReviewWithJudgment({ ...input, projectDir: "/tmp/unused-by-stub" }, undefined, signal, async () => null)],
+  ])("a cancel ends %s while the model is still being asked", async (_what, run) => {
+    askModel.mockImplementation(() => new Promise(() => {}));
+    const stop = new AbortController();
+    const reviewing = run({ chunk: CHUNK, allChunks: [CHUNK], plan: emptyPlan(CHUNK), report: done(), specDiff: specDiff("-Five attempts", "+Ten attempts") }, stop.signal);
+    await vi.waitFor(() => expect(askModel).toHaveBeenCalledTimes(1));
+    stop.abort();
+    expect((await reviewing).reasoning).toContain("cancelled");
   });
 
   it.each([
@@ -406,8 +441,9 @@ describe("the review applies the additive-diff gate to a chunk's spec changes", 
     ["has no spec diff", undefined],
     ["has an empty spec diff", ""],
     ["has a whitespace-only spec diff", " \n\n"],
-  ])("passes the same chunk when it %s", (_what, diff) => {
-    expect(reviewSpec(diff)).toMatchObject({ action: "proceed", findings: [] });
+  ])("passes the same chunk when it %s", async (_what, diff) => {
+    reviewerSays("stricter");
+    expect(await reviewSpec(diff)).toMatchObject({ action: "proceed", findings: [] });
   });
 });
 
@@ -524,7 +560,7 @@ describe("Phase-gate detector", () => {
 describe("build-exec gate: observed failure overrides a clean report", () => {
   it("halts a clean report when the build-exec gate observes a real failure", async () => {
     // Sanity: by the report alone this is a clean proceed.
-    expect(review(done()).action).toBe("proceed");
+    expect((await review(done())).action).toBe("proceed");
 
     const failingExec: BuildExecRunner = async () => ({
       gate: "build-exec",

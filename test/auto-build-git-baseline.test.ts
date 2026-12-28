@@ -179,6 +179,15 @@ describe("git runs in the shell cage, hardened against the agent's own repo", ()
     else expect(file).toBe("git");
   };
 
+  it("shows as many lines around a change as it is asked for", async () => {
+    const lines = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`);
+    writeFileSync(join(dir, "a.txt"), lines.join("\n"));
+    const { sha } = await ensureGitBaseline(dir);
+    writeFileSync(join(dir, "a.txt"), lines.join("\n").replace("line 15", "changed"));
+    expect(await gitDiffPath(dir, sha, ".")).not.toContain(" line 4\n");
+    expect(await gitDiffPath(dir, sha, ".", 12)).toContain(" line 4\n");
+  });
+
   it("every op is git with no shell, hardened, on the scrubbed env", async () => {
     writeFileSync(join(dir, "a.txt"), "a");
     const { sha } = await ensureGitBaseline(dir);

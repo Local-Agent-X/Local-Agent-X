@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2790 non-test source files · 14 oversized · 356 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2791 non-test source files · 14 oversized · 356 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -26,9 +26,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tool-execution/` | 152 | 115 | XL | 2 |
 | `src/canonical-loop/` | 118 | 358 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
+| `src/providers/` | 113 | 33 | L |  |
 | `src/util/` | 113 | 5 | S |  |
-| `src/providers/` | 112 | 33 | L |  |
-| `src/memory/` | 104 | 182 | XL | 1 |
+| `src/memory/` | 103 | 182 | XL | 1 |
 | `src/data-lineage/` | 79 | 18 | L |  |
 | `src/agency/` | 73 | 63 | XL |  |
 | `src/browser/` | 67 | 114 | XL | 1 |
@@ -48,8 +48,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/protocols/` | 32 | 53 | XL |  |
 | `src/server/` *(entrypoint)* | 32 | 95 | XL |  |
 | `src/agent-request/` | 31 | 21 | L |  |
+| `src/classifiers/` | 31 | 19 | L |  |
 | `src/context/` | 31 | 12 | M |  |
-| `src/classifiers/` | 30 | 19 | L |  |
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/voice/` | 26 | 88 | XL |  |
@@ -63,7 +63,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
-| `src/auto-build/` | 16 | 112 | XL |  |
+| `src/auto-build/` | 16 | 113 | XL |  |
 | `src/drive-mode/` | 16 | 8 | M |  |
 | `src/mcp-client/` | 16 | 31 | XL | 1 |
 | `src/sync/` | 14 | 30 | L |  |
@@ -402,6 +402,7 @@ job. Comments are free: never cut them to fit.
 - `src/app-renderer/components.ts#renderComponent` — 90+ own code lines (cap 100)
 - `src/auto-build/kickoff.ts#createBuildPlanKickoff:returned` — 90+ own code lines (cap 100)
 - `src/auto-build/loop/parallel-waves.ts#runBatch` — 90+ own code lines (cap 100)
+- `src/auto-build/loop/run-chunk-once.ts#runChunkOnce` — 90+ own code lines (cap 100)
 - `src/auto-build/loop/run.ts#runChunksInOrder` — 90+ own code lines (cap 100)
 - `src/auto-build/orchestrator/manager.ts#startOrchestration` — 90+ own code lines (cap 100)
 - `src/autopilot/start.ts#startAutopilot` — 90+ own code lines (cap 100)
@@ -459,7 +460,6 @@ job. Comments are free: never cut them to fit.
 - `src/agent-store/template-defaults.ts#builtInTemplateDefaults` — 80+ own code lines (cap 100)
 - `src/agents/personal.ts#updatePersonalAgent` — 80+ own code lines (cap 100)
 - `src/anthropic-client/stream-api.ts#streamViaAPI` — 80+ own code lines (cap 100)
-- `src/auto-build/loop/run-chunk-once.ts#runChunkOnce` — 80+ own code lines (cap 100)
 - `src/auto-build/workflow-resolver.ts#candidateFromEvidence` — 80+ own code lines (cap 100)
 - `src/autopilot/loop.ts#runShiftRound` — 80+ own code lines (cap 100)
 - `src/benchmark-longmemeval.ts#main` — 80+ own code lines (cap 100)

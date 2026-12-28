@@ -67,6 +67,7 @@ export interface HandlePushBackOptions {
   signal?: AbortSignal;
   emit: EmitFn;
   judgmentHook?: JudgmentHook;
+  passedSpecDiffs?: Set<string>;
   /** Orchestrator op id — threaded onto the retry worker's spawn so a
    *  respawned chunk's card nests under the orchestrator card too. Undefined
    *  → retry worker card renders as a root, unchanged. */
@@ -278,7 +279,7 @@ export async function handlePushBack(opts: HandlePushBackOptions): Promise<Handl
       failedAttempts: n,
       // The review of this round rechecks what the chunk was sent back for.
       earlierFindings: [...earlier, round.outcome.reasoning],
-      judgmentHook: opts.judgmentHook,
+      judgmentHook: opts.judgmentHook, passedSpecDiffs: opts.passedSpecDiffs,
       parentOpId: opts.parentOpId,
       parentSessionId: opts.parentSessionId,
       chunkJudge: opts.chunkJudge, baseProjectDir: opts.baseProjectDir, workerIndex: opts.workerIndex,

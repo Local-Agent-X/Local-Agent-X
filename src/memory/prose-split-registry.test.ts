@@ -16,7 +16,6 @@ import { MAY_HOLD_A_LATIN_CLASS, wordSplitsIn, type WordSplits } from "./prose-s
 /** Prose, still cut by a Latin-only class: each is to read every script, most by
  *  taking their words from splitWords. */
 const TO_FOLD: Readonly<Record<string, string>> = {
-  "src/auto-build/chunk-review/gates.ts": "to fold: the ASCII words of a removed spec line, asked before splitWords is: a mixed line passes on them alone, so `API ключ нельзя показывать` may become `API ключ можно показывать всем`",
   "src/canonical-loop/middlewares/repeat-output.ts": "to fold: the model's reply, compared with its last ones to catch a loop",
   "src/cognition/correction-learning-detect.ts": "the phrase a user says was wrong, looked for in the agent's message: words in other scripts are taken whole beside this cut; what is left is an accented Latin word, looked for only by its ASCII stretches of three letters or more, so `não` is not looked for at all",
   "src/cognition/inside-references.ts": "to fold: a phrase the user and the agent share, compared with the stored ones",

@@ -204,11 +204,17 @@ export interface IntegrationCheck {
  * (integrations/money-writes.ts):
  *   none — nothing in its API does; what the plan bills for use is not a purchase
  *   all  — every one: it is a payment service
- *   all-but-graphql-queries — every one but a GraphQL request that only queries
- *   a list — the paths that do, from the host on: `*` is one segment, a final
- *            `**` anything below
+ *   a list — the calls that do. Each is a path from the host on, or a whole
+ *            address when another of the service's hosts serves it; `POST `
+ *            before it when its other writes don't spend. `*` is within one
+ *            segment, `**` any number of them.
+ *   graphql — the same for a GraphQL API: the path it is at, and the mutations
+ *            that spend, by the vendor's own names
  */
-export type MoneyWrites = "none" | "all" | "all-but-graphql-queries" | readonly string[];
+export type MoneyWrites = "none" | "all" | readonly string[] | {
+  calls: readonly string[];
+  graphql: { path: string; mutations: readonly string[] };
+};
 
 /** Where Settings' catalog files an integration. Required on every built-in
  *  (builtins/declarations.test.ts); a custom integration has none and is

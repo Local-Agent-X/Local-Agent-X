@@ -29,7 +29,8 @@ export const facebookIntegration: IntegrationDeclaration = {
     "Leave the app in development mode: as its admin you can grant it everything on your own Pages, and no one else can sign in to it.",
   ].join("\n"),
   baseUrl: "https://graph.facebook.com/v27.0",
-  moneyWrites: "none",
+  // An ad account's campaigns, ad sets and ads spend its budget.
+  moneyWrites: ["POST /**/act_*/campaigns", "POST /**/act_*/adsets", "POST /**/act_*/ads"],
   docsUrl: "https://developers.facebook.com/docs/pages-api",
   credentials: [],
   endpoints: [

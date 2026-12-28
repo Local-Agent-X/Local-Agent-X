@@ -49,8 +49,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/server/` *(entrypoint)* | 32 | 95 | XL |  |
 | `src/agent-request/` | 31 | 21 | L |  |
 | `src/context/` | 31 | 12 | M |  |
+| `src/net/` | 31 | 15 | L |  |
 | `src/classifiers/` | 30 | 19 | L |  |
-| `src/net/` | 30 | 15 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/voice/` | 26 | 88 | XL |  |
 | `src/cron/` | 24 | 16 | L |  |

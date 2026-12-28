@@ -6,6 +6,7 @@
 // read-only is a write — the protocol's default, and the honest one for a
 // create, send or delete.
 
+import { moneyHostsNamedIn } from "../net/payment-companies.js";
 import type { MCPServerConfig, MCPTool } from "./types.js";
 
 // External MCP-server tools register dynamically (names like
@@ -74,15 +75,17 @@ function dropListing(serverName: string): void {
   hostsOf.delete(serverName);
 }
 
-/** The hosts a server entry names: its address, or the one its local command
- *  is told to bridge to (`npx mcp-remote https://…`). None for a local server
- *  that says nothing of where it calls. */
+/** The hosts a server entry names: a remote server's address, or the payment
+ *  companies' hosts a local one is started with, anywhere in its command line
+ *  or its environment (net/payment-companies.ts). Nothing else of the
+ *  environment leaves here: it holds keys. None for a local server that says
+ *  nothing of where it calls. */
 export function mcpServerHosts(config: MCPServerConfig): string[] {
-  const { url, args } = config as { url?: string; args?: string[] };
-  return [url, ...(args ?? [])].flatMap((word) => {
-    if (typeof word !== "string" || !/^https?:\/\//i.test(word)) return [];
-    try { return [new URL(word).hostname]; } catch { return []; }
-  });
+  const { url, command, args, env } = config as { url?: string; command?: string; args?: string[]; env?: Record<string, string> };
+  let own: string[] = [];
+  try { own = url ? [new URL(url).hostname] : []; } catch { /* an address that doesn't parse connects nowhere */ }
+  const line = [command, ...(args ?? [])].join(" ");
+  return [...own, ...[line, ...Object.values(env ?? {})].flatMap((text) => moneyHostsNamedIn(String(text)))];
 }
 
 /** The hosts a call to a registered tool may write to: those of every server

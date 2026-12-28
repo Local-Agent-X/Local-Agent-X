@@ -16,7 +16,8 @@ export const twilioIntegration: IntegrationDeclaration = {
   // The Account SID is in every URL, so it is the integration's address
   // value, not a vault secret: the agent sees it in the base URL.
   baseUrl: "https://api.twilio.com/2010-04-01/Accounts/{{TWILIO_ACCOUNT_SID}}",
-  moneyWrites: ["/*/Accounts/*/IncomingPhoneNumbers/**", "/*/Accounts/*/IncomingPhoneNumbers"],
+  // Buying a number; a POST to one you have only changes its settings.
+  moneyWrites: ["POST /*/Accounts/*/IncomingPhoneNumbers", ...["Local", "Mobile", "TollFree"].map((type) => `POST /*/Accounts/*/IncomingPhoneNumbers/${type}`)],
   docsUrl: "https://www.twilio.com/docs/messaging/api/message-resource",
   credentials: [
     { name: "TWILIO_AUTH_TOKEN", description: "Auth Token, from Account Info" },
@@ -66,7 +67,7 @@ export const sendgridIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. In SendGrid open Settings → API Keys (app.sendgrid.com/settings/api_keys)\n2. Create API Key: name it Local Agent X; Restricted Access with Mail Send on\n3. Copy it (SG....) and paste it below\n\nYou send from an address SendGrid has verified (Settings → Sender Authentication).",
   baseUrl: "https://api.sendgrid.com/v3",
-  moneyWrites: ["/v3/ips"],
+  moneyWrites: ["POST /v3/ips", "POST /v3/send_ips/ips"],
   docsUrl: "https://www.twilio.com/docs/sendgrid/api-reference",
   credentials: [{ name: "SENDGRID_API_KEY", description: "API key (SG....)" }],
   endpoints: [

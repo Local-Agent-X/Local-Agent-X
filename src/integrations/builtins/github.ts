@@ -48,7 +48,16 @@ export const githubIntegration: IntegrationDeclaration = {
     "7. Generate token, copy it, and paste it below",
   ].join("\n"),
   baseUrl: "https://api.github.com",
-  moneyWrites: "none",
+  // A Copilot seat, a hosted runner and a sponsorship are bought here; a budget
+  // is how much the organization may spend.
+  moneyWrites: {
+    calls: [
+      "POST /orgs/*/copilot/billing/**", "POST /enterprises/*/copilot/billing/**",
+      "POST /orgs/*/actions/hosted-runners", "PATCH /orgs/*/actions/hosted-runners/*",
+      "POST /organizations/*/settings/billing/budgets", "PATCH /organizations/*/settings/billing/budgets/*",
+    ],
+    graphql: { path: "/graphql", mutations: ["createSponsorship", "createSponsorships"] },
+  },
   docsUrl: "https://docs.github.com/en/rest",
   credentials: [{ name: "GITHUB_TOKEN" }],
   endpoints: [

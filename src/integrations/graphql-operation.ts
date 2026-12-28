@@ -32,13 +32,28 @@ export function readsOnly(document: string): boolean {
   return depth === 0 && !started && operations > 0;
 }
 
-/** The same for a request body: `{"query": "…"}`, or a list of them. */
-export function graphqlBodyReadsOnly(body: unknown): boolean {
+/** Every text in a value, keys aside. */
+function textsIn(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  return value && typeof value === "object" ? Object.values(value).flatMap(textsIn) : [];
+}
+
+/**
+ * Whether a request body (`{"query": "…"}`, or a list of them) may run one of
+ * these mutations. A document that only queries runs none; in any other, the
+ * name anywhere in the request counts, since a mutation can be named in a
+ * fragment, behind an alias, or in a string another one runs in bulk. A body
+ * that can't be read may run any.
+ */
+export function graphqlMayRun(body: unknown, mutations: readonly string[]): boolean {
   let sent: unknown = body;
-  if (typeof body === "string") { try { sent = JSON.parse(body); } catch { return false; } }
+  if (typeof body === "string") { try { sent = JSON.parse(body); } catch { return true; } }
   const all = Array.isArray(sent) ? sent : [sent];
-  return all.length > 0 && all.every((one) => {
+  const named = new RegExp(`\\b(?:${mutations.join("|")})\\b`);
+  return all.length === 0 || all.some((one) => {
     const document = (one as { query?: unknown } | null)?.query;
-    return typeof document === "string" && readsOnly(document);
+    if (typeof document !== "string") return true;
+    if (readsOnly(document)) return false;
+    return textsIn(one).some((text) => named.test(text.replace(/\\u([0-9a-f]{4})/gi, (_m, code: string) => String.fromCharCode(parseInt(code, 16))).replace(/\\+[a-z]/g, " ")));
   });
 }

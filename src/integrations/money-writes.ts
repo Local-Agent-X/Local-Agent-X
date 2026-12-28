@@ -12,7 +12,7 @@
  */
 import { canonicalizeHost } from "../security/layer/ip-classification.js";
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
-import { graphqlBodyReadsOnly } from "./graphql-operation.js";
+import { graphqlMayRun } from "./graphql-operation.js";
 import type { IntegrationDeclaration } from "./types.js";
 
 export interface ApiRequest {
@@ -42,14 +42,23 @@ function plainPath(pathname: string): string {
   return path.replace(/\/{2,}/g, "/").replace(/\/$/, "").replace(/\.json$/i, "");
 }
 
-/** `*` is one segment; a final `**` is anything below. */
+/** `*` is within one segment; `**` is any number of them, at the end at least one. */
 export function pathMatches(pattern: string, pathname: string): boolean {
-  const source = pattern.split("/").map((part) => (part === "**" ? ".+" : part === "*" ? "[^/]+" : literal(part))).join("/");
+  const parts = pattern.split("/").map((part, i, all) => (part === "**" ? (i === all.length - 1 ? ".+" : "(?:.+/)?") : part.split("*").map(literal).join("[^/]+")));
+  const source = parts.reduce((path, part, i) => `${path}${i === 0 || parts[i - 1] === "(?:.+/)?" ? "" : "/"}${part}`, "");
   return new RegExp(`^${source}$`, "i").test(plainPath(pathname));
 }
 
-/** The first segment of the API's own path ("admin"). */
-const apiRootOf = (d: IntegrationDeclaration): string => d.baseUrl.split("/")[3] ?? "";
+/** A call as a declaration writes it: `[METHOD ]path`, or a whole address. */
+export function parseMoneyCall(call: string): { method?: string; host?: string; path: string } {
+  const [, method, host, path] = /^(?:([A-Z]+) )?(?:https:\/\/([^/]+))?(\/.*)$/.exec(call)!;
+  return { ...(method ? { method } : {}), ...(host ? { host } : {}), path };
+}
+
+function isCall(call: string, d: IntegrationDeclaration, host: string, method: string, pathname: string): boolean {
+  const want = parseMoneyCall(call);
+  return (want.host ? want.host === host : servesHost(d, host)) && (!want.method || want.method === method.toUpperCase()) && pathMatches(want.path, pathname);
+}
 
 /** The service whose money this request spends or moves, or null. */
 export function moneyWriteOf({ url, method, body }: ApiRequest): string | null {
@@ -57,12 +66,13 @@ export function moneyWriteOf({ url, method, body }: ApiRequest): string | null {
   let at: URL;
   try { at = new URL(url); } catch { return null; }
   const host = canonicalizeHost(at.hostname);
-  const spends = BUILTIN_INTEGRATIONS.find(({ moneyWrites = "none", ...d }) => {
-    if (moneyWrites === "none" || !servesHost(d as IntegrationDeclaration, host)) return false;
-    if (moneyWrites === "all") return true;
-    // The rest of a shop's host is its storefront, open to anyone.
-    if (moneyWrites === "all-but-graphql-queries") return pathMatches(`/${apiRootOf(d as IntegrationDeclaration)}/**`, at.pathname) && !graphqlBodyReadsOnly(body);
-    return moneyWrites.some((pattern) => pathMatches(pattern, at.pathname));
+  const spends = BUILTIN_INTEGRATIONS.find((d) => {
+    const { moneyWrites = "none" } = d;
+    if (moneyWrites === "none") return false;
+    if (moneyWrites === "all") return servesHost(d, host);
+    const { calls, graphql } = "calls" in moneyWrites ? moneyWrites : { calls: moneyWrites, graphql: undefined };
+    return calls.some((call) => isCall(call, d, host, method, at.pathname))
+      || (graphql !== undefined && isCall(graphql.path, d, host, method, at.pathname) && graphqlMayRun(body, graphql.mutations));
   });
   return spends?.name ?? null;
 }

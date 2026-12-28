@@ -26,7 +26,13 @@ export const ebayIntegration: IntegrationDeclaration = {
     "6. Paste the RuName below with the IDs, then Sign in with eBay",
   ].join("\n"),
   baseUrl: "https://api.ebay.com",
-  moneyWrites: ["/buy/order/**", "/buy/offer/**", "/sell/fulfillment/*/order/*/issue_refund", "/sell/fulfillment/*/payment_dispute/**", "/post-order/**", "/sell/logistics/**", "/sell/marketing/*/ad_campaign", "/sell/marketing/*/ad_campaign/**", "/ws/api.dll"],
+  moneyWrites: [
+    // eBay serves orders and payment disputes from hosts of their own.
+    "https://apix.ebay.com/buy/order/**", "/buy/order/**", "POST /buy/offer/**",
+    "https://apiz.ebay.com/sell/fulfillment/*/payment_dispute/*/accept", "https://apiz.ebay.com/sell/fulfillment/*/payment_dispute/*/contest",
+    "/sell/fulfillment/*/order/*/issue_refund", "/post-order/**", "/sell/logistics/**",
+    "/sell/marketing/*/ad_campaign", "/sell/marketing/*/ad_campaign/**", "/ws/api.dll",
+  ],
   docsUrl: "https://developer.ebay.com/docs",
   credentials: [
     { name: "EBAY_CLIENT_ID", description: "App ID (Client ID), from your Production keyset" },

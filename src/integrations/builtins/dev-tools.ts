@@ -117,7 +117,7 @@ export const vercelIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. Open vercel.com/account/settings/tokens\n2. Create a token named Local Agent X, scoped to your account or a team, with an expiry\n3. Copy it and paste it below",
   baseUrl: "https://api.vercel.com",
-  moneyWrites: ["/*/registrar/**", "/*/domains/buy"],
+  moneyWrites: ["POST /*/registrar/**", "POST /*/domains/buy", "POST /*/billing/buy", "POST /*/storage/stores/integration/direct"],
   docsUrl: "https://vercel.com/docs/rest-api",
   credentials: [{ name: "VERCEL_TOKEN", description: "Access token" }],
   endpoints: [
@@ -141,7 +141,7 @@ export const netlifyIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. Open app.netlify.com/user/applications#personal-access-tokens\n2. New access token: name it Local Agent X\n3. Only if your Netlify team requires you to log in with SAML single sign-on: log in to the team that way first, then select Allow access to my SAML-based Netlify team. Without it, the token is denied access to that team\n4. Pick an Expiration date, then Generate token\n5. Copy it and paste it below",
   baseUrl: "https://api.netlify.com/api/v1",
-  moneyWrites: ["/api/v1/accounts", "/api/v1/accounts/*"],
+  moneyWrites: ["/api/v1/accounts", "/api/v1/accounts/*", "/api/v1/sites/*/services/*/instances", "PUT /api/v1/sites/*/services/*/instances/*"],
   docsUrl: "https://docs.netlify.com/api/get-started/",
   credentials: [{ name: "NETLIFY_TOKEN", description: "Personal access token" }],
   endpoints: [
@@ -165,7 +165,11 @@ export const cloudflareIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. In dash.cloudflare.com select your profile icon → Settings, then User settings → API credentials → API tokens\n2. Create token, and name it Local Agent X\n3. Under Policies choose Start from scratch, then Start with a Zone policy, and set its scope to the zones (domains) the agent should reach\n4. To let the agent read your zones and DNS records, select: Zone Read, DNS Read\n5. To let it change DNS records, instead of DNS Read select: DNS Write\n6. To let it purge cache, also select: Cache Purge\n7. Continue to summary, Create token, copy it and paste it below",
   baseUrl: "https://api.cloudflare.com/client/v4",
-  moneyWrites: ["/client/v4/accounts/*/registrar/**", "/client/v4/accounts/*/subscriptions/**", "/client/v4/accounts/*/subscriptions", "/client/v4/zones/*/subscription"],
+  moneyWrites: [
+    "/client/v4/accounts/*/registrar/registrations", "/client/v4/accounts/*/registrar/registrations/**", "/client/v4/accounts/*/registrar/domains/**",
+    "/client/v4/accounts/*/subscriptions", "/client/v4/accounts/*/subscriptions/**", "/client/v4/accounts/*/bulk/subscriptions",
+    "/client/v4/user/subscriptions", "/client/v4/user/subscriptions/*", "/client/v4/zones/*/subscription", "/client/v4/zones/*/subscriptions",
+  ],
   docsUrl: "https://developers.cloudflare.com/api/",
   credentials: [{ name: "CLOUDFLARE_API_TOKEN", description: "API token" }],
   endpoints: [
@@ -190,7 +194,8 @@ export const supabaseIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. Open supabase.com/dashboard/account/tokens\n2. Generate new token, name it Local Agent X. Under Expires in, the default is 7 days, and this connector stops working when the token expires: for longer, choose 90 days, Custom (up to one year) or Never (it works until you delete it)\n3. Under Resource access choose Organization (under Project the Organizations permission is not offered) and select the organizations the agent should see\n4. Under Permissions, set these to Read only: Projects (account-wide), Organizations, Edge Functions\n5. Review access, Create token, copy it (sbp_...) and paste it below\n\nThis token reaches all projects in the organizations you chose, and can only read: the projects, the organizations and the edge functions. A project's own data is reached with that project's API keys, not this token.",
   baseUrl: "https://api.supabase.com/v1",
-  moneyWrites: ["/v1/projects", "/v1/projects/*/billing/**"],
+  // A project, a replica, a branch and a bigger disk are each billed for as long as they run.
+  moneyWrites: ["POST /v1/projects", "/v1/projects/*/billing/**", "POST /v1/projects/*/read-replicas/setup", "POST /v1/projects/*/branches", "POST /v1/projects/*/config/disk"],
   docsUrl: "https://supabase.com/docs/reference/api/introduction",
   credentials: [{ name: "SUPABASE_ACCESS_TOKEN", description: "Personal access token (sbp_...)" }],
   endpoints: [

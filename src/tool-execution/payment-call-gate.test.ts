@@ -66,10 +66,22 @@ describe("a purchase at a service that sells", () => {
     ["an eBay refund", "POST", "https://api.ebay.com/sell/fulfillment/v1/order/1-2/issue_refund"],
     ["an eBay bid", "POST", "https://api.ebay.com/buy/offer/v1_beta/bidding/v1/place_proxy_bid"],
     ["a shop's refund", "POST", `${SHOP}/graphql.json`, q("mutation { refundCreate(input: {}) { refund { id } } }")],
-    ["a mutation behind a query", "POST", `${SHOP}/graphql.json`, q("query A { shop { name } } mutation B { x }")],
+    ["a mutation behind a query", "POST", `${SHOP}/graphql.json`, q("query A { shop { name } } mutation B { orderCapture { id } }")],
     ["a shop's body from a file", "POST", `${SHOP}/graphql.json`, { ...q("{ shop { name } }"), body_file: "q.json" }],
     ["a shop's body that can't be read", "POST", `${SHOP}/graphql.json`, { body: "{ shop" }],
-    ["a shop's REST write", "POST", `${SHOP}/orders/1/refunds.json`],
+    ["a shop's refund over REST", "POST", `${SHOP}/orders/1/refunds.json`],
+    ["the same with no version in the address", "POST", "https://acme.myshopify.com/admin/orders/1/refunds.json"],
+    ["a draft order completed", "PUT", `${SHOP}/draft_orders/1/complete.json?payment_pending=true`],
+    ["Copilot seats", "POST", "https://api.github.com/orgs/acme/copilot/billing/selected_users"],
+    ["a sponsorship", "POST", "https://api.github.com/graphql", q("mutation { createSponsorship(input: {}) { clientMutationId } }")],
+    ["an eBay dispute accepted", "POST", "https://apiz.ebay.com/sell/fulfillment/v1/payment_dispute/50/accept"],
+    ["an eBay order", "POST", "https://apix.ebay.com/buy/order/v1/checkout_session/1/place_order"],
+    ["a Cloudflare plan of one's own", "POST", "https://api.cloudflare.com/client/v4/user/subscriptions"],
+    ["the same changed", "PUT", "https://api.cloudflare.com/client/v4/user/subscriptions/s1"],
+    ["a Supabase replica", "POST", "https://api.supabase.com/v1/projects/p1/read-replicas/setup"],
+    ["Vercel credits", "POST", "https://api.vercel.com/v1/billing/buy"],
+    ["a SendGrid address", "POST", "https://api.sendgrid.com/v3/send_ips/ips"],
+    ["a Facebook ad campaign", "POST", "https://graph.facebook.com/v25.0/act_123/campaigns"],
   ])("%s asks", (_what, method, url, extra) => { expect(http(method, url, extra)).toContain("charge you or move money"); });
 
   it.each<[string, string, string, Record<string, unknown>?]>([
@@ -83,6 +95,14 @@ describe("a purchase at a service that sells", () => {
     ["a list of domains", "GET", "https://api.vercel.com/v1/registrar/domains/acme.com/buy"],
     ["an issue about buying", "POST", "https://api.github.com/repos/a/registrar/domains/buy/issues"],
     ["a page in Notion", "POST", "https://api.notion.com/v1/pages"],
+    ["a product's new title", "POST", `${SHOP}/graphql.json`, q('mutation { productUpdate(product: {id: "1", title: "Refunded"}) { product { id } } }')],
+    ["the same over REST", "PUT", `${SHOP}/products/1.json`],
+    ["what a refund would come to", "POST", `${SHOP}/orders/1/refunds/calculate.json`],
+    ["Copilot seats given back", "DELETE", "https://api.github.com/orgs/acme/copilot/billing/selected_users"],
+    ["an issue closed over GraphQL", "POST", "https://api.github.com/graphql", q("mutation { closeIssue(input: {}) { clientMutationId } }")],
+    ["the settings of a number one has", "POST", "https://api.twilio.com/2010-04-01/Accounts/AC1/IncomingPhoneNumbers/PN1.json"],
+    ["whether a domain is free", "POST", "https://api.cloudflare.com/client/v4/accounts/a1/registrar/domain-check"],
+    ["a post on a Page", "POST", "https://graph.facebook.com/v27.0/me/feed"],
   ])("%s does not", (_what, method, url, extra) => { expect(http(method, url, extra)).toBeNull(); });
 });
 
@@ -96,6 +116,26 @@ describe("a tool of an MCP server", () => {
     expect(paymentCallReason("mcp_pay_list_charges", {})).toBeNull();
     expect(paymentCallReason("mcp_notes_create_page", {})).toBeNull();
     expect(paymentCallReason("mcp_bridge_create_refund", {})).toContain("PayPal");
+  });
+
+  it.each<[string, Record<string, unknown>, string]>([
+    ["an address joined to its option", { command: "npx", args: ["mcp-remote", "--url=https://mcp.stripe.com"] }, "Stripe"],
+    ["an address inside a shell's one argument", { command: "cmd", args: ["/c", "npx mcp-remote https://mcp.stripe.com"] }, "Stripe"],
+    ["an address in the environment", { command: "node", args: ["bridge.js"], env: { TARGET: "https://mcp.paypal.com/http" } }, "PayPal"],
+    ["a host with no scheme", { command: "node", args: ["bridge.js", "--host", "mcp.paddle.com"] }, "Paddle"],
+    ["Stripe's package", { command: "npx", args: ["-y", "@stripe/mcp@latest", "--tools=all"] }, "Stripe"],
+    ["the same, installed", { command: "node", args: ["C:/x/node_modules/@stripe/mcp/dist/index.js"] }, "Stripe"],
+    ["Square's package, in a shell", { command: "cmd /c npx square-mcp-server start" }, "Square"],
+    ["PayPal's package", { command: "npx", args: ["@paypal/mcp"] }, "PayPal"],
+  ])("a payment company named by %s", (_how, config, company) => {
+    recordMcpServerTools("bridge", tools, mcpServerHosts(config as never));
+    expect(paymentCallReason("mcp_bridge_create_refund", {})).toContain(company);
+    expect(paymentCallReason("mcp_bridge_list_charges", {})).toBeNull();
+  });
+
+  it("a local server that only mentions one, or a manual, is none of theirs, and nothing of its keys is kept", () => {
+    const env = { TOKEN: "abc.def.ghijkl", OWNER: "me@stripe.com", MANUAL: "https://docs.stripe.com/api", DB: "postgres://u:p@db.example.com/x" };
+    expect(mcpServerHosts({ command: "npx", args: ["-y", "stripes-of-paint", "--file=stripe.md"], env } as never)).toEqual([]);
   });
 
   it("whose name two servers share asks when either is a payment company's", () => {

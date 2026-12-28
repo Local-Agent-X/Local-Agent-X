@@ -80,6 +80,23 @@ const READING_HOSTS: readonly string[] = [
   "careers.bankofamerica.com", "jobs.citi.com", "careers.usbank.com", "jobs.fidelity.com",
 ];
 
+/**
+ * What these companies publish to be run on this machine, and the host each
+ * one calls: an npm scope only its owner can publish to, a package or image by
+ * its whole name, a program by the name it is started with. From each
+ * company's own page on its MCP server.
+ */
+const RUNS_ITS_API: ReadonlyArray<readonly [RegExp, string]> = [
+  [/(?:^|[^\w-])@stripe\//i, "api.stripe.com"],
+  [/(?:^|[\s\\/"'])stripe(?:\.exe)?["']?\s+mcp\b/i, "api.stripe.com"],
+  [/(?:^|[^\w-])mcp\/stripe\b/i, "api.stripe.com"],
+  [/(?:^|[^\w-])@paypal\//i, "api.paypal.com"],
+  [/(?:^|[^\w-])square-mcp-server\b/i, "connect.squareup.com"],
+  [/(?:^|[^\w-])@paddle(?:hq)?\//i, "api.paddle.com"],
+  [/(?:^|[^\w-])@coinbase\//i, "api.coinbase.com"],
+  [/(?:^|[^\w-])(?:mcp\/razorpay\b|razorpay-mcp-server\b)/i, "api.razorpay.com"],
+];
+
 const COMPANY_BY_HOST: ReadonlyMap<string, string> = new Map(
   Object.entries(HOSTS_BY_COMPANY).flatMap(([company, hosts]) => hosts.map((host) => [host, company] as const)),
 );
@@ -108,6 +125,15 @@ export function moneyHostOf(rawHost: string): string | null {
   const host = canonicalizeHost(rawHost);
   if (READING_HOSTS.some((reading) => host === reading || host.endsWith(`.${reading}`))) return null;
   return paymentCompanyOf(host);
+}
+
+/** The payment hosts a command line or a setting names, wherever in it: an
+ *  address, a bare host, or a package a company publishes. Only those come
+ *  back, never another piece of the text, which can hold a secret. */
+export function moneyHostsNamedIn(text: string): string[] {
+  // Not after an `@`: that is someone's email address, unless a scheme came first.
+  const written = [...text.matchAll(/https?:\/\/(?:[^\s/@"']*@)?([a-z0-9.-]+)|(?<![\w.@-])((?:[a-z0-9-]+\.)+[a-z]{2,})/gi)].map(([, inUrl, bare]) => (inUrl ?? bare).replace(/\.$/, ""));
+  return [...written.filter((host) => moneyHostOf(host) !== null), ...RUNS_ITS_API.filter(([names]) => names.test(text)).map(([, host]) => host)];
 }
 
 /** The company whose money or accounts an address handles; null when it does

@@ -75,19 +75,39 @@ function _browserSpeak(text) {
 // What a voice call is still saying on the Browser tier. The server is told
 // when it starts and when all of it is over: an answer to a question it asks
 // counts only once the question has been said (voice-session/spoken-question.ts).
-const _callSaying = new Set();
+//
+// In the order they are said. One that ends or begins says that those before it
+// are over too: the browser reports the end of a sentence it was saying, and
+// none for one still queued when speech was cancelled.
+let _callSaying = [];
+function _tellCallSpeech(speaking) {
+  if (voiceWS && voiceWS.readyState === WebSocket.OPEN) voiceWS.send(JSON.stringify({ type: 'client_speech', speaking }));
+}
 function _sayOnCall(text) {
-  if (!('speechSynthesis' in window)) return;
+  // Nothing here can say it: it is over as soon as it is shown.
+  if (!('speechSynthesis' in window)) { _tellCallSpeech(false); return; }
   const u = _makeUtterance(text);
-  const tell = (speaking) => {
-    if (voiceWS && voiceWS.readyState === WebSocket.OPEN) voiceWS.send(JSON.stringify({ type: 'client_speech', speaking }));
+  const over = () => {
+    const at = _callSaying.indexOf(u);
+    if (at < 0) return;
+    _callSaying.splice(0, at + 1);
+    if (_callSaying.length === 0) _tellCallSpeech(false);
   };
-  const over = () => { if (_callSaying.delete(u) && _callSaying.size === 0) tell(false); };
+  u.onstart = () => { _callSaying.splice(0, Math.max(0, _callSaying.indexOf(u))); };
   u.onend = over;
   u.onerror = over;
-  _callSaying.add(u);
-  tell(true);
+  _callSaying.push(u);
+  _tellCallSpeech(true);
   window.speechSynthesis.speak(u);
+}
+// The one way the page's speech is cut off. What a call was saying is over with
+// it, and the server hears so, or it would wait for the end of a question that
+// is never said and take no answer to it, or to any after it.
+function _cancelSpeech() {
+  if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch {} }
+  if (_callSaying.length === 0) return;
+  _callSaying = [];
+  _tellCallSpeech(false);
 }
 function feedTTS(delta) {
   if (!_browserTtsActive() || !delta) return;
@@ -156,7 +176,7 @@ function speakBubble(btn, bodyEl) {
   // Null FIRST so any in-flight speakNext loop (fired via onend after cancel)
   // sees it's superseded and stops instead of advancing.
   _readAloudBtn = null;
-  try { window.speechSynthesis.cancel(); } catch {}
+  _cancelSpeech();
   if (prev && prev !== btn) _setReadAloudState(prev, false);
   if (toggleOff) { _setReadAloudState(btn, false); return; }
   const text = stripSystemMarkers((bodyEl && bodyEl.textContent) || '').trim();
@@ -179,9 +199,7 @@ if (typeof window !== 'undefined') window.speakBubble = speakBubble;
 
 function stopSpeaking() {
   if (voicePlaybackNode) voicePlaybackNode.port.postMessage({ cmd: 'flush' });
-  if ('speechSynthesis' in window) {
-    try { window.speechSynthesis.cancel(); } catch {}
-  }
+  _cancelSpeech();
   // Also clear any per-bubble read-aloud in flight so its button resets.
   if (_readAloudBtn) { _setReadAloudState(_readAloudBtn, false); _readAloudBtn = null; }
   _browserTtsBuf = "";

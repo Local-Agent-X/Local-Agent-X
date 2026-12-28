@@ -114,7 +114,9 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
       ctx,
       runTurn,
       speaker,
-      clientSpeaks: !isLocalOnlyMode() && voiceSettings.tier4Provider === "browser",
+      // The app's own page says it and reports it (chat-voice-tts.js). A phone has
+      // no such voice: there a question is only shown.
+      clientSpeaks: ctx.device === "desktop" && !isLocalOnlyMode() && voiceSettings.tier4Provider === "browser",
       cancelTts: () => { try { tts?.cancel(); } catch { /* already idle */ } },
       isClosed: () => closed,
       logger,

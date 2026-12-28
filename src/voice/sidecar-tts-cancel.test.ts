@@ -17,8 +17,9 @@ const python = join(userInfo().homedir, ".lax", "python-voice", "venv", PYTHON_E
 const check = join(process.cwd(), "python", "voice", "tests", "check_tts_cancel.py");
 
 describe("voice sidecar speech queue", () => {
-  it.skipIf(!existsSync(python))("speaks the reply after one the user cut off", () => {
+  it.skipIf(!existsSync(python))("speaks the reply after one the user cut off, and says a sentence it can't make is over", () => {
     const out = execFileSync(python, ["-I", check], { encoding: "utf8", timeout: 60_000 });
+    expect(out).toContain("over after a sentence that failed: [0, 9]");
     expect(out).toMatch(/next reply audio chunks: [1-9]/);
   });
 });

@@ -42,7 +42,7 @@ const { createVoiceSessionFactory } = await import("./voice-session/index.js");
 interface Call { session: VoiceSession; play(ms: number): void; say(words: string): Promise<void>; begin(): void; end(words: string): Promise<void> }
 const tick = () => vi.advanceTimersByTimeAsync(0);
 const audio = (ms: number) => new Int16Array(24 * ms);
-const ctxOf = (clientStt: boolean) => ({ sessionId: `two-${Math.random()}`, mode: "chat", device: "phone", clientStt, sendAudio: () => {}, sendEvent: () => {} }) as unknown as VoiceSessionContext;
+const ctxOf = (clientStt: boolean, device = "phone") => ({ sessionId: `two-${Math.random()}`, mode: "chat", device, clientStt, sendAudio: () => {}, sendEvent: () => {} }) as unknown as VoiceSessionContext;
 const LOUD = new Int16Array(16000).fill(9000);
 const call = (session: VoiceSession, play: Call["play"], begin: Call["begin"], end: Call["end"]): Call => ({ session, play, begin, end, say: async (words) => { begin(); await end(words); } });
 
@@ -68,11 +68,29 @@ const CALLS: Record<string, (run: VoiceTurnRunner) => Promise<Call>> = {
   },
   "the browser's ears and voice": async (run) => {
     engine.settings = { engine: "tier4", sttProvider: "browser", tier4Provider: "browser" };
-    const session = createVoiceSessionFactory(run, () => "")(ctxOf(true));
+    const session = createVoiceSessionFactory(run, () => "")(ctxOf(true, "desktop"));
     await tick();
     return byClient(session, (ms) => { session.onClientSpeech!(true); setTimeout(() => session.onClientSpeech!(false), ms); });
   },
 };
+
+// Set to the Browser voice, a phone has nothing that says the reply or reports it.
+it("on a phone's call with no voice a question is over when it is shown, and an answer to it counts", async () => {
+  vi.useFakeTimers();
+  engine.settings = { engine: "tier4", sttProvider: "browser", tier4Provider: "browser" };
+  const heard: Array<string | null> = [];
+  open = createVoiceSessionFactory(async ({ onDelta, awaitAnswer, history }) => {
+    onDelta("Should I?");
+    heard.push(await awaitAnswer!(60_000, new AbortController().signal));
+    return { assistantText: "", updatedHistory: history };
+  }, () => "")(ctxOf(true));
+  await tick();
+  const c = byClient(open, () => {});
+  await c.say("email bob");
+  await vi.advanceTimersByTimeAsync(10);
+  await c.say("yes");
+  expect(heard).toEqual(["yes"]);
+});
 
 let open: VoiceSession | undefined;
 afterEach(() => { open?.close(); engine.gpuSaid.length = 0; vi.useRealTimers(); });

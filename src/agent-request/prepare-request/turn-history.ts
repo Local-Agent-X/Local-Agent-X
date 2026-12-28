@@ -12,11 +12,13 @@
  * context-manager/model-windows.ts, fixed for the process, so their
  * provenance is never a local guess and their checkpoints persist as before.
  */
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { AgentRequestInput } from "../types.js";
 import type { CheckpointedHistory } from "../../context-manager/checkpoint-history.js";
 import { checkpointedHistory } from "../../context-manager/checkpoint-history.js";
 import { effectiveContextWindow } from "../../context-manager/effective-window.js";
 import { resolveContextWindow } from "../../context-manager/model-windows.js";
+import { cutOpeningRow, DEFAULT_CARRY_CHARS, leadingSystemRows } from "../../context-manager/opening-rows.js";
 import { sanitizeHistory } from "../../providers/sanitize.js";
 import { settleLocalModelWindow } from "../../local-runtimes/window-settle.js";
 
@@ -26,7 +28,7 @@ export async function turnHistory(
 ): Promise<CheckpointedHistory> {
   const sanitized = sanitizeHistory(input.sessionMessages);
   // Explicit caller cap (voice, sub-agents): no window involved.
-  if (input.maxHistory) return { messages: sanitized.slice(-input.maxHistory) };
+  if (input.maxHistory) return { messages: lastRows(sanitized, input.maxHistory) };
   if (resolved.provider === "local") await settleLocalModelWindow(resolved.model);
   const { provenance } = resolveContextWindow(resolved.model);
   // The system prompt and tools this session's requests were measured to
@@ -43,4 +45,14 @@ export async function turnHistory(
       overheadTokens: getSessionBaselineTokens(input.sessionId, resolved.model) ?? 0,
     },
   );
+}
+
+/** The last `max` rows, behind the system rows the chat opens on: those are the
+ *  only copy of what came before, so they are outside the count, and share what
+ *  a carried opening row may take. */
+function lastRows(messages: ChatCompletionMessageParam[], max: number): ChatCompletionMessageParam[] {
+  const lead = leadingSystemRows(messages);
+  const opening = messages.slice(0, lead).map((m) =>
+    m.role === "system" && typeof m.content === "string" ? { ...m, content: cutOpeningRow(m.content, Math.floor(DEFAULT_CARRY_CHARS / lead)) } : m);
+  return [...opening, ...messages.slice(lead).slice(-max)];
 }

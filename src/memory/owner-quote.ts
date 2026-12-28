@@ -19,15 +19,19 @@ export interface OwnerQuote {
    * another while it runs. `no`: in none, or nobody was typing (a worker's run, a
    * scheduled job's, a call over the MCP bridge).
    *
-   * `earlier` does not prove the user typed it: who wrote an earlier row is not on
-   * record, so one the app or somebody else wrote can count
-   * (tool-execution/unnamed-delete-gate.ts typedMessages).
+   * Neither says who wrote the message it was found in: `onRecord` does.
    *
    * Found is not backed. A one- or two-letter quote is in almost any message, and may
    * be a whole word in Chinese, so it is recorded as found like any other: nothing may
    * give a save the user's label on this alone, without comparing the quote to `fact`.
    */
   found: "turn" | "earlier" | "no";
+  /**
+   * The quote is in words on record as the user's own (sent-by.ts), so they typed or
+   * said it. Absent: it was found, if at all, only in a message saved without a record,
+   * which the app or somebody else may have written.
+   */
+  onRecord?: true;
 }
 
 /** A quote found in the newest message, as it is kept beside `fact`: on one line

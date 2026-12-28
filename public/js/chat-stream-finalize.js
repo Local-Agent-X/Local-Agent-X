@@ -90,6 +90,7 @@
         role: 'user', content: q.text, timestamp: q.ts || Date.now(),
         ...(q.attachments ? { attachments: q.attachments } : {}),
         _injected: true, _injectId: q.injectId, _queueState: 'queued',
+        ...q.sentAs,
       });
     }
     e.liveAnchorIndex = -1;

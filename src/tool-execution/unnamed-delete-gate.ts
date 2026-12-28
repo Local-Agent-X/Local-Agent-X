@@ -44,7 +44,8 @@ import { resolveAgentPath } from "../workspace/paths.js";
 import { folderFileCount } from "../tools/delete-folder.js";
 import { isHarnessRow } from "../harness-rows.js";
 import { containsHarnessMarker } from "../harness-text.js";
-import { learnableParts, turnStarterOf, typedMidTurnOf } from "../session/turn-starter.js";
+import { sentByOf } from "../sent-by.js";
+import { learnableParts, turnStarterOf, typedMidTurnOf, type TurnStarter } from "../session/turn-starter.js";
 import { outsidePastes, wordsIn } from "../session/typed-parts.js";
 import { shellDeletes, shellDeleteTargets } from "../security/layer/shell-delete-targets.js";
 import { commandsBashRuns } from "../security/layer/shell-source-text.js";
@@ -119,45 +120,103 @@ type TypedIn = { priorMessages?: readonly ChatCompletionMessageParam[]; callCont
  * spawned agent's run, a call over the MCP bridge and the memory self-test have
  * one, and none of them is the owner typing.
  *
- * Who wrote the message that opened the turn is the turn's record
- * (session/turn-starter.ts learnableParts): of one the app posted, only what the
- * owner typed in it; of one the page wrote for a button, nothing; of one the page
- * wrote around, the pieces they typed. In a turn
- * another person, another agent or an app opened, nothing said before it speaks
- * for it either. What the owner types while a turn runs is on record by its op
- * (typedMidTurnOf) and is theirs whoever opened it. Who sent an earlier message
- * is not kept on its row, so each counts by the row test alone. A slash command
- * counts as typed, without the protocol the app put around it. A paste is not
- * typing: it may be a web page.
+ * Who wrote a message is on its row (sent-by.ts): of one the app posted, only what
+ * the owner typed in it; of one the page wrote for a button, or another person or
+ * agent sent, nothing; of one the page wrote around, the pieces they typed. A row
+ * without the record was saved before there was one, and counts by the row test
+ * alone; but for the message that opened the turn, which the turn's own record
+ * speaks for while it runs (session/turn-starter.ts learnableParts). In a turn
+ * another person or agent opened, nothing said before it speaks for it either.
+ * What the owner types while a turn runs is on record by its op (typedMidTurnOf)
+ * and is theirs whoever opened it. A slash command counts as typed, without the
+ * protocol the app put around it. A paste is not typing: it may be a web page.
  */
-function typedMessages(ctx: TypedIn, span: "turn" | "chat"): string[] {
-  if (ctx.callContext === "delegated" || ctx.callContext === "cron" || ctx.runId !== undefined) return [];
+function typedMessages(ctx: TypedIn): Typed {
+  if (ctx.callContext === "delegated" || ctx.callContext === "cron" || ctx.runId !== undefined) return { turn: [], chat: () => [] };
   const midRun = typedMidTurnOf(ctx.operationId);
   // Read whole for outside text, as an opening message is, whichever pieces were typed.
-  const midRunWords = midRun.map(({ text, parts }) => (wordsIn(text) ? parts.map(wordsIn) : []));
-  if (span === "turn" && midRun.length > 0) return midRunWords.at(-1)!;
-  if (turnStarterOf(ctx.sessionId)?.who === "other" || outsideMessageOpensTurn(ctx.priorMessages)) return midRunWords.flat();
-  const rows = (ctx.priorMessages ?? []).filter((m) => m.role === "user" && !isHarnessRow(m));
-  // Behind what was typed mid-run stands the message the turn's record is about.
-  for (let i = 0; i < midRun.length && rows.length > 0 && midRun.some(({ text }) => isRowOfTyped(rows.at(-1)!, text)); i++) rows.pop();
-  // A row that is no person's words stays in the list as "", so an older one
-  // never stands in for the newest.
-  const written = rows.map((m) => (typeof m.content === "string" ? wordsIn(m.content) : ""));
-  const newest = written.pop();
-  const typed = newest ? learnableParts(ctx.sessionId ?? "", newest) : [];
-  return span === "turn" ? [...typed] : [...written, ...typed, ...midRunWords.flat()];
+  const midRunWords = midRun.map(({ text, parts }) => (wordsIn(text) ? said(parts, true) : []));
+  const starter = turnStarterOf(ctx.sessionId);
+  const rows = withoutMidRun((ctx.priorMessages ?? []).filter((m) => m.role === "user" && !isHarnessRow(m)), midRun);
+  if (starter?.who === "other" || outsideMessageOpensTurn(ctx.priorMessages) || (!starter && sentByOf(rows.at(-1))?.who === "other")) {
+    return { turn: midRunWords.at(-1) ?? [], chat: () => midRunWords.flat() };
+  }
+  // The message that opened the turn: where the owner typed in it, behind what the
+  // app or a button added while it ran.
+  let opener = rows.length - 1;
+  if (startedWithOwnWords(starter)) while (opener > 0 && noneTheOwners(rows[opener])) opener--;
+  const opened = opener < 0 ? [] : wordsOnRow(rows[opener], ctx.sessionId);
+  return {
+    turn: midRunWords.at(-1) ?? opened,
+    chat: () => [...rows.flatMap((row, i) => (i === opener ? opened : wordsOnRow(row, undefined))), ...midRunWords.flat()],
+  };
 }
+
+/** typedMessages, by span. The chat's is read when it is asked for: a long one is
+ *  thousands of rows, and most callers ask for one of the two. */
+interface Typed { turn: Said[]; chat: () => Said[] }
+
+/** Words of the owner's. `onRecord`: who wrote them is known, from the row they
+ *  stand on, the running turn, or its op; otherwise only that they stand in a user row. */
+interface Said { text: string; onRecord: boolean }
+const said = (texts: readonly string[], onRecord: boolean): Said[] => texts.map((text) => ({ text: wordsIn(text), onRecord }));
+
+const notTheOwners = (row: ChatCompletionMessageParam): boolean => (sentByOf(row)?.who ?? "owner") !== "owner";
+/** Nor does it hold any of theirs, as a message the app posted may. */
+const noneTheOwners = (row: ChatCompletionMessageParam): boolean => notTheOwners(row) && !sentByOf(row)?.parts?.length;
+
+/** Whether the owner's words are in the message the running turn answers. */
+function startedWithOwnWords(starter: TurnStarter | null): boolean {
+  if (starter?.who === "app") return Boolean(starter.typedText || starter.typedParts?.length);
+  return starter?.who === "owner" && !starter.composedByApp;
+}
+
+/** `rows` less the ones typed mid-run, which their op's record speaks for: they
+ *  are the newest, but for what the app or a button added among them. */
+function withoutMidRun(rows: readonly ChatCompletionMessageParam[], midRun: readonly { text: string }[]): ChatCompletionMessageParam[] {
+  const left = [...rows];
+  for (let i = left.length - 1, found = 0; i >= 0 && found < midRun.length; i--) {
+    if (midRun.some(({ text }) => isRowOfTyped(left[i], text))) { left.splice(i, 1); found++; }
+    else if (!notTheOwners(left[i])) break;
+  }
+  return left;
+}
+
+/** The owner's words on one row. `openedTurnOf`: the session whose running turn it opened. */
+function wordsOnRow(row: ChatCompletionMessageParam, openedTurnOf: string | undefined): Said[] {
+  const whole = typeof row.content === "string" ? wordsIn(row.content) : "";
+  if (!whole) return [];
+  const by = sentByOf(row);
+  if (by?.parts) return said(by.parts, !by.unproven);
+  if (by) return by.who === "owner" ? [{ text: whole, onRecord: !by.unproven }] : [];
+  if (openedTurnOf === undefined) return [{ text: whole, onRecord: false }];
+  const starter = turnStarterOf(openedTurnOf);
+  return said(learnableParts(openedTurnOf, whole), starter !== null && !(starter.who === "owner" && starter.unrecorded));
+}
+
+const spanOf = (typed: Typed, span: "turn" | "chat"): Said[] => (span === "turn" ? typed.turn : typed.chat());
+const stretches = (words: readonly Said[]): string[] => words.flatMap(({ text }) => outsidePastes(text)).filter((piece) => piece.trim());
 
 /** What the owner typed (typedMessages), as one text without its pastes. */
 export function ownerTyped(ctx: TypedIn, span: "turn" | "chat" = "chat"): string {
-  return outsidePastes(typedMessages(ctx, span).filter(Boolean).join("\n")).join("\n");
+  return outsidePastes(spanOf(typedMessages(ctx), span).map(({ text }) => text).filter(Boolean).join("\n")).join("\n");
 }
 
 /** What the owner typed (typedMessages), in the stretches they typed it in: one for
  *  each message, or more where a paste or the page's own text stood between, so words
  *  on two sides of either, or in two messages, never read as one phrase. */
 export function ownerTypedPieces(ctx: TypedIn, span: "turn" | "chat"): string[] {
-  return typedMessages(ctx, span).flatMap(outsidePastes).filter((piece) => piece.trim());
+  return stretches(spanOf(typedMessages(ctx), span));
+}
+
+/** ownerTypedPieces of both spans, each message read once. `onRecord`: the chat's,
+ *  less any from a row saved without a record of who wrote it. */
+export function ownerTypedSpans(ctx: TypedIn): Record<"turn" | "chat" | "onRecord", string[]> {
+  const typed = typedMessages(ctx);
+  const chat = typed.chat();
+  const recorded = chat.filter(({ onRecord }) => onRecord);
+  const pieces = stretches(chat);
+  return { turn: stretches(typed.turn), chat: pieces, onRecord: recorded.length === chat.length ? pieces : stretches(recorded) };
 }
 
 /** How many messages a person wrote in this history, by the same row test. */

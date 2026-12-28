@@ -8,7 +8,7 @@ import { transcribeOggBuffer } from "../bridge-voice/index.js";
 import { CLAIMED_REPLY, OwnerLock } from "../messaging-bridge/owner-lock.js";
 import { runDmTurn, sendTextInParts, type InboundHandler } from "../messaging-bridge/dm-turn.js";
 import { MAX_INBOUND_CHARS, isNetworkFailure, type BotStatus, type ConnectionState, type BotConnectResult } from "../messaging-bridge/connection.js";
-import { describeFailedFile, describeInboundFile, saveInboundUpload } from "../messaging-bridge/inbound-file.js";
+import { describeFailedFile, describeInboundFile, saveInboundUpload, type StatedWords } from "../messaging-bridge/inbound-file.js";
 import {
   DISCORD_MESSAGE_LIMIT, DiscordApiError, downloadAttachment, getApplicationId, getBotUser, discordLog, isInAnyServer, openDmChannel,
   postDiscordFile, postDiscordMessage, triggerTyping, type DiscordUser,
@@ -216,7 +216,7 @@ export class DiscordBridge {
     if (!admission.admitted) { await say(admission.reply); return; }
     if (admission.claimed) await say(CLAIMED_REPLY);
 
-    const text = await this.messageText(msg);
+    const { text, ...words } = await this.messageText(msg);
     if (!text) return;
     if (text.length > MAX_INBOUND_CHARS) { await say("Message too long (max 10,000 characters)."); return; }
     discordLog.info(`[discord] ${name.replace(/[\x00-\x1f\x7f]/g, "")} (${userId}): ${text.slice(0, 80).replace(/[\x00-\x1f\x7f]/g, "")}`);
@@ -224,7 +224,7 @@ export class DiscordBridge {
     await runDmTurn({
       channel: "discord", key: channelId, onMessage: this.config.onMessage, running: this.running,
       message: {
-        from: userId, name, text, sessionId: buildMessagingSessionId("discord", userId),
+        from: userId, name, text, ...words, sessionId: buildMessagingSessionId("discord", userId),
         deliveryId: `message:${String(msg.id)}`, deliveryFingerprint: JSON.stringify({ id: msg.id, content: msg.content }),
         deliveryTarget: channelId,
       },
@@ -235,9 +235,11 @@ export class DiscordBridge {
   }
 
   /** The message as text: what was typed, a voice message transcribed, and any file described. */
-  private async messageText(msg: any): Promise<string> {
+  private async messageText(msg: any): Promise<{ text: string } & StatedWords> {
     const parts: string[] = [];
     if (typeof msg.content === "string" && msg.content.trim()) parts.push(msg.content);
+    const typedParts = [...parts];
+    let transcribed = false;
     const attachments: any[] = Array.isArray(msg.attachments) ? msg.attachments : [];
     for (const file of attachments) {
       const voice = (Number(msg.flags) & IS_VOICE_MESSAGE) !== 0 && String(file.content_type ?? "").startsWith("audio/ogg");
@@ -246,7 +248,7 @@ export class DiscordBridge {
         const bytes = await downloadAttachment(String(file.url));
         if (voice) {
           const heard = (await transcribeOggBuffer(bytes))?.trim();
-          if (heard) { parts.push(heard); continue; }
+          if (heard) { parts.push(heard); typedParts.push(heard); transcribed = true; continue; }
         }
         const ext = String(file.filename ?? "").split(".").pop() || "bin";
         const local = saveInboundUpload(bytes, "dc", kind, ext);
@@ -256,7 +258,7 @@ export class DiscordBridge {
         parts.push(describeFailedFile("Discord", kind, (e as Error).message));
       }
     }
-    return parts.join("\n\n");
+    return { text: parts.join("\n\n"), typedParts: typedParts.length === parts.length ? "all" : typedParts, ...(transcribed ? { heard: true } : {}) };
   }
 }
 

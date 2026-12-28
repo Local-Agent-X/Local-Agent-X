@@ -79,12 +79,15 @@
   // Mid-turn user message: lands at the tail of the timeline — right under
   // everything the agent has said so far; the agent's next output opens a
   // new block beneath it. `attachments`: the files sent with it, drawn in its bubble.
-  function addInjectBlock(e, injectId, text, queueState, attachments) {
+  // `sentAs`: what the message said of whose words it holds (chat-send.js), for the
+  // row it becomes if the turn ends without reading it.
+  function addInjectBlock(e, injectId, text, queueState, attachments, sentAs) {
     e.blocks.push({
       id: nextId(e), type: 'inject', injectId,
       text: text || '', ts: Date.now(),
       queueState: queueState || 'queued',
       ...(attachments && attachments.length ? { attachments } : {}),
+      ...(sentAs ? { sentAs } : {}),
     });
     e.blockBoundary = true;
   }

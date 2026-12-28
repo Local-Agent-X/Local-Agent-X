@@ -15,7 +15,8 @@ import { emit } from "../event-emitter.js";
 import { drainInjects, sentIdsOfInject } from "../../agent-loop/inject-queue.js";
 import { getSessionForOp } from "../../ops/session-bridge.js";
 import { OP_TYPE } from "../../ops/op-types.js";
-import { noteTypedMidTurn } from "../../session/turn-starter.js";
+import { sentByStarter } from "../../session/sent-by-starter.js";
+import { APP_TURN, noteTypedMidTurn, ownerTurn } from "../../session/turn-starter.js";
 import { recordInjectRun } from "../../chat-ws/state.js";
 import { broadcastToSession } from "../../chat-ws/broadcast.js";
 import { createLogger } from "../../logger.js";
@@ -132,6 +133,7 @@ export function drainInjectsIntoTurn(op: Op, turnIdx: number): void {
       content: images.length > 0 ? { text, images } : { text },
       createdAt: now,
       sentIds: sentIdsOfInject(item),
+      sentBy: sentByStarter(item.typed ? ownerTurn(item) : APP_TURN, item.text, text.slice(MID_TURN_TEXT_PREFIX.length)),
     };
     appendOpMessage(row);
     // Only a chat turn's save reads it back (canonical-run.ts).

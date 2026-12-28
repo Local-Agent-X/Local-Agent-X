@@ -23,6 +23,8 @@ import { applyFolderRule } from "../../../agency/orchestrator-role.js";
 import type { Session } from "../../../types.js";
 import { quietForMs } from "../../../memory/manager.js";
 import { parseSentMessageIds } from "../../../broker-transport/vendor/message-ids.js";
+import { sentByStarter } from "../../../session/sent-by-starter.js";
+import { isSlashCommandExpansion } from "../../../slash-commands.js";
 import { isListedChat } from "../../../session/remove.js";
 import { nameChatAtFirstMessage, titleFromFirstMessage } from "../../../session/chat-title.js";
 
@@ -318,7 +320,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
       // simply live after the lock for every path.
       announceProvider();
       const handoff = await runDelegationHandoff({
-        message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey: args.ingressKey, startedBy: args.startedBy, handedOff: args.handedOff, clientMessageId: args.clientMessageId, injectId: args.injectId, joinedMessageIds: args.joinedMessageIds,
+        message, sent: args.message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey: args.ingressKey, startedBy: args.startedBy, handedOff: args.handedOff, clientMessageId: args.clientMessageId, injectId: args.injectId, joinedMessageIds: args.joinedMessageIds,
       });
       if (handoff.onEventInstalled) onEventInstalled = true;
       if (handoff.doneEmitted) doneEmitted = true;
@@ -363,7 +365,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
     runtimeInstalled = true;
 
     const result = await runCanonicalChat({
-      message, unexpandedMessage, sentIds: parseSentMessageIds(args), sessionId, prepared, sessionTools, session, ctx, requestRole, channel,
+      message, unexpandedMessage, sentIds: parseSentMessageIds(args), sentBy: sentByStarter(args.startedBy, args.message, isSlashCommandExpansion(message) ? undefined : message), sessionId, prepared, sessionTools, session, ctx, requestRole, channel,
       threatEngine: wiring.threatEngine,
       abortSignal: turnAbort.signal,
       primaryEventProxy: wiring.primaryEventProxy,

@@ -33,7 +33,7 @@ export async function handleSessionReadRoutes(
     const session = ctx.sessionStore.load(id);
     if (!session) { json(404, { error: `Session not found: ${id}` }); return true; }
     const format = (url.searchParams.get("format") || "json") as "json" | "markdown";
-    json(200, exportSession(displayCopy(session) as unknown as Parameters<typeof exportSession>[0], format));
+    json(200, exportSession(displayCopy(session) as unknown as Parameters<typeof exportSession>[0], format, url.searchParams.get("view") === "raw"));
     return true;
   }
   const session = ctx.sessionStore.loadForUI(id);

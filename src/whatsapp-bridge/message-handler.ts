@@ -20,7 +20,7 @@ import { markVoiceMirror, clearVoiceMirror, dispatchReplyToJid } from "./voice-r
 import { isOwnerSelfChat } from "./text-utils.js";
 import type { WhatsAppBridgeConfig } from "./types.js";
 import { runDmTurn } from "../messaging-bridge/dm-turn.js";
-import { describeFailedFile, describeInboundFile, saveInboundUpload } from "../messaging-bridge/inbound-file.js";
+import { captionWords, describeFailedFile, describeInboundFile, saveInboundUpload, type StatedWords } from "../messaging-bridge/inbound-file.js";
 import { buildMessagingSessionId } from "../session/channel-registry.js";
 
 const logger = createLogger("whatsapp-bridge");
@@ -71,8 +71,10 @@ export async function describeInboundMedia(msg: any): Promise<string> {
   }
 }
 
-/** What the message says to the agent: its text, a voice note's transcript, or a description of its media. */
-async function readInboundText(msg: any): Promise<string | null> {
+/** What the message says to the agent: its text, a voice note's transcript, or a
+ *  description of its media; and which of it the sender wrote. */
+async function readInboundText(msg: any): Promise<{ text: string | null; words: StatedWords }> {
+  let words: StatedWords = { typedParts: "all" };
   let text: string | null =
     msg.message?.conversation
     || msg.message?.extendedTextMessage?.text
@@ -94,6 +96,7 @@ async function readInboundText(msg: any): Promise<string | null> {
         const transcript = await transcribeOggBuffer(oggBuf);
         if (transcript && transcript.trim()) {
           text = transcript.trim();
+          words = { typedParts: "all", heard: true };
         }
       }
     } catch (e) {
@@ -107,9 +110,13 @@ async function readInboundText(msg: any): Promise<string | null> {
   // would fall through to the handler's "!sanitizedText → ignore" branch.
   if (!audioMsg) {
     const media = await describeInboundMedia(msg);
-    if (media) text = media;
+    if (media) {
+      const { imageMessage, videoMessage, documentMessage } = msg.message;
+      text = media;
+      words = captionWords(media, (imageMessage ?? videoMessage ?? documentMessage)?.caption);
+    }
   }
-  return text;
+  return { text, words };
 }
 
 /** An inbound message that passed the dedup and allow-list gates. */
@@ -142,14 +149,14 @@ export function createMessagesUpsertHandler(
 
   // Runs the message through the shared turn (a stop, a steer, or a turn of its
   // own) and retries it later when its reply did not arrive.
-  async function answer(inbound: AdmittedMessage, text: string): Promise<void> {
+  async function answer(inbound: AdmittedMessage, text: string, words: StatedWords): Promise<void> {
     const { msg, msgId, remoteJid, phone, name, sessionId, preferVoiceReply } = inbound;
     const showPresence = async (state: "composing" | "paused") => { await ctx.sock?.sendPresenceUpdate(state, remoteJid); };
     const delivered = await runDmTurn({
       channel: "whatsapp", key: phone, running: ctx.processingLock,
       onMessage: (message) => ctx.onMessage(message),
       message: {
-        from: phone, name, text, sessionId,
+        from: phone, name, text, ...words, sessionId,
         deliveryId: `message:${String(msgId)}`,
         deliveryFingerprint: JSON.stringify(msg.message),
         // The JID the message came from, which matters for an @lid self-chat.
@@ -190,14 +197,14 @@ export function createMessagesUpsertHandler(
       if (remoteJid.endsWith("@g.us")) continue; // group messages — out of scope
 
       const audioMsg = msg.message?.audioMessage;
-      const text = await readInboundText(msg);
+      const { text, words } = await readInboundText(msg);
 
       if (text && (typeof text !== "string" || text.length > 10000)) continue;
 
       // Strip zero-width, RTL/LTR overrides, and other invisible control
       // characters that could be used to hide prompt injection payloads.
-      const sanitizedText = text?.replace(UNSAFE_INBOUND_FORMAT, "")
-        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "") || null;
+      const visible = (s: string) => s.replace(UNSAFE_INBOUND_FORMAT, "").replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "");
+      const sanitizedText = (text && visible(text)) || null;
 
       const isSelfChat = isOwnerSelfChat(remoteJid, fromMe, ctx.phoneNumber, ctx.selfLid);
 
@@ -265,7 +272,7 @@ export function createMessagesUpsertHandler(
         try { await ctx.sock.readMessages([{ remoteJid, id: msgId, fromMe: false }]); } catch {}
       }
 
-      await answer(inbound, sanitizedText);
+      await answer(inbound, sanitizedText, { ...words, typedParts: words.typedParts === "all" ? "all" : words.typedParts.map(visible) });
     }
   }
   return handleMessagesUpsert;

@@ -13,6 +13,7 @@ import { createLogger } from "../../../logger.js";
 import { markTurnPersisted } from "../../../chat-ws/state.js";
 import { recordMessageProvenance } from "../../../memory/session-message-provenance.js";
 import type { SentMessageIds } from "../../../broker-transport/vendor/message-ids.js";
+import { markSentBy, type SentBy } from "../../../sent-by.js";
 import { markTurnFinishing } from "../../../session/turn-lock.js";
 import { learnableText, startedWithAppWords, takeTypedMidTurn } from "../../../session/turn-starter.js";
 import { appendTurnToSession } from "../append-turn.js";
@@ -33,6 +34,8 @@ export interface CanonicalRunInput {
   unexpandedMessage?: string;
   /** The ids the message was sent under; its session row keeps them. */
   sentIds?: SentMessageIds;
+  /** Who wrote it (sent-by.ts); its session row keeps that too. */
+  sentBy?: SentBy;
   sessionId: string;
   prepared: PreparedAgentRequest;
   sessionTools: PreparedAgentRequest["tools"];
@@ -64,7 +67,7 @@ function noteDeliveredMedia(ev: ServerEvent, into: DeliveredMedia[]): void {
 
 export async function runCanonicalChat(input: CanonicalRunInput): Promise<CanonicalRunResult> {
   const {
-    message, sentIds, sessionId, prepared, sessionTools, session, ctx, requestRole,
+    message, sentIds, sentBy, sessionId, prepared, sessionTools, session, ctx, requestRole,
     threatEngine, abortSignal, primaryEventProxy, wrappedOnEvent,
     getFullResponseText,
   } = input;
@@ -99,7 +102,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
     const typedText = appWords ? [typedAtStart, ...typedMidTurn].filter(Boolean).join("\n\n") : typedAtStart;
     try {
       await persistTurnState({
-        canonicalOpId, message, typedText, sentIds, assistantText: getFullResponseText().trim(),
+        canonicalOpId, message, typedText, sentIds, sentBy, assistantText: getFullResponseText().trim(),
         session, ctx, sessionId,
         images: prepared.images.map((im) => ({ name: im.name, url: im.url })),
         recall: prepared.recall,
@@ -135,6 +138,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
     const eventStream = runChatViaCanonical({
       message,
       sentIds,
+      sentBy,
       sessionId,
       prepared,
       tools: sessionTools,
@@ -254,6 +258,8 @@ interface PersistInput {
   typedText?: string;
   /** CanonicalRunInput.sentIds, for a message with no op row to read them from. */
   sentIds?: SentMessageIds;
+  /** CanonicalRunInput.sentBy, for the same message. */
+  sentBy?: SentBy;
   assistantText: string;
   session: Session;
   ctx: ServerContext;
@@ -353,7 +359,7 @@ export async function persistTurnState(input: PersistInput): Promise<void> {
     const userMsg: ChatCompletionMessageParam & { images?: typeof images } = { role: "user", content: message };
     if (images.length > 0) userMsg.images = images;
     recordMessageProvenance(userMsg, { sentIds: input.sentIds });
-    newChatMessages.push(userMsg);
+    newChatMessages.push(markSentBy(userMsg, input.sentBy));
     if (assistantText) {
       newChatMessages.push({ role: "assistant", content: assistantText });
     }
@@ -416,6 +422,7 @@ export async function persistTurnState(input: PersistInput): Promise<void> {
       await ctx.memoryManager.persistTurn({
         userMessage: message,
         typedText: input.typedText,
+        ...(input.sentBy?.heard ? { heard: true as const } : {}),
         agentResponse: assistantText,
         skip: isTrivialCanonical,
         sessionId,

@@ -10,6 +10,8 @@ import { searchesOn } from "../providers/provider-search-history.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { Session, ToolBlockRecord, ToolResultStatus } from "../types.js";
 import { isHarnessRow } from "../harness-rows.js";
+import { markSentBy, sentByOf, type SentBy } from "../sent-by.js";
+import { piecesStandIn } from "../session/typed-parts.js";
 import { isSlashCommandExpansion, userAuthoredRequest } from "../slash-commands.js";
 import { parseResultHeader } from "../tools/result-helpers.js";
 import { messageProvenance } from "./session-message-provenance.js";
@@ -125,6 +127,16 @@ function turnEndOf(m: ChatCompletionMessageParam): "error" | "stopped" | undefin
   return undefined;
 }
 
+/** What a user row says of its writer to the page, in the fields the page keeps on
+ *  a row it sent itself (public/js/chat-send.js), so sending it again after a
+ *  reload says the same: nothing for what the user typed or said whole; the typed
+ *  pieces; or that none of it is theirs. Pieces no longer in the text as it is
+ *  shown count as none. */
+function sentAgainAs(by: SentBy, shown: unknown): { _composedByApp?: true; _typedParts?: string[] } {
+  if (by.parts) return { _typedParts: piecesStandIn(by.parts, typeof shown === "string" ? shown : "") ? by.parts : [] };
+  return by.who === "owner" ? {} : { _composedByApp: true };
+}
+
 export function projectSessionForUI(session: Session): Session {
   // Index tool rows by tool_call_id so we can attach results to the
   // assistant that triggered them. JSONL preserves order, so the latest
@@ -198,8 +210,10 @@ export function projectSessionForUI(session: Session): Session {
         ? userAuthoredRequest(m.content) : undefined;
       // A copy: the stored message is what providers are sent.
       const sentIds = messageProvenance(m)?.sentIds;
-      messages.push(at === undefined && typed === undefined && !sentIds ? m : ({
-        ...m,
+      const by = sentByOf(m);
+      messages.push(at === undefined && typed === undefined && !sentIds && !by ? m : ({
+        ...markSentBy({ ...m }, undefined),
+        ...(by ? sentAgainAs(by, typed ?? m.content) : {}),
         // The device that sent the message knows it by these (vendor/message-ids.ts).
         ...sentIds,
         ...(typed === undefined ? {} : { content: typed }),

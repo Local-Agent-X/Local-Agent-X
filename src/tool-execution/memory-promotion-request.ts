@@ -10,7 +10,7 @@ import { describeMemoryPromotionRequest, rememberRequestOf, type MemoryPromotion
 import { quotesToKeep } from "../memory/stored-user-quote.js";
 import { turnWasHeard } from "../session/turn-starter.js";
 import type { ToolCallContext } from "./context.js";
-import { ownerTypedPieces } from "./unnamed-delete-gate.js";
+import { ownerTypedSpans } from "./unnamed-delete-gate.js";
 
 type Given = Pick<OwnerQuote, "fact" | "quote">;
 
@@ -36,13 +36,16 @@ export function memoryPromotionRequestOf(ctx: ToolCallContext): MemoryPromotionR
   const request = describeMemoryPromotionRequest(ctx.tc.name, ctx.args, ctx.sessionId || "default");
   const given = request ? quotesGiven(ctx.tc.name, ctx.args, request.content) : [];
   if (!request || given.length === 0) return request;
-  const message = ownerTypedPieces(ctx, "turn");
-  const inTurn = quoteMatcher(message);
-  const inChat = quoteMatcher(ownerTypedPieces(ctx, "chat"));
-  const quotes = given.map(({ fact, quote }): OwnerQuote => ({ fact, quote, found: inTurn(quote) ? "turn" : inChat(quote) ? "earlier" : "no" }));
+  const typed = ownerTypedSpans(ctx);
+  const inTurn = quoteMatcher(typed.turn);
+  const inChat = quoteMatcher(typed.chat);
+  const onRecord = typed.onRecord === typed.chat ? inChat : quoteMatcher(typed.onRecord);
+  const quotes = given.map(({ fact, quote }): OwnerQuote => ({
+    fact, quote, found: inTurn(quote) ? "turn" : inChat(quote) ? "earlier" : "no", ...(onRecord(quote) ? { onRecord: true as const } : {}),
+  }));
   // The target names the fact a correction replaces.
   const saved = `${request.target}\n${request.content}`;
-  return { ...request, quotes, keptQuotes: quotesToKeep(quotes, { saved, message, heard: turnWasHeard(ctx.sessionId) }) };
+  return { ...request, quotes, keptQuotes: quotesToKeep(quotes, { saved, message: typed.turn, heard: turnWasHeard(ctx.sessionId) }) };
 }
 
 /** The request as its approval card carries it: what will be saved, not the quotes. */

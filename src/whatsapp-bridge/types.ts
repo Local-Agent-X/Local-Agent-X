@@ -34,7 +34,7 @@ export interface WhatsAppBridgeConfig {
     deliveryTarget?: string;
     preferVoiceReply?: boolean;
     intent?: "turn" | "steer";
-  }) => Promise<string | BridgeReply | null>;
+  } & import("../messaging-bridge/inbound-file.js").InboundWords) => Promise<string | BridgeReply | null>;
 }
 
 export type WhatsAppConnectionState = "disconnected" | "connecting" | "qr" | "connected";

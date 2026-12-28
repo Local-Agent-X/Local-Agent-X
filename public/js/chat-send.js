@@ -154,7 +154,8 @@ async function _sendInject(origin, composer, answer, composedByApp, typedParts) 
   // ones as standalone user rows for the next turn; the server's session
   // log records the consumed inject at the same point in the transcript,
   // so live view and reload agree.
-  const added = ChatStreamStore.addInject(activeChat.id, injectId, text, attachments);
+  const sentAs = { ...(composedByApp ? { _composedByApp: true } : {}), ...(typedParts ? { _typedParts: typedParts } : {}) };
+  const added = ChatStreamStore.addInject(activeChat.id, injectId, text, attachments, sentAs);
   if (added) {
     if (typeof rerenderLiveMessage === 'function') rerenderLiveMessage(activeChat.id);
   } else {
@@ -162,7 +163,7 @@ async function _sendInject(origin, composer, answer, composedByApp, typedParts) 
     // back to a normal appended user row so the text is never dropped.
     // Recall reaches an inject through the server's acknowledgment of it
     // (history-source.js), never through this row.
-    const userMessage = { role: 'user', content: text, attachments, timestamp: Date.now(), _injected: true, _injectId: injectId, _queueState: 'queued', _noRecall: true, ...(composedByApp ? { _composedByApp: true } : {}), ...(typedParts ? { _typedParts: typedParts } : {}) };
+    const userMessage = { role: 'user', content: text, attachments, timestamp: Date.now(), _injected: true, _injectId: injectId, _queueState: 'queued', _noRecall: true, ...sentAs };
     activeChat.messages.push(userMessage);
     if (typeof broadcastChatUserMessage === 'function') broadcastChatUserMessage(activeChat.id, userMessage);
     const painted = typeof appendMessagesInPlace === 'function'

@@ -45,16 +45,23 @@ function formatTimestamp(ts: number): string {
   return new Date(ts).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
 }
 
-/** The caller loads the session through the SessionStore (routes/sessions.ts);
+/** A message without the app's own marks of who wrote it (sent-by.ts, harness-rows.ts):
+ *  they serve this install's gates, and say nothing to whoever reads the export. */
+function withoutWriterMarks(message: SessionMessage): SessionMessage {
+  const { _sentBy, _appWritten, ...rest } = message as SessionMessage & { _sentBy?: unknown; _appWritten?: unknown };
+  return rest;
+}
+
+/** `raw`: the messages as they are stored, marks and all. The caller loads the session through the SessionStore (routes/sessions.ts);
  *  this used to look for `<dataDir>/<id>.json`, which no store writes. */
-export function exportSession(session: SessionData, format: ExportFormat): string {
+export function exportSession(session: SessionData, format: ExportFormat, raw = false): string {
 
   if (format === "json") {
     const exported: ExportedSession = {
       version: 1,
       exportedAt: Date.now(),
       format: "json",
-      session,
+      session: raw ? session : { ...session, messages: session.messages.map(withoutWriterMarks) },
     };
 
     // Encode attachments as base64

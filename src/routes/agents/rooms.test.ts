@@ -144,6 +144,12 @@ describe("a message in a room's chat", () => {
     expect(messageProvenance(saved.get(made.chatId)!.messages[0])?.sentIds).toEqual({ clientMessageId: "cid-1" });
   });
 
+  it("keeps who wrote it", async () => {
+    const made = (await call("POST", "/api/rooms", { title: "Shop week", members: [bob] })).body.room!;
+    await takeRoomMessage(ctx, made.chatId, "@Bob go ahead", vi.fn(), undefined, { who: "button" });
+    expect(saved.get(made.chatId)!.messages[0]).toEqual({ role: "user", content: "@Bob go ahead", _sentBy: { who: "button" } });
+  });
+
   it("that @mentions no one is left to the turn: the main agent leads the room", async () => {
     const made = (await call("POST", "/api/rooms", { title: "Shop week", goal: "Get ready for the sale", members: [] })).body.room!;
     const taken = vi.fn();

@@ -90,7 +90,7 @@ describe("canonical inbound channel runner", () => {
 
   it("tells the turn who sent the message: the bridge's owner, or the person by name", async () => {
     const run = createInboundChannelRunner({ getContext: async () => context });
-    const from = (id: string, name: string) => ({ from: id, name, text: "hi", sessionId: `whatsapp-${id}` });
+    const from = (id: string, name: string) => ({ from: id, name, text: "hi", typedParts: "all" as const, sessionId: `whatsapp-${id}` });
     setMessagingBridge("whatsapp", { isOwner: (phone: string) => phone === "15550001111" } as never);
     try {
       await run("whatsapp", from("15550001111", "Peter"));

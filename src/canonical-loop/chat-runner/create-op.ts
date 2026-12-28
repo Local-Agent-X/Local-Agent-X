@@ -111,6 +111,6 @@ export async function createChatOp(ctx: CanonicalChatContext): Promise<CreatedCh
   // On a local wire the prompt's per-op sections are a row of the
   // conversation, not of this request (local-prompt-split.ts).
   const split = localPromptSplit(ctx.prepared, ctx.sessionId);
-  seedOpMessages(op.id, ctx.prepared, ctx.message, split ? trailingRowText(split) : null, ctx.sentIds);
+  seedOpMessages(op.id, ctx.prepared, ctx.message, split ? trailingRowText(split) : null, ctx.sentIds, ctx.sentBy);
   return { op, wallClockMs, resolvedTarget };
 }

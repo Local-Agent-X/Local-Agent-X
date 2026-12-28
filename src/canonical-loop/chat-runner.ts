@@ -33,6 +33,7 @@ import type { ToolPolicy } from "../tool-policy/index.js";
 import type { ThreatEngine } from "../threat/threat-engine.js";
 import type { RBACManager, Role } from "../rbac.js";
 import type { SentMessageIds } from "../broker-transport/vendor/message-ids.js";
+import type { SentBy } from "../sent-by.js";
 
 import { canonicalLoopEntry } from "./index.js";
 import { enableDefaultMiddlewareStack, getActiveMiddlewareStack } from "./middlewares/host.js";
@@ -51,6 +52,8 @@ export interface CanonicalChatContext {
   sessionId: string;
   /** The ids the message was sent under, kept on its op row (types.ts OpMessageRow). */
   sentIds?: SentMessageIds;
+  /** Who wrote the message (sent-by.ts), kept there too. */
+  sentBy?: SentBy;
   prepared: PreparedAgentRequest;
   /** Full tool list to register with the dispatcher (post IDE filtering). */
   tools: PreparedAgentRequest["tools"];

@@ -31,6 +31,7 @@ import {
 import { openDisputes } from "../../agency/collab-claims.js";
 import { startedNote } from "../../agency/collab-messages.js";
 import { markAppWritten } from "../../harness-rows.js";
+import { markSentBy } from "../../sent-by.js";
 import { hasActiveTurn } from "../../session/turn-lock.js";
 import { createLogger } from "../../logger.js";
 
@@ -170,7 +171,7 @@ async function start(ctx: ServerContext, body: Record<string, unknown>): Promise
   // The question was typed on the collab card, not in the chat: put it in the
   // chat it was asked from, with what is now running, so that chat reads as
   // the thread the result will land in.
-  host.messages.push({ role: "user", content: question }, markAppWritten({ role: "assistant", content: startedNote(collab) }));
+  host.messages.push(markSentBy({ role: "user", content: question }, { who: "owner" }), markAppWritten({ role: "assistant", content: startedNote(collab) }));
   host.updatedAt = now;
   await ctx.saveSession(host);
   saveNewCollab(collab);

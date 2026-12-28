@@ -27,6 +27,8 @@ const { clearSessionProfile, setSessionProfile } = await import("../autonomy/pro
 const { getTurnRegistry, releaseTurn } = await import("../session/turn-lock.js");
 const { APP_TURN, OWNER_TURN, OWNER_TURN_APP_WORDS, noteTypedMidTurn, recordTurnStarter, takeTypedMidTurn } = await import("../session/turn-starter.js");
 const { markHarnessRow } = await import("../harness-rows.js");
+const { sentByStarter } = await import("../session/sent-by-starter.js");
+const { markSentBy } = await import("../sent-by.js");
 const { expandSlashCommand } = await import("../slash-commands.js");
 const { assignedMessage } = await import("../session/assigned-turn.js");
 const { buildDreamPromptForBatch } = await import("./dream.js");
@@ -217,15 +219,14 @@ it("in the owner's own turn, a button's message sent after they typed does not c
   expect(await labelOf(rows, { startedBy: OWNER_TURN, typedMidRun: ["thanks"] })).toBe("model");
 });
 
-// Known gap: a task another chat hands to a chat that is already running, or a
-// button's message sent then, joins the owner's turn as a plain user row, and
-// neither the row nor the turn's record says the owner did not type it. Remove
-// `.fails` when one of them does.
-it.fails("a button's message sent into the owner's running turn is not the owner's words", async () => {
-  expect(await labelOf([user("start on the auth module"), agent("On it."), user(SAID)], { startedBy: OWNER_TURN })).toBe("model");
+// A task another chat hands to a chat that is already running, or a button's message
+// sent then, joins the owner's turn as a user row, and the row says who wrote it, as
+// the running turn writes it (turn-loop/inject-drain.ts).
+it("a button's message sent into the owner's running turn is not the owner's words", async () => {
+  expect(await labelOf([user("start on the auth module"), agent("On it."), markSentBy(user(SAID), sentByStarter(OWNER_TURN_APP_WORDS, SAID))], { startedBy: OWNER_TURN })).toBe("model");
 });
 
-it.fails("a task another chat added to the owner's running turn is not the owner's words", async () => {
+it("a task another chat added to the owner's running turn is not the owner's words", async () => {
   const task = assignedMessage({ originName: "Planning", task: SAID });
-  expect(await labelOf([user("start on the auth module"), agent("On it."), user(task)], { startedBy: OWNER_TURN })).toBe("model");
+  expect(await labelOf([user("start on the auth module"), agent("On it."), markSentBy(user(task), sentByStarter(APP_TURN, task))], { startedBy: OWNER_TURN })).toBe("model");
 });

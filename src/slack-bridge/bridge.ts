@@ -7,7 +7,7 @@ import { buildMessagingSessionId } from "../session/channel-registry.js";
 import { CLAIMED_REPLY, OwnerLock } from "../messaging-bridge/owner-lock.js";
 import { runDmTurn, sendTextInParts, type InboundHandler } from "../messaging-bridge/dm-turn.js";
 import { MAX_INBOUND_CHARS, isNetworkFailure, type BotStatus, type ConnectionState, type BotConnectResult } from "../messaging-bridge/connection.js";
-import { describeFailedFile, describeInboundFile, saveInboundUpload } from "../messaging-bridge/inbound-file.js";
+import { describeFailedFile, describeInboundFile, saveInboundUpload, type StatedWords } from "../messaging-bridge/inbound-file.js";
 import { SLACK_MESSAGE_LIMIT, downloadFile, getBotIdentity, slackLog, openDm, postSlackFile, postSlackMessage, type SlackIdentity } from "./api.js";
 import { SlackSocketClient, type SocketDeps } from "./socket.js";
 
@@ -175,7 +175,7 @@ export class SlackBridge {
     if (!admission.admitted) { await say(admission.reply); return; }
     if (admission.claimed) await say(CLAIMED_REPLY);
 
-    const text = await this.messageText(token, event);
+    const { text, ...words } = await this.messageText(token, event);
     if (!text) return;
     if (text.length > MAX_INBOUND_CHARS) { await say("Message too long (max 10,000 characters)."); return; }
     slackLog.info(`[slack] ${userId}: ${text.slice(0, 80).replace(/[\x00-\x1f\x7f]/g, "")}`);
@@ -183,7 +183,7 @@ export class SlackBridge {
     await runDmTurn({
       channel: "slack", key: channel, onMessage: this.config.onMessage, running: this.running,
       message: {
-        from: userId, name: userId, text, sessionId: buildMessagingSessionId("slack", userId),
+        from: userId, name: userId, text, ...words, sessionId: buildMessagingSessionId("slack", userId),
         deliveryId: `event:${eventId}`, deliveryFingerprint: JSON.stringify({ ts: event.ts, text: event.text }),
         deliveryTarget: channel,
       },
@@ -192,9 +192,10 @@ export class SlackBridge {
   }
 
   /** The message as text: what was typed, and any shared file saved and described. */
-  private async messageText(token: string, event: any): Promise<string> {
+  private async messageText(token: string, event: any): Promise<{ text: string } & StatedWords> {
     const parts: string[] = [];
     if (typeof event.text === "string" && event.text.trim()) parts.push(event.text);
+    const typedParts = [...parts];
     const files: any[] = Array.isArray(event.files) ? event.files : [];
     for (const file of files) {
       const mime = String(file.mimetype ?? "");
@@ -208,6 +209,6 @@ export class SlackBridge {
         parts.push(describeFailedFile("Slack", kind, (e as Error).message));
       }
     }
-    return parts.join("\n\n");
+    return { text: parts.join("\n\n"), typedParts: typedParts.length === parts.length ? "all" : typedParts };
   }
 }

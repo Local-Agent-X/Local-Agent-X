@@ -5,6 +5,7 @@
 // for appending to per-session.messages history).
 
 import { isHarnessRowKind, markAppWritten, markHarnessRow } from "../../harness-rows.js";
+import { markSentBy } from "../../sent-by.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { OpMessageRow } from "../types.js";
 import type { ToolBlockRecord } from "../../types.js";
@@ -144,7 +145,7 @@ export function opMessageRowToChatParam(row: OpMessageRow): ChatCompletionMessag
     if (!cleaned && images.length === 0) return null;
     const param = { role: "user", content: cleaned } as ChatCompletionMessageParam & { images?: ChatImage[] };
     if (images.length > 0) param.images = images;
-    return param;
+    return markSentBy(param, row.sentBy);
   }
   if (row.role === "assistant") {
     // The provider's own searches in this step stay on its row (providers/provider-search-history.ts).

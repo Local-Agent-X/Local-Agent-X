@@ -13,6 +13,8 @@ import { runInThisContext } from "node:vm";
 import { containsHarnessMarker, HARNESS_MARKERS } from "../src/harness-text.js";
 import { EXTERNAL_CONTENT_EVIDENCE_RE } from "../src/external-content-markers.js";
 import { checkMemoryTaint, stripHarnessScaffolding } from "../src/sanitize.js";
+import { projectSessionForUI } from "../src/memory/session-ui-projection.js";
+import { markSentBy, type SentBy } from "../src/sent-by.js";
 import { learnedPieces } from "../src/session/learned-pieces.js";
 import { typedPartsOf, wordsIn } from "../src/session/typed-parts.js";
 
@@ -129,6 +131,18 @@ describe("the main chat's message box", () => {
   });
 });
 
+it("a button's message sent while a turn runs waits in it with its mark", async () => {
+  streaming = true;
+  const waiting: unknown[] = [];
+  const { addInject } = g.ChatStreamStore;
+  g.ChatStreamStore.addInject = (...a: unknown[]) => { waiting.push(a[4]); return true; };
+  try {
+    await send(WORDS, [], { fromApp: true });
+    await send(WORDS);
+  } finally { g.ChatStreamStore.addInject = addInject; }
+  expect(waiting).toEqual([{ _composedByApp: true }, {}]);
+});
+
 describe("sent again", () => {
   it("Regenerate names the same pieces", async () => {
     await send(WORDS, [FILE]);
@@ -194,6 +208,39 @@ describe("sent again", () => {
     bubble.querySelector("button")!.click();
     await settled();
     expect(sent.map((f) => "typedParts" in f)).toEqual([false, false]);
+  });
+});
+
+describe("sent again after the page reloads", () => {
+  /** The chat as the server hands it to a page that has just loaded. */
+  const reload = (content: string, by?: SentBy) => {
+    const row = markSentBy({ role: "user" as const, content }, by);
+    const { messages } = projectSessionForUI({ id: "c1", title: "c1", messages: [row, { role: "assistant", content: "wrong" }], createdAt: 1, updatedAt: 1 });
+    rows().splice(0, rows().length, ...JSON.parse(JSON.stringify(messages)));
+  };
+
+  it.each<[string, SentBy | undefined, Body]>([
+    ["typed", { who: "owner" }, {}],
+    ["saved before there was a record", undefined, {}],
+    ["with the page's text around it", { who: "owner", parts: [WORDS] }, { typedParts: [WORDS] }],
+    ["sent with a button", { who: "button" }, { composedByApp: true }],
+    ["posted by the app", { who: "app" }, { composedByApp: true }],
+    ["another person's", { who: "other" }, { composedByApp: true }],
+  ])("Regenerate says whose words it holds: %s", async (_name, by, says) => {
+    reload(`Go ahead. ${WORDS}`, by);
+    await W.regenerateLastTurn();
+    await settled();
+    const { typedParts, composedByApp } = sent[0];
+    expect(sent[0].message).toBe(`Go ahead. ${WORDS}`);
+    expect({ typedParts, composedByApp }).toEqual({ typedParts: undefined, composedByApp: undefined, ...says });
+  });
+
+  it("Edit & resend: what the user sends from the box is theirs", async () => {
+    reload(`Go ahead. ${WORDS}`, { who: "button" });
+    await W.editResendLastTurn();
+    await g.sendMessage();
+    expect(sent[0].message).toBe(`Go ahead. ${WORDS}`);
+    expect("composedByApp" in sent[0] || "typedParts" in sent[0]).toBe(false);
   });
 });
 

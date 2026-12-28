@@ -8,6 +8,7 @@ import type { ProviderId } from "./provider-ids.js";
 import * as capStore from "./model-capabilities-store.js";
 import type { PromptTelemetry } from "../prompt-telemetry.js";
 import type { CredentialSource } from "../auth/auth-provider.js";
+import type { SentBy } from "../sent-by.js";
 
 export interface ImageAttachment {
   url: string;
@@ -38,6 +39,8 @@ export interface AgentOptions {
    *  adapter's own local default / no cap for cloud. */
   maxTokens?: number;
   images?: ImageAttachment[];
+  /** Who wrote the message this run answers (sent-by.ts), kept on its op row. */
+  sentBy?: SentBy;
   onEvent?: (event: ServerEvent) => void;
   signal?: AbortSignal;
   /** Content-free prompt sizing persisted on the canonical operation. */

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2792 non-test source files · 14 oversized · 357 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2793 non-test source files · 14 oversized · 358 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 258 | 39 | XL |  |
 | `src/security/` | 247 | 94 | XL | 2 |
 | `src/tools/` | 216 | 324 | XL | 3 |
-| `src/session/` | 206 | 26 | L |  |
+| `src/session/` | 207 | 27 | L |  |
 | `src/tool-execution/` | 152 | 115 | XL | 2 |
 | `src/canonical-loop/` | 118 | 358 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
@@ -66,8 +66,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/auto-build/` | 16 | 113 | XL |  |
 | `src/drive-mode/` | 16 | 8 | M |  |
 | `src/mcp-client/` | 16 | 31 | XL | 1 |
+| `src/messaging-bridge/` | 16 | 6 | M |  |
 | `src/sync/` | 14 | 30 | L |  |
-| `src/messaging-bridge/` | 13 | 6 | M |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
 | `src/calendar/` | 11 | 10 | M |  |
@@ -220,6 +220,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/secrets.ts` | M |
 | `src/security-tests.ts` | S |
 | `src/security-types.ts` | S |
+| `src/sent-by.ts` | S |
 | `src/server-context.ts` | S |
 | `src/server-utils.ts` | S |
 | `src/settings-apply.ts` | S |
@@ -366,7 +367,9 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/learned-effectiveness.ts` — 290+ code lines (cap 350)
 - `src/protocols/skills-install.ts` — 290+ code lines (cap 350)
 - `src/rbac.ts` — 290+ code lines (cap 350)
+- `src/routes/chat/run-chat-turn/canonical-run.ts` — 290+ code lines (cap 350)
 - `src/security/secrets/credential-patterns.ts` — 290+ code lines (cap 350)
+- `src/tool-execution/unnamed-delete-gate.ts` — 290+ code lines (cap 350)
 - `src/tools/http-request.ts` — 290+ code lines (cap 350)
 - `src/tools/mac-accessibility.ts` — 290+ code lines (cap 350)
 - `src/anthropic-client/stream-api.ts` — 280+ code lines (cap 350)
@@ -378,7 +381,6 @@ job. Comments are free: never cut them to fit.
 - `src/memory/index-facts.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
 - `src/providers/adapters/openai-http.ts` — 280+ code lines (cap 350)
-- `src/routes/chat/run-chat-turn/canonical-run.ts` — 280+ code lines (cap 350)
 - `src/screen-stream/session.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
@@ -391,6 +393,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/shell-sightings.ts` — 280+ code lines (cap 350)
 - `src/tools/ui-automation-win.ts` — 280+ code lines (cap 350)
 - `src/memory/auto-extract.ts#autoExtractAndSave` — 100+ own code lines (cap 100)
+- `src/routes/chat/run-chat-turn/canonical-run.ts#persistTurnState` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/index.ts#startServer` — 100+ own code lines (cap 100)
 - `src/agency/handler-tools.ts#createHandlerTools` — 90+ own code lines (cap 100)
@@ -439,7 +442,6 @@ job. Comments are free: never cut them to fit.
 - `src/routes/bridges/cron.ts#handleCronRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/integrations.ts#handleIntegrationsRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/voice-setup/handlers.ts#handleVoiceSetupRoutes` — 90+ own code lines (cap 100)
-- `src/routes/chat/run-chat-turn/canonical-run.ts#persistTurnState` — 90+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/orchestrator.ts#runChatTurn` — 90+ own code lines (cap 100)
 - `src/routes/skins.ts#handleSkinRoutes` — 90+ own code lines (cap 100)
 - `src/routes/workspace-files.ts#handleWorkspaceFilesRoutes` — 90+ own code lines (cap 100)

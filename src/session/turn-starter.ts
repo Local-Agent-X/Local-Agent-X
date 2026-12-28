@@ -36,8 +36,10 @@ export type TurnStarter =
    *  speech-to-text made of it. Only a fact's label reads it (turnWasHeard): to every gate a
    *  spoken message is the owner's as a typed one is. `typedParts`: the pieces of
    *  it the owner typed, where the page wrote the rest (typed-parts.ts); absent,
-   *  they typed all of it. Only learnableParts reads it. */
-  | { who: "owner"; composedByApp?: true; heard?: true; typedParts?: readonly string[] }
+   *  they typed all of it. Only learnableParts reads it. `unrecorded`: which of it
+   *  they typed is not known, so its row gets no record and reads as one saved
+   *  before there was any (sent-by-starter.ts). */
+  | { who: "owner"; composedByApp?: true; heard?: true; typedParts?: readonly string[]; unrecorded?: true }
   /** A message the app posted into the owner's chat. `typedText`: the part of
    *  it the owner typed, when there is one (chat-ws/chat-handler.ts
    *  ChatFrameMeta.typedText), as memory may learn it. `typedParts`: its pieces, as
@@ -58,10 +60,12 @@ export const OWNER_TURN_APP_WORDS: TurnStarter = Object.freeze({ who: "owner", c
 export const OWNER_TURN_HEARD: TurnStarter = Object.freeze({ who: "owner", heard: true });
 export const APP_TURN: TurnStarter = Object.freeze({ who: "app" });
 
-/** The starter of a turn that answers a message the owner sent from the app's own page. */
-export function ownerTurn(sent: { composedByApp?: true; typedParts?: readonly string[] }): TurnStarter {
+/** The starter of a turn that answers a message the owner sent, from the app's own
+ *  page or a messaging channel. */
+export function ownerTurn(sent: { composedByApp?: true; typedParts?: readonly string[]; heard?: true }): TurnStarter {
   if (sent.composedByApp) return OWNER_TURN_APP_WORDS;
-  return sent.typedParts ? { who: "owner", typedParts: sent.typedParts } : OWNER_TURN;
+  if (sent.typedParts) return { who: "owner", typedParts: sent.typedParts, ...(sent.heard ? { heard: true } : {}) };
+  return sent.heard ? OWNER_TURN_HEARD : OWNER_TURN;
 }
 
 const live = new Map<string, TurnStarter>();

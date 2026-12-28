@@ -25,7 +25,7 @@ export interface TelegramBridgeConfig {
     deliveryTarget?: string;
     preferVoiceReply?: boolean;
     intent?: "turn" | "steer";
-  }) => Promise<string | import("../whatsapp-bridge/index.js").BridgeReply | null>;
+  } & import("../messaging-bridge/inbound-file.js").InboundWords) => Promise<string | import("../whatsapp-bridge/index.js").BridgeReply | null>;
 }
 
 export type { ConnectionState } from "../messaging-bridge/connection.js";

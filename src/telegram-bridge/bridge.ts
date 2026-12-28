@@ -2,6 +2,7 @@ import { buildMessagingSessionId } from "../session/channel-registry.js";
 
 import { sanitizeChatIds } from "./allowed-chats.js";
 import { CLAIMED_REPLY, OwnerLock } from "../messaging-bridge/owner-lock.js";
+import { captionWords, type StatedWords } from "../messaging-bridge/inbound-file.js";
 import { runDmTurn } from "../messaging-bridge/dm-turn.js";
 import { backoffDelay, isNetworkFailure, type BotStatus, type BotConnectResult } from "../messaging-bridge/connection.js";
 
@@ -278,11 +279,14 @@ export class TelegramBridge {
     // voice-mirrored so the reply goes back as a voice note regardless of
     // the per-chat toggle.
     let text = typeof msg.text === "string" ? msg.text : "";
+    let words: StatedWords = { typedParts: "all" };
     if (!text) {
       text = await transcribeInboundVoice(msg, token, chatId);
+      if (text) words = { typedParts: "all", heard: true };
     }
     if (!text) {
       text = await describeNonTextMessage(msg, token) || "";
+      words = captionWords(text, msg.caption);
     }
     if (!text) return;
     if (text.length > 10000) {
@@ -299,7 +303,7 @@ export class TelegramBridge {
     return runDmTurn({
       channel: "telegram", key: chatId, onMessage: this.onMessage, running: this.running,
       message: {
-        from: chatId, name: senderName, text, sessionId,
+        from: chatId, name: senderName, text, ...words, sessionId,
         deliveryId: `update:${String(update.update_id)}`,
         deliveryFingerprint: JSON.stringify(msg),
         deliveryTarget: chatId, preferVoiceReply,

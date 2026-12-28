@@ -9,6 +9,7 @@
 // so inside its run a nudge, recall or digest row read as the user's own words.
 
 import { harnessRowKind, isAppWritten, isHarnessRow } from "../../harness-rows.js";
+import { sentByOf, type SentBy } from "../../sent-by.js";
 import { randomUUID } from "node:crypto";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { PreparedAgentRequest } from "../../agent-request/types.js";
@@ -35,8 +36,9 @@ export type SeededConversation = Pick<PreparedAgentRequest, "cleanHistory"> & { 
  * after the current message (local-prompt-split.ts recalledContextText) — a
  * harness row, so the turn's save keeps it and later messages replay it here.
  * `sentIds`: the ids the current message was sent under, kept on its row.
+ * `sentBy`: who wrote it, kept there too; a history row brings its own.
  */
-export function seedOpMessages(opId: string, prepared: SeededConversation, currentMessage: string, recalledContext: string | null = null, sentIds?: SentMessageIds): void {
+export function seedOpMessages(opId: string, prepared: SeededConversation, currentMessage: string, recalledContext: string | null = null, sentIds?: SentMessageIds, sentBy?: SentBy): void {
   let seqInTurn = 0;
   const turnIdx = 0;
   const revivalPlan = buildRevivalPlan(prepared.cleanHistory);
@@ -129,6 +131,7 @@ export function seedOpMessages(opId: string, prepared: SeededConversation, curre
       content = images ? { text: combined, images } : { text: combined };
     }
 
+    const rowSentBy = sentByOf(msg);
     const row: OpMessageRow = {
       messageId: `${SEEDED_HISTORY_PREFIX}${opId}-${turnIdx}-${seqInTurn}-${randomUUID().slice(0, 6)}`,
       opId,
@@ -138,6 +141,7 @@ export function seedOpMessages(opId: string, prepared: SeededConversation, curre
       content,
       createdAt: new Date().toISOString(),
       ...(isAppWritten(msg) ? { appWritten: true as const } : {}),
+      ...(rowSentBy ? { sentBy: rowSentBy } : {}),
     };
     appendOpMessage(row);
     seqInTurn += 1;
@@ -160,6 +164,7 @@ export function seedOpMessages(opId: string, prepared: SeededConversation, curre
     content: userContent,
     createdAt: new Date().toISOString(),
     ...(sentIds ? { sentIds } : {}),
+    ...(sentBy ? { sentBy } : {}),
   });
   if (!recalledContext) return;
   seqInTurn += 1;

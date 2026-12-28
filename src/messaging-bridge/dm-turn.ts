@@ -7,11 +7,12 @@
 import { splitMessage } from "../whatsapp-bridge/text-utils.js";
 import type { BridgeReply } from "../whatsapp-bridge/index.js";
 import { createLogger } from "../logger.js";
+import type { InboundWords, StatedWords } from "./inbound-file.js";
 
 const logger = createLogger("messaging-bridge");
 
 /** What a bridge hands the server for one inbound message (server/bootstrap-bridges.ts). */
-export interface InboundMessage {
+export interface InboundMessage extends InboundWords {
   from: string;
   name: string;
   text: string;
@@ -76,7 +77,7 @@ export interface DmTurn {
   channel: string;
   /** The conversation, for the one-turn-at-a-time lock (a chat or DM channel id). */
   key: string;
-  message: Omit<InboundMessage, "intent">;
+  message: Omit<InboundMessage, "intent"> & StatedWords;
   onMessage: InboundHandler;
   /** Conversations with a turn running, shared across the bridge's messages. */
   running: Set<string>;

@@ -23,6 +23,7 @@ import { AgentRunStore } from "../agent-store/index.js";
 import { recordMessageProvenance } from "../memory/session-message-provenance.js";
 import { markAppWritten } from "../harness-rows.js";
 import type { SentMessageIds } from "../broker-transport/vendor/message-ids.js";
+import { markSentBy, type SentBy } from "../sent-by.js";
 import { roomStore } from "./room-store.js";
 import type { TaskDelegation } from "../ops/types.js";
 import { enqueueRoomMessage, mentionsIn, targetsOf, type RoomDeps, type SaidInRoom } from "./room-turn.js";
@@ -33,13 +34,13 @@ const textOf = (content: unknown): string =>
   typeof content === "string" ? content : Array.isArray(content) ? content.map((part) => (part && typeof part === "object" && "text" in part ? String(part.text) : "")).join("") : "";
 
 /** Write one row to a chat and tell its open windows to read it again. */
-async function appendRow(ctx: SessionCtx, chatId: string, role: "user" | "assistant", content: string, sentIds?: SentMessageIds): Promise<void> {
+async function appendRow(ctx: SessionCtx, chatId: string, role: "user" | "assistant", content: string, sentIds?: SentMessageIds, sentBy?: SentBy): Promise<void> {
   await ctx.flushSession(chatId);
   const session = ctx.getOrCreateSession(chatId);
   const row = { role, content };
   recordMessageProvenance(row, { sentIds });
   // Another agent's or a helper's words, never the reply of the agent whose chat this is.
-  session.messages.push(role === "assistant" ? markAppWritten(row) : row);
+  session.messages.push(role === "assistant" ? markAppWritten(row) : markSentBy(row, sentBy));
   session.updatedAt = Date.now();
   await ctx.saveSession(session);
   ctx.broadcastAll({ type: "history_changed", sessionId: chatId });
@@ -97,14 +98,14 @@ export function roomDeps(ctx: SessionCtx): RoomDeps {
  * If `sessionId` is a room and the message @mentions its agents or helpers,
  * take it: write it, end the sender's turn (`taken`), and hand it to them.
  * True when taken; anything else is the lead's turn. `sentIds`: the ids the
- * message was sent under, kept with it.
+ * message was sent under, and `sentBy`, who wrote it: both kept with it.
  */
-export async function takeRoomMessage(ctx: SessionCtx, sessionId: string, message: string, taken: () => void, sentIds?: SentMessageIds): Promise<boolean> {
+export async function takeRoomMessage(ctx: SessionCtx, sessionId: string, message: string, taken: () => void, sentIds?: SentMessageIds, sentBy?: SentBy): Promise<boolean> {
   const room = roomStore().ofChat(sessionId);
   if (!room) return false;
   const deps = roomDeps(ctx);
   if (mentionsIn(message, targetsOf(deps, room)).length === 0) return false;
-  await appendRow(ctx, sessionId, "user", message, sentIds);
+  await appendRow(ctx, sessionId, "user", message, sentIds, sentBy);
   taken();
   void enqueueRoomMessage(deps, room.id, { speaker: { kind: "user" }, text: message });
   return true;

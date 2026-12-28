@@ -7,7 +7,8 @@ import { forwardBridgeMedia } from "./bridge-media-forward.js";
 import { runChatTurn } from "../routes/chat/run-chat-turn.js";
 import { buildChannelContext, resolveSession, type ChannelType } from "../session/router.js";
 import { getMessagingBridge, getMessagingChannelDefinition, type MessagingChannelId } from "../session/channel-registry.js";
-import { OWNER_TURN, senderLabel, type TurnStarter } from "../session/turn-starter.js";
+import { ownerTurn, senderLabel, type TurnStarter } from "../session/turn-starter.js";
+import type { InboundWords } from "../messaging-bridge/inbound-file.js";
 import type { ServerContext } from "../server-context.js";
 import type { ServerEvent } from "../types.js";
 import { isSeededHistoryRow } from "../canonical-loop/public/message-ids.js";
@@ -26,7 +27,7 @@ import {
   type InboundDeliveryClaim,
 } from "./inbound-delivery-store.js";
 
-export interface InboundChannelPayload {
+export interface InboundChannelPayload extends InboundWords {
   from: string;
   name: string;
   text: string;
@@ -43,9 +44,15 @@ export interface InboundChannelRunnerDeps {
 }
 
 /** Who sent a channel's message, as the channel's bridge knows its owner. A
- *  bridge that is not running cannot vouch for anyone. */
-export function inboundStarter(platform: MessagingChannelId, payload: Pick<InboundChannelPayload, "from" | "name">): TurnStarter {
-  if (getMessagingBridge(platform)?.isOwner(payload.from)) return OWNER_TURN;
+ *  bridge that is not running cannot vouch for anyone. Of the owner's, which of
+ *  its text they wrote: the bridge puts the description of a file round it. A stored
+ *  request that does not say (typedParts) is the owner's, and says nothing of that. */
+export function inboundStarter(platform: MessagingChannelId, payload: Pick<InboundChannelPayload, "from" | "name" | "typedParts" | "heard">): TurnStarter {
+  if (getMessagingBridge(platform)?.isOwner(payload.from)) {
+    const { typedParts, heard } = payload;
+    if (typedParts === "all") return ownerTurn({ heard });
+    return Array.isArray(typedParts) ? ownerTurn({ typedParts, heard }) : { who: "owner", unrecorded: true, ...(heard ? { heard } : {}) };
+  }
   const channel = getMessagingChannelDefinition(platform).displayName;
   return { who: "other", by: `a ${channel} message from ${senderLabel(payload.name)} (${senderLabel(payload.from)})` };
 }
@@ -70,7 +77,7 @@ export function createInboundChannelRunner(deps: InboundChannelRunnerDeps) {
         deliveryId: payload.deliveryId!, deliveryFingerprint: payload.deliveryFingerprint,
         deliveryTarget: payload.deliveryTarget,
         preferVoiceReply: payload.preferVoiceReply,
-        intent: payload.intent,
+        intent: payload.intent, typedParts: payload.typedParts, heard: payload.heard,
       },
     }) : null;
     if (delivery?.acquired && !readInboundDeliveryPlan(delivery.claim)) {

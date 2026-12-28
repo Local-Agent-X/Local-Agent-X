@@ -1,5 +1,6 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { isAppWritten, isHarnessRow, markAppWritten } from "../harness-rows.js";
+import { joinSentBy } from "../sent-by.js";
 import { addSearches, searchesOn } from "./provider-search-history.js";
 import { MODEL_REFUSAL_CODE } from "../canonical-loop/public/model-stop.js";
 import {
@@ -376,6 +377,7 @@ export function sanitizeHistory(history: ChatCompletionMessageParam[]): ChatComp
       // reloaded transcript would show the boundary sentence twice.
       const joined = addSearches({ ...last, content: `${last.content}\n${m.content}` } as ChatCompletionMessageParam, searchesOn(m));
       // Part of the joined text is the app's, whichever row brought it.
+      if (m.role === "user") joinSentBy(joined, last, m);
       coalesced[coalesced.length - 1] = isAppWritten(m) ? markAppWritten(joined) : joined;
       continue;
     }

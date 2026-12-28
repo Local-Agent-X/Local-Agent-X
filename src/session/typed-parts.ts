@@ -79,6 +79,11 @@ function claimable(said: string, parts: readonly string[]): string[] {
   return [...stretches.slice(0, -1), said.slice(last.bodyStart)];
 }
 
+/** Whether `pieces` stand in `text` in order, each after the one before it. */
+export function piecesStandIn(pieces: readonly string[], text: string): boolean {
+  return inOrder(pieces, [text]);
+}
+
 function placed(claimed: unknown, message: string): string[] | null {
   if (!Array.isArray(claimed) || claimed.length > TYPED_PARTS_MAX || !claimed.every((p): p is string => typeof p === "string")) return null;
   const parts = claimed.filter((p) => p.trim());
@@ -86,7 +91,7 @@ function placed(claimed: unknown, message: string): string[] | null {
   // piece of either gains nothing. Marks are not judged here: each reader judges
   // the whole message by its own (learned-pieces.ts, unnamed-delete-gate.ts).
   const said = userAuthoredRequest(message);
-  return inOrder(parts, [message]) && inOrder(parts.flatMap(outsidePastes), claimable(said, parts)) ? parts : null;
+  return piecesStandIn(parts, message) && inOrder(parts.flatMap(outsidePastes), claimable(said, parts)) ? parts : null;
 }
 
 /**

@@ -7,6 +7,25 @@ import { basename, join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { getRuntimeConfig } from "../config.js";
 
+/** Which of a message's text its sender wrote, named by the bridge that composed it.
+ *  Kept with the turn's record of who sent it (server/inbound-channel-runner.ts). */
+export interface InboundWords {
+  /** `all` of the text, or the pieces the sender wrote or said, in order, where the app
+   *  wrote the rest: a file's caption, words sent beside one. A bridge always says.
+   *  Absent, it is not known: the message was kept by a version that did not. */
+  typedParts?: string[] | "all";
+  /** Said in a voice note: the text is its transcript. */
+  heard?: true;
+}
+
+/** What a bridge says of a message it has just composed. */
+export type StatedWords = InboundWords & Required<Pick<InboundWords, "typedParts">>;
+
+/** The sender's own words in a described file: its caption, when the description quotes it. */
+export function captionWords(described: string, caption: unknown): StatedWords {
+  return { typedParts: typeof caption === "string" && caption.trim() && described.includes(caption) ? [caption] : [] };
+}
+
 /** Save the bytes under ~/.lax/uploads and return the absolute path. */
 export function saveInboundUpload(bytes: Buffer, prefix: string, kind: string, ext: string): string {
   const uploadsDir = join(getLaxDir(), "uploads");

@@ -6,6 +6,7 @@ import { ensureDurableDirectory, fsyncDirectory } from "../persistence/durable-d
 import { currentProcessIncarnation, processAlive } from "../persistence/process-incarnation.js";
 import { opDir } from "../ops/event-log.js";
 import { tryWithOpLock } from "../ops/op-store.js";
+import type { InboundWords } from "../messaging-bridge/inbound-file.js";
 import type { MessagingChannelId } from "../session/channel-registry.js";
 
 export interface DurableInboundReply {
@@ -44,7 +45,7 @@ export interface DurableInboundCommandPlan {
   [key: string]: string | string[] | boolean | null;
 }
 
-export interface PersistedInboundRequest {
+export interface PersistedInboundRequest extends InboundWords {
   from: string;
   name: string;
   text: string;

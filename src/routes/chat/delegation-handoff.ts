@@ -23,6 +23,9 @@ import { OP_TYPE } from "../../ops/op-types.js";
 import { appendTurnToSession } from "./append-turn.js";
 import { recordMessageProvenance } from "../../memory/session-message-provenance.js";
 import { parseSentMessageIds } from "../../broker-transport/vendor/message-ids.js";
+import { markSentBy } from "../../sent-by.js";
+import { sentByStarter } from "../../session/sent-by-starter.js";
+import { isSlashCommandExpansion } from "../../slash-commands.js";
 import { acceptanceOnce } from "./run-chat-turn/acceptance.js";
 import { opStarterStamp } from "../../ops/op-starter.js";
 import type { TurnStarter } from "../../session/turn-starter.js";
@@ -113,6 +116,8 @@ interface SessionLike {
 
 interface DelegationHandoffArgs {
   message: string;
+  /** The message as it was sent, before a command in it was expanded or taken off. */
+  sent?: string;
   sessionId: string;
   prepared: PreparedAgentRequest;
   ctx: ServerContext;
@@ -262,7 +267,10 @@ export async function runDelegationHandoff(args: DelegationHandoffArgs): Promise
     // was given (compacted), this message, ...its reply]. Only the last two
     // parts are this turn's; the rest is already in the session, in full.
     const turnRows = result.messages.slice(1 + prepared.cleanHistory.length);
-    if (turnRows[0]) recordMessageProvenance(turnRows[0], { sentIds: parseSentMessageIds(args) });
+    if (turnRows[0]) {
+      recordMessageProvenance(turnRows[0], { sentIds: parseSentMessageIds(args) });
+      markSentBy(turnRows[0], sentByStarter(startedBy, args.sent ?? message, isSlashCommandExpansion(message) ? undefined : message));
+    }
     appendTurnToSession(session, turnRows);
     session.updatedAt = Date.now();
     ctx.saveSession(session as Parameters<typeof ctx.saveSession>[0]);

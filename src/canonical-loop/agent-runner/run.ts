@@ -218,7 +218,7 @@ export async function runAgentViaCanonical(
 
   trackOpForSession(op.id, sessionId, userMessage);
   writeOp(op);
-  seedOpMessages(op.id, { cleanHistory: history, images: options.images }, userMessage, recalledContext);
+  seedOpMessages(op.id, { cleanHistory: history, images: options.images }, userMessage, recalledContext, undefined, options.sentBy);
 
   // Bridge canonical opCancel → tool-execution AbortSignal so subprocesses
   // (self_edit's claude -p, build_app's codex --full-auto) actually die on

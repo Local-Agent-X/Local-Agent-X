@@ -8,6 +8,7 @@
 import type { OpLane, OpStartedByOther } from "../ops/types.js";
 import type { ActionPreview, ToolResultStatus } from "../types.js";
 import type { SentMessageIds } from "../broker-transport/vendor/message-ids.js";
+import type { SentBy } from "../sent-by.js";
 
 // ── Canonical state machine (PRD §10) ─────────────────────────────────────
 
@@ -303,6 +304,9 @@ export interface OpMessageRow {
    *  the model is shown: buildTurnInput copies the row's fields by name and
    *  leaves this one out, for every provider. */
   sentIds?: SentMessageIds;
+  /** Who wrote this user row (sent-by.ts). Beside `content` for the same reason
+   *  as `sentIds`. */
+  sentBy?: SentBy;
   /** The app wrote this assistant row, or part of it (harness-rows.ts
    *  markAppWritten). Beside `content` for the same reason as `sentIds`. */
   appWritten?: true;

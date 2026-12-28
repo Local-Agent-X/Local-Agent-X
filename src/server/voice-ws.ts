@@ -26,6 +26,9 @@ import { buildVoiceTail } from "./voice-prompt.js";
 import { spokenTurnAbility } from "./spoken-turn-options.js";
 import type { ProviderId } from "../providers/provider-ids.js";
 import { markAppWritten, userAuthoredRows } from "../harness-rows.js";
+import { markSentBy } from "../sent-by.js";
+import { sentByStarter } from "../session/sent-by-starter.js";
+import { OWNER_TURN_HEARD } from "../session/turn-starter.js";
 import { withRecallCarried } from "../agent-request/recall-carry.js";
 import { withCompletionsCarried } from "../agent-request/completion-carry.js";
 import { OP_TYPE } from "../ops/op-types.js";
@@ -181,6 +184,7 @@ export async function setupVoiceWs(deps: {
       // What the user said, with the files they shared on the call listed first: the
       // model reads the list and the saved message keeps it, as a typed one does.
       const said = withAttachedFiles(attachments, text);
+      const sentBy = sentByStarter(OWNER_TURN_HEARD, text, said);
 
       const prepared = await prepareAgentRequest({
         // The chat's own model and think level, as a typed turn uses them.
@@ -310,6 +314,7 @@ export async function setupVoiceWs(deps: {
           ...(prepared.images.length > 0 ? { images: prepared.images as AgentOptions["images"] } : {}),
           security, toolPolicy, rbac, threatEngine,
           sessionId,
+          sentBy,
           callContext: "local",
           // A local runtime keeps a tight cap, where a degenerate model can
           // loop; a hosted one has none, as a typed turn has none (voice-model.ts).
@@ -374,7 +379,7 @@ export async function setupVoiceWs(deps: {
       const assistantRow = spokenReplyRow(finalAssistantText, aborted, searches);
       await commitVoiceTurn({
         session, sessionId, turnSignal: slot.signal, userText: text, replyText: finalAssistantText,
-        rows: withCompletionsCarried(withRecallCarried([spokenUserRow(said, prepared.images), ...carried, assistantRow], prepared.recall), prepared.backgroundCompletions),
+        rows: withCompletionsCarried(withRecallCarried([markSentBy(spokenUserRow(said, prepared.images), sentBy), ...carried, assistantRow], prepared.recall), prepared.backgroundCompletions),
         turnMessages: await voiceTurnRows(turnOpId),
         memoryManager, saveSession, recorded: prepared.backgroundCompletions,
       });

@@ -207,13 +207,14 @@ export interface IntegrationCheck {
  *   a list — the calls that do. Each is a path from the host on, or a whole
  *            address when another of the service's hosts serves it; `POST `
  *            before it when its other writes don't spend. `*` is within one
- *            segment, `**` any number of them.
+ *            segment, `**` any number of them. It is the same call in every
+ *            version of the API (`/v1/`, `/2026-07/`).
  *   graphql — the same for a GraphQL API: the path it is at, and the mutations
  *            that spend, by the vendor's own names
  *   params — for an API where the same address does many things, and what is
  *            set says which: a parameter that spends whatever it is set to
  *            ("any") or set to one of these, at any address. A body that can't
- *            be read may set one where `at` says
+ *            be read may set one
  *   method — the parameter that names the method a request is really made as,
  *            whatever it is sent as (`GET …?method=post`)
  *   batch  — the parameter that carries a list of calls
@@ -222,7 +223,7 @@ export interface IntegrationCheck {
 export type MoneyWrites = "none" | "all" | readonly string[] | {
   calls: readonly string[];
   graphql?: { path: string; mutations: readonly string[] };
-  params?: { at: readonly string[]; spend: Readonly<Record<string, "any" | readonly string[]>> };
+  params?: Readonly<Record<string, "any" | readonly string[]>>;
   method?: string;
   batch?: string;
 };

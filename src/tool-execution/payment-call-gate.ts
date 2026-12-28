@@ -14,7 +14,7 @@
  * can be relied on.
  */
 import { moneyHostOf, moneyHostOfUrl } from "../net/payment-companies.js";
-import { moneyWriteOf, onlyReads } from "../integrations/money-writes.js";
+import { bodyDecides, moneyWriteOf, onlyReads } from "../integrations/money-writes.js";
 import { mcpWriteHosts } from "../mcp-client/tool-facts.js";
 import { destinationSpecsOf, isMcpServerTool, outputOf, requestMethodOf } from "../tool-registry.js";
 import type { DestinationSpec } from "../tool-policy/tool-policies.types.js";
@@ -39,8 +39,9 @@ export function paymentCallReason(name: string, args: Record<string, unknown>, b
   const url = String(args[site.arg] ?? "");
   const company = onlyReads(method) ? null : moneyHostOfUrl(url);
   if (company) return `This sends a ${method} to ${hostOf(url)}. ${company} holds or moves money.`;
-  let service = moneyWriteOf({ url, method, body: args.body_file ? undefined : args.body });
-  if (service && args.body_file) service = moneyWriteOf({ url, method, body: bodyInFile() });
+  // Where the body decides, a file's is read before anything is judged.
+  const body = args.body_file ? (bodyDecides(url) ? bodyInFile() : undefined) : args.body;
+  const service = moneyWriteOf({ url, method, body, unread: !!args.body_file && body === undefined });
   return service ? `This sends a ${method} to ${hostOf(url)}, which can charge you or move money through ${service}.` : null;
 }
 

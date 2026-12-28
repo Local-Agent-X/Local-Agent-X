@@ -18,8 +18,11 @@ import type { IntegrationDeclaration, MoneyWrites } from "./types.js";
 export interface ApiRequest {
   url: string;
   method: string;
-  /** What is sent; undefined when it can't be read here (a file). */
+  /** What is sent; undefined when nothing is, or it is `unread`. */
   body: unknown;
+  /** Something is sent and what it says is not known (a file that can't be
+   *  opened). Where the body decides, it may say anything. */
+  unread?: boolean;
 }
 
 const READING_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -28,7 +31,7 @@ export const onlyReads = (method: string): boolean => READING_METHODS.has(method
 const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The host of the service's API; a `{{SITE}}` in it stands for one label. */
-function servesHost(d: IntegrationDeclaration, host: string): boolean {
+function servesHost(d: Pick<IntegrationDeclaration, "baseUrl">, host: string): boolean {
   const own = /^https:\/\/([^/]+)/.exec(d.baseUrl)?.[1]?.toLowerCase();
   if (!own) return false;
   const pattern = own.split(/\{\{\w+\}\}/).map(literal).join("[^.]+");
@@ -67,10 +70,10 @@ function fieldsOf(body: string): unknown {
 }
 
 /** What a request sets, in its address and its body (JSON or a form); `read` is
- *  false when there is a body, or may be, and it can't be told what it sets. */
+ *  false when there is a body and it can't be told what it sets. */
 function paramsOf(address: URL, body: unknown): { params: Record<string, unknown>; read: boolean } {
   const inAddress = Object.fromEntries(address.searchParams);
-  const sent = typeof body === "string" ? fieldsOf(body) : body;
+  const sent = typeof body === "string" ? fieldsOf(body) : body ?? {};
   const read = sent !== null && typeof sent === "object" && !Array.isArray(sent);
   return { params: { ...inAddress, ...(read ? sent as object : {}) }, read };
 }
@@ -91,23 +94,35 @@ function callsIn(batch: unknown, address: URL): ApiRequest[] | null {
 }
 
 /** Whether what the request sets, or a call it carries, spends. */
-function setsMoney({ params, batch }: WrittenWrites, d: IntegrationDeclaration, address: URL, host: string, { method, body }: ApiRequest): boolean {
+function setsMoney({ params, batch }: WrittenWrites, address: URL, { body, unread }: ApiRequest): boolean {
   if (!params && !batch) return false;
   const sent = paramsOf(address, body);
+  // Such a service takes the same settings at any address, a new one's too.
+  if (unread || !sent.read) return true;
   if (batch && batch in sent.params) {
     const calls = callsIn(sent.params[batch], address);
     if (!calls || calls.some((call) => moneyWriteOf(call) !== null)) return true;
   }
-  if (!params) return false;
-  const spends = Object.entries(params.spend).some(([name, to]) => name in sent.params && (to === "any" || to.includes(String(sent.params[name]).toUpperCase())));
-  return spends || (!sent.read && params.at.some((call) => isCall(call, d, host, method, address.pathname)));
+  return Object.entries(params ?? {}).some(([name, to]) => name in sent.params && (to === "any" || to.includes(String(sent.params[name]).toUpperCase())));
+}
+
+/** A segment that says which version of the API is called: `v21.0`, `2026-07`. */
+const VERSION = /^(?:v\d[\w.]*|\d{4}-\d{2}(?:-\d{2})?)$/i;
+const unversioned = (path: string): string => path.split("/").filter((part) => !VERSION.test(part)).join("/");
+
+/** Whether a declared path is this one. A purchase is the same purchase in
+ *  every version of the API, so this is the one place versions are dealt with:
+ *  the path fits as written, or with the versions left out of both. */
+export function pathMatches(pattern: string, pathname: string): boolean {
+  const path = plainPath(pathname);
+  return fits(pattern, path) || fits(unversioned(pattern), unversioned(path));
 }
 
 /** `*` is within one segment; `**` is any number of them, at the end at least one. */
-export function pathMatches(pattern: string, pathname: string): boolean {
+function fits(pattern: string, path: string): boolean {
   const parts = pattern.split("/").map((part, i, all) => (part === "**" ? (i === all.length - 1 ? ".+" : "(?:.+/)?") : part.split("*").map(literal).join("[^/]+")));
-  const source = parts.reduce((path, part, i) => `${path}${i === 0 || parts[i - 1] === "(?:.+/)?" ? "" : "/"}${part}`, "");
-  return new RegExp(`^${source}$`, "i").test(plainPath(pathname));
+  const source = parts.reduce((so, part, i) => `${so}${i === 0 || parts[i - 1] === "(?:.+/)?" ? "" : "/"}${part}`, "");
+  return new RegExp(`^${source}$`, "i").test(path);
 }
 
 /** A call as a declaration writes it: `[METHOD ]path`, or a whole address. */
@@ -121,8 +136,17 @@ function isCall(call: string, d: IntegrationDeclaration, host: string, method: s
   return (want.host ? want.host === host : servesHost(d, host)) && (!want.method || want.method === method.toUpperCase()) && pathMatches(want.path, pathname);
 }
 
+/** Whether what is sent there decides if it spends: a body from a file has to
+ *  be read before the call is judged, whatever its path. */
+export function bodyDecides(url: string): boolean {
+  let host: string;
+  try { host = canonicalizeHost(new URL(url).hostname); } catch { return false; }
+  return BUILTIN_INTEGRATIONS.some(({ moneyWrites = "none", ...d }) =>
+    typeof moneyWrites === "object" && "calls" in moneyWrites && !!(moneyWrites.graphql || moneyWrites.params || moneyWrites.batch) && servesHost(d, host));
+}
+
 /** The service whose money this request spends or moves, or null. */
-export function moneyWriteOf({ url, method: sentAs, body }: ApiRequest): string | null {
+export function moneyWriteOf({ url, method: sentAs, body, unread }: ApiRequest): string | null {
   let at: URL;
   try { at = new URL(url); } catch { return null; }
   const host = canonicalizeHost(at.hostname);
@@ -138,9 +162,9 @@ export function moneyWriteOf({ url, method: sentAs, body }: ApiRequest): string 
     if (graphql && isCall(graphql.path, d, host, method, at.pathname)) {
       // One in the address counts whatever the method: what it says is what is asked for.
       const written = documentInAddress(at);
-      if ((written && graphqlMayRun(written, graphql.mutations)) || (!reads && graphqlMayRun(body, graphql.mutations))) return true;
+      if ((written && graphqlMayRun(written, graphql.mutations)) || (!reads && graphqlMayRun(unread ? undefined : body, graphql.mutations))) return true;
     }
-    return !reads && (calls.some((call) => isCall(call, d, host, method, at.pathname)) || (servesHost(d, host) && setsMoney(writes, d, at, host, { url, method, body })));
+    return !reads && (calls.some((call) => isCall(call, d, host, method, at.pathname)) || (servesHost(d, host) && setsMoney(writes, at, { url, method, body, unread })));
   });
   return spends?.name ?? null;
 }

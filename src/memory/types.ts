@@ -312,6 +312,9 @@ export interface RetainedFact {
   evidenceFor: string[];
   evidenceAgainst: string[];
   sourceFile: string;
+  /** The source its label is read from, when `sourceFile` only says it is protected as
+   *  the user's (fact-provenance-label.ts FactSource, schema v25). */
+  labelSource?: string | null;
   sourceLine: number;
   /** WRITE time — when this fact was indexed, not when the thing happened. */
   timestamp: number;

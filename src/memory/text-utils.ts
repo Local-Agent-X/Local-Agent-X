@@ -21,6 +21,39 @@
  *  word in them (서울, 東京) carries meaning the way a long Latin word does. */
 const SYLLABIC = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
+/** Scripts written without a space between words: splitWords gives a whole sentence as
+ *  one word, and nothing in the text says where one of its words ends. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u;
+
+const DIGIT = /\p{N}/u;
+
+/** Whether `mark` joins what stands on its two sides into one word: an apostrophe, a
+ *  hyphen or an en dash between letters or digits ("can't", "non-smoker", "3\u20135"), and
+ *  between digits what a number, a fraction, a time or a range is written with. */
+const joins = (left: string, mark: string, right: string): boolean =>
+  /^['\u2019\-\u2010\u2011\u2013]$/.test(mark) ? WORD_CHAR.test(left) && WORD_CHAR.test(right)
+    : /^[.,:/\u2014\u2044\u2212\u066B\u066C]$/.test(mark) && DIGIT.test(left) && DIGIT.test(right);
+/** Whether a space inside a number stands at `at`: "10 000", "1 1/2", "1 \u00BD". */
+const spacedNumber = (text: string, at: number): boolean =>
+  text[at] === " " && /(?:^|\P{N})\p{Nd}{1,3}$/u.test(text.slice(Math.max(0, at - 5), at))
+    && /^(?:\p{Nd}{3}(?!\p{N})|\p{Nd}+[/\u2044]\p{Nd}|\p{No})/u.test(text.slice(at + 1, at + 9));
+/** The sign of the number after it, or of the currency mark before that number. */
+const SIGN = /^[+\-\u2010-\u2013\u2212\u00B1]$/;
+
+/** Whether `text` can be cut at `at` without cutting a word in two: a run of splitWords',
+ *  with what joins runs into one word, and a number with its sign. In a script without spaces it can be cut between
+ *  any two characters, never before a mark. */
+export function isWordEdge(text: string, at: number): boolean {
+  const [before = "", beforeThat = ""] = [...text.slice(Math.max(0, at - 4), at)].reverse();
+  const [after = "", afterThat = ""] = [...text.slice(at, at + 4)];
+  if (joins(beforeThat, before, after) || joins(before, after, afterThat)) return false;
+  if (SIGN.test(before) && /[\p{N}\p{Sc}]/u.test(after) && !WORD_CHAR.test(beforeThat)) return false;
+  if (spacedNumber(text, at - 1) || spacedNumber(text, at)) return false;
+  if (!WORD_CHAR.test(before) || !WORD_CHAR.test(after)) return true;
+  return !/\p{M}/u.test(after) && (UNSPACED.test(before) || UNSPACED.test(after));
+}
+
 /** A text's words, lowercased, in any script: its runs of letters, marks and
  *  digits. Marks are part of a word: splitting on them cuts a Hindi, Thai or
  *  vowelled Arabic word into single letters, which every length filter then

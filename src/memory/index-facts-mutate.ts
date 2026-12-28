@@ -1,8 +1,8 @@
 import type Database from "better-sqlite3";
 import type { FactKind, RetainedFact } from "./types.js";
 import { DEFAULT_MEMORY_CONFIG } from "./types.js";
-import { escapeLike, rowToFact, slugify } from "./utils.js";
-import { retain, invalidateFact } from "./index-facts.js";
+import { escapeLike, parseFactLine, rowToFact, slugify } from "./utils.js";
+import { retain, invalidateFact, sameTextBacked, sourceToStore } from "./index-facts.js";
 import { backgroundMayEnd } from "./index-facts-invalidate.js";
 import { isUserReported } from "./fact-provenance-label.js";
 import { findContradictions } from "./contradiction-sweep.js";
@@ -49,6 +49,8 @@ export interface OneFactResult {
   fact?: RetainedFact;
   /** remember: `fact` is a current fact that already said this; nothing new was saved. */
   alreadySaved?: boolean;
+  /** That fact gained the user's words from this save (index-facts.ts sameTextBacked). */
+  gained?: boolean;
   newFactId?: number;
   oldFactId?: number;
   indexFailed?: boolean;
@@ -90,18 +92,19 @@ export function rememberFact(
   // other words is what filled memory with repeats (fact-repeats.ts). It is
   // reinforced, as a fact that came up again, and nothing new is saved.
   const sourceFile = opts?.sourceFile ?? "agent-tool";
-  const said = findRepeatOf(db, hasFts, {
-    content: trimmed,
-    entities: deriveEntitySlugs(trimmed, [], loadKnownEntitySlugs(db)),
-    provenance: opts?.promotion?.origin ?? null,
-    sourceFile,
+  const entities = deriveEntitySlugs(trimmed, [], loadKnownEntitySlugs(db));
+  const source = sourceToStore(sourceFile, opts?.promotion);
+  const same = sameTextBacked(db, parseFactLine(bullet.slice(2))?.content ?? trimmed, source, opts?.promotion);
+  const said = same?.fact ?? findRepeatOf(db, hasFts, {
+    content: trimmed, entities, provenance: opts?.promotion?.origin ?? null, sourceFile: source.sourceFile,
   });
   if (said?.id !== undefined) {
     // The save was asked for and answered: its capability is checked and spent
     // here exactly as retain() would, so a replay is refused the same way.
     assertMemoryPromotionAllowed(bullet, opts?.promotion?.target ?? "memory:retain", opts?.promotion);
+    const gained = same?.gain?.();
     reinforceFacts(db, [said.id]);
-    return { ok: true, fact: said, alreadySaved: true };
+    return { ok: true, fact: gained ?? said, alreadySaved: true, ...(gained ? { gained: true } : {}) };
   }
   const facts = retain(db, hasFts, bullet, sourceFile, 0, opts?.promotion);
   if (facts.length === 0) {
@@ -246,7 +249,9 @@ export function updateFact(
   if (bulletSpansLines(bullet)) {
     return { ok: false, error: "corrected fact must be a single line" };
   }
-  const newFacts = retain(db, hasFts, bullet, opts?.sourceFile ?? "agent-tool", 0, opts?.promotion);
+  const source = opts?.sourceFile ?? "agent-tool";
+  const told = oldFact.provenance == null || isUserReported(oldFact);
+  const newFacts = retain(db, hasFts, bullet, source, 0, opts?.promotion, undefined, told);
   if (newFacts.length === 0) {
     return { ok: false, error: "new content is duplicate of an existing fact" };
   }

@@ -27,14 +27,13 @@ import {
   cleanTurnForModelSelfSave,
   describePromotionForHuman,
   isFactDbPromotion,
+  savesOwnStatements,
   stampApprovedMemoryPromotion,
   stampCleanModelPromotion,
   stampTaintedModelPromotion,
   stampTrustedSitePromotion,
   stampAgentOwnNotesPromotion,
-  stampTrustedUserPromotion,
   taintedPromotionQuotaExhausted,
-  trustedCurrentUserEvidence,
 } from "../memory/promotion-gate.js";
 import { memoryPromotionRequestOf, promotionCardArgs } from "./memory-promotion-request.js";
 import { externalSourcesOf, hasExternalIngestion } from "../data-lineage/external.js";
@@ -44,7 +43,7 @@ import { AGENT_NOTES_TARGET } from "../memory/agent-notes.js";
 import { sessionExposed } from "./injection-exposure.js";
 import { classifyShellTier, isShellTierTool } from "./shell-approval-tier.js";
 import { getSandboxStatus } from "../sandbox/index.js";
-import { ownerTyped, takeUnnamedDeleteDecision, UNNAMED_DELETE_DECLINED_TEXT, UNNAMED_DELETE_USE_TRASH_TEXT } from "./unnamed-delete-gate.js";
+import { takeUnnamedDeleteDecision, UNNAMED_DELETE_DECLINED_TEXT, UNNAMED_DELETE_USE_TRASH_TEXT } from "./unnamed-delete-gate.js";
 import { secretEnvGate } from "./secret-env-approval.js";
 import { createLogger } from "../logger.js";
 import { attendedRun, buildRunsUnasked, nobodyWatching, parkOrRefuse, takeUserGrant, unattendedAdvice } from "./deferred-call.js";
@@ -122,24 +121,13 @@ function logCard(ctx: Parameters<Phase>[0], need: string): void {
 }
 
 /**
- * The memory saves that need no card, each stamped with why: what the owner
- * typed this turn, the model's own reasoning on a clean session, or a personal
+ * The memory saves that need no card, each stamped with why: the owner's own
+ * words, the model's own reasoning on a clean session, or a personal
  * agent that read only sites its user trusts it to learn from. True when the
  * save was stamped and may go on; false falls through to the rules after.
  */
 function savesWithoutACard(ctx: ToolCallContext, promotion: MemoryPromotionRequest, sessionClean: boolean): boolean {
   const prior = ctx.priorMessages as unknown[] | undefined;
-  // Session-level external-ingestion taint (data-lineage/external.ts)
-  // downgrades "trusted current-user evidence" to risky: once this session
-  // has seen off-box content (web/browser/MCP/email), a user-looking span may
-  // itself be laundered injection, so the silent stamp-and-continue path is
-  // off — the promotion falls through to interactive approval (and therefore
-  // hard-blocks in unattended runs, same as any risky promotion).
-  const trustedEvidence = sessionClean ? trustedCurrentUserEvidence(promotion, ownerTyped(ctx, "turn")) : null;
-  if (trustedEvidence) {
-    stampTrustedUserPromotion(ctx.args, promotion, trustedEvidence);
-    return true;
-  }
   // Clean-session model self-save: on a session that never ingested external
   // (untrusted off-box) content — and whose current turn carries no
   // external-untrusted marker anywhere, tool results included — the model may
@@ -147,8 +135,10 @@ function savesWithoutACard(ctx: ToolCallContext, promotion: MemoryPromotionReque
   // laundered to guard against. Memory prompts therefore only appear once a
   // session has touched off-box content (web/browser/MCP/email); that
   // session-level taint OR a turn-level untrusted marker falls the promotion
-  // through to interactive approval, same as any risky one.
-  if (sessionClean && cleanTurnForModelSelfSave(prior)) {
+  // through to interactive approval, same as any risky one. What is word for
+  // word the user's own statement (promotion-gate.ts savesOwnStatements) needs
+  // only the clean session: a marker elsewhere in the turn put nothing in it.
+  if (sessionClean && (savesOwnStatements(promotion) || cleanTurnForModelSelfSave(prior))) {
     stampCleanModelPromotion(ctx.args, promotion);
     return true;
   }

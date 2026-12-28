@@ -21,13 +21,21 @@ export interface BatchFactResult {
   /** saved / already: "#id: content" (already: a current fact that said it);
    *  blocked: the gate's reason; skipped: why nothing landed. */
   detail: string;
+  /** already: what the save added to that fact (addedTo). */
+  added?: string;
+}
+
+/** What a save that found its fact already there says it added to it. */
+export function addedTo({ gained, fact }: { gained?: boolean; fact?: { userQuote?: string | null } }): string {
+  if (!gained) return ", nothing added";
+  return fact?.userQuote ? "; their words are now kept with it" : "; it is now protected as theirs";
 }
 
 export function saveFactsBatch(
   memory: MemoryIndex,
   facts: string[],
   contexts: MemoryPromotionContext[],
-  opts: { kind?: FactKind; confidence: number; sourceFile: string; target: string; sourceMessageId?: string; by?: "agent" | "background" },
+  opts: { kind?: FactKind; confidence: number; sourceFileOf: (promotion: MemoryPromotionContext) => string; target: string; sourceMessageId?: string; by?: "agent" | "background" },
 ): BatchFactResult[] {
   return facts.map((fact, i) => {
     if (i >= MAX_FACTS_PER_CALL) {
@@ -43,7 +51,7 @@ export function saveFactsBatch(
       const result = memory.rememberFact(gated, {
         kind: opts.kind,
         confidence: opts.confidence,
-        sourceFile: opts.sourceFile,
+        sourceFile: opts.sourceFileOf(promotion),
         promotion,
         sourceMessageId: opts.sourceMessageId,
         by: opts.by,
@@ -53,7 +61,7 @@ export function saveFactsBatch(
       }
       const f = result.fact!;
       if (result.alreadySaved) {
-        return { fact, status: "already" as const, detail: `#${f.id}: ${displayContent(f).slice(0, 80)}` };
+        return { fact, status: "already" as const, added: addedTo(result), detail: `#${f.id}: ${displayContent(f).slice(0, 80)}` };
       }
       const indexNote = result.indexFailed
         ? ` (keyword index failed: ${result.indexError ?? "facts_fts insert error"})`
@@ -78,7 +86,7 @@ export function batchReport(results: BatchFactResult[], label: string): { conten
     r.status === "saved"
       ? `SAVED ${r.detail}`
       : r.status === "already"
-        ? `ALREADY SAVED, nothing added: ${r.detail}`
+        ? `ALREADY SAVED${r.added}: ${r.detail}`
       : r.status === "blocked"
         ? `BLOCKED (${r.detail}): ${r.fact.slice(0, 80)}`
         : `NOT SAVED (${r.detail}): ${r.fact.slice(0, 80)}`,

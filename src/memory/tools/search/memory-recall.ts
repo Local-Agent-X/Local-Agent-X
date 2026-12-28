@@ -135,7 +135,7 @@ export function memoryRecallTool(memory: MemoryIndex) {
             const origin = f.provenance ? `, origin=${f.provenance}` : "";
             // The exact message it was saved from: search_past_sessions(message_id) reads it.
             const from = f.sourceMessageId ? `, from message ${f.sourceMessageId}` : "";
-            return `[${i + 1}] [${f.kind}]${conf}${ents} ${f.content} — ${date} (${f.sourceFile}#L${f.sourceLine}${origin}${from})${quotes.get(f) ?? ""}`;
+            return `[${i + 1}] [${f.kind}]${conf}${ents} ${f.content} — ${date} (${f.labelSource ?? f.sourceFile}#L${f.sourceLine}${origin}${from})${quotes.get(f) ?? ""}`;
           })
           .join("\n");
         sections.push(`Retained facts (${facts.length}):\n${formatted}`);

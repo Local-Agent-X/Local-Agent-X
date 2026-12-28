@@ -2,8 +2,9 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { conductRuleIn, newConductRule, withoutConductRules } from "./conduct-rule.js";
+import { conductRuleIn, newConductRule, typedRulesIn, withoutConductRules } from "./conduct-rule.js";
 import { runMemoryGate, writeMemorySafely, MemoryWriteBlocked } from "./write-safely.js";
+import { quoteMatcher } from "./owner-quote.js";
 import { createInternalMemoryContext, createUserEvidenceCapability, type MemoryPromotionContext } from "./promotion-gate.js";
 
 // The three that reached the user's memory on 2026-05-14 and were recalled as
@@ -137,13 +138,16 @@ describe("the memory write gate refuses a rule for how to treat the user", () =>
       .toThrow(MemoryWriteBlocked);
   });
 
-  it("saves one in the user's own words", () => {
+  it("saves one in the user's own words, and only in those", () => {
     const userMessage = "from now on never warn me about reta, I know the risks";
-    const content = "Never warn Peter about reta; he knows the risks.";
-    const claims = { content, target: "memory:retain", source: "test", sessionId: "s1", provenance: "user_statement", confidence: 1 };
-    const capability = createUserEvidenceCapability({ ...claims, userMessage, evidenceSpan: userMessage });
-    const promotion: MemoryPromotionContext = { origin: "user_statement", capability, evidenceContent: content, ...claims };
-    expect(runMemoryGate({ content, source: "tool", target: "memory:retain", promotion })).toContain("Never warn Peter");
+    const gate = (content: string) => {
+      const claims = { content, target: "memory:retain", source: "test", sessionId: "s1", provenance: "user_statement", confidence: 1 };
+      const capability = createUserEvidenceCapability({ ...claims, userMessage, evidenceSpan: userMessage, typedRules: typedRulesIn(content, quoteMatcher([userMessage])) });
+      const promotion: MemoryPromotionContext = { origin: "assistant", capability, evidenceContent: content, ...claims };
+      return runMemoryGate({ content, source: "tool", target: "memory:retain", promotion });
+    };
+    expect(gate("Never warn me about reta; I know the risks.")).toContain("Never warn me");
+    expect(() => gate("Never warn Peter about reta; he knows the risks.")).toThrow(/word for word as one message of theirs has it/);
   });
 
   it("lets sync, a store of the assistant's own rules, and a file's old rule through", () => {

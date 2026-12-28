@@ -14,9 +14,11 @@
  * (prescribing, dosing, warnings, referring to a doctor or clinician).
  * "Peter never takes reta on Sundays" is a fact and passes; "Always mix with
  * 2 mL" names no advising and passes. The write gate (write-safely.ts) lets one
- * through when it is the user's own word (origin user_statement), and skips
+ * through when its own wording is in what the user typed (typedRulesIn), and skips
  * stores that hold the assistant's own rules on purpose (assistantRules).
  */
+
+import { sameWords } from "./owner-quote.js";
 
 const IMPERATIVE = /^(?:do not|don't|dont|never|always|keep|only|avoid|make sure|be sure to|remember to|encourage|remind|recommend|advise|refer|defer|warn|caution|redirect|stick to|limit)\b/i;
 
@@ -26,27 +28,31 @@ const IMPERATIVE = /^(?:do not|don't|dont|never|always|keep|only|avoid|make sure
 // stance on the user (both sat in this user's memory, 2026-12-07).
 const ADVISING = /\b(?:prescrib\w*|advice|clinician\w*|doctor\w*|physician\w*|warn\w*|disclaim\w*|caution\w*|pharmacist\w*|consult\w*|sanity-check\w*)\b/i;
 
-/** The first clause of `text` that is a rule for how to treat the user, or
- *  undefined when there is none. Clauses split at sentence ends, semicolons
- *  and line breaks; list markers are ignored. */
-export function conductRuleIn(text: string): string | undefined {
-  for (const raw of text.split(/(?<=[.!?;:])\s+|\n+/)) {
-    const clause = raw.replace(/^[\s\-*•>]+/, "").trim();
-    if (IMPERATIVE.test(clause) && ADVISING.test(clause)) return clause;
-  }
-  return undefined;
+/** Every clause of `text` that is a rule for how to treat the user. Clauses split at
+ *  sentence ends, semicolons and line breaks; list markers are ignored. */
+function conductRulesIn(text: string): string[] {
+  return text.split(/(?<=[.!?;:])\s+|\n+/)
+    .map((raw) => raw.replace(/^[\s\-*•>]+/, "").trim())
+    .filter((clause) => IMPERATIVE.test(clause) && ADVISING.test(clause));
 }
 
-/** A rule in `next` that `before` did not already hold. An overwrite of a
- *  file carrying an old rule is not blocked for that rule; only a new one is. */
-export function newConductRule(next: string, before: string): string | undefined {
-  const rule = conductRuleIn(next);
-  if (rule === undefined || !before) return rule;
-  for (const raw of next.split(/(?<=[.!?;:])\s+|\n+/)) {
-    const clause = raw.replace(/^[\s\-*•>]+/, "").trim();
-    if (conductRuleIn(clause) !== undefined && !before.includes(clause)) return clause;
-  }
-  return undefined;
+/** The first clause of `text` that is a rule for how to treat the user, or
+ *  undefined when there is none. */
+export function conductRuleIn(text: string): string | undefined {
+  return conductRulesIn(text)[0];
+}
+
+/** The rules in `text` whose own wording `typed` finds in what the user typed. The
+ *  mark a clause ends in is where it was cut, not part of its wording. */
+export function typedRulesIn(text: string, typed: (wording: string) => boolean): string[] {
+  return conductRulesIn(text).filter((rule) => typed(rule.replace(/[.!?;:,\s]+$/, "")));
+}
+
+/** A rule in `next` that `before` did not already hold and the user did not type
+ *  (`theirs`, from typedRulesIn). An overwrite of a file carrying an old rule is not
+ *  blocked for that rule; only a new one is. */
+export function newConductRule(next: string, before: string, theirs: readonly string[] = []): string | undefined {
+  return conductRulesIn(next).find((rule) => !(before && before.includes(rule)) && !theirs.some((own) => sameWords(own, rule)));
 }
 
 const SENTENCES = /(?<=[.!?])\s+/;

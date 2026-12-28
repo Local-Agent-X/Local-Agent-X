@@ -26,6 +26,7 @@ process.env.LAX_DATA_DIR = dataDir;
 const SAID = "I moved to Tacoma and work nights at the harbor";
 const SAVED = "User moved to Tacoma and works nights at the harbor";
 const OWN_WORDS = "User prefers a quiet neighbourhood by the water";
+const QUOTE = "work nights at the harbor";
 
 vi.mock("../classifiers/identity-extract.js", () => ({
   extractIdentityFactsWithLLM: async (userMessage: string) => ({
@@ -128,7 +129,7 @@ describe("a fact saved with the remember tool", () => {
     ["typed", "agent-tool:user-statement"],
   ])("whose words are found in a %s message is stored as %s", async (turn, source) => {
     await startTurn(turn);
-    await call("remember", { content: SAVED, provenance: "user_statement" });
+    await call("remember", { content: SAID, quote: SAID, provenance: "user_statement" });
     const [fact] = facts();
     expect(fact).toMatchObject({ provenance: "user_statement", sourceFile: source });
     const label = factTrustSuffix(fact.sourceFile);
@@ -139,9 +140,9 @@ describe("a fact saved with the remember tool", () => {
   it.each<[Turn, string]>([
     ["spoken", "agent-tool:auto-model-clean-user-statement:heard"],
     ["typed", "agent-tool:auto-model-clean-user-statement"],
-  ])("as the user's in the agent's words, in a %s turn, is stored as %s and kept as well", async (turn, source) => {
+  ])("as the user's in the agent's words, with their quote, in a %s turn, is stored as %s and kept as well", async (turn, source) => {
     await startTurn(turn);
-    await call("remember", { content: OWN_WORDS, provenance: "user_statement" });
+    await call("remember", { content: OWN_WORDS, quote: QUOTE, provenance: "user_statement" });
     const [fact] = facts();
     expect(fact).toMatchObject({ provenance: "assistant", sourceFile: source });
     expect(factTrustSuffix(fact.sourceFile)).toContain("reported by user, in the agent's words");
@@ -158,9 +159,9 @@ describe("a fact saved with the remember tool", () => {
 
   it("marks every fact of a batch, and a correction", async () => {
     await startTurn("spoken");
-    await call("remember", { facts: [OWN_WORDS, "User keeps two bicycles in the garage"], provenance: "user_statement" });
+    await call("remember", { facts: [OWN_WORDS, "User keeps two bicycles in the garage"], quotes: [QUOTE, QUOTE], provenance: "user_statement" });
     expect(facts().map((f) => f.sourceFile)).toEqual(Array(2).fill("agent-tool:auto-model-clean-user-statement:heard"));
-    await call("update_fact", { query: "two bicycles", content: "User keeps three bicycles in the garage", provenance: "user_statement" });
+    await call("update_fact", { query: "two bicycles", content: "User keeps three bicycles in the garage", quote: QUOTE, provenance: "user_statement" });
     const corrected = facts().find((f) => f.content.includes("three bicycles"));
     expect(corrected?.sourceFile).toBe("agent-tool:auto-model-clean-user-statement:heard");
   });
@@ -168,7 +169,7 @@ describe("a fact saved with the remember tool", () => {
   it("in the typed turn after a spoken one is not marked", async () => {
     await startTurn("spoken");
     await startTurn("typed");
-    await call("remember", { content: SAVED, provenance: "user_statement" });
+    await call("remember", { content: SAID, quote: SAID, provenance: "user_statement" });
     expect(facts()[0].sourceFile).toBe("agent-tool:user-statement");
   });
 
@@ -178,7 +179,8 @@ describe("a fact saved with the remember tool", () => {
   it("from text typed while a spoken turn runs is marked with that turn", async () => {
     await startTurn("spoken");
     await call("remember", { content: SAVED, provenance: "user_statement" }, ["what is the weather like?", `${MID_TURN_TEXT_PREFIX}${SAID}`]);
-    expect(facts()[0]).toMatchObject({ provenance: "assistant", sourceFile: "agent-tool:auto-model-clean-user-statement:heard" });
+    expect(facts()[0]).toMatchObject({ provenance: "assistant", sourceFile: "agent-tool:auto-model-clean-user-statement:heard:unbacked" });
+    expect(factTrustSuffix(facts()[0].sourceFile)).toBe(factTrustSuffix("agent-tool:auto-model-clean-user-statement:heard"));
   });
 
   it.each<[Turn, string]>([
@@ -186,7 +188,7 @@ describe("a fact saved with the remember tool", () => {
     ["typed", "agent-tool:user-statement"],
   ])("by a call that lands after a %s turn was stopped is stored as %s", async (turn, source) => {
     await startTurn(turn);
-    await call("remember", { content: SAVED, provenance: "user_statement" }, [SAID], pressStop);
+    await call("remember", { content: SAID, quote: SAID, provenance: "user_statement" }, [SAID], pressStop);
     expect(facts()[0].sourceFile).toBe(source);
   });
 
@@ -214,14 +216,14 @@ describe("a fact saved without a tool call after the turn", () => {
       sessionId: session, turnSignal: slot!.signal, rows, turnMessages: null, userText: SAID, replyText: REPLY,
       memoryManager: new MemoryManager(memory), saveSession: () => {},
     })).toBe(true);
-    expect(facts()[0]).toMatchObject({ content: SAVED, provenance: "user_statement", sourceFile: "agent-tool:user-statement:heard" });
+    expect(facts()[0]).toMatchObject({ content: SAVED, provenance: "assistant", sourceFile: "agent-tool:auto-model-clean-user-statement:heard" });
   });
 
   it("from a typed turn is not, even right after a spoken one", async () => {
     await startTurn("spoken");
     await startTurn("typed");
     await new MemoryManager(memory).persistTurn({ userMessage: SAID, agentResponse: REPLY, sessionId: session, turnMessages: null });
-    expect(facts()[0]).toMatchObject({ content: SAVED, provenance: "user_statement", sourceFile: "agent-tool:user-statement" });
+    expect(facts()[0]).toMatchObject({ content: SAVED, provenance: "assistant", sourceFile: "agent-tool:auto-model-clean-user-statement" });
   });
 });
 

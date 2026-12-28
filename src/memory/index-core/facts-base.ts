@@ -123,7 +123,7 @@ export abstract class MemoryFactsBase {
     const result = withFactActor(this.db, opts?.by ?? "agent", () => FactsMutate.rememberFact(this.db, this.hasFts, content, opts), { unlessSet: true });
     // A fact that was already saved keeps the message it came from, and its page did not change.
     if (result.fact && !result.alreadySaved) this.recordSourceMessage(result.fact, opts?.sourceMessageId);
-    if (result.fact && !result.alreadySaved) this.refreshEntityPages([result.fact]);
+    if (result.fact && (!result.alreadySaved || result.gained)) this.refreshEntityPages([result.fact]);
     return result;
   }
 

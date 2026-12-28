@@ -6,12 +6,50 @@ import { deriveEntitySlugs, loadKnownEntitySlugs } from "./entity-derive.js";
 
 // Ending a fact's validity, and who may: index-facts-invalidate.ts.
 import { alreadySaid, invalidateFact, resolverMayEnd, savedFromMessage } from "./index-facts-invalidate.js";
+import { backedSource, fromUntrustedSource, isUnbacked, isUserReported, unbackedSource, type FactSource } from "./fact-provenance-label.js";
+import { sameWords } from "./owner-quote.js";
 import { findResolverCandidates } from "./resolver-candidates.js";
 export { invalidateFact, validityStats, type InvalidationActor } from "./index-facts-invalidate.js";
 
 import { createLogger } from "../logger.js";
-import { assertMemoryPromotionAllowed, keptQuoteOf, type MemoryPromotionContext } from "./promotion-gate.js";
+import { assertMemoryPromotionAllowed, hasFoundQuote, keptQuoteOf, type MemoryPromotionContext } from "./promotion-gate.js";
 const logger = createLogger("memory.index-facts");
+
+/** The source a save is stored with. `declared`: what the call says it is. `corrects`:
+ *  it replaces a fact the user told the agent, which stays protected as that one was. */
+export function sourceToStore(declared: string, promotion: MemoryPromotionContext | undefined, corrects = false): FactSource {
+  if (promotion?.origin === "user_statement") return { sourceFile: declared };
+  if (corrects || hasFoundQuote(promotion)) return backedSource(declared);
+  return promotion?.origin === "assistant" ? unbackedSource(declared) : { sourceFile: declared };
+}
+
+/**
+ * The current fact that already has this very text, but for case and spacing, when a
+ * save brings the user's words for it: protected already, it stays as it is; saved as
+ * theirs with nothing found of them, `gain` gives it the words and the protection in
+ * place, once the save is allowed. `content` is the text as it would be stored.
+ */
+export function sameTextBacked(db: InstanceType<typeof Database>, content: string, source: FactSource, promotion: MemoryPromotionContext | undefined): { fact: RetainedFact; gain?: () => RetainedFact } | undefined {
+  if (!hasFoundQuote(promotion) || fromUntrustedSource(source.sourceFile)) return undefined;
+  const same = (db.prepare("SELECT * FROM facts WHERE valid_to IS NULL").all() as Array<Record<string, unknown>>)
+    .filter((row) => sameWords(row.content as string, content)).map(rowToFact);
+  const theirs = same.find(isUserReported);
+  if (theirs) return { fact: theirs };
+  const bare = same.find((fact) => isUnbacked(fact.sourceFile));
+  if (!bare) return undefined;
+  return { fact: bare, gain: () => {
+    const quote = keptQuoteOf(promotion);
+    gainTheirWords(db, bare.id!, { ...source, provenance: promotion!.origin, quote: quote?.text ?? null, heard: quote?.heard ?? false });
+    return rowToFact(db.prepare("SELECT * FROM facts WHERE id = ?").get(bare.id) as Record<string, unknown>);
+  } };
+}
+
+/** Everything a fact gains with the user's words, in one change of its log. */
+export function gainTheirWords(db: InstanceType<typeof Database>, id: number, from: FactSource & { provenance: string | null; quote: string | null; heard: boolean }): void {
+  db.prepare("UPDATE facts SET source_file = ?, label_source = ?, provenance = ?, user_quote = ?, user_quote_heard = ? WHERE id = ?")
+    .run(from.sourceFile, from.labelSource ?? null, from.provenance, from.quote, from.heard ? 1 : null, id);
+}
+
 export function retain(
   db: InstanceType<typeof Database>,
   hasFts: boolean,
@@ -24,10 +62,13 @@ export function retain(
    *  write time and asserting a date that is off by however long memory took
    *  to run (see RetainedFact.occurredAt). */
   occurredAt?: number | null,
+  /** The save replaces a fact the user told the agent (sourceToStore). */
+  corrects = false,
 ): RetainedFact[] {
   assertMemoryPromotionAllowed(text, promotion?.target ?? "memory:retain", promotion);
   const facts: RetainedFact[] = [];
   const quote = keptQuoteOf(promotion);
+  const stored = sourceToStore(sourceFile, promotion, corrects);
   const lines = text.split("\n");
   const knownSlugs = loadKnownEntitySlugs(db);
 
@@ -55,8 +96,8 @@ export function retain(
       const result = db
         .prepare(
           `INSERT INTO facts (kind, content, entities, confidence, evidence_for, evidence_against,
-           source_file, source_line, timestamp, last_updated, provenance, occurred_at, user_quote, user_quote_heard)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           source_file, source_line, timestamp, last_updated, provenance, occurred_at, user_quote, user_quote_heard, label_source)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           parsed.kind,
@@ -65,14 +106,15 @@ export function retain(
           parsed.confidence,
           "[]",
           "[]",
-          sourceFile,
+          stored.sourceFile,
           sourceLine + i + 1,
           now,
           now,
           promotion?.origin ?? null,
           occurredAt ?? null,
           quote?.text ?? null,
-          quote?.heard ? 1 : null
+          quote?.heard ? 1 : null,
+          stored.labelSource ?? null
         );
 
       const factId = result.lastInsertRowid as number;
@@ -85,7 +127,8 @@ export function retain(
         confidence: parsed.confidence,
         evidenceFor: [],
         evidenceAgainst: [],
-        sourceFile,
+        sourceFile: stored.sourceFile,
+        labelSource: stored.labelSource ?? null,
         sourceLine: sourceLine + i + 1,
         timestamp: now,
         lastUpdated: now,
@@ -127,6 +170,7 @@ export async function retainSmart(
   const facts: RetainedFact[] = [];
   const decisions: Array<{ content: string; op: string; targetId?: number; reason: string }> = [];
   const quote = keptQuoteOf(opts?.promotion);
+  const stored = sourceToStore(sourceFile, opts?.promotion);
   const lines = text.split("\n");
   const knownSlugs = loadKnownEntitySlugs(db);
 
@@ -140,6 +184,13 @@ export async function retainSmart(
     const validEntities = deriveEntitySlugs(parsed.content, parsed.entities, knownSlugs);
     for (const s of validEntities) knownSlugs.add(s);
 
+    const same = sameTextBacked(db, parsed.content, stored, opts?.promotion);
+    if (same) {
+      same.gain?.();
+      logger.info(`[memory] nothing saved — fact #${same.fact.id} has this text${same.gain ? ", and now the user's words for it" : ""}`);
+      decisions.push({ content: parsed.content, op: "NOOP", reason: "a fact has this text" });
+      continue;
+    }
     if (opts?.sourceMessageId && savedFromMessage(db, parsed.content, opts.sourceMessageId)) {
       logger.info(`[memory] nothing saved — the agent already saved this from the same message: ${parsed.content.slice(0, 80)}`);
       decisions.push({ content: parsed.content, op: "NOOP", reason: "already saved from the same message" });
@@ -160,7 +211,7 @@ export async function retainSmart(
     // claiming it saved (9115bd39).
     let op = decision.op;
     const replacing = {
-      provenance: opts?.promotion?.origin ?? null, sourceFile, occurredAt: opts?.occurredAt ?? null, savedAt: Date.now(),
+      provenance: opts?.promotion?.origin ?? null, sourceFile: stored.sourceFile, occurredAt: opts?.occurredAt ?? null, savedAt: Date.now(),
       content: parsed.content, entities: validEntities, userNames: opts?.userNames ?? [],
     };
     if ((op === "UPDATE" || op === "DELETE") && decision.targetId !== undefined
@@ -183,11 +234,11 @@ export async function retainSmart(
     try {
       const result = db.prepare(
         `INSERT INTO facts (kind, content, entities, confidence, evidence_for, evidence_against,
-           source_file, source_line, timestamp, last_updated, valid_from, provenance, occurred_at, user_quote, user_quote_heard)
-         VALUES (?, ?, ?, ?, '[]', '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           source_file, source_line, timestamp, last_updated, valid_from, provenance, occurred_at, user_quote, user_quote_heard, label_source)
+         VALUES (?, ?, ?, ?, '[]', '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(parsed.kind, parsed.content, entitiesJson, parsed.confidence,
-            sourceFile, sourceLine + i + 1, now, now, now, opts?.promotion?.origin ?? null,
-            opts?.occurredAt ?? null, quote?.text ?? null, quote?.heard ? 1 : null);
+            stored.sourceFile, sourceLine + i + 1, now, now, now, opts?.promotion?.origin ?? null,
+            opts?.occurredAt ?? null, quote?.text ?? null, quote?.heard ? 1 : null, stored.labelSource ?? null);
       const factId = result.lastInsertRowid as number;
 
       if (op === "UPDATE" && decision.targetId !== undefined) {
@@ -200,7 +251,7 @@ export async function retainSmart(
       facts.push({
         id: factId, kind: parsed.kind, content: parsed.content, entities: validEntities,
         confidence: parsed.confidence, evidenceFor: [], evidenceAgainst: [],
-        sourceFile, sourceLine: sourceLine + i + 1, timestamp: now, lastUpdated: now,
+        sourceFile: stored.sourceFile, labelSource: stored.labelSource ?? null, sourceLine: sourceLine + i + 1, timestamp: now, lastUpdated: now,
         occurredAt: opts?.occurredAt ?? null,
         validFrom: now, validTo: null, provenance: opts?.promotion?.origin ?? null,
         userQuote: quote?.text ?? null, userQuoteHeard: quote?.heard ?? false,

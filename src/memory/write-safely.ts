@@ -36,6 +36,7 @@ import type { MemoryIndex } from "./index-core.js";
 import {
   assertMemoryPromotionAllowed,
   createInternalMemoryContext,
+  typedRulesOf,
   type MemoryPromotionContext,
 } from "./promotion-gate.js";
 
@@ -261,8 +262,8 @@ export function appendAgentLogEntry(opts: {
   const { content, source, promotion } = opts;
   const target = opts.memory.getDailyLogPath();
   const given = sanitizedToTheEnd(runMemoryGate({ content, source, target, promotion }));
-  // Without the promotion: the log takes no such rule in the user's words either.
-  assertNoConductRule({ content: given, source, target });
+  // The log takes no such rule in the user's words either.
+  assertNoConductRule({ content: given, source, target, noRules: true });
   const text = agentLogText(given);
   if (!text) return false;
   writeDailyLog({ ...opts, content: text }, true);
@@ -299,7 +300,8 @@ function writeDailyLog(opts: Parameters<typeof appendToDailyLogSafely>[0], ruleJ
   const sanitized = applyGateChain({
     content: opts.content, source: opts.source, target, threshold: opts.threshold, promotion: opts.promotion, ruleJudged,
   });
-  const handoff = createInternalMemoryContext(sanitized, target, "daily-log-gated-handoff");
+  // The second gate judges the text as cleaned, by the same rules the user typed.
+  const handoff = createInternalMemoryContext(sanitized, target, "daily-log-gated-handoff", undefined, typedRulesOf(opts.promotion));
   if (ruleJudged) ruleJudgedHandoffs.add(handoff);
   opts.memory.appendDailyLog(sanitized, opts.sessionId, opts.source, handoff);
   noteWrite(opts.source);
@@ -328,26 +330,30 @@ interface GateInput {
   promotion?: MemoryPromotionContext;
   consumePromotion?: boolean;
   assistantRules?: true;
+  /** A store that takes no such rule, whoever's words it is in. */
+  noRules?: true;
   /** assertNoConductRule already judged this text, before its lines became one. */
   ruleJudged?: boolean;
 }
 
 /**
  * Memory records the user, never a rule for how to treat them
- * (conduct-rule.ts). One passes only as the user's own word: a write whose
- * origin is user_statement, which promotion-gate.ts mints only when the user's
- * message supports it. Sync carries what another machine's gate already
+ * (conduct-rule.ts). One passes only when its own wording is in what the user typed,
+ * which promotion-gate.ts records with the save. Sync carries what another machine's gate already
  * admitted. A file overwrite is checked for rules it adds, not ones it holds.
  */
 function assertNoConductRule(input: GateInput): void {
   if (input.ruleJudged || (input.promotion && ruleJudgedHandoffs.has(input.promotion))) return;
-  if (input.assistantRules || input.source === "sync" || input.promotion?.origin === "user_statement") return;
+  if (input.assistantRules || input.source === "sync") return;
   const before = input.target && existsSync(input.target) ? safeRead(input.target) : "";
-  const rule = newConductRule(input.content, before);
+  const rule = newConductRule(input.content, before, typedRulesOf(input.promotion));
   if (rule === undefined) return;
+  const why = input.noRules ? "the daily log takes none" : "that wording is not in what they typed";
   throw new MemoryWriteBlocked({
-    reason: `this saves a rule for how to treat the user ("${rule.slice(0, 120)}"), not a fact about them. `
-      + "Save what the user said, did and chose; a rule for how to help them is saved only in their own words.",
+    reason: `this saves a rule for how to treat the user ("${rule.slice(0, 120)}"), and ${why}. `
+      + "If they asked for it, save the rule once with remember, word for word as one message of theirs has it; "
+      + "if that is refused too, stop and tell them it is not saved. "
+      + "Otherwise save what the user said, did and chose, without a rule for how to help them.",
     injectionScore: 0,
     source: input.source,
     target: input.target,

@@ -1,9 +1,9 @@
 import type { MemoryIndex } from "../../memory/index.js";
 import type { FactKind } from "../types.js";
 import { displayContent } from "../utils.js";
-import { isUserReported, userStatementSource } from "../fact-provenance-label.js";
+import { userStatementSource } from "../fact-provenance-label.js";
 import { looksLikeMultiFactBlob, splitDeclaredFacts, splitMultiFactBlob } from "../fact-split.js";
-import { batchReport, saveFactsBatch } from "./facts-batch.js";
+import { addedTo, batchReport, saveFactsBatch } from "./facts-batch.js";
 import { confirmForget, confirmUpdate } from "./fact-confirmation.js";
 import { runMemoryGate, MemoryWriteBlocked } from "../write-safely.js";
 import {
@@ -56,8 +56,9 @@ function provenanceSource(provenance: FactProvenance): string {
   return `agent-tool:${provenance.replace("_", "-")}`;
 }
 
-/** The stored audit label: how the save was allowed and, when the fact is the
- *  user's, whether the turn it was saved in was heard or typed. */
+/** The audit label the save is declared under (what is stored: index-facts.ts sourceToStore): how it
+ *  was allowed and, when the fact is the user's, whether the turn it was saved in was
+ *  heard or typed. */
 function authorizedSource(provenance: FactProvenance, promotion: MemoryPromotionContext, sessionId: string | undefined): string {
   const source = grantedSource(provenance, promotion);
   const isTheUsers = promotion.origin === "user_statement" || provenance === "user_statement";
@@ -92,7 +93,7 @@ function formatToolError(prefix: string, result: { error?: string; matches?: num
 function rememberTool(memory: MemoryIndex) {
   return {
     name: "remember",
-    compactDescription: "Save a durable fact to long-term memory (preferences, environment, conventions, decisions). One sentence per fact; several facts → ONE call with facts[]. Set provenance: user_statement, tool_observation or inference.",
+    compactDescription: "Save a durable fact to long-term memory (preferences, environment, conventions, decisions). One sentence per fact; several facts → ONE call with facts[]. Set provenance; copy the user's exact words into quote.",
     description:
       "Save a durable fact to long-term memory. Use whenever you learn something the next session should know — " +
       "user preferences, environment quirks, project conventions, names, decisions, recurring workflows. " +
@@ -108,6 +109,7 @@ function rememberTool(memory: MemoryIndex) {
       "'opinion' for preferences/judgments, 'observation' for general statements. " +
       "Mention entities with @-prefix to index them: 'User's wife is @Sam.' " +
       "Always set `provenance`: `user_statement` only for something the user directly said, " +
+      "with their exact words, copied, in `quote` (a fact is protected as theirs only by it), " +
       "`tool_observation` only for a successful tool result, or `inference` for any interpretation. " +
       "This argument is model-declared and does not itself verify a tool execution; tool observations remain unverified. " +
       "Inferences are confidence-capped and must preserve uncertainty; never upgrade suggested/recommended " +
@@ -214,7 +216,7 @@ function rememberTool(memory: MemoryIndex) {
           }
           const f = result.fact!;
           if (result.alreadySaved) {
-            return { content: `Already saved as #${f.id}, nothing added: ${displayContent(f).slice(0, 80)}` };
+            return { content: `Already saved as #${f.id}${addedTo(result)}: ${displayContent(f).slice(0, 80)}` };
           }
           memory.markDirty();
           if (result.indexFailed) {
@@ -239,7 +241,7 @@ function rememberTool(memory: MemoryIndex) {
           kind,
           confidence,
           sourceMessageId: userMessageIdOf(args),
-          sourceFile: authorizedSource(provenance, promotion, sessionIdOf(args)),
+          sourceFileOf: (each) => authorizedSource(provenance, each, sessionIdOf(args)),
           target,
           by: actorOf(args),
         });
@@ -271,7 +273,7 @@ export function createFactsTools(memory: MemoryIndex) {
         "\n\n" +
         "Use when the user corrects a previous statement ('actually my wife is @Sam not @Sammy', " +
         "'we switched from postgres to sqlite', 'the deadline moved to Friday'). " +
-        "Set provenance to the evidence for the replacement; omitted provenance is treated as inference. " +
+        "Set provenance to the evidence for the replacement; omitted provenance is treated as inference. Copy the user's exact words into `quote`. " +
         "If 0 or multiple facts match the substring, the call refuses — pick a more specific substring.",
       parameters: {
         type: "object",

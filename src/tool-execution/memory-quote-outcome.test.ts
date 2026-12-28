@@ -1,7 +1,8 @@
 // The quote a memory save rests on is not part of the save. Through the real
 // dispatcher, with real stores, every tool the gate covers answers, writes and
 // parks the same whatever is in the field: nothing, the wrong type, words the user
-// never said, a huge text, or a stored secret.
+// never said, a huge text, or a stored secret. The one thing the user's own words change
+// is the protection a fact's source records (fact-provenance-label.ts FactSource).
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -96,7 +97,7 @@ async function chat(callContext: "local" | "cron", tainted: boolean, agents = fa
   };
   const parked = () => inboxStore().list().filter((item) => item.kind === "approval" && item.link?.sessionId === session);
   const state = () => ({
-    facts: memory.recallByKind("observation", 20).map((f) => [f.content, f.sourceFile, f.confidence]),
+    facts: memory.recallByKind("observation", 20).map((f) => [f.content, f.labelSource ?? f.sourceFile.replace(/:unbacked$/, ""), f.confidence]),
     files: filesUnder(join(dir, "memory")).filter((f) => f.endsWith(".md")).map((f) => plain(readFileSync(f, "utf-8"))).sort(),
     // The briefs and the agent's notes name the project or the agent they are of.
     kept: filesUnder(DATA).filter((f) => f.endsWith(".md")).map((f) => readFileSync(f, "utf-8")).filter((text) => text.includes(id)).map(plain).sort(),

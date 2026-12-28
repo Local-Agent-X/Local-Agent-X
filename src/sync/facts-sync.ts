@@ -2,7 +2,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openDatabaseSafe } from "../memory/index-db.js";
 import { linkFact } from "../memory/fact-links.js";
-import { installFactEvents, isErased, withFactActor } from "../memory/fact-events.js";
+import { installFactEvents, isErased, quoteErased, withFactActor } from "../memory/fact-events.js";
+import { fromUntrustedSource, isUnbacked, isUserReported } from "../memory/fact-provenance-label.js";
+import { gainTheirWords } from "../memory/index-facts.js";
 import { uniqueEvidenceJson } from "../memory/index-reflect.js";
 import { createLogger } from "../logger.js";
 
@@ -44,6 +46,7 @@ interface FactRow {
   source_message_id: string | null;
   user_quote?: string | null;
   user_quote_heard?: number | null;
+  label_source?: string | null;
 }
 
 interface ExportedFact {
@@ -74,6 +77,8 @@ interface ExportedFact {
   user_quote?: string;
   /** The quote was spoken. Absent when it was typed. */
   user_quote_heard?: true;
+  /** What a fact protected as the user's was declared as (fact-provenance-label.ts). */
+  label_source?: string;
   // `invalidated_by` is encoded as the natural identity of the
   // replacement fact, not a local row ID — IDs differ per machine. The
   // import resolves this to a local row ID in a second pass.
@@ -135,6 +140,7 @@ export function exportFactsForSync(dataDir: string, syncDir: string): { exported
         provenance: f.provenance,
         occurred_at: f.occurred_at,
         source_message_id: f.source_message_id,
+        ...(f.label_source ? { label_source: f.label_source } : {}),
         ...(f.user_quote ? { user_quote: f.user_quote, ...(f.user_quote_heard === 1 ? { user_quote_heard: true as const } : {}) } : {}),
         invalidated_by_key: invalidatedByKey,
       };
@@ -149,19 +155,19 @@ export function exportFactsForSync(dataDir: string, syncDir: string): { exported
   }
 }
 
-interface LocalFact { id: number; last_updated: number; valid_to: number | null }
+interface LocalFact { id: number; last_updated: number; valid_to: number | null; source_file: string }
 
 /**
  * This machine's facts by identity (kind, content, entities), read once.
  * Several rows can share one identity (a fact and the copy that replaced it).
  */
 function localFactsByIdentity(db: ReturnType<typeof openDatabaseSafe>): Map<string, LocalFact[]> {
-  const rows = db.prepare("SELECT id, kind, content, entities, last_updated, valid_to FROM facts ORDER BY id")
+  const rows = db.prepare("SELECT id, kind, content, entities, last_updated, valid_to, source_file FROM facts ORDER BY id")
     .all() as Array<LocalFact & { kind: string; content: string; entities: string }>;
   const byIdentity = new Map<string, LocalFact[]>();
   for (const row of rows) {
     const key = identityKey(row);
-    const fact = { id: row.id, last_updated: row.last_updated, valid_to: row.valid_to };
+    const fact = { id: row.id, last_updated: row.last_updated, valid_to: row.valid_to, source_file: row.source_file };
     const same = byIdentity.get(key);
     if (same) same.push(fact); else byIdentity.set(key, [fact]);
   }
@@ -190,6 +196,8 @@ function quotesByFact(remote: ExportedFact[]): (fact: ExportedFact) => { text: s
   for (const f of remote) if (typeof f.user_quote === "string" && f.user_quote && !quotes.has(keyOf(f))) quotes.set(keyOf(f), { text: f.user_quote, heard: f.user_quote_heard === true });
   return (f) => quotes.get(keyOf(f)) ?? null;
 }
+
+const labelSourceOf = (r: ExportedFact): string | null => (typeof r.label_source === "string" ? r.label_source : null);
 
 export function importFactsFromSync(dataDir: string, syncDir: string): { inserted: number; updated: number; skipped: number } {
   const inPath = join(syncDir, FACTS_FILENAME);
@@ -235,8 +243,8 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
         `INSERT INTO facts (kind, content, entities, confidence, evidence_for, evidence_against,
                             source_file, source_line, timestamp, last_updated,
                             valid_from, valid_to, invalidation_reason,
-                            provenance, occurred_at, source_message_id, user_quote, user_quote_heard)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                            provenance, occurred_at, source_message_id, user_quote, user_quote_heard, label_source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const updateStmt = db.prepare(
         `UPDATE facts SET valid_to = ?, invalidation_reason = ?, last_updated = ?
@@ -260,13 +268,13 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
               r.source_file, r.source_line, r.timestamp, r.last_updated,
               r.valid_from, r.valid_to, r.invalidation_reason,
               r.provenance ?? null, r.occurred_at ?? null, r.source_message_id ?? null,
-              quote?.text ?? null, quote?.heard ? 1 : null
+              quote?.text ?? null, quote?.heard ? 1 : null, labelSourceOf(r)
             );
             const newId = res.lastInsertRowid as number;
             idForKey.set(key, newId);
             // A later line with the same identity must find this row, as a
             // query would have.
-            local.set(key, [...(local.get(key) ?? []), { id: newId, last_updated: r.last_updated, valid_to: r.valid_to ?? null }]);
+            local.set(key, [...(local.get(key) ?? []), { id: newId, last_updated: r.last_updated, valid_to: r.valid_to ?? null, source_file: r.source_file }]);
             // No trigger writes a fact's search row, mentions or relation
             // edges: without them it is invisible to search, name recall and
             // graph traversal on this machine. The same call a locally
@@ -289,7 +297,17 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
         idForKey.set(key, existing.id);
 
         // Existing fact — propagate validity changes only if remote is newer.
-        // Its quote is left alone: one missing here may have been erased here.
+        // Its quote is left alone: one missing here may have been erased here. Only a
+        // fact saved as the user's with nothing found of them gains their words from
+        // a line that has them, as from a save that brings them, unless words were erased
+        // that were quoted beside it.
+        const words = quoteOf(r);
+        if (words && existing.valid_to === null && !r.valid_to && isUnbacked(existing.source_file)
+          && isUserReported({ sourceFile: r.source_file, provenance: r.provenance }) && !fromUntrustedSource(r.source_file)
+          && !local.get(key)!.some((fact) => quoteErased(db, fact.id))) {
+          gainTheirWords(db, existing.id, { sourceFile: r.source_file, labelSource: labelSourceOf(r), provenance: r.provenance ?? null, quote: words.text, heard: words.heard });
+          existing.source_file = r.source_file;
+        }
         const remoteNewer = r.last_updated > existing.last_updated;
         const validityDiffers = (existing.valid_to ?? null) !== (r.valid_to ?? null);
         if (remoteNewer && validityDiffers) {

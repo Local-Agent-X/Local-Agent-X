@@ -1,9 +1,12 @@
 /**
  * What a memory tool's call asks to save (memory/promotion-gate.ts), with the
  * verdict on each quote it gives: are those the owner's words, and what of it is
- * kept beside the fact (memory/stored-user-quote.ts). Only recorded here: which label a save gets, whether it asks and what its card shows are
- * decided without it.
+ * kept beside the fact (memory/stored-user-quote.ts); and which rules for how to treat
+ * them it holds in wording they typed (memory/conduct-rule.ts). Only recorded here: the
+ * label is decided by it in memory/promotion-gate.ts asJudged, the protection in
+ * memory/tools/facts.ts, and what a card shows without it.
  */
+import { conductRuleIn, typedRulesIn } from "../memory/conduct-rule.js";
 import { normalizeFactLine } from "../memory/fact-split.js";
 import { isQuote, quoteMatcher, type OwnerQuote } from "../memory/owner-quote.js";
 import { describeMemoryPromotionRequest, rememberRequestOf, type MemoryPromotionRequest } from "../memory/promotion-gate.js";
@@ -35,7 +38,8 @@ function quotesGiven(toolName: string, args: Record<string, unknown>, saved: str
 export function memoryPromotionRequestOf(ctx: ToolCallContext): MemoryPromotionRequest | null {
   const request = describeMemoryPromotionRequest(ctx.tc.name, ctx.args, ctx.sessionId || "default");
   const given = request ? quotesGiven(ctx.tc.name, ctx.args, request.content) : [];
-  if (!request || given.length === 0) return request;
+  const holdsRule = !!request && conductRuleIn(request.content) !== undefined;
+  if (!request || (given.length === 0 && !holdsRule)) return request;
   const typed = ownerTypedSpans(ctx);
   const inTurn = quoteMatcher(typed.turn);
   const inChat = quoteMatcher(typed.chat);
@@ -43,13 +47,15 @@ export function memoryPromotionRequestOf(ctx: ToolCallContext): MemoryPromotionR
   const quotes = given.map(({ fact, quote }): OwnerQuote => ({
     fact, quote, found: inTurn(quote) ? "turn" : inChat(quote) ? "earlier" : "no", ...(onRecord(quote) ? { onRecord: true as const } : {}),
   }));
+  const typedRules = holdsRule ? { typedRules: typedRulesIn(request.content, (rule) => inTurn(rule) || onRecord(rule)) } : {};
+  if (given.length === 0) return { ...request, ...typedRules };
   // The target names the fact a correction replaces.
   const saved = `${request.target}\n${request.content}`;
-  return { ...request, quotes, keptQuotes: quotesToKeep(quotes, { saved, message: typed.turn, heard: turnWasHeard(ctx.sessionId) }) };
+  return { ...request, ...typedRules, quotes, keptQuotes: quotesToKeep(quotes, { saved, message: typed.turn, heard: turnWasHeard(ctx.sessionId) }) };
 }
 
 /** The request as its approval card carries it: what will be saved, not the quotes. */
 export function promotionCardArgs(request: MemoryPromotionRequest): Record<string, unknown> {
-  const { quotes: _quotes, keptQuotes: _kept, ...shown } = request;
+  const { quotes: _quotes, keptQuotes: _kept, typedRules: _rules, ...shown } = request;
   return shown;
 }

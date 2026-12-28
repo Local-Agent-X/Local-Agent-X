@@ -1,5 +1,5 @@
 /**
- * Memory schema steps v15–v24 (split from index-schema-migrations.ts):
+ * Memory schema steps v15–v25 (split from index-schema-migrations.ts):
  * the retrieval and provenance repairs of October 2026, the change log of
  * November, and the user's quoted words of December. Runs inside migrateSchema's transaction, after the earlier
  * steps.
@@ -111,5 +111,11 @@ export function migrateRetrievalAndProvenance(db: InstanceType<typeof Database>,
     // were spoken and speech-to-text heard them.
     try { db.exec(`ALTER TABLE facts ADD COLUMN user_quote TEXT`); } catch { /* column may already exist */ }
     try { db.exec(`ALTER TABLE facts ADD COLUMN user_quote_heard INTEGER`); } catch { /* column may already exist */ }
+  }
+
+  if (fromVersion < 25) {
+    // v25: what a fact protected as the user's was declared as, where that is not
+    // theirs (fact-provenance-label.ts FactSource). NULL: its source says it.
+    try { db.exec(`ALTER TABLE facts ADD COLUMN label_source TEXT`); } catch { /* column may already exist */ }
   }
 }

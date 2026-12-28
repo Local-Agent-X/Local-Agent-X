@@ -16,14 +16,44 @@ export const IMPORTED_FACT_SOURCE_PREFIX = "consolidation:import-derived:UNTRUST
 
 // The model declared "the user said this" but the words are its own, so no
 // span of the user's message backs them: saved without a click on a clean
-// session, or after the user approved the save (promotion-gate.ts
-// authorizedSource). Origin stays "assistant" — that is the trust boundary.
+// session, or after the user approved the save (tools/facts.ts authorizedSource).
+// Origin stays "assistant" — that is the trust boundary. A fact with this source is
+// protected as the user's. Until 2026-12-28 the declaration alone gave it, and such a
+// fact keeps the protection it had. Since then every fact a quote of the user was found
+// for has it, whatever the model declared (FactSource.labelSource keeps that), and one
+// declared theirs with no quote ends in UNBACKED. An older version reads the source the
+// same way, so it protects the same facts; it does not know labelSource, and a fact that
+// reaches a device only through one is labelled there as in the agent's words.
 const PARAPHRASED_USER_STATEMENT = /^agent-tool:(?:auto-model-clean|approved-model-declared)-user-statement(?::heard)?$/;
 
 // Ends the source of a fact that is the user's and was saved in a spoken turn:
 // it rests on what speech-to-text heard (session/turn-starter.ts turnWasHeard).
 const HEARD_SOURCE_SUFFIX = ":heard";
 const HEARD_USER_STATEMENT = /^agent-tool:(?:[a-z-]+-)?user-statement:heard$/;
+
+const UNBACKED = ":unbacked";
+
+/** Where a fact came from: `sourceFile`, which says whether it is protected as the
+ *  user's, and `labelSource`, the source its label is read from when that is another. */
+export interface FactSource { sourceFile: string; labelSource?: string | null }
+
+/** The source of a fact in the agent's words that is protected as the user's, declared
+ *  as `source`. One from outside content is not made so by anything. */
+export function backedSource(source: string): FactSource {
+	const declared = source.replace(/:unbacked$/, "");
+	if (!source.startsWith("agent-tool:") || fromUntrustedSource(source)) return { sourceFile: source };
+	if (declared === "agent-tool:user-statement" || PARAPHRASED_USER_STATEMENT.test(declared)) return { sourceFile: declared };
+	const grant = declared.startsWith("agent-tool:approved-model-declared-") ? "approved-model-declared" : "auto-model-clean";
+	return { sourceFile: `agent-tool:${grant}-user-statement`, labelSource: declared };
+}
+
+/** Declared the user's, with nothing found of them. */
+export const isUnbacked = (source: string): boolean => source.endsWith(UNBACKED);
+
+/** The source of a save the model declared the user's with nothing found of them. */
+export function unbackedSource(source: string): FactSource {
+	return { sourceFile: PARAPHRASED_USER_STATEMENT.test(source) ? `${source}${UNBACKED}` : source };
+}
 
 /** `source`, a user statement's audit label, for a save made in a turn whose
  *  text was `heard` or typed. */
@@ -32,9 +62,9 @@ export function userStatementSource(source: string, heard: boolean): string {
 }
 
 /**
- * The record says the user told the agent this: quoted from their message
- * (origin user_statement), or reported by the model in its own words on a
- * clean session. One answer for the resolver rule (index-facts-invalidate.ts)
+ * The record says the user told the agent this: it is their own statement
+ * (origin user_statement), a quote of them was found for it, or it was saved as
+ * theirs before a quote was asked for. One answer for the resolver rule (index-facts-invalidate.ts)
  * and the forget confirmation. Keying only on origin missed every paraphrase —
  * a correction "she moved it, it's slip 31 now" saved as "Odalys keeps her
  * sailboat at slip 31" is origin assistant (qwen3.6:27b, 2026-10-13).
@@ -43,7 +73,8 @@ export function isUserReported(fact: { sourceFile?: string; provenance?: string 
 	return fact.provenance === "user_statement" || PARAPHRASED_USER_STATEMENT.test(fact.sourceFile ?? "");
 }
 
-function fromUntrustedSource(sourceFile: string | undefined): boolean {
+/** A chat that had read outside content, or an import. */
+export function fromUntrustedSource(sourceFile: string | undefined): boolean {
 	return !!sourceFile && (sourceFile.startsWith(TAINTED_FACT_SOURCE_PREFIX) || sourceFile.startsWith(IMPORTED_FACT_SOURCE_PREFIX));
 }
 
@@ -62,7 +93,8 @@ export function standsAsHigh(
 }
 
 /** A heard fact reads as the same fact typed would, and says it was heard. */
-export function factTrustSuffix(sourceFile: string | undefined): string {
+export function factTrustSuffix(storedSource: string | undefined, labelSource?: string | null): string {
+	const sourceFile = (labelSource ?? storedSource)?.replace(/:unbacked$/, "");
 	if (!sourceFile || !HEARD_USER_STATEMENT.test(sourceFile)) return sourceTrustSuffix(sourceFile);
 	return `${sourceTrustSuffix(sourceFile.slice(0, -HEARD_SOURCE_SUFFIX.length))} [saved from a spoken turn: heard by speech-to-text, so words in it may be misheard]`;
 }

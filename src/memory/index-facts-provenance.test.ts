@@ -18,7 +18,7 @@ vi.mock("./resolver.js", () => ({
 
 import { MemoryIndex } from "../memory/index.js";
 import { authorizeTestFactMutations } from "./test-promotion.test-helper.js";
-import { describeMemoryPromotionRequest, stampTrustedUserPromotion } from "./promotion-gate.js";
+import { describeMemoryPromotionRequest, stampCleanModelPromotion } from "./promotion-gate.js";
 import { createFactsTools } from "./tools/facts.js";
 import { memoryRecallTool } from "./tools/search/memory-recall.js";
 import { resolveFact } from "./resolver.js";
@@ -66,9 +66,9 @@ describe("fact provenance round-trip", () => {
     const args: Record<string, unknown> = { content, provenance: "user_statement" };
     const request = describeMemoryPromotionRequest("remember", args, "default");
     expect(request).not.toBeNull();
-    // Simulate the dispatch pipeline stamping the trusted-current-user-turn
+    // Simulate the dispatch pipeline stamping the own-statement
     // capability onto the tool args before execution.
-    stampTrustedUserPromotion(args, request!, { userMessage: content, evidenceSpan: content });
+    stampCleanModelPromotion(args, { ...request!, quotes: [{ fact: content, quote: content, found: "turn" }] });
 
     const remember = createFactsTools(memory).find((t) => t.name === "remember")!;
     const saved = await remember.execute(args);
@@ -247,7 +247,7 @@ describe("a fact records the user message it was saved from (schema v19)", () =>
     const content = "User's cousin Odalys texted their brother did you sell Merriweather yet";
     const args: Record<string, unknown> = { content, provenance: "user_statement", _userMessageId: "um-op_x-0-2" };
     const request = describeMemoryPromotionRequest("remember", args, "default");
-    stampTrustedUserPromotion(args, request!, { userMessage: content, evidenceSpan: content });
+    stampCleanModelPromotion(args, { ...request!, quotes: [{ fact: content, quote: content, found: "turn" }] });
     const remember = createFactsTools(memory).find((t) => t.name === "remember")!;
     expect((await remember.execute(args)).isError).toBeFalsy();
     const row = db().prepare("SELECT source_message_id FROM facts WHERE content LIKE '%Merriweather%'").get() as { source_message_id: string };

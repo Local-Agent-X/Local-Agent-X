@@ -47,7 +47,7 @@ export function forgetFacts(
       db.prepare("DELETE FROM facts WHERE id = ?").run(f.id);
     }
     eraseFactHistory(db, facts);
-    eraseUserQuotes(db, quoting.map((f) => f.id));
+    eraseUserQuotes(db, quoting.map((f) => f.id), pattern);
   });
   refreshEntityPagesAfterDelete(db, entitiesDir, setDirty, reindexEntity, affectedEntities);
   return facts.length;
@@ -85,13 +85,19 @@ export function findFacts(
   return rows.map(r => ({ id: r.id, content: r.content, entities: JSON.parse(r.entities || "[]") }));
 }
 
-/** Facts that hold `pattern` in their quote of the user and not in their own text. */
+/** Facts that hold `pattern` in a quote of the user, their own or one in their log, and
+ *  not in their own text. */
 export function findFactsQuoting(
   db: InstanceType<typeof Database>,
   pattern: string
 ): Array<{ id: number; content: string; entities: string[]; quote: string }> {
   const like = `%${escapeLike(pattern)}%`;
-  const rows = db.prepare("SELECT id, content, entities, user_quote FROM facts WHERE user_quote LIKE ? ESCAPE '\\' AND content NOT LIKE ? ESCAPE '\\'")
+  const rows = db.prepare(`
+    WITH quoted(id, quote) AS (SELECT id, user_quote FROM facts
+      UNION SELECT fact_id, json_extract(before, '$.user_quote') FROM fact_events
+      UNION SELECT fact_id, json_extract(after, '$.user_quote') FROM fact_events)
+    SELECT f.id, f.content, f.entities, MIN(quote) AS user_quote FROM quoted JOIN facts f ON f.id = quoted.id
+    WHERE quote LIKE ? ESCAPE '\\' AND f.content NOT LIKE ? ESCAPE '\\' GROUP BY f.id`)
     .all(like, like) as Array<{ id: number; content: string; entities: string; user_quote: string }>;
   return rows.map((r) => ({ id: r.id, content: r.content, entities: JSON.parse(r.entities || "[]"), quote: r.user_quote }));
 }
@@ -204,7 +210,7 @@ function factLine(fact: RetainedFact): string {
   // search_past_sessions(message_id) reads the user's own words there,
   // which memory_search (this session only) never returns.
   const from = fact.sourceMessageId ? ` (from message ${fact.sourceMessageId})` : "";
-  return `- ${fact.content}${conf} — ${when}${factTrustSuffix(fact.sourceFile)}${from}`;
+  return `- ${fact.content}${conf} — ${when}${factTrustSuffix(fact.sourceFile, fact.labelSource)}${from}`;
 }
 
 const MAX_REPLACED_PER_ENTITY = 15;

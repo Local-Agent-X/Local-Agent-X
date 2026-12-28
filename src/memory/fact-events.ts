@@ -38,7 +38,7 @@ const NOW_MS = "CAST(ROUND((julianday('now') - 2440587.5) * 86400000) AS INTEGER
  *  (bumped by every recall reinforcement), evidence_for (re-added by
  *  reflection every few hours) and source_message_id (stamped just after a
  *  save) are upkeep, and logging them would bury the changes that matter. */
-const MEANINGFUL = ["kind", "content", "entities", "confidence", "valid_to", "invalidated_by", "provenance", "occurred_at", "user_quote"];
+const MEANINGFUL = ["kind", "content", "entities", "confidence", "valid_to", "invalidated_by", "provenance", "occurred_at", "user_quote", "source_file"];
 
 /**
  * Create the log tables and (re)create the triggers. Run on every open: the
@@ -197,21 +197,33 @@ export function eraseFactHistory(db: Db, facts: Array<{ id: number; kind: string
   }
 }
 
+const QUOTE_ERASED = "the user's quoted words were erased at their request";
+
 /**
  * The user asked for words to be erased that stand only in what is quoted of them
- * beside these facts: the quote goes from each fact and from every row of its log.
- * The fact stays, and its log says when the quote went, not what it said. Sync never
- * fills in a quote on a fact already here, so it does not come back.
+ * beside these facts, now or in the log: each quote that holds them goes from the fact
+ * and from every row of its log. The fact stays, and its log says when the quote went,
+ * not what it said; sync reads that and gives the fact no quote (quoteErased).
  */
-export function eraseUserQuotes(db: Db, factIds: readonly number[]): void {
-  const clear = db.prepare("UPDATE facts SET user_quote = NULL, user_quote_heard = NULL WHERE id = ?");
-  const scrub = db.prepare(`UPDATE fact_events SET before = json_remove(before, '$.user_quote', '$.user_quote_heard'), after = json_remove(after, '$.user_quote', '$.user_quote_heard'),
-    reason = CASE WHEN id = (SELECT MAX(id) FROM fact_events WHERE fact_id = @id) THEN 'the user''s quoted words were erased at their request' ELSE reason END
+export function eraseUserQuotes(db: Db, factIds: readonly number[], words: string): void {
+  const like = `%${escapeLike(words)}%`;
+  const clear = db.prepare("UPDATE facts SET user_quote = NULL, user_quote_heard = NULL WHERE id = ? AND user_quote LIKE ? ESCAPE '\\'");
+  const note = db.prepare(`INSERT INTO fact_events (fact_id, at, op, actor) VALUES (?, ${NOW_MS}, 'change', (SELECT actor FROM fact_actor WHERE id = 1))`);
+  const without = (side: "before" | "after") =>
+    `${side} = CASE WHEN json_extract(${side}, '$.user_quote') LIKE @like ESCAPE '\\' THEN json_remove(${side}, '$.user_quote', '$.user_quote_heard') ELSE ${side} END`;
+  const scrub = db.prepare(`UPDATE fact_events SET ${without("before")}, ${without("after")},
+    reason = CASE WHEN id = (SELECT MAX(id) FROM fact_events WHERE fact_id = @id) THEN @reason ELSE reason END
     WHERE fact_id = @id`);
   for (const id of factIds) {
-    clear.run(id);
-    scrub.run({ id });
+    // Quoted in the log only: the fact does not change, so no trigger writes the row that says so.
+    if (clear.run(id, like).changes === 0) note.run(id);
+    scrub.run({ id, like, reason: QUOTE_ERASED });
   }
+}
+
+/** Whether the user had words erased that were quoted beside this fact. */
+export function quoteErased(db: Db, factId: number): boolean {
+  return db.prepare("SELECT 1 FROM fact_events WHERE fact_id = ? AND reason = ?").get(factId, QUOTE_ERASED) !== undefined;
 }
 
 export function isErased(db: Db, f: { kind: string; content: string; entities: string }): boolean {

@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryIndex } from "../index.js";
-import { describeMemoryPromotionRequest, stampTrustedUserPromotion } from "../promotion-gate.js";
+import { describeMemoryPromotionRequest, stampCleanModelPromotion } from "../promotion-gate.js";
 import { createSaveTools } from "./save.js";
 
 let tempDir: string;
@@ -30,7 +30,7 @@ const memoryDir = (): string => (memory as unknown as { memoryDir: string }).mem
 async function setField(args: Record<string, unknown>, said: string): Promise<{ content: string; isError?: boolean }> {
   const tool = createSaveTools(memory).find((t) => t.name === "memory_set_user_field")!;
   const request = describeMemoryPromotionRequest("memory_set_user_field", args, "default");
-  stampTrustedUserPromotion(args, request!, { userMessage: said, evidenceSpan: said });
+  stampCleanModelPromotion(args, { ...request!, quotes: [{ fact: request!.content, quote: said, found: "turn" }] });
   return tool.execute(args) as Promise<{ content: string; isError?: boolean }>;
 }
 

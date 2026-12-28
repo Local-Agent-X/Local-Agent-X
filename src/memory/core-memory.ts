@@ -68,7 +68,7 @@ export function coreMemoryBody(memory: CoreMemorySource, tz: string, now = Date.
       prefix = `${localDate(f.timestamp)}: `;
       if (todayNum - localDayNumber(f.timestamp, tz) < FRESH_WINDOW_DAYS) suffix = " — still fresh";
     }
-    return `- ${prefix}${f.content}${ents}${suffix}${factTrustSuffix(f.sourceFile)}`;
+    return `- ${prefix}${f.content}${ents}${suffix}${factTrustSuffix(f.sourceFile, f.labelSource)}`;
   };
 
   const selected: Array<{ id: number; fact: RetainedFact; line: string }> = [];

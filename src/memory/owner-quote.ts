@@ -2,8 +2,10 @@
  * Which words of the user's a memory save rests on. The model names them in the
  * call (`quote`, or `quotes` beside facts[]), and the one check is whether they
  * are in a message the user typed: exact but for the differences listed at
- * comparable(). No likeness, no share of words, no word list.
+ * comparable(), and whole words. No likeness, no share of words, no word list.
  */
+
+import { isWordEdge } from "./text-utils.js";
 
 /** One quote of a save, and where it was found. */
 export interface OwnerQuote {
@@ -34,6 +36,18 @@ export interface OwnerQuote {
   onRecord?: true;
 }
 
+/** Whether the user's record bears a quote out: it is in the message they typed or said
+ *  this turn, or in an earlier one on record as theirs. */
+export function isFoundQuote(q: OwnerQuote): boolean {
+  return q.found === "turn" || q.onRecord === true;
+}
+
+/** Whether `text` is the user's own statement: it is one of the quotes found, word for
+ *  word as quotes are compared. A found quote beside another text is not. */
+export function isOwnStatement(text: string, quotes: readonly OwnerQuote[] | undefined): boolean {
+  return quotes?.some((q) => isFoundQuote(q) && sameWords(q.quote, text)) ?? false;
+}
+
 /** A quote found in the newest message, as it is kept beside `fact`: on one line
  *  and cut (stored-user-quote.ts). `heard`: speech-to-text heard it. */
 export interface KeptQuote { fact: string; text: string; heard: boolean }
@@ -59,6 +73,9 @@ export const OWNER_QUOTES_PARAM = {
  * and a character nobody sees (a zero-width space or joiner, U+FEFF) counts, so
  * whitespace here is Unicode's, which has none of them. Composed again last, because
  * lowering a letter can leave it in two parts (İ).
+ *
+ * The one place a difference is forgiven: what a model adds round a quote (a full stop,
+ * quotation marks, dots) would be too, and is not, by the owner's list.
  */
 function comparable(text: string): string {
   return text.normalize("NFC")
@@ -77,13 +94,21 @@ export function sameWords(a: string, b: string): boolean {
   return comparable(a) === comparable(b);
 }
 
+/** Whether `words` stand in `message` as whole words: "insured" is not in "uninsured". */
+function standsIn(message: string, words: string): boolean {
+  for (let at = message.indexOf(words); at !== -1; at = message.indexOf(words, at + 1)) {
+    if (isWordEdge(message, at) && isWordEdge(message, at + words.length)) return true;
+  }
+  return false;
+}
+
 /** Whether a quote is in one of `messages`. Each is searched by itself, so a quote
  *  never matches across two. */
 export function quoteMatcher(messages: readonly string[]): (quote: string) => boolean {
   const said = messages.map(comparable);
   return (quote) => {
     const words = comparable(quote);
-    return words !== "" && said.some((message) => message.includes(words));
+    return words !== "" && said.some((message) => standsIn(message, words));
   };
 }
 

@@ -214,15 +214,16 @@ describe("a call that touches a secret keeps no quote, and saves its facts", () 
 describe("a quote from a spoken turn", () => {
   const SOURCES = { inference: "agent-tool:auto-model-clean-inference", tool_observation: "agent-tool:model-declared-tool-observation", user_statement: "agent-tool:auto-model-clean-user-statement:heard" };
 
-  it.each(Object.entries(SOURCES))("says so in its own label, and leaves a fact saved as %s its source %s", async (provenance, source) => {
+  it.each(Object.entries(SOURCES))("says so in its own label, and a fact saved as %s keeps that label, protected as theirs: %s", async (provenance, source) => {
     startTurn(true);
     await call("remember", { content: FACT, provenance, quote: QUOTE });
     const [fact] = facts();
-    expect(fact).toMatchObject({ sourceFile: source, userQuote: QUOTE, userQuoteHeard: true });
+    expect(fact.labelSource ?? fact.sourceFile).toBe(source);
+    expect(fact).toMatchObject({ userQuote: QUOTE, userQuoteHeard: true });
     expect(core()).toContain(`[the user said then, as heard: "${QUOTE}"]`);
     expect(core().includes("speech-to-text")).toBe(provenance === "user_statement");
-    expect(isUserReported(fact)).toBe(provenance === "user_statement");
-    expect(backgroundMayEnd(rawDb(), fact.id!)).toBe(provenance !== "user_statement");
+    expect(isUserReported(fact)).toBe(true);
+    expect(backgroundMayEnd(rawDb(), fact.id!)).toBe(false);
   });
 
   it("is still heard after a sync and after a restore from a snapshot", async () => {
@@ -336,7 +337,7 @@ it("a quote with nothing named is kept character for character, but for the fold
 
 it("a fact cleaned of a rule keeps its quote", async () => {
   await call("remember", { content: "placeholder text here", quote: QUOTE });
-  rawDb().prepare("UPDATE facts SET content = ?").run("User takes a reta vial. Do not prescribe a dose; refer to a doctor.");
+  rawDb().prepare("UPDATE facts SET source_file = 'agent-tool:auto-model-clean-inference', content = ?").run("User takes a reta vial. Do not prescribe a dose; refer to a doctor.");
   const { ended } = sweepConductRuleFacts(rawDb(), true);
   expect(ended).toHaveLength(1);
   expect(ended[0].replacement?.userQuote).toBe(QUOTE);

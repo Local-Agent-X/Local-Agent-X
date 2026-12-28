@@ -12,11 +12,13 @@ import {
 } from "./write-safely.js";
 import { compactProfileIfOverCap } from "./personality-confirmed.js";
 import { stripHarnessScaffolding } from "../sanitize.js";
-import { createUserEvidenceCapability, TAINTED_SOURCE_SUFFIX, type MemoryPromotionContext } from "./promotion-gate.js";
+import { createUserEvidenceCapability, mintedOrigin, supportedBy, TAINTED_SOURCE_SUFFIX, type MemoryPromotionClaims, type MemoryPromotionContext } from "./promotion-gate.js";
 import { TAINTED_FACT_SOURCE_PREFIX, userStatementSource } from "./fact-provenance-label.js";
 import { externalContentVerdict } from "../data-lineage/external.js";
 import { outsidePastes, wordsIn } from "../session/typed-parts.js";
-import type { KeptQuote } from "./owner-quote.js";
+import { quoteMatcher, type OwnerQuote } from "./owner-quote.js";
+import { newConductRule, typedRulesIn } from "./conduct-rule.js";
+import { normalizeFactLine } from "./fact-split.js";
 import { quotesToKeep } from "./stored-user-quote.js";
 
 import { createLogger } from "../logger.js";
@@ -106,13 +108,51 @@ async function fillProfileName(args: {
   });
 }
 
-/** The span a fact was taken from, as the user's words to keep beside it: only when it
- *  stands in a piece they typed. A paste is in the message too, and so is the blank
- *  line two typed pieces were joined with. */
-function spanToKeep(fact: string, span: string, message: string, heard: boolean): KeptQuote[] {
-  const typed = outsidePastes(wordsIn(message)).flatMap((piece) => piece.split(/\n\s*\n/));
-  const found = typed.some((piece) => piece.includes(span)) ? "turn" : "no";
-  return quotesToKeep([{ fact, quote: span, found }], { saved: fact, message: typed, heard });
+/** The pieces of `message` the user typed. A paste is in it too, and so is the blank line
+ *  two typed pieces were joined with. */
+const typedPiecesOf = (message: string): string[] => outsidePastes(wordsIn(message)).flatMap((piece) => piece.split(/\n\s*\n/));
+
+/** What the user's record bears out of a fact taken from `span`: its quote, which is the
+ *  fact's own text where they typed that very text, and the rules in it they typed. */
+function borneOut(fact: string, span: string, message: string, heard: boolean): Pick<MemoryPromotionClaims, "quotes" | "keptQuotes" | "typedRules"> {
+  const pieces = typedPiecesOf(message);
+  const typed = quoteMatcher(pieces);
+  const quote = typed(fact) ? fact : span;
+  const quotes: OwnerQuote[] = [{ fact, quote, found: typed(quote) ? "turn" : "no" }];
+  return { quotes, keptQuotes: quotesToKeep(quotes, { saved: fact, message: pieces, heard }), typedRules: typedRulesIn(fact, typed) };
+}
+
+const SENTENCE_END = /(?<=[.!?])\s+|(?<=[\u3002\uFF01\uFF1F])|\n/;
+
+/** The whole sentence, or sentences, of `piece` that `span` stands in. */
+function sentenceOf(piece: string, span: string): string {
+  const at = piece.indexOf(span);
+  const head = piece.slice(0, at).split(SENTENCE_END).at(-1)!;
+  // Split with the span's own end before it, so a span that ends a sentence takes no more.
+  const tail = (span.slice(-1) + piece.slice(at + span.length)).split(SENTENCE_END)[0].slice(1);
+  return normalizeFactLine(head + span + tail);
+}
+
+/** A fact taken from `span`, and what bears it out. One that is a rule for how to treat
+ *  the user in words they did not type is their own sentence instead, when the span is
+ *  about it: such a rule is saved only as they said it (write-safely.ts), and nobody is
+ *  there to be told so. */
+function asTheySaidIt(fact: string, span: string, message: string): { content: string; evidenceSpan: string } {
+  const pieces = typedPiecesOf(message);
+  const piece = pieces.find((p) => p.includes(span));
+  const reworded = newConductRule(fact, "", typedRulesIn(fact, quoteMatcher(pieces))) !== undefined;
+  if (!reworded || !piece || !supportedBy(span, fact)) return { content: fact, evidenceSpan: span };
+  const content = sentenceOf(piece, span);
+  return { content, evidenceSpan: content };
+}
+
+/** The audit label an extracted fact is declared under (what is stored:
+ *  index-facts.ts sourceToStore): the user's own statement, or theirs in the pass's words. */
+function extractedSource(promotion: MemoryPromotionContext, heard: boolean): string {
+  const tainted = promotion.source?.endsWith(TAINTED_SOURCE_SUFFIX);
+  const own = promotion.origin === "user_statement";
+  const label = tainted ? `${TAINTED_FACT_SOURCE_PREFIX}-user-statement` : own ? "agent-tool:user-statement" : "agent-tool:auto-model-clean-user-statement";
+  return userStatementSource(label, heard);
 }
 
 /**
@@ -152,10 +192,6 @@ export async function autoExtractAndSave(
   // remember/memory_save tool calls are unchanged (gated + provenance-marked).
   const sid = sessionId ?? "default";
   const promotionSource = hasExternalTaint ? `auto-extract${TAINTED_SOURCE_SUFFIX}` : "auto-extract";
-  const factSourceFile = userStatementSource(
-    hasExternalTaint ? `${TAINTED_FACT_SOURCE_PREFIX}-user-statement` : "agent-tool:user-statement",
-    heard,
-  );
   const clearsExternalContent = (content: string, target: string, key: string): boolean => {
     // Only the Facts DB carries per-row provenance to recall time (the rule
     // isFactDbPromotion encodes for explicit saves): a profile file or the
@@ -211,7 +247,7 @@ export async function autoExtractAndSave(
   if (!facts) return;
 
   const promotionFor = (
-    content: string,
+    fact: string,
     target: string,
     key: string,
     confidence: number,
@@ -223,15 +259,16 @@ export async function autoExtractAndSave(
       logger.warn(`[memory] Auto-extract rejected ${key}: missing exact supporting span`);
       return null;
     }
+    const { content, evidenceSpan } = target === "memory:retain" ? asTheySaidIt(fact, span, userMessage) : { content: fact, evidenceSpan: span };
     if (hasExternalTaint && !clearsExternalContent(content, target, key)) return null;
     try {
       const capability = createUserEvidenceCapability({
         content, target, source: promotionSource, sessionId: sid,
-        provenance: "user_statement", confidence, userMessage, evidenceSpan: span,
-        keptQuotes: spanToKeep(content, span, userMessage, heard),
+        provenance: "user_statement", confidence, userMessage, evidenceSpan,
+        ...borneOut(content, evidenceSpan, userMessage, heard),
       });
       return {
-        origin: "user_statement", capability, evidenceContent: content, target,
+        origin: mintedOrigin(capability), capability, evidenceContent: content, target,
         source: promotionSource, sessionId: sid,
         provenance: "user_statement", confidence,
       };
@@ -275,13 +312,13 @@ export async function autoExtractAndSave(
   // no near-duplicate candidate).
   if (facts.preference_rule) {
     const promotion = promotionFor(facts.preference_rule, "memory:retain", "preference_rule", 0.85);
-    if (promotion && await saveFactSmart(memory, facts.preference_rule, "opinion", 0.85, promotion, factSourceFile, userMessageId)) {
+    if (promotion && await saveFactSmart(memory, facts.preference_rule, "opinion", 0.85, promotion, heard, userMessageId)) {
       logger.info(`[memory] Auto-saved preference: ${facts.preference_rule}`);
     }
   }
   if (facts.biographical_event) {
     const promotion = promotionFor(facts.biographical_event, "memory:retain", "biographical_event", 0.9);
-    if (promotion && await saveFactSmart(memory, facts.biographical_event, "experience", 0.9, promotion, factSourceFile, userMessageId)) {
+    if (promotion && await saveFactSmart(memory, facts.biographical_event, "experience", 0.9, promotion, heard, userMessageId)) {
       logger.info(`[memory] Auto-saved biographical event: ${facts.biographical_event}`);
     }
   }
@@ -295,7 +332,7 @@ export async function autoExtractAndSave(
     for (const [index, rel] of facts.relationships.entries()) {
       const content = `@${rel.name} is the user's ${rel.relation}`;
       const promotion = promotionFor(content, "memory:retain", "relationships", 0.95, index);
-      if (promotion && await saveFactSmart(memory, content, "world", 0.95, promotion, factSourceFile, userMessageId)) {
+      if (promotion && await saveFactSmart(memory, content, "world", 0.95, promotion, heard, userMessageId)) {
         logger.info(`[memory] Auto-saved relationship: ${rel.relation} = ${rel.name}`);
       }
     }
@@ -312,7 +349,7 @@ export async function autoExtractAndSave(
   if (facts.personal_affinity) {
     for (const [index, affinity] of facts.personal_affinity.entries()) {
       const promotion = promotionFor(affinity, "memory:retain", "personal_affinity", 0.85, index);
-      if (promotion && await saveFactSmart(memory, affinity, "opinion", 0.85, promotion, factSourceFile, userMessageId)) {
+      if (promotion && await saveFactSmart(memory, affinity, "opinion", 0.85, promotion, heard, userMessageId)) {
         logger.info(`[memory] Auto-saved affinity: ${affinity}`);
       }
     }
@@ -330,7 +367,7 @@ export async function autoExtractAndSave(
   if (facts.ongoing_state) {
     for (const [index, state] of facts.ongoing_state.entries()) {
       const promotion = promotionFor(state, "memory:retain", "ongoing_state", 0.9, index);
-      if (promotion && await saveFactSmart(memory, state, "observation", 0.9, promotion, factSourceFile, userMessageId)) {
+      if (promotion && await saveFactSmart(memory, state, "observation", 0.9, promotion, heard, userMessageId)) {
         logger.info(`[memory] Auto-saved ongoing state: ${state}`);
       }
     }
@@ -366,9 +403,8 @@ const KIND_LETTER: Record<FactKind, string> = {
 // false on failure so the caller skips its bookkeeping. Errors are logged, not
 // thrown — one bad fact must not abort the rest of the extraction pass.
 //
-// `sourceFile` is the persisted audit label recall keys its trust rendering
-// off: the plain user-statement label, or the tainted-external one for a fact
-// saved while the session held external content. `sourceMessageId` is the
+// The persisted audit label recall keys its trust rendering off is
+// extractedSource's. `sourceMessageId` is the
 // user message extracted from: what the agent already saved from it this turn
 // is not saved a second time (savedFromMessage).
 async function saveFactSmart(
@@ -377,20 +413,21 @@ async function saveFactSmart(
   kind: FactKind,
   confidence: number,
   promotion: MemoryPromotionContext,
-  sourceFile: string,
+  heard: boolean,
   sourceMessageId?: string,
 ): Promise<boolean> {
-  const bullet = `- ${KIND_LETTER[kind]}(c=${confidence.toFixed(2)}) ${content.trim()}`;
   try {
+    // The fact is gated, not its bullet: the check for a rule reads how a clause opens.
     const gated = runMemoryGate({
-      content: bullet,
+      content: normalizeFactLine(promotion.evidenceContent ?? content),
       source: "auto-extract",
       target: "memory:retain",
       promotion,
     });
     // True only when a fact was stored: the resolver may NOOP or be refused,
     // and the callers' "Auto-saved …" line read as a save that never happened.
-    const { facts } = await memory.retainSmart(gated, sourceFile, 0, { promotion, sourceMessageId });
+    const { facts } = await memory.retainSmart(
+      `- ${KIND_LETTER[kind]}(c=${confidence.toFixed(2)}) ${gated}`, extractedSource(promotion, heard), 0, { promotion, sourceMessageId });
     return facts.length > 0;
   } catch (e) {
     logger.warn(`[memory] ${kind} write failed: ${(e as Error).message}`);

@@ -3,7 +3,8 @@ import { normalizeFactLine, splitDeclaredFacts, splitMultiFactBlob } from "./fac
 import { EXTERNAL_CONTENT_EVIDENCE_RE } from "../external-content-markers.js";
 import { sanitizeForMemory } from "../sanitize.js";
 import { splitWords, startOfText } from "./text-utils.js";
-import { quotesOfSplitFact, type KeptQuote, type OwnerQuote } from "./owner-quote.js";
+import { isFoundQuote, isOwnStatement, quotesOfSplitFact, sameWords, type KeptQuote, type OwnerQuote } from "./owner-quote.js";
+import { typedRulesIn } from "./conduct-rule.js";
 
 export type MemoryContentOrigin =
   | "user_statement" | "assistant" | "tool_observation"
@@ -22,6 +23,9 @@ export interface MemoryPromotionClaims {
   quotes?: readonly OwnerQuote[];
   /** Those of them kept beside their facts. Read through keptQuoteOf only. */
   keptQuotes?: readonly KeptQuote[];
+  /** The rules for how to treat the user in `content` whose wording they typed
+   *  (conduct-rule.ts typedRulesIn). Read through typedRulesOf only. */
+  typedRules?: readonly string[];
 }
 
 export interface MemoryPromotionCapability { readonly kind: "memory-promotion" }
@@ -68,7 +72,9 @@ function unjudgedWords(text: string): string[] {
 }
 
 /** At least 60% of `proposed`'s words, and every number in it, are in `span`:
- *  the user's words back it. A word the stop list cannot judge must itself be in
+ *  the span is about it. It keeps the background pass from saving what its message does
+ *  not say, and the rule sweep from taking out what the user asked for; no save gets the
+ *  user's label or their protection by it. A word the stop list cannot judge must itself be in
  *  `span`: "मैं … में हूँ और … हूँ" alone is 60% of a sentence about another city. */
 export function supportedBy(span: string, proposed: string): boolean {
   const evidence = new Set(backingWords(span));
@@ -80,6 +86,9 @@ export function supportedBy(span: string, proposed: string): boolean {
   return claims.filter((word) => evidence.has(word)).length / claims.length >= 0.6;
 }
 
+/** The promotion of a fact taken from the user's message with nobody asking for it: only
+ *  with a span of the message that is about it. It is the user's own statement when its
+ *  text is one of the `quotes` found, or, where none were looked for, the span itself. */
 export function createUserEvidenceCapability(input: Omit<MemoryPromotionClaims, "origin"> & { userMessage: string; evidenceSpan: string }): MemoryPromotionCapability {
   if (!input.evidenceSpan || !input.userMessage.includes(input.evidenceSpan)) {
     throw new Error("supporting user span is not present in the current user turn");
@@ -87,7 +96,10 @@ export function createUserEvidenceCapability(input: Omit<MemoryPromotionClaims, 
   if (!supportedBy(input.evidenceSpan, input.content)) {
     throw new Error("proposed memory is not supported by the current user span");
   }
-  return mint({ ...input, origin: "user_statement" });
+  // A chat that read outside content gives nothing the user's label.
+  const own = !input.source.endsWith(TAINTED_SOURCE_SUFFIX)
+    && (input.quotes ? isOwnStatement(input.content, input.quotes) : sameWords(input.content, input.evidenceSpan));
+  return mint({ ...input, origin: own ? "user_statement" : "assistant" });
 }
 
 const TYPED_COPY_MAX = 300;
@@ -111,7 +123,7 @@ export function copyTypedLogLine(turn: { typed: string; log: { getDailyLogPath()
     sessionId: turn.sessionId, source: "persist-turn",
     origin: "user_statement" as const, provenance: "user_statement", confidence: 1,
   };
-  return { content, promotion: { ...label, capability: mint({ ...label, content, target: turn.log.getDailyLogPath() }) } };
+  return { content, promotion: { ...label, capability: mint({ ...label, content, typedRules: typedRulesIn(content, () => true), target: turn.log.getDailyLogPath() }) } };
 }
 
 export function createInternalMemoryCapability(claims: Omit<MemoryPromotionClaims, "origin">): MemoryPromotionCapability {
@@ -123,10 +135,11 @@ export function createInternalMemoryContext(
   target: string,
   source: string,
   sessionId = "internal",
+  typedRules?: readonly string[],
 ): MemoryPromotionContext {
   const provenance = "durable_memory";
   const confidence = 1;
-  const capability = createInternalMemoryCapability({ content, target, source, sessionId, provenance, confidence });
+  const capability = createInternalMemoryCapability({ content, target, source, sessionId, provenance, confidence, typedRules });
   return { origin: "durable_memory", capability, evidenceContent: content, target, source, sessionId, provenance, confidence };
 }
 
@@ -209,9 +222,11 @@ export function splitBatchPromotionContext(
     facts,
     contexts: facts.map((fact) => {
       const quotes = claims.quotes && { quotes: quotesOfSplitFact(claims.quotes, fact, declaredAtomic) };
-      return { ...context, evidenceContent: fact, ...quotes, capability: mint({
+      const child = asJudged({
         ...claims, content: fact, ...quotes, keptQuotes: quotesOfSplitFact(claims.keptQuotes ?? [], fact, declaredAtomic),
-      }) };
+        typedRules: claims.typedRules?.filter((rule) => fact.includes(rule)),
+      });
+      return { ...context, evidenceContent: fact, ...quotes, origin: child.origin, source: child.source, capability: mint(child) };
     }),
   };
 }
@@ -382,26 +397,10 @@ export function rowsContainUntrustedMarker(rows: readonly unknown[]): boolean {
   return rows.some((row) => UNTRUSTED_MARKERS.test(rowText(row)));
 }
 
-// Trusted-user evidence needs no save-intent phrasing: any current-turn user
-// statement the proposed memory is verbatim-supported by (supportedBy's
-// overlap + number checks) is the user's own words, which cannot be laundered
-// external content. Off-box laundering is guarded one level up by the
-// session-level ingestion taint and here by the untrusted-content markers.
-// `typed` is what the owner typed in this turn, as the one function that knows
-// says it (tool-execution/unnamed-delete-gate.ts ownerTyped): a row in the
-// user's role may be the harness's, the app's or somebody else's, so this gate
-// is given no rows to pick one from.
-export function trustedCurrentUserEvidence(
-  request: MemoryPromotionRequest,
-  typed: string,
-): { userMessage: string; evidenceSpan: string } | null {
-  if (!typed || UNTRUSTED_MARKERS.test(typed)) return null;
-  return supportedBy(typed, request.content) ? { userMessage: typed, evidenceSpan: typed } : null;
-}
-
-export function stampTrustedUserPromotion(args: Record<string, unknown>, request: MemoryPromotionRequest, evidence: { userMessage: string; evidenceSpan: string }): void {
-  const capability = createUserEvidenceCapability({ ...request, ...evidence });
-  Object.defineProperty(args, CAPABILITY, { value: capability, enumerable: false });
+/** Whether all a request saves is the user's own statement: its text, or each fact of a
+ *  list, is a quote found of them. They typed it, so nothing from outside is in it. */
+export function savesOwnStatements({ content, quotes = [] }: MemoryPromotionRequest): boolean {
+  return isOwnStatement(content, quotes) || splitDeclaredFacts(content).every((fact) => isOwnStatement(fact, quotesOfSplitFact(quotes, fact, true)));
 }
 
 // Turn-level guard for silent model self-save. The session-level taint flag
@@ -421,13 +420,30 @@ export function cleanTurnForModelSelfSave(priorMessages: unknown[] | undefined):
 
 export const CLEAN_SELF_SOURCE_SUFFIX = ":clean-self";
 
+/**
+ * Whose words a save let through on a clean session is kept as: the one place the
+ * label is decided. The user's own statement only when its text is a quote found of
+ * them; the model's otherwise, whatever it declared. Asked again for each fact of a
+ * save, since one may be theirs and the next not. Any other save keeps its origin: one
+ * from a chat that read outside content, or one approved on a card, is not theirs by it.
+ */
+function asJudged(claims: MemoryPromotionClaims): MemoryPromotionClaims {
+  const clean = claims.source.endsWith(CLEAN_SELF_SOURCE_SUFFIX);
+  if (!clean && claims.origin !== "user_statement") return claims;
+  const source = clean ? claims.source.slice(0, -CLEAN_SELF_SOURCE_SUFFIX.length) : claims.source;
+  return isOwnStatement(claims.content, claims.quotes)
+    ? { ...claims, source, origin: "user_statement" }
+    : { ...claims, source: `${source}${CLEAN_SELF_SOURCE_SUFFIX}`, origin: "assistant" };
+}
+
 // A clean session (no external ingestion this turn) is the only place the model
 // may promote its OWN reasoning without a human click — there is no untrusted
 // off-box content that could be laundered into the saved text. The distinct
 // `:clean-self` source suffix keeps the audit trail honest: this was
-// auto-allowed on a clean session, NOT human-approved.
+// auto-allowed on a clean session, NOT human-approved. What is the user's own
+// statement in it is theirs, not the model's (asJudged).
 export function stampCleanModelPromotion(args: Record<string, unknown>, request: MemoryPromotionRequest): void {
-  const capability = mint({ ...request, source: `${request.source}${CLEAN_SELF_SOURCE_SUFFIX}`, origin: "assistant" });
+  const capability = mint(asJudged({ ...request, source: `${request.source}${CLEAN_SELF_SOURCE_SUFFIX}`, origin: "assistant" }));
   Object.defineProperty(args, CAPABILITY, { value: capability, enumerable: false });
 }
 
@@ -518,11 +534,23 @@ export function promotionContextFromToolArgs(args: Record<string, unknown>, requ
   };
 }
 
-/** The user's words to keep beside the one fact saved under `context`. Read from what
- *  the approval minted, never from the context's own fields. */
-export function keptQuoteOf(context: MemoryPromotionContext | undefined): KeptQuote | null {
-  return (context?.capability && states.get(context.capability)?.claims.keptQuotes?.[0]) ?? null;
-}
+// What a save's approval recorded about it, read from what was minted and never from
+// the context's own fields.
+
+const claimsOf = (context: MemoryPromotionContext | undefined) => (context?.capability ? states.get(context.capability)?.claims : undefined);
+
+/** Whose words a capability was minted for a save as. */
+export const mintedOrigin = (capability: MemoryPromotionCapability): MemoryContentOrigin => states.get(capability)?.claims.origin ?? "unknown";
+
+/** The user's words to keep beside the one fact saved under `context`. */
+export const keptQuoteOf = (context?: MemoryPromotionContext): KeptQuote | null => claimsOf(context)?.keptQuotes?.[0] ?? null;
+
+/** Whether the user's record bears out a quote given for this save, or a rule in it,
+ *  which is what gives a fact their protection, whatever its label. */
+export const hasFoundQuote = (context?: MemoryPromotionContext): boolean => typedRulesOf(context).length > 0 || (claimsOf(context)?.quotes?.some(isFoundQuote) ?? false);
+
+/** The rules for how to treat the user this save may hold: those they typed. */
+export const typedRulesOf = (context?: MemoryPromotionContext): readonly string[] => claimsOf(context)?.typedRules ?? [];
 
 export function assertMemoryPromotionAllowed(content: string, target: string, context?: MemoryPromotionContext, consume = true): void {
   assertMemoryPromotionCapability(context?.capability, {

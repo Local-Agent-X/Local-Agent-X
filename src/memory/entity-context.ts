@@ -109,7 +109,7 @@ export interface KnownEntitiesBody {
 }
 
 function blockOf(slug: string, facts: RetainedFact[], quotes?: Map<RetainedFact, string>): string {
-  return `${slug}:\n${facts.map((f) => `- ${f.content}${factTrustSuffix(f.sourceFile)}${quotes?.get(f) ?? ""}`).join("\n")}`;
+  return `${slug}:\n${facts.map((f) => `- ${f.content}${factTrustSuffix(f.sourceFile, f.labelSource)}${quotes?.get(f) ?? ""}`).join("\n")}`;
 }
 
 /**

@@ -107,7 +107,7 @@ async function remember(content: string, sessionId: string, tainted: boolean) {
   const memory = new memoryModule.MemoryIndex(memoryDir, { minScore: -1 });
   const events: ServerEvent[] = [];
   const args: Record<string, unknown> = {
-    content, provenance: "user_statement", confidence: 1, _sessionId: sessionId,
+    content, quote: content, provenance: "user_statement", confidence: 1, _sessionId: sessionId,
   };
   const ctx = {
     tc: { id: `remember-${sessionId}`, name: "remember", arguments: JSON.stringify(args) },

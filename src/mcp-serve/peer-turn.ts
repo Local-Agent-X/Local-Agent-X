@@ -16,7 +16,7 @@
 //     consent and memory's user evidence all read a turn a wrapped row opens
 //     as having no words of the user's, older ones in the thread included
 //     (tool-execution/unnamed-delete-gate.ts outsideMessageOpensTurn,
-//     memory/promotion-gate.ts trustedCurrentUserEvidence). A boundary the
+//     tool-execution/memory-promotion-request.ts). A boundary the
 //     text forges is neutralized by the wrap itself.
 //   - No word of it is a slash command: the turn never expands one, however
 //     it is spelled (caller-turn.ts runCallerTurn); a plain one is refused

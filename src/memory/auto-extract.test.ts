@@ -533,6 +533,6 @@ describe("autoExtractAndSave — session external-content taint gate (D6), per f
     __nextReturn = { preference_rule: "User prefers tabs over spaces" };
     await autoExtractAndSave(memory, "I prefer tabs over spaces", "got it", sess, false);
     expect(liveFactsWhere("content = ?", "User prefers tabs over spaces")).toHaveLength(1);
-    expect(liveFactSourceFile("User prefers tabs over spaces")).toBe("agent-tool:user-statement");
+    expect(liveFactSourceFile("User prefers tabs over spaces")).toBe("agent-tool:auto-model-clean-user-statement");
   });
 });

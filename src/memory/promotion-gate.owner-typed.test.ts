@@ -1,6 +1,6 @@
 /**
- * A save carries the user's label only when the owner typed the words that back
- * it in this turn. A row in the user's role is not enough: the harness, the app
+ * A save carries the user's label only when it is, word for word, what the owner
+ * typed, as the quote it gives. A row in the user's role is not enough: the harness, the app
  * and other people write such rows too, and a dream's prompt quotes whole
  * transcripts, the assistant's lines included.
  *
@@ -36,7 +36,6 @@ const { MemoryIndex } = await import("./index.js");
 const { createFactsTools } = await import("./tools/facts.js");
 
 const SAID = "I moved to Tacoma and work nights at the harbor";
-const SAVED = "User moved to Tacoma and works nights at the harbor";
 const user = (content: string): ChatCompletionMessageParam => ({ role: "user", content });
 const agent = (content: string): ChatCompletionMessageParam => ({ role: "assistant", content });
 
@@ -77,7 +76,7 @@ async function labelOf(
   }
   // As the running turn records them (turn-loop/inject-drain.ts).
   for (const text of turn.typedMidRun ?? []) noteTypedMidTurn(`op-${session}`, text);
-  const args: Record<string, unknown> = { content: SAVED, provenance: "inference", _sessionId: session };
+  const args: Record<string, unknown> = { content: SAID, quote: SAID, provenance: "inference", _sessionId: session };
   const ctx = createContext({
     tc: { id: `tc-${session}`, name: "remember", arguments: JSON.stringify(args) },
     toolMap: new Map(), security: {} as SecurityLayer, sessionId: session,
@@ -215,7 +214,7 @@ describe("while a turn the owner's words did not open is running", () => {
 });
 
 it("in the owner's own turn, a button's message sent after they typed does not count", async () => {
-  const rows = [user("start"), agent("On it."), user("thanks"), user(SAID)];
+  const rows = [user("start"), agent("On it."), user("thanks"), markSentBy(user(SAID), sentByStarter(OWNER_TURN_APP_WORDS, SAID))];
   expect(await labelOf(rows, { startedBy: OWNER_TURN, typedMidRun: ["thanks"] })).toBe("model");
 });
 

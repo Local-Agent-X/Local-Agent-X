@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import { createLogger } from "../logger.js";
 import { isUserReported, standsAsHigh } from "./fact-provenance-label.js";
-import { tokenizeStrict } from "./text-utils.js";
+import { contentWords, splitWords, tokenizeStrict } from "./text-utils.js";
 import { namesSameSubject } from "./same-subject.js";
 import { withFactActor } from "./fact-events.js";
 import { conductRuleIn } from "./conduct-rule.js";
@@ -227,23 +227,60 @@ export function claimWords(text: string): { words: Set<string>; numbers: Set<str
   };
 }
 
-/** A current fact already says this: every number in the new statement is in
- *  it, it is negated exactly where the new one is, and at least 80% of the new
- *  statement's other words are in it. Directional on purpose — a short fact
- *  the new one merely mentions ("Odalys is the user's cousin") does not say a
- *  sailboat. */
-export function alreadySaid(content: string, candidates: Array<{ content: string }>): boolean {
+/** A letter of a script other than Latin. The micro sign and its like belong to none. */
+const OTHER_SCRIPT_LETTER = /[^\P{L}\p{Script=Latin}\p{Script=Common}]/u;
+
+/** A word with a capital in it. */
+const CAPITALIZED = /(?<![\p{L}\p{M}\p{N}])[\p{L}\p{M}\p{N}]*\p{Lu}[\p{L}\p{M}\p{N}]*/gu;
+
+/** The text holds a word that shows it is English: "user", one tokenizeStrict
+ *  leaves out because it knows it ("the", "his", "with"), or a longer one that
+ *  contentWords does ("every", "while"). Shorter ones show nothing: "in" and "no"
+ *  are words of many languages, and so is German's "will". A capital counts only
+ *  on the first word: "The Office" is a title in any language.
+ *  Still misread: words shared with English (Romanian "are", Spanish "has", Turkish "her", Portuguese "for", the loan word "User"); sameTextKey: Turkish capitals (I, İ). */
+function hasEnglishWord(text: string): boolean {
+  return [...splitWords(text).slice(0, 1), ...splitWords(text.replace(CAPITALIZED, " "))].some((w) => w === "user"
+    || (w.length >= 3 && tokenizeStrict(w).size === 0) || (w.length >= 5 && contentWords(w).length === 0));
+}
+
+/** Whether two facts may be compared by their words: one of them is shown to be
+ *  English, and neither has a letter of another script. */
+function comparedByWords(a: string, b: string): boolean {
+  return !OTHER_SCRIPT_LETTER.test(a + b) && (hasEnglishWord(a) || hasEnglishWord(b));
+}
+
+/** The text without what never makes two facts of one: case, spacing, the
+ *  full stop, and the script its digits are written in. A question mark stays:
+ *  a question is not the statement. */
+function sameTextKey(text: string): string {
+  return asciiDigits(text.toLowerCase().replaceAll("\uff0e", "."))
+    .replace(/\s+/g, " ").replace(/^ |[\s.!…。｡！।۔]+$/g, "");
+}
+
+/** Every number of `content` is in `knownContent`, it is negated exactly where
+ *  that is, and at least 80% of its other words are in it. */
+function saidInWords(content: string, knownContent: string): boolean {
   const said = claimWords(content);
-  return candidates.some((c) => {
-    const known = claimWords(c.content);
-    for (const n of said.numbers) if (!known.numbers.has(n)) return false;
-    if (said.negations.size !== known.negations.size) return false;
-    for (const w of said.negations) if (!known.negations.has(w)) return false;
-    if (said.words.size === 0) return true;
-    let shared = 0;
-    for (const w of said.words) if (known.words.has(w)) shared++;
-    return shared / said.words.size >= 0.8;
-  });
+  const known = claimWords(knownContent);
+  for (const n of said.numbers) if (!known.numbers.has(n)) return false;
+  if (said.negations.size !== known.negations.size) return false;
+  for (const w of said.negations) if (!known.negations.has(w)) return false;
+  if (said.words.size === 0) return true;
+  let shared = 0;
+  for (const w of said.words) if (known.words.has(w)) shared++;
+  return shared / said.words.size >= 0.8;
+}
+
+/** A current fact already says this (saidInWords). Directional on purpose — a
+ *  short fact the new one merely mentions ("Odalys is the user's cousin") does
+ *  not say a sailboat.
+ *  Only English is judged by its words: which word of another language turns a
+ *  fact round ("не", "pas", "nicht") is not known here. Any other pair says the
+ *  same only in the same text: a second copy costs less than a lost correction. */
+export function alreadySaid(content: string, candidates: Array<{ content: string }>): boolean {
+  return candidates.some((c) =>
+    (comparedByWords(content, c.content) || sameTextKey(content) === sameTextKey(c.content)) && saidInWords(content, c.content));
 }
 
 /** `content` repeats `known`: alreadySaid, and it adds no word `known` lacks.
@@ -262,13 +299,17 @@ export function repeatsFact(content: string, known: { content: string }): boolea
 
 /** What the agent saved from user message `messageId` (remember / update_fact
  *  record it, resolve-tool.ts) already says this — read together, because the
- *  agent splits one message into several facts. Background extraction of the
- *  same message then has nothing to add: its restatement was a second copy
- *  that a later correction ended only half of (2026-10-18: "User's cousin
- *  Odalys keeps her sailboat … slip 14" beside the agent's "Odalys owns a
+ *  agent splits one message into several facts. Unless it is English, or it and each of
+ *  them compare by words, one of them alone must say it too. Background
+ *  extraction of the same message then has nothing to add: its restatement was a
+ *  second copy that a later correction ended only half of (2026-10-18: "User's
+ *  cousin Odalys keeps her sailboat … slip 14" beside the agent's "Odalys owns a
  *  sailboat named Kestrel Nine, docked at slip 14 in Port Avila"). */
 export function savedFromMessage(db: InstanceType<typeof Database>, content: string, messageId: string): boolean {
   const rows = db.prepare("SELECT content FROM facts WHERE source_message_id = ? AND valid_to IS NULL")
     .all(messageId) as Array<{ content: string }>;
-  return rows.length > 0 && alreadySaid(content, [{ content: rows.map((r) => r.content).join("\n") }]);
+  if (rows.length === 0 || !saidInWords(content, rows.map((r) => r.content).join("\n"))) return false;
+  return comparedByWords(content, content)
+    || rows.every((r) => comparedByWords(content, r.content))
+    || alreadySaid(content, rows);
 }

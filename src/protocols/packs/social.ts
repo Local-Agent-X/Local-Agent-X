@@ -3,9 +3,7 @@
  */
 
 import type { Protocol } from "../../protocols/index.js";
-
-/** The user's wish to see a post first, in every pack that publishes one. */
-const SHOW_FIRST = "If the user asked to see or hear the post first: show the whole text, the media and where it goes, end the turn, and publish only after their yes.";
+import { SHOW_FIRST } from "./show-first.js";
 
 export const instagramStoryMission: Protocol = {
   name: "instagram_story",
@@ -47,12 +45,12 @@ export const twitterPostMission: Protocol = {
   ],
   steps: [
     { id: "gather", instruction: "Collect post content, media, and preferences (thread vs single, poll, schedule)." },
-    { id: "draft", instruction: "Draft the post(s). Show the whole text with its character count. End the turn and wait for their approval." },
+    { id: "draft", instruction: `Draft the post(s) and check the character count. ${SHOW_FIRST}` },
     { id: "open_x", instruction: "Navigate to x.com, verify login." },
     { id: "compose", instruction: "Open the post composer." },
     { id: "insert_content", instruction: "Format the tweet body with the 'protocol_format_composer' tool (site: 'twitter'), then insert it with the browser 'fill' action on the composer's ref, all of it in one call. Attach media if any. Take a snapshot to verify the text appears exactly once with formatting intact." },
     { id: "review", instruction: "Preview before posting.", validate: "Post content and media correct" },
-    { id: "publish", instruction: "Click Post. Confirm the post is live.", requiresUserAction: true },
+    { id: "publish", instruction: "Click Post. Confirm the post is live." },
   ],
 };
 

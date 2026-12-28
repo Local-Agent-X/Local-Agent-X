@@ -20,6 +20,7 @@ import { promptPartForAgent } from "../src/context/prompt-mode.js";
 import { COMPACTION_SYSTEM_PROMPT } from "../src/context-manager/index.js";
 import { communicationProtocols } from "../src/protocols/packs/communication.js";
 import { instagramPost } from "../src/protocols/packs/instagram.js";
+import { SHOW_FIRST } from "../src/protocols/packs/show-first.js";
 import { socialProtocols } from "../src/protocols/packs/social.js";
 import { PROVIDER_IDS } from "../src/providers/provider-ids.js";
 import { CRON_SYSTEM_PROMPT, SHOW_FIRST_IN_A_RUN, WORKER_SYSTEM_PROMPT_TEMPLATE, delegatedWorkerPrompt } from "../src/server/background-jobs/prompts.js";
@@ -83,6 +84,7 @@ describe("nothing said beside it talks a model past it", () => {
   it.each([[false, false], [true, true]])("a spoken turn reads the whole draft aloud and waits (visuals %s, talker %s)", (visuals, talker) => {
     const tail = buildVoiceTail(visuals, talker);
     expect(tail).toContain("read the whole draft aloud, word for word, never a summary: who it goes to, the subject, all of the text, each attachment by name. Then stop and wait for their yes.");
+    expect(tail).toContain("A web address in it is the one thing you don't read out: say the site's name and that a link is there.");
     expect(tail).toContain("offer all of it. Read a change back before you send it.");
     expect(tail).toContain("so don't ask first, unless they asked to hear it first");
   });
@@ -158,20 +160,38 @@ describe("the mail tools and the packs that send or post agree with it", () => {
     expect(emailDraft.description).toContain("Only you see the result: for the user to review it, put the whole draft in your reply");
   });
 
-  it.each(communicationProtocols.map((p) => [p.name, p] as const))("%s shows all of it, and ends the turn, before the step that sends", (_name, pack) => {
+  it.each(communicationProtocols.map((p) => [p.name, p] as const))("%s checks all of it, and shows it when asked to, before the step that sends", (_name, pack) => {
     const at = (id: string) => pack.steps.findIndex((s) => s.id === id);
     expect(at("review")).toBeGreaterThan(-1);
     expect(at("review")).toBeLessThan(at("send"));
-    expect(pack.steps[at("review")].instruction).toMatch(/whole (?:body|message).*attachment.*End the turn and wait for their approval\./);
+    expect(pack.steps[at("review")].instruction).toMatch(/whole (?:body|message).*attachment/);
+    expect(pack.steps[at("review")].instruction).toContain(SHOW_FIRST);
   });
 
   it.each(socialProtocols.map((p) => [p.name, p] as const))("%s posts what the user asked to see only after their yes", (_name, pack) => {
-    expect(pack.rules).toContainEqual(expect.stringMatching(/^If the user asked to see or hear the post first: show the whole text.*end the turn, and publish only after their yes\.$/));
+    expect(pack.rules).toContain(SHOW_FIRST);
+  });
+
+  // "The owner's decision is that nothing is added unless asked", said of posts
+  // and emails alike (2026-12-28): the packs used to stop for a yes every time.
+  it("nobody asked, so no pack and no rider adds a confirmation of its own", () => {
+    expect(SHOW_FIRST).toMatch(/^If the user asked to see or hear it first: show the whole text.*end the turn, and send or publish only after their yes\. If they did not ask, add no confirmation of your own\.$/);
+    for (const pack of [...communicationProtocols, ...socialProtocols, instagramPost]) {
+      for (const text of [...(pack.rules ?? []), ...pack.steps.map((s) => s.instruction)]) {
+        const own = text.replace(SHOW_FIRST, "");
+        expect(own, pack.name).not.toMatch(/approv|user confirmation|go ahead|wait for their|end the turn/i);
+      }
+      const last = pack.steps.filter((s) => ["review", "pre_publish_check", "send", "publish"].includes(s.id));
+      expect(last.filter((s) => s.requiresUserAction), pack.name).toEqual([]);
+    }
+    for (const provider of PROVIDER_IDS) expect(providerRiderFor(provider)).not.toMatch(/confirm\?/);
+    expect(providerRiderFor("codex")).toContain('follow "Asked to see or hear it first": asked, show it and end the turn; not asked, add no confirmation of your own');
   });
 
   it("an Instagram post is shown whole before it is published", () => {
     const steps = instagramPost.steps.map((s) => s.id);
     expect(steps.indexOf("pre_publish_check")).toBeLessThan(steps.indexOf("publish"));
-    expect(instagramPost.steps.find((s) => s.id === "pre_publish_check")?.instruction).toMatch(/Show the user the whole caption.*end the turn/);
+    expect(instagramPost.steps.find((s) => s.id === "pre_publish_check")?.instruction).toContain(SHOW_FIRST);
+    expect(instagramPost.rules).toContain(SHOW_FIRST);
   });
 });

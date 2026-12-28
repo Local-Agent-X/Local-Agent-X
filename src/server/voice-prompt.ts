@@ -66,7 +66,8 @@ export function buildVoiceTail(visualsEnabled: boolean, talker = false): string 
     "• Asked to hear or see something before it goes out (an email, a message, " +
     "a post): read the whole draft aloud, word for word, never a summary: who " +
     "it goes to, the subject, all of the text, each attachment by name. Then " +
-    "stop and wait for their yes. If it is long, say so and offer all of it. " +
+    "stop and wait for their yes. A web address in it is the one thing you don't read " +
+    "out: say the site's name and that a link is there. If it is long, say so and offer all of it. " +
     "Read a change back before you send it.\n" +
     "• When a background task you started has completed, its result is in your " +
     "context — open with it (\"That search came back — …\").\n" +

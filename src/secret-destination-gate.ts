@@ -20,6 +20,7 @@ import { appHeldSecretRefusal, normalizeDestination, type SecretsStore } from ".
 import { declined, err, needsUser } from "./tools/result-helpers.js";
 import { callContextOf, onEventOf, operationIdOf, toolCallIdOf, unattendedCall, userGrantOf } from "./tool-execution/internal-args.js";
 import { commandAnswer } from "./autonomy/agent-in-command.js";
+import type { AskRecord } from "./tool-execution/owner-yes.js";
 import { boundAgentSecretRefusal } from "./session/agent-binding.js";
 import type { ToolResult } from "./types.js";
 
@@ -52,6 +53,8 @@ export function referencedSecretNames(input: string): string[] {
   return [...new Set([...input.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]))];
 }
 
+const ASKS: readonly AskRecord[] = [{ kind: "vault-secret" }];
+
 const shown = (destination: string): string => normalizeDestination(destination) ?? destination;
 
 /** No card can be raised: the refusal says where the user approves each pair,
@@ -66,7 +69,7 @@ function nobodyToAsk(pairs: SecretDestinationPair[], oneShot: boolean): ToolResu
     `First-use approval required for ${named}. ` +
     `${one ? "This secret was" : "These secrets were"} not captured by the current session, ${one ? "has" : "have"} not been pre-approved, and this call has no way to ask the user.`,
     { recovery: `Ask the user to open ${where} (one click, persists), or to re-run this from the chat, where it asks.` },
-  ), pairs.map((p) => `${p.purpose}: the first use of "${p.name}" at ${shown(p.destination)} needs the user's yes.`).join(" "), { kind: "vault-secret" }, kept);
+  ), pairs.map((p) => `${p.purpose}: the first use of "${p.name}" at ${shown(p.destination)} needs the user's yes.`).join(" "), ASKS, kept);
 }
 
 /** Whether a person is watching this call to answer a card: a chat turn with
@@ -99,7 +102,7 @@ export async function askSecretDestinationCard(card: {
     args: card.args,
     alwaysAsk: true,
     // A vault secret used where the call sends it: Agent in Command runs it.
-    consent: "vault-secret",
+    asks: ASKS,
     emit: onEvent,
   });
   return asked.approved;
@@ -116,7 +119,7 @@ export async function requestSecretDestinationApprovals(
 ): Promise<SecretDestinationOutcome> {
   if (pairs.length === 0) return { allowed: true };
   const { store, sessionId, toolName, call } = ask;
-  if (userGrantOf(call)) {
+  if (userGrantOf(call, ASKS)) {
     if (!ask.oneShot) for (const pair of pairs) store.approveDestination(pair.name, pair.destination);
     return { allowed: true };
   }

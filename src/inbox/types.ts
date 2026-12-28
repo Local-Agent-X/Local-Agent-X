@@ -9,7 +9,7 @@
 
 import type { Role } from "../rbac.js";
 import type { CallContext } from "../tool-execution/context.js";
-import type { AskRecord } from "../tool-execution/standing-asks.js";
+import type { AskRecord } from "../tool-execution/owner-yes.js";
 
 /** "notice": a one-time notice worth keeping (a default the app changed under
  *  the user), posted by `src/user-notice.ts`. The bell's tab-local "app-error"

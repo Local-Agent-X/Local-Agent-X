@@ -1,3 +1,4 @@
+import { ownerYes } from "../tool-execution/owner-yes.test-helper.js";
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -148,7 +149,7 @@ describe("connector_create — in an unattended run", () => {
   });
 
   it("the user's yes from the inbox writes the manifest on the re-run and keeps the pair", async () => {
-    const r = await cronRun({ _userGrant: "grant-1" });
+    const r = await cronRun({ _userGrant: ownerYes(["vault-secret"]) });
     expect(r.isError).toBeFalsy();
     expect(approvals.asked).toHaveLength(0);
     expect(existsSync(file())).toBe(true);

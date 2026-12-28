@@ -17,65 +17,17 @@
  *
  * The phase cannot return "continue" itself: it returns a `Cleared`, which
  * only `clears` and `ownerSaidYes` make, and a shortcut naming a floor kind
- * does not compile. Before 2026-12 the reasons were one string, and seven
+ * does not compile. A person's yes is a value too, an `OwnerYes`: the reasons
+ * they were shown, for one call. It is made from the text a surface put in
+ * front of them (`yesTo`), never from the list of what stands, so a yes given
+ * to less than all of it settles less than all of it, whichever way it came. Before 2026-12 the reasons were one string, and seven
  * early exits ran a call without looking at it: an agent that had read planted
  * orders saved them to memory unasked.
  */
 import { consentOfRisk, strongerConsent, type Consent } from "../autonomy/agent-in-command.js";
 import { getProfile } from "../autonomy/profiles.js";
+import { ASK_KINDS, type AskKind, type WaivableKind, isFloor, EVERY_KIND, type AskRecord, askRecords, type OwnerYes, yesCovers } from "./owner-yes.js";
 import type { ToolRisk } from "../tool-registry.js";
-
-/** Consents only a person's yes on this call answers. */
-type FloorConsent = "secret" | "money" | "override" | "exposed";
-
-/** Every kind of reason, with what it asks the owner for. */
-export const ASK_KINDS = {
-  /** The autonomy profile asks for this risk (`risk` on the ask). */
-  "profile": "action",
-  /** An operation nothing can undo, confirmed under a profile that allows it. */
-  "irreversible": "action",
-  /** A vault secret used by a command, a site or a program. */
-  "vault-secret": "vault-secret",
-  /** A tool policy or security rule permits the call only with a yes. */
-  "policy-rule": "action",
-  "private-content": "action",
-  "first-contact": "action",
-  "figures-unchecked": "action",
-  "control-file": "action",
-  "claim-clash": "action",
-  "connect-server": "action",
-  /** The tool says this call needs the user (ToolDefinition.confirmWithUser). */
-  "tool-confirm": "action",
-  /** Nobody on record started the work this call belongs to. */
-  "unrecorded-starter": "action",
-  /** Handler mode's question before a step that sends, buys or deletes. */
-  "handler-step": "action",
-  /** Text going out that the scan only guesses is a key. */
-  "outbound-guess": "action",
-  /** An ordinary chat acts after reading a planted-looking instruction. */
-  "planted-text-in-chat": "action",
-  "memory-save": "action",
-  /** A card a tool raises itself: a download's release, an agent's change. */
-  "tool-card": "action",
-  "unattended-shell": "action",
-  /** A personal agent acts after reading a planted-looking instruction. */
-  "planted-text": "exposed",
-  /** A credential or personal data in what the call sends or hands over. */
-  "secret-out": "secret",
-  "money": "money",
-  "override": "override",
-  /** Only a person can do it (a CAPTCHA): no setting ever answers it. */
-  "human-check": "override",
-} as const satisfies Record<string, Consent>;
-
-export type AskKind = keyof typeof ASK_KINDS;
-export type FloorKind = { [K in AskKind]: (typeof ASK_KINDS)[K] extends FloorConsent ? K : never }[AskKind];
-export type WaivableKind = Exclude<AskKind, FloorKind>;
-
-const FLOOR_CONSENTS: ReadonlySet<Consent> = new Set<FloorConsent>(["secret", "money", "override", "exposed"]);
-export const isFloor = (kind: AskKind): kind is FloorKind => FLOOR_CONSENTS.has(ASK_KINDS[kind]);
-export const EVERY_KIND = Object.keys(ASK_KINDS) as AskKind[];
-const EVERY_WAIVABLE: readonly WaivableKind[] = EVERY_KIND.filter((kind): kind is WaivableKind => !isFloor(kind));
 
 /** One reason a person is asked about a call. */
 export interface Ask {
@@ -89,10 +41,6 @@ export interface Ask {
    *  buildRunsUnasked). Never true of a floor. */
   buildRuns: boolean;
 }
-
-/** An ask as a waiting draft keeps it: what must be settled for the call to
- *  run, without the words. */
-export type AskRecord = Pick<Ask, "kind" | "risk">;
 
 export const asSentence = (text: string): string => (/[.?!]$/.test(text) ? text : `${text}.`);
 
@@ -150,6 +98,8 @@ export function strongestConsent(asks: readonly AskRecord[]): Consent {
 
 // ── What settles an ask ──
 
+const EVERY_WAIVABLE: readonly WaivableKind[] = EVERY_KIND.filter((kind): kind is WaivableKind => !isFloor(kind));
+
 /** The ways a call runs without a card of its own, and the kinds of reason
  *  each one answers. Not a floor kind: that does not compile. */
 export const SHORTCUTS = {
@@ -183,20 +133,20 @@ export function clears(standing: readonly Ask[], shortcut: ShortcutName): Cleare
   return standing.every((ask) => !isFloor(ask.kind) && covers.includes(ask.kind)) ? CLEARED : null;
 }
 
-/** The call may run on a person's yes, given to a card that showed these
- *  kinds of reason, or null: they were not shown all that stands. */
-export function ownerSaidYes(standing: readonly Ask[], shown: readonly AskKind[]): Cleared | null {
-  return standing.every((ask) => shown.includes(ask.kind)) ? CLEARED : null;
+/** The call may run on this person's yes, or null: it was for another call,
+ *  or they were not shown all that stands. */
+export function ownerSaidYes(standing: readonly Ask[], given: OwnerYes | null | undefined, call: string): Cleared | null {
+  return yesCovers(given, standing, call) ? CLEARED : null;
 }
 
-/** What the turn's one delete card shows: the files, and the planted text
- *  when the session read some (unnamed-delete-preauth.ts). */
-export const SHOWN_ON_PLANTED_DELETE_CARD: readonly AskKind[] = [...EVERY_WAIVABLE, "planted-text"];
+/** The turn's one delete card (unnamed-delete-preauth.ts) said yes to this
+ *  call: the floors are the ones it showed, and the yes to the delete itself
+ *  answers the rest. */
+export function deleteCardSettles(standing: readonly Ask[], given: OwnerYes, call: string): Cleared | null {
+  return clears(standing.filter((ask) => !yesCovers(given, [ask], call)), "batch-delete");
+}
 
 // ── A waiting draft's asks ──
-
-export const askRecords = (asks: readonly AskRecord[]): AskRecord[] =>
-  asks.map(({ kind, risk }) => ({ kind, ...(risk ? { risk } : {}) }));
 
 /** The asks a draft was saved with, or null when they are missing or any of
  *  them cannot be read: nothing is then known to have settled it. */

@@ -1,3 +1,4 @@
+import { ownerYes } from "../tool-execution/owner-yes.test-helper.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // The security property under test:
@@ -447,7 +448,7 @@ describe("browser_fill_from_secret — where a login may be filled", () => {
     ladder = "ask";
     currentOps = buildOps({ outcome: { kind: "landed" } });
     const store = buildStore();
-    const result = await createBrowserSecretFillTool(store, () => "cron-login-1").execute({ name: SECRET_NAME, selector: "#pw", _onEvent: () => {}, _callContext: "cron", _userGrant: "grant-9" });
+    const result = await createBrowserSecretFillTool(store, () => "cron-login-1").execute({ name: SECRET_NAME, selector: "#pw", _onEvent: () => {}, _callContext: "cron", _userGrant: ownerYes(["vault-secret"]) });
     expect(result.isError).not.toBe(true);
     expect(result.content).toContain("from their inbox, for this fill only");
     expect(approvals.asked).toHaveLength(0);
@@ -510,7 +511,7 @@ describe("browser_fill_from_secret — a password saved with no site", () => {
   });
 
   it("a one-off yes from the inbox fills once and ties it to nothing", async () => {
-    const result = await fill({ _callContext: "cron", _userGrant: "grant-1" });
+    const result = await fill({ _callContext: "cron", _userGrant: ownerYes(["vault-secret"]) });
     expect(result.isError).not.toBe(true);
     expect(approvals.asked).toHaveLength(0);
     expect(store.getMeta(SECRET_NAME)?.origin).toBeUndefined();

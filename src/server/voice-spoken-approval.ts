@@ -5,7 +5,10 @@
  *
  * The question is built from the call's own approval line (the same text the
  * card shows, buildApprovalContext), never from the model's words, so a "yes"
- * approves what will actually run. The answer is read strictly: only a short,
+ * approves what will actually run. A question with a reason only a person shown
+ * it can answer (planted text, money, a secret going out) says each reason and
+ * the whole action, and is not taken by voice when that is too long to say
+ * (tool-execution/card-words.ts): the card in the app keeps waiting. The answer is read strictly: only a short,
  * plainly affirmative reply approves; anything with a no in it declines; an
  * unclear reply is asked once more, then declined. Silence declines when the
  * answer window closes.
@@ -59,6 +62,9 @@ export function approvalQuestion(context: string): string {
   return ` That needs your OK: ${said}. Should I go ahead?`;
 }
 
+/** Said when the question is too long to put into words: the card has it. */
+export const ANSWER_IN_APP = " That needs your OK, and there is too much to it to read out. It is waiting on a card in the app.";
+
 export const ASK_AGAIN = " Sorry, should I go ahead? Yes or no.";
 
 export interface SpokenApprovalDeps {
@@ -70,26 +76,33 @@ export interface SpokenApprovalDeps {
   /** Ends the turn's asks (a barge-in, a typed message replacing the turn). */
   turnSignal: AbortSignal;
   log: (line: string) => void;
-  resolve?: (approvalId: string, approved: boolean) => boolean;
+  /** `shown`: what was said out loud, which is what a yes answers. */
+  resolve?: (approvalId: string, approved: boolean, shown: string) => boolean;
 }
 
 /** The asks of one spoken turn: raise one per approval_requested, and stop
  *  waiting on one that was settled elsewhere (its card answered, or timed out). */
 export function createSpokenApprovals(deps: SpokenApprovalDeps) {
-  const resolve = deps.resolve ?? ((id, approved) => getApprovalManager().resolveApproval(id, approved));
+  const resolve = deps.resolve ?? ((id, approved, shown) => getApprovalManager().resolveApproval(id, approved, false, shown));
   const waiting = new Map<string, AbortController>();
 
-  async function ask(approvalId: string, context: string, toolName: string): Promise<void> {
+  async function ask(approvalId: string, context: string, toolName: string, spoken: string | undefined): Promise<void> {
     if (!deps.awaitAnswer || deps.turnSignal.aborted) {
-      resolve(approvalId, false);
+      resolve(approvalId, false, "");
       return;
     }
+    if (spoken === "") {
+      deps.speak(ANSWER_IN_APP);
+      deps.log(`[voice-ws] ${toolName} waits on its card: too long to ask out loud`);
+      return;
+    }
+    const question = spoken ? ` That needs your OK: ${spoken} Should I go ahead?` : approvalQuestion(context);
     const cancel = new AbortController();
     waiting.set(approvalId, cancel);
     const onTurnEnd = () => cancel.abort();
     deps.turnSignal.addEventListener("abort", onTurnEnd, { once: true });
     try {
-      deps.speak(approvalQuestion(context));
+      deps.speak(question);
       let answer = classifyOrNull(await deps.awaitAnswer(ANSWER_WINDOW_MS, cancel.signal));
       if (answer === "unclear") {
         deps.speak(ASK_AGAIN);
@@ -99,7 +112,7 @@ export function createSpokenApprovals(deps: SpokenApprovalDeps) {
       // (barge-in, a typed message): nobody said yes, so it is declined.
       const approved = !cancel.signal.aborted && answer === "yes";
       deps.log(`[voice-ws] spoken approval for ${toolName}: ${cancel.signal.aborted ? "ended unanswered" : answer ?? "no answer"}`);
-      resolve(approvalId, approved);
+      resolve(approvalId, approved, question);
     } finally {
       waiting.delete(approvalId);
       deps.turnSignal.removeEventListener("abort", onTurnEnd);
@@ -107,8 +120,8 @@ export function createSpokenApprovals(deps: SpokenApprovalDeps) {
   }
 
   return {
-    requested(event: { approvalId: string; context: string; toolName: string }): void {
-      void ask(event.approvalId, event.context, event.toolName);
+    requested(event: { approvalId: string; context: string; toolName: string; spoken?: string }): void {
+      void ask(event.approvalId, event.context, event.toolName, event.spoken);
     },
     settled(approvalId: string): void {
       waiting.get(approvalId)?.abort();

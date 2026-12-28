@@ -10,7 +10,8 @@
  * RBAC / approval remain per-user gates outside the pack mechanism.
  */
 import type { SecurityLayer } from "../security/index.js";
-import { consentOfRisk, inCommand, type Consent } from "../autonomy/agent-in-command.js";
+import { inCommand, type Consent } from "../autonomy/agent-in-command.js";
+import { profileAsk } from "./standing-asks.js";
 import { classifyToolRisk } from "../autonomy/risk.js";
 import { installedToolPolicy, type ToolPolicy } from "../tool-policy/index.js";
 import type { ThreatEngine } from "../threat/threat-engine.js";
@@ -356,7 +357,7 @@ async function profileConsentGate(call: ToolCallShape, ctx: PreDispatchCtx, d: R
         args: call.args,
         alwaysAsk: !!destructive,
         opId: ctx.opId,
-        consent: consentOfRisk(destructive ? "destructive" : classifyToolRisk(call.name)), callContext: ctx.callContext,
+        asks: [profileAsk(destructive ? "destructive" : classifyToolRisk(call.name))], action: ctx.approval.context, callContext: ctx.callContext,
         emit: ctx.approval.onEvent,
       });
       if (!approved) {

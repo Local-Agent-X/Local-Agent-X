@@ -11,6 +11,7 @@
  *     through the stub backstop withheld.
  * The level ladder itself is pinned in src/browser/sensitive-pages.test.ts.
  */
+import { ownerYes } from "../../tool-execution/owner-yes.test-helper.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const seam = vi.hoisted(() => ({
@@ -164,7 +165,7 @@ describe("in an unattended run, a card becomes a needs-you refusal", () => {
 			seam.manager.fingerprint = async () => "fp-1";
 			const click = vi.fn(async () => "Clicked: Pay");
 			seam.manager.click = click;
-			const r = await tool().execute({ action: "click", selector: "#pay", ...unattended, _userGrant: "grant-1" });
+			const r = await tool().execute({ action: "click", selector: "#pay", ...unattended, _userGrant: ownerYes([{ kind: "money", risk: "money" }]) });
 			expect(seam.approval).not.toHaveBeenCalled();
 			expect(click).toHaveBeenCalledOnce();
 			expect(r.metadata?.needsUser).toBeUndefined();
@@ -177,7 +178,7 @@ describe("in an unattended run, a card becomes a needs-you refusal", () => {
 		expect(seam.approval).not.toHaveBeenCalled();
 		expect(parked.metadata).toMatchObject({ browserStatus: "approval-required", needsUser: expect.stringContaining("password manager") });
 		expect(String(parked.content)).not.toContain("SECRET-CONSOLE-LINE");
-		const granted = await tool().execute({ action: "read_console", ...unattended, _userGrant: "grant-2" });
+		const granted = await tool().execute({ action: "read_console", ...unattended, _userGrant: ownerYes(["tool-card"]) });
 		expect(String(granted.content)).toContain("SECRET-CONSOLE-LINE");
 		expect(seam.approval).not.toHaveBeenCalled();
 	});
@@ -192,7 +193,7 @@ describe("in an unattended run, a card becomes a needs-you refusal", () => {
 		expect(seam.approval).not.toHaveBeenCalled();
 		expect(release).not.toHaveBeenCalled();
 		expect(parked.metadata).toMatchObject({ browserStatus: "approval-required", needsUser: expect.stringContaining("download d1") });
-		const granted = await tool().execute({ action: "release_download", download_id: "d1", ...unattended, _userGrant: "grant-3" });
+		const granted = await tool().execute({ action: "release_download", download_id: "d1", ...unattended, _userGrant: ownerYes(["tool-card"]) });
 		expect(release).toHaveBeenCalledWith("d1", binding);
 		expect(String(granted.content)).toContain("released d1");
 	});
@@ -219,7 +220,7 @@ describe("in command, a bank's or a payment company's page still asks", () => {
 		seam.manager.click = click;
 		const r = await tool().execute({ action: "click", selector: "#go", _sessionId: "cmd-chat", _onEvent: () => {}, _callContext: "local", ...inCommand });
 		expect(seam.approval).toHaveBeenCalledOnce();
-		expect(seam.approval.mock.calls[0][0]).toMatchObject({ consent: "money" });
+		expect(seam.approval.mock.calls[0][0]).toMatchObject({ asks: [{ kind: "money", risk: "money" }] });
 		expect(click).not.toHaveBeenCalled();
 		expect(r.status).toBe("declined");
 	});
@@ -230,7 +231,7 @@ describe("in command, a bank's or a payment company's page still asks", () => {
 		seam.manager.fill = fill;
 		const r = await tool().execute({ action: "fill", selector: "#amount", value: "50", _sessionId: "cmd-job", _onEvent: () => {}, _callContext: "cron", ...inCommand });
 		expect(fill).not.toHaveBeenCalled();
-		expect(r.metadata).toMatchObject({ browserStatus: "approval-required", needsUserAsk: { kind: "money", risk: "money" } });
+		expect(r.metadata).toMatchObject({ browserStatus: "approval-required", needsUserAsk: [{ kind: "money", risk: "money" }] });
 	});
 
 	it("a cloud console and an approved secret read are still actions, which the mode answers", async () => {

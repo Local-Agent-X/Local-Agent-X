@@ -117,14 +117,14 @@ export function liveApprovalOf(itemId: string): string | undefined {
 
 /**
  * Answer the card from its inbox copy: claim the item (one answer wins, as for
- * a parked call), then resolve the card. `resolveCard` is the approval
- * manager's resolve; false means the card had already settled, and the user
+ * a parked call), then resolve the card, with the text the user answered.
+ * `resolveCard` is the approval manager's resolve; false means the card had already settled, and the user
  * is told nothing ran on this answer.
  */
 export function answerLiveApproval(
   itemId: string,
   approved: boolean,
-  resolveCard: (approvalId: string, approved: boolean) => boolean,
+  resolveCard: (approvalId: string, approved: boolean, shown: string) => boolean,
   onAnswered?: () => void,
 ): InboxActResult {
   const claim = inboxStore().claimApproval(itemId, approved ? "approved" : "declined");
@@ -132,7 +132,7 @@ export function answerLiveApproval(
   const approvalId = claim.item.liveApprovalId;
   if (!approvalId) return { ok: false, refused: "not-approval" };
   onAnswered?.();
-  if (!resolveCard(approvalId, approved)) {
+  if (!resolveCard(approvalId, approved, claim.item.body)) {
     return { ok: true, resolution: "failed", error: "That card was already answered or had expired in the chat, so this answer changed nothing." };
   }
   return { ok: true, resolution: approved ? "approved" : "declined" };

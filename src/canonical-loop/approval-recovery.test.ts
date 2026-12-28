@@ -12,6 +12,7 @@
  *     the re-ask gets a fresh window; a DIFFERENT re-ask supersedes the
  *     survivor
  */
+import type { AskRecord } from "../tool-execution/owner-yes.js";
 import { describe, it, expect, vi, afterAll } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,7 +41,7 @@ const {
   OP_EVENTS_FROM_BEGINNING,
 } = await import("./index.js");
 const { writeOp, readOp } = await import("../ops/op-store.js");
-const { getApprovalManager, APPROVAL_TIMEOUT_MS } = await import("../approval-manager.js");
+const { getApprovalManager, APPROVAL_TIMEOUT_MS, callDigestOf } = await import("../approval-manager.js");
 
 let seq = 0;
 const uid = (label: string) => `${label}-${++seq}-${process.hrtime.bigint().toString(36)}`;
@@ -61,7 +62,7 @@ const mkOp = (id: string, over: Partial<Op> = {}): Op => ({
 });
 
 const survivorRecord = (over: Partial<{
-  approvalId: string; toolName: string; argsPreview: string; requestedAt: number;
+  approvalId: string; toolName: string; argsPreview: string; requestedAt: number; callDigest: string; asks: AskRecord[];
 }> = {}) => ({
   approvalId: "apr-dead-1",
   toolName: "bash",
@@ -93,7 +94,7 @@ async function askOpScoped(opId: string, sessionId: string, args: Record<string,
   let approvalId = "";
   let sawCard: () => void = () => {};
   const cardSeen = new Promise<void>(res => { sawCard = res; });
-  const outcome = getApprovalManager().requestApprovalDetailed({ consent: "action",
+  const outcome = getApprovalManager().requestApprovalDetailed({ asks: [{ kind: "tool-card" }],
     toolName,
     toolCallId: "tc-1",
     sessionId,
@@ -172,7 +173,7 @@ describe("re-ask continuity after recovery", () => {
     const opId = uid("op-carry");
     const args = { command: `echo carry-${opId}` };
     const originalRequestedAt = Date.now() - 2 * 60_000;
-    const rec = survivorRecord({ argsPreview: JSON.stringify(args), requestedAt: originalRequestedAt });
+    const rec = survivorRecord({ argsPreview: JSON.stringify(args), callDigest: callDigestOf("bash", args), asks: [{ kind: "tool-card" }], requestedAt: originalRequestedAt });
     writeCrashedOp(opId, rec);
 
     const logSpy = vi.spyOn(console, "log");
@@ -200,7 +201,7 @@ describe("re-ask continuity after recovery", () => {
     const opId = uid("op-remaining");
     const args = { command: `echo remaining-${opId}` };
     const rec = survivorRecord({
-      argsPreview: JSON.stringify(args),
+      argsPreview: JSON.stringify(args), callDigest: callDigestOf("bash", args), asks: [{ kind: "tool-card" }],
       requestedAt: Date.now() - (APPROVAL_TIMEOUT_MS - 150),
     });
     writeCrashedOp(opId, rec);
@@ -219,7 +220,7 @@ describe("re-ask continuity after recovery", () => {
     const opId = uid("op-fresh");
     const args = { command: `echo fresh-${opId}` };
     const rec = survivorRecord({
-      argsPreview: JSON.stringify(args),
+      argsPreview: JSON.stringify(args), callDigest: callDigestOf("bash", args), asks: [{ kind: "tool-card" }],
       requestedAt: Date.now() - APPROVAL_TIMEOUT_MS - 1_000,
     });
     writeCrashedOp(opId, rec);
@@ -249,7 +250,7 @@ describe("re-ask continuity after recovery", () => {
   it("recorded decision within the window → applied to the re-ask, no new card, no extra event", async () => {
     const opId = uid("op-recorded");
     const args = { command: `echo recorded-${opId}` };
-    const rec = survivorRecord({ argsPreview: JSON.stringify(args), requestedAt: Date.now() - 60_000 });
+    const rec = survivorRecord({ argsPreview: JSON.stringify(args), callDigest: callDigestOf("bash", args), asks: [{ kind: "tool-card" }], requestedAt: Date.now() - 60_000 });
     writeCrashedOp(opId, rec);
 
     // The user answered the durable card post-restart (WS durable-resolve →
@@ -260,14 +261,14 @@ describe("re-ask continuity after recovery", () => {
     const logSpy = vi.spyOn(console, "log");
     try {
       const events: ServerEvent[] = [];
-      const outcome = await getApprovalManager().requestApprovalDetailed({ consent: "action",
+      const outcome = await getApprovalManager().requestApprovalDetailed({ asks: [{ kind: "tool-card" }],
         toolName: "bash", toolCallId: "tc-1", sessionId: uid("sess"), context: "test ask",
         args, alwaysAsk: true, opId, emit: (e) => events.push(e),
       });
       // Applied immediately: no approval_requested card went up, the column
       // was consumed, and NO second approval_resolved was appended (the
       // recorded event already documents the settlement).
-      expect(outcome).toEqual({ approved: true });
+      expect(outcome).toMatchObject({ approved: true, yes: { id: rec.approvalId, call: "tc-1" } });
       expect(events).toHaveLength(0);
       expect(readPendingApproval(opId)).toBeNull();
       expect(resolvedEvents(opId)).toHaveLength(1);
@@ -280,11 +281,11 @@ describe("re-ask continuity after recovery", () => {
   it("recorded DENY within the window → applied as declined", async () => {
     const opId = uid("op-recorded-deny");
     const args = { command: `echo recdeny-${opId}` };
-    const rec = survivorRecord({ argsPreview: JSON.stringify(args), requestedAt: Date.now() - 60_000 });
+    const rec = survivorRecord({ argsPreview: JSON.stringify(args), callDigest: callDigestOf("bash", args), asks: [{ kind: "tool-card" }], requestedAt: Date.now() - 60_000 });
     writeCrashedOp(opId, rec);
     expect(opResolveApproval(opId, rec.approvalId, false)).toEqual({ ok: true, delivery: "recorded" });
 
-    const outcome = await getApprovalManager().requestApprovalDetailed({ consent: "action",
+    const outcome = await getApprovalManager().requestApprovalDetailed({ asks: [{ kind: "tool-card" }],
       toolName: "bash", toolCallId: "tc-1", sessionId: uid("sess"), context: "test ask",
       args, alwaysAsk: true, opId, emit: () => {},
     });
@@ -296,7 +297,7 @@ describe("re-ask continuity after recovery", () => {
     const opId = uid("op-recorded-expired");
     const args = { command: `echo recexp-${opId}` };
     const rec = survivorRecord({
-      argsPreview: JSON.stringify(args),
+      argsPreview: JSON.stringify(args), callDigest: callDigestOf("bash", args), asks: [{ kind: "tool-card" }],
       requestedAt: Date.now() - APPROVAL_TIMEOUT_MS - 1_000,
     });
     writeCrashedOp(opId, rec);

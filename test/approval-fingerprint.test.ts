@@ -138,6 +138,7 @@ describe("ApprovalManager auto-approve cache keying (cacheKey via public surface
     const emit = (e: ServerEvent) => events.push(e);
 
     const p1 = mgr.requestApproval({
+      asks: [{ kind: "tool-card" }],
       toolName: first.toolName,
       toolCallId: "tc1",
       sessionId: SESSION,
@@ -160,6 +161,7 @@ describe("ApprovalManager auto-approve cache keying (cacheKey via public surface
     // until timeout — so we must not await it unconditionally.
     const before = events.length;
     const p2 = mgr.requestApproval({
+      asks: [{ kind: "tool-card" }],
       toolName: second.toolName,
       toolCallId: "tc2",
       sessionId: SESSION,
@@ -254,6 +256,7 @@ describe("ApprovalManager.resolveApproval — timeout is never cached as approve
     const emit = (e: ServerEvent) => events.push(e);
 
     const p1 = mgr.requestApproval({
+      asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "tc1",
       sessionId: SESSION,
@@ -274,6 +277,7 @@ describe("ApprovalManager.resolveApproval — timeout is never cached as approve
     const before = events.length;
     expect(
       await mgr.requestApproval({
+        asks: [{ kind: "tool-card" }],
         toolName: "bash",
         toolCallId: "tc2",
         sessionId: SESSION,
@@ -291,6 +295,7 @@ describe("ApprovalManager.resolveApproval — timeout is never cached as approve
     mgr.clearDeclines(SESSION);
     const before2 = events.length;
     const p3 = mgr.requestApproval({
+      asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "tc3",
       sessionId: SESSION,
@@ -311,6 +316,7 @@ describe("ApprovalManager.resolveApproval — timeout is never cached as approve
     const emit = (e: ServerEvent) => events.push(e);
 
     const p1 = mgr.requestApproval({
+      asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "tc1",
       sessionId: SESSION,
@@ -336,6 +342,7 @@ describe("ApprovalManager.resolveApproval — timeout is never cached as approve
     // it re-prompts again — and still resolves false, never auto-approved.
     expect(
       await mgr.requestApproval({
+        asks: [{ kind: "tool-card" }],
         toolName: "bash",
         toolCallId: "tc3",
         sessionId: SESSION,
@@ -348,6 +355,7 @@ describe("ApprovalManager.resolveApproval — timeout is never cached as approve
     mgr.clearDeclines(SESSION);
     const before = events.length;
     const p2 = mgr.requestApproval({
+      asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "tc4",
       sessionId: SESSION,

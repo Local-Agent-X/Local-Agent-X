@@ -1,6 +1,6 @@
 import type { BlockLayer, ToolResult, ToolResultStatus } from "../types.js";
 import type { DeferredGrant } from "../inbox/types.js";
-import type { AskRecord } from "../tool-execution/standing-asks.js";
+import type { AskRecord } from "../tool-execution/owner-yes.js";
 
 /**
  * Tool-result builders.
@@ -116,10 +116,10 @@ export const BLOCKED_WITHOUT_RECOVERY =
  * parkNeedsUser) and the run goes on; an attended run keeps the refusal.
  * `grant` says what the user's yes keeps beyond the one call (the item's
  * wording); it rides `metadata.needsUserGrant` and goes with the mark.
- * `ask` is the kind of reason it is (tool-execution/standing-asks.ts), which
+ * `ask` is the kind of reason it is, or all of them (tool-execution/owner-yes.ts), which
  * says what may later settle the draft; it rides `metadata.needsUserAsk`.
  */
-export function needsUser(result: ToolResult, reason: string, ask: AskRecord, grant?: DeferredGrant): ToolResult {
+export function needsUser(result: ToolResult, reason: string, ask: AskRecord | readonly AskRecord[], grant?: DeferredGrant): ToolResult {
   return { ...result, metadata: { ...result.metadata, needsUser: reason, needsUserAsk: ask, ...(grant ? { needsUserGrant: grant } : {}) } } as ToolResult;
 }
 

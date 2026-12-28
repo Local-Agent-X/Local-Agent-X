@@ -99,7 +99,7 @@ export async function actOnInbox(ctx: ServerContext, id: string, action: "approv
   // (the card's own turn runs the call on the answer).
   if (liveApprovalOf(id)) {
     return answerLiveApproval(id, action === "approve",
-      (approvalId, approved) => getApprovalManager().resolveApproval(approvalId, approved),
+      (approvalId, approved, shown) => getApprovalManager().resolveApproval(approvalId, approved, false, shown),
       () => broadcastChanged(ctx, action, id));
   }
   // An app asking to talk to the user's agents: the answer is remembered for
@@ -121,7 +121,7 @@ export async function actOnInbox(ctx: ServerContext, id: string, action: "approv
   const result = await approveInboxItem(id, {
     hasTool: (name) => resolveApprovedTool(name, ctx.allAgentTools) !== undefined,
     onAnswered: () => broadcastChanged(ctx, "approve", id),
-    run: (call, itemId) => dispatchApprovedCall(call, itemId, {
+    run: (call, itemId, shown) => dispatchApprovedCall(call, itemId, shown, {
       tools: ctx.allAgentTools,
       security: new SecurityLayer(ctx.config.workspace, loadFileAccessModeAtLeast("workspace")),
       toolPolicy: ctx.toolPolicy,

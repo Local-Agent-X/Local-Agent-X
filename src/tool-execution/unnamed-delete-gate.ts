@@ -55,6 +55,7 @@ import { isTaskArtifact } from "../data-lineage/task-artifacts.js";
 import type { ToolDefinition } from "../types.js";
 import { coerceArgs, repairJson, repairMarkerKeys } from "./arg-repair.js";
 import { withoutInternalArgs } from "./internal-args.js";
+import type { OwnerYes } from "./owner-yes.js";
 import { shellCommandOf } from "../tool-registry.js";
 import { EXTERNAL_CONTENT_EVIDENCE_RE as UNTRUSTED, EXTERNAL_CONTENT_OPEN_ANY_RE } from "../external-content-markers.js";
 
@@ -392,9 +393,10 @@ export function unnamedDeletes(
 
 // ── Per-call decisions, written by the batch pre-pass, read by the approval phase ──
 
-/** `sawPlantedText`: the person's yes was to a card that also showed the
- *  planted text their agent had read (standing-asks.ts). */
-export type UnnamedDeleteDecision = { approved: true; sawPlantedText?: true } | { approved: false; reason: "declined" | "timeout" | "superseded" | "use-delete-file" | undefined };
+/** `yes`: the person's, with what the turn's card showed them; absent when
+ *  Agent in Command answered. "ask": no card could be shown for the turn, so
+ *  the call asks for itself, in these words, wherever its question can go. */
+export type UnnamedDeleteDecision = { approved: true; yes?: OwnerYes } | { approved: "ask"; why: string } | { approved: false; reason: "declined" | "timeout" | "superseded" | "use-delete-file" | undefined };
 const decisions = new Map<string, UnnamedDeleteDecision>();
 
 export function recordUnnamedDeleteDecision(toolCallId: string, d: UnnamedDeleteDecision): void {

@@ -42,7 +42,7 @@ import {
 import { buildSelfEditPrompt } from "./prompt.js";
 import { runSelfEditBypass } from "./bypass-runner.js";
 import { acquireGlobalSelfEditLock, releaseGlobalSelfEditLock, formatGlobalLockBusy } from "./global-lock.js";
-import { cwdOf, lastTurnOf, onProgressOf, sessionIdOf, userGrantOf } from "../tool-execution/internal-args.js";
+import { cwdOf, lastTurnOf, onProgressOf, sessionIdOf, userWantsThisCall } from "../tool-execution/internal-args.js";
 
 export const selfEditTool: ToolDefinition = {
   name: "self_edit",
@@ -177,7 +177,7 @@ export const selfEditTool: ToolDefinition = {
     // "mismatch", an "unsure", a classifier outage, or no user message at all
     // BLOCK: better to ask for one explicit confirmation than to mutate
     // source on a guess.
-    const refusal = await selfEditIntentRefusal(task, { ...lastTurnOf(args), approved: userGrantOf(args) !== undefined }, onProgress);
+    const refusal = await selfEditIntentRefusal(task, { ...lastTurnOf(args), approved: userWantsThisCall(args) }, onProgress);
     if (refusal) return { content: refusal, isError: true };
 
     // Per-session live-call guard. If another self_edit is already running for

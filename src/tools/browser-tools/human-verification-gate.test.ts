@@ -1,3 +1,4 @@
+import { ownerYes } from "../../tool-execution/owner-yes.test-helper.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const seam = vi.hoisted(() => ({
@@ -63,7 +64,7 @@ describe("browser human-verification dispatch gate", () => {
 		expect(String(parked.metadata?.needsUser)).toContain("CAPTCHA");
 		// The user's grant is not a solved challenge: with the check still on
 		// screen the action stays blocked.
-		const granted = await tool().execute({ action: "click", selector: "#verify", _sessionId: "challenge-session", _callContext: "cron", _userGrant: "grant-1" });
+		const granted = await tool().execute({ action: "click", selector: "#verify", _sessionId: "challenge-session", _callContext: "cron", _userGrant: ownerYes(["human-check"]) });
 		expect(granted.metadata?.browserStatus).toBe("human-verification-required");
 		expect(click).not.toHaveBeenCalled();
 		const attended = await tool().execute({ action: "click", selector: "#verify", _sessionId: "challenge-session" });

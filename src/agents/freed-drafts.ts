@@ -24,7 +24,8 @@ import { commandAnswer, type WorkRef } from "../autonomy/agent-in-command.js";
 import { inboxStore } from "../inbox/index.js";
 import type { StoredInboxItem } from "../inbox/types.js";
 import { boundAgentFreedoms } from "../session/agent-binding.js";
-import { readAskRecords, strongestConsent, type AskRecord } from "../tool-execution/standing-asks.js";
+import { readAskRecords, strongestConsent } from "../tool-execution/standing-asks.js";
+import type { AskRecord } from "../tool-execution/owner-yes.js";
 
 /** Would each of these be settled now with no person asked, for the personal
  *  agent whose session this is? The same answers the live call gets: Agent in

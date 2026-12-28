@@ -10,6 +10,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-freed-drafts-"));
+const rule = vi.hoisted(() => ({ now: undefined as string | undefined }));
+vi.mock("../approval-decision.js", async (original) => {
+  const actual = await original<typeof import("../approval-decision.js")>();
+  return { ...actual, getRiskDecision: (...args: Parameters<typeof actual.getRiskDecision>) => rule.now ?? actual.getRiskDecision(...args) };
+});
 vi.mock("../cron/agent-jobs.js", () => ({ syncAgentJobSchedules: async () => {} }));
 
 const { AgentTemplateStore } = await import("../agent-store/index.js");
@@ -19,11 +24,12 @@ const { inboxApprovalRequest } = await import("../inbox/approvals.js");
 const personal = await import("./personal.js");
 const { savePersonalAgentChange } = await import("./personal-agent-save.js");
 const { personalRunPrompt } = await import("./personal-runs.js");
-const { ASK_KINDS, EVERY_KIND, isFloor } = await import("../tool-execution/standing-asks.js");
+const { ASK_KINDS, EVERY_KIND, isFloor } = await import("../tool-execution/owner-yes.js");
 const { requireApprovalPhase } = await import("../tool-execution/require-approval.js");
 const { writeOp } = await import("../ops/op-store.js");
-type AskRecord = import("../tool-execution/standing-asks.js").AskRecord;
-type AskKind = import("../tool-execution/standing-asks.js").AskKind;
+const { closeFreedDrafts } = await import("./freed-drafts.js");
+type AskRecord = import("../tool-execution/owner-yes.js").AskRecord;
+type AskKind = import("../tool-execution/owner-yes.js").AskKind;
 type ToolCallContext = import("../tool-execution/context.js").ToolCallContext;
 type Op = import("../ops/types.js").Op;
 
@@ -63,6 +69,18 @@ afterEach(() => {
 });
 
 describe("freeing a kind of action", () => {
+  it("a kind its rules refuse outright is not settled: the draft stays", async () => {
+    const wipe = park(RUN, "delete_file", { path: "old.md" }, [{ kind: "profile", risk: "destructive" }]);
+    // No personal agent's rules refuse a kind today; a refusal is still no yes.
+    rule.now = "deny";
+    try {
+      expect(closeFreedDrafts(rita)).toBe(0);
+      expect(isOpen(wipe)).toBe(true);
+      rule.now = "allow";
+      expect(closeFreedDrafts(rita)).toBe(1);
+    } finally { rule.now = undefined; }
+  });
+
   it("closes the agent's open drafts of that kind, and only those", async () => {
     const write = park(RUN, "write", { path: "draft_001.py", content: "x" }, writes);
     const send = park(RUN, "email_send", { to: "a@b.c", body: "hi" }, sends);

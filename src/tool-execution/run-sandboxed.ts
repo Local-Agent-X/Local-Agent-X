@@ -25,7 +25,8 @@ import { READ_DEDUP_STUB_LEAD, readContentInView } from "./read-dedup-evidence.j
 import { getModelView } from "./model-view.js";
 import { attendedHostFallbackNotice, unattendedShellBlock } from "./unattended-shell-gate.js";
 import { createLogger } from "../logger.js";
-import { parkNeedsUser, parkOrRefuse, takeUserGrant } from "./deferred-call.js";
+import { parkNeedsUser, parkOrRefuse, takeOwnerYes } from "./deferred-call.js";
+import { yesCovers } from "./owner-yes.js";
 import { createToolRunner } from "./tool-runner.js";
 import { enrollCreatedFiles, statCreateTargets } from "./created-files.js";
 import { recordWrittenClaims } from "./claim-clash-gate.js";
@@ -90,17 +91,20 @@ function failureRow(e: unknown, reconciliation: ToolResult | null, progressLog: 
 /**
  * The user's yes to this exact call, given from the inbox: a gate inside the
  * tool that would ask a person (a sensitive page, a credential fill) reads it
- * off the call and proceeds. A grant exists only for the one call the user
- * approved, so taking it here consumes nothing another call could use.
- * Without one, Agent in Command's yes for the owner's work
+ * off the call and proceeds, for what the user was shown (internal-args.ts
+ * userGrantOf). A grant exists only for the one call the user approved, so
+ * taking it here consumes nothing another call could use.
+ * Beside it, Agent in Command's yes for the owner's work
  * (autonomy/agent-in-command.ts): only the gates whose card is an action read
  * it, never a stored secret's or an order's.
  */
 function stampGrants(ctx: ToolCallContext): void {
-  const userGrant = takeUserGrant(ctx);
-  if (userGrant) ctx.args._userGrant = userGrant;
-  else if (commandAnswer("action", ctx) === "run") ctx.args._commandGrant = commandGrantId();
+  const given = takeOwnerYes(ctx);
+  if (given) ctx.args._userGrant = given;
+  if (commandAnswer("action", ctx) === "run") ctx.args._commandGrant = commandGrantId();
 }
+
+const UNWATCHED_SHELL = [{ kind: "unattended-shell" as const }];
 
 export const runSandboxedPhase: Phase = async (ctx) => {
   const { tc, tool, args, sessionId, signal, onEvent } = ctx;
@@ -115,8 +119,8 @@ export const runSandboxedPhase: Phase = async (ctx) => {
   // refusal is parked for the user's yes, and that yes runs it; so does
   // Agent in Command's.
   const shellBlock = unattendedShellBlock(tc.name, ctx.callContext);
-  if (shellBlock && (shellBlock.metadata?.proofPending || !(takeUserGrant(ctx) || commandAnswer("action", ctx) === "run"))) {
-    ctx.result = shellBlock.metadata?.proofPending ? shellBlock : parkOrRefuse(ctx, shellBlock.content, shellBlock, [{ kind: "unattended-shell" }]);
+  if (shellBlock && (shellBlock.metadata?.proofPending || !(yesCovers(takeOwnerYes(ctx), UNWATCHED_SHELL, tc.id) || commandAnswer("action", ctx) === "run"))) {
+    ctx.result = shellBlock.metadata?.proofPending ? shellBlock : parkOrRefuse(ctx, shellBlock.content, shellBlock, UNWATCHED_SHELL);
     return CONTINUE;
   }
   noticeHostFallback(ctx);

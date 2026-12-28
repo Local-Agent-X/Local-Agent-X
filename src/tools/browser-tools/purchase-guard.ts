@@ -24,6 +24,7 @@ import type { ServerEvent, ToolResult } from "../../types.js";
 import type { BrowserObservation } from "../../browser/observation-types.js";
 import { getApprovalManager } from "../../approval-manager.js";
 import { blocked, declined, needsUser } from "../result-helpers.js";
+import type { AskRecord } from "../../tool-execution/owner-yes.js";
 import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
 
 /** A control that places an order, by its own name. */
@@ -103,15 +104,17 @@ export async function purchaseGate(
   const label = await orderButtonOf(action, args, look);
   if (!label) return { kind: "none" };
   const site = siteOf(pageUrl);
-  if (userGrantOf(args) !== undefined) return { kind: "order", site, label };
   const prior = recentOrder(site);
+  // A yes given before an order went in was not to a second one.
+  const asks: AskRecord[] = [{ kind: "money" }, ...(prior === null ? [] : [{ kind: "repeat-order" } as const])];
+  if (userGrantOf(args, asks) !== undefined) return { kind: "order", site, label };
   const repeat = prior === null ? "" : ` An order was already placed on ${site} ${minutesAgo(prior)}: approving this places a SECOND order.`;
   const ask = `Place an order on ${site}: press "${label}". This spends money and may not be undoable.${repeat}`;
   if (!onEvent || unattendedCall(args)) {
     return { kind: "halt", result: needsUser(blocked(
       `BLOCKED: pressing "${label}" places an order on ${site}, and each order needs the user's own yes.`,
       { layer: "browser-purchase", browserStatus: "approval-required", recovery: "This run cannot ask the user. Tell them the order is ready to place; their Approve in the inbox presses the button once." },
-    ), ask, { kind: "money" }) };
+    ), ask, asks) };
   }
   const outcome = await getApprovalManager().requestApprovalDetailed({
     toolName: "browser.place_order",
@@ -121,7 +124,8 @@ export async function purchaseGate(
     args: { action, site, button: label },
     alwaysAsk: true,
     // Money: Agent in Command still asks (Peter, 2026-12-06).
-    consent: "money",
+    asks,
+    action: ask,
     emit: onEvent as (event: ServerEvent) => void,
   });
   if (outcome.approved) return { kind: "order", site, label };

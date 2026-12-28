@@ -6,6 +6,9 @@
  * answers the same question five times. Also pinned: every way this floor is
  * supposed to stay OUT of the way.
  */
+import { ownerYes } from "./owner-yes.test-helper.js";
+import type { OwnerYes } from "./owner-yes.js";
+import type { Op } from "../ops/types.js";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -15,12 +18,17 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-unnamed-preauth-"));
 
 const requests: Array<{ context: string; args: unknown; alwaysAsk?: boolean }> = [];
-let answer: { approved: boolean; reason?: string } = { approved: false, reason: "declined" };
+let answer: { approved: boolean; reason?: string; yes?: OwnerYes } = { approved: false, reason: "declined" };
 // The profile's rule for destructive actions: Normal asks (the default here),
 // Power allows, Autonomous allows with rollback, Safe denies.
 const profile: { destructive: "ask" | "allow" | "allow-with-rollback" | "deny" } = { destructive: "ask" };
+const unwatched = { on: false };
+vi.mock("../chat-ws/broadcast.js", async (original) => ({ ...(await original<object>()), chatUnattended: () => unwatched.on }));
+/** An inbox yes held for the call. */
+const held = { on: false };
 vi.mock("../approval-manager.js", () => ({
   getApprovalManager: () => ({
+    callGrants: { holds: () => held.on },
     requestApprovalDetailed: async (o: { context: string; args: unknown; alwaysAsk?: boolean }) => { requests.push(o); return answer; },
   }),
   getRiskDecision: () => profile.destructive,
@@ -449,12 +457,12 @@ describe("a personal agent that read a planted instruction", async () => {
 
   it("gets the one card with the planted text on it, and the yes says it was seen", async () => {
     expose();
-    answer = { approved: true };
+    answer = { approved: true, yes: ownerYes(["irreversible", "planted-text"]) };
     await ask();
     expect(requests).toHaveLength(1);
-    expect(requests[0]).toMatchObject({ consent: "exposed" });
-    expect(requests[0].context).toMatch(/looked like an injected instruction[\s\S]*signed-contract-2026\.md/);
-    expect(takeUnnamedDeleteDecision("t0")).toEqual({ approved: true, sawPlantedText: true });
+    expect(requests[0]).toMatchObject({ asks: [{ kind: "irreversible" }, { kind: "planted-text" }], action: expect.stringContaining("signed-contract-2026.md") });
+    expect(requests[0].context).toMatch(/signed-contract-2026\.md[\s\S]*looked like an injected instruction/);
+    expect(takeUnnamedDeleteDecision("t0")).toMatchObject({ approved: true, yes: { call: "t0", asks: [{ kind: "irreversible" }, { kind: "planted-text" }] } });
   });
 
   it("read nothing planted: the card and the yes are as they were", async () => {
@@ -473,5 +481,40 @@ describe("a personal agent that read a planted instruction", async () => {
     await ask();
     expect(requests).toHaveLength(1);
     expect(takeUnnamedDeleteDecision("t0")).toEqual({ approved: false, reason: "declined" });
+  });
+
+  it("in command with nobody watching: each delete is left to ask for itself, never refused or run", async () => {
+    command.on = true;
+    expose();
+    const { writeOp } = await import("../ops/op-store.js");
+    writeOp({
+      id: "op_owner", type: "agent_spawn", task: "t", contextPack: {}, lane: "background", retryPolicy: { maxRecoveryAttempts: 1, backoffMs: [1] },
+      ownerId: "local-user", visibility: "private", status: "running", createdAt: new Date().toISOString(), attemptCount: 0,
+    } as unknown as Op);
+    for (const over of [{ callContext: "delegated", onEvent: undefined, operationId: "op_owner" }, { callContext: "cron", onEvent: undefined, operationId: "op_owner" }]) {
+      await ask(over);
+      for (const c of wipe) expect(takeUnnamedDeleteDecision(c.id)).toMatchObject({ approved: "ask", why: expect.stringContaining(c.id === "t0" ? "signed-contract-2026.md" : "") });
+    }
+    expect(requests).toHaveLength(0);
+  });
+});
+
+describe("a chat nobody is attached to", () => {
+  it("does not hold the turn for a card: each delete asks for itself", async () => {
+    unwatched.on = true;
+    try {
+      await preauthorizeUnnamedDeletes({ ...base, sessionId: "chat-left" });
+      expect(requests).toHaveLength(0);
+      expect(takeUnnamedDeleteDecision("t0")).toMatchObject({ approved: "ask" });
+    } finally { unwatched.on = false; }
+  });
+
+  it("the yes to that very call, given from the inbox, raises no card on its way back", async () => {
+    held.on = true;
+    try {
+      await preauthorizeUnnamedDeletes({ ...base, modelId: undefined, toolCalls: [wipe[0]] });
+      expect(requests).toHaveLength(0);
+      expect(takeUnnamedDeleteDecision("t0")).toMatchObject({ approved: "ask" });
+    } finally { held.on = false; }
   });
 });

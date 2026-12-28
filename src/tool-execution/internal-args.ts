@@ -14,6 +14,7 @@
 // approval card).
 import type { ServerEvent } from "../types.js";
 import type { CallContext } from "./context.js";
+import { yesCovers, type AskRecord } from "./owner-yes.js";
 
 const CALL_CONTEXTS: readonly CallContext[] = ["local", "api", "delegated", "cron"];
 
@@ -64,10 +65,18 @@ export function unattendedCall(args: Args): boolean {
 }
 
 /** The user's one-shot yes to this exact call, given from the inbox and taken
- *  by the pipeline before execute (run-sandboxed.ts): a gate inside the tool
- *  that would ask a person proceeds on it. */
-export function userGrantOf(args: Args): string | undefined {
-  return text(args._userGrant);
+ *  by the pipeline before execute (run-sandboxed.ts), when what they were shown
+ *  answers `asks`: the reasons the asking gate would put to them now. A gate
+ *  inside the tool proceeds on that, and asks when it is undefined. */
+export function userGrantOf(args: Args, asks: readonly AskRecord[]): string | undefined {
+  return yesCovers(args._userGrant, asks, toolCallIdOf(args)) ? args._userGrant.id : undefined;
+}
+
+/** The user read this exact call in their inbox and approved it, whatever it
+ *  was asked for: they do want it made. No gate that asks them for something
+ *  may take this for its answer (userGrantOf). */
+export function userWantsThisCall(args: Args): boolean {
+  return yesCovers(args._userGrant, [], toolCallIdOf(args));
 }
 
 /** Agent in Command's yes for this call (run-sandboxed.ts), where the owner's

@@ -41,7 +41,8 @@ function answeredByVoice(sessionId: string, text: string, clientInjectId?: strin
   if (!(isDriveSession(sessionId) || newestMessageFromOrb(sessionId)) || !spokenYes(text)) return false;
   const manager = getApprovalManager();
   const card = manager.soleCardForSession(sessionId);
-  if (!card || !manager.resolveApproval(card, true)) return false;
+  // What the orb showed is the one-line question, when the card has one.
+  if (!card || !manager.resolveApproval(card, true, false, manager.pendingCard(card)?.spoken)) return false;
   logger.info(`[ws-chat] spoken yes approved ${card} sess=${sessionId}`);
   if (clientInjectId) broadcastToSession(sessionId, { type: "inject_consumed", injectId: clientInjectId });
   return true;

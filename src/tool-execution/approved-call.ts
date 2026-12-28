@@ -6,7 +6,7 @@
 // memory canary, and no gate is skipped. The user's yes is a one-shot grant on
 // the ApprovalManager for exactly this call in its session; the gates that
 // would park, refuse or prompt for want of a person consume it
-// (deferred-call.ts takeUserGrant). Every other gate judges the call now:
+// (deferred-call.ts takeOwnerYes). Every other gate judges the call now:
 // policy and kill switches as they stand today, Ari, RBAC as the role the run
 // dispatched with (never the user's), the threat engine. The grant is revoked
 // when the dispatch returns, consumed or not, so it cannot outlive it.
@@ -22,6 +22,8 @@ import { unifiedRegistry } from "../tools/registry.js";
 import { withoutResultHeader } from "../tools/result-helpers.js";
 import { toolMessageStatus } from "./tool-message-carry.js";
 import { executeToolCalls } from "./execute-tool.js";
+import { readAskRecords } from "./standing-asks.js";
+import { yesTo } from "./owner-yes.js";
 import { installSessionWorkRoot } from "../workspace/paths.js";
 
 export interface ApprovedCallDeps {
@@ -40,18 +42,21 @@ export function resolveApprovedTool(name: string, tools: ToolDefinition[]): Tool
   return tools.find((tool) => tool.name === name) ?? unifiedRegistry.get(name);
 }
 
-/** Dispatch the approved call once. Returns its status and its text for the
- *  user's inbox. */
+/** Dispatch the approved call once. `shown` is the inbox item's text as the
+ *  user read it: their yes answers the reasons it gave, and a gate with another
+ *  asks again. Returns the call's status and its text for the user's inbox. */
 export async function dispatchApprovedCall(
   call: DeferredCallRecord,
   itemId: string,
+  shown: string,
   deps: ApprovedCallDeps,
 ): Promise<{ status: string; text: string }> {
   const toolMap = new Map(deps.tools.map((tool) => [tool.name, tool]));
   const tool = resolveApprovedTool(call.toolName, deps.tools);
   if (tool) toolMap.set(tool.name, tool);
   const grants = getApprovalManager().callGrants;
-  const grantId = grants.grant(call.sessionId || "default", call.toolName, call.args);
+  const given = yesTo({ id: `grant-${itemId}`, call: `inbox-${itemId}`, asks: readAskRecords(call.asks) ?? [] }, shown);
+  grants.grant(call.sessionId || "default", call.toolName, call.args, given);
   // Where the run worked when it parked the call: its relative paths and shell
   // anchor there again, not at the workspace root.
   const restoreRoot = call.sessionId && call.workRoot ? installSessionWorkRoot(call.sessionId, call.workRoot) : null;
@@ -69,7 +74,7 @@ export async function dispatchApprovedCall(
     const text = withoutResultHeader(rendered).split("\n").filter((line) => !line.startsWith("Recovery: ")).join("\n");
     return { status: toolMessageStatus(toolMsg), text };
   } finally {
-    grants.revoke(grantId);
+    grants.revoke(given.id);
     restoreRoot?.();
   }
 }

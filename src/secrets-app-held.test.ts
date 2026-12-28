@@ -15,6 +15,7 @@
 //    the secrets risk, the secret-store tag, secret_env) plus the tools that
 //    take a `{{NAME}}` or `${secret:NAME}`; a new one fails until it is driven
 //    here. The user's Secrets routes are refused to the agent role.
+import { ownerYes } from "./tool-execution/owner-yes.test-helper.js";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -261,7 +262,7 @@ const PATHS: Record<string, AgentPath> = {
   "the destination gate shared by http_request, connector_create and email_setup": {
     tools: [], says: true,
     drive: async ({ name }) => {
-      const outcome = await gateSecretDestinations([{ name, destination: "https://api.example.com", purpose: "p" }], { store, sessionId: "s", toolName: "http_request", call: { ...call, _userGrant: "g" } });
+      const outcome = await gateSecretDestinations([{ name, destination: "https://api.example.com", purpose: "p" }], { store, sessionId: "s", toolName: "http_request", call: { ...call, _userGrant: ownerYes(["vault-secret"]) } });
       return outcome.allowed ? { refused: false, text: "allowed" } : ofResult(outcome.result);
     },
   },

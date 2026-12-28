@@ -15,6 +15,8 @@ import { redactString } from "../ops/redactor.js";
 import { inboxStore, postToInbox } from "./index.js";
 import { clip, peerAskedSentence } from "./producers.js";
 import { boundAgentLabel } from "../session/agent-binding.js";
+import { readAskRecords } from "../tool-execution/standing-asks.js";
+import { floorLinesOf } from "../tool-execution/owner-yes.js";
 import type { DeferredCallRecord, InboxAction, InboxItem, InboxLink, InboxResolution, StoredInboxItem } from "./types.js";
 
 export const APPROVAL_ACTIONS: InboxAction[] = [{ id: "approve", label: "Approve" }, { id: "decline", label: "Decline" }];
@@ -97,11 +99,14 @@ function approveSentence(call: DeferredCallRecord): string {
 }
 
 /** What the user approves, as the item shows it: whose request it is when a
- *  peer asked, the tool, the arguments that say what it does to whom, why it
+ *  peer asked, the fixed sentence of each floor reason (first, so no length of
+ *  argument or reason cuts one off), the tool, the arguments that say what it does to whom, why it
  *  needed them, and what Approve does. */
 function approvalBody(call: DeferredCallRecord, edited: boolean): string {
+  const floors = floorLinesOf(readAskRecords(call.asks) ?? []);
   return [
     ...(call.askedBy ? [peerAskedSentence(call.askedBy), ""] : []),
+    ...(floors.length > 0 ? [...floors, ""] : []),
     `Tool: ${call.toolName}`,
     ...describeDeferredArgs(call.args),
     ...(edited ? ["", "You changed this draft. Approve runs it as it reads now."] : []),
@@ -175,8 +180,9 @@ export function declineInboxItem(id: string): InboxActResult {
 export interface ApproveDeps {
   /** Whether a tool by this name can still be dispatched. */
   hasTool: (name: string) => boolean;
-  /** Dispatch the stored call once, through every gate, under the user's yes. */
-  run: (call: DeferredCallRecord, itemId: string) => Promise<ApprovedCallOutcome>;
+  /** Dispatch the stored call once, through every gate, under the user's yes
+   *  to `shown`, the item as they read it. */
+  run: (call: DeferredCallRecord, itemId: string, shown: string) => Promise<ApprovedCallOutcome>;
   /** Called once the item is answered, before anything runs. */
   onAnswered?: () => void;
 }
@@ -201,7 +207,7 @@ export async function approveInboxItem(id: string, deps: ApproveDeps): Promise<I
   }
   let outcome: ApprovedCallOutcome;
   try {
-    outcome = await deps.run(call, id);
+    outcome = await deps.run(call, id, claim.item.body);
   } catch (e) {
     outcome = { status: "error", text: `The call could not be dispatched: ${(e as Error).message}` };
   }

@@ -4,11 +4,12 @@
 // nothing failing. This scan reads every source file and fails on a `_` key
 // read off an arguments object outside the accessor module, and on a stamp
 // written outside the dispatch pipeline.
+import { ownerYes, ownerYesWithout } from "./owner-yes.test-helper.js";
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import fg from "fast-glob";
-import { sessionIdOf, cwdOf, onEventOf, withoutInternalArgs, callContextOf, unattendedCall, userGrantOf, privateRequestOf } from "./internal-args.js";
+import { sessionIdOf, cwdOf, onEventOf, withoutInternalArgs, callContextOf, unattendedCall, userGrantOf, userWantsThisCall, privateRequestOf } from "./internal-args.js";
 
 const ACCESSORS = "src/tool-execution/internal-args.ts";
 
@@ -85,7 +86,15 @@ describe("server-stamped arguments are read through internal-args.ts only", () =
     expect(unattendedCall({ _callContext: "cron" })).toBe(true);
     expect(unattendedCall({ _callContext: "local" })).toBe(false);
     expect(unattendedCall({})).toBe(false);
-    expect(userGrantOf({ _userGrant: "grant-1" })).toBe("grant-1");
-    expect(userGrantOf({ _userGrant: 3 })).toBeUndefined();
+    const money = [{ kind: "money" as const }];
+    expect(userGrantOf({ _userGrant: ownerYes(["money"]) }, money)).toBe("grant-1");
+    expect(userGrantOf({ _userGrant: ownerYes(["money"]), _toolCallId: "tc-1" }, money)).toBe("grant-1");
+    expect(userGrantOf({ _userGrant: ownerYes(["money"]), _toolCallId: "tc-2" }, money)).toBeUndefined();
+    expect(userGrantOf({ _userGrant: ownerYesWithout("money") }, money)).toBeUndefined();
+    for (const forged of ["grant-1", 3, { id: "grant-1", call: "tc-1", asks: money }]) {
+      expect(userGrantOf({ _userGrant: forged }, money)).toBeUndefined();
+      expect(userWantsThisCall({ _userGrant: forged })).toBe(false);
+    }
+    expect(userWantsThisCall({ _userGrant: ownerYes(["profile"]) })).toBe(true);
   });
 });

@@ -281,7 +281,7 @@ export function createBrowserSecretFillTool(
       // instead of sending them to Settings mid-login. The user's yes to this
       // exact call from their inbox (an unattended run parked it) stands in for
       // the card, for this one fill: nothing is persisted for the origin.
-      if (gateOutcome === "ask" && userGrantOf(args)) gateOutcome = "granted";
+      if (gateOutcome === "ask" && userGrantOf(args, [{ kind: "vault-secret" }])) gateOutcome = "granted";
       if (gateOutcome === "ask") {
         const asked = await requestSecretDestinationApprovals(
           [{ name, destination: currentOrigin, purpose: `Fill ${name} into the form on ${currentOrigin}${fillCardNote(sameOrigin, secretOrigin)}` }],

@@ -72,7 +72,7 @@ async function request(method: "GET" | "POST", path: string, body: unknown = {},
 }
 
 const park = (sessionId = RUN) => inboxApprovalRequest({
-  toolName: "bash", args: { command: "echo hi" }, callContext: "api", reason: "BLOCKED (unattended): bash cannot execute in this api context.",
+  toolName: "bash", args: { command: "echo hi" }, callContext: "api", reason: "BLOCKED (unattended): bash cannot execute in this api context.", asks: [{ kind: "profile", risk: "shell" }, { kind: "unattended-shell" }],
   jobLabel: "Background task", sessionId,
 })!;
 

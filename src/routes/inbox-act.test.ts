@@ -64,7 +64,7 @@ async function act(body: unknown, role: Role = "user", tools?: ToolDefinition[])
 // An api run's shell call, parked by the unattended shell gate.
 function park(toolName = "bash") {
   return inboxApprovalRequest({
-    toolName, args: { command: "echo hi" }, callContext: "api", reason: "BLOCKED (unattended): bash cannot execute in this api context.",
+    toolName, args: { command: "echo hi" }, callContext: "api", reason: "BLOCKED (unattended): bash cannot execute in this api context.", asks: [{ kind: "profile", risk: "shell" }, { kind: "unattended-shell" }],
     jobLabel: "Background task \"nightly sync\"", sessionId: "api-nightly-1",
   })!;
 }

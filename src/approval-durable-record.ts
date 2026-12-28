@@ -16,6 +16,7 @@
 import { createLogger } from "./logger.js";
 import type { ApprovalDenyReason } from "./approval-manager.js";
 import type { ActionPreview } from "./types.js";
+import type { AskRecord } from "./tool-execution/owner-yes.js";
 
 const logger = createLogger("approval-manager");
 
@@ -26,6 +27,10 @@ export interface DurableApprovalRequest {
   argsPreview: string;
   context?: string;
   preview?: ActionPreview;
+  /** What the card asked for, and the whole call it was for: a yes recorded
+   *  after a restart answers these and no other. */
+  asks?: AskRecord[];
+  callDigest?: string;
   requestedAt: number;
   /** Decision recorded post-restart while no card was live (see
    *  canonical-loop/types.ts PendingApprovalRecord.resolution). Never set on
@@ -150,9 +155,10 @@ export interface RecoveredAskReconciliation {
   /** Original requestedAt to inherit (remaining window), or null for fresh. */
   carriedRequestedAt: number | null;
   /** A decision the user recorded post-restart (opResolveApproval, delivery
-   *  "recorded") for THIS exact ask — apply it as the outcome without
-   *  registering a card. Null when there is nothing to apply. */
-  recordedDecision: { approved: boolean } | null;
+   *  "recorded") for THIS exact call, with the card they answered: the caller
+   *  applies it without registering a card when that card showed all that is
+   *  asked now. Null when there is nothing to apply. */
+  recordedDecision: { approved: boolean; card: DurableApprovalRequest } | null;
 }
 
 const NO_RECONCILIATION: RecoveredAskReconciliation = { carriedRequestedAt: null, recordedDecision: null };
@@ -162,8 +168,8 @@ const NO_RECONCILIATION: RecoveredAskReconciliation = { carriedRequestedAt: null
  * approvalId no live card owns is a crash survivor: the op died blocked on
  * that card and recovery re-drove the turn, producing THIS re-ask.
  *
- *   - Survivor carries a recorded decision (resolution) for the SAME
- *     (toolName, argsPreview) within the original 5-min window → APPLY it:
+ *   - Survivor carries a recorded decision (resolution) for the SAME call
+ *     (toolName and every argument) within the original 5-min window → APPLY it:
  *     consume the column (no new event — approval_resolved was appended when
  *     the decision was recorded) and return the decision as the outcome.
  *   - Same ask, window still open, no decision → return the original
@@ -178,7 +184,7 @@ const NO_RECONCILIATION: RecoveredAskReconciliation = { carriedRequestedAt: null
 export function reconcileRecoveredAsk(
   opId: string,
   toolName: string,
-  argsPreview: string,
+  callDigest: string,
   isLiveCard: (approvalId: string) => boolean,
   timeoutMs: number,
 ): RecoveredAskReconciliation {
@@ -188,11 +194,11 @@ export function reconcileRecoveredAsk(
   // clears it. (Op tool dispatch is sequential, so this is belt-and-braces.)
   if (isLiveCard(survivor.approvalId)) return NO_RECONCILIATION;
   const expired = Date.now() - survivor.requestedAt >= timeoutMs;
-  if (!expired && survivor.toolName === toolName && survivor.argsPreview === argsPreview) {
+  if (!expired && survivor.toolName === toolName && survivor.callDigest === callDigest) {
     if (survivor.resolution) {
       consumeDurablePending(opId, survivor.approvalId);
       logger.info(`applying recorded approval from restart: ${survivor.approvalId} (op ${opId}, tool ${toolName}) approved=${survivor.resolution.approved}`);
-      return { carriedRequestedAt: null, recordedDecision: { approved: survivor.resolution.approved } };
+      return { carriedRequestedAt: null, recordedDecision: { approved: survivor.resolution.approved, card: survivor } };
     }
     logger.info(`approval re-asked after recovery, original requestedAt=${new Date(survivor.requestedAt).toISOString()} carried over (op ${opId}, tool ${toolName}, prior approval ${survivor.approvalId})`);
     return { carriedRequestedAt: survivor.requestedAt, recordedDecision: null };

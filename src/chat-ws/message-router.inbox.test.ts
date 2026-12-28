@@ -68,7 +68,7 @@ async function ask(frame: Record<string, unknown>): Promise<unknown[]> {
 
 function park() {
   return inboxApprovalRequest({
-    toolName: "bash", args: { command: "echo hi" }, callContext: "api", reason: "BLOCKED (unattended): bash cannot execute in this api context.",
+    toolName: "bash", args: { command: "echo hi" }, callContext: "api", reason: "BLOCKED (unattended): bash cannot execute in this api context.", asks: [{ kind: "profile", risk: "shell" }, { kind: "unattended-shell" }],
     jobLabel: "Background task \"nightly sync\"", sessionId: "api-nightly-1",
   })!;
 }

@@ -26,12 +26,16 @@
  * re-exported here so the original import path is unchanged.
  */
 
+import { createHash } from "node:crypto";
 import type { ActionPreview, ServerEvent } from "./types.js";
 import { cacheKey, exactKey, DECLINE_SUPPRESS_MS } from "./approval-decision.js";
-import { commandAnswer, commandGrantId, type Consent } from "./autonomy/agent-in-command.js";
+import { commandAnswer, commandGrantId } from "./autonomy/agent-in-command.js";
 import type { CallContext } from "./tool-execution/context.js";
 import { ensureDurableBridge, reconcileRecoveredAsk, recordDurableRequest, recordDurableResolve } from "./approval-durable-record.js";
 import { CallGrants } from "./approval-call-grants.js";
+import { readAskRecords, strongestConsent } from "./tool-execution/standing-asks.js";
+import { askRecords, isFloor, yesCovers, yesForCall, yesTo, type AskRecord, type OwnerYes } from "./tool-execution/owner-yes.js";
+import { cardWords } from "./tool-execution/card-words.js";
 import { createLogger } from "./logger.js";
 
 export {
@@ -67,14 +71,20 @@ import { peerAsker } from "./tool-execution/who-asked.js";
 import { peerAskedSentence } from "./inbox/producers.js";
 
 /**
- * The card's sentence as the owner reads it. A card raised for work a peer
+ * The card's words as the owner reads them. A card raised for work a peer
  * this machine serves asked for (another Agent X, an app on this computer)
  * opens by naming the peer in the app's words, whichever gate raised it, so
  * every card says so and its copy to the phone (inbox/live-approval.ts) too.
  */
-function cardContext(opts: { sessionId: string; opId?: string; context: string }): string {
+function wordsOf(opts: { sessionId: string; opId?: string; context: string; action?: string; asks: readonly AskRecord[] }) {
   const asker = peerAsker({ sessionId: opts.sessionId, operationId: opts.opId });
-  return asker ? `${peerAskedSentence(asker)} ${opts.context}`.trim() : opts.context;
+  return cardWords({ asks: opts.asks, context: opts.context, action: opts.action, ...(asker ? { asker: peerAskedSentence(asker) } : {}) });
+}
+
+/** The whole call, by what the model asked for: a preview of its arguments is
+ *  cut short, and two calls can share the part that is kept. */
+export function callDigestOf(toolName: string, args: Record<string, unknown>): string {
+  return createHash("sha256").update(`${toolName}\n${JSON.stringify(withoutInternalArgs(args))}`).digest("hex");
 }
 
 /**
@@ -99,6 +109,9 @@ export type ApprovalDenyReason = "declined" | "timeout" | "superseded" | "refuse
 
 export interface ApprovalOutcome {
   approved: boolean;
+  /** The person's yes, with what they were shown: it covers every reason the
+   *  question was asked with. Absent when Agent in Command answered. */
+  yes?: OwnerYes;
   /** Unique canonical approval resolution. Consumers may bind one-shot work to it. */
   grantId?: string;
   /** Set on every approved:false resolution. */
@@ -106,6 +119,8 @@ export interface ApprovalOutcome {
   /** The user approved with the card's offer ticked (requestApprovalDetailed `offer`). */
   offerTaken?: boolean;
 }
+
+const approvedBy = (given: OwnerYes, call: string): ApprovalOutcome => ({ approved: true, yes: yesForCall(given, call), grantId: given.id });
 
 interface PendingApproval {
   resolve: (outcome: ApprovalOutcome) => void;
@@ -117,6 +132,11 @@ interface PendingApproval {
   /** The card's sentence (approval-card-text.ts), for a copy of the card
    *  sent elsewhere (the inbox item the phone is alerted with). */
   context: string;
+  /** The one-line question, when a floor reason stands (card-words.ts). */
+  spoken?: string;
+  /** What the card asks for, and the tool call it is for. */
+  asks: readonly AskRecord[];
+  toolCallId: string;
   /** The card's typed preview (a shell card's command lives only here). */
   preview?: ActionPreview;
   /** Canonical op this card blocks, when the caller is op-scoped. Keys the
@@ -129,8 +149,8 @@ interface PendingApproval {
 
 class ApprovalManager {
   private pending = new Map<string, PendingApproval>();
-  // session → Set of tool names auto-approved for this session
-  private sessionAutoApprove = new Map<string, Set<string>>();
+  // session → the yes remembered for each scope of call (cacheKey)
+  private sessionAutoApprove = new Map<string, Map<string, OwnerYes>>();
   // exactKey → the in-flight approval promise, so a duplicate identical call
   // (e.g. the model emitting delete_file(x) twice in one parallel turn) shares
   // ONE card instead of stacking a second.
@@ -207,26 +227,32 @@ class ApprovalManager {
      *  in place of "Always for this session". Approved with it ticked, the
      *  outcome says `offerTaken`; the asker decides what taking it does. */
     offer?: string;
-    /** What the card asks the owner for. Under Agent in Command it decides
-     *  the card without showing it (autonomy/agent-in-command.ts). */
-    consent: Consent;
+    /** Why the owner is asked, every reason of it. A yes, from wherever it
+     *  comes, approves only when it was given to all of these; one that was
+     *  given to fewer asks again. A floor among them is never remembered, and
+     *  their consent is what Agent in Command answers the card by. */
+    asks: readonly AskRecord[];
+    /** What the call does and to what, in a line without the reasons, for a
+     *  surface that cannot hold the whole context (card-words.ts). */
+    action?: string;
     /** Where the call came from, when the asker knows: says whose work the
      *  card is for, beside the session and op. */
     callContext?: CallContext;
     emit: (event: ServerEvent) => void;
   }): Promise<ApprovalOutcome> {
-    const granted = this.callGrants.take(opts.sessionId, opts.toolName, opts.args);
-    if (granted) return { approved: true, grantId: granted };
-    const command = commandAnswer(opts.consent, { sessionId: opts.sessionId, operationId: opts.opId, callContext: opts.callContext });
+    const granted = this.callGrants.take(opts.sessionId, opts.toolName, opts.args, opts.toolCallId, opts.asks);
+    if (granted) return approvedBy(granted, opts.toolCallId);
+    const alwaysAsk = !!opts.alwaysAsk || opts.asks.some((ask) => isFloor(ask.kind));
+    const command = commandAnswer(strongestConsent(opts.asks), { sessionId: opts.sessionId, operationId: opts.opId, callContext: opts.callContext });
     if (command === "run") return { approved: true, grantId: commandGrantId() };
     if (command === "refuse") return { approved: false, reason: "refused-in-command" };
     // Session-scoped auto-approval short-circuit. Key is composite
     // (toolName, argsFingerprint) so a prior grant for one binary/host/dir
     // does not cover unrelated calls under the same tool. Destructive ops
     // (alwaysAsk) never short-circuit.
-    if (!opts.alwaysAsk) {
-      const auto = this.sessionAutoApprove.get(opts.sessionId);
-      if (auto?.has(cacheKey(opts.toolName, opts.args))) return { approved: true };
+    if (!alwaysAsk) {
+      const kept = this.sessionAutoApprove.get(opts.sessionId)?.get(cacheKey(opts.toolName, opts.args));
+      if (kept && yesCovers(kept, opts.asks, undefined)) return approvedBy(kept, opts.toolCallId);
     }
 
     // Decline suppression + in-flight coalescing, keyed on EXACT args. Stops
@@ -234,7 +260,8 @@ class ApprovalManager {
     // gets re-issued every model round, spawning a fresh card each time and
     // keeping the turn alive (so "STREAMING" never clears). A re-issue of an
     // identical, recently-declined call is auto-declined silently; an
-    // identical call already awaiting a decision rides the same card.
+    // identical call already awaiting a decision rides the same card, unless
+    // it holds a reason that card did not show: then it asks for itself.
     const ekey = exactKey(opts.sessionId, opts.toolName, opts.args);
     const now = Date.now();
     this.gcSuppressed(now);
@@ -244,14 +271,18 @@ class ApprovalManager {
       // human "no", but a re-issue after a timeout is still "nobody answered".
       return { approved: false, reason: hit.reason };
     }
-    const existing = this.inflight.get(ekey);
-    if (existing) return existing;
+    for (let existing = this.inflight.get(ekey); existing; existing = this.inflight.get(ekey)) {
+      const shared = await existing;
+      if (!shared.approved) return shared;
+      if (shared.yes && yesCovers(shared.yes, opts.asks, undefined)) return { ...shared, yes: yesForCall(shared.yes, opts.toolCallId) };
+    }
 
     const id = `apr-${this.nextId++}-${Date.now()}`;
     // The card shows what the model asked for; the dispatcher's own `_` keys
     // (session, tool-call id, call context) are not part of it.
     const argsPreview = JSON.stringify(withoutInternalArgs(opts.args)).slice(0, 500);
-    const context = cardContext(opts);
+    const { context, spoken } = wordsOf(opts);
+    const callDigest = callDigestOf(opts.toolName, opts.args);
     // Load the durable bridge BEFORE registering the card: every settle path
     // (approve/deny/timeout/superseded/teardown) is synchronous, and this
     // await lets them record durably without one. Best-effort: a failed load
@@ -265,12 +296,13 @@ class ApprovalManager {
     if (opts.opId) {
       await ensureDurableBridge();
       const rec = reconcileRecoveredAsk(
-        opts.opId, opts.toolName, argsPreview, (id) => this.pending.has(id), APPROVAL_TIMEOUT_MS,
+        opts.opId, opts.toolName, callDigest, (id) => this.pending.has(id), APPROVAL_TIMEOUT_MS,
       );
       if (rec.recordedDecision) {
-        return rec.recordedDecision.approved
-          ? { approved: true }
-          : { approved: false, reason: "declined" };
+        const { approved, card } = rec.recordedDecision;
+        if (!approved) return { approved: false, reason: "declined" };
+        const recorded = yesTo({ id: card.approvalId, call: opts.toolCallId, asks: readAskRecords(card.asks) ?? [] }, card.context ?? "");
+        if (yesCovers(recorded, opts.asks, opts.toolCallId)) return approvedBy(recorded, opts.toolCallId);
       }
       carriedRequestedAt = rec.carriedRequestedAt;
     }
@@ -290,7 +322,7 @@ class ApprovalManager {
         // window ends, not a fresh 5 minutes after the re-ask.
       }, Math.max(1, requestedAt + APPROVAL_TIMEOUT_MS - Date.now()));
 
-      this.pending.set(id, { resolve, timer, sessionId: opts.sessionId, toolName: opts.toolName, args: opts.args, alwaysAsk: !!opts.alwaysAsk, context, preview: opts.preview, opId: opts.opId, ...(opts.offer ? { offer: opts.offer } : {}), emit: opts.emit });
+      this.pending.set(id, { resolve, timer, sessionId: opts.sessionId, toolName: opts.toolName, toolCallId: opts.toolCallId, args: opts.args, alwaysAsk, asks: opts.asks, context, ...(spoken !== undefined ? { spoken } : {}), preview: opts.preview, opId: opts.opId, ...(opts.offer ? { offer: opts.offer } : {}), emit: opts.emit });
 
       opts.emit({
         type: "approval_requested",
@@ -298,6 +330,7 @@ class ApprovalManager {
         toolName: opts.toolName,
         toolCallId: opts.toolCallId,
         context,
+        ...(spoken !== undefined ? { spoken } : {}),
         argsPreview,
         preview: opts.preview,
         // The absolute instant this ask auto-denies — the SAME arithmetic the
@@ -310,7 +343,7 @@ class ApprovalManager {
         expiresAt: requestedAt + APPROVAL_TIMEOUT_MS,
         // An alwaysAsk card is never remembered for the session (resolve()
         // ignores rememberForSession for it), so the UI must not offer to.
-        rememberable: !opts.alwaysAsk,
+        rememberable: !alwaysAsk,
         ...(opts.offer ? { offer: opts.offer } : {}),
       });
 
@@ -325,6 +358,8 @@ class ApprovalManager {
           argsPreview,
           context,
           ...(opts.preview ? { preview: opts.preview } : {}),
+          asks: askRecords(opts.asks),
+          callDigest,
           requestedAt,
         });
       }
@@ -390,10 +425,18 @@ class ApprovalManager {
 
   /** Called when user clicks Approve / Deny / Always allow in UI. On a card
    *  that made an offer, the checkbox is the offer: ticked, it is taken, and
-   *  the call is not remembered for the session. */
-  resolveApproval(id: string, approved: boolean, rememberForSession = false): boolean {
+   *  the call is not remembered for the session.
+   *  `shown`: the text the person answered, for a surface that shows its own
+   *  instead of the card's (an inbox copy, a spoken question). A yes to text
+   *  that left out a floor reason is not one: the card keeps waiting. */
+  resolveApproval(id: string, approved: boolean, rememberForSession = false, shown?: string): boolean {
     const p = this.pending.get(id);
     if (!p) return false;
+    const given = yesTo({ id, call: p.toolCallId, asks: p.asks }, shown ?? p.context);
+    if (approved && !yesCovers(given, p.asks, p.toolCallId)) {
+      logger.warn(`[approval] a yes to ${id} (${p.toolName}) was not shown every reason; the card still waits`);
+      return false;
+    }
     clearTimeout(p.timer);
     this.pending.delete(id);
     const offerTaken = approved && rememberForSession && !!p.offer;
@@ -401,8 +444,8 @@ class ApprovalManager {
     // Destructive ops are never remembered — they must re-confirm every time.
     if (approved && rememberForSession && !p.alwaysAsk && !p.offer) {
       let auto = this.sessionAutoApprove.get(p.sessionId);
-      if (!auto) { auto = new Set(); this.sessionAutoApprove.set(p.sessionId, auto); }
-      auto.add(cacheKey(p.toolName, p.args));
+      if (!auto) { auto = new Map(); this.sessionAutoApprove.set(p.sessionId, auto); }
+      auto.set(cacheKey(p.toolName, p.args), given);
     }
 
     // Tell every renderer the card is settled. Without this the stream store
@@ -421,7 +464,7 @@ class ApprovalManager {
     this.recordDurableResolve(p, id, approved, approved ? undefined : "declined");
     if (approved) {
       this.suppressed.delete(ekey);
-      p.resolve({ approved: true, grantId: id, ...(offerTaken ? { offerTaken: true } : {}) });
+      p.resolve({ ...approvedBy(given, p.toolCallId), ...(offerTaken ? { offerTaken: true } : {}) });
     } else {
       this.suppressed.set(ekey, { ts: Date.now(), reason: "declined" });
       p.resolve({ approved: false, reason: "declined" });
@@ -455,9 +498,9 @@ class ApprovalManager {
 
   /** A pending card as the user reads it, its args without the dispatcher's
    *  `_` keys, or undefined once it settled. */
-  pendingCard(id: string): Pick<PendingApproval, "sessionId" | "toolName" | "context" | "preview" | "args"> | undefined {
+  pendingCard(id: string): Pick<PendingApproval, "sessionId" | "toolName" | "context" | "spoken" | "preview" | "args"> | undefined {
     const p = this.pending.get(id);
-    return p ? { sessionId: p.sessionId, toolName: p.toolName, context: p.context, preview: p.preview, args: withoutInternalArgs(p.args) } : undefined;
+    return p ? { sessionId: p.sessionId, toolName: p.toolName, context: p.context, ...(p.spoken !== undefined ? { spoken: p.spoken } : {}), preview: p.preview, args: withoutInternalArgs(p.args) } : undefined;
   }
 }
 

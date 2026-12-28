@@ -32,6 +32,8 @@ import type { ServerEvent } from "../types.js";
 import { USER_HINTS } from "../types.js";
 import type { CallContext } from "./context.js";
 import type { Consent } from "../autonomy/agent-in-command.js";
+import { ruleAskKind } from "./standing-asks.js";
+import type { AskRecord } from "./owner-yes.js";
 import { currentSettingValue, isUserOwnedSetting, strictlyTightens } from "../settings-change-direction.js";
 
 /** Minimal shapes borrowed from pre-dispatch so this module stays leaf-level. */
@@ -55,7 +57,7 @@ interface GateApprovalManager {
     args: Record<string, unknown>;
     alwaysAsk: boolean;
     opId?: string;
-    consent: Consent;
+    asks: readonly AskRecord[];
     callContext?: CallContext;
     emit: (event: ServerEvent) => void;
   }): Promise<boolean>;
@@ -192,7 +194,7 @@ export async function enforceProtectedSettingGate(
     args: call.args,
     alwaysAsk: true,
     ...(ctx.opId !== undefined ? { opId: ctx.opId } : {}),
-    consent,
+    asks: [{ kind: ruleAskKind(consent) }],
     callContext: ctx.callContext,
     emit: ctx.approval.onEvent,
   });

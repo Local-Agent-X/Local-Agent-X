@@ -36,7 +36,7 @@ const CONTEXT = "Sending key.json (it contains GCP Service Account) to expo.dev 
 /** A live card, as a chat turn raises it, and its copy in the inbox. */
 async function liveCard(args: Record<string, unknown> = { action: "upload", ref: 3 }) {
   const events: Array<{ type: string }> = [];
-  const outcome = getApprovalManager().requestApprovalDetailed({ consent: "action",
+  const outcome = getApprovalManager().requestApprovalDetailed({ asks: [{ kind: "tool-card" }],
     toolName: "browser", toolCallId: "t1", sessionId: "chat-live", context: CONTEXT, args, alwaysAsk: true,
     emit: (e) => { events.push(e as { type: string }); },
   });
@@ -96,7 +96,7 @@ describe("what the copy says will run", () => {
 
   it("reaches it from the approval manager: the preview, and the args without the dispatcher's keys", async () => {
     const preview = previewShellCommand("npm test", "C:/work");
-    void getApprovalManager().requestApprovalDetailed({ consent: "action",
+    void getApprovalManager().requestApprovalDetailed({ asks: [{ kind: "tool-card" }],
       toolName: "bash", toolCallId: "t2", sessionId: "chat-live", context: "Asks.", args: { command: "npm test", _cwd: "C:/work" }, preview,
       emit: () => {},
     });

@@ -178,6 +178,7 @@ describe("requestApproval({ alwaysAsk }) — destructive ops never auto-resolve"
     // Seed a normal (non-alwaysAsk) remembered grant for the exact command.
     const c1 = capture();
     const p1 = mgr.requestApproval({
+      asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "t1",
       sessionId,
@@ -193,6 +194,7 @@ describe("requestApproval({ alwaysAsk }) — destructive ops never auto-resolve"
     let resolved2 = false;
     const p2 = mgr
       .requestApproval({
+        asks: [{ kind: "tool-card" }],
         toolName: "bash",
         toolCallId: "t2",
         sessionId,
@@ -223,6 +225,7 @@ describe("requestApproval({ alwaysAsk }) — destructive ops never auto-resolve"
     // Approve a destructive op and ask to remember it.
     const c1 = capture();
     const p1 = mgr.requestApproval({
+      asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "t1",
       sessionId,
@@ -239,6 +242,7 @@ describe("requestApproval({ alwaysAsk }) — destructive ops never auto-resolve"
     let resolved2 = false;
     const p2 = mgr
       .requestApproval({
+        asks: [{ kind: "tool-card" }],
         toolName: "bash",
         toolCallId: "t2",
         sessionId,

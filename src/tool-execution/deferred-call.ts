@@ -11,7 +11,7 @@
 // inbox runs that exact call through this pipeline again (approved-call.ts)
 // under a one-shot grant: every gate re-runs, and each gate that would park,
 // refuse or prompt for want of a person takes the grant instead
-// (takeUserGrant). The gates that park: the approval phase's unattended
+// (takeOwnerYes), for the reasons the item showed. The gates that park: the approval phase's unattended
 // branch (require-approval.ts), the secret_env card (secret-env-approval.ts),
 // the unattended shell gate (run-sandboxed.ts), and every gate inside a tool
 // that marks its refusal `needsUser` (tools/result-helpers.ts): the browser's
@@ -32,7 +32,9 @@ import { sessionWorkRootOf } from "../workspace/paths.js";
 import type { ToolResult } from "../types.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { commandAnswer } from "../autonomy/agent-in-command.js";
-import { askRecords, readAskRecords, strongestConsent, type Ask, type AskRecord } from "./standing-asks.js";
+import { readAskRecords, reasonsOf, strongestConsent, type Ask } from "./standing-asks.js";
+import { askRecords, type AskRecord, type OwnerYes } from "./owner-yes.js";
+import { unattendedShellBlock } from "./unattended-shell-gate.js";
 import { chatUnattended, isHeadlessSession } from "../chat-ws/broadcast.js";
 import { readOp } from "../ops/op-store.js";
 import { OP_TYPE, ofAutonomousBuild } from "../ops/op-types.js";
@@ -154,13 +156,22 @@ export function deferUnattendedCall(ctx: ToolCallContext, reason: string, asks: 
  * the inbox when it can be (the gate's own `reason`, then where the call
  * went), else the gate's `refusal` unchanged. `asks` is what stands on the
  * call, all of it: a gate that does not know the rest passes none, and the
- * draft then waits for its answer whatever the user changes. `modelNote` is
+ * draft then waits for its answer whatever the user changes. What the user
+ * already said yes to for this call joins them, so the one yes to the new item
+ * runs it: a yes to the second question alone would meet the first again.
+ * `modelNote` is
  * gate detail for the model only (a publish review), kept out of the user's
  * inbox; `grant` is what the user's yes keeps beyond the call, for the item's
  * wording.
  */
 export function parkOrRefuse(ctx: ToolCallContext, reason: string, refusal: ToolResult, asks: readonly AskRecord[], { modelNote = "", grant }: { modelNote?: string; grant?: DeferredGrant } = {}): ToolResult {
-  const itemId = deferUnattendedCall(ctx, reason, asks, grant);
+  const answered = (ctx.ownerYes?.asks ?? []).filter((one) => !asks.some((ask) => ask.kind === one.kind && ask.risk === one.risk));
+  // A shell the owner would be asked about again once it got that far
+  // (run-sandboxed.ts) is said now, so one yes runs it.
+  const shell = unattendedShellBlock(ctx.tc.name, ctx.callContext);
+  const unwatchedShell = shell && !shell.metadata?.proofPending && !asks.some((ask) => ask.kind === "unattended-shell");
+  const said = unwatchedShell ? `${reason} It would also run outside the sandbox with no one watching.` : reason;
+  const itemId = deferUnattendedCall(ctx, said, asks.length > 0 ? [...asks, ...answered, ...(unwatchedShell ? [{ kind: "unattended-shell" } as const] : [])] : asks, grant);
   if (!itemId) return refusal;
   // The gate's user hint described a refusal ("relax the rule ..."); nothing
   // is refused here, the call is waiting, and the text says so.
@@ -181,20 +192,23 @@ export function parkOrRefuse(ctx: ToolCallContext, reason: string, refusal: Tool
 export function parkNeedsUser(ctx: ToolCallContext, result: ToolResult): ToolResult {
   const marked = takeNeedsUser(result);
   if (!marked) return result;
-  return parkOrRefuse(ctx, marked.reason, marked.result, readAskRecords([marked.ask]) ?? [], { grant: marked.grant });
+  const before = ctx.ownerYes && reasonsOf(ctx.asks);
+  return parkOrRefuse(ctx, before ? `${marked.reason} ${before}` : marked.reason, marked.result, readAskRecords([marked.ask].flat()) ?? [], { grant: marked.grant });
 }
 
 /**
  * The user's one-shot yes to this exact call, if the inbox gave one for this
  * dispatch (approval-call-grants.ts). The first gate that asks consumes it and
  * marks the call approved by the user (the threat engine reads that); later
- * gates in the same dispatch see the same grant. Returns the grant id.
+ * gates in the same dispatch see the same yes. It answers only the reasons the
+ * user was shown: a gate checks its own against it (owner-yes.ts yesCovers,
+ * ownerSaidYes) and asks for what is left.
  */
-export function takeUserGrant(ctx: ToolCallContext): string | null {
-  if (ctx.userGrantId) return ctx.userGrantId;
-  const grantId = getApprovalManager().callGrants.take(ctx.sessionId || "default", ctx.tc.name, ctx.args);
-  if (!grantId) return null;
-  ctx.userGrantId = grantId;
+export function takeOwnerYes(ctx: ToolCallContext): OwnerYes | null {
+  if (ctx.ownerYes) return ctx.ownerYes;
+  const given = getApprovalManager().callGrants.take(ctx.sessionId || "default", ctx.tc.name, ctx.args, ctx.tc.id);
+  if (!given) return null;
+  ctx.ownerYes = given;
   ctx.approvedByUser = true;
-  return grantId;
+  return given;
 }

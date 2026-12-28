@@ -2,6 +2,7 @@
 // now, every send later). That host is a destination the secret's ladder must
 // allow (ADR 0005): asked once in the chat before any connection, kept on a
 // yes, nothing connected or written on a no.
+import { ownerYes } from "../tool-execution/owner-yes.test-helper.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -166,7 +167,7 @@ describe("email_setup — in an unattended run", () => {
   });
 
   it("the user's yes from the inbox connects on the re-run and keeps both hosts", async () => {
-    const res = await background({ _userGrant: "grant-1" });
+    const res = await background({ _userGrant: ownerYes(["vault-secret"]) });
     expect(res.isError).toBeFalsy();
     expect(approvals.asked).toHaveLength(0);
     expect(transports.created).toEqual([{ host: "smtp.fastmail.com", port: 465 }]);

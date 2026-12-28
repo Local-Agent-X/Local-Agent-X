@@ -80,7 +80,7 @@ async function askOpScoped(opId: string, sessionId: string, extra: { toolName?: 
   let approvalId = "";
   let sawCard: () => void = () => {};
   const cardSeen = new Promise<void>(res => { sawCard = res; });
-  const outcome = getApprovalManager().requestApprovalDetailed({ consent: "action",
+  const outcome = getApprovalManager().requestApprovalDetailed({ asks: [{ kind: "tool-card" }],
     toolName: extra.toolName ?? "bash",
     toolCallId: "tc-1",
     sessionId,

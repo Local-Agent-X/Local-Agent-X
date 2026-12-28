@@ -19,6 +19,9 @@ import { SecurityLayer } from "../security/index.js";
 import { inboxStore } from "../inbox/index.js";
 import { writeOp } from "../ops/op-store.js";
 import { addAsk } from "./standing-asks.js";
+import type { OwnerYes } from "./owner-yes.js";
+import { ownerYes } from "./owner-yes.test-helper.js";
+import { getApprovalManager } from "../approval-manager.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { setAriRequired } from "../ari-kernel/state.js";
 import { blocked, needsUser } from "../tools/result-helpers.js";
@@ -247,6 +250,28 @@ describe("the unattended shell gate", () => {
     expect(String(c.result?.content)).toContain("ran");
     expect(parked()).toEqual([]);
   });
+
+  it("an API run's is parked as that, and only a yes to that runs it", async () => {
+    const tool = { name: "bash", execute: async () => ({ content: "ran" }) } as unknown as ToolDefinition;
+    const args = { command: "npm test" };
+    const run = async (given?: OwnerYes) => {
+      const c = ctx("bash", { ...args }, "api", "api-shell-1", { tool });
+      if (given) getApprovalManager().callGrants.grant("api-shell-1", "bash", args, given);
+      await runSandboxedPhase(c);
+      return String(c.result?.content);
+    };
+    expect(await run()).not.toContain("ran");
+    expect(parked()[0].deferredCall?.asks).toEqual([{ kind: "unattended-shell" }]);
+    expect(await run(ownerYes(["policy-rule"]))).not.toContain("ran");
+    expect(await run(ownerYes(["unattended-shell"]))).toContain("ran");
+  });
+
+  it("a gate that asks first says it too, so one yes runs the call", async () => {
+    const c = ctx("bash", { command: "npm test" }, "api", "api-shell-2", { asks: [{ kind: "policy-rule", reason: "this command needs the user's yes", buildRuns: false }] });
+    expect((await requireApprovalPhase(c)).kind).toBe("halt");
+    expect(parked()[0].deferredCall?.asks).toEqual([{ kind: "policy-rule" }, { kind: "unattended-shell" }]);
+    expect(parked()[0].body).toContain("outside the sandbox with no one watching");
+  });
 });
 
 describe("a scheduled run through the real dispatcher", () => {
@@ -287,7 +312,7 @@ describe("a scheduled run through the real dispatcher", () => {
       expect(second).toContain("no tasks");
       expect(listRuns).toBe(1);
 
-      const approved = await dispatchApprovedCall(item.deferredCall!, item.id, { tools: [deleteFile, taskList], security });
+      const approved = await dispatchApprovedCall(item.deferredCall!, item.id, item.body, { tools: [deleteFile, taskList], security });
       expect(approved.status).toBe("ok");
       expect(deleted).toEqual([target]);
       expect(parked()).toHaveLength(1);
@@ -315,8 +340,8 @@ describe("a gate inside the tool that found no one to ask", () => {
     const session = "cron-shop-1700000000000";
     const seen: Array<{ context: string | undefined; grant: string | undefined }> = [];
     const browser = stub("browser", async (a) => {
-      seen.push({ context: callContextOf(a), grant: userGrantOf(a) });
-      return userGrantOf(a) ? { content: "Clicked: Pay" } : needsUser(refusal(), REASON, { kind: "tool-card" });
+      seen.push({ context: callContextOf(a), grant: userGrantOf(a, [{ kind: "tool-card" }]) });
+      return userGrantOf(a, [{ kind: "tool-card" }]) ? { content: "Clicked: Pay" } : needsUser(refusal(), REASON, { kind: "tool-card" });
     });
     const tools = new Map([["browser", browser], ["task_list", taskList]]);
     const security = new SecurityLayer(join(dir, "workspace"), "workspace");
@@ -339,7 +364,7 @@ describe("a gate inside the tool that found no one to ask", () => {
     expect(first).not.toContain("needsUser");
     expect(second).toContain("no tasks");
 
-    const approved = await dispatchApprovedCall(item.deferredCall!, item.id, { tools: [browser, taskList], security });
+    const approved = await dispatchApprovedCall(item.deferredCall!, item.id, item.body, { tools: [browser, taskList], security });
     expect(approved.status).toBe("ok");
     expect(approved.text).toContain("Clicked: Pay");
     expect(seen[1]).toMatchObject({ context: "cron" });
@@ -412,7 +437,7 @@ describe("a scheduled run's vault-secret send", () => {
     expect(item.body).toContain("Approve runs this exact call once, now, and remembers that SUPABASE_FULL_ACCOUNT_TOKEN may go to https://kybhkldvgdezjrwnmmyr.supabase.co");
     expect(item.body).not.toContain("sbp_");
 
-    const approved = await dispatchApprovedCall(item.deferredCall!, item.id, { tools: [tool], security });
+    const approved = await dispatchApprovedCall(item.deferredCall!, item.id, item.body, { tools: [tool], security });
     expect(approved.status).toBe("ok");
     expect(store.isDestinationApproved("SUPABASE_FULL_ACCOUNT_TOKEN", "https://kybhkldvgdezjrwnmmyr.supabase.co")).toBe(true);
     // The plan never wrote the vault: its pair is the job's alone.

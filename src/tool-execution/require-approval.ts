@@ -38,12 +38,12 @@ import { getSandboxStatus } from "../sandbox/index.js";
 import { takeUnnamedDeleteDecision, UNNAMED_DELETE_DECLINED_TEXT, UNNAMED_DELETE_USE_TRASH_TEXT } from "./unnamed-delete-gate.js";
 import { secretEnvGate } from "./secret-env-approval.js";
 import { createLogger } from "../logger.js";
-import { attendedRun, buildRunsUnasked, nobodyWatching, parkOrRefuse, takeUserGrant, unattendedAdvice } from "./deferred-call.js";
+import { attendedRun, buildRunsUnasked, nobodyWatching, parkOrRefuse, takeOwnerYes, unattendedAdvice } from "./deferred-call.js";
 import { publishOperations } from "../publish-operation.js";
 import { chatTurnOf } from "./chat-consent.js";
 import { shellTreeDeleteScope } from "./tree-delete-scope.js";
 import { approvalCardText } from "./approval-card-text.js";
-import { clears, isCleared, ownerSaidYes, profileAsk, reasonsOf, SHOWN_ON_PLANTED_DELETE_CARD, strongestConsent, type Ask, type Cleared } from "./standing-asks.js";
+import { addAsk, clears, deleteCardSettles, isCleared, ownerSaidYes, profileAsk, reasonsOf, strongestConsent, type Ask, type Cleared } from "./standing-asks.js";
 import { publishReviewGate } from "./publish-review-gate.js";
 import { reviewCardContext, reviewNoteForModel, reviewPreview } from "./publish-review-text.js";
 import { rememberApprovedPrivateShares } from "./private-content-gate.js";
@@ -122,15 +122,15 @@ function logCard(ctx: ToolCallContext, need: string): void {
 
 /** What an approval card shows, and, on a save card in a personal agent's
  *  chat, the choice to trust what it read (agents/personal-trusted-sites.ts). */
-type CardText = { context: string; preview?: ActionPreview; offer?: { label: string; take: () => void } };
+type CardText = { context: string; action?: string; preview?: ActionPreview; offer?: { label: string; take: () => void } };
 
 /** The card for a memory save: what is saved and why it asks, and in a
  *  personal agent's chat that read only sites, "Always trust <site> for <agent>". */
 function promotionCard(ctx: ToolCallContext, promotion: MemoryPromotionRequest): CardText {
   const read = externalSourcesOf(ctx.sessionId || "default");
   const offer = boundAgentTrustOffer(ctx.sessionId, read);
-  const context = [reasonsOf(ctx.asks), describePromotionForHuman(promotion, read, !!boundAgentOf(ctx.sessionId))].filter(Boolean).join("\n\n");
-  return { context, ...(offer ? { offer } : {}) };
+  const action = describePromotionForHuman(promotion, read, !!boundAgentOf(ctx.sessionId));
+  return { context: [reasonsOf(ctx.asks), action].filter(Boolean).join("\n\n"), action, ...(offer ? { offer } : {}) };
 }
 
 /** The user said yes to a memory save: stamp it with their grant, let it
@@ -207,6 +207,10 @@ async function settleAsks(ctx: ToolCallContext): Promise<Halted | Cleared> {
   const { destructive, publishOps, decision, asks } = profileSays(ctx, commanded);
   if (decisionDenies(decision)) return profileDenied(ctx, commanded);
 
+  // A delete no card could be shown for (unnamed-delete-preauth.ts) asks here.
+  const unnamedDelete = takeUnnamedDeleteDecision(ctx.tc.id);
+  if (unnamedDelete?.approved === "ask") addAsk(ctx, "irreversible", unnamedDelete.why);
+
   // Everything that asks about this call. Each way it may run without a card
   // of its own is judged against all of it.
   const standing: Ask[] = [...(ctx.asks ?? []), ...asks, ...(promotion ? [{ kind: "memory-save", buildRuns: false } as const] : [])];
@@ -219,11 +223,10 @@ async function settleAsks(ctx: ToolCallContext): Promise<Halted | Cleared> {
   // profile's own destructive prompt: the user just confirmed this exact
   // delete, so asking again would be the second card for one decision. Only a
   // card that also showed the planted text the agent read answers for that.
-  const unnamedDelete = takeUnnamedDeleteDecision(ctx.tc.id);
-  if (unnamedDelete?.approved) {
-    const settled = unnamedDelete.sawPlantedText ? ownerSaidYes(standing, SHOWN_ON_PLANTED_DELETE_CARD) : clears(standing, "batch-delete");
+  if (unnamedDelete?.approved === true) {
+    const settled = unnamedDelete.yes ? deleteCardSettles(standing, unnamedDelete.yes, ctx.tc.id) : clears(standing, "batch-delete");
     if (settled) return settled;
-  } else if (unnamedDelete) {
+  } else if (unnamedDelete?.approved === false) {
     return deleteNotConfirmed(ctx, unnamedDelete.reason);
   }
 
@@ -299,9 +302,10 @@ async function settleAsks(ctx: ToolCallContext): Promise<Halted | Cleared> {
   if (unasked) return unasked;
 
   // The user's yes to this exact call, given from the inbox (deferred-call.ts),
-  // answers this card in any run, alwaysAsk ones included.
-  const granted = takeUserGrant(ctx);
-  const consent = strongestConsent(standing);
+  // answers this card in any run, alwaysAsk ones included, when what they were
+  // shown there is all that stands now; for anything more it asks again.
+  const given = takeOwnerYes(ctx);
+  const granted = given && ownerSaidYes(standing, given, ctx.tc.id) ? given : null;
   const answered = granted ? null : answerInCommand(ctx, standing, promotion);
   if (answered) return answered;
 
@@ -327,18 +331,10 @@ async function settleAsks(ctx: ToolCallContext): Promise<Halted | Cleared> {
   const need = whyAPersonIsAsked(ctx, !!promotion, destructive);
   if (!granted && ctx.onEvent) logCard(ctx, need);
   if (!granted && !ctx.onEvent) {
-    const result: ToolResult = {
-      content:
-        `BLOCKED: ${ctx.tc.name} requires approval (${need}), but no approval channel ` +
-        `exists on this dispatch — refusing rather than proceeding silently.`,
-      isError: true,
-      status: "blocked",
-      metadata: {
-        layer: "approval", userHint: USER_HINTS.policy,
-        recovery: "Tell the user this needs their approval and this session cannot show the card; they can run it from a chat. Continue with the rest of the request.",
-      },
-    };
-    return terminate(ctx, { rendered: "model", result, allowed: false });
+    return blockUnapprovedCall(ctx,
+      `BLOCKED: ${ctx.tc.name} requires approval (${need}), but no approval channel ` +
+      `exists on this dispatch — refusing rather than proceeding silently.`,
+      "Tell the user this needs their approval and this session cannot show the card; they can run it from a chat. Continue with the rest of the request.");
   }
 
   const review = ctx.publishReview;
@@ -346,22 +342,21 @@ async function settleAsks(ctx: ToolCallContext): Promise<Halted | Cleared> {
     toolName: ctx.tc.name, args: ctx.args, sessionId: ctx.sessionId, destructive, policyReason: reasonsOf(ctx.asks), line: ctx.approvalContext,
     review: review ? { context: reviewCardContext(publishOps[0], review, ctx.approvalContext), preview: reviewPreview(publishOps[0], review) } : undefined,
   });
-  const outcome: ApprovalOutcome = granted ? { approved: true, grantId: granted } : !ctx.onEvent ? { approved: false } : await getApprovalManager().requestApprovalDetailed({
+  const outcome: ApprovalOutcome = granted ? { approved: true, yes: granted, grantId: granted.id } : !ctx.onEvent ? { approved: false } : await getApprovalManager().requestApprovalDetailed({
     toolName: ctx.tc.name,
     toolCallId: ctx.tc.id,
     sessionId: ctx.sessionId || "default",
-    ...(card.preview ? { preview: card.preview } : {}), context: card.context, ...(card.offer ? { offer: card.offer.label } : {}),
+    ...(card.preview ? { preview: card.preview } : {}), context: card.context, action: card.action ?? ctx.approvalContext, ...(card.offer ? { offer: card.offer.label } : {}),
     args: promotion ? { ...promotion } : ctx.args,
     alwaysAsk: !!destructive || !!ctx.asks?.length || !!promotion,
     // Canonical op id (chat-tool-dispatcher threads opts.opId through
     // executeToolCalls as `operationId`): keys the durable pendingApproval
     // column + canonical events. Absent on non-op dispatches.
     opId: ctx.operationId,
-    consent, callContext: ctx.callContext,
+    asks: standing, callContext: ctx.callContext,
     emit: ctx.onEvent,
   });
-  // The card (and a parked call's inbox item) says every reason that stands.
-  const yes = outcome.approved ? ownerSaidYes(standing, standing.map((ask) => ask.kind)) : null;
+  const yes = outcome.approved ? ownerSaidYes(standing, outcome.yes, ctx.tc.id) : null;
   if (yes) {
     ctx.approvedByUser = true;
     if (promotion) acceptedSave(ctx, promotion, save, outcome, card);

@@ -34,7 +34,6 @@ import { rowOfName } from "../../browser/ref-row.js";
 import { blocked, declined, needsUser } from "../result-helpers.js";
 import { profileAsk } from "../../tool-execution/standing-asks.js";
 import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
-import { consentOfRisk } from "../../autonomy/agent-in-command.js";
 
 /** What an agent may still do while it stands on a page of a blocked site: leave. */
 const LEAVING = new Set(["navigate", "new_tab", "switch_tab", "close_tab", "close", "tabs", "history", "bookmarks"]);
@@ -160,9 +159,11 @@ export async function agentCommitGate(
   onEvent: ((e: { type: string; [k: string]: unknown }) => void) | undefined,
   look: Look,
 ): Promise<ToolResult | null> {
-  if (!boundAgentBrowser(sessionId) || userGrantOf(args) !== undefined) return null;
+  if (!boundAgentBrowser(sessionId)) return null;
   const commit = await commitControlOf(action, args, look);
   if (!commit || !decisionRequiresPrompt(getRiskDecision(commit.kind.risk, sessionId))) return null;
+  const asks = [profileAsk(commit.kind.risk)];
+  if (userGrantOf(args, asks) !== undefined) return null;
   const site = siteOf(pageUrl);
   // Submitting a form on a site the user trusts this agent to work on is its
   // job (Apply, Save, Confirm in the inventory system it enters invoices in),
@@ -174,7 +175,7 @@ export async function agentCommitGate(
     return needsUser(blocked(
       `BLOCKED: pressing "${commit.label}" on ${site} would ${commit.kind.doing}, and that waits for the user's yes.`,
       { layer: "browser-agent-commit", browserStatus: "approval-required", recovery: "This run cannot ask the user. Leave everything ready (the draft written, the form filled) and say in your report what is waiting; their Approve in the inbox presses it once." },
-    ), ask, profileAsk(commit.kind.risk));
+    ), ask, asks);
   }
   const outcome = await getApprovalManager().requestApprovalDetailed({
     toolName: "browser.agent_commit",
@@ -183,7 +184,8 @@ export async function agentCommitGate(
     context: `${ask} Approve only if this is what you want done.`,
     args: { action, site, control: commit.label },
     alwaysAsk: true,
-    consent: consentOfRisk(commit.kind.risk),
+    asks,
+    action: ask,
     emit: onEvent as (event: ServerEvent) => void,
   });
   if (outcome.approved) return null;

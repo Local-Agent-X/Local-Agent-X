@@ -157,7 +157,10 @@ export type ServerEvent =
   | { type: "approval_requested"; approvalId: string; toolName: string; toolCallId?: string; context: string; argsPreview: string; preview?: ActionPreview; expiresAt?: number; rememberable?: boolean;
       /** A choice the card offers beside Approve, as its checkbox's label ("Always trust thrivemetrics.com
        *  for Invo"); ticked and approved, it reaches the asker as `offerTaken`. Replaces "Always for this session". */
-      offer?: string }
+      offer?: string;
+      /** The question for a surface that holds one line (a call, Handler mode's orb), present when a reason
+       *  stands that only a person shown it can answer; "" when it is too long for one (card-words.ts). */
+      spoken?: string }
   | { type: "approval_timeout"; approvalId: string; toolName: string; toolCallId?: string }
   // Files deleted to the trash WITHOUT a card, because this request created
   // them and the user did not name them (tool-execution/unnamed-delete-gate.ts).

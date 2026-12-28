@@ -19,11 +19,13 @@ import { paidMediaSecretEnvRefusal, SECRET_ENV_TOOLS, secretEnvOf, secretEnvProg
 import { spawnCommandOf } from "../tools/process-session.js";
 import type { ToolCallContext } from "./context.js";
 import { reasonsOf, type Ask } from "./standing-asks.js";
-import { attendedRun, parkOrRefuse, takeUserGrant } from "./deferred-call.js";
+import { yesCovers, type AskRecord } from "./owner-yes.js";
+import { attendedRun, parkOrRefuse, takeOwnerYes } from "./deferred-call.js";
 import { boundAgentSecretRefusal } from "../session/agent-binding.js";
 import { appHeldSecretRefusal } from "../secrets.js";
 
 export const SECRET_USE_TOOL = "use_secret";
+const ASKS: readonly AskRecord[] = [{ kind: "vault-secret" }];
 
 export type SecretEnvGate =
   | { kind: "continue" }
@@ -69,15 +71,15 @@ export async function secretEnvGate(ctx: ToolCallContext, standing?: readonly As
       "Send the secret with http_request and a {{SECRET_NAME}} placeholder, or give the user the command to run themselves. Continue with the rest of the request.") };
   }
   if (!decisionRequiresPrompt(rule)) return { kind: "continue" };
-  // The user's yes to this exact call, given from the inbox, covers its secrets too.
-  if (takeUserGrant(ctx)) return { kind: "continue" };
+  // The user's yes to this exact call, given from an inbox item that named its secrets.
+  if (yesCovers(takeOwnerYes(ctx), ASKS, ctx.tc.id)) return { kind: "continue" };
   if (!attendedRun(ctx) || !ctx.onEvent) {
     // Every reason that stands is said: the yes to the parked call answers them all.
     const said = reasonsOf(standing);
     const reason = `BLOCKED: ${said ? `${said} Also, ` : ""}handing ${names.join(", ")} to a command needs the user's yes under this profile, and no one can be asked on this run.`;
     const refusal = blockedResult(reason,
       "Send the secret with http_request and a {{SECRET_NAME}} placeholder if that fits; otherwise report the command as waiting for the user. Continue with the rest of the request.");
-    return { kind: "blocked", result: parkOrRefuse(ctx, reason, refusal, standing ? [...standing, { kind: "vault-secret" }] : []) };
+    return { kind: "blocked", result: parkOrRefuse(ctx, reason, refusal, standing ? [...standing, ...ASKS] : []) };
   }
 
   const command = spawnCommandOf(ctx.args);
@@ -97,7 +99,7 @@ export async function secretEnvGate(ctx: ToolCallContext, standing?: readonly As
       `"Always allow" covers ${program} with ${names.length === 1 ? "this secret" : "these secrets"} only.`,
     args: { program, secrets: names },
     opId: ctx.operationId,
-    consent: "vault-secret", callContext: ctx.callContext,
+    asks: ASKS, callContext: ctx.callContext,
     emit: ctx.onEvent,
   });
   return outcome.approved ? { kind: "continue" } : { kind: "denied", reason: outcome.reason };

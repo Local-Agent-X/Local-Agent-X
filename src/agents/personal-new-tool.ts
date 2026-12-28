@@ -63,6 +63,7 @@ interface Plan {
   lines: string[];
 }
 
+const ASKS = [{ kind: "tool-card" as const }];
 const str = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
 /** What the job does without asking, as the card says it. Only actions that
@@ -115,10 +116,10 @@ async function planFor(args: Record<string, unknown>, suggest: Suggest): Promise
 /** The user's yes: the card in the chat, their Approve from the inbox, or a
  *  needs-you result that parks the call there. */
 async function userSaysYes(plan: Plan, args: Record<string, unknown>, sessionId: string): Promise<true | ToolResult> {
-  if (userGrantOf(args) || commandGrantOf(args)) return true;
+  if (userGrantOf(args, ASKS) || commandGrantOf(args)) return true;
   const summary = `Make a new agent:\n${plan.lines.map((line) => `- ${line}`).join("\n")}`;
   const emit = onEventOf(args);
-  if (!emit || unattendedCall(args)) return needsUser(err(`${summary}\nThis needs the user's yes, and nobody is here to give it.`), summary, { kind: "tool-card" });
+  if (!emit || unattendedCall(args)) return needsUser(err(`${summary}\nThis needs the user's yes, and nobody is here to give it.`), summary, ASKS);
   const asked = await getApprovalManager().requestApprovalDetailed({
     toolName: "agent_new",
     toolCallId: toolCallIdOf(args) || `agent-new-${plan.name}`,
@@ -126,7 +127,7 @@ async function userSaysYes(plan: Plan, args: Record<string, unknown>, sessionId:
     context: summary,
     args: { agent: plan.name, changes: plan.lines },
     alwaysAsk: true,
-    consent: "action",
+    asks: ASKS,
     emit,
   });
   return asked.approved ? true : declined(`The user said no to making ${plan.name}. Nothing was made.`);

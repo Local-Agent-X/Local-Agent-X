@@ -18,7 +18,7 @@ import { requireApprovalPhase } from "../tool-execution/require-approval.js";
 import { secretEnvGate } from "../tool-execution/secret-env-approval.js";
 import { runSandboxedPhase } from "../tool-execution/run-sandboxed.js";
 import { egressAggregateGate } from "../tool-execution/egress-gates.js";
-import { commandGrantOf, userGrantOf } from "../tool-execution/internal-args.js";
+import { commandGrantOf, userWantsThisCall } from "../tool-execution/internal-args.js";
 import { blocked, needsUser } from "../tools/result-helpers.js";
 import { inboxStore } from "../inbox/index.js";
 import { requestSecretDestinationApprovals } from "../secret-destination-gate.js";
@@ -177,13 +177,13 @@ describe("a gate inside the tool", () => {
   const refusal = () => blocked("BLOCKED: needs a person.", { layer: "browser-sensitive-page", recovery: "This run cannot ask the user." });
 
   it("reads the mode's yes off the call (an action), never as the user's own", async () => {
-    let seen: { command?: string; user?: string } = {};
+    let seen: { command?: string; user?: boolean } = {};
     const c = ctx("browser", { action: "click" }, "cron", op("op_job_browser"), {
-      tool: stub(async (a) => { seen = { command: commandGrantOf(a), user: userGrantOf(a) }; return { content: "clicked" }; }),
+      tool: stub(async (a) => { seen = { command: commandGrantOf(a), user: userWantsThisCall(a) }; return { content: "clicked" }; }),
     });
     await runSandboxedPhase(c);
     expect(seen.command).toMatch(/^agent-in-command:/);
-    expect(seen.user).toBeUndefined();
+    expect(seen.user).toBe(false);
   });
 
   it("parks a needs-you the mode could not answer, a vault secret's included", async () => {

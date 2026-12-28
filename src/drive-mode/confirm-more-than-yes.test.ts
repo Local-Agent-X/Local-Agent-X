@@ -15,7 +15,7 @@ afterEach(() => { resetTurnSurfaces(); _resetInjectQueues(); releaseTurn(DRIVE);
 function card(): Promise<ApprovalOutcome> {
   return getApprovalManager().requestApprovalDetailed({
     toolName: "computer", toolCallId: "tc-1", sessionId: DRIVE, context: "Should I click “Buy now”?",
-    args: { action: "click", control: "Buy now" }, alwaysAsk: true, consent: "action", emit: () => {},
+    args: { action: "click", control: "Buy now" }, alwaysAsk: true, asks: [{ kind: "tool-card" }], emit: () => {},
   });
 }
 

@@ -29,7 +29,7 @@ vi.mock("./egress-gates.js", () => ({
   canaryEgressGate: vi.fn(),
 }));
 vi.mock("./private-content-gate.js", () => ({ privateContentGate: vi.fn(async () => ({ kind: "continue" })) }));
-vi.mock("./pre-dispatch.js", () => ({ assertToolCallAllowed: vi.fn(async () => {}) }));
+vi.mock("./pre-dispatch.js", async (importOriginal) => ({ ToolBlocked: (await importOriginal<typeof import("./pre-dispatch.js")>()).ToolBlocked, assertToolCallAllowed: vi.fn(async () => {}) }));
 vi.mock("../circuit-breaker.js", () => ({
   checkCircuit: vi.fn(() => ({ allowed: true })),
   circuitArgsSig: vi.fn(() => "sig"),
@@ -40,7 +40,8 @@ vi.mock("../hooks/hook-engine.js", () => ({ getHookEngine: vi.fn() }));
 
 import { enforcePolicyPhase } from "./enforce-policy.js";
 import { getHookEngine } from "../hooks/hook-engine.js";
-import { assertToolCallAllowed } from "./pre-dispatch.js";
+import { assertToolCallAllowed, ToolBlocked } from "./pre-dispatch.js";
+import type { Consent } from "../autonomy/agent-in-command.js";
 import type { ToolCallContext } from "./context.js";
 
 const TOOL = {
@@ -167,6 +168,18 @@ const LEAKED_PATH_KEY = 'write<|message|><atem:parameter name="path';
 function preDispatchArgs(call: number): unknown {
   return (assertToolCallAllowed as ReturnType<typeof vi.fn>).mock.calls[call][0].args;
 }
+
+describe("a policy rule that asks", () => {
+  it.each<[Consent | undefined, string]>([
+    [undefined, "policy-rule"], ["action", "policy-rule"], ["vault-secret", "vault-secret"], ["money", "money"], ["secret", "secret-out"], ["override", "override"], ["exposed", "planted-text"],
+  ])("leaves the approval phase what it asks for: %s is %s", async (consent, kind) => {
+    hookEngineReturning(vi.fn(async () => ({ continue: true })));
+    vi.mocked(assertToolCallAllowed).mockRejectedValueOnce(new ToolBlocked({ stage: "tool-policy", disposition: "approval-required", reason: "The rule asks.", consent }));
+    const ctx = ctxFor({ path: "notes.txt" });
+    expect((await enforcePolicyPhase(ctx)).kind).toBe("continue");
+    expect(ctx.asks).toMatchObject([{ kind, reason: "The rule asks." }]);
+  });
+});
 
 describe("the gates judge the args the tool runs with", () => {
   it("a write whose path key only exists after repair is judged at that path", async () => {

@@ -100,9 +100,10 @@ function onEvent(ev) {
       if (s && typeof s.handleDirective === 'function') s.handleDirective({ kind: ev.kind, value: ev.value, durationMs: ev.durationMs });
       break;
     case 'approval_requested':
-      asking = askLine(ev.context);
+      // A question too long for the orb (`spoken` is "") is answered on its card.
+      asking = ev.spoken || (ev.spoken === '' ? 'Needs your OK in Agent X.' : askLine(ev.context));
       showReply();
-      setStatus(ears && !muted ? 'Say yes or no' : 'Needs your OK in Agent X');
+      setStatus(ears && !muted && ev.spoken !== '' ? 'Say yes or no' : 'Needs your OK in Agent X');
       break;
     case 'approval_resolved':
     case 'approval_timeout':

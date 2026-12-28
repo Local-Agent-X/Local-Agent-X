@@ -6,6 +6,7 @@ import { getApprovalManager } from "../approval-manager.js";
 import { AGENT_IN_COMMAND, clearSessionProfile, loadProfileName, saveProfileName, setSessionProfile } from "../autonomy/profile-store.js";
 import { listInbox } from "../inbox/index.js";
 import { COMMAND_GRANT_PREFIX, inCommand, type Consent } from "../autonomy/agent-in-command.js";
+import { ruleAskKind } from "../tool-execution/standing-asks.js";
 import { OWNER_TURN, recordTurnStarter, type TurnStarter } from "../session/turn-starter.js";
 import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
 import { workspacePath as configuredWorkspacePath } from "../config.js";
@@ -169,7 +170,7 @@ describe("canonical dispatcher approval contract", () => {
       // A policy row's "deny" is a hard deny: it stays.
       expect((await run("deny")).status).toBe("blocked");
       const ask = (consent: Consent) => getApprovalManager().requestApprovalDetailed({
-        consent, callContext,
+        asks: [{ kind: ruleAskKind(consent) }], callContext,
         toolName: `card.${consent}`, toolCallId: `tc-${consent}`,
         sessionId, opId, context: "A card.",
         args: {}, alwaysAsk: true, emit: (event) => events.push(event),

@@ -3,6 +3,7 @@
 // sends, publishes, deletes, pays or submits waits for the user's yes unless
 // they set the agent free for that kind of action. Every other session passes
 // through untouched.
+import { ownerYes } from "../../tool-execution/owner-yes.test-helper.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -120,7 +121,7 @@ describe("a personal agent pressing Send on a web page", () => {
   });
 
   it("the user's yes from the inbox presses it once, without asking again", async () => {
-    expect(await agentCommitGate("click", { ref: 4, _userGrant: "g1" }, GMAIL, RUN, undefined, send)).toBeNull();
+    expect(await agentCommitGate("click", { ref: 4, _userGrant: ownerYes([{ kind: "profile", risk: "external-comms" }]) }, GMAIL, RUN, undefined, send)).toBeNull();
     expect(approvals.asked).toEqual([]);
   });
 

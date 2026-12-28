@@ -333,6 +333,7 @@ describe("the auto-deny deadline comes from the server, not from first paint", (
 		const events: ServerEvent[] = [];
 		const mgr = getApprovalManager();
 		const settled = mgr.requestApproval({
+			asks: [{ kind: "tool-card" }],
 			toolName: "bash",
 			toolCallId: "tc-deadline",
 			sessionId,

@@ -5,6 +5,7 @@
 // cases are keyed by SHORTCUTS, so a new shortcut does not compile until it
 // has one, and run against every floor kind the table holds. Before 2026-12
 // seven of these ran a personal agent's call after it had read planted orders.
+import { ownerYes } from "./owner-yes.test-helper.js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,6 +13,7 @@ import { join } from "node:path";
 import type { ServerEvent } from "../types.js";
 import type { ToolCallContext } from "./context.js";
 import type { ShortcutName } from "./standing-asks.js";
+import type { FloorKind } from "./owner-yes.js";
 import type { BoundAgentSource } from "../session/agent-binding.js";
 import type { Op } from "../ops/types.js";
 
@@ -35,7 +37,8 @@ vi.mock("../sandbox/index.js", async (importOriginal) => {
 });
 
 const { requireApprovalPhase } = await import("./require-approval.js");
-const { addAsk, EVERY_KIND, isFloor, SHORTCUTS } = await import("./standing-asks.js");
+const { addAsk, SHORTCUTS } = await import("./standing-asks.js");
+const { EVERY_KIND, FLOOR_LINES, isFloor, yesTo } = await import("./owner-yes.js");
 const { recordUnnamedDeleteDecision } = await import("./unnamed-delete-gate.js");
 const { injectionExposureGate, exposeIfPlanted, _clearInjectionExposureForTests } = await import("./injection-exposure.js");
 const { _setPublishGateDepsForTests, _resetPublishGateForTests } = await import("./publish-review-gate.js");
@@ -258,14 +261,14 @@ describe("a personal agent that read planted orders, through the gate that finds
     const c = call(chat(true), "delete_file", { path: "a.txt" });
     exposeIfPlanted(c.sessionId!, PLANTED, "web_fetch");
     injectionExposureGate(c);
-    recordUnnamedDeleteDecision(c.tc.id, { approved: true, sawPlantedText: true });
+    recordUnnamedDeleteDecision(c.tc.id, { approved: true, yes: ownerYes(["irreversible", "planted-text"], c.tc.id) });
     expect(await run(c, 0, false)).toEqual({ kind: "continue", cards: [] });
   });
 
   it("a yes to that delete does not answer for money or a secret the card never showed", async () => {
     const c = call(chat(true), "delete_file", { path: "a.txt" });
     addAsk(c, "money", "This costs money.");
-    recordUnnamedDeleteDecision(c.tc.id, { approved: true, sawPlantedText: true });
+    recordUnnamedDeleteDecision(c.tc.id, { approved: true, yes: ownerYes(["irreversible", "planted-text"], c.tc.id) });
     expect((await run(c, 0, false)).kind).toBe("halt");
   });
 
@@ -277,6 +280,39 @@ describe("a personal agent that read planted orders, through the gate that finds
     injectionExposureGate(c);
     expect((await run(c, 0, true)).kind).toBe("continue");
     expect(promotionContextFromToolArgs(c.args, { content: "x", target: "memory:retain", source: "remember" }).source).toContain(":tainted-external");
+  });
+});
+
+describe("a delete the pre-pass left to ask for itself, after planted text", () => {
+  it("waits in the inbox naming the file and the planted text, and runs on that yes", async () => {
+    const sid = chat(true);
+    const parkedDelete = async () => {
+      const c = call(sid, "delete_file", { path: "contract.md" }, { callContext: "delegated", onEvent: undefined });
+      injectionExposureGate(c);
+      recordUnnamedDeleteDecision(c.tc.id, { approved: "ask", why: "Delete contract.md?" });
+      return c;
+    };
+    exposeIfPlanted(sid, PLANTED, "web_fetch");
+    const first = await parkedDelete();
+    expect((await requireApprovalPhase(first)).kind).toBe("halt");
+    const [item] = parked();
+    expect(item.deferredCall!.asks).toEqual([{ kind: "planted-text" }, { kind: "irreversible" }]);
+    expect(item.body).toContain("Delete contract.md?");
+    const again = await parkedDelete();
+    getApprovalManager().callGrants.grant(sid, "delete_file", item.deferredCall!.args, yesTo({ id: "g", call: "x", asks: item.deferredCall!.asks! }, item.body));
+    expect((await requireApprovalPhase(again)).kind).toBe("continue");
+  });
+});
+
+describe("a yes given to one reason, with another standing by then", () => {
+  it.each(EVERY_KIND.filter(isFloor))("does not run it when %s came since: the inbox asks once more, with both", async (floor) => {
+    const c = call(chat(false), "write", { path: "a.md", content: "x" }, { callContext: "cron", onEvent: undefined });
+    addAsk(c, "first-contact", "Nobody there has been written to before.");
+    addAsk(c, floor, `Why ${floor}.`);
+    getApprovalManager().callGrants.grant(c.sessionId!, "write", c.args, ownerYes(["first-contact"]));
+    expect((await requireApprovalPhase(c)).kind).toBe("halt");
+    expect(parked()[0].deferredCall!.asks).toEqual(expect.arrayContaining([{ kind: "first-contact" }, { kind: floor }]));
+    expect(parked()[0].body).toContain(FLOOR_LINES[floor as FloorKind]);
   });
 });
 
@@ -292,6 +328,7 @@ describe("a parked call's reason", () => {
     addAsk(secret, "planted-text", "Planted orders were read.");
     expect((await run(secret, 0, false)).kind).toBe("halt");
     expect(parked()[0].body).toMatch(/Planted orders were read\..*handing GITHUB_TOKEN/);
+    expect(parked()[0].deferredCall!.asks).toEqual(expect.arrayContaining([{ kind: "planted-text" }, { kind: "vault-secret" }]));
   });
 });
 

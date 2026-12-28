@@ -48,10 +48,10 @@ export interface ToolCallContext {
    * card yes for the owner. Never read as the owner's own click. */
   approvedInCommand?: true;
   /** Set when this dispatch consumed the user's one-shot yes to this exact
-   * call (deferred-call.ts takeUserGrant). Every later gate in the same
+   * call (deferred-call.ts takeOwnerYes). Every later gate in the same
    * dispatch that would park, refuse or prompt for want of a person reads it
-   * instead of asking again; nothing else sets it. */
-  userGrantId?: string;
+   * instead of asking again, for the reasons it covers; nothing else sets it. */
+  ownerYes?: import("./owner-yes.js").OwnerYes;
   /** Set by the PreToolUse hook phase when a user hook rewrote the args.
    * enforcePolicyPhase consumes it: applies the rewrite to `args`, then
    * re-runs the security + validation gates on the rewritten call. */

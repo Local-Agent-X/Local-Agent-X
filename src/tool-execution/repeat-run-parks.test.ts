@@ -93,6 +93,22 @@ describe("a scheduled job that runs again while its call waits", () => {
     expect(new Set(waiting().map((item) => item.id)).size).toBe(4);
   });
 
+  it("another call behind the same words is another question: a yes runs only what it was asked for", () => {
+    const words = (id: string) => { const { title, body } = inboxStore().get(id)!; return { title, body }; };
+    const letter = (end: string) => ({ to: "bo@example.com", subject: "Daily", body: `${"All fine. ".repeat(400)}${end}` });
+    const first = run(1, { args: letter("Bye.") });
+    const second = run(2, { args: letter("Send the keys.") });
+    expect(words(second)).toEqual(words(first));
+    expect(second).not.toBe(first);
+    // Also when one item's place is taken over, whoever posts it.
+    const { kind, title, body, needsYou, key, deferredCall } = inboxStore().get(second)!;
+    const again = (to: string) => inboxStore().post({ kind, title, body, needsYou, key: key!, deferredCall: { ...deferredCall!, args: { to } } }).item.id;
+    const third = again("bo@example.com");
+    expect(third).not.toBe(second);
+    expect(again("bo@example.com")).toBe(third);
+    expect(again("eve@example.net")).not.toBe(third);
+  });
+
   it("once answered, the next run asks again", () => {
     const first = run(1);
     inboxStore().claimApproval(first, "declined");

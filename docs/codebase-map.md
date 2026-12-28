@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2788 non-test source files · 13 oversized · 356 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2789 non-test source files · 13 oversized · 356 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -52,7 +52,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/net/` | 31 | 15 | L |  |
 | `src/classifiers/` | 30 | 19 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
-| `src/voice/` | 26 | 88 | XL |  |
+| `src/voice/` | 26 | 89 | XL |  |
 | `src/cron/` | 24 | 16 | L |  |
 | `src/integrations/` | 24 | 35 | L |  |
 | `src/persistence/` | 24 | 4 | M |  |
@@ -339,7 +339,6 @@ job. Comments are free: never cut them to fit.
 - `src/security/layer/security-audit.ts` — 310+ code lines (cap 350)
 - `src/tool-execution/side-effect-journal.ts` — 310+ code lines (cap 350)
 - `src/tools/spreadsheet-tools.ts` — 310+ code lines (cap 350)
-- `src/voice/voice-session/turn-runner.ts` — 310+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
 - `src/context/system-prompt-builder.ts` — 300+ code lines (cap 350)
 - `src/local-runtimes/certification-runner.ts` — 300+ code lines (cap 350)
@@ -351,6 +350,7 @@ job. Comments are free: never cut them to fit.
 - `src/settings-schema.controls.ts` — 300+ code lines (cap 350)
 - `src/tools/input-driver.ts` — 300+ code lines (cap 350)
 - `src/tools/process-session.ts` — 300+ code lines (cap 350)
+- `src/voice/voice-session/turn-runner.ts` — 300+ code lines (cap 350)
 - `src/auth/storage.ts` — 290+ code lines (cap 350)
 - `src/browser/downloads.ts` — 290+ code lines (cap 350)
 - `src/browser/runtime.ts` — 290+ code lines (cap 350)
@@ -579,6 +579,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/process-session.ts#startSession` — 70+ own code lines (cap 100)
 - `src/tools/process-tools-defs.ts#processRestartTool.execute` — 70+ own code lines (cap 100)
 - `src/tools/read-imports.ts#buildImportAppendix` — 70+ own code lines (cap 100)
+- `src/voice/audio-ws.ts#ws.on:callback@248` — 70+ own code lines (cap 100)
 - `src/agency/merge-gate.ts#gateCodeMerge` — 60+ own code lines (cap 100)
 - `src/agency/worktree-lifecycle.ts#createNamedWorktree` — 60+ own code lines (cap 100)
 - `src/agency/worktree-lifecycle.ts#mergeWorktreeNow` — 60+ own code lines (cap 100)
@@ -648,7 +649,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/image-tools/edit-image.ts#editImageTool.execute` — 60+ own code lines (cap 100)
 - `src/tools/mcp-admin-tools.ts#createMcpAdminTools` — 60+ own code lines (cap 100)
 - `src/tools/project-tools.ts#createProjectTools` — 60+ own code lines (cap 100)
-- `src/voice/audio-ws.ts#ws.on:callback@244` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/index.ts#createVoiceSessionFactory:returned` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/settings.ts#resolveVoiceSettings` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/turn-runner.ts#runAgentTurn` — 60+ own code lines (cap 100)

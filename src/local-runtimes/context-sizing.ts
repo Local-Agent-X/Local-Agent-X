@@ -23,11 +23,12 @@ import { totalmem } from "node:os";
 import { createLogger } from "../logger.js";
 import { isLoopbackUrl } from "../local-only-policy.js";
 import {
-  chooseContext, declaredContextLength, findPsRow, kvBytesPerToken, nativeContextLength, ollamaModelKey, parsePsRows,
+  chooseContext, declaredContextLength, findPsRow, nativeContextLength, ollamaModelKey, parsePsRows,
   type GpuMemory,
 } from "./context-sizing-core.js";
 import { ContextSizingStore, type SizingRecord } from "./context-sizing-store.js";
 import { machineGpuMemory } from "./gpu-memory.js";
+import { kvCacheCost } from "./kv-cache-cost.js";
 
 const logger = createLogger("local-runtimes.context-sizing");
 
@@ -38,8 +39,9 @@ const REVALIDATE_MS = 5 * 60_000;
 const BACKGROUND_NUM_CTX = 16_384;
 /** Bumped when the sizing rule changes, so persisted decisions re-decide.
  *  3: a declared window keeps the safety margin (context-sizing-core.ts).
- *  4: a model that cannot stay on the GPU is sized over GPU + system memory. */
-const SIZING_POLICY = 4;
+ *  4: a model that cannot stay on the GPU is sized over GPU + system memory.
+ *  5: sliding-window, shared and index-keeping layers cost what they allocate. */
+const SIZING_POLICY = 5;
 
 export interface SizingDeps {
   fetchJson: (url: string, init?: RequestInit) => Promise<Record<string, unknown> | null>;
@@ -201,9 +203,9 @@ async function headroomBytes(deps: SizingDeps, root: string, models: string[], t
     if (loaded) { total += loaded.sizeVramBytes; continue; }
     const size = tagRow(tags, model)?.size ?? 0;
     const info = size > 0 ? (await showModel(deps, root, model)).info : null;
-    const kv = info ? kvBytesPerToken(info, deps.kvCacheType(model)) : null;
+    const kv = info ? kvCacheCost(info, deps.kvCacheType(model)) : null;
     const ctx = Math.min(info ? nativeContextLength(info) ?? BACKGROUND_NUM_CTX : BACKGROUND_NUM_CTX, BACKGROUND_NUM_CTX);
-    total += kv !== null ? size + kv * ctx : Math.ceil(size * 1.5);
+    total += kv !== null ? size + kv.fixedBytes + kv.bytesPerToken * ctx : Math.ceil(size * 1.5);
   }
   return total;
 }
@@ -239,11 +241,11 @@ async function decide(root: string, model: string, deps: SizingDeps): Promise<Si
   if (!local) return { ...base, numCtx: null, reason: "remote_runtime" };
   const { info, declaredCtx } = await showModel(deps, root, model);
   const nativeMax = info ? nativeContextLength(info) : null;
-  const kv = info ? kvBytesPerToken(info, kvType) : null;
+  const kv = info ? kvCacheCost(info, kvType) : null;
   const headroom = gpu && nativeMax !== null && kv !== null ? await headroomBytes(deps, root, background, tags) : 0;
-  const choice = chooseContext({ nativeMax, weightsBytes: tag.size, kvBytesPerToken: kv, gpu, headroomBytes: headroom, declaredCtx, ramTotalBytes: ram });
+  const choice = chooseContext({ nativeMax, weightsBytes: tag.size, kvBytesPerToken: kv?.bytesPerToken ?? null, kvFixedBytes: kv?.fixedBytes, gpu, headroomBytes: headroom, declaredCtx, ramTotalBytes: ram });
   const record: SizingRecord = {
-    ...base, nativeMax, kvBytesPerToken: kv, headroomBytes: headroom,
+    ...base, nativeMax, kvBytesPerToken: kv?.bytesPerToken ?? null, kvFixedBytes: kv?.fixedBytes, headroomBytes: headroom,
     numCtx: choice.numCtx, reason: choice.reason, budgetBytes: choice.budgetBytes, estimatedBytes: choice.estimatedBytes,
   };
   if (persistable) deps.store.write(record);
@@ -255,7 +257,7 @@ const gb = (n: number | null) => (n === null ? "?" : `${(n / 1e9).toFixed(1)} GB
 
 async function announce(record: SizingRecord, previous: SizingRecord | null, root: string, model: string): Promise<void> {
   const size = record.numCtx === null ? `runtime default (${record.reason})` : `${record.numCtx.toLocaleString("en-US")} tokens (${record.reason})`;
-  logger.info(`${model}: context ${size}; GPU ${record.gpu?.name ?? "unknown"} ${gb(record.gpu?.totalBytes ?? null)}, RAM ${gb(totalmem() || null)}, weights ${gb(record.weightsBytes)}, KV ${record.kvBytesPerToken ?? "?"} B/token, background headroom ${gb(record.headroomBytes)}, estimate ${gb(record.estimatedBytes)} of ${gb(record.budgetBytes)}`);
+  logger.info(`${model}: context ${size}; GPU ${record.gpu?.name ?? "unknown"} ${gb(record.gpu?.totalBytes ?? null)}, RAM ${gb(totalmem() || null)}, weights ${gb(record.weightsBytes)}, KV ${record.kvBytesPerToken ?? "?"} B/token + ${gb(record.kvFixedBytes ?? 0)}, background headroom ${gb(record.headroomBytes)}, estimate ${gb(record.estimatedBytes)} of ${gb(record.budgetBytes)}`);
   if (!previous || previous.numCtx === record.numCtx) return;
   // A published certification is fingerprinted on the served window; the new
   // size will invalidate it once the model loads at it. Say so, not silently.

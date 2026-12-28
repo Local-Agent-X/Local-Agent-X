@@ -4,7 +4,6 @@ import {
   chooseContext,
   declaredContextLength,
   findPsRow,
-  kvBytesPerToken,
   nativeContextLength,
   parsePsRows,
   spillBytes,
@@ -12,8 +11,9 @@ import {
 } from "./context-sizing-core.js";
 
 import {
-  EMBEDDER_VRAM, QWEN36_27B_INFO, QWEN3_8B_INFO, RTX_5090, WEIGHTS_27B, WEIGHTS_8B,
+  EMBEDDER_VRAM, MUSE_GLIMMER_30B_INFO, QWEN36_27B_INFO, QWEN3_8B_INFO, QWEN4_35B_A3B_INFO, RTX_5090, WEIGHTS_27B, WEIGHTS_8B, WEIGHTS_MUSE_30B,
 } from "./context-sizing.test-helper.js";
+import { kvCacheCost } from "./kv-cache-cost.js";
 
 describe("declaredContextLength", () => {
   it("reads num_ctx from /api/show's parameters text, and only that", () => {
@@ -24,41 +24,7 @@ describe("declaredContextLength", () => {
   });
 });
 
-describe("kvBytesPerToken", () => {
-  it("sums a hybrid model's per-layer KV heads: 16 of 64 qwen35 layers attend", () => {
-    // 16 layers x 4 heads x (256 + 256) x 2 bytes. Measured slope 63.6-67.6 KB/token.
-    expect(kvBytesPerToken(QWEN36_27B_INFO)).toBe(65_536);
-  });
-
-  it("uses block_count x head_count_kv for a uniform model", () => {
-    // 36 x 8 x (128 + 128) x 2 = 147,456 (runtime-facts.md: ~144 KB/token).
-    expect(kvBytesPerToken(QWEN3_8B_INFO)).toBe(147_456);
-  });
-
-  it("scales with the KV cache type", () => {
-    expect(kvBytesPerToken(QWEN3_8B_INFO, "q8_0")).toBe(Math.round(36 * 8 * 256 * (34 / 32)));
-    expect(kvBytesPerToken(QWEN3_8B_INFO, "q4_0")).toBe(Math.round(36 * 8 * 256 * (18 / 32)));
-  });
-
-  it("derives head_dim from embedding / head_count when key_length is absent (Ollama's own estimate)", () => {
-    const info = { ...QWEN3_8B_INFO };
-    delete info["qwen3.attention.key_length"];
-    expect(kvBytesPerToken(info)).toBe(36 * 8 * (128 + 128) * 2);
-  });
-
-  it("honours full_attention_interval on a scalar-headed hybrid", () => {
-    const info = {
-      "general.architecture": "qwen3next", "qwen3next.block_count": 48, "qwen3next.attention.head_count": 16,
-      "qwen3next.attention.head_count_kv": 2, "qwen3next.attention.key_length": 256, "qwen3next.full_attention_interval": 4,
-    };
-    expect(kvBytesPerToken(info)).toBe(12 * 2 * 512 * 2);
-  });
-
-  it("is null when model_info cannot say", () => {
-    expect(kvBytesPerToken({})).toBeNull();
-    expect(kvBytesPerToken({ "general.architecture": "x", "x.block_count": 10 })).toBeNull();
-  });
-
+describe("nativeContextLength", () => {
   it("reads the native window from <arch>.context_length, ignoring the vision tower", () => {
     expect(nativeContextLength(QWEN36_27B_INFO)).toBe(262_144);
     const noArch = { ...QWEN36_27B_INFO };
@@ -72,7 +38,7 @@ describe("chooseContext", () => {
 
   it("27B on a 32 GB card: the largest 8k multiple that fits, well under the spilling native 262k", () => {
     const choice = chooseContext({
-      ...base, nativeMax: 262_144, weightsBytes: WEIGHTS_27B, kvBytesPerToken: kvBytesPerToken(QWEN36_27B_INFO),
+      ...base, nativeMax: 262_144, weightsBytes: WEIGHTS_27B, kvBytesPerToken: kvCacheCost(QWEN36_27B_INFO)!.bytesPerToken,
     });
     expect(choice).toMatchObject({ numCtx: 172_032, reason: "fits_gpu" });
     expect(choice.numCtx! % 8192).toBe(0);
@@ -81,8 +47,18 @@ describe("chooseContext", () => {
 
   it("8B on a 32 GB card: its whole native 40,960", () => {
     expect(chooseContext({
-      ...base, nativeMax: 40_960, weightsBytes: WEIGHTS_8B, kvBytesPerToken: kvBytesPerToken(QWEN3_8B_INFO),
+      ...base, nativeMax: 40_960, weightsBytes: WEIGHTS_8B, kvBytesPerToken: kvCacheCost(QWEN3_8B_INFO)!.bytesPerToken,
     })).toMatchObject({ numCtx: 40_960, reason: "native_max_fits" });
+  });
+
+  it("a sliding-window model gets the context its real cache leaves room for (muse-glimmer-1.5:30b, 163,840 until 2026-12-28)", () => {
+    const { bytesPerToken, fixedBytes } = kvCacheCost(MUSE_GLIMMER_30B_INFO)!;
+    const muse = { ...base, nativeMax: 1_048_576, weightsBytes: WEIGHTS_MUSE_30B, kvBytesPerToken: bytesPerToken };
+    const choice = chooseContext({ ...muse, kvFixedBytes: fixedBytes });
+    expect(choice).toMatchObject({ numCtx: 688_128, reason: "fits_gpu" });
+    expect(choice.estimatedBytes!).toBeLessThanOrEqual(choice.budgetBytes!);
+    // What the windows hold is part of the estimate, not a rounding error.
+    expect(choice.estimatedBytes! - chooseContext({ ...muse, nativeMax: 688_128 }).estimatedBytes!).toBe(fixedBytes);
   });
 
   it("leaves room for the background models LAX keeps loaded", () => {
@@ -152,9 +128,10 @@ describe("chooseContext", () => {
 
 describe("chooseContext: a model past the GPU is sized over GPU + system memory", () => {
   // Qwen4 35B-A3B Q4_K_M on this 5090 with 64 GB of RAM, as Ollama reported it
-  // (2026-12-10): 38.2 GB of weights against a 30.1 GB GPU budget.
+  // (2026-12-10): 38.2 GB of weights against a 30.1 GB GPU budget. It ran at
+  // 253,952 until its index keys were costed (kv-cache-cost.ts).
   const GIB = 1024 ** 3;
-  const qwen4 = { nativeMax: 1_048_576, weightsBytes: 38_207_468_065, kvBytesPerToken: 22_528 };
+  const qwen4 = { nativeMax: 1_048_576, weightsBytes: 38_207_468_065, kvBytesPerToken: kvCacheCost(QWEN4_35B_A3B_INFO)!.bytesPerToken };
   const RAM_64 = 68_321_767_424;
   const onCard = (gb: number) => ({ name: "g", totalBytes: gb * GIB, source: "measured" as const });
 
@@ -162,7 +139,7 @@ describe("chooseContext: a model past the GPU is sized over GPU + system memory"
     expect(chooseContext({ ...qwen4, gpu: RTX_5090, headroomBytes: 624_678_665 }))
       .toMatchObject({ numCtx: null, reason: "gpu_too_small" });
     const c = chooseContext({ ...qwen4, gpu: RTX_5090, headroomBytes: 624_678_665, ramTotalBytes: RAM_64 });
-    expect(c).toMatchObject({ numCtx: 253_952, reason: "sized_with_ram" });
+    expect(c).toMatchObject({ numCtx: 196_608, reason: "sized_with_ram" });
     // The cache stays within a fifth of the GPU budget, so the weights keep most of the card.
     expect(c.numCtx! * qwen4.kvBytesPerToken * 1.05).toBeLessThanOrEqual(0.2 * 30_147_147_204);
   });

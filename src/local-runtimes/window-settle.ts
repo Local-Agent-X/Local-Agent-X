@@ -11,7 +11,8 @@
  * tail of 8 for a model that serves 253,952 tokens; the window was decided
  * 0.3 s later).
  *
- *   Ollama        the context-sizing decision (context-sizing.ts), which is
+ *   Ollama        the context-sizing decision (context-sizing.ts), smaller
+ *                 while other programs need the GPU (context-sizing-tenants.ts):
  *                 the num_ctx every request carries and the window reported
  *                 to compaction, preflight and the meter
  *   every kind    a re-probe of a window discovery recorded as unknown
@@ -22,7 +23,7 @@
  */
 import type { LocalRuntimeInfo } from "./types.js";
 import { getLocalRuntimes, getRuntimeForModel, refreshLocalRuntimes, reprobeLocalModelWindow } from "./cache.js";
-import { ensureContextDecision } from "./context-sizing.js";
+import { settledContext } from "./context-sizing-tenants.js";
 
 /** Longest a turn waits on a context decision (/api/version, /api/tags,
  *  nvidia-smi, and /api/show when nothing is on file). A slow runtime is
@@ -40,7 +41,7 @@ export async function settleLocalModelWindow(model: string): Promise<LocalRuntim
   }
   if (!rt) return null;
   if (rt.kind === "ollama") {
-    await ensureContextDecision(rt.endpoint.baseUrl, model, { waitMs: CONTEXT_DECISION_WAIT_MS });
+    await settledContext(rt.endpoint.baseUrl, model, CONTEXT_DECISION_WAIT_MS);
   }
   await reprobeLocalModelWindow(rt.chatBaseUrl, model);
   return rt;

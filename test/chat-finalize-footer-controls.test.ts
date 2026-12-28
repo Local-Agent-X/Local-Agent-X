@@ -82,7 +82,7 @@ beforeEach(() => {
   Object.assign(g, load<object>("chat-turn-flow.js", "{ isSegmentBreak, toolSegmentsOf, renderTurnNow, activitySummaryOf, turnTokenEstimate, placeTurnNow, formatElapsed }"));
   Object.assign(g, load<object>("chat-still-working.js", "{ heldByFiguresCheck, placeStillWorking }"));
   Object.assign(g, load<object>("chat-render-artifacts.js", "{ _buildLiveAssistantInto, _renderAssistantToolArtifacts }"));
-  Object.assign(g, load<object>("chat-render-open-state.js", "{ preserveOpenState, captureActivityScroll, restoreActivityScroll }"));
+  Object.assign(g, load<object>("chat-render-open-state.js", "{ preserveOpenState, swapBubble }"));
   Object.assign(g, load<object>("chat-render.js", "{ appendReadAloudBtn, _applyPinBottom }"));
   load<void>("chat-retract-actions.js", "undefined"); // attaches appendLastTurnControls to window
   Object.assign(g, load<object>("chat-render-live.js", "{ finalizeLiveMessageInPlace }"));

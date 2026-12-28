@@ -28,6 +28,9 @@ export const SizingRecordSchema = z.object({
   nativeMax: nullableInt,
   weightsBytes: nullableInt,
   kvBytesPerToken: nullableInt,
+  /** What the KV cache holds at any context (KvCacheCost.fixedBytes); absent
+   *  on records from before sliding-window layers were told apart. */
+  kvFixedBytes: z.number().int().nonnegative().optional(),
   headroomBytes: z.number().int().nonnegative(),
   budgetBytes: z.number().int().nullable(),
   estimatedBytes: nullableInt,

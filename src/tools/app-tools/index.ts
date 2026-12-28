@@ -1,10 +1,11 @@
 /**
  * App Agent Tools — aggregator.
  *
- * The 10 tool definitions live in src/tools/app-tools/:
+ * The tool definitions live in src/tools/app-tools/:
  *   lifecycle.ts — create, update, list, delete, permissions
  *   runtime.ts   — read, action, query
- *   sidebar.ts   — pin, unpin
+ *   sidebar.ts   — pin, unpin, clear the chat list
+ *   restore-chat.ts — bring a deleted chat back to the chat list
  *   shared.ts    — actor / ok / err / port helpers
  *
  * Security model (enforced inside each tool's execute):
@@ -18,6 +19,7 @@ import type { ToolDefinition } from "../../types.js";
 import { appCreate, appUpdate, appList, appDelete, appPermissions } from "./lifecycle.js";
 import { appRead, appAction, appQuery } from "./runtime.js";
 import { sidebarPin, sidebarUnpin, sidebarClear } from "./sidebar.js";
+import { sidebarRestoreChat } from "./restore-chat.js";
 import { appDesignBrief } from "./design-gate.js";
 import { projectKit } from "./project-kit-tool.js";
 
@@ -33,6 +35,7 @@ export const appTools: ToolDefinition[] = [
   sidebarPin,
   sidebarUnpin,
   sidebarClear,
+  sidebarRestoreChat,
   appDesignBrief,
   projectKit,
 ];

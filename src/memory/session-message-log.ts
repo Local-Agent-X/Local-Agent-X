@@ -143,6 +143,7 @@ export function readSessionLog(dir: string, id: string): Session | null {
     ...(meta.folder ? { folder: meta.folder } : {}),
     ...(meta.forkedFrom ? { forkedFrom: meta.forkedFrom } : {}),
     ...(meta.removedAt ? { removedAt: meta.removedAt } : {}),
+    ...(meta.restoredAt ? { restoredAt: meta.restoredAt } : {}),
     messages: projectedMessages,
     ...(liveCheckpoint ? { compactionCheckpoint: liveCheckpoint } : {}),
   };
@@ -190,6 +191,7 @@ export function writeSessionLog(dir: string, session: Session): void {
     ...(session.folder ? { folder: session.folder } : {}),
     ...(session.forkedFrom ? { forkedFrom: session.forkedFrom } : {}),
     ...(session.removedAt ? { removedAt: session.removedAt } : {}),
+    ...(session.restoredAt ? { restoredAt: session.restoredAt } : {}),
   };
 
   const lines: string[] = [JSON.stringify(meta)];

@@ -231,6 +231,8 @@ function renderMessages() {
   // The Map points at DOM nodes we're about to wipe; clear and let the loop
   // re-populate it when it renders the synth row.
   _liveMessageNodes.clear();
+  // A playing video survives the rebuild too (chat-render-open-state.js).
+  const media = typeof captureMedia === 'function' ? captureMedia(el) : null;
   el.innerHTML = '';
   if (typeof _appendEarlierSentinel === 'function') _appendEarlierSentinel(el, activeChat);
   for (let i = windowStart; i < activeChat.messages.length; i++) {
@@ -245,6 +247,7 @@ function renderMessages() {
     const liveNode = renderMessage(null, { parent: el, isLiveSynth: true, store });
     if (liveNode) _liveMessageNodes.set(activeChat.id, liveNode);
   }
+  if (media) carryMedia(media, el);
   _applyPinBottom(el);
   if (scrollToBottom) {
     // Entry: defer one frame so the browser applies pin-bottom's min-height

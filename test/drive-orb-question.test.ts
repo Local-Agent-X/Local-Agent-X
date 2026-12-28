@@ -27,10 +27,12 @@ const event = (ev: Record<string, unknown>) => chat().onmessage?.({ data: JSON.s
 const injects = () => chat().sent.map((d) => JSON.parse(d) as Record<string, unknown>).filter((m) => m.type === "inject");
 const requested = (spoken: string | undefined, approvalId = "apr-1") => event({ type: "approval_requested", approvalId, toolName: "browser", context: "Press Pay.", ...(spoken === undefined ? {} : { spoken }) });
 
-let says: (text: string) => void;
+let hear: (e: Record<string, unknown>) => void;
+/** A sentence, begun and finished with nothing in between. */
+const says = (text: string) => { hear({ kind: "speaking" }); hear({ kind: "final", text }); };
 vi.mock("../public/js/drive-orb/voice.js", () => ({
   isStopCommand: () => false,
-  startListening: async ({ on }: { on: (e: Record<string, unknown>) => void }) => { says = (text) => on({ kind: "final", text }); return { stop: () => {}, setMuted: () => {} }; },
+  startListening: async ({ on }: { on: (e: Record<string, unknown>) => void }) => { hear = on; return { stop: () => {}, setMuted: () => {} }; },
 }));
 
 beforeEach(async () => {
@@ -68,6 +70,48 @@ describe("a question on the orb", () => {
     says("yes");
     expect(injects()).toHaveLength(1);
     expect(injects()[0]).not.toHaveProperty("asked");
+  });
+
+  it("a yes begun before a question came up is not an answer to it", () => {
+    requested("This can spend or move your money. Press Pay.", "apr-1");
+    hear({ kind: "speaking" });
+    requested("This can spend or move your money. Press Refund.", "apr-2");
+    hear({ kind: "speaking" });
+    hear({ kind: "final", text: "yes" });
+    hear({ kind: "final", text: "yes" });
+    expect(injects().map((m) => m.asked)).toEqual(["apr-1", "apr-2"]);
+  });
+
+  it.each(["dropped", "missed"])("a sentence that was %s leaves nothing for the next one to answer", (end) => {
+    requested("This can spend or move your money. Press Pay.", "apr-1");
+    hear({ kind: "speaking" });
+    hear({ kind: end });
+    requested("This can spend or move your money. Press Refund.", "apr-2");
+    says("yes");
+    expect(injects().map((m) => m.asked)).toEqual(["apr-2"]);
+  });
+
+  it("begun with nothing asked, it claims nothing", () => {
+    hear({ kind: "speaking" });
+    requested("This can spend or move your money. Press Pay.");
+    hear({ kind: "final", text: "yes" });
+    expect(injects()[0]).not.toHaveProperty("asked");
+  });
+
+  it("another card settled leaves this one's question; the newest settled brings back the one before", () => {
+    requested("Press Pay on one.example.", "apr-1");
+    requested("Press Pay on two.example.", "apr-2");
+    bubble().scrollTop = 7;
+    event({ type: "approval_resolved", approvalId: "apr-1", approved: true });
+    expect(bubble().textContent).toBe("Press Pay on two.example.");
+    expect(bubble().scrollTop, "still where they were reading").toBe(7);
+    says("yes");
+    expect(injects()[0]).toMatchObject({ asked: "apr-2" });
+    requested("Press Pay on three.example.", "apr-3");
+    event({ type: "approval_timeout", approvalId: "apr-3" });
+    expect(bubble().textContent).toBe("Press Pay on two.example.");
+    event({ type: "approval_resolved", approvalId: "apr-2", approved: false });
+    expect(bubble().hidden).toBe(true);
   });
 
   it("claims nothing for a card once it is settled", () => {

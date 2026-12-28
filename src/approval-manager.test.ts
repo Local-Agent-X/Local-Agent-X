@@ -549,6 +549,26 @@ describe("ApprovalManager — denyPendingForSession (user answered in words, not
   });
 });
 
+describe("ApprovalManager — leaveUnanswered (nobody said yes or no)", () => {
+  it("ends the card as unanswered, and a repeat of the call is told the same, never that the user said no", async () => {
+    const m = getApprovalManager();
+    const sessionId = sid("left");
+    const events: ServerEvent[] = [];
+    const ask = () => m.requestApprovalDetailed({
+      sessionId, toolName: "bash", toolCallId: "t1", args: { command: "ls" }, context: "Run ls", asks: [{ kind: "tool-card" }], alwaysAsk: true, emit: (e: ServerEvent) => { events.push(e); },
+    });
+    const first = ask();
+    expect(events).toHaveLength(1);
+    const { approvalId } = events[0] as unknown as { approvalId: string };
+    m.leaveUnanswered(approvalId);
+    m.leaveUnanswered(approvalId);
+    expect(await first).toEqual({ approved: false, reason: "timeout" });
+    expect(events.slice(1)).toMatchObject([{ type: "approval_timeout", approvalId }]);
+    expect(await ask()).toEqual({ approved: false, reason: "timeout" });
+    expect(events).toHaveLength(2);
+  });
+});
+
 describe("approval_resolved wire event — reason is honest", () => {
   it("a real Deny click emits approved:false with reason:'declined'", async () => {
     const mgr = getApprovalManager();

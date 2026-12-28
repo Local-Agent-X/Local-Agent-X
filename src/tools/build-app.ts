@@ -162,6 +162,7 @@ export const buildAppTool: ToolDefinition = {
     "Use this for NEW apps and LARGE rewrites. For small edits to existing apps, prefer read + edit directly. " +
     APP_CHAT_TOOL_HINT,
   describeCall: (args) => `Start app: ${String(args.name || "")}`,
+  describeCallSays: () => ["name"],
   parameters: {
     type: "object",
     properties: {

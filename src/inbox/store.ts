@@ -14,7 +14,9 @@
 //
 // An approval's id names its words. What it asks never changes under an id: a
 // changed repeat, the same call asked again after an answer, and the user's own
-// edit each get a new id, and the old one stops taking answers. A client sends
+// edit each get a new id, and the old one stops taking answers. The same
+// request from a later run of the same job is not a change: the open item keeps
+// its id, takes that run's session, and is not news. A client sends
 // back only the id it showed, so a yes sent from a stale screen, or sent twice,
 // can't land on words that person never read.
 
@@ -141,6 +143,16 @@ function sameContent(item: StoredInboxItem, next: ReturnType<typeof fromInput>):
     && item.appChatRequest?.appId === next.appChatRequest?.appId;
 }
 
+/** The same request to the person, whichever run of the job made it: what they
+ *  read and what a yes would run are equal, and only the run is another. */
+function sameRequest(item: StoredInboxItem, next: ReturnType<typeof fromInput>): boolean {
+  const { deferredCall: was } = item;
+  const { deferredCall: now } = next;
+  if (!was || !now) return false;
+  const anyRun = (call: DeferredCallRecord) => ({ ...call, sessionId: undefined, opId: undefined, runId: undefined });
+  return sameContent({ ...item, link: undefined, deferredCall: anyRun(was) }, { ...next, link: undefined, deferredCall: anyRun(now) });
+}
+
 function fromInput(input: InboxInput): Omit<StoredInboxItem, "id" | "createdAt"> {
   return {
     kind: input.kind,
@@ -212,6 +224,10 @@ export function createInboxStore(filePath: string, clock: () => number = Date.no
         // again asks again.
         if (sameContent(existing, next) && (existing.kind !== "approval" || isPinned(existing))) {
           return { item: existing, created: false, changed: false };
+        }
+        if (isPinned(existing) && sameRequest(existing, next)) {
+          Object.assign(existing, { deferredCall: next.deferredCall, link: next.link });
+          return { item: existing, created: false, changed: true };
         }
         if (existing.kind === "approval" || next.kind === "approval") {
           return newVersion(items, existing, { id: newId(now), createdAt: now, ...next }, now);

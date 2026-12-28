@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
-import { ANSWER_IN_APP, ANSWER_WINDOW_MS, ASK_AGAIN, IN_APP_WINDOW_MS, LEFT_UNDONE, approvalQuestion, classifySpokenAnswer, createSpokenApprovals, type SpokenApprovalDeps } from "./voice-spoken-approval.js";
+import { ANSWER_IN_APP, ANSWER_WINDOW_MS, ASK_AGAIN, IN_APP_WINDOW_MS, LEFT_UNDONE, STILL_IN_APP, approvalQuestion, classifySpokenAnswer, createSpokenApprovals, isPlainRefusal, type SpokenApprovalDeps } from "./voice-spoken-approval.js";
 
 describe("classifySpokenAnswer", () => {
   it.each(["Yes.", "yeah", "Yep, go ahead", "Sure, send it", "OK do it", "yes please", "Go for it", "Sounds good"])("%s is a yes", (text) => {
@@ -21,6 +21,15 @@ describe("classifySpokenAnswer", () => {
   });
 });
 
+describe("isPlainRefusal", () => {
+  it.each(["No.", "no thanks", "Never mind.", "don't send it", "Cancel that", "stop", "forget it", "not now please"])("%s refuses", (text) => {
+    expect(isPlainRefusal(text)).toBe(true);
+  });
+  it.each(["no idea where my keys are", "don't forget the milk", "I'm on it", "yes", "thank you", "stop by the store later", "нет", "never"])("%s does not", (text) => {
+    expect(isPlainRefusal(text)).toBe(false);
+  });
+});
+
 describe("approvalQuestion", () => {
   it("asks about the call's own approval line, not the model's words", () => {
     expect(approvalQuestion("Send email to bob@example.com: \"Notes\".")).toBe(' That needs your OK: Send email to bob@example.com: "Notes". Should I go ahead?');
@@ -36,7 +45,7 @@ describe("approvalQuestion", () => {
 /** A spoken-approval setup whose answers come from `answers`, in order. */
 function setup(answers: Array<string | null>, overrides: Partial<SpokenApprovalDeps> = {}) {
   const spoken: string[] = [];
-  const resolved: Array<[string, boolean]> = [];
+  const resolved: Array<[string, boolean | "unanswered"]> = [];
   const turn = new AbortController();
   let settle!: () => void;
   const done = new Promise<void>((r) => { settle = r; });
@@ -46,6 +55,7 @@ function setup(answers: Array<string | null>, overrides: Partial<SpokenApprovalD
     turnSignal: turn.signal,
     log: () => {},
     resolve: (id, approved) => { resolved.push([id, approved]); settle(); return true; },
+    leave: (id) => { resolved.push([id, "unanswered"]); settle(); },
     ...overrides,
   };
   const approvals = createSpokenApprovals(deps);
@@ -78,26 +88,46 @@ describe("createSpokenApprovals", () => {
     expect(s.resolved).toEqual([["apr-1", true]]);
   });
 
-  it("two unclear answers decline", async () => {
+  it("two unclear answers are neither a yes nor a no", async () => {
     const s = setup(["hmm", "maybe later"]);
     s.approvals.requested(ASK);
     await s.done;
-    expect(s.resolved).toEqual([["apr-1", false]]);
+    expect(s.resolved).toEqual([["apr-1", "unanswered"]]);
   });
 
-  it("silence declines", async () => {
+  it("silence is no answer", async () => {
     const s = setup([null]);
     s.approvals.requested(ASK);
     await s.done;
-    expect(s.resolved).toEqual([["apr-1", false]]);
+    expect(s.resolved).toEqual([["apr-1", "unanswered"]]);
   });
 
-  it("a session with nobody to answer declines without asking", async () => {
+  it("two asks at once are asked one after the other, each with its own answer", async () => {
+    const s = setup(["yes", "no"]);
+    s.approvals.requested(ASK);
+    s.approvals.requested({ ...ASK, approvalId: "apr-2", context: "Delete notes.md" });
+    await vi.waitFor(() => expect(s.resolved).toHaveLength(2));
+    expect(s.spoken).toEqual([approvalQuestion(ASK.context), approvalQuestion("Delete notes.md")]);
+    expect(s.resolved).toEqual([["apr-1", true], ["apr-2", false]]);
+  });
+
+  it("one settled in the app while another was being asked is not asked at all", async () => {
+    const s = setup(["yes"]);
+    s.approvals.requested(ASK);
+    s.approvals.requested({ ...ASK, approvalId: "apr-2" });
+    s.approvals.settled("apr-2");
+    await s.done;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.spoken).toHaveLength(1);
+    expect(s.resolved).toEqual([["apr-1", true]]);
+  });
+
+  it("a session with nobody to answer goes on without asking", async () => {
     const s = setup([], { awaitAnswer: undefined });
     s.approvals.requested(ASK);
     await s.done;
     expect(s.spoken).toEqual([]);
-    expect(s.resolved).toEqual([["apr-1", false]]);
+    expect(s.resolved).toEqual([["apr-1", "unanswered"]]);
   });
 
   it("an ask answered elsewhere stops waiting, and a late yes approves nothing", async () => {
@@ -112,16 +142,24 @@ describe("createSpokenApprovals", () => {
     expect(cancelSignal.aborted).toBe(true);
     answer("yes");
     await s.done;
-    expect(s.resolved).toEqual([["apr-1", false]]);
+    expect(s.resolved).toEqual([["apr-1", "unanswered"]]);
   });
 
   describe("a question too long to say", () => {
     const LONG = { ...ASK, spoken: "" };
+    /** Hears `said` a second apart, then nothing until the window closes. */
+    const hears = (...said: string[]) => ({
+      awaitAnswer: (ms: number, cancel: AbortSignal) => new Promise<string | null>((r) => {
+        const words = said.shift();
+        setTimeout(() => r(words ?? null), words === undefined ? ms : 1_000);
+        cancel.addEventListener("abort", () => r(null), { once: true });
+      }),
+    });
     beforeEach(() => { vi.useFakeTimers(); });
     afterEach(() => { vi.useRealTimers(); });
 
     it("sends the user to the app, and leaves the card to be answered there", async () => {
-      const s = setup(["yes"]);
+      const s = setup([], hears());
       s.approvals.requested(LONG);
       await vi.advanceTimersByTimeAsync(ANSWER_WINDOW_MS);
       expect(s.spoken).toEqual([ANSWER_IN_APP]);
@@ -130,25 +168,43 @@ describe("createSpokenApprovals", () => {
       s.approvals.settled("apr-1");
       await vi.advanceTimersByTimeAsync(IN_APP_WINDOW_MS);
       expect(s.spoken).toEqual([ANSWER_IN_APP]);
-      expect(s.resolved).toEqual([]);
+      expect(s.resolved.filter(([, how]) => how !== "unanswered")).toEqual([]);
     });
 
-    it("a barge-in ends it with the turn: declined, no card left behind", async () => {
-      const s = setup([]);
+    it("a yes or other talk is not an answer: told once more, and the card keeps waiting", async () => {
+      const s = setup([], hears("no idea where my keys are", "they are on the table", "yes"));
       s.approvals.requested(LONG);
-      await vi.advanceTimersByTimeAsync(1_000);
-      s.turn.abort();
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(s.resolved).toEqual([]);
+      expect(s.spoken).toEqual([ANSWER_IN_APP, STILL_IN_APP, STILL_IN_APP]);
+      await vi.advanceTimersByTimeAsync(IN_APP_WINDOW_MS);
+      expect(s.resolved).toEqual([["apr-1", "unanswered"]]);
+    });
+
+    it("a refusal said out loud declines it", async () => {
+      const s = setup([], hears("Never mind."));
+      s.approvals.requested(LONG);
+      await vi.advanceTimersByTimeAsync(2_000);
       expect(s.resolved).toEqual([["apr-1", false]]);
       expect(s.spoken).toEqual([ANSWER_IN_APP]);
     });
 
-    it("nobody answers: says so and declines, so the turn goes on", async () => {
-      const s = setup([]);
+    it("the turn ending ends it: no card left behind, and nobody said no", async () => {
+      const s = setup([], hears());
+      s.approvals.requested(LONG);
+      await vi.advanceTimersByTimeAsync(1_000);
+      s.turn.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(s.resolved).toEqual([["apr-1", "unanswered"]]);
+      expect(s.spoken).toEqual([ANSWER_IN_APP]);
+    });
+
+    it("nobody answers: says so and leaves it, so the turn goes on", async () => {
+      const s = setup([], hears());
       s.approvals.requested(LONG);
       await vi.advanceTimersByTimeAsync(IN_APP_WINDOW_MS);
       expect(s.spoken).toEqual([ANSWER_IN_APP, LEFT_UNDONE]);
-      expect(s.resolved).toEqual([["apr-1", false]]);
+      expect(s.resolved).toEqual([["apr-1", "unanswered"]]);
     });
   });
 
@@ -160,6 +216,6 @@ describe("createSpokenApprovals", () => {
     s.turn.abort();
     answer("yes");
     await s.done;
-    expect(s.resolved).toEqual([["apr-1", false]]);
+    expect(s.resolved).toEqual([["apr-1", "unanswered"]]);
   });
 });

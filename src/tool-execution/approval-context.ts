@@ -1,7 +1,7 @@
 import type { SecurityLayer } from "../security/index.js";
 import type { ToolDefinition } from "../types.js";
 import { redactString } from "../ops/redactor.js";
-import { shellCommandOf } from "../tool-registry.js";
+import { shellCommandArg, shellCommandOf } from "../tool-registry.js";
 import type { ToolCallContext } from "./context.js";
 import { withoutInternalArgs } from "./internal-args.js";
 
@@ -28,10 +28,10 @@ export function describeCallForCard(tool: ToolDefinition | undefined, toolName: 
   const command = shellCommandOf(toolName, args);
   if (command !== undefined) {
     const shown = command.length > LINE_COMMAND_CHARS ? `${command.slice(0, LINE_COMMAND_CHARS)}…` : command;
-    return { line: `Run command: "${shown}"`, ...sayableAction(`Run command: "${command}"`, args) };
+    return { line: `Run command: "${shown}"`, ...sayableAction(`Run command: "${command}"`, args, [shellCommandArg(toolName)!]) };
   }
   const described = tool?.describeCall?.(args);
-  return described === undefined ? { line: argsLine(toolName, args) } : { line: described, ...sayableAction(described, args) };
+  return described === undefined ? { line: argsLine(toolName, args) } : { line: described, ...sayableAction(described, args, tool?.describeCallSays?.(args) ?? []) };
 }
 
 /** Put a call's words on it, for the card it may raise. */
@@ -51,27 +51,20 @@ export function argsLine(toolName: string, args: Record<string, unknown>): strin
   return `${toolName}: ${JSON.stringify(withoutInternalArgs(args)).slice(0, 80)}`;
 }
 
-/** Does the sentence already say this value, as a word of its own? */
-function says(sentence: string, value: string): boolean {
-  const at = sentence.indexOf(value);
-  if (at < 0) return false;
-  const edge = (ch: string | undefined): boolean => ch === undefined || !/[\p{L}\p{N}]/u.test(ch);
-  return edge(sentence[at - 1]) && edge(sentence[at + value.length]);
-}
-
 /**
- * The sentence, with every argument it leaves out said after it: a file's
- * folder, a copied-in recipient, a message's text. None when an argument is
- * structured data nobody can say, or when what would be said holds a secret.
+ * The sentence, then every argument by name but those the tool declares its
+ * sentence says (`said`): a file's folder, a copied-in recipient, a message's
+ * text. Never worked out from the sentence: a subject that quotes an address
+ * would then hide the recipient it names. None when an argument is structured
+ * data nobody can say, or when what would be said holds a secret.
  */
-function sayableAction(sentence: string, args: Record<string, unknown>): { sayable?: string } {
+function sayableAction(sentence: string, args: Record<string, unknown>, said: readonly string[]): { sayable?: string } {
   const rest: string[] = [];
   for (const [name, value] of Object.entries(withoutInternalArgs(args))) {
     if (value === undefined || value === null || value === "") continue;
     const values = Array.isArray(value) ? value : [value];
     if (values.some((one) => typeof one === "object" && one !== null)) return {};
-    const unsaid = values.map(String).filter((one) => !says(sentence, one));
-    if (unsaid.length > 0) rest.push(`${name.replace(/_/g, " ")}: ${unsaid.join(", ")}`);
+    if (!said.includes(name)) rest.push(`${name.replace(/_/g, " ")}: ${values.join(", ")}`);
   }
   const whole = [sentence, ...rest].join("; ");
   return redactString(whole).redacted === whole ? { sayable: whole } : {};

@@ -310,14 +310,7 @@ class ApprovalManager {
 
     const promise = new Promise<ApprovalOutcome>((resolve) => {
       const timer = setTimeout(() => {
-        const p = this.pending.get(id);
-        if (p && this.pending.delete(id)) {
-          this.suppressed.set(ekey, { ts: Date.now(), reason: "timeout" });
-          this.recordDurableResolve(p, id, false, "timeout");
-          opts.emit({ type: "approval_timeout", approvalId: id, toolName: opts.toolName, toolCallId: opts.toolCallId });
-          resolve({ approved: false, reason: "timeout" });
-          notifySettled(id);
-        }
+        this.leaveUnanswered(id);
         // Honest window: a carried-over ask times out when the ORIGINAL
         // window ends, not a fresh 5 minutes after the re-ask.
       }, Math.max(1, requestedAt + APPROVAL_TIMEOUT_MS - Date.now()));
@@ -479,6 +472,23 @@ class ApprovalManager {
     }
     notifySettled(id);
     return true;
+  }
+
+  /** End a card nobody answered: its window closed, or the call or turn it was
+   *  asked in went on without an answer. Not a no: a repeat of the call is told
+   *  nobody answered. */
+  leaveUnanswered(id: string): void {
+    const p = this.pending.get(id);
+    if (!p) return;
+    clearTimeout(p.timer);
+    this.pending.delete(id);
+    this.suppressed.set(exactKey(p.sessionId, p.toolName, p.args), { ts: Date.now(), reason: "timeout" });
+    this.recordDurableResolve(p, id, false, "timeout");
+    try {
+      p.emit({ type: "approval_timeout", approvalId: id, toolName: p.toolName, toolCallId: p.toolCallId });
+    } catch { /* a dead emitter must not block the resolution */ }
+    p.resolve({ approved: false, reason: "timeout" });
+    notifySettled(id);
   }
 
   /** Clear auto-approvals for a session (e.g. session ended). */

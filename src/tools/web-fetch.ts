@@ -42,6 +42,7 @@ export const webFetchTool: ToolDefinition = {
   effect: { class: "read-only" },
   description: "Fetch a URL and return its text content. Useful for reading web pages and APIs.",
   describeCall: (args) => `Fetch webpage: ${String(args.url || "")}`,
+  describeCallSays: () => ["url"],
   parameters: {
     type: "object",
     properties: {

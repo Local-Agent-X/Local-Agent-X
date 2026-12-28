@@ -14,7 +14,7 @@ import { actOnInbox } from "../routes/inbox.js";
 import { inboxStore } from "../inbox/index.js";
 import { inboxLiveApproval } from "../inbox/live-approval.js";
 import { inboxApprovalRequest } from "../inbox/approvals.js";
-import { ANSWER_IN_APP, createSpokenApprovals } from "../server/voice-spoken-approval.js";
+import { ANSWER_IN_APP, STILL_IN_APP, createSpokenApprovals } from "../server/voice-spoken-approval.js";
 import { writeOp, readOp } from "../ops/op-store.js";
 import type { Op } from "../ops/types.js";
 import { dispatchApprovedCall } from "./approved-call.js";
@@ -123,7 +123,8 @@ describe.each(floors)("%s", (floor) => {
   it("spoken: the reason and the whole action are said; what does not fit is left to the card", async () => {
     const card = raise(asks, { context: `Because of this: ${"z".repeat(SPOKEN_CHARS)}`, action: "Delete C:/work/contract.md." });
     const said: string[] = [];
-    const voice = createSpokenApprovals({ speak: (line) => said.push(line), awaitAnswer: async () => "yes", turnSignal: new AbortController().signal, log: () => {} });
+    const answers = ["yes", "yes"];
+    const voice = createSpokenApprovals({ speak: (line) => said.push(line), awaitAnswer: async () => answers.shift() ?? new Promise<null>(() => {}), turnSignal: new AbortController().signal, log: () => {} });
     voice.requested(card.asked()[0]);
     expect(covers((await card.outcome).yes, floor)).toBe(true);
     expect(said[0]).toContain(FLOOR_LINES[floor]);
@@ -131,7 +132,7 @@ describe.each(floors)("%s", (floor) => {
 
     const long = raise(asks, { context: PADDING });
     voice.requested(long.asked()[0]);
-    expect(said.at(-1)).toBe(ANSWER_IN_APP);
+    await vi.waitFor(() => expect(said.slice(1)).toEqual([ANSWER_IN_APP, STILL_IN_APP]));
     expect(getApprovalManager().pendingCard(long.asked()[0].approvalId)).toBeDefined();
     // A question cut short, as it was before: its yes is not one.
     expect(getApprovalManager().resolveApproval(long.asked()[0].approvalId, true, false, PADDING.slice(0, 160))).toBe(false);

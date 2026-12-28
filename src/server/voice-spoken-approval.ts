@@ -9,10 +9,11 @@
  * it can answer (planted text, money, a secret going out) says each reason and
  * the whole action, and is not taken by voice when that is too long to say
  * (tool-execution/card-words.ts): the user is told to answer in the app, and
- * the card waits there for a while, no longer than the turn. The answer is read strictly: only a short,
- * plainly affirmative reply approves; anything with a no in it declines; an
- * unclear reply is asked once more, then declined. Silence declines when the
- * answer window closes.
+ * the card waits there for a while, no longer than the turn; what is said
+ * meanwhile is not an answer, unless it is plainly a refusal. The answer is read
+ * strictly: only a short, plainly affirmative reply approves; anything with a no
+ * in it declines; an unclear reply is asked once more. Without a yes or a no the
+ * call does not run either, and is recorded as unanswered, never as the user's no.
  *
  * Before this, every approval on a call was declined unasked (2026-11-09): a
  * spoken turn could not send, buy, or run anything that needed an OK.
@@ -21,7 +22,7 @@ import { getApprovalManager } from "../approval-manager.js";
 
 export type SpokenAnswer = "yes" | "no" | "unclear";
 
-/** How long the user has to answer before the ask is declined. */
+/** How long the user has to answer before the turn goes on without one. */
 export const ANSWER_WINDOW_MS = 45_000;
 
 const MAX_YES_WORDS = 6;
@@ -44,6 +45,21 @@ const NEGATIVE = /\b(no|nope|nah|don'?t|do not|not|stop|cancel|wait|hold on|hold
 /** A yes said as an answer, as opposed to an action named ("don't send it"):
  *  next to a no, it makes the reply unclear. */
 const ANSWER_YES = /\b(yes|yeah|yep|yup|sure|ok|okay|alright|absolutely|definitely|of course)\b/;
+
+/** A refusal said on its own, with nothing else in it: "no", "never mind",
+ *  "don't send it". For words heard while a card waits in the app, where a no
+ *  inside a longer sentence ("no idea where my keys are") is about something else. */
+const REFUSAL_WORDS = new Set([
+  "no", "nope", "nah", "don't", "dont", "do", "not", "stop", "cancel", "never", "mind", "forget", "leave", "skip",
+  "it", "that", "this", "send", "thanks", "thank", "you", "please", "just", "now", "ok", "okay",
+]);
+const REFUSAL = /\b(no|nope|nah|don'?t|do not|not now|stop|cancel|never mind|forget it|leave it|skip it)\b/;
+
+export function isPlainRefusal(text: string): boolean {
+  const lower = text.toLowerCase().replace(/[’]/g, "'");
+  const words = lower.replace(/[^a-z' ]+/g, " ").split(/\s+/).filter(Boolean);
+  return REFUSAL.test(lower) && !UNREAD.test(lower) && words.length <= MAX_YES_WORDS && words.every((w) => REFUSAL_WORDS.has(w));
+}
 
 /** Read the user's spoken reply to an approval question. */
 export function classifySpokenAnswer(text: string): SpokenAnswer {
@@ -70,6 +86,9 @@ export const ANSWER_IN_APP = " That needs your OK, and there is too much to it t
  *  one: opening the app takes longer than saying yes. */
 export const IN_APP_WINDOW_MS = 120_000;
 
+/** Said to a yes, or the first other words, heard while the card waits. */
+export const STILL_IN_APP = " I'm still waiting for your answer in the app. Say never mind to drop it.";
+
 /** Said when nobody answered in the app, so the wait never just ends. */
 export const LEFT_UNDONE = " I didn't get an answer in the app, so I left that undone.";
 
@@ -86,34 +105,58 @@ export interface SpokenApprovalDeps {
   log: (line: string) => void;
   /** `shown`: what was said out loud, which is what a yes answers. */
   resolve?: (approvalId: string, approved: boolean, shown: string) => boolean;
+  /** Settles an ask that got neither a yes nor a no. */
+  leave?: (approvalId: string) => void;
 }
 
-/** The asks of one spoken turn: raise one per approval_requested, and stop
- *  waiting on one that was settled elsewhere (its card answered, or timed out). */
+/** The asks of one spoken turn: raise one per approval_requested, one at a
+ *  time, since the user's next words can only answer the last thing asked; and
+ *  stop waiting on one that was settled elsewhere (its card answered, or timed
+ *  out). */
 export function createSpokenApprovals(deps: SpokenApprovalDeps) {
   const resolve = deps.resolve ?? ((id, approved, shown) => getApprovalManager().resolveApproval(id, approved, false, shown));
+  const leave = deps.leave ?? ((id) => getApprovalManager().leaveUnanswered(id));
   const waiting = new Map<string, AbortController>();
-  const answeredElsewhere = new Set<string>();
+  let asked: Promise<void> = Promise.resolve();
 
-  async function ask(approvalId: string, context: string, toolName: string, spoken: string | undefined): Promise<void> {
+  /** Wait for the card to be answered in the app. True when the user refused
+   *  out loud meanwhile. */
+  async function refusedWhileInApp(awaitAnswer: NonNullable<SpokenApprovalDeps["awaitAnswer"]>, cancel: AbortSignal): Promise<boolean> {
+    const until = Date.now() + IN_APP_WINDOW_MS;
+    let told = false;
+    while (!cancel.aborted && Date.now() < until) {
+      const words = await awaitAnswer(until - Date.now(), cancel);
+      if (words === null || cancel.aborted) return false;
+      if (isPlainRefusal(words)) return true;
+      if (told && classifySpokenAnswer(words) !== "yes") continue;
+      told = true;
+      deps.speak(STILL_IN_APP);
+    }
+    return false;
+  }
+
+  async function ask(approvalId: string, context: string, toolName: string, spoken: string | undefined, cancel: AbortController): Promise<void> {
+    // Settled while another question was being asked.
+    if (cancel.signal.aborted) return;
     if (!deps.awaitAnswer || deps.turnSignal.aborted) {
-      resolve(approvalId, false, "");
+      waiting.delete(approvalId);
+      leave(approvalId);
       return;
     }
-    const cancel = new AbortController();
-    waiting.set(approvalId, cancel);
     const onTurnEnd = () => cancel.abort();
     deps.turnSignal.addEventListener("abort", onTurnEnd, { once: true });
     try {
       if (spoken === "") {
         deps.speak(ANSWER_IN_APP);
         deps.log(`[voice-ws] ${toolName} waits on its card: too long to ask out loud`);
-        await passedOrAborted(IN_APP_WINDOW_MS, cancel.signal);
-        // Answered in the app: nothing left to settle. The turn ended, or
-        // nobody came: declined, so no card outlives the turn that asked.
-        if (answeredElsewhere.delete(approvalId)) return;
+        if (await refusedWhileInApp(deps.awaitAnswer, cancel.signal)) {
+          resolve(approvalId, false, ANSWER_IN_APP);
+          return;
+        }
+        // Answered in the app: a no-op here. The turn ended, or nobody came:
+        // unanswered, so no card outlives the turn that asked.
         if (!cancel.signal.aborted) deps.speak(LEFT_UNDONE);
-        resolve(approvalId, false, ANSWER_IN_APP);
+        leave(approvalId);
         return;
       }
       const question = spoken ? ` That needs your OK: ${spoken} Should I go ahead?` : approvalQuestion(context);
@@ -123,39 +166,29 @@ export function createSpokenApprovals(deps: SpokenApprovalDeps) {
         deps.speak(ASK_AGAIN);
         answer = classifyOrNull(await deps.awaitAnswer(ANSWER_WINDOW_MS, cancel.signal));
       }
-      // Settled elsewhere: resolve is a no-op on a settled ask. Turn ended
-      // (barge-in, a typed message): nobody said yes, so it is declined.
-      const approved = !cancel.signal.aborted && answer === "yes";
+      // Settled elsewhere: both are a no-op on a settled ask. Turn ended (a
+      // typed message, the call hung up), silence or no clear answer: nobody
+      // said yes, and nobody said no.
       deps.log(`[voice-ws] spoken approval for ${toolName}: ${cancel.signal.aborted ? "ended unanswered" : answer ?? "no answer"}`);
-      resolve(approvalId, approved, question);
+      if (!cancel.signal.aborted && (answer === "yes" || answer === "no")) resolve(approvalId, answer === "yes", question);
+      else leave(approvalId);
     } finally {
       waiting.delete(approvalId);
-      answeredElsewhere.delete(approvalId);
       deps.turnSignal.removeEventListener("abort", onTurnEnd);
     }
   }
 
   return {
     requested(event: { approvalId: string; context: string; toolName: string; spoken?: string }): void {
-      void ask(event.approvalId, event.context, event.toolName, event.spoken);
+      const cancel = new AbortController();
+      waiting.set(event.approvalId, cancel);
+      asked = asked.then(() => ask(event.approvalId, event.context, event.toolName, event.spoken, cancel));
     },
     settled(approvalId: string): void {
-      const ask = waiting.get(approvalId);
-      if (!ask) return;
-      answeredElsewhere.add(approvalId);
-      ask.abort();
+      waiting.get(approvalId)?.abort();
+      waiting.delete(approvalId);
     },
   };
-}
-
-/** Resolves when `ms` have passed or `signal` aborts, whichever is first. */
-function passedOrAborted(ms: number, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) return Promise.resolve();
-  return new Promise((resolve) => {
-    const timer = setTimeout(done, ms);
-    function done(): void { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); }
-    signal.addEventListener("abort", done, { once: true });
-  });
 }
 
 function classifyOrNull(text: string | null): SpokenAnswer | null {

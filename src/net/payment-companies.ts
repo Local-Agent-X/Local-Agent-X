@@ -1,12 +1,11 @@
 /**
- * The companies whose hosts hold or move money, and the one answer to "is this
- * host theirs". A host is a fact the network layer dials, not something a page
- * says about itself, so every payment check starts here:
- *   - a page of theirs is a financial page (browser/sensitive-pages.ts);
- *   - a card form in a frame of theirs makes any page a payment page
- *     (browser/payment-page.ts);
- *   - a call to them that changes something is a payment
- *     (tool-execution/payment-call-gate.ts).
+ * The companies whose hosts hold or move money, and the one answer to "does
+ * this host handle their money or accounts" (`moneyHostOf`; whose host it is
+ * at all is `paymentCompanyOf`). A host is a fact the network layer dials, not
+ * something a page says about itself, so every payment check starts here:
+ *   - a page on such a host is a financial page (browser/sensitive-pages.ts);
+ *   - so is a press on one, and a frame or a form's target there makes a press
+ *     on any page a payment (browser/payment-page.ts).
  *
  * A company that is not here is not known, and nothing downstream claims
  * otherwise. Add one by the hosts it serves, never by what its pages say.

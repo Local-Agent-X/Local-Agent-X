@@ -72,6 +72,7 @@ export function createAppCheckTool(gates?: AppVerifyGates): ToolDefinition {
       "has the screenshots judged against the build brief, and runs the project's structure check. The result is either what to fix (fix it and " +
       "call app_check again) or the app's link to give the user. Call it after build_app and your own writes; do not open the app in the browser tool to check it yourself.",
     describeCall: (args) => `Check app: ${String(args.name || "")}`,
+    describeCallSays: () => ["name"],
     parameters: {
       type: "object",
       properties: {

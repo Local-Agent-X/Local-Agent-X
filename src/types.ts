@@ -70,6 +70,11 @@ export interface ToolDefinition {
    *  question adds what the line leaves out. A shell command is summarized
    *  from its policy row's `shellCommand` before this is asked. */
   describeCall?: (args: Record<string, unknown>) => string;
+  /** The arguments of this call whose whole value describeCall's sentence
+   *  says. A spoken question names every other one after the sentence, so one
+   *  that is missing here is only said twice; one that is cut or reworded in
+   *  the sentence must not be here (tools/described-calls.test.ts). */
+  describeCallSays?: (args: Record<string, unknown>) => readonly string[];
 }
 
 /**

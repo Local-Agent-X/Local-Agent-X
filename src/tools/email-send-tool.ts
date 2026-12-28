@@ -181,6 +181,7 @@ export const emailSend: ToolDefinition = {
     return "error" in composed ? null : repeatSendReason(composed, emailFingerprint(composed), repeatCheckDepsFor(() => imapForLookup("email_send", args)));
   },
   describeCall: (args) => `Email ${String(args.to ?? "")}: "${String(args.subject ?? "")}"`,
+  describeCallSays: () => ["to", "subject"],
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
     const cfg = smtpForCall("email_send", args);
     if (typeof cfg === "string") return { content: cfg, isError: true };

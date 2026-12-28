@@ -37,6 +37,7 @@ import {
   BROWSER_TOOL_DESCRIPTION,
   BROWSER_TOOL_COMPACT_DESCRIPTION,
   BROWSER_TOOL_PARAMETERS,
+  browserCallSays,
   describeBrowserCall,
 } from "./description.js";
 import { READ_ONLY_ACTIONS } from "./action-tables.js";
@@ -139,6 +140,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
     compactDescription: BROWSER_TOOL_COMPACT_DESCRIPTION,
     parameters: BROWSER_TOOL_PARAMETERS,
     describeCall: describeBrowserCall,
+    describeCallSays: browserCallSays,
     async execute(args) {
       const action = String(args.action || "");
       // Use session ID from tool executor (per-request, no global state) or fall back to getter

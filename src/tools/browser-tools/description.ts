@@ -33,6 +33,15 @@ export function describeBrowserCall(args: Record<string, unknown>): string {
   return `Browser: ${a}`;
 }
 
+/** What that sentence says whole (ToolDefinition.describeCallSays). A file is
+ *  said by its name, without its folder, and a new tab like any other page. */
+export function browserCallSays(args: Record<string, unknown>): readonly string[] {
+  const a = String(args.action || "");
+  if (a === "navigate") return ["url"];
+  if (a === "new_tab") return [];
+  return a === "evaluate" ? ["action", "script"] : ["action"];
+}
+
 export const BROWSER_TOOL_DESCRIPTION =
   "Control a REAL Chrome browser (visible window on user's desktop) to interact with web pages. " +
   "Its screenshot action captures ONLY the current WEB PAGE/TAB — shown to you INLINE in one call — never the user's physical desktop, monitor, taskbar, or other apps. " +

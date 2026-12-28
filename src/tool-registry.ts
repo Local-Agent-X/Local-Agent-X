@@ -184,11 +184,16 @@ export function hasCapability(name: string, cls: CapabilityClass, args?: Record<
   return DECLARED_SETS[cls].has(name);
 }
 
+/** The argument a tool's shell command comes in; undefined for a tool that runs none. */
+export function shellCommandArg(name: string): string | undefined {
+  return TOOL_POLICIES[name]?.shellCommand?.arg;
+}
+
 /** The shell command this call runs, read from the arg its row's shellCommand
  *  names; undefined for a tool that runs none, or a call that passed none (a
  *  restart reusing a tracked session's command). */
 export function shellCommandOf(name: string, args: Record<string, unknown>): string | undefined {
-  const arg = TOOL_POLICIES[name]?.shellCommand?.arg;
+  const arg = shellCommandArg(name);
   const value = arg ? args[arg] : undefined;
   return typeof value === "string" ? value : undefined;
 }

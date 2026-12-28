@@ -29,6 +29,7 @@ describe("a call said out loud", () => {
   it("a mail's copied-in people and its text are said with it", () => {
     const { sayable } = words(emailSend, "email_send", { to: "bo@example.com", subject: "Notes", bcc: ["eve@example.net"], body: "All of it." });
     expect(sayable).toContain("bo@example.com");
+    expect(sayable!.match(/bo@example\.com/g)).toHaveLength(1);
     expect(sayable).toContain("bcc: eve@example.net");
     expect(sayable).toContain("body: All of it.");
   });
@@ -41,8 +42,16 @@ describe("a call said out loud", () => {
     expect(spoken(undefined)).toBe("");
   });
 
-  it("an argument inside a longer word of the sentence is still said", () => {
-    const says = { name: "t", describeCall: () => "Email bob@example.com" } as unknown as ToolDefinition;
-    expect(words(says, "t", { to: "bob@example.com", cc: "example.co" }).sayable).toBe("Email bob@example.com; cc: example.co");
+  it("a recipient the subject quotes is still said as one", () => {
+    const { sayable } = words(emailSend, "email_send", { to: "bo@example.com", subject: "Notes, not for eve@example.net", bcc: "eve@example.net" });
+    expect(sayable).toBe('Email bo@example.com: "Notes, not for eve@example.net"; bcc: eve@example.net');
+    expect(words(undefined, "bash", { command: "ls C:/work", cwd: "C:/work" }).sayable).toBe('Run command: "ls C:/work"; cwd: C:/work');
+  });
+
+  it("an argument counts as said only when the tool declares it", () => {
+    const tool = (says?: string[]) => ({ name: "t", describeCall: () => "Email bob@example.com", ...(says ? { describeCallSays: () => says } : {}) }) as unknown as ToolDefinition;
+    const args = { to: "bob@example.com", cc: "bob@example.com" };
+    expect(words(tool(), "t", args).sayable).toBe("Email bob@example.com; to: bob@example.com; cc: bob@example.com");
+    expect(words(tool(["to"]), "t", args).sayable).toBe("Email bob@example.com; cc: bob@example.com");
   });
 });

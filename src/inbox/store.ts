@@ -71,14 +71,14 @@ export interface InboxStore {
    *  item exactly one gets "claimed" and its call runs at most once. */
   claimApproval(id: string, resolution: InboxResolution): ApprovalClaim;
   /** Change an open parked call before the user answers it: `edit` gives the
-   *  new arguments, body and key, or null to refuse. The changed draft, under
+   *  changed call, its body and key, or null to refuse. The changed draft, under
    *  its new id, or null when it is not an open parked call or `edit` refused.
    *  The arguments the run parked are kept the first time. */
   editDraft(id: string, edit: (item: StoredInboxItem & { deferredCall: DeferredCallRecord }) => DraftEdit | null): StoredInboxItem | null;
 }
 
 export interface DraftEdit {
-  args: Record<string, unknown>;
+  call: DeferredCallRecord;
   body: string;
   key: string;
 }
@@ -302,7 +302,7 @@ export function createInboxStore(filePath: string, clock: () => number = Date.no
       return newVersion(items, item, {
         ...item, id: newId(now), body: next.body, key: next.key, updatedAt: now,
         editedFrom: item.editedFrom ?? item.deferredCall.args,
-        deferredCall: { ...item.deferredCall, args: next.args },
+        deferredCall: next.call,
       }, now).item;
     }),
   };

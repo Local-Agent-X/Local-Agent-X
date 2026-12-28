@@ -31,15 +31,26 @@ const HIDDEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 const DOUBLE_QUOTES = /["\u00AB\u00BB\u02BA\u02DD\u02EE\u05F4\u201C-\u201F\u2033\u2036\u275D\u275E\u2E42\u3003\u301D-\u301F\uFF02]|''|[\u2018\u2019]{2}/g;
 const NAME_CHARS = 160;
 
-/** A name a page or a service gave, on one line, nothing hidden in it, and
- *  without a double quotation mark of its own. */
+/** Text of someone else's on one line, nothing hidden in it, and without a
+ *  double quotation mark of its own. */
+const oneLine = (text: string): string => flat(text.replace(HIDDEN, "").replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").replace(DOUBLE_QUOTES, "'"));
+
+/** A name a page or a service gave. */
 export function shownName(name: string): string {
-  const line = flat(name.replace(HIDDEN, "").replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").replace(DOUBLE_QUOTES, "'"));
+  const line = oneLine(name);
   return line.length > NAME_CHARS ? `${line.slice(0, NAME_CHARS - 1)}…` : line;
 }
 
 /** The same in quotation marks, for a sentence of ours. */
 export const quotedName = (name: string): string => `"${shownName(name)}"`;
+
+/** What a file or a page says, in quotation marks. Over `max` it keeps its
+ *  start and its end and says how much it leaves out. */
+export function quotedText(text: string, max: number): string {
+  const line = oneLine(text);
+  const half = Math.floor(max / 2);
+  return line.length <= max ? `"${line}"` : `"${line.slice(0, half)} […] ${line.slice(-half)}" (${line.length - 2 * half} characters in the middle are not shown)`;
+}
 
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
 

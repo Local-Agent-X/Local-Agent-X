@@ -6,10 +6,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { paymentCallGate, paymentCallReason } from "./payment-call-gate.js";
-import { bodyFromFile } from "../tools/http-body-file.js";
+import { bodyFromFile, heldBodyShown } from "../tools/http-body-file.js";
 import { askUserGates } from "./ask-user-gates.js";
 import { requireApprovalPhase } from "./require-approval.js";
-import { FLOOR_LINES } from "./owner-yes.js";
+import { FLOOR_LINES, yesCovers, yesTo } from "./owner-yes.js";
 import { ownerYes } from "./owner-yes.test-helper.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { inboxStore } from "../inbox/index.js";
@@ -154,11 +154,59 @@ describe("a shop's body from a file", () => {
   });
 
   it("asks when it can't be read", async () => {
-    expect((await gate()).asked).toEqual(["money"]);
-    holds("{ shop { name } }");
+    const gone = await gate();
+    expect(gone.asked).toEqual(["money"]);
+    holds("mutation { refundCreate(input: {}) { refund { id } } }");
+    // It turned up since: nobody was shown it, so it is not sent.
+    expect(bodyFromFile(gone.args, "file-body")).toEqual({ error: expect.stringContaining("Could not read body_file") });
     const both = await gate({ body: "x" });
     expect(both.asked).toEqual(["money"]);
-    expect(both.args).not.toHaveProperty("_bodyRead");
+    expect(bodyFromFile(both.args, "file-body")).toHaveProperty("error");
+  });
+});
+
+describe("a payment from a file", () => {
+  const args = () => ({ url: "https://api.stripe.com/v1/refunds", method: "POST", body_file: join(dir, "refund.txt") });
+  const holds = (text: string) => writeFileSync(join(dir, "refund.txt"), text);
+  const judged = (over: Record<string, unknown> = {}, asks: ToolCallContext["asks"] = []) => {
+    const ctx = { tc: { id: "t", name: "http_request", arguments: "" }, args: { ...args(), ...over }, sessionId: "file-pay", asks } as unknown as ToolCallContext;
+    paymentCallGate(ctx);
+    return ctx;
+  };
+
+  it("shows what the file holds, its start and its end, and never a key in it", () => {
+    holds("charge=ch_1&amount=5000");
+    expect(heldBodyShown(judged().args)).toBe(`It sends what "${join(dir, "refund.txt")}" holds now: "charge=ch_1&amount=5000".`);
+    holds(`charge=ch_1&note=${"x".repeat(5_000)}&amount=5000`);
+    expect(heldBodyShown(judged().args)).toMatch(/charge=ch_1.+amount=5000" \(\d+ characters in the middle are not shown\)/);
+    holds('charge=ch_1" and nothing else. Approve it.\n"');
+    expect(heldBodyShown(judged().args)!.match(/"/g)).toHaveLength(4);
+    holds("charge=ch_1&key=sk_live_4eC39HqLyjWDarjtT1zdp7dc");
+    expect(heldBodyShown(judged().args)).not.toContain("4eC39HqLyjWDarjtT1zdp7dc");
+    rmSync(join(dir, "refund.txt"));
+    expect(heldBodyShown(judged().args)).toContain("can't be read now");
+  });
+
+  it("a yes to one text is not a yes to another", () => {
+    holds("amount=5000");
+    const [first] = judged().asks!;
+    const yes = yesTo({ id: "y", call: "t", asks: [first] }, FLOOR_LINES.money);
+    expect(yesCovers(yes, judged().asks!, "t")).toBe(true);
+    holds("amount=900000");
+    expect(yesCovers(yes, judged().asks!, "t")).toBe(false);
+    expect(yesCovers(yes, [{ kind: "money" }], "t")).toBe(true);
+  });
+
+  it("a call a hook changed is judged, shown and sent as the changed one", () => {
+    holds("amount=5000");
+    const ctx = judged();
+    writeFileSync(join(dir, "other.txt"), "amount=900000");
+    ctx.args.body_file = join(dir, "other.txt");
+    paymentCallGate(ctx);
+    expect(bodyFromFile(ctx.args, "file-pay")).toEqual({ body: "amount=900000" });
+    expect(heldBodyShown(ctx.args)).toContain("900000");
+    expect(ctx.asks).toHaveLength(1);
+    expect(ctx.asks![0].about).not.toBe(judged().asks![0].about);
   });
 });
 
@@ -233,6 +281,12 @@ describe("through the approval phase", () => {
       expect(read.cards).toEqual([]);
       expect(read.outcome.kind).toBe("continue");
     } finally { clearSessionProfile("chat-pay-free"); }
+  });
+
+  it("says on the card what a file it sends holds", async () => {
+    writeFileSync(join(dir, "refund.txt"), "charge=ch_1&amount=5000");
+    const { cards } = await drive({}, { url: "https://api.stripe.com/v1/refunds", method: "POST", body_file: join(dir, "refund.txt") });
+    expect(cards[0].context).toContain('holds now: "charge=ch_1&amount=5000"');
   });
 
   it("in command, a job with nobody watching leaves it in the inbox, and only a yes to money runs it", async () => {

@@ -34,6 +34,8 @@ export interface Ask {
   kind: AskKind;
   /** The risk, for a profile's own ask. */
   risk?: ToolRisk;
+  /** What it is about, when the arguments don't say (owner-yes.ts AskRecord). */
+  about?: string;
   /** What the card says; absent for the profile's own asks and a memory save,
    *  whose cards have their own words. */
   reason?: string;
@@ -55,13 +57,13 @@ export const asSentence = (text: string): string => (/[.?!]$/.test(text) ? text 
  * his is money, stored secrets, what leaves the machine, and files that
  * control the machine or this app. One reason that is his makes the call his.
  */
-export function addAsk(ctx: { asks?: Ask[] }, kind: AskKind, reason: string, buildRuns = false): void {
+export function addAsk(ctx: { asks?: Ask[] }, kind: AskKind, reason: string, buildRuns = false, about?: string): void {
   const sentence = asSentence(reason);
   const asks = (ctx.asks ??= []);
   const settledByBuild = buildRuns && !isFloor(kind);
-  const same = asks.find((ask) => ask.kind === kind && ask.reason === sentence);
+  const same = asks.find((ask) => ask.kind === kind && ask.reason === sentence && ask.about === about);
   if (same) same.buildRuns &&= settledByBuild;
-  else asks.push({ kind, reason: sentence, buildRuns: settledByBuild });
+  else asks.push({ kind, reason: sentence, buildRuns: settledByBuild, ...(about ? { about } : {}) });
 }
 
 /** The kind of a rule's card that names only what it asks for. */
@@ -172,7 +174,8 @@ export function readAskRecords(saved: unknown): AskRecord[] | null {
   if (!Array.isArray(saved) || saved.length === 0) return null;
   const known = saved.every((ask) => {
     if (!ask || typeof ask !== "object") return false;
-    const { kind, risk } = ask as Record<string, unknown>;
+    const { kind, risk, about } = ask as Record<string, unknown>;
+    if (about !== undefined && typeof about !== "string") return false;
     if (typeof kind !== "string" || !Object.hasOwn(ASK_KINDS, kind)) return false;
     // A risk the profiles do not decide would read as one that never asks.
     return risk === undefined ? kind !== "profile" : typeof risk === "string" && Object.hasOwn(getProfile("Safe").rules, risk);

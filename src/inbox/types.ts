@@ -100,6 +100,9 @@ export interface DeferredCallRecord {
    *  before they were kept, or whose gate could not name them all: no change of
    *  settings closes that one (agents/freed-drafts.ts). */
   asks?: AskRecord[];
+  /** What the file the call sends held when it was parked, as the person reads
+   *  it (tools/http-body-file.ts heldBodyShown). */
+  fileText?: string;
   /** What the run was, in words: the op's task or the cron job's name, or
    *  for a run a peer asked for, the peer (tool-execution/deferred-call.ts). */
   jobLabel: string;

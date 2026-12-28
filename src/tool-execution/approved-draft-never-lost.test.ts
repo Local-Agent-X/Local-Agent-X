@@ -4,7 +4,7 @@
 // next yes runs it. Drafts saved before a draft kept its reasons run on the
 // sentence the owner read.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dispatchApprovedCall, type ApprovedCallDeps } from "./approved-call.js";
@@ -12,6 +12,7 @@ import { deferUnattendedCall } from "./deferred-call.js";
 import { clearSessionWorkRoot, setSessionWorkRoot } from "../workspace/paths.js";
 import { executeToolCalls } from "./execute-tool.js";
 import { needsUser, blocked } from "../tools/result-helpers.js";
+import { bodyFromFile } from "../tools/http-body-file.js";
 import { unattendedCall, userGrantOf } from "./internal-args.js";
 import { FLOOR_LINES, isFloor, EVERY_KIND, type AskKind } from "./owner-yes.js";
 import { inboxStore } from "../inbox/index.js";
@@ -137,6 +138,31 @@ describe("a chat's draft, approved once its turn is over", () => {
     expect(denied).not.toHaveProperty("waits");
     expect(waiting()).toEqual([]);
     expect(inboxStore().list()[0]).toMatchObject({ kind: "job", needsYou: true });
+  });
+});
+
+describe("a payment whose body is in a file", () => {
+  const sent: unknown[] = [];
+  const pay = { ...http, execute: async (args: Record<string, unknown>) => { sent.push(bodyFromFile(args, CHAT)); return { content: "sent" }; } } as ToolDefinition;
+  const file = () => join(dir, "workspace", "refund.txt");
+  const run = (id: string) => approveInboxItem(id, { hasTool: () => true, run: (call, itemId, shown) => dispatchApprovedCall(call, itemId, shown, { tools: [pay], security: security() }) });
+
+  it("is sent as the owner read it, and asked about again once the file says something else", async () => {
+    sent.length = 0;
+    writeFileSync(file(), "charge=ch_1&amount=5000");
+    const args = { url: "https://api.stripe.com/v1/refunds", method: "POST", body_file: file() };
+    await executeToolCalls([{ id: "c-pay", name: "http_request", arguments: JSON.stringify(args) }], new Map([["http_request", pay]]),
+      security(), undefined, undefined, undefined, undefined, CHAT, undefined, undefined, undefined, undefined, "op_pay", "cron");
+    const [first] = waiting();
+    expect(first.body).toContain('holds now: "charge=ch_1&amount=5000"');
+    writeFileSync(file(), "charge=ch_1&amount=900000");
+    expect(await run(first.id)).toMatchObject({ waits: true });
+    expect(sent).toEqual([]);
+    const [again] = waiting();
+    expect(again.body).toContain("amount=900000");
+    expect(again.body).not.toContain("amount=5000");
+    expect(await run(again.id)).toMatchObject({ outcome: "ok" });
+    expect(sent).toEqual([{ body: "charge=ch_1&amount=900000" }]);
   });
 });
 

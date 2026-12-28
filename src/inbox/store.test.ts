@@ -287,7 +287,7 @@ describe("answering an approval", () => {
     const asked = (id: string) => { const { title, body, deferredCall } = store.get(id)!; return JSON.stringify({ title, body, deferredCall }); };
     const DOES: Record<Exclude<keyof typeof store, "list" | "get" | "counts">, (id: string, key: string) => unknown> = {
       post: (_id, key) => { store.post({ ...approval(), key, body: "Other words" }); store.post({ ...approval(), key, kind: "job" }); },
-      editDraft: (id) => store.editDraft(id, () => ({ args: { command: "rm" }, body: "Edited", key: "edited" })),
+      editDraft: (id) => store.editDraft(id, (item) => ({ call: { ...item.deferredCall, args: { command: "rm" } }, body: "Edited", key: "edited" })),
       markRead: (id) => store.markRead(id), markAllRead: () => store.markAllRead(), dismiss: (id) => store.dismiss(id), dismissAll: () => store.dismissAll(),
       dismissRead: () => store.dismissRead(), resolve: (id) => store.resolve(id), resolveWhere: () => store.resolveWhere(() => true),
       claimApproval: (id) => store.claimApproval(id, "approved"), rate: (id) => store.rate(id, "useful"), linkReplyChat: (id) => store.linkReplyChat(id, "chat-1"),

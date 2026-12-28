@@ -16,11 +16,25 @@
  */
 import { readValidatedFile } from "../security/layer/index.js";
 import { resolveAgentPath } from "../workspace/paths.js";
-import { bodyReadOf } from "../tool-execution/internal-args.js";
+import { bodyReadOf, type BodyFromFile } from "../tool-execution/internal-args.js";
+import { quotedName, quotedText } from "../tool-execution/card-words.js";
+import { redactString } from "../ops/redactor.js";
 
 const MAX_BODY_FILE_BYTES = 10 * 1024 * 1024;
 
-export type BodyFromFile = { body: string } | { error: string };
+/** The most of a file's text a question shows. */
+const SHOWN_CHARS = 600;
+
+/** What the file a judged call sends holds, for the person asked about it:
+ *  the arguments name only its path. Undefined when nothing judged one. */
+export function heldBodyShown(args: Record<string, unknown>): string | undefined {
+  const read = bodyReadOf(args);
+  if (!read) return undefined;
+  const file = quotedName(String(args.body_file));
+  return "body" in read
+    ? `It sends what ${file} holds now: ${quotedText(redactString(read.body).redacted, SHOWN_CHARS)}.`
+    : `${file}, which it would send, can't be read now, so nobody can say what it holds.`;
+}
 
 export function bodyFromFile(args: Record<string, unknown>, sessionId: string | undefined): BodyFromFile | null {
   if (typeof args.body_file !== "string" || !args.body_file.trim()) return null;
@@ -28,7 +42,7 @@ export function bodyFromFile(args: Record<string, unknown>, sessionId: string | 
     return { error: "Pass the body either inline (`body`) or from a file (`body_file`), not both." };
   }
   const read = bodyReadOf(args);
-  if (read !== undefined) return { body: read };
+  if (read) return read;
   let data: Buffer;
   try {
     data = readValidatedFile(resolveAgentPath(args.body_file, sessionId), sessionId);

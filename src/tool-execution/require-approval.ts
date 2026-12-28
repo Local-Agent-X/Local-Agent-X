@@ -49,6 +49,7 @@ import { yesCovers } from "./owner-yes.js";
 import { addAsk, clears, deleteCardSettles, isCleared, ownerSaidYes, profileAsk, reasonsOf, strongestConsent, type Ask, type Cleared } from "./standing-asks.js";
 import { publishReviewGate } from "./publish-review-gate.js";
 import { reviewCardContext, reviewNoteForModel, reviewPreview } from "./publish-review-text.js";
+import { heldBodyShown } from "../tools/http-body-file.js";
 import { rememberApprovedPrivateShares } from "./private-content-gate.js";
 import { stricterDecision } from "../autonomy/profiles.js";
 import { driveSpeaksFor } from "../drive-mode/index.js";
@@ -333,11 +334,13 @@ async function settleAsks(ctx: ToolCallContext): Promise<Halted | Cleared> {
     toolName: ctx.tc.name, args: ctx.args, sessionId: ctx.sessionId, destructive, policyReason: reasonsOf(ctx.asks), unsaid: need, line: ctx.approvalContext,
     review: review ? { context: reviewCardContext(publishOps[0], review, ctx.approvalContext), preview: reviewPreview(publishOps[0], review) } : undefined,
   });
+  // The file a payment sends: the call names only its path.
+  const sends = heldBodyShown(ctx.args), action = card.action ?? ctx.approvalAction;
   const outcome: ApprovalOutcome = granted ? { approved: true, yes: granted, grantId: granted.id } : !ctx.onEvent ? { approved: false } : await getApprovalManager().requestApprovalDetailed({
     toolName: ctx.tc.name,
     toolCallId: ctx.tc.id,
     sessionId: ctx.sessionId || "default",
-    ...(card.preview ? { preview: card.preview } : {}), context: card.context, action: card.action ?? ctx.approvalAction, ...(card.offer ? { offer: card.offer.label } : {}),
+    ...(card.preview ? { preview: card.preview } : {}), context: [card.context, sends].filter(Boolean).join(" "), action: sends && action ? `${action} ${sends}` : action, ...(card.offer ? { offer: card.offer.label } : {}),
     args: promotion ? { ...promotion } : ctx.args,
     alwaysAsk: !!destructive || !!ctx.asks?.length || !!promotion,
     // Canonical op id (chat-tool-dispatcher threads opts.opId through

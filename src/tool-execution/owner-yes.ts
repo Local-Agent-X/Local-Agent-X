@@ -85,11 +85,13 @@ export const FLOOR_LINES: Record<FloorKind, string> = {
 };
 
 /** An ask as a waiting draft keeps it: what must be settled for the call to
- *  run, without the words. */
-export type AskRecord = { kind: AskKind; risk?: ToolRisk };
+ *  run, without the words. `about` stands for what the call sends that its
+ *  arguments don't say (the text of a file, payment-call-gate.ts): a yes to
+ *  one text is not a yes to another. */
+export type AskRecord = { kind: AskKind; risk?: ToolRisk; about?: string };
 
 export const askRecords = (asks: readonly AskRecord[]): AskRecord[] =>
-  asks.map(({ kind, risk }) => ({ kind, ...(risk ? { risk } : {}) }));
+  asks.map(({ kind, risk, about }) => ({ kind, ...(risk ? { risk } : {}), ...(about ? { about } : {}) }));
 
 /** The fixed sentences of the floors among these, each once. */
 export function floorLinesOf(asks: readonly AskRecord[]): string[] {
@@ -151,5 +153,5 @@ const wasRead = ({ read }: OwnerYes, { kind, reason }: AskRecord & { reason?: st
 export function yesCovers(given: unknown, asks: ReadonlyArray<AskRecord & { reason?: string }>, call: string | undefined): given is OwnerYes {
   const made = genuine(given);
   return made !== null && (call === undefined || made.call === call)
-    && asks.every((ask) => made.asks.some((one) => one.kind === ask.kind && (isFloor(ask.kind) || one.risk === ask.risk)) || wasRead(made, ask));
+    && asks.every((ask) => made.asks.some((one) => one.kind === ask.kind && (isFloor(ask.kind) || one.risk === ask.risk) && (ask.about === undefined || one.about === ask.about)) || wasRead(made, ask));
 }

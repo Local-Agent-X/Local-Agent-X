@@ -19,9 +19,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 258 | 39 | XL |  |
+| `src/ops/` | 259 | 39 | XL |  |
 | `src/security/` | 250 | 94 | XL | 2 |
-| `src/tools/` | 219 | 324 | XL | 3 |
+| `src/tools/` | 220 | 324 | XL | 3 |
 | `src/session/` | 209 | 24 | L |  |
 | `src/tool-execution/` | 166 | 123 | XL | 1 |
 | `src/canonical-loop/` | 118 | 358 | XL |  |

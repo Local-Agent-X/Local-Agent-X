@@ -112,6 +112,7 @@ function approvalBody(call: DeferredCallRecord, edited: boolean): string {
     ...(floors.length > 0 ? [...floors, ""] : []),
     `Tool: ${call.toolName}`,
     ...describeDeferredArgs(call.args),
+    ...(call.fileText ? [call.fileText] : []),
     ...(edited ? ["", "You changed this draft. Approve runs it as it reads now."] : []),
     "",
     `Why it needs you: ${redactString(clip(call.reason, REASON_CHARS)).redacted}`,
@@ -292,8 +293,11 @@ export function editApprovalDraft(id: string, edit: unknown): DraftResult {
     if (!item.from) return null;
     refusal = editRefusal(item.deferredCall.args, edit as Record<string, unknown>);
     if (refusal) return null;
-    const call = { ...item.deferredCall, args: { ...item.deferredCall.args, ...(edit as Record<string, unknown>) } };
-    return { args: call.args, body: approvalBody(call, true), key: approvalKey(call) };
+    const { fileText, ...parked } = item.deferredCall;
+    const args = { ...parked.args, ...(edit as Record<string, unknown>) };
+    // Another file's text is read, and asked about, when the draft runs.
+    const call: DeferredCallRecord = { ...parked, args, ...(fileText && args.body_file === parked.args.body_file ? { fileText } : {}) };
+    return { call, body: approvalBody(call, true), key: approvalKey(call) };
   });
   if (refusal) return { ok: false, status: 400, error: refusal };
   return changed && isOpenDraft(changed) ? draftView(changed) : NOT_A_DRAFT;

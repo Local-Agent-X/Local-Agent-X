@@ -18,6 +18,7 @@ import { bodyDecides, moneyWriteOf, onlyReads } from "../integrations/money-writ
 import { mcpWriteHosts } from "../mcp-client/tool-facts.js";
 import { destinationSpecsOf, isMcpServerTool, outputOf, requestMethodOf } from "../tool-registry.js";
 import type { DestinationSpec } from "../tool-policy/tool-policies.types.js";
+import { createHash } from "node:crypto";
 import { bodyFromFile } from "../tools/http-body-file.js";
 import type { ToolCallContext } from "./context.js";
 import { addAsk } from "./standing-asks.js";
@@ -45,13 +46,23 @@ export function paymentCallReason(name: string, args: Record<string, unknown>, b
   return service ? `This sends a ${method} to ${hostOf(url)}, which can charge you or move money through ${service}.` : null;
 }
 
+/**
+ * Judge the call and ask. A body from a file is read here, once: that text is
+ * what was judged, what the person is shown (http-body-file.ts heldBodyShown)
+ * and what is sent. A yes is to that text, so a draft approved after its file
+ * changed asks again.
+ */
 export function paymentCallGate(ctx: Pick<ToolCallContext, "tc" | "args" | "asks" | "sessionId">): void {
-  // The file is read once: what was judged here is what is sent (http-body-file.ts).
-  const reason = paymentCallReason(ctx.tc.name, ctx.args, () => {
-    const read = bodyFromFile(ctx.args, ctx.sessionId);
-    if (!read || "error" in read) return undefined;
-    ctx.args._bodyRead = read.body;
-    return read.body;
-  });
-  if (reason) addAsk(ctx, "money", reason);
+  // A hook that rewrote the call sends it through here again: what was read
+  // for the call it was says nothing of the one it is.
+  delete ctx.args._bodyRead;
+  ctx.asks = ctx.asks?.filter((ask) => ask.about === undefined);
+  const fromFile = (): string | undefined => {
+    const read = (ctx.args._bodyRead ??= bodyFromFile(ctx.args, ctx.sessionId) ?? undefined) as ReturnType<typeof bodyFromFile>;
+    return read && "body" in read ? read.body : undefined;
+  };
+  const reason = paymentCallReason(ctx.tc.name, ctx.args, fromFile);
+  if (!reason) return;
+  const sends = ctx.args.body_file ? fromFile() ?? "" : undefined;
+  addAsk(ctx, "money", reason, false, sends === undefined ? undefined : createHash("sha256").update(sends).digest("hex"));
 }

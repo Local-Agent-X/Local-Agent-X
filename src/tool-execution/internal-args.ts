@@ -87,11 +87,16 @@ export function commandGrantOf(args: Args): string | undefined {
   return text(args._commandGrant);
 }
 
-/** The body the payment gate read from this call's `body_file` and judged
+/** What came of reading a call's `body_file` (tools/http-body-file.ts). */
+export type BodyFromFile = { body: string } | { error: string };
+
+/** What the payment gate read from this call's `body_file` and judged
  *  (payment-call-gate.ts): that text is what is sent, whatever the file holds
- *  by then. */
-export function bodyReadOf(args: Args): string | undefined {
-  return typeof args._bodyRead === "string" ? args._bodyRead : undefined;
+ *  by then, and a file it could not read is not sent at all. */
+export function bodyReadOf(args: Args): BodyFromFile | undefined {
+  const read = args._bodyRead as Partial<Record<"body" | "error", unknown>> | undefined;
+  if (typeof read?.body === "string") return { body: read.body };
+  return typeof read?.error === "string" ? { error: read.error } : undefined;
 }
 
 /** The call to another Agent X this machine paired with carries this

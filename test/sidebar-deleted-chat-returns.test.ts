@@ -1,9 +1,11 @@
 // An app's code session has one fixed id (`ide-<app>`). Deleted once, it left
 // the sidebar again on every sync for 30 days, however much it was used since.
-// Opening the app again takes the delete back; nothing else does, so a deleted
-// chat a late save lands in stays hidden. Here the real sidebar, tombstone,
+// Opening the app again takes the delete back, and so does a restore; nothing
+// else does, so a deleted chat a late save lands in stays hidden. An agent asked
+// for a deleted chat got the server to list it again and said it was restored,
+// while this page's tombstone went on hiding it. Here the real sidebar, tombstone,
 // sync and App IDE scripts run in a page whose fetch is answered by the real
-// session routes over a real store on disk.
+// session routes over a real store on disk, and the real restore tool.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,11 +13,13 @@ import { join } from "node:path";
 import { Window } from "happy-dom";
 
 vi.mock("../src/memory/index-sync.js", async (orig) => ({ ...(await orig<object>()), repointFile: () => true }));
+vi.mock("../src/chat-ws/index.js", () => ({ broadcastAll: () => 0 }));
 
 import { handleSessionRoutes } from "../src/routes/sessions.js";
 import { SessionStore } from "../src/memory/session-store.js";
 import type { ServerContext } from "../src/server-context.js";
-import { isListedChat } from "../src/session/remove.js";
+import { bindChatRemoval, isListedChat } from "../src/session/remove.js";
+import { sidebarRestoreChat } from "../src/tools/app-tools/restore-chat.js";
 import type { Session } from "../src/types.js";
 import { mockJsonRequest, mockResponse } from "./helpers/http-mocks.js";
 
@@ -74,6 +78,8 @@ function setup(ids: string[]) {
     chatWs: { getActiveChats: () => [] },
     broadcastAll: () => 0,
   } as unknown as ServerContext;
+
+  bindChatRemoval(ctx);
 
   /** A message lands in a chat on the server, as a turn saves it. */
   const say = (id: string, content: string, role: "user" | "assistant" = "user") => {
@@ -136,6 +142,8 @@ function setup(ids: string[]) {
     tombstones: () => JSON.parse(window.localStorage.getItem("lax_deleted_sessions") ?? "{}") as Record<string, number>,
     setTombstones: (at: Record<string, number>) => window.localStorage.setItem("lax_deleted_sessions", arg(at)),
     listed: () => sessionStore.list().filter(isListedChat).map((m) => m.id),
+    /** The agent brings the chat back. */
+    restore: async (id: string) => { expect((await sidebarRestoreChat.execute({ chat: id })).isError).toBeFalsy(); },
   };
 }
 type Page = ReturnType<typeof setup>;
@@ -244,6 +252,58 @@ describe("the app editor", () => {
     await s.remove("ide-shop");
     await s.restoreEditor();
     await expectBackForGood(s);
+  });
+});
+
+describe("a deleted chat the agent restores", () => {
+  it("is back in the sidebar and stays, and the other deleted one does not return", async () => {
+    const s = setup(["chat-a", "chat-b"]);
+    await s.sync();
+    later();
+    await s.remove("chat-a");
+    await s.remove("chat-b");
+    later();
+    await s.restore("chat-a");
+    await s.sync();
+    await s.sync();
+    expect(s.inSidebar()).toEqual(["chat-a"]);
+    expect(Object.keys(s.tombstones())).toEqual(["chat-b"]);
+  });
+
+  it("is back when the server already listed it and only this page hid it", async () => {
+    const s = setup(["chat-a", "chat-b"]);
+    await s.sync();
+    later();
+    await s.remove("chat-a");
+    s.net.deletesArrive = false;
+    await s.remove("chat-b");
+    later();
+    s.say("chat-a", "a late reply", "assistant");
+    await s.sync();
+    expect(s.listed().sort()).toEqual(["chat-a", "chat-b"]);
+    expect(s.inSidebar()).toEqual([]);
+    later();
+    await s.restore("chat-a");
+    await s.restore("chat-b");
+    await s.sync();
+    expect(s.inSidebar()).toEqual(["chat-a", "chat-b"]);
+  });
+
+  it("is hidden again when it is deleted again, whatever is saved in it after", async () => {
+    const s = setup(["chat-a"]);
+    await s.sync();
+    later();
+    await s.remove("chat-a");
+    later();
+    await s.restore("chat-a");
+    await s.sync();
+    later();
+    await s.remove("chat-a");
+    later();
+    s.say("chat-a", "a late reply", "assistant");
+    await s.sync();
+    expect(s.listed()).toEqual(["chat-a"]);
+    expect(s.inSidebar()).toEqual([]);
   });
 });
 

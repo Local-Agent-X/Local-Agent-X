@@ -313,6 +313,13 @@ export interface Session {
    */
   removedAt?: number;
   /**
+   * When a deleted chat was last put back on purpose (session/remove.ts
+   * restoreChatToLists). A window keeps its own note of the chats deleted in it
+   * and hides them whatever the server lists; a restore newer than that note
+   * clears it (public/js/app-sync.js). Absent = never restored.
+   */
+  restoredAt?: number;
+  /**
    * Compaction lives as a leading `{role:"system", content:"[COMPACTED CONTEXT — …]"}`
    * entry in `messages` (round-tripped through a `summary` row in the
    * jsonl log). `compactedSummary` / `compactedAt` no longer exist as

@@ -33,7 +33,11 @@ async function syncChatsFromServer() {
 
     for (const srv of serverList) {
       seen.add(srv.id);
-      if (deletedIds[srv.id]) continue;
+      if (deletedIds[srv.id]) {
+        // Restored since this page deleted it (src/session/remove.ts restoreChatToLists).
+        if (!(srv.restoredAt >= deletedIds[srv.id])) continue;
+        clearDeleted(srv.id);
+      }
       const local = localMap.get(srv.id);
       // Mid-stream protection: NEVER replace the local chat object while the
       // session is active — streaming OR mid-finalize (status off 'streaming'

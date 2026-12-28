@@ -29,6 +29,8 @@ export interface SessionMetaRow {
   forkedFrom?: string;
   /** When the user deleted it from the chat lists (session/remove.ts). */
   removedAt?: number;
+  /** When it was last put back on them (session/remove.ts). */
+  restoredAt?: number;
 }
 
 export interface SessionMessageRow {

@@ -12,19 +12,10 @@
  * 74 -> 19.5 tok/s; at 131,072 it is fully resident at 24.8 GB
  * (docs/history/harness-audit-notes/runtime-facts.md, measured 2026-09-19).
  *
- * The KV-per-token formula mirrors what Ollama itself uses to predict a load
- * (llm/llama_server.go PredictServerVRAM, ollama@16b4376a lines 2788-2804:
- * 2 x layers x kv_heads x head_dim x ctx x 2 bytes), with two refinements the
- * GGUF metadata allows and Ollama's rough estimate skips:
- *   - per-layer head_count_kv arrays are SUMMED (a hybrid model lists 0 for
- *     its recurrent layers: qwen35 carries KV on 16 of 64 layers), where
- *     Ollama takes the minimum across layers;
- *   - key_length / value_length are read when present instead of deriving
- *     head_dim from embedding_length / head_count.
- * Sliding-window layers (gemma, gpt-oss) and MLA latents (deepseek2) are
- * costed as full attention — an OVERestimate, so those models get a smaller
- * context than would fit, never one that spills.
+ * What a token of context costs a given model is kv-cache-cost.ts.
  */
+
+import { modelArchitecture } from "./kv-cache-cost.js";
 
 const GIB = 1024 ** 3;
 
@@ -56,36 +47,12 @@ export function ramMarginBytes(ramTotalBytes: number): number {
 /** For a model sized past the GPU, the most of the GPU budget its KV cache may
  *  take. Ollama keeps a layer's KV beside the layer, so every GB of cache on
  *  the card moves a GB of weights to system memory, which decodes slower; a
- *  fifth leaves the weights most of the card while giving a 5090 a ~250k
- *  window on Qwen4 35B-A3B (22.5 KB/token) and a 16 GB card ~120k. */
+ *  fifth leaves the weights most of the card while giving a 5090 a ~200k
+ *  window on Qwen4 35B-A3B (28.2 KB/token) and a 16 GB card ~96k. */
 export const SPILL_KV_SHARE = 0.2;
-
-/** Bytes per KV-cache element for OLLAMA_KV_CACHE_TYPE values (ggml block
- *  sizes: q8_0 is 34 bytes per 32 elements, q4_0 18 per 32). Unknown -> f16. */
-export function kvBytesPerElement(cacheType: string | null | undefined): number {
-  switch ((cacheType ?? "f16").toLowerCase()) {
-    case "f32": return 4;
-    case "q8_0": return 34 / 32;
-    case "q4_0": return 18 / 32;
-    default: return 2;
-  }
-}
 
 function num(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
-}
-
-function numOrList(v: unknown): number | number[] | null {
-  if (Array.isArray(v)) return v.every((x) => num(x) !== null) ? (v as number[]) : null;
-  return num(v);
-}
-
-/** The architecture prefix of the model_info keys ("qwen3", "qwen35", "llama"). */
-export function modelArchitecture(info: Record<string, unknown>): string | null {
-  const declared = info["general.architecture"];
-  if (typeof declared === "string" && declared) return declared;
-  const key = Object.keys(info).find((k) => /^[^.]+\.block_count$/.test(k));
-  return key ? key.slice(0, key.indexOf(".")) : null;
 }
 
 /** The architecture's native context (model_info "<arch>.context_length"). */
@@ -95,36 +62,10 @@ export function nativeContextLength(info: Record<string, unknown>): number | nul
   return n && n > 0 ? Math.floor(n) : null;
 }
 
-/** KV-cache bytes one token of context costs, or null when model_info lacks
- *  the keys to say. */
-export function kvBytesPerToken(info: Record<string, unknown>, cacheType?: string | null): number | null {
-  const arch = modelArchitecture(info);
-  if (!arch) return null;
-  const blocks = num(info[`${arch}.block_count`]);
-  const kvHeads = numOrList(info[`${arch}.attention.head_count_kv`]);
-  if (blocks === null || blocks === 0 || kvHeads === null) return null;
-  const heads = numOrList(info[`${arch}.attention.head_count`]);
-  const maxHeads = Array.isArray(heads) ? Math.max(...heads) : heads;
-  const embedding = num(info[`${arch}.embedding_length`]);
-  const derivedHeadDim = embedding !== null && maxHeads ? embedding / maxHeads : null;
-  const keyLen = num(info[`${arch}.attention.key_length`]) ?? derivedHeadDim;
-  const valueLen = num(info[`${arch}.attention.value_length`]) ?? keyLen;
-  if (keyLen === null || valueLen === null) return null;
-  let kvHeadLayers: number;
-  if (Array.isArray(kvHeads)) {
-    kvHeadLayers = kvHeads.reduce((a, b) => a + b, 0);
-  } else {
-    // A scalar head count on a hybrid model: only every Nth layer attends.
-    const interval = num(info[`${arch}.full_attention_interval`]);
-    const attentionLayers = interval && interval > 1 ? Math.ceil(blocks / interval) : blocks;
-    kvHeadLayers = attentionLayers * kvHeads;
-  }
-  return Math.round(kvHeadLayers * (keyLen + valueLen) * kvBytesPerElement(cacheType));
-}
-
-/** Estimated resident bytes of `weightsBytes` + a `ctx`-token KV cache. */
-export function estimateResidentBytes(weightsBytes: number, kvPerToken: number, ctx: number): number {
-  return weightsBytes + COMPUTE_RESERVE_BYTES + Math.ceil(ctx * kvPerToken * KV_OVERHEAD_FACTOR);
+/** Estimated resident bytes of `weightsBytes` + a `ctx`-token KV cache, whose
+ *  sliding-window layers hold `kvFixedBytes` at any `ctx`. */
+export function estimateResidentBytes(weightsBytes: number, kvPerToken: number, ctx: number, kvFixedBytes: number): number {
+  return weightsBytes + COMPUTE_RESERVE_BYTES + kvFixedBytes + Math.ceil(ctx * kvPerToken * KV_OVERHEAD_FACTOR);
 }
 
 export interface GpuMemory {
@@ -152,6 +93,8 @@ export interface SizingInput {
   nativeMax: number | null;
   weightsBytes: number | null;
   kvBytesPerToken: number | null;
+  /** What the KV cache holds at any context (KvCacheCost.fixedBytes). */
+  kvFixedBytes?: number;
   gpu: GpuMemory | null;
   /** VRAM the OTHER local models LAX keeps resident will occupy. */
   headroomBytes: number;
@@ -200,15 +143,16 @@ export function chooseContext(input: SizingInput): SizingChoice {
     return keep("model_info_incomplete");
   }
   if (input.nativeMax < CONTEXT_FLOOR) return keep("native_below_floor");
-  const sized = { nativeMax: input.nativeMax, weightsBytes: input.weightsBytes, kvBytesPerToken: input.kvBytesPerToken, declaredCtx: input.declaredCtx ?? null };
+  const kvFixedBytes = input.kvFixedBytes ?? 0;
+  const sized = { nativeMax: input.nativeMax, weightsBytes: input.weightsBytes, kvBytesPerToken: input.kvBytesPerToken, kvFixedBytes, declaredCtx: input.declaredCtx ?? null };
   if (!input.gpu || input.gpu.totalBytes <= 0) return chooseWithRam(sized, 0, input.ramTotalBytes!) ?? keep("gpu_unknown");
   const budget = input.gpu.totalBytes - safetyMarginBytes(input.gpu.totalBytes) - input.headroomBytes;
   if (input.declaredCtx != null && input.declaredCtx >= CONTEXT_FLOOR) {
     const declared = Math.min(input.declaredCtx, input.nativeMax);
-    const estimated = estimateResidentBytes(input.weightsBytes, input.kvBytesPerToken, declared);
+    const estimated = estimateResidentBytes(input.weightsBytes, input.kvBytesPerToken, declared, kvFixedBytes);
     if (estimated <= budget) return { numCtx: declared, reason: "declared_fits", estimatedBytes: estimated, budgetBytes: budget };
   }
-  const forKv = budget - input.weightsBytes - COMPUTE_RESERVE_BYTES;
+  const forKv = budget - input.weightsBytes - COMPUTE_RESERVE_BYTES - kvFixedBytes;
   const kvToken = input.kvBytesPerToken * KV_OVERHEAD_FACTOR;
   const fitting = kvToken > 0 ? Math.floor(forKv / kvToken) : forKv >= 0 ? Infinity : -1;
   const atNative = fitting >= input.nativeMax;
@@ -221,7 +165,7 @@ export function chooseContext(input: SizingInput): SizingChoice {
   return {
     numCtx,
     reason: atNative ? "native_max_fits" : "fits_gpu",
-    estimatedBytes: estimateResidentBytes(input.weightsBytes, input.kvBytesPerToken, numCtx),
+    estimatedBytes: estimateResidentBytes(input.weightsBytes, input.kvBytesPerToken, numCtx, kvFixedBytes),
     budgetBytes: budget,
   };
 }
@@ -243,14 +187,14 @@ export function chooseContext(input: SizingInput): SizingChoice {
  * memory cannot hold the floor: the runtime default stays.
  */
 function chooseWithRam(
-  m: { nativeMax: number; weightsBytes: number; kvBytesPerToken: number; declaredCtx: number | null },
+  m: { nativeMax: number; weightsBytes: number; kvBytesPerToken: number; kvFixedBytes: number; declaredCtx: number | null },
   gpuBudget: number,
   ramTotalBytes: number,
 ): SizingChoice | null {
   const ramBudget = ramTotalBytes - ramMarginBytes(ramTotalBytes);
   const budget = gpuBudget + ramBudget;
   const kvToken = m.kvBytesPerToken * KV_OVERHEAD_FACTOR;
-  const free = budget - m.weightsBytes - COMPUTE_RESERVE_BYTES;
+  const free = budget - m.weightsBytes - COMPUTE_RESERVE_BYTES - m.kvFixedBytes;
   if (free <= 0) return null;
   const memoryHolds = kvToken > 0 ? Math.floor(free / kvToken) : Infinity;
   const share = (gpuBudget > 0 ? gpuBudget : ramBudget) * SPILL_KV_SHARE;
@@ -263,7 +207,7 @@ function chooseWithRam(
   if (numCtx < CONTEXT_FLOOR) return null;
   return {
     numCtx, reason: "sized_with_ram",
-    estimatedBytes: estimateResidentBytes(m.weightsBytes, m.kvBytesPerToken, numCtx), budgetBytes: budget,
+    estimatedBytes: estimateResidentBytes(m.weightsBytes, m.kvBytesPerToken, numCtx, m.kvFixedBytes), budgetBytes: budget,
   };
 }
 

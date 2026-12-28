@@ -237,8 +237,9 @@ export async function resolveProviderCall(input: ProviderCallInput): Promise<Pro
         // Warm at the same context the real call will request (dispatchNumCtx):
         // a mismatched size would make that call reload the model, and a fixed
         // small size would shrink a chat model that is the classifier fallback.
-        warmModel(ollamaBase, model, exactRedirect,
-          await dispatchNumCtx(ollamaBase, model, localModelSizeBytes(model), probeMs, exactRedirect));
+        // Not awaited: settling that size can take seconds the skip is saving.
+        void dispatchNumCtx(ollamaBase, model, localModelSizeBytes(model), probeMs, exactRedirect)
+          .then((numCtx) => warmModel(ollamaBase, model, exactRedirect, numCtx));
         return SKIP;
       }
     }

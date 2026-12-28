@@ -38,6 +38,12 @@ describe("a second slot", () => {
     expect(await secondSlotAdvice(ollama, "qwen4:27b", { ps: loaded(65_536), gpuUsed: async () => 21 * GB, parallel: () => 2 })).toBeNull();
   });
 
+  it("counts what the model's sliding-window layers hold at any context", async () => {
+    const deps = { ps: loaded(65_536), gpuUsed: async () => 21 * GB, parallel: () => 1 };
+    record.value = { ...(record.value as object), kvFixedBytes: 2 * GB };
+    expect(await secondSlotAdvice(ollama, "qwen4:27b", deps)).toBeNull();
+  });
+
   it("is never advised on a guess: no measured GPU, a model not loaded, an unreadable reading", async () => {
     const fits = { ps: loaded(65_536), gpuUsed: async () => 21 * GB, parallel: () => 1 };
     record.value = { gpu: { name: "M4", totalBytes: 32 * GB, source: "estimated" }, kvBytesPerToken: 100_000 };

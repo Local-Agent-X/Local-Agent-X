@@ -19,7 +19,8 @@
  */
 import { createLogger } from "../logger.js";
 import { ollamaModelKey } from "./context-sizing-core.js";
-import { appliedContext, ensureContextDecision } from "./context-sizing.js";
+import { appliedContext } from "./context-sizing.js";
+import { settledContext } from "./context-sizing-tenants.js";
 import { lockModelTables, releaseModelTables } from "./table-lock.js";
 
 const logger = createLogger("local-runtimes");
@@ -218,7 +219,8 @@ export const DISPATCH_MODEL_MAX_BYTES = 6e9;
  *   loaded                         → its current context: the runner is reused
  *   sized by context-sizing.ts      → that applied size: the size its chat
  *                                     requests carry, so this load is the one
- *                                     chat reuses
+ *                                     chat reuses; settled first, since the
+ *                                     size on file may be out of date
  *   the held chat model, or a model
  *   larger than dispatch-sized      → undefined: Ollama's default, the same
  *                                     shape an unsized chat request loads
@@ -236,8 +238,7 @@ export async function dispatchNumCtx(
 ): Promise<number | undefined> {
   const loaded = await loadedModel(baseUrl, model, timeoutMs, redirect);
   if (loaded) return loaded.contextLength ?? undefined;
-  const applied = appliedContext(baseUrl, model);
-  if (applied !== undefined) return applied;
+  if (appliedContext(baseUrl, model) !== undefined) return settledContext(baseUrl, model, WARM_DECISION_WAIT_MS);
   const base = baseUrl.replace(/\/+$/, "");
   if (heldChat?.key === `${base}|${model}`) return undefined;
   return typeof sizeBytes === "number" && sizeBytes > 0 && sizeBytes <= DISPATCH_MODEL_MAX_BYTES
@@ -306,7 +307,8 @@ export function holdChatModelResidency(baseUrl: string, model: string): void {
   warmModel(base, model);
   const timer = setInterval(() => {
     if (heldChat && Date.now() - heldChat.lastUsedAt >= CHAT_RESIDENCY_IDLE_MS) releaseChatModelResidency();
-    else warmModel(base, model);
+    // Renewed at the size it runs at: the turn that needs another one asks.
+    else warmModel(base, model, undefined, appliedContext(base, model));
   }, CHAT_RESIDENCY_REUP_MS);
   timer.unref?.();
   heldChat = { key, base, model, timer, lastUsedAt: Date.now() };
@@ -359,7 +361,8 @@ export function warmModel(
   // another at the next turn: on the first cold turn of a session (live,
   // 2026-09-28) a classifier warm fired six seconds before the chat preflight
   // decided the size, loaded the 27B at the runtime default, and chat then
-  // reloaded it — so a warm with no size on record decides before it fires.
+  // reloaded it — so an unsized warm settles the size before it fires, as the
+  // turn does (settledContext).
   const base = baseUrl.replace(/\/+$/, "");
   // Concurrent unsized warms collapse into one decision; a warm that names a
   // size is its own request and is never swallowed by one still deciding.
@@ -369,12 +372,10 @@ export function warmModel(
   // A warm changes what is loaded and at what context — the one event that
   // makes a cached /api/ps answer a lie.
   invalidateResidencyCache(base);
-  const known = requestedNumCtx ?? appliedContext(baseUrl, model);
   const run = (async () => {
     try {
-      // Only a warm with no size on record waits for a decision; one that
-      // knows its size fires on this tick.
-      const numCtx = known ?? (await ensureContextDecision(baseUrl, model, { waitMs: WARM_DECISION_WAIT_MS }))?.numCtx;
+      // A warm given its size fires on this tick.
+      const numCtx = requestedNumCtx ?? await settledContext(baseUrl, model, WARM_DECISION_WAIT_MS);
       const res = await fetch(`${base}/api/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

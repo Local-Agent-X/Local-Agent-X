@@ -1,5 +1,6 @@
 // A short yes to the agent's own question starts the work, whichever script the
-// question was asked in; a short reply to anything else stays small talk.
+// question was asked in; a listed ack to anything else stays small talk, and a
+// reply that is not on the list never is.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
@@ -76,6 +77,9 @@ describe("a short reply after a finished job", () => {
     ["Japanese", "診断は完了しました。ビルドを開始しますか？", "はい"],
     ["Arabic", "اكتمل التشخيص. هل أبدأ البناء الآن؟", "نعم"],
     ["English", "The diagnostic compiled. Shall I start the build?", "Yes"],
+    ["Chinese, with a listed ack", "诊断版本已经编译完成。要我现在开始构建吗？", "ok"],
+    ["Japanese, with a listed ack", "診断は完了しました。ビルドを開始しますか？", "ok"],
+    ["Arabic, with a listed ack", "اكتمل التشخيص. هل أبدأ البناء الآن؟", "ok"],
   ])("starts the work when it answers a question asked in %s", async (_language, asked, yes) => {
     const content = await submitAfter(asked, yes);
     expect(content).not.toMatch(/^BLOCKED/);
@@ -84,12 +88,17 @@ describe("a short reply after a finished job", () => {
 
   it.each([
     ["an English statement", "The build finished and is installed on your phone.", "ok thanks"],
-    ["a Chinese statement", "构建已经完成，并已安装到你的手机上。", "好的"],
     ["a statement with a plain semicolon", "The build finished; it is on your phone.", "ok"],
     ["a statement ending in a plain semicolon", "The build finished;", "ok"],
-    ["an Armenian sentence with its mark inside a word, as before", ARMENIAN_QUESTION, "այո"],
   ])("is still small talk after %s", async (_what, said, reply) => {
     expect(await submitAfter(said, reply)).toMatch(/^BLOCKED — your last user message was a short\/casual reply/);
+  });
+
+  it.each([
+    ["a Chinese statement", "构建已经完成，并已安装到你的手机上。", "好的"],
+    ["an Armenian sentence with its mark inside a word", ARMENIAN_QUESTION, "այո"],
+  ])("is not small talk after %s when the reply is not on the list", async (_what, said, reply) => {
+    expect(await submitAfter(said, reply)).toMatch(/submitted|queued/);
   });
 });
 

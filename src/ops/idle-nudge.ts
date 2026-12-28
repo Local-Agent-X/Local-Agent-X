@@ -53,14 +53,11 @@ export function markSessionExplicitNotify(sessionId: string, userMessage: string
 // Last user message per session — used by op_submit_async to detect "casual
 // reply" patterns ("yo", "hey", "ok") that shouldn't trigger new worker spawns.
 const lastUserMessages = new Map<string, string>();
-const SHORT_CASUAL_RE = /^(yes|no|ok|okay|sure|thanks|thx|ty|hi|hello|hey|yo|sup|cool|nice|great|thanks!|got it|kk|k|alright)\b/i;
-
-// Real work-intent: an imperative delegation verb (a terse task, not an ack).
-// The length heuristic below alone flagged EVERY message ≤30 chars as casual,
-// so "now do the mobile version" (26 chars) got hard-blocked from delegating.
-// When this matches, the message carries a task and must NOT be treated as
-// casual regardless of length — the length rule only applies when this fails.
-const WORK_INTENT_RE = /\b(do|make|build|create|add|fix|update|change|write|implement|refactor|generate|run|deploy|set\s?up|remove|delete|port|convert|redo|rework|continue|finish|ship|design|wire|integrate|migrate|rename|split|extend|hook\s?up|render)\b/i;
+const ACK_WORD_RE = / (?:yes|no|ok|okay|sure|thanks|thx|ty|hi|hello|hey|yo|sup|cool|nice|great|got it|kk|k|alright)(?= )/gi;
+// What is no part of a word: anything but a letter, mark or number, an emoji that is
+// formally a letter, an invisible character, and the frame of a keycap. A digit is a
+// word, in a keycap too: "yes 2️⃣" picks an option.
+const NOT_WORD_RE = /[^\p{L}\p{M}\p{N}]|\u20E3|\p{Extended_Pictographic}|\p{Default_Ignorable_Code_Point}/gu;
 
 export function recordSessionLastMessage(sessionId: string, userMessage: string): void {
   if (!sessionId || !userMessage) return;
@@ -70,13 +67,10 @@ export function recordSessionLastMessage(sessionId: string, userMessage: string)
 export function isLastMessageCasual(sessionId: string): boolean {
   const msg = lastUserMessages.get(sessionId);
   if (!msg) return false;
-  const trimmed = msg.trim();
-  // Explicit greeting/ack prefixes ("ok", "thanks", "yo …") are always casual.
-  if (SHORT_CASUAL_RE.test(trimmed)) return true;
-  // A short message is casual ONLY when it carries no delegation verb — a
-  // terse imperative like "now do the mobile version" is real work, not an
-  // ack, and must be allowed through to delegate.
-  return trimmed.length <= 30 && !WORK_INTENT_RE.test(trimmed);
+  // Only a message whose words are all known acks. Anything more, in any language
+  // and at any length, may carry a request ("ok, now build it").
+  const words = msg.replace(NOT_WORD_RE, " ").replace(/ +/g, " ").trim();
+  return words !== "" && ` ${words} `.replace(ACK_WORD_RE, "") === " ";
 }
 
 let broadcaster: ((sessionId: string, event: ServerEvent) => void) | null = null;

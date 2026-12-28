@@ -21,16 +21,16 @@ describe("recordSessionLastMessage + isLastMessageCasual", () => {
     expect(isLastMessageCasual(sid("none"))).toBe(false);
   });
 
-  it("returns true for short messages (<= 30 chars)", () => {
+  it("returns false for a short message that is more than a listed greeting", () => {
     const s = sid("short");
     recordSessionLastMessage(s, "hey there");
-    expect(isLastMessageCasual(s)).toBe(true);
+    expect(isLastMessageCasual(s)).toBe(false);
   });
 
-  it("returns true for casual greetings even when longer than 30 chars", () => {
+  it("returns false for a greeting with more words after it", () => {
     const s = sid("casual");
     recordSessionLastMessage(s, "yo what's up dude how are things going today");
-    expect(isLastMessageCasual(s)).toBe(true);
+    expect(isLastMessageCasual(s)).toBe(false);
   });
 
   it("returns false for a SHORT imperative delegation (OP-12: 'now do the mobile version')", () => {
@@ -53,10 +53,10 @@ describe("recordSessionLastMessage + isLastMessageCasual", () => {
     expect(isLastMessageCasual(b)).toBe(false);
   });
 
-  it("still treats a short message with NO work verb as casual ('sounds good')", () => {
+  it("returns false for a short message with no work verb that is not on the list ('sounds good')", () => {
     const s = sid("short-nowork");
     recordSessionLastMessage(s, "sounds good");
-    expect(isLastMessageCasual(s)).toBe(true);
+    expect(isLastMessageCasual(s)).toBe(false);
   });
 
   it("returns false for a long substantive message", () => {
@@ -65,16 +65,16 @@ describe("recordSessionLastMessage + isLastMessageCasual", () => {
     expect(isLastMessageCasual(s)).toBe(false);
   });
 
-  it("matches casual prefixes case-insensitively (THANKS, OK, etc.)", () => {
+  it("returns false for a listed word in capitals with more words after it", () => {
     const s = sid("ci");
     recordSessionLastMessage(s, "THANKS for the help with that long task earlier");
-    expect(isLastMessageCasual(s)).toBe(true);
+    expect(isLastMessageCasual(s)).toBe(false);
   });
 
-  it("treats 'got it' as casual", () => {
+  it("returns false for 'got it' with more words after it", () => {
     const s = sid("got-it");
     recordSessionLastMessage(s, "got it, that makes sense and I will try it now");
-    expect(isLastMessageCasual(s)).toBe(true);
+    expect(isLastMessageCasual(s)).toBe(false);
   });
 
   it("ignores empty session id and empty message inputs", () => {

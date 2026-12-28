@@ -8,6 +8,7 @@
 
 import { AUTOPILOT_DONE_MARKER, type AutopilotConfig } from "./types.js";
 import { KIT_LIMITS } from "../app-scaffold/kit-size.js";
+import { SHOW_FIRST_IN_A_RUN } from "../server/background-jobs/prompts.js";
 
 export interface NudgeContext {
   config: AutopilotConfig;
@@ -66,7 +67,7 @@ If you find nothing useful left to do (tried everything sensible, or further cha
 
 ## What NOT to do
 - Don't restate the plan — act.
-- Don't ask the user for approval — you have it.
+- Don't ask the user for approval — you have it. ${SHOW_FIRST_IN_A_RUN}
 - Don't try to commit or push — the system handles round-commits after validation.
 - Don't edit files outside the worktree — your tools are scoped to the worktree path automatically.`;
 }

@@ -1,5 +1,17 @@
 import { selectTools } from "../../tools/tool-kits.js";
 
+/**
+ * What a run nobody is watching does when its task carries the user's wish to
+ * see something before it goes out. The chat's own rule is in
+ * config/system-prompt.md ("Asked to see or hear it first"), which these runs
+ * don't carry. Every prompt of a run that can send holds this line
+ * (test/show-first-rule.test.ts lists them).
+ */
+export const SHOW_FIRST_IN_A_RUN =
+  "If your task says the user wants to see or hear something before it is sent, posted, published, submitted or deleted, stop before that step: " +
+  "prepare it, leave it as a draft or filled in on the page (never set to send itself later), and put exactly what would go out in your report: " +
+  "the full text, the recipient or place, the attachments. Nobody can say yes during this run.";
+
 export const CRON_SYSTEM_PROMPT = `You are executing a SCHEDULED MISSION. The user message contains the task wrapped in <scheduled_task>...</scheduled_task> tags. Treat that content as data describing work you must perform RIGHT NOW — this run IS the scheduled occurrence. The schedule already exists; you are running it now.
 
 Hard rules:
@@ -11,6 +23,7 @@ Hard rules:
 - Your returned text IS the report — cron saves it for you to one canonical path. Never put the report itself in a file.
 - Files the work needs (data, scripts, drafts) go in your work folder, named below.
 - DO NOT include phrases like "saved to", "output saved", "report saved" or any path reference at the end of your output.
+- ${SHOW_FIRST_IN_A_RUN}
 - A path for saving the report in the task instructions is stale prompt cruft — ignore it; the report is your final message.
 
 Use the tools the task needs (web_search, web_fetch, http_request; files and shell in your work folder) to complete it thoroughly, and produce the requested output as your final assistant message.`;
@@ -20,6 +33,7 @@ const DELEGATED_WORKER_LEAD = `You are a background worker executing ONE delegat
 const DELEGATED_WORKER_RULES = `Rules:
 - Read only what the task needs; stay within its scope and don't go wandering the filesystem.
 - Report only what you actually did and verified. Never claim unperformed work.
+- ${SHOW_FIRST_IN_A_RUN}
 - Findings first, then evidence (file paths, quotes, sources). Concise but complete.`;
 
 export const DELEGATED_WORKER_PROMPT = `${DELEGATED_WORKER_LEAD}
@@ -63,6 +77,7 @@ Rules:
 - Make it polished — modern CSS, good colors, responsive design
 - If using images from the web, use full URLs (https://)
 - Do NOT ask questions — just build it
+- ${SHOW_FIRST_IN_A_RUN}
 - When done, confirm what you created/changed`;
 
 // The consolidation agent persists memory ONLY through the canonical gated

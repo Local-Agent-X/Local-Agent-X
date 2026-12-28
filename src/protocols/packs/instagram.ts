@@ -79,7 +79,7 @@ export const instagramPost: Protocol = {
     },
     {
       id: "pre_publish_check",
-      instruction: "Final verification snapshot. Check: (1) caption is correct and not duplicated, (2) media preview looks right, (3) no error messages. Report status to user and ask for 'go ahead' to publish.",
+      instruction: "Final verification snapshot. Check: (1) caption is correct and not duplicated, (2) media preview looks right, (3) no error messages. Show the user the whole caption, the media and the account it goes to, ask for 'go ahead' to publish, and end the turn.",
       requiresUserAction: true,
     },
     {

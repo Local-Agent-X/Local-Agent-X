@@ -46,8 +46,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/app-runtime/` | 34 | 16 | L |  |
 | `src/context-manager/` | 34 | 19 | M |  |
 | `src/net/` | 33 | 15 | L |  |
+| `src/server/` *(entrypoint)* | 33 | 95 | XL |  |
 | `src/protocols/` | 32 | 53 | XL |  |
-| `src/server/` *(entrypoint)* | 32 | 95 | XL |  |
 | `src/agent-request/` | 31 | 21 | L |  |
 | `src/context/` | 31 | 12 | M |  |
 | `src/classifiers/` | 30 | 19 | L |  |

@@ -20,7 +20,7 @@ export const emailMission: Protocol = {
   steps: [
     { id: "gather", instruction: "Collect: recipient(s), subject, body content, tone, and attachments." },
     { id: "draft", instruction: "Compose the email with appropriate formatting and signature." },
-    { id: "review", instruction: "Present the full draft including To, CC, Subject, Body. Get approval.", requiresUserAction: true },
+    { id: "review", instruction: "Present the full draft: To, CC, BCC, Subject, the whole body, attachments by name (read aloud on a voice call). End the turn and wait for their approval.", requiresUserAction: true },
     { id: "open_client", instruction: "Navigate to the email provider (Gmail, Outlook, etc.)." },
     { id: "compose", instruction: "Open new email compose window. Fill in all fields." },
     { id: "attach", instruction: "Attach files if any. Guide user for file picker.", requiresUserAction: true },
@@ -43,7 +43,7 @@ export const slackMission: Protocol = {
   steps: [
     { id: "gather", instruction: "Collect: recipient/channel, message content, thread context if applicable." },
     { id: "draft", instruction: "Format the message with Slack markdown." },
-    { id: "review", instruction: "Show the formatted message. Get approval.", requiresUserAction: true },
+    { id: "review", instruction: "Show the whole message, who or where it goes to, and any attachment (read aloud on a voice call). End the turn and wait for their approval.", requiresUserAction: true },
     { id: "open_slack", instruction: "Navigate to Slack (web or app). Find the target channel/DM." },
     { id: "send", instruction: "Send the message. Verify it appeared." },
     { id: "confirm", instruction: "Confirm message sent. Note if any reactions/threads should be monitored." },
@@ -65,7 +65,7 @@ export const discordMission: Protocol = {
   steps: [
     { id: "gather", instruction: "Collect: server/channel or DM target, message content, embed preferences." },
     { id: "draft", instruction: "Format the message with Discord markdown." },
-    { id: "review", instruction: "Show the formatted message. Get approval.", requiresUserAction: true },
+    { id: "review", instruction: "Show the whole message, who or where it goes to, and any attachment (read aloud on a voice call). End the turn and wait for their approval.", requiresUserAction: true },
     { id: "open_discord", instruction: "Navigate to Discord (web). Find the target channel." },
     { id: "send", instruction: "Send the message. Verify it appeared." },
     { id: "confirm", instruction: "Confirm message delivered." },
@@ -88,7 +88,7 @@ export const whatsappMission: Protocol = {
   steps: [
     { id: "gather", instruction: "Collect: recipient name/number, message content, media if any." },
     { id: "draft", instruction: "Format the message with WhatsApp formatting." },
-    { id: "review", instruction: "Show the formatted message. Get approval.", requiresUserAction: true },
+    { id: "review", instruction: "Show the whole message, who or where it goes to, and any attachment (read aloud on a voice call). End the turn and wait for their approval.", requiresUserAction: true },
     { id: "open_whatsapp", instruction: "Navigate to web.whatsapp.com. Verify connected." },
     { id: "find_contact", instruction: "Search for the contact. Verify it's the right person.", validate: "Correct contact selected" },
     { id: "send", instruction: "Type and send the message. Attach media if needed." },

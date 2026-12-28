@@ -15,6 +15,7 @@ import { registerAgentRunDriver, type AgentRunDriver } from "../agents/runtime.j
 import { Handler } from "../agency/handler.js";
 import { registerAgentLifecycleEvents, type PendingAgentMeta } from "./handler-events-agent-result.js";
 import { relayAgentHeartbeat } from "./agent-heartbeat.js";
+import { SHOW_FIRST_IN_A_RUN } from "./background-jobs/prompts.js";
 import { getSessionPersister } from "../ops/session-bridge.js";
 import type { GlobalFrame } from "../chat-ws/frames.js";
 import type { AgentTurn, LAXConfig, Session, ToolDefinition } from "../types.js";
@@ -206,6 +207,7 @@ export function buildExecutionRules(platformLine: string, requiresWorktree: bool
         `- Forms: emit multiple fill calls in one turn, then snapshot once. Don't re-observe between independent field fills.\n`
       : "") +
     (requiresWorktree ? "" : `- Save exports/screenshots/notes to workspace/. Don't edit repo source.\n`) +
+    `- ${SHOW_FIRST_IN_A_RUN}\n` +
     `- Final report: lead with the concrete outcome — what you did or found, and where — in the first sentence. Your parent surfaces only a short preview of your report, so a buried result reads as no result. Details and evidence after.\n` +
     // What this machine allows and has installed, and what it has blocked
     // before: a build worker plans around it instead of meeting it.

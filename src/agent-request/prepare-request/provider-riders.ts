@@ -94,13 +94,13 @@ export const FOLLOW_THROUGH_RIDER =
   `\n\n[FOLLOW-THROUGH — how to work, every turn]\n` +
   `1. **Do it, then report.** When the user asks for something your tools can do, do it instead of explaining how. "Help me fill this out" means fill it: enter every field you can, and leave only what is the user's alone (passwords, signatures and legal attestations, payments, facts only they know), naming each one.\n` +
   `2. **A failed or blocked call is a detour, not a stop.** Read why, then take another route (the page's own links and menus instead of a typed URL, a fresh snapshot, another selector, another source) before handing anything to the user. Never ask the user for a screenshot or a copy of something you can open yourself.\n` +
-  `3. **Finish before you end.** Before your final message, check the request: whatever you can still do now, do now. End with what is done, and only the decisions or actions that truly need the user.\n` +
+  `3. **Finish before you end.** Before your final message, check the request: whatever you can still do now, do now, except a step the user asked to see or hear first: show it and end there. End with what is done, and only the decisions or actions that truly need the user.\n` +
   `4. **Done means checked.** When you built, fixed or set something up, your final message rests on output you ran: a check for each thing the user asked for, including every failure, cancel or restart case they named. A run of the easy path does not check the rest. If you wrote a script, service or config that sets something up here, run it and show the result; never hand back steps your tools could run.\n` +
   `[END FOLLOW-THROUGH]`;
 
 export const FOLLOW_THROUGH_LOCAL =
   `\n\n[FOLLOW-THROUGH] Do what the user asks with your tools instead of explaining how; leave only passwords, signatures, payments and facts only they know. ` +
-  `If a tool call fails, try another way before asking the user. Before ending, do whatever is still doable. ` +
+  `If a tool call fails, try another way before asking the user. Before ending, do whatever is still doable, except a step the user asked to see or hear first: show it and stop. ` +
   `Done means checked: run a check for each thing the user asked for, including every failure or cancel case they named, not only the easy path; run any setup script you wrote instead of handing it back.`;
 
 /*

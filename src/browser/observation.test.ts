@@ -8,7 +8,7 @@ vi.mock("./stability.js", () => ({ waitForStability: vi.fn(async () => {}) }));
 vi.mock("./extract.js", () => ({ extractInteractiveElements: vi.fn(async () => []) }));
 vi.mock("./modal-detector.js", () => ({ detectObstructions: vi.fn(async () => []) }));
 vi.mock("./iframe-detector.js", () => ({ listIframes: vi.fn(async () => []) }));
-vi.mock("./dialog-handler.js", () => ({ pendingDialogs: vi.fn(() => []) }));
+vi.mock("./dialog-handler.js", async (original) => ({ ...await original<typeof import("./dialog-handler.js")>(), pendingDialogs: vi.fn(() => []) }));
 
 import { BrowserWedgeError, ObservationRegistry, withWedgeTimeout, __resetRefIdsForTest } from "./observation.js";
 import { extractInteractiveElements } from "./extract.js";

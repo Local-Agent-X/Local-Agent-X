@@ -3,7 +3,7 @@ import { ObservationRegistry, type BrowserObservation } from "./observation.js";
 import { fingerprintPage, scrollPage, clickRefOn, fillRefOn, selectRefOn, clickTextOn, uploadRefOn } from "./interactions.js";
 import { relayInputCdp, type RelayedInput } from "./relayed-input.js";
 import { pressKeyCdp, type KeyPress } from "./key-press.js";
-import { installDialogHandler, handleNextDialog } from "./dialog-handler.js";
+import { installDialogHandler, handleNextDialog, unlessDialog } from "./dialog-handler.js";
 import { installRequestGuard } from "./guards.js";
 import { wirePopupAdoption } from "./manager-popups.js";
 import { closeCdpTab, openCdpTab, type CdpTabHost } from "./manager-tabs.js";
@@ -34,7 +34,7 @@ import type { BrowserMode } from "../types.js";
 import { waitForContinuityCacheRestore } from "./continuity-cache.js";
 import type { BrowserBackend, InteractionResult, ScrollOptions } from "./backend.js";
 import { PasswordFieldRefused, isPasswordFieldType } from "./password-field-rule.js";
-import { clickGuarded } from "./press-guard.js";
+import { clickGuarded } from "./guarded-click.js";
 import { selfPort } from "../security/layer/loopback-grant.js";
 
 export interface BrowserContextRuntime {
@@ -134,7 +134,8 @@ export class BrowserManager implements BrowserBackend {
         return this.page;
       }
       try {
-        await this.page.title();
+        const open = this.page;
+        await unlessDialog(open, () => open.title(), "");
         this.armIdle();
         return this.page;
       } catch {

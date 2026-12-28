@@ -8,6 +8,7 @@ import type { Page } from "playwright";
 import { ObservationRegistry } from "./observation.js";
 import { clickRef, fillRef, uploadRef, clickByText as clickByTextAction } from "./actions.js";
 import { basename } from "node:path";
+import { unlessDialog } from "./dialog-handler.js";
 import { waitForStability } from "./stability.js";
 import type { InteractionResult, ScrollOptions } from "./backend.js";
 
@@ -47,7 +48,7 @@ const FINGERPRINT_SCRIPT = `(() => {
 
 export async function fingerprintPage(page: Page): Promise<string> {
   try {
-    const sig = await page.evaluate(FINGERPRINT_SCRIPT);
+    const sig = await unlessDialog(page, () => page.evaluate(FINGERPRINT_SCRIPT), "");
     return typeof sig === "string" ? sig : "";
   } catch {
     return "";

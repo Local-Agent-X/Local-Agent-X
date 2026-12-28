@@ -20,7 +20,7 @@
  * world and reported by name and size — our own files, never page content.
  */
 
-import { browserUpload, BridgeOpError } from "./bridge-client.js";
+import { browserInput, browserUpload, BridgeOpError, isUserActiveResult } from "./bridge-client.js";
 import { execChecked } from "./in-app-observe.js";
 import { asExecResult } from "./in-app-scripts.js";
 import { fileInputMarkScript, uploadReadbackScript } from "./in-app-upload-scripts.js";
@@ -37,8 +37,8 @@ import {
 } from "./in-app-actions.js";
 import { ObservationRegistry, type DurableRef } from "./observation.js";
 import { waitForStability } from "./stability.js";
-import { guardScriptPress } from "./press-guard.js";
-import { pressAtPointScript } from "./payment-page-script.js";
+import { guardViewPress } from "./press-guard.js";
+import { pressAtPoint } from "./payment-page-script.js";
 import type { InteractionResult } from "./backend.js";
 import type { BrowserUploadRequest } from "../desktop-contract/browser-bridge.js";
 
@@ -113,8 +113,12 @@ export async function uploadRefInApp(ctx: InAppActionContext, refId: number, fil
 		}
 	}
 
-	// The desktop clicks the control itself, so what is there is judged here.
-	if (point) await guardScriptPress(pressAtPointScript(point.x, point.y), (script) => execChecked(ctx.viewId, script));
+	// The desktop clicks the control itself, so what is there is judged here,
+	// with the mouse on it as for a click.
+	if (point) {
+		if (isUserActiveResult(await browserInput(ctx.viewId, { type: "mouseMove", ...cssToViewDip(point.x, point.y, point.zoom, point.dpr) }))) return userTookWheel();
+		await guardViewPress(ctx.viewId, pressAtPoint(point.x, point.y), (script) => execChecked(ctx.viewId, script));
+	}
 	try {
 		await browserUpload(ctx.viewId, { files, mark, target });
 	} catch (e) {

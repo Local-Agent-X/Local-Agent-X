@@ -48,6 +48,8 @@ export interface BrowserObservation {
   url: string;
   title: string;
   isInitial: boolean;
+  /** A native dialog holds the page, so this is what was known before it. */
+  held?: true;
   full?: DurableRef[];
   added: DurableRef[];
   removed: DurableRef[];

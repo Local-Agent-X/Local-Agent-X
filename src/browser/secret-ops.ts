@@ -23,8 +23,8 @@ import { browserExec, browserInput } from "./bridge-client.js";
 import type { ObservationRegistry } from "./observation.js";
 import type { DurableRef } from "./observation-types.js";
 import { resolutionScript } from "./in-app-resolve-scripts.js";
-import { guardPagePress, guardScriptPress } from "./press-guard.js";
-import { pressOnFocusScript } from "./payment-page-script.js";
+import { guardPagePress, guardViewPress } from "./press-guard.js";
+import { pressOnFocus } from "./payment-page-script.js";
 
 /** What the target element actually is — read server-side, never from the LLM. */
 export interface SecretElementDescriptor {
@@ -322,7 +322,7 @@ export function createCdpSecretOps(getPage: () => Promise<Page>, getRegistry: ()
 		async pressEnter(selector) {
 			const page = await getPage();
 			await page.locator(selector).focus();
-			await guardPagePress(page, pressOnFocusScript("enter"));
+			await guardPagePress(page, pressOnFocus("enter"));
 			await page.locator(selector).press("Enter");
 		},
 		async visibleValues() {
@@ -378,7 +378,7 @@ export function createInAppSecretOps(deps: InAppSecretDeps): SecretBrowserOps {
 			// somewhere else.
 			await exec(`(function(){ var el = document.querySelector(${JSON.stringify(selector)}); if (el && el.focus) el.focus(); })()`);
 			await deps.ensureView();
-			await guardScriptPress(pressOnFocusScript("enter"), exec);
+			await guardViewPress(deps.viewId(), pressOnFocus("enter"), exec);
 			// One resolution for the whole key sequence — all three events must
 			// hit the SAME view even if the active tab changes mid-flight.
 			const viewId = deps.viewId();

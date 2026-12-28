@@ -21,8 +21,8 @@ import { LINE_BREAK, pressKeyCdp } from "./key-press.js";
 import { stableSelectors } from "./stable-ids.js";
 import { rowContextInPage, rowMatches, rowOfName } from "./ref-row.js";
 import { PASSWORD_FIELD_REFUSAL, PasswordFieldRefused, isPasswordFieldType } from "./password-field-rule.js";
-import { PressStopped, clickGuarded, guardPagePress } from "./press-guard.js";
-import { pressAtPointScript } from "./payment-page-script.js";
+import { PressStopped } from "./press-guard.js";
+import { clickGuarded, clickPointGuarded } from "./guarded-click.js";
 
 /** What the resolution chain does once it has narrowed to one element.
  *  `upload` hands files to the element: into a file input directly, or
@@ -339,10 +339,7 @@ async function tryResolutionChain(
   // point the same way and answers the chooser that click opens.
   if (pointable && ref.rect.width > 0 && ref.rect.height > 0) {
     try {
-      const clickPoint = async () => {
-        await guardPagePress(page, pressAtPointScript(ref.rect.x, ref.rect.y));
-        await page.mouse.click(ref.rect.x, ref.rect.y);
-      };
+      const clickPoint = () => clickPointGuarded(page, ref.rect.x, ref.rect.y, CLICK_TIMEOUT);
       if (op === "upload") await viaFileChooser(page, files, clickPoint);
       else await clickPoint();
       return { ok: true, via: "coords", message: `[${ref.id}] ${op} via coords (${ref.rect.x},${ref.rect.y})${viaSuffix} — layout-dependent, verify result` };

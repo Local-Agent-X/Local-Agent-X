@@ -11,6 +11,7 @@
  * clickable", which is all the agent cares about.
  */
 import type { Page } from "playwright";
+import { unlessDialog } from "./dialog-handler.js";
 
 export interface StabilityOptions {
   /** Max wait in ms. Default 3000. */
@@ -25,6 +26,10 @@ export interface StabilityOptions {
 
 export async function waitForStability(page: Page, opts: StabilityOptions = {}): Promise<void> {
   if (opts.skip) return;
+  await unlessDialog(page, () => settle(page, opts), undefined);
+}
+
+async function settle(page: Page, opts: StabilityOptions): Promise<void> {
   const maxWait = opts.maxWait ?? 3000;
   const networkIdleMs = opts.networkIdleMs ?? 500;
   const domStableMs = opts.domStableMs ?? 500;

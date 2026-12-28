@@ -38,8 +38,8 @@ import { resolutionScript, textSearchScript } from "./in-app-resolve-scripts.js"
 import { selectFillScript, stableFillScript } from "./in-app-fill-scripts.js";
 import { hasStableIds } from "./stable-ids.js";
 import { PASSWORD_FIELD_REFUSAL, isPasswordFieldType } from "./password-field-rule.js";
-import { guardScriptPress } from "./press-guard.js";
-import { pressAtPointScript } from "./payment-page-script.js";
+import { guardViewPress } from "./press-guard.js";
+import { pressAtPoint } from "./payment-page-script.js";
 import type { InteractionResult } from "./backend.js";
 import { createLogger } from "../logger.js";
 
@@ -281,14 +281,15 @@ export async function failedWithSnapshot(ctx: InAppActionContext, ref: DurableRe
 	};
 }
 
-/** mouseMove → mouseDown → mouseUp (left, clickCount 1) at the target, once
- *  what is there has been judged (press-guard.ts). `toType`: the click only
- *  puts the cursor in a field. */
+/** mouseMove → mouseDown → mouseUp (left, clickCount 1) at the target. What is
+ *  there is judged once the mouse is on it, since a page can answer the mouse
+ *  coming near (press-guard.ts). `toType`: the click only puts the cursor in a
+ *  field. */
 export async function clickAtPoint(ctx: InAppActionContext, hit: { x: number; y: number; zoom: number; dpr: number }, toType = false): Promise<"done" | "userActive"> {
-	await guardScriptPress(pressAtPointScript(hit.x, hit.y), (script) => execChecked(ctx.viewId, script), toType);
 	const { x, y } = cssToViewDip(hit.x, hit.y, hit.zoom, hit.dpr);
+	if (isUserActiveResult(await browserInput(ctx.viewId, { type: "mouseMove", x, y }))) return "userActive";
+	await guardViewPress(ctx.viewId, pressAtPoint(hit.x, hit.y), (script) => execChecked(ctx.viewId, script), toType);
 	const events: BridgeInputEvent[] = [
-		{ type: "mouseMove", x, y },
 		{ type: "mouseDown", x, y, button: "left", clickCount: 1 },
 		{ type: "mouseUp", x, y, button: "left", clickCount: 1 },
 	];

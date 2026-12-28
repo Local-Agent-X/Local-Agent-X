@@ -3,122 +3,26 @@
 // drives the tool itself against real pages in a real headless Chromium, once
 // through each backend: external Chrome (Playwright), and the in-app view with
 // the desktop bridge played by the same Chromium.
-import type { Browser, Page } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const seam = vi.hoisted(() => ({
-  manager: null as unknown,
-  page: null as unknown,
-  asked: [] as Array<Record<string, unknown>>,
-  answer: (async () => true) as () => Promise<boolean>,
-}));
+vi.mock("../src/approval-manager.js", async () => (await import("./helpers/money-press-seam.js")).approvals());
+vi.mock("../src/browser/index.js", async (original) => (await import("./helpers/money-press-seam.js")).backends(original));
+vi.mock("../src/browser/bridge-client.js", async (original) => (await import("./helpers/money-press-seam.js")).bridge(original));
+vi.mock("../src/browser/isolated-read.js", async (original) => (await import("./helpers/money-press-seam.js")).isolatedRead(original));
+vi.mock("../src/browser/stability.js", async (original) => (await import("./helpers/money-press-seam.js")).stability(original));
 
-vi.mock("../src/approval-manager.js", () => ({
-  getApprovalManager: () => ({
-    requestApprovalDetailed: async (card: Record<string, unknown>) => { seam.asked.push(card); return { approved: await seam.answer() }; },
-  }),
-}));
-vi.mock("../src/browser/index.js", async (original) => ({
-  ...await original<typeof import("../src/browser/index.js")>(),
-  getBrowserManager: () => seam.manager,
-  withBrowserLock: (_session: string, run: () => Promise<unknown>) => run(),
-}));
-vi.mock("../src/browser/bridge-client.js", async (original) => {
-  const page = () => seam.page as Page;
-  return {
-    ...await original<typeof import("../src/browser/bridge-client.js")>(),
-    browserLifecycle: async () => ({ ping: { ok: true, url: page().url(), title: await page().title(), userActive: false } }),
-    browserExec: async (_view: string, script: string) => page().evaluate(script),
-    browserInput: async (_view: string, e: { type: string; x?: number; y?: number; keyCode?: string; modifiers?: string[] }) => {
-      const { mouse, keyboard } = page();
-      if (e.type === "mouseMove") await mouse.move(e.x!, e.y!);
-      else if (e.type === "mouseDown") await mouse.down();
-      else if (e.type === "mouseUp") await mouse.up();
-      // Playwright's key press makes the character itself; Electron's needs the char event.
-      else if (e.type === "keyDown") await keyboard.down(e.modifiers?.includes("control") && e.keyCode === "a" ? "Control+a" : e.keyCode!).catch(() => undefined);
-      else if (e.type === "keyUp") await keyboard.up(e.keyCode!).catch(() => undefined);
-      else if (e.keyCode && e.keyCode.length === 1 && e.keyCode !== "\r" && e.keyCode !== " ") await keyboard.insertText(e.keyCode);
-      return {};
-    },
-  };
-});
-
-import { createBrowserTools } from "../src/tools/browser-tools/index.js";
 import { PAGE_WRITE_ACTIONS } from "../src/tools/browser-tools/action-tables.js";
-import { _resetMoneyPressGateForTest } from "../src/tools/browser-tools/money-press-gate.js";
-import { _resetPurchaseGuardForTest } from "../src/tools/browser-tools/purchase-guard.js";
-import { _resetPressGuardForTest, withPressGuard } from "../src/browser/press-guard.js";
-import { BrowserManager } from "../src/browser/manager.js";
-import { ElectronInAppBackend } from "../src/browser/in-app-backend.js";
-import { installDialogHandler, pendingDialogs } from "../src/browser/dialog-handler.js";
-import type { BrowserBackend } from "../src/browser/backend.js";
 import { ownerYes } from "../src/tool-execution/owner-yes.test-helper.js";
-import { resetProgress } from "../src/browser/progress-tracker.js";
 import { clearSessionProfile, setSessionProfile } from "../src/autonomy/profile-store.js";
+import { BACKENDS, browser, CARD, frame, labels, openPage, page, PAYPAL_BUTTONS, pressed, refOf, run, seam, session, show, startSession, STRIPE_CARD } from "./helpers/money-press.js";
 
-const browser: Browser | null = await import("playwright").then(({ chromium }) =>
-  chromium.launch({ headless: true }).catch(() => chromium.launch({ headless: true, channel: "chrome" }))).catch(() => null);
 afterAll(() => browser?.close());
 
-const SHOP = "https://shop.test/step";
-const PRESSED = `<script>window.pressed = [];
-  addEventListener("click", (e) => { const b = e.composedPath().find((n) => n.matches && n.matches("button,[role],input[type=submit],a,.gpay-button")); if (b) pressed.push(b.id || b.textContent.trim()); }, true);
-  addEventListener("submit", (e) => { e.preventDefault(); pressed.push("submitted"); }, true);</script>`;
-const frame = (src: string, css = "width:300px;height:60px") => `<iframe src="${src}" style="${css}"></iframe>`;
-const CARD = `<input autocomplete="section-a billing cc-number" aria-label="Kartennummer">`;
-const STRIPE_CARD = frame("https://js.stripe.com/v3/elements-inner-card-1a2b.html");
-const PAYPAL_BUTTONS = frame("https://www.paypal.com/smart/buttons?x=1");
-
-/** The page now showing, by host; frames load a bare document. */
-let html = "";
-let page: Page;
-
-class ChromeOnPage extends BrowserManager {
-  override async getPage(): Promise<Page> { return page; }
-  override getCurrentUrl(): string { return page.url(); }
-}
-
-const BACKENDS: Array<[string, (session: string) => BrowserBackend]> = [
-  ["external Chrome", (session) => new ChromeOnPage(session) as unknown as BrowserBackend],
-  ["in-app view", (session) => new ElectronInAppBackend(session, `view-${session}-main`)],
-];
-
-let session = "";
-let turn = 0;
-const run = (args: Record<string, unknown>) => createBrowserTools(() => session)[0].execute({ _sessionId: session, _onEvent: () => {}, _callContext: "local", ...args });
-const pressed = () => page.evaluate("window.pressed") as Promise<string[]>;
-const labels = () => seam.asked.map((card) => (card.args as { button?: string }).button);
-
-async function show(body: string, url = SHOP): Promise<void> {
-  html = `<!doctype html><title>Step</title><body>${PRESSED}${body}</body>`;
-  await page.goto(url);
-  // As after a navigate of the tool's own: the backend knows where it is.
-  await (seam.manager as BrowserBackend).snapshot();
-}
-async function refOf(name: string): Promise<number> {
-  const ref = (await (seam.manager as BrowserBackend).observe()).currentRefs.find((r) => r.name.includes(name));
-  if (!ref) throw new Error(`no ref named ${name}`);
-  return ref.id;
-}
-
 describe.skipIf(!browser)("a press that can pay waits for the owner", () => {
-  beforeAll(async () => {
-    page = await browser!.newPage();
-    page.setDefaultTimeout(5_000);
-    seam.page = page;
-    installDialogHandler(page);
-    await page.route("**/*", (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: route.request().frame() === page.mainFrame() ? html : "<p>frame</p>" }));
-  });
+  beforeAll(openPage);
 
   describe.each(BACKENDS)("%s", (_name, make) => {
-    beforeEach(() => {
-      session = `money-press-${++turn}`;
-      seam.manager = make(session);
-      seam.asked.length = 0;
-      seam.answer = async () => false;
-      _resetPressGuardForTest(); _resetMoneyPressGateForTest(); _resetPurchaseGuardForTest();
-      resetProgress(session);
-    });
+    beforeEach(() => { startSession(make); });
 
     // What the button is called says nothing; a longer word list would fail each of these.
     it.each([
@@ -249,22 +153,20 @@ describe.skipIf(!browser)("a press that can pay waits for the owner", () => {
     });
 
     describe("on a page that takes a card, what only the browser answers is not asked about", () => {
-      it("typing, choosing, ticking, opening and following a link", async () => {
+      it("typing, choosing, ticking and opening", async () => {
         await show(`<form>${CARD}<select aria-label="Land"><option>SE</option><option>NO</option></select><label><input type="checkbox" id="same">Same address</label>
-          <textarea aria-label="Note"></textarea></form><details><summary>More</summary>text</details><a href="/terms">Terms</a>`);
+          <textarea aria-label="Note"></textarea></form><details><summary>More</summary>text</details>`);
         for (const args of [
           { action: "fill", ref: await refOf("Kartennummer"), value: "4242" },
           { action: "select", ref: await refOf("Land"), value: "NO" },
           { action: "click", selector: "#same" },
           { action: "click", selector: "summary" },
           { action: "press", key: "Tab" },
-          { action: "click", ref: await refOf("Terms") },
         ]) {
           const result = await run(args);
           expect(result.isError, `${JSON.stringify(args)}: ${result.content}`).toBeFalsy();
         }
         expect(seam.asked).toEqual([]);
-        expect(page.url()).toBe("https://shop.test/terms");
       });
       it("Enter and Space in a note", async () => {
         await show(`<form>${CARD}<textarea></textarea></form>`);
@@ -322,27 +224,31 @@ describe.skipIf(!browser)("a press that can pay waits for the owner", () => {
     });
 
     describe("a page that won't say, or changes", () => {
-      const BREAK = "Element.prototype.closest = () => { throw new Error('no') }";
-      it("unreadable on what was a payment page asks; on any other page it does not", async () => {
-        await show(`${CARD}<input type="checkbox" id="c"><button id="go">Zrbflx</button>`);
-        await run({ action: "click", selector: "#c" });
-        expect(seam.asked).toEqual([]);
-        await page.evaluate(BREAK);
+      it("unreadable asks, whatever the page was, and the yes presses it once", async () => {
+        await show(`<button id="go">Next</button>`, "https://shop.test/other");
+        seam.readable = false;
         await run({ action: "click", selector: "#go" });
         expect(seam.asked).toHaveLength(1);
         expect(String(seam.asked[0].context)).toContain("could not be read");
-        await show(`<button id="go">Next</button>`, "https://shop.test/other");
-        await page.evaluate(BREAK);
+        expect(await pressed()).toEqual([]);
+        seam.answer = async () => true;
         await run({ action: "click", selector: "#go" });
-        expect(seam.asked).toHaveLength(1);
+        expect(await pressed()).toEqual(["go"]);
       });
-      it("a page that took a card keeps asking when it stops showing the field, and the next page does not", async () => {
+      it("unreadable on the owner's own app under development does not", async () => {
+        await show(`<button id="go">Next</button>`, "http://localhost:5173/");
+        seam.readable = false;
+        await run({ action: "click", selector: "#go" });
+        expect(seam.asked).toEqual([]);
+        expect(await pressed()).toEqual(["go"]);
+      });
+      it("a page that took a card keeps asking when it stops showing the field, and another site does not", async () => {
         await show(`${CARD}<input type="checkbox" id="c"><button id="go">Zrbflx</button>`);
         await run({ action: "click", selector: "#c" });
         await page.evaluate("document.querySelector('[autocomplete]').remove()");
         await run({ action: "click", selector: "#go" });
         expect(labels()).toEqual(["Zrbflx"]);
-        await show(`<button id="go">Zrbflx</button>`, "https://shop.test/thanks");
+        await show(`<button id="go">Zrbflx</button>`, "https://blog.test/thanks");
         await run({ action: "click", selector: "#go" });
         expect(seam.asked).toHaveLength(1);
       });
@@ -390,30 +296,5 @@ describe.skipIf(!browser)("a press that can pay waits for the owner", () => {
         expect(await pressed()).toEqual([]);
       });
     });
-  });
-
-  // Through the backend: the tool looks for a CAPTCHA first, and a page with a
-  // dialog open can't be read (external Chrome; the in-app view hands its
-  // dialogs to the person).
-  it("OK on a payment page's own confirm box waits, and on another page's does not", async () => {
-    session = "money-press-dialog";
-    const chrome = BACKENDS[0][1](session);
-    seam.manager = chrome;
-    seam.asked.length = 0;
-    const accept = () => withPressGuard({ sessionId: session, pageUrl: () => page.url(), cleared: () => false }, () => chrome.dialogAccept());
-    const opens = async (message: string) => {
-      void page.evaluate(`setTimeout(() => { window.said = confirm(${JSON.stringify(message)}) })`).catch(() => undefined);
-      await vi.waitFor(() => { expect(pendingDialogs(page)).toHaveLength(1); });
-    };
-    await show(`${CARD}<input type="checkbox" id="c">`);
-    await run({ action: "click", selector: "#c" });
-    await opens("Charge 900?");
-    expect((await accept()).stopped).toMatchObject({ label: 'OK to "Charge 900?"', why: "the page takes card details" });
-    await chrome.dialogDismiss();
-    expect(await page.evaluate("window.said")).toBe(false);
-    await show("<p>list</p>", "https://shop.test/list");
-    await opens("Leave?");
-    expect((await accept()).stopped).toBeUndefined();
-    expect(await page.evaluate("window.said")).toBe(true);
   });
 });

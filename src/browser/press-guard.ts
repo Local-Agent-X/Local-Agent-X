@@ -11,14 +11,18 @@
  * again. A cleared press is made once per call: a retry of it after a failure
  * could be a second payment.
  *
+ * A press on a page that can't be read is asked about on any page: not being
+ * able to tell is not a no. Only the owner's own app on this machine is let be.
+ *
  * Only the browser tool's own actions run under a guard. A person's tap from
  * the phone or the live view is theirs and is not judged.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { ElementHandle, Locator, Page } from "playwright";
-import { asPressFacts, pageKeyOf, paymentPageReason, paymentPressReason, type PressFacts } from "./payment-page.js";
-import { moneyHostOfUrl } from "../net/payment-companies.js";
-import { pressOnElement, type PressHow } from "./payment-page-script.js";
+import type { Page } from "playwright";
+import { asPressFacts, isOwnApp, pageKeyOf, paymentPressReason, type PressFacts } from "./payment-page.js";
+import { notePage, pageUnread, _resetPaymentMemoryForTest, type Tab } from "./payment-memory.js";
+import { asExpression, type PressHow, type PressRead } from "./payment-page-script.js";
+import { readPage } from "./isolated-read.js";
 import type { KeyPress } from "./key-press.js";
 
 /** A press that waits for the owner. */
@@ -53,15 +57,13 @@ export class PressStopped extends Error {
   }
 }
 
-/** Reading the page must not hold a press up; past this it is unreadable. */
-const READ_TIMEOUT_MS = 2_000;
+/** Reading the page must not hold a press up; past this it is unreadable. A
+ *  page still loading can keep its scripts busy for a second or two. */
+const READ_TIMEOUT_MS = 5_000;
+/** Between two tries at a page that was replaced while it was read. */
+const READ_AGAIN_MS = 150;
 
 const active = new AsyncLocalStorage<GuardState>();
-
-/** The payment page a session was last seen on, why it is one, and where the
- *  backend had the page then. Kept while the agent stays on that address:
- *  what the page shows later can't take the reason back. */
-const lastPaymentPage = new Map<string, { page: string; why: string; backendUrl: string }>();
 
 export type GuardedRun<T> = { stopped: PaymentPress } | { stopped?: undefined; value: T; made?: PaymentPress };
 
@@ -78,14 +80,28 @@ export async function withPressGuard<T>(guard: PressGuard, run: () => Promise<T>
   }
 }
 
-async function readFacts(read: () => Promise<unknown>): Promise<PressFacts | null> {
+/** The page, its view or the browser is gone: nothing can be pressed there, and
+ *  there is nothing to ask about. */
+function isGone(e: unknown): boolean {
+  const { name, message } = e as Error;
+  return /^Bridge(?:Unavailable|ViewClosed|Deadline)Error$/.test(name) || /has been closed|target closed|target crashed/i.test(message);
+}
+
+/** The facts, or null when the page can't be read. */
+async function readFacts(read: () => Promise<PressFacts | null>): Promise<PressFacts | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), READ_TIMEOUT_MS); });
+  const once = () => Promise.race([read(), timedOut]);
   try {
-    return asPressFacts(await Promise.race([
-      read(),
-      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), READ_TIMEOUT_MS); }),
-    ]));
-  } catch { return null; } finally { clearTimeout(timer); }
+    return await once().catch(async (e) => {
+      if (isGone(e)) throw e;
+      await new Promise((resolve) => setTimeout(resolve, READ_AGAIN_MS));
+      return once();
+    });
+  } catch (e) {
+    if (isGone(e)) throw e;
+    return null;
+  } finally { clearTimeout(timer); }
 }
 
 function settle(state: GuardState, press: PaymentPress): void {
@@ -94,51 +110,52 @@ function settle(state: GuardState, press: PaymentPress): void {
   state.made = press;
 }
 
-function unreadable(state: GuardState): PaymentPress | null {
+function unreadable(state: GuardState, tab: Tab): PaymentPress | null {
   const url = state.pageUrl();
-  const known = lastPaymentPage.get(state.sessionId);
-  const company = moneyHostOfUrl(url);
-  // The in-app view's address is the one it last reported, which may be behind
-  // the page: only its having changed since says the payment page was left.
-  const stillThere = known !== undefined && (known.page === pageKeyOf(url) || known.backendUrl === url);
-  const why = stillThere ? known.why : company ? `it is on a page of ${company}, which holds or moves money` : null;
-  if (!why) return null;
-  return { label: "", why: `${why}, and what the press lands on could not be read`, pageUrl: url, ident: "", key: JSON.stringify([pageKeyOf(url), "unreadable"]) };
+  if (isOwnApp(url)) return null;
+  const { why } = pageUnread(tab, url);
+  return {
+    label: "", why: `${why ? `${why}, and ` : ""}what the press lands on could not be read`,
+    pageUrl: url, ident: "", key: JSON.stringify([pageKeyOf(url), "unreadable"]),
+  };
 }
 
-/** Judge the press about to be made; `read` runs the in-page script on what it
- *  lands on. Returns when it may be made, throws PressStopped when not. A
- *  click that only puts the cursor where text is about to be typed
- *  (`toType`) is no press when that is all the element does with it. */
-async function judgePress(read: () => Promise<unknown>, toType = false): Promise<void> {
+/** Judge the press about to be made in `tab`; `read` reads what it lands on.
+ *  Returns when it may be made, throws PressStopped when not. A click that
+ *  only puts the cursor where text is about to be typed (`toType`) is no
+ *  press when that is all the element does with it. */
+async function judgePress(tab: Tab, read: () => Promise<PressFacts | null>, toType = false): Promise<void> {
   const state = active.getStore();
   if (!state) return;
   if (state.stopped) throw new PressStopped();
   const facts = await readFacts(read);
   if (!facts) {
-    const press = unreadable(state);
+    const press = unreadable(state, tab);
     if (press) settle(state, press);
     return;
   }
-  const page = pageKeyOf(facts.url);
-  const known = lastPaymentPage.get(state.sessionId);
-  const pageReason = paymentPageReason(facts) ?? (known?.page === page ? known.why : null);
-  if (pageReason) lastPaymentPage.set(state.sessionId, { page, why: pageReason, backendUrl: state.pageUrl() });
-  else lastPaymentPage.delete(state.sessionId);
-  if (toType && facts.inert) return;
-  const why = paymentPressReason(facts, pageReason);
+  const known = notePage(tab, facts, state.pageUrl());
+  if (toType && facts.inert && !facts.link) return;
+  const why = paymentPressReason(facts, known);
   if (!why) return;
   settle(state, {
     label: facts.label, why, pageUrl: facts.url, ident: facts.ident,
-    key: JSON.stringify([page, facts.tag, facts.ident, facts.label, facts.formTo, facts.pressedFrame]),
+    key: JSON.stringify([pageKeyOf(facts.url), facts.tag, facts.ident, facts.label, facts.formTo, facts.pressedFrame]),
   });
 }
 
-/** Judge a press by the script that reads what it lands on (the in-app view,
- *  and external Chrome where there is a point or a focus and no element). */
-export async function guardScriptPress(script: string, run: (script: string) => Promise<unknown>, toType = false): Promise<void> {
-  if (active.getStore()) await judgePress(() => run(script), toType);
+/** Judge a press in the in-app view; `run` runs a script beside the page's own. */
+export async function guardViewPress(viewId: string, read: PressRead, run: (script: string) => Promise<unknown>, toType = false): Promise<void> {
+  if (active.getStore()) await judgePress(viewId, async () => asPressFacts(await run(asExpression(read))), toType);
 }
+
+/** Judge a press in external Chrome's page. */
+export async function guardPagePress(page: Page, read: PressRead): Promise<void> {
+  if (active.getStore()) await judgePress(page, () => readPage(page, read));
+}
+
+/** Whether presses are judged here: the browser tool is the one pressing. */
+export const pressesAreJudged = (): boolean => active.getStore() !== undefined;
 
 /** What a key does to what has focus, or null when it presses nothing. */
 export function pressingKey(press: Pick<KeyPress, "key" | "modifiers">): PressHow | null {
@@ -147,41 +164,23 @@ export function pressingKey(press: Pick<KeyPress, "key" | "modifiers">): PressHo
   return press.modifiers.some((m) => m !== "shift") ? "enter-with-modifier" : "enter";
 }
 
-/** Click a Playwright element: the one judged is the one clicked, held by its
- *  handle, and re-read once if the page replaced it in between. */
-export async function clickGuarded(loc: Locator, timeout: number): Promise<void> {
-  if (!active.getStore()) { await loc.click({ timeout }); return; }
-  for (let attempt = 0; ; attempt++) {
-    const el = await loc.elementHandle({ timeout }) as ElementHandle<unknown>;
-    try {
-      await judgePress(() => el.evaluate(pressOnElement));
-      await el.click({ timeout });
-      return;
-    } catch (e) {
-      const replaced = !(e instanceof PressStopped) && !active.getStore()?.made && /not attached|detached/i.test((e as Error).message);
-      if (!replaced || attempt > 0) throw e;
-    } finally { await el.dispose().catch(() => { /* gone with its page */ }); }
-  }
-}
-
-/** The same for a script in external Chrome's page. */
-export function guardPagePress(page: Page, script: string): Promise<void> {
-  return guardScriptPress(script, (s) => page.evaluate(s));
-}
-
 /** Accepting a page's own "are you sure": the page can't be read while its
- *  dialog is open, so it is judged by the page it is on. Leaving a page and
- *  closing a notice commit nothing. */
-export function guardDialogAccept(dialog: { type: string; message: string }): void {
+ *  dialog is open, so it is judged by what the page was when the agent last
+ *  pressed something there, and one it never did is unknown. Leaving a page
+ *  and closing a notice commit nothing. */
+export function guardDialogAccept(page: Page, dialog: { type: string; message: string }): void {
   const state = active.getStore();
   if (!state || dialog.type === "beforeunload" || dialog.type === "alert") return;
   if (state.stopped) throw new PressStopped();
-  const press = unreadable(state);
-  if (!press) return;
-  const known = lastPaymentPage.get(state.sessionId);
-  const label = `OK to "${dialog.message.replace(/\s+/g, " ").trim().slice(0, 160)}"`;
-  settle(state, { ...press, label, why: known?.why ?? press.why, key: JSON.stringify([pageKeyOf(press.pageUrl), "dialog", dialog.message]) });
+  const pageUrl = state.pageUrl();
+  const { read, why } = pageUnread(page, pageUrl);
+  if (isOwnApp(pageUrl) || (read && !why)) return;
+  settle(state, {
+    label: `OK to "${dialog.message.replace(/\s+/g, " ").trim().slice(0, 160)}"`,
+    why: why ?? "the page asks for a yes, and what is on it can't be read until it has one",
+    pageUrl, ident: "", key: JSON.stringify([pageKeyOf(pageUrl), "dialog", dialog.message]),
+  });
 }
 
 /** Test seam. */
-export function _resetPressGuardForTest(): void { lastPaymentPage.clear(); }
+export const _resetPressGuardForTest = _resetPaymentMemoryForTest;

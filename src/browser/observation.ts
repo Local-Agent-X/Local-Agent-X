@@ -13,7 +13,7 @@ import { extractInteractiveElements, type RawElement } from "./extract.js";
 import { waitForStability } from "./stability.js";
 import { detectObstructions, type Obstruction } from "./modal-detector.js";
 import { listIframes, type IframeInfo } from "./iframe-detector.js";
-import { pendingDialogs } from "./dialog-handler.js";
+import { pendingDialogs, unlessDialog } from "./dialog-handler.js";
 import { formatDegraded, formatDialogs, formatIframes, formatObstructions, formatRef } from "./observation-format.js";
 import type { DurableRef, ObservationDegradation, BrowserObservation, SerializedRegistry } from "./observation-types.js";
 
@@ -105,6 +105,8 @@ export class ObservationRegistry {
   private signatureToRef = new Map<string, number>();
   private observationCount = 0;
   private lastUrl = "";
+  private lastTitle = "";
+  private lastFrames: IframeInfo[] = [];
   /** Tombstones for refs that dropped out of the live map: id → identity of
    *  the element it pointed at. recoverStaleRef uses these to remap a stale
    *  id the model is still holding onto after the page re-rendered. Cleared
@@ -168,7 +170,22 @@ export class ObservationRegistry {
   }
 
   async observe(page: Page): Promise<BrowserObservation> {
-    return withWedgeTimeout(this.observeInner(page));
+    return await unlessDialog(page, () => withWedgeTimeout(this.observeInner(page)), null) ?? this.behindDialog(page);
+  }
+
+  /** The page as last seen: it answers nothing until its dialog is gone. A
+   *  scan the dialog caught halfway is discarded when it ends. */
+  private behindDialog(page: Page): BrowserObservation {
+    this.epoch++;
+    const url = page.url();
+    const same = url === this.lastUrl;
+    const currentRefs = same ? [...this.refs.values()] : [];
+    const viewport = currentRefs.filter((r) => r.inViewport);
+    return {
+      url, title: same ? this.lastTitle : "", isInitial: false, held: true, added: [], removed: [], changed: [],
+      offscreenCount: currentRefs.length - viewport.length, totalCount: currentRefs.length, currentRefs, viewport, viewportChanged: false,
+      obstructions: [], dialogs: pendingDialogs(page), crossOriginIframes: same ? this.lastFrames : [],
+    };
   }
 
   private async observeInner(page: Page): Promise<BrowserObservation> {
@@ -213,6 +230,8 @@ export class ObservationRegistry {
       throw new BrowserWedgeError("stale page scan discarded after registry reset");
     }
     this.observationCount++;
+    this.lastTitle = title;
+    this.lastFrames = iframesAll.filter((i) => i.crossOrigin);
 
     const extractFailed = degraded.some((d) => d.op === "elements");
     const { prevRefs, newRefs, added, removed, changed } = this.reconcileRefs(raw, extractFailed);
@@ -246,7 +265,7 @@ export class ObservationRegistry {
       viewportChanged: !isInitial && viewportChanged,
       obstructions,
       dialogs,
-      crossOriginIframes: iframesAll.filter((i) => i.crossOrigin),
+      crossOriginIframes: this.lastFrames,
       ...(degraded.length > 0 ? { degraded } : {}),
     };
   }
@@ -339,7 +358,9 @@ export class ObservationRegistry {
 
     const header = `Page: ${obs.title} — ${obs.url}`;
 
-    if (obs.degraded?.some((d) => d.op === "elements")) {
+    if (obs.held) {
+      sections.push(`${header}\nThe page is held until the dialog above is answered.`);
+    } else if (obs.degraded?.some((d) => d.op === "elements")) {
       sections.push(`${header}\nInteractive element list unavailable — extraction failed (see notice above).`);
     } else if (obs.isInitial && obs.full) {
       const lines = obs.full.map(formatRef);

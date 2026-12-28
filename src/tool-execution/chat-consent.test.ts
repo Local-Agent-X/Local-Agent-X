@@ -8,7 +8,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import { applyIrreversibleFloor } from "../approval-decision.js";
 import { chatTurnOf, consentedInChat } from "./chat-consent.js";
 
-const ASKED = "The branch `agent/field-agent-1-mvohb7r0` only holds tcl-recipes-export.json, which is byte-identical on main. Want me to force-delete it?";
+const ASKED = "The branch `agent/field-agent-1-mvohb7r0` only holds tcl-recipes-export.json, which is byte-identical on main. Want me to force-delete it with `git branch -D agent/field-agent-1-mvohb7r0`?";
 const floor = (command: string, user: string, assistant = ASKED) =>
   applyIrreversibleFloor("allow-with-rollback", "bash", { command }, { user, assistant });
 
@@ -18,7 +18,7 @@ describe("a yes in the chat to the act the agent named", () => {
   it("runs without a second card", () => {
     expect(floor("git branch -D agent/field-agent-1-mvohb7r0", "Approved to remove it let's hit the two follow ups")).toBe("allow-with-rollback");
     expect(floor("git branch -D agent/field-agent-1-mvohb7r0", "yes")).toBe("allow-with-rollback");
-    expect(floor("rm -rf build/cache", "go ahead", "I can clear build/cache — it's 2 GB of stale output. OK?")).toBe("allow-with-rollback");
+    expect(floor("rm -rf build/cache", "go ahead", "I can clear build/cache — it's 2 GB of stale output. OK to run `rm -rf build/cache`?")).toBe("allow-with-rollback");
   });
 
   it("still asks for anything the agent did not name, a hedged answer, or a chained command", () => {

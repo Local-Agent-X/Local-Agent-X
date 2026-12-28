@@ -7,7 +7,7 @@ import { applyIrreversibleFloor } from "../approval-decision.js";
 import { splitShellSegments, tokenizeCommand } from "../security/layer/shell-lex.js";
 import { consentedInChat, type ChatTurn } from "./chat-consent.js";
 
-const ASKED = "The folder `dist` holds only stale build output. Want me to delete it?";
+const ASKED = "The folder `dist` holds only stale build output. Want me to delete it with `rm -rf dist`?";
 const COMMAND = "rm -rf dist";
 const floor = (user: string, command = COMMAND, assistant = ASKED) =>
   applyIrreversibleFloor("allow-with-rollback", "bash", { command }, { user, assistant });
@@ -34,15 +34,15 @@ describe("a yes with words the English lists cannot judge", () => {
   // The model writes the command, so a refusal's words can be made its targets:
   // a target's name in the user's message is no reason to skip those words.
   it("still shows the card when the command takes the refusal's own words as targets", () => {
-    expect(floor("yes, но не удаляй dist", "rm -rf dist но не удаляй")).toBe("ask");
-    expect(floor("yes, delete проект/dist", "rm -rf проект/dist")).toBe("ask");
+    expect(floor("yes, но не удаляй dist", "rm -rf dist но не удаляй", "Delete it with `rm -rf dist но не удаляй`?")).toBe("ask");
+    expect(floor("yes, delete проект/dist", "rm -rf проект/dist", "Delete it with `rm -rf проект/dist`?")).toBe("ask");
   });
 });
 
 describe("what is consent as before", () => {
   it("a plain yes to a target the agent named in any script", () => {
-    expect(floor("yes", "rm -rf проект/dist", "Delete `проект/dist`?")).toBe("allow-with-rollback");
-    expect(floor("go ahead", "rm -rf café-build", "Delete café-build?")).toBe("allow-with-rollback");
+    expect(floor("yes", "rm -rf проект/dist", "Delete it with `rm -rf проект/dist`?")).toBe("allow-with-rollback");
+    expect(floor("go ahead", "rm -rf café-build", "Delete it with `rm -rf café-build`?")).toBe("allow-with-rollback");
   });
 
   it.each(["ok 👍", "yes ❤️", "ok…", "yes — go ahead, “please”.", "ok 5", "yes\u00a0please"])("%j", (user) => {
@@ -72,6 +72,8 @@ function oldNamed(text: string, target: string): boolean {
 
 function oldConsented(command: string, said: ChatTurn | undefined): boolean {
   if (!said || !OLD_YES.test(said.user) || OLD_HEDGE.test(said.user)) return false;
+  // Since then the agent must also have asked with the exact command.
+  if (!said.assistant?.includes(`\`${command}\`?`)) return false;
   const targets = oldTargets(command);
   if (!targets || targets.length === 0) return false;
   const named = `${said.assistant ?? ""}\n${said.user}`;
@@ -87,8 +89,8 @@ const commands = fc.oneof(
   fc.constantFrom("rm -rf dist", "rm -rf build/cache", "git branch -D main", "rm -rf dist && rm -rf main", "rm -rf проект/dist", "rm -rf", ""),
   fc.string(),
 );
-const assistants = fc.option(fc.constantFrom(ASKED, "Delete build/cache, main and проект/dist?", "Удалить dist?"), { nil: undefined });
-const RUNS = { numRuns: 3000 };
+const assistants = fc.option(fc.constantFrom(ASKED, "Clear it with `rm -rf build/cache`?", "Delete it with `git branch -D main`?", "Clear both with `rm -rf dist && rm -rf main`?", "Удалить: `rm -rf проект/dist`?"), { nil: undefined });
+const RUNS = { numRuns: 12_000 };
 
 describe("against the function as it was", () => {
   it("answers the same for every message typed in ASCII", () => {

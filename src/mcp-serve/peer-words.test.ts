@@ -90,7 +90,7 @@ describe("a peer's words are never the user's", () => {
     });
 
     it("the user's older yes is not consent to the peer's command", () => {
-      const said = { role: "assistant" as const, content: "Delete the branch agent/old-work?" };
+      const said = { role: "assistant" as const, content: "Delete the branch agent/old-work with `git branch -D agent/old-work`?" };
       expect(chatTurnOf([said, ...thread("yes, delete it", "yes, delete it")])).toEqual({ user: "" });
       expect(consentedInChat("git branch -D agent/old-work", chatTurnOf([said, ...thread("yes, delete it", "yes, delete agent/old-work")]))).toBe(false);
       expect(consentedInChat("git branch -D agent/old-work", chatTurnOf([said, { role: "user", content: "yes, delete it" }]))).toBe(true);

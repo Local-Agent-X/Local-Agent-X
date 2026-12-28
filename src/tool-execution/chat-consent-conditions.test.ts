@@ -7,7 +7,7 @@ import { applyIrreversibleFloor } from "../approval-decision.js";
 import { splitShellSegments, tokenizeCommand } from "../security/layer/shell-lex.js";
 import { consentedInChat, type ChatTurn } from "./chat-consent.js";
 
-const ASKED = "The folder `dist` holds only stale build output. Want me to delete it?";
+const ASKED = "The folder `dist` holds only stale build output. Want me to delete it with `rm -rf dist`?";
 const COMMAND = "rm -rf dist";
 
 function expectCard(user: string): void {
@@ -67,7 +67,7 @@ describe("what is consent as before", () => {
   ])("%s", (user) => expectNoCard(user));
 
   it("a target the agent named whose name holds one of the words", () => {
-    expectNoCard("yes", "rm -rf keep/first", "Delete keep/first?");
+    expectNoCard("yes", "rm -rf keep/first", "Delete it with `rm -rf keep/first`?");
   });
 });
 
@@ -95,6 +95,8 @@ function oldNamed(text: string, target: string): boolean {
 function oldConsented(command: string, said: ChatTurn | undefined): boolean {
   if (!said || !OLD_YES.test(said.user) || OLD_HEDGE.test(said.user)) return false;
   if (OLD_UNJUDGED_LETTER.test(said.user)) return false;
+  // Since then the agent must also have asked with the exact command.
+  if (!said.assistant?.includes(`\`${command}\`?`)) return false;
   const targets = oldTargets(command);
   if (!targets || targets.length === 0) return false;
   const named = `${said.assistant ?? ""}\n${said.user}`;
@@ -115,8 +117,8 @@ const commands = fc.oneof(
   { weight: 4, arbitrary: fc.constantFrom("rm -rf dist", "rm -rf build/cache", "git branch -D main", "rm -rf dist && rm -rf main", "rm -rf") },
   { weight: 1, arbitrary: fc.string() },
 );
-const assistants = fc.option(fc.constantFrom(ASKED, "Delete dist, build/cache and main?"), { nil: undefined });
-const RUNS = { numRuns: 3000 };
+const assistants = fc.option(fc.constantFrom(ASKED, "Clear it with `rm -rf build/cache`?", "Delete it with `git branch -D main`?", "Clear both with `rm -rf dist && rm -rf main`?"), { nil: undefined });
+const RUNS = { numRuns: 12_000 };
 
 /** Whether the message holds anything this rule newly reads, told word by word. */
 function holdsNewlyRead(user: string): boolean {

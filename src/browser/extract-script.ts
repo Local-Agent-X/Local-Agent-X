@@ -23,6 +23,7 @@
 import { TEST_ID_ATTRS, STABLE_ID_MAX_LEN } from "./stable-ids.js";
 import { CANDIDATES_MAX, CLICKABLE_CANDIDATES, CLICKABLE_HELPERS } from "./extract-clickables.js";
 import { ADDRESS_HELPERS } from "./extract-address.js";
+import { LINK_LEAVES } from "./link-leaves.js";
 
 export const EXTRACTOR_SCRIPT = `(function(args) {
   const { vpWidth, vpHeight } = args;
@@ -237,6 +238,7 @@ ${ADDRESS_HELPERS}
   };
 
 ${CLICKABLE_HELPERS}
+${LINK_LEAVES}
 
   // Track each element's source root so we can stamp frameUrl and offset
   // the rect later. Parallel arrays beat decorating DOM elements with
@@ -328,6 +330,7 @@ ${CLICKABLE_HELPERS}
     };
     if (root && root.frameUrl !== undefined) entry.frameUrl = root.frameUrl;
     if (ids) entry.ids = ids;
+    if (linkLeaves(el)) entry.leaves = true;
     const state = computeState(el);
     if (state) entry.state = state;
     out.push(entry);

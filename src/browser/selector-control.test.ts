@@ -61,6 +61,11 @@ describe.each(ROUTES)("the control a click by selector lands on (%s)", (_route, 
     expect(await at(`<div class=pay>Apply coupon <button data-box="0 0 20 20">日本語</button></div>`)).toMatchObject({ tag: "DIV" });
   });
 
+  it("a link, saying whether it only goes to another page", async () => {
+    expect(await at(`<a class=pay href="https://news.example/a">Новости</a>`)).toMatchObject({ tag: "A", leaves: true });
+    expect(await at(`<a class=pay href="#">Удалить</a>`)).toMatchObject({ tag: "A", leaves: false });
+  });
+
   it("the field of a label", async () => {
     expect(await at(`<label class=pay><input type=checkbox data-box="0 0 0 0"> Согласен</label>`)).toMatchObject({ tag: "INPUT", type: "checkbox" });
   });

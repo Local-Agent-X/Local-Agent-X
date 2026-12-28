@@ -41,6 +41,8 @@ export interface RawElement {
    *  resolution still fails, the rect (which we recompute in main-page
    *  coordinates below) lets the coords fallback hit the right pixel. */
   frameUrl?: string;
+  /** A link that only goes to another page (link-leaves.ts). */
+  leaves?: boolean;
 }
 
 /**

@@ -172,12 +172,13 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           const look = () => (observed ??= manager.observe());
           const verificationBlock = await humanVerificationBlock(action, manager, args, look);
           if (verificationBlock) return verificationBlock;
-          const orderGate = await purchaseGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look, (selector) => manager.controlAt(selector));
+          const find = (selector: string) => manager.controlAt(selector);
+          const orderGate = await purchaseGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look, find);
           if (orderGate.kind === "halt") return orderGate.result;
           // A personal agent's own rules (agent-gates.ts): a site the user took
           // away from it, and a send, post, delete or submit it must ask for.
           const agentHalt = blockedSiteBlock(action, manager.getCurrentUrl(), sessionId)
-            ?? await agentCommitGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look);
+            ?? await agentCommitGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look, find, orderGate.kind !== "none");
           if (agentHalt) return agentHalt;
           const toolMs = getToolTimeout(BROWSER_TOOL_NAME);
           // ONE budget for every bridge op this action issues. A screenshot

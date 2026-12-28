@@ -244,6 +244,7 @@ export class ObservationRegistry {
       offscreenCount,
       totalCount: newRefs.size,
       currentRefs: [...newRefs.values()],
+      resolveRef: (id) => this.recoverStaleRef(id),
       viewport,
       viewportChanged: !isInitial && viewportChanged,
       obstructions,
@@ -291,6 +292,7 @@ export class ObservationRegistry {
           rect: el.rect,
           xpath: el.xpath,
           ids: el.ids,
+          leaves: el.leaves,
           lastSeen: this.observationCount,
           ...(el.frameUrl !== undefined ? { frameUrl: el.frameUrl } : {}),
         };
@@ -308,6 +310,7 @@ export class ObservationRegistry {
           type: el.type,
           xpath: el.xpath,
           ids: el.ids,
+          leaves: el.leaves,
           inViewport: el.inViewport,
           rect: el.rect,
           lastSeen: this.observationCount,

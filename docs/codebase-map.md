@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2797 non-test source files · 14 oversized · 358 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2800 non-test source files · 14 oversized · 358 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,8 +21,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 258 | 39 | XL |  |
 | `src/security/` | 247 | 94 | XL | 2 |
-| `src/tools/` | 216 | 324 | XL | 3 |
-| `src/session/` | 208 | 28 | L |  |
+| `src/tools/` | 216 | 326 | XL | 3 |
+| `src/session/` | 209 | 28 | L |  |
 | `src/tool-execution/` | 153 | 117 | XL | 2 |
 | `src/canonical-loop/` | 120 | 359 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
@@ -31,7 +31,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/memory/` | 103 | 183 | XL | 1 |
 | `src/data-lineage/` | 82 | 18 | L |  |
 | `src/agency/` | 73 | 63 | XL |  |
-| `src/browser/` | 67 | 114 | XL | 1 |
+| `src/browser/` | 68 | 115 | XL | 1 |
 | `src/chat-ws/` | 67 | 25 | L |  |
 | `src/local-runtimes/` | 57 | 37 | XL |  |
 | `src/broker-transport/` | 56 | 59 | XL | 1 |
@@ -41,8 +41,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/auth/` | 43 | 14 | L |  |
 | `src/desktop-contract/` | 41 | 15 | M |  |
 | `src/agents/` | 39 | 52 | XL |  |
+| `src/autonomy/` | 38 | 7 | M |  |
 | `src/inbox/` | 38 | 9 | L |  |
-| `src/autonomy/` | 37 | 7 | M |  |
 | `src/app-runtime/` | 34 | 16 | L |  |
 | `src/context-manager/` | 34 | 20 | L |  |
 | `src/protocols/` | 32 | 53 | XL |  |
@@ -321,6 +321,7 @@ job. Comments are free: never cut them to fit.
 - `src/agency/worktree-lifecycle.ts` — 320+ code lines (cap 350)
 - `src/auto-build/workflow-resolver.ts` — 320+ code lines (cap 350)
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)
+- `src/browser/extract-script.ts` — 320+ code lines (cap 350)
 - `src/browser/manager.ts` — 320+ code lines (cap 350)
 - `src/canonical-loop/adapters/tool-call-text-corpus.ts` — 320+ code lines (cap 350)
 - `src/memory/tools/forget.ts` — 320+ code lines (cap 350)
@@ -333,7 +334,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/edit-tools.ts` — 320+ code lines (cap 350)
 - `src/whatsapp-bridge/index.ts` — 320+ code lines (cap 350)
 - `src/auto-build/agents/chunk-runner.ts` — 310+ code lines (cap 350)
-- `src/browser/extract-script.ts` — 310+ code lines (cap 350)
 - `src/browser/in-app-resolve-scripts.ts` — 310+ code lines (cap 350)
 - `src/canonical-loop/process-execution-backend.ts` — 310+ code lines (cap 350)
 - `src/canonical-loop/scheduler.ts` — 310+ code lines (cap 350)

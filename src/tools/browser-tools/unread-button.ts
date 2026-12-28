@@ -44,19 +44,19 @@ const OTHER_SCRIPT_LETTER = /[^\P{L}\p{Script=Latin}\p{Script=Common}\p{Script=I
 /** English, and the tags that say no language was determined. */
 const NOT_FOREIGN = new Set(["en", "eng", "und", "mul", "mis", "zxx"]);
 
-function declaresForeign(lang: string): boolean {
+export function declaresForeign(lang: string): boolean {
   const primary = /^([a-z]{2,3})(?:[-_]|$)/i.exec(lang.trim())?.[1].toLowerCase();
   return primary !== undefined && !NOT_FOREIGN.has(primary);
 }
 
-function cannotRead(name: string, langs: readonly string[]): boolean {
+export function cannotRead(name: string, langs: readonly string[]): boolean {
   const shown = visibleName(name);
   return OTHER_SCRIPT_LETTER.test(shown) || (langs.some(declaresForeign) && /\p{L}/u.test(shown));
 }
 
 /** The languages a listed control's document may declare: a frame is known by
  *  its address, and two can share one. */
-function langsOf(ref: DurableRef, page: PageFacts | undefined): string[] {
+export function langsOf(ref: DurableRef, page: PageFacts | undefined): string[] {
   if (!page) return [];
   return ref.frameUrl === undefined ? [page.lang] : page.frames.filter((f) => f.url === ref.frameUrl).map((f) => f.lang);
 }

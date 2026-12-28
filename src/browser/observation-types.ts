@@ -35,6 +35,8 @@ export interface DurableRef {
    *  iframe's `src` URL (or "" for srcdoc / about:blank). actions.ts
    *  uses this to scope locators into the right Playwright Frame. */
   frameUrl?: string;
+  /** A link that only goes to another page (link-leaves.ts). */
+  leaves?: boolean;
 }
 
 /** A sub-scan that failed during observe. The observation still returns
@@ -57,6 +59,9 @@ export interface BrowserObservation {
   totalCount: number;
   /** All current refs — used by format() to resolve obstruction button XPaths to refs. */
   currentRefs: DurableRef[];
+  /** The live control an action on ref `id` finds again when the page no longer
+   *  lists that number, without acting on it. Undefined when there is none. */
+  resolveRef?(id: number): DurableRef | undefined;
   /** Every current ref with inViewport===true, present on BOTH the initial and
    *  diff paths (unlike `full`, which is initial-only). observe.ts groups THIS
    *  into role buckets so a scroll — which adds nothing to the DOM, it just

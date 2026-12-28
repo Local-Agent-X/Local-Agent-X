@@ -18,8 +18,7 @@ export interface PageFacts {
   /** The page shows a card field or a frame granted payment. */
   takesCard: boolean;
   /** Each frame of the page's own origin the snapshot lists controls from, by
-   *  the address a control's `frameUrl` carries, and the language it declares.
-   *  Empty on a page that takes no card. */
+   *  the address a control's `frameUrl` carries, and the language it declares. */
   frames: Array<{ url: string; lang: string }>;
 }
 
@@ -56,7 +55,7 @@ export const PAGE_FACTS_SOURCE = `
       // Not documentElement: an image the page names that would answer for it.
       const langOf = (doc) => { const root = doc.querySelector(':root'); return (root && root.getAttribute('lang')) || ''; };
       const takes = takesCard(document, 0);
-      const frames = takes ? [...document.querySelectorAll('iframe, frame')].map((f) => ({ url: f.getAttribute('src') || '', doc: docIn(f) })) : [];
+      const frames = [...document.querySelectorAll('iframe, frame')].map((f) => ({ url: f.getAttribute('src') || '', doc: docIn(f) }));
       return { lang: langOf(document), takesCard: takes, frames: frames.filter((f) => f.doc).map((f) => ({ url: f.url, lang: langOf(f.doc) })) };
     };`;
 

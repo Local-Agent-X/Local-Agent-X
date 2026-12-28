@@ -87,6 +87,35 @@ describe("other controls the page did not mark up", () => {
 	});
 });
 
+describe("a link that only goes to another page", () => {
+	const A = `href="https://news.example/a"`;
+	const leaves = (html: string) => { document.body.innerHTML = html; return extract().filter((e) => e.tag === "A").map((e) => e.leaves === true); };
+
+	it.each([A, `${A} target="_blank" class="x" rel="next" title="n" style="color:red" role="link" tabindex="0" aria-label="n" itemprop="url" accesskey="n"`,
+		...["data-v-7ba5bd90", "data-ved", "data-testid", "data-turbo", "data-anything", "download", "type", "ng-class", "hx-boost", "hx-target", "wire:navigate"].map((name) => `${A} ${name}="1"`)])("is marked: %s", (attrs) => {
+		expect(leaves(`<a ${attrs}>n <b class="c" data-x="1">x</b></a>`)).toEqual([true]);
+	});
+
+	it.each(["ping", "onfocus", "onmouseover", "onclick", "onmousedown", "onpointerup", "onkeydown", "onsubmit", "@click", "@click.prevent", "v-on:click", "ng-click", "data-ng-click", "wire:click", "wire:click.prevent", "x-on:click", "jsaction", "hx-get", "hx-delete", "data-hx-post",
+		"data-method", "data-turbo-method", "data-remote", "up-method", "data-confirm", "data-turbo-confirm", "formaction"])(
+		"is not marked with an attribute that names an action: %s", (name) => { expect(leaves(`<a ${A} ${name}="1">n</a>`)).toEqual([false]); });
+
+	it.each([`href="#"`, `href="#!"`, `href="#del"`, `href=""`, `href="javascript:void(0)"`, `href="mailto:a@b.example"`, `href="tel:1"`, `tabindex="0"`])("is not marked when it goes to no other page: %s", (attrs) => {
+		expect(leaves(`<a ${attrs}>n</a>`)).toEqual([false]);
+		expect(leaves(`<base href="https://news.example/"><a ${attrs}>n</a>`)).toEqual([false]);
+	});
+
+	it("goes by what is in it and by press handlers around it, not by what the page as a whole carries", () => {
+		expect(leaves(`<a ${A}>n<button>x</button></a>`)).toEqual([false]);
+		expect(leaves(`<a ${A}>n<span onclick="1">x</span></a>`)).toEqual([false]);
+		for (const name of ["onclick", "@click", "v-on:click.stop", "hx-get", "data-hx-post", "wire:click", "ng-click"]) {
+			expect(leaves(`<div ${name}="1"><p><a ${A}>n</a></p></div>`), name).toEqual([false]);
+			expect(leaves(`<a ${A}>n<b><i ${name}="1">x</i></b></a>`), name).toEqual([false]);
+		}
+		for (const attr of ["data-bs-theme", "ng-version", "data-turbo", "hx-boost", "hx-target", "jsaction", "onload", "onscroll", "onfocus"]) expect(leaves(`<main ${attr}="1"><a ${A}>n</a></main>`), attr).toEqual([true]);
+	});
+});
+
 describe("what stays out", () => {
 	it("a decorative icon nobody can click", () => {
 		document.body.innerHTML = `<p>Rated <i class="fa fa-star" data-box="12x12"></i></p>`;

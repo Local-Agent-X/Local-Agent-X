@@ -18,8 +18,10 @@
  *
  * What rule 2 reads is the control's name: its label for a click by ref, the
  * text of a click_text or an `act`, a selector, page script, and for Enter the
- * controls on the page. A control with no name, or one named something no
- * pattern here knows, is not recognised: this narrows what an agent does
+ * controls on the page. Those names are English. A click on a control whose
+ * name the app cannot read whole may do any of the five, so it is asked about
+ * as well (unread-control.ts). A control with no name, or one with an English
+ * name no pattern here knows, is not recognised: this narrows what an agent does
  * unasked in a signed-in browser, it is not a proof that nothing gets sent.
  * A miss the other way (a search form's "Submit") costs one extra question.
  */
@@ -32,6 +34,9 @@ import { boundAgentBrowser, boundAgentReadOnlyTrusted } from "../../session/agen
 import { blockedSiteOf, blockedSiteRefusal } from "../../agents/personal-browser.js";
 import { rowOfName } from "../../browser/ref-row.js";
 import { blocked, declined, needsUser } from "../result-helpers.js";
+import { cardName, visibleName } from "./card-name.js";
+import { unreadControlOf } from "./unread-control.js";
+import type { PageLook, SelectorLook } from "./unread-button.js";
 import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
 import { consentOfRisk } from "../../autonomy/agent-in-command.js";
 
@@ -92,9 +97,29 @@ const ACTIVATION_KEY = /^(?:(?:control|ctrl|meta|cmd|command)\+)?(?:enter|return
 const SENT_BY_KEY: ReadonlySet<ToolRisk> = new Set(["external-comms", "publish"]);
 
 type Look = () => Promise<Pick<BrowserObservation, "currentRefs">>;
+type AgentLook = () => Promise<Pick<BrowserObservation, "currentRefs" | "page" | "resolveRef">>;
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const byControl = (name: string): CommitKind | undefined => KINDS.find((kind) => kind.control.test(name));
 const byPhrase = (words: string): CommitKind | undefined => KINDS.find((kind) => kind.phrase.test(words));
+
+/** Whether the English words a name is recognised by are all of it: "Send" on a
+ *  German page is read whole, "Post löschen" is not. */
+function readsWhole(name: string): boolean {
+  const rest = KINDS.reduce((left, kind) => left.replace(kind.control, " ").replace(new RegExp(kind.phrase, "gi"), " "), visibleName(name));
+  return !/\p{L}/u.test(rest);
+}
+
+/** The page with a ref it no longer lists standing for the control a click on
+ *  that number finds again and presses. */
+function withRecovered(args: Record<string, unknown>, look: AgentLook): PageLook {
+  if (args.ref === undefined || args.ref === null) return look;
+  return async () => {
+    const seen = await look();
+    const id = Number(args.ref);
+    const now = seen.currentRefs.some((r) => r.id === id) ? undefined : seen.resolveRef?.(id);
+    return now ? { ...seen, currentRefs: [...seen.currentRefs, { ...now, id }] } : seen;
+  };
+}
 
 /** The committing control this call would press: its kind and its name. */
 export async function commitControlOf(action: string, args: Record<string, unknown>, look: Look): Promise<{ kind: CommitKind; label: string } | null> {
@@ -144,8 +169,45 @@ function siteOf(url: string): string {
   try { return new URL(url).hostname.replace(/^www\./, "") || "this site"; } catch { return "this site"; }
 }
 
+/** The question about one press, as the card and the refusal put it. */
+interface CommitAsk { card: string; ask: string; blocked: string; label: string; consent: ReturnType<typeof consentOfRisk> }
+
+/** For a control named in English; null when that name asks for nothing. */
+async function namedAsk(action: string, args: Record<string, unknown>, site: string, sessionId: string, look: PageLook): Promise<CommitAsk | null> {
+  const commit = await commitControlOf(action, args, look);
+  if (!commit || !decisionRequiresPrompt(getRiskDecision(commit.kind.risk, sessionId))) return null;
+  // Submitting a form on a site the user trusts this agent to work on is its
+  // job (Apply, Save, Confirm in the inventory system it enters invoices in),
+  // and so is taking a line back off what it is filling in.
+  // Deleting, paying, sending a message and publishing still ask, there too.
+  if ((commit.kind.risk === "network-write" || removesALine(commit.label)) && boundAgentReadOnlyTrusted(sessionId, [site])) return null;
+  const ask = `Press "${commit.label}" on ${site}. This would ${commit.kind.doing} there, and this agent asks before it does that.`;
+  return {
+    ask, card: `${ask} Approve only if this is what you want done.`, label: commit.label, consent: consentOfRisk(commit.kind.risk),
+    blocked: `pressing "${commit.label}" on ${site} would ${commit.kind.doing}, and that waits for the user's yes.`,
+  };
+}
+
+/** For a control the app cannot read, while the agent must ask before any of the
+ *  five kinds. The page's name for it comes last: nothing follows it that it
+ *  could pretend to be. */
+async function unreadAsk(action: string, args: Record<string, unknown>, site: string, sessionId: string, look: PageLook, find: SelectorLook): Promise<CommitAsk | null> {
+  const asked = KINDS.filter((kind) => decisionRequiresPrompt(getRiskDecision(kind.risk, sessionId)));
+  const press = asked.length > 0 ? await unreadControlOf(action, args, look, find, readsWhole) : null;
+  if (!press) return null;
+  const label = cardName(press.label) || "a button with no visible name";
+  const name = press.named ? `The page names the button "${label}"` : `The agent finds the button by "${label}"`;
+  const card = `Press a button on ${site}. The app cannot read what this button does; it may ${asked.map((kind) => kind.doing).join(", ")}, ` +
+    `and this agent asks before it does that. Approve only if you know what it does and want it done. ${name}`;
+  return {
+    ask: card, card, label, consent: asked.some((kind) => kind.risk === "money") ? "money" : "action",
+    blocked: `the app cannot read what this button on ${site} does, so pressing it waits for the user's yes. ${name}`,
+  };
+}
+
 /**
- * Ask for a personal agent's press of a committing control, or let it through:
+ * Ask for a personal agent's press of a committing control, or of one the app
+ * cannot read, or let it through:
  * the session is no personal agent's, the control commits nothing, the user
  * set the agent free for that kind of action, or the user already said yes to
  * this call from the inbox. Returns the result to hand back when it may not
@@ -157,37 +219,36 @@ export async function agentCommitGate(
   pageUrl: string,
   sessionId: string,
   onEvent: ((e: { type: string; [k: string]: unknown }) => void) | undefined,
-  look: Look,
+  look: AgentLook,
+  find: SelectorLook = async () => null,
+  /** The order card just had a yes for this very button: not asked again about a
+   *  name the app cannot read. A kind it reads in English is asked as ever. */
+  unreadAllowed = false,
 ): Promise<ToolResult | null> {
   if (!boundAgentBrowser(sessionId) || userGrantOf(args) !== undefined) return null;
-  const commit = await commitControlOf(action, args, look);
-  if (!commit || !decisionRequiresPrompt(getRiskDecision(commit.kind.risk, sessionId))) return null;
   const site = siteOf(pageUrl);
-  // Submitting a form on a site the user trusts this agent to work on is its
-  // job (Apply, Save, Confirm in the inventory system it enters invoices in),
-  // and so is taking a line back off what it is filling in.
-  // Deleting, paying, sending a message and publishing still ask, there too.
-  if ((commit.kind.risk === "network-write" || removesALine(commit.label)) && boundAgentReadOnlyTrusted(sessionId, [site])) return null;
-  const ask = `Press "${commit.label}" on ${site}. This would ${commit.kind.doing} there, and this agent asks before it does that.`;
+  const page = withRecovered(args, look);
+  const says = await namedAsk(action, args, site, sessionId, page) ?? (unreadAllowed ? null : await unreadAsk(action, args, site, sessionId, page, find));
+  if (!says) return null;
   if (!onEvent || unattendedCall(args)) {
     return needsUser(blocked(
-      `BLOCKED: pressing "${commit.label}" on ${site} would ${commit.kind.doing}, and that waits for the user's yes.`,
+      `BLOCKED: ${says.blocked}`,
       { layer: "browser-agent-commit", browserStatus: "approval-required", recovery: "This run cannot ask the user. Leave everything ready (the draft written, the form filled) and say in your report what is waiting; their Approve in the inbox presses it once." },
-    ), ask);
+    ), says.ask);
   }
   const outcome = await getApprovalManager().requestApprovalDetailed({
     toolName: "browser.agent_commit",
     toolCallId: toolCallIdOf(args) ?? `browser-commit-${sessionId}`,
     sessionId,
-    context: `${ask} Approve only if this is what you want done.`,
-    args: { action, site, control: commit.label },
+    context: says.card,
+    args: { action, site, control: says.label },
     alwaysAsk: true,
-    consent: consentOfRisk(commit.kind.risk),
+    consent: says.consent,
     emit: onEvent as (event: ServerEvent) => void,
   });
   if (outcome.approved) return null;
   return declined(
-    `The user did not approve pressing "${commit.label}" on ${site}; it was not pressed. Do not press it another way. Ask them what they want.`,
+    `The user did not approve pressing "${says.label}" on ${site}; it was not pressed. Do not press it another way. Ask them what they want.`,
     { layer: "browser-agent-commit", browserStatus: "declined" },
   );
 }

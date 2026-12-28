@@ -49,6 +49,12 @@ describe("below the page itself", () => {
     expect((await scanFrames(page)).page.takesCard).toBe(true);
   });
 
+  it("lists each frame's language on a page that takes no card too", async () => {
+    dom.document.body.innerHTML = `<div style="visibility: visible"><iframe src="about:blank"></iframe></div>`;
+    inside(doc.querySelectorAll("iframe")[0], "", "fr");
+    expect((await scanFrames(page)).page).toMatchObject({ takesCard: false, frames: [{ url: "about:blank", lang: "fr" }] });
+  });
+
   it("finds one two frames down, and lists each frame's own language", async () => {
     dom.document.body.innerHTML = `<div style="visibility: visible"><iframe name=pay></iframe><iframe name=ad></iframe></div>`;
     const [pay, ad] = Array.from(doc.querySelectorAll("iframe"));

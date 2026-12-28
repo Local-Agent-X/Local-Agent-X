@@ -5,6 +5,7 @@
  * what the click lands on and what that is called, is one script run in the page.
  */
 import type { Page } from "playwright";
+import { LINK_LEAVES } from "./link-leaves.js";
 import { selectorQuery, selectorTextHint } from "./selector-compat.js";
 
 export interface SelectorControl {
@@ -15,6 +16,8 @@ export interface SelectorControl {
   name: string;
   /** The language the control's own document declares; "" when none. */
   lang: string;
+  /** A link that only goes to another page (link-leaves.ts). */
+  leaves?: boolean;
 }
 
 /** The control; `{ text }` when the click would fall back to the selector's own
@@ -35,6 +38,7 @@ export type SelectorAnswer = SelectorControl | { text: string } | null;
  */
 const LANDING_CONTROL = String.raw`(hit) => {
 	const SHORT = 120;
+${LINK_LEAVES}
 	const CONTROL = 'button, a, input, select, textarea, summary, ' +
 		['button', 'link', 'menuitem', 'tab', 'option', 'checkbox', 'radio', 'switch'].map((r) => '[role="' + r + '"]').join(', ');
 	const at = (el, name) => el.getAttribute(name) || '';
@@ -84,6 +88,7 @@ const LANDING_CONTROL = String.raw`(hit) => {
 	return {
 		tag: el.tagName, type: String(el.type || ''), role: el.isContentEditable ? 'textbox' : at(el, 'role'),
 		name: name.slice(0, 400), lang: root ? at(root, 'lang').slice(0, 35) : '',
+		leaves: linkLeaves(el),
 	};
 }`;
 

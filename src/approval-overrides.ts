@@ -68,7 +68,7 @@ export const ALWAYS_ASK_SITES: readonly AlwaysAskSite[] = [
   },
   {
     file: "tools/browser-tools/agent-gates.ts",
-    what: "a personal agent pressing a control on a web page named for sending, publishing, deleting, paying or submitting, while that agent's approval rules say to ask for that kind of action: one card per press, naming the site and the control",
+    what: "a personal agent pressing a control on a web page named for sending, publishing, deleting, paying or submitting, while that agent's approval rules say to ask for that kind of action, or clicking a control whose name the app cannot read (another script, or a page declaring a language that is not English) while they say to ask for any of those: one card per press, naming the site and the control",
     why: "The owner's ruling for personal agents (2026-11-28): an agent drafts and waits until the user sets it free for a kind of action, one kind at a time. The card is raised only when the agent's own rules ask, so freeing the agent removes it; alwaysAsk only stops one yes in its chat from silently covering every later Send, which would free the agent without the user choosing to. An unattended run parks the press in the inbox, where the Approve presses it once.",
   },
   {

@@ -133,6 +133,7 @@ export async function runModelCall(
     result = await adapter.runTurn(wellFormedTurnInput(input), (r: AdapterReport) => {
       watchdog.noteActivity();
       if (r.kind === "heartbeat") {
+        if (r.silent) return;
         sawReasoning = true;
         if (r.writing !== undefined && monotonicNow() - lastWritingBeat >= WRITING_BEAT_MS) {
           lastWritingBeat = monotonicNow();

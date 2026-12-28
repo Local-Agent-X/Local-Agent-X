@@ -93,6 +93,13 @@ export interface EmailBody extends Omit<EmailSummary, "snippet"> {
   truncated: boolean;
   /** Attachment metadata only — names, types, sizes. Never bytes. */
   attachments: AttachmentInfo[];
+  /** How many long links the body shows by their start only. Absent when none. */
+  linksShortened?: number;
+}
+
+export interface BodyOptions {
+  /** Cut long links to their start (email-body-render.ts shortenLongLinks). */
+  shortenLinks?: boolean;
 }
 
 export interface MailboxFolder {
@@ -173,8 +180,8 @@ export async function searchMessages(
 }
 
 /** Read one message's full body as readable text. */
-export async function fetchBody(cfg: ImapCredentials, folder: string, uid: number): Promise<EmailBody> {
-  return withSession(cfg, (session) => session.fetchBody(folder, uid));
+export async function fetchBody(cfg: ImapCredentials, folder: string, uid: number, opts?: BodyOptions): Promise<EmailBody> {
+  return withSession(cfg, (session) => session.fetchBody(folder, uid, opts));
 }
 
 /**

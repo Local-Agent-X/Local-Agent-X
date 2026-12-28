@@ -166,13 +166,14 @@ export const emailSearch: ToolDefinition = {
 export const emailReadMessage: ToolDefinition = {
   name: "email_read_message",
   available: imapConfigured,
-  description: "Read one email in full from the user's configured IMAP mailbox. Takes the `uid` of a message returned by email_read or email_search and returns its readable body text plus attachment metadata (filename, type, size). Attachment contents are not downloaded.",
+  description: "Read one email in full from the user's configured IMAP mailbox. Takes the `uid` of a message returned by email_read or email_search and returns its readable body text plus attachment metadata (filename, type, size). Attachment contents are not downloaded. Very long links are cut to their start; set full_links to get them whole.",
   parameters: {
     type: "object",
     properties: {
       mailbox: MAILBOX_PARAMETER,
       uid: { type: "number", description: "UID of the message, as returned by email_read or email_search" },
       folder: { type: "string", description: "Mailbox folder the uid belongs to (default: INBOX)" },
+      full_links: { type: "boolean", description: "Give every link whole. Only when you need to open or pass on a link that came back cut (default: false)" },
     },
     required: ["uid"],
   },
@@ -186,6 +187,7 @@ export const emailReadMessage: ToolDefinition = {
     // INBOX is the folder every list defaults to, so defaulting matches where
     // the uid most likely came from.
     const folder = read.text("folder") || "INBOX";
+    const fullLinks = read.flag("full_links");
     if (read.error) return { content: `Failed to read message: ${read.error}`, isError: true };
     if (uid <= 0) {
       return {
@@ -195,10 +197,12 @@ export const emailReadMessage: ToolDefinition = {
       };
     }
     try {
-      const message: EmailBody = await fetchBody(cfg, folder, uid);
-      const payload = message.truncated
-        ? { note: "This body was cut at the size limit — the message continues beyond the text below.", ...message }
-        : message;
+      const message: EmailBody = await fetchBody(cfg, folder, uid, { shortenLinks: !fullLinks });
+      const notes = [
+        ...(message.truncated ? ["This body was cut at the size limit — the message continues beyond the text below."] : []),
+        ...(message.linksShortened ? [`${message.linksShortened} long links are cut to their start and will not open as shown. Call again with full_links: true if you need one.`] : []),
+      ];
+      const payload = notes.length > 0 ? { note: notes.join(" "), ...message } : message;
       return {
         content: JSON.stringify(payload, null, 2),
         metadata: {

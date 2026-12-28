@@ -312,7 +312,7 @@ describe("2026-09-08 tool-intent incident — the three seams hold together on t
     }
   }, 15_000);
 
-  it("D. budget: on the measured 65,536 window a step that no longer fits WITH its ~13k manifest is refused before send, never sent tool-less", async () => {
+  it("D. budget: on the measured 65,536 window a step that no longer fits WITH its ~13k manifest is refused before send, then sent smaller with every tool, never tool-less", async () => {
     const tools = incidentManifest();
     // One real step, then a tool result big enough that step 2's messages plus
     // system + manifest exceed the budget while system + messages alone fit —
@@ -322,7 +322,7 @@ describe("2026-09-08 tool-intent incident — the three seams hold together on t
     setToolDispatcher(functionToolDispatcher(dispatch));
     scriptTransport([
       toolCallStep("c1", "tool_00", "{}"),
-      textStep("must never be reached"),
+      textStep("answered from the shortened result"),
     ]);
 
     const op = makeOp("incident-d", "help");
@@ -336,21 +336,26 @@ describe("2026-09-08 tool-intent incident — the three seams hold together on t
       canonicalLoopEntry(op);
       const result = await awaitCanonicalOp(op.id, 10_000);
       await awaitIdle(5_000);
-      expect(result?.status).toBe("failed");
-      expect(readOp(op.id)?.canonical?.state).toBe("failed");
+      // One result too big for the window used to end the op here.
+      expect(result?.status).toBe("completed");
+      expect(readOp(op.id)?.canonical?.state).toBe("succeeded");
       // The refusal is the adapter's reported error, carrying the incident numbers.
       const refusal = errors.find(e => e.code === "context_window_exceeded");
       expect(refusal, `errors seen: ${JSON.stringify(errors)}`).toBeDefined();
       expect(refusal!.message).toContain("65,536");
       expect(refusal!.message).toMatch(/tools ~1[23],\d{3}/);
 
-      // Only the first step was sent — with the whole manifest. The over-budget
-      // step was refused at preflight; the old code sent it as call #2 with tools: [].
+      // The over-budget step was refused at preflight, and call #2 is that step
+      // with its result cut to fit and the whole manifest; the old code sent it
+      // whole with tools: [].
       expect(dispatch).toHaveBeenCalledTimes(1);
-      expect(mockStream).toHaveBeenCalledTimes(1);
-      expect(mockStream.mock.calls[0][0].tools).toHaveLength(40);
+      expect(mockStream).toHaveBeenCalledTimes(2);
+      for (const [sent] of mockStream.mock.calls) expect(sent.tools).toHaveLength(40);
+      const retried = JSON.stringify(mockStream.mock.calls[1][0].messages);
+      expect(retried).toContain("cut to fit the context window");
+      expect(retried.length).toBeLessThan(bigResult.length);
       const rows = readOpMessages(op.id);
-      expect(rows.some(r => text(r).includes("must never be reached"))).toBe(false);
+      expect(rows.some(r => text(r).includes("answered from the shortened result"))).toBe(true);
     } finally {
       off();
       unregisterToolsForOp(op.id);

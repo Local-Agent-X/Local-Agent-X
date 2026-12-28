@@ -46,6 +46,8 @@ const MODEL_PROVIDERS: readonly Registered[] = [
   { file: "src/canonical-loop/adapters/gemini-native-transport.ts", uses: ["outbound"], why: "the Gemini API, the configured provider" },
   { file: "src/providers/adapters/openai-http.ts", uses: ["outbound"], why: "an OpenAI-compatible provider endpoint the user configured" },
   { file: "src/providers/adapters/ollama-native.ts", uses: ["outbound"], why: "the configured Ollama endpoint (local, or the user's Ollama Cloud)" },
+  { file: "src/local-runtimes/patient-fetch.ts", uses: ["outbound"], why: "builds the connection pool, with no response time limit, that the two adapters above use for a local model; it dials nothing itself" },
+  { file: "src/canonical-loop/adapters/openai-compat/local-liveness.ts", uses: ["outbound"], why: "asks the local model runtime a chat is waiting on whether it still answers" },
   { file: "src/providers/model-catalog.ts", uses: ["outbound"], why: "lists a configured provider's models" },
   { file: "src/providers/ollama-capability-probe.ts", uses: ["outbound"], why: "asks the configured Ollama what a model supports" },
   { file: "src/providers/tool-capability-probe.ts", uses: ["outbound"], why: "probes a configured provider endpoint for tool-call support" },

@@ -33,6 +33,7 @@ describe("callOllama", () => {
       prompt: "p",
       stream: false,
       keep_alive: MODEL_KEEP_ALIVE,
+      truncate: false,
       options: { temperature: 0, num_predict: 64, num_ctx: DISPATCH_NUM_CTX },
     });
   });

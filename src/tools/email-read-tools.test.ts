@@ -518,6 +518,18 @@ describe("email_read_message", () => {
     expect(result.metadata).toMatchObject({ uid: 77, attachments: 1, truncated: false });
   });
 
+  it("cuts long tracking links and says so, and gives them whole when asked", async () => {
+    const link = `https://click.example.com/?qs=${"ab12".repeat(150)}`;
+    state.messages = [{ ...withBody, parts: { "1": `Your invoice\r\n${link}\r\n` } }];
+    const cut = payloadOf(await emailReadMessage.execute({ uid: 77 }));
+    expect(cut.body).toContain("https://click.example.com/");
+    expect(cut.body).not.toContain(link);
+    expect(cut.note).toContain("full_links");
+    const whole = payloadOf(await emailReadMessage.execute({ uid: 77, full_links: true }));
+    expect(whole.body).toContain(link);
+    expect(whole.note).toBeUndefined();
+  });
+
   it("refuses a call with no usable uid without opening a connection", async () => {
     state.messages = [withBody];
     for (const args of [{}, { uid: "abc" }, { uid: 0 }]) {

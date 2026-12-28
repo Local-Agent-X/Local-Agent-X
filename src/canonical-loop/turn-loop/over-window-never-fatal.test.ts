@@ -27,7 +27,7 @@ import { clearOverflowAttempts } from "./adapter-throw-recovery.js";
 import { compactHistory } from "./compact-history.js";
 import { clearSummaryCache } from "./compact-summary-cache.js";
 import { CONTEXT_WINDOW_EXCEEDED_CODE } from "../adapter-contract.js";
-import { classify } from "../../resilience-policy.js";
+import { classify, classifyProviderError } from "../../resilience-policy.js";
 import { getContextStatus } from "../../context-manager/status.js";
 import { summarizeOldMessages } from "../../context-manager/compaction.js";
 import type { Op } from "../../ops/types.js";
@@ -74,6 +74,27 @@ describe("the adapter's own over-window refusal is recovered, not terminal", () 
     const result = recoverReportedAdapterError(op("op-ollama"), { code: "transport_error", message, retryable: false }, 3, idle);
     expect(result?.terminalReason).toBeNull();
     clearOverflowAttempts("op-ollama");
+  });
+
+  // 2026-12-27: Ollama cut the user's message out of the front of an oversized
+  // prompt, Qwen's template then failed with a 500, and the same request was
+  // sent twelve times as if the server were busy.
+  it.each([
+    ["500 no user query found in messages", 500],
+    ["500 request (165000 tokens) exceeds the available context size (131072 tokens), try increasing it", 500],
+  ])("reads an over-window failure sent as a 500 as over-window, not busy: %s", (message, statusCode) => {
+    expect(classify(message)).toBe("contextOverflow");
+    const verdict = classifyProviderError({ message, statusCode });
+    expect(verdict).toMatchObject({ category: "contextOverflow", retryable: false, hints: { compact: true } });
+  });
+
+  // Ollama 0.40.26 has two refusals; this one names no size.
+  it("recognizes Ollama's refusal that names no size", () => {
+    expect(classify("400 the prompt is longer than the context length currently available to the model; shorten the prompt, adjust the context length in settings, or use a model with a longer context length")).toBe("contextOverflow");
+  });
+
+  it("still reads a plain 500 as the server being busy", () => {
+    expect(classifyProviderError({ message: "500 internal server error", statusCode: 500 }).category).toBe("overload");
   });
 
   it("stays bounded — a view that cannot be shrunk still ends eventually", () => {

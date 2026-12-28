@@ -24,6 +24,7 @@ import type { ImapFlow, MailboxLockObject, SearchObject } from "imapflow";
 import {
   BODY_BYTE_LIMIT,
   capEmailBody,
+  shortenLongLinks,
   collectAttachments,
   decodeBuffer,
   extractSnippet,
@@ -40,6 +41,7 @@ import { imapOptions } from "./email-transport.js";
 // real, so a value import back would close a runtime cycle. `import type` is
 // erased, so there is no cycle to reason about at all.
 import type {
+  BodyOptions,
   EmailBody,
   EmailHeader,
   EmailPage,
@@ -237,7 +239,7 @@ export interface ImapSession {
   /** Envelope-only FETCH of an explicit uid set, plus the mailbox's
    *  UIDVALIDITY. `fetchHeaders` is this without the validity. */
   resolveUids(folder: string, uids: number[]): Promise<ResolvedUids>;
-  fetchBody(folder: string, uid: number): Promise<EmailBody>;
+  fetchBody(folder: string, uid: number, opts?: BodyOptions): Promise<EmailBody>;
   moveMessages(folder: string, uids: number[], destination: string): Promise<MoveResult>;
   setFlags(folder: string, uids: number[], flags: string[], action: FlagAction): Promise<FlagResult>;
 }
@@ -310,7 +312,7 @@ function sessionOn(open: OpenConnection): ImapSession {
       });
     },
 
-    fetchBody(folder: string, uid: number): Promise<EmailBody> {
+    fetchBody(folder: string, uid: number, opts: BodyOptions = {}): Promise<EmailBody> {
       return inFolder(folder, async (client) => {
         const [msg] = await client.fetchAll(String(uid), { uid: true, envelope: true, bodyStructure: true }, { uid: true });
         if (!msg) throw new Error(`Message uid ${uid} not found in ${folder}`);
@@ -326,12 +328,15 @@ function sessionOn(open: OpenConnection): ImapSession {
         const { buf, truncated: cutOnWire } = await readCapped(download.content, BODY_BYTE_LIMIT);
         const decoded = decodeBuffer(buf, download.meta?.charset);
         const rendered = selected.isHtml ? htmlToText(decoded) : normalizePlainText(decoded);
-        const capped = capEmailBody(rendered);
+        // Links first, so the size limit is spent on what the message says.
+        const links = opts.shortenLinks ? shortenLongLinks(rendered) : { text: rendered, shortened: 0 };
+        const capped = capEmailBody(links.text);
         return {
           ...summary,
           body: capped.text,
           contentType: selected.isHtml ? "text/html" : "text/plain",
           truncated: capped.truncated || cutOnWire,
+          ...(links.shortened > 0 ? { linksShortened: links.shortened } : {}),
           attachments,
         };
       });

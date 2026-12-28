@@ -65,6 +65,7 @@ describe("the provider retry line", () => {
     feed(entry, { type: "provider_retry", attempt: 1, of: 1, waitMs: 0, retryAt: now, reason: "local_gpu_busy_build", durable: false });
     expect(text(entry._providerRetry as Notice, now)).toBe("Waiting for the build's current model call to finish");
     expect(text({ attempt: 1, of: 1, retryAt: now, durable: false, reason: "local_gpu_busy" }, now)).toBe("Waiting for the local model to finish another reply");
+    expect(text({ attempt: 1, of: 1, retryAt: now, durable: false, reason: "local_model_reading" }, now)).toBe("The local model is still reading the conversation");
   });
 
   it("parks the notice on the turn's entry and drops it when the answer starts", () => {

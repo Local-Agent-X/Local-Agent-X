@@ -106,6 +106,9 @@ export async function callOllama(
       // timeout. Same knob the residency warm path uses.
       body: JSON.stringify({
         model, prompt, stream: !!liveness, keep_alive: MODEL_KEEP_ALIVE,
+        // Refuse an oversized prompt instead of answering its tail: such an
+        // answer is discarded anyway (prompt-fit.ts), after the wait for it.
+        truncate: false,
         ...(think !== undefined ? { think } : {}),
         options: { temperature, num_predict: maxTokens, ...(numCtx !== undefined ? { num_ctx: numCtx } : {}) },
       }),

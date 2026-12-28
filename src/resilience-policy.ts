@@ -245,20 +245,23 @@ const SIGNALS: CategorySignals[] = [
     phrases: [/\bspecified using the image\/[\w.+-]+ media type\b|\bimage appears to be an? image\/[\w.+-]+ image\b/i, /\bcould not process image\b|\bunable to process (?:the )?input image\b|\bfailed to (?:load|decode|process|read) (?:the )?image\b|\binvalid[ _]image(?:_format)?\b|\bunsupported image\b|\bdoes not represent a valid image\b|\bcannot identify image file\b|\bimage\b[^.\n]{0,30}\b(?:unknown format|is corrupt(?:ed)?|(?:could not|cannot) be (?:decoded|processed|read))\b/i],
   },
   {
-    category: "overload",
-    codes: (code) => code >= 500 && code < 600,
-    phrases: [/\boverloaded?\b|\bservice unavailable\b|\b500\b|\b502\b|\b503\b|\b504\b|\b529\b|\bbad gateway\b|\bgateway time/i, /\binternal server error\b|\b(?:at|over) capacity\b/i],
-  },
-  {
     // The request is bigger than the model's window. Providers ship it as HTTP
     // 400 (Anthropic "prompt is too long: X tokens > Y maximum", OpenAI "This
     // model's maximum context length is ..."; Ollama / llama.cpp "request
     // (65541 tokens) exceeds the available context size"), so the wording
-    // decides, ahead of "model". Not retryable as sent: the turn loop
-    // compacts, then resends.
+    // decides, ahead of "model", and ahead of overload, whose bare "500" a
+    // local runtime's message may carry. Not retryable as sent: the turn loop
+    // compacts, then resends. "no user query found in messages" is a chat
+    // template (Qwen's) left with no user message, which LAX always sends: the
+    // runtime cut it out of the front to fit, and answered 500 (2026-12-27).
     category: "contextOverflow",
     codes: (code) => code === 413,
-    phrases: [/\b(payload too large|request entity too large|max(_|imum)? tokens?|content too long|prompt is too long|maximum context length|context (length|window|size)\b.{0,60}\bexceed|exceeds?\b.{0,60}\bcontext (length|window|size)|input is too long)\b/i],
+    phrases: [/\b(payload too large|request entity too large|max(_|imum)? tokens?|content too long|prompt is too long|maximum context length|context (length|window|size)\b.{0,60}\bexceed|exceeds?\b.{0,60}\bcontext (length|window|size)|input is too long)\b/i, /\bno user query found in messages\b/i, /\blonger than the context (length|window|size)\b/i, /\binput token count\b.{0,60}\bexceed/i],
+  },
+  {
+    category: "overload",
+    codes: (code) => code >= 500 && code < 600,
+    phrases: [/\boverloaded?\b|\bservice unavailable\b|\b500\b|\b502\b|\b503\b|\b504\b|\b529\b|\bbad gateway\b|\bgateway time/i, /\binternal server error\b|\b(?:at|over) capacity\b/i],
   },
   {
     // The model the request names does not exist, or this key cannot see it:
@@ -307,11 +310,11 @@ function categorize(error: unknown, providerReply: boolean): ErrorCategory {
  * Refusals whose wording is the diagnosis whatever the status says. A local
  * runtime fails a response it could not parse the model's tool call from with
  * a 500, and many report a refused image as a 500 too ("missing data required
- * for image input", "failed to load image"); read by status they would be a
- * retried overload, so a 5xx is dropped for them. A malformed tool call
+ * for image input", "failed to load image"), and an oversized prompt too; read
+ * by status they would be a retried overload, so a 5xx is dropped for them. A malformed tool call
  * drops any status, as it did before the image rows joined it.
  */
-const WORDING_OVER_5XX: ReadonlySet<ErrorCategory> = new Set(["imageCorrupt", "imageTooLarge", "imageCount", "imagesUnsupported"]);
+const WORDING_OVER_5XX: ReadonlySet<ErrorCategory> = new Set(["imageCorrupt", "imageTooLarge", "imageCount", "imagesUnsupported", "contextOverflow"]);
 
 function keepsStatus(statusCode: number | undefined, said: string): statusCode is number {
   if (typeof statusCode !== "number") return false;

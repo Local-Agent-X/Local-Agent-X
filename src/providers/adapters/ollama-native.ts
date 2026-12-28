@@ -33,6 +33,7 @@ import type { ThinkingSpec } from "../../local-runtimes/types.js";
 import { appliedContext } from "../../local-runtimes/context-sizing.js";
 import { observeChatResidency, type ReplyDecode } from "../../local-runtimes/context-sizing-adapt.js";
 import { MODEL_KEEP_ALIVE } from "../../local-runtimes/residency.js";
+import { patientFetchInit } from "../../local-runtimes/patient-fetch.js";
 import { createLogger } from "../../logger.js";
 import { providerErrorFieldsOf, readErrorBody } from "../../provider-error.js";
 import { refuseCloudModelSend } from "../../session/private-session.js";
@@ -106,6 +107,7 @@ export class OllamaNativeAdapter extends BaseAdapter {
     });
     refuseCloudModelSend("The chat model", { provider: "ollama", baseUrl: root, model: req.model });
     const post = (body: Record<string, unknown>) => fetch(`${root}/api/chat`, {
+      ...patientFetchInit(req.baseURL),
       method: "POST",
       redirect: "manual",
       headers: {

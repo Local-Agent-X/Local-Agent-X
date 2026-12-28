@@ -5,6 +5,11 @@ import { aggregateOpUsage, lastTurnUsage, opCallUsage, roundPromptTokens } from 
 import { insertOpTurn } from "./store.js";
 import { opDir } from "../ops/event-log.js";
 import type { OpTurnRow } from "./types.js";
+import { PROVIDER_IDS, type ProviderId } from "../providers/provider-ids.js";
+import { ANTHROPIC_ADAPTER_NAME } from "./adapters/anthropic/types.js";
+import { CODEX_ADAPTER_NAME } from "./adapters/codex.js";
+import { GEMINI_NATIVE_ADAPTER_NAME } from "./adapters/gemini-native.js";
+import { OPENAI_COMPAT_ADAPTER_NAME } from "./adapters/openai-compat/types.js";
 
 // op_turns live under the module-load-fixed OPS_BASE (event-log.ts), so each
 // test uses a unique opId and removes its opDir afterwards.
@@ -128,14 +133,31 @@ describe("lastTurnUsage — real context size of the LAST turn with usage", () =
 		expect(lastTurnUsage(opId)).toBeNull();
 	});
 
-	// input + cacheRead + cacheCreate + output is only a context size under
-	// Anthropic semantics (input EXCLUDES cache). OpenAI-style prompt_tokens
-	// INCLUDES cached tokens — the same sum would double-count.
-	it("refuses the anchor for non-anthropic adapters", () => {
-		const opId = "op_ltu_test_adapter";
+	// Anthropic's input EXCLUDES the cached prefix; every other adapter's
+	// INCLUDES it, so there the cached tokens are not added again. Every
+	// provider is listed with the adapter that records its usage, so a new one
+	// fails until it is.
+	const ADAPTER_OF: Record<ProviderId, string> = {
+		anthropic: ANTHROPIC_ADAPTER_NAME, "anthropic-api": ANTHROPIC_ADAPTER_NAME,
+		codex: CODEX_ADAPTER_NAME, gemini: GEMINI_NATIVE_ADAPTER_NAME,
+		openai: OPENAI_COMPAT_ADAPTER_NAME, xai: OPENAI_COMPAT_ADAPTER_NAME, local: OPENAI_COMPAT_ADAPTER_NAME,
+		"ollama-cloud": OPENAI_COMPAT_ADAPTER_NAME, custom: OPENAI_COMPAT_ADAPTER_NAME,
+	};
+	it("lists every provider", () => {
+		expect(Object.keys(ADAPTER_OF).sort()).toEqual([...PROVIDER_IDS].sort());
+	});
+	it.each(Object.entries(ADAPTER_OF))("sizes %s by its own token count (%s)", (provider, adapterName) => {
+		const opId = `op_ltu_test_provider_${provider}`;
 		cleanup.push(opId);
-		insertOpTurn(turn(opId, 0, fullUsage, { ...stamped, adapterName: "openai-compat" }));
-		expect(lastTurnUsage(opId)).toBeNull();
+		insertOpTurn(turn(opId, 0, { ...fullUsage, promptCachedTokens: 1_500 }, { ...stamped, adapterName }));
+		expect(lastTurnUsage(opId)?.contextTokens).toBe(adapterName === ANTHROPIC_ADAPTER_NAME ? 42_500 : 2_200);
+	});
+	it("refuses an adapter whose counts it does not know, and a reply that took several requests", () => {
+		cleanup.push("op_ltu_test_unknown", "op_ltu_test_legs");
+		insertOpTurn(turn("op_ltu_test_unknown", 0, fullUsage, { ...stamped, adapterName: "app_build" }));
+		insertOpTurn(turn("op_ltu_test_legs", 0, { ...fullUsage, cutOffContinuations: 1 }, { ...stamped, adapterName: OPENAI_COMPAT_ADAPTER_NAME }));
+		expect(lastTurnUsage("op_ltu_test_unknown")).toBeNull();
+		expect(lastTurnUsage("op_ltu_test_legs")).toBeNull();
 	});
 });
 

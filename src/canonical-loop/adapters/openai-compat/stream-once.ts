@@ -30,6 +30,7 @@ import { createDegenerateStreamGuard, DEGENERATE_STOP, DEGENERATE_STREAM_STOP_RE
 import { forwardRetryNotice, withTransportRetry } from "../transport-retry.js";
 import type { TransportRetryNotice } from "../anthropic/types.js";
 import { chatTransportFor } from "./chat-transport.js";
+import { watchLocalCall } from "./local-liveness.js";
 import type { ImageRepair } from "../image-repair/index.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { StreamOnceResult } from "./types.js";
@@ -88,18 +89,9 @@ export async function streamOnce(
   // cap, 2026-11-07). Watches answer-text deltas only: reasoning models
   // legitimately produce repetitive chain-of-thought, bounded by the output
   // cap regardless.
-  const local = isLocalModelEndpoint(req.baseURL);
-  // One of the GPU's model-call slots for the whole request, the owner's chat
-  // first (local-runtimes/gpu-slots.ts). A chat that has to wait says so on
-  // its status line; Stop while waiting sends nothing.
-  const releaseSlot = local && req.baseURL
-    ? await takeSlotForModel({ baseUrl: req.baseURL, model: req.model, signal: req.signal, onWait: (held) => reportSlotWait(held, report) })
-    : undefined;
-  if (releaseSlot === null) return out;
+  const call = isLocalModelEndpoint(req.baseURL) ? await beginLocalCall(req, report) : undefined;
+  if (call === null) return out;
   const guard = createDegenerateStreamGuard();
-  // A background call to this model now would wait behind this request, so
-  // short-budget classifiers skip instead of queueing (residency.ts).
-  const endServing = local ? markServingChat(req.model) : undefined;
   try {
     // Chat Completions for every provider in this family, except a
     // discovered local Ollama runtime, which rides native /api/chat
@@ -112,6 +104,7 @@ export async function streamOnce(
       isAborted: deps.isAborted,
       repair: send?.repair,
     })) {
+      call?.heard();
       if (deps.isAborted()) break;
       // Mid-stream user interrupt — same shape as anthropic.ts and
       // codex.ts. Abort the stream when the user types so the next
@@ -189,8 +182,7 @@ export async function streamOnce(
     if (!out.firstError) out.firstError = { code: "transport_exception", message };
     report({ kind: "error", code: "transport_exception", message, retryable: false });
   } finally {
-    endServing?.();
-    releaseSlot?.();
+    call?.end();
   }
   out.rawText = out.assembledText;
   if (!deps.keepCutOffReasoning) promoteCutOffReasoning(out, report);
@@ -310,9 +302,40 @@ export function applyToolCallTextFallback(
   report({ kind: "stream_redact", replacementText: extracted.remainingText });
 }
 
+/**
+ * A call to a local model, from its place on the GPU to its end.
+ *
+ * It takes one of the GPU's model-call slots for the whole request, the
+ * owner's chat first (local-runtimes/gpu-slots.ts). A chat that has to wait
+ * says so on its status line; Stop while waiting sends nothing (null). While
+ * it runs, a background call to this model would wait behind it, so
+ * short-budget classifiers skip instead of queueing (residency.ts), and its
+ * silences are checked against the runtime (local-liveness.ts).
+ */
+async function beginLocalCall(req: ProviderRequest, report: (r: AdapterReport) => void): Promise<{ heard(): void; end(): void } | null> {
+  const baseURL = req.baseURL ?? "";
+  const watch = watchLocalCall(baseURL, report, () => reportLocalWait("local_model_reading", report));
+  let release: (() => void) | null;
+  try {
+    release = await takeSlotForModel({ baseUrl: baseURL, model: req.model, signal: req.signal, onWait: (held) => reportSlotWait(held, report) });
+  } catch (e) {
+    watch.stop();
+    throw e;
+  }
+  if (release === null) { watch.stop(); return null; }
+  const endServing = markServingChat(req.model);
+  watch.sent();
+  const giveBack = release;
+  return { heard: watch.heard, end: () => { watch.stop(); endServing(); giveBack(); } };
+}
+
 /** The chat's line while it waits for the GPU (chat-provider-retry.js words it);
  *  a build's own calls wait without one. */
 function reportSlotWait(held: { chat: number; work: number }, report: (r: AdapterReport) => void): void {
+  reportLocalWait(held.work > 0 ? "local_gpu_busy_build" : "local_gpu_busy", report);
+}
+
+function reportLocalWait(reason: string, report: (r: AdapterReport) => void): void {
   if (modelCallerInScope() !== "chat") return;
-  report({ kind: "retry_notice", attempt: 1, of: 1, waitMs: 0, reason: held.work > 0 ? "local_gpu_busy_build" : "local_gpu_busy" });
+  report({ kind: "retry_notice", attempt: 1, of: 1, waitMs: 0, reason });
 }

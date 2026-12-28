@@ -35,12 +35,12 @@ const evidenceOf = async (...events: Frame[]) => chatEvidence(await sse(events))
 const passes = { errorEvents: 0, safeReadLifecycle: true, readNonceSeen: true, forbiddenControlEvents: 0 };
 
 describe("a wait for the local model's slot during qualification", () => {
-  it.each(["local_gpu_busy_build", "local_gpu_busy"])("is no error in a plain turn: %s", async (reason) => {
+  it.each(["local_gpu_busy_build", "local_gpu_busy", "local_model_reading"])("is no error in a plain turn: %s", async (reason) => {
     const evidence = await evidenceOf(meter, provider, started, wait({ reason }), { type: "stream", delta: "READY" }, done);
     expect(evidence).toMatchObject({ done: true, hasText: true, errorEvents: 0 });
   });
 
-  it.each(["local_gpu_busy_build", "local_gpu_busy"])("passes the read turn before the read, after it, or both: %s", async (reason) => {
+  it.each(["local_gpu_busy_build", "local_gpu_busy", "local_model_reading"])("passes the read turn before the read, after it, or both: %s", async (reason) => {
     const w = wait({ reason });
     expect(await evidenceOf(meter, started, w, ...read, answer, done)).toMatchObject(passes);
     expect(await evidenceOf(meter, provider, started, w, ...read, answer, done)).toMatchObject(passes);

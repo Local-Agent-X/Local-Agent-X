@@ -1,10 +1,11 @@
+import { attemptPress, pressByClick, reportPress } from "./single-press.js";
 import { controlAtLocator, type SelectorAnswer } from "./selector-control.js";
 import type { Page, BrowserContext, Response } from "playwright";
 import { ObservationRegistry, type BrowserObservation } from "./observation.js";
 import { fingerprintPage, scrollPage, clickRefOn, fillRefOn, selectRefOn, clickTextOn, uploadRefOn } from "./interactions.js";
 import { relayInputCdp, type RelayedInput } from "./relayed-input.js";
-import { pressKeyCdp, type KeyPress } from "./key-press.js";
-import { installDialogHandler, handleNextDialog } from "./dialog-handler.js";
+import { pressKeyCdp, type KeyPress, type PressLook } from "./key-press.js";
+import { installDialogHandler, handleNextDialog, pendingDialogs } from "./dialog-handler.js";
 import { installRequestGuard } from "./guards.js";
 import { wirePopupAdoption } from "./manager-popups.js";
 import { closeCdpTab, openCdpTab, type CdpTabHost } from "./manager-tabs.js";
@@ -122,6 +123,13 @@ export class BrowserManager implements BrowserBackend {
     return this.adoptPage(page);
   }
 
+  /** The page a press goes to. Behind an open dialog the page answers nothing,
+   *  `getPage`'s look at it included, and the press then says so (single-press.ts). */
+  private async pressPage(): Promise<Page> {
+    const page = this.activePage();
+    return page && pendingDialogs(page).length > 0 ? page : this.getPage();
+  }
+
   async getPage(engine?: BrowserEngine): Promise<Page> {
     if (engine && engine !== this.currentEngine && this.context) {
       await this.close();
@@ -232,12 +240,16 @@ export class BrowserManager implements BrowserBackend {
   }
 
   async click(selector: string): Promise<string> {
-    const page = await this.getPage();
-    await page.waitForSelector(selector, { state: "visible", timeout: 5000 });
-    await page.click(selector, { timeout: ACTION_TIMEOUT });
-    await page.waitForTimeout(1000);
-    const snap = await this.snapshot();
-    return `Clicked: ${selector}\nPage: ${page.url()}\n\n${snap}`;
+    const page = await this.pressPage();
+    const reach = await attemptPress(page, async () => {
+      await page.waitForSelector(selector, { state: "visible", timeout: 5000 });
+      return pressByClick(page, ACTION_TIMEOUT, (timeout) => page.click(selector, { timeout }));
+    });
+    return reportPress(page, reach, `Clicked: ${selector}`, async () => {
+      await page.waitForTimeout(1000);
+      const snap = await this.snapshot();
+      return `Clicked: ${selector}\nPage: ${page.url()}\n\n${snap}`;
+    });
   }
 
   async controlAt(selector: string): Promise<SelectorAnswer> {
@@ -304,8 +316,8 @@ export class BrowserManager implements BrowserBackend {
     return scrollPage(await this.getPage(), this.registry, opts);
   }
 
-  async pressKey(press: KeyPress): Promise<string> {
-    return pressKeyCdp(await this.getPage(), press);
+  async pressKey(press: KeyPress, look?: PressLook): Promise<string> {
+    return pressKeyCdp(await this.pressPage(), press, { look });
   }
 
   async relayInput(input: RelayedInput): Promise<void> {
@@ -313,7 +325,7 @@ export class BrowserManager implements BrowserBackend {
   }
 
   async clickByRef(ref: number): Promise<InteractionResult> {
-    return clickRefOn(await this.getPage(), this.registry, ref);
+    return clickRefOn(await this.pressPage(), this.registry, ref);
   }
 
   async fillByRef(ref: number, value: string): Promise<InteractionResult> {
@@ -325,11 +337,11 @@ export class BrowserManager implements BrowserBackend {
   }
 
   async clickByText(text: string): Promise<InteractionResult> {
-    return clickTextOn(await this.getPage(), this.registry, text);
+    return clickTextOn(await this.pressPage(), this.registry, text);
   }
 
   async uploadByRef(ref: number, files: string[]): Promise<InteractionResult> {
-    return uploadRefOn(await this.getPage(), this.registry, ref, files);
+    return uploadRefOn(await this.pressPage(), this.registry, ref, files);
   }
 
   // Console/network capture rides the desktop's WebContentsView plumbing — so

@@ -20,7 +20,7 @@ function fakePage(clickable: boolean): { page: Page; clickTimeouts: number[] } {
     click({ timeout }: { timeout: number }) {
       clickTimeouts.push(timeout);
       if (clickable) return Promise.resolve();
-      return new Promise((_, reject) => setTimeout(() => reject(new Error("not actionable")), timeout));
+      return new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout exceeded.\nCall log:\n  - attempting click action\n  - <div></div> intercepts pointer events")), timeout));
     },
   };
   const page = {

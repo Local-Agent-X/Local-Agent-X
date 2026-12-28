@@ -6,10 +6,11 @@
  */
 import type { Page } from "playwright";
 import { ObservationRegistry } from "./observation.js";
-import { clickRef, fillRef, uploadRef, clickByText as clickByTextAction } from "./actions.js";
+import { clickRef, fillRef, uploadRef, clickByText as clickByTextAction, type ActionResult } from "./actions.js";
 import { basename } from "node:path";
 import { waitForStability } from "./stability.js";
 import type { InteractionResult, ScrollOptions } from "./backend.js";
+import { attemptPress, NotPressed, reportPress, timeForAnotherTry } from "./single-press.js";
 
 // Cheap progress fingerprint: URL + title + text length + a hash of the page
 // text + element count + scroll position + checked-input count +
@@ -82,18 +83,39 @@ export async function scrollPage(page: Page, registry: ObservationRegistry, opts
 }
 
 export async function clickRefOn(page: Page, registry: ObservationRegistry, ref: number): Promise<InteractionResult> {
-  let result = await clickRef(page, registry, ref);
-  if (!result.ok) {
-    await registry.observe(page);
-    result = await clickRef(page, registry, ref);
-  }
-  if (!result.ok) {
+  return pressRefOn(page, registry, () => clickRef(page, registry, ref));
+}
+
+/** A press by ref: tried once more after a fresh look when nothing was pressed
+ *  yet, and never once something was (single-press.ts). `done` ends its line. */
+async function pressRefOn(page: Page, registry: ObservationRegistry, press: () => Promise<ActionResult>, done = ""): Promise<InteractionResult> {
+  return orNotPressed(async () => {
+    const result = await attemptPress(page, async () => {
+      const first = await press();
+      if (first.ok || first.reach || !timeForAnotherTry()) return first;
+      await registry.observe(page);
+      return press();
+    });
+    if (result.ok || result.reach) return pressedOn(page, registry, result, done);
     const refreshed = ObservationRegistry.format(await registry.observe(page));
     return { ok: false, text: `${result.message}\n\nCurrent page:\n\n${refreshed}` };
+  });
+}
+
+/** A press that was not made is a failed one, said in its own words. */
+async function orNotPressed(press: () => Promise<InteractionResult>): Promise<InteractionResult> {
+  try { return await press(); } catch (e) {
+    if (e instanceof NotPressed) return { ok: false, text: e.message };
+    throw e;
   }
-  await waitForStability(page, { maxWait: 2500 });
-  const after = ObservationRegistry.format(await registry.observe(page));
-  return { ok: true, text: `${result.message}\nPage: ${page.url()}\n\n${after}` };
+}
+
+async function pressedOn(page: Page, registry: ObservationRegistry, { ok, message, reach = "landed" }: ActionResult, done = ""): Promise<InteractionResult> {
+  const said = ok ? message + done : message;
+  return { ok, text: await reportPress(page, reach, said, async () => {
+    await waitForStability(page, { maxWait: 2500 });
+    return `${said}\nPage: ${page.url()}\n\n${ObservationRegistry.format(await registry.observe(page))}`;
+  }) };
 }
 
 export async function fillRefOn(page: Page, registry: ObservationRegistry, ref: number, value: string): Promise<InteractionResult> {
@@ -129,25 +151,13 @@ async function writeRefOn(
 /** Ref-addressed upload (actions.ts uploadRef): clickRefOn's retry and
  *  snapshot shape, naming the files that went in. */
 export async function uploadRefOn(page: Page, registry: ObservationRegistry, ref: number, files: string[]): Promise<InteractionResult> {
-  let result = await uploadRef(page, registry, ref, files);
-  if (!result.ok) {
-    await registry.observe(page);
-    result = await uploadRef(page, registry, ref, files);
-  }
-  if (!result.ok) {
-    const refreshed = ObservationRegistry.format(await registry.observe(page));
-    return { ok: false, text: `${result.message}\n\nCurrent page:\n\n${refreshed}` };
-  }
-  await waitForStability(page, { maxWait: 2500 });
-  const after = ObservationRegistry.format(await registry.observe(page));
   const listed = files.map((f) => basename(f)).join(", ");
-  return { ok: true, text: `${result.message} — ${files.length} file${files.length === 1 ? "" : "s"}: ${listed}\nPage: ${page.url()}\n\n${after}` };
+  return pressRefOn(page, registry, () => uploadRef(page, registry, ref, files), ` — ${files.length} file${files.length === 1 ? "" : "s"}: ${listed}`);
 }
 
 export async function clickTextOn(page: Page, registry: ObservationRegistry, text: string): Promise<InteractionResult> {
-  const result = await clickByTextAction(page, text);
-  if (!result.ok) return { ok: false, text: result.message };
-  await waitForStability(page, { maxWait: 2500 });
-  const after = ObservationRegistry.format(await registry.observe(page));
-  return { ok: true, text: `${result.message}\nPage: ${page.url()}\n\n${after}` };
+  return orNotPressed(async () => {
+    const result = await attemptPress(page, () => clickByTextAction(page, text));
+    return result.ok ? pressedOn(page, registry, result) : { ok: false, text: result.message };
+  });
 }

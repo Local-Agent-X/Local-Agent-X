@@ -119,5 +119,5 @@ export async function handlePress(
 ): Promise<ToolResult> {
   let press: KeyPress;
   try { press = parseKeyPress(args.key, args.hold_ms); } catch (e) { return err((e as Error).message); }
-  return ok(await appendPostActionSnapshot(manager, await manager.pressKey(press)));
+  return ok(await manager.pressKey(press, (said) => appendPostActionSnapshot(manager, said)));
 }

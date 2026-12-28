@@ -29,6 +29,7 @@
  */
 
 import { controlAtSelector, type SelectorAnswer } from "./selector-control.js";
+import { reportPress } from "./single-press.js";
 import { ObservationRegistry, type BrowserObservation } from "./observation.js";
 import {
 	acceptDialogInApp,
@@ -77,7 +78,7 @@ import {
 } from "./in-app-actions.js";
 import { scrollInApp } from "./in-app-scroll.js";
 import { relayInputInApp, type RelayedInput } from "./relayed-input.js";
-import { pressKeyInApp, type KeyPress } from "./key-press.js";
+import { pressKeyInApp, type KeyPress, type PressLook } from "./key-press.js";
 import { uploadRefInApp } from "./in-app-upload.js";
 import { clickSelectorOrTextFallback, fillSelectorInApp, selectOptionInApp } from "./in-app-selector-actions.js";
 import type { BrowserBackend, InteractionResult, ScrollOptions } from "./backend.js";
@@ -220,8 +221,10 @@ export class ElectronInAppBackend implements BrowserBackend {
 		await this.ensureView();
 		const viaText = await clickSelectorOrTextFallback(this.viewId, selector, this.actionContext());
 		if (viaText) return viaText;
-		const snap = await this.snapshot(); // refreshes state.url too
-		return `Clicked: ${selector}\nPage: ${this.state.url}\n\n${snap}`;
+		return reportPress(this.page, "landed", `Clicked: ${selector}`, async () => {
+			const snap = await this.snapshot(); // refreshes state.url too
+			return `Clicked: ${selector}\nPage: ${this.state.url}\n\n${snap}`;
+		});
 	}
 
 	async controlAt(selector: string): Promise<SelectorAnswer> {
@@ -287,9 +290,10 @@ export class ElectronInAppBackend implements BrowserBackend {
 		return scrollInApp(this.actionContext(), opts);
 	}
 
-	async pressKey(press: KeyPress): Promise<string> {
+	async pressKey(press: KeyPress, look?: PressLook): Promise<string> {
 		await this.ensureView();
-		return pressKeyInApp(this.viewId, press);
+		const said = await pressKeyInApp(this.viewId, press);
+		return look ? reportPress(this.page, "landed", said, () => look(said)) : said;
 	}
 
 	async relayInput(input: RelayedInput): Promise<void> {

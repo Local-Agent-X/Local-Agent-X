@@ -20,7 +20,7 @@
  * world and reported by name and size — our own files, never page content.
  */
 
-import { browserUpload, BridgeOpError } from "./bridge-client.js";
+import { browserUpload, BridgeDeadlineError, BridgeOpError, BridgeTimeoutError } from "./bridge-client.js";
 import { execChecked } from "./in-app-observe.js";
 import { asExecResult } from "./in-app-scripts.js";
 import { fileInputMarkScript, uploadReadbackScript } from "./in-app-upload-scripts.js";
@@ -36,6 +36,8 @@ import {
 	type ResolvedTarget,
 } from "./in-app-actions.js";
 import { ObservationRegistry, type DurableRef } from "./observation.js";
+import { markPress, reportPress, timeToPress, unseenPress } from "./single-press.js";
+import { UPLOAD_TIMEOUT_MS } from "./bridge-client-contract.js";
 import { waitForStability } from "./stability.js";
 import type { InteractionResult } from "./backend.js";
 import type { BrowserUploadRequest } from "../desktop-contract/browser-bridge.js";
@@ -109,16 +111,22 @@ export async function uploadRefInApp(ctx: InAppActionContext, refId: number, fil
 		}
 	}
 
+	timeToPress(UPLOAD_TIMEOUT_MS);
+	if (target.kind === "click") markPress("unsure");
 	try {
 		await browserUpload(ctx.viewId, { files, mark, target });
 	} catch (e) {
+		if (target.kind === "click" && (e instanceof BridgeTimeoutError || e instanceof BridgeDeadlineError)) {
+			return { ok: false, text: unseenPress(ctx.page, `[${ref.id}] upload: the control was pressed to open its file chooser`, "unanswered") };
+		}
 		if (!(e instanceof BridgeOpError)) throw e;
 		const detail = e.message.replace(/^browser upload failed \(viewId=[^)]*\): /, "");
 		return { ok: false, text: `[${ref.id}] upload failed: ${detail}` };
 	}
 
-	const back = asExecResult(await execChecked(ctx.viewId, uploadReadbackScript(mark))) as
-		{ ok: boolean; names?: string[]; sizes?: number[]; multiple?: boolean };
+	const read = await execChecked(ctx.viewId, uploadReadbackScript(mark)).catch(() => null);
+	if (read === null) return { ok: false, text: unseenPress(ctx.page, `[${ref.id}] upload ${how}: the files were handed over, and the page could not be read afterwards`, "unanswered") };
+	const back = asExecResult(read) as { ok: boolean; names?: string[]; sizes?: number[]; multiple?: boolean };
 	const names = Array.isArray(back.names) ? back.names : [];
 	if (!back.ok || names.length === 0) {
 		return { ok: false, text: `[${ref.id}] upload did not land: the page's file input holds no file afterwards — re-observe and retry, or target the file input itself` };
@@ -126,10 +134,9 @@ export async function uploadRefInApp(ctx: InAppActionContext, refId: number, fil
 	const sizes = Array.isArray(back.sizes) ? back.sizes : [];
 	const listed = names.map((n, i) => `${n}${typeof sizes[i] === "number" ? ` (${formatSize(sizes[i])})` : ""}`).join(", ");
 	const through = target.kind === "click" ? " through the file chooser" : "";
-	await waitForStability(ctx.page, { maxWait: 2500 });
-	const after = ObservationRegistry.format(await ctx.registry.observe(ctx.page));
-	return {
-		ok: true,
-		text: `[${ref.id}] upload ${how}${through}${note} — ${names.length} file${names.length === 1 ? "" : "s"}: ${listed}\nPage: ${ctx.page.url()}\n\n${after}`,
-	};
+	const said = `[${ref.id}] upload ${how}${through}${note} — ${names.length} file${names.length === 1 ? "" : "s"}: ${listed}`;
+	return { ok: true, text: await reportPress(ctx.page, "landed", said, async () => {
+		await waitForStability(ctx.page, { maxWait: 2500 });
+		return `${said}\nPage: ${ctx.page.url()}\n\n${ObservationRegistry.format(await ctx.registry.observe(ctx.page))}`;
+	}) };
 }

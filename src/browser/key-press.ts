@@ -22,9 +22,10 @@
  * is a hold.
  */
 import type { Page } from "playwright";
-import { browserExec, browserInput, type BridgeInputModifier, type BridgeKeyEvent } from "./bridge-client.js";
+import { BridgeUnavailableError, browserExec, browserInput, type BridgeInputModifier, type BridgeKeyEvent } from "./bridge-client.js";
 import { CREDENTIAL_FOCUS_SCRIPT } from "./in-app-page-io.js";
 import { PASSWORD_FIELD_REFUSAL } from "./password-field-rule.js";
+import { markPress, pressBlind, reportPress, timeToPress, unseenPress } from "./single-press.js";
 
 export const DEFAULT_HOLD_MS = 100;
 export const MAX_HOLD_MS = 5_000;
@@ -108,25 +109,46 @@ export function describeKeyPress(press: KeyPress): string {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Reads the page after a press, given what was said of the press. */
+export type PressLook = (said: string) => Promise<string>;
+
+const activates = (press: KeyPress): boolean => press.key === "Enter" || press.key === "Space";
+
 /** In the in-app view: Electron input events, as the agent's clicks are. A
  *  key that writes text is refused while a credential field has focus. */
 export async function pressKeyInApp(viewId: string, press: KeyPress, opts: { guard?: boolean } = {}): Promise<string> {
   if (opts.guard !== false && editsText(press) && (await browserExec(viewId, CREDENTIAL_FOCUS_SCRIPT)) === true) return PASSWORD_FIELD_REFUSAL;
+  // A page that does not answer now (a dialog the user sees, a busy script) would
+  // take the key later, when this call is over: such a key is not sent.
+  else if (activates(press) && !editsText(press)) await browserExec(viewId, "true");
   const { down, up } = bridgeKeyEvents(press);
-  for (const event of down) await browserInput(viewId, event);
-  await wait(press.holdMs);
-  for (const event of up) await browserInput(viewId, event);
+  timeToPress(press.holdMs + 1_000);
+  markPress("unsure");
+  try {
+    for (const event of down) await browserInput(viewId, event);
+    await wait(press.holdMs);
+    for (const event of up) await browserInput(viewId, event);
+  } catch (e) {
+    if (e instanceof BridgeUnavailableError) throw e;
+    return unseenPress(null, describeKeyPress(press), "unanswered");
+  }
+  markPress("sure");
   return describeKeyPress(press);
 }
 
 /** In external Chrome: Playwright's keyboard, modifiers held around the key. */
-export async function pressKeyCdp(page: Page, press: KeyPress, opts: { guard?: boolean } = {}): Promise<string> {
+export async function pressKeyCdp(page: Page, press: KeyPress, opts: { guard?: boolean; look?: PressLook } = {}): Promise<string> {
+  timeToPress(press.holdMs + 1_000, page);
   if (opts.guard !== false && editsText(press) && (await page.evaluate(CREDENTIAL_FOCUS_SCRIPT)) === true) return PASSWORD_FIELD_REFUSAL;
   const mods = press.modifiers.map((m) => PLAYWRIGHT_MODIFIER[m]);
-  for (const m of mods) await page.keyboard.down(m);
-  await page.keyboard.down(press.key);
-  await wait(press.holdMs);
-  await page.keyboard.up(press.key);
-  for (const m of mods.reverse()) await page.keyboard.up(m);
-  return describeKeyPress(press);
+  const reach = await pressBlind(page, async () => {
+    for (const m of mods) await page.keyboard.down(m);
+    await page.keyboard.down(press.key);
+    await wait(press.holdMs);
+    await page.keyboard.up(press.key);
+    for (const m of mods.reverse()) await page.keyboard.up(m);
+  }, { heldMs: press.holdMs });
+  const said = describeKeyPress(press);
+  if (opts.look) { const { look } = opts; return reportPress(page, reach, said, () => look(said)); }
+  return reach === "landed" ? said : unseenPress(page, said, reach);
 }

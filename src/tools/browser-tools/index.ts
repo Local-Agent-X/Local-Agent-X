@@ -28,7 +28,7 @@ import { getToolTimeout } from "../../tool-execution/tool-timeout.js";
 import { withBridgeDeadline } from "../../browser/bridge-deadline.js";
 import { raceWedgeDeadline, WEDGED } from "./wedge-deadline.js";
 import { VALID_ENGINES, withheld } from "./shared.js";
-import { err, blocked, withNote } from "../result-helpers.js";
+import { ok, err, blocked, withNote } from "../result-helpers.js";
 import {
   BROWSER_TOOL_NAME,
   BROWSER_TOOL_DESCRIPTION,
@@ -76,7 +76,8 @@ import { recordSiteTokens } from "../../browser/site-provenance.js";
 import { onEventOf, sessionIdOf, unattendedCall } from "../../tool-execution/internal-args.js";
 import { handOffHumanCheck } from "./human-check-handoff.js";
 import { userHoldBlock } from "./user-hold-gate.js";
-import { noteOrderClick, purchaseGate } from "./purchase-guard.js";
+import { noteOrderClick, purchaseGate, type OrderGate } from "./purchase-guard.js";
+import { runAsPressingCall, unseenPress } from "../../browser/single-press.js";
 import { agentCommitGate, blockedSiteBlock, blockedSiteResult } from "./agent-gates.js";
 import { loopbackTwinNote } from "../../net/loopback-twin.js";
 
@@ -135,7 +136,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
     compactDescription: BROWSER_TOOL_COMPACT_DESCRIPTION,
     parameters: BROWSER_TOOL_PARAMETERS,
     describeCall: describeBrowserCall,
-    async execute(args) {
+    async execute(args, signal) {
       const action = String(args.action || "");
       // Use session ID from tool executor (per-request, no global state) or fall back to getter
       const sessionId = sessionIdOf(args) ?? (getSessionId ? getSessionId() : "default");
@@ -143,7 +144,8 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
       // Before the lock: the owner's own tab changes take it too.
       const held = await userHoldBlock(sessionId);
       if (held) return held;
-      return withBrowserLock(sessionId, async () => {
+      // The call starts here for whoever waits for it, the wait for the lock included.
+      return runAsPressingCall(getToolTimeout(BROWSER_TOOL_NAME), signal, (pressed) => withBrowserLock(sessionId, async () => {
         const manager = getBrowserManager(sessionId);
 
         // Validate engine if provided
@@ -155,6 +157,9 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
         // the whole catch block below (timeouts, crashes, BrowserWedgeError). It
         // used to be prefixed at one point inside the happy path, which left all
         // of those silent while a profile was installed. See emulation-banner.ts.
+        let orderGate: OrderGate = { kind: "none" };
+        /** A press that was sent is never reported as an action to retry. */
+        const failed = (message: string): ToolResult => (pressed() === "none" ? err(message) : noteOrderClick(ok(unseenPress(null, "The page was pressed.", "unanswered")), orderGate, pressed()));
         const dispatched = await (async (): Promise<ToolResult> => {
         if (engine && !VALID_ENGINES.includes(engine)) {
           return err(`Invalid engine: "${engine}". Must be one of: ${VALID_ENGINES.join(", ")}`);
@@ -173,7 +178,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           const verificationBlock = await humanVerificationBlock(action, manager, args, look);
           if (verificationBlock) return verificationBlock;
           const find = (selector: string) => manager.controlAt(selector);
-          const orderGate = await purchaseGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look, find);
+          orderGate = await purchaseGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look, find);
           if (orderGate.kind === "halt") return orderGate.result;
           // A personal agent's own rules (agent-gates.ts): a site the user took
           // away from it, and a send, post, delete or submit it must ask for.
@@ -247,7 +252,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
             // per-session lock releases when we return) sees settled state.
             const outcome = await recovery!;
             log.warn(`action '${action}' hung past ${deadlineMs}ms — wedge recovery: ${outcome}`);
-            return err(wedgeRecoveryMessage(outcome));
+            return failed(wedgeRecoveryMessage(outcome));
           }
           const takenAway = blockedSiteResult(manager.getCurrentUrl(), sessionId);
           if (takenAway) return takenAway;
@@ -258,7 +263,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
               ? blocked(sensitive, { ...result.metadata, browserStatus })
               : { content: sensitive, isError: result.isError, status: result.status, metadata: { ...result.metadata, browserStatus } };
           }
-          const finalResult = noteOrderClick(await applyProgressGuard(action, manager, sessionId, result), orderGate);
+          const finalResult = noteOrderClick(await applyProgressGuard(action, manager, sessionId, result), orderGate, pressed());
           if (!finalResult.isError && typeof finalResult.content === "string") recordSiteTokens(sessionId, manager.getCurrentUrl(), finalResult.content);
           // Open-level transparency: the first browser call of a session that
           // ENDS on a secret-bearing page (any action — landing snapshots and
@@ -281,7 +286,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
             // the wedged session. Soft recovery keeps the view and its URL.
             const outcome = await resetWedgedBrowser(sessionId);
             log.warn(`action '${action}' wedged during page scan — wedge recovery: ${outcome}`);
-            return err(wedgeRecoveryMessage(outcome));
+            return failed(wedgeRecoveryMessage(outcome));
           }
           if (message.includes("Timeout")) {
             // Auto-recovery: snapshot the page anyway — it may be partially usable
@@ -307,7 +312,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
         return withEmulationNotice(sessionId, action, handed);
       }, () => {
         if (onEvent) onEvent({ type: "browser_queued", sessionId });
-      });
+      }));
     },
   };
 

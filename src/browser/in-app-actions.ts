@@ -26,6 +26,7 @@ import { ObservationRegistry, type DurableRef } from "./observation.js";
 import { waitForStability } from "./stability.js";
 import {
 	browserInput,
+	BridgeUnavailableError,
 	browserLifecycle,
 	isUserActiveResult,
 	type BridgeInputEvent,
@@ -37,6 +38,7 @@ import { asExecResult } from "./in-app-scripts.js";
 import { resolutionScript, textSearchScript } from "./in-app-resolve-scripts.js";
 import { selectFillScript, stableFillScript } from "./in-app-fill-scripts.js";
 import { hasStableIds } from "./stable-ids.js";
+import { markPress, reportPress, timeToPress, unseenPress } from "./single-press.js";
 import { PASSWORD_FIELD_REFUSAL, isPasswordFieldType } from "./password-field-rule.js";
 import type { InteractionResult } from "./backend.js";
 import { createLogger } from "../logger.js";
@@ -280,17 +282,41 @@ export async function failedWithSnapshot(ctx: InAppActionContext, ref: DurableRe
 }
 
 /** mouseMove → mouseDown → mouseUp (left, clickCount 1) at the target. */
-export async function clickAtPoint(ctx: InAppActionContext, hit: { x: number; y: number; zoom: number; dpr: number }): Promise<"done" | "userActive"> {
+export async function clickAtPoint(ctx: InAppActionContext, hit: { x: number; y: number; zoom: number; dpr: number }): Promise<"done" | "userActive" | "unsure"> {
 	const { x, y } = cssToViewDip(hit.x, hit.y, hit.zoom, hit.dpr);
 	const events: BridgeInputEvent[] = [
 		{ type: "mouseMove", x, y },
 		{ type: "mouseDown", x, y, button: "left", clickCount: 1 },
 		{ type: "mouseUp", x, y, button: "left", clickCount: 1 },
 	];
-	for (const event of events) {
-		if (isUserActiveResult(await browserInput(ctx.viewId, event))) return "userActive";
+	timeToPress(CLICK_TEXT_BUDGET_MS);
+	let pressing = false;
+	try {
+		for (const event of events) {
+			if (event.type === "mouseDown") { pressing = true; markPress("unsure"); }
+			// Refused before the button went down, nothing was pressed.
+			if (isUserActiveResult(await browserInput(ctx.viewId, event))) {
+				if (event.type === "mouseUp") return "unsure";
+				markPress("none");
+				return "userActive";
+			}
+		}
+	} catch (e) {
+		if (!pressing || e instanceof BridgeUnavailableError) throw e;
+		return "unsure";
 	}
+	markPress("sure");
 	return "done";
+}
+
+/** What a click that was sent comes back as: the page after it, or what is known
+ *  when the page does not let itself be read (single-press.ts). */
+async function clicked(ctx: InAppActionContext, press: "done" | "unsure", message: string): Promise<InteractionResult> {
+	return { ok: true, text: await reportPress(ctx.page, press === "done" ? "landed" : press, message, async () => {
+		await waitForStability(ctx.page, { maxWait: 2500 });
+		const after = ObservationRegistry.format(await ctx.registry.observe(ctx.page));
+		return `${message}\nPage: ${ctx.page.url()}\n\n${after}`;
+	}) };
 }
 
 /** Select-all + Delete, then REAL per-character typing (char events). Works
@@ -324,10 +350,8 @@ export async function clickRefInApp(ctx: InAppActionContext, refId: number): Pro
 	const { ref, note } = resolved;
 	const hit = await resolveWithRetry(ctx, ref, "click");
 	if (!hit.found) return failedWithSnapshot(ctx, ref, hit.occluded ?? []);
-	if ((await clickAtPoint(ctx, hit)) === "userActive") return userTookWheel();
-	await waitForStability(ctx.page, { maxWait: 2500 });
-	const after = ObservationRegistry.format(await ctx.registry.observe(ctx.page));
-	return { ok: true, text: `${viaMessage(ref, "click", hit)}${note}\nPage: ${ctx.page.url()}\n\n${after}` };
+	const press = await clickAtPoint(ctx, hit);
+	return press === "userActive" ? userTookWheel() : clicked(ctx, press, `${viaMessage(ref, "click", hit)}${note}`);
 }
 
 export async function fillRefInApp(ctx: InAppActionContext, refId: number, value: string): Promise<InteractionResult> {
@@ -368,7 +392,9 @@ export async function fillRefInApp(ctx: InAppActionContext, refId: number, value
 		}
 		return { ok: true, text: `${viaMessage(ref, "fill", hit)}${note} — ${value.length} chars` };
 	}
-	if ((await clickAtPoint(ctx, hit)) === "userActive") return userTookWheel();
+	const press = await clickAtPoint(ctx, hit);
+	if (press === "userActive") return userTookWheel();
+	if (press === "unsure") return { ok: false, text: unseenPress(ctx.page, `[${ref.id}] fill: the field was clicked and nothing was typed`, press) };
 	if ((await typeReplace(ctx, value, hit.tag === "TEXTAREA" || hit.editable)) === "userActive") return userTookWheel();
 	return { ok: true, text: `${viaMessage(ref, "fill", hit)}${note} — ${value.length} chars` };
 }
@@ -386,16 +412,13 @@ export async function clickTextInApp(
 			? (raw as { role?: string; x: number; y: number; dpr: number; zoom: number; note?: string })
 			: null;
 		if (found) {
-			if ((await clickAtPoint(ctx, { x: found.x, y: found.y, zoom: found.zoom, dpr: found.dpr })) === "userActive") {
-				return userTookWheel();
-			}
+			const press = await clickAtPoint(ctx, { x: found.x, y: found.y, zoom: found.zoom, dpr: found.dpr });
+			if (press === "userActive") return userTookWheel();
 			const message = found.role ? `clicked ${found.role} "${text}"` : `clicked visible text "${text}"`;
 			// Surface the in-page disambiguation hint (set when several elements
 			// tied on score) so the model knows to target a specific ref next time.
 			const note = typeof found.note === "string" && found.note ? ` — ${found.note}` : "";
-			await waitForStability(ctx.page, { maxWait: 2500 });
-			const after = ObservationRegistry.format(await ctx.registry.observe(ctx.page));
-			return { ok: true, text: `${message}${note}\nPage: ${ctx.page.url()}\n\n${after}` };
+			return clicked(ctx, press, `${message}${note}`);
 		}
 		if (Date.now() >= deadline) break;
 		if (attempt < CLICK_TEXT_ATTEMPTS - 1) {

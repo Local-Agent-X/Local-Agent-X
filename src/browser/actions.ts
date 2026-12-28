@@ -8,7 +8,8 @@
  *      blind to the HTML `name` attribute
  *   3. visible text (getByText)
  *   4. XPath stored in the ref
- *   5. bounding-box click (last resort — will miss if layout changed)
+ *   5. a click at the middle of the control the ways above found and could not
+ *      click, only when what lies there is that control (press-point.ts)
  *
  * If the ref is offscreen we scroll it into view first. If text-based search
  * finds nothing, we scroll down a viewport at a time and retry — saves the
@@ -19,7 +20,9 @@ import type { DurableRef, ObservationRegistry } from "./observation.js";
 import { waitForStability } from "./stability.js";
 import { LINE_BREAK, pressKeyCdp } from "./key-press.js";
 import { stableSelectors } from "./stable-ids.js";
+import { ownControl, pressPointOf } from "./press-point.js";
 import { rowContextInPage, rowMatches, rowOfName } from "./ref-row.js";
+import { afterPress, NotPressed, PressedInVain, pressBlind, pressByClick, timeForAnotherTry, timeToWait, type PressReach } from "./single-press.js";
 import { PASSWORD_FIELD_REFUSAL, PasswordFieldRefused, isPasswordFieldType } from "./password-field-rule.js";
 
 /** What the resolution chain does once it has narrowed to one element.
@@ -31,13 +34,16 @@ export interface ActionResult {
   ok: boolean;
   via: "exact" | "role" | "text" | "xpath" | "coords" | "none";
   message: string;
+  /** Set when a press was sent, whatever came of it: nothing may press again
+   *  for this call (single-press.ts). */
+  reach?: PressReach;
 }
 
 const CLICK_TIMEOUT = 8_000;
 const SCROLL_TIMEOUT = 2_000;
-// A control that opens a file chooser does so on the click; the wait covers a
-// page that fetches something first. Under the per-action budget.
-const CHOOSER_TIMEOUT = 4_000;
+// A control that opens a file chooser may fetch something first. It is pressed
+// once, so the wait for the chooser is what the call has left, up to this.
+const CHOOSER_TIMEOUT = 20_000;
 
 // Overall wall-clock budget for the whole multi-selector / multi-scroll text
 // search. Each probe that MATCHES an element but can't click it (a covered or
@@ -116,7 +122,8 @@ export async function uploadRef(
 async function resolveTwice(page: Page, ref: DurableRef, refId: number, op: RefOp, value = "", files: string[] = []): Promise<ActionResult> {
   await scrollRefIntoView(page, ref);
   const trace = await tryResolutionChain(page, ref, op, value, files);
-  if (trace.ok) return { ...trace, message: trace.message + staleNote(refId, ref) };
+  if (trace.ok || trace.reach) return { ...trace, message: trace.message + staleNote(refId, ref) };
+  if (!timeForAnotherTry()) return trace;
 
   await page.waitForTimeout(1500);
   const retry = await tryResolutionChain(page, ref, op, value, files);
@@ -207,13 +214,16 @@ async function inRefRow(loc: Locator, ref: DurableRef): Promise<boolean> {
   return seen !== null && rowMatches(seen, want);
 }
 
+/** The one press a chain may send. */
+interface SentPress { reach?: PressReach }
+
 /** Apply the op to a resolved locator. `select` is a distinct DOM operation —
  *  a <select> cannot be typed into — but from the model's side it is the same
  *  "put this value in this ref" intent as fill, so it shares the whole chain. */
-async function applyOp(page: Page, loc: Locator, op: RefOp, value: string, files: string[]): Promise<void> {
-  if (op === "click") await loc.click({ timeout: CLICK_TIMEOUT });
+async function applyOp(page: Page, loc: Locator, op: RefOp, value: string, files: string[], press: SentPress): Promise<void> {
+  if (op === "click") press.reach = await pressByClick(page, CLICK_TIMEOUT, (timeout) => loc.click({ timeout }));
   else if (op === "select") await loc.selectOption(value, { timeout: CLICK_TIMEOUT });
-  else if (op === "upload") await uploadInto(page, loc, files);
+  else if (op === "upload") await uploadInto(page, loc, files, press);
   else {
     // The element itself decides, whatever the snapshot recorded.
     if (isPasswordFieldType(await loc.getAttribute("type", { timeout: CLICK_TIMEOUT }))) throw new PasswordFieldRefused();
@@ -232,7 +242,7 @@ async function applyOp(page: Page, loc: Locator, op: RefOp, value: string, files
 
 /** Files into the element: straight into a file input (Playwright resolves a
  *  label to its control), otherwise through the chooser a click on it opens. */
-async function uploadInto(page: Page, loc: Locator, files: string[]): Promise<void> {
+async function uploadInto(page: Page, loc: Locator, files: string[], press: SentPress): Promise<void> {
   const isFileInput = await loc
     .evaluate((el) => el.tagName === "INPUT" && String((el as unknown as { type?: string }).type).toLowerCase() === "file")
     .catch(() => false);
@@ -240,30 +250,46 @@ async function uploadInto(page: Page, loc: Locator, files: string[]): Promise<vo
     await loc.setInputFiles(files, { timeout: CLICK_TIMEOUT });
     return;
   }
-  await viaFileChooser(page, files, () => loc.click({ timeout: CLICK_TIMEOUT }));
+  await viaFileChooser(page, files, press, () => pressByClick(page, CLICK_TIMEOUT, (timeout) => loc.click({ timeout })));
 }
 
-/** Answer the file chooser `trigger` opens with `files`; no OS picker shows. */
-async function viaFileChooser(page: Page, files: string[], trigger: () => Promise<void>): Promise<void> {
-  const opened = page.waitForEvent("filechooser", { timeout: CHOOSER_TIMEOUT });
+/** Answer the file chooser `trigger` opens with `files`; no OS picker shows.
+ *  When the control was pressed and no chooser took the files, that is the end:
+ *  trying the next way would press it again. */
+async function viaFileChooser(page: Page, files: string[], press: SentPress, trigger: () => Promise<PressReach>): Promise<void> {
+  const opened = page.waitForEvent("filechooser", { timeout: CLICK_TIMEOUT + CHOOSER_TIMEOUT });
   opened.catch(() => { /* awaited below; a failed trigger must not leave it unhandled */ });
-  await trigger();
-  const chooser = await opened;
-  if (!chooser.isMultiple() && files.length > 1) throw new Error("the page's file chooser takes ONE file — pass a single path");
-  await chooser.setFiles(files);
+  press.reach = await trigger();
+  const waitMs = timeToWait(CHOOSER_TIMEOUT);
+  const chooser = await afterPress(page, opened, waitMs);
+  if (chooser === "dialog") {
+    if (press.reach === "landed") press.reach = "dialog";
+    throw new PressedInVain("the control was pressed once and a dialog opened, so no file went in");
+  }
+  if (!chooser) throw new PressedInVain(`the control was pressed once and no file chooser had opened ${Math.round(waitMs / 1_000)} s later, so no file went in. It was not pressed again: look at the page, and target the file input itself if there is one`);
+  press.reach = "landed";
+  if (!chooser.isMultiple() && files.length > 1) throw new PressedInVain("the page's file chooser takes ONE file — pass a single path");
+  await chooser.setFiles(files).catch((e: Error) => { throw new PressedInVain(`the file chooser opened, but the files did not go in: ${e.message.split("\n")[0]}`); });
 }
 
-async function tryResolutionChain(
-  page: Page,
-  ref: DurableRef,
-  op: RefOp,
-  value = "",
-  files: string[] = [],
-): Promise<ActionResult> {
+async function tryResolutionChain(page: Page, ref: DurableRef, op: RefOp, value = "", files: string[] = []): Promise<ActionResult> {
+  const press: SentPress = {};
+  try {
+    return { ...(await runResolutionChain(page, ref, op, value, files, press)), ...press };
+  } catch (e) {
+    if (!(e instanceof PressedInVain)) throw e;
+    return { ok: false, via: "none", message: `[${ref.id}] ${op}: ${e.message}`, ...press };
+  }
+}
+
+/** An error no other way of reaching the element may follow. */
+const isFinal = (e: unknown): boolean => e instanceof PasswordFieldRefused || e instanceof PressedInVain || (e instanceof NotPressed && e.why !== "time");
+
+async function runResolutionChain(page: Page, ref: DurableRef, op: RefOp, value: string, files: string[], press: SentPress): Promise<ActionResult> {
   // click and upload both land on a visible control, so both may fall back to
   // its rendered text and to its observed point.
   const pointable = op === "click" || op === "upload";
-  const act = (loc: Locator) => applyOp(page, loc, op, value, files);
+  const act = (loc: Locator) => applyOp(page, loc, op, value, files, press);
   // Pick the right frame up front — main page or same-origin iframe.
   // The role/text/xpath locators all need to be scoped to the frame that
   // actually contains the element; otherwise Playwright queries the main
@@ -285,7 +311,7 @@ async function tryResolutionChain(
       if (!loc) continue;
       await act(loc);
       return { ok: true, via: "exact", message: `[${ref.id}] ${op} via ${s.key}${viaSuffix}` };
-    } catch (e) { if (e instanceof PasswordFieldRefused) throw e; /* else fall through */ }
+    } catch (e) { if (isFinal(e)) throw e; /* else fall through */ }
   }
 
   // An element whose name IS the ref's name before one that merely contains
@@ -299,7 +325,7 @@ async function tryResolutionChain(
           await act(loc.first());
           return { ok: true, via: "role", message: `[${ref.id}] ${op} via role/name (${ref.role} "${ref.name}")${viaSuffix}` };
         }
-      } catch (e) { if (e instanceof PasswordFieldRefused) throw e; /* else fall through */ }
+      } catch (e) { if (isFinal(e)) throw e; /* else fall through */ }
     }
   }
 
@@ -311,7 +337,7 @@ async function tryResolutionChain(
           await act(loc.first());
           return { ok: true, via: "text", message: `[${ref.id}] ${op} via visible text "${ref.name}"${viaSuffix}` };
         }
-      } catch (e) { if (e instanceof PasswordFieldRefused) throw e; /* else fall through */ }
+      } catch (e) { if (isFinal(e)) throw e; /* else fall through */ }
     }
   }
 
@@ -322,29 +348,34 @@ async function tryResolutionChain(
         await act(loc.first());
         return { ok: true, via: "xpath", message: `[${ref.id}] ${op} via XPath${viaSuffix}` };
       }
-    } catch (e) { if (e instanceof PasswordFieldRefused) throw e; /* else fall through */ }
+    } catch (e) { if (isFinal(e)) throw e; /* else fall through */ }
   }
 
-  // Coords fallback uses the page-level mouse — extract.ts now records
-  // iframe-offset coordinates in ref.rect, so clicking at those coords
-  // hits the iframe pixel correctly regardless of which frame owns the
-  // element. `fill` has no coords path because there's no "type at this
-  // pixel" — keep the limitation; agents that need iframe-fill use the
-  // role/xpath paths above which now route via root. An upload clicks the
-  // point the same way and answers the chooser that click opens.
-  if (pointable && ref.rect.width > 0 && ref.rect.height > 0) {
-    try {
-      const clickPoint = () => page.mouse.click(ref.rect.x, ref.rect.y);
-      if (op === "upload") await viaFileChooser(page, files, clickPoint);
-      else await clickPoint();
-      return { ok: true, via: "coords", message: `[${ref.id}] ${op} via coords (${ref.rect.x},${ref.rect.y})${viaSuffix} — layout-dependent, verify result` };
-    } catch (e) { if (e instanceof PasswordFieldRefused) throw e; /* else fall through */ }
+  // The page-level mouse, at the control's own middle, in whichever frame it is.
+  // `fill` has no such path because there's no "type at this pixel". An upload
+  // clicks the point the same way and answers the chooser that click opens.
+  let covered = "";
+  const byRole = ref.role && ref.name ? [root.getByRole(ref.role as Parameters<Page["getByRole"]>[0], { name: ref.name, exact: true })] : [];
+  const byText = ref.name ? [root.getByText(ref.name, { exact: true })] : [];
+  const called = [...stableSelectors(ref.ids, ref.tag).map((s) => root.locator(s.sel)), ...byRole, ...byText];
+  const control = pointable ? await ownControl(ref, called, root.locator(`xpath=${ref.xpath}`)).catch(() => null /* the page is moving on */) : null;
+  if (control && (await inRefRow(control, ref))) {
+    const at = await pressPointOf(control);
+    if (at && "by" in at) covered = ` Nothing was pressed: ${at.by} lies over the control.`;
+    else if (at) {
+      try {
+        const clickPoint = () => pressBlind(page, () => page.mouse.click(at.x, at.y), { atPoint: true });
+        if (op === "upload") await viaFileChooser(page, files, press, clickPoint);
+        else press.reach = await clickPoint();
+        return { ok: true, via: "coords", message: `[${ref.id}] ${op} via coords (${Math.round(at.x)},${Math.round(at.y)})${viaSuffix} — layout-dependent, verify result` };
+      } catch (e) { if (isFinal(e)) throw e; /* else fall through */ }
+    }
   }
 
   return {
     ok: false,
     via: "none",
-    message: `[${ref.id}] ${ref.role} "${ref.name}"${viaSuffix} — all resolution strategies failed. Re-observe the page.`,
+    message: `[${ref.id}] ${ref.role} "${ref.name}"${viaSuffix} — all resolution strategies failed.${covered} Re-observe the page.`,
   };
 }
 
@@ -384,10 +415,10 @@ async function tryClickByText(page: Page, text: string, deadline: number): Promi
     const loc = page.getByText(text, { exact: false });
     if ((await loc.count()) > 0) {
       await loc.first().scrollIntoViewIfNeeded({ timeout: SCROLL_TIMEOUT }).catch(() => {});
-      await loc.first().click({ timeout: remainingClickTimeout(deadline) });
-      return { ok: true, via: "text", message: `clicked visible text "${text}"` };
+      const reach = await pressByClick(page, remainingClickTimeout(deadline), (timeout) => loc.first().click({ timeout }));
+      return { ok: true, via: "text", message: `clicked visible text "${text}"`, reach };
     }
-  } catch { /* continue */ }
+  } catch (e) { if (isFinal(e)) throw e; /* never pressed: continue */ }
 
   for (const role of ["button", "link", "menuitem", "tab", "checkbox"] as const) {
     if (Date.now() >= deadline) break;
@@ -395,10 +426,10 @@ async function tryClickByText(page: Page, text: string, deadline: number): Promi
       const loc = page.getByRole(role, { name: text, exact: false });
       if ((await loc.count()) > 0) {
         await loc.first().scrollIntoViewIfNeeded({ timeout: SCROLL_TIMEOUT }).catch(() => {});
-        await loc.first().click({ timeout: remainingClickTimeout(deadline) });
-        return { ok: true, via: "role", message: `clicked ${role} "${text}"` };
+        const reach = await pressByClick(page, remainingClickTimeout(deadline), (timeout) => loc.first().click({ timeout }));
+        return { ok: true, via: "role", message: `clicked ${role} "${text}"`, reach };
       }
-    } catch { /* continue */ }
+    } catch (e) { if (isFinal(e)) throw e; /* never pressed: continue */ }
   }
   return { ok: false, via: "none", message: `no match for "${text}" in current viewport` };
 }

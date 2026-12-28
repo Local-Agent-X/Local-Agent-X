@@ -15,13 +15,17 @@ import { execChecked } from "./in-app-observe.js";
 import { clickAtPoint, clickTextInApp, userTookWheel, type InAppActionContext } from "./in-app-actions.js";
 import { selectorTextHint } from "./selector-compat.js";
 import { PasswordFieldRefused } from "./password-field-rule.js";
+import { markPress, NotPressed, timeToPress, unseenPress } from "./single-press.js";
+import { EXEC_TIMEOUT_MS } from "./bridge-client-contract.js";
 
 /**
  * Click what `selector` names. A real mouse press at the element when its
  * centre is its own (selectorPointScript), the way a ref click presses; the
  * page's synthetic `el.click()` only when something else covers that point or
  * it cannot be measured, which is what every selector click used to be.
- * Returns the user-took-the-wheel text when the user is driving the view.
+ * Returns the user-took-the-wheel text when the user is driving the view, or
+ * what is known when the click was sent and the page did not answer; throws only
+ * when nothing was clicked, so a caller may then try another way.
  */
 export async function clickSelectorInApp(ctx: Pick<InAppActionContext, "viewId"> & Partial<InAppActionContext>, selector: string): Promise<string | null> {
 	const point = asExecResult(await execChecked(ctx.viewId, selectorPointScript(selector)));
@@ -31,9 +35,15 @@ export async function clickSelectorInApp(ctx: Pick<InAppActionContext, "viewId">
 	}
 	if (point.clear && typeof point.x === "number" && typeof point.y === "number") {
 		const pressed = await clickAtPoint(ctx as InAppActionContext, { x: point.x, y: point.y, dpr: point.dpr ?? 1, zoom: point.zoom ?? 1 });
+		if (pressed === "unsure") return unseenPress(null, `Clicked: ${selector}`, pressed);
 		return pressed === "userActive" ? userTookWheel().text : null;
 	}
-	const res = asExecResult(await execChecked(ctx.viewId, clickScript(selector)));
+	// The script clicks as its last step: no answer from it is no answer from the page.
+	timeToPress(EXEC_TIMEOUT_MS);
+	const raw = await execChecked(ctx.viewId, clickScript(selector)).catch(() => "unanswered");
+	markPress(raw === "unanswered" ? "unsure" : asExecResult(raw).ok ? "sure" : "none");
+	if (raw === "unanswered") return unseenPress(null, `Clicked: ${selector}`, raw);
+	const res = asExecResult(raw);
 	if (res.ok) return null;
 	if (res.error === "not-found") throw new Error(`Element not found: ${selector}`);
 	throw new Error(`Cannot click ${selector}: ${res.error}`);
@@ -55,6 +65,7 @@ export async function clickSelectorOrTextFallback(
 	try {
 		return await clickSelectorInApp(ctx, selector);
 	} catch (e) {
+		if (e instanceof NotPressed) throw e;
 		const hint = selectorTextHint(selector);
 		if (!hint) throw e;
 		const result = await clickTextInApp(ctx, hint);

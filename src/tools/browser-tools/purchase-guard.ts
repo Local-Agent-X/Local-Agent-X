@@ -26,6 +26,7 @@
  */
 import type { ServerEvent, ToolResult } from "../../types.js";
 import type { BrowserObservation, DurableRef } from "../../browser/observation-types.js";
+import type { CallPress } from "../../browser/single-press.js";
 import { cardName, visibleName } from "./card-name.js";
 import { isPressed, pressTargetOf } from "./press-target.js";
 import { unreadButtonOf, type PageLook, type SelectorLook, type UnreadPress } from "./unread-button.js";
@@ -45,7 +46,9 @@ const ORDER_IDENT = /place[ _-]?(?:your[ _-]?)?order|buy[ _-]?now|submit[ _-]?or
 
 export const REPEAT_WINDOW_MS = 2 * 60 * 60_000;
 
-const placed = new Map<string, number>();
+/** When an order button was last pressed on a site, and whether the press is
+ *  known to have reached the page. */
+const placed = new Map<string, { at: number; sure: boolean }>();
 let now: () => number = Date.now;
 
 function siteOf(url: string): string {
@@ -77,9 +80,9 @@ export async function orderButtonOf(
 }
 
 /** When an order was last placed on `site` within the repeat window. */
-function recentOrder(site: string): number | null {
-  const at = placed.get(site);
-  return at !== undefined && now() - at < REPEAT_WINDOW_MS ? at : null;
+function recentOrder(site: string): { at: number; sure: boolean } | null {
+  const order = placed.get(site);
+  return order !== undefined && now() - order.at < REPEAT_WINDOW_MS ? order : null;
 }
 
 function minutesAgo(at: number): string {
@@ -99,7 +102,9 @@ interface PressAsk { toolName: string; ask: string; blocked: string; recovery: s
 
 function orderAsk(site: string, label: string): PressAsk {
   const prior = recentOrder(site);
-  const repeat = prior === null ? "" : ` An order was already placed on ${site} ${minutesAgo(prior)}: approving this places a SECOND order.`;
+  const repeat = prior === null ? ""
+    : prior.sure ? ` An order was already placed on ${site} ${minutesAgo(prior.at)}: approving this places a SECOND order.`
+    : ` An order button was already pressed on ${site} ${minutesAgo(prior.at)}, and whether that order went through is not known: approving this may place a SECOND order. Check the order history first.`;
   return {
     toolName: "browser.place_order",
     ask: `Place an order on ${site}: press "${label}". This spends money and may not be undoable.${repeat}`,
@@ -173,12 +178,15 @@ export async function purchaseGate(
 }
 
 /** After an approved order click: remember it, and tell the agent what it may
- *  claim. A failed click places nothing and is not remembered. */
-export function noteOrderClick(result: ToolResult, gate: OrderGate): ToolResult {
-  if (gate.kind !== "order" || result.isError) return result;
-  placed.set(gate.site, now());
+ *  claim. A failed click places nothing and is not remembered. `press` is what
+ *  the browser knows of the press (browser/single-press.ts): one that was sent
+ *  is remembered however the call ended, and one that may not have reached the
+ *  page is remembered as that. */
+export function noteOrderClick(result: ToolResult, gate: OrderGate, press: CallPress = "none"): ToolResult {
+  if (gate.kind !== "order" || (result.isError && press === "none")) return result;
+  placed.set(gate.site, { at: now(), sure: press !== "unsure" });
   const note =
-    `\n\nORDER BUTTON PRESSED ("${gate.label}" on ${gate.site}). Tell the user the order went through only if this page shows a confirmation ` +
+    `\n\n${press === "unsure" ? "ORDER BUTTON MAY HAVE BEEN PRESSED" : "ORDER BUTTON PRESSED"} ("${gate.label}" on ${gate.site}). Tell the user the order went through only if this page shows a confirmation ` +
     "(an order number, or words like \"Order placed\" / \"Thank you, your order\"). If it does not, say you can't confirm it yet and check the site's " +
     "order history before anything else. Never press it again for this request: a second press can place a second order.";
   return typeof result.content === "string" ? { ...result, content: `${result.content}${note}` } : result;

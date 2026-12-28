@@ -5,6 +5,11 @@
 // clear backslash"). The markdown-char strip below removes the
 // underscore/star/etc. but NOT the leading backslash; drop all backslashes
 // here so the special char that follows gets pronounced naturally.
+//
+// What it strips is formatting, never what the text says. Until 2026-12-28 it
+// also dropped numbers of four digits and more, letters outside ASCII and long
+// brackets, so a draft read aloud on the fallback voices lost "$1500", "José"
+// and "(call me first if it is late)" with nobody told.
 
 // Links, for every engine and every model. A model that cites its sources
 // inline (GPT-Sol in voice mode, 2026-12-02) put whole search-result URLs in
@@ -40,26 +45,55 @@ export function linksForSpeech(text: string): string {
     .replace(/ +([.,;:!?])/g, "$1");
 }
 
+/** A fenced block, and the language it names. */
+const FENCED = /```([^\n`]*)\n([\s\S]*?)```/g;
+/** Fences that hold words to be read, such as a draft; any other language is code. */
+const WORDS_FENCE = /^(?:|te?xt|plain(?:text)?|markdown|md|e-?mail|eml)$/i;
+
+const holdsCode = (language: string): boolean => !WORDS_FENCE.test(language.trim());
+
+/** A letter of a script that is not Latin. */
+const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u;
+
+/** Whether an English voice leaves some of `text` unsaid. Asked for "Hello
+ *  山田" or "Hello Привет", Windows' voice says "Hello" and stops (measured
+ *  2026-12-28); Kokoro and Piper turn text into English sounds the same way.
+ *  Accented Latin letters ("José", "Müller") they say. */
+export function englishVoiceSkips(text: string): boolean {
+  return OTHER_SCRIPT.test(text);
+}
+
+/** Whether cleanForTTS leaves out a block of code. */
+export function cleaningSkips(text: string): boolean {
+  return [...text.matchAll(FENCED)].some((block) => holdsCode(block[1]));
+}
+
+/** `text` as one line of plain words for an engine that reads what it is given. */
 export function cleanForTTS(text: string): string {
-  let clean = text;
+  let clean = text.replace(/\r\n?/g, "\n");
 
-  clean = clean.replace(/```[\s\S]*?```/g, "");                  // code blocks
-  clean = clean.replace(/`[^`]+`/g, "");                          // inline code
+  clean = clean.replace(FENCED, (_block, language: string, body: string) => (holdsCode(language) ? "\n" : body));
   clean = linksForSpeech(clean);                                  // URLs + markdown links
-  clean = clean.replace(/[\w/\\.-]+\.(?:html|js|ts|css|json|md|py|sh)\b/g, ""); // file paths
-  clean = clean.replace(/workspace\/\S+/g, "");                  // workspace paths
-  clean = clean.replace(/\([^)]{15,}\)/g, "");                   // long parenthetical text (>15 chars)
-  clean = clean.replace(/\{[^}]*\}/g, "");                        // JSON/code in braces
-  clean = clean.replace(/\[\[.*?\]\]/g, "");                      // tags
-  clean = clean.replace(/[\u{1F300}-\u{1FAFF}☀-➿⏩-⏺]+/gu, ""); // emojis
-  clean = clean.replace(/\\/g, "");                               // backslash escapes
-  clean = clean.replace(/[*_`#~>]/g, "");                        // markdown formatting
-  clean = clean.replace(/[—–]/g, ", ");                            // dashes → pause
-  clean = clean.replace(/\b\d{4,}\b/g, "");                       // long numbers (ports, IDs)
-  clean = clean.replace(/[^\x20-\x7E]/g, "");                    // non-printable/non-ASCII
-  clean = clean.replace(/\s{2,}/g, " ");                          // collapse whitespace
-  clean = clean.replace(/^\s*[-•]\s*/gm, "");                    // bullet points
-  clean = clean.replace(/^\s*\d+\.\s*/gm, "");                   // numbered lists
+  clean = clean.replace(/\[\[[a-z][a-z0-9_:.-]*\]\]/g, "");       // tags
+  // A file by its name, without the folders in front of it.
+  clean = clean.replace(/(?:\b[A-Za-z]:)?(?:[\w.~-]*[\\/])+([\w-][\w.-]*\.(?:html|js|ts|css|json|md|py|sh))\b/g, "$1");
+  clean = clean.replace(/\bworkspace\/(?:[^\s/]*\/)*/g, "");
+  clean = clean.replace(/[\u{1F300}-\u{1FAFF}☀-➿⏩-⏺\uFE0F]+/gu, ""); // emojis
 
-  return clean.trim().slice(0, 2000);
+  // Marks that only format: at the start of a line, or around words.
+  clean = clean.replace(/^[ \t]*(?:#{1,6}|>+|[-•*+])[ \t]+/gm, "");
+  clean = clean.replace(/\*\*|__|~~|`/g, "");
+  clean = clean.replace(/(?<![\p{L}\p{N}])[*_]+(?=\S)|(?<=\S)[*_]+(?![\p{L}\p{N}])/gu, "");
+  clean = clean.replace(/\\(?=[\p{L}\p{N}])/gu, " ").replace(/\\/g, ""); // backslash escapes
+  clean = clean.replace(/<([^<>\s]+@[^<>\s]+)>/g, "$1");           // "Jane <jane@example.com>"
+  clean = clean.replace(/[{}]/g, " ");
+
+  clean = clean.replace(/(\d)\s*[—–]\s*(?=\p{Sc}?\d)/gu, "$1 to ");  // "$10–$15"
+  clean = clean.replace(/\s*[—–]\s*/g, ", ");                      // dashes → pause
+  clean = clean.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+  // A line that ends without a mark still ends: said as a pause, not run into the next.
+  clean = clean.replace(/([\p{L}\p{N}])[ \t]*\n[ \t]*\n\s*/gu, "$1. ").replace(/([\p{L}\p{N}])[ \t]*\n\s*/gu, "$1, ");
+  clean = clean.replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "");
+
+  return clean.trim();
 }

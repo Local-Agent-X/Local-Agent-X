@@ -36,6 +36,19 @@ describe("splitForVoiceChunks", () => {
     expect(out).toEqual(["aaaaaaaaaa", "aaaaaaaaaa", "aaaaa"]);
   });
 
+  it("never cuts inside an amount or a word", () => {
+    const text = "Pay José $12.50 now and Müller €1.200,75 later today please";
+    for (const max of [16, 20, 31]) {
+      const out = splitForVoiceChunks(text, max);
+      expect(out.join(" ")).toBe(text);
+      for (const whole of ["$12.50", "€1.200,75", "Müller"]) expect(out.some((c) => c.includes(whole)), `${whole} at ${max}`).toBe(true);
+    }
+  });
+
+  it("cuts Japanese at its own full stops", () => {
+    expect(splitForVoiceChunks("山田です。明日行きます。", 7)).toEqual(["山田です。", "明日行きます。"]);
+  });
+
   it("preserves order across paragraph and sentence splits", () => {
     const text = "P1.\n\n" + "long sentence one. long sentence two. long sentence three." + "\n\nP3.";
     const out = splitForVoiceChunks(text, 25);

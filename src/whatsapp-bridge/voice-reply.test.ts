@@ -6,7 +6,7 @@ vi.mock("../bridge-voice/index.js", () => ({
   splitForVoiceChunks: () => ["first", "second"],
   encodeWavToOgg: async () => Buffer.from("ogg"),
 }));
-vi.mock("../voice/index.js", () => ({ synthesize: async () => Buffer.from("wav") }));
+vi.mock("../voice/index.js", () => ({ synthesize: async () => ({ audio: Buffer.from("wav"), unsaid: false }) }));
 
 const { clearVoiceMirror, dispatchReplyToJid, markVoiceMirror } = await import("./voice-reply.js");
 

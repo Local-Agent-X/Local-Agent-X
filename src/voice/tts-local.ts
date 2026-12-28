@@ -14,9 +14,18 @@ import { writeFileSync, readFileSync, existsSync, unlinkSync } from "node:fs";
 
 import { createLogger } from "../logger.js";
 import { kokoroModel, kokoroVoicesFile, piperExe, piperVoice, tmpPath } from "./paths.js";
+import { splitForSpeech } from "./speech-pieces.js";
 import { cleanForTTS } from "./text-cleaning.js";
 
 const logger = createLogger("voice");
+
+/** Kokoro takes 510 sounds at a time and drops the rest of a longer run
+ *  without a mark in it, so it is handed pieces well under that. */
+const KOKORO_PIECE_CHARS = 350;
+
+/** `base` is enough for the 2,000 characters these engines used to be cut to;
+ *  a voice note holds up to 3,000 (bridge-voice/reply.ts). */
+const timeFor = (text: string, base: number): number => Math.round(base * Math.max(1, text.length / 2_000));
 
 export function synthesizeKokoro(
   text: string,
@@ -32,10 +41,11 @@ export function synthesizeKokoro(
     // Run Kokoro via temp Python script (cmd.exe mangles inline Python).
     const pyScriptPath = tmpPath("py");
     const pyScript = `
-import sys, wave, numpy as np
+import json, sys, wave, numpy as np
 from kokoro_onnx import Kokoro
 k = Kokoro('${kokoroModel().replace(/\\/g, "/")}', '${kokoroVoicesFile().replace(/\\/g, "/")}')
-samples, sr = k.create(sys.argv[1], voice=sys.argv[2], speed=float(sys.argv[3]), lang='en-us')
+said = [k.create(piece, voice=sys.argv[2], speed=float(sys.argv[3]), lang='en-us') for piece in json.loads(sys.argv[1])]
+samples, sr = np.concatenate([s for s, _ in said]), said[0][1]
 with wave.open(sys.argv[4], 'wb') as f:
     f.setnchannels(1)
     f.setsampwidth(2)
@@ -45,8 +55,8 @@ with wave.open(sys.argv[4], 'wb') as f:
 
     writeFileSync(pyScriptPath, pyScript, "utf-8");
     try {
-      execFileSync("python", [pyScriptPath, clean, voice, String(speed), outPath.replace(/\\/g, "/")], {
-        timeout: 30_000,
+      execFileSync("python", [pyScriptPath, JSON.stringify(splitForSpeech(clean, KOKORO_PIECE_CHARS)), voice, String(speed), outPath.replace(/\\/g, "/")], {
+        timeout: timeFor(clean, 30_000),
         stdio: "ignore",
       });
     } finally {
@@ -72,7 +82,7 @@ export function synthesizePiper(text: string): Buffer {
       "--output_file", outPath,
     ], {
       input: clean,
-      timeout: 15_000,
+      timeout: timeFor(clean, 15_000),
       stdio: ["pipe", "ignore", "ignore"],
     });
 
@@ -94,22 +104,30 @@ export function synthesizeWinSapi(text: string): Buffer {
   const clean = cleanForTTS(text);
   if (!clean) return Buffer.alloc(0);
   const outPath = tmpPath("wav");
-  const escaped = clean.replace(/'/g, "''"); // PowerShell literal: '' inside ' '
+  // The words go in a file of their own, read as UTF-8: Windows PowerShell 5.1
+  // reads the script itself in the PC's old codepage, which turned "José" into
+  // "JosÃ©", and it takes a curly quote for the end of a quoted string.
+  const textPath = tmpPath("txt", "sapi_");
   const ps = `
 Add-Type -AssemblyName System.Speech
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
-$s.SetOutputToWaveFile('${outPath.replace(/\\/g, "\\\\")}')
-$s.Speak('${escaped}')
+$s.SetOutputToWaveFile('${outPath.replace(/'/g, "''")}')
+$s.Speak([IO.File]::ReadAllText('${textPath.replace(/'/g, "''")}', [Text.Encoding]::UTF8))
 $s.Dispose()
 `.trim();
   const scriptPath = tmpPath("ps1", "sapi_");
   try {
-    writeFileSync(scriptPath, ps, "utf-8");
+    writeFileSync(textPath, clean, "utf-8");
+    // With a BOM, so a data folder under "C:\\Users\\José" is found.
+    writeFileSync(scriptPath, `\uFEFF${ps}`, "utf-8");
     try {
       execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath], {
-        timeout: 30_000, stdio: "ignore", windowsHide: true,
+        timeout: timeFor(clean, 30_000), stdio: "ignore", windowsHide: true,
       });
-    } finally { try { unlinkSync(scriptPath); } catch {} }
+    } finally {
+      try { unlinkSync(scriptPath); } catch {}
+      try { unlinkSync(textPath); } catch {}
+    }
     if (existsSync(outPath)) {
       const buf = readFileSync(outPath);
       logger.info(`[synthesize] win-sapi bytes=${buf.length}`);

@@ -5,7 +5,7 @@
 // mode a reply takes, and that the "voice is down" hint is said once per chat.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const env = vi.hoisted(() => ({ voicePref: false, ffmpeg: true, synthFails: false }));
+const env = vi.hoisted(() => ({ voicePref: false, ffmpeg: true, synthFails: false, unsaid: false }));
 vi.mock("./index.js", () => ({
   getVoicePref: () => env.voicePref,
   isFfmpegAvailable: async () => env.ffmpeg,
@@ -15,7 +15,7 @@ vi.mock("./index.js", () => ({
 vi.mock("../voice/index.js", () => ({
   synthesize: async (text: string) => {
     if (env.synthFails) throw new Error("engine down");
-    return Buffer.from(text);
+    return { audio: Buffer.from(text), unsaid: env.unsaid };
   },
 }));
 
@@ -35,7 +35,7 @@ function reply(over: Partial<Parameters<typeof sendVoiceOrTextReply>[0]> = {}) {
   return { target, texts, voices };
 }
 
-beforeEach(() => { env.voicePref = false; env.ffmpeg = true; env.synthFails = false; });
+beforeEach(() => { env.voicePref = false; env.ffmpeg = true; env.synthFails = false; env.unsaid = false; });
 
 describe("sendVoiceOrTextReply", () => {
   it("sends text when the chat has voice off and the turn did not come by voice", async () => {
@@ -74,6 +74,32 @@ describe("sendVoiceOrTextReply", () => {
     const otherPlatform = reply({ mirrorVoice: true, chatId: "same-chat", platform: "whatsapp" });
     await sendVoiceOrTextReply(otherPlatform.target);
     expect(otherPlatform.texts[0][1]).toContain("Voice engine isn't reachable");
+  });
+
+  it("sends the text along, once and before the notes, when the voice can't say all of it", async () => {
+    env.unsaid = true;
+    const order: string[] = [];
+    const r = reply({
+      mirrorVoice: true,
+      sendText: async (text, prefix) => { order.push(`${prefix}: ${text}`); return true; },
+      sendVoice: async (ogg) => { order.push(String(ogg)); return true; },
+    });
+    expect(await sendVoiceOrTextReply(r.target)).toBe(true);
+    expect(order).toEqual(["beside-voice: the reply", "ogg(one)", "ogg(two)"]);
+  });
+
+  it("does not call a note delivered while the text beside it is not", async () => {
+    env.unsaid = true;
+    const r = reply({ mirrorVoice: true, sendText: async () => false });
+    expect(await sendVoiceOrTextReply(r.target)).toBe(false);
+    expect(r.voices).toEqual([]);
+  });
+
+  it("does not send the text a second time when a later note fails", async () => {
+    env.unsaid = true;
+    const r = reply({ mirrorVoice: true, sendVoice: async () => false });
+    expect(await sendVoiceOrTextReply(r.target)).toBe(true);
+    expect(r.texts).toEqual([["beside-voice", "the reply"]]);
   });
 
   it("says what is missing when ffmpeg is not installed", async () => {

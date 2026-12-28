@@ -167,6 +167,24 @@ describe("a parked save", () => {
     expect(c.parked()).toHaveLength(2);
   });
 
+  it("keeps a long quote whole, to the character, so it still matches what was typed", async () => {
+    const said = `  I said:\n\n\u201Cnaïve\u201D \u200Bcafé <content>x</content> ${"and so on ".repeat(200)} `;
+    const c = await chat("cron", true);
+    await c.call("project_brief_update", { quote: said });
+    expect(c.parked()[0].deferredCall!.args.quote).toBe(said);
+  });
+
+  it.each([
+    ["a sign-in header", "Basic dXNlcjpwYXNzd29yZDEyMzQ1Njc4", "dXNlcjpwYXNz"],
+    ["a payment key", `pk_live_${"a1B2c3D4".repeat(3)}`, "a1B2c3D4"],
+    ["a labelled password", "wifi password: Tulip4Harbor9", "Tulip4Harbor9"],
+  ])("keeps no %s its quote held", async (_what, secret, bare) => {
+    const c = await chat("cron", true);
+    await c.call("project_brief_update", { quote: `use ${secret} for it` });
+    expect(c.parked()[0].deferredCall!.args.quote).toMatch(/^use .* for it$/);
+    expect(c.parked()[0].deferredCall!.args.quote).not.toContain(bare);
+  });
+
   it("keeps no secret its quote held", async () => {
     const key = `ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}`;
     const c = await chat("cron", true);

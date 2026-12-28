@@ -38,6 +38,7 @@ const CALLERS: Record<string, How> = {
   "src/agents/personal-capability-suggest.ts": { noChat: "reads the job description typed in the agent form, or runs inside agent_new's tool call" },
   "src/auto-build/advisor/index.ts": through("build", "toolCall"),
   "src/auto-build/build-models.ts": through("build", "toolCall"),
+  "src/auto-build/chunk-review/gate-additive-diff.ts": through("build"),
   "src/auto-build/chunk-review/judgment-hook.ts": through("build"),
   "src/auto-build/scenario-scorer/judge.ts": through("build", "toolCall"),
   "src/auto-build/scenario-scorer/step-planner.ts": through("build", "toolCall"),

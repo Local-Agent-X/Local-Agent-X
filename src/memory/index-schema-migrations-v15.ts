@@ -1,7 +1,7 @@
 /**
- * Memory schema steps v15–v23 (split from index-schema-migrations.ts):
- * the retrieval and provenance repairs of October 2026, and the change log
- * of November. Runs inside migrateSchema's transaction, after the earlier
+ * Memory schema steps v15–v24 (split from index-schema-migrations.ts):
+ * the retrieval and provenance repairs of October 2026, the change log of
+ * November, and the user's quoted words of December. Runs inside migrateSchema's transaction, after the earlier
  * steps.
  */
 import type Database from "better-sqlite3";
@@ -102,5 +102,14 @@ export function migrateRetrievalAndProvenance(db: InstanceType<typeof Database>,
     // updated_at.
     try { db.exec(`ALTER TABLE chunks ADD COLUMN changed_at INTEGER`); } catch { /* column may already exist */ }
     try { db.exec(`UPDATE files SET hash = '' WHERE source IN ('entity', 'daily-log', 'session-summary', 'personality', 'mind')`); } catch { /* a database without a files table has nothing to re-cut */ }
+  }
+
+  if (fromVersion < 24) {
+    // v24: the user's own words a fact rests on (stored-user-quote.ts), kept
+    // beside what was saved. NULL for every fact saved before it and for one
+    // with no quote found in what the user typed. user_quote_heard is 1 when they
+    // were spoken and speech-to-text heard them.
+    try { db.exec(`ALTER TABLE facts ADD COLUMN user_quote TEXT`); } catch { /* column may already exist */ }
+    try { db.exec(`ALTER TABLE facts ADD COLUMN user_quote_heard INTEGER`); } catch { /* column may already exist */ }
   }
 }

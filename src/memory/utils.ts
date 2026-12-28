@@ -201,6 +201,8 @@ export function rowToFact(row: Record<string, unknown>): RetainedFact {
     invalidationReason: (row.invalidation_reason as string | null) ?? null,
     provenance: (row.provenance as MemoryContentOrigin | null) ?? null,
     sourceMessageId: (row.source_message_id as string | null) ?? null,
+    userQuote: (row.user_quote as string | null) ?? null,
+    userQuoteHeard: row.user_quote_heard === 1,
   };
 }
 

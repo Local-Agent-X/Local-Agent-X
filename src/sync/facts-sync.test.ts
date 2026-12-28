@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryIndex } from "../memory/index.js";
-import { importFactsFromSync } from "./facts-sync.js";
+import { exportFactsForSync, importFactsFromSync } from "./facts-sync.js";
 import { authorizeTestFactMutations } from "../memory/test-promotion.test-helper.js";
 
 let root = "";
@@ -137,5 +137,52 @@ describe("importing facts this machine already holds", () => {
     const olderAndLive = { ...remoteFact, last_updated: 1_600_000_000_000 };
     expect(importOnce([olderAndLive])).toEqual({ inserted: 0, updated: 0, skipped: 1 });
     expect(rowsOf()[0]).toMatchObject({ valid_to: 1_700_000_900_000 });
+  });
+});
+
+describe("the user's words quoted beside a synced fact", () => {
+  const quoted = { ...remoteFact, user_quote: "he wants it by email" };
+  const db = () => memory["db"] as import("better-sqlite3").Database;
+  const quotes = () => db().prepare("SELECT user_quote FROM facts").pluck().all();
+  const importLines = (...lines: object[]) => {
+    writeFileSync(join(root, "sync", "facts.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    return importFactsFromSync(join(root, "data"), join(root, "sync"));
+  };
+  const exported = () => {
+    exportFactsForSync(join(root, "data"), join(root, "sync"));
+    return readFileSync(join(root, "sync", "facts.jsonl"), "utf-8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+  };
+
+  it("arrive with it and leave with it", () => {
+    expect(importLines(quoted)).toMatchObject({ inserted: 1 });
+    expect(quotes()).toEqual(["he wants it by email"]);
+    expect(exported()).toMatchObject([{ user_quote: "he wants it by email" }]);
+  });
+
+  it("stay here when an older version sends the fact back without them", () => {
+    importLines(quoted);
+    expect(importLines({ ...remoteFact, last_updated: remoteFact.last_updated + 5 })).toEqual({ inserted: 0, updated: 0, skipped: 1 });
+    expect(quotes()).toEqual(["he wants it by email"]);
+  });
+
+  it("are found when a merge left the older version's line first", () => {
+    expect(importLines(remoteFact, quoted)).toEqual({ inserted: 1, updated: 0, skipped: 1 });
+    expect(quotes()).toEqual(["he wants it by email"]);
+  });
+
+  it("do not come back once erased here, and a value that is no text costs no fact", () => {
+    importLines(quoted);
+    expect(memory.forgetFacts("wants it by")).toBe(0);
+    expect(importLines({ ...quoted, last_updated: quoted.last_updated + 5 })).toMatchObject({ inserted: 0 });
+    expect(quotes()).toEqual([null]);
+    expect(exported()[0]).not.toHaveProperty("user_quote");
+    expect(importLines({ ...remoteFact, content: "Another fact", user_quote: { x: 1 } })).toMatchObject({ inserted: 1 });
+    expect(quotes()).toEqual([null, null]);
+  });
+
+  it("are no part of which fact it is: an erased fact stays erased whatever is quoted beside it", () => {
+    importLines(quoted);
+    expect(memory.forgetFacts("resume")).toBe(1);
+    expect(importLines({ ...quoted, user_quote: "something else" })).toMatchObject({ inserted: 0, skipped: 1 });
   });
 });

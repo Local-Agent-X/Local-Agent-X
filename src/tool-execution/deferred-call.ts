@@ -38,8 +38,7 @@ import { OP_TYPE, ofAutonomousBuild } from "../ops/op-types.js";
 import { peerRunLabel, runLabel } from "../inbox/producers.js";
 import { inboxApprovalRequest } from "../inbox/approvals.js";
 import { isEvidenceArg } from "../memory/evidence-args.js";
-import { redactString } from "../ops/redactor.js";
-import { redactKnownSecrets } from "../sanitize.js";
+import { maskedQuote } from "../memory/write-safely.js";
 import type { DeferredGrant } from "../inbox/types.js";
 import { cronJobIdOf } from "../cron/cron-session.js";
 import { takeNeedsUser } from "../tools/result-helpers.js";
@@ -123,7 +122,7 @@ export function nobodyWatching(ctx: Pick<ToolCallContext, "callContext">): strin
  *  judges a quote, and the card does not show it, so it is masked before it is kept. */
 function argsToKeep(ctx: ToolCallContext): Record<string, unknown> {
   const masked = (value: unknown): unknown =>
-    typeof value === "string" ? redactString(redactKnownSecrets(value)).redacted : Array.isArray(value) ? value.map(masked) : value;
+    typeof value === "string" ? maskedQuote(value) : Array.isArray(value) ? value.map(masked) : value;
   return Object.fromEntries(Object.entries(ctx.args).filter(([name]) => !name.startsWith("_"))
     .map(([name, value]) => [name, isEvidenceArg(ctx.tc.name, name) ? masked(value) : value]));
 }

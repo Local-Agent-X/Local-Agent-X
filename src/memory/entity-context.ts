@@ -11,7 +11,7 @@
 
 import type { MemoryIndex } from "./index-core.js";
 import type { RetainedFact } from "./types.js";
-import { factTrustSuffix } from "./fact-provenance-label.js";
+import { factTrustSuffix, quotesWithin } from "./fact-provenance-label.js";
 
 /** Per-entity fact fetch cap — one name must not flood the prompt or
  * trigger a 100-row reinforce update. */
@@ -20,6 +20,8 @@ export const FACTS_PER_ENTITY = 5;
 const MAX_SLUG_WORDS = 5;
 /** Bound parameters per IN-list query, well under SQLite's variable limit. */
 const LOOKUP_BATCH = 500;
+/** The user's quoted words beside the facts, on top of the block's own byte cap. */
+const QUOTE_LIMITS = { each: 120, all: 300 };
 
 export interface EntityScanResult {
   mentionedEntities: string[];
@@ -106,6 +108,10 @@ export interface KnownEntitiesBody {
   bytes: number;
 }
 
+function blockOf(slug: string, facts: RetainedFact[], quotes?: Map<RetainedFact, string>): string {
+  return `${slug}:\n${facts.map((f) => `- ${f.content}${factTrustSuffix(f.sourceFile)}${quotes?.get(f) ?? ""}`).join("\n")}`;
+}
+
 /**
  * Render the <known_entities> body. Entities whose facts survive the
  * dedup (not already rendered in <core_memory> this turn) get an inline
@@ -115,7 +121,8 @@ export interface KnownEntitiesBody {
  * an entity whose block would overflow the cap degrades to a bare name,
  * it is never truncated mid-fact. Trust suffixes are part of the fact
  * line and count against the cap: a fact must never render without its
- * provenance label (the memory-taint contract).
+ * provenance label (the memory-taint contract). The user's quoted words are
+ * added after the cap has picked the facts, so they never cost one its place.
  */
 export function renderKnownEntitiesBody(
   scan: EntityScanResult,
@@ -125,24 +132,26 @@ export function renderKnownEntitiesBody(
   let factsRendered = 0;
   let factsDeduped = 0;
   let bytes = 0;
-  const blocks: string[] = [];
+  const blocks: Array<{ slug: string; facts: RetainedFact[] }> = [];
   const bare: string[] = [];
 
   for (const slug of scan.mentionedEntities) {
-    const kept: string[] = [];
+    const kept: RetainedFact[] = [];
     for (const f of scan.entityFacts.get(slug) ?? []) {
       if (f.id !== undefined && excludeFactIds.has(f.id)) { factsDeduped++; continue; }
-      kept.push(`- ${f.content}${factTrustSuffix(f.sourceFile)}`);
+      kept.push(f);
     }
     if (kept.length === 0) { bare.push(slug); continue; }
-    const block = `${slug}:\n${kept.join("\n")}`;
-    if (bytes + block.length + 1 > maxBytes) { bare.push(slug); continue; }
-    bytes += block.length + 1;
+    const length = blockOf(slug, kept).length + 1;
+    if (bytes + length > maxBytes) { bare.push(slug); continue; }
+    bytes += length;
     factsRendered += kept.length;
-    blocks.push(block);
+    blocks.push({ slug, facts: kept });
   }
 
-  const parts = [...blocks];
+  const byId = blocks.flatMap((b) => b.facts).sort((a, b) => (a.id ?? Infinity) - (b.id ?? Infinity) || 0);
+  const quotes = quotesWithin(byId, QUOTE_LIMITS);
+  const parts = blocks.map((b) => blockOf(b.slug, b.facts, quotes));
   if (bare.length > 0) {
     parts.push(blocks.length > 0 ? `also mentioned: ${bare.join(", ")}` : bare.join(", "));
   }

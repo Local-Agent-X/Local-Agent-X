@@ -1,12 +1,14 @@
 /**
  * What a memory tool's call asks to save (memory/promotion-gate.ts), with the
- * verdict on each quote it gives: are those the owner's words. Only recorded
- * here: which label a save gets, whether it asks and what its card shows are
+ * verdict on each quote it gives: are those the owner's words, and what of it is
+ * kept beside the fact (memory/stored-user-quote.ts). Only recorded here: which label a save gets, whether it asks and what its card shows are
  * decided without it.
  */
 import { normalizeFactLine } from "../memory/fact-split.js";
 import { isQuote, quoteMatcher, type OwnerQuote } from "../memory/owner-quote.js";
 import { describeMemoryPromotionRequest, rememberRequestOf, type MemoryPromotionRequest } from "../memory/promotion-gate.js";
+import { quotesToKeep } from "../memory/stored-user-quote.js";
+import { turnWasHeard } from "../session/turn-starter.js";
 import type { ToolCallContext } from "./context.js";
 import { ownerTypedPieces } from "./unnamed-delete-gate.js";
 
@@ -34,16 +36,17 @@ export function memoryPromotionRequestOf(ctx: ToolCallContext): MemoryPromotionR
   const request = describeMemoryPromotionRequest(ctx.tc.name, ctx.args, ctx.sessionId || "default");
   const given = request ? quotesGiven(ctx.tc.name, ctx.args, request.content) : [];
   if (!request || given.length === 0) return request;
-  const inTurn = quoteMatcher(ownerTypedPieces(ctx, "turn"));
+  const message = ownerTypedPieces(ctx, "turn");
+  const inTurn = quoteMatcher(message);
   const inChat = quoteMatcher(ownerTypedPieces(ctx, "chat"));
-  return {
-    ...request,
-    quotes: given.map(({ fact, quote }) => ({ fact, quote, found: inTurn(quote) ? "turn" : inChat(quote) ? "earlier" : "no" })),
-  };
+  const quotes = given.map(({ fact, quote }): OwnerQuote => ({ fact, quote, found: inTurn(quote) ? "turn" : inChat(quote) ? "earlier" : "no" }));
+  // The target names the fact a correction replaces.
+  const saved = `${request.target}\n${request.content}`;
+  return { ...request, quotes, keptQuotes: quotesToKeep(quotes, { saved, message, heard: turnWasHeard(ctx.sessionId) }) };
 }
 
 /** The request as its approval card carries it: what will be saved, not the quotes. */
 export function promotionCardArgs(request: MemoryPromotionRequest): Record<string, unknown> {
-  const { quotes: _quotes, ...shown } = request;
+  const { quotes: _quotes, keptQuotes: _kept, ...shown } = request;
   return shown;
 }

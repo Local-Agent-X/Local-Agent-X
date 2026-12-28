@@ -8,7 +8,7 @@ import { importPathsOfConversation } from "./import-recall.js";
 import { recallByEntity } from "./index-facts.js";
 import { localDate } from "./retrieval-format.js";
 import { factTrustSuffix } from "./fact-provenance-label.js";
-import { eraseFactHistory, withFactActor } from "./fact-events.js";
+import { eraseFactHistory, eraseUserQuotes, withFactActor } from "./fact-events.js";
 import { writeEntityPage } from "./entity-page-write.js";
 import { pageRebuiltLine } from "./entity-page-lines.js";
 
@@ -20,6 +20,9 @@ export const MAX_FACTS_PER_KIND = 15;
  * one path that deletes a fact. The change log keeps that each was there and
  * when it went, not what it said, and sync never brings it back from another
  * machine (fact-events.ts eraseFactHistory).
+ *
+ * A fact that holds the words only in its quote of the user stays, without the quote.
+ * Returns how many facts were deleted.
  */
 export function forgetFacts(
   db: InstanceType<typeof Database>,
@@ -31,6 +34,7 @@ export function forgetFacts(
 ): number {
   const facts = db.prepare("SELECT id, kind, content, entities FROM facts WHERE content LIKE ? ESCAPE '\\'").all(`%${escapeLike(pattern)}%`) as
     Array<{ id: number; kind: string; content: string; entities: string }>;
+  const quoting = findFactsQuoting(db, pattern);
   const affectedEntities = new Set<string>();
   withFactActor(db, "user:erase", () => {
     for (const f of facts) {
@@ -43,6 +47,7 @@ export function forgetFacts(
       db.prepare("DELETE FROM facts WHERE id = ?").run(f.id);
     }
     eraseFactHistory(db, facts);
+    eraseUserQuotes(db, quoting.map((f) => f.id));
   });
   refreshEntityPagesAfterDelete(db, entitiesDir, setDirty, reindexEntity, affectedEntities);
   return facts.length;
@@ -78,6 +83,17 @@ export function findFacts(
 ): Array<{ id: number; content: string; entities: string[] }> {
   const rows = db.prepare("SELECT id, content, entities FROM facts WHERE content LIKE ? ESCAPE '\\'").all(`%${escapeLike(pattern)}%`) as Array<{ id: number; content: string; entities: string }>;
   return rows.map(r => ({ id: r.id, content: r.content, entities: JSON.parse(r.entities || "[]") }));
+}
+
+/** Facts that hold `pattern` in their quote of the user and not in their own text. */
+export function findFactsQuoting(
+  db: InstanceType<typeof Database>,
+  pattern: string
+): Array<{ id: number; content: string; entities: string[]; quote: string }> {
+  const like = `%${escapeLike(pattern)}%`;
+  const rows = db.prepare("SELECT id, content, entities, user_quote FROM facts WHERE user_quote LIKE ? ESCAPE '\\' AND content NOT LIKE ? ESCAPE '\\'")
+    .all(like, like) as Array<{ id: number; content: string; entities: string; user_quote: string }>;
+  return rows.map((r) => ({ id: r.id, content: r.content, entities: JSON.parse(r.entities || "[]"), quote: r.user_quote }));
 }
 
 /** Rows whose path holds the pattern as whole path segments: 'import/chatgpt'

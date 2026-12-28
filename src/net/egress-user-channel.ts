@@ -9,8 +9,9 @@ import { hasEffectWhateverFound, hasSecretEffect, scanForSecrets } from "../secu
 import { checkCanariesInPayload } from "../threat/canaries.js";
 import { judgeEgress, type EgressJudgement, type UserChannelEgressState } from "./egress-judge.js";
 
-/** Does the text hold what may not go there? */
-function isRefused(payload: string): boolean {
+/** Does the text hold what may not go there: anything any secret check finds? Asked too
+ *  before a copy of the user's words is kept (memory/stored-user-quote.ts). */
+export function holdsSecretShape(payload: string): boolean {
   const scan = scanForSecrets(payload);
   return !scan.clean && (hasEffectWhateverFound("refuse:user-channel") || scan.matches.some((m) => hasSecretEffect(m, "refuse:user-channel")));
 }
@@ -18,7 +19,7 @@ function isRefused(payload: string): boolean {
 function liveState(scanSecrets: boolean): UserChannelEgressState {
   return {
     checkCanariesInPayload,
-    containsSecretShape: (payload) => (scanSecrets ? isRefused(payload) : null),
+    containsSecretShape: (payload) => (scanSecrets ? holdsSecretShape(payload) : null),
   };
 }
 

@@ -6,6 +6,11 @@
 // The invariant across the seam: content never gains trust by passing
 // through memory — a tainted save must never render without its label.
 
+import { normalizeHomoglyphs, stripControlChars } from "../sanitize.js";
+import { sameWords } from "./owner-quote.js";
+import { clippedText } from "./text-utils.js";
+import type { RetainedFact } from "./types.js";
+
 export const TAINTED_FACT_SOURCE_PREFIX = "agent-tool:tainted-external";
 export const IMPORTED_FACT_SOURCE_PREFIX = "consolidation:import-derived:UNTRUSTED:";
 
@@ -60,6 +65,47 @@ export function standsAsHigh(
 export function factTrustSuffix(sourceFile: string | undefined): string {
 	if (!sourceFile || !HEARD_USER_STATEMENT.test(sourceFile)) return sourceTrustSuffix(sourceFile);
 	return `${sourceTrustSuffix(sourceFile.slice(0, -HEARD_SOURCE_SUFFIX.length))} [saved from a spoken turn: heard by speech-to-text, so words in it may be misheard]`;
+}
+
+/** How much of the user's quoted words a block shows: characters of one quote, and of
+ *  all it adds together, labels included. */
+export interface QuoteLimits { each: number; all: number }
+
+/** A quote as text that cannot end its own quotation, pass for a label or a tag, or
+ *  start a line. */
+function insideQuotes(quote: string): string {
+	return normalizeHomoglyphs(stripControlChars(quote)).replace(/[\u202A-\u202E\u2066-\u2069\u{E0000}-\u{E007F}]/gu, "").replace(/[\s\p{Cc}]+/gu, " ").trim()
+		.replace(/["\u201C-\u201F\u2033\u2036\uFF02\u00AB\u00BB]/g, "'")
+		.replace(/\[/g, "(").replace(/\]/g, ")").replace(/</g, "\u2039").replace(/>/g, "\u203A");
+}
+
+type Quoted = Pick<RetainedFact, "id" | "content" | "userQuote" | "userQuoteHeard">;
+
+function userQuoteLabel(fact: Quoted, max: number): string {
+	if (!fact.userQuote || sameWords(fact.userQuote, fact.content)) return "";
+	const said = fact.userQuoteHeard ? "the user said then, as heard" : "the user wrote then";
+	return ` [${said}: "${clippedText(insideQuotes(fact.userQuote), max)}"]`;
+}
+
+/**
+ * What the user wrote beside each fact the agent saved from it, for whoever shows
+ * facts to the model. Given out in the order of `facts`, so pass one that does not
+ * change with ranking where the text is cached. A quote that no longer fits is left
+ * out, never a fact, and a fact shown twice has it once. Facts without one are absent.
+ */
+export function quotesWithin<T extends Quoted>(facts: readonly T[], limits: QuoteLimits): Map<T, string> {
+	const shown = new Map<T, string>();
+	const seen = new Set<number>();
+	let left = limits.all;
+	for (const fact of facts) {
+		if (fact.id !== undefined && seen.has(fact.id)) continue;
+		const label = userQuoteLabel(fact, limits.each);
+		if (!label || label.length > left) continue;
+		left -= label.length;
+		shown.set(fact, label);
+		if (fact.id !== undefined) seen.add(fact.id);
+	}
+	return shown;
 }
 
 function sourceTrustSuffix(sourceFile: string | undefined): string {

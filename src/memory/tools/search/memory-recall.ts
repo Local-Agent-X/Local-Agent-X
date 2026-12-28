@@ -3,7 +3,11 @@ import type { FactKind, RetainedFact } from "../../types.js";
 import { readDailyLogsInRange, listNearbyDailyLogDates } from "../../daily-log-range.js";
 import type { ImportChunkEntry } from "../../import-recall.js";
 import { localDate } from "../../retrieval-format.js";
+import { quotesWithin } from "../../fact-provenance-label.js";
 import { endOfUtcDay, utcDay } from "../../utc-day.js";
+
+/** A quote as it is stored, and at most this much of them in one answer. */
+const QUOTE_LIMITS = { each: 300, all: 3000 };
 
 export function memoryRecallTool(memory: MemoryIndex) {
   return {
@@ -116,6 +120,7 @@ export function memoryRecallTool(memory: MemoryIndex) {
       const sections: string[] = [];
 
       if (facts.length > 0) {
+        const quotes = quotesWithin(facts, QUOTE_LIMITS);
         const formatted = facts
           .map((f, i) => {
             // Labelled, like the entity page: a bare date after "in 2014, …"
@@ -130,7 +135,7 @@ export function memoryRecallTool(memory: MemoryIndex) {
             const origin = f.provenance ? `, origin=${f.provenance}` : "";
             // The exact message it was saved from: search_past_sessions(message_id) reads it.
             const from = f.sourceMessageId ? `, from message ${f.sourceMessageId}` : "";
-            return `[${i + 1}] [${f.kind}]${conf}${ents} ${f.content} — ${date} (${f.sourceFile}#L${f.sourceLine}${origin}${from})`;
+            return `[${i + 1}] [${f.kind}]${conf}${ents} ${f.content} — ${date} (${f.sourceFile}#L${f.sourceLine}${origin}${from})${quotes.get(f) ?? ""}`;
           })
           .join("\n");
         sections.push(`Retained facts (${facts.length}):\n${formatted}`);

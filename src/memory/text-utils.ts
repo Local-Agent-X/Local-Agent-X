@@ -31,6 +31,21 @@ export function splitWords(text: string, keep: "" | "@" = ""): string[] {
   return text.toLowerCase().split(new RegExp(`[^\\p{L}\\p{M}\\p{N}${keep}]+`, "u")).filter(Boolean);
 }
 
+/** The first `max` characters of `text`, ending before a character that would be
+ *  cut in half (an emoji, a letter with its accents). */
+export function startOfText(text: string, max: number): string {
+  const cut = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text).containing(max)?.index;
+  if (cut === undefined) return text;
+  if (cut > 0) return text.slice(0, cut);
+  // One character longer than the whole of it: only a surrogate pair is kept together.
+  return text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+}
+
+/** `text` in at most `max` characters, a cut one ending in "…". */
+export function clippedText(text: string, max: number): string {
+  return text.length > max ? `${startOfText(text, max - 1)}…` : text;
+}
+
 /** A name's words, lowercased: "invoice-tracker", "invoice_tracker" and
  *  "InvoiceTracker" all give invoice and tracker. A name with humps gives its
  *  unsplit words too, so "YouTube" is still found as youtube. */

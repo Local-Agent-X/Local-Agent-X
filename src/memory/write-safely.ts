@@ -25,6 +25,7 @@ import {
 } from "../sanitize.js";
 import { MEMORY_BLOCK_CUMULATIVE } from "../injection-patterns.js";
 import { redact } from "../security/secrets/index.js";
+import { redactString } from "../ops/redactor.js";
 import { createLogger } from "../logger.js";
 import { atomicWriteFileSync } from "./utils.js";
 import { PERSONALITY_FILES } from "./personality.js";
@@ -357,6 +358,19 @@ function safeRead(path: string): string {
   try { return readFileSync(path, "utf-8"); } catch { return ""; } // a directory or unreadable target holds no prior rules
 }
 
+/** The first step of the chain: lookalike brackets as the real ones, nothing invisible. */
+export function normalizedForMemory(text: string): string {
+  return normalizeHomoglyphs(stripControlChars(text));
+}
+
+/** A quote of the user's words with its secrets masked, as a call parked for their yes
+ *  keeps it (deferred-call.ts): it must still match what they typed, so nothing else of
+ *  it changes. One this changes is not kept beside a fact (stored-user-quote.ts). Stored
+ *  values go first: a shape masked in part would hide one from the search for it. */
+export function maskedQuote(quote: string): string {
+  return redact(redactString(redactKnownSecrets(quote)).redacted);
+}
+
 function applyGateChain(input: GateInput): string {
   try {
     assertMemoryPromotionAllowed(input.content, input.target, input.promotion, input.consumePromotion ?? true);
@@ -370,7 +384,7 @@ function applyGateChain(input: GateInput): string {
   }
   assertNoConductRule(input);
   const threshold = input.threshold ?? DEFAULT_THRESHOLD;
-  const normalized = normalizeHomoglyphs(stripControlChars(input.content));
+  const normalized = normalizedForMemory(input.content);
 
   // Score-based block. checkMemoryTaint already normalizes; we gate on
   // the score so callers that raise threshold get the looser behavior.

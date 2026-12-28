@@ -13,23 +13,23 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2791 non-test source files · 14 oversized · 356 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2792 non-test source files · 14 oversized · 357 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 257 | 39 | XL |  |
+| `src/ops/` | 258 | 39 | XL |  |
 | `src/security/` | 247 | 94 | XL | 2 |
 | `src/tools/` | 216 | 324 | XL | 3 |
-| `src/session/` | 204 | 26 | L |  |
+| `src/session/` | 206 | 26 | L |  |
 | `src/tool-execution/` | 152 | 115 | XL | 2 |
 | `src/canonical-loop/` | 118 | 358 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
 | `src/providers/` | 113 | 33 | L |  |
 | `src/util/` | 113 | 5 | S |  |
-| `src/memory/` | 103 | 182 | XL | 1 |
-| `src/data-lineage/` | 79 | 18 | L |  |
+| `src/memory/` | 103 | 183 | XL | 1 |
+| `src/data-lineage/` | 80 | 18 | L |  |
 | `src/agency/` | 73 | 63 | XL |  |
 | `src/browser/` | 67 | 114 | XL | 1 |
 | `src/chat-ws/` | 67 | 25 | L |  |
@@ -50,7 +50,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-request/` | 31 | 21 | L |  |
 | `src/classifiers/` | 31 | 19 | L |  |
 | `src/context/` | 31 | 12 | M |  |
-| `src/net/` | 26 | 14 | L |  |
+| `src/net/` | 27 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/voice/` | 26 | 88 | XL |  |
 | `src/cron/` | 24 | 16 | L |  |
@@ -321,6 +321,7 @@ job. Comments are free: never cut them to fit.
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)
 - `src/browser/manager.ts` — 320+ code lines (cap 350)
 - `src/canonical-loop/adapters/tool-call-text-corpus.ts` — 320+ code lines (cap 350)
+- `src/memory/tools/forget.ts` — 320+ code lines (cap 350)
 - `src/plugin-system.ts` — 320+ code lines (cap 350)
 - `src/protocols/learned-lifecycle.ts` — 320+ code lines (cap 350)
 - `src/sandbox/docker-execution-runtime.ts` — 320+ code lines (cap 350)
@@ -345,8 +346,8 @@ job. Comments are free: never cut them to fit.
 - `src/context/system-prompt-builder.ts` — 300+ code lines (cap 350)
 - `src/local-runtimes/certification-runner.ts` — 300+ code lines (cap 350)
 - `src/mcp-client/remote-transport-base.ts` — 300+ code lines (cap 350)
-- `src/memory/tools/forget.ts` — 300+ code lines (cap 350)
 - `src/memory/tools/save.ts` — 300+ code lines (cap 350)
+- `src/memory/write-safely.ts` — 300+ code lines (cap 350)
 - `src/ota-update.ts` — 300+ code lines (cap 350)
 - `src/protocols/index.ts` — 300+ code lines (cap 350)
 - `src/screen-capture.ts` — 300+ code lines (cap 350)
@@ -361,7 +362,6 @@ job. Comments are free: never cut them to fit.
 - `src/mcp-client/connection.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/manifest.ts` — 290+ code lines (cap 350)
 - `src/memory/index-schema-migrations.ts` — 290+ code lines (cap 350)
-- `src/memory/write-safely.ts` — 290+ code lines (cap 350)
 - `src/ops/operation-requirements.ts` — 290+ code lines (cap 350)
 - `src/protocols/learned-effectiveness.ts` — 290+ code lines (cap 350)
 - `src/protocols/skills-install.ts` — 290+ code lines (cap 350)
@@ -375,6 +375,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/runtime-failover.ts` — 280+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
+- `src/memory/index-facts.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
 - `src/providers/adapters/openai-http.ts` — 280+ code lines (cap 350)
 - `src/routes/chat/run-chat-turn/canonical-run.ts` — 280+ code lines (cap 350)
@@ -476,10 +477,12 @@ job. Comments are free: never cut them to fit.
 - `src/memory/cognitive/proactive/suggestions.ts#analyzeContext` — 80+ own code lines (cap 100)
 - `src/memory/context.ts#buildContextBlockParts` — 80+ own code lines (cap 100)
 - `src/memory/date-parser.ts#findPeriod` — 80+ own code lines (cap 100)
+- `src/memory/index-facts.ts#retain` — 80+ own code lines (cap 100)
 - `src/memory/index-facts.ts#retainSmart` — 80+ own code lines (cap 100)
 - `src/memory/index-search/search.ts#searchInIndex` — 80+ own code lines (cap 100)
 - `src/memory/profile-text.ts#dedupeProfileLines` — 80+ own code lines (cap 100)
 - `src/memory/tools/forget.ts#memory_forget.execute` — 80+ own code lines (cap 100)
+- `src/memory/tools/search/memory-recall.ts#memory_recall.execute` — 80+ own code lines (cap 100)
 - `src/ops/tools/shared.ts#configureDelegatedRuntime` — 80+ own code lines (cap 100)
 - `src/plugin-system/tool-schema.ts#validateSchemaNode` — 80+ own code lines (cap 100)
 - `src/providers/adapters/ollama-native.ts#OllamaNativeAdapter.stream` — 80+ own code lines (cap 100)
@@ -541,11 +544,9 @@ job. Comments are free: never cut them to fit.
 - `src/local-runtimes/context-sizing-adapt.ts#observeChatResidency` — 70+ own code lines (cap 100)
 - `src/memory/auto-search-context.ts#autoSearchContext` — 70+ own code lines (cap 100)
 - `src/memory/dream.ts#buildDreamPromptForBatch` — 70+ own code lines (cap 100)
-- `src/memory/index-facts.ts#retain` — 70+ own code lines (cap 100)
 - `src/memory/index-sync.ts#syncIndex` — 70+ own code lines (cap 100)
 - `src/memory/manager.ts#MemoryManager.buildTurnContext` — 70+ own code lines (cap 100)
 - `src/memory/session-ui-projection.ts#projectSessionForUI` — 70+ own code lines (cap 100)
-- `src/memory/tools/search/memory-recall.ts#memory_recall.execute` — 70+ own code lines (cap 100)
 - `src/ops/tools/op-submit-async.ts#opSubmitAsyncTool.execute` — 70+ own code lines (cap 100)
 - `src/orchestrator/process-message-impl.ts#processMessageImpl` — 70+ own code lines (cap 100)
 - `src/protocols/index.ts#createCoreProtocolTools` — 70+ own code lines (cap 100)

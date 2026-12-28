@@ -15,6 +15,9 @@ import { stripHarnessScaffolding } from "../sanitize.js";
 import { createUserEvidenceCapability, TAINTED_SOURCE_SUFFIX, type MemoryPromotionContext } from "./promotion-gate.js";
 import { TAINTED_FACT_SOURCE_PREFIX, userStatementSource } from "./fact-provenance-label.js";
 import { externalContentVerdict } from "../data-lineage/external.js";
+import { outsidePastes, wordsIn } from "../session/typed-parts.js";
+import type { KeptQuote } from "./owner-quote.js";
+import { quotesToKeep } from "./stored-user-quote.js";
 
 import { createLogger } from "../logger.js";
 import { withProfileWrite } from "./profile-write-queue.js";
@@ -101,6 +104,15 @@ async function fillProfileName(args: {
     }
     return false;
   });
+}
+
+/** The span a fact was taken from, as the user's words to keep beside it: only when it
+ *  stands in a piece they typed. A paste is in the message too, and so is the blank
+ *  line two typed pieces were joined with. */
+function spanToKeep(fact: string, span: string, message: string, heard: boolean): KeptQuote[] {
+  const typed = outsidePastes(wordsIn(message)).flatMap((piece) => piece.split(/\n\s*\n/));
+  const found = typed.some((piece) => piece.includes(span)) ? "turn" : "no";
+  return quotesToKeep([{ fact, quote: span, found }], { saved: fact, message: typed, heard });
 }
 
 /**
@@ -216,6 +228,7 @@ export async function autoExtractAndSave(
       const capability = createUserEvidenceCapability({
         content, target, source: promotionSource, sessionId: sid,
         provenance: "user_statement", confidence, userMessage, evidenceSpan: span,
+        keptQuotes: spanToKeep(content, span, userMessage, heard),
       });
       return {
         origin: "user_statement", capability, evidenceContent: content, target,

@@ -105,7 +105,11 @@ export function cardQuote(text: string): string {
 
 /** The first few items quoted, and how many more there are. */
 export function cardItems(items: readonly string[]): string {
-  const shown = items.slice(0, CARD_ITEMS).map(cardQuote);
+  return cardList(items, cardQuote);
+}
+
+function cardList<T>(items: readonly T[], show: (item: T) => string): string {
+  const shown = items.slice(0, CARD_ITEMS).map(show);
   if (items.length > CARD_ITEMS) shown.push(`${items.length - CARD_ITEMS} more`);
   return andList(shown);
 }
@@ -169,6 +173,8 @@ function scrubTerm({ fact, query }: ForgetTarget): string | null {
 
 interface ForgetPlan {
   facts: ReturnType<MemoryIndex["findFacts"]>;
+  /** Facts that hold the words only in their quote of the user: they stay, without it. */
+  quoting: ReturnType<MemoryIndex["findFactsQuoting"]>;
   conversationChunks: number;
   /** The conversation has an import-log entry, which goes with it. */
   importLogged: boolean;
@@ -186,6 +192,7 @@ function planForget(memory: MemoryIndex, target: ForgetTarget): ForgetPlan {
   const memDir = (memory as unknown as { memoryDir: string }).memoryDir;
   return {
     facts: fact ? memory.findFacts(fact) : [],
+    quoting: fact ? memory.findFactsQuoting(fact) : [],
     conversationChunks: conversationId ? memory.countConversationChunks(conversationId) : 0,
     importLogged: conversationId ? memory.isConversationIngested(conversationId) : false,
     pathChunks: path ? memory.countChunks(path) : 0,
@@ -198,6 +205,7 @@ function planForget(memory: MemoryIndex, target: ForgetTarget): ForgetPlan {
 function touched(plan: ForgetPlan): string[] {
   return [
     ...plan.facts.map((f) => `fact ${f.id}\n${f.content}`),
+    ...plan.quoting.map((f) => `quote ${f.id}\n${f.quote}`),
     ...[...plan.profile, ...plan.logs].flatMap((s) => [
       ...s.dropped.map((line) => `${s.file} drop\n${line}`),
       ...s.cut.map((line) => `${s.file} cut\n${line}`),
@@ -240,6 +248,10 @@ function forgetCardLine(target: ForgetTarget, plan: ForgetPlan): string {
     lines.push(plan.facts.length === 0
       ? `Deletes no facts: none contain ${cardQuote(target.fact)}.`
       : `Deletes ${cardCount(plan.facts.length, "fact")}: ${cardItems(plan.facts.map(displayContent))}.`);
+    if (plan.quoting.length > 0) {
+      lines.push(`Keeps ${cardCount(plan.quoting.length, "other fact")} but erases your own words quoted beside `
+        + `${plan.quoting.length === 1 ? "it" : "them"}: ${cardList(plan.quoting, (f) => `${cardQuote(f.quote)} beside ${cardQuote(displayContent(f))}`)}.`);
+    }
   }
   if (target.query) {
     lines.push(`Deletes all memory chunks of every file and imported chat that a search for ${cardQuote(target.query)} finds (its top ${SEARCH_HITS} matches). `
@@ -264,6 +276,17 @@ export function cardLineOrUnread(read: () => string): string {
   } catch {
     return "What this would delete could not be read from memory.";
   }
+}
+
+/** What the reply says of facts that stay and only lose their quote of the user. */
+function quotingReport(memory: MemoryIndex, fact: string, quoting: ForgetPlan["quoting"], confirm: boolean): string[] {
+  if (quoting.length === 0) return [];
+  if (!confirm) {
+    return [`Would keep ${quoting.length} fact(s) but erase the user's own words quoted beside them:`,
+      ...quoting.slice(0, 10).map((f) => `  - ${cardQuote(f.quote)} beside ${displayContent(f).slice(0, 80)}`)];
+  }
+  const left = memory.findFactsQuoting(fact).length;
+  return [`Erased the user's quoted words from ${quoting.length - left} of ${quoting.length} fact(s), which stay`];
 }
 
 export function createForgetTool(memory: MemoryIndex) {
@@ -332,6 +355,7 @@ export function createForgetTool(memory: MemoryIndex) {
             results.push(`Deleted ${verified} fact(s)`);
           }
         }
+        results.push(...quotingReport(memory, fact, plan.quoting, confirm));
       }
 
       if (query) {

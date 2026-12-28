@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { normalizeFactLine, splitDeclaredFacts, splitMultiFactBlob } from "./fact-split.js";
 import { EXTERNAL_CONTENT_EVIDENCE_RE } from "../external-content-markers.js";
 import { sanitizeForMemory } from "../sanitize.js";
-import { splitWords } from "./text-utils.js";
-import { quotesOfSplitFact, type OwnerQuote } from "./owner-quote.js";
+import { splitWords, startOfText } from "./text-utils.js";
+import { quotesOfSplitFact, type KeptQuote, type OwnerQuote } from "./owner-quote.js";
 
 export type MemoryContentOrigin =
   | "user_statement" | "assistant" | "tool_observation"
@@ -20,6 +20,8 @@ export interface MemoryPromotionClaims {
   evidenceSpan?: string;
   /** The quotes the call gave, and whether each is the user's. Absent or empty when it gave none. */
   quotes?: readonly OwnerQuote[];
+  /** Those of them kept beside their facts. Read through keptQuoteOf only. */
+  keptQuotes?: readonly KeptQuote[];
 }
 
 export interface MemoryPromotionCapability { readonly kind: "memory-promotion" }
@@ -90,16 +92,6 @@ export function createUserEvidenceCapability(input: Omit<MemoryPromotionClaims, 
 
 const TYPED_COPY_MAX = 300;
 
-/** The first TYPED_COPY_MAX characters of `text`, ending before a character that
- *  would be cut in half (an emoji, a letter with its accents). */
-function startOf(text: string): string {
-  const cut = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text).containing(TYPED_COPY_MAX)?.index;
-  if (cut === undefined) return text;
-  if (cut > 0) return text.slice(0, cut);
-  // One character longer than the whole copy: only a surrogate pair is kept together.
-  return text.slice(0, TYPED_COPY_MAX).replace(/[\uD800-\uDBFF]$/, "");
-}
-
 /**
  * The daily log's "User:" line for a turn, and the promotion that lets it be
  * written. The line carries the user's label because it is a copy of what they
@@ -112,7 +104,7 @@ function startOf(text: string): string {
  * (promotion-gate.typed-log-line.test.ts lists who may name it).
  */
 export function copyTypedLogLine(turn: { typed: string; log: { getDailyLogPath(): string }; sessionId: string }): { content: string; promotion: MemoryPromotionContext } | null {
-  const copy = startOf(turn.typed).replace(/\n/g, " ");
+  const copy = startOfText(turn.typed, TYPED_COPY_MAX).replace(/\n/g, " ");
   if (!sanitizeForMemory(copy)) return null;
   const content = `User: ${copy}`;
   const label = {
@@ -217,7 +209,9 @@ export function splitBatchPromotionContext(
     facts,
     contexts: facts.map((fact) => {
       const quotes = claims.quotes && { quotes: quotesOfSplitFact(claims.quotes, fact, declaredAtomic) };
-      return { ...context, evidenceContent: fact, ...quotes, capability: mint({ ...claims, content: fact, ...quotes }) };
+      return { ...context, evidenceContent: fact, ...quotes, capability: mint({
+        ...claims, content: fact, ...quotes, keptQuotes: quotesOfSplitFact(claims.keptQuotes ?? [], fact, declaredAtomic),
+      }) };
     }),
   };
 }
@@ -522,6 +516,12 @@ export function promotionContextFromToolArgs(args: Record<string, unknown>, requ
     confidence: state?.claims.confidence ?? request.confidence ?? 0,
     ...(state?.claims.quotes ? { quotes: state.claims.quotes } : {}),
   };
+}
+
+/** The user's words to keep beside the one fact saved under `context`. Read from what
+ *  the approval minted, never from the context's own fields. */
+export function keptQuoteOf(context: MemoryPromotionContext | undefined): KeptQuote | null {
+  return (context?.capability && states.get(context.capability)?.claims.keptQuotes?.[0]) ?? null;
 }
 
 export function assertMemoryPromotionAllowed(content: string, target: string, context?: MemoryPromotionContext, consume = true): void {

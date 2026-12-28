@@ -157,6 +157,43 @@ describe("erasing at the user's request", () => {
   });
 });
 
+describe("the user's quoted words beside a fact", () => {
+  const quotedAs = (id: number, quote: string) => db().prepare("UPDATE facts SET user_quote = ? WHERE id = ?").run(quote, id);
+  const quoteOf = (id: number) => (db().prepare("SELECT user_quote FROM facts WHERE id = ?").get(id) as { user_quote: string | null }).user_quote;
+
+  it("go with the fact and its log when it is erased", () => {
+    const id = said("@Odalys keeps her sailboat at slip 14");
+    quotedAs(id, "she ties up by the fuel dock");
+    expect(memory.forgetFacts("slip 14")).toBe(1);
+    expect(JSON.stringify(db().prepare("SELECT * FROM fact_events").all())).not.toContain("fuel dock");
+  });
+
+  it("come back with a fact that is restored", () => {
+    const id = said("@Odalys keeps her sailboat at slip 14");
+    quotedAs(id, "she ties up by the fuel dock");
+    db().prepare("DELETE FROM facts WHERE id = ?").run(id);
+    expect(memory.undoMemoryChange(memory.memoryChanges({ factId: id })[0].id, "user:undo").ok).toBe(true);
+    expect(quoteOf(id)).toBe("she ties up by the fuel dock");
+  });
+
+  it("are erased alone when only they hold the words, from the log too, and no undo brings them back", () => {
+    const id = said("@Odalys keeps her sailboat at slip 14");
+    quotedAs(id, "she ties up by the Fuel dock");
+    const other = said("@Globex is in Ohio");
+    quotedAs(other, "globex, ohio");
+    memory.invalidateFact(id, { by: "agent", reason: "agent forget" });
+    expect(memory.forgetFacts("fuel dock")).toBe(0);
+
+    expect([quoteOf(id), quoteOf(other)]).toEqual([null, "globex, ohio"]);
+    expect(row(id)?.content).toBe("Odalys keeps her sailboat at slip 14");
+    expect(JSON.stringify(db().prepare("SELECT * FROM fact_events").all())).not.toMatch(/fuel dock/i);
+    expect(memory.memoryChanges({ factId: id })[0]).toMatchObject({ op: "change", actor: "user:erase", reason: "the user's quoted words were erased at their request" });
+    for (const event of memory.memoryChanges({ factId: id }).filter((e) => e.op !== "create")) memory.undoMemoryChange(event.id, "user:undo");
+    expect(row(id)?.valid_to).toBeNull();
+    expect(quoteOf(id)).toBeNull();
+  });
+});
+
 describe("a job no person started", () => {
   it("cannot forget or rewrite what the user said, and leaves no second copy trying", () => {
     const id = said("@Reta vial is 50 mg with 2 mL bac water");

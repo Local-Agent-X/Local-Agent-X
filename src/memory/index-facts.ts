@@ -10,7 +10,7 @@ import { findResolverCandidates } from "./resolver-candidates.js";
 export { invalidateFact, validityStats, type InvalidationActor } from "./index-facts-invalidate.js";
 
 import { createLogger } from "../logger.js";
-import { assertMemoryPromotionAllowed, type MemoryPromotionContext } from "./promotion-gate.js";
+import { assertMemoryPromotionAllowed, keptQuoteOf, type MemoryPromotionContext } from "./promotion-gate.js";
 const logger = createLogger("memory.index-facts");
 export function retain(
   db: InstanceType<typeof Database>,
@@ -27,6 +27,7 @@ export function retain(
 ): RetainedFact[] {
   assertMemoryPromotionAllowed(text, promotion?.target ?? "memory:retain", promotion);
   const facts: RetainedFact[] = [];
+  const quote = keptQuoteOf(promotion);
   const lines = text.split("\n");
   const knownSlugs = loadKnownEntitySlugs(db);
 
@@ -54,8 +55,8 @@ export function retain(
       const result = db
         .prepare(
           `INSERT INTO facts (kind, content, entities, confidence, evidence_for, evidence_against,
-           source_file, source_line, timestamp, last_updated, provenance, occurred_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           source_file, source_line, timestamp, last_updated, provenance, occurred_at, user_quote, user_quote_heard)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           parsed.kind,
@@ -69,7 +70,9 @@ export function retain(
           now,
           now,
           promotion?.origin ?? null,
-          occurredAt ?? null
+          occurredAt ?? null,
+          quote?.text ?? null,
+          quote?.heard ? 1 : null
         );
 
       const factId = result.lastInsertRowid as number;
@@ -88,6 +91,8 @@ export function retain(
         lastUpdated: now,
         occurredAt: occurredAt ?? null,
         provenance: promotion?.origin ?? null,
+        userQuote: quote?.text ?? null,
+        userQuoteHeard: quote?.heard ?? false,
       };
 
       const { indexError } = linkFact(db, hasFts, factId, parsed.content, validEntities);
@@ -121,6 +126,7 @@ export async function retainSmart(
   const candidateLimit = opts?.candidateLimit ?? 5;
   const facts: RetainedFact[] = [];
   const decisions: Array<{ content: string; op: string; targetId?: number; reason: string }> = [];
+  const quote = keptQuoteOf(opts?.promotion);
   const lines = text.split("\n");
   const knownSlugs = loadKnownEntitySlugs(db);
 
@@ -177,11 +183,11 @@ export async function retainSmart(
     try {
       const result = db.prepare(
         `INSERT INTO facts (kind, content, entities, confidence, evidence_for, evidence_against,
-           source_file, source_line, timestamp, last_updated, valid_from, provenance, occurred_at)
-         VALUES (?, ?, ?, ?, '[]', '[]', ?, ?, ?, ?, ?, ?, ?)`
+           source_file, source_line, timestamp, last_updated, valid_from, provenance, occurred_at, user_quote, user_quote_heard)
+         VALUES (?, ?, ?, ?, '[]', '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(parsed.kind, parsed.content, entitiesJson, parsed.confidence,
             sourceFile, sourceLine + i + 1, now, now, now, opts?.promotion?.origin ?? null,
-            opts?.occurredAt ?? null);
+            opts?.occurredAt ?? null, quote?.text ?? null, quote?.heard ? 1 : null);
       const factId = result.lastInsertRowid as number;
 
       if (op === "UPDATE" && decision.targetId !== undefined) {
@@ -197,6 +203,7 @@ export async function retainSmart(
         sourceFile, sourceLine: sourceLine + i + 1, timestamp: now, lastUpdated: now,
         occurredAt: opts?.occurredAt ?? null,
         validFrom: now, validTo: null, provenance: opts?.promotion?.origin ?? null,
+        userQuote: quote?.text ?? null, userQuoteHeard: quote?.heard ?? false,
       });
     } catch (e) {
       const msg = (e as Error).message;

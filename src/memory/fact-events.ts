@@ -38,7 +38,7 @@ const NOW_MS = "CAST(ROUND((julianday('now') - 2440587.5) * 86400000) AS INTEGER
  *  (bumped by every recall reinforcement), evidence_for (re-added by
  *  reflection every few hours) and source_message_id (stamped just after a
  *  save) are upkeep, and logging them would bury the changes that matter. */
-const MEANINGFUL = ["kind", "content", "entities", "confidence", "valid_to", "invalidated_by", "provenance", "occurred_at"];
+const MEANINGFUL = ["kind", "content", "entities", "confidence", "valid_to", "invalidated_by", "provenance", "occurred_at", "user_quote"];
 
 /**
  * Create the log tables and (re)create the triggers. Run on every open: the
@@ -194,6 +194,23 @@ export function eraseFactHistory(db: Db, facts: Array<{ id: number; kind: string
   for (const f of facts) {
     scrub.run(f.id);
     tomb.run(factIdentity(f), Date.now());
+  }
+}
+
+/**
+ * The user asked for words to be erased that stand only in what is quoted of them
+ * beside these facts: the quote goes from each fact and from every row of its log.
+ * The fact stays, and its log says when the quote went, not what it said. Sync never
+ * fills in a quote on a fact already here, so it does not come back.
+ */
+export function eraseUserQuotes(db: Db, factIds: readonly number[]): void {
+  const clear = db.prepare("UPDATE facts SET user_quote = NULL, user_quote_heard = NULL WHERE id = ?");
+  const scrub = db.prepare(`UPDATE fact_events SET before = json_remove(before, '$.user_quote', '$.user_quote_heard'), after = json_remove(after, '$.user_quote', '$.user_quote_heard'),
+    reason = CASE WHEN id = (SELECT MAX(id) FROM fact_events WHERE fact_id = @id) THEN 'the user''s quoted words were erased at their request' ELSE reason END
+    WHERE fact_id = @id`);
+  for (const id of factIds) {
+    clear.run(id);
+    scrub.run({ id });
   }
 }
 

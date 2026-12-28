@@ -166,6 +166,36 @@ describe("the memory_forget card", () => {
     expect(cards[0].length).toBeLessThan(400);
   });
 
+  describe("a fact that holds the term only in its quote of the user", () => {
+    const db = () => (memory as unknown as { db: InstanceType<typeof Database> }).db;
+    const quote = (content: string, words: string) => db().prepare("UPDATE facts SET user_quote = ? WHERE content = ?").run(words, content);
+    const quotes = () => db().prepare("SELECT user_quote FROM facts WHERE user_quote IS NOT NULL").pluck().all();
+
+    it("is on the card as staying without it, and a yes does exactly that", async () => {
+      remember(ACME[0], OTHER);
+      quote(OTHER, 'cello, then the "acme" gala');
+      const preview = await call("memory_forget", { fact: "acme" }, true);
+      expect(preview.reply).toContain("Would keep 1 fact(s) but erase the user's own words quoted beside them:");
+      expect(quotes()).toHaveLength(1);
+
+      const { cards, reply } = await call("memory_forget", { fact: "acme", confirm: true }, true);
+      expect(cards[0]).toContain(`Deletes 1 fact: "${ACME[0]}". Keeps 1 other fact but erases your own words quoted beside it: `
+        + `"cello, then the 'acme' gala" beside "${OTHER}`);
+      expect(reply).toContain("Deleted 1 fact(s)");
+      expect(reply).toContain("Erased the user's quoted words from 1 of 1 fact(s), which stay");
+      expect(facts()).toEqual([OTHER]);
+      expect(quotes()).toEqual([]);
+    });
+
+    it("quoted while the card is open keeps its quote: the yes was to the older list", async () => {
+      remember(ACME[0], OTHER);
+      const { reply } = await call("memory_forget", { fact: "acme", confirm: true }, true, { whileAsked: () => quote(OTHER, "the acme gala") });
+      expect(reply).toContain("Nothing was deleted");
+      expect(facts()).toEqual([ACME[0], OTHER].sort());
+      expect(quotes()).toEqual(["the acme gala"]);
+    });
+  });
+
   it("counts the chunks of a conversation and of a path, and claims no scrub those do not do", async () => {
     await indexAt("import/chatgpt/a_1", "about acme");
     await indexAt("import/chatgpt/a_2", "about cellos");

@@ -13,7 +13,7 @@
  */
 import type { MemoryIndex } from "./index-core.js";
 import type { FactKind, RetainedFact } from "./types.js";
-import { factTrustSuffix } from "./fact-provenance-label.js";
+import { factTrustSuffix, quotesWithin } from "./fact-provenance-label.js";
 import { localDate } from "./retrieval-format.js";
 
 // Whole-day index (days since epoch) of `ms` on the LOCAL calendar in `tz`.
@@ -34,6 +34,8 @@ const RECENT_MAX_BYTES = 2000;
 // stable bytes mid-session as facts aged across the raw boundary.
 const FRESH_WINDOW_DAYS = 14;
 const MIN_CONFIDENCE = 0.4;
+// Beside the facts' own budgets: a quote never takes a fact's place.
+const QUOTE_LIMITS = { each: 120, all: 600 };
 
 // Relational labels (May 2026) — schema-flavored labels (Identity /
 // Preferences / …) made the model read this as a cold database. Second-
@@ -69,7 +71,7 @@ export function coreMemoryBody(memory: CoreMemorySource, tz: string, now = Date.
     return `- ${prefix}${f.content}${ents}${suffix}${factTrustSuffix(f.sourceFile)}`;
   };
 
-  const selected: Array<{ id: number; kind: FactKind; line: string }> = [];
+  const selected: Array<{ id: number; fact: RetainedFact; line: string }> = [];
   const taken = new Set<number>();
   const fill = (facts: RetainedFact[], maxBytes: number): void => {
     let bytes = 0;
@@ -78,7 +80,7 @@ export function coreMemoryBody(memory: CoreMemorySource, tz: string, now = Date.
       const line = lineOf(f);
       bytes += line.length + 1;
       if (bytes > maxBytes) break;
-      selected.push({ id: f.id ?? Number.MAX_SAFE_INTEGER, kind: f.kind, line });
+      selected.push({ id: f.id ?? Number.MAX_SAFE_INTEGER, fact: f, line });
       if (f.id !== undefined) taken.add(f.id);
     }
   };
@@ -100,10 +102,11 @@ export function coreMemoryBody(memory: CoreMemorySource, tz: string, now = Date.
   // monotonic and immutable, unlike hot-score, and read chronologically).
   // Same selected set → same bytes. Line text tiebreaks id-less facts.
   selected.sort((a, b) => a.id - b.id || a.line.localeCompare(b.line));
+  const quotes = quotesWithin(selected.map((s) => s.fact), QUOTE_LIMITS);
   const buckets: Record<FactKind, string[]> = { world: [], opinion: [], experience: [], observation: [] };
   const renderedIds = new Set<number>();
   for (const s of selected) {
-    buckets[s.kind].push(s.line);
+    buckets[s.fact.kind].push(`${s.line}${quotes.get(s.fact) ?? ""}`);
     if (s.id !== Number.MAX_SAFE_INTEGER) renderedIds.add(s.id);
   }
   const body = HEADINGS

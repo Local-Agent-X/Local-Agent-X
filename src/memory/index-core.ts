@@ -338,6 +338,8 @@ export class MemoryIndex extends MemoryFactsBase {
     return Forget.findFacts(this.db, pattern);
   }
 
+  findFactsQuoting(pattern: string) { return Forget.findFactsQuoting(this.db, pattern); }
+
   forgetChunks(pathPattern: string): number {
     return Forget.forgetChunks(this.db, this.hasFts, this.hasVec, pathPattern);
   }

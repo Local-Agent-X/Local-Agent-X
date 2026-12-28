@@ -148,9 +148,9 @@ function copyWithContent(db: InstanceType<typeof Database>, hasFts: boolean, id:
   if (same) return same.id;
   const newId = db.prepare(
     `INSERT INTO facts (kind, content, entities, confidence, evidence_for, evidence_against, source_file, source_line,
-       timestamp, last_updated, valid_from, provenance, occurred_at, source_message_id)
+       timestamp, last_updated, valid_from, provenance, occurred_at, source_message_id, user_quote, user_quote_heard)
      SELECT kind, ?, entities, confidence, evidence_for, evidence_against, source_file, source_line,
-       timestamp, ?, valid_from, provenance, occurred_at, source_message_id FROM facts WHERE id = ?`,
+       timestamp, ?, valid_from, provenance, occurred_at, source_message_id, user_quote, user_quote_heard FROM facts WHERE id = ?`,
   ).run(content, Date.now(), id).lastInsertRowid as number;
   linkFact(db, hasFts, newId, content, JSON.parse(old.entities || "[]") as string[]);
   return newId;

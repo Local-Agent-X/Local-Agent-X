@@ -30,6 +30,10 @@ export interface OwnerQuote {
   found: "turn" | "earlier" | "no";
 }
 
+/** A quote found in the newest message, as it is kept beside `fact`: on one line
+ *  and cut (stored-user-quote.ts). `heard`: speech-to-text heard it. */
+export interface KeptQuote { fact: string; text: string; heard: boolean }
+
 /** The `quote` argument of every tool that saves to memory. */
 export const OWNER_QUOTE_PARAM = {
   type: "string",
@@ -64,6 +68,11 @@ export function isQuote(value: unknown): value is string {
   return typeof value === "string" && comparable(value) !== "";
 }
 
+/** Whether two texts are the same words, compared as quotes are. */
+export function sameWords(a: string, b: string): boolean {
+  return comparable(a) === comparable(b);
+}
+
 /** Whether a quote is in one of `messages`. Each is searched by itself, so a quote
  *  never matches across two. */
 export function quoteMatcher(messages: readonly string[]): (quote: string) => boolean {
@@ -76,6 +85,6 @@ export function quoteMatcher(messages: readonly string[]): (quote: string) => bo
 
 /** The quotes of one fact split out of a save: its own when the facts were declared
  *  one by one; when one text was split, that text's, which cover every part of it. */
-export function quotesOfSplitFact(quotes: readonly OwnerQuote[], fact: string, declaredAtomic: boolean): OwnerQuote[] {
+export function quotesOfSplitFact<Q extends { fact: string }>(quotes: readonly Q[], fact: string, declaredAtomic: boolean): Q[] {
   return declaredAtomic ? quotes.filter((q) => q.fact === fact) : quotes.map((q) => ({ ...q, fact }));
 }

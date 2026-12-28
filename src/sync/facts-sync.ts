@@ -42,6 +42,8 @@ interface FactRow {
   provenance: string | null;
   occurred_at: number | null;
   source_message_id: string | null;
+  user_quote?: string | null;
+  user_quote_heard?: number | null;
 }
 
 interface ExportedFact {
@@ -67,6 +69,11 @@ interface ExportedFact {
   provenance?: string | null;
   occurred_at?: number | null;
   source_message_id?: string | null;
+  // The user's words the fact rests on. Absent when it has none and in lines an
+  // older version writes, which drops it. Not part of a fact's identity.
+  user_quote?: string;
+  /** The quote was spoken. Absent when it was typed. */
+  user_quote_heard?: true;
   // `invalidated_by` is encoded as the natural identity of the
   // replacement fact, not a local row ID — IDs differ per machine. The
   // import resolves this to a local row ID in a second pass.
@@ -128,6 +135,7 @@ export function exportFactsForSync(dataDir: string, syncDir: string): { exported
         provenance: f.provenance,
         occurred_at: f.occurred_at,
         source_message_id: f.source_message_id,
+        ...(f.user_quote ? { user_quote: f.user_quote, ...(f.user_quote_heard === 1 ? { user_quote_heard: true as const } : {}) } : {}),
         invalidated_by_key: invalidatedByKey,
       };
       lines.push(JSON.stringify(exported));
@@ -174,6 +182,15 @@ function mergeTarget(rows: LocalFact[] | undefined): LocalFact | undefined {
   return best;
 }
 
+/** The quotes in the synced lines, by fact and source. After a merge of two machines'
+ *  files a fact can stand twice, once from an older version that dropped its quote. */
+function quotesByFact(remote: ExportedFact[]): (fact: ExportedFact) => { text: string; heard: boolean } | null {
+  const keyOf = (f: ExportedFact) => `${identityKey(f)}\x00${f.source_file}`;
+  const quotes = new Map<string, { text: string; heard: boolean }>();
+  for (const f of remote) if (typeof f.user_quote === "string" && f.user_quote && !quotes.has(keyOf(f))) quotes.set(keyOf(f), { text: f.user_quote, heard: f.user_quote_heard === true });
+  return (f) => quotes.get(keyOf(f)) ?? null;
+}
+
 export function importFactsFromSync(dataDir: string, syncDir: string): { inserted: number; updated: number; skipped: number } {
   const inPath = join(syncDir, FACTS_FILENAME);
   if (!existsSync(inPath)) return { inserted: 0, updated: 0, skipped: 0 };
@@ -213,12 +230,13 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
       // fact scanned the whole table each time (no index covers the three
       // columns), so an import of N facts cost N scans: seconds at every start.
       const local = localFactsByIdentity(db);
+      const quoteOf = quotesByFact(remote);
       const insertStmt = db.prepare(
         `INSERT INTO facts (kind, content, entities, confidence, evidence_for, evidence_against,
                             source_file, source_line, timestamp, last_updated,
                             valid_from, valid_to, invalidation_reason,
-                            provenance, occurred_at, source_message_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                            provenance, occurred_at, source_message_id, user_quote, user_quote_heard)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const updateStmt = db.prepare(
         `UPDATE facts SET valid_to = ?, invalidation_reason = ?, last_updated = ?
@@ -233,6 +251,7 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
           // Erased here at the user's request: another machine's copy is not
           // a reason to bring it back.
           if (isErased(db, r)) { skipped++; continue; }
+          const quote = quoteOf(r);
           try {
             const res = insertStmt.run(
               r.kind, r.content, r.entities, r.confidence,
@@ -240,7 +259,8 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
               uniqueEvidenceJson(r.evidence_for), r.evidence_against,
               r.source_file, r.source_line, r.timestamp, r.last_updated,
               r.valid_from, r.valid_to, r.invalidation_reason,
-              r.provenance ?? null, r.occurred_at ?? null, r.source_message_id ?? null
+              r.provenance ?? null, r.occurred_at ?? null, r.source_message_id ?? null,
+              quote?.text ?? null, quote?.heard ? 1 : null
             );
             const newId = res.lastInsertRowid as number;
             idForKey.set(key, newId);
@@ -269,6 +289,7 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
         idForKey.set(key, existing.id);
 
         // Existing fact — propagate validity changes only if remote is newer.
+        // Its quote is left alone: one missing here may have been erased here.
         const remoteNewer = r.last_updated > existing.last_updated;
         const validityDiffers = (existing.valid_to ?? null) !== (r.valid_to ?? null);
         if (remoteNewer && validityDiffers) {

@@ -327,6 +327,14 @@ export function withholdSecretValues(text: string, opts: MaskOptions = {}): { te
   return { text: r.text, masked: r.masked, kinds: r.kinds };
 }
 
+/** Whether a text a person wrote names a credential. A name is a word of it, or two in a row ("api key"), in the catalogue's sense
+ *  (namesCredential), whatever else is said beside it. For a caller that keeps a copy of
+ *  the text and can do without it: "the password is 4821" shows no value to mask. */
+export function mentionsCredential(text: string): boolean {
+  const words = text.normalize("NFKC").match(/[A-Za-z]+/g) ?? [];
+  return words.some((word, i) => namesCredential(word) || (i > 0 && namesCredential(`${words[i - 1]}_${word}`)));
+}
+
 /** The one-line note appended to an output whose values were masked. */
 export function secretsMaskedNote(masked: number, kinds: string[]): string {
   return (

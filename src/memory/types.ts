@@ -340,6 +340,12 @@ export interface RetainedFact {
   provenance?: MemoryContentOrigin | null;
   /** The user message this fact was saved while answering (schema v19). */
   sourceMessageId?: string | null;
+  /** The user's own words this fact rests on, found in what they typed or said that
+   *  turn, on one line (stored-user-quote.ts, schema v24). Null: none
+   *  was found, or the fact is older. Shown through quotesWithin only. */
+  userQuote?: string | null;
+  /** The quote was spoken: speech-to-text heard it, so words in it may be misheard. */
+  userQuoteHeard?: boolean;
 }
 
 export interface EntityPage {

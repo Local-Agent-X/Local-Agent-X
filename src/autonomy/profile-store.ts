@@ -13,6 +13,7 @@ import {
   isProfileName,
   type ProfileName,
 } from "./profiles.js";
+import { createCallScope } from "../session/call-scope.js";
 import { declareProcessLocalState } from "../session/process-local-state.js";
 
 const storeFile = (): string => join(getLaxDir(), "autonomy-profile.json");
@@ -96,14 +97,26 @@ export function setSessionProfile(sessionId: string, name: ProfileName, jobId?: 
   sessionProfiles.set(sessionId, { profile: name, ...(jobId ? { jobId } : {}) });
 }
 
-export const sessionProfilePin = (sessionId: string): ProfilePin | undefined => sessionProfiles.get(sessionId);
+// A call the user approved from the inbox runs under a profile of its own.
+const callPins = createCallScope<ProfilePin | undefined>();
+
+/** The one lookup: the call's own profile inside withCallProfile, else the
+ *  session's. */
+export function sessionProfilePin(sessionId: string): ProfilePin | undefined {
+  const call = callPins.of(sessionId);
+  return call ? call.value : sessionProfiles.get(sessionId);
+}
+
+/** Run one call of `sessionId` under `pin` (undefined: the user's general
+ *  profile), whatever the session's own is set to or cleared from meanwhile. */
+export const withCallProfile = callPins.run;
 
 export function clearSessionProfile(sessionId: string): void {
   sessionProfiles.delete(sessionId);
 }
 
 export function getSessionProfile(sessionId: string): ProfileName | undefined {
-  return sessionProfiles.get(sessionId)?.profile;
+  return sessionProfilePin(sessionId)?.profile;
 }
 
 /** Copy a parent session's profile override onto a child session, if the
@@ -118,7 +131,7 @@ export function inheritSessionProfile(
   childSessionId: string,
 ): ProfileName | undefined {
   if (!parentSessionId) return undefined;
-  const parent = sessionProfiles.get(parentSessionId);
+  const parent = sessionProfilePin(parentSessionId);
   if (parent) sessionProfiles.set(childSessionId, parent);
   return parent?.profile;
 }

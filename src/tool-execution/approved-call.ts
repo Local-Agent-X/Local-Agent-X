@@ -27,8 +27,8 @@ import { yesTo } from "./owner-yes.js";
 import { askedInOldDraft } from "./old-draft.js";
 import type { ApprovedCallOutcome } from "../inbox/approvals.js";
 import { tighterProfile, type ProfileName } from "../autonomy/profiles.js";
-import { clearSessionProfile, loadAutonomyRulesProfile, sessionProfilePin, setSessionProfile } from "../autonomy/profile-store.js";
-import { installSessionWorkRoot } from "../workspace/paths.js";
+import { loadAutonomyRulesProfile, sessionProfilePin, withCallProfile } from "../autonomy/profile-store.js";
+import { withCallWorkRoot } from "../workspace/paths.js";
 
 export interface ApprovedCallDeps {
   /** The server's tool catalog. */
@@ -56,6 +56,18 @@ function profileOf(call: DeferredCallRecord, jobProfile: ApprovedCallDeps["jobPr
   return tighterProfile(call.pin?.profile ?? loadAutonomyRulesProfile(), now ?? loadAutonomyRulesProfile());
 }
 
+/** Run the call under the profile and in the folder its run had, for this call
+ *  alone: two calls of one run approved together each keep theirs, and nothing
+ *  is left on the session after. A run of this session that has a profile now
+ *  keeps that one. */
+function asItsRun<R>(call: DeferredCallRecord, jobProfile: ApprovedCallDeps["jobProfile"], fn: () => Promise<R>): Promise<R> {
+  const { sessionId, workRoot } = call;
+  if (!sessionId) return fn();
+  const profile = profileOf(call, jobProfile), jobId = call.pin?.jobId ?? call.cronJobId;
+  const pin = sessionProfilePin(sessionId) ?? (profile ? { profile, ...(jobId ? { jobId } : {}) } : undefined);
+  return withCallProfile(sessionId, pin, () => (workRoot ? withCallWorkRoot(sessionId, workRoot, fn) : fn()));
+}
+
 /** The tool a stored call names, from the catalog or the registry of tools a
  *  run can load by name; undefined when it was renamed or removed. */
 export function resolveApprovedTool(name: string, tools: ToolDefinition[]): ToolDefinition | undefined {
@@ -78,19 +90,13 @@ export async function dispatchApprovedCall(
   const asks = readAskRecords(call.asks);
   const asked = asks || call.asks !== undefined ? { asks: asks ?? [] } : askedInOldDraft(call, shown);
   const given = yesTo({ id: `grant-${itemId}`, call: `inbox-${itemId}`, ...asked }, shown);
-  grants.grant(call.sessionId || "default", call.toolName, call.args, given, shown);
-  // Where the run worked when it parked the call: its relative paths and shell
-  // anchor there again, not at the workspace root.
-  const restoreRoot = call.sessionId && call.workRoot ? installSessionWorkRoot(call.sessionId, call.workRoot) : null;
-  // Not over a run of this session that has one now.
-  const pinned = call.sessionId && !sessionProfilePin(call.sessionId) ? profileOf(call, deps.jobProfile) : undefined;
-  if (call.sessionId && pinned) setSessionProfile(call.sessionId, pinned, call.pin?.jobId ?? call.cronJobId);
   try {
-    const msgs = await executeToolCalls(
+    grants.grant(call.sessionId || "default", call.toolName, call.args, given, shown);
+    const msgs = await asItsRun(call, deps.jobProfile, () => executeToolCalls(
       [{ id: `inbox-${itemId}`, name: call.toolName, arguments: JSON.stringify(call.args) }],
       toolMap, deps.security, deps.toolPolicy, deps.threatEngine, deps.rbac, call.callerRole,
       call.sessionId, deps.onEvent, undefined, undefined, call.runId, call.opId, call.callContext,
-    );
+    ));
     const toolMsg = msgs.find((m) => m.role === "tool");
     if (!toolMsg) return { status: "error", text: "The call produced no result." };
     const rendered = typeof toolMsg.content === "string" ? toolMsg.content : "";
@@ -104,7 +110,5 @@ export async function dispatchApprovedCall(
     };
   } finally {
     grants.revoke(given.id);
-    if (call.sessionId && pinned) clearSessionProfile(call.sessionId);
-    restoreRoot?.();
   }
 }

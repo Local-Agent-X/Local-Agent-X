@@ -9,7 +9,7 @@ import { dispatchApprovedCall } from "./approved-call.js";
 import { executeToolCalls } from "./execute-tool.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { inboxStore } from "../inbox/index.js";
-import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
+import { clearSessionProfile, getSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { setAriRequired } from "../ari-kernel/state.js";
 import { getRuntimeConfig, setRuntimeConfig } from "../config.js";
 import type { DeferredCallRecord } from "../inbox/types.js";
@@ -97,6 +97,39 @@ describe("dispatchApprovedCall", () => {
     const out = await dispatchApprovedCall({ ...local, toolName: "task_list", args: {} }, "inb_2", "", deps({ tools: [taskList] }));
     expect(out.status).toBe("ok");
     expect(getApprovalManager().callGrants.size()).toBe(0);
+  });
+
+  it("leaves no grant when it can't be set up to run", async () => {
+    await expect(dispatchApprovedCall(call(), "inb_1", "", deps({ jobProfile: () => { throw new Error("the jobs file is locked"); } }))).rejects.toThrow("locked");
+    expect(getApprovalManager().callGrants.size()).toBe(0);
+    expect(shellRuns).toEqual([]);
+  });
+
+  it("two approvals of one run each keep its profile and folder until they are done", async () => {
+    clearSessionProfile(SESSION);
+    const ends: Array<() => void> = [];
+    const seen: Array<{ profile?: string; root?: string }> = [];
+    const look = () => seen.push({ profile: getSessionProfile(SESSION), root: sessionWorkRootOf(SESSION) });
+    const slow = { name: "task_list", description: "stub", parameters: { type: "object", properties: {} }, execute: async () => {
+      look();
+      await new Promise<void>((resolve) => ends.push(resolve));
+      look();
+      return { content: "none" };
+    } } as unknown as ToolDefinition;
+    const one = (n: number) => dispatchApprovedCall(call({ toolName: "task_list", args: { n }, workRoot: dir, pin: { profile: "Normal", jobId: "nightly" } }), `inb_${n}`, "", deps({ tools: [slow] }));
+    const [first, second] = [one(1), one(2)];
+    await vi.waitFor(() => expect(ends).toHaveLength(2));
+    ends[0]();
+    await first;
+    ends[1]();
+    await second;
+    expect(seen).toHaveLength(4);
+    expect(new Set(seen.map((s) => s.profile))).toEqual(new Set(["Normal"]));
+    expect(new Set(seen.map((s) => s.root)).size).toBe(1);
+    expect(seen[0].root).toBeTruthy();
+    // Nothing of theirs stays on the session.
+    expect(getSessionProfile(SESSION)).toBeUndefined();
+    expect(sessionWorkRootOf(SESSION)).toBeUndefined();
   });
 
   it("every other gate still judges it: a kill switch turned off since the run blocks it, and nothing runs", async () => {

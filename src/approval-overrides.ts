@@ -62,13 +62,13 @@ export const ALWAYS_ASK_SITES: readonly AlwaysAskSite[] = [
     why: "The quarantine is the user's own boundary between 'the agent fetched a file' and 'that file is loose in my workspace'. One explicit yes per file, per release.",
   },
   {
-    file: "tools/browser-tools/purchase-guard.ts",
-    what: "pressing a site's order button (Place your order, Buy now, Pay now): one card per press, naming the site and the button, and naming a second order on the same site within two hours",
-    why: "The owner's standing instruction (2026-11-17, after an agent re-ran a purchase he had asked for): every order the agent places needs its own yes, whatever the profile. A permissive profile or a remembered grant waiving it would let one approval spend money twice, which is the instruction's whole point; an unattended run parks the press in the inbox, where the Approve presses it once.",
+    file: "tools/browser-tools/money-ask.ts",
+    what: "a browser press that spends money: a site's order button (Place your order, Buy now, Pay now), a personal agent's paying control, and any press on a page that takes card details or belongs to a bank or payment company that can't be told to be harmless; one card per press, naming the site and the button, and naming a second order on the same site within two hours",
+    why: "The owner's standing instruction (2026-11-17, after an agent re-ran a purchase he had asked for): every order the agent places needs its own yes, whatever the profile. A permissive profile or a remembered grant waiving it would let one approval spend money twice, which is the instruction's whole point; an unattended run parks the press in the inbox, where the Approve presses it once. The owner's answer of 2026-12-26 extended it from the order button to every press that can pay, trusted sites and in command included.",
   },
   {
     file: "tools/browser-tools/agent-gates.ts",
-    what: "a personal agent pressing a control on a web page named for sending, publishing, deleting, paying or submitting, while that agent's approval rules say to ask for that kind of action: one card per press, naming the site and the control",
+    what: "a personal agent pressing a control on a web page named for sending, publishing, deleting or submitting, while that agent's approval rules say to ask for that kind of action: one card per press, naming the site and the control",
     why: "The owner's ruling for personal agents (2026-11-28): an agent drafts and waits until the user sets it free for a kind of action, one kind at a time. The card is raised only when the agent's own rules ask, so freeing the agent removes it; alwaysAsk only stops one yes in its chat from silently covering every later Send, which would free the agent without the user choosing to. An unattended run parks the press in the inbox, where the Approve presses it once.",
   },
   {

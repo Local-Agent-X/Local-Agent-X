@@ -21,11 +21,16 @@ import { LINE_BREAK, pressKeyCdp } from "./key-press.js";
 import { stableSelectors } from "./stable-ids.js";
 import { rowContextInPage, rowMatches, rowOfName } from "./ref-row.js";
 import { PASSWORD_FIELD_REFUSAL, PasswordFieldRefused, isPasswordFieldType } from "./password-field-rule.js";
+import { PressStopped, clickGuarded, guardPagePress } from "./press-guard.js";
+import { pressAtPointScript } from "./payment-page-script.js";
 
 /** What the resolution chain does once it has narrowed to one element.
  *  `upload` hands files to the element: into a file input directly, or
  *  through the chooser a click on it opens. */
 type RefOp = "click" | "fill" | "select" | "upload";
+
+/** A refusal, not a miss: the next way to reach the same element must not be tried. */
+const endsTheChain = (e: unknown): boolean => e instanceof PasswordFieldRefused || e instanceof PressStopped;
 
 export interface ActionResult {
   ok: boolean;
@@ -211,7 +216,7 @@ async function inRefRow(loc: Locator, ref: DurableRef): Promise<boolean> {
  *  a <select> cannot be typed into — but from the model's side it is the same
  *  "put this value in this ref" intent as fill, so it shares the whole chain. */
 async function applyOp(page: Page, loc: Locator, op: RefOp, value: string, files: string[]): Promise<void> {
-  if (op === "click") await loc.click({ timeout: CLICK_TIMEOUT });
+  if (op === "click") await clickGuarded(loc, CLICK_TIMEOUT);
   else if (op === "select") await loc.selectOption(value, { timeout: CLICK_TIMEOUT });
   else if (op === "upload") await uploadInto(page, loc, files);
   else {
@@ -240,7 +245,7 @@ async function uploadInto(page: Page, loc: Locator, files: string[]): Promise<vo
     await loc.setInputFiles(files, { timeout: CLICK_TIMEOUT });
     return;
   }
-  await viaFileChooser(page, files, () => loc.click({ timeout: CLICK_TIMEOUT }));
+  await viaFileChooser(page, files, () => clickGuarded(loc, CLICK_TIMEOUT));
 }
 
 /** Answer the file chooser `trigger` opens with `files`; no OS picker shows. */
@@ -285,7 +290,7 @@ async function tryResolutionChain(
       if (!loc) continue;
       await act(loc);
       return { ok: true, via: "exact", message: `[${ref.id}] ${op} via ${s.key}${viaSuffix}` };
-    } catch (e) { if (e instanceof PasswordFieldRefused) throw e; /* else fall through */ }
+    } catch (e) { if (endsTheChain(e)) throw e; /* else fall through */ }
   }
 
   // An element whose name IS the ref's name before one that merely contains
@@ -299,7 +304,7 @@ async function tryResolutionChain(
           await act(loc.first());
           return { ok: true, via: "role", message: `[${ref.id}] ${op} via role/name (${ref.role} "${ref.name}")${viaSuffix}` };
         }
-      } catch (e) { if (e instanceof PasswordFieldRefused) throw e; /* else fall through */ }
+      } catch (e) { if (endsTheChain(e)) throw e; /* else fall through */ }
     }
   }
 
@@ -311,7 +316,7 @@ async function tryResolutionChain(
           await act(loc.first());
           return { ok: true, via: "text", message: `[${ref.id}] ${op} via visible text "${ref.name}"${viaSuffix}` };
         }
-      } catch (e) { if (e instanceof PasswordFieldRefused) throw e; /* else fall through */ }
+      } catch (e) { if (endsTheChain(e)) throw e; /* else fall through */ }
     }
   }
 
@@ -322,7 +327,7 @@ async function tryResolutionChain(
         await act(loc.first());
         return { ok: true, via: "xpath", message: `[${ref.id}] ${op} via XPath${viaSuffix}` };
       }
-    } catch (e) { if (e instanceof PasswordFieldRefused) throw e; /* else fall through */ }
+    } catch (e) { if (endsTheChain(e)) throw e; /* else fall through */ }
   }
 
   // Coords fallback uses the page-level mouse — extract.ts now records
@@ -334,11 +339,14 @@ async function tryResolutionChain(
   // point the same way and answers the chooser that click opens.
   if (pointable && ref.rect.width > 0 && ref.rect.height > 0) {
     try {
-      const clickPoint = () => page.mouse.click(ref.rect.x, ref.rect.y);
+      const clickPoint = async () => {
+        await guardPagePress(page, pressAtPointScript(ref.rect.x, ref.rect.y));
+        await page.mouse.click(ref.rect.x, ref.rect.y);
+      };
       if (op === "upload") await viaFileChooser(page, files, clickPoint);
       else await clickPoint();
       return { ok: true, via: "coords", message: `[${ref.id}] ${op} via coords (${ref.rect.x},${ref.rect.y})${viaSuffix} — layout-dependent, verify result` };
-    } catch (e) { if (e instanceof PasswordFieldRefused) throw e; /* else fall through */ }
+    } catch (e) { if (endsTheChain(e)) throw e; /* else fall through */ }
   }
 
   return {
@@ -384,10 +392,10 @@ async function tryClickByText(page: Page, text: string, deadline: number): Promi
     const loc = page.getByText(text, { exact: false });
     if ((await loc.count()) > 0) {
       await loc.first().scrollIntoViewIfNeeded({ timeout: SCROLL_TIMEOUT }).catch(() => {});
-      await loc.first().click({ timeout: remainingClickTimeout(deadline) });
+      await clickGuarded(loc.first(), remainingClickTimeout(deadline));
       return { ok: true, via: "text", message: `clicked visible text "${text}"` };
     }
-  } catch { /* continue */ }
+  } catch (e) { if (endsTheChain(e)) throw e; /* else continue */ }
 
   for (const role of ["button", "link", "menuitem", "tab", "checkbox"] as const) {
     if (Date.now() >= deadline) break;
@@ -395,10 +403,10 @@ async function tryClickByText(page: Page, text: string, deadline: number): Promi
       const loc = page.getByRole(role, { name: text, exact: false });
       if ((await loc.count()) > 0) {
         await loc.first().scrollIntoViewIfNeeded({ timeout: SCROLL_TIMEOUT }).catch(() => {});
-        await loc.first().click({ timeout: remainingClickTimeout(deadline) });
+        await clickGuarded(loc.first(), remainingClickTimeout(deadline));
         return { ok: true, via: "role", message: `clicked ${role} "${text}"` };
       }
-    } catch { /* continue */ }
+    } catch (e) { if (endsTheChain(e)) throw e; /* else continue */ }
   }
   return { ok: false, via: "none", message: `no match for "${text}" in current viewport` };
 }

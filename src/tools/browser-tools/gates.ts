@@ -5,10 +5,12 @@
  * Order is load-bearing and is the caller's contract (index.ts):
  *   1. runPreDispatchGates  — download-release approval OR sensitive-page decision
  *   2. humanVerificationBlock — challenge on screen blocks advancing actions
- *   2b. purchaseGate (purchase-guard.ts) — an order click waits on the user's yes
+ *   2b. askByName (money-press-gate.ts) — a press named as an order or a
+ *       payment waits on the user's yes
  *   2c. a personal agent's rules (agent-gates.ts) — a site taken away from it,
  *       and a send / post / delete / submit it asks for
- *   3. dispatch
+ *   3. dispatch, under runWithPressesJudged (money-press-gate.ts): what is
+ *       about to be pressed is judged on the page, and a payment step waits
  *   4. applyProgressGuard   — no-page-change stall stop
  * Nothing here reorders those steps; index.ts calls them in sequence.
  */
@@ -27,6 +29,7 @@ import { RESET_ACTIONS, TRACKED_ACTIONS, READ_ONLY_ACTIONS, HUMAN_VERIFICATION_B
 import { decisionRequiresPrompt, getRiskDecision, workOfArgs } from "../../approval-decision.js";
 import type { SensitivePageCategory } from "../../browser/sensitive-pages.js";
 import type { ToolRisk } from "../../autonomy/risk.js";
+import { siteNameOf } from "./money-ask.js";
 import { createLogger } from "../../logger.js";
 import { commandGrantOf, toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
 
@@ -55,11 +58,16 @@ function sensitivePageRisk(category: SensitivePageCategory | undefined): ToolRis
 /**
  * Outcome of the pre-dispatch gates. `halt` is a terminal ToolResult the tool
  * returns as-is; `proceed` carries the ask-level secret-read grant URL (or
- * null) that scopes the dispatch tail's read grant.
+ * null) that scopes the dispatch tail's read grant, and what the user already
+ * answered for the money gate (money-press-gate.ts).
  */
 export type PreDispatchOutcome =
   | { kind: "halt"; result: ToolResult }
-  | { kind: "proceed"; grantedReadUrl: string | null };
+  | {
+      kind: "proceed"; grantedReadUrl: string | null;
+      /** The financial site the user said yes to acting on, for this call. */
+      yesOnSite: string | null;
+    };
 
 /**
  * The pre-dispatch approval gates. `args` is mutated in place on the
@@ -88,6 +96,7 @@ export async function runPreDispatchGates(
   // so the unlock is visible to exactly this call's async chain
   // (handlers, backends, post-dispatch backstop) and to no one else.
   let grantedReadUrl: string | null = null;
+  let yesOnSite: string | null = null;
   if (action === "release_download") {
     const id = String(args.download_id || "");
     if (!id) return halt(err("'download_id' is required. Use action='downloads' first."));
@@ -135,7 +144,7 @@ export async function runPreDispatchGates(
       // a hard boundary, not a preference.
       if (!pageDecision.unlocksRead && !decisionRequiresPrompt(getRiskDecision(sensitivePageRisk(pageDecision.category), sessionId, workOfArgs(args)))) {
         gateLog.info(`sensitive-page ${action} on ${pageDecision.category} ran without a prompt — the autonomy profile allows browser actions`);
-        return { kind: "proceed", grantedReadUrl: null };
+        return { kind: "proceed", grantedReadUrl: null, yesOnSite: null };
       }
       // A press, a typed amount or a chosen account on a bank's or a payment
       // company's page is about money, so in command it still asks.
@@ -165,9 +174,10 @@ export async function runPreDispatchGates(
       // URL, covering the post-dispatch stub backstop too — approved
       // content is not clobbered on the way out.
       if (pageDecision.unlocksRead) grantedReadUrl = pageUrl;
+      if (strongestConsent(asks) === "money") yesOnSite = siteNameOf(pageUrl);
     }
   }
-  return { kind: "proceed", grantedReadUrl };
+  return { kind: "proceed", grantedReadUrl, yesOnSite };
 }
 
 /**

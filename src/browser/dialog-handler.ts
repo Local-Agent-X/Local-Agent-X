@@ -7,6 +7,7 @@
  * should be aware they're acknowledging a confirmation.
  */
 import type { Dialog, Page } from "playwright";
+import { guardDialogAccept } from "./press-guard.js";
 
 export interface CapturedDialog {
   type: "alert" | "confirm" | "prompt" | "beforeunload";
@@ -67,6 +68,7 @@ export async function handleNextDialog(
   if (!q || q.pending.length === 0) {
     return "No native dialog pending.";
   }
+  if (action === "accept") guardDialogAccept(q.pending[0].info);
   const next = q.pending.shift()!;
   try {
     if (action === "accept") {

@@ -13,8 +13,10 @@
 import { asExecResult, clickScript, fillScript, selectorPointScript, selectScript } from "./in-app-scripts.js";
 import { execChecked } from "./in-app-observe.js";
 import { clickAtPoint, clickTextInApp, userTookWheel, type InAppActionContext } from "./in-app-actions.js";
-import { selectorTextHint } from "./selector-compat.js";
+import { selectorQuery, selectorTextHint } from "./selector-compat.js";
 import { PasswordFieldRefused } from "./password-field-rule.js";
+import { PressStopped, guardScriptPress } from "./press-guard.js";
+import { pressOnQueryScript } from "./payment-page-script.js";
 
 /**
  * Click what `selector` names. A real mouse press at the element when its
@@ -33,6 +35,7 @@ export async function clickSelectorInApp(ctx: Pick<InAppActionContext, "viewId">
 		const pressed = await clickAtPoint(ctx as InAppActionContext, { x: point.x, y: point.y, dpr: point.dpr ?? 1, zoom: point.zoom ?? 1 });
 		return pressed === "userActive" ? userTookWheel().text : null;
 	}
+	await guardScriptPress(pressOnQueryScript(selectorQuery(selector)), (script) => execChecked(ctx.viewId, script));
 	const res = asExecResult(await execChecked(ctx.viewId, clickScript(selector)));
 	if (res.ok) return null;
 	if (res.error === "not-found") throw new Error(`Element not found: ${selector}`);
@@ -55,6 +58,7 @@ export async function clickSelectorOrTextFallback(
 	try {
 		return await clickSelectorInApp(ctx, selector);
 	} catch (e) {
+		if (e instanceof PressStopped) throw e;
 		const hint = selectorTextHint(selector);
 		if (!hint) throw e;
 		const result = await clickTextInApp(ctx, hint);

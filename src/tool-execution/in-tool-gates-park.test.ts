@@ -91,6 +91,7 @@ const ROWS: Row[] = [
     set: () => { onPage("https://www.amazon.com/checkout", "Place your order"); noteOrderClick(ok("Clicked"), { kind: "order", site: "amazon.com", label: "Place your order" }); },
   },
   { gate: "a personal agent's send", tool: () => browser, args: click, session: RUN, set: () => onPage("https://mail.google.com/mail", "Send"), asks: [{ kind: "profile", risk: "external-comms" }], ran: shot },
+  { gate: "a personal agent's payment", tool: () => browser, args: click, session: RUN, set: () => onPage("https://shop.example/cart", "Pay now"), asks: [{ kind: "money" }], ran: shot },
   { gate: "a CAPTCHA", tool: () => browser, args: click, set: () => onPage("https://dash.cloudflare.com/", "Verify you are human"), asks: [{ kind: "human-check" }] },
   { gate: "a bank's page", tool: () => browser, args: click, set: () => onPage("https://www.chase.com/transfer", "Next"), asks: [{ kind: "money", risk: "money" }], ran: shot },
   { gate: "a password manager's page read", tool: () => browser, args: { action: "read_console" }, set: () => onPage("https://vault.bitwarden.com/passwords", "Item", { readConsole: async () => { await clicked(); return "line"; } }), asks: [{ kind: "tool-card" }], ran: shot },

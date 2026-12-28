@@ -7,7 +7,7 @@ public/js/chat-status-bar.js#updateStatusBar 107
 public/js/chat-stream-reducer.js#window._chatStreamReduce 165
 public/js/chat-voice-mic.js#startVoiceMode 139
 public/js/chat-voice-ws-handler.js#handleVoiceWsMessage 149
-src/browser/secret-fill.ts#withBrowserLock:callback 122
+src/browser/secret-fill.ts#withBrowserLock:callback 121
 src/mcp-client/manifest.ts#assessMcpManifest 118
 src/memory/index-schema-migrations.ts#db.transaction:callback 259
 src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes 107

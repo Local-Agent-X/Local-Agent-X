@@ -34,6 +34,7 @@ import { rowOfName } from "../../browser/ref-row.js";
 import { blocked, declined, needsUser } from "../result-helpers.js";
 import { profileAsk } from "../../tool-execution/standing-asks.js";
 import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
+import { siteNameOf } from "./money-ask.js";
 
 /** What an agent may still do while it stands on a page of a blocked site: leave. */
 const LEAVING = new Set(["navigate", "new_tab", "switch_tab", "close_tab", "close", "tabs", "history", "bookmarks"]);
@@ -140,10 +141,6 @@ export function removesALine(label: string): boolean {
   return /^(?:remove|minus)\b/i.test(label) && rowOfName(label) !== "";
 }
 
-function siteOf(url: string): string {
-  try { return new URL(url).hostname.replace(/^www\./, "") || "this site"; } catch { return "this site"; }
-}
-
 /**
  * Ask for a personal agent's press of a committing control, or let it through:
  * the session is no personal agent's, the control commits nothing, the user
@@ -161,10 +158,11 @@ export async function agentCommitGate(
 ): Promise<ToolResult | null> {
   if (!boundAgentBrowser(sessionId)) return null;
   const commit = await commitControlOf(action, args, look);
-  if (!commit || !decisionRequiresPrompt(getRiskDecision(commit.kind.risk, sessionId, workOfArgs(args)))) return null;
+  // Paying is the money gate's to ask about (money-press-gate.ts): one card.
+  if (!commit || commit.kind.risk === "money" || !decisionRequiresPrompt(getRiskDecision(commit.kind.risk, sessionId, workOfArgs(args)))) return null;
   const asks = [profileAsk(commit.kind.risk)];
   if (userGrantOf(args, asks) !== undefined) return null;
-  const site = siteOf(pageUrl);
+  const site = siteNameOf(pageUrl);
   // Submitting a form on a site the user trusts this agent to work on is its
   // job (Apply, Save, Confirm in the inventory system it enters invoices in),
   // and so is taking a line back off what it is filling in.

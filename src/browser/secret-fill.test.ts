@@ -82,6 +82,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBrowserSecretFillTool } from "./secret-fill.js";
 import { SecretsStore as RealSecretsStore } from "../secrets.js";
+import { guardScriptPress } from "./press-guard.js";
 import { EMULATION_PRESETS, setSessionEmulation, _resetSessionEmulationForTest } from "./emulation.js";
 import type { DestinationDecision, SecretsStore } from "../secrets.js";
 import type { SecretBrowserOps, SecretFillOutcome } from "./secret-ops.js";
@@ -561,5 +562,35 @@ describe("browser_fill_from_secret — a login email needs no approval", () => {
     currentOps = buildOps({ outcome: { kind: "landed" } });
     const result = await createBrowserSecretFillTool(buildStore(), () => "other-session").execute({ name: SECRET_NAME, selector: "#email" });
     expect(result.content).toContain("Cross-origin fill blocked");
+  });
+});
+
+describe("browser_fill_from_secret — press_enter", () => {
+  /** A backend whose Enter is judged on a page with these facts, as both real ones are. */
+  async function fillAndEnter(facts: { url: string; cardField: boolean }) {
+    const pressed: string[] = [];
+    currentOps = {
+      ...buildOps({ outcome: { kind: "landed" } }),
+      pressEnter: async () => {
+        await guardScriptPress("", async () => ({ frames: [], pressedFrame: "", formTo: "", inert: false, wallet: false, label: "Continue", tag: "INPUT", ident: "", ...facts }));
+        pressed.push("Enter");
+      },
+    };
+    const result = await createBrowserSecretFillTool(buildStore(), () => "test-session").execute({ name: SECRET_NAME, selector: "#pw", press_enter: true });
+    return { pressed, result };
+  }
+
+  it("presses it on an ordinary page", async () => {
+    const { pressed, result } = await fillAndEnter({ url: ORIGIN, cardField: false });
+    expect(pressed).toEqual(["Enter"]);
+    expect(result.content).toContain("Pressed Enter after fill.");
+  });
+
+  it("on a page that takes cards, fills and leaves the press to the tool that asks", async () => {
+    const { pressed, result } = await fillAndEnter({ url: `${ORIGIN}/pay`, cardField: true });
+    expect(pressed).toEqual([]);
+    expect(result.isError).not.toBe(true);
+    expect(result.content).toContain("Enter was NOT pressed");
+    expect(auditCalls.join(" ")).toContain('"pressEnter":false');
   });
 });

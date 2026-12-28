@@ -25,6 +25,8 @@ import type { Page } from "playwright";
 import { browserExec, browserInput, type BridgeInputModifier, type BridgeKeyEvent } from "./bridge-client.js";
 import { CREDENTIAL_FOCUS_SCRIPT } from "./in-app-page-io.js";
 import { PASSWORD_FIELD_REFUSAL } from "./password-field-rule.js";
+import { guardPagePress, guardScriptPress, pressingKey } from "./press-guard.js";
+import { pressOnFocusScript } from "./payment-page-script.js";
 
 export const DEFAULT_HOLD_MS = 100;
 export const MAX_HOLD_MS = 5_000;
@@ -112,6 +114,8 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  *  key that writes text is refused while a credential field has focus. */
 export async function pressKeyInApp(viewId: string, press: KeyPress, opts: { guard?: boolean } = {}): Promise<string> {
   if (opts.guard !== false && editsText(press) && (await browserExec(viewId, CREDENTIAL_FOCUS_SCRIPT)) === true) return PASSWORD_FIELD_REFUSAL;
+  const how = pressingKey(press);
+  if (how && opts.guard !== false) await guardScriptPress(pressOnFocusScript(how), (script) => browserExec(viewId, script));
   const { down, up } = bridgeKeyEvents(press);
   for (const event of down) await browserInput(viewId, event);
   await wait(press.holdMs);
@@ -122,6 +126,8 @@ export async function pressKeyInApp(viewId: string, press: KeyPress, opts: { gua
 /** In external Chrome: Playwright's keyboard, modifiers held around the key. */
 export async function pressKeyCdp(page: Page, press: KeyPress, opts: { guard?: boolean } = {}): Promise<string> {
   if (opts.guard !== false && editsText(press) && (await page.evaluate(CREDENTIAL_FOCUS_SCRIPT)) === true) return PASSWORD_FIELD_REFUSAL;
+  const how = pressingKey(press);
+  if (how && opts.guard !== false) await guardPagePress(page, pressOnFocusScript(how));
   const mods = press.modifiers.map((m) => PLAYWRIGHT_MODIFIER[m]);
   for (const m of mods) await page.keyboard.down(m);
   await page.keyboard.down(press.key);

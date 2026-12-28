@@ -37,6 +37,8 @@ import {
 } from "./in-app-actions.js";
 import { ObservationRegistry, type DurableRef } from "./observation.js";
 import { waitForStability } from "./stability.js";
+import { guardScriptPress } from "./press-guard.js";
+import { pressAtPointScript } from "./payment-page-script.js";
 import type { InteractionResult } from "./backend.js";
 import type { BrowserUploadRequest } from "../desktop-contract/browser-bridge.js";
 
@@ -87,6 +89,7 @@ export async function uploadRefInApp(ctx: InAppActionContext, refId: number, fil
 	const mark = mintUploadMark();
 	let target: UploadTarget | null = null;
 	let how = "";
+	let point: ResolvedTarget | null = null;
 	// A ref observed as the file input itself is resolved by identity first:
 	// the hit-test chain would spend its retries on an element that is hidden
 	// by design.
@@ -98,6 +101,7 @@ export async function uploadRefInApp(ctx: InAppActionContext, refId: number, fil
 		const hit = await resolveWithRetry(ctx, ref, "click", mark);
 		if (hit.found) {
 			target = isFileInputHit(hit) ? { kind: "input" } : { kind: "click", ...cssToViewDip(hit.x, hit.y, hit.zoom, hit.dpr) };
+			if (target.kind === "click") point = hit;
 			how = viaMessage(ref, "upload", hit).replace(/^\[\d+\] upload /, "");
 		} else {
 			// Not clickable and not recorded as a file input — the ref may still
@@ -109,6 +113,8 @@ export async function uploadRefInApp(ctx: InAppActionContext, refId: number, fil
 		}
 	}
 
+	// The desktop clicks the control itself, so what is there is judged here.
+	if (point) await guardScriptPress(pressAtPointScript(point.x, point.y), (script) => execChecked(ctx.viewId, script));
 	try {
 		await browserUpload(ctx.viewId, { files, mark, target });
 	} catch (e) {

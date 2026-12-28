@@ -34,6 +34,7 @@ import type { BrowserMode } from "../types.js";
 import { waitForContinuityCacheRestore } from "./continuity-cache.js";
 import type { BrowserBackend, InteractionResult, ScrollOptions } from "./backend.js";
 import { PasswordFieldRefused, isPasswordFieldType } from "./password-field-rule.js";
+import { clickGuarded } from "./press-guard.js";
 import { selfPort } from "../security/layer/loopback-grant.js";
 
 export interface BrowserContextRuntime {
@@ -233,7 +234,7 @@ export class BrowserManager implements BrowserBackend {
   async click(selector: string): Promise<string> {
     const page = await this.getPage();
     await page.waitForSelector(selector, { state: "visible", timeout: 5000 });
-    await page.click(selector, { timeout: ACTION_TIMEOUT });
+    await clickGuarded(page.locator(selector).first(), ACTION_TIMEOUT);
     await page.waitForTimeout(1000);
     const snap = await this.snapshot();
     return `Clicked: ${selector}\nPage: ${page.url()}\n\n${snap}`;

@@ -19,6 +19,7 @@ vi.mock("../../approval-manager.js", () => ({
 import { agentCommitGate, blockedSiteBlock, blockedSiteResult, commitControlOf, removesALine } from "./agent-gates.js";
 import { _setAgentBindingsForTest, createAgentBindingStore, setBoundAgentSource, type BoundAgentBrowser, type BoundAgentFreedoms } from "../../session/agent-binding.js";
 import type { ToolRisk } from "../../autonomy/risk.js";
+import { askByName } from "./money-press-gate.js";
 
 const GMAIL = "https://mail.google.com/mail/u/0/#inbox";
 const AGENT = "chat-steve-gates";
@@ -134,7 +135,14 @@ describe("a personal agent pressing Send on a web page", () => {
 
   it("paying is asked about whatever the agent was set free for", async () => {
     freed = ["external-comms", "network-write", "workspace-write", "publish", "destructive"];
-    expect((await agentCommitGate("click", { ref: 4 }, GMAIL, RUN, undefined, page({ id: 4, name: "Pay now" })))?.status).toBe("blocked");
+    // The money gate's card, so there is one and not two (money-press-gate.ts).
+    const pay = page({ id: 4, name: "Pay now" });
+    const asked = await askByName("click", GMAIL, { args: { ref: 4 }, sessionId: RUN, onEvent: undefined }, pay);
+    expect(asked.kind === "halt" && asked.result.status).toBe("blocked");
+    // One no shop calls an order: only the agent's own table knows it pays.
+    const transfer = await askByName("click", GMAIL, { args: { ref: 4 }, sessionId: RUN, onEvent: undefined }, page({ id: 4, name: "Transfer" }));
+    expect(transfer.kind === "halt" && transfer.result.status).toBe("blocked");
+    expect(await agentCommitGate("click", { ref: 4 }, GMAIL, RUN, undefined, pay)).toBeNull();
   });
 
   it("a click that commits nothing is never asked about", async () => {
@@ -152,9 +160,9 @@ describe("a site the user trusts the agent to work on", () => {
     expect(await agentCommitGate("click", { ref: 2 }, THRIVE, RUN, undefined, page({ id: 2, name: "Confirm" }))).toBeNull();
     expect(approvals.asked).toEqual([]);
     await agentCommitGate("click", { ref: 3 }, THRIVE, AGENT, sink, page({ id: 3, name: "Delete item" }));
-    await agentCommitGate("click", { ref: 4 }, THRIVE, AGENT, sink, page({ id: 4, name: "Pay now" }));
+    await askByName("click", THRIVE, { args: { ref: 4 }, sessionId: AGENT, onEvent: sink }, page({ id: 4, name: "Pay now" }));
     await agentCommitGate("click", { ref: 5 }, THRIVE, AGENT, sink, page({ id: 5, name: "Send" }));
-    expect(approvals.asked.map((a) => (a.args as { control: string }).control)).toEqual(["Delete item", "Pay now", "Send"]);
+    expect(approvals.asked.map((a) => { const { control, button } = a.args as { control?: string; button?: string }; return control ?? button; })).toEqual(["Delete item", "Pay now", "Send"]);
   });
 
   it("takes a line it added back off without asking; a delete, a trash icon or a page-level Remove still ask", async () => {

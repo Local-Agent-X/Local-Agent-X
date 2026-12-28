@@ -10,6 +10,9 @@
  *                      read-only / human-verification-blocked)
  *   gates.ts         — pre-dispatch approval gates, human-verification block,
  *                      post-dispatch progress guard
+ *   money-press-gate.ts — the one gate for a press that can pay: by name before
+ *                      the action, by page facts at the press (money-ask.ts is
+ *                      its card, purchase-guard.ts its order button)
  *   navigation.ts    — navigate, new_tab, snapshot
  *   interact.ts      — click, click_text, fill, select, scroll
  *   upload.ts        — upload (a local file into the page's file chooser)
@@ -76,7 +79,8 @@ import { recordSiteTokens } from "../../browser/site-provenance.js";
 import { onEventOf, sessionIdOf, unattendedCall } from "../../tool-execution/internal-args.js";
 import { handOffHumanCheck } from "./human-check-handoff.js";
 import { userHoldBlock } from "./user-hold-gate.js";
-import { noteOrderClick, purchaseGate } from "./purchase-guard.js";
+import { askByName, runWithPressesJudged } from "./money-press-gate.js";
+import { currentApprovalWaitMs } from "../../approval-wait.js";
 import { agentCommitGate, blockedSiteBlock, blockedSiteResult } from "./agent-gates.js";
 import { loopbackTwinNote } from "../../net/loopback-twin.js";
 
@@ -172,8 +176,9 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           const look = () => (observed ??= manager.observe());
           const verificationBlock = await humanVerificationBlock(action, manager, args, look);
           if (verificationBlock) return verificationBlock;
-          const orderGate = await purchaseGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look);
-          if (orderGate.kind === "halt") return orderGate.result;
+          const asker = { args, sessionId, onEvent };
+          const named = await askByName(action, manager.getCurrentUrl(), asker, look);
+          if (named.kind === "halt") return named.result;
           // A personal agent's own rules (agent-gates.ts): a site the user took
           // away from it, and a send, post, delete or submit it must ask for.
           const agentHalt = blockedSiteBlock(action, manager.getCurrentUrl(), sessionId)
@@ -188,7 +193,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           // RETURN the deadline error instead of being abandoned by it, and
           // under the wedge deadline below so a slow bridge reports as slow
           // rather than as a wedged session. See bridge-deadline.ts.
-          const dispatch = withBridgeDeadline(toolMs > 0 ? toolMs - 3_000 : 0, action, async (): Promise<ToolResult> => {
+          const dispatch = (usedMs: number) => withBridgeDeadline(toolMs > 0 ? Math.max(1_000, toolMs - 3_000 - usedMs) : 0, action, async (): Promise<ToolResult> => {
           switch (action) {
             case "navigate": return await handleNavigate(manager, args, engine);
             case "new_tab": return await handleNewTab(manager, args);
@@ -235,19 +240,28 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           // NEXT call works — instead of the outer timeout abandoning the call
           // and leaving the wedged session to be reused until LAX restarts.
           // See wedge-deadline.ts / instance.ts:resetWedgedBrowser.
-          const deadlineMs = toolMs > 0 ? Math.max(1_000, toolMs - 1_000) : 0;
-          let recovery: Promise<WedgeRecoveryOutcome> | undefined;
-          const result = await raceWedgeDeadline(dispatch, deadlineMs, () => {
-            recovery = resetWedgedBrowser(sessionId);
-          });
-          if (result === WEDGED) {
+          // An action run again after a card has what the first run left of the
+          // tool's time; the wait for the card is not its own.
+          const startedAt = Date.now();
+          const waitedBefore = currentApprovalWaitMs();
+          let wedged = false;
+          const result = await runWithPressesJudged(action, asker, { url: () => manager.getCurrentUrl(), named, yesOnSite: gated.yesOnSite }, async () => {
+            const used = (Date.now() - startedAt) - (currentApprovalWaitMs() - waitedBefore);
+            const deadlineMs = toolMs > 0 ? Math.max(1_000, toolMs - 1_000 - used) : 0;
+            let recovery: Promise<WedgeRecoveryOutcome> | undefined;
+            const done = await raceWedgeDeadline(dispatch(used), deadlineMs, () => {
+              recovery = resetWedgedBrowser(sessionId);
+            });
+            if (done !== WEDGED) return done;
             // raceWedgeDeadline invoked the reset callback before returning
             // WEDGED, so `recovery` is set; await it so the next action (the
             // per-session lock releases when we return) sees settled state.
             const outcome = await recovery!;
+            wedged = true;
             log.warn(`action '${action}' hung past ${deadlineMs}ms — wedge recovery: ${outcome}`);
             return err(wedgeRecoveryMessage(outcome));
-          }
+          });
+          if (wedged) return result;
           const takenAway = blockedSiteResult(manager.getCurrentUrl(), sessionId);
           if (takenAway) return takenAway;
           const sensitive = sensitivePageStub(manager.getCurrentUrl());
@@ -257,7 +271,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
               ? blocked(sensitive, { ...result.metadata, browserStatus })
               : { content: sensitive, isError: result.isError, status: result.status, metadata: { ...result.metadata, browserStatus } };
           }
-          const finalResult = noteOrderClick(await applyProgressGuard(action, manager, sessionId, result), orderGate);
+          const finalResult = await applyProgressGuard(action, manager, sessionId, result);
           if (!finalResult.isError && typeof finalResult.content === "string") recordSiteTokens(sessionId, manager.getCurrentUrl(), finalResult.content);
           // Open-level transparency: the first browser call of a session that
           // ENDS on a secret-bearing page (any action — landing snapshots and

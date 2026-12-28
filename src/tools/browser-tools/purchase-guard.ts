@@ -20,12 +20,11 @@
  * either key is taken as pressing it. A miss errs toward asking: a false
  * positive costs one extra tap on a card, a false negative a second order.
  */
-import type { ServerEvent, ToolResult } from "../../types.js";
+import type { ToolResult } from "../../types.js";
 import type { BrowserObservation } from "../../browser/observation-types.js";
-import { getApprovalManager } from "../../approval-manager.js";
-import { blocked, declined, needsUser } from "../result-helpers.js";
+import { userGrantOf } from "../../tool-execution/internal-args.js";
 import type { AskRecord } from "../../tool-execution/owner-yes.js";
-import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
+import { askForMoney, siteNameOf, type MoneyAsker, type MoneyQuestion } from "./money-ask.js";
 
 /** A control that places an order, by its own name. */
 const ORDER_CONTROL =
@@ -44,10 +43,6 @@ export const REPEAT_WINDOW_MS = 2 * 60 * 60_000;
 
 const placed = new Map<string, number>();
 let now: () => number = Date.now;
-
-function siteOf(url: string): string {
-  try { return new URL(url).hostname.replace(/^www\./, "") || "this site"; } catch { return "this site"; }
-}
 
 /** The order button this call would press, by its label; null when it presses
  *  none. `look` is the page's observation, read only for a click by ref. */
@@ -79,6 +74,11 @@ export async function orderButtonOf(
   }
 }
 
+/** The element pressed is an order button by its own label, id or name. */
+export function namesAnOrder(control: { label: string; ident: string }): boolean {
+  return ORDER_CONTROL.test(control.label) || ORDER_PHRASE.test(control.label) || ORDER_IDENT.test(control.ident);
+}
+
 /** When an order was last placed on `site` within the repeat window. */
 function recentOrder(site: string): number | null {
   const at = placed.get(site);
@@ -92,47 +92,38 @@ function minutesAgo(at: number): string {
 
 export type OrderGate = { kind: "none" } | { kind: "halt"; result: ToolResult } | { kind: "order"; site: string; label: string };
 
+/** What an order is asked with: that it spends money, and that it may be a
+ *  second one. A yes given before an order went in was not to a second. */
+export function orderQuestion(site: string, label: string, action: string): MoneyQuestion {
+  const prior = recentOrder(site);
+  const asks: AskRecord[] = [{ kind: "money" }, ...(prior === null ? [] : [{ kind: "repeat-order" } as const])];
+  const repeat = prior === null ? "" : ` An order was already placed on ${site} ${minutesAgo(prior)}: approving this places a SECOND order.`;
+  return {
+    toolName: "browser.place_order", asks,
+    ask: `Place an order on ${site}: press "${label}". This spends money and may not be undoable.${repeat}`,
+    card: { action, site, button: label },
+    onlyIf: "Approve only if this is the order you asked for.",
+    waits: `pressing "${label}" places an order on ${site}, and each order needs the user's own yes.`,
+    ready: "Tell them the order is ready to place; their Approve in the inbox presses the button once.",
+    declined: `The user did not approve placing the order on ${site}; "${label}" was not pressed.`,
+  };
+}
+
 /** Ask for this order click, or say why it may not run. */
 export async function purchaseGate(
   action: string,
   args: Record<string, unknown>,
   pageUrl: string,
   sessionId: string,
-  onEvent: ((e: { type: string; [k: string]: unknown }) => void) | undefined,
+  onEvent: MoneyAsker["onEvent"],
   look: () => Promise<Pick<BrowserObservation, "currentRefs">>,
 ): Promise<OrderGate> {
   const label = await orderButtonOf(action, args, look);
   if (!label) return { kind: "none" };
-  const site = siteOf(pageUrl);
-  const prior = recentOrder(site);
-  // A yes given before an order went in was not to a second one.
-  const asks: AskRecord[] = [{ kind: "money" }, ...(prior === null ? [] : [{ kind: "repeat-order" } as const])];
-  if (userGrantOf(args, asks) !== undefined) return { kind: "order", site, label };
-  const repeat = prior === null ? "" : ` An order was already placed on ${site} ${minutesAgo(prior)}: approving this places a SECOND order.`;
-  const ask = `Place an order on ${site}: press "${label}". This spends money and may not be undoable.${repeat}`;
-  if (!onEvent || unattendedCall(args)) {
-    return { kind: "halt", result: needsUser(blocked(
-      `BLOCKED: pressing "${label}" places an order on ${site}, and each order needs the user's own yes.`,
-      { layer: "browser-purchase", browserStatus: "approval-required", recovery: "This run cannot ask the user. Tell them the order is ready to place; their Approve in the inbox presses the button once." },
-    ), ask, asks) };
-  }
-  const outcome = await getApprovalManager().requestApprovalDetailed({
-    toolName: "browser.place_order",
-    toolCallId: toolCallIdOf(args) ?? `browser-order-${sessionId}`,
-    sessionId,
-    context: `${ask} Approve only if this is the order you asked for.`,
-    args: { action, site, button: label },
-    alwaysAsk: true,
-    // Money: Agent in Command still asks (Peter, 2026-12-06).
-    asks,
-    action: ask,
-    emit: onEvent as (event: ServerEvent) => void,
-  });
-  if (outcome.approved) return { kind: "order", site, label };
-  return { kind: "halt", result: declined(
-    `The user did not approve placing the order on ${site}; "${label}" was not pressed. Do not press it another way. Ask them what they want.`,
-    { layer: "browser-purchase", browserStatus: "declined" },
-  ) };
+  const site = siteNameOf(pageUrl);
+  const question = orderQuestion(site, label, action);
+  const no = userGrantOf(args, question.asks) === undefined ? await askForMoney({ args, sessionId, onEvent }, question) : null;
+  return no ? { kind: "halt", result: no } : { kind: "order", site, label };
 }
 
 /** After an approved order click: remember it, and tell the agent what it may

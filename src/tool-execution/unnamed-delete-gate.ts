@@ -116,12 +116,15 @@ function isRowOfTyped(row: ChatCompletionMessageParam, text: string): boolean {
   return row.content === said || (typeof row.content === "string" && row.content.startsWith(`${said}\n\n`));
 }
 
+type TypedIn = { priorMessages?: readonly ChatCompletionMessageParam[]; callContext: string; runId?: string; sessionId?: string; operationId?: string };
+
 /**
- * What the owner typed: their newest message of this turn (`turn`), or that and
- * every earlier message of the chat (`chat`). Asked for what a memory save
- * rests on, and for the secret values the owner gave (enforce-policy.ts).
+ * What the owner typed, a message at a time, pastes still in: their newest
+ * message of this turn (`turn`), or that and every earlier message of the chat
+ * (`chat`). Asked for what a memory save rests on, and for the secret values
+ * the owner gave (enforce-policy.ts).
  *
- * "" for a worker's, a scheduled job's or a dream's run, whose user message is a
+ * Nothing for a worker's, a scheduled job's or a dream's run, whose user message is a
  * task somebody else wrote. A chat turn, typed or spoken, has no run id: only a
  * spawned agent's run, a call over the MCP bridge and the memory self-test have
  * one, and none of them is the owner typing.
@@ -136,16 +139,12 @@ function isRowOfTyped(row: ChatCompletionMessageParam, text: string): boolean {
  * counts as typed, without the protocol the app put around it. A paste is not
  * typing: it may be a web page.
  */
-export function ownerTyped(
-  ctx: { priorMessages?: readonly ChatCompletionMessageParam[]; callContext: string; runId?: string; sessionId?: string; operationId?: string },
-  span: "turn" | "chat" = "chat",
-): string {
-  if (ctx.callContext === "delegated" || ctx.callContext === "cron" || ctx.runId !== undefined) return "";
+function typedMessages(ctx: TypedIn, span: "turn" | "chat"): string[] {
+  if (ctx.callContext === "delegated" || ctx.callContext === "cron" || ctx.runId !== undefined) return [];
   const midRun = typedMidTurnOf(ctx.operationId);
-  const said = (texts: readonly string[]) => texts.filter(Boolean).join("\n").replace(PASTED, "\n");
-  if (span === "turn" && midRun.length > 0) return said([wordsIn(midRun.at(-1)!)]);
+  if (span === "turn" && midRun.length > 0) return [wordsIn(midRun.at(-1)!)];
   const midRunWords = midRun.map(wordsIn);
-  if (turnStarterOf(ctx.sessionId)?.who === "other" || outsideMessageOpensTurn(ctx.priorMessages)) return said(midRunWords);
+  if (turnStarterOf(ctx.sessionId)?.who === "other" || outsideMessageOpensTurn(ctx.priorMessages)) return midRunWords;
   const rows = (ctx.priorMessages ?? []).filter((m) => m.role === "user" && !isHarnessRow(m));
   // Behind what was typed mid-run stands the message the turn's record is about.
   for (let i = 0; i < midRun.length && rows.length > 0 && midRun.some((text) => isRowOfTyped(rows.at(-1)!, text)); i++) rows.pop();
@@ -154,7 +153,19 @@ export function ownerTyped(
   const written = rows.map((m) => (typeof m.content === "string" ? wordsIn(m.content) : ""));
   const newest = written.pop();
   const typed = newest ? learnableText(ctx.sessionId ?? "", newest) : "";
-  return said(span === "turn" ? [typed] : [...written, typed, ...midRunWords]);
+  return span === "turn" ? [typed] : [...written, typed, ...midRunWords];
+}
+
+/** What the owner typed (typedMessages), as one text without its pastes. */
+export function ownerTyped(ctx: TypedIn, span: "turn" | "chat" = "chat"): string {
+  return typedMessages(ctx, span).filter(Boolean).join("\n").replace(PASTED, "\n");
+}
+
+/** What the owner typed (typedMessages), in the stretches they typed it in: one for
+ *  each message, or more where a paste stood between, so words on two sides of a
+ *  paste or in two messages never read as one phrase. */
+export function ownerTypedPieces(ctx: TypedIn, span: "turn" | "chat"): string[] {
+  return typedMessages(ctx, span).flatMap((message) => message.split(PASTED)).filter((piece) => piece.trim());
 }
 
 /** How many messages a person wrote in this history, by the same row test. */

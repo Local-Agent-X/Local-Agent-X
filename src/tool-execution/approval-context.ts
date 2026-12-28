@@ -1,6 +1,7 @@
 import type { SecurityLayer } from "../security/index.js";
 import type { ToolDefinition } from "../types.js";
 import { shellCommandOf } from "../tool-registry.js";
+import { withoutEvidence } from "../memory/evidence-args.js";
 import { withoutInternalArgs } from "./internal-args.js";
 
 export function getRiskLevel(_toolName: string, _args: Record<string, unknown>, _security?: SecurityLayer): "low" | "medium" | "high" {
@@ -16,7 +17,8 @@ export function buildApprovalContext(tool: ToolDefinition | undefined, toolName:
   return tool?.describeCall?.(args) ?? argsLine(toolName, args);
 }
 
-/** The line for a tool with no describeCall: its name and raw arguments. */
+/** The line for a tool with no describeCall: its name and raw arguments, without
+ *  the quote a memory save rests on, which could fill it. */
 export function argsLine(toolName: string, args: Record<string, unknown>): string {
-  return `${toolName}: ${JSON.stringify(withoutInternalArgs(args)).slice(0, 80)}`;
+  return `${toolName}: ${JSON.stringify(withoutEvidence(toolName, withoutInternalArgs(args))).slice(0, 80)}`;
 }

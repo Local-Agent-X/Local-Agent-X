@@ -1,0 +1,49 @@
+/**
+ * What a memory tool's call asks to save (memory/promotion-gate.ts), with the
+ * verdict on each quote it gives: are those the owner's words. Only recorded
+ * here: which label a save gets, whether it asks and what its card shows are
+ * decided without it.
+ */
+import { normalizeFactLine } from "../memory/fact-split.js";
+import { isQuote, quoteMatcher, type OwnerQuote } from "../memory/owner-quote.js";
+import { describeMemoryPromotionRequest, rememberRequestOf, type MemoryPromotionRequest } from "../memory/promotion-gate.js";
+import type { ToolCallContext } from "./context.js";
+import { ownerTypedPieces } from "./unnamed-delete-gate.js";
+
+type Given = Pick<OwnerQuote, "fact" | "quote">;
+
+/**
+ * Each quote with the text it was given for. `quote` goes with `content`, and
+ * quotes[i] with facts[i] as the model sent them: rememberRequestOf drops blank
+ * items and puts content first, so a place in the saved list says nothing. An
+ * item without a quote at its place has none.
+ */
+function quotesGiven(toolName: string, args: Record<string, unknown>, saved: string): Given[] {
+  const listed = toolName === "remember" && rememberRequestOf(args).declared;
+  const quotes = Array.isArray(args.quotes) ? args.quotes : [];
+  const pairs: Array<[string, unknown]> = listed
+    ? [
+      [normalizeFactLine(String(args.content || "")), args.quote],
+      ...(args.facts as unknown[]).map((fact, i): [string, unknown] => [typeof fact === "string" ? normalizeFactLine(fact) : "", quotes[i]]),
+    ]
+    : [[saved, args.quote]];
+  return pairs.flatMap(([fact, quote]) => (fact && isQuote(quote) ? [{ fact, quote }] : []));
+}
+
+export function memoryPromotionRequestOf(ctx: ToolCallContext): MemoryPromotionRequest | null {
+  const request = describeMemoryPromotionRequest(ctx.tc.name, ctx.args, ctx.sessionId || "default");
+  const given = request ? quotesGiven(ctx.tc.name, ctx.args, request.content) : [];
+  if (!request || given.length === 0) return request;
+  const inTurn = quoteMatcher(ownerTypedPieces(ctx, "turn"));
+  const inChat = quoteMatcher(ownerTypedPieces(ctx, "chat"));
+  return {
+    ...request,
+    quotes: given.map(({ fact, quote }) => ({ fact, quote, found: inTurn(quote) ? "turn" : inChat(quote) ? "earlier" : "no" })),
+  };
+}
+
+/** The request as its approval card carries it: what will be saved, not the quotes. */
+export function promotionCardArgs(request: MemoryPromotionRequest): Record<string, unknown> {
+  const { quotes: _quotes, ...shown } = request;
+  return shown;
+}

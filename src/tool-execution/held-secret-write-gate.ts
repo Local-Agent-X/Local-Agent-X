@@ -10,7 +10,8 @@
 // `writesFiles` for a tool that places its file itself. Every argument is
 // judged, so a new tool, or a new argument, is covered the day it exists,
 // except one the row says quotes text the call takes out (`replacesText`):
-// removing a leaked key from a file means naming it.
+// removing a leaked key from a file means naming it. The quote a memory save
+// rests on is in no file (memory/evidence-args.ts), so it is not judged.
 //
 // Anything else that merely looks like a key is saved without a question. A
 // shape is a guess (a TV remote's `PAIRING_REQ_TOKEN: pairing.token`, a
@@ -23,6 +24,7 @@
 // (publish-key-findings.ts).
 
 import { hasSecretEffect, heldSecretsIn, isSecretScannedFile, isStoredSetting, knownEvidence, vaultNameOf } from "../security/secrets/index.js";
+import { withoutEvidence } from "../memory/evidence-args.js";
 import { hasCapability, policyRowOf, callPaths } from "../tool-registry.js";
 import { blocked } from "../tools/result-helpers.js";
 import { USER_HINTS } from "../types.js";
@@ -67,7 +69,7 @@ export function heldSecretsWritten(toolName: string, args: Record<string, unknow
   if (!writesText(toolName, args)) return [];
   const { writes } = callPaths(toolName, args);
   if (writes.length > 0 && !writes.some(isSecretScannedFile)) return [];
-  const texts = textsIn(withoutInternalArgs(args), policyRowOf(toolName)?.replacesText ?? []);
+  const texts = textsIn(withoutEvidence(toolName, withoutInternalArgs(args)), policyRowOf(toolName)?.replacesText ?? []);
   // A vault also keeps a region or a project's name, and those go in files.
   const refused = heldSecretsIn(texts.join("\n"), (value) => hasSecretEffect(knownEvidence(value), "refuse:write"));
   const holders = refused.flatMap(({ value, sources }) => sources.map(vaultNameOf).filter((name) => name === null || !isStoredSetting(name, value)));

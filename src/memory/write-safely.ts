@@ -30,6 +30,7 @@ import { atomicWriteFileSync } from "./utils.js";
 import { PERSONALITY_FILES } from "./personality.js";
 import { noteProfileSources } from "./profile-sources.js";
 import { newConductRule } from "./conduct-rule.js";
+import { agentLogText } from "./agent-log-line.js";
 import type { MemoryIndex } from "./index-core.js";
 import {
   assertMemoryPromotionAllowed,
@@ -234,13 +235,47 @@ export function appendProfileOverflow(opts: {
     `${basename(opts.target)} would exceed ${MAX_PROFILE_CHARS} chars (${opts.reason}) — ` +
     `routing new content to the daily log instead of dropping it`,
   );
-  appendToDailyLogSafely({
-    memory: opts.memory,
-    content: `[${basename(opts.target)} overflow] ${opts.content}`,
-    source: opts.source,
-    sessionId: opts.sessionId,
-    promotion: opts.promotion,
-  });
+  try {
+    appendAgentLogEntry({
+      memory: opts.memory,
+      content: `[${basename(opts.target)} overflow] ${opts.content}`,
+      source: opts.source,
+      sessionId: opts.sessionId,
+      promotion: opts.promotion,
+    });
+  } catch (e) {
+    // Nobody is there to retry it, so what is lost is said here, whoever called.
+    logger.warn(`${basename(opts.target)} overflow was not kept: ${(e as Error).message}`);
+    throw e;
+  }
+}
+
+/** Append text a model wrote to today's log, written as the agent's
+ *  (agent-log-line.ts). False when nothing readable is left of it. The check for a
+ *  rule reads how a line opens, so it judges the text as the model gave it, and not
+ *  again once its lines are one; every other check runs on what is stored too. */
+export function appendAgentLogEntry(opts: {
+  memory: MemoryIndex; content: string; source: MemoryWriteSource; sessionId?: string; promotion?: MemoryPromotionContext;
+}): boolean {
+  const { content, source, promotion } = opts;
+  const target = opts.memory.getDailyLogPath();
+  const given = sanitizedToTheEnd(runMemoryGate({ content, source, target, promotion }));
+  // Without the promotion: the log takes no such rule in the user's words either.
+  assertNoConductRule({ content: given, source, target });
+  const text = agentLogText(given);
+  if (!text) return false;
+  writeDailyLog({ ...opts, content: text }, true);
+  return true;
+}
+
+/** sanitizeForMemory until it takes nothing more out. One pass over a tag inside a
+ *  tag leaves a whole one, and the next pass, after the text was put in the agent's
+ *  form, would join what stood around it. Each pass that changes it uses up a mark. */
+function sanitizedToTheEnd(text: string): string {
+  for (let before = text; ; before = text) {
+    text = sanitizeForMemory(before);
+    if (text === before) return text;
+  }
 }
 
 /** Append to today's daily log via MemoryIndex (keeps markDirty + reindex). */
@@ -252,17 +287,20 @@ export function appendToDailyLogSafely(opts: {
   threshold?: number;
   promotion?: MemoryPromotionContext;
 }): void {
+  writeDailyLog(opts, false);
+}
+
+/** Hand-offs to appendDailyLog, which gates again, of text already judged for rules. */
+const ruleJudgedHandoffs = new WeakSet<MemoryPromotionContext>();
+
+function writeDailyLog(opts: Parameters<typeof appendToDailyLogSafely>[0], ruleJudged: boolean): void {
+  const target = opts.memory.getDailyLogPath();
   const sanitized = applyGateChain({
-    content: opts.content,
-    source: opts.source,
-    target: opts.memory.getDailyLogPath(),
-    threshold: opts.threshold,
-    promotion: opts.promotion,
+    content: opts.content, source: opts.source, target, threshold: opts.threshold, promotion: opts.promotion, ruleJudged,
   });
-  opts.memory.appendDailyLog(
-    sanitized, opts.sessionId, opts.source,
-    createInternalMemoryContext(sanitized, opts.memory.getDailyLogPath(), "daily-log-gated-handoff"),
-  );
+  const handoff = createInternalMemoryContext(sanitized, target, "daily-log-gated-handoff");
+  if (ruleJudged) ruleJudgedHandoffs.add(handoff);
+  opts.memory.appendDailyLog(sanitized, opts.sessionId, opts.source, handoff);
   noteWrite(opts.source);
 }
 
@@ -289,6 +327,8 @@ interface GateInput {
   promotion?: MemoryPromotionContext;
   consumePromotion?: boolean;
   assistantRules?: true;
+  /** assertNoConductRule already judged this text, before its lines became one. */
+  ruleJudged?: boolean;
 }
 
 /**
@@ -299,6 +339,7 @@ interface GateInput {
  * admitted. A file overwrite is checked for rules it adds, not ones it holds.
  */
 function assertNoConductRule(input: GateInput): void {
+  if (input.ruleJudged || (input.promotion && ruleJudgedHandoffs.has(input.promotion))) return;
   if (input.assistantRules || input.source === "sync" || input.promotion?.origin === "user_statement") return;
   const before = input.target && existsSync(input.target) ? safeRead(input.target) : "";
   const rule = newConductRule(input.content, before);

@@ -25,6 +25,7 @@ import { takeStepAdvance } from "./step-advance-carry.js";
 import { outsideMessageOpensTurn } from "./unnamed-delete-gate.js";
 import { isHarnessRow } from "../harness-rows.js";
 import { createLogger } from "../logger.js";
+import { withoutEvidenceJson } from "../memory/evidence-args.js";
 import { DISCOVERY_TOOL } from "../tools/tier-tool-set.js";
 import { questionTurnGate, withoutUnreadQuestionNote } from "./question-turn-gate.js";
 import { declareProcessLocalState } from "../session/process-local-state.js";
@@ -146,6 +147,8 @@ export function findPriorIdenticalResult(
   // Newest first. `changedSince`: some call NEWER than the one being examined
   // may have changed state.
   let changedSince = false;
+  // The same save quoting other words is the same call (memory/evidence-args.ts).
+  const asked = withoutEvidenceJson(tc.name, tc.arguments);
   for (let i = priorMessages.length - 1; i >= 0; i--) {
     const m = priorMessages[i];
     if (m.role !== "assistant") continue;
@@ -157,7 +160,7 @@ export function findPriorIdenticalResult(
     const ran = self >= 0 ? tcs.slice(0, self) : tcs;
     for (let k = ran.length - 1; k >= 0; k--) {
       const call = ran[k];
-      const identical = call.function.name === tc.name && call.function.arguments === tc.arguments;
+      const identical = call.function.name === tc.name && withoutEvidenceJson(tc.name, call.function.arguments) === asked;
       if (identical) {
         const prior = resultOf(call.id, i + 1);
         if (prior !== null) {

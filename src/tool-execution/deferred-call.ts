@@ -37,6 +37,9 @@ import { readOp } from "../ops/op-store.js";
 import { OP_TYPE, ofAutonomousBuild } from "../ops/op-types.js";
 import { peerRunLabel, runLabel } from "../inbox/producers.js";
 import { inboxApprovalRequest } from "../inbox/approvals.js";
+import { isEvidenceArg } from "../memory/evidence-args.js";
+import { redactString } from "../ops/redactor.js";
+import { redactKnownSecrets } from "../sanitize.js";
 import type { DeferredGrant } from "../inbox/types.js";
 import { cronJobIdOf } from "../cron/cron-session.js";
 import { takeNeedsUser } from "../tools/result-helpers.js";
@@ -115,6 +118,16 @@ export function nobodyWatching(ctx: Pick<ToolCallContext, "callContext">): strin
   return ctx.callContext === "local" ? "no one is attached to this chat" : `no one is watching this ${ctx.callContext} run`;
 }
 
+/** The model's arguments as the inbox keeps them, to run on the user's yes. They run
+ *  as they are, but for a secret in the quote a memory save rests on: no write gate
+ *  judges a quote, and the card does not show it, so it is masked before it is kept. */
+function argsToKeep(ctx: ToolCallContext): Record<string, unknown> {
+  const masked = (value: unknown): unknown =>
+    typeof value === "string" ? redactString(redactKnownSecrets(value)).redacted : Array.isArray(value) ? value.map(masked) : value;
+  return Object.fromEntries(Object.entries(ctx.args).filter(([name]) => !name.startsWith("_"))
+    .map(([name, value]) => [name, isEvidenceArg(ctx.tc.name, name) ? masked(value) : value]));
+}
+
 /** Park this call in the user's inbox. Returns the item id, or null when
  *  nothing was parked: an attended run (it shows a card instead), a harness
  *  run that is not the user's job, a card Agent in Command refuses instead
@@ -125,13 +138,12 @@ export function deferUnattendedCall(ctx: ToolCallContext, reason: string, grant?
   // Harness runs (skill review, dreaming, evals) are not the user's jobs.
   if (ctx.sessionId && isHeadlessSession(ctx.sessionId)) return null;
   if (buildWorkerCall(ctx)) return null;
-  const args = Object.fromEntries(Object.entries(ctx.args).filter(([name]) => !name.startsWith("_")));
   const cronJobId = cronJobIdOf(ctx.sessionId);
   const asker = peerAsker(ctx);
   const workRoot = sessionWorkRootOf(ctx.sessionId);
   const item = inboxApprovalRequest({
     toolName: ctx.tc.name,
-    args,
+    args: argsToKeep(ctx),
     callContext: ctx.callContext,
     reason,
     jobLabel: jobLabel(ctx, asker),

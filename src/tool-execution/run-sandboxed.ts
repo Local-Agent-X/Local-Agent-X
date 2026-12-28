@@ -6,6 +6,7 @@
 
 import type { ServerEvent, ToolResult } from "../types.js";
 import { circuitArgsSig, recordCircuitFailure, recordCircuitSuccess } from "../circuit-breaker.js";
+import { withoutEvidenceJson } from "../memory/evidence-args.js";
 import { recordToolCall as recordToolStat } from "../tool-tracker.js";
 import { recordToolRateLimitUse } from "./rate-limiter.js";
 import { setPreExecuteTaintFloor, applyResultTaintPolicy, maskDeliveredSecrets } from "./sensitive-read-taint.js";
@@ -258,10 +259,11 @@ export const runSandboxedPhase: Phase = async (ctx) => {
   await recordWrittenClaims(ctx, result);
   try { recordToolStat(tc.name, sessionId || "default", succeeded, durationMs, result.isError ? result.content?.slice(0, 200) : undefined); } catch { /* tracker should never break the call */ }
   try { recordToolRateLimitUse(tc.name, sessionId); } catch { /* same */ }
+  const circuitSig = circuitArgsSig(withoutEvidenceJson(tc.name, tc.arguments));
   if (succeeded) {
-    recordCircuitSuccess(sessionId, tc.name, circuitArgsSig(tc.arguments));
+    recordCircuitSuccess(sessionId, tc.name, circuitSig);
   } else {
-    recordCircuitFailure(sessionId, tc.name, typeof result.content === "string" ? result.content : undefined, circuitArgsSig(tc.arguments));
+    recordCircuitFailure(sessionId, tc.name, typeof result.content === "string" ? result.content : undefined, circuitSig);
   }
   return CONTINUE;
 };

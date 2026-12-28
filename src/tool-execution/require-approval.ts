@@ -25,7 +25,6 @@ import type { ActionPreview } from "../types/server-events.js";
 import { terminate, CONTINUE } from "./context.js";
 import {
   cleanTurnForModelSelfSave,
-  describeMemoryPromotionRequest,
   describePromotionForHuman,
   isFactDbPromotion,
   stampApprovedMemoryPromotion,
@@ -37,6 +36,7 @@ import {
   taintedPromotionQuotaExhausted,
   trustedCurrentUserEvidence,
 } from "../memory/promotion-gate.js";
+import { memoryPromotionRequestOf, promotionCardArgs } from "./memory-promotion-request.js";
 import { externalSourcesOf, hasExternalIngestion } from "../data-lineage/external.js";
 import { boundAgentNotesFree, boundAgentOf, boundAgentReadOnlyTrusted, boundAgentTrustOffer } from "../session/agent-binding.js";
 import { agentNotesChatGrant, grantAgentNotesForChat } from "../memory/agent-note-chat-grant.js";
@@ -211,11 +211,7 @@ function blockUnapprovedCall(ctx: ToolCallContext, content: string, recovery: st
 
 export const requireApprovalPhase: Phase = async (ctx) => {
   const commanded = inCommand(ctx);
-  const promotion = describeMemoryPromotionRequest(
-    ctx.tc.name,
-    ctx.args,
-    ctx.sessionId || "default",
-  );
+  const promotion = memoryPromotionRequestOf(ctx);
   const sessionClean = !hasExternalIngestion(ctx.sessionId || "default");
   // An irreversible operation is RECLASSIFIED to the profile's destructive
   // tier and re-decided there — so `bash rm -rf` is decided by the
@@ -424,7 +420,7 @@ export const requireApprovalPhase: Phase = async (ctx) => {
     toolCallId: ctx.tc.id,
     sessionId: ctx.sessionId || "default",
     ...(card.preview ? { preview: card.preview } : {}), context: card.context, ...(card.offer ? { offer: card.offer.label } : {}),
-    args: promotion ? { ...promotion } : ctx.args,
+    args: promotion ? promotionCardArgs(promotion) : ctx.args,
     alwaysAsk: !!destructive || policyRequiresPrompt,
     // Canonical op id (chat-tool-dispatcher threads opts.opId through
     // executeToolCalls as `operationId`): keys the durable pendingApproval

@@ -5,6 +5,7 @@
 
 import { logRetry } from "../retry-telemetry.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
+import { withoutEvidence, withoutUnusableEvidence } from "../memory/evidence-args.js";
 import type { PhaseOutcome, ToolCallContext } from "./context.js";
 import { terminate, CONTINUE, BLOCK } from "./context.js";
 
@@ -144,6 +145,8 @@ export async function validateArgs(ctx: ToolCallContext): Promise<PhaseOutcome> 
         ctx.args = keys.coerced;
         logRetry({ kind: "tool-arg-invalid", sessionId, tool: tc.name, detail: { phase: "marker-key", fixes: keys.fixes } });
       }
+      // Before coercion, which would make text of a number given as a quote.
+      ctx.args = withoutUnusableEvidence(tc.name, ctx.args as Record<string, unknown>);
       const coerce = coerceArgs(ctx.args as Record<string, unknown>, schema);
       if (coerce.fixes.length > 0) {
         ctx.args = coerce.coerced;
@@ -152,7 +155,8 @@ export async function validateArgs(ctx: ToolCallContext): Promise<PhaseOutcome> 
     } catch {}
   }
 
-  const errs = collectArgViolations(ctx.args as Record<string, unknown>, schema);
+  // What a save rests on never refuses it (memory/evidence-args.ts).
+  const errs = collectArgViolations(withoutEvidence(tc.name, ctx.args as Record<string, unknown>), schema);
   if (errs.length === 0) return CONTINUE;
 
   const result: ToolResult = {

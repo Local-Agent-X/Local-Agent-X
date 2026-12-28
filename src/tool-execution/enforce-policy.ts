@@ -14,6 +14,7 @@ import { taintedShellBlockReason, knownSecretShellBlock, blockedSelfVerifyGuidan
 import { ownerTyped } from "./unnamed-delete-gate.js";
 import { getHookEngine } from "../hooks/hook-engine.js";
 import { checkCircuit, circuitArgsSig } from "../circuit-breaker.js";
+import { withoutEvidenceJson } from "../memory/evidence-args.js";
 import { checkToolRateLimit } from "./rate-limiter.js";
 import { logRetry } from "../retry-telemetry.js";
 import { assertToolCallAllowed } from "./pre-dispatch.js";
@@ -318,7 +319,7 @@ async function preToolUseHook(ctx: ToolCallContext): Promise<PhaseOutcome> {
 
 function circuitBreakerGate(ctx: ToolCallContext): PhaseOutcome {
   const { tc, sessionId } = ctx;
-  const circuit = checkCircuit(sessionId, tc.name, circuitArgsSig(tc.arguments));
+  const circuit = checkCircuit(sessionId, tc.name, circuitArgsSig(withoutEvidenceJson(tc.name, tc.arguments)));
   if (circuit.allowed) return CONTINUE;
   const result: ToolResult = {
     content: `BLOCKED by circuit breaker: ${circuit.reason}`,

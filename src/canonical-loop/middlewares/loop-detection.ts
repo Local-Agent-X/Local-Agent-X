@@ -38,6 +38,7 @@ import {
 
 import { createKnownResultState, noteKnownResultRepeats, type KnownResultState } from "../../agent-guards/known-result-repeat.js";
 import { isCommittingTool, isLedgerTool } from "../../committing-tool-check.js";
+import { withoutEvidenceJson } from "../../memory/evidence-args.js";
 import { hasCapability } from "../../tool-registry.js";
 import { noteTurnForRepeatBrake } from "../worker-budget.js";
 
@@ -45,10 +46,12 @@ const KNOWN_RESULT_KEY = "known-result-repeat";
 /** The nudge's reason when a read-only call returned what it returned before. */
 export const KNOWN_RESULT_REASON = "known-result-repeat";
 
+/** The calls as every guard here compares them: a save quoting other words is the
+ *  same call (memory/evidence-args.ts). */
 function toLoopCalls(toolCalls: { tool: string; args: unknown }[]): { name: string; arguments: string }[] {
   return toolCalls.map(tc => ({
     name: tc.tool,
-    arguments: typeof tc.args === "string" ? tc.args : JSON.stringify(tc.args ?? null),
+    arguments: withoutEvidenceJson(tc.tool, typeof tc.args === "string" ? tc.args : JSON.stringify(tc.args ?? null)),
   }));
 }
 

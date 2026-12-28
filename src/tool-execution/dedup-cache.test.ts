@@ -86,3 +86,15 @@ describe("dedup cache", () => {
     expect(dedupLookup(SCOPE, "email_send", '{"to":"a@b.com"}')).toBeNull();
   });
 });
+
+describe("dedup cache: a memory save made again with another quote", () => {
+  beforeEach(() => _clearDedupCacheForTests());
+
+  it("is the same call; another save, or another tool's quote, is not", () => {
+    record("memory_save", '{"content":"A","quote":"x"}');
+    expect(dedupLookup(SCOPE, "memory_save", '{"quote":"y","content":"A"}')).not.toBeNull();
+    expect(dedupLookup(SCOPE, "memory_save", '{"content":"B","quote":"x"}')).toBeNull();
+    record("email_send", '{"to":"a@b.com","quote":"x"}');
+    expect(dedupLookup(SCOPE, "email_send", '{"to":"a@b.com","quote":"y"}')).toBeNull();
+  });
+});

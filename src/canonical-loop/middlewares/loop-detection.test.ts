@@ -244,3 +244,38 @@ describe("loop-detection middleware — at most one pivot per turn, non-cycle pi
     expect((await loopDetectionMiddleware.beforeTurn!(ctxFor(op, "build", [], poll, 3, "qwen3:32b"))).kind).toBe("nudge");
   });
 });
+
+describe("a memory save made again with another quote", () => {
+  const turn = async (op: string, lane: string, turnIdx: number, args: Record<string, unknown>) => {
+    const ctx = ctxFor(op, lane, [{ content: "Already saved as #1", status: "ok" }], { tool: "remember", args }, turnIdx);
+    const before = await loopDetectionMiddleware.afterModelCall!(ctx);
+    const ran = ctx.toolCalls.length;
+    await loopDetectionMiddleware.afterToolExecution!(ctx);
+    return { kind: before.kind, ran };
+  };
+
+  it("is the same call to the chat's guard, which ends the spin; other saves are not", async () => {
+    const spinOf = async (args: (i: number) => Record<string, unknown>) => {
+      const op = opId();
+      const kinds: string[] = [];
+      for (let i = 0; i < 12; i++) kinds.push((await turn(op, "interactive", i + 1, args(i))).kind);
+      return kinds;
+    };
+    const plain = await spinOf(() => ({ content: "A" }));
+    expect(plain).toContain("abort");
+    expect(await spinOf((i) => ({ content: "A", quote: `words ${i}` }))).toEqual(plain);
+    expect(await spinOf((i) => ({ content: `A ${i}`, quote: "words" }))).not.toContain("abort");
+  });
+
+  it("is the same call to a worker's guard", async () => {
+    const turnsOf = async (args: (i: number) => Record<string, unknown>) => {
+      const op = opId();
+      const seen: unknown[] = [];
+      for (let i = 0; i < 5; i++) seen.push(await turn(op, "build", i + 1, args(i)));
+      return seen;
+    };
+    const plain = await turnsOf(() => ({ content: "A" }));
+    expect(plain.some((t) => (t as { kind: string }).kind !== "continue")).toBe(true);
+    expect(await turnsOf((i) => ({ content: "A", quote: `words ${i}` }))).toEqual(plain);
+  });
+});

@@ -19,6 +19,7 @@
 import { createHash } from "node:crypto";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { ToolResult } from "../types.js";
+import { withoutEvidenceJson } from "../memory/evidence-args.js";
 import { LIVE_STATE_TOOLS } from "./stateful-tools.js";
 import { CAPABILITY_CLASS_MEMBERS } from "../tool-registry.js";
 
@@ -82,7 +83,7 @@ function canonicalArgs(argsJson: string): string {
 
 function fingerprint(scope: string, name: string, argsJson: string): string {
   return createHash("sha256")
-    .update(`${scope}|${name}|${canonicalArgs(argsJson)}`)
+    .update(`${scope}|${name}|${canonicalArgs(withoutEvidenceJson(name, argsJson))}`)
     .digest("hex")
     .slice(0, 24);
 }

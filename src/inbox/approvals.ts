@@ -11,6 +11,7 @@
 // them; the call that runs is the stored record, never anything a client sent.
 
 import { createHash } from "node:crypto";
+import { withoutEvidence } from "../memory/evidence-args.js";
 import { redactString } from "../ops/redactor.js";
 import { inboxStore, postToInbox } from "./index.js";
 import { clip, peerAskedSentence } from "./producers.js";
@@ -74,9 +75,10 @@ export function describeDeferredArgs(args: Record<string, unknown>): string[] {
 }
 
 /** One item per job and exact call: a scheduled job parks the same call on
- *  every run, so its key is the job, not the run. */
+ *  every run, so its key is the job, not the run. A memory save quoting other
+ *  words is the same call. */
 function approvalKey(call: DeferredCallRecord): string {
-  const fingerprint = createHash("sha256").update(`${call.toolName}\n${stableJson(call.args)}`).digest("hex").slice(0, 16);
+  const fingerprint = createHash("sha256").update(`${call.toolName}\n${stableJson(withoutEvidence(call.toolName, call.args))}`).digest("hex").slice(0, 16);
   const scope = call.cronJobId ? `cron:${call.cronJobId}` : call.opId ?? call.sessionId ?? call.callContext;
   return `approval:${scope}:${fingerprint}`;
 }
@@ -103,7 +105,7 @@ function approvalBody(call: DeferredCallRecord, edited: boolean): string {
   return [
     ...(call.askedBy ? [peerAskedSentence(call.askedBy), ""] : []),
     `Tool: ${call.toolName}`,
-    ...describeDeferredArgs(call.args),
+    ...describeDeferredArgs(withoutEvidence(call.toolName, call.args)),
     ...(edited ? ["", "You changed this draft. Approve runs it as it reads now."] : []),
     "",
     `Why it needs you: ${redactString(clip(call.reason, 600)).redacted}`,

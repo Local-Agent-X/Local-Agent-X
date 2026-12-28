@@ -221,7 +221,13 @@ describe("shrinkToolsForTier — medium manifest size", () => {
     // for someone to read is sent back whole or refused, never cut, so the
     // model has to be told the limit. ~18 tokens. The ceiling moved
     // 12,450 -> 12,475.
-    expect(after).toBeLessThanOrEqual(12_475);
+    //
+    // Re-measured 2026-12-28: 12,610. remember, memory_save,
+    // memory_set_user_field and memory_update_profile gained `quote`, and
+    // remember `quotes` (memory/owner-quote.ts): the user's words a save rests
+    // on, which is how the gate can know a fact is theirs instead of guessing
+    // from shared words. ~143 tokens. The ceiling moved 12,475 -> 12,625.
+    expect(after).toBeLessThanOrEqual(12_625);
   });
 
   it("shortens parameter descriptions past the cap and leaves shorter ones verbatim", () => {

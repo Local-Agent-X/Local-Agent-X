@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { DataClassification } from "./classification.js";
 import { classifyAccess, isAccessType, isSourceKind, type DataAccess } from "./data-access.js";
 import { exfilPatternFingerprint, isLearned } from "./trust-ledger.js";
+import { withoutEvidence } from "../memory/evidence-args.js";
 import { unvouchedSecretMatches, vouchedFor } from "../browser/site-provenance.js";
 import { hasSecretEffect } from "../security/secrets/index.js";
 import { egressPayload } from "../tool-execution/egress-payload.js";
@@ -29,9 +30,10 @@ export interface ExfilPattern {
   description: string;
 }
 
-// Tool call hashing for loop detection
+// Tool call hashing for loop detection, its only reader: a save quoting other
+// words is the same call (memory/evidence-args.ts).
 function hashToolCall(name: string, args: Record<string, unknown>): string {
-  return createHash("sha256").update(`${name}:${JSON.stringify(args)}`).digest("hex").slice(0, 16);
+  return createHash("sha256").update(`${name}:${JSON.stringify(withoutEvidence(name, args))}`).digest("hex").slice(0, 16);
 }
 
 /**

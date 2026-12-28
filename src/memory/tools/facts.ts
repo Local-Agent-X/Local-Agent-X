@@ -14,6 +14,7 @@ import {
   TAINTED_SOURCE_SUFFIX,
 } from "../promotion-gate.js";
 import type { MemoryPromotionContext } from "../promotion-gate.js";
+import { OWNER_QUOTE_PARAM, OWNER_QUOTES_PARAM } from "../owner-quote.js";
 import { sessionIdOf, userMessageIdOf } from "../../tool-execution/internal-args.js";
 import { actsWithoutUser } from "../synthetic-sessions.js";
 import { turnWasHeard } from "../../session/turn-starter.js";
@@ -137,6 +138,8 @@ function rememberTool(memory: MemoryIndex) {
           enum: VALID_PROVENANCE,
           description: "Evidence origin. Defaults to inference, never to verified fact.",
         },
+        quote: OWNER_QUOTE_PARAM,
+        quotes: OWNER_QUOTES_PARAM,
       },
       // Exactly one of content/facts — enforced in execute (JSON Schema
       // exactly-one-of is not expressible in this flat tool-schema shape).
@@ -282,6 +285,7 @@ export function createFactsTools(memory: MemoryIndex) {
             enum: VALID_PROVENANCE,
             description: "Evidence origin for the replacement. Defaults to inference.",
           },
+          quote: OWNER_QUOTE_PARAM,
         },
         required: ["query", "content"],
       },

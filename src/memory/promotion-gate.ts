@@ -3,6 +3,7 @@ import { normalizeFactLine, splitDeclaredFacts, splitMultiFactBlob } from "./fac
 import { EXTERNAL_CONTENT_EVIDENCE_RE } from "../external-content-markers.js";
 import { sanitizeForMemory } from "../sanitize.js";
 import { splitWords } from "./text-utils.js";
+import { quotesOfSplitFact, type OwnerQuote } from "./owner-quote.js";
 
 export type MemoryContentOrigin =
   | "user_statement" | "assistant" | "tool_observation"
@@ -17,6 +18,8 @@ export interface MemoryPromotionClaims {
   confidence: number;
   origin: MemoryContentOrigin;
   evidenceSpan?: string;
+  /** The quotes the call gave, and whether each is the user's. Absent or empty when it gave none. */
+  quotes?: readonly OwnerQuote[];
 }
 
 export interface MemoryPromotionCapability { readonly kind: "memory-promotion" }
@@ -29,6 +32,7 @@ export interface MemoryPromotionContext {
   provenance?: string;
   confidence?: number;
   evidenceContent?: string;
+  quotes?: readonly OwnerQuote[];
   capability?: MemoryPromotionCapability;
 }
 
@@ -211,11 +215,10 @@ export function splitBatchPromotionContext(
   const facts = declaredAtomic ? splitDeclaredFacts(claims.content) : splitMultiFactBlob(claims.content);
   return {
     facts,
-    contexts: facts.map((fact) => ({
-      ...context,
-      evidenceContent: fact,
-      capability: mint({ ...claims, content: fact }),
-    })),
+    contexts: facts.map((fact) => {
+      const quotes = claims.quotes && { quotes: quotesOfSplitFact(claims.quotes, fact, declaredAtomic) };
+      return { ...context, evidenceContent: fact, ...quotes, capability: mint({ ...claims, content: fact, ...quotes }) };
+    }),
   };
 }
 
@@ -272,11 +275,8 @@ export function profileFieldTarget(args: Record<string, unknown>): string {
   return args.profile === "identity" ? "memory:profile:identity-field" : "memory:profile:user-field";
 }
 
-export function describeMemoryPromotionRequest(
-  toolName: string,
-  args: Record<string, unknown>,
-  sessionId: string,
-): MemoryPromotionRequest | null {
+/** What a call of a covered tool saves, and where; null for any other tool. */
+function savedText(toolName: string, args: Record<string, unknown>): { content: string; target: string } | null {
   let content = "";
   let target = "";
   if (toolName === "remember") {
@@ -292,9 +292,23 @@ export function describeMemoryPromotionRequest(
   else if (toolName === "agent_note") { content = String(args.note || "").trim(); target = "memory:agent-notes"; }
   else if (toolName === "project_create") { content = String(args.summary || "").trim(); target = "memory:project-brief"; }
   else return null;
-  if (!content.trim()) return null;
+  return { content, target };
+}
+
+/** Whether the gate covers this tool: its calls save to memory. */
+export function savesToMemory(toolName: string): boolean {
+  return savedText(toolName, {}) !== null;
+}
+
+export function describeMemoryPromotionRequest(
+  toolName: string,
+  args: Record<string, unknown>,
+  sessionId: string,
+): MemoryPromotionRequest | null {
+  const saved = savedText(toolName, args);
+  if (!saved?.content.trim()) return null;
   const metadata = factMetadata(args);
-  return { content, target, sessionId, source: `model-tool:${toolName}`, ...metadata, origin: "assistant" };
+  return { ...saved, sessionId, source: `model-tool:${toolName}`, ...metadata, origin: "assistant" };
 }
 
 /** Plain-English name for a promotion target, for the approval card. The raw
@@ -506,6 +520,7 @@ export function promotionContextFromToolArgs(args: Record<string, unknown>, requ
     source: state?.claims.source ?? request.source,
     provenance: state?.claims.provenance ?? request.provenance ?? "unknown",
     confidence: state?.claims.confidence ?? request.confidence ?? 0,
+    ...(state?.claims.quotes ? { quotes: state.claims.quotes } : {}),
   };
 }
 

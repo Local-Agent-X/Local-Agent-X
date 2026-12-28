@@ -72,6 +72,17 @@ function filterDailyLogToSession(content: string, sessionId?: string): string {
   return kept.join("\n");
 }
 
+/** The last lines of `log` that fit in `max` characters, from the start of one: a cut
+ *  inside a line would drop what says whose it is. One line too long to fit is cut at
+ *  its end instead. */
+function lastLines(log: string, max: number): string {
+  if (log.length <= max) return log;
+  const from = log.indexOf("\n", log.length - max - 1) + 1;
+  if (from > 0) return log.slice(from);
+  const last = log.lastIndexOf("\n") + 1;
+  return log.slice(last, last + max);
+}
+
 /**
  * The memory context block split at the prompt-cache boundary: `stable`
  * renders byte-identically turn-to-turn within a session/day (personality,
@@ -223,7 +234,7 @@ export async function buildContextBlockParts(
         // tagged lines BEFORE the tail slice. Legacy untagged transcript
         // blocks fail closed; untagged system events remain available.
         const filtered = filterDailyLogToSession(content, opts.sessionId);
-        const recent = filtered.trim().slice(-cfg.dailyLogTailChars);
+        const recent = lastLines(filtered.trim(), cfg.dailyLogTailChars);
         if (recent) {
           const displayed = opts.sanitizeDailyLog ? sanitizeDailyLogForModeration(recent) : recent;
           volatileSections.push(

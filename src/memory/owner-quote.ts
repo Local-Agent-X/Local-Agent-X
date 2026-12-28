@@ -1,0 +1,81 @@
+/**
+ * Which words of the user's a memory save rests on. The model names them in the
+ * call (`quote`, or `quotes` beside facts[]), and the one check is whether they
+ * are in a message the user typed: exact but for the differences listed at
+ * comparable(). No likeness, no share of words, no word list.
+ */
+
+/** One quote of a save, and where it was found. */
+export interface OwnerQuote {
+  /** The saved text the quote was given for: the fact's own line, or the save's whole
+   *  text. Never a position: blanks are dropped and items move before a save lands. */
+  fact: string;
+  /** The quote as the model gave it. The user's words, so it may hold whatever they
+   *  typed, a password included: whoever stores or shows it masks it as they do the text. */
+  quote: string;
+  /**
+   * `turn`: in the user's newest message. `earlier`: only in an earlier one of the
+   * chat, which is where the message that opened a turn stands once the user has typed
+   * another while it runs. `no`: in none, or nobody was typing (a worker's run, a
+   * scheduled job's, a call over the MCP bridge).
+   *
+   * `earlier` does not prove the user typed it: who wrote an earlier row is not on
+   * record, so one the app or somebody else wrote can count
+   * (tool-execution/unnamed-delete-gate.ts typedMessages).
+   *
+   * Found is not backed. A one- or two-letter quote is in almost any message, and may
+   * be a whole word in Chinese, so it is recorded as found like any other: nothing may
+   * give a save the user's label on this alone, without comparing the quote to `fact`.
+   */
+  found: "turn" | "earlier" | "no";
+}
+
+/** The `quote` argument of every tool that saves to memory. */
+export const OWNER_QUOTE_PARAM = {
+  type: "string",
+  description: "The user's exact words this rests on; empty if none",
+};
+
+/** `remember`'s `quotes`, one for each item of facts[]. */
+export const OWNER_QUOTES_PARAM = {
+  type: "array",
+  items: { type: "string" },
+  description: "The quote for each of facts, same order; empty if none",
+};
+
+/**
+ * `text` as quotes are compared: composed (NFC), curly quotation marks and
+ * apostrophes straight, each run of whitespace one space, case folded. Folded by
+ * lower case, with a word's last sigma (ς) as any other (σ): not full folding, so
+ * "STRASSE" does not match "straße". Exact on purpose: İ is its own letter, not i,
+ * and a character nobody sees (a zero-width space or joiner, U+FEFF) counts, so
+ * whitespace here is Unicode's, which has none of them. Composed again last, because
+ * lowering a letter can leave it in two parts (İ).
+ */
+function comparable(text: string): string {
+  return text.normalize("NFC")
+    .replace(/[\u2018-\u201B]/g, "'").replace(/[\u201C-\u201F]/g, '"')
+    .replace(/\p{White_Space}+/gu, " ").replace(/^ | $/g, "").toLowerCase().replace(/ς/g, "σ").normalize("NFC");
+}
+
+/** Whether a quote says anything. Some models fill every argument, so a missing,
+ *  empty or blank one is no quote, not a false one. */
+export function isQuote(value: unknown): value is string {
+  return typeof value === "string" && comparable(value) !== "";
+}
+
+/** Whether a quote is in one of `messages`. Each is searched by itself, so a quote
+ *  never matches across two. */
+export function quoteMatcher(messages: readonly string[]): (quote: string) => boolean {
+  const said = messages.map(comparable);
+  return (quote) => {
+    const words = comparable(quote);
+    return words !== "" && said.some((message) => message.includes(words));
+  };
+}
+
+/** The quotes of one fact split out of a save: its own when the facts were declared
+ *  one by one; when one text was split, that text's, which cover every part of it. */
+export function quotesOfSplitFact(quotes: readonly OwnerQuote[], fact: string, declaredAtomic: boolean): OwnerQuote[] {
+  return declaredAtomic ? quotes.filter((q) => q.fact === fact) : quotes.map((q) => ({ ...q, fact }));
+}

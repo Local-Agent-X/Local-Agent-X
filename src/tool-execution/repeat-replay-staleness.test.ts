@@ -112,3 +112,20 @@ describe("a replay never hands back a read-dedup stub", () => {
     expect(findPriorIdenticalResult(now("read", READ), history)).toBeNull();
   });
 });
+
+describe("a memory save made again with another quote", () => {
+  const saved = (args: Record<string, unknown>) => [assistant(call("s1", "remember", args)), result("s1", "Remembered #1")];
+
+  it("is the same call", () => {
+    for (const again of [{ content: "A", quote: "y" }, { content: "A" }, { content: "A", quote: null }]) {
+      expect(findPriorIdenticalResult(now("remember", again), saved({ content: "A", quote: "x" }))?.result).toBe("Remembered #1");
+    }
+  });
+
+  it("another save is not, and another tool's quote counts", () => {
+    expect(findPriorIdenticalResult(now("remember", { content: "B", quote: "x" }), saved({ content: "A", quote: "x" }))).toBeNull();
+    const history = [assistant(call("q1", "web_search", { quote: "x" })), result("q1", "found")];
+    expect(findPriorIdenticalResult(now("web_search", { quote: "y" }), history)).toBeNull();
+    expect(findPriorIdenticalResult(now("web_search", { quote: "x" }), history)?.result).toBe("found");
+  });
+});

@@ -105,3 +105,15 @@ describe("ToolChainAnalyzer — data-flow exfil detection", () => {
     expect(r.blocked).toBe(true);
   });
 });
+
+describe("ToolChainAnalyzer: a memory save made again with another quote", () => {
+  const repeats = (args: (i: number) => Record<string, unknown>) => {
+    const a = new ToolChainAnalyzer();
+    return Array.from({ length: 12 }, (_, i) => a.recordAndAnalyze("remember", args(i), clean)).at(-1)?.loopDetected;
+  };
+
+  it("is the same call to the loop check; another save is not", () => {
+    expect(repeats((i) => ({ content: "A", quote: `words ${i}` }))).toContain("same call repeated 12 times");
+    expect(repeats((i) => ({ content: `A ${i}`, quote: "words" }))).toBeUndefined();
+  });
+});

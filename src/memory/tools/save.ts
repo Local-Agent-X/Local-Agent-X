@@ -6,12 +6,14 @@ import { PERSONALITY_FILES, setUserScalarField } from "../personality.js";
 import { dedupeProfileMarkdownConfirmed } from "../personality-confirmed.js";
 import {
   writeMemorySafely,
-  appendToDailyLogSafely,
+  appendAgentLogEntry,
   MemoryWriteBlocked,
   MAX_PROFILE_CHARS,
 } from "../write-safely.js";
 import { createInternalMemoryContext, profileFieldTarget, promotionContextFromToolArgs } from "../promotion-gate.js";
-import { sessionIdOf } from "../../tool-execution/internal-args.js";
+import { isEvidenceArg } from "../evidence-args.js";
+import { OWNER_QUOTE_PARAM } from "../owner-quote.js";
+import { isInternalArgKey, sessionIdOf } from "../../tool-execution/internal-args.js";
 
 export function createSaveTools(memory: MemoryIndex) {
   return [
@@ -26,6 +28,7 @@ export function createSaveTools(memory: MemoryIndex) {
         type: "object",
         properties: {
           content: { type: "string", description: "The line to append to today's daily log" },
+          quote: OWNER_QUOTE_PARAM,
         },
         required: ["content"],
       },
@@ -34,18 +37,19 @@ export function createSaveTools(memory: MemoryIndex) {
         const sessionId = sessionIdOf(args);
 
         // Misfired-durable-fact guard. memory_save only writes a TRANSIENT
-        // daily-log line and only accepts `content`. A worker that passes
+        // daily-log line and only accepts `content` and its `quote`; the
+        // dispatcher's own `_` keys ride on every call. A worker that passes
         // stray args (key/value/title/name/fact/...) meant to call `remember`
         // (the indexed Facts DB). Don't silently append a mangled line and
         // report success — redirect with a non-terminal hint so the model
         // retries against the right tool. isError:false → treated as guidance.
         const strayKeys = Object.keys(args).filter(
-          (k) => k !== "content" && k !== "_sessionId",
+          (k) => k !== "content" && !isEvidenceArg("memory_save", k) && !isInternalArgKey(k),
         );
         if (strayKeys.length > 0) {
           return {
             content:
-              `Unexpected argument(s): ${strayKeys.join(", ")}. \`memory_save\` only takes \`content\` and writes a TRANSIENT daily-log line — nothing else. ` +
+              `Unexpected argument(s): ${strayKeys.join(", ")}. \`memory_save\` only takes \`content\` (and its \`quote\`) and writes a TRANSIENT daily-log line — nothing else. ` +
               `Durable facts (preferences, environment, project knowledge, names) must go to \`remember\`, which stores ONE compact statement per call in the indexed Facts DB that future sessions see. ` +
               `The write was NOT applied — retry now with \`remember\` for a durable fact (e.g. \`remember({ content: "..." })\`), or \`memory_save\` with a single \`content\` string for transient session context. ` +
               `Don't claim "saved!" — nothing persisted.`,
@@ -59,7 +63,7 @@ export function createSaveTools(memory: MemoryIndex) {
 
         try {
           const target = "memory:daily-log";
-          appendToDailyLogSafely({
+          const written = appendAgentLogEntry({
             memory,
             source: "tool",
             content: rawContent,
@@ -71,6 +75,7 @@ export function createSaveTools(memory: MemoryIndex) {
               sessionId: sessionId || "default",
             }),
           });
+          if (!written) return { content: "Nothing to save.", isError: true };
           return {
             content: `Saved to daily log (${new Date().toISOString().split("T")[0]})`,
           };
@@ -111,6 +116,7 @@ export function createSaveTools(memory: MemoryIndex) {
             enum: ["user", "identity"],
             description: "'identity': yours.",
           },
+          quote: OWNER_QUOTE_PARAM,
         },
         required: ["field", "value"],
       },
@@ -189,6 +195,7 @@ export function createSaveTools(memory: MemoryIndex) {
             type: "string",
             description: "The new content to write",
           },
+          quote: OWNER_QUOTE_PARAM,
         },
         required: ["file", "action", "content"],
       },

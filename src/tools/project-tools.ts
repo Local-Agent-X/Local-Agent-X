@@ -22,6 +22,7 @@ import { ProjectStore, type Project } from "../agent-store/index.js";
 import { seedProjectRosters } from "../project-rosters.js";
 import { readProjectBrief, updateProjectBrief } from "../memory/project-brief.js";
 import { promotionContextFromToolArgs } from "../memory/promotion-gate.js";
+import { OWNER_QUOTE_PARAM } from "../memory/owner-quote.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
 
 function ok(content: string): ToolResult { return { content }; }
@@ -72,6 +73,7 @@ function projectCreateTool(): ToolDefinition {
             "what it does, current state. Seeds the project brief. After creating, " +
             "interview the user to flesh it out (the tool result will remind you).",
         },
+        quote: { ...OWNER_QUOTE_PARAM, description: "The user's exact words summary rests on; empty if none" },
         agent_ids: {
           type: "array",
           items: { type: "string" },
@@ -260,6 +262,7 @@ export function createProjectTools(): ToolDefinition[] {
         properties: {
           project: { type: "string", description: "Project name or id (proj-...)" },
           content: { type: "string", description: "Markdown to merge into the brief (a section or corrected fact)" },
+          quote: OWNER_QUOTE_PARAM,
         },
         required: ["project", "content"],
       },

@@ -66,6 +66,7 @@ describe("the approval phase's unattended branch", () => {
       args: { path: "notes.md", content: "hello" },
       callContext: "cron",
       reason: "BLOCKED (unattended): write needs human approval because this write needs the user's yes, but no one is watching this cron run.",
+      asks: [{ kind: "policy-rule" }],
       jobLabel: "Scheduled job",
       callerRole: "agent",
       cronJobId: "job1",

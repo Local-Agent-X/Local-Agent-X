@@ -30,8 +30,8 @@ export type SecretEnvGate =
   | { kind: "blocked"; result: ToolResult }
   | { kind: "denied"; reason: ApprovalDenyReason | undefined };
 
-/** `standing`: what else asks about this call, for the words and the record
- *  of a parked one. */
+/** `standing`: what else asks about this call, for the draft a parked one
+ *  leaves. A caller that does not say leaves a draft no setting closes. */
 export async function secretEnvGate(ctx: ToolCallContext, standing?: readonly Ask[]): Promise<SecretEnvGate> {
   if (!SECRET_ENV_TOOLS.has(ctx.tc.name)) return { kind: "continue" };
   let secretEnv;

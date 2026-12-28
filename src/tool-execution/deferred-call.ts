@@ -32,7 +32,7 @@ import { sessionWorkRootOf } from "../workspace/paths.js";
 import type { ToolResult } from "../types.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { commandAnswer } from "../autonomy/agent-in-command.js";
-import { readAskRecords, strongestConsent, type Ask, type AskRecord } from "./standing-asks.js";
+import { askRecords, readAskRecords, strongestConsent, type Ask, type AskRecord } from "./standing-asks.js";
 import { chatUnattended, isHeadlessSession } from "../chat-ws/broadcast.js";
 import { readOp } from "../ops/op-store.js";
 import { OP_TYPE, ofAutonomousBuild } from "../ops/op-types.js";
@@ -119,7 +119,8 @@ export function nobodyWatching(ctx: Pick<ToolCallContext, "callContext">): strin
  *  nothing was parked: an attended run (it shows a card instead), a harness
  *  run that is not the user's job, a card Agent in Command refuses instead
  *  of asking (a credential going out), or an inbox that could not record it.
- *  `asks` is every reason that stands on the call. */
+ *  `asks` is every reason that stands on the call: the draft keeps them, and
+ *  only what it keeps can close it later (agents/freed-drafts.ts). */
 export function deferUnattendedCall(ctx: ToolCallContext, reason: string, asks: readonly AskRecord[], grant?: DeferredGrant): string | null {
   if (attendedRun(ctx) || commandAnswer(strongestConsent(asks), ctx) === "refuse") return null;
   // Harness runs (skill review, dreaming, evals) are not the user's jobs.
@@ -134,6 +135,7 @@ export function deferUnattendedCall(ctx: ToolCallContext, reason: string, asks: 
     args,
     callContext: ctx.callContext,
     reason,
+    ...(asks.length > 0 ? { asks: askRecords(asks) } : {}),
     jobLabel: jobLabel(ctx, asker),
     ...(asker ? { askedBy: asker } : {}),
     ...(ctx.callerRole ? { callerRole: ctx.callerRole } : {}),
@@ -151,7 +153,8 @@ export function deferUnattendedCall(ctx: ToolCallContext, reason: string, asks: 
  * The model's result for a call a gate could not run unattended: parked in
  * the inbox when it can be (the gate's own `reason`, then where the call
  * went), else the gate's `refusal` unchanged. `asks` is what stands on the
- * call, all of it, or none where the gate cannot name them. `modelNote` is
+ * call, all of it: a gate that does not know the rest passes none, and the
+ * draft then waits for its answer whatever the user changes. `modelNote` is
  * gate detail for the model only (a publish review), kept out of the user's
  * inbox; `grant` is what the user's yes keeps beyond the call, for the item's
  * wording.

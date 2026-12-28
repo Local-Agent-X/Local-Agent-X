@@ -43,6 +43,7 @@ export const googleIntegration: IntegrationDeclaration = {
   authType: "api_key",
   authInstructions: "1. Go to console.cloud.google.com\n2. Create a project\n3. Enable the YouTube Data API v3\n4. Create credentials → API key\n5. Copy the API key",
   baseUrl: "https://www.googleapis.com",
+  moneyWrites: "none",
   docsUrl: "https://developers.google.com/youtube/v3/docs/search/list",
   credentials: [{ name: "GOOGLE_API_KEY" }],
   endpoints: [

@@ -12,7 +12,7 @@ import { ariActionOf, isMcpServerWrite } from "../tool-registry.js";
 import { MCPConnection } from "./connection.js";
 import { FakeMcpHttpServer, realUntil, type SeenRequest } from "./fake-mcp-http-server.test-helper.js";
 import { MCPManager } from "./index.js";
-import { forgetMcpServerTools, isPairedMachineTool, isPeerMcpTool, mcpToolFacts, recordMcpServerIdentity } from "./tool-facts.js";
+import { forgetMcpServerTools, isPairedMachineTool, isPeerMcpTool, mcpToolFacts, mcpWriteHosts, recordMcpServerIdentity } from "./tool-facts.js";
 import { AGENT_X_SERVER_NAME, type MCPRemoteServerConfig, type MCPServerConfig } from "./types.js";
 
 const READ = "mcp_docs_search";
@@ -70,6 +70,10 @@ describe("Test on a connected server", () => {
       { name: READ, facts: { serverName: "docs", readOnly: true }, write: false, action: "get", peer: false, paired: false, connector: ["mcp:docs"] },
       { name: WRITE, facts: { serverName: "docs", readOnly: false }, write: true, action: "post", peer: false, paired: false, connector: ["mcp:docs"] },
     ]);
+  });
+
+  it("is known by the host it is reached at, for the tools it doesn't mark read-only", () => {
+    expect([READ, WRITE].map(mcpWriteHosts)).toEqual([[], [new URL(server.url).hostname]]);
   });
 
   it("that succeeds leaves what is known of its tools as it was", async () => {

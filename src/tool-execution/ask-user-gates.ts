@@ -12,8 +12,9 @@
  * (injection-exposure.ts), and a send attaching a deliverable whose figures
  * check is still running or failed (figure-check-send-gate.ts), and a
  * personal agent's first message to someone it has not written to before
- * (first-contact-gate.ts), and a Handler-mode step that sends, buys or
- * deletes (drive-mode/confirm.ts).
+ * (first-contact-gate.ts), a call that spends or moves money through an API or
+ * a connected server (payment-call-gate.ts), and a Handler-mode step that sends,
+ * buys or deletes (drive-mode/confirm.ts).
  *
  * A build's chunk worker has no gate of its own: on an autonomous build it
  * acts under the chat's autonomy like any other call. The owner's ruling
@@ -30,6 +31,7 @@ import { injectionExposureGate } from "./injection-exposure.js";
 import { mcpAddServerGate } from "../tools/mcp-admin-tools.js";
 import { addAsk } from "./standing-asks.js";
 import { firstContactGate } from "./first-contact-gate.js";
+import { paymentCallGate } from "./payment-call-gate.js";
 import { driveAsksFirst } from "../drive-mode/confirm.js";
 
 /** Handler mode's ask before a step that sends, buys or deletes
@@ -55,6 +57,7 @@ export async function askUserGates(ctx: ToolCallContext): Promise<void> {
   mcpAddServerGate(ctx);
   await toolConfirmationGate(ctx);
   firstContactGate(ctx);
+  paymentCallGate(ctx);
   injectionExposureGate(ctx);
   handlerConfirmGate(ctx);
 }

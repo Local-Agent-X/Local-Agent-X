@@ -26,6 +26,7 @@ export const twitterIntegration: IntegrationDeclaration = {
     "To read without signing in: under Keys and tokens, generate the Bearer Token and paste it with Set up.",
   ].join("\n"),
   baseUrl: "https://api.x.com/2",
+  moneyWrites: "none",
   docsUrl: "https://docs.x.com/x-api",
   credentials: [{ name: "TWITTER_BEARER_TOKEN", description: "Bearer Token, to read without signing in" }],
   endpoints: [

@@ -15,6 +15,7 @@ export const discordIntegration: IntegrationDeclaration = {
   authType: "bot_token",
   authInstructions: "1. Go to discord.com/developers/applications\n2. Create New Application\n3. Go to Bot tab → Reset Token\n4. Copy the bot token\n5. Go to OAuth2 → URL Generator → Select 'bot' scope\n6. Add bot to your server with the generated URL",
   baseUrl: "https://discord.com/api/v10",
+  moneyWrites: "none",
   docsUrl: "https://discord.com/developers/docs/reference",
   credentials: [{ name: "DISCORD_BOT_TOKEN" }],
   endpoints: [

@@ -48,6 +48,7 @@ export const githubIntegration: IntegrationDeclaration = {
     "7. Generate token, copy it, and paste it below",
   ].join("\n"),
   baseUrl: "https://api.github.com",
+  moneyWrites: "none",
   docsUrl: "https://docs.github.com/en/rest",
   credentials: [{ name: "GITHUB_TOKEN" }],
   endpoints: [

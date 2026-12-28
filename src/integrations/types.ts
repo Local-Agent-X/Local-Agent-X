@@ -198,6 +198,18 @@ export interface IntegrationCheck {
   okField?: string;
 }
 
+/**
+ * Which of a service's writes (any request but GET, HEAD and OPTIONS) spend or
+ * move the user's money; each is asked about, whatever the profile
+ * (integrations/money-writes.ts):
+ *   none — nothing in its API does; what the plan bills for use is not a purchase
+ *   all  — every one: it is a payment service
+ *   all-but-graphql-queries — every one but a GraphQL request that only queries
+ *   a list — the paths that do, from the host on: `*` is one segment, a final
+ *            `**` anything below
+ */
+export type MoneyWrites = "none" | "all" | "all-but-graphql-queries" | readonly string[];
+
 /** Where Settings' catalog files an integration. Required on every built-in
  *  (builtins/declarations.test.ts); a custom integration has none and is
  *  listed under Custom. */
@@ -246,6 +258,8 @@ export interface IntegrationDeclaration {
   auth?: IntegrationAuth;
   /** Required on every HTTP built-in. */
   check?: IntegrationCheck;
+  /** Required on every HTTP built-in; read off the built-ins only. */
+  moneyWrites?: MoneyWrites;
   /** Built-ins only. Its `name` is also declared in `credentials` with
    *  `secret: false`, so the setup form asks for it. */
   site?: IntegrationSite;

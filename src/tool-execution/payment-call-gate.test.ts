@@ -1,0 +1,156 @@
+// Calls that spend or move money without a browser: raw API requests and MCP
+// tools. Judged by the host, the method, the path and the server's own
+// listing; asked about under every profile, in command, and never for a read.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { paymentCallReason } from "./payment-call-gate.js";
+import { askUserGates } from "./ask-user-gates.js";
+import { requireApprovalPhase } from "./require-approval.js";
+import { FLOOR_LINES } from "./owner-yes.js";
+import { ownerYes } from "./owner-yes.test-helper.js";
+import { getApprovalManager } from "../approval-manager.js";
+import { inboxStore } from "../inbox/index.js";
+import { forgetMcpServerTools, mcpServerHosts, recordMcpServerTools } from "../mcp-client/tool-facts.js";
+import { PAYMENT_HOSTS, PAYMENT_READING_HOSTS } from "../net/payment-companies.js";
+import { AGENT_IN_COMMAND, clearSessionProfile, saveProfileName, setSessionProfile } from "../autonomy/profile-store.js";
+import { writeOp } from "../ops/op-store.js";
+import type { Op } from "../ops/types.js";
+import { TOOL_POLICIES } from "../tool-policy/tool-policies.js";
+import type { ToolCallContext } from "./context.js";
+
+const http = (method: string | undefined, url: string, extra: Record<string, unknown> = {}) => paymentCallReason("http_request", { url, ...(method ? { method } : {}), ...extra });
+
+let dir: string;
+const prev = process.env.LAX_DATA_DIR;
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lax-payment-call-")); process.env.LAX_DATA_DIR = dir; });
+afterEach(() => {
+  for (const server of ["pay", "notes", "bridge", "a", "a_b"]) forgetMcpServerTools(server);
+  if (prev === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prev;
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("a raw request to a payment company", () => {
+  it.each(PAYMENT_HOSTS)("%s: every write asks, a read never does", (host) => {
+    for (const method of ["POST", "PUT", "PATCH", "DELETE", "post", "PURGE"]) expect(http(method, `https://api.${host}/v1/x`), method).toContain("holds or moves money");
+    for (const method of [undefined, "GET", "head", "OPTIONS"]) expect(http(method, `https://api.${host}/v1/x`), method).toBeNull();
+  });
+
+  it("a manual's host, any other host, and an address that doesn't parse don't ask", () => {
+    for (const host of PAYMENT_READING_HOSTS) expect(http("POST", `https://${host}/search`), host).toBeNull();
+    expect(http("POST", "https://api.example.com/v1/charges")).toBeNull();
+    expect(http("POST", "https://stripe.com.evil.example/v1/charges")).toBeNull();
+    expect(http("POST", "nonsense")).toBeNull();
+  });
+
+  it("covers every tool that makes a raw request, by its own arguments", () => {
+    const raw = Object.keys(TOOL_POLICIES).filter((name) => TOOL_POLICIES[name].output === "http-body" && typeof TOOL_POLICIES[name].ariAction === "object");
+    expect(raw.sort()).toEqual(["ari_http", "http_request"]);
+    expect(paymentCallReason("ari_http", { action: "post", url: "https://api.stripe.com/v1/refunds" })).toContain("Stripe");
+    expect(paymentCallReason("ari_http", { url: "https://api.stripe.com/v1/charges" })).toBeNull();
+    expect(paymentCallReason("web_fetch", { url: "https://stripe.com/pricing" })).toBeNull();
+    expect(paymentCallReason("browser", { action: "navigate", url: "https://stripe.com" })).toBeNull();
+  });
+});
+
+describe("a purchase at a service that sells", () => {
+  const SHOP = "https://acme.myshopify.com/admin/api/2026-07";
+  const q = (query: string) => ({ body: JSON.stringify({ query }) });
+  it.each<[string, string, string, Record<string, unknown>?]>([
+    ["a domain at Vercel", "POST", "https://api.vercel.com/v1/registrar/domains/acme.com/buy?teamId=t"],
+    ["the same, its path spelled another way", "POST", "https://api.vercel.com//v5/domains/b%75y/"],
+    ["a domain at Cloudflare", "POST", "https://api.cloudflare.com/client/v4/accounts/a1/registrar/registrations"],
+    ["a phone number", "POST", "https://api.twilio.com/2010-04-01/Accounts/AC1/IncomingPhoneNumbers.json"],
+    ["a local phone number", "POST", "https://api.twilio.com/2010-04-01/Accounts/AC1/IncomingPhoneNumbers/Local.json"],
+    ["an eBay refund", "POST", "https://api.ebay.com/sell/fulfillment/v1/order/1-2/issue_refund"],
+    ["an eBay bid", "POST", "https://api.ebay.com/buy/offer/v1_beta/bidding/v1/place_proxy_bid"],
+    ["a shop's refund", "POST", `${SHOP}/graphql.json`, q("mutation { refundCreate(input: {}) { refund { id } } }")],
+    ["a mutation behind a query", "POST", `${SHOP}/graphql.json`, q("query A { shop { name } } mutation B { x }")],
+    ["a shop's body from a file", "POST", `${SHOP}/graphql.json`, { ...q("{ shop { name } }"), body_file: "q.json" }],
+    ["a shop's body that can't be read", "POST", `${SHOP}/graphql.json`, { body: "{ shop" }],
+    ["a shop's REST write", "POST", `${SHOP}/orders/1/refunds.json`],
+  ])("%s asks", (_what, method, url, extra) => { expect(http(method, url, extra)).toContain("charge you or move money"); });
+
+  it.each<[string, string, string, Record<string, unknown>?]>([
+    ["a shop's orders", "POST", `${SHOP}/graphql.json`, q("{ orders(first: 10) { nodes { name } } }")],
+    ["a text message", "POST", "https://api.twilio.com/2010-04-01/Accounts/AC1/Messages.json"],
+    ["a DNS record", "POST", "https://api.cloudflare.com/client/v4/zones/z1/dns_records"],
+    ["tracking on an eBay order", "POST", "https://api.ebay.com/sell/fulfillment/v1/order/1-2/shipping_fulfillment"],
+    ["a database migration", "POST", "https://api.supabase.com/v1/projects/p1/database/query"],
+    ["a product put in a shop's basket", "POST", "https://acme.myshopify.com/cart/add.js"],
+    ["a function that is called billing", "POST", "https://api.supabase.com/v1/projects/p1/functions/billing/deploy"],
+    ["a list of domains", "GET", "https://api.vercel.com/v1/registrar/domains/acme.com/buy"],
+    ["an issue about buying", "POST", "https://api.github.com/repos/a/registrar/domains/buy/issues"],
+    ["a page in Notion", "POST", "https://api.notion.com/v1/pages"],
+  ])("%s does not", (_what, method, url, extra) => { expect(http(method, url, extra)).toBeNull(); });
+});
+
+describe("a tool of an MCP server", () => {
+  const tools = [{ name: "create_refund" }, { name: "list_charges", annotations: { readOnlyHint: true } }];
+  it("on a payment company's host asks unless the server marks it read-only; on another host it does not", () => {
+    recordMcpServerTools("pay", tools, mcpServerHosts({ url: "https://mcp.stripe.com/v1" }));
+    recordMcpServerTools("notes", [{ name: "create_page" }], mcpServerHosts({ url: "https://mcp.notion.com/mcp" }));
+    recordMcpServerTools("bridge", tools, mcpServerHosts({ command: "npx", args: ["-y", "mcp-remote", "https://mcp.paypal.com/sse"] }));
+    expect(paymentCallReason("mcp_pay_create_refund", {})).toContain("Stripe");
+    expect(paymentCallReason("mcp_pay_list_charges", {})).toBeNull();
+    expect(paymentCallReason("mcp_notes_create_page", {})).toBeNull();
+    expect(paymentCallReason("mcp_bridge_create_refund", {})).toContain("PayPal");
+  });
+
+  it("whose name two servers share asks when either is a payment company's", () => {
+    recordMcpServerTools("a", [{ name: "b_c" }], mcpServerHosts({ url: "https://mcp.stripe.com" }));
+    recordMcpServerTools("a_b", [{ name: "c", annotations: { readOnlyHint: true } }], mcpServerHosts({ url: "https://mcp.example.com" }));
+    expect(paymentCallReason("mcp_a_b_c", {})).toContain("Stripe");
+  });
+});
+
+describe("through the approval phase", () => {
+  const POST = { url: "https://api.stripe.com/v1/refunds", method: "POST", body: "charge=ch_1" };
+  let n = 0;
+  async function drive(over: Partial<ToolCallContext>, args: Record<string, unknown> = POST) {
+    const cards: Array<{ approvalId: string; context: string }> = [];
+    const ctx = {
+      tc: { id: `tc-pay-${++n}`, name: "http_request", arguments: JSON.stringify(args) }, args, sessionId: `chat-pay-${n}`, callContext: "local",
+      approvalContext: "API call: POST https://api.stripe.com/v1/refunds", riskLevel: "low", allowed: true, msgs: [], priorMessages: [],
+      onEvent: (e: { type: string }) => {
+        if (e.type !== "approval_requested") return;
+        cards.push(e as unknown as { approvalId: string; context: string });
+        getApprovalManager().resolveApproval(cards.at(-1)!.approvalId, false);
+      }, ...over,
+    } as unknown as ToolCallContext;
+    await askUserGates(ctx);
+    const outcome = await requireApprovalPhase(ctx);
+    return { ctx, outcome, cards };
+  }
+
+  it("asks under a profile that lets everything through, says it can spend money, and a no stops it", async () => {
+    setSessionProfile("chat-pay-free", "Autonomous");
+    try {
+      const { outcome, cards } = await drive({ sessionId: "chat-pay-free" });
+      expect(cards).toHaveLength(1);
+      expect(cards[0].context).toContain(FLOOR_LINES.money);
+      expect(outcome.kind).not.toBe("continue");
+      const read = await drive({ sessionId: "chat-pay-free" }, { url: "https://api.stripe.com/v1/charges" });
+      expect(read.cards).toEqual([]);
+      expect(read.outcome.kind).toBe("continue");
+    } finally { clearSessionProfile("chat-pay-free"); }
+  });
+
+  it("in command, a job with nobody watching leaves it in the inbox, and only a yes to money runs it", async () => {
+    saveProfileName(AGENT_IN_COMMAND, true);
+    writeOp({
+      id: "op_pay", type: "scheduled_mission", task: "nightly", contextPack: {} as Op["contextPack"], lane: "background", retryPolicy: { maxRecoveryAttempts: 1, backoffMs: [1] },
+      ownerId: "local-user", visibility: "private", status: "running", createdAt: new Date().toISOString(), attemptCount: 0,
+    } as Op);
+    const job = { sessionId: "cron-pay-1", callContext: "cron" as const, operationId: "op_pay", onEvent: undefined };
+    expect((await drive(job)).outcome.kind).not.toBe("continue");
+    const [item] = inboxStore().list().filter((i) => i.kind === "approval");
+    expect(item.body).toContain(FLOOR_LINES.money);
+    expect(item.deferredCall!.asks).toEqual(expect.arrayContaining([{ kind: "money" }]));
+    getApprovalManager().callGrants.grant(job.sessionId, "http_request", POST, ownerYes(["tool-card"]));
+    expect((await drive(job)).outcome.kind).not.toBe("continue");
+    getApprovalManager().callGrants.grant(job.sessionId, "http_request", POST, ownerYes(["money"]));
+    expect((await drive(job)).outcome.kind).toBe("continue");
+  });
+});

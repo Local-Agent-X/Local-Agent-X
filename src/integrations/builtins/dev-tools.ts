@@ -14,6 +14,7 @@ export const gitlabIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. Open gitlab.com/-/user_settings/personal_access_tokens\n2. Under Generate token choose Legacy token (a Fine-grained token has no scopes to select in the steps below)\n3. Set Token name to Local Agent X and pick an Expiration date\n4. Scopes: to let the agent read, select: read_api\n5. To let it also open issues and merge requests, instead of read_api select: api\n6. Generate token, copy it (glpat-...) and paste it below",
   baseUrl: "https://gitlab.com/api/v4",
+  moneyWrites: "none",
   docsUrl: "https://docs.gitlab.com/api/rest/",
   credentials: [{ name: "GITLAB_TOKEN", description: "Personal access token (glpat-...)" }],
   endpoints: [
@@ -38,6 +39,7 @@ export const linearIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. In Linear open Settings → Account → Security & access\n2. Under Personal API keys, create a key named Local Agent X, with read access only if the agent should only read\n3. Copy it (lin_api_...) and paste it below",
   baseUrl: "https://api.linear.app",
+  moneyWrites: "none",
   docsUrl: "https://linear.app/developers/graphql",
   credentials: [{ name: "LINEAR_API_KEY", description: "Personal API key (lin_api_...)" }],
   endpoints: [
@@ -59,6 +61,7 @@ export const atlassianIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. Open id.atlassian.com/manage-profile/security/api-tokens\n2. Choose Create API token (not the one with scopes), name it Local Agent X and pick an expiry\n3. Copy the token and paste it below, with the email you sign in to Atlassian with\n4. Your site is the part before .atlassian.net in your Jira address: yourteam for yourteam.atlassian.net\n\nThe agent can do what your Atlassian account can do.",
   baseUrl: "https://{{ATLASSIAN_SITE}}.atlassian.net",
+  moneyWrites: "none",
   docsUrl: "https://developer.atlassian.com/cloud/jira/platform/rest/v3/",
   credentials: [
     { name: "ATLASSIAN_API_TOKEN", description: "API token" },
@@ -90,6 +93,7 @@ export const sentryIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. In Sentry open Settings → Account → Personal Tokens (sentry.io/settings/account/api/auth-tokens/)\n2. Create New Token with scopes org:read, project:read and event:read (add event:write if the agent should resolve issues)\n3. Copy it and paste it below\n\nAn organization on Sentry's EU region (de.sentry.io) isn't covered yet.",
   baseUrl: "https://sentry.io/api/0",
+  moneyWrites: "none",
   docsUrl: "https://docs.sentry.io/api/",
   credentials: [{ name: "SENTRY_AUTH_TOKEN", description: "Personal token" }],
   endpoints: [
@@ -113,6 +117,7 @@ export const vercelIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. Open vercel.com/account/settings/tokens\n2. Create a token named Local Agent X, scoped to your account or a team, with an expiry\n3. Copy it and paste it below",
   baseUrl: "https://api.vercel.com",
+  moneyWrites: ["/*/registrar/**", "/*/domains/buy"],
   docsUrl: "https://vercel.com/docs/rest-api",
   credentials: [{ name: "VERCEL_TOKEN", description: "Access token" }],
   endpoints: [
@@ -136,6 +141,7 @@ export const netlifyIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. Open app.netlify.com/user/applications#personal-access-tokens\n2. New access token: name it Local Agent X\n3. Only if your Netlify team requires you to log in with SAML single sign-on: log in to the team that way first, then select Allow access to my SAML-based Netlify team. Without it, the token is denied access to that team\n4. Pick an Expiration date, then Generate token\n5. Copy it and paste it below",
   baseUrl: "https://api.netlify.com/api/v1",
+  moneyWrites: ["/api/v1/accounts", "/api/v1/accounts/*"],
   docsUrl: "https://docs.netlify.com/api/get-started/",
   credentials: [{ name: "NETLIFY_TOKEN", description: "Personal access token" }],
   endpoints: [
@@ -159,6 +165,7 @@ export const cloudflareIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. In dash.cloudflare.com select your profile icon → Settings, then User settings → API credentials → API tokens\n2. Create token, and name it Local Agent X\n3. Under Policies choose Start from scratch, then Start with a Zone policy, and set its scope to the zones (domains) the agent should reach\n4. To let the agent read your zones and DNS records, select: Zone Read, DNS Read\n5. To let it change DNS records, instead of DNS Read select: DNS Write\n6. To let it purge cache, also select: Cache Purge\n7. Continue to summary, Create token, copy it and paste it below",
   baseUrl: "https://api.cloudflare.com/client/v4",
+  moneyWrites: ["/client/v4/accounts/*/registrar/**", "/client/v4/accounts/*/subscriptions/**", "/client/v4/accounts/*/subscriptions", "/client/v4/zones/*/subscription"],
   docsUrl: "https://developers.cloudflare.com/api/",
   credentials: [{ name: "CLOUDFLARE_API_TOKEN", description: "API token" }],
   endpoints: [
@@ -183,6 +190,7 @@ export const supabaseIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. Open supabase.com/dashboard/account/tokens\n2. Generate new token, name it Local Agent X. Under Expires in, the default is 7 days, and this connector stops working when the token expires: for longer, choose 90 days, Custom (up to one year) or Never (it works until you delete it)\n3. Under Resource access choose Organization (under Project the Organizations permission is not offered) and select the organizations the agent should see\n4. Under Permissions, set these to Read only: Projects (account-wide), Organizations, Edge Functions\n5. Review access, Create token, copy it (sbp_...) and paste it below\n\nThis token reaches all projects in the organizations you chose, and can only read: the projects, the organizations and the edge functions. A project's own data is reached with that project's API keys, not this token.",
   baseUrl: "https://api.supabase.com/v1",
+  moneyWrites: ["/v1/projects", "/v1/projects/*/billing/**"],
   docsUrl: "https://supabase.com/docs/reference/api/introduction",
   credentials: [{ name: "SUPABASE_ACCESS_TOKEN", description: "Personal access token (sbp_...)" }],
   endpoints: [

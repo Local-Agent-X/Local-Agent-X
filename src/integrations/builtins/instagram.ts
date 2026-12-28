@@ -24,6 +24,7 @@ export const instagramIntegration: IntegrationDeclaration = {
     "5. Open Use your own Instagram app below, paste both, then Sign in with Instagram",
   ].join("\n"),
   baseUrl: "https://graph.instagram.com/v27.0",
+  moneyWrites: "none",
   docsUrl: "https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login",
   credentials: [],
   endpoints: [

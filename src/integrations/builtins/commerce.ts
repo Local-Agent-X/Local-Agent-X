@@ -32,6 +32,7 @@ export const shopifyIntegration: IntegrationDeclaration = {
     "With read_orders the agent can see only orders created in the last 60 days, so it can't total a whole year's sales. Shopify gives access to older orders only to an app that also has the read_all_orders scope.",
   ].join("\n"),
   baseUrl: "https://{{SHOPIFY_STORE}}.myshopify.com/admin/api/2026-07",
+  moneyWrites: "all-but-graphql-queries",
   docsUrl: "https://shopify.dev/docs/api/admin-graphql",
   credentials: [
     { name: "SHOPIFY_CLIENT_ID", description: "Client ID, from the app's Settings in the Dev Dashboard" },
@@ -72,6 +73,7 @@ export const stripeIntegration: IntegrationDeclaration = {
     "6. Paste it below. It starts with rk_live_; one that starts with sk_ has full access, so don't paste it: create another with custom permissions",
   ].join("\n"),
   baseUrl: "https://api.stripe.com/v1",
+  moneyWrites: "all",
   docsUrl: "https://docs.stripe.com/api",
   credentials: [{ name: "STRIPE_RESTRICTED_KEY", description: "Restricted key (rk_live_...)" }],
   endpoints: [

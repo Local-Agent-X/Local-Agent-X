@@ -5,7 +5,9 @@
  * something a page says about itself, so every payment check starts here:
  *   - a page on such a host is a financial page (browser/sensitive-pages.ts);
  *   - so is a press on one, and a frame or a form's target there makes a press
- *     on any page a payment (browser/payment-page.ts).
+ *     on any page a payment (browser/payment-page.ts);
+ *   - a call to one that isn't a read is a payment
+ *     (tool-execution/payment-call-gate.ts).
  *
  * A company that is not here is not known, and nothing downstream claims
  * otherwise. Add one by the hosts it serves, never by what its pages say.

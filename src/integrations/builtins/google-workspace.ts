@@ -29,6 +29,7 @@ export const googleWorkspaceIntegration: IntegrationDeclaration = {
     "4. Open Use your own Google app below, paste both, then Sign in with Google",
   ].join("\n"),
   baseUrl: "https://www.googleapis.com",
+  moneyWrites: "none",
   docsUrl: "https://developers.google.com/workspace",
   credentials: [],
   endpoints: [

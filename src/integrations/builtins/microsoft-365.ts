@@ -34,6 +34,7 @@ export const microsoft365Integration: IntegrationDeclaration = {
     "5. Open Use your own Microsoft app below, paste the ID, then Sign in with Microsoft",
   ].join("\n"),
   baseUrl: "https://graph.microsoft.com/v1.0",
+  moneyWrites: "none",
   docsUrl: "https://learn.microsoft.com/graph/overview",
   credentials: [],
   endpoints: [

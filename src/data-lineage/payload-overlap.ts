@@ -21,7 +21,8 @@
  */
 
 import { decodedPayloadViews } from "../security/secrets/index.js";
-import { type TaintEntry, type TaintSource, payloadFingerprints } from "./fingerprint.js";
+import type { TaintEntry, TaintSource } from "./fingerprint.js";
+import { listsFoundIn } from "./fingerprint-search.js";
 
 export interface OverlapEvidence { source: TaintSource; target: string }
 
@@ -31,11 +32,11 @@ export type PayloadVerdict =
   | { verdict: "clean"; evidence: [] };
 
 /**
- * Which recorded entries have CONTENT present in `payload`. Fingerprints the
- * payload — its raw form AND the secret-scanner's decoded/normalized views (so a
- * base64/hex/percent-encoded or homoglyph copy of the recorded bytes still
- * matches) — and intersects against each entry's recorded shingle hashes. An
- * overlap counts only on a real shingle-hash match, so unrelated text never
+ * Which recorded entries have CONTENT present in `payload`. Reads every window
+ * of the payload — its raw form AND the secret-scanner's decoded/normalized
+ * views (so a base64/hex/percent-encoded or homoglyph copy of the recorded
+ * bytes still matches) — against the entries' recorded fingerprints. An overlap
+ * counts only on a real shingle-hash match, so unrelated text never
  * false-matches (near-zero FP). Entries recorded without content (no
  * fingerprints) can't produce evidence here and are skipped — they still gate
  * via the presence floor / the "unknowable" verdict.
@@ -46,20 +47,14 @@ export type PayloadVerdict =
 export function findTaintInEntries(taints: readonly TaintEntry[], payload: string): OverlapEvidence[] {
   if (taints.length === 0 || !payload) return [];
 
-  // Hash the payload across every evasion view, REUSING the scanner's decoders
-  // (no duplicate decode/normalize logic), then shingle each view the same way
-  // recorded content was shingled so the hashes are comparable.
-  const payloadHashes = new Set<string>();
-  for (const view of decodedPayloadViews(payload)) {
-    for (const h of payloadFingerprints(view)) payloadHashes.add(h);
-  }
-  if (payloadHashes.size === 0) return [];
+  // Every evasion view, REUSING the scanner's decoders (no duplicate
+  // decode/normalize logic).
+  const found = listsFoundIn(taints.map((t) => t.fingerprints), decodedPayloadViews(payload));
 
   const seen = new Set<string>();
   const out: OverlapEvidence[] = [];
-  for (const t of taints) {
-    if (t.fingerprints.length === 0) continue;
-    if (!t.fingerprints.some(fp => payloadHashes.has(fp))) continue;
+  for (const [i, t] of taints.entries()) {
+    if (!found[i]) continue;
     const key = `${t.source}:${t.target}`;
     if (seen.has(key)) continue;
     seen.add(key);

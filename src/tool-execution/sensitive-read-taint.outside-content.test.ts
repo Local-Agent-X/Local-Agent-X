@@ -3,6 +3,7 @@
 // a tool saved, read back later by any chat. A failure no field speaks for,
 // and a file of the user's, mark nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +25,9 @@ vi.mock("undici", async (importActual) => {
 const { applyResultTaintPolicy, setPreExecuteTaintFloor } = await import("./sensitive-read-taint.js");
 const { runSandboxedPhase } = await import("./run-sandboxed.js");
 const { clearExternalIngestion, externalContentVerdict, externalSourcesOf, hasExternalIngestion } = await import("../data-lineage/external.js");
+const { computeFingerprints, MAX_FINGERPRINT_CONTENT, payloadFingerprints } = await import("../data-lineage/fingerprint.js");
+const { MAX_DELIVERED_RESULT_CHARS } = await import("../context-manager/tool-result-cap.js");
+const { applyBudget } = await import("./audit-tool-call.js");
 const { createHttpRequestTool } = await import("../tools/http-request.js");
 const { webFetchTool } = await import("../tools/web-fetch.js");
 const { readTool } = await import("../tools/file-tools.js");
@@ -191,6 +195,82 @@ describe("a file an outside tool saved", () => {
   it("marks nothing when the read failed", async () => {
     const target = await download();
     expect(deliver("read", { path: target }, err(`Failed to read ${target}`, { path: target }))).toBe(false);
+  });
+});
+
+describe("a page longer than one result can show", () => {
+  const LINE_COUNT = 2_000;
+  /** Lines that share no passage: a quote is found only where it was covered. */
+  const longPage = (chars: number) => Array.from({ length: LINE_COUNT }, (_, i) =>
+    `${createHash("sha256").update(`line ${i}`).digest("hex")} ${i}`).join("\n").slice(0, chars);
+  const UNRELATED = "The user's sister runs a bakery in Porto and opens at six.";
+
+  /** The real tool, the real execute phase and the real size budget: what the model is shown. */
+  async function delivered(tool: ToolDefinition, args: Record<string, unknown>, sid: string): Promise<string> {
+    const ctx = {
+      tc: { id: `tc-${seq++}`, name: tool.name, arguments: JSON.stringify(args) },
+      toolMap: new Map([[tool.name, tool]]), tool, args, sessionId: sid,
+      callContext: "local", riskLevel: "low", approvalContext: "", allowed: true, msgs: [],
+    } as unknown as ToolCallContext;
+    await runSandboxedPhase(ctx);
+    applyBudget(ctx);
+    return ctx.result!.content;
+  }
+
+  /** Every passage of the page the model was shown is known, first and last included. */
+  function expectCovered(sid: string, page: string, shown: string): void {
+    const lines = page.split("\n").filter((line) => shown.includes(line));
+    expect(lines.length).toBeGreaterThan(500);
+    for (const at of [0, Math.floor(lines.length / 2), lines.length - 1]) {
+      expect(externalContentVerdict(sid, `The page says ${lines[at]}`).verdict, `line ${at}`).toBe("overlap");
+    }
+    expect(externalContentVerdict(sid, UNRELATED).verdict).toBe("clean");
+  }
+
+  it("leaves an unrelated fact clean after an 80,000-character page, and knows every passage shown", async () => {
+    served.body = longPage(80_000);
+    const sid = session();
+    const shown = await delivered(createHttpRequestTool(), { url: "https://example.com/long" }, sid);
+    expectCovered(sid, served.body, shown);
+  });
+
+  it("does the same for a saved page read back at the longest a read may show", async () => {
+    served.body = longPage(120_000);
+    const target = join(dir, "long.txt");
+    await run(createHttpRequestTool(), { url: "https://example.com/long.txt", save_to: target }, session());
+    const sid = session();
+    const shown = await delivered(readTool, { path: target }, sid);
+    expect(shown.length).toBeGreaterThan(65_536);
+    expectCovered(sid, served.body, shown);
+  });
+
+  it("finds a passage of the page at the end of a judged text longer than 65,536 characters", async () => {
+    const sid = session();
+    await run(webFetchTool, { url: "https://example.com/" }, sid);
+    const own = Array.from({ length: 2_000 }, (_, i) => `${i * 7919} loaves were baked on day ${i}`).join(". ");
+    expect(own.length).toBeGreaterThan(65_536);
+    expect(externalContentVerdict(sid, own).verdict).toBe("clean");
+    expect(externalContentVerdict(sid, `${own}. ${PAGE.slice(0, 100)}`).verdict).toBe("overlap");
+  });
+
+  it("covers the longest result whole, and says so when content is longer than it covers", () => {
+    // Room for the address a search's result is recorded under.
+    expect(MAX_FINGERPRINT_CONTENT).toBeGreaterThanOrEqual(MAX_DELIVERED_RESULT_CHARS + 8_192);
+    const text = longPage(MAX_FINGERPRINT_CONTENT + 1);
+    expect(text).toHaveLength(MAX_FINGERPRINT_CONTENT + 1);
+    expect(computeFingerprints(text.slice(0, -1)).complete).toBe(true);
+    expect(computeFingerprints(text).complete).toBe(false);
+    // Lowercasing makes this letter two characters.
+    expect(computeFingerprints(text.slice(0, -1).replaceAll("a", "İ")).complete).toBe(true);
+  });
+
+  it("covers the last characters of a text, wherever its length falls", () => {
+    for (let length = 200; length < 208; length++) {
+      const text = longPage(1_000).replace(/\s/g, "").slice(0, length);
+      const { fingerprints } = computeFingerprints(text);
+      const end = payloadFingerprints(text.slice(-24));
+      expect(fingerprints.some((fp) => end.has(fp)), `length ${length}`).toBe(true);
+    }
   });
 });
 

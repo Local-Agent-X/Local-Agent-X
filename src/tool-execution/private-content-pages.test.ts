@@ -27,7 +27,7 @@ const onPage = (url: string) => ({ browserCurrentUrl: async () => url });
 
 /** More pages than the record holds: the oldest are dropped to make room. */
 function browseALot(): void {
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 200; i++) {
     const filler = Array.from({ length: 1500 }, (_, n) => `row ${i}-${n} ${Math.random().toString(36).slice(2)}`).join(" ");
     readPage(filler, `https://app${i}.vendor.example/report`);
   }

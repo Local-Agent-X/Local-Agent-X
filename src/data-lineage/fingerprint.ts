@@ -3,11 +3,12 @@
  *
  * The privacy-preserving content-overlap primitive used by the taint registry:
  * SHA-256 hashes of normalized char-window shingles. No plaintext is ever
- * stored; a later egress check intersects recorded shingle hashes against a
- * payload's hashes to prove which tainted bytes appear outbound.
+ * stored; a later egress check looks for the recorded hashes among a payload's
+ * windows (fingerprint-search.ts) to prove which tainted bytes appear outbound.
  */
 
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
+import { rememberKeys, SHINGLE_WIDTH, WindowKeys } from "./window-keys.js";
 
 export type TaintSource = "sensitive_file" | "secret" | "memory" | "web" | "user_data";
 
@@ -61,10 +62,6 @@ export interface FingerprintResult {
 // only the hashes, capped per entry. Matching is exact-hash, so a hit is a real
 // content overlap (near-zero false positives) — random text won't collide.
 
-// Char-window shingle width. Wide enough that a window is unlikely to recur in
-// unrelated prose (no false match), narrow enough that a quoted chunk of the
-// secret still produces at least one shared window.
-const SHINGLE_WIDTH = 24;
 // Step between shingle starts. < width so windows overlap (a chunk that doesn't
 // align to a window boundary still shares one). 8 keeps the count bounded.
 const SHINGLE_STEP = 8;
@@ -76,17 +73,23 @@ const SHINGLE_STEP = 8;
 // alone. Content past the cap is still marked INCOMPLETE and stays unclearable.
 //
 // The per-entry fingerprint cap is derived from the coverage budget inside
-// computeFingerprints: enough sparse (step-SHINGLE_STEP) windows to span the
-// budget, +1 for the tail window. At the default budget that is ~129 * 16 hex
-// chars ≈ 2KB per entry. This count is the REAL completeness limiter: hitting
-// it before content end means the content was too large to fully cover →
-// incomplete.
+// computeFingerprints (fingerprintsCovering). Hitting it before content end
+// means the content was too large to fully cover → incomplete.
 //
-// Hard cap on raw content bytes normalized/hashed at all — a second bound so a
-// pathologically repetitive multi-MB read (whose distinct-shingle count stays
-// tiny, never tripping the per-entry cap) still can't run unbounded. Content
-// longer than this is truncated, and a truncated content can NEVER be complete.
-export const MAX_FINGERPRINT_CONTENT = 64 * 1024;
+// Hard cap on the raw characters of RECORDED content that are fingerprinted.
+// It holds the longest result a model is shown (MAX_DELIVERED_RESULT_CHARS in
+// context-manager/tool-result-cap.ts) and the address a search result is
+// recorded under, so a delivered page is always covered whole. Longer content
+// is truncated, and a truncated content can NEVER be complete. At the cap an
+// entry is ~12,300 hashes, about 0.5 MB.
+export const MAX_FINGERPRINT_CONTENT = 96 * 1024;
+
+/** Enough sparse (step-SHINGLE_STEP) windows to span `chars`, +1 for the tail window. */
+const fingerprintsCovering = (chars: number): number => Math.ceil(chars / SHINGLE_STEP) + 1;
+
+/** The most fingerprints one entry can hold: content at the cap that lowercasing
+ *  doubled (it turns "İ" into two characters, and no character into more). */
+export const MAX_ENTRY_FINGERPRINTS = fingerprintsCovering(2 * MAX_FINGERPRINT_CONTENT);
 // Truncated digest length (hex chars). 16 hex = 64 bits — collision-safe for the
 // handful of shingles we store while halving memory vs a full digest.
 const FP_DIGEST_HEX = 16;
@@ -94,33 +97,51 @@ const FP_DIGEST_HEX = 16;
 // Collapse whitespace runs so reflowed/indented copies of the same bytes still
 // hash equal; lowercase for case-insensitive overlap on prose-y content. Applied
 // to BOTH the recorded content and the payload views before shingling.
-function normalizeForFingerprint(text: string): string {
+export function normalizeForFingerprint(text: string): string {
   return text.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-function shingleHash(window: string): string {
-  return createHash("sha256").update(window).digest("hex").slice(0, FP_DIGEST_HEX);
+/** One window's digest, for comparing. */
+export function windowDigest(window: string): string {
+  return hash("sha256", window).slice(0, FP_DIGEST_HEX);
 }
 
-// Shingle `norm` into window hashes at the given step, capped at `max` DISTINCT
-// hashes. Also reports `complete`: whether shingling reached content end BEFORE
-// the cap became the limiter. `complete:false` means a full additional window
-// still fit when the cap was reached — i.e. content beyond the covered region is
-// NOT fingerprinted. (Highly repetitive content whose distinct-hash count never
-// reaches the cap is `complete:true` — one hash genuinely covers every identical
-// window, so the whole content IS provably covered.)
-function shingleHashes(norm: string, step: number, max: number): { hashes: Set<string>; complete: boolean } {
-  const out = new Set<string>();
-  for (let i = 0; i + SHINGLE_WIDTH <= norm.length; i += step) {
+/** The same digest, for keeping. Cut as bytes: a slice of the hex text would
+ *  keep the whole digest alive behind every stored fingerprint. */
+function storedDigest(window: string): string {
+  return hash("sha256", window, "buffer").toString("hex", 0, FP_DIGEST_HEX / 2);
+}
+
+// Shingle `norm` into window hashes at SHINGLE_STEP, plus the window that ends at
+// its last character, capped at `max` DISTINCT hashes. Also reports `complete`:
+// whether shingling reached content end BEFORE the cap became the limiter.
+// `complete:false` means a full additional window still fit when the cap was
+// reached — i.e. content beyond the covered region is NOT fingerprinted.
+// (Highly repetitive content whose distinct-hash count never reaches the cap is
+// `complete:true` — one hash genuinely covers every identical window, so the
+// whole content IS provably covered.)
+function shingleHashes(norm: string, max: number): FingerprintResult {
+  const seen = new Set<string>();
+  const fingerprints: string[] = [];
+  const keys: number[] = [];
+  const windowKeys = new WindowKeys();
+  const last = norm.length - SHINGLE_WIDTH;
+  let complete = true;
+  for (let end = 0; end < norm.length; end++) {
+    const key = windowKeys.advance(norm, end);
+    const start = end - SHINGLE_WIDTH + 1;
+    if (start < 0 || (start % SHINGLE_STEP !== 0 && start !== last)) continue;
     // A full window still fits here but the budget is spent → the tail from this
     // position on is uncovered → incomplete.
-    if (out.size >= max) return { hashes: out, complete: false };
-    out.add(shingleHash(norm.slice(i, i + SHINGLE_WIDTH)));
+    if (seen.size >= max) { complete = false; break; }
+    const digest = storedDigest(norm.slice(start, start + SHINGLE_WIDTH));
+    if (seen.has(digest)) continue;
+    seen.add(digest);
+    fingerprints.push(digest);
+    keys.push(key);
   }
-  // Loop exited because no further full window fits → every window that could
-  // exist was hashed → the content is fully covered (the <SHINGLE_WIDTH tail
-  // that remains can't form a standalone window and can't egress on its own).
-  return { hashes: out, complete: true };
+  rememberKeys(fingerprints, keys);
+  return { fingerprints, complete };
 }
 
 /**
@@ -136,10 +157,12 @@ function shingleHashes(norm: string, step: number, max: number): { hashes: Set<s
  * are worth more memory than a secret read's: the external-content registry
  * (external.ts) must fully cover a delivered page for a memory fact to be
  * provably free of it, and a page is far longer than a config line. The raw
- * content cap (MAX_FINGERPRINT_CONTENT) still bounds every caller.
+ * content cap (MAX_FINGERPRINT_CONTENT) still bounds every caller. The budget
+ * counts raw characters: the few that lowercasing adds ("İ" becomes two) are
+ * allowed on top, so they cannot make content within the cap incomplete.
  *
  * Alignment note: the RECORDED side is sparse (bounded memory); the PAYLOAD side
- * is shingled DENSE (step 1, see findTaintInPayload) so any recorded window that
+ * is read DENSE (step 1, see fingerprint-search.ts) so any recorded window that
  * is actually present in a payload is found regardless of where the chunk sits —
  * only one side needs step-1 to guarantee detection of a substring overlap.
  */
@@ -152,23 +175,25 @@ export function computeFingerprints(content: string, coverageChars = MAX_FINGERP
   // evidence AND can never prove itself absent from a payload → NOT complete
   // (unclearable, keeps the presence floor). Conservative by construction.
   if (norm.length < SHINGLE_WIDTH) return { fingerprints: [], complete: false };
-  const maxFingerprints = Math.ceil(Math.min(coverageChars, MAX_FINGERPRINT_CONTENT) / SHINGLE_STEP) + 1;
-  const { hashes, complete } = shingleHashes(norm, SHINGLE_STEP, maxFingerprints);
+  const addedByLowercasing = Math.max(0, norm.length - sliced.length);
+  const { fingerprints, complete } = shingleHashes(norm, fingerprintsCovering(Math.min(coverageChars, MAX_FINGERPRINT_CONTENT) + addedByLowercasing));
   // A content truncated by the raw-byte cap can never be complete, regardless of
   // whether the (truncated) shingling happened to reach its own end.
-  return { fingerprints: [...hashes], complete: complete && !truncatedByContentCap };
+  return { fingerprints, complete: complete && !truncatedByContentCap };
 }
 
-// Dense (step-1) payload fingerprints for overlap matching. Bounded by input
-// length (MAX_FINGERPRINT_CONTENT) and a generous hash cap so a single huge
-// view can't blow up memory; one view rarely approaches it in practice.
-const MAX_PAYLOAD_FINGERPRINTS = MAX_FINGERPRINT_CONTENT;
+/**
+ * The fingerprint of `view`'s first window, or none when it is too short to hold
+ * one. For a caller that must know whether a text can be judged at all: "no
+ * overlap" says nothing about a text with no window. What a text carries is
+ * asked of findTaintInEntries (payload-overlap.ts), which reads all of it.
+ */
 export function payloadFingerprints(view: string): Set<string> {
-  if (!view) return new Set();
-  const sliced = view.length > MAX_FINGERPRINT_CONTENT ? view.slice(0, MAX_FINGERPRINT_CONTENT) : view;
-  const norm = normalizeForFingerprint(sliced);
-  if (norm.length < SHINGLE_WIDTH) return new Set();
-  // Payload side only needs the hash set (completeness is a property of RECORDED
-  // content, not of an outbound payload being scanned for overlap).
-  return shingleHashes(norm, 1, MAX_PAYLOAD_FINGERPRINTS).hashes;
+  // The head answers for almost every text; the whole is read only when the
+  // head is nearly all whitespace.
+  for (const text of [view.slice(0, 1024), view]) {
+    const norm = normalizeForFingerprint(text);
+    if (norm.length >= SHINGLE_WIDTH) return new Set([windowDigest(norm.slice(0, SHINGLE_WIDTH))]);
+  }
+  return new Set();
 }

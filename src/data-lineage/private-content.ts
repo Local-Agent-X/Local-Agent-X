@@ -14,10 +14,12 @@
 // the email read before them.
 
 import { createHash } from "node:crypto";
-import { computeFingerprints, MAX_FINGERPRINT_CONTENT, type TaintEntry } from "./fingerprint.js";
+import { computeFingerprints, MAX_ENTRY_FINGERPRINTS, MAX_FINGERPRINT_CONTENT, type TaintEntry } from "./fingerprint.js";
 import { findTaintInEntries } from "./payload-overlap.js";
 
-const PRIVATE_HASH_BUDGET = 200_000;
+// The fingerprints of 25 reads of the largest size one entry can have; of the
+// longest pages a tool returns (about 11,000 each), 56.
+const PRIVATE_HASH_BUDGET = 25 * MAX_ENTRY_FINGERPRINTS;
 const SHOWN_LINK_BUDGET = 20_000;
 const EMAIL_ADDRESS = /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi;
 const LINK = /https?:\/\/[^\s<>"'`)\]]+/g;

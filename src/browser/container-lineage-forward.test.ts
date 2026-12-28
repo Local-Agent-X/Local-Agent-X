@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,7 +12,7 @@ import {
 import { relayForwardCanaries, relayForwardTaint } from "./container-bridge-lineage.js";
 import { startContainerLineageForwarding } from "./container-taint-forward.js";
 import { scanPageEgress } from "./page-egress-taint.js";
-import { computeFingerprints, type TaintEntry } from "../data-lineage/fingerprint.js";
+import { computeFingerprints, MAX_ENTRY_FINGERPRINTS, MAX_FINGERPRINT_CONTENT, type TaintEntry } from "../data-lineage/fingerprint.js";
 import {
 	clearSessionTaint,
 	findTaintInPayload,
@@ -175,6 +176,46 @@ describe("container lineage forwarding → host page-egress scan", () => {
 
 		expect(findTaintInPayload(descendant, SECRET)).toEqual([]);
 		expect(scanPageEgress(descendant, crossHopCarrying(SECRET))).toEqual({ allowed: true });
+	});
+});
+
+describe("a long read is forwarded whole", () => {
+	/** Text of `chars` characters in which no passage comes twice. */
+	function longSecret(chars: number): string {
+		let out = "";
+		for (let i = 0; out.length < chars; i++) out += createHash("sha256").update(`long:${i}`).digest("hex");
+		return out.slice(0, chars);
+	}
+
+	it.each([32_785, 87_500, MAX_FINGERPRINT_CONTENT])("the host finds the end of a %i-character read in a page request", async (chars) => {
+		await startRelay(OWNER, { realHostSink: true });
+		const secret = longSecret(chars);
+		await relayForwardTaint(OWNER, [taintEntry(OWNER, secret)]);
+		expect(scanPageEgress(OWNER, crossHopCarrying(`q=${secret.slice(-100)}`)).allowed).toBe(false);
+		expect(scanPageEgress(OWNER, crossHopCarrying(OTHER_SECRET))).toEqual({ allowed: true });
+	});
+
+	it("holds the largest entry there can be, and refuses one fingerprint more", async () => {
+		const sink = spySink();
+		await startRelay(OWNER, { sink });
+		// Lowercasing makes each "İ" two characters.
+		const largest = taintEntry(OWNER, longSecret(MAX_FINGERPRINT_CONTENT).replace(/[0-7]/g, "İ"));
+		expect(largest.complete).toBe(true);
+		await relayForwardTaint(OWNER, [largest]);
+		const full = { ...largest, fingerprints: Array.from({ length: MAX_ENTRY_FINGERPRINTS }, () => "a".repeat(16)) };
+		await relayForwardTaint(OWNER, [full]);
+		expect(sink.applyTaint).toHaveBeenCalledTimes(2);
+		await expect(relayForwardTaint(OWNER, [{ ...full, fingerprints: [...full.fingerprints, "b".repeat(16)] }])).rejects.toThrow();
+		expect(sink.applyTaint).toHaveBeenCalledTimes(2);
+	});
+
+	it("a state past the frame limit is refused before it is sent, and what the host holds stands", async () => {
+		await startRelay(OWNER, { realHostSink: true });
+		const long = taintEntry(OWNER, longSecret(MAX_FINGERPRINT_CONTENT));
+		// 60 of the longest reads fit in one frame.
+		await relayForwardTaint(OWNER, [taintEntry(OWNER, SECRET), ...Array.from({ length: 60 }, () => long)]);
+		await expect(relayForwardTaint(OWNER, Array.from({ length: 80 }, () => long))).rejects.toThrow("exceeded its limit");
+		expect(scanPageEgress(OWNER, crossHopCarrying(SECRET)).allowed).toBe(false);
 	});
 });
 

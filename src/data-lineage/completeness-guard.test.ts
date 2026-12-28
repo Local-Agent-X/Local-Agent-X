@@ -98,7 +98,7 @@ describe("SC-7 completeness-guarded Option B+", () => {
   // (2b) Content past the coverage cap is still unprovable: the presence floor holds.
   it("(2b) BLOCKS regardless of payload when an entry is larger than the coverage cap", () => {
     let huge = "";
-    for (let i = 0; huge.length < 70 * 1024; i++) huge += `kv_${i}=${(i * 7919).toString(36)}-${(i * 104729).toString(36)}\n`;
+    for (let i = 0; huge.length < 100 * 1024; i++) huge += `kv_${i}=${(i * 7919).toString(36)}-${(i * 104729).toString(36)}\n`;
     expect(computeFingerprints(huge).complete).toBe(false);
     recordSensitiveRead(SESS, "sensitive_file", "/home/u/.config/huge.env", huge);
     expect(checkEgressTaintWithPayload(SESS, "unrelated note about lunch").blocked).toBe(true);

@@ -45,7 +45,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { type TaintEntry, MAX_FINGERPRINT_CONTENT, computeFingerprints, payloadFingerprints } from "./fingerprint.js";
+import { type TaintEntry, MAX_ENTRY_FINGERPRINTS, MAX_FINGERPRINT_CONTENT, computeFingerprints, payloadFingerprints } from "./fingerprint.js";
 import { adjudicatePayload, type PayloadVerdict } from "./payload-overlap.js";
 import { heldReads } from "./taint.js";
 import { policyRowOf } from "../tool-registry.js";
@@ -63,12 +63,13 @@ interface ExternalIngestState {
 	lastRead: Map<string, number>;
 }
 
-// Per-session ceiling on stored fingerprints (~50 bytes each in V8 → ≤ ~26MB
-// for a session that reads hundreds of full-size pages). Past it, further
+// Per-session ceiling on stored fingerprints: 64 reads of the largest size one
+// entry can have, or 143 of the longest pages a tool returns (about 11,000
+// each). ~50 bytes each with its key (measured) → ≤ ~80MB. Past it, further
 // content is recorded content-LESS: the session stays marked and every later
 // verdict is "unknowable" — the pre-fingerprint behavior — rather than an
 // unbounded map.
-const EXTERNAL_HASH_BUDGET = 1 << 19;
+const EXTERNAL_HASH_BUDGET = 64 * MAX_ENTRY_FINGERPRINTS;
 
 const externalIngestSessions = new Map<string, ExternalIngestState>();
 declareProcessLocalState("external ingestion", (sessionId) => externalIngestSessions.has(sessionId));

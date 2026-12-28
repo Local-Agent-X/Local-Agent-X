@@ -34,6 +34,7 @@ import { readTool } from "../tools/read-write-tools.js";
 import { ok } from "../tools/result-helpers.js";
 import { pushCompletionToParent } from "../agency/handler-completion.js";
 import type { FieldAgent } from "../agency/handler-types.js";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { join, dirname } from "node:path";
 
@@ -145,9 +146,20 @@ describe("externalContentVerdict — do THESE bytes come from the ingested conte
 	it("content too long to fully fingerprint keeps the session unknowable (completeness guard)", () => {
 		const s = freshSession();
 		let huge = "";
-		for (let i = 0; huge.length < 70 * 1024; i++) huge += `line ${i} of a very long page with distinct text ${i * 7919}\n`;
+		for (let i = 0; huge.length < 100 * 1024; i++) huge += `line ${i} of a very long page with distinct text ${i * 7919}\n`;
 		recordExternalIngestion(s, huge, "web_fetch https://big.example");
 		expect(externalContentVerdict(s, "User prefers concise responses").verdict).toBe("unknowable");
+		clearExternalIngestion(s);
+	});
+
+	it("60 pages as long as a result can be leave an unrelated fact clean", () => {
+		const s = freshSession();
+		for (let page = 0; page < 60; page++) {
+			let text = "";
+			for (let i = 0; text.length < 87_500; i++) text += createHash("sha256").update(`${page}:${i}`).digest("hex");
+			recordExternalIngestion(s, text.slice(0, 87_500), `web_fetch https://site-${page}.example`);
+		}
+		expect(externalContentVerdict(s, "User prefers concise responses").verdict).toBe("clean");
 		clearExternalIngestion(s);
 	});
 

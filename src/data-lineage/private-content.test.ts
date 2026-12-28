@@ -27,10 +27,16 @@ const BALANCE = "Account summary for Pat Doe: savings balance 48,213.77, last de
 
 describe("private content store", () => {
   it("drops the oldest reads first when a session reads past its budget", () => {
-    const docs = Array.from({ length: 40 }, (_, i) => doc(i));
+    const docs = Array.from({ length: 90 }, (_, i) => doc(i));
     docs.forEach((d, i) => recordPrivateRead(SID, { label: `doc-${i}`, key: `doc-${i}` }, d));
-    expect(findPrivateContent(SID, docs[39].slice(1000, 1400)).map((m) => m.label)).toEqual(["doc-39"]);
+    expect(findPrivateContent(SID, docs[89].slice(1000, 1400)).map((m) => m.label)).toEqual(["doc-89"]);
     expect(findPrivateContent(SID, docs[0].slice(1000, 1400))).toEqual([]);
+  });
+
+  it("still holds the first of 24 documents as long as a read can be", () => {
+    const docs = Array.from({ length: 24 }, (_, i) => `${doc(i)}${doc(i + 100)}`.slice(0, 87_500));
+    docs.forEach((d, i) => recordPrivateRead(SID, { label: `doc-${i}`, key: `doc-${i}` }, d));
+    expect(findPrivateContent(SID, docs[0].slice(1000, 1400)).map((m) => m.label)).toEqual(["doc-0"]);
   });
 
   it("records a repeated read once and keeps correspondents lowercased", () => {

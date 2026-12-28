@@ -32,7 +32,7 @@
  * and canary state of a sibling-descendant session it does not own.
  */
 
-import type { TaintEntry, TaintSource } from "../data-lineage/fingerprint.js";
+import { MAX_ENTRY_FINGERPRINTS, type TaintEntry, type TaintSource } from "../data-lineage/fingerprint.js";
 import { exchange } from "./container-bridge-transport.js";
 
 /** The host-side application seam for forwarded lineage state. The relay server
@@ -52,7 +52,6 @@ export type RelayLineagePayload =
 
 const MAX_FORWARDED_SESSION_ID = 512;
 const MAX_FORWARDED_ENTRIES = 4_096;
-const MAX_FORWARDED_FINGERPRINTS = 4_096;
 const MAX_FORWARDED_CANARIES = 256;
 const TAINT_SOURCES: ReadonlySet<string> = new Set<TaintSource>([
 	"sensitive_file", "secret", "memory", "web", "user_data",
@@ -92,7 +91,7 @@ function isForwardedTaintEntry(value: unknown): value is TaintEntry {
 		&& typeof e.runId === "string"
 		&& typeof e.complete === "boolean"
 		&& Array.isArray(e.fingerprints)
-		&& e.fingerprints.length <= MAX_FORWARDED_FINGERPRINTS
+		&& e.fingerprints.length <= MAX_ENTRY_FINGERPRINTS
 		&& e.fingerprints.every(fp => typeof fp === "string");
 }
 

@@ -55,7 +55,7 @@ export function paymentCallReason(name: string, args: Record<string, unknown>, b
 export function paymentCallGate(ctx: Pick<ToolCallContext, "tc" | "args" | "asks" | "sessionId">): void {
   // A hook that rewrote the call sends it through here again: what was read
   // for the call it was says nothing of the one it is.
-  delete ctx.args._bodyRead;
+  ctx.args._bodyRead = undefined;
   ctx.asks = ctx.asks?.filter((ask) => ask.about === undefined);
   const fromFile = (): string | undefined => {
     const read = (ctx.args._bodyRead ??= bodyFromFile(ctx.args, ctx.sessionId) ?? undefined) as ReturnType<typeof bodyFromFile>;

@@ -1,6 +1,5 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { stripEphemeralMessages } from "../../providers/sanitize.js";
-import { isCompactionSummaryText } from "../../types.js";
 
 /**
  * Add one turn's rows to the stored conversation. A turn only ever ADDS: the
@@ -10,15 +9,18 @@ import { isCompactionSummaryText } from "../../types.js";
  * tail) erased every older message from disk. The delegation ack turn did
  * that (2026-11-01); the chat turn appended. Both go through here now.
  *
- * Kept: the user's /api/compact summary row (the only system row that belongs
- * to the conversation), tool rows, and any row with text, tool calls or images.
+ * A stored system row is part of the conversation and stays: it is what the
+ * chat opens on (the /api/compact summary, the summary a continued chat starts
+ * from, a handoff brief) and the model's only copy of what came before. A turn
+ * never adds one: a run's own system prompt is not conversation. Of the rest,
+ * tool rows and any row with text, tool calls or images are kept.
  */
 export function appendTurnToSession(
   session: { messages: ChatCompletionMessageParam[] },
   turnRows: ChatCompletionMessageParam[],
 ): void {
-  session.messages = stripEphemeralMessages([...session.messages, ...turnRows]).filter((m) => {
-    if (m.role === "system") return isCompactionSummaryText(m.content);
+  const added = turnRows.filter((m) => m.role !== "system");
+  session.messages = stripEphemeralMessages([...session.messages, ...added]).filter((m) => {
     if (m.role === "tool") return true;
     return Boolean(m.content || (m as { tool_calls?: unknown }).tool_calls || (m as { images?: unknown[] }).images?.length);
   });

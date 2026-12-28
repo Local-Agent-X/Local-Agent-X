@@ -15,12 +15,15 @@
  * A site is where a payment is finished when a payment company's page, or one
  * that takes a card, led the tab on to it, by the browser's own list of where
  * the tab has been: the shop's last button after PayPal's page looks like any
- * other. Where the tab came from says nothing: an invoice is opened from mail
+ * other. A bank's own page may stand in between, so the shop the tab was at
+ * before it paid counts again wherever the way leads back to it. Where the tab
+ * came from says nothing: an invoice is opened from mail
  * or a search, and the way back there is a step back or an address, not a link.
  * A payment page in a window of its own leads nowhere, so there the page that
  * opened it counts, and so does one a payment company's button or form was
  * pressed on. Not known: a mail whose invoice link opened a new tab, which is
- * asked about like a shop that opened one.
+ * asked about like a shop that opened one; and a shop that ends the order on a
+ * site the tab was never on, with a bank's page in between.
  *
  * AFTER_CARD_MS is half an hour from when the site last showed a card or led on. A bank's
  * check may stand open for ten minutes, a code can take minutes to arrive by
@@ -118,14 +121,19 @@ const isCompanyPage = (url: string): boolean => moneyPageReason(url) !== null &&
 
 /** The way on from a payment page: `from` is the step after the one at `paid`.
  *  The first other site its pages led the tab to is where the payment is
- *  finished; a page the person went back to, or gave the address of, is not. */
+ *  finished, or a bank's page on the way there; a site the tab was on before
+ *  it paid, led back to further on, is the shop. A page the person went back
+ *  to, or gave the address of, is neither, and nothing after it is. */
 function noteReached(sessionId: string, been: Been, steps: readonly TabStep[], from: number, paid: string): void {
+  const before = new Set(steps.slice(0, from).map(({ url }) => siteOf(url)));
+  let first = "";
   for (let i = from; steps[i]?.led; i++) {
     const { id, url } = steps[i], site = siteOf(url);
     if (!site || isCompanyPage(url) || site === siteOf(paid)) continue;
+    first ||= site;
+    if (site !== first && !before.has(site)) continue;
     if (!been.reached.has(id)) noteSite(sessionId, url, "was reached from a payment page");
     been.reached.add(id);
-    return;
   }
 }
 

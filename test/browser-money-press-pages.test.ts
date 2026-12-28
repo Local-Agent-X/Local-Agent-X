@@ -2,6 +2,9 @@
 // hide, delay or misname their card form, and the ordinary buttons that stand
 // near a payment company's frames. Real pages in a real headless Chromium,
 // through both backends (helpers/money-press.ts).
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { Route } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/approval-manager.js", async () => (await import("./helpers/money-press-seam.js")).approvals());
@@ -16,7 +19,7 @@ import { guardPagePress, guardViewPress, withPressGuard } from "../src/browser/p
 import { pressOnQuery } from "../src/browser/payment-page-script.js";
 import type { BrowserBackend } from "../src/browser/backend.js";
 import { pendingDialogs } from "../src/browser/dialog-handler.js";
-import { BACKENDS, browser, CARD, frame, frames, labels, openPage, page, PAYPAL_BUTTONS, pressed, refOf, run, seam, serve, session, show, startSession, STRIPE_CARD } from "./helpers/money-press.js";
+import { BACKENDS, browser, CARD, frame, frames, labels, openPage, page, PAYPAL_BUTTONS, pressed, refOf, run, seam, serve, served, session, show, startSession, STRIPE_CARD } from "./helpers/money-press.js";
 
 afterAll(() => browser?.close());
 
@@ -357,6 +360,59 @@ describe.skipIf(!browser)("what the money check sees of a page", () => {
         await leads("<p>paid</p>", PAYPAL);
         await leads(LAST, "https://shop-pay.test/return");
         expect(await cardsFor("Jetzt kaufen")).toBe(1);
+      });
+      const BANK = "https://3ds.bank.test/code";
+      it("asks when a bank's page, or more than one, stands between the payment page and the shop", async () => {
+        for (const between of [[BANK], [BANK, "https://acs.other-bank.test/check"]]) {
+          await forget();
+          startSession(make);
+          await show("<p>basket</p>");
+          await leads("<p>paid</p>", PAYPAL);
+          for (const url of between) await leads("<p>code</p>", url);
+          await leads(LAST, "https://shop.test/return");
+          expect(await cardsFor("Jetzt kaufen")).toBe(1);
+          expect(await pressed()).toEqual([]);
+        }
+      });
+      it("asks when the bank is a stop the server sends the tab through", async () => {
+        // A redirect's next address is not the test's to answer, so a real server does.
+        const server = createServer((req, res) => {
+          if (req.url === "/bank") { res.writeHead(302, { location: `http://shop.redirect.test:${port()}/return` }); res.end(); return; }
+          res.setHeader("content-type", "text/html; charset=utf-8");
+          res.end(served());
+        });
+        const port = () => (server.address() as AddressInfo).port;
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const bank = `http://bank-one.redirect.test:${port()}/bank`;
+        const through = (route: Route) => route.continue();
+        await page.route(bank, through);
+        try {
+          await show("<p>basket</p>", `http://shop.redirect.test:${port()}/`);
+          await leads("<p>paid</p>", PAYPAL);
+          serve(LAST);
+          await Promise.all([page.waitForURL("**/return"), page.evaluate(`setTimeout(() => { location.href = ${JSON.stringify(bank)} }, 0)`)]);
+          expect(await cardsFor("Jetzt kaufen")).toBe(1);
+          expect(await pressed()).toEqual([]);
+        } finally { await page.unroute(bank, through); server.close(); }
+      });
+      it("does not on a site a link in the shop leads to afterwards", async () => {
+        await show("<p>basket</p>");
+        await leads("<p>paid</p>", PAYPAL);
+        await leads("<p>thanks</p>", "https://shop.test/return");
+        await leads(LAST, "https://news.test/");
+        expect(await cardsFor("Jetzt kaufen")).toBe(0);
+      });
+      it("does not in the mail or the search an invoice was opened from, a bank's page in between too", async () => {
+        for (const back of ["typed", "back"]) {
+          await forget();
+          startSession(make);
+          await show("<button>Archive</button>", "https://mail.test/inbox");
+          await leads("<p>paid</p>", PAYPAL);
+          await leads("<p>code</p>", BANK);
+          if (back === "typed") await show("<button>Archive</button>", "https://mail.test/inbox");
+          else { serve("<button>Archive</button>"); await page.goBack(); await page.goBack(); }
+          expect(await cardsFor("Archive"), back).toBe(0);
+        }
       });
       it("does not in the mail or the search an invoice was opened from", async () => {
         const MAIL = `<button>Archive</button>`;

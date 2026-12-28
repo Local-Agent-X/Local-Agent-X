@@ -19,7 +19,8 @@ import { seam } from "./money-press-seam.js";
 export { seam };
 
 // Frames of other sites in processes of their own, as in the Chrome people use.
-const LAUNCH = { headless: true, args: ["--site-per-process"] };
+// *.redirect.test is this computer, for a test with a server of its own.
+const LAUNCH = { headless: true, args: ["--site-per-process", "--host-resolver-rules=MAP *.redirect.test 127.0.0.1"] };
 export const browser: Browser | null = await import("playwright").then(({ chromium }) =>
   chromium.launch(LAUNCH).catch(() => chromium.launch({ ...LAUNCH, channel: "chrome" }))).catch(() => null);
 
@@ -87,6 +88,8 @@ export const labels = () => seam.asked.map((card) => (card.args as { button?: st
 export function serve(body: string, doctype = "<!doctype html>"): void {
   html = `${doctype}<title>Step</title><body>${PRESSED}${body}</body>`;
 }
+/** The page as it is served, for a test that serves it itself. */
+export const served = (): string => html;
 export async function show(body: string, url = SHOP): Promise<void> {
   serve(body);
   await page.goto(url);

@@ -14,6 +14,7 @@
  * spoken turn could not send, buy, or run anything that needed an OK.
  */
 import { getApprovalManager } from "../approval-manager.js";
+import { listedAnswer } from "../drive-mode/spoken-answers.js";
 
 export type SpokenAnswer = "yes" | "no" | "unclear";
 
@@ -41,8 +42,14 @@ const NEGATIVE = /\b(no|nope|nah|don'?t|do not|not|stop|cancel|wait|hold on|hold
  *  next to a no, it makes the reply unclear. */
 const ANSWER_YES = /\b(yes|yeah|yep|yup|sure|ok|okay|alright|absolutely|definitely|of course)\b/;
 
-/** Read the user's spoken reply to an approval question. */
+/** Read the user's spoken reply to an approval question: as English, and where
+ *  that says nothing, as a yes or no of another language (spoken-answers.ts). */
 export function classifySpokenAnswer(text: string): SpokenAnswer {
+  const english = classifyEnglish(text);
+  return english === "unclear" ? listedAnswer(text) ?? "unclear" : english;
+}
+
+function classifyEnglish(text: string): SpokenAnswer {
   const lower = text.toLowerCase().replace(/[’]/g, "'");
   const words = lower.replace(/[^a-z' ]+/g, " ").split(/\s+/).filter(Boolean);
   const yes = AFFIRMATIVE.test(lower) && !UNREAD.test(lower) && words.length <= MAX_YES_WORDS && words.every((w) => YES_WORDS.has(w));

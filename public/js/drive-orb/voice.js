@@ -31,10 +31,48 @@ export function voiceEvent(msg) {
   }
 }
 
+/** Stop, said in the languages besides English that Agent X is spoken to in.
+ *  Written twice: a page cannot import the server's src/drive-mode/spoken-answers.ts
+ *  (the `stop` lists there), so change both; test/drive-orb-voice.test.ts fails
+ *  when they differ. */
+export const ORB_STOP_WORDS = [
+  'para', 'detente', 'basta', 'cancela', // Spanish
+  'arrête', 'arrete', 'arrêtez', 'arretez', 'annule', 'annulez', // French
+  'stopp', 'hör auf', 'aufhören', 'abbrechen', // German
+  'pare', // Portuguese
+  'ferma', 'fermati', 'annulla', // Italian
+  'стоп', 'стой', 'хватит', 'остановись', 'отмена', // Russian
+  '停', '停下', '停止', '取消', // Chinese
+  'やめて', 'やめてください', '止めて', '止めてください', '止まって', 'ストップ', 'キャンセル', // Japanese
+  '그만', '멈춰', '멈추세요', '중지', '정지', '취소', // Korean
+  'توقف', 'قف', 'كفى', 'إلغاء', 'الغاء', // Arabic
+  'रुको', 'रुकिए', 'रुक जाओ', 'बंद करो', 'रद्द करो', // Hindi
+];
+
+const CJK = '[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}ー]';
+const GAP_IN_CJK = new RegExp(`(?<=${CJK}) (?=${CJK})`, 'gu');
+
+/** The words as those lists write them (plainWords in the same server file). */
+function plain(text) {
+  return text.normalize('NFC').toLowerCase().replace(/\p{Cf}/gu, '').replace(/[\p{P}\s]+/gu, ' ').trim().replace(GAP_IN_CJK, '');
+}
+
+const ASKED = /[?？؟¿⁇⁈⁉﹖︖⸮‽]/;
+const FINISHED = /^(?:[.。．｡।॥۔]|[!！﹗︕‼¡]+)?$/;
+
+/** Not a question ("取消?"), and not words cut off at a pause ("Para…", the start
+ *  of "para el correo"): saidOutright in the same server file. */
+function saidOutright(text) {
+  const [end] = /[\p{P}\s\p{Cf}]*$/u.exec(text);
+  return !ASKED.test(text) && FINISHED.test(end.replace(/[\s\p{Cf}\p{Ps}\p{Pe}\p{Pi}\p{Pf}"']/gu, ''));
+}
+
 /** "Stop" said on its own: stop the turn now, like the pill's stop button,
  *  instead of waiting for the agent's next step to read it. */
 export function isStopCommand(text) {
-  return /^(stop|stop it|stop now|cancel|halt)$/i.test(String(text || '').trim().replace(/[.!,]+$/g, '').trim());
+  const said = String(text || '');
+  return /^(stop|stop it|stop now|cancel|halt)$/i.test(said.trim().replace(/[.!,]+$/g, '').trim())
+    || (ORB_STOP_WORDS.includes(plain(said)) && saidOutright(said));
 }
 
 function openSocket(token, sessionId) {

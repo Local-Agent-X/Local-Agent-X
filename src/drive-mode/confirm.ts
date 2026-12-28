@@ -17,6 +17,7 @@
  * One extra question costs the user a "yes"; a missed one sends.
  */
 import { getRuntimeConfig } from "../config.js";
+import { listedAnswer } from "./spoken-answers.js";
 import { isDriveTurn } from "./turn-surface.js";
 
 const CLICKS = new Set(["click", "double_click"]);
@@ -65,8 +66,10 @@ const YES = /^(yes|yeah|yep|yup|ya|sure|ok|okay|do it|go ahead|go for it|confirm
 const SAYS_MORE = /\p{N}|(?![\uFE0E\uFE0F])\p{M}/u;
 
 /** A spoken answer that is a plain yes and nothing more. "Yes, but change the
- *  subject" is not one: it goes to the turn as words, and the step waits. */
+ *  subject" is not one: it goes to the turn as words, and the step waits.
+ *  English here, the other languages by their lists (spoken-answers.ts). */
 export function spokenYes(text: string): boolean {
+  if (listedAnswer(text) === "yes") return true;
   if (SAYS_MORE.test(text)) return false;
   return YES.test(text.toLowerCase().replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim());
 }

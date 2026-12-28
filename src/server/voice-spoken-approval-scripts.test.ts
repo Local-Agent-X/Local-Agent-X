@@ -50,7 +50,7 @@ describe("what reads as it did before", () => {
   });
 
   it.each([
-    "sí", "sí, claro", "d'accord", "okay très bien", "да", "好的", "はい", "ｏｋ", "ókay", "okáy",
+    "sí, claro", "d'accord", "okay très bien", "ｏｋ", "ókay", "okáy",
     "ok ne l'envoie pas", "sure, pero no lo envíes todavía", "ok, но stop", "👍", "",
   ])("%j is unclear", (text) => {
     expect(classifySpokenAnswer(text)).toBe("unclear");
@@ -90,14 +90,23 @@ const mostlyYes = (...pools: string[][]) =>
   fc.tuple(fc.array(fc.constantFrom(...YES_ISH), { minLength: 1, maxLength: 3 }), reply(...pools))
     .map(([yes, rest]) => `${yes.join(" ")} ${rest}`);
 
+/** The only replies here that another language's list now answers: of the parts
+ *  above and of single characters, the ones that are a whole yes or no. */
+const NOW_ANSWERED: Readonly<Record<string, string>> = { "لا": "no", "不要": "no", "不": "no", "别": "no", "停": "no", "네": "yes", "예": "yes" };
+const lettersOf = (text: string): string => text.replace(/[\p{P}\s\p{Cf}]/gu, "");
+
 const RUNS = { numRuns: 3000 };
 
 describe("against the classifier as it was", () => {
-  it("a verdict only ever moves from yes to unclear, and only over a letter or number", () => {
+  it("a verdict only ever moves from yes to unclear, and only over a letter or number, or from unclear to the answer named above", () => {
     const pools = [YES_ISH, OTHER_ENGLISH, MARKS, UNREADABLE, EMOJI];
     fc.assert(fc.property(fc.oneof(reply(...pools), mostlyYes(MARKS, UNREADABLE, EMOJI), fc.string({ unit: "grapheme" })), (text) => {
       const was = before(text);
       const is = classifySpokenAnswer(text);
+      if (was === "unclear" && is !== was) {
+        expect([text, is]).toEqual([text, NOW_ANSWERED[lettersOf(text)]]);
+        return;
+      }
       if (is !== was) expect([was, is, /[^\P{L}a-zA-Z]|\p{N}|\p{M}/u.test(text)]).toEqual(["yes", "unclear", true]);
     }), RUNS);
   });

@@ -59,7 +59,7 @@ describe("a yes with something more", () => {
 describe("what was already read right", () => {
   it.each([
     "send it 3 times", "ok at 3", "y\u00e0", "sur\u00e9", `ne${ACUTE}`, "n\u00e9",
-    "हाँ", "नहीं", "ठीक है", "ใช่", "ไม่", "نَعَم", "لَا", "ok नहीं", "yes ไม่", "ok لَا", "да", "はい",
+    "नहीं", "ठीक है", "ใช่", "ไม่", "لَا", "ok नहीं", "yes ไม่", "ok لَا",
   ])("not a yes: %s", (said) => {
     expect(spokenYes(said)).toBe(false);
   });

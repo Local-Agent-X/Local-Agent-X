@@ -2,10 +2,11 @@
 // tools. Judged by the host, the method, the path and the server's own
 // listing; asked about under every profile, in command, and never for a read.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { paymentCallReason } from "./payment-call-gate.js";
+import { paymentCallGate, paymentCallReason } from "./payment-call-gate.js";
+import { bodyFromFile } from "../tools/http-body-file.js";
 import { askUserGates } from "./ask-user-gates.js";
 import { requireApprovalPhase } from "./require-approval.js";
 import { FLOOR_LINES } from "./owner-yes.js";
@@ -131,6 +132,34 @@ describe("a purchase at a service that sells", () => {
     ["a campaign looked up", "GET", `${FB}/v27.0/120210?fields=status,daily_budget`],
     ["a shop's orders asked for in the address", "GET", `${SHOP}/graphql.json?query=${encodeURIComponent("{ orders { id } }")}`],
   ])("%s does not", (_what, method, url, extra) => { expect(http(method, url, extra)).toBeNull(); });
+});
+
+describe("a shop's body from a file", () => {
+  const url = "https://acme.myshopify.com/admin/api/2026-07/graphql.json";
+  const gate = async (over: Record<string, unknown> = {}) => {
+    const args: Record<string, unknown> = { url, method: "POST", body_file: join(dir, "q.graphql"), body_file_field: "query", ...over };
+    const ctx = { tc: { id: "t", name: "http_request", arguments: "" }, args, sessionId: "file-body", asks: [] } as unknown as ToolCallContext;
+    paymentCallGate(ctx);
+    return { asked: ctx.asks!.map((ask) => ask.kind), args };
+  };
+  const holds = (text: string) => writeFileSync(join(dir, "q.graphql"), text);
+
+  it("is read: a query doesn't ask, and what was read is what is sent, whatever the file holds by then", async () => {
+    holds("{ shop { name } }");
+    const { asked, args } = await gate();
+    expect(asked).toEqual([]);
+    holds("mutation { refundCreate(input: {}) { refund { id } } }");
+    expect(bodyFromFile(args, "file-body")).toEqual({ body: JSON.stringify({ query: "{ shop { name } }" }) });
+    expect((await gate()).asked).toEqual(["money"]);
+  });
+
+  it("asks when it can't be read", async () => {
+    expect((await gate()).asked).toEqual(["money"]);
+    holds("{ shop { name } }");
+    const both = await gate({ body: "x" });
+    expect(both.asked).toEqual(["money"]);
+    expect(both.args).not.toHaveProperty("_bodyRead");
+  });
 });
 
 describe("a tool of an MCP server", () => {

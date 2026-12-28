@@ -87,6 +87,13 @@ export function commandGrantOf(args: Args): string | undefined {
   return text(args._commandGrant);
 }
 
+/** The body the payment gate read from this call's `body_file` and judged
+ *  (payment-call-gate.ts): that text is what is sent, whatever the file holds
+ *  by then. */
+export function bodyReadOf(args: Args): string | undefined {
+  return typeof args._bodyRead === "string" ? args._bodyRead : undefined;
+}
+
 /** The call to another Agent X this machine paired with carries this
  *  machine's owner's private content (private-content-gate.ts found it in
  *  what the call sends): the request tells that machine so. */

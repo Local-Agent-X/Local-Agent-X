@@ -18,13 +18,16 @@ import { moneyWriteOf, onlyReads } from "../integrations/money-writes.js";
 import { mcpWriteHosts } from "../mcp-client/tool-facts.js";
 import { destinationSpecsOf, isMcpServerTool, outputOf, requestMethodOf } from "../tool-registry.js";
 import type { DestinationSpec } from "../tool-policy/tool-policies.types.js";
+import { bodyFromFile } from "../tools/http-body-file.js";
 import type { ToolCallContext } from "./context.js";
 import { addAsk } from "./standing-asks.js";
 
 const hostOf = (url: string): string => { try { return new URL(url).hostname; } catch { return url; } };
 
-/** Why the call spends or moves money, for the card; null when it doesn't. */
-export function paymentCallReason(name: string, args: Record<string, unknown>): string | null {
+/** Why the call spends or moves money, for the card; null when it doesn't.
+ *  `bodyInFile` reads a body the call takes from a file; undefined when it
+ *  can't be, and then a call the body would decide asks. */
+export function paymentCallReason(name: string, args: Record<string, unknown>, bodyInFile: () => string | undefined = () => undefined): string | null {
   if (isMcpServerTool(name)) {
     const company = mcpWriteHosts(name).map(moneyHostOf).find(Boolean);
     return company ? `This uses a tool of ${company}, which holds or moves money, and ${company} doesn't mark it as one that only reads.` : null;
@@ -36,12 +39,18 @@ export function paymentCallReason(name: string, args: Record<string, unknown>): 
   const url = String(args[site.arg] ?? "");
   const company = onlyReads(method) ? null : moneyHostOfUrl(url);
   if (company) return `This sends a ${method} to ${hostOf(url)}. ${company} holds or moves money.`;
-  // A body sent from a file is read when it is sent, not here.
-  const service = moneyWriteOf({ url, method, body: args.body_file ? undefined : args.body });
+  let service = moneyWriteOf({ url, method, body: args.body_file ? undefined : args.body });
+  if (service && args.body_file) service = moneyWriteOf({ url, method, body: bodyInFile() });
   return service ? `This sends a ${method} to ${hostOf(url)}, which can charge you or move money through ${service}.` : null;
 }
 
-export function paymentCallGate(ctx: Pick<ToolCallContext, "tc" | "args" | "asks">): void {
-  const reason = paymentCallReason(ctx.tc.name, ctx.args);
+export function paymentCallGate(ctx: Pick<ToolCallContext, "tc" | "args" | "asks" | "sessionId">): void {
+  // The file is read once: what was judged here is what is sent (http-body-file.ts).
+  const reason = paymentCallReason(ctx.tc.name, ctx.args, () => {
+    const read = bodyFromFile(ctx.args, ctx.sessionId);
+    if (!read || "error" in read) return undefined;
+    ctx.args._bodyRead = read.body;
+    return read.body;
+  });
   if (reason) addAsk(ctx, "money", reason);
 }

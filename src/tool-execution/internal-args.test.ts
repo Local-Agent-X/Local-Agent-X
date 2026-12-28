@@ -20,6 +20,7 @@ const WRITERS: Record<string, string> = {
   "src/tool-execution/run-sandboxed.ts": "the sandbox phase stamps the user's one-shot grant for a gate inside the tool",
   "src/tool-execution/enforce-policy.ts": "the worktree gate anchors bash at the agent's worktree",
   "src/tool-execution/private-content-gate.ts": "the private-content gate marks a request to a paired Agent X that carries the owner's private content",
+  "src/tool-execution/payment-call-gate.ts": "the payment gate stamps the body it read from a file and judged, so that is the body sent",
   "src/tools/plugins.ts": "the build_app binding stamps the chat turn's provider and model",
   "src/tools/browser-tools/gates.ts": "the download gate binds its approval for the page action that follows",
 };

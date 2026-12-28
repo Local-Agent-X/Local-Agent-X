@@ -16,6 +16,7 @@
  */
 import { readValidatedFile } from "../security/layer/index.js";
 import { resolveAgentPath } from "../workspace/paths.js";
+import { bodyReadOf } from "../tool-execution/internal-args.js";
 
 const MAX_BODY_FILE_BYTES = 10 * 1024 * 1024;
 
@@ -26,6 +27,8 @@ export function bodyFromFile(args: Record<string, unknown>, sessionId: string | 
   if (args.body !== undefined && args.body !== null && args.body !== "") {
     return { error: "Pass the body either inline (`body`) or from a file (`body_file`), not both." };
   }
+  const read = bodyReadOf(args);
+  if (read !== undefined) return { body: read };
   let data: Buffer;
   try {
     data = readValidatedFile(resolveAgentPath(args.body_file, sessionId), sessionId);

@@ -40,6 +40,7 @@ describe("the id of a quick build", () => {
     ["Arabic", "قائمة التسوق", "متتبع العادات"],
     ["Hindi", "खरीदारी की सूची", "आदत ट्रैकर"],
     ["Korean", "쇼핑 목록", "습관 추적기"],
+    ["Russian with an English word", "список покупок todo", "трекер привычек todo"],
   ])("is another one for each app described in %s", (_language, first, second) => {
     const ids = [first, second, first].map((d) => quickBuild(d)[0] as string);
     // "new-app" is what every such build was called before: an app of that name may exist.
@@ -59,7 +60,6 @@ describe("the id of a quick build", () => {
     ["2048", "2048"],
     ["new app", "new-app"],
     ["a habit tracker with weekly charts and reminders", "a-habit-tracker-with-weekly-charts-and-r"],
-    ["список покупок todo", "todo"],
   ])("is made from the letters and digits it can hold: %s", (description, id) => {
     expect(quickBuild(description)[0]).toBe(id);
     expect(quickBuild(description)[0]).toBe(id);

@@ -27,10 +27,15 @@ function sendAppsChatQuick() {
   const text = input.value.trim();
   if (!text) return;
   input.value = '';
-  // An app id is ASCII, so a description in another script can leave nothing to
-  // make one of. The id is then a fresh one: the app's chat and folder go by it,
-  // and the apps list does not name a build that has no page yet.
-  const slug = text.slice(0, 40).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'new-app-' + uid();
+  // An app id is ASCII, so of a description with letters or numerals of another
+  // script it holds a part, or nothing, and two apps can share that part. The id
+  // then ends in a fresh one: the app's chat and folder go by it, and the apps
+  // list does not name a build that has no page yet. The whole description is
+  // looked at, not only the start the id is cut from. Accented Latin does not count.
+  const ascii = text.slice(0, 40).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const partial = /(?=[\p{L}\p{N}])[^\p{Script=Latin}\p{Script=Common}]/u.test(text);
+  // Lower-casing can lengthen a letter, so the part is cut again: an id holds 64 characters.
+  const slug = ascii && !partial ? ascii : (ascii.slice(0, 40) || 'new-app') + '-' + uid();
   enterIdeView(slug, text.slice(0, 50), null, text);
 }
 

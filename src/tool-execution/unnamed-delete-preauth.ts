@@ -55,12 +55,8 @@ function buildsOwnFolder(path: string, sessionId: string | undefined, operationI
   try { return !!root && pathIsWithin(root, resolveAgentPath(path, sessionId)); } catch { return false; /* a path the resolver refuses is not the build's */ }
 }
 
-/** The user already answered this exact call from their inbox. */
-function answeredInInbox(id: string, opts: { toolCalls: ReadonlyArray<{ id: string; name: string; arguments: string }>; sessionId?: string }): boolean {
-  const call = opts.toolCalls.find((tc) => tc.id === id);
-  if (!call) return false;
-  try { return getApprovalManager().callGrants.holds(opts.sessionId || "default", call.name, JSON.parse(call.arguments) as Record<string, unknown>); } catch { return false; /* arguments that need repair were never a parked call's */ }
-}
+/** The user is answering this call from their inbox. */
+const answeredInInbox = (id: string): boolean => getApprovalManager().callGrants.runs(id);
 
 /** A delete that runs without a card and is announced once it succeeded. */
 export interface NoticedDelete { id: string; path: string }
@@ -121,6 +117,7 @@ export async function preauthorizeUnnamedDeletes(opts: {
     for (const c of gated) {
       const shell = !opts.toolCalls.some((tc) => tc.id === c.id && tc.name === GATED_DELETE_TOOL);
       if (shell && c.permanent) asking.push(c);
+      else if (!shell && c.folderFiles !== undefined && answeredInInbox(c.id)) asking.push(c);
       else if (shell) recordUnnamedDeleteDecision(c.id, { approved: false, reason: "use-delete-file" });
       else if (c.folderFiles !== undefined && !canNotice && !inCommand && !buildsOwnFolder(c.path, opts.sessionId, opts.operationId)) recordUnnamedDeleteDecision(c.id, { approved: false, reason: undefined });
       else trashed.push({ id: c.id, path: c.path });
@@ -136,7 +133,7 @@ export async function preauthorizeUnnamedDeletes(opts: {
   // planted orders: waiting here for a card would wait on nobody, so each call
   // asks for itself in the approval phase and its question goes to the inbox.
   // The yes given there comes back the same way, and needs no card either.
-  const asksItself = (id: string): boolean => (opts.callContext === "local" && (answeredInInbox(id, opts) || (!watched && gateAppliesToModel(opts.modelId))))
+  const asksItself = (id: string): boolean => (opts.callContext === "local" && (answeredInInbox(id) || (!watched && gateAppliesToModel(opts.modelId))))
     || (!!planted && inCommand && !watched);
   for (const c of asking) if (asksItself(c.id)) recordUnnamedDeleteDecision(c.id, { approved: "ask", why: describeUnnamedDeletesForHuman([c]) });
   asking = asking.filter((c) => !asksItself(c.id));
@@ -150,7 +147,9 @@ export async function preauthorizeUnnamedDeletes(opts: {
     // no one watching — and so is a permanent delete, for the same reason.
     for (const c of asking) {
       const own = c.folderFiles !== undefined && !c.permanent && buildsOwnFolder(c.path, opts.sessionId, opts.operationId);
-      if ((c.folderFiles !== undefined || c.permanent) && !own) recordUnnamedDeleteDecision(c.id, { approved: false, reason: undefined });
+      if ((c.folderFiles === undefined && !c.permanent) || own) continue;
+      // One the user is answering now is put to them, by the inbox it came from.
+      recordUnnamedDeleteDecision(c.id, answeredInInbox(c.id) ? { approved: "ask", why: describeUnnamedDeletesForHuman([c]) } : { approved: false, reason: undefined });
     }
     return announced;
   }

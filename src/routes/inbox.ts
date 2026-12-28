@@ -131,7 +131,7 @@ export async function actOnInbox(ctx: ServerContext, id: string, action: "approv
       ...(call.sessionId ? { threatEngine: new ThreatEngine(ctx.dataDir, call.sessionId), onEvent: ctx.getActiveOnEvent(call.sessionId) } : {}),
     }),
   });
-  if (draft && result.ok && result.resolution === "approved") noteDraftAnswer(draft, "approved");
+  if (draft && result.ok && result.resolution === "approved" && !result.waits) noteDraftAnswer(draft, "approved");
   return result;
 }
 

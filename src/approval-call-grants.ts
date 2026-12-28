@@ -26,15 +26,26 @@ function keyOf(sessionId: string, toolName: string, args: Record<string, unknown
 
 export class CallGrants {
   private grants = new Map<string, OwnerYes>();
+  /** Grant → the tool call being run on it, from the yes until the dispatch
+   *  returns, whether or not a gate consumed the grant. */
+  private running = new Map<string, { call: string; shown: string }>();
 
   /** Hold the user's yes for one run of this exact call in this session. */
-  grant(sessionId: string, toolName: string, args: Record<string, unknown>, given: OwnerYes): void {
+  grant(sessionId: string, toolName: string, args: Record<string, unknown>, given: OwnerYes, shown = ""): void {
     this.grants.set(keyOf(sessionId, toolName, args), given);
+    this.running.set(given.id, { call: given.call, shown });
   }
 
-  /** Whether the user's yes to this exact call is held, unused. */
-  holds(sessionId: string, toolName: string, args: Record<string, unknown>): boolean {
-    return this.grants.has(keyOf(sessionId, toolName, args));
+  /** Whether this tool call is one the user approved away from its card: the
+   *  run that made it is over, so what it still asks can only go back to where
+   *  they answered. */
+  runs(call: string): boolean {
+    return [...this.running.values()].some((one) => one.call === call);
+  }
+
+  /** The text the user read when they approved this call, or "". */
+  shownFor(call: string): string {
+    return [...this.running.values()].find((one) => one.call === call)?.shown ?? "";
   }
 
   /** Consume the yes to this exact call, made for tool call `call`, if one is
@@ -49,6 +60,7 @@ export class CallGrants {
 
   /** Drop a grant whether or not it was consumed. */
   revoke(id: string): void {
+    this.running.delete(id);
     for (const [key, held] of this.grants) if (held.id === id) this.grants.delete(key);
   }
 

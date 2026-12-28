@@ -30,7 +30,7 @@ vi.mock("../../browser/index.js", () => ({
 	BrowserWedgeError: class BrowserWedgeError extends Error {},
 }));
 vi.mock("../../approval-manager.js", () => ({
-	getApprovalManager: () => ({ requestApprovalDetailed: seam.approval }),
+	getApprovalManager: () => ({ callGrants: { runs: () => false }, requestApprovalDetailed: seam.approval }),
 }));
 
 import { createBrowserTools } from "./index.js";

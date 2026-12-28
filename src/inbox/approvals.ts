@@ -23,6 +23,8 @@ import type { DeferredCallRecord, InboxAction, InboxItem, InboxLink, InboxResolu
 export const APPROVAL_ACTIONS: InboxAction[] = [{ id: "approve", label: "Approve" }, { id: "decline", label: "Decline" }];
 
 const ARG_CHARS = 300;
+/** The most of why a call waits that its item shows. */
+export const REASON_CHARS = 600;
 const RESULT_LINES = 8;
 const RESULT_CHARS = 600;
 
@@ -76,8 +78,8 @@ export function describeDeferredArgs(args: Record<string, unknown>): string[] {
   return lines;
 }
 
-/** One item per job and exact call: a scheduled job parks the same call on
- *  every run, so its key is the job, not the run. */
+/** One item per job and exact call: a job, scheduled or a personal agent's,
+ *  parks the same call on every run, so its key is the job, not the run. */
 function approvalKey(call: DeferredCallRecord): string {
   const fingerprint = createHash("sha256").update(`${call.toolName}\n${stableJson(call.args)}`).digest("hex").slice(0, 16);
   const scope = call.cronJobId ? `cron:${call.cronJobId}` : call.opId ?? call.sessionId ?? call.callContext;
@@ -112,7 +114,7 @@ function approvalBody(call: DeferredCallRecord, edited: boolean): string {
     ...describeDeferredArgs(call.args),
     ...(edited ? ["", "You changed this draft. Approve runs it as it reads now."] : []),
     "",
-    `Why it needs you: ${redactString(clip(call.reason, 600)).redacted}`,
+    `Why it needs you: ${redactString(clip(call.reason, REASON_CHARS)).redacted}`,
     "",
     approveSentence(call),
   ].join("\n"));
@@ -143,6 +145,10 @@ export interface ApprovedCallOutcome {
   status: string;
   /** The result text as the user reads it: no status header, no model guidance. */
   text: string;
+  /** The item the call waits in now: it asked for more than this one showed. */
+  waitsIn?: string;
+  /** It was refused for want of a person and waits nowhere: why it asks. */
+  stillAsks?: string;
 }
 
 const OUTCOME_PHRASE: Record<string, string> = {
@@ -162,7 +168,7 @@ function postApprovedResult(item: StoredInboxItem, title: string, detail: string
 }
 
 export type InboxActResult =
-  | { ok: true; resolution: InboxResolution; outcome?: string; resultId?: string; error?: string }
+  | { ok: true; resolution: InboxResolution; outcome?: string; resultId?: string; error?: string; /** The call did not run: `resultId` asks for the rest. */ waits?: true }
   | { ok: false; refused: "missing" | "not-approval" | "answered" | "changed" | "not-shown" };
 
 /** Why an answer was refused, as the user reads it (the HTTP route's error
@@ -214,6 +220,10 @@ export async function approveInboxItem(id: string, deps: ApproveDeps): Promise<I
   } catch (e) {
     outcome = { status: "error", text: `The call could not be dispatched: ${(e as Error).message}` };
   }
+  // An item never closes on a call that neither ran nor waits: whatever still
+  // needs a yes is put to the person again.
+  const again = outcome.waitsIn ?? (outcome.stillAsks !== undefined ? inboxApprovalRequest({ ...call, reason: outcome.stillAsks })?.id : undefined);
+  if (again) return { ok: true, resolution: "approved", outcome: outcome.status, resultId: again, waits: true };
   const detail = outcome.text.split("\n").slice(0, RESULT_LINES).join("\n").slice(0, RESULT_CHARS).trim() || "(no output)";
   const ran = outcome.status === "ok" || outcome.status === "running";
   const posted = postApprovedResult(claim.item, `Your approved ${call.toolName} call ${OUTCOME_PHRASE[outcome.status] ?? "failed"}`, detail, !ran);

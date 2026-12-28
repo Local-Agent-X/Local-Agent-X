@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "inb_old_1",
+      "createdAt": 1798000000001,
+      "kind": "approval",
+      "title": "Chat: send the weekly numbers wants to run http_request",
+      "body": "Tool: http_request\nURL: https://api.example.test/v1/reports\nOther arguments: {\"body\":\"{}\",\"method\":\"POST\"}\n\nWhy it needs you: BLOCKED (unattended): http_request needs human approval under the active autonomy profile, but no one is attached to this chat.\n\nApprove runs this exact call once, now. Decline skips it.",
+      "needsYou": true,
+      "link": {
+        "sessionId": "chat-old"
+      },
+      "actions": [
+        {
+          "id": "approve",
+          "label": "Approve"
+        },
+        {
+          "id": "decline",
+          "label": "Decline"
+        }
+      ],
+      "key": "approval:op_old_1:0000",
+      "deferredCall": {
+        "toolName": "http_request",
+        "args": {
+          "url": "https://api.example.test/v1/reports",
+          "method": "POST",
+          "body": "{}"
+        },
+        "callContext": "local",
+        "reason": "BLOCKED (unattended): http_request needs human approval under the active autonomy profile, but no one is attached to this chat.",
+        "jobLabel": "Chat: send the weekly numbers",
+        "sessionId": "chat-old",
+        "opId": "op_old_1"
+      }
+    },
+    {
+      "id": "inb_old_2",
+      "createdAt": 1798000000002,
+      "kind": "approval",
+      "title": "Chat: send the weekly numbers wants to run http_request",
+      "body": "Tool: http_request\nURL: https://api.example.test/v1/share\nOther arguments: {\"body\":\"{}\",\"method\":\"POST\"}\n\nWhy it needs you: BLOCKED (unattended): http_request needs human approval because This sends what a private file says to a site you did not name., but no one is attached to this chat.\n\nApprove runs this exact call once, now. Decline skips it.",
+      "needsYou": true,
+      "link": {
+        "sessionId": "chat-old"
+      },
+      "actions": [
+        {
+          "id": "approve",
+          "label": "Approve"
+        },
+        {
+          "id": "decline",
+          "label": "Decline"
+        }
+      ],
+      "key": "approval:op_old_2:0000",
+      "deferredCall": {
+        "toolName": "http_request",
+        "args": {
+          "url": "https://api.example.test/v1/share",
+          "method": "POST",
+          "body": "{}"
+        },
+        "callContext": "local",
+        "reason": "BLOCKED (unattended): http_request needs human approval because This sends what a private file says to a site you did not name., but no one is attached to this chat.",
+        "jobLabel": "Chat: send the weekly numbers",
+        "sessionId": "chat-old",
+        "opId": "op_old_2"
+      }
+    },
+    {
+      "id": "inb_old_3",
+      "createdAt": 1798000000003,
+      "kind": "approval",
+      "title": "Chat: send the weekly numbers wants to run http_request",
+      "body": "Tool: http_request\nURL: https://api.stripe.com/v1/refunds\nOther arguments: {\"body\":\"{}\",\"method\":\"POST\"}\n\nWhy it needs you: BLOCKED (unattended): http_request needs human approval under the active autonomy profile, but no one is attached to this chat.\n\nApprove runs this exact call once, now. Decline skips it.",
+      "needsYou": true,
+      "link": {
+        "sessionId": "chat-old"
+      },
+      "actions": [
+        {
+          "id": "approve",
+          "label": "Approve"
+        },
+        {
+          "id": "decline",
+          "label": "Decline"
+        }
+      ],
+      "key": "approval:op_old_3:0000",
+      "deferredCall": {
+        "toolName": "http_request",
+        "args": {
+          "url": "https://api.stripe.com/v1/refunds",
+          "method": "POST",
+          "body": "{}"
+        },
+        "callContext": "local",
+        "reason": "BLOCKED (unattended): http_request needs human approval under the active autonomy profile, but no one is attached to this chat.",
+        "jobLabel": "Chat: send the weekly numbers",
+        "sessionId": "chat-old",
+        "opId": "op_old_3"
+      }
+    }
+  ]
+}

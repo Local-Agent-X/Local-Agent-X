@@ -37,6 +37,9 @@ const { USER_HINTS } = await import("../security-types.js");
 const { dispatchOne } = await import("./dispatch-one.test-helper.js");
 const { setAriRequired } = await import("../ari-kernel/state.js");
 const { openPublishFollowUps } = await import("../inbox/publish-follow-ups.js");
+const { inboxStore } = await import("../inbox/index.js");
+const { yesTo } = await import("./owner-yes.js");
+type AskRecord = import("./owner-yes.js").AskRecord;
 type ToolDefinition = import("../types.js").ToolDefinition;
 type ToolResult = import("../types.js").ToolResult;
 type ToolCallContext = import("./context.js").ToolCallContext;
@@ -121,6 +124,33 @@ afterEach(() => {
   _setPublishGateDepsForTests(null);
   _resetPublishGateForTests();
   for (const s of sessions.splice(0)) { clearSessionProfile(s); getApprovalManager().clearSession(s); }
+});
+
+describe("a chat's publish approved from the inbox, whose review stops it now", () => {
+  const approved = (sessionId: string, asks: AskRecord[], shown: string) => {
+    const c = ctx({ sessionId });
+    getApprovalManager().callGrants.grant(sessionId, "bash", c.args, yesTo({ id: `g-${c.tc.id}`, call: c.tc.id, asks }, shown), shown);
+    return c;
+  };
+  it("goes back to the inbox with the review, and runs on a yes to that review only", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lax-publish-inbox-"));
+    const prev = process.env.LAX_DATA_DIR;
+    process.env.LAX_DATA_DIR = dir;
+    try {
+      const s = session("Normal");
+      fake(RED, "fp-one");
+      expect((await requireApprovalPhase(approved(s, [{ kind: "profile", risk: "publish" }], "Push."))).kind).toBe("halt");
+      const item = inboxStore().list()[0];
+      expect(item.body).toContain("policy exposes every recipient's email");
+      const asks = item.deferredCall!.asks!;
+      expect((await requireApprovalPhase(approved(s, asks, item.body))).kind).toBe("continue");
+      fake(RED, "fp-two");
+      expect((await requireApprovalPhase(approved(s, asks, item.body))).kind).toBe("halt");
+    } finally {
+      if (prev === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prev;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("calls that do not publish pay one cheap check", () => {

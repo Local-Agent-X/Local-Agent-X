@@ -32,7 +32,7 @@ import { sessionWorkRootOf } from "../workspace/paths.js";
 import type { ToolResult } from "../types.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { commandAnswer } from "../autonomy/agent-in-command.js";
-import { readAskRecords, reasonsOf, strongestConsent, type Ask } from "./standing-asks.js";
+import { readAskRecords, strongestConsent, type Ask } from "./standing-asks.js";
 import { askRecords, type AskRecord, type OwnerYes } from "./owner-yes.js";
 import { unattendedShellBlock } from "./unattended-shell-gate.js";
 import { chatUnattended, isHeadlessSession } from "../chat-ws/broadcast.js";
@@ -50,6 +50,14 @@ const PARKED_TEXT =
   "Do not try it again or another way: continue the rest of the task without it, and say in your report that it is waiting for the user's approval.";
 const PARKED_RECOVERY =
   "The call is parked in the user's inbox. Continue the rest of the task without it and mention it in your report.";
+
+/** Before the reason that is new, on a call the user already approved once. */
+const ASKED_AGAIN = "You approved this once, and it has not run: there is a reason to ask that you were not shown then.";
+
+/** Mark a refusal that is really a question nobody could be asked, in the
+ *  user's words: the inbox puts the call back in front of them (approvals.ts)
+ *  rather than close it unrun. */
+const stillAsks = (refusal: ToolResult, why: string): ToolResult => ({ ...refusal, metadata: { ...refusal.metadata, stillAsks: why } }) as ToolResult;
 
 /** The run, as the item names it. A run a peer this machine serves asked for
  *  is named by the peer, never by its task: the task is the peer's message,
@@ -104,12 +112,16 @@ export function unattendedAdvice(ctx: Pick<ToolCallContext, "operationId">, ever
     : "Run this under the Autonomous profile (or pin a per-job profile) to allow it.";
 }
 
+/** This dispatch runs a call the user approved in their inbox. */
+export const fromInbox = (ctx: { tc?: { id: string } }): boolean => !!ctx.tc && getApprovalManager().callGrants.runs(ctx.tc.id);
+
 /** A person can answer a card on this run. A cron, delegated or API run has
- *  no one; a chat turn whose events nobody receives (chat-ws/broadcast.ts
+ *  no one, and neither has a call run from the inbox: the turn that made it is
+ *  over, whatever kind it was, and the person is at the inbox; a chat turn whose events nobody receives (chat-ws/broadcast.ts
  *  chatUnattended) has no one now, and waiting the card's window for them
  *  only idles the run. */
-export function attendedRun(ctx: Pick<ToolCallContext, "callContext" | "sessionId">): boolean {
-  return ctx.callContext === "local" && !(ctx.sessionId && chatUnattended(ctx.sessionId));
+export function attendedRun(ctx: Pick<ToolCallContext, "callContext" | "sessionId"> & { tc?: { id: string } }): boolean {
+  return ctx.callContext === "local" && !fromInbox(ctx) && !(ctx.sessionId && chatUnattended(ctx.sessionId));
 }
 
 /** The run the card could not reach, for a refusal's wording. */
@@ -166,14 +178,14 @@ export function deferUnattendedCall(ctx: ToolCallContext, reason: string, asks: 
  * wording.
  */
 export function parkOrRefuse(ctx: ToolCallContext, reason: string, refusal: ToolResult, asks: readonly AskRecord[], { forOwner = reason, modelNote = "", grant }: { forOwner?: string; modelNote?: string; grant?: DeferredGrant } = {}): ToolResult {
-  const answered = (ctx.ownerYes?.asks ?? []).filter((one) => !asks.some((ask) => ask.kind === one.kind && ask.risk === one.risk));
+  const answered = [...(ctx.ownerYes?.asks ?? []), ...askRecords(ctx.answered ?? [])].filter((one, n, all) => all.findIndex((other) => other.kind === one.kind && other.risk === one.risk) === n && !asks.some((ask) => ask.kind === one.kind && ask.risk === one.risk));
   // A shell the owner would be asked about again once it got that far
   // (run-sandboxed.ts) is said now, so one yes runs it.
   const shell = unattendedShellBlock(ctx.tc.name, ctx.callContext);
   const unwatchedShell = shell && !shell.metadata?.proofPending && !asks.some((ask) => ask.kind === "unattended-shell");
   const said = unwatchedShell ? `${forOwner} It would also run outside the sandbox with no one watching.` : forOwner;
-  const itemId = deferUnattendedCall(ctx, said, asks.length > 0 ? [...asks, ...answered, ...(unwatchedShell ? [{ kind: "unattended-shell" } as const] : [])] : asks, grant);
-  if (!itemId) return refusal;
+  const itemId = deferUnattendedCall(ctx, fromInbox(ctx) ? `${ASKED_AGAIN} ${said}` : said, asks.length > 0 ? [...asks, ...answered, ...(unwatchedShell ? [{ kind: "unattended-shell" } as const] : [])] : asks, grant);
+  if (!itemId) return fromInbox(ctx) && commandAnswer(strongestConsent(asks), ctx) !== "refuse" ? stillAsks(refusal, forOwner) : refusal;
   // The gate's user hint described a refusal ("relax the rule ..."); nothing
   // is refused here, the call is waiting, and the text says so.
   const { userHint: _refusalHint, ...gateMetadata } = refusal.metadata ?? {};
@@ -193,8 +205,7 @@ export function parkOrRefuse(ctx: ToolCallContext, reason: string, refusal: Tool
 export function parkNeedsUser(ctx: ToolCallContext, result: ToolResult): ToolResult {
   const marked = takeNeedsUser(result);
   if (!marked) return result;
-  const before = ctx.ownerYes && reasonsOf(ctx.asks);
-  return parkOrRefuse(ctx, before ? `${marked.reason} ${before}` : marked.reason, marked.result, readAskRecords([marked.ask].flat()) ?? [], { grant: marked.grant });
+  return parkOrRefuse(ctx, marked.reason, marked.result, readAskRecords([marked.ask].flat()) ?? [], { grant: marked.grant });
 }
 
 /**

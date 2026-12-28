@@ -11,6 +11,7 @@ import { logRetry } from "../retry-telemetry.js";
 import type { Phase, PhaseOutcome, ToolCallContext } from "./context.js";
 import { terminate, CONTINUE, HALT } from "./context.js";
 import { blocked, ok } from "../tools/result-helpers.js";
+import { fromInbox } from "./deferred-call.js";
 import { toolMessage, toolMessageStatus, type CarriedToolMessage } from "./tool-message-carry.js";
 import { getRiskLevel, noteCallWords } from "./approval-context.js";
 import { ARI_ACTION_MAP } from "./enforce-policy.js";
@@ -294,6 +295,7 @@ async function injectSessionState(ctx: ToolCallContext): Promise<PhaseOutcome> {
   args._onEvent = ctx.onEvent;
   args._toolCallId = tc.id;
   args._callContext = ctx.callContext;
+  if (fromInbox(ctx)) args._fromInbox = "true";
   return CONTINUE;
 }
 

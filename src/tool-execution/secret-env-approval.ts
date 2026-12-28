@@ -76,7 +76,7 @@ export async function secretEnvGate(ctx: ToolCallContext, standing?: readonly As
   if (yesCovers(takeOwnerYes(ctx), ASKS, ctx.tc.id)) return { kind: "continue" };
   if (!attendedRun(ctx) || !ctx.onEvent) {
     // Every reason that stands is said: the yes to the parked call answers them all.
-    const said = reasonsOf(standing);
+    const said = reasonsOf(standing?.filter((ask) => !yesCovers(ctx.ownerYes, [ask], ctx.tc.id)));
     const reason = `BLOCKED: ${said ? `${said} Also, ` : ""}handing ${names.join(", ")} to a command needs the user's yes under this profile, and no one can be asked on this run.`;
     const refusal = blockedResult(reason,
       "Send the secret with http_request and a {{SECRET_NAME}} placeholder if that fits; otherwise report the command as waiting for the user. Continue with the rest of the request.");

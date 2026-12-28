@@ -45,6 +45,7 @@ import { chatTurnOf } from "./chat-consent.js";
 import { shellTreeDeleteScope } from "./tree-delete-scope.js";
 import { approvalCardText } from "./approval-card-text.js";
 import { everyReason, whoAsks } from "./ask-reasons.js";
+import { yesCovers } from "./owner-yes.js";
 import { addAsk, clears, deleteCardSettles, isCleared, ownerSaidYes, profileAsk, reasonsOf, strongestConsent, type Ask, type Cleared } from "./standing-asks.js";
 import { publishReviewGate } from "./publish-review-gate.js";
 import { reviewCardContext, reviewNoteForModel, reviewPreview } from "./publish-review-text.js";
@@ -90,7 +91,7 @@ function withoutAPerson(ctx: ToolCallContext, promotion: boolean, standing: read
       recovery: "Nobody can approve this here. Report what you needed to do and why, so the user can do it or run it from a chat, and continue with the rest of the work.",
     },
   };
-  return terminate(ctx, { rendered: "model", result: parkOrRefuse(ctx, reason, refusal, standing, { modelNote: reviewNote, forOwner: everyReason(standing, whoAsks(ctx.sessionId, workOf(ctx))) }), allowed: false });
+  return terminate(ctx, { rendered: "model", result: parkOrRefuse(ctx, reason, refusal, standing, { modelNote: reviewNote, forOwner: everyReason(standing.filter((ask) => !yesCovers(ctx.ownerYes, [ask], ctx.tc.id)), whoAsks(ctx.sessionId, workOf(ctx))) }), allowed: false });
 }
 
 /**
@@ -300,6 +301,7 @@ async function settleAsks(ctx: ToolCallContext): Promise<Halted | Cleared> {
   // shown there is all that stands now; for anything more it asks again.
   const given = takeOwnerYes(ctx);
   const granted = given && ownerSaidYes(standing, given, ctx.tc.id) ? given : null;
+  if (granted) ctx.answered = standing;
   const answered = granted ? null : answerInCommand(ctx, standing, promotion);
   if (answered) return answered;
 

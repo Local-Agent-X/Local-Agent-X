@@ -54,6 +54,9 @@ export interface ToolCallContext {
    * dispatch that would park, refuse or prompt for want of a person reads it
    * instead of asking again, for the reasons it covers; nothing else sets it. */
   ownerYes?: import("./owner-yes.js").OwnerYes;
+  /** What the user's yes settled in the approval phase, kept for a gate further
+   *  on that asks for more: the next question's yes must answer these too. */
+  answered?: readonly Ask[];
   /** Set by the PreToolUse hook phase when a user hook rewrote the args.
    * enforcePolicyPhase consumes it: applies the rewrite to `args`, then
    * re-runs the security + validation gates on the rewritten call. */

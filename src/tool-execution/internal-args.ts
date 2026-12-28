@@ -55,13 +55,14 @@ export function callContextOf(args: Args): CallContext | undefined {
   return CALL_CONTEXTS.find((c) => c === args._callContext);
 }
 
-/** True when no person is watching the run this call belongs to: a gate
+/** True when no person is watching the run this call belongs to, or it is run
+ *  from the inbox after that run: a gate
  *  inside the tool that would show a card returns a needs-you result instead
  *  (deferred-call.ts needsUser), and the pipeline parks it. An unstamped call
  *  (a direct caller) reads as attended, as before the stamp existed. */
 export function unattendedCall(args: Args): boolean {
   const context = callContextOf(args);
-  return context !== undefined && context !== "local";
+  return args._fromInbox === "true" || (context !== undefined && context !== "local");
 }
 
 /** The user's one-shot yes to this exact call, given from the inbox and taken

@@ -28,7 +28,7 @@ vi.mock("../chat-ws/broadcast.js", async (original) => ({ ...(await original<obj
 const held = { on: false };
 vi.mock("../approval-manager.js", () => ({
   getApprovalManager: () => ({
-    callGrants: { holds: () => held.on },
+    callGrants: { runs: () => held.on },
     requestApprovalDetailed: async (o: { context: string; args: unknown; alwaysAsk?: boolean }) => { requests.push(o); return answer; },
   }),
   getRiskDecision: () => profile.destructive,
@@ -128,6 +128,19 @@ describe("folder deletes", () => {
     expect(takeUnnamedDeleteDecision("x1")).toBeUndefined();
     await preauthorizeUnnamedDeletes({ ...base, toolCalls: call, modelId: undefined });
     expect(takeUnnamedDeleteDecision("f1")).toEqual({ approved: false, reason: undefined });
+  });
+
+  // It was parked with a yes to give, so refusing it on the way back would
+  // spend the yes and delete nothing.
+  it.each(["ask", "allow"] as const)("one the user approved in the inbox asks for what is new rather than being refused (%s)", async (rule) => {
+    held.on = true; profile.destructive = rule;
+    try {
+      for (const callContext of ["local", "cron"]) {
+        await preauthorizeUnnamedDeletes({ ...base, toolCalls: call, callContext, modelId: undefined, onEvent: undefined });
+        expect(takeUnnamedDeleteDecision("f1"), callContext).toMatchObject({ approved: "ask" });
+      }
+      expect(requests).toHaveLength(0);
+    } finally { held.on = false; }
   });
 });
 

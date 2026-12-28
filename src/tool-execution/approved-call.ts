@@ -20,10 +20,12 @@ import type { RBACManager } from "../rbac.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { unifiedRegistry } from "../tools/registry.js";
 import { withoutResultHeader } from "../tools/result-helpers.js";
-import { toolMessageStatus } from "./tool-message-carry.js";
+import { toolMessageBlock, toolMessageMetadata, toolMessageStatus } from "./tool-message-carry.js";
 import { executeToolCalls } from "./execute-tool.js";
 import { readAskRecords } from "./standing-asks.js";
 import { yesTo } from "./owner-yes.js";
+import { askedInOldDraft } from "./old-draft.js";
+import type { ApprovedCallOutcome } from "../inbox/approvals.js";
 import { installSessionWorkRoot } from "../workspace/paths.js";
 
 export interface ApprovedCallDeps {
@@ -50,13 +52,15 @@ export async function dispatchApprovedCall(
   itemId: string,
   shown: string,
   deps: ApprovedCallDeps,
-): Promise<{ status: string; text: string }> {
+): Promise<ApprovedCallOutcome> {
   const toolMap = new Map(deps.tools.map((tool) => [tool.name, tool]));
   const tool = resolveApprovedTool(call.toolName, deps.tools);
   if (tool) toolMap.set(tool.name, tool);
   const grants = getApprovalManager().callGrants;
-  const given = yesTo({ id: `grant-${itemId}`, call: `inbox-${itemId}`, asks: readAskRecords(call.asks) ?? [] }, shown);
-  grants.grant(call.sessionId || "default", call.toolName, call.args, given);
+  const asks = readAskRecords(call.asks);
+  const asked = asks || call.asks !== undefined ? { asks: asks ?? [] } : askedInOldDraft(call, shown);
+  const given = yesTo({ id: `grant-${itemId}`, call: `inbox-${itemId}`, ...asked }, shown);
+  grants.grant(call.sessionId || "default", call.toolName, call.args, given, shown);
   // Where the run worked when it parked the call: its relative paths and shell
   // anchor there again, not at the workspace root.
   const restoreRoot = call.sessionId && call.workRoot ? installSessionWorkRoot(call.sessionId, call.workRoot) : null;
@@ -72,7 +76,8 @@ export async function dispatchApprovedCall(
     // The user reads this, not the model: the header and the model's next-step
     // line go, the user hint and the result stay.
     const text = withoutResultHeader(rendered).split("\n").filter((line) => !line.startsWith("Recovery: ")).join("\n");
-    return { status: toolMessageStatus(toolMsg), text };
+    const waitsIn = toolMessageBlock(toolMsg)?.deferredTo, why = toolMessageMetadata(toolMsg)?.stillAsks;
+    return { status: toolMessageStatus(toolMsg), text, ...(waitsIn ? { waitsIn } : typeof why === "string" ? { stillAsks: why } : {}) };
   } finally {
     grants.revoke(given.id);
     restoreRoot?.();

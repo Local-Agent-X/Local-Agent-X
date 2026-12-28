@@ -105,6 +105,9 @@ export interface OwnerYes {
   /** The tool call it is for. */
   readonly call: string;
   readonly asks: readonly AskRecord[];
+  /** For a draft saved before its reasons were kept by kind: the sentence the
+   *  person read (old-draft.ts). Absent on every other yes. */
+  readonly read?: string;
 }
 /** The yeses made here. An object from anywhere else is not one. */
 const YESES = new WeakSet<object>();
@@ -112,8 +115,8 @@ const YESES = new WeakSet<object>();
  *  (retry-call.ts), which keeps this by reference and is read through it. */
 const ORIGINAL = Symbol("owner-yes");
 
-function yes(id: string, call: string, asks: readonly AskRecord[]): OwnerYes {
-  const made = { id, call, asks: Object.freeze(askRecords(asks)) } as unknown as OwnerYes;
+function yes(id: string, call: string, asks: readonly AskRecord[], read?: string): OwnerYes {
+  const made = { id, call, asks: Object.freeze(askRecords(asks)), ...(read === undefined ? {} : { read }) } as unknown as OwnerYes;
   Object.defineProperty(made, ORIGINAL, { value: made });
   YESES.add(made);
   return Object.freeze(made);
@@ -131,17 +134,22 @@ function genuine(given: unknown): OwnerYes | null {
  * question itself. A floor counts only when its sentence is in that text. A
  * waivable reason is answered by the yes to the action.
  */
-export function yesTo(question: { id: string; call: string; asks: readonly AskRecord[] }, shown: string): OwnerYes {
-  return yes(question.id, question.call, question.asks.filter(({ kind }) => !isFloor(kind) || shown.includes(FLOOR_LINES[kind])));
+export function yesTo(question: { id: string; call: string; asks: readonly AskRecord[]; read?: string }, shown: string): OwnerYes {
+  return yes(question.id, question.call, question.asks.filter(({ kind }) => !isFloor(kind) || shown.includes(FLOOR_LINES[kind])), question.read);
 }
 
 /** The same yes, for another tool call that is the same question: an identical
  *  call riding one card, or one of the calls a card listed. */
-export const yesForCall = (given: OwnerYes, call: string): OwnerYes => yes(given.id, call, genuine(given)?.asks ?? []);
+export const yesForCall = (given: OwnerYes, call: string): OwnerYes => yes(given.id, call, genuine(given)?.asks ?? [], genuine(given)?.read);
+
+/** An old draft's yes answers what its text said, and the kind of action the
+ *  call it showed is; never a floor. */
+const wasRead = ({ read }: OwnerYes, { kind, reason }: AskRecord & { reason?: string }): boolean =>
+  read !== undefined && !isFloor(kind) && (kind === "profile" || (!!reason && read.includes(reason.replace(/\s+/g, " "))));
 
 /** Does this yes answer every one of these, for this call? */
-export function yesCovers(given: unknown, asks: readonly AskRecord[], call: string | undefined): given is OwnerYes {
+export function yesCovers(given: unknown, asks: ReadonlyArray<AskRecord & { reason?: string }>, call: string | undefined): given is OwnerYes {
   const made = genuine(given);
   return made !== null && (call === undefined || made.call === call)
-    && asks.every((ask) => made.asks.some((one) => one.kind === ask.kind && (isFloor(ask.kind) || one.risk === ask.risk)));
+    && asks.every((ask) => made.asks.some((one) => one.kind === ask.kind && (isFloor(ask.kind) || one.risk === ask.risk)) || wasRead(made, ask));
 }

@@ -1,0 +1,176 @@
+// An approval never closes on a call that neither ran nor waits. A chat turn
+// nobody watched parks its call and ends; what the call still asks when the
+// owner approves it goes back to their inbox, naming only what is new, and the
+// next yes runs it. Drafts saved before a draft kept its reasons run on the
+// sentence the owner read.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { dispatchApprovedCall, type ApprovedCallDeps } from "./approved-call.js";
+import { executeToolCalls } from "./execute-tool.js";
+import { needsUser, blocked } from "../tools/result-helpers.js";
+import { unattendedCall, userGrantOf } from "./internal-args.js";
+import { FLOOR_LINES, isFloor, EVERY_KIND, type AskKind } from "./owner-yes.js";
+import { inboxStore } from "../inbox/index.js";
+import { approveInboxItem } from "../inbox/approvals.js";
+import { activeChats, type ActiveChat } from "../chat-ws/state.js";
+import { saveProfileName } from "../autonomy/profile-store.js";
+import { setAriRequired } from "../ari-kernel/state.js";
+import { SecurityLayer } from "../security/index.js";
+import type { CallContext } from "./context.js";
+import type { ServerEvent, ToolDefinition } from "../types.js";
+
+let n = 0;
+/** A session of its own for each test: a tool has only so many calls a minute. */
+let CHAT = "";
+const URL_ = "https://api.example.test/v1/reports";
+const prev = process.env.LAX_DATA_DIR;
+let dir: string;
+let ran: unknown[];
+/** What the tool itself asks for before it runs, and the reason a rule finds. */
+let toolAsks: AskKind | null;
+let ruleAsks: string | null;
+
+const http = {
+  name: "http_request", description: "stub", parameters: { type: "object", properties: {} },
+  confirmWithUser: async () => ruleAsks ?? undefined,
+  execute: async (args: Record<string, unknown>) => {
+    const asks = toolAsks ? [{ kind: toolAsks }] : [];
+    // A gate in the tool shows a card unless it is told nobody can answer one.
+    if (toolAsks && userGrantOf(args, asks) === undefined && !unattendedCall(args)) throw new Error("a card nobody would see");
+    if (toolAsks && userGrantOf(args, asks) === undefined) return needsUser(blocked("BLOCKED: nobody to ask.", { layer: "approval", recovery: "Wait." }), "WHAT IS NEW.", asks);
+    ran.push(args.url);
+    return { content: "sent" };
+  },
+} as unknown as ToolDefinition;
+
+beforeAll(() => setAriRequired(false));
+afterAll(() => setAriRequired(true));
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "lax-never-lost-"));
+  mkdirSync(join(dir, "workspace"));
+  process.env.LAX_DATA_DIR = dir;
+  saveProfileName("Normal");
+  CHAT = `chat-never-lost-${++n}`;
+  ran = []; toolAsks = null; ruleAsks = null;
+});
+afterEach(() => {
+  activeChats.delete(CHAT);
+  if (prev === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prev;
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const security = () => new SecurityLayer(join(dir, "workspace"), "workspace");
+const waiting = () => inboxStore().list().filter((i) => i.kind === "approval" && i.needsYou && i.resolvedAt === undefined);
+const dispatch = (session: string, context: CallContext, op: string, url = URL_) => executeToolCalls(
+  [{ id: `c-${op}`, name: "http_request", arguments: JSON.stringify({ url, method: "POST", body: "{}" }) }],
+  new Map([["http_request", http]]), security(), undefined, undefined, undefined, undefined, session, undefined, undefined, undefined, undefined, op, context);
+const approve = (id: string, over: Partial<ApprovedCallDeps> = {}) => approveInboxItem(id, {
+  hasTool: () => true, run: (call, itemId, shown) => dispatchApprovedCall(call, itemId, shown, { tools: [http], security: security(), ...over }),
+});
+
+/** A turn of the chat that nobody watches parks its call, and is over. */
+async function parkedByChat(): Promise<string> {
+  activeChats.set(CHAT, { sessionId: CHAT, done: false } as unknown as ActiveChat);
+  await dispatch(CHAT, "local", "op_chat");
+  activeChats.delete(CHAT);
+  expect(waiting()).toHaveLength(1);
+  return waiting()[0].id;
+}
+
+describe("a chat's draft, approved once its turn is over", () => {
+  it("runs", async () => {
+    expect(await approve(await parkedByChat())).toMatchObject({ ok: true, outcome: "ok" });
+    expect(ran).toEqual([URL_]);
+    expect(waiting()).toEqual([]);
+  });
+
+  // Every kind there is, found only now: by a gate inside the tool, or a rule.
+  it.each(EVERY_KIND.filter((kind) => kind !== "profile"))("asks again for what is new (%s), and the next yes runs it", async (kind) => {
+    const first = await parkedByChat();
+    toolAsks = kind;
+    expect(await approve(first)).toMatchObject({ ok: true, waits: true, resultId: waiting()[0]?.id });
+    expect(ran).toEqual([]);
+    const [again] = waiting();
+    expect(again.body).toContain("You approved this once, and it has not run: there is a reason to ask that you were not shown then. WHAT IS NEW.");
+    expect(again.body).not.toContain("Your Normal setting");
+    if (isFloor(kind)) expect(again.body).toContain(FLOOR_LINES[kind]);
+    expect(await approve(first)).toEqual({ ok: false, refused: "answered" });
+    expect(await approve(again.id)).toMatchObject({ outcome: "ok" });
+    expect(ran).toEqual([URL_]);
+    expect(waiting()).toEqual([]);
+  });
+
+  it("asks again in the inbox though the chat has someone at it by now, never on a card there", async () => {
+    const first = await parkedByChat();
+    ruleAsks = "This writes to a list others read.";
+    const events: ServerEvent[] = [];
+    await approve(first, { onEvent: (e) => events.push(e) });
+    expect(events.filter((e) => e.type === "approval_requested")).toEqual([]);
+    expect(waiting()[0].body).toContain(ruleAsks);
+    expect(waiting()[0].body).not.toContain("Your Normal setting");
+    toolAsks = "vault-secret";
+    await approve(waiting()[0].id, { onEvent: (e) => events.push(e) });
+    expect(events.filter((e) => e.type === "approval_requested")).toEqual([]);
+    // The third question is for the third reason only; its yes answers all three.
+    expect(waiting()[0].body).not.toContain(ruleAsks);
+    await approve(waiting()[0].id);
+    expect(ran).toEqual([URL_]);
+  });
+
+  it("is put back when the call was refused for want of a yes and waits nowhere", async () => {
+    const id = await parkedByChat();
+    const result = await approveInboxItem(id, { hasTool: () => true, run: async () => ({ status: "blocked", text: "no", stillAsks: "This needs you." }) });
+    expect(result).toMatchObject({ ok: true, waits: true });
+    expect(waiting()[0]).toMatchObject({ id: (result as { resultId: string }).resultId });
+    expect(waiting()[0].body).toContain("This needs you.");
+  });
+
+  it("closes, and says why, when a rule refuses it", async () => {
+    const id = await parkedByChat();
+    const denied = await approveInboxItem(id, { hasTool: () => true, run: async () => ({ status: "blocked", text: "Shell access is off." }) });
+    expect(denied).not.toHaveProperty("waits");
+    expect(waiting()).toEqual([]);
+    expect(inboxStore().list()[0]).toMatchObject({ kind: "job", needsYou: true });
+  });
+});
+
+describe("an inbox file from before drafts kept their reasons", () => {
+  beforeEach(() => copyFileSync(join(__dirname, "../../test/fixtures/inbox-before-asks.json"), join(dir, "inbox.json")));
+
+  it("a draft the profile asked about runs on its yes", async () => {
+    expect(await approve("inb_old_1")).toMatchObject({ outcome: "ok" });
+    expect(ran).toEqual([URL_]);
+  });
+
+  it("so does one a rule asked about, when the item said the rule's reason", async () => {
+    ruleAsks = "This sends what a private file says to a site you did not name.";
+    expect(await approve("inb_old_2")).toMatchObject({ outcome: "ok" });
+    expect(ran).toHaveLength(1);
+  });
+
+  it("what it said stays answered when something new is asked", async () => {
+    toolAsks = "vault-secret";
+    await approve("inb_old_1");
+    const again = waiting().find((i) => i.body.includes("WHAT IS NEW."))!;
+    expect(await approve(again.id)).toMatchObject({ outcome: "ok" });
+    expect(ran).toEqual([URL_]);
+  });
+
+  it("a reason the item did not say is asked, once", async () => {
+    ruleAsks = "This would be the agent's first message to bo@example.test.";
+    toolAsks = "vault-secret";
+    expect(await approve("inb_old_2")).toMatchObject({ waits: true });
+    expect(waiting().filter((i) => i.body.includes(ruleAsks!))).toHaveLength(1);
+    expect(ran).toEqual([]);
+  });
+
+  it("money is never taken for said: it is asked with its own sentence, and that yes runs it", async () => {
+    expect(await approve("inb_old_3")).toMatchObject({ waits: true });
+    expect(ran).toEqual([]);
+    const again = waiting().find((i) => i.body.includes(FLOOR_LINES.money))!;
+    expect(await approve(again.id)).toMatchObject({ outcome: "ok" });
+    expect(ran).toEqual(["https://api.stripe.com/v1/refunds"]);
+  });
+});

@@ -89,6 +89,9 @@ const SURFACE = `() => {
   };
   const card = { field: false, number: false, expiry: false, code: false };
   const frames = [], elements = [];
+  // The same element has the same number at the next read of this document.
+  const known = (keep.known ??= new WeakMap());
+  const idOf = (el) => { if (!known.has(el)) known.set(el, keep.last = (keep.last || 0) + 1); return known.get(el); };
   const walk = (root) => {
     for (const n of all(root, "*")) {
       const inside = shadowOf(n), tag = tagOf(n);
@@ -98,7 +101,7 @@ const SURFACE = `() => {
         if ((s.field || s.number || s.expiry || s.code) && seen(n)) for (const k in card) card[k] = card[k] || s[k];
       } else if (isFrame(tag) && n !== keep.pressed && seen(n)) {
         elements.push(n);
-        frames.push({ src: String(n.src || n.data || "").slice(0, 2000), holder: holder(n), takesInput: wide(n) >= 40 && high(n) >= 12 && getComputedStyle(n).pointerEvents !== "none" });
+        frames.push({ id: performance.timeOrigin + "/" + idOf(n), src: String(n.src || n.data || "").slice(0, 2000), holder: holder(n), takesInput: wide(n) >= 40 && high(n) >= 12 && getComputedStyle(n).pointerEvents !== "none" });
       }
     }
   };

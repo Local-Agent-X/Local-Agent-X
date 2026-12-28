@@ -70,8 +70,11 @@ class DocumentGroup {
     return result;
   }
 
-  /** The outermost document, with every closed root in the group known. */
+  /** The outermost document as it is now, with every closed root in the group
+   *  known. */
   async open(): Promise<PageDocument> {
+    // A document that was replaced since has a world of its own.
+    this.worlds.clear();
     const { frameTree } = await this.send<{ frameTree: FrameTree }>("Page.getFrameTree");
     const frames = idsIn(frameTree);
     await this.send("DOM.getDocument", { depth: 0 });
@@ -112,11 +115,12 @@ class DocumentGroup {
   }
 }
 
-/** Read a page of Chromium's, from its main document on. */
-export async function withChromiumDocument<T>(protocol: PageProtocol, read: (document: PageDocument) => Promise<T>): Promise<T> {
+/** Read a page of Chromium's. `open` gives its main document, as it is each time. */
+export async function withChromiumPage<T>(protocol: PageProtocol, read: (open: () => Promise<PageDocument>) => Promise<T>): Promise<T> {
   const groups: DocumentGroup[] = [];
   try {
-    return await read(await new DocumentGroup(protocol, groups).open());
+    const page = new DocumentGroup(protocol, groups);
+    return await read(() => page.open());
   } finally { for (const group of groups) group.release(); }
 }
 
@@ -125,8 +129,9 @@ export function playwrightDocument(frame: Frame): PageDocument {
   let kept: JSHandle | null = null;
   return {
     run: async (read) => {
-      kept = await frame.evaluateHandle(`(() => { const keep = { roots: new WeakMap() }; const facts = (${read})(keep); return { facts, pressed: keep.pressed, frames: keep.frames }; })()`);
-      return (await kept.getProperty("facts")).jsonValue();
+      const inPage = new Function("before", `const keep = before || { roots: new WeakMap() }; keep.facts = (${read})(keep); return keep;`) as (before: unknown) => unknown;
+      kept = await frame.evaluateHandle(inPage, kept);
+      return (await (await kept.getProperty("facts")).jsonValue());
     },
     frame: async (which) => {
       if (!kept) return null;

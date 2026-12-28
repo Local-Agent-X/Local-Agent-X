@@ -80,6 +80,52 @@ describe.skipIf(!browser)("what the money check sees of a page", () => {
         expect(labels()).toEqual(["Weiter"]);
         expect(await pressed()).toEqual([]);
       });
+      // The page goes on living while its frames are waited for.
+      const BUSY = (ms: number) => `<script>addEventListener("message", () => { const end = Date.now() + ${ms}; while (Date.now() < end); });</script><p>ad</p>`;
+      /** `change` happens `ms` after the mouse arrives, which is when the look begins. */
+      const during = (ms: number, change: string) => `<script>addEventListener("mousemove", () => {
+        for (const f of document.querySelectorAll("iframe")) f.contentWindow.postMessage("busy", "*");
+        setTimeout(() => { ${change} }, ${ms}); }, { once: true })</script>`;
+      const BECOMES_PAY = `go.textContent = "Jetzt 900 zahlen"; document.body.insertAdjacentHTML("beforeend", '${CARD}')`;
+      it.each([
+        ["a busy frame", frame("https://ads.test/busy", "width:300px;height:250px"), BUSY(1_100)],
+        ["a stuck one of a few pixels", frame("https://ads.test/busy", "width:6px;height:6px;border:0"), BUSY(4_000)],
+      ])("a button that turns into a payment while %s is waited for", async (_what, ad, inAd) => {
+        frames.set("https://ads.test/busy", inAd);
+        await show(`<button id="go" style="width:300px">Weiter</button>${ad}${during(500, BECOMES_PAY)}`);
+        await run({ action: "click", selector: "#go" });
+        expect(labels()).toEqual(["Jetzt 900 zahlen"]);
+        expect(await pressed()).toEqual([]);
+      });
+      it.each([
+        ["a card form", `document.body.insertAdjacentHTML("beforeend", '${CARD}')`],
+        ["a payment company's card form", addsStripe],
+      ])("%s that loads late while an ad is busy", async (_what, arrives) => {
+        frames.set("https://ads.test/busy", BUSY(1_300));
+        await show(`<button id="go">Weiter</button>${frame("https://ads.test/busy", "width:300px;height:250px")}${during(1_000, arrives)}`);
+        await run({ action: "click", selector: "#go" });
+        expect(labels()).toEqual(["Weiter"]);
+        expect(await pressed()).toEqual([]);
+      });
+      it("a card field another frame shows while an ad is busy", async () => {
+        frames.set("https://ads.test/busy", BUSY(1_200));
+        frames.set("https://fields.test/f", `<script>addEventListener("message", () => setTimeout(() => { document.body.innerHTML = '<input name="cardnumber" autocomplete="cc-number">'; }, 500))</script><p>x</p>`);
+        await show(`<button id="go">Weiter</button>${frame("https://ads.test/busy", "width:300px;height:250px")}${frame("https://fields.test/f")}${during(500, "")}`);
+        await run({ action: "click", selector: "#go" });
+        expect(labels()).toEqual(["Weiter"]);
+        expect(await pressed()).toEqual([]);
+      });
+      // The second ad comes just before the last read, which finds a frame nobody has looked at.
+      it.each([
+        ["a busy ad, and gets another", "width:300px;height:250px", 900, 300],
+        ["a stuck pixel, and gets an ad at the last moment", "width:6px;height:6px;border:0", 4_000, 1_560],
+      ])("and a page that only has %s, is pressed as ever", async (_what, css, busy, late) => {
+        frames.set("https://ads.test/busy", BUSY(busy));
+        await show(`<button id="go" style="display:block">Weiter</button>${frame("https://ads.test/busy", css)}${during(late, `document.body.insertAdjacentHTML("beforeend", '${frame("https://ads.test/2")}')`)}`);
+        await run({ action: "click", selector: "#go" });
+        expect(seam.asked).toEqual([]);
+        expect(await pressed()).toEqual(["go"]);
+      });
       it("a press is made once, though the page is busy or gone right after it", async () => {
         await show(`<button id="go">Next</button><script>window.n = 0; go.addEventListener("click", () => { n++; const until = Date.now() + 1500; while (Date.now() < until); })</script>`);
         await run({ action: "click", ref: await refOf("Next") });

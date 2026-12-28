@@ -135,7 +135,8 @@ export const openStepsMiddleware: CanonicalMiddleware = {
       `You're ending this turn with ${open.length} step${open.length === 1 ? "" : "s"} ` +
       `still open on your task list:\n\n${list}\n\n` +
       "Continue with the next incomplete step now — don't stop until every step is " +
-      `done. ${ctx.toolNames.has("update_plan") ? "If a step is already finished, mark it complete with update_plan. " : ""}If you ` +
+      "done. If the user's own words rule out any of these steps, don't do those: quote those words and list the steps as not done. " +
+      `${ctx.toolNames.has("update_plan") ? "If a step is already finished, mark it complete with update_plan. " : ""}If you ` +
       "are genuinely blocked on one, state the specific blocker instead of stopping silently. " +
       "If you are waiting on the user's answer, do not repeat your question (it is already on their " +
       "screen): finish every step that does not depend on it, then stop. A step you told the user " +

@@ -68,7 +68,8 @@ export const prematureCompletionMiddleware: CanonicalMiddleware = {
       `Task: ${task}\n\n` +
       "You're ending this turn without having taken any committing action " +
       "toward the task — nothing has been written, saved, or changed. If the " +
-      "task needs work, do it now using the available tools. If you genuinely " +
+      "task needs work, do it now using the available tools. If the task says not to " +
+      "change anything, don't: quote those words and say that nothing was changed. If you genuinely " +
       "cannot proceed, state the specific blocker. Do not stop with only a " +
       "summary when the work isn't done.";
 

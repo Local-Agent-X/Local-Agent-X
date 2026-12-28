@@ -19,6 +19,7 @@
 
 import { findTextToolCallRanges } from "../adapters/tool-call-text-syntaxes.js";
 import { closingTextAdvice } from "./closing-text-advice.js";
+import { outsideQuotes } from "./outside-quotes.js";
 
 const DEAD_END = [
   // "I haven't built the dashboard's lighting controls."
@@ -44,9 +45,10 @@ export function deadEndClose(reply: string): string | null {
   const text = reply.trim();
   if (!text || asksTheUser(text)) return null;
   if (findTextToolCallRanges(text, undefined, { maskCodeSpans: true }).length > 0) return null;
+  const own = outsideQuotes(text);
   let first: RegExpExecArray | null = null;
   for (const pattern of DEAD_END) {
-    const hit = pattern.exec(text);
+    const hit = pattern.exec(own);
     if (hit && (!first || hit.index < first.index)) first = hit;
   }
   if (!first) return null;

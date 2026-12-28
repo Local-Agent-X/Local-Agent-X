@@ -95,8 +95,9 @@ export function opReportMessage(ops: Ended[], openSteps: readonly string[] = [])
       "If you already told them in your last reply, say so in one line.",
     ...owed,
     "Then, if what the user asked for is still unfinished and its next step is one you can take yourself, take it now, " +
-      "in this same turn, and keep going until it is done or something needs the user. Reporting is not finishing. " +
-      "Stop at the report only when the request is complete, or the next step needs the user: then say exactly what you need from them. " +
+      "in this same turn, and keep going until it is done or something needs the user. " +
+      "If the user said not to take that step, don't: quote those words and say it is not done. Reporting is not finishing. " +
+      "Stop at the report only when the request is complete, the user ruled the next step out, or the next step needs the user: then say exactly what you need from them. " +
       "Do not start work the user never asked for.",
   ].join("\n");
 }

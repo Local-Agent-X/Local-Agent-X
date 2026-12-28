@@ -37,7 +37,8 @@ function tierOf(model: string): ModelTier | undefined {
 export function deliverableNudge(missing: readonly string[]): string {
   return [
     `SYSTEM: your request names ${missing.join(", ")}, and ${missing.length === 1 ? "it is" : "they are"} not on disk yet.`,
-    `Write a working version now from what you already have, even if it is not your best yet, then keep improving the file in place.`,
+    `Write a working version now from what you already have, even if it is not your best yet, then keep improving the file in place. ` +
+      `If the request says not to write ${missing.length === 1 ? "it" : "one of them"}, don't: quote those words and report it as not written.`,
     `A better answer that never reaches the file leaves the user nothing.`,
   ].join("\n");
 }

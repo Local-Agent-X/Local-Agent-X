@@ -191,7 +191,8 @@ function openStepsRefusal(sessionId: string, opId: string | undefined): string |
   const list = pending.map((t, i) => `${i + 1}. ${t.description}`).join("\n");
   return (
     `Not closed: ${pending.length} step${pending.length === 1 ? "" : "s"} of your plan ${pending.length === 1 ? "has" : "have"} not been started:\n\n${list}\n\n` +
-    "wrap_up ends a turn whose work is done. Carry on with the next open step now. If a step is already finished, " +
+    "wrap_up ends a turn whose work is done. Carry on with the next open step now. If the user's own words rule out " +
+    "any of these steps, don't do those: call wrap_up again, quote those words in the recap and list the steps as not done. If a step is already finished, " +
     "mark it with update_plan. If a step is blocked, or is the user's to do, call wrap_up again and say so in the recap " +
     "(or put the decision in `ask`): that call will close the turn."
   );

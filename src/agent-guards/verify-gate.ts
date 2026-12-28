@@ -335,13 +335,19 @@ export interface LspSignal {
 
 const NO_LSP_SIGNAL: LspSignal = { outstanding: false, clean: false };
 
+/** The harness records "don't run anything, I'll check it myself" from English
+ *  cues only and then stays silent; said in any other language, the ask below
+ *  still comes, so it says itself what to do then. */
+const UNLESS_TOLD_NOT_TO_RUN =
+  "If the request says not to run anything, don't: quote those words and report the work as unchecked, not done. ";
+
 const NUDGE_NEVER_VERIFIED =
   "You edited source files this run but haven't run the project's build, " +
   "type-check, or tests since the last change. Compiling or saving is not " +
   "the same as working — verify before you finish: run the project's " +
   "build/type-check/tests (e.g. the typecheck, build or test script in package.json, " +
   "`python -m unittest`, `pytest`, `cargo test`, `go test`) and fix anything it " +
-  "surfaces. If you genuinely can't run it from here, say so explicitly " +
+  "surfaces. " + UNLESS_TOLD_NOT_TO_RUN + "If you genuinely can't run it from here, say so explicitly " +
   "instead of reporting the work as done.";
 
 /** The gentle nudge with the lsp-clean acknowledging clause: same ask, softer
@@ -353,7 +359,7 @@ const NUDGE_NEVER_VERIFIED_LSP_CLEAN =
   "isn't run-clean. You edited source files this run and no build, type-check, " +
   "or test has run since the last change: run the project's build/type-check/tests " +
   "(e.g. the typecheck, build or test script in package.json, `pytest`, " +
-  "`cargo test`, `go test`) and fix anything it surfaces. If you genuinely can't " +
+  "`cargo test`, `go test`) and fix anything it surfaces. " + UNLESS_TOLD_NOT_TO_RUN + "If you genuinely can't " +
   "run it from here, say so explicitly instead of reporting the work as done.";
 
 /** Sharp path for outstanding INTRODUCED type errors: the post-edit language

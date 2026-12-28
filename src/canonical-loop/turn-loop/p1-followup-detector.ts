@@ -17,6 +17,8 @@
  * Pure + side-effect free so it's trivially testable and safe on the turn path.
  */
 
+import { outsideQuotes } from "./outside-quotes.js";
+
 /**
  * Forward-commitment lead-ins: the model announcing a NEXT action. All matched
  * case-insensitively. Past-tense reports ("I ran the tests", "verified the
@@ -56,7 +58,7 @@ const FALSE_PROMISE_PATTERNS: RegExp[] = [
 export function narrationPromisesFollowup(narration: string): boolean {
 	const text = narration?.trim();
 	if (!text) return false;
-	let scrubbed = text;
+	let scrubbed = outsideQuotes(text);
 	for (const p of FALSE_PROMISE_PATTERNS) scrubbed = scrubbed.replace(p, " ");
 	return PROMISE_PATTERNS.some((p) => p.test(scrubbed));
 }

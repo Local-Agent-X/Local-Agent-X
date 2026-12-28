@@ -16,6 +16,7 @@
 
 import { findTextToolCallRanges } from "../adapters/tool-call-text-syntaxes.js";
 import { closingTextAdvice } from "./closing-text-advice.js";
+import { outsideQuotes } from "./outside-quotes.js";
 
 const ACTION_VERBS =
   "check|run|rerun|look|pinpoint|fix|test|retest|try|retry|investigate|dig|find|debug|inspect|verify|search|read|open|" +
@@ -40,7 +41,7 @@ export function namedNextStep(reply: string): string | null {
   const text = reply.trim();
   if (!text || asksTheUser(text)) return null;
   if (findTextToolCallRanges(text, undefined, { maskCodeSpans: true }).length > 0) return null;
-  const hit = ACTION_PROMISE.exec(text);
+  const hit = ACTION_PROMISE.exec(outsideQuotes(text));
   if (!hit) return null;
   const sentence = text.slice(hit.index).split(/(?<=[.!])\s/)[0] ?? hit[0];
   return sentence.replace(/\s+/g, " ").slice(0, 160);

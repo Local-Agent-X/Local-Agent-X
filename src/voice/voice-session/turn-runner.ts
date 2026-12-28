@@ -163,6 +163,7 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
   // user's next final is its answer, not a new turn, and their speaking is
   // not a barge-in.
   const question = createSpokenQuestion();
+  let clientSaying = false;
 
   function clearTimer(): void {
     if (pendingClearTimer) { clearTimeout(pendingClearTimer); pendingClearTimer = null; }
@@ -471,7 +472,10 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
 
   return {
     handleFinalTranscript, discardUtterance, interrupt, noteAudioShipped, markTtsDrained, speakProactive,
-    clientSpeech: (speaking) => { if (speaking) question.stillSpoken(); else question.spokenAt(Date.now()); },
+    clientSpeech: (speaking) => {
+      if (speaking) question.stillSpoken(); else if (clientSaying) question.spokenAt(Date.now()); else question.onlyShown();
+      clientSaying = speaking;
+    },
     attach: media.attach,
     setCameraFrame: (frame) => { media.setCameraFrame(frame); watch.onFrame(frame); },
     cancelCameraWatch: () => { watch.cancel(); },

@@ -7,12 +7,17 @@
 // still come. Two questions in a row, "Email Bob?" and "Pay 900 to Eve?", took
 // "Yes. … Go ahead." for a yes to each.
 
+/** A question nobody says is only shown. Nobody reads one and answers it faster
+ *  than this, so words begun sooner were meant for what came before it. The orb
+ *  gives its bubble the same (READ_MS in public/js/drive-orb.js). */
+export const READ_MS = 1_000;
+
 export interface SpokenQuestion {
   /** A question is waiting for the user's words. */
   waiting(): boolean;
   /** Wait for the answer to what was just queued to be spoken. `aloud`: someone
    *  says it, the engine or the client, and reports when it is over; a session
-   *  with no voice only shows it, which is at once. Resolves to the
+   *  with no voice only shows it, and it is over once it can have been read. Resolves to the
    *  words, to "" for words that answer nothing, or to null when the window
    *  closes (it opens when the question is over) or a signal fires. */
   ask(aloud: boolean, timeoutMs: number, signals: readonly AbortSignal[]): Promise<string | null>;
@@ -20,6 +25,8 @@ export interface SpokenQuestion {
   stillSpoken(): void;
   /** All that was queued has been synthesized, and will have played at `at`. */
   spokenAt(at: number): void;
+  /** The client has no voice for it either: it was only shown. */
+  onlyShown(): void;
   /** What the user said, and when they began (undefined: not known). */
   heard(text: string, beganAt: number | undefined): void;
   /** Stop waiting: nobody answered. */
@@ -28,6 +35,11 @@ export interface SpokenQuestion {
 
 export function createSpokenQuestion(): SpokenQuestion {
   let current: { overAt: number | null; settle(text: string | null): void; openWindow(from: number): void } | null = null;
+  const over = (at: number): void => {
+    if (!current || current.overAt !== null) return;
+    current.overAt = at;
+    current.openWindow(at);
+  };
   return {
     waiting: () => current !== null,
     ask(aloud, timeoutMs, signals) {
@@ -35,7 +47,7 @@ export function createSpokenQuestion(): SpokenQuestion {
       return new Promise((resolve) => {
         let timer: ReturnType<typeof setTimeout> | undefined;
         const mine: NonNullable<typeof current> = {
-          overAt: aloud ? null : Date.now(),
+          overAt: aloud ? null : Date.now() + READ_MS,
           settle(text) {
             if (current !== mine) return;
             current = null;
@@ -56,11 +68,8 @@ export function createSpokenQuestion(): SpokenQuestion {
       });
     },
     stillSpoken() { if (current) current.overAt = null; },
-    spokenAt(at) {
-      if (!current || current.overAt !== null) return;
-      current.overAt = at;
-      current.openWindow(at);
-    },
+    spokenAt: over,
+    onlyShown() { over(Date.now() + READ_MS); },
     heard(text, beganAt) {
       if (!current) return;
       const { overAt } = current;

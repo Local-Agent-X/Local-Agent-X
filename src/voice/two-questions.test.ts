@@ -2,10 +2,13 @@
 // that is still going when the second comes up. Every engine of the call says
 // when the user's words began, and those begun before a question was over
 // answer nothing: "Yes. … Go ahead." approved the email and then a payment.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GPUBridgeCallbacks } from "./gpu-bridge.js";
 import type { VoiceSession, VoiceSessionContext } from "./audio-ws.js";
 import type { VoiceTurnRunner } from "./voice-session/index.js";
+import { READ_MS } from "./voice-session/spoken-question.js";
 import { ASK_AGAIN, createSpokenApprovals } from "../server/voice-spoken-approval.js";
 
 const engine = vi.hoisted(() => ({
@@ -75,7 +78,12 @@ const CALLS: Record<string, (run: VoiceTurnRunner) => Promise<Call>> = {
 };
 
 // Set to the Browser voice, a phone has nothing that says the reply or reports it.
-it("on a phone's call with no voice a question is over when it is shown, and an answer to it counts", async () => {
+it.each([
+  ["words begun as it is shown are not", "phone", 50, ""],
+  ["words begun once it can have been read are", "phone", 1_000, "yes"],
+  ["nor are they on a page that has no voice of its own", "desktop", 50, ""],
+  ["and there too once it can have been read", "desktop", 1_000, "yes"],
+])("a question that is only shown: %s an answer to it", async (_what, device, after, answer) => {
   vi.useFakeTimers();
   engine.settings = { engine: "tier4", sttProvider: "browser", tier4Provider: "browser" };
   const heard: Array<string | null> = [];
@@ -83,13 +91,20 @@ it("on a phone's call with no voice a question is over when it is shown, and an 
     onDelta("Should I?");
     heard.push(await awaitAnswer!(60_000, new AbortController().signal));
     return { assistantText: "", updatedHistory: history };
-  }, () => "")(ctxOf(true));
+  }, () => "")(ctxOf(true, device));
   await tick();
   const c = byClient(open, () => {});
   await c.say("email bob");
-  await vi.advanceTimersByTimeAsync(10);
+  // What a page without speechSynthesis reports (public/js/chat-voice-tts.js).
+  if (device === "desktop") open.onClientSpeech!(false);
+  await vi.advanceTimersByTimeAsync(after);
   await c.say("yes");
-  expect(heard).toEqual(["yes"]);
+  expect(heard).toEqual([answer]);
+});
+
+it("the orb and a call give the same time to read one", () => {
+  const orb = readFileSync(join(import.meta.dirname, "../../public/js/drive-orb.js"), "utf8");
+  expect(Number(/const READ_MS = (\d+);/.exec(orb)![1])).toBe(READ_MS);
 });
 
 let open: VoiceSession | undefined;

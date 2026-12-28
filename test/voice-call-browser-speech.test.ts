@@ -63,6 +63,15 @@ it.each<[string, () => void]>([
   expect(speaking()).toBe(false);
 });
 
+// The question may be on its way here: an "over" now would be taken for its end.
+it("cutting off speech that is already cut off tells the call nothing more", () => {
+  for (const text of ["One.", "Two."]) page._sayOnCall(text);
+  page.stopSpeaking();
+  const told = sent.length;
+  page.stopSpeaking();
+  expect(sent).toHaveLength(told);
+});
+
 it("a sentence the browser never reported is over once a later one is", () => {
   page._sayOnCall("Lost.");
   queued.length = 0;

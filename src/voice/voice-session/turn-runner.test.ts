@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
+import { READ_MS } from "./spoken-question.js";
 import { createVoiceTurnMachine, type TurnSpeaker, type VoiceTurnMachineDeps } from "./turn-runner.js";
 import type { VoiceTurnRunner } from "./types.js";
 
@@ -379,7 +380,7 @@ describe("voice turn machine — a question the turn asked", () => {
 
     const turn = machine.handleFinalTranscript("email Bob the notes");
     await new Promise((r) => setTimeout(r, 0));
-    await machine.handleFinalTranscript("yes go ahead", undefined, Date.now());
+    await machine.handleFinalTranscript("yes go ahead", undefined, Date.now() + READ_MS);
     await turn;
 
     expect(heard).toEqual(["yes go ahead"]);
@@ -397,7 +398,7 @@ describe("voice turn machine — a question the turn asked", () => {
     const turn = machine.handleFinalTranscript("email Bob the notes");
     await new Promise((r) => setTimeout(r, 0));
     machine.interrupt();
-    await machine.handleFinalTranscript("yes", undefined, Date.now());
+    await machine.handleFinalTranscript("yes", undefined, Date.now() + READ_MS);
     await turn;
 
     expect(cancelled).toBe(false);

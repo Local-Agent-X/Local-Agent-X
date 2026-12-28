@@ -16,7 +16,7 @@
 import type { ChatCompletionMessageParam, ChatCompletionMessageToolCall } from "openai/resources/chat/completions.js";
 import { currentHumanText } from "./unnamed-delete-gate.js";
 import { splitShellSegments, tokenizeCommand } from "../security/layer/shell-lex.js";
-import { isHarnessRow } from "../harness-rows.js";
+import { isAppWritten, isHarnessRow } from "../harness-rows.js";
 import { askedQuestionOf, closesTurn, type AskedQuestion } from "../tool-registry.js";
 
 /** What was said around this call: the user's latest message and the
@@ -63,12 +63,12 @@ function questionsAsked(calls: readonly ChatCompletionMessageToolCall[]): AskedQ
  * The words the turn before row `end` closed on, or null when its rows do not
  * say. Only that turn is read: it starts at the message before, whoever sent
  * it. A question put through a tool is the one the turn ended on. Otherwise it
- * is the one text after the turn's last call. A second text there, or any
- * after a call that closes the turn, may be a row the app added once the turn
- * was over (a finished worker's report), so the yes does not say which it
- * answers. That holds only where the rows arrive apart: a report joined to the
- * agent's own text before the turn (providers/sanitize.ts sanitizeHistory)
- * still reads as the agent's.
+ * is the one text after the turn's last call. A row the app added once the turn
+ * was over (a finished worker's report, harness-rows.ts isAppWritten) is not
+ * the agent's words, alone or joined to them (providers/sanitize.ts), and the
+ * yes may answer it: nothing said before it counts either. A second text there,
+ * or any after a call that closes the turn, may be such a row saved before they
+ * were marked.
  */
 function turnClosedOn(rows: readonly ChatCompletionMessageParam[], end: number): { text: string; onCard?: true } | null {
   const texts: string[] = [];
@@ -79,6 +79,7 @@ function turnClosedOn(rows: readonly ChatCompletionMessageParam[], end: number):
     if (isHarnessRow(m)) continue;
     if (m.role === "user") break;
     if (m.role !== "assistant") continue;
+    if (isAppWritten(m)) return null;
     if (m.tool_calls?.length) {
       calls = m.tool_calls;
       if (typeof m.content === "string") besideCalls = m.content;

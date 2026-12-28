@@ -25,7 +25,7 @@ import { resolveVoiceModel, voiceMaxTokens, warmLocalVoiceModel } from "./voice-
 import { buildVoiceTail } from "./voice-prompt.js";
 import { spokenTurnAbility } from "./spoken-turn-options.js";
 import type { ProviderId } from "../providers/provider-ids.js";
-import { userAuthoredRows } from "../harness-rows.js";
+import { markAppWritten, userAuthoredRows } from "../harness-rows.js";
 import { withRecallCarried } from "../agent-request/recall-carry.js";
 import { withCompletionsCarried } from "../agent-request/completion-carry.js";
 import { OP_TYPE } from "../ops/op-types.js";
@@ -423,7 +423,7 @@ export async function setupVoiceWs(deps: {
     const { setCameraWatchNoter } = await import("../voice/voice-session/camera-watch.js");
     setCameraWatchNoter((sessionId, text) => {
       const session = getOrCreateSession(sessionId);
-      session.messages.push({ role: "assistant", content: text });
+      session.messages.push(markAppWritten({ role: "assistant", content: text }));
       session.updatedAt = Date.now();
       void saveSession(session);
     });

@@ -2,6 +2,7 @@ import { keepOnlyFromSource, sessionOutputSource } from "../security/secrets/ind
 import { join } from "node:path";
 import type { SessionStore, MemoryIndex } from "../memory/index.js";
 import type { Session } from "../types.js";
+import { markAppWritten } from "../harness-rows.js";
 import { setSessionProject } from "../session/project.js";
 import { isSyntheticSessionId } from "../memory/synthetic-sessions.js";
 import { isListedChat } from "../session/remove.js";
@@ -46,8 +47,9 @@ export interface SessionHelpers {
    * Waits out a turn the chat is running (that turn saves from its own copy,
    * which would drop a row written under it), then goes through the cache and
    * saveSession like a turn's own save, so the row survives the chat's next
-   * turn and every open window re-reads the chat. Nothing for a chat that
-   * does not exist.
+   * turn and every open window re-reads the chat. Marked as the app's
+   * (harness-rows.ts markAppWritten): no gate reads it as the agent's words.
+   * Nothing for a chat that does not exist.
    */
   appendAssistantRow: (id: string, content: string) => void;
 }
@@ -130,7 +132,7 @@ export function createSessionHelpers(deps: {
     void flushSession(id).then(() => {
       const session = sessions.get(id) ?? sessionStore.load(id);
       if (!session) return;
-      session.messages.push({ role: "assistant", content });
+      session.messages.push(markAppWritten({ role: "assistant", content }));
       session.updatedAt = Date.now();
       return saveSession(session);
     }).catch((e) => logger.warn(`[session] row for ${id} not written: ${(e as Error).message}`));

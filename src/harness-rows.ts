@@ -87,6 +87,29 @@ export function harnessRowKind(row: ChatCompletionMessageParam): HarnessRowKind 
   return (row as Tagged)._harness;
 }
 
+type AppWritten = ChatCompletionMessageParam & { _appWritten?: true };
+
+/**
+ * Marks an assistant row the app put in the chat: a finished worker's report,
+ * a hand-off, another agent's words in a room. The chat's own agent never said
+ * it, so a gate that reads what the agent asked must not take it for that
+ * (tool-execution/chat-consent.ts). Set where the row is written.
+ *
+ * Not a harness row: the user reads it, and it is searched and recalled as any
+ * reply is. The model is sent its text and never the mark, which an op row
+ * carries beside its content (canonical-loop/types.ts OpMessageRow).
+ */
+export function markAppWritten<T extends ChatCompletionMessageParam>(row: T): T {
+  (row as AppWritten)._appWritten = true;
+  return row;
+}
+
+/** True when the app wrote this row, or part of it: two assistant rows joined
+ *  for the providers (providers/sanitize.ts) keep the mark of either. */
+export function isAppWritten(row: ChatCompletionMessageParam): boolean {
+  return (row as AppWritten)._appWritten === true;
+}
+
 /** The user's own turns — what a human would call "the conversation". */
 export function userAuthoredRows(rows: readonly ChatCompletionMessageParam[]): ChatCompletionMessageParam[] {
   return rows.filter((row) => !isHarnessRow(row));

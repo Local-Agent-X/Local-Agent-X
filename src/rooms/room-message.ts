@@ -21,6 +21,7 @@ import { voiceOfAgent } from "../agents/personal-voice.js";
 import { invokeAgent } from "../agents/invoke.js";
 import { AgentRunStore } from "../agent-store/index.js";
 import { recordMessageProvenance } from "../memory/session-message-provenance.js";
+import { markAppWritten } from "../harness-rows.js";
 import type { SentMessageIds } from "../broker-transport/vendor/message-ids.js";
 import { roomStore } from "./room-store.js";
 import type { TaskDelegation } from "../ops/types.js";
@@ -37,7 +38,8 @@ async function appendRow(ctx: SessionCtx, chatId: string, role: "user" | "assist
   const session = ctx.getOrCreateSession(chatId);
   const row = { role, content };
   recordMessageProvenance(row, { sentIds });
-  session.messages.push(row);
+  // Another agent's or a helper's words, never the reply of the agent whose chat this is.
+  session.messages.push(role === "assistant" ? markAppWritten(row) : row);
   session.updatedAt = Date.now();
   await ctx.saveSession(session);
   ctx.broadcastAll({ type: "history_changed", sessionId: chatId });

@@ -8,7 +8,7 @@
 // agent runner kept a copy of this function that wrote harness rows untagged,
 // so inside its run a nudge, recall or digest row read as the user's own words.
 
-import { harnessRowKind, isHarnessRow } from "../../harness-rows.js";
+import { harnessRowKind, isAppWritten, isHarnessRow } from "../../harness-rows.js";
 import { randomUUID } from "node:crypto";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { PreparedAgentRequest } from "../../agent-request/types.js";
@@ -137,6 +137,7 @@ export function seedOpMessages(opId: string, prepared: SeededConversation, curre
       role,
       content,
       createdAt: new Date().toISOString(),
+      ...(isAppWritten(msg) ? { appWritten: true as const } : {}),
     };
     appendOpMessage(row);
     seqInTurn += 1;

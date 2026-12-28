@@ -303,6 +303,9 @@ export interface OpMessageRow {
    *  the model is shown: buildTurnInput copies the row's fields by name and
    *  leaves this one out, for every provider. */
   sentIds?: SentMessageIds;
+  /** The app wrote this assistant row, or part of it (harness-rows.ts
+   *  markAppWritten). Beside `content` for the same reason as `sentIds`. */
+  appWritten?: true;
 }
 
 // ── op_events row (PRD §12) ───────────────────────────────────────────────

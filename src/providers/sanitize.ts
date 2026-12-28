@@ -1,5 +1,5 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
-import { isHarnessRow } from "../harness-rows.js";
+import { isAppWritten, isHarnessRow, markAppWritten } from "../harness-rows.js";
 import { addSearches, searchesOn } from "./provider-search-history.js";
 import { MODEL_REFUSAL_CODE } from "../canonical-loop/public/model-stop.js";
 import {
@@ -374,7 +374,9 @@ export function sanitizeHistory(history: ChatCompletionMessageParam[]): ChatComp
       // enforceMarkerInvariant returns the original when nothing applies);
       // mutating it would persist the merged text into stored history and the
       // reloaded transcript would show the boundary sentence twice.
-      coalesced[coalesced.length - 1] = addSearches({ ...last, content: `${last.content}\n${m.content}` } as ChatCompletionMessageParam, searchesOn(m));
+      const joined = addSearches({ ...last, content: `${last.content}\n${m.content}` } as ChatCompletionMessageParam, searchesOn(m));
+      // Part of the joined text is the app's, whichever row brought it.
+      coalesced[coalesced.length - 1] = isAppWritten(m) ? markAppWritten(joined) : joined;
       continue;
     }
     coalesced.push(m);

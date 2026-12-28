@@ -4,7 +4,7 @@
 // turn-end (outbound: canonical → OpenAI, via opMessageRowToChatParam,
 // for appending to per-session.messages history).
 
-import { isHarnessRowKind, markHarnessRow } from "../../harness-rows.js";
+import { isHarnessRowKind, markAppWritten, markHarnessRow } from "../../harness-rows.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { OpMessageRow } from "../types.js";
 import type { ToolBlockRecord } from "../../types.js";
@@ -161,7 +161,8 @@ export function opMessageRowToChatParam(row: OpMessageRow): ChatCompletionMessag
       } as ChatCompletionMessageParam, searches);
     }
     if (!text) return null;
-    return addSearches({ role: "assistant", content: text }, searches);
+    const said = addSearches({ role: "assistant", content: text }, searches);
+    return row.appWritten ? markAppWritten(said) : said;
   }
   if (row.role === "tool_result") {
     // Tool result rows have two shapes:

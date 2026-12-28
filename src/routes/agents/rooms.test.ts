@@ -17,7 +17,8 @@ const { AgentTemplateStore } = await import("../../agent-store/index.js");
 const personal = await import("../../agents/personal.js");
 const { createRoomStore, _setRoomStoreForTest, roomStore } = await import("../../rooms/room-store.js");
 const { handleRoomRoutes, ROOMS_CHANGED_FRAME } = await import("./rooms.js");
-const { takeRoomMessage } = await import("../../rooms/room-message.js");
+const { roomDeps, takeRoomMessage } = await import("../../rooms/room-message.js");
+const { isAppWritten } = await import("../../harness-rows.js");
 const { messageProvenance } = await import("../../memory/session-message-provenance.js");
 
 type Args = Parameters<typeof handleRoomRoutes>;
@@ -149,6 +150,14 @@ describe("a message in a room's chat", () => {
     expect(await takeRoomMessage(ctx, made.chatId, "what's left to do?", taken)).toBe(false);
     expect(taken).not.toHaveBeenCalled();
     expect(saved.get(made.chatId)!.messages).toEqual([]);
+  });
+
+  it("an agent's reply posted there is not the words of the main agent, whose chat it is", async () => {
+    const made = (await call("POST", "/api/rooms", { title: "Shop week", members: [bob] })).body.room!;
+    await takeRoomMessage(ctx, made.chatId, "@Bob morning", vi.fn());
+    await roomDeps(ctx).post(made.chatId, "**Bob:** Shall I clear `old-tags`?");
+    const rows = saved.get(made.chatId)!.messages as unknown as Parameters<typeof isAppWritten>[0][];
+    expect([rows[0], rows.at(-1)!].map((m) => [m.role, isAppWritten(m)])).toEqual([["user", false], ["assistant", true]]);
   });
 
   it("any other chat's is left to the main agent", async () => {

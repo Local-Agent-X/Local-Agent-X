@@ -11,7 +11,7 @@ vi.mock("./tools/shared.js", async (importOriginal) => {
   return {
     ...actual,
     async configureDelegatedRuntime(op: Op) {
-      const { registerAdapterForOp } = await import("../canonical-loop/runtime.js");
+      const { registerAdapterForOp } = await import("../canonical-loop/public/delegated-runtime.js");
       op.model = "short-request-model";
       registerAdapterForOp(op.id, () => ({
         name: "short-request",

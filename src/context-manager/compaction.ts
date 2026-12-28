@@ -6,6 +6,7 @@ import { searchesOn, searchRecord } from "../providers/provider-search-history.j
 import { guardedRewrite } from "./llm-rewrite-guard.js";
 import { runForSession } from "../session/private-session.js";
 import { currentSummaryBudget, LOCAL_SUMMARY_BUDGET, type SummaryBudget } from "./summary-budget.js";
+import { cutOpeningRow, DEFAULT_CARRY_CHARS, earlierSummaryText, isNothingNotable, leadingSystemRows, splitOpeningBriefs } from "./opening-rows.js";
 
 const logger = createLogger("context-manager");
 
@@ -35,6 +36,9 @@ Rules:
  * primitive — consumed by the canonical loop's history compaction
  * (turn-loop/compact-history.ts), the chat-lane digest (providers/sanitize.ts),
  * and the /api/compact route.
+ *
+ * A handoff brief the chat opened on comes back in front of the summary, whole
+ * or cut to `carryChars` (opening-rows.ts).
  */
 export function summarizeOldMessages(
   oldMessages: ChatCompletionMessageParam[],
@@ -47,16 +51,40 @@ export function summarizeOldMessages(
      *  summarizer then reads and writes in proportion (summary-budget.ts).
      *  Absent → the local bound. */
     windowTokens?: number;
+    /** How long a carried brief may be, from a caller that knows the room the
+     *  chat has. Absent → DEFAULT_CARRY_CHARS. */
+    carryChars?: number;
   },
 ): Promise<string | null> {
-  return runForSession(opts.sessionId ?? undefined, () => writeSummary(oldMessages, opts.windowTokens));
+  return runForSession(opts.sessionId ?? undefined, () => writeSummary(oldMessages, opts.windowTokens, opts.carryChars));
 }
 
-async function writeSummary(oldMessages: ChatCompletionMessageParam[], windowTokens: number | undefined): Promise<string | null> {
+async function writeSummary(oldMessages: ChatCompletionMessageParam[], windowTokens: number | undefined, carryChars = DEFAULT_CARRY_CHARS): Promise<string | null> {
   const budget = await currentSummaryBudget(windowTokens);
-  const transcript = buildSummaryTranscript(oldMessages, budget);
+  const { briefs, rest } = splitOpeningBriefs(oldMessages);
+  const each = Math.floor(carryChars / Math.max(1, briefs.length));
+  // A cut shorter than a summary says less than one: the summarizer reads the
+  // brief then, and only the note naming its file is carried.
+  const carries = each >= budget.replyChars || briefs.every((m) => messageText(m).length <= each);
+  const carried = briefs.map((m) => cutOpeningRow(messageText(m), carries ? each : 0));
+  const segment = carries ? rest : oldMessages;
+  if (segment.length === 0) return carried.join("\n\n") || null;
+  let summary = await summarizeSegment(segment, budget);
+  // Nothing to add to what the segment opened on: that still stands.
+  if (summary && isNothingNotable(summary)) summary = earlierWords(segment, budget.replyChars) || summary;
+  return summary && [...carried, summary].join("\n\n");
+}
 
-  const basePrompt = `Conversation segment to summarize (${oldMessages.length} messages):\n\n${transcript}`;
+/** What the rows a segment opens on say, in at most `maxChars`. */
+function earlierWords(segment: ChatCompletionMessageParam[], maxChars: number): string {
+  const said = segment.slice(0, leadingSystemRows(segment)).map((m) => earlierSummaryText(messageText(m)));
+  return cutOpeningRow(said.filter((text) => !isNothingNotable(text)).join("\n\n"), maxChars);
+}
+
+async function summarizeSegment(segment: ChatCompletionMessageParam[], budget: SummaryBudget): Promise<string | null> {
+  const transcript = buildSummaryTranscript(segment, budget);
+
+  const basePrompt = `Conversation segment to summarize (${segment.length} messages):\n\n${transcript}`;
 
   try {
     const { classifyWithLLM } = await import("../classifiers/classify-with-llm.js");
@@ -94,7 +122,7 @@ async function writeSummary(oldMessages: ChatCompletionMessageParam[], windowTok
             return trimmed.length > 0 ? trimmed : null;
           },
         }),
-      { maxAttempts: 2, validate: (text) => summaryRejection(text, oldMessages) },
+      { maxAttempts: 2, validate: (text) => summaryRejection(text, segment) },
     );
   } catch (e) {
     logger.warn(`[context] LLM compaction call failed: ${(e as Error).message}`);
@@ -129,7 +157,8 @@ function clip(text: string, max: number): string {
 /** Bounded `[role]: text` transcript. Tool results (role "tool", or the
  *  canonical loop's "[tool result]"-prefixed user rows) are clipped hardest; if
  *  it still exceeds the budget, the oldest non-user rows are dropped first and
- *  user rows only after those run out.
+ *  user rows only after those run out. The system rows it opens on share half
+ *  the budget and are never dropped (opening-rows.ts).
  *
  *  A tool row's framing is dropped before the clip so the budget buys the
  *  tool's OUTPUT. memory_search wraps its hits in ~480 characters of harness
@@ -142,8 +171,10 @@ function clip(text: string, max: number): string {
  *  changed nothing, a call that never got a result): it is the one part of
  *  the row a summary must not lose, so it follows the clipped output whole. */
 export function buildSummaryTranscript(messages: ChatCompletionMessageParam[], budget: SummaryBudget = LOCAL_SUMMARY_BUDGET): string {
-  const rows = messages.map((m) => {
+  const lead = leadingSystemRows(messages);
+  const rows = messages.map((m, i) => {
     const text = messageText(m);
+    if (i < lead) return { line: `[${m.role}]: ${cutOpeningRow(text, Math.floor(budget.transcriptChars / 2 / lead))}`, isUser: false, opening: true, dropped: false };
     const kind = m.role === "tool" || text.startsWith(TOOL_RESULT_ROW_PREFIX) ? "tool" : m.role === "user" ? "user" : "assistant";
     const body = kind === "tool" ? stripHarnessMarkers(text).trim() : text;
     // What the harness stated about the call is kept whole, after the clip:
@@ -151,13 +182,13 @@ export function buildSummaryTranscript(messages: ChatCompletionMessageParam[], b
     // A search the provider ran is on the reply's row, not in its words.
     const facts = kind === "tool" ? factNotesIn(text) : [searchRecord(searchesOn(m))];
     const line = [clip(body, budget.rowChars[kind]), ...facts].filter(Boolean).join(" ");
-    return { line: `[${m.role}]: ${line}`, isUser: kind === "user", dropped: false };
+    return { line: `[${m.role}]: ${line}`, isUser: kind === "user", opening: false, dropped: false };
   });
   let total = rows.reduce((sum, r) => sum + r.line.length + 2, 0);
   for (const dropUsers of [false, true]) {
     for (const row of rows) {
       if (total <= budget.transcriptChars) break;
-      if (row.dropped || row.isUser !== dropUsers) continue;
+      if (row.opening || row.dropped || row.isUser !== dropUsers) continue;
       row.dropped = true;
       total -= row.line.length + 2;
     }
@@ -204,7 +235,7 @@ function hasSubstance(messages: ChatCompletionMessageParam[]): boolean {
 
 /** Why this summary is unusable, or null when it stands. */
 function summaryRejection(text: string, messages: ChatCompletionMessageParam[]): string | null {
-  if (/^\s*NOTHING_NOTABLE\s*$/i.test(text) && hasSubstance(messages)) {
+  if (isNothingNotable(text) && hasSubstance(messages)) {
     return `the segment is ${messages.length} messages of real work (file reads, commands, results) — summarize what was decided, what is still outstanding, and what you were in the middle of`;
   }
   return transcriptEchoError(text);

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { summarizeOldMessages } from "../../context-manager/compaction.js";
+import { briefToSave, splitOpeningBriefs } from "../../context-manager/opening-rows.js";
 import { ContinueInNewChatSchema, validateBody } from "../../route-schemas.js";
 import type { ServerContext } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
@@ -8,6 +9,8 @@ import { isPrivateSession, keepCopyPrivate } from "../../session/private-session
 import { hasActiveTurn } from "../../session/turn-lock.js";
 
 const NO_PRIVATE_SUMMARY = "This chat is private, so only a model on this machine may summarize it, and none answered. Pick a local model for this chat and try again.";
+
+const hasMessages = (ctx: ServerContext, id: string): boolean => ctx.getOrCreateSession(id).messages.length > 0;
 
 /**
  * POST /api/compact/continue — carry a long chat into a new one as a summary.
@@ -35,17 +38,22 @@ export async function handleContinueInNewChatRoute(
   if (hasActiveTurn(sessionId)) { json(200, { ok: false, reason: "A turn is running. Continue in a new chat when it finishes." }); return true; }
   const from = ctx.getOrCreateSession(sessionId);
   if (from.messages.length < 2) { json(200, { ok: false, reason: "Nothing to carry over yet." }); return true; }
-  const target = ctx.getOrCreateSession(newSessionId);
-  if (target.messages.length > 0) { json(200, { ok: false, reason: "The new chat already has messages." }); return true; }
+  if (hasMessages(ctx, newSessionId)) { json(200, { ok: false, reason: "The new chat already has messages." }); return true; }
 
-  const summary = await summarizeOldMessages(from.messages, { sessionId });
+  // A handoff brief keeps its own row beside the summary.
+  const { briefs, rest } = splitOpeningBriefs(from.messages);
+  const summary = await summarizeOldMessages(rest, { sessionId });
   if (!summary) { json(200, { ok: false, reason: isPrivateSession(sessionId) ? NO_PRIVATE_SUMMARY : "The summary could not be written (the model did not answer). Try again, or use Compact." }); return true; }
+  // A message sent in the new chat while the summary was written is kept.
+  await ctx.flushSession(newSessionId);
+  if (hasActiveTurn(newSessionId) || hasMessages(ctx, newSessionId)) { json(200, { ok: false, reason: "The new chat already has messages." }); return true; }
+  const target = ctx.getOrCreateSession(newSessionId);
   // Before the summary is in it: the new chat holds the old one's content.
   keepCopyPrivate(sessionId, newSessionId);
   target.messages = [{
     role: "system",
     content: `[CONTINUED FROM AN EARLIER CHAT — its ${from.messages.length} messages, summarized]\n${summary}\n[END OF SUMMARY — the conversation continues here]`,
-  }];
+  }, ...structuredClone(briefs.map(briefToSave))];
   target.updatedAt = Date.now();
   ctx.sessionStore.save(target);
   json(200, { ok: true, carried: from.messages.length, summaryChars: summary.length });

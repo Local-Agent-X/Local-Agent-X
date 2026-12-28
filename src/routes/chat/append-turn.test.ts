@@ -16,7 +16,6 @@ vi.mock("../../context-manager/compaction.js", async (importOriginal) => ({
 }));
 
 import { turnHistory } from "../../agent-request/prepare-request/turn-history.js";
-import { foldSystemRowsIntoPrompt } from "../../canonical-loop/chat-runner/message-convert.js";
 import { getRuntimeConfig } from "../../config.js";
 import { SessionStore } from "../../memory/session-store.js";
 import { SecurityLayer } from "../../security/layer/index.js";
@@ -98,10 +97,10 @@ async function compacted(): Promise<string> {
   return "chat-old";
 }
 
-/** The system prompt a turn in this chat would send, as chat turns build it. */
+/** The system rows a turn in this chat would send, which chat turns put in the system prompt. */
 async function promptSent(id: string): Promise<string> {
   const { messages } = await turnHistory({ sessionMessages: store.load(id)!.messages }, { provider: "anthropic", model: "claude-opus-5-5" });
-  return foldSystemRowsIntoPrompt("BASE", messages);
+  return messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
 }
 
 describe("the row a chat opens on stays through its turns", () => {

@@ -2,8 +2,11 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { summarizeOldMessages } from "../../context-manager/compaction.js";
 import { MANUAL_COMPACT_KEEP_RECENT } from "../../context-manager/compaction-policy.js";
+import { briefToSave, earlierSummaryText, isNothingNotable, splitOpeningBriefs } from "../../context-manager/opening-rows.js";
+import { messageProvenance } from "../../memory/session-message-provenance.js";
 import { CompactSchema, validateBody } from "../../route-schemas.js";
 import type { ServerContext } from "../../server-context.js";
+import type { Session } from "../../types.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import { hasActiveTurn } from "../../session/turn-lock.js";
 import { holdTurnsDuring, isCompactionHeld } from "../../session/compaction-hold.js";
@@ -44,23 +47,32 @@ export async function handleCompactRoute(
 }
 
 const TURN_RUNNING = "A turn is running. Compact when it finishes.";
+const TRANSCRIPT_CHANGED = "This chat changed while it was being compacted, so nothing was compacted. Press Compact again.";
+
+/** Whether `now` is still the transcript `copied` was taken from. The same
+ *  objects, or, when the chat was read back from disk, the same messages. */
+function sameTranscript(copied: Session["messages"], now: Session["messages"]): boolean {
+  return copied.length === now.length && copied.every((m, i) => m === now[i]
+    || (messageProvenance(m)?.id === messageProvenance(now[i])?.id && JSON.stringify(m) === JSON.stringify(now[i])));
+}
 
 /** Summarize the older part of the transcript and save the shortened one.
  *  Runs inside the compaction hold, so no new turn reads the transcript
  *  until it returns. */
 async function compactSession(ctx: ServerContext, sessionId: string): Promise<Record<string, unknown>> {
-  const session = ctx.getOrCreateSession(sessionId);
-  if (session.messages.length < 10) {
-    return { ok: false, reason: `Only ${session.messages.length} messages (need 10+)` };
+  const copied = [...ctx.getOrCreateSession(sessionId).messages];
+  if (copied.length < 10) {
+    return { ok: false, reason: `Only ${copied.length} messages (need 10+)` };
   }
 
-  const KEEP_RECENT = Math.min(MANUAL_COMPACT_KEEP_RECENT, session.messages.length - 5);
-  let cutIdx = Math.max(0, session.messages.length - KEEP_RECENT);
-  for (let i = cutIdx; i < session.messages.length; i++) {
-    if (session.messages[i].role === "user") { cutIdx = i; break; }
+  const KEEP_RECENT = Math.min(MANUAL_COMPACT_KEEP_RECENT, copied.length - 5);
+  let cutIdx = Math.max(0, copied.length - KEEP_RECENT);
+  for (let i = cutIdx; i < copied.length; i++) {
+    if (copied[i].role === "user") { cutIdx = i; break; }
   }
-  const oldMessages = session.messages.slice(0, cutIdx);
-  const recentMessages = session.messages.slice(cutIdx);
+  // A handoff brief keeps its own row beside the summary.
+  const { briefs, rest: oldMessages } = splitOpeningBriefs(copied.slice(0, cutIdx));
+  const recentMessages = copied.slice(cutIdx);
 
   // Prefer the canonical LLM summary — the same path the automatic per-turn
   // compaction uses — so the button produces a real digest, not a flat quote
@@ -70,7 +82,11 @@ async function compactSession(ctx: ServerContext, sessionId: string): Promise<Re
   if (!summaryBody) {
     const lines: string[] = [];
     for (const m of oldMessages) {
-      if (m.role === "user" && typeof m.content === "string") {
+      if (m.role === "system" && typeof m.content === "string") {
+        // An earlier summary is the only copy of what it says: kept whole.
+        const said = earlierSummaryText(m.content);
+        if (!isNothingNotable(said)) lines.push(said);
+      } else if (m.role === "user" && typeof m.content === "string") {
         lines.push(`[User] ${m.content.slice(0, 200).replace(/\n/g, " ")}`);
       } else if (m.role === "assistant" && typeof m.content === "string") {
         lines.push(`[Agent] ${m.content.split("\n").filter(l => l.trim()).slice(0, 2).join(" ").slice(0, 200)}`);
@@ -79,14 +95,22 @@ async function compactSession(ctx: ServerContext, sessionId: string): Promise<Re
     summaryBody = lines.join("\n");
   }
   // The summary takes seconds; a turn started meanwhile owns the transcript.
+  await ctx.flushSession(sessionId);
   if (hasActiveTurn(sessionId)) return { ok: false, reason: TURN_RUNNING };
+  // One that started and ended meanwhile left rows this copy does not have.
+  const session = ctx.getOrCreateSession(sessionId);
+  if (!sameTranscript(copied, session.messages)) return { ok: false, reason: TRANSCRIPT_CHANGED };
   const compactSummary =
     `[COMPACTED CONTEXT — ${oldMessages.length} messages summarized]\n${summaryBody}\n[END COMPACTED CONTEXT — ${recentMessages.length} recent messages follow]`;
 
   session.messages = [
+    // First: the session log knows a compacted chat by its first row.
     { role: "system", content: compactSummary },
+    ...briefs.map(briefToSave),
     ...recentMessages,
   ];
+  // It counts rows of the transcript just replaced.
+  delete session.compactionCheckpoint;
   session.updatedAt = Date.now();
   ctx.sessionStore.save(session);
 

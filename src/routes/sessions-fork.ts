@@ -113,8 +113,11 @@ export async function handleSessionFork(req: IncomingMessage, res: ServerRespons
   let sliceEnd = atIndex + 1;
   while (sliceEnd > 0 && isHarnessRow(source.messages[sliceEnd - 1])) sliceEnd--;
   // A handoff opens on the brief, as the leading system row compaction uses.
+  // The row's path is read back by what surrounds it (context-manager/opening-rows.ts),
+  // so the title may not hold a line break or the quote that ends it.
+  const titled = source.title.replace(/\s*[\r\n\u2028\u2029]+\s*/g, " ").replace(/"/g, "'");
   const forkedMessages = handoff
-    ? [{ role: "system", content: `[HANDOFF from the chat "${source.title}" — the brief below is where this work stands; it is also at ${handoff.briefPath}]\n${handoff.brief}\n[END HANDOFF]` }]
+    ? [{ role: "system", content: `[HANDOFF from the chat "${titled}" — the brief below is where this work stands; it is also at ${handoff.briefPath}]\n${handoff.brief}\n[END HANDOFF]` }]
     : source.messages.slice(0, sliceEnd);
   const projectId = handoff ? (await codeFolderProject(handoff.folder, ctx.projectStore)).id : source.projectId;
   const forkSession = {

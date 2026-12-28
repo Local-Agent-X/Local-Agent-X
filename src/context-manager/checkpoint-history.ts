@@ -23,6 +23,7 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { Session } from "../types.js";
 import { totalTokens } from "./token-estimation.js";
+import { LOCAL_SUMMARY_BUDGET } from "./summary-budget.js";
 import { summarizeOldMessages } from "./compaction.js";
 import { pruneFinishedTurnToolResults } from "./prune-tool-results.js";
 import { shortenSpentAppRequests } from "./spent-app-requests.js";
@@ -36,6 +37,9 @@ import {
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("context-manager.checkpoint-history");
+
+/** Characters a token, as estimateTokens counts them. */
+const CHARS_PER_TOKEN = 3.5;
 
 export interface CheckpointedHistory {
   /** What to send: [summary row?, ...verbatim tail]. */
@@ -131,12 +135,22 @@ export async function checkpointedHistory(
   // churn the prefix.
   const from = existing?.coversThrough ?? 0;
   const tailSinceCheckpoint = messages.length - from;
-  if (existing && tailSinceCheckpoint < CHECKPOINT_REFRESH_MIN_GROWTH) return { messages: applied };
-
   const coversThrough = Math.max(from, messages.length - CHECKPOINT_KEEP_RECENT);
-  if (coversThrough <= from) return { messages: applied };
+  // What the messages kept verbatim leave of the budget. A brief gets at most
+  // half of it, and never the room the summary needs, so the folded chat is
+  // under its line with space to grow before the next fold.
+  const room = CHARS_PER_TOKEN * (budget - totalTokens(applyCheckpoint(messages, { summary: "", coversThrough }, modelWindowTokens)));
+  const carryChars = Math.max(0, Math.floor(Math.min(room / 2, room - LOCAL_SUMMARY_BUDGET.replyChars)));
+  // A brief carried under a larger model's window is what overfills this one:
+  // that is worth a new cut however little the tail has grown.
+  const outgrown = existing !== undefined && from <= messages.length
+    && existing.summary.length > carryChars + 2 * LOCAL_SUMMARY_BUDGET.replyChars;
+  if (!outgrown) {
+    if (existing && tailSinceCheckpoint < CHECKPOINT_REFRESH_MIN_GROWTH) return { messages: applied };
+    if (coversThrough <= from) return { messages: applied };
+  }
 
-  const summary = await summarizeOldMessages(messages.slice(0, coversThrough), { sessionId: opts.sessionId ?? null });
+  const summary = await summarizeOldMessages(messages.slice(0, coversThrough), { sessionId: opts.sessionId ?? null, carryChars });
   if (!summary) {
     // A failed summarize is not a reason to drop the user's conversation: send
     // what we have and let the turn-loop's in-op compaction bound the request.

@@ -17,6 +17,7 @@ import { clip, peerAskedSentence } from "./producers.js";
 import { boundAgentLabel } from "../session/agent-binding.js";
 import { readAskRecords } from "../tool-execution/standing-asks.js";
 import { floorLinesOf } from "../tool-execution/owner-yes.js";
+import { shownText } from "../tool-execution/card-words.js";
 import type { DeferredCallRecord, InboxAction, InboxItem, InboxLink, InboxResolution, StoredInboxItem } from "./types.js";
 
 export const APPROVAL_ACTIONS: InboxAction[] = [{ id: "approve", label: "Approve" }, { id: "decline", label: "Decline" }];
@@ -104,7 +105,7 @@ function approveSentence(call: DeferredCallRecord): string {
  *  needed them, and what Approve does. */
 function approvalBody(call: DeferredCallRecord, edited: boolean): string {
   const floors = floorLinesOf(readAskRecords(call.asks) ?? []);
-  return [
+  return shownText([
     ...(call.askedBy ? [peerAskedSentence(call.askedBy), ""] : []),
     ...(floors.length > 0 ? [...floors, ""] : []),
     `Tool: ${call.toolName}`,
@@ -114,7 +115,7 @@ function approvalBody(call: DeferredCallRecord, edited: boolean): string {
     `Why it needs you: ${redactString(clip(call.reason, 600)).redacted}`,
     "",
     approveSentence(call),
-  ].join("\n");
+  ].join("\n"));
 }
 
 /** Park a call for the user's yes. Returns the item, or null when the inbox

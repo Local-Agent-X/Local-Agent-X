@@ -7,12 +7,39 @@
  *
  * A question said out loud always says the call itself, whole: a reason with
  * no call is not something a person can say yes to.
+ *
+ * Text that is not ours is made safe to show here too: `quotedName` for a name
+ * a page or a service gave (it cannot close its quotes and go on in our voice),
+ * `shownText` for everything a card or an inbox item says (nothing in it turns
+ * the text around it or hides).
  */
 import { floorLinesOf, type AskRecord } from "./owner-yes.js";
 
 /** The most of a call that is said out loud beside a floor's sentences, or
  *  shown on Handler mode's orb: about twenty seconds. */
 export const SPOKEN_CHARS = 300;
+
+/** Characters that show as nothing and change how the text around them reads:
+ *  what turns the reading direction, and control characters but line breaks and
+ *  tabs. */
+const DIRECTION = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const CONTROL = /[^\P{Cc}\n\t]/gu;
+export const shownText = (text: string): string => text.replace(DIRECTION, "").replace(/\r\n?/g, "\n").replace(CONTROL, " ");
+
+const HIDDEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+/** Unicode's own double quotation marks, and the signs drawn like one. */
+const DOUBLE_QUOTES = /["\u00AB\u00BB\u02BA\u02DD\u02EE\u05F4\u201C-\u201F\u2033\u2036\u275D\u275E\u2E42\u3003\u301D-\u301F\uFF02]|''|[\u2018\u2019]{2}/g;
+const NAME_CHARS = 160;
+
+/** A name a page or a service gave, on one line, nothing hidden in it, and
+ *  without a double quotation mark of its own. */
+export function shownName(name: string): string {
+  const line = flat(name.replace(HIDDEN, "").replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").replace(DOUBLE_QUOTES, "'"));
+  return line.length > NAME_CHARS ? `${line.slice(0, NAME_CHARS - 1)}…` : line;
+}
+
+/** The same in quotation marks, for a sentence of ours. */
+export const quotedName = (name: string): string => `"${shownName(name)}"`;
 
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
 
@@ -33,10 +60,11 @@ export interface CardWords {
 export function cardWords(card: { asks: readonly AskRecord[]; context: string; action?: string; asker?: string }): CardWords {
   const floors = floorLinesOf(card.asks);
   const lead = [card.asker, ...floors].filter(Boolean).join(" ");
-  const context = `${lead}${lead && card.context ? " " : ""}${card.context}`;
+  const said = shownText(card.context);
+  const context = `${lead}${lead && said ? " " : ""}${said}`;
   if (floors.length === 0) return { context };
-  const action = flat(card.action ?? "");
-  const reasoned = flat(card.context).includes(action) ? flat(card.context) : `${flat(card.context)} ${action}`;
+  const action = flat(shownText(card.action ?? ""));
+  const reasoned = flat(said).includes(action) ? flat(said) : `${flat(said)} ${action}`;
   const says = action && [reasoned, action].find((text) => text.length <= SPOKEN_CHARS);
   return { context, spoken: says ? `${lead} ${says}` : "" };
 }

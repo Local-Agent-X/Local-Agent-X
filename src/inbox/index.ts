@@ -7,6 +7,7 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { createLogger } from "../logger.js";
 import { EventBus } from "../event-bus.js";
 import { createInboxStore, type InboxStore } from "./store.js";
+import { shownText } from "../tool-execution/card-words.js";
 import { boundAgentLabel } from "../session/agent-binding.js";
 import type { InboxCounts, InboxFrame, InboxInput, InboxItem, StoredInboxItem } from "./types.js";
 
@@ -74,7 +75,7 @@ export function postToInbox(input: InboxInput): InboxItem | null {
     // An item that belongs to a personal agent's session (the run that parked
     // a call, the chat a job reported to) says which agent it is from.
     const from = input.from ?? boundAgentLabel(input.deferredCall?.sessionId) ?? boundAgentLabel(input.link?.sessionId);
-    const { item, created, changed, replaced } = store.post(from ? { ...input, from } : input);
+    const { item, created, changed, replaced } = store.post({ ...input, title: shownText(input.title), body: shownText(input.body), ...(from ? { from } : {}) });
     const view = toInboxView(item);
     if (replaced) {
       broadcast({ type: "inbox_changed", action: "dismiss", id: replaced, ...store.counts() })

@@ -6,6 +6,7 @@
 
 import { postToInbox, resolveInboxWhere } from "./index.js";
 import { boundAgentOf } from "../session/agent-binding.js";
+import { quotedName, shownName } from "../tool-execution/card-words.js";
 import type { InboxFrom, InboxLink } from "./types.js";
 
 /** Whitespace collapsed to one line, cut at `max` characters. */
@@ -252,7 +253,7 @@ export function inboxImportantMail(m: {
   return postToInbox({
     kind: "agent-message",
     title: clip(`${sender}: ${m.subject}`, 120),
-    body: `${m.why}\n\nFrom ${m.from}, "${m.subject}".${where} Ask in chat to read or answer it.`,
+    body: `${m.why}\n\nFrom ${shownName(m.from)}, ${quotedName(m.subject)}.${where} Ask in chat to read or answer it.`,
     needsYou: false,
     key: mailAlertKey(m.account, m.id),
     // The user says whether it was worth telling them (mail-watch-ratings.ts).

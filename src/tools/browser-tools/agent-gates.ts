@@ -35,6 +35,7 @@ import { blocked, declined, needsUser } from "../result-helpers.js";
 import { profileAsk, trustedSiteSettles } from "../../tool-execution/standing-asks.js";
 import { everyReason, whoAsks } from "../../tool-execution/ask-reasons.js";
 import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
+import { shownName, quotedName } from "../../tool-execution/card-words.js";
 import { siteNameOf } from "./money-ask.js";
 
 /** What an agent may still do while it stands on a page of a blocked site: leave. */
@@ -179,10 +180,10 @@ export async function agentCommitGate(
   // and so is taking a line back off what it is filling in.
   // Deleting, paying, sending a message and publishing still ask, there too.
   if ((asks.every(trustedSiteSettles) || removesALine(commit.label)) && boundAgentReadOnlyTrusted(sessionId, [site])) return null;
-  const ask = `Press "${commit.label}" on ${site}. This would ${commit.kind.doing} there. ${everyReason(asks, whoAsks(sessionId, workOfArgs(args)))}`;
+  const ask = `Press ${quotedName(commit.label)} on ${site}. This would ${commit.kind.doing} there. ${everyReason(asks, whoAsks(sessionId, workOfArgs(args)))}`;
   if (!onEvent || unattendedCall(args)) {
     return needsUser(blocked(
-      `BLOCKED: pressing "${commit.label}" on ${site} would ${commit.kind.doing}, and that waits for the user's yes.`,
+      `BLOCKED: pressing ${quotedName(commit.label)} on ${site} would ${commit.kind.doing}, and that waits for the user's yes.`,
       { layer: "browser-agent-commit", browserStatus: "approval-required", recovery: "This run cannot ask the user. Leave everything ready (the draft written, the form filled) and say in your report what is waiting; their Approve in the inbox presses it once." },
     ), ask, asks);
   }
@@ -191,7 +192,7 @@ export async function agentCommitGate(
     toolCallId: toolCallIdOf(args) ?? `browser-commit-${sessionId}`,
     sessionId,
     context: `${ask} Approve only if this is what you want done.`,
-    args: { action, site, control: commit.label },
+    args: { action, site, control: shownName(commit.label) },
     alwaysAsk: true,
     asks,
     action: ask,
@@ -199,7 +200,7 @@ export async function agentCommitGate(
   });
   if (outcome.approved) return null;
   return declined(
-    `The user did not approve pressing "${commit.label}" on ${site}; it was not pressed. Do not press it another way. Ask them what they want.`,
+    `The user did not approve pressing ${quotedName(commit.label)} on ${site}; it was not pressed. Do not press it another way. Ask them what they want.`,
     { layer: "browser-agent-commit", browserStatus: "declined" },
   );
 }

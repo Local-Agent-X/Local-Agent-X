@@ -17,6 +17,7 @@
  * One extra question costs the user a "yes"; a missed one sends.
  */
 import { getRuntimeConfig } from "../config.js";
+import { shownName } from "../tool-execution/card-words.js";
 import { isDriveTurn } from "./turn-surface.js";
 
 const CLICKS = new Set(["click", "double_click"]);
@@ -47,7 +48,7 @@ export function commitQuestion(args: Record<string, unknown>): string | null {
   const commits = typeof args.commits === "string" ? oneLine(args.commits, 120).replace(/[.?!]+$/, "") : "";
   if (commits) return `Should I ${commits.charAt(0).toLowerCase()}${commits.slice(1)}?`;
   const control = typeof args.control === "string" ? oneLine(args.control, 80) : "";
-  if (control && CLICKS.has(String(args.action)) && namesACommit(control)) return `Should I click “${control}”?`;
+  if (control && CLICKS.has(String(args.action)) && namesACommit(control)) return `Should I click “${shownName(control)}”?`;
   return null;
 }
 

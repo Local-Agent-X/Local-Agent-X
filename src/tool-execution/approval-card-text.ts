@@ -25,6 +25,7 @@ import { proofText } from "../security/layer/shell-proof-text.js";
 import { argsLine } from "./approval-context.js";
 import { asSentence } from "./standing-asks.js";
 import { andList } from "./ask-texts.js";
+import { quotedName } from "./card-words.js";
 
 /** The destructive reasons that are not deletes (approval-decision.ts
  *  DESTRUCTIVE_COMMAND_PATTERNS), each in plain words. A delete's words come
@@ -42,7 +43,7 @@ const PLAIN: Record<string, string> = {
 const NAMED_TARGETS = 6;
 
 function list(items: string[]): string {
-  const shown = items.slice(0, NAMED_TARGETS).map((t) => `"${t}"`);
+  const shown = items.slice(0, NAMED_TARGETS).map(quotedName);
   if (items.length > NAMED_TARGETS) shown.push(`${items.length - NAMED_TARGETS} more`);
   return andList(shown);
 }

@@ -22,6 +22,7 @@ import { decisionRequiresPrompt, getRiskDecision, workOfArgs } from "../../appro
 import { boundAgentBrowser } from "../../session/agent-binding.js";
 import { userGrantOf } from "../../tool-execution/internal-args.js";
 import { withPressGuard, type PaymentPress } from "../../browser/press-guard.js";
+import { shownName, quotedName } from "../../tool-execution/card-words.js";
 import { blocked } from "../result-helpers.js";
 import { commitControlOf, namesPaying } from "./agent-gates.js";
 import { askForMoney, siteNameOf, type MoneyAsker, type MoneyQuestion } from "./money-ask.js";
@@ -51,28 +52,28 @@ const SUM = new RegExp(String.raw`\p{Sc} ?\d|\d ?\p{Sc}|\b(?:${CODES}) ?\d|\d ?(
 const saysMoney = (message: string): boolean => SUM.test(message) || namesPaying(message) || namesAnOrder({ label: message, ident: "" });
 
 function questionFor(label: string, site: string, why: string, action: string): MoneyQuestion {
-  const press = label ? `Press "${label}"` : "Press something the page gives no name";
+  const press = label ? `Press ${quotedName(label)}` : "Press something the page gives no name";
   return {
     toolName: "browser.pay", asks: [{ kind: "money" }],
     ask: `${press} on ${site}. This can pay or move money: ${why}.`,
     onlyIf: "Approve only if this is what you want done.",
-    card: { action, site, button: label || "(no name)" },
-    waits: `${label ? `pressing "${label}"` : "this press"} on ${site} can pay or move money (${why}), and that needs the user's own yes.`,
+    card: { action, site, button: shownName(label) || "(no name)" },
+    waits: `${label ? `pressing ${quotedName(label)}` : "this press"} on ${site} can pay or move money (${why}), and that needs the user's own yes.`,
     ready: "Leave everything ready and tell them what is waiting; their Approve in the inbox presses it once.",
-    declined: `The user did not approve pressing "${label || "it"}" on ${site}; it was not pressed.`,
+    declined: `The user did not approve pressing ${quotedName(label || "it")} on ${site}; it was not pressed.`,
   };
 }
 
 /** The question when the desktop app is too old to look at the press: about the
  *  app, not the page. */
 function questionForOldApp(press: PaymentPress, site: string, called: string, action: string): MoneyQuestion {
-  const target = called ? `"${called}"` : "a control";
+  const target = called ? quotedName(called) : "a control";
   const known = press.why ? ` This page also looks like a payment step: ${press.why}.` : "";
   return {
     toolName: "browser.press", asks: [{ kind: "app-outdated" }, ...(press.why ? [{ kind: "money" } as const] : [])],
     ask: `Press ${target} on ${site}.${known} Until it is, LAX asks before every press, whatever the page. To stop this, quit LAX and open it again, or install its latest version.`,
     onlyIf: "Approve only if this is what you want done.",
-    card: { action, site, button: called || "(not known)" },
+    card: { action, site, button: shownName(called) || "(not known)" },
     waits: `the LAX app on this computer is older than LAX's server and can't check what a press does, so pressing ${target} on ${site} needs the user's own yes. Nothing is wrong with the page.`,
     ready: "Leave everything ready, tell them what is waiting, and that restarting or updating the LAX app stops these questions.",
     declined: `The user did not approve pressing ${target} on ${site}; it was not pressed.`,

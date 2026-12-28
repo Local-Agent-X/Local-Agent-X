@@ -24,6 +24,7 @@ import type { ToolResult } from "../../types.js";
 import type { BrowserObservation } from "../../browser/observation-types.js";
 import { userGrantOf } from "../../tool-execution/internal-args.js";
 import type { AskRecord } from "../../tool-execution/owner-yes.js";
+import { quotedName, shownName } from "../../tool-execution/card-words.js";
 import { askForMoney, siteNameOf, type MoneyAsker, type MoneyQuestion } from "./money-ask.js";
 
 /** A control that places an order, by its own name. */
@@ -100,12 +101,12 @@ export function orderQuestion(site: string, label: string, action: string): Mone
   const repeat = prior === null ? "" : ` An order was already placed on ${site} ${minutesAgo(prior)}: approving this places a SECOND order.`;
   return {
     toolName: "browser.place_order", asks,
-    ask: `Place an order on ${site}: press "${label}". This spends money and may not be undoable.${repeat}`,
-    card: { action, site, button: label },
+    ask: `Place an order on ${site}: press ${quotedName(label)}. This spends money and may not be undoable.${repeat}`,
+    card: { action, site, button: shownName(label) },
     onlyIf: "Approve only if this is the order you asked for.",
-    waits: `pressing "${label}" places an order on ${site}, and each order needs the user's own yes.`,
+    waits: `pressing ${quotedName(label)} places an order on ${site}, and each order needs the user's own yes.`,
     ready: "Tell them the order is ready to place; their Approve in the inbox presses the button once.",
-    declined: `The user did not approve placing the order on ${site}; "${label}" was not pressed.`,
+    declined: `The user did not approve placing the order on ${site}; ${quotedName(label)} was not pressed.`,
   };
 }
 

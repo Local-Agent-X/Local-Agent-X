@@ -33,11 +33,12 @@ export const facebookIntegration: IntegrationDeclaration = {
   // there is started, given more to spend or copied by its id alone, where the
   // address says nothing of what it is (Marketing API, campaign and ad set).
   moneyWrites: {
-    calls: ["POST /**/act_*/campaigns", "POST /**/act_*/adsets", "POST /**/act_*/ads"],
+    calls: ["POST /**/act_*/campaigns", "POST /**/act_*/adsets", "POST /**/act_*/ads", "POST /**/act_*/async_batch_requests", "POST /**/act_*/asyncadrequestsets"],
     params: {
       at: ["POST /", "POST /*", "POST /*/*"],
       spend: { status: ["ACTIVE"], status_option: ["ACTIVE", "INHERITED_FROM_SOURCE"], daily_budget: "any", lifetime_budget: "any", spend_cap: "any" },
     },
+    method: "method",
     batch: "batch",
   },
   docsUrl: "https://developers.facebook.com/docs/pages-api",

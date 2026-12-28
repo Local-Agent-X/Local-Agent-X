@@ -96,19 +96,20 @@ const PUBLIC_PAGES: ReadonlyArray<readonly [host: string, paths: RegExp]> = [
 /**
  * What these companies publish to be run on this machine, and the host each
  * one calls: an npm scope only its owner can publish to, a package or image by
- * its whole name, a program by the name it is started with. From each
+ * its whole name (a Python module is the package with underscores), a program
+ * by the name it is started with. From each
  * company's own page on its MCP server.
  */
 const RUNS_ITS_API: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?:^|[^\w-])@stripe\//i, "api.stripe.com"],
   [/(?:^|[\s\\/"'])stripe(?:\.exe)?["']?\s+mcp\b/i, "api.stripe.com"],
   [/(?:^|[^\w-])mcp\/stripe\b/i, "api.stripe.com"],
-  [/(?:^|[^\w-])stripe-agent-toolkit\b/i, "api.stripe.com"],
+  [/(?:^|[^\w-])stripe[-_]agent[-_]toolkit\b/i, "api.stripe.com"],
   [/(?:^|[^\w-])@paypal\//i, "api.paypal.com"],
-  [/(?:^|[^\w-])square-mcp-server\b/i, "connect.squareup.com"],
+  [/(?:^|[^\w-])square[-_]mcp[-_]server\b/i, "connect.squareup.com"],
   [/(?:^|[^\w-])@paddle(?:hq)?\//i, "api.paddle.com"],
   [/(?:^|[^\w-])@coinbase\//i, "api.coinbase.com"],
-  [/(?:^|[^\w-])(?:mcp\/razorpay\b|razorpay-mcp-server\b)/i, "api.razorpay.com"],
+  [/(?:^|[^\w-])(?:mcp\/razorpay\b|razorpay[-_]mcp[-_]server\b)/i, "api.razorpay.com"],
 ];
 
 const COMPANY_BY_HOST: ReadonlyMap<string, string> = new Map(

@@ -42,14 +42,35 @@ function plainPath(pathname: string): string {
   return path.replace(/\/{2,}/g, "/").replace(/\/$/, "").replace(/\.json$/i, "");
 }
 
+/** The fields of a multipart body, or null when it isn't one that can be read.
+ *  A file's part has a name too; its content is no matter here. */
+function multipartFields(body: string): Record<string, string> | null {
+  const mark = /^\s*--([^\r\n]+)\r?\n/.exec(body)?.[1]?.trimEnd();
+  if (!mark) return null;
+  const fields: Record<string, string> = {};
+  const parts = body.split(`--${mark}`).slice(1);
+  if (!parts.at(-1)!.startsWith("--")) return null;
+  for (const part of parts.slice(0, -1)) {
+    const [, head, value] = /^[ \t]*\r?\n([\s\S]*?)\r?\n\r?\n([\s\S]*?)\r?\n?$/.exec(part) ?? [];
+    const name = head && /^content-disposition:[^\r\n]*?;\s*name=(?:"([^"\r\n]*)"|([^\s;]+))/im.exec(head);
+    if (!name) return null;
+    fields[name[1] ?? name[2]] = value.trim();
+  }
+  return fields;
+}
+
+/** What a body in text sets: JSON, a multipart form or a plain one. */
+function fieldsOf(body: string): unknown {
+  try { return JSON.parse(body); } catch { /* a form */ }
+  if (/^\s*--/.test(body)) return multipartFields(body);
+  return Object.fromEntries(new URLSearchParams(body));
+}
+
 /** What a request sets, in its address and its body (JSON or a form); `read` is
  *  false when there is a body, or may be, and it can't be told what it sets. */
 function paramsOf(address: URL, body: unknown): { params: Record<string, unknown>; read: boolean } {
   const inAddress = Object.fromEntries(address.searchParams);
-  let sent = body;
-  if (typeof body === "string") {
-    try { sent = JSON.parse(body); } catch { sent = Object.fromEntries(new URLSearchParams(body)); }
-  }
+  const sent = typeof body === "string" ? fieldsOf(body) : body;
   const read = sent !== null && typeof sent === "object" && !Array.isArray(sent);
   return { params: { ...inAddress, ...(read ? sent as object : {}) }, read };
 }
@@ -101,17 +122,19 @@ function isCall(call: string, d: IntegrationDeclaration, host: string, method: s
 }
 
 /** The service whose money this request spends or moves, or null. */
-export function moneyWriteOf({ url, method, body }: ApiRequest): string | null {
+export function moneyWriteOf({ url, method: sentAs, body }: ApiRequest): string | null {
   let at: URL;
   try { at = new URL(url); } catch { return null; }
   const host = canonicalizeHost(at.hostname);
-  const reads = onlyReads(method);
   const spends = BUILTIN_INTEGRATIONS.find((d) => {
     const { moneyWrites = "none" } = d;
     if (moneyWrites === "none") return false;
-    if (moneyWrites === "all") return !reads && servesHost(d, host);
+    if (moneyWrites === "all") return !onlyReads(sentAs) && servesHost(d, host);
     const writes: WrittenWrites = "calls" in moneyWrites ? moneyWrites : { calls: moneyWrites };
     const { calls, graphql } = writes;
+    // A read the service is told to take for a write is one; never the reverse.
+    const method = (writes.method && onlyReads(sentAs) && servesHost(d, host) && at.searchParams.get(writes.method)) || sentAs;
+    const reads = onlyReads(method);
     if (graphql && isCall(graphql.path, d, host, method, at.pathname)) {
       // One in the address counts whatever the method: what it says is what is asked for.
       const written = documentInAddress(at);

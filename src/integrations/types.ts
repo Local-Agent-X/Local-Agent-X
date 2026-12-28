@@ -214,6 +214,8 @@ export interface IntegrationCheck {
  *            set says which: a parameter that spends whatever it is set to
  *            ("any") or set to one of these, at any address. A body that can't
  *            be read may set one where `at` says
+ *   method — the parameter that names the method a request is really made as,
+ *            whatever it is sent as (`GET …?method=post`)
  *   batch  — the parameter that carries a list of calls
  *            (`[{method, relative_url, body}]`), each judged as itself
  */
@@ -221,6 +223,7 @@ export type MoneyWrites = "none" | "all" | readonly string[] | {
   calls: readonly string[];
   graphql?: { path: string; mutations: readonly string[] };
   params?: { at: readonly string[]; spend: Readonly<Record<string, "any" | readonly string[]>> };
+  method?: string;
   batch?: string;
 };
 

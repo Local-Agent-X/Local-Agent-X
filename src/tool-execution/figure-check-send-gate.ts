@@ -15,12 +15,12 @@
 import { basename } from "node:path";
 import { figureCheckOf } from "../canonical-loop/public/verification-pass.js";
 import { resolveAgentPath } from "../workspace/paths.js";
-import { addApprovalReason } from "./approval-card-text.js";
+import { addAsk } from "./standing-asks.js";
 import { egressPayload } from "./egress-payload.js";
 import { sendsOffBox } from "./private-content-destinations.js";
 import type { ToolCallContext } from "./context.js";
 
-export function figureCheckSendGate(ctx: Pick<ToolCallContext, "tc" | "args" | "sessionId" | "policyApprovalReason">): void {
+export function figureCheckSendGate(ctx: Pick<ToolCallContext, "tc" | "args" | "sessionId" | "asks">): void {
   if (!sendsOffBox(ctx.tc.name)) return;
   const running: string[] = [];
   const wrong: string[] = [];
@@ -36,5 +36,5 @@ export function figureCheckSendGate(ctx: Pick<ToolCallContext, "tc" | "args" | "
     wrong.length ? `${wrong.join(", ")} ${wrong.length === 1 ? "has" : "have"} figures that don't match their sources and weren't corrected` : "",
   ].filter(Boolean);
   const what = parts.join("; ");
-  addApprovalReason(ctx, `Send it anyway? ${what[0].toUpperCase()}${what.slice(1)}. Once it is sent, a later correction cannot reach the copy that went out.`);
+  addAsk(ctx, "figures-unchecked", `Send it anyway? ${what[0].toUpperCase()}${what.slice(1)}. Once it is sent, a later correction cannot reach the copy that went out.`);
 }

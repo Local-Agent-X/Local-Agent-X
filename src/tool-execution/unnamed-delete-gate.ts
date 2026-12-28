@@ -392,7 +392,9 @@ export function unnamedDeletes(
 
 // ── Per-call decisions, written by the batch pre-pass, read by the approval phase ──
 
-export type UnnamedDeleteDecision = { approved: true } | { approved: false; reason: "declined" | "timeout" | "superseded" | "use-delete-file" | undefined };
+/** `sawPlantedText`: the person's yes was to a card that also showed the
+ *  planted text their agent had read (standing-asks.ts). */
+export type UnnamedDeleteDecision = { approved: true; sawPlantedText?: true } | { approved: false; reason: "declined" | "timeout" | "superseded" | "use-delete-file" | undefined };
 const decisions = new Map<string, UnnamedDeleteDecision>();
 
 export function recordUnnamedDeleteDecision(toolCallId: string, d: UnnamedDeleteDecision): void {

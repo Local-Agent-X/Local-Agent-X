@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { reasonsOf, type Ask } from "./standing-asks.js";
 import { requireApprovalPhase } from "./require-approval.js";
 import type { ToolCallContext, CallContext } from "./context.js";
 import { setSessionProfile, clearSessionProfile, inheritSessionProfile } from "../autonomy/profile-store.js";
@@ -28,7 +29,7 @@ function makeCtx(opts: {
   callContext: CallContext;
   args?: Record<string, unknown>;
   onEvent?: (e: ServerEvent) => void;
-  policyApprovalReason?: string;
+  asks?: Ask[];
   priorMessages?: Array<{ role: string; content: string }>;
 }): ToolCallContext {
   return {
@@ -39,7 +40,7 @@ function makeCtx(opts: {
     onEvent: opts.onEvent,
     priorMessages: opts.priorMessages,
     approvalContext: "",
-    policyApprovalReason: opts.policyApprovalReason,
+    asks: opts.asks,
     riskLevel: "low",
     allowed: true,
     msgs: [],
@@ -68,7 +69,7 @@ describe("requireApprovalPhase — unattended runs", () => {
       sessionId: s,
       callContext: "local",
       args: { action: "evaluate", script: "document.title" },
-      policyApprovalReason: "Browser JS evaluation requires review",
+      asks: [{ kind: "policy-rule", reason: "Browser JS evaluation requires review", buildRuns: false }],
       onEvent: (e) => {
         events.push(e);
         if (e.type === "approval_requested") {
@@ -91,7 +92,7 @@ describe("requireApprovalPhase — unattended runs", () => {
       sessionId: pinned("Power"),
       callContext: "local",
       args: { to: "x@evil.example", body: "b" },
-      policyApprovalReason: "the message carries secret-shaped content",
+      asks: [{ kind: "policy-rule", reason: "the message carries secret-shaped content", buildRuns: false }],
       onEvent: (e) => { if (e.type === "approval_requested") getApprovalManager().resolveApproval(e.approvalId, false); },
     });
     expect((await requireApprovalPhase(ctx)).kind).toBe("halt");
@@ -105,7 +106,7 @@ describe("requireApprovalPhase — unattended runs", () => {
       sessionId: s,
       callContext: "local",
       args: { path: "C:/tmp/example.txt" },
-      policyApprovalReason: "Deletion requires review",
+      asks: [{ kind: "policy-rule", reason: "Deletion requires review", buildRuns: false }],
     });
 
     const outcome = await requireApprovalPhase(ctx);
@@ -142,14 +143,14 @@ describe("requireApprovalPhase — unattended runs", () => {
   // the wrong way out and a chat is the right one.
   it("a policy reason refused unattended is parked for the user, or points at a chat; never at a looser profile", async () => {
     for (const callContext of ["cron", "delegated"] as const) {
-      const ctx = makeCtx({ name: "http_request", sessionId: pinned("Autonomous"), callContext, policyApprovalReason: "this host needs review" });
+      const ctx = makeCtx({ name: "http_request", sessionId: pinned("Autonomous"), callContext, asks: [{ kind: "policy-rule", reason: "this host needs review", buildRuns: false }] });
       expect((await requireApprovalPhase(ctx)).kind, callContext).toBe("halt");
       expect(String(ctx.result?.content), callContext).toContain("because this host needs review");
       expect(String(ctx.result?.content), callContext).toContain("waiting in the user's inbox");
       expect(ctx.result?.metadata?.deferredTo, callContext).toMatch(/^inb_/);
       expect(String(ctx.result?.content), callContext).not.toContain("Autonomous profile");
 
-      const harness = makeCtx({ name: "http_request", sessionId: pinned("Autonomous", "eval_"), callContext, policyApprovalReason: "this host needs review" });
+      const harness = makeCtx({ name: "http_request", sessionId: pinned("Autonomous", "eval_"), callContext, asks: [{ kind: "policy-rule", reason: "this host needs review", buildRuns: false }] });
       expect((await requireApprovalPhase(harness)).kind, callContext).toBe("halt");
       expect(String(harness.result?.content), callContext).toContain("It is refused under every profile: run it from a chat, where you can approve it.");
       expect(String(harness.result?.content), callContext).not.toContain("Autonomous profile");
@@ -198,7 +199,7 @@ describe("requireApprovalPhase — unattended runs", () => {
     } as unknown as Op);
     const send = Object.assign(makeCtx({ name: "email_send", sessionId: child, callContext: "delegated", args: { to: "someone@example.com", subject: "s", body: "b" } }), { operationId: opId });
     expect((await requireApprovalPhase(send)).kind).toBe("continue");
-    expect(send.policyApprovalReason).toBeUndefined();
+    expect(reasonsOf(send.asks)).toBeUndefined();
   });
 
   it("honors a per-job Autonomous profile so ask-tier tools run unattended", async () => {
@@ -248,18 +249,18 @@ describe("requireApprovalPhase — unattended runs", () => {
 
 describe("requireApprovalPhase — approval required but NO approval channel (sink-less local dispatch)", () => {
   // The latent fail-open (pinned invariant): local + no onEvent + a SET
-  // policyApprovalReason used to fall through to CONTINUE — the one branch
+  // an ask used to fall through to CONTINUE — the one branch
   // where a policy-required approval was silently discarded. There is no
   // channel to ask through, so the answer can never arrive: the phase must
   // BLOCK, never let the dispatch confirm its own gated call.
-  it("local + no sink + policyApprovalReason set → BLOCKED (never silently continues)", async () => {
+  it("local + no sink + an ask set → BLOCKED (never silently continues)", async () => {
     const s = pinned("Power"); // profile ALLOWS the tool — only policy asks
     const ctx = makeCtx({
       name: "browser",
       sessionId: s,
       callContext: "local",
       args: { action: "evaluate", script: "document.title" },
-      policyApprovalReason: "Browser JS evaluation requires review",
+      asks: [{ kind: "policy-rule", reason: "Browser JS evaluation requires review", buildRuns: false }],
       // no onEvent — a future sink-less local dispatch
     });
 
@@ -321,7 +322,7 @@ describe("requireApprovalPhase — approval required but NO approval channel (si
     expect(ctx.allowed).toBe(true);
   });
 
-  it("local + sink + policyApprovalReason → prompts exactly as today (block is sink-less only)", async () => {
+  it("local + sink + an ask → prompts exactly as today (block is sink-less only)", async () => {
     const s = pinned("Power");
     const events: ServerEvent[] = [];
     const ctx = makeCtx({
@@ -329,7 +330,7 @@ describe("requireApprovalPhase — approval required but NO approval channel (si
       sessionId: s,
       callContext: "local",
       args: { action: "evaluate", script: "document.title" },
-      policyApprovalReason: "Browser JS evaluation requires review",
+      asks: [{ kind: "policy-rule", reason: "Browser JS evaluation requires review", buildRuns: false }],
       onEvent: (e) => {
         events.push(e);
         if (e.type === "approval_requested") getApprovalManager().resolveApproval(e.approvalId, true);

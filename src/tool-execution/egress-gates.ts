@@ -29,7 +29,7 @@ import { recordEgressBlocks } from "./egress-block-audit.js";
 import { outboundSecretRecovery } from "./stored-secret-route.js";
 import type { PhaseOutcome, ToolCallContext } from "./context.js";
 import { terminate, CONTINUE } from "./context.js";
-import { addApprovalReason } from "./approval-card-text.js";
+import { addAsk, ruleAskKind } from "./standing-asks.js";
 import { strongerConsent, type Consent } from "../autonomy/agent-in-command.js";
 
 // One outbound blocker: the layer that enforces it, a human label for the
@@ -240,8 +240,8 @@ function canaryBlocker(ctx: ToolCallContext, judged: EgressJudgement): EgressBlo
 }
 
 // Downgrade an all-confirmable blocker set to an interactive approval: stash
-// the reason on ctx.policyApprovalReason (the same channel a tool-policy "ask"
-// uses) and CONTINUE — requireApprovalPhase then prompts the user in attended
+// the reason on the call's asks (standing-asks.ts, the same channel a
+// tool-policy "ask" uses) and CONTINUE — requireApprovalPhase then prompts the user in attended
 // runs and hard-blocks unattended ones, which preserves the injection-safety
 // property (a silent run can never confirm its own exfil). Idempotent under the
 // hook-rewrite re-screen: the same reason is never appended twice. The question
@@ -250,7 +250,7 @@ function canaryBlocker(ctx: ToolCallContext, judged: EgressJudgement): EgressBlo
 // as bypass mode would, and still refuses a credential file or personal data.
 function deferToApproval(ctx: ToolCallContext, blockers: EgressBlocker[]): PhaseOutcome {
   const consent = blockers.reduce<Consent>((c, b) => strongerConsent(c, b.consent ?? "secret"), "action");
-  addApprovalReason(ctx, blockers.map((b) => b.reason).join(" "), false, consent);
+  addAsk(ctx, consent === "action" ? "outbound-guess" : ruleAskKind(consent), blockers.map((b) => b.reason).join(" "));
   return CONTINUE;
 }
 

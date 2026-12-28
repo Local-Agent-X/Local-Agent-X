@@ -32,7 +32,8 @@ import {
 import { isTrustedDestination, isTrustedEmailRecipient } from "../tools/http-egress-guard.js";
 import { getOwnEmailAddresses } from "../tools/email-config.js";
 import { currentHumanText, outsideMessageOpensTurn } from "./unnamed-delete-gate.js";
-import { addApprovalReason, andList } from "./approval-card-text.js";
+import { andList } from "./approval-card-text.js";
+import { addAsk } from "./standing-asks.js";
 import { boundAgentFreedoms, boundAgentReadOnlyTrusted } from "../session/agent-binding.js";
 import { registrableDomain } from "../browser/registrable-domain.js";
 import { destinationsOf, payloadOf, sendsOffBox, type PrivateGateDeps } from "./private-content-destinations.js";
@@ -207,7 +208,7 @@ export async function privateContentGate(ctx: ToolCallContext, deps: PrivateGate
     + (remembered.size > 0
       ? `A yes also lets the agent send it to ${andList([...remembered])} again in this chat.`
       : "A yes covers this one send only.");
-  addApprovalReason(ctx, reason);
+  addAsk(ctx, "private-content", reason);
   return CONTINUE;
 }
 

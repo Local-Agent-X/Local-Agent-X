@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { reasonsOf, type Ask } from "./standing-asks.js";
 
 // Control the effective sandbox confinement the tier-0 fast-path reads. Only
 // getSandboxStatus().confined is consulted by require-approval; the rest of the
@@ -44,7 +45,7 @@ function makeCtx(opts: {
   callContext: CallContext;
   command: string;
   onEvent?: (e: ServerEvent) => void;
-  policyApprovalReason?: string;
+  asks?: Ask[];
 }): ToolCallContext {
   return {
     tc: { id: `tc-${_sid}`, name: "bash", arguments: "{}" },
@@ -53,7 +54,7 @@ function makeCtx(opts: {
     args: { command: opts.command },
     onEvent: opts.onEvent,
     approvalContext: "",
-    policyApprovalReason: opts.policyApprovalReason,
+    asks: opts.asks,
     riskLevel: "low",
     allowed: true,
     msgs: [],
@@ -170,7 +171,7 @@ describe("requireApprovalPhase — tier-0 shell fast-path (Safe profile: shell=a
     const events: ServerEvent[] = [];
     const ctx = makeCtx({
       sessionId: s, callContext: "local", command: "ls -la",
-      policyApprovalReason: "A policy rule demands review",
+      asks: [{ kind: "policy-rule", reason: "A policy rule demands review", buildRuns: false }],
       onEvent: (e) => { events.push(e); if (e.type === "approval_requested") getApprovalManager().resolveApproval(e.approvalId, true); },
     });
     const outcome = await requireApprovalPhase(ctx);

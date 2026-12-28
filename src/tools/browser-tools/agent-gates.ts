@@ -32,6 +32,7 @@ import { boundAgentBrowser, boundAgentReadOnlyTrusted } from "../../session/agen
 import { blockedSiteOf, blockedSiteRefusal } from "../../agents/personal-browser.js";
 import { rowOfName } from "../../browser/ref-row.js";
 import { blocked, declined, needsUser } from "../result-helpers.js";
+import { profileAsk } from "../../tool-execution/standing-asks.js";
 import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
 import { consentOfRisk } from "../../autonomy/agent-in-command.js";
 
@@ -173,7 +174,7 @@ export async function agentCommitGate(
     return needsUser(blocked(
       `BLOCKED: pressing "${commit.label}" on ${site} would ${commit.kind.doing}, and that waits for the user's yes.`,
       { layer: "browser-agent-commit", browserStatus: "approval-required", recovery: "This run cannot ask the user. Leave everything ready (the draft written, the form filled) and say in your report what is waiting; their Approve in the inbox presses it once." },
-    ), ask);
+    ), ask, profileAsk(commit.kind.risk));
   }
   const outcome = await getApprovalManager().requestApprovalDetailed({
     toolName: "browser.agent_commit",

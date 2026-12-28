@@ -2,9 +2,10 @@
 // gate's own parse, and carries the whole command: never a cut-off command
 // with the dangerous part past the cut.
 import { describe, it, expect } from "vitest";
+import { addAsk, reasonsOf, type Ask } from "./standing-asks.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addApprovalReason, andList, approvalCardText, destructiveExplanation } from "./approval-card-text.js";
+import { andList, approvalCardText, destructiveExplanation } from "./approval-card-text.js";
 import { argsLine } from "./approval-context.js";
 import { destructiveOperationReason } from "../approval-decision.js";
 
@@ -124,10 +125,11 @@ describe("the card for a gate's reason", () => {
 
 describe("several gates asking about one call", () => {
   it("reads as sentences, each once", () => {
-    const ctx: { policyApprovalReason?: string } = { policyApprovalReason: "a policy rule asks" };
-    addApprovalReason(ctx, "The agent wants to change ~/.bashrc, which runs commands. Approve it only if you asked for this change.");
-    addApprovalReason(ctx, "The agent wants to change ~/.bashrc, which runs commands. Approve it only if you asked for this change.");
-    expect(ctx.policyApprovalReason).toBe("a policy rule asks. The agent wants to change ~/.bashrc, which runs commands. Approve it only if you asked for this change.");
+    const ctx: { asks?: Ask[] } = {};
+    addAsk(ctx, "policy-rule", "a policy rule asks");
+    addAsk(ctx, "control-file", "The agent wants to change ~/.bashrc, which runs commands. Approve it only if you asked for this change.");
+    addAsk(ctx, "control-file", "The agent wants to change ~/.bashrc, which runs commands. Approve it only if you asked for this change.");
+    expect(reasonsOf(ctx.asks)).toBe("a policy rule asks. The agent wants to change ~/.bashrc, which runs commands. Approve it only if you asked for this change.");
   });
 
   it("names several things the way a sentence does", () => {

@@ -6,6 +6,7 @@
 // The test env points HOME at a throwaway dir, so ~/.lax here is not the
 // developer's.
 import { afterEach, describe, expect, it } from "vitest";
+import { reasonsOf } from "./standing-asks.js";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,7 +47,7 @@ function ctx(name: string, args: Record<string, unknown>, callContext: CallConte
 function reasonFor(name: string, args: Record<string, unknown>): string | undefined {
   const c = ctx(name, args);
   controlFileGate(c);
-  return c.policyApprovalReason;
+  return reasonsOf(c.asks);
 }
 
 /** A session whose profile alone would let a write run with no prompt. */
@@ -58,21 +59,21 @@ function autonomousSession(): string {
 }
 
 // A build settles questions about its own project's files; a file that
-// controls the machine or this app stays the owner's (addApprovalReason).
+// controls the machine or this app stays the owner's (standing-asks.ts addAsk).
 describe("whose question a gated file is", () => {
   it("is the build's when the file is inside the folder the run works in, and the owner's otherwise", () => {
     const outside = ctx("write", { path: HOOKS, content: "{}" }, "delegated", "ctl-gate-outside");
     controlFileGate(outside);
-    expect(outside.policyApprovalReason).toBeDefined();
-    expect(outside.approvalReasonsBuildRuns).toBe(false);
+    expect(reasonsOf(outside.asks)).toBeDefined();
+    expect(outside.asks?.every((ask) => ask.buildRuns)).toBe(false);
 
     mkdirSync(LAX, { recursive: true });
     setSessionWorkRoot("ctl-gate-inside", LAX);
     cleanup.push(() => clearSessionWorkRoot("ctl-gate-inside"));
     const inside = ctx("write", { path: HOOKS, content: "{}" }, "delegated", "ctl-gate-inside");
     controlFileGate(inside);
-    expect(inside.policyApprovalReason).toBeDefined();
-    expect(inside.approvalReasonsBuildRuns).toBe(true);
+    expect(reasonsOf(inside.asks)).toBeDefined();
+    expect(inside.asks?.every((ask) => ask.buildRuns)).toBe(true);
   });
 });
 
@@ -352,7 +353,7 @@ describe("a control file the user named", () => {
   const said = (name: string, args: Record<string, unknown>, words: string, opts: { callContext?: CallContext; sessionId?: string } = {}) => {
     const c = { ...ctx(name, args, opts.callContext ?? "local", opts.sessionId), priorMessages: [{ role: "user", content: words }] } as ToolCallContext;
     controlFileGate(c);
-    return c.policyApprovalReason;
+    return reasonsOf(c.asks);
   };
 
   it("asks nothing for the file the user named, however they spelled it", () => {

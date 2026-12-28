@@ -17,6 +17,7 @@ import type { ServerEvent, ToolResult } from "../../types.js";
 import type { BrowserBackend } from "../../browser/index.js";
 import type { BrowserObservation } from "../../browser/observation-types.js";
 import { err, blocked, declined, needsUser } from "../result-helpers.js";
+import { profileAsk } from "../../tool-execution/standing-asks.js";
 import { recordProgress, resetProgress } from "../../browser/progress-tracker.js";
 import { sensitivePageActionDecision } from "../../browser/guards.js";
 import { getApprovalManager } from "../../approval-manager.js";
@@ -93,7 +94,7 @@ export async function runPreDispatchGates(
       if (nobodyToAsk) return halt(needsUser(blocked(
         "BLOCKED: quarantined downloads can only be released from an interactive session with explicit user approval.",
         { layer: "browser-download", browserStatus: "approval-required", recovery: "This run cannot ask the user. Tell them which download is waiting in quarantine; they can approve releasing it when they next chat with you." },
-      ), `Release quarantined browser download ${id} into workspace/downloads.`));
+      ), `Release quarantined browser download ${id} into workspace/downloads.`, { kind: "tool-card" }));
       const outcome = await getApprovalManager().requestApprovalDetailed({
         toolName: "browser.release_download",
         toolCallId: toolCallIdOf(args) ?? `browser-release-${id}`,
@@ -136,7 +137,7 @@ export async function runPreDispatchGates(
         if (nobodyToAsk) return halt(needsUser(blocked(
           `BLOCKED: ${pageDecision.reason} Explicit approval is unavailable in this run.`,
           { layer: "browser-sensitive-page", browserStatus: "approval-required", category: pageDecision.category, recovery: "This run cannot ask the user. Tell them what you need to do on this page; they can do it, or approve it when they next chat with you." },
-        ), `${pageDecision.reason} (${action} on ${pageDecision.page})`));
+        ), `${pageDecision.reason} (${action} on ${pageDecision.page})`, pageDecision.unlocksRead ? { kind: "tool-card" } : profileAsk(sensitivePageRisk(pageDecision.category))));
         const outcome = await getApprovalManager().requestApprovalDetailed({
           toolName: "browser.sensitive_page_action",
           toolCallId: toolCallIdOf(args) ?? `browser-sensitive-${sessionId}`,
@@ -185,7 +186,7 @@ export async function humanVerificationBlock(
         recovery: HUMAN_VERIFICATION_RECOVERY,
       });
       return unattendedCall(args)
-        ? needsUser(result, "A CAPTCHA or anti-bot check is on screen in the job's browser, and only a person can complete it. Complete it there first; Approve then retries this action.")
+        ? needsUser(result, "A CAPTCHA or anti-bot check is on screen in the job's browser, and only a person can complete it. Complete it there first; Approve then retries this action.", { kind: "human-check" })
         : result;
     }
   }

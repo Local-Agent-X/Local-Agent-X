@@ -23,7 +23,7 @@ import { deleteLine } from "./delete-prefix.js";
 import { shellTreeDeleteScope } from "./tree-delete-scope.js";
 import { proofText } from "../security/layer/shell-proof-text.js";
 import { argsLine } from "./approval-context.js";
-import { strongerConsent, type Consent } from "../autonomy/agent-in-command.js";
+import { asSentence } from "./standing-asks.js";
 
 /** The destructive reasons that are not deletes (approval-decision.ts
  *  DESTRUCTIVE_COMMAND_PATTERNS), each in plain words. A delete's words come
@@ -98,54 +98,25 @@ export function approvalCardText(input: CardTextInput): { context: string; previ
   const explanation = destructive === null ? undefined : destructiveExplanation(toolName, args, destructive, scope?.cwd);
   const headline = (tail: string) =>
     `⚠ Cannot be undone — ${explanation}${explanation === destructive ? "" : ` (${destructive})`} ${tail}`.trim();
+  // Every reason that stands is on the card, a review's and an irreversible
+  // command's included: a yes settles only what it was shown (standing-asks.ts).
+  const because = input.policyReason ? `${asSentence(input.policyReason)} ` : "";
   if (input.review) {
-    return { context: destructive ? headline(input.review.context) : input.review.context, preview: input.review.preview };
+    const context = `${because}${input.review.context}`;
+    return { context: destructive ? headline(context) : context, preview: input.review.preview };
   }
   const command = shellCommandOf(toolName, args);
   const preview = command === undefined ? undefined : previewShellCommand(command, scope?.cwd ?? "", explanation);
   const tail = preview ? "" : input.line;
-  if (destructive) return { context: headline(tail), preview };
+  if (destructive) return { context: headline(`${because}${tail}`), preview };
   // The gate's reason is the card's sentence: a "Policy approval required:"
   // label in front of it told the user nothing they could act on. A raw
   // `name: {json}` line after it repeats the args the card already lists,
   // cut mid-word at 80 characters (2026-11-10), so only a real description
   // of the call follows the reason.
-  if (input.policyReason) {
+  if (because) {
     const after = tail === argsLine(toolName, args) ? "" : tail;
-    return { context: `${asSentence(input.policyReason)} ${after}`.trim(), preview };
+    return { context: `${because}${after}`.trim(), preview };
   }
   return { context: preview ? PROFILE_ASKS : input.line, preview };
-}
-
-/**
- * Put `reason` to the user on this call's card. Every ask-the-user gate adds
- * its reason here; reasons are whole sentences, so two read as two sentences,
- * and the same reason is never added twice (a hook rewrite re-screens).
- *
- * `buildRuns`: the question is one an autonomous build settles itself (its own
- * project's files, a suspicion about text it read), so a build worker's call
- * goes ahead where any other unattended run is refused. The owner's rule is
- * that as much as possible just runs in a build (Peter, 2026-11-28); what stays
- * his is money, stored secrets, what leaves the machine, and files that
- * control the machine or this app. One reason that is his makes the call his.
- *
- * `consent`: what the question asks the owner for (autonomy/agent-in-command.ts).
- * "secret" (a stored secret, or a value that looks like one or like personal
- * data leaving the machine) is refused under Agent in Command, "money" still
- * asks there, "action" is answered yes. The reason the mode answers least
- * freely decides the call.
- */
-export function addApprovalReason(
-  ctx: { policyApprovalReason?: string; approvalReasonsBuildRuns?: boolean; approvalReasonConsent?: Consent },
-  reason: string, buildRuns = false, consent: Consent = "action",
-): void {
-  ctx.approvalReasonsBuildRuns = buildRuns && (ctx.policyApprovalReason ? ctx.approvalReasonsBuildRuns === true : true);
-  ctx.approvalReasonConsent = strongerConsent(ctx.approvalReasonConsent, consent);
-  const sentence = asSentence(reason);
-  if (!ctx.policyApprovalReason) ctx.policyApprovalReason = sentence;
-  else if (!ctx.policyApprovalReason.includes(sentence)) ctx.policyApprovalReason = `${asSentence(ctx.policyApprovalReason)} ${sentence}`;
-}
-
-function asSentence(text: string): string {
-  return /[.?!]$/.test(text) ? text : `${text}.`;
 }

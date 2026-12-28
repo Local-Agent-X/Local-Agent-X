@@ -5,6 +5,7 @@
 // address. Under strict web access its host is not allowed for the user (the
 // allowlist is unchanged); Settings and the agent are told which hosts they must allow.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { reasonsOf, type Ask } from "../src/tool-execution/standing-asks.js";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -77,10 +78,10 @@ function byHand(entry: MCPCatalogEntry): Record<string, unknown> {
 }
 
 function cardFor(args: Record<string, unknown>): string | undefined {
-  const ctx: { tc: { id: string; name: string; arguments: string }; args: Record<string, unknown>; policyApprovalReason?: string } =
+  const ctx: { tc: { id: string; name: string; arguments: string }; args: Record<string, unknown>; asks?: Ask[] } =
     { tc: { id: "tc-card", name: "mcp_add_server", arguments: JSON.stringify(args) }, args };
   mcpAddServerGate(ctx);
-  return ctx.policyApprovalReason;
+  return reasonsOf(ctx.asks);
 }
 
 /** Strict web access with `allowlist`, read from this file's own data dir (test/setup/test-env.ts points HOME at a temp one), for `run`. */

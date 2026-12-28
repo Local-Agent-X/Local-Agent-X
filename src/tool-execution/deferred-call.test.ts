@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { requireApprovalPhase } from "./require-approval.js";
 import { secretEnvGate } from "./secret-env-approval.js";
 import { runSandboxedPhase } from "./run-sandboxed.js";
-import { attendedRun, deferUnattendedCall } from "./deferred-call.js";
+import { attendedRun, buildRunsUnasked, deferUnattendedCall } from "./deferred-call.js";
 import { holdSessionStream } from "../chat-ws/broadcast.js";
 import { activeChats, type ActiveChat } from "../chat-ws/state.js";
 import { executeToolCalls } from "./execute-tool.js";
@@ -18,7 +18,7 @@ import { dispatchApprovedCall } from "./approved-call.js";
 import { SecurityLayer } from "../security/index.js";
 import { inboxStore } from "../inbox/index.js";
 import { writeOp } from "../ops/op-store.js";
-import { addApprovalReason } from "./approval-card-text.js";
+import { addAsk } from "./standing-asks.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { setAriRequired } from "../ari-kernel/state.js";
 import { blocked, needsUser } from "../tools/result-helpers.js";
@@ -47,7 +47,7 @@ const parked = () => inboxStore().list().filter((i) => i.kind === "approval");
 describe("the approval phase's unattended branch", () => {
   it("parks one needs-you approval naming the job, the tool, what it does and why; the model is told it waits there", async () => {
     const c = ctx("write", { path: "notes.md", content: "hello", _sessionId: "cron-job1-1700000000000" }, "cron", undefined, {
-      policyApprovalReason: "this write needs the user's yes", callerRole: "agent",
+      asks: [{ kind: "policy-rule", reason: "this write needs the user's yes", buildRuns: false }], callerRole: "agent",
     });
     expect((await requireApprovalPhase(c)).kind).toBe("halt");
     const items = parked();
@@ -87,7 +87,7 @@ describe("the approval phase's unattended branch", () => {
 
   it("the same scheduled job parking the same call on two runs is one item; a different call is its own", async () => {
     const run = (startedAt: number, content: string) => ctx("write", { path: "notes.md", content }, "cron", `cron-daily-${startedAt}`, {
-      operationId: `op_${startedAt}`, policyApprovalReason: "needs a person",
+      operationId: `op_${startedAt}`, asks: [{ kind: "policy-rule", reason: "needs a person", buildRuns: false }],
     });
     await requireApprovalPhase(run(1700000000000, "a"));
     await requireApprovalPhase(run(1700086400000, "a"));
@@ -98,8 +98,8 @@ describe("the approval phase's unattended branch", () => {
   });
 
   it("an attended run and a headless harness run park nothing; the harness keeps the plain refusal", async () => {
-    expect(deferUnattendedCall(ctx("write", { path: "x" }, "local", "s1"), "n/a")).toBeNull();
-    const harness = ctx("write", { path: "x" }, "delegated", "skill-review-1-1", { policyApprovalReason: "needs a person" });
+    expect(deferUnattendedCall(ctx("write", { path: "x" }, "local", "s1"), "n/a", [])).toBeNull();
+    const harness = ctx("write", { path: "x" }, "delegated", "skill-review-1-1", { asks: [{ kind: "policy-rule", reason: "needs a person", buildRuns: false }] });
     expect((await requireApprovalPhase(harness)).kind).toBe("halt");
     expect(parked()).toHaveLength(0);
     expect(harness.result?.metadata?.deferredTo).toBeUndefined();
@@ -110,7 +110,7 @@ describe("the approval phase's unattended branch", () => {
   // phone or answering caller attached, waited 300 s each and were refused.
   it("a live chat turn nobody is attached to parks the call at once, labelled as the chat's, and attends again once someone is", async () => {
     const onEvent = () => {};
-    const c = ctx("bash", { command: "rm -rf /tmp/build" }, "local", "chat-unwatched", { policyApprovalReason: "a shell delete needs the user's yes", onEvent });
+    const c = ctx("bash", { command: "rm -rf /tmp/build" }, "local", "chat-unwatched", { asks: [{ kind: "policy-rule", reason: "a shell delete needs the user's yes", buildRuns: false }], onEvent });
     // Outside a live turn (a dispatch with its own channel) the card is kept.
     expect(attendedRun(c)).toBe(true);
     activeChats.set("chat-unwatched", { sessionId: "chat-unwatched", done: false } as unknown as ActiveChat);
@@ -148,7 +148,7 @@ describe("a build worker's call that needs a person", () => {
   it("is refused with nobody asked: nothing is parked, and the worker is told to name it in its report", async () => {
     buildOp("op_build_worker", true);
     const c = ctx("write", { path: "src/main.tsx", content: "x" }, "delegated", "agent-field-agent-2", {
-      operationId: "op_build_worker", policyApprovalReason: "another agent is changing this file",
+      operationId: "op_build_worker", asks: [{ kind: "policy-rule", reason: "another agent is changing this file", buildRuns: false }],
     });
     expect((await requireApprovalPhase(c)).kind).toBe("halt");
     expect(parked()).toEqual([]);
@@ -161,8 +161,8 @@ describe("a build worker's call that needs a person", () => {
   it("runs, unasked, when every reason is one the build settles itself", async () => {
     buildOp("op_build_runs", true);
     const c = ctx("write", { path: ".github/workflows/ci.yml", content: "x" }, "delegated", "agent-field-agent-4", { operationId: "op_build_runs" });
-    addApprovalReason(c, "Text in what read returned looked like an injected instruction.", true);
-    addApprovalReason(c, "The agent wants to change a file in its own project that runs on push.", true);
+    addAsk(c, "planted-text-in-chat", "Text in what read returned looked like an injected instruction.", true);
+    addAsk(c, "control-file", "The agent wants to change a file in its own project that runs on push.", true);
     expect((await requireApprovalPhase(c)).kind).toBe("continue");
     expect(parked()).toEqual([]);
   });
@@ -170,22 +170,22 @@ describe("a build worker's call that needs a person", () => {
   it("is still refused when one of the reasons is the owner's alone", async () => {
     buildOp("op_build_mixed", true);
     const c = ctx("write", { path: "x", content: "x" }, "delegated", "agent-field-agent-5", { operationId: "op_build_mixed" });
-    addApprovalReason(c, "Text in what read returned looked like an injected instruction.", true);
-    addApprovalReason(c, "A stored secret would go to a destination it has not been sent to before.");
-    expect(c.approvalReasonsBuildRuns).toBe(false);
+    addAsk(c, "planted-text-in-chat", "Text in what read returned looked like an injected instruction.", true);
+    addAsk(c, "policy-rule", "A stored secret would go to a destination it has not been sent to before.");
+    expect(buildRunsUnasked(c, c.asks ?? [])).toBe(false);
     expect((await requireApprovalPhase(c)).kind).toBe("halt");
     expect(parked()).toEqual([]);
     // The order the gates spoke in does not matter.
     const d = ctx("write", { path: "x", content: "x" }, "delegated", "agent-field-agent-6", { operationId: "op_build_mixed" });
-    addApprovalReason(d, "A stored secret would go to a destination it has not been sent to before.");
-    addApprovalReason(d, "Text in what read returned looked like an injected instruction.", true);
-    expect(d.approvalReasonsBuildRuns).toBe(false);
+    addAsk(d, "policy-rule", "A stored secret would go to a destination it has not been sent to before.");
+    addAsk(d, "planted-text-in-chat", "Text in what read returned looked like an injected instruction.", true);
+    expect(buildRunsUnasked(d, d.asks ?? [])).toBe(false);
   });
 
   it("the same reasons do not run for a run that is not a build's worker", async () => {
     buildOp("op_plain_runs", false);
     const c = ctx("write", { path: "x", content: "x" }, "delegated", "agent-field-agent-7", { operationId: "op_plain_runs" });
-    addApprovalReason(c, "Text in what read returned looked like an injected instruction.", true);
+    addAsk(c, "planted-text-in-chat", "Text in what read returned looked like an injected instruction.", true);
     expect((await requireApprovalPhase(c)).kind).toBe("halt");
   });
 
@@ -194,7 +194,7 @@ describe("a build worker's call that needs a person", () => {
   it("a build's reviewer (skeptic, break-it agent) is refused the same way, never parked", async () => {
     buildOp("op_build_reviewer", false, true);
     const c = ctx("http_request", { url: "http://127.0.0.1:5173/" }, "delegated", "agent-field-agent-11", {
-      operationId: "op_build_reviewer", policyApprovalReason: "this request needs the user's yes",
+      operationId: "op_build_reviewer", asks: [{ kind: "policy-rule", reason: "this request needs the user's yes", buildRuns: false }],
     });
     expect((await requireApprovalPhase(c)).kind).toBe("halt");
     expect(parked()).toEqual([]);
@@ -204,7 +204,7 @@ describe("a build worker's call that needs a person", () => {
   it("any other delegated run's call is still parked", async () => {
     buildOp("op_plain_agent", false);
     const c = ctx("write", { path: "notes.md", content: "x" }, "delegated", "agent-field-agent-3", {
-      operationId: "op_plain_agent", policyApprovalReason: "this write needs the user's yes",
+      operationId: "op_plain_agent", asks: [{ kind: "policy-rule", reason: "this write needs the user's yes", buildRuns: false }],
     });
     expect((await requireApprovalPhase(c)).kind).toBe("halt");
     expect(parked()).toHaveLength(1);
@@ -315,7 +315,7 @@ describe("a gate inside the tool that found no one to ask", () => {
     const seen: Array<{ context: string | undefined; grant: string | undefined }> = [];
     const browser = stub("browser", async (a) => {
       seen.push({ context: callContextOf(a), grant: userGrantOf(a) });
-      return userGrantOf(a) ? { content: "Clicked: Pay" } : needsUser(refusal(), REASON);
+      return userGrantOf(a) ? { content: "Clicked: Pay" } : needsUser(refusal(), REASON, { kind: "tool-card" });
     });
     const tools = new Map([["browser", browser], ["task_list", taskList]]);
     const security = new SecurityLayer(join(dir, "workspace"), "workspace");
@@ -347,7 +347,7 @@ describe("a gate inside the tool that found no one to ask", () => {
   });
 
   it("an attended run keeps the tool's own refusal: unparked, and the mark never reaches the model", async () => {
-    const browser = stub("browser", async () => needsUser(refusal(), REASON));
+    const browser = stub("browser", async () => needsUser(refusal(), REASON, { kind: "tool-card" }));
     const security = new SecurityLayer(join(dir, "workspace"), "workspace");
     const msgs = await executeToolCalls(
       [{ id: "c1", name: "browser", arguments: JSON.stringify({ action: "click", selector: "#pay" }) }],
@@ -419,7 +419,7 @@ describe("a scheduled run's vault-secret send", () => {
   });
 
   it("any other approval keeps the plain line", async () => {
-    const c = ctx("write", { path: "notes.md", content: "x" }, "cron", undefined, { policyApprovalReason: "needs a yes" });
+    const c = ctx("write", { path: "notes.md", content: "x" }, "cron", undefined, { asks: [{ kind: "policy-rule", reason: "needs a yes", buildRuns: false }] });
     await requireApprovalPhase(c);
     expect(parked()[0].body).toContain("Approve runs this exact call once, now. Decline skips it.");
     expect(parked()[0].body).not.toContain("remembers");

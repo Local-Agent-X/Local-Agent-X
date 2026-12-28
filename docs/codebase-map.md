@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2770 non-test source files · 14 oversized · 354 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2772 non-test source files · 13 oversized · 354 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,14 +22,14 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 257 | 39 | XL |  |
 | `src/security/` | 247 | 94 | XL | 2 |
 | `src/tools/` | 216 | 320 | XL | 3 |
-| `src/session/` | 203 | 24 | L |  |
-| `src/tool-execution/` | 152 | 114 | XL | 2 |
+| `src/session/` | 204 | 24 | L |  |
+| `src/tool-execution/` | 153 | 116 | XL | 1 |
 | `src/canonical-loop/` | 118 | 355 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
 | `src/util/` | 113 | 5 | S |  |
 | `src/providers/` | 112 | 33 | L |  |
-| `src/memory/` | 91 | 179 | XL | 1 |
-| `src/data-lineage/` | 79 | 16 | L |  |
+| `src/memory/` | 93 | 179 | XL | 1 |
+| `src/data-lineage/` | 80 | 16 | L |  |
 | `src/agency/` | 73 | 63 | XL |  |
 | `src/chat-ws/` | 67 | 25 | L |  |
 | `src/browser/` | 64 | 112 | XL | 1 |
@@ -42,7 +42,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/desktop-contract/` | 41 | 15 | M |  |
 | `src/agents/` | 39 | 52 | XL |  |
 | `src/inbox/` | 38 | 9 | L |  |
-| `src/autonomy/` | 37 | 7 | M |  |
+| `src/autonomy/` | 36 | 7 | M |  |
 | `src/app-runtime/` | 34 | 16 | L |  |
 | `src/context-manager/` | 33 | 19 | M |  |
 | `src/protocols/` | 32 | 53 | XL |  |
@@ -286,7 +286,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/security/layer/kernel-class-policy.ts#evaluateByKernelClass`
 - `src/self-edit/sandbox.ts#runSelfEditInSandbox`
 - `src/tool-execution/pre-dispatch.ts#assertToolCallAllowed`
-- `src/tool-execution/require-approval.ts#requireApprovalPhase`
 - `src/tools/http-request.ts#tool.execute`
 - `src/tools/secret-tools.ts#createSecretTools`
 - `src/tools/shell-tool.ts#bashTool.execute`
@@ -302,7 +301,6 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
 - `src/server/background-jobs/index.ts` — 340+ code lines (cap 350)
-- `src/tool-execution/require-approval.ts` — 340+ code lines (cap 350)
 - `src/tools/input-tools.ts` — 340+ code lines (cap 350)
 - `src/tools/presentation-tools.ts` — 340+ code lines (cap 350)
 - `src/update-rollback.ts` — 340+ code lines (cap 350)
@@ -325,6 +323,7 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/learned-lifecycle.ts` — 320+ code lines (cap 350)
 - `src/sandbox/docker-execution-runtime.ts` — 320+ code lines (cap 350)
 - `src/security/layer/shell-detectors.ts` — 320+ code lines (cap 350)
+- `src/tool-execution/require-approval.ts` — 320+ code lines (cap 350)
 - `src/tool-execution/sensitive-read-taint.ts` — 320+ code lines (cap 350)
 - `src/tools/document-tools.ts` — 320+ code lines (cap 350)
 - `src/tools/edit-tools.ts` — 320+ code lines (cap 350)
@@ -379,7 +378,6 @@ job. Comments are free: never cut them to fit.
 - `src/screen-stream/session.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
-- `src/tool-execution/enforce-policy.ts` — 280+ code lines (cap 350)
 - `src/tool-execution/pre-dispatch.ts` — 280+ code lines (cap 350)
 - `src/tools/build-app-spawn.ts` — 280+ code lines (cap 350)
 - `src/tools/http-egress-guard.ts` — 280+ code lines (cap 350)
@@ -389,6 +387,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/ui-automation-win.ts` — 280+ code lines (cap 350)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/index.ts#startServer` — 100+ own code lines (cap 100)
+- `src/tool-execution/require-approval.ts#settleAsks` — 100+ own code lines (cap 100)
 - `src/agency/handler-tools.ts#createHandlerTools` — 90+ own code lines (cap 100)
 - `src/agent-request/prepare-request.ts#buildAgentRequest` — 90+ own code lines (cap 100)
 - `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 90+ own code lines (cap 100)
@@ -569,6 +568,7 @@ job. Comments are free: never cut them to fit.
 - `src/server/background-jobs/memory-bg.ts#makeRunMemBg:returned` — 70+ own code lines (cap 100)
 - `src/server/bootstrap-tools.ts#bootstrapTools` — 70+ own code lines (cap 100)
 - `src/server/request-auth.ts#authorizeRequest` — 70+ own code lines (cap 100)
+- `src/tool-execution/unnamed-delete-preauth.ts#preauthorizeUnnamedDeletes` — 70+ own code lines (cap 100)
 - `src/tools/app-rebuild-tool.ts#executeAppRebuild` — 70+ own code lines (cap 100)
 - `src/tools/browser-tools/emulate.ts#emulateBesideInAppView` — 70+ own code lines (cap 100)
 - `src/tools/browser-tools/gates.ts#runPreDispatchGates` — 70+ own code lines (cap 100)
@@ -638,7 +638,6 @@ job. Comments are free: never cut them to fit.
 - `src/sync/pull-files/pull-memory.ts#pullMemoryDir` — 60+ own code lines (cap 100)
 - `src/tool-execution/arg-repair.ts#coerceArgs` — 60+ own code lines (cap 100)
 - `src/tool-execution/arg-repair.ts#repairJson` — 60+ own code lines (cap 100)
-- `src/tool-execution/unnamed-delete-preauth.ts#preauthorizeUnnamedDeletes` — 60+ own code lines (cap 100)
 - `src/tools/app-tools/runtime.ts#appQuery.execute` — 60+ own code lines (cap 100)
 - `src/tools/email-delete-sweep.ts#movePage` — 60+ own code lines (cap 100)
 - `src/tools/email-mutate-tools.ts#emailDelete.execute` — 60+ own code lines (cap 100)

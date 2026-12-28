@@ -3,6 +3,7 @@
 // tool, or a new parameter on one, is covered the day it is registered.
 
 import { describe, it, expect, beforeAll } from "vitest";
+import { reasonsOf } from "./standing-asks.js";
 import type { ToolDefinition } from "../types.js";
 import { collectRuntimeTools } from "../tools/runtime-tool-names.js";
 import { CAPABILITY_CLASS_MEMBERS, hasCapability, localArgsOf, toolsWhere } from "../tool-registry.js";
@@ -100,7 +101,7 @@ describe("egressPayload", () => {
     // Scanned: the key shape puts the call to the user rather than passing silently.
     const flagged = makeCtx("process_restart", { command: `deploy --key=${SECRET}` }, "egress-payload-restart");
     expect(egressGuardGate(flagged).kind).toBe("continue");
-    expect(flagged.policyApprovalReason).toMatch(/^This process_restart call has/);
+    expect(reasonsOf(flagged.asks)).toMatch(/^This process_restart call has/);
     expect(egressGuardGate(makeCtx("process_restart", { command: "npm run dev", port: 3000 }, "egress-payload-restart")).kind).toBe("continue");
   });
 

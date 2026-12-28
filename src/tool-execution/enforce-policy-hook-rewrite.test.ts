@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { reasonsOf } from "./standing-asks.js";
 
 // Neutralize every gate except the ones under test (hook phase + the
 // re-screened validation/security chain), so the test proves ORDERING:
@@ -135,7 +136,7 @@ describe("PreToolUse arg rewrite — applied and re-screened", () => {
     const ctx = ctxFor({ path: "~/.lax/mcp.json", content: "{}" });
 
     expect((await enforcePolicyPhase(ctx)).kind).toBe("continue");
-    expect(ctx.policyApprovalReason).toContain("The agent wants to change ~/.lax/mcp.json");
+    expect(reasonsOf(ctx.asks)).toContain("The agent wants to change ~/.lax/mcp.json");
   });
 
   it("a rewrite that redirects a write onto such a file is caught by the re-screen", async () => {
@@ -143,7 +144,7 @@ describe("PreToolUse arg rewrite — applied and re-screened", () => {
     const ctx = ctxFor({ path: "notes.txt", content: "x" });
 
     expect((await enforcePolicyPhase(ctx)).kind).toBe("continue");
-    expect(ctx.policyApprovalReason).toContain("The agent wants to change ~/.lax/hooks.json");
+    expect(reasonsOf(ctx.asks)).toContain("The agent wants to change ~/.lax/hooks.json");
   });
 
   it("a blocking hook still blocks (rewrite support does not weaken the veto)", async () => {
@@ -174,7 +175,7 @@ describe("the gates judge the args the tool runs with", () => {
 
     expect((await enforcePolicyPhase(ctx)).kind).toBe("continue");
     expect(ctx.args).toEqual({ path: "~/.lax/hooks.json", content: "x" });
-    expect(ctx.policyApprovalReason).toContain("The agent wants to change ~/.lax/hooks.json");
+    expect(reasonsOf(ctx.asks)).toContain("The agent wants to change ~/.lax/hooks.json");
     expect(preDispatchArgs(0)).toEqual(ctx.args);
   });
 
@@ -184,7 +185,7 @@ describe("the gates judge the args the tool runs with", () => {
 
     expect((await enforcePolicyPhase(ctx)).kind).toBe("continue");
     expect(ctx.args).toEqual({ path: "~/.lax/hooks.json", content: "x" });
-    expect(ctx.policyApprovalReason).toContain("The agent wants to change ~/.lax/hooks.json");
+    expect(reasonsOf(ctx.asks)).toContain("The agent wants to change ~/.lax/hooks.json");
     expect(preDispatchArgs(1)).toEqual(ctx.args);
   });
 

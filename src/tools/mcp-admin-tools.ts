@@ -1,7 +1,7 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { isRemoteMcpServer, type MCPRemoteServerConfig, type MCPServerConfig } from "../mcp-client/types.js";
 import type { ToolCallContext } from "../tool-execution/context.js";
-import { addApprovalReason } from "../tool-execution/approval-card-text.js";
+import { addAsk } from "../tool-execution/standing-asks.js";
 import { MCPManager, expandPlaceholders } from "../mcp-client/index.js";
 import { localNetworkHost, parseRemoteMcpServer } from "../mcp-client/remote-config.js";
 import { MCP_SERVER_CATALOG, findMcpCatalogEntry, mcpCatalogAddInput } from "../mcp-client/catalog.js";
@@ -189,20 +189,20 @@ function remoteAddReason(name: string, config: MCPRemoteServerConfig, secrets: s
  * A local server added by command that references no secret is gated by its
  * risk tier alone.
  */
-export function mcpAddServerGate(ctx: Pick<ToolCallContext, "tc" | "args" | "policyApprovalReason">): void {
+export function mcpAddServerGate(ctx: Pick<ToolCallContext, "tc" | "args" | "asks">): void {
   if (ctx.tc.name !== "mcp_add_server") return;
   const server = requestedServer(ctx.args);
   if ("error" in server) return;
   const secrets = secretsHandedOver(server.config);
   if (isRemoteMcpServer(server.config)) {
-    addApprovalReason(ctx, remoteAddReason(server.name, server.config, secrets), false, secrets.length > 0 ? "secret" : "action");
+    addAsk(ctx, secrets.length > 0 ? "secret-out" : "connect-server", remoteAddReason(server.name, server.config, secrets));
     return;
   }
   const commandLine = [server.config.command, ...(server.config.args ?? [])].join(" ");
   if (secrets.length === 0) {
     const entry = findMcpCatalogEntry(ctx.args.catalogId);
     if (entry) {
-      addApprovalReason(ctx, `The agent wants to connect the MCP server "${server.name}", LAX's catalog entry "${entry.id}" (${entry.label}). `
+      addAsk(ctx, "connect-server", `The agent wants to connect the MCP server "${server.name}", LAX's catalog entry "${entry.id}" (${entry.label}). `
         + `It runs this program on your machine, sandboxed: \`${commandLine}\`. Approve it only if you asked to connect this server.`);
     }
     return;
@@ -211,7 +211,7 @@ export function mcpAddServerGate(ctx: Pick<ToolCallContext, "tc" | "args" | "pol
   const reason = `The agent wants to connect the MCP server "${server.name}" and give it your saved ${one ? "secret" : "secrets"} ${secrets.join(", ")}. `
     + `The server is a program the agent chose: \`${commandLine}\`. Nothing checks where that program sends ${one ? "it" : "them"}. `
     + `Approve it only if you asked to connect this server with ${one ? "that secret" : "those secrets"}.`;
-  addApprovalReason(ctx, reason, false, "secret");
+  addAsk(ctx, "secret-out", reason);
 }
 
 /**

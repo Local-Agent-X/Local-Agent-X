@@ -31,7 +31,8 @@ import { USER_HINTS } from "../types.js";
 import { blocked } from "../tools/result-helpers.js";
 import { ariActionOf, destinationSpecsOf, policyRowOf } from "../tool-registry.js";
 import { reachesOwnServer } from "../tools/web-egress.js";
-import { addApprovalReason, andList } from "./approval-card-text.js";
+import { andList } from "./approval-card-text.js";
+import { addAsk } from "./standing-asks.js";
 import { whoAsked, type WhoAsked } from "./who-asked.js";
 import { createLogger } from "../logger.js";
 
@@ -100,6 +101,6 @@ export async function ownServerChangeGate(ctx: ToolCallContext): Promise<PhaseOu
   logger.info(`[who-asked] ${change} by ${ctx.tc.name}: ${who.kind} (session ${ctx.sessionId ?? "none"})`);
   if (who.kind === "someone-else") return refuseChangeBySomeoneElse(ctx, who.by, change);
   const reason = appChangeAskReason(who, change);
-  if (reason) addApprovalReason(ctx, reason);
+  if (reason) addAsk(ctx, "unrecorded-starter", reason);
   return CONTINUE;
 }

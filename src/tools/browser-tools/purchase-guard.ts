@@ -111,7 +111,7 @@ export async function purchaseGate(
     return { kind: "halt", result: needsUser(blocked(
       `BLOCKED: pressing "${label}" places an order on ${site}, and each order needs the user's own yes.`,
       { layer: "browser-purchase", browserStatus: "approval-required", recovery: "This run cannot ask the user. Tell them the order is ready to place; their Approve in the inbox presses the button once." },
-    ), ask) };
+    ), ask, { kind: "money" }) };
   }
   const outcome = await getApprovalManager().requestApprovalDetailed({
     toolName: "browser.place_order",

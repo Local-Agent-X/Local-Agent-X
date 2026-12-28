@@ -22,6 +22,7 @@
 // no egress-guard / data-lineage text).
 
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
+import { reasonsOf } from "./standing-asks.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -208,12 +209,12 @@ describe("SC-10 · egressAggregateGate — the data-lineage + canary + egress-gu
 });
 
 // Confirmable downgrade: an email whose ONLY blocker is the recipient-trust
-// scan routes to interactive approval (ctx.policyApprovalReason) instead of a
+// scan routes to interactive approval (the call's asks) instead of a
 // hard block; any hard blocker (data-lineage taint) keeps the hard block.
 describe("email_send confirmable downgrade — approval instead of hard block", () => {
   afterEach(() => { delete process.env.SMTP_FROM; });
 
-  it("secret-shaped body to an unknown recipient CONTINUES with policyApprovalReason set", () => {
+  it("secret-shaped body to an unknown recipient CONTINUES with an ask set", () => {
     const sid = "sc10-email-confirm";
     clearSessionTaint(sid);
     const ctx = makeCtx(
@@ -222,7 +223,7 @@ describe("email_send confirmable downgrade — approval instead of hard block", 
       sid,
     );
     expect(egressAggregateGate(ctx).kind).toBe("continue");
-    expect(ctx.policyApprovalReason).toMatch(/stranger@untrusted\.invalid/);
+    expect(reasonsOf(ctx.asks)).toMatch(/stranger@untrusted\.invalid/);
     expect(ctx.allowed).toBe(true);
   });
 
@@ -235,9 +236,9 @@ describe("email_send confirmable downgrade — approval instead of hard block", 
       sid,
     );
     egressAggregateGate(ctx);
-    const once = ctx.policyApprovalReason;
+    const once = reasonsOf(ctx.asks);
     egressAggregateGate(ctx);
-    expect(ctx.policyApprovalReason).toBe(once);
+    expect(reasonsOf(ctx.asks)).toBe(once);
   });
 
   it("self-send passes outright — no block, no approval", () => {
@@ -250,7 +251,7 @@ describe("email_send confirmable downgrade — approval instead of hard block", 
       sid,
     );
     expect(egressAggregateGate(ctx).kind).toBe("continue");
-    expect(ctx.policyApprovalReason).toBeUndefined();
+    expect(reasonsOf(ctx.asks)).toBeUndefined();
   });
 
   it("a web-tainted session stays a HARD block (data-lineage is never confirmable)", () => {
@@ -264,6 +265,6 @@ describe("email_send confirmable downgrade — approval instead of hard block", 
     );
     expect(egressAggregateGate(ctx).kind).toBe("halt");
     expect(ctx.allowed).toBe(false);
-    expect(ctx.policyApprovalReason).toBeUndefined();
+    expect(reasonsOf(ctx.asks)).toBeUndefined();
   });
 });

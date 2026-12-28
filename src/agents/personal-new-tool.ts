@@ -118,7 +118,7 @@ async function userSaysYes(plan: Plan, args: Record<string, unknown>, sessionId:
   if (userGrantOf(args) || commandGrantOf(args)) return true;
   const summary = `Make a new agent:\n${plan.lines.map((line) => `- ${line}`).join("\n")}`;
   const emit = onEventOf(args);
-  if (!emit || unattendedCall(args)) return needsUser(err(`${summary}\nThis needs the user's yes, and nobody is here to give it.`), summary);
+  if (!emit || unattendedCall(args)) return needsUser(err(`${summary}\nThis needs the user's yes, and nobody is here to give it.`), summary, { kind: "tool-card" });
   const asked = await getApprovalManager().requestApprovalDetailed({
     toolName: "agent_new",
     toolCallId: toolCallIdOf(args) || `agent-new-${plan.name}`,

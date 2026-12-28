@@ -19,6 +19,7 @@ import { pathIsWithin } from "../security/layer/file-access.js";
 import { readOp } from "../ops/op-store.js";
 import { commandAnswer } from "../autonomy/agent-in-command.js";
 import type { CallContext } from "./context.js";
+import { plantedTextReason } from "./injection-exposure.js";
 import {
   GATED_DELETE_TOOL,
   describeUnnamedDeletesForHuman,
@@ -97,7 +98,10 @@ export async function preauthorizeUnnamedDeletes(opts: {
   if (decisionDenies(rule)) return noticed;
   // Agent in Command answers each of these as the user's yes would, whether
   // anyone is watching or not (autonomy/agent-in-command.ts).
-  const commanded = commandAnswer("action", work) === "run";
+  // Not once a personal agent has read planted orders: then only the owner's
+  // yes will do, to a card that says so.
+  const planted = plantedTextReason(opts);
+  const commanded = !planted && commandAnswer("action", work) === "run";
   let asking = gated;
   const trashed: NoticedDelete[] = [];
   if (!decisionRequiresPrompt(rule)) {
@@ -141,16 +145,16 @@ export async function preauthorizeUnnamedDeletes(opts: {
     toolName: GATED_DELETE_TOOL,
     toolCallId: asking[0].id,
     sessionId: opts.sessionId || "default",
-    context: describeUnnamedDeletesForHuman(asking),
+    context: [planted, describeUnnamedDeletesForHuman(asking)].filter(Boolean).join("\n"),
     args: { paths: asking.map((c) => c.path) },
     // A remembered grant must not cover the next, different set of files.
     alwaysAsk: true,
     opId: opts.operationId,
-    consent: "action", callContext: work.callContext,
+    consent: planted ? "exposed" : "action", callContext: work.callContext,
     emit: opts.onEvent,
   });
   for (const c of asking) {
-    recordUnnamedDeleteDecision(c.id, outcome.approved ? { approved: true } : { approved: false, reason: outcome.reason === "refused-in-command" ? undefined : outcome.reason });
+    recordUnnamedDeleteDecision(c.id, outcome.approved ? { approved: true, ...(planted ? { sawPlantedText: true as const } : {}) } : { approved: false, reason: outcome.reason === "refused-in-command" ? undefined : outcome.reason });
   }
   return announced;
 }

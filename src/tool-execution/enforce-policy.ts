@@ -19,7 +19,7 @@ import { logRetry } from "../retry-telemetry.js";
 import { assertToolCallAllowed } from "./pre-dispatch.js";
 import { securityDenyRecovery } from "../tool-policy/packs/security-layer-pack.js";
 import { ToolBlocked } from "./errors.js";
-import { strongerConsent } from "../autonomy/agent-in-command.js";
+import { addAsk, ruleAskKind } from "./standing-asks.js";
 import { STAGE_RECOVERY } from "./stage-recovery.js";
 import { terminate, CONTINUE, BLOCK, type Phase, type PhaseOutcome, type ToolCallContext } from "./context.js";
 import { egressAggregateGate, type EgressBlocker } from "./egress-gates.js";
@@ -250,8 +250,7 @@ async function runPreDispatch(ctx: ToolCallContext): Promise<PhaseOutcome> {
   } catch (e) {
     if (!(e instanceof ToolBlocked)) throw e;
     if (e.disposition === "approval-required") {
-      ctx.policyApprovalReason = e.reason;
-      if (e.consent) ctx.approvalReasonConsent = strongerConsent(ctx.approvalReasonConsent, e.consent);
+      addAsk(ctx, ruleAskKind(e.consent), e.reason);
       return CONTINUE;
     }
     const layerMap: Record<typeof e.stage, BlockLayer> = {

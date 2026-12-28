@@ -31,7 +31,8 @@ import type { ToolCallContext } from "./context.js";
 import { sessionWorkRootOf } from "../workspace/paths.js";
 import type { ToolResult } from "../types.js";
 import { getApprovalManager } from "../approval-manager.js";
-import { commandAnswer, type Consent } from "../autonomy/agent-in-command.js";
+import { commandAnswer } from "../autonomy/agent-in-command.js";
+import { readAskRecords, strongestConsent, type Ask, type AskRecord } from "./standing-asks.js";
 import { chatUnattended, isHeadlessSession } from "../chat-ws/broadcast.js";
 import { readOp } from "../ops/op-store.js";
 import { OP_TYPE, ofAutonomousBuild } from "../ops/op-types.js";
@@ -76,13 +77,12 @@ export function buildWorkerCall(ctx: Pick<ToolCallContext, "operationId">): bool
 
 /**
  * A build worker's call that would have asked a person, which the build
- * settles itself and runs: a profile's "ask", or policy reasons every one of
- * which is the build's own (approval-card-text.ts addApprovalReason). Never a
- * memory promotion, and never a reason that is the owner's alone.
+ * settles itself and runs: a profile's "ask", or gates' reasons every one of
+ * which is the build's own (standing-asks.ts addAsk). Never a memory save,
+ * and never a reason that is the owner's alone.
  */
-export function buildRunsUnasked(ctx: Pick<ToolCallContext, "operationId" | "policyApprovalReason" | "approvalReasonsBuildRuns">, promotion: boolean): boolean {
-  if (promotion || !buildWorkerCall(ctx)) return false;
-  return ctx.policyApprovalReason ? ctx.approvalReasonsBuildRuns === true : true;
+export function buildRunsUnasked(ctx: Pick<ToolCallContext, "operationId">, standing: readonly Ask[]): boolean {
+  return standing.every((ask) => ask.buildRuns) && buildWorkerCall(ctx);
 }
 
 /** What a refused build worker is told in place of "ask the user". */
@@ -118,10 +118,10 @@ export function nobodyWatching(ctx: Pick<ToolCallContext, "callContext">): strin
 /** Park this call in the user's inbox. Returns the item id, or null when
  *  nothing was parked: an attended run (it shows a card instead), a harness
  *  run that is not the user's job, a card Agent in Command refuses instead
- *  of asking (`consent`: a credential going out), or an inbox that could not
- *  record it. */
-export function deferUnattendedCall(ctx: ToolCallContext, reason: string, grant?: DeferredGrant, consent: Consent = "action"): string | null {
-  if (attendedRun(ctx) || commandAnswer(consent, ctx) === "refuse") return null;
+ *  of asking (a credential going out), or an inbox that could not record it.
+ *  `asks` is every reason that stands on the call. */
+export function deferUnattendedCall(ctx: ToolCallContext, reason: string, asks: readonly AskRecord[], grant?: DeferredGrant): string | null {
+  if (attendedRun(ctx) || commandAnswer(strongestConsent(asks), ctx) === "refuse") return null;
   // Harness runs (skill review, dreaming, evals) are not the user's jobs.
   if (ctx.sessionId && isHeadlessSession(ctx.sessionId)) return null;
   if (buildWorkerCall(ctx)) return null;
@@ -150,12 +150,14 @@ export function deferUnattendedCall(ctx: ToolCallContext, reason: string, grant?
 /**
  * The model's result for a call a gate could not run unattended: parked in
  * the inbox when it can be (the gate's own `reason`, then where the call
- * went), else the gate's `refusal` unchanged. `modelNote` is gate detail for
- * the model only (a publish review), kept out of the user's inbox; `grant` is
- * what the user's yes keeps beyond the call, for the item's wording.
+ * went), else the gate's `refusal` unchanged. `asks` is what stands on the
+ * call, all of it, or none where the gate cannot name them. `modelNote` is
+ * gate detail for the model only (a publish review), kept out of the user's
+ * inbox; `grant` is what the user's yes keeps beyond the call, for the item's
+ * wording.
  */
-export function parkOrRefuse(ctx: ToolCallContext, reason: string, refusal: ToolResult, modelNote = "", grant?: DeferredGrant, consent: Consent = "action"): ToolResult {
-  const itemId = deferUnattendedCall(ctx, reason, grant, consent);
+export function parkOrRefuse(ctx: ToolCallContext, reason: string, refusal: ToolResult, asks: readonly AskRecord[], { modelNote = "", grant }: { modelNote?: string; grant?: DeferredGrant } = {}): ToolResult {
+  const itemId = deferUnattendedCall(ctx, reason, asks, grant);
   if (!itemId) return refusal;
   // The gate's user hint described a refusal ("relax the rule ..."); nothing
   // is refused here, the call is waiting, and the text says so.
@@ -176,7 +178,7 @@ export function parkOrRefuse(ctx: ToolCallContext, reason: string, refusal: Tool
 export function parkNeedsUser(ctx: ToolCallContext, result: ToolResult): ToolResult {
   const marked = takeNeedsUser(result);
   if (!marked) return result;
-  return parkOrRefuse(ctx, marked.reason, marked.result, "", marked.grant, marked.secret ? "vault-secret" : "action");
+  return parkOrRefuse(ctx, marked.reason, marked.result, readAskRecords([marked.ask]) ?? [], { grant: marked.grant });
 }
 
 /**

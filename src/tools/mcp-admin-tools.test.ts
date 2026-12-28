@@ -9,6 +9,7 @@
 // gate directly: a gate the dispatcher never calls passes its own unit tests
 // while the card it promises never appears.
 import { afterEach, describe, expect, it } from "vitest";
+import { reasonsOf } from "../tool-execution/standing-asks.js";
 import { createMcpAdminTools, mcpAddServerGate } from "./mcp-admin-tools.js";
 import { enforcePolicyPhase } from "../tool-execution/enforce-policy.js";
 import { requireApprovalPhase } from "../tool-execution/require-approval.js";
@@ -39,7 +40,7 @@ function session(profile: "Power" | "Autonomous"): string {
   return s;
 }
 
-function gateCtx(args: Record<string, unknown>, name = "mcp_add_server"): Pick<ToolCallContext, "tc" | "args" | "policyApprovalReason"> {
+function gateCtx(args: Record<string, unknown>, name = "mcp_add_server"): Pick<ToolCallContext, "tc" | "args" | "asks"> {
   return { tc: { id: `tc-${name}`, name, arguments: JSON.stringify(args) }, args };
 }
 
@@ -62,7 +63,7 @@ async function dispatch(args: Record<string, unknown>, opts: { sessionId: string
 function reasonFor(args: Record<string, unknown>, name?: string): string | undefined {
   const c = gateCtx(args, name);
   mcpAddServerGate(c);
-  return c.policyApprovalReason;
+  return reasonsOf(c.asks);
 }
 
 describe("the reason an mcp_add_server call is put to the user", () => {
@@ -171,11 +172,11 @@ describe("the reason an mcp_add_server call is put to the user", () => {
 
   it("adds to another gate's reason once, even when judged twice", () => {
     const c = gateCtx(GITHUB);
-    c.policyApprovalReason = "an earlier reason";
+    c.asks = [{ kind: "policy-rule", reason: "an earlier reason.", buildRuns: false }];
     mcpAddServerGate(c);
     mcpAddServerGate(c);
-    expect(c.policyApprovalReason?.split("GITHUB_TOKEN")).toHaveLength(2);
-    expect(c.policyApprovalReason).toMatch(/^an earlier reason. The agent wants to connect/);
+    expect(reasonsOf(c.asks)?.split("GITHUB_TOKEN")).toHaveLength(2);
+    expect(reasonsOf(c.asks)).toMatch(/^The agent wants to connect.* an earlier reason\.$/s);
   });
 });
 

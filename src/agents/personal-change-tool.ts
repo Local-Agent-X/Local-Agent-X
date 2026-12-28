@@ -144,7 +144,7 @@ async function userSaysYes(agent: PersonalAgentTemplate, change: Change, args: R
   if (userGrantOf(args) || commandGrantOf(args)) return true;
   const summary = `Change ${agent.name}:\n${change.lines.map((line) => `- ${line}`).join("\n")}`;
   const emit = onEventOf(args);
-  if (!emit || unattendedCall(args)) return needsUser(err(`${summary}\nThis needs the user's yes, and nobody is here to give it.`), summary);
+  if (!emit || unattendedCall(args)) return needsUser(err(`${summary}\nThis needs the user's yes, and nobody is here to give it.`), summary, { kind: "tool-card" });
   const asked = await getApprovalManager().requestApprovalDetailed({
     toolName: "agent_change",
     toolCallId: toolCallIdOf(args) || `agent-change-${agent.id}`,

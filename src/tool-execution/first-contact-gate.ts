@@ -11,7 +11,8 @@
  */
 import type { ToolCallContext } from "./context.js";
 import { declaredDestinations, type Destination } from "./send-destinations.js";
-import { addApprovalReason, andList } from "./approval-card-text.js";
+import { andList } from "./approval-card-text.js";
+import { addAsk } from "./standing-asks.js";
 import { boundAgentFreedoms, boundAgentOf } from "../session/agent-binding.js";
 import { contactKey, knownContacts, rememberContacts } from "../session/agent-contacts.js";
 import { statusOf } from "../tools/result-helpers.js";
@@ -43,7 +44,7 @@ export function firstContactGate(ctx: ToolCallContext): void {
   if (hasUnreadableRecipient(ctx)) strangers.push(UNREADABLE);
   if (strangers.length === 0) return;
   const one = strangers.length === 1;
-  addApprovalReason(ctx, `This would be the agent's first message to ${andList(strangers)}. `
+  addAsk(ctx, "first-contact", `This would be the agent's first message to ${andList(strangers)}. `
     + `It has not written to ${one ? "that address" : "those addresses"} before, so check ${one ? "it is" : "they are"} who you meant. `
     + "A yes lets it write to them again.");
 }

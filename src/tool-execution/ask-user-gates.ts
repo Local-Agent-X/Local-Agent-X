@@ -1,6 +1,6 @@
 /**
- * The gates that put a call to the user instead of refusing it. Each sets
- * ctx.policyApprovalReason — the channel that asks a person under every
+ * The gates that put a call to the user instead of refusing it. Each adds
+ * an ask to the call (standing-asks.ts) — the channel that asks a person under every
  * autonomy profile and refuses an unattended run (require-approval.ts):
  * private content to a destination the user did not choose, a write to a file
  * the app later acts on, a vault secret handed to an MCP server or a remote
@@ -28,23 +28,23 @@ import { controlFileGate } from "./control-file-gate.js";
 import { claimClashGate } from "./claim-clash-gate.js";
 import { injectionExposureGate } from "./injection-exposure.js";
 import { mcpAddServerGate } from "../tools/mcp-admin-tools.js";
-import { addApprovalReason } from "./approval-card-text.js";
+import { addAsk } from "./standing-asks.js";
 import { firstContactGate } from "./first-contact-gate.js";
 import { driveAsksFirst } from "../drive-mode/confirm.js";
 
 /** Handler mode's ask before a step that sends, buys or deletes
  *  (drive-mode/confirm.ts): the card is the orb's question. */
-export function handlerConfirmGate(ctx: Pick<ToolCallContext, "tc" | "args" | "sessionId" | "policyApprovalReason">): void {
+export function handlerConfirmGate(ctx: Pick<ToolCallContext, "tc" | "args" | "sessionId" | "asks">): void {
   const question = driveAsksFirst(ctx.sessionId, ctx.tc.name, ctx.args);
-  if (question) addApprovalReason(ctx, question);
+  if (question) addAsk(ctx, "handler-step", question);
 }
 
 /** Only the tool can see what a call would touch — which fact a substring
  *  selects and whose it is — so the tool says why this one needs the user. */
-export async function toolConfirmationGate(ctx: Pick<ToolCallContext, "tool" | "args" | "priorMessages" | "policyApprovalReason">): Promise<void> {
+export async function toolConfirmationGate(ctx: Pick<ToolCallContext, "tool" | "args" | "priorMessages" | "asks">): Promise<void> {
   const reason = await ctx.tool?.confirmWithUser?.(ctx.args, { userText: currentHumanText(ctx.priorMessages) });
   if (!reason) return;
-  addApprovalReason(ctx, reason);
+  addAsk(ctx, "tool-confirm", reason);
 }
 
 export async function askUserGates(ctx: ToolCallContext): Promise<void> {

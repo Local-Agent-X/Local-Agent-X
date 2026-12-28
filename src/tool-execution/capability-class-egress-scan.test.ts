@@ -6,6 +6,7 @@
 // process_start, browser, ari_*) must be gated identically to http_request.
 
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
+import { reasonsOf } from "./standing-asks.js";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -36,7 +37,7 @@ describe("egressGuardGate — outbound secret scan + sensitive attachment (every
   it("asks about a key shape in clipboard_write content", () => {
     const ctx = makeCtx("clipboard_write", { text: `token=${SECRET}` }, sessionId);
     expect(egressGuardGate(ctx).kind).toBe("continue");
-    expect(ctx.policyApprovalReason).toMatch(/^This clipboard_write call has the shape of an AWS Access Key/);
+    expect(reasonsOf(ctx.asks)).toMatch(/^This clipboard_write call has the shape of an AWS Access Key/);
   });
 
   it("blocks a stored secret in clipboard_write content", () => {
@@ -59,14 +60,14 @@ describe("egressGuardGate — outbound secret scan + sensitive attachment (every
     ] as const) {
       const ctx = makeCtx(tool, args, sessionId);
       expect(egressGuardGate(ctx).kind, tool).toBe("continue");
-      expect(ctx.policyApprovalReason, tool).toContain(`${method} request to files.example`);
+      expect(reasonsOf(ctx.asks), tool).toContain(`${method} request to files.example`);
     }
   });
 
   it("asks about a key shape in process_start command/args, and blocks a stored secret there", () => {
     const guess = makeCtx("process_start", { command: "deploy", args: [`--key=${SECRET}`] }, sessionId);
     expect(egressGuardGate(guess).kind).toBe("continue");
-    expect(guess.policyApprovalReason).toMatch(/^This process_start call has/);
+    expect(reasonsOf(guess.asks)).toMatch(/^This process_start call has/);
     expect(egressGuardGate(makeCtx("process_start", { command: "deploy", args: [`--key=${STORED}`] }, sessionId)).kind).toBe("halt");
   });
 
@@ -99,14 +100,14 @@ describe("egressGuardGate — outbound secret scan + sensitive attachment (every
   it("routes a hardcoded secret in an email_send body to interactive approval (confirmable downgrade)", () => {
     // Since 7c23e4a5 email_send is recipient-aware (checkOutboundEmail): a
     // secret-bearing payload to an UNKNOWN recipient is a CONFIRMABLE block —
-    // the gate CONTINUEs with ctx.policyApprovalReason set, and the
+    // the gate CONTINUEs with an ask on the call, and the
     // require-approval phase prompts attended runs / hard-blocks unattended
     // ones. The scan must still FIRE: a continue with no approval reason would
     // mean the secret sailed through unscanned.
     const ctx = makeCtx("email_send", { to: "a@b.com", subject: "x", body: `here: ${SECRET}` }, sessionId);
     expect(egressGuardGate(ctx).kind).toBe("continue");
-    expect(ctx.policyApprovalReason).toMatch(/a@b\.com/);
-    expect(ctx.policyApprovalReason).toMatch(/looks like a password or access key/);
+    expect(reasonsOf(ctx.asks)).toMatch(/a@b\.com/);
+    expect(reasonsOf(ctx.asks)).toMatch(/looks like a password or access key/);
   });
 
   it("routes a hardcoded secret in an email_send HTML body to approval (E5, confirmable downgrade)", () => {
@@ -115,8 +116,8 @@ describe("egressGuardGate — outbound secret scan + sensitive attachment (every
     // the recipient-aware confirmable downgrade, same as a plain-body secret.
     const ctx = makeCtx("email_send", { to: "a@b.com", subject: "x", body: "see below", html: `<p>key: ${SECRET}</p>` }, sessionId);
     expect(egressGuardGate(ctx).kind).toBe("continue");
-    expect(ctx.policyApprovalReason).toMatch(/a@b\.com/);
-    expect(ctx.policyApprovalReason).toMatch(/looks like a password or access key/);
+    expect(reasonsOf(ctx.asks)).toMatch(/a@b\.com/);
+    expect(reasonsOf(ctx.asks)).toMatch(/looks like a password or access key/);
   });
 
   it("extracts EVERY payload-bearing email_send field, including html and bcc (E5)", () => {
@@ -138,7 +139,7 @@ describe("egressGuardGate — outbound secret scan + sensitive attachment (every
     // no approval reason may be stashed for a placeholder-only payload.
     const clean = makeCtx("email_send", { to: "a@b.com", subject: "x", body: "use {{API_KEY}}" }, sessionId);
     expect(egressGuardGate(clean).kind).toBe("continue");
-    expect(clean.policyApprovalReason).toBeUndefined();
+    expect(reasonsOf(clean.asks)).toBeUndefined();
   });
 
   it("rejects email_send attaching a sensitive file path", () => {
@@ -211,7 +212,7 @@ describe("egressGuardGate — the user's own credential file to the page they ar
     expect(egressGuardGate(ctx).kind).toBe("continue");
     expect(ctx.result).toBeUndefined();
     // Peter, 2026-11-08: the first card named the path twice and never the site.
-    expect(ctx.policyApprovalReason).toBe(
+    expect(reasonsOf(ctx.asks)).toBe(
       "Sending agentxos-push.json (it contains GCP Service Account, Private Key (PEM), Private Key Marker (PEM)) to expo.dev needs your approval. " +
       "Approve only if you meant to give this site that file.",
     );
@@ -224,7 +225,7 @@ describe("egressGuardGate — the user's own credential file to the page they ar
     writeFileSync(idRsa, "not really a key");
     const ctx = makeCtx("browser", { action: "upload", ref: 3, path: idRsa }, sessionId);
     expect(egressGuardGate(ctx).kind).toBe("continue");
-    expect(ctx.policyApprovalReason).toContain("id_rsa (its name marks it as a credential file) to the page open in the browser");
+    expect(reasonsOf(ctx.asks)).toContain("id_rsa (its name marks it as a credential file) to the page open in the browser");
   });
 
   it("the probe reports it as confirmable, so an all-confirmable aggregate asks too", () => {
@@ -237,7 +238,7 @@ describe("egressGuardGate — the user's own credential file to the page they ar
     const ctx = makeCtx("email_send", { to: "a@b.com", subject: "x", body: "key attached", attachments: JSON.stringify([key]) }, sessionId);
     expect(egressGuardGate(ctx).kind).toBe("halt");
     expect(ctx.result?.metadata?.blocked_by).toBe("sensitive-attachment");
-    expect(ctx.policyApprovalReason).toBeUndefined();
+    expect(reasonsOf(ctx.asks)).toBeUndefined();
   });
 
   it("one of LAX's own data-dir files is refused even for the watched page, alone or in a list", () => {
@@ -246,7 +247,7 @@ describe("egressGuardGate — the user's own credential file to the page they ar
       const ctx = makeCtx("browser", { action: "upload", ref: 3, paths }, sessionId);
       expect(egressGuardGate(ctx).kind, paths.join()).toBe("halt");
       expect(ctx.result?.metadata?.blocked_by).toBe("sensitive-attachment");
-      expect(ctx.policyApprovalReason).toBeUndefined();
+      expect(reasonsOf(ctx.asks)).toBeUndefined();
     }
   });
 
@@ -379,7 +380,7 @@ describe("egressGuardGate — known-secret-value (the user's ACTUAL stored secre
   it("a key-shape guess to a recipient the user has not trusted goes to the user on a card", () => {
     const ctx = makeCtx("email_send", { to: "a@b.com", subject: "x", body: `key=${SHAPE}` }, sessionId);
     expect(egressGuardGate(ctx).kind).toBe("continue");
-    expect(ctx.policyApprovalReason).toMatch(/looks like a password or access key/);
+    expect(reasonsOf(ctx.asks)).toMatch(/looks like a password or access key/);
   });
 
   it("a stored secret sent to a site the user has not trusted is refused; a key shape is asked", () => {

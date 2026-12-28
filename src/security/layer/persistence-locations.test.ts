@@ -5,6 +5,7 @@
 // tests hold each consumer to it. The
 // test env points HOME at a throwaway dir; nothing here writes the real ones.
 import { afterEach, describe, expect, it } from "vitest";
+import { reasonsOf } from "../../tool-execution/standing-asks.js";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,7 +35,7 @@ function ctx(name: string, args: Record<string, unknown>, callContext: "local" |
 function reasonFor(path: string, tool = "write"): string | undefined {
   const c = ctx(tool, tool === "edit" ? { path, old_string: "a", new_string: "b" } : { path, content: "x" });
   controlFileGate(c);
-  return c.policyApprovalReason;
+  return reasonsOf(c.asks);
 }
 
 /** A file a write to `loc` would change: the file itself, or one inside the folder. */

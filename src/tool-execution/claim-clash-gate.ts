@@ -9,7 +9,7 @@
  *    its result naming the other agent, its task and its latest hand-over note.
  *  - **The same checkout** (two chats in one project folder): the other
  *    agent's working files are overwritten now. The user is asked, through
- *    `policyApprovalReason` (a card when attended, the inbox when not),
+ *    the call's asks (a card when attended, the inbox when not),
  *    naming the other agent and its task. Their yes covers that agent and
  *    that file for the rest of the turn.
  *  - **Only lately** (`recent`: a chat past its idle hold, a finished worker):
@@ -36,7 +36,7 @@ import { raiseClash } from "../agency/orchestrator-wake.js";
 import { normRepoPath } from "../agency/path-overlap.js";
 import { sessionWorkRootOf } from "../workspace/paths.js";
 import type { ToolResult } from "../types.js";
-import { addApprovalReason } from "./approval-card-text.js";
+import { addAsk } from "./standing-asks.js";
 
 const raised = new Map<string, Set<string>>();
 const RAISED_CAP = 500;
@@ -97,7 +97,7 @@ export async function claimClashGate(ctx: ToolCallContext): Promise<void> {
   if (fresh.length === 0) return;
   const now = fresh.filter((c) => c.sameCheckout && c.other.state !== "recent" && !c.sameBuild);
   if (now.length > 0) {
-    addApprovalReason(ctx, askReason(now));
+    addAsk(ctx, "claim-clash", askReason(now));
   }
   // A note is shown once; a question is settled once the write goes through.
   markRaised(scopeOf(ctx), fresh.filter((c) => !now.includes(c)));

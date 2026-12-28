@@ -67,7 +67,7 @@ function call(session: string, callContext: CallContext, over: Partial<ToolCallC
   return {
     tc: { id: `tc-${n++}`, name: "write", arguments: JSON.stringify(args) },
     args, sessionId: session, callContext, approvalContext: "", riskLevel: "low", allowed: true, msgs: [],
-    policyApprovalReason: "this write needs the user's yes", ...over,
+    asks: [{ kind: "policy-rule", reason: "this write needs the user's yes", buildRuns: false }], ...over,
   } as unknown as ToolCallContext;
 }
 

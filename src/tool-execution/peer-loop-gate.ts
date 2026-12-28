@@ -41,7 +41,7 @@
 import type { PhaseOutcome, ToolCallContext } from "./context.js";
 import { CONTINUE } from "./context.js";
 import { isPeerMcpTool } from "../mcp-client/index.js";
-import { addApprovalReason } from "./approval-card-text.js";
+import { addAsk } from "./standing-asks.js";
 import { refuseChangeBySomeoneElse, type OwnerOnlyWords } from "./own-server-change-gate.js";
 import { whoAsked } from "./who-asked.js";
 import { createLogger } from "../logger.js";
@@ -63,7 +63,7 @@ export function peerLoopGate(ctx: ToolCallContext): PhaseOutcome {
   const who = whoAsked(ctx);
   if (who.kind === "unrecorded") {
     logger.info(`[who-asked] ${ctx.tc.name}: nobody on record, the owner is asked (session ${ctx.sessionId ?? "none"}, op ${ctx.operationId ?? "none"})`);
-    addApprovalReason(ctx, unrecordedAskReason(ctx.tc.name));
+    addAsk(ctx, "unrecorded-starter", unrecordedAskReason(ctx.tc.name));
     return CONTINUE;
   }
   if (who.kind !== "someone-else") return CONTINUE;

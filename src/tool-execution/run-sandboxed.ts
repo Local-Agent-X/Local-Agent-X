@@ -116,7 +116,7 @@ export const runSandboxedPhase: Phase = async (ctx) => {
   // Agent in Command's.
   const shellBlock = unattendedShellBlock(tc.name, ctx.callContext);
   if (shellBlock && (shellBlock.metadata?.proofPending || !(takeUserGrant(ctx) || commandAnswer("action", ctx) === "run"))) {
-    ctx.result = shellBlock.metadata?.proofPending ? shellBlock : parkOrRefuse(ctx, shellBlock.content, shellBlock);
+    ctx.result = shellBlock.metadata?.proofPending ? shellBlock : parkOrRefuse(ctx, shellBlock.content, shellBlock, [{ kind: "unattended-shell" }]);
     return CONTINUE;
   }
   noticeHostFallback(ctx);

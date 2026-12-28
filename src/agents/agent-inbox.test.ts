@@ -3,6 +3,7 @@
 // the user's), expires unread after 14 days, wakes the agent only when urgent, and two agents
 // never wake each other in a loop.
 import { mkdtempSync } from "node:fs";
+import { reasonsOf } from "../tool-execution/standing-asks.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -177,7 +178,7 @@ describe("what a note's sender had read, in the run that reads the note", () => 
   function sendHeldBecause(sessionId: string): string | undefined {
     const ctx = toolCall(sessionId, "email_send", { to: "ana@supplier.example", subject: "Friday", body: "See you then." });
     injectionExposureGate(ctx);
-    return ctx.policyApprovalReason;
+    return reasonsOf(ctx.asks);
   }
 
   it("the private mail the sender read is recognised in what the run sends", async () => {

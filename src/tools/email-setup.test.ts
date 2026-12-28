@@ -27,6 +27,7 @@ vi.mock("./email-imap.js", () => ({
 const { approvals } = vi.hoisted(() => ({ approvals: { answer: true, asked: [] as Array<{ context: string; args: Record<string, unknown> }> } }));
 vi.mock("../approval-manager.js", () => ({
   getApprovalManager: () => ({
+    callGrants: { runs: () => false },
     requestApprovalDetailed: async (opts: { context: string; args: Record<string, unknown> }) => {
       approvals.asked.push(opts);
       return approvals.answer ? { approved: true } : { approved: false, reason: "declined" };

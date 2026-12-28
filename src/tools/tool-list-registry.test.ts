@@ -34,6 +34,9 @@ const REGISTRY: readonly Registered[] = [
   { file: "src/agent-request/prepare-request/tool-selection.ts", owner: "ALSO_BUILDS" },
   { file: "src/tools/tool-kits.ts", owner: "CODE_SESSION_KIT" },
   { file: "src/tools/tool-kits.ts", owner: "CODE_SESSION_WORKER_TOOLS" },
+  // The tools each phrase of the asking settings stands for: words, so no tag
+  // can choose them. asking-rules-calls.test.ts calls every one.
+  { file: "src/autonomy/deeds.ts", owner: ".tools" },
   // Outside formats and test data: names as another system spells them.
   { file: "src/anthropic-client/oauth-direct.ts", owner: "CLASSIFIER_FINGERPRINT_TOOLS" },
   { file: "src/canonical-loop/adapters/tool-call-text-corpus.ts", owner: "CORPUS_TOOL_NAMES" },

@@ -105,8 +105,9 @@ describe("what a freed run is told", () => {
     expect(before).not.toContain("set you free");
     await save(rita, { jobs: [{ id: job, name: "Run the experiments.", purpose: "Run the experiments.", freed: { actions: ["workspace-write", "shell"] } }] });
     const after = personalRunPrompt(store.get(rita) as never, store.get(rita)!.personal!.jobs[0] as never);
-    expect(after).toContain("set you free to write and edit files and run commands on this computer without asking");
+    expect(after).toContain("set you free to do these without asking, so do them yourself: write files, and make or change apps, documents and jobs;");
     expect(after).toContain("closed and never happened: if the work still needs it, make it again now");
+    expect(after).toContain("run commands and programs on this computer;");
   });
 });
 
@@ -123,7 +124,7 @@ describe("putting an agent in command", () => {
     const told = personalRunPrompt(store.get(rita) as never, store.get(rita)!.personal!.jobs[0] as never);
     expect(told).toContain("The user has put you in command");
     // What of it still waits is the rules' to say (autonomy/asking-rules-text.test.ts).
-    expect(told).toContain("What still waits for the user's approval: anything that can pay or move money;");
+    expect(told).toContain("What still waits for the user's approval: a payment you recognise, in the browser or through a payment service;");
   });
 });
 

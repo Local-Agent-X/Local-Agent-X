@@ -24,6 +24,7 @@ import { shellTreeDeleteScope } from "./tree-delete-scope.js";
 import { proofText } from "../security/layer/shell-proof-text.js";
 import { argsLine } from "./approval-context.js";
 import { asSentence } from "./standing-asks.js";
+import { andList } from "./ask-texts.js";
 
 /** The destructive reasons that are not deletes (approval-decision.ts
  *  DESTRUCTIVE_COMMAND_PATTERNS), each in plain words. A delete's words come
@@ -38,13 +39,7 @@ const PLAIN: Record<string, string> = {
   "filesystem format": "Formats a disk, erasing everything on it",
 };
 
-const PROFILE_ASKS = "Your security profile asks before a command like this runs.";
 const NAMED_TARGETS = 6;
-
-/** "a", "a and b", "a, b and c": how a card names several things. */
-export function andList(items: readonly string[]): string {
-  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
-}
 
 function list(items: string[]): string {
   const shown = items.slice(0, NAMED_TARGETS).map((t) => `"${t}"`);
@@ -85,6 +80,8 @@ export interface CardTextInput {
   /** The gate's reason the call is irreversible, or null. */
   destructive: string | null;
   policyReason?: string;
+  /** Why it asks when no gate wrote a reason (ask-reasons.ts). */
+  unsaid: string;
   /** The one-line call description (approval-context.ts). */
   line: string;
   /** A publish ask's review, already rendered (publish-review-text.ts). */
@@ -114,9 +111,6 @@ export function approvalCardText(input: CardTextInput): { context: string; previ
   // `name: {json}` line after it repeats the args the card already lists,
   // cut mid-word at 80 characters (2026-11-10), so only a real description
   // of the call follows the reason.
-  if (because) {
-    const after = tail === argsLine(toolName, args) ? "" : tail;
-    return { context: `${because}${after}`.trim(), preview };
-  }
-  return { context: preview ? PROFILE_ASKS : input.line, preview };
+  const after = tail === argsLine(toolName, args) ? "" : tail;
+  return { context: `${because || `${input.unsaid} `}${after}`.trim(), preview };
 }

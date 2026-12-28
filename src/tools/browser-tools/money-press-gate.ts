@@ -63,10 +63,27 @@ function questionFor(label: string, site: string, why: string, action: string): 
   };
 }
 
+/** The question when the desktop app is too old to look at the press: about the
+ *  app, not the page. */
+function questionForOldApp(press: PaymentPress, site: string, called: string, action: string): MoneyQuestion {
+  const target = called ? `"${called}"` : "a control";
+  const known = press.why ? ` This page also looks like a payment step: ${press.why}.` : "";
+  return {
+    toolName: "browser.press", asks: [{ kind: "app-outdated" }, ...(press.why ? [{ kind: "money" } as const] : [])],
+    ask: `Press ${target} on ${site}.${known} Until it is, LAX asks before every press, whatever the page. To stop this, quit LAX and open it again, or install its latest version.`,
+    onlyIf: "Approve only if this is what you want done.",
+    card: { action, site, button: called || "(not known)" },
+    waits: `the LAX app on this computer is older than LAX's server and can't check what a press does, so pressing ${target} on ${site} needs the user's own yes. Nothing is wrong with the page.`,
+    ready: "Leave everything ready, tell them what is waiting, and that restarting or updating the LAX app stops these questions.",
+    declined: `The user did not approve pressing ${target} on ${site}; it was not pressed.`,
+  };
+}
+
 /** The question a press found at the page is asked with: an order button's own,
  *  which warns of a second order, or that it can pay. */
-function questionAbout(press: PaymentPress, action: string): MoneyQuestion {
+function questionAbout(press: PaymentPress, action: string, called: string): MoneyQuestion {
   const site = siteNameOf(press.pageUrl);
+  if (press.unchecked) return questionForOldApp(press, site, called, action);
   return namesAnOrder(press) ? orderQuestion(site, press.label || press.ident, action) : questionFor(press.label, site, press.why, action);
 }
 
@@ -98,7 +115,7 @@ const MOST_CARDS = 3;
 export async function runWithPressesJudged(
   action: string,
   asker: MoneyAsker,
-  page: { url: () => string; named: NamedYes; yesOnSite: string | null },
+  page: { url: () => string; named: NamedYes; yesOnSite: string | null; called?: () => Promise<string> },
   run: () => Promise<ToolResult>,
 ): Promise<ToolResult> {
   let { named } = page;
@@ -113,7 +130,7 @@ export async function runWithPressesJudged(
     || (named.kind === "pay" && siteNameOf(press.pageUrl) === named.site && (press.label === named.label || press.names.includes(named.label)));
   const cleared = (press: PaymentPress): boolean => {
     if (press.key === yes) return true;
-    if (fromInbox !== undefined) return press.key === fromInbox && userGrantOf(asker.args, questionAbout(press, action).asks) !== undefined;
+    if (fromInbox !== undefined) return press.key === fromInbox && userGrantOf(asker.args, questionAbout(press, action, "").asks) !== undefined;
     return (page.yesOnSite !== null && siteNameOf(press.pageUrl) === page.yesOnSite) || clearedByName(press);
   };
   for (let cards = 0; cards < MOST_CARDS; cards++) {
@@ -122,7 +139,7 @@ export async function runWithPressesJudged(
       if (named.kind === "none" && out.made && namesAnOrder(out.made)) named = { kind: "order", site: siteNameOf(out.made.pageUrl), label: out.made.label || out.made.ident };
       return named.kind === "order" ? noteOrderClick(out.value, named) : notePayment(out.value, out.made);
     }
-    const no = await askForMoney(asker, questionAbout(out.stopped, action));
+    const no = await askForMoney(asker, questionAbout(out.stopped, action, out.stopped.unchecked ? await page.called?.().catch(() => "") ?? "" : ""));
     if (no) {
       if (no.metadata?.needsUser) rememberWaiting(call, out.stopped);
       return no;

@@ -31,7 +31,7 @@ import { USER_HINTS } from "../types.js";
 import { blocked } from "../tools/result-helpers.js";
 import { ariActionOf, destinationSpecsOf, policyRowOf } from "../tool-registry.js";
 import { reachesOwnServer } from "../tools/web-egress.js";
-import { andList } from "./approval-card-text.js";
+import { andList } from "./ask-texts.js";
 import { addAsk } from "./standing-asks.js";
 import { whoAsked, type WhoAsked } from "./who-asked.js";
 import { createLogger } from "../logger.js";

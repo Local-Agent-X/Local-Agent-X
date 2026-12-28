@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { MemoryIndex } from "../../memory/index.js";
 import { atomicWriteFileSync, displayContent } from "../utils.js";
 import { PERSONALITY_FILES } from "../personality.js";
-import { andList } from "../../tool-execution/approval-card-text.js";
+import { andList } from "../../tool-execution/ask-texts.js";
 import { coerceArgs, repairMarkerKeys } from "../../tool-execution/arg-repair.js";
 import { toolCallIdOf, unattendedCall } from "../../tool-execution/internal-args.js";
 

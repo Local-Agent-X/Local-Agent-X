@@ -52,6 +52,9 @@ export const ASK_KINDS = {
   "money": "money",
   /** An order on a site one was just placed on: the yes may be to a second. */
   "repeat-order": "money",
+  /** A press nothing could check for a payment: the desktop app is older than
+   *  the server and can't look. */
+  "app-outdated": "money",
   "override": "override",
   /** Only a person can do it (a CAPTCHA): no setting ever answers it. */
   "human-check": "override",
@@ -76,6 +79,7 @@ export const FLOOR_LINES: Record<FloorKind, string> = {
   "secret-out": "This sends out a password, key or personal data.",
   "money": "This can spend or move your money.",
   "repeat-order": "An order was already placed there a short while ago.",
+  "app-outdated": "The LAX app on this computer needs updating before it can check what this press does.",
   "override": "This goes ahead over a safety check.",
   "human-check": "Only a person can complete this check.",
 };

@@ -72,6 +72,7 @@ export function startSession(make: (session: string) => BrowserBackend): void {
   seam.asked.length = 0;
   seam.readable = true;
   seam.settles = false;
+  seam.oldApp = false;
   seam.answer = async () => false;
   frames.clear();
   _resetPressGuardForTest(); _resetMoneyPressGateForTest(); _resetPurchaseGuardForTest();

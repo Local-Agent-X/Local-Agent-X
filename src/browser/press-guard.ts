@@ -13,6 +13,8 @@
  *
  * A press on a page that can't be read is asked about on any page: not being
  * able to tell is not a no. Only the owner's own app on this machine is let be.
+ * When it is the desktop app that is too old to look, the press says so: that is
+ * nothing about the page.
  *
  * Only the browser tool's own actions run under a guard. A person's tap from
  * the phone or the live view is theirs and is not judged.
@@ -31,8 +33,10 @@ export interface PaymentPress {
   label: string;
   /** All the control is called, where it goes by more than one name. */
   names: string[];
-  /** Why it is a payment step. */
+  /** Why it is a payment step; "" when all that is known is `unchecked`. */
   why: string;
+  /** Nothing could look at what it lands on, for this reason. */
+  unchecked?: "app-outdated";
   pageUrl: string;
   /** The element's id and name, beside its label. */
   ident: string;
@@ -91,20 +95,22 @@ function isGone(e: unknown): boolean {
   return /^Bridge(?:Unavailable|ViewClosed|Deadline)Error$/.test(name) || /has been closed|target closed|target crashed/i.test(message);
 }
 
+const isOutdatedApp = (e: unknown): boolean => (e as Error).name === "BridgeOutdatedError";
+
 /** The facts, or null when the page can't be read. */
-async function readFacts(read: () => Promise<PressFacts | null>): Promise<PressFacts | null> {
+async function readFacts(read: () => Promise<PressFacts | null>): Promise<PressFacts | "app-outdated" | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), READ_TIMEOUT_MS); });
   const once = () => Promise.race([read(), timedOut]);
   try {
     return await once().catch(async (e) => {
-      if (isGone(e)) throw e;
+      if (isGone(e) || isOutdatedApp(e)) throw e;
       await new Promise((resolve) => setTimeout(resolve, READ_AGAIN_MS));
       return once();
     });
   } catch (e) {
     if (isGone(e)) throw e;
-    return null;
+    return isOutdatedApp(e) ? "app-outdated" : null;
   } finally { clearTimeout(timer); }
 }
 
@@ -114,13 +120,14 @@ function settle(state: GuardState, press: PaymentPress): void {
   state.made = press;
 }
 
-async function unreadable(state: GuardState, tab: Page | string): Promise<PaymentPress | null> {
+async function unreadable(state: GuardState, tab: Page | string, outdated: boolean): Promise<PaymentPress | null> {
   // The backend's address is the last one it was told, which the page may have
   // left since. Only the browser's own says that this is the owner's app.
   const now = await tabAddress(tab);
   if (isOwnApp(now)) return null;
   const url = now || state.pageUrl();
   const { why } = pageUnread(state.sessionId, tab, url);
+  if (outdated) return { label: "", names: [], why: why ?? "", unchecked: "app-outdated", pageUrl: url, ident: "", key: JSON.stringify([pageKeyOf(url), "app-outdated"]) };
   return {
     label: "", names: [], why: `${why ? `${why}, and ` : ""}what the press lands on could not be read`,
     pageUrl: url, ident: "", key: JSON.stringify([pageKeyOf(url), "unreadable"]),
@@ -136,8 +143,8 @@ async function judgePress(tab: Page | string, read: () => Promise<PressFacts | n
   if (!state) return;
   if (state.stopped) throw new PressStopped();
   const facts = await readFacts(read);
-  if (!facts) {
-    const press = await unreadable(state, tab);
+  if (!facts || facts === "app-outdated") {
+    const press = await unreadable(state, tab, facts !== null);
     if (press) settle(state, press);
     return;
   }

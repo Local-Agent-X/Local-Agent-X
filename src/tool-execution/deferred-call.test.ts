@@ -63,12 +63,12 @@ describe("the approval phase's unattended branch", () => {
     expect(items[0].body).toContain("Tool: write");
     expect(items[0].body).toContain("Path: notes.md");
     expect(items[0].body).toContain("Other arguments: {\"content\":\"hello\"}");
-    expect(items[0].body).toContain("Why it needs you: BLOCKED (unattended): write needs human approval because this write needs the user's yes");
+    expect(items[0].body).toContain("Why it needs you: this write needs the user's yes\n");
     expect(items[0].deferredCall).toEqual({
       toolName: "write",
       args: { path: "notes.md", content: "hello" },
       callContext: "cron",
-      reason: "BLOCKED (unattended): write needs human approval because this write needs the user's yes, but no one is watching this cron run.",
+      reason: "this write needs the user's yes",
       asks: [{ kind: "policy-rule" }],
       jobLabel: "Scheduled job",
       callerRole: "agent",
@@ -123,7 +123,7 @@ describe("the approval phase's unattended branch", () => {
     expect(items).toHaveLength(1);
     expect(items[0].title).toBe("Chat wants to run bash");
     expect(items[0].deferredCall).toMatchObject({ callContext: "local", jobLabel: "Chat", sessionId: "chat-unwatched" });
-    expect(items[0].deferredCall?.reason).toBe("BLOCKED (unattended): bash needs human approval because a shell delete needs the user's yes, but no one is attached to this chat.");
+    expect(items[0].deferredCall?.reason).toBe("a shell delete needs the user's yes");
     expect(c.result?.metadata).toMatchObject({ layer: "approval", deferredTo: items[0].id });
     expect(String(c.result?.content)).toContain("waiting in the user's inbox");
     expect(attendedRun(c)).toBe(false);
@@ -228,7 +228,7 @@ describe("the secret_env gate's unattended branch", () => {
     const items = parked();
     expect(items).toHaveLength(1);
     expect(items[0].body).toContain("Command: gh release list");
-    expect(items[0].body).toContain("needs the user's yes under this profile");
+    expect(items[0].body).toContain("Why it needs you: This lets a command use GITHUB_TOKEN from your vault.");
     expect(items[0].deferredCall?.args).toEqual({ command: "gh release list", secret_env: { GH_TOKEN: "GITHUB_TOKEN" } });
     expect(gate.kind === "blocked" && gate.result.metadata?.deferredTo).toBe(items[0].id);
   });
@@ -270,7 +270,7 @@ describe("the unattended shell gate", () => {
     const c = ctx("bash", { command: "npm test" }, "api", "api-shell-2", { asks: [{ kind: "policy-rule", reason: "this command needs the user's yes", buildRuns: false }] });
     expect((await requireApprovalPhase(c)).kind).toBe("halt");
     expect(parked()[0].deferredCall?.asks).toEqual([{ kind: "policy-rule" }, { kind: "unattended-shell" }]);
-    expect(parked()[0].body).toContain("outside the sandbox with no one watching");
+    expect(parked()[0].body).toContain("Why it needs you: this command needs the user's yes It would also run outside the sandbox with no one watching.");
   });
 });
 

@@ -80,7 +80,7 @@ export async function secretEnvGate(ctx: ToolCallContext, standing?: readonly As
     const reason = `BLOCKED: ${said ? `${said} Also, ` : ""}handing ${names.join(", ")} to a command needs the user's yes under this profile, and no one can be asked on this run.`;
     const refusal = blockedResult(reason,
       "Send the secret with http_request and a {{SECRET_NAME}} placeholder if that fits; otherwise report the command as waiting for the user. Continue with the rest of the request.");
-    return { kind: "blocked", result: parkOrRefuse(ctx, reason, refusal, standing ? [...standing, ...ASKS] : []) };
+    return { kind: "blocked", result: parkOrRefuse(ctx, reason, refusal, standing ? [...standing, ...ASKS] : [], { forOwner: `${said ? `${said} ` : ""}This lets a command use ${names.join(", ")} from your vault.` }) };
   }
 
   const command = spawnCommandOf(ctx.args);

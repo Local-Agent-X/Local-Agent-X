@@ -24,7 +24,7 @@ import { commandAnswer, type WorkRef } from "../autonomy/agent-in-command.js";
 import { inboxStore } from "../inbox/index.js";
 import type { StoredInboxItem } from "../inbox/types.js";
 import { boundAgentFreedoms } from "../session/agent-binding.js";
-import { readAskRecords, strongestConsent } from "../tool-execution/standing-asks.js";
+import { isSwitched, readAskRecords, strongestConsent, SWITCH_SETTLES } from "../tool-execution/standing-asks.js";
 import type { AskRecord } from "../tool-execution/owner-yes.js";
 
 /** Would each of these be settled now with no person asked, for the personal
@@ -36,15 +36,11 @@ function settledToday(asks: readonly AskRecord[], work: WorkRef): boolean {
   if (!freed) return false;
   if (commandAnswer(strongestConsent(asks), work) === "run") return true;
   return asks.every((ask) => {
-    switch (ask.kind) {
-      case "profile": {
-        const decision = getRiskDecision(ask.risk!, work.sessionId, { operationId: work.operationId, callContext: work.callContext });
-        return !decisionDenies(decision) && !decisionRequiresPrompt(decision);
-      }
-      case "first-contact": return freed.firstContact;
-      case "private-content": return freed.privateToPublic;
-      default: return false;
+    if (ask.kind === "profile") {
+      const decision = getRiskDecision(ask.risk!, work.sessionId, { operationId: work.operationId, callContext: work.callContext });
+      return !decisionDenies(decision) && !decisionRequiresPrompt(decision);
     }
+    return isSwitched(ask.kind) && freed[SWITCH_SETTLES[ask.kind]];
   });
 }
 

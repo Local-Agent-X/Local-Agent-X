@@ -82,7 +82,7 @@ import { handOffHumanCheck } from "./human-check-handoff.js";
 import { userHoldBlock } from "./user-hold-gate.js";
 import { askByName, runWithPressesJudged } from "./money-press-gate.js";
 import { currentApprovalWaitMs } from "../../approval-wait.js";
-import { agentCommitGate, blockedSiteBlock, blockedSiteResult } from "./agent-gates.js";
+import { agentCommitGate, blockedSiteBlock, blockedSiteResult, calledControl } from "./agent-gates.js";
 import { loopbackTwinNote } from "../../net/loopback-twin.js";
 
 // Names the action that wedged. Without it the circuit-breaker FAIL only says
@@ -247,7 +247,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           const startedAt = Date.now();
           const waitedBefore = currentApprovalWaitMs();
           let wedged = false;
-          const result = await runWithPressesJudged(action, asker, { url: () => manager.getCurrentUrl(), named, yesOnSite: gated.yesOnSite }, async () => {
+          const result = await runWithPressesJudged(action, asker, { url: () => manager.getCurrentUrl(), named, yesOnSite: gated.yesOnSite, called: () => calledControl(action, args, look) }, async () => {
             const used = (Date.now() - startedAt) - (currentApprovalWaitMs() - waitedBefore);
             const deadlineMs = toolMs > 0 ? Math.max(1_000, toolMs - 1_000 - used) : 0;
             let recovery: Promise<WedgeRecoveryOutcome> | undefined;

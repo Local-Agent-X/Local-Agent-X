@@ -44,6 +44,7 @@ import { publishOperations } from "../publish-operation.js";
 import { chatTurnOf } from "./chat-consent.js";
 import { shellTreeDeleteScope } from "./tree-delete-scope.js";
 import { approvalCardText } from "./approval-card-text.js";
+import { everyReason, whoAsks } from "./ask-reasons.js";
 import { addAsk, clears, deleteCardSettles, isCleared, ownerSaidYes, profileAsk, reasonsOf, strongestConsent, type Ask, type Cleared } from "./standing-asks.js";
 import { publishReviewGate } from "./publish-review-gate.js";
 import { reviewCardContext, reviewNoteForModel, reviewPreview } from "./publish-review-text.js";
@@ -89,7 +90,7 @@ function withoutAPerson(ctx: ToolCallContext, promotion: boolean, standing: read
       recovery: "Nobody can approve this here. Report what you needed to do and why, so the user can do it or run it from a chat, and continue with the rest of the work.",
     },
   };
-  return terminate(ctx, { rendered: "model", result: parkOrRefuse(ctx, reason, refusal, standing, { modelNote: reviewNote }), allowed: false });
+  return terminate(ctx, { rendered: "model", result: parkOrRefuse(ctx, reason, refusal, standing, { modelNote: reviewNote, forOwner: everyReason(standing, whoAsks(ctx.sessionId, workOf(ctx))) }), allowed: false });
 }
 
 /**
@@ -104,14 +105,6 @@ function runsWithoutACard(ctx: ToolCallContext, standing: readonly Ask[]): Clear
   const spoken = clears(standing, "drive-spoken");
   if (spoken) logger.info(`[approval] drive chat runs ${ctx.tc.name} unasked: the user's spoken command is the approval (${(reasonsOf(ctx.asks) ?? "the profile's ask").replace(/\s+/g, " ").slice(0, 160)})`);
   return spoken;
-}
-
-/** The gate's reason this call needs a person, in one sentence. */
-function whyAPersonIsAsked(ctx: ToolCallContext, promotion: boolean, destructive: string | null | undefined): string {
-  const said = reasonsOf(ctx.asks);
-  if (promotion) return `${said ? `${said} Also, ` : ""}${SAVE_NEEDS_A_YES}`;
-  if (said) return said;
-  return destructive ? `irreversible operation (${destructive}) needs confirmation` : "the active autonomy profile says ask";
 }
 
 /** One log line per card, naming the gate that asked and never the call's
@@ -329,18 +322,18 @@ async function settleAsks(ctx: ToolCallContext): Promise<Halted | Cleared> {
   // invariant against the next "local" caller that forgets one. (Calls with
   // nothing to approve never reach here — the fast-path above already
   // continued — so the legitimate sink-less local dispatch is unaffected.)
-  const need = whyAPersonIsAsked(ctx, !!promotion, destructive);
+  const need = everyReason(standing, whoAsks(ctx.sessionId, workOf(ctx)));
   if (!granted && ctx.onEvent) logCard(ctx, need);
   if (!granted && !ctx.onEvent) {
     return blockUnapprovedCall(ctx,
-      `BLOCKED: ${ctx.tc.name} requires approval (${need}), but no approval channel ` +
+      `BLOCKED: ${ctx.tc.name} requires approval (${need}${promotion ? ` Also, ${SAVE_NEEDS_A_YES}.` : ""}), but no approval channel ` +
       `exists on this dispatch — refusing rather than proceeding silently.`,
       "Tell the user this needs their approval and this session cannot show the card; they can run it from a chat. Continue with the rest of the request.");
   }
 
   const review = ctx.publishReview;
   const card: CardText = promotion ? promotionCard(ctx, promotion) : approvalCardText({
-    toolName: ctx.tc.name, args: ctx.args, sessionId: ctx.sessionId, destructive, policyReason: reasonsOf(ctx.asks), line: ctx.approvalContext,
+    toolName: ctx.tc.name, args: ctx.args, sessionId: ctx.sessionId, destructive, policyReason: reasonsOf(ctx.asks), unsaid: need, line: ctx.approvalContext,
     review: review ? { context: reviewCardContext(publishOps[0], review, ctx.approvalContext), preview: reviewPreview(publishOps[0], review) } : undefined,
   });
   const outcome: ApprovalOutcome = granted ? { approved: true, yes: granted, grantId: granted.id } : !ctx.onEvent ? { approved: false } : await getApprovalManager().requestApprovalDetailed({

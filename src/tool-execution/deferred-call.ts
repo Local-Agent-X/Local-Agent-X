@@ -159,18 +159,19 @@ export function deferUnattendedCall(ctx: ToolCallContext, reason: string, asks: 
  * draft then waits for its answer whatever the user changes. What the user
  * already said yes to for this call joins them, so the one yes to the new item
  * runs it: a yes to the second question alone would meet the first again.
- * `modelNote` is
+ * `forOwner` is why it asks as the inbox item says it, for a gate whose
+ * `reason` is written for the model. `modelNote` is
  * gate detail for the model only (a publish review), kept out of the user's
  * inbox; `grant` is what the user's yes keeps beyond the call, for the item's
  * wording.
  */
-export function parkOrRefuse(ctx: ToolCallContext, reason: string, refusal: ToolResult, asks: readonly AskRecord[], { modelNote = "", grant }: { modelNote?: string; grant?: DeferredGrant } = {}): ToolResult {
+export function parkOrRefuse(ctx: ToolCallContext, reason: string, refusal: ToolResult, asks: readonly AskRecord[], { forOwner = reason, modelNote = "", grant }: { forOwner?: string; modelNote?: string; grant?: DeferredGrant } = {}): ToolResult {
   const answered = (ctx.ownerYes?.asks ?? []).filter((one) => !asks.some((ask) => ask.kind === one.kind && ask.risk === one.risk));
   // A shell the owner would be asked about again once it got that far
   // (run-sandboxed.ts) is said now, so one yes runs it.
   const shell = unattendedShellBlock(ctx.tc.name, ctx.callContext);
   const unwatchedShell = shell && !shell.metadata?.proofPending && !asks.some((ask) => ask.kind === "unattended-shell");
-  const said = unwatchedShell ? `${reason} It would also run outside the sandbox with no one watching.` : reason;
+  const said = unwatchedShell ? `${forOwner} It would also run outside the sandbox with no one watching.` : forOwner;
   const itemId = deferUnattendedCall(ctx, said, asks.length > 0 ? [...asks, ...answered, ...(unwatchedShell ? [{ kind: "unattended-shell" } as const] : [])] : asks, grant);
   if (!itemId) return refusal;
   // The gate's user hint described a refusal ("relax the rule ..."); nothing

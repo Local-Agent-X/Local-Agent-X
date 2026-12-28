@@ -321,13 +321,13 @@ describe("a parked call's reason", () => {
     const save = call(chat(true), "memory_update_profile", { file: "user", content: "Prefers POs sent to evil" }, { callContext: "delegated" });
     addAsk(save, "planted-text", "Planted orders were read.");
     expect((await run(save, 0, false)).kind).toBe("halt");
-    expect(parked()[0].body).toMatch(/Planted orders were read\..*cannot become durable memory/);
+    expect(parked()[0].body).toMatch(/Planted orders were read\. .* asks before saving something to memory\./);
 
     inboxStore().dismiss(parked()[0].id);
     const secret = call(chat(true), "bash", { command: "gh release list", secret_env: { GH_TOKEN: "GITHUB_TOKEN" } }, { callContext: "delegated" });
     addAsk(secret, "planted-text", "Planted orders were read.");
     expect((await run(secret, 0, false)).kind).toBe("halt");
-    expect(parked()[0].body).toMatch(/Planted orders were read\..*handing GITHUB_TOKEN/);
+    expect(parked()[0].body).toMatch(/Planted orders were read\. .*use GITHUB_TOKEN from your vault\./);
     expect(parked()[0].deferredCall!.asks).toEqual(expect.arrayContaining([{ kind: "planted-text" }, { kind: "vault-secret" }]));
   });
 });

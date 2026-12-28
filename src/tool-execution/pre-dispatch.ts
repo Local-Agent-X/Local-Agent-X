@@ -36,6 +36,7 @@ import { makeThreatEnginePack } from "../tool-policy/packs/threat-engine-pack.js
 import { resolvePreDispatchDeps, type PreDispatchDeps, type ResolvedPreDispatchDeps } from "./pre-dispatch-deps.js";
 import { shellTreeDeleteScope } from "./tree-delete-scope.js";
 import { approvalCardText } from "./approval-card-text.js";
+import { everyReason, whoAsks } from "./ask-reasons.js";
 import { formatConstraintSource } from "../canonical-loop/public/plan-ledger.js";
 import type { CallContext } from "./context.js";
 
@@ -347,7 +348,9 @@ async function profileConsentGate(call: ToolCallShape, ctx: PreDispatchCtx, d: R
     }
 
     if (decisionRequiresPrompt(decision)) {
-      const card = approvalCardText({ toolName: call.name, args: call.args, sessionId: ctx.sessionId, destructive, line: ctx.approval.context || "" });
+      const asks = [profileAsk(destructive ? "destructive" : classifyToolRisk(call.name))];
+      const unsaid = everyReason(asks, whoAsks(ctx.sessionId, work));
+      const card = approvalCardText({ toolName: call.name, args: call.args, sessionId: ctx.sessionId, destructive, unsaid, line: ctx.approval.context || "" });
       const approved = await d.getApprovalManager().requestApproval({
         toolName: call.name,
         toolCallId: call.id,
@@ -357,7 +360,7 @@ async function profileConsentGate(call: ToolCallShape, ctx: PreDispatchCtx, d: R
         args: call.args,
         alwaysAsk: !!destructive,
         opId: ctx.opId,
-        asks: [profileAsk(destructive ? "destructive" : classifyToolRisk(call.name))], callContext: ctx.callContext,
+        asks, callContext: ctx.callContext,
         emit: ctx.approval.onEvent,
       });
       if (!approved) {

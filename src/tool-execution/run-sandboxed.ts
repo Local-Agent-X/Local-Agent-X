@@ -27,6 +27,7 @@ import { attendedHostFallbackNotice, unattendedShellBlock } from "./unattended-s
 import { createLogger } from "../logger.js";
 import { parkNeedsUser, parkOrRefuse, takeOwnerYes } from "./deferred-call.js";
 import { yesCovers } from "./owner-yes.js";
+import { whyAsked } from "./ask-texts.js";
 import { createToolRunner } from "./tool-runner.js";
 import { enrollCreatedFiles, statCreateTargets } from "./created-files.js";
 import { recordWrittenClaims } from "./claim-clash-gate.js";
@@ -120,7 +121,7 @@ export const runSandboxedPhase: Phase = async (ctx) => {
   // Agent in Command's.
   const shellBlock = unattendedShellBlock(tc.name, ctx.callContext);
   if (shellBlock && (shellBlock.metadata?.proofPending || !(yesCovers(takeOwnerYes(ctx), UNWATCHED_SHELL, tc.id) || commandAnswer("action", ctx) === "run"))) {
-    ctx.result = shellBlock.metadata?.proofPending ? shellBlock : parkOrRefuse(ctx, shellBlock.content, shellBlock, UNWATCHED_SHELL);
+    ctx.result = shellBlock.metadata?.proofPending ? shellBlock : parkOrRefuse(ctx, shellBlock.content, shellBlock, UNWATCHED_SHELL, { forOwner: whyAsked(UNWATCHED_SHELL[0], "LAX") });
     return CONTINUE;
   }
   noticeHostFallback(ctx);

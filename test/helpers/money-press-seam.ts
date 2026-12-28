@@ -11,6 +11,9 @@ export const seam = {
   asked: [] as Array<Record<string, unknown>>,
   /** False: the page can't be read at all, in either browser. */
   readable: true,
+  /** True: the in-app view is an app from before the protocol read: the real
+   *  client is asked, with a desktop that never answers what it doesn't know. */
+  oldApp: false,
   /** True: wait for a page to settle, as the browser does. The pages here
    *  stand still, and the wait is most of the time a press takes. */
   settles: false,
@@ -74,11 +77,13 @@ export const bridge = async (original: Original) => {
     if (!own.has(frameId)) throw new Error("No target with given id found");
     return own.get(frameId)!;
   };
+  const real = await original() as { browserProtocol: (...args: unknown[]) => Promise<unknown> };
   return {
-    ...await original() as object,
+    ...real,
     browserLifecycle: async () => ({ ping: { ok: true, url: page().url(), title: await page().title(), userActive: false } }),
     browserExec: async (_view: string, script: string) => beside(script),
     browserProtocol: async (_view: string, method: string, params: Record<string, unknown>, frameId?: string) => {
+      if (seam.oldApp) return real.browserProtocol(_view, method, params, frameId);
       const session = await sessionOf(frameId);
       return (session.send as (m: string, p: unknown) => Promise<unknown>).call(session, method, params).catch((e: Error) => {
         if (frameId) own.delete(frameId);

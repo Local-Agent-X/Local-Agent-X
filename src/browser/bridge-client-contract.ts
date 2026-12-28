@@ -64,6 +64,14 @@ export class BridgeViewClosedError extends Error {
 		this.name = "BridgeViewClosedError";
 	}
 }
+/** The desktop app is older than this server and does not know the message. It
+ *  would drop it without a word, so it is not sent. */
+export class BridgeOutdatedError extends Error {
+	constructor(op: string) {
+		super(`the LAX desktop app is older than this server and has no browser ${op}; it needs updating or a restart`);
+		this.name = "BridgeOutdatedError";
+	}
+}
 /** The whole action ran out of budget, not one op. Says so in those words:
  *  the model's move after this is a different approach, not a retry of the
  *  same call, which is what a per-op "timed out after 10000ms" invited. */

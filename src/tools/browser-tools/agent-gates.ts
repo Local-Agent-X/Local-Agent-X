@@ -32,7 +32,8 @@ import { boundAgentBrowser, boundAgentReadOnlyTrusted } from "../../session/agen
 import { blockedSiteOf, blockedSiteRefusal } from "../../agents/personal-browser.js";
 import { rowOfName } from "../../browser/ref-row.js";
 import { blocked, declined, needsUser } from "../result-helpers.js";
-import { profileAsk } from "../../tool-execution/standing-asks.js";
+import { profileAsk, trustedSiteSettles } from "../../tool-execution/standing-asks.js";
+import { everyReason, whoAsks } from "../../tool-execution/ask-reasons.js";
 import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
 import { siteNameOf } from "./money-ask.js";
 
@@ -60,7 +61,7 @@ export function blockedSiteResult(pageUrl: string, sessionId: string): ToolResul
 
 interface CommitKind {
   risk: ToolRisk;
-  /** "… would <doing> on <site>". */
+  /** What the press would do: "… would <doing> on <site>". */
   doing: string;
   /** A control's own name. */
   control: RegExp;
@@ -99,6 +100,13 @@ const byPhrase = (words: string): CommitKind | undefined => KINDS.find((kind) =>
 
 /** Whether a sentence says something is paid for. */
 export const namesPaying = (words: string): boolean => KINDS.some((kind) => kind.risk === "money" && kind.phrase.test(words));
+
+/** What the control this call presses is called, or "". */
+export async function calledControl(action: string, args: Record<string, unknown>, look: Look): Promise<string> {
+  if (action === "click_text") return text(args.text).slice(0, 80);
+  if (action !== "click" || args.ref === undefined || args.ref === null) return "";
+  return ((await look()).currentRefs.find((r) => r.id === Number(args.ref))?.name ?? "").trim().slice(0, 80);
+}
 
 /** The committing control this call would press: its kind and its name. */
 export async function commitControlOf(action: string, args: Record<string, unknown>, look: Look): Promise<{ kind: CommitKind; label: string } | null> {
@@ -170,8 +178,8 @@ export async function agentCommitGate(
   // job (Apply, Save, Confirm in the inventory system it enters invoices in),
   // and so is taking a line back off what it is filling in.
   // Deleting, paying, sending a message and publishing still ask, there too.
-  if ((commit.kind.risk === "network-write" || removesALine(commit.label)) && boundAgentReadOnlyTrusted(sessionId, [site])) return null;
-  const ask = `Press "${commit.label}" on ${site}. This would ${commit.kind.doing} there, and this agent asks before it does that.`;
+  if ((asks.every(trustedSiteSettles) || removesALine(commit.label)) && boundAgentReadOnlyTrusted(sessionId, [site])) return null;
+  const ask = `Press "${commit.label}" on ${site}. This would ${commit.kind.doing} there. ${everyReason(asks, whoAsks(sessionId, workOfArgs(args)))}`;
   if (!onEvent || unattendedCall(args)) {
     return needsUser(blocked(
       `BLOCKED: pressing "${commit.label}" on ${site} would ${commit.kind.doing}, and that waits for the user's yes.`,

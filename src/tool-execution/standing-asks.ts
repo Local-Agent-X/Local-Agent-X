@@ -121,6 +121,24 @@ export const SHORTCUTS = {
 } as const satisfies Record<string, readonly WaivableKind[]>;
 export type ShortcutName = keyof typeof SHORTCUTS;
 
+/** The kinds a switch of a personal agent's own settles, and which switch. Its
+ *  other switches free a risk, which its profile then allows. */
+export const SWITCH_SETTLES = {
+  "first-contact": "firstContact",
+  "private-content": "privateToPublic",
+} as const satisfies Partial<Record<WaivableKind, string>>;
+export const isSwitched = (kind: AskKind): kind is keyof typeof SWITCH_SETTLES => Object.hasOwn(SWITCH_SETTLES, kind);
+
+/** What the user's trust in a site settles for an agent working there:
+ *  submitting its forms, entering private content in them, and saving what it
+ *  learned after reading only such sites. Deleting, sending, publishing and
+ *  every floor ask there as anywhere. */
+const TRUSTED_SITE: { risks: readonly ToolRisk[]; kinds: readonly WaivableKind[] } = {
+  risks: ["network-write"], kinds: ["private-content", "memory-save"],
+};
+export const trustedSiteSettles = ({ kind, risk }: AskRecord): boolean =>
+  !isFloor(kind) && (kind === "profile" ? risk !== undefined && TRUSTED_SITE.risks.includes(risk) : TRUSTED_SITE.kinds.includes(kind));
+
 declare const cleared: unique symbol;
 /** Nothing standing on the call still asks. Only this module makes one. */
 export interface Cleared { readonly [cleared]: true }

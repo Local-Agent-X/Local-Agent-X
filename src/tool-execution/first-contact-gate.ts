@@ -11,8 +11,8 @@
  */
 import type { ToolCallContext } from "./context.js";
 import { declaredDestinations, type Destination } from "./send-destinations.js";
-import { andList } from "./approval-card-text.js";
-import { addAsk } from "./standing-asks.js";
+import { andList } from "./ask-texts.js";
+import { addAsk, SWITCH_SETTLES } from "./standing-asks.js";
 import { boundAgentFreedoms, boundAgentOf } from "../session/agent-binding.js";
 import { contactKey, knownContacts, rememberContacts } from "../session/agent-contacts.js";
 import { statusOf } from "../tools/result-helpers.js";
@@ -38,7 +38,7 @@ function hasUnreadableRecipient(ctx: Pick<ToolCallContext, "tc" | "args">): bool
 
 export function firstContactGate(ctx: ToolCallContext): void {
   const agentId = boundAgentOf(ctx.sessionId);
-  if (agentId === undefined || boundAgentFreedoms(ctx.sessionId)?.firstContact) return;
+  if (agentId === undefined || boundAgentFreedoms(ctx.sessionId)?.[SWITCH_SETTLES["first-contact"]]) return;
   const known = knownContacts(agentId);
   const strangers = recipientsOf(ctx).filter((recipient) => !known.has(recipient));
   if (hasUnreadableRecipient(ctx)) strangers.push(UNREADABLE);

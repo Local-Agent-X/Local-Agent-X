@@ -76,6 +76,15 @@ describe("the environment the desktop hands the server", () => {
   });
 });
 
+describe("the browser messages a desktop answers", () => {
+  // The desktop drops a type it does not know without a word, so a server newer
+  // than the app must be told what the app knows (src/browser/bridge-client.ts).
+  it("are listed to the server it starts, from the contract's own list", () => {
+    expect(read("desktop/src/server-process.ts")).toContain('[DESKTOP_ENV.BROWSER_MESSAGES]: BROWSER_MESSAGE_TYPES.join(",")');
+    expect(read("src/browser/bridge-client.ts")).toContain("process.env[DESKTOP_ENV.BROWSER_MESSAGES]");
+  });
+});
+
 describe("the data directory", () => {
   it("is resolved by the contract on the desktop side: no `~/.lax` literal outside it", () => {
     const offenders = SOURCES.filter((f) => f.startsWith("desktop") && /["'`]\.lax["'`/]/.test(read(f)));

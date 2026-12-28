@@ -17,7 +17,7 @@ import {
 } from "./bridge-perception.js";
 import { bridgeDeadlineLabel, bridgeElapsedMs, bridgeRemainingMs } from "./bridge-deadline.js";
 import {
-	BridgeDeadlineError,
+	BridgeDeadlineError, BridgeOutdatedError,
 	BridgeOpError, BridgeTimeoutError, BridgeUnavailableError, BridgeViewClosedError,
 	CAPTURE_TIMEOUT_MS, CLEAR_PARTITION_TIMEOUT_MS, EXEC_TIMEOUT_MS, INPUT_TIMEOUT_MS,
 	LIFECYCLE_TIMEOUT_MS, NAVIGATE_DESKTOP_TIMEOUT_MS, NAVIGATE_REPLY_GRACE_MS, UPLOAD_TIMEOUT_MS,
@@ -63,6 +63,13 @@ export function browserBridgeAvailable(): boolean {
 }
 
 const desktopBrowserBridgeAvailable = (): boolean => process.env[DESKTOP_ENV.BRIDGE] === "1" && typeof process.send === "function";
+
+/** An app from before it listed its messages knows every one but this. */
+const NOT_BEFORE_THE_LIST = "lax:browser-protocol";
+const desktopAnswers = (type: string): boolean => {
+	const listed = process.env[DESKTOP_ENV.BROWSER_MESSAGES];
+	return listed === undefined ? type !== NOT_BEFORE_THE_LIST : listed.split(",").includes(type);
+};
 
 function ensureListener(): void {
 	if (listenerAttached) return;
@@ -177,6 +184,7 @@ function request(
 export function requestDesktopBrowserBridge(request: BrowserRelayRequest): Promise<BridgeReply> {
 	const { op, viewId, message, timeoutMs } = request;
 	if (!desktopBrowserBridgeAvailable()) return Promise.reject(new BridgeUnavailableError(op));
+	if (!desktopAnswers(String(message.type))) return Promise.reject(new BridgeOutdatedError(op));
 	ensureListener();
 	const id = ++seq;
 	return new Promise<BridgeReply>((resolve, reject) => {

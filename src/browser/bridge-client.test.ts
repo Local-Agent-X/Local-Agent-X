@@ -19,6 +19,7 @@ vi.mock("./egress-worker-host.js", () => ({
 	startEgressWorkerHost: (onEndpoint: (pipeName: string) => void) => startEgressWorkerHost(onEndpoint),
 }));
 
+import { BridgeOutdatedError } from "./bridge-client-contract.js";
 import {
 	BridgeOpError,
 	BridgeTimeoutError,
@@ -30,6 +31,7 @@ import {
 	browserInput,
 	browserLifecycle,
 	browserNavigate,
+	browserProtocol,
 	browserReadConsole,
 	browserReadNetwork,
 	initBrowserBridgeClient,
@@ -78,6 +80,28 @@ afterEach(() => {
 	process.send = originalSend;
 	if (originalEnv === undefined) delete process.env.LAX_DESKTOP_BRIDGE;
 	else process.env.LAX_DESKTOP_BRIDGE = originalEnv;
+});
+
+describe("a desktop app older than the server", () => {
+	const listed = process.env.LAX_DESKTOP_BROWSER_MESSAGES;
+	afterEach(() => { if (listed === undefined) delete process.env.LAX_DESKTOP_BROWSER_MESSAGES; else process.env.LAX_DESKTOP_BROWSER_MESSAGES = listed; });
+
+	it("that lists nothing is not sent the protocol read, which it would drop unanswered; what it knew is sent", async () => {
+		delete process.env.LAX_DESKTOP_BROWSER_MESSAGES;
+		await expect(browserProtocol("v1", "Page.getFrameTree", {})).rejects.toBeInstanceOf(BridgeOutdatedError);
+		expect(sent()).toEqual([]);
+		const known = browserExec("v1", "1");
+		receive({ type: "lax:browser-exec-result", id: lastSent().id, ok: true, result: 1 });
+		await expect(known).resolves.toBe(1);
+	});
+
+	it("is sent what it lists and no other", async () => {
+		process.env.LAX_DESKTOP_BROWSER_MESSAGES = "lax:browser-exec,lax:browser-protocol";
+		const read = browserProtocol("v1", "Page.getFrameTree", {});
+		receive({ type: "lax:browser-protocol-result", id: lastSent().id, ok: true, result: { ok: 1 } });
+		await expect(read).resolves.toEqual({ ok: 1 });
+		await expect(browserCapture("v1")).rejects.toBeInstanceOf(BridgeOutdatedError);
+	});
 });
 
 describe("browser bridge client — happy paths", () => {

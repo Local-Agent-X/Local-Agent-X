@@ -67,8 +67,8 @@ describe("agent_new", () => {
 
   it("the same yes sets its scheduled job free to write files and run commands, each on the card, and frees the agent for nothing else", async () => {
     await tool.execute({ ...rita, ...inChat });
-    expect(asked[0].context).toContain("Its job writes files without asking each time");
-    expect(asked[0].context).toContain("Its job runs commands without asking each time");
+    expect(asked[0].context).toContain("Its job may write and edit files without asking each time");
+    expect(asked[0].context).toContain("Its job may run commands on this computer without asking each time");
     const [made] = personal();
     const job = made.personal.jobs[0];
     expect(job.freed?.actions).toEqual(["workspace-write", "shell"]);

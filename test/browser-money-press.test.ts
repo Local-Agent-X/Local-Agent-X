@@ -3,7 +3,7 @@
 // drives the tool itself against real pages in a real headless Chromium, once
 // through each backend: external Chrome (Playwright), and the in-app view with
 // the desktop bridge played by the same Chromium.
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/approval-manager.js", async () => (await import("./helpers/money-press-seam.js")).approvals());
 vi.mock("../src/browser/index.js", async (original) => (await import("./helpers/money-press-seam.js")).backends(original));
@@ -11,6 +11,7 @@ vi.mock("../src/browser/bridge-client.js", async (original) => (await import("./
 vi.mock("../src/browser/isolated-read.js", async (original) => (await import("./helpers/money-press-seam.js")).isolatedRead(original));
 vi.mock("../src/browser/stability.js", async (original) => (await import("./helpers/money-press-seam.js")).stability(original));
 
+import { cardWords } from "../src/tool-execution/card-words.js";
 import { PAGE_WRITE_ACTIONS } from "../src/tools/browser-tools/action-tables.js";
 import { ownerYes } from "../src/tool-execution/owner-yes.test-helper.js";
 import { clearSessionProfile, setSessionProfile } from "../src/autonomy/profile-store.js";
@@ -267,6 +268,50 @@ describe.skipIf(!browser)("a press that can pay waits for the owner", () => {
         const result = await run({ action: "click", selector: "#go" });
         expect(result.metadata).toMatchObject({ browserStatus: "page-changed" });
         expect(await pressed()).toEqual([]);
+      });
+    });
+
+    // Electron main keeps running through an update of the server alone, and
+    // drops a message it does not know: the press can't be looked at, which is
+    // the app's doing and not the page's.
+    describe.runIf(_name === "in-app view")("with a desktop app older than the server", () => {
+      const desktop = vi.fn(() => true);
+      const before = { bridge: process.env.LAX_DESKTOP_BRIDGE, send: process.send?.bind(process) };
+      beforeEach(() => { seam.oldApp = true; desktop.mockClear(); process.env.LAX_DESKTOP_BRIDGE = "1"; process.send = desktop as never; });
+      afterEach(() => {
+        if (before.bridge === undefined) delete process.env.LAX_DESKTOP_BRIDGE; else process.env.LAX_DESKTOP_BRIDGE = before.bridge;
+        process.send = before.send;
+      });
+
+      it("every press asks at once, names the control, and says the app needs updating, not that the page is unsafe", async () => {
+        await show(`<button id="go">Next</button>`, "https://shop.test/other");
+        const started = Date.now();
+        await run({ action: "click", ref: await refOf("Next") });
+        expect(Date.now() - started).toBeLessThan(4_000);
+        expect(desktop).not.toHaveBeenCalled();
+        expect(seam.asked[0]).toMatchObject({ asks: [{ kind: "app-outdated" }], alwaysAsk: true });
+        const card = cardWords({ asks: seam.asked[0].asks as [], context: String(seam.asked[0].context) }).context;
+        expect(card).toMatch(/^The LAX app on this computer needs updating before it can check what this press does\. Press "Next" on shop\.test\./);
+        expect(card).toContain("quit LAX and open it again, or install its latest version");
+        expect(card).not.toMatch(/could not be read|can pay|move money/);
+        expect(await pressed()).toEqual([]);
+      });
+
+      it("the yes presses it once, in command it still asks, and a page known to take a card says that too", async () => {
+        await show(`<button id="go">Next</button>`, "https://shop.test/other");
+        await run({ action: "click", selector: "#go", _commandGrant: "agent-in-command:1" });
+        expect(seam.asked).toHaveLength(1);
+        expect(await pressed()).toEqual([]);
+        seam.answer = async () => true;
+        await run({ action: "click", selector: "#go" });
+        expect(await pressed()).toEqual(["go"]);
+        seam.oldApp = false;
+        await show(`${CARD}<input type="checkbox" id="c"><button id="go">Zrbflx</button>`);
+        await run({ action: "click", selector: "#c" });
+        seam.oldApp = true;
+        await run({ action: "click", selector: "#go" });
+        expect(seam.asked.at(-1)).toMatchObject({ asks: [{ kind: "app-outdated" }, { kind: "money" }] });
+        expect(String(seam.asked.at(-1)!.context)).toContain("This page also looks like a payment step");
       });
     });
 

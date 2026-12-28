@@ -21,7 +21,7 @@ import {
   type Profile,
   type ProfileName,
 } from "./autonomy/profiles.js";
-import { loadAutonomyRulesProfile, getSessionProfile } from "./autonomy/profile-store.js";
+import { loadAutonomyRulesProfile, getSessionProfile, profileSaves } from "./autonomy/profile-store.js";
 import { inCommand, type WorkRef } from "./autonomy/agent-in-command.js";
 import { boundAgentFreedoms } from "./session/agent-binding.js";
 import { classifyToolRisk } from "./autonomy/risk.js";
@@ -37,9 +37,12 @@ import { consentedInChat, type ChatTurn } from "./tool-execution/chat-consent.js
 import { callContextOf, operationIdOf } from "./tool-execution/internal-args.js";
 
 // Profile name cached 1s — same shape as the prior approvalMode cache.
-// loadAutonomyRulesProfile() reads ~/.lax/autonomy-profile.json on miss.
+// loadAutonomyRulesProfile() reads ~/.lax/autonomy-profile.json on miss. A save
+// ends it at once: a call made in the second after the user chose Safe ran
+// unasked under the profile they had left.
 let _cachedProfile: ProfileName | null = null;
 let _profileCachedAt = 0;
+let _cachedAtSave = -1;
 
 /** The rest of what says whose work a call is, beside its session. Every
  *  question to a profile takes it, said or said to be unknown: without it a
@@ -62,9 +65,10 @@ function currentProfileName(sessionId?: string): ProfileName {
     const override = getSessionProfile(sessionId);
     if (override) return override;
   }
-  if (!_cachedProfile || Date.now() - _profileCachedAt >= 1000) {
+  if (!_cachedProfile || _cachedAtSave !== profileSaves() || Date.now() - _profileCachedAt >= 1000) {
     _cachedProfile = loadAutonomyRulesProfile();
     _profileCachedAt = Date.now();
+    _cachedAtSave = profileSaves();
   }
   return _cachedProfile;
 }

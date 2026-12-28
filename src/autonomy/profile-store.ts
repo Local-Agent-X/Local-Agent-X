@@ -76,7 +76,13 @@ export function saveProfileName(name: SettingsProfileName, acceptedAgentInComman
     ? { profile: name, acceptedAgentInCommand: true, fallbackProfile: loadAutonomyRulesProfile() }
     : { profile: name };
   atomicWrite(storeFile(), JSON.stringify(state, null, 2));
+  saves++;
 }
+
+let saves = 0;
+/** How often the profile was saved here: a copy kept from before the last save
+ *  is out of date (approval-decision.ts). */
+export const profileSaves = (): number => saves;
 
 /** Where the chosen profile is saved, under the data dir in force now. */
 export const profileStorePath = storeFile;

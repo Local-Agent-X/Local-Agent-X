@@ -96,11 +96,11 @@ async function parked(run: Run, name: string, args: Record<string, unknown>): Pr
     retryPolicy: { maxRecoveryAttempts: 1, backoffMs: [1] }, ownerId: "local-user", visibility: "private", status: "running", createdAt: new Date().toISOString(), attemptCount: 0, model: "qwen3.6:27b",
   } as Op);
   if (run === "chat") activeChats.set(sessionId, { sessionId, done: false } as unknown as ActiveChat);
-  await executeToolCalls([{ id: `c-${n}`, name, arguments: JSON.stringify(args) }], new Map(TOOLS.map((t) => [t.name, t])),
+  const answered = await executeToolCalls([{ id: `c-${n}`, name, arguments: JSON.stringify(args) }], new Map(TOOLS.map((t) => [t.name, t])),
     undefined as never, undefined, undefined, undefined, undefined, sessionId, undefined, undefined, undefined, undefined, operationId, RUNS[run]);
   activeChats.clear();
   expect(ran).toEqual([]);
-  expect(waiting()).toHaveLength(1);
+  expect(waiting(), `the run was told: ${JSON.stringify(answered)}`).toHaveLength(1);
   expect(waiting()[0].deferredCall).toMatchObject({ opId: operationId, sessionId, callContext: RUNS[run] });
   return waiting()[0].id;
 }

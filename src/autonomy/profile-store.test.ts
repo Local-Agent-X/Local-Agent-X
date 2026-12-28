@@ -1,9 +1,14 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { getToolDecision } from "../approval-decision.js";
 import {
   setSessionProfile,
   getSessionProfile,
   clearSessionProfile,
   inheritSessionProfile,
+  saveProfileName,
 } from "./profile-store.js";
 
 const touched: string[] = [];
@@ -64,5 +69,26 @@ describe("session profile override store", () => {
     clearSessionProfile(parent); // parent (cron) run finishes first
 
     expect(getSessionProfile(child)).toBe("Autonomous"); // child still pinned
+  });
+});
+
+// The second after the owner chose Safe, a write still ran unasked under the
+// profile they had left (2026-12-28).
+describe("a profile the owner chooses", () => {
+  it("holds from the next call on", () => {
+    const before = process.env.LAX_DATA_DIR, dir = mkdtempSync(join(tmpdir(), "lax-profile-store-"));
+    process.env.LAX_DATA_DIR = dir;
+    vi.useFakeTimers();
+    try {
+      const nobodySaid = { operationId: undefined, callContext: undefined };
+      saveProfileName("Normal");
+      expect(getToolDecision("write", "chat-profile", nobodySaid)).toBe("allow");
+      saveProfileName("Safe");
+      expect(getToolDecision("write", "chat-profile", nobodySaid)).toBe("ask");
+    } finally {
+      vi.useRealTimers();
+      if (before === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = before;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

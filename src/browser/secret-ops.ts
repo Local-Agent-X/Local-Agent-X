@@ -378,7 +378,7 @@ export function createInAppSecretOps(deps: InAppSecretDeps): SecretBrowserOps {
 			// somewhere else.
 			await exec(`(function(){ var el = document.querySelector(${JSON.stringify(selector)}); if (el && el.focus) el.focus(); })()`);
 			await deps.ensureView();
-			await guardViewPress(deps.viewId(), pressOnFocus("enter"), exec);
+			await guardViewPress(deps.viewId(), pressOnFocus("enter"));
 			// One resolution for the whole key sequence — all three events must
 			// hit the SAME view even if the active tab changes mid-flight.
 			const viewId = deps.viewId();

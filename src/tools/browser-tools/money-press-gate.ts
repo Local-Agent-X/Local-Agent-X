@@ -23,7 +23,7 @@ import { boundAgentBrowser } from "../../session/agent-binding.js";
 import { userGrantOf } from "../../tool-execution/internal-args.js";
 import { withPressGuard, type PaymentPress } from "../../browser/press-guard.js";
 import { blocked } from "../result-helpers.js";
-import { commitControlOf } from "./agent-gates.js";
+import { commitControlOf, namesPaying } from "./agent-gates.js";
 import { askForMoney, siteNameOf, type MoneyAsker, type MoneyQuestion } from "./money-ask.js";
 import { namesAnOrder, noteOrderClick, orderQuestion, purchaseGate, type OrderGate } from "./purchase-guard.js";
 
@@ -43,6 +43,12 @@ export async function askByName(action: string, pageUrl: string, asker: MoneyAsk
   if (no) return { kind: "halt", result: no };
   return { kind: "pay", site, label: commit.label };
 }
+
+/** A sum of money: a number beside a currency's sign or its code. */
+const CODES = Intl.supportedValuesOf("currency").join("|");
+const SUM = new RegExp(String.raw`\p{Sc} ?\d|\d ?\p{Sc}|\b(?:${CODES}) ?\d|\d ?(?:${CODES})\b`, "u");
+/** A page's confirm box that is about paying, by the words the gates here know. */
+const saysMoney = (message: string): boolean => SUM.test(message) || namesPaying(message) || namesAnOrder({ label: message, ident: "" });
 
 function questionFor(label: string, site: string, why: string, action: string): MoneyQuestion {
   const press = label ? `Press "${label}"` : "Press something the page gives no name";
@@ -104,14 +110,14 @@ export async function runWithPressesJudged(
   let yes: string | undefined;
   const clearedByName = (press: PaymentPress): boolean =>
     (named.kind === "order" && siteNameOf(press.pageUrl) === named.site && namesAnOrder(press))
-    || (named.kind === "pay" && siteNameOf(press.pageUrl) === named.site && press.label === named.label);
+    || (named.kind === "pay" && siteNameOf(press.pageUrl) === named.site && (press.label === named.label || press.names.includes(named.label)));
   const cleared = (press: PaymentPress): boolean => {
     if (press.key === yes) return true;
     if (fromInbox !== undefined) return press.key === fromInbox && userGrantOf(asker.args, questionAbout(press, action).asks) !== undefined;
     return (page.yesOnSite !== null && siteNameOf(press.pageUrl) === page.yesOnSite) || clearedByName(press);
   };
   for (let cards = 0; cards < MOST_CARDS; cards++) {
-    const out = await withPressGuard({ sessionId: asker.sessionId, pageUrl: page.url, cleared }, run);
+    const out = await withPressGuard({ sessionId: asker.sessionId, pageUrl: page.url, cleared, saysMoney }, run);
     if (!out.stopped) {
       if (named.kind === "none" && out.made && namesAnOrder(out.made)) named = { kind: "order", site: siteNameOf(out.made.pageUrl), label: out.made.label || out.made.ident };
       return named.kind === "order" ? noteOrderClick(out.value, named) : notePayment(out.value, out.made);

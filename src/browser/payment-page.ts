@@ -1,9 +1,9 @@
 /**
  * Whether a press is a payment step, decided from facts: whose host the page,
  * a frame or a form's address is on (net/payment-companies.ts), whether the
- * page shows a field for a card (card-field-words.ts) or a payment company's
- * card form (payment-frames.ts), and what the browser itself does with the
- * element pressed (payment-page-script.ts).
+ * page or a frame in it shows a field for a card (card-field-words.ts) or is a
+ * payment company's card form (payment-frames.ts), and what the browser itself
+ * does with the element pressed (payment-page-script.ts).
  *
  * Two kinds of fact:
  *   - about the press: it goes into a payment company's frame or form, on a
@@ -17,20 +17,22 @@
  *
  * A button's words never say that a press is safe, being in any language and
  * whatever the page likes, with one exception that needs the facts first: the
- * submit of a form of its own that holds a field to type in and no card, called
- * what a promo code or a search is called ("Apply coupon"). "+", "Close",
+ * submit of a form of its own that holds a field for words and no card, called
+ * what a promo code or a search is called ("Apply coupon") in every way it is
+ * called anything. "+", "Close",
  * "Accept cookies" or "Edit address" beside a card form are buttons like any
  * other as far as the facts go, so they ask.
  *
  * The page supplies the second half of these facts. A page once seen taking
  * card details keeps asking while the agent is on it, whatever it shows next,
- * and the site's next pages do for a while (payment-memory.ts); a page that
- * can't be read asks too (press-guard.ts).
+ * and the site's next pages do for a while (payment-memory.ts). Those show no
+ * card, so there what only opens or closes a part of the page is let be. A page
+ * that can't be read asks too (press-guard.ts), and one with a frame on screen
+ * that can't be and that a person could type in.
  *
  * What this cannot know: a shop that charges a saved card behind a button with
  * no card field, no payment company and an unfamiliar name looks like any
- * other button; so does a card form drawn on a canvas, or in a frame that was
- * sent to a payment company by a redirect.
+ * other button; so does a card form drawn on a canvas.
  */
 import { isPublicPageOfCompany, moneyHostOfUrl } from "../net/payment-companies.js";
 import { isLoopbackHost } from "../security/layer/ip-classification.js";
@@ -43,10 +45,11 @@ export interface PressFacts {
   /** The page, as the outermost document the script could read says. */
   url: string;
   card: CardSigns;
-  /** The frames on screen whose documents are another site's. */
+  /** The frames on screen, by the address each is at. */
   frames: PageFrame[];
-  /** An element that shows nothing of its inside is called a card form. */
-  sealedCard: boolean;
+  /** The frames on screen that take input and gave no answer: their addresses,
+   *  as the page has them. */
+  unread: string[];
   /** The press lands in another site's frame, and where that is from. */
   inFrame: boolean;
   pressedFrame: string;
@@ -56,12 +59,17 @@ export interface PressFacts {
   inert: boolean;
   /** It is inert as a link to another page. */
   link: boolean;
-  /** It submits a form of its own: a field to type in, and no card in it. */
+  /** It submits a form of its own, where that form says: a field for words,
+   *  and no card in it. */
   ownForm: boolean;
+  /** It sends no form and opens or closes a part of the page. */
+  opens: boolean;
   wallet: boolean;
   /** Where the form around the element sends. */
   formTo: string;
   label: string;
+  /** All it is called: what is read on it, and what it is announced as. */
+  names: string[];
   tag: string;
   /** The element's id and name. */
   ident: string;
@@ -69,13 +77,18 @@ export interface PressFacts {
 
 /** What the submit of a promo code, a delivery estimate or a search is called. */
 const NO_PAYMENT_SUBMIT =
-  /^(?:apply|redeem|check|find|search|look ?up|calculate|estimate|update)(?: (?:a|my|the|your))?(?: (?:promo(?:tion(?:al)?)?|discount|coupon|voucher|gift ?card|code|shipping|delivery|address|post ?code|zip(?: code)?|store|cart|basket|quantity|tax(?:es)?))*$/i;
+  /^(?:apply|redeem|check|find|search|look ?up|calculate|estimate)(?: (?:a|my|the|your))?(?: (?:promo(?:tion(?:al)?)?|discount|coupon|voucher|gift ?card|code|shipping|delivery|address|post ?code|zip(?: code)?|store|tax(?:es)?))*$/i;
 
-const hostOf = (url: string): string => { try { return new URL(url).hostname.replace(/^\[|\]$/g, ""); } catch { return ""; } };
+const hostOf = (url: string): string => { try { return new URL(url).hostname.replace(/^\[|\]$/g, "").replace(/\.$/, ""); } catch { return ""; } };
 
 /** The owner's own app on this machine is not a shop: a card form under
- *  development asks for nothing. */
-export const isOwnApp = (url: string): boolean => isLoopbackHost(hostOf(url));
+ *  development asks for nothing. `url` is the browser's word on where the page
+ *  is, never the page's. A name under .localhost is this machine by standard
+ *  (RFC 6761), and Chromium asks no resolver about one. */
+export function isOwnApp(url: string): boolean {
+  const host = hostOf(url);
+  return isLoopbackHost(host) || host.endsWith(".localhost");
+}
 
 /** The company whose money page this is, or null; its public pages (prices,
  *  articles) are a page like another except that a button there still asks. */
@@ -85,10 +98,10 @@ export function moneyPageReason(url: string): string | null {
 }
 
 /** Why the page can take a card, or null. */
-export function cardPageReason(facts: Pick<PressFacts, "url" | "card" | "frames" | "sealedCard">): string | null {
+export function cardPageReason(facts: Pick<PressFacts, "url" | "card" | "frames">): string | null {
   if (isOwnApp(facts.url)) return null;
   const { card } = facts;
-  if (card.field || (card.number && (card.expiry || card.code)) || facts.sealedCard) return "the page takes card details";
+  if (card.field || (card.number && (card.expiry || card.code))) return "the page takes card details";
   const frame = facts.frames.map(cardFrameOf).find(Boolean);
   return frame ? `the page shows ${frame}'s card form` : null;
 }
@@ -110,8 +123,14 @@ export function paymentPressReason(facts: PressFacts, page: PageReasons): string
   if (facts.inert && !(facts.link && page.card)) return null;
   const sendsTo = facts.formTo ? moneyHostOfUrl(facts.formTo) : null;
   if (sendsTo) return `it sends a form to ${sendsTo}`;
-  if (facts.ownForm && NO_PAYMENT_SUBMIT.test(facts.label)) return null;
-  return page.card ?? page.before ?? company;
+  if (facts.ownForm && facts.names.length > 0 && facts.names.every((name) => NO_PAYMENT_SUBMIT.test(name))) return null;
+  return page.card ?? company ?? unreadFrameReason(facts) ?? (facts.opens ? null : page.before);
+}
+
+function unreadFrameReason({ unread, url }: PressFacts): string | null {
+  if (unread.length === 0 || isOwnApp(url)) return null;
+  const host = unread.map(hostOf).find(Boolean);
+  return `the page shows a frame ${host ? `from ${host} ` : ""}that could not be read`;
 }
 
 /** The page a fact belongs to: its address without the query, keeping a route
@@ -129,15 +148,16 @@ export function asPressFacts(raw: unknown): PressFacts | null {
   if (!f || typeof f !== "object" || typeof f.url !== "string" || typeof f.inert !== "boolean" || !f.card || typeof f.card !== "object" || !Array.isArray(f.frames)) return null;
   const text = (v: unknown): string => (typeof v === "string" ? v : "");
   return {
-    url: f.url, ...asSurface(f), sealedCard: f.sealedCard === true,
+    url: f.url, ...asSurface(f),
     inFrame: f.inFrame === true, pressedFrame: text(f.pressedFrame), frameRead: f.frameRead === true,
-    inert: f.inert, link: f.link === true, ownForm: f.ownForm === true, wallet: f.wallet === true,
-    formTo: text(f.formTo), label: text(f.label), tag: text(f.tag), ident: text(f.ident),
+    inert: f.inert, link: f.link === true, ownForm: f.ownForm === true, opens: f.opens === true, wallet: f.wallet === true,
+    formTo: text(f.formTo), label: text(f.label), names: Array.isArray(f.names) ? f.names.map(String) : [], tag: text(f.tag), ident: text(f.ident),
   };
 }
 
-/** The card fields and frames of a page, or of a part of one. */
-export type CardSurface = Pick<PressFacts, "card" | "frames">;
+/** The card fields and frames of a page, or of a part of one. What was not
+ *  read is known to the reader, not to the page. */
+export type CardSurface = Pick<PressFacts, "card" | "frames" | "unread">;
 
 export function asSurface(raw: unknown): CardSurface {
   const { card, frames } = raw as { card?: Partial<CardSigns>; frames?: unknown };
@@ -146,6 +166,7 @@ export function asSurface(raw: unknown): CardSurface {
     card: { field: on("field"), number: on("number"), expiry: on("expiry"), code: on("code") },
     frames: (Array.isArray(frames) ? frames : []).filter((f): f is PageFrame => typeof f?.src === "string")
       .map((f) => ({ src: f.src, holder: Array.isArray(f.holder) ? f.holder.map(String) : [] })),
+    unread: [],
   };
 }
 
@@ -153,5 +174,5 @@ export function asSurface(raw: unknown): CardSurface {
  *  one card form. */
 export function joinSurfaces(a: CardSurface, b: CardSurface): CardSurface {
   const on = (k: keyof CardSigns): boolean => a.card[k] || b.card[k];
-  return { card: { field: on("field"), number: on("number"), expiry: on("expiry"), code: on("code") }, frames: [...a.frames, ...b.frames] };
+  return { card: { field: on("field"), number: on("number"), expiry: on("expiry"), code: on("code") }, frames: [...a.frames, ...b.frames], unread: [...a.unread, ...b.unread] };
 }

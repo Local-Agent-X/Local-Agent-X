@@ -35,7 +35,7 @@ export async function clickSelectorInApp(ctx: Pick<InAppActionContext, "viewId">
 		const pressed = await clickAtPoint(ctx as InAppActionContext, { x: point.x, y: point.y, dpr: point.dpr ?? 1, zoom: point.zoom ?? 1 });
 		return pressed === "userActive" ? userTookWheel().text : null;
 	}
-	await guardViewPress(ctx.viewId, pressOnQuery(selectorQuery(selector)), (script) => execChecked(ctx.viewId, script));
+	await guardViewPress(ctx.viewId, pressOnQuery(selectorQuery(selector)));
 	const res = asExecResult(await execChecked(ctx.viewId, clickScript(selector)));
 	if (res.ok) return null;
 	if (res.error === "not-found") throw new Error(`Element not found: ${selector}`);

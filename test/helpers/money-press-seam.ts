@@ -32,8 +32,12 @@ export const backends = async (original: Original) => ({
 });
 
 export const isolatedRead = async (original: Original) => {
-  const real = await original() as { readPage: (...args: unknown[]) => Promise<unknown> };
-  return { ...real, readPage: (...args: unknown[]) => (seam.readable ? real.readPage(...args) : Promise.reject(new Error("no answer"))) };
+  type Read = (...args: unknown[]) => Promise<unknown>;
+  const real = await original() as { readPage: Read; readView: Read };
+  // Only the look before a press goes unanswered; the element is still found,
+  // and the browser still knows where the page is.
+  const look = (read: Read): Read => (...args) => (seam.readable ? read(...args) : Promise.reject(new Error("no answer")));
+  return { ...real, readPage: look(real.readPage), readView: look(real.readView) };
 };
 
 export const stability = async (original: Original) => {
@@ -45,21 +49,42 @@ export const bridge = async (original: Original) => {
   const page = () => seam.page as Page;
   // The desktop runs these beside the page's own scripts, in an isolated world
   // (desktop/src/server-bridge-browser.ts), and so does this.
-  let cdp: CDPSession | null = null;
+  const mains = new WeakMap<Page, Promise<CDPSession>>();
+  const main = (): Promise<CDPSession> => {
+    if (!mains.has(page())) mains.set(page(), page().context().newCDPSession(page()));
+    return mains.get(page())!;
+  };
   const beside = async (script: string) => {
-    cdp ??= await page().context().newCDPSession(page());
+    const cdp = await main();
     const { frameTree } = await cdp.send("Page.getFrameTree");
     const { executionContextId } = await cdp.send("Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName: "desktop" });
     const { result, exceptionDetails } = await cdp.send("Runtime.evaluate", { contextId: executionContextId, expression: script, awaitPromise: true, returnByValue: true });
     if (exceptionDetails) throw new Error(exceptionDetails.text);
     return result.value as unknown;
   };
-  // Only the look before a press goes unanswered; the element is still found.
-  const isLook = (script: string) => script.includes("sealedCard");
+  // The desktop asks a frame of another site in that frame's own session
+  // (desktop/src/browser-protocol-read.ts); Playwright opens one by the frame.
+  const own = new Map<string, CDPSession>();
+  const sessionOf = async (frameId?: string): Promise<CDPSession> => {
+    if (!frameId) return main();
+    for (const frame of own.has(frameId) ? [] : page().frames().slice(1)) {
+      const session = await page().context().newCDPSession(frame).catch(() => null);
+      if (session) own.set((await session.send("Target.getTargetInfo")).targetInfo.targetId, session);
+    }
+    if (!own.has(frameId)) throw new Error("No target with given id found");
+    return own.get(frameId)!;
+  };
   return {
     ...await original() as object,
     browserLifecycle: async () => ({ ping: { ok: true, url: page().url(), title: await page().title(), userActive: false } }),
-    browserExec: async (_view: string, script: string) => (seam.readable || !isLook(script) ? beside(script) : Promise.reject(new Error("no answer"))),
+    browserExec: async (_view: string, script: string) => beside(script),
+    browserProtocol: async (_view: string, method: string, params: Record<string, unknown>, frameId?: string) => {
+      const session = await sessionOf(frameId);
+      return (session.send as (m: string, p: unknown) => Promise<unknown>).call(session, method, params).catch((e: Error) => {
+        if (frameId) own.delete(frameId);
+        throw e;
+      });
+    },
     browserInput: async (_view: string, e: { type: string; x?: number; y?: number; keyCode?: string; modifiers?: string[] }) => {
       const { mouse, keyboard } = page();
       if (e.type === "mouseMove") await mouse.move(e.x!, e.y!);

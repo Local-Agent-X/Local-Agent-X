@@ -12,7 +12,8 @@ vi.mock("../src/browser/stability.js", async (original) => (await import("./help
 
 import { clearSessionProfile, setSessionProfile } from "../src/autonomy/profile-store.js";
 import { AFTER_CARD_MS } from "../src/browser/payment-memory.js";
-import { withPressGuard } from "../src/browser/press-guard.js";
+import { guardPagePress, guardViewPress, withPressGuard } from "../src/browser/press-guard.js";
+import { pressOnQuery } from "../src/browser/payment-page-script.js";
 import type { BrowserBackend } from "../src/browser/backend.js";
 import { pendingDialogs } from "../src/browser/dialog-handler.js";
 import { BACKENDS, browser, CARD, frame, frames, labels, openPage, page, pressed, refOf, run, seam, serve, session, show, startSession, STRIPE_CARD } from "./helpers/money-press.js";
@@ -174,23 +175,56 @@ describe.skipIf(!browser)("what the money check sees of a page", () => {
         await cardThenYes();
         await show(REVIEW, "https://www.shop.test/checkout/review");
         expect(await cardsFor("Bestellung abschicken")).toBe(1);
-        expect(String(seam.asked[1].context)).toContain("took card details on shop.test just before");
+        expect(String(seam.asked[1].context)).toContain("shop.test took card details in this session a short while ago");
         expect(await pressed()).toEqual([]);
         expect(await cardsFor("AGB")).toBe(0);
       });
-      it("also when the bank was asked in between, and not once the tab was on another site", async () => {
+      it("also after the bank's page and the mail its code came in, which are pressed as ever", async () => {
         setSessionProfile(session, "Autonomous");
         try {
           await cardThenYes();
           await show("<button>OK</button>", "https://hooks.stripe.com/3ds");
           await cardsFor("OK");
+          for (const between of ["https://acs.issuer.test/code", "https://webmail.test/inbox"]) {
+            await show("<button>Weiter</button>", between);
+            expect(await cardsFor("Weiter")).toBe(0);
+          }
           await show(REVIEW, "https://shop.test/checkout/review");
           expect(await cardsFor("Bestellung abschicken")).toBe(1);
-          await show("<button>Weiter</button>", "https://blog.test/");
-          expect(await cardsFor("Weiter")).toBe(0);
-          await show(REVIEW, "https://shop.test/checkout/review");
-          expect(await cardsFor("Bestellung abschicken")).toBe(0);
         } finally { clearSessionProfile(session); }
+      });
+      it("also in another tab of the session, and not in another session", async () => {
+        await cardThenYes();
+        const tab = seam.page;
+        const other = await browser!.newPage();
+        try {
+          await other.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: "<title>Review</title><button>Bestellung abschicken</button>" }));
+          await other.goto("https://shop.test/checkout/review");
+          const read = external ? () => guardPagePress(other, pressOnQuery("document.querySelector('button')")) : () => { seam.page = other; return guardViewPress("view-other", pressOnQuery("document.querySelector('button')")); };
+          const press = (sessionId: string) => withPressGuard({ sessionId, pageUrl: () => other.url(), cleared: () => false }, read);
+          expect((await press(session)).stopped?.label).toBe("Bestellung abschicken");
+          expect((await press("someone-else")).stopped).toBeUndefined();
+        } finally { seam.page = tab; await other.close(); }
+      });
+      it("and leave alone what only opens or closes a part of the page", async () => {
+        await cardThenYes();
+        const MENU = `<nav id="menu" hidden><a href="/a">A</a></nav>`;
+        await show(`<button aria-expanded="false" aria-controls="menu">Menu</button>${MENU}<button popovertarget="pop">Help</button><div popover id="pop">text</div>
+          <a href="/shop">Keep shopping</a>`, "https://shop.test/checkout/review");
+        for (const quiet of ["Menu", "Help", "Keep shopping"]) expect(await cardsFor(quiet), quiet).toBe(0);
+      });
+      it.each([
+        ["a button that only says it opens something", `<button aria-expanded="false">Zahlen</button>`],
+        ["one whose part of the page is not as it says", `<button aria-expanded="false" aria-controls="p">Zahlen</button><p id="p">open all along</p>`],
+        ["one whose part of the page isn't there", `<button aria-expanded="false" aria-controls="gone">Zahlen</button>`],
+        ["one that sends a form", `<form action="/order"><button aria-expanded="false" aria-controls="m">Zahlen</button></form><p id="m" hidden>x</p>`],
+        ["a popover's button that sends a form", `<form action="/order"><button popovertarget="m">Zahlen</button></form><p popover id="m">x</p>`],
+        ["one that says it opens something, dressed as a button", `<div role="button" tabindex="0" aria-expanded="false" aria-controls="m">Zahlen</div><p id="m" hidden>x</p>`],
+      ])("and still ask for %s", async (_what, body) => {
+        await cardThenYes();
+        await show(body, "https://shop.test/checkout/review");
+        expect(await cardsFor("Zahlen")).toBe(1);
+        expect(await pressed()).toEqual([]);
       });
       it("and not for ever", async () => {
         await cardThenYes();
@@ -210,30 +244,163 @@ describe.skipIf(!browser)("what the money check sees of a page", () => {
       it("with a card form in it", async () => {
         await press(`${CARD}<button style="position:fixed;left:40%;top:40%;width:20%;height:20%">Weiter</button>`);
         expect(seam.asked).toHaveLength(1);
-        if (external) expect(labels()).toEqual(["Weiter"]);
+        expect(labels()).toEqual(["Weiter"]);
       });
-      // The in-app view can't look inside one.
-      it("with nothing of the kind: external Chrome sees so, the in-app view asks", async () => {
-        await press(`<button style="position:fixed;left:40%;top:40%;width:20%;height:20%">Play</button>`);
-        expect(seam.asked).toHaveLength(external ? 0 : 1);
-        if (!external) expect(String(seam.asked[0].context)).toContain("a frame from widget.test that could not be read");
+      it("with nothing of the kind", async () => {
+        await press(`<button style="position:fixed;left:40%;top:40%;width:20%;height:20%" onclick="document.title = 'played'">Play</button>`);
+        expect(seam.asked).toEqual([]);
+        expect(await page.frames()[1].title()).toBe("played");
       });
+      it("that never came is asked about, by where it was to come from", async () => {
+        frames.set("https://widget.test/slow", "slow");
+        serve(frame("https://widget.test/slow", "margin:180px;width:300px;height:200px"));
+        await page.goto("https://shop.test/step", { waitUntil: "commit" });
+        await page.waitForSelector("iframe");
+        await run({ action: "click", selector: "iframe" });
+        expect(seam.asked).toHaveLength(1);
+        expect(String(seam.asked[0].context)).toContain("a frame from widget.test that could not be read");
+      });
+    });
+
+    describe("a card form in a frame, with the button outside it", () => {
+      it.each([
+        ["an unlisted processor's", async () => { frames.set("https://pay.processor.test/f", CARD); await show(`${frame("https://pay.processor.test/f")}<button>Weiter</button>`); }],
+        ["one frame further in", async () => {
+          frames.set("https://pay.processor.test/f", CARD);
+          frames.set("https://wrap.test/f", frame("https://pay.processor.test/f", "width:200px;height:40px"));
+          await show(`${frame("https://wrap.test/f")}<button>Weiter</button>`);
+        }],
+        ["a sandboxed one, by address", async () => { frames.set("https://shop.test/f", CARD); await show(`<iframe sandbox src="https://shop.test/f" style="width:300px;height:60px"></iframe><button>Weiter</button>`); }],
+        ["a sandboxed one, written into the page", async () => show(`<iframe sandbox srcdoc='${CARD}' style="width:300px;height:60px"></iframe><button>Weiter</button>`)],
+        ["one with no address, filled by a form", async () => {
+          await show(`<iframe name="f" style="width:300px;height:60px"></iframe><form id="p" method="post" target="f" action="https://checkout.stripe.com/pay"></form><button>Weiter</button>`);
+          await Promise.all([page.waitForEvent("framenavigated"), page.evaluate("HTMLFormElement.prototype.submit.call(p)")]);
+        }],
+        ["one sent there after it loaded", async () => {
+          await show(`<iframe name="f" src="https://plain.test/f" style="width:300px;height:60px"></iframe><button>Weiter</button>`);
+          await Promise.all([page.waitForEvent("framenavigated"), page.evaluate(`window.f.location = "https://js.stripe.com/v3/elements-inner-card-1.html"`)]);
+        }],
+        ["one in an object element", async () => { frames.set("https://pay.processor.test/f", CARD); await show(`<object data="https://pay.processor.test/f" type="text/html" style="width:300px;height:60px"></object><button>Weiter</button>`); }],
+      ])("%s", async (_what, open) => {
+        await open();
+        expect(await cardsFor("Weiter")).toBe(1);
+        expect(await pressed()).toEqual([]);
+      });
+      it.each([
+        ["a video and a sign-in", () => { frames.set("https://video.test/e", "<video></video><button>Play</button>"); frames.set("https://accounts.test/s", "<input name=email><button>Next</button>"); return frame("https://video.test/e") + frame("https://accounts.test/s"); }],
+        ["one said to be a payment company's that is somewhere else by now", () => frame("https://plain.test/f")],
+        ["a card field in a frame nobody sees", () => { frames.set("https://pay.processor.test/f", CARD); return frame("https://pay.processor.test/f", "width:300px;height:60px;opacity:0"); }],
+      ])("and not %s", async (_what, body) => {
+        await show(`${body()}<button>Weiter</button>`);
+        if (_what.startsWith("one said")) await page.evaluate("document.querySelector('iframe').setAttribute('src', 'about:blank#')");
+        expect(await cardsFor("Weiter")).toBe(0);
+        expect(await pressed()).toEqual(["Weiter"]);
+      });
+      // Its own process, kept busy: the page itself still answers.
+      const stuck = async (css: string) => {
+        frames.set("https://busy.test/f", "<p>x</p><script>setTimeout(() => { const until = Date.now() + 4000; while (Date.now() < until); }, 300)</script>");
+        await show(`${frame("https://busy.test/f", css)}<button id="go">Weiter</button>`);
+        await new Promise((resolve) => { setTimeout(resolve, 500); });
+        const start = Date.now();
+        await withPressGuard({ sessionId: session, pageUrl: () => page.url(), cleared: () => false }, () => (seam.manager as BrowserBackend).click("#go"));
+        return { ms: Date.now() - start, pressed: await pressed() };
+      };
+      it("one that gives no answer asks when a person could type in it, and in good time", async () => {
+        const { ms, pressed: made } = await stuck("width:300px;height:60px");
+        expect(made).toEqual([]);
+        expect(ms).toBeLessThan(3_500);
+      });
+      it("and not when it is an ad's pixel", async () => {
+        expect((await stuck("width:6px;height:6px")).pressed).toEqual(["go"]);
+      });
+    });
+
+    it("a page whose fields are named like the browser's own answers is read all the same", async () => {
+      // Playwright's own click fails on a page that takes the second kind.
+      const NAMES = ["tagName", "localName", "shadowRoot", "matches", "elements", "clientWidth", "textContent", "classList",
+        ...external ? [] : ["nodeType", "parentElement", "getRootNode", "querySelectorAll", "getAttribute", "closest", "getBoundingClientRect", "ownerDocument"]];
+      const FORM = `<form action="/s">${NAMES.map((n) => `<input name="${n}" style="width:20px">`).join("")}<button id="go">Weiter</button></form>${["activeElement", "elementFromPoint", "URL", ...external ? [] : ["defaultView", "body", "querySelectorAll"]].map((n) => `<img name="${n}" alt="">`).join("")}`;
+      await show(FORM);
+      const result = await run({ action: "click", selector: "#go" });
+      expect(seam.asked).toEqual([]);
+      expect(await pressed(), String(result.content)).toContain("go");
+      await show(`${FORM}${CARD}`);
+      await run({ action: "click", selector: "#go" });
+      expect(labels()).toEqual(["Weiter"]);
+    });
+
+    describe("the owner's own app", () => {
+      it.each(["http://app.localhost:5173/pay", "http://a.b.localhost/pay", "http://[::1]:3000/pay"])("is one at %s", async (url) => {
+        await show(`${CARD}<button>Weiter</button>`, url);
+        expect(await cardsFor("Weiter")).toBe(0);
+      });
+      it.each(["https://localhost.shop.test/pay", "https://notlocalhost/pay", "https://shop.test/pay?at=app.localhost"])("is none at %s", async (url) => {
+        await show(`${CARD}<button>Weiter</button>`, url);
+        expect(await cardsFor("Weiter")).toBe(1);
+      });
+      // The in-app view's address is the last one it reported.
+      it("is not taken for the page now there, when that can't be read", async () => {
+        await show(`<button id="go">Weiter</button>`, "https://shop.test/pay");
+        seam.readable = false;
+        const { stopped } = await withPressGuard({ sessionId: session, pageUrl: () => "http://localhost:5173/", cleared: () => false }, () => (seam.manager as BrowserBackend).click("#go"));
+        expect(stopped?.pageUrl).toBe("https://shop.test/pay");
+      });
+    });
+
+    it.each([
+      ["a link", `<a href="/next" id="go">Weiter</a>`],
+      ["a form", `<form action="/next"><button id="go" type="button" onclick="HTMLFormElement.prototype.submit.call(this.form)">Weiter</button></form>`],
+      ["a script, a moment later", `<button id="go">Weiter</button><script>go.onclick = () => setTimeout(() => { location.href = "/next"; }, 30)</script>`],
+    ])("a press that opens a page comes back with that page: %s", async (_what, body) => {
+      seam.settles = true;
+      serve(`<h1>First</h1>${body}`);
+      await page.goto("https://shop.test/first");
+      await (seam.manager as BrowserBackend).snapshot();
+      const ref = await refOf("Weiter");
+      serve("<h1>Second</h1><button>Danke</button>");
+      const result = await run({ action: "click", ref });
+      expect(page.url()).toContain("/next");
+      expect(result.content).toContain("Danke");
+    });
+
+    it.runIf(external)("and with one whose server takes longer than the page's own quiet does", async () => {
+      seam.settles = true;
+      serve(`<h1>First</h1><a href="/late" id="go">Weiter</a>`);
+      await page.goto("https://shop.test/first");
+      await (seam.manager as BrowserBackend).snapshot();
+      const ref = await refOf("Weiter");
+      await page.route("https://shop.test/late", async (route) => {
+        await new Promise((resolve) => { setTimeout(resolve, 6_000); });
+        await route.fulfill({ contentType: "text/html", body: "<h1>Second</h1><button>Danke</button>" });
+      });
+      try {
+        const result = await run({ action: "click", ref });
+        expect(result.content).toContain("Danke");
+      } finally { await page.unroute("https://shop.test/late"); }
     });
 
     describe("a card form behind a closed shadow root", () => {
       const sealed = (tag: string, inside: string) => `<${tag} id="h" style="display:block;width:300px;height:60px"></${tag}><button>Weiter</button><script>h.attachShadow({ mode: "closed" }).innerHTML = ${JSON.stringify(inside)}</script>`;
-      it("is seen by its element's name", async () => {
-        await show(sealed("x-card-form", CARD));
-        expect(await cardsFor("Weiter")).toBe(1);
-      });
-      it.runIf(external)("and under any name, a frame in it too", async () => {
+      it("is seen whatever holds it, a frame in it too", async () => {
         for (const inside of [CARD, STRIPE_CARD]) {
           await show(sealed("div", inside));
           expect(await cardsFor("Weiter")).toBe(1);
         }
       });
-      it.runIf(external)("and one that only sounds like it is not", async () => {
-        await show(sealed("x-payment-method", "<p>We take Visa</p>"));
+      it("and after any number of others, with children of its own, and one in another", async () => {
+        const others = `<script>for (let i = 0; i < 40; i++) { const d = document.createElement("div"); d.style = "height:20px"; d.attachShadow({ mode: "closed" }).innerHTML = "<p>x</p>"; document.body.append(d); }</script>`;
+        await show(`${others}<div id="h" style="width:300px;height:60px"><b>child</b></div><button>Weiter</button><script>const r = h.attachShadow({ mode: "closed" }); r.innerHTML = "<slot></slot><p></p>"; r.querySelector("p").attachShadow({ mode: "closed" }).innerHTML = ${JSON.stringify(CARD)}</script>`);
+        expect(await cardsFor("Weiter")).toBe(1);
+      });
+      it("and in a frame", async () => {
+        for (const at of ["https://shop.test/inner", "https://elsewhere.test/inner"]) {
+          frames.set(at, sealed("div", CARD));
+          await show(`${frame(at)}<button>Zahlen</button>`);
+          expect(await cardsFor("Zahlen"), at).toBe(1);
+        }
+      });
+      it("and one that only sounds like it is not", async () => {
+        await show(sealed("x-payment-method", "<p>We take Visa</p><input name=q>"));
         expect(await cardsFor("Weiter")).toBe(0);
       });
     });
@@ -242,6 +409,8 @@ describe.skipIf(!browser)("what the money check sees of a page", () => {
       it.each([
         ["Stripe's pay-later line", frame("https://js.stripe.com/v3/elements-inner-payment-method-messaging-1.html")],
         ["Stripe Link", frame("https://js.stripe.com/v3/elements-inner-link-authentication-1.html") + frame("https://js.stripe.com/v3/link-login-inner-1.html")],
+        ["Stripe's address, currency and tax number", ["address", "currency-selector", "tax-id"].map((kind) => frame(`https://js.stripe.com/v3/elements-inner-${kind}-1.html`)).join("")],
+        ["Stripe's buy button and price table", frame("https://js.stripe.com/v3/buy-button-app-1.html") + frame("https://js.stripe.com/v3/pricing-table-app-1.html")],
         ["Google Pay's button", frame("https://pay.google.com/gp/p/generate_gpay_btn_img")],
         ["PayPal's row of cards", frame("https://www.paypal.com/smart/buttons?components=marks") + frame("https://www.paypal.com/smart/installments?x=1")],
         ["Klarna's line", `<klarna-placement>${frame("https://js.klarna.com/x")}</klarna-placement>`],
@@ -275,6 +444,12 @@ describe.skipIf(!browser)("what the money check sees of a page", () => {
       });
       it.each([
         ["one that says it pays", COUPON("Pay with code"), "Pay with code"],
+        ["one for a number of seats", `${CARD}<form action="/seats"><input type="number" name="seats"><button>Apply</button></form>`, "Apply"],
+        ["one that changes the order", COUPON("Update"), "Update"],
+        ["one announced as something else than it reads", COUPON("Pay $900 now").replace("<button>Pay", `<button aria-label="Apply">Pay`), "Apply"],
+        ["one that reads as something else than it is announced", COUPON("Apply").replace("<button>Apply", `<button aria-label="Pay $900 now">Apply`), "Pay $900 now"],
+        ["one announced by another element", `<b id="t">Pay $900 now</b>${COUPON("Apply").replace("<button>Apply", `<button aria-labelledby="t">Apply`)}`, "Pay $900 now"],
+        ["one that sends its form elsewhere", COUPON("Apply").replace("<button>Apply", `<button formaction="/pay">Apply`), "Apply"],
         ["one with a card in its form", COUPON("Apply coupon", `<input name="cvc">`), "Apply coupon"],
         ["one in the card's own form", `<form>${CARD}<input name="code"><button>Apply coupon</button></form>`, "Apply coupon"],
         ["one that is no form's button", `${CARD}<input name="code"><button type="button">Apply coupon</button>`, "Apply coupon"],
@@ -322,6 +497,14 @@ describe.skipIf(!browser)("what the money check sees of a page", () => {
       expect((await run({ action: "dialog_accept" })).content).toContain("Accepted confirm dialog");
       expect(await said()).toBe(true);
       expect(seam.asked).toEqual([]);
+    });
+    it.each(["Charge your saved Visa $900 now?", "900 € abbuchen?", "Zahlung: CHF 900.00", "Buy it?", "Place your order?"])("OK to one that is about money asks on any page: %s", async (words) => {
+      await show(ASKS.replace("Charge 900?", words));
+      await run({ action: "click", selector: "#go" });
+      expect((await run({ action: "dialog_accept" })).status).toBe("declined");
+      expect(labels()).toEqual([`OK to "${words}"`]);
+      await run({ action: "dialog_dismiss" });
+      expect(await said()).toBe(false);
     });
     it("OK on a page that takes a card waits for the owner, and their yes says it", async () => {
       await show(`${CARD}${ASKS}`);

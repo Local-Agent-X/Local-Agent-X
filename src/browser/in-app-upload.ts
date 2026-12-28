@@ -117,7 +117,7 @@ export async function uploadRefInApp(ctx: InAppActionContext, refId: number, fil
 	// with the mouse on it as for a click.
 	if (point) {
 		if (isUserActiveResult(await browserInput(ctx.viewId, { type: "mouseMove", ...cssToViewDip(point.x, point.y, point.zoom, point.dpr) }))) return userTookWheel();
-		await guardViewPress(ctx.viewId, pressAtPoint(point.x, point.y), (script) => execChecked(ctx.viewId, script));
+		await guardViewPress(ctx.viewId, pressAtPoint(point.x, point.y));
 	}
 	try {
 		await browserUpload(ctx.viewId, { files, mark, target });

@@ -12,13 +12,10 @@
  * wrong after that is reported as a failure, because the caller's answer to a
  * failure is another way to press the same thing.
  */
-import type { ElementHandle, Locator, Page, Request } from "playwright";
+import type { ElementHandle, Locator, Page } from "playwright";
 import { guardPagePress, pressesAreJudged, PressStopped } from "./press-guard.js";
 import { pressAtPoint } from "./payment-page-script.js";
 import { dialogOpened } from "./dialog-handler.js";
-
-/** How long after a press a navigation it starts may take to begin. */
-const NAVIGATION_BEGINS_MS = 60;
 
 const wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms).unref?.(); });
 
@@ -43,27 +40,17 @@ const MIDDLE_OF_FIRST_LINE = new Function("el", `
   return { x: 0.5, y: 0.5 };
 `) as (el: unknown) => unknown;
 
-/** Press and let go where the mouse is, and wait for a page it leads to. */
+/** Press and let go where the mouse is. A page it opens is met by the wait for
+ *  the page to settle that follows every click (stability.ts). */
 async function pressHere(page: Page, timeout: number): Promise<void> {
-  let left: () => void = () => {};
-  let leaving = false;
-  const settled = new Promise<void>((resolve) => { left = resolve; });
-  const main = page.mainFrame();
-  const starts = (r: Request) => { if (r.isNavigationRequest() && r.frame() === main) leaving = true; };
-  const ends = (r: Request) => { if (r.isNavigationRequest() && r.frame() === main) left(); };
-  const arrives = (frame: unknown) => { if (frame === main) left(); };
-  page.on("request", starts).on("requestfailed", ends).on("framenavigated", arrives);
   // A dialog the press opens holds the page, and the press, until it is answered.
   const dialog = dialogOpened(page);
-  const over = Promise.race([dialog.opened, wait(timeout)]);
   try {
-    await Promise.race([page.mouse.down().then(() => page.mouse.up()).catch(() => { /* the press closed its page */ }), over]);
-    await Promise.race([wait(NAVIGATION_BEGINS_MS), over]);
-    if (leaving) await Promise.race([settled, over]);
-  } finally {
-    dialog.stop();
-    page.off("request", starts).off("requestfailed", ends).off("framenavigated", arrives);
-  }
+    await Promise.race([
+      page.mouse.down().then(() => page.mouse.up()).catch(() => { /* the press closed its page */ }),
+      dialog.opened, wait(timeout),
+    ]);
+  } finally { dialog.stop(); }
 }
 
 /** Click a Playwright element. One the page replaced before it was pressed is

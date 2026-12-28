@@ -19,16 +19,18 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Page } from "playwright";
-import { asPressFacts, isOwnApp, pageKeyOf, paymentPressReason, type PressFacts } from "./payment-page.js";
-import { notePage, pageUnread, _resetPaymentMemoryForTest, type Tab } from "./payment-memory.js";
-import { asExpression, type PressHow, type PressRead } from "./payment-page-script.js";
-import { readPage } from "./isolated-read.js";
+import { isOwnApp, pageKeyOf, paymentPressReason, type PressFacts } from "./payment-page.js";
+import { notePage, pageUnread, _resetPaymentMemoryForTest } from "./payment-memory.js";
+import type { PressHow, PressRead } from "./payment-page-script.js";
+import { tabAddress, readPage, readView } from "./isolated-read.js";
 import type { KeyPress } from "./key-press.js";
 
 /** A press that waits for the owner. */
 export interface PaymentPress {
   /** What the press is, for the card. */
   label: string;
+  /** All the control is called, where it goes by more than one name. */
+  names: string[];
   /** Why it is a payment step. */
   why: string;
   pageUrl: string;
@@ -44,6 +46,8 @@ export interface PressGuard {
   pageUrl: () => string;
   /** The owner has said yes to this press. */
   cleared: (press: PaymentPress) => boolean;
+  /** Whether a dialog's own words are about paying. */
+  saysMoney?: (message: string) => boolean;
 }
 
 interface GuardState extends PressGuard { stopped?: PaymentPress; made?: PaymentPress }
@@ -110,12 +114,15 @@ function settle(state: GuardState, press: PaymentPress): void {
   state.made = press;
 }
 
-function unreadable(state: GuardState, tab: Tab): PaymentPress | null {
-  const url = state.pageUrl();
-  if (isOwnApp(url)) return null;
-  const { why } = pageUnread(tab, url);
+async function unreadable(state: GuardState, tab: Page | string): Promise<PaymentPress | null> {
+  // The backend's address is the last one it was told, which the page may have
+  // left since. Only the browser's own says that this is the owner's app.
+  const now = await tabAddress(tab);
+  if (isOwnApp(now)) return null;
+  const url = now || state.pageUrl();
+  const { why } = pageUnread(state.sessionId, tab, url);
   return {
-    label: "", why: `${why ? `${why}, and ` : ""}what the press lands on could not be read`,
+    label: "", names: [], why: `${why ? `${why}, and ` : ""}what the press lands on could not be read`,
     pageUrl: url, ident: "", key: JSON.stringify([pageKeyOf(url), "unreadable"]),
   };
 }
@@ -124,29 +131,29 @@ function unreadable(state: GuardState, tab: Tab): PaymentPress | null {
  *  Returns when it may be made, throws PressStopped when not. A click that
  *  only puts the cursor where text is about to be typed (`toType`) is no
  *  press when that is all the element does with it. */
-async function judgePress(tab: Tab, read: () => Promise<PressFacts | null>, toType = false): Promise<void> {
+async function judgePress(tab: Page | string, read: () => Promise<PressFacts | null>, toType = false): Promise<void> {
   const state = active.getStore();
   if (!state) return;
   if (state.stopped) throw new PressStopped();
   const facts = await readFacts(read);
   if (!facts) {
-    const press = unreadable(state, tab);
+    const press = await unreadable(state, tab);
     if (press) settle(state, press);
     return;
   }
-  const known = notePage(tab, facts, state.pageUrl());
+  const known = notePage(state.sessionId, tab, facts, state.pageUrl());
   if (toType && facts.inert && !facts.link) return;
   const why = paymentPressReason(facts, known);
   if (!why) return;
   settle(state, {
-    label: facts.label, why, pageUrl: facts.url, ident: facts.ident,
+    label: facts.label, names: facts.names, why, pageUrl: facts.url, ident: facts.ident,
     key: JSON.stringify([pageKeyOf(facts.url), facts.tag, facts.ident, facts.label, facts.formTo, facts.pressedFrame]),
   });
 }
 
-/** Judge a press in the in-app view; `run` runs a script beside the page's own. */
-export async function guardViewPress(viewId: string, read: PressRead, run: (script: string) => Promise<unknown>, toType = false): Promise<void> {
-  if (active.getStore()) await judgePress(viewId, async () => asPressFacts(await run(asExpression(read))), toType);
+/** Judge a press in the in-app view. */
+export async function guardViewPress(viewId: string, read: PressRead, toType = false): Promise<void> {
+  if (active.getStore()) await judgePress(viewId, () => readView(viewId, read), toType);
 }
 
 /** Judge a press in external Chrome's page. */
@@ -166,19 +173,22 @@ export function pressingKey(press: Pick<KeyPress, "key" | "modifiers">): PressHo
 
 /** Accepting a page's own "are you sure": the page can't be read while its
  *  dialog is open, so it is judged by what the page was when the agent last
- *  pressed something there, and one it never did is unknown. Leaving a page
- *  and closing a notice commit nothing. */
+ *  pressed something there, and one it never did is unknown. What the dialog
+ *  itself says can be a reason to ask, never one not to. Leaving a page and
+ *  closing a notice commit nothing. */
 export function guardDialogAccept(page: Page, dialog: { type: string; message: string }): void {
   const state = active.getStore();
   if (!state || dialog.type === "beforeunload" || dialog.type === "alert") return;
   if (state.stopped) throw new PressStopped();
   const pageUrl = state.pageUrl();
-  const { read, why } = pageUnread(page, pageUrl);
-  if (isOwnApp(pageUrl) || (read && !why)) return;
+  if (isOwnApp(pageUrl)) return;
+  const known = pageUnread(state.sessionId, page, pageUrl);
+  const why = known.why ?? (state.saysMoney?.(dialog.message) ? "it asks to pay or names a sum of money" : null);
+  if (known.read && !why) return;
   settle(state, {
     label: `OK to "${dialog.message.replace(/\s+/g, " ").trim().slice(0, 160)}"`,
     why: why ?? "the page asks for a yes, and what is on it can't be read until it has one",
-    pageUrl, ident: "", key: JSON.stringify([pageKeyOf(pageUrl), "dialog", dialog.message]),
+    names: [], pageUrl, ident: "", key: JSON.stringify([pageKeyOf(pageUrl), "dialog", dialog.message]),
   });
 }
 

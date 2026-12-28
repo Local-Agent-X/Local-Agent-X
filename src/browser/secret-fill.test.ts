@@ -74,6 +74,9 @@ vi.mock("../security/secrets/index.js", async (importOriginal) => ({
 }));
 
 // The vault's pre-bless rung reads the op store; no operation is running here.
+// What the look before an Enter finds on the page.
+const { viewFacts } = vi.hoisted(() => ({ viewFacts: { now: {} as Record<string, unknown> } }));
+vi.mock("./isolated-read.js", async (importOriginal) => ({ ...await importOriginal<object>(), readView: async () => asPressFacts(viewFacts.now) }));
 vi.mock("../ops/pre-bless.js", () => ({ getActivePreBlessedSecrets: () => new Set<string>() }));
 
 // ───────────────────────── imports after mocks ─────────────────────────
@@ -83,6 +86,7 @@ import { join } from "node:path";
 import { createBrowserSecretFillTool } from "./secret-fill.js";
 import { SecretsStore as RealSecretsStore } from "../secrets.js";
 import { guardViewPress } from "./press-guard.js";
+import { asPressFacts } from "./payment-page.js";
 import { EMULATION_PRESETS, setSessionEmulation, _resetSessionEmulationForTest } from "./emulation.js";
 import type { DestinationDecision, SecretsStore } from "../secrets.js";
 import type { SecretBrowserOps, SecretFillOutcome } from "./secret-ops.js";
@@ -572,7 +576,8 @@ describe("browser_fill_from_secret — press_enter", () => {
     currentOps = {
       ...buildOps({ outcome: { kind: "landed" } }),
       pressEnter: async () => {
-        await guardViewPress("view-1", "", async () => ({ frames: [], pressedFrame: "", formTo: "", inert: false, wallet: false, label: "Continue", tag: "INPUT", ident: "", ...facts }));
+        viewFacts.now = { frames: [], pressedFrame: "", formTo: "", inert: false, wallet: false, label: "Continue", tag: "INPUT", ident: "", ...facts };
+        await guardViewPress("view-1", "");
         pressed.push("Enter");
       },
     };

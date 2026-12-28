@@ -4,7 +4,7 @@
  * second kind sits on ordinary product pages, so having one on screen does not
  * make every press there a payment; a press on the frame itself still is one.
  *
- * Told apart by the address the frame loads, from each company's own scripts
+ * Told apart by the address the frame is at, from each company's own scripts
  * and manuals. An address not known here counts as a card form.
  */
 import { moneyHostOfUrl } from "../net/payment-companies.js";
@@ -18,7 +18,9 @@ export interface PageFrame {
 /** Company → the frames that hold no card form, by host and path. */
 const NO_CARD_FORM: Readonly<Record<string, RegExp>> = {
   // Card forms: elements-inner-card, -payment, -cardNumber and the rest; link.com's own pages.
-  "Stripe": /^js\.stripe\.com\/v3\/(?:elements-inner-(?:payment-method-messaging|express-checkout|payment-request|link-authentication|contact-details)|link-login-inner|controller|m-outer|hcaptcha-invisible|human-security)\b/,
+  // An address, a currency or a tax number is typed in some of these, never a
+  // card; a buy button and a price table lead to a page of Stripe's own.
+  "Stripe": /^js\.stripe\.com\/v3\/(?:elements-inner-(?:payment-method-messaging|affirm-message|afterpay-message|express-checkout|payment-request|link-authentication|contact-details|address|autocomplete-suggestions|currency-selector|tax-id)|buy-button-app|pricing-table-app|link-login-inner|controller|m-outer|hcaptcha-invisible|human-security)\b/,
   // Card forms: smart/card-fields, smart/card-field, altpayfields, smart/wallet, smart/saved-payment-methods.
   "PayPal": /^www\.(?:sandbox\.)?paypal\.com\/(?:smart\/(?:buttons?|pixel|menu|modal|qrcode|installments)|credit-presentment)(?:[/?]|$)/,
   // The button and its sheet: a card is entered in Google's own window.

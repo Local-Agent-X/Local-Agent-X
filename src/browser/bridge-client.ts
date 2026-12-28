@@ -24,7 +24,7 @@ import {
 	RESULT_TYPES,
 	type BridgeInputEvent, type BridgeReply, type BridgeRect, type BrowserInputResult,
 	type BrowserLifecycleOp, type BrowserLifecycleResult, type BrowserNavigateResult,
-	type BrowserUploadRequest, type InAppDialogSummary, type InspectionReply, type UserActiveResult,
+	type BrowserReadMethod, type BrowserUploadRequest, type InAppDialogSummary, type InspectionReply, type UserActiveResult,
 } from "./bridge-client-contract.js";
 
 export {
@@ -285,6 +285,13 @@ export async function browserExec(
 export async function browserInspect(viewId: string, expression: string, timeoutMs: number): Promise<InspectionReply> {
 	const reply = await request("inspect", viewId, { type: "lax:browser-inspect", viewId, expression, timeoutMs }, EXEC_TIMEOUT_MS);
 	return (reply.result ?? {}) as InspectionReply;
+}
+
+/** One DevTools protocol read in the view, for what a script in its main frame
+ *  can't see (page-protocol.ts). `frameId`: a frame in a process of its own. */
+export async function browserProtocol(viewId: string, method: BrowserReadMethod, params: Record<string, unknown>, frameId?: string): Promise<unknown> {
+	const reply = await request("protocol", viewId, { type: "lax:browser-protocol", viewId, method, params, ...(frameId ? { frameId } : {}) }, EXEC_TIMEOUT_MS);
+	return reply.result;
 }
 
 /** Dispatch one input event. Resolves { userActive: true } — WITHOUT the

@@ -97,6 +97,9 @@ const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const byControl = (name: string): CommitKind | undefined => KINDS.find((kind) => kind.control.test(name));
 const byPhrase = (words: string): CommitKind | undefined => KINDS.find((kind) => kind.phrase.test(words));
 
+/** Whether a sentence says something is paid for. */
+export const namesPaying = (words: string): boolean => KINDS.some((kind) => kind.risk === "money" && kind.phrase.test(words));
+
 /** The committing control this call would press: its kind and its name. */
 export async function commitControlOf(action: string, args: Record<string, unknown>, look: Look): Promise<{ kind: CommitKind; label: string } | null> {
   const found = (kind: CommitKind | undefined, label: string) => (kind ? { kind, label: label.slice(0, 80) } : null);

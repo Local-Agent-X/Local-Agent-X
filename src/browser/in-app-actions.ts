@@ -288,7 +288,7 @@ export async function failedWithSnapshot(ctx: InAppActionContext, ref: DurableRe
 export async function clickAtPoint(ctx: InAppActionContext, hit: { x: number; y: number; zoom: number; dpr: number }, toType = false): Promise<"done" | "userActive"> {
 	const { x, y } = cssToViewDip(hit.x, hit.y, hit.zoom, hit.dpr);
 	if (isUserActiveResult(await browserInput(ctx.viewId, { type: "mouseMove", x, y }))) return "userActive";
-	await guardViewPress(ctx.viewId, pressAtPoint(hit.x, hit.y), (script) => execChecked(ctx.viewId, script), toType);
+	await guardViewPress(ctx.viewId, pressAtPoint(hit.x, hit.y), toType);
 	const events: BridgeInputEvent[] = [
 		{ type: "mouseDown", x, y, button: "left", clickCount: 1 },
 		{ type: "mouseUp", x, y, button: "left", clickCount: 1 },

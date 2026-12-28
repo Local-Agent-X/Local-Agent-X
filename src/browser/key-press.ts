@@ -116,7 +116,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function pressKeyInApp(viewId: string, press: KeyPress, opts: { guard?: boolean } = {}): Promise<string> {
   if (opts.guard !== false && editsText(press) && (await browserExec(viewId, CREDENTIAL_FOCUS_SCRIPT)) === true) return PASSWORD_FIELD_REFUSAL;
   const how = pressingKey(press);
-  if (how && opts.guard !== false) await guardViewPress(viewId, pressOnFocus(how), (script) => browserExec(viewId, script));
+  if (how && opts.guard !== false) await guardViewPress(viewId, pressOnFocus(how));
   const { down, up } = bridgeKeyEvents(press);
   for (const event of down) await browserInput(viewId, event);
   await wait(press.holdMs);

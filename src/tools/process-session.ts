@@ -177,7 +177,7 @@ export function startSession(
   // A chat turn the owner commands (security/layer/commanded-shell.ts), the
   // same answer the security layer gave this call before it reached here.
   commanded?: CommandedShell,
-): { session: ProcessSession } | { error: string } {
+): { session: ProcessSession } | { error: string; cause?: unknown } {
   // Same command vetting bash gets: denylist + metachar/obfuscation scan.
   // process_start spawns through /bin/bash -c (or powershell -Command), so an
   // unvetted command here is identical RCE to an unvetted bash call. The
@@ -232,7 +232,7 @@ export function startSession(
     child = spawnCagedSync(command, { cwd: effectiveCwd, env: spawnEnv, detached: process.platform !== "win32" });
     child.unref();
   } catch (e) {
-    return { error: (e as Error).message };
+    return { error: (e as Error).message, cause: e };
   }
 
   let markExited!: () => void;

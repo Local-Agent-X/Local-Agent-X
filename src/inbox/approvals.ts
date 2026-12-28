@@ -11,6 +11,7 @@
 // them; the call that runs is the stored record, never anything a client sent.
 
 import { createHash } from "node:crypto";
+import { currentProcessIncarnation } from "../persistence/process-incarnation.js";
 import { redactString } from "../ops/redactor.js";
 import { inboxStore, postToInbox } from "./index.js";
 import { clip, peerAskedSentence } from "./producers.js";
@@ -105,11 +106,12 @@ function approveSentence(call: DeferredCallRecord): string {
  *  peer asked, the fixed sentence of each floor reason (first, so no length of
  *  argument or reason cuts one off), the tool, the arguments that say what it does to whom, why it
  *  needed them, and what Approve does. */
-function approvalBody(call: DeferredCallRecord, edited: boolean): string {
+function approvalBody(call: DeferredCallRecord, edited: boolean, notYet?: string): string {
   const floors = floorLinesOf(readAskRecords(call.asks) ?? []);
   return shownText([
     ...(call.askedBy ? [peerAskedSentence(call.askedBy), ""] : []),
     ...(floors.length > 0 ? [...floors, ""] : []),
+    ...(notYet ? [`You approved this and it has not run yet. ${notYet}`, ""] : []),
     `Tool: ${call.toolName}`,
     ...describeDeferredArgs(call.args),
     ...(call.fileText ? [call.fileText] : []),
@@ -122,8 +124,10 @@ function approvalBody(call: DeferredCallRecord, edited: boolean): string {
 }
 
 /** Park a call for the user's yes. Returns the item, or null when the inbox
- *  could not record it (the gate then refuses as it did before parking). */
-export function inboxApprovalRequest(call: DeferredCallRecord): InboxItem | null {
+ *  could not record it (the gate then refuses as it did before parking).
+ *  `notYet`: they said yes, and it could not run just then; it goes back
+ *  saying when to try again, without ringing the phone they may have in hand. */
+export function inboxApprovalRequest(call: DeferredCallRecord, notYet?: string): InboxItem | null {
   // A personal agent's draft leads with the agent and the job it came from
   // ("Steve · Email"), the name every screen shows; any other run is named by
   // what it was doing.
@@ -132,8 +136,9 @@ export function inboxApprovalRequest(call: DeferredCallRecord): InboxItem | null
   return postToInbox({
     kind: "approval",
     title: `${who} wants to run ${call.toolName}`,
-    body: approvalBody(call, false),
+    body: approvalBody(call, false, notYet),
     needsYou: true,
+    ...(notYet ? { quiet: true } : {}),
     key: approvalKey(call),
     link: linkOf(call),
     actions: APPROVAL_ACTIONS,
@@ -150,20 +155,25 @@ export interface ApprovedCallOutcome {
   waitsIn?: string;
   /** It was refused for want of a person and waits nowhere: why it asks. */
   stillAsks?: string;
+  /** It did not run for a reason that is over soon, and when to try again. */
+  tryLater?: string;
 }
 
 const OUTCOME_PHRASE: Record<string, string> = {
   ok: "ran", running: "started", blocked: "was blocked", declined: "was declined", timeout: "timed out",
 };
 
-function postApprovedResult(item: StoredInboxItem, title: string, detail: string, failed: boolean): InboxItem | null {
+/** The key of the item that says how an approved call went. */
+export const resultKey = (itemId: string): string => `approval-result:${itemId}`;
+
+export function postApprovedResult(item: StoredInboxItem, title: string, detail: string, failed: boolean): InboxItem | null {
   const call = item.deferredCall as DeferredCallRecord;
   return postToInbox({
     kind: "job",
     title,
     body: `${call.jobLabel} wanted ${call.toolName}; you approved it.\n\n${redactString(detail).redacted}`,
     needsYou: failed,
-    key: `approval-result:${item.id}`,
+    key: resultKey(item.id),
     link: linkOf(call),
   });
 }
@@ -205,7 +215,7 @@ export async function approveInboxItem(id: string, deps: ApproveDeps): Promise<I
   const store = inboxStore();
   const pending = store.get(id)?.deferredCall;
   const runnable = pending ? deps.hasTool(pending.toolName) : false;
-  const claim = store.claimApproval(id, runnable ? "approved" : "failed");
+  const claim = runnable ? store.claimApproval(id, "approved", currentProcessIncarnation()) : store.claimApproval(id, "failed");
   if (claim.kind !== "claimed") return { ok: false, refused: claim.kind };
   deps.onAnswered?.();
   const call = claim.item.deferredCall;
@@ -215,19 +225,28 @@ export async function approveInboxItem(id: string, deps: ApproveDeps): Promise<I
     const posted = postApprovedResult(claim.item, `Your approved ${call.toolName} call could not run`, error, true);
     return { ok: true, resolution: "failed", error, ...(posted ? { resultId: posted.id } : {}) };
   }
+  const answer = await runApproved(claim.item, call, deps);
+  // Only now: one that never got here is reported at the next start.
+  store.finishedRunning(id);
+  return answer;
+}
+
+async function runApproved(item: StoredInboxItem, call: DeferredCallRecord, deps: ApproveDeps): Promise<InboxActResult> {
   let outcome: ApprovedCallOutcome;
   try {
-    outcome = await deps.run(call, id, claim.item.body);
+    outcome = await deps.run(call, item.id, item.body);
   } catch (e) {
     outcome = { status: "error", text: `The call could not be dispatched: ${(e as Error).message}` };
   }
   // An item never closes on a call that neither ran nor waits: whatever still
   // needs a yes is put to the person again.
-  const again = outcome.waitsIn ?? (outcome.stillAsks !== undefined ? inboxApprovalRequest({ ...call, reason: outcome.stillAsks })?.id : undefined);
+  const again = outcome.waitsIn
+    ?? (outcome.stillAsks !== undefined ? inboxApprovalRequest({ ...call, reason: outcome.stillAsks })?.id
+      : outcome.tryLater !== undefined ? inboxApprovalRequest(call, outcome.tryLater)?.id : undefined);
   if (again) return { ok: true, resolution: "approved", outcome: outcome.status, resultId: again, waits: true };
   const detail = outcome.text.split("\n").slice(0, RESULT_LINES).join("\n").slice(0, RESULT_CHARS).trim() || "(no output)";
   const ran = outcome.status === "ok" || outcome.status === "running";
-  const posted = postApprovedResult(claim.item, `Your approved ${call.toolName} call ${OUTCOME_PHRASE[outcome.status] ?? "failed"}`, detail, !ran);
+  const posted = postApprovedResult(item, `Your approved ${call.toolName} call ${OUTCOME_PHRASE[outcome.status] ?? "failed"}`, detail, !ran);
   return { ok: true, resolution: "approved", outcome: outcome.status, ...(posted ? { resultId: posted.id } : {}) };
 }
 
@@ -268,7 +287,7 @@ function isOpenDraft(item: StoredInboxItem | undefined): item is OpenDraft {
 }
 
 function draftView(item: OpenDraft): DraftResult {
-  const { key: _key, dismissedAt: _dismissed, deferredCall: call, editedFrom, replacedBy: _replaced, liveApprovalId: _live, appChatRequest: _app, ...view } = item;
+  const { key: _key, dismissedAt: _dismissed, deferredCall: call, editedFrom, replacedBy: _replaced, runningIn: _running, liveApprovalId: _live, appChatRequest: _app, ...view } = item;
   return { ok: true, item: view, toolName: call.toolName, args: call.args, edited: editedFrom !== undefined };
 }
 

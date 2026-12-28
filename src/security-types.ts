@@ -43,6 +43,9 @@ export interface SecurityDecision {
    * local service ports (both POST /api/security/egress).
    */
   action?: BlockAction;
+  /** On a refusal that is over in a moment and says nothing against the call:
+   *  when to try again, in the owner's words (tools/result-helpers.ts tryLater). */
+  tryLater?: string;
   quarantined?: boolean;
   /**
    * Canonical (realpath-resolved, every symlink/junction segment followed)

@@ -89,16 +89,17 @@ const defaultDeps = (): AlertDeps => ({
 });
 
 /** Alert every phone that wants this item's kind, now or, inside quiet hours,
- *  when they end (`ringThroughQuietHours`: a travel change rings anyway).
+ *  when they end (`ringThroughQuietHours`: a travel change rings anyway;
+ *  `quiet`: an answer to what the user just did in the inbox never rings).
  *  Never throws: it runs off an inbox post, and a failed alert must not touch
  *  the inbox. */
 export async function alertPhones(
   item: InboxItem,
   deps: AlertDeps = defaultDeps(),
-  opts: { ringThroughQuietHours?: boolean } = {},
+  opts: { ringThroughQuietHours?: boolean; quiet?: boolean } = {},
 ): Promise<void> {
   try {
-    if (deps.localOnly()) return;
+    if (opts.quiet || deps.localOnly()) return;
     if (!deps.store.list().some((p) => p.kinds.includes(item.kind))) return;
     const until = opts.ringThroughQuietHours ? null : deps.quietUntil();
     if (until) {
@@ -161,6 +162,6 @@ let started = false;
 export function startPhonePush(): void {
   if (started) return;
   started = true;
-  EventBus.on("inbox:posted", ({ item, ringThroughQuietHours }) => alertPhones(item, defaultDeps(), { ringThroughQuietHours }));
+  EventBus.on("inbox:posted", ({ item, ringThroughQuietHours, quiet }) => alertPhones(item, defaultDeps(), { ringThroughQuietHours, quiet }));
   if (heldAlerts().list().length > 0) void releaseHeldAlerts();
 }

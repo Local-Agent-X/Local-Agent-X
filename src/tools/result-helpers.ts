@@ -28,6 +28,14 @@ export function err(content: string, metadata?: Record<string, unknown>): ToolRe
  *  and `recovery`, the next step the agent should take instead (who can change
  *  it and where, another route, or what to tell the user), so a refusal is
  *  never a dead end. */
+/**
+ * Mark a refusal that is over in a moment and says nothing against the call
+ * (a limit, a build in the way), with when to try again in the owner's words:
+ * a call they approved goes back to their inbox saying so (inbox/approvals.ts)
+ * instead of using up their yes.
+ */
+export const tryLater = (result: ToolResult, when: string): ToolResult => withMetadata(result, { tryLater: when });
+
 export type BlockedMetadata = { recovery: string; layer: BlockLayer } & Record<string, unknown>;
 
 /** Refused by policy/safety — retrying won't help. The one constructor for a

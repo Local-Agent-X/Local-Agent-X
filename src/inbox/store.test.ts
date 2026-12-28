@@ -285,14 +285,14 @@ describe("answering an approval", () => {
   it("nothing the store can do changes what an approval's id asks", () => {
     const store = createInboxStore(file, clock);
     const asked = (id: string) => { const { title, body, deferredCall } = store.get(id)!; return JSON.stringify({ title, body, deferredCall }); };
-    const DOES: Record<Exclude<keyof typeof store, "list" | "get" | "counts">, (id: string, key: string) => unknown> = {
+    const DOES: Record<Exclude<keyof typeof store, "list" | "get" | "counts" | "running">, (id: string, key: string) => unknown> = {
       post: (_id, key) => { store.post({ ...approval(), key, body: "Other words" }); store.post({ ...approval(), key, kind: "job" }); },
       editDraft: (id) => store.editDraft(id, (item) => ({ call: { ...item.deferredCall, args: { command: "rm" } }, body: "Edited", key: "edited" })),
       markRead: (id) => store.markRead(id), markAllRead: () => store.markAllRead(), dismiss: (id) => store.dismiss(id), dismissAll: () => store.dismissAll(),
       dismissRead: () => store.dismissRead(), resolve: (id) => store.resolve(id), resolveWhere: () => store.resolveWhere(() => true),
-      claimApproval: (id) => store.claimApproval(id, "approved"), rate: (id) => store.rate(id, "useful"), linkReplyChat: (id) => store.linkReplyChat(id, "chat-1"),
+      claimApproval: (id) => store.claimApproval(id, "approved", "1:x"), finishedRunning: (id) => store.finishedRunning(id), rate: (id) => store.rate(id, "useful"), linkReplyChat: (id) => store.linkReplyChat(id, "chat-1"),
     };
-    expect(Object.keys(DOES).sort()).toEqual(Object.keys(store).filter((name) => !["list", "get", "counts"].includes(name)).sort());
+    expect(Object.keys(DOES).sort()).toEqual(Object.keys(store).filter((name) => !["list", "get", "counts", "running"].includes(name)).sort());
     for (const [name, does] of Object.entries(DOES)) {
       const key = `approval:${name}`;
       const { item } = store.post({ ...approval(), key });

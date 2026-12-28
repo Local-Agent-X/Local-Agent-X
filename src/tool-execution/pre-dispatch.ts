@@ -60,10 +60,12 @@ export class ToolBlocked extends Error {
   readonly userHint?: string;
   /** A user-clickable way out of this block; see SecurityDecision.action. */
   readonly action?: BlockAction;
+  /** See SecurityDecision.tryLater. */
+  readonly tryLater?: string;
   /** On an approval-required block: what the card asks the owner for, when
    *  it is more than an action (autonomy/agent-in-command.ts). */
   readonly consent?: Consent;
-  constructor(details: { stage: ToolBlockedStage; disposition?: "hard-deny" | "approval-required"; reason: string; recovery?: string; userHint?: string; action?: BlockAction; consent?: Consent }) {
+  constructor(details: { stage: ToolBlockedStage; disposition?: "hard-deny" | "approval-required"; reason: string; recovery?: string; userHint?: string; action?: BlockAction; tryLater?: string; consent?: Consent }) {
     const disposition = details.disposition ?? "hard-deny";
     super(`${disposition === "approval-required" ? "APPROVAL REQUIRED by" : "BLOCKED by"} ${details.stage}: ${details.reason}`);
     this.name = "ToolBlocked";
@@ -73,6 +75,7 @@ export class ToolBlocked extends Error {
     this.recovery = details.recovery;
     this.userHint = details.userHint;
     this.action = details.action;
+    this.tryLater = details.tryLater;
     this.consent = details.consent;
   }
 }
@@ -399,6 +402,7 @@ async function applyRulePacks(call: ToolCallShape, ctx: PreDispatchCtx, d: Resol
       recovery: decision.recovery,
       userHint: decision.userHint,
       ...(decision.action ? { action: decision.action } : {}),
+      ...(decision.tryLater ? { tryLater: decision.tryLater } : {}),
       ...(decision.consent ? { consent: decision.consent } : {}),
     });
   }

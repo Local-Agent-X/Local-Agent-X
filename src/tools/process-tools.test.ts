@@ -345,7 +345,7 @@ describe("startSession while the Windows cage is still proving its fence", () =>
   it("refuses with a retryable message and starts nothing", () => {
     const before = SESSIONS.size;
     const r = startSession(FOREVER);
-    expect(r).toEqual({ error: expect.stringMatching(/^The Windows shell cage is still being verified; try again in a few seconds\./) });
+    expect(r).toEqual({ error: expect.stringMatching(/^The Windows shell cage is still being verified; try again in a few seconds\./), cause: expect.objectContaining({ name: "SandboxProofPendingError" }) });
     expect(SESSIONS.size).toBe(before);
   });
 });

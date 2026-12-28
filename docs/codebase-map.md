@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2804 non-test source files · 13 oversized · 357 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2805 non-test source files · 13 oversized · 358 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -42,7 +42,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/autonomy/` | 42 | 9 | M |  |
 | `src/desktop-contract/` | 42 | 15 | M |  |
 | `src/agents/` | 40 | 52 | XL |  |
-| `src/inbox/` | 39 | 9 | L |  |
+| `src/inbox/` | 39 | 10 | L |  |
 | `src/app-runtime/` | 34 | 16 | L |  |
 | `src/context-manager/` | 34 | 19 | M |  |
 | `src/net/` | 33 | 15 | L |  |
@@ -51,11 +51,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-request/` | 31 | 21 | L |  |
 | `src/context/` | 31 | 12 | M |  |
 | `src/classifiers/` | 30 | 19 | L |  |
+| `src/persistence/` | 26 | 4 | M |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/voice/` | 26 | 89 | XL |  |
 | `src/cron/` | 24 | 16 | L |  |
 | `src/integrations/` | 24 | 35 | L |  |
-| `src/persistence/` | 24 | 4 | M |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/self-edit/` | 19 | 22 | L | 1 |
 | `src/cognition/` | 18 | 34 | XL |  |
@@ -380,6 +380,7 @@ job. Comments are free: never cut them to fit.
 - `src/screen-stream/session.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
+- `src/tool-execution/enforce-policy.ts` — 280+ code lines (cap 350)
 - `src/tool-execution/pre-dispatch.ts` — 280+ code lines (cap 350)
 - `src/tools/build-app-spawn.ts` — 280+ code lines (cap 350)
 - `src/tools/http-egress-guard.ts` — 280+ code lines (cap 350)

@@ -97,8 +97,11 @@ export async function dispatchApprovedCall(
     // The user reads this, not the model: the header and the model's next-step
     // line go, the user hint and the result stay.
     const text = withoutResultHeader(rendered).split("\n").filter((line) => !line.startsWith("Recovery: ")).join("\n");
-    const waitsIn = toolMessageBlock(toolMsg)?.deferredTo, why = toolMessageMetadata(toolMsg)?.stillAsks;
-    return { status: toolMessageStatus(toolMsg), text, ...(waitsIn ? { waitsIn } : typeof why === "string" ? { stillAsks: why } : {}) };
+    const waitsIn = toolMessageBlock(toolMsg)?.deferredTo, { stillAsks, tryLater } = toolMessageMetadata(toolMsg) ?? {};
+    return {
+      status: toolMessageStatus(toolMsg), text,
+      ...(waitsIn ? { waitsIn } : typeof stillAsks === "string" ? { stillAsks } : typeof tryLater === "string" ? { tryLater } : {}),
+    };
   } finally {
     grants.revoke(given.id);
     if (call.sessionId && pinned) clearSessionProfile(call.sessionId);

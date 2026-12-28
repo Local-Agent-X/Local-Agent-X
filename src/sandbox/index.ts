@@ -206,6 +206,9 @@ export function getSandboxMode(): SandboxMode {
  *  seam, process_restart, the unattended and delegated shell gates. */
 export const SANDBOX_PROOF_PENDING_RETRY = "The Windows shell cage is still being verified; try again in a few seconds.";
 
+/** The same, to the owner, about a call they approved from their inbox. */
+export const SANDBOX_STILL_CHECKING = "LAX is still checking its sandbox after starting. Try again in a few seconds.";
+
 /** Thrown by wrapSpawnForSandbox while the Windows fence proof runs. Retryable. */
 export class SandboxProofPendingError extends Error {
   constructor() {

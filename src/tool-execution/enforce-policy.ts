@@ -33,7 +33,7 @@ import { peerLoopGate } from "./peer-loop-gate.js";
 import { outboundIsTaintFree, withoutUntrustedContent } from "./taint-scope.js";
 import { kernelDenyBlocker, kernelDenyResult } from "./kernel-block.js";
 import { rewritePathForWorktree, searchOutsideWorktree } from "./worktree-paths.js";
-import { blocked } from "../tools/result-helpers.js";
+import { blocked, tryLater } from "../tools/result-helpers.js";
 import { ownedLoopbackPortsCurrent } from "../tools/owned-listeners.js";
 
 export { egressGuardGate, dataLineageGate, canaryEgressGate } from "./egress-gates.js";
@@ -286,6 +286,7 @@ async function runPreDispatch(ctx: ToolCallContext): Promise<PhaseOutcome> {
         userHint: selfVerify?.userHint ?? e.userHint,
         // The chat renders the user's way out off these, never off the text.
         ...(e.action ? blockActionMetadata(e.action) : {}),
+        ...(e.tryLater ? { tryLater: e.tryLater } : {}),
       },
     };
     return BLOCK;
@@ -325,8 +326,11 @@ function circuitBreakerGate(ctx: ToolCallContext): PhaseOutcome {
     status: "blocked",
     metadata: { layer: "circuit-breaker", recovery: "This exact call (these arguments) failed repeatedly in this session. The tool itself is not blocked: change the arguments (a different path, command or target), or wait for the cooldown the reason names before repeating it.", userHint: circuit.userHint ?? USER_HINTS.retryExhausted },
   };
-  return terminate(ctx, { rendered: "model", result, allowed: false });
+  const when = `This same call failed several times in a row just now. Try again in ${inWords(circuit.retryInMs ?? 0)}.`;
+  return terminate(ctx, { rendered: "model", result: tryLater(result, when), allowed: false });
 }
+
+const inWords = (ms: number): string => (ms > 90_000 ? `${Math.ceil(ms / 60_000)} minutes` : `${Math.max(1, Math.ceil(ms / 1000))} seconds`);
 
 function rateLimitGate(ctx: ToolCallContext): PhaseOutcome {
   const { tc, sessionId } = ctx;
@@ -348,7 +352,8 @@ function rateLimitGate(ctx: ToolCallContext): PhaseOutcome {
     status: "blocked",
     metadata: { layer: "rate-limit", recovery: `Per-tool rate limit hit — resets in ${resetSec}s. Wait for the reset window or pivot to another approach / batch fewer calls; immediate retries will keep being denied until then.`, userHint: rate.userHint ?? USER_HINTS.retryExhausted },
   };
-  return terminate(ctx, { rendered: "model", result, allowed: false });
+  const when = `LAX makes only so many calls of one kind at a time, and this run reached that. Try again in ${inWords(rate.resetInMs)}.`;
+  return terminate(ctx, { rendered: "model", result: tryLater(result, when), allowed: false });
 }
 
 /** Every gate that must judge the FINAL args, in order. Split out of

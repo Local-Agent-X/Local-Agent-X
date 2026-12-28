@@ -43,6 +43,9 @@ export interface PostResult {
 export interface InboxStore {
   /** Visible items (not dismissed): needs-you first, then newest first. */
   list(): StoredInboxItem[];
+  /** Every approved call some process was running, hidden items included, and
+   *  whether it got as far as a result (an item keyed `resultKey` of its id). */
+  running(resultKey: (id: string) => string): Array<{ item: StoredInboxItem; reported: boolean }>;
   /** Any stored item by id, dismissed included. */
   get(id: string): StoredInboxItem | undefined;
   counts(): InboxCounts;
@@ -68,8 +71,11 @@ export interface InboxStore {
   resolveWhere(match: (item: StoredInboxItem) => boolean): number;
   /** Answer an open approval: resolves it with `resolution` in the same
    *  read-modify-write that checks it is still open, so of two answers to one
-   *  item exactly one gets "claimed" and its call runs at most once. */
-  claimApproval(id: string, resolution: InboxResolution): ApprovalClaim;
+   *  item exactly one gets "claimed" and its call runs at most once.
+   *  `runningIn` names the process about to run it, saved with the answer. */
+  claimApproval(id: string, resolution: InboxResolution, runningIn?: string): ApprovalClaim;
+  /** The approved call has reported, or waits again: forget who ran it. */
+  finishedRunning(id: string): void;
   /** Change an open parked call before the user answers it: `edit` gives the
    *  changed call, its body and key, or null to refuse. The changed draft, under
    *  its new id, or null when it is not an open parked call or `edit` refused.
@@ -212,6 +218,11 @@ export function createInboxStore(filePath: string, clock: () => number = Date.no
 
   return {
     list: () => sortForDisplay(visible(load())),
+    running: (resultKey) => {
+      const items = load();
+      return items.filter((item) => item.runningIn !== undefined)
+        .map((item) => ({ item, reported: items.some((other) => other.key === resultKey(item.id)) }));
+    },
     get: (id) => load().find((item) => item.id === id),
     counts: () => {
       const items = visible(load());
@@ -284,7 +295,7 @@ export function createInboxStore(filePath: string, clock: () => number = Date.no
       }
       return count;
     }),
-    claimApproval: (id, resolution) => mutate((items, now): ApprovalClaim => {
+    claimApproval: (id, resolution, runningIn) => mutate((items, now): ApprovalClaim => {
       const item = items.find((candidate) => candidate.id === id);
       if (!item) return { kind: "missing" };
       if (item.kind !== "approval" || (!item.deferredCall && !item.liveApprovalId && !item.appChatRequest)) return { kind: "not-approval" };
@@ -292,8 +303,10 @@ export function createInboxStore(filePath: string, clock: () => number = Date.no
       item.resolvedAt = now;
       item.resolution = resolution;
       if (item.readAt === undefined) item.readAt = now;
+      if (runningIn) item.runningIn = runningIn;
       return { kind: "claimed", item };
     }),
+    finishedRunning: (id) => mutate((items) => { delete items.find((candidate) => candidate.id === id)?.runningIn; }),
     editDraft: (id, edit) => mutate((items, now) => {
       const item = items.find((candidate) => candidate.id === id);
       if (!item || item.kind !== "approval" || !item.deferredCall || !isPinned(item)) return null;

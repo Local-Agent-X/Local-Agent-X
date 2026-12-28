@@ -7,7 +7,7 @@ import type { SecurityDecision } from "../../types.js";
 import { USER_HINTS } from "../../types.js";
 import type { ToolCallContext } from "./types.js";
 import { declaredPaths, hasCapability, pathSpecsForCall } from "../../tool-registry.js";
-import { SANDBOX_PROOF_PENDING_RETRY } from "../../sandbox/index.js";
+import { SANDBOX_PROOF_PENDING_RETRY, SANDBOX_STILL_CHECKING } from "../../sandbox/index.js";
 
 export interface DelegatedGateDeps {
   hasSessionWorktree(sessionId: string | undefined): boolean;
@@ -79,6 +79,7 @@ export function evaluateDelegatedWorktreeGate(
           allowed: false,
           reason: `Blocked for now: a ${run}'s shell tool "${toolName}" waits for the sandbox. ${SANDBOX_PROOF_PENDING_RETRY}`,
           userHint: SANDBOX_PROOF_PENDING_RETRY,
+          tryLater: SANDBOX_STILL_CHECKING,
         };
       }
       return {

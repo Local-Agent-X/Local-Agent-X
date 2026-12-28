@@ -143,6 +143,11 @@ export interface StoredInboxItem extends InboxItem {
   /** The item that took this one's place when what it asks changed (store.ts
    *  newVersion). An answer to this one is not an answer to that. */
   replacedBy?: string;
+  /** While an approved call runs: the process running it (its incarnation,
+   *  persistence/process-incarnation.ts), so one that ended before the call
+   *  reported is noticed at the next start (interrupted.ts). Never leaves the
+   *  server. */
+  runningIn?: string;
   /** For a copy of a chat's live approval card (live-approval.ts): the card
    *  it answers. Never leaves the server, like `deferredCall`. */
   liveApprovalId?: string;
@@ -171,6 +176,9 @@ export interface InboxInput {
   /** Ring the phone even inside the user's quiet hours (a travel change).
    *  Not stored: it rides the `inbox:posted` event to src/phone-push/. */
   ringThroughQuietHours?: boolean;
+  /** Never ring the phone: the item answers something the user just did there.
+   *  Not stored either. */
+  quiet?: boolean;
 }
 
 export interface InboxCounts {

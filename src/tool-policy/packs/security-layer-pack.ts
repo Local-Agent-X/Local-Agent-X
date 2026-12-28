@@ -90,6 +90,7 @@ export function makeSecurityLayerPack(security: SecurityLayer | undefined): Rule
           // not drop the user-facing line on this path either.
           userHint: d.userHint ?? USER_HINTS.policy,
           ...(d.action ? { action: d.action } : {}),
+          ...(d.tryLater ? { tryLater: d.tryLater } : {}),
         };
       }
       return { allowed: true, reason: d.reason };

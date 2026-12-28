@@ -19,7 +19,7 @@
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { getSandboxStatus, SANDBOX_PROOF_PENDING_RETRY } from "../sandbox/index.js";
-import { awaitCageReady } from "./caged-spawn.js";
+import { awaitCageReady, cageNotReady } from "./caged-spawn.js";
 import { reclaimPort } from "./dev-server-readiness.js";
 import { pidsOnPortAsync } from "./port-holders.js";
 import { ok, err, asyncSessionStarted } from "./result-helpers.js";
@@ -114,7 +114,7 @@ export const processStartTool: ToolDefinition = {
     }
     if (signal?.aborted) return err("process_start: aborted before the command started.");
     const res = startSession(command, cwd, env, sessionIdOf(args), secrets, commandedShellOf(args));
-    if ("error" in res) return err(`process_start: spawn failed: ${res.error}`);
+    if ("error" in res) return cageNotReady(res.cause, err(`process_start: spawn failed: ${res.error}`));
     const { session } = res;
     const kept = args.keep_running === true ? keepSession(session) : undefined;
 
@@ -311,7 +311,7 @@ export const processRestartTool: ToolDefinition = {
     }
 
     const res = startSession(command, cwd || cwdOf(args), env, sessionIdOf(args), secrets, commandedShellOf(args));
-    if ("error" in res) return err(`process_restart: spawn failed: ${res.error}`);
+    if ("error" in res) return cageNotReady(res.cause, err(`process_restart: spawn failed: ${res.error}`));
     const { session } = res;
     const keep = args.keep_running === true || (keepKey !== undefined && args.keep_running !== false);
     const kept = keep ? keepSession(session, keepKey) : undefined;

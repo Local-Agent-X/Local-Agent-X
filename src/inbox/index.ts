@@ -30,7 +30,7 @@ export function inboxStore(): InboxStore {
 /** What a client may see: the producer key, the dismiss stamp and the
  *  deferred-call record stay on the server. */
 export function toInboxView(item: StoredInboxItem): InboxItem {
-  const { key: _key, dismissedAt: _dismissed, deferredCall: _call, editedFrom: _edited, replacedBy: _replaced, liveApprovalId: _live, appChatRequest: _appChat, ...view } = item;
+  const { key: _key, dismissedAt: _dismissed, deferredCall: _call, editedFrom: _edited, replacedBy: _replaced, runningIn: _running, liveApprovalId: _live, appChatRequest: _appChat, ...view } = item;
   return view;
 }
 
@@ -86,7 +86,7 @@ export function postToInbox(input: InboxInput): InboxItem | null {
         .catch((e) => logger.warn(`[inbox] live frame not sent: ${(e as Error).message}`));
     }
     // A new item is news beyond the open tabs: the phone alerts hear it here.
-    if (created) void EventBus.emit("inbox:posted", { item: view, ...(input.ringThroughQuietHours ? { ringThroughQuietHours: true } : {}) });
+    if (created) void EventBus.emit("inbox:posted", { item: view, ...(input.ringThroughQuietHours ? { ringThroughQuietHours: true } : {}), ...(input.quiet ? { quiet: true } : {}) });
     return view;
   } catch (e) {
     logger.warn(`[inbox] could not record "${input.title}": ${(e as Error).message}`);

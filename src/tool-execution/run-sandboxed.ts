@@ -106,6 +106,9 @@ function stampGrants(ctx: ToolCallContext): void {
   if (commandAnswer("action", ctx) === "run") ctx.args._commandGrant = commandGrantId();
 }
 
+/** The tool did not run: it asked for something, or was told to try later. */
+const neverRan = ({ metadata }: ToolResult): boolean => !!(metadata?.deferredTo || metadata?.stillAsks || metadata?.tryLater);
+
 /** What a call from the inbox asks before it changes a file nobody read since:
  *  no run is left to read it first. */
 const UNREAD_FILE = [{ kind: "override" as const }];
@@ -276,7 +279,7 @@ export const runSandboxedPhase: Phase = async (ctx) => {
   try { recordToolRateLimitUse(tc.name, sessionId); } catch { /* same */ }
   if (succeeded) {
     recordCircuitSuccess(sessionId, tc.name, circuitArgsSig(tc.arguments));
-  } else {
+  } else if (!(fromInbox(ctx) && neverRan(result))) {
     recordCircuitFailure(sessionId, tc.name, typeof result.content === "string" ? result.content : undefined, circuitArgsSig(tc.arguments));
   }
   return CONTINUE;

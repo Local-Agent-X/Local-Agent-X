@@ -9,7 +9,7 @@
 - A phone's key is stored encrypted under the vault's master key (`store.ts`), never in the clear, and never logged; a log names a phone by the first characters of its token.
 - An alert never fails the inbox: `alertPhones` never throws, and the inbox emits the bus event without waiting on it.
 - Local-only mode sends nothing.
-- Quiet hours (each user's, `quietHoursEnabled` / `quietHoursStart` / `quietHoursEnd`, on by default 22:00-07:00 local time; `quiet-hours.ts`) hold an alert instead of ringing: it is kept in `<lax data dir>/phone-push-held.json` (the newest `MAX_HELD`; every one is still in the inbox) and sent when they end, including after a restart. An item posted with `ringThroughQuietHours` (a travel change) rings anyway. The inbox itself is never held.
+- Quiet hours (each user's, `quietHoursEnabled` / `quietHoursStart` / `quietHoursEnd`, on by default 22:00-07:00 local time; `quiet-hours.ts`) hold an alert instead of ringing: it is kept in `<lax data dir>/phone-push-held.json` (the newest `MAX_HELD`; every one is still in the inbox) and sent when they end, including after a restart. An item posted with `ringThroughQuietHours` (a travel change) rings anyway, and one posted `quiet` (an approved call put back in the inbox to try again shortly) never rings. The inbox itself is never held.
 - A token Expo reports as `DeviceNotRegistered` is dropped.
 
 ## Tests

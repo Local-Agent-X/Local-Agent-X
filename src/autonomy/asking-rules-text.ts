@@ -12,7 +12,7 @@
 import type { ToolRisk } from "../tool-registry.js";
 import { FREEABLE_ACTIONS, type FreeableAction } from "../agents/types.js";
 import type { BoundAgentFreedoms } from "../session/agent-binding.js";
-import { ACTION_TEXTS, andList, ASK_TEXTS } from "../tool-execution/ask-texts.js";
+import { ACTION_TEXTS, andList, ASK_TEXTS, KEY_TO_NEW_SITE } from "../tool-execution/ask-texts.js";
 import { ASK_KINDS, EVERY_KIND, isFloor, type AskKind } from "../tool-execution/owner-yes.js";
 import { isSwitched, SWITCH_SETTLES, trustedSiteSettles } from "../tool-execution/standing-asks.js";
 import { COMMAND_ANSWERS, consentOfRisk } from "./agent-in-command.js";
@@ -173,6 +173,11 @@ const agentJob = () => ({
 
 interface SettingText { option: string; status: string }
 
+/** The gates read the tool that is called; what a command does with files or
+ *  the web is its own. */
+const COMMANDS_DO_MORE = "A command it runs can also delete files or call a service, and is not asked about for that, whatever this setting says of either.";
+/** The ladder's session step: a key with no site on record has none to compare. */
+const KEY_FROM_THIS_CHAT = "A password or key you save during a chat with no site named for it is used in that chat without this question.";
 const PLANTED_CHANGES_NOTHING = "Text that looks like planted orders does not make it ask.";
 
 /** The sensitive pages a press asks on under this profile, whatever the button
@@ -210,6 +215,9 @@ function profileText(name: ProfileName): SettingText {
       ...(asks.more.length > 0 ? [`It also asks before: ${semicolons(asks.more)}.`] : []),
       ...(refused.more.length > 0 ? [`It never allows these either: ${semicolons(refused.more)}.`] : []),
       ...(outcomeUnder(profile, "shell") === "asks" ? ["In a chat with the sandbox on, everyday commands (listing files, running a script, tests or a build) run without asking."] : []),
+      COMMANDS_DO_MORE,
+      ...(vault.length === 0 ? [`It asks before ${KEY_TO_NEW_SITE}.`] : []),
+      KEY_FROM_THIS_CHAT,
       ...(outcomeUnder(profile, "workspace-write") === "asks" ? [REMEMBERS] : []),
       `On a web page it fills in forms and presses buttons (${PRESSES.join(", ")}) without asking, except a payment step, and whatever it does on these pages: ${pagesThatAsk(profile)}.`,
       `Like every setting, it always asks before: ${semicolons(always)}. ${UNSEEN_PAYMENTS}`,

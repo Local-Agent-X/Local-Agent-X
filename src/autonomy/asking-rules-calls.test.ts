@@ -39,6 +39,8 @@ const { askingTexts } = await import("./asking-rules-text.js");
 const { DEEDS, riskOfDeed } = await import("./deeds.js");
 const { COMMIT_KINDS } = await import("../tools/browser-tools/commit-names.js");
 const { ASK_TEXTS } = await import("../tool-execution/ask-texts.js");
+const { gateSecretDestinations } = await import("../secret-destination-gate.js");
+const { SecretsStore } = await import("../secrets.js");
 const { EVERY_KIND, isFloor } = await import("../tool-execution/owner-yes.js");
 type AskKind = import("../tool-execution/owner-yes.js").AskKind;
 type Deed = import("./deeds.js").Deed;
@@ -226,6 +228,74 @@ describe("the owner's work in command", () => {
     for (const deed of ownerDeeds) for (const [tool, does] of await doneBy(deed, session, true)) expect(does, tool).toBe("runs");
     for (const kind of Object.keys(KIND_CALLS) as AskKind[]) expect(await put(KIND_CALLS[kind]!(session), session, true), kind).toBe(REFUSED_UNWATCHED.includes(kind) ? "refused" : asks.includes(ASK_TEXTS[kind]) ? "asks" : "runs");
     expect(ASK_TEXTS.override).toContain("refused instead when nobody is watching");
+  });
+});
+
+describe("a password or key saved in the vault", () => {
+  const vault = () => new SecretsStore(mkdtempSync(join(tmpdir(), "lax-asking-vault-")));
+  /** The gate http_request, a connector and an email account ask through. */
+  async function send(store: InstanceType<typeof SecretsStore>, destination: string, sessionId: string, unwatched: boolean, answer = true): Promise<Outcome> {
+    let asked = false;
+    const onEvent = (e: ServerEvent): void => {
+      if (e.type !== "approval_requested") return;
+      asked = true;
+      getApprovalManager().resolveApproval(e.approvalId, answer);
+    };
+    const call = unwatched ? { _callContext: "delegated", _operationId: OP } : { _callContext: "local", _onEvent: onEvent, _toolCallId: `key-${++n}` };
+    const out = await gateSecretDestinations([{ name: "GITHUB_TOKEN", destination, purpose: "Send GITHUB_TOKEN" }], { store, sessionId, toolName: "http_request", call });
+    if (asked) return "asks";
+    return out.allowed ? "runs" : out.result.metadata?.needsUser ? "asks" : "refused";
+  }
+  const kept = () => { const store = vault(); store.set("GITHUB_TOKEN", "a-value-of-its-own", { service: "github", origin: "https://api.github.com" }); return store; };
+  const FIRST = "for the first time to a site it was not saved for";
+
+  it.each(PROFILE_NAMES)("in the owner's chat under %s: a site it was not saved for asks once, its own never", async (name) => {
+    const session = `chat-key-${name}`;
+    setSessionProfile(session, name);
+    try {
+      const store = kept();
+      const { option, status } = askingTexts().profiles[name];
+      expect(await send(store, "https://api.github.com/user", session, false)).toBe("runs");
+      expect(await send(store, "https://hooks.example.net/x", session, false)).toBe("asks");
+      expect(await send(store, "https://hooks.example.net/x", session, false)).toBe("runs");
+      expect(option + status).toContain(FIRST);
+      const command = await put(KIND_CALLS["vault-secret"]!(session), session, false);
+      const fill = await put(["browser_fill_from_secret", { name: "GITHUB_TOKEN", ref: 1 }], session, false);
+      const copy = await put(["clipboard_write_from_secret", { name: "GITHUB_TOKEN" }], session, false);
+      for (const does of [command, fill, copy]) expect(does).toBe(option.includes("to a command, filling one in on a web page or copying one") ? "asks" : "runs");
+      const saved = vault();
+      saved.set("GITHUB_TOKEN", "a-value-of-its-own", { createdBySession: session });
+      expect(await send(saved, "https://hooks.example.net/x", session, false)).toBe("runs");
+      expect(status).toContain("you save during a chat with no site named for it is used in that chat without this question");
+    } finally { clearSessionProfile(session); getApprovalManager().clearSession(session); }
+  });
+
+  it("in a personal agent's run, whatever is ticked, and never in command", async () => {
+    const save = (patch: Record<string, unknown>) => savePersonalAgentChange({ cron: {} as never, broadcast: () => {}, fromPhone: false }, rita, patch);
+    await save({ freed: { actions: ["network-write"] } });
+    expect(await send(kept(), "https://api.github.com/user", RUN, true)).toBe("runs");
+    expect(await send(kept(), "https://hooks.example.net/x", RUN, true)).toBe("asks");
+    const { permissions, trusted } = askingTexts().agent;
+    for (const text of [permissions.still, trusted]) expect(text).toContain(FIRST);
+    await save({ inCommand: true });
+    expect(await send(kept(), "https://hooks.example.net/x", RUN, true)).toBe("runs");
+  });
+});
+
+describe("what a command does beyond the tools the texts speak of", () => {
+  const WALKS = ["curl -X POST https://api.example.com/v1/items -d x=1", "npm run clean", `node -e "require('fs').unlinkSync('a.txt')"`];
+  it.each(PROFILE_NAMES)("under %s is said, since such a command runs unasked", async (name) => {
+    const session = `chat-walk-${name}`;
+    setSessionProfile(session, name);
+    try {
+      const { status } = askingTexts().profiles[name];
+      const does: Outcome[] = [];
+      for (const confined of [true, false]) {
+        sandbox.confined = confined;
+        for (const command of WALKS) does.push(await put(["bash", { command }], session, false));
+      }
+      expect(status.includes("A command it runs can also delete files or call a service, and is not asked about for that")).toBe(does.includes("runs"));
+    } finally { clearSessionProfile(session); getApprovalManager().clearSession(session); }
   });
 });
 

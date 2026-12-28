@@ -26,6 +26,12 @@ export interface ActionText {
 }
 
 const SAVED_SECRET = "using a password or key saved in your vault";
+/** Where the destination gate asks under every setting but in command
+ *  (secret-destinations.ts decideDestination): not for the key's own site, and
+ *  not again where the user said yes once. */
+export const KEY_TO_NEW_SITE = "sending a password or key saved in your vault for the first time to a site it was not saved for";
+/** All that asks where a setting asks about saved keys. */
+const KEY_USES = "giving a password or key saved in your vault to a command, filling one in on a web page or copying one, or sending one for the first time to a site it was not saved for";
 const PLANTED = "changing anything after it reads text that looks like planted orders";
 /** What is recognised as paying is settled in the browser and at the payment
  *  services known here; what is not, the settings say (asking-rules-text.ts). */
@@ -50,7 +56,7 @@ export const ACTION_TEXTS: Record<ToolRisk, ActionText> = {
 export const ASK_TEXTS: Record<AskKind, string> = {
   "profile": "what your settings say to ask about",
   "irreversible": "a command that can't be undone",
-  "vault-secret": SAVED_SECRET,
+  "vault-secret": KEY_USES,
   "policy-rule": "what one of your security rules says to ask about",
   "private-content": "sending private content somewhere you did not name",
   "first-contact": "emailing or messaging someone it has not written to before",

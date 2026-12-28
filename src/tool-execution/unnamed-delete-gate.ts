@@ -44,8 +44,8 @@ import { resolveAgentPath } from "../workspace/paths.js";
 import { folderFileCount } from "../tools/delete-folder.js";
 import { isHarnessRow } from "../harness-rows.js";
 import { containsHarnessMarker } from "../harness-text.js";
-import { learnableText, turnStarterOf, typedMidTurnOf } from "../session/turn-starter.js";
-import { userAuthoredRequest } from "../slash-commands.js";
+import { learnableParts, turnStarterOf, typedMidTurnOf } from "../session/turn-starter.js";
+import { outsidePastes, wordsIn } from "../session/typed-parts.js";
 import { shellDeletes, shellDeleteTargets } from "../security/layer/shell-delete-targets.js";
 import { commandsBashRuns } from "../security/layer/shell-source-text.js";
 import { agentMadeFolderHoldsOnlyNew } from "./agent-made-folder.js";
@@ -100,16 +100,6 @@ export function currentHumanText(priorMessages: readonly ChatCompletionMessagePa
   return "";
 }
 
-/** Text a client marked as pasted: the user put it there and may not have
- *  written it, or read it. */
-const PASTED = /<pasted_content\b[^>]*>[\s\S]*?(?:<\/pasted_content\b[^>]*>|$)/gi;
-
-/** `text` as the owner's words: a slash command as they typed it, "" when it
- *  carries outside content or the harness's own text. */
-function wordsIn(text: string): string {
-  return containsHarnessMarker(text) || UNTRUSTED.test(text) ? "" : userAuthoredRequest(text);
-}
-
 /** Whether `row` is `text`, typed mid-run: alone, or with the files sent with it named after it. */
 function isRowOfTyped(row: ChatCompletionMessageParam, text: string): boolean {
   const said = text.trimStart();
@@ -119,9 +109,9 @@ function isRowOfTyped(row: ChatCompletionMessageParam, text: string): boolean {
 type TypedIn = { priorMessages?: readonly ChatCompletionMessageParam[]; callContext: string; runId?: string; sessionId?: string; operationId?: string };
 
 /**
- * What the owner typed, a message at a time, pastes still in: their newest
- * message of this turn (`turn`), or that and every earlier message of the chat
- * (`chat`). Asked for what a memory save rests on, and for the secret values
+ * What the owner typed, pastes still in: their newest message of this turn
+ * (`turn`), or that and every earlier message of the chat (`chat`). One text for
+ * each message, or one for each piece they typed of a message the page wrote around. Asked for what a memory save rests on, and for the secret values
  * the owner gave (enforce-policy.ts).
  *
  * Nothing for a worker's, a scheduled job's or a dream's run, whose user message is a
@@ -130,8 +120,9 @@ type TypedIn = { priorMessages?: readonly ChatCompletionMessageParam[]; callCont
  * one, and none of them is the owner typing.
  *
  * Who wrote the message that opened the turn is the turn's record
- * (session/turn-starter.ts learnableText): of one the app posted, only what the
- * owner typed in it; of one the page wrote for a button, nothing. In a turn
+ * (session/turn-starter.ts learnableParts): of one the app posted, only what the
+ * owner typed in it; of one the page wrote for a button, nothing; of one the page
+ * wrote around, the pieces they typed. In a turn
  * another person, another agent or an app opened, nothing said before it speaks
  * for it either. What the owner types while a turn runs is on record by its op
  * (typedMidTurnOf) and is theirs whoever opened it. Who sent an earlier message
@@ -142,30 +133,31 @@ type TypedIn = { priorMessages?: readonly ChatCompletionMessageParam[]; callCont
 function typedMessages(ctx: TypedIn, span: "turn" | "chat"): string[] {
   if (ctx.callContext === "delegated" || ctx.callContext === "cron" || ctx.runId !== undefined) return [];
   const midRun = typedMidTurnOf(ctx.operationId);
-  if (span === "turn" && midRun.length > 0) return [wordsIn(midRun.at(-1)!)];
-  const midRunWords = midRun.map(wordsIn);
-  if (turnStarterOf(ctx.sessionId)?.who === "other" || outsideMessageOpensTurn(ctx.priorMessages)) return midRunWords;
+  // Read whole for outside text, as an opening message is, whichever pieces were typed.
+  const midRunWords = midRun.map(({ text, parts }) => (wordsIn(text) ? parts.map(wordsIn) : []));
+  if (span === "turn" && midRun.length > 0) return midRunWords.at(-1)!;
+  if (turnStarterOf(ctx.sessionId)?.who === "other" || outsideMessageOpensTurn(ctx.priorMessages)) return midRunWords.flat();
   const rows = (ctx.priorMessages ?? []).filter((m) => m.role === "user" && !isHarnessRow(m));
   // Behind what was typed mid-run stands the message the turn's record is about.
-  for (let i = 0; i < midRun.length && rows.length > 0 && midRun.some((text) => isRowOfTyped(rows.at(-1)!, text)); i++) rows.pop();
+  for (let i = 0; i < midRun.length && rows.length > 0 && midRun.some(({ text }) => isRowOfTyped(rows.at(-1)!, text)); i++) rows.pop();
   // A row that is no person's words stays in the list as "", so an older one
   // never stands in for the newest.
   const written = rows.map((m) => (typeof m.content === "string" ? wordsIn(m.content) : ""));
   const newest = written.pop();
-  const typed = newest ? learnableText(ctx.sessionId ?? "", newest) : "";
-  return span === "turn" ? [typed] : [...written, typed, ...midRunWords];
+  const typed = newest ? learnableParts(ctx.sessionId ?? "", newest) : [];
+  return span === "turn" ? [...typed] : [...written, ...typed, ...midRunWords.flat()];
 }
 
 /** What the owner typed (typedMessages), as one text without its pastes. */
 export function ownerTyped(ctx: TypedIn, span: "turn" | "chat" = "chat"): string {
-  return typedMessages(ctx, span).filter(Boolean).join("\n").replace(PASTED, "\n");
+  return outsidePastes(typedMessages(ctx, span).filter(Boolean).join("\n")).join("\n");
 }
 
 /** What the owner typed (typedMessages), in the stretches they typed it in: one for
- *  each message, or more where a paste stood between, so words on two sides of a
- *  paste or in two messages never read as one phrase. */
+ *  each message, or more where a paste or the page's own text stood between, so words
+ *  on two sides of either, or in two messages, never read as one phrase. */
 export function ownerTypedPieces(ctx: TypedIn, span: "turn" | "chat"): string[] {
-  return typedMessages(ctx, span).flatMap((message) => message.split(PASTED)).filter((piece) => piece.trim());
+  return typedMessages(ctx, span).flatMap(outsidePastes).filter((piece) => piece.trim());
 }
 
 /** How many messages a person wrote in this history, by the same row test. */

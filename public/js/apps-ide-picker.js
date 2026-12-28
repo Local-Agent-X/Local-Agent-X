@@ -228,7 +228,7 @@ function _pickPrefix(d) {
     ? _plainPickValue(d.text, PICK_TEXT_INVISIBLE).replace(/"/g, "'").slice(0, PICK_TEXT_MAX).replace(PICK_UNPAIRED_SURROGATE, '') : '';
   const text = words ? ` ("${words}")` : '';
   const dims = typeof d.dims === 'string' && /^\d{1,6}x\d{1,6}px$/.test(d.dims) ? ` (${d.dims})` : '';
-  return 'Edit this element on the page: `' + selector + '`' + text + dims + '. ';
+  return pageWrittenText('Edit this element on the page: `' + selector + '`' + text + dims + '. ');
 }
 
 /** Whether a pick may move the focus to `input`: not out of a field the user is typing in elsewhere. */

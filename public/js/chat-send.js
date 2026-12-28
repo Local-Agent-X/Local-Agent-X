@@ -54,6 +54,10 @@ function _notSent(text) {
 // `fromApp` message goes out as `composedByApp`, so memory never learns it as
 // something the user said. Its row keeps that as `_composedByApp`, for a resend
 // (Regenerate, Retry) to say again.
+// `opts.typedParts`: the message holds text the page put around what the user
+// typed (a Retry's file list, a button's command); these are the typed pieces. A message with such text goes out with
+// `typedParts` (none: nothing was typed), and its row keeps them as `_typedParts`;
+// without the field the server takes the whole message as typed.
 async function sendMessage(opts) {
   // What is sent, and from which chat, is taken BEFORE anything below waits
   // (a compaction, an upload): a chat switch during a wait must neither send
@@ -72,7 +76,8 @@ async function sendMessage(opts) {
   // queue at the start of the next iteration so the agent sees it.
   const answer = (opts && opts.answer) || null;
   const composedByApp = !!(opts && opts.fromApp && !opts.ownerWords);
-  if (activeIsStreaming) return _sendInject(origin, composer, answer, composedByApp);
+  const resentParts = (opts && opts.typedParts) || null;
+  if (activeIsStreaming) return _sendInject(origin, composer, answer, composedByApp, resentParts);
   // No cross-session guard: if a DIFFERENT session is streaming (e.g. IDE
   // app-builder mid-turn while user switches to main chat), the active
   // chat can still send. Per-session via the store — a singular pointer
@@ -83,7 +88,7 @@ async function sendMessage(opts) {
   const text = (origin ? origin.value : input.value).trim();
   if (!text && files.length === 0) return;
   if (await _awaitUploads(files) && composer && !composer.stillCurrent(origin)) return _notSent(_OVERTAKEN);
-  return _startTurn(origin, text, files, answer, composedByApp);
+  return _startTurn(origin, text, files, answer, composedByApp, resentParts);
 }
 
 // Wait for any in-flight uploads to finish before capturing attachments.
@@ -113,7 +118,7 @@ const _OVERTAKEN = "Not sent: the chat changed before the message was ready. It'
 
 // A message typed while this chat's turn runs joins that turn, with its files:
 // a photo sent mid-turn reaches the model beside the words (inject-drain.ts).
-async function _sendInject(origin, composer, answer, composedByApp) {
+async function _sendInject(origin, composer, answer, composedByApp, typedParts) {
   const input = document.getElementById('msg-input');
   const files = origin ? origin.attachments : pendingUploads;
   const text = (origin ? origin.value : input.value).trim();
@@ -133,7 +138,7 @@ async function _sendInject(origin, composer, answer, composedByApp) {
   const injectChat = activeChat;
   if (composer) composer.begin(origin, { id: injectId, kind: 'inject', chatId: injectChat.id, text, attachments: attachments || [], at: Date.now() });
   try {
-    chatWs.send(JSON.stringify({ type: 'inject', sessionId: injectChat.id, message: text, injectId, ...(answer ? { answer } : {}), ...(composedByApp ? { composedByApp: true } : {}), ...(attachments ? { attachments } : {}) }));
+    chatWs.send(JSON.stringify({ type: 'inject', sessionId: injectChat.id, message: text, injectId, ...(answer ? { answer } : {}), ...(composedByApp ? { composedByApp: true } : {}), ...(typedParts ? { typedParts } : {}), ...(attachments ? { attachments } : {}) }));
   } catch (e) {
     // The frame never left: the box keeps the message.
     if (composer) composer.settle(injectId);
@@ -157,7 +162,7 @@ async function _sendInject(origin, composer, answer, composedByApp) {
     // back to a normal appended user row so the text is never dropped.
     // Recall reaches an inject through the server's acknowledgment of it
     // (history-source.js), never through this row.
-    const userMessage = { role: 'user', content: text, attachments, timestamp: Date.now(), _injected: true, _injectId: injectId, _queueState: 'queued', _noRecall: true, ...(composedByApp ? { _composedByApp: true } : {}) };
+    const userMessage = { role: 'user', content: text, attachments, timestamp: Date.now(), _injected: true, _injectId: injectId, _queueState: 'queued', _noRecall: true, ...(composedByApp ? { _composedByApp: true } : {}), ...(typedParts ? { _typedParts: typedParts } : {}) };
     activeChat.messages.push(userMessage);
     if (typeof broadcastChatUserMessage === 'function') broadcastChatUserMessage(activeChat.id, userMessage);
     const painted = typeof appendMessagesInPlace === 'function'
@@ -171,7 +176,7 @@ async function _sendInject(origin, composer, answer, composedByApp) {
 
 // Paints the user's row and the live bubble, then hands the message to the
 // WebSocket or HTTP transport. The box is emptied here, of exactly what is sent.
-async function _startTurn(origin, text, files, answer, composedByApp) {
+async function _startTurn(origin, text, files, answer, composedByApp, resentParts) {
   const composer = window.laxComposer || null;
   const input = document.getElementById('msg-input');
   // Capture attachments before clearing
@@ -179,9 +184,10 @@ async function _startTurn(origin, text, files, answer, composedByApp) {
   const hasImages = msgAttachments && msgAttachments.some(a => a.isImage);
   const nonImageFiles = msgAttachments ? msgAttachments.filter(a => !a.isImage) : [];
   const uploadPrefix = nonImageFiles.length
-    ? `Attached files:\n${nonImageFiles.map(f => `- ${f.name} (${f.size} bytes)`).join('\n')}\n\n`
+    ? pageWrittenText(`Attached files:\n${nonImageFiles.map(f => `- ${f.name} (${f.size} bytes)`).join('\n')}\n\n`)
     : (hasImages && !text ? '' : '');
   const finalText = uploadPrefix + text;
+  const typedParts = resentParts || (uploadPrefix && !composedByApp ? (text ? [text] : []) : null);
   const displayText = text || '';
   if (composer) composer.consume(origin);
   else { input.value = ''; input.style.height = 'auto'; pendingUploads = []; renderUploadPreviews(); }
@@ -197,7 +203,7 @@ async function _startTurn(origin, text, files, answer, composedByApp) {
   const empty = document.getElementById('empty'); if (empty) empty.remove();
   const msgTime = Date.now();
   const userMsgEl = addMessageEl('user', displayText, msgAttachments, msgTime);
-  const userMessage = { role: 'user', content: finalText, attachments: msgAttachments, timestamp: msgTime, ...(composedByApp ? { _composedByApp: true } : {}) };
+  const userMessage = { role: 'user', content: finalText, attachments: msgAttachments, timestamp: msgTime, ...(composedByApp ? { _composedByApp: true } : {}), ...(typedParts ? { _typedParts: typedParts } : {}) };
   // The server's acknowledgment names this id; until it does the row is not
   // recallable (composer.begin marks it, the acknowledgment clears the mark).
   const clientMessageId = _newClientMessageId('msg');
@@ -256,6 +262,7 @@ async function _startTurn(origin, text, files, answer, composedByApp) {
     clientMessageId,
     answer,
     composedByApp,
+    typedParts,
     isViewingThis: () => activeChat && activeChat.id === streamSessionId,
   };
 

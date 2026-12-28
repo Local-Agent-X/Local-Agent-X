@@ -65,7 +65,7 @@ async function sendIdeChatMessage() {
 
   ideAddMessage('user', displayText, false, msgAttachments);
   const errPrefix = (typeof ideDrainErrorsForAgent === 'function') ? ideDrainErrorsForAgent() : '';
-  ideSendToAgent(ideContextPrefix() + errPrefix + uploadPrefix + text, msgAttachments);
+  ideSendToAgent(pageWrittenText(ideContextPrefix() + errPrefix + uploadPrefix) + text, msgAttachments, text ? [text] : []);
 }
 
 function ideContextPrefix() {
@@ -96,7 +96,9 @@ function ideStripPrefix(text) {
   return text;
 }
 
-function ideSendToAgent(message, attachments) {
+// `typedParts`: the pieces of `message` the user typed. The rest is the page's,
+// and the server must not take it as the user's words.
+function ideSendToAgent(message, attachments, typedParts) {
   _ideStreaming = true;
   _ideContent = '';
   _ideToolCount = 0;
@@ -115,7 +117,7 @@ function ideSendToAgent(message, attachments) {
       // globbed the repo root and edited LAX's own CSS. Keep both: the prose
       // tells the model where it is, the field makes it true.
       appId: _ideAppId,
-      message: message, attachments: attachments || []
+      message: message, typedParts: typedParts, attachments: attachments || []
     }));
   }
 }

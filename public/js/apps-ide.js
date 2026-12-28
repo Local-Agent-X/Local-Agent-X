@@ -168,7 +168,7 @@ function enterIdeView(appId, appName, appUrl, buildPrompt) {
   // If building a new app, send the prompt immediately
   if (buildPrompt) {
     ideAddMessage('user', buildPrompt);
-    ideSendToAgent(ideContextPrefix() + 'Build me an app: ' + buildPrompt);
+    ideSendToAgent(pageWrittenText(ideContextPrefix() + 'Build me an app: ') + buildPrompt, null, [buildPrompt]);
   }
 }
 

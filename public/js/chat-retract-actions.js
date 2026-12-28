@@ -56,7 +56,8 @@ function _lastTurnToResend(row) {
     text: list ? row.content.slice(list[0].length) : _userDisplayText(row),
     files: carried.filter(canSend).map(f => ({ ...f, _uploadPromise: null })),
     missing: carried.filter(f => !canSend(f)).map(f => f.name)
-      .concat(listed.filter(name => !carried.some(f => f.name === name))),
+      // The list holds a name as pageWrittenText leaves it (chat-uploads.js).
+      .concat(listed.filter(name => !carried.some(f => f.name === name || pageWrittenText(f.name) === name))),
   };
 }
 
@@ -109,7 +110,7 @@ async function regenerateLastTurn() {
   const row = activeChat.messages[idx];
   const { text, files, missing } = _lastTurnToResend(row); // grab FIRST — retract mutates
   // Words the page wrote are still the page's when sent again (chat-send.js).
-  const opts = row._composedByApp ? { fromApp: true } : undefined;
+  const opts = row._composedByApp ? { fromApp: true } : row._typedParts ? { typedParts: row._typedParts } : undefined;
   if (missing.length) {
     _lastTurnNotice(`Not regenerated: this message's files are no longer available here (${missing.join(', ')}). Attach them again and send the message.`);
     return;

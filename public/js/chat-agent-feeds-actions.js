@@ -110,7 +110,8 @@ async function onAgentStayInline(agentId) {
       const ta = document.getElementById('msg-input');
       if (ta) {
         ta.value = '/discuss ' + data.message;
-        try { sendMessage({ fromApp: true, ownerWords: true }); } catch (e) { console.warn('[stay-inline] resubmit failed:', e); }
+        const typedParts = (_resendOpts(data.message) || {}).typedParts || [data.message.trim()];
+        try { sendMessage({ fromApp: true, ownerWords: true, typedParts }); } catch (e) { console.warn('[stay-inline] resubmit failed:', e); }
       }
     } else {
       console.info('[stay-inline] no message to resubmit (op was not auto-delegated)');

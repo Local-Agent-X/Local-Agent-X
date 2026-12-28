@@ -355,6 +355,16 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
     emitter: "agents/result-guard.ts NOTHING_CHANGED_NOTE",
   },
   {
+    // Rides the first result that could have changed something, on a turn whose
+    // message may only ask. It speaks of that turn, so a summary has no use for it.
+    // Runs about 170 characters inside its brackets.
+    id: "unread-question-note",
+    kind: "framing",
+    pattern: /\s*\[The user's message ends in a question mark, so a question may be all they asked\.[^\]\n]{0,200}\]?/g,
+    sample: "[The user's message ends in a question mark, so a question may be all they asked. If so, answer it before changing anything more. If it asks for this work, carry on.]",
+    emitter: "tool-execution/question-turn-gate.ts UNREAD_QUESTION_NOTE",
+  },
+  {
     id: "retrieval-results-frame",
     kind: "framing",
     pattern: new RegExp(

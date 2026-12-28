@@ -16,7 +16,8 @@ import { runChatTurn } from "./chat/run-chat-turn.js";
 import { parseChatMode } from "../session/mode.js";
 import { markDryRunSession, unmarkDryRunSession } from "../tool-execution/index.js";
 import { holdSessionStream } from "../chat-ws/broadcast.js";
-import { chatRouteStarter, OWNER_TURN_APP_WORDS } from "../session/turn-starter.js";
+import { chatRouteStarter, ownerTurn } from "../session/turn-starter.js";
+import { typedPartsOf } from "../session/typed-parts.js";
 
 const logger = createLogger("routes.chat");
 void logger;
@@ -49,8 +50,11 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
     const mode = parseChatMode((raw as Record<string, unknown>).mode);
 
     const starter = chatRouteStarter(requestRole);
-    // The page wrote the message itself, as the WS frame says it.
-    const appWords = starter.who === "owner" && (raw as Record<string, unknown>).composedByApp === true;
+    // Whether the page wrote the message, and which pieces of it were typed, as the WS frame says it.
+    const { composedByApp, typedParts } = raw as Record<string, unknown>;
+    const startedBy = starter.who === "owner"
+      ? ownerTurn({ composedByApp: composedByApp === true || undefined, typedParts: typedPartsOf(typedParts, message, sessionId) })
+      : starter;
 
     const closeStream = openEventStream(res, corsHeaders(req));
 
@@ -70,7 +74,7 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
         sseSink: (event) => sseWrite(res, event),
         mode,
         clientMessageId: parsed.data.clientMessageId,
-        startedBy: appWords ? OWNER_TURN_APP_WORDS : starter,
+        startedBy,
       });
     } finally {
       releaseStream();

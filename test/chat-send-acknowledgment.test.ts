@@ -274,7 +274,7 @@ describe("words the page wrote itself", () => {
   });
 
   it("the Apps box and Stay inline send the user's own words as theirs", async () => {
-    for (const f of ["apps-build-entry.js", "chat-agent-feeds-actions.js"]) page(src(f));
+    for (const f of ["chat-uploads.js", "apps-build-entry.js", "chat-agent-feeds-actions.js"]) page(src(f));
     const box = document.createElement("input");
     box.id = "apps-chat-input";
     box.value = "a recipe book";

@@ -29,6 +29,7 @@ import { hasActiveTurn, onTurnRelease } from "../session/turn-lock.js";
 import { pushInject, drainInjects, hasInjects, hasQueuedInjectText, sentIdsOfInject, sentIdsOfJoined } from "../agent-loop/inject-queue.js";
 import { isDriveSession, newestMessageFromOrb } from "../drive-mode/turn-surface.js";
 import { spokenYes } from "../drive-mode/confirm.js";
+import { learnedPieces } from "../session/learned-pieces.js";
 import type { RawAttachment } from "../agent-request/attachments.js";
 
 const logger = createLogger("chat-ws");
@@ -50,8 +51,9 @@ function answeredByVoice(sessionId: string, text: string, clientInjectId?: strin
 /** Handle one `inject` frame. Synchronous by contract — see the import note.
  *  `attachments`: files sent with the message; they go wherever its text goes.
  *  `clientMessageId`: its id, when it came in as a `chat` frame.
- *  `composedByApp`: the page wrote its words (ChatFrameMeta.composedByApp). */
-export function handleInject(sessionId: string, text: string, clientInjectId?: string, attachments: RawAttachment[] = [], clientMessageId?: string, composedByApp?: true): void {
+ *  `composedByApp`: the page wrote its words (ChatFrameMeta.composedByApp).
+ *  `typedParts`: the pieces the owner typed, checked (ChatFrameMeta.typedParts). */
+export function handleInject(sessionId: string, text: string, clientInjectId?: string, attachments: RawAttachment[] = [], clientMessageId?: string, composedByApp?: true, typedParts?: string[]): void {
   // A link typed mid-turn vouches for its own ids, like one in a new message.
   recordUserLinks(sessionId, text);
   try {
@@ -99,7 +101,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
         // re-emits it BELOW the very answer it produced, and app-sync skips
         // hydrate for the active chat so a reload doesn't clear it either.
         if (clientInjectId) broadcastToSession(sessionId, { type: "inject_consumed", injectId: clientInjectId });
-        handler(sessionId, text, attachments, { typed: true, ...(composedByApp ? { composedByApp } : {}), ...sentIdsOfInject({ id: clientInjectId ?? "", clientMessageId }) });
+        handler(sessionId, text, attachments, { typed: true, ...(composedByApp ? { composedByApp } : {}), ...(typedParts ? { typedParts } : {}), ...sentIdsOfInject({ id: clientInjectId ?? "", clientMessageId }) });
         return;
       }
       logger.warn(`[ws-chat] inject dropped sess=${sessionId} — no live ops and no chat handler`);
@@ -126,7 +128,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
       broadcastToSession(sessionId, { type: "inject_consumed", injectId: dupId });
       return;
     }
-    const injectId = pushInject(sessionId, text, clientInjectId, attachments, clientMessageId, true, composedByApp);
+    const injectId = pushInject(sessionId, text, clientInjectId, attachments, clientMessageId, true, composedByApp, typedParts);
     // A queued message is read at the agent's next step, and a shell command
     // holds that step until it returns. So every command the chat waits on
     // moves to the background now (it keeps running; the agent reaches it with
@@ -208,7 +210,12 @@ function promoteOrphanedInjects(sessionId: string): void {
     // handed over waits in the same queue, so the turn is also told which part
     // the user typed.
     const text = items.map(i => i.text).join("\n\n");
-    const typedText = items.filter(i => i.typed && !i.composedByApp).map(i => i.text).join("\n\n");
+    const typedItems = items.filter(i => i.typed && !i.composedByApp);
+    const pieces = typedItems.flatMap(i => i.typedParts ?? [i.text]);
+    // Where the page wrote around some: the pieces for the gates, so no quote
+    // spans its text, and what memory may learn of them, judged with it.
+    const typedParts = typedItems.some(i => i.typedParts) ? pieces : undefined;
+    const typedText = (typedParts ? learnedPieces(typedItems.map(i => i.text).join("\n\n"), typedParts) : pieces).join("\n\n");
     logger.info(`[ws-chat] promoting ${items.length} undrained inject(s) to a new turn sess=${sessionId} len=${text.length} (lock released, queue not empty)`);
     // Turn first, acks second — the reverse of the fresh-turn branch, because
     // here the text is already OUT of the queue: a throwing broadcast must not
@@ -216,7 +223,7 @@ function promoteOrphanedInjects(sessionId: string): void {
     // handler emits nothing before its first await, so the client still sees
     // the acks ahead of any turn output.
     // Several messages joined into one are none of them: it lists theirs instead.
-    handler(sessionId, text, items.flatMap(i => i.attachments ?? []), { ...(items.length === 1 ? sentIdsOfInject(items[0]) : sentIdsOfJoined(items)), ...(typedText ? { typedText } : {}) });
+    handler(sessionId, text, items.flatMap(i => i.attachments ?? []), { ...(items.length === 1 ? sentIdsOfInject(items[0]) : sentIdsOfJoined(items)), ...(typedText ? { typedText } : {}), ...(typedParts ? { typedParts } : {}) });
     // Same ack as the fresh-turn branch, and for the same reason: these echoes
     // are dimmed "queued" rows on the client and this is what un-dims them.
     for (const item of items) broadcastToSession(sessionId, { type: "inject_consumed", injectId: item.id });

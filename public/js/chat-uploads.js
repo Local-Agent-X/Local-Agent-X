@@ -36,25 +36,55 @@ function showRetryError(el, originalMessage, errorMsg) {
   // Wire retry via a listener, not an inline onclick: originalMessage stays a
   // closure variable and is never interpolated into HTML, so there is no
   // string-in-attribute injection vector (the old onclick was XSS-prone).
-  const composedByApp = _pageWroteMessage(originalMessage);
+  const opts = _resendOpts(originalMessage);
   const retryBtn = el.querySelector('.error-retry button');
-  if (retryBtn) retryBtn.addEventListener('click', () => retryMessage(originalMessage, composedByApp));
+  if (retryBtn) retryBtn.addEventListener('click', () => retryMessage(originalMessage, opts));
 }
 
-// Whether the page wrote the open chat's newest message with this text: its row
-// says so (chat-send.js).
-function _pageWroteMessage(text) {
+// What sending the open chat's newest message with this text again must say of
+// whose words it holds, as its row has it (chat-send.js).
+function _resendOpts(text) {
   const rows = (activeChat && activeChat.messages) || [];
   for (let i = rows.length - 1; i >= 0; i--) {
-    if (rows[i].role === 'user' && rows[i].content === text) return !!rows[i]._composedByApp;
+    if (rows[i].role === 'user' && rows[i].content === text) {
+      if (rows[i]._composedByApp) return { fromApp: true };
+      return rows[i]._typedParts ? { typedParts: rows[i]._typedParts } : undefined;
+    }
   }
-  return false;
+  return undefined;
 }
 
-function retryMessage(text, composedByApp) {
+function retryMessage(text, opts) {
   const input = document.getElementById('msg-input');
   if (input) { input.value = text; }
-  sendMessage(composedByApp ? { fromApp: true } : undefined);
+  sendMessage(opts);
+}
+
+// ── Text the page writes into a message ──
+// Words the server reads as a mark: a paste, content from outside, the app's own
+// notes (src/session/typed-parts.ts, src/harness-text.ts, src/injection-patterns.ts). A file's name or a
+// preview's error can hold them, and would then hide what the user typed beside
+// it. test/page-names-typed-parts.test.ts holds this list to the server's.
+const _MARK_TAGS = /<(?=\/?(?:pasted_content|search_results|system-reminder)\b)/gi;
+const _MARK_NOTES = new RegExp('\\[(?=(?:' + [
+  'tool result', 'earlier tool result elided', 'HARNESS NOTE', 'END HARNESS NOTE', 'SITUATIONAL CONTEXT', 'END CONTEXT',
+  'From the app, not from the user', 'automatic check', 'mid-turn user message', 'REPEATED CALL', 'The previous assistant turn ended',
+  'Previous turn was interrupted', 'No result was recorded', 'Not run: this', 'Screenshot left out', 'App record, not from the user',
+  'COMPACTED CONTEXT', 'RECALLED CONTEXT', 'END RECALLED CONTEXT', 're-fetched', 'This reply degenerated', 'values masked',
+  'The owner can undo this merge', "The run's record", "The user's message ends in a question mark",
+  'Self-check', 'MARKER_SANITIZED',
+].join('|') + '))', 'gi');
+
+// `text`, which the page wrote around what the user typed, with such marks broken
+// by a space so they mark nothing. Every sender passes what it writes through here.
+function pageWrittenText(text) {
+  return text
+    .replace(/EXTERNAL_UNTRUSTED_CONTENT/gi, 'EXTERNAL UNTRUSTED CONTENT')
+    .replace(/INJECTION WARNING/gi, 'INJECTION  WARNING')
+    .replace(/INSTRUCTION: (?=The text below)/g, 'INSTRUCTION - ')
+    .replace(/(you|stop) (?=have called|searching and produce)/gi, '$1  ')
+    .replace(_MARK_TAGS, '< ')
+    .replace(_MARK_NOTES, '[ ');
 }
 
 // ── Multi-surface upload context registry ──

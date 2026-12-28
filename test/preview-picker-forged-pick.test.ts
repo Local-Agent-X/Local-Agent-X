@@ -108,7 +108,7 @@ function drawPage() {
 }
 
 function loadShell(): Shell {
-	const files = ["shared-escape.js", "chat-tool-cards.js", "apps-ide-messaging.js", "apps-ide.js", "apps-ide-ws.js", "apps-ide-tools-files.js",
+	const files = ["shared-escape.js", "chat-tool-cards.js", "chat-uploads.js", "apps-ide-messaging.js", "apps-ide.js", "apps-ide-ws.js", "apps-ide-tools-files.js",
 		"apps-ide-picker.js", "apps-ide-agents.js", "chat-artifacts.js", "chat-agent-feeds.js"];
 	const noop = () => {};
 	return new Function(

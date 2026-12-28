@@ -18,6 +18,7 @@ import { getChatHandler } from "./chat-handler.js";
 import { parseClientMessageId } from "../broker-transport/vendor/message-ids.js";
 import { parseChatMode } from "../session/mode.js";
 import { messageText } from "../session/stored-offer.js";
+import { typedPartsOf } from "../session/typed-parts.js";
 import { readRecentSessionMessages } from "../ops/session-bridge.js";
 import { getLearningNoticesForSession, getMessageCountForSession } from "./state.js";
 import { broadcastToSession, terminateChat } from "./broadcast.js";
@@ -234,7 +235,7 @@ function handleInjectFrame(sessionId: string, msg: Record<string, unknown>): voi
   if (!text && attachments.length === 0) return;
   noteMessageSurface(sessionId, msg.surface);
   const injectId = typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined;
-  handleInject(sessionId, text, injectId, attachments, undefined, composedByApp(msg));
+  handleInject(sessionId, text, injectId, attachments, undefined, composedByApp(msg), typedPartsOf(msg.typedParts, text, sessionId));
 }
 
 async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<string, unknown>): Promise<void> {
@@ -269,9 +270,10 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
   // The page's message id rides on the inject as its id, so the inject_* ack
   // that answers it is the acceptance the page waits for.
   const clientMessageId = parseClientMessageId(msg.clientMessageId);
+  const typedParts = typedPartsOf(msg.typedParts, _msgText, sessionId);
   if (hasActiveTurn(sessionId)) {
     ctx.subscriptions.add(sessionId); // so this socket receives the inject_* acks
-    handleInject(sessionId, _msgText, (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId, _atts as RawAttachment[], clientMessageId, composedByApp(msg));
+    handleInject(sessionId, _msgText, (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId, _atts as RawAttachment[], clientMessageId, composedByApp(msg), typedParts);
     return;
   }
   // Stamp the chat's current project onto the session so agent_* tool
@@ -310,7 +312,7 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
   // A new session's mode (session/mode.ts); the turn reads it only when the
   // session has no messages yet.
   const mode = parseChatMode(msg.mode);
-  if (handler) handler(sessionId, _msgText, _atts, { ...(origin ? { channel: origin } : {}), ...projectMeta, ...(mode ? { mode } : {}), ...(clientMessageId ? { clientMessageId } : {}), typed: true, ...(composedByApp(msg) ? { composedByApp: true } : {}) });
+  if (handler) handler(sessionId, _msgText, _atts, { ...(origin ? { channel: origin } : {}), ...projectMeta, ...(mode ? { mode } : {}), ...(clientMessageId ? { clientMessageId } : {}), typed: true, ...(composedByApp(msg) ? { composedByApp: true } : {}), ...(typedParts ? { typedParts } : {}) });
 }
 
 async function handleApprovalResponse(ws: WebSocket, msg: Record<string, unknown>): Promise<void> {

@@ -386,7 +386,7 @@ function loadIdeShell(previewSrc = `${DEMO}/apps/demo/index.html`) {
 	};
 	const handlers: Array<(e: unknown) => void> = [];
 	const doc = {
-		body: document.body,
+		body: document.body, addEventListener: () => {},
 		elementsFromPoint: (x: number) => [frames[x < 400 ? "ide-preview-frame" : "preview-tab-frame"]],
 		getElementById: (id: string) => frames[id] ?? null,
 		querySelector: () => null,
@@ -398,7 +398,7 @@ function loadIdeShell(previewSrc = `${DEMO}/apps/demo/index.html`) {
 	};
 	const api = new Function(
 		"document", "window", "isLaxAppOrigin", "chatWs", "_ideAppId", "_ideSessionId",
-		`${read("js/apps-ide-picker.js")}\n${read("js/apps-ide-errors.js")}\nreturn { ideTogglePicker, togglePicker, ideMessageFromPreview, ideDrainErrorsForAgent };`,
+		`${read("js/chat-uploads.js")}\n${read("js/apps-ide-picker.js")}\n${read("js/apps-ide-errors.js")}\nreturn { ideTogglePicker, togglePicker, ideMessageFromPreview, ideDrainErrorsForAgent };`,
 	)(doc, win, (origin: string) => Object.values(APP_ORIGINS).includes(origin), undefined, "demo", "ide-demo") as {
 		ideTogglePicker: () => void;
 		togglePicker: (surface: string, on?: boolean) => void;

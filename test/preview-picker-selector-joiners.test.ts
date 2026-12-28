@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const script = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../public/js/apps-ide-picker.js"), "utf8");
+const script = ["chat-uploads.js", "apps-ide-picker.js"].map((f) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../public/js", f), "utf8")).join("\n");
 const ORIGIN = "http://127.0.0.1:51300";
 const ZWNJ = "\u200C";
 const ZWJ = "\u200D";

@@ -24,6 +24,11 @@ export interface ChatFrameMeta {
    *  button that sends them), so memory does not learn them as the owner's.
    *  No gate reads it: the click is still the owner acting. */
   composedByApp?: true;
+  /** The pieces of this `typed` message the owner typed, in order, when the page
+   *  wrote the rest of it (session/typed-parts.ts); empty, they typed nothing.
+   *  Absent, they typed all of it. Beside or without `typedText`, the pieces the
+   *  gates read of a message whose typed part the page wrote around. */
+  typedParts?: string[];
   /** The part of a message without `typed` that is the owner's own text: all of
    *  a reply to an inbox item, and of messages joined as a turn ended, the ones
    *  they typed. What the turn may learn as their words; no gate reads it. */

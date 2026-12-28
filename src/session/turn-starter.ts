@@ -25,20 +25,24 @@
  * there after a restart, typed or spoken, must not read as a clean chat.
  */
 import { hasActiveTurn, onTurnRelease } from "./turn-lock.js";
+import { learnedPieces } from "./learned-pieces.js";
 import { holdsCallerWrittenText } from "../memory/synthetic-sessions.js";
 import { recordExternalIngestion } from "../data-lineage/external.js";
 
 export type TurnStarter =
   /** A message the owner sent. `composedByApp`: with a button whose words the
-   *  page wrote. Only learnableText and startedWithAppWords read it: to every
+   *  page wrote. Only learnableParts and startedWithAppWords read it: to every
    *  gate the click is the owner speaking. `heard`: spoken, so its text is what
    *  speech-to-text made of it. Only a fact's label reads it (turnWasHeard): to every gate a
-   *  spoken message is the owner's as a typed one is. */
-  | { who: "owner"; composedByApp?: true; heard?: true }
+   *  spoken message is the owner's as a typed one is. `typedParts`: the pieces of
+   *  it the owner typed, where the page wrote the rest (typed-parts.ts); absent,
+   *  they typed all of it. Only learnableParts reads it. */
+  | { who: "owner"; composedByApp?: true; heard?: true; typedParts?: readonly string[] }
   /** A message the app posted into the owner's chat. `typedText`: the part of
    *  it the owner typed, when there is one (chat-ws/chat-handler.ts
-   *  ChatFrameMeta.typedText). The turn is still the app's to every gate. */
-  | { who: "app"; typedText?: string }
+   *  ChatFrameMeta.typedText), as memory may learn it. `typedParts`: its pieces, as
+   *  the gates read them, where the page's text stood between them. The turn is still the app's to every gate. */
+  | { who: "app"; typedText?: string; typedParts?: readonly string[] }
   /** `by` names the sender for a refusal: "a WhatsApp message from Sam (15555550123)".
    *  `peerId`: the sender is a peer this machine serves (another Agent X or an
    *  app on this computer the owner approved, mcp-serve/config.ts), and `by`
@@ -53,6 +57,12 @@ export const OWNER_TURN: TurnStarter = Object.freeze({ who: "owner" });
 export const OWNER_TURN_APP_WORDS: TurnStarter = Object.freeze({ who: "owner", composedByApp: true });
 export const OWNER_TURN_HEARD: TurnStarter = Object.freeze({ who: "owner", heard: true });
 export const APP_TURN: TurnStarter = Object.freeze({ who: "app" });
+
+/** The starter of a turn that answers a message the owner sent from the app's own page. */
+export function ownerTurn(sent: { composedByApp?: true; typedParts?: readonly string[] }): TurnStarter {
+  if (sent.composedByApp) return OWNER_TURN_APP_WORDS;
+  return sent.typedParts ? { who: "owner", typedParts: sent.typedParts } : OWNER_TURN;
+}
 
 const live = new Map<string, TurnStarter>();
 /** When the owner last sent each chat a message; kept for the chat's life,
@@ -79,18 +89,28 @@ export function turnStarterOf(sessionId: string | undefined): TurnStarter | null
   return (sessionId && live.get(sessionId)) || null;
 }
 
-/** The part of `message`, which the session's running turn answers, that
- *  memory may learn from as the user's words: of a message the app posted,
- *  only what the owner typed in it, "" when nothing; "" for one the page wrote
- *  and the owner sent with a button; "" for one someone else sent. The owner's
- *  own message is taken whole, so pass it as they typed it, before a slash
- *  command in it is expanded. One with no turn on record is taken whole too: a
- *  stop can release the owner's turn, and its record, before this is asked. */
+/** The pieces of `message`, which the session's running turn answers, that are
+ *  the user's words to the gates, which judge the message whole beside them: of a message the app posted, only what the owner typed in
+ *  it; none of one the page wrote and the owner sent with a button, or of one
+ *  someone else sent; of one the page wrote around, the pieces they typed. Any
+ *  other message of the owner's is taken whole, so pass it as they typed it,
+ *  before a slash command in it is expanded. One with no turn on record is
+ *  taken whole too: a stop can release the owner's turn, and its record, before
+ *  this is asked. */
+export function learnableParts(sessionId: string, message: string): readonly string[] {
+  const starter = turnStarterOf(sessionId);
+  if (starter?.who === "app") return starter.typedParts ?? (starter.typedText ? [starter.typedText] : []);
+  if (starter?.who === "other" || starter?.composedByApp) return [];
+  return starter?.typedParts ?? [message];
+}
+
+/** What memory may learn from of `message`, "" when nothing: learnableParts, less
+ *  any named piece the learning pass would not have kept (learned-pieces.ts). */
 export function learnableText(sessionId: string, message: string): string {
   const starter = turnStarterOf(sessionId);
   if (starter?.who === "app") return starter.typedText ?? "";
-  if (starter?.who === "other") return "";
-  return starter?.who === "owner" && starter.composedByApp ? "" : message;
+  const parts = learnableParts(sessionId, message);
+  return (starter?.who === "owner" && starter.typedParts ? learnedPieces(message, parts) : parts).join("\n\n");
 }
 
 /** Whether the app wrote the message the session's running turn answers. What
@@ -109,34 +129,42 @@ export function turnWasHeard(sessionId: string | undefined): boolean {
   return sessionId !== undefined && heardLatest.has(sessionId);
 }
 
+/** A message the owner sent while a turn ran. `text` is all of it, as its row
+ *  holds it; `parts` the pieces they typed, all of `text` when the page wrote
+ *  nothing around them (`named` when it did). */
+export interface TypedMidTurn { text: string; parts: readonly string[]; named: boolean }
+
 /** What the owner typed while a turn ran, by the turn's op, from the step that
  *  read it (turn-loop/inject-drain.ts) to the save (canonical-run.ts) and the gates (typedMidTurnOf). Kept by
  *  op, not session: a stopped turn's session may already be on its next turn. */
-const typedMidTurn = new Map<string, string[]>();
+const typedMidTurn = new Map<string, TypedMidTurn[]>();
 const TYPED_MID_TURN_OPS_MAX = 64;
 
-/** Keep a message the owner typed that op `opId` has just read. */
-export function noteTypedMidTurn(opId: string, text: string): void {
+/** Keep a message the owner typed that op `opId` has just read. `typedParts`: the
+ *  pieces of it they typed, when that is not all of it. */
+export function noteTypedMidTurn(opId: string, text: string, typedParts?: readonly string[]): void {
   if (!text.trim()) return;
-  const texts = [...typedMidTurn.get(opId) ?? [], text];
+  const messages = [...typedMidTurn.get(opId) ?? [], { text, parts: typedParts ?? [text], named: typedParts !== undefined }];
   typedMidTurn.delete(opId);
-  typedMidTurn.set(opId, texts);
+  typedMidTurn.set(opId, messages);
   // An op no live request saves (one resumed after a restart) never takes its
   // entry; the oldest such go first.
   while (typedMidTurn.size > TYPED_MID_TURN_OPS_MAX) typedMidTurn.delete(typedMidTurn.keys().next().value!);
 }
 
-/** What the owner has typed so far while op `opId` runs, in order. Left in place
- *  for the save that takes it (takeTypedMidTurn). */
-export function typedMidTurnOf(opId: string | undefined): readonly string[] {
+/** The messages the owner has sent so far while op `opId` runs, in order. Left in
+ *  place for the save that takes them (takeTypedMidTurn). */
+export function typedMidTurnOf(opId: string | undefined): readonly TypedMidTurn[] {
   return (opId && typedMidTurn.get(opId)) || [];
 }
 
-/** What the owner typed while op `opId` ran, in order; forgotten once taken. */
+/** What the owner typed while op `opId` ran, in order, as memory may learn it;
+ *  forgotten once taken. */
 export function takeTypedMidTurn(opId: string): string[] {
-  const texts = typedMidTurn.get(opId) ?? [];
+  const messages = typedMidTurn.get(opId) ?? [];
   typedMidTurn.delete(opId);
-  return texts;
+  const parts = messages.flatMap((message) => message.parts);
+  return messages.some((message) => message.named) ? learnedPieces(messages.map((message) => message.text).join("\n\n"), parts) : parts;
 }
 
 /** When the owner last sent this chat a message, as epoch ms; 0 when never

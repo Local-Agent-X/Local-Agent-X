@@ -135,7 +135,7 @@ export function drainInjectsIntoTurn(op: Op, turnIdx: number): void {
     };
     appendOpMessage(row);
     // Only a chat turn's save reads it back (canonical-run.ts).
-    if (item.typed && !item.composedByApp && op.type === OP_TYPE.chatTurn) noteTypedMidTurn(op.id, item.text);
+    if (item.typed && !item.composedByApp && op.type === OP_TYPE.chatTurn) noteTypedMidTurn(op.id, item.text, item.typedParts);
     emit(op.id, "message_appended", { turnIdx, role: row.role, messageId: row.messageId });
     // Tell the client this specific inject was consumed so its "queued"
     // bubble styling can drop. `message` carries the raw (unframed) text so

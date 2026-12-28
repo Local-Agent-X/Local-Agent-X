@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 257 | 39 | XL |  |
 | `src/security/` | 247 | 94 | XL | 2 |
 | `src/tools/` | 216 | 320 | XL | 3 |
-| `src/session/` | 203 | 24 | L |  |
+| `src/session/` | 204 | 24 | L |  |
 | `src/tool-execution/` | 152 | 114 | XL | 2 |
 | `src/canonical-loop/` | 118 | 358 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
@@ -387,6 +387,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/process-tools-defs.ts` — 280+ code lines (cap 350)
 - `src/tools/shell-sightings.ts` — 280+ code lines (cap 350)
 - `src/tools/ui-automation-win.ts` — 280+ code lines (cap 350)
+- `src/memory/auto-extract.ts#autoExtractAndSave` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/index.ts#startServer` — 100+ own code lines (cap 100)
 - `src/agency/handler-tools.ts#createHandlerTools` — 90+ own code lines (cap 100)
@@ -420,7 +421,6 @@ job. Comments are free: never cut them to fit.
 - `src/codex-client/stream-parse.ts#processCodexEvent` — 90+ own code lines (cap 100)
 - `src/config.ts#loadConfig` — 90+ own code lines (cap 100)
 - `src/local-runtimes/certification-runner.ts#runExclusive:callback` — 90+ own code lines (cap 100)
-- `src/memory/auto-extract.ts#autoExtractAndSave` — 90+ own code lines (cap 100)
 - `src/memory/extract.ts#runExtraction` — 90+ own code lines (cap 100)
 - `src/memory/tools/facts.ts#remember.execute` — 90+ own code lines (cap 100)
 - `src/memory/tools/save.ts#createSaveTools` — 90+ own code lines (cap 100)

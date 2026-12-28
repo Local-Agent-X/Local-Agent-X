@@ -31,8 +31,10 @@ import { recordExternalIngestion } from "../data-lineage/external.js";
 export type TurnStarter =
   /** A message the owner sent. `composedByApp`: with a button whose words the
    *  page wrote. Only learnableText and startedWithAppWords read it: to every
-   *  gate the click is the owner speaking. */
-  | { who: "owner"; composedByApp?: true }
+   *  gate the click is the owner speaking. `heard`: spoken, so its text is what
+   *  speech-to-text made of it. Only a fact's label reads it (turnWasHeard): to every gate a
+   *  spoken message is the owner's as a typed one is. */
+  | { who: "owner"; composedByApp?: true; heard?: true }
   /** A message the app posted into the owner's chat. `typedText`: the part of
    *  it the owner typed, when there is one (chat-ws/chat-handler.ts
    *  ChatFrameMeta.typedText). The turn is still the app's to every gate. */
@@ -49,12 +51,16 @@ export type TurnStarter =
 
 export const OWNER_TURN: TurnStarter = Object.freeze({ who: "owner" });
 export const OWNER_TURN_APP_WORDS: TurnStarter = Object.freeze({ who: "owner", composedByApp: true });
+export const OWNER_TURN_HEARD: TurnStarter = Object.freeze({ who: "owner", heard: true });
 export const APP_TURN: TurnStarter = Object.freeze({ who: "app" });
 
 const live = new Map<string, TurnStarter>();
 /** When the owner last sent each chat a message; kept for the chat's life,
  *  as its outside reads are (data-lineage/external.ts). */
 const ownerSpoke = new Map<string, number>();
+/** Chats whose latest turn answered a spoken message; kept past the turn, until
+ *  the next one starts, for a call that lands after a stop released it. */
+const heardLatest = new Set<string>();
 
 /** Record who started the turn holding `sessionId`'s slot. Without a held
  *  slot nothing would ever forget the record, so nothing is recorded. */
@@ -62,6 +68,7 @@ export function recordTurnStarter(sessionId: string, starter: TurnStarter): void
   if (!hasActiveTurn(sessionId)) return;
   live.set(sessionId, starter);
   if (starter.who === "owner") ownerSpoke.set(sessionId, Date.now());
+  if (starter.who === "owner" && starter.heard) heardLatest.add(sessionId); else heardLatest.delete(sessionId);
   // After the owner's mark, so the caller's rows count as read since then.
   if (holdsCallerWrittenText(sessionId)) recordExternalIngestion(sessionId);
   onTurnRelease(sessionId, () => { if (live.get(sessionId) === starter) live.delete(sessionId); });
@@ -91,6 +98,15 @@ export function learnableText(sessionId: string, message: string): string {
 export function startedWithAppWords(sessionId: string): boolean {
   const starter = turnStarterOf(sessionId);
   return starter?.who === "app" || (starter?.who === "owner" && starter.composedByApp === true);
+}
+
+/** Whether the message the session's latest turn answers was heard by
+ *  speech-to-text, not typed. A fact of the whole turn: text typed while a
+ *  spoken turn runs is not told apart. For the memory tools, which run inside
+ *  the turn; a stop releases the turn without waiting for a call it is making,
+ *  so the answer stands until the next turn starts. */
+export function turnWasHeard(sessionId: string | undefined): boolean {
+  return sessionId !== undefined && heardLatest.has(sessionId);
 }
 
 /** What the owner typed while a turn ran, by the turn's op, from the step that

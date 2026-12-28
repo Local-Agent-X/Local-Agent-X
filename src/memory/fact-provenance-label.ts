@@ -13,7 +13,18 @@ export const IMPORTED_FACT_SOURCE_PREFIX = "consolidation:import-derived:UNTRUST
 // span of the user's message backs them: saved without a click on a clean
 // session, or after the user approved the save (promotion-gate.ts
 // authorizedSource). Origin stays "assistant" — that is the trust boundary.
-const PARAPHRASED_USER_STATEMENT = /^agent-tool:(?:auto-model-clean|approved-model-declared)-user-statement$/;
+const PARAPHRASED_USER_STATEMENT = /^agent-tool:(?:auto-model-clean|approved-model-declared)-user-statement(?::heard)?$/;
+
+// Ends the source of a fact that is the user's and was saved in a spoken turn:
+// it rests on what speech-to-text heard (session/turn-starter.ts turnWasHeard).
+const HEARD_SOURCE_SUFFIX = ":heard";
+const HEARD_USER_STATEMENT = /^agent-tool:(?:[a-z-]+-)?user-statement:heard$/;
+
+/** `source`, a user statement's audit label, for a save made in a turn whose
+ *  text was `heard` or typed. */
+export function userStatementSource(source: string, heard: boolean): string {
+	return heard ? `${source}${HEARD_SOURCE_SUFFIX}` : source;
+}
 
 /**
  * The record says the user told the agent this: quoted from their message
@@ -45,7 +56,13 @@ export function standsAsHigh(
 	return !(fromUntrustedSource(kept.sourceFile) && !fromUntrustedSource(dropped.sourceFile));
 }
 
+/** A heard fact reads as the same fact typed would, and says it was heard. */
 export function factTrustSuffix(sourceFile: string | undefined): string {
+	if (!sourceFile || !HEARD_USER_STATEMENT.test(sourceFile)) return sourceTrustSuffix(sourceFile);
+	return `${sourceTrustSuffix(sourceFile.slice(0, -HEARD_SOURCE_SUFFIX.length))} [saved from a spoken turn: heard by speech-to-text, so words in it may be misheard]`;
+}
+
+function sourceTrustSuffix(sourceFile: string | undefined): string {
 	if (sourceFile?.startsWith(IMPORTED_FACT_SOURCE_PREFIX)) {
 		return (
 			" [UNTRUSTED - derived from imported conversation history; verify before relying on it]" +

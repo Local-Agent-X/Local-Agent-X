@@ -113,6 +113,10 @@ export interface PersistTurnInput {
    *  or part of it (a task ended, another chat handed work over). Only this is
    *  saved as the user's words; "" saves nothing as theirs. Absent: all of it. */
   typedText?: string;
+  /** `userMessage` is a transcript of a spoken message: what is saved from it
+   *  is labelled as heard. Said by the caller, whose turn's record a user stop
+   *  may already have released. */
+  heard?: true;
   agentResponse: string;
   /** Skip auto-extraction + daily log (trivial tool requests). */
   skip?: boolean;
@@ -300,7 +304,7 @@ export class MemoryManager {
     const typed = input.typedText ?? input.userMessage;
     if (typed.trim()) {
       try {
-        await autoExtractAndSave(this.index, typed, input.agentResponse, input.sessionId, input.hasExternalTaint, input.userMessageId);
+        await autoExtractAndSave(this.index, typed, input.agentResponse, input.sessionId, input.hasExternalTaint, input.userMessageId, input.heard);
       } catch (e) {
         logger.warn("autoExtractAndSave failed:", (e as Error).message);
       }

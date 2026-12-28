@@ -10,7 +10,7 @@
  */
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { isCurrentTurnWriter, releaseTurn, tryAcquireOrReplace } from "../session/turn-lock.js";
-import { OWNER_TURN, recordTurnStarter } from "../session/turn-starter.js";
+import { OWNER_TURN_HEARD, recordTurnStarter } from "../session/turn-starter.js";
 import { appendTurnToSession } from "../routes/chat/append-turn.js";
 import { hasExternalIngestion } from "../data-lineage/external.js";
 import type { ThreatEngine } from "../threat/threat-engine.js";
@@ -140,7 +140,8 @@ export async function claimVoiceTurn(sessionId: string, bargeIn: AbortSignal): P
     return null;
   }
   // A spoken turn is the owner's: the desktop's microphone or the paired phone's call.
-  recordTurnStarter(sessionId, OWNER_TURN);
+  // Its text is a transcript, which a fact saved from it is labelled with.
+  recordTurnStarter(sessionId, OWNER_TURN_HEARD);
   return {
     signal: turn.signal,
     abort: () => turn.abort(),
@@ -215,6 +216,7 @@ export async function commitVoiceTurn(input: {
     try {
       await input.memoryManager.persistTurn({
         userMessage: input.userText,
+        heard: true,
         agentResponse: input.replyText,
         sessionId,
         hasExternalTaint: hasExternalIngestion(sessionId),

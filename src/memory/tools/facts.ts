@@ -1,7 +1,7 @@
 import type { MemoryIndex } from "../../memory/index.js";
 import type { FactKind } from "../types.js";
 import { displayContent } from "../utils.js";
-import { isUserReported } from "../fact-provenance-label.js";
+import { isUserReported, userStatementSource } from "../fact-provenance-label.js";
 import { looksLikeMultiFactBlob, splitDeclaredFacts, splitMultiFactBlob } from "../fact-split.js";
 import { batchReport, saveFactsBatch } from "./facts-batch.js";
 import { confirmForget, confirmUpdate } from "./fact-confirmation.js";
@@ -16,6 +16,7 @@ import {
 import type { MemoryPromotionContext } from "../promotion-gate.js";
 import { sessionIdOf, userMessageIdOf } from "../../tool-execution/internal-args.js";
 import { actsWithoutUser } from "../synthetic-sessions.js";
+import { turnWasHeard } from "../../session/turn-starter.js";
 
 // Agent-facing fact tools. Sit on top of the Facts DB primitives
 // (rememberFact / updateFact / forgetFact in index-facts-mutate.ts, plus
@@ -54,7 +55,15 @@ function provenanceSource(provenance: FactProvenance): string {
   return `agent-tool:${provenance.replace("_", "-")}`;
 }
 
-function authorizedSource(provenance: FactProvenance, promotion: MemoryPromotionContext): string {
+/** The stored audit label: how the save was allowed and, when the fact is the
+ *  user's, whether the turn it was saved in was heard or typed. */
+function authorizedSource(provenance: FactProvenance, promotion: MemoryPromotionContext, sessionId: string | undefined): string {
+  const source = grantedSource(provenance, promotion);
+  const isTheUsers = promotion.origin === "user_statement" || provenance === "user_statement";
+  return isTheUsers ? userStatementSource(source, turnWasHeard(sessionId)) : source;
+}
+
+function grantedSource(provenance: FactProvenance, promotion: MemoryPromotionContext): string {
   if (promotion.origin === "user_statement") return "agent-tool:user-statement";
   // Tainted-session save: checked BEFORE the tool-observation branch so a
   // tainted "tool observation" cannot shed the label. The prefix is what
@@ -192,7 +201,7 @@ function rememberTool(memory: MemoryIndex) {
           const result = memory.rememberFact(gated, {
             kind,
             confidence,
-            sourceFile: authorizedSource(provenance, promotion),
+            sourceFile: authorizedSource(provenance, promotion, sessionIdOf(args)),
             promotion,
             sourceMessageId: userMessageIdOf(args),
             by: actorOf(args),
@@ -227,7 +236,7 @@ function rememberTool(memory: MemoryIndex) {
           kind,
           confidence,
           sourceMessageId: userMessageIdOf(args),
-          sourceFile: authorizedSource(provenance, promotion),
+          sourceFile: authorizedSource(provenance, promotion, sessionIdOf(args)),
           target,
           by: actorOf(args),
         });
@@ -320,7 +329,7 @@ export function createFactsTools(memory: MemoryIndex) {
           const result = memory.updateFact(query, gated, {
             kind,
             confidence,
-            sourceFile: authorizedSource(provenance, promotion),
+            sourceFile: authorizedSource(provenance, promotion, sessionIdOf(args)),
             promotion,
             sourceMessageId: userMessageIdOf(args),
             by: actorOf(args),

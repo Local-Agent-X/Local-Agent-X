@@ -67,7 +67,7 @@ afterAll(() => {
  *  these rows before it. The save itself always goes through. */
 async function labelOf(
   rows: ChatCompletionMessageParam[],
-  turn: { startedBy?: TurnStarter; callContext?: CallContext; runId?: string; typedMidRun?: string[] } = {},
+  turn: { startedBy?: TurnStarter; callContext?: CallContext; runId?: string; typedMidRun?: string[]; spoken?: true } = {},
 ): Promise<"user" | "model"> {
   if (turn.startedBy) {
     expect(getTurnRegistry().acquireTurn(session, new AbortController(), "chat")).toBe(true);
@@ -87,7 +87,7 @@ async function labelOf(
   expect(saved.isError, saved.content).toBeFalsy();
   const [fact] = memory.recallByKind("observation");
   expect(fact.content).toContain("Tacoma");
-  expect(fact.sourceFile === "agent-tool:user-statement").toBe(fact.provenance === "user_statement");
+  expect(fact.sourceFile === (turn.spoken ? "agent-tool:user-statement:heard" : "agent-tool:user-statement")).toBe(fact.provenance === "user_statement");
   return fact.provenance === "user_statement" ? "user" : "model";
 }
 
@@ -97,12 +97,13 @@ describe("a turn the owner typed", () => {
   });
 
   // A spoken turn is recorded as the owner's (server/voice-turn-guard.ts
-  // claimVoiceTurn) and its row is the transcript, so it reads the same.
+  // claimVoiceTurn) and its row is the transcript, so it reads the same, and the
+  // stored source says it was heard.
   it("counts a spoken turn's transcript", async () => {
     const { claimVoiceTurn } = await import("../server/voice-turn-guard.js");
     const slot = await claimVoiceTurn(session, new AbortController().signal);
     expect(slot).not.toBeNull();
-    expect(await labelOf([user(SAID)])).toBe("user");
+    expect(await labelOf([user(SAID)], { spoken: true })).toBe("user");
   });
 
   it("is still read when the harness added rows after the message", async () => {

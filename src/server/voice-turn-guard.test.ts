@@ -42,7 +42,7 @@ describe("claimVoiceTurn — the session's one turn slot", () => {
   it("puts the owner on record as the one who started the spoken turn, for as long as it runs", async () => {
     const id = sid(); opened.push(id);
     const slot = await claimVoiceTurn(id, new AbortController().signal);
-    expect(turnStarterOf(id)).toEqual({ who: "owner" });
+    expect(turnStarterOf(id)).toEqual({ who: "owner", heard: true });
     slot!.release();
     expect(turnStarterOf(id)).toBeNull();
   });

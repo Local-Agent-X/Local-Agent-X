@@ -13,7 +13,7 @@ import {
 import { compactProfileIfOverCap } from "./personality-confirmed.js";
 import { stripHarnessScaffolding } from "../sanitize.js";
 import { createUserEvidenceCapability, TAINTED_SOURCE_SUFFIX, type MemoryPromotionContext } from "./promotion-gate.js";
-import { TAINTED_FACT_SOURCE_PREFIX } from "./fact-provenance-label.js";
+import { TAINTED_FACT_SOURCE_PREFIX, userStatementSource } from "./fact-provenance-label.js";
 import { externalContentVerdict } from "../data-lineage/external.js";
 
 import { createLogger } from "../logger.js";
@@ -121,6 +121,8 @@ export async function autoExtractAndSave(
   sessionId?: string,
   hasExternalTaint?: boolean,
   userMessageId?: string,
+  /** The message is a transcript of what the user said aloud. */
+  heard = false,
 ): Promise<void> {
   // Session-level external-content gate (D6), decided PER FACT. When the
   // SESSION ingested external content (web/http/browser/MCP; see
@@ -138,7 +140,10 @@ export async function autoExtractAndSave(
   // remember/memory_save tool calls are unchanged (gated + provenance-marked).
   const sid = sessionId ?? "default";
   const promotionSource = hasExternalTaint ? `auto-extract${TAINTED_SOURCE_SUFFIX}` : "auto-extract";
-  const factSourceFile = hasExternalTaint ? `${TAINTED_FACT_SOURCE_PREFIX}-user-statement` : "agent-tool:user-statement";
+  const factSourceFile = userStatementSource(
+    hasExternalTaint ? `${TAINTED_FACT_SOURCE_PREFIX}-user-statement` : "agent-tool:user-statement",
+    heard,
+  );
   const clearsExternalContent = (content: string, target: string, key: string): boolean => {
     // Only the Facts DB carries per-row provenance to recall time (the rule
     // isFactDbPromotion encodes for explicit saves): a profile file or the

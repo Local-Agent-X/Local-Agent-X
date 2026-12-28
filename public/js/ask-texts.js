@@ -6,18 +6,22 @@
 // writes none of its own; it puts the server's into its page with this.
 //
 // put(node, pick) fills `node` once the texts are here; load() hands them over,
-// or null when they can't be read.
+// or null when they can't be read, or have not come after WAIT_MS. Only turning
+// a freedom ON may wait for them: turning one off never does.
 //
 // External deps: apiFetch (shared-api.js).
 window.laxAskTexts = (function () {
   var UNREAD = 'Could not load what this does. Open the settings again.';
+  var WAIT_MS = 10000;
   var loading = null;
 
   function load() {
     if (!loading) {
-      loading = apiFetch('/api/autonomy/texts')
+      var late = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, WAIT_MS); });
+      var read = apiFetch('/api/autonomy/texts')
         .then(function (res) { return res && res.ok ? res.json() : null; })
-        .catch(function () { return null; })
+        .catch(function () { return null; });
+      loading = Promise.race([read, late])
         .then(function (texts) { if (!texts) loading = null; return texts; });
     }
     return loading;

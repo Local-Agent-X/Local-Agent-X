@@ -39,13 +39,19 @@ async function setFileAccessMode(mode) {
 
 let savedAutonomyProfile = null;
 
-async function showAutonomyProfile(profile) {
+/** What the profile does is filled in when the words come: which one is chosen,
+ *  and choosing another, never waits for them. */
+function showAutonomyProfile(profile) {
   savedAutonomyProfile = profile;
   const select = document.getElementById('cfg-autonomy-profile');
   if (select) select.value = profile;
   const status = document.getElementById('autonomy-profile-status');
-  const texts = await window.laxAskTexts.load();
-  if (status) status.textContent = texts?.profiles[profile]?.status || 'Could not load the words for this profile.';
+  if (!status) return;
+  status.textContent = '\u2026';
+  window.laxAskTexts.load().then((texts) => {
+    if (status.textContent !== '\u2026' || savedAutonomyProfile !== profile) return;
+    status.textContent = texts?.profiles[profile]?.status || 'Could not load the words for this profile.';
+  });
 }
 
 /** Each profile wherever one is chosen, with what it asks before. */
@@ -60,7 +66,7 @@ async function setAutonomyProfile(profile) {
   const commandMode = profile === 'Agent in Command';
   const risks = commandMode ? (await window.laxAskTexts.load())?.profiles[profile]?.confirm : undefined;
   if (commandMode && !risks) {
-    if (savedAutonomyProfile) await showAutonomyProfile(savedAutonomyProfile);
+    if (savedAutonomyProfile) showAutonomyProfile(savedAutonomyProfile);
     const status = document.getElementById('autonomy-profile-status');
     if (status) status.textContent = 'Could not load what Agent in Command does, so it was not turned on.';
     return;
@@ -83,9 +89,9 @@ async function setAutonomyProfile(profile) {
     });
     if (!response.ok) throw new Error('Could not save the autonomy profile.');
     const saved = await response.json();
-    await showAutonomyProfile(saved.profile);
+    showAutonomyProfile(saved.profile);
   } catch {
-    if (savedAutonomyProfile) await showAutonomyProfile(savedAutonomyProfile);
+    if (savedAutonomyProfile) showAutonomyProfile(savedAutonomyProfile);
     const status = document.getElementById('autonomy-profile-status');
     if (status) status.textContent = 'Could not save the autonomy profile.';
   } finally {
@@ -101,8 +107,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const res = await apiFetch('/api/autonomy/profile');
     if (!res.ok) return;
     const s = await res.json();
-    if (s?.profile) await showAutonomyProfile(s.profile);
-    await describeAutonomyProfiles();
+    if (s?.profile) showAutonomyProfile(s.profile);
+    void describeAutonomyProfiles();
   } catch {} finally {
     if (select) select.disabled = false;
   }

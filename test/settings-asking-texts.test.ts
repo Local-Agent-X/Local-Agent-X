@@ -73,6 +73,44 @@ describe("the profile menu", () => {
   });
 });
 
+describe("when the words never come", () => {
+  async function opened(current: string): Promise<{ page: Record<string, (...args: unknown[]) => Promise<void>>; menu: HTMLSelectElement }> {
+    const usual = w.apiFetch;
+    w.apiFetch = (path: string, init?: { method?: string }) =>
+      path === "/api/autonomy/texts" ? new Promise(() => {}) : path === "/api/autonomy/profile" && !init?.method ? Promise.resolve(answer({ profile: current })) : usual(path, init);
+    document.body.innerHTML = `<select id="cfg-autonomy-profile" data-autonomy-profiles><option value="Power">Power</option><option value="Agent in Command">Agent in Command</option></select><div id="autonomy-profile-status"></div>`;
+    script("ask-texts.js", "null");
+    const added = vi.spyOn(document, "addEventListener");
+    const page = script("settings-file-access.js", "{ setAutonomyProfile }");
+    for (const [event, ready] of added.mock.calls) if (event === "DOMContentLoaded") void (ready as () => unknown)();
+    await settle();
+    return { page, menu: document.getElementById("cfg-autonomy-profile") as HTMLSelectElement };
+  }
+
+  it("the menu still shows the profile, and Agent in Command can be turned off", async () => {
+    const { page, menu } = await opened("Agent in Command");
+    expect([menu.value, menu.disabled]).toEqual(["Agent in Command", false]);
+    void page.setAutonomyProfile("Power");
+    await settle();
+    expect(posts).toEqual([{ path: "/api/autonomy/profile", profile: "Power", acceptedAgentInCommand: false }]);
+    expect([menu.value, menu.disabled]).toEqual(["Power", false]);
+  });
+
+  it("it is not turned on, and says so after a wait", async () => {
+    const { page, menu } = await opened("Power");
+    vi.useFakeTimers();
+    try {
+      script("ask-texts.js", "null");
+      const asked = page.setAutonomyProfile("Agent in Command");
+      await vi.advanceTimersByTimeAsync(10_000);
+      await asked;
+    } finally { vi.useRealTimers(); }
+    expect(posts).toEqual([]);
+    expect(menu.value).toBe("Power");
+    expect(document.getElementById("autonomy-profile-status")!.textContent).toContain("was not turned on");
+  });
+});
+
 describe("a personal agent's settings", () => {
   const AGENT = {
     id: "a1", name: "Rita", icon: "", instructions: "", connectors: [], tools: [], trustedSites: ["shop.test"],

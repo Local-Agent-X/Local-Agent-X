@@ -116,6 +116,21 @@ describe("question-turn gate", () => {
     expect(call(op, "bash", { command: "npx tsx eval/scoreboard/run.mjs" }).outcome.kind).toBe("continue");
   });
 
+  it("a mid-turn message the lists cannot read lifts the refusal", () => {
+    const op = turn("is the eval still running?");
+    midTurn(op, "ок, можешь перезапустить?");
+    expect(isQuestionOnlyTurn(op)).toBe(false);
+    const { outcome, ctx } = call(op, "bash", { command: "npx tsx eval/scoreboard/run.mjs" });
+    expect(outcome.kind).toBe("continue");
+    expect(ctx.coordinationNote).toContain("question mark");
+  });
+
+  it("a tool search never carries the note: its result is parsed for the tools it loaded", () => {
+    expect(allowedWhileAnswering("tool_search", { query: "email" })).toBe(true);
+    const { ctx } = call(turn("Можешь отправить письмо?"), "tool_search", { query: "email" });
+    expect(ctx.coordinationNote).toBeUndefined();
+  });
+
   it("a question asked mid-turn into a turn doing work never draws the line", () => {
     const op = turn("fix the codex rows of the eval");
     midTurn(op, "is it still running?");
@@ -149,5 +164,58 @@ describe("question-turn gate", () => {
     // "You see that folder that's open called PJ Docs?" had its window list refused (2026-12-18).
     for (const action of ["windows", "controls", "zoom", "screen_size", "position"]) expect(allowedWhileAnswering("computer", { action }), action).toBe(true);
     for (const action of ["click", "type", "press", "switch_to", "open_app", "scroll"]) expect(allowedWhileAnswering("computer", { action }), action).toBe(false);
+  });
+});
+
+/** The gate's reading before unread messages were told apart, frozen here: what it let through must stay let through. */
+function readAsQuestionBefore(message: string): boolean {
+  const text = message.trim();
+  if (!/\?[\s)"'*_]*$/.test(text)) return false;
+  if (/\b(?:can|could|would|will|won't|cant|can't|couldn't|wouldn't)\s+(?:you|u|we)\b|\b(?:let'?s|lets)\b|\bplease\b|\bpls\b|\bplz\b|\bfor\s+me\b|\bdo\s+it\b/i.test(text)) return false;
+  const verbs = new Set(["fix", "send", "build", "push", "delete", "restart", "run"]);
+  const filler = new Set(["ok", "so", "and", "now", "yes"]);
+  return !text.split(/(?<=[.!?;:\n])\s+|\n+/).filter(Boolean).some((s) =>
+    verbs.has(s.toLowerCase().replace(/[^a-z'\s-]/g, " ").split(/\s+/).filter(Boolean).find((w) => !filler.has(w)) ?? ""));
+}
+
+describe("generated mixed messages", () => {
+  // Every word the pieces hold that the frozen copy's shortened lists need is in them.
+  const PIECES = {
+    other: ["Анна,", "да,", "ок", "можешь", "отправить", "письмо", "东京", "你能发吗", "カード", "البريد", "ईमेल", "Ошибка: файл не найден\n", "«Привет»", "エラーが発生しました\n\n"],
+    latin: [
+      "fix", "send", "build", "push", "restart", "the", "is", "whats", "it", "status", "ok", "so", "please", "can you", "let's", "do it", "for me", "eta.",
+      "Fix", "Send", "Is", "Who's", "What's", "Status", "OK", "Meaning", "IS", "WHATS THE STATUS", "FIX", "PLEASE",
+      "r u", "u", "A", "follow-up", "re-run", "e-mail", "and/or", "w/", "résumé", "café", "Ana", "IT", "iPhone", "don’t",
+      "Анна's", "Анна’s", "你能把README更新吗", "请push代码", "东京office", "μs", "10kΩ", "v2", "build...",
+    ],
+    spanish: ["¿puedes", "(¿puedes", "¿¿puedes", "¿Qué"],
+    neither: ["я", "hello.py", "node_modules", "ana@example.com", "v2.1", "b2b", "https://example.com/a?id=ab", "5", "Ω", "ಠ_ಠ", "ツ", "✅", "—", "¿"],
+  };
+  type Kind = keyof typeof PIECES;
+  const KINDS = Object.keys(PIECES) as Kind[];
+  let seed = 7;
+  const pick = <T>(from: readonly T[]): T => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return from[(seed >>> 16) % from.length];
+  };
+
+  it("refuses exactly what it refused before, less the messages with nothing for the lists to read", () => {
+    const seen = { refused: 0, noted: 0, letThrough: 0 };
+    for (let i = 0; i < 20_000; i++) {
+      const parts = Array.from({ length: pick([1, 2, 3, 4, 5]) }, () => {
+        const kind = pick(KINDS);
+        return { kind, text: pick(PIECES[kind]) };
+      });
+      const message = parts.map((p) => p.text + pick([" ", " ", " ", ". ", "\n"])).join("").trimEnd() + pick(["?", "?", "?", "??", "?)", " ?", "", "."]);
+      const has = (kind: Kind) => parts.some((p) => p.kind === kind);
+      const unread = has("spanish") || (has("other") && !has("latin"));
+      const before = readAsQuestionBefore(message);
+
+      const { outcome, ctx } = call(turn(message), "write", { path: "x", content: "y" });
+      const now = outcome.kind === "halt" ? "refused" : ctx.coordinationNote ? "noted" : "letThrough";
+      expect([message, now]).toEqual([message, !before ? "letThrough" : unread ? "noted" : "refused"]);
+      seen[now]++;
+    }
+    for (const count of Object.values(seen)) expect(count).toBeGreaterThan(500);
   });
 });

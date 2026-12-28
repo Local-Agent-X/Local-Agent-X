@@ -2,7 +2,7 @@
 // past messages ending in "?", 573 read as questions; none of those ordered a
 // change). The two lists pin the line both ways.
 import { describe, expect, it } from "vitest";
-import { asksOnly } from "./question-turn.js";
+import { asksOnly, unreadByTheLists } from "./question-turn.js";
 
 describe("asksOnly", () => {
   it.each([
@@ -50,5 +50,42 @@ describe("asksOnly", () => {
     expect(asksOnly("is the eval still running")).toBe(false);
     expect(asksOnly("What's next? Start the baseline run.")).toBe(false);
     expect(asksOnly("")).toBe(false);
+  });
+});
+
+describe("unreadByTheLists", () => {
+  it.each([
+    "Можешь отправить письмо?", "Можешь исправить hello.py?", "Можешь удалить node_modules?", "Можешь открыть отчёт.docx?",
+    "Можешь скачать https://example.com/how-to?id=ab?", "Можешь написать ana@example.com?", "Можешь поставить v2.1?",
+    "你能把这封邮件发给安娜吗?", "请更新hello.py吗?", "これをカードに書いて?", "빌드 끝났어?", "क्या आप यह ईमेल भेज सकते हैं?", "هل يمكنك إرسال البريد إلى آنا?",
+    "¿Puedes enviar el correo a Ana?", "¿Puedes enviar el correo a Ana??", "¿¿Puedes enviarlo??", "Escribe a Ana, ¿puedes hacerlo?",
+    "No me gusta el título. ¿Puedes cambiarlo?", "¿Viste el correo? ¿Puedes responderlo?",
+  ])("nothing for the lists to read: %s", (message) => {
+    expect(asksOnly(message)).toBe(true);
+    expect(unreadByTheLists(message)).toBe(true);
+  });
+
+  it.each([
+    "is Анна's order late?", "whats 东京 weather?", "hasnt Анна replied?", "Анна order status?", "news from Анна?",
+    "latency 5 μs normal?", "whats Ω?", "10 kΩ or 4.7 kΩ?", "ΔT = 5?", "Ω?",
+    "¯\\_(ツ)_/¯ tests green?", "ಠ_ಠ tests failing?", "ಠ_ಠ?",
+    "Привет\nmeaning?", "Ошибка: файл не найден\n\ncause?", "what does \"Можешь отправить письмо?\" mean?", "status... Анна?", "eval...Анна?",
+    "eval status ¿ is it still running?", "eval running ¿?", "eta¿?", "how do I type ¿?",
+    "Who's Анна?", "Is Анна OK?", "Анна follow-up?", "Анна Status?", "r u Анна?", "Привет\nMeaning?", "Анна's?", "ETA Анна?", "Анна résumé?",
+    "Анна and/or Иван?", "东京office?", "Анна report.?", "status.\nАнна?", "ок v2?",
+    "Eta?", "status?", "Tessa résumé?", "",
+  ])("an English question had words to read: %s", (message) => {
+    expect(unreadByTheLists(message)).toBe(false);
+  });
+
+  it("what the rule costs", () => {
+    // Still refused.
+    for (const message of ["Можешь проверить staging?", "Можешь отправить письмо в IT отдел?", "你能把README更新吗?", "Ana, можешь отправить письмо?", "hi, можешь отправить письмо?", "Kannst du die Mail an Ana schicken?", "Puedes enviar el correo a Ana?"]) {
+      expect([message, asksOnly(message), unreadByTheLists(message)]).toEqual([message, true, false]);
+    }
+    // Let through with a note.
+    for (const message of ["Анна?", "东京?", "Анна report.pdf?", "Привет.Meaning?", "¿is the eval still running?", "what does ¿Qué tal? mean?"]) {
+      expect([message, unreadByTheLists(message)]).toEqual([message, true]);
+    }
   });
 });

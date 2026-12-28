@@ -26,7 +26,7 @@ import { outsideMessageOpensTurn } from "./unnamed-delete-gate.js";
 import { isHarnessRow } from "../harness-rows.js";
 import { createLogger } from "../logger.js";
 import { DISCOVERY_TOOL } from "../tools/tier-tool-set.js";
-import { questionTurnGate } from "./question-turn-gate.js";
+import { questionTurnGate, withoutUnreadQuestionNote } from "./question-turn-gate.js";
 import { declareProcessLocalState } from "../session/process-local-state.js";
 
 const logger = createLogger("tool-execution.resolve");
@@ -306,7 +306,7 @@ export const resolvePhase: Phase = async (ctx) => {
   // user missed the first prompt.
   const dup = SESSION_REPEAT_SKIP_TOOLS.has(tc.name) ? null : findPriorIdenticalResult(tc, priorMessages || []);
   if (dup) {
-    const hint = `${REPEATED_CALL_NOTE}${withoutRepeatNote(dup.result)}`;
+    const hint = `${REPEATED_CALL_NOTE}${withoutUnreadQuestionNote(withoutRepeatNote(dup.result))}`;
     onEvent?.({ type: "tool_end", toolName: tc.name, toolCallId: tc.id, result: hint, allowed: true, status: "ok" });
     logRetry({ kind: "custom", sessionId, tool: tc.name, detail: { reason: "session-repeat", priorTurn: dup.turnIndex } });
     ctx.msgs.push(toolMessage(tc.id, ok(hint), hint));

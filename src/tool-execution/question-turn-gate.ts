@@ -25,6 +25,15 @@
 // running?" had its local health GET refused, and the agent told the owner to
 // ask again; every refusal in the log that week was a GET like it.
 //
+// A message the English lists had nothing to read in ("Можешь отправить
+// письмо?", unreadByTheLists) may be a request, so nothing is refused on its turn: the call runs, and the
+// first result that could have changed something carries UNREAD_QUESTION_NOTE.
+// The note is the dispatcher's own kind (`ctx.coordinationNote`, which
+// audit-tool-call.ts puts on the text the model gets, not on the result). It
+// comes once a turn, counted when it reached a result: a call that ended without
+// it (a card answered no, another agent's clash note in its place) leaves it for
+// the next.
+//
 // Whose words open the turn: `op.task`, the message that started it, fixed at
 // op creation. A message the user sends while it runs can lift the line ("ok,
 // do it"): any mid-turn message that is not itself only a question does. A
@@ -43,7 +52,7 @@ import { readOp } from "../ops/op-store.js";
 import { OP_TYPE } from "../ops/op-types.js";
 import { readOpMessages } from "../canonical-loop/index.js";
 import { isMidTurnMessageRow, MID_TURN_TEXT_PREFIX } from "../canonical-loop/public/message-ids.js";
-import { asksOnly } from "./question-turn.js";
+import { asksOnly, unreadByTheLists } from "./question-turn.js";
 import { allowedInPlanMode } from "../tools/plan-tools.js";
 import { hasCapability, policyRowOf, requestMethodOf } from "../tool-registry.js";
 import { createLogger } from "../logger.js";
@@ -62,18 +71,30 @@ function midTurnMessages(operationId: string): string[] {
     });
 }
 
+/** How the turn's own words read. "question": a person opened it with a
+ *  question and has not since asked, mid-turn, for something to be done.
+ *  "unread": the same as far as the English lists can tell, but they had
+ *  nothing to read in one of those messages, so it may be asking for work. */
+type TurnReading = "question" | "unread" | "other";
+
+function turnReading(operationId: string | undefined): TurnReading {
+  if (!operationId) return "other";
+  let op: ReturnType<typeof readOp> = null;
+  try { op = readOp(operationId); } catch { return "other"; /* unreadable op: not known to be a question */ }
+  if (!op || !ASKED_BY_A_PERSON.has(op.type)) return "other";
+  if (op.taskProvenance && op.taskProvenance !== "user") return "other";
+  // An op read back from disk may carry no task text (an older record, a
+  // fixture): no words, no question.
+  if (typeof op.task !== "string" || !asksOnly(op.task)) return "other";
+  const later = midTurnMessages(operationId);
+  if (!later.every(asksOnly)) return "other";
+  return [op.task, ...later].some(unreadByTheLists) ? "unread" : "question";
+}
+
 /** True when this op is a turn a person opened with a question and has not
  *  since asked, mid-turn, for something to be done. */
 export function isQuestionOnlyTurn(operationId: string | undefined): boolean {
-  if (!operationId) return false;
-  let op: ReturnType<typeof readOp> = null;
-  try { op = readOp(operationId); } catch { return false; /* unreadable op: not known to be a question */ }
-  if (!op || !ASKED_BY_A_PERSON.has(op.type)) return false;
-  if (op.taskProvenance && op.taskProvenance !== "user") return false;
-  // An op read back from disk may carry no task text (an older record, a
-  // fixture): no words, no question.
-  if (typeof op.task !== "string" || !asksOnly(op.task)) return false;
-  return midTurnMessages(operationId).every(asksOnly);
+  return turnReading(operationId) === "question";
 }
 
 const FETCH_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -94,10 +115,44 @@ export function allowedWhileAnswering(name: string, args: Record<string, unknown
   return allowedInPlanMode(name, args) || fetchesOnly(name, args) || policyRowOf(name)?.memoryWrite === true;
 }
 
+/** What the agent is told on a turn whose message the reader could not read. */
+export const UNREAD_QUESTION_NOTE =
+  "[The user's message ends in a question mark, so a question may be all they asked. If so, answer it before changing anything more. If it asks for this work, carry on.]";
+
+/** A replayed result without the note, which spoke of the turn that first got it. */
+export function withoutUnreadQuestionNote(result: string): string {
+  return result.replace(`${UNREAD_QUESTION_NOTE}\n`, "").replace(`\n${UNREAD_QUESTION_NOTE}`, "").replace(UNREAD_QUESTION_NOTE, "");
+}
+
+/** Each turn's last call given the note: the messages it ends with, which show
+ *  whether the note reached the model. In memory: a turn that outlives the
+ *  process is told once more. */
+const noted = new Map<string, ToolCallContext["msgs"]>();
+const NOTED_CAP = 200;
+
+/** Did the note reach a result, or is the call that carries it still running? */
+function alreadyNoted(operationId: string): boolean {
+  const msgs = noted.get(operationId);
+  if (!msgs) return false;
+  return msgs.length === 0 || msgs.some((m) => typeof m.content === "string" && m.content.includes(UNREAD_QUESTION_NOTE));
+}
+
+function noteUnreadQuestion(ctx: ToolCallContext, operationId: string): void {
+  if (alreadyNoted(operationId)) return;
+  if (!noted.has(operationId) && noted.size >= NOTED_CAP) noted.delete(noted.keys().next().value!);
+  noted.set(operationId, ctx.msgs);
+  ctx.coordinationNote = UNREAD_QUESTION_NOTE;
+  logger.info(`[question-turn] ${ctx.tc.name} noted: the user's message ends in a question mark and was not read (op ${operationId})`);
+}
+
 /** Refuse a call that would change something on a turn that answers a
- *  question. Called by the resolve phase, after plan mode. */
+ *  question; on one whose message could not be read, let it run with a note.
+ *  Called by the resolve phase, after plan mode. */
 export function questionTurnGate(ctx: ToolCallContext): PhaseOutcome {
-  if (allowedWhileAnswering(ctx.tc.name, ctx.args) || !isQuestionOnlyTurn(ctx.operationId)) return CONTINUE;
+  if (allowedWhileAnswering(ctx.tc.name, ctx.args)) return CONTINUE;
+  const reading = turnReading(ctx.operationId);
+  if (reading === "unread") noteUnreadQuestion(ctx, ctx.operationId!);
+  if (reading !== "question") return CONTINUE;
   logger.info(`[question-turn] ${ctx.tc.name} refused: the turn answers a question (op ${ctx.operationId})`);
   const result = blocked(
     "BLOCKED: The user asked a question, so this turn answers it and changes nothing: only reads are allowed " +

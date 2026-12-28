@@ -16,6 +16,11 @@
 // only when it ends in "?", carries no way of asking for something done, and
 // no sentence in it opens with a verb that changes something. A read request
 // that slips through ("show me my orders?") loses nothing: reads stay allowed.
+//
+// The lists are English, so finding no request in "Можешь отправить письмо?"
+// says nothing: they had no word of it to read, and the work it asked for was
+// refused. unreadByTheLists tells such a message, and the gate then refuses
+// nothing and adds a note.
 
 /** Ways of asking for something to be done, anywhere in the message. */
 const REQUEST_PHRASING = new RegExp(
@@ -68,4 +73,44 @@ export function asksOnly(message: string): boolean {
   if (REQUEST_PHRASING.test(text)) return false;
   const sentences = text.split(/(?<=[.!?;:\n])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
   return !sentences.some((s) => CHANGING_VERBS.has(firstRealWord(s)));
+}
+
+/** Two letters in a row of a script other than Latin, inside a longer token too
+ *  (Chinese puts no spaces between words). A lone Ω, or the one in "kΩ", is a sign.
+ *  By script extensions (scx), so the ー of カード counts as Japanese. */
+const OTHER_SCRIPT_RUN = /(?:(?![\p{scx=Latin}\p{scx=Common}\p{scx=Inherited}])\p{L}\p{M}*){2}/u;
+
+/** A file name, an address or a version: a token with a dot, an underscore or an
+ *  @ inside it, or digits between its letters. A dot that ends a word is not inside. */
+const NAME_TOKEN = /(?<=[\p{L}\p{M}\p{N}])[._@](?=[\p{L}\p{N}])|(?<=[\p{L}\p{M}])\p{N}+(?=\p{L})/u;
+
+/** Any Latin letter that is not in such a token. Which Latin words are English is
+ *  not judged: a capital, a hyphen, an accent or a single letter ("r u") is typed
+ *  in English questions as well. */
+function hasLatinText(text: string): boolean {
+  return text.split(/\s+/).some((token) => /\p{Script=Latin}/u.test(token) && !NAME_TOKEN.test(token));
+}
+
+/** A question opened the Spanish way: ¿ straight before a letter, where a sentence or a clause can start. */
+const OPENED_IN_SPANISH = /(?:^|[\s\p{P}])¿(?=\p{L})/u;
+
+/**
+ * True when the English lists had nothing in this message to read, so that
+ * asksOnly's yes is no evidence. Either
+ *   - it has text in another script and no Latin letter outside a file name, an
+ *     address or a version; or
+ *   - it opens a question with "¿".
+ *
+ * What that costs. Still refused: a request that names anything in Latin letters
+ * ("Можешь отправить письмо в IT отдел?"), and one in Latin letters with no "¿"
+ * ("Kannst du die Mail schicken?"), which nothing here tells from "Eta?". Let
+ * through with a note: a lone name ("Анна?", "东京?"), a name beside a file
+ * ("Анна report.pdf?"), an English word glued by a dot to another script
+ * ("Привет.Meaning?"), and an English question opened with "¿" or quoting one
+ * ("¿is the eval still running?", "what does ¿Qué tal? mean?").
+ */
+export function unreadByTheLists(message: string): boolean {
+  const text = message.trim();
+  if (OPENED_IN_SPANISH.test(text)) return true;
+  return OTHER_SCRIPT_RUN.test(text) && !hasLatinText(text);
 }

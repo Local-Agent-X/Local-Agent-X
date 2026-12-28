@@ -22,6 +22,7 @@ import type { NudgeMetadata } from "../middlewares/types.js";
 import { firedResultFire, recordGuardFire, type GuardFire } from "./guard-fire.js";
 import { consumeNudgeBudget } from "./nudge-budget.js";
 import { gateBodyScope } from "./decide-outcome-gate-contract.js";
+import { NOTE_IS_NOT_THEIR_YES } from "../../harness-text.js";
 import { insideWatch } from "../../llm-dispatch/ask-watch.js";
 import { createLogger } from "../../logger.js";
 
@@ -71,7 +72,7 @@ export function appendNudgeAsUserMessage(
     // the user typed it. Adapters' canonicalToTransport only emits
     // `content.text` so the `kind` marker stays on our side of the wire.
     role: "user",
-    content: { text: message, kind: "nudge", ...metadata },
+    content: { text: `${message}\n\n${NOTE_IS_NOT_THEIR_YES}`, kind: "nudge", ...metadata },
     createdAt: new Date().toISOString(),
   };
   appendOpMessage(row);

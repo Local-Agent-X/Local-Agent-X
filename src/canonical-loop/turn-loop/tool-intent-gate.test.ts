@@ -9,6 +9,7 @@ vi.mock("../event-emitter.js", () => ({ emit: vi.fn(), emitErrorOnce: vi.fn() })
 import { runToolIntentGate, honestToolIntentTerminal } from "./tool-intent-gate.js";
 import { COMPLETION_GATES } from "./decide-outcome-gates.js";
 import { WIRE_FORMAT_NUDGE } from "./nudges.js";
+import { NOTE_IS_NOT_THEIR_YES } from "../../harness-text.js";
 import { findTextToolCallRanges } from "../adapters/tool-call-text-syntaxes.js";
 import { appendOpMessage } from "../store.js";
 import { getToolsForOp } from "../runtime.js";
@@ -20,6 +21,9 @@ import type { ToolDescriptor } from "../adapter-contract.js";
 const appended = vi.mocked(appendOpMessage);
 const tools = vi.mocked(getToolsForOp);
 const gate = COMPLETION_GATES.find(g => g.name === "unresolved-tool-intent")!;
+
+/** The note as its row holds it: the harness says beside every nudge that it is not the user's yes. */
+const WRITTEN = `${WIRE_FORMAT_NUDGE}\n\n${NOTE_IS_NOT_THEIR_YES}`;
 
 /** The nudge rows the wrapper appended, as (opId, turnIdx, text, role). */
 function nudges(): Array<[string, number, string, string]> {
@@ -62,7 +66,7 @@ describe("unresolved-tool-intent gate (wrapper in the completion-gate table)", (
   it("incident text with no dispatched call → re-opens once, nudging turn+1 with the canonical wire-format text", async () => {
     const out = await gate.evaluate(ctx("op-a", INCIDENT));
     expect(out).toEqual({ reopen: true });
-    expect(nudges()).toEqual([["op-a", 5, WIRE_FORMAT_NUDGE, "user"]]);
+    expect(nudges()).toEqual([["op-a", 5, WRITTEN, "user"]]);
     expect(WIRE_FORMAT_NUDGE.startsWith("<wire-format-error:")).toBe(true);
   });
 
@@ -111,7 +115,7 @@ describe("unresolved-tool-intent gate (wrapper in the completion-gate table)", (
 
     const out = await gate.evaluate(ctx("op-d", text, READ_TOOL));
     expect(out).toEqual({ reopen: true });
-    expect(nudges()).toEqual([["op-d", 5, WIRE_FORMAT_NUDGE, "user"]]);
+    expect(nudges()).toEqual([["op-d", 5, WRITTEN, "user"]]);
   });
 
   it("any recognized range left in the final text is unresolved intent even beside a dispatched call of the same tool", async () => {
@@ -125,7 +129,7 @@ describe("unresolved-tool-intent gate (wrapper in the completion-gate table)", (
     appended.mockClear();
     const out = await gate.evaluate(ctx("op-f", INCIDENT, [], 1));
     expect(out).toEqual({ reopen: true });
-    expect(nudges()).toEqual([["op-f", 2, WIRE_FORMAT_NUDGE, "user"]]);
+    expect(nudges()).toEqual([["op-f", 2, WRITTEN, "user"]]);
   });
 });
 

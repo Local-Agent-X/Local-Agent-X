@@ -40,6 +40,8 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
   // trailing audio after an endpoint reset) — never a real utterance, since
   // finals come from the sidecar's own endpointed transcription.
   let inUtterance = false;
+  // When the utterance being heard began, by the sidecar or the phone's recognizer.
+  let beganAt: number | undefined;
   let nextSentenceId = 1;
   // Every piece up to this id belongs to a reply that was cancelled. The sidecar acts on
   // a cancel when its loop gets to it, which can be seconds later (it was transcribing
@@ -130,18 +132,15 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
     speaker,
     cancelTts: () => {
       cancelledThroughId = nextSentenceId - 1;
+      // Late audio_done callbacks from the killed turn don't bleed into the next. Only
+      // with a real cancel: words over a question cancel nothing, and what is left of
+      // the question still counts down to its end.
+      pendingTtsCount = 0;
       try { bridge?.cancelTTS(); } catch { /* already idle */ }
     },
     isClosed: () => closed,
     logger,
   });
-  /** Barge-in (no-op when idle): the machine aborts the turn, cancels TTS, tells the
-   *  client to drop pending audio. Our chunk counter restarts so late audio_done
-   *  callbacks from the killed turn don't bleed into the next. */
-  function interruptReply(): void {
-    machine.interrupt();
-    pendingTtsCount = 0;
-  }
   /** Sends what was said before ready, all at once: the sidecar works through it in its
    *  own process, so here it costs only the sending. */
   function sendEarlyAudio(): void {
@@ -170,6 +169,7 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
     },
     onSpeechStart: () => {
       inUtterance = true;
+      beganAt = Date.now();
       ctx.sendEvent({ type: "vad_speech_start" });
       // Barge-in waits for near-field confirmation (onMicFrame).
       bargeIn.reset();
@@ -199,9 +199,9 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
       // off the reply to the sentence before it now, and the turn carries on with both.
       // The machine ignores a final that arrives during a turn, so the second of two
       // sentences was lost. The in-process session does the same (deliverTranscript).
-      if (fromBacklog && text.trim()) interruptReply();
+      if (fromBacklog && text.trim()) machine.interrupt();
       // The machine emits the `final` event (with sttMs) after its guards.
-      void machine.handleFinalTranscript(text, ms);
+      void machine.handleFinalTranscript(text, ms, beganAt);
     },
     onAudioChunk: (pcm, sr, id /*, isFinal */) => {
       if (id <= cancelledThroughId) return;
@@ -266,7 +266,7 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
         utterance.push(new Int16Array(frame));
         utteranceSamples += frame.length;
       }
-      if (bargeIn.frame(frame)) interruptReply();
+      if (bargeIn.frame(frame)) machine.interrupt();
     },
 
     onEndOfSpeech() {
@@ -281,15 +281,19 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
       if (closed || !clientStt) return;
       const t = text.trim();
       if (!isFinal) {
-        interruptReply();
+        beganAt ??= Date.now();
+        machine.interrupt();
         if (t) ctx.sendEvent({ type: "partial", text: t });
         return;
       }
+      const saidAt = beganAt;
+      beganAt = undefined;
       if (!t) {
         machine.discardUtterance("phone heard nothing");
         return;
       }
-      void machine.handleFinalTranscript(t);
+      // With no frame before it, when they began isn't known.
+      void machine.handleFinalTranscript(t, undefined, saidAt);
     },
 
     onAttach: (attachments) => machine.attach(attachments),

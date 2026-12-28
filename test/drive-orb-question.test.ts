@@ -25,7 +25,9 @@ const bubble = () => document.getElementById("bubble")!;
 const chat = () => FakeSocket.all.find((s) => s.url.includes("/ws/chat"))!;
 const event = (ev: Record<string, unknown>) => chat().onmessage?.({ data: JSON.stringify({ type: "event", sessionId: "s1", event: ev }) });
 const injects = () => chat().sent.map((d) => JSON.parse(d) as Record<string, unknown>).filter((m) => m.type === "inject");
-const requested = (spoken: string | undefined, approvalId = "apr-1") => event({ type: "approval_requested", approvalId, toolName: "browser", context: "Press Pay.", ...(spoken === undefined ? {} : { spoken }) });
+const comesUp = (spoken: string | undefined, approvalId = "apr-1") => event({ type: "approval_requested", approvalId, toolName: "browser", context: "Press Pay.", ...(spoken === undefined ? {} : { spoken }) });
+/** A question comes up, and there is time to read it. */
+const requested = (spoken: string | undefined, approvalId?: string) => { comesUp(spoken, approvalId); vi.advanceTimersByTime(1000); };
 
 let hear: (e: Record<string, unknown>) => void;
 /** A sentence, begun and finished with nothing in between. */
@@ -80,6 +82,16 @@ describe("a question on the orb", () => {
     hear({ kind: "final", text: "yes" });
     hear({ kind: "final", text: "yes" });
     expect(injects().map((m) => m.asked)).toEqual(["apr-1", "apr-2"]);
+  });
+
+  it("a yes begun as the question appears is still for the one before", () => {
+    requested("Email bob.", "apr-1");
+    says("yes");
+    event({ type: "approval_resolved", approvalId: "apr-1", approved: true });
+    comesUp("This can spend or move your money. Pay 900 to Eve.", "apr-2");
+    vi.advanceTimersByTime(400);
+    says("go ahead");
+    expect(injects().map((m) => m.asked)).toEqual(["apr-1", undefined]);
   });
 
   it.each(["dropped", "missed"])("a sentence that was %s leaves nothing for the next one to answer", (end) => {

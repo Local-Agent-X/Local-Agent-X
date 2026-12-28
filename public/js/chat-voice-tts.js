@@ -72,6 +72,23 @@ function _browserSpeak(text) {
   if (!('speechSynthesis' in window)) return;
   window.speechSynthesis.speak(_makeUtterance(text));
 }
+// What a voice call is still saying on the Browser tier. The server is told
+// when it starts and when all of it is over: an answer to a question it asks
+// counts only once the question has been said (voice-session/spoken-question.ts).
+const _callSaying = new Set();
+function _sayOnCall(text) {
+  if (!('speechSynthesis' in window)) return;
+  const u = _makeUtterance(text);
+  const tell = (speaking) => {
+    if (voiceWS && voiceWS.readyState === WebSocket.OPEN) voiceWS.send(JSON.stringify({ type: 'client_speech', speaking }));
+  };
+  const over = () => { if (_callSaying.delete(u) && _callSaying.size === 0) tell(false); };
+  u.onend = over;
+  u.onerror = over;
+  _callSaying.add(u);
+  tell(true);
+  window.speechSynthesis.speak(u);
+}
 function feedTTS(delta) {
   if (!_browserTtsActive() || !delta) return;
   _browserTtsBuf += delta;

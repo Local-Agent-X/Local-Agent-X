@@ -38,6 +38,8 @@ export interface VoiceTurnInput {
   onToolStep?: (step: VoiceToolStep) => void;
   /** Wait for the user's next words as the answer to a question the turn just
    *  spoke (a spoken approval): they do not start a turn and do not barge in.
+   *  Resolves to "" for words that answer nothing: they began before the
+   *  question had been said in full (spoken-question.ts).
    *  Resolves null when the window closes, the turn ends, or `cancel` fires. */
   awaitAnswer?: (timeoutMs: number, cancel: AbortSignal) => Promise<string | null>;
   signal: AbortSignal;

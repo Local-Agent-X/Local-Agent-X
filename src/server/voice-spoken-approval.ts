@@ -97,7 +97,8 @@ export const ASK_AGAIN = " Sorry, should I go ahead? Yes or no.";
 export interface SpokenApprovalDeps {
   /** Speak a line on the call (it also enters the turn's stored text). */
   speak: (line: string) => void;
-  /** The user's next words, or null when the window closes, the turn ends, or
+  /** The user's next words; "" for words that began before the question had
+   *  been said in full, which answer nothing; or null when the window closes, the turn ends, or
    *  `cancel` fires. Absent where the session has nobody to answer (dictate). */
   awaitAnswer?: (timeoutMs: number, cancel: AbortSignal) => Promise<string | null>;
   /** Ends the turn's asks (a barge-in, a typed message replacing the turn). */
@@ -128,7 +129,7 @@ export function createSpokenApprovals(deps: SpokenApprovalDeps) {
       const words = await awaitAnswer(until - Date.now(), cancel);
       if (words === null || cancel.aborted) return false;
       if (isPlainRefusal(words)) return true;
-      if (told && classifySpokenAnswer(words) !== "yes") continue;
+      if (words === "" || (told && classifySpokenAnswer(words) !== "yes")) continue;
       told = true;
       deps.speak(STILL_IN_APP);
     }
@@ -161,11 +162,14 @@ export function createSpokenApprovals(deps: SpokenApprovalDeps) {
       }
       const question = spoken ? ` That needs your OK: ${spoken} Should I go ahead?` : approvalQuestion(context);
       deps.speak(question);
-      let answer = classifyOrNull(await deps.awaitAnswer(ANSWER_WINDOW_MS, cancel.signal));
-      if (answer === "unclear") {
+      let heard = await deps.awaitAnswer(ANSWER_WINDOW_MS, cancel.signal);
+      // Once more after an unclear reply, and once more again for someone who
+      // spoke over the question.
+      for (let again = 0; again < (heard === "" ? 2 : 1) && classifyOrNull(heard) === "unclear"; again++) {
         deps.speak(ASK_AGAIN);
-        answer = classifyOrNull(await deps.awaitAnswer(ANSWER_WINDOW_MS, cancel.signal));
+        heard = await deps.awaitAnswer(ANSWER_WINDOW_MS, cancel.signal);
       }
+      const answer = classifyOrNull(heard);
       // Settled elsewhere: both are a no-op on a settled ask. Turn ended (a
       // typed message, the call hung up), silence or no clear answer: nobody
       // said yes, and nobody said no.

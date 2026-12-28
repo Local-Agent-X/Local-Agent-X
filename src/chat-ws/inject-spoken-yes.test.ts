@@ -97,7 +97,13 @@ describe("a spoken yes in Handler mode", () => {
     getTurnRegistry().acquireTurn(CHAT, new AbortController(), "running");
     const waiting = card(CHAT);
     noteMessageSurface(CHAT, DRIVE_ORB_SURFACE);
-    handleInject(CHAT, "yes");
+    const yes = (asked?: string) => handleInject(CHAT, "yes", undefined, [], undefined, undefined, asked);
+    const id = getApprovalManager().soleCardForSession(CHAT)!;
+    // Begun before this question came up: the card goes on waiting.
+    yes();
+    yes("apr-the-one-before");
+    expect(getApprovalManager().soleCardForSession(CHAT)).toBe(id);
+    yes(id);
     expect((await waiting).approved).toBe(true);
     expect(drainInjects(CHAT)).toEqual([]);
   });

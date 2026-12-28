@@ -121,16 +121,7 @@ function handleVoiceWsMessage(e) {
         let m;
         while ((m = SENT.exec(_voiceBrowserTtsBuf)) !== null) {
           const sentence = _voiceBrowserTtsBuf.slice(lastCut, m.index + m[0].length).trim();
-          if (sentence && 'speechSynthesis' in window) {
-            const u = new SpeechSynthesisUtterance(sentence);
-            try {
-              const r = parseFloat(localStorage.getItem('lax_speed') || '1.0');
-              if (r > 0.4 && r < 2.5) u.rate = r;
-            } catch {}
-            const v = _browserResolveVoice();
-            if (v) u.voice = v;
-            window.speechSynthesis.speak(u);
-          }
+          if (sentence) _sayOnCall(sentence);
           lastCut = m.index + m[0].length;
         }
         if (lastCut > 0) _voiceBrowserTtsBuf = _voiceBrowserTtsBuf.slice(lastCut);
@@ -148,16 +139,7 @@ function handleVoiceWsMessage(e) {
       // Speak any leftover buffer (last sentence without terminator)
       if (voiceBrowserTtsActive) {
         const tail = _voiceBrowserTtsBuf.trim();
-        if (tail && 'speechSynthesis' in window) {
-          const u = new SpeechSynthesisUtterance(tail);
-          try {
-            const r = parseFloat(localStorage.getItem('lax_speed') || '1.0');
-            if (r > 0.4 && r < 2.5) u.rate = r;
-          } catch {}
-          const v = _browserResolveVoice();
-          if (v) u.voice = v;
-          window.speechSynthesis.speak(u);
-        }
+        if (tail) _sayOnCall(tail);
         _voiceBrowserTtsBuf = "";
       }
       voiceCutReplyEl = msg.type === 'assistant_interrupted' ? voiceCurrentMsgEl : null;

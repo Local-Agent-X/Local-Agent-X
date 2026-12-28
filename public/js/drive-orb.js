@@ -44,6 +44,10 @@ let asking = '';
 // The approval whose whole question is in the bubble. A yes names it, so the
 // server never takes one to words this window had no room for.
 let askedInFull = '';
+let askedAt = 0;          // when that question came up
+// Nobody reads a question and answers it faster: words that began sooner were
+// meant for the one before it.
+const READ_MS = 1000;
 // The approvals still waiting, in the order they came: the bubble asks the last,
 // and one settled gives its place to the one before it.
 const waitingAsks = new Map();
@@ -106,6 +110,7 @@ function ask(ev) {
     return;
   }
   askedInFull = ev.approvalId;
+  askedAt = Date.now();
   setStatus(ears && !muted ? 'Say yes or no' : IN_THE_APP);
 }
 
@@ -227,7 +232,7 @@ function say(text, askedThen) {
 }
 
 function onVoice(ev) {
-  if (ev.kind === 'speaking') { begunUnder.push(askedInFull); return; }
+  if (ev.kind === 'speaking') { begunUnder.push(Date.now() - askedAt < READ_MS ? '' : askedInFull); return; }
   // Every sentence ends in one of these, in the order they were said.
   const asked = ['final', 'dropped', 'missed'].includes(ev.kind) ? begunUnder.shift() : undefined;
   if (ev.kind === 'partial') showHeard(`${ev.text.toLowerCase()}\u2026`, 0);

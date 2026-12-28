@@ -21,6 +21,7 @@ import type { VoiceSessionContext } from "../audio-ws.js";
 import type { VoiceTurnRunner } from "./types.js";
 import { createUtteranceMedia, type UtteranceMedia } from "./utterance-media.js";
 import { createCameraWatch, noteInChat, registerCameraWatch, unregisterCameraWatch, type WatchCheck } from "./camera-watch.js";
+import { createSpokenQuestion } from "./spoken-question.js";
 import { collapseLoopedRepeats, stripTranscriptNoise } from "../transcript-noise.js";
 import { runForSession } from "../../session/private-session.js";
 
@@ -70,6 +71,8 @@ export interface VoiceTurnMachineDeps {
   /** Cancel in-flight TTS on barge-in (tts.cancel / bridge.cancelTTS). */
   cancelTts: () => void;
   isClosed: () => boolean;
+  /** The client says the reply itself, and reports it (clientSpeech). */
+  clientSpeaks?: boolean;
   logger: TurnLogger;
   /** What the user showed the agent, to go with their next words (a fresh holder when
    *  omitted; tests pass one with their own clock). */
@@ -80,8 +83,10 @@ export interface VoiceTurnMachineDeps {
 
 export interface VoiceTurnMachine {
   /** Run a turn from an authoritative final transcript. `sttMs` (when the
-   *  engine measured it) rides along on the `final` event + timing log. */
-  handleFinalTranscript(rawText: string, sttMs?: number): Promise<void>;
+   *  engine measured it) rides along on the `final` event + timing log.
+   *  `beganAt`: when the user started saying it, where that is known: a
+   *  question's answer has to begin after the question (spoken-question.ts). */
+  handleFinalTranscript(rawText: string, sttMs?: number, beganAt?: number): Promise<void>;
   /** The utterance that just ended will never be a turn (the engine dropped it
    *  as far-field or too short, or it transcribed to nothing). */
   discardUtterance(reason: string): void;
@@ -91,6 +96,8 @@ export interface VoiceTurnMachine {
   noteAudioShipped(ms: number): void;
   /** Engine's TTS queue drained (in-process onIdle / GPU last audio_done). */
   markTtsDrained(): void;
+  /** The client started saying the reply itself, or has said all of it. */
+  clientSpeech(speaking: boolean): void;
   /** Speak a server-initiated line (op finished / needs input). Speaks now if
    *  idle; otherwise queues and drains at the next turn boundary so it never
    *  cuts off a live reply or the user. */
@@ -155,7 +162,7 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
   // A question the turn spoke and is waiting on (a spoken approval): the
   // user's next final is its answer, not a new turn, and their speaking is
   // not a barge-in.
-  let answerWaiter: ((text: string | null) => void) | null = null;
+  const question = createSpokenQuestion();
 
   function clearTimer(): void {
     if (pendingClearTimer) { clearTimeout(pendingClearTimer); pendingClearTimer = null; }
@@ -171,7 +178,7 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
 
   function interrupt(): void {
     // Speaking to answer the turn's question must not cancel the turn asking it.
-    if (isClosed() || !activeTurn || answerWaiter) return;
+    if (isClosed() || !activeTurn || question.waiting()) return;
     logger.info(`[turn] ${sid}: barge-in → interrupting agent`);
     // Heard-time: zero until first audio actually shipped, then wall-clock
     // since it started playing. A reply cut this early means the user was
@@ -199,6 +206,7 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
   }
 
   function noteAudioShipped(ms: number): void {
+    question.stillSpoken();
     const now = Date.now();
     expectedPlaybackEndMs = Math.max(now, expectedPlaybackEndMs) + ms;
     // Floor at 1: 0 is the "no audio yet" sentinel (both here and in the
@@ -209,6 +217,7 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
 
   function markTtsDrained(): void {
     if (isClosed() || !activeTurn) return;
+    question.spokenAt(Math.max(Date.now(), expectedPlaybackEndMs));
     ttsDrained = true;
     if (!llmDone || drainHandled) return;
     drainHandled = true;
@@ -301,7 +310,7 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
     void runAgentTurn(text, text);
   }
 
-  async function handleFinalTranscript(rawText: string, sttMs?: number): Promise<void> {
+  async function handleFinalTranscript(rawText: string, sttMs?: number, beganAt?: number): Promise<void> {
     if (isClosed()) return;
     // Noise gate: Whisper hallucinates stage directions ("(muffled speaking",
     // "[BLANK_AUDIO]") on quiet or cut-off audio. Those must never become a
@@ -313,10 +322,10 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
       discardUtterance("noise-only final");
       return;
     }
-    if (answerWaiter) {
+    if (question.waiting()) {
       logger.info(`[turn] ${sid}: answer to the turn's question: "${utterance.slice(0, 40)}"`);
       ctx.sendEvent(sttMs != null ? { type: "final", text: utterance, sttMs } : { type: "final", text: utterance });
-      answerWaiter(utterance);
+      question.heard(utterance, beganAt);
       return;
     }
     if (activeTurn) {
@@ -352,21 +361,7 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
    *  flush the sentence buffer. */
   function awaitAnswer(turn: AbortController, timeoutMs: number, cancel: AbortSignal): Promise<string | null> {
     speaker.flushTail();
-    answerWaiter?.(null);
-    return new Promise((resolve) => {
-      const settle = (text: string | null): void => {
-        if (answerWaiter !== settle) return;
-        answerWaiter = null;
-        clearTimeout(timer);
-        resolve(text);
-      };
-      const timer = setTimeout(() => settle(null), timeoutMs);
-      answerWaiter = settle;
-      for (const signal of [turn.signal, cancel]) {
-        if (signal.aborted) settle(null);
-        else signal.addEventListener("abort", () => settle(null), { once: true });
-      }
-    });
+    return question.ask(speaker.hasQueued() || deps.clientSpeaks === true, timeoutMs, [turn.signal, cancel]);
   }
 
   /** The model turn for `turnText`, from agent_start to the playback hand-off.
@@ -418,7 +413,7 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
         } } : {}),
         ...(ctx.mode === "dictate" ? {} : { awaitAnswer: (timeoutMs, cancel) => awaitAnswer(turn, timeoutMs, cancel) }),
       });
-      answerWaiter?.(null);
+      question.drop();
 
       if (turn.signal.aborted) {
         // Barge-in landed mid-turn. runTurn returns updatedHistory whose last
@@ -453,7 +448,7 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
       // that already fired.
       if (ttsDrained || (speaker.pendingCount && speaker.pendingCount() === 0)) markTtsDrained();
     } catch (e) {
-      answerWaiter?.(null);
+      question.drop();
       speaker.reset();
       const msg = (e as Error).message || String(e);
       if (turn.signal.aborted) {
@@ -476,6 +471,7 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
 
   return {
     handleFinalTranscript, discardUtterance, interrupt, noteAudioShipped, markTtsDrained, speakProactive,
+    clientSpeech: (speaking) => { if (speaking) question.stillSpoken(); else question.spokenAt(Date.now()); },
     attach: media.attach,
     setCameraFrame: (frame) => { media.setCameraFrame(frame); watch.onFrame(frame); },
     cancelCameraWatch: () => { watch.cancel(); },

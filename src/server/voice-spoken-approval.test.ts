@@ -122,6 +122,18 @@ describe("createSpokenApprovals", () => {
     expect(s.resolved).toEqual([["apr-1", true]]);
   });
 
+  it("words begun before the question was over answer nothing, a no as little as a yes, and it is asked again", async () => {
+    const s = setup(["", "", "yes"]);
+    s.approvals.requested(ASK);
+    await s.done;
+    expect(s.spoken.slice(1)).toEqual([ASK_AGAIN, ASK_AGAIN]);
+    expect(s.resolved).toEqual([["apr-1", true]]);
+    const over = setup(["", "", ""]);
+    over.approvals.requested(ASK);
+    await over.done;
+    expect(over.resolved).toEqual([["apr-1", "unanswered"]]);
+  });
+
   it("a session with nobody to answer goes on without asking", async () => {
     const s = setup([], { awaitAnswer: undefined });
     s.approvals.requested(ASK);

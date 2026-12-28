@@ -35,9 +35,9 @@ const logger = createLogger("chat-ws");
 
 /** In Handler mode, a plain spoken "yes" while one card waits is the answer
  *  to it (drive-mode/confirm.ts): approved, and not sent to the turn as words.
- *  A question with a reason only a person shown it can answer is answered from
- *  the orb only when the orb says it had that whole question in view
- *  (`askedOnOrb`, public/js/drive-orb.js): what fits its bubble only it knows.
+ *  From the orb it answers only the question the orb says was on show when the
+ *  words began, all of it when it holds a reason only a person shown it can
+ *  answer (`askedOnOrb`, public/js/drive-orb.js): that only the orb knows.
  *  Anything else said goes on below, where a waiting card is dismissed by the
  *  reply as in any chat. */
 function answeredByVoice(sessionId: string, text: string, clientInjectId?: string, askedOnOrb?: string): boolean {
@@ -47,10 +47,11 @@ function answeredByVoice(sessionId: string, text: string, clientInjectId?: strin
   const card = manager.soleCardForSession(sessionId);
   if (!card) return false;
   // Typed in Agent X's window, the yes is to the card there. From the orb, it
-  // is to the one-line question, when the card has one and all of it showed.
-  const question = fromOrb ? manager.pendingCard(card)?.spoken : undefined;
-  const shown = question === undefined || askedOnOrb === card ? question : "";
-  if (manager.resolveApproval(card, true, false, shown)) logger.info(`[ws-chat] spoken yes approved ${card} sess=${sessionId}`);
+  // is to the question on show when they began to speak, so one that names
+  // another card, or none, is an answer to nothing (the rule a call keeps in
+  // voice-session/spoken-question.ts).
+  const shown = fromOrb ? manager.pendingCard(card)?.spoken : undefined;
+  if ((!fromOrb || askedOnOrb === card) && manager.resolveApproval(card, true, false, shown)) logger.info(`[ws-chat] spoken yes approved ${card} sess=${sessionId}`);
   // The orb said to answer in the app: this yes is not the answer, and not
   // words that dismiss the card either. It goes on waiting there.
   else if (!fromOrb) return false;

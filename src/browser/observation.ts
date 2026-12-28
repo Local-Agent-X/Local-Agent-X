@@ -12,7 +12,7 @@ import type { Page } from "playwright";
 import { extractInteractiveElements, type RawElement } from "./extract.js";
 import { waitForStability } from "./stability.js";
 import { detectObstructions, type Obstruction } from "./modal-detector.js";
-import { listIframes, type IframeInfo } from "./iframe-detector.js";
+import { scanFrames, type IframeInfo } from "./iframe-detector.js";
 import { pendingDialogs } from "./dialog-handler.js";
 import { formatDegraded, formatDialogs, formatIframes, formatObstructions, formatRef } from "./observation-format.js";
 import type { DurableRef, ObservationDegradation, BrowserObservation, SerializedRegistry } from "./observation-types.js";
@@ -184,7 +184,7 @@ export class ObservationRegistry {
     const epoch = this.epoch;
 
     const degraded: ObservationDegradation[] = [];
-    const [raw, obstructions, iframesAll] = await Promise.all([
+    const [raw, obstructions, frameScan] = await Promise.all([
       extractInteractiveElements(page).catch((e) => {
         logger.warn(`[observation] extractor failed: ${(e as Error).message}`);
         degraded.push({ op: "elements", reason: (e as Error).message || String(e) });
@@ -195,9 +195,11 @@ export class ObservationRegistry {
         degraded.push({ op: "obstructions", reason: (e as Error).message || String(e) });
         return [] as Obstruction[];
       }),
-      listIframes(page).catch((e) => {
+      // Tried twice, so one failure does not leave the page's facts unknown.
+      scanFrames(page).catch(() => scanFrames(page)).catch((e) => {
+        logger.warn(`[observation] frame scan failed twice: ${(e as Error).message}`);
         degraded.push({ op: "iframes", reason: (e as Error).message || String(e) });
-        return [] as IframeInfo[];
+        return { frames: [] as IframeInfo[], page: undefined };
       }),
     ]);
     if (obstructions.length > 0) {
@@ -246,7 +248,8 @@ export class ObservationRegistry {
       viewportChanged: !isInitial && viewportChanged,
       obstructions,
       dialogs,
-      crossOriginIframes: iframesAll.filter((i) => i.crossOrigin),
+      crossOriginIframes: frameScan.frames.filter((i) => i.crossOrigin),
+      ...(frameScan.page ? { page: frameScan.page } : {}),
       ...(degraded.length > 0 ? { degraded } : {}),
     };
   }

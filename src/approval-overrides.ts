@@ -63,8 +63,8 @@ export const ALWAYS_ASK_SITES: readonly AlwaysAskSite[] = [
   },
   {
     file: "tools/browser-tools/purchase-guard.ts",
-    what: "pressing a site's order button (Place your order, Buy now, Pay now): one card per press, naming the site and the button, and naming a second order on the same site within two hours",
-    why: "The owner's standing instruction (2026-11-17, after an agent re-ran a purchase he had asked for): every order the agent places needs its own yes, whatever the profile. A permissive profile or a remembered grant waiving it would let one approval spend money twice, which is the instruction's whole point; an unattended run parks the press in the inbox, where the Approve presses it once.",
+    what: "pressing a site's order button (Place your order, Buy now, Pay now): one card per press, naming the site and the button, and naming a second order on the same site within two hours; and, on a page that takes card payment, pressing a button whose name the app cannot read (another script, or a page declaring a language that is not English), with a card that says it cannot be read",
+    why: "The owner's standing instruction (2026-11-17, after an agent re-ran a purchase he had asked for): every order the agent places needs its own yes, whatever the profile. A permissive profile or a remembered grant waiving it would let one approval spend money twice, which is the instruction's whole point; an unattended run parks the press in the inbox, where the Approve presses it once. The order names it knows are English, so on a foreign-language checkout the owner chose a card for every button the app cannot read (2026-12-26) over an order placed with none.",
   },
   {
     file: "tools/browser-tools/agent-gates.ts",

@@ -5,6 +5,7 @@
  * evaluate or click their container instead of expecting a ref inside.
  */
 import type { Page } from "playwright";
+import { PAGE_FACTS_SOURCE, readPageFacts, type PageFacts } from "./page-facts.js";
 
 export interface IframeInfo {
   src: string;
@@ -22,7 +23,10 @@ export interface IframeInfo {
   shown: boolean;
 }
 
-export async function listIframes(page: Page): Promise<IframeInfo[]> {
+/** The page's frames and, read by the same script in the same trip, its own
+ *  facts (page-facts.ts). A scan that fails throws: the observation tries it
+ *  again and then says so, rather than reading it as a page with no frames. */
+export async function scanFrames(page: Page): Promise<{ frames: IframeInfo[]; page: PageFacts }> {
   const pageOrigin = safeOrigin(page.url());
   const script = `(() => {
     const out = [];
@@ -89,13 +93,17 @@ export async function listIframes(page: Page): Promise<IframeInfo[]> {
                 width: Math.round(r.width), height: Math.round(r.height) },
       });
     }
-    return out;
+${PAGE_FACTS_SOURCE}
+    return { frames: out, page: pageFacts(isShown) };
   })()`;
-  const raw = (await page.evaluate(script).catch(() => [])) as Array<Omit<IframeInfo, "crossOrigin">>;
-  return raw.map((f) => ({
+  const raw = (await page.evaluate(script)) as { frames?: Array<Omit<IframeInfo, "crossOrigin">>; page?: unknown } | null;
+  const facts = readPageFacts(raw?.page);
+  if (!Array.isArray(raw?.frames) || !facts) throw new Error("the frame scan returned nothing readable");
+  const frames = raw.frames.map((f) => ({
     ...f,
     crossOrigin: !!f.origin && f.origin !== pageOrigin,
   }));
+  return { frames, page: facts };
 }
 
 function safeOrigin(url: string): string {

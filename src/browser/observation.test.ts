@@ -7,15 +7,17 @@ import type { RawElement } from "./extract.js";
 vi.mock("./stability.js", () => ({ waitForStability: vi.fn(async () => {}) }));
 vi.mock("./extract.js", () => ({ extractInteractiveElements: vi.fn(async () => []) }));
 vi.mock("./modal-detector.js", () => ({ detectObstructions: vi.fn(async () => []) }));
-vi.mock("./iframe-detector.js", () => ({ listIframes: vi.fn(async () => []) }));
+vi.mock("./iframe-detector.js", () => ({ scanFrames: vi.fn(async () => ({ frames: [], page: { lang: "", takesCard: false, frames: [] } })) }));
 vi.mock("./dialog-handler.js", () => ({ pendingDialogs: vi.fn(() => []) }));
 
 import { BrowserWedgeError, ObservationRegistry, withWedgeTimeout, __resetRefIdsForTest } from "./observation.js";
 import { extractInteractiveElements } from "./extract.js";
 import { detectObstructions } from "./modal-detector.js";
+import { scanFrames } from "./iframe-detector.js";
 
 const mockExtract = vi.mocked(extractInteractiveElements);
 const mockObstructions = vi.mocked(detectObstructions);
+const mockScan = vi.mocked(scanFrames);
 
 const hung = <T>(): Promise<T> => new Promise<T>(() => { /* never settles — a wedged CDP scan */ });
 
@@ -428,5 +430,30 @@ describe("stable identifiers survive into the ref", () => {
     const restored = new ObservationRegistry();
     restored.restore(JSON.parse(JSON.stringify(reg.serialize())));
     expect(restored.get(id)?.ids).toEqual({ id: "po-number", name: "PO NUMBER" });
+  });
+});
+
+describe("the page's own facts", () => {
+  const facts = { lang: "ru", takesCard: true, frames: [] };
+  beforeEach(() => { mockExtract.mockReset(); mockExtract.mockResolvedValue([]); mockObstructions.mockReset(); mockObstructions.mockResolvedValue([]); mockScan.mockClear(); });
+
+  it("come with the observation from one scan", async () => {
+    mockScan.mockResolvedValueOnce({ frames: [], page: facts });
+    expect((await new ObservationRegistry().observe(page)).page).toEqual(facts);
+    expect(mockScan).toHaveBeenCalledTimes(1);
+  });
+
+  it("survive one failed scan, which is tried again", async () => {
+    mockScan.mockRejectedValueOnce(new Error("transient")).mockResolvedValueOnce({ frames: [], page: facts });
+    const obs = await new ObservationRegistry().observe(page);
+    expect(obs.page).toEqual(facts);
+    expect(obs.degraded).toBeUndefined();
+  });
+
+  it("are absent, and the failure said, when it fails twice", async () => {
+    mockScan.mockRejectedValueOnce(new Error("first")).mockRejectedValueOnce(new Error("second"));
+    const obs = await new ObservationRegistry().observe(page);
+    expect(obs).not.toHaveProperty("page");
+    expect(obs.degraded).toEqual([{ op: "iframes", reason: "second" }]);
   });
 });

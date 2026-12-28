@@ -28,6 +28,7 @@
  *     into the canonical downloads.ts records; list/approve/release delegate.
  */
 
+import { controlAtSelector, type SelectorAnswer } from "./selector-control.js";
 import { ObservationRegistry, type BrowserObservation } from "./observation.js";
 import {
 	acceptDialogInApp,
@@ -67,7 +68,7 @@ import {
 	type ScreenshotResult,
 } from "./page-ops.js";
 import { navigateInAppView } from "./in-app-navigate.js";
-import type { BridgePageState } from "./in-app-observe.js";
+import { execChecked, type BridgePageState } from "./in-app-observe.js";
 import {
 	clickRefInApp,
 	clickTextInApp,
@@ -221,6 +222,11 @@ export class ElectronInAppBackend implements BrowserBackend {
 		if (viaText) return viaText;
 		const snap = await this.snapshot(); // refreshes state.url too
 		return `Clicked: ${selector}\nPage: ${this.state.url}\n\n${snap}`;
+	}
+
+	async controlAt(selector: string): Promise<SelectorAnswer> {
+		await this.ensureView();
+		return controlAtSelector((script) => execChecked(this.viewId, script), selector);
 	}
 
 	async fill(selector: string, value: string): Promise<string> {

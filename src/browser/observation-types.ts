@@ -8,6 +8,7 @@ import type { Obstruction } from "./modal-detector.js";
 import type { CapturedDialog } from "./dialog-handler.js";
 import type { IframeInfo } from "./iframe-detector.js";
 import type { StableIds } from "./stable-ids.js";
+import type { PageFacts } from "./page-facts.js";
 
 export interface DurableRef {
   id: number;
@@ -71,6 +72,9 @@ export interface BrowserObservation {
   obstructions: Obstruction[];
   dialogs: CapturedDialog[];
   crossOriginIframes: IframeInfo[];
+  /** The page's declared language and whether it takes card details. Absent
+   *  means UNKNOWN (the scan failed, twice), never "takes no card". */
+  page?: PageFacts;
   /** Present (non-empty) when a sub-scan failed this observation. */
   degraded?: ObservationDegradation[];
 }

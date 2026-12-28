@@ -38,6 +38,7 @@ const BACKEND_METHODS = [
 	"fingerprint",
 	// Interaction
 	"click",
+	"controlAt",
 	"clickByRef",
 	"clickByText",
 	"fill",
@@ -93,11 +94,11 @@ const BACKENDS: Array<{ name: string; proto: object }> = [
 ];
 
 describe("BrowserBackend conformance — both backends implement the full contract", () => {
-	it("enumerates all 35 contract methods", () => {
+	it("enumerates all 36 contract methods", () => {
 		// A guard on the guard: if the contract grew and BACKEND_METHODS wasn't
 		// updated, the compile-time lock above already fails — but pin the count
 		// so a reviewer sees the expected surface size at a glance.
-		expect(BACKEND_METHODS.length).toBe(35);
+		expect(BACKEND_METHODS.length).toBe(36);
 		expect(new Set(BACKEND_METHODS).size).toBe(BACKEND_METHODS.length); // no dupes
 	});
 

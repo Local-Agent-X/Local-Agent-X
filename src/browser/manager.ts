@@ -1,3 +1,4 @@
+import { controlAtLocator, type SelectorAnswer } from "./selector-control.js";
 import type { Page, BrowserContext, Response } from "playwright";
 import { ObservationRegistry, type BrowserObservation } from "./observation.js";
 import { fingerprintPage, scrollPage, clickRefOn, fillRefOn, selectRefOn, clickTextOn, uploadRefOn } from "./interactions.js";
@@ -237,6 +238,10 @@ export class BrowserManager implements BrowserBackend {
     await page.waitForTimeout(1000);
     const snap = await this.snapshot();
     return `Clicked: ${selector}\nPage: ${page.url()}\n\n${snap}`;
+  }
+
+  async controlAt(selector: string): Promise<SelectorAnswer> {
+    return controlAtLocator(await this.getPage(), selector);
   }
 
   async fill(selector: string, value: string): Promise<string> {

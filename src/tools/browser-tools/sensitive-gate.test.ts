@@ -161,6 +161,7 @@ describe("in an unattended run, a card becomes a needs-you refusal", () => {
 			// The dispatch tail past the gate: the CAPTCHA check observes, the
 			// progress guard fingerprints.
 			seam.manager.observe = async () => ({ title: "Pay", currentRefs: [], crossOriginIframes: [] });
+			seam.manager.controlAt = async () => null;
 			seam.manager.fingerprint = async () => "fp-1";
 			const click = vi.fn(async () => "Clicked: Pay");
 			seam.manager.click = click;

@@ -62,7 +62,7 @@ function routeExec(script: string): unknown {
 	if (script.includes("MutationObserver")) return true; // stability DOM-quiet
 	if (script.includes("readyState")) return true; // stability spinner poll
 	if (script.includes("xpathOf")) return []; // modal-detector
-	if (script.includes("'iframe, frame'")) return []; // iframe-detector
+	if (script.includes("'iframe, frame'")) return { frames: [], page: { lang: "", takesCard: false, frames: [] } }; // iframe-detector
 	return undefined;
 }
 

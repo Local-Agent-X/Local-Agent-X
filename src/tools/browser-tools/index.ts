@@ -172,7 +172,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           const look = () => (observed ??= manager.observe());
           const verificationBlock = await humanVerificationBlock(action, manager, args, look);
           if (verificationBlock) return verificationBlock;
-          const orderGate = await purchaseGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look);
+          const orderGate = await purchaseGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look, (selector) => manager.controlAt(selector));
           if (orderGate.kind === "halt") return orderGate.result;
           // A personal agent's own rules (agent-gates.ts): a site the user took
           // away from it, and a send, post, delete or submit it must ask for.

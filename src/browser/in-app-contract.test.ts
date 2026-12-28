@@ -64,7 +64,7 @@ function routeExec(view: DesktopView, script: string): unknown {
 	if (script.includes("MutationObserver")) return true;                 // stability DOM-quiet
 	if (script.includes("readyState")) return true;                       // stability spinner poll
 	if (script.includes("xpathOf")) return [];                            // modal-detector
-	if (script.includes("'iframe, frame'")) return [];                    // iframe-detector
+	if (script.includes("'iframe, frame'")) return { frames: [], page: { lang: "", takesCard: false, frames: [] } };                    // iframe-detector
 	if (script.includes("current-password")) return false;               // KB1 credential probe: not focused
 	if (script.includes("occluded")) {                                    // A2 ref-resolution round-trip
 		return { found: true, via: "role", x: 100, y: 46, w: 120, h: 32, dpr: 1, zoom: 1, tag: "BUTTON", type: "", editable: false };

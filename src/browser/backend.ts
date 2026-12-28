@@ -32,6 +32,7 @@ import type { BrowserEngine } from "./launcher.js";
 import type { ScreenshotResult } from "./page-ops.js";
 import type { RelayedInput } from "./relayed-input.js";
 import type { KeyPress } from "./key-press.js";
+import type { SelectorAnswer } from "./selector-control.js";
 
 /** Keeps ref-resolution failures distinct from successful action text. */
 export interface InteractionResult { ok: boolean; text: string; }
@@ -57,6 +58,9 @@ export interface BrowserBackend {
 
   // ── Interaction ──
   click(selector: string): Promise<string>;
+  /** The control `click(selector)` would press, read without pressing it, with
+   *  the engine that click resolves the selector by (selector-control.ts). */
+  controlAt(selector: string): Promise<SelectorAnswer>;
   clickByRef(ref: number): Promise<InteractionResult>;
   clickByText(text: string): Promise<InteractionResult>;
   fill(selector: string, value: string): Promise<string>;

@@ -5,7 +5,7 @@
 // against a real DOM.
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Page } from "playwright";
-import { listIframes } from "./iframe-detector.js";
+import { scanFrames } from "./iframe-detector.js";
 
 // This project compiles without the DOM lib.
 const dom = globalThis as unknown as {
@@ -17,6 +17,8 @@ const page = {
   url: () => "https://shop.example/checkout",
   evaluate: async (script: string) => (0, eval)(script) as unknown,
 } as unknown as Page;
+
+const listIframes = async (p: Page) => (await scanFrames(p)).frames;
 
 const RECAPTCHA = "https://www.google.com/recaptcha/api2/anchor?ar=1&k=key&size=normal";
 

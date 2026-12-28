@@ -79,7 +79,8 @@ function routeExec(script: string): unknown {
 	// iframe-detector's script also mentions location.href — route it BEFORE the
 	// fingerprint marker or it gets a string back and fails (which the degraded-
 	// observation marker now surfaces instead of silently swallowing).
-	if (script.includes("'iframe, frame'")) return []; // iframe-detector
+	if (script.includes("drawnAtPoint")) return { tag: "BUTTON", type: "submit", role: "", name: "Commander", lang: "fr" }; // selector-control
+	if (script.includes("'iframe, frame'")) return { frames: [], page: { lang: "", takesCard: false, frames: [] } }; // iframe-detector
 	if (script.includes("location.href")) return `${PAGE_URL}|${PAGE_TITLE}|1234|56`; // fingerprint
 	if (script.includes("document.title")) return PAGE_TITLE;
 	if (script.includes("MutationObserver")) return true; // stability DOM-quiet wait
@@ -379,6 +380,10 @@ describe("ElectronInAppBackend (A1)", () => {
 		await backend.snapshot();
 		const second = await backend.snapshot();
 		expect(second).toContain("Page unchanged since last observation — same refs still valid.");
+	});
+
+	it("controlAt() reads the control a selector finds, through the view", async () => {
+		expect(await backend.controlAt("#pay")).toEqual({ tag: "BUTTON", type: "submit", role: "", name: "Commander", lang: "fr" });
 	});
 
 	it("observe() returns a BrowserObservation with durable refs resolvable for A2", async () => {

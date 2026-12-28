@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2783 non-test source files · 14 oversized · 355 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2789 non-test source files · 14 oversized · 356 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 257 | 39 | XL |  |
 | `src/security/` | 247 | 94 | XL | 2 |
-| `src/tools/` | 216 | 320 | XL | 3 |
+| `src/tools/` | 216 | 324 | XL | 3 |
 | `src/session/` | 204 | 26 | L |  |
 | `src/tool-execution/` | 152 | 115 | XL | 2 |
 | `src/canonical-loop/` | 118 | 358 | XL |  |
@@ -31,8 +31,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/memory/` | 104 | 182 | XL | 1 |
 | `src/data-lineage/` | 79 | 18 | L |  |
 | `src/agency/` | 73 | 63 | XL |  |
+| `src/browser/` | 67 | 114 | XL | 1 |
 | `src/chat-ws/` | 67 | 25 | L |  |
-| `src/browser/` | 64 | 112 | XL | 1 |
 | `src/local-runtimes/` | 57 | 37 | XL |  |
 | `src/broker-transport/` | 56 | 59 | XL | 1 |
 | `src/tool-policy/` | 54 | 22 | L |  |
@@ -371,6 +371,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/mac-accessibility.ts` — 290+ code lines (cap 350)
 - `src/anthropic-client/stream-api.ts` — 280+ code lines (cap 350)
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
+- `src/browser/observation.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/runtime-failover.ts` — 280+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
@@ -516,7 +517,7 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/loop/handle-action.ts#handleAction` — 70+ own code lines (cap 100)
 - `src/auto-build/loop/handle-push-back.ts#handlePushBack` — 70+ own code lines (cap 100)
 - `src/auto-build/loop/run.ts#runBuildLoop` — 70+ own code lines (cap 100)
-- `src/browser/iframe-detector.ts#listIframes` — 70+ own code lines (cap 100)
+- `src/browser/iframe-detector.ts#scanFrames` — 70+ own code lines (cap 100)
 - `src/browser/in-app-resolve-scripts.ts#textSearchScript` — 70+ own code lines (cap 100)
 - `src/browser/launcher.ts#launchAgentChrome` — 70+ own code lines (cap 100)
 - `src/canonical-loop/adapters/app-build-adapter.ts#CliBuildAdapter.runTurn` — 70+ own code lines (cap 100)

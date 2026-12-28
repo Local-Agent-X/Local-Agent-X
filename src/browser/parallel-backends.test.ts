@@ -58,7 +58,7 @@ function routeExec(viewId: string, script: string): unknown {
 	if (script.includes("MutationObserver")) return true;             // stability DOM-quiet
 	if (script.includes("readyState")) return true;                   // stability spinner poll
 	if (script.includes("xpathOf")) return [];                        // modal-detector
-	if (script.includes("'iframe, frame'")) return [];                // iframe-detector
+	if (script.includes("'iframe, frame'")) return { frames: [], page: { lang: "", takesCard: false, frames: [] } };                // iframe-detector
 	if (script.includes("occluded")) {                                // A2 resolution chain
 		return { found: true, via: "role", x: 20, y: 15, w: 80, h: 20, dpr: 1, zoom: 1, tag: "BUTTON", type: "", editable: false };
 	}

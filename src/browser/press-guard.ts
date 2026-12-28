@@ -21,10 +21,10 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Page } from "playwright";
-import { isOwnApp, pageKeyOf, paymentPressReason, type PressFacts } from "./payment-page.js";
-import { notePage, pageUnread, _resetPaymentMemoryForTest } from "./payment-memory.js";
-import type { PressHow, PressRead } from "./payment-page-script.js";
-import { tabAddress, readPage, readView } from "./isolated-read.js";
+import { beginsPayment, isOwnApp, pageKeyOf, paymentPressReason, type PressFacts } from "./payment-page.js";
+import { notePage, notePaymentBegun, noteSteps, openerOf, pageUnread, _resetPaymentMemoryForTest } from "./payment-memory.js";
+import { pressOnFocus, type PressHow, type PressRead } from "./payment-page-script.js";
+import { tabAddress, tabSteps, readPage, readView, type TabStep } from "./isolated-read.js";
 import type { KeyPress } from "./key-press.js";
 
 /** A press that waits for the owner. */
@@ -134,6 +134,13 @@ async function unreadable(state: GuardState, tab: Page | string, outdated: boole
   };
 }
 
+/** Where the tab has been, from the page that opened it on. */
+async function stepsTo(tab: Page | string): Promise<TabStep[]> {
+  const steps = await tabSteps(tab), opener = openerOf(tab);
+  if (opener === undefined || steps.length === 0) return steps;
+  return [{ id: -1, url: await tabAddress(opener), led: false, now: false }, { ...steps[0], led: true }, ...steps.slice(1)];
+}
+
 /** Judge the press about to be made in `tab`; `read` reads what it lands on.
  *  Returns when it may be made, throws PressStopped when not. A click that
  *  only puts the cursor where text is about to be typed (`toType`) is no
@@ -142,13 +149,16 @@ async function judgePress(tab: Page | string, read: () => Promise<PressFacts | n
   const state = active.getStore();
   if (!state) return;
   if (state.stopped) throw new PressStopped();
+  // Before the page is read: nothing is waited for after that.
+  const steps = await stepsTo(tab);
+  noteSteps(state.sessionId, tab, steps);
   const facts = await readFacts(read);
   if (!facts || facts === "app-outdated") {
     const press = await unreadable(state, tab, facts !== null);
     if (press) settle(state, press);
     return;
   }
-  const known = notePage(state.sessionId, tab, facts, state.pageUrl());
+  const known = notePage(state.sessionId, tab, facts, state.pageUrl(), steps);
   if (toType && facts.inert && !facts.link) return;
   const why = paymentPressReason(facts, known);
   if (!why) return;
@@ -156,6 +166,18 @@ async function judgePress(tab: Page | string, read: () => Promise<PressFacts | n
     label: facts.label, names: facts.names, why, pageUrl: facts.url, ident: facts.ident,
     key: JSON.stringify([pageKeyOf(facts.url), facts.tag, facts.ident, facts.label, facts.formTo, facts.pressedFrame]),
   });
+  if (beginsPayment(facts)) notePaymentBegun(state.sessionId, facts.url);
+}
+
+/** A field is about to be filled without a press: nothing to judge, but a page
+ *  that takes a card is remembered as if one had been made. */
+export async function noteFill(tab: Page | string): Promise<void> {
+  const state = active.getStore();
+  if (!state || state.stopped) return;
+  const read = pressOnFocus("space");
+  const steps = await stepsTo(tab);
+  const facts = await readFacts(() => (typeof tab === "string" ? readView(tab, read) : readPage(tab, read))).catch(() => null);
+  if (facts && facts !== "app-outdated") notePage(state.sessionId, tab, facts, state.pageUrl(), steps);
 }
 
 /** Judge a press in the in-app view. */

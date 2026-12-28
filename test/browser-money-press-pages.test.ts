@@ -2,7 +2,7 @@
 // hide, delay or misname their card form, and the ordinary buttons that stand
 // near a payment company's frames. Real pages in a real headless Chromium,
 // through both backends (helpers/money-press.ts).
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/approval-manager.js", async () => (await import("./helpers/money-press-seam.js")).approvals());
 vi.mock("../src/browser/index.js", async (original) => (await import("./helpers/money-press-seam.js")).backends(original));
@@ -11,12 +11,12 @@ vi.mock("../src/browser/isolated-read.js", async (original) => (await import("./
 vi.mock("../src/browser/stability.js", async (original) => (await import("./helpers/money-press-seam.js")).stability(original));
 
 import { clearSessionProfile, setSessionProfile } from "../src/autonomy/profile-store.js";
-import { AFTER_CARD_MS } from "../src/browser/payment-memory.js";
+import { AFTER_CARD_MS, noteOpened } from "../src/browser/payment-memory.js";
 import { guardPagePress, guardViewPress, withPressGuard } from "../src/browser/press-guard.js";
 import { pressOnQuery } from "../src/browser/payment-page-script.js";
 import type { BrowserBackend } from "../src/browser/backend.js";
 import { pendingDialogs } from "../src/browser/dialog-handler.js";
-import { BACKENDS, browser, CARD, frame, frames, labels, openPage, page, pressed, refOf, run, seam, serve, session, show, startSession, STRIPE_CARD } from "./helpers/money-press.js";
+import { BACKENDS, browser, CARD, frame, frames, labels, openPage, page, PAYPAL_BUTTONS, pressed, refOf, run, seam, serve, session, show, startSession, STRIPE_CARD } from "./helpers/money-press.js";
 
 afterAll(() => browser?.close());
 
@@ -278,6 +278,77 @@ describe.skipIf(!browser)("what the money check sees of a page", () => {
         const now = Date.now();
         const clock = vi.spyOn(Date, "now").mockImplementation(() => now + AFTER_CARD_MS + 1);
         try { expect(await cardsFor("Bestellung abschicken")).toBe(0); } finally { clock.mockRestore(); }
+      });
+    });
+
+    describe("the shop's own last button, once its payment was begun elsewhere", () => {
+      const LAST = `<button>Jetzt kaufen</button>`;
+      // One tab serves every test here, and the browser keeps where it has been.
+      const forget = async () => { await (await page.context().newCDPSession(page)).send("Page.resetNavigationHistory"); };
+      beforeEach(forget);
+      afterEach(forget);
+      const PAYPAL = "https://www.paypal.com/checkoutnow?token=1";
+      /** What the page itself sends the tab to. */
+      const leads = async (body: string, url: string) => {
+        serve(body);
+        await Promise.all([page.waitForURL(url), page.evaluate(`(() => { const a = document.createElement("a"); a.href = ${JSON.stringify(url)}; document.body.append(a); a.click(); })()`)]);
+      };
+      it("asks after a payment company's page the shop led to, whoever paid there", async () => {
+        await show("<p>basket</p>");
+        await leads("<p>paid</p>", PAYPAL);
+        await leads(LAST, "https://shop.test/return");
+        expect(await cardsFor("Jetzt kaufen")).toBe(1);
+        expect(String(seam.asked[0].context)).toContain("shop.test led to a payment page in this session a short while ago");
+        expect(await pressed()).toEqual([]);
+      });
+      it("asks after the card page of a processor nobody has listed, filled and never pressed on", async () => {
+        await show("<p>basket</p>");
+        await leads("<p>one moment</p>", "https://pay.processor.test/start");
+        await leads(CARD, "https://pay.processor.test/card");
+        await run({ action: "fill", selector: "input", value: "4111" });
+        await leads(LAST, "https://shop.test/return");
+        expect(await cardsFor("Jetzt kaufen")).toBe(1);
+      });
+      it.each(["selector", "ref"])("asks after its own card page, filled by %s and never pressed on", async (by) => {
+        await show(CARD, "https://shop.test/pay");
+        await run({ action: "fill", value: "4111", ...(by === "ref" ? { ref: await refOf("Kartennummer") } : { selector: "input" }) });
+        await show(LAST, "https://shop.test/review");
+        expect(await cardsFor("Jetzt kaufen")).toBe(1);
+      });
+      it("asks after a payment company's button in the shop was pressed, and not when the owner said no to it", async () => {
+        for (const yes of [false, true]) {
+          seam.answer = async () => yes;
+          await show(PAYPAL_BUTTONS);
+          await run({ action: "click", selector: "iframe" });
+          seam.answer = async () => false;
+          await show(LAST, "https://shop.test/review");
+          expect(await cardsFor("Jetzt kaufen")).toBe(yes ? 1 : 0);
+        }
+      });
+      it("does not after a payment company's page the agent went to by its address", async () => {
+        await show("<p>basket</p>");
+        await show("<p>balance</p>", PAYPAL);
+        await show(LAST);
+        expect(await cardsFor("Jetzt kaufen")).toBe(0);
+        expect(await pressed()).toEqual(["Jetzt kaufen"]);
+      });
+      it("does not on the page a public page of a payment company was opened from", async () => {
+        await show("<p>search</p>");
+        await leads("<p>pricing</p>", "https://stripe.com/pricing");
+        await leads(LAST, "https://shop.test/return");
+        expect(await cardsFor("Jetzt kaufen")).toBe(0);
+      });
+      it.runIf(external)("asks after a window the shop opened was at a payment company's", async () => {
+        await show("<p>basket</p>");
+        const [popup] = await Promise.all([page.waitForEvent("popup"), page.evaluate(`void window.open("about:blank")`)]);
+        try {
+          await popup.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: "<button>Pay</button>" }));
+          await popup.goto(PAYPAL);
+          noteOpened(popup, page);
+          await withPressGuard({ sessionId: session, pageUrl: () => popup.url(), cleared: () => false }, () => guardPagePress(popup, pressOnQuery("document.querySelector('button')")));
+        } finally { await popup.close(); }
+        await show(LAST);
+        expect(await cardsFor("Jetzt kaufen")).toBe(1);
       });
     });
 

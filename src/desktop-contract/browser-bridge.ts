@@ -95,7 +95,7 @@ export interface BrowserInspectRequest { type: "lax:browser-inspect"; id: number
 export const BROWSER_READ_METHODS = [
   "Page.getFrameTree", "Page.createIsolatedWorld", "Runtime.evaluate", "Runtime.callFunctionOn", "Runtime.releaseObjectGroup",
   "DOM.getDocument", "DOM.performSearch", "DOM.getSearchResults", "DOM.discardSearchResults", "DOM.describeNode", "DOM.resolveNode", "DOM.disable",
-  "Target.getTargetInfo",
+  "Target.getTargetInfo", "Page.getNavigationHistory",
 ] as const;
 export type BrowserReadMethod = (typeof BROWSER_READ_METHODS)[number];
 /** One such call (desktop browser-protocol-read.ts). `frameId`: a frame that

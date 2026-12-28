@@ -107,7 +107,8 @@ export function cardPageReason(facts: Pick<PressFacts, "url" | "card" | "frames"
 }
 
 /** What is known of the page a press is on: that it takes a card now or did
- *  while the agent was on it, or that the tab took one on this site just before. */
+ *  while the agent was on it, or that this site took one, or led to a payment,
+ *  just before. */
 export interface PageReasons { card: string | null; before: string | null }
 
 /** Why this press is a payment step, or null when it is none. */
@@ -126,6 +127,10 @@ export function paymentPressReason(facts: PressFacts, page: PageReasons): string
   if (facts.ownForm && facts.names.length > 0 && facts.names.every((name) => NO_PAYMENT_SUBMIT.test(name))) return null;
   return page.card ?? company ?? unreadFrameReason(facts) ?? (facts.opens ? null : page.before);
 }
+
+/** A press that hands the payment to a company: its own button or form. */
+export const beginsPayment = (facts: PressFacts): boolean =>
+  facts.wallet || moneyHostOfUrl(facts.inFrame ? facts.pressedFrame : facts.formTo) !== null;
 
 function unreadFrameReason({ unread, url }: PressFacts): string | null {
   if (unread.length === 0 || isOwnApp(url)) return null;

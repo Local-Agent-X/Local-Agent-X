@@ -69,6 +69,30 @@ export async function tabAddress(tab: Page | string): Promise<string> {
   return within(asked(), Date.now() + ADDRESS_MS).catch(() => "");
 }
 
+/** One place a tab has been. */
+export interface TabStep {
+  /** The browser's number for it. */
+  id: number;
+  url: string;
+  /** The page before led here: a link, a form or a script, not an address
+   *  someone gave the browser. */
+  led: boolean;
+  /** Where the tab is. */
+  now: boolean;
+}
+
+/** Where a tab has been, oldest first, as the browser lists it; empty when it
+ *  won't say. */
+export async function tabSteps(tab: Page | string): Promise<TabStep[]> {
+  const asked = async (): Promise<TabStep[]> => {
+    const protocol = typeof tab === "string" ? viewProtocol(tab) : await pageProtocol(tab);
+    if (!protocol) return [];
+    const { currentIndex, entries } = await protocol.send<{ currentIndex: number; entries: Array<{ id: number; url: string; transitionType: string }> }>("Page.getNavigationHistory", {});
+    return entries.map(({ id, url, transitionType }, n) => ({ id, url, led: transitionType === "link" || transitionType === "form_submit", now: n === currentIndex }));
+  };
+  return within(asked(), Date.now() + ADDRESS_MS).catch(() => []);
+}
+
 /** A frame shows an empty page until the one it was sent to is there. */
 const isComing = (url: string, src: string): boolean => url === "about:blank" && /^https?:/i.test(src);
 

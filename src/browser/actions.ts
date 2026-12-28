@@ -23,6 +23,7 @@ import { rowContextInPage, rowMatches, rowOfName } from "./ref-row.js";
 import { PASSWORD_FIELD_REFUSAL, PasswordFieldRefused, isPasswordFieldType } from "./password-field-rule.js";
 import { PressStopped } from "./press-guard.js";
 import { clickGuarded, clickPointGuarded } from "./guarded-click.js";
+import { noteFill } from "./press-guard.js";
 
 /** What the resolution chain does once it has narrowed to one element.
  *  `upload` hands files to the element: into a file input directly, or
@@ -216,6 +217,7 @@ async function inRefRow(loc: Locator, ref: DurableRef): Promise<boolean> {
  *  a <select> cannot be typed into — but from the model's side it is the same
  *  "put this value in this ref" intent as fill, so it shares the whole chain. */
 async function applyOp(page: Page, loc: Locator, op: RefOp, value: string, files: string[]): Promise<void> {
+  if (op === "fill" || op === "select") await noteFill(page);
   if (op === "click") await clickGuarded(loc, CLICK_TIMEOUT);
   else if (op === "select") await loc.selectOption(value, { timeout: CLICK_TIMEOUT });
   else if (op === "upload") await uploadInto(page, loc, files);

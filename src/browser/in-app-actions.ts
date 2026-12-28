@@ -38,7 +38,7 @@ import { resolutionScript, textSearchScript } from "./in-app-resolve-scripts.js"
 import { selectFillScript, stableFillScript } from "./in-app-fill-scripts.js";
 import { hasStableIds } from "./stable-ids.js";
 import { PASSWORD_FIELD_REFUSAL, isPasswordFieldType } from "./password-field-rule.js";
-import { guardViewPress } from "./press-guard.js";
+import { guardViewPress, noteFill } from "./press-guard.js";
 import { pressAtPoint } from "./payment-page-script.js";
 import type { InteractionResult } from "./backend.js";
 import { createLogger } from "../logger.js";
@@ -368,6 +368,7 @@ export async function fillRefInApp(ctx: InAppActionContext, refId: number, value
 	if (hit.tag === "SELECT") {
 		// Per A1 the agent is no longer auto-yielded while the user is driving —
 		// the SELECT mutation proceeds regardless; the user interrupts via Stop.
+		await noteFill(ctx.viewId);
 		const res = asExecResult(await execChecked(ctx.viewId, selectFillScript(ref, value)));
 		if (!res.ok) {
 			return { ok: false, text: `[${ref.id}] fill failed: ${res.error} — re-observe, or use select with a CSS selector` };

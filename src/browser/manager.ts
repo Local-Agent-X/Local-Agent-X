@@ -35,6 +35,7 @@ import { waitForContinuityCacheRestore } from "./continuity-cache.js";
 import type { BrowserBackend, InteractionResult, ScrollOptions } from "./backend.js";
 import { PasswordFieldRefused, isPasswordFieldType } from "./password-field-rule.js";
 import { clickGuarded } from "./guarded-click.js";
+import { noteFill } from "./press-guard.js";
 import { selfPort } from "../security/layer/loopback-grant.js";
 
 export interface BrowserContextRuntime {
@@ -245,6 +246,7 @@ export class BrowserManager implements BrowserBackend {
     const page = await this.getPage();
     await page.waitForSelector(selector, { state: "visible", timeout: 5000 });
     if (isPasswordFieldType(await page.locator(selector).first().getAttribute("type"))) throw new PasswordFieldRefused();
+    await noteFill(page);
     await page.fill(selector, value, { timeout: ACTION_TIMEOUT });
     // Best-effort readback: confirm the value actually landed. If the readback
     // itself throws (element gone, navigation, detach) we don't bury the
@@ -264,6 +266,7 @@ export class BrowserManager implements BrowserBackend {
 
   async select(selector: string, value: string): Promise<string> {
     const page = await this.getPage();
+    await noteFill(page);
     const selected = await page.selectOption(selector, value, { timeout: ACTION_TIMEOUT });
     return `Selected "${selected.join(", ")}" in ${selector}`;
   }

@@ -28,8 +28,10 @@
  *    instruction, not the model: an un-named delete asks, whoever the model.
  *    Peter's decision.
  *
- * What counts as the user's words: the last user-role row that the harness
- * did not write. Nudges wear the user role and can quote tool output, so a
+ * What counts as the user's words: what they wrote themselves (ownerNaming)
+ * in the last user-role row that the harness did not write. A name that stands
+ * only in text they pasted, or in the list of attached files the app puts in
+ * their message, is not the user naming it; the card says where it stands. Nudges wear the user role and can quote tool output, so a
  * filename that arrived in a tool result must never read as the user naming
  * it; rows carrying untrusted-content markers are refused for the same reason.
  * When the newest message is someone else's (another Agent X's or an app's,
@@ -38,19 +40,21 @@
  */
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { existsSync, statSync } from "node:fs";
-import { basename, isAbsolute, join } from "node:path";
-import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { folderFileCount } from "../tools/delete-folder.js";
 import { isHarnessRow } from "../harness-rows.js";
 import { containsHarnessMarker } from "../harness-text.js";
 import { sentByOf } from "../sent-by.js";
+import { userAuthoredRequest } from "../slash-commands.js";
 import { learnableParts, turnStarterOf, typedMidTurnOf, type TurnStarter } from "../session/turn-starter.js";
 import { outsidePastes, wordsIn } from "../session/typed-parts.js";
 import { shellDeletes, shellDeleteTargets } from "../security/layer/shell-delete-targets.js";
 import { commandsBashRuns } from "../security/layer/shell-source-text.js";
+import { andList } from "./approval-card-text.js";
 import { agentMadeFolderHoldsOnlyNew } from "./agent-made-folder.js";
 import { disposableFileDeletes } from "./disposable-tree-delete.js";
+import { filesNamedIn } from "./file-names-in-text.js";
 import { trashedTarget } from "./trashed-target.js";
 import { isTaskArtifact } from "../data-lineage/task-artifacts.js";
 import type { ToolDefinition } from "../types.js";
@@ -101,6 +105,137 @@ export function currentHumanText(priorMessages: readonly ChatCompletionMessagePa
   return "";
 }
 
+/** Where in a chat a name can stand without the owner having written it, as a card says it. */
+const NOT_THEIR_WORDS = {
+  paste: "text you pasted",
+  added: "text the app added to your message, such as the list of attached files",
+  button: "the words of a button you pressed",
+  app: "a message from another chat or the app",
+  other: "a message someone else sent",
+} as const;
+type NotTheirWords = keyof typeof NOT_THEIR_WORDS;
+
+/** Reads one text for the names in it, once, and answers for each thing asked about. */
+type NamesIn<T> = (text: string) => (thing: T) => boolean;
+
+/** What the owner's messages name, for a gate that runs a thing without asking when
+ *  they named it: a file to delete, an address to send to. */
+export interface OwnerNaming<T> {
+  /** They wrote its name themselves, in a message that speaks for this request. */
+  named(thing: T): boolean;
+  /** For the card, where the name of each thing stands when it is in the chat and
+   *  they never wrote it. One pass over the messages for all of them. */
+  onlyIn(things: readonly T[]): Map<T, string>;
+  /** Someone else sent the request this turn answers. */
+  askedByOther: boolean;
+}
+
+/**
+ * The one place the gates ask what the owner named: in their newest message
+ * (`newest`) or in any of the chat's. Who wrote what is on each row (sent-by.ts); a
+ * row without that record was saved before there was one and names what it always
+ * has, all of it. A row is held to the test of currentHumanText. In a turn someone
+ * else opened (otherOpensTurn), only what the owner wrote after that speaks for it.
+ *
+ * Rows are read when a gate asks, the newest first, and each once: most calls name
+ * nothing to look for, and a long chat is thousands of rows.
+ */
+export function ownerNaming<T>(ctx: Pick<TypedIn, "priorMessages" | "sessionId">, span: "newest" | "chat", namesIn: NamesIn<T>): OwnerNaming<T> {
+  const rows = ctx.priorMessages ?? [];
+  const read = new Map<number, RowNames<T> | null>();
+  function* newestFirst(): Generator<RowNames<T>> {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      let names = read.get(i);
+      if (names === undefined) {
+        const words = rowWords(rows[i]);
+        names = words && { ...words, own: words.own.map(namesIn), pasted: words.pasted.map(namesIn), rest: words.rest.map(namesIn) };
+        read.set(i, names);
+      }
+      if (names) yield names;
+    }
+  }
+  let byOther: boolean | undefined;
+  const askedByOther = (): boolean => (byOther ??= otherOpensTurn(ctx, rows.findLast((m) => m.role === "user" && !isHarnessRow(m))));
+  return {
+    get askedByOther() { return askedByOther(); },
+    named(thing) {
+      for (const row of newestFirst()) {
+        // Back to the message that opened the turn, or to one that may be it.
+        if ((row.from === "other" || !row.recorded) && askedByOther()) return false;
+        if (row.own.some((names) => names(thing))) return true;
+        if (span === "newest") return false;
+      }
+      return false;
+    },
+    onlyIn(things) {
+      const unsettled = new Map(things.map((thing) => [thing, new Set<NotTheirWords>()]));
+      for (const row of newestFirst()) {
+        for (const [thing, where] of unsettled) {
+          if (row.own.some((names) => names(thing))) { unsettled.delete(thing); continue; }
+          if (row.pasted.some((names) => names(thing))) where.add("paste");
+          if (row.rest.some((names) => names(thing))) where.add(row.from);
+        }
+        if (unsettled.size === 0) break;
+      }
+      const found = [...unsettled].filter(([, where]) => where.size > 0);
+      return new Map(found.map(([thing, where]) => [thing, andList([...where].map((w) => NOT_THEIR_WORDS[w]))]));
+    },
+  };
+}
+
+/** One user row by whose words it is: the owner's `own`, the typed text a paste of
+ *  theirs stands in (`pasted`), and the `rest`, whose words are `from`. `recorded`: the
+ *  row says who wrote it. */
+interface RowParts<Text> { own: Text[]; pasted: Text[]; rest: Text[]; recorded: boolean; from: Exclude<NotTheirWords, "paste"> }
+type RowNames<T> = RowParts<(thing: T) => boolean>;
+
+/** Null for a row that is no person's message. The record is read before any mark in
+ *  the text: a message someone else sent is theirs, whatever it quotes. */
+function rowWords(row: ChatCompletionMessageParam): RowParts<string> | null {
+  if (row.role !== "user" || typeof row.content !== "string" || isHarnessRow(row)) return null;
+  const whole = row.content;
+  const by = sentByOf(row);
+  // A wrapped one saved without a record is told by its wrapping; its card stays as it was.
+  if (by?.who === "other" || isOutsideMessageRow(row)) return { own: [], pasted: [], rest: by ? [whole] : [], recorded: true, from: "other" };
+  const from = by && by.who !== "owner" ? by.who : "added";
+  if (!isHumanRow(row) && !by) return null;
+  // Outside text or the harness's own in it: nothing in it can be told to be the owner's.
+  if (!isHumanRow(row) || UNTRUSTED.test(whole)) return { own: [], pasted: [], rest: [], recorded: by !== undefined, from };
+  if (!by) return { own: [whole], pasted: [], rest: [], recorded: false, from };
+  const typed = by.parts ?? (by.who === "owner" ? [userAuthoredRequest(whole)] : []);
+  const own = typed.flatMap(outsideClosedPastes);
+  return { own, pasted: own.length > typed.length ? typed : [], rest: typed[0] === whole ? [] : [without(whole, typed)], recorded: true, from };
+}
+
+/** `whole` less the pieces the owner typed, which come last in it; of an expanded
+ *  command, less what they typed after its name, which its instructions repeat. */
+function without(whole: string, typed: readonly string[]): string {
+  let rest = whole;
+  for (const piece of [...typed].reverse()) {
+    const at = rest.lastIndexOf(piece);
+    const asked = piece.replace(/^\/\S+\s*/, "");
+    if (at !== -1) rest = `${rest.slice(0, at)}\n${rest.slice(at + piece.length)}`;
+    else if (asked) rest = rest.replaceAll(asked, "\n");
+  }
+  return rest;
+}
+
+/** The stretches of `text` around its pastes. A paste is closed by what marked it, so
+ *  an opening tag with no closing one after it is a word the owner typed: broken here,
+ *  it quotes nothing. */
+function outsideClosedPastes(text: string): string[] {
+  const lastClose = [...text.matchAll(/<\/pasted_content/gi)].at(-1)?.index ?? 0;
+  return outsidePastes(text.slice(0, lastClose) + text.slice(lastClose).replace(/<(?=pasted_content\b)/gi, "< "));
+}
+
+/** Whether someone other than the owner sent the message this turn answers: by the
+ *  turn's record while it runs, by the form a peer's message is wrapped in, or, once
+ *  the turn's record is gone, by the record on `newest`, its row. */
+function otherOpensTurn(ctx: Pick<TypedIn, "priorMessages" | "sessionId">, newest: ChatCompletionMessageParam | undefined): boolean {
+  const starter = turnStarterOf(ctx.sessionId);
+  return starter?.who === "other" || outsideMessageOpensTurn(ctx.priorMessages) || (!starter && sentByOf(newest)?.who === "other");
+}
+
 /** Whether `row` is `text`, typed mid-run: alone, or with the files sent with it named after it. */
 function isRowOfTyped(row: ChatCompletionMessageParam, text: string): boolean {
   const said = text.trimStart();
@@ -138,7 +273,7 @@ function typedMessages(ctx: TypedIn): Typed {
   const midRunWords = midRun.map(({ text, parts }) => (wordsIn(text) ? said(parts, true) : []));
   const starter = turnStarterOf(ctx.sessionId);
   const rows = withoutMidRun((ctx.priorMessages ?? []).filter((m) => m.role === "user" && !isHarnessRow(m)), midRun);
-  if (starter?.who === "other" || outsideMessageOpensTurn(ctx.priorMessages) || (!starter && sentByOf(rows.at(-1))?.who === "other")) {
+  if (otherOpensTurn(ctx, rows.at(-1))) {
     return { turn: midRunWords.at(-1) ?? [], chat: () => midRunWords.flat() };
   }
   // The message that opened the turn: where the owner typed in it, behind what the
@@ -224,31 +359,6 @@ export function humanMessageCount(priorMessages: readonly ChatCompletionMessageP
   return (priorMessages ?? []).filter(isHumanRow).length;
 }
 
-// `~/…` is the home folder on both sides: what the user wrote, and a target the
-// tool resolved to an absolute path (the control-file gate's) or kept as
-// written (a delete's raw argument).
-const normalize = (p: string): string =>
-  p.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^~(?=\/|$)/, () => homedir().replace(/\\/g, "/")).toLowerCase();
-
-/** Path-like tokens the user wrote, normalized; sentence punctuation shed. */
-function writtenTokens(text: string): string[] {
-  return text
-    .split(/[\s"'`()<>\[\],]+/)
-    .map((t) => normalize(t.replace(/[.,;:!?]+$/, "")))
-    .filter((t) => t.length > 0 && !/[*?]/.test(t));
-}
-
-/** Did the user name THIS file? A folder or a glob never does: the token's
- *  last segment must be the target's own basename, and what the user wrote
- *  must be the tail of the real path. */
-export function userNamedFile(userText: string, targetPath: string): boolean {
-  const target = normalize(targetPath);
-  const name = basename(target);
-  if (!name) return false;
-  return writtenTokens(userText).some((tok) =>
-    basename(tok) === name && (target === tok || target.endsWith(`/${tok}`)));
-}
-
 export function gateAppliesToModel(modelId: string | undefined): boolean {
   return Boolean(modelId);
 }
@@ -266,6 +376,9 @@ export interface UnnamedDeleteCall {
    *  copy goes, and "use delete_file instead" is no route. It asks, whatever
    *  the profile, where someone can answer. */
   permanent?: true;
+  /** Where the name stands in the chat when the owner never wrote it themselves
+   *  (OwnerNaming.onlyIn). */
+  namedOnlyIn?: string;
 }
 
 type ArgSchema = Parameters<typeof repairMarkerKeys>[1];
@@ -420,7 +533,8 @@ export function unnamedDeletes(
   priorMessages: readonly ChatCompletionMessageParam[] | undefined,
   scope: UnnamedDeleteScope = {},
 ): UnnamedDeleteCall[] {
-  const userText = currentHumanText(priorMessages);
+  const naming = ownerNaming({ priorMessages, sessionId: scope.sessionId }, "newest", filesNamedIn);
+  const plain: UnnamedDeleteCall[] = [];
   const out: UnnamedDeleteCall[] = [];
   const own: UnnamedDeleteCall[] = [];
   const noticed: UnnamedDeleteCall[] = [];
@@ -437,14 +551,19 @@ export function unnamedDeletes(
       // before, never by the name the trash gave it.
       const trashed = shellArgs ? trashedTarget(placed.get(path) ?? path, scope.sessionId) : null;
       if (folderFiles !== null) out.push({ id: tc.id, path, folderFiles });
-      else if (userNamedFile(userText, path) || (trashed?.original != null && userNamedFile(userText, trashed.original))) continue;
+      else if (naming.named(path) || (trashed?.original != null && naming.named(trashed.original))) continue;
       else if (trashed) out.push({ id: tc.id, path, permanent: true });
       else if (trusted && agentCreated(scope.sessionId!, placed.get(path) ?? path)) own.push({ id: tc.id, path });
       else if (trusted && tc.name === GATED_DELETE_TOOL && scope.requestStartedAt !== undefined
         && createdSince(path, scope.requestStartedAt, scope.sessionId)) noticed.push({ id: tc.id, path, notice: true });
-      else out.push({ id: tc.id, path });
+      else {
+        plain.push({ id: tc.id, path });
+        out.push(plain.at(-1)!);
+      }
     }
   }
+  const elsewhere = plain.length > 0 ? naming.onlyIn(plain.map((c) => c.path)) : new Map<string, string>();
+  for (const c of plain) if (elsewhere.has(c.path)) c.namedOnlyIn = elsewhere.get(c.path);
   if (own.length + noticed.length > OWN_FILE_DELETES_PER_TURN) {
     out.push(...own, ...noticed.map(({ notice: _n, ...ask }) => ask));
     return out;
@@ -468,37 +587,8 @@ export function takeUnnamedDeleteDecision(toolCallId: string): UnnamedDeleteDeci
   return d;
 }
 
-export function describeUnnamedDeletesForHuman(calls: readonly UnnamedDeleteCall[]): string {
-  if (calls.some((c) => c.folderFiles !== undefined)) {
-    const list = calls.map((c) => c.folderFiles !== undefined
-      ? `  • ${c.path.replace(/[\\/]+$/, "")}/ (folder, ${c.folderFiles} file${c.folderFiles === "1" ? "" : "s"})`
-      : `  • ${c.path}`).join("\n");
-    return (
-      `The model wants to delete:\n${list}\n` +
-      `A whole folder is deleted only with your yes, even when you named it. Approve to delete ` +
-      `${calls.length === 1 ? "it" : "all of them"}, or decline and say what you meant. ` +
-      `Deleted folders and files go to the trash and can be restored.`
-    );
-  }
-  const list = calls.map((c) => `  • ${c.path}`).join("\n");
-  const one = calls.length === 1;
-  if (calls.every((c) => c.permanent)) {
-    return (
-      `The model wants to permanently delete ${one ? "a file" : `${calls.length} files`} already in the trash that you did not name:\n${list}\n` +
-      `This cannot be undone: the trash holds the only copy. Approve to delete ${one ? "it" : "all of them"} for good, ` +
-      `or decline and tell it which files you meant.`
-    );
-  }
-  const permanent = calls.filter((c) => c.permanent);
-  return (
-    `The model wants to delete ${calls.length} file${one ? "" : "s"} you did not name:\n${list}\n` +
-    `Approve to delete ${one ? "it" : "all of them"}, or decline and tell it which files you meant. ` +
-    (permanent.length === 0
-      ? `Deleted files go to the trash and can be restored.`
-      : `Deleted files go to the trash and can be restored, except ${permanent.map((c) => c.path).join(", ")}: ` +
-        `already in the trash, so ${permanent.length === 1 ? "it" : "they"} would be gone for good.`)
-  );
-}
+export { describeUnnamedDeletesForHuman } from "./unnamed-delete-card.js";
+export { userNamedFile } from "./file-names-in-text.js";
 
 export const UNNAMED_DELETE_DECLINED_TEXT =
   "NOT RUN: the user declined this delete when asked to confirm it. " +

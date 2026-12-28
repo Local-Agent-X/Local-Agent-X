@@ -31,7 +31,7 @@ import {
 } from "../data-lineage/private-content.js";
 import { isTrustedDestination, isTrustedEmailRecipient } from "../tools/http-egress-guard.js";
 import { getOwnEmailAddresses } from "../tools/email-config.js";
-import { currentHumanText, outsideMessageOpensTurn } from "./unnamed-delete-gate.js";
+import { ownerNaming, type OwnerNaming } from "./unnamed-delete-gate.js";
 import { addApprovalReason, andList } from "./approval-card-text.js";
 import { boundAgentFreedoms, boundAgentReadOnlyTrusted } from "../session/agent-binding.js";
 import { registrableDomain } from "../browser/registrable-domain.js";
@@ -49,41 +49,46 @@ interface Share { sourceKey: string; destinationKey: string }
 /** The pairs this call's card asked about, collected by the approval phase on a yes. */
 const pendingShares = new WeakMap<ToolCallContext, Share[]>();
 
-/** Everything the human wrote in this chat, lowercased. Each row is held to
- *  the same test as the delete gate's "what did the user say": not a harness
- *  row, no harness or untrusted-content marker. Nothing, when the message this
- *  turn answers is someone else's (another Agent X's or an app's): an address
- *  the user named for their own request is not one they chose for this one. */
-function humanWords(ctx: ToolCallContext): string {
-  if (outsideMessageOpensTurn(ctx.priorMessages)) return "";
-  return (ctx.priorMessages ?? []).map((m) => currentHumanText([m])).filter(Boolean).join("\n").toLowerCase();
-}
-
 /** Did the user write this page's host, or a host it sits under, as a host of
  *  its own: not inside a longer name ("notacme.com", "acme.com.evil.net") and
  *  not as the domain of an email address. A sibling never counts: naming
  *  calendar.google.com does not name script.google.com, another tenant's
  *  host on the same platform. A public suffix ("com", "github.io") is no
  *  one's host, so it names nothing under it. */
-function namedSite(words: string, host: string): boolean {
+function namedSite(named: readonly string[], host: string): boolean {
   const page = bareHost(host);
   const site = registrableDomain(page);
-  return words.split(/[^a-z0-9.@-]+/).some((token) => {
-    const named = bareHost(token.replace(/\.+$/, ""));
-    if (!named || named.includes("@")) return false;
-    return page === named || (site !== null && page.endsWith(`.${named}`) && registrableDomain(named) === site);
-  });
+  return named.some((name) => page === name || (site !== null && page.endsWith(`.${name}`) && registrableDomain(name) === site));
 }
 
-/** `words` is empty in an unattended run, so nothing there counts as named.
- *  `text` is what the call sends. */
-interface Judge { words: string; addresses: ReadonlySet<string>; own: ReadonlySet<string>; attended: boolean; sessionId: string; text: string }
+/** The destinations a text names: by their address, or their site. It is taken apart
+ *  once, and only when what it would have to hold is in it at all. */
+function destinationsNamedIn(text: string): (d: Destination) => boolean {
+  const lowered = text.toLowerCase();
+  let addresses: Set<string> | undefined;
+  let hosts: string[] | undefined;
+  return (d) => {
+    if (d.kind === "email") return lowered.includes(d.address.toLowerCase()) && (addresses ??= new Set(addressesIn(text))).has(d.address);
+    if (d.kind !== "site" || !lowered.includes(registrableDomain(bareHost(d.host)) ?? bareHost(d.host))) return false;
+    hosts ??= lowered.split(/[^a-z0-9.@-]+/).map((token) => bareHost(token.replace(/\.+$/, ""))).filter((name) => name && !name.includes("@"));
+    return namedSite(hosts, d.host);
+  };
+}
+
+/** `naming`: what the user named anywhere in this chat, asked where the delete gate
+ *  asks it, in their own words only: not in a harness row, outside text, a paste or
+ *  what the page or the app wrote in their message. An address they named for their
+ *  own request is not one they chose for someone else's. Null in an unattended run,
+ *  so nothing there counts as named. `text` is what the call sends. */
+interface Judge { naming: OwnerNaming<Destination> | null; own: ReadonlySet<string>; attended: boolean; sessionId: string; text: string }
+
+const userNamed = (d: Destination, j: Judge): boolean => j.naming?.named(d) ?? false;
 
 /** Chosen for every source alike: the user's own, trusted, or named by the user. */
 function chosenDestination(d: Destination, j: Judge): boolean {
   switch (d.kind) {
-    case "email": return isTrustedEmailRecipient(d.address, j.own) || j.addresses.has(d.address);
-    case "site": return isTrustedDestination(d.url) || namedSite(j.words, d.host);
+    case "email": return isTrustedEmailRecipient(d.address, j.own) || userNamed(d, j);
+    case "site": return isTrustedDestination(d.url) || userNamed(d, j);
     // The tool sends only to chats the user authorized in Settings.
     case "chat": return true;
     default: return false;
@@ -170,8 +175,8 @@ export async function privateContentGate(ctx: ToolCallContext, deps: PrivateGate
   const matches = [...sent.matches, ...documentsAttached(ctx, sessionId)];
   if (matches.length === 0) return CONTINUE;
   const attended = ctx.callContext === "local";
-  const words = attended ? humanWords(ctx) : "";
-  const j: Judge = { words, addresses: new Set(addressesIn(words)), own: new Set(getOwnEmailAddresses()), attended, sessionId, text: sent.text };
+  const naming = attended ? ownerNaming(ctx, "chat", destinationsNamedIn) : null;
+  const j: Judge = { naming, own: new Set(getOwnEmailAddresses()), attended, sessionId, text: sent.text };
   // A site the user trusts this personal agent to work on (its settings'
   // Trusted sites) is a destination the user chose: Invo entering a PDF's
   // invoice into Thrive is the job (agents/personal-trusted-sites.ts).
@@ -181,12 +186,15 @@ export async function privateContentGate(ctx: ToolCallContext, deps: PrivateGate
   const dests = new Set<string>();
   // The destinations a yes is remembered for, as the card names them.
   const remembered = new Set<string>();
+  // One of each, to look for in the chat.
+  const asking = new Map<string, Destination>();
   const shares: Share[] = [];
   for (const d of fresh) {
     for (const m of matches) {
       if (chosenFor(m, d, j)) continue;
       const name = describeDestination(d);
       sources.add(m.label);
+      if (!dests.has(name)) asking.set(name, d);
       dests.add(name);
       const key = destinationKey(d);
       if (!key) continue;
@@ -200,10 +208,18 @@ export async function privateContentGate(ctx: ToolCallContext, deps: PrivateGate
   // The question first, in the user's terms: the card used to open with the
   // tool's name and "which you have not chosen", and read as a second ask for
   // a send the user had just asked for (2026-11-10). What it asks is whether
-  // the address the agent found is the right one.
+  // the address the agent found is the right one. One that is in the chat, but not
+  // in the user's own words, is said to be, so the card does not read as wrong.
   const one = dests.size === 1;
+  const found = naming && !naming.askedByOther ? naming.onlyIn([...asking.values()]) : new Map<Destination, string>();
+  const elsewhere = new Map([...asking].flatMap(([name, d]) => (found.has(d) ? [[name, found.get(d)!] as const] : [])));
+  const places = new Set(elsewhere.values());
+  const unnamed = elsewhere.size === dests.size && places.size === 1
+    ? `${one ? "That address is" : "Those addresses are"} only in ${[...places][0]}`
+    : `You haven't named ${one ? "that address" : "those addresses"} ${naming?.askedByOther ? "for this request, which someone else sent" : "in this chat"}`
+      + (elsewhere.size > 0 ? ` (${[...elsewhere].map(([name, where]) => `${name} is only in ${where}`).join("; ")})` : "");
   const reason = `Send text from ${andList([...sources])} to ${andList([...dests])}? `
-    + `You haven't named ${one ? "that address" : "those addresses"} in this chat, so check ${one ? "it is" : "they are"} where you meant this to go. `
+    + `${unnamed}, so check ${one ? "it is" : "they are"} where you meant this to go. `
     + (remembered.size > 0
       ? `A yes also lets the agent send it to ${andList([...remembered])} again in this chat.`
       : "A yes covers this one send only.");

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2795 non-test source files · 14 oversized · 358 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2797 non-test source files · 14 oversized · 358 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -23,7 +23,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 247 | 94 | XL | 2 |
 | `src/tools/` | 216 | 324 | XL | 3 |
 | `src/session/` | 208 | 28 | L |  |
-| `src/tool-execution/` | 153 | 115 | XL | 2 |
+| `src/tool-execution/` | 153 | 117 | XL | 2 |
 | `src/canonical-loop/` | 120 | 359 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
 | `src/providers/` | 113 | 33 | L |  |
@@ -305,6 +305,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/tools/facts.ts` — 340+ code lines (cap 350)
 - `src/server/background-jobs/index.ts` — 340+ code lines (cap 350)
 - `src/tool-execution/require-approval.ts` — 340+ code lines (cap 350)
+- `src/tool-execution/unnamed-delete-gate.ts` — 340+ code lines (cap 350)
 - `src/tools/input-tools.ts` — 340+ code lines (cap 350)
 - `src/tools/presentation-tools.ts` — 340+ code lines (cap 350)
 - `src/update-rollback.ts` — 340+ code lines (cap 350)
@@ -369,7 +370,6 @@ job. Comments are free: never cut them to fit.
 - `src/rbac.ts` — 290+ code lines (cap 350)
 - `src/routes/chat/run-chat-turn/canonical-run.ts` — 290+ code lines (cap 350)
 - `src/security/secrets/credential-patterns.ts` — 290+ code lines (cap 350)
-- `src/tool-execution/unnamed-delete-gate.ts` — 290+ code lines (cap 350)
 - `src/tools/http-request.ts` — 290+ code lines (cap 350)
 - `src/tools/mac-accessibility.ts` — 290+ code lines (cap 350)
 - `src/anthropic-client/stream-api.ts` — 280+ code lines (cap 350)

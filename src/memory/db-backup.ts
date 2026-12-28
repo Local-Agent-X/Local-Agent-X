@@ -19,6 +19,9 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { installFactEvents } from "./fact-events.js";
+import { createLogger } from "../logger.js";
+
+const logger = createLogger("memory.db-backup");
 
 type Db = InstanceType<typeof Database>;
 
@@ -83,8 +86,9 @@ export function snapshotFacts(db: Db, now = new Date()): SnapshotResult {
       snap.prepare("ATTACH DATABASE ? AS live").run(db.name);
       snap.transaction(() => {
         for (const t of TABLES) {
-          if (snap.prepare("SELECT 1 FROM live.sqlite_master WHERE name = ?").get(t)) snap.exec(`INSERT INTO main.${t} SELECT * FROM live.${t}`);
+          if (snap.prepare("SELECT 1 FROM live.sqlite_master WHERE name = ?").get(t)) copyRows(snap, t, "live", sharedColumns(snap, t, "live"));
         }
+        keepLastIds(snap, "live");
         facts = (snap.prepare("SELECT COUNT(*) AS n FROM live.facts").get() as { n: number }).n;
       })();
       snap.exec("DETACH DATABASE live");
@@ -155,19 +159,74 @@ export function restoreFacts(db: Db, hasFts: boolean): FactsRestoreResult | null
   return { from: good.path, facts };
 }
 
+/** The attached database rows are copied from: the live one into a snapshot, or a snapshot into the live one. */
+type Source = "live" | "snap";
+
+interface TargetColumn { name: string; notnull: number; dflt_value: string | null; pk: number; saved: string | null }
+
+/**
+ * The columns of `table` to copy from the attached source, quoted for SQL:
+ * those both sides have, matched as SQLite does, whatever their case. A
+ * snapshot may come from a version before or after this one. A column only the
+ * table being filled has keeps its default; without one, a column that must
+ * have a value (or tells the rows apart) refuses the restore. A generated
+ * column (hidden <> 0) works out its own value and is never copied into.
+ */
+function sharedColumns(db: Db, table: string, from: Source): string {
+  const target = db.prepare(`SELECT l.name, l."notnull", l.dflt_value, l.pk, s.name AS saved
+    FROM pragma_table_xinfo(@table, 'main') l LEFT JOIN pragma_table_xinfo(@table, '${from}') s ON s.name = l.name COLLATE NOCASE
+    WHERE l.hidden = 0 ORDER BY l.cid`).all({ table }) as TargetColumn[];
+  const needed = target.filter((c) => c.saved === null && (c.pk > 0 || (c.notnull === 1 && c.dflt_value === null)));
+  if (needed.length > 0) {
+    throw new Error(`memory snapshot not restored, nothing was changed: its ${table} table has no ${needed.map((c) => c.name).join(", ")}, which this version requires`);
+  }
+  const leftOut = db.prepare(`SELECT name FROM pragma_table_xinfo(@table, '${from}')
+    WHERE name COLLATE NOCASE NOT IN (SELECT name FROM pragma_table_xinfo(@table, 'main')) ORDER BY cid`).pluck().all({ table }) as string[];
+  if (leftOut.length > 0) logger.warn(`[memory] snapshot restore: ${table} columns this version does not have were left out: ${leftOut.join(", ")}`);
+  return target.filter((c) => c.saved !== null).map((c) => `"${c.name.replaceAll('"', '""')}"`).join(", ");
+}
+
+/** rowid is named because a copy by column name would number the rows of a table without an id of its own anew. */
+function copyRows(db: Db, table: string, from: Source, columns: string, where = ""): void {
+  db.exec(`INSERT INTO main.${table} (rowid, ${columns}) SELECT rowid, ${columns} FROM ${from}.${table} ${where}`);
+}
+
+/**
+ * Carry over the last id each table gave out, which the copied rows alone do
+ * not tell once the newest was deleted: a new fact given a deleted one's id
+ * would take over its change log, and undoing the old change would act on the
+ * new fact. A snapshot made before this was kept still names deleted facts in
+ * its events. Only ever raises the id.
+ */
+function keepLastIds(db: Db, from: Source): void {
+  for (const t of TABLES) {
+    const named = t === "facts" ? "UNION ALL SELECT MAX(fact_id) FROM main.fact_events UNION ALL SELECT MAX(invalidated_by) FROM main.facts" : "";
+    const last = db.prepare(`SELECT MAX(id) FROM (SELECT seq AS id FROM main.sqlite_sequence WHERE name = @t
+      UNION ALL SELECT seq FROM ${from}.sqlite_sequence WHERE name = @t ${named})`).pluck().get({ t }) as number | null;
+    if (last === null) continue;
+    if (db.prepare("UPDATE main.sqlite_sequence SET seq = ? WHERE name = ?").run(last, t).changes === 0) {
+      db.prepare("INSERT INTO main.sqlite_sequence (name, seq) VALUES (?, ?)").run(t, last);
+    }
+  }
+}
+
+/** All or nothing: every table is checked before the first is touched, and one
+ *  transaction holds the whole copy, the search index included. */
 function copyFacts(db: Db, hasFts: boolean, snapshot: string): void {
   db.pragma("foreign_keys = OFF");
   try {
-    db.exec("DROP TRIGGER IF EXISTS fact_events_insert; DROP TRIGGER IF EXISTS fact_events_update; DROP TRIGGER IF EXISTS fact_events_delete;");
     db.prepare("ATTACH DATABASE ? AS snap").run(snapshot);
     try {
+      const copies = TABLES.filter((t) => db.prepare("SELECT 1 FROM snap.sqlite_master WHERE name = ?").get(t))
+        .map((t) => ({ t, columns: sharedColumns(db, t, "snap") }));
       db.transaction(() => {
-        for (const t of TABLES) {
-          if (!db.prepare("SELECT 1 FROM snap.sqlite_master WHERE name = ?").get(t)) continue;
+        db.exec("DROP TRIGGER IF EXISTS main.fact_events_insert; DROP TRIGGER IF EXISTS main.fact_events_update; DROP TRIGGER IF EXISTS main.fact_events_delete;");
+        for (const { t, columns } of copies) {
           db.exec(`DELETE FROM main.${t}`);
           // Relations drawn from chunks come back when the chunks are re-indexed.
-          db.exec(`INSERT INTO main.${t} SELECT * FROM snap.${t}${t === "entity_relations" ? " WHERE chunk_id IS NULL" : ""}`);
+          copyRows(db, t, "snap", columns, t === "entity_relations" ? "WHERE chunk_id IS NULL" : "");
         }
+        keepLastIds(db, "snap");
         // facts_fts reads its text from facts: rebuild it from the rows now there.
         if (hasFts) db.exec("INSERT INTO facts_fts (facts_fts) VALUES ('rebuild')");
       })();

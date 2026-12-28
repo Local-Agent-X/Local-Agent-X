@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { copyFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
@@ -6,6 +6,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import Database from "better-sqlite3";
 import { MemoryIndex } from "./index.js";
 import { authorizeTestFactMutations } from "./test-promotion.test-helper.js";
+import { undoFactEvent } from "./fact-undo.js";
 import { listSnapshots, pruneSnapshots, restoreFacts, snapshotFacts } from "./db-backup.js";
 
 let tempDir: string;
@@ -283,5 +284,252 @@ describe("choosing the snapshot to restore", () => {
 
     expect(restore()).toBeNull();
     expect(factsHeld()).toEqual(newer);
+  });
+});
+
+describe("a snapshot whose tables have other columns than the live ones", () => {
+  const COPIED = ["facts", "fact_events", "erased_facts", "entity_mentions", "entity_relations"];
+  type Row = Record<string, unknown>;
+
+  /** Every row of every copied table, in rowid order. */
+  const contents = () => Object.fromEntries(COPIED.map((t) => [t, db(memory).prepare(`SELECT rowid AS row_id, * FROM ${t} ORDER BY rowid`).all() as Row[]]));
+  const without = (rows: Row[], column: string) => rows.map(({ [column]: _left, ...rest }) => rest);
+  const matching = (word: string) => db(memory).prepare("SELECT rowid FROM facts_fts WHERE facts_fts MATCH ? ORDER BY rowid").pluck().all(word);
+  const triggers = () => db(memory).prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name").pluck().all();
+
+  /** The last id each table gave out: the next row's follows it. */
+  const lastIds = () => db(memory).prepare("SELECT name, seq FROM sqlite_sequence WHERE name IN ('facts', 'fact_events', 'entity_relations') ORDER BY name").all();
+
+  /** Rows in all five tables, with a gap in the fact ids. */
+  function fill(): void {
+    said(memory, "@Bram grows quinces behind the bakery");
+    const gone = said(memory, "@Tove lent out her canoe");
+    const ended = said(memory, "@Odalys keeps her sailboat at slip 14");
+    const last = said(memory, "@Odalys paints sailboats in winter");
+    memory.invalidateFact(ended, { by: "agent", reason: "test end" });
+    db(memory).prepare("DELETE FROM facts WHERE id = ?").run(gone);
+    db(memory).prepare("INSERT INTO erased_facts (identity, at) VALUES ('an erased one', 5)").run();
+    db(memory).prepare("INSERT INTO entity_relations (subject, predicate, object, fact_id, created_at) VALUES ('odalys', 'paints', 'sailboats', ?, 7)").run(last);
+    const held = contents();
+    for (const t of COPIED) expect(held[t].length, t).toBeGreaterThan(0);
+    expect(held.facts.map((f) => f.id)).toEqual([1, 3, 4]);
+  }
+  function snapshotNow(): string {
+    const made = snapshotFacts(db(memory), noon("2026-03-01"));
+    if (made.status !== "written") throw new Error(JSON.stringify(made));
+    return made.path;
+  }
+  /** Make a live table again, empty, from its own SQL as `change` rewrites it. */
+  function rebuild(table: string, change: (sql: string) => string): void {
+    const sql = db(memory).prepare("SELECT sql FROM sqlite_master WHERE name = ?").pluck().get(table) as string;
+    const changed = change(sql);
+    expect(changed).not.toBe(sql);
+    db(memory).exec(`DROP TABLE ${table}; ${changed}`);
+  }
+
+  it("gives back exactly the same rows when the columns are the same", () => {
+    fill();
+    const before = contents();
+    const ids = lastIds();
+    const from = snapshotNow();
+    startOver();
+
+    expect(restore()).toEqual({ from, facts: 3 });
+    expect(contents()).toEqual(before);
+    expect(lastIds()).toEqual(ids);
+    expect(matching("sailboat")).toEqual([3, 4]);
+  });
+
+  it("restores into a facts table that has gained a column, which keeps its default", () => {
+    fill();
+    const before = contents();
+    const from = snapshotNow();
+    startOver();
+    db(memory).exec("ALTER TABLE facts ADD COLUMN quoted TEXT NOT NULL DEFAULT 'not asked'");
+
+    expect(restore()).toEqual({ from, facts: 3 });
+    const after = contents();
+    expect(after.facts.map((f) => f.quoted)).toEqual(["not asked", "not asked", "not asked"]);
+    expect({ ...after, facts: without(after.facts, "quoted") }).toEqual(before);
+    expect(matching("sailboat")).toEqual([3, 4]);
+    expect(memory.recallByEntity("odalys").map((f) => f.content).join()).toContain("in winter");
+    // The change log takes up again, the new column included.
+    memory.invalidateFact(4, { by: "agent", reason: "after restore" });
+    expect(memory.memoryChanges()[0]).toMatchObject({ factId: 4, reason: "after restore", after: { quoted: "not asked" } });
+  });
+
+  it("restores a newer version's snapshot without the column this one lacks, and logs which", () => {
+    fill();
+    const before = contents();
+    db(memory).exec("ALTER TABLE facts ADD COLUMN quoted TEXT DEFAULT 'kept words'");
+    const from = snapshotNow();
+    startOver();
+    const warned = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(restore()).toEqual({ from, facts: 3 });
+      expect(warned.mock.calls.flat().join(" ")).toMatch(/facts.*quoted/);
+    } finally {
+      warned.mockRestore();
+    }
+    expect(contents()).toEqual(before);
+    expect(matching("sailboat")).toEqual([3, 4]);
+  });
+
+  it("puts each value under its own name when the columns stand in another order", () => {
+    fill();
+    const before = contents();
+    snapshotNow();
+    startOver();
+    rebuild("erased_facts", () => "CREATE TABLE erased_facts (at INTEGER NOT NULL, identity TEXT PRIMARY KEY)");
+
+    restore();
+    expect(contents()).toEqual(before);
+  });
+
+  it("copies a column whose name needs quoting", () => {
+    const add = () => db(memory).exec('ALTER TABLE entity_mentions ADD COLUMN "order ""by"" x" TEXT');
+    fill();
+    add();
+    db(memory).exec('UPDATE entity_mentions SET "order ""by"" x" = \'as said\'');
+    const before = contents();
+    snapshotNow();
+    startOver();
+    add();
+
+    restore();
+    expect(contents()).toEqual(before);
+  });
+
+  /** Change the snapshot itself, as another version would have written it. */
+  function rewrite(path: string, sql: string): void {
+    const unzipped = join(tempDir, "rewritten.db");
+    writeFileSync(unzipped, gunzipSync(readFileSync(path)));
+    const snap = new Database(unzipped);
+    try {
+      snap.pragma("foreign_keys = OFF");
+      snap.exec(sql);
+    } finally {
+      snap.close();
+    }
+    writeFileSync(path, gzipSync(readFileSync(unzipped)));
+  }
+  const valuesOf = (column: string) => db(memory).prepare(`SELECT ${column} FROM facts ORDER BY id`).pluck().all();
+
+  /** What a snapshot written before the last ids were kept says: its highest row. */
+  const FORGOTTEN = "UPDATE sqlite_sequence SET seq = (SELECT MAX(id) FROM facts) WHERE name = 'facts'";
+  it.each([["", ""], [", from a snapshot that did not keep the last id", FORGOTTEN]])("never gives a deleted newest fact's id to a new one%s", (_when, sql) => {
+    fill();
+    const newest = said(memory, "@Tove sold her canoe");
+    db(memory).prepare("DELETE FROM facts WHERE id = ?").run(newest);
+    const path = snapshotNow();
+    if (sql) rewrite(path, sql);
+    startOver();
+    restore();
+
+    const added = said(memory, "@Bram planted a medlar");
+    expect(added).toBe(newest + 1);
+    const eventOf = (op: string) => db(memory).prepare("SELECT id FROM fact_events WHERE fact_id = ? AND op = ? ORDER BY id").pluck().get(newest, op) as number;
+    expect(undoFactEvent(db(memory), true, eventOf("delete"), "user")).toMatchObject({ ok: true, factId: newest });
+    expect(undoFactEvent(db(memory), true, eventOf("create"), "user")).toMatchObject({ ok: true, factId: newest });
+    expect(db(memory).prepare("SELECT valid_to FROM facts WHERE id = ?").pluck().get(added)).toBeNull();
+  });
+
+  it("keeps the last id when no row names it any more, and never lowers the live one", () => {
+    fill();
+    const newest = said(memory, "@Tove sold her canoe");
+    db(memory).exec(`DELETE FROM facts WHERE id = ${newest}; DELETE FROM fact_events WHERE fact_id = ${newest}`);
+    const kept = lastIds();
+    snapshotNow();
+    startOver();
+    restore();
+    expect(lastIds()).toEqual(kept);
+
+    startOver();
+    said(memory, "@Bram planted a medlar");
+    db(memory).exec("DELETE FROM facts; UPDATE sqlite_sequence SET seq = 90 WHERE name = 'facts'");
+    restore();
+    expect(said(memory, "@Bram grafted a pear")).toBe(91);
+  });
+
+  it("matches a column whose name differs only in case", () => {
+    fill();
+    rewrite(snapshotNow(), "ALTER TABLE facts ADD COLUMN quoted TEXT; UPDATE facts SET quoted = 'as said'");
+    startOver();
+    db(memory).exec("ALTER TABLE facts ADD COLUMN Quoted TEXT NOT NULL DEFAULT ''");
+
+    restore();
+    expect(valuesOf("Quoted")).toEqual(["as said", "as said", "as said"]);
+  });
+
+  it("fills a plain column from one the snapshot generated", () => {
+    fill();
+    db(memory).exec("ALTER TABLE facts ADD COLUMN shout TEXT AS (kind || '!') VIRTUAL");
+    snapshotNow();
+    startOver();
+    db(memory).exec("ALTER TABLE facts ADD COLUMN shout TEXT");
+
+    restore();
+    expect(valuesOf("shout")).toEqual(["world!", "world!", "world!"]);
+  });
+
+  it.each(["shout TEXT", "shout TEXT AS (kind || '?') VIRTUAL", null])("never copies into a generated column (the snapshot's: %s)", (column) => {
+    fill();
+    const path = snapshotNow();
+    if (column) rewrite(path, `ALTER TABLE facts ADD COLUMN ${column}`);
+    startOver();
+    db(memory).exec("ALTER TABLE facts ADD COLUMN shout TEXT AS (kind || '!') VIRTUAL");
+
+    expect(restore()).toMatchObject({ facts: 3 });
+    expect(valuesOf("shout")).toEqual(["world!", "world!", "world!"]);
+  });
+
+  it("logs no restored fact as new, even from a snapshot without a change log", () => {
+    fill();
+    rewrite(snapshotNow(), "DROP TABLE fact_events");
+    startOver();
+
+    expect(restore()).toMatchObject({ facts: 3 });
+    expect(contents().fact_events).toEqual([]);
+  });
+
+  it("leaves out the relations drawn from a chunk, which its re-indexing brings back", () => {
+    fill();
+    const kept = contents().entity_relations;
+    db(memory).pragma("foreign_keys = OFF");
+    db(memory).prepare("INSERT INTO entity_relations (subject, predicate, object, chunk_id, created_at) VALUES ('tove', 'sold', 'canoe', 12, 8)").run();
+    db(memory).pragma("foreign_keys = ON");
+    snapshotNow();
+    startOver();
+
+    restore();
+    expect(contents().entity_relations).toEqual(kept);
+  });
+
+  const REFUSED: Record<string, { change: () => void; error: string }> = {
+    "a column that must have a value and has no default is missing from the snapshot": {
+      change: () => rebuild("entity_relations", (sql) => sql.replace("subject TEXT NOT NULL,", "subject TEXT NOT NULL, origin TEXT NOT NULL,")),
+      error: "memory snapshot not restored, nothing was changed: its entity_relations table has no origin, which this version requires",
+    },
+    "a row breaks a rule of the last table": {
+      change: () => rebuild("entity_relations", (sql) => sql.replace("subject TEXT NOT NULL,", "subject TEXT NOT NULL CHECK (subject = 'nobody'),")),
+      error: "CHECK constraint failed",
+    },
+  };
+  it.each(Object.keys(REFUSED))("replaces nothing at all when %s", (why) => {
+    fill();
+    snapshotNow();
+    startOver();
+    REFUSED[why].change();
+    db(memory).prepare("INSERT INTO erased_facts (identity, at) VALUES ('erased since', 9)").run();
+    const before = contents();
+    const installed = triggers();
+    expect(installed).toHaveLength(3);
+
+    expect(restore).toThrow(REFUSED[why].error);
+    expect(contents()).toEqual(before);
+    expect(matching("sailboat")).toEqual([]);
+    expect(triggers()).toEqual(installed);
+    expect(db(memory).pragma("foreign_keys", { simple: true })).toBe(1);
+    expect(existsSync(join(backupsDir(), "restoring.db"))).toBe(false);
   });
 });

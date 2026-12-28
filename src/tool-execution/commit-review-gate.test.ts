@@ -3,6 +3,8 @@
 // on a red or amber finding, never on a review that could not run.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolCallContext } from "./context.js";
+import { getApprovalManager } from "../approval-manager.js";
+import { ownerYes } from "./owner-yes.test-helper.js";
 import { USER_HINTS } from "../types.js";
 import { _resetCommitReviewForTests, attachCommitReviewNote, commitReviewPhase, type CommitReviewDeps } from "./commit-review-gate.js";
 import type { ChangeSet } from "../publish-review/change-set-types.js";
@@ -73,6 +75,16 @@ describe("commitReviewPhase", () => {
     expect(text.indexOf("- [amber] vercel.json:12")).toBeLessThan(fix);
     expect(fix).toBeLessThan(notes);
     expect(notes).toBeLessThan(text.indexOf("- [yellow] vercel.json:11: images may load from any host"));
+  });
+
+  it("never holds a commit the user approved from their inbox: the chat that would fix it is over", async () => {
+    const { given, runReview } = deps(verdict("RED", [finding("red")]));
+    const ctx = call("git commit -m x");
+    const yes = ownerYes(["profile"], ctx.tc.id);
+    getApprovalManager().callGrants.grant("chat-1", "bash", ctx.args, yes);
+    try { expect((await commitReviewPhase(ctx, given)).kind).toBe("continue"); } finally { getApprovalManager().callGrants.revoke(yes.id); }
+    expect(runReview).not.toHaveBeenCalled();
+    expect((await commitReviewPhase(ctx, given)).kind).toBe("halt");
   });
 
   it("lets the next commit of the same request run with no second review", async () => {

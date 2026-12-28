@@ -13,6 +13,8 @@
  *             "Push anyway" override (alwaysAsk, registered in
  *             approval-overrides.ts); approving runs the original call and
  *             records the override in the audit trail. Unattended: no override.
+ *             A publish the user approved from the inbox goes back there with
+ *             the findings, whichever run parked it (overrideFromInbox).
  *   FAILED / UNKNOWN, or AMBER / GREEN with another publish in the call
  *             that could not be reviewed
  *             nothing (or not all of it) was reviewed. A deploy, package
@@ -160,11 +162,14 @@ export async function publishReviewGate(ctx: ToolCallContext, ops: PublishOperat
   if (ctx.signal?.aborted) {
     return { kind: "block", result: { content: `NOT RUN: the turn was stopped while ${op.label} was being reviewed.`, isError: true, status: "blocked", metadata: { layer: "approval", userHint: USER_HINTS.policy, recovery: "The user stopped the turn. Do not retry the publish; report what was left unpublished." } } };
   }
-  const fixRound = redFixRound(ctx, review);
+  // The two holds below hand the review to the agent that made the change. A
+  // call run from the inbox has none: its run is over, and the owner answers.
+  const answeredByOwner = fromInbox(ctx);
+  const fixRound = answeredByOwner ? 0 : redFixRound(ctx, review);
   if (fixRound > 0) {
     return { kind: "block", result: { content: redFixText(op, review, fixRound, RED_FIX_ROUNDS), isError: true, status: "blocked", metadata: { layer: "approval", userHint: USER_HINTS.publishReview, recovery: "Fix the red findings, commit, and publish again: the fixed change gets a fresh review." } } };
   }
-  if (holdsForAmber(ctx, review)) {
+  if (!answeredByOwner && holdsForAmber(ctx, review)) {
     return { kind: "block", result: { content: amberHoldText(op, review), isError: true, status: "blocked", metadata: { layer: "approval", userHint: USER_HINTS.publishReview, recovery: "Fix the real amber findings, commit, and publish again once." } } };
   }
   if (!needsUserYes(review, ops)) return { kind: "proceed", review, overridden: false };
@@ -243,7 +248,7 @@ const OVERRIDE = [{ kind: "override" as const }];
 // A RED verdict, or no verdict at all: only the user's explicit yes on THIS
 // publish lets it run.
 async function overrideOutcome(ctx: ToolCallContext, op: PublishOperation, review: PublishReview): Promise<PublishGateOutcome> {
-  if (ctx.callContext === "local" && fromInbox(ctx)) return overrideFromInbox(ctx, op, review);
+  if (fromInbox(ctx)) return overrideFromInbox(ctx, op, review);
   if (ctx.callContext !== "local") return blocked(stopText(op, review, "unattended"), "unattended");
   if (!ctx.onEvent) return blocked(stopText(op, review, "no-channel"), "no-channel");
   const outcome = await getApprovalManager().requestApprovalDetailed({
@@ -274,7 +279,7 @@ async function overrideOutcome(ctx: ToolCallContext, op: PublishOperation, revie
   return { kind: "proceed", review, overridden: true };
 }
 
-/** A chat's publish the user approved from the inbox, whose review stops it now:
+/** A publish the user approved from the inbox, whose review stops it now:
  *  the question goes back there with the review in it, and only a yes to that
  *  review lets it run. */
 function overrideFromInbox(ctx: ToolCallContext, op: PublishOperation, review: PublishReview): PublishGateOutcome {

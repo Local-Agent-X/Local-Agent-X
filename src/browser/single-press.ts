@@ -29,7 +29,8 @@ import type { Page } from "playwright";
 import { currentApprovalWaitMs } from "../approval-wait.js";
 import { bridgeRemainingMs } from "./bridge-deadline.js";
 import { pendingDialogs } from "./dialog-handler.js";
-import { formatDialogs } from "./observation-format.js";
+import type { ControlFacts } from "./control-facts.js";
+import { formatDialogs, sanitizeText } from "./observation-format.js";
 
 /** What became of a press. `dialog`: it was made, and a dialog is open.
  *  `unclear`: it was sent, a dialog is open, and which came first is not known.
@@ -42,7 +43,7 @@ export class PressedInVain extends Error {}
 
 /** Nothing was pressed, and why. Only for want of `time` may another way still try. */
 export class NotPressed extends Error {
-  constructor(readonly why: "time" | "dialog" | "ended" | "unusable", message: string) { super(message); }
+  constructor(readonly why: "time" | "dialog" | "ended" | "unusable" | "changed", message: string) { super(message); }
 }
 
 // ── The call a press belongs to ──
@@ -50,7 +51,7 @@ export class NotPressed extends Error {
 /** Whether a call pressed anything: `unsure` when a press was sent and it is not
  *  known to have reached the page. */
 export type CallPress = "none" | "sure" | "unsure";
-interface PressingCall { startedAt: number; limitMs: number; waitedBefore: number; signal?: AbortSignal; press: CallPress; asNamed?: boolean }
+interface PressingCall { startedAt: number; limitMs: number; waitedBefore: number; signal?: AbortSignal; press: CallPress; asNamed?: boolean; approved?: { name: string; words: boolean }; judged?: string; asks?: (control: ControlFacts) => boolean }
 const currentCall = new AsyncLocalStorage<PressingCall>();
 
 /** Run one tool call whose presses end with it: after `limitMs` (0: no limit; the
@@ -67,10 +68,43 @@ export function markPress(press: CallPress): void {
 }
 
 /** Records that a person said yes to this call's press on a card. The yes was for
- *  the control named there, so none that is called something else is pressed. */
-export function approvedAsNamed(): void {
+ *  the control named there, so none that is called something else is pressed.
+ *  `name`: what the control the press takes was called; `words`: none was found
+ *  then, and the yes was for the agent's words. */
+export function approvedAsNamed(name?: string, words = false): void {
   const call = currentCall.getStore();
-  if (call) call.asNamed = true;
+  if (call) Object.assign(call, { asNamed: true, approved: name === undefined ? undefined : { name, words } });
+}
+
+/** What a gate that let the call through without a card had judged (`judged`: the
+ *  control's name, undefined when it found none), and how it judges another. */
+export function judgedForPress(judged: string | undefined, asks: (control: ControlFacts) => boolean): void {
+  const call = currentCall.getStore();
+  if (call) Object.assign(call, { judged, asks });
+}
+
+/** Whether a press has to say which control it takes (`checkTaken`). */
+export const pressIsJudged = (): boolean => { const call = currentCall.getStore(); return !!call && (call.approved !== undefined || call.asks !== undefined); };
+
+const flat = (name: string): string => name.replace(/\s+/g, " ").trim().toLowerCase();
+
+/** Checked right before a press, with the control it is about to take; undefined
+ *  for plain text. Throws NotPressed when the yes was for another, or when it is
+ *  not the one the gates judged and they would ask about it: it came, or changed,
+ *  between their look and the press. */
+export function checkTaken(control: ControlFacts | undefined): void {
+  const call = currentCall.getStore();
+  if (!call) return;
+  const now = control?.name ? `"${sanitizeText(control.name)}"` : "something else";
+  if (call.asNamed) {
+    const approved = call.approved;
+    if (!approved || (approved.words && !control) || (control && flat(control.name) === flat(approved.name))) return;
+    throw new NotPressed("changed", `Nothing was pressed: the page has changed since the user approved pressing "${sanitizeText(approved.name)}", and this would now press ${now}. ` +
+      "Look at the page again; if that is what is wanted, press it, and the user is asked anew.");
+  }
+  if (!control || !call.asks || control.name === call.judged || !call.asks(control)) return;
+  throw new NotPressed("changed", `Nothing was pressed: this would press ${now}, which was not there${call.judged === undefined ? "" : ` (it was "${sanitizeText(call.judged)}")`} when the call was checked, ` +
+    "and pressing it needs the user's yes. Look at the page again; if it is what is wanted, call again, and the user is asked.");
 }
 export const approvedAsNamedOnly = (): boolean => currentCall.getStore()?.asNamed === true;
 

@@ -17,6 +17,7 @@ import type { ToolResult } from "../../types.js";
 import type { BrowserBackend } from "../../browser/index.js";
 import { USER_TOOK_WHEEL } from "../../browser/in-app-actions.js";
 import { sanitizeText } from "../../browser/observation-format.js";
+import { NotPressed } from "../../browser/single-press.js";
 import { exactUnusable } from "../../browser/text-match.js";
 import { ok, err, withMetadata } from "../result-helpers.js";
 import { actElement, exactButUnusable, parseActInstruction } from "./act-instruction.js";
@@ -76,7 +77,8 @@ export async function handleAct(
       return tagUserActive(result.ok
         ? ok(`Clicked text "${target}". ${result.text}`)
         : err(`Could not click text "${target}". ${result.text}`), result.text);
-    } catch {
+    } catch (e) {
+      if (e instanceof NotPressed) return err(e.message);
       return err(`Could not find element matching "${target}". Observe the page to see available elements.`);
     }
   }

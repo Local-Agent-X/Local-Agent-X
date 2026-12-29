@@ -224,7 +224,7 @@ ${LINK_LEAVES}
     const root = rootByEl.get(el);
     const styled = styledClickable.has(el);
     const role = computeRole(el) || (styled ? 'button' : '');
-    const { name, cut } = listedName(el, role, styled);
+    const { name, cut, whole } = listedName(el, role, styled);
     if (!role && !name) continue;
     if (!name && role === 'link') continue;  // anonymous link, not useful
 
@@ -261,7 +261,7 @@ ${LINK_LEAVES}
         height: Math.round(rect.height),
       },
     };
-    if (cut) entry.nameCut = true;
+    if (cut) Object.assign(entry, { nameCut: true, wholeName: whole });
     entry.frame = root.frame;
     const unusable = whyUnusable(el, args.sends);
     if (unusable) entry.unusable = unusable;

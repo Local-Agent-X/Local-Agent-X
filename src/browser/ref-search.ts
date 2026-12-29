@@ -33,7 +33,7 @@ export const SEARCH_SRC = `({ p, root, offset, land, fitting }) => {
 		const take = (el) => {
 			if (fit.same) it = it || el;
 			const hit = land(el, root, via);
-			if (hit && fit.now !== undefined) hit.now = fit.now;
+			if (hit && fit.now !== undefined) Object.assign(hit, { now: fit.now, is: fit.is });
 			return hit;
 		};
 		if (way.by === "key") return nearest([root], [{ via, sel, key }], (el) => fits.includes(el), take, p.rect.x - offset.dx, p.rect.y - offset.dy);

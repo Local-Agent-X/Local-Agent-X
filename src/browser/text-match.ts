@@ -11,6 +11,7 @@
  * The answer says what the control taken is called when that is not the
  * words, and how many there were.
  */
+import { FACTS_HELPERS, type ControlFacts } from "./control-facts.js";
 import { sanitizeText } from "./observation-format.js";
 import { USABLE_HELPERS } from "./usable.js";
 
@@ -29,6 +30,8 @@ export interface TextPick {
   count: number;
   /** Why none of the controls here can be pressed, when none can. */
   unusable?: string;
+  /** The control taken, when it is one, for whoever judges it before it is pressed. */
+  taken?: ControlFacts;
 }
 
 /** `pressable(el)`: the control the element is in, or itself when it is drawn as one; and `calledBy(el)`, its name. In-page source. */
@@ -49,6 +52,7 @@ export const PRESSABLE_HELPERS = `
 export const pickByText = new Function("els", "usableOnly", `
 ${PRESSABLE_HELPERS}
 ${USABLE_HELPERS}
+${FACTS_HELPERS}
 	const drawn = els.filter((el) => {
 		const r = el.getBoundingClientRect();
 		return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
@@ -58,7 +62,7 @@ ${USABLE_HELPERS}
 	if (usableOnly && controls.length === 0) return { at: -1, control: false, name: "", count: 0, unusable: all.length > 0 ? whyUnusable(pressable(all[0])) : undefined };
 	const el = controls[0] || drawn[0];
 	if (!el) return { at: -1, control: false, name: "", count: 0 };
-	return { at: els.indexOf(el), control: controls.length > 0, name: calledBy(pressable(el) || el), count: new Set(controls.length ? controls.map(pressable) : drawn).size };
+	return { at: els.indexOf(el), control: controls.length > 0, name: calledBy(pressable(el) || el), count: new Set(controls.length ? controls.map(pressable) : drawn).size, taken: controls.length > 0 ? factsOf(pressable(el)) : undefined };
 `) as (els: unknown, usableOnly: boolean) => TextPick;
 
 /** Declares `longerNames(roots, words, sends)`: the controls whose name has the words and

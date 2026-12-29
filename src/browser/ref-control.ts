@@ -7,6 +7,7 @@
  * waits for its control, the page may put another where it was.
  */
 import type { ElementHandle, Locator, Page } from "playwright";
+import type { ControlFacts } from "./control-facts.js";
 import type { DurableRef } from "./observation-types.js";
 import { FITTING_SRC, refFacts, tagSelector, whyNone, type Fit, type FitWay, type RefFacts } from "./ref-fit.js";
 import { rootOfRef } from "./ref-frame.js";
@@ -32,6 +33,8 @@ interface FoundControl {
   /** The key that matched, for `via: "exact"`. */
   key?: string;
   now?: string;
+  /** The control as it is now, when it is called something else. */
+  is?: ControlFacts;
   inFrame: boolean;
 }
 
@@ -62,7 +65,7 @@ export async function controlOfRef(page: Page, ref: DurableRef, hiddenToo = fals
       if (fit.unclear) return { why: whyNone(fit), unclear: true };
       if (fit.at.length === 0) continue;
       const control = await (await nearest(found, fit.at, ref)).elementHandle({ timeout: HANDLE_TIMEOUT_MS });
-      if (control) return { control: control as unknown as Control, via: each.via, key: each.key, now: fit.now, inFrame: root !== page };
+      if (control) return { control: control as unknown as Control, via: each.via, key: each.key, now: fit.now, is: fit.is, inFrame: root !== page };
     } catch (e) {
       // A role or an address the engine does not read, or the page is moving on: the next way.
       logger.info(`ref ${ref.id}: not looked for by ${each.way.by}: ${(e as Error).message.split("\n")[0]}`);

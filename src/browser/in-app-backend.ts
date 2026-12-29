@@ -28,7 +28,8 @@
  *     into the canonical downloads.ts records; list/approve/release delegate.
  */
 
-import { controlAtSelector, type SelectorAnswer } from "./selector-control.js";
+import { checkTakenAt, controlAtSelector, type SelectorAnswer } from "./selector-control.js";
+import { readInTime, type ControlFacts } from "./control-facts.js";
 import { reportPress } from "./single-press.js";
 import { ObservationRegistry, type BrowserObservation } from "./observation.js";
 import {
@@ -73,6 +74,7 @@ import { execChecked, type BridgePageState } from "./in-app-observe.js";
 import {
 	clickRefInApp,
 	clickTextInApp,
+	controlByTextInApp,
 	fillRefInApp,
 	type InAppActionContext,
 } from "./in-app-actions.js";
@@ -219,6 +221,7 @@ export class ElectronInAppBackend implements BrowserBackend {
 
 	async click(selector: string): Promise<string> {
 		await this.ensureView();
+		await checkTakenAt(() => this.controlAt(selector));
 		const viaText = await clickSelectorOrTextFallback(this.viewId, selector, this.actionContext());
 		if (viaText) return viaText;
 		return reportPress(this.page, "landed", `Clicked: ${selector}`, async () => {
@@ -227,9 +230,12 @@ export class ElectronInAppBackend implements BrowserBackend {
 		});
 	}
 
-	async controlAt(selector: string): Promise<SelectorAnswer> {
+	controlAt(selector: string): Promise<SelectorAnswer>;
+	controlAt(words: { text: string }): Promise<ControlFacts | null>;
+	async controlAt(target: string | { text: string }): Promise<SelectorAnswer | ControlFacts> {
 		await this.ensureView();
-		return controlAtSelector((script) => execChecked(this.viewId, script), selector);
+		if (typeof target !== "string") return readInTime(() => controlByTextInApp(this.actionContext(), target.text));
+		return controlAtSelector((script) => execChecked(this.viewId, script), target);
 	}
 
 	async fill(selector: string, value: string): Promise<string> {

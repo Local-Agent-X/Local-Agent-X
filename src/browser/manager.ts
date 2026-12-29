@@ -1,5 +1,7 @@
 import { attemptPress, pressByClick, reportPress } from "./single-press.js";
-import { controlAtLocator, type SelectorAnswer } from "./selector-control.js";
+import { checkTakenAt, controlAtLocator, type SelectorAnswer } from "./selector-control.js";
+import { controlByText } from "./actions.js";
+import { readInTime, type ControlFacts } from "./control-facts.js";
 import type { Page, BrowserContext, Response } from "playwright";
 import { ObservationRegistry, type BrowserObservation } from "./observation.js";
 import { fingerprintPage, scrollPage, clickRefOn, fillRefOn, selectRefOn, clickTextOn, uploadRefOn } from "./interactions.js";
@@ -243,6 +245,7 @@ export class BrowserManager implements BrowserBackend {
     const page = await this.pressPage();
     const reach = await attemptPress(page, async () => {
       await page.waitForSelector(selector, { state: "visible", timeout: 5000 });
+      await checkTakenAt(() => this.controlAt(selector));
       return pressByClick(page, ACTION_TIMEOUT, (timeout) => page.click(selector, { timeout }));
     });
     return reportPress(page, reach, `Clicked: ${selector}`, async () => {
@@ -252,8 +255,11 @@ export class BrowserManager implements BrowserBackend {
     });
   }
 
-  async controlAt(selector: string): Promise<SelectorAnswer> {
-    return controlAtLocator(await this.getPage(), selector);
+  controlAt(selector: string): Promise<SelectorAnswer>;
+  controlAt(words: { text: string }): Promise<ControlFacts | null>;
+  async controlAt(target: string | { text: string }): Promise<SelectorAnswer | ControlFacts> {
+    if (typeof target !== "string") return readInTime(async () => controlByText(await this.getPage(), target.text));
+    return controlAtLocator(await this.getPage(), target);
   }
 
   async fill(selector: string, value: string): Promise<string> {

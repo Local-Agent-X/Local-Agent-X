@@ -20,6 +20,7 @@
  * elements each of them finds in its own way (ref-control.ts, ref-search.ts).
  */
 import { CLICKABLE_HELPERS } from "./extract-clickables.js";
+import type { ControlFacts } from "./control-facts.js";
 import { NAME_HELPERS } from "./extract-name.js";
 import { sanitizeText } from "./observation-format.js";
 import { listedWith } from "./observation.js";
@@ -44,6 +45,8 @@ export interface Fit {
   same?: boolean;
   /** What it is called now, when that is something else. */
   now?: string;
+  /** The same control, for whoever judges it before it is pressed. */
+  is?: ControlFacts;
   /** How many fit, when nothing tells them apart. */
   unclear?: number;
 }
@@ -89,7 +92,7 @@ ${CLICKABLE_HELPERS}
 			const own = computeRole(el);
 			const styled = !own && p.role === "button";
 			const listed = listedName(el, own || p.role, styled);
-			read.set(el, { name: shownName(listed.name), cut: listed.cut });
+			read.set(el, { name: shownName(listed.name), cut: listed.cut, whole: listed.whole });
 		}
 		return read.get(el);
 	};
@@ -131,13 +134,14 @@ ${CLICKABLE_HELPERS}
 	};
 	const answer = (list, more) => Object.assign({ at: list.map((el) => els.indexOf(el)) }, more);
 	const none = { at: [] };
+	const changedTo = (el) => ({ now: nameOf(el).name, is: { name: nameOf(el).name, wholeName: nameOf(el).whole, tag: el.tagName, type: String(el.type || ""), role: computeRole(el), ids: { id: el.getAttribute("id") || undefined, name: el.getAttribute("name") || undefined } } });
 
 	const here = els.filter((el) => drawn(el) && ofKind(el));
 	if (way.by === "begins") {
 		if (p.cut || !p.name) return none;
 		const goesOn = (name) => flat(name).startsWith(flat(p.name)) && !/^[\\p{L}\\p{N}]/u.test(name.slice(p.name.length));
 		const longer = here.filter((el) => goesOn(nameOf(el).name) && !same(el) && !taken(el));
-		return longer.length === 1 ? answer(longer, { now: nameOf(longer[0]).name }) : none;
+		return longer.length === 1 ? answer(longer, changedTo(longer[0])) : none;
 	}
 	// One that stands at the address of another control of the name is that one.
 	const another = (el) => !atAddress(el) && p.twins.some((xpath) => at(xpath, el));
@@ -151,7 +155,7 @@ ${CLICKABLE_HELPERS}
 	}
 	const still = here.filter((el) => !same(el) && !taken(el) && inRow(el));
 	if (still.length !== 1) return none;
-	const now = { now: nameOf(still[0]).name };
+	const now = changedTo(still[0]);
 	if (way.by === "key") return way.sole ? answer(still, now) : none;
 	if (way.by !== "address" || els.length !== 1 || /^\\/\\/[a-z]/i.test(p.xpath)) return none;
 	const has = (attr, value) => still[0].getAttribute(attr) === value;

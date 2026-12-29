@@ -22,7 +22,7 @@ import { cannotRead, declaresForeign, langsOf, type PageLook, type SelectorLook 
 const GREEK_SIGN = /(?<![\p{L}\p{M}])\p{Script=Greek}(?![\p{L}\p{M}])/u;
 
 /** The money card's reading, but for such a sign on a page that is not foreign. */
-function isUnread(name: string, langs: readonly string[]): boolean {
+export function isUnread(name: string, langs: readonly string[]): boolean {
   return cannotRead(langs.some(declaresForeign) ? name : name.replace(GREEK_SIGN, " "), langs);
 }
 

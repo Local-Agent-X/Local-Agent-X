@@ -23,6 +23,7 @@
 
 import type { ToolDefinition, ToolResult } from "../../types.js";
 import { getBrowserManager, getSecretBrowserOps, closeBrowser, withBrowserLock, resetWedgedBrowser, BrowserWedgeError } from "../../browser/index.js";
+import type { ControlFacts } from "../../browser/control-facts.js";
 import type { BrowserBackend, BrowserEngine, WedgeRecoveryOutcome } from "../../browser/index.js";
 import { getToolTimeout } from "../../tool-execution/tool-timeout.js";
 import { withBridgeDeadline } from "../../browser/bridge-deadline.js";
@@ -78,6 +79,7 @@ import { handOffHumanCheck } from "./human-check-handoff.js";
 import { userHoldBlock } from "./user-hold-gate.js";
 import { noteOrderClick, purchaseGate, type OrderGate } from "./purchase-guard.js";
 import { runAsPressingCall, unseenPress } from "../../browser/single-press.js";
+import { judgeWhatIsPressed } from "./judged-press.js";
 import { agentCommitGate, blockedSiteBlock, blockedSiteResult } from "./agent-gates.js";
 import { loopbackTwinNote } from "../../net/loopback-twin.js";
 
@@ -178,13 +180,17 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           const verificationBlock = await humanVerificationBlock(action, manager, args, look);
           if (verificationBlock) return verificationBlock;
           const find = (selector: string) => manager.controlAt(selector);
-          orderGate = await purchaseGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look, find);
+          // Both gates judge the control a click by words takes; it is looked for once.
+          let taken: Promise<ControlFacts | null> | null = null;
+          const take = (words: string) => (taken ??= manager.controlAt({ text: words }));
+          orderGate = await purchaseGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look, find, take);
           if (orderGate.kind === "halt") return orderGate.result;
           // A personal agent's own rules (agent-gates.ts): a site the user took
           // away from it, and a send, post, delete or submit it must ask for.
           const agentHalt = blockedSiteBlock(action, manager.getCurrentUrl(), sessionId)
-            ?? await agentCommitGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look, find, orderGate.kind !== "none");
+            ?? await agentCommitGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look, find, orderGate.kind !== "none", take);
           if (agentHalt) return agentHalt;
+          await judgeWhatIsPressed(action, args, { url: manager.getCurrentUrl(), sessionId }, look, { find, take });
           const toolMs = getToolTimeout(BROWSER_TOOL_NAME);
           // ONE budget for every bridge op this action issues. A screenshot
           // makes three round trips to the desktop, each with its own fixed

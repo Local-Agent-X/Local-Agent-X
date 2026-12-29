@@ -76,22 +76,36 @@ export const NAME_HELPERS = `
   /** A name as it is listed: on one line, 120 characters at most. */
   const shownName = (name) => name.replace(/\\s+/g, ' ').trim().slice(0, 120);
 
-  /** The control's name, and whether any of it was cut off. */
+  /** All of a name that was cut, for whoever judges it; of a very long one its two ends. */
+  const wholeName = (name) => {
+    const all = name.replace(/\\s+/g, ' ').trim();
+    return all.length <= 400 ? all : all.slice(0, 200) + ' … ' + all.slice(-200);
+  };
+
+  const plainButton = (el) => (el.tagName === 'BUTTON' || (el.tagName === 'INPUT' && /^(?:button|submit)$/i.test(el.type)) || el.getAttribute('role') === 'button')
+    && !el.querySelector('a, button, input, select, textarea, summary, [role="button"], [role="link"], [role="checkbox"], [role="menuitem"], [role="tab"], h1, h2, h3, h4, h5, h6, [role="heading"]');
+
+  /** The control's name, whether any of it was cut off, and then the whole of a button's. */
   function listedName(el, role, styled) {
     // Never let a password's value into the snapshot, whatever autofill put
     // where a name is read from.
     if (el.tagName === 'INPUT' && el.type === 'password') return { name: 'Password', cut: false };
     let wasCut = false;
     const cut = (text, most) => { if (text.length > most) wasCut = true; return text.slice(0, most); };
+    const own = computeName(el, cut);
     // A control with no name of its own (an icon, an unlabelled button) is
     // named from its test hook and icon classes, and says which row it acts
     // on: nine identical icons are nine refs, never one.
-    let name = computeName(el, cut) || fallbackName(el, TEST_ID_ATTRS);
+    let name = own || fallbackName(el, TEST_ID_ATTRS);
     const textless = !(el.textContent || '').trim();
     if (textless && (styled || role === 'button' || role === 'link' || role === 'menuitem')) {
       const row = rowContext(el);
       if (row) name = name ? name + ' · ' + row : row;
     }
-    return { name, cut: wasCut || name.replace(/\\s+/g, ' ').trim().length > 120 };
+    const oneLine = name.replace(/\\s+/g, ' ').trim();
+    if (!wasCut && oneLine.length <= 120) return { name, cut: false };
+    // Whoever judges the whole name reads its end: on a button that ends in what it
+    // does, not on a tile, a row or a link that has a title and a button's words in it.
+    return { name, cut: true, whole: !plainButton(el) ? undefined : wholeName(wasCut ? computeName(el, (text) => text) + name.slice(own.length) : name) };
   }
 `;

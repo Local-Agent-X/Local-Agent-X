@@ -13,11 +13,12 @@ import type { Locator, Page } from "playwright";
 import type { DurableRef, ObservationRegistry } from "./observation.js";
 import { waitForStability } from "./stability.js";
 import { LINE_BREAK, pressKeyCdp } from "./key-press.js";
+import type { ControlFacts } from "./control-facts.js";
 import { controlOfRef, type Control } from "./ref-control.js";
 import { nowCalled } from "./ref-fit.js";
-import { exactUnusable, longerNamesScript, pickByText, takenFor, wordForms } from "./text-match.js";
+import { exactUnusable, longerNamesScript, pickByText, takenFor, wordForms, type TextPick } from "./text-match.js";
 import { pressPointOf } from "./press-point.js";
-import { afterPress, elementGone, NotPressed, PressedInVain, pressBlind, pressByClick, timeForAnotherTry, timeToWait, type PressReach } from "./single-press.js";
+import { afterPress, checkTaken, elementGone, NotPressed, PressedInVain, pressBlind, pressByClick, timeForAnotherTry, timeToWait, type PressReach } from "./single-press.js";
 import { PASSWORD_FIELD_REFUSAL, PasswordFieldRefused, isPasswordFieldType } from "./password-field-rule.js";
 
 /** What the resolution chain does once it has narrowed to one element.
@@ -58,6 +59,8 @@ const CHOOSER_TIMEOUT = 20_000;
 // un-dismissable overlay returns a clean "couldn't click" and the model routes
 // around (web_fetch / a different source). See tools/browser-tools/wedge-deadline.ts.
 const CLICK_TEXT_BUDGET = 12_000;
+// Reading which control it would be waits for nothing but the page.
+const READ_TEXT_BUDGET = 4_000;
 
 // A ref id the model is holding can go stale when the page re-renders: the
 // element re-enters the registry under a NEW id. recoverStaleRef remaps by
@@ -100,6 +103,7 @@ export async function uploadRef(
 /** One chain pass, then (CDP parity with the in-app driver) a second after
  *  1.5 s for a page still settling. */
 async function resolveTwice(page: Page, ref: DurableRef, refId: number, op: RefOp, value = "", files: string[] = []): Promise<ActionResult> {
+  checkTaken(ref);
   const trace = await tryResolutionChain(page, ref, op, value, files);
   if (trace.ok || trace.reach) return { ...trace, message: trace.message + staleNote(refId, ref) };
   if (!timeForAnotherTry()) return trace;
@@ -232,7 +236,8 @@ const failedRef = (ref: DurableRef, why: string): ActionResult =>
 async function actOnRef(page: Page, ref: DurableRef, op: RefOp, value: string, files: string[], press: SentPress, byElement: boolean): Promise<ActionResult | "replaced"> {
   const found = await controlOfRef(page, ref, op === "upload");
   if ("why" in found) return { ...failedRef(ref, found.why), unclear: found.unclear };
-  const { control, via, key, now, inFrame } = found;
+  const { control, via, key, now, is, inFrame } = found;
+  if (is && op !== "fill" && op !== "select") checkTaken(is);
   const suffix = (inFrame ? " (iframe)" : "") + nowCalled(now);
   const how = { exact: key, role: `role/name (${ref.role} "${ref.name}")`, text: `visible text "${ref.name}"`, xpath: "XPath" }[via];
   // The page-level mouse has no "fill at this pixel".
@@ -265,9 +270,9 @@ async function actOnRef(page: Page, ref: DurableRef, op: RefOp, value: string, f
 
 /**
  * Click-by-visible-text without a snapshot; which match is taken is
- * text-match.ts's to say. If nothing is found in the current viewport, scrolls down up to
- * twice and retries — handles virtualized lists and long-scroll pages where
- * the target is below the fold.
+ * text-match.ts's to say. If nothing is found in the current viewport, scrolls
+ * down up to twice and retries — handles virtualized lists and long-scroll pages
+ * where the target is below the fold.
  */
 export async function clickByText(page: Page, text: string, budgetMs = CLICK_TEXT_BUDGET): Promise<ActionResult> {
   await waitForStability(page);
@@ -276,17 +281,54 @@ export async function clickByText(page: Page, text: string, budgetMs = CLICK_TEX
 
   let replaced = 0;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const result = await tryClickByText(page, text, deadline, replaced >= REPLACED_TRIES);
-    if (result.ok) return result;
+    const result = await firstMatch(page, text, deadline, (match) => pressMatch(page, text, match, deadline, replaced >= REPLACED_TRIES));
+    if (result?.ok) return result;
     if (Date.now() >= deadline) break;
     // Replaced while it was being clicked: it is still here, look for it again.
-    if (result.replaced) { replaced++; attempt--; continue; }
+    if (result?.replaced) { replaced++; attempt--; continue; }
     if (attempt < 2) {
       await page.evaluate(`window.scrollBy(0, ${vh})`).catch(() => {});
       await page.waitForTimeout(400);
     }
   }
   return { ok: false, via: "none", message: `no clickable element matching text "${text}" found (it may be covered by an overlay — try web_fetch or a different source)` };
+}
+
+/** The control `clickByText` would press for these words as the page is, read and
+ *  not pressed, nor scrolled to; null when there is none, or only text that is in
+ *  no control. One that comes later is judged when it is pressed. */
+export async function controlByText(page: Page, text: string, budgetMs = READ_TEXT_BUDGET): Promise<ControlFacts | null> {
+  return (await firstMatch(page, text, Date.now() + budgetMs, async ({ pick }) => ({ taken: pick.taken ?? null })))?.taken ?? null;
+}
+
+interface TextMatch { found: Locator; pick: TextPick; role: string }
+
+/** `use` on the best match there is: a control that can be pressed as it is, a
+ *  control at all, then anything drawn. */
+async function firstMatch<T>(page: Page, text: string, deadline: number, use: (match: TextMatch) => Promise<T | null>): Promise<T | null> {
+  let why = "";
+  const attempt = async (found: Locator, role: string, kind: "usable" | "control" | "any"): Promise<T | null> => {
+    if (Date.now() >= deadline || (await found.count()) === 0) return null;
+    const pick = await found.evaluateAll(pickByText, kind === "usable");
+    why ||= pick.unusable ?? "";
+    return pick.at < 0 || (kind !== "any" && !pick.control && !role) ? null : use({ found, pick, role });
+  };
+  const forms = wordForms(text);
+  for (const kind of ["usable", "control"] as const) for (const [i, form] of forms.entries()) {
+    const inText = await attempt(page.getByText(form), "", kind);
+    if (inText !== null) return inText;
+    for (const role of ["button", "link", "menuitem", "tab", "checkbox"] as const) {
+      const byRole = await attempt(page.getByRole(role, { name: form }), role, kind);
+      if (byRole !== null) return byRole;
+    }
+    // Called exactly that, and not to be pressed: no longer name is taken for it.
+    if (why && i === 0) throw new NotPressed("unusable", exactUnusable(text, why, await page.evaluate(longerNamesScript(text))));
+  }
+  for (const form of forms) {
+    const anywhere = await attempt(page.getByText(form), "", "any");
+    if (anywhere !== null) return anywhere;
+  }
+  return null;
 }
 
 // Each click gets the smaller of CLICK_TIMEOUT and the time left in the budget,
@@ -297,15 +339,11 @@ function remainingClickTimeout(deadline: number): number {
   return Math.max(500, Math.min(CLICK_TIMEOUT, deadline - Date.now()));
 }
 
-/** Presses the first of `found` that is a control which can be pressed as it is, a
- *  control at all, or anything drawn. Null when there is none; when there is, no
- *  other match is tried. `unusable` is told of controls that cannot be pressed. */
-async function takeByText(page: Page, text: string, found: Locator, role: string, deadline: number, kind: "usable" | "control" | "any", atPoint: boolean, unusable: (why: string) => void = () => {}): Promise<ActionResult | null> {
-  if ((await found.count()) === 0) return null;
-  const pick = await found.evaluateAll(pickByText, kind === "usable");
-  if (pick.unusable) unusable(pick.unusable);
-  if (pick.at < 0 || (kind !== "any" && !pick.control && !role)) return null;
+/** Presses the match. Null when it is gone; a match that is there and cannot be
+ *  clicked is not made up for with another. */
+async function pressMatch(page: Page, text: string, { found, pick, role }: TextMatch, deadline: number, atPoint: boolean): Promise<ActionResult | null> {
   const what = role ? `${role} "${text}"` : `visible text "${text}"`;
+  checkTaken(pick.taken);
   try {
     const control = await found.nth(pick.at).elementHandle({ timeout: SCROLL_TIMEOUT });
     if (!control) return null;
@@ -320,28 +358,4 @@ async function takeByText(page: Page, text: string, found: Locator, role: string
     if (isFinal(e)) throw e;
     return { ok: false, via: "none", message: `${what} could not be clicked`, replaced: elementGone(e) };
   }
-}
-
-async function tryClickByText(page: Page, text: string, deadline: number, atPoint: boolean): Promise<ActionResult> {
-  const forms = wordForms(text);
-  for (const kind of ["usable", "control"] as const) for (const [i, form] of forms.entries()) {
-    const ways = [
-      { role: "", find: () => page.getByText(form) },
-      ...(["button", "link", "menuitem", "tab", "checkbox"] as const).map((role) => ({ role, find: () => page.getByRole(role, { name: form }) })),
-    ];
-    let why = "";
-    for (const { role, find } of ways) {
-      if (Date.now() >= deadline) break;
-      const taken = await takeByText(page, text, find(), role, deadline, kind, atPoint, (reason) => { why ||= reason; });
-      if (taken) return taken;
-    }
-    // Called exactly that, and not to be pressed: no longer name is taken for it.
-    if (why && i === 0) throw new NotPressed("unusable", exactUnusable(text, why, await page.evaluate(longerNamesScript(text))));
-  }
-  for (const form of forms) {
-    if (Date.now() >= deadline) break;
-    const taken = await takeByText(page, text, page.getByText(form), "", deadline, "any", atPoint);
-    if (taken) return taken;
-  }
-  return { ok: false, via: "none", message: `no match for "${text}" in current viewport` };
 }

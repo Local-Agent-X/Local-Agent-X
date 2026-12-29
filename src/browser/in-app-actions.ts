@@ -40,7 +40,8 @@ import { selectFillScript, stableFillScript } from "./in-app-fill-scripts.js";
 import { hasStableIds } from "./stable-ids.js";
 import { nowCalled, whyNone } from "./ref-fit.js";
 import { exactUnusable, takenFor } from "./text-match.js";
-import { approvedAsNamedOnly, markPress, reportPress, timeToPress, unseenPress } from "./single-press.js";
+import type { ControlFacts } from "./control-facts.js";
+import { approvedAsNamedOnly, checkTaken, markPress, reportPress, timeToPress, unseenPress } from "./single-press.js";
 import { PASSWORD_FIELD_REFUSAL, isPasswordFieldType } from "./password-field-rule.js";
 import type { InteractionResult } from "./backend.js";
 import { createLogger } from "../logger.js";
@@ -135,6 +136,8 @@ export interface ResolvedTarget {
 	key?: string;
 	/** What the control is called now, when that is not what the ref is called. */
 	now?: string;
+	/** The control as it is now, when it is called something else. */
+	is?: ControlFacts;
 	x: number;
 	y: number;
 	w: number;
@@ -213,7 +216,10 @@ export async function resolveWithRetry(
 	let current = ref;
 	for (let attempt = 0; attempt < 3; attempt++) {
 		const out = asResolveOutcome(await execChecked(ctx.viewId, resolutionScript(current, op, mark)));
-		if (out.found) return out;
+		if (out.found) {
+			if (op === "click" && out.is) checkTaken(out.is);
+			return out;
+		}
 		lastOccluded = out.occluded ?? [];
 		why = out.why;
 		if (lastOccluded.length > 0) {
@@ -267,13 +273,17 @@ export async function resolveRefOrFail(
 	refId: number,
 ): Promise<{ ref: DurableRef; note: string } | { fail: InteractionResult }> {
 	const direct = ctx.registry.get(refId);
-	if (direct) return { ref: direct, note: "" };
+	if (direct) {
+		checkTaken(direct);
+		return { ref: direct, note: "" };
+	}
 	let snapshot = "";
 	try {
 		snapshot = ObservationRegistry.format(await ctx.registry.observe(ctx.page));
 	} catch { /* recovery below still gets whatever the registry holds */ }
 	const ref = ctx.registry.recoverStaleRef(refId);
 	if (ref) {
+		checkTaken(ref);
 		logger.info(`[in-app] stale ref [${refId}] recovered as [${ref.id}] (${ref.role} "${ref.name}")`);
 		return { ref, note: ` (stale ref [${refId}] auto-recovered as [${ref.id}])` };
 	}
@@ -417,6 +427,17 @@ export async function fillRefInApp(ctx: InAppActionContext, refId: number, value
 	return { ok: true, text: `${viaMessage(ref, "fill", hit)}${note} — ${value.length} chars` };
 }
 
+/** What the page's search for a control by words came to (textSearchScript). */
+interface TextSearch { found?: boolean; taken?: ControlFacts; unusable?: string; longer?: unknown; role?: string; x: number; y: number; dpr: number; zoom: number; name?: string; note?: string }
+
+/** The control `clickTextInApp` would press for these words as the page is, read
+ *  and not pressed, with the page left where it was; null when there is none that
+ *  can be pressed (a dialog lies over it), or only text that is
+ *  in no control. One that comes later is judged when it is pressed. */
+export async function controlByTextInApp(ctx: InAppActionContext, text: string): Promise<ControlFacts | null> {
+	return ((await execChecked(ctx.viewId, textSearchScript(text, true))) as TextSearch | null)?.taken ?? null;
+}
+
 export async function clickTextInApp(
 	ctx: InAppActionContext,
 	text: string,
@@ -426,20 +447,18 @@ export async function clickTextInApp(
 	const deadline = Date.now() + budgetMs;
 	for (let attempt = 0; attempt < CLICK_TEXT_ATTEMPTS; attempt++) {
 		const raw = await execChecked(ctx.viewId, textSearchScript(text));
-		const found = raw && typeof raw === "object" && (raw as { found?: unknown }).found === true
-			? (raw as { role?: string; x: number; y: number; dpr: number; zoom: number; name?: string; note?: string })
-			: null;
-		if (found) {
-			const press = await clickAtPoint(ctx, { x: found.x, y: found.y, zoom: found.zoom, dpr: found.dpr });
+		const search = raw && typeof raw === "object" ? raw as TextSearch : null;
+		if (search?.found === true) {
+			checkTaken(search.taken);
+			const press = await clickAtPoint(ctx, { x: search.x, y: search.y, zoom: search.zoom, dpr: search.dpr });
 			if (press === "userActive") return userTookWheel();
-			const message = found.role ? `clicked ${found.role} "${text}"` : `clicked visible text "${text}"`;
+			const message = search.role ? `clicked ${search.role} "${text}"` : `clicked visible text "${text}"`;
 			// Surface the in-page disambiguation hint (set when several elements
 			// tied on score) so the model knows to target a specific ref next time.
-			const note = typeof found.note === "string" && found.note ? ` — ${found.note}` : "";
-			return clicked(ctx, press, `${message}${takenFor(text, found.name)}${note}`);
+			const note = typeof search.note === "string" && search.note ? ` — ${search.note}` : "";
+			return clicked(ctx, press, `${message}${takenFor(text, search.name)}${note}`);
 		}
-		const { unusable, longer } = (raw ?? {}) as { unusable?: string; longer?: unknown };
-		if (unusable) return { ok: false, text: exactUnusable(text, unusable, longer) };
+		if (search?.unusable) return { ok: false, text: exactUnusable(text, search.unusable, search.longer) };
 		if (Date.now() >= deadline) break;
 		if (attempt < CLICK_TEXT_ATTEMPTS - 1) {
 			await execChecked(ctx.viewId, SCROLL_ONE_VIEWPORT_SCRIPT).catch(() => { /* keep searching */ });
@@ -451,5 +470,3 @@ export async function clickTextInApp(
 		text: `no clickable element matching text "${text}" found (it may be covered by an overlay — try web_fetch or a different source)`,
 	};
 }
-
-

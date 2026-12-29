@@ -35,6 +35,7 @@ import type { DurableRef } from "./observation.js";
 import { FRAME_HELPERS, OCCLUSION_HELPERS } from "./in-app-script-helpers.js";
 import { FITTING_SRC } from "./ref-fit.js";
 import { SEARCH_SRC, searchFacts } from "./ref-search.js";
+import { FACTS_HELPERS } from "./control-facts.js";
 import { LONGER_NAMES, PRESSABLE_HELPERS } from "./text-match.js";
 import { USABLE_HELPERS } from "./usable.js";
 
@@ -260,14 +261,16 @@ ${LAND_CANDIDATE_SRC}
  *  order text-match.ts gives: a control called exactly that, one whose name
  *  begins with the words, one that has them, then any innermost visible element
  *  with the text. Occluded candidates are skipped, never blind-clicked, and only
- *  the best kind of match is tried. Returned x/y are MAIN-page coords. */
-export function textSearchScript(text: string): string {
+ *  the best kind of match is tried. Returned x/y are MAIN-page coords.
+ *  `readOnly`: says which control it would take, and leaves the page where it was. */
+export function textSearchScript(text: string, readOnly = false): string {
 	return `(() => {
 	const flat = (s) => (s || "").replace(/\\s+/g, " ").trim().toLowerCase();
 	const q = flat(${JSON.stringify(text)});
 ${PRESSABLE_HELPERS}
 ${USABLE_HELPERS}
 ${LONGER_NAMES}
+${FACTS_HELPERS}
 ${OCCLUSION_HELPERS}
 ${FRAME_HELPERS}
 	const roots = [{ doc: document, frameEl: null }].concat(sameOriginRoots());
@@ -318,11 +321,19 @@ ${FRAME_HELPERS}
 	const tied = picks.filter((pk) => pk[0] === top).length;
 	const inVp = (e, dd) => { const r = e.getBoundingClientRect(); const de = dd.documentElement; const vw = (de && de.clientWidth) || 1; const vh = (de && de.clientHeight) || 1; return r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw; };
 	if (tied > 1) picks.sort((a, b) => (b[0] - a[0]) || ((inVp(b[1], b[2].doc) ? 1 : 0) - (inVp(a[1], a[2].doc) ? 1 : 0)));
-	for (const pick of picks.filter((pk) => pk[0] === top)) {
+	const takenOf = (el) => { const control = pressable(el); return control ? factsOf(control) : undefined; };
+	// Where everything around a match stood before it was scrolled to.
+	const stood = [];
+	const remember = (el) => {
+		for (let n = el; n; n = n.parentElement || n.getRootNode().host || (n.ownerDocument.defaultView || {}).frameElement) stood.push([n, n.scrollLeft, n.scrollTop]);
+	};
+	const putBack = () => { for (const [n, left, top] of stood.reverse()) if (n.scrollLeft !== left || n.scrollTop !== top) n.scrollTo({ left, top, behavior: "instant" }); };
+	const take = () => { for (const pick of picks.filter((pk) => pk[0] === top)) {
 		const el = pick[1];
 		const root = pick[2];
 		// instant: a smooth-scrolling page would animate past the synchronous
 		// re-measure below (same hazard as resolutionScript's finish()).
+		if (${readOnly}) remember(el);
 		if (el.scrollIntoView) el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
 		const r = el.getBoundingClientRect();
 		let x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -340,13 +351,16 @@ ${FRAME_HELPERS}
 		// frame-local hit-test — skip the candidate, same as in-frame occlusion.
 		if (!frameCover(root, x + o.dx, y + o.dy,
 			{ left: r.left + o.dx, top: r.top + o.dy, width: r.width, height: r.height }).ok) continue;
-		const res = { found: true, role: roleOf(el), name: calledBy(pressable(el) || el), x: x + o.dx, y: y + o.dy,
+		const res = { found: true, role: roleOf(el), name: calledBy(pressable(el) || el), taken: takenOf(el), x: x + o.dx, y: y + o.dy,
 			dpr: (typeof devicePixelRatio === "number" && devicePixelRatio) || 1,
 			zoom: (typeof visualViewport !== "undefined" && visualViewport && visualViewport.scale) || 1 };
 		if (tied > 1) res.note = 'matched ' + tied + ' elements for "' + ${JSON.stringify(text)} + '", clicked the first visible — use a ref to target a specific one';
 		return res;
-	}
-	return { found: false };
+	} return null; };
+	const res = take();
+	if (!${readOnly}) return res || { found: false };
+	putBack();
+	return { found: false, taken: res ? res.taken : undefined };
 })()`;
 }
 

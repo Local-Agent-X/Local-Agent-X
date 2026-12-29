@@ -18,6 +18,9 @@ export interface DurableRef {
   name: string;
   /** Only the beginning of the control's name is in `name` (extract-name.ts). */
   nameCut?: boolean;
+  /** All of a button's name that was cut, for the gates that judge it; the list the agent
+   *  reads has `name`. */
+  wholeName?: string;
   tag: string;
   type: string;
   xpath: string;

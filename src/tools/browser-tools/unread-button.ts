@@ -56,7 +56,8 @@ export function cannotRead(name: string, langs: readonly string[]): boolean {
 
 /** The languages a listed control's document may declare: a frame is known by
  *  its address, and two can share one. */
-export function langsOf(ref: DurableRef, page: PageFacts | undefined): string[] {
+export function langsOf(ref: Pick<DurableRef, "frameUrl"> & { lang?: string }, page: PageFacts | undefined): string[] {
+  if (ref.lang !== undefined) return [ref.lang]; // read from its own document
   if (!page) return [];
   return ref.frameUrl === undefined ? [page.lang] : page.frames.filter((f) => f.url === ref.frameUrl).map((f) => f.lang);
 }

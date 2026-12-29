@@ -7,6 +7,8 @@
 import type { Page } from "playwright";
 import { LINK_LEAVES } from "./link-leaves.js";
 import { selectorQuery, selectorTextHint } from "./selector-compat.js";
+import type { ControlFacts } from "./control-facts.js";
+import { checkTaken, pressIsJudged } from "./single-press.js";
 
 export interface SelectorControl {
   tag: string;
@@ -87,7 +89,7 @@ ${LINK_LEAVES}
 	const root = doc.querySelector(':root');
 	return {
 		tag: el.tagName, type: String(el.type || ''), role: el.isContentEditable ? 'textbox' : at(el, 'role'),
-		name: name.slice(0, 400), lang: root ? at(root, 'lang').slice(0, 35) : '',
+		name: name.length <= 400 ? name : name.slice(0, 200) + ' … ' + name.slice(-200), lang: root ? at(root, 'lang').slice(0, 35) : '',
 		leaves: linkLeaves(el),
 	};
 }`;
@@ -119,4 +121,17 @@ export async function controlAtLocator(page: Page, selector: string): Promise<Se
     if ((await matches.count()) === 0) return null;
     return await matches.first().evaluate(landingControl, undefined, { timeout: READ_TIMEOUT_MS });
   } catch { return null; /* no engine reads the selector, or the page is moving on */ }
+}
+
+/** The control, as whoever judges a press reads one. The end of a long name is not
+ *  read here: what else the button holds is not known (extract-name.ts). */
+export const factsOfSelected = ({ name, tag, type, role, lang, leaves }: SelectorControl): ControlFacts => ({ name, tag, type, role, lang, leaves });
+
+/** Right before a click by selector: whether the control it finds now may be
+ *  pressed (single-press.ts `checkTaken`). A selector the click goes by the words
+ *  of is checked where the words are. */
+export async function checkTakenAt(read: () => Promise<SelectorAnswer>): Promise<void> {
+  if (!pressIsJudged()) return;
+  const control = await read();
+  if (!control || !("text" in control)) checkTaken(control ? factsOfSelected(control) : undefined);
 }

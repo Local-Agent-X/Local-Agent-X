@@ -26,6 +26,7 @@
  * (secret-ops.ts), which both backends implement.
  */
 
+import type { ControlFacts } from "./control-facts.js";
 import type { BrowserObservation } from "./observation.js";
 import type { DownloadApprovalBinding, ReleasedDownload } from "./downloads.js";
 import type { BrowserEngine } from "./launcher.js";
@@ -61,6 +62,9 @@ export interface BrowserBackend {
   /** The control `click(selector)` would press, read without pressing it, with
    *  the engine that click resolves the selector by (selector-control.ts). */
   controlAt(selector: string): Promise<SelectorAnswer>;
+  /** The control `clickByText(text)` would press, read by the same search; null
+   *  when it finds none or the page cannot say. */
+  controlAt(words: { text: string }): Promise<ControlFacts | null>;
   clickByRef(ref: number): Promise<InteractionResult>;
   clickByText(text: string): Promise<InteractionResult>;
   fill(selector: string, value: string): Promise<string>;

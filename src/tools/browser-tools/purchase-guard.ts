@@ -16,7 +16,8 @@
  *
  * The agent clicks the button by ref, by its text, by a selector, by `act`, or
  * from page script, or presses Enter or Space on it (`press`); what a call
- * presses is press-target.ts. Which element has focus is not read: on a page with an order button,
+ * presses is press-target.ts. Its words are judged, and so is the control the
+ * press will take, found as the press finds it (pressed-control.ts). Which element has focus is not read: on a page with an order button,
  * either key is taken as pressing it. A miss errs toward asking: a false
  * positive costs one extra tap on a card, a false negative a second order.
  *
@@ -25,11 +26,14 @@
  * says so, records no order and never speaks of a second one.
  */
 import type { ServerEvent, ToolResult } from "../../types.js";
-import type { BrowserObservation, DurableRef } from "../../browser/observation-types.js";
-import { approvedAsNamed, type CallPress } from "../../browser/single-press.js";
+import type { ControlFacts } from "../../browser/control-facts.js";
+import type { BrowserObservation } from "../../browser/observation-types.js";
+import type { PageFacts } from "../../browser/page-facts.js";
+import type { CallPress } from "../../browser/single-press.js";
 import { cardName, visibleName } from "./card-name.js";
 import { isPressed, pressTargetOf } from "./press-target.js";
-import { unreadButtonOf, type PageLook, type SelectorLook, type UnreadPress } from "./unread-button.js";
+import { bindYes, bothEnds, lastWords, NO_READS, pressedControl, type PressReads, type TextLook } from "./pressed-control.js";
+import { cannotRead, langsOf, unreadButtonOf, type PageLook, type SelectorLook, type UnreadPress } from "./unread-button.js";
 import { getApprovalManager } from "../../approval-manager.js";
 import { blocked, declined, needsUser } from "../result-helpers.js";
 import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
@@ -55,25 +59,48 @@ function siteOf(url: string): string {
   try { return new URL(url).hostname.replace(/^www\./, "") || "this site"; } catch { return "this site"; }
 }
 
+const isOrder = (control: ControlFacts): boolean =>
+  ORDER_CONTROL.test(visibleName(control.name)) || ORDER_IDENT.test(control.ids?.id ?? "") || ORDER_IDENT.test(control.ids?.name ?? "") || lastWords(control, ORDER_CONTROL);
+const labelOf = (control: ControlFacts | undefined): string | null =>
+  control ? (lastWords(control, ORDER_CONTROL) ? bothEnds(control.wholeName!) : visibleName(control.name)) || "the order button" : null;
+
+/** Whether this gate asks before `control` is pressed by this call: for one that
+ *  came after the gate looked (browser/single-press.ts `checkTaken`). */
+export function orderAsksFor(action: string, args: Record<string, unknown>, control: ControlFacts, page: PageFacts | undefined): boolean {
+  const target = pressTargetOf(action, args);
+  if (!target || (target.by === "ref" && target.controlOnly && !isPressed(control))) return false;
+  const takesCard = !page || page.takesCard;
+  return ((target.by !== "selector" || takesCard) && isOrder(control)) || (takesCard && isPressed(control) && cannotRead(control.name, langsOf(control, page)));
+}
+
 /** The order button this call would press, by its label; null when it presses
- *  none. `look` is the page's observation, read only for a click by ref. */
+ *  none. `look` is the page's observation, read only when the words of the call
+ *  do not name one. */
 export async function orderButtonOf(
   action: string,
   args: Record<string, unknown>,
-  look: () => Promise<Pick<BrowserObservation, "currentRefs">>,
+  look: () => Promise<Pick<BrowserObservation, "currentRefs" | "page">>,
+  reads: PressReads = NO_READS,
 ): Promise<string | null> {
   const target = pressTargetOf(action, args);
   if (!target) return null;
-  const isOrder = (ref: DurableRef) => ORDER_CONTROL.test(visibleName(ref.name)) || ORDER_IDENT.test(ref.ids?.id ?? "") || ORDER_IDENT.test(ref.ids?.name ?? "");
-  const labelOf = (ref: DurableRef | undefined) => (ref ? visibleName(ref.name) || "the order button" : null);
+  const taken = async () => {
+    const control = await pressedControl(target, look, reads);
+    return labelOf(control && isOrder(control) ? control : undefined);
+  };
   switch (target.by) {
     case "ref": {
       const ref = (await look()).currentRefs.find((r) => r.id === target.ref);
       return labelOf(ref && isOrder(ref) && (!target.controlOnly || isPressed(ref)) ? ref : undefined);
     }
-    case "selector": return ORDER_IDENT.test(target.selector) ? target.selector : null;
-    case "text": return ORDER_CONTROL.test(target.text) || ORDER_PHRASE.test(target.text) ? target.text : null;
-    case "instruction": return ORDER_PHRASE.test(target.instruction) ? target.instruction : null;
+    case "selector": {
+      if (ORDER_IDENT.test(target.selector)) return target.selector;
+      // What a selector finds is asked of the page only where it takes a card, or may.
+      const { page } = await look();
+      return page && !page.takesCard ? null : taken();
+    }
+    case "text": return ORDER_CONTROL.test(target.text) || ORDER_PHRASE.test(target.text) ? target.text : taken();
+    case "instruction": return ORDER_PHRASE.test(target.instruction) ? target.instruction : taken();
     case "script": return ORDER_IDENT.test(target.script) || ORDER_PHRASE.test(target.script) ? "an order button, from page script" : null;
     case "focus": return labelOf((await look()).currentRefs.find(isOrder));
   }
@@ -143,15 +170,18 @@ export async function purchaseGate(
   sessionId: string,
   onEvent: ((e: { type: string; [k: string]: unknown }) => void) | undefined,
   look: PageLook,
-  find?: SelectorLook,
+  find: SelectorLook = NO_READS.find,
+  take: TextLook = NO_READS.take,
 ): Promise<OrderGate> {
-  const order = await orderButtonOf(action, args, look);
+  const order = await orderButtonOf(action, args, look, { find, take });
   const unread = order ? null : await unreadButtonOf(action, args, look, find);
   if (!order && !unread) return { kind: "none" };
   const label = cardName(order ?? unread?.label ?? "") || "a button with no visible name";
   const site = siteOf(pageUrl);
   const approved: OrderGate = { kind: unread ? "unread" : "order", site, label };
-  if (userGrantOf(args) !== undefined) { approvedAsNamed(); return approved; }
+  // The yes is for this control: read before it is asked for, bound when it is given.
+  const yes = await bindYes(action, args, look, { find, take });
+  if (userGrantOf(args) !== undefined) { yes(); return approved; }
   const says = unread ? unreadAsk(site, unread, label) : orderAsk(site, label);
   if (!onEvent || unattendedCall(args)) {
     return { kind: "halt", result: needsUser(blocked(
@@ -170,7 +200,7 @@ export async function purchaseGate(
     consent: "money",
     emit: onEvent as (event: ServerEvent) => void,
   });
-  if (outcome.approved) { approvedAsNamed(); return approved; }
+  if (outcome.approved) { yes(); return approved; }
   return { kind: "halt", result: declined(
     `${says.declined} Do not press it another way. Ask them what they want.`,
     { layer: "browser-purchase", browserStatus: "declined" },

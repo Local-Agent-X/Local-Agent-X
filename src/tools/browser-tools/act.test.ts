@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { BrowserBackend, InteractionResult } from "../../browser/backend.js";
 import type { BrowserObservation, DurableRef } from "../../browser/observation.js";
 import { USER_TOOK_WHEEL } from "../../browser/in-app-actions.js";
+import { NotPressed } from "../../browser/single-press.js";
 import { handleAct } from "./act.js";
 
 /**
@@ -106,6 +107,11 @@ describe("handleAct — resolves against observe().currentRefs, not snapshot()'s
     // A twin that can be pressed is the one, and a longer name alone is taken as ever.
     expect((await handleAct(fakeManager([off, ref(5, "button", "Delete")]).manager, { text: "click Delete" })).content).toContain("Clicked ref [5]");
     expect((await handleAct(fakeManager([ref(4, "button", "Delete old", { unusable: "it is off" }), ref(2, "button", "Delete all")]).manager, { text: "click Delete" })).content).toContain("Clicked ref [2]");
+  });
+
+  it("says why nothing was pressed when the click by text was held back", async () => {
+    const { manager } = fakeManager([], { clickByText: async () => { throw new NotPressed("changed", "Nothing was pressed: it came only now."); } });
+    expect((await handleAct(manager, { text: "click invoice" })).content).toBe("Nothing was pressed: it came only now.");
   });
 
   it("matches a text input by its type when the accessible name is empty", async () => {

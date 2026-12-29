@@ -41,6 +41,8 @@ export interface LocalModelCapabilityProfile {
 const STALE_AFTER_MS = 60_000;
 
 let cache: LocalRuntimeInfo[] | null = null;
+/** The runtime each model was last seen on, kept when the runtime stops. */
+const lastServedBy = new Map<string, LocalRuntimeInfo>();
 let refreshedAt = 0;
 
 // ── Change notification (mirror seam) ──────────────────────────────────────
@@ -161,6 +163,7 @@ export async function refreshLocalRuntimes(): Promise<LocalRuntimeInfo[]> {
         sweep.inconclusive.includes(r.endpoint.baseUrl) && !sweep.runtimes.some((f) => f.id === r.id));
       const found = [...sweep.runtimes, ...kept];
       cache = found;
+      for (const rt of found) for (const m of rt.models) if (getRuntimeForModel(m.id) === rt) lastServedBy.set(m.id, rt);
       refreshedAt = Date.now();
       notifyLocalRuntimesChanged();
       scheduleCertificationRestore(found);
@@ -197,6 +200,13 @@ export function getLocalRuntimeById(id: string): LocalRuntimeInfo | null {
 /** Find the runtime currently serving `model`, preferring an exact id. */
 export function getRuntimeForModel(model: string): LocalRuntimeInfo | null {
   return cache?.find((r) => r.models.some((m) => m.id === model)) ?? null;
+}
+
+/** The runtime serving `model`, or the last one that did since the app
+ *  started: the one to name when its server has stopped and a sweep has
+ *  already dropped it. Never a target to send to. */
+export function lastRuntimeServing(model: string): LocalRuntimeInfo | null {
+  return getRuntimeForModel(model) ?? lastServedBy.get(model) ?? null;
 }
 
 /**
@@ -351,6 +361,7 @@ export async function reprobeLocalModelWindow(
 /** Test seam + settings-change hook: drop the cache. */
 export function invalidateLocalRuntimes(): void {
   cache = null;
+  lastServedBy.clear();
   refreshedAt = 0;
   lastSweepInconclusive = false;
   lastSweepSignature = null;

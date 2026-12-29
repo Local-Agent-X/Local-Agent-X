@@ -363,6 +363,18 @@ describe("runCanonicalChat — terminal vs recovered stream errors", () => {
 		expect(wrappedOnEvent).toHaveBeenLastCalledWith({ type: "done", usage, files: [] });
 	});
 
+	it("an error written for a person keeps the code it carries, and its words whole", async () => {
+		opStateByOp.set("op-off", "failed");
+		const message = "Couldn't reach Ollama: it isn't running on your computer.";
+		const { run, session } = runWith([
+			{ type: "chat_op_started", opId: "op-off" },
+			{ type: "error", message, code: "transport_error" },
+			{ type: "done", usage },
+		], "");
+		await run;
+		expect(session.messages.at(-1)).toMatchObject({ _error: { code: "transport_error", message } });
+	});
+
 	it("the turn's done lists the video a tool sent, so the phone plays it (2026-12-10)", async () => {
 		const { mkdirSync, writeFileSync } = await import("node:fs");
 		const { join } = await import("node:path");

@@ -34,6 +34,7 @@
 import { broadcastToSession, getSessionForOp, getTaskForOp, releaseOpFromSession, proactiveSpeakToSession, getSessionPersister } from "../ops/session-bridge.js";
 import { isHeadlessSession } from "../chat-ws/broadcast.js";
 import { suspendedWorkerStatus, suspensionLine, turnProgressLine } from "./live-workers.js";
+import { shownError } from "./public/shown-error.js";
 import { pushPendingNotification } from "../ops/pending-notifications.js";
 import { announceEndedOp } from "../ops/op-report-wake.js";
 import { inboxJobResult, reportsInItsChat, runLabel } from "../inbox/producers.js";
@@ -293,12 +294,10 @@ function recordCanonicalEventWithSink(
         return;
       }
       case "error": {
-        const code = (b.code as string | undefined) ?? "error";
-        const message = (b.message as string | undefined) ?? "";
         if (emitBrowser) emitBrowser(sessionId, {
           type: "bg_op_progress",
           opId: event.opId,
-          line: `! ${code}${message ? ": " + message.slice(0, 120) : ""}`,
+          line: `! ${shownError(b, 120).message}`,
         } as ServerEvent);
         return;
       }

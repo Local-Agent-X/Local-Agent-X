@@ -165,7 +165,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
       if (ev.type === "error") {
         // Last error wins. Whether it was TERMINAL is settled against the
         // op's final state after the drain (opEndedFailed) — not guessed here.
-        lastError = turnErrorFromEvent(ev.message);
+        lastError = turnErrorFromEvent(ev.message, ev.code);
       }
       const searched = providerSearchIn(ev);
       if (searched) searches.push(searched);
@@ -217,12 +217,13 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
 /** The event pump folds the canonical error's code into the ServerEvent
  *  message as `<code>: <message>` (chat-runner/event-pump.ts); split it back
  *  out for the structural flag. A message without that shape (chat-runner's
- *  submit failure) keeps code "error". Whitespace-flattened and capped so the
+ *  submit failure) keeps code "error"; one written for a person carries its
+ *  code beside it. Whitespace-flattened and capped so the
  *  boundary stays one sentence. */
-function turnErrorFromEvent(message: string): TurnError {
-  const m = /^([A-Za-z0-9_.-]{1,64}): ([\s\S]*)$/.exec(message);
+function turnErrorFromEvent(message: string, code?: string): TurnError {
+  const m = code ? null : /^([A-Za-z0-9_.-]{1,64}): ([\s\S]*)$/.exec(message);
   const body = (m ? m[2] : message).replace(/\s+/g, " ").trim();
-  return { code: m ? m[1] : "error", message: body.slice(0, TURN_ERROR_MESSAGE_MAX) };
+  return { code: code ?? (m ? m[1] : "error"), message: body.slice(0, TURN_ERROR_MESSAGE_MAX) };
 }
 
 /** Did the op itself die? The recovery modules (turn-loop/adapter-throw-

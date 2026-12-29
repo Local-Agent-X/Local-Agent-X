@@ -8,6 +8,7 @@ interface ReportedAdapterError {
   code: string;
   message: string;
   retryable: boolean;
+  refusedOnLoopback?: boolean;
 }
 
 /**
@@ -28,6 +29,8 @@ export function isDroppedTurn(
   if (!error || error.code === CONTEXT_WINDOW_EXCEEDED_CODE) return false;
   if (activity.finalized > 0 || activity.toolCalls > 0 || activity.observedTools > 0) return false;
   if (error.retryable && !activity.streamed) return false;
+  // Nothing listens on this machine: a resume meets the same refusal.
+  if (error.refusedOnLoopback) return false;
   return isRetryable({ message: error.message });
 }
 

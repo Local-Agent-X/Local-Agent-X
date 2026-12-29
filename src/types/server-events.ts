@@ -134,7 +134,9 @@ export type ServerEvent =
   // and out of persisted message history. `reason` is the user-friendly
   // one-liner; `debug` is the original technical text for diagnostics.
   | { type: "stopped"; reason: string; debug?: string; firedBy?: string; opId?: string }
-  | { type: "error"; message: string; opId?: string }
+  // `code` (optional, additive): the machine's code, when `message` is written
+  // for a person and does not start with it (canonical-loop/public/shown-error.ts).
+  | { type: "error"; message: string; code?: string; opId?: string }
   // `modelProvider` (optional, additive) names the model provider a requested
   // key is for; the card then tells the user the agent needs no such key for
   // its own work (src/providers/model-provider-keys.ts).

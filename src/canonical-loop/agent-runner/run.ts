@@ -265,7 +265,7 @@ export async function runAgentViaCanonical(
       const b = (event.body ?? {}) as Record<string, unknown>;
       errorCode = (b.code as string | undefined) ?? "error";
       const message = (b.message as string | undefined) ?? "(no message)";
-      errorMessage = `${errorCode}: ${message}`;
+      errorMessage = `${errorCode}: ${message}${typeof b.userMessage === "string" ? ` ${b.userMessage}` : ""}`;
     }
     // Relay the running per-op token total onto the caller's live channel so
     // an agent_spawn card (keyed by runId) can render a ticking token bar. The

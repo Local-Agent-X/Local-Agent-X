@@ -368,7 +368,11 @@ export function classifyProviderError(ev: ProviderErrorFields & { message?: stri
   // read "timeout" is still a 400.
   const withCode = judge(said);
   const withoutCode = judge(ev.message ?? ev.code ?? "");
-  const category = RETRYABLE_CATEGORIES.has(withCode) && withoutCode === "unknown" ? withoutCode : withCode;
+  const worded = RETRYABLE_CATEGORIES.has(withCode) && withoutCode === "unknown" ? withoutCode : withCode;
+  // A connection never made is the network's failure whatever the client calls
+  // it: the OpenAI SDK's "Connection error." alone was read as unknown, so an
+  // offline Grok or GPT turn failed at once where Claude's was waited out.
+  const category = ev.unreachable ? "network" : worded;
   return {
     category,
     retryable: RETRYABLE_CATEGORIES.has(category),

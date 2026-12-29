@@ -22,6 +22,8 @@ import { emit, publishStreamChunk } from "../event-emitter.js";
 import { transitionOp } from "../state-machine.js";
 import { appendNudgeAsUserMessage } from "./nudges.js";
 import { classify, type ErrorCategory } from "../../resilience-policy.js";
+import { providerErrorFieldsOf } from "../../provider-error.js";
+import { unreachableNotice } from "./unreachable-provider.js";
 import { forceCompactNext } from "./compact-history.js";
 import { refusedPromptTokens } from "./refused-prompt-size.js";
 import { clearAdapterThrowStreak, RESUME_NUDGE_CAP, takeResumeAttempt } from "./provider-recovery-ladder.js";
@@ -92,6 +94,17 @@ export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number): DriveT
     transitionOp(op, "failed", "adapter_error_permanent", { learnedOutcome: "aborted" });
     return { terminalReason: "error", toolCount: 0, messageCount: 0, cancelled: false };
   }
+  const fields = providerErrorFieldsOf(e);
+  const notice = unreachableNotice(op, fields);
+  const userMessage = notice ? { userMessage: notice } : {};
+  // Nothing listens on this machine: a resume meets the same refusal, and only
+  // its owner can start the server.
+  if (fields.refusedOnLoopback) {
+    clearAdapterThrowStreak(op.id);
+    emit(op.id, "error", { code: "adapter_error_permanent", message: `Nothing is listening at the model server's address: ${message}`, retryable: false, ...userMessage });
+    transitionOp(op, "failed", "adapter_error_permanent", { learnedOutcome: "aborted" });
+    return { terminalReason: "error", toolCount: 0, messageCount: 0, cancelled: false };
+  }
   const streak = takeResumeAttempt(op.id);
   if (streak !== null) {
     // Retract this turn's rendered-but-uncommitted partial (replace:true) so
@@ -106,7 +119,7 @@ export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number): DriveT
     );
     return { terminalReason: null, toolCount: 0, messageCount: 0, cancelled: false };
   }
-  emit(op.id, "error", { code: "adapter_error_exhausted", message: `The model provider failed ${RESUME_NUDGE_CAP + 1} times in a row (last: ${message}). Stopping — retry, or switch to a more reliable model.`, retryable: false });
+  emit(op.id, "error", { code: "adapter_error_exhausted", message: `The model provider failed ${RESUME_NUDGE_CAP + 1} times in a row (last: ${message}). Stopping — retry, or switch to a more reliable model.`, retryable: false, ...userMessage });
   // commitTurn (the normal terminal path) is what transitions running →
   // failed, and this early return skips it — so fail the op explicitly here,
   // or it would stay "running" and re-create the very hang this fixes.

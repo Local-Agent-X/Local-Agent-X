@@ -145,6 +145,14 @@ describe("a tab that reconnects mid-op is sent the op's stored text masked", () 
 		expect(tab.frames()[0].event.message).toMatch(/^provider_error: refused: .*REDACTED.* \(401\)$/);
 	});
 
+	it("shows an error in the words written for a person, as the live chat did", async () => {
+		const opId = storedOp();
+		appendCanonicalEvent(opId, "error", { code: "transport_error", message: "Connection error.", userMessage: "Couldn't reach Ollama. Start it." });
+		const tab = await reconnect(opId);
+		tab.close();
+		expect(tab.frames()[0].event).toEqual({ type: "error", message: "Couldn't reach Ollama. Start it.", code: "transport_error" });
+	});
+
 	it("masks a key in the reply's text, and sends nothing of the tool calls and results that held one", async () => {
 		const opId = storedOp();
 		storeRows(opId, [

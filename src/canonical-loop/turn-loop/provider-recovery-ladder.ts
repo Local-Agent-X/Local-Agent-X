@@ -56,6 +56,7 @@ import { transitionOp } from "../state-machine.js";
 import { CONTEXT_WINDOW_EXCEEDED_CODE } from "../adapter-contract.js";
 import { classifyProviderError, type ErrorCategory } from "../../resilience-policy.js";
 import { connectionRefusedOnLoopback, providerErrorFieldsOf, type ProviderErrorFields } from "../../provider-error.js";
+import { modelServerName, unreachableNotice } from "./unreachable-provider.js";
 import { noteRateLimited, takePlaceInLine } from "../../rate-limit-line.js";
 import { createLogger } from "../../logger.js";
 import {
@@ -194,15 +195,15 @@ export function planProviderWait(op: Op, reason: ErrorCategory, retryAfterMs?: n
   return { kind: "wait", plan: { attempt, of: policy.maxRecoveryAttempts, waitMs, waitedMs: waitedMs + waitMs, reason } };
 }
 
-function exhaustedReason(decision: Extract<ProviderWaitDecision, { kind: "exhausted" }>, last: string): string {
+function exhaustedReason(decision: Extract<ProviderWaitDecision, { kind: "exhausted" }>, last: string, provider: string): string {
   const { waits, waitedMs } = decision;
   const tries = `${waits} ${waits === 1 ? "retry" : "retries"}`;
   if (isRateLimit(decision.reason)) {
     const hours = Math.max(1, Math.round(waitedMs / 3_600_000));
-    return `The model provider's rate limit held for about ${hours} hour${hours === 1 ? "" : "s"} (${tries}; last error: ${last.slice(0, 200)}). Stopping: try again later, or switch to another model.`;
+    return `${provider}'s rate limit held for about ${hours} hour${hours === 1 ? "" : "s"} (${tries}; last error: ${last.slice(0, 200)}). Stopping: try again later, or switch to another model.`;
   }
   const minutes = Math.max(1, Math.round(waitedMs / 60_000));
-  return `The model provider stayed unavailable for about ${minutes} minute${minutes === 1 ? "" : "s"} (${tries}; last error: ${last.slice(0, 200)}). Stopping: try again in a few minutes, or switch to another model.`;
+  return `${provider} stayed unavailable for about ${minutes} minute${minutes === 1 ? "" : "s"} (${tries}; last error: ${last.slice(0, 200)}). Stopping: try again in a few minutes, or switch to another model.`;
 }
 
 /**
@@ -243,8 +244,9 @@ export function recoverProviderOutage(op: Op, error: unknown, activity: TurnActi
       retryCode: failed.code ?? "provider_unavailable", retryMessage: failed.message, providerWait: plan,
     };
   }
-  const reason = exhaustedReason(decision, failed.message);
-  emit(op.id, "error", { code: "adapter_error_exhausted", message: reason, retryable: false });
+  const reason = exhaustedReason(decision, failed.message, modelServerName(op) ?? "The model provider");
+  const notice = unreachableNotice(op, failed);
+  emit(op.id, "error", { code: "adapter_error_exhausted", message: reason, retryable: false, ...(notice ? { userMessage: notice } : {}) });
   // The outage is over for this op: a failed op keeps no wait to resume.
   if (op.canonical) {
     op.canonical.providerWait = null;

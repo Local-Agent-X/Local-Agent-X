@@ -3,7 +3,7 @@
 // were never on screen (2026-12-02); Opus left them out, so only the model kept
 // them from being spoken.
 import { describe, expect, it } from "vitest";
-import { cleanForTTS, cleaningSkips, englishVoiceSkips, linksForSpeech } from "./text-cleaning.js";
+import { cleanForTTS, cleaningSkips, englishVoiceSkips, linksForCall, linksForSpeech } from "./text-cleaning.js";
 
 describe("linksForSpeech", () => {
   it("says a web address as its site, keeping the sentence's own punctuation", () => {
@@ -18,9 +18,10 @@ describe("linksForSpeech", () => {
       .toBe("Here's the recall notice from today.");
   });
 
-  it("drops a citation that is only sites in parentheses", () => {
-    expect(linksForSpeech("Rates were held steady ([reuters.com](https://www.reuters.com/markets/fed-holds)).")).toBe("Rates were held steady.");
-    expect(linksForSpeech("Rates were held steady (reuters.com, apnews.com).")).toBe("Rates were held steady.");
+  it("keeps a site in parentheses: a note is heard with no page beside it, and it may be a draft's own words", () => {
+    expect(linksForSpeech("Order from the shop (example.com) by Friday.")).toBe("Order from the shop (example.com) by Friday.");
+    expect(linksForSpeech("Rates were held steady ([reuters.com](https://www.reuters.com/markets/fed-holds)).")).toBe("Rates were held steady (reuters.com).");
+    expect(cleanForTTS("Order from the shop (https://www.example.com/a) by Friday.")).toBe("Order from the shop (example.com) by Friday.");
   });
 
   it("cuts the path off an address written without a scheme", () => {
@@ -34,6 +35,17 @@ describe("linksForSpeech", () => {
       "That's about 2.5 percent (give or take a little).",
       "Okay, I checked the photo, and there's no lot number on it.",
     ]) expect(linksForSpeech(line)).toBe(line);
+  });
+});
+
+describe("linksForCall", () => {
+  it("drops a citation that is only sites in parentheses", () => {
+    expect(linksForCall("Rates were held steady ([reuters.com](https://www.reuters.com/markets/fed-holds)).")).toBe("Rates were held steady.");
+    expect(linksForCall("Rates were held steady (reuters.com, apnews.com).")).toBe("Rates were held steady.");
+  });
+
+  it("says every other link as a note does", () => {
+    expect(linksForCall("Try www.example.org/pricing (it lists all three).")).toBe("Try example.org (it lists all three).");
   });
 });
 

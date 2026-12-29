@@ -49,6 +49,12 @@ describe("the fallback voices are given all of the text", () => {
     expect(run.calls[1].timeout).toBeGreaterThan(run.calls[0].timeout);
   });
 
+  it("a site in brackets among it", async () => {
+    world.tts = "kokoro";
+    await synthesize("Order from the shop (example.com) by Friday.");
+    expect(JSON.parse(run.calls[0].args[1])).toEqual(["Order from the shop (example.com) by Friday."]);
+  });
+
   it("Piper, on one line: it writes its file anew for each", () => {
     synthesizePiper(`${DRAFT}\nThanks`);
     expect(run.calls[0].input).toBe(`${SPOKEN} Thanks`);

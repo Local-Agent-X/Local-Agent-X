@@ -15,8 +15,10 @@
 // inline (GPT-Sol in voice mode, 2026-12-02) put whole search-result URLs in
 // its reply and the voice read them out character by character, links that
 // were never on screen. A markdown link is said as its label, a web address
-// as its site ("nytimes.com"), and a citation that is only sites in
-// parentheses is dropped: the listener can't click it, and the page has the link.
+// as its site ("nytimes.com"). In a call a citation that is only sites in
+// parentheses is dropped: the listener can't click it, and the page has the
+// link. A voice note is heard on its own and may be a draft read back, where
+// "(example.com)" is part of what will be sent, so there it is said.
 const URL_CHARS = String.raw`[^\s<>"'()\[\]]`;
 const SCHEME_URL = new RegExp(String.raw`(?:https?:\/\/|www\.)${URL_CHARS}+`, "gi");
 const COMMON_TLD = "com|org|net|io|ai|dev|gov|edu|co|us|uk|ca|de|app|info|me|tv|news|ly|gg|xyz";
@@ -39,10 +41,14 @@ export function linksForSpeech(text: string): string {
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(SCHEME_URL, siteOf)
     .replace(BARE_URL_WITH_PATH, (m: string, host: string) => host + (/[.,;:!?]+$/.exec(m)?.[0] ?? ""))
-    .replace(HOST_ONLY_CITATION, "")
     .replace(/\(\s*\)/g, "")
     .replace(/ {2,}/g, " ")
     .replace(/ +([.,;:!?])/g, "$1");
+}
+
+/** The same for a reply spoken in a live call, without the citations. */
+export function linksForCall(text: string): string {
+  return linksForSpeech(linksForSpeech(text).replace(HOST_ONLY_CITATION, ""));
 }
 
 /** A fenced block, and the language it names. */

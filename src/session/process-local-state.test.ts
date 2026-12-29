@@ -79,6 +79,7 @@ const NOT_PROCESS_LOCAL: Record<string, string> = {
   "src/agents/personal-asks.ts": "asks to personal agents, routed by this server",
   "src/browser/off-screen-sessions.ts": "which views the desktop pane shows, kept where the pane is",
   "src/canonical-loop/session-baseline.ts": "token accounting, observed by whichever process runs the adapter",
+  "src/canonical-loop/session-context-reading.ts": "what the context gauge shows, read by a route on this server; a chat's turns run here",
   "src/chat-ws/broadcast.ts": "delivery to tabs, on this server",
   "src/chat-ws/session-event-observers.ts": "delivery to observers, on this server",
   "src/context/session-prompt-snapshot.ts": "a chat turn's prompt",

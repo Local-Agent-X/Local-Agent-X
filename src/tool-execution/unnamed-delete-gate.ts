@@ -48,7 +48,7 @@ import { containsHarnessMarker } from "../harness-text.js";
 import { sentByOf } from "../sent-by.js";
 import { userAuthoredRequest } from "../slash-commands.js";
 import { learnableParts, turnStarterOf, typedMidTurnOf, type TurnStarter } from "../session/turn-starter.js";
-import { outsidePastes, pastedTextOf, wordsIn } from "../session/typed-parts.js";
+import { outsidePastes, pastedTextOf, wordsIn, typedMessageOf, type TypedMessage } from "../session/typed-parts.js";
 import { shellDeletes, shellDeleteTargets } from "../security/layer/shell-delete-targets.js";
 import { commandsBashRuns } from "../security/layer/shell-source-text.js";
 import { andList } from "./ask-texts.js";
@@ -295,8 +295,9 @@ interface Typed { turn: Said[]; chat: () => Said[] }
 
 /** Words of the owner's. `onRecord`: who wrote them is known, from the row they
  *  stand on, the running turn, or its op; otherwise only that they stand in a user row. */
-interface Said { text: string; onRecord: boolean }
-const said = (texts: readonly string[], onRecord: boolean): Said[] => texts.map((text) => ({ text: wordsIn(text), onRecord }));
+interface Said { text: string; onRecord: boolean; /** All they typed of the message it is in. */ message: readonly string[] }
+const saidIn = (message: readonly string[], onRecord: boolean): Said[] => message.map((text) => ({ text, onRecord, message }));
+const said = (texts: readonly string[], onRecord: boolean): Said[] => saidIn(texts.map(wordsIn), onRecord);
 
 const notTheOwners = (row: ChatCompletionMessageParam): boolean => (sentByOf(row)?.who ?? "owner") !== "owner";
 /** Nor does it hold any of theirs, as a message the app posted may. */
@@ -325,8 +326,8 @@ function wordsOnRow(row: ChatCompletionMessageParam, openedTurnOf: string | unde
   if (!whole) return [];
   const by = sentByOf(row);
   if (by?.parts) return said(by.parts, !by.unproven);
-  if (by) return by.who === "owner" ? [{ text: whole, onRecord: !by.unproven }] : [];
-  if (openedTurnOf === undefined) return [{ text: whole, onRecord: false }];
+  if (by) return by.who === "owner" ? saidIn([whole], !by.unproven) : [];
+  if (openedTurnOf === undefined) return saidIn([whole], false);
   const starter = turnStarterOf(openedTurnOf);
   return said(learnableParts(openedTurnOf, whole), starter !== null && !(starter.who === "owner" && starter.unrecorded));
 }
@@ -355,14 +356,18 @@ export function ownerTypedPieces(ctx: TypedIn, span: "turn" | "chat"): string[] 
   return stretches(spanOf(typedMessages(ctx), span));
 }
 
-/** ownerTypedPieces of both spans, each message read once. `onRecord`: the chat's,
- *  less any from a row saved without a record of who wrote it. */
-export function ownerTypedSpans(ctx: TypedIn): Record<"turn" | "chat" | "onRecord", string[]> {
+/** What the owner typed in a span: its ownerTypedPieces, and the messages they are of. */
+export interface OwnerTypedSpan { pieces: string[]; messages: TypedMessage[] }
+const typedSpan = (words: readonly Said[]): OwnerTypedSpan => ({ pieces: stretches(words), messages: [...new Set(words.map(({ message }) => message))].map(typedMessageOf) });
+
+/** Both spans, each message read once. `onRecord`: the chat's, less any from a row saved
+ *  without a record of who wrote it. */
+export function ownerTypedSpans(ctx: TypedIn): Record<"turn" | "chat" | "onRecord", OwnerTypedSpan> {
   const typed = typedMessages(ctx);
   const chat = typed.chat();
   const recorded = chat.filter(({ onRecord }) => onRecord);
-  const pieces = stretches(chat);
-  return { turn: stretches(typed.turn), chat: pieces, onRecord: recorded.length === chat.length ? pieces : stretches(recorded) };
+  const all = typedSpan(chat);
+  return { turn: typedSpan(typed.turn), chat: all, onRecord: recorded.length === chat.length ? all : typedSpan(recorded) };
 }
 
 /** How many messages a person wrote in this history, by the same row test. */

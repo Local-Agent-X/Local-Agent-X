@@ -13,7 +13,7 @@ import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-stor
 import { clearExternalIngestion, recordExternalIngestion } from "../data-lineage/external.js";
 import { MemoryIndex } from "../memory/index.js";
 import {
-  assertMemoryPromotionAllowed, clearTaintedPromotionQuota, describeMemoryPromotionRequest, promotionContextFromToolArgs, splitBatchPromotionContext,
+  assertMemoryPromotionAllowed, clearTaintedPromotionQuota, describeMemoryPromotionRequest, promotionContextFromToolArgs, savesOwnStatements, splitBatchPromotionContext,
   type MemoryPromotionContext,
 } from "../memory/promotion-gate.js";
 import { createFactsTools } from "../memory/tools/facts.js";
@@ -125,6 +125,26 @@ describe("whose words a quote is looked for in", () => {
     const chat = [...CHAT.slice(0, 1), user("and I sold the car")];
     expect(await quotesOf(args, { chat })).toMatchObject([{ found: "earlier" }]);
     expect(await quotesOf({ content: "User sold their car", quote: "I sold the car" }, { chat })).toMatchObject([{ found: "turn" }]);
+  });
+
+  it("a question of theirs is no statement that needs no card, whatever marks the model gives it", async () => {
+    const own = async (content: string, quote: string, typed: string) => {
+      const request = { ...describeMemoryPromotionRequest("remember", { content }, SESSION)!, quotes: await quotesOf({ content, quote }, { chat: [user(typed)] }) };
+      return savesOwnStatements(request);
+    };
+    expect(await own("I should quit.", "I should quit", "I should quit")).toBe(true);
+    for (const typed of ["I should quit?", "I should quit\u2753", "I should quit or not?", "I should quit at 5 p.m. tomorrow?", "I should quit\n?", "I should quit\nor not?", "do you think\nI should quit\nor stay?", 'I should quit <pasted_content id="1">x</pasted_content> ?']) {
+      for (const quote of ["I should quit", "I should quit.", '"I should quit"']) expect(await own("I should quit.", quote, typed), `${quote} in ${typed}`).toBe(false);
+    }
+  });
+
+  it("marks the model added are forgiven only on a whole line of theirs that no paste touches", async () => {
+    const PASTE = (text: string) => `<pasted_content id="1">${text}</pasted_content>`;
+    const at = async (quote: string, ...chat: ChatCompletionMessageParam[]) => (await quotesOf({ content: "User said so", quote }, { chat }))![0].found;
+    for (const [quote, typed] of [["I will never.", `I will never ${PASTE("live in Delhi")}`], ["I should take this job.", `I should take this job ${PASTE("or not?")}`], ["I hate dogs.", `${PASTE("Bob wrote:")} I hate dogs`],
+      ["I quit.", "should I quit"], ["I live in Delhi.", "I never said I live in Delhi"], ["I hate dogs.", "Bob said I hate dogs"]]) expect(await at(quote, user(typed)), typed).toBe("no");
+    expect(await at("I hate dogs.", user(`${PASTE("x")}\nI hate dogs`))).toBe("turn");
+    expect(await at("I hate dogs.", user("I hate dogs"), agent("ok"), user("shall we go?"))).toBe("earlier");
   });
 
   it("never the agent's words, or outside content", async () => {

@@ -76,6 +76,8 @@ describe("a correction with anything they did not type asks", () => {
     ["the sign left out", "The balance is 10", "The balance is 50", "it is -50"],
     ["a number typed as a word", BOAT, "Odalys keeps the boat at slip 31", "slip thirty one"],
     ["only a removal", "User is allergic to peanuts and shellfish", "User is allergic to peanuts", "what am I allergic to?"],
+    ["quotation marks that are the change", "My wife is Ana", 'My "wife" is Ana', "my wife is Ana"],
+    ["quotation marks round the new value", BOAT, 'Odalys keeps the boat at "slip 31"', "slip 31"],
     ["the not taken out", "User does not eat pork", "User does eat pork", "what do I eat?"],
     ["the fact turned round", "Ana is older than Rosa", "Rosa is older than Ana", "thanks"],
     ["Russian, another form of the word", "User живёт в Дели", "User живёт в Казани", "я переехал в Казань"],

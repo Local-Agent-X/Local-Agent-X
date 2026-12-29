@@ -134,6 +134,23 @@ describe("a save the model declares the user's", () => {
     expect(fact.provenance === "user_statement").toBe(label === OWN);
   });
 
+  it.each<[string, Record<string, unknown>, string, string, boolean, string | null]>([
+    ["the quote and the text end in a full stop", { content: "I live in Delhi.", quote: "I live in Delhi." }, "I live in Delhi", OWN, true, "I live in Delhi"],
+    ["only the quote does", { content: "I live in Delhi", quote: '"I live in Delhi."' }, "I live in Delhi", OWN, true, "I live in Delhi"],
+    ["only the text does", { content: "I live in Delhi.", quote: "I live in Delhi" }, "I live in Delhi", OWN, true, "I live in Delhi"],
+    ["the quote ends in dots, beside other text", { content: "User lives in Delhi", quote: "I live in Delhi..." }, "I live in Delhi", AGENTS, true, "I live in Delhi"],
+    ["in Japanese", { content: "\u6771\u4eac\u306b\u4f4f\u3093\u3067\u3044\u307e\u3059\u3002", quote: "\u300c\u6771\u4eac\u306b\u4f4f\u3093\u3067\u3044\u307e\u3059\u300d" }, "\u6771\u4eac\u306b\u4f4f\u3093\u3067\u3044\u307e\u3059", OWN, true, "\u6771\u4eac\u306b\u4f4f\u3093\u3067\u3044\u307e\u3059"],
+    ["a question quoted as a statement", { content: "I should quit.", quote: "I should quit." }, "I should quit?", AGENTS, false, null],
+    ["a question saved as a statement", { content: "I should quit.", quote: "I should quit" }, "I should quit?", AGENTS, true, "I should quit"],
+    ["a quote of only punctuation", { content: "User lives in Delhi", quote: "..." }, "well... Delhi", AGENTS, false, null],
+  ])("with marks the model added: %s", async (_what, input, typed, label, isTheirs, kept) => {
+    expect((await call("remember", input, [said(typed)])).isError).toBeFalsy();
+    const [fact] = facts();
+    expect(standing(fact)).toEqual([label, isTheirs]);
+    // Saved as given; what is kept as the user's is what they wrote.
+    expect([fact.content, fact.userQuote ?? null]).toEqual([input.content, kept]);
+  });
+
   it("is judged fact by fact in a batch, and in one text split into facts", async () => {
     await call("remember", { facts: ["I live in Delhi", "User plays the cello", "User has a cat"], quotes: ["I live in Delhi", "the cello", ""] }, [said("I live in Delhi. I play the cello")]);
     expect(facts().sort((a, b) => a.id! - b.id!).map((f) => standing(f))).toEqual([[OWN, true], [AGENTS, true], [AGENTS, false]]);
@@ -235,11 +252,22 @@ describe("a rule for how to treat the user", () => {
     ["word for word", { content: "Never refer me to a doctor.", quote: RULE }, [said(`ok but ${RULE}, please`)]],
     ["word for word, no quote", { content: "Never refer me to a doctor" }, [said(RULE)]],
     ["inside a sentence", { content: `User said: ${RULE}` }, [said(RULE)]],
+    ["ended otherwise than they ended it", { content: "Never refer me to a doctor." }, [said(`please ${RULE}! thanks`)]],
+    ["quoted with marks added", { content: "Never refer me to a doctor.", quote: `"${RULE}."` }, [said(RULE)]],
     ["typed earlier, on record", { content: "Never refer me to a doctor" }, [said(RULE), agent("Understood."), said("save that")]],
   ])("is saved when they typed its wording: %s", async (_what, input, rows) => {
     const result = await call("remember", input, rows);
     expect(result.isError, result.content).toBeFalsy();
     expect(isUserReported(facts()[0])).toBe(true);
+  });
+
+  it.each([`can you ${RULE}?`, `${RULE}, ok?`, `**${RULE}**`, `${RULE}\u2764\ufe0f`, `${RULE}/clinician`, `${RULE}(ever)`, `${RULE}!`])("is saved and protected with a full stop they did not type: %s", async (typed) => {
+    for (const content of ["Never refer me to a doctor.", "Never refer me to a doctor"]) {
+      db().exec("DELETE FROM facts");
+      const result = await call("remember", { content }, [said(typed)]);
+      expect(result.isError, result.content).toBeFalsy();
+      expect(isUserReported(facts()[0])).toBe(true);
+    }
   });
 
   it.each<[string, Record<string, unknown>, ChatCompletionMessageParam[]]>([

@@ -8,7 +8,7 @@
  */
 import { conductRuleIn, typedRulesIn } from "../memory/conduct-rule.js";
 import { normalizeFactLine } from "../memory/fact-split.js";
-import { isQuote, quoteMatcher, type OwnerQuote } from "../memory/owner-quote.js";
+import { isQuote, quotedWords, quoteMatcher, sameWords, sameWordsInOtherMarks, type OwnerQuote } from "../memory/owner-quote.js";
 import { describeMemoryPromotionRequest, rememberRequestOf, type MemoryPromotionRequest } from "../memory/promotion-gate.js";
 import { quotesToKeep } from "../memory/stored-user-quote.js";
 import { turnWasHeard } from "../session/turn-starter.js";
@@ -41,17 +41,17 @@ export function memoryPromotionRequestOf(ctx: ToolCallContext): MemoryPromotionR
   const holdsRule = !!request && conductRuleIn(request.content) !== undefined;
   if (!request || (given.length === 0 && !holdsRule)) return request;
   const typed = ownerTypedSpans(ctx);
-  const inTurn = quoteMatcher(typed.turn);
-  const inChat = quoteMatcher(typed.chat);
-  const onRecord = typed.onRecord === typed.chat ? inChat : quoteMatcher(typed.onRecord);
+  const [inTurn, inChat] = [quotedWords(typed.turn), quotedWords(typed.chat)];
+  const onRecord = typed.onRecord === typed.chat ? inChat : quotedWords(typed.onRecord);
   const quotes = given.map(({ fact, quote }): OwnerQuote => ({
     fact, quote, found: inTurn(quote) ? "turn" : inChat(quote) ? "earlier" : "no", ...(onRecord(quote) ? { onRecord: true as const } : {}),
+    ...(!sameWords(quote, fact) && sameWordsInOtherMarks(quote, fact) && (inTurn(fact) ?? onRecord(fact)) !== undefined ? { textFound: fact } : {}),
   }));
-  const typedRules = holdsRule ? { typedRules: typedRulesIn(request.content, (rule) => inTurn(rule) || onRecord(rule)) } : {};
+  const typedRules = holdsRule ? { typedRules: typedRulesIn(request.content, quoteMatcher([...typed.turn.pieces, ...typed.onRecord.pieces])) } : {};
   if (given.length === 0) return { ...request, ...typedRules };
   // The target names the fact a correction replaces.
   const saved = `${request.target}\n${request.content}`;
-  return { ...request, ...typedRules, quotes, keptQuotes: quotesToKeep(quotes, { saved, message: typed.turn, heard: turnWasHeard(ctx.sessionId) }) };
+  return { ...request, ...typedRules, quotes, keptQuotes: quotesToKeep(quotes, { saved, message: typed.turn.pieces, heard: turnWasHeard(ctx.sessionId), wordsOf: inTurn }) };
 }
 
 /** The request as its approval card carries it: what will be saved, not the quotes. */

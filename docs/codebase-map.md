@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 261 | 40 | XL |  |
 | `src/security/` | 252 | 94 | XL | 2 |
-| `src/session/` | 222 | 30 | L |  |
+| `src/session/` | 223 | 30 | L |  |
 | `src/tools/` | 220 | 334 | XL | 3 |
 | `src/tool-execution/` | 170 | 131 | XL | 1 |
 | `src/canonical-loop/` | 122 | 362 | XL |  |
@@ -306,6 +306,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/promotion-gate.ts` — 340+ code lines (cap 350)
 - `src/memory/tools/facts.ts` — 340+ code lines (cap 350)
 - `src/server/background-jobs/index.ts` — 340+ code lines (cap 350)
+- `src/tool-execution/unnamed-delete-gate.ts` — 340+ code lines (cap 350)
 - `src/tools/input-tools.ts` — 340+ code lines (cap 350)
 - `src/tools/presentation-tools.ts` — 340+ code lines (cap 350)
 - `src/update-rollback.ts` — 340+ code lines (cap 350)
@@ -318,7 +319,6 @@ job. Comments are free: never cut them to fit.
 - `src/net/egress-proxy-core.ts` — 330+ code lines (cap 350)
 - `src/secrets.ts` — 330+ code lines (cap 350)
 - `src/server/handler-events.ts` — 330+ code lines (cap 350)
-- `src/tool-execution/unnamed-delete-gate.ts` — 330+ code lines (cap 350)
 - `src/agency/worktree-lifecycle.ts` — 320+ code lines (cap 350)
 - `src/auto-build/workflow-resolver.ts` — 320+ code lines (cap 350)
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)

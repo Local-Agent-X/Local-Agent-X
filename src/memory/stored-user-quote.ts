@@ -10,7 +10,7 @@
  * same. A secret nobody named in that message is kept, as it is in a fact's own text.
  *
  * A quote that reads as an injected instruction is not kept either (write-safely.ts).
- * Any other is kept as given, on one line and cut; whoever shows it makes it safe to show
+ * Any other is kept as given but for the marks the model put round it, on one line and cut; whoever shows it makes it safe to show
  * (fact-provenance-label.ts quotesWithin).
  */
 import { mentionsCredential } from "../data-lineage/secret-values.js";
@@ -32,16 +32,17 @@ function touchesSecret(given: string): boolean {
 /**
  * The quotes of one call to keep, each with the fact it was given for. `saved` is all
  * the call says beside its quotes, `message` the pieces the user typed of the message
- * they were looked for in, `heard`: that message was spoken.
+ * they were looked for in, `heard`: that message was spoken,
+ * `wordsOf`: the part of a quote that is in it (owner-quote.ts quotedWords).
  */
-export function quotesToKeep(quotes: readonly OwnerQuote[], call: { saved: string; message: readonly string[]; heard: boolean }): KeptQuote[] {
+export function quotesToKeep(quotes: readonly OwnerQuote[], call: { saved: string; message: readonly string[]; heard: boolean; wordsOf?: (quote: string) => string | undefined }): KeptQuote[] {
   const found = quotes.filter((q) => q.found === "turn");
   if (found.length === 0) return [];
   const texts = [call.saved, ...call.message, ...quotes.map((q) => q.quote)];
   // Its lines joined as well: a key broken over two is whole only then.
   if (texts.some((text) => touchesSecret(text) || (text.includes("\n") && touchesSecret(text.split("\n").map((line) => line.trim()).join(""))))) return [];
   return found.flatMap(({ fact, quote }) => {
-    const text = onOneLine(quote);
+    const text = onOneLine(call.wordsOf?.(quote) ?? quote);
     return checkMemoryTaint(quote).safe && checkMemoryTaint(text).safe
       ? [{ fact, text: clippedText(text, STORED_QUOTE_MAX), heard: call.heard }] : [];
   });

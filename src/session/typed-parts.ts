@@ -49,6 +49,21 @@ export function outsidePastes(text: string): string[] {
   return [...pastes.map((paste, i) => text.slice(pastes[i - 1]?.end ?? 0, paste.start)), text.slice(pastes.at(-1)?.end ?? 0)];
 }
 
+/** One message as its owner typed it. `wholeLines`: its lines with nothing on either side
+ *  but a line break or the message's own end. One a paste touches, or text the page put
+ *  between two pieces, is not whole: what they said may go on in it. */
+export interface TypedMessage { text: string; wholeLines: string[] }
+
+/** The message whose typed pieces are `parts`, pastes still in. */
+export function typedMessageOf(parts: readonly string[]): TypedMessage {
+  const around = parts.flatMap(outsidePastes);
+  const wholeLines = around.flatMap((stretch, i) => {
+    const lines = stretch.split(/\r\n|[\n\r\u0085\u2028\u2029]/);
+    return lines.filter((_line, n) => (n > 0 || i === 0) && (n < lines.length - 1 || i === around.length - 1));
+  });
+  return { text: parts.join("\n"), wholeLines: around.length === 1 ? [...wholeLines, around[0]] : wholeLines };
+}
+
 /** `text` as the owner's words, as the gates read them: a slash command as they typed it, "" when it carries outside
  *  content or the harness's own text. */
 export function wordsIn(text: string): string {

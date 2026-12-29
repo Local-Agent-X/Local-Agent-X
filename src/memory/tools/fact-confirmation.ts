@@ -6,12 +6,12 @@
  */
 import type { MemoryIndex } from "../index.js";
 import type { RetainedFact } from "../types.js";
-import { displayContent } from "../utils.js";
+import { displayContent, parseFactLine } from "../utils.js";
 import { localDate } from "../retrieval-format.js";
 import { isUserReported } from "../fact-provenance-label.js";
-import { tokenizeStrict } from "../text-utils.js";
+import { quoteMatcher, sameWords, whatIsNew } from "../owner-quote.js";
 
-type Confirm = (args: Record<string, unknown>, ctx: { userText: string }) => string | null;
+type Confirm = (args: Record<string, unknown>, ctx: { typed?: readonly string[] }) => string | null;
 
 function userTold(memory: MemoryIndex, query: string): RetainedFact | null {
   const { fact } = memory.findOneFact(query);
@@ -38,23 +38,24 @@ export function confirmForget(memory: MemoryIndex): Confirm {
  * "This fact was recorded in error and has been retracted by the user." — a
  * deletion by another name, which only a wrong argument name stopped (9115bd39).
  * A correction carries the user's new value ("it's at slip 31 now" → "…slip
- * 31…"), so it runs when a word the replacement adds to the fact is in the
- * user's latest message; a replacement that adds nothing new is a rewording.
- * Anything else asks.
+ * 31…"), so it runs when what is new in the replacement (whatIsNew) is, word for
+ * word, in what they typed or said this turn (owner, 2026-12-26: one word of it in
+ * their message let an invented value through). Anything else asks, a replacement
+ * that only leaves something out too.
  */
 export function confirmUpdate(memory: MemoryIndex): Confirm {
-  return (args, { userText }) => {
+  return (args, { typed = [] }) => {
     const query = String(args.query || "").trim();
     const content = String(args.content || "").trim();
     if (!query || !content) return null;
     const fact = userTold(memory, query);
-    if (!fact) return null;
-    const before = tokenizeStrict(fact.content);
-    const added = [...tokenizeStrict(content)].filter((t) => !before.has(t));
-    if (added.length === 0) return null;
-    const said = tokenizeStrict(userText);
-    if (added.some((t) => said.has(t))) return null;
+    // As it would be stored: a name's @ is only a mark.
+    const next = parseFactLine(`S ${content}`)?.content ?? content;
+    if (!fact || sameWords(fact.content, next)) return null;
+    const added = whatIsNew(fact.content, next);
+    if (added && quoteMatcher(typed)(added)) return null;
     return `The agent wants to change something you told it: ${quoted(fact)} → "${content.slice(0, 160)}". `
-      + "Your last message doesn't contain the new value. Approve only if this is the correction you meant.";
+      + `${added ? `"${added.slice(0, 160)}" is not in your last message, word for word.` : "It takes something out and adds nothing."} `
+      + "Approve only if this is the correction you meant.";
   };
 }

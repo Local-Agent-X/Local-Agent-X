@@ -83,6 +83,9 @@ function comparable(text: string): string {
     .replace(/\p{White_Space}+/gu, " ").replace(/^ | $/g, "").toLowerCase().replace(/ς/g, "σ").normalize("NFC");
 }
 
+/** The mark a sentence or a clause ends in. */
+const ENDING = /[.!?;:,\s\u3002\uFF01\uFF1F\uFF0C\u3001]+$/;
+
 /** Whether a quote says anything. Some models fill every argument, so a missing,
  *  empty or blank one is no quote, not a false one. */
 export function isQuote(value: unknown): value is string {
@@ -110,6 +113,29 @@ export function quoteMatcher(messages: readonly string[]): (quote: string) => bo
     const words = comparable(quote);
     return words !== "" && said.some((message) => standsIn(message, words));
   };
+}
+
+/** Where `text` can be cut between two words. Only a dictionary says where a word ends
+ *  in a script written without spaces. */
+function cutsOf(text: string): (at: number) => boolean {
+  const starts = new Set([...new Intl.Segmenter(undefined, { granularity: "word" }).segment(text)].map(({ index }) => index));
+  return (at) => at === text.length || (starts.has(at) && isWordEdge(text, at));
+}
+
+/** What `after` says that `before` does not: the one stretch of whole words between
+ *  how both begin and how both end, as quotes are compared, without the mark it ends
+ *  in. "" when `after` only leaves something out. */
+export function whatIsNew(before: string, after: string): string {
+  const [from, to] = [before, after].map((text) => comparable(text).replace(ENDING, ""));
+  const [cutsFrom, cutsTo] = [cutsOf(from), cutsOf(to)];
+  const shorter = Math.min(from.length, to.length);
+  let start = 0;
+  while (start < shorter && from[start] === to[start]) start++;
+  while (start > 0 && !(cutsFrom(start) && cutsTo(start))) start--;
+  let end = 0;
+  while (end < shorter - start && from[from.length - 1 - end] === to[to.length - 1 - end]) end++;
+  while (end > 0 && !(cutsFrom(from.length - end) && cutsTo(to.length - end))) end--;
+  return to.slice(start, to.length - end).trim().replace(ENDING, "");
 }
 
 /** The quotes of one fact split out of a save: its own when the facts were declared

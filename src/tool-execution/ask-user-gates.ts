@@ -21,7 +21,7 @@
  * its own preview: "I shouldn't have to approve cards on an autonomous build."
  */
 import type { ToolCallContext } from "./context.js";
-import { currentHumanText } from "./unnamed-delete-gate.js";
+import { currentHumanText, ownerTypedPieces } from "./unnamed-delete-gate.js";
 import { privateContentGate } from "./private-content-gate.js";
 import { figureCheckSendGate } from "./figure-check-send-gate.js";
 import { controlFileGate } from "./control-file-gate.js";
@@ -41,8 +41,8 @@ export function handlerConfirmGate(ctx: Pick<ToolCallContext, "tc" | "args" | "s
 
 /** Only the tool can see what a call would touch — which fact a substring
  *  selects and whose it is — so the tool says why this one needs the user. */
-export async function toolConfirmationGate(ctx: Pick<ToolCallContext, "tool" | "args" | "priorMessages" | "policyApprovalReason">): Promise<void> {
-  const reason = await ctx.tool?.confirmWithUser?.(ctx.args, { userText: currentHumanText(ctx.priorMessages) });
+export async function toolConfirmationGate(ctx: Pick<ToolCallContext, "tool" | "args" | "priorMessages" | "policyApprovalReason" | "callContext" | "runId" | "sessionId" | "operationId">): Promise<void> {
+  const reason = await ctx.tool?.confirmWithUser?.(ctx.args, { userText: currentHumanText(ctx.priorMessages), typed: ownerTypedPieces(ctx, "turn") });
   if (!reason) return;
   addApprovalReason(ctx, reason);
 }

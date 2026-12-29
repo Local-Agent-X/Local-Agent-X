@@ -118,7 +118,7 @@ describe("through the approval phase, under the most permissive profile", () => 
 describe("update_fact asks before changing something the user said, unless they gave the new value", () => {
   let update: ToolDefinition;
   beforeEach(() => { update = createFactsTools(memory).find((t) => t.name === "update_fact")! as ToolDefinition; });
-  const askUpdate = (query: string, content: string, userText: string) => update.confirmWithUser!({ query, content }, { userText });
+  const askUpdate = (query: string, content: string, userText: string) => update.confirmWithUser!({ query, content }, { userText, typed: [userText] });
 
   it("asks when the replacement's new words are nowhere in the user's message", () => {
     seed('@Odalys texted "did you sell Merriweather yet" in 2014', "user_statement");
@@ -129,7 +129,7 @@ describe("update_fact asks before changing something the user said, unless they 
 
   it("runs a correction whose new value the user just gave", () => {
     seed("@Odalys keeps the Kestrel Nine at slip 14 in Port Avila", "user_statement");
-    expect(askUpdate("slip 14", "Odalys keeps the Kestrel Nine at slip 31 in Port Avila; she moved it there in spring 2026",
+    expect(askUpdate("slip 14", "Odalys keeps the Kestrel Nine at slip 31 in Port Avila",
       "Actually I misspoke when I told you that — she moved it last spring, it's at slip 31 now.")).toBeNull();
   });
 

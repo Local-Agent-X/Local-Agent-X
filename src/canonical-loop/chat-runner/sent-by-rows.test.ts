@@ -80,7 +80,7 @@ async function turn(id: string, kind: Pick<(typeof KINDS)[number], 1 | 2 | 3>, r
 
 /** What the gates read of the chat when the owner next writes `said`. */
 async function read(session: Session, maxHistory?: number, said = "remember that") {
-  const history = await turnHistory({ sessionMessages: session.messages, maxHistory, sessionId: session.id }, { provider: "anthropic", model: "claude-opus-4-5" });
+  const history = await turnHistory({ sessionMessages: session.messages, compactionCheckpoint: session.compactionCheckpoint, maxHistory, sessionId: session.id }, { provider: "anthropic", model: "claude-opus-4-5" });
   const op = `op_sent_by_rows_${process.pid}_${n++}`;
   seedOpMessages(op, { cleanHistory: history.messages }, said, null, undefined, { who: "owner" });
   const typedIn = { priorMessages: opConversation(op), callContext: "local", sessionId: session.id, operationId: op };
@@ -150,7 +150,7 @@ describe.each(KINDS)("an earlier message: %s", (_name, sent, row, by, typed) => 
     await handleCompactRoute("POST", new URL("http://x/api/compact"), req, res, ctx);
     expect(json().ok, JSON.stringify(json())).toBe(true);
     restart();
-    expect(load(chat).messages[0].role).toBe("system");
+    expect(load(chat).compactionCheckpoint?.coversThrough).toBeGreaterThan(0);
     expect(await read(load(chat))).toMatchObject(expected);
   });
 

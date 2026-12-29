@@ -30,7 +30,7 @@ vi.mock("../../settings.js", async (orig) => {
   return { ...real, getSetting: (key: string) => (key === "customBaseUrl" ? world.customUrl : real.getSetting(key)) };
 });
 
-const { unreachableNotice, unreachableWords, UNREACHABLE_TO_OTHERS } = await import("./unreachable-provider.js");
+const { unreachableNotice, unreachableWords, TROUBLE_TO_OTHERS, UNREACHABLE_TO_OTHERS } = await import("./unreachable-provider.js");
 const { runModelCall } = await import("./model-call.js");
 const { recoverAdapterThrow } = await import("./adapter-throw-recovery.js");
 const { recoverProviderOutage } = await import("./provider-recovery-ladder.js");
@@ -159,6 +159,29 @@ describe("what the chat shows", () => {
     const body = emit.mock.calls[0][2];
     expect(body).toMatchObject({ code: "transport_error", message });
     expect(shownError(body)).toEqual({ message: SAYS.local, code: "transport_error", othersMessage: UNREACHABLE_TO_OTHERS });
+  });
+
+  // What a provider says of its own trouble can hold a path or an address.
+  const BLOB = "unable to load model: C:\\Users\\sam\\.ollama\\models\\blobs\\sha256-6a0746";
+  it.each([...PROVIDER_IDS, undefined])("%s: an error the adapter reports has words for others, and the owner's are its own", async (provider) => {
+    const op = makeOp(provider);
+    const emit = vi.fn();
+    await runModelCall(op, adapter({ kind: "error", code: "http_400", message: BLOB, retryable: false }), { opId: op.id, turnIdx: 0, messages: [], tools: [] }, 0, deps(emit));
+    expect(emit.mock.calls.map((c) => shownError(c[2]))).toEqual([{ message: `http_400: ${BLOB}`, othersMessage: TROUBLE_TO_OTHERS }]);
+  });
+
+  it.each(PROVIDER_IDS)("%s: so has one waited out in vain, and one over the window", (provider) => {
+    const nothing = { streamed: false, finalized: 0, toolCalls: 0, observedTools: 0 };
+    const down = makeOp(provider), full = makeOp(provider);
+    down.canonical!.providerWait = { attempt: 3, of: 3, waitedMs: 105_000, reason: "overload" };
+    writeOp(down);
+    writeOp(full);
+    expect(recoverProviderOutage(down, { code: "http_503", message: "upstream 10.0.0.7:8443 overloaded", retryable: false, statusCode: 503 }, nothing)).toMatchObject({ terminalReason: "error" });
+    recoverAdapterThrow(full, new Error("prompt is too long at http://10.0.0.7:8443: 210000 tokens > 200000 maximum"), 0);
+    for (const [op, code] of [[down, "adapter_error_exhausted"], [full, "context_overflow_compacting"]] as const) {
+      const shown = readCanonicalEvents(op.id).filter((e) => e.type === "error").map((e) => shownError(e.body, 1_000));
+      expect(shown).toEqual([{ message: expect.stringMatching(new RegExp(`^${code}: .*10\\.0\\.0\\.7`)), othersMessage: TROUBLE_TO_OTHERS }]);
+    }
   });
 
   it("the same when the adapter threw it", async () => {

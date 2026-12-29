@@ -26,8 +26,9 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** What the model does at each step: say something, or fail to be reached. */
-const model = vi.hoisted(() => ({ steps: [] as Array<string | Error> }));
+/** What the model does at each step: say something, throw, or report an error. */
+type Step = string | Error | { reports: string };
+const model = vi.hoisted(() => ({ steps: [] as Step[] }));
 vi.mock("../canonical-loop/chat-runner/register-adapter.js", () => ({
   registerAdapterForChat: async (opId: string) => {
     const { registerAdapterForOp } = await import("../canonical-loop/public/delegated-runtime.js");
@@ -37,6 +38,10 @@ vi.mock("../canonical-loop/chat-runner/register-adapter.js", () => ({
       runTurn: async (_input, report) => {
         const does = model.steps[Math.min(step++, model.steps.length - 1)];
         if (does instanceof Error) throw does;
+        if (typeof does === "object") {
+          report({ kind: "error", code: "http_400", message: does.reports, retryable: false });
+          return { providerState: { adapterName: "scripted", adapterVersion: "1", providerPayload: {} }, terminalReason: "error" };
+        }
         report({ kind: "stream_chunk", body: { delta: does } });
         report({ kind: "message_finalized", message: { messageId: `${opId}-reply-${step}`, role: "assistant", content: { text: does } } });
         return { providerState: { adapterName: "scripted", adapterVersion: "1", providerPayload: {} }, terminalReason: "done" };
@@ -70,7 +75,7 @@ vi.mock("./bridge-media-forward.js", () => ({ forwardBridgeMedia: async () => tr
 const { runCallerTurn } = await import("./caller-turn.js");
 const { createInboundChannelRunner } = await import("./inbound-channel-runner.js");
 const { setMessagingBridge } = await import("../session/channel-registry.js");
-const { UNREACHABLE_TO_OTHERS } = await import("../canonical-loop/turn-loop/unreachable-provider.js");
+const { TROUBLE_TO_OTHERS, UNREACHABLE_TO_OTHERS } = await import("../canonical-loop/turn-loop/unreachable-provider.js");
 
 const HERE = new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:11434"), { code: "ECONNREFUSED", address: "127.0.0.1" }) });
 /** One the turn is resumed after, at once. */
@@ -92,7 +97,7 @@ beforeEach(() => {
   } as unknown as ServerContext;
 });
 
-async function callerGets(...steps: Array<string | Error>): Promise<{ sent: CallerTurnEvent[]; reply: string }> {
+async function callerGets(...steps: Step[]): Promise<{ sent: CallerTurnEvent[]; reply: string }> {
   model.steps = steps;
   const sent: CallerTurnEvent[] = [];
   await runCallerTurn({ sessionId: `caller-${seq}`, message: "hi", attachments: [], projectId: undefined, ctx, requestRole: "operator" }, (e) => sent.push(e));
@@ -100,7 +105,7 @@ async function callerGets(...steps: Array<string | Error>): Promise<{ sent: Call
   return { sent, reply };
 }
 
-async function senderGets(from: string, ...steps: Array<string | Error>): Promise<string> {
+async function senderGets(from: string, ...steps: Step[]): Promise<string> {
   model.steps = steps;
   setMessagingBridge("whatsapp", { isOwner: (phone: string) => phone === "15550001111" } as never);
   try {
@@ -134,5 +139,17 @@ describe("a turn whose model server gave trouble", () => {
     expect(sent.filter((e) => e.type === "error")).toEqual([{ type: "error", message: UNREACHABLE_TO_OTHERS }]);
     expect(await senderGets(STRANGER, HERE)).toBe(`Something went wrong: ${UNREACHABLE_TO_OTHERS}`);
     expect(await senderGets(OWNER, HERE)).toMatch(ADDRESS);
+  }, 60_000);
+
+  it.each([
+    ["a file on the owner's disk", "unable to load model: C:\\Users\\sam\\.ollama\\models\\blobs\\sha256-6a0746"],
+    ["the address behind the provider", "upstream http://10.0.0.7:8443/v1 rejected the request"],
+  ])("an error the provider reports, with %s in it, is said to nobody else as it came", async (_what, raw) => {
+    const { sent, reply } = await callerGets({ reports: raw });
+    expect(reply).toBe("");
+    expect(sent.filter((e) => e.type === "error")).toEqual([{ type: "error", message: TROUBLE_TO_OTHERS }]);
+    expect(JSON.stringify(sent)).not.toMatch(/ollama|10\.0\.0/);
+    expect(await senderGets(STRANGER, { reports: raw })).toBe(`Something went wrong: ${TROUBLE_TO_OTHERS}`);
+    expect(await senderGets(OWNER, { reports: raw })).toBe(`Something went wrong: http_400: ${raw}`);
   }, 60_000);
 });

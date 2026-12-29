@@ -56,7 +56,7 @@ import { transitionOp } from "../state-machine.js";
 import { CONTEXT_WINDOW_EXCEEDED_CODE } from "../adapter-contract.js";
 import { classifyProviderError, type ErrorCategory } from "../../resilience-policy.js";
 import { connectionRefusedOnLoopback, providerErrorFieldsOf, type ProviderErrorFields } from "../../provider-error.js";
-import { modelServerName, unreachableWords } from "./unreachable-provider.js";
+import { modelServerName, TROUBLE_TO_OTHERS, unreachableWords } from "./unreachable-provider.js";
 import { noteRateLimited, takePlaceInLine } from "../../rate-limit-line.js";
 import { createLogger } from "../../logger.js";
 import {
@@ -245,7 +245,7 @@ export function recoverProviderOutage(op: Op, error: unknown, activity: TurnActi
     };
   }
   const reason = exhaustedReason(decision, failed.message, modelServerName(op) ?? "The model provider");
-  emit(op.id, "error", { code: "adapter_error_exhausted", message: reason, retryable: false, ...unreachableWords(op, failed) });
+  emit(op.id, "error", { code: "adapter_error_exhausted", message: reason, retryable: false, othersMessage: TROUBLE_TO_OTHERS, ...unreachableWords(op, failed) });
   // The outage is over for this op: a failed op keeps no wait to resume.
   if (op.canonical) {
     op.canonical.providerWait = null;

@@ -70,6 +70,7 @@ export function recoverContextOverflow(op: Op, message: string, _turnIdx: number
     code: "context_overflow_compacting",
     message: `Context exceeded the model's window — compacting older history and retrying (${attempts}/${OVERFLOW_RETRY_CAP}). ${message}`,
     retryable: true,
+    othersMessage: TROUBLE_TO_OTHERS,
   });
   return { terminalReason: null, toolCount: 0, messageCount: 0, cancelled: false };
 }

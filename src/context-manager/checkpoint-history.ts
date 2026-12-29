@@ -42,6 +42,7 @@ import {
   finishedTurnPruneAtTokens,
   MANUAL_COMPACT_KEEP_RECENT,
 } from "./compaction-policy.js";
+import { CHAT_ROW_PAIRING, wholeCallCut } from "./whole-calls.js";
 import { createLogger } from "../logger.js";
 import { whileCompacting } from "../session/compaction-hold.js";
 
@@ -77,6 +78,11 @@ function covers(messages: ChatCompletionMessageParam[], checkpoint: Checkpoint |
   return checkpoint !== undefined && checkpoint.coversThrough > 0 && checkpoint.coversThrough <= messages.length;
 }
 
+/** Where the rows kept beside the checkpoint start: where it was cut, or, for one
+ *  stored when a cut could still fall inside a call's results, at that call. */
+const keptFrom = (messages: ChatCompletionMessageParam[], checkpoint: Checkpoint): number =>
+  wholeCallCut(messages, checkpoint.coversThrough, CHAT_ROW_PAIRING, "to-call");
+
 /**
  * The checkpoint a chat keeps when its stored rows were cut short (a turn taken
  * back) or copied in part (a fork): none once a row it covers is gone. Kept, it
@@ -93,7 +99,7 @@ export function rowsSinceCheckpoint(messages: ChatCompletionMessageParam[], chec
   if (!covers(messages, checkpoint)) return messages;
   const { briefs } = splitOpeningBriefs(messages.slice(0, checkpoint.coversThrough));
   const said = withoutCarriedBriefs(checkpoint.summary, briefs);
-  return [...briefs, ...(said ? [summaryRow(said)] : []), ...messages.slice(checkpoint.coversThrough)];
+  return [...briefs, ...(said ? [summaryRow(said)] : []), ...messages.slice(keptFrom(messages, checkpoint))];
 }
 
 /** What a cut at `coversThrough` summarizes. */
@@ -117,7 +123,7 @@ export function applyCheckpoint(
   const pruned = shortenSpentAppRequests(finishedTurnsPruned(messages, checkpoint, windowTokens));
   // Last, on the view: it changes the row count (noop-shell-calls.ts).
   if (!covers(pruned, checkpoint)) return dropNoopShellCalls(pruned);
-  return dropNoopShellCalls([summaryRow(checkpoint.summary), ...pruned.slice(checkpoint.coversThrough)]);
+  return dropNoopShellCalls([summaryRow(checkpoint.summary), ...pruned.slice(keptFrom(pruned, checkpoint))]);
 }
 
 /**
@@ -136,7 +142,7 @@ function finishedTurnsPruned(
   windowTokens: number | undefined,
 ): ChatCompletionMessageParam[] {
   if (windowTokens === undefined) return pruneFinishedTurnToolResults(messages);
-  const view = covers(messages, checkpoint) ? [summaryRow(checkpoint.summary), ...messages.slice(checkpoint.coversThrough)] : messages;
+  const view = covers(messages, checkpoint) ? [summaryRow(checkpoint.summary), ...messages.slice(keptFrom(messages, checkpoint))] : messages;
   const due = totalTokens(view) >= finishedTurnPruneAtTokens(windowTokens);
   return due ? pruneFinishedTurnToolResults(messages) : messages;
 }
@@ -173,18 +179,22 @@ export async function checkpointedHistory(
   // churn the prefix.
   const from = existing?.coversThrough ?? 0;
   const tailSinceCheckpoint = messages.length - from;
-  const coversThrough = Math.max(from, messages.length - CHECKPOINT_KEEP_RECENT);
+  const start = existing && covers(messages, existing) ? keptFrom(messages, existing) : from;
+  const keptTokens = (cut: number): number => totalTokens(applyCheckpoint(messages, { summary: "", coversThrough: cut }, modelWindowTokens));
+  const coversThrough = automaticCut(messages, Math.max(from, messages.length - CHECKPOINT_KEEP_RECENT), (cut) =>
+    cut > start && keptTokens(cut) <= budget - LOCAL_SUMMARY_BUDGET.replyChars / CHARS_PER_TOKEN);
   // What the messages kept verbatim leave of the budget. A brief gets at most
   // half of it, and never the room the summary needs, so the folded chat is
   // under its line with space to grow before the next fold.
-  const room = CHARS_PER_TOKEN * (budget - totalTokens(applyCheckpoint(messages, { summary: "", coversThrough }, modelWindowTokens)));
+  const room = CHARS_PER_TOKEN * (budget - keptTokens(coversThrough));
   const carryChars = Math.max(0, Math.floor(Math.min(room / 2, room - LOCAL_SUMMARY_BUDGET.replyChars)));
   // A brief carried under a larger model's window is what overfills this one:
   // that is worth a new cut however little the tail has grown.
   const outgrown = existing !== undefined && from <= messages.length
     && existing.summary.length > carryChars + 2 * LOCAL_SUMMARY_BUDGET.replyChars;
+  // Nor does a stored cut that split a call wait: whole again, it is what no longer fits.
   if (!outgrown) {
-    if (existing && tailSinceCheckpoint < CHECKPOINT_REFRESH_MIN_GROWTH) return { messages: applied };
+    if (existing && start === from && tailSinceCheckpoint < CHECKPOINT_REFRESH_MIN_GROWTH) return { messages: applied };
     if (coversThrough <= from) return { messages: applied };
   }
 
@@ -206,17 +216,27 @@ export async function checkpointedHistory(
 }
 
 /**
+ * Where the automatic cut falls: at `newest`, unless that is inside a call's
+ * results. Then at the call, which keeps them, or past them all when `fits` says
+ * that is too much to keep: the summary covers them then.
+ */
+function automaticCut(messages: ChatCompletionMessageParam[], newest: number, fits: (cut: number) => boolean): number {
+  const atCall = wholeCallCut(messages, newest, CHAT_ROW_PAIRING, "to-call");
+  return atCall === newest || fits(atCall) ? atCall : wholeCallCut(messages, newest, CHAT_ROW_PAIRING, "past-results");
+}
+
+/**
  * Where a compact by hand cuts: the newest MANUAL_COMPACT_KEEP_RECENT rows stay
  * (at least five, in a short chat), from the next user message on. With none
  * among them, from the next row that is no tool's result, and with none of those
- * either, from the call before: a result is never kept without its call. Null when the checkpoint already covers that much.
+ * either, from the call before. Never inside a call's results (whole-calls.ts). Null when the checkpoint already covers that much.
  */
 export function manualCut(messages: ChatCompletionMessageParam[], checkpoint: Checkpoint | undefined): number | null {
   const keep = Math.min(MANUAL_COMPACT_KEEP_RECENT, Math.max(5, messages.length - 5));
   const start = Math.max(0, messages.length - keep);
   const next = (is: (m: ChatCompletionMessageParam) => boolean): number => messages.findIndex((m, i) => i >= start && is(m));
-  const cut = [next((m) => m.role === "user"), next((m) => m.role !== "tool")].find((i) => i !== -1)
-    ?? messages.findLastIndex((m) => m.role !== "tool");
+  const cut = wholeCallCut(messages, [next((m) => m.role === "user"), next((m) => m.role !== "tool")].find((i) => i !== -1)
+    ?? messages.findLastIndex((m) => m.role !== "tool"), CHAT_ROW_PAIRING, "to-call");
   return cut > (covers(messages, checkpoint) ? checkpoint.coversThrough : 0) ? cut : null;
 }
 

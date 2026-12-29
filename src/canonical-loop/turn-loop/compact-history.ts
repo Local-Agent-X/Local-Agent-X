@@ -16,6 +16,7 @@ import type { CanonicalMessage } from "../contract-types.js";
 import type { LastTurnUsage } from "../op-usage.js";
 import { getContextStatus } from "../../context-manager/status.js";
 import { toolRoundPruneAtPercent, turnCompactionKeepLast, turnTailBudgetTokens } from "../../context-manager/compaction-policy.js";
+import { wholeCallCut, type ToolPairing } from "../../context-manager/whole-calls.js";
 import { messageTokens } from "../../context-manager/token-estimation.js";
 import type { AnthropicBillingLane } from "../../context-manager/effective-window.js";
 import type { TokenAnchor } from "../../context-manager/token-estimation.js";
@@ -79,6 +80,17 @@ function assistantText(content: unknown): string {
   return text ? `${text}\n${markers}` : markers;
 }
 
+/** The op's rows, for wholeCallCut. */
+const OP_ROW_PAIRING: ToolPairing<CanonicalMessage> = {
+  calls: (row) => row.role === "assistant" ? toolCallIds(row.content) : [],
+  answers: (row) => row.role === "tool_result" ? (row.content as { toolCallId?: string } | null)?.toolCallId : undefined,
+};
+
+function toolCallIds(content: unknown): string[] {
+  const calls = (content as { toolCalls?: unknown } | null | undefined)?.toolCalls;
+  return Array.isArray(calls) ? calls.flatMap((call: { id?: unknown } | null) => typeof call?.id === "string" ? [call.id] : []) : [];
+}
+
 // Index at which the kept-verbatim tail begins, chosen at a TURN boundary so a
 // tool cycle (assistant tool_use → tool_result) is never split — splitting one
 // orphans the tool_result and the provider rejects the turn. The tail must never
@@ -91,10 +103,7 @@ function assistantText(content: unknown): string {
 // index 0, collapsing compaction to a no-op (the very bug this exists to fix).
 // Returns 0 when there's nothing safe to compact (caller leaves history intact).
 export function safeSplitIndex(messages: CanonicalMessage[], keepLast: number): number {
-  if (messages.length <= keepLast + 2) return 0;
-  let idx = messages.length - keepLast;
-  while (idx > 0 && (messages[idx].role === "tool_result" || messages[idx].role === "control")) idx--;
-  return idx;
+  return messages.length <= keepLast + 2 ? 0 : safeSplitIndexUnbounded(messages, keepLast);
 }
 
 // Map a real-usage reading (from op_turns) onto the current message view: find
@@ -165,7 +174,7 @@ function largestFittingSplit(messages: CanonicalMessage[], model: string, baseli
   const fits = (split: number) =>
     !getContextStatus(toChatParams(messages.slice(split)), model, undefined, transport, baselineTokens).shouldCompact;
   // At least one row is elided: a split of 0 would keep the view that must shrink.
-  const splitFor = (keep: number) => Math.max(1, safeSplitIndexUnbounded(messages, keep));
+  const splitFor = (keep: number) => safeSplitIndexUnbounded(messages, keep) || wholeCallCut(messages, 1, OP_ROW_PAIRING, "past-results");
   let lo = 1;
   let hi = messages.length - 1;
   let best = splitFor(1);
@@ -181,7 +190,8 @@ function largestFittingSplit(messages: CanonicalMessage[], model: string, baseli
 function safeSplitIndexUnbounded(messages: CanonicalMessage[], keepLast: number): number {
   let idx = messages.length - keepLast;
   while (idx > 0 && (messages[idx].role === "tool_result" || messages[idx].role === "control")) idx--;
-  return idx;
+  // A message the user sent while the tools ran can stand between their results.
+  return wholeCallCut(messages, idx, OP_ROW_PAIRING, "to-call");
 }
 
 export interface CompactHistoryResult {
@@ -466,5 +476,5 @@ function tailBudgetSplit(messages: CanonicalMessage[], params: ChatCompletionMes
     idx--;
   }
   while (idx < messages.length && (messages[idx].role === "tool_result" || messages[idx].role === "control")) idx++;
-  return idx;
+  return wholeCallCut(messages, idx, OP_ROW_PAIRING, "past-results");
 }

@@ -3,6 +3,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 
 import { summarizeOldMessages } from "../../context-manager/compaction.js";
 import { TURN_KEEP_TIERS } from "../../context-manager/compaction-policy.js";
+import { lastWholeRows } from "../../context-manager/whole-calls.js";
 import { getContextStatus } from "../../context-manager/status.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 
@@ -39,8 +40,8 @@ export async function handleEvalCompactRoute(
 
   const systemMsgs = messages.filter((m) => m.role === "system");
   const nonSystem = messages.filter((m) => m.role !== "system");
-  const oldMessages = nonSystem.slice(0, -keepLast);
-  const recentMessages = nonSystem.slice(-keepLast);
+  const recentMessages = lastWholeRows(nonSystem, keepLast);
+  const oldMessages = nonSystem.slice(0, nonSystem.length - recentMessages.length);
 
   const summary = oldMessages.length > 0 ? await summarizeOldMessages(oldMessages, { sessionId: null }) : null;
 

@@ -19,6 +19,7 @@ import { checkpointedHistory, rowsSinceCheckpoint } from "../../context-manager/
 import { effectiveContextWindow } from "../../context-manager/effective-window.js";
 import { resolveContextWindow } from "../../context-manager/model-windows.js";
 import { cutOpeningRow, DEFAULT_CARRY_CHARS, leadingSystemRows } from "../../context-manager/opening-rows.js";
+import { lastWholeRows } from "../../context-manager/whole-calls.js";
 import { sanitizeHistory } from "../../providers/sanitize.js";
 import { settleLocalModelWindow } from "../../local-runtimes/window-settle.js";
 
@@ -49,12 +50,12 @@ export async function turnHistory(
   );
 }
 
-/** The last `max` rows, behind the system rows the chat opens on: those are the
+/** The last `max` rows (and the call their first results answer), behind the system rows the chat opens on: those are the
  *  only copy of what came before, so they are outside the count, and share what
  *  a carried opening row may take. */
 function lastRows(messages: ChatCompletionMessageParam[], max: number): ChatCompletionMessageParam[] {
   const lead = leadingSystemRows(messages);
   const opening = messages.slice(0, lead).map((m) =>
     m.role === "system" && typeof m.content === "string" ? { ...m, content: cutOpeningRow(m.content, Math.floor(DEFAULT_CARRY_CHARS / lead)) } : m);
-  return [...opening, ...messages.slice(lead).slice(-max)];
+  return [...opening, ...lastWholeRows(messages.slice(lead), max)];
 }

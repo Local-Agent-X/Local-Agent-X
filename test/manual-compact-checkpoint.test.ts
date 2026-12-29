@@ -104,6 +104,20 @@ describe("the next request after a compact", () => {
       store.save(chats.get("c")!);
       expect(await sentNext(provider, 30)).toEqual([{ role: "system", content: GIST }, ...later]);
     });
+
+    it(`sends a call with its results on ${provider}, after a compact stored inside them and where the caller caps the messages`, async () => {
+      const ids = ["p1", "p2", "p3", "p4"];
+      const step: Row[] = [
+        { role: "assistant", content: "", tool_calls: ids.map((id) => ({ id, type: "function" as const, function: { name: "bash", arguments: "{}" } })) },
+        ...ids.map((id): Row => ({ role: "tool", tool_call_id: id, content: `out ${id}` })),
+      ];
+      const chat = [...talk(20), ...step, { role: "assistant", content: "done" } as Row];
+      save(chat);
+      expect(await sentNext(provider, 3)).toEqual(chat.slice(20));
+      chats.get("c")!.compactionCheckpoint = { summary: "the gist", coversThrough: 23 };
+      store.save(chats.get("c")!);
+      expect(await sentNext(provider)).toEqual([{ role: "system", content: GIST }, ...chat.slice(20)]);
+    });
   }
 });
 
@@ -133,6 +147,14 @@ describe("where the cut falls", () => {
 
   it("on the next user message", () => {
     expect(manualCut(talk(41), undefined)).toBe(22);
+  });
+
+  it("nor between two results of one call, with the user's words among them", () => {
+    const ids = Array.from({ length: 12 }, (_, i) => `p${i}`);
+    const many: Row = { role: "assistant", content: "", tool_calls: ids.map((id) => ({ id, type: "function", function: { name: "bash", arguments: "{}" } })) };
+    const rows: Row[] = [...talk(20), many, ...ids.slice(0, 6).map(result), { role: "user", content: "faster" }, ...ids.slice(6).map(result), ...talk(12, "after").slice(1)];
+    expect(rows.length - 20).toBeGreaterThan(20); // the newest rows start inside the results
+    expect(manualCut(rows, undefined)).toBe(20);
   });
 
   it("never between a call and its result, in a turn longer than what is kept", () => {

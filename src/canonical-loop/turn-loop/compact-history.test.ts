@@ -70,6 +70,32 @@ describe("safeSplitIndex — tool-pairing-safe boundary", () => {
   });
 });
 
+// What the user sends while the tools run is a row of its own, and can stand
+// between two results of one step. A tail that starts there keeps the later
+// results without their call, and orphan-tool-results.ts leaves them out.
+describe("a message between two results of one step", () => {
+  const call = (id: string) => ({ id, name: "read", arguments: "{}" });
+  const step = [a("a1", "", [call("t1"), call("t2"), call("t3")]), tr("r1", "t1", "one"), u("u2", "faster"), tr("r2", "t2", "two"), tr("r3", "t3", "three")];
+  const before = [u("u0", "q0"), a("a0", "r0"), u("u1", "read them")];
+  const idsOf = (rows: CanonicalMessage[]) => rows.map((m) => m.messageId);
+
+  it("is not where the tail starts: the call and all its results stay together", () => {
+    const rows = [...before, ...step, a("a2", "done")];
+    expect(safeSplitIndex(rows, 4)).toBe(3); // the message is 4 from the end
+    expect(safeSplitIndex(rows, 1)).toBe(8);
+  });
+
+  it("nor when a summary stands for the head", async () => {
+    mockStatus.mockReturnValue(status(96, true));
+    mockSummarize.mockResolvedValue("the gist");
+    const out = await compactHistory([...before, ...step, a("a2", "done")], "claude-opus-4-8");
+    const kept = idsOf(out.messages).filter((id) => /^r\d$/.test(id ?? ""));
+    const told = JSON.stringify(mockSummarize.mock.calls);
+    for (const [id, text] of [["r1", "one"], ["r2", "two"], ["r3", "three"]]) expect(kept.includes(id) ? "kept" : told.includes(`] ${text}`) ? "told" : id).toMatch(/kept|told/);
+    if (kept.length > 0) expect(idsOf(out.messages)).toContain("a1");
+  });
+});
+
 describe("toChatParams — tool payloads reach the token estimator (Defect A)", () => {
   // FAILS on old code: tool_result read only `content.text` → projected as
   // "[tool result] " (blank), so a 4000-char result counted as ~4 tokens.

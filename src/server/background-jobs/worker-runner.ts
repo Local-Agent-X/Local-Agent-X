@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type AgentOptions } from "../../providers/types.js";
 import { agentRunShortfall, runAgentViaCanonical } from "../../canonical-loop/index.js";
+import { lastWholeRows } from "../../context-manager/whole-calls.js";
 import { stripEphemeralMessages } from "../../providers/sanitize.js";
 import { extractAgentOutput } from "../../server-utils.js";
 import { SecurityLayer } from "../../security/index.js";
@@ -39,7 +40,7 @@ export function registerWorkerRunnerForServer(deps: WorkerRunnerDeps): void {
       const workerTools = allAgentTools.filter(t => BUILDER_KIT.includes(t.name));
       const session = getOrCreateSession(sessionId);
       const hasExistingApp = existsSync(join(workerSession.workingDir, "index.html"));
-      const history = hasExistingApp ? session.messages.slice(-10) : [];
+      const history = hasExistingApp ? lastWholeRows(session.messages, 10) : [];
       const result = await runAgentViaCanonical(message, history, {
         apiKey, model,
         provider: provider as AgentOptions["provider"],

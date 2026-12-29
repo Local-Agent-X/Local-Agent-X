@@ -259,6 +259,8 @@ ${LINK_LEAVES}
     };
     if (cut) Object.assign(entry, { nameCut: true, wholeName: whole });
     if (!entry.name) entry.mark = markOf(el);
+    const shows = entry.name ? showsOf(el, entry.name) : undefined;
+    if (shows) entry.shows = shows;
     entry.frame = root.frame;
     const unusable = whyUnusable(el, args.sends);
     if (unusable) entry.unusable = unusable;
@@ -280,16 +282,16 @@ ${LINK_LEAVES}
     const names = alike.get(entry.alike) || alike.set(entry.alike, new Map()).get(entry.alike);
     names.set(called(entry), (names.get(called(entry)) || 0) + 1);
   }
-  // Of several of one name each says its row, and which it is of those in one row.
-  const rows = new Map();
+  // Of several of one name each says its row, and which it is of them.
+  const places = new Map();
   for (const entry of out) {
-    const names = alike.get(entry.alike), root = entry.alike;
-    entry.alike = names.get(called(entry));
+    const root = entry.alike;
+    entry.alike = alike.get(root).get(called(entry));
     if (entry.alike < 2) continue;
-    entry.row = rowApart(elementOf.get(entry));
-    const inRows = rows.get(root) || rows.set(root, new Map()).get(root), row = called(entry) + '|' + entry.row;
-    entry.nth = inRows.get(row) || 0;
-    inRows.set(row, entry.nth + 1);
+    entry.row = rowContext(elementOf.get(entry));
+    const inRoot = places.get(root) || places.set(root, new Map()).get(root);
+    entry.nth = inRoot.get(called(entry)) || 0;
+    inRoot.set(called(entry), entry.nth + 1);
   }
 
   // Dedup by signature (keeps first occurrence — usually the topmost, most-visible).

@@ -44,7 +44,7 @@ import { amongAlike, pageOf, type CallPress } from "../../browser/single-press.j
 import { cardName, visibleName } from "./card-name.js";
 import { askAboutPress, NOTHING_BESIDE, siteNameOf, spaced, type Beside, type MoneyAsker, type MoneyQuestion } from "./money-ask.js";
 import { isButton, isPressed, pressTargetOf } from "./press-target.js";
-import { bindYes, bothEnds, controlOfCall, lastWords, NO_READS, pressedControl, type FocusLook, type PressReads, type TextLook } from "./pressed-control.js";
+import { bindYes, bothEnds, controlOfCall, facesOf, lastWords, pressesByKey, NO_READS, pressedControl, type FocusLook, type PressReads, type TextLook } from "./pressed-control.js";
 import { cannotRead, langsOf, unreadButtonOf, type PageLook, type SelectorLook, type UnreadPress } from "./unread-button.js";
 import { quotedName, shownName } from "../../tool-execution/card-words.js";
 import type { AskRecord } from "../../tool-execution/owner-yes.js";
@@ -69,10 +69,14 @@ let now: () => number = Date.now;
 /** What says so inside a longer name ("Buy now: 12 months") says it on a button;
  *  in a link it may be a headline. With words the app cannot read it is not known
  *  whole, and has a card that says so (unread-button.ts). */
-const isOrder = (control: ControlFacts): boolean =>
+const saysOrder = (control: ControlFacts): boolean =>
   ORDER_CONTROL.test(visibleName(control.name)) || (isButton(control) && !cannotRead(control.name, []) && ORDER_PHRASE.test(visibleName(control.name))) || ORDER_IDENT.test(control.ids?.id ?? "") || ORDER_IDENT.test(control.ids?.name ?? "") || lastWords(control, ORDER_CONTROL);
-const labelOf = (control: ControlFacts | undefined): string | null =>
-  control ? (lastWords(control, ORDER_CONTROL) ? bothEnds(control.wholeName!) : visibleName(control.name)) || "the order button" : null;
+const isOrder = (control: ControlFacts): boolean => facesOf(control).some(saysOrder);
+function labelOf(given: ControlFacts | undefined): string | null {
+  if (!given) return null;
+  const control = facesOf(given).find(saysOrder) ?? given;
+  return (lastWords(control, ORDER_CONTROL) ? bothEnds(control.wholeName!) : visibleName(control.name)) || "the order button";
+}
 
 /** What the card calls a control that may be an order button. */
 export const orderLabel = (control: ControlFacts): string => cardName(labelOf(control) ?? "");
@@ -86,7 +90,8 @@ export function namesAnOrder(control: { label: string; ident: string }): boolean
  *  came after the gate looked (browser/single-press.ts `whatChanged`). */
 export function orderAsksFor(action: string, args: Record<string, unknown>, control: ControlFacts, page: PageFacts | undefined, pageUrl = ""): boolean {
   const target = pressTargetOf(action, args);
-  if (!target || (target.by === "ref" && target.controlOnly && !isPressed(control))) return false;
+  if (!target && !pressesByKey(action, args)) return false;
+  if (target?.by === "ref" && target.controlOnly && !isPressed(control)) return false;
   const unreadAsks = page ? page.takesCard : !isOwnApp(pageUrl);
   return isOrder(control) || (unreadAsks && isPressed(control) && cannotRead(control.name, langsOf(control, page)));
 }
@@ -100,7 +105,7 @@ export async function orderButtonOf(
   look: () => Promise<Pick<BrowserObservation, "currentRefs" | "page">>,
   reads: PressReads = NO_READS,
 ): Promise<string | null> {
-  const target = pressTargetOf(action, args);
+  const pressed = pressTargetOf(action, args), target = pressed ?? (pressesByKey(action, args) ? { by: "focus" } as const : null);
   if (!target) return null;
   const taken = async () => {
     const control = await pressedControl(target, look, reads);
@@ -126,7 +131,7 @@ export async function orderButtonOf(
       // The control that has the focus, or its form's button; else any of the list may be it.
       const focused = await reads.focus?.();
       if (focused && isPressed(focused)) return labelOf(isOrder(focused) ? focused : undefined);
-      return labelOf((await look()).currentRefs.find(isOrder));
+      return pressed && labelOf((await look()).currentRefs.find(isOrder));
     }
   }
 }

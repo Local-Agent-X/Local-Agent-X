@@ -4,6 +4,7 @@
  * helpers from shared.ts.
  */
 
+import type { DurableRef } from "../../browser/observation-types.js";
 import type { ToolResult } from "../../types.js";
 import type { BrowserBackend } from "../../browser/index.js";
 import { appendPostActionSnapshot, listInputRefs } from "./shared.js";
@@ -29,10 +30,11 @@ export async function handleClick(
 export async function handleClickText(
   manager: BrowserBackend,
   args: Record<string, unknown>,
+  refs?: readonly DurableRef[],
 ): Promise<ToolResult> {
   const text = String(args.text || "");
   if (!text) return err("'text' parameter is required for click_text action.");
-  const result = await manager.clickByText(text);
+  const result = await manager.clickByText(text, refs);
   return result.ok ? ok(result.text) : err(result.text);
 }
 

@@ -76,7 +76,7 @@ export async function handleAct(
     }
     // Fallback: try click_text
     try {
-      const result = await manager.clickByText(target);
+      const result = await manager.clickByText(target, refs);
       return tagUserActive(result.ok
         ? ok(`Clicked text "${target}". ${result.text}`)
         : err(`Could not click text "${target}". ${result.text}`), result.text);

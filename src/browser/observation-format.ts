@@ -10,8 +10,11 @@ import type { Obstruction } from "./modal-detector.js";
 import type { IframeInfo } from "./iframe-detector.js";
 import type { CapturedDialog } from "./dialog-handler.js";
 
+/** A name as the list shows it. */
+export const listedAs = (name: string): string => sanitizeText(name).slice(0, 80);
+
 export function formatRef(r: DurableRef): string {
-  const safeName = sanitizeText(r.name).slice(0, 80);
+  const safeName = listedAs(r.name);
   const safeRole = (r.role || r.tag.toLowerCase()).replace(/[\r\n<>]/g, "").slice(0, 20);
   const typeAttr = r.type ? ` type=${r.type.replace(/[\r\n<>]/g, "").slice(0, 16)}` : "";
   const offBadge = r.inViewport ? "" : " [offscreen]";

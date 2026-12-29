@@ -26,6 +26,7 @@
  * (secret-ops.ts), which both backends implement.
  */
 
+import type { DurableRef } from "./observation-types.js";
 import type { PressHow } from "./payment-page-script.js";
 import type { ControlFacts } from "./control-facts.js";
 import type { BrowserObservation } from "./observation.js";
@@ -48,7 +49,7 @@ export interface ScrollOptions {
 
 /** A control sought by the words a click by text would find it by, or the one a key
  *  would press: what has the focus, or the button of its form. */
-export type ControlSought = { text: string } | { focus: PressHow };
+export type ControlSought = { text: string; refs?: readonly DurableRef[] } | { focus: PressHow };
 
 export interface BrowserBackend {
   // ── Identity / state ──
@@ -71,7 +72,8 @@ export interface BrowserBackend {
    *  when it finds none or the page cannot say. */
   controlAt(what: ControlSought): Promise<ControlFacts | null>;
   clickByRef(ref: number): Promise<InteractionResult>;
-  clickByText(text: string): Promise<InteractionResult>;
+  /** `refs`: the list as the agent has it, for a name the page writes otherwise. */
+  clickByText(text: string, refs?: readonly DurableRef[]): Promise<InteractionResult>;
   fill(selector: string, value: string): Promise<string>;
   fillByRef(ref: number, value: string): Promise<InteractionResult>;
   select(selector: string, value: string): Promise<string>;

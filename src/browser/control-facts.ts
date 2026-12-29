@@ -16,7 +16,9 @@ import { LINK_LEAVES } from "./link-leaves.js";
 import type { DurableRef } from "./observation-types.js";
 import { NotPressed } from "./single-press.js";
 
-export type ControlFacts = Pick<DurableRef, "name" | "wholeName" | "leaves" | "ids" | "tag" | "type" | "role" | "frameUrl" | "mark" | "alike" | "row" | "nth" | "frameAt"> & {
+export type ControlFacts = Pick<DurableRef, "name" | "wholeName" | "leaves" | "ids" | "tag" | "type" | "role" | "frameUrl" | "mark" | "alike" | "row" | "nth" | "frameAt" | "shows"> & {
+  /** The rows of all of its name in its document, where it was read from the page itself. */
+  rows?: string[];
   /** The language its document declares, where it was read from the page itself. */
   lang?: string;
   /** What a press on it lands on, as the look at the press will say; empty when
@@ -35,7 +37,7 @@ ${NAME_HELPERS}
 ${CLICKABLE_HELPERS}
 ${LINK_LEAVES}
 	const LISTED = ${JSON.stringify(LISTED_CONTROLS)};
-	// Of several of its name in its document: how many, its row, and which it is of those in one row.
+	// Of several of its name in its document: how many, their rows, its own, and which it is of them.
 	const amongAlike = (el, called) => {
 		const root = el.getRootNode(), found = new Set(root.querySelectorAll(LISTED));
 		let scanned = 0;
@@ -51,8 +53,8 @@ ${LINK_LEAVES}
 			return own + '|' + shownName(listedName(n, own || (styled ? 'button' : ''), styled).name) === called;
 		});
 		if (alike.length < 2) return {};
-		const row = rowApart(el);
-		return { alike: alike.length, row, nth: alike.filter((n) => rowApart(n) === row).indexOf(el) };
+		const rows = alike.slice(0, 200).map(rowContext);
+		return { alike: alike.length, row: rowContext(el), nth: alike.indexOf(el), rows };
 	};
 	const frameAt = (doc) => { try { return doc.defaultView.frameElement ? { frameAt: doc.URL } : {}; } catch (e) { return { frameAt: doc.URL }; } };
 	const factsOf = (el) => {
@@ -64,7 +66,7 @@ ${LINK_LEAVES}
 		const name = shownName(listed.name);
 		return {
 			tag: el.tagName, type: String(el.type || ''), role: own, lang: ((html && html.getAttribute('lang')) || '').slice(0, 35),
-			name, wholeName: listed.whole, leaves: linkLeaves(el), mark: name ? undefined : markOf(el),
+			name, wholeName: listed.whole, shows: name ? showsOf(el, name) : undefined, leaves: linkLeaves(el), mark: name ? undefined : markOf(el),
 			ids: { id: el.getAttribute('id') || undefined, name: el.getAttribute('name') || undefined },
 			...frameAt(el.ownerDocument), ...(name ? amongAlike(el, own + '|' + name) : {}),
 		};

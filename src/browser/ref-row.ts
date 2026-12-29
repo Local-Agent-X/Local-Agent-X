@@ -62,9 +62,6 @@ export const rowContextInPage = new Function("el", `return (${ROW_CONTEXT})(el);
  *  been cut, so one that starts the other counts. In-page. */
 export const rowMatches = new Function("row", "want", `return (${ROW_MATCHES})(row, want);`) as (row: string, want: string) => boolean;
 
-/** The same text without the times in it, which go on by themselves. In-page source. */
-const ROW_APART = `(el) => rowContext(el).replace(/\\b\\d{1,2}(?::\\d{2}){1,2}\\b/g, '').replace(/\\s+/g, ' ').trim()`;
-
 /** The row a ref's name carries: what follows its last " · ", or "". */
 export function rowOfName(name: string): string {
   const at = name.lastIndexOf(" · ");
@@ -75,5 +72,4 @@ export function rowOfName(name: string): string {
 export const ROW_HELPERS = `
   const rowContext = ${ROW_CONTEXT};
   const rowMatches = ${ROW_MATCHES};
-  const rowApart = ${ROW_APART};
 `;

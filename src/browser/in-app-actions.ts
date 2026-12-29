@@ -41,8 +41,9 @@ import { hasStableIds } from "./stable-ids.js";
 import { nowCalled, whyNone } from "./ref-fit.js";
 import { mayTick, TICK_MS } from "./name-marks.js";
 import { exactUnusable, mustBeSure, takenFor, unsureOf } from "./text-match.js";
+import { byWordsOrNumber } from "./actions.js";
 import type { ControlFacts } from "./control-facts.js";
-import { approvedAsNamedOnly, checkTaken, markPress, noteTicking, reportPress, stillToPress, timeToPress, unseenPress } from "./single-press.js";
+import { approvedAsNamedOnly, checkTaken, markPress, reportPress, stillToPress, timeToPress, unseenPress } from "./single-press.js";
 import { PASSWORD_FIELD_REFUSAL, isPasswordFieldType } from "./password-field-rule.js";
 import { guardViewPress, noteFill } from "./press-guard.js";
 import { pressAtPoint } from "./payment-page-script.js";
@@ -220,12 +221,12 @@ export async function resolveWithRetry(
 	let why: string | undefined;
 	let current = ref;
 	for (let attempt = 0; attempt < 3; attempt++) {
-		const look = async (ticked?: string) => asResolveOutcome(await execChecked(ctx.viewId, resolutionScript(current, op, mark, ticked)));
+		const look = async (ticked?: { name: string; at: number }) => asResolveOutcome(await execChecked(ctx.viewId, resolutionScript(current, op, mark, ticked)));
 		let out = await look();
 		if (!out.found && out.called && mayTick(current.name, out.called)) {
+			const ticked = { name: out.called, at: Date.now() };
 			await sleep(TICK_MS);
-			out = await look(out.called);
-			if (out.found) noteTicking();
+			out = await look(ticked);
 		}
 		if (out.found) {
 			if (op === "click" && out.is) checkTaken(out.is);
@@ -452,25 +453,29 @@ interface TextSearch { found?: boolean; taken?: ControlFacts; unusable?: string;
  *  and not pressed, with the page left where it was; null when there is none that
  *  can be pressed (a dialog lies over it), or only text that is
  *  in no control. One that comes later is judged when it is pressed. */
-export async function controlByTextInApp(ctx: InAppActionContext, text: string): Promise<ControlFacts | null> {
-	const search = (await execChecked(ctx.viewId, textSearchScript(text, true))) as TextSearch | null;
-	mustBeSure(text, search?.names);
-	return search?.taken ?? null;
+export async function controlByTextInApp(ctx: InAppActionContext, text: string, refs: readonly DurableRef[] = []): Promise<ControlFacts | null> {
+	const search = async () => {
+		const found = (await execChecked(ctx.viewId, textSearchScript(text, true))) as TextSearch | null;
+		mustBeSure(text, found?.names, refs);
+		return found?.taken ?? null;
+	};
+	return byWordsOrNumber(refs, text, search, (found) => found === null, async (ref) => ref);
 }
 
-export async function clickTextInApp(
-	ctx: InAppActionContext,
-	text: string,
-	budgetMs = CLICK_TEXT_BUDGET_MS,
-): Promise<InteractionResult> {
+/** A click by words, as the page or the list has them. */
+export const clickWordsInApp = (ctx: InAppActionContext, text: string, refs: readonly DurableRef[] = []): Promise<InteractionResult> =>
+	byWordsOrNumber<InteractionResult & { missing?: boolean }>(refs, text, () => clickTextInApp(ctx, text, CLICK_TEXT_BUDGET_MS, refs), (found) => found.missing === true, (ref) => clickRefInApp(ctx, ref.id));
+
+/** `missing`: no control is called what the words say. */
+export async function clickTextInApp(ctx: InAppActionContext, text: string, budgetMs = CLICK_TEXT_BUDGET_MS, refs: readonly DurableRef[] = []): Promise<InteractionResult & { missing?: boolean }> {
 	await waitForStability(ctx.page);
 	const deadline = Date.now() + budgetMs;
 	for (let attempt = 0; attempt < CLICK_TEXT_ATTEMPTS; attempt++) {
 		const raw = await execChecked(ctx.viewId, textSearchScript(text));
 		const search = raw && typeof raw === "object" ? raw as TextSearch : null;
 		if (search?.found === true) {
-			const unsure = unsureOf(text, search.names ?? []);
-			if (unsure) return { ok: false, text: unsure };
+			const unsure = unsureOf(text, search.names ?? [], refs);
+			if (unsure) return { ok: false, missing: true, text: unsure };
 			checkTaken(search.taken);
 			const press = await clickAtPoint(ctx, { x: search.x, y: search.y, zoom: search.zoom, dpr: search.dpr });
 			if (press === "userActive") return userTookWheel();
@@ -480,7 +485,7 @@ export async function clickTextInApp(
 			const note = typeof search.note === "string" && search.note ? ` — ${search.note}` : "";
 			return clicked(ctx, press, `${message}${takenFor(text, search.name)}${note}`);
 		}
-		if (search?.unusable) return { ok: false, text: exactUnusable(text, search.unusable, search.longer) };
+		if (search?.unusable) return { ok: false, text: exactUnusable(text, search.unusable, search.longer, refs) };
 		if (Date.now() >= deadline) break;
 		if (attempt < CLICK_TEXT_ATTEMPTS - 1) {
 			await execChecked(ctx.viewId, SCROLL_ONE_VIEWPORT_SCRIPT).catch(() => { /* keep searching */ });
@@ -488,7 +493,7 @@ export async function clickTextInApp(
 		}
 	}
 	return {
-		ok: false,
+		ok: false, missing: true,
 		text: `no clickable element matching text "${text}" found (it may be covered by an overlay — try web_fetch or a different source)`,
 	};
 }

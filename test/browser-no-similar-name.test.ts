@@ -99,7 +99,7 @@ describe.each(Object.keys(FAKE_BROWSERS))("in %s", (browser) => {
       set(buttons("Delete all", "Delete selected"));
       const { pressed, failed, said } = await run(args("Delete"));
       expect([pressed, failed]).toEqual([[], true]);
-      expect(said).toMatch(/"Delete all", "Delete selected"/);
+      expect(said).toMatch(/\[\d+\] "Delete all", \[\d+\] "Delete selected"/);
     });
     it("press the one called exactly that, whatever stands beside it", async () => {
       set(buttons("Delete all", "Delete", "Delete selected"));
@@ -116,9 +116,9 @@ describe.each(Object.keys(FAKE_BROWSERS))("in %s", (browser) => {
       expect(fake.cards).toEqual([]);
       expect((await run(text(name))).pressed).toEqual([name]);
     });
-    it.each(["Checkout (2)", "Checkout *", "● Checkout"])("press %j: a counter or a mark says no more", async (name) => {
+    it.each(["Cart (2)", "Cart *", "● Cart"])("press %j: a counter or a mark says no more", async (name) => {
       set(buttons(name, "Cancel"));
-      expect((await run(text("Checkout"))).pressed).toEqual([name]);
+      expect((await run(text("Cart"))).pressed).toEqual([name]);
     });
     it("press it by an instruction, which is a sentence and no name", async () => {
       set(buttons("Save changes", "Cancel"));
@@ -131,27 +131,39 @@ describe.each(Object.keys(FAKE_BROWSERS))("in %s", (browser) => {
     const ticking = (name: (left: number) => string) => {
       let left = 59;
       set(`<p>x</p><button id="c">${name(left)}</button>`);
-      const timer = setInterval(() => { document.querySelector("#c")!.textContent = name(--left); }, 300);
+      const timer = setInterval(() => { document.querySelector("#c")!.textContent = name(--left); }, 1_000);
       return { stop: () => clearInterval(timer), at: () => name(left) };
     };
     it.each([["Resend in 59s", (left: number) => `Resend in ${left}s`], ["Continue 0:59", (left: number) => `Continue 0:${left}`], ["Skip (59)", (left: number) => `Skip (${left})`]])("when it is a clock: %s", async (_what, name) => {
       const clock = ticking(name);
       try {
         const ref = (await list())[0].id;
-        await new Promise((resolve) => setTimeout(resolve, 700));
+        await new Promise((resolve) => setTimeout(resolve, 1_500));
         const { pressed, said } = await run({ action: "click", ref });
         expect(pressed, said).toEqual(["c"]);
       } finally { clock.stop(); }
     });
-    it("when it is asked about: one card", async () => {
+    it("but not on a yes: a clock on a button that is asked about is another question each time", async () => {
       const clock = ticking((left) => `Buy now ${left}s`);
       try {
-        fake.answer = async () => { await new Promise((resolve) => setTimeout(resolve, 700)); return true; };
+        fake.answer = async () => { await new Promise((resolve) => setTimeout(resolve, 1_100)); return true; };
         const ref = (await list())[0].id;
-        const { pressed, said } = await run({ action: "click", ref });
-        expect(pressed, said).toEqual(["c"]);
-        expect(fake.cards).toHaveLength(1);
+        await run({ action: "click", ref });
+        expect(fake.cards.length).toBeLessThanOrEqual(4);
+        expect(fake.pressed).toEqual([]);
       } finally { clock.stop(); }
+    });
+    it.each([["Open invoice 12", 1], ["Open row (1)", 9], ["Zoom level 3", 1]])("and %j is no clock, though its number goes on", async (was, by) => {
+      const at = (n: number) => was.replace(/\d+/, (from) => String(Number(from) + n * by));
+      let n = 0;
+      set(known(at(0)));
+      const timer = setInterval(() => { document.querySelector("#c")!.textContent = at(++n); }, was.includes("(") ? 1_000 : 700);
+      try {
+        const ref = (await list())[0].id;
+        await new Promise((resolve) => setTimeout(resolve, 1_500));
+        // A counter in brackets is no part of a name that only opens something.
+        expect((await run({ action: "click", ref })).pressed).toEqual(was.includes("(") ? ["c"] : []);
+      } finally { clearInterval(timer); }
     });
     it("when its name is longer than the list shows", async () => {
       const name = `Show ${"every part of the winter order ".repeat(6)}`.trim();

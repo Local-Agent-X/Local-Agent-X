@@ -18,7 +18,7 @@ import { pendingDialogs } from "./dialog-handler.js";
 import { unlessDialog } from "./dialog-queue.js";
 import { formatDegraded, formatDialogs, formatIframes, formatObstructions, formatRef } from "./observation-format.js";
 import { mayTick, sameButMarked } from "./name-marks.js";
-import { sameName } from "./single-press.js";
+import { pageOf, sameName } from "./single-press.js";
 import type { DurableRef, ObservationDegradation, BrowserObservation, SerializedRegistry } from "./observation-types.js";
 
 import { createLogger } from "../logger.js";
@@ -120,6 +120,8 @@ export class ObservationRegistry {
   private signatureToRef = new Map<string, number>();
   private observationCount = 0;
   private lastUrl = "";
+  /** The page the current list is of. */
+  private listedOn = "";
   private lastTitle = "";
   private lastFrames: IframeInfo[] = [];
   private lastPage: PageFacts | undefined;
@@ -128,7 +130,7 @@ export class ObservationRegistry {
    *  id the model is still holding onto after the page re-rendered. Cleared
    *  on reset() — a tombstone must never remap across an origin change or a
    *  wedge recovery, where "same role+name" can be a different control. */
-  private retired = new Map<number, { signature: string; role: string; name: string; frame: string; twins: number[]; ref: DurableRef }>();
+  private retired = new Map<number, { signature: string; role: string; name: string; frame: string; twins: number[]; ref: DurableRef; on: string }>();
   /** Bumped on every reset. A scan that was in flight when a reset happened
    *  (wedge recovery abandons the hung scan, then resets this registry) must
    *  NOT commit its stale refs over the clean state when it finally settles —
@@ -184,15 +186,16 @@ export class ObservationRegistry {
       && (sameButMarked(ref.name, now.name) || mayTick(ref.name, now.name)));
   }
 
-  /** Whether the agent was shown a control of exactly this name: a click by it is
+  /** Whether the agent was shown a control of exactly this name on this page: a click by it is
    *  for that control, not for one of a similar name. */
   wasListed(name: string): boolean {
-    return [...this.refs.values(), ...this.retired.values()].some((ref) => sameName(ref.name, name));
+    const here = [...this.retired.values()].filter((ref) => ref.on === pageOf(this.lastUrl));
+    return [...this.refs.values(), ...here].some((ref) => sameName(ref.name, name));
   }
 
   private retire(ref: DurableRef): void {
     const twins = listedWith(ref).filter((other) => other.role === ref.role && other.name === ref.name).map((other) => other.id);
-    this.retired.set(ref.id, { signature: ref.signature, role: ref.role, name: ref.name, frame: frameKey(ref), twins, ref });
+    this.retired.set(ref.id, { signature: ref.signature, role: ref.role, name: ref.name, frame: frameKey(ref), twins, ref, on: this.listedOn });
     if (this.retired.size > RETIRED_REF_CAP) {
       for (const key of this.retired.keys()) {
         if (this.retired.size <= RETIRED_REF_CAP) break;
@@ -350,7 +353,7 @@ export class ObservationRegistry {
           wholeName: el.wholeName,
           mark: el.mark,
           frame: el.frame,
-          alike: el.alike, row: el.row, nth: el.nth, frameAt: el.frameAt,
+          alike: el.alike, row: el.row, nth: el.nth, shows: el.shows, frameAt: el.frameAt,
           unusable: el.unusable,
           frameUrl: el.frameUrl,
           lastSeen: this.observationCount,
@@ -374,7 +377,7 @@ export class ObservationRegistry {
           wholeName: el.wholeName,
           mark: el.mark,
           frame: el.frame,
-          alike: el.alike, row: el.row, nth: el.nth, frameAt: el.frameAt,
+          alike: el.alike, row: el.row, nth: el.nth, shows: el.shows, frameAt: el.frameAt,
           unusable: el.unusable,
           frameUrl: el.frameUrl,
           inViewport: el.inViewport,
@@ -397,6 +400,7 @@ export class ObservationRegistry {
     }
 
     this.refs = newRefs;
+    this.listedOn = pageOf(this.lastUrl);
     rememberListing(newRefs);
     return { prevRefs, newRefs, added, removed, changed };
   }

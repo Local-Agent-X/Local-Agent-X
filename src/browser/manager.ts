@@ -3,7 +3,7 @@ import { checkTakenAt, controlAtLocator, type SelectorAnswer } from "./selector-
 import { controlByText } from "./actions.js";
 import { readInTime, type ControlFacts } from "./control-facts.js";
 import type { Page, BrowserContext, Response } from "playwright";
-import { ObservationRegistry, type BrowserObservation } from "./observation.js";
+import { ObservationRegistry, type BrowserObservation, type DurableRef } from "./observation.js";
 import { fingerprintPage, scrollPage, clickRefOn, fillRefOn, selectRefOn, clickTextOn, uploadRefOn } from "./interactions.js";
 import { relayInputCdp, type RelayedInput } from "./relayed-input.js";
 import { pressKeyCdp, type KeyPress, type PressLook } from "./key-press.js";
@@ -263,7 +263,7 @@ export class BrowserManager implements BrowserBackend {
   controlAt(selector: string): Promise<SelectorAnswer>;
   controlAt(what: ControlSought): Promise<ControlFacts | null>;
   async controlAt(target: string | ControlSought): Promise<SelectorAnswer | ControlFacts> {
-    if (typeof target !== "string") return readInTime(async () => "focus" in target ? controlInFocus(await this.getPage(), target.focus) : controlByText(await this.getPage(), target.text));
+    if (typeof target !== "string") return readInTime(async () => "focus" in target ? controlInFocus(await this.getPage(), target.focus) : controlByText(await this.getPage(), target.text, target.refs));
     return controlAtLocator(await this.getPage(), target);
   }
 
@@ -349,8 +349,8 @@ export class BrowserManager implements BrowserBackend {
     return selectRefOn(await this.getPage(), this.registry, ref, value);
   }
 
-  async clickByText(text: string): Promise<InteractionResult> {
-    return clickTextOn(await this.pressPage(), this.registry, text);
+  async clickByText(text: string, refs?: readonly DurableRef[]): Promise<InteractionResult> {
+    return clickTextOn(await this.pressPage(), this.registry, text, refs);
   }
 
   async uploadByRef(ref: number, files: string[]): Promise<InteractionResult> {

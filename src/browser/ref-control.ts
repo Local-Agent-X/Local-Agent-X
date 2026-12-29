@@ -12,7 +12,6 @@ import type { DurableRef } from "./observation-types.js";
 import { FITTING_SRC, refFacts, tagSelector, whyNone, type Fit, type FitWay, type RefFacts } from "./ref-fit.js";
 import { rootOfRef } from "./ref-frame.js";
 import { mayTick, TICK_MS } from "./name-marks.js";
-import { noteTicking } from "./single-press.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("browser.ref-control");
@@ -45,14 +44,13 @@ interface NotFound { why: string; unclear?: boolean; called?: string }
 export async function controlOfRef(page: Page, ref: DurableRef, hiddenToo = false): Promise<FoundControl | NotFound> {
   const first = await lookFor(page, ref, hiddenToo);
   if (!("why" in first) || !first.called || !mayTick(ref.name, first.called)) return first;
+  const ticked = { name: first.called, at: Date.now() };
   await new Promise((resolve) => setTimeout(resolve, TICK_MS));
-  const again = await lookFor(page, ref, hiddenToo, first.called);
-  if (!("why" in again)) noteTicking();
-  return again;
+  return lookFor(page, ref, hiddenToo, ticked);
 }
 
-/** One look. `ticked`: its name at the look before, by numbers that may be a clock's. */
-async function lookFor(page: Page, ref: DurableRef, hiddenToo: boolean, ticked?: string): Promise<FoundControl | NotFound> {
+/** One look. `ticked`: its name at the look before, and when that was, by what may be a clock. */
+async function lookFor(page: Page, ref: DurableRef, hiddenToo: boolean, ticked?: { name: string; at: number }): Promise<FoundControl | NotFound> {
   const root = await rootOfRef(page, ref);
   if (!root) return { why: whyNone({ frameGone: true }) };
   const p = refFacts(ref, ticked);

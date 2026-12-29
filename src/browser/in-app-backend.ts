@@ -73,7 +73,7 @@ import { navigateInAppView } from "./in-app-navigate.js";
 import { execChecked, type BridgePageState } from "./in-app-observe.js";
 import {
 	clickRefInApp,
-	clickTextInApp,
+	clickWordsInApp,
 	controlByTextInApp,
 	fillRefInApp,
 	type InAppActionContext,
@@ -83,6 +83,7 @@ import { relayInputInApp, type RelayedInput } from "./relayed-input.js";
 import { pressKeyInApp, type KeyPress, type PressLook } from "./key-press.js";
 import { uploadRefInApp } from "./in-app-upload.js";
 import { clickSelectorOrTextFallback, fillSelectorInApp, selectOptionInApp } from "./in-app-selector-actions.js";
+import type { DurableRef } from "./observation-types.js";
 import type { BrowserBackend, ControlSought, InteractionResult, ScrollOptions } from "./backend.js";
 import { controlInFocus } from "./press-guard.js";
 import type { BrowserEngine } from "./launcher.js";
@@ -235,7 +236,7 @@ export class ElectronInAppBackend implements BrowserBackend {
 	controlAt(what: ControlSought): Promise<ControlFacts | null>;
 	async controlAt(target: string | ControlSought): Promise<SelectorAnswer | ControlFacts> {
 		await this.ensureView();
-		if (typeof target !== "string") return readInTime(() => "focus" in target ? controlInFocus(this.viewId, target.focus) : controlByTextInApp(this.actionContext(), target.text));
+		if (typeof target !== "string") return readInTime(() => "focus" in target ? controlInFocus(this.viewId, target.focus) : controlByTextInApp(this.actionContext(), target.text, target.refs));
 		return controlAtSelector((script) => execChecked(this.viewId, script), target);
 	}
 
@@ -281,9 +282,9 @@ export class ElectronInAppBackend implements BrowserBackend {
 		return fillRefInApp(this.actionContext(), ref, value);
 	}
 
-	async clickByText(text: string): Promise<InteractionResult> {
+	async clickByText(text: string, refs?: readonly DurableRef[]): Promise<InteractionResult> {
 		await this.ensureView();
-		return clickTextInApp(this.actionContext(), text);
+		return clickWordsInApp(this.actionContext(), text, refs);
 	}
 
 	/** Files into the page's chooser over the DevTools protocol (in-app-upload.ts). */

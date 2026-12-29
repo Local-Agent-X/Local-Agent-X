@@ -48,8 +48,6 @@ export interface PaymentPress {
   ident: string;
   /** This press and no other: the page, the element and the reason. */
   key: string;
-  /** The same but for what it is called; absent when it could not be read. */
-  place?: string;
   /** The control as the snapshot names one; absent when it could not be read. */
   controls?: ControlFacts[];
   /** What the page said of the payment in the read that judged the press. */
@@ -68,9 +66,9 @@ export interface PressGuard {
   /** The card said what the page says of the payment: read it again, in the very
    *  look that judges the press. */
   withStated?: () => string;
-  /** What the page says of the payment is not all there, or the control's name may
-   *  be a clock: it is looked at again. */
-  unsettled?: (facts: Pick<PressFacts, "stated" | "controls">) => boolean;
+  /** What the page says of the payment is not all there: it is being worked out
+   *  again, and is waited for. */
+  unsettled?: (stated: string | undefined) => boolean;
   /** Whether a dialog's own words are about paying. */
   saysMoney?: (message: string) => boolean;
 }
@@ -181,7 +179,7 @@ async function judgePress(tab: Page | string, read: () => Promise<PressFacts | n
     steps = await stepsTo(tab);
     noteSteps(state.sessionId, tab, steps);
     facts = await readFacts(read);
-    if (looks > UNSETTLED_LOOKS || !facts || facts === "app-outdated" || !state.unsettled?.(facts)) break;
+    if (looks > UNSETTLED_LOOKS || !facts || facts === "app-outdated" || !state.unsettled?.(facts.stated)) break;
     await new Promise((resolve) => setTimeout(resolve, UNSETTLED_MS));
   }
   if (!facts || facts === "app-outdated") {
@@ -196,7 +194,6 @@ async function judgePress(tab: Page | string, read: () => Promise<PressFacts | n
   settle(state, {
     label: facts.label, names: facts.names, why, pageUrl: facts.url, ident: facts.ident, ...(facts.controls ? { controls: facts.controls } : {}), ...(facts.stated === undefined ? {} : { stated: facts.stated }),
     key: JSON.stringify([pageKeyOf(facts.url), facts.tag, facts.ident, facts.label, facts.formTo, facts.pressedFrame]),
-    place: JSON.stringify([pageKeyOf(facts.url), facts.tag, facts.ident, facts.formTo, facts.pressedFrame]),
   });
   if (beginsPayment(facts)) notePaymentBegun(state.sessionId, facts.url);
 }

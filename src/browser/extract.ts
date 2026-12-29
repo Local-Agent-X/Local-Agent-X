@@ -55,8 +55,10 @@ export interface RawElement {
   alike?: number;
   /** Where that document is now. */
   frameAt?: string;
-  /** What tells it from others of its name: the text of its row, and which it is
-   *  of those in rows of the same text (control-facts.ts). */
+  /** What it shows, where it is announced as something else. */
+  shows?: string;
+  /** What tells it from others of its name: the text of its row, and which it is of
+   *  them (control-facts.ts). */
   row?: string;
   nth?: number;
   /** Why it cannot be pressed as it is, when that is certain (usable.ts). */

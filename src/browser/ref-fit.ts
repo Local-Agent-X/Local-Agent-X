@@ -26,7 +26,7 @@ import { sanitizeText } from "./observation-format.js";
 import { listedWith } from "./observation.js";
 import type { DurableRef } from "./observation-types.js";
 import { OWN_SRC } from "./press-point.js";
-import { NAME_MARKS } from "./name-marks.js";
+import { commitsByName, NAME_MARKS } from "./name-marks.js";
 import { rowOfName } from "./ref-row.js";
 import { asksAboutAnother, onlyAsNamed } from "./single-press.js";
 import { stableSelectors, type StableSelector } from "./stable-ids.js";
@@ -56,7 +56,7 @@ export interface Fit {
 }
 
 /** What the page script is told of the ref. */
-export function refFacts(ref: DurableRef, ticked?: string) {
+export function refFacts(ref: DurableRef, ticked?: { name: string; at: number }) {
   const beside = listedWith(ref).filter((other) => other.frameUrl === ref.frameUrl && JSON.stringify(other.frame) === JSON.stringify(ref.frame));
   const keysOf = (r: DurableRef) => stableSelectors(r.ids, r.tag).map((s) => s.sel);
   const taken = new Set(beside.flatMap(keysOf));
@@ -67,8 +67,9 @@ export function refFacts(ref: DurableRef, ticked?: string) {
     anyName: asksAboutAnother(),
     /** The owner said yes to this name and no other. */
     asNamed: onlyAsNamed(),
-    /** What it was called a moment ago, by numbers that may be a clock's. */
+    /** What it was called a moment ago, by what may be a clock. */
     ticked,
+    counts: !commitsByName(ref.name),
     /** Where the others listed by the same name were. */
     twins: beside.filter((other) => other.name === ref.name).map((other) => other.xpath),
     others: [...new Set(beside.map((other) => other.name))].filter((name) => name && name !== ref.name),
@@ -143,7 +144,7 @@ ${CLICKABLE_HELPERS}
 		return own < 0 ? left : [left[own]];
 	};
 ${NAME_MARKS}
-	const goesOn = (now) => !!p.ticked && now !== p.ticked && butNumbers(now) === butNumbers(p.name);
+	const goesOn = (now) => !!p.ticked && wentOn(p.ticked.name, now, Date.now() - p.ticked.at);
 	const typed = /^(?:textbox|searchbox|combobox|listbox|spinbutton|slider)$/.test(p.role);
 	const answer = (list, more) => Object.assign({ at: list.map((el) => els.indexOf(el)) }, more);
 	const none = { at: [] };
@@ -152,7 +153,7 @@ ${NAME_MARKS}
 	const here = els.filter((el) => drawn(el) && ofKind(el));
 	if (way.by === "begins") {
 		if (p.cut || !p.name || p.asNamed) return none;
-		const longer = here.filter((el) => onlyMarked(p.name, nameOf(el).name) && !same(el) && !taken(el));
+		const longer = here.filter((el) => onlyMarked(p.name, nameOf(el).name, p.counts) && !same(el) && !taken(el));
 		return longer.length === 1 ? answer(longer, changedTo(longer[0])) : none;
 	}
 	// One that stands at the address of another control of the name is that one.
@@ -167,7 +168,7 @@ ${NAME_MARKS}
 	}
 	const still = here.filter((el) => !same(el) && !taken(el) && inRow(el));
 	if (still.length !== 1) return none;
-	const now = changedTo(still[0]), known = p.anyName || goesOn(now.now) || (!p.asNamed && (typed || onlyMarked(p.name, now.now)));
+	const now = changedTo(still[0]), known = p.anyName || goesOn(now.now) || (!p.asNamed && (typed || onlyMarked(p.name, now.now, p.counts)));
 	const answered = () => (known ? answer(still, now) : { at: [], called: now.now });
 	if (way.by === "key") return way.sole ? answered() : none;
 	if (way.by !== "address" || els.length !== 1 || /^\\/\\/[a-z]/i.test(p.xpath)) return none;

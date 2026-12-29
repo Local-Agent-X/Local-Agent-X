@@ -260,7 +260,7 @@ describe.each(Object.keys(BROWSERS))("in %s", (browser) => {
 		seam.onAsk = () => { document.body.innerHTML = html("Delete all but invoice 12"); };
 		const changed = await call(html("Delete: invoice 12"), args, AGENT_CHAT);
 		expect([changed.cards, changed.pressed, changed.result.isError]).toEqual(["agent_commit", [], true]);
-		expect(String(changed.result.content)).toContain(args === LISTED ? "" : _way === "by text" ? 'no clickable element matching text "Delete: invoice 12"' : 'since the user approved pressing "Delete: invoice 12"');
+		expect(String(changed.result.content)).toContain(args === LISTED ? "" : _way === "by text" ? '"Delete: invoice 12"' : 'since the user approved pressing "Delete: invoice 12"');
 		seam.onAsk = () => { document.body.innerHTML = `<section><h2>Invoices</h2>${html("Delete: invoice 12")}</section>`; };
 		expect((await call(html("Delete: invoice 12"), args, AGENT_CHAT)).pressed).toEqual(["Delete: invoice 12"]);
 	});
@@ -312,7 +312,6 @@ describe("with a dialog open the in-app browser asks about the control it presse
 	it.each([
 		["Open (1)", "Open (2)", "Open", "pressed Open (2)"],
 		["Open invoice 12", "Delete invoice 12", "Delete invoice 12", "Delete invoice 12 pressed Delete invoice 12"],
-		["Send (1)", "Send (2)", "Send", "Send pressed Send (2)"],
 		["Delete", "Delete", "Delete", "Delete pressed Delete"],
 	])("behind %j, in front %j", async (back, front, text, call) => expect(await press(behind(back, front), text, AGENT_CHAT)).toEqual([call, call]));
 

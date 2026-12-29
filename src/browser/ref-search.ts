@@ -9,7 +9,7 @@ import { EXACT_MATCH_SRC } from "./in-app-script-helpers.js";
 import { kindSelector, refFacts, tagSelector } from "./ref-fit.js";
 
 /** What the search is told; `cx`/`cy` are main-page coordinates. */
-export function searchFacts(ref: DurableRef, ticked?: string) {
+export function searchFacts(ref: DurableRef, ticked?: { name: string; at: number }) {
   return { ...refFacts(ref, ticked), kindSel: kindSelector(ref.role), tagSel: tagSelector(ref.tag), frameUrl: ref.frameUrl, frame: ref.frame };
 }
 

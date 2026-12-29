@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 261 | 40 | XL |  |
 | `src/security/` | 252 | 94 | XL | 2 |
 | `src/session/` | 223 | 30 | L |  |
-| `src/tools/` | 220 | 334 | XL | 3 |
+| `src/tools/` | 221 | 334 | XL | 3 |
 | `src/tool-execution/` | 170 | 131 | XL | 1 |
 | `src/canonical-loop/` | 122 | 362 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
@@ -300,6 +300,7 @@ job. Comments are free: never cut them to fit.
 
 - `src/browser/manager.ts` — 350+ code lines (cap 350)
 - `src/agents/personal.ts` — 340+ code lines (cap 350)
+- `src/browser/observation.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/checkpoint.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
@@ -314,7 +315,6 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/loop/parallel-waves.ts` — 330+ code lines (cap 350)
 - `src/auto-build/orchestrator/manager.ts` — 330+ code lines (cap 350)
 - `src/browser/in-app-actions.ts` — 330+ code lines (cap 350)
-- `src/browser/observation.ts` — 330+ code lines (cap 350)
 - `src/canonical-loop/container-runtime-projection.ts` — 330+ code lines (cap 350)
 - `src/mcp-client/index.ts` — 330+ code lines (cap 350)
 - `src/net/egress-proxy-core.ts` — 330+ code lines (cap 350)
@@ -361,8 +361,8 @@ job. Comments are free: never cut them to fit.
 - `src/auth/storage.ts` — 290+ code lines (cap 350)
 - `src/browser/downloads.ts` — 290+ code lines (cap 350)
 - `src/browser/in-app-backend.ts` — 290+ code lines (cap 350)
+- `src/browser/in-app-resolve-scripts.ts` — 290+ code lines (cap 350)
 - `src/browser/runtime.ts` — 290+ code lines (cap 350)
-- `src/browser/single-press.ts` — 290+ code lines (cap 350)
 - `src/canonical-loop/turn-commit-store.ts` — 290+ code lines (cap 350)
 - `src/codex-client/stream-parse.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/connection.ts` — 290+ code lines (cap 350)
@@ -379,7 +379,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/mac-accessibility.ts` — 290+ code lines (cap 350)
 - `src/anthropic-client/stream-api.ts` — 280+ code lines (cap 350)
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
-- `src/browser/in-app-resolve-scripts.ts` — 280+ code lines (cap 350)
+- `src/browser/single-press.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/index.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/runtime-failover.ts` — 280+ code lines (cap 350)

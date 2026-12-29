@@ -5,8 +5,8 @@
  * BrowserManager remain the public surface; they delegate here.
  */
 import type { Page } from "playwright";
-import { ObservationRegistry } from "./observation.js";
-import { clickRef, fillRef, uploadRef, clickByText as clickByTextAction, type ActionResult } from "./actions.js";
+import { ObservationRegistry, type DurableRef } from "./observation.js";
+import { clickRef, fillRef, uploadRef, byWordsOrNumber, clickByText as clickByTextAction, type ActionResult } from "./actions.js";
 import { basename } from "node:path";
 import { unlessDialog } from "./dialog-queue.js";
 import { waitForStability } from "./stability.js";
@@ -158,9 +158,10 @@ export async function uploadRefOn(page: Page, registry: ObservationRegistry, ref
   return pressRefOn(page, registry, () => uploadRef(page, registry, ref, files), ` — ${files.length} file${files.length === 1 ? "" : "s"}: ${listed}`);
 }
 
-export async function clickTextOn(page: Page, registry: ObservationRegistry, text: string): Promise<InteractionResult> {
+export async function clickTextOn(page: Page, registry: ObservationRegistry, text: string, refs: readonly DurableRef[] = []): Promise<InteractionResult> {
   return orNotPressed(async () => {
-    const result = await attemptPress(page, () => clickByTextAction(page, text));
+    const result = await attemptPress(page, () => byWordsOrNumber(refs, text,
+      () => clickByTextAction(page, text, undefined, refs), (found) => found.missing === true, (ref) => clickRef(page, registry, ref.id)));
     return result.ok ? pressedOn(page, registry, result) : { ok: false, text: result.message };
   });
 }

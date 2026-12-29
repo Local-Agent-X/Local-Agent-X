@@ -73,6 +73,13 @@ export const NAME_HELPERS = `
     return '';
   }
 
+  /** What a control shows, where that is not what it is announced as; undefined when it is the same. */
+  const showsOf = (el, name) => {
+    if (/^(?:SELECT|TEXTAREA)$/.test(el.tagName) || (el.tagName === 'INPUT' && !/^(?:submit|button|reset)$/i.test(el.type))) return undefined;
+    const shown = String((el.tagName === 'INPUT' ? el.value : el.textContent) || '').replace(/\\s+/g, ' ').trim().slice(0, 120);
+    return shown && !shown.toLowerCase().startsWith(name.toLowerCase()) ? shown : undefined;
+  };
+
   /** A name as it is listed: on one line, 120 characters at most. */
   const shownName = (name) => name.replace(/\\s+/g, ' ').trim().slice(0, 120);
 

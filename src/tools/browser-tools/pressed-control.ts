@@ -106,6 +106,13 @@ export async function bindYes(
   return () => approvedAsNamed(words, target?.by !== "script", money, { url });
 }
 
+/** The control a press lands on by each of its names: a label's click is its field's or
+ *  its button's, and a button may show one thing and be announced as another. */
+export function facesOf(control: ControlFacts): ControlFacts[] {
+  const lands = (control.pressed ?? []).filter((one) => one.weak !== "beside");
+  return (lands.length > 0 ? lands : [control]).flatMap((one) => (one.shows ? [one, { ...one, name: one.shows, wholeName: undefined }] : [one]));
+}
+
 const LAST_WORDS_MAX = 8;
 
 /** Whether the last words of a button's cut name are exactly what `phrase` matches. */

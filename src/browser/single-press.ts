@@ -29,7 +29,7 @@ import type { Page } from "playwright";
 import { currentApprovalWaitMs } from "../approval-wait.js";
 import { bridgeRemainingMs } from "./bridge-deadline.js";
 import { pendingDialogs } from "./dialog-queue.js";
-import { mayTick } from "./name-marks.js";
+import { butNumbers } from "./name-marks.js";
 import type { ControlFacts } from "./control-facts.js";
 import { formatDialogs, sanitizeText } from "./observation-format.js";
 import { pressesAreJudged } from "./press-watch.js";
@@ -46,7 +46,7 @@ export class PressedInVain extends Error {}
 
 /** Nothing was pressed, and why. Only for want of `time` may another way still try. */
 export class NotPressed extends Error {
-  constructor(readonly why: "time" | "dialog" | "ended" | "unusable" | "changed", message: string) { super(message); }
+  constructor(readonly why: "time" | "dialog" | "ended" | "unusable" | "guess" | "changed", message: string) { super(message); }
 }
 
 // ── The call a press belongs to ──
@@ -54,7 +54,7 @@ export class NotPressed extends Error {
 /** Whether a call pressed anything: `unsure` when a press was sent and it is not
  *  known to have reached the page. */
 export type CallPress = "none" | "sure" | "unsure";
-interface PressingCall { startedAt: number; limitMs: number; waitedBefore: number; signal?: AbortSignal; press: CallPress; asNamed?: boolean; approved?: Approved; judged?: ControlFacts; asks?: (control: ControlFacts) => boolean; pays?: (control: ControlFacts) => boolean; ticks?: boolean; seen?: string }
+interface PressingCall { startedAt: number; limitMs: number; waitedBefore: number; signal?: AbortSignal; press: CallPress; asNamed?: boolean; approved?: Approved; judged?: ControlFacts; asks?: (control: ControlFacts) => boolean; pays?: (control: ControlFacts) => boolean }
 const currentCall = new AsyncLocalStorage<PressingCall>();
 
 /** Run one tool call whose presses end with it: after `limitMs` (0: no limit; the
@@ -100,7 +100,7 @@ const landsOn = (control: ControlFacts): ControlFacts[] => control.pressed ?? [c
 /** What tells a control from the others of its name on the page; null when it has none. */
 export function amongAlike(control: ControlFacts | null): unknown {
   const one = control && (landsOn(control)[0] ?? control);
-  return one && (one.alike ?? 1) > 1 ? [one.row, one.nth] : null;
+  return one && (one.alike ?? 1) > 1 ? [one.row === undefined ? null : butNumbers(one.row), one.nth] : null;
 }
 
 /** Records that a person said yes to this call's press on a card. The yes was for
@@ -113,7 +113,7 @@ export function approvedAsNamed(control?: ControlFacts | string, plain = false, 
   const approved: Approved = typeof control === "object"
     ? { control: lands[0] ?? named(control.name), plain: !lands.some((one) => !one.weak), money }
     : { ...(control === undefined ? {} : { control: named(control) }), plain, money };
-  Object.assign(call, { asNamed: true, seen: undefined, approved: { ...approved, ...(on.url ? { page: pageOf(on.url) } : {}), ...(on.byKey ? { byKey: true } : {}) } });
+  Object.assign(call, { asNamed: true, approved: { ...approved, ...(on.url ? { page: pageOf(on.url) } : {}), ...(on.byKey ? { byKey: true } : {}) } });
 }
 
 /** What a gate that let the call through without a card had judged (`judged`: the
@@ -130,38 +130,25 @@ export const pressIsJudged = (): boolean => { const call = currentCall.getStore(
 const flat = (name: string): string => name.replace(/\s+/g, " ").trim().toLowerCase();
 export const sameName = (a: string, b: string): boolean => flat(a) === flat(b);
 
-/** The control's name was seen to be a clock, which goes on by itself. */
-export function noteTicking(): void {
-  const call = currentCall.getStore();
-  if (call) call.ticks = true;
-}
-
-/** Whether the control has another number in its name than the one the owner said
- *  yes to, and it is not known yet whether that is a clock: it is looked at again
- *  (press-guard.ts `unsettled`), and is one when the number changes once more. */
-export function mayBeClock(controls: readonly ControlFacts[] | null): boolean {
-  const call = currentCall.getStore(), was = call?.approved?.control?.name, now = controls?.[0]?.name;
-  if (!call || call.ticks || was === undefined || now === undefined || !mayTick(was, now)) return false;
-  call.seen ??= now;
-  call.ticks = call.seen !== now;
-  return !call.ticks;
-}
-
-/** Two of one name on a page are told apart by the text of their rows, then by
- *  which it is of those in one row, then by their identifiers. */
+/** Two of one name on a page are told apart by the text of their rows: the same
+ *  text, and where several rows have it the same place among them. A row whose
+ *  numbers alone are others ("3 left") is the same one while it is in its place, there
+ *  are as many, and none has the text it had. Their identifiers must agree. `b` is
+ *  what is there now. */
 function sameOfAlike(a: ControlFacts, b: ControlFacts): boolean {
   if (Math.max(a.alike ?? 1, b.alike ?? 1) < 2) return true;
+  const sameId = !a.ids?.id || !b.ids?.id || a.ids.id === b.ids.id, rows = b.rows ?? [];
   if (a.row === undefined || b.row === undefined) return a.ids?.id !== undefined && a.ids.id === b.ids?.id;
-  if (a.row !== b.row || (a.nth !== undefined && b.nth !== undefined && a.nth !== b.nth)) return false;
-  return !a.ids?.id || !b.ids?.id || a.ids.id === b.ids.id;
+  if (a.row === b.row) return sameId && (a.nth === b.nth || rows.filter((row) => row === b.row).length === 1);
+  return sameId && butNumbers(a.row) === butNumbers(b.row) && a.nth === b.nth && a.alike === b.alike && !rows.includes(a.row);
 }
 
 /** The same control, as far as both reads can say: by its whole name, the frame it
  *  is in and what tells it from others of its name; one without a name by what it is
  *  and holds. */
 function sameControl(a: ControlFacts, b: ControlFacts): boolean {
-  const called = (was: string, now: string): boolean => sameName(was, now) || (currentCall.getStore()?.ticks === true && mayTick(was, now));
-  if (!called(a.name, b.name) || (a.wholeName && b.wholeName && !called(a.wholeName, b.wholeName))) return false;
+  if (!sameName(a.name, b.name) || (a.wholeName && b.wholeName && !sameName(a.wholeName, b.wholeName))) return false;
+  if (!sameName(a.shows ?? a.name, b.shows ?? b.name)) return false;
   if ((a.frameAt && b.frameAt && pageOf(a.frameAt) !== pageOf(b.frameAt)) || !sameOfAlike(a, b)) return false;
   return flat(a.name) !== "" || a.mark === undefined || b.mark === undefined || a.mark === b.mark;
 }

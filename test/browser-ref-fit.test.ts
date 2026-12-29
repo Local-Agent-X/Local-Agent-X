@@ -282,7 +282,7 @@ describe("a click by words takes", () => {
 			["the button, not a heading of the same words", `<h2>Save</h2><button id="b">Save</button>`, "Save", "b"],
 			["none of longer names, though one begins with the words", `<a href="/d">Delete: ${TITLE}</a><a href="/a" id="open">${TITLE}</a>`, TITLE.slice(0, 80).trim(), null],
 			["none that only has them, when there is nothing nearer", `<a href="/d" id="d">Delete: invoice 12</a>`, "invoice 12", null],
-			["one with only a counter beside them", `<button id="c">Checkout (2)</button>`, "Checkout", "c"],
+			["one with only a counter beside them", `<button id="c">Cart (2)</button>`, "Cart", "c"],
 			["one with only a mark beside them", `<button id="m">Save *</button>`, "Save", "m"],
 			["the line they are, in a row that takes the click", `<div onclick="0" id="row"><p>Terms</p><p id="line">Archive</p></div>`, "Archive", "line"],
 			["no button of which they are a line", `<button id="b"><b>Save</b> as draft</button>`, "Save", null],

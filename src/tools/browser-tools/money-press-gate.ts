@@ -28,7 +28,7 @@ import type { ControlFacts } from "../../browser/control-facts.js";
 import { paidBefore } from "../../browser/payment-memory.js";
 import { sumsIn } from "../../browser/payment-stated.js";
 import { withPressGuard, type PaymentPress } from "../../browser/press-guard.js";
-import { amongAlike, approvedAsNamed, isApprovedToPay, mayBeClock, pageOf, sameName, whatChanged, type CallPress } from "../../browser/single-press.js";
+import { amongAlike, approvedAsNamed, isApprovedToPay, pageOf, sameName, whatChanged, type CallPress } from "../../browser/single-press.js";
 import { shownName, quotedName } from "../../tool-execution/card-words.js";
 import { besideMoney, namesPaying, withRecovered, type AgentLook } from "./agent-gates.js";
 import { cardName } from "./card-name.js";
@@ -155,9 +155,7 @@ export async function runWithPressesJudged(action: string, asker: MoneyAsker, pa
   /** A yes on a financial page is to the button it was given for. Where that was no
    *  control that could be named (page script), it is to this action there. */
   const coveredBySiteYes = (press: PaymentPress): boolean => !page.yesIsBound || (yes === undefined && (isApprovedToPay(press.controls, press.pageUrl) ?? true));
-  /** The press they said yes to, with a clock in its name that went on. */
-  const goesOn = (press: PaymentPress): boolean => yes?.place !== undefined && press.place === yes.place && isApprovedToPay(press.controls, press.pageUrl) === true;
-  const cleared = (press: PaymentPress): boolean => !otherPayment(press.stated) && (press.key === yes?.key || goesOn(press)
+  const cleared = (press: PaymentPress): boolean => !otherPayment(press.stated) && (press.key === yes?.key
     || (page.yesOnSite !== null && siteNameOf(press.pageUrl) === page.yesOnSite && coveredBySiteYes(press))
     || (siteNameOf(press.pageUrl) === yesSite && onCard(press)));
   const taken: NonNullable<Parameters<typeof withPressGuard>[0]["taken"]> = (press) => {
@@ -172,7 +170,7 @@ export async function runWithPressesJudged(action: string, asker: MoneyAsker, pa
   for (let cards = 0; cards < MOST_CARDS; cards++) {
     let out: Awaited<ReturnType<typeof withPressGuard<ToolResult>>>;
     try {
-      out = await withPressGuard({ sessionId: asker.sessionId, pageUrl: page.url, cleared, taken, saysMoney, ...(asker.stated ? { withStated: asker.stated.script } : {}), unsettled: ({ stated, controls }) => mayBeClock(controls) || (asker.stated?.unsettled(stated) ?? false) }, run);
+      out = await withPressGuard({ sessionId: asker.sessionId, pageUrl: page.url, cleared, taken, saysMoney, ...(asker.stated ? { withStated: asker.stated.script } : {}), unsettled: (stated) => asker.stated?.unsettled(stated) ?? false }, run);
     } catch (e) {
       // However the call ended, an order button that was pressed is remembered.
       if (named.kind === "order" && yes === undefined) noteOrderClick({ content: "", isError: true }, named, pressed());

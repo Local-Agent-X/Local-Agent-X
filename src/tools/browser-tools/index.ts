@@ -27,6 +27,7 @@
  *   observe.ts       — observe (role-bucketed, diff-aware view)
  */
 
+import type { DurableRef } from "../../browser/observation-types.js";
 import type { ToolDefinition, ToolResult } from "../../types.js";
 import { getBrowserManager, getSecretBrowserOps, closeBrowser, withBrowserLock, BrowserWedgeError } from "../../browser/index.js";
 import type { ControlFacts } from "../../browser/control-facts.js";
@@ -148,7 +149,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           // Null when the page cannot say: then the words of the call are judged.
           const asked = async <T>(read: () => Promise<T>): Promise<T | null> => { try { return await read(); } catch (e) { if (e instanceof NotPressed) throw e; return null; /* gone, or moving on */ } };
           const find = (selector: string) => asked(() => manager.controlAt(selector));
-          const take = (words: string) => asked(() => manager.controlAt({ text: words }));
+          const take = (words: string, refs?: readonly DurableRef[]) => asked(() => manager.controlAt({ text: words, ...(refs ? { refs } : {}) }));
           const focus = async () => { const how = pressesByKey(action, args) ? pressingKey(parseKeyPress(args.key)) : null; return how && asked(() => manager.controlAt({ focus: how })); };
           const payment = stated ?? statedPayment(manager, false);
           const gated = await runPreDispatchGates(action, args, manager, sessionId, onEvent, stated, { look: () => manager.observe(), reads: { find, take, focus }, payment });
@@ -164,7 +165,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           const verificationBlock = await humanVerificationBlock(action, manager, args, look);
           if (verificationBlock) return verificationBlock;
           const asker = { args, sessionId, onEvent, stated: gated.yesIsBound ? payment : stated };
-          const reads = { find, focus, take: (words: string) => (taken ??= take(words)) };
+          const reads = { find, focus, take: async (words: string) => { const { currentRefs } = await look(); return (taken ??= take(words, currentRefs)); } };
           const named = await askByName(action, manager.getCurrentUrl(), asker, look, reads, gated.moneyPress);
           if (named.kind === "halt") return named.result;
           // A personal agent's own rules (agent-gates.ts): a site the user took
@@ -189,7 +190,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
             case "new_tab": return await handleNewTab(manager, args);
             case "snapshot": return await handleSnapshot(manager, args);
             case "click": return await handleClick(manager, args);
-            case "click_text": return await handleClickText(manager, args);
+            case "click_text": return await handleClickText(manager, args, (await look()).currentRefs);
             case "fill": return await handleFill(manager, args);
             case "select": return await handleSelect(manager, args);
             case "upload": return await handleUpload(manager, args, sessionId);

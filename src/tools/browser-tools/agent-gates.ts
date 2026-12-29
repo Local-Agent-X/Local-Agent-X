@@ -44,11 +44,12 @@ import { everyReason, whoAsks } from "../../tool-execution/ask-reasons.js";
 import { andList } from "../../tool-execution/ask-texts.js";
 import { quotedName, shownName } from "../../tool-execution/card-words.js";
 import { cardName, visibleName } from "./card-name.js";
+import { parseKeyPress } from "../../browser/key-press.js";
 import { COMMIT_KINDS, type CommitKind } from "./commit-names.js";
 import { namedInInbox, rememberWaiting, siteNameOf, type Beside } from "./money-ask.js";
 import { amongAlike, pageOf } from "../../browser/single-press.js";
 import { isUnread, unreadControlOf } from "./unread-control.js";
-import { bindYes, bothEnds, controlOfCall, lastWords, NO_READS, pressedControl, type FocusLook, type PressReads, type TextLook } from "./pressed-control.js";
+import { bindYes, bothEnds, controlOfCall, facesOf, lastWords, pressesByKey, NO_READS, pressedControl, type FocusLook, type PressReads, type TextLook } from "./pressed-control.js";
 import { isPressed, pressTargetOf } from "./press-target.js";
 import type { ControlFacts } from "../../browser/control-facts.js";
 import { langsOf, type PageLook, type SelectorLook } from "./unread-button.js";
@@ -77,8 +78,6 @@ export function blockedSiteResult(pageUrl: string, sessionId: string): ToolResul
   });
 }
 
-/** The keys that press a focused button or send what is typed. */
-const ACTIVATION_KEY = /^(?:(?:control|ctrl|meta|cmd|command)\+)?(?:enter|return)$|^(?:space| )$/i;
 /** What a key is asked about where the control it presses is not known: sending by
  *  key is how messages go out. */
 const SENT_BY_KEY: ReadonlySet<ToolRisk> = new Set(["external-comms", "publish"]);
@@ -115,7 +114,9 @@ type Commit = { kind: CommitKind; label: string };
 
 /** What a control by its own name and identifiers does. Of a name the list cut,
  *  the end is read as well (pressed-control.ts). */
-function commitsOfControl(control: ControlFacts | undefined): Commit[] {
+const commitsOfControl = (control: ControlFacts | undefined): Commit[] =>
+  (control ? facesOf(control).flatMap(commitsOfFace) : []).filter((one, n, all) => all.findIndex(({ kind, label }) => kind === one.kind && label === one.label) === n);
+function commitsOfFace(control: ControlFacts): Commit[] {
   const name = control?.name.trim() ?? "";
   const kind = byControl(name) ?? byPhrase(`${control?.ids?.id ?? ""} ${control?.ids?.name ?? ""}`.replace(/[_-]+/g, " "));
   const atEnd = control && COMMIT_KINDS.find((each) => lastWords(control, each.control));
@@ -141,12 +142,15 @@ function commitOfWords(action: string, args: Record<string, unknown>): Commit | 
  *  by the control it presses. */
 async function commitsOf(action: string, args: Record<string, unknown>, look: PageLook, reads: PressReads): Promise<Commit[]> {
   if (action === "press") {
-    if (!ACTIVATION_KEY.test(text(args.key))) return [];
+    if (!pressesByKey(action, args)) return [];
     const sends = (name: string): Commit[] => { const kind = byControl(name.trim()); return kind && SENT_BY_KEY.has(kind.risk) ? [{ kind, label: name.trim() }] : []; };
     // The control that has the focus says it, or its form's button, as for a click on
     // it. In a field with no such button the page's own names do.
     const focused = await reads.focus?.();
     if (focused && isPressed(focused)) return commitsOfTaken(action, args, focused);
+    // In a field Shift+Enter starts a line and Space is typed.
+    const { key, modifiers } = parseKeyPress(args.key);
+    if (modifiers.includes("shift") || (focused && key === "Space")) return [];
     const listed = (await look()).currentRefs.flatMap((ref) => sends(ref.name)), first = listed.slice(0, 1);
     const names = [...new Set(listed.filter(({ kind }) => kind === first[0].kind).map(({ label }) => label))];
     return first.map(({ kind }) => ({ kind, label: names.slice(0, 3).join(" or ") }));

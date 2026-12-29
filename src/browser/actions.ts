@@ -15,8 +15,9 @@ import { waitForStability } from "./stability.js";
 import { LINE_BREAK, pressKeyCdp } from "./key-press.js";
 import type { ControlFacts } from "./control-facts.js";
 import { controlOfRef, type Control } from "./ref-control.js";
+import { commitsByName } from "./name-marks.js";
 import { nowCalled } from "./ref-fit.js";
-import { exactUnusable, longerNamesScript, mustBeSure, pickByText, takenFor, wordForms, type TextPick } from "./text-match.js";
+import { exactUnusable, listedOnceAs, longerNamesScript, mustBeSure, pickByText, takenFor, wordForms, type TextPick } from "./text-match.js";
 import { pressPointOf } from "./press-point.js";
 import { afterPress, checkTaken, elementGone, NotPressed, PressedInVain, timeForAnotherTry, timeToWait, type PressReach } from "./single-press.js";
 import { PASSWORD_FIELD_REFUSAL, PasswordFieldRefused, isPasswordFieldType } from "./password-field-rule.js";
@@ -39,6 +40,8 @@ export interface ActionResult {
   replaced?: boolean;
   /** Several fit and nothing tells them apart: a new look would not either. */
   unclear?: boolean;
+  /** No control has the words. */
+  missing?: boolean;
 }
 
 const CLICK_TIMEOUT = 8_000;
@@ -288,14 +291,14 @@ async function actOnRef(page: Page, ref: DurableRef, op: RefOp, value: string, f
  * down up to twice and retries — handles virtualized lists and long-scroll pages
  * where the target is below the fold.
  */
-export async function clickByText(page: Page, text: string, budgetMs = CLICK_TEXT_BUDGET): Promise<ActionResult> {
+export async function clickByText(page: Page, text: string, budgetMs = CLICK_TEXT_BUDGET, refs: readonly DurableRef[] = []): Promise<ActionResult> {
   await waitForStability(page);
   const vh = page.viewportSize()?.height ?? 800;
   const deadline = Date.now() + budgetMs;
 
   let replaced = 0;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const result = await firstMatch(page, text, deadline, (match) => pressMatch(page, text, match, deadline, replaced >= REPLACED_TRIES));
+    const result = await firstMatch(page, text, deadline, refs, (match) => pressMatch(page, text, match, deadline, replaced >= REPLACED_TRIES));
     if (result?.ok) return result;
     if (Date.now() >= deadline) break;
     // Replaced while it was being clicked: it is still here, look for it again.
@@ -305,28 +308,45 @@ export async function clickByText(page: Page, text: string, budgetMs = CLICK_TEX
       await page.waitForTimeout(400);
     }
   }
-  return { ok: false, via: "none", message: `no clickable element matching text "${text}" found (it may be covered by an overlay — try web_fetch or a different source)` };
+  return { ok: false, via: "none", missing: true, message: `no clickable element matching text "${text}" found (it may be covered by an overlay — try web_fetch or a different source)` };
 }
 
 /** The control `clickByText` would press for these words as the page is, read and
  *  not pressed, nor scrolled to; null when there is none, or only text that is in
  *  no control. One that comes later is judged when it is pressed. */
-export async function controlByText(page: Page, text: string, budgetMs = READ_TEXT_BUDGET): Promise<ControlFacts | null> {
-  return (await firstMatch(page, text, Date.now() + budgetMs, async ({ pick }) => ({ taken: pick.taken ?? null })))?.taken ?? null;
+export function controlByText(page: Page, text: string, refs: readonly DurableRef[] = []): Promise<ControlFacts | null> {
+  const deadline = Date.now() + READ_TEXT_BUDGET;
+  return byWordsOrNumber(refs, text, () => firstMatch(page, text, deadline, refs, async ({ pick }) => ({ taken: pick.taken ?? null })), (found) => found === null, async (ref) => ({ taken: ref as ControlFacts | null }))
+    .then((found) => found?.taken ?? null);
+}
+
+/** A control sought by its words, and where nothing has them as they are listed (a name
+ *  cut, or with signs the list writes otherwise, or only announced), the one control
+ *  that is listed so. */
+export async function byWordsOrNumber<T>(refs: readonly DurableRef[], words: string, byWords: () => Promise<T>, isMissing: (found: T) => boolean, byNumber: (ref: DurableRef) => Promise<T>): Promise<T> {
+  const listed = listedOnceAs(refs, words);
+  if (!listed) return byWords();
+  try {
+    const found = await byWords();
+    return isMissing(found) ? await byNumber(listed) : found;
+  } catch (e) {
+    if (e instanceof NotPressed && e.why === "guess") return byNumber(listed);
+    throw e;
+  }
 }
 
 interface TextMatch { found: Locator; pick: TextPick; role: string }
 
 /** `use` on the best match there is: a control that can be pressed as it is, a
  *  control at all, then anything drawn. */
-async function firstMatch<T>(page: Page, text: string, deadline: number, use: (match: TextMatch) => Promise<T | null>): Promise<T | null> {
+async function firstMatch<T>(page: Page, text: string, deadline: number, refs: readonly DurableRef[], use: (match: TextMatch) => Promise<T | null>): Promise<T | null> {
   let why = "";
   const attempt = async (found: Locator, role: string, kind: "usable" | "control" | "any"): Promise<T | null> => {
     if (Date.now() >= deadline || (await found.count()) === 0) return null;
-    const pick = await found.evaluateAll(pickByText, { usableOnly: kind === "usable", words: text.replace(/\s+/g, " ").trim().toLowerCase() });
+    const pick = await found.evaluateAll(pickByText, { usableOnly: kind === "usable", words: text.replace(/\s+/g, " ").trim().toLowerCase(), whole: commitsByName(text) });
     why ||= pick.unusable ?? "";
     if (pick.at < 0 || (kind !== "any" && !pick.control && !role)) return null;
-    if (pick.control) mustBeSure(text, pick.names);
+    if (pick.control) mustBeSure(text, pick.names, refs);
     return use({ found, pick, role });
   };
   const forms = wordForms(text);
@@ -338,7 +358,7 @@ async function firstMatch<T>(page: Page, text: string, deadline: number, use: (m
       if (byRole !== null) return byRole;
     }
     // Called exactly that, and not to be pressed: no longer name is taken for it.
-    if (why && i === 0) throw new NotPressed("unusable", exactUnusable(text, why, await page.evaluate(longerNamesScript(text))));
+    if (why && i === 0) throw new NotPressed("unusable", exactUnusable(text, why, await page.evaluate(longerNamesScript(text)), refs));
   }
   for (const form of forms) {
     const anywhere = await attempt(page.getByText(form), "", "any");

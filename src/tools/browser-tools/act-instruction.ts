@@ -82,7 +82,7 @@ export function actUnsure(act: ActInstruction, { currentRefs, wasListed }: Pick<
   if (asksAboutAnother() || names.length === 0 || names.some((name) => name === "" || sameName(name, act.target))) return "";
   // Of several that only hold the words somewhere, the first listed is meant.
   const several = names.length > 1 && names.some((name) => oneLine(name).startsWith(act.target));
-  return several || wasListed?.(act.target) ? guessed(act.target, names) : "";
+  return several || wasListed?.(act.target) ? guessed(act.target, names, currentRefs) : "";
 }
 
 /** The listed element the instruction means, if any. */

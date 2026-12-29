@@ -31,6 +31,7 @@
  * contracts stay unit-testable against a fake DOM (in-app-observe.test.ts).
  */
 
+import { commitsByName } from "./name-marks.js";
 import type { DurableRef } from "./observation.js";
 import { FRAME_HELPERS, OCCLUSION_HELPERS } from "./in-app-script-helpers.js";
 import { FITTING_SRC } from "./ref-fit.js";
@@ -193,7 +194,7 @@ const LAND_CANDIDATE_SRC = `	// p.mark: tag the element this chain settled on, s
  * px, MAIN-page viewport-relative) or {found:false, occluded, unclear?,
  * frameGone?}.
  */
-export function resolutionScript(ref: DurableRef, op: "click" | "fill", mark?: number | string, ticked?: string): string {
+export function resolutionScript(ref: DurableRef, op: "click" | "fill", mark?: number | string, ticked?: { name: string; at: number }): string {
 	const params = JSON.stringify({
 		mark,
 		...searchFacts(ref, ticked),
@@ -266,10 +267,16 @@ const SCROLL_MEMORY = `
 	};
 	const putBack = () => { for (const [n, left, top] of stood.reverse()) if (n.scrollLeft !== left || n.scrollTop !== top) n.scrollTo({ left, top, behavior: "instant" }); };`;
 
+/** Declares `best`: of the matches of the best kind, those that are called what the words say, if any. */
+const bestPicks = (whole: boolean): string => `
+	const nameOf = (pk) => heldBy(pk[1], q, ${whole});
+	const alike = picks.filter((pk) => pk[0] === top);
+	const called = top % USABLE >= 2 ? alike.filter((pk) => nameOf(pk).toLowerCase() === q) : [];
+	const best = called.length ? called : alike;`;
+
 /** Declares `names`: what the controls that fit equally well are called. */
 const NAMES_THAT_FIT = `
 	// Of controls of different names each is tried: what lies behind a dialog is no choice.
-	const nameOf = (pk) => heldBy(pk[1], q);
 	const differ = top % USABLE >= 2 && new Set(best.map(nameOf)).size > 1;
 	const names = differ ? [...new Set(best.filter((pk) => take([pk])).map(nameOf))].slice(0, 6) : best.slice(0, 1).map(nameOf);`;
 
@@ -339,7 +346,7 @@ ${FRAME_HELPERS}
 	if (tied > 1) picks.sort((a, b) => (b[0] - a[0]) || ((inVp(b[1], b[2].doc) ? 1 : 0) - (inVp(a[1], a[2].doc) ? 1 : 0)));
 	const takenOf = (el) => { const control = pressable(el); return control ? { ...factsOf(control), pressed: pressedControls(el) } : undefined; };
 ${SCROLL_MEMORY}
-	const best = picks.filter((pk) => pk[0] === top);
+${bestPicks(commitsByName(text))}
 	const take = (from) => { for (const pick of from) {
 		const el = pick[1];
 		const root = pick[2];

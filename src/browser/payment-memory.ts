@@ -123,18 +123,27 @@ const isCompanyPage = (url: string): boolean => moneyPageReason(url) !== null &&
  *  The first other site its pages led the tab to is where the payment is
  *  finished, or a bank's page on the way there; a site the tab was on before
  *  it paid, led back to further on, is the shop. A page the person went back
- *  to, or gave the address of, is neither, and nothing after it is. */
-function noteReached(sessionId: string, been: Been, steps: readonly TabStep[], from: number, paid: string): void {
-  const before = new Set(steps.slice(0, from).map(({ url }) => siteOf(url)));
-  let first = "";
-  for (let i = from; steps[i]?.led; i++) {
+ *  to, or gave the address of, is neither, and nothing after it is. Nor is
+ *  anything after the site the tab came to the payment from: a link there to
+ *  the search or the mail it was found in leaves the payment behind. Another
+ *  site from before may be a bank used earlier, with the shop still to come,
+ *  so it ends nothing. `until` is where the payment is known to end; the
+ *  answer is where it does. */
+function noteReached(sessionId: string, been: Been, steps: readonly TabStep[], from: number, paid: string, until = Infinity): number {
+  const isPlace = (url: string) => siteOf(url) !== "" && !isCompanyPage(url) && siteOf(url) !== siteOf(paid);
+  const before = steps.slice(0, from).map(({ url }) => url).filter(isPlace).map(siteOf);
+  let first = "", home = false;
+  for (let i = from; i < until && steps[i]?.led; i++) {
     const { id, url } = steps[i], site = siteOf(url);
-    if (!site || isCompanyPage(url) || site === siteOf(paid)) continue;
+    if (home && site !== before.at(-1)) return i;
+    if (!isPlace(url)) continue;
+    home ||= site === before.at(-1);
     first ||= site;
-    if (site !== first && !before.has(site)) continue;
+    if (site !== first && !before.includes(site)) continue;
     if (!been.reached.has(id)) noteSite(sessionId, url, "was reached from a payment page");
     been.reached.add(id);
   }
+  return until;
 }
 
 /** The page that opened this tab, when the tab came from it straight to the
@@ -155,11 +164,13 @@ export function noteSteps(sessionId: string, tab: Tab, steps: readonly TabStep[]
   // A page that puts the next one in its own place leaves the list. What stands
   // there now came from it, unless a press was seen on an earlier page since.
   const { last } = been;
-  if (last && steps[last.n]?.id !== last.id && at >= last.n) noteReached(sessionId, been, steps, last.n, last.url);
+  let ends = Infinity;
+  if (last && steps[last.n]?.id !== last.id && at >= last.n) ends = noteReached(sessionId, been, steps, last.n, last.url);
   if (last && (steps[last.n]?.id !== last.id || at < last.n)) been.last = undefined;
   steps.forEach(({ id, url, now }, n) => {
     if (!isCompanyPage(url) && !been.cards.has(id)) return;
-    noteReached(sessionId, been, steps, n + 1, url);
+    // A payment company's page after the bank's belongs to the payment begun before it.
+    ends = noteReached(sessionId, been, steps, n + 1, url, n < ends ? ends : Infinity);
     if (now || !been.gone.has(id)) noteOpener(sessionId, steps, n);
     been.gone.add(id);
     if (now) been.last = { n, id, url };

@@ -25,3 +25,34 @@ describe("the page that opened a tab a payment page is in", () => {
     expect(remembered([opener, step(1, PAYPAL, { led: false, now: true })])).toBeNull();
   });
 });
+
+describe("the way on from a payment page", () => {
+  beforeEach(() => _resetPaymentMemoryForTest());
+  const SEARCH = "https://search.test/?q=shoes", BANK = "https://acs-one.test/code";
+  let tabs = 0;
+  /** The sites asked about once the tab has been led through `urls`, pressed on at every page. */
+  const asked = (...urls: string[]): string[] => {
+    const chat = `chat-${++tabs}`, tab = `view-${tabs}`;
+    urls.forEach((_, last) => noteSteps(chat, tab, urls.slice(0, last + 1).map((url, i) => step(i + 1, url, { led: i > 0, now: i === last }))));
+    return [...new Set(urls)].filter((url) => !url.startsWith(PAYPAL) && pageUnread(chat, "view-other", url).why);
+  };
+
+  it("ends at the shop the tab paid from: a link there to a site it was on before is not the payment's", () => {
+    expect(asked(SEARCH, SHOP, PAYPAL, SHOP, SEARCH)).toEqual([SHOP]);
+    expect(asked(SEARCH, SHOP, PAYPAL, BANK, SHOP, SEARCH)).toEqual([SHOP, BANK]);
+  });
+
+  it("ends there too when the payment company's page comes twice, before and after the bank's", () => {
+    expect(asked(SEARCH, SHOP, PAYPAL, BANK, `${PAYPAL}?token=2`, SHOP, SEARCH)).toEqual([SHOP, BANK]);
+  });
+
+  it("goes on past a bank the tab had been on earlier, to the shop", () => {
+    expect(asked(BANK, SHOP, PAYPAL, BANK, SHOP)).toEqual([BANK, SHOP]);
+    expect(asked(BANK, SHOP, PAYPAL, BANK, "https://acs-two.test/code", SHOP)).toEqual([BANK, SHOP]);
+  });
+
+  it("begins again with the shop's next payment", () => {
+    const OTHER = "https://other.test/basket";
+    expect(asked(OTHER, SHOP, PAYPAL, SHOP, OTHER, `${PAYPAL}?token=2`, BANK, OTHER)).toEqual([OTHER, SHOP, BANK]);
+  });
+});

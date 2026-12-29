@@ -402,6 +402,15 @@ describe.skipIf(!browser)("what the money check sees of a page", () => {
         await leads(LAST, "https://news.test/");
         expect(await cardsFor("Jetzt kaufen")).toBe(0);
       });
+      it("does not in the search the shop was found in, when a link in the shop leads back there", async () => {
+        await show("<p>results</p>", "https://search.test/");
+        await leads("<p>basket</p>", "https://shop.test/basket");
+        await leads("<p>paid</p>", PAYPAL);
+        await leads("<p>thanks</p>", "https://shop.test/return");
+        await leads(LAST, "https://search.test/more");
+        expect(await cardsFor("Jetzt kaufen")).toBe(0);
+        expect(await pressed()).toEqual(["Jetzt kaufen"]);
+      });
       it("does not in the mail or the search an invoice was opened from, a bank's page in between too", async () => {
         for (const back of ["typed", "back"]) {
           await forget();

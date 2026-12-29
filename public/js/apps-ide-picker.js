@@ -256,9 +256,9 @@ window.addEventListener('message', (e) => {
   const prefix = wanted ? _pickPrefix(d) : '';
   const input = document.getElementById(PICKER_SURFACES[surface].input);
   if (!prefix || !input) return;
-  // Preserve anything the user already started typing
-  const existing = input.value || '';
-  input.value = prefix + existing;
+  // Before anything the user already started typing. The element's words are the
+  // previewed page's, not the user's (chat-input-history/own-words.js).
+  if (!window.laxOwnWords || !window.laxOwnWords.writePageText(input.id, prefix)) input.value = prefix + (input.value || '');
   // The composer sizes itself on input events.
   input.dispatchEvent(new Event('input', { bubbles: true }));
   if (!_pickMayTakeFocus(surface, input)) return;

@@ -91,7 +91,7 @@ function ideShowBuildPlaceholder(frame) {
   frame.srcdoc = '<div style="display:flex;align-items:center;justify-content:center;height:100%;font-family:system-ui;color:#999;background:#1a1a2e"><div style="text-align:center"><div style="font-size:2rem;margin-bottom:12px;opacity:.5">&#9881;</div><div>Waiting for build...</div></div></div>';
 }
 
-function enterIdeView(appId, appName, appUrl, buildPrompt) {
+function enterIdeView(appId, appName, appUrl, buildPrompt, promptPieces) {
   // Select was turned on for the app shown until now, not for this one.
   pickerOff('ide');
   _ideAppId = appId;
@@ -168,7 +168,7 @@ function enterIdeView(appId, appName, appUrl, buildPrompt) {
   // If building a new app, send the prompt immediately
   if (buildPrompt) {
     ideAddMessage('user', buildPrompt);
-    ideSendToAgent(pageWrittenText(ideContextPrefix() + 'Build me an app: ') + buildPrompt, null, [buildPrompt]);
+    ideSendToAgent(pageWrittenText(ideContextPrefix() + 'Build me an app: ') + buildPrompt, null, promptPieces || [buildPrompt]);
   }
 }
 

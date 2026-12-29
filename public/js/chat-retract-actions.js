@@ -146,6 +146,8 @@ async function editResendLastTurn() {
   const idx = _lastUserTurnIndex(activeChat.messages);
   if (idx < 0) return;
   const { text, files, missing } = _lastTurnToResend(activeChat.messages[idx]); // grab FIRST
+  // A paste in it is still one, and what the user typed is still theirs.
+  const pieces = activeChat.messages[idx]._typedParts;
   if (!text.trim() && files.length === 0) {
     _lastTurnNotice(`Nothing to edit: ${missing.length ? `this message's files are no longer available here (${missing.join(', ')})` : 'the last message is empty'}.`);
     return;
@@ -156,6 +158,7 @@ async function editResendLastTurn() {
   const input = document.getElementById('msg-input');
   if (input) {
     input.value = text;
+    if (window.laxOwnWords) window.laxOwnWords.putBackPieces('msg-input', pieces);
     if (files.length) _setWaitingFiles(window.__uploadContexts.main.getState().concat(files));
     if (missing.length) _lastTurnNotice(`Attach these files again before you resend: ${missing.join(', ')}.`);
     try { input.focus(); } catch {}

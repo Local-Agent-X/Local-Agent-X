@@ -46,6 +46,10 @@ The baseline's own 52 tests also pass against the changed modules.
   capture / revalidate / consume sequence `sendMessage` follows.
 - `caret-rows.js`: tells whether the caret is on the first or last visual row
   of a soft-wrapped textarea.
+- `own-words.js`: which stretches of a message box were typed and which were
+  pasted, by the browser's own word for each edit, kept true through edits,
+  undo, drafts, recall and a resend. A message with a paste names its pieces
+  (`typedParts`).
 - `boot.js`: mounts the composer on `#msg-input` once and exposes
   `window.laxComposer` to the classic scripts.
 

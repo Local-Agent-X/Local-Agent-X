@@ -9,7 +9,7 @@ import { isThisMachineHost } from "../security/layer/loopback-grant.js";
 import { loadEgressConfig } from "../security/layer/network-policy.js";
 import { reservedLoopbackPorts } from "../security/layer/security-config.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
-import { assertSendAllowed } from "../net/egress-send.js";
+import { assertSendAllowed, carriesPastedSecret } from "../net/egress-send.js";
 import { fetchDeadline, type FetchDeadline } from "./fetch-deadline.js";
 import { ownedLoopbackPortsCurrent } from "./owned-listeners.js";
 import { onPinnedOrigin, pinnedOriginDispatcher, pinnedReachRefusal, type PinnedLookup, type PinnedOrigin } from "./web-egress-pinned-origin.js";
@@ -515,6 +515,13 @@ async function fetchEveryHop(url: string, opts: CanonicalFetchOptions, signal: A
     // origin it was sent to: a hop to another origin goes without it, and the
     // caller may refuse the hop outright first.
     if (new URL(location).origin !== new URL(currentUrl).origin) {
+      // Asked of the request as it was made: a hop on the way can have moved the
+      // secret into the address, written another way.
+      if (await carriesPastedSecret(url, opts.headers ?? {}, opts.body)) {
+        // The new address can hold the secret itself, so only its origin is told.
+        const { origin } = new URL(location);
+        throw new EgressRedirectBlocked(origin, `Not followed: the server redirected this request to ${origin}, and it carries a password or key the user pasted, which they said could go only to ${new URL(currentUrl).origin}. To send it there, make the request to that address, so the user is asked.`);
+      }
       opts.beforeCrossOriginRedirect?.(location);
       fetchOpts.headers = Object.fromEntries(
         Object.entries(fetchOpts.headers as Record<string, string>).filter(([name]) => !isCredentialHeader(name)),

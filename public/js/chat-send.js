@@ -57,7 +57,8 @@ function _notSent(text) {
 // `opts.typedParts`: the message holds text the page put around what the user
 // typed (a Retry's file list, a button's command); these are the typed pieces. A message with such text goes out with
 // `typedParts` (none: nothing was typed), and its row keeps them as `_typedParts`;
-// without the field the server takes the whole message as typed.
+// without the field the server takes the whole message as typed. A paste is named
+// among them, as one (chat-input-history/own-words.js).
 async function sendMessage(opts) {
   // What is sent, and from which chat, is taken BEFORE anything below waits
   // (a compaction, an upload): a chat switch during a wait must neither send
@@ -76,7 +77,8 @@ async function sendMessage(opts) {
   // queue at the start of the next iteration so the agent sees it.
   const answer = (opts && opts.answer) || null;
   const composedByApp = !!(opts && opts.fromApp && !opts.ownerWords);
-  const resentParts = (opts && opts.typedParts) || null;
+  // What the box says of its text: null when the user typed all of it (own-words.js).
+  const resentParts = (opts && opts.typedParts) || (origin && !composedByApp ? origin.pieces : null) || null;
   if (activeIsStreaming) return _sendInject(origin, composer, answer, composedByApp, resentParts);
   // No cross-session guard: if a DIFFERENT session is streaming (e.g. IDE
   // app-builder mid-turn while user switches to main chat), the active
@@ -136,7 +138,7 @@ async function _sendInject(origin, composer, answer, composedByApp, typedParts) 
   // "queued" styling.
   const injectId = _newClientMessageId('inj');
   const injectChat = activeChat;
-  if (composer) composer.begin(origin, { id: injectId, kind: 'inject', chatId: injectChat.id, text, attachments: attachments || [], at: Date.now() });
+  if (composer) composer.begin(origin, { id: injectId, kind: 'inject', chatId: injectChat.id, text, pieces: typedParts, attachments: attachments || [], at: Date.now() });
   try {
     chatWs.send(JSON.stringify({ type: 'inject', sessionId: injectChat.id, message: text, injectId, ...(answer ? { answer } : {}), ...(composedByApp ? { composedByApp: true } : {}), ...(typedParts ? { typedParts } : {}), ...(attachments ? { attachments } : {}) }));
   } catch (e) {
@@ -209,7 +211,7 @@ async function _startTurn(origin, text, files, answer, composedByApp, resentPart
   // recallable (composer.begin marks it, the acknowledgment clears the mark).
   const clientMessageId = _newClientMessageId('msg');
   userMessage._clientMessageId = clientMessageId;
-  if (composer) composer.begin(origin, { id: clientMessageId, kind: 'chat', chatId: activeChat.id, text, attachments: msgAttachments || [], row: userMessage, at: msgTime });
+  if (composer) composer.begin(origin, { id: clientMessageId, kind: 'chat', chatId: activeChat.id, text, pieces: resentParts, attachments: msgAttachments || [], row: userMessage, at: msgTime });
   activeChat.messages.push(userMessage);
   if (typeof broadcastChatUserMessage === 'function') broadcastChatUserMessage(activeChat.id, userMessage);
   const msgEl = addMessageEl('assistant', '');

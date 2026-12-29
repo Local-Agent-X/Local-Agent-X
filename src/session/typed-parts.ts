@@ -2,7 +2,10 @@
  * Which pieces of a sent message its owner typed. A page puts text of its own
  * around what was typed (the App IDE's instructions and preview errors, a list
  * of attached files), so its frame names the typed pieces beside the message
- * (`typedParts`).
+ * (`typedParts`). A piece the owner pasted is named there too, inside a
+ * `<pasted_content>` block the message itself does not have (pastedTextOf): the
+ * model reads the message as it was sent, and every reader of the pieces leaves
+ * the block out as it does one in the text.
  */
 import { EXTERNAL_CONTENT_EVIDENCE_RE } from "../external-content-markers.js";
 import { containsHarnessMarker } from "../harness-text.js";
@@ -79,9 +82,20 @@ function claimable(said: string, parts: readonly string[]): string[] {
   return [...stretches.slice(0, -1), said.slice(last.bodyStart)];
 }
 
+/** The text a piece stands for in its message: of one named as pasted, what was
+ *  pasted. The page breaks a block's own tag inside it (public/js/chat-input-history/
+ *  own-words.js pastedPiece), so it ends where the paste did. */
+export function pastedTextOf(piece: string): string | null {
+  const pasted = /^<pasted_content>([\s\S]*)<\/pasted_content>$/.exec(piece)?.[1];
+  return pasted === undefined ? null : pasted.replace(/< (?=\/?pasted_content)/gi, "<");
+}
+
 /** Whether `pieces` stand in `text` in order, each after the one before it. */
 export function piecesStandIn(pieces: readonly string[], text: string): boolean {
-  return inOrder(pieces, [text]);
+  if (inOrder(pieces, [text])) return true;
+  // One text holds a block's tag, the other the same tag broken: compared with both broken.
+  const broken = (s: string): string => s.replace(/<(?=\/?pasted_content)/gi, "< ");
+  return inOrder(pieces.map((piece) => broken(pastedTextOf(piece) ?? piece)), [broken(text)]);
 }
 
 function placed(claimed: unknown, message: string): string[] | null {

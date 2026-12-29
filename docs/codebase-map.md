@@ -13,23 +13,23 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2806 non-test source files · 14 oversized · 362 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2807 non-test source files · 14 oversized · 362 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 258 | 39 | XL |  |
-| `src/security/` | 247 | 94 | XL | 2 |
+| `src/security/` | 248 | 94 | XL | 2 |
 | `src/tools/` | 216 | 326 | XL | 3 |
 | `src/session/` | 213 | 29 | L |  |
-| `src/tool-execution/` | 153 | 119 | XL | 2 |
+| `src/tool-execution/` | 153 | 120 | XL | 2 |
 | `src/canonical-loop/` | 120 | 359 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
 | `src/providers/` | 113 | 33 | L |  |
 | `src/util/` | 113 | 5 | S |  |
 | `src/memory/` | 103 | 183 | XL | 1 |
-| `src/data-lineage/` | 82 | 18 | L |  |
+| `src/data-lineage/` | 83 | 18 | L |  |
 | `src/agency/` | 73 | 63 | XL |  |
 | `src/browser/` | 68 | 118 | XL | 1 |
 | `src/chat-ws/` | 67 | 25 | L |  |
@@ -161,6 +161,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/git-safety.ts` | S |
 | `src/harness-rows.ts` | S |
 | `src/harness-text.ts` | M |
+| `src/hidden-on-cards.ts` | S |
 | `src/index.ts` | S |
 | `src/injection-patterns.ts` | S |
 | `src/injection-views.ts` | S |
@@ -298,6 +299,7 @@ In the warning band (a file over 280 code lines, a function over 60 of its own),
 sizes in tens. Before adding to one, find the job that grew and move it to a module named after that
 job. Comments are free: never cut them to fit.
 
+- `src/tool-execution/unnamed-delete-gate.ts` — 350+ code lines (cap 350)
 - `src/agents/personal.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/checkpoint.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
@@ -305,7 +307,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/promotion-gate.ts` — 340+ code lines (cap 350)
 - `src/memory/tools/facts.ts` — 340+ code lines (cap 350)
 - `src/server/background-jobs/index.ts` — 340+ code lines (cap 350)
-- `src/tool-execution/unnamed-delete-gate.ts` — 340+ code lines (cap 350)
+- `src/tool-execution/require-approval.ts` — 340+ code lines (cap 350)
 - `src/tools/input-tools.ts` — 340+ code lines (cap 350)
 - `src/tools/presentation-tools.ts` — 340+ code lines (cap 350)
 - `src/update-rollback.ts` — 340+ code lines (cap 350)
@@ -318,7 +320,6 @@ job. Comments are free: never cut them to fit.
 - `src/net/egress-proxy-core.ts` — 330+ code lines (cap 350)
 - `src/secrets.ts` — 330+ code lines (cap 350)
 - `src/server/handler-events.ts` — 330+ code lines (cap 350)
-- `src/tool-execution/require-approval.ts` — 330+ code lines (cap 350)
 - `src/agency/worktree-lifecycle.ts` — 320+ code lines (cap 350)
 - `src/auto-build/workflow-resolver.ts` — 320+ code lines (cap 350)
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)

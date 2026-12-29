@@ -12,6 +12,8 @@ async function sendIdeChatMessage() {
   if (!input) return;
   const text = input.value.trim();
   if (!text && idePendingUploads.length === 0) return;
+  // The typed and the pasted pieces of it; null when all of it was typed.
+  const pieces = window.laxOwnWords ? window.laxOwnWords.pieces('ide-chat-input') : null;
 
   // Mid-stream inject: the agent's mid-turn already. Send the text into the
   // running op's inject queue instead of starting a new turn. Server's
@@ -25,7 +27,7 @@ async function sendIdeChatMessage() {
       const injectId = (window.crypto && window.crypto.randomUUID)
         ? window.crypto.randomUUID()
         : ('inj-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
-      chatWs.send(JSON.stringify({ type: 'inject', sessionId: _ideSessionId, message: text, injectId }));
+      chatWs.send(JSON.stringify({ type: 'inject', sessionId: _ideSessionId, message: text, injectId, ...(pieces ? { typedParts: pieces } : {}) }));
       input.value = '';
       input.style.height = 'auto';
       // Echo locally so the user sees the inject landed; no [queued] styling
@@ -65,7 +67,7 @@ async function sendIdeChatMessage() {
 
   ideAddMessage('user', displayText, false, msgAttachments);
   const errPrefix = (typeof ideDrainErrorsForAgent === 'function') ? ideDrainErrorsForAgent() : '';
-  ideSendToAgent(pageWrittenText(ideContextPrefix() + errPrefix + uploadPrefix) + text, msgAttachments, text ? [text] : []);
+  ideSendToAgent(pageWrittenText(ideContextPrefix() + errPrefix + uploadPrefix) + text, msgAttachments, pieces || (text ? [text] : []));
 }
 
 function ideContextPrefix() {

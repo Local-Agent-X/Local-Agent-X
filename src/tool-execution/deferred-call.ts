@@ -130,13 +130,13 @@ function argsToKeep(ctx: ToolCallContext): Record<string, unknown> {
 /** Park this call in the user's inbox. Returns the item id, or null when
  *  nothing was parked: an attended run (it shows a card instead), a harness
  *  run that is not the user's job, a card Agent in Command refuses instead
- *  of asking (`consent`: a credential going out), or an inbox that could not
- *  record it. */
+ *  of asking (`consent`: a credential going out), a call that uses a pasted
+ *  secret (it would be kept with it), or an inbox that could not record it. */
 export function deferUnattendedCall(ctx: ToolCallContext, reason: string, grant?: DeferredGrant, consent: Consent = "action"): string | null {
   if (attendedRun(ctx) || commandAnswer(consent, ctx) === "refuse") return null;
   // Harness runs (skill review, dreaming, evals) are not the user's jobs.
   if (ctx.sessionId && isHeadlessSession(ctx.sessionId)) return null;
-  if (buildWorkerCall(ctx)) return null;
+  if (buildWorkerCall(ctx) || ctx.usesPastedSecret) return null;
   const cronJobId = cronJobIdOf(ctx.sessionId);
   const asker = peerAsker(ctx);
   const workRoot = sessionWorkRootOf(ctx.sessionId);

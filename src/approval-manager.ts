@@ -62,6 +62,7 @@ const logger = createLogger("approval-manager");
 
 // Re-exported so existing importers of the approval surface keep one address.
 import { beginApprovalWait } from "./approval-wait.js";
+import { withoutHidden } from "./hidden-on-cards.js";
 import { withoutInternalArgs } from "./tool-execution/internal-args.js";
 import { peerAsker } from "./tool-execution/who-asked.js";
 import { peerAskedSentence } from "./inbox/producers.js";
@@ -250,8 +251,11 @@ class ApprovalManager {
     const id = `apr-${this.nextId++}-${Date.now()}`;
     // The card shows what the model asked for; the dispatcher's own `_` keys
     // (session, tool-call id, call context) are not part of it.
-    const argsPreview = JSON.stringify(withoutInternalArgs(opts.args)).slice(0, 500);
-    const context = cardContext(opts);
+    // Neither the card nor the durable record holds a password the user pasted (hidden-on-cards.ts).
+    const shown = withoutHidden(opts.sessionId, { args: withoutInternalArgs(opts.args), context: cardContext(opts), preview: opts.preview });
+    const { context, preview } = shown;
+    const argsPreview = JSON.stringify(shown.args).slice(0, 500);
+    const shownInPart = JSON.stringify(shown.args) !== JSON.stringify(withoutInternalArgs(opts.args));
     // Load the durable bridge BEFORE registering the card: every settle path
     // (approve/deny/timeout/superseded/teardown) is synchronous, and this
     // await lets them record durably without one. Best-effort: a failed load
@@ -264,7 +268,8 @@ class ApprovalManager {
     let carriedRequestedAt: number | null = null;
     if (opts.opId) {
       await ensureDurableBridge();
-      const rec = reconcileRecoveredAsk(
+      // Shown in part, two different calls can look the same: an earlier yes is not read into this one.
+      const rec: ReturnType<typeof reconcileRecoveredAsk> = shownInPart ? { recordedDecision: null, carriedRequestedAt: null } : reconcileRecoveredAsk(
         opts.opId, opts.toolName, argsPreview, (id) => this.pending.has(id), APPROVAL_TIMEOUT_MS,
       );
       if (rec.recordedDecision) {
@@ -290,7 +295,7 @@ class ApprovalManager {
         // window ends, not a fresh 5 minutes after the re-ask.
       }, Math.max(1, requestedAt + APPROVAL_TIMEOUT_MS - Date.now()));
 
-      this.pending.set(id, { resolve, timer, sessionId: opts.sessionId, toolName: opts.toolName, args: opts.args, alwaysAsk: !!opts.alwaysAsk, context, preview: opts.preview, opId: opts.opId, ...(opts.offer ? { offer: opts.offer } : {}), emit: opts.emit });
+      this.pending.set(id, { resolve, timer, sessionId: opts.sessionId, toolName: opts.toolName, args: opts.args, alwaysAsk: !!opts.alwaysAsk, context, preview, opId: opts.opId, ...(opts.offer ? { offer: opts.offer } : {}), emit: opts.emit });
 
       opts.emit({
         type: "approval_requested",
@@ -299,7 +304,7 @@ class ApprovalManager {
         toolCallId: opts.toolCallId,
         context,
         argsPreview,
-        preview: opts.preview,
+        preview,
         // The absolute instant this ask auto-denies — the SAME arithmetic the
         // timer above is armed on, carried window included. Without it a
         // renderer has to date the ask from its own first paint, which is not
@@ -324,7 +329,7 @@ class ApprovalManager {
           toolCallId: opts.toolCallId,
           argsPreview,
           context,
-          ...(opts.preview ? { preview: opts.preview } : {}),
+          ...(preview ? { preview } : {}),
           requestedAt,
         });
       }
@@ -457,7 +462,7 @@ class ApprovalManager {
    *  `_` keys, or undefined once it settled. */
   pendingCard(id: string): Pick<PendingApproval, "sessionId" | "toolName" | "context" | "preview" | "args"> | undefined {
     const p = this.pending.get(id);
-    return p ? { sessionId: p.sessionId, toolName: p.toolName, context: p.context, preview: p.preview, args: withoutInternalArgs(p.args) } : undefined;
+    return p ? { sessionId: p.sessionId, toolName: p.toolName, context: p.context, preview: p.preview, args: withoutHidden(p.sessionId, withoutInternalArgs(p.args)) } : undefined;
   }
 }
 

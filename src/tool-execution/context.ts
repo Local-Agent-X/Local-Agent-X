@@ -51,6 +51,9 @@ export interface ToolCallContext {
    *  asks, absent is an action it answers yes (approval-card-text.ts
    *  addApprovalReason, autonomy/agent-in-command.ts). */
   approvalReasonConsent?: Consent;
+  /** This call uses a secret the user only pasted (pasted-secret-gate.ts): it is
+   *  never parked with that in it. */
+  usesPastedSecret?: boolean;
   /** Set by the approval phase when the user said yes to this call, on its
    * card or by a remembered "always allow" for its scope. */
   approvedByUser?: true;

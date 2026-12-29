@@ -19,8 +19,10 @@ import { createHistoryNavigator } from './history-navigator.js';
 import { bindTextarea } from './textarea-binding.js';
 import { createHistorySource } from './history-source.js';
 import { createSubmissions } from './submissions.js';
+import { trackOwnWords } from './own-words.js';
 
 const NO_CHAT = '';
+const MAX_SENT_PIECES = 50;
 
 function draftKey(userId, chatId) {
   return JSON.stringify([userId, chatId || NO_CHAT]);
@@ -34,7 +36,10 @@ export function createComposer(env) {
   const ta = env.textarea;
   const store = createHistoryStore();
   const source = createHistorySource(env);
-  const drafts = new Map(); // draftKey -> { value, selectionStart, selectionEnd, selectionDirection, attachments }
+  const drafts = new Map(); // draftKey -> { value, selectionStart, selectionEnd, selectionDirection, attachments, marks }
+  const sentPieces = new Map(); // sentKey -> the pieces it was sent with, for one recalled with Up
+  const sentKey = (chatId, text) => JSON.stringify([chatId, text]);
+  const words = trackOwnWords(ta, { piecesOf: (text) => sentPieces.get(sentKey(current.chatId, text)) || (env.piecesOf ? env.piecesOf(current.chatId, text) : null) });
   let current = { userId: env.accountId(), chatId: env.activeChatId() };
   let epoch = 0; // bumps on every scope change, so a send can tell it was overtaken
   const known = new Set(); // chats this box has held state for, to drop it when they go
@@ -59,6 +64,7 @@ export function createComposer(env) {
       selectionEnd: ta.selectionEnd,
       selectionDirection: ta.selectionDirection || 'none',
       attachments: (env.getPending() || []).slice(),
+      marks: words.marks(),
     };
   }
 
@@ -68,6 +74,8 @@ export function createComposer(env) {
   // mention list) reacts to it as typing.
   function writeBox(d) {
     ta.value = d ? d.value : '';
+    if (d && d.pieces) words.putBackPieces(d.pieces);
+    else words.putBack(d ? d.marks : []);
     const end = ta.value.length;
     ta.setSelectionRange(d ? Math.min(d.selectionStart, end) : end, d ? Math.min(d.selectionEnd, end) : end, d ? d.selectionDirection : 'none');
     env.setPending(d ? d.attachments.slice() : []);
@@ -75,7 +83,8 @@ export function createComposer(env) {
   }
 
   function putAwayDraft() {
-    const draft = navigator.takeDraft() || readBox();
+    const browsed = navigator.takeDraft();
+    const draft = browsed ? { ...browsed, marks: words.marksFor(browsed.value) } : readBox();
     const key = draftKey(current.userId, current.chatId);
     if (isEmpty(draft)) drafts.delete(key);
     else drafts.set(key, draft);
@@ -89,6 +98,7 @@ export function createComposer(env) {
     if (next.chatId) known.add(next.chatId);
     navigator.setScope(historyScope(next.userId, next.chatId));
     env.closeMenus();
+    words.leave();
     writeBox(drafts.get(draftKey(next.userId, next.chatId)) || null);
   }
 
@@ -115,6 +125,8 @@ export function createComposer(env) {
     if (next.userId !== current.userId) {
       // A different account: nothing of the last one stays, typed or recalled.
       drafts.clear();
+      sentPieces.clear();
+      words.forget();
       known.clear();
       store.clearAll();
       source.forgetAll();
@@ -146,6 +158,7 @@ export function createComposer(env) {
     const d = {
       value: sub.text, selectionStart: sub.text.length, selectionEnd: sub.text.length, selectionDirection: 'none',
       attachments: sub.attachments.map((f) => ({ ...f, _uploadPromise: null })),
+      ...(sub.pieces ? { pieces: sub.pieces } : {}),
     };
     const here = current.userId === sub.scope.userId && current.chatId === sub.scope.conversationId;
     const key = draftKey(sub.scope.userId, sub.scope.conversationId);
@@ -182,7 +195,7 @@ export function createComposer(env) {
     capture(opts = {}) {
       if (syncScope()) return null;
       const box = readBox();
-      return Object.freeze({ userId: current.userId, chatId: current.chatId, epoch, value: box.value, attachments: box.attachments, fromApp: !!opts.fromApp });
+      return Object.freeze({ userId: current.userId, chatId: current.chatId, epoch, value: box.value, pieces: words.pieces(), attachments: box.attachments, fromApp: !!opts.fromApp });
     },
 
     /** Still the same account, chat and scope as when the send was captured. */
@@ -205,8 +218,17 @@ export function createComposer(env) {
     /** The message was handed to the transport under `sub.id`. */
     begin(origin, sub) {
       if (sub.chatId) known.add(sub.chatId);
+      const { pieces } = sub;
+      sentPieces.delete(sentKey(sub.chatId, sub.text));
+      if (pieces) {
+        sentPieces.set(sentKey(sub.chatId, sub.text), pieces);
+        if (sentPieces.size > MAX_SENT_PIECES) sentPieces.delete(sentPieces.keys().next().value);
+      }
       return submissions.begin({ ...sub, scope: { userId: origin.userId, conversationId: sub.chatId }, fromApp: origin.fromApp });
     },
+
+    /** Whose words the box holds (own-words.js). */
+    words,
 
     get navigator() { return navigator; },
     get store() { return store; },

@@ -17,6 +17,7 @@ import type { FormData } from "undici";
 import { findTaintInPayload } from "../data-lineage/index.js";
 import { checkCanariesInPayload, recordCanaryExfilAudit } from "../threat/canaries.js";
 import { canClearSecret, hasSecretEffect, holdsLargerSecret, scanKnownSecretValues, userGaveSecret, vaultEntriesNote } from "../security/secrets/index.js";
+import { holdsHidden } from "../hidden-on-cards.js";
 import { judgeEgress, type SendEgressState } from "./egress-judge.js";
 import { egressSessionId } from "./egress-scope.js";
 
@@ -62,6 +63,12 @@ export async function assertSendAllowed(url: string, body: string | FormData | u
   let host = "an external host";
   try { host = new URL(url).host; } catch { /* the transport refuses an unparseable URL first */ }
   judgeOrThrow(await payloadText(url, body), `the request to ${host}`, approvedSecretValues);
+}
+
+/** Whether this request carries a secret the user pasted (hidden-on-cards.ts). Their
+ *  yes was for the place the card named, so it follows no redirect to another. */
+export async function carriesPastedSecret(url: string, headers: Record<string, string>, body: string | FormData | undefined): Promise<boolean> {
+  return holdsHidden(egressSessionId() || "default", [await payloadText(url, body), ...Object.values(headers)].join("\n"));
 }
 
 /** The same judgement for a composed email, before it is handed to SMTP:

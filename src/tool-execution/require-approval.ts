@@ -55,6 +55,7 @@ import { publishReviewGate } from "./publish-review-gate.js";
 import { reviewCardContext, reviewNoteForModel, reviewPreview } from "./publish-review-text.js";
 import { rememberApprovedPrivateShares } from "./private-content-gate.js";
 import { rememberApprovedControlFiles } from "./control-file-gate.js";
+import { asksForPastedSecret, rememberApprovedPastedSecrets } from "./pasted-secret-gate.js";
 import type { Decision } from "../autonomy/profiles.js";
 import { driveSpeaksFor } from "../drive-mode/index.js";
 
@@ -118,6 +119,7 @@ function whyAPersonIsAsked(ctx: Parameters<Phase>[0], promotion: boolean, destru
 function rememberTheYes(ctx: Parameters<Phase>[0]): void {
   rememberApprovedPrivateShares(ctx);
   rememberApprovedControlFiles(ctx);
+  rememberApprovedPastedSecrets(ctx);
 }
 
 /** One log line per card, naming the gate that asked and never the call's
@@ -250,7 +252,7 @@ export const requireApprovalPhase: Phase = async (ctx) => {
   // profile's own destructive prompt: the user just confirmed this exact
   // delete, so asking again would be the second card for one decision.
   const unnamedDelete = takeUnnamedDeleteDecision(ctx.tc.id);
-  if (unnamedDelete) {
+  if (unnamedDelete && !(unnamedDelete.approved && asksForPastedSecret(ctx))) {
     if (unnamedDelete.approved) return CONTINUE;
     const declined = unnamedDelete.reason === "declined";
     const result: ToolResult = {
@@ -294,7 +296,7 @@ export const requireApprovalPhase: Phase = async (ctx) => {
   if (secretUse.kind === "denied") {
     return terminate(ctx, { rendered: "model", result: buildDenialResult(ctx.tc.name, secretUse.reason), allowed: false });
   }
-  if (publishOverridden) return CONTINUE;
+  if (publishOverridden && !asksForPastedSecret(ctx)) return CONTINUE;
 
   // Tier-0 shell fast-path — the biggest autonomy win. A genuinely-safe shell
   // command (effectively-confined sandbox, in scope, EVERY chain segment's
@@ -407,10 +409,11 @@ export const requireApprovalPhase: Phase = async (ctx) => {
     return terminate(ctx, { rendered: "model", result, allowed: false });
   }
 
-  const review = ctx.publishReview;
+  // After an override the card asks what is left; beside a review it asks both.
+  const review = publishOverridden ? undefined : ctx.publishReview;
   const card: CardText = promotion ? promotionCard(ctx, promotion) : approvalCardText({
     toolName: ctx.tc.name, args: ctx.args, sessionId: ctx.sessionId, destructive, policyReason: ctx.policyApprovalReason, line: ctx.approvalContext,
-    review: review ? { context: reviewCardContext(publishOps[0], review, ctx.approvalContext), preview: reviewPreview(publishOps[0], review) } : undefined,
+    review: review ? { context: `${asksForPastedSecret(ctx) ? `${ctx.policyApprovalReason} ` : ""}${reviewCardContext(publishOps[0], review, ctx.approvalContext)}`, preview: reviewPreview(publishOps[0], review) } : undefined,
   });
   const outcome: ApprovalOutcome = granted ? { approved: true, grantId: granted } : !ctx.onEvent ? { approved: false } : await getApprovalManager().requestApprovalDetailed({
     toolName: ctx.tc.name,

@@ -52,6 +52,7 @@ import { amberHoldText, needsUserYes, redFixText, reviewCardContext, reviewNoteF
 import { statusOf, withNote } from "../tools/result-helpers.js";
 import { withKeyFindings } from "./publish-key-findings.js";
 import { inboxPublishFollowUps } from "../inbox/publish-follow-ups.js";
+import { withoutHidden } from "../hidden-on-cards.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("tool-execution.publish-review-gate");
@@ -134,7 +135,10 @@ function progress(ctx: ToolCallContext, message: string): void {
 export async function publishReviewGate(ctx: ToolCallContext, ops: PublishOperation[]): Promise<PublishGateOutcome> {
   const complete = depsOverride?.computeChangeSet && depsOverride.runReview && depsOverride.recall && depsOverride.summarize;
   const deps: GateDeps = complete ? (depsOverride as GateDeps) : { ...(await realDeps()), ...depsOverride };
-  const op = ops[0];
+  // The command can hold a password the user pasted: nothing told of it here, the
+  // change set handed to the reviewer included, shows that.
+  const shown = <T>(value: T): T => withoutHidden(ctx.sessionId || "default", value);
+  const op = shown(ops[0]);
   const endWait = beginApprovalWait();
   const startedAt = Date.now();
   const ticker = setInterval(() => {
@@ -144,11 +148,12 @@ export async function publishReviewGate(ctx: ToolCallContext, ops: PublishOperat
   let review: PublishReview;
   try {
     progress(ctx, `Working out exactly what ${op.label} would ship…`);
-    const changeSet = await deps.computeChangeSet(ops);
+    const whole = await deps.computeChangeSet(ops);
+    const changeSet = shown(whole);
     if (changeSet.parts.length > 0) progress(ctx, `Fresh-context review of ${deps.summarize(changeSet)}…`);
     // Key-shaped text the change adds is a finding of its own, cached verdict
     // or fresh (publish-key-findings.ts).
-    review = withKeyFindings(await reviewFor(ctx, changeSet, deps), changeSet);
+    review = shown(withKeyFindings(await reviewFor(ctx, changeSet, deps), whole));
   } finally {
     clearInterval(ticker);
     endWait();

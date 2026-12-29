@@ -48,7 +48,7 @@ import { containsHarnessMarker } from "../harness-text.js";
 import { sentByOf } from "../sent-by.js";
 import { userAuthoredRequest } from "../slash-commands.js";
 import { learnableParts, turnStarterOf, typedMidTurnOf, type TurnStarter } from "../session/turn-starter.js";
-import { outsidePastes, wordsIn } from "../session/typed-parts.js";
+import { outsidePastes, pastedTextOf, wordsIn } from "../session/typed-parts.js";
 import { shellDeletes, shellDeleteTargets } from "../security/layer/shell-delete-targets.js";
 import { commandsBashRuns } from "../security/layer/shell-source-text.js";
 import { andList } from "./approval-card-text.js";
@@ -212,7 +212,8 @@ export function rowWords(row: ChatCompletionMessageParam): RowParts<string> | nu
  *  command, less what they typed after its name, which its instructions repeat. */
 function without(whole: string, typed: readonly string[]): string {
   let rest = whole;
-  for (const piece of [...typed].reverse()) {
+  for (const named of [...typed].reverse()) {
+    const piece = rest.includes(named) ? named : pastedTextOf(named) ?? named;
     const at = rest.lastIndexOf(piece);
     const asked = piece.replace(/^\/\S+\s*/, "");
     if (at !== -1) rest = `${rest.slice(0, at)}\n${rest.slice(at + piece.length)}`;
@@ -336,6 +337,15 @@ const stretches = (words: readonly Said[]): string[] => words.flatMap(({ text })
 /** What the owner typed (typedMessages), as one text without its pastes. */
 export function ownerTyped(ctx: TypedIn, span: "turn" | "chat" = "chat"): string {
   return outsidePastes(spanOf(typedMessages(ctx), span).map(({ text }) => text).filter(Boolean).join("\n")).join("\n");
+}
+
+/** ownerTyped of the chat, and the messages of theirs that hold a paste, pastes in:
+ *  only those on record, so a block in a row that says nothing of its writer stays
+ *  nobody's word. */
+export function ownerTypedAndPasted(ctx: TypedIn): { typed: string; pasted: string } {
+  const chat = typedMessages(ctx).chat();
+  const joined = (words: readonly Said[]): string => words.map(({ text }) => text).filter(Boolean).join("\n");
+  return { typed: outsidePastes(joined(chat)).join("\n"), pasted: joined(chat.filter((w) => w.onRecord && outsidePastes(w.text).length > 1)) };
 }
 
 /** What the owner typed (typedMessages), in the stretches they typed it in: one for

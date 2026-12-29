@@ -139,6 +139,32 @@ export function knownSecretShellBlockReason(toolName: string, args: unknown, use
   );
 }
 
+/**
+ * The known values a call would use that the user only pasted, each as it stands in
+ * the call (`sent`, plain or encoded): the user is asked first (pasted-secret-gate.ts).
+ * Only where a typed one makes a difference: on a command line that reaches past
+ * this machine, and in what a tool sends. `words` is read only for a call that
+ * carries a known value at all: a long chat's pastes are megabytes.
+ */
+export function onlyPastedSecrets(toolName: string, args: unknown, words: () => { typed: string; pasted: string }): Array<{ value: string; sent: string[] }> {
+  const shell = hasCapability(toolName, "shell");
+  if (!shell && !hasCapability(toolName, "egress")) return [];
+  const payload = shell ? shellCommandPayload(args) : textsIn(args).join("\n");
+  const carried = scanKnownSecretValues(payload).filter((m) => canClearSecret(m, "user-typed")).map((m) => payload.slice(m.startIndex, m.endIndex));
+  if (carried.length === 0) return [];
+  const { typed, pasted } = words();
+  if (!pasted || (shell && !knownSecretShellBlockReason(toolName, args, typed))) return [];
+  const own = knownSecretsIn(typed);
+  return knownSecretsIn(pasted).filter((value) => !own.includes(value))
+    .map((value) => ({ value, sent: carried.filter((sent) => carriesOnly(sent, [value])) })).filter(({ sent }) => sent.length > 0);
+}
+
+/** Every text in a call's arguments, however deep. */
+function textsIn(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  return value && typeof value === "object" ? Object.values(value).flatMap(textsIn) : [];
+}
+
 /** The blocked envelope for knownSecretShellBlockReason — the outbound scan's
  *  own layer and blocked_by, so the chat renders a content block, never a
  *  connectivity failure. Null when the command carries no known value. */

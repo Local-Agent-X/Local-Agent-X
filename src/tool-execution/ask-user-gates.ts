@@ -24,6 +24,7 @@ import type { ToolCallContext } from "./context.js";
 import { currentHumanText, ownerNaming, ownerTypedPieces } from "./unnamed-delete-gate.js";
 import { ownerMayWrite } from "./owner-may-write.js";
 import { privateContentGate } from "./private-content-gate.js";
+import { pastedSecretGate } from "./pasted-secret-gate.js";
 import { figureCheckSendGate } from "./figure-check-send-gate.js";
 import { controlFileGate } from "./control-file-gate.js";
 import { claimClashGate } from "./claim-clash-gate.js";
@@ -59,6 +60,7 @@ export async function toolConfirmationGate(ctx: Pick<ToolCallContext, "tool" | "
 
 export async function askUserGates(ctx: ToolCallContext): Promise<void> {
   await privateContentGate(ctx);
+  await pastedSecretGate(ctx);
   figureCheckSendGate(ctx);
   controlFileGate(ctx);
   await claimClashGate(ctx);

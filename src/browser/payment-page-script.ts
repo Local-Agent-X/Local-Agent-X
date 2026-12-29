@@ -41,8 +41,8 @@ export type PressRead = string;
 
 const words = (re: RegExp): string => `new RegExp(${JSON.stringify(re.source)})`;
 
-/** The tags that hold a card's field or a document of their own. */
-export const FIELDS_AND_FRAMES = ["input", "select", "iframe", "frame", "object", "embed"] as const;
+/** The tags that hold a field or a document of their own. */
+export const FIELDS_AND_FRAMES = ["input", "select", "textarea", "iframe", "frame", "object", "embed"] as const;
 
 /** The browser's own way to each answer, whatever the page names its fields. */
 const ASK = `
@@ -220,6 +220,9 @@ const PRESS = `(target, how) => {
   };
 }`;
 
+/** A read of a document's own (filled-fields.ts), asked the browser's own way. */
+export const readIn = (body: string): PressRead => `(keep) => {${ASK} ${body} }`;
+
 /** One document's card fields and frames, with no press in it. */
 export const READ_SURFACE: PressRead = `(keep) => {${ASK} keep.pressed = null; const { url, card, frames } = (${SURFACE})(); return { url, card, frames }; }`;
 
@@ -237,9 +240,9 @@ export function pressAtPoint(x: number, y: number): PressRead {
     root = shadowOf(el);
   }
   if (isFrame(tagOf(el))) {
-    // A frame drawn larger or smaller than it is laid out.
-    const r = boxOf(el), sx = r.width / el.offsetWidth || 1, sy = r.height / el.offsetHeight || 1;
-    inside = { x: (lx - r.left) / sx - el.clientLeft, y: (ly - r.top) / sy - el.clientTop };
+    // A frame drawn larger or smaller than it is laid out, its page past its border and padding.
+    const r = boxOf(el), sx = r.width / el.offsetWidth || 1, sy = r.height / el.offsetHeight || 1, pad = getComputedStyle(el);
+    inside = { x: (lx - r.left) / sx - el.clientLeft - (parseFloat(pad.paddingLeft) || 0), y: (ly - r.top) / sy - el.clientTop - (parseFloat(pad.paddingTop) || 0) };
   }
   return { ...(${PRESS})(el || htmlOf(own), "click"), at: inside };
 }`;

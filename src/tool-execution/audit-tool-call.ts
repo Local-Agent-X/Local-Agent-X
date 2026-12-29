@@ -21,7 +21,7 @@ import { budgetReadResult } from "./read-budget.js";
 import type { Phase, ToolCallContext } from "./context.js";
 import { CONTINUE } from "./context.js";
 import { mediaRefOf, toolMessage } from "./tool-message-carry.js";
-import { whyWithheld } from "./withheld-result.js";
+import { standingBefore, whyWithheld } from "./withheld-result.js";
 import { resolveContextWindow } from "../context-manager/model-windows.js";
 import { toolManifestTokens } from "../context-manager/request-fit.js";
 import { DEFAULT_MAX_RESULT_CHARS, READ_MAX_RESULT_CHARS, SHELL_MAX_RESULT_CHARS, toolResultCapChars } from "../context-manager/tool-result-cap.js";
@@ -63,11 +63,12 @@ export function threatBlockMessage(reason: string | undefined): string {
 
 // The engine judges what came back; in a restricted chat the agent then gets no
 // outside call's result (withheld-result.ts).
-function evaluateThreat(ctx: ToolCallContext): void {
+async function evaluateThreat(ctx: ToolCallContext): Promise<void> {
+  // First: a worker gets its engine there once its chat is restricted.
+  const before = await standingBefore(ctx);
   const { threatEngine, tc, args } = ctx;
   if (!threatEngine) return;
   const result = ctx.result!;
-  const restrictedBefore = threatEngine.isRestricted();
   // The outbound guard already judged this send before it ran; the two
   // reasons it passes one that are the user's call carry over, so the
   // engine does not re-judge them as exfiltration.
@@ -89,7 +90,7 @@ function evaluateThreat(ctx: ToolCallContext): void {
       },
     };
   }
-  const withheld = whyWithheld(ctx, restrictedBefore);
+  const withheld = whyWithheld(ctx, before, threat.blocked || threat.lateEvidence === true);
   if (withheld !== null) {
     ctx.result = {
       content: `WITHHELD: ${withheld}`,
@@ -97,7 +98,7 @@ function evaluateThreat(ctx: ToolCallContext): void {
       status: "blocked",
       metadata: {
         layer: "threat", userHint: USER_HINTS.threatWithheld,
-        recovery: "Outside calls give no result in this session while the threat monitor holds them back, so do not repeat this one to get it. Continue with work that does not need them, and tell the user what is waiting.",
+        recovery: "This result stays withheld, so do not repeat the call to get it. Outside calls the restriction covers ask the user on a card first. Continue with work that does not need them, and tell the user what is waiting.",
       },
     };
   }
@@ -360,7 +361,7 @@ export function attributePluginRefusal(ctx: ToolCallContext): void {
 export const auditPhase: Phase = async (ctx) => {
   attributePluginRefusal(ctx);
   recordSavedFiles(ctx);
-  evaluateThreat(ctx);
+  await evaluateThreat(ctx);
   // The budget first: what is recorded as shown is what was delivered.
   applyBudget(ctx);
   recordDeliveredSighting(ctx);

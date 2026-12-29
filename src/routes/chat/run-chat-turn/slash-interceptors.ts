@@ -86,9 +86,18 @@ export async function handleApproveCommand(
   // ordinary /approve is unchanged.
   const { recoverSessionBreach } = await import("../../../threat/canaries.js");
   const breachRecovered = recoverSessionBreach(sessionId, reason);
+  // Any other leak restriction ends here too; the card that asks says so.
+  const { endRestriction } = await import("../../../threat/chat-restriction.js");
+  const restrictionEnded = endRestriction(sessionId);
+  // And on what works for this chat: nobody can write /approve to a worker.
+  const { errandsOf } = await import("../../../browser/session-owner-registry.js");
+  for (const worker of errandsOf(sessionId)) {
+    recoverSessionBreach(worker, reason);
+    endRestriction(worker);
+  }
   const breachNote = breachRecovered
     ? `\n\nConfirmed-breach (canary) restriction lifted by your authorization, and this session's canary tripwires were re-minted.`
-    : "";
+    : restrictionEnded ? "\n\nThe security restriction on this chat is over: outside calls no longer wait for you." : "";
   // Layer C: record the last blocked pattern's fingerprint into the
   // trust ledger so future sessions auto-allow without /approve.
   let ledgerNote = "";

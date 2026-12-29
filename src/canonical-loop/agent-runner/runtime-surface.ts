@@ -8,6 +8,7 @@ import { RBACManager, type Role } from "../../rbac.js";
 import { SecurityLayer } from "../../security/index.js";
 import { ThreatEngine } from "../../threat/threat-engine.js";
 import { isSessionBreached } from "../../threat/canaries.js";
+import { restrictionOf } from "../../threat/chat-restriction.js";
 import { loadToolPolicy, type ToolPolicy } from "../../tool-policy/index.js";
 import { TOOL_POLICIES } from "../../tool-policy/tool-policies.data.js";
 import { matchGlob } from "../../tool-policy/matchers.js";
@@ -71,10 +72,10 @@ export interface OpToolRuntimeOptions {
   signal?: AbortSignal;
 }
 
-/** A worker has no threat engine of its own. One started for a chat paused after
- *  a caught canary needs it: the engine is what judges its outside calls. */
+/** A worker has no threat engine of its own. One started for a chat restricted
+ *  after a leak needs it: the engine is what judges its outside calls. */
 function engineForCaughtCanary(sessionId: string): ThreatEngine | undefined {
-  return isSessionBreached(sessionId) ? new ThreatEngine(getLaxDir(), sessionId) : undefined;
+  return isSessionBreached(sessionId) || restrictionOf(sessionId) ? new ThreatEngine(getLaxDir(), sessionId) : undefined;
 }
 
 /**

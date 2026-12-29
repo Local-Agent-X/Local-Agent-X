@@ -281,7 +281,8 @@ export function decodedPayloadViews(text: string): string[] {
   if (norm !== text) views.push(norm);
 
   for (const p of peelEncodedRuns(text)) for (const v of p.views) views.push(v);
-  return views;
+  // A web form writes a space as `+`, so its words run together in every view above.
+  return [...views, ...views.filter((v) => v.includes("+")).map((v) => v.replace(/\+/g, " "))];
 }
 
 export type { ScanResult };

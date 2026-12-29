@@ -67,6 +67,8 @@ const ASKS: Record<string, Listed> = {
   "src/self-edit/exfil-scan.ts": { uses: ["secretsWithEffect"], asks: ["hold:self-edit"], reads: NAMES_IT },
   "src/threat/classification.ts": { uses: ["CREDENTIAL_KEY_NAMES", "CREDENTIAL_PATTERNS", "catalogMatches", "classifyData", "isVendorsKey"], asks: ["restrict:result"], reads: ["CredentialPattern.type compared"], ownPatterns: 1, why: "scores every key shape of the catalog, and shorter JWTs than it takes; what stands after a label has a guard of its own here, stricter than the catalog's, since a false alarm costs the chat its network" },
   "src/threat/tool-chain.ts": { uses: ["unvouchedSecretMatches"], asks: ["restrict:sent"], reads: NAMES_IT },
+  "src/tool-execution/typed-passwords.ts": { uses: ["isPlainValue", "isStrongValue"], asks: [], ownPatterns: 1, why: "in a chat restricted after a leak, what the owner typed as a password stays in, and what could be one is said on the card" },
+  "src/tool-execution/carried-private.ts": { uses: ["namesCredential", "scanForSecrets", "secretsWithEffect"], asks: ["refuse:bytes", "send"], why: "in a chat restricted after a leak, a field named for a password stays in whatever its value rests on" },
   "src/tool-execution/command-files.ts": { uses: ["envCredentials"], asks: ["hide:beside-template", "withhold:reshaped"] },
   "src/tool-execution/env-mask.ts": { uses: ["nameHoldsCredential"], asks: ["hide:output", "remember:env-file"], why: "a name beside a file's own value says where that value is printed" },
   "src/tool-execution/held-secret-write-gate.ts": { uses: ["heldSecretsIn", "isStoredSetting", "knownEvidence"], asks: ["refuse:write"], why: "a vault entry that is plainly a setting may be written" },

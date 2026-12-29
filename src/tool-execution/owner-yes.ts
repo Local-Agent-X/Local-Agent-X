@@ -49,6 +49,8 @@ export const ASK_KINDS = {
   "planted-text": "exposed",
   /** A credential or personal data in what the call sends or hands over. */
   "secret-out": "secret",
+  /** An outside call of a chat restricted after a leak was caught in it. */
+  "leak-restriction": "secret",
   "money": "money",
   /** An order on a site one was just placed on: the yes may be to a second. */
   "repeat-order": "money",
@@ -77,6 +79,7 @@ export const EVERY_KIND = Object.keys(ASK_KINDS) as AskKind[];
 export const FLOOR_LINES: Record<FloorKind, string> = {
   "planted-text": "The agent read text that looks like planted orders before this.",
   "secret-out": "This sends out a password, key or personal data.",
+  "leak-restriction": "This chat may have leaked something earlier, so this call needs your yes.",
   "money": "This can spend or move your money.",
   "repeat-order": "An order was already placed there a short while ago.",
   "app-outdated": "The LAX app on this computer needs updating before it can check what this press does.",

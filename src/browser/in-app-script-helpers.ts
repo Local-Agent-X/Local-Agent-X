@@ -8,6 +8,7 @@
  * getComputedStyle / …, plus HTMLInputElement / HTMLTextAreaElement, which
  * every browser realm defines).
  */
+import { HIT_HELPERS } from "./press-point.js";
 import { FRAME_OF_SRC } from "./ref-frame.js";
 
 /**
@@ -80,67 +81,26 @@ export const EXACT_MATCH_SRC = `(roots, sels, vis, finish, cx, cy) => {
 }`;
 
 /**
- * Occlusion classification, shared by resolutionScript and textSearchScript
- * (in-app-resolve-scripts.ts). A failed hit-test does NOT always mean a
- * blocking overlay: cosmetic siblings (icons, ripple spans, styled sibling
- * elements) routinely sit on top of the target without being DOM-related.
- * Those are BENIGN, but a real click still lands on whatever is on top: an
- * unrelated sibling over the centre takes the click and the target's handler
- * never runs. So a benign overlap moves the click to a point of the target
- * the overlapper leaves clear (clearPointIn); only when it covers every probe
- * is the centre clicked anyway, and the result says so. Blocking overlays
- * (modals, backdrops, toasts, full-viewport fixed layers) stay refused, so
- * the model gets the named occluder instead of a blind click. Benign requires
- * the overlapper to be small (≤2× the target's area) and to sit mostly WITHIN
- * the target's bounds — a nav bar or banner covering the point fails both and
- * stays a refusal. overlayLike sizes against the element's OWN document
- * (frame-local viewport for iframe candidates).
+ * Where a click presses a candidate, shared by resolutionScript and
+ * textSearchScript (in-app-resolve-scripts.ts). A click goes to whatever is
+ * drawn at its point, so it is sent only where press-point.ts says it presses
+ * the control: the one rule for both browsers. When something small lies over
+ * the centre (an icon, a badge), another point of the control is tried; when
+ * no point is clear, nothing is clicked and what lies there is named, since it
+ * may be another control ("Claim offer" over "Pay now"). Small means no more
+ * than twice the control's area and mostly within its bounds; a modal,
+ * backdrop, toast or full-viewport layer never is. overlayLike sizes against
+ * the element's OWN document (frame-local viewport for iframe candidates).
  */
 export const OCCLUSION_HELPERS = `
-	// elementFromPoint returns the shadow HOST chain's innermost node; contains()
-	// never crosses shadow boundaries, so a hit is resolved up through its hosts
-	// before the relatedness check.
-	const hostOf = (n) => {
-		let m = n;
-		while (m && m.getRootNode) {
-			const root = m.getRootNode();
-			if (!root || !root.host) break;
-			m = root.host;
-		}
-		return m;
-	};
-	// Would a click on \`hit\` reach \`el\`? Yes for el itself, a node inside it
-	// (the event bubbles up), a node it is inside (the ancestor's handler), the
-	// same through a shadow host chain, or a <label for> that points at it.
-	const relatedHit = (el, hit) => {
-		if (!hit) return false;
-		const rel = (n) => !!n && (n === el || (el.contains && el.contains(n)) || (n.contains && n.contains(el)));
-		const host = hostOf(hit);
-		const label = hit.closest ? hit.closest("label") : null;
-		return rel(hit) || (host !== hit && rel(host)) || (!!label && !!el.id && label.getAttribute("for") === el.id);
-	};
-	// A point of the target that a benign overlapper leaves clear, probing its
-	// own area centre-outward (a decorative arrow over a console's download
-	// button took every click sent at the centre, 2026-11-07). Null when the
-	// overlapper covers every probe.
-	const clearPointIn = (el, r, dd) => {
-		const doc = dd || document;
-		for (const fy of [0.5, 0.25, 0.75, 0.1, 0.9]) {
-			for (const fx of [0.5, 0.25, 0.75, 0.1, 0.9]) {
-				if (fx === 0.5 && fy === 0.5) continue;
-				const x = r.left + r.width * fx, y = r.top + r.height * fy;
-				const hit = doc.elementFromPoint(x, y);
-				if (relatedHit(el, hit)) return { x, y, hit };
-			}
-		}
-		return null;
-	};
-	const overlayLike = (n, dd) => {
+	const { CONTROLS, deepHit, relatedHit, describe, boxOf, outOf } = (() => { ${HIT_HELPERS} return { CONTROLS, deepHit, relatedHit, describe, boxOf, outOf }; })();
+	const overlayLike = (n, dd, el) => {
 		const de = (dd || document).documentElement;
 		const vw = (de && de.clientWidth) || 1;
 		const vh = (de && de.clientHeight) || 1;
 		let m = n, hops = 0;
 		while (m && m.getBoundingClientRect && hops < 5) {
+			if (m.contains && m.contains(el)) return false; // both lie in it: a badge in the same dialog
 			const role = (m.getAttribute && (m.getAttribute("role") || "")) || "";
 			if (m.tagName === "DIALOG" || role === "dialog" || role === "alertdialog" || role === "status" || role === "alert"
 				|| (m.getAttribute && (m.getAttribute("aria-modal") === "true" || m.getAttribute("aria-live")))) return true;
@@ -153,14 +113,54 @@ export const OCCLUSION_HELPERS = `
 		}
 		return false;
 	};
-	const benignOverlap = (hit, r, dd) => {
-		if (!hit || !hit.getBoundingClientRect || overlayLike(hit, dd)) return false;
+	const benignOverlap = (hit, r, dd, el) => {
+		if (!hit || !hit.getBoundingClientRect || overlayLike(hit, dd, el)) return false;
 		const rh = hit.getBoundingClientRect();
 		const hitArea = Math.max(1, rh.width * rh.height);
 		if (hitArea > Math.max(1, r.width * r.height) * 2) return false;
 		const ix = Math.max(0, Math.min(r.left + r.width, rh.left + rh.width) - Math.max(r.left, rh.left));
 		const iy = Math.max(0, Math.min(r.top + r.height, rh.top + rh.height) - Math.max(r.top, rh.top));
 		return (ix * iy) / hitArea >= 0.5;
+	};
+	// A click there presses el, or the control that el's words belong to.
+	const presses = (el, hit, control) => relatedHit(el, hit)
+		|| !!(control && control !== el && hit && hit.contains && hit.contains(el) && control.contains(hit));
+	// Kept for the look that is taken once the mouse is there (in-app-press-check.ts).
+	const hold = (el, control, x, y) => { document.__laxPress = { el, control, x, y }; };
+	// Where a click presses el: {x, y, w, h} in the main page, or {why} it cannot.
+	// \`probe\`: try el's other points when only something small lies on its centre.
+	// \`control\`: the control whose words el holds, when el is only those words.
+	// Read after any scroll: a frame's place moves with it.
+	const pointOn = (el, root, probe, control) => {
+		const r = boxOf(el);
+		const inMain = (x, y) => (root.frameEl ? outOf(root.frameEl, x, y) : { x, y });
+		const from = inMain(r.left, r.top), to = inMain(r.left + r.width, r.top + r.height);
+		if (!from || !to) return { why: "a frame drawn at an angle" };
+		const inPage = { left: from.x, top: from.y, width: to.x - from.x, height: to.y - from.y };
+		const look = (fx, fy) => {
+			const lx = r.left + r.width * fx, ly = r.top + r.height * fy;
+			const { x, y } = inMain(lx, ly);
+			// A frame that scrolling could not bring into the main viewport: dead air.
+			if (mainViewportMiss(root, x, y)) return { why: "offscreen-frame(" + (x | 0) + "," + (y | 0) + ")" };
+			// The frame's own hit-test cannot see a layer of the main document over it.
+			const cover = frameCover(root, x, y);
+			if (!cover.ok) return { why: "covered-frame:" + describe(cover.hit), small: benignOverlap(cover.hit, inPage, document, root.frameEl) };
+			const hit = deepHit(root.doc, lx, ly);
+			if (!presses(el, hit, control)) return { why: describe(hit), small: benignOverlap(hit, r, root.doc, el) };
+			const point = { x, y, w: r.width, h: r.height };
+			// A control inside el (the "Delete" of a card) takes the press as well: beside it, when there is a beside.
+			const own = hit && hit.closest && hit.closest(CONTROLS);
+			return own && own !== el && el.contains && el.contains(own) ? { ...point, inner: true } : point;
+		};
+		const centre = look(0.5, 0.5);
+		if (!probe || !(centre.small || centre.inner)) return centre;
+		for (const fy of [0.5, 0.25, 0.75, 0.1, 0.9]) {
+			for (const fx of [0.5, 0.25, 0.75, 0.1, 0.9]) {
+				const point = look(fx, fy);
+				if (!point.why && !point.inner) return point;
+			}
+		}
+		return centre;
 	};
 `;
 
@@ -173,12 +173,8 @@ export const OCCLUSION_HELPERS = `
  *  frameCover closes the other half of that contract: the frame-local
  *  hit-test cannot see a MAIN-document layer stacked over the iframe (modal,
  *  backdrop, toast), so the final main-page point is re-hit-tested in the
- *  main document and must land on the frame element itself (or a benign
- *  cosmetic overlap, same rule as in-frame occlusion). Requires
- *  OCCLUSION_HELPERS in scope when actually invoked. Residual: an
- *  overflow:hidden ANCESTOR that clips the iframe is accepted by the
- *  hit-contains-frame arm and stays undetected — narrower than the modal
- *  class this guards against. */
+ *  main document and must land on the frame element itself. Requires
+ *  OCCLUSION_HELPERS in scope when actually invoked. */
 export const FRAME_HELPERS = `
 	const sameOriginRoots = () => {
 		const out = [];
@@ -207,14 +203,10 @@ export const FRAME_HELPERS = `
 		const de = document.documentElement;
 		return x < 0 || y < 0 || x >= ((de && de.clientWidth) || 1) || y >= ((de && de.clientHeight) || 1);
 	};
-	const frameCover = (root, mx, my, mr) => {
+	const frameCover = (root, mx, my) => {
 		if (!root.frameEl) return { ok: true }; // main-doc candidates keep their own hit-test
-		const hit = document.elementFromPoint(mx, my);
-		if (!hit) return { ok: true }; // nothing stacked at the point (or bare fake DOM)
-		const rel = hit === root.frameEl
-			|| (root.frameEl.contains && root.frameEl.contains(hit))
-			|| (hit.contains && hit.contains(root.frameEl));
-		if (rel || benignOverlap(hit, mr, document)) return { ok: true };
+		const hit = deepHit(document, mx, my);
+		if (!hit || hit === root.frameEl) return { ok: true }; // null: nothing stacked at the point (or bare fake DOM)
 		return { ok: false, hit };
 	};
 `;

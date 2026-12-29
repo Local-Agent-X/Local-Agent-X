@@ -88,15 +88,16 @@ export function rememberFact(
   if (bulletSpansLines(bullet)) {
     return { ok: false, error: "fact must be a single line (one fact per remember call)" };
   }
-  // A current fact that already says this is the answer: a second copy in
-  // other words is what filled memory with repeats (fact-repeats.ts). It is
+  // A current fact that already says this, word for word, is the answer: such
+  // copies are what filled memory with repeats (fact-repeats.ts). It is
   // reinforced, as a fact that came up again, and nothing new is saved.
   const sourceFile = opts?.sourceFile ?? "agent-tool";
   const entities = deriveEntitySlugs(trimmed, [], loadKnownEntitySlugs(db));
   const source = sourceToStore(sourceFile, opts?.promotion);
-  const same = sameTextBacked(db, parseFactLine(bullet.slice(2))?.content ?? trimmed, source, opts?.promotion);
+  const asStored = parseFactLine(bullet.slice(2))?.content ?? trimmed;
+  const same = sameTextBacked(db, asStored, source, opts?.promotion);
   const said = same?.fact ?? findRepeatOf(db, hasFts, {
-    content: trimmed, entities, provenance: opts?.promotion?.origin ?? null, sourceFile: source.sourceFile,
+    content: asStored, entities, provenance: opts?.promotion?.origin ?? null, sourceFile: source.sourceFile,
   });
   if (said?.id !== undefined) {
     // The save was asked for and answered: its capability is checked and spent
@@ -138,17 +139,14 @@ function autoInvalidateContradicting(
   const candidates = findCandidatesForContradictionCheck(db, newFact);
   if (candidates.length === 0) return;
 
-  // findContradictions wants oldest → newest (exclusive-slot pairs keep the
-  // newer side): candidates come back last_updated DESC, so reverse them and
-  // append the just-inserted fact last. subjectHint resolves implicit
-  // subjects ("works at Google" with the entity held out of content).
-  const items = [
-    ...candidates.slice().reverse().map(c => ({
-      text: c.content, payload: c.id!, subjectHint: c.entities[0],
-    })),
-    { text: newFact.content, payload: newId, subjectHint: newFact.entities[0] },
-  ];
-  const pairs = findContradictions(items);
+  // Each older fact is judged against the new one alone, the new one last
+  // (findContradictions wants oldest → newest). A save says nothing about two
+  // facts that were both here before it: judged together, "likes jazz" ended
+  // "eats fish", the user's correction of "never eats fish", because between
+  // those two the negation wins. subjectHint resolves implicit subjects
+  // ("works at Google" with the entity held out of content).
+  const added = { text: newFact.content, payload: newId, subjectHint: newFact.entities[0] };
+  const pairs = candidates.flatMap(c => findContradictions([{ text: c.content, payload: c.id!, subjectHint: c.entities[0] }, added]));
   for (const p of pairs) {
     if (p.drop === newId) continue; // never invalidate the fact we just inserted
     // A heuristic, not a decision: word overlap plus a negation word anywhere.

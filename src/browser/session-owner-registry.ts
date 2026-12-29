@@ -232,6 +232,10 @@ export function errandRootOf(sessionId: string): string | undefined {
   return getSessionOwner(sessionId)?.errandRootId;
 }
 
+/** The sessions working for `chatId` now. */
+export const errandsOf = (chatId: string): string[] =>
+  [...registry].filter(([, owner]) => owner.errandRootId === chatId).map(([sessionId]) => sessionId);
+
 export function getSessionOwner(sessionId: string): SessionOwner | undefined {
   return registry.get(sessionId || DEFAULT_BROWSER_SESSION_ID);
 }

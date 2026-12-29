@@ -138,10 +138,18 @@ describe("a resolver's background guess cannot end what the user said", () => {
   it("a refused change that only repeats a current fact saves nothing", async () => {
     const slip = seed("@Odalys keeps her sailboat, the Kestrel Nine, at slip 14 in Port Avila", "user_statement");
     vi.mocked(resolveFact).mockResolvedValueOnce({ op: "UPDATE", targetId: slip, reason: "new info about sailboat location" });
-    const { facts } = await memory.retainSmart("- W User's cousin @Odalys keeps her sailboat, the Kestrel Nine, at slip 14 in Port Avila", "auto-extract");
+    const { facts } = await memory.retainSmart("- W @Odalys keeps her sailboat, the Kestrel Nine, at slip 14 in Port Avila.", "auto-extract");
     expect(live(slip)).toBe(true);
     expect(facts).toHaveLength(0);
     expect(liveCount()).toBe(1);
+  });
+
+  it("a refused change that adds a word to a current fact is kept beside it", async () => {
+    const slip = seed("@Odalys keeps her sailboat, the Kestrel Nine, at slip 14 in Port Avila", "user_statement");
+    vi.mocked(resolveFact).mockResolvedValueOnce({ op: "UPDATE", targetId: slip, reason: "new info about sailboat location" });
+    await memory.retainSmart("- W User's cousin @Odalys keeps her sailboat, the Kestrel Nine, at slip 14 in Port Avila", "auto-extract");
+    expect(live(slip)).toBe(true);
+    expect(liveCount()).toBe(2);
   });
 
   it("a refused change written in another script is kept, not read as repeating a current fact", async () => {

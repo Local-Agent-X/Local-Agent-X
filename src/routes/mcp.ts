@@ -1,6 +1,8 @@
 import type { RouteHandler } from "../server-context.js";
 import { jsonResponse, readBody, safeErrorMessage } from "../server-utils.js";
 import { toolMessageResult } from "../tool-execution/tool-message-carry.js";
+import { getLaxDir } from "../lax-data-dir.js";
+import { ThreatEngine } from "../threat/threat-engine.js";
 import { hiddenFrom, readsStamp } from "../tool-registry.js";
 
 // Tools deliberately NOT exposed to the MCP bridge (= the chat supervisor
@@ -125,7 +127,7 @@ export const handleMcpRoutes: RouteHandler = async (method, url, req, res, ctx, 
           toolMap,
           ctx.security,
           ctx.toolPolicy,
-          undefined, // threatEngine
+          new ThreatEngine(getLaxDir(), sessionId), // the chat's restriction holds here too
           ctx.rbac,
           "operator",
           sessionId,

@@ -6,7 +6,7 @@
  *
  *   - ADD:    insert as a new fact (no conflict with existing knowledge)
  *   - UPDATE: supersedes a specific existing fact (invalidate old, insert new)
- *   - DELETE: the new info says the old fact is no longer true (invalidate, don't insert)
+ *   - DELETE: the new info says the old fact is no longer true (invalidate old, insert new)
  *   - NOOP:   the new "fact" is duplicate or contradicted by stronger existing evidence
  *
  * Design principles:

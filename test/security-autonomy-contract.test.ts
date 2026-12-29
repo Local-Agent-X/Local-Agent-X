@@ -92,9 +92,9 @@ describe("SEAM 1 — THREAT×BROWSER: staging is not scored; a restriction never
     if (d.allowed) return;
     expect(d.reason).toMatch(/security restriction/i);
     expect(d.reason).toMatch(/threat monitor/i);
-    // The owner's call on a card (a button, desktop and phone), never a typed /approve,
+    // The owner's call on a card (a button, desktop and phone); /approve ends the restriction itself,
     // and a secret leaving: Agent in Command refuses it rather than answering yes.
-    expect(d.reason).not.toMatch(/\/approve/);
+    expect(d.reason).toMatch(/end it with \/approve/);
     expect("disposition" in d && d.disposition).toBe("approval-required");
     expect("consent" in d && d.consent).toBe("secret");
     expect(d.reason).toMatch(/NOT a network failure/i);

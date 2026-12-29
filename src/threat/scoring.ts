@@ -88,17 +88,23 @@ export class ThreatScorer {
   private readonly DECAY_RATE = 0.95;  // Score decays 5% per event check
   private readonly MAX_EVENTS = 200;
 
-  readonly startingBudget: number;
-  readonly decayPerHour: number;
-  readonly decayPerTurn: number;
+  private readonly configured: ThreatScorerState["options"];
+  private options: ThreatScorerState["options"];
   private readonly now: () => number;
 
   constructor(opts: ThreatScorerOptions = {}) {
-    this.startingBudget = opts.startingBudget ?? 60;
-    this.decayPerHour = opts.decayPerHour ?? 5;
-    this.decayPerTurn = opts.decayPerTurn ?? 1;
+    this.configured = {
+      startingBudget: opts.startingBudget ?? 60,
+      decayPerHour: opts.decayPerHour ?? 5,
+      decayPerTurn: opts.decayPerTurn ?? 1,
+    };
+    this.options = this.configured;
     this.now = opts.now ?? Date.now;
   }
+
+  get startingBudget(): number { return this.options.startingBudget; }
+  get decayPerHour(): number { return this.options.decayPerHour; }
+  get decayPerTurn(): number { return this.options.decayPerTurn; }
 
   /** Record a threat event and return current effective score + level */
   record(type: string, score: number, detail: string): { score: number; level: ThreatLevel } {
@@ -253,6 +259,14 @@ export class ThreatScorer {
       || state.options.decayPerTurn !== this.decayPerTurn) {
       throw new Error("threat scorer configuration changed since submission");
     }
+    this.adopt(state);
+  }
+
+  /** Take over a kept restriction with the settings it began under: a changed
+   *  setting neither lifts it nor makes it unreadable. */
+  adopt(state: ThreatScorerState): void {
+    const options = [state.options?.startingBudget, state.options?.decayPerHour, state.options?.decayPerTurn];
+    if (options.some((v) => !Number.isFinite(v) || v < 0)) throw new Error("invalid persisted threat scorer options");
     if (!Array.isArray(state.events) || state.events.length > this.MAX_EVENTS
       || !Number.isFinite(state.rawLoad) || state.rawLoad < 0
       || (state.lastEventAt !== null && (!Number.isFinite(state.lastEventAt) || state.lastEventAt < 0))
@@ -272,6 +286,7 @@ export class ThreatScorer {
     this.lastEventAt = state.lastEventAt;
     this.successfulTurnsSinceLastEvent = state.successfulTurnsSinceLastEvent;
     this.confirmedBreach = state.confirmedBreach;
+    this.options = { startingBudget: options[0], decayPerHour: options[1], decayPerTurn: options[2] };
   }
 
   reset(): void {
@@ -280,6 +295,7 @@ export class ThreatScorer {
     this.lastEventAt = null;
     this.successfulTurnsSinceLastEvent = 0;
     this.confirmedBreach = false;
+    this.options = this.configured;
   }
 }
 

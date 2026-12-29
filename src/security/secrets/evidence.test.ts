@@ -38,6 +38,7 @@ const EFFECTS: Record<SecretEffect, string> = {
   "refuse:tainted-command":             "xxx    ..     xxxxxxxx       ..    x",
   "refuse:wire":                        "xxx    ..     ........       ..    x",
   "refuse:attachment":                  "xxx    ..     xxxxxxxx       x.    x",
+  "refuse:bytes":                         "xxx    ..     xxxxxxxx       ..    x",
   "refuse:user-channel":                "xxx    ..     xxxxxxxx       x.    x",
   "refuse:screenshot":                  "xxx    ..     xxxxxxxx       ..    x",
   "refuse:screenshot-credential-field": "xxx    ..     xxxxxxxx       x.    x",

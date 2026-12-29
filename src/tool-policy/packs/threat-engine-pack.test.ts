@@ -94,14 +94,24 @@ describe("threat-engine pack — sink-scoped restriction (implicated sink evil.e
 
   it("ALLOWS navigation to an unimplicated domain (github.com)", async () => {
     const pack = makeThreatEnginePack(restrictedWithSink());
-    expect((await pack.evaluate(call("browser", { url: "https://github.com" }), CTX)).allowed).toBe(true);
+    expect((await pack.evaluate(call("browser", { action: "navigate", url: "https://github.com" }), CTX)).allowed).toBe(true);
     expect((await pack.evaluate(call("web_fetch", { url: "https://github.com/some/repo" }), CTX)).allowed).toBe(true);
   });
 
-  it("ALLOWS non-navigation browser actions (no url arg — pack can't see the current page)", async () => {
+  it.each([
+    ["another site", "https://github.com/some/repo", true],
+    ["the leak's site", "https://www.evil.example/form", false],
+    ["unknown", "", false],
+    ["not a site", "about:blank", false],
+  ])("judges a browser action by the page it acts on: %s", async (_what, open, allowed) => {
+    const pack = makeThreatEnginePack(restrictedWithSink(), { browserCurrentUrl: async () => open });
+    expect((await pack.evaluate(call("browser", { action: "snapshot" }), CTX)).allowed).toBe(allowed);
+    expect((await pack.evaluate(call("browser", { action: "click", selector: "#buy" }), CTX)).allowed).toBe(allowed);
+  });
+
+  it("covers a call that goes to a service or a person rather than a site", async () => {
     const pack = makeThreatEnginePack(restrictedWithSink());
-    expect((await pack.evaluate(call("browser", { action: "snapshot" }), CTX)).allowed).toBe(true);
-    expect((await pack.evaluate(call("browser", { action: "click", selector: "#buy" }), CTX)).allowed).toBe(true);
+    expect((await pack.evaluate(call("email_send", { to: "bo@example.com", subject: "s", body: "b" }), CTX)).allowed).toBe(false);
   });
 
   it("denies a URL-carrying call whose target host cannot be resolved (fail closed)", async () => {
@@ -141,8 +151,8 @@ describe("threat-engine pack — the deny message is truthful", () => {
     expect(d.reason).toMatch(/exfiltration/);
     expect(d.reason).toMatch(/evil\.example/);
     expect(d.reason).toMatch(/NOT a network failure/i);
-    // The owner's call on a card (a button, desktop and phone), never a typed /approve.
-    expect(d.reason).not.toMatch(/\/approve/);
+    // The owner's call on a card (a button, desktop and phone); /approve ends the restriction itself.
+    expect(d.reason).toMatch(/end it with \/approve/);
     expect("disposition" in d && d.disposition).toBe("approval-required");
     // It asks about a secret leaving: Agent in Command refuses it rather than answering yes.
     expect("consent" in d && d.consent).toBe("secret");

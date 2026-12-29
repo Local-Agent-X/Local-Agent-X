@@ -40,13 +40,14 @@ const current = (id: number) => (db().prepare("SELECT valid_to FROM facts WHERE 
 const count = () => (db().prepare("SELECT COUNT(*) AS n FROM facts").get() as { n: number }).n;
 
 describe("what counts as a repeat", () => {
-  it("is a statement an older fact fully says", () => {
-    expect(repeatsFact("User likes tea", { content: "User likes green tea" })).toBe(true);
+  it("is the same words in the same order, never a shorter copy", () => {
+    expect(repeatsFact("The user likes green tea.", { content: "User likes green tea" })).toBe(true);
+    expect(repeatsFact("User likes tea", { content: "User likes green tea" })).toBe(false);
     // Live pair, 2026-11-13.
     expect(repeatsFact(
       "Peter thinks of Primal as his friend and buddy rather than just an automated app.",
       { content: "Peter thinks of Primal as his friend and buddy rather than just an automated app, and has pushed back when other people told him otherwise" },
-    )).toBe(true);
+    )).toBe(false);
   });
 
   it("is never a statement with one word swapped, a different number, or a negation", () => {

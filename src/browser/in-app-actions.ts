@@ -37,6 +37,7 @@ import { execChecked } from "./in-app-observe.js";
 import { asExecResult } from "./in-app-scripts.js";
 import { resolutionScript, textSearchScript } from "./in-app-resolve-scripts.js";
 import { selectFillScript, stableFillScript } from "./in-app-fill-scripts.js";
+import { stillThere } from "./in-app-press-check.js";
 import { hasStableIds } from "./stable-ids.js";
 import { nowCalled, whyNone } from "./ref-fit.js";
 import { mayTick, TICK_MS } from "./name-marks.js";
@@ -151,11 +152,6 @@ export interface ResolvedTarget {
 	tag: string;
 	type: string;
 	editable: boolean;
-	/** Set when the hit-test landed on an unrelated-but-benign overlapping
-	 *  element (icon, ripple span, styled sibling): the click is dispatched at
-	 *  the point anyway — same element a human click would land on. Carries
-	 *  the overlapper's tag#id/.class for the result message. */
-	through?: string;
 }
 interface ResolveMiss {
 	found: false;
@@ -255,18 +251,16 @@ export async function resolveWithRetry(
 }
 
 export function viaMessage(ref: DurableRef, op: "click" | "fill" | "upload", hit: ResolvedTarget): string {
-	// A benign overlapper took the hit-test — say so, so an unexpected outcome
-	// reads as "clicked the thing on top" instead of a silent mystery.
-	const through = (hit.through ? ` (through overlapping ${hit.through})` : "") + nowCalled(hit.now);
+	const now = nowCalled(hit.now);
 	switch (hit.via) {
 		case "exact":
-			return `[${ref.id}] ${op} via ${hit.key || "stable id"}${through}`;
+			return `[${ref.id}] ${op} via ${hit.key || "stable id"}${now}`;
 		case "role":
-			return `[${ref.id}] ${op} via role/name (${ref.role} "${ref.name}")${through}`;
+			return `[${ref.id}] ${op} via role/name (${ref.role} "${ref.name}")${now}`;
 		case "text":
-			return `[${ref.id}] ${op} via visible text "${ref.name}"${through}`;
+			return `[${ref.id}] ${op} via visible text "${ref.name}"${now}`;
 		case "xpath":
-			return `[${ref.id}] ${op} via XPath${through}`;
+			return `[${ref.id}] ${op} via XPath${now}`;
 		case "coords":
 			return `[${ref.id}] ${op} via coords (${hit.x},${hit.y}) — layout-dependent, verify result`;
 	}
@@ -329,6 +323,7 @@ export async function clickAtPoint(ctx: InAppActionContext, hit: { x: number; y:
 	timeToPress(CLICK_TEXT_BUDGET_MS);
 	const { x, y } = cssToViewDip(hit.x, hit.y, hit.zoom, hit.dpr);
 	if (isUserActiveResult(await browserInput(ctx.viewId, { type: "mouseMove", x, y }))) return "userActive";
+	await stillThere(ctx.viewId, hit);
 	await guardViewPress(ctx.viewId, pressAtPoint(hit.x, hit.y), toType);
 	const events: BridgeInputEvent[] = [
 		{ type: "mouseDown", x, y, button: "left", clickCount: 1 },

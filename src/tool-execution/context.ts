@@ -17,7 +17,7 @@ export interface ToolCallContext {
   readonly toolMap: Map<string, ToolDefinition>;
   readonly security: SecurityLayer;
   readonly toolPolicy?: ToolPolicy;
-  readonly threatEngine?: ThreatEngine;
+  threatEngine?: ThreatEngine;
   readonly rbac?: RBACManager;
   readonly callerRole?: Role;
   readonly sessionId?: string;
@@ -60,6 +60,9 @@ export interface ToolCallContext {
   /** What the user's yes settled in the approval phase, kept for a gate further
    *  on that asks for more: the next question's yes must answer these too. */
   answered?: readonly Ask[];
+  /** Set right before the call runs in a chat restricted after a leak: whether
+   *  the restriction covers it (restricted-call-gate.ts). */
+  restrictionCovered?: boolean;
   /** Set by the PreToolUse hook phase when a user hook rewrote the args.
    * enforcePolicyPhase consumes it: applies the rewrite to `args`, then
    * re-runs the security + validation gates on the rewritten call. */

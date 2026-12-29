@@ -302,7 +302,8 @@ class ApprovalManager {
       // A click on Deny is a no to what that card said. Nobody answering, or a
       // reply in chat instead, holds for the whole turn.
       if (!shared.approved && (existing.question === sessionQuestion || shared.reason !== "declined")) return shared;
-      if (shared.yes && yesCovers(shared.yes, opts.asks, undefined)) return { ...shared, yes: yesForCall(shared.yes, opts.toolCallId) };
+      // After a leak a yes is to one call: the same one made twice asks twice.
+      if (shared.yes && !opts.asks.some((ask) => ask.kind === "leak-restriction") && yesCovers(shared.yes, opts.asks, undefined)) return { ...shared, yes: yesForCall(shared.yes, opts.toolCallId) };
     }
 
     const id = `apr-${this.nextId++}-${Date.now()}`;

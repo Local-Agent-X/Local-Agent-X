@@ -250,12 +250,49 @@ function comparedByWords(a: string, b: string): boolean {
   return !OTHER_SCRIPT_LETTER.test(a + b) && (hasEnglishWord(a) || hasEnglishWord(b));
 }
 
-/** The text without what never makes two facts of one: case, spacing, the
- *  full stop, and the script its digits are written in. A question mark stays:
- *  a question is not the statement. */
-function sameTextKey(text: string): string {
-  return asciiDigits(text.toLowerCase().replaceAll("\uff0e", "."))
-    .replace(/\s+/g, " ").replace(/^ |[\s.!…。｡！।۔]+$/g, "");
+/** The marks round a word that say nothing of what it says. A question mark
+ *  stays, a question is not the statement, and ";" is one in Greek; so do a sign
+ *  or a point before a number (-5, .5), a mark inside a word, and the feet and
+ *  inches of 6' and 6''. */
+const OPENING_MARKS = /^["'«([{¿¡]+/;
+const CLOSING_MARKS = new Set("»)]},.;:!…。｡！।۔،؛，；：、");
+const GREEK_LETTER = /\p{Script=Greek}/u;
+
+/** The word without the marks that close it. Walked from the end: a pattern
+ *  tried at every mark takes seconds on a fact that is one long row of dots. */
+function withoutClosingMarks(word: string, greek: boolean): string {
+  let end = word.length;
+  while (end > 0) {
+    if (CLOSING_MARKS.has(word[end - 1]) && !(greek && word[end - 1] === ";")) { end--; continue; }
+    let quotes = end;
+    while (quotes > 0 && (word[quotes - 1] === "'" || word[quotes - 1] === '"')) quotes--;
+    if (quotes === end || (quotes > 0 && /\p{N}/u.test(word[quotes - 1]))) break;
+    end = quotes;
+  }
+  return word.slice(0, end);
+}
+
+/** The text as its words in order, without what never makes two facts of one:
+ *  case, spacing, the marks round a word, "the", and the script its digits are
+ *  written in. A number mixing two scripts, or glued to letters, is only
+ *  itself: claimWords reads a "not" in "５not" and none in "5not". "The" is left out only of English, and with a capital only as the
+ *  first word: "The Office" is a name. "A" stays: "has a few friends" is not "has
+ *  few friends". A mark on its own stays. */
+function sameTextKey(text: string, english: boolean): string {
+  const written = text.normalize("NFC").replaceAll("\uff0e", ".")
+    .replace(/[\u2018-\u201B]/g, "'").replace(/[\u201C-\u201F]/g, '"').split(/\s+/).filter(Boolean)
+    .map((word) => (MIXED_DIGITS.test(word) || /[\p{L}\p{M}]/u.test(word) ? word : asciiDigits(word)));
+  const greek = GREEK_LETTER.test(text);
+  return written
+    .filter((word, i) => !(english && (word === "the" || (i === 0 && word === "The"))))
+    .map((word) => withoutClosingMarks(word.replace(OPENING_MARKS, ""), greek) || word)
+    .join(" ").toLowerCase();
+}
+
+/** Whether two texts are the same words in the same order (sameTextKey). */
+function sameText(a: string, b: string): boolean {
+  const english = comparedByWords(a, b);
+  return sameTextKey(a, english) === sameTextKey(b, english);
 }
 
 /** Every number of `content` is in `knownContent`, it is negated exactly where
@@ -272,7 +309,9 @@ function saidInWords(content: string, knownContent: string): boolean {
   return shared / said.words.size >= 0.8;
 }
 
-/** A current fact already says this (saidInWords). Directional on purpose — a
+/** One of these facts already says this (saidInWords): for savedFromMessage only,
+ *  where both restate one message. Shared words do not show that a fact agrees:
+ *  "can swim" is every word of "can't swim". Directional on purpose — a
  *  short fact the new one merely mentions ("Odalys is the user's cousin") does
  *  not say a sailboat.
  *  Only English is judged by its words: which word of another language turns a
@@ -280,21 +319,18 @@ function saidInWords(content: string, knownContent: string): boolean {
  *  same only in the same text: a second copy costs less than a lost correction. */
 export function alreadySaid(content: string, candidates: Array<{ content: string }>): boolean {
   return candidates.some((c) =>
-    (comparedByWords(content, c.content) || sameTextKey(content) === sameTextKey(c.content)) && saidInWords(content, c.content));
+    (comparedByWords(content, c.content) || sameText(content, c.content)) && saidInWords(content, c.content));
 }
 
-/** `content` repeats `known`: alreadySaid, and it adds no word `known` lacks.
- *  alreadySaid lets one word in five differ, and a swapped word is often the
- *  whole claim: "Peter's son likes Dumbo rides" beside "… hates Dumbo rides",
- *  or two items of one list ("best bond sources for bad credit: Bond911" and
- *  "…: Bryant Surety Bonds", which a dry run on live memory ended as one,
- *  2026-11-13). A rewording is the resolver's to judge. The one test for
- *  remember and the repeat sweep (fact-repeats.ts, repeatMayEnd). */
+/** `content` is a copy of `known`: the same words in the same order. The one
+ *  test for remember, a change the resolver may not make, and the repeat sweep
+ *  (fact-repeats.ts, repeatMayEnd). Until 2026-12-29 a fact holding all of its
+ *  words was enough, and a correction of "can't", "hardly" or "without" was
+ *  dropped as a shorter copy of what it corrects. No list of such words is
+ *  whole, so what the older fact says besides is never read as nothing: a
+ *  second copy costs less than a lost correction. */
 export function repeatsFact(content: string, known: { content: string }): boolean {
-  if (!alreadySaid(content, [known])) return false;
-  const knownWords = claimWords(known.content).words;
-  for (const w of claimWords(content).words) if (!knownWords.has(w)) return false;
-  return true;
+  return sameText(content, known.content);
 }
 
 /** What the agent saved from user message `messageId` (remember / update_fact

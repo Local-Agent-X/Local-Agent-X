@@ -36,7 +36,7 @@ beforeEach(() => {
   synthetic = 0; pointIsClear = true; scriptedClick = async () => ({ ok: true });
   exec.mockImplementation(async (_view, script) => {
     if (script.includes("el.click()")) { synthetic++; return scriptedClick(); }
-    return script.includes("elementFromPoint(lx, ly)") && !script.includes("ROLE_SEL") ? { ok: true, clear: pointIsClear, x: 5, y: 5 } : HIT;
+    return script.includes("clear: true") && !script.includes("ROLE_SEL") ? { ok: true, clear: pointIsClear, x: 5, y: 5 } : HIT;
   });
 });
 
@@ -79,7 +79,7 @@ describe("a call that has ended", () => {
   it.each(WAYS)("sends no press afterwards (%s)", async (_way, press) => {
     const stop = new AbortController();
     await runAsPressingCall(30_000, stop.signal, async (pressed) => {
-      exec.mockImplementation(async (_view, script) => { stop.abort(); return script.includes("elementFromPoint(lx, ly)") && !script.includes("ROLE_SEL") ? { ok: true, clear: true, x: 5, y: 5 } : HIT; });
+      exec.mockImplementation(async (_view, script) => { stop.abort(); return script.includes("clear: true") && !script.includes("ROLE_SEL") ? { ok: true, clear: true, x: 5, y: 5 } : HIT; });
       await expect(press()).rejects.toThrow("the call had ended");
       expect(pressed()).toBe("none");
     });

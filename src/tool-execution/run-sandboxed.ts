@@ -29,6 +29,7 @@ import { attendedHostFallbackNotice, unattendedShellBlock } from "./unattended-s
 import { createLogger } from "../logger.js";
 import { fromInbox, parkNeedsUser, parkOrRefuse, takeOwnerYes } from "./deferred-call.js";
 import { yesCovers } from "./owner-yes.js";
+import { mayBeCovered, restrictionStops } from "./restricted-call-gate.js";
 import { quotedName } from "./card-words.js";
 import { whyAsked } from "./ask-texts.js";
 import { createToolRunner } from "./tool-runner.js";
@@ -117,6 +118,28 @@ const UNREAD_FILE = [{ kind: "override" as const }];
 
 const UNWATCHED_SHELL = [{ kind: "unattended-shell" as const }];
 
+/** A shell command nobody is watching. A cage still proving its fence answers
+ *  in seconds; that one is a retry, not something to put in front of the user.
+ *  Any other refusal is parked for the user's yes, and that yes runs it; so
+ *  does Agent in Command's. */
+function heldWithNobodyWatching(ctx: ToolCallContext): boolean {
+  const { tc } = ctx;
+  const shellBlock = unattendedShellBlock(tc.name, ctx.callContext);
+  if (!shellBlock) return false;
+  if (!shellBlock.metadata?.proofPending && (yesCovers(takeOwnerYes(ctx), UNWATCHED_SHELL, tc.id) || commandAnswer("action", ctx) === "run")) return false;
+  ctx.result = shellBlock.metadata?.proofPending ? shellBlock : parkOrRefuse(ctx, shellBlock.content, shellBlock, UNWATCHED_SHELL, { forOwner: whyAsked(UNWATCHED_SHELL[0], "LAX") });
+  return true;
+}
+
+/** A leak caught, or a page changed, while a card was open. */
+async function heldByRestriction(ctx: ToolCallContext): Promise<boolean> {
+  const stopped = await restrictionStops(ctx);
+  if (!stopped) return false;
+  ctx.result = stopped;
+  ctx.allowed = false;
+  return true;
+}
+
 export const runSandboxedPhase: Phase = async (ctx) => {
   const { tc, tool, args, sessionId, signal, onEvent } = ctx;
   // The path spec, if any, whose file the session knows after this call
@@ -125,15 +148,7 @@ export const runSandboxedPhase: Phase = async (ctx) => {
   const freshnessGuarded = contentKnown && contentKnown.action !== "read" ? contentKnown : undefined;
   if (!tool) return CONTINUE;
 
-  // A cage still proving its fence answers in seconds; that one is a retry,
-  // not something to put in front of the user. Any other unattended shell
-  // refusal is parked for the user's yes, and that yes runs it; so does
-  // Agent in Command's.
-  const shellBlock = unattendedShellBlock(tc.name, ctx.callContext);
-  if (shellBlock && (shellBlock.metadata?.proofPending || !(yesCovers(takeOwnerYes(ctx), UNWATCHED_SHELL, tc.id) || commandAnswer("action", ctx) === "run"))) {
-    ctx.result = shellBlock.metadata?.proofPending ? shellBlock : parkOrRefuse(ctx, shellBlock.content, shellBlock, UNWATCHED_SHELL, { forOwner: whyAsked(UNWATCHED_SHELL[0], "LAX") });
-    return CONTINUE;
-  }
+  if (heldWithNobodyWatching(ctx) || (mayBeCovered(ctx) && await heldByRestriction(ctx))) return CONTINUE;
   noticeHostFallback(ctx);
   stampGrants(ctx);
 

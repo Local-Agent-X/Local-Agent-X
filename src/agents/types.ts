@@ -292,6 +292,9 @@ export interface InvokeOpts {
    *  highest-priority override, used by delegation tools that want to
    *  pick a model explicitly for a single invocation. */
   modelOverride?: AgentModelPin;
+  /** Run on the user's default model, whatever the definition or the chat it
+   *  reports to is pinned to. Under modelOverride. */
+  onDefaultModel?: true;
   /** Per-run think level, above the chat's own (resolveAgentEffort): a plan
    *  putting one task at another level than the chat. */
   effortOverride?: ReasoningEffort;

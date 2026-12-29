@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { decodedPayloadViews } from "../security/secrets/index.js";
 import { getLaxDir } from "../lax-data-dir.js";
+import { declareProcessLocalState } from "../session/process-local-state.js";
 import { CryptoAuditTrail, getSharedAuditTrail } from "./audit-trail.js";
 import { readStoredCanaries, storeCanaries } from "./canary-store.js";
 
@@ -201,6 +202,7 @@ export function adoptSessionCanaries(sessionId: string): string[] {
 // remains that); it is the recovery signal, set at the trip and cleared only by
 // an authorized recovery (or new-session teardown).
 const breachedSessions = new Set<string>();
+declareProcessLocalState("caught canary", (sessionId) => breachedSessions.has(sessionId));
 
 /** Mark that this session tripped a canary (a confirmed breach). Called by
  *  ThreatEngine.checkOutput at the same point the scorer latches. */

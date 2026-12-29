@@ -16,6 +16,7 @@
 import { createHash } from "node:crypto";
 import { computeFingerprints, MAX_ENTRY_FINGERPRINTS, MAX_FINGERPRINT_CONTENT, type TaintEntry } from "./fingerprint.js";
 import { findTaintInEntries } from "./payload-overlap.js";
+import { declareProcessLocalState } from "../session/process-local-state.js";
 
 // The fingerprints of 25 reads of the largest size one entry can have; of the
 // longest pages a tool returns (about 11,000 each), 56.
@@ -63,6 +64,7 @@ interface SessionPrivate {
 }
 
 const bySession = new Map<string, SessionPrivate>();
+declareProcessLocalState("private reads", (sessionId) => hasPrivateReads(sessionId));
 
 function stateOf(sessionId: string): SessionPrivate {
   let state = bySession.get(sessionId);

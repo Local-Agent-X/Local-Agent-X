@@ -22,6 +22,7 @@ import { localProviderDecision } from "../../local-only-policy.js";
 import { isPinnableSessionId, parseModelPin, sessionModelPins } from "../../session/model-pin.js";
 import { sessionModeOf, type ChatMode } from "../../session/mode.js";
 import { boundAgentOf } from "../../session/agent-binding.js";
+import { passOnLimits } from "../../session/passed-on-protections.js";
 import { closeIfCutOff, runCollab, setCollabChangedListener, stopCollab } from "../../session/collab-run.js";
 import {
   chatIdsOf, getCollab, listCollabs, liveCollabHostedBy, saveNewCollab,
@@ -161,6 +162,8 @@ async function start(ctx: ServerContext, body: Record<string, unknown>): Promise
       id: sessionId, title: m.label, messages: [], createdAt: now, updatedAt: now,
       startedFrom: hostId, ...(host.projectId ? { projectId: host.projectId } : {}),
     });
+    // The limits first: a private chat's members are private, each on the model picked for it.
+    passOnLimits(hostId, sessionId, "linked chat");
     sessionModelPins().set(sessionId, { provider: m.provider, model: m.model });
     members.push({ ...m, sessionId, letter: "ABCD"[i], report: "" });
   }

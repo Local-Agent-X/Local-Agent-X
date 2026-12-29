@@ -5,10 +5,11 @@
  * The turn runs through the same handler a typed message does
  * (chat-ws/chat-handler.ts, wired in server/lifecycle.ts), so it streams to
  * anyone viewing the new chat and goes through every gate a typed turn does.
- * It is the starting chat's child for trust: it starts with that chat's taint
- * and external-ingestion marks, and what it reads flows back when its turn
- * settles (canonical-loop inherit/returnSessionLineage, as for a delegated
- * worker). Without that, a chat whose own send was refused could put the same
+ * It is the starting chat's child for trust: it starts with what that chat has
+ * read and under the limits it is under (passed-on-protections.ts, "linked
+ * chat"; the limits from before it is saved, start-linked-chat.ts), and what it
+ * reads flows back when its turn settles (canonical-loop
+ * inherit/returnSessionLineage, as for a delegated worker). Without that, a chat whose own send was refused could put the same
  * bytes in a brief and have a clean chat send them (red team 2026-10-13, A4).
  *
  * When it settles, the outcome reaches the starting chat the way a finished
@@ -64,7 +65,7 @@ export async function runLinkedChat(ctx: ServerContext, start: LinkedChatStart):
   if (!handler) {
     outcome = { status: "failed", summary: "The chat could not start: the chat runner is not up yet." };
   } else {
-    inheritSessionLineage(start.sessionId, start.originId);
+    inheritSessionLineage(start.sessionId, start.originId, "linked chat");
     try {
       await handler(start.sessionId, firstMessage(start), [], { channel: "web", ...(start.mode ? { mode: start.mode } : {}) });
       await ctx.flushSession(start.sessionId);

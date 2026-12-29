@@ -42,6 +42,8 @@ import { registerToolsForOp } from "./runtime.js";
 import { isDeniedForDelegatedWorker, type DelegatedBelt } from "../ops/tools/delegated-toolset.js";
 import { readOp } from "../ops/op-store.js";
 import { deniedInContext, hiddenForSession } from "../tool-registry.js";
+import { outsideWorkerToolLimit } from "../session/policy.js";
+import { executionSessionOf } from "./delegated-session-lineage.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("canonical-loop.tool-augmentation");
@@ -51,33 +53,37 @@ const logger = createLogger("canonical-loop.tool-augmentation");
  *  agent lane) is BOUNDED — its template's allow-list is its whole surface,
  *  resolved in full when it started, so nothing is added but the tools its
  *  op names as its reach (a worker kind's, routing.toolReach); a delegated
- *  worker (the other lanes) widens freely except for its belt's denylist. */
+ *  worker (the other lanes) widens freely except for its belt's denylist.
+ *  `runsAs`: the session its calls run in, where a worker's limits are. */
 type CallerReach =
-  | { bounded: true; reach: ReadonlySet<string>; sessionId: string | undefined }
-  | { bounded: false; belt: DelegatedBelt | undefined; sessionId: string | undefined };
+  | { bounded: true; reach: ReadonlySet<string>; sessionId: string | undefined; runsAs: string | undefined }
+  | { bounded: false; belt: DelegatedBelt | undefined; sessionId: string | undefined; runsAs: string | undefined };
 
 function reachOf(opId: string, callContext: CallContext | undefined): CallerReach {
   const op = readOp(opId);
-  if (callContext !== "delegated") return { bounded: false, belt: undefined, sessionId: op?.sessionId };
+  const runsAs = op ? executionSessionOf(op) : undefined;
+  if (callContext !== "delegated") return { bounded: false, belt: undefined, sessionId: op?.sessionId, runsAs };
   const routing = op?.contextPack?.routing;
   if (op?.lane === "agent") {
     // A build's chunk worker is the one agent-lane run that widens: it holds
     // what a build-lane worker with its work root may, by the same denylist.
     // Bounded to its small kit, a worker told to test on the phone was refused
     // the phone tool and drove adb through the shell (2026-11-26).
-    if (routing?.buildWorker && routing.workRoot) return { bounded: false, belt: { lane: "build", workRoot: routing.workRoot, buildWorker: true }, sessionId: op.sessionId };
-    return { bounded: true, reach: new Set(routing?.toolReach ?? []), sessionId: op.sessionId };
+    if (routing?.buildWorker && routing.workRoot) return { bounded: false, belt: { lane: "build", workRoot: routing.workRoot, buildWorker: true }, sessionId: op.sessionId, runsAs };
+    return { bounded: true, reach: new Set(routing?.toolReach ?? []), sessionId: op.sessionId, runsAs };
   }
-  return { bounded: false, belt: op ? { lane: op.lane, workRoot: routing?.workRoot } : undefined, sessionId: op?.sessionId };
+  return { bounded: false, belt: op ? { lane: op.lane, workRoot: routing?.workRoot } : undefined, sessionId: op?.sessionId, runsAs };
 }
 
 /** A registered tool this caller may not load: outside a bounded run's
  *  allow-list, on a delegated worker's denylist, kept out of the op's session
- *  (an in-editor chat does not spawn or steer workers), or refused in this
+ *  (an in-editor chat does not spawn or steer workers), outside the tool limit
+ *  of the job the caller works for, or refused in this
  *  call context by its own row (a scheduled job does not schedule jobs). */
 function deniedForCaller(name: string, callContext: CallContext | undefined, reach: CallerReach): boolean {
   if (reach.bounded && !reach.reach.has(name)) return true;
   if (hiddenForSession(name, reach.sessionId)) return true;
+  if (reach.runsAs && outsideWorkerToolLimit(reach.runsAs, name)) return true;
   if (callContext && deniedInContext(name, callContext)) return true;
   return !reach.bounded && callContext === "delegated" && isDeniedForDelegatedWorker(name, reach.belt);
 }

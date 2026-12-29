@@ -10,6 +10,10 @@ import { clearSessionTaint, getKernelTaintSources, recordSensitiveRead, checkEgr
 import { clearExternalIngestion, hasExternalIngestion, recordExternalIngestion } from "../data-lineage/external.js";
 import { clearSessionOwner } from "../browser/session-owner-registry.js";
 import { getSessionProject, setSessionProject } from "../session/project.js";
+import { checkSessionPolicy, clearSessionPolicy, setSessionPolicy } from "../session/policy.js";
+import { processLocalStateOf } from "../session/process-local-state.js";
+import { clearSessionBreach, isSessionBreached, markSessionBreach } from "../threat/canaries.js";
+import { isEnforcedPlanMode, setEnforcedPlanMode } from "./instruction-ledger/index.js";
 
 const PARENT = "lineage-parent";
 const CHILD = "lineage-child";
@@ -112,5 +116,26 @@ describe("a container worker's lineage on the host", () => {
     expect(getKernelTaintSources(CHILD)).toEqual(["credential"]);
     releaseContainerSessionLineage(op);
     expect(getSessionOwner(CHILD)).toBeUndefined();
+  });
+});
+
+describe("a submitted worker is under the limits of the chat that submitted it", () => {
+  afterEach(() => {
+    for (const s of [PARENT, CHILD]) { clearSessionPolicy(s); clearSessionBreach(s); setEnforcedPlanMode(s, false); }
+  });
+
+  it("is read-only, planning and paused when the chat is, and so stays in this process, where that is kept", () => {
+    setSessionPolicy(PARENT, "read-only");
+    setEnforcedPlanMode(PARENT, true);
+    markSessionBreach(PARENT);
+    bindDelegatedSessionLineage(CHILD, PARENT);
+    expect(checkSessionPolicy(CHILD, "write", { path: "a.txt", content: "x" })).toContain("(read-only)");
+    expect([isEnforcedPlanMode(CHILD), isSessionBreached(CHILD)]).toEqual([true, true]);
+    expect(processLocalStateOf(CHILD)).toEqual(expect.arrayContaining(["session policy", "plan mode", "caught canary"]));
+  });
+
+  it("holds nothing when the chat holds nothing", () => {
+    bindDelegatedSessionLineage(CHILD, PARENT);
+    expect(processLocalStateOf(CHILD)).toEqual([]);
   });
 });

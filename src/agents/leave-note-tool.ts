@@ -10,6 +10,10 @@
  *                 another agent the same way, so two agents never wake each
  *                 other in a loop: its urgent notes wait like any other.
  *
+ *                 Nobody starts the agent's next run from here, so a waiting
+ *                 note from a chat under limits is refused (noteRefusal): the
+ *                 run it ended in was under none of them.
+ *
  *   takeNotes   - the agent's unread notes as the block it reads, marked
  *                 read, with what each sender's session had read carried to
  *                 the session reading it (personal-ask-lineage.ts).
@@ -20,6 +24,8 @@ import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 import { delegationFrom } from "../ops/delegation.js";
 import type { TaskDelegation } from "../ops/types.js";
 import { err, ok } from "../tools/result-helpers.js";
+import { limitsWorkersTake } from "../session/passed-on-protections.js";
+import { isPrivateSession } from "../session/private-session.js";
 import { isUserChat } from "../chat-ws/app-message.js";
 import { agentInbox, notesBlock, NOTE_MAX, type NoteFrom } from "./agent-inbox.js";
 import { carryRequestLineage } from "./personal-ask-lineage.js";
@@ -65,10 +71,25 @@ function senderOf(sessionId: string | undefined): NoteFrom {
   return { kind: "main", name, ...(sessionId ? { sessionId } : {}) };
 }
 
+/** Why this session may not leave `to` a note, or undefined. A private chat's
+ *  words would go to whatever model the agent runs on, urgent or not. A chat
+ *  under another limit may have the agent act now, in a run under it too. */
+function noteRefusal(sessionId: string | undefined, to: string, startsNow: boolean): string | undefined {
+  if (!sessionId) return undefined;
+  if (isPrivateSession(sessionId)) {
+    return `This chat is private, and ${to} reads its notes with its own AI model, so nothing was left. Tell the user: they can write the note themselves on ${to}'s page, under Agents.`;
+  }
+  const limits = startsNow ? [] : limitsWorkersTake(sessionId);
+  if (limits.length === 0) return undefined;
+  return `This chat ${limits.join(" and ")}, and ${to} would read a waiting note in a run that is not under the same limits, so nothing was left. `
+    + `Tell the user: they can lift the limit here, or write the note themselves on ${to}'s page, under Agents.`;
+}
+
 /** `start` begins a run of the agent (personal-runs.ts), injected to keep this module below it.
  *  It gets the calling op's delegation, so a run an urgent note starts from
- *  work someone else started carries who started it. */
-export function createLeaveNoteTool(start: (agentId: string, task: string, delegation: TaskDelegation) => { runSession: string }): ToolDefinition {
+ *  work someone else started carries who started it, and the leaving session,
+ *  whose limits the run is under. */
+export function createLeaveNoteTool(start: (agentId: string, task: string, delegation: TaskDelegation, fromSession?: string) => { runSession: string }): ToolDefinition {
   return {
     name: "leave_note",
     description:
@@ -97,16 +118,21 @@ export function createLeaveNoteTool(start: (agentId: string, task: string, deleg
       if (text.length > NOTE_MAX) return err(`Keep the note under ${NOTE_MAX} characters.`);
       // A run an urgent note started leaves notes but wakes no one: no two agents wake each other in a loop.
       const urgent = args.urgent === true && !(sessionId && wokenByNote.has(sessionId));
+      const refused = noteRefusal(sessionId, to.name, urgent);
+      if (refused) return err(refused);
       const note = agentInbox().leave({ to: to.id, from, text, urgent });
       if (!urgent) {
         const held = args.urgent === true ? " (Not woken: this run was itself started by an urgent note, so the note waits like any other.)" : "";
         return ok(`Left a note for ${to.name}. It reads it at the start of its next run or chat.${held}`, { note: note.id });
       }
       try {
-        const { runSession } = start(to.id, URGENT_NOTE_TASK, delegationFrom(sessionId ?? "", operationIdOf(args)));
+        const { runSession } = start(to.id, URGENT_NOTE_TASK, delegationFrom(sessionId ?? "", operationIdOf(args)), sessionId);
         noteWokenRun(runSession);
         announceHandOff(from.kind === "agent" ? from.agentId : null, to.id);
       } catch (e) {
+        const mayNotWait = noteRefusal(sessionId, to.name, false);
+        if (mayNotWait) agentInbox().remove(note.id);
+        if (mayNotWait && e instanceof PersonalAgentError) return err(`${to.name} could not be started now (${e.message}). ${mayNotWait}`);
         if (e instanceof PersonalAgentError) return ok(`Left a note for ${to.name}, but it could not be started now (${e.message}): it reads the note next time it works.`, { note: note.id });
         throw e;
       }

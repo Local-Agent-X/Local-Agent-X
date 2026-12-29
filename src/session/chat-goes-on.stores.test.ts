@@ -1,5 +1,6 @@
-// Every store this app keeps per chat is passed on when a chat goes on from
-// another (chat-goes-on.ts), or says here why it stays behind. A new one fails
+// Every store this app keeps per chat is passed on to what comes from the chat:
+// one that goes on from it, one started from it, a worker of it
+// (passed-on-protections.ts), or says here why it stays behind for all three. A new one fails
 // until it does either: three limits were once left behind unnoticed (a
 // personal agent's tools, plan mode, the pause after a caught canary).
 //
@@ -15,23 +16,16 @@
 // one kept in an array, a plain object, a single variable or a database; one
 // built inside a function outside the gate folders; a field on the chat's own
 // record; and whether the reason given here is true. That a passed-on store
-// really holds in the new chat is routes/chat-goes-on.test.ts.
+// really holds is tested with the real doors: routes/chat-goes-on.test.ts,
+// session/start-linked-chat-limits.test.ts and server/agent-run-limits.test.ts.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { LIMITS, READS } from "./passed-on-protections.js";
 
-/** Store → the call in chat-goes-on.ts that passes it on. */
-const PASSED_ON: Record<string, string> = {
-  "src/canonical-loop/instruction-ledger/plan-mode.ts#ENFORCED_SESSIONS": "setEnforcedPlanMode",
-  "src/data-lineage/external.ts#externalIngestSessions": "propagateExternalIngestion",
-  "src/data-lineage/private-content.ts#bySession": "continuePrivateContent",
-  "src/data-lineage/taint.ts#sessionTaint": "continueTaint",
-  "src/session/agent-binding.ts (disk)": "setContinued",
-  "src/session/policy.ts#sessionPolicies": "continueSessionPolicy",
-  "src/session/private-session.ts (disk)": "keepCopyPrivate",
-  "src/threat/canaries.ts#breachedSessions": "markSessionBreach",
-  "src/tool-execution/injection-exposure.ts#exposures": "inheritInjectionExposure",
-};
+/** The stores passed on to what comes from a chat, each in the one list for a
+ *  continued chat, a linked chat and a worker. */
+const PASSED_ON = [...Object.values(READS), ...Object.values(LIMITS)].map((row) => row.store);
 
 /** Reason → the stores that stay behind for it. Protections first. */
 const STAYS: Record<string, string[]> = {
@@ -269,11 +263,11 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 
 const root = process.cwd();
 const stores = [...new Set(sourceFiles(join(root, "src")).flatMap((file) => storesIn(relative(root, file).replace(/\\/g, "/"), readFileSync(file, "utf-8"))))];
-const listed = [...Object.keys(PASSED_ON), ...Object.values(STAYS).flat()];
+const listed = [...PASSED_ON, ...Object.values(STAYS).flat()];
 
 describe("a chat that goes on from another", () => {
   it("passes on every per-chat store, or says why not", () => {
-    expect(stores.filter((s) => !listed.includes(s)), "pass it on in chat-goes-on.ts, or add it to STAYS with its reason").toEqual([]);
+    expect(stores.filter((s) => !listed.includes(s)), "pass it on in passed-on-protections.ts, or add it to STAYS with its reason").toEqual([]);
   });
 
   it("lists nothing that is gone, and nothing twice", () => {
@@ -281,9 +275,11 @@ describe("a chat that goes on from another", () => {
     expect(listed.filter((s, i) => listed.indexOf(s) !== i)).toEqual([]);
   });
 
-  it("makes the call each passed-on store names", () => {
-    const body = readFileSync(join(root, "src/session/chat-goes-on.ts"), "utf-8").split("export function chatGoesOnFrom")[1];
-    expect(Object.values(PASSED_ON).filter((call) => !body.includes(`${call}(`))).toEqual([]);
+  it("says of each passed-on store how it goes to each kind of child, or why it does not", () => {
+    for (const [name, { to }] of [...Object.entries(READS), ...Object.entries(LIMITS)]) {
+      expect(Object.keys(to).sort(), name).toEqual(["goes on", "linked chat", "worker"]);
+      for (const how of Object.values(to)) expect(typeof how === "function" || how.length > 40, name).toBe(true);
+    }
   });
 
   it("sees a store in each shape it claims to", () => {

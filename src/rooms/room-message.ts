@@ -52,7 +52,8 @@ function startInRoom(room: Parameters<RoomDeps["start"]>[0], targetId: string, t
   // A helper's run reports in the room, like any agent a chat spawns.
   if (helper) return { runId: invokeAgent(helper.roleId, task, { parentSessionId: room.chatId, nameOverride: helper.name, ...(delegation ? { delegation } : {}) }).runId };
   // A task another agent's words started is the harness's, never mined for the user's constraints.
-  return startPersonalAgentRun({ agentId: targetId, task, appAuthored: fromAgent, ...(delegation ? { delegation } : {}) });
+  // The run reports to the agent's own chat, so the room's limits are named.
+  return startPersonalAgentRun({ agentId: targetId, task, appAuthored: fromAgent, underChat: room.chatId, ...(delegation ? { delegation } : {}) });
 }
 
 /** The room's agents and runs as the server has them; posting needs a server context (`roomDeps`). */

@@ -21,6 +21,7 @@ import type { ServerContext } from "../server-context.js";
 import { codeFolderProject } from "../agent-store/code-folder-project.js";
 import { runLinkedChat } from "./linked-chat.js";
 import { sessionModeOf } from "./mode.js";
+import { passOnLimits } from "./passed-on-protections.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("session.start-linked-chat");
@@ -67,6 +68,8 @@ export async function startLinkedChat(ctx: ServerContext, req: LinkedChatRequest
   const project = folder ? await codeFolderProject(folder, ctx.projectStore) : undefined;
   const code = folder !== undefined || sessionModeOf(origin) === "code";
   const sessionId = `task-${randomBytes(8).toString("hex")}`;
+  // Before it is in any list: a private chat's offer must never be open to a cloud model.
+  passOnLimits(req.originId, sessionId, "linked chat");
   await saveLinkedChat(ctx, { sessionId, originId: req.originId, title: req.title, ...(project ? { projectId: project.id } : {}) });
   void runLinkedChat(ctx, {
     originId: req.originId, originTitle: origin.title, sessionId, title: req.title, brief: req.brief,

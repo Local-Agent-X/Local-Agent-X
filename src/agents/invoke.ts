@@ -392,6 +392,7 @@ export function resolveAgentModel(
   pins: ModelPinStore = sessionModelPins(),
 ): AgentModelPin | undefined {
   if (opts.modelOverride) return opts.modelOverride;
+  if (opts.onDefaultModel) return undefined;
   if (opts.scope) {
     const roster = ProjectRosterStore.getInstance().get(opts.scope.projectId, def.id);
     if (roster?.model) return roster.model;

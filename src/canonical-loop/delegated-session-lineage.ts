@@ -21,7 +21,11 @@ import { propagateTaskArtifacts } from "../data-lineage/task-artifacts.js";
 import { propagateCommandNumbers } from "../data-lineage/command-numbers.js";
 import { clearSessionOwner, registerChildSessionOwner, resolveBrowserSessionId } from "../browser/session-owner-registry.js";
 import { getSessionProject, setSessionProject } from "../session/project.js";
-import type { Op } from "../ops/types.js";
+import { passOnLimits, passOnReads } from "../session/passed-on-protections.js";
+import { endWorkerToolLimit } from "../session/policy.js";
+import { processLocalStateOf } from "../session/process-local-state.js";
+import { readOp } from "../ops/op-store.js";
+import type { Op, TaskDelegation } from "../ops/types.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("canonical-loop.delegated-session-lineage");
@@ -29,6 +33,7 @@ const logger = createLogger("canonical-loop.delegated-session-lineage");
 export function bindDelegatedSessionLineage(runtimeSessionId: string, parentSessionId: string | undefined): void {
   if (!parentSessionId || parentSessionId === runtimeSessionId) return;
   registerChildSessionOwner(runtimeSessionId, parentSessionId);
+  passOnLimits(parentSessionId, runtimeSessionId, "worker");
   inheritSessionLineage(runtimeSessionId, parentSessionId);
 }
 
@@ -40,16 +45,54 @@ export function bindDelegatedSessionLineage(runtimeSessionId: string, parentSess
  * whose own write was refused could hand the same bytes to a fresh child
  * session and have it sent from there (red team 2026-10-13, A4). The
  * agency run driver (server/handler-events.ts) calls this for agent runs;
- * `bind` above does for delegated ops.
+ * `bind` above does for delegated ops. What is carried, and how a chat that
+ * lasts (`kind` "linked chat") differs, is session/passed-on-protections.ts;
+ * the limits the parent is under go once, at the start (passOnLimits).
  */
-export function inheritSessionLineage(childSessionId: string, parentSessionId: string | undefined): void {
+export function inheritSessionLineage(childSessionId: string, parentSessionId: string | undefined, kind: "linked chat" | "worker" = "worker"): void {
   if (!parentSessionId || parentSessionId === childSessionId) return;
-  const taints = propagateTaint(parentSessionId, childSessionId);
-  const ingested = propagateExternalIngestion(parentSessionId, childSessionId);
+  passOnReads(parentSessionId, childSessionId, kind);
   inheritSessionProject(childSessionId, parentSessionId);
-  if (taints > 0 || ingested) {
-    logger.info(`[lineage] ${parentSessionId} → ${childSessionId}: inherits ${taints} taint label(s), ingestion ${ingested ? "marked" : "clean"}`);
+  const held = processLocalStateOf(childSessionId);
+  if (held.length > 0) logger.info(`[lineage] ${parentSessionId} → ${childSessionId}: child holds ${held.join(", ")}`);
+}
+
+/** How an agent run was started, as far as its limits go. */
+export interface RunStart {
+  /** The chat it reports to. */
+  parentSessionId?: string;
+  /** The app wrote its task: a schedule, a job's trigger, a build's loop. */
+  harnessAuthoredTask?: boolean;
+  /** The call that started it (ops/delegation.ts delegationFrom). */
+  delegation?: Pick<TaskDelegation, "parentOpId">;
+}
+
+/**
+ * The session whose limits an agent run is under: the one whose call started
+ * it, wherever it reports (an agent woken or escalated to reports to no chat, a
+ * personal agent asked reports to its own). With no such call, the chat it
+ * reports to, when the user started it there. A run the app starts of itself is
+ * under none: a build's worker goes on with what was started before the chat
+ * was put in plan mode, and an agent's nightly job is not its chat's work.
+ */
+export function limitingSessionOf(run: RunStart): string | undefined {
+  const callingOp = run.delegation?.parentOpId;
+  if (callingOp) {
+    const op = readOp(callingOp);
+    return op ? executionSessionOf(op) : run.parentSessionId;
   }
+  return run.harnessAuthoredTask ? undefined : run.parentSessionId;
+}
+
+/** An agent run's session, before its first step: what the chat it reports to
+ *  has read, and the limits of the session that started it. Call what comes back
+ *  when the run ends: a job's tool limit is on its work, not on the session. */
+export function adoptAgentRun(runSessionId: string, run: RunStart): () => void {
+  const limiting = limitingSessionOf(run);
+  if (limiting) passOnLimits(limiting, runSessionId, "worker");
+  if (limiting && limiting !== run.parentSessionId) passOnReads(limiting, runSessionId, "worker");
+  inheritSessionLineage(runSessionId, run.parentSessionId);
+  return () => { if (limiting) endWorkerToolLimit(limiting, runSessionId); };
 }
 
 /**
@@ -106,6 +149,7 @@ export function releaseContainerSessionLineage(op: Op): void {
   if (executionSessionId !== op.canonical?.sessionId) {
     clearSessionOwner(executionSessionId);
     setSessionProject(executionSessionId, null);
+    if (op.canonical?.sessionId) endWorkerToolLimit(op.canonical.sessionId, executionSessionId);
   }
 }
 
@@ -143,4 +187,5 @@ export function releaseDelegatedSessionLineage(op: Op): void {
   }
   clearSessionOwner(sessionId);
   setSessionProject(sessionId, null);
+  endWorkerToolLimit(parentSessionId, sessionId);
 }

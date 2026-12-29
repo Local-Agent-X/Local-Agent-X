@@ -14,7 +14,12 @@
  */
 import { AgentTemplateStore } from "../agent-store/index.js";
 import { agentBindings } from "../session/agent-binding.js";
-import { invokeDefinition, setPersonalRunStarter, type PersonalRunStarter } from "./invoke.js";
+import { sessionModelPins } from "../session/model-pin.js";
+import { passOnLimits } from "../session/passed-on-protections.js";
+import { dropWorkerToolLimits } from "../session/policy.js";
+import { isCloudModelTarget, isPrivateSession } from "../session/private-session.js";
+import { loadSettings } from "../settings.js";
+import { invokeDefinition, resolveAgentModel, setPersonalRunStarter, type PersonalRunStarter } from "./invoke.js";
 import { askedTask, askerOf, noteAsk, type Asker } from "./personal-asks.js";
 import { takeNotes } from "./leave-note-tool.js";
 import { PersonalAgentError, freedomsFor, isPersonalAgent, personalAgentOwnTools, type PersonalAgentTemplate } from "./personal.js";
@@ -22,7 +27,7 @@ import { connectorsFor } from "./personal-connectors.js";
 import { personalAgentIdentity } from "./personal-identity.js";
 import { browserToolNames } from "./personal-browser.js";
 import { helperToolNames } from "./personal-helpers.js";
-import type { PersonalAgentJob, RunRef } from "./types.js";
+import type { AgentDefinition, InvokeOpts, PersonalAgentJob, RunRef } from "./types.js";
 import type { TaskDelegation } from "../ops/types.js";
 
 /** The session a run's tools execute under (server/handler-events.ts). */
@@ -88,6 +93,29 @@ export interface PersonalRunRequest {
    *  agent wrote keeps only that of it (agent-runner/run.ts). Absent for the
    *  owner's own runs: a schedule firing, a job's trigger, Run now. */
   delegation?: TaskDelegation;
+  /** The chat this run answers in, or was started from, when that is not the
+   *  agent's own: a room, the session that left an urgent note. The run is under
+   *  its limits too, and in a private one on its model (privateChatsModel). */
+  underChat?: string;
+}
+
+/** Whether the agent's own chat's limits hold in this run: whenever a chat or
+ *  another agent started it. Not for its schedule, or a job's trigger. */
+function startedFromElsewhere({ askedBy, underChat, delegation }: PersonalRunRequest): boolean {
+  return !!underChat || !!askedBy?.sessionId || (!!askedBy && !!delegation);
+}
+
+/** The model of a run under a private chat: the one that chat is on. A chat with
+ *  none picked is on the user's default, which then stands in for an agent's
+ *  cloud model: a private run on that would be refused. */
+function privateChatsModel(chats: Array<string | undefined>, definition: AgentDefinition, ownChat: string): Pick<InvokeOpts, "modelOverride" | "onDefaultModel"> {
+  const chat = chats.find((id) => isPrivateSession(id));
+  if (!chat) return {};
+  const pin = sessionModelPins().get(chat);
+  if (pin) return { modelOverride: { provider: pin.provider, model: pin.model } };
+  const own = resolveAgentModel(definition, { parentSessionId: ownChat });
+  const baseUrl = own?.provider === "custom" ? String(loadSettings().customBaseUrl || "") : "";
+  return own && isCloudModelTarget({ ...own, ...(baseUrl ? { baseUrl } : {}) }) ? { onDefaultModel: true } : {};
 }
 
 /**
@@ -107,38 +135,45 @@ export function startPersonalAgentRun(request: PersonalRunRequest, store = Agent
   if (!task) throw new PersonalAgentError("a run needs a task or a job", 400);
   // The notes left for it since it last worked come with the task (agent-inbox.ts).
   const notes = takeNotes(template.id);
+  const definition: AgentDefinition = {
+    id: template.id,
+    name: template.name,
+    role: template.role,
+    description: template.description,
+    ...(template.icon ? { icon: template.icon } : {}),
+    ...(template.defaultModel ? { defaultModel: template.defaultModel } : {}),
+    systemPrompt: personalRunPrompt(template, job),
+    allowedTools: personalRunTools(template, job?.id),
+  };
+  const limitedBy = [request.underChat, startedFromElsewhere(request) ? chatId : undefined];
 
   const ref = invokeDefinition(
-    {
-      id: template.id,
-      name: template.name,
-      role: template.role,
-      description: template.description,
-      ...(template.icon ? { icon: template.icon } : {}),
-      ...(template.defaultModel ? { defaultModel: template.defaultModel } : {}),
-      systemPrompt: personalRunPrompt(template, job),
-      allowedTools: personalRunTools(template, job?.id),
-    },
+    definition,
     notes.block ? `${task}\n\n${notes.block}` : task,
     // A request from another agent is never mined for the user's constraints.
     {
       parentSessionId: chatId, nameOverride: job ? `${template.name} · ${job.name}` : template.name, harnessAuthoredTask: request.appAuthored || !!request.askedBy,
       ...(request.delegation ? { delegation: request.delegation } : {}),
+      ...privateChatsModel(limitedBy, definition, chatId),
     },
   );
   // Before the run's first model call, so before any tool of it is resolved
   // or called: invokeDefinition returns as soon as the run is under way.
   agentBindings().setRun(runSessionOf(ref.runId), template.id, job?.id);
+  for (const chat of limitedBy) if (chat) passOnLimits(chat, runSessionOf(ref.runId), "worker");
+  // Whoever started it, a personal agent does its own work, with the tools the user
+  // gave it: a job's tool limit is for the job's workers with no identity of their own.
+  dropWorkerToolLimits(runSessionOf(ref.runId));
   notes.carryTo(runSessionOf(ref.runId));
   if (request.askedBy) noteAsk(ref.runId, runSessionOf(ref.runId), chatId, template.id, template.name, request.askedBy, asked);
   return ref;
 }
 
 /** A run an urgent note starts (leave-note-tool.ts): the note comes with its
- *  task, and the leaving call's delegation when an agent left it (none when
- *  the owner left it from the agent's page). */
-export function startForNote(agentId: string, task: string, delegation?: TaskDelegation): { runSession: string } {
-  return { runSession: runSessionOf(startPersonalAgentRun({ agentId, task, appAuthored: true, ...(delegation ? { delegation } : {}) }).runId) };
+ *  task, and the leaving call's delegation and session when an agent left it
+ *  (none when the owner left it from the agent's page). */
+export function startForNote(agentId: string, task: string, delegation?: TaskDelegation, fromSession?: string): { runSession: string } {
+  return { runSession: runSessionOf(startPersonalAgentRun({ agentId, task, appAuthored: true, ...(delegation ? { delegation } : {}), ...(fromSession ? { underChat: fromSession } : {}) }).runId) };
 }
 
 // Every other way to run a personal agent comes through the spawn door

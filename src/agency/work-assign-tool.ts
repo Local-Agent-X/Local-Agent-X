@@ -13,6 +13,7 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
 import { delegatingStarter } from "../ops/delegation.js";
+import { handOverRefusal } from "../session/passed-on-protections.js";
 import { overLimitRefusal, uncutText } from "../tools/shared/uncut-text.js";
 import { rolesOf } from "./orchestrator-role.js";
 import { holdersOfSession, liveHolders, type HolderView } from "./work-claims.js";
@@ -68,6 +69,11 @@ export const workAssignTool: ToolDefinition = {
     if (tooLong) return err(tooLong);
     const picked = pickChat(assignableChats(sessionId), String(args.chat ?? ""));
     if ("error" in picked) return err(picked.error);
+    // That chat has a life of its own, so this chat's lasting limits are not put
+    // on it: work they forbid here is not handed to where they do not hold. What
+    // lasts until the user next writes goes with the task (assigned-turn.ts).
+    const refused = handOverRefusal(sessionId, picked.sessionId);
+    if (refused) return err(`${refused} Tell the user; they can ask that chat themselves.`);
     const originName = holdersOfSession(sessionId)[0]?.displayName ?? "the orchestrator chat";
     // Loaded here, not at the top: it reaches the turn loop, which loads the tools.
     const { deliverAssignedTask } = await import("../session/assigned-turn.js");

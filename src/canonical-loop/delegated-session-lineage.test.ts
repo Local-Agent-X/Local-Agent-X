@@ -6,6 +6,7 @@ import { _resetSessionOwnerRegistry, resolveBrowserSessionId } from "../browser/
 import { clearSessionTaint, getTaintSummary, recordSensitiveRead } from "../data-lineage/index.js";
 import { clearExternalIngestion, hasExternalIngestion, recordExternalIngestion } from "../data-lineage/external.js";
 import { clearTaskArtifacts, listTaskArtifacts, recordTaskArtifact } from "../data-lineage/task-artifacts.js";
+import { checkSessionPolicy, clearSessionAllowedTools, setSessionAllowedTools } from "../session/policy.js";
 import { getSessionProject, setSessionProject } from "../session/project.js";
 
 const WORKER = "op_lineage_worker";
@@ -66,6 +67,16 @@ describe("delegated session lineage", () => {
     expect(resolveBrowserSessionId(WORKER)).toBe(WORKER);
     expect(getSessionProject(WORKER)).toBeUndefined();
     setSessionProject(PARENT, null);
+  });
+
+  it("release: a job's tool limit holds the worker until then, though the job ended first", () => {
+    const refused = () => checkSessionPolicy(WORKER, "write", {}) !== null;
+    setSessionAllowedTools(PARENT, new Set(["read"]));
+    bindDelegatedSessionLineage(WORKER, PARENT);
+    clearSessionAllowedTools(PARENT);
+    expect(refused()).toBe(true);
+    releaseDelegatedSessionLineage(workerOp(PARENT));
+    expect(refused()).toBe(false);
   });
 
   it("release: a no-op for an op without a parent, and for non-delegated shapes", () => {

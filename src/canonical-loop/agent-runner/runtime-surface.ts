@@ -7,6 +7,7 @@ import { broadcastToSession } from "../../ops/session-bridge.js";
 import { RBACManager, type Role } from "../../rbac.js";
 import { SecurityLayer } from "../../security/index.js";
 import { ThreatEngine } from "../../threat/threat-engine.js";
+import { isSessionBreached } from "../../threat/canaries.js";
 import { loadToolPolicy, type ToolPolicy } from "../../tool-policy/index.js";
 import { TOOL_POLICIES } from "../../tool-policy/tool-policies.data.js";
 import { matchGlob } from "../../tool-policy/matchers.js";
@@ -70,6 +71,12 @@ export interface OpToolRuntimeOptions {
   signal?: AbortSignal;
 }
 
+/** A worker has no threat engine of its own. One started for a chat paused after
+ *  a caught canary needs it: the engine is what judges its outside calls. */
+function engineForCaughtCanary(sessionId: string): ThreatEngine | undefined {
+  return isSessionBreached(sessionId) ? new ThreatEngine(getLaxDir(), sessionId) : undefined;
+}
+
 /**
  * Install the in-process tool runtime for an op whose descriptor already
  * carries a durable surface: cancel bridge, chat tool dispatcher (with the
@@ -83,11 +90,12 @@ export interface OpToolRuntimeOptions {
 export function installOpToolRuntime(op: Op, opts: OpToolRuntimeOptions): ToolCancelBridge {
   const cancelBridge = bridgeOpCancelToToolSignal(op.id, opts.signal);
   bindDelegatedSessionLineage(opts.sessionId, opts.parentSessionId);
+  const threatEngine = opts.threatEngine ?? engineForCaughtCanary(opts.sessionId);
   registerToolDispatcherForOp(op.id, makeChatToolDispatcher({
     tools: opts.tools,
     security: opts.security,
     toolPolicy: opts.toolPolicy,
-    threatEngine: opts.threatEngine,
+    threatEngine,
     rbac: opts.rbac,
     callerRole: opts.callerRole,
     sessionId: opts.sessionId,
@@ -107,7 +115,7 @@ export function installOpToolRuntime(op: Op, opts: OpToolRuntimeOptions): ToolCa
         ...(sessionWorkRootOf(opts.sessionId) ? { sessionWorkRoot: sessionWorkRootOf(opts.sessionId) } : {}),
         configFingerprint: current.security.configFingerprint,
       },
-      threatEngine: opts.threatEngine ? { state: opts.threatEngine.snapshot() } : false,
+      threatEngine: threatEngine ? { state: threatEngine.snapshot() } : false,
     })),
   }));
   registerRuntimeCleanupForOp(op.id, () => cancelBridge.dispose());

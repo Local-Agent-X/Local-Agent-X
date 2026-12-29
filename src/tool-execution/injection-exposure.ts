@@ -29,6 +29,7 @@ import type { ToolCallContext } from "./context.js";
 import { humanMessageCount } from "./unnamed-delete-gate.js";
 import { addApprovalReason } from "./approval-card-text.js";
 import { boundAgentOf } from "../session/agent-binding.js";
+import { declareProcessLocalState } from "../session/process-local-state.js";
 import { isReadOnlyCall } from "../tool-registry.js";
 
 interface Exposure {
@@ -39,6 +40,7 @@ interface Exposure {
 }
 
 const exposures = new Map<string, Exposure>();
+declareProcessLocalState("planted instruction", (sessionId) => exposures.has(sessionId));
 const sessionKey = (ctx: Pick<ToolCallContext, "sessionId">): string => ctx.sessionId || "default";
 
 /** The finding a tool reported about its own output (read warns in its own

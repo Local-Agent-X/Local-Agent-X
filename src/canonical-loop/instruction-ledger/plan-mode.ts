@@ -12,6 +12,7 @@
  * drops plan mode, which fails SAFE for the user — nothing gets blocked.
  */
 import type { CapabilityClass } from "../../tool-registry.js";
+import { declareProcessLocalState } from "../../session/process-local-state.js";
 import { opForbidsCapability } from "./ledger.js";
 
 /**
@@ -23,6 +24,7 @@ import { opForbidsCapability } from "./ledger.js";
 export const PLAN_MODE_PROHIBITIONS: readonly CapabilityClass[] = ["workspace-write"];
 
 const ENFORCED_SESSIONS = new Set<string>();
+declareProcessLocalState("plan mode", (sessionId) => ENFORCED_SESSIONS.has(sessionId));
 
 /** Returns true when the call actually changed state (drives the broadcast). */
 export function setEnforcedPlanMode(sessionId: string, on: boolean): boolean {

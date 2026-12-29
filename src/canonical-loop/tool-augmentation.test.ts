@@ -11,6 +11,7 @@ import { unifiedRegistry } from "../tools/registry.js";
 import { augmentByName, augmentFromToolSearch, canCallByName } from "./tool-augmentation.js";
 import { writeOp } from "../ops/op-store.js";
 import type { Op } from "../ops/types.js";
+import { limitWorkerTools, setSessionAllowedTools } from "../session/policy.js";
 
 function tool(name: string): ToolDefinition {
   return { name, description: `${name} does a thing.`, parameters: { type: "object", properties: {} }, execute: async () => ({ content: "" }) } as unknown as ToolDefinition;
@@ -112,6 +113,24 @@ describe("canCallByName answers what augmentByName would do, without loading any
     expect(canCallByName("delete_file", opId(), toolMap, "local")).toBe(true);
     expect(canCallByName("nope", opId(), toolMap, "local")).toBe(false);
     expect([...toolMap.keys()]).toEqual(["read"]);
+  });
+});
+
+describe("a worker of a job with a tool limit", () => {
+  it("loads only what the job may use, by a search or by name", () => {
+    const [job, chat] = [`cron-${opId()}`, `chat-${opId()}`];
+    setSessionAllowedTools(job, new Set(["grep"]));
+    const loadedBy = (parent: string): string[] => {
+      const id = opId();
+      writeOp({ id, type: "delegated", lane: "interactive", status: "running", task: "x", sessionId: parent, canonical: { sessionId: parent, state: "running" }, runtimeDescriptor: { kind: "delegated-op", adapter: "provider-exact", sessionId: id, parentSessionId: parent } } as unknown as Op);
+      limitWorkerTools(parent, id);
+      const toolMap = new Map<string, ToolDefinition>();
+      augmentFromToolSearch(JSON.stringify([{ name: "grep" }, { name: "read" }]), id, toolMap, undefined, "local");
+      augmentByName("write", id, toolMap, undefined, "local");
+      return [...toolMap.keys()];
+    };
+    expect(loadedBy(job)).toEqual(["grep"]);
+    expect(loadedBy(chat)).toEqual(["grep", "read", "write"]);
   });
 });
 

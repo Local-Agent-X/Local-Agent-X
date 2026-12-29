@@ -14,11 +14,13 @@
  * (agency/orchestrator-wake.ts).
  */
 import { getChatHandler } from "../chat-ws/chat-handler.js";
-import { inheritSessionLineage, returnSessionLineage } from "../canonical-loop/index.js";
+import { inheritSessionLineage, liveConversationOf, returnSessionLineage } from "../canonical-loop/index.js";
+import { readRecentSessionMessages } from "../ops/session-bridge.js";
 import { pushPendingNotification } from "../ops/pending-notifications.js";
 import { raiseToOrchestrator } from "../agency/orchestrator-wake.js";
 import { notesSince } from "../agency/handover-notes.js";
 import { pushInject } from "../agent-loop/inject-queue.js";
+import { passOnWithTask } from "./passed-on-protections.js";
 import { hasActiveTurn } from "./turn-lock.js";
 import { createLogger } from "../logger.js";
 
@@ -38,6 +40,18 @@ export function assignedMessage(a: Pick<AssignedTurn, "originName" | "task">): s
   return `(From "${a.originName}", the orchestrator of this project: the user put it in charge of who works on what. This is not typed by the user.)\n\n${a.task}`;
 }
 
+/** The assigning chat's lineage, and the mark of a planted instruction it read,
+ *  now the chat's too: it does this work as warily as the assigning chat would. */
+function takeOnWork(a: AssignedTurn): void {
+  inheritSessionLineage(a.targetId, a.originId, "linked chat");
+  const task = { role: "user" as const, content: assignedMessage(a) };
+  const saved = readRecentSessionMessages(a.targetId);
+  // A turn just begun has not put its own message on record yet: it is one more
+  // that was there before the task, and must not lift the mark.
+  const said = hasActiveTurn(a.targetId) ? liveConversationOf(a.targetId) ?? [...saved, { role: "user" as const, content: "(the message it is answering)" }] : saved;
+  passOnWithTask(a.originId, a.targetId, [...said, task]);
+}
+
 /**
  * Deliver the task: into the turn the chat is running (the inject queue), or
  * as a turn of its own, which is not waited for. Either way the chat takes on
@@ -45,7 +59,7 @@ export function assignedMessage(a: Pick<AssignedTurn, "originName" | "task">): s
  */
 export function deliverAssignedTask(a: AssignedTurn): "added-to-running-turn" | "started" {
   if (hasActiveTurn(a.targetId)) {
-    inheritSessionLineage(a.targetId, a.originId);
+    takeOnWork(a);
     pushInject(a.targetId, assignedMessage(a));
     return "added-to-running-turn";
   }
@@ -63,7 +77,7 @@ export async function runAssignedTurn(a: AssignedTurn): Promise<void> {
     status = "failed";
     summary = "The chat could not take the task: the chat runner is not up yet.";
   } else {
-    inheritSessionLineage(a.targetId, a.originId);
+    takeOnWork(a);
     try {
       await handler(a.targetId, assignedMessage(a), [], { channel: "web" });
     } catch (e) {

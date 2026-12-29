@@ -18,7 +18,10 @@ const { agentBindings } = await import("../session/agent-binding.js");
 const { createAgentInbox, _setAgentInboxForTest, agentInbox, notesBlock, NOTE_KEPT_MS } = await import("./agent-inbox.js");
 const { createLeaveNoteTool, URGENT_NOTE_TASK } = await import("./leave-note-tool.js");
 const { registerAgentRunDriver, _resetAgentRunDriverForTest } = await import("./runtime.js");
-const { runSessionOf, startPersonalAgentRun } = await import("./personal-runs.js");
+const { runSessionOf, startForNote, startPersonalAgentRun } = await import("./personal-runs.js");
+const { writeOp } = await import("../ops/op-store.js");
+const { adoptAgentRun } = await import("../canonical-loop/index.js");
+const limits = { ...await import("../session/private-session.js"), ...await import("../session/policy.js") };
 const { handleAgentInboxRoutes } = await import("../routes/agents/agent-inbox.js");
 
 const store = AgentTemplateStore.getInstance();
@@ -122,6 +125,57 @@ describe("leave_note", () => {
     expect((await leave({ agent: "Zed", note: "hi" }, "chat-bob-notes")).content).toMatch(/No agent named "Zed"\. The user's agents: Bob, Dotty/);
     expect((await leave({ agent: "Bob", note: "hi" }, "chat-bob-notes")).content).toMatch(/That is you/);
     expect((await leave({ agent: "Dotty", note: " " }, "chat-bob-notes")).isError).toBe(true);
+  });
+});
+
+describe("a note from a chat under limits", () => {
+  const { markSessionPrivate, setSessionPolicy, getSessionPolicy } = limits;
+  const received = () => agentInbox().of(dotty).received.length;
+
+  it.each([false, true])("is not left from a private chat (urgent: %s), and says what the user can do", async (urgent) => {
+    markSessionPrivate("chat-private-notes");
+    const result = await leave({ agent: "Dotty", note: "The diagnosis is X.", urgent }, "chat-private-notes");
+    expect(result.isError).toBe(true);
+    expect(result.content).toMatch(/This chat is private.*they can write the note themselves on Dotty's page/s);
+    expect([received(), woken.length]).toEqual([0, 0]);
+  });
+
+  it("is not left waiting from a read-only one, whose limits its next run would not have", async () => {
+    setSessionPolicy("chat-read-only-notes", "read-only");
+    const result = await leave({ agent: "Dotty", note: "Write the report." }, "chat-read-only-notes");
+    expect(result.content).toMatch(/is limited by its session policy.*nothing was left/s);
+    expect(received()).toBe(0);
+  });
+
+  it("is left by a job whose tool limit names leave_note, and an urgent one starts the agent without that limit", async () => {
+    const [JOB, op] = ["cron-notes-job", "op_notes_job"];
+    limits.setSessionAllowedTools(JOB, new Set(["leave_note"]));
+    writeOp({ id: op, type: "scheduled_mission", lane: "background", status: "running", task: "x", sessionId: JOB, canonical: { sessionId: JOB, state: "running" } } as never);
+    expect((await leave({ agent: "Dotty", note: "The export is ready." }, JOB)).isError).toBeFalsy();
+    expect(received()).toBe(1);
+
+    registerAgentRunDriver(async (req) => { adoptAgentRun(`agent-${req.agentId}`, req); return { result: "ok", success: true }; });
+    let run = "";
+    const real = createLeaveNoteTool((...args) => { run = startForNote(...args).runSession; return { runSession: run }; });
+    expect((await real.execute({ agent: "Dotty", note: "The export failed.", urgent: true, _sessionId: JOB, _operationId: op })).isError).toBeFalsy();
+    expect(limits.checkSessionPolicy(run, "agent_note", {})).toBeNull();
+    expect(limits.hasToolLimit(run)).toBe(false);
+    expect(limits.hasToolLimit(JOB)).toBe(true);
+  });
+
+  it("starts the agent under them when urgent, and leaves nothing when it cannot be started", async () => {
+    setSessionPolicy("chat-read-only-notes", "read-only");
+    registerAgentRunDriver(async () => ({ result: "ok", success: true }));
+    let run = "";
+    const real = createLeaveNoteTool((...args) => { const started = startForNote(...args); run = started.runSession; return started; });
+    const args = { agent: "Dotty", note: "Look at the calendar.", urgent: true, _sessionId: "chat-read-only-notes" };
+    expect((await real.execute(args)).isError).toBeFalsy();
+    expect(getSessionPolicy(run).preset).toBe("read-only");
+    expect(agentInbox().unreadCount(dotty)).toBe(0);
+
+    const failing = createLeaveNoteTool(() => { throw new personal.PersonalAgentError("no chat", 409); });
+    expect((await failing.execute(args)).content).toMatch(/could not be started now.*nothing was left/s);
+    expect(agentInbox().unreadCount(dotty)).toBe(0);
   });
 });
 

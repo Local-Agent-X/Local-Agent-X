@@ -87,7 +87,7 @@ async function turn(ctx: Ctx, sessionId: string, message: string): Promise<{ rep
 
 /** A member's turn: it is the starting chat's child for trust around it. */
 async function memberTurn(ctx: Ctx, c: Collab, m: CollabMember, message: string): Promise<{ reply: string } | { failed: string }> {
-  inheritSessionLineage(m.sessionId, c.hostId);
+  inheritSessionLineage(m.sessionId, c.hostId, "linked chat");
   try {
     return await turn(ctx, m.sessionId, message);
   } finally {

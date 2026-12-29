@@ -30,7 +30,7 @@ import { clearSessionProfile } from "../autonomy/profile-store.js";
 import { setSessionProject } from "../session/project.js";
 import { registerChildSessionOwner, registerSessionOwner, clearSessionOwner } from "../browser/session-owner-registry.js";
 import { endWorkerRunBrowser, workerRunBrowserProfile } from "../browser/worker-run-browser.js";
-import { inheritSessionLineage } from "../canonical-loop/index.js";
+import { adoptAgentRun } from "../canonical-loop/index.js";
 import { AgentWorkspaceError, provisionAgentWorkspace, releaseAgentWorkspace, type AgentWorkspace } from "../agency/agent-workspace.js";
 import { installWorktreeDependencies } from "../agency/worktree-deps.js";
 import type { MergeLanding } from "../agency/worktree-lifecycle.js";
@@ -273,7 +273,8 @@ function heldInSession<T extends { name: string }>(sessionId: string, tools: T[]
  *  only for the auto-minted per-run session: an explicit req.sessionId is a
  *  shared/borrowed session whose lifecycle the caller owns, and its browser is
  *  never swapped for a worker run's either. */
-function endRunSession(runSessionId: string, agentId: string, req: { sessionId?: string; jobRun?: boolean }): void {
+function endRunSession(runSessionId: string, agentId: string, req: { sessionId?: string; jobRun?: boolean }, endLimits: () => void): void {
+  endLimits();
   forgetFolderLanding(agentId);
   if (!req.sessionId) { clearSessionProfile(runSessionId); clearSessionOwner(runSessionId); setSessionProject(runSessionId, null); }
   if (req.jobRun && !req.sessionId) endWorkerRunBrowser(runSessionId);
@@ -282,10 +283,10 @@ function endRunSession(runSessionId: string, agentId: string, req: { sessionId?:
   if (!req.sessionId) endRunPrograms(runSessionId);
 }
 
-function adoptChildRunSession(runSessionId: string, parentSessionId: string | undefined, agentId: string, jobRun: boolean | undefined): void {
-  registerChildSessionOwner(runSessionId, parentSessionId, { agentId });
+function adoptChildRunSession(runSessionId: string, run: Parameters<typeof adoptAgentRun>[1], agentId: string, jobRun: boolean | undefined): () => void {
+  registerChildSessionOwner(runSessionId, run.parentSessionId, { agentId });
   if (jobRun) registerSessionOwner(runSessionId, { browserSessionId: runSessionId, browserProfile: workerRunBrowserProfile(runSessionId) });
-  inheritSessionLineage(runSessionId, parentSessionId);
+  return adoptAgentRun(runSessionId, run);
 }
 
 /**
@@ -335,7 +336,7 @@ export function registerHandlerEvents(deps: {
     const { agentId, task, systemPrompt, role, parentSessionId, templateId, tools: invocationTools, modelOverride, reasoningEffort } = req;
     logger.info(`[handler] Agent ${agentId} (${role}) starting: ${task.slice(0, 80)}...`);
     const runSessionId = req.sessionId ?? `agent-${agentId}`;
-    adoptChildRunSession(runSessionId, parentSessionId, templateId ?? agentId, req.jobRun && !req.sessionId);
+    const endLimits = adoptChildRunSession(runSessionId, req, templateId ?? agentId, req.jobRun && !req.sessionId);
 
     const template = templateId ? agentTemplateStore.get(templateId) : null;
     const projectStore = ProjectStore.getInstance();
@@ -508,7 +509,7 @@ export function registerHandlerEvents(deps: {
       if (workspace) releaseAgentWorkspace(workspace, security, runSessionId);
       // Tear down any inherited per-session profile override (set at spawn in
       // invoke.ts) and a worker run's browser.
-      endRunSession(runSessionId, agentId, req);
+      endRunSession(runSessionId, agentId, req, endLimits);
     }
   };
   registerAgentRunDriver(agentRunDriver);

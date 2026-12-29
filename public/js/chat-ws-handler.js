@@ -194,6 +194,9 @@ function dispatchChatWsNonEvent(msg) {
     } catch (e) { console.warn('[history_changed] rehydrate failed', e && e.message); }
   }
 
+  // A chat was compacted: from the phone, or in another tab (chat-helpers.js).
+  if (msg.type === 'chat_compacted' && msg.sessionId && typeof onChatCompacted === 'function') onChatCompacted(msg);
+
   // Projects list changed (agent created/added via project_* tools): the chat
   // sidebar's project list is read again.
   if (msg.type === 'projects_changed') {

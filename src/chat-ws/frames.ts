@@ -52,6 +52,9 @@ export type GlobalFrame =
   | { type: "projects_changed" }
   | { type: "learning_changed"; id: string; action: string }
   | { type: "history_changed"; sessionId: string }
+  /** A chat was compacted by hand (routes/chat/compact-route.ts), here or on
+   *  the phone: a tab showing it marks the spot and drops its old gauge reading. */
+  | { type: "chat_compacted"; sessionId: string; compactedAt: number; oldCount: number; recentCount: number }
   | { type: "system_health"; subsystem: string; state: "ok" | "failing"; message?: string }
   | InboxFrame
   | ({ type: "agent-spawn"; displayName: string; rawName: string; parentSessionId: string; parentAgentId: string | null } & Omit<AgentSpawnEvent, "systemPrompt">)
@@ -82,7 +85,7 @@ export type GlobalFrameType = GlobalFrame["type"];
 export const GLOBAL_FRAME_TYPES = [
   "event", "active_chats", "session_snapshot", "pong", "error", "approval_resolved", "settings_changed", "sidebar_pins_changed",
   "chat_list_changed", "chat_title", "app-files-changed", "app:state", "app:event", "projects_changed", "learning_changed",
-  "history_changed", "system_health", "inbox_item", "inbox_changed",
+  "history_changed", "chat_compacted", "system_health", "inbox_item", "inbox_changed",
   "agent-spawn", "agent-update", "agent-output", "agent-complete", "workers_snapshot", "process_relay_delivery",
   "work_claims_changed", "collab_changed", "agent_ask", "app_tokens",
 ] as const satisfies readonly GlobalFrameType[];

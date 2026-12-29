@@ -6,6 +6,7 @@ import type { RouteHandler } from "../server-context.js";
 import { isValidSessionId, safeErrorMessage, safeParseBody, jsonResponse } from "../server-utils.js";
 import { importSession } from "../session/export.js";
 import { handleSessionReadRoutes } from "./session-read.js";
+import { handleSessionContextRoute } from "./session-context.js";
 import { displayCopy, displaySnippet } from "../session/display-copy.js";
 import { isExcludedFromSessionSummaries } from "../memory/synthetic-sessions.js";
 import { senderOf, summaryLines } from "../memory/message-sender.js";
@@ -172,6 +173,9 @@ export const handleSessionRoutes: RouteHandler = async (method, url, req, res, c
     json(200, { ok: true, summarized: summaries.length, total: stale.length, summaries });
     return true;
   }
+
+  // How full a chat's context is, and whether it can be compacted.
+  if (await handleSessionContextRoute(method, url, req, res, ctx)) return true;
 
   // Reading one stored session out: its export, its messages page by page.
   if (await handleSessionReadRoutes(method, url, req, res, ctx)) return true;

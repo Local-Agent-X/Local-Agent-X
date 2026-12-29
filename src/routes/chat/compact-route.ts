@@ -9,8 +9,11 @@ import { CompactSchema, validateBody } from "../../route-schemas.js";
 import type { ServerContext } from "../../server-context.js";
 import type { Session } from "../../types.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
+import { broadcastAll } from "../../chat-ws/broadcast.js";
+import { forgetSessionContextReading } from "../../canonical-loop/public/context-reading.js";
+import { COMPACT_TURN_RUNNING, compactRefusal } from "../../session/compact-refusal.js";
+import { holdTurnsDuring } from "../../session/compaction-hold.js";
 import { hasActiveTurn } from "../../session/turn-lock.js";
-import { holdTurnsDuring, isCompactionHeld } from "../../session/compaction-hold.js";
 
 /**
  * Handle POST /api/compact. Builds a summary of older messages and persists
@@ -39,15 +42,12 @@ export async function handleCompactRoute(
   // Read-modify-write of the transcript: flush any in-flight bridge write
   // first, or we'd compact (and persist) a transcript missing the last turn.
   await ctx.flushSession(sessionId);
-  // Compacting rewrites the transcript; a running turn writes it too, and
-  // whichever saved last would drop the other's messages.
-  if (hasActiveTurn(sessionId)) { json(200, { ok: false, reason: TURN_RUNNING }); return true; }
-  if (isCompactionHeld(sessionId)) { json(200, { ok: false, reason: "Already compacting this chat." }); return true; }
+  const refusal = compactRefusal(sessionId, ctx.getOrCreateSession(sessionId).messages.length);
+  if (refusal) { json(200, { ok: false, reason: refusal }); return true; }
   json(200, await holdTurnsDuring(sessionId, () => compactSession(ctx, sessionId)));
   return true;
 }
 
-const TURN_RUNNING = "A turn is running. Compact when it finishes.";
 const TRANSCRIPT_CHANGED = "This chat changed while it was being compacted, so nothing was compacted. Press Compact again.";
 
 /** Whether `now` is still the transcript `copied` was taken from. The same
@@ -62,10 +62,6 @@ function sameTranscript(copied: Session["messages"], now: Session["messages"]): 
  *  until it returns. */
 async function compactSession(ctx: ServerContext, sessionId: string): Promise<Record<string, unknown>> {
   const copied = [...ctx.getOrCreateSession(sessionId).messages];
-  if (copied.length < 10) {
-    return { ok: false, reason: `Only ${copied.length} messages (need 10+)` };
-  }
-
   const KEEP_RECENT = Math.min(MANUAL_COMPACT_KEEP_RECENT, copied.length - 5);
   let cutIdx = Math.max(0, copied.length - KEEP_RECENT);
   for (let i = cutIdx; i < copied.length; i++) {
@@ -99,7 +95,7 @@ async function compactSession(ctx: ServerContext, sessionId: string): Promise<Re
   }
   // The summary takes seconds; a turn started meanwhile owns the transcript.
   await ctx.flushSession(sessionId);
-  if (hasActiveTurn(sessionId)) return { ok: false, reason: TURN_RUNNING };
+  if (hasActiveTurn(sessionId)) return { ok: false, reason: COMPACT_TURN_RUNNING };
   // One that started and ended meanwhile left rows this copy does not have.
   const session = ctx.getOrCreateSession(sessionId);
   if (!sameTranscript(copied, session.messages)) return { ok: false, reason: TRANSCRIPT_CHANGED };
@@ -116,12 +112,13 @@ async function compactSession(ctx: ServerContext, sessionId: string): Promise<Re
   delete session.compactionCheckpoint;
   session.updatedAt = Date.now();
   ctx.sessionStore.save(session);
+  // It measured the conversation just replaced.
+  forgetSessionContextReading(sessionId);
 
-  return {
-    ok: true,
-    compactedAt: oldMessages.length,
-    oldCount: oldMessages.length,
-    recentCount: recentMessages.length,
-  };
+  const counts = { compactedAt: oldMessages.length, oldCount: oldMessages.length, recentCount: recentMessages.length };
+  // A tab open on this chat did not ask for this when the phone or another tab
+  // did: its gauge would go on showing the size from before.
+  broadcastAll({ type: "chat_compacted", sessionId, ...counts });
+  return { ok: true, ...counts };
 }
 

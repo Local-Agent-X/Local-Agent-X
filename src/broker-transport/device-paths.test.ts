@@ -33,6 +33,7 @@ describe("device allowlist", () => {
       "GET ^\\/api\\/inbox\\/draft$",
       "POST ^\\/api\\/inbox\\/edit$",
       "POST ^\\/api\\/retract$",
+      "POST ^\\/api\\/compact$",
       "GET ^\\/api\\/chat-tool-call$",
       "GET,POST ^\\/api\\/project-names$",
     ]);
@@ -67,6 +68,14 @@ describe("device allowlist", () => {
     expect(isDeviceAllowedRequest("POST", "/api/retract")).toBe(true);
     expect(isDeviceAllowedRequest("GET", "/api/retract")).toBe(false);
     expect(isDeviceAllowedRequest("POST", "/api/retract/x")).toBe(false);
+    // Compact, and nothing beside it; how full the chat is reads under /api/sessions.
+    expect(isDeviceAllowedRequest("POST", "/api/compact")).toBe(true);
+    for (const verb of ["GET", "PUT", "PATCH", "DELETE"]) expect(isDeviceAllowedRequest(verb, "/api/compact")).toBe(false);
+    for (const p of ["/api/compact/continue", "/api/compact/", "/api/compact/x", "/api/compactor", "/api/compact-eval", "/api/eval/compact"]) {
+      expect(isDeviceAllowedRequest("POST", p), p).toBe(false);
+    }
+    expect(deviceRequestTarget("http://127.0.0.1:7007", "POST", "/api/compact/x/../continue")).toBeNull();
+    expect(isDeviceAllowedRequest("GET", "/api/sessions/chat-1/context")).toBe(true);
     // A step's whole output, read only: moving a command to the background stays on the desktop.
     expect(isDeviceAllowedRequest("GET", "/api/chat-tool-call")).toBe(true);
     expect(isDeviceAllowedRequest("POST", "/api/chat-tool-call")).toBe(false);

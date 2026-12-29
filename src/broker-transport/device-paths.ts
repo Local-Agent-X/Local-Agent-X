@@ -123,6 +123,14 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   // last question and its reply back, as the desktop's chat does. The phone can
   // already delete or erase a whole chat (/api/sessions); this is less than that.
   { path: /^\/api\/retract$/, methods: ["POST"] },
+  // Compact a chat by hand (routes/chat/compact-route.ts), by the owner's call
+  // (2026-12-29): the phone shows how full a chat's context is (GET
+  // /api/sessions/<id>/context) and presses the desktop's Compact. It names one
+  // chat, which the phone can already read, delete or erase, and answers with
+  // counts, never a word of the summary. A running turn refuses it, as on the
+  // desktop. Exactly this path: /api/compact/continue, which starts another
+  // chat, stays out.
+  { path: /^\/api\/compact$/, methods: ["POST"] },
   // One step's whole output (routes/chat-tool-call.ts), for "Show all output" on a
   // chat the phone reopened, whose history keeps 500 characters a step. The phone
   // already gets every result whole as a turn runs; this is the same text later.

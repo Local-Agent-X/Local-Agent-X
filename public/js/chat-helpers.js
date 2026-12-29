@@ -71,38 +71,66 @@ async function continueInNewChat() {
   }
 }
 
+// Chats this tab asked to compact, by id: null while it waits for the answer,
+// then when it came. The server tells every tab, this one too.
+var _compactAsked = new Map();
+var COMPACT_ECHO_MS = 10000;
+
+// Mark a chat as compacted: its gauge reading is from before, and, when it is
+// the chat on screen, a line says where.
+function markChatCompacted(chat, data) {
+  chat.compactedAt = data.compactedAt || chat.messages.length - 20;
+  saveChats();
+  if (!activeChat || activeChat.id !== chat.id) return;
+  // The pre-compact reading is now too high; the next request measures it.
+  if (window.lastContextStatus) window.lastContextStatus = Object.assign({}, window.lastContextStatus, { stale: true, compacted: true });
+  const el = document.getElementById('messages');
+  const marker = document.createElement('div');
+  marker.style.cssText = 'text-align:center;padding:12px;font-family:var(--mono);font-size:.7rem;color:var(--accent);border-top:1px dashed var(--border);border-bottom:1px dashed var(--border);margin:12px 0';
+  marker.textContent = `— context compacted — ${data.oldCount} old messages summarized, ${data.recentCount} kept in full —`;
+  el.appendChild(marker);
+  autoScroll();
+}
+
+// The `chat_compacted` frame: another tab or the phone compacted a chat. This
+// tab's own compact marks it from the answer, so its echo is skipped.
+function onChatCompacted(msg) {
+  if (_compactAsked.has(msg.sessionId)) {
+    const answered = _compactAsked.get(msg.sessionId);
+    if (answered === null || Date.now() - answered < COMPACT_ECHO_MS) return;
+  }
+  const chat = Array.isArray(chats) ? chats.find((c) => c.id === msg.sessionId) : null;
+  if (!chat) return;
+  markChatCompacted(chat, msg);
+  if (activeChat && activeChat.id === chat.id) updateContextBar();
+}
+
 async function compactActiveChat() {
+  const chat = activeChat;
   console.log('[compact] Starting compact for', activeChat.id, 'with', activeChat.messages.length, 'frontend messages');
 
   const bar = document.getElementById('context-bar');
   if (bar) bar.innerHTML = '<span class="ctx-dot yellow"></span><span class="ctx-text">Compacting context...</span>';
 
+  _compactAsked.set(chat.id, null);
   try {
     const res = await apiFetch('/api/compact', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId: activeChat.id }),
+      body: JSON.stringify({ sessionId: chat.id }),
     });
     const data = await res.json();
     console.log('[compact] Response:', data);
     if (data.ok) {
-      activeChat.compactedAt = data.compactedAt || activeChat.messages.length - 20;
-      saveChats();
-      // The pre-compact reading is now too high; the next request measures it.
-      if (window.lastContextStatus) window.lastContextStatus = Object.assign({}, window.lastContextStatus, { stale: true, compacted: true });
-
-      // Show compaction marker in chat
-      const el = document.getElementById('messages');
-      const marker = document.createElement('div');
-      marker.style.cssText = 'text-align:center;padding:12px;font-family:var(--mono);font-size:.7rem;color:var(--accent);border-top:1px dashed var(--border);border-bottom:1px dashed var(--border);margin:12px 0';
-      marker.textContent = `— context compacted — ${data.oldCount} old messages summarized, ${data.recentCount} kept in full —`;
-      el.appendChild(marker);
-      autoScroll();
+      _compactAsked.set(chat.id, Date.now());
+      markChatCompacted(chat, data);
     } else {
+      _compactAsked.delete(chat.id);
       console.warn('[compact] Not compacted:', data.reason);
       if (bar) bar.innerHTML = `<span class="ctx-dot yellow"></span><span class="ctx-text">${esc(data.reason || 'Compact failed')}</span>`;
     }
   } catch (e) {
+    _compactAsked.delete(chat.id);
     console.warn('Compact failed:', e);
     if (bar) bar.innerHTML = `<span class="ctx-dot red"></span><span class="ctx-text">Compact error: ${esc(e.message)}</span>`;
   }

@@ -5,6 +5,7 @@ import { emitStrict } from "./event-emitter.js";
 import { isLeaseExpired, withCurrentLeaseClaim, type LeaseClaim } from "./lease.js";
 import { persistOpKeepingSignalsStrict, StrictOpPersistenceError } from "./op-persist.js";
 import { recordSessionBaselineObservation } from "./session-baseline.js";
+import { recordSessionContextReading } from "./session-context-reading.js";
 import { transitionOp } from "./state-machine.js";
 import { listOpTurnIndexes, readCanonicalEvents, readLatestOpTurn, readOpMessages, readOpTurn } from "./store.js";
 import {
@@ -280,9 +281,11 @@ function projectTurnCommit(
   const transport = opAnthropicTransport(op);
   const promptTokens = roundPromptTokens(turn, transport);
   const roundModel = (turn.providerState.providerPayload as { model?: unknown } | null)?.model;
+  const measured = promptTokens !== null && typeof roundModel === "string" ? { promptTokens, model: roundModel, transport } : null;
   // Totalled only when the event is written: it reads every turn of the op.
   emitOnce(op.id, "turn_committed", (body) => body.turnIdx === turn.turnIdx, () => {
     const usage = aggregateOpUsage(op.id);
+    if (measured) recordSessionContextReading(op, measured);
     return {
     turnIdx: turn.turnIdx,
     messageCount: messages.length,
@@ -294,9 +297,7 @@ function projectTurnCommit(
       totalTokens: usage.usageInputTokens + usage.usageOutputTokens,
       roundTokens: roundTokensOf(turn.providerState.providerPayload as Record<string, unknown> | null),
     },
-    ...(promptTokens !== null && typeof roundModel === "string"
-      ? { context: { promptTokens, model: roundModel, transport, compacted: turn.providerState.viewCompacted === true } }
-      : {}),
+    ...(measured ? { context: { ...measured, compacted: turn.providerState.viewCompacted === true } } : {}),
     };
   }, memo);
   projectionHook?.("after_turn_event");

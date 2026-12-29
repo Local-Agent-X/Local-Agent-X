@@ -10,7 +10,7 @@ import { getLocalRuntimes, localRuntimesSettling, localRuntimesStale, refreshLoc
 import { isLocalOnlyMode, localProviderDecision } from "../../local-only-policy.js";
 import { CATALOG_PROVIDERS, catalogStale, pickerModelsFor, refreshProviderCatalog } from "../../providers/model-catalog.js";
 import { handleLocalRuntimesRoutes, modelsWithCertification } from "./local-runtimes.js";
-import { chatModelChoice, handleDefaultModelRoute, handleSessionModelRoute } from "./session-model.js";
+import { chatModelChoice, defaultModelChoice, handleDefaultModelRoute, handleSessionModelRoute } from "./session-model.js";
 import { isPrivateSession } from "../../session/private-session.js";
 
 interface ProviderPickerEntry {
@@ -87,52 +87,9 @@ export const handleProvidersRoutes: RouteHandler = async (method, url, req, res,
     const hasAnthropicKey = !localOnly && hasCreds("anthropic-api");
     const hasXaiKey = hasCreds("xai");
     const hasOpenAIKey = hasCreds("openai");
-    // Resolve current provider/model the same way the request path does
-    // (see src/agent-request/resolve-provider.ts). The previous default
-    // hardcoded "xai"/"grok-4" here regardless of which creds were
-    // actually present; after the install stopped seeding settings.provider
-    // (commit 4c9e5c4), every fresh install with no xAI key got a phantom
-    // current.provider="xai" the UI couldn't render. Mirror the request-
-    // resolution logic so the dropdown reflects what would actually run.
-    let currentProvider = "", currentModel = "";
-    {
-      const s = loadSettings();
-      if (s.provider) currentProvider = canonicalProviderId(String(s.provider));
-      if (s.model) currentModel = String(s.model);
-    }
-    if (localOnly) {
-      const customBaseUrl = String(loadSettings().customBaseUrl || "");
-      currentProvider = localProviderDecision("custom", getRuntimeConfig(), customBaseUrl).allowed ? "custom" : "local";
-      currentModel = currentProvider === "custom" ? String(loadSettings().model || "custom-model") : "";
-    } else if (!currentProvider) {
-      // Auto-detect priority matches resolve-provider.ts's fallback chain
-      // so the UI dropdown and the request path agree on which provider
-      // is "active by default" when at least one credential is present.
-      //
-      // Empty state (no creds anywhere) returns currentProvider="" — NOT
-      // a hardcoded default. The onboarding gate in the renderer treats
-      // `current.provider` as the "user has an active provider" signal,
-      // and any falsy-via-truthy default here makes the wizard auto-skip
-      // on every fresh install (settings.json then gets onboarded:true
-      // POSTed back automatically, locking the wizard out forever).
-      // Past attempts patched "Ollama-running-counts-as-onboarded" but
-      // this same bug shape kept tripping through other auto-detect
-      // branches — fixed at the root.
-      if (hasXaiKey) currentProvider = "xai";
-      else if (hasAnthropicOAuth) currentProvider = "anthropic";
-      else if (hasAnthropicKey) currentProvider = "anthropic-api";
-      else if (hasOpenAIOAuth) currentProvider = "codex";
-      // No `else` — leave empty so the renderer knows the user needs to
-      // pick + connect a provider before they're considered onboarded.
-    }
-    if (!currentModel && currentProvider) {
-      const reg = PROVIDERS[currentProvider as ProviderId];
-      if (reg?.defaultModel) currentModel = reg.defaultModel;
-    }
-    // A chat with a model of its own shows that one (session-model.ts).
-    const choice = chatModelChoice(url.searchParams.get("session"), { provider: currentProvider, model: currentModel });
-    currentProvider = choice.current.provider;
-    currentModel = choice.current.model;
+    // The chat's own model when it has one, else the default (session-model.ts).
+    const choice = chatModelChoice(url.searchParams.get("session"), defaultModelChoice(localOnly, hasCreds));
+    const { provider: currentProvider, model: currentModel } = choice.current;
     const hasGeminiKey = hasCreds("gemini");
     const hasCustomKey = hasCreds("custom");
     // Provider list, labels, and model arrays derived from PROVIDERS so

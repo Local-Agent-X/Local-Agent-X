@@ -18,7 +18,7 @@ import { jsonResponse, readBody } from "../../server-utils.js";
 import { getRuntimeConfig } from "../../config.js";
 import { loadSettings, saveSettings } from "../../settings.js";
 import { PROVIDERS } from "../../providers/registry.js";
-import type { ProviderId } from "../../providers/provider-ids.js";
+import { canonicalProviderId, type ProviderId } from "../../providers/provider-ids.js";
 import { normalizeReasoningEffort, type ReasoningEffort } from "../../providers/reasoning-effort.js";
 import { localProviderDecision, LOCAL_ONLY_BLOCK_MESSAGE } from "../../local-only-policy.js";
 import { isPinnableSessionId, parseModelPin, sessionModelPins } from "../../session/model-pin.js";
@@ -34,6 +34,31 @@ export interface ChatModelView {
 
 function pinAllowed(provider: string): boolean {
   return localProviderDecision(provider, getRuntimeConfig(), String(loadSettings().customBaseUrl || "")).allowed;
+}
+
+/**
+ * The provider and model a chat with none of its own runs on, resolved the way
+ * the request path does (agent-request/resolve-provider.ts), so the picker
+ * shows what would actually run. A hardcoded default here once showed every
+ * fresh install a provider it had no key for.
+ *
+ * `localOnly`: strict local-only mode, or a private chat.
+ */
+export function defaultModelChoice(localOnly: boolean, hasCreds: (id: ProviderId) => boolean): { provider: string; model: string } {
+  const saved = loadSettings();
+  if (localOnly) {
+    const custom = localProviderDecision("custom", getRuntimeConfig(), String(saved.customBaseUrl || "")).allowed;
+    return custom ? { provider: "custom", model: String(saved.model || "custom-model") } : { provider: "local", model: PROVIDERS.local.defaultModel || "" };
+  }
+  // Nothing saved: the first with a credential, in resolve-provider.ts's order.
+  // None at all stays "", never a default: the onboarding gate reads
+  // `current.provider` as "the user has a provider", so any value here skips
+  // the wizard on every fresh install and locks the user out of it.
+  const provider = saved.provider
+    ? canonicalProviderId(String(saved.provider))
+    : (["xai", "anthropic", "anthropic-api", "codex"] as const).find(hasCreds) ?? "";
+  const model = String(saved.model || "") || (provider && PROVIDERS[provider as ProviderId]?.defaultModel) || "";
+  return { provider, model };
 }
 
 /** What the picker shows for `sessionId`, given the default it resolved. */

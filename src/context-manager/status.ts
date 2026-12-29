@@ -2,6 +2,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 
 import { compactionTriggers } from "./compaction-policy.js";
 import { effectiveContextWindow, type AnthropicBillingLane } from "./effective-window.js";
+import { resolveContextWindow } from "./model-windows.js";
 import { requestBudgetTokens } from "./output-reserve.js";
 import { anchoredTotalTokens, totalTokens, type TokenAnchor } from "./token-estimation.js";
 
@@ -77,4 +78,14 @@ export function contextStatusForTokens(
   }
 
   return { usedTokens, maxTokens, percentage, level, shouldCompact, forceCompact };
+}
+
+/** The status of a round the provider measured, or null when nothing true can
+ *  be said yet. A window nobody has measured is the unloaded-model placeholder
+ *  (8,192): a first cold round sized against it read "395% critical" (live,
+ *  2026-09-28) for a model that then ran at 40,960. The next round has a real
+ *  window. A round with no `transport` sizes on the subscription lane. */
+export function measuredContextStatus(round: { promptTokens: number; model: string; transport?: AnthropicBillingLane }): ContextStatus | null {
+  if (resolveContextWindow(round.model).provenance === "floor") return null;
+  return contextStatusForTokens(round.promptTokens, round.model, round.transport ?? "cli");
 }

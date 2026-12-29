@@ -13,26 +13,26 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2875 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2879 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 261 | 40 | XL |  |
+| `src/ops/` | 262 | 40 | XL |  |
 | `src/security/` | 255 | 94 | XL | 2 |
-| `src/session/` | 223 | 30 | L |  |
+| `src/session/` | 224 | 31 | L |  |
 | `src/tools/` | 222 | 335 | XL | 3 |
 | `src/tool-execution/` | 171 | 131 | XL | 1 |
-| `src/canonical-loop/` | 124 | 362 | XL |  |
+| `src/canonical-loop/` | 126 | 364 | XL |  |
+| `src/providers/` | 116 | 33 | L |  |
 | `src/workspace/` | 116 | 4 | M |  |
-| `src/providers/` | 115 | 33 | L |  |
 | `src/util/` | 113 | 5 | S |  |
 | `src/memory/` | 108 | 184 | XL | 1 |
 | `src/data-lineage/` | 84 | 18 | L |  |
 | `src/browser/` | 78 | 140 | XL | 1 |
 | `src/agency/` | 75 | 67 | XL |  |
-| `src/chat-ws/` | 68 | 25 | L |  |
+| `src/chat-ws/` | 69 | 25 | L |  |
 | `src/broker-transport/` | 58 | 59 | XL | 1 |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
 | `src/tool-policy/` | 55 | 22 | L |  |
@@ -44,8 +44,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agents/` | 40 | 52 | XL |  |
 | `src/inbox/` | 39 | 10 | L |  |
 | `src/app-runtime/` | 37 | 19 | L |  |
+| `src/context-manager/` | 36 | 20 | L |  |
 | `src/server/` *(entrypoint)* | 35 | 97 | XL |  |
-| `src/context-manager/` | 34 | 20 | L |  |
 | `src/net/` | 34 | 15 | L |  |
 | `src/protocols/` | 32 | 54 | XL |  |
 | `src/agent-request/` | 31 | 21 | L |  |
@@ -60,7 +60,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 31 | XL | 1 |
-| `src/routes/` | 17 | 161 | XL | 2 |
+| `src/routes/` | 17 | 162 | XL | 2 |
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
@@ -574,7 +574,6 @@ job. Comments are free: never cut them to fit.
 - `src/routes/memory-upkeep.ts#handleMemoryUpkeepRoutes` — 70+ own code lines (cap 100)
 - `src/routes/memory.ts#handleMemoryRoutes` — 70+ own code lines (cap 100)
 - `src/routes/sessions.ts#handleSessionRoutes` — 70+ own code lines (cap 100)
-- `src/routes/settings/providers.ts#handleProvidersRoutes` — 70+ own code lines (cap 100)
 - `src/screen-capture.ts#captureScreen` — 70+ own code lines (cap 100)
 - `src/security/layer/network-dns.ts#resolveAndPinHost` — 70+ own code lines (cap 100)
 - `src/security/layer/shell-nested-commands.ts#splitNestedCommands` — 70+ own code lines (cap 100)

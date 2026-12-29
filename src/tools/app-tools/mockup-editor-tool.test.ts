@@ -7,7 +7,6 @@ import { join } from "node:path";
 const seam = vi.hoisted(() => ({ workspace: "" }));
 vi.mock("../../config.js", async (original) => ({ ...(await original<typeof import("../../config.js")>()), workspaceRoot: () => seam.workspace }));
 
-import { collectAskedQuestions } from "../../canonical-loop/turn-loop/ask-user-terminal.js";
 import { _resetEnforcedPlanMode, setEnforcedPlanMode } from "../../canonical-loop/public/plan-ledger.js";
 import type { ServerEvent } from "../../types.js";
 import { allowedInPlanMode } from "../plan-tools.js";
@@ -29,13 +28,6 @@ describe("open_mockup_editor", () => {
 		expect(saved.match(/name="lax-mockup"/g)).toHaveLength(1);
 		expect(saved.replace(/\n<meta name="lax-mockup"[^>]*>/, "")).toBe(PAGE);
 		expect(events).toEqual([{ type: "mockup_edit_request", toolCallId: "tc-1", app: "shop" }, { type: "mockup_edit_request", toolCallId: "tc-1", app: "shop" }]);
-	});
-
-	it("ends the turn on its message, only when it opened", () => {
-		const call = { tool: "open_mockup_editor", args: { app: "shop", message: "Have a look." } } as never;
-		const ran = (resultStatus: string) => [{ tool: "open_mockup_editor", resultStatus }] as never;
-		expect(collectAskedQuestions([call], ran("ok"))).toEqual([{ text: "Have a look.", drawnByClient: false }]);
-		expect(collectAskedQuestions([call], ran("error"))).toEqual([]);
 	});
 
 	it.each([

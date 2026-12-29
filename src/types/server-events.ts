@@ -186,6 +186,10 @@ export type ServerEvent =
    *  (tools/code-handoff-tool.ts): a button that forks a code session on
    *  `folder`, starting from the brief at `brief` (relative to it). */
   | { type: "code_handoff"; toolCallId: string; folder: string; brief: string }
+  /** The agent asks the user to edit the mockup `app` by hand
+   *  (tools/app-tools/mockup-editor-tool.ts): the desktop opens it in the
+   *  Preview tab in edit mode (public/js/mockup-editor.js). */
+  | { type: "mockup_edit_request"; toolCallId: string; app: string }
   | { type: "review_notice"; toolCallId: string; status: "RED" | "AMBER" | "GREEN"; summary: string; findings: Array<{ severity: "red" | "amber" | "yellow"; location: string; problem: string; fix: string }> }
   // The post-turn review fork proposed a learned procedure from this session
   // (protocols/learned-review-drafting.ts). The chat shows "Learned a

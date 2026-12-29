@@ -4,7 +4,8 @@
 // another origin and cannot reach into this document. So this page posts its
 // runtime errors and element picks to the UI's origins and nowhere else, and
 // takes picker on/off orders only from its own parent at one of those origins.
-// The UI half is apps-ide-picker.js and apps-ide-errors.js.
+// The UI half is apps-ide-picker.js and apps-ide-errors.js. Orders to edit a
+// mockup by hand pass the same check here and go to mockup-page-edit.js.
 // Keep this file to comments + the single top-level function: the server
 // injects its body verbatim inside a script tag, so a closing-script-tag
 // sequence anywhere here would cut the block short.
@@ -45,43 +46,56 @@ function __laxInstallIdeFrameBridge(uiOrigins) {
     return /^[A-Za-z][\w-]*$/.test(id);
   }
 
+  // A class such as "md:w-1/2" is only a selector once escaped.
+  function escaped(name) {
+    return window.CSS && typeof window.CSS.escape === 'function' ? window.CSS.escape(name) : name;
+  }
+
   function partFor(el) {
     var tag = el.tagName.toLowerCase();
     if (el.id && isStableId(el.id)) return '#' + el.id;
     var classes = (el.className && typeof el.className === 'string')
       ? el.className.split(/\s+/).filter(function(c){ return c && !isUtilityClass(c); })
       : [];
-    if (classes.length) return tag + '.' + classes.slice(0, 3).join('.');
+    if (classes.length) return tag + '.' + classes.slice(0, 3).map(escaped).join('.');
     return tag;
   }
 
+  function names(sel, el) {
+    try {
+      var found = document.querySelectorAll(sel);
+      return found.length === 1 && found[0] === el;
+    } catch (e) { return false; /* not a selector */ }
+  }
+
+  function nthOfType(el) {
+    var idx = 1, sib = el;
+    while ((sib = sib.previousElementSibling)) {
+      if (sib.localName === el.localName) idx++;
+    }
+    return ':nth-of-type(' + idx + ')';
+  }
+
+  // A selector that names `el` and nothing else: the shortest readable one of
+  // up to three hops, else that one with the element's place among its
+  // siblings, else its path of places from as far up as it takes.
   function buildSelector(el) {
     if (!el || !el.tagName) return '';
     var parts = [];
     var node = el;
     for (var hop = 0; hop < 3 && node && node.nodeType === 1; hop++) {
-      var p = partFor(node);
-      parts.unshift(p);
-      // Stop walking once we've hit a unique id
-      if (p[0] === '#') break;
-      // If selector is already unique in the document, stop
-      try {
-        if (document.querySelectorAll(parts.join(' ')).length === 1) break;
-      } catch (e) { /* invalid selector — keep walking */ }
+      parts.unshift(partFor(node));
+      if (names(parts.join(' '), el)) return parts.join(' ');
       node = node.parentElement;
     }
-    var sel = parts.join(' ');
-    // Last resort: append :nth-of-type to the leaf if still ambiguous
-    try {
-      if (document.querySelectorAll(sel).length > 1 && el.parentElement) {
-        var idx = 1, sib = el;
-        while ((sib = sib.previousElementSibling)) {
-          if (sib.tagName === el.tagName) idx++;
-        }
-        sel = sel + ':nth-of-type(' + idx + ')';
-      }
-    } catch (e) {}
-    return sel;
+    var placed = parts.join(' ') + nthOfType(el);
+    if (names(placed, el)) return placed;
+    var path = [];
+    for (node = el; node && node.nodeType === 1; node = node.parentElement) {
+      path.unshift(node.parentElement ? node.localName + nthOfType(node) : node.localName);
+      if (names(path.join(' > '), el)) break;
+    }
+    return path.join(' > ');
   }
 
   function describe(el) {
@@ -149,10 +163,14 @@ function __laxInstallIdeFrameBridge(uiOrigins) {
     if (document.body) document.body.style.cursor = savedCursor || '';
   }
 
+  // Editing a mockup by hand (mockup-page-edit.js), injected beside this file.
+  var mockupEdit = typeof __laxInstallMockupEdit === 'function' ? __laxInstallMockupEdit(post, buildSelector) : null;
+
   window.addEventListener('message', function(e) {
     if (e.source !== window.parent || uiOrigins.indexOf(e.origin) === -1) return;
     var d = e.data;
-    if (!d || d.type !== 'lax-ide-picker') return;
-    if (d.on) startPicker(); else stopPicker();
+    if (!d) return;
+    if (d.type === 'lax-ide-picker') { if (d.on) startPicker(); else stopPicker(); }
+    else if (mockupEdit) mockupEdit(d);
   });
 }

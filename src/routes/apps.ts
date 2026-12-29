@@ -6,13 +6,14 @@ import { renderApp } from "../app-renderer/index.js";
 import { handleAppDevServerRoutes } from "./app-dev-servers.js";
 import { handleAppFileListRoute, handleAppFileReadRoute } from "./apps-files.js";
 import { handleAppLiveDataRoutes } from "./app-live-data.js";
+import { handleAppMockupRoutes } from "./apps-mockup.js";
 import { handleAppRenameRoute } from "./apps-rename.js";
 import { listBuiltApps } from "../app-runtime/app-list.js";
 import { deriveAppDataCapability } from "../server/app-connector-auth.js";
 import { agentAppFramingCsp, AGENT_APP_PERMISSIONS_POLICY } from "../server/app-serving-policy.js";
 import { uiOrigins } from "../server/ide-frame-bridge.js";
 
-export const handleAppRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
+export const handleAppRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
   const appReg = ctx.appRegistry;
   const appPath = url.pathname.replace(/^\/api\/dashboards/, "/api/apps").replace(/^\/dashboards\//, "/apps/");
@@ -75,6 +76,9 @@ export const handleAppRoutes: RouteHandler = async (method, url, req, res, ctx, 
 
   // Rename a workspace-only app (apps-rename.ts).
   if (await handleAppRenameRoute(method, appPath, req, json, ctx)) return true;
+
+  // A mockup edited by hand in the preview: what it is, and saving it (apps-mockup.ts).
+  if (await handleAppMockupRoutes(method, appPath, req, json, ctx, role)) return true;
 
   // An app's dev server: list, stop, restart (app-dev-servers.ts).
   if (await handleAppDevServerRoutes(method, appPath, json, ctx)) return true;

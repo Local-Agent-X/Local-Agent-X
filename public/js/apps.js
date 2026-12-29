@@ -138,7 +138,7 @@ async function loadApps() {
     }
 
     // Skip rebuild if nothing changed (what the card's controls depend on, and its version)
-    const nextKey = apps.map(a => `${a.id}:${a.version || 0}:${a.status || 'active'}:${a.updatedAt || 0}:${a.hasBackend ? 1 : 0}:${a.source || ''}`).join('|');
+    const nextKey = apps.map(a => `${a.id}:${a.version || 0}:${a.status || 'active'}:${a.updatedAt || 0}:${a.hasBackend ? 1 : 0}:${a.source || ''}:${a.mockup ? 1 : 0}`).join('|');
     if (nextKey === _appsRenderKey) { if (empty) empty.style.display = 'none'; return; }
     _appsRenderKey = nextKey;
 
@@ -151,7 +151,7 @@ async function loadApps() {
       const statusClass = a.status !== 'active' ? ` app-card-${esc(a.status)}` : '';
       const statusBadge = a.status !== 'active'
         ? `<span class="app-card-status app-card-status-${esc(a.status)}">${esc(a.status)}</span>`
-        : '';
+        : a.mockup ? '<span class="app-card-status app-card-status-mockup" title="A page to edit by hand; the app is not built yet">mockup</span>' : '';
       // The server can suspend only an app in its registry; `source` is where it found this one.
       const canSuspend = !a.source || a.source === 'registry';
       const visibilityIcon = a.visibility === 'private' ? '&#128274;' : a.visibility === 'public' ? '&#127760;' : '&#128101;';

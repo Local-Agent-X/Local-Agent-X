@@ -13,18 +13,18 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2817 non-test source files · 13 oversized · 359 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2820 non-test source files · 13 oversized · 360 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 260 | 40 | XL |  |
-| `src/security/` | 251 | 94 | XL | 2 |
-| `src/tools/` | 220 | 324 | XL | 3 |
+| `src/security/` | 253 | 94 | XL | 2 |
+| `src/tools/` | 221 | 324 | XL | 3 |
 | `src/session/` | 210 | 25 | L |  |
 | `src/tool-execution/` | 167 | 123 | XL | 1 |
-| `src/canonical-loop/` | 120 | 361 | XL |  |
+| `src/canonical-loop/` | 121 | 361 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
 | `src/providers/` | 114 | 33 | L |  |
 | `src/util/` | 113 | 5 | S |  |
@@ -32,9 +32,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/data-lineage/` | 80 | 16 | L |  |
 | `src/agency/` | 75 | 67 | XL |  |
 | `src/chat-ws/` | 68 | 25 | L |  |
-| `src/browser/` | 66 | 122 | XL | 1 |
+| `src/browser/` | 67 | 122 | XL | 1 |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
-| `src/broker-transport/` | 56 | 59 | XL | 1 |
+| `src/broker-transport/` | 57 | 59 | XL | 1 |
 | `src/tool-policy/` | 55 | 22 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
 | `src/auth/` | 43 | 14 | L |  |
@@ -43,9 +43,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/desktop-contract/` | 42 | 15 | M |  |
 | `src/agents/` | 40 | 52 | XL |  |
 | `src/inbox/` | 39 | 10 | L |  |
-| `src/app-runtime/` | 34 | 16 | L |  |
+| `src/app-runtime/` | 35 | 18 | L |  |
+| `src/server/` *(entrypoint)* | 35 | 96 | XL |  |
 | `src/context-manager/` | 34 | 19 | M |  |
-| `src/server/` *(entrypoint)* | 34 | 96 | XL |  |
 | `src/net/` | 33 | 15 | L |  |
 | `src/protocols/` | 32 | 54 | XL |  |
 | `src/agent-request/` | 31 | 21 | L |  |
@@ -60,7 +60,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 31 | XL | 1 |
-| `src/routes/` | 17 | 160 | XL | 2 |
+| `src/routes/` | 17 | 161 | XL | 2 |
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
@@ -588,6 +588,7 @@ job. Comments are free: never cut them to fit.
 - `src/agency/worktree-lifecycle.ts#mergeWorktreeNow` — 60+ own code lines (cap 100)
 - `src/agents/tools.ts#agent_spawn.execute` — 60+ own code lines (cap 100)
 - `src/anthropic-client/stream-events.ts#sseEvents` — 60+ own code lines (cap 100)
+- `src/app-runtime/app-list.ts#buildAppList` — 60+ own code lines (cap 100)
 - `src/approval-manager.ts#ApprovalManager.requestApprovalDetailed` — 60+ own code lines (cap 100)
 - `src/auth/anthropic-login.ts#completeAnthropicCliOAuth` — 60+ own code lines (cap 100)
 - `src/auto-build/chunk-review/gate-build-exec.ts#runBuildExecGate` — 60+ own code lines (cap 100)

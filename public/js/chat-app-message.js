@@ -36,7 +36,15 @@ var laxAppMessage = (function () {
     if (first.indexOf('background work you started has ended') !== -1) return 'Background work ended: the app asked the agent to report';
     if (first.indexOf('the human check on ') !== -1) return 'Human check done: the app told the agent';
     if (first.indexOf('the user typed /approve') !== -1) return 'Approved: the app told the agent to retry';
+    if (first.indexOf('(Mockup edited by hand') === 0) return mockupSummary(text);
     return 'A note from the app';
+  }
+
+  /** The user's hand edits to a mockup (src/app-runtime/mockup-edits.ts): how many, and their notes in full. */
+  function mockupSummary(text) {
+    var count = /Save and send: (\d+ edits?|no edits)/.exec(text);
+    var notes = /\n\nMy notes:\n([\s\S]*?)(?:\n\n|$)/.exec(text);
+    return 'Mockup saved and sent' + (count ? ', ' + count[1] : '') + (notes ? '. My notes: ' + notes[1].split('\n').join(' ') : '');
   }
 
   /** Whether an app-sent message is not drawn at all. */

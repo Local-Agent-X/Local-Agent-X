@@ -136,6 +136,11 @@ function dispatchChatStreamEvent(msg) {
       showMultiSecretModal(event.secrets, sessionId);
       break;
 
+    // A mockup the agent wants the user to edit by hand (mockup-editor.js).
+    case 'mockup_edit_request':
+      if (window.laxMockupEditor) window.laxMockupEditor.requested(sessionId, event);
+      break;
+
     case 'context_status':
       if (viewing) updateContextBar(event);
       break;

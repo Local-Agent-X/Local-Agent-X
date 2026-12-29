@@ -162,6 +162,10 @@ function ideListenOnChatSocket() {
           ideSetStatus('working', thinkingPhrase() + '…');
           break;
         }
+        case 'mockup_edit_request':
+          // The chat's Preview tab has the editor; this view does not.
+          ideAddMessage('assistant', 'The mockup is ready for you to edit by hand. Leave this view and press Edit on the app: it opens there.');
+          break;
         case 'done':
           _ideStreaming = false;
           _ideContent = '';

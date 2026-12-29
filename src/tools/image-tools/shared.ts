@@ -22,6 +22,7 @@ import { ok, err } from "../result-helpers.js";
 import { maskErrorText } from "../../security/secrets/index.js";
 import { refuseCloudModelSend } from "../../session/private-session.js";
 import { detectMime } from "../shared/image-binary-meta.js";
+import { onSolidBackground } from "./solid-background.js";
 
 /** A media call that threw, as the tool's result. Strict web access refusing
  *  a host (the provider API, or the host it hands the file back from) is the
@@ -293,8 +294,9 @@ export function imageMimeOf(buf: Buffer, pathOrUrl: string, claimed = ""): strin
   return detectMime(buf) || (claimed.startsWith("image/") ? claimed : ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : "image/png");
 }
 
-/** Read a local image file into a `data:` URL. */
-export function imageFileToDataUrl(filePath: string): string {
+/** Read a local image file into a `data:` URL an image engine can read: see-through parts filled (solid-background.ts). */
+export async function imageFileToDataUrl(filePath: string): Promise<string> {
   const buf = readFileSync(filePath);
-  return `data:${imageMimeOf(buf, filePath)};base64,${buf.toString("base64")}`;
+  const solid = await onSolidBackground(buf, imageMimeOf(buf, filePath));
+  return `data:${solid.mime};base64,${solid.buf.toString("base64")}`;
 }

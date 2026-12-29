@@ -7,6 +7,7 @@
  */
 
 import { createLogger } from "../../logger.js";
+import { solidDataUrl } from "./solid-background.js";
 import { resolveLocalImagePath, imageFileToDataUrl, findRecentLocalImage, PROMPT_REFS_EARLIER_IMAGE } from "./shared.js";
 
 const xaiLogger = createLogger("image-tools.xai");
@@ -16,12 +17,12 @@ const xaiLogger = createLogger("image-tools.xai");
  *  prompt that points at an earlier image and `allowFallback`, the most recent
  *  local image is used (`usedFallback`). `sources` names each one for the
  *  tool's result. */
-export function videoReferenceImages(
+export async function videoReferenceImages(
   prompt: string,
   referenceImageUrls: string[] | undefined,
   sessionId: string | undefined,
   allowFallback: boolean,
-): { refs: string[]; sources: string[]; usedFallback: boolean } {
+): Promise<{ refs: string[]; sources: string[]; usedFallback: boolean }> {
   const refs: string[] = [];
   const refSources: string[] = []; // for telemetry in the result
   for (const raw of referenceImageUrls || []) {
@@ -29,12 +30,12 @@ export function videoReferenceImages(
     if (!u) continue;
     const local = resolveLocalImagePath(u, sessionId);
     if (local) {
-      refs.push(imageFileToDataUrl(local));
+      refs.push(await imageFileToDataUrl(local));
       refSources.push(local);
       continue;
     }
     // External http(s) URL or unknown shape — pass through and let xAI decide.
-    refs.push(u);
+    refs.push(await solidDataUrl(u));
     refSources.push(u);
   }
 
@@ -47,7 +48,7 @@ export function videoReferenceImages(
   if (allowFallback && refs.length === 0 && PROMPT_REFS_EARLIER_IMAGE.test(prompt)) {
     const recent = findRecentLocalImage();
     if (recent) {
-      refs.push(imageFileToDataUrl(recent));
+      refs.push(await imageFileToDataUrl(recent));
       refSources.push(recent);
       usedFallback = true;
       xaiLogger.info(`[xai-video] auto-using recent local image as ref: ${recent}`);
@@ -59,10 +60,10 @@ export function videoReferenceImages(
 /** A pinned frame as xAI takes it: a local file as a data URL, an http(s) or
  *  data URL as given. Anything else is a path that names no file here, and an
  *  error: a frame the caller asked for exactly is never dropped or guessed. */
-export function pinnedFrame(arg: string, raw: string, sessionId: string | undefined): { url: string; source: string } | { error: string } {
+export async function pinnedFrame(arg: string, raw: string, sessionId: string | undefined): Promise<{ url: string; source: string } | { error: string }> {
   const local = resolveLocalImagePath(raw, sessionId);
-  if (local) return { url: imageFileToDataUrl(local), source: local };
-  if (/^(https?:\/\/|data:image\/)/i.test(raw)) return { url: raw, source: raw.startsWith("data:") ? "an inline image" : raw };
+  if (local) return { url: await imageFileToDataUrl(local), source: local };
+  if (/^(https?:\/\/|data:image\/)/i.test(raw)) return { url: await solidDataUrl(raw), source: raw.startsWith("data:") ? "an inline image" : raw };
   return { error: `${arg}: no image file at "${raw}". Pass a path to an existing image or an https URL.` };
 }
 

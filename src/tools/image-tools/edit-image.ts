@@ -10,8 +10,17 @@ import { requestCodexImage } from "./codex-images.js";
 import { noFreeMediaMessage, paidMediaApisAllowed, PAID_MEDIA_SETTING_LABEL } from "./paid-media.js";
 import { CODEX_IMAGE_MODEL } from "../../codex-client/images.js";
 import { readErrorBody } from "../../provider-error.js";
+import { measured, promptWithShape, sizeArg, sizeLine, xaiAspectOf, type Shape } from "./picture-size.js";
+import { onSolidBackground, type OnSolid } from "./solid-background.js";
 
 interface LoadedImage { buf: Buffer; mime: string; source: string; }
+
+/** The picture to edit as an engine is given it. */
+interface EditSource extends LoadedImage { shape?: Shape; background?: OnSolid["background"] }
+
+/** What the result says about the source: where it came from, and that its see-through parts were filled. */
+const sourceLine = (image: EditSource): string =>
+  `Source: ${image.source}${image.background ? ` (its transparent parts were filled with ${image.background} for the edit: image engines cannot read transparency, so the result has none)` : ""}`;
 
 const EXT_FOR_MIME: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
 
@@ -47,14 +56,14 @@ async function loadImage(ref: string, sessionId: string | undefined): Promise<Lo
 
 /** Persist edited bytes into the canonical workspace images/ dir and return a
  *  result that rides the bytes so chat + the messaging bridges forward it. */
-function saveEdited(buffer: Buffer, lines: string[], prompt: string): ToolResult {
+async function saveEdited(buffer: Buffer, lines: string[], prompt: string, image: EditSource, asked: Shape | undefined): Promise<ToolResult> {
   const imagesDir = workspaceDir("images");
   if (!existsSync(imagesDir)) mkdirSync(imagesDir, { recursive: true });
   const filename = `edit_${Date.now()}.png`;
   const savePath = join(imagesDir, filename);
   writeFileSync(savePath, buffer);
   return okWithImage(
-    [...lines, `Saved: ${savePath}`, `View: /images/${filename}`].join("\n"),
+    [...lines, await sizeLine(buffer, { asked, source: image.shape }), `Saved: ${savePath}`, `View: /images/${filename}`].join("\n"),
     { b64: buffer.toString("base64"), path: savePath, question: `Edited image: ${prompt}` },
   );
 }
@@ -65,9 +74,9 @@ function saveEdited(buffer: Buffer, lines: string[], prompt: string): ToolResult
 async function editViaOpenai(
   prompt: string,
   apiKey: string,
-  image: LoadedImage,
+  image: EditSource,
   mask: LoadedImage | null,
-  size: string,
+  size: Shape | undefined,
 ): Promise<ToolResult> {
   // undici's own FormData: canonicalFetch is undici's fetch, which recognizes
   // only its own class as multipart (Node's global FormData would be sent as a
@@ -77,7 +86,7 @@ async function editViaOpenai(
   form.append("prompt", prompt);
   form.append("image", new Blob([image.buf], { type: image.mime }), `image.${EXT_FOR_MIME[image.mime] || "png"}`);
   if (mask) form.append("mask", new Blob([mask.buf], { type: "image/png" }), "mask.png");
-  if (size && size !== "auto") form.append("size", size);
+  if (size) form.append("size", size.label);
 
   const res = await canonicalFetch("https://api.openai.com/v1/images/edits", {
     method: "POST",
@@ -107,9 +116,9 @@ async function editViaOpenai(
   return saveEdited(buffer, [
     `Image edited via OpenAI gpt-image-1!`,
     `Prompt: ${prompt}`,
-    `Source: ${image.source}`,
+    sourceLine(image),
     mask ? `Mask: ${mask.source} (only the masked region was regenerated)` : `No mask — whole image re-rendered from the prompt.`,
-  ], prompt);
+  ], prompt, image, size);
 }
 
 /** Edit via xAI Grok Imagine — POST /v1/images/edits with the source image as
@@ -118,8 +127,9 @@ async function editViaOpenai(
 async function editViaXai(
   prompt: string,
   apiKey: string,
-  image: LoadedImage,
+  image: EditSource,
   quality: boolean,
+  size: Shape | undefined,
 ): Promise<ToolResult> {
   const res = await canonicalFetch("https://api.x.ai/v1/images/edits", {
     method: "POST",
@@ -128,6 +138,7 @@ async function editViaXai(
       model: quality ? "grok-imagine-image-quality" : "grok-imagine-image",
       prompt,
       image: { url: `data:${image.mime};base64,${image.buf.toString("base64")}`, type: "image_url" },
+      ...(size ? { aspect_ratio: xaiAspectOf(size) } : {}),
     }),
     timeoutMs: 120_000,
   });
@@ -151,22 +162,22 @@ async function editViaXai(
   return saveEdited(buffer, [
     `Image edited via Grok Imagine (${quality ? "quality" : "fast"})!`,
     `Prompt: ${prompt}`,
-    `Source: ${image.source}`,
+    sourceLine(image),
     `Prompt-driven edit (xAI has no mask support — describe precise changes in the prompt).`,
-  ], prompt);
+  ], prompt, image, size);
 }
 
 /** Edit via the ChatGPT subscription — the source rides as a data URL in the
  *  JSON body. Prompt-driven: the route takes no mask. */
-async function editViaCodex(prompt: string, token: string, image: LoadedImage): Promise<ToolResult> {
-  const out = await requestCodexImage(token, prompt, [`data:${image.mime};base64,${image.buf.toString("base64")}`]);
+async function editViaCodex(prompt: string, token: string, image: EditSource, size: Shape | undefined): Promise<ToolResult> {
+  const out = await requestCodexImage(token, promptWithShape(prompt, size), [`data:${image.mime};base64,${image.buf.toString("base64")}`]);
   if ("result" in out) return out.result;
   return saveEdited(out.buffer, [
     `Image edited via ChatGPT (${CODEX_IMAGE_MODEL})!`,
     `Prompt: ${prompt}`,
-    `Source: ${image.source}`,
+    sourceLine(image),
     `Prompt-driven edit (the ChatGPT route takes no mask — describe precise changes in the prompt).`,
-  ], prompt);
+  ], prompt, image, size);
 }
 
 export const editImageTool: ToolDefinition = {
@@ -201,7 +212,7 @@ export const editImageTool: ToolDefinition = {
       },
       size: {
         type: "string",
-        description: "OpenAI output size: 'auto' (default, matches input), '1024x1024', '1536x1024', or '1024x1536'.",
+        description: "Output size as WIDTHxHEIGHT, e.g. '1024x1536'; omit for the engine's choice. OpenAI (API key) takes '1024x1024', '1536x1024' or '1024x1536'. Grok and ChatGPT keep to its shape as nearly as they can, not its pixel count. The result says the size that came back.",
       },
       quality: {
         type: "boolean",
@@ -221,28 +232,30 @@ export const editImageTool: ToolDefinition = {
     const imageRef = typeof args.image === "string" ? args.image.trim() : "";
     const sessionId = sessionIdOf(args);
     const maskRef = typeof args.mask === "string" ? args.mask.trim() : "";
-    let image: LoadedImage | null = null;
+    const size = sizeArg(args.size);
+    if (size === "invalid") return err(`size must be WIDTHxHEIGHT (such as 1024x1536) or auto, not "${String(args.size)}".`);
+    let loaded: LoadedImage | null = null;
     let mask: LoadedImage | null = null;
     try {
-      image = imageRef ? await loadImage(imageRef, sessionId) : null;
+      loaded = imageRef ? await loadImage(imageRef, sessionId) : null;
       // Fall back to the most recent local image when none was passed (or the one
       // passed couldn't load) and the prompt clearly refers to an earlier image.
-      if (!image && (!imageRef || PROMPT_REFS_EARLIER_IMAGE.test(prompt))) {
+      if (!loaded && (!imageRef || PROMPT_REFS_EARLIER_IMAGE.test(prompt))) {
         const recent = findRecentLocalImage();
-        if (recent) image = await loadImage(recent, sessionId);
+        if (recent) loaded = await loadImage(recent, sessionId);
       }
-      if (image && maskRef) mask = await loadImage(maskRef, sessionId);
+      if (loaded && maskRef) mask = await loadImage(maskRef, sessionId);
     } catch (e) {
       return mediaCallFailed(e, "Could not load the image to edit");
     }
-    if (!image) {
+    if (!loaded) {
       return err(imageRef
         ? `Could not load the source image: ${imageRef}`
         : "No source image to edit. Attach a photo (or pass `image`) for edit_image to modify.");
     }
     if (maskRef && !mask) return err(`Could not load the mask image: ${maskRef}`);
 
-    const size = typeof args.size === "string" && args.size.trim() ? args.size.trim() : "auto";
+    const image: EditSource = { ...loaded, ...(await onSolidBackground(loaded.buf, loaded.mime)), shape: await measured(loaded.buf) };
     const quality = args.quality === undefined ? true : Boolean(args.quality);
 
     const resolved = await resolveMediaProvider(args.provider as string | undefined, "image", sessionId);
@@ -276,10 +289,10 @@ export const editImageTool: ToolDefinition = {
 
     // No mask — prompt-driven edit on the resolved backend.
     if (provider === "xai" && apiKey) {
-      try { return withMediaNote(await editViaXai(prompt, apiKey, image, quality), note); }
+      try { return withMediaNote(await editViaXai(prompt, apiKey, image, quality, size), note); }
       catch (e) { return mediaCallFailed(e, "xAI image edit failed"); }
     }
-    if (provider === "codex" && apiKey) return withMediaNote(await editViaCodex(prompt, apiKey, image), note);
+    if (provider === "codex" && apiKey) return withMediaNote(await editViaCodex(prompt, apiKey, image, size), note);
     if (provider === "openai" && apiKey) {
       try { return withMediaNote(await editViaOpenai(prompt, apiKey, image, null, size), note); }
       catch (e) { return mediaCallFailed(e, "OpenAI image edit failed"); }

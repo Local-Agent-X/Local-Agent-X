@@ -71,11 +71,11 @@ async function awaitXaiVideo(requestId: string, headers: Record<string, string>)
 async function generateViaXaiVideo(prompt: string, apiKey: string, call: XaiVideoOptions, sessionId: string | undefined): Promise<ToolResult> {
   const headers = { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` };
 
-  const first = call.firstFrame ? pinnedFrame("first_frame", call.firstFrame, sessionId) : undefined;
+  const first = call.firstFrame ? await pinnedFrame("first_frame", call.firstFrame, sessionId) : undefined;
   if (first && "error" in first) return err(first.error);
-  const last = call.lastFrame ? pinnedFrame("last_frame", call.lastFrame, sessionId) : undefined;
+  const last = call.lastFrame ? await pinnedFrame("last_frame", call.lastFrame, sessionId) : undefined;
   if (last && "error" in last) return err(last.error);
-  const { refs, sources: refSources, usedFallback } = videoReferenceImages(prompt, call.referenceImages, sessionId, !first && !last);
+  const { refs, sources: refSources, usedFallback } = await videoReferenceImages(prompt, call.referenceImages, sessionId, !first && !last);
 
   const request = xaiVideoBody({
     model: call.model, prompt, seconds: call.seconds, resolution: call.resolution, aspectRatio: call.aspectRatio,

@@ -9,6 +9,7 @@ import type { ToolResult } from "../../types.js";
 import type { BrowserBackend } from "../../browser/index.js";
 import { appendPostActionSnapshot, listInputRefs } from "./shared.js";
 import { ok, err } from "../result-helpers.js";
+import { refArgument } from "../../browser/ref-argument.js";
 import { parseKeyPress, type KeyPress } from "../../browser/key-press.js";
 
 export async function handleClick(
@@ -16,8 +17,8 @@ export async function handleClick(
   args: Record<string, unknown>,
 ): Promise<ToolResult> {
   // Prefer ref (from snapshot) over CSS selector
-  if (args.ref !== undefined && args.ref !== null) {
-    const ref = Number(args.ref);
+  const ref = refArgument(args);
+  if (ref !== undefined) {
     if (isNaN(ref)) return err("'ref' must be a number from the snapshot.");
     const result = await manager.clickByRef(ref);
     return result.ok ? ok(result.text) : err(result.text);
@@ -53,8 +54,8 @@ export async function handleFill(
   // response (autocomplete dropdown, type-ahead suggestions, etc.).
   // Live regression: the customer PO-entry workflow that took <10min before
   // commit 0d4df8f ran 30+min after auto-snapshot was added to fill.
-  if (args.ref !== undefined && args.ref !== null) {
-    const ref = Number(args.ref);
+  const ref = refArgument(args);
+  if (ref !== undefined) {
     if (isNaN(ref)) return err("'ref' must be a number from the snapshot.");
     const result = await manager.fillByRef(ref, value);
     return result.ok ? ok(result.text) : err(result.text);
@@ -88,8 +89,8 @@ export async function handleSelect(
   // that has just observed the page has a ref, not a selector, and telling it
   // "'selector' is required" sent it off inventing CSS for a combobox it could
   // already point at (op-outcomes setup-account, run 20).
-  if (args.ref !== undefined && args.ref !== null) {
-    const ref = Number(args.ref);
+  const ref = refArgument(args);
+  if (ref !== undefined) {
     if (isNaN(ref)) return err("'ref' must be a number from the snapshot.");
     const result = await manager.selectByRef(ref, value);
     return result.ok ? ok(result.text) : err(result.text);
@@ -106,9 +107,8 @@ export async function handleScroll(
 ): Promise<ToolResult> {
   // value = "up" | "down" | "top" | "bottom" | "<number>" (for refId)
   // OR ref = number to scroll that element into view
-  const refVal = args.ref !== undefined && args.ref !== null ? Number(args.ref) : undefined;
   const direction = args.value ? String(args.value) as "up" | "down" | "top" | "bottom" : "down";
-  const base = await manager.scroll({ direction, refId: refVal });
+  const base = await manager.scroll({ direction, refId: refArgument(args) });
   return ok(await appendPostActionSnapshot(manager, base));
 }
 

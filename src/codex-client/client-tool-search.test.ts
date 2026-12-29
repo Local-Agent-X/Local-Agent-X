@@ -12,7 +12,7 @@ import { createCodexStreamState, processCodexEvent } from "./stream-parse.js";
 import type { CodexStreamEvent, CodexTool } from "./types.js";
 
 const schema = { type: "object", properties: { query: { type: "string" } } };
-const fn = (name: string): CodexTool => ({ type: "function", name, description: `${name} does a thing.`, parameters: schema });
+const fn = (name: string): CodexTool => ({ type: "function", name, description: `${name} does a thing.`, parameters: schema, strict: false });
 const search = fn("tool_search");
 const read = fn("read");
 const gmail = fn("gmail_read");

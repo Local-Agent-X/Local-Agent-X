@@ -10,7 +10,7 @@
  * Shape references:
  *   OpenAI chat: { type: "function", function: { name, description, parameters } }
  *   Anthropic:   { name, description, input_schema, cache_control? }
- *   Codex:       { type: "function", name, description, parameters }
+ *   Codex:       { type: "function", name, description, parameters, strict: false }
  *   Gemini:      { functionDeclarations: [{ name, description, parameters }] }
  */
 
@@ -100,6 +100,7 @@ export function toCodexTools(tools: readonly ProviderToolShapeInput[]): CodexToo
     name: t.name,
     description: t.description,
     parameters: t.parameters,
+    strict: false,
   }));
 }
 

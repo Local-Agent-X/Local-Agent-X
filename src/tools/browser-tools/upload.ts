@@ -26,6 +26,7 @@ import { USER_HINTS } from "../../types.js";
 import type { BrowserBackend } from "../../browser/index.js";
 import { canonicalizeAttachmentPath, checkAttachmentPaths } from "../http-egress-guard.js";
 import { blocked, ok, err } from "../result-helpers.js";
+import { refArgument } from "../../browser/ref-argument.js";
 
 /** What the model is told when a file is refused outright (one of LAX's own
  *  data-dir files, or a credential file with nobody watching): the route is
@@ -52,10 +53,10 @@ export async function handleUpload(
   args: Record<string, unknown>,
   sessionId: string | undefined,
 ): Promise<ToolResult> {
-  if (args.ref === undefined || args.ref === null) {
+  const ref = refArgument(args);
+  if (ref === undefined) {
     return err("'ref' (from snapshot) is required for upload — the file input, or the button/drop zone that opens the picker.");
   }
-  const ref = Number(args.ref);
   if (isNaN(ref)) return err("'ref' must be a number from the snapshot.");
   const named = uploadPathsOf(args);
   if (!Array.isArray(named)) return err(named.error);

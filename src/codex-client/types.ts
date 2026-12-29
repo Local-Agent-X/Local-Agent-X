@@ -14,6 +14,11 @@ export interface CodexTool {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
+  /** Always sent, and always false. Left out, the Responses API turns strict
+   *  mode on and makes every parameter required (seen in its own echo of the
+   *  tool, 2026-12-29), so the model fills the ones it has no use for with
+   *  0 and "": a click on a selector arrived with `ref: 0` and nine blanks. */
+  strict: false;
 }
 
 export interface CodexStreamEvent {

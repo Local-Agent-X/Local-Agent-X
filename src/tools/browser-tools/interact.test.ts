@@ -59,6 +59,23 @@ describe("BR-2 · interact handlers propagate InteractionResult.ok → isError",
     expect(calls).toEqual([[4, "LLC"]]);
   });
 
+  // GPT sent `ref: 0` beside the selector it meant on 21 calls in a month, and each failed on "Ref [0] not found".
+  it.each([0, -1, null, ""])("a blank ref (%j) does not win over the selector beside it", async (ref) => {
+    const used: string[] = [];
+    const by = (action: string) => async (selector: string) => { used.push(`${action} ${selector}`); return "done"; };
+    const manager = fakeManager({ click: by("click"), fill: by("fill"), select: by("select"), snapshot: async () => "" });
+    await handleClick(manager, { ref, selector: "#save" });
+    await handleFill(manager, { ref, selector: "#reps", value: "8" });
+    await handleSelect(manager, { ref, selector: "#unit", value: "lb" });
+    expect(used).toEqual(["click #save", "fill #reps", "select #unit"]);
+  });
+
+  it("a blank ref with nothing beside it asks for a target", async () => {
+    const r = await handleClick(fakeManager({}), { ref: 0, selector: "" });
+    expect(r.isError).toBe(true);
+    expect(r.content).toContain("Provide 'ref'");
+  });
+
   it("handleSelect surfaces a resolution failure as isError", async () => {
     const manager = fakeManager({
       selectByRef: async () => fail("[4] combobox — all resolution strategies failed. Re-observe the page."),

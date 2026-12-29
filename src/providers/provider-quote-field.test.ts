@@ -53,7 +53,7 @@ const SCHEMA_FILES: Record<string, { sends: string } | { relays: string }> = {
   "canonical-loop/adapters/hosted-turn-trace.ts": { relays: "a trace on this machine" },
 };
 
-type Schema = { properties?: Record<string, { type?: string; description?: string; items?: { type?: string } }>; required?: string[] };
+type Schema = { strict?: boolean; properties?: Record<string, { type?: string; description?: string; items?: { type?: string } }>; required?: string[] };
 type Sent = Record<string, Schema | undefined>;
 
 const noMemory = {} as MemoryIndex;
@@ -76,7 +76,12 @@ async function posted(stream: () => AsyncIterable<unknown>): Promise<{ tools: Ar
 }
 
 const byName = (tools: Array<Record<string, unknown>>, schemaKey: string): Sent =>
-  Object.fromEntries(tools.map((t) => [t.name as string, t[schemaKey] as Schema]));
+  Object.fromEntries(tools.map((t) => [t.name as string, { ...(t[schemaKey] as Schema), ...("strict" in t ? { strict: t.strict as boolean } : {}) }]));
+
+/** The senders whose API turns strict mode on, making every parameter required,
+ *  for a tool that does not say `strict: false` (the Responses API). Chat
+ *  Completions, Claude, Gemini and Ollama leave optional parameters optional. */
+const SAYS_NOT_STRICT = new Set(["Codex", "Codex, a tool a search loaded", "Grok on the Responses API"]);
 const request = { apiKey: "test-key", model: "test-model", systemPrompt: "sys", messages: [{ role: "user" as const, content: "go" }], tools: TOOLS } as never;
 
 /** What each provider is sent, by tool. */
@@ -128,6 +133,11 @@ describe("the quote a memory save rests on", () => {
       .map((f) => relative(SRC, f).split("\\").join("/"));
     expect(placing.sort()).toEqual(Object.keys(SCHEMA_FILES).sort());
     for (const how of Object.values(SCHEMA_FILES)) if ("sends" in how) expect(Object.keys(SENT)).toContain(how.sends);
+  });
+
+  it.each(Object.entries(SENT))("is optional to %s: no tool is sent on terms that make every parameter required", async (name, sent) => {
+    const schemas = await sent();
+    for (const tool of SAVES) expect(schemas[tool]?.strict, tool).toBe(SAYS_NOT_STRICT.has(name) ? false : undefined);
   });
 
   it.each(Object.entries(SENT))("reaches %s, on every tool that saves, and is never required", async (_name, sent) => {

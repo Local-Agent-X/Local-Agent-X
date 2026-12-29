@@ -10,6 +10,7 @@ import { mergeWithDefaults, stampedDefaultPolicy } from "./merge-defaults.js";
 import type { PolicyDecision, ToolPolicyConfig, ToolPolicyRule } from "./types.js";
 import { USER_HINTS } from "../types.js";
 import { shellCommandOf } from "../tool-registry.js";
+import { withoutInternalArgs } from "../tool-execution/internal-args.js";
 import { getLaxDir } from "../lax-data-dir.js";
 
 const logger = createLogger("tool-policy");
@@ -198,7 +199,7 @@ export class ToolPolicy {
 
     // Blocked args (string contains check)
     if (c.blockedArgs) {
-      const argStr = JSON.stringify(args);
+      const argStr = JSON.stringify(withoutInternalArgs(args));
       for (const blocked of c.blockedArgs) {
         if (argStr.includes(blocked)) {
           return { allowed: false, reason: `Arguments contain blocked pattern "${blocked}"`, ruleId: rule.id, userHint: USER_HINTS.policy };

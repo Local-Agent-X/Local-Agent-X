@@ -23,7 +23,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 251 | 94 | XL | 2 |
 | `src/tools/` | 220 | 324 | XL | 3 |
 | `src/session/` | 210 | 25 | L |  |
-| `src/tool-execution/` | 166 | 123 | XL | 1 |
+| `src/tool-execution/` | 167 | 123 | XL | 1 |
 | `src/canonical-loop/` | 118 | 358 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
 | `src/util/` | 113 | 5 | S |  |
@@ -425,7 +425,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/extract.ts#runExtraction` — 90+ own code lines (cap 100)
 - `src/memory/tools/facts.ts#remember.execute` — 90+ own code lines (cap 100)
 - `src/memory/tools/save.ts#createSaveTools` — 90+ own code lines (cap 100)
-- `src/memory/tools/save.ts#withProfileWrite:callback@213` — 90+ own code lines (cap 100)
+- `src/memory/tools/save.ts#withProfileWrite:callback@212` — 90+ own code lines (cap 100)
 - `src/plugin-system.ts#PluginManager.loadPluginAtPath` — 90+ own code lines (cap 100)
 - `src/protocols/builder.ts#createBuilderTools` — 90+ own code lines (cap 100)
 - `src/routes/agents/history.ts#handleAgentHistoryRoutes` — 90+ own code lines (cap 100)

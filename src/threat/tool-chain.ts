@@ -6,6 +6,7 @@ import { exfilPatternFingerprint, isLearned } from "./trust-ledger.js";
 import { unvouchedSecretMatches, vouchedFor } from "../browser/site-provenance.js";
 import { hasSecretEffect } from "../security/secrets/index.js";
 import { egressPayload } from "../tool-execution/egress-payload.js";
+import { withoutInternalArgs } from "../tool-execution/internal-args.js";
 import { STATEFUL_LIVE_STATE_TOOLS } from "../tool-execution/stateful-tools.js";
 import { hasCapability } from "../tool-registry.js";
 
@@ -29,9 +30,10 @@ export interface ExfilPattern {
   description: string;
 }
 
-// Tool call hashing for loop detection
+// Tool call hashing for loop detection, by what the model asked for: with the
+// dispatcher's stamps in it (the call's own id) no two calls were ever the same.
 function hashToolCall(name: string, args: Record<string, unknown>): string {
-  return createHash("sha256").update(`${name}:${JSON.stringify(args)}`).digest("hex").slice(0, 16);
+  return createHash("sha256").update(`${name}:${JSON.stringify(withoutInternalArgs(args))}`).digest("hex").slice(0, 16);
 }
 
 /**

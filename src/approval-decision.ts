@@ -28,6 +28,7 @@ import { classifyToolRisk } from "./autonomy/risk.js";
 import { irreversibleToolReason } from "./irreversible-tools.js";
 import { changesOnlyStepList, closesTurn, declaredPaths, hasCapability, isReadOnlyCall, pathSpecsForCall, policyRowOf, shellCommandOf, TOOL_PATH_ARGS, wholeToolGrant } from "./tool-registry.js";
 import { TOOL_POLICIES } from "./tool-policy/tool-policies.js";
+import { withoutInternalArgs } from "./tool-execution/internal-args.js";
 import { declaredDestinations, destinationKey } from "./tool-execution/send-destinations.js";
 import { isDisposableTreeDelete, type TreeDeleteScope } from "./tool-execution/disposable-tree-delete.js";
 import { proofText } from "./security/layer/shell-proof-text.js";
@@ -233,8 +234,7 @@ export function computeArgsFingerprint(
   }
   if (WHOLE_TOOL_GRANTS.has(tool)) return "*";
 
-  const scope: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(args)) if (!k.startsWith("_")) scope[k] = v;
+  const scope = withoutInternalArgs(args);
 
   const specs = TOOL_PATH_ARGS[tool] ?? [];
   const pathDirs = new Map<string, Set<string>>();
@@ -273,10 +273,11 @@ export function cacheKey(toolName: string, args: Record<string, unknown>): strin
 // covers a whole dir/host), this keys on the full canonical args — declining
 // delete_file(a.json) must NOT suppress the card for delete_file(b.json) in
 // the same dir. Keyed per-session so one session's declines never leak to
-// another.
+// another. The dispatcher's stamps are not part of the call: the id among them
+// is new each time, so no call was ever the one just declined.
 function canonicalArgs(args: Record<string, unknown>): string {
   try {
-    const keys = Object.keys(args).sort();
+    const keys = Object.keys(withoutInternalArgs(args)).sort();
     const ordered: Record<string, unknown> = {};
     for (const k of keys) ordered[k] = args[k];
     return JSON.stringify(ordered);

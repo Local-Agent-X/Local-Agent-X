@@ -47,6 +47,7 @@ import { cronJobIdOf } from "../cron/cron-session.js";
 import { takeNeedsUser } from "../tools/result-helpers.js";
 import { heldBodyShown } from "../tools/http-body-file.js";
 import { peerAsker } from "./who-asked.js";
+import { withoutInternalArgs } from "./internal-args.js";
 
 const PARKED_TEXT =
   "This call is now waiting in the user's inbox for their yes; if they approve it, it runs then, on its own. " +
@@ -143,7 +144,7 @@ export function deferUnattendedCall(ctx: ToolCallContext, reason: string, asks: 
   // Harness runs (skill review, dreaming, evals) are not the user's jobs.
   if (ctx.sessionId && isHeadlessSession(ctx.sessionId)) return null;
   if (buildWorkerCall(ctx)) return null;
-  const args = Object.fromEntries(Object.entries(ctx.args).filter(([name]) => !name.startsWith("_")));
+  const args = withoutInternalArgs(ctx.args);
   const fileText = heldBodyShown(ctx.args);
   const cronJobId = cronJobIdOf(ctx.sessionId);
   const asker = peerAsker(ctx);

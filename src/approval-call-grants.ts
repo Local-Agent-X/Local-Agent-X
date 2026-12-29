@@ -11,18 +11,12 @@
  * them again. The giver revokes the grant once its dispatch returns, so a grant
  * no gate needed never outlives it.
  *
- * Keyed by `exactKey` over the model's arguments only: the dispatcher adds
- * `_`-prefixed keys of its own (`_sessionId`, ...) that the parked record
- * never carried.
+ * Keyed by `exactKey`, which is over the model's arguments only: the
+ * dispatcher's stamps are in no parked record.
  */
 
 import { exactKey } from "./approval-decision.js";
 import { yesCovers, yesForCall, type AskRecord, type OwnerYes } from "./tool-execution/owner-yes.js";
-
-function keyOf(sessionId: string, toolName: string, args: Record<string, unknown>): string {
-  const modelArgs = Object.fromEntries(Object.entries(args).filter(([name]) => !name.startsWith("_")));
-  return exactKey(sessionId, toolName, modelArgs);
-}
 
 export class CallGrants {
   private grants = new Map<string, OwnerYes>();
@@ -32,7 +26,7 @@ export class CallGrants {
 
   /** Hold the user's yes for one run of this exact call in this session. */
   grant(sessionId: string, toolName: string, args: Record<string, unknown>, given: OwnerYes, shown = ""): void {
-    this.grants.set(keyOf(sessionId, toolName, args), given);
+    this.grants.set(exactKey(sessionId, toolName, args), given);
     this.running.set(given.id, { call: given.call, shown });
   }
 
@@ -51,7 +45,7 @@ export class CallGrants {
   /** Consume the yes to this exact call, made for tool call `call`, if one is
    *  held that answers all of `asks`. */
   take(sessionId: string, toolName: string, args: Record<string, unknown>, call: string, asks: readonly AskRecord[] = []): OwnerYes | null {
-    const key = keyOf(sessionId, toolName, args);
+    const key = exactKey(sessionId, toolName, args);
     const held = this.grants.get(key);
     if (!held || !yesCovers(held, asks, undefined)) return null;
     this.grants.delete(key);

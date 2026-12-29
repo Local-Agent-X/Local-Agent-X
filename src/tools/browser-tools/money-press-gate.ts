@@ -20,7 +20,7 @@
 import type { ToolResult } from "../../types.js";
 import { decisionRequiresPrompt, getRiskDecision, workOfArgs } from "../../approval-decision.js";
 import { boundAgentBrowser } from "../../session/agent-binding.js";
-import { userGrantOf } from "../../tool-execution/internal-args.js";
+import { userGrantOf, withoutInternalArgs } from "../../tool-execution/internal-args.js";
 import { withPressGuard, type PaymentPress } from "../../browser/press-guard.js";
 import { shownName, quotedName } from "../../tool-execution/card-words.js";
 import { blocked } from "../result-helpers.js";
@@ -94,7 +94,7 @@ const waiting = new Map<string, string>();
 const MOST_WAITING = 500;
 
 function callKey({ args, sessionId }: MoneyAsker): string {
-  const given = Object.entries(args).filter(([name]) => !name.startsWith("_")).sort(([a], [b]) => (a < b ? -1 : 1));
+  const given = Object.entries(withoutInternalArgs(args)).sort(([a], [b]) => (a < b ? -1 : 1));
   return JSON.stringify([sessionId, given]);
 }
 

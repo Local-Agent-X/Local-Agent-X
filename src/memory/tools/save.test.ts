@@ -5,8 +5,8 @@
  * for content that needed `remember`). memory_save only appends to the
  * TRANSIENT daily log and only accepts `content`, so the stray args were
  * dropped and the model was told "saved!" while nothing durable persisted.
- * Fix: stray args (anything but content/_sessionId) return a non-terminal
- * retry hint pointing at `remember`, and do NOT touch the daily log.
+ * Fix: stray args (anything the model gave but content) return an error with
+ * a retry hint pointing at `remember`, and do NOT touch the daily log.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 vi.mock("../promotion-gate.js", async () => {
@@ -54,7 +54,7 @@ describe("memory_save misfired-durable-fact guard", () => {
     const tool = memorySaveTool();
     const res = await tool.execute({ key: "favorite_color", value: "blue" });
 
-    expect(res.isError).toBe(false);
+    expect(res.isError).toBe(true);
     expect(res.content).toMatch(/remember/);
     expect(res.content).toMatch(/key/);
     expect(res.content).toMatch(/value/);
@@ -67,7 +67,7 @@ describe("memory_save misfired-durable-fact guard", () => {
     const tool = memorySaveTool();
     const res = await tool.execute({ title: "X", name: "Y", fact: "Z" });
 
-    expect(res.isError).toBe(false);
+    expect(res.isError).toBe(true);
     expect(res.content).toMatch(/title/);
     expect(res.content).toMatch(/name/);
     expect(res.content).toMatch(/fact/);

@@ -58,6 +58,20 @@ function scan(): Hit[] {
   return hits;
 }
 
+/** String literals that name one of `stamps`. */
+function namedStamps(stamps: ReadonlySet<string>): string[] {
+  const out: string[] = [];
+  for (const file of fg.sync(["src/**/*.ts"], { ignore: ["**/*.test.ts", "**/*.test-helper.ts", "**/vendor/**", ACCESSORS] })) {
+    const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node): void => {
+      if (ts.isStringLiteralLike(node) && stamps.has(node.text)) out.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${node.text}`);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  return out;
+}
+
 describe("server-stamped arguments are read through internal-args.ts only", () => {
   const hits = scan();
 
@@ -70,6 +84,12 @@ describe("server-stamped arguments are read through internal-args.ts only", () =
     const writes = hits.filter((h) => h.write && !(h.file in WRITERS)).map((h) => `${h.file}:${h.line} ${h.key}`);
     expect(writes, "a stamp is the server's channel to a tool: stamp it in resolve-tool.ts, never inside a tool").toEqual([]);
     for (const file of Object.keys(WRITERS)) expect(hits.some((h) => h.write && h.file === file), `${file} no longer stamps anything — drop it from WRITERS`).toBe(true);
+  });
+
+  it("no file keeps a list of the stamps' names: what the model gave is withoutInternalArgs", () => {
+    const stamps = new Set(hits.filter((h) => h.write).map((h) => h.key));
+    expect(stamps).toContain("_onEvent");
+    expect(namedStamps(stamps), "a list of names misses the next stamp: ask withoutInternalArgs or isInternalArgKey").toEqual([]);
   });
 
   it("the accessors read what the dispatcher writes and nothing the model could forge", () => {

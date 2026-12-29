@@ -11,7 +11,7 @@ import {
   MAX_PROFILE_CHARS,
 } from "../write-safely.js";
 import { createInternalMemoryContext, profileFieldTarget, promotionContextFromToolArgs } from "../promotion-gate.js";
-import { sessionIdOf } from "../../tool-execution/internal-args.js";
+import { sessionIdOf, withoutInternalArgs } from "../../tool-execution/internal-args.js";
 
 export function createSaveTools(memory: MemoryIndex) {
   return [
@@ -38,10 +38,9 @@ export function createSaveTools(memory: MemoryIndex) {
         // stray args (key/value/title/name/fact/...) meant to call `remember`
         // (the indexed Facts DB). Don't silently append a mangled line and
         // report success — redirect with a non-terminal hint so the model
-        // retries against the right tool. isError:false → treated as guidance.
-        const strayKeys = Object.keys(args).filter(
-          (k) => k !== "content" && k !== "_sessionId",
-        );
+        // retries against the right tool. Nothing was saved, so it is an error:
+        // reported as a success, the model told the user nothing.
+        const strayKeys = Object.keys(withoutInternalArgs(args)).filter((k) => k !== "content");
         if (strayKeys.length > 0) {
           return {
             content:
@@ -49,7 +48,7 @@ export function createSaveTools(memory: MemoryIndex) {
               `Durable facts (preferences, environment, project knowledge, names) must go to \`remember\`, which stores ONE compact statement per call in the indexed Facts DB that future sessions see. ` +
               `The write was NOT applied — retry now with \`remember\` for a durable fact (e.g. \`remember({ content: "..." })\`), or \`memory_save\` with a single \`content\` string for transient session context. ` +
               `Don't claim "saved!" — nothing persisted.`,
-            isError: false,
+            isError: true,
           };
         }
 
@@ -297,7 +296,7 @@ export function createSaveTools(memory: MemoryIndex) {
                 `  (b) call again with action='full_replace' after reading the file — keep only what's still relevant; aim for ~${Math.round(limit * 0.7)} chars to leave growth room\n` +
                 `  (c) if this content is an individual durable fact, call \`remember\` instead (Facts DB has no per-file cap)\n` +
                 `Don't drop the write. Don't claim "saved!" — the user will think it persisted when it didn't. Pick one of the three retries above and execute it now.`,
-              isError: false,
+              isError: true,
             };
           }
 

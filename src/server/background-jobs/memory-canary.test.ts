@@ -3,12 +3,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setAriRequired } from "../../ari-kernel/state.js";
-import { clearSessionProfile, setSessionProfile } from "../../autonomy/profile-store.js";
+import { AGENT_IN_COMMAND, saveProfileName } from "../../autonomy/profile-store.js";
+import { DEFAULT_PROFILE, PROFILE_NAMES } from "../../autonomy/profiles.js";
 import { _clearDedupCacheForTests } from "../../tool-execution/dedup-cache.js";
 import { MemoryIndex } from "../../memory/index.js";
+import { authorizeTestFactMutations } from "../../memory/test-promotion.test-helper.js";
 import { createFactsTools } from "../../memory/tools/facts.js";
 import type { ToolDefinition } from "../../types.js";
-import { getMemoryCanaryStatus, makeRunMemoryCanary, MEMORY_CANARY_SESSION } from "./memory-canary.js";
+import { selfTestFact } from "./memory-canary-fact.js";
+import { getMemoryCanaryStatus, makeRunMemoryCanary } from "./memory-canary.js";
 
 let dir: string;
 let memory: MemoryIndex;
@@ -20,13 +23,12 @@ beforeEach(() => {
   _clearDedupCacheForTests();
   dir = mkdtempSync(join(tmpdir(), "memory-canary-"));
   memory = new MemoryIndex(dir, { minScore: -1 });
-  setSessionProfile(MEMORY_CANARY_SESSION, "Power");
 });
 
 afterEach(() => {
   memory.close();
   rmSync(dir, { recursive: true, force: true });
-  clearSessionProfile(MEMORY_CANARY_SESSION);
+  saveProfileName(DEFAULT_PROFILE);
 });
 
 function canaryWith(tools: ToolDefinition[], broadcasts: Record<string, unknown>[]) {
@@ -34,6 +36,7 @@ function canaryWith(tools: ToolDefinition[], broadcasts: Record<string, unknown>
     security: undefined as never,
     toolPolicy: undefined as never,
     allAgentTools: tools,
+    memory,
     broadcast: (frame) => broadcasts.push(frame as unknown as Record<string, unknown>),
   });
 }
@@ -72,5 +75,29 @@ describe("memory-write canary", () => {
     await run();
     expect(getMemoryCanaryStatus().state).toBe("ok");
     expect(broadcasts).toHaveLength(0);
+  });
+
+  it.each([...PROFILE_NAMES, AGENT_IN_COMMAND] as const)("passes whatever the user chose to be asked before: %s", async (profile) => {
+    saveProfileName(profile, profile === AGENT_IN_COMMAND);
+    const broadcasts: Record<string, unknown>[] = [];
+    await canaryWith(createFactsTools(memory) as unknown as ToolDefinition[], broadcasts)();
+    const status = getMemoryCanaryStatus();
+    expect(status.state, status.failure).toBe("ok");
+    expect(broadcasts).toHaveLength(0);
+    expect(memory.recallByKind("observation")).toHaveLength(0);
+  });
+
+  it("removes the test facts earlier runs left behind, and nothing that only quotes one", async () => {
+    authorizeTestFactMutations(memory);
+    const quoted = `The user saw "${selfTestFact("abc-def")}" in Settings`;
+    memory.rememberFact(quoted, { kind: "world" });
+    const run = canaryWith(createFactsTools(memory) as unknown as ToolDefinition[], []);
+    for (const nonce of ["my1-a1", "my2-b2", "my3-c3"]) memory.rememberFact(selfTestFact(nonce), { kind: "observation" });
+    await run();
+    expect(memory.recallByKind("observation")).toHaveLength(0);
+    memory.rememberFact(selfTestFact("my4-d4"), { kind: "observation" });
+    await run();
+    expect(memory.recallByKind("observation")).toHaveLength(0);
+    expect(memory.recallByKind("world").map((f) => f.content)).toEqual([quoted]);
   });
 });

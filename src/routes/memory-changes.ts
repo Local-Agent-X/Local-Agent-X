@@ -6,6 +6,7 @@
  *                                                app's own memory self-test
  *   POST /api/memory/changes/:id/undo            operator only
  */
+import { isSelfTestFact } from "../server/background-jobs/memory-canary-fact.js";
 import type { RouteHandler, ServerContext } from "../server-context.js";
 import { jsonResponse } from "../server-utils.js";
 import type { FactEvent, FactEventOp } from "../memory/fact-events.js";
@@ -16,18 +17,12 @@ type ChangeLog = Pick<ServerContext["memoryIndex"], "memoryChanges">;
 const LOG_PAGE = 500;
 const EVERY_OP: FactEventOp[] = ["create", "change", "end", "reopen", "delete"];
 
-/**
- * The whole text of the fact the memory self-test saves and removes on a
- * schedule (server/background-jobs/memory-canary.ts). Its log rows carry no
- * mark of their own: the actor is "agent" and no session is kept, so the text
- * the job generates is the only thing that tells them apart.
- */
-const SELF_TEST_FACT = /^Internal self-test fact memory-canary-[0-9a-z]+-[0-9a-z]+ \(auto-removed\)$/;
-
-/** A change is the self-test's when every side the log kept is its fact. */
+/** A change is the memory self-test's (server/background-jobs/memory-canary.ts)
+ *  when every side the log kept is its fact. Its log rows carry no mark of their
+ *  own: the actor is "agent" and no session is kept, so the text tells them apart. */
 function isSelfTestChange(e: FactEvent): boolean {
   const sides = [e.before, e.after].filter((side) => side !== null);
-  return sides.length > 0 && sides.every((side) => SELF_TEST_FACT.test(String(side.content)));
+  return sides.length > 0 && sides.every((side) => isSelfTestFact(String(side.content)));
 }
 
 /** The newest `limit` changes that are not the self-test's: read on past its

@@ -81,7 +81,7 @@ function withTranscript<R extends { success: boolean }>(keep: boolean | undefine
  *  the work is unmerged and unverified (agency/merge-review.ts keptRunOutcome). */
 type MergeBack = { mergeSuccess: boolean; mergeFailure: string; branchNote: string; keptByGate?: true; undoable?: true };
 type CodeMergeGate = { workRoot: string | null; opId: string; signal: AbortSignal; sendBack: (message: string) => Promise<void> };
-async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMergeGate, unfinished?: string | null, conflictSentBack = false): Promise<MergeBack> {
+export async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMergeGate, unfinished?: string | null, conflictSentBack = false): Promise<MergeBack> {
   if (unfinished) return keepUnfinishedWork(agentId, unfinished);
   // Its status says so for as long as the check runs, not "waiting on its
   // model" from the run's last step; a finding sent back runs the model again.
@@ -105,7 +105,7 @@ async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMer
       // since is merged in again, files the repo generates regenerated where
       // they alone conflict (agency/worktree-generated-merge.ts).
       const { settleGeneratedConflicts } = await import("../agency/worktree-generated-merge.js");
-      tested = ("kept" in checked ? uncheckedLandingNote(checked.kept.reason) : checked.notes) + await settleGeneratedConflicts(agentId, gate.opId, gate.signal);
+      tested = ("kept" in checked ? uncheckedLandingNote(checked.kept) : checked.notes) + await settleGeneratedConflicts(agentId, gate.opId, gate.signal);
     }
     // A conflict goes back once to the worker that can settle it, and its
     // settled branch is checked again from the start (worker parity audit,
@@ -129,8 +129,8 @@ async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMer
     // folder, so it offers no undo.
     if (folderNote) tested += folderNote;
     const undoable = mergeResult.landed && !folderNote ? await recordUndoableMerge(agentId, mergeResult.landed, label) : false;
-    if (mergeResult.keptOnBranch) return { mergeSuccess: true, mergeFailure, branchNote: `[${mergeResult.files} changed file(s), ${mergeResult.error}]\n\n` };
-    return { mergeSuccess: mergeResult.merged || mergeResult.files === 0, mergeFailure, branchNote: mergeResult.merged ? tested + (undoable ? UNDO_NOTE : "") : "", ...(undoable ? { undoable: true } : {}) };
+    if (mergeResult.keptOnBranch) return { mergeSuccess: true, mergeFailure, branchNote: `[${mergeResult.files} changed file(s), ${mergeResult.error}]\n\n${tested}` };
+    return { mergeSuccess: mergeResult.merged || mergeResult.files === 0, mergeFailure, branchNote: mergeResult.merged || mergeResult.files > 0 ? tested + (undoable ? UNDO_NOTE : "") : "", ...(undoable ? { undoable: true } : {}) };
   } catch (e) {
     logger.warn(`[worktree] Merge error: ${(e as Error).message}`);
     return { mergeSuccess: false, mergeFailure: "", branchNote: "" };

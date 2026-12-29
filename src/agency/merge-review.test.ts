@@ -22,6 +22,7 @@ vi.mock("../lax-data-dir.js", async (orig) => ({ ...(await orig<object>()), getL
 vi.mock("../providers/resolve-regression-audit-provider.js", () => ({ resolveRegressionAuditProvider: async () => null }));
 
 import { ASKS_PER_PART, checkCodeMerge, diffReviewParts, keptRunOutcome, reviewWorkerBranch, REVIEW_SEND_BACKS } from "./merge-review.js";
+import { AUDIT_EVIDENCE_LIMIT } from "../classifiers/regression-audit.js";
 import { createWorktree, cleanupWorktree } from "./worktree-lifecycle.js";
 
 type Audit = NonNullable<Parameters<typeof reviewWorkerBranch>[1]["audit"]>;
@@ -181,6 +182,24 @@ describe("reviewWorkerBranch on a real repository", () => {
     expect(seen.join("")).not.toContain("pkg-1");
   });
 
+  // The auditor cuts its evidence at AUDIT_EVIDENCE_LIMIT, from the end.
+  it("opens every part's evidence with what the whole change did to the project's checks, inside the auditor's limit", async () => {
+    writeFileSync(join(repo, "eslint.config.js"), "export default [1];\n");
+    g(["add", "-A"]); g(["commit", "-qm", "lint"]);
+    const lines = Array.from({ length: 1_200 }, (_, i) => `export const name${i} = ${i};`).join("\n");
+    const { id } = await worker(wt => { writeFileSync(join(wt, "big.ts"), lines); writeFileSync(join(wt, "eslint.config.js"), "export default [];\n"); });
+    const seen: string[] = [];
+    const audit: Audit = async ({ evidence }) => { seen.push(evidence); return []; };
+    const callers = async () => `OTHER FILES\n${"- x.ts uses it\n".repeat(200)}`;
+    const v = await reviewWorkerBranch(id, { sendBack: async () => {}, audit, findConsumers: callers });
+    expect(v).toMatchObject({ merge: true });
+    expect(seen.length).toBeGreaterThan(1);
+    for (const evidence of seen) {
+      expect(evidence.length).toBeLessThanOrEqual(AUDIT_EVIDENCE_LIMIT);
+      expect(evidence).toMatch(/^THE PROJECT'S OWN CHECKS .*\n- eslint\.config\.js, a lint config, was changed\n/);
+    }
+  });
+
   it("has nothing to say when the worker changed nothing, or for an agent with no worktree", async () => {
     const { id } = await worker();
     const audit = vi.fn<Audit>(async () => []);
@@ -225,7 +244,7 @@ describe("checkCodeMerge: the review, then the tests", () => {
   it("keeps a branch the tests keep after a clean review", async () => {
     testGate.verdict = { merge: false, branch: `agent/${id}`, reason: "npm test broke" };
     expect(await checkCodeMerge(id, { ...base, review: true, audit: async () => [] }))
-      .toEqual({ kept: { merge: false, branch: `agent/${id}`, reason: "npm test broke" } });
+      .toEqual({ kept: { merge: false, branch: `agent/${id}`, reason: "npm test broke", notes: expect.stringMatching(/^\[Reviewed by a fresh-eyes audit.*no findings\.\]\n\n$/s) } });
   });
 
   it("with review turned off, only the tests decide and the reviewer is never asked", async () => {

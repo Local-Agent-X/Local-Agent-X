@@ -28,6 +28,7 @@ import { join } from "node:path";
 import { createLogger } from "../logger.js";
 import { splitDiff } from "../publish-review/git-queries.js";
 import { composeGitArgs, execGit } from "../git-safety.js";
+import { loosenedCheckFacts, loosenedChecksNote, loosenedChecksSection } from "./loosened-checks.js";
 
 const logger = createLogger("agency.merge-review");
 
@@ -36,8 +37,9 @@ export type MergeReviewVerdict =
   | { merge: true; note: string }
   | { merge: false; branch: string; reason: string; unchecked?: true };
 
-/** A branch a check kept, and whether the check ran at all. */
-export type KeptBranch = { branch: string; reason: string; unchecked?: true; noTests?: true };
+/** A branch a check kept, whether the check ran at all, and what else the
+ *  harness has to say of the work (`notes`, as a merged branch's report has). */
+export type KeptBranch = { branch: string; reason: string; unchecked?: true; noTests?: true; notes?: string };
 
 /**
  * What a worker's result opens with when its branch was kept and no check put
@@ -52,7 +54,7 @@ export type KeptBranch = { branch: string; reason: string; unchecked?: true; noT
  */
 export function uncheckedKeepNote(kept: KeptBranch): string {
   return `[Not merged: no check settled whether this work is sound (${kept.reason}). The work is kept on branch ${kept.branch}. ` +
-    `No check put a fault on it and none verified it, so it has not landed.]\n\n`;
+    `No check put a fault on it and none verified it, so it has not landed.]\n\n${kept.notes ?? ""}`;
 }
 
 /**
@@ -63,7 +65,7 @@ export function uncheckedKeepNote(kept: KeptBranch): string {
  */
 export function keptRunOutcome(kept: KeptBranch): { mergeSuccess: boolean; mergeFailure: string; branchNote: string; keptByGate?: true } {
   if (kept.unchecked) return { mergeSuccess: true, mergeFailure: "", branchNote: uncheckedKeepNote(kept) };
-  return { mergeSuccess: false, mergeFailure: `kept on branch ${kept.branch}: ${kept.reason}`, branchNote: "", keptByGate: true };
+  return { mergeSuccess: false, mergeFailure: `kept on branch ${kept.branch}: ${kept.reason}`, branchNote: kept.notes ?? "", keptByGate: true };
 }
 
 export interface MergeReviewOptions {
@@ -135,7 +137,8 @@ export async function reviewWorkerBranch(agentId: string, opts: MergeReviewOptio
     // Its size is the branch's own doing: kept as the work's fault, not as a check that could not run.
     if (diff === TOO_LARGE) return kept(tooLarge(`over ${Math.round(MAX_DIFF_BYTES / 1024)} KB`));
     if (!diff.trim()) return null;
-    const review = await reviewDiff(diff, wt.path, opts);
+    const facts = await loosenedCheckFacts(wt.path, wt.baseBranch);
+    const review = await reviewDiff(diff, loosenedChecksSection(facts), wt.path, opts);
     logger.info(`[merge-review] ${agentId} round ${round + 1}: ${review.kind === "reviewed" ? `${review.findings.length} finding(s) over ${parts(review.parts)}, callers shown: ${review.callers || "none"}` : review.why}`);
     if (review.kind === "too large") return kept(review.why);
     if (review.kind === "unreviewed") return unreviewed(review.why);
@@ -187,15 +190,19 @@ function tooLarge(size: string): string {
 
 type DiffReview = { kind: "reviewed"; findings: string[]; parts: number; callers: string } | { kind: "unreviewed"; why: string } | { kind: "too large"; why: string };
 
-async function reviewDiff(diff: string, worktree: string, opts: MergeReviewOptions): Promise<DiffReview> {
+/** `stated` is what the harness read from the whole diff: it opens every part's
+ *  evidence, ahead of anything the auditor's own cut could drop. */
+async function reviewDiff(diff: string, stated: string, worktree: string, opts: MergeReviewOptions): Promise<DiffReview> {
   const files = changedFiles(diff);
   const consumers = await (opts.findConsumers ?? defaultFindConsumers)(
     extractChangedIdentifiers(diff), files.map(file => join(worktree, file)), opts.signal,
   ).catch(() => "");
-  const room = AUDIT_EVIDENCE_LIMIT - consumers.length - 200;
+  const room = AUDIT_EVIDENCE_LIMIT - consumers.length - stated.length - 200;
   const chunks = diffReviewParts(diff, room);
-  if (chunks.length > MAX_PARTS) {
-    return { kind: "too large", why: tooLarge(`${Math.round(diff.length / 1024)} KB, ${chunks.length} parts`) };
+  // Counted without the room `stated` takes: what it says never keeps a branch.
+  const size = stated ? diffReviewParts(diff, room + stated.length).length : chunks.length;
+  if (size > MAX_PARTS) {
+    return { kind: "too large", why: tooLarge(`${Math.round(diff.length / 1024)} KB, ${size} parts`) };
   }
   const providerOverride = await resolveRegressionAuditProvider().catch(() => null) ?? undefined;
   const audit = opts.audit ?? auditRegressionRisk;
@@ -204,7 +211,7 @@ async function reviewDiff(diff: string, worktree: string, opts: MergeReviewOptio
     const batch = chunks.slice(i, i + PARALLEL_AUDITS).map((chunk, j) => {
       const label = chunks.length > 1 ? `PART ${i + j + 1} OF ${chunks.length} OF THE CHANGE\n` : "";
       return auditPart(() => audit({
-        evidence: `${label}${chunk}${consumers ? `\n\n${consumers}` : ""}`, ...(opts.task ? { task: opts.task } : {}),
+        evidence: `${stated}${label}${chunk}${consumers ? `\n\n${consumers}` : ""}`, ...(opts.task ? { task: opts.task } : {}),
         timeoutMs: PART_TIMEOUT_MS, signal: opts.signal, providerOverride,
       }), opts);
     });
@@ -315,8 +322,12 @@ export interface CodeMergeChecks extends MergeReviewOptions {
 /**
  * Everything that decides whether a code worker's branch merges: the review,
  * then the harness's tests (merge-gate.ts) on the change as the review left
- * it. Kept: the branch and why. Otherwise the notes to put before the merge
- * report (empty when neither had anything to check).
+ * it. Kept: the branch and why, with the notes so far. Otherwise the notes to
+ * put before the merge report (empty when neither had anything to check).
+ *
+ * What the work did to the project's own checks (loosened-checks.ts) is in the
+ * notes either way, review on or off. It is read after the last review round,
+ * so a fix the review asked for is in it, and it decides nothing.
  *
  * A project with no tests on the branch or on its base merges on the review
  * alone (owner decision, 2026-12-22): kept, every part handed out on a new
@@ -326,17 +337,17 @@ export interface CodeMergeChecks extends MergeReviewOptions {
  * branch is kept as before.
  */
 export async function checkCodeMerge(agentId: string, checks: CodeMergeChecks): Promise<{ kept: KeptBranch } | { notes: string }> {
-  let notes = "";
-  let reviewPassed = false;
-  if (checks.review) {
-    const reviewed = await reviewWorkerBranch(agentId, checks);
-    if (reviewed && !reviewed.merge) return { kept: reviewed };
-    if (reviewed) { notes += `[${reviewed.note}]\n\n`; reviewPassed = true; }
-  }
+  const reviewed = checks.review ? await reviewWorkerBranch(agentId, checks) : null;
+  const wt = activeWorktrees.get(agentId);
+  let notes = wt && ownsWorktree(wt) ? loosenedChecksNote(await loosenedCheckFacts(wt.path, wt.baseBranch)) : "";
+  const kept = (branch: KeptBranch) => ({ kept: notes ? { ...branch, notes } : branch });
+  if (reviewed && !reviewed.merge) return kept(reviewed);
+  const reviewPassed = reviewed !== null;
+  if (reviewed?.merge) notes += `[${reviewed.note}]\n\n`;
   const { gateCodeMerge } = await import("./merge-gate.js");
   const tested = await gateCodeMerge(agentId, checks.workRoot, checks.opId, checks.signal);
   if (tested && !tested.merge) {
-    if (!(tested.noTests && reviewPassed)) return { kept: tested };
+    if (!(tested.noTests && reviewPassed)) return kept(tested);
     notes += `[No test checked this work: ${tested.reason}. It merges on the review alone.]\n\n`;
   } else if (tested) notes += `[${tested.note}]\n\n`;
   return { notes };

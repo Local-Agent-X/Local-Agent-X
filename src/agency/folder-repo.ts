@@ -158,9 +158,9 @@ export function landsUncheckedInFolder(agentId: string, kept: { unchecked?: true
   return kept.unchecked === true && worksOnFolderMirror(agentId);
 }
 
-/** The note a folder run's unchecked work lands with (merge-review.ts kept it). */
-export function uncheckedLandingNote(reason: string): string {
-  return `[No test checked this work (${reason}). It was copied into the folder as written.]\n\n`;
+/** The notes a folder run's unchecked work lands with (merge-review.ts kept it). */
+export function uncheckedLandingNote(kept: { reason: string; notes?: string }): string {
+  return `[No test checked this work (${kept.reason}). It was copied into the folder as written.]\n\n${kept.notes ?? ""}`;
 }
 
 /**

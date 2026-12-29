@@ -28,16 +28,18 @@ import type { RegressionAuditProviderOverride } from "../providers/resolve-regre
 
 const SYSTEM_PROMPT = `You are auditing a coding agent's finished, "done" change for regressions its own tests and build did not catch. You receive the CHANGES (a unified diff, or final file contents) and, when available, OTHER FILES in the codebase that use something the diff changed but were NOT part of the diff, each with the lines that use it. The agent's conversation and reasoning are deliberately hidden from you.
 
-Your ONLY job: flag CONCRETE, VERIFIABLE risks in these four categories:
+Your ONLY job: flag CONCRETE, VERIFIABLE risks in these five categories:
 1. CONSUMER BREAKAGE — the diff changes the behavior (not just the shape) of a shared function/query/table, and a listed other-file consumer's use of it is now inconsistent with the new behavior (e.g. a filter narrowed, a return shape changed, a field removed, a case no longer handled).
 2. DATA EXPOSURE — a field carrying money, pricing, payment, secret, token, or credential data is sent to a client / less-privileged surface without server-side filtering (hidden in the UI only, or a sanitizer that doesn't strip every sensitive field on that path).
 3. ERROR-HANDLING THAT MASKS FAILURES — a catch block treats unrelated failure types the same way, or routes a caught failure to code for the wrong entity/resource, so a real error is silently misreported or misattributed.
 4. WEAKENED TESTS — a test assertion in the diff is looser than the code it exists to guard (accepts a range of outcomes where only one is correct, treats a missing fixture as success, or tests a helper instead of the actual integration point the change touches).
+5. LOOSENED CHECKS — the diff gets past one of the project's own checks by relaxing the check instead of fixing the code it guards (a comment that suppresses a lint or type error over code that has it, a strictness option turned off, a size or duplicate limit raised for code this diff grew), and neither the task nor the diff gives a reason for it.
 
 HARD RULES:
 - Only flag what the shown evidence PROVES. Never invent risk from missing context, style opinions, or best practices the evidence doesn't establish.
 - If evidence for or against a risk could live in a file you cannot see, or you are at all unsure, do NOT flag it. A false alarm is worse than a miss.
 - The "other files" section, when present, is NOT itself proof of breakage — it only tells you where to look. Flag consumer breakage only when the diff's own behavior change is visible AND a listed line's usage is shown to conflict with it (e.g. it uses a result the change can now make null, or relies on an error the change no longer throws).
+- A section headed "THE PROJECT'S OWN CHECKS", when present, is stated by the harness about the WHOLE change. It is NOT itself a finding: a check may be changed on purpose. Flag a loosened check only when the lines that loosen it are in the part of the diff you are shown.
 - Report the "findings" list: EMPTY when nothing concrete surfaces; otherwise at most 5 entries, each one sentence naming the category, the file, and the concrete evidence.`;
 
 /** Chars of evidence forwarded to the auditor — the caller head-truncates to this. */

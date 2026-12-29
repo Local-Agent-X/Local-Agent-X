@@ -13,7 +13,8 @@ import {
 } from "./shell-lex.js";
 import { detectControlFileMutation, detectLockedBaselineMutation, detectProtectedEngineMutation, shellMutationTargets } from "./shell-mutation-guard.js";
 import { positionsWithCwd, shellDeletes } from "./shell-delete-targets.js";
-import { searchPatternOperand } from "./search-pattern-operand.js";
+import { textOperands } from "./text-operands.js";
+import { readCEscapes } from "./shell-escape-decode.js";
 import { DOS_SWITCH, dosSwitchBlockReason } from "./dos-switch.js";
 import type { CommandedShell } from "./commanded-shell.js";
 
@@ -415,11 +416,11 @@ function extractPathTokens(command: string, depth = 0): PathToken[] {
     const headVerb = execBasename(words[0]);
     const argv0Index = resolveRealArgv0Index(words) ?? 0;
     const shellVerb = execBasename(words[argv0Index]);
-    // A grep/rg search pattern is not a file (search-pattern-operand.ts).
-    const patternAt = searchPatternOperand(words, argv0Index, shellVerb);
+    // Words the command reads as text are not files (text-operands.ts).
+    const text = textOperands(words, argv0Index, shellVerb);
     for (let i = 0; i < words.length; i++) {
-      let raw = cmdletPath(shellVerb, words[i]);
-      if (!raw || i === patternAt) continue;
+      let raw = cmdletPath(shellVerb, text.escaped.has(i) ? readCEscapes(words[i]) : words[i]);
+      if (!raw || text.notFiles.has(i)) continue;
       // Command position: argv[0] is a binary name/path that legitimately lives
       // outside the workspace, so it is exempt — UNLESS a redirect operator is
       // glued to it (`cat</etc/shadow`, `date>/etc/cron.d/pwn`), which the glued/

@@ -35,8 +35,9 @@ const inPage = new Function(`${NAME_MARKS} return { onlyMarked, sameClock };`)()
  *  number in it is part of what is agreed to. */
 export const commitsByName = (name: string): boolean => COMMIT_KINDS.some((kind) => kind.risk !== "network-write" && (kind.control.test(name) || kind.phrase.test(name)));
 
-/** The same name, with at most decoration or a counter beside it. */
-export const sameButMarked = (was: string, now: string): boolean => inPage.onlyMarked(was, now, !commitsByName(was));
+/** The same name, with at most decoration or a counter beside it. `counts`: whether a
+ *  counter is beside the name, and no part of it. */
+export const sameButMarked = (was: string, now: string, counts = !commitsByName(was)): boolean => inPage.onlyMarked(was, now, counts);
 
 /** The same name with another time on its clock: it goes on, if it is another by as
  *  much as passed when it is read again TICK_MS later. */

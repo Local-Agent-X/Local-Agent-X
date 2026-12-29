@@ -175,9 +175,10 @@ export function unsureOf(words: string, names: readonly string[], refs: Listed =
   return guessed(words, others, refs);
 }
 
+const MOST_NAMED = 10;
 /** What the agent is told instead. */
 export const guessed = (words: string, others: readonly string[], refs: Listed): string =>
-  `Nothing was pressed: no control is called "${sanitizeText(words)}" now. What has the words is called ${quoted(others, refs)}. If one of them is meant, press it by its whole name or its number.`;
+  `Nothing was pressed: no control is called "${sanitizeText(words)}" now. What has the words is called ${quoted(others.slice(0, MOST_NAMED), refs)}${others.length > MOST_NAMED ? `, and ${others.length - MOST_NAMED} more` : ""}. If one of them is meant, press it by its whole name or its number.`;
 
 /** The same, for whoever would press or judge what was found. */
 export function mustBeSure(words: string, names: readonly string[] | undefined, refs: Listed = []): void {

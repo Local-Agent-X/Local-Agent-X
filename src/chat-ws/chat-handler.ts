@@ -5,6 +5,7 @@
 
 import type { ChannelId } from "../channel-context.js";
 import type { ChatMode } from "../session/mode.js";
+import { clearChatHandlerPending, markChatHandlerPending } from "../ops/session-bridge.js";
 
 /** Per-message metadata the router derives from the frame (beyond the payload). */
 export interface ChatFrameMeta {
@@ -39,8 +40,9 @@ export interface ChatFrameMeta {
   /** Set when an `inject` frame's message became this turn: its id, kept with
    *  the message. */
   injectId?: string;
-  /** Set when messages still waiting as a turn ended were joined into this one:
-   *  the ids of each, kept with the message in place of an id of its own. */
+  /** The ids of several messages sent on as this one (broker-transport/vendor/
+   *  message-ids.ts), kept in place of an id of its own. This app sends each on
+   *  by itself (inject-router.ts), so nothing here sets it. */
   joinedMessageIds?: string[];
 }
 
@@ -49,7 +51,23 @@ export interface ChatFrameMeta {
  *  (session/linked-chat.ts). */
 export type ChatHandler = (sessionId: string, message: string, attachments: unknown[], meta?: ChatFrameMeta) => void | Promise<void>;
 
+/** What the server plugs in. It calls `started` once the message's turn holds the chat. */
+export type ChatRunner = (...message: [...Parameters<ChatHandler>, started: () => void]) => void | Promise<void>;
+
 // Set by the server to process WS chat messages.
 let chatHandler: ChatHandler | null = null;
-export function setChatHandler(h: ChatHandler): void { chatHandler = h; }
+
+/** From the call until its turn holds the chat, or came to nothing, a message
+ *  counts as pending (ops/session-bridge.ts), so one sent right behind it joins
+ *  the queue. Marked at the call itself: whoever calls, no frame gets between. */
+export function setChatHandler(run: ChatRunner): void {
+  chatHandler = (sessionId, message, attachments, meta) => {
+    markChatHandlerPending(sessionId);
+    let pending = true;
+    const started = () => { if (pending) { pending = false; clearChatHandlerPending(sessionId); } };
+    let turn: void | Promise<void>;
+    try { turn = run(sessionId, message, attachments, meta, started); } catch (e) { started(); throw e; }
+    return turn ? turn.finally(started) : started();
+  };
+}
 export function getChatHandler(): ChatHandler | null { return chatHandler; }

@@ -16,7 +16,7 @@ import {
 } from "./state.js";
 import { broadcastActiveChats, broadcastToSession, terminateChat } from "./broadcast.js";
 import { stampOpId, stampTextSeq } from "./frame-stamp.js";
-import { setChatHandler, type ChatHandler } from "./chat-handler.js";
+import { setChatHandler, type ChatRunner } from "./chat-handler.js";
 
 const logger = createLogger("chat-ws");
 
@@ -71,7 +71,7 @@ export interface ChatWsManager {
   failChat(sessionId: string, errorMessage: string): void;
   failChatIfCurrent(sessionId: string, token: AbortController, errorMessage: string): boolean;
   emit(sessionId: string, event: ServerEvent): void;
-  onChat(handler: ChatHandler): void;
+  onChat(handler: ChatRunner): void;
 }
 
 export function buildManager(): ChatWsManager {
@@ -377,7 +377,7 @@ export function buildManager(): ChatWsManager {
       broadcastToSession(sessionId, event);
     },
 
-    onChat(handler: ChatHandler) {
+    onChat(handler: ChatRunner) {
       setChatHandler(handler);
     },
   };

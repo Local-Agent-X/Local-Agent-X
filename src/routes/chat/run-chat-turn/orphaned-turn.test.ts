@@ -9,7 +9,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Session } from "../../../types.js";
 import type { Op } from "../../../ops/types.js";
 
-const { rows, observers } = vi.hoisted(() => ({
+const { rows, observers, cancelled } = vi.hoisted(() => ({
+  cancelled: [] as string[],
   rows: new Map<string, unknown[]>(),
   observers: [] as Array<(op: Op, state: string) => void>,
 }));
@@ -19,6 +20,7 @@ vi.mock("../../../canonical-loop/index.js", async () => {
     "../../../canonical-loop/public/message-convert.js",
   );
   return {
+    opCancel: (opId: string) => { cancelled.push(opId); return { ok: true }; },
     readOpMessages: (opId: string) => rows.get(opId) ?? [],
     opMessageRowToChatParam: real.opMessageRowToChatParam,
     registerTerminalObserver: (o: (op: Op, state: string) => void) => { observers.push(o); return () => undefined; },

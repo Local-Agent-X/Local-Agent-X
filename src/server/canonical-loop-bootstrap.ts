@@ -24,7 +24,7 @@ import { workTreeFingerprint } from "../agency/work-tree-fingerprint.js";
 import type { LAXConfig } from "../types.js";
 import { createLogger } from "../logger.js";
 import type { ServerContext } from "../server-context.js";
-import { watchOrphanedChatTurns } from "../routes/chat/run-chat-turn/orphaned-turn.js";
+import { holdInterruptedChats, watchOrphanedChatTurns } from "../routes/chat/run-chat-turn/orphaned-turn.js";
 import { restorePersistedAppBuildRuntimes } from "../tools/build-app-runtime.js";
 import { reconcilePendingProcessRelaysInBackground } from "../canonical-loop/public/process-relay.js";
 import { reconcileTerminalContainerExecutions } from "../canonical-loop/public/container-recovery.js";
@@ -132,6 +132,7 @@ export function bootstrapCanonicalLoop(configReader?: () => LAXConfig, chatCtx?:
       const restored = await timed("restoreAppBuildRuntimes", () => restorePersistedAppBuildRuntimes());
       await timed("processRelays", () => reconcilePendingProcessRelaysInBackground());
       await timed("containerExecutions", () => reconcileTerminalContainerExecutions());
+      if (chatCtx) await timed("interruptedChats", () => holdInterruptedChats());
       const recovered = await timed("staleOpSweep", () => sweepStaleCanonicalOpsCooperatively());
       await timed("interruptedWorkers", () => followWorkersInterruptedByRestart(recovered));
       const learned = await timed("learnedOutcomes", () => reconcileCanonicalLearnedOutcomes());

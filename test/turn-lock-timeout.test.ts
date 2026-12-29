@@ -28,6 +28,8 @@ import {
   isCurrentTurnWriter,
   markTurnFinishing,
   awaitFinishingTurn,
+  isStopping,
+  stopTurn,
 } from "../src/session/turn-lock.js";
 import { persistTurnState } from "../src/routes/chat/run-chat-turn/canonical-run.js";
 
@@ -334,5 +336,82 @@ describe("tryAcquireOrReplace — prior turn is finishing (done sent, still savi
     await vi.advanceTimersByTimeAsync(0);
     expect(done).toBe(true);
     expect(hasActiveTurn(SESSION)).toBe(true);
+  });
+});
+
+// Two messages waited on one turn. Both woke when it ended, and the later took
+// the first's fresh turn for the stuck one: it freed its slot under it, both
+// ran, and the first's save was refused, its message answered and never kept.
+describe("tryAcquireOrReplace — several waiting on one turn", () => {
+  /** A turn that ends a moment after it is aborted, as one that saves its work does. */
+  const turn = (order: string[], name: string) => {
+    const ac = new AbortController();
+    const ran = tryAcquireOrReplace(SESSION, ac, name).then((decision) => {
+      expect(decision.allowed).toBe(true);
+      order.push(`${name} starts`);
+      expect(registry.holder(SESSION)?.abortController).toBe(ac); // the slot is its own
+      return new Promise<void>((done) => {
+        const wind = () => setTimeout(() => {
+          order.push(`${name} saved ${isCurrentTurnWriter(SESSION, ac.signal)}`);
+          releaseTurn(SESSION, ac.signal);
+          done();
+        }, 20);
+        if (ac.signal.aborted) wind(); else ac.signal.addEventListener("abort", wind, { once: true });
+      });
+    });
+    return { ac, ran };
+  };
+
+  it("one runs at a time, and each may save", async () => {
+    const order: string[] = [];
+    const running = turn(order, "running");
+    await Promise.resolve();
+    const [a, b, c] = ["a", "b", "c"].map((name) => turn(order, name));
+    await Promise.all([running.ran, a.ran, b.ran]);
+    await vi.waitFor(() => expect(order).toHaveLength(7));
+    expect(order).toEqual(["running starts", "running saved true", "a starts", "a saved true", "b starts", "b saved true", "c starts"]);
+    expect(c.ac.signal.aborted).toBe(false);
+  });
+
+  it("a turn given up as stuck does not free its successor's slot when it ends late", async () => {
+    vi.useFakeTimers();
+    const stuck = new AbortController();
+    registry.acquireTurn(SESSION, stuck, "stuck");
+    const next = new AbortController();
+    const decision = tryAcquireOrReplace(SESSION, next, "next");
+    await vi.advanceTimersByTimeAsync(5001);
+    expect((await decision).allowed).toBe(true);
+    releaseTurn(SESSION, stuck.signal);
+    expect(registry.holder(SESSION)?.abortController).toBe(next);
+  });
+});
+
+describe("stopTurn — the user's Stop", () => {
+  it("keeps the slot until the turn is saved, and refuses no message meanwhile, whatever it had done", async () => {
+    const stopped = new AbortController();
+    registry.acquireTurn(SESSION, stopped, "stopped");
+    registry.markIteration(SESSION, ["bash"]); // committed
+    expect(stopTurn(SESSION)).toBe(true);
+    expect(stopped.signal.aborted).toBe(true);
+    expect(isStopping(SESSION)).toBe(true);
+    const next = new AbortController();
+    let started = false;
+    const decision = tryAcquireOrReplace(SESSION, next, "next").then((d) => { started = true; return d; });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(started).toBe(false);
+    expect(isCurrentTurnWriter(SESSION, stopped.signal)).toBe(true);
+    releaseTurn(SESSION, stopped.signal);
+    expect((await decision).allowed).toBe(true);
+    expect(isStopping(SESSION)).toBe(false);
+  });
+
+  it("frees the chat of a turn that never ends", async () => {
+    vi.useFakeTimers();
+    registry.acquireTurn(SESSION, new AbortController(), "stuck");
+    stopTurn(SESSION);
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(hasActiveTurn(SESSION)).toBe(true);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(hasActiveTurn(SESSION)).toBe(false);
   });
 });

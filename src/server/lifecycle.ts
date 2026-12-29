@@ -124,7 +124,7 @@ export function wireWsChat(deps: {
   startInboxRecall(() => buildCtx().memoryIndex);
   // The user's connected calendars join LAX's own (src/calendar/connectors/).
   startCalendarConnectors();
-  chatWs.onChat(async (sessionId, message, attachments, meta) => {
+  chatWs.onChat(async (sessionId, message, attachments, meta, started) => {
     const _imgCount = (attachments || []).filter((a: any) => a?.isImage).length;
     console.log(`[chat-diag] lifecycle onChat sess=${sessionId.slice(-8)} len=${message.length}`);
     logger.info(`[ws-chat] onChat sess=${sessionId} msg_len=${message.length} atts=${(attachments || []).length} imgs=${_imgCount} → direct (no HTTP self-loop)`);
@@ -140,14 +140,8 @@ export function wireWsChat(deps: {
     // is unnecessary for WS callers — `sseSink: null` below. /api/chat remains
     // wired for non-WS callers (Telegram, WhatsApp, curl).
     //
-    // Mark this session as "chat handler pending" for the inject handler:
-    // runChatTurn does ~30-200ms of prep before the canonical op is created,
-    // and an inject arriving in that window would otherwise see liveOps=[]
-    // and get fresh-turn-routed instead of queued. The mark closes that
-    // window so the inject lands in the queue and drainInjectsIntoTurn at
-    // the top of driveTurn picks it up. See ops/session-bridge.ts.
-    const { markChatHandlerPending, clearChatHandlerPending } = await import("../ops/session-bridge.js");
-    markChatHandlerPending(sessionId);
+    // Until runChatTurn calls `started` the chat counts as pending
+    // (chat-ws/chat-handler.ts), so a message sent during its prep is queued.
     try {
       const { runChatTurn } = await import("../routes/chat/run-chat-turn.js");
       const ctx = buildCtx();
@@ -167,6 +161,7 @@ export function wireWsChat(deps: {
         ctx,
         requestRole: "operator",
         sseSink: null,
+        started,
         // The broker bridge stamps phone frames origin:"mobile" (validated in
         // message-router); desktop/IDE clients carry no origin → "web".
         channel: meta?.channel ?? "web",
@@ -185,7 +180,6 @@ export function wireWsChat(deps: {
       chatWs.failChat(sessionId, `Chat error: ${msg}`);
     } finally {
       endTurnSurface();
-      clearChatHandlerPending(sessionId);
     }
   });
 }

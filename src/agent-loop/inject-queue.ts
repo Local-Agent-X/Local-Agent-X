@@ -18,6 +18,7 @@
 import { randomUUID } from "node:crypto";
 import { OP_TYPE } from "../ops/op-types.js";
 import type { RawAttachment } from "../agent-request/attachments.js";
+import type { ChannelId } from "../channel-context.js";
 import { messageIdsOf, parseSentMessageIds, type SentMessageIds } from "../broker-transport/vendor/message-ids.js";
 
 /** `attachments`: the files the user sent with the message (a photo), read
@@ -29,19 +30,20 @@ import { messageIdsOf, parseSentMessageIds, type SentMessageIds } from "../broke
  *  wrote; memory does not learn them as the owner's, and no gate reads it.
  *  `typedParts`: the pieces of a `typed` message the owner typed, when the page
  *  wrote the rest (session/typed-parts.ts).
+ *  `channel`: where it was sent from, when not the desktop app.
  *  `stoppedBehind`: the owner pressed Stop while it waited: it starts no turn of
  *  its own, and goes with their next message. */
-export interface InjectItem { id: string; text: string; attachments?: RawAttachment[]; clientMessageId?: string; typed?: true; composedByApp?: true; typedParts?: string[]; stoppedBehind?: true }
+export interface InjectItem { id: string; text: string; attachments?: RawAttachment[]; clientMessageId?: string; typed?: true; composedByApp?: true; typedParts?: string[]; channel?: ChannelId; stoppedBehind?: true }
 
 const queues = new Map<string, InjectItem[]>();
 
-export function pushInject(sessionId: string, message: string, injectId?: string, attachments?: RawAttachment[], clientMessageId?: string, typed?: true, composedByApp?: true, typedParts?: string[]): string {
+export function pushInject(sessionId: string, message: string, injectId?: string, attachments?: RawAttachment[], clientMessageId?: string, typed?: true, composedByApp?: true, typedParts?: string[], channel?: ChannelId): string {
   const id = injectId || randomUUID();
   const files = attachments && attachments.length > 0 ? attachments : undefined;
   if (!sessionId || (!message && !files)) return id;
   let q = queues.get(sessionId);
   if (!q) { q = []; queues.set(sessionId, q); }
-  q.push({ id, text: message, ...(files ? { attachments: files } : {}), ...(clientMessageId ? { clientMessageId } : {}), ...(typed ? { typed } : {}), ...(composedByApp ? { composedByApp } : {}), ...(typedParts ? { typedParts } : {}) });
+  q.push({ id, text: message, ...(files ? { attachments: files } : {}), ...(clientMessageId ? { clientMessageId } : {}), ...(typed ? { typed } : {}), ...(composedByApp ? { composedByApp } : {}), ...(typedParts ? { typedParts } : {}), ...(channel ? { channel } : {}) });
   return id;
 }
 
@@ -51,9 +53,9 @@ export function sentIdsOfInject(item: Pick<InjectItem, "id" | "clientMessageId">
   return parseSentMessageIds({ clientMessageId: item.clientMessageId, injectId: item.id });
 }
 
-/** The ids the one message made of several injects is kept under: each one's, in order. */
-export function sentIdsOfJoined(items: readonly InjectItem[]): SentMessageIds {
-  return parseSentMessageIds({ joinedMessageIds: items.flatMap((item) => messageIdsOf(sentIdsOfInject(item))) });
+/** Take the message that has waited longest, to start a turn with. */
+export function takeOldestInject(sessionId: string): InjectItem | undefined {
+  return queues.get(sessionId)?.shift();
 }
 
 export function drainInjects(sessionId: string): InjectItem[] {

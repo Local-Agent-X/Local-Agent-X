@@ -9,6 +9,7 @@
 import type { ServerEvent } from "../types.js";
 import { serializeFrame, type GlobalFrame } from "./frames.js";
 import { hasChatHandlerPending } from "../ops/session-bridge.js";
+import { stopRecoveredTurn, stopTurn } from "../session/turn-lock.js";
 import { isHiddenFromChatLists } from "../memory/synthetic-sessions.js";
 import { notifySessionEventObservers, sessionObserved } from "./session-event-observers.js";
 import { activeChats, browserClients, clients } from "./state.js";
@@ -311,12 +312,13 @@ export function terminateChat(sessionId: string, opts: TerminateOptions): boolea
     // turn's failChat kill a concurrent second turn on the same session.
     // With no registered entry there is nothing to fail; dropping is correct.
     if (opts.abort && hasChatHandlerPending(sessionId)) recordPendingStop(sessionId, opts);
+    else if (opts.abort) stopRecoveredTurn(sessionId); // it has no chat entry
     return false;
   }
 
   if (opts.abort) {
     chat.abortController.abort();
-    void releaseTurnLockSafe(sessionId);
+    stopTurn(sessionId); // now: a message right behind the Stop must find the turn stopped
     void abortActiveSelfEditSafe(sessionId);
   }
 
@@ -350,16 +352,6 @@ export function terminateChat(sessionId: string, opts: TerminateOptions): boolea
   sweep.unref();
   broadcastActiveChats();
   return true;
-}
-
-async function releaseTurnLockSafe(sessionId: string): Promise<void> {
-  try {
-    const { abortTurn, releaseTurn } = await import("../session/turn-lock.js");
-    abortTurn(sessionId);
-    releaseTurn(sessionId);
-  } catch {
-    // best-effort: lock release failures don't change terminate semantics
-  }
 }
 
 // Kill the live self_edit sandbox subprocesses immediately on user stop.

@@ -14,13 +14,14 @@ import { noteClientReport, noteSubscribed } from "./connection-log.js";
 import type { WebSocket } from "ws";
 import { createLogger } from "../logger.js";
 import { getApprovalManager } from "../approval-manager.js";
-import { getChatHandler } from "./chat-handler.js";
+import { getChatHandler, type ChatFrameMeta } from "./chat-handler.js";
 import { messageIdsOf, parseSentMessageIds } from "../broker-transport/vendor/message-ids.js";
 import { parseChatMode } from "../session/mode.js";
 import { messageText } from "../session/stored-offer.js";
 import { typedPartsOf } from "../session/typed-parts.js";
-import { readRecentSessionMessages } from "../ops/session-bridge.js";
+import { clearChatHandlerPending, hasChatHandlerPending, markChatHandlerPending, readRecentSessionMessages } from "../ops/session-bridge.js";
 import { getLearningNoticesForSession, getMessageCountForSession } from "./state.js";
+import { hasInjects } from "../agent-loop/inject-queue.js";
 import { broadcastToSession, terminateChat } from "./broadcast.js";
 import { sendFrame } from "./frames.js";
 import { answerRepeated, forgetMessage, receiveMessage, replayWaitingMessages, waitingMessageIds } from "./received-messages.js";
@@ -31,7 +32,8 @@ import { handleIdeRuntimeError } from "./ide-runtime-error.js";
 // synchronous by contract (see inject-router.ts's import note).
 import { handleInject } from "./inject-router.js";
 import type { RawAttachment } from "../agent-request/attachments.js";
-import { hasActiveTurn } from "../session/turn-lock.js";
+import { hasActiveTurn, isStopping } from "../session/turn-lock.js";
+import { parseFrameOrigin } from "../channel-context.js";
 import { setEnforcedPlanMode, isEnforcedPlanMode } from "../canonical-loop/public/plan-ledger.js";
 import { clearSoftPlanMode } from "../tools/plan-tools.js";
 import { handleAgentRedirect, handleAgentControl } from "./agent-controls.js";
@@ -41,7 +43,8 @@ import { handlePushFrame } from "../phone-push/index.js";
 import { resolveDurableApproval } from "./approval-durable-resolve.js";
 import type { ScreenAttachment } from "../screen-stream/index.js";
 import { handleProcessRelayAck } from "./process-relay-router.js";
-import { noteMessageSurface } from "../drive-mode/turn-surface.js";
+import { isDriveTurn, noteMessageSurface } from "../drive-mode/turn-surface.js";
+import { quickCommand } from "../drive-mode/quick-commands.js";
 import { reconcilePendingProcessRelaysInBackground } from "../canonical-loop/public/process-relay.js";
 
 const logger = createLogger("chat-ws");
@@ -211,11 +214,9 @@ export function attachMessageRouter(ctx: RouterContext): void {
 }
 
 function handleStop(sessionId: string): void {
-  // Stop must mean stop, not "stop and wait." terminateChat aborts the
-  // in-flight provider stream + releases the turn lock immediately, so the
-  // next user send doesn't hit "previous request still running" while the
-  // agent's finally block drains (which can take 60+ seconds if a
-  // subprocess stalls).
+  // terminateChat aborts the in-flight provider stream and marks the turn
+  // stopped in the turn lock: the next message waits for it to end and be
+  // saved, five seconds at most when a subprocess stalls, and is not refused.
   terminateChat(sessionId, { abort: true, errorMessage: "Stopped by user" });
 }
 
@@ -282,11 +283,38 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
     return answerRepeated(ctx.ws, sessionId, sent);
   }
   const typedParts = typedPartsOf(msg.typedParts, _msgText, sessionId);
-  if (hasActiveTurn(sessionId)) {
+  // The bridge stamps a phone's frames with origin:"mobile". Validated:
+  // arbitrary origin claims from other clients are dropped, not trusted.
+  const origin = parseFrameOrigin(msg.origin) ?? undefined;
+  // A message whose turn is still being prepared (or held by a compact) takes in
+  // those behind it the same way. A turn of its own beside it would cut it off,
+  // and one ahead of messages still waiting would be answered before them.
+  if (takesInMessages(sessionId) || ((hasChatHandlerPending(sessionId) || hasInjects(sessionId)) && !isCommand(sessionId, _msgText))) {
     ctx.subscriptions.add(sessionId); // so this socket receives the inject_* acks
-    handleInject(sessionId, _msgText, (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId, _atts as RawAttachment[], clientMessageId, composedByApp(msg), undefined, typedParts);
+    handleInject(sessionId, _msgText, (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId, _atts as RawAttachment[], clientMessageId, composedByApp(msg), undefined, typedParts, origin);
     return;
   }
+  // Pending from here: the steps below wait, and the next frame must not find the chat idle.
+  markChatHandlerPending(sessionId);
+  try {
+    await startChatTurn({ ctx, sessionId, msg, text: _msgText, attachments: _atts, meta: { ...(origin ? { channel: origin } : {}), ...(clientMessageId ? { clientMessageId } : {}), typed: true, ...(composedByApp(msg) ? { composedByApp: true } : {}), ...(typedParts ? { typedParts } : {}) } });
+  } finally {
+    clearChatHandlerPending(sessionId);
+  }
+}
+
+/** Whether a turn holds the chat and reads what is sent while it runs. A
+ *  stopped one does not: the next message is a turn of its own, after it. */
+const takesInMessages = (sessionId: string): boolean => hasActiveTurn(sessionId) && !isStopping(sessionId);
+
+/** Words the chat handler acts on itself, which a turn would only read: a slash
+ *  command, and Handler mode's one-word commands. */
+function isCommand(sessionId: string, text: string): boolean {
+  return text.startsWith("/") || (isDriveTurn(sessionId) && quickCommand(text) !== null);
+}
+
+/** Hand the message to the chat handler, with what the frame says of its chat. */
+async function startChatTurn({ ctx, sessionId, msg, text, attachments, meta }: { ctx: RouterContext; sessionId: string; msg: Record<string, unknown>; text: string; attachments: unknown[]; meta: ChatFrameMeta }): Promise<void> {
   // Stamp the chat's current project onto the session so agent_* tool
   // calls auto-scope. The web client sends projectId on every chat message
   // (null when the chat is in no project). A client with no project UI
@@ -315,16 +343,12 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
     logger.warn(`[ws-chat] failed to set IDE work root: ${(e as Error).message}`);
   }
   ctx.subscriptions.add(sessionId);
-  // The broker chat-bridge stamps phone frames with origin:"mobile" so the
-  // turn knows the user is on the AgentX app, not the desktop UI. Validated —
-  // arbitrary origin claims from other clients are dropped, not trusted.
-  const { parseFrameOrigin } = await import("../channel-context.js");
-  const origin = parseFrameOrigin(msg.origin);
   // A new session's mode (session/mode.ts); the turn reads it only when the
   // session has no messages yet.
   const mode = parseChatMode(msg.mode);
-  if (!handler) return forgetMessage(sessionId, messageIdsOf(sent));
-  handler(sessionId, _msgText, _atts, { ...(origin ? { channel: origin } : {}), ...projectMeta, ...(mode ? { mode } : {}), ...(clientMessageId ? { clientMessageId } : {}), typed: true, ...(composedByApp(msg) ? { composedByApp: true } : {}), ...(typedParts ? { typedParts } : {}) });
+  const handler = getChatHandler();
+  if (!handler) return forgetMessage(sessionId, messageIdsOf(meta));
+  handler(sessionId, text, attachments, { ...meta, ...projectMeta, ...(mode ? { mode } : {}) });
 }
 
 async function handleApprovalResponse(ws: WebSocket, msg: Record<string, unknown>): Promise<void> {

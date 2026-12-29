@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2885 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2886 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 264 | 40 | XL |  |
 | `src/security/` | 255 | 94 | XL | 2 |
-| `src/session/` | 227 | 31 | L |  |
+| `src/session/` | 227 | 32 | L |  |
 | `src/tools/` | 222 | 335 | XL | 3 |
 | `src/tool-execution/` | 171 | 131 | XL | 1 |
 | `src/canonical-loop/` | 127 | 365 | XL |  |
@@ -57,8 +57,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/cron/` | 24 | 16 | L |  |
 | `src/integrations/` | 23 | 35 | L |  |
 | `src/self-edit/` | 20 | 22 | L | 1 |
+| `src/agent-loop/` | 19 | 1 | S |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
-| `src/agent-loop/` | 18 | 1 | S |  |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 31 | XL | 1 |
 | `src/routes/` | 17 | 164 | XL | 2 |
@@ -452,7 +452,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/bridges/integrations.ts#handleIntegrationsRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/voice-setup/handlers.ts#handleVoiceSetupRoutes` — 90+ own code lines (cap 100)
 - `src/routes/chat.ts#handleChatRoutes` — 90+ own code lines (cap 100)
-- `src/routes/chat/run-chat-turn/orchestrator.ts#runChatTurn` — 90+ own code lines (cap 100)
+- `src/routes/chat/run-chat-turn/orchestrator.ts#runTurnInLine` — 90+ own code lines (cap 100)
 - `src/routes/skins.ts#handleSkinRoutes` — 90+ own code lines (cap 100)
 - `src/routes/workspace-files.ts#handleWorkspaceFilesRoutes` — 90+ own code lines (cap 100)
 - `src/screen-stream/signaling-machine.ts#signalingReducer` — 90+ own code lines (cap 100)

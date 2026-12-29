@@ -60,7 +60,7 @@ describe("a message with a photo", () => {
     setChatHandler(handler);
     try {
       handleInject(CHAT, "what breed?", "inj-d", [photo]);
-      expect(handler).toHaveBeenCalledWith(CHAT, "what breed?", [photo], { typed: true, injectId: "inj-d" });
+      expect(handler).toHaveBeenCalledWith(CHAT, "what breed?", [photo], { typed: true, injectId: "inj-d" }, expect.any(Function));
     } finally {
       setChatHandler(before as Parameters<typeof setChatHandler>[0]);
     }

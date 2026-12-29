@@ -28,8 +28,8 @@ const opTask = new Map<string, string>();
  *          the chat handler's ~30-200ms prep) → routes as fresh turn →
  *          broadcasts inject_consumed → inject text is lost.
  *
- * lifecycle.ts:wireWsChat brackets its runChatTurn call with markChatHandlerPending
- * / clearChatHandlerPending (try/finally). The inject handler treats pending as
+ * chat-ws/chat-handler.ts marks it at the call of the handler and clears it once
+ * the turn holds the chat or came to nothing. The inject handler treats pending as
  * "live" for the routing decision — pushes to the queue, where
  * drainInjectsIntoTurn at the top of driveTurn picks it up.
  *
@@ -39,6 +39,8 @@ const opTask = new Map<string, string>();
 const pendingChatHandlers = new Map<string, number>();
 /** What to run once none is pending any more, per session. */
 const onHandlersDone = new Map<string, Array<() => void>>();
+/** What to run when an op of the session is over, per session. */
+const onOpOver = new Map<string, Array<() => void>>();
 
 let broadcaster: ((sessionId: string, event: ServerEvent) => void) | null = null;
 let relayWriter: ((sessionId: string, event: ServerEvent) => void) | null = null;
@@ -211,4 +213,12 @@ export function releaseOpFromSession(opId: string): void {
     if (set.size === 0) sessionOps.delete(sessionId);
   }
   opTask.delete(opId);
+  const callbacks = onOpOver.get(sessionId) ?? [];
+  onOpOver.delete(sessionId);
+  for (const cb of callbacks) cb();
+}
+
+/** Run `cb` once, when one of the session's live ops is over. */
+export function onSessionOpOver(sessionId: string, cb: () => void): void {
+  onOpOver.set(sessionId, [...(onOpOver.get(sessionId) ?? []), cb]);
 }

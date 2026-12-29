@@ -147,7 +147,7 @@ export async function claimVoiceTurn(sessionId: string, bargeIn: AbortSignal): P
     abort: () => turn.abort(),
     release: () => {
       bargeIn.removeEventListener("abort", onBargeIn);
-      if (isCurrentTurnWriter(sessionId, turn.signal)) releaseTurn(sessionId);
+      releaseTurn(sessionId, turn.signal);
     },
   };
 }

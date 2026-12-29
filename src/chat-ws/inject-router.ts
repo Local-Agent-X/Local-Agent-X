@@ -26,14 +26,14 @@ import { getChatHandler } from "./chat-handler.js";
 // persistTurnState and writing the inject to session.messages BEFORE the
 // original question. Keeping the inject path fully synchronous closes the
 // race: enqueue happens in one event-loop turn, the guard sees it.
-import { listOpsForSession, hasChatHandlerPending, onChatHandlersDone } from "../ops/session-bridge.js";
+import { listOpsForSession, hasChatHandlerPending, onChatHandlersDone, onSessionOpOver } from "../ops/session-bridge.js";
 import { readOp } from "../ops/op-store.js";
-import { hasActiveTurn, onTurnRelease } from "../session/turn-lock.js";
-import { pushInject, drainInjects, hasInjectToStart, queuedInjectWithText, opConsumesInjects, sentIdsOfInject, sentIdsOfJoined } from "../agent-loop/inject-queue.js";
+import { hasActiveTurn, isStopping, onTurnRelease } from "../session/turn-lock.js";
+import { pushInject, hasInjects, hasInjectToStart, queuedInjectWithText, opConsumesInjects, sentIdsOfInject, takeOldestInject } from "../agent-loop/inject-queue.js";
 import { isDriveSession, newestMessageFromOrb } from "../drive-mode/turn-surface.js";
 import { spokenYes } from "../drive-mode/confirm.js";
-import { learnedPieces } from "../session/learned-pieces.js";
 import type { RawAttachment } from "../agent-request/attachments.js";
+import type { ChannelId } from "../channel-context.js";
 
 const logger = createLogger("chat-ws");
 
@@ -68,8 +68,9 @@ function answeredByVoice(sessionId: string, text: string, clientInjectId?: strin
  *  `clientMessageId`: its id, when it came in as a `chat` frame.
  *  `composedByApp`: the page wrote its words (ChatFrameMeta.composedByApp).
  *  `askedOnOrb`: the approval whose whole question the orb was showing.
- *  `typedParts`: the pieces the owner typed, checked (ChatFrameMeta.typedParts). */
-export function handleInject(sessionId: string, text: string, clientInjectId?: string, attachments: RawAttachment[] = [], clientMessageId?: string, composedByApp?: true, askedOnOrb?: string, typedParts?: string[]): void {
+ *  `typedParts`: the pieces the owner typed, checked (ChatFrameMeta.typedParts).
+ *  `channel`: where it was sent from (ChatFrameMeta.channel). */
+export function handleInject(sessionId: string, text: string, clientInjectId?: string, attachments: RawAttachment[] = [], clientMessageId?: string, composedByApp?: true, askedOnOrb?: string, typedParts?: string[], channel?: ChannelId): void {
   // A link typed mid-turn vouches for its own ids, like one in a new message.
   recordUserLinks(sessionId, text);
   const sent = sentIdsOfInject({ id: clientInjectId ?? "", clientMessageId });
@@ -92,19 +93,19 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
     // killed turn's partial answer on screen beside the new turn's re-answer
     // (one question rendered twice).
     //
-    // What these three do NOT close: the PRE-acquire prep window on lanes
-    // that never mark pending. markChatHandlerPending has exactly one
-    // non-test caller (server/lifecycle.ts:105, the WS chat handler), and the
-    // orchestrator acquires the lock only AFTER prep (run-chat-turn/
-    // orchestrator.ts:194). So an inject during an HTTP/SSE, voice, telegram
-    // or cron turn's prep still reads idle on all three and still opens a
-    // parallel turn. Narrowed, not closed — closing it means moving the mark
-    // (or the acquire) to runChatTurn's entry, which is the orchestrator's
-    // call to make, not this router's.
+    // A turn being prepared for an HTTP or messaging caller marks nothing
+    // pending, so an inject then becomes a turn of its own, which waits behind
+    // that one (session/turn-order.ts).
+    //
+    // A stopped turn takes in nothing more, so a message sent after the Stop is
+    // the next turn, which waits for that one to end.
+    //
+    // And with messages waiting that nothing has taken up yet, this one goes
+    // behind them: as a turn at once it would be answered, and saved, first.
     const liveOps = listOpsForSession(sessionId);
     const hasPending = hasChatHandlerPending(sessionId);
-    const turnLocked = hasActiveTurn(sessionId);
-    if (!liveOps.some(drainsQueue) && !hasPending && !turnLocked) {
+    const turnLocked = hasActiveTurn(sessionId) && !isStopping(sessionId);
+    if (!liveOps.some(drainsQueue) && !hasPending && !turnLocked && !hasInjects(sessionId)) {
       const handler = getChatHandler();
       if (handler) {
         logger.info(`[ws-chat] inject routed to new turn sess=${sessionId} len=${text.length} atts=${attachments.length} (nothing live, lock free)`);
@@ -119,7 +120,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
         // re-emits it BELOW the very answer it produced, and app-sync skips
         // hydrate for the active chat so a reload doesn't clear it either.
         if (clientInjectId) broadcastToSession(sessionId, { type: "inject_consumed", injectId: clientInjectId });
-        handler(sessionId, text, attachments, { typed: true, ...(composedByApp ? { composedByApp } : {}), ...(typedParts ? { typedParts } : {}), ...sent });
+        handler(sessionId, text, attachments, { typed: true, ...(composedByApp ? { composedByApp } : {}), ...(typedParts ? { typedParts } : {}), ...(channel ? { channel } : {}), ...sent });
         return;
       }
       forgetMessage(sessionId, messageIdsOf(sent));
@@ -151,7 +152,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
       if (first.stoppedBehind) { delete first.stoppedBehind; armPromotion(sessionId); }
       return;
     }
-    const injectId = pushInject(sessionId, text, clientInjectId, attachments, clientMessageId, true, composedByApp, typedParts);
+    const injectId = pushInject(sessionId, text, clientInjectId, attachments, clientMessageId, true, composedByApp, typedParts, channel);
     // A queued message is read at the agent's next step, and a shell command
     // holds that step until it returns. So every command the chat waits on
     // moves to the background now (it keeps running; the agent reaches it with
@@ -186,18 +187,19 @@ function sendParkedTurnsNow(opIds: readonly string[]): void {
 // the user's side, a message typed and silently ignored. Queuing is the right
 // call at the routing decision (a wait beats a takeover that kills a live
 // turn), but the wait has to END. When what made us queue is over with the
-// queue still full, whatever is left becomes its own turn. That is the lock's
+// queue still full, the oldest left becomes a turn of its own, which reads the
+// rest at its first step, as they were sent. That is the lock's
 // release, or, for a turn still being prepared (a compact holds it), its
 // handler's end: one that fails there never took the lock.
 //
 // Not after the owner's Stop: what waited then stays queued until they send
 // something more.
 //
-// With only an op live there is nothing to hook: the turn's own iterations do
-// the draining.
+// With only an op live, its own iterations do the draining, and its end is
+// what to wait for.
 function armPromotion(sessionId: string): void {
-  // One callback per queued inject; promotion drains the whole queue at once,
-  // so the second and later callbacks find it empty and stand down. The list
+  // One callback per queued inject; those that find the queue empty, or a turn
+  // on its way that will read it, stand down. The list
   // dies with the turn, so nothing accumulates across turns.
   //
   // Deferred one macrotask, because release is exactly when a REPLACEMENT
@@ -208,6 +210,8 @@ function armPromotion(sessionId: string): void {
   const promote = () => { setImmediate(() => promoteOrphanedInjects(sessionId)); };
   if (hasActiveTurn(sessionId)) onTurnRelease(sessionId, promote);
   else if (hasChatHandlerPending(sessionId)) onChatHandlersDone(sessionId, promote);
+  else if (listOpsForSession(sessionId).some(drainsQueue)) onSessionOpOver(sessionId, promote);
+  else promote();
 }
 
 /** Whether this op reads the chat's queue. A background worker of the chat
@@ -227,8 +231,7 @@ function promoteOrphanedInjects(sessionId: string): void {
     // turn beside it is the takeover this module exists to prevent.
     // A turn that has yet to read it may still fail first: ask again when it ends.
     if (!hasInjectToStart(sessionId)) return;
-    if (hasActiveTurn(sessionId) || hasChatHandlerPending(sessionId)) return armPromotion(sessionId);
-    if (listOpsForSession(sessionId).some(drainsQueue)) return;
+    if (hasActiveTurn(sessionId) || hasChatHandlerPending(sessionId) || listOpsForSession(sessionId).some(drainsQueue)) return armPromotion(sessionId);
     // Check the handler BEFORE draining: with no way to start a turn, the queue
     // is the only place the text still exists — leave it there for the user's
     // next message rather than dropping it on the floor.
@@ -237,31 +240,27 @@ function promoteOrphanedInjects(sessionId: string): void {
       logger.warn(`[ws-chat] inject(s) left queued sess=${sessionId} — lock released with no chat handler to promote them`);
       return;
     }
-    const items = drainInjects(sessionId);
-    if (items.length === 0) return;
-    // Everything left from the dead turn's tail, in order, as one message —
-    // they were addressed to the same moment, and one turn answering all of
-    // them is what a mid-turn drain would have produced. A task another chat
-    // handed over waits in the same queue, so the turn is also told which part
-    // the user typed.
-    const text = items.map(i => i.text).join("\n\n");
-    const typedItems = items.filter(i => i.typed && !i.composedByApp);
-    const pieces = typedItems.flatMap(i => i.typedParts ?? [i.text]);
-    // Where the page wrote around some: the pieces for the gates, so no quote
-    // spans its text, and what memory may learn of them, judged with it.
-    const typedParts = typedItems.some(i => i.typedParts) ? pieces : undefined;
-    const typedText = (typedParts ? learnedPieces(typedItems.map(i => i.text).join("\n\n"), typedParts) : pieces).join("\n\n");
-    logger.info(`[ws-chat] promoting ${items.length} undrained inject(s) to a new turn sess=${sessionId} len=${text.length} (lock released, queue not empty)`);
-    // Turn first, acks second — the reverse of the fresh-turn branch, because
+    // One, under its own id, and as what it is: the owner's message, or a task
+    // another chat handed over. Joined into one, a turn that could not start
+    // took them all down with it.
+    const item = takeOldestInject(sessionId);
+    if (!item) return;
+    logger.info(`[ws-chat] promoting an undrained inject to a new turn sess=${sessionId} len=${item.text.length} (lock released, queue not empty)`);
+    // Turn first, ack second — the reverse of the fresh-turn branch, because
     // here the text is already OUT of the queue: a throwing broadcast must not
     // be able to strand a message that no longer exists anywhere else. The
     // handler emits nothing before its first await, so the client still sees
-    // the acks ahead of any turn output.
-    // Several messages joined into one are none of them: it lists theirs instead.
-    handler(sessionId, text, items.flatMap(i => i.attachments ?? []), { ...(items.length === 1 ? sentIdsOfInject(items[0]) : sentIdsOfJoined(items)), ...(typedText ? { typedText } : {}), ...(typedParts ? { typedParts } : {}) });
-    // Same ack as the fresh-turn branch, and for the same reason: these echoes
-    // are dimmed "queued" rows on the client and this is what un-dims them.
-    for (const item of items) broadcastToSession(sessionId, { type: "inject_consumed", injectId: item.id });
+    // the ack ahead of any turn output.
+    handler(sessionId, item.text, item.attachments ?? [], {
+      ...(item.typed ? { typed: true } : {}), ...(item.composedByApp ? { composedByApp: true } : {}),
+      ...(item.typedParts ? { typedParts: item.typedParts } : {}), ...(item.channel ? { channel: item.channel } : {}),
+      ...sentIdsOfInject(item),
+    });
+    // Same ack as the fresh-turn branch, and for the same reason: the echo
+    // is a dimmed "queued" row on the client and this is what un-dims it.
+    broadcastToSession(sessionId, { type: "inject_consumed", injectId: item.id });
+    // The rest are read by that turn. One that fails before it does leaves them to the next.
+    if (hasInjectToStart(sessionId)) armPromotion(sessionId);
   } catch (e) {
     logger.warn(`[ws-chat] inject promote-on-release failed sess=${sessionId}: ${(e as Error).message}`);
   }

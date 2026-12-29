@@ -80,4 +80,6 @@ export interface RunChatTurnArgs {
    *  the op is queued: for a caller (server/caller-turn.ts), the worker's op
    *  is the op its turn ran as. */
   handedOff?: (opId: string) => void;
+  /** Called once the turn holds the chat and can be stopped (chat-ws/chat-handler.ts). */
+  started?: () => void;
 }

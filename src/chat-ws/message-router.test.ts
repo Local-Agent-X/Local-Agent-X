@@ -479,12 +479,11 @@ describe("CT-8 — a chat re-send during a live turn is absorbed as an inject", 
     expect(drainInjects(sessionId).map(i => i.clientMessageId)).toEqual(["cid-4", undefined]);
   });
 
-  it("a message left over when the turn ends keeps its ids; several joined into one are listed in it, in order", async () => {
+  it("a message left over when the turn ends keeps its ids; several, none read by the turn before, start one each, in order", async () => {
     const metas: unknown[] = [];
     setChatHandler((_sid, _message, _attachments, meta) => { metas.push(meta); });
     const r = subscribedRouter();
     const chat = (message: string) => ({ type: "chat", sessionId, message, clientMessageId: `cid-${message}` });
-    // The last has no id of its own: the one the desktop made for it is listed.
     const frames = [[chat("one")], [chat("two"), { type: "inject", sessionId, message: "three", injectId: "inj-three" }, { type: "inject", sessionId, message: "four" }]];
     for (const sent of frames) {
       expect(registry.acquireTurn(sessionId, new AbortController(), "salvaging")).toBe(true);
@@ -492,11 +491,13 @@ describe("CT-8 — a chat re-send during a live turn is absorbed as an inject", 
       releaseTurn(sessionId);
       await new Promise<void>(resolve => setImmediate(resolve));
     }
-    const consumed = r.frames().filter(f => f.type === "event" && f.event.type === "inject_consumed").map(f => f.event.injectId);
-    expect(consumed.slice(0, 3)).toEqual(["cid-one", "cid-two", "inj-three"]);
+    const consumed = () => r.frames().filter(f => f.type === "event" && f.event.type === "inject_consumed").map(f => f.event.injectId);
+    await vi.waitFor(() => expect(consumed()).toEqual(["cid-one", "cid-two", "inj-three", expect.any(String)]));
     expect(metas).toEqual([
-      { clientMessageId: "cid-one", injectId: "cid-one", typedText: "one" },
-      { joinedMessageIds: ["cid-two", "inj-three", consumed[3]], typedText: "two\n\nthree\n\nfour" },
+      { clientMessageId: "cid-one", injectId: "cid-one", typed: true },
+      { clientMessageId: "cid-two", injectId: "cid-two", typed: true },
+      { injectId: "inj-three", typed: true },
+      { injectId: consumed()[3], typed: true },
     ]);
   });
 

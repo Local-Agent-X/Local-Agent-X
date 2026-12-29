@@ -7,6 +7,7 @@ import { createRetryContext, attachRetryContext } from "../../../retry-context.j
 import type { RunChatTurnArgs } from "./types.js";
 import type { AcquireDecision } from "../../../session/turn-lock.js";
 import { settleCompaction } from "../../../session/compaction-hold.js";
+import { joinLine, type TurnInLine } from "../../../session/turn-order.js";
 import { answeredOutsideTurn, expandSlash } from "./slash-interceptors.js";
 import {
   preparePerTurnRequest, emitContextStatus,
@@ -189,9 +190,37 @@ async function answerPendingCards(args: RunChatTurnArgs): Promise<void> {
   } catch {}
 }
 
-/** The turn itself; callers go through run-chat-turn.ts, which runs it as
- *  its session's work (a private chat's turn sends nothing to the cloud). */
+/** The turn, behind the messages sent before it; callers go through
+ *  run-chat-turn.ts, which runs it as its session's work (a private chat's turn
+ *  sends nothing to the cloud). */
 async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
+  const line = joinLine(args.sessionId);
+  try { await runTurnInLine(args, line); } finally { line.left(); }
+}
+
+/** Wait for the turns ahead. One with the caller's own controller waits for
+ *  none: it takes a free chat or is refused (takeTurnSlot). A compact may have
+ *  begun meanwhile. */
+async function waitForTurn(args: RunChatTurnArgs, line: TurnInLine): Promise<void> {
+  if (args.turnAbort === undefined) await line.ahead();
+  await settleCompaction(args.sessionId);
+}
+
+/** The session as the turns before left it, with this request's facts on it. */
+async function openSession(args: RunChatTurnArgs, message: string): Promise<Session> {
+  // Wait for any in-flight write from a prior turn to land before reading
+  // session state. Without this, a fast next-turn (e.g. user types "yes"
+  // while the prior turn's saveSession is still queued) can race the LRU
+  // cache: if the session was evicted between turns, getOrCreateSession
+  // reloads from disk and gets stale bytes — losing the assistant's last
+  // turn from history. flushSession is a no-op when nothing is pending.
+  await args.ctx.flushSession(args.sessionId);
+  const session = args.ctx.getOrCreateSession(args.sessionId);
+  await applyRequestToSession(session, args, message);
+  return session;
+}
+
+async function runTurnInLine(args: RunChatTurnArgs, line: TurnInLine): Promise<void> {
   const { sessionId, attachments, projectId, ctx, requestRole, sseSink } = args;
   const channel = args.channel ?? "web";
   let message = args.message;
@@ -208,20 +237,15 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
   if (args.slashCommands !== false) message = await expandSlash(message, sessionId);
   const unexpandedMessage = message === args.message ? undefined : args.message;
 
+  await waitForTurn(args, line);
   await answerPendingCards(args);
 
-  // Wait for any in-flight write from a prior turn to land before reading
-  // session state. Without this, a fast next-turn (e.g. user types "yes"
-  // while the prior turn's saveSession is still queued) can race the LRU
-  // cache: if the session was evicted between turns, getOrCreateSession
-  // reloads from disk and gets stale bytes — losing the assistant's last
-  // turn from history. flushSession is a no-op when nothing is pending.
-  await ctx.flushSession(sessionId);
-  const session = ctx.getOrCreateSession(sessionId);
-  await applyRequestToSession(session, args, message);
+  const session = await openSession(args, message);
 
   let doneEmitted = false;
   let lockHeld = false;
+  // What the turn lock holds for this turn, and what tells its slot from a successor's.
+  const turnAbort = args.turnAbort ?? new AbortController();
   // Set the instant installEventWiring's startChat registers this turn's
   // ActiveChat — via callback, so it's accurate even when the REST of the
   // wiring throws (onEventInstalled below only flips once wiring returns).
@@ -348,13 +372,13 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
     // and the injection canary cancel, so a replace (registry.abortTurn) or a
     // canary trip actually stops the stream; user-Stop (terminateChat) aborts it
     // via the lock's abortTurn as well as the active-chat's own controller.
-    const turnAbort = args.turnAbort ?? new AbortController();
     const decision = await takeTurnSlot(sessionId, turnAbort, args.turnAbort !== undefined, `chat:${prepared.provider}`);
     // Refused: surface why on whatever transport is live WITHOUT calling
     // startChat, so a running turn's active-chat entry (and its
     // stoppability) is left untouched.
     if ("message" in decision) return emitTurnError(decision);
     lockHeld = true;
+    line.tookSlot();
     // Committed: the lock is ours and the model turn below is going to run.
     announceProvider();
     if (decision.reason === "aborted-non-committing") {
@@ -367,7 +391,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
     // same controller the lock holds.
     const wiring = await installEventWiring({
       sessionId, message, typed: args.message, clientMessageId: args.clientMessageId, joinedMessageIds: args.joinedMessageIds, injectId: args.injectId, attachments, prepared, ctx, emitSse, abortController: turnAbort, startedBy: args.startedBy,
-      onChatRegistered: (token) => { chatToken = token; },
+      onChatRegistered: (token) => { chatToken = token; args.started?.(); },
     });
     onEventInstalled = true;
     runtimeInstalled = true;
@@ -387,7 +411,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
     emitTurnError({ message: safeErrorMessage(e), othersMessage: TROUBLE_TO_OTHERS });
   } finally {
     await windDownTurn({
-      sessionId, session, ctx, emitSse, releaseTurnLock,
+      sessionId, session, ctx, emitSse, releaseTurnLock: () => releaseTurnLock(sessionId, turnAbort.signal),
       lockHeld, onEventInstalled, runtimeInstalled, retryCtxAttached, doneEmitted, chatToken,
     });
   }

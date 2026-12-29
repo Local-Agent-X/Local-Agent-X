@@ -14,6 +14,8 @@
 //   - Active turn hasn't made a committing tool call yet → abort it, acquire, run
 //   - Active turn has finished its model work and is only saving → wait for the
 //     save, then acquire + run (it is never aborted: nothing is left to stop)
+//   - Active turn the user stopped → wait for it to end, whatever it did, then
+//     acquire + run (stopTurn)
 //   - Active turn HAS made (or is making) a committing tool call → refused with
 //     turn details; the route surfaces them on the live transport and the caller
 //     decides whether to cancel (via abortTurn) or wait. Not an HTTP status —
@@ -59,6 +61,8 @@ export interface ActiveTurn {
    *  message sent in that window waits for the save instead of being refused
    *  or aborting it (markFinishing). */
   finishing: boolean;
+  /** The user stopped it (stopTurn): it is ending, and refuses no message. */
+  stopped: boolean;
   /** Set when acquireTurn was called with an explicit label (for logging) */
   origin?: string;
   /** Callbacks to run when the turn is released/aborted. Used by the
@@ -114,6 +118,10 @@ export interface ToolRoundHandle {
  *  calls in the round). */
 const INERT_ROUND: ToolRoundHandle = { settle: () => {}, abandon: () => {} };
 
+/** How long a new turn waits on the one holding the slot: a finishing turn's
+ *  save, or an aborted turn's salvage. Past it, the holder counts as stuck. */
+const PRIOR_TURN_WAIT_MS = 5000;
+
 class TurnRegistry {
   private turns = new Map<string, ActiveTurn>();
   /** Monotonic per-session write generation, bumped on every acquire and
@@ -144,6 +152,7 @@ class TurnRegistry {
       hasCommitted: false,
       committingInFlight: 0,
       finishing: false,
+      stopped: false,
       origin,
       cleanupCallbacks: [],
       completion,
@@ -247,10 +256,12 @@ class TurnRegistry {
     if (t && t.abortController.signal === signal) t.finishing = true;
   }
 
-  /** Release the turn slot. Idempotent — safe to call multiple times. */
-  releaseTurn(sessionId: string): void {
+  /** Release the turn slot. Idempotent — safe to call multiple times. `owner`:
+   *  the signal of the turn giving its own slot back. One that was given up as
+   *  stuck and ends late must not free the slot of the turn that came after. */
+  releaseTurn(sessionId: string, owner?: AbortSignal): void {
     const t = this.turns.get(sessionId);
-    if (!t) return;
+    if (!t || (owner && t.abortController.signal !== owner)) return;
     this.runCleanups(t);
     this.turns.delete(sessionId);
     t.resolveCompletion();
@@ -267,9 +278,22 @@ class TurnRegistry {
     return true;
   }
 
-  /** Get the completion promise for the active turn, or null. */
-  getCompletion(sessionId: string): Promise<void> | null {
-    return this.turns.get(sessionId)?.completion ?? null;
+  /** The user's Stop: abort the turn, which keeps the slot until it ended and
+   *  its work is saved, so the next message never runs beside it. One still
+   *  there after PRIOR_TURN_WAIT_MS is stuck, and gives the slot up. */
+  stopTurn(sessionId: string): boolean {
+    const t = this.turns.get(sessionId);
+    if (!t) return false;
+    if (!t.stopped) {
+      t.stopped = true;
+      setTimeout(() => { if (this.turns.get(sessionId) === t) this.releaseTurn(sessionId); }, PRIOR_TURN_WAIT_MS).unref?.();
+    }
+    return this.abortTurn(sessionId);
+  }
+
+  /** The turn holding the slot itself, to tell it from one that took it since. */
+  holder(sessionId: string): ActiveTurn | undefined {
+    return this.turns.get(sessionId);
   }
 
   /** True iff this signal belongs to the MOST RECENT acquirer of the
@@ -332,9 +356,10 @@ export function beginToolRound(
   return registry.beginToolRound(sessionId, calls);
 }
 
-export function releaseTurn(sessionId: string | undefined): void {
+/** See TurnRegistry.releaseTurn. */
+export function releaseTurn(sessionId: string | undefined, owner?: AbortSignal): void {
   if (!sessionId) return;
-  registry.releaseTurn(sessionId);
+  registry.releaseTurn(sessionId, owner);
 }
 
 export function onTurnRelease(sessionId: string | undefined, cb: () => void): void {
@@ -347,27 +372,36 @@ export function markTurnFinishing(sessionId: string, signal: AbortSignal): void 
   registry.markFinishing(sessionId, signal);
 }
 
-/** How long a new turn waits on the one holding the slot: a finishing turn's
- *  save, or an aborted turn's salvage. Past it, the holder counts as stuck. */
-const PRIOR_TURN_WAIT_MS = 5000;
-
 async function awaitPriorTurn(completion: Promise<void>): Promise<void> {
   await Promise.race([completion, new Promise<void>(resolve => setTimeout(resolve, PRIOR_TURN_WAIT_MS))]);
 }
 
-/** If the turn holding the slot is only saving (finishing), wait for it to
- *  release, bounded. A turn still doing model work is left alone. Lets a caller
- *  that may never replace a turn (orchestrator.ts takeTurnSlot) check for one
- *  after the save rather than during it. */
+/** If the turn holding the slot is only saving (finishing) or was stopped, wait
+ *  for it to release, bounded. A turn still doing model work is left alone. Lets
+ *  a caller that may never replace a turn (orchestrator.ts takeTurnSlot) check
+ *  for one after the save rather than during it. */
 export async function awaitFinishingTurn(sessionId: string): Promise<void> {
-  const completion = finishingCompletion(sessionId);
-  if (completion) await awaitPriorTurn(completion);
+  const holder = registry.holder(sessionId);
+  if (holder?.finishing || holder?.stopped) await awaitPriorTurn(holder.completion);
 }
 
-/** The completion of the turn holding the slot if it is finishing, else null.
- *  Synchronous, so a caller with nothing to wait for decides in the same tick. */
-function finishingCompletion(sessionId: string): Promise<void> | null {
-  return registry.getActiveTurn(sessionId)?.finishing ? registry.getCompletion(sessionId) : null;
+/** What a turn that carries on after a restart holds the slot as
+ *  (run-chat-turn/orphaned-turn.ts). It has no chat stream, so the user's Stop
+ *  finds it by this. */
+export const RECOVERED_TURN = "chat:recovered";
+export function stopRecoveredTurn(sessionId: string): boolean {
+  return registry.holder(sessionId)?.origin === RECOVERED_TURN && registry.stopTurn(sessionId);
+}
+
+/** Whether the turn holding the slot was stopped and is only ending: it takes in
+ *  no message any more, and the next one waits for it (tryAcquireOrReplace). */
+export function isStopping(sessionId: string): boolean {
+  return registry.holder(sessionId)?.stopped === true;
+}
+
+/** See TurnRegistry.stopTurn. */
+export function stopTurn(sessionId: string): boolean {
+  return registry.stopTurn(sessionId);
 }
 
 export function abortTurn(sessionId: string): boolean {
@@ -402,40 +436,48 @@ export async function tryAcquireOrReplace(
   newAbortController: AbortController,
   origin?: string,
 ): Promise<AcquireDecision> {
-  // A turn that already told the client it was done is only saving: wait for
-  // the save rather than refuse the message (a committing turn) or abort the
-  // save (any other), then decide on whatever holds the slot afterwards. Only
-  // that case awaits: with none there the slot is taken before any await.
-  const finishing = finishingCompletion(sessionId);
-  if (finishing) await awaitPriorTurn(finishing);
-  const existing = registry.getActiveTurn(sessionId);
-  if (!existing) {
-    registry.acquireTurn(sessionId, newAbortController, origin);
-    return { allowed: true, reason: "no-active" };
+  let savingTurn: ActiveTurn | undefined;
+  let replaced: ActiveTurnSnapshot | undefined;
+  // Whoever holds the slot is looked up anew after every wait. Several messages
+  // may have waited on the same turn, and the one ahead of this one has the slot
+  // by now: a fresh turn, not the stuck one. Taken for it, its slot was freed
+  // under it, both ran, and its save was refused as a stale writer's.
+  for (;;) {
+    const holder = registry.holder(sessionId);
+    const existing = registry.getActiveTurn(sessionId);
+    // With none there the slot is taken before any await.
+    if (!holder || !existing) {
+      registry.acquireTurn(sessionId, newAbortController, origin);
+      return replaced
+        ? { allowed: true, reason: "aborted-non-committing", previous: replaced }
+        : { allowed: true, reason: "no-active" };
+    }
+    // A turn that already told the client it was done is only saving: wait for
+    // the save rather than refuse the message (a committing turn) or abort the
+    // save (any other), then decide on whatever holds the slot afterwards.
+    if (holder.finishing && !holder.stopped && holder !== savingTurn) {
+      savingTurn = holder;
+      await awaitPriorTurn(holder.completion);
+      continue;
+    }
+    // Snapshot `hasCommitted` covers both a settled commit and one in flight
+    // (see ActiveTurnSnapshot). Both must survive a second user message, unless
+    // the user stopped that turn. Every other turn — including one whose
+    // committing call was DECLINED at the approval gate, because dispatch settles
+    // that mark back down — is replaced below, with its force-release safety net.
+    if (existing.hasCommitted && !holder.stopped) {
+      return { allowed: false, reason: "refused-committing", previous: existing };
+    }
+    // Abort it, then wait for its handler to finish its commit (session.messages
+    // write + saveSession + releaseTurn). Only after that completion is it safe
+    // to acquire and read fresh session state. Bounded so a stuck turn can't
+    // deadlock us: one that never released is force-released. The acquire bumps
+    // the session's write generation, so if the wedged turn later un-wedges its
+    // persist is refused (isCurrentTurnWriter) instead of full-rewriting the
+    // history the new turn wrote.
+    replaced ??= existing;
+    registry.abortTurn(sessionId);
+    await awaitPriorTurn(holder.completion);
+    if (registry.holder(sessionId) === holder) registry.releaseTurn(sessionId);
   }
-  // Snapshot `hasCommitted` covers both a settled commit and one in flight
-  // (see ActiveTurnSnapshot). Both must survive a second user message. Every
-  // other turn — including one whose committing call was DECLINED at the
-  // approval gate, because dispatch settles that mark back down — falls through
-  // to the replace path below and keeps its force-release safety net.
-  if (existing.hasCommitted) {
-    return { allowed: false, reason: "refused-committing", previous: existing };
-  }
-  // Non-committing: abort the prior turn, then wait for its handler to finish
-  // its commit (session.messages write + saveSession + releaseTurn). Only
-  // after that completion is it safe to acquire and read fresh session state.
-  const priorCompletion = registry.getCompletion(sessionId);
-  registry.abortTurn(sessionId);
-  // Bounded so a stuck prior turn can't deadlock us.
-  if (priorCompletion) await awaitPriorTurn(priorCompletion);
-  // If the prior turn never released within the timeout, force-release so
-  // the slot can be acquired. This is a safety net for stuck handlers. The
-  // acquire below bumps the session's write generation, so if the wedged
-  // turn later un-wedges its persist is refused (isCurrentTurnWriter) instead
-  // of full-rewriting the history the new turn wrote.
-  if (registry.getActiveTurn(sessionId)) {
-    registry.releaseTurn(sessionId);
-  }
-  registry.acquireTurn(sessionId, newAbortController, origin);
-  return { allowed: true, reason: "aborted-non-committing", previous: existing };
 }

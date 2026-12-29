@@ -43,6 +43,7 @@ import {
   MANUAL_COMPACT_KEEP_RECENT,
 } from "./compaction-policy.js";
 import { createLogger } from "../logger.js";
+import { whileCompacting } from "../session/compaction-hold.js";
 
 const logger = createLogger("context-manager.checkpoint-history");
 
@@ -187,7 +188,8 @@ export async function checkpointedHistory(
     if (coversThrough <= from) return { messages: applied };
   }
 
-  const summary = await summarizeOldMessages(rowsToFold(messages, existing, coversThrough), { sessionId: opts.sessionId ?? null, carryChars });
+  const summary = await whileCompacting(opts.sessionId, () =>
+    summarizeOldMessages(rowsToFold(messages, existing, coversThrough), { sessionId: opts.sessionId ?? null, carryChars }));
   if (!summary) {
     // A failed summarize is not a reason to drop the user's conversation: send
     // what we have and let the turn-loop's in-op compaction bound the request.

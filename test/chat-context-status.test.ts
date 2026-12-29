@@ -13,6 +13,7 @@ import type { ServerEvent, Session } from "../src/types.js";
 
 const script = vi.hoisted(() => ({ adapter: null as null | (() => unknown), summarized: 0 }));
 const broadcastAll = vi.hoisted(() => vi.fn());
+const summarizer = vi.hoisted(() => ({ hold: undefined as undefined | Promise<void> }));
 
 vi.mock("../src/canonical-loop/chat-runner/register-adapter.js", () => ({
   registerAdapterForChat: async (opId: string) => {
@@ -22,7 +23,7 @@ vi.mock("../src/canonical-loop/chat-runner/register-adapter.js", () => ({
 }));
 vi.mock("../src/context-manager/compaction.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/context-manager/compaction.js")>()),
-  summarizeOldMessages: async () => { script.summarized++; return "what was said"; },
+  summarizeOldMessages: async () => { script.summarized++; await summarizer.hold; return "what was said"; },
 }));
 vi.mock("../src/chat-ws/broadcast.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/chat-ws/broadcast.js")>()),
@@ -41,7 +42,10 @@ import { runChatViaCanonical } from "../src/canonical-loop/chat-runner.js";
 import { recordSessionContextReading } from "../src/canonical-loop/session-context-reading.js";
 import { resetSessionBaselines } from "../src/canonical-loop/session-baseline.js";
 import { ANTHROPIC_ADAPTER_NAME } from "../src/canonical-loop/adapters/anthropic/types.js";
-import { applyCheckpoint } from "../src/context-manager/checkpoint-history.js";
+import { applyCheckpoint, checkpointedHistory } from "../src/context-manager/checkpoint-history.js";
+import { effectiveContextWindow } from "../src/context-manager/effective-window.js";
+import { PROVIDER_IDS, type ProviderId } from "../src/providers/provider-ids.js";
+import { NOTHING_OLDER } from "../src/session/compact-refusal.js";
 import type { Op } from "../src/ops/types.js";
 import { SessionStore } from "../src/memory/session-store.js";
 import { createPromptTelemetry, measurePromptSection } from "../src/prompt-telemetry.js";
@@ -141,12 +145,12 @@ describe("GET /api/sessions/<id>/context", () => {
     expect(gauge.map((e) => (e as { usedTokens: number }).usedTokens)).toEqual([90_000, 121_000]);
     const { status, body } = await ask();
     expect(status).toBe(200);
-    expect(body).toEqual({ known: true, ...numbers(gauge.at(-1)), model: MODEL, turnRunning: false, canCompact: true });
+    expect(body).toEqual({ known: true, ...numbers(gauge.at(-1)), model: MODEL, turnRunning: false, compacting: false, canCompact: true });
   });
 
   it("is not known before anything was measured, and still says whether it can be compacted", async () => {
     saved(4);
-    expect(await ask()).toEqual({ status: 200, body: { known: false, model: MODEL, turnRunning: false, canCompact: false, reason: "Only 4 messages (need 10+)" } });
+    expect(await ask()).toEqual({ status: 200, body: { known: false, model: MODEL, turnRunning: false, compacting: false, canCompact: false, reason: "Only 4 messages (need 10+)" } });
   });
 
   it("is not known for a model whose window nobody has measured", async () => {
@@ -187,6 +191,61 @@ describe("GET /api/sessions/<id>/context", () => {
     expect(numbers(body)).toEqual(numbers(told[0]));
   });
 
+  describe("after a compact, before any turn ran on the shorter chat", () => {
+    const MODELS: Record<ProviderId, string> = {
+      anthropic: MODEL, "anthropic-api": MODEL, codex: "gpt-6.2-sol", openai: "gpt-6.2-sol", xai: "grok-4.7",
+      gemini: "gemini-4-carbon", "ollama-cloud": "gpt-oss-120b", local: "qwen3.8:27b-172k", custom: "grok-4.7",
+    };
+    const request = (provider: ProviderId, chat: Session) => ({
+      cleanHistory: applyCheckpoint(chat.messages, chat.compactionCheckpoint, effectiveContextWindow(MODELS[provider])),
+      provider, model: MODELS[provider], authSource: provider === "anthropic-api" ? "secrets-store" : "oauth",
+      systemPrompt: "You help with the garden. ".repeat(400), tools: [{ name: "look", description: "look around ".repeat(50) }],
+    }) as never;
+    /** What the gauge is told as a turn on this chat starts. */
+    const startOfTurn = async (provider: ProviderId) => {
+      const told: ServerEvent[] = [];
+      await emitContextStatus(request(provider, store.load(id)!), { chatWs: { emit: () => {} } } as never, id, (ev) => { told.push(ev); });
+      return numbers(told[0]);
+    };
+
+    it("lists every provider", () => expect(Object.keys(MODELS).sort()).toEqual([...PROVIDER_IDS].sort()));
+
+    // Claude on the subscription: its requests carry about twice what the
+    // strings show, so with no measured round there is no honest figure.
+    for (const provider of PROVIDER_IDS.filter((p) => p !== "anthropic")) {
+      it(`gives the figure the next turn on ${provider} starts with`, async () => {
+        saved(60);
+        sessionModelPins().set(id, { provider, model: MODELS[provider] });
+        const before = await startOfTurn(provider);
+        expect(before.usedTokens).toBeGreaterThan(2_000);
+        expect(await compact()).toMatchObject({ ok: true });
+        const { body } = await ask();
+        expect(body).toMatchObject({ known: true, model: MODELS[provider] });
+        expect(numbers(body)).toEqual(await startOfTurn(provider));
+        expect(body.usedTokens).toBeLessThan(before.usedTokens as number);
+      });
+    }
+
+    it("stays unknown for Claude on the subscription with no measured round, and says the rest", async () => {
+      saved(60);
+      await startOfTurn("anthropic");
+      await compact();
+      expect((await ask()).body).toEqual({ known: false, model: MODEL, turnRunning: false, compacting: false, canCompact: false, reason: NOTHING_OLDER });
+    });
+
+    it("is of the model it was estimated for only, and gone with the app", async () => {
+      saved(60);
+      sessionModelPins().set(id, { provider: "xai", model: "grok-4.7" });
+      await startOfTurn("xai");
+      expect((await ask()).body).toMatchObject({ known: true });
+      sessionModelPins().set(id, { provider: "gemini", model: "gemini-4-carbon" });
+      expect((await ask()).body).toMatchObject({ known: false });
+      sessionModelPins().set(id, { provider: "xai", model: "grok-4.7" });
+      resetSessionBaselines();
+      expect((await ask()).body).toMatchObject({ known: false });
+    });
+  });
+
   it("measures only the chat's own turns, not a worker that carries its id", async () => {
     saved(12);
     await turn([121_000]);
@@ -208,10 +267,35 @@ describe("GET /api/sessions/<id>/context", () => {
     let finish!: () => void;
     const held = holdTurnsDuring(id, () => new Promise<void>((r) => { finish = r; }));
     await agree("Already compacting this chat.");
+    expect((await ask()).body).toMatchObject({ known: false, compacting: true });
     finish();
     await held;
-    expect((await ask()).body).toMatchObject({ canCompact: true });
+    expect((await ask()).body).toMatchObject({ canCompact: true, compacting: false });
     expect(script.summarized).toBe(0);
+  });
+
+  it("says so while the chat's own turn shortens it, known or not", async () => {
+    saved(12);
+    const during = async (work: () => Promise<unknown>) => {
+      let finish!: () => void;
+      summarizer.hold = new Promise<void>((r) => { finish = r; });
+      const run = work();
+      try {
+        await vi.waitFor(() => expect(script.summarized).toBeGreaterThan(0));
+        return (await ask()).body;
+      } finally {
+        finish();
+        await run;
+        summarizer.hold = undefined;
+        script.summarized = 0;
+      }
+    };
+    // Before the turn: the chat is over its budget, so the message's request cuts a checkpoint.
+    const cut = () => checkpointedHistory(talk(60), {}, 1_000, { sessionId: id });
+    expect(await during(cut)).toMatchObject({ known: false, compacting: true, canCompact: false, reason: "Already compacting this chat." });
+    await turn([121_000]);
+    expect(await during(cut)).toMatchObject({ known: true, usedTokens: 121_000, compacting: true });
+    expect((await ask()).body).toMatchObject({ compacting: false, canCompact: true });
   });
 
   it("answers 404 for a chat it does not hold and 400 for an id that is none, and makes no chat", async () => {

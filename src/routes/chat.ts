@@ -13,6 +13,8 @@ import { handleEvalCompactRoute } from "./chat/eval-compact-route.js";
 import { handleRetractRoute } from "./chat/retract-route.js";
 import { handleTrashRestoreRoute } from "./chat/trash-restore-route.js";
 import { runChatTurn } from "./chat/run-chat-turn.js";
+import { followRepeatedMessage } from "./chat/repeated-message.js";
+import { receiveMessage } from "../chat-ws/received-messages.js";
 import { parseChatMode } from "../session/mode.js";
 import { markDryRunSession, unmarkDryRunSession } from "../tool-execution/index.js";
 import { holdSessionStream } from "../chat-ws/broadcast.js";
@@ -63,7 +65,12 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
     const releaseStream = parsed.data.attended === false ? () => {} : holdSessionStream(sessionId);
     res.on("close", releaseStream);
 
+    const { clientMessageId } = parsed.data;
     try {
+      if (clientMessageId && !receiveMessage(sessionId, { clientMessageId })) {
+        const closed = new Promise<void>((resolve) => { res.on("close", resolve); });
+        return await followRepeatedMessage(sessionId, clientMessageId, (event) => sseWrite(res, event), closed).then(() => true);
+      }
       await runChatTurn({
         sessionId,
         message,
@@ -73,7 +80,7 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
         requestRole,
         sseSink: (event) => sseWrite(res, event),
         mode,
-        clientMessageId: parsed.data.clientMessageId,
+        clientMessageId,
         startedBy,
       });
     } finally {

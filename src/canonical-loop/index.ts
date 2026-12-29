@@ -289,7 +289,7 @@ export { earlierWorkerFor } from "./agent-runner/queued-beat.js";
 export { opMessageRowToChatParam } from "./chat-runner.js";
 export { liveConversationOf } from "./session-conversation.js";
 export { extractFinalAssistantText } from "./session-bridge-extractors.js";
-export { getSessionBaselineTokens } from "./session-baseline.js";
+export { getSessionBaselineTokens, noteEstimatedOverhead, sessionOverheadTokens } from "./session-baseline.js";
 export { persistOpKeepingSignals } from "./op-persist.js";
 
 // Runtime fallback adapter for ops recovered without a live registration.

@@ -33,6 +33,27 @@ export function isCompactionHeld(sessionId: string): boolean {
   return holds.has(sessionId);
 }
 
+/** How many summaries a chat's own turn is making, at its start or between rounds. */
+const summarizing = new Map<string, number>();
+
+/** Run `work`, a turn's own shortening of the chat, with the chat known as being compacted. */
+export async function whileCompacting<T>(sessionId: string | null | undefined, work: () => Promise<T>): Promise<T> {
+  if (!sessionId) return work();
+  summarizing.set(sessionId, (summarizing.get(sessionId) ?? 0) + 1);
+  try {
+    return await work();
+  } finally {
+    const left = summarizing.get(sessionId)! - 1;
+    if (left > 0) summarizing.set(sessionId, left);
+    else summarizing.delete(sessionId);
+  }
+}
+
+/** True while the chat is being compacted, by hand or by its own turn. */
+export function isCompacting(sessionId: string): boolean {
+  return holds.has(sessionId) || summarizing.has(sessionId);
+}
+
 /** Wait for a compact on the session to finish (at most `maxMs`). Resolves
  *  at once when none is running. */
 export async function settleCompaction(sessionId: string, maxMs = COMPACTION_HOLD_MAX_MS): Promise<void> {

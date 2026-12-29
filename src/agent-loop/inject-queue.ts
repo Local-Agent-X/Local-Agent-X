@@ -67,6 +67,11 @@ export function hasInjects(sessionId: string): boolean {
   return !!(q && q.length > 0);
 }
 
+/** The id of the message still waiting in the queue that was sent under one of `ids`. */
+export function queuedInjectId(sessionId: string, ids: readonly string[]): string | undefined {
+  return queues.get(sessionId)?.find((item) => messageIdsOf(sentIdsOfInject(item)).some((id) => ids.includes(id)))?.id;
+}
+
 /**
  * Is an identical, un-drained message already waiting in this session's queue?
  * Used to drop a literal double-send — the user re-sends because the turn looks

@@ -41,6 +41,7 @@ import { PROVIDER_IDS, type ProviderId } from "../../providers/provider-ids.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { CanonicalMessage } from "../contract-types.js";
 import { appendOpMessage } from "../store.js";
+import { isCompacting } from "../../session/compaction-hold.js";
 import { trackOpForSession, releaseOpFromSession } from "../../ops/session-bridge.js";
 import { appendActionLedger } from "../../ops/action-ledger.js";
 import { opDir } from "../../ops/event-log.js";
@@ -145,6 +146,17 @@ describe("buildTurnInput — situational-awareness wiring", () => {
     if (prevEnv === undefined) delete process.env.LAX_DATA_DIR;
     else process.env.LAX_DATA_DIR = prevEnv;
     try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+  });
+
+  it("holds the chat as being compacted while a chat turn shortens it, and not for a worker that carries its id", async () => {
+    const during: boolean[] = [];
+    const { compactHistory: real } = await vi.importActual<typeof import("./compact-history.js")>("./compact-history.js");
+    for (const type of ["chat_turn", "agent_spawn"]) {
+      vi.mocked(compactHistory).mockImplementationOnce(async (...args) => { during.push(isCompacting(sessionId)); return real(...args); });
+      await buildTurnInput({ ...makeOp("interactive"), type, canonical: { sessionId }, model: "gpt-6.2-sol" } as unknown as Op, 0, null);
+    }
+    expect(during).toEqual([true, false]);
+    expect(isCompacting(sessionId)).toBe(false);
   });
 
   // The assistant reply the seed user row is missing, so a continuation turn

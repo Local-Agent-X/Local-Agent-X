@@ -120,6 +120,36 @@ export function getSessionBaselineTokens(sessionId: string | undefined | null, m
   return adapterFamilyForModel(model) === obs.adapterName ? obs.baseline : null;
 }
 
+/** What a chat's last request carried besides the conversation, by the string
+ *  estimate of its system prompt and tools, and what it was sent to. */
+const estimates = new Map<string, { provider: string; model: string; tokens: number }>();
+
+/**
+ * Keep the estimate a turn's gauge starts with (run-chat-turn/prepare-and-route.ts
+ * emitContextStatus), so that the context route can give the same figure between
+ * turns. Only a request builds the prompt and tools it is made from, so a chat
+ * has none until its first turn since the app started.
+ *
+ * Not kept for Claude on the subscription: its requests travel in a wrapping the
+ * strings don't show, and the estimate reads about half of what they carry (the
+ * header above). There only a measured baseline is an honest figure.
+ */
+export function noteEstimatedOverhead(sessionId: string, provider: string, model: string, transport: AnthropicBillingLane, tokens: number): void {
+  estimates.delete(sessionId);
+  if (isAnthropicModel(model) && transport === "cli") return;
+  estimates.set(sessionId, { provider, model, tokens });
+  if (estimates.size > MAX_SESSIONS) estimates.delete(estimates.keys().next().value as string);
+}
+
+/** What a request of this chat carries besides the conversation: measured, else
+ *  estimated for the same provider and model; null when neither is known. */
+export function sessionOverheadTokens(sessionId: string, provider: string, model: string): number | null {
+  const measured = getSessionBaselineTokens(sessionId, model);
+  if (measured !== null) return measured;
+  const estimate = estimates.get(sessionId);
+  return estimate?.provider === provider && estimate.model === model ? estimate.tokens : null;
+}
+
 /** The adapter family a chat request for `model` travels — the same split
  *  register-adapter.ts makes. Observations exist only for Anthropic today
  *  (see observe), so any non-Anthropic model resolves to a family that can
@@ -131,6 +161,7 @@ function adapterFamilyForModel(model: string): string | null {
 /** Test seam. */
 export function resetSessionBaselines(): void {
   sessions.clear();
+  estimates.clear();
 }
 
 function observe(

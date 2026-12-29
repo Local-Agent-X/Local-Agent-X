@@ -15,7 +15,7 @@ import type { WebSocket } from "ws";
 import { createLogger } from "../logger.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { getChatHandler } from "./chat-handler.js";
-import { parseClientMessageId } from "../broker-transport/vendor/message-ids.js";
+import { messageIdsOf, parseSentMessageIds } from "../broker-transport/vendor/message-ids.js";
 import { parseChatMode } from "../session/mode.js";
 import { messageText } from "../session/stored-offer.js";
 import { typedPartsOf } from "../session/typed-parts.js";
@@ -23,6 +23,7 @@ import { readRecentSessionMessages } from "../ops/session-bridge.js";
 import { getLearningNoticesForSession, getMessageCountForSession } from "./state.js";
 import { broadcastToSession, terminateChat } from "./broadcast.js";
 import { sendFrame } from "./frames.js";
+import { answerRepeated, forgetMessage, receiveMessage, replayWaitingMessages, waitingMessageIds } from "./received-messages.js";
 import { replayBufferedEvents } from "./replay.js";
 import { handleReconnectOp } from "./reconnect-op.js";
 import { handleIdeRuntimeError } from "./ide-runtime-error.js";
@@ -118,7 +119,10 @@ export function attachMessageRouter(ctx: RouterContext): void {
       // gap — works whether the session is live or fully completed.
       try {
         const { listOpsForSession } = await import("../ops/session-bridge.js");
-        const liveOpIds = listOpsForSession(sessionId);
+        // A message whose turn has not started is told of first, and listed by its
+        // id: it runs next, so the chat is not at rest (received-messages.ts).
+        replayWaitingMessages(ws, sessionId);
+        const liveOpIds = [...listOpsForSession(sessionId), ...waitingMessageIds(sessionId)];
         const countFn = getMessageCountForSession();
         const messageCount = countFn ? countFn(sessionId) : 0;
         const noticesFn = getLearningNoticesForSession();
@@ -164,7 +168,7 @@ export function attachMessageRouter(ctx: RouterContext): void {
     }
 
     if (type === "inject" && sessionId) {
-      handleInjectFrame(sessionId, msg);
+      handleInjectFrame(ws, sessionId, msg);
       return;
     }
 
@@ -229,10 +233,12 @@ function composedByApp(msg: Record<string, unknown>): true | undefined {
 
 /** A mid-turn message may be a photo with no words; it carries its files as a
  *  `chat` frame does. */
-function handleInjectFrame(sessionId: string, msg: Record<string, unknown>): void {
+function handleInjectFrame(ws: WebSocket, sessionId: string, msg: Record<string, unknown>): void {
   const attachments = Array.isArray(msg.attachments) ? (msg.attachments as RawAttachment[]) : [];
   const text = sentText(sessionId, msg).trim();
   if (!text && attachments.length === 0) return;
+  const sent = parseSentMessageIds({ injectId: msg.injectId });
+  if (!receiveMessage(sessionId, sent)) return answerRepeated(ws, sessionId, sent);
   noteMessageSurface(sessionId, msg.surface);
   const injectId = typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined;
   handleInject(sessionId, text, injectId, attachments, undefined, composedByApp(msg), typeof msg.asked === "string" ? msg.asked : undefined, typedPartsOf(msg.typedParts, text, sessionId));
@@ -269,7 +275,12 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
   // same reason inject-router.ts is (its enqueue must not yield mid-frame).
   // The page's message id rides on the inject as its id, so the inject_* ack
   // that answers it is the acceptance the page waits for.
-  const clientMessageId = parseClientMessageId(msg.clientMessageId);
+  const sent = parseSentMessageIds(msg);
+  const { clientMessageId } = sent;
+  if (!receiveMessage(sessionId, sent)) {
+    ctx.subscriptions.add(sessionId);
+    return answerRepeated(ctx.ws, sessionId, sent);
+  }
   const typedParts = typedPartsOf(msg.typedParts, _msgText, sessionId);
   if (hasActiveTurn(sessionId)) {
     ctx.subscriptions.add(sessionId); // so this socket receives the inject_* acks
@@ -312,7 +323,8 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
   // A new session's mode (session/mode.ts); the turn reads it only when the
   // session has no messages yet.
   const mode = parseChatMode(msg.mode);
-  if (handler) handler(sessionId, _msgText, _atts, { ...(origin ? { channel: origin } : {}), ...projectMeta, ...(mode ? { mode } : {}), ...(clientMessageId ? { clientMessageId } : {}), typed: true, ...(composedByApp(msg) ? { composedByApp: true } : {}), ...(typedParts ? { typedParts } : {}) });
+  if (!handler) return forgetMessage(sessionId, messageIdsOf(sent));
+  handler(sessionId, _msgText, _atts, { ...(origin ? { channel: origin } : {}), ...projectMeta, ...(mode ? { mode } : {}), ...(clientMessageId ? { clientMessageId } : {}), typed: true, ...(composedByApp(msg) ? { composedByApp: true } : {}), ...(typedParts ? { typedParts } : {}) });
 }
 
 async function handleApprovalResponse(ws: WebSocket, msg: Record<string, unknown>): Promise<void> {

@@ -13,6 +13,7 @@ import { readOp } from "../../ops/op-store.js";
 import { resolveOpModel } from "../op-model.js";
 import { classifyStepEffort } from "../step-effort.js";
 import { compactHistory } from "./compact-history.js";
+import { whileCompacting } from "../../session/compaction-hold.js";
 import { opMessageRowToChatParam } from "../chat-runner/message-convert.js";
 import { setModelView } from "../../tool-execution/model-view.js";
 import { getSessionBaselineTokens } from "../session-baseline.js";
@@ -103,10 +104,11 @@ export async function buildTurnInput(
     // The window is the op's billing lane's: an API key sizes at the nominal
     // window, the subscription at what that lane has been seen to serve.
     const transport = opAnthropicTransport(op);
-    const compacted = await compactHistory(
+    // Only the chat's own turn holds the chat; a worker that carries its id doesn't.
+    const compacted = await whileCompacting(op.type === OP_TYPE.chatTurn ? op.canonical?.sessionId : null, () => compactHistory(
       messages, model, lastTurnUsage(op.id, transport), op.id, baselineTokens,
       Boolean(op.canonical?.sessionId), transport,
-    );
+    ));
     messages = compacted.messages;
     viewCompacted = viewCompacted || compacted.compacted;
     prunedThrough = compacted.cacheFrontierMessageId;

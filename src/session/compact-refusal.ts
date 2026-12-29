@@ -7,7 +7,7 @@ import { manualCut } from "../context-manager/checkpoint-history.js";
 import { sanitizeHistory } from "../providers/sanitize.js";
 import type { Session } from "../types.js";
 import { hasActiveTurn } from "./turn-lock.js";
-import { isCompactionHeld } from "./compaction-hold.js";
+import { isCompacting } from "./compaction-hold.js";
 
 export const COMPACT_TURN_RUNNING = "A turn is running. Compact when it finishes.";
 export const NOTHING_OLDER = "Already compacted: every message since then is recent enough to send in full.";
@@ -17,7 +17,7 @@ const MIN_MESSAGES = 10;
 export function compactRefusal(sessionId: string, session: Pick<Session, "messages" | "compactionCheckpoint"> | null): string | null {
   // A running turn saves the chat too, and has already read it uncompacted.
   if (hasActiveTurn(sessionId)) return COMPACT_TURN_RUNNING;
-  if (isCompactionHeld(sessionId)) return "Already compacting this chat.";
+  if (isCompacting(sessionId)) return "Already compacting this chat.";
   const messages = session?.messages ?? [];
   if (messages.length < MIN_MESSAGES) return `Only ${messages.length} messages (need ${MIN_MESSAGES}+)`;
   if (manualCut(sanitizeHistory(messages), session?.compactionCheckpoint) === null) return NOTHING_OLDER;

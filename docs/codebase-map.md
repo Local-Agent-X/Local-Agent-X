@@ -13,27 +13,27 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2880 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2882 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 262 | 40 | XL |  |
+| `src/ops/` | 263 | 40 | XL |  |
 | `src/security/` | 255 | 94 | XL | 2 |
-| `src/session/` | 224 | 31 | L |  |
+| `src/session/` | 227 | 31 | L |  |
 | `src/tools/` | 222 | 335 | XL | 3 |
 | `src/tool-execution/` | 171 | 131 | XL | 1 |
 | `src/canonical-loop/` | 126 | 364 | XL |  |
 | `src/providers/` | 120 | 33 | L |  |
 | `src/workspace/` | 116 | 4 | M |  |
 | `src/util/` | 113 | 5 | S |  |
-| `src/memory/` | 109 | 184 | XL | 1 |
+| `src/memory/` | 110 | 184 | XL | 1 |
 | `src/data-lineage/` | 84 | 18 | L |  |
 | `src/browser/` | 78 | 140 | XL | 1 |
 | `src/agency/` | 75 | 67 | XL |  |
-| `src/chat-ws/` | 69 | 25 | L |  |
-| `src/broker-transport/` | 58 | 59 | XL | 1 |
+| `src/chat-ws/` | 72 | 26 | L |  |
+| `src/broker-transport/` | 60 | 59 | XL | 1 |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
 | `src/tool-policy/` | 55 | 22 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
@@ -59,9 +59,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/self-edit/` | 20 | 22 | L | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 18 | 34 | XL |  |
+| `src/agent-loop/` | 17 | 1 | S |  |
 | `src/mcp-client/` | 17 | 31 | XL | 1 |
-| `src/routes/` | 17 | 162 | XL | 2 |
-| `src/agent-loop/` | 16 | 1 | S |  |
+| `src/routes/` | 17 | 163 | XL | 2 |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 113 | XL |  |
@@ -451,6 +451,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/bridges/cron.ts#handleCronRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/integrations.ts#handleIntegrationsRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/voice-setup/handlers.ts#handleVoiceSetupRoutes` — 90+ own code lines (cap 100)
+- `src/routes/chat.ts#handleChatRoutes` — 90+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/orchestrator.ts#runChatTurn` — 90+ own code lines (cap 100)
 - `src/routes/skins.ts#handleSkinRoutes` — 90+ own code lines (cap 100)
 - `src/routes/workspace-files.ts#handleWorkspaceFilesRoutes` — 90+ own code lines (cap 100)
@@ -501,7 +502,6 @@ job. Comments are free: never cut them to fit.
 - `src/providers/adapters/openai-http.ts#call:callback` — 80+ own code lines (cap 100)
 - `src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream` — 80+ own code lines (cap 100)
 - `src/routes/bridges/secrets.ts#handleSecretsRoutes` — 80+ own code lines (cap 100)
-- `src/routes/chat.ts#handleChatRoutes` — 80+ own code lines (cap 100)
 - `src/routes/chat/delegation-handoff.ts#runDelegationHandoff` — 80+ own code lines (cap 100)
 - `src/routes/connector-proxy.ts#handleConnectorProxyRoutes` — 80+ own code lines (cap 100)
 - `src/routes/settings/local-runtimes.ts#handleLocalRuntimesRoutes` — 80+ own code lines (cap 100)

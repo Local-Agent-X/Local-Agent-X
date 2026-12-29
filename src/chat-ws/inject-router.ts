@@ -14,6 +14,8 @@ import { createLogger } from "../logger.js";
 import { recordUserLinks } from "../browser/site-provenance.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { broadcastToSession } from "./broadcast.js";
+import { messageIdsOf } from "../broker-transport/vendor/message-ids.js";
+import { forgetMessage } from "./received-messages.js";
 import { sendNow } from "../tools/shell-handoff.js";
 import { getChatHandler } from "./chat-handler.js";
 // Static imports for the inject hot path. Previously these were `await
@@ -117,6 +119,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
         handler(sessionId, text, attachments, { typed: true, ...(composedByApp ? { composedByApp } : {}), ...(typedParts ? { typedParts } : {}), ...sentIdsOfInject({ id: clientInjectId ?? "", clientMessageId }) });
         return;
       }
+      forgetMessage(sessionId, messageIdsOf(sentIdsOfInject({ id: clientInjectId ?? "", clientMessageId })));
       logger.warn(`[ws-chat] inject dropped sess=${sessionId} — no live ops and no chat handler`);
       return;
     }

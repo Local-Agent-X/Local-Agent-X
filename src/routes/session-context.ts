@@ -4,13 +4,16 @@
  * its Compact button; the desktop's own gauge is told as rounds run.
  *
  *   { known: true, percentage, level, usedTokens, maxTokens, model,
- *     turnRunning, canCompact, reason? }
- *   { known: false, model, turnRunning, canCompact, reason? }
+ *     turnRunning, compacting, canCompact, reason? }
+ *   { known: false, model, turnRunning, compacting, canCompact, reason? }
+ *
+ * `compacting`: the chat is being shortened now, by hand from any device or by
+ * its own turn, and what it is asked waits for that.
  *
  * The number is the desktop gauge's: the last round the provider counted
  * (canonical-loop/session-context-reading.ts), or, when that is gone (a compact,
  * another model), the estimate the gauge starts a turn with: the conversation
- * plus what this chat's requests were measured to carry around it. With neither,
+ * plus what this chat's requests carry around it. With neither,
  * or for a model whose window nobody has measured, nothing true can be said and
  * `known` is false. `model` is the chat's model now. Reading it calls no model
  * and changes nothing.
@@ -30,6 +33,7 @@ import type { ProviderId } from "../providers/provider-ids.js";
 import { PROVIDERS } from "../providers/registry.js";
 import { sanitizeHistory } from "../providers/sanitize.js";
 import { compactRefusal } from "../session/compact-refusal.js";
+import { isCompacting } from "../session/compaction-hold.js";
 import { isPrivateSession } from "../session/private-session.js";
 import { hasActiveTurn } from "../session/turn-lock.js";
 import { chatModelChoice, defaultModelChoice } from "./settings/session-model.js";
@@ -65,6 +69,7 @@ export async function handleSessionContextRoute(
       : { known: false }),
     model: chat.model || reading?.askedModel || "",
     turnRunning,
+    compacting: isCompacting(id),
     canCompact: reason === null,
     ...(reason === null ? {} : { reason }),
   }, req);
@@ -89,13 +94,14 @@ function currentReading(id: string, session: Session | null, chat: ChatModel): S
 }
 
 /** The estimate a turn starts the gauge with (run-chat-turn/prepare-and-route.ts
- *  emitContextStatus), or null when this chat's requests were never measured:
- *  the conversation alone reads far below what a request carries. */
+ *  emitContextStatus), or null when what this chat's requests carry around the
+ *  conversation is not known (canonical-loop/session-baseline.ts): the
+ *  conversation alone reads far below it. */
 async function estimatedStatus(session: Session, chat: ChatModel): Promise<ContextStatus | null> {
   if (!chat.model || resolveContextWindow(chat.model).provenance === "floor") return null;
   // Imported on use: the module pulls in the turn loop.
-  const { getSessionBaselineTokens } = await import("../canonical-loop/index.js");
-  const baseline = getSessionBaselineTokens(session.id, chat.model);
+  const { sessionOverheadTokens } = await import("../canonical-loop/index.js");
+  const baseline = sessionOverheadTokens(session.id, chat.provider, chat.model);
   if (baseline === null) return null;
   // "anthropic-api" runs on a key saved in LAX and nothing else (auth/auth-provider.ts).
   const transport = resolveAnthropicTransport(chat.provider === "anthropic-api" ? "secrets-store" : "oauth");

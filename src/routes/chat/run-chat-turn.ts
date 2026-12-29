@@ -5,11 +5,20 @@
 export type { SseSink, RunChatTurnArgs } from "./run-chat-turn/types.js";
 import { runChatTurnBody } from "./run-chat-turn/orchestrator.js";
 import type { RunChatTurnArgs } from "./run-chat-turn/types.js";
+import { messageTurnEnded, messageWaits } from "../../chat-ws/received-messages.js";
 import { runForSession } from "../../session/private-session.js";
 
 /** A chat turn, run as its session's work: in a private chat every model call
  *  it makes, its classifiers and side work included, stays on this machine
  *  (session/private-session.ts). */
-export function runChatTurn(args: RunChatTurnArgs): Promise<void> {
-  return runForSession(args.sessionId, () => runChatTurnBody(args));
+export async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
+  const { sessionId, message: text, ctx } = args;
+  // A picture still in the message (a data URL) is shown once its turn stored it.
+  const images = args.attachments.filter((a) => a.isImage && a.url?.startsWith("/uploads/")).map(({ name, url }) => ({ name, url }));
+  messageWaits(sessionId, { ...args, text, images }, (event) => ctx.chatWs.emit(sessionId, event));
+  try {
+    await runForSession(sessionId, () => runChatTurnBody(args));
+  } finally {
+    void messageTurnEnded(sessionId, args, () => ctx.flushSession(sessionId));
+  }
 }

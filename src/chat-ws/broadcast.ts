@@ -13,6 +13,7 @@ import { isHiddenFromChatLists } from "../memory/synthetic-sessions.js";
 import { notifySessionEventObservers, sessionObserved } from "./session-event-observers.js";
 import { activeChats, browserClients, clients } from "./state.js";
 import { noteSent } from "./connection-log.js";
+import { waitingMessageIds } from "./received-messages.js";
 
 // How long a terminated ActiveChat lingers before its buffer is swept.
 // Matches manager.onEvent's natural-`done` sweep (5 min) so a stopped chat
@@ -82,7 +83,9 @@ function checkPendingStop(sessionId: string): void {
   // Pending flag dropped with no ActiveChat registered → the prep turn this
   // stop targeted died on an early exit. Discard; applying it later would
   // abort the user's next legitimate turn ("stop poisons the retry").
-  if (!hasChatHandlerPending(sessionId) || Date.now() - entry.recordedAt > PENDING_STOP_MAX_WAIT_MS) {
+  // A message that waits (a compact holds its turn) is still the one the stop is for.
+  const isOverdue = Date.now() - entry.recordedAt > PENDING_STOP_MAX_WAIT_MS && waitingMessageIds(sessionId).length === 0;
+  if (!hasChatHandlerPending(sessionId) || isOverdue) {
     takePendingStop(sessionId);
   }
 }

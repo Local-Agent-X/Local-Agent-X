@@ -6,6 +6,7 @@ import { ReplyText } from "./reply-text.js";
 import { sanitizeModelOutput, stripLeakedSpecialTokensStreaming } from "../../../providers/output-sanitize.js";
 import { DIRECTIVE_VERB_RE, type SseSink } from "./types.js";
 import { APP_TURN, recordTurnStarter, type TurnStarter } from "../../../session/turn-starter.js";
+import { messageStarted } from "../../../chat-ws/received-messages.js";
 import { acceptanceOnce } from "./acceptance.js";
 import type { SentMessageIds } from "../../../broker-transport/vendor/message-ids.js";
 
@@ -35,6 +36,8 @@ export interface InstallEventWiringInput {
   /** RunChatTurnArgs.clientMessageId: acknowledged here, once the turn holds its slot,
    *  and carried on the turn's `user_message`. */
   clientMessageId?: string;
+  /** RunChatTurnArgs.injectId. */
+  injectId?: string;
   /** RunChatTurnArgs.joinedMessageIds: carried on the turn's `user_message`. */
   joinedMessageIds?: string[];
   attachments: Array<{ name: string; url: string; isImage: boolean }>;
@@ -97,6 +100,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
   input.onChatRegistered(wsChat.abort);
   // Straight to the chat socket: an SSE or messaging caller sent the message itself.
   wsChat.onEvent(userMessageEvent(input.typed, prepared.images, input));
+  messageStarted(sessionId, input);
   // The turn holds its slot: the message is taken.
   // Broadcast, not wsChat.onEvent: an answer to one send is never buffered for replay.
   acceptanceOnce(input.clientMessageId, [emitSse, (event) => ctx.chatWs.emit(sessionId, event)])();

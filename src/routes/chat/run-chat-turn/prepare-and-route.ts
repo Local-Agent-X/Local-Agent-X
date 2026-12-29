@@ -91,13 +91,15 @@ export async function emitContextStatus(
     // estimate otherwise — without it a local model's first reading showed
     // 0K of a 29k-token request. The meter then follows each round's real
     // prompt (chat-runner/event-pump.ts).
+    const transport = resolveAnthropicTransport(prepared.authSource);
     let baselineTokens = 0;
     if (process.env.LAX_CONTEXT_BASELINE !== "0") {
-      const { getSessionBaselineTokens } = await import("../../../canonical-loop/index.js");
-      baselineTokens = getSessionBaselineTokens(sessionId, prepared.model)
-        ?? (estimateTokens(prepared.systemPrompt) + estimateTokens(JSON.stringify(prepared.tools)));
+      const { getSessionBaselineTokens, noteEstimatedOverhead } = await import("../../../canonical-loop/index.js");
+      const estimated = estimateTokens(prepared.systemPrompt) + estimateTokens(JSON.stringify(prepared.tools));
+      noteEstimatedOverhead(sessionId, prepared.provider, prepared.model, transport, estimated);
+      baselineTokens = getSessionBaselineTokens(sessionId, prepared.model) ?? estimated;
     }
-    const status = getContextStatus(prepared.cleanHistory, prepared.model, undefined, resolveAnthropicTransport(prepared.authSource), baselineTokens);
+    const status = getContextStatus(prepared.cleanHistory, prepared.model, undefined, transport, baselineTokens);
     const ev = {
       type: "context_status" as const,
       percentage: status.percentage,

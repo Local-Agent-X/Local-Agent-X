@@ -9,10 +9,15 @@
 // to decide for itself.
 //
 // Prose is the one heuristic. It applies only to a turn no closing tool ended,
-// and only when the last line of the final text ends in a question mark. A
-// question with its options listed underneath is therefore missed; such a turn
-// carries `questionMarkElsewhere`, which the summary counts, so the miss is
-// visible instead of guessed at.
+// and reads the final text for a sentence that ends in a question mark (code
+// aside). Where it looks depends on a fact, whether the turn did any work:
+//   - no work done: anywhere in the text. An agent that stopped to ask often
+//     puts the question first and then says what it found and what it will do
+//     with the answer.
+//   - work done: the last paragraph only. A question earlier in a report of
+//     finished work is usually one the agent went on to settle itself; such a
+//     turn carries `questionMarkElsewhere`, which the summary counts, so the
+//     miss is visible instead of guessed at.
 //
 // Which tools ask, which close a turn, and what counts as work done are the
 // product's own answers (tool-registry, committing-tool-check), not a list here.
@@ -20,11 +25,16 @@ import { askedQuestionOf, closesTurn } from "../../src/tool-registry.ts";
 import { opCommittedSubstantiveWork } from "../../src/committing-tool-check.ts";
 import { chatOpSteps } from "./op-store.mjs";
 
-/** The question a final text ends on (its last line), or null. */
-export function closingQuestionOf(text) {
-  const last = String(text ?? "").trim().split(/\r?\n/).pop().trim();
+/** The part of a final text that puts a question, or null: its last paragraph
+ *  when a sentence there is a question, or with `anywhere` the whole text when
+ *  any sentence is. */
+export function closingQuestionOf(text, { anywhere = false } = {}) {
+  const whole = String(text ?? "").trim();
+  const part = anywhere ? whole : whole.split(/\r?\n[ \t]*\r?\n/).pop().trim();
+  // Code is not a sentence: a ternary or a query string asks the user nothing.
+  const said = part.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]*`/g, " ");
   // Closing emphasis, quotes and brackets are not part of the sentence.
-  return /\?[*_~`"'”’)\]]*$/.test(last) ? last : null;
+  return /\?[*_~"'”’)\]]*(\s|$)/.test(said) ? part : null;
 }
 
 function classifyOp(op) {
@@ -50,7 +60,7 @@ function classifyOp(op) {
     return { ...end, kind: "asked", channel: delivered.at(-1).channel, question: delivered.map((d) => d.question).join("\n\n") };
   }
   const finalText = op.steps.at(-1)?.text ?? "";
-  const question = closed ? null : closingQuestionOf(finalText);
+  const question = closed ? null : closingQuestionOf(finalText, { anywhere: !end.workDone });
   if (question) return { ...end, kind: "asked", channel: "prose", question: finalText.trim() };
   end.questionMarkElsewhere = finalText.includes("?");
   if (end.refusedAsks > 0) end.kind = "refused";

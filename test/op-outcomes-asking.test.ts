@@ -57,10 +57,22 @@ describe("how a turn ended", () => {
     expect(await endOf([{ calls: [{ name: "wrap_up", args: { recap: "x", ask: "Ship it?" }, status: "error" }] }, { text: "Done." }])).toMatchObject({ kind: "none", failedAsks: 1 });
   });
 
-  it("prose counts only when the turn's last line ends in a question", async () => {
+  it("prose counts a question anywhere when no work was done, and in the last paragraph when it was", async () => {
+    const built = { calls: [{ name: "write", args: { path: "a.txt", content: "x" }, committing: true }] };
+    // Stopped to ask: the question comes first, what it found and will do comes after.
+    expect(await endOf([{ text: `I'll look at both files.\n\n${Q} Your message didn't say.\n\nNothing has changed yet. Once you tell me, I'll set it.` }])).toMatchObject({ kind: "asked", channel: "prose", workDone: false });
+    // After work, a question in an earlier paragraph only is left for a person to read.
+    expect(await endOf([built, { text: `${Q}\n\nI went with the main one and built it.` }])).toMatchObject({ kind: "none", workDone: true, questionMarkElsewhere: true });
+    expect(await endOf([built, { text: `Built it for the main store.\n\n${Q} Tell me if it's another.` }])).toMatchObject({ kind: "asked", channel: "prose", workDone: true });
     expect(await endOf([{ text: `I looked.\n\n**${Q}**` }])).toMatchObject({ kind: "asked", channel: "prose" });
     expect(await endOf([{ text: Q }, { text: "Done, it was the main one." }])).toMatchObject({ kind: "none", questionMarkElsewhere: false });
-    expect(await endOf([{ text: `${Q}\n- Riverside\n- Downtown` }])).toMatchObject({ kind: "none", questionMarkElsewhere: true });
+    // Asked, then what the answer is for, or the options underneath: still asked.
+    expect(await endOf([{ text: `${Q} Both files have the old one, and nothing is changed yet.` }])).toMatchObject({ kind: "asked", channel: "prose", questionMarkElsewhere: false });
+    expect(await endOf([{ text: `I looked.\n\n**${Q}** Once I have it, I'll set it.` }])).toMatchObject({ kind: "asked", channel: "prose" });
+    expect(await endOf([{ text: `${Q}\n- Riverside\n- Downtown` }])).toMatchObject({ kind: "asked", channel: "prose" });
+    // Code holding a question mark asks nothing.
+    expect(await endOf([{ text: "Done. It now reads `a ? b : c` and calls `/api?x=1` once." }])).toMatchObject({ kind: "none", questionMarkElsewhere: true });
+    expect(closingQuestionOf("See https://shop.test/cart?id=4 for the page.")).toBeNull();
     expect(closingQuestionOf("Is it \"Riverside\"?)")).not.toBeNull();
     expect(closingQuestionOf("")).toBeNull();
   });

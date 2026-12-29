@@ -41,8 +41,8 @@ export type PressRead = string;
 
 const words = (re: RegExp): string => `new RegExp(${JSON.stringify(re.source)})`;
 
-/** The tags that hold a card's field or a document of their own. */
-export const FIELDS_AND_FRAMES = ["input", "select", "iframe", "frame", "object", "embed"] as const;
+/** The tags that hold a field or a document of their own. */
+export const FIELDS_AND_FRAMES = ["input", "select", "textarea", "iframe", "frame", "object", "embed"] as const;
 
 /** The browser's own way to each answer, whatever the page names its fields. */
 const ASK = `
@@ -219,6 +219,9 @@ const PRESS = `(target, how) => {
     ident: isBody ? "" : clean([attr(named, "id"), attr(named, "name")].join(" ")),
   };
 }`;
+
+/** A read of a document's own (filled-fields.ts), asked the browser's own way. */
+export const readIn = (body: string): PressRead => `(keep) => {${ASK} ${body} }`;
 
 /** One document's card fields and frames, with no press in it. */
 export const READ_SURFACE: PressRead = `(keep) => {${ASK} keep.pressed = null; const { url, card, frames } = (${SURFACE})(); return { url, card, frames }; }`;

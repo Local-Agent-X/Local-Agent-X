@@ -23,6 +23,7 @@ import { ToolBlocked } from "./errors.js";
 import { addAsk, ruleAskKind } from "./standing-asks.js";
 import { STAGE_RECOVERY } from "./stage-recovery.js";
 import { terminate, CONTINUE, BLOCK, type Phase, type PhaseOutcome, type ToolCallContext } from "./context.js";
+import { restrictedCallGate } from "./restricted-call-gate.js";
 import { egressAggregateGate, type EgressBlocker } from "./egress-gates.js";
 import { askUserGates } from "./ask-user-gates.js";
 import { ownServerChangeGate } from "./own-server-change-gate.js";
@@ -55,9 +56,8 @@ import { noteCallWords } from "./approval-context.js";
 // egress request would traverse NEXT in the pre-dispatch chain, so their
 // verdicts join the same aggregate (SC-10). Only the SECURITY layer is probed:
 // SecurityLayer.evaluate is a pure decision function. The threat-engine pack is
-// deliberately NOT probed here — runPreDispatch never passes a threatEngine to
-// assertToolCallAllowed (it is inert in this path), so surfacing a threat block
-// the path won't actually enforce would be a phantom blocker. The data-lineage /
+// deliberately NOT probed here: it asks the owner rather than blocks, and
+// restrictedCallGate asks it once these gates let the call through. The data-lineage /
 // canary / egress-guard cohort is probed by egressAggregateGate itself.
 // Exported for the cross-seam drift test (security-block-message.test.ts):
 // this blocker's recovery must render from the SAME canonical builder the
@@ -419,6 +419,10 @@ async function securityAndValidationGates(ctx: ToolCallContext): Promise<PhaseOu
   // tool upstream, ariKernelGate already ran this aggregate with the kernel
   // verdict prepended and short-circuited before here.)
   outcome = egressAggregateGate(ctx);
+  if (outcome.kind !== "continue") return outcome;
+  // In a chat restricted after a leak, a covered call asks the owner, or is
+  // refused for what it carries.
+  outcome = await restrictedCallGate(ctx);
   if (outcome.kind !== "continue") return outcome;
   // A change to this app's own server is decided by who asked for it.
   outcome = await ownServerChangeGate(ctx);

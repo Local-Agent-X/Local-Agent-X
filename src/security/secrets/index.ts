@@ -44,3 +44,4 @@ export { carriesOnly, holdsLargerSecret, recordUserGiven, userGaveSecret, vaultE
 export type { EnvCredential, EnvSecret, Setting } from "./env-secrets.js";
 export { parseEnvFile, assignmentIn, maskFrom, ValueReader, ENV_VALUE_MASK } from "./env-file.js";
 export type { EnvAssignment, EnvFile, EnvLine } from "./env-file.js";
+export { isPlainValue, isStrongValue } from "./plain-value.js";

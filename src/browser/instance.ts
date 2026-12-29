@@ -239,6 +239,15 @@ export function liveBrowserOf(sessionId: string, open = false): BrowserManager |
 	return open ? getCdpBrowserManager(key) : cdpManagers.get(key) ?? null;
 }
 
+/** The tab the session's browser is on, for a read of the page: the in-app
+ *  view's id, or the page in external Chrome. Null when it has none; opens
+ *  nothing. */
+export function liveTabOf(sessionId: string): Page | string | null {
+	const key = resolveBrowserSessionId(sessionId);
+	if (routeForSession(key).kind === "in-app") return inAppBackends.get(key)?.backend.activeViewId() ?? null;
+	return cdpManagers.get(key)?.activePage() ?? null;
+}
+
 /** Close the private emulated CDP context of a session whose real browser is
  *  the in-app view — the way back, and the re-mint step when `emulate` runs a
  *  second time. Leaves inAppBackends alone: the user's view, tabs and page

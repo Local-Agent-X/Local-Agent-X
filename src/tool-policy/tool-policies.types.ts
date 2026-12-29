@@ -464,6 +464,11 @@ interface ToolPolicyRowFacts {
    *  Only on a tool in allTools, the set it is applied to
    *  (tool-registration-completeness.test.ts). */
   prompt?: string;
+  /** The call signs in with a password of the vault, at the server its own
+   *  arguments name, whether or not it says which password. In a chat restricted
+   *  after a leak that is a password leaving (tool-execution/carried-private.ts).
+   *  Absent: it does not. */
+  signsInWithVault?: true;
   /** The call changes Local Agent X itself, in this process: `what` it changes
    *  ("its settings", "its own source"), in the refusal's words. Only the
    *  owner asks for that, so a turn someone else started is refused before

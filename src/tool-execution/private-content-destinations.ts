@@ -65,12 +65,22 @@ async function defaultBrowserCurrentUrl(sessionId: string): Promise<string> {
   }
 }
 
+/** What says where a call goes. */
+export interface SentCall { tc: { name: string }; args: Record<string, unknown>; sessionId?: string }
+
 const UNKNOWN = unknownDestination("an unknown destination");
 
-const LEAVES_THE_PAGE: ReadonlySet<string> = new Set(["navigate", "new_tab"]);
+/** The browser actions that go to the address they name, whatever page is open. */
+export const LEAVES_THE_PAGE: ReadonlySet<string> = new Set(["navigate", "new_tab"]);
 
-async function browserDestinations(ctx: ToolCallContext, deps: PrivateGateDeps): Promise<Destination[]> {
-  const named = [ctx.args.url, ...(Array.isArray(ctx.args.urls) ? ctx.args.urls : [])].filter((u) => typeof u === "string" && u);
+/** Every address a browser call names, each read as the tool reads it
+ *  (resolveNewTabUrls): a list inside the list, or one in place of the
+ *  address, is opened as its text, so it is judged as that. */
+export const addressesNamed = (args: Record<string, unknown>): string[] =>
+  [args.url, ...(Array.isArray(args.urls) ? args.urls : [])].map((u) => String(u ?? "").trim()).filter(Boolean);
+
+async function browserDestinations(ctx: SentCall, deps: PrivateGateDeps): Promise<Destination[]> {
+  const named = addressesNamed(ctx.args);
   const out = named.map((u) => siteOf(u) ?? unknownDestination("an address the check could not read"));
   // Anything but a navigation acts on the open page, whatever URL its args
   // name: a fill handed a url the user named still types into the page it is on.
@@ -81,14 +91,14 @@ async function browserDestinations(ctx: ToolCallContext, deps: PrivateGateDeps):
   return out;
 }
 
-async function foregroundDestination(_ctx: ToolCallContext, deps: PrivateGateDeps): Promise<Destination[]> {
+async function foregroundDestination(_ctx: SentCall, deps: PrivateGateDeps): Promise<Destination[]> {
   const app = await (deps.foregroundApp ?? queryForegroundApp)();
   return [app ? { kind: "app", name: app.name, title: app.title } : UNKNOWN];
 }
 
 /** Where this call would deliver its payload, as its row declares it;
  *  [] when it reaches only the user. */
-export async function destinationsOf(ctx: ToolCallContext, deps: PrivateGateDeps): Promise<Destination[]> {
+export async function destinationsOf(ctx: SentCall, deps: PrivateGateDeps): Promise<Destination[]> {
   // Another Agent X this machine paired with is the user's own machine (the
   // owner's answer to Q3): a request carrying private content reaches only
   // them, and what comes back keeps its private mark (private-read-record.ts).

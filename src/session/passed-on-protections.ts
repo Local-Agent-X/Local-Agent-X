@@ -30,6 +30,7 @@ import { propagateExternalIngestion } from "../data-lineage/external.js";
 import { continueTaint, propagateTaint } from "../data-lineage/index.js";
 import { passOnHidden } from "../hidden-on-cards.js";
 import { isSessionBreached, markSessionBreach } from "../threat/canaries.js";
+import { copyRestriction, restrictionHoldsBackMore } from "../threat/chat-restriction.js";
 import { inheritInjectionExposure, sessionExposed } from "../tool-execution/injection-exposure.js";
 import { humanMessageCount } from "../tool-execution/unnamed-delete-gate.js";
 import { agentBindings, boundAgentOf } from "./agent-binding.js";
@@ -148,6 +149,13 @@ export const LIMITS: Readonly<Record<string, Limit>> = {
     to: same((from, to) => { if (isSessionBreached(from)) markSessionBreach(to); }),
     lackedBy: (to, from) => isSessionBreached(from) && !isSessionBreached(to),
     says: "is paused after a security marker was caught leaving",
+  },
+  // Outside calls ask first, until an /approve there or quiet time.
+  "leak restriction": {
+    store: "src/threat/chat-restriction.ts (disk)",
+    to: same(copyRestriction),
+    lackedBy: (to, from) => restrictionHoldsBackMore(from, to),
+    says: "asks you before outside calls, after a leak was caught",
   },
   // Until the user next writes there; nobody writes to a worker.
   "planted instruction": {

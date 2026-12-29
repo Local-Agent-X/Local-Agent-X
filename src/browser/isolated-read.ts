@@ -74,7 +74,7 @@ export async function tabAddress(tab: Page | string): Promise<string> {
     if (!protocol) return (tab as Page).url();
     return (await protocol.send<{ targetInfo: { url: string } }>("Target.getTargetInfo", {})).targetInfo.url;
   };
-  return within(asked(), Date.now() + ADDRESS_MS).catch(() => "");
+  return answerWithin(asked(), Date.now() + ADDRESS_MS).catch(() => "");
 }
 
 /** One place a tab has been. */
@@ -98,7 +98,7 @@ export async function tabSteps(tab: Page | string): Promise<TabStep[]> {
     const { currentIndex, entries } = await protocol.send<{ currentIndex: number; entries: Array<{ id: number; url: string; transitionType: string }> }>("Page.getNavigationHistory", {});
     return entries.map(({ id, url, transitionType }, n) => ({ id, url, led: transitionType === "link" || transitionType === "form_submit", now: n === currentIndex }));
   };
-  return within(asked(), Date.now() + ADDRESS_MS).catch(() => []);
+  return answerWithin(asked(), Date.now() + ADDRESS_MS).catch(() => []);
 }
 
 /** A frame shows an empty page until the one it was sent to is there. */
@@ -212,13 +212,14 @@ async function inFrame<T>(document: PageDocument, which: "pressed" | number, by:
     const inner = await document.frame(which);
     return inner && look(inner);
   };
-  return within(once().catch(async () => {
+  return answerWithin(once().catch(async () => {
     await new Promise((resolve) => setTimeout(resolve, FRAME_AGAIN_MS));
     return once();
   }), by);
 }
 
-async function within<T>(work: Promise<T>, by: number): Promise<T> {
+/** The answer, or a failure once `by` has passed. */
+export async function answerWithin<T>(work: Promise<T>, by: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("no answer in time")), Math.max(0, by - Date.now())); });
   try { return await Promise.race([work, late]); } finally { clearTimeout(timer); }

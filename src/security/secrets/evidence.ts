@@ -130,6 +130,9 @@ const EFFECTS = {
   "refuse:wire": [...KNOWN, "uninspected"],
   /** A file sent with a call. */
   "refuse:attachment": ANY,
+  /** The text inside a file that is no text, sent from a chat restricted after a
+   *  leak: a picture or a document has random-looking runs of its own. */
+  "refuse:bytes": NOT_RANDOM,
   /** What goes to the user's own phone or chat app, a picture's text included. */
   "refuse:user-channel": ANY,
   /** A screenshot, for a value visible on the page. */

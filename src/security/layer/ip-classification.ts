@@ -248,6 +248,17 @@ function embeddedTransitionIPv4(value: bigint): string | null {
   return null;
 }
 
+/** The IPv4 address an IPv6 one stands for, however it is wrapped, or null. */
+export function ipv4WithinIPv6(host: string): string | null {
+  const value = parseIPv6Value(canonicalizeHost(host));
+  if (value === null) return null;
+  const top = value >> 32n;
+  // Mapped (::ffff:a.b.c.d), translated (::ffff:0:a.b.c.d) and the old
+  // compatible form (::a.b.c.d), but for `::` and `::1` themselves.
+  if (top === 0xffffn || top === 0xffff0000n || (top === 0n && value > 1n)) return ipv4FromBits(value);
+  return embeddedTransitionIPv4(value);
+}
+
 /** True for malformed, non-global, or special-purpose IPv6 addresses. */
 export function isPrivateIPv6(ip: string): boolean {
   const value = parseIPv6Value(ip);

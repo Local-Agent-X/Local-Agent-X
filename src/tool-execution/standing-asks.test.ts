@@ -33,6 +33,8 @@ describe("the types", () => {
     const human: WaivableKind = "human-check";
     // @ts-expect-error a press no one could check is a floor
     const unchecked: WaivableKind = "app-outdated";
+    // @ts-expect-error an outside call after a leak is a floor
+    const leaked: WaivableKind = "leak-restriction";
     // @ts-expect-error the approval phase cannot answer "continue" without a Cleared
     const early: Halted | Cleared = CONTINUE;
     // @ts-expect-error and nothing outside standing-asks.ts can write one
@@ -42,7 +44,7 @@ describe("the types", () => {
     // @ts-expect-error nor is one handed over as kinds
     const kinds = () => ownerSaidYes([ask("money")], ["money"], "t");
     expect([yesCovers(listed, [], "t"), kinds()]).toEqual([false, null]);
-    const named: Record<FloorKind, unknown> = { "planted-text": planted, money, "repeat-order": repeat, "secret-out": secret, override, "human-check": human, "app-outdated": unchecked };
+    const named: Record<FloorKind, unknown> = { "planted-text": planted, money, "repeat-order": repeat, "secret-out": secret, override, "human-check": human, "app-outdated": unchecked, "leak-restriction": leaked };
     expect(Object.keys(named).sort()).toEqual([...floors].sort());
     expect([early, forged, HALT].some(isCleared)).toBe(false);
   });

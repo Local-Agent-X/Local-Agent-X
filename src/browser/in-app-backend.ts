@@ -257,6 +257,9 @@ export class ElectronInAppBackend implements BrowserBackend {
 		return createInAppSecretOps({ viewId: () => this.viewId, ensureView: () => this.ensureView(), registry: () => this.activeTab.registry });
 	}
 
+	/** The view of the tab the agent is on. */
+	activeViewId(): string { return this.viewId; }
+
 	/** The A2 resolution-chain + real-input driver context. Shares this
 	 *  backend's registry/page/viewId so refs resolve against the same
 	 *  observation state the snapshot minted. */

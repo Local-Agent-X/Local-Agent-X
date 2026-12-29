@@ -71,6 +71,7 @@ const STAYS: Record<string, string[]> = {
     "src/browser/session-owner-registry.ts#aggregatedCanarySignatures",
     "src/browser/session-owner-registry.ts#aggregatedTaintCounts",
   ],
+  "a chat's leak restriction, which is passed on, held here only while the disk refuses it; what reads the one reads the other": ["src/threat/chat-restriction.ts#unwritten"],
   "lets something through, so without it the new chat only holds back or checks more": [
     "src/browser/site-provenance.ts#sessions",
     "src/data-lineage/command-numbers.ts#printed",

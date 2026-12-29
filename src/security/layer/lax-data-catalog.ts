@@ -75,6 +75,9 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // The canary tokens every chat's instructions carry (threat/canary-store.ts):
   // a written set would decide what the leak check looks for.
   ...at("blocked", "holds the codes that reveal a leak of the agent's instructions", "prompt-canaries.json"),
+  // Which chats ask before outside calls after a leak (threat/chat-restriction.ts):
+  // a removed record would end the restriction without the user.
+  ...at("blocked", "keeps which chats must ask you before outside calls after a leak was caught", "chat-restrictions"),
   ...at("blocked", "decides which apps may start conversations with your agents, with your powers", "app-chat-grants.json"),
   // Whether this machine serves its agent over MCP, on which port, and the
   // hashed tokens of the machines and apps allowed to call it (mcp-serve/).

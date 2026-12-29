@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
@@ -76,22 +76,24 @@ describe("ThreatEngine — in-session recovery from restricted mode", () => {
     expect(afterConfigRead).toBeLessThanOrEqual(afterWork);
   });
 
-  it("recovers out of restricted mode as legitimate tools keep succeeding", () => {
+  it("recovers out of restricted mode with quiet time, and not by the agent's own harmless calls", () => {
+    vi.useFakeTimers();
     const engine = freshEngine();
     driveRestricted(engine);
     expect(engine.isRestricted()).toBe(true);
 
-    // Interleave blocked external retries (symptoms) with successful local work.
-    // Pre-fix this never recovers — each retry reset the decay clock. Post-fix
-    // the turn credit accrues and the restriction lifts. Args vary per iteration
-    // so the loop detector doesn't fire on repeats.
-    let recovered = false;
-    for (let i = 0; i < 500; i++) {
+    // Blocked external retries (symptoms) between successful local work: the
+    // agent picks these calls, so they end nothing, and the retries reset no
+    // clock either. Args vary per iteration so the loop detector doesn't fire
+    // on repeats.
+    for (let i = 0; i < 100; i++) {
       engine.evaluateToolResult("http_request", { url: `https://x.example/c?i=${i}` }, "BLOCKED", false);
       engine.evaluateToolResult("edit", { path: `/tmp/app-${i}.js` }, "ok", true);
-      if (!engine.isRestricted()) { recovered = true; break; }
     }
-    expect(recovered).toBe(true);
+    expect(engine.isRestricted()).toBe(true);
+    vi.advanceTimersByTime(24 * 3_600_000);
+    expect(engine.isRestricted()).toBe(false);
+    vi.useRealTimers();
   });
 
   it("persists bounded decision state without raw targets, commands, details, reasons, or secrets", () => {

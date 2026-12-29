@@ -352,6 +352,7 @@ async function settleAsks(ctx: ToolCallContext): Promise<Halted | Cleared> {
   const yes = outcome.approved ? ownerSaidYes(standing, outcome.yes, ctx.tc.id) : null;
   if (yes) {
     ctx.approvedByUser = true;
+    ctx.answered = standing;
     if (promotion) acceptedSave(ctx, promotion, save, outcome, card);
     // Only a person who read the whole card was told what its yes covers later.
     const later = outcome.shownWhole === true;

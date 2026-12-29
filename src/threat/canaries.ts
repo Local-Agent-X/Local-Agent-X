@@ -5,6 +5,7 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { declareProcessLocalState } from "../session/process-local-state.js";
 import { CryptoAuditTrail, getSharedAuditTrail } from "./audit-trail.js";
 import { readStoredCanaries, storeCanaries } from "./canary-store.js";
+import { endRestriction, restrictForMarker, restrictionOf } from "./chat-restriction.js";
 
 // ═══════════════════════════════════════════════════════════════════
 // CANARY TOKENS — Hidden phrases that detect prompt-injection leaks
@@ -200,7 +201,8 @@ export function adoptSessionCanaries(sessionId: string): string[] {
 // `/approve` path know a breach latch is live for the session and gate recovery
 // on it. It is NOT a second enforcement authority (the scorer's isRestricted()
 // remains that); it is the recovery signal, set at the trip and cleared only by
-// an authorized recovery (or new-session teardown).
+// an authorized recovery (or new-session teardown). The chat's kept restriction
+// (chat-restriction.ts) says it too, so a restart does not forget the breach.
 const breachedSessions = new Set<string>();
 declareProcessLocalState("caught canary", (sessionId) => breachedSessions.has(sessionId));
 
@@ -208,16 +210,20 @@ declareProcessLocalState("caught canary", (sessionId) => breachedSessions.has(se
  *  ThreatEngine.checkOutput at the same point the scorer latches. */
 export function markSessionBreach(sessionId: string): void {
   breachedSessions.add(sessionId);
+  restrictForMarker(sessionId);
 }
 
 /** Is a confirmed-breach latch live (unacknowledged) for this session? */
 export function isSessionBreached(sessionId: string): boolean {
-  return breachedSessions.has(sessionId);
+  return breachedSessions.has(sessionId) || restrictionOf(sessionId)?.scorer.confirmedBreach === true;
 }
 
 /** Clear the session breach signal (authorized recovery / new-session teardown). */
 export function clearSessionBreach(sessionId: string): boolean {
-  return breachedSessions.delete(sessionId);
+  const was = isSessionBreached(sessionId);
+  breachedSessions.delete(sessionId);
+  if (was) endRestriction(sessionId);
+  return was;
 }
 
 /**
@@ -327,11 +333,11 @@ export function recordCanaryRecoveryAudit(sessionId: string, reason: string): vo
  * there is one recovery flow, not a fork. Returns whether it acted.
  */
 export function recoverSessionBreach(sessionId: string, reason: string): boolean {
-  if (!breachedSessions.delete(sessionId)) return false;
+  if (!clearSessionBreach(sessionId)) return false;
   // Capture the leaked (about-to-be-burned) tokens BEFORE re-minting, then redact
   // any that a user pasted into their /approve reason — the NEVER-log-a-canary
   // invariant must hold even for caller-supplied text (mirrors approveRecovery).
-  const old = getSessionCanaries(sessionId);
+  const old = [...getSessionCanaries(sessionId), ...currentCanaries()];
   rotateCanaries(sessionId);
   let safeReason = reason;
   for (const c of old) safeReason = safeReason.split(c).join("[redacted-canary]");

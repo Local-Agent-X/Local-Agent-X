@@ -23,7 +23,9 @@
  * orchestrator) and re-exports the public types.
  */
 
+import { randomUUID } from "node:crypto";
 import { registrableDomain } from "../browser/registrable-domain.js";
+import { ipv4WithinIPv6 } from "../security/layer/ip-classification.js";
 import {
   canaryPromptBlock, checkCanaries, adoptSessionCanaries, registerSessionCanaries,
   rotateCanaries, recordCanaryRecoveryAudit, markSessionBreach, clearSessionBreach, isSessionBreached,
@@ -32,6 +34,7 @@ import { classifyData, stripExternalUntrusted, type DataLabel } from "./classifi
 import { CryptoAuditTrail, getSharedAuditTrail } from "./audit-trail.js";
 import { THREAT_SCORES, ThreatScorer, type ThreatLevel, type ThreatScorerState } from "./scoring.js";
 import { readThreatScorerOptions } from "./scorer-options.js";
+import { endRestriction, evidenceOf, restrictionHold, keepRestriction, MAX_IMPLICATED_SINKS, restrictionEnded, restrictionOf } from "./chat-restriction.js";
 import { ToolChainAnalyzer, type SendClearance, type ToolChainState } from "./tool-chain.js";
 import { restoreLastBlockedFingerprint } from "./consent-store.js";
 import { emitPreScoreChainAudit } from "./threat-audit-events.js";
@@ -45,7 +48,17 @@ export interface ThreatEngineState {
    *  missing means "none recorded", and a restricted session restored that way
    *  falls back to the conservative deny-all-external behavior. */
   implicatedSinks?: string[];
+  /** The chat's kept restriction this state follows (chat-restriction.ts), the
+   *  evidence found after it began, and whether any of it names no site.
+   *  Optional for the same reason. */
+  restrictionId?: string;
+  lateEvidence?: string[];
+  unattributed?: boolean;
 }
+
+/** What a restriction is grounded on. `unattributed`: sites are named, but some
+ *  of the evidence names none, so the sites do not bound it. */
+export interface RestrictionEvidence { types: string[]; sinks: string[]; unattributed?: boolean }
 
 /** Registrable domain (eTLD+1) of an external sink target, or the bare
  *  lowercased hostname when eTLD+1 does not apply (IP literals, single-label
@@ -54,7 +67,8 @@ export interface ThreatEngineState {
  *  function so implicated-sink matching can never drift. */
 export function externalSinkDomain(target: string): string | null {
   try {
-    const host = new URL(target).hostname;
+    const name = new URL(target).hostname;
+    const host = ipv4WithinIPv6(name) ?? name;
     if (!host) return null;
     return registrableDomain(host) ?? host.toLowerCase();
   } catch {
@@ -86,7 +100,10 @@ export class ThreatEngine {
    *  -in-output and canary evidence has no attributable sink, so a session
    *  restricted on those alone keeps the conservative deny-all behavior. */
   private implicatedSinks = new Set<string>();
-  private static readonly MAX_IMPLICATED_SINKS = 50;
+  private restrictionId: string | undefined;
+  private lateEvidence = new Set<string>();
+  /** An exfiltration whose site could not be told. */
+  private unattributed = false;
 
   /** Mark the next `durationMs` window as user-consented. Chat entrypoint
    *  calls this when the user message has attachments + directive language
@@ -120,6 +137,7 @@ export class ThreatEngine {
     // for. Rotated only on breach recovery — see adoptSessionCanaries for what
     // per-turn and per-session minting cost.
     this.canaries = adoptSessionCanaries(this.sessionId);
+    this.followRestriction();
   }
 
   /** Get canary tokens for system prompt injection */
@@ -133,6 +151,9 @@ export class ThreatEngine {
       chain: this.chain.snapshot(),
       canaries: [...this.canaries],
       implicatedSinks: [...this.implicatedSinks],
+      ...(this.restrictionId ? { restrictionId: this.restrictionId } : {}),
+      ...(this.lateEvidence.size > 0 ? { lateEvidence: [...this.lateEvidence] } : {}),
+      ...(this.unattributed ? { unattributed: true } : {}),
     };
   }
 
@@ -146,19 +167,27 @@ export class ThreatEngine {
     // deny-all-external while restricted).
     if (state.implicatedSinks !== undefined) {
       if (!Array.isArray(state.implicatedSinks)
-        || state.implicatedSinks.length > ThreatEngine.MAX_IMPLICATED_SINKS
+        || state.implicatedSinks.length > MAX_IMPLICATED_SINKS
         || state.implicatedSinks.some(d => typeof d !== "string" || !d || d.length > 253)) {
         throw new Error("invalid persisted implicated-sink state");
       }
     }
+    if (state.lateEvidence !== undefined
+      && (!Array.isArray(state.lateEvidence) || state.lateEvidence.some(t => typeof t !== "string"))) {
+      throw new Error("invalid persisted late-evidence state");
+    }
     this.scorer.restore(state.scorer);
     this.chain.restore(state.chain);
     this.implicatedSinks = new Set(state.implicatedSinks ?? []);
+    this.restrictionId = state.restrictionId;
+    this.lateEvidence = new Set(state.lateEvidence ?? []);
+    this.unattributed = state.unattributed === true;
     this.canaries = [...state.canaries];
     registerSessionCanaries(this.sessionId, this.canaries);
     if (state.chain.lastBlockedFingerprint && state.chain.lastBlockedAt !== null) {
       restoreLastBlockedFingerprint(this.sessionId, state.chain.lastBlockedFingerprint, state.chain.lastBlockedAt);
     }
+    this.followRestriction();
   }
 
   /**
@@ -177,6 +206,9 @@ export class ThreatEngine {
     threatLevel: ThreatLevel;
     threatScore: number;
     dataLabels: DataLabel[];
+    /** The result itself is evidence of a leak, found in a chat already
+     *  restricted: not scored, but noted, and its result is withheld. */
+    lateEvidence?: boolean;
   } {
     // Classify the data in the result
     const classification = classifyData(result);
@@ -187,7 +219,7 @@ export class ThreatEngine {
     // decay clock, so re-scoring symptoms of the restriction itself would keep
     // it from ever lifting in-session (live failure 2026-06-23 — a flail spent
     // its whole turn budget re-tripping its own restriction).
-    const alreadyRestricted = this.scorer.isRestricted();
+    const alreadyRestricted = this.isRestricted();
 
     // Chain analysis (exfiltration)
     const chainResult = this.chain.recordAndAnalyze(toolName, args, classification, clearance, allowed);
@@ -204,11 +236,11 @@ export class ThreatEngine {
       // denying the entire external internet. Recorded even while already
       // restricted (it only tightens the scoped set; it does not touch the
       // scorer, so it cannot reset the recovery clock).
-      if (chainResult.exfil && this.implicatedSinks.size < ThreatEngine.MAX_IMPLICATED_SINKS) {
-        const sinkDomain = externalSinkDomain(chainResult.exfil.sink.target);
-        if (sinkDomain) this.implicatedSinks.add(sinkDomain);
-      }
-      if (!alreadyRestricted) this.scorer.record("exfiltration", THREAT_SCORES.exfiltration_pattern, chainResult.reason!);
+      const sinkDomain = chainResult.exfil ? externalSinkDomain(chainResult.exfil.sink.target) : null;
+      if (sinkDomain && (this.implicatedSinks.has(sinkDomain) || this.implicatedSinks.size < MAX_IMPLICATED_SINKS)) this.implicatedSinks.add(sinkDomain);
+      else this.unattributed = true;
+      if (alreadyRestricted) this.lateEvidence.add("exfiltration");
+      else this.scorer.record("exfiltration", THREAT_SCORES.exfiltration_pattern, chainResult.reason!);
       this.audit.record({
         sessionId: this.sessionId,
         event: "exfiltration_detected",
@@ -226,6 +258,7 @@ export class ThreatEngine {
           recordLastBlockedFingerprint(this.sessionId, chainResult.blockedFingerprint!);
         }).catch(() => {});
       }
+      this.followRestriction();
       const status = this.scorer.getStatus();
       return {
         blocked: true,
@@ -251,6 +284,11 @@ export class ThreatEngine {
     // real session secret returning in a response is still caught as a canary.
     const ownStripped = stripExternalUntrusted(result);
     const leakLabels = ownStripped === result ? classification.labels : classifyData(ownStripped).labels;
+    const leaked = [
+      ...(leakLabels.includes("credentials") ? ["credential_in_output"] : []),
+      ...(leakLabels.includes("secrets") ? ["secrets_in_output"] : []),
+    ];
+    if (alreadyRestricted) for (const type of leaked) this.lateEvidence.add(type);
     if (!alreadyRestricted && leakLabels.includes("credentials")) {
       this.scorer.record("credential_in_output", THREAT_SCORES.credential_in_output, `Credentials detected in ${toolName} result`);
     }
@@ -260,11 +298,14 @@ export class ThreatEngine {
 
     // Successful tool execution that produced no new threat event → trust
     // regenerates. Drives the per-turn side of the decay-credit model so
-    // sessions that keep behaving don't carry old suspicion indefinitely.
+    // sessions that keep behaving don't carry old suspicion indefinitely. Not
+    // once restricted: harmless calls the agent chooses must not end what only
+    // quiet time or the owner may.
     const credentialFlag = classification.labels.includes("credentials") || classification.labels.includes("secrets");
-    if (allowed && !credentialFlag) {
+    if (allowed && !credentialFlag && !alreadyRestricted) {
       this.scorer.recordSuccessfulTurn();
     }
+    this.followRestriction();
 
     // Audit the call
     this.audit.record({
@@ -284,6 +325,7 @@ export class ThreatEngine {
       threatLevel: finalStatus.level,
       threatScore: finalStatus.score,
       dataLabels: classification.labels,
+      ...(alreadyRestricted && leaked.length > 0 ? { lateEvidence: true } : {}),
     };
   }
 
@@ -313,8 +355,43 @@ export class ThreatEngine {
 
   /** Is the session currently in restricted mode? */
   isRestricted(): boolean {
-    this.latchOutsideBreach();
+    this.followRestriction();
     return this.scorer.isRestricted();
+  }
+
+  /** Bring this engine and the chat's kept restriction into line: one ended
+   *  elsewhere ends here, one begun elsewhere holds here, and what this engine
+   *  has recorded is kept for the next. */
+  private followRestriction(): void {
+    if (this.restrictionId && restrictionEnded(this.sessionId, this.restrictionId)) this.forgetEvidence();
+    const kept = restrictionOf(this.sessionId);
+    if (kept && kept.id !== this.restrictionId) {
+      for (const type of this.scorer.getEvidenceTypes()) this.lateEvidence.add(type);
+      this.scorer.adopt(kept.scorer);
+      this.restrictionId = kept.id;
+    } else if (kept && restrictionHold(kept.scorer) > restrictionHold(this.scorer.snapshot())) {
+      this.scorer.adopt(kept.scorer);
+    }
+    if (kept) {
+      for (const sink of kept.sinks) this.implicatedSinks.add(sink);
+      for (const type of evidenceOf(kept)) if (!this.scorer.getEvidenceTypes().includes(type)) this.lateEvidence.add(type);
+      this.unattributed ||= kept.unattributed;
+    }
+    this.latchOutsideBreach();
+    if (!this.scorer.isRestricted()) return;
+    this.restrictionId ??= randomUUID();
+    keepRestriction(this.sessionId, {
+      id: this.restrictionId, scorer: this.scorer.snapshot(), sinks: [...this.implicatedSinks],
+      late: [...this.lateEvidence], unattributed: this.unattributed,
+    });
+  }
+
+  private forgetEvidence(): void {
+    this.scorer.reset();
+    this.implicatedSinks.clear();
+    this.lateEvidence.clear();
+    this.unattributed = false;
+    this.restrictionId = undefined;
   }
 
   /** A canary caught leaving through a tool, the browser or the shared
@@ -353,8 +430,11 @@ export class ThreatEngine {
    */
   approveRecovery(reason: string): { recovered: boolean } {
     const old = this.canaries;
+    this.followRestriction();
     const recovered = this.scorer.clearConfirmedBreach();
     clearSessionBreach(this.sessionId);
+    endRestriction(this.sessionId, this.restrictionId);
+    this.restrictionId = undefined;
     // Burn the leaked tokens: mint fresh, register, and adopt into the set this
     // engine embeds in the system prompt + watches in checkOutput.
     this.canaries = rotateCanaries(this.sessionId);
@@ -363,6 +443,7 @@ export class ThreatEngine {
     let safeReason = reason;
     for (const c of old) safeReason = safeReason.split(c).join("[redacted-canary]");
     recordCanaryRecoveryAudit(this.sessionId, safeReason);
+    this.followRestriction();
     return { recovered };
   }
 
@@ -371,17 +452,20 @@ export class ThreatEngine {
    *  evidence has no attributable external destination). The tool-policy pack
    *  uses this to scope the deny to implicated sinks and to tell the user the
    *  true cause instead of a fake network failure. */
-  getRestrictionEvidence(): { types: string[]; sinks: string[] } {
-    this.latchOutsideBreach();
-    return { types: this.scorer.getEvidenceTypes(), sinks: [...this.implicatedSinks] };
+  getRestrictionEvidence(): RestrictionEvidence {
+    this.followRestriction();
+    const types = [...new Set([...this.scorer.getEvidenceTypes(), ...this.lateEvidence])];
+    const sinks = [...this.implicatedSinks];
+    const unattributed = this.unattributed || types.some((type) => type !== "exfiltration");
+    return { types, sinks, ...(sinks.length > 0 && unattributed ? { unattributed: true } : {}) };
   }
 
   /** Reset for new session */
   reset(newSessionId?: string): void {
     this.chain.reset();
-    this.scorer.reset();
     clearSessionBreach(this.sessionId);
-    this.implicatedSinks.clear();
+    endRestriction(this.sessionId, this.restrictionId);
+    this.forgetEvidence();
     if (newSessionId) this.sessionId = newSessionId;
     this.canaries = adoptSessionCanaries(this.sessionId);
   }

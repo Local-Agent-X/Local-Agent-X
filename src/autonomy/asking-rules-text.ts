@@ -93,7 +93,7 @@ const BY_NAME = `On a web page it goes by the button's name, in English: one cal
 
 // ── A personal agent ──
 
-const refusedInCommand = (arises: (kind: AskKind) => boolean): string => andList(named("refused", outcomeInCommand, arises));
+const refusedInCommand = (arises: (kind: AskKind) => boolean): string => semicolons(named("refused", outcomeInCommand, arises));
 
 /** In command, a run nobody watches still parks a key handed to a command
  *  (tool-execution/secret-env-approval.ts); its chat, and the owner's own
@@ -264,7 +264,7 @@ export function runAskingText(freed: BoundAgentFreedoms): { free: string; waits:
     return {
       free: `The user has put you in command: ${doings(COMMAND_ACTS)} yourself, as the work needs, without asking.`,
       waits: `What still waits for the user's approval: ${toAgent(semicolons([...named("asks", outcomeInCommand, agentKind), KEY_TO_COMMAND]))}. `
-        + `Refused, with nobody asked: ${refusedInCommand(agentKind)}; leave it and say so in your report.`,
+        + `Refused, with nobody asked: ${refusedInCommand(agentKind)}. Leave it and say so in your report.`,
     };
   }
   const profile = personalAgentProfile(freed.risks);

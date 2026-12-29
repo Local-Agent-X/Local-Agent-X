@@ -269,6 +269,8 @@ const GATES: Record<string, "later" | "asks" | "rule" | "agent"> = {
   "worktree-paths.ts sandbox": "rule",
   "learned-protocol-envelope.ts learned-protocol-envelope": "rule",
   "side-effect-journal.ts side-effect-journal": "rule",
+  // What it carries never leaves, whoever says yes.
+  "restricted-call-gate.ts threat": "rule",
   // The call ran, and only its result is held back.
   "audit-tool-call.ts threat": "rule",
   "audit-tool-call.ts plugin": "rule",

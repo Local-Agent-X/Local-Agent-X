@@ -77,7 +77,7 @@ export const USER_HINTS = {
    *  network failure: the destination was never contacted — the security layer
    *  blocked the call because of recorded evidence (the reason line names it). */
   threatRestricted:
-    "A security check is blocking external calls in this session because of earlier evidence (see the reason above) — this is not a network failure; the site was never contacted. Each outside call now asks you on a card first, or the restriction lifts on its own after quiet turns or time.",
+    "A security check is blocking external calls in this session because of earlier evidence (see the reason above) — this is not a network failure; the site was never contacted. Each outside call it covers now asks you on a card first.",
   /** The result of an outside call is withheld by the session restriction. Not
    *  `threatRestricted`: this call may have gone out, so nothing here may say
    *  the site was never contacted. */

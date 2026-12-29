@@ -117,7 +117,7 @@ describe("the recovery reaches the model", () => {
         { toolMap, security: undefined as never, callContext: "api", threatEngine: restricted, sessionId: "contract-threat-sess" },
       );
       expect(r.status).toBe("blocked");
-      expect(r.metadata?.recovery).toMatch(/Continue with work that does not need them/);
+      expect(r.metadata?.recovery).toMatch(/Continue the rest of the task without it/);
     });
   });
 });

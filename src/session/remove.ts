@@ -29,6 +29,7 @@ import { repointFile } from "../memory/index-sync.js";
 import type { SessionMetadata } from "../memory/session-metadata-cache.js";
 import { isHiddenFromChatLists } from "../memory/synthetic-sessions.js";
 import { tombstoneErasedSession } from "../sync/session-tombstones.js";
+import { forgetRestriction } from "../threat/chat-restriction.js";
 import type { Session } from "../types.js";
 import { parseMessagingSessionTarget } from "./channel-registry.js";
 
@@ -139,6 +140,7 @@ async function eraseLocalCopies(deps: ChatRemovalDeps, id: string): Promise<bool
   // Wait out a pending write, then forget the cached copy so nothing saves it back.
   await deps.flushSession(id);
   deps.dropSession(id);
+  forgetRestriction(id);
   const transcripts = deps.sessionStore.erase(id);
   for (const p of transcripts) deps.memoryIndex.forgetChunksAtPath(p);
   const summary = join(deps.dataDir, "memory", "session-summaries", `${id}.md`);

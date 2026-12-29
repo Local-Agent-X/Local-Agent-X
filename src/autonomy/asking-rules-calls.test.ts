@@ -136,7 +136,7 @@ const KIND_CALLS: Partial<Record<AskKind, (sessionId: string) => Call>> = {
 };
 /** Put to a person where one is watching, refused where nobody is. */
 const REFUSED_UNWATCHED: readonly AskKind[] = ["override"];
-const NOT_CALLED: readonly AskKind[] = ["secret-out", "human-check", "planted-text", "repeat-order", "app-outdated", "first-contact"];
+const NOT_CALLED: readonly AskKind[] = ["secret-out", "human-check", "planted-text", "repeat-order", "app-outdated", "first-contact", "leak-restriction"];
 
 /** The items of a "; " list in a text, after `lead`, up to its full stop. */
 function items(text: string, lead: string): string[] {

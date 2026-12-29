@@ -74,6 +74,7 @@ export const ASK_TEXTS: Record<AskKind, string> = {
   "unattended-shell": "running a command outside the sandbox with nobody watching",
   "planted-text": PLANTED,
   "secret-out": "sending out a password, a key or personal data",
+  "leak-restriction": "an outside call after this chat may have leaked something",
   "money": PAYS,
   "repeat-order": PAYS,
   "app-outdated": PAYS,

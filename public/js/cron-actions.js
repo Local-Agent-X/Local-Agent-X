@@ -87,7 +87,7 @@ async function addCronJob() {
     if (!sched.ok) { alert(sched.error || 'Please set a valid schedule.'); return; }
     const provider = document.getElementById('new-cron-provider')?.value || '';
     const model = (provider && document.getElementById('new-cron-model')?.value) || '';
-    const profile = document.getElementById('new-cron-profile')?.value || '';
+    const profile = document.querySelector('#new-cron-profile input:checked')?.value || '';
     const imageEngine = missionImageEngine('new-cron-image-engine');
     const body = { name, schedule: sched.schedule, prompt };
     if (provider) body.provider = provider;

@@ -1,8 +1,8 @@
 /**
  * The self_edit changes held for a person's review even when every gate
  * passed: a change to the security, tool-policy or auth layer (or the gates
- * themselves), secret-shaped content staged into the tree, and a change most
- * of the skeptics refuted. The branch is kept on disk; main is untouched.
+ * themselves), secret-shaped content staged into the tree, a change to this
+ * repo's own checks, and a change most of the skeptics refuted. The branch is kept on disk; main is untouched.
  */
 import { getMergeDeltaDiff, getMergeDeltaFiles, securitySensitiveChangedFiles } from "../agency/worktree.js";
 import { scanWorktreeForStagedSecrets } from "./exfil-scan.js";
@@ -87,6 +87,17 @@ export async function heldForReview(name: string, worktreePath: string, mergeInf
       `Auto-merge is BLOCKED — a prompt-injected subprocess could be staging a credential ` +
       `for exfiltration. Review the diff before merging (false positives are possible — e.g. ` +
       `a test fixture or an edit to the secret-pattern catalog itself):`);
+  }
+
+  // The gates above ran under the checks as this change left them, so a change
+  // to the checks is for a person to pass (agency/loosened-checks.ts).
+  const checkFacts = done.checkFacts ?? [];
+  if (checkFacts.length > 0) {
+    logger.warn(`[self-edit.sandbox] this repo's own checks changed — holding merge for human review: ${checkFacts.join("; ")}`);
+    return held(done, mergeInfo,
+      `Gates passed, but this self_edit changes this repo's own checks:\n` +
+      checkFacts.map(f => `    - ${f}`).join("\n") + `\n\n` +
+      `Auto-merge is BLOCKED — a change to what checks this code requires explicit human review.`);
   }
   return null;
 }

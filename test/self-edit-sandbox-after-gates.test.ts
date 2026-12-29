@@ -170,7 +170,7 @@ describe("self_edit after its gates", () => {
     expect(listMergeRecords()).toEqual([]);
   });
 
-  it("a merge that suppressed a check says so in its report", async () => {
+  it("a change that suppressed a check is held, main untouched, and its report says so", async () => {
     vi.mocked(runSurgeon).mockImplementation(async (path) => {
       writeFileSync(join(path, "feature.ts"), "// @ts-ignore\nexport const f = 1;\n");
       return {} as Awaited<ReturnType<typeof runSurgeon>>;
@@ -178,7 +178,11 @@ describe("self_edit after its gates", () => {
     const res = await selfEdit("suppresses");
     expect(res.checkFacts).toEqual(["1 more line with `@ts-ignore` (feature.ts)"]);
     expect(formatSandboxResult(res)).toContain("1 more line with `@ts-ignore` (feature.ts)");
-    expect(formatSandboxResult(res)).toContain("self_edit");
+    expect(res).toMatchObject({ ok: false, heldForReview: true, filesMerged: null });
+    expect(formatSandboxResult(res)).toContain("[HELD] self_edit");
+    expect(mainAt()).toBe(before);
+    expect(rebuilds).toEqual([]);
+    await removeTestRoot(worktreeDir(res.branchName));
   });
 
   it("a merge that builds stays on main, and a crash at the next start undoes it", async () => {

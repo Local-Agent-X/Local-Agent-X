@@ -149,7 +149,10 @@ Verified: `npm run build` clean; both new suites green.
   refuse — security, tool-policy, auth, the self-edit/worktree pipeline
   itself, config, secrets, and the rest of the boot-critical core), the merge
   is HELD (`heldForReview`), the branch preserved, and the result prints the
-  exact `git diff`/`git merge` commands for a human.
+  exact `git diff`/`git merge` commands for a human. A merge delta that
+  changes this repo's own checks (`src/agency/loosened-checks.ts`: a lint,
+  type-check, test or CI config, a suppressing comment, a raised ratchet
+  entry) is held the same way.
 - **Chunk 7 — Orphan junction boot sweep (#11).** `sweepOrphanWorktreeJunctions`
   (worktree.ts) unlinks junctions in every `%TEMP%/lax-worktrees/*` orphan,
   removes the now-safe dir, then `git worktree prune` — wired into

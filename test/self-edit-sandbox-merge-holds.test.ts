@@ -256,7 +256,7 @@ describe("self_edit stops before the merge", () => {
     expect(onBranch(res, "feature.txt")).toBe("new");
   });
 
-  it("what a change did to this repo's own checks is in the report, whether a gate stopped it or the skeptics did", async () => {
+  it("what a change did to this repo's own checks is in the report, whether a gate stopped it or it was held before the skeptics read it", async () => {
     const loosened = "1 more line with `@ts-ignore` (src/greeting.ts)";
     surgeonDoes((worktree) => writeFileSync(join(worktree, "src", "greeting.ts"), "// @ts-ignore\nexport const greeting = 2;\n"));
 
@@ -266,10 +266,12 @@ describe("self_edit stops before the merge", () => {
     expect(failed).toMatchObject({ failure: "Tests: 1 test fails", checkFacts: [loosened] });
     expect(formatSandboxResult(failed)).toContain(loosened);
 
-    refutationAnswers(true, "2/3 skeptics refuted");
-    const refuted = await selfEdit("suppresses, and is refuted");
-    expectNothingLanded(refuted);
-    expect(formatSandboxResult(refuted)).toContain(loosened);
+    vi.mocked(refuteSelfEditMerge).mockClear();
+    const held = await selfEdit("suppresses, and passes the gates");
+    expectNothingLanded(held);
+    expect(held).toMatchObject({ heldForReview: true, checkFacts: [loosened] });
+    expect(formatSandboxResult(held)).toContain(loosened);
+    expect(refuteSelfEditMerge).not.toHaveBeenCalled();
   });
 
   it("a stop asked for while the skeptics read keeps the change off main", async () => {

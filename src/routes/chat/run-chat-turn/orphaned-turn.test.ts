@@ -41,7 +41,7 @@ function chatCtx() {
       if (!sessions.has(id)) sessions.set(id, { id, title: "New Chat", messages: [], createdAt: 0, updatedAt: 0 } as Session);
       return sessions.get(id)!;
     },
-    saveSession,
+    saveSession, dataDir: "unused",
     memoryManager: { persistTurn: vi.fn(async () => undefined) },
   };
   return { ctx: ctx as never, sessions, saveSession };

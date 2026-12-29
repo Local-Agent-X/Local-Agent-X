@@ -25,7 +25,8 @@
 //   a queued message    the release of any of the above, or the end of an op
 //   a compact           each turn waits COMPACTION_HOLD_MAX_MS for it at most
 // A process that dies takes all of these with it. What is on disk is its op: one
-// that was submitted is recovered, one that was not is saved as not answered.
+// that was submitted is recovered, one that was not is saved as not answered, and
+// one that had ended is saved if its chat was not yet (ops/unsaved-turns.ts).
 //
 // Policy at the chat route:
 //   - No active turn → acquire + run

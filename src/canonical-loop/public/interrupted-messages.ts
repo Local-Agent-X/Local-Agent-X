@@ -3,11 +3,14 @@
  *
  * Such a turn's op is recovered and carries on, and its chat is saved only once
  * it ended (routes/chat/run-chat-turn/orphaned-turn.ts). Until that save is done
- * the message is on the op's rows alone, under the ids its sender gave it.
+ * the message is on the op's rows alone, under the ids its sender gave it. So it
+ * is for a turn that ended, when the process died before its chat was saved
+ * (ops/unsaved-turns.ts).
  */
 import { opIdsOnDisk, opIdsWhere } from "../../ops/op-index.js";
 import { readOp } from "../../ops/op-store.js";
 import { OP_TYPE } from "../../ops/op-types.js";
+import { unsavedTurnIds } from "../../ops/unsaved-turns.js";
 import type { Op } from "../../ops/types.js";
 import { messageIdsOf } from "../../broker-transport/vendor/message-ids.js";
 import { createLogger } from "../../logger.js";
@@ -18,7 +21,7 @@ import { isSeededHistoryRow } from "./message-ids.js";
 
 const logger = createLogger("canonical-loop.interrupted-messages");
 
-interface InterruptedTurn { opId: string; sessionId: string; ids: ReadonlySet<string> }
+interface InterruptedTurn { opId: string; sessionId: string; ids: ReadonlySet<string>; unsaved: boolean }
 
 /** The ops on disk before this process took any message. One written since is
  *  this process's own, however early it came. */
@@ -35,12 +38,13 @@ export function noteTurnsFromBefore(): void {
 }
 
 function interruptedTurns(): InterruptedTurn[] {
+  const unsaved = new Set(unsavedTurnIds());
   const open = opIdsWhere((op) => op.open && op.type === OP_TYPE.chatTurn);
-  return open.filter((opId) => fromBefore?.has(opId) ?? true).flatMap((opId) => {
+  return [...new Set([...open, ...unsaved])].filter((opId) => fromBefore?.has(opId) ?? true).flatMap((opId) => {
     try {
       const sessionId = readOp(opId)?.sessionId;
       const ids = new Set(readOpMessages(opId).filter((row) => !isSeededHistoryRow(row.messageId)).flatMap((row) => messageIdsOf(row.sentIds)));
-      return sessionId ? [{ opId, sessionId, ids }] : [];
+      return sessionId ? [{ opId, sessionId, ids, unsaved: unsaved.has(opId) }] : [];
     } catch (e) {
       logger.warn(`could not read the messages of ${opId}: ${(e as Error).message}`);
       return [];
@@ -53,7 +57,7 @@ export function messageOnInterruptedTurn(sessionId: string, ids: readonly string
   interrupted ??= interruptedTurns();
   return interrupted.some((turn) => {
     if (turn.sessionId !== sessionId || !ids.some((id) => turn.ids.has(id))) return false;
-    return saving.has(turn.opId) || isUnfinished(turn.opId);
+    return saving.has(turn.opId) || turn.unsaved || isUnfinished(turn.opId);
   });
 }
 
@@ -73,11 +77,11 @@ export function interruptedTurnSaving(opId: string): () => void {
 }
 
 /** The chat turns from before this process started that the restart sweep will
- *  carry on. The newest first. */
+ *  carry on, or that ended and only have to be saved. The newest first. */
 export function resumingChatTurns(): Array<{ opId: string; sessionId: string }> {
   interrupted ??= interruptedTurns();
   return interrupted.map((turn) => ({ ...turn, op: opNow(turn.opId) }))
-    .filter(({ op }) => sweepRecovers(op))
+    .filter(({ op, unsaved }) => sweepRecovers(op) || (unsaved && isTerminalState(op?.canonical?.state)))
     .sort((a, b) => (b.op?.createdAt ?? "").localeCompare(a.op?.createdAt ?? ""))
     .map(({ opId, sessionId }) => ({ opId, sessionId }));
 }

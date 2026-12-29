@@ -43,7 +43,7 @@ async function restarted() {
   const received = await import("../../../chat-ws/received-messages.js");
   const orphaned = await import("./orphaned-turn.js");
   orphaned.watchOrphanedChatTurns(() => ({
-    getOrCreateSession: () => session, saveSession: async () => {}, memoryManager: { persistTurn: async () => {} },
+    getOrCreateSession: () => session, dataDir: "unused", saveSession: async () => {}, memoryManager: { persistTurn: async () => {} },
     flushSession: () => new Promise<void>((r) => { saves.push(r); }),
   }) as never);
   return { ...lock, ...received, ...orphaned };

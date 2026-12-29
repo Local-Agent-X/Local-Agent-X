@@ -12,7 +12,9 @@
  *
  * Until then it holds its chat in the turn lock like any turn, so a message sent
  * meanwhile joins it, or replaces it, and never runs beside it. That hold ends
- * by itself (checkHolds) when nothing carries the turn on after all.
+ * by itself (checkHolds) when nothing carries the turn on after all. A turn that
+ * ended, with the process gone before its chat was written (ops/unsaved-turns.ts),
+ * holds it for as long as that save takes.
  *
  * A turn cut off before its op was submitted is carried on by nothing: its
  * message is saved into its chat as not answered (saveUnansweredTurns).
@@ -26,6 +28,7 @@ import { isSeededHistoryRow } from "../../../canonical-loop/public/message-ids.j
 import { readOp } from "../../../ops/op-store.js";
 import { opGaveChatBack } from "../../../ops/session-bridge.js";
 import { OP_TYPE } from "../../../ops/op-types.js";
+import { noteTurnSaved, noteTurnUnsaved } from "../../../ops/unsaved-turns.js";
 import { messageIdsOf } from "../../../broker-transport/vendor/message-ids.js";
 import { settleCompaction } from "../../../session/compaction-hold.js";
 import { erasedSessions } from "../../../sync/session-tombstones.js";
@@ -37,7 +40,7 @@ const logger = createLogger("routes.chat.orphaned-turn");
 /** Chat-turn ops a live runCanonicalChat in this process will save itself. */
 const owned = new Set<string>();
 
-export function claimChatTurn(opId: string): void { owned.add(opId); }
+export function claimChatTurn(opId: string): void { owned.add(opId); noteTurnUnsaved(opId); }
 export function releaseChatTurn(opId: string): void { owned.delete(opId); }
 
 /** Whether the chat already holds this op's rows (saved before, or by its owner). */
@@ -56,6 +59,7 @@ async function alreadySaved(op: Op, ctx: ServerContext): Promise<"saved" | "noth
 /** Fold an ended chat turn nobody here owns into its chat. */
 export async function saveOrphanedChatTurn(op: Op, finished: boolean, ctx: ServerContext): Promise<boolean> {
   if (op.type !== OP_TYPE.chatTurn || !op.sessionId || owned.has(op.id)) return false;
+  if (erasedSessions(join(ctx.dataDir, "sync-repo")).has(op.sessionId)) return false;
   if (await alreadySaved(op, ctx)) return false;
   const { persistTurnState } = await import("./canonical-run.js");
   const session = ctx.getOrCreateSession(op.sessionId);
@@ -100,13 +104,25 @@ export function holdInterruptedChats(): void {
   for (const { opId, sessionId } of resumingChatTurns()) {
     if (owned.has(opId)) continue;
     const slot = new AbortController();
-    if (!acquireTurn(sessionId, slot, RECOVERED_TURN)) { cancel(opId, "newer-turn"); continue; }
+    if (!acquireTurn(sessionId, slot, RECOVERED_TURN)) {
+      cancel(opId, "newer-turn");
+      saveIfOver(opId);
+      continue;
+    }
     holding.set(opId, { op: { id: opId, sessionId }, slot: slot.signal, carriedAt: Date.now() });
     slot.signal.addEventListener("abort", () => { cancel(opId, "turn-lock"); }, { once: true });
+    saveIfOver(opId);
   }
   if (holding.size === 0 || holdChecks) return;
   holdChecks = setInterval(checkHolds, HOLD_CHECK_MS);
   holdChecks.unref?.();
+}
+
+/** A turn that ended before this process started: no end of it will be told. */
+function saveIfOver(opId: string): void {
+  let op: Op | null = null;
+  try { op = readOp(opId); } catch { return; } // the checks on its hold see to it
+  if (op && isTerminalState(op.canonical?.state)) saveRecoveredTurn(op, op.canonical?.state === "succeeded");
 }
 
 /** One op that cannot be written to must not keep the other chats from theirs. */
@@ -162,6 +178,8 @@ function saveRecoveredTurn(op: Op, finished: boolean): void {
       if (!serverCtx) throw new Error("no server to save it with");
       const wrote = await saveOrphanedChatTurn(op, finished, serverCtx());
       if (wrote && op.sessionId) await serverCtx().flushSession(op.sessionId);
+      noteTurnSaved(op.id);
+      interruptedTurnGone(op.id);
     } catch (e) {
       logger.warn(`[orphaned-turn] could not save ${op.id}: ${(e as Error).message}`);
     } finally {

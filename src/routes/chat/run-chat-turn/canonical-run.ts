@@ -15,6 +15,7 @@ import { recordMessageProvenance } from "../../../memory/session-message-provena
 import type { SentMessageIds } from "../../../broker-transport/vendor/message-ids.js";
 import { markSentBy, type SentBy } from "../../../sent-by.js";
 import { opGaveChatBack } from "../../../ops/session-bridge.js";
+import { noteTurnSaved } from "../../../ops/unsaved-turns.js";
 import { markTurnFinishing, onTurnRelease } from "../../../session/turn-lock.js";
 import { learnableText, startedWithAppWords, takeTypedMidTurn } from "../../../session/turn-starter.js";
 import { appendTurnToSession } from "../append-turn.js";
@@ -114,6 +115,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
         terminalError,
         abortSignal,
       });
+      if (canonicalOpId) void ctx.flushSession(sessionId).then(() => noteTurnSaved(canonicalOpId));
       // Lets the chat replay know history fetched from now on holds this turn.
       markTurnPersisted(sessionId);
       // An autonomous build's chat picks itself back up after an error.

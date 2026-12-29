@@ -19,6 +19,7 @@ vi.mock("../../../canonical-loop/index.js", async (original) => ({
 
 import { appendOpMessage } from "../../../canonical-loop/store.js";
 import { readOp, writeOp } from "../../../ops/op-store.js";
+import { noteTurnSaved, noteTurnUnsaved, unsavedTurnIds } from "../../../ops/unsaved-turns.js";
 
 let n = 0, chat: string, opId: string, session: Session, flush: () => Promise<void>;
 const dataDir = mkdtempSync(join(tmpdir(), "lax-after-restart-"));
@@ -98,6 +99,47 @@ describe("a turn whose op was never submitted", () => {
     await app.saveUnansweredTurns(app.ctx);
     expect(readOp(opId)?.status).toBe("pending");
     expect(app.messageOnInterruptedTurn(chat, ["m-1"])).toBe(false);
+  });
+});
+
+describe("a turn that ended, whose chat was not saved before the process died", () => {
+  const ended = async (state = "succeeded") => {
+    onDisk(opId, { status: state === "succeeded" ? "completed" : state, canonical: { flagValue: true, state, sessionId: chat } });
+    appendOpMessage({ opId, turnIdx: 0, role: "assistant", createdAt: AT, seqInTurn: 1, messageId: `am-${opId}-0-1-a`, content: { text: "Booked." } });
+    noteTurnUnsaved(opId);
+    return restarted();
+  };
+
+  it("is saved into its chat, once, and holds the chat until then", async () => {
+    const app = await ended();
+    expect(app.messageOnInterruptedTurn(chat, ["m-1"])).toBe(true);
+    app.holdInterruptedChats();
+    expect(app.hasActiveTurn(chat)).toBe(true);
+    await vi.waitFor(() => expect(app.hasActiveTurn(chat)).toBe(false));
+    expect(text()).toBe("user: book the table\nassistant: Booked.");
+    expect(unsavedTurnIds()).not.toContain(opId);
+    session.messages = []; // the owner deleted them: they do not come back
+    const next = await restarted();
+    next.holdInterruptedChats();
+    expect(next.hasActiveTurn(chat)).toBe(false);
+  });
+
+  it("is saved as cut off when it was stopped, and beside a newer turn too", async () => {
+    const app = await ended("cancelled");
+    app.acquireTurn(chat, new AbortController(), "chat:xai");
+    app.holdInterruptedChats();
+    await vi.waitFor(() => expect(session.messages).toHaveLength(3));
+    expect(session.messages[2]).toHaveProperty("_interrupted", true);
+    app.releaseTurn(chat);
+  });
+
+  it("is kept for the next start when its chat could not be written", async () => {
+    flush = async () => { throw new Error("disk full"); };
+    const app = await ended();
+    app.holdInterruptedChats();
+    await vi.waitFor(() => expect(app.hasActiveTurn(chat)).toBe(false));
+    expect(unsavedTurnIds()).toContain(opId);
+    noteTurnSaved(opId);
   });
 });
 

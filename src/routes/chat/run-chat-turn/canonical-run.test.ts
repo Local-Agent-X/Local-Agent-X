@@ -311,7 +311,7 @@ describe("runCanonicalChat — terminal vs recovered stream errors", () => {
 	function runWith(events: ServerEvent[], streamedText: string) {
 		runChatViaCanonical.mockImplementationOnce(() => streamOf(events));
 		const session = { messages: [], updatedAt: 0 } as unknown as Session;
-		const ctx = { memoryManager: { persistTurn: vi.fn(async () => {}) }, saveSession: vi.fn() };
+		const ctx = { memoryManager: { persistTurn: vi.fn(async () => {}) }, saveSession: vi.fn(), flushSession: async () => {} };
 		const primaryEventProxy = vi.fn();
 		const wrappedOnEvent = vi.fn();
 		const run = runCanonicalChat({
@@ -391,7 +391,7 @@ describe("runCanonicalChat — terminal vs recovered stream errors", () => {
 		await runCanonicalChat({
 			message: "send the clip", sessionId: `sess-sent-${seq++}`, prepared: { model: "test-model", images: [] } as never,
 			sessionTools: [], session: { messages: [], updatedAt: 0 } as unknown as Session,
-			ctx: { memoryManager: { persistTurn: vi.fn(async () => {}) }, saveSession: vi.fn() } as never,
+			ctx: { memoryManager: { persistTurn: vi.fn(async () => {}) }, saveSession: vi.fn(), flushSession: async () => {} } as never,
 			requestRole: "owner" as never, channel: "web", threatEngine: {} as never, abortSignal: new AbortController().signal,
 			primaryEventProxy, wrappedOnEvent, emitSse: vi.fn(), getFullResponseText: () => "Here it is.",
 		});
@@ -464,7 +464,7 @@ describe("runCanonicalChat — marks the turn persisted for the chat replay", ()
 		});
 		const session = { messages: [], updatedAt: 0 } as unknown as Session;
 		let persistedAtDone: number | undefined | "unset" = "unset";
-		const ctx = { memoryManager: { persistTurn: vi.fn(async () => {}) }, saveSession: vi.fn() };
+		const ctx = { memoryManager: { persistTurn: vi.fn(async () => {}) }, saveSession: vi.fn(), flushSession: async () => {} };
 		await runCanonicalChat({
 			message: "hi",
 			sessionId,
@@ -508,7 +508,7 @@ describe("runCanonicalChat — media is queued for a bridge only on a messaging 
 			prepared: { model: "test-model", images: [] } as never,
 			sessionTools: [],
 			session: { messages: [], updatedAt: 0 } as unknown as Session,
-			ctx: { memoryManager: { persistTurn: vi.fn(async () => {}) }, saveSession: vi.fn() } as never,
+			ctx: { memoryManager: { persistTurn: vi.fn(async () => {}) }, saveSession: vi.fn(), flushSession: async () => {} } as never,
 			requestRole: "owner" as never,
 			channel: channel as ChannelId,
 			threatEngine: {} as never,
@@ -544,7 +544,7 @@ describe("runCanonicalChat — the turn is finishing by the time done goes out",
 				prepared: { model: "test-model", images: [] } as never,
 				sessionTools: [],
 				session: { messages: [], updatedAt: 0 } as unknown as Session,
-				ctx: { memoryManager: { persistTurn: vi.fn(async () => {}) }, saveSession: vi.fn() } as never,
+				ctx: { memoryManager: { persistTurn: vi.fn(async () => {}) }, saveSession: vi.fn(), flushSession: async () => {} } as never,
 				requestRole: "owner" as never,
 				channel: "mobile",
 				threatEngine: {} as never,
@@ -591,7 +591,7 @@ describe("runCanonicalChat — the part of the message memory may take as the us
 					prepared: { model: "test-model", images: [] } as never,
 					sessionTools: [],
 					session: { messages: [], updatedAt: 0 } as unknown as Session,
-					ctx: { memoryManager: { persistTurn }, saveSession: vi.fn() } as never,
+					ctx: { memoryManager: { persistTurn }, saveSession: vi.fn(), flushSession: async () => {} } as never,
 					requestRole: "owner" as never,
 					channel: "web",
 					threatEngine: {} as never,

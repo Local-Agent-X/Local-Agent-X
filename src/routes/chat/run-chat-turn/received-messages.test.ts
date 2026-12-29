@@ -6,15 +6,9 @@ import type { WebSocket } from "ws";
 import type { ServerEvent } from "../../../types.js";
 
 const approvals = vi.hoisted(() => ({ given: 0 }));
-vi.mock("./slash-interceptors.js", () => ({
-  answeredOutsideTurn: async ({ message, sessionId, sseSink, ctx }: { message: string; sessionId: string; sseSink: null | ((e: object) => void); ctx: { chatWs: { emit(id: string, e: object): void } } }) => {
-    if (!message.startsWith("/approve")) return false;
-    approvals.given++;
-    for (const event of [{ type: "stream", delta: "granted" }, { type: "done" }]) if (sseSink) sseSink(event); else ctx.chatWs.emit(sessionId, event);
-    return true;
-  },
-  expandSlash: async (m: string) => m,
-}));
+// A command's own work is scripted; which message is one, and how it is answered, is not.
+vi.mock("../../../threat/canaries.js", async (original) => ({ ...await original<typeof import("../../../threat/canaries.js")>(), recoverSessionBreach: () => false }));
+vi.mock("../../../chat-ws/app-message.js", async (original) => ({ ...await original<typeof import("../../../chat-ws/app-message.js")>(), isUserChat: () => false }));
 const prepare = vi.hoisted(() => vi.fn());
 vi.mock("./prepare-and-route.js", () => ({
   preparePerTurnRequest: prepare,
@@ -24,7 +18,7 @@ vi.mock("./prepare-and-route.js", () => ({
 }));
 vi.mock("../../../routing/index.js", () => ({ routeMessage: async () => ({ destination: "agent" }) }));
 vi.mock("../../../threat/threat-engine.js", () => ({ ThreatEngine: class { checkOutput() { return null; } markUserConsentFlow() {} } }));
-vi.mock("../../../threat/consent-store.js", () => ({ grantConsent: () => {}, getActiveConsent: () => null }));
+vi.mock("../../../threat/consent-store.js", () => ({ grantConsent: () => { approvals.given++; }, getActiveConsent: () => null, getLastBlockedFingerprint: () => null }));
 vi.mock("../system-prompt-augmentations.js", () => ({ augmentSystemPrompt: async () => {} }));
 vi.mock("../../../session/chat-title.js", async (original) => ({
   ...(await original<typeof import("../../../session/chat-title.js")>()), nameChatAtFirstMessage: () => {},
@@ -392,7 +386,7 @@ describe("what is remembered of a message that leaves the chat no row", () => {
     await phone.send(command);
     await settled();
     expect(approvals.given).toBe(1);
-    expect(phone.events("message_accepted")).toHaveLength(1);
+    expect(phone.events("message_accepted")).toHaveLength(2); // each time it was sent
   });
 
   it("a second copy of a queued message is in hand no longer, and is not queued later", async () => {

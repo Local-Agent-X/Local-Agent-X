@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ServerEvent } from "../../../types.js";
 
 vi.mock("../../../threat/consent-store.js", () => ({ grantConsent: vi.fn(), getLastBlockedFingerprint: vi.fn(() => null) }));
-vi.mock("../../../threat/canaries.js", () => ({ recoverSessionBreach: vi.fn(() => false) }));
+vi.mock("../../../threat/canaries.js", async (original) => ({ ...await original<typeof import("../../../threat/canaries.js")>(), recoverSessionBreach: vi.fn(() => false) }));
 const sent = vi.hoisted(() => [] as Array<{ sessionId: string; text: string | null }>);
 vi.mock("../../../chat-ws/app-message.js", () => ({
   isUserChat: (id: string) => !id.startsWith("cron-"),

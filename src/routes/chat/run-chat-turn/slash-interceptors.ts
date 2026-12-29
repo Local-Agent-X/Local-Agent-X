@@ -4,6 +4,7 @@ import type { RunChatTurnArgs, SseSink } from "./types.js";
 import { isUserChat, sendAppMessageWhenIdle } from "../../../chat-ws/app-message.js";
 import { roomStore } from "../../../rooms/room-store.js";
 import { acceptanceOnce } from "./acceptance.js";
+import { messageAnswered } from "../../../chat-ws/received-messages.js";
 import { parseSentMessageIds } from "../../../broker-transport/vendor/message-ids.js";
 import { sentByStarter } from "../../../session/sent-by-starter.js";
 
@@ -45,7 +46,10 @@ export async function answeredOutsideTurn(args: RunChatTurnArgs, message: string
     if (await takeRoomMessage(ctx, sessionId, message, () => (sseSink ? sseSink(done) : emitToChat(done)), parseSentMessageIds(args), ...(by ? [by] : []))) return true;
   }
   if (args.slashCommands === false) return false;
-  return (await handleApproveInTurn(message, sessionId, { sseSink, channel, emitToChat })).handled;
+  const { handled } = await handleApproveInTurn(message, sessionId, { sseSink, channel, emitToChat });
+  // It leaves the chat no row; a room's message does, and can be taken back.
+  if (handled) messageAnswered(sessionId, args);
+  return handled;
 }
 
 /**

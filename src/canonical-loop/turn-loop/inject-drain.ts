@@ -13,7 +13,7 @@ import type { OpMessageRow } from "../types.js";
 import { appendOpMessage, readOpMessages } from "../store.js";
 import { emit } from "../event-emitter.js";
 import { drainInjects, sentIdsOfInject } from "../../agent-loop/inject-queue.js";
-import { getSessionForOp } from "../../ops/session-bridge.js";
+import { getSessionForOp, hasGivenChatBack } from "../../ops/session-bridge.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { sentByStarter } from "../../session/sent-by-starter.js";
 import { APP_TURN, noteTypedMidTurn, ownerTurn } from "../../session/turn-starter.js";
@@ -83,7 +83,7 @@ export function drainInjectsIntoTurn(op: Op, turnIdx: number): void {
   const sessionId = getSessionForOp(op.id);
   const thinking = cutOffThinking.get(op.id);
   cutOffThinking.delete(op.id);
-  if (!sessionId) return;
+  if (!sessionId || hasGivenChatBack(op.id)) return;
   const injects = drainInjects(sessionId);
   if (injects.length === 0) return;
   // Pair this with chat-ws's `[ws-chat] inject queued sess=… id=…` enqueue

@@ -2,110 +2,22 @@
 // ./state.ts (2026-09-01): state.ts keeps the data
 // (activeChats, clients, run accumulators); this module owns everything
 // that SENDS — per-session event fan-out, the active_chats listing,
-// broadcast-to-all — plus terminateChat, which lives here because it both
-// drives the terminal broadcasts and feeds the CT-4 pending-stop drain
-// that broadcastActiveChats performs.
+// broadcast-to-all — plus terminateChat, which lives here because it drives
+// the terminal broadcasts.
 
 import type { ServerEvent } from "../types.js";
 import { serializeFrame, type GlobalFrame } from "./frames.js";
-import { hasChatHandlerPending } from "../ops/session-bridge.js";
 import { stopRecoveredTurn, stopTurn } from "../session/turn-lock.js";
+import { stopLine } from "../session/turn-order.js";
 import { isHiddenFromChatLists } from "../memory/synthetic-sessions.js";
 import { notifySessionEventObservers, sessionObserved } from "./session-event-observers.js";
 import { activeChats, browserClients, clients } from "./state.js";
 import { noteSent } from "./connection-log.js";
-import { stopQueuedInjects } from "../agent-loop/inject-queue.js";
-import { waitingMessageIds } from "./received-messages.js";
 
 // How long a terminated ActiveChat lingers before its buffer is swept.
 // Matches manager.onEvent's natural-`done` sweep (5 min) so a stopped chat
 // and a completed one are reclaimed on the same schedule.
 const CHAT_SWEEP_DELAY_MS = 5 * 60 * 1000;
-
-// ── Prep-window stop deferral (CT-4) ──────────────────────────────────────
-//
-// terminateChat needs an activeChats entry, but the entry is registered
-// ~30-200ms AFTER the chat frame is accepted (lifecycle.wireWsChat marks the
-// handler pending, runChatTurn preps, then installEventWiring → startChat).
-// A Stop landing in that window used to be a silent no-op while the client
-// had already painted [stopped] and closed the socket — loop and UI
-// permanently disagreed. (The inject race in the same window got a
-// pending-flag fix; stop never did.)
-//
-// A deferred stop is applied the instant the turn registers: startChat fires
-// broadcastActiveChats synchronously after activeChats.set, which drains the
-// map. If the prep turn dies BEFORE registering (missing credential, worker
-// redirect, a prepare/route throw — all early exits in
-// run-chat-turn/orchestrator.ts that end the turn with no ActiveChat),
-// lifecycle's finally clears the pending flag and the poll below discards
-// the stop — it must never linger and kill the user's NEXT legitimate turn
-// on the same session.
-
-const PENDING_STOP_POLL_MS = 25;
-// Backstop only (leaked pending counter). Prep is 30-200ms; a stop this old
-// no longer targets the turn the user saw — err on discarding.
-const PENDING_STOP_MAX_WAIT_MS = 30_000;
-
-interface PendingStop {
-  opts: TerminateOptions;
-  recordedAt: number;
-  poll: NodeJS.Timeout;
-}
-
-const pendingStops = new Map<string, PendingStop>();
-
-function recordPendingStop(sessionId: string, opts: TerminateOptions): void {
-  opts = { ...opts, deferred: true };
-  const existing = pendingStops.get(sessionId);
-  if (existing) { existing.opts = opts; return; } // second Stop in the window — keep the first poll
-  const poll = setInterval(() => checkPendingStop(sessionId), PENDING_STOP_POLL_MS);
-  poll.unref();
-  pendingStops.set(sessionId, { opts, recordedAt: Date.now(), poll });
-}
-
-/** Remove and return the pending stop, stopping its poll. */
-function takePendingStop(sessionId: string): PendingStop | undefined {
-  const entry = pendingStops.get(sessionId);
-  if (!entry) return undefined;
-  clearInterval(entry.poll);
-  pendingStops.delete(sessionId);
-  return entry;
-}
-
-function checkPendingStop(sessionId: string): void {
-  const chat = activeChats.get(sessionId);
-  if (chat && !chat.done) {
-    // Registered without a broadcast reaching us first — belt-and-suspenders;
-    // drainPendingStops via startChat's broadcastActiveChats normally wins.
-    const entry = takePendingStop(sessionId);
-    if (entry) terminateChat(sessionId, entry.opts);
-    return;
-  }
-  const entry = pendingStops.get(sessionId);
-  if (!entry) return;
-  // Pending flag dropped with no ActiveChat registered → the prep turn this
-  // stop targeted died on an early exit. Discard; applying it later would
-  // abort the user's next legitimate turn ("stop poisons the retry").
-  // A message that waits (a compact holds its turn) is still the one the stop is for.
-  const isOverdue = Date.now() - entry.recordedAt > PENDING_STOP_MAX_WAIT_MS && waitingMessageIds(sessionId).length === 0;
-  if (!hasChatHandlerPending(sessionId) || isOverdue) {
-    takePendingStop(sessionId);
-  }
-}
-
-function drainPendingStops(): void {
-  if (pendingStops.size === 0) return;
-  for (const sessionId of [...pendingStops.keys()]) {
-    const chat = activeChats.get(sessionId);
-    // Only a LIVE entry consumes the stop. A lingering `done` entry from the
-    // PREVIOUS turn (kept ~5 min for replay) must not — terminateChat would
-    // no-op on it and the stop would be lost while the stopped turn is still
-    // mid-prep.
-    if (!chat || chat.done) continue;
-    const entry = takePendingStop(sessionId);
-    if (entry) terminateChat(sessionId, entry.opts);
-  }
-}
 
 // Headless sessions must never reach a browser (their frames would render
 // into user chat). eval_ (routes/chat.ts randomId("eval")) is the LIVE case:
@@ -224,10 +136,6 @@ export function listActiveChatIds(): string[] {
 }
 
 export function broadcastActiveChats(): void {
-  // startChat calls this synchronously right after registering an ActiveChat,
-  // making it the earliest state-side hook to honor a stop that raced the
-  // registration (CT-4).
-  drainPendingStops();
   const payload = JSON.stringify({ type: "active_chats", sessionIds: listActiveChatIds() });
   for (const [ws] of clients) {
     if (ws.readyState === 1 /* OPEN */) {
@@ -282,8 +190,6 @@ export interface TerminateOptions {
    *  emits no error event (used by graceful-fail callers that only need
    *  the done). */
   errorMessage: string;
-  /** A stop pressed earlier, applied now that its turn registered. */
-  deferred?: true;
 }
 
 /**
@@ -297,22 +203,13 @@ export interface TerminateOptions {
  * session was unknown or already done.
  */
 export function terminateChat(sessionId: string, opts: TerminateOptions): boolean {
-  // Messages queued behind a stopped turn stay queued; one typed after the Stop does not.
-  if (opts.abort && !opts.deferred) stopQueuedInjects(sessionId);
+  // What does not run yet: a turn being prepared has no entry here, and those
+  // that wait stay queued or end (session/turn-order.ts). Only for the user's own
+  // Stop: a dying turn's failChat must not end the one after it.
+  const stoppedOneInLine = opts.abort && stopLine(sessionId);
   const chat = activeChats.get(sessionId);
   if (!chat || chat.done) {
-    // CT-4: no live entry, but a chat handler is mid-prep for this session —
-    // the turn exists, its ActiveChat just isn't registered yet. Defer the
-    // stop (see the pendingStops block above) instead of silently dropping
-    // it. Still returns false: nothing was live-terminated here.
-    //
-    // Only USER-initiated stops (abort:true) defer. failChat's transport
-    // terminals (abort:false) fire from orchestrator/lifecycle error paths
-    // while the pending flag is still up — deferring those would let a dying
-    // turn's failChat kill a concurrent second turn on the same session.
-    // With no registered entry there is nothing to fail; dropping is correct.
-    if (opts.abort && hasChatHandlerPending(sessionId)) recordPendingStop(sessionId, opts);
-    else if (opts.abort) stopRecoveredTurn(sessionId); // it has no chat entry
+    if (opts.abort && !stoppedOneInLine) stopRecoveredTurn(sessionId); // it has no chat entry
     return false;
   }
 

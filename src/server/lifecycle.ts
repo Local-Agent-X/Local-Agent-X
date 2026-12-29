@@ -124,7 +124,7 @@ export function wireWsChat(deps: {
   startInboxRecall(() => buildCtx().memoryIndex);
   // The user's connected calendars join LAX's own (src/calendar/connectors/).
   startCalendarConnectors();
-  chatWs.onChat(async (sessionId, message, attachments, meta, started) => {
+  chatWs.onChat(async (sessionId, message, attachments, meta, place) => {
     const _imgCount = (attachments || []).filter((a: any) => a?.isImage).length;
     console.log(`[chat-diag] lifecycle onChat sess=${sessionId.slice(-8)} len=${message.length}`);
     logger.info(`[ws-chat] onChat sess=${sessionId} msg_len=${message.length} atts=${(attachments || []).length} imgs=${_imgCount} → direct (no HTTP self-loop)`);
@@ -140,7 +140,7 @@ export function wireWsChat(deps: {
     // is unnecessary for WS callers — `sseSink: null` below. /api/chat remains
     // wired for non-WS callers (Telegram, WhatsApp, curl).
     //
-    // Until runChatTurn calls `started` the chat counts as pending
+    // Until its turn holds the chat's slot the message counts as pending
     // (chat-ws/chat-handler.ts), so a message sent during its prep is queued.
     try {
       const { runChatTurn } = await import("../routes/chat/run-chat-turn.js");
@@ -161,7 +161,7 @@ export function wireWsChat(deps: {
         ctx,
         requestRole: "operator",
         sseSink: null,
-        started,
+        place,
         // The broker bridge stamps phone frames origin:"mobile" (validated in
         // message-router); desktop/IDE clients carry no origin → "web".
         channel: meta?.channel ?? "web",

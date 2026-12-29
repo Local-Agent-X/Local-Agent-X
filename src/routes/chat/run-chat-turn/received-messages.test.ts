@@ -35,6 +35,12 @@ vi.mock("./canonical-run.js", () => ({
     input.wrappedOnEvent({ type: "done", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } } as ServerEvent);
     return { doneEmitted: true };
   },
+  // What a message stopped before its turn ran is saved with.
+  persistTurnState: async (input: { message: string; sentIds: object; interrupted?: boolean; session: { messages: object[] } }) => {
+    const row = { role: "user", content: input.message };
+    recordMessageProvenance(row, { sentIds: input.sentIds });
+    input.session.messages.push(row, { role: "assistant", content: "", _interrupted: input.interrupted });
+  },
 }));
 
 import { _resetInjectQueues, drainInjects } from "../../../agent-loop/inject-queue.js";
@@ -48,7 +54,9 @@ import { recordMessageProvenance } from "../../../memory/session-message-provena
 import { writeOp } from "../../../ops/op-store.js";
 import { onChatHandlersDone, releaseOpFromSession, setSessionMessageReader, trackOpForSession } from "../../../ops/session-bridge.js";
 import { holdTurnsDuring } from "../../../session/compaction-hold.js";
+import * as projectFolder from "../../../session/project-folder.js";
 import { getTurnRegistry, releaseTurn } from "../../../session/turn-lock.js";
+import { PREPARATION_MAX_MS } from "../../../session/turn-order.js";
 import { followRepeatedMessage } from "../repeated-message.js";
 import { runChatTurn } from "../run-chat-turn.js";
 
@@ -104,8 +112,8 @@ beforeEach(() => {
   turnCtx = ctx;
   setSessionMessageReader(() => { chatReads++; return session.messages as never; }, () => session.messages.length > 0 ? String(session.messages.length) : null);
   // As lifecycle.ts wires it.
-  setChatHandler((sessionId, message, attachments, meta, started) => {
-    const turn = runChatTurn({ sessionId, message, attachments: attachments as never, ctx, requestRole: "operator", sseSink: null, ...meta, started, projectId: undefined } as never);
+  setChatHandler((sessionId, message, attachments, meta, place) => {
+    const turn = runChatTurn({ sessionId, message, attachments: attachments as never, ctx, requestRole: "operator", sseSink: null, ...meta, place, projectId: undefined } as never);
     turns.push(turn);
     return turn;
   });
@@ -150,19 +158,20 @@ describe("a message sent while a compact holds the chat", () => {
     await settled();
   });
 
-  it("is stopped by a Stop, however long the compact takes", async () => {
+  it("is stopped by a Stop, however long the compact takes, and saved as a stopped message", async () => {
     vi.useFakeTimers();
     compactRuns();
     const phone = device();
     await phone.send({ type: "chat", message: "never mind", clientMessageId: "m-1" });
     await phone.send({ type: "stop" });
     await vi.advanceTimersByTimeAsync(45_000);
-    let aborted: boolean | undefined;
-    run.during = async () => { aborted = activeChats.get(chat)?.done; };
     await finishCompact();
     await vi.advanceTimersByTimeAsync(100);
     await Promise.all(turns);
-    expect(aborted).toBe(true);
+    expect(run.messages).toEqual([]);
+    expect(phone.events("error")).toEqual([expect.objectContaining({ message: "Stopped by user" })]);
+    expect(phone.events("done")).toHaveLength(1);
+    expect(session.messages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "user", content: "never mind" })]));
   });
 });
 
@@ -410,7 +419,8 @@ describe("a message queued when the user presses Stop", () => {
     await phone.send({ type: "stop" });
     await finishCompact();
     await quiet();
-    expect(run.messages).toEqual(["book the table"]); // stopped the moment it registers
+    expect(run.messages).toEqual([]); // saved as stopped, never run
+    expect(session.messages).toEqual([expect.objectContaining({ content: "book the table" }), expect.objectContaining({ _interrupted: true })]);
     expect(queued()).toEqual(["and a window seat"]);
   });
 
@@ -423,7 +433,7 @@ describe("a message queued when the user presses Stop", () => {
     await phone.send(typed("make it lunch", "i-2"));
     await finishCompact();
     await quiet();
-    expect(run.messages).toEqual(["book the table", "and a window seat", "make it lunch"]);
+    expect(run.messages).toEqual(["and a window seat", "make it lunch"]);
   });
 
   it("runs when the user sends it again", async () => {
@@ -435,7 +445,7 @@ describe("a message queued when the user presses Stop", () => {
     await phone.send(typed("and a window seat", "i-2"));
     await finishCompact();
     await quiet();
-    expect(run.messages).toEqual(["book the table", "and a window seat"]);
+    expect(run.messages).toEqual(["and a window seat"]);
   });
 });
 
@@ -681,5 +691,122 @@ describe("several messages while the first is not running yet", () => {
     await quiet();
     expect(kept()).toEqual(["one", "two"]);
     expect(phone.events("inject_queued")).toEqual([]);
+  });
+});
+
+describe("the chat's line, whichever way a message comes", () => {
+  const READY = { apiKey: "k", provider: "xai", model: "grok-4.7", tools: [], images: [], cleanHistory: [] };
+  const say = (message: string, clientMessageId: string) => ({ type: "chat", message, clientMessageId });
+  const inject = (message: string, injectId: string) => ({ type: "inject", message, injectId });
+  const kept = () => session.messages.filter((m) => (m as { role: string }).role === "user").map((m) => (m as { content: string }).content);
+  const quiet = async () => { for (let i = 0; i < 5; i++) { await settled(); await new Promise((r) => setTimeout(r, 20)); } };
+  /** An HTTP post, with what its caller hears. */
+  const post = (message: string, turnAbort?: AbortController) => {
+    const heard: ServerEvent[] = [];
+    const turn = runChatTurn({ sessionId: chat, message, attachments: [], ctx: turnCtx, requestRole: "operator", sseSink: (e: ServerEvent) => heard.push(e), projectId: undefined, ...(turnAbort ? { turnAbort } : {}) } as never);
+    turns.push(turn);
+    return { heard, turn };
+  };
+  const hangs = () => prepare.mockImplementationOnce(() => new Promise(() => {}));
+
+  it("answers posts, commands and typed messages in the order they came", async () => {
+    compactRuns();
+    const phone = device();
+    await phone.send(say("one", "m-1"));
+    await phone.send(inject("two", "i-2"));
+    post("three");
+    await phone.send(inject("four", "i-4"));
+    void phone.send(say("/five now", "m-5"));
+    await phone.send(inject("six", "i-6"));
+    await finishCompact();
+    await vi.waitFor(async () => { await quiet(); expect(kept()).toHaveLength(6); });
+    expect(kept().map((text) => /one|two|three|four|five|six/.exec(text)?.[0])).toEqual(["one", "two", "three", "four", "five", "six"]);
+  });
+
+  it("answers what is sent after a Stop, though the message it was pressed for is still ending", async () => {
+    let fail!: () => void;
+    prepare.mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new Error("late")); }));
+    const phone = device();
+    await phone.send(say("A", "m-a"));
+    await vi.waitFor(() => expect(fail).toBeTypeOf("function"));
+    await phone.send({ type: "stop" });
+    const late: Promise<unknown> = phone.send(say("B", "m-b"));
+    fail();
+    await late;
+    await quiet();
+    expect(run.messages).toEqual(["B"]);
+    expect(kept()).toEqual(["A", "B"]);
+  });
+
+  it("a Stop ends a preparation that hangs, keeps its message, and the next one is answered", async () => {
+    hangs();
+    const phone = device();
+    await phone.send({ type: "subscribe" });
+    await phone.send(say("A", "m-a"));
+    await vi.waitFor(() => expect(prepare).toHaveBeenCalled());
+    await phone.send({ type: "stop" });
+    await vi.waitFor(() => expect(kept()).toEqual(["A"]));
+    expect(phone.events("message_accepted")).toEqual([{ type: "message_accepted", clientMessageId: "m-a" }]);
+    expect(phone.events("done")).toHaveLength(1);
+    expect(getTurnRegistry().hasActiveTurn(chat)).toBe(false);
+    await phone.send(say("B", "m-b"));
+    await quiet();
+    expect(kept()).toEqual(["A", "B"]);
+    expect(run.messages).toEqual(["B"]);
+  });
+
+  it("a preparation that never ends is given up in time, said to have failed, and what waits is answered", async () => {
+    vi.useFakeTimers();
+    hangs();
+    const phone = device();
+    await phone.send(say("A", "m-a"));
+    await vi.advanceTimersByTimeAsync(100);
+    await phone.send(say("B", "m-b"));
+    await vi.advanceTimersByTimeAsync(PREPARATION_MAX_MS);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(phone.events("error").map((e) => (e as { message: string }).message)).toEqual([expect.stringContaining("could not be prepared")]);
+    expect(kept()).toEqual(["B"]);
+    expect(isInHand(chat, ["m-a"])).toBe(false); // and can be sent again
+  });
+
+  it("a Stop tells a caller whose post still waits, and saves nothing of it", async () => {
+    hangs();
+    const phone = device();
+    await phone.send(say("A", "m-a"));
+    const waiting = post("B");
+    await phone.send({ type: "stop" });
+    await waiting.turn;
+    expect(waiting.heard.map((e) => e.type === "error" ? e.message : e.type)).toEqual(["This turn was stopped before it started.", "done"]);
+    await quiet();
+    expect(kept()).toEqual(["A"]);
+  });
+
+  it("a caller with its own way to stop waits for nobody: it is refused, or stopped by it", async () => {
+    hangs();
+    await device().send(say("A", "m-a"));
+    expect(post("B", new AbortController()).heard.map((e) => e.type)).toEqual(["error", "done"]);
+    await device().send({ type: "stop" });
+    await vi.waitFor(() => expect(getTurnRegistry().hasActiveTurn(chat)).toBe(false));
+    await quiet();
+    hangs();
+    const stop = new AbortController();
+    const own = post("C", stop);
+    await new Promise((r) => setTimeout(r, 20));
+    stop.abort();
+    await own.turn;
+    expect(own.heard.map((e) => e.type)).toEqual(["error", "done"]);
+    expect(kept()).toEqual(["A"]);
+  });
+
+  it("goes on when a turn throws as it ends", async () => {
+    vi.spyOn(projectFolder, "takeBoundFolder").mockImplementationOnce(() => { throw new Error("no folder"); });
+    prepare.mockResolvedValue(READY);
+    const phone = device();
+    await phone.send(say("A", "m-a"));
+    await quiet();
+    expect(getTurnRegistry().hasActiveTurn(chat)).toBe(false);
+    await phone.send(say("B", "m-b"));
+    await quiet();
+    expect(kept()).toEqual(["A", "B"]);
   });
 });

@@ -37,7 +37,11 @@ interface EndedTurn {
 export async function windDownTurn(turn: EndedTurn): Promise<void> {
   const { sessionId, session, ctx, emitSse, doneEmitted, chatToken } = turn;
   // A folder bound during the turn (only a turn that ran could) is kept before the lock goes.
-  if (turn.lockHeld) { keepBoundFolder(session, ctx); turn.releaseTurnLock(); queueAfterChatSync(ctx); }
+  if (turn.lockHeld) {
+    try { keepBoundFolder(session, ctx); } catch (e) { logger.warn(`[chat] the folder bound in ${sessionId.slice(0, 16)} was not kept: ${(e as Error).message}`); }
+    turn.releaseTurnLock();
+    queueAfterChatSync(ctx);
+  }
   if (turn.onEventInstalled) ctx.setActiveOnEvent(sessionId, undefined);
   if (turn.runtimeInstalled) ctx.setActiveRuntime(sessionId, undefined);
   if (turn.retryCtxAttached) detachRetryContext(sessionId);

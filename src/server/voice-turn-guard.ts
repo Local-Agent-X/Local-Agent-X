@@ -123,7 +123,9 @@ export interface VoiceTurnSlot {
 }
 
 /**
- * Take the session's turn slot the way a typed message does: a running turn
+ * Take the session's turn slot, ahead of any message that is queued: the person
+ * is on the call, and would hear silence for as long as it stood in the chat's
+ * line (session/turn-order.ts). Taken the way a typed message does: a running turn
  * that has not committed anything is aborted and awaited (its rows are saved
  * before this one reads the thread); one that has is left alone, and null
  * comes back.

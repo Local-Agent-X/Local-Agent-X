@@ -14,7 +14,8 @@ import { markTurnPersisted } from "../../../chat-ws/state.js";
 import { recordMessageProvenance } from "../../../memory/session-message-provenance.js";
 import type { SentMessageIds } from "../../../broker-transport/vendor/message-ids.js";
 import { markSentBy, type SentBy } from "../../../sent-by.js";
-import { markTurnFinishing } from "../../../session/turn-lock.js";
+import { opGaveChatBack } from "../../../ops/session-bridge.js";
+import { markTurnFinishing, onTurnRelease } from "../../../session/turn-lock.js";
 import { learnableText, startedWithAppWords, takeTypedMidTurn } from "../../../session/turn-starter.js";
 import { appendTurnToSession } from "../append-turn.js";
 import { claimChatTurn, releaseChatTurn } from "./orphaned-turn.js";
@@ -163,6 +164,9 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
       if (ev.type === "chat_op_started" && typeof ev.opId === "string") {
         canonicalOpId = ev.opId;
         claimChatTurn(canonicalOpId); // saved by salvage below, not by orphaned-turn.ts
+        // Once the turn gave the chat back, an op of it that never ends is not
+        // what the next message waits for.
+        onTurnRelease(sessionId, () => opGaveChatBack(ev.opId), abortSignal);
       }
       if (ev.type === "stopped" && ev.firedBy === "iteration-budget") {
         iterationCheckpoint = true;

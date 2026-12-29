@@ -4,6 +4,7 @@ import type { ServerEvent } from "../../../types.js";
 import type { ChannelKind } from "../../../agent-request/types.js";
 import type { ChatMode } from "../../../session/mode.js";
 import type { TurnStarter } from "../../../session/turn-starter.js";
+import type { PlaceInLine } from "../../../session/turn-order.js";
 
 // Directive verbs that signal "the user is explicitly directing this
 // attachment to a destination" — when paired with attachments, this is
@@ -80,6 +81,7 @@ export interface RunChatTurnArgs {
    *  the op is queued: for a caller (server/caller-turn.ts), the worker's op
    *  is the op its turn ran as. */
   handedOff?: (opId: string) => void;
-  /** Called once the turn holds the chat and can be stopped (chat-ws/chat-handler.ts). */
-  started?: () => void;
+  /** The message's place among those of its chat, when whoever took it in took
+   *  one as it arrived (chat-ws/chat-handler.ts). Absent: it joins the line here. */
+  place?: PlaceInLine;
 }

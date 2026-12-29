@@ -24,6 +24,7 @@ import { failUnsubmittedOp, isHeldByScheduler, isLeaseExpired, isTerminalState, 
 import { interruptedTurnGone, interruptedTurnSaving, resumingChatTurns, unsubmittedChatTurns } from "../../../canonical-loop/public/interrupted-messages.js";
 import { isSeededHistoryRow } from "../../../canonical-loop/public/message-ids.js";
 import { readOp } from "../../../ops/op-store.js";
+import { opGaveChatBack } from "../../../ops/session-bridge.js";
 import { OP_TYPE } from "../../../ops/op-types.js";
 import { messageIdsOf } from "../../../broker-transport/vendor/message-ids.js";
 import { settleCompaction } from "../../../session/compaction-hold.js";
@@ -145,6 +146,7 @@ function holdIsOver(hold: RecoveredHold): string | null {
 function letGo(hold: RecoveredHold): void {
   holding.delete(hold.op.id);
   hold.saving?.saved();
+  opGaveChatBack(hold.op.id);
   releaseTurn(hold.op.sessionId, hold.slot);
 }
 

@@ -23,6 +23,7 @@ vi.mock("../canonical-loop/index.js", async (importOriginal) => ({
 
 import type { Session } from "../types.js";
 import { sentByOf } from "../sent-by.js";
+import { hasActiveTurn } from "../session/turn-lock.js";
 import { setupVoiceWs } from "./voice-ws.js";
 
 it.each([
@@ -41,4 +42,13 @@ it.each([
   if (attachments.length) expect(row.content).toContain("Denver");
   expect(sentByOf(row)).toEqual(by);
   expect(seen.options[0].sentBy).toEqual(by);
+});
+
+it("a spoken turn that throws gives its chat back", async () => {
+  await setupVoiceWs({
+    config: {}, dataDir: ".", secretsStore: { get: () => undefined }, getOrCreateSession: () => { throw new Error("unreadable"); }, saveSession: async () => {}, flushSession: async () => {},
+    memoryManager: { persistTurn: async () => {} }, allAgentTools: [], bridgeTools: [], activeOnEventBySession: new Map(),
+  } as unknown as Parameters<typeof setupVoiceWs>[0]);
+  await expect((seen.runner as VoiceTurnRunner)({ text: "hello", attachments: [], sessionId: "voice-throws", signal: new AbortController().signal, onDelta: () => {} } as unknown as Parameters<VoiceTurnRunner>[0])).rejects.toThrow("unreadable");
+  expect(hasActiveTurn("voice-throws")).toBe(false);
 });

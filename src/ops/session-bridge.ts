@@ -17,6 +17,8 @@ const logger = createLogger("workers.session-bridge");
 const opSession = new Map<string, string>();
 const sessionOps = new Map<string, Set<string>>();
 const opTask = new Map<string, string>();
+/** Live ops whose turn holds its chat no more. */
+const gaveChatBack = new Set<string>();
 
 /**
  * Per-session count of chat handlers that have been invoked but haven't yet
@@ -171,13 +173,6 @@ export function getOpTask(opId: string): string | undefined {
   return opTask.get(opId);
 }
 
-/**
- * Drop an op from the session map. Called by the canonical-loop
- * session-bridge-observer once an op reaches a terminal state so
- * `listOpsForSession` returns only currently-live ops. Without the drop,
- * completed ops bleed into the system-prompt augmentation that detects
- * "active background workers" and poisons every subsequent turn.
- */
 export function markChatHandlerPending(sessionId: string): void {
   if (!sessionId) return;
   pendingChatHandlers.set(sessionId, (pendingChatHandlers.get(sessionId) || 0) + 1);
@@ -203,22 +198,48 @@ export function hasChatHandlerPending(sessionId: string): boolean {
   return (pendingChatHandlers.get(sessionId) || 0) > 0;
 }
 
+/** The turn this op ran for holds its chat no more: an op that is stopped and
+ *  never ends is not one the chat's next message waits for, or is read by. The
+ *  op stays its session's while it lives (who may kill it, whose words it had). */
+export function opGaveChatBack(opId: string): void {
+  const sessionId = opSession.get(opId);
+  if (!sessionId) return;
+  gaveChatBack.add(opId);
+  runOnOpOver(sessionId);
+}
+
+export function hasGivenChatBack(opId: string): boolean {
+  return gaveChatBack.has(opId);
+}
+
+/**
+ * Drop an op from the session map. Called by the canonical-loop
+ * session-bridge-observer once an op reaches a terminal state so
+ * `listOpsForSession` returns only currently-live ops. Without the drop,
+ * completed ops bleed into the system-prompt augmentation that detects
+ * "active background workers" and poisons every subsequent turn.
+ */
 export function releaseOpFromSession(opId: string): void {
   const sessionId = opSession.get(opId);
   if (!sessionId) return;
   opSession.delete(opId);
+  gaveChatBack.delete(opId);
   const set = sessionOps.get(sessionId);
   if (set) {
     set.delete(opId);
     if (set.size === 0) sessionOps.delete(sessionId);
   }
   opTask.delete(opId);
+  runOnOpOver(sessionId);
+}
+
+function runOnOpOver(sessionId: string): void {
   const callbacks = onOpOver.get(sessionId) ?? [];
   onOpOver.delete(sessionId);
   for (const cb of callbacks) cb();
 }
 
-/** Run `cb` once, when one of the session's live ops is over. */
+/** Run `cb` once, when one of the session's live ops is over or gave the chat back. */
 export function onSessionOpOver(sessionId: string, cb: () => void): void {
   onOpOver.set(sessionId, [...(onOpOver.get(sessionId) ?? []), cb]);
 }

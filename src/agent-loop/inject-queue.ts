@@ -35,7 +35,19 @@ import { messageIdsOf, parseSentMessageIds, type SentMessageIds } from "../broke
  *  its own, and goes with their next message. */
 export interface InjectItem { id: string; text: string; attachments?: RawAttachment[]; clientMessageId?: string; typed?: true; composedByApp?: true; typedParts?: string[]; channel?: ChannelId; stoppedBehind?: true }
 
-const queues = new Map<string, InjectItem[]>();
+/** A message that is a turn of its own and waits for its move among the others
+ *  (session/turn-order.ts): the messages behind it are not read before it ran. */
+export interface WaitingTurn {
+  start(): void;
+  /** The owner pressed Stop. False: it ends there, and leaves the queue. */
+  staysBehindStop(): boolean;
+  stoppedBehind?: true;
+}
+const isTurn = (waiting: InjectItem | WaitingTurn): waiting is WaitingTurn => "start" in waiting;
+
+/** What waits in each chat, in the order it was sent. */
+const queues = new Map<string, Array<InjectItem | WaitingTurn>>();
+const messagesIn = (sessionId: string): InjectItem[] => (queues.get(sessionId) ?? []).filter((waiting) => !isTurn(waiting)) as InjectItem[];
 
 export function pushInject(sessionId: string, message: string, injectId?: string, attachments?: RawAttachment[], clientMessageId?: string, typed?: true, composedByApp?: true, typedParts?: string[], channel?: ChannelId): string {
   const id = injectId || randomUUID();
@@ -53,37 +65,59 @@ export function sentIdsOfInject(item: Pick<InjectItem, "id" | "clientMessageId">
   return parseSentMessageIds({ clientMessageId: item.clientMessageId, injectId: item.id });
 }
 
-/** Take the message that has waited longest, to start a turn with. */
-export function takeOldestInject(sessionId: string): InjectItem | undefined {
-  return queues.get(sessionId)?.shift();
+/** Put a turn behind what waits now. */
+export function pushWaitingTurn(sessionId: string, turn: WaitingTurn): void {
+  queues.set(sessionId, [...(queues.get(sessionId) ?? []), turn]);
 }
 
+/** It waits no longer. */
+export function dropWaitingTurn(sessionId: string, turn: WaitingTurn): void {
+  const q = queues.get(sessionId);
+  const at = q?.indexOf(turn) ?? -1;
+  if (at >= 0) q!.splice(at, 1);
+}
+
+/** Take what has waited longest: a turn, or a message to start one with. */
+export function takeOldestWaiting(sessionId: string): { turn: WaitingTurn } | { message: InjectItem } | undefined {
+  const oldest = queues.get(sessionId)?.shift();
+  if (!oldest) return undefined;
+  return isTurn(oldest) ? { turn: oldest } : { message: oldest };
+}
+
+/** The messages the running turn is to read: those sent before the next one that is a turn of its own. */
 export function drainInjects(sessionId: string): InjectItem[] {
-  const q = queues.get(sessionId);
-  if (!q || q.length === 0) return [];
-  const out = q.slice();
-  q.length = 0;
-  return out;
+  const q = queues.get(sessionId) ?? [];
+  const next = q.findIndex(isTurn);
+  return q.splice(0, next < 0 ? q.length : next) as InjectItem[];
 }
 
+/** Whether the running turn has messages to read ({@link drainInjects}). */
 export function hasInjects(sessionId: string): boolean {
-  const q = queues.get(sessionId);
-  return !!(q && q.length > 0);
+  const oldest = queues.get(sessionId)?.[0];
+  return oldest !== undefined && !isTurn(oldest);
+}
+
+/** Whether anything waits, for the running turn or for its own. */
+export function isAnythingWaiting(sessionId: string): boolean {
+  return (queues.get(sessionId)?.length ?? 0) > 0;
 }
 
 /** The owner pressed Stop: what waits now is not to start by itself. */
 export function stopQueuedInjects(sessionId: string): void {
-  for (const item of queues.get(sessionId) ?? []) item.stoppedBehind = true;
+  for (const waiting of [...queues.get(sessionId) ?? []]) {
+    if (isTurn(waiting) && !waiting.staysBehindStop()) dropWaitingTurn(sessionId, waiting);
+    else waiting.stoppedBehind = true;
+  }
 }
 
-/** Whether a message waits that may start a turn of its own once nothing runs. */
+/** Whether something waits that may start a turn of its own once nothing runs. */
 export function hasInjectToStart(sessionId: string): boolean {
   return (queues.get(sessionId) ?? []).some((item) => !item.stoppedBehind);
 }
 
 /** The id of the message still waiting in the queue that was sent under one of `ids`. */
 export function queuedInjectId(sessionId: string, ids: readonly string[]): string | undefined {
-  return queues.get(sessionId)?.find((item) => messageIdsOf(sentIdsOfInject(item)).some((id) => ids.includes(id)))?.id;
+  return messagesIn(sessionId).find((item) => messageIdsOf(sentIdsOfInject(item)).some((id) => ids.includes(id)))?.id;
 }
 
 /**
@@ -94,7 +128,7 @@ export function queuedInjectId(sessionId: string, ids: readonly string[]): strin
  * the running turn has already drained can be sent again.
  */
 export function queuedInjectWithText(sessionId: string, message: string): InjectItem | undefined {
-  return queues.get(sessionId)?.find(item => item.text === message);
+  return messagesIn(sessionId).find(item => item.text === message);
 }
 
 /**

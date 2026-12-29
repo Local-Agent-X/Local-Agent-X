@@ -19,9 +19,8 @@ import { messageIdsOf, parseSentMessageIds } from "../broker-transport/vendor/me
 import { parseChatMode } from "../session/mode.js";
 import { messageText } from "../session/stored-offer.js";
 import { typedPartsOf } from "../session/typed-parts.js";
-import { clearChatHandlerPending, hasChatHandlerPending, markChatHandlerPending, readRecentSessionMessages } from "../ops/session-bridge.js";
+import { readRecentSessionMessages } from "../ops/session-bridge.js";
 import { getLearningNoticesForSession, getMessageCountForSession } from "./state.js";
-import { hasInjects } from "../agent-loop/inject-queue.js";
 import { broadcastToSession, terminateChat } from "./broadcast.js";
 import { sendFrame } from "./frames.js";
 import { answerRepeated, forgetMessage, receiveMessage, replayWaitingMessages, waitingMessageIds } from "./received-messages.js";
@@ -33,6 +32,7 @@ import { handleIdeRuntimeError } from "./ide-runtime-error.js";
 import { handleInject } from "./inject-router.js";
 import type { RawAttachment } from "../agent-request/attachments.js";
 import { hasActiveTurn, isStopping } from "../session/turn-lock.js";
+import { isLineBusy, joinLine, type PlaceInLine } from "../session/turn-order.js";
 import { parseFrameOrigin } from "../channel-context.js";
 import { setEnforcedPlanMode, isEnforcedPlanMode } from "../canonical-loop/public/plan-ledger.js";
 import { clearSoftPlanMode } from "../tools/plan-tools.js";
@@ -289,17 +289,19 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
   // A message whose turn is still being prepared (or held by a compact) takes in
   // those behind it the same way. A turn of its own beside it would cut it off,
   // and one ahead of messages still waiting would be answered before them.
-  if (takesInMessages(sessionId) || ((hasChatHandlerPending(sessionId) || hasInjects(sessionId)) && !isCommand(sessionId, _msgText))) {
+  if (takesInMessages(sessionId) || (isLineBusy(sessionId) && !isCommand(sessionId, _msgText))) {
     ctx.subscriptions.add(sessionId); // so this socket receives the inject_* acks
     handleInject(sessionId, _msgText, (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId, _atts as RawAttachment[], clientMessageId, composedByApp(msg), undefined, typedParts, origin);
     return;
   }
-  // Pending from here: the steps below wait, and the next frame must not find the chat idle.
-  markChatHandlerPending(sessionId);
+  // Its place is taken here: the steps below wait, and the next frame must not
+  // get ahead of it. A command keeps the place it has among what waits.
+  const place = joinLine(sessionId, { staysBehindStop: true });
   try {
-    await startChatTurn({ ctx, sessionId, msg, text: _msgText, attachments: _atts, meta: { ...(origin ? { channel: origin } : {}), ...(clientMessageId ? { clientMessageId } : {}), typed: true, ...(composedByApp(msg) ? { composedByApp: true } : {}), ...(typedParts ? { typedParts } : {}) } });
-  } finally {
-    clearChatHandlerPending(sessionId);
+    await startChatTurn({ ctx, place, sessionId, msg, text: _msgText, attachments: _atts, meta: { ...(origin ? { channel: origin } : {}), ...(clientMessageId ? { clientMessageId } : {}), typed: true, ...(composedByApp(msg) ? { composedByApp: true } : {}), ...(typedParts ? { typedParts } : {}) } });
+  } catch (e) {
+    place.left();
+    throw e;
   }
 }
 
@@ -314,7 +316,7 @@ function isCommand(sessionId: string, text: string): boolean {
 }
 
 /** Hand the message to the chat handler, with what the frame says of its chat. */
-async function startChatTurn({ ctx, sessionId, msg, text, attachments, meta }: { ctx: RouterContext; sessionId: string; msg: Record<string, unknown>; text: string; attachments: unknown[]; meta: ChatFrameMeta }): Promise<void> {
+async function startChatTurn({ ctx, place, sessionId, msg, text, attachments, meta }: { ctx: RouterContext; place: PlaceInLine; sessionId: string; msg: Record<string, unknown>; text: string; attachments: unknown[]; meta: ChatFrameMeta }): Promise<void> {
   // Stamp the chat's current project onto the session so agent_* tool
   // calls auto-scope. The web client sends projectId on every chat message
   // (null when the chat is in no project). A client with no project UI
@@ -347,8 +349,8 @@ async function startChatTurn({ ctx, sessionId, msg, text, attachments, meta }: {
   // session has no messages yet.
   const mode = parseChatMode(msg.mode);
   const handler = getChatHandler();
-  if (!handler) return forgetMessage(sessionId, messageIdsOf(meta));
-  handler(sessionId, text, attachments, { ...meta, ...projectMeta, ...(mode ? { mode } : {}) });
+  if (!handler) { place.left(); return forgetMessage(sessionId, messageIdsOf(meta)); }
+  handler(sessionId, text, attachments, { ...meta, ...projectMeta, ...(mode ? { mode } : {}) }, place);
 }
 
 async function handleApprovalResponse(ws: WebSocket, msg: Record<string, unknown>): Promise<void> {

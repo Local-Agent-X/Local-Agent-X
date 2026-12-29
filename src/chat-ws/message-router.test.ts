@@ -26,6 +26,7 @@ import { attachMessageRouter } from "./message-router.js";
 import { activeChats, clients } from "./state.js";
 import { terminateChat, broadcastActiveChats } from "./broadcast.js";
 import { setChatHandler, type ChatHandler } from "./chat-handler.js";
+import { joinLine } from "../session/turn-order.js";
 import { replayBufferedEvents } from "./replay.js";
 import { markChatHandlerPending, clearChatHandlerPending, listOpsForSession, hasChatHandlerPending, setSessionMessageReader } from "../ops/session-bridge.js";
 import { getTurnRegistry, releaseTurn } from "../session/turn-lock.js";
@@ -161,109 +162,51 @@ describe("CT-5 — terminateChat buffers the terminal + sweeps", () => {
 });
 
 describe("CT-4 — stop during the prep window", () => {
-  it("terminates the turn the instant its ActiveChat registers, even after prep delay", () => {
-    vi.useFakeTimers();
-    const sessionId = "sess-ct4";
-    markChatHandlerPending(sessionId); // handler is mid-prep, no ActiveChat yet
-    try {
-      // Stop races registration — nothing live to abort yet, so it must be
-      // deferred (pre-fix: silent no-op, return value discarded, turn ran on
-      // while the client painted [stopped]).
-      expect(terminateChat(sessionId, { abort: true, errorMessage: "Stopped by user" })).toBe(false);
+  const stop = (sessionId: string) => terminateChat(sessionId, { abort: true, errorMessage: "Stopped by user" });
 
-      // Prep takes a while; the pending flag stays up the whole time, so the
-      // deferred stop must survive (kills any naive time-based discard).
-      vi.advanceTimersByTime(200);
-
-      // The turn now registers its ActiveChat (mirrors manager.startChat,
-      // which fires broadcastActiveChats right after activeChats.set).
-      const abort = registerChat(sessionId);
-
-      expect(abort.signal.aborted).toBe(true);
-      expect(activeChats.get(sessionId)!.done).toBe(true);
-    } finally {
-      clearChatHandlerPending(sessionId);
-    }
+  it("ends the turn being prepared at once, and lets its entry never start", async () => {
+    const place = joinLine("sess-ct4");
+    const hung = place.prepare(new Promise(() => {}));
+    expect(stop("sess-ct4")).toBe(false); // nothing live to broadcast an end for
+    await expect(hung).rejects.toThrow("stopped before it started");
+    place.left();
   });
 
-  it("discards the deferred stop when the prep turn dies before registering (retry is NOT killed)", () => {
-    // Skeptic's scenario: prep turn hits an early exit (missing credential,
-    // worker redirect, prepare throw) and ends WITHOUT registering an
-    // ActiveChat. lifecycle's finally clears the pending flag; the deferred
-    // stop must be discarded, not drained onto the next legitimate turn.
-    vi.useFakeTimers();
+  it("ends with the turn it was pressed for: a retry sent within its last moments runs", async () => {
     const sessionId = "sess-ct4-dead-prep";
-    markChatHandlerPending(sessionId);
-    expect(terminateChat(sessionId, { abort: true, errorMessage: "Stopped by user" })).toBe(false);
-
-    // Prep turn dies on its early exit — pending cleared, nothing registered.
-    clearChatHandlerPending(sessionId);
-    vi.advanceTimersByTime(100); // let the pending-stop poll observe the drop
-
-    // Well within any TTL window, the user re-auths and resends.
-    markChatHandlerPending(sessionId);
-    try {
-      const abort = registerChat(sessionId);
-      // Pre-fix (TTL-only cleanup): the stale stop drained here and aborted
-      // the fresh turn with "Stopped by user".
-      expect(abort.signal.aborted).toBe(false);
-      expect(activeChats.get(sessionId)!.done).toBe(false);
-    } finally {
-      clearChatHandlerPending(sessionId);
-    }
-  });
-
-  it("a lingering done entry from the previous turn does not eat the deferred stop", () => {
-    const sessionId = "sess-ct4-linger";
-    // Previous turn finished; its entry lingers (5-min replay window).
-    activeChats.set(sessionId, {
-      sessionId, events: [], abortController: new AbortController(), startedAt: Date.now(), done: true,
-      streamText: "", sawStream: false, reasoningText: "", sawReasoning: false, toolsSinceText: false,
-      runs: [], runBoundary: false, textSeq: 0,
-    });
-    markChatHandlerPending(sessionId); // new turn mid-prep
-    try {
-      expect(terminateChat(sessionId, { abort: true, errorMessage: "Stopped by user" })).toBe(false);
-
-      // Any unrelated broadcast fires while the new turn is still mid-prep —
-      // the drain must NOT consume the stop against the done entry.
-      broadcastActiveChats();
-
-      const abort = registerChat(sessionId); // new turn registers (overwrites)
-      expect(abort.signal.aborted).toBe(true);
-      expect(activeChats.get(sessionId)!.done).toBe(true);
-    } finally {
-      clearChatHandlerPending(sessionId);
-    }
-  });
-
-  it("does NOT defer a transport-level failChat (abort:false) — only user stops defer", () => {
-    // Orchestrator/lifecycle error paths call failChat while the pending flag
-    // is still up (catch runs before finally). Deferring that terminal would
-    // let a dying turn's failChat kill a concurrent second turn (double-send)
-    // on the same session. With nothing registered, dropping is correct.
-    const sessionId = "sess-ct4-failchat";
-    markChatHandlerPending(sessionId); // e.g. the concurrent turn still mid-prep
-    try {
-      expect(terminateChat(sessionId, { abort: false, errorMessage: "Chat ended unexpectedly." })).toBe(false);
-
-      const abort = registerChat(sessionId);
-      expect(abort.signal.aborted).toBe(false);
-      expect(activeChats.get(sessionId)!.done).toBe(false);
-    } finally {
-      clearChatHandlerPending(sessionId);
-    }
-  });
-
-  it("does NOT poison a later message on an idle session (no pending handler)", () => {
-    const sessionId = "sess-ct4-idle";
-    // No markChatHandlerPending → a stop on an idle session records nothing.
-    expect(terminateChat(sessionId, { abort: true, errorMessage: "Stopped by user" })).toBe(false);
-
-    // A fresh turn registers later — it must NOT be auto-terminated.
+    const pressedFor = joinLine(sessionId);
+    stop(sessionId);
+    const retry = joinLine(sessionId); // before the first one gave its place back
+    pressedFor.left();
+    await retry.myTurn();
     const abort = registerChat(sessionId);
+    broadcastActiveChats();
     expect(abort.signal.aborted).toBe(false);
     expect(activeChats.get(sessionId)!.done).toBe(false);
+    retry.left();
+  });
+
+  it("reaches the turn being prepared past the lingering entry of the one before", async () => {
+    const sessionId = "sess-ct4-linger";
+    registerChat(sessionId);
+    activeChats.get(sessionId)!.done = true;
+    const place = joinLine(sessionId);
+    stop(sessionId);
+    await expect(place.prepare(Promise.resolve())).rejects.toThrow("stopped before it started");
+    place.left();
+  });
+
+  it("is the owner's only: a dying turn's failChat (abort:false) leaves the one being prepared", async () => {
+    const place = joinLine("sess-ct4-failchat");
+    terminateChat("sess-ct4-failchat", { abort: false, errorMessage: "Chat ended unexpectedly." });
+    await expect(place.prepare(Promise.resolve("ready"))).resolves.toBe("ready");
+    place.left();
+  });
+
+  it("on an idle chat does nothing to a later message", () => {
+    stop("sess-ct4-idle");
+    const abort = registerChat("sess-ct4-idle");
+    expect(abort.signal.aborted).toBe(false);
   });
 });
 

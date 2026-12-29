@@ -9,6 +9,24 @@
 // This module owns the single-turn-per-session invariant. It's in-memory
 // only; a server restart empties the registry cleanly (no stuck locks).
 //
+// Who gives a chat back, when the one that holds it throws, hangs or dies. Each
+// has an end that depends on nothing else doing its part (slot-holders.test.ts):
+//   a running turn      its handler's finally (turn-wind-down.ts); the user's
+//                       Stop, or the message that replaces it, frees the slot
+//                       PRIOR_TURN_WAIT_MS later whatever the turn does
+//   a turn that saves   the same; FINISHING_MAX_MS when the save hangs
+//   a spoken turn       server/voice-ws.ts's finally, the hang-up aborts it, and
+//                       the message or spoken turn that replaces it, as above
+//   a recovered turn    its save; the check on every hold (orphaned-turn.ts)
+//   a stopped message   unstarted-turn.ts's finally, each step of it bounded
+// and what waits for the slot:
+//   a turn before it    its handler's finally; the user's Stop; its deadline
+//   has the slot        (turn-order.ts)
+//   a queued message    the release of any of the above, or the end of an op
+//   a compact           each turn waits COMPACTION_HOLD_MAX_MS for it at most
+// A process that dies takes all of these with it. What is on disk is its op: one
+// that was submitted is recovered, one that was not is saved as not answered.
+//
 // Policy at the chat route:
 //   - No active turn → acquire + run
 //   - Active turn hasn't made a committing tool call yet → abort it, acquire, run
@@ -121,6 +139,10 @@ const INERT_ROUND: ToolRoundHandle = { settle: () => {}, abandon: () => {} };
 /** How long a new turn waits on the one holding the slot: a finishing turn's
  *  save, or an aborted turn's salvage. Past it, the holder counts as stuck. */
 const PRIOR_TURN_WAIT_MS = 5000;
+/** How long a finishing turn keeps the slot for its save. Its client has been
+ *  told it is done and no Stop is offered any more, so a save that hangs would
+ *  otherwise hold the chat for good. */
+export const FINISHING_MAX_MS = 60_000;
 
 class TurnRegistry {
   private turns = new Map<string, ActiveTurn>();
@@ -162,9 +184,11 @@ class TurnRegistry {
   }
 
   /** Register a callback to run when this session's turn releases/aborts.
-   *  No-op if no active turn. Stored in insertion order; fired in reverse. */
-  onRelease(sessionId: string, cb: () => void): void {
+   *  No-op if no active turn. With `owner`, the signal of the turn it is about:
+   *  run at once when that turn holds the slot no more. Stored in insertion order; fired in reverse. */
+  onRelease(sessionId: string, cb: () => void, owner?: AbortSignal): void {
     const t = this.turns.get(sessionId);
+    if (owner && t?.abortController.signal !== owner) return cb(); // given up already
     if (!t) return;
     t.cleanupCallbacks.push(cb);
   }
@@ -253,7 +277,9 @@ class TurnRegistry {
    *  successor that took its slot. */
   markFinishing(sessionId: string, signal: AbortSignal): void {
     const t = this.turns.get(sessionId);
-    if (t && t.abortController.signal === signal) t.finishing = true;
+    if (!t || t.abortController.signal !== signal) return;
+    t.finishing = true;
+    setTimeout(() => { this.releaseTurn(sessionId, signal); }, FINISHING_MAX_MS).unref?.();
   }
 
   /** Release the turn slot. Idempotent — safe to call multiple times. `owner`:
@@ -362,9 +388,10 @@ export function releaseTurn(sessionId: string | undefined, owner?: AbortSignal):
   registry.releaseTurn(sessionId, owner);
 }
 
-export function onTurnRelease(sessionId: string | undefined, cb: () => void): void {
+/** See TurnRegistry.onRelease. */
+export function onTurnRelease(sessionId: string | undefined, cb: () => void, owner?: AbortSignal): void {
   if (!sessionId) return;
-  registry.onRelease(sessionId, cb);
+  registry.onRelease(sessionId, cb, owner);
 }
 
 /** See TurnRegistry.markFinishing. */

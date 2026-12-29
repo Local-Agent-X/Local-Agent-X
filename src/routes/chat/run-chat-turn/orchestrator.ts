@@ -5,9 +5,8 @@ import { createLogger } from "../../../logger.js";
 import { runDelegationHandoff } from "../delegation-handoff.js";
 import { createRetryContext, attachRetryContext } from "../../../retry-context.js";
 import type { RunChatTurnArgs } from "./types.js";
-import type { AcquireDecision } from "../../../session/turn-lock.js";
 import { settleCompaction } from "../../../session/compaction-hold.js";
-import { joinLine, type TurnInLine } from "../../../session/turn-order.js";
+import { isLineBusy, joinLine, TurnNotStarted, type PlaceInLine } from "../../../session/turn-order.js";
 import { answeredOutsideTurn, expandSlash } from "./slash-interceptors.js";
 import {
   preparePerTurnRequest, emitContextStatus,
@@ -18,6 +17,8 @@ import { runCanonicalChat } from "./canonical-run.js";
 import { sayToChat } from "./say-to-chat.js";
 import { signInRefusal } from "./sign-in-refusal.js";
 import { windDownTurn } from "./turn-wind-down.js";
+import { BUSY_CONVERSATION, takeTurnSlot, toAnyone, type RefusedTurn } from "./turn-slot.js";
+import { endUnstartedTurn, sayRefused } from "./unstarted-turn.js";
 import { sessionModeOf } from "../../../session/mode.js";
 import { sessionProjectFolder, stampSessionProjectFolder } from "../../../session/project-folder.js";
 import { anchorOwnCopy } from "../../../agency/chat-own-copy.js";
@@ -131,32 +132,6 @@ async function historyAfterSalvage(session: Session, model: string): Promise<Cha
   }
 }
 
-/** Why a turn may not start, to the owner and to anyone else. */
-interface RefusedTurn { message: string; othersMessage: string }
-const toAnyone = (message: string): RefusedTurn => ({ message, othersMessage: message });
-const BUSY_CONVERSATION = "This conversation is busy with another turn.";
-
-/** Take the session's turn slot for this turn, or say why it may not. A turn
- *  with the caller's own controller (RunChatTurnArgs.turnAbort) replaces
- *  none: stopped before it took the slot, it takes none, and a turn already
- *  there refuses it (with none there, tryAcquireOrReplace takes the slot
- *  before it awaits). Any other turn replaces one there that has not
- *  committed; a committing one refuses it. */
-async function takeTurnSlot(sessionId: string, turnAbort: AbortController, ownController: boolean, origin: string): Promise<AcquireDecision | RefusedTurn> {
-  const { awaitFinishingTurn, hasActiveTurn, tryAcquireOrReplace } = await import("../../../session/turn-lock.js");
-  // A turn that is only saving is no longer busy: wait out its save first.
-  if (ownController) await awaitFinishingTurn(sessionId);
-  if (ownController && turnAbort.signal.aborted) return toAnyone("This turn was stopped before it started.");
-  if (ownController && hasActiveTurn(sessionId)) return toAnyone(BUSY_CONVERSATION);
-  const decision = await tryAcquireOrReplace(sessionId, turnAbort, origin);
-  if (decision.allowed) return decision;
-  const prev = decision.previous!;
-  const message = `Your previous request is still running (started ${Math.round(prev.elapsedMs / 1000)}s ago, ` +
-    `iteration ${prev.iteration}, last action ${prev.lastToolName || "in progress"}). ` +
-    `Cancel it first or wait for it to finish.`;
-  return { message, othersMessage: BUSY_CONVERSATION };
-}
-
 /** Stamp the chat's current project onto the session so agent_* tool
  *  calls auto-scope. A string files the session under that project and null
  *  takes it out of one; undefined (the caller carried no project) keeps the
@@ -190,22 +165,6 @@ async function answerPendingCards(args: RunChatTurnArgs): Promise<void> {
   } catch {}
 }
 
-/** The turn, behind the messages sent before it; callers go through
- *  run-chat-turn.ts, which runs it as its session's work (a private chat's turn
- *  sends nothing to the cloud). */
-async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
-  const line = joinLine(args.sessionId);
-  try { await runTurnInLine(args, line); } finally { line.left(); }
-}
-
-/** Wait for the turns ahead. One with the caller's own controller waits for
- *  none: it takes a free chat or is refused (takeTurnSlot). A compact may have
- *  begun meanwhile. */
-async function waitForTurn(args: RunChatTurnArgs, line: TurnInLine): Promise<void> {
-  if (args.turnAbort === undefined) await line.ahead();
-  await settleCompaction(args.sessionId);
-}
-
 /** The session as the turns before left it, with this request's facts on it. */
 async function openSession(args: RunChatTurnArgs, message: string): Promise<Session> {
   // Wait for any in-flight write from a prior turn to land before reading
@@ -220,27 +179,50 @@ async function openSession(args: RunChatTurnArgs, message: string): Promise<Sess
   return session;
 }
 
-async function runTurnInLine(args: RunChatTurnArgs, line: TurnInLine): Promise<void> {
-  const { sessionId, attachments, projectId, ctx, requestRole, sseSink } = args;
-  const channel = args.channel ?? "web";
-  let message = args.message;
+/** The turn, from its place in the chat's line; callers go through
+ *  run-chat-turn.ts, which runs it as its session's work (a private chat's turn
+ *  sends nothing to the cloud). A turn with the caller's own controller waits in
+ *  no line: it takes a free chat or is refused. */
+async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
+  if (args.turnAbort && !args.place && isLineBusy(args.sessionId)) return sayRefused(args, toAnyone(BUSY_CONVERSATION));
+  const line = args.place ?? joinLine(args.sessionId, { stopWith: args.turnAbort?.signal });
+  try {
+    await runTurnInLine(args, line);
+  } catch (e) {
+    if (!(e instanceof TurnNotStarted)) throw e;
+    await endUnstartedTurn(args, e);
+  } finally {
+    line.left();
+  }
+}
+
+/** Its turn has come and its message is ready to be answered. Null: it was
+ *  answered on the spot (a `/approve`, a room's message), wherever it stood. */
+async function readyMessage(args: RunChatTurnArgs, line: PlaceInLine): Promise<{ message: string; session: Session } | null> {
+  const { sessionId } = args;
   // A compact in progress owns the transcript: this turn starts once it ends,
   // so it reads (and later saves over) the compacted chat.
-  await settleCompaction(sessionId);
+  await line.prepare(settleCompaction(sessionId));
+  await line.prepare(stampSessionProject(sessionId, args.projectId));
+  // Not given up halfway: a room's message is in the chat before this says so.
+  if (await answeredOutsideTurn(args, args.message, args.channel ?? "web")) return null;
+  const message = args.slashCommands === false ? args.message : await line.prepare(expandSlash(args.message, sessionId));
+  await line.myTurn();
+  // One may have begun while it waited.
+  await line.prepare(settleCompaction(sessionId));
+  await line.prepare(answerPendingCards(args));
+  return { message, session: await line.prepare(openSession(args, message)) };
+}
 
-  const emitSse = (event: ServerEvent) => { if (sseSink) sseSink(event); };
-
-  await stampSessionProject(sessionId, projectId);
-
-  if (await answeredOutsideTurn(args, message, channel)) return;
-
-  if (args.slashCommands !== false) message = await expandSlash(message, sessionId);
+async function runTurnInLine(args: RunChatTurnArgs, line: PlaceInLine): Promise<void> {
+  const { sessionId, attachments, ctx, requestRole, sseSink } = args;
+  const channel = args.channel ?? "web";
+  const ready = await readyMessage(args, line);
+  if (!ready) return;
+  const { session } = ready;
+  let { message } = ready;
   const unexpandedMessage = message === args.message ? undefined : args.message;
-
-  await waitForTurn(args, line);
-  await answerPendingCards(args);
-
-  const session = await openSession(args, message);
+  const emitSse = (event: ServerEvent) => { if (sseSink) sseSink(event); };
 
   let doneEmitted = false;
   let lockHeld = false;
@@ -296,20 +278,20 @@ async function runTurnInLine(args: RunChatTurnArgs, line: TurnInLine): Promise<v
   logger.info(`[retry] correlationId=${retryCtx.correlationId} sess=${sessionId.slice(0, 16)}`);
   const { releaseTurn: releaseTurnLock } = await import("../../../session/turn-lock.js");
   try {
-    const prepared = await preparePerTurnRequest({
+    const prepared = await line.prepare(preparePerTurnRequest({
       sessionId, message, sessionMessages: session.messages, attachments, ctx,
       channel, bridgeContext: args.bridgeContext,
       skipMemory: args.skipMemory, quietForMs: quietForMs(session), maxHistory: args.maxHistory,
       compactionCheckpoint: session.compactionCheckpoint,
       mode: sessionModeOf({ id: sessionId, mode: session.mode }),
-    });
+    }));
     // A checkpoint computed for THIS request is stored on the session so every
     // later message reuses the same summary bytes — recomputing it per message
     // is what made the request prefix churn (context-manager/checkpoint-history.ts).
     // Stored in memory here; persistTurnState writes the session at turn end.
     if (prepared.newCheckpoint) session.compactionCheckpoint = prepared.newCheckpoint;
 
-    await emitContextStatus(prepared, ctx, sessionId, emitSse);
+    await line.prepare(emitContextStatus(prepared, ctx, sessionId, emitSse));
 
     // A chosen provider with no working sign-in ends the turn here (sign-in-refusal.ts).
     const refusal = signInRefusal(prepared, channel);
@@ -341,9 +323,9 @@ async function runTurnInLine(args: RunChatTurnArgs, line: TurnInLine): Promise<v
     });
 
     const { routeMessage } = await import("../../../routing/index.js");
-    message = await applyDiscussPrefix(message);
+    message = await line.prepare(applyDiscussPrefix(message));
 
-    const routeDecision = await routeMessage(prepared.provider, message, channel);
+    const routeDecision = await line.prepare(routeMessage(prepared.provider, message, channel));
     if (routeDecision.destination === "delegate") {
       // The ack turn really does run on prepared.provider/model
       // (delegation-handoff.ts → runAgentViaCanonical with prepared's key,
@@ -376,14 +358,15 @@ async function runTurnInLine(args: RunChatTurnArgs, line: TurnInLine): Promise<v
     // Refused: surface why on whatever transport is live WITHOUT calling
     // startChat, so a running turn's active-chat entry (and its
     // stoppability) is left untouched.
-    if ("message" in decision) return emitTurnError(decision);
+    if ("message" in decision) { line.stillWanted(); return emitTurnError(decision); }
     lockHeld = true;
     line.tookSlot();
+    line.stillWanted();
     // Committed: the lock is ours and the model turn below is going to run.
     announceProvider();
     if (decision.reason === "aborted-non-committing") {
       logger.info(`[turn-lock] aborted prior non-committing turn for sess=${sessionId} (was ${decision.previous?.elapsedMs}ms in, iter=${decision.previous?.iteration})`);
-      prepared.cleanHistory = await historyAfterSalvage(session, prepared.model) ?? prepared.cleanHistory;
+      prepared.cleanHistory = await line.prepare(historyAfterSalvage(session, prepared.model)) ?? prepared.cleanHistory;
     }
 
     // Lock is held — now it's safe to register the chat (startChat) and stream.
@@ -391,7 +374,7 @@ async function runTurnInLine(args: RunChatTurnArgs, line: TurnInLine): Promise<v
     // same controller the lock holds.
     const wiring = await installEventWiring({
       sessionId, message, typed: args.message, clientMessageId: args.clientMessageId, joinedMessageIds: args.joinedMessageIds, injectId: args.injectId, attachments, prepared, ctx, emitSse, abortController: turnAbort, startedBy: args.startedBy,
-      onChatRegistered: (token) => { chatToken = token; args.started?.(); },
+      onChatRegistered: (token) => { chatToken = token; line.running(); },
     });
     onEventInstalled = true;
     runtimeInstalled = true;
@@ -408,6 +391,8 @@ async function runTurnInLine(args: RunChatTurnArgs, line: TurnInLine): Promise<v
     if (result.doneEmitted) doneEmitted = true;
     return;
   } catch (e) {
+    // Given up before it ran: its end is told by endUnstartedTurn.
+    if (e instanceof TurnNotStarted) { doneEmitted = true; throw e; }
     emitTurnError({ message: safeErrorMessage(e), othersMessage: TROUBLE_TO_OTHERS });
   } finally {
     await windDownTurn({

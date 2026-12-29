@@ -5,7 +5,7 @@
 
 import type { ChannelId } from "../channel-context.js";
 import type { ChatMode } from "../session/mode.js";
-import { clearChatHandlerPending, markChatHandlerPending } from "../ops/session-bridge.js";
+import { joinLine, type PlaceInLine } from "../session/turn-order.js";
 
 /** Per-message metadata the router derives from the frame (beyond the payload). */
 export interface ChatFrameMeta {
@@ -48,26 +48,23 @@ export interface ChatFrameMeta {
 
 /** Settles when the turn it started has finished (lifecycle.ts awaits the run);
  *  the socket path does not wait, a chat started from another does
- *  (session/linked-chat.ts). */
-export type ChatHandler = (sessionId: string, message: string, attachments: unknown[], meta?: ChatFrameMeta) => void | Promise<void>;
+ *  (session/linked-chat.ts). `place`: its place in the chat's line, when the
+ *  caller took one before it came here; without it, the message joins the line now. */
+export type ChatHandler = (sessionId: string, message: string, attachments: unknown[], meta?: ChatFrameMeta, place?: PlaceInLine) => void | Promise<void>;
 
-/** What the server plugs in. It calls `started` once the message's turn holds the chat. */
-export type ChatRunner = (...message: [...Parameters<ChatHandler>, started: () => void]) => void | Promise<void>;
+/** What the server plugs in: it runs the message's turn from the place it was given. */
+export type ChatRunner = (sessionId: string, message: string, attachments: unknown[], meta: ChatFrameMeta | undefined, place: PlaceInLine) => void | Promise<void>;
 
 // Set by the server to process WS chat messages.
 let chatHandler: ChatHandler | null = null;
 
-/** From the call until its turn holds the chat, or came to nothing, a message
- *  counts as pending (ops/session-bridge.ts), so one sent right behind it joins
- *  the queue. Marked at the call itself: whoever calls, no frame gets between. */
+/** The place is taken at the call itself: whoever calls, no message sent after
+ *  this one gets ahead of it. It is given back however the turn ends. */
 export function setChatHandler(run: ChatRunner): void {
-  chatHandler = (sessionId, message, attachments, meta) => {
-    markChatHandlerPending(sessionId);
-    let pending = true;
-    const started = () => { if (pending) { pending = false; clearChatHandlerPending(sessionId); } };
+  chatHandler = (sessionId, message, attachments, meta, place = joinLine(sessionId)) => {
     let turn: void | Promise<void>;
-    try { turn = run(sessionId, message, attachments, meta, started); } catch (e) { started(); throw e; }
-    return turn ? turn.finally(started) : started();
+    try { turn = run(sessionId, message, attachments, meta, place); } catch (e) { place.left(); throw e; }
+    return turn ? turn.finally(place.left) : place.left();
   };
 }
 export function getChatHandler(): ChatHandler | null { return chatHandler; }

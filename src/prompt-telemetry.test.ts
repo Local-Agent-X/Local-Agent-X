@@ -63,7 +63,7 @@ describe("prompt telemetry", () => {
     {
       provider: "codex", authSource: "oauth", format: "codex-responses",
       expected: [{
-        type: "function", name: "memory_search", description: "Read a file",
+        type: "function", name: "memory_search", description: "Read a file", strict: false,
         parameters: {
           type: "object",
           properties: { path: { type: "string", format: "uri" } },

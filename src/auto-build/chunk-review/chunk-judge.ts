@@ -104,6 +104,7 @@ export const defaultChunkJudge: ChunkJudge = async (input) => {
     scenarioEvidence: scenarios.status === "scored"
       ? scenarios.scores.map(s => `${s.file}: ${s.unjudged ? "unverified" : `${s.passed ? "passed" : "failed"} (${s.score}/10)`}`).join("\n") || "No verdict."
       : `No scenario verdict for this attempt (${scenarios.status}).`,
+    ...(input.checkFacts?.length ? { checkFacts: input.checkFacts } : {}),
     ...(input.earlierFindings?.length ? { earlierFindings: input.earlierFindings } : {}),
     signal: input.signal, parentSessionId: input.parentSessionId, parentOpId: input.parentOpId,
   });

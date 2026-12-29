@@ -17,6 +17,8 @@ export interface ChunkJudgeInput {
   claim: string;
   /** HEAD before the chunk was built. */
   preSha: string;
+  /** What the chunk did to the project's own checks (agency/loosened-checks.ts), for the skeptic. */
+  checkFacts?: readonly string[];
   /** What earlier reviews sent this chunk back for: the skeptic then rechecks
    *  those, and does not attack the whole chunk again (skeptic-bar.ts). */
   earlierFindings?: readonly string[];

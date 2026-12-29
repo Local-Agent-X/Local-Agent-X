@@ -35,6 +35,7 @@ function chunkSection(chunk: ParsedChunk, totalChunks: number, outcome: ChunkRev
     `Review: ${outcome.reasoning}`,
     ...judgingLines(outcome),
     ...(outcome.owed?.length ? [`Not checked, owed to the owner: ${outcome.owed.map((o) => `${o.check} (${o.why})`).join("; ")}`] : []),
+    ...(outcome.checkFacts?.length ? [`The project's own checks, read from the chunk's diff: ${outcome.checkFacts.join("; ")}`] : []),
     `Files changed (${files.length}): ${files.slice(0, FILES_SHOWN).join(", ")}${files.length > FILES_SHOWN ? ", ..." : ""}`,
     `The worker's report:\n${renderChunkReport(outcome.report)}`,
   ].join("\n");

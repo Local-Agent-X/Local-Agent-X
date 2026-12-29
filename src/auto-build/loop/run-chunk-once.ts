@@ -272,6 +272,7 @@ export async function runChunkOnce(opts: RunChunkOnceOptions): Promise<ChunkRevi
     ...(subResult.transcript ? { transcript: subResult.transcript } : {}),
     changed: await chunkChangedFiles(opts.projectDir, opts.preSha).catch(() => []),
     specDiff,
+    preSha: opts.preSha,
     projectDir: opts.projectDir,
     ledgerDir: opts.baseProjectDir ?? opts.projectDir,
     chunkJudge: opts.chunkJudge ? {

@@ -24,6 +24,7 @@ import type { JudgmentHook } from "./judgment-hook.js";
 import { runBuildExecGate, type BuildExecRunner } from "./gate-build-exec.js";
 import { BUILD_CHECK, chunkJudgingFinding, owedFromJudging, refusedCommandCheck, type ChunkJudge, type ChunkJudgeInput, type ChunkJudging, type OwedOnChunk } from "./chunk-verdict.js";
 import { owedChecks } from "../failure-recovery.js";
+import { loosenedCheckFacts } from "../../agency/loosened-checks.js";
 
 export interface ChunkReviewInput {
   /** The chunk we just ran. */
@@ -36,6 +37,8 @@ export interface ChunkReviewInput {
   report?: ChunkReportCall;
   /** The files the chunk changed since it started, read from git (git-helpers.ts chunkChangedFiles). */
   changed?: readonly string[];
+  /** HEAD before the chunk was built. Absent: what it did to the project's checks is not read. */
+  preSha?: string;
   /** The worker's conversation, which shows whether a refusal it reports
    *  happened (claimed-refusals.ts). Absent: its claims are not checked. */
   transcript?: readonly ChatCompletionMessageParam[];
@@ -54,7 +57,7 @@ export interface ChunkReviewInput {
 }
 
 /** The judge and what it needs beyond the review's own input. */
-export type ChunkJudgeRun = { judge: ChunkJudge } & Omit<ChunkJudgeInput, "chunk" | "claim" | "projectDir" | "signal">;
+export type ChunkJudgeRun = { judge: ChunkJudge } & Omit<ChunkJudgeInput, "chunk" | "claim" | "projectDir" | "signal" | "checkFacts">;
 
 export interface ChunkReviewOutcome {
   action: ReviewAction;
@@ -75,6 +78,10 @@ export interface ChunkReviewOutcome {
   owed?: OwedOnChunk[];
   /** The chunk's scenario scores and the skeptic's verdict, when it was judged. */
   judging?: ChunkJudging;
+  /** What the chunk did to the project's own checks, read from its diff
+   *  (agency/loosened-checks.ts): for whoever reads the review, never a
+   *  finding, and no part of the action above. */
+  checkFacts?: string[];
   /** Set aside on a question for the owner (the lead's "park"), not on a
    *  finding: a run that resumes it has the question settled, and its worker is
    *  not told to fix it (failure-recovery.ts recordSetAside). */
@@ -161,6 +168,20 @@ export async function runChunkReviewWithJudgment(
   signal?: AbortSignal,
   buildExec: BuildExecRunner = runBuildExecGate,
 ): Promise<ChunkReviewOutcome> {
+  const checkFacts = input.preSha ? await loosenedCheckFacts(input.projectDir, input.preSha) : [];
+  const outcome = await reviewAndPause({ ...input, checkFacts }, hook, signal, buildExec);
+  return checkFacts.length ? { ...outcome, checkFacts } : outcome;
+}
+
+type WorkReviewInput = ChunkReviewInput & { projectDir: string; checkFacts: readonly string[] };
+
+/** The chunk's review, and the pause at a phase's gate once its work is accepted. */
+async function reviewAndPause(
+  input: WorkReviewInput,
+  hook: JudgmentHook | undefined,
+  signal: AbortSignal | undefined,
+  buildExec: BuildExecRunner,
+): Promise<ChunkReviewOutcome> {
   const base = runChunkReview(input);
   const pause = base.findings.find(f => f.gate === "phase-gate");
   if (!pause) return reviewChunkWork(input, base, hook, signal, buildExec);
@@ -195,7 +216,7 @@ function owedRefusals(ledgerDir: string | undefined): string[] {
 /** The build-exec gate, the chunk judge and the spec-gap hook, over the
  *  mechanical verdict on the chunk's own work. */
 async function reviewChunkWork(
-  input: ChunkReviewInput & { projectDir: string },
+  input: WorkReviewInput,
   base: ChunkReviewOutcome,
   hook: JudgmentHook | undefined,
   signal: AbortSignal | undefined,
@@ -277,13 +298,13 @@ async function reviewChunkWork(
 
 /** Keep missing review evidence separate from an observed app failure. */
 async function judgeChunk(
-  input: ChunkReviewInput & { projectDir: string },
+  input: WorkReviewInput,
   run: ChunkJudgeRun,
   passed: ChunkReviewOutcome,
   signal?: AbortSignal,
 ): Promise<ChunkReviewOutcome> {
   const { judge, ...ctx } = run;
-  const args = { ...ctx, chunk: input.chunk, allChunks: input.allChunks, claim: renderChunkReport(passed.report), projectDir: input.projectDir, signal };
+  const args = { ...ctx, chunk: input.chunk, allChunks: input.allChunks, claim: renderChunkReport(passed.report), projectDir: input.projectDir, checkFacts: input.checkFacts, signal };
   const collect = async (retryFrom?: ChunkJudging): Promise<ChunkJudging> => {
     try {
       return await judge({ ...args, retryFrom });

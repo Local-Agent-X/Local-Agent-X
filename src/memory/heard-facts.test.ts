@@ -94,13 +94,17 @@ async function startTurn(turn: Turn): Promise<void> {
   recordTurnStarter(session, OWNER_TURN);
 }
 
-/** The user presses stop: the turn is aborted and its slot, with the turn's
- *  record, released while the turn is still finishing. */
+/** The user presses stop, and the turn does not end in the time it is given:
+ *  it is aborted, then its slot, with the turn's record, is released under it
+ *  while it is still finishing. Until then the record stays. */
 async function pressStop(): Promise<void> {
   const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ sessionId: session }))]), { headers: {}, method: "POST" });
   const res = { setHeader() {}, writeHead() {}, end() {} };
   await handleChatStatusRoutes("POST", new URL("http://localhost/api/chats/stop"), req as unknown as IncomingMessage,
     res as unknown as ServerResponse, { chatWs: { stopChat: () => false } } as unknown as ServerContext, "operator");
+  expect(getTurnRegistry().holder(session)?.abortController.signal.aborted).toBe(true);
+  expect(turnStarterOf(session)).not.toBeNull();
+  releaseTurn(session);
   expect(turnStarterOf(session)).toBeNull();
 }
 

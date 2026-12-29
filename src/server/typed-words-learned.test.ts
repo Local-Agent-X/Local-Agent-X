@@ -2,8 +2,8 @@
  * Whose words a chat turn teaches memory, from the sender to the store.
  *
  * The app sends chats messages of its own (a background task ended, another
- * chat handed work over), and a message typed while a turn ran can be joined
- * to one of them. Only the part the user typed is saved as the user's words.
+ * chat handed work over), and a message typed while a turn ran can wait beside
+ * one of them. Only what the user typed is saved as the user's words.
  *
  * The senders, the inject queue and router, the turn lock, the chat handler,
  * the turn runner, the memory manager, its write gate and the store are the
@@ -153,13 +153,13 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** Wait for the one turn to be saved, and for the passes it starts behind it. */
-async function settled(): Promise<void> {
+/** Wait for the turns to be saved, and for the passes they start behind them. */
+async function settled(turns = 1): Promise<void> {
   // Every saved turn's exchange is read for plans, whoever wrote the message.
-  await vi.waitFor(() => expect(categories()).toContain("plan-extract"), { timeout: 10_000 });
+  await vi.waitFor(() => expect(categories().filter((c) => c === "plan-extract")).toHaveLength(turns), { timeout: 10_000 });
   await vi.waitFor(() => expect(hasActiveTurn(chat)).toBe(false), { timeout: 10_000 });
   await drainPendingExtractions(10_000);
-  expect(turn.messages).toHaveLength(1);
+  expect(turn.messages).toHaveLength(turns);
 }
 
 /** Queue messages while a turn holds the chat, then end it undrained. */
@@ -187,11 +187,11 @@ const facts = () => memory.recallByKind("observation", 20).map((f) => f.content)
 const dailyLog = () => (existsSync(memory.getDailyLogPath()) ? readFileSync(memory.getDailyLogPath(), "utf-8") : "");
 const profile = () => readFileSync(join(dir, "memory", "USER.md"), "utf-8");
 
-function expectTypedLearned(): void {
+function expectTypedLearned(turns = 1): void {
   expect(facts()).toEqual([TYPED_FACT]);
   expect(dailyLog()).toContain(`User: ${TYPED}`);
   expect(profile()).toContain(PROFILE_LINE);
-  expect([...categories()].sort()).toEqual(["end-of-turn-write", "identity-extract", "plan-extract"]);
+  expect([...categories()].sort()).toEqual(["end-of-turn-write", "identity-extract", ...Array<string>(turns).fill("plan-extract")]);
 }
 
 function expectNothingLearned(): void {
@@ -270,11 +270,11 @@ describe("a message the page wrote, sent by the user's click", () => {
     expect(ownerLastSpokeAt(chat)).toBeGreaterThanOrEqual(before);
   });
 
-  it("joined to a typed one, teaches only the typed part", async () => {
+  it("left over beside a typed one, is a turn of its own and only the typed one teaches", async () => {
     leftOver(() => { void clicked("inject"); }, typed);
-    await settled();
-    expect(turn.messages[0]).toContain(PAGE_WORDS);
-    expectTypedLearned();
+    await settled(2);
+    expect(turn.messages).toEqual([PAGE_WORDS, TYPED]);
+    expectTypedLearned(2);
     expect(dailyLog()).not.toContain("Denver");
   });
 
@@ -287,24 +287,26 @@ describe("a message the page wrote, sent by the user's click", () => {
   });
 });
 
-describe("a typed message joined to a task another chat handed over", () => {
+describe("a typed message left over beside a task another chat handed over", () => {
   it.each<[string, Array<() => void>]>([
     ["the task first", [assigned, typed]],
     ["the typed message first", [typed, assigned]],
-  ])("teaches only the typed part: %s", async (_name, sends) => {
+  ])("alone teaches: %s", async (_name, sends) => {
     leftOver(...sends);
-    await settled();
-    expect(turn.messages[0]).toContain(TASK);
-    expect(turn.messages[0]).toContain(TYPED);
-    expectTypedLearned();
+    await settled(2);
+    const [task, own] = sends[0] === typed ? [...turn.messages].reverse() : turn.messages;
+    expect(task).toContain(TASK);
+    expect(task).not.toContain(TYPED);
+    expect(own).toBe(TYPED);
+    expectTypedLearned(2);
     expect(dailyLog()).not.toContain("Denver");
     for (const pass of ["identity-extract", "end-of-turn-write"]) {
       expect(promptOf(pass)).toContain(TYPED);
       expect(promptOf(pass)).not.toContain("Denver");
     }
-    // To the gates the turn is the app's, as it was.
-    expect(ownerLastSpokeAt(chat)).toBe(0);
-    // Plans are read from the whole exchange.
-    expect(promptOf("plan-extract")).toContain("Denver");
+    // The typed one is a turn of the owner's, to the gates too.
+    expect(ownerLastSpokeAt(chat)).toBeGreaterThan(0);
+    // Plans are read from every exchange.
+    expect(asked.filter((a) => a.category === "plan-extract" && a.prompt.includes("Denver"))).not.toHaveLength(0);
   });
 });

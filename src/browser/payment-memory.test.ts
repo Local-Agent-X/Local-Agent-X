@@ -1,7 +1,7 @@
 // What a tab's own list of pages says about the page that opened it. The
 // browser's side of it is in test/browser-money-press-pages.test.ts.
 import { beforeEach, describe, expect, it } from "vitest";
-import { OPENER_STEP, _resetPaymentMemoryForTest, noteFollowed, noteSteps, pageUnread } from "./payment-memory.js";
+import { OPENER_STEP, _resetPaymentMemoryForTest, noteSteps, pageUnread } from "./payment-memory.js";
 import type { TabStep } from "./isolated-read.js";
 
 const SHOP = "https://shop.test/basket";
@@ -30,39 +30,25 @@ describe("the way on from a payment page", () => {
   beforeEach(() => _resetPaymentMemoryForTest());
   const SEARCH = "https://search.test/?q=shoes", BANK = "https://acs-one.test/code";
   let tabs = 0;
-  /** On from a page by a plain link on it, which the agent presses. */
-  const LINK = "link";
-  /** The sites asked about once the tab has been led through `way`, pressed on
-   *  at every page: on a link where one is named, else on something else. */
+  /** The sites asked about once the tab's pages have led it through `way`. */
   const asked = (...way: string[]): string[] => {
     const chat = `chat-${++tabs}`, tab = `view-${tabs}`;
-    const urls: string[] = [], byLink = new Set<number>();
-    for (const at of way) { if (at === LINK) byLink.add(urls.length - 1); else urls.push(at); }
-    urls.forEach((_, last) => {
-      const steps = urls.slice(0, last + 1).map((url, i) => step(i + 1, url, { led: i > 0, now: i === last }));
-      noteSteps(chat, tab, steps);
-      noteFollowed(tab, steps, { inFrame: false, linkTo: byLink.has(last) ? urls[last + 1] : "" });
-    });
-    return [...new Set(urls)].filter((url) => !url.startsWith(PAYPAL) && pageUnread(chat, "view-other", url).why);
+    way.forEach((_, last) => noteSteps(chat, tab, way.slice(0, last + 1).map((url, i) => step(i + 1, url, { led: i > 0, now: i === last }))));
+    return [...new Set(way)].filter((url) => !url.startsWith(PAYPAL) && pageUnread(chat, "view-other", url).why);
   };
 
-  it("ends at the shop when links the agent followed led there from the search and back to it", () => {
-    expect(asked(SEARCH, LINK, SHOP, PAYPAL, SHOP, LINK, SEARCH)).toEqual([SHOP]);
-    expect(asked(SEARCH, LINK, SHOP, PAYPAL, BANK, SHOP, LINK, SEARCH)).toEqual([SHOP, BANK]);
-    expect(asked(SEARCH, LINK, SHOP, `${SHOP}/2`, PAYPAL, `${SHOP}/thanks`, LINK, SEARCH)).not.toContain(SEARCH);
-  });
-
-  it("ends there too when the payment company's page comes twice, before and after the bank's", () => {
-    expect(asked(SEARCH, LINK, SHOP, PAYPAL, BANK, `${PAYPAL}?token=2`, SHOP, LINK, SEARCH)).toEqual([SHOP, BANK]);
+  // The list can't tell the search the shop was found in from a shop's own page
+  // past a gateway, so the way back into it is asked about once more.
+  it("goes on into the search the shop was found in, when the shop leads back to it", () => {
+    expect(asked(SEARCH, SHOP, PAYPAL, SHOP, SEARCH)).toEqual([SEARCH, SHOP]);
+    expect(asked(SEARCH, SHOP, PAYPAL, BANK, SHOP, SEARCH)).toEqual([SEARCH, SHOP, BANK]);
+    expect(asked(SEARCH, SHOP, PAYPAL, BANK, `${PAYPAL}?token=2`, SHOP, SEARCH)).toEqual([SEARCH, SHOP, BANK]);
   });
 
   const GATEWAY = "https://pay-gateway.test/session", LOGIN = "https://login.test/authorize";
   it.each([
     ["a gateway", [SHOP, GATEWAY, PAYPAL, GATEWAY, SHOP]],
     ["a gateway, back to another page of the shop's", [SHOP, GATEWAY, PAYPAL, GATEWAY, "https://shop.test/review"]],
-    ["a gateway the shop links to, that sends the tab back itself", [SHOP, LINK, GATEWAY, PAYPAL, GATEWAY, SHOP]],
-    ["a gateway with a link back, that the shop sent the tab to", [SHOP, GATEWAY, PAYPAL, GATEWAY, LINK, SHOP]],
-    ["a gateway linked both ways, back to another page of the shop's", [SHOP, LINK, GATEWAY, PAYPAL, GATEWAY, LINK, "https://shop.test/review"]],
     ["a sign-in", [SHOP, LOGIN, PAYPAL, LOGIN, SHOP]],
     ["a sign-in and a gateway", [SHOP, LOGIN, GATEWAY, PAYPAL, GATEWAY, LOGIN, SHOP]],
     ["a bank's page", [SHOP, BANK, PAYPAL, BANK, SHOP]],
@@ -73,11 +59,11 @@ describe("the way on from a payment page", () => {
 
   const INDEX = "https://shop.test/index.php?route=", APP = "https://shop.test/co#";
   it.each([
-    ["on another query of the same page", [`${INDEX}cart`, LINK, GATEWAY, PAYPAL, GATEWAY, LINK, `${INDEX}confirm`]],
-    ["on another part of the same page", [`${APP}cart`, LINK, GATEWAY, PAYPAL, GATEWAY, LINK, `${APP}confirm`]],
-    ["on the basket, with a button on to the last page", [`${INDEX}cart`, LINK, GATEWAY, PAYPAL, GATEWAY, LINK, `${INDEX}cart`, `${INDEX}confirm`]],
-    ["on the basket, with a link and a button on to the last page", [`${INDEX}cart`, LINK, GATEWAY, PAYPAL, GATEWAY, LINK, `${INDEX}cart`, LINK, `${INDEX}address`, `${INDEX}confirm`]],
-  ])("goes on to a shop the tab comes back to %s, though links led both ways", (_what, way) => {
+    ["on another query of the same page", [`${INDEX}cart`, GATEWAY, PAYPAL, GATEWAY, `${INDEX}confirm`]],
+    ["on another part of the same page", [`${APP}cart`, GATEWAY, PAYPAL, GATEWAY, `${APP}confirm`]],
+    ["on the basket, and on to the last page", [`${INDEX}cart`, GATEWAY, PAYPAL, GATEWAY, `${INDEX}cart`, `${INDEX}confirm`]],
+    ["on the basket, and on through another to the last page", [`${INDEX}cart`, GATEWAY, PAYPAL, GATEWAY, `${INDEX}cart`, `${INDEX}address`, `${INDEX}confirm`]],
+  ])("goes on to a shop the tab comes back to %s", (_what, way) => {
     expect(asked(...way)).toContain(way.at(-1));
   });
 

@@ -22,7 +22,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Page } from "playwright";
 import { beginsPayment, isOwnApp, pageKeyOf, paymentPressReason, type PressFacts } from "./payment-page.js";
-import { noteFollowed, notePage, notePaymentBegun, noteSteps, OPENER_STEP, openerOf, pageUnread, _resetPaymentMemoryForTest } from "./payment-memory.js";
+import { notePage, notePaymentBegun, noteSteps, OPENER_STEP, openerOf, pageUnread, _resetPaymentMemoryForTest } from "./payment-memory.js";
 import { pressOnFocus, type PressHow, type PressRead } from "./payment-page-script.js";
 import { tabAddress, tabSteps, readPage, readView, type TabStep } from "./isolated-read.js";
 import type { KeyPress } from "./key-press.js";
@@ -159,7 +159,6 @@ async function judgePress(tab: Page | string, read: () => Promise<PressFacts | n
     return;
   }
   const known = notePage(state.sessionId, tab, facts, state.pageUrl(), steps);
-  if (!toType) noteFollowed(tab, steps, facts);
   if (toType && facts.inert && !facts.link) return;
   const why = paymentPressReason(facts, known);
   if (!why) return;

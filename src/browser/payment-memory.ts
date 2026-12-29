@@ -66,8 +66,6 @@ interface Been {
   gone: Set<number>;
   /** Pages that showed a card. */
   cards: Set<number>;
-  /** Where the last press on a page went, when it was on a plain link. */
-  followed: Map<number, string>;
   /** Pages a payment page led to, already noted. */
   reached: Set<number>;
   /** The payment page the tab was last seen on, and its place in the list. */
@@ -114,71 +112,29 @@ export function noteOpened(tab: Tab, opener: Tab): void {
 export const openerOf = (tab: Tab): Tab | undefined => (typeof tab === "string" ? viewOpeners.get(tab) : pageOpeners.get(tab));
 
 function beenIn(tab: Tab): Been {
-  const been = (typeof tab === "string" ? viewBeen.get(tab) : pageBeen.get(tab)) ?? { gone: new Set(), cards: new Set(), followed: new Map(), reached: new Set() };
+  const been = (typeof tab === "string" ? viewBeen.get(tab) : pageBeen.get(tab)) ?? { gone: new Set(), cards: new Set(), reached: new Set() };
   if (typeof tab === "string") putLast(viewBeen, tab, been, MOST_VIEWS); else pageBeen.set(tab, been);
   return been;
 }
 
 const isCompanyPage = (url: string): boolean => moneyPageReason(url) !== null && !isPublicPageOfCompany(url);
 
-/** A press is made on the page the tab is on: on a plain link that takes this
- *  tab to `linkTo`, or on anything else when that is empty. */
-export function noteFollowed(tab: Tab, steps: readonly TabStep[], { inFrame, linkTo }: Pick<PressFacts, "inFrame" | "linkTo">): void {
-  const at = steps.find((step) => step.now);
-  if (at) beenIn(tab).followed.set(at.id, inFrame ? "" : linkTo);
-}
-
-/** Whether the step at `i` leaves the payment behind: back on the very
- *  address the site paid from was opened from: "?route=cart" and
- *  "?route=confirm" are two pages of a shop. By their addresses alone "search, shop,
- *  PayPal, shop, search" and "shop, gateway, PayPal, gateway, shop" are the
- *  same way, and taking the second for the first lets the shop's last button
- *  through. So it counts only when the agent was seen to follow a plain link
- *  both ways: a checkout that is a button, and a way no press was seen on (a
- *  redirect, a sign-in, a person's own click), leave the site asked about. So
- *  does going on from there within the site by anything but a link: a shop's
- *  basket has a button on to its last page. Not told apart: a button on that
- *  first page itself, in a shop whose checkout is a plain link to a gateway
- *  that has a plain link back to that same page. */
-function wentBack(been: Been, steps: readonly TabStep[], from: number, i: number, isPlace: (url: string) => boolean): boolean {
-  const lastPlace = (below: number, other = ""): number => {
-    let n = below - 1;
-    while (n >= 0 && (!isPlace(steps[n].url) || siteOf(steps[n].url) === other)) n--;
-    return n;
-  };
-  const paidFrom = lastPlace(from);
-  if (paidFrom < 0) return false;
-  const home = siteOf(steps[paidFrom].url), found = lastPlace(paidFrom, home);
-  const followed = (n: number, to: string): boolean => siteOf(been.followed.get(steps[n].id) ?? "") === to;
-  const site = siteOf(steps[i].url);
-  for (let n = i + 1; steps[n]?.led && siteOf(steps[n].url) === site; n++) if (!followed(n - 1, site)) return false;
-  return found >= 0 && steps[found].url === steps[i].url
-    && steps[found + 1].led && siteOf(steps[found + 1].url) === home && followed(found, home)
-    && i > from && siteOf(steps[i - 1].url) === home && followed(i - 1, site);
-}
-
 /** The way on from a payment page: `from` is the step after the one at `paid`.
  *  The first other site its pages led the tab to is where the payment is
  *  finished, or a bank's page on the way there; a site the tab was on before
  *  it paid, led back to further on, is the shop. A page the person went back
- *  to, or gave the address of, is neither, and nothing after it is. Nor is
- *  anything after the way back into the search or the mail the shop was found
- *  in (wentBack). `until` is where the payment is known to end; the answer is
- *  where it does. */
-function noteReached(sessionId: string, been: Been, steps: readonly TabStep[], from: number, paid: string, until = Infinity): number {
-  const isPlace = (url: string) => siteOf(url) !== "" && !isCompanyPage(url) && siteOf(url) !== siteOf(paid);
-  const before = steps.slice(0, from).map(({ url }) => url).filter(isPlace).map(siteOf);
+ *  to, or gave the address of, is neither, and nothing after it is. */
+function noteReached(sessionId: string, been: Been, steps: readonly TabStep[], from: number, paid: string): void {
+  const before = new Set(steps.slice(0, from).map(({ url }) => siteOf(url)));
   let first = "";
-  for (let i = from; i < until && steps[i]?.led; i++) {
+  for (let i = from; steps[i]?.led; i++) {
     const { id, url } = steps[i], site = siteOf(url);
-    if (!isPlace(url)) continue;
-    if (wentBack(been, steps, from, i, isPlace)) return i;
+    if (!site || isCompanyPage(url) || site === siteOf(paid)) continue;
     first ||= site;
-    if (site !== first && !before.includes(site)) continue;
+    if (site !== first && !before.has(site)) continue;
     if (!been.reached.has(id)) noteSite(sessionId, url, "was reached from a payment page");
     been.reached.add(id);
   }
-  return until;
 }
 
 /** The page that opened this tab, when the tab came from it straight to the
@@ -199,13 +155,11 @@ export function noteSteps(sessionId: string, tab: Tab, steps: readonly TabStep[]
   // A page that puts the next one in its own place leaves the list. What stands
   // there now came from it, unless a press was seen on an earlier page since.
   const { last } = been;
-  let ends = Infinity;
-  if (last && steps[last.n]?.id !== last.id && at >= last.n) ends = noteReached(sessionId, been, steps, last.n, last.url);
+  if (last && steps[last.n]?.id !== last.id && at >= last.n) noteReached(sessionId, been, steps, last.n, last.url);
   if (last && (steps[last.n]?.id !== last.id || at < last.n)) been.last = undefined;
   steps.forEach(({ id, url, now }, n) => {
     if (!isCompanyPage(url) && !been.cards.has(id)) return;
-    // A payment company's page after the bank's belongs to the payment begun before it.
-    ends = noteReached(sessionId, been, steps, n + 1, url, n < ends ? ends : Infinity);
+    noteReached(sessionId, been, steps, n + 1, url);
     if (now || !been.gone.has(id)) noteOpener(sessionId, steps, n);
     been.gone.add(id);
     if (now) been.last = { n, id, url };

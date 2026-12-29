@@ -59,8 +59,6 @@ export interface PressFacts {
   inert: boolean;
   /** It is inert as a link to another page. */
   link: boolean;
-  /** Where that link takes this tab; empty when it opens another. */
-  linkTo: string;
   /** It submits a form of its own, where that form says: a field for words,
    *  and no card in it. */
   ownForm: boolean;
@@ -157,7 +155,7 @@ export function asPressFacts(raw: unknown): PressFacts | null {
   return {
     url: f.url, ...asSurface(f),
     inFrame: f.inFrame === true, pressedFrame: text(f.pressedFrame), frameRead: f.frameRead === true,
-    inert: f.inert, link: f.link === true, linkTo: text(f.linkTo), ownForm: f.ownForm === true, opens: f.opens === true, wallet: f.wallet === true,
+    inert: f.inert, link: f.link === true, ownForm: f.ownForm === true, opens: f.opens === true, wallet: f.wallet === true,
     formTo: text(f.formTo), label: text(f.label), names: Array.isArray(f.names) ? f.names.map(String) : [], tag: text(f.tag), ident: text(f.ident),
   };
 }

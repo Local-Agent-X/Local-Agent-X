@@ -149,9 +149,6 @@ const PRESS = `(target, how) => {
   const form = (tag && tag !== "A" && act.form) || (el ? up(el, "form") : null);
   const here = String(location.href).split("#")[0];
   const link = tag === "A" && !attr(act, "onclick") && attr(act, "role").toLowerCase() !== "button" && /^https?:/i.test(act.href) && act.href.split("#")[0] !== here;
-  // A target of the link's own, or the page's for every link, can be another tab.
-  const base = link ? [...all(doc, "base")].find((n) => attr(n, "target")) : null;
-  const staysInTab = link && /^(|_self|_top|_parent)$/i.test(read(act, "target") ?? attr(base, "target"));
   let inert = false;
   if (tag === "BUTTON" || tag === "INPUT" && /^(submit|button|image)$/.test(type)) inert = type === "reset";
   else if (type === "reset") inert = true;
@@ -200,7 +197,7 @@ const PRESS = `(target, how) => {
   return {
     url: around.url, card: around.card, frames: around.frames,
     inFrame, pressedFrame: inFrame ? String(el.src || el.data || "") : "",
-    inert, link: link && inert, linkTo: link && inert && staysInTab ? act.href : "", ownForm, opens,
+    inert, link: link && inert, ownForm, opens,
     wallet: !!el && !!up(el, ${JSON.stringify(WALLET_BUTTON)}),
     formTo: form ? absolute(goesTo || attr(form, "action"), doc) : "",
     label, names: [read1, announced].filter(Boolean), tag: on,

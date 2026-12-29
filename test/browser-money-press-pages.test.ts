@@ -407,14 +407,14 @@ describe.skipIf(!browser)("what the money check sees of a page", () => {
         serve(body);
         await Promise.all([page.waitForURL(url), run({ action: "click", selector })]);
       };
-      it.each([["the search the shop was found in", "shoes", 0], ["another search there, which can't be told from a shop's next page", "boots", 1]])("in %s, when links led to the shop and back", async (_what, back, cards) => {
+      it.each([["the search the shop was found in", "shoes"], ["another search there", "boots"]])("asks once more in %s, when the shop leads back to it: it can't be told from a shop's next page", async (_what, back) => {
         await show(`<a href="https://shop.test/basket">Schuhe</a>`, "https://search.test/?q=shoes");
         await follows("a", "<p>basket</p>", "https://shop.test/basket");
         await leads("<p>paid</p>", PAYPAL);
         await leads(`<a href="https://search.test/?q=${back}">Mehr</a>`, "https://shop.test/return");
         await follows("a", LAST, `https://search.test/?q=${back}`);
-        expect(await cardsFor("Jetzt kaufen")).toBe(cards);
-        expect(await pressed()).toEqual(cards ? [] : ["Jetzt kaufen"]);
+        expect(await cardsFor("Jetzt kaufen")).toBe(1);
+        expect(await pressed()).toEqual([]);
       });
       const GATEWAY = "https://pay-gateway.test/session", INDEX = "https://shop.test/index.php?route=";
       it.each([
@@ -432,6 +432,47 @@ describe.skipIf(!browser)("what the money check sees of a page", () => {
         seam.answer = async () => false;
         expect(await cardsFor("Jetzt kaufen")).toBe(1);
         expect(await pressed()).toEqual([]);
+      });
+      const CART = `${INDEX}cart`, CONFIRM = `${INDEX}confirm`, LOGIN = "https://login.test/authorize";
+      /** From the cart by a link to the gateway, on to PayPal, and by a link on
+       *  the gateway back to the same cart, which now holds `body`. */
+      const paidByLinks = async (body: string) => {
+        await show(`<a href="${GATEWAY}">Kasse</a>`, CART);
+        await follows("a", "<p>one moment</p>", GATEWAY);
+        await leads("<p>paid</p>", PAYPAL);
+        await leads(`<a href="${CART}">Zurück</a>`, GATEWAY);
+        seam.answer = async () => true;
+        await follows("a", body, CART);
+      };
+      it.each<[string, string, () => Promise<unknown>]>([
+        ["there", LAST, async () => {}],
+        ["on the page a plain link there goes on to", `<a href="${CONFIRM}">Weiter</a>`, () => follows("a", LAST, CONFIRM)],
+        ["past a sign-in on another site that a button there goes to", `<button onclick="location.href = '${LOGIN}'">Anmelden</button>`, async () => {
+          await follows("button", "<p>signed in</p>", LOGIN);
+          await leads(LAST, CONFIRM);
+        }],
+        ["on the last page, gone to by its address", "<p>basket</p>", () => show(LAST, CONFIRM)],
+      ])("asks when links led to a gateway and back to the cart, %s", async (_what, body, on) => {
+        await paidByLinks(body);
+        await on();
+        seam.answer = async () => false;
+        expect(await cardsFor("Jetzt kaufen")).toBe(1);
+        expect(await pressed()).toEqual([]);
+      });
+      it("asks when links led to a gateway and back to the cart, in another tab the last page is opened in", async () => {
+        await paidByLinks(`<a href="${CONFIRM}" target="_blank">Weiter</a>`);
+        const [opened] = await Promise.all([page.waitForEvent("popup"), run({ action: "click", selector: "a" })]);
+        await opened.close();
+        seam.answer = async () => false;
+        const tab = seam.page;
+        const other = await browser!.newPage();
+        try {
+          await other.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: LAST }));
+          await other.goto(CONFIRM);
+          const read = external ? () => guardPagePress(other, pressOnQuery("document.querySelector('button')")) : () => { seam.page = other; return guardViewPress("view-confirm", pressOnQuery("document.querySelector('button')")); };
+          const press = await withPressGuard({ sessionId: session, pageUrl: () => other.url(), cleared: () => false }, read);
+          expect(press.stopped?.label).toBe("Jetzt kaufen");
+        } finally { seam.page = tab; await other.close(); }
       });
       it.each([["the link's own", `<a href="${GATEWAY}" target="_blank">Kasse</a>`], ["the page's", `<base target="_blank"><a href="${GATEWAY}">Kasse</a>`]])("asks when the link to the gateway opened another tab, by %s word, and the shop went there itself", async (_what, link) => {
         await show(link, `${INDEX}cart`);

@@ -7,7 +7,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Op } from "../../../ops/types.js";
 import type { Session } from "../../../types.js";
 
@@ -32,6 +32,8 @@ function onDisk(id: string, over: object, row = true): void {
 const submitted = (state: string, over: object = {}) => ({ status: "running", canonical: { flagValue: true, state, sessionId: chat, ...over } });
 const setState = (state: string) => { const op = readOp(opId)!; writeOp({ ...op, status: state, canonical: { ...op.canonical, state } } as never); };
 
+// The first load of the turn's modules takes seconds, more on a busy machine: it is no part of a case's time.
+beforeAll(async () => { await import("./orphaned-turn.js"); }, 120_000);
 beforeEach(() => {
   chat = `chat-restart-${process.pid}-${++n}`;
   opId = `op_restart_${process.pid}_${n}`;

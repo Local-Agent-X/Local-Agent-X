@@ -515,7 +515,12 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 /* Mid-turn user message rendered INSIDE the live/finalized assistant bubble
    at the point it was sent. Mirrors the .msg.user bubble look, right-aligned
    and slightly compact so it reads as the user's interjection in the flow. */
-.inline-inject{display:flex;justify-content:flex-end;margin:10px 0}
+.inline-inject{display:flex;flex-wrap:wrap;justify-content:flex-end;margin:10px 0}
+/* Under a message that waits for the agent (chat-send-now.js). */
+.msg.user:has(>.send-now){flex-wrap:wrap}
+.send-now{flex-basis:100%;text-align:right;margin-top:4px;padding:0 6px;background:none;border:none;color:var(--muted);font:inherit;font-size:.8rem}
+button.send-now{color:var(--accent);cursor:pointer}
+button.send-now:hover,button.send-now:focus-visible{text-decoration:underline}
 .inline-inject-bubble{background:var(--surface-2);border:1px solid var(--border);border-radius:18px;padding:8px 16px;max-width:85%;white-space:pre-wrap;word-break:break-word;font-size:.92rem}
 .inline-inject.queued .inline-inject-bubble{opacity:.55;border-style:dashed}
 

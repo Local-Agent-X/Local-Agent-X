@@ -34,6 +34,7 @@ function dispatchChatWsMessage(msg) {
   }
 
   if (msg.type === 'session_snapshot' && msg.sessionId) {
+    if (window.laxSendNow) window.laxSendNow.snapshot(msg.sessionId, msg.liveOpIds);
     reconcileSessionSnapshot(msg);
     return;
   }
@@ -77,7 +78,11 @@ function dispatchChatWsEvent(msg, checked) {
       ChatStreamStore.bumpActivity(msg.sessionId);
     }
 
-    // Mid-turn inject lifecycle (Step 4 JARVIS). inject_queued is purely
+    // The button under a waiting message (chat-send-now.js); its answer is nobody else's.
+    if (window.laxSendNow && window.laxSendNow.heard(msg.sessionId, msg.event)) return true;
+    if (msg.event.type === 'send_now_result') return true;
+
+    // Mid-turn inject lifecycle (Step 4 JARVIS). inject_queued is otherwise
     // informational — the local echo already exists tagged
     // _queueState:'queued', so nothing to do client-side. inject_consumed
     // drops the queued styling once the server actually drained it.

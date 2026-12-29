@@ -268,6 +268,7 @@ function buildInjectBubble(b) {
   bubble.innerHTML = messageAttachmentsHtml(b.attachments);
   bubble.appendChild(document.createTextNode(b.text || ''));
   div.appendChild(bubble);
+  if (b.queueState === 'queued' && window.laxSendNow && activeChat) window.laxSendNow.attach(div, activeChat.id, b.injectId);
   return div;
 }
 

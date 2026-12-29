@@ -112,7 +112,10 @@ function renderMessage(msg, ctx) {
     // lets inject_consumed un-dim this exact node in place instead of
     // rebuilding the whole thread.
     if (userEl && msg._injectId) userEl.dataset.injectId = msg._injectId;
-    if (userEl && msg._queueState === 'queued') userEl.classList.add('queued');
+    if (userEl && msg._queueState === 'queued') {
+      userEl.classList.add('queued');
+      if (window.laxSendNow && activeChat) window.laxSendNow.attach(userEl, activeChat.id, msg._injectId);
+    }
     return userEl;
   }
   if (msg.role === 'assistant' && msg._worker) {

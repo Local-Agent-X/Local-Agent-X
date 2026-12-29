@@ -6,6 +6,7 @@ vi.mock("../event-emitter.js", () => ({ emit: vi.fn(), emitErrorOnce: vi.fn(), p
 
 import { runAfterCommit, type CommittedTurn } from "./after-commit.js";
 import { emit } from "../event-emitter.js";
+import { TROUBLE_TO_OTHERS } from "../public/others-words.js";
 import type { Op } from "../../ops/types.js";
 import type { CanonicalEvent } from "../types.js";
 
@@ -66,6 +67,6 @@ describe("runAfterCommit", () => {
     expect(deps.appendNudgeAsUserMessage).not.toHaveBeenCalled();
 
     runAfterCommit(turn({ directive: { kind: "abort", reason: "r", firedBy: "loop-detection", message: "stop" } }), deps);
-    expect(deps.emitErrorOnce).toHaveBeenCalledWith(op.id, { code: "middleware-abort", message: "stop", retryable: false });
+    expect(deps.emitErrorOnce).toHaveBeenCalledWith(op.id, { code: "middleware-abort", message: "stop", retryable: false, othersMessage: TROUBLE_TO_OTHERS });
   });
 });

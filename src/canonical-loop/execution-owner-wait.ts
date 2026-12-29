@@ -11,6 +11,7 @@ import { earlierWorkerFor } from "./agent-runner/queued-beat.js";
 import { emit } from "./event-emitter.js";
 import { persistOpKeepingSignals } from "./op-persist.js";
 import type { LiveExecutionOwnerError } from "./process-execution-claim.js";
+import { TROUBLE_TO_OTHERS } from "./public/others-words.js";
 
 const logger = createLogger("canonical-loop.execution-owner-wait");
 
@@ -42,7 +43,7 @@ export function waitForLiveOwner(op: Op, owner: LiveExecutionOwnerError): number
   if (!earlier || earlier.until !== until) {
     const message = `Waiting for ${earlierWorkerFor(op)}`;
     logger.info(`[${op.id}] ${message}`);
-    emit(op.id, "error", { code: EXECUTION_OWNER_WAIT_CODE, message, retryable: true });
+    emit(op.id, "error", { code: EXECUTION_OWNER_WAIT_CODE, message, retryable: true, othersMessage: TROUBLE_TO_OTHERS });
   }
   return delayMs;
 }

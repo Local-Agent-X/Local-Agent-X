@@ -25,6 +25,7 @@ import { gateBodyScope } from "./decide-outcome-gate-contract.js";
 import { noteIsNotTheirYes } from "../../harness-text.js";
 import { insideWatch } from "../../llm-dispatch/ask-watch.js";
 import { createLogger } from "../../logger.js";
+import { TROUBLE_TO_OTHERS } from "../public/others-words.js";
 
 const logger = createLogger("canonical-loop.nudges");
 
@@ -128,6 +129,7 @@ export function middlewareAbortResult(
     code: "middleware-abort",
     message: fired.message ?? `Turn aborted by ${fired.firedBy ?? "middleware"}.`,
     retryable: false,
+    othersMessage: TROUBLE_TO_OTHERS,
   });
   if (bubbled) recordGuardFire(op.id, turnIdx, firedResultFire(fired));
   return {

@@ -18,16 +18,10 @@ import { lastRuntimeServing } from "../../local-runtimes/cache.js";
 import { isCloudModel } from "../../ollama-cloud.js";
 import { getRuntimeConfig } from "../../config.js";
 import { getSetting } from "../../settings.js";
+import { othersWords } from "../public/others-words.js";
 
 /** `runs`: the owner's own server, theirs to start; its address when known. */
 interface ModelServer { name: string; runs?: { at: string | null; sure: boolean } }
-
-/** What anyone but the owner is told: a caller's app, a peer, a sender on a
- *  messaging channel. The owner's words name their servers and addresses. */
-export const UNREACHABLE_TO_OTHERS = "The model behind this assistant can't be reached right now. Its owner can see why in Local Agent X.";
-
-/** The same, for a failure in the provider's own raw text, whatever it holds. */
-export const TROUBLE_TO_OTHERS = "The model behind this assistant had trouble answering. Its owner can see why in Local Agent X.";
 
 /** A URL's host and port, without a user name or password in it. */
 function hostOf(url: string | undefined): string | null {
@@ -85,10 +79,10 @@ export function unreachableNotice(op: Op, error: ProviderErrorFields): string | 
   return `Couldn't reach ${server.name}${where}. Check that it is running there, then ${again}.`;
 }
 
-/** What an error event carries for people when the model's server could not be
- *  reached: the owner's words, and everyone else's. Empty for any other error. */
-export function unreachableWords(op: Op, error: ProviderErrorFields): { userMessage?: string; othersMessage?: string } {
-  if (!error.unreachable && !error.refusedOnLoopback) return {};
+/** What an error event for a failed model call carries for people: the
+ *  owner's words when the model's server could not be reached, and everyone
+ *  else's whatever failed. */
+export function wordsForPeople(op: Op, error: ProviderErrorFields & { code?: string; message: string }): { userMessage?: string; othersMessage: string } {
   const userMessage = unreachableNotice(op, error);
-  return { ...(userMessage ? { userMessage } : {}), othersMessage: UNREACHABLE_TO_OTHERS };
+  return { ...(userMessage ? { userMessage } : {}), othersMessage: othersWords(error) };
 }

@@ -143,7 +143,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
       canaryBuffer += event.delta; fullResponseText += event.delta;
       if (canaryBuffer.length > 200) canaryBuffer = canaryBuffer.slice(-200);
       const canaryTrip = threatEngine.checkOutput(canaryBuffer) || (fullResponseText.length % 500 < 10 ? threatEngine.checkOutput(fullResponseText) : null);
-      if (canaryTrip) { emitSse({ type: "error", message: CANARY_TRIP_MESSAGE }); abortController.abort(); return; }
+      if (canaryTrip) { emitSse({ type: "error", message: CANARY_TRIP_MESSAGE, othersMessage: CANARY_TRIP_MESSAGE }); abortController.abort(); return; }
       // Live answer deltas get ONLY the stateless special-token strip — the
       // full pass needs whole-document context (code spans, tag pairing) a
       // delta lacks. Whatever this misses (split tokens, reasoning tags,

@@ -26,8 +26,9 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** What the model does at each step: say something, throw, or report an error. */
-type Step = string | Error | { reports: string };
+/** What the model does at each step: say something, throw, report an error,
+ *  or answer with what the loop can't keep, as a full disk does. */
+type Step = string | Error | { reports: string; code?: string } | { breaks: string };
 const model = vi.hoisted(() => ({ steps: [] as Step[] }));
 vi.mock("../canonical-loop/chat-runner/register-adapter.js", () => ({
   registerAdapterForChat: async (opId: string) => {
@@ -38,8 +39,11 @@ vi.mock("../canonical-loop/chat-runner/register-adapter.js", () => ({
       runTurn: async (_input, report) => {
         const does = model.steps[Math.min(step++, model.steps.length - 1)];
         if (does instanceof Error) throw does;
+        if (typeof does === "object" && "breaks" in does) {
+          return { get providerState(): never { throw new Error(does.breaks); }, terminalReason: "done" };
+        }
         if (typeof does === "object") {
-          report({ kind: "error", code: "http_400", message: does.reports, retryable: false });
+          report({ kind: "error", code: does.code ?? "http_400", message: does.reports, retryable: false });
           return { providerState: { adapterName: "scripted", adapterVersion: "1", providerPayload: {} }, terminalReason: "error" };
         }
         report({ kind: "stream_chunk", body: { delta: does } });
@@ -75,7 +79,8 @@ vi.mock("./bridge-media-forward.js", () => ({ forwardBridgeMedia: async () => tr
 const { runCallerTurn } = await import("./caller-turn.js");
 const { createInboundChannelRunner } = await import("./inbound-channel-runner.js");
 const { setMessagingBridge } = await import("../session/channel-registry.js");
-const { TROUBLE_TO_OTHERS, UNREACHABLE_TO_OTHERS } = await import("../canonical-loop/turn-loop/unreachable-provider.js");
+const { REFUSED_TO_OTHERS, TROUBLE_TO_OTHERS, UNREACHABLE_TO_OTHERS } = await import("../canonical-loop/public/others-words.js");
+const { refusalError } = await import("../canonical-loop/public/model-stop.js");
 
 const HERE = new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:11434"), { code: "ECONNREFUSED", address: "127.0.0.1" }) });
 /** One the turn is resumed after, at once. */
@@ -151,5 +156,21 @@ describe("a turn whose model server gave trouble", () => {
     expect(JSON.stringify(sent)).not.toMatch(/ollama|10\.0\.0/);
     expect(await senderGets(STRANGER, { reports: raw })).toBe(`Something went wrong: ${TROUBLE_TO_OTHERS}`);
     expect(await senderGets(OWNER, { reports: raw })).toBe(`Something went wrong: http_400: ${raw}`);
+  }, 60_000);
+
+  it("a model's refusal tells others to rephrase, and only the owner to pick another model", async () => {
+    const { code, message } = refusalError("refusal")!;
+    const { sent } = await callerGets({ reports: message, code });
+    expect(sent.filter((e) => e.type === "error")).toEqual([{ type: "error", message: REFUSED_TO_OTHERS }]);
+    expect(await senderGets(STRANGER, { reports: message, code })).toBe(`Something went wrong: ${REFUSED_TO_OTHERS}`);
+    expect(await senderGets(OWNER, { reports: message, code })).toBe(`Something went wrong: model_refusal: ${message}`);
+  }, 60_000);
+
+  it("a failure of the loop's own, with a path in it, is said to nobody else as it came", async () => {
+    const breaks = "ENOSPC: no space left on device, open 'C:\\Users\\sam\\.lax\\ops\\turn.json'";
+    const { sent } = await callerGets({ breaks });
+    expect(sent.filter((e) => e.type === "error")).toEqual([{ type: "error", message: TROUBLE_TO_OTHERS }]);
+    expect(await senderGets(STRANGER, { breaks })).toBe(`Something went wrong: ${TROUBLE_TO_OTHERS}`);
+    expect(await senderGets(OWNER, { breaks })).toBe(`Something went wrong: worker_exception: ${breaks}`);
   }, 60_000);
 });

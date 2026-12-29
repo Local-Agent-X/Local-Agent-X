@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2812 non-test source files · 13 oversized · 358 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2813 non-test source files · 13 oversized · 359 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -24,7 +24,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tools/` | 220 | 324 | XL | 3 |
 | `src/session/` | 210 | 25 | L |  |
 | `src/tool-execution/` | 167 | 123 | XL | 1 |
-| `src/canonical-loop/` | 118 | 360 | XL |  |
+| `src/canonical-loop/` | 120 | 361 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
 | `src/providers/` | 114 | 33 | L |  |
 | `src/util/` | 113 | 5 | S |  |
@@ -371,6 +371,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/mac-accessibility.ts` — 290+ code lines (cap 350)
 - `src/anthropic-client/stream-api.ts` — 280+ code lines (cap 350)
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
+- `src/canonical-loop/index.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/runtime-failover.ts` — 280+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)

@@ -18,6 +18,7 @@ import { learnableText, startedWithAppWords, takeTypedMidTurn } from "../../../s
 import { appendTurnToSession } from "../append-turn.js";
 import { claimChatTurn, releaseChatTurn } from "./orphaned-turn.js";
 import { turnFiles, type DeliveredMedia } from "../../../workspace/named-files.js";
+import { TROUBLE_TO_OTHERS } from "../../../canonical-loop/public/others-words.js";
 
 const logger = createLogger("routes.chat.canonical-run");
 
@@ -208,7 +209,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
     // failChat safety net. The ActiveChat is then never marked done and the UI
     // spins until the 60s watchdog. wrappedOnEvent also drives wsChat.onEvent,
     // whose `done` handler clears the ActiveChat (mirrors the success path).
-    if (!interrupted) wrappedOnEvent({ type: "error", message: `chat: ${(e as Error).message}` });
+    if (!interrupted) wrappedOnEvent({ type: "error", message: `chat: ${(e as Error).message}`, othersMessage: TROUBLE_TO_OTHERS });
     wrappedOnEvent({ type: "done", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } });
     return { doneEmitted: true };
   }

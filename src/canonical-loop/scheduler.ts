@@ -30,6 +30,7 @@ import { LiveExecutionOwnerError } from "./process-execution-claim.js";
 import { DependencySchedulerCoordinator } from "./dependency-scheduler.js";
 import { isPrivateSession, markSessionPrivate, privateSessionInScope, runForSession } from "../session/private-session.js";
 import { localJobSeats, runAsModelCaller } from "../local-runtimes/gpu-slots.js";
+import { TROUBLE_TO_OTHERS } from "./public/others-words.js";
 
 const logger = createLogger("canonical-loop.scheduler");
 
@@ -370,7 +371,7 @@ function failPlacement(op: Op, error: Error): void {
 
 /** End a queued op that may not launch: failed, with why. */
 function failLaunch(op: Op, code: string, message: string): void {
-  emit(op.id, "error", { code, message, retryable: false });
+  emit(op.id, "error", { code, message, retryable: false, othersMessage: TROUBLE_TO_OTHERS });
   try { transitionOp(op, "failed", code); }
   catch (transitionError) {
     if (!(transitionError instanceof IllegalTransitionError)) throw transitionError;

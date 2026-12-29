@@ -13,6 +13,7 @@ import { TurnCommitFenceError } from "./checkpoint.js";
 import { readOpTurn } from "./store.js";
 import type { LeasedRun } from "./worker-leased-run.js";
 import { createLogger } from "../logger.js";
+import { TROUBLE_TO_OTHERS } from "./public/others-words.js";
 
 const logger = createLogger("canonical-loop.worker");
 
@@ -32,6 +33,7 @@ export function closeThrownRun(run: LeasedRun, thrown: unknown, activeTurnIdx: n
     code: "worker_exception",
     message: (thrown as Error).message,
     retryable: false,
+    othersMessage: TROUBLE_TO_OTHERS,
   });
   // The worker's catch used to emit the error and fall straight through to the
   // finally's lease release — leaving the op stuck non-terminal with the

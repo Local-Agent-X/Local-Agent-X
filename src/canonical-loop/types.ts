@@ -346,6 +346,16 @@ export interface CanonicalEvent {
   body: Record<string, unknown> | null;
 }
 
+/** An `error` event's body. `message` is the owner's to read. `othersMessage`
+ *  is what anyone else is told in its place (public/others-words.ts). */
+export interface ErrorEventBody extends Record<string, unknown> {
+  code: string;
+  message: string;
+  retryable?: boolean;
+  userMessage?: string;
+  othersMessage: string;
+}
+
 // ── State-changed event body shape ────────────────────────────────────────
 
 export interface StateChangedBody extends Record<string, unknown> {

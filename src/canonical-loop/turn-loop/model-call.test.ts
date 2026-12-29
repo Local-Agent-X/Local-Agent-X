@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { runModelCall, modelCallSignals, type ModelCall } from "./model-call.js";
 import { extractText } from "./content-extract.js";
-import { TROUBLE_TO_OTHERS } from "./unreachable-provider.js";
+import { TROUBLE_TO_OTHERS } from "../public/others-words.js";
 import type { Adapter, AdapterReport, TurnInput, TurnResult } from "../adapter-contract.js";
 import type { Op } from "../../ops/types.js";
 import { clearExternalIngestion, externalSourcesOf, hasExternalIngestion, isExternalIngestingTool } from "../../data-lineage/external.js";

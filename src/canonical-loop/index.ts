@@ -22,6 +22,7 @@ import { transitionOp } from "./state-machine.js";
 import { readCanonicalEvents as readCanonicalEventsInternal } from "./store.js";
 import type { CanonicalLane, StateChangedBody } from "./types.js";
 import { registerDependencyWaiter, validateOpDependencies } from "./dependencies.js";
+import { TROUBLE_TO_OTHERS } from "./public/others-words.js";
 export {
   isCanonicalLoopEnabled,
   envVarForLane,
@@ -412,6 +413,7 @@ function failForMissingAdapter(op: Op): void {
     code: "adapter_error",
     message: `no adapter factory registered for op ${op.id} (lane=${op.lane})`,
     retryable: false,
+    othersMessage: TROUBLE_TO_OTHERS,
   });
   try {
     transitionOp(op, "failed", "adapter_not_configured");

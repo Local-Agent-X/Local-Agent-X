@@ -181,7 +181,7 @@ describe("a tab that reconnects mid-op is sent the op's stored text masked", () 
 		const tab = await reconnect(opId);
 		expect(tab.sent).toEqual([]);
 
-		const { seq } = emitCanonicalEvent(opId, "error", { code: "tool_failed", message: `git said: bad credentials for ${KEY}` });
+		const { seq } = emitCanonicalEvent(opId, "error", { code: "tool_failed", message: `git said: bad credentials for ${KEY}`, othersMessage: "It had trouble." });
 		tab.close();
 
 		expect(tab.sent).toHaveLength(1);

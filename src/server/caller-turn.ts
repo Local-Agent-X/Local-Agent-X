@@ -41,6 +41,7 @@ import { hasActiveTurn } from "../session/turn-lock.js";
 import { expandSlashCommand } from "../slash-commands.js";
 import type { ServerEvent } from "../types.js";
 import { closingAnswerOf } from "../tools/wrap-up.js";
+import { TROUBLE_TO_OTHERS } from "../canonical-loop/public/others-words.js";
 
 /** Why a caller's request was refused, as the caller receives it. */
 export interface CallerRefusal { status: number; code: string; error: string }
@@ -258,7 +259,7 @@ export async function runCallerTurn(
     failure = await failureOf(ending);
   } catch (e) {
     failure = { kind: "internal", message: (e as Error).message };
-    send({ type: "error", message: failure.message });
+    send({ type: "error", message: TROUBLE_TO_OTHERS });
   } finally {
     send({ type: "done" });
   }

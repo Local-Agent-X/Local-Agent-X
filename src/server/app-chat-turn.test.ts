@@ -3,6 +3,7 @@
 // session, never sends a slash command, never replaces a running turn, and
 // its session counts as having taken in outside content.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TROUBLE_TO_OTHERS } from "../canonical-loop/public/others-words.js";
 import type { ServerContext } from "../server-context.js";
 import type { ServerEvent } from "../types.js";
 
@@ -205,7 +206,7 @@ describe("running the turn", () => {
 
   it("ends with exactly one done, also when the turn throws", async () => {
     const { sent } = await run(async () => { throw new Error("boom"); });
-    expect(sent).toEqual([{ type: "error", message: "boom" }, { type: "done" }]);
+    expect(sent).toEqual([{ type: "error", message: TROUBLE_TO_OTHERS }, { type: "done" }]);
   });
 
   it("stops the thread's running turn", () => {

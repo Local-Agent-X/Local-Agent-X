@@ -6,6 +6,7 @@ import { waitForLiveOwner } from "./execution-owner-wait.js";
 import { LiveExecutionOwnerError } from "./process-execution-claim.js";
 import { persistOpKeepingSignals } from "./op-persist.js";
 import { transitionOp } from "./state-machine.js";
+import { TROUBLE_TO_OTHERS } from "./public/others-words.js";
 
 export type ExecutionLaunchRecovery =
   | { kind: "retry"; delayMs: number }
@@ -58,6 +59,7 @@ export function recoverRejectedExecutionLaunch(
       code: allowRetry ? "execution_launch_exhausted" : "adapter_factory_failed",
       message: "The execution worker could not take durable ownership.",
       retryable: false,
+      othersMessage: TROUBLE_TO_OTHERS,
     });
     transitionOp(op, "failed", allowRetry ? "execution_launch_exhausted" : "adapter_factory_failed");
     return { kind: "terminal" };
@@ -71,6 +73,7 @@ export function recoverRejectedExecutionLaunch(
     code: "execution_launch_retry",
     message: "The execution worker did not take ownership. Retrying from the durable queue.",
     retryable: true,
+    othersMessage: TROUBLE_TO_OTHERS,
   });
   return { kind: "retry", delayMs: decision.nextDelayMs };
 }

@@ -41,6 +41,7 @@ import { createLogger } from "../logger.js";
 
 import { createChatOp } from "./chat-runner/create-op.js";
 import { createChatLifecycle } from "./chat-runner/lifecycle.js";
+import { TROUBLE_TO_OTHERS } from "./public/others-words.js";
 
 export { opMessageRowToChatParam } from "./chat-runner/message-convert.js";
 
@@ -97,7 +98,7 @@ export async function* runChatViaCanonical(ctx: CanonicalChatContext): AsyncGene
     // cancel — independent of any HTTP/SSE connection that may drop.
     pump.push({ type: "chat_op_started", opId: op.id, startedAt: Date.now() });
   } catch (e) {
-    yield { type: "error", message: `canonical chat submit failed: ${(e as Error).message}` };
+    yield { type: "error", message: `canonical chat submit failed: ${(e as Error).message}`, othersMessage: TROUBLE_TO_OTHERS };
     yield { type: "done", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } };
     lifecycle.dispose();
     return;

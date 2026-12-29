@@ -21,6 +21,7 @@ import type { MiddlewareDirective } from "./types.js";
 import type { emitErrorOnce } from "../event-emitter.js";
 import type { appendNudgeAsUserMessage, recoverCommittedStrategyPivot } from "./nudges.js";
 import { directiveFire, recordGuardFire } from "./guard-fire.js";
+import { TROUBLE_TO_OTHERS } from "../public/others-words.js";
 
 /** The write seams driveTurn owns, passed in so its `deps` overrides (used by
  *  turn-loop.test.ts) still reach them instead of being bypassed by a direct
@@ -54,6 +55,7 @@ export function applyCommittedDirective(
       code: "middleware-abort",
       message: directive.message ?? `Turn aborted by ${directive.firedBy}.`,
       retryable: false,
+      othersMessage: TROUBLE_TO_OTHERS,
     });
     if (bubbled) recordGuardFire(op.id, turnIdx, directiveFire(directive));
     return;

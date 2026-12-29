@@ -23,9 +23,12 @@ import { recordAppTokenEvent } from "./app-token-meter.js";
 import { recordRunEvent } from "./run-observer.js";
 import { recordTrashScopeEvent } from "./trash-scope-observer.js";
 import { recordVerificationTrigger } from "./verification-trigger.js";
-import type { CanonicalEvent, CanonicalEventType } from "./types.js";
+import type { CanonicalEvent, CanonicalEventType, ErrorEventBody } from "./types.js";
 import { publishProcessRelayOutput } from "./process-relay-output.js";
 
+/** An `error` has its own signature, so none is written without words for others. */
+export function emit(opId: string, type: "error", body: ErrorEventBody): CanonicalEvent;
+export function emit(opId: string, type: Exclude<CanonicalEventType, "error">, body?: Record<string, unknown> | null): CanonicalEvent;
 export function emit(
   opId: string,
   type: CanonicalEventType,
@@ -38,7 +41,7 @@ export function emit(
 
 export function emitStrict(
   opId: string,
-  type: CanonicalEventType,
+  type: Exclude<CanonicalEventType, "error">,
   body: Record<string, unknown> | null = null,
 ): CanonicalEvent {
   const event = appendCanonicalEventStrict(opId, type, body);
@@ -86,7 +89,7 @@ const EMITTED_ERRORS = new Map<string, Set<string>>();
 
 export function emitErrorOnce(
   opId: string,
-  body: { code: string; message: string; retryable?: boolean },
+  body: ErrorEventBody,
 ): CanonicalEvent | null {
   const key = `${body.code}|${body.message}`;
   let bucket = EMITTED_ERRORS.get(opId);
@@ -96,7 +99,7 @@ export function emitErrorOnce(
   }
   if (bucket.has(key)) return null;
   bucket.add(key);
-  return emit(opId, "error", body as unknown as Record<string, unknown>);
+  return emit(opId, "error", body);
 }
 
 export function clearEmittedErrorsForOp(opId: string): void {

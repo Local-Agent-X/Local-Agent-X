@@ -368,7 +368,7 @@ function persistCheckpoint(op: Op, turnIdx: number, clearRedirect: boolean): voi
 
 function emitOnce(
   opId: string,
-  type: CanonicalEventType,
+  type: Exclude<CanonicalEventType, "error">,
   matches: (body: Record<string, unknown>) => boolean,
   body: Record<string, unknown> | (() => Record<string, unknown>),
   memo?: ProjectionMemo,

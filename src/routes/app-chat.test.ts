@@ -32,6 +32,7 @@ const { inboxStore, listInbox } = await import("../inbox/index.js");
 const { handleInboxRoutes } = await import("./inbox.js");
 const { handleAppChatCall, handleAppChatGrantRoutes } = await import("./app-chat.js");
 const { createPersonalAgent } = await import("../agents/personal.js");
+const { TROUBLE_TO_OTHERS } = await import("../canonical-loop/public/others-words.js");
 
 const OP_TOKEN = "op-token-" + "0123456789abcdef0123456789abcdef";
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "public");
@@ -314,7 +315,8 @@ describe("what the app's stream sends", () => {
     expect(sent[2].text).toMatch(/^it was .*, sorry$/);
     expect(sent[3]).toEqual({ type: "needs_approval" });
     expect(sent[4].message).toMatch(/^provider refused: /);
-    expect(sent[5].message).toMatch(/^socket closed after ./);
+    // The turn threw: none of its own text goes out, masked or not.
+    expect(sent[5].message).toBe(TROUBLE_TO_OTHERS);
     expect(sent[6]).toEqual({ type: "done" });
   });
 

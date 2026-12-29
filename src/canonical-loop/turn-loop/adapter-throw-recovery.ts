@@ -23,7 +23,8 @@ import { transitionOp } from "../state-machine.js";
 import { appendNudgeAsUserMessage } from "./nudges.js";
 import { classify, type ErrorCategory } from "../../resilience-policy.js";
 import { providerErrorFieldsOf } from "../../provider-error.js";
-import { TROUBLE_TO_OTHERS, unreachableWords } from "./unreachable-provider.js";
+import { wordsForPeople } from "./unreachable-provider.js";
+import { othersWords } from "../public/others-words.js";
 import { forceCompactNext } from "./compact-history.js";
 import { refusedPromptTokens } from "./refused-prompt-size.js";
 import { clearAdapterThrowStreak, RESUME_NUDGE_CAP, takeResumeAttempt } from "./provider-recovery-ladder.js";
@@ -70,7 +71,7 @@ export function recoverContextOverflow(op: Op, message: string, _turnIdx: number
     code: "context_overflow_compacting",
     message: `Context exceeded the model's window — compacting older history and retrying (${attempts}/${OVERFLOW_RETRY_CAP}). ${message}`,
     retryable: true,
-    othersMessage: TROUBLE_TO_OTHERS,
+    othersMessage: othersWords({ message }),
   });
   return { terminalReason: null, toolCount: 0, messageCount: 0, cancelled: false };
 }
@@ -90,7 +91,7 @@ export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number): DriveT
   // the model the error was transient. The op fails now, with the reason.
   const permanent = PERMANENT_REFUSALS[category];
   const fields = providerErrorFieldsOf(e);
-  const words = { othersMessage: TROUBLE_TO_OTHERS, ...unreachableWords(op, fields) };
+  const words = wordsForPeople(op, { ...fields, message });
   if (permanent) {
     clearAdapterThrowStreak(op.id);
     emit(op.id, "error", { code: "adapter_error_permanent", message: `The model provider refused the request (${permanent}): ${message}`, retryable: false, othersMessage: words.othersMessage });

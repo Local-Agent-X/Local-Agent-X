@@ -44,6 +44,7 @@ import { recordTerminalOutcome } from "./turn-loop/record-outcome.js";
 import type { Op } from "../ops/types.js";
 import type { Adapter } from "./adapter-contract.js";
 import { getToolTimeout } from "../tool-execution/tool-timeout.js";
+import { TROUBLE_TO_OTHERS } from "./public/others-words.js";
 
 /** A positive, finite budget arms the timer; 0 / undefined never fires
  *  (tools/build-app.ts stamps 0 on purpose). */
@@ -134,6 +135,7 @@ export function finishOnWallClock(x: WallClockExpiry): string {
       retryable: true,
       elapsedMs,
       maxWallTimeMs: wallClockMs,
+      othersMessage: TROUBLE_TO_OTHERS,
     });
     recordTerminalOutcome(op, "aborted");
     transitionOp(op, "failed", "deadline_exceeded", { learnedOutcome: "aborted" });

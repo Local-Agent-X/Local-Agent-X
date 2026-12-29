@@ -30,7 +30,9 @@ vi.mock("../../settings.js", async (orig) => {
   return { ...real, getSetting: (key: string) => (key === "customBaseUrl" ? world.customUrl : real.getSetting(key)) };
 });
 
-const { unreachableNotice, unreachableWords, TROUBLE_TO_OTHERS, UNREACHABLE_TO_OTHERS } = await import("./unreachable-provider.js");
+const { unreachableNotice, wordsForPeople } = await import("./unreachable-provider.js");
+const { REFUSED_TO_OTHERS, TROUBLE_TO_OTHERS, UNREACHABLE_TO_OTHERS } = await import("../public/others-words.js");
+const { refusalError } = await import("../adapters/model-stop.js");
 const { runModelCall } = await import("./model-call.js");
 const { recoverAdapterThrow } = await import("./adapter-throw-recovery.js");
 const { recoverProviderOutage } = await import("./provider-recovery-ladder.js");
@@ -104,11 +106,11 @@ describe("a model server that cannot be reached", () => {
     world.runtimes = [runtime("Ollama", 11434, "qwen3")];
     await refreshLocalRuntimes();
     for (const failure of [{ refusedOnLoopback: true }, { unreachable: true }]) {
-      const shown = shownError({ code: "transport_error", message: "connect ECONNREFUSED 127.0.0.1:11434", ...unreachableWords(makeOp(provider, "qwen3"), failure) });
+      const shown = shownError({ code: "transport_error", message: "connect ECONNREFUSED 127.0.0.1:11434", ...wordsForPeople(makeOp(provider, "qwen3"), { ...failure, message: "x" }) });
       expect(shown.othersMessage).toBe(UNREACHABLE_TO_OTHERS);
     }
     expect(UNREACHABLE_TO_OTHERS).not.toMatch(/\d|localhost|Ollama|your computer/);
-    expect(unreachableWords(makeOp(provider), { statusCode: 503 })).toEqual({});
+    expect(wordsForPeople(makeOp(provider), { statusCode: 503, message: "x" })).toEqual({ othersMessage: TROUBLE_TO_OTHERS });
   });
 
   it("names the program that last served the model, once a sweep no longer finds it", async () => {
@@ -168,6 +170,17 @@ describe("what the chat shows", () => {
     const emit = vi.fn();
     await runModelCall(op, adapter({ kind: "error", code: "http_400", message: BLOB, retryable: false }), { opId: op.id, turnIdx: 0, messages: [], tools: [] }, 0, deps(emit));
     expect(emit.mock.calls.map((c) => shownError(c[2]))).toEqual([{ message: `http_400: ${BLOB}`, othersMessage: TROUBLE_TO_OTHERS }]);
+  });
+
+  it.each(PROVIDER_IDS)("%s: a refusal, reported or thrown, tells others to rephrase, and the owner what they may do", async (provider) => {
+    const op = makeOp(provider), thrown = makeOp(provider), refusal = refusalError("refusal")!;
+    const emit = vi.fn();
+    await runModelCall(op, adapter({ kind: "error", ...refusal, retryable: false }), { opId: op.id, turnIdx: 0, messages: [], tools: [] }, 0, deps(emit));
+    expect(emit.mock.calls.map((c) => shownError(c[2]))).toEqual([{ message: `model_refusal: ${refusal.message}`, othersMessage: REFUSED_TO_OTHERS }]);
+    writeOp(thrown);
+    recoverAdapterThrow(thrown, new Error("content_filter: blocked at 10.0.0.7"), 0);
+    const errors = readCanonicalEvents(thrown.id).filter((e) => e.type === "error");
+    expect(errors.map((e) => shownError(e.body).othersMessage)).toEqual([REFUSED_TO_OTHERS]);
   });
 
   it.each(PROVIDER_IDS)("%s: so has one waited out in vain, and one over the window", (provider) => {

@@ -23,8 +23,9 @@ import type { Op } from "../../ops/types.js";
 import type { DecideOutcomeInput } from "./decide-outcome.js";
 import type { ResolvedTurnLoopDeps } from "./turn-deps.js";
 import type { DriveTurnResult } from "./types.js";
+import type { ErrorEventBody } from "../types.js";
 import { recoverAdapterThrow } from "./adapter-throw-recovery.js";
-import { TROUBLE_TO_OTHERS, unreachableWords } from "./unreachable-provider.js";
+import { wordsForPeople } from "./unreachable-provider.js";
 import { isDroppedTurn, recoverReportedAdapterError } from "./reported-adapter-recovery.js";
 import { clearAdapterThrowStreak, recoverProviderOutage, type TurnActivity } from "./provider-recovery-ladder.js";
 import { elapsedMs, monotonicNow } from "../elapsed.js";
@@ -100,7 +101,7 @@ export async function runModelCall(
   // The adapter's error reports go on the op's record once the call is over,
   // and not at all when the ladder waits the outage out: the chat shows an
   // `error` event as an error in the reply, and a wait is a status, not one.
-  const reportedErrors: Array<{ code: string; message: string; retryable: boolean; userMessage?: string; othersMessage?: string }> = [];
+  const reportedErrors: ErrorEventBody[] = [];
   const recordReportedErrors = () => { for (const body of reportedErrors) emit(op.id, "error", body); };
 
   // Idle-event detection — provider-agnostic. Watches the report stream
@@ -203,7 +204,7 @@ export async function runModelCall(
       }
       if (r.kind === "error") {
         adapterError = { code: r.code, message: r.message, retryable: r.retryable, ...carriedErrorFields(r) };
-        reportedErrors.push({ code: r.code, message: r.message, retryable: r.retryable, othersMessage: TROUBLE_TO_OTHERS, ...unreachableWords(op, r) });
+        reportedErrors.push({ code: r.code, message: r.message, retryable: r.retryable, ...wordsForPeople(op, r) });
       }
     });
   } catch (e) {

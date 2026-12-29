@@ -95,11 +95,11 @@ export function getSessionPersister(): ((sessionId: string, content: string) => 
 // seeded with the recent conversation (context relay). Injected at boot from
 // the server's session store — the ops layer never imports it directly.
 let sessionMessageReader: ((sessionId: string) => ChatCompletionMessageParam[]) | null = null;
-let sessionStampReader: ((sessionId: string) => string | null) | null = null;
+let sessionStampReader: ((sessionId: string) => string | null | undefined) | null = null;
 
 /** `stamp`: changes whenever the saved chat does, without reading it; null for
- *  a chat that was never saved. */
-export function setSessionMessageReader(fn: (sessionId: string) => ChatCompletionMessageParam[], stamp?: (sessionId: string) => string | null): void {
+ *  a chat that was never saved, undefined when it cannot tell. */
+export function setSessionMessageReader(fn: (sessionId: string) => ChatCompletionMessageParam[], stamp?: (sessionId: string) => string | null | undefined): void {
   sessionMessageReader = fn;
   sessionStampReader = stamp ?? null;
 }

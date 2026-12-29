@@ -17,7 +17,11 @@ export async function wireSessionBridge(sessionStore: Pick<SessionStore, "load" 
     try {
       return sessionStore.load(sessionId)?.messages ?? [];
     } catch { return []; }
-  }, (sessionId) => sessionStore.stampOf(sessionId));
+  }, (sessionId) => {
+    try {
+      return sessionStore.stampOf(sessionId);
+    } catch { return undefined; /* cannot tell: the chat is read */ }
+  });
 
   // Proactive voice narration: lets the op-completion path speak a line into an
   // active voice session at its next turn boundary (never cutting off a reply).

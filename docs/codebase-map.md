@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2884 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2885 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -32,7 +32,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/data-lineage/` | 84 | 18 | L |  |
 | `src/browser/` | 78 | 140 | XL | 1 |
 | `src/agency/` | 75 | 67 | XL |  |
-| `src/chat-ws/` | 72 | 26 | L |  |
+| `src/chat-ws/` | 73 | 26 | L |  |
 | `src/broker-transport/` | 61 | 59 | XL | 1 |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
 | `src/tool-policy/` | 55 | 22 | L |  |
@@ -58,10 +58,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/integrations/` | 23 | 35 | L |  |
 | `src/self-edit/` | 20 | 22 | L | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
+| `src/agent-loop/` | 18 | 1 | S |  |
 | `src/cognition/` | 18 | 34 | XL |  |
-| `src/agent-loop/` | 17 | 1 | S |  |
 | `src/mcp-client/` | 17 | 31 | XL | 1 |
-| `src/routes/` | 17 | 163 | XL | 2 |
+| `src/routes/` | 17 | 164 | XL | 2 |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 113 | XL |  |

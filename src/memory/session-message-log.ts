@@ -61,7 +61,7 @@ export function sessionLogExists(dir: string, id: string): boolean {
 /** Changes with every write of the session's log; null when it has none. */
 export function sessionLogStamp(dir: string, id: string): string | null {
   const stat = statSync(jsonlPath(dir, id), { throwIfNoEntry: false });
-  return stat ? `${stat.mtimeMs}:${stat.size}` : null;
+  return stat ? `${stat.ino}:${stat.mtimeMs}:${stat.size}` : null;
 }
 
 /**

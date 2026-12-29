@@ -88,12 +88,22 @@ describe("handleAct — resolves against observe().currentRefs, not snapshot()'s
 
   it.each([
     ["the one called that", ["Save as draft", "Save"], 2],
-    ["else one whose name begins with the words", ["Delete: save it", "Save as draft"], 2],
-    ["else the first that has them", ["Do not save", "Never save"], 1],
   ])("of several whose names have the words, clicks %s, and says its name", async (_which, names, id) => {
     const { manager } = fakeManager(names.map((name, i) => ref(i + 1, "button", name)));
     const r = await handleAct(manager, { text: "click Save" });
     expect(r.content).toContain(`Clicked ref [${id}] (matched "save": button "${names[id - 1]}")`);
+  });
+
+  it.each([
+    ["else one whose name begins with the words", ["Delete: save it", "Save as draft"]],
+    ["else the first that has them", ["Do not save", "Never save"]],
+  ])("of several whose names have the words, clicks nothing for want of the one called that (%s), and names them", async (_which, names) => {
+    const { manager, clickTextCalls } = fakeManager(names.map((name, i) => ref(i + 1, "button", name)), { clickByRef: async (id) => fail(`pressed ${id}`) });
+    const r = await handleAct(manager, { text: "click Save" });
+    expect(r.isError).toBe(true);
+    expect(r.content).toContain("Nothing was pressed");
+    expect(r.content).toContain(names.map((name, i) => `[${i + 1}] "${name}"`).join(", "));
+    expect(clickTextCalls).toEqual([]);
   });
 
   it("presses nothing for one called exactly that which cannot be pressed, and names the longer ones", async () => {

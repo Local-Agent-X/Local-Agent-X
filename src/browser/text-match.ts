@@ -150,7 +150,7 @@ type Listed = ReadonlyArray<Pick<DurableRef, "id" | "name">>;
  *  as it is said here may be cut. */
 const quoted = (names: readonly string[], refs: Listed): string => names.map((name) => {
   const listed = refs.filter((ref) => sameName(listedAs(ref.name), listedAs(name)));
-  return `${listed.length === 1 ? `[${listed[0].id}] ` : ""}"${sanitizeText(name).slice(0, 120)}"`;
+  return `${listed.map(({ id }) => `[${id}] `).join("")}"${sanitizeText(name).slice(0, 120)}"`;
 }).join(", ");
 
 /** What the agent is told when the control called exactly that cannot be pressed. */

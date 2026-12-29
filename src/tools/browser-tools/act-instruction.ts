@@ -73,16 +73,15 @@ export function exactButUnusable(act: ActInstruction, match: DurableRef, refs: D
 }
 
 /** Why nothing is pressed for a click whose words are only a guess at the element
- *  found; "" when they are not. An instruction is a sentence, not a name, so one
- *  element that has its words is meant ("click the save button", "Save changes"):
- *  unless one was listed under exactly that name and is gone. */
+ *  found; "" when they are not. An instruction is a sentence, not a name, so the only
+ *  element that has its words is meant ("click the save button", "Save changes"),
+ *  unless one was listed under exactly that name and is gone. Of several none is. */
 export function actUnsure(act: ActInstruction, { currentRefs, wasListed }: Pick<BrowserObservation, "currentRefs" | "wasListed">): string {
   if (act.kind !== "click") return "";
-  const names = [...new Set(clickFits(act, currentRefs).map((r) => r.name))];
-  if (asksAboutAnother() || names.length === 0 || names.some((name) => name === "" || sameName(name, act.target))) return "";
-  // Of several that only hold the words somewhere, the first listed is meant.
-  const several = names.length > 1 && names.some((name) => oneLine(name).startsWith(act.target));
-  return several || wasListed?.(act.target) ? guessed(act.target, names, currentRefs) : "";
+  const best = clickFits(act, currentRefs);
+  if (asksAboutAnother() || best.length === 0 || best.some(({ name }) => name === "" || sameName(name, act.target))) return "";
+  const all = clickMatches(act, currentRefs), usable = all.filter((r) => !r.unusable), these = usable.length > 0 ? usable : all;
+  return these.length > 1 || wasListed?.(act.target) ? guessed(act.target, [...new Set(these.map((r) => r.name))], currentRefs) : "";
 }
 
 /** The listed element the instruction means, if any. */
@@ -95,14 +94,17 @@ export function actElement(act: ActInstruction, refs: DurableRef[]): DurableRef 
 }
 
 /** The elements a click's words fit equally well. */
-function clickFits(act: Extract<ActInstruction, { kind: "click" }>, refs: DurableRef[]): DurableRef[] {
+const clickFits = (act: Extract<ActInstruction, { kind: "click" }>, refs: DurableRef[]): DurableRef[] => equallyNamed(act.target, clickMatches(act, refs));
+
+/** Every element that has a click's words. */
+function clickMatches(act: Extract<ActInstruction, { kind: "click" }>, refs: DurableRef[]): DurableRef[] {
   if (act.needles.length === 0) return [];
   // Prefer a clickable-role ref; then fall back to ANY non-input ref whose
   // name/role matches every word. The fallback recovers clickables the role
   // set doesn't enumerate — icon buttons with an aria-label but no visible
   // text, treeitems, input[type=image] — which the old any-element match
   // clicked by ref and clickByText (visible-text only) cannot reach.
-  const fits = (roleFits: (role: string) => boolean) => equallyNamed(act.target, refs.filter(r => roleFits(r.role) && act.needles.every(w => haystack(r).includes(w))));
+  const fits = (roleFits: (role: string) => boolean) => refs.filter(r => roleFits(r.role) && act.needles.every(w => haystack(r).includes(w)));
   const clickable = fits(role => CLICK_ROLES.has(role));
   return clickable.length > 0 ? clickable : fits(role => !FILL_ROLES.has(role));
 }

@@ -134,7 +134,8 @@ class FakeDriver implements QualificationDriver {
       backgroundRequests: 1,
       persistedMessageCount: 12,
       persistedSummary: true,
-      summaryIsLeading: true,
+      coversOlderMessages: true,
+      keepsEveryMessage: true,
       summaryContainsMarker: true,
     };
   }

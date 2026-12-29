@@ -78,7 +78,8 @@ export interface CompactionResult {
   backgroundRequests: number;
   persistedMessageCount: number;
   persistedSummary: boolean;
-  summaryIsLeading: boolean;
+  coversOlderMessages: boolean;
+  keepsEveryMessage: boolean;
   summaryContainsMarker: boolean;
 }
 

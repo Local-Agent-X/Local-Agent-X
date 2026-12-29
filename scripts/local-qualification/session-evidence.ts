@@ -6,7 +6,9 @@ import type { CompactionResult } from "./types.js";
 
 export interface SessionRow {
   kind?: string;
-  content?: string;
+  /** A checkpoint row's summary, and how many messages from the start it covers. */
+  summary?: string;
+  coversThrough?: number;
 }
 
 /** Reads the persisted JSONL rows of one isolated session; missing file = no rows. */
@@ -20,8 +22,11 @@ export function readSessionRows(dataDir: string, sessionId: string): SessionRow[
   }
 }
 
+const checkpointOf = (rows: SessionRow[]) => rows.findLast((row) => row.kind === "checkpoint");
+
+/** The summary a compact stored beside the messages it covers. */
 export function readPersistedSummary(rows: SessionRow[]): string | null {
-  return [...rows].reverse().find((row) => row.kind === "summary")?.content ?? null;
+  return checkpointOf(rows)?.summary ?? null;
 }
 
 export function persistedMessageCount(rows: SessionRow[]): number {
@@ -35,15 +40,15 @@ export function compactionEvidence(
   persistedMessages: number,
 ): CompactionResult {
   const summary = readPersistedSummary(rows);
-  const leadingConversationRow = rows.find((row) => row.kind !== "meta");
+  const covers = checkpointOf(rows)?.coversThrough ?? 0;
+  const kept = persistedMessageCount(rows);
   return {
     ok,
     backgroundRequests,
     persistedMessageCount: persistedMessages,
     persistedSummary: summary !== null,
-    summaryIsLeading: leadingConversationRow?.kind === "summary"
-      && typeof leadingConversationRow.content === "string"
-      && leadingConversationRow.content.startsWith("[COMPACTED CONTEXT"),
+    coversOlderMessages: covers > 0 && covers < kept,
+    keepsEveryMessage: kept === persistedMessages,
     summaryContainsMarker: summary?.includes(MARKER) ?? false,
   };
 }

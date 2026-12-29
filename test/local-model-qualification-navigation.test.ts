@@ -73,7 +73,7 @@ class NavigationDriver implements QualificationDriver {
     return this.behavior(scenario, signal, onProgress);
   }
   async compact(): Promise<CompactionResult> {
-    return { ok: true, backgroundRequests: 1, persistedMessageCount: 12, persistedSummary: true, summaryIsLeading: true, summaryContainsMarker: true };
+    return { ok: true, backgroundRequests: 1, persistedMessageCount: 12, persistedSummary: true, coversOlderMessages: true, keepsEveryMessage: true, summaryContainsMarker: true };
   }
   async persistedSummary(): Promise<{ persisted: boolean; containsMarker: boolean }> {
     return { persisted: true, containsMarker: true };

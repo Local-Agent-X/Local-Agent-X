@@ -223,9 +223,10 @@ export async function runQualification(
       requireCondition(result.backgroundRequests === 1, "compaction did not issue exactly one background request");
       requireCondition(result.persistedMessageCount >= 10, "fewer than ten messages were persisted before compaction");
       requireCondition(
-        result.persistedSummary && result.summaryIsLeading && result.summaryContainsMarker,
-        "generated compacted context was not persisted as the leading summary with the synthetic marker",
+        result.persistedSummary && result.coversOlderMessages && result.summaryContainsMarker,
+        "generated compacted context was not persisted as a checkpoint over the older messages with the synthetic marker",
       );
+      requireCondition(result.keepsEveryMessage, "compaction did not keep every persisted message");
     });
 
     await stage("restart_restore", async (signal) => {

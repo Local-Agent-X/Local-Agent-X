@@ -240,8 +240,10 @@ const AFTER_PRESS_MS = 4_000;
 /** Kept back from the ways that wait for the control, for the last one, which does not. */
 const LAST_WAY_MS = 1_000;
 const LEAST_PRESS_MS = 500;
-/** One turn of the engine's click. */
-const TURN_MS = 2_000;
+/** One turn of the engine's click. It waits for the control to hold still over
+ *  two frames, from the start each turn, and Chrome draws about one a second in
+ *  a tab that is not the one in front: a turn of two seconds never got there. */
+const TURN_MS = 5_000;
 /** Lets the engine's own time limit speak first: its log says how far it got. */
 const ENGINE_GRACE_MS = 2_000;
 /** How long the page is given to answer a press the engine puts no limit on. */

@@ -39,6 +39,10 @@ export const frames = new Map<string, string>();
 export let page: Page;
 export let session = "";
 let turn = 0;
+/** Tabs the page opened. In a real Chrome one left in front slows the page
+ *  behind it down for every test after, so a new session starts without them. */
+const opened = new Set<Page>();
+let tidied: Promise<unknown> = Promise.resolve();
 
 class ChromeOnPage extends BrowserManager {
   override async getPage(): Promise<Page> {
@@ -58,6 +62,7 @@ export async function openPage(): Promise<void> {
   page.setDefaultTimeout(5_000);
   seam.page = page;
   installDialogHandler(page);
+  page.on("popup", (tab) => { opened.add(tab); });
   await page.route("**/*", async (route) => {
     // A frame served "slow" is asked for and never comes.
     if (frames.get(route.request().url()) === "slow") return;
@@ -76,6 +81,8 @@ export function startSession(make: (session: string) => BrowserBackend): void {
   seam.oldApp = false;
   seam.answer = async () => false;
   frames.clear();
+  tidied = Promise.all([...opened].map((tab) => tab.close()));
+  opened.clear();
   _resetPressGuardForTest(); _resetMoneyPressGateForTest(); _resetPurchaseGuardForTest();
   resetProgress(session);
 }
@@ -92,6 +99,7 @@ export function serve(body: string, doctype = "<!doctype html>"): void {
 export const served = (): string => html;
 export async function show(body: string, url = SHOP): Promise<void> {
   serve(body);
+  await tidied;
   await page.goto(url);
   // As after a navigate of the tool's own: the backend knows where it is.
   await (seam.manager as BrowserBackend).snapshot();

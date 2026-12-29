@@ -1,0 +1,169 @@
+/**
+ * What a restart does with the chat turns it finds, and who gives a chat back
+ * when the part meant to fails: a turn whose op was written and never submitted
+ * held its chat for good, on every start; and one this process began in its
+ * first seconds was taken for an interrupted one and cancelled.
+ */
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Op } from "../../../ops/types.js";
+import type { Session } from "../../../types.js";
+
+const loop = vi.hoisted(() => ({ observer: undefined as undefined | ((op: Op, state: string) => void) }));
+vi.mock("../../../canonical-loop/index.js", async (original) => ({
+  ...await original<typeof import("../../../canonical-loop/index.js")>(),
+  registerTerminalObserver: (observer: (op: Op, state: string) => void) => { loop.observer = observer; return () => {}; },
+}));
+
+import { appendOpMessage } from "../../../canonical-loop/store.js";
+import { readOp, writeOp } from "../../../ops/op-store.js";
+
+let n = 0, chat: string, opId: string, session: Session, flush: () => Promise<void>;
+const dataDir = mkdtempSync(join(tmpdir(), "lax-after-restart-"));
+const AT = "2026-06-01T10:00:00.000Z";
+
+function onDisk(id: string, over: object, row = true): void {
+  writeOp({ id, type: "chat_turn", task: "book the table", lane: "interactive", status: "pending", sessionId: chat, ownerId: "local-user", visibility: "private", attemptCount: 0, createdAt: AT, ...over } as never);
+  if (row) appendOpMessage({ opId: id, turnIdx: 0, role: "user", createdAt: AT, seqInTurn: 0, messageId: `um-${id}-0-0-a`, content: { text: "book the table" }, sentIds: { clientMessageId: "m-1" } });
+}
+const submitted = (state: string, over: object = {}) => ({ status: "running", canonical: { flagValue: true, state, sessionId: chat, ...over } });
+const setState = (state: string) => { const op = readOp(opId)!; writeOp({ ...op, status: state, canonical: { ...op.canonical, state } } as never); };
+
+beforeEach(() => {
+  chat = `chat-restart-${process.pid}-${++n}`;
+  opId = `op_restart_${process.pid}_${n}`;
+  session = { id: chat, title: "Dinner", messages: [], createdAt: 1, updatedAt: 1 } as unknown as Session;
+  flush = async () => {};
+});
+afterEach(() => { vi.useRealTimers(); if (readOp(opId)) writeOp({ ...readOp(opId)!, status: "failed", canonical: { flagValue: true, state: "failed" } } as never); });
+
+/** The modules as a server that just started has them; `serving`: what happens once it listens. */
+async function restarted(serving: () => void = () => {}) {
+  vi.resetModules();
+  const lock = await import("../../../session/turn-lock.js");
+  const interrupted = await import("../../../canonical-loop/public/interrupted-messages.js");
+  const orphaned = await import("./orphaned-turn.js");
+  const provenance = await import("../../../memory/session-message-provenance.js");
+  const ctx = { dataDir, getOrCreateSession: () => session, saveSession: async () => {}, memoryManager: { persistTurn: async () => {} }, flushSession: () => flush() } as never;
+  interrupted.noteTurnsFromBefore();
+  orphaned.watchOrphanedChatTurns(() => ctx);
+  serving();
+  return { ...lock, ...orphaned, ...interrupted, ...provenance, ctx };
+}
+const text = () => session.messages.map((m) => `${m.role}: ${m.content}`).join("\n");
+
+describe("a turn whose op was never submitted", () => {
+  it("does not hold its chat, and its message is saved as not answered, once", async () => {
+    onDisk(opId, {});
+    const app = await restarted();
+    app.holdInterruptedChats();
+    expect(app.hasActiveTurn(chat)).toBe(false);
+    await app.saveUnansweredTurns(app.ctx);
+    expect(session.messages).toHaveLength(2);
+    expect(text()).toMatch(/^user: book the table\nassistant: .*was not answered/);
+    expect(session.messages[1]).toHaveProperty("_error.code", "not_answered");
+    expect(app.messageProvenance(session.messages[0])?.sentIds).toEqual({ clientMessageId: "m-1" });
+    expect(readOp(opId)).toMatchObject({ status: "failed", canonical: { state: "failed" } });
+    const next = await restarted();
+    await next.saveUnansweredTurns(next.ctx);
+    expect(session.messages).toHaveLength(2);
+  });
+
+  it("is told of even when not one row of it was written, after what the chat went on to say", async () => {
+    onDisk(opId, {}, false);
+    session.messages = [{ role: "user", content: "later" }, { role: "assistant", content: "yes" }];
+    const app = await restarted();
+    await app.saveUnansweredTurns(app.ctx);
+    expect(text()).toMatch(/^user: later\nassistant: yes\nuser: book the table\nassistant: .*sent Jun 1, 2026/);
+  });
+
+  it("is not said twice in a chat that shows it already", async () => {
+    onDisk(opId, {}, false);
+    const app = await restarted();
+    const shown = { role: "user" as const, content: "book the table" };
+    app.recordMessageProvenance(shown, { createdAt: "2026-06-01T10:00:02.000Z" });
+    session.messages = [shown, { role: "assistant", content: "Error: no such model" }];
+    await app.saveUnansweredTurns(app.ctx);
+    expect(session.messages).toHaveLength(2);
+    expect(readOp(opId)?.status).toBe("failed");
+  });
+
+  it("is kept for the next start when its chat could not be saved, and its message can be sent again", async () => {
+    onDisk(opId, {});
+    flush = async () => { throw new Error("disk full"); };
+    const app = await restarted();
+    expect(app.messageOnInterruptedTurn(chat, ["m-1"])).toBe(true);
+    await app.saveUnansweredTurns(app.ctx);
+    expect(readOp(opId)?.status).toBe("pending");
+    expect(app.messageOnInterruptedTurn(chat, ["m-1"])).toBe(false);
+  });
+});
+
+describe("a turn this process started", () => {
+  it("is never taken for one the last process left, however early it came", async () => {
+    const app = await restarted(() => onDisk(opId, submitted("running")));
+    const mine = new AbortController();
+    app.acquireTurn(chat, mine, "chat:xai");
+    app.holdInterruptedChats();
+    expect(readOp(opId)?.canonical?.cancelRequestedAt).toBeUndefined();
+    expect(mine.signal.aborted).toBe(false);
+    expect(app.messageOnInterruptedTurn(chat, ["m-1"])).toBe(false);
+    app.releaseTurn(chat);
+  });
+});
+
+describe("a chat held for a recovered turn is given back", () => {
+  async function held(over: object = {}) {
+    onDisk(opId, submitted("running", over));
+    const app = await restarted();
+    vi.useFakeTimers();
+    app.holdInterruptedChats();
+    expect(app.hasActiveTurn(chat)).toBe(true);
+    return app;
+  }
+
+  it("when nothing carries the turn on, which is then cancelled", async () => {
+    const app = await held();
+    await vi.advanceTimersByTimeAsync(app.NOT_CARRIED_ON_MS - 20_000);
+    expect(app.hasActiveTurn(chat)).toBe(true);
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(app.hasActiveTurn(chat)).toBe(false);
+    expect(readOp(opId)?.canonical?.cancelRequestedAt).toEqual(expect.any(String));
+  });
+
+  it("but not while a worker keeps its lease", async () => {
+    const app = await held({ leaseOwner: "w1", leaseExpiresAt: "2100-01-01T00:00:00.000Z" });
+    await vi.advanceTimersByTimeAsync(3 * app.NOT_CARRIED_ON_MS);
+    expect(app.hasActiveTurn(chat)).toBe(true);
+    app.releaseTurn(chat);
+  });
+
+  it("and saved, when the turn ended and nobody said so", async () => {
+    const app = await held();
+    setState("succeeded");
+    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.waitFor(() => expect(app.hasActiveTurn(chat)).toBe(false));
+    expect(text()).toContain("user: book the table");
+  });
+
+  it("when its save hangs, and its message can be sent again", async () => {
+    flush = () => new Promise(() => {});
+    const app = await held();
+    setState("succeeded");
+    loop.observer!(readOp(opId)!, "succeeded");
+    await vi.advanceTimersByTimeAsync(app.SAVE_HANGS_MS - 15_000);
+    expect(app.hasActiveTurn(chat)).toBe(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(app.hasActiveTurn(chat)).toBe(false);
+    expect(app.messageOnInterruptedTurn(chat, ["m-1"])).toBe(false);
+  });
+
+  it("when the turn is paused", async () => {
+    const app = await held();
+    setState("paused");
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(app.hasActiveTurn(chat)).toBe(false);
+  });
+});

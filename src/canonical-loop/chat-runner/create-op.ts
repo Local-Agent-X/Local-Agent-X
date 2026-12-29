@@ -6,6 +6,7 @@ import { trackOpForSession } from "../../ops/session-bridge.js";
 import type { Op, OpVisibility } from "../../ops/types.js";
 import type { CanonicalChatContext } from "../chat-runner.js";
 import { seedOpMessages } from "./seed-messages.js";
+import { failUnsubmittedOp } from "../unsubmitted-op.js";
 import { localPromptSplit, trailingRowText } from "./local-prompt-split.js";
 import { remeasurePromptTelemetry } from "../../prompt-telemetry.js";
 import { foldSystemRowsIntoPrompt } from "./message-convert.js";
@@ -110,7 +111,12 @@ export async function createChatOp(ctx: CanonicalChatContext): Promise<CreatedCh
   try { touchHolders(ctx.sessionId, op.id); } catch { /* coordination never fails a turn */ }
   // On a local wire the prompt's per-op sections are a row of the
   // conversation, not of this request (local-prompt-split.ts).
-  const split = localPromptSplit(ctx.prepared, ctx.sessionId);
-  seedOpMessages(op.id, ctx.prepared, ctx.message, split ? trailingRowText(split) : null, ctx.sentIds, ctx.sentBy);
+  try {
+    const split = localPromptSplit(ctx.prepared, ctx.sessionId);
+    seedOpMessages(op.id, ctx.prepared, ctx.message, split ? trailingRowText(split) : null, ctx.sentIds, ctx.sentBy);
+  } catch (e) {
+    failUnsubmittedOp(op.id);
+    throw e;
+  }
   return { op, wallClockMs, resolvedTarget };
 }

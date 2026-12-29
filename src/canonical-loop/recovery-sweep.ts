@@ -8,6 +8,7 @@ import { readOp } from "../ops/op-store.js";
 import { openOpIds } from "../ops/op-index.js";
 import type { Op } from "../ops/types.js";
 import { isLeaseExpired } from "./lease.js";
+import { sweepRecovers } from "./recoverable.js";
 import { rebuildDependencyScheduling } from "./scheduler.js";
 import { reconcilePublishedTurnCommitsForRecovery } from "./checkpoint.js";
 import { recoverStaleOp, type RecoveryOutcome } from "./recovery.js";
@@ -48,19 +49,15 @@ export function sweepStaleCanonicalOps(): { opId: string; outcome: RecoveryOutco
     let op;
     try { op = readOp(opId); } catch { continue; }
     if (!op) continue;
-    const c = op.canonical;
-    if (!c || c.flagValue !== true) continue;
-    if (c.state !== "running" && c.state !== "cancelling" && c.state !== "queued") continue;
+    if (!sweepRecovers(op)) continue;
     if (heldByLiveWorker(op)) continue;
     reconcilePublishedTurnCommitsForRecovery(opId);
     op = readOp(opId);
-    if (!op?.canonical) continue;
-    const refreshed = op.canonical;
     // Re-check after reconcile: projection repair can surface a terminal turn.
-    if (refreshed.state !== "running" && refreshed.state !== "cancelling" && refreshed.state !== "queued") continue;
+    if (!sweepRecovers(op)) continue;
     // A fresh exact claim may be live in any state. Ownerless non-terminal ops
     // and expired claims remain recoverable.
-    if (refreshed.leaseOwner && !isLeaseExpired(op)) continue;
+    if (op?.canonical?.leaseOwner && !isLeaseExpired(op)) continue;
 
     const outcome = recoverStaleOp(opId);
     out.push({ opId, outcome });
@@ -124,16 +121,12 @@ export async function sweepStaleCanonicalOpsCooperatively(
     let op;
     try { op = readCandidate(opId); } catch { op = null; }
     // Same terminal-op gate as the sync sweep above (see its doc comment).
-    const active = (s: unknown): boolean => s === "running" || s === "cancelling" || s === "queued";
     if (op && heldByLiveWorker(op)) continue;
-    if (op?.canonical?.flagValue === true && active(op.canonical.state)) {
+    if (sweepRecovers(op)) {
       reconcileCandidate(opId);
       try { op = readCandidate(opId); } catch { op = null; }
     }
-    if (
-      op?.canonical?.flagValue === true
-      && active(op.canonical.state)
-    ) {
+    if (sweepRecovers(op)) {
       const outcome = recoverCandidate(opId);
       if (outcome.ok) out.push({ opId, outcome });
     }

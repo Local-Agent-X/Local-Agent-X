@@ -207,7 +207,9 @@ export {
 } from "./recovery.js";
 export { startRecoveryJanitor } from "./recovery-janitor.js";
 
-export { evictWorker } from "./scheduler.js";
+export { sweepRecovers } from "./recoverable.js";
+export { failUnsubmittedOp } from "./unsubmitted-op.js";
+export { evictWorker, isHeldByScheduler } from "./scheduler.js";
 
 // without releasing its lease. Lease will expire on its own and
 // `recoverStaleOp` can then recover it. Underscore marks it internal.

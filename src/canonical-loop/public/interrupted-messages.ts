@@ -5,12 +5,14 @@
  * it ended (routes/chat/run-chat-turn/orphaned-turn.ts). Until that save is done
  * the message is on the op's rows alone, under the ids its sender gave it.
  */
-import { opIdsWhere } from "../../ops/op-index.js";
+import { opIdsOnDisk, opIdsWhere } from "../../ops/op-index.js";
 import { readOp } from "../../ops/op-store.js";
 import { OP_TYPE } from "../../ops/op-types.js";
+import type { Op } from "../../ops/types.js";
 import { messageIdsOf } from "../../broker-transport/vendor/message-ids.js";
 import { createLogger } from "../../logger.js";
 import { readOpMessages } from "../store.js";
+import { neverSubmitted, sweepRecovers } from "../recoverable.js";
 import { isTerminalState } from "../terminal-states.js";
 import { isSeededHistoryRow } from "./message-ids.js";
 
@@ -18,14 +20,23 @@ const logger = createLogger("canonical-loop.interrupted-messages");
 
 interface InterruptedTurn { opId: string; sessionId: string; ids: ReadonlySet<string> }
 
-/** Read once, at the first question: the turns this process starts later are
- *  known to it without their ops. */
+/** The ops on disk before this process took any message. One written since is
+ *  this process's own, however early it came. */
+let fromBefore: ReadonlySet<string> | undefined;
+/** Read once, at the first question. */
 let interrupted: InterruptedTurn[] | undefined;
 /** Those that ended and are being saved into their chat. */
 const saving = new Set<string>();
 
+/** Called as the server starts, before it listens: from here on, what is new is this process's. */
+export function noteTurnsFromBefore(): void {
+  fromBefore = new Set(opIdsOnDisk());
+  interrupted = undefined;
+}
+
 function interruptedTurns(): InterruptedTurn[] {
-  return opIdsWhere((op) => op.open && op.type === OP_TYPE.chatTurn).flatMap((opId) => {
+  const open = opIdsWhere((op) => op.open && op.type === OP_TYPE.chatTurn);
+  return open.filter((opId) => fromBefore?.has(opId) ?? true).flatMap((opId) => {
     try {
       const sessionId = readOp(opId)?.sessionId;
       const ids = new Set(readOpMessages(opId).filter((row) => !isSeededHistoryRow(row.messageId)).flatMap((row) => messageIdsOf(row.sentIds)));
@@ -47,8 +58,12 @@ export function messageOnInterruptedTurn(sessionId: string, ids: readonly string
 }
 
 function isUnfinished(opId: string): boolean {
-  const op = readOp(opId);
+  const op = opNow(opId);
   return op !== null && !isTerminalState(op.canonical?.state);
+}
+
+function opNow(opId: string): Op | null {
+  try { return readOp(opId); } catch { return null; }
 }
 
 /** The turn ended, and its chat is being saved until the returned function is called. */
@@ -57,12 +72,23 @@ export function interruptedTurnSaving(opId: string): () => void {
   return () => { saving.delete(opId); };
 }
 
-/** The chat turns from before this process started that will carry on: a paused
- *  one waits for its owner. The newest first. */
+/** The chat turns from before this process started that the restart sweep will
+ *  carry on. The newest first. */
 export function resumingChatTurns(): Array<{ opId: string; sessionId: string }> {
   interrupted ??= interruptedTurns();
-  return interrupted.filter(({ opId }) => isUnfinished(opId) && readOp(opId)?.canonical?.state !== "paused")
-    .map(({ opId, sessionId }) => ({ opId, sessionId, createdAt: readOp(opId)?.createdAt ?? "" }))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  return interrupted.map((turn) => ({ ...turn, op: opNow(turn.opId) }))
+    .filter(({ op }) => sweepRecovers(op))
+    .sort((a, b) => (b.op?.createdAt ?? "").localeCompare(a.op?.createdAt ?? ""))
     .map(({ opId, sessionId }) => ({ opId, sessionId }));
+}
+
+/** Those that were written and never submitted: nothing carries them on. */
+export function unsubmittedChatTurns(): string[] {
+  interrupted ??= interruptedTurns();
+  return interrupted.filter(({ opId }) => neverSubmitted(opNow(opId))).map(({ opId }) => opId);
+}
+
+/** The turn answers nothing any more: its messages can be sent again. */
+export function interruptedTurnGone(opId: string): void {
+  interrupted = interrupted?.filter((turn) => turn.opId !== opId);
 }

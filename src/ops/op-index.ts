@@ -218,6 +218,11 @@ const theIndex = (): OpScanner<OpFacts> => (index ??= createOpScanner(
   opIndexFile<OpFacts>(join(dirname(OPS_BASE), "op-index.json"), OP_FACTS_VERSION),
 ));
 
+/** The ids of the ops on disk now: one directory listing, nothing read. */
+export function opIdsOnDisk(): string[] {
+  try { return readdirSync(OPS_BASE); } catch { return []; } // no ops folder yet
+}
+
 /** The facts of the ops that match, without reading any of them. */
 export function opFactsWhere(matches: (facts: OpFacts) => boolean): OpFacts[] {
   const out: OpFacts[] = [];

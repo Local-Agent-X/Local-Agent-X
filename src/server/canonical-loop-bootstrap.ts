@@ -24,8 +24,9 @@ import { workTreeFingerprint } from "../agency/work-tree-fingerprint.js";
 import type { LAXConfig } from "../types.js";
 import { createLogger } from "../logger.js";
 import type { ServerContext } from "../server-context.js";
-import { holdInterruptedChats, watchOrphanedChatTurns } from "../routes/chat/run-chat-turn/orphaned-turn.js";
+import { holdInterruptedChats, saveUnansweredTurns, watchOrphanedChatTurns } from "../routes/chat/run-chat-turn/orphaned-turn.js";
 import { restorePersistedAppBuildRuntimes } from "../tools/build-app-runtime.js";
+import { noteTurnsFromBefore } from "../canonical-loop/public/interrupted-messages.js";
 import { reconcilePendingProcessRelaysInBackground } from "../canonical-loop/public/process-relay.js";
 import { reconcileTerminalContainerExecutions } from "../canonical-loop/public/container-recovery.js";
 import { warmOpIndex } from "../ops/op-index.js";
@@ -47,6 +48,9 @@ const ALL_LANES: CanonicalLane[] = ["interactive", "build", "ide", "background"]
  * clean terminal/queued state instead of sitting orphaned forever.
  */
 export function bootstrapCanonicalLoop(configReader?: () => LAXConfig, chatCtx?: () => ServerContext): void {
+  // Before the server listens: a turn started from now on is this process's own,
+  // and never one the last process left behind.
+  noteTurnsFromBefore();
   // A chat turn the last process left running is saved into its chat when the
   // sweep below ends it (orphaned-turn.ts), so it must watch before the sweep.
   if (chatCtx) watchOrphanedChatTurns(chatCtx);
@@ -120,30 +124,37 @@ export function bootstrapCanonicalLoop(configReader?: () => LAXConfig, chatCtx?:
   setImmediate(async () => {
     const t = Date.now();
     const stepMs: string[] = [];
-    const timed = async <T>(name: string, fn: () => T | Promise<T>): Promise<T> => {
+    // Each step stands alone: one that fails is logged, and those after it still
+    // run. A chat held for an op waits on the sweep, whatever failed before it.
+    const timed = async <T>(name: string, fallback: T, fn: () => T | Promise<T>): Promise<T> => {
       const s = Date.now();
-      try { return await fn(); } finally { stepMs.push(`${name}=${Date.now() - s}ms`); }
+      try { return await fn(); } catch (e) {
+        logger.warn(`[canonical-loop] background step ${name} failed: ${(e as Error).message}`);
+        return fallback;
+      } finally { stepMs.push(`${name}=${Date.now() - s}ms`); }
     };
     try {
       // First, and in slices that yield: every step below asks the index which
       // ops are still open, and whichever asked first used to pay for the whole
       // first pass over the store in one go, on the server's one thread.
-      await timed("opIndex", () => warmOpIndex());
-      const restored = await timed("restoreAppBuildRuntimes", () => restorePersistedAppBuildRuntimes());
-      await timed("processRelays", () => reconcilePendingProcessRelaysInBackground());
-      await timed("containerExecutions", () => reconcileTerminalContainerExecutions());
-      if (chatCtx) await timed("interruptedChats", () => holdInterruptedChats());
-      const recovered = await timed("staleOpSweep", () => sweepStaleCanonicalOpsCooperatively());
-      await timed("interruptedWorkers", () => followWorkersInterruptedByRestart(recovered));
-      const learned = await timed("learnedOutcomes", () => reconcileCanonicalLearnedOutcomes());
+      await timed("opIndex", undefined, () => warmOpIndex());
+      // Next, so that no message finds its chat free while the steps below run.
+      if (chatCtx) await timed("interruptedChats", undefined, () => holdInterruptedChats());
+      if (chatCtx) void timed("unansweredTurns", undefined, () => saveUnansweredTurns(chatCtx()));
+      const restored = await timed("restoreAppBuildRuntimes", [], () => restorePersistedAppBuildRuntimes());
+      await timed("processRelays", undefined, () => reconcilePendingProcessRelaysInBackground());
+      await timed("containerExecutions", undefined, () => reconcileTerminalContainerExecutions());
+      const recovered = await timed("staleOpSweep", [], () => sweepStaleCanonicalOpsCooperatively());
+      await timed("interruptedWorkers", undefined, () => followWorkersInterruptedByRestart(recovered));
+      const learned = await timed("learnedOutcomes", null, () => reconcileCanonicalLearnedOutcomes());
       const dt = Date.now() - t;
       if (recovered.length > 0) {
         const summary = recovered
           .map(r => `${r.opId}=${r.outcome.kind}`)
           .join(", ");
-        logger.info(`[canonical-loop] background sweep recovered ${recovered.length} stale op(s) and reconciled ${learned.committed.length} learned outcome(s) in ${dt}ms (${stepMs.join(", ")}): ${summary}`);
+        logger.info(`[canonical-loop] background sweep recovered ${recovered.length} stale op(s) and reconciled ${learned?.committed.length ?? 0} learned outcome(s) in ${dt}ms (${stepMs.join(", ")}): ${summary}`);
       } else {
-        logger.info(`[canonical-loop] background sweep completed in ${dt}ms (${stepMs.join(", ")}; restored ${restored.length} app build runtime(s), reconciled ${learned.committed.length} learned outcome(s), no stale ops)`);
+        logger.info(`[canonical-loop] background sweep completed in ${dt}ms (${stepMs.join(", ")}; restored ${restored.length} app build runtime(s), reconciled ${learned?.committed.length ?? 0} learned outcome(s), no stale ops)`);
       }
     } catch (e) {
       logger.warn(`[canonical-loop] background sweep failed: ${(e as Error).message}`);

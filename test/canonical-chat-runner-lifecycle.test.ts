@@ -34,6 +34,8 @@ import {
   setToolDispatcher,
 } from "../src/canonical-loop/index.js";
 import { readOp } from "../src/ops/op-store.js";
+import { opsWhere } from "../src/ops/op-index.js";
+import { listOpsForSession } from "../src/ops/session-bridge.js";
 import { FakeAdapter, scriptLongStreamingTurn, scriptTurn } from "./canonical-loop/fake-adapter.js";
 
 const OPS_BASE = join(homedir(), ".lax", "operations");
@@ -247,5 +249,16 @@ describe("canonical chat runner lifecycle contract", () => {
     expect(readCanonicalEvents(opB).every(event => event.opId === opB)).toBe(true);
     expectRuntimeClean(opA);
     expectRuntimeClean(opB);
+  });
+});
+
+describe("a chat turn that fails before its op is submitted", () => {
+  it("ends the op as failed at once, so that no restart takes it for work still to do", async () => {
+    const sessionId = `chat-never-submitted-${process.pid}`;
+    await expect(collect(context(sessionId, "read"))).rejects.toThrow("missing fake adapter");
+    const ops = opsWhere((op) => op.sessionId === sessionId);
+    for (const op of ops) trackedIds.add(op.id);
+    expect(ops).toEqual([expect.objectContaining({ status: "failed", canonical: expect.objectContaining({ state: "failed" }) })]);
+    expect(listOpsForSession(sessionId)).toEqual([]);
   });
 });

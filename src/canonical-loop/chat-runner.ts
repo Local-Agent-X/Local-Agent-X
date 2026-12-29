@@ -42,6 +42,8 @@ import { createLogger } from "../logger.js";
 
 import { createChatOp } from "./chat-runner/create-op.js";
 import { createChatLifecycle } from "./chat-runner/lifecycle.js";
+import { opCancel } from "./control-api.js";
+import { failUnsubmittedOp } from "./unsubmitted-op.js";
 import { TROUBLE_TO_OTHERS } from "./public/others-words.js";
 
 export { opMessageRowToChatParam } from "./chat-runner/message-convert.js";
@@ -88,7 +90,10 @@ export async function* runChatViaCanonical(ctx: CanonicalChatContext): AsyncGene
   }
 
   const { op, wallClockMs, resolvedTarget } = await createChatOp(ctx);
-  const lifecycle = await createChatLifecycle(op.id, ctx, resolvedTarget);
+  // An op that is not submitted after all ends as failed: its turn says so to
+  // the chat, and a restart must not take it for work still to do.
+  const lifecycle = await createChatLifecycle(op.id, ctx, resolvedTarget)
+    .catch((e: unknown) => { failUnsubmittedOp(op.id); throw e; });
   const { pump } = lifecycle;
   const usageInputTokens = 0;
   const usageOutputTokens = 0;
@@ -101,6 +106,7 @@ export async function* runChatViaCanonical(ctx: CanonicalChatContext): AsyncGene
     // cancel — independent of any HTTP/SSE connection that may drop.
     pump.push({ type: "chat_op_started", opId: op.id, startedAt: Date.now() });
   } catch (e) {
+    if (!failUnsubmittedOp(op.id)) opCancel(op.id, "submit-failed");
     yield { type: "error", message: `canonical chat submit failed: ${(e as Error).message}`, othersMessage: TROUBLE_TO_OTHERS };
     yield { type: "done", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } };
     lifecycle.dispose();

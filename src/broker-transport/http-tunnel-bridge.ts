@@ -30,10 +30,15 @@ const SAFETY_HEADERS = ["content-security-policy", "permissions-policy", "referr
 /** A piece of a file (a video played as it arrives, server/byte-range.ts): the player
  *  reads which bytes it got, and whether it may ask for more, from these. */
 const RANGE_HEADERS = ["content-range", "accept-ranges"] as const;
+/** What lets the phone keep an app's files and ask only whether they changed: it sends the
+ *  tag back as If-None-Match and gets a 304 (server/tagged-response.ts). Last-Modified and
+ *  Expires stay out: with one of those and no Cache-Control a WebView may show its copy
+ *  without asking. */
+const CACHE_HEADERS = ["etag", "cache-control", "vary"] as const;
 
 function forwardedHeadersOf(headers: Headers): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const name of [...SAFETY_HEADERS, ...RANGE_HEADERS]) {
+  for (const name of [...SAFETY_HEADERS, ...RANGE_HEADERS, ...CACHE_HEADERS]) {
     const value = headers.get(name);
     if (value !== null) out[name] = value;
   }
@@ -163,6 +168,11 @@ export class HttpTunnelBridge implements HttpChannel {
         headers: loopbackHeaders(req.headers, token),
         ...(req.body !== undefined ? { body: req.body } : {}),
       });
+      // "Not modified": no body, and no type of its own to make one up for.
+      if (r.status === 304) {
+        const type = r.headers.get("content-type");
+        return { t: "res", id: req.id, status: 304, headers: { ...(type ? { "content-type": type } : {}), ...forwardedHeadersOf(r.headers) }, body: "" };
+      }
       const contentType = r.headers.get("content-type") ?? "application/json";
       const headers = { "content-type": contentType, ...forwardedHeadersOf(r.headers) };
       if (isTextContentType(contentType)) {

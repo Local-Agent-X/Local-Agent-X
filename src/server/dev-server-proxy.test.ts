@@ -157,3 +157,51 @@ describe("proxyFrontendDevServer — response body encoding", () => {
     expect(r.clientBody).toContain("__LAX_CONNECTOR_TOKEN__");
   });
 });
+
+describe("proxyFrontendDevServer: a page or module the client already holds", () => {
+  /** A dev server that tags everything the way Vite does, behind the proxy. */
+  async function withProxy(check: (get: (path: string, held?: string) => Promise<Response>, setToken: (t: string) => void) => Promise<void>): Promise<void> {
+    let token = "cap-one";
+    const front = createServer((req, res) => {
+      const tag = 'W/"front"';
+      if (req.headers["if-none-match"] === tag) { res.writeHead(304, { etag: tag }); res.end(); return; }
+      const html = !req.url?.endsWith(".js");
+      res.writeHead(200, { "content-type": html ? "text/html" : "text/javascript", etag: tag, "last-modified": "Tue, 29 Dec 2026 10:00:00 GMT", "cache-control": "no-cache" });
+      res.end(html ? "<html><head></head></html>" : "run()");
+    });
+    await new Promise<void>((r) => front.listen(0, "127.0.0.1", r));
+    const proxy = createServer((req, res) =>
+      proxyFrontendDevServer(req, res, (front.address() as AddressInfo).port, new URL(req.url ?? "/", "http://127.0.0.1"), token));
+    await new Promise<void>((r) => proxy.listen(0, "127.0.0.1", r));
+    try {
+      await check(
+        (path, held) => fetch(`http://127.0.0.1:${(proxy.address() as AddressInfo).port}${path}`, { headers: held ? { "if-none-match": held } : {} }),
+        (t) => { token = t; },
+      );
+    } finally {
+      for (const server of [proxy, front]) { server.closeAllConnections(); await new Promise<void>((r) => server.close(() => r())); }
+    }
+  }
+
+  it("tags the page as sent, token and scripts included, never with the dev server's tag", async () => {
+    await withProxy(async (get, setToken) => {
+      const page = await get("/apps/my-app/");
+      const tag = page.headers.get("etag") ?? "";
+      expect(await page.text()).toContain("cap-one");
+      expect(tag).toMatch(/^"[\w-]{43}"$/);
+      expect(page.headers.get("last-modified")).toBeNull();
+      expect((await get("/apps/my-app/", tag)).status).toBe(304);
+      setToken("cap-two");
+      const rotated = await get("/apps/my-app/", tag);
+      expect(rotated.status).toBe(200);
+      expect(await rotated.text()).toContain("cap-two");
+    });
+  });
+
+  it("passes a module's tag and 304 through", async () => {
+    await withProxy(async (get) => {
+      expect((await get("/apps/my-app/main.js")).headers.get("etag")).toBe('W/"front"');
+      expect((await get("/apps/my-app/main.js", 'W/"front"')).status).toBe(304);
+    });
+  });
+});

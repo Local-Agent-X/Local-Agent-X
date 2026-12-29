@@ -22,6 +22,7 @@ import { appChatClientScript } from "./app-chat-inject.js";
 import { DOOR_HEADER } from "../web-door/forward.js";
 import { cameThroughPhoneTunnel } from "../broker-transport/phone-tunnel-marker.js";
 import { agentAppFramingCsp, connectorBootstrapScript } from "./app-serving-policy.js";
+import { sendTagged } from "./tagged-response.js";
 
 const logger = createLogger("server.dev-server-proxy");
 
@@ -271,6 +272,11 @@ export function proxyFrontendDevServer(
             out["Content-Security-Policy"] = devFrontendCsp(opts.uiPort ? uiOrigins(opts.uiPort) : []);
             out["Cache-Control"] = "no-cache, must-revalidate";
             out["X-Content-Type-Options"] = "nosniff";
+            // The dev server's own tag and date are of the page before the scripts
+            // went in: a copy they matched could hold an old token.
+            delete out["etag"];
+            delete out["last-modified"];
+            if (up.statusCode === 200) { sendTagged(req, res, out, html); return; }
             res.writeHead(up.statusCode || 200, out);
             res.end(html);
           });

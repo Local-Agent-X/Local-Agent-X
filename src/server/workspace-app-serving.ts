@@ -14,6 +14,7 @@ import { ideFrameBridgeScript, uiOrigins } from "./ide-frame-bridge.js";
 import { DOOR_HEADER } from "../web-door/forward.js";
 import { cameThroughPhoneTunnel } from "../broker-transport/phone-tunnel-marker.js";
 import { appChatClientScript } from "./app-chat-inject.js";
+import { sendTagged } from "./tagged-response.js";
 import type { LAXConfig } from "../types.js";
 import { selfPort } from "../security/layer/loopback-grant.js";
 
@@ -98,7 +99,9 @@ export function serveWorkspaceApp(
   const ext = appFile.split(".").pop() || "";
   const headers: Record<string, string> = { "Content-Type": APP_CONTENT_TYPES[ext] || "application/octet-stream" };
   if (ext !== "html") {
-    res.writeHead(200, headers); res.end(readFileSync(appFile)); return true;
+    // Asked for again on every open, and sent again only when it changed.
+    headers["Cache-Control"] = "private, no-cache";
+    sendTagged(req, res, headers, readFileSync(appFile)); return true;
   }
 
   if (appId) { try { deps.ensureDevServerRunning(appId); } catch {} }
@@ -116,5 +119,5 @@ export function serveWorkspaceApp(
     : ideFrameBridgeScript(publicDir, config.port) + appChatClientScript(publicDir, config.authToken, appId ?? "");
   const bootstrap = connectorBootstrapScript(connectorCapability) + instrumentation;
   html = html.includes("<head>") ? html.replace("<head>", "<head>" + bootstrap) : html.includes("<body>") ? html.replace("<body>", "<body>" + bootstrap) : bootstrap + html;
-  res.writeHead(200, headers); res.end(html); return true;
+  sendTagged(req, res, headers, html); return true;
 }

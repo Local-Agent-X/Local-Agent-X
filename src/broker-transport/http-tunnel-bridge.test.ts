@@ -266,6 +266,7 @@ describe("HttpTunnelBridge carries a page's safety headers to the phone", () => 
       "permissions-policy": "camera=()",
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",
+      "last-modified": "Tue, 29 Dec 2026 10:00:00 GMT",
       "set-cookie": "sid=desktop-session",
       "x-powered-by": "lax",
     });

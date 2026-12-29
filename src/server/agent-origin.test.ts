@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,8 @@ import { deriveAppDataCapability, deriveConnectorCapability } from "./app-connec
 import type { ServerContext } from "../server-context.js";
 import type { LAXConfig } from "../types.js";
 import type { Role } from "../rbac.js";
+import { HttpTunnelBridge } from "../broker-transport/http-tunnel-bridge.js";
+import type { TunnelResponse } from "../broker-transport/vendor/protocol.js";
 
 // The agent origin is the boundary between what the agent wrote and the shell
 // that holds the operator token and window.desktop. These tests stand up both
@@ -411,5 +413,78 @@ describe("file signatures", () => {
     expect(verifyAgentFileSignature(OP_TOKEN, "a/c.html", sig)).toBe(false);
     expect(verifyAgentFileSignature("rotated-token", "a/b.html", sig)).toBe(false);
     expect(verifyAgentFileSignature(OP_TOKEN, "a/b.html", "")).toBe(false);
+  });
+});
+
+// An app opened on the phone downloaded every file again on every open (2026-12-29). The
+// phone's request takes the real way here: the tunnel bridge, the UI origin's redirect,
+// the app's own listener.
+describe("an app's files opened again", () => {
+  const file = (appId: string, name: string) => join(root, "workspace", "apps", appId, name);
+  /** One request of the phone's; `held` is the tag of the copy it has. */
+  const phone = (path: string, held?: string) => new Promise<TunnelResponse>((resolve) => {
+    let ask: (text: string) => void = () => {};
+    const bridge = new HttpTunnelBridge({ loopback: () => ({ origin: uiBase, token: config.authToken }) });
+    bridge.attach({ send: (text) => resolve(JSON.parse(text) as TunnelResponse), onMessage: (h) => { ask = h; }, onClose: () => {} });
+    ask(JSON.stringify({ t: "req", id: "1", method: "GET", path, ...(held ? { headers: { "if-none-match": held } } : {}) }));
+  });
+  const tagOf = (r: TunnelResponse) => r.headers?.etag ?? "";
+
+  beforeAll(() => {
+    for (const id of ["tagged", "tagged-too"]) {
+      mkdirSync(dirname(file(id, "x")), { recursive: true });
+      writeFileSync(file(id, "index.html"), `<html><head></head><body>${id}</body></html>`);
+      writeFileSync(file(id, "app.js"), "one()");
+    }
+    writeFileSync(file("tagged", "logo.png"), Buffer.from([0x89, 0x50, 0xff, 0x00]));
+  });
+
+  it("are sent once: the page, a script and a picture each answer 304 to their own tag", async () => {
+    for (const path of ["/apps/tagged/", "/apps/tagged/app.js", "/apps/tagged/logo.png"]) {
+      const first = await phone(path);
+      expect(first.status, path).toBe(200);
+      expect(tagOf(first), path).toMatch(/^"[\w-]{43}"$/);
+      expect(first.headers?.["cache-control"], path).toContain("no-cache");
+      const again = await phone(path, tagOf(first));
+      expect(again, path).toMatchObject({ status: 304, body: "" });
+      // The copy is kept under these: the same type and the same limits on the page.
+      expect(again.headers, path).toEqual(first.headers);
+      expect(await phone(path, `"other", W/${tagOf(first)}`), path).toMatchObject({ status: 304 });
+      expect(await phone(path, '"other"'), path).toMatchObject({ status: 200, body: first.body });
+    }
+  });
+
+  it("are sent whole when they changed, even with the same size and date", async () => {
+    const { atime, mtime } = statSync(file("tagged", "app.js"));
+    const held = tagOf(await phone("/apps/tagged/app.js"));
+    writeFileSync(file("tagged", "app.js"), "two()");
+    utimesSync(file("tagged", "app.js"), atime, mtime);
+    expect(await phone("/apps/tagged/app.js", held)).toMatchObject({ status: 200, body: "two()" });
+  });
+
+  it("a page's tag covers what is written into it: the token, and the phone's scripts", async () => {
+    const held = tagOf(await phone("/apps/tagged/"));
+    const onDesktop = await app("tagged", "/apps/tagged/", { headers: { "if-none-match": held } });
+    expect(onDesktop.status).toBe(200);
+    config.authToken = "another-token-0123456789abcdef";
+    try {
+      const rotated = await phone("/apps/tagged/", held);
+      expect(rotated.status).toBe(200);
+      expect(rotated.body).toContain(deriveConnectorCapability(config.authToken));
+    } finally {
+      config.authToken = OP_TOKEN;
+    }
+  });
+
+  it("a tag opens nothing: not a file outside the app, a missing one, or another app's from this origin", async () => {
+    const held = tagOf(await phone("/apps/tagged/app.js"));
+    for (const path of ["/apps/tagged/gone.js", "/apps/tagged/..%2f..%2fsecret.txt"]) {
+      const { status, body } = await phone(path, "*");
+      expect(status, path).not.toBe(304);
+      expect(status, path).toBeGreaterThanOrEqual(400);
+      expect(body, path).not.toContain("do not leak");
+    }
+    const elsewhere = await app("tagged-too", "/apps/tagged/app.js", { headers: { "if-none-match": held } });
+    expect(elsewhere.status).toBe(302);
   });
 });

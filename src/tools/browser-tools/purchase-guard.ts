@@ -44,7 +44,7 @@ import { amongAlike, pageOf, type CallPress } from "../../browser/single-press.j
 import { cardName, visibleName } from "./card-name.js";
 import { askAboutPress, NOTHING_BESIDE, siteNameOf, spaced, type Beside, type MoneyAsker, type MoneyQuestion } from "./money-ask.js";
 import { isButton, isPressed, pressTargetOf } from "./press-target.js";
-import { bindYes, bothEnds, controlOfCall, lastWords, NO_READS, pressedControl, type PressReads, type TextLook } from "./pressed-control.js";
+import { bindYes, bothEnds, controlOfCall, lastWords, NO_READS, pressedControl, type FocusLook, type PressReads, type TextLook } from "./pressed-control.js";
 import { cannotRead, langsOf, unreadButtonOf, type PageLook, type SelectorLook, type UnreadPress } from "./unread-button.js";
 import { quotedName, shownName } from "../../tool-execution/card-words.js";
 import type { AskRecord } from "../../tool-execution/owner-yes.js";
@@ -122,7 +122,12 @@ export async function orderButtonOf(
     case "text": return ORDER_CONTROL.test(target.text) || ORDER_PHRASE.test(target.text) ? target.text : taken();
     case "instruction": return ORDER_PHRASE.test(target.instruction) ? target.instruction : taken();
     case "script": return ORDER_IDENT.test(target.script) || ORDER_PHRASE.test(target.script) ? "an order button, from page script" : null;
-    case "focus": return labelOf((await look()).currentRefs.find(isOrder));
+    case "focus": {
+      // The control that has the focus, or its form's button; else any of the list may be it.
+      const focused = await reads.focus?.();
+      if (focused && isPressed(focused)) return labelOf(isOrder(focused) ? focused : undefined);
+      return labelOf((await look()).currentRefs.find(isOrder));
+    }
   }
 }
 
@@ -193,17 +198,18 @@ export async function purchaseGate(
   look: PageLook,
   find: SelectorLook = NO_READS.find,
   take: TextLook = NO_READS.take,
-  { stated, also }: { stated?: MoneyAsker["stated"]; also?: () => Promise<Beside["also"]> } = {},
+  { stated, also, focus }: { stated?: MoneyAsker["stated"]; also?: () => Promise<Beside["also"]>; focus?: FocusLook } = {},
 ): Promise<OrderGate> {
-  const order = await orderButtonOf(action, args, look, { find, take });
-  const found = order ? null : await unreadButtonOf(action, args, look, find);
+  const reads: PressReads = { find, take, ...(focus ? { focus } : {}) };
+  const order = await orderButtonOf(action, args, look, reads);
+  const found = order ? null : await unreadButtonOf(action, args, look, find, focus);
   const unread = found && !found.takesCard && isOwnApp(pageUrl) ? null : found;
   if (!order && !unread) return { kind: "none" };
   const label = cardName(order ?? unread?.label ?? "") || "a button with no visible name";
   const site = siteNameOf(pageUrl);
   const kind = unread ? "unread" : "order";
   // The yes is for this control: read before it is asked for, bound when it is given.
-  const yes = await bindYes(action, args, look, { find, take }, true, { url: pageUrl, label });
+  const yes = await bindYes(action, args, look, reads, true, { url: pageUrl, label });
   const which = amongAlike(await controlOfCall(action, args, look, { find, take }));
   const beside = await also?.();
   const no = await askAboutPress({ args, sessionId, onEvent, ...(stated ? { stated } : {}) }, { key: JSON.stringify([kind, pageOf(pageUrl), label, which]), button: label }, (says) => (

@@ -21,6 +21,7 @@
  * refuses a script that changes the page; Firefox and WebKit go by its spelling
  * (browser/inspect-script.ts). Nor a control with no name at all.
  */
+import type { ControlFacts } from "../../browser/control-facts.js";
 import type { BrowserObservation, DurableRef } from "../../browser/observation-types.js";
 import type { PageFacts } from "../../browser/page-facts.js";
 import type { SelectorAnswer } from "../../browser/selector-control.js";
@@ -64,7 +65,7 @@ export function langsOf(ref: Pick<DurableRef, "frameUrl"> & { lang?: string }, p
 
 /** The unreadable button this call would press on a page that takes card
  *  payment, or may (its facts are unknown); null when there is none. */
-export async function unreadButtonOf(action: string, args: Record<string, unknown>, look: PageLook, find: SelectorLook = async () => null): Promise<UnreadPress | null> {
+export async function unreadButtonOf(action: string, args: Record<string, unknown>, look: PageLook, find: SelectorLook = async () => null, focus?: () => Promise<ControlFacts | null>): Promise<UnreadPress | null> {
   const target = pressTargetOf(action, args);
   if (!target || target.by === "script") return null;
   const { currentRefs: refs, page } = await look();
@@ -94,8 +95,12 @@ export async function unreadButtonOf(action: string, args: Record<string, unknow
       if (element) return found(nameOf(element));
       return act.kind === "click" && act.needles.length > 0 ? found(await byText(act.target)) : null;
     }
-    // Which control has focus is not in the observation: any of them may be it.
-    case "focus": return found(nameOf(refs.find((r) => unread(r) && r.role !== "link") ?? refs.find(unread)), "key");
+    // Where the control that has the focus cannot be told, any of them may be it.
+    case "focus": {
+      const focused = await focus?.();
+      if (focused && isPressed(focused)) return found(cannotRead(focused.said ?? focused.name, langsOf(focused, page)) ? focused.name : null, "key");
+      return found(nameOf(refs.find((r) => unread(r) && r.role !== "link") ?? refs.find(unread)), "key");
+    }
     case "selector": {
       const control = await find(target.selector);
       if (control && "text" in control) return found(await byText(control.text));

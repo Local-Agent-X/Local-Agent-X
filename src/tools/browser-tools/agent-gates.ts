@@ -79,7 +79,8 @@ export function blockedSiteResult(pageUrl: string, sessionId: string): ToolResul
 
 /** The keys that press a focused button or send what is typed. */
 const ACTIVATION_KEY = /^(?:(?:control|ctrl|meta|cmd|command)\+)?(?:enter|return)$|^(?:space| )$/i;
-/** Sending by key is how messages go out; a form's Enter is too common to ask about. */
+/** What a key is asked about where the control it presses is not known: sending by
+ *  key is how messages go out. */
 const SENT_BY_KEY: ReadonlySet<ToolRisk> = new Set(["external-comms", "publish"]);
 
 type Look = () => Promise<Pick<BrowserObservation, "currentRefs">>;
@@ -142,11 +143,10 @@ async function commitsOf(action: string, args: Record<string, unknown>, look: Pa
   if (action === "press") {
     if (!ACTIVATION_KEY.test(text(args.key))) return [];
     const sends = (name: string): Commit[] => { const kind = byControl(name.trim()); return kind && SENT_BY_KEY.has(kind.risk) ? [{ kind, label: name.trim() }] : []; };
-    // The control that has the focus says it, or its form's button. In a field with
-    // no such button the page's own names do; so they do beside a button this gate
-    // asks about when it is clicked, and does not take a key for.
+    // The control that has the focus says it, or its form's button, as for a click on
+    // it. In a field with no such button the page's own names do.
     const focused = await reads.focus?.();
-    if (focused && isPressed(focused) && (sends(focused.name).length > 0 || commitsOfControl(focused).length === 0)) return sends(focused.name);
+    if (focused && isPressed(focused)) return commitsOfTaken(action, args, focused);
     const listed = (await look()).currentRefs.flatMap((ref) => sends(ref.name)), first = listed.slice(0, 1);
     const names = [...new Set(listed.filter(({ kind }) => kind === first[0].kind).map(({ label }) => label))];
     return first.map(({ kind }) => ({ kind, label: names.slice(0, 3).join(" or ") }));
@@ -166,7 +166,8 @@ function commitsOfTaken(action: string, args: Record<string, unknown>, control: 
   return commitsOfControl(control).map(({ kind, label }) => ({ kind, label: cardName(label) }))
     // An instruction and a selector go by their words for a form: accepting
     // cookies or applying a filter that way is not asked about.
-    .filter(({ kind }) => byName || kind.risk !== "network-write");
+    // Nor is a form's Enter, too common to ask about.
+    .filter(({ kind }) => (byName && action !== "press") || kind.risk !== "network-write");
 }
 
 /** The committing control this call would press: its kind and its name. */
@@ -217,7 +218,7 @@ export function commitAsksFor(action: string, args: Record<string, unknown>, con
   if (!boundAgentBrowser(sessionId) || !presses(action, control)) return false;
   if (stillAsked(commitsOfTaken(action, args, control), args, siteNameOf(pageUrl), sessionId).some(({ kind }) => kind.risk !== "money")) return true;
   return !isOwnApp(pageUrl) && COMMIT_KINDS.some((kind) => asksBefore(kind, args, sessionId))
-    && isPressed(control) && !control.leaves && isUnread(control.name, langsOf(control, page)) && !readsWhole(control.name);
+    && action !== "press" && isPressed(control) && !control.leaves && isUnread(control.name, langsOf(control, page)) && !readsWhole(control.name);
 }
 
 /** The same for paying, which the money gate asks about. */

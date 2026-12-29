@@ -4,7 +4,8 @@
  * element it would press, so both read it here.
  */
 import type { BrowserObservation, DurableRef } from "../../browser/observation-types.js";
-import { unsureOf } from "../../browser/text-match.js";
+import { asksAboutAnother, sameName } from "../../browser/single-press.js";
+import { guessed } from "../../browser/text-match.js";
 
 export type ActInstruction =
   | { kind: "fill"; field: string; value: string; needles: string[] }
@@ -72,12 +73,16 @@ export function exactButUnusable(act: ActInstruction, match: DurableRef, refs: D
 }
 
 /** Why nothing is pressed for a click whose words are only a guess at the element
- *  found (browser/text-match.ts `unsureOf`); "" when they are not. */
+ *  found; "" when they are not. An instruction is a sentence, not a name, so one
+ *  element that has its words is meant ("click the save button", "Save changes"):
+ *  unless one was listed under exactly that name and is gone. */
 export function actUnsure(act: ActInstruction, { currentRefs, wasListed }: Pick<BrowserObservation, "currentRefs" | "wasListed">): string {
   if (act.kind !== "click") return "";
   const names = [...new Set(clickFits(act, currentRefs).map((r) => r.name))];
+  if (asksAboutAnother() || names.length === 0 || names.some((name) => name === "" || sameName(name, act.target))) return "";
   // Of several that only hold the words somewhere, the first listed is meant.
-  return unsureOf(act.target, names.some((name) => oneLine(name).startsWith(act.target)) ? names : names.slice(0, 1), wasListed);
+  const several = names.length > 1 && names.some((name) => oneLine(name).startsWith(act.target));
+  return several || wasListed?.(act.target) ? guessed(act.target, names) : "";
 }
 
 /** The listed element the instruction means, if any. */

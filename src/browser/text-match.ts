@@ -8,15 +8,15 @@
  * And when the one called exactly that cannot be pressed (usable.ts), nothing is:
  * "Delete all" is not what "Delete" meant because "Delete" is off. The answer says
  * why it cannot, and which longer names there are, to choose from by name.
- * Nor is anything when a longer name would be a guess (`unsureOf`): the agent was
- * shown a control called exactly that, which is no longer here, or controls of
- * different names fit its words equally well. One that alone has the words is
- * pressed, and the answer says what it is called.
+ * Nor is anything when a longer name says more than the words do (`unsureOf`):
+ * "Delete all" is not what "Delete" meant, and the answer names what is there. A
+ * counter or a mark beside the words says no more ("Checkout (2)").
  * The answer says what the control taken is called when that is not the
  * words, and how many there were.
  */
 import { FACTS_HELPERS, type ControlFacts } from "./control-facts.js";
 import { sanitizeText } from "./observation-format.js";
+import { sameButMarked } from "./name-marks.js";
 import { asksAboutAnother, NotPressed, sameName } from "./single-press.js";
 import { HIT_HELPERS } from "./press-point.js";
 import { USABLE_HELPERS } from "./usable.js";
@@ -42,7 +42,7 @@ export interface TextPick {
   taken?: ControlFacts;
 }
 
-/** `pressable(el)`: the control the element is in, or itself when it is drawn as one; and `calledBy(el)`, its name. In-page source. */
+/** `pressable(el)`: the control the element is in, or itself when it is drawn as one; `calledBy(el)`, its name; and `heldBy(el, words)`. In-page source. */
 export const PRESSABLE_HELPERS = `
 	const pressable = (el) => {
 		const control = el.closest && el.closest('a[href],button,summary,label,input,[onclick],[role="button"],[role="link"],[role="menuitem"],[role="tab"],[role="checkbox"],[role="option"],[role="radio"],[role="switch"]');
@@ -53,11 +53,19 @@ export const PRESSABLE_HELPERS = `
 		const said = (el.getAttribute && el.getAttribute("aria-label")) || (el.tagName === "INPUT" && el.value) || el.textContent || "";
 		return said.replace(/\\s+/g, " ").trim().slice(0, 121);
 	};
+	// What the words are held against: a control by its label or by all it shows; in a
+	// row or a tile that takes the click, and is no button itself, the line they are in.
+	const heldBy = (el, words) => {
+		const shows = (n) => (n.textContent || "").replace(/\\s+/g, " ").trim(), control = pressable(el) || el;
+		const region = !control.matches || !control.matches('a[href],button,summary,label,input,[role]');
+		return [control, ...(region ? [el] : [])].map(shows).find((s) => s.toLowerCase() === words) || (region ? shows(el).slice(0, 121) : calledBy(control));
+	};
 `;
 
 /** The driver hands elements only to a function; this one's source is text, as every page script here is.
- *  `usableOnly`: a control that cannot be pressed as it is does not count. */
-export const pickByText = new Function("els", "usableOnly", `
+ *  `usableOnly`: a control that cannot be pressed as it is does not count. `words`: flat and in small letters. */
+export const pickByText = new Function("els", "of", `
+	const { usableOnly, words: meant } = of;
 ${PRESSABLE_HELPERS}
 ${USABLE_HELPERS}
 ${FACTS_HELPERS}
@@ -78,8 +86,8 @@ ${FACTS_HELPERS}
 	const free = inFront.length > 0 ? inFront : controls;
 	const el = free[0] || drawn[0];
 	if (!el) return { at: -1, control: false, name: "", count: 0 };
-	return { at: els.indexOf(el), control: controls.length > 0, name: calledBy(pressable(el) || el), count: new Set(controls.length ? controls.map(pressable) : drawn).size, names: [...new Set(free.map((el) => calledBy(pressable(el))))].slice(0, 6), taken: controls.length > 0 ? { ...factsOf(pressable(el)), pressed: pressedControls(el) } : undefined };
-`) as (els: unknown, usableOnly: boolean) => TextPick;
+	return { at: els.indexOf(el), control: controls.length > 0, name: calledBy(pressable(el) || el), count: new Set(controls.length ? controls.map(pressable) : drawn).size, names: [...new Set(free.map((el) => heldBy(el, meant)))].slice(0, 6), taken: controls.length > 0 ? { ...factsOf(pressable(el)), pressed: pressedControls(el) } : undefined };
+`) as (els: unknown, of: { usableOnly: boolean; words: string }) => TextPick;
 
 /** Declares `longerNames(roots, words, sends)`: the controls whose name has the words and
  *  more and that can be pressed, those that begin with them first. Beside
@@ -117,19 +125,23 @@ export function takenFor(words: string, name: string | undefined, count = 1): st
 
 const quoted = (names: readonly string[]): string => names.map((name) => `"${sanitizeText(name).slice(0, 120)}"`).join(", ");
 
+const CHOOSE = "If one of them is meant, press it by its whole name or its number.";
+
 /** Why the controls called `names` are only a guess at what `words` mean, for the
- *  agent; "" when they are not. `wasListed`: whether it was shown a control of
- *  exactly that name. */
-export function unsureOf(words: string, names: readonly string[], wasListed: (name: string) => boolean = () => false): string {
+ *  agent; "" when they are not. */
+export function unsureOf(words: string, names: readonly string[]): string {
   const others = names.filter((name) => name !== "");
   if (asksAboutAnother() || others.length === 0 || others.some((name) => sameName(name, words))) return "";
-  const choose = "If one of them is meant, press it by its whole name or its number.";
-  if (wasListed(words)) return `Nothing was pressed: the control called "${sanitizeText(words)}" is not found by its words now. What has them is called ${quoted(others)}. ${choose}`;
-  return others.length > 1 ? `Nothing was pressed: no control is called "${sanitizeText(words)}", and several have the words: ${quoted(others)}. ${choose}` : "";
+  if (others.length === 1 && sameButMarked(words, others[0])) return "";
+  return guessed(words, others);
 }
 
+/** What the agent is told instead. */
+export const guessed = (words: string, others: readonly string[]): string =>
+  `Nothing was pressed: no control is called "${sanitizeText(words)}" now. What has the words is called ${quoted(others)}. ${CHOOSE}`;
+
 /** The same, for whoever would press or judge what was found. */
-export function mustBeSure(words: string, names: readonly string[] | undefined, wasListed?: (name: string) => boolean): void {
-  const unsure = unsureOf(words, names ?? [], wasListed);
+export function mustBeSure(words: string, names: readonly string[] | undefined): void {
+  const unsure = unsureOf(words, names ?? []);
   if (unsure) throw new NotPressed("unusable", unsure);
 }

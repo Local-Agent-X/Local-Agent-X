@@ -117,13 +117,20 @@ describe.skipIf(!browser)("one press, asked about and made", () => {
       });
     });
 
-    it("a yes to one order button does not cover another that has the focus", async () => {
-      const answers = [true, false];
-      seam.answer = async () => answers.shift()!;
+    it("a key is asked about under the order button that has the focus, and its yes presses that one alone", async () => {
       await show(`<button>Buy now</button><button id="go">Place your order</button>`);
       await page.focus("#go");
       await run({ action: "press", key: "Enter" });
-      expect(labels()).toEqual(["Buy now", "Place your order"]);
+      expect(labels()).toEqual(["Place your order"]);
+      expect(await pressed()).toEqual(["go"]);
+      // The focus goes elsewhere while the card is open.
+      startSession(make);
+      const answers = [true, false];
+      seam.answer = async () => { await page.focus("#other"); return answers.shift()!; };
+      await show(`<button id="other">Buy now</button><button id="go">Place your order</button>`);
+      await page.focus("#go");
+      await run({ action: "press", key: "Enter" });
+      expect(labels()).toEqual(["Place your order", "Buy now"]);
       expect(await pressed()).toEqual([]);
     });
 

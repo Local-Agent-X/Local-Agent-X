@@ -193,10 +193,10 @@ const LAND_CANDIDATE_SRC = `	// p.mark: tag the element this chain settled on, s
  * px, MAIN-page viewport-relative) or {found:false, occluded, unclear?,
  * frameGone?}.
  */
-export function resolutionScript(ref: DurableRef, op: "click" | "fill", mark?: number | string): string {
+export function resolutionScript(ref: DurableRef, op: "click" | "fill", mark?: number | string, ticked?: string): string {
 	const params = JSON.stringify({
 		mark,
-		...searchFacts(ref),
+		...searchFacts(ref, ticked),
 		cx: ref.rect.x,
 		cy: ref.rect.y,
 		cw: ref.rect.width,
@@ -253,7 +253,7 @@ ${LAND_CANDIDATE_SRC}
 		const hit = atPoint({ p, roots, isRefs, vis, acc, ROLE_SEL, lname, env, describe, occluded });
 		if (hit) return hit;
 	}
-	return { found: false, occluded };
+	return { found: false, occluded, called: searched.called };
 })()`;
 }
 
@@ -269,7 +269,7 @@ const SCROLL_MEMORY = `
 /** Declares `names`: what the controls that fit equally well are called. */
 const NAMES_THAT_FIT = `
 	// Of controls of different names each is tried: what lies behind a dialog is no choice.
-	const nameOf = (pk) => calledBy(pressable(pk[1]) || pk[1]);
+	const nameOf = (pk) => heldBy(pk[1], q);
 	const differ = top % USABLE >= 2 && new Set(best.map(nameOf)).size > 1;
 	const names = differ ? [...new Set(best.filter((pk) => take([pk])).map(nameOf))].slice(0, 6) : best.slice(0, 1).map(nameOf);`;
 

@@ -16,7 +16,7 @@ import { ObservationRegistry, type DurableRef } from "../src/browser/observation
 import { controlOfRef } from "../src/browser/ref-control.js";
 import { kindSelector } from "../src/browser/ref-fit.js";
 import { approvedAsNamed, runAsPressingCall } from "../src/browser/single-press.js";
-import { exactUnusable } from "../src/browser/text-match.js";
+import { exactUnusable, unsureOf } from "../src/browser/text-match.js";
 
 const LINE = 30;
 const lineOf = (el: Element) => [...el.ownerDocument.querySelectorAll("*")].indexOf(el) * LINE;
@@ -152,10 +152,15 @@ describe.each(Object.keys(ENGINES))("in %s a ref's control is", (engine) => {
 	});
 
 	describe("still found when it is called something else", () => {
-		it.each([["counter", "Cart (2)", "Cart (3)"], ["mark", "Inbox", "● Inbox (1)"], ["spinner", "Save", "Saving"]])("a %s, by its address or its id", async (_what, was, now) => {
+		it.each([["counter", "Cart (2)", "Cart (3)"], ["mark", "Inbox", "● Inbox (1)"]])("a %s, by its address or its id", async (_what, was, now) => {
 			for (const id of ["", ' id="c"']) {
 				const found = await find(`<button${id}>${was}</button><button>Other</button>`, named(was), rewrite("button", now));
 				expect(found).toEqual({ is: id ? "c" : now, now });
+			}
+		});
+		it("but not under another name, however like it", async () => {
+			for (const [was, now] of [["Save", "Saving"], ["Post", "Postpone"], ["Save", "Save as draft"]]) for (const id of ["", ' id="c"']) {
+				expect((await find(`<button${id}>${was}</button><button>Other</button>`, named(was), rewrite("button", now))).is, `${was} ${now}`).toBeNull();
 			}
 		});
 		it("but not under the name of another control of the list: the list has moved", async () => {
@@ -263,7 +268,9 @@ describe("a click by words takes", () => {
 			const said = await clickByText(pageOver(document), words, 2_000).then(({ message }) => message, (e: Error) => e.message);
 			return { took: reads(clicked), said };
 		}
-		const out = new Function(`return ${textSearchScript(words)}`)() as { found: boolean; y: number; name: string; unusable?: string; longer?: string[] };
+		const out = new Function(`return ${textSearchScript(words)}`)() as { found: boolean; y: number; name: string; names?: string[]; unusable?: string; longer?: string[] };
+		const unsure = out.found ? unsureOf(words, out.names ?? []) : "";
+		if (unsure) return { took: null, said: unsure };
 		return { took: out.found ? reads(document.querySelectorAll("*")[Math.floor(out.y / LINE)]) : null, said: out.unusable ? exactUnusable(words, out.unusable, out.longer) : out.name };
 	};
 	const DRAFT = `<button>Save as draft</button>`;
@@ -273,8 +280,12 @@ describe("a click by words takes", () => {
 			["the control called that, not one before it that has the words", `${DRAFT}<button>Save</button>`, "save", "Save"],
 			["one drawn as a control, though not marked up as one", `<a href="/x">Save it later</a><div style="cursor:pointer">Save it</div>`, "Save it", "Save it"],
 			["the button, not a heading of the same words", `<h2>Save</h2><button id="b">Save</button>`, "Save", "b"],
-			["of longer names, one that begins with the words", `<a href="/d">Delete: ${TITLE}</a><a href="/a" id="open">${TITLE}</a>`, TITLE.slice(0, 80).trim(), "open"],
-			["one that has them, when there is nothing nearer", `<a href="/d" id="d">Delete: invoice 12</a>`, "invoice 12", "d"],
+			["none of longer names, though one begins with the words", `<a href="/d">Delete: ${TITLE}</a><a href="/a" id="open">${TITLE}</a>`, TITLE.slice(0, 80).trim(), null],
+			["none that only has them, when there is nothing nearer", `<a href="/d" id="d">Delete: invoice 12</a>`, "invoice 12", null],
+			["one with only a counter beside them", `<button id="c">Checkout (2)</button>`, "Checkout", "c"],
+			["one with only a mark beside them", `<button id="m">Save *</button>`, "Save", "m"],
+			["the line they are, in a row that takes the click", `<div onclick="0" id="row"><p>Terms</p><p id="line">Archive</p></div>`, "Archive", "line"],
+			["no button of which they are a line", `<button id="b"><b>Save</b> as draft</button>`, "Save", null],
 		])("%s", async (_what, html, words, took) => expect((await press(engine, html, words)).took).toBe(took));
 
 		it.each([

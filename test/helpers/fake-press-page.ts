@@ -64,17 +64,17 @@ export const approvals = () => ({
 interface Facts { name: string }
 export const isolatedRead = async (original: Original) => {
   const { FACTS_HELPERS } = await import("../../src/browser/control-facts.js");
-  const { PAYMENT_STATED_SCRIPT } = await import("../../src/browser/payment-stated.js");
   const controlsOf = new Function("el", `${FACTS_HELPERS}; return el ? pressedControls(el) : [];`) as (el: Element | null) => Facts[];
   const look = async (_tab: unknown, script: string) => {
     const [, y] = /lx = [\d.]+, ly = ([\d.]+)/.exec(script) ?? [];
+    const [, stated] = /facts\.stated = ([\s\S]*); \} catch \(e\) \{ facts\.stated = ""/.exec(script) ?? [];
     const el = y === undefined ? keyed() : at(Number(y));
     const controls = controlsOf(el), name = controls[0]?.name ?? "", control = el?.closest("button,a,input,[role=button]") ?? el;
     return {
       url: URL_NOW.is, card: { field: document.querySelector('[autocomplete^="cc-"]') !== null, number: false, expiry: false, code: false }, frames: [], unread: [],
       inFrame: false, pressedFrame: "", frameRead: false, inert: false, link: false, ownForm: false, opens: false, wallet: false, formTo: "",
       label: name, names: name ? [name] : [], tag: control?.tagName ?? "", ident: [control?.id, control?.getAttribute("name")].filter(Boolean).join(" "), controls,
-      ...(script.includes("facts.stated") ? { stated: String(await inPage(PAYMENT_STATED_SCRIPT)) } : {}),
+      ...(stated ? { stated: String(await inPage(stated)) } : {}),
     };
   };
   return { ...(await original() as object), readPage: look, readView: look, runApart: async (_tab: unknown, script: string) => inPage(script), tabAddress: async () => URL_NOW.is, tabSteps: async () => [] };

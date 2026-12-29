@@ -27,7 +27,6 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Page } from "playwright";
 import { beginsPayment, pageKeyOf, paymentPressReason, type PressFacts } from "./payment-page.js";
 import { notePage, notePaymentBegun, noteSteps, OPENER_STEP, openerOf, pageUnread, _resetPaymentMemoryForTest } from "./payment-memory.js";
-import { PAYMENT_STATED_SCRIPT } from "./payment-stated.js";
 import { pressOnFocus, type PressHow, type PressRead } from "./payment-page-script.js";
 import { tabAddress, tabSteps, readPage, readView, type TabStep } from "./isolated-read.js";
 import type { KeyPress } from "./key-press.js";
@@ -49,6 +48,8 @@ export interface PaymentPress {
   ident: string;
   /** This press and no other: the page, the element and the reason. */
   key: string;
+  /** The same but for what it is called; absent when it could not be read. */
+  place?: string;
   /** The control as the snapshot names one; absent when it could not be read. */
   controls?: ControlFacts[];
   /** What the page said of the payment in the read that judged the press. */
@@ -66,10 +67,10 @@ export interface PressGuard {
   taken?: (press: Pick<PaymentPress, "label" | "ident" | "names" | "stated"> & { url: string; controls: ControlFacts[] | null }) => string | null;
   /** The card said what the page says of the payment: read it again, in the very
    *  look that judges the press. */
-  withStated?: boolean;
-  /** What the page says of the payment is not all there: it is being worked out
-   *  again, and is waited for. */
-  unsettled?: (stated: string | undefined) => boolean;
+  withStated?: () => string;
+  /** What the page says of the payment is not all there, or the control's name may
+   *  be a clock: it is looked at again. */
+  unsettled?: (facts: Pick<PressFacts, "stated" | "controls">) => boolean;
   /** Whether a dialog's own words are about paying. */
   saysMoney?: (message: string) => boolean;
 }
@@ -164,7 +165,7 @@ async function stepsTo(tab: Page | string): Promise<TabStep[]> {
 }
 
 /** The read with what the page says of the payment, as it is at that moment. */
-const andStated = (read: PressRead): PressRead => `(keep) => { const facts = (${read})(keep); try { facts.stated = ${PAYMENT_STATED_SCRIPT}; } catch (e) { facts.stated = ""; } return facts; }`;
+const andStated = (read: PressRead, stated: string): PressRead => `(keep) => { const facts = (${read})(keep); try { facts.stated = ${stated}; } catch (e) { facts.stated = ""; } return facts; }`;
 
 /** Judge the press about to be made in `tab`; `read` reads what it lands on.
  *  Returns when it may be made, throws PressStopped when not. A click that
@@ -180,7 +181,7 @@ async function judgePress(tab: Page | string, read: () => Promise<PressFacts | n
     steps = await stepsTo(tab);
     noteSteps(state.sessionId, tab, steps);
     facts = await readFacts(read);
-    if (looks > UNSETTLED_LOOKS || !facts || facts === "app-outdated" || !state.unsettled?.(facts.stated)) break;
+    if (looks > UNSETTLED_LOOKS || !facts || facts === "app-outdated" || !state.unsettled?.(facts)) break;
     await new Promise((resolve) => setTimeout(resolve, UNSETTLED_MS));
   }
   if (!facts || facts === "app-outdated") {
@@ -195,6 +196,7 @@ async function judgePress(tab: Page | string, read: () => Promise<PressFacts | n
   settle(state, {
     label: facts.label, names: facts.names, why, pageUrl: facts.url, ident: facts.ident, ...(facts.controls ? { controls: facts.controls } : {}), ...(facts.stated === undefined ? {} : { stated: facts.stated }),
     key: JSON.stringify([pageKeyOf(facts.url), facts.tag, facts.ident, facts.label, facts.formTo, facts.pressedFrame]),
+    place: JSON.stringify([pageKeyOf(facts.url), facts.tag, facts.ident, facts.formTo, facts.pressedFrame]),
   });
   if (beginsPayment(facts)) notePaymentBegun(state.sessionId, facts.url);
 }
@@ -220,13 +222,13 @@ export async function controlInFocus(tab: Page | string, how: PressHow): Promise
 /** Judge a press in the in-app view. */
 export async function guardViewPress(viewId: string, read: PressRead, toType = false): Promise<void> {
   const state = active.getStore();
-  if (state) await judgePress(viewId, () => readView(viewId, state.withStated ? andStated(read) : read), toType);
+  if (state) await judgePress(viewId, () => readView(viewId, state.withStated ? andStated(read, state.withStated()) : read), toType);
 }
 
 /** Judge a press in external Chrome's page. */
 export async function guardPagePress(page: Page, read: PressRead): Promise<void> {
   const state = active.getStore();
-  if (state) await judgePress(page, () => readPage(page, state.withStated ? andStated(read) : read));
+  if (state) await judgePress(page, () => readPage(page, state.withStated ? andStated(read, state.withStated()) : read));
 }
 
 /** What a key does to what has focus, or null when it presses nothing. */

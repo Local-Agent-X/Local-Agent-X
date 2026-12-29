@@ -58,7 +58,7 @@ describe.each(Object.keys(FAKE_BROWSERS))("in %s", (browser) => {
         expect(await byNumber(ref)).toMatchObject({ failed: true, pressed: [] });
       }
     });
-    it.each([["Cart (2)", "Cart (3)"], ["Inbox", "● Inbox (1)"], ["Save", "Saving"], ["Save changes", "Saving changes"]])("is still pressed when %j has become %j", async (was, now) => {
+    it.each([["Cart (2)", "Cart (3)"], ["Inbox", "● Inbox (1)"]])("is still pressed when %j has become %j", async (was, now) => {
       set(known(was));
       const ref = await numberOf(was);
       set(known(now));
@@ -66,7 +66,7 @@ describe.each(Object.keys(FAKE_BROWSERS))("in %s", (browser) => {
       expect(pressed).toEqual(["c"]);
       expect(said).toContain(`it is now called "${now}"`);
     });
-    it.each([["Delay", "Delete"], ["Open Chair", "Open Chain"], ["Invoice 12", "Invoice 13"]])("and %j is not taken for %j", async (was, now) => {
+    it.each([["Delay", "Delete"], ["Open Chair", "Open Chain"], ["Invoice 12", "Invoice 13"], ["Save", "Saving"], ["Post", "Postpone"], ["Send to 2 people", "Send to 4000 people"]])("and %j is not taken for %j", async (was, now) => {
       set(known(was));
       const ref = await numberOf(was);
       set(known(now));
@@ -95,12 +95,6 @@ describe.each(Object.keys(FAKE_BROWSERS))("in %s", (browser) => {
   });
 
   describe.each([["its words", text], ["an instruction", act]])("words the agent was never shown as a name, by %s", (_way, args) => {
-    it("press the one control that has them, and say what it is called", async () => {
-      set(buttons("Checkout (2 items)", "Cancel"));
-      const { pressed, said } = await run(args("Checkout"));
-      expect(pressed).toEqual(["Checkout (2 items)"]);
-      expect(said).toContain("Checkout (2 items)");
-    });
     it("press nothing when several of different names have them, and name them", async () => {
       set(buttons("Delete all", "Delete selected"));
       const { pressed, failed, said } = await run(args("Delete"));
@@ -111,12 +105,66 @@ describe.each(Object.keys(FAKE_BROWSERS))("in %s", (browser) => {
       set(buttons("Delete all", "Delete", "Delete selected"));
       expect((await run(args("Delete"))).pressed).toEqual(["Delete"]);
     });
-    // The one name there: pressed, and said. A list the agent was shown would have told it.
-    it("press Delete all for Delete only when nothing else has the word", async () => {
-      set(buttons("Delete all", "Cancel"));
-      const { pressed, said } = await run(args("Delete"));
-      expect(pressed).toEqual(["Delete all"]);
-      expect(said).toContain("Delete all");
+  });
+
+  describe("words that are only a part of the one name there", () => {
+    it.each([["Delete", "Delete all"], ["Save", "Save as draft"], ["invoice 12", "Delete: invoice 12"], ["Checkout", "Checkout (2 items)"]])("%j press nothing for %j, and its whole name does", async (words, name) => {
+      set(buttons(name, "Cancel"));
+      const { pressed, failed, said } = await run(text(words));
+      expect([pressed, failed]).toEqual([[], true]);
+      expect(said).toContain(`"${name}"`);
+      expect(fake.cards).toEqual([]);
+      expect((await run(text(name))).pressed).toEqual([name]);
+    });
+    it.each(["Checkout (2)", "Checkout *", "● Checkout"])("press %j: a counter or a mark says no more", async (name) => {
+      set(buttons(name, "Cancel"));
+      expect((await run(text("Checkout"))).pressed).toEqual([name]);
+    });
+    it("press it by an instruction, which is a sentence and no name", async () => {
+      set(buttons("Save changes", "Cancel"));
+      expect((await run(act("the save button"))).pressed).toEqual(["Save changes"]);
+    });
+  });
+
+  describe("a control is never out of reach by its number", () => {
+    /** Its name goes on by itself while the test runs. */
+    const ticking = (name: (left: number) => string) => {
+      let left = 59;
+      set(`<p>x</p><button id="c">${name(left)}</button>`);
+      const timer = setInterval(() => { document.querySelector("#c")!.textContent = name(--left); }, 300);
+      return { stop: () => clearInterval(timer), at: () => name(left) };
+    };
+    it.each([["Resend in 59s", (left: number) => `Resend in ${left}s`], ["Continue 0:59", (left: number) => `Continue 0:${left}`], ["Skip (59)", (left: number) => `Skip (${left})`]])("when it is a clock: %s", async (_what, name) => {
+      const clock = ticking(name);
+      try {
+        const ref = (await list())[0].id;
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        const { pressed, said } = await run({ action: "click", ref });
+        expect(pressed, said).toEqual(["c"]);
+      } finally { clock.stop(); }
+    });
+    it("when it is asked about: one card", async () => {
+      const clock = ticking((left) => `Buy now ${left}s`);
+      try {
+        fake.answer = async () => { await new Promise((resolve) => setTimeout(resolve, 700)); return true; };
+        const ref = (await list())[0].id;
+        const { pressed, said } = await run({ action: "click", ref });
+        expect(pressed, said).toEqual(["c"]);
+        expect(fake.cards).toHaveLength(1);
+      } finally { clock.stop(); }
+    });
+    it("when its name is longer than the list shows", async () => {
+      const name = `Show ${"every part of the winter order ".repeat(6)}`.trim();
+      set(buttons(name));
+      const ref = (await list())[0];
+      expect(ref.name.length).toBeLessThan(name.length);
+      expect((await run({ action: "click", ref: ref.id })).pressed).toEqual([name]);
+    });
+    it("and says what stands there when it is another", async () => {
+      set(known("Post"));
+      const ref = await numberOf("Post");
+      set(known("Postpone"));
+      expect((await byNumber(ref)).said).toContain('What stands there now is called "Postpone"');
     });
   });
 });

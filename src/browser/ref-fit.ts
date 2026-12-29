@@ -8,20 +8,16 @@
  * snapshot recorded: their identifiers, their address, then the place they were
  * drawn at. When that does not tell them apart, none of them is the answer.
  *
- * The agent was shown the control under its name, so a control of a similar name is
- * not it: with "Save" gone, "Save as draft" is not pressed for it. What the page
- * itself writes beside a name is no other name: a counter, a mark for unread mail,
- * and "Saving" for "Save" (`stillCalled`). When none in its frame is called what it
- * was, one that still is but for that is known by its identifier or its address,
- * unless its name is now that of another control of the same list: then the list
- * has moved. Last, a single control anywhere in the frame that has only a counter or
- * a mark beside the listed name. In each of these cases the answer carries the new
- * name. A field is known by its identifier whatever it is called: typing presses
- * nothing. None of them is taken when a person said yes to the press on a card
- * (single-press.ts `approvedAsNamed`): the yes was for the name on it.
- *
- * Both browsers go by this: `FITTING_SRC` is in-page source, run over the
- * elements each of them finds in its own way (ref-control.ts, ref-search.ts).
+ * The agent was shown the control under its name, so a control of another name is
+ * not it: with "Save" gone, neither "Save as draft" nor "Saving" is pressed for it.
+ * What the page writes beside a name is no other name (name-marks.ts). When none in
+ * its frame is called what it was, one that has only a counter or a mark beside it
+ * is known by its identifier or its address, unless its name is now that of another
+ * control of the same list: then the list has moved; and last, a single one of that
+ * kind anywhere in the frame. In each of these cases the answer carries the new name.
+ * One whose name is a clock is known by the same, once it was seen to go on
+ * (`ticked`). A field is known by its identifier whatever it is called: typing
+ * presses nothing. For any other, the answer says what stands there now (`called`).
  */
 import { CLICKABLE_HELPERS } from "./extract-clickables.js";
 import type { ControlFacts } from "./control-facts.js";
@@ -30,8 +26,9 @@ import { sanitizeText } from "./observation-format.js";
 import { listedWith } from "./observation.js";
 import type { DurableRef } from "./observation-types.js";
 import { OWN_SRC } from "./press-point.js";
+import { NAME_MARKS } from "./name-marks.js";
 import { rowOfName } from "./ref-row.js";
-import { asksAboutAnother } from "./single-press.js";
+import { asksAboutAnother, onlyAsNamed } from "./single-press.js";
 import { stableSelectors, type StableSelector } from "./stable-ids.js";
 
 /** What the elements were found by. `sole`: no other listed control had the key.
@@ -54,10 +51,12 @@ export interface Fit {
   is?: ControlFacts;
   /** How many fit, when nothing tells them apart. */
   unclear?: number;
+  /** The name of what stands in its place, and is not it. */
+  called?: string;
 }
 
 /** What the page script is told of the ref. */
-export function refFacts(ref: DurableRef) {
+export function refFacts(ref: DurableRef, ticked?: string) {
   const beside = listedWith(ref).filter((other) => other.frameUrl === ref.frameUrl && JSON.stringify(other.frame) === JSON.stringify(ref.frame));
   const keysOf = (r: DurableRef) => stableSelectors(r.ids, r.tag).map((s) => s.sel);
   const taken = new Set(beside.flatMap(keysOf));
@@ -66,6 +65,10 @@ export function refFacts(ref: DurableRef) {
     rect: ref.rect, alike: ref.alike,
     /** Another name is no matter: whoever presses it asks the owner about it. */
     anyName: asksAboutAnother(),
+    /** The owner said yes to this name and no other. */
+    asNamed: onlyAsNamed(),
+    /** What it was called a moment ago, by numbers that may be a clock's. */
+    ticked,
     /** Where the others listed by the same name were. */
     twins: beside.filter((other) => other.name === ref.name).map((other) => other.xpath),
     others: [...new Set(beside.map((other) => other.name))].filter((name) => name && name !== ref.name),
@@ -139,15 +142,8 @@ ${CLICKABLE_HELPERS}
 		const own = left.some(atAddress) || p.alike === undefined || p.alike === list.length ? ownOf(left, p, true) : -1;
 		return own < 0 ? left : [left[own]];
 	};
-	// Its words, without a counter in brackets and signs around them.
-	const wordsOf = (name) => name.replace(/[([{]\\s*\\d[\\d.,+ ]*[)\\]}]/g, " ").toLowerCase().match(/[\\p{L}\\p{N}]+/gu) || [];
-	const onlyMarked = (now) => { const was = wordsOf(p.name), is = wordsOf(now); return was.length > 0 && was.join(" ") === is.join(" "); };
-	// One word with an ending on it ("Save", "Saving"), and every other as it was.
-	const ended = (a, b) => { const [short, long] = a.length < b.length ? [a, b] : [b, a]; return /^\\p{L}{3,}$/u.test(short) && long.length >= short.length + 2 && long.startsWith(short.slice(0, -1)); };
-	const stillCalled = (now) => {
-		const was = wordsOf(p.name), is = wordsOf(now);
-		return was.length === 0 || onlyMarked(now) || (was.length === is.length && was.filter((w, i) => w !== is[i]).length === 1 && was.every((w, i) => w === is[i] || ended(w, is[i])));
-	};
+${NAME_MARKS}
+	const goesOn = (now) => !!p.ticked && now !== p.ticked && butNumbers(now) === butNumbers(p.name);
 	const typed = /^(?:textbox|searchbox|combobox|listbox|spinbutton|slider)$/.test(p.role);
 	const answer = (list, more) => Object.assign({ at: list.map((el) => els.indexOf(el)) }, more);
 	const none = { at: [] };
@@ -155,8 +151,8 @@ ${CLICKABLE_HELPERS}
 
 	const here = els.filter((el) => drawn(el) && ofKind(el));
 	if (way.by === "begins") {
-		if (p.cut || !p.name) return none;
-		const longer = here.filter((el) => onlyMarked(nameOf(el).name) && !same(el) && !taken(el));
+		if (p.cut || !p.name || p.asNamed) return none;
+		const longer = here.filter((el) => onlyMarked(p.name, nameOf(el).name) && !same(el) && !taken(el));
 		return longer.length === 1 ? answer(longer, changedTo(longer[0])) : none;
 	}
 	// One that stands at the address of another control of the name is that one.
@@ -170,13 +166,14 @@ ${CLICKABLE_HELPERS}
 		return sure ? answer(left, { same: true }) : { at: [], unclear: named.length };
 	}
 	const still = here.filter((el) => !same(el) && !taken(el) && inRow(el));
-	if (still.length !== 1 || !(typed || p.anyName || stillCalled(nameOf(still[0]).name))) return none;
-	const now = changedTo(still[0]);
-	if (way.by === "key") return way.sole ? answer(still, now) : none;
+	if (still.length !== 1) return none;
+	const now = changedTo(still[0]), known = p.anyName || goesOn(now.now) || (!p.asNamed && (typed || onlyMarked(p.name, now.now)));
+	const answered = () => (known ? answer(still, now) : { at: [], called: now.now });
+	if (way.by === "key") return way.sole ? answered() : none;
 	if (way.by !== "address" || els.length !== 1 || /^\\/\\/[a-z]/i.test(p.xpath)) return none;
 	const has = (attr, value) => still[0].getAttribute(attr) === value;
 	const keyed = (!p.ids.id || has("id", p.ids.id)) && (!p.ids.name || has("name", p.ids.name)) && (!p.ids.testId || TEST_ID_ATTRS.some((attr) => has(attr, p.ids.testId)));
-	return keyed ? answer(still, now) : none;
+	return keyed ? answered() : none;
 }`;
 
 /** Elements that can have a listed role, by role; others carry it in the attribute. */
@@ -196,10 +193,11 @@ export const kindSelector = (role: string): string => (/^[\w-]+$/.test(role) ? K
 export const tagSelector = (tag: string | undefined): string => (tag && /^[\w-]+$/.test(tag) ? tag.toLowerCase() : "");
 
 /** Why no control is the ref's, for the agent; "" when it is simply not there. */
-export function whyNone(why: { unclear?: number; frameGone?: boolean }): string {
+export function whyNone(why: { unclear?: number; frameGone?: boolean; called?: string }): string {
   if (why.frameGone) return " The frame it was listed in is gone, so nothing was pressed.";
   if (why.unclear === 1) return " One control is called that, and nothing says it is the one that was listed, so it was not used.";
-  return why.unclear ? ` ${why.unclear} controls are called that and nothing tells them apart, so none was used.` : "";
+  if (why.unclear) return ` ${why.unclear} controls are called that and nothing tells them apart, so none was used.`;
+  return why.called ? ` What stands there now is called "${sanitizeText(why.called)}", which is another name, so it was not pressed. If that is the one meant, press it by its own number.` : "";
 }
 
 /** Ends the line of an action on a control that is called something else by now. */

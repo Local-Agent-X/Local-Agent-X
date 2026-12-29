@@ -6,12 +6,11 @@
  */
 import type { DurableRef } from "./observation-types.js";
 import { EXACT_MATCH_SRC } from "./in-app-script-helpers.js";
-import { onlyAsNamed } from "./single-press.js";
 import { kindSelector, refFacts, tagSelector } from "./ref-fit.js";
 
 /** What the search is told; `cx`/`cy` are main-page coordinates. */
-export function searchFacts(ref: DurableRef) {
-  return { ...refFacts(ref), kindSel: kindSelector(ref.role), tagSel: tagSelector(ref.tag), frameUrl: ref.frameUrl, frame: ref.frame, asNamed: onlyAsNamed() };
+export function searchFacts(ref: DurableRef, ticked?: string) {
+  return { ...refFacts(ref, ticked), kindSel: kindSelector(ref.role), tagSel: tagSelector(ref.tag), frameUrl: ref.frameUrl, frame: ref.frame };
 }
 
 /**
@@ -22,11 +21,12 @@ export function searchFacts(ref: DurableRef) {
 export const SEARCH_SRC = `({ p, root, offset, land, fitting }) => {
 	const nearest = ${EXACT_MATCH_SRC};
 	const all = (sel) => { try { return sel ? [...root.doc.querySelectorAll(sel)] : []; } catch { return []; } };
-	let it = null, unclear = 0, keyed = false;
+	let it = null, unclear = 0, keyed = false, called;
 	const attempt = (els, way, via, sel, key) => {
 		if (unclear || els.length === 0) return null;
 		const fit = fitting(els, p, way);
 		if (fit.unclear) { unclear = fit.unclear; return null; }
+		called = called || fit.called;
 		const fits = fit.at.map((i) => els[i]).filter((el) => !it || el === it);
 		if (fits.length === 0) return null;
 		if (way.by === "key") keyed = true;
@@ -61,8 +61,8 @@ export const SEARCH_SRC = `({ p, root, offset, land, fitting }) => {
 			|| attempt(byRole(), { by: "role", sameTag: false }, "role")))
 		|| attempt(byAddress(), { by: "address" }, "xpath")
 		// Called something else by now.
-		|| (!p.asNamed && !it && (byKeys(true)
+		|| (!it && (byKeys(true)
 			|| (!keyed && (attempt(byAddress(), { by: "address", changed: true }, "xpath")
 				|| (p.name && attempt([...new Set([...byRole(), ...all(p.tagSel)])], { by: "begins" }, "role"))))));
-	return hit || { none: true, unclear, known: !!it };
+	return hit || { none: true, unclear, called, known: !!it };
 }`;

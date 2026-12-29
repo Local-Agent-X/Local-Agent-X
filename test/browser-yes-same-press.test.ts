@@ -178,6 +178,31 @@ describe.each(Object.keys(FAKE_BROWSERS))("in %s", (browser) => {
       expect(await changes(before, after)).toBe(2);
       expect(fake.pressed).toEqual([]);
     });
+    describe("where the page names no amount, goes by a sum near the button", () => {
+      const offer = (sum: string, ad = "$20.00") => `<div><p>Winter shoes ${ad}</p></div><section><b>${sum}</b> <i>a month</i> <button id="go">Subscribe and pay</button></section>`;
+      it("another sum there is a new card, and both say it", async () => {
+        set(offer("$9.00"));
+        yesOnce(() => set(offer("$90.00")));
+        await run(click("#go"), AGENT_CHAT);
+        expect(fake.cards.map((card) => /near the button it shows ("[^"]*")/.exec(card.context)?.[1])).toEqual(['"$9.00"', '"$90.00"']);
+        expect(fake.pressed).toEqual([]);
+      });
+      it("as the mouse comes near too", async () => {
+        set(offer("$9.00"));
+        fake.onMouse = () => { document.querySelector("b")!.textContent = "$90.00"; };
+        yesOnce();
+        await run(click("#go"), AGENT_CHAT);
+        expect(fake.cards).toHaveLength(2);
+        expect(fake.pressed).toEqual([]);
+      });
+      it("a sum elsewhere on the page is no reason", async () => {
+        set(offer("$9.00"));
+        yesOnce(() => set(offer("$9.00", "$25.00")));
+        await run(click("#go"), AGENT_CHAT);
+        expect(fake.cards).toHaveLength(1);
+        expect(fake.pressed).toEqual(["go"]);
+      });
+    });
     it("names the order's total first, and says how many it leaves out", async () => {
       await changes("<p>Item total: $1.00</p>\n<p>Item total: $2.00</p>\n<p>Item total: $3.00</p>\n<p>Order total: $6.00</p>", "");
       expect(fake.cards[0].context).toMatch(/"\$6\.00" \("Order total"\).*, and 1 more that are not shown here/);

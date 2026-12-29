@@ -39,9 +39,10 @@ import { resolutionScript, textSearchScript } from "./in-app-resolve-scripts.js"
 import { selectFillScript, stableFillScript } from "./in-app-fill-scripts.js";
 import { hasStableIds } from "./stable-ids.js";
 import { nowCalled, whyNone } from "./ref-fit.js";
+import { mayTick, TICK_MS } from "./name-marks.js";
 import { exactUnusable, mustBeSure, takenFor, unsureOf } from "./text-match.js";
 import type { ControlFacts } from "./control-facts.js";
-import { approvedAsNamedOnly, checkTaken, markPress, reportPress, stillToPress, timeToPress, unseenPress } from "./single-press.js";
+import { approvedAsNamedOnly, checkTaken, markPress, noteTicking, reportPress, stillToPress, timeToPress, unseenPress } from "./single-press.js";
 import { PASSWORD_FIELD_REFUSAL, isPasswordFieldType } from "./password-field-rule.js";
 import { guardViewPress, noteFill } from "./press-guard.js";
 import { pressAtPoint } from "./payment-page-script.js";
@@ -162,6 +163,8 @@ interface ResolveMiss {
 	occluded?: string[];
 	/** Why there is no control to act on, when that is known (ref-fit.ts). */
 	why?: string;
+	/** The name of what stands in its place, and is not it. */
+	called?: string;
 	/** Several fit and nothing tells them apart. */
 	unclear?: boolean;
 }
@@ -171,8 +174,8 @@ export function asResolveOutcome(raw: unknown): ResolveOutcome {
 	if (raw && typeof raw === "object" && (raw as { found?: unknown }).found === true) {
 		return raw as ResolvedTarget;
 	}
-	const miss = raw as { occluded?: unknown; unclear?: number; frameGone?: boolean } | null;
-	return { found: false, occluded: Array.isArray(miss?.occluded) ? miss.occluded.map(String) : [], why: whyNone(miss ?? {}), unclear: !!miss?.unclear };
+	const miss = raw as { occluded?: unknown; unclear?: number; frameGone?: boolean; called?: string } | null;
+	return { found: false, occluded: Array.isArray(miss?.occluded) ? miss.occluded.map(String) : [], why: whyNone(miss ?? {}), called: miss?.called, unclear: !!miss?.unclear };
 }
 
 const SCROLL_ONE_VIEWPORT_SCRIPT =
@@ -217,7 +220,13 @@ export async function resolveWithRetry(
 	let why: string | undefined;
 	let current = ref;
 	for (let attempt = 0; attempt < 3; attempt++) {
-		const out = asResolveOutcome(await execChecked(ctx.viewId, resolutionScript(current, op, mark)));
+		const look = async (ticked?: string) => asResolveOutcome(await execChecked(ctx.viewId, resolutionScript(current, op, mark, ticked)));
+		let out = await look();
+		if (!out.found && out.called && mayTick(current.name, out.called)) {
+			await sleep(TICK_MS);
+			out = await look(out.called);
+			if (out.found) noteTicking();
+		}
 		if (out.found) {
 			if (op === "click" && out.is) checkTaken(out.is);
 			return out;
@@ -445,7 +454,7 @@ interface TextSearch { found?: boolean; taken?: ControlFacts; unusable?: string;
  *  in no control. One that comes later is judged when it is pressed. */
 export async function controlByTextInApp(ctx: InAppActionContext, text: string): Promise<ControlFacts | null> {
 	const search = (await execChecked(ctx.viewId, textSearchScript(text, true))) as TextSearch | null;
-	mustBeSure(text, search?.names, (name) => ctx.registry.wasListed(name));
+	mustBeSure(text, search?.names);
 	return search?.taken ?? null;
 }
 
@@ -460,7 +469,7 @@ export async function clickTextInApp(
 		const raw = await execChecked(ctx.viewId, textSearchScript(text));
 		const search = raw && typeof raw === "object" ? raw as TextSearch : null;
 		if (search?.found === true) {
-			const unsure = unsureOf(text, search.names ?? [], (name) => ctx.registry.wasListed(name));
+			const unsure = unsureOf(text, search.names ?? []);
 			if (unsure) return { ok: false, text: unsure };
 			checkTaken(search.taken);
 			const press = await clickAtPoint(ctx, { x: search.x, y: search.y, zoom: search.zoom, dpr: search.dpr });

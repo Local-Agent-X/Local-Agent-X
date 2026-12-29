@@ -25,7 +25,7 @@ type Args = Record<string, unknown>;
 const WAYS: Array<[string, (name: string) => Args | Promise<Args>]> = [
   ["its number", async (name) => ({ action: "click", ref: (await (fake.manager as BrowserBackend).observe()).currentRefs.find((r) => r.name === name)!.id })],
   ["its words", (name) => ({ action: "click_text", text: name })],
-  ["a part of its words", (name) => ({ action: "click_text", text: name.split(" ").slice(1).join(" ") })],
+  ["a part of its words", (name) => ({ action: "act", text: `click ${name.split(" ").slice(1).join(" ")}` })],
   ["an instruction", (name) => ({ action: "act", text: `click ${name}` })],
   ["a class", () => ({ action: "click", selector: ".k" })],
   ["an id", () => ({ action: "click", selector: "#x1" })],
@@ -92,7 +92,7 @@ describe.each(Object.keys(FAKE_BROWSERS))("in %s", (browser) => {
     });
   });
 
-  it.each([["a class", { action: "click", selector: ".k" }], ["its words", { action: "click_text", text: "Buy now" }], ["part of its words", { action: "click_text", text: "now" }]])("one that appears after the gates looked is asked about too, by %s", async (_way, args) => {
+  it.each([["a class", { action: "click", selector: ".k" }], ["its words", { action: "click_text", text: "Buy now" }]])("one that appears after the gates looked is asked about too, by %s", async (_way, args) => {
     fake.manager = await FAKE_BROWSERS[browser]();
     document.body.innerHTML = "<main><p>Loading</p></main>";
     fake.answer = async () => false;

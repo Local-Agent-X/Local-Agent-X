@@ -6,7 +6,7 @@
  * (the owner, 2026-12-28).
  */
 import type { BrowserBackend } from "../../browser/backend.js";
-import { asPaymentStated, readPaymentStated, SHOWN_OF_EACH, sumsIn, type PaymentStated, type Stated } from "../../browser/payment-stated.js";
+import { asPaymentStated, paymentStatedScript, readPaymentStated, SHOWN_OF_EACH, sumsIn, type PaymentStated, type Stated } from "../../browser/payment-stated.js";
 import { UNSETTLED_LOOKS, UNSETTLED_MS } from "../../browser/press-guard.js";
 import { quotedName } from "../../tool-execution/card-words.js";
 import { siteNameOf, type StatedPayment } from "./money-ask.js";
@@ -32,13 +32,16 @@ export function paymentSentences(stated: PaymentStated | null, button: string, p
   if (!stated && onButton.length === 0) return UNREAD;
   const amounts = [...onButton, ...(stated?.amounts ?? []).filter(({ says }) => !onButton.some((sum) => sum.says === says))];
   const title = stated?.title ? `; its title is ${shown(stated.title)}` : "";
-  return `Amount: ${one(amounts, NOT_SAID)}. Paid to: ${one(stated?.payees ?? [], `${NOT_SAID}; it is on ${siteNameOf(pageUrl)}`)}. For: ${one(stated?.purposes ?? [], `${NOT_SAID}${title}`)}.`;
+  const near = [...new Set(stated?.near ?? [])];
+  return `Amount: ${one(amounts, `${NOT_SAID}${near.length > 0 ? `; near the button it shows ${near.slice(0, SHOWN_OF_EACH).map(shown).join(" and ")}` : ""}`)}. Paid to: ${one(stated?.payees ?? [], `${NOT_SAID}; it is on ${siteNameOf(pageUrl)}`)}. For: ${one(stated?.purposes ?? [], `${NOT_SAID}${title}`)}.`;
 }
 
-/** The amount, the payee and the purpose alone: a title that blinks is no other
+const namesAmount = (stated: PaymentStated, button: string): boolean => stated.amounts.length > 0 || sumsIn(button).length > 0;
+
+/** The amount (or, where none is named, a sum near the button), the payee and the purpose alone: a title that blinks is no other
  *  payment. */
 const exactly = (stated: PaymentStated | null, button: string): string =>
-  JSON.stringify([sumsIn(button), stated && [stated.amounts, stated.payees, stated.purposes].map((list) => list.map(({ called, says }) => [called, says]))]);
+  JSON.stringify([sumsIn(button), stated && [stated.amounts, stated.payees, stated.purposes].map((list) => list.map(({ called, says }) => [called, says])), stated && !namesAmount(stated, button) ? stated.near ?? [] : []]);
 
 /** Whether the page names fewer amounts than it did. */
 const fewer = (stated: PaymentStated | null, before = 0): boolean => (stated?.amounts.length ?? 0) < before;
@@ -49,14 +52,15 @@ export function statedPayment(manager: Pick<BrowserBackend, "evaluate" | "getCur
   let agreed: { button: string; exactly: string; amounts: number } | undefined;
   return {
     async read(button, before) {
-      let stated = await readPaymentStated(manager);
+      let stated = await readPaymentStated(manager, onCard ? button : "");
       for (let looks = 1; looks <= UNSETTLED_LOOKS && fewer(stated, before?.amounts); looks++) {
         await new Promise((resolve) => setTimeout(resolve, UNSETTLED_MS));
-        stated = await readPaymentStated(manager);
+        stated = await readPaymentStated(manager, onCard ? button : "");
       }
       return { says: onCard ? paymentSentences(stated, button, manager.getCurrentUrl()) : "", exactly: exactly(stated, button), amounts: stated?.amounts.length ?? 0 };
     },
     agree(button, stated) { agreed = { button, exactly: stated.exactly, amounts: stated.amounts ?? 0 }; },
+    script: () => paymentStatedScript(onCard ? agreed?.button : ""),
     unsettled: (raw) => raw !== undefined && fewer(asPaymentStated(raw), agreed?.amounts),
     changed: (raw) => agreed !== undefined && raw !== undefined && exactly(asPaymentStated(raw), agreed.button) !== agreed.exactly,
   };

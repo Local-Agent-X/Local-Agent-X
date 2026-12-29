@@ -160,7 +160,7 @@ export async function uploadRefOn(page: Page, registry: ObservationRegistry, ref
 
 export async function clickTextOn(page: Page, registry: ObservationRegistry, text: string): Promise<InteractionResult> {
   return orNotPressed(async () => {
-    const result = await attemptPress(page, () => clickByTextAction(page, text, undefined, (name) => registry.wasListed(name)));
+    const result = await attemptPress(page, () => clickByTextAction(page, text));
     return result.ok ? pressedOn(page, registry, result) : { ok: false, text: result.message };
   });
 }

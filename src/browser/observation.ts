@@ -17,6 +17,7 @@ import type { PageFacts } from "./page-facts.js";
 import { pendingDialogs } from "./dialog-handler.js";
 import { unlessDialog } from "./dialog-queue.js";
 import { formatDegraded, formatDialogs, formatIframes, formatObstructions, formatRef } from "./observation-format.js";
+import { mayTick, sameButMarked } from "./name-marks.js";
 import { sameName } from "./single-press.js";
 import type { DurableRef, ObservationDegradation, BrowserObservation, SerializedRegistry } from "./observation-types.js";
 
@@ -127,7 +128,7 @@ export class ObservationRegistry {
    *  id the model is still holding onto after the page re-rendered. Cleared
    *  on reset() — a tombstone must never remap across an origin change or a
    *  wedge recovery, where "same role+name" can be a different control. */
-  private retired = new Map<number, { signature: string; role: string; name: string; frame: string; twins: number[] }>();
+  private retired = new Map<number, { signature: string; role: string; name: string; frame: string; twins: number[]; ref: DurableRef }>();
   /** Bumped on every reset. A scan that was in flight when a reset happened
    *  (wedge recovery abandons the hung scan, then resets this registry) must
    *  NOT commit its stale refs over the clean state when it finally settles —
@@ -172,7 +173,15 @@ export class ObservationRegistry {
       if (match) return undefined;
       match = ref;
     }
-    return match;
+    return match ?? (this.standsWhere(t.ref) ? t.ref : undefined);
+  }
+
+  /** Whether one that may be the same control stands in its place, with another
+   *  counter or clock in its name: then the ref is looked for as it was listed, and
+   *  the search says whether that is it (ref-fit.ts). */
+  private standsWhere(ref: DurableRef): boolean {
+    return [...this.refs.values()].some((now) => now.role === ref.role && now.name !== ref.name && frameKey(now) === frameKey(ref) && (now.xpath === ref.xpath || (!!ref.ids?.id && now.ids?.id === ref.ids.id))
+      && (sameButMarked(ref.name, now.name) || mayTick(ref.name, now.name)));
   }
 
   /** Whether the agent was shown a control of exactly this name: a click by it is
@@ -183,7 +192,7 @@ export class ObservationRegistry {
 
   private retire(ref: DurableRef): void {
     const twins = listedWith(ref).filter((other) => other.role === ref.role && other.name === ref.name).map((other) => other.id);
-    this.retired.set(ref.id, { signature: ref.signature, role: ref.role, name: ref.name, frame: frameKey(ref), twins });
+    this.retired.set(ref.id, { signature: ref.signature, role: ref.role, name: ref.name, frame: frameKey(ref), twins, ref });
     if (this.retired.size > RETIRED_REF_CAP) {
       for (const key of this.retired.keys()) {
         if (this.retired.size <= RETIRED_REF_CAP) break;

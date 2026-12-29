@@ -263,7 +263,7 @@ export class BrowserManager implements BrowserBackend {
   controlAt(selector: string): Promise<SelectorAnswer>;
   controlAt(what: ControlSought): Promise<ControlFacts | null>;
   async controlAt(target: string | ControlSought): Promise<SelectorAnswer | ControlFacts> {
-    if (typeof target !== "string") return readInTime(async () => "focus" in target ? controlInFocus(await this.getPage(), target.focus) : controlByText(await this.getPage(), target.text, undefined, (name) => this.registry.wasListed(name)));
+    if (typeof target !== "string") return readInTime(async () => "focus" in target ? controlInFocus(await this.getPage(), target.focus) : controlByText(await this.getPage(), target.text));
     return controlAtLocator(await this.getPage(), target);
   }
 

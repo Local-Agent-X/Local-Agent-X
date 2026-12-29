@@ -7,7 +7,8 @@
  * JSON-LD, a field marked as the transaction's amount) and from the lines it shows
  * that name themselves ("Order total", "Payee", "Invoice number"). Those names are
  * English. Nothing is worked out: a page that names two totals gives both, and a
- * lone sum with no name beside it is not taken for the amount. All of it is the
+ * lone sum with no name beside it is not taken for the amount: one near the button
+ * is said to be just that, where the page names no amount. All of it is the
  * page's word, and none of it decides whether a press asks.
  *
  * Frames of another site are not read: their amount is theirs to show.
@@ -27,7 +28,7 @@ export const sumsIn = (words: string): string[] => [...new Set((words.match(sums
 
 /** One thing a page states: what it calls it, and what it says. */
 export interface Stated { called: string; says: string }
-export interface PaymentStated { amounts: Stated[]; payees: Stated[]; purposes: Stated[]; title: string }
+export interface PaymentStated { amounts: Stated[]; payees: Stated[]; purposes: Stated[]; title: string; near?: string[] }
 
 const TOTAL = String.raw`(?<!sub[- ]?)\b(?:grand total|order total|total due|total to pay|total amount|amount due|amount to pay|balance due|total)`;
 const PAYEE = String.raw`^(?:pay to|payable to|paid to|payee|merchant|recipient|beneficiary|sold by|seller|billed by)$`;
@@ -39,9 +40,35 @@ const WHOLE = String.raw`^(?:grand total|order total|total due|total to pay|amou
 const MOST = 20;
 export const SHOWN_OF_EACH = 3;
 
-/** The page script: a JSON text of PaymentStated. */
-export const PAYMENT_STATED_SCRIPT = String.raw`(() => {
-  const amounts = [], payees = [], purposes = [];
+/** `(doc)` → the sums just before and just after each control called `button`, in the
+ *  smallest part of the document around it that names any. In-page source. The name
+ *  comes as numbers: the page wrote it, and it is no script. */
+const nearSums = (button: string): string => String.raw`(doc) => {
+    const flatName = (s) => String(s || "").replace(/\d+/g, "0").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 60);
+    const called = flatName(String.fromCharCode(${[...button.slice(0, 200)].flatMap((c) => c.split("").map((unit) => unit.charCodeAt(0))).join(",")}));
+    const found = [], SUMS = new RegExp(${JSON.stringify(SUM)}, "gu");
+    if (!called) return found;
+    const blockOf = (n) => { let e = n.parentElement; while (e && /^inline/.test(doc.defaultView.getComputedStyle(e).display)) e = e.parentElement; return e; };
+    const textOf = (nodes) => nodes.reduce((all, n, i) => all + (i > 0 && blockOf(n) !== blockOf(nodes[i - 1]) ? "\n" : "") + n.nodeValue, "");
+    for (const el of [...doc.querySelectorAll('button, a, input, summary, [role="button"], [onclick]')].filter((e) => flatName(e.getAttribute("aria-label") || (e.tagName === "INPUT" ? e.value : e.textContent)) === called).slice(0, 5)) {
+      for (let around = el.parentElement; around; around = around.parentElement) {
+        const before = [], after = [], walker = doc.createTreeWalker(around, 4);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          if (el.contains(n) || !n.parentElement || /^(?:SCRIPT|STYLE|NOSCRIPT)$/.test(n.parentElement.tagName) || !n.parentElement.getClientRects().length) continue;
+          (el.compareDocumentPosition(n) & 2 ? before : after).push(n);
+        }
+        const sums = [(textOf(before).match(SUMS) || []).pop(), (textOf(after).match(SUMS) || [])[0]].filter(Boolean);
+        if (sums.length) { found.push(...sums.map((sum) => sum.trim())); break; }
+        if (around === doc.body) break;
+      }
+    }
+    return found;
+  }`;
+
+/** The page script: a JSON text of PaymentStated. `button`: what the control pressed
+ *  is called, for the sums near it. */
+export const paymentStatedScript = (button = ""): string => String.raw`(() => {
+  const amounts = [], payees = [], purposes = [], near = [], nearIn = ${nearSums(button)};
   const flat = (s) => String(s === undefined || s === null ? "" : s).replace(/\s+/g, " ").trim().slice(0, 300);
   const add = (list, called, says) => {
     const one = { called: flat(called), says: flat(says) };
@@ -69,6 +96,7 @@ export const PAYMENT_STATED_SCRIPT = String.raw`(() => {
   };
   const total = new RegExp("(" + ${JSON.stringify(TOTAL)} + ")(?: ?\\([^)]{0,40}\\))?[\\s:.\\u2013-]{0,6}(" + ${JSON.stringify(SUM)} + ")", "giu");
   const readDocument = (doc, depth) => {
+    near.push(...nearIn(doc));
     for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) try { declared(JSON.parse(s.textContent), 0); } catch (e) { /* not JSON */ }
     for (const field of doc.querySelectorAll("input, textarea, select")) {
       if (/^(?:password|hidden)$/.test(field.type) || !field.value || field.getClientRects().length === 0) continue;
@@ -99,8 +127,9 @@ export const PAYMENT_STATED_SCRIPT = String.raw`(() => {
   readDocument(document, 0);
   const whole = new RegExp(${JSON.stringify(WHOLE)}, "i");
   if (amounts.length > ${SHOWN_OF_EACH}) amounts.sort((a, b) => Number(whole.test(b.called)) - Number(whole.test(a.called)));
-  return JSON.stringify({ amounts, payees, purposes, title: flat(document.title) });
+  return JSON.stringify({ amounts, payees, purposes, title: flat(document.title), near });
 })()`;
+export const PAYMENT_STATED_SCRIPT = paymentStatedScript();
 
 /** The script's answer, checked; null when it is not one. */
 export function asPaymentStated(raw: string): PaymentStated | null {
@@ -109,10 +138,10 @@ export function asPaymentStated(raw: string): PaymentStated | null {
     read = JSON.parse(raw);
     if (typeof read === "string") read = JSON.parse(read);
   } catch { return null; /* the page gave something else */ }
-  const { amounts, payees, purposes, title } = (read ?? {}) as Partial<Record<keyof PaymentStated, unknown>>;
+  const { amounts, payees, purposes, title, near } = (read ?? {}) as Partial<Record<keyof PaymentStated, unknown>>;
   if (!Array.isArray(amounts) || !Array.isArray(payees) || !Array.isArray(purposes)) return null;
   const list = (from: unknown[]): Stated[] => from.filter((s): s is Stated => typeof (s as Stated)?.called === "string" && typeof (s as Stated).says === "string").slice(0, MOST);
-  return { amounts: list(amounts), payees: list(payees), purposes: list(purposes), title: typeof title === "string" ? title : "" };
+  return { amounts: list(amounts), payees: list(payees), purposes: list(purposes), title: typeof title === "string" ? title : "", ...(Array.isArray(near) && near.length > 0 ? { near: near.map(String).slice(0, MOST) } : {}) };
 }
 
 /** Longer than a page takes that answers at all. */
@@ -120,9 +149,9 @@ const READ_MS = 3_000;
 
 /** What the page states now, read apart from its own scripts; null when it can't be
  *  read, or not in time. */
-export async function readPaymentStated(browser: Pick<BrowserBackend, "evaluate">): Promise<PaymentStated | null> {
+export async function readPaymentStated(browser: Pick<BrowserBackend, "evaluate">, button = ""): Promise<PaymentStated | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), READ_MS); });
-  const read = (async () => asPaymentStated(await browser.evaluate(PAYMENT_STATED_SCRIPT, true)))().catch(() => null /* it cannot say */);
+  const read = (async () => asPaymentStated(await browser.evaluate(paymentStatedScript(button), true)))().catch(() => null /* it cannot say */);
   try { return await Promise.race([read, late]); } finally { clearTimeout(timer); }
 }

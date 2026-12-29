@@ -11,7 +11,8 @@ import type { ControlFacts } from "./control-facts.js";
 import type { DurableRef } from "./observation-types.js";
 import { FITTING_SRC, refFacts, tagSelector, whyNone, type Fit, type FitWay, type RefFacts } from "./ref-fit.js";
 import { rootOfRef } from "./ref-frame.js";
-import { onlyAsNamed } from "./single-press.js";
+import { mayTick, TICK_MS } from "./name-marks.js";
+import { noteTicking } from "./single-press.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("browser.ref-control");
@@ -38,11 +39,24 @@ interface FoundControl {
   inFrame: boolean;
 }
 
+interface NotFound { why: string; unclear?: boolean; called?: string }
+
 /** The ref's control, or why there is none. `hiddenToo`: a file input is handed its files unseen. */
-export async function controlOfRef(page: Page, ref: DurableRef, hiddenToo = false): Promise<FoundControl | { why: string; unclear?: boolean }> {
+export async function controlOfRef(page: Page, ref: DurableRef, hiddenToo = false): Promise<FoundControl | NotFound> {
+  const first = await lookFor(page, ref, hiddenToo);
+  if (!("why" in first) || !first.called || !mayTick(ref.name, first.called)) return first;
+  await new Promise((resolve) => setTimeout(resolve, TICK_MS));
+  const again = await lookFor(page, ref, hiddenToo, first.called);
+  if (!("why" in again)) noteTicking();
+  return again;
+}
+
+/** One look. `ticked`: its name at the look before, by numbers that may be a clock's. */
+async function lookFor(page: Page, ref: DurableRef, hiddenToo: boolean, ticked?: string): Promise<FoundControl | NotFound> {
   const root = await rootOfRef(page, ref);
   if (!root) return { why: whyNone({ frameGone: true }) };
-  const p = refFacts(ref);
+  const p = refFacts(ref, ticked);
+  let called: string | undefined;
   const role = () => root.getByRole(ref.role as Parameters<Page["getByRole"]>[0]);
   const tag = tagSelector(ref.tag);
   const keys = (changed: boolean) => p.exact.map((k) => ({ way: { by: "key", sole: k.sole, changed } as const, via: "exact" as const, key: k.key, find: () => root.locator(k.sel) }));
@@ -54,7 +68,7 @@ export async function controlOfRef(page: Page, ref: DurableRef, hiddenToo = fals
     ref.name && ref.role ? { way: { by: "role", sameTag: false }, via: "role", find: role } : null,
     address(false),
     // Called something else by now.
-    ...(onlyAsNamed() ? [] : [...keys(true), address(true), ref.name && ref.role ? { way: { by: "begins" } as const, via: "role" as const, find: role } : null]),
+    ...keys(true), address(true), ref.name && ref.role ? { way: { by: "begins" }, via: "role", find: role } : null,
   ];
   for (const each of ways) {
     if (!each) continue;
@@ -63,6 +77,7 @@ export async function controlOfRef(page: Page, ref: DurableRef, hiddenToo = fals
       if ((await found.count()) === 0) continue;
       const fit = await found.evaluateAll(fitting, { p, way: each.way, hiddenToo });
       if (fit.unclear) return { why: whyNone(fit), unclear: true };
+      called ??= fit.called;
       if (fit.at.length === 0) continue;
       const control = await (await nearest(found, fit.at, ref)).elementHandle({ timeout: HANDLE_TIMEOUT_MS });
       if (control) return { control: control as unknown as Control, via: each.via, key: each.key, now: fit.now, is: fit.is, inFrame: root !== page };
@@ -71,7 +86,8 @@ export async function controlOfRef(page: Page, ref: DurableRef, hiddenToo = fals
       logger.info(`ref ${ref.id}: not looked for by ${each.way.by}: ${(e as Error).message.split("\n")[0]}`);
     }
   }
-  return { why: "" };
+  // What stands there is another control: a new look would find no more.
+  return { why: whyNone({ called }), called, unclear: called !== undefined };
 }
 
 /** Of several controls sharing one key (a radio group's `name`, a placeholder

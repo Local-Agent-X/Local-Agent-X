@@ -182,12 +182,19 @@ describe.skipIf(!browser)("what a yes covers", () => {
           expect(await pressed()).toEqual(goes ? ["b"] : []);
         });
 
-        it("and a key's yes is not one to another button that has the focus", async () => {
-          await show(`<button>Send</button><button id="go">Delete everything</button>`);
+        it("and a key's yes is to the button that has the focus, and not to another that gets it", async () => {
+          await show(`<button id="other">Send</button><button id="go">Delete everything</button>`);
           await page.focus("#go");
           answers([true]);
-          const result = await run({ action: "press", key: "Enter" });
+          await run({ action: "press", key: "Enter" });
           expect(cards()).toEqual(["agent_commit"]);
+          expect(said()).toContain('"Delete everything"');
+          expect(await pressed()).toEqual(["go"]);
+          await show(`<button id="other">Delete everything</button><button id="go">Send</button>`);
+          await page.focus("#go");
+          answers([true, inPage(`document.querySelector("#other").focus()`)]);
+          const result = await run({ action: "press", key: "Enter" });
+          expect(cards()).toEqual(["agent_commit", "agent_commit"]);
           expect(result.content).toContain("Nothing was pressed");
           expect(await pressed()).toEqual([]);
         });

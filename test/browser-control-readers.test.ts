@@ -93,6 +93,8 @@ describe.skipIf(!browser)("whoever reads a control", () => {
 
     it.each(SHAPES.filter(([, , words]) => words))("%s, by its words", async (_what, body, words) => {
       await show(body);
+      // A line of a button is not its name: nothing is found by it, nor pressed.
+      if (_what === "a long name in parts") { await expect(backend().controlAt({ text: words! })).rejects.toThrow("Nothing was pressed"); return; }
       const found = await backend().controlAt({ text: words! });
       saysTheSame(await heldAgainst(found, () => backend().clickByText(words!)), found);
     });

@@ -125,27 +125,29 @@ describe.each(Object.keys(BROWSERS))("in %s", (browser) => {
 	it.each([
 		["Delete: invoice 12", "invoice 12", "agent_commit"], ["Pay invoice 12", "invoice 12", "pay"], ["Send to all", "all", "agent_commit"], ["Publish draft", "draft", "agent_commit"],
 		["Open invoice 12", "invoice 12", ""], ["Your order history", "history", ""],
-	])("a personal agent asks for %j pressed by a part of its name", async (name, part, card) => {
+	])("a personal agent asks for %j pressed by a part of its name, and by those words alone nothing is pressed", async (name, part, card) => {
 		const html = `<button class="b">${name}</button>`;
-		for (const args of [words(part), act(`click ${part}`), selector(".b"), LISTED]) expect(await agent(html, args), JSON.stringify(args)).toBe(card);
+		expect(await call(html, words(part), AGENT_CHAT)).toMatchObject({ cards: "", pressed: [], result: { isError: true } });
+		for (const args of [words(name), act(`click ${part}`), selector(".b"), LISTED]) expect(await agent(html, args), JSON.stringify(args)).toBe(card);
 	});
 
 	it("goes by the control for a form only when it is clicked by text or by ref", async () => {
 		const html = `<button class="b">Accept all cookies</button>`;
-		expect([await agent(html, words("all cookies")), await agent(html, LISTED), await agent(html, act("click all cookies")), await agent(html, selector(".b"))]).toEqual(["agent_commit", "agent_commit", "", ""]);
+		expect([await agent(html, words("Accept all cookies")), await agent(html, LISTED), await agent(html, act("click all cookies")), await agent(html, selector(".b"))]).toEqual(["agent_commit", "agent_commit", "", ""]);
 	});
 
 	it.each([
 		["Buy now", "now", ""], ["Pay $12.00", "12.00", ""], ["Place your order", "your order", ""], ["Continue", "Continue", ` id="placeYourOrder1"`],
 	])("the main chat gets the order card for %j pressed by %j", async (name, part, attrs) => {
 		const html = `${CARD_FIELD}<button class="b"${attrs}>${name}</button>`;
-		for (const args of [words(part), act(`click ${part}`), LISTED]) expect(await main(html, args), JSON.stringify(args)).toBe("place_order");
+		if (part !== name) expect(await call(html, words(part), "chat-main")).toMatchObject({ cards: "", pressed: [] });
+		for (const args of [words(name), act(`click ${part}`), LISTED]) expect(await main(html, args), JSON.stringify(args)).toBe("place_order");
 		// By a selector too: one its name does not tell is known by its id at the press.
 		expect(await main(html, selector(".b"))).toBe("place_order");
 	});
 
 	it.each(["Your order history", "Delete: invoice 12", "Pay invoice 12", "Buy it for a friend", "Delete filters"])("and none for %j, as by ref: where the page takes a card it is asked about as a press that can pay", async (name) => {
-		for (const args of [words(name.split(" ").slice(1).join(" ")), act(`click ${name.split(" ").slice(-2).join(" ")}`), selector(".b"), LISTED]) {
+		for (const args of [words(name), act(`click ${name.split(" ").slice(-2).join(" ")}`), selector(".b"), LISTED]) {
 			expect(await main(`<button class="b">${name}</button>`, args), JSON.stringify(args)).toBe("");
 			_resetPressGuardForTest();
 			expect(await main(`${CARD_FIELD}<button class="b">${name}</button>`, args), JSON.stringify(args)).toBe("pay");
@@ -188,10 +190,11 @@ describe.each(Object.keys(BROWSERS))("in %s", (browser) => {
 
 	describe("a control that came after the gates looked", () => {
 		const comes = (html: string) => { seam.onLook = (nth) => { if (nth === 2) document.body.innerHTML = html; }; };
-		const WAYS: Array<[string, Press]> = [["by text", words("invoice 12")], ["by act", act("click invoice 12")], ...(browser === "external Chrome" ? [["by selector", selector(".b")] as [string, Press]] : [])];
+		const WAYS: Array<[string, Press]> = [["by text", words("Delete: invoice 12")], ["by act", act("click invoice 12")], ...(browser === "external Chrome" ? [["by selector", selector(".b")] as [string, Press]] : [])];
 
 		it.each(WAYS)("is not pressed when it would be asked about: %s", async (_way, args) => {
-			for (const before of [`<p>Loading</p>`, `<button class="b">Open invoice 12</button>`]) {
+			// Those words say themselves that it deletes: by text it is asked about before.
+			for (const before of _way === "by text" ? [] : [`<p>Loading</p>`, `<button class="b">Open invoice 12</button>`]) {
 				comes(`<button class="b">Delete: invoice 12</button>`);
 				const { cards, pressed, result } = await call(before, args, AGENT_CHAT);
 				expect([cards, pressed, result.isError]).toEqual(["", [], true]);
@@ -204,7 +207,7 @@ describe.each(Object.keys(BROWSERS))("in %s", (browser) => {
 
 		it.each(WAYS)("is pressed as ever when it would not: %s", async (_way, args) => {
 			comes(`<button class="b">Show invoice 12</button>`);
-			expect(await call(`<p>Loading</p>`, args, AGENT_CHAT)).toMatchObject({ cards: "", pressed: ["Show invoice 12"] });
+			expect(await call(`<p>Loading</p>`, _way === "by text" ? words("Show invoice 12") : args, AGENT_CHAT)).toMatchObject({ cards: "", pressed: ["Show invoice 12"] });
 			comes(`<button class="b">Delete: invoice 12</button>`);
 			expect(await call(`<p>Loading</p>`, args, "chat-main")).toMatchObject({ cards: "", pressed: ["Delete: invoice 12"] });
 		});
@@ -224,13 +227,13 @@ describe.each(Object.keys(BROWSERS))("in %s", (browser) => {
 		document.documentElement.scrollTop = 40;
 		let atCard = -1;
 		seam.onAsk = () => { atCard = document.documentElement.scrollTop; };
-		expect((await call(`<button>Buy now</button>`, words("now"), "chat-main")).pressed).toEqual(["Buy now"]);
+		expect((await call(`<button>Buy now</button>`, words("Buy now"), "chat-main")).pressed).toEqual(["Buy now"]);
 		expect(atCard).toBe(40);
 	});
 
 	it("does not take the end of a long name by selector, where what the button holds is not known", async () => {
 		const html = `<button class="b"><h3>${TITLE} cord</h3> <b>Buy now</b></button>`;
-		for (const args of [selector(".b"), LISTED, words("a very long article")]) {
+		for (const args of [selector(".b"), LISTED]) {
 			expect(await main(html, args), JSON.stringify(args)).toBe("");
 			// Where the page takes a card it can pay like any other button there, and is still no order.
 			expect(await main(`${CARD_FIELD}${html}`, args), JSON.stringify(args)).toBe("pay");
@@ -248,16 +251,16 @@ describe.each(Object.keys(BROWSERS))("in %s", (browser) => {
 
 	it("presses nothing on a no", async () => {
 		seam.yes = false;
-		expect((await call(`<button>Delete: invoice 12</button>`, words("invoice 12"), AGENT_CHAT)).pressed).toEqual([]);
-		expect((await call(`<button>Buy now</button>`, words("now"), "chat-main")).pressed).toEqual([]);
+		expect((await call(`<button>Delete: invoice 12</button>`, words("Delete: invoice 12"), AGENT_CHAT)).pressed).toEqual([]);
+		expect((await call(`<button>Buy now</button>`, words("Buy now"), "chat-main")).pressed).toEqual([]);
 	});
 
-	it.each([["by text", words("invoice 12")], ["by act", act("click invoice 12")], ["by selector", selector(".b")], ["by ref", LISTED]])("presses only what the yes was for when the page changed meanwhile: %s", async (_way, args) => {
+	it.each([["by text", words("Delete: invoice 12")], ["by act", act("click invoice 12")], ["by selector", selector(".b")], ["by ref", LISTED]])("presses only what the yes was for when the page changed meanwhile: %s", async (_way, args) => {
 		const html = (name: string) => `<div><button class="b">${name}</button></div>`;
 		seam.onAsk = () => { document.body.innerHTML = html("Delete all but invoice 12"); };
 		const changed = await call(html("Delete: invoice 12"), args, AGENT_CHAT);
 		expect([changed.cards, changed.pressed, changed.result.isError]).toEqual(["agent_commit", [], true]);
-		expect(String(changed.result.content)).toContain(args === LISTED ? "" : 'since the user approved pressing "Delete: invoice 12"');
+		expect(String(changed.result.content)).toContain(args === LISTED ? "" : _way === "by text" ? 'no clickable element matching text "Delete: invoice 12"' : 'since the user approved pressing "Delete: invoice 12"');
 		seam.onAsk = () => { document.body.innerHTML = `<section><h2>Invoices</h2>${html("Delete: invoice 12")}</section>`; };
 		expect((await call(html("Delete: invoice 12"), args, AGENT_CHAT)).pressed).toEqual(["Delete: invoice 12"]);
 	});
@@ -270,8 +273,9 @@ describe.each(Object.keys(BROWSERS))("in %s", (browser) => {
 
 	it("presses the very control it asked about", async () => {
 		const html = `<h2>Pay invoice 12</h2><button>Open invoice 123</button><button>invoice 12: open</button><button>Delete: invoice 12</button>`;
-		expect(await call(html, words("invoice 12"), AGENT_CHAT)).toMatchObject({ cards: "", pressed: ["invoice 12: open"] });
-		expect(await call(html, words(": invoice 12"), AGENT_CHAT)).toMatchObject({ cards: "agent_commit", pressed: ["Delete: invoice 12"], said: expect.stringContaining('Press "Delete: invoice 12"') });
+		expect(await call(html, words("invoice 12"), AGENT_CHAT)).toMatchObject({ cards: "", pressed: [] });
+		expect(await call(html, words("invoice 12: open"), AGENT_CHAT)).toMatchObject({ cards: "", pressed: ["invoice 12: open"] });
+		expect(await call(html, words("Delete: invoice 12"), AGENT_CHAT)).toMatchObject({ cards: "agent_commit", pressed: ["Delete: invoice 12"], said: expect.stringContaining('Press "Delete: invoice 12"') });
 	});
 
 	it("judges the words when the search finds nothing, as before", async () => {
@@ -306,13 +310,13 @@ describe("with a dialog open the in-app browser asks about the control it presse
 		return calls;
 	}
 	it.each([
-		["Delete invoice 12", "Keep invoice 12", "invoice 12", "pressed Keep invoice 12"],
-		["Open invoice 12", "Delete invoice 12", "invoice 12", "Delete invoice 12 pressed Delete invoice 12"],
-		["Send message", "Send anyway", "Send", "Send pressed Send anyway"],
+		["Open (1)", "Open (2)", "Open", "pressed Open (2)"],
+		["Open invoice 12", "Delete invoice 12", "Delete invoice 12", "Delete invoice 12 pressed Delete invoice 12"],
+		["Send (1)", "Send (2)", "Send", "Send pressed Send (2)"],
 		["Delete", "Delete", "Delete", "Delete pressed Delete"],
 	])("behind %j, in front %j", async (back, front, text, call) => expect(await press(behind(back, front), text, AGENT_CHAT)).toEqual([call, call]));
 
 	it("in the main chat, with an order button behind", async () => {
-		expect(await press(behind("Place your order", "Your order details"), "order", "chat-main")).toEqual(["pressed Your order details", "pressed Your order details"]);
+		expect(await press(behind("Place your order", "Your order details"), "Your order details", "chat-main")).toEqual(["pressed Your order details", "pressed Your order details"]);
 	});
 });

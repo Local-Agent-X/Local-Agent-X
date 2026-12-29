@@ -40,6 +40,8 @@ export interface StatedPayment {
   changed(raw: string | undefined): boolean;
   /** Whether an amount that was agreed to is not there just now: "Updating". */
   unsettled(raw: string | undefined): boolean;
+  /** What reads the page for it in the look right before the press. */
+  script(): string;
 }
 
 /** What stands on a money card beside the money. */

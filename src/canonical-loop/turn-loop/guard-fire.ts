@@ -156,6 +156,7 @@
 import { emit } from "../event-emitter.js";
 import type { GuardOutcome, MiddlewareFiredBody } from "../types.js";
 import type { MiddlewareDirective } from "./types.js";
+import type { NoteLeadsTo } from "../../harness-text.js";
 
 /** The `{ name, reason, outcome }` half of MiddlewareFiredBody — the turnIdx
  *  half is supplied by whoever applies the fire. Required wherever a guard can
@@ -173,6 +174,13 @@ export interface GuardFire {
   name: string;
   reason: string;
   outcome: GuardOutcome;
+}
+
+/** The fire of a nudge, which also says what the note leaves the agent to do:
+ *  its closing words follow that (harness-text.ts). Required, so a new nudge
+ *  cannot be written without saying which it is. */
+export interface NudgeFire extends GuardFire {
+  next: NoteLeadsTo;
 }
 
 /** Persist one fire. The body shape lives here and nowhere else. */
@@ -243,7 +251,10 @@ export const CONTINUATION_INJECT_FIRE: GuardFire = {
  *  and its own kind, which IS the outcome — a nudge directive can only produce
  *  a nudge fire. Deriving it beats restating it: the three directive kinds and
  *  the first three outcomes are the same three verdicts. */
-export function directiveFire(directive: MiddlewareDirective): GuardFire {
+export function directiveFire(directive: Extract<MiddlewareDirective, { kind: "nudge" }>): NudgeFire;
+export function directiveFire(directive: MiddlewareDirective): GuardFire;
+export function directiveFire(directive: MiddlewareDirective): GuardFire | NudgeFire {
+  if (directive.kind === "nudge") return { name: directive.firedBy, reason: directive.reason, outcome: "nudge", next: directive.next };
   return { name: directive.firedBy, reason: directive.reason, outcome: directive.kind };
 }
 
@@ -251,12 +262,15 @@ export function directiveFire(directive: MiddlewareDirective): GuardFire {
  *  a non-`continue` result (middlewares/host.ts stamps `mw.name` on every one);
  *  the fallback exists ONLY because the type keeps the field optional for the
  *  `continue` case, and is not a reachable code path. */
+export function firedResultFire(result: { kind: "nudge"; firedBy?: string; reason: string; next: NoteLeadsTo }): NudgeFire;
+export function firedResultFire(result: { kind: "nudge" | "abort" | "suspend"; firedBy?: string; reason: string }): GuardFire;
 export function firedResultFire(
-  result: { kind: "nudge" | "abort" | "suspend"; firedBy?: string; reason: string },
+  result: { kind: "nudge" | "abort" | "suspend"; firedBy?: string; reason: string; next?: NoteLeadsTo },
 ): GuardFire {
   // `kind` is here to SUPPLY the outcome, not to close a hole: `continue` and
   // `retry-iteration` were already unable to reach this function, since neither
   // satisfies the required `reason: string`. Naming the three firing kinds
   // makes that pre-existing contract explicit and derivable.
-  return { name: result.firedBy ?? "unknown", reason: result.reason, outcome: result.kind };
+  const fire: GuardFire = { name: result.firedBy ?? "unknown", reason: result.reason, outcome: result.kind };
+  return result.next ? { ...fire, next: result.next } as NudgeFire : fire;
 }

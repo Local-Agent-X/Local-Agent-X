@@ -138,7 +138,7 @@ describe("an inferred finding still gets its turn, as a reading the table words"
     run().mockResolvedValue({ nudge: "STOP - the check's own words", raised, shouldRetry: true, ran: true });
     expect(await gate(name).evaluate(ctx)).toEqual({ reopen: true });
     expect(appendNudgeAsUserMessage).toHaveBeenCalledTimes(1);
-    expect(appendNudgeAsUserMessage).toHaveBeenCalledWith("op-evidence", 5, readingNote(reader, raised), { name, reason: name, outcome: "nudge" });
+    expect(appendNudgeAsUserMessage).toHaveBeenCalledWith("op-evidence", 5, readingNote(reader, raised), { name, reason: name, outcome: "nudge", next: "either" });
     expect(noteWritten()).not.toContain("the check's own words");
   });
 
@@ -236,7 +236,7 @@ describe("an observed failure still stops the turn, in the gate's own words", ()
   it("build-verify: a red build re-opens with the compiler's output, unwrapped", async () => {
     fn(runBuildVerifyGate).mockResolvedValue(red);
     expect((await gate("build-verify").evaluate(ctx)).reopen).toBe(true);
-    expect(appendNudgeAsUserMessage).toHaveBeenCalledWith("op-evidence", 5, RED, { name: "build-verify", reason: "build-verify", outcome: "nudge" });
+    expect(appendNudgeAsUserMessage).toHaveBeenCalledWith("op-evidence", 5, RED, { name: "build-verify", reason: "build-verify", outcome: "nudge", next: "either" });
     expect(noteWritten()).not.toContain("a model's reading");
   });
 
@@ -244,7 +244,7 @@ describe("an observed failure still stops the turn, in the gate's own words", ()
     fn(turnTouchedAppFiles).mockReturnValue(true);
     fn(runRenderVerifyGate).mockResolvedValue({ nudge: PAGE, retryCount: 1, shouldRetry: true, capReached: false });
     expect((await gate("render-verify").evaluate(ctx)).reopen).toBe(true);
-    expect(appendNudgeAsUserMessage).toHaveBeenCalledWith("op-evidence", 5, PAGE, { name: "render-verify", reason: "render-verify", outcome: "nudge" });
+    expect(appendNudgeAsUserMessage).toHaveBeenCalledWith("op-evidence", 5, PAGE, { name: "render-verify", reason: "render-verify", outcome: "nudge", next: "either" });
   });
 
   it("a red build is decided before any inferred gate is asked", () => {

@@ -123,7 +123,7 @@ describe("middleware_fired — a nudging middleware is counted", () => {
     expect(appendNudgeAsUserMessage(opId, 3, "Stop and re-read the task.", {
       name: "loop-detection",
       reason: "loop-detection",
-      outcome: "nudge",
+      outcome: "nudge", next: "carry-on",
     })).toBe(true);
 
     const fires = firesOnDisk(opId);
@@ -140,7 +140,7 @@ describe("middleware_fired — a nudging middleware is counted", () => {
   });
 
   it("body contract: exactly {name, outcome, reason, turnIdx}", () => {
-    appendNudgeAsUserMessage(opId, 0, "n", { name: "thrash-guard", reason: "thrash-guard", outcome: "nudge" });
+    appendNudgeAsUserMessage(opId, 0, "n", { name: "thrash-guard", reason: "thrash-guard", outcome: "nudge", next: "carry-on" });
     const body = firesOnDisk(opId)[0]!.body as MiddlewareFiredBody;
     // Exact key set — the only assertion that catches an ADDED field. Keep it
     // exact: a subset check would let a fifth field ship uncounted, which is
@@ -155,7 +155,7 @@ describe("middleware_fired — a nudging middleware is counted", () => {
   it("a middleware whose reason differs from its name keeps BOTH", () => {
     // post-turn-detector fires as `post-turn:<kind>`; collapsing reason into
     // name would erase which detector rule actually tripped.
-    appendNudgeAsUserMessage(opId, 1, "n", { name: "post-turn-detector", reason: "post-turn:tool-repeat", outcome: "nudge" });
+    appendNudgeAsUserMessage(opId, 1, "n", { name: "post-turn-detector", reason: "post-turn:tool-repeat", outcome: "nudge", next: "carry-on" });
     expect(firesOnDisk(opId)[0]!.body).toEqual({
       name: "post-turn-detector",
       reason: "post-turn:tool-repeat",
@@ -166,9 +166,9 @@ describe("middleware_fired — a nudging middleware is counted", () => {
 
   it("a nudge SUPPRESSED by stableMessageId is not a fire", () => {
     const stable = `strategy-pivot-${opId}-0`;
-    expect(appendNudgeAsUserMessage(opId, 1, "pivot", { name: "strategy-pivot", reason: "strategy-pivot", outcome: "nudge" }, undefined, stable)).toBe(true);
+    expect(appendNudgeAsUserMessage(opId, 1, "pivot", { name: "strategy-pivot", reason: "strategy-pivot", outcome: "nudge", next: "carry-on" }, undefined, stable)).toBe(true);
     // Same id again — restart recovery replaying the same committed pivot.
-    expect(appendNudgeAsUserMessage(opId, 1, "pivot", { name: "strategy-pivot", reason: "strategy-pivot", outcome: "nudge" }, undefined, stable)).toBe(false);
+    expect(appendNudgeAsUserMessage(opId, 1, "pivot", { name: "strategy-pivot", reason: "strategy-pivot", outcome: "nudge", next: "carry-on" }, undefined, stable)).toBe(false);
     expect(firesOnDisk(opId)).toHaveLength(1);
     expect(typesOnDisk(opId)).toEqual(["message_appended", "middleware_fired"]);
   });
@@ -426,7 +426,7 @@ describe("middleware_fired — `outcome` says WHAT the guard did", () => {
 
   it("nudge: a post-commit nudge directive takes its shape from the directive kind", () => {
     applyCommittedDirective(op(), 2, {
-      kind: "nudge", reason: "mid-turn-stale", firedBy: "mid-turn-stale", message: "Re-read the task.",
+      kind: "nudge", next: "carry-on", reason: "mid-turn-stale", firedBy: "mid-turn-stale", message: "Re-read the task.",
     }, EFFECTS);
     expect(outcomes(opId)).toEqual(["nudge"]);
   });

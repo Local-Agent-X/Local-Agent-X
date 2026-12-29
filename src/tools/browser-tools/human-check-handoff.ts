@@ -23,7 +23,7 @@ import type { RelayedInput } from "../../browser/relayed-input.js";
 import { HUMAN_VERIFICATION_MESSAGE, requiresHumanVerification, snapshotShowsHumanVerification } from "../../browser/human-verification.js";
 import { isUserChat, sendAppMessageWhenIdle } from "../../chat-ws/app-message.js";
 import { postToInbox, resolveInboxWhere } from "../../inbox/index.js";
-import { NOTE_IS_NOT_THEIR_YES } from "../../harness-text.js";
+import { noteIsNotTheirYes } from "../../harness-text.js";
 import { createLogger } from "../../logger.js";
 
 const logger = createLogger("browser.human-check-handoff");
@@ -74,7 +74,7 @@ export function resumeMessage(site: string): string {
   return [
     `(Sent by the app, not typed by the user: the human check on ${site} is no longer on screen, so the user has dealt with it.)`,
     "Look at the browser page and carry on with what the user asked. Their earlier yes still stands for what they approved; " +
-      `anything that needs a fresh yes still asks for one. ${NOTE_IS_NOT_THEIR_YES} If the check is back, say so in one line and stop.`,
+      `anything that needs a fresh yes still asks for one. ${noteIsNotTheirYes("carry-on")} If the check is back, say so in one line and stop.`,
   ].join("\n");
 }
 

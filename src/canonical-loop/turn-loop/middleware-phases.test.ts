@@ -69,10 +69,10 @@ describe("beforeTurn", () => {
   });
 
   it("appends a nudge at the CURRENT turn and lets the turn go on", async () => {
-    const deps = makeDeps({ kind: "nudge", reason: "r", firedBy: "open-steps", message: "keep going" });
+    const deps = makeDeps({ kind: "nudge", next: "carry-on", reason: "r", firedBy: "open-steps", message: "keep going" });
     expect(await createTurnMiddlewarePhases(op(), 2, deps).beforeTurn()).toBeNull();
     expect(deps.appendNudgeAsUserMessage).toHaveBeenCalledWith(
-      "op-phases", 2, "keep going", { name: "open-steps", reason: "r", outcome: "nudge" }, undefined);
+      "op-phases", 2, "keep going", { name: "open-steps", reason: "r", outcome: "nudge", next: "carry-on" }, undefined);
   });
 });
 
@@ -88,9 +88,9 @@ describe("afterModelCall", () => {
   });
 
   it("turns a nudge verdict into the sticky directive, keeping skipToolDispatch", async () => {
-    const deps = makeDeps({ kind: "nudge", reason: "r", firedBy: "loop-detection", message: "m", skipToolDispatch: true });
+    const deps = makeDeps({ kind: "nudge", next: "carry-on", reason: "r", firedBy: "loop-detection", message: "m", skipToolDispatch: true });
     const directive = await createTurnMiddlewarePhases(op(), 0, deps).afterModelCall(modelCall());
-    expect(directive).toEqual({ kind: "nudge", reason: "r", firedBy: "loop-detection", message: "m", metadata: undefined, skipToolDispatch: true });
+    expect(directive).toEqual({ kind: "nudge", next: "carry-on", reason: "r", firedBy: "loop-detection", message: "m", metadata: undefined, skipToolDispatch: true });
   });
 
   it("falls back to the idle watchdog's suspend on a stalled worker lane only", async () => {
@@ -125,8 +125,8 @@ describe("directiveSkipsToolDispatch", () => {
   it("skips on an abort or a nudge that asked for it, never otherwise", () => {
     expect(directiveSkipsToolDispatch(null)).toBe(false);
     expect(directiveSkipsToolDispatch({ kind: "abort", reason: "r", firedBy: "x" })).toBe(true);
-    expect(directiveSkipsToolDispatch({ kind: "nudge", reason: "r", firedBy: "x", message: "m" })).toBe(false);
-    expect(directiveSkipsToolDispatch({ kind: "nudge", reason: "r", firedBy: "x", message: "m", skipToolDispatch: true })).toBe(true);
+    expect(directiveSkipsToolDispatch({ kind: "nudge", next: "carry-on", reason: "r", firedBy: "x", message: "m" })).toBe(false);
+    expect(directiveSkipsToolDispatch({ kind: "nudge", next: "carry-on", reason: "r", firedBy: "x", message: "m", skipToolDispatch: true })).toBe(true);
     expect(directiveSkipsToolDispatch({ kind: "suspend", reason: "r", firedBy: "x", message: "m" })).toBe(false);
   });
 });

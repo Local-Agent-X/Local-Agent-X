@@ -36,7 +36,7 @@ import { isUserChat, sendAppMessageWhenIdle } from "../chat-ws/app-message.js";
 import { hasPendingNotification } from "./pending-notifications.js";
 import { fireIdleNudgeNow, scheduleIdleNudge } from "./idle-nudge.js";
 import { getOpenTasksForSession } from "../tools/task-tools.js";
-import { NOTE_IS_NOT_THEIR_YES } from "../harness-text.js";
+import { noteIsNotTheirYes } from "../harness-text.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("ops.op-report-wake");
@@ -98,7 +98,7 @@ export function opReportMessage(ops: Ended[], openSteps: readonly string[] = [])
     "Then, if what the user asked for is still unfinished and its next step is one you can take yourself, take it now, " +
       "in this same turn, and keep going until it is done or something needs the user. Reporting is not finishing. " +
       "Stop at the report only when the request is complete, or the next step needs the user: then say exactly what you need from them. " +
-      `Do not start work the user never asked for. ${NOTE_IS_NOT_THEIR_YES}`,
+      `Do not start work the user never asked for. ${noteIsNotTheirYes("either")}`,
   ].join("\n");
 }
 

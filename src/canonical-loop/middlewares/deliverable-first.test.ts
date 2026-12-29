@@ -26,7 +26,7 @@ describe("deliverable-first", () => {
     writeFileSync(join(dir, "input.csv"), "x");
     expect(deliverableFirstMiddleware.beforeTurn!(at(11, "op-a"))).toEqual({ kind: "continue" });
     const r = deliverableFirstMiddleware.beforeTurn!(at(12, "op-a"));
-    expect(r).toEqual({ kind: "nudge", reason: "deliverable-first", message: deliverableNudge([
+    expect(r).toEqual({ kind: "nudge", next: "carry-on", reason: "deliverable-first", message: deliverableNudge([
       "/app/task_file/output_data/plan_b1.jsonl", "/app/task_file/output_data/plan_b2.jsonl",
     ]) });
     expect(deliverableFirstMiddleware.beforeTurn!(at(13, "op-a"))).toEqual({ kind: "continue" });

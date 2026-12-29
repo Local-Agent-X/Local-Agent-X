@@ -160,7 +160,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/ffmpeg-run.ts` | S |
 | `src/git-safety.ts` | S |
 | `src/harness-rows.ts` | S |
-| `src/harness-text.ts` | S |
+| `src/harness-text.ts` | M |
 | `src/index.ts` | S |
 | `src/injection-patterns.ts` | S |
 | `src/injection-views.ts` | S |

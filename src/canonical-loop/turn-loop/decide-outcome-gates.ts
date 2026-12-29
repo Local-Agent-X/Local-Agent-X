@@ -86,7 +86,7 @@ export const unresolvedToolIntentGate = observedGate(
     const gate = runToolIntentGate(ctx);
     // The table writes the note. A refused one wrote nothing, so it re-opens
     // nothing: the model would have no new instruction for the turn.
-    if (gate.shouldRetry) return { note: gate.nudge };
+    if (gate.shouldRetry) return { note: gate.nudge, next: "carry-on" };
     if (gate.honestTerminal !== undefined) {
       // tool-intent-gate.ts: "First fire per op → one retry nudge; every later
       // fire → honestTerminal". Only the first speaks through a nudge, so
@@ -129,7 +129,7 @@ export const unresolvedToolIntentGate = observedGate(
  */
 const failedCallGate = observedGate("failed-call", "tool-results", (ctx) => {
   const gate = runFailedCallGate(ctx);
-  return gate.shouldRetry ? { note: gate.nudge } : CONTINUE;
+  return gate.shouldRetry ? { note: gate.nudge, next: "either" } : CONTINUE;
 });
 
 /**
@@ -140,12 +140,12 @@ const failedCallGate = observedGate("failed-call", "tool-results", (ctx) => {
  */
 const orphanedModulesGateDef = observedGate("orphaned-modules", "import-graph", async ({ op }) => {
   const nudge = await orphanedModulesGate(op.id);
-  return nudge ? { note: nudge } : CONTINUE;
+  return nudge ? { note: nudge, next: "either" } : CONTINUE;
 });
 
 const earnedDoneGate = observedGate("earned-done", "step-list", ({ op }) => {
   const nudge = earnedDoneNudge(op);
-  return nudge ? { note: nudge } : CONTINUE;
+  return nudge ? { note: nudge, next: "either" } : CONTINUE;
 });
 
 /**

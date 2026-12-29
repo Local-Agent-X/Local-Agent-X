@@ -27,7 +27,7 @@ export const deadEndMiddleware: CanonicalMiddleware = {
     for (const tr of ctx.toolResults) {
       const d = checkDeadEnd(tr.toolName, tr.content, state);
       if (d.nudge) {
-        return { kind: "nudge", message: d.nudge, reason: "dead-end" };
+        return { kind: "nudge", next: "carry-on", message: d.nudge, reason: "dead-end" };
       }
     }
     return { kind: "continue" };

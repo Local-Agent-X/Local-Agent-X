@@ -105,6 +105,7 @@ export const repeatOutputMiddleware: CanonicalMiddleware = {
       state.nudged = true;
       return {
         kind: "nudge",
+        next: "either",
         reason: "repeat-output",
         message:
           `You've produced essentially the same response ${state.repeats + 1} times in a row. ` +

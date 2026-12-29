@@ -19,10 +19,10 @@ import { emit, emitErrorOnce } from "../event-emitter.js";
 import type { FiredMiddlewareResult } from "../middlewares/host.js";
 import type { DriveTurnResult } from "./types.js";
 import type { NudgeMetadata } from "../middlewares/types.js";
-import { firedResultFire, recordGuardFire, type GuardFire } from "./guard-fire.js";
+import { firedResultFire, recordGuardFire, type NudgeFire } from "./guard-fire.js";
 import { consumeNudgeBudget } from "./nudge-budget.js";
 import { gateBodyScope } from "./decide-outcome-gate-contract.js";
-import { NOTE_IS_NOT_THEIR_YES } from "../../harness-text.js";
+import { noteIsNotTheirYes } from "../../harness-text.js";
 import { insideWatch } from "../../llm-dispatch/ask-watch.js";
 import { createLogger } from "../../logger.js";
 
@@ -41,7 +41,7 @@ export function appendNudgeAsUserMessage(
   opId: string,
   turnIdx: number,
   message: string,
-  source: GuardFire,
+  source: NudgeFire,
   metadata?: NudgeMetadata,
   stableMessageId?: string,
 ): boolean {
@@ -72,7 +72,7 @@ export function appendNudgeAsUserMessage(
     // the user typed it. Adapters' canonicalToTransport only emits
     // `content.text` so the `kind` marker stays on our side of the wire.
     role: "user",
-    content: { text: `${message}\n\n${NOTE_IS_NOT_THEIR_YES}`, kind: "nudge", ...metadata },
+    content: { text: `${message}\n\n${noteIsNotTheirYes(source.next)}`, kind: "nudge", ...metadata },
     createdAt: new Date().toISOString(),
   };
   appendOpMessage(row);
@@ -102,7 +102,7 @@ export function recoverCommittedStrategyPivot(opId: string, sourceTurnIdx: numbe
     opId,
     sourceTurnIdx + 1,
     pivot.message,
-    { name: pivot.firedBy ?? "unknown", reason: "strategy-pivot", outcome: "nudge" },
+    { name: pivot.firedBy ?? "unknown", reason: "strategy-pivot", outcome: "nudge", next: "carry-on" },
     pivot.metadata,
     `strategy-pivot-${opId}-${sourceTurnIdx}`,
   );

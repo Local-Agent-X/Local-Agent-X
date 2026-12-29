@@ -7,14 +7,14 @@
 import type { ToolResult } from "../../types.js";
 import { onHandedBack, waitForAgentTurn } from "../../browser/live-view/user-hold.js";
 import { isUserChat, sendAppMessageWhenIdle } from "../../chat-ws/app-message.js";
-import { NOTE_IS_NOT_THEIR_YES } from "../../harness-text.js";
+import { noteIsNotTheirYes } from "../../harness-text.js";
 import { blocked, tryLater } from "../result-helpers.js";
 
 /** Well inside the browser tool's own time limit. */
 export const WAIT_FOR_OWNER_MS = 8_000;
 
 export const RESUME_AFTER_HOLD = "(Sent by the app, not typed by the user: the user has finished in the browser and handed it back to you.)\n"
-  + "Look at the browser page as it is now and carry on with what the user asked. If nothing was left to do there, say so in one line. " + NOTE_IS_NOT_THEIR_YES;
+  + "Look at the browser page as it is now and carry on with what the user asked. If nothing was left to do there, say so in one line. " + noteIsNotTheirYes("either");
 
 export async function userHoldBlock(sessionId: string, waitMs = WAIT_FOR_OWNER_MS): Promise<ToolResult | null> {
   if (await waitForAgentTurn(sessionId, waitMs)) return null;

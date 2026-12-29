@@ -55,6 +55,6 @@ export const answerBeforeCeilingMiddleware: CanonicalMiddleware = {
     if (lastTurn === null || lastTurn <= 0) return { kind: "continue" };
     if (maxTokens - total >= TURNS_OF_ROOM * lastTurn) return { kind: "continue" };
     state.told = true;
-    return { kind: "nudge", message: answerNowNudge(), reason: "answer-before-ceiling" };
+    return { kind: "nudge", next: "finish", message: answerNowNudge(), reason: "answer-before-ceiling" };
   },
 };

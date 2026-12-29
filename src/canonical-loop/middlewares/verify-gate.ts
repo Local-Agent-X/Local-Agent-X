@@ -264,7 +264,7 @@ export const verifyGateMiddleware: CanonicalMiddleware = {
     // async LLM judge decides dodge vs legit cleanup, and a confirmed dodge also
     // demotes the outcome label via opDeletedTestDodge.
     const delNudge = await evaluateDeletedTests(ctx, state);
-    if (delNudge) return { kind: "nudge", message: delNudge, reason: "verify-gate-test-deletion" };
+    if (delNudge) return { kind: "nudge", next: "either", message: delNudge, reason: "verify-gate-test-deletion" };
 
     dropEditsGoneFromDisk(ctx, state);
 
@@ -281,7 +281,7 @@ export const verifyGateMiddleware: CanonicalMiddleware = {
       outstanding: await opHasOutstandingIntroducedErrors(ctx.op.id),
       clean: opEditedFilesLspClean(ctx.op.id),
     });
-    if (r.nudge) return { kind: "nudge", message: r.nudge, reason: SOURCE_VERIFY_REASON };
+    if (r.nudge) return { kind: "nudge", next: "either", message: r.nudge, reason: SOURCE_VERIFY_REASON };
     return { kind: "continue" };
   },
 };

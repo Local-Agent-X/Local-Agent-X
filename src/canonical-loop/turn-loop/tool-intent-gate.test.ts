@@ -9,7 +9,7 @@ vi.mock("../event-emitter.js", () => ({ emit: vi.fn(), emitErrorOnce: vi.fn() })
 import { runToolIntentGate, honestToolIntentTerminal } from "./tool-intent-gate.js";
 import { COMPLETION_GATES } from "./decide-outcome-gates.js";
 import { WIRE_FORMAT_NUDGE } from "./nudges.js";
-import { NOTE_IS_NOT_THEIR_YES } from "../../harness-text.js";
+import { noteIsNotTheirYes } from "../../harness-text.js";
 import { findTextToolCallRanges } from "../adapters/tool-call-text-syntaxes.js";
 import { appendOpMessage } from "../store.js";
 import { getToolsForOp } from "../runtime.js";
@@ -23,7 +23,7 @@ const tools = vi.mocked(getToolsForOp);
 const gate = COMPLETION_GATES.find(g => g.name === "unresolved-tool-intent")!;
 
 /** The note as its row holds it: the harness says beside every nudge that it is not the user's yes. */
-const WRITTEN = `${WIRE_FORMAT_NUDGE}\n\n${NOTE_IS_NOT_THEIR_YES}`;
+const WRITTEN = `${WIRE_FORMAT_NUDGE}\n\n${noteIsNotTheirYes("carry-on")}`;
 
 /** The nudge rows the wrapper appended, as (opId, turnIdx, text, role). */
 function nudges(): Array<[string, number, string, string]> {

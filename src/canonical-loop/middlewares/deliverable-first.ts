@@ -56,6 +56,6 @@ export const deliverableFirstMiddleware: CanonicalMiddleware = {
     const missing = missingNamedFiles(ctx.currentUserMessage, (p) => resolveAgentPath(p, sessionId), undefined, sessionFolders(sessionId));
     if (missing.length === 0) return { kind: "continue" };
     state.fired = true;
-    return { kind: "nudge", message: deliverableNudge(missing), reason: "deliverable-first" };
+    return { kind: "nudge", next: "carry-on", message: deliverableNudge(missing), reason: "deliverable-first" };
   },
 };

@@ -12,9 +12,10 @@ import { describe, expect, it } from "vitest";
 process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-show-first-pushes-"));
 
 import { cutOffContinueMessage } from "../src/auto-build/continue-cut-off-turn.js";
+import { directiveFire, firedResultFire } from "../src/canonical-loop/turn-loop/guard-fire.js";
 import { appendNudgeAsUserMessage } from "../src/canonical-loop/turn-loop/nudges.js";
 import { readOpMessages } from "../src/canonical-loop/store.js";
-import { NOTE_IS_NOT_THEIR_YES } from "../src/harness-text.js";
+import { NOTE_IS_NOT_THEIR_YES, noteIsNotTheirYes, type NoteLeadsTo } from "../src/harness-text.js";
 import { opReportMessage } from "../src/ops/op-report-wake.js";
 import { resumeMessage } from "../src/tools/browser-tools/human-check-handoff.js";
 import { RESUME_AFTER_HOLD } from "../src/tools/browser-tools/user-hold-gate.js";
@@ -27,8 +28,8 @@ const codeOf = (file: string) => readFileSync(file, "utf-8").replace(/^\s*(?:\/\
 describe("a nudge is not the user's yes", () => {
   it("says so in the row the model reads, whatever the nudge", () => {
     const push = "Continue with the next incomplete step now: don't stop until every step is done.";
-    expect(appendNudgeAsUserMessage("op_show_first", 1, push, { name: "open-steps", reason: "open-steps", outcome: "nudge" })).toBe(true);
-    expect((readOpMessages("op_show_first")[0].content as { text: string }).text).toBe(`${push}\n\n${NOTE_IS_NOT_THEIR_YES}`);
+    expect(appendNudgeAsUserMessage("op_show_first", 1, push, { name: "open-steps", reason: "open-steps", outcome: "nudge", next: "carry-on" })).toBe(true);
+    expect((readOpMessages("op_show_first")[0].content as { text: string }).text).toBe(`${push}\n\n${NOTE_IS_NOT_THEIR_YES} Otherwise carry on.`);
   });
 
   it("and no other code writes one", () => {
@@ -37,7 +38,8 @@ describe("a nudge is not the user's yes", () => {
 
   it("is about what they asked to see or hear, and leaves the rest to go on", () => {
     expect(NOTE_IS_NOT_THEIR_YES).toMatch(/^This note comes from the app, not the user\./);
-    expect(NOTE_IS_NOT_THEIR_YES).toContain("If they asked to see or hear something before it goes out, that still waits for their own answer. Otherwise carry on.");
+    expect(NOTE_IS_NOT_THEIR_YES).toContain("If they asked to see or hear something before it goes out, that still waits for their own answer.");
+    expect(noteIsNotTheirYes("carry-on")).toMatch(/ Otherwise carry on\.$/);
   });
 
   it("and does not take back a message's own word on when to stop", () => {
@@ -48,6 +50,70 @@ describe("a nudge is not the user's yes", () => {
     const check = resumeMessage("shop.test");
     expect(carryOn(check)).toBeGreaterThan(0);
     expect(carryOn(check)).toBeLessThan(check.indexOf("If the check is back, say so in one line and stop."));
+  });
+});
+
+// The closing words are the last the model reads. "Write your final answer now"
+// closed with "Otherwise carry on." asks for the two opposite things.
+describe("a nudge closes with what it asks for", () => {
+  /** What each nudge leaves the agent to do, by file, in the order they stand. */
+  const LEADS_TO: Record<string, NoteLeadsTo[]> = {
+    "middlewares/answer-before-ceiling.ts": ["finish"],
+    "middlewares/budget-ladder.ts": ["finish", "either"],
+    "middlewares/dead-end.ts": ["carry-on"],
+    "middlewares/deliverable-first.ts": ["carry-on"],
+    "middlewares/external-change-diff.ts": ["carry-on"],
+    "middlewares/keep-user-posted.ts": ["carry-on", "carry-on", "carry-on"],
+    "middlewares/loop-detection.ts": ["either", "either", "carry-on", "either"],
+    "middlewares/mid-turn-stale.ts": ["either"],
+    "middlewares/open-steps.ts": ["carry-on", "either", "either"],
+    "middlewares/post-edit-diagnostics.ts": ["carry-on"],
+    "middlewares/premature-completion.ts": ["either"],
+    "middlewares/repeat-failure.ts": ["either"],
+    "middlewares/repeat-output.ts": ["either"],
+    "middlewares/strategy-pivot.ts": ["carry-on"],
+    "middlewares/thrash-guard.ts": ["finish"],
+    "middlewares/verify-gate.ts": ["either", "either"],
+    "turn-loop/adapter-throw-recovery.ts": ["carry-on"],
+    "turn-loop/cut-off-turn.ts": ["carry-on"],
+    "turn-loop/decide-outcome-gate-evidence.ts": ["either"],
+    "turn-loop/decide-outcome-gates.ts": ["carry-on", "either", "either", "either"],
+    "turn-loop/decide-outcome-verify-gates.ts": ["either", "either"],
+    "turn-loop/empty-turn-termination.ts": ["either", "either", "either", "either"],
+    "turn-loop/malformed-tool-call.ts": ["carry-on"],
+    "turn-loop/nudges.ts": ["carry-on"],
+    "turn-loop/tool-failure-summary.ts": ["either"],
+  };
+
+  it("each one says which, and a new one is decided here", () => {
+    const stated = Object.fromEntries(sources
+      .map((file) => [file.replace("src/canonical-loop/", ""), [...codeOf(file).matchAll(/next: "([a-z-]+)"|deliver\(name, ctx, note, "([a-z-]+)"\)/g)].map((m) => m[1] ?? m[2])] as const)
+      .filter(([file, next]) => /^(middlewares|turn-loop)\//.test(file) && next.length > 0));
+    expect(stated).toEqual(LEADS_TO);
+  });
+
+  it.each([
+    ["carry-on", /own answer\. Otherwise carry on\.$/],
+    ["finish", /own answer\. Otherwise finish as it says\.$/],
+    ["either", /own answer\.$/],
+  ] as const)("%s", (next, ending) => {
+    const op = `op_leads_${next}`;
+    appendNudgeAsUserMessage(op, 1, "Do it.", { name: "g", reason: "r", outcome: "nudge", next });
+    expect((readOpMessages(op)[0].content as { text: string }).text).toMatch(ending);
+  });
+
+  it("the middlewares' own word reaches the row, before a turn and after one", () => {
+    const nudge = { kind: "nudge" as const, message: "Write your final answer now.", reason: "r", firedBy: "g", next: "finish" as const };
+    appendNudgeAsUserMessage("op_leads_before", 1, nudge.message, firedResultFire(nudge));
+    appendNudgeAsUserMessage("op_leads_after", 1, nudge.message, directiveFire(nudge));
+    for (const op of ["op_leads_before", "op_leads_after"]) {
+      expect((readOpMessages(op)[0].content as { text: string }).text).toMatch(/Otherwise finish as it says\.$/);
+    }
+  });
+
+  it("a message with its own word on when to stop does not end on \"carry on\"", () => {
+    expect(opReportMessage([{ opId: "o", task: "t", status: "completed" }], [])).not.toContain("carry on");
+    expect(RESUME_AFTER_HOLD).not.toMatch(/carry on\.$/);
   });
 });
 

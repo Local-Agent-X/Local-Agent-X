@@ -60,10 +60,10 @@ describe("commitTurnInput", () => {
   it("a strategy-pivot nudge rides the row as the next-turn pivot; a plain nudge does not", () => {
     const strategyPivot = { pattern: "p" } as never;
     const pivot = commitTurnInput(turn({
-      directive: { kind: "nudge", reason: "r", firedBy: "strategy-pivot", message: "try Y", metadata: { strategyPivot } },
+      directive: { kind: "nudge", next: "carry-on", reason: "r", firedBy: "strategy-pivot", message: "try Y", metadata: { strategyPivot } },
     }));
     expect(pivot.nextTurnPivot).toEqual({ message: "try Y", firedBy: "strategy-pivot", metadata: { strategyPivot } });
-    const plain = commitTurnInput(turn({ directive: { kind: "nudge", reason: "r", firedBy: "open-steps", message: "go" } }));
+    const plain = commitTurnInput(turn({ directive: { kind: "nudge", next: "carry-on", reason: "r", firedBy: "open-steps", message: "go" } }));
     expect(plain.nextTurnPivot).toBeUndefined();
   });
 });

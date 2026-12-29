@@ -22,7 +22,7 @@ const { consumeNudgeBudget, nudgeBudgetAllows, nudgeBudgetFor, nudgesSpent } = a
 const { appendNudgeAsUserMessage } = await import("./nudges.js");
 const { _resetMiddlewareStates } = await import("../middlewares/state.js");
 
-const fire = (name: string, reason = name) => ({ name, reason, outcome: "nudge" as const });
+const fire = (name: string, reason = name) => ({ name, reason, outcome: "nudge" as const, next: "carry-on" as const });
 
 beforeEach(() => {
   _resetMiddlewareStates();

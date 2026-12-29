@@ -263,7 +263,7 @@ export function isHarnessAuthoredTask(ctx: CanonicalLoopContext): boolean {
 
 export type CanonicalMiddlewareResult =
   | { kind: "continue" }
-  | { kind: "nudge"; message: string; reason: string; metadata?: NudgeMetadata; skipToolDispatch?: boolean }
+  | { kind: "nudge"; message: string; next: import("../../harness-text.js").NoteLeadsTo; reason: string; metadata?: NudgeMetadata; skipToolDispatch?: boolean }
   | { kind: "abort"; reason: string; message?: string }
   | { kind: "suspend"; reason: string; message: string }
   | { kind: "retry-iteration"; reason?: string };

@@ -214,6 +214,7 @@ export function autonomousStrategyPivot(
 
   return {
     kind: "nudge",
+    next: "carry-on",
     reason: "strategy-pivot",
     message: `AUTONOMOUS STRATEGY PIVOT (${pattern}; epoch ${epoch}; ${strategyId}): ${instruction}`,
     metadata: { strategyPivot: { pattern, strategyId, epoch } },

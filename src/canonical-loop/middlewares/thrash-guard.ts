@@ -112,6 +112,7 @@ export const thrashGuardMiddleware: CanonicalMiddleware = {
       const fields = [...state.flippedFields].join(", ");
       return {
         kind: "nudge",
+        next: "finish",
         reason: "thrash-guard",
         message:
           `You have changed settings (${fields}) ${state.cycles} times immediately after tool failures, ` +

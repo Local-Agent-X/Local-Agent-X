@@ -20,6 +20,7 @@
  *     constructor and a private field, so an object literal, a spread and a
  *     subclass do not type-check, and `gateTable` refuses anything else.
  */
+import type { NoteLeadsTo } from "../../harness-text.js";
 import { createLogger } from "../../logger.js";
 import { watchModelAsks } from "../../llm-dispatch/ask-watch.js";
 import { appendNudgeAsUserMessage } from "./nudges.js";
@@ -43,7 +44,7 @@ const logger = createLogger("canonical-loop.completion-gates");
 
 /** What an observed gate's body hands back: what the chain should do, or the
  *  note the working model should read. The table writes the note. */
-export type GateBodyOutput = CompletionGateOutput | { note: string };
+export type GateBodyOutput = CompletionGateOutput | { note: string; next: NoteLeadsTo };
 
 type Evaluate = (ctx: CompletionGateContext) => CompletionGateOutput | Promise<CompletionGateOutput>;
 const MINT = Symbol("completion-gate");
@@ -92,7 +93,7 @@ export class CompletionGate {
           logger.error(`op=${ctx.op.id} gate "${name}" is declared observed, but a model was asked while it ran: nothing it found is used`);
           return CONTINUE;
         }
-        return "note" in out ? deliver(name, ctx, out.note) : out;
+        return "note" in out ? deliver(name, ctx, out.note, out.next) : out;
       };
       return watched.result instanceof Promise ? watched.result.then(settle) : settle(watched.result);
     });
@@ -109,7 +110,7 @@ export class CompletionGate {
       if (raised && !fresh) logger.info(`op=${ctx.op.id} gate "${name}" raised only what it raised before in this request: not raised again`);
       const note = fresh && readingNote(reader, fresh);
       if (!note) return CONTINUE;
-      const out = deliver(name, ctx, note);
+      const out = deliver(name, ctx, note, "either");
       if (out.reopen) markRaised(ctx.op.id, name, fresh);
       return out;
     });
@@ -126,8 +127,8 @@ export const inferredGate = CompletionGate.inferred;
 
 /** The turn re-opens for the model to answer the note. A note the nudge budget
  *  refuses is not written, so it re-opens nothing. */
-function deliver(name: string, ctx: CompletionGateContext, note: string): CompletionGateOutput {
-  return appendNudgeAsUserMessage(ctx.op.id, ctx.turnIdx + 1, note, gateSource(name, "nudge")) ? { reopen: true } : CONTINUE;
+function deliver(name: string, ctx: CompletionGateContext, note: string, next: NoteLeadsTo): CompletionGateOutput {
+  return appendNudgeAsUserMessage(ctx.op.id, ctx.turnIdx + 1, note, { ...gateSource(name, "nudge"), next }) ? { reopen: true } : CONTINUE;
 }
 
 /** The gate table: every row a made gate, the list fixed. */

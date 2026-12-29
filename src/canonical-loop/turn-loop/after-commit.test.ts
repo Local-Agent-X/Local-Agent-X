@@ -35,13 +35,13 @@ describe("runAfterCommit", () => {
       learningSessionId: "s1",
       toolCalls,
       earnedFires: [{ name: "build-verify", reason: "verified-clean", outcome: "honest-terminal" }],
-      directive: { kind: "nudge", reason: "r", firedBy: "open-steps", message: "next" },
+      directive: { kind: "nudge", next: "carry-on", reason: "r", firedBy: "open-steps", message: "next" },
     }), deps);
 
     expect(deps.requestSkillReviewForOp).toHaveBeenCalledWith(op, "s1", 5);
     expect(deps.snapshotTouchedApps).toHaveBeenCalledWith(toolCalls, 5);
     expect(emit).toHaveBeenCalledWith(op.id, "middleware_fired", { name: "build-verify", reason: "verified-clean", outcome: "honest-terminal", turnIdx: 5 });
-    expect(deps.appendNudgeAsUserMessage).toHaveBeenCalledWith(op.id, 6, "next", { name: "open-steps", reason: "r", outcome: "nudge" }, undefined);
+    expect(deps.appendNudgeAsUserMessage).toHaveBeenCalledWith(op.id, 6, "next", { name: "open-steps", reason: "r", outcome: "nudge", next: "carry-on" }, undefined);
 
     const order = [
       deps.requestSkillReviewForOp.mock.invocationCallOrder[0],

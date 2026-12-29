@@ -292,6 +292,31 @@ describe("HttpTunnelBridge carries a page's safety headers to the phone", () => 
   });
 });
 
+describe("HttpTunnelBridge and what a phone may keep", () => {
+  const headersFor = async (path: string, status: number) => {
+    const upstream = new Headers({ "content-type": "image/png", etag: '"abc"', "cache-control": "private, max-age=31536000, immutable", vary: "Cookie" });
+    const fetchImpl = vi.fn(async () => ({ status, arrayBuffer: async () => new ArrayBuffer(2), headers: upstream }) as unknown as Response);
+    const bridge = new HttpTunnelBridge({ loopback: () => ({ origin: "http://127.0.0.1:7007", token: "op-tok" }), fetchImpl: fetchImpl as unknown as typeof fetch });
+    const t = new FakeTransport();
+    bridge.attach(t);
+    t.emit({ t: "req", id: "c1", method: "GET", path });
+    await flush();
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    return (JSON.parse(t.sent.at(-1)!) as { headers: Record<string, string> }).headers;
+  };
+
+  for (const status of [200, 304]) {
+    it(`carries the caching headers of an app's files on a ${status}`, async () => {
+      expect(await headersFor("/apps/demo/logo.png", status)).toEqual({ "content-type": "image/png", etag: '"abc"', "cache-control": "private, max-age=31536000, immutable", vary: "Cookie" });
+    });
+    for (const path of ["/uploads/abcd1234-photo.png", "/api/personal-agents/dot/avatar", "/apps/../uploads/abcd1234-photo.png"]) {
+      it(`carries none for ${path} on a ${status}`, async () => {
+        expect(await headersFor(path, status)).toEqual({ "content-type": "image/png" });
+      });
+    }
+  }
+});
+
 // A video plays on the phone in pieces (server/byte-range.ts, 2026-11-26): the
 // player's Range goes to the desktop, and the piece comes back as a 206 that
 // says where it sits in the file.

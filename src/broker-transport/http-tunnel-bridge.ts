@@ -33,12 +33,13 @@ const RANGE_HEADERS = ["content-range", "accept-ranges"] as const;
 /** What lets the phone keep an app's files and ask only whether they changed: it sends the
  *  tag back as If-None-Match and gets a 304 (server/tagged-response.ts). Last-Modified and
  *  Expires stay out: with one of those and no Cache-Control a WebView may show its copy
- *  without asking. */
+ *  without asking. For apps alone: an upload or a picture of an agent is served to the
+ *  desktop's own page as good for a year, and would stay on a phone that long. */
 const CACHE_HEADERS = ["etag", "cache-control", "vary"] as const;
 
-function forwardedHeadersOf(headers: Headers): Record<string, string> {
+function forwardedHeadersOf(headers: Headers, target: URL): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const name of [...SAFETY_HEADERS, ...RANGE_HEADERS, ...CACHE_HEADERS]) {
+  for (const name of [...SAFETY_HEADERS, ...RANGE_HEADERS, ...(target.pathname.startsWith("/apps/") ? CACHE_HEADERS : [])]) {
     const value = headers.get(name);
     if (value !== null) out[name] = value;
   }
@@ -171,10 +172,10 @@ export class HttpTunnelBridge implements HttpChannel {
       // "Not modified": no body, and no type of its own to make one up for.
       if (r.status === 304) {
         const type = r.headers.get("content-type");
-        return { t: "res", id: req.id, status: 304, headers: { ...(type ? { "content-type": type } : {}), ...forwardedHeadersOf(r.headers) }, body: "" };
+        return { t: "res", id: req.id, status: 304, headers: { ...(type ? { "content-type": type } : {}), ...forwardedHeadersOf(r.headers, target) }, body: "" };
       }
       const contentType = r.headers.get("content-type") ?? "application/json";
-      const headers = { "content-type": contentType, ...forwardedHeadersOf(r.headers) };
+      const headers = { "content-type": contentType, ...forwardedHeadersOf(r.headers, target) };
       if (isTextContentType(contentType)) {
         const text = await r.text();
         // Oversize is an ERROR, not a truncation: a sliced body parses as a

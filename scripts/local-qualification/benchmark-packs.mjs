@@ -175,11 +175,11 @@ const definition = {
       ],
     },
     {
-      schema: QUALIFICATION_BENCHMARK_PACK_SCHEMA, schemaVersion: 1, id: "channels", version: 8,
+      schema: QUALIFICATION_BENCHMARK_PACK_SCHEMA, schemaVersion: 1, id: "channels", version: 9,
       gate: { id: "channels", script: "test:channel-qualification", timeoutMs: 10 * 60_000, preflightScripts: [] },
       scenarios: [
         { id: "channel-registry", version: 2, testPath: "src/session/channel-registry.test.ts", assertionCount: 4, assertionManifestSha256: "sha256:0f6c999c044e9ded406f890b2beb353c553ce015bd905ca82bd2dd237defab7f", platformIndependent: false, allowedSkips: [] },
-        { id: "inbound-channel-runner", version: 4, testPath: "src/server/inbound-channel-runner.test.ts", assertionCount: 15, assertionManifestSha256: "sha256:7ca0ff2e85b8ac8845ea428374946ca18415a9a0158d572a38d67b3a7bc5d8b8", platformIndependent: false, allowedSkips: [] },
+        { id: "inbound-channel-runner", version: 5, testPath: "src/server/inbound-channel-runner.test.ts", assertionCount: 16, assertionManifestSha256: "sha256:026a8e586f38b0f82df4adbfd534aabdeaf4704dcf16a933b633b0d952e22760", platformIndependent: false, allowedSkips: [] },
         { id: "phone-projection", version: 2, testPath: "src/broker-transport/phone-projection.test.ts", assertionCount: 28, assertionManifestSha256: "sha256:d77bfb538604281a11337a27083d9af92d93940a56d9feb1d54f98129c2199c4", platformIndependent: false, allowedSkips: [] },
         // Refreshed for b1cb0ba2/d727dc75/173b0369 (inbound-execution convergence grew both bridge suites).
         { id: "telegram-bridge", version: 2, testPath: "src/telegram-bridge/bridge.test.ts", assertionCount: 20, assertionManifestSha256: "sha256:d783fee10389648130407bf93f26e415a2609bf66b4d0cbf71b1f6bbfe7d0959", platformIndependent: false, allowedSkips: [] },

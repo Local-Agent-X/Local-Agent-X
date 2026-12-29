@@ -10,13 +10,13 @@
  * called (`factsOf`). A second way to name one here would read as a page that
  * changed (test/browser-control-readers.test.ts).
  */
-import { CLICKABLE_HELPERS, LISTED_CONTROLS } from "./extract-clickables.js";
+import { CANDIDATES_MAX, CLICKABLE_CANDIDATES, CLICKABLE_HELPERS, LISTED_CONTROLS } from "./extract-clickables.js";
 import { NAME_HELPERS } from "./extract-name.js";
 import { LINK_LEAVES } from "./link-leaves.js";
 import type { DurableRef } from "./observation-types.js";
 import { NotPressed } from "./single-press.js";
 
-export type ControlFacts = Pick<DurableRef, "name" | "wholeName" | "leaves" | "ids" | "tag" | "type" | "role" | "frameUrl" | "mark"> & {
+export type ControlFacts = Pick<DurableRef, "name" | "wholeName" | "leaves" | "ids" | "tag" | "type" | "role" | "frameUrl" | "mark" | "alike" | "row" | "nth" | "frameAt"> & {
   /** The language its document declares, where it was read from the page itself. */
   lang?: string;
   /** What a press on it lands on, as the look at the press will say; empty when
@@ -35,6 +35,26 @@ ${NAME_HELPERS}
 ${CLICKABLE_HELPERS}
 ${LINK_LEAVES}
 	const LISTED = ${JSON.stringify(LISTED_CONTROLS)};
+	// Of several of its name in its document: how many, its row, and which it is of those in one row.
+	const amongAlike = (el, called) => {
+		const root = el.getRootNode(), found = new Set(root.querySelectorAll(LISTED));
+		let scanned = 0;
+		for (const n of root.querySelectorAll(${JSON.stringify(CLICKABLE_CANDIDATES)})) {
+			if (++scanned > ${CANDIDATES_MAX}) break;
+			const target = clickableLooking(n, LISTED, TEST_ID_ATTRS);
+			if (target) found.add(target);
+		}
+		const alike = [...found].filter((n) => {
+			if (n === el) return true;
+			if (!n.getClientRects().length) return false;
+			const own = computeRole(n), styled = !own && !n.matches(LISTED);
+			return own + '|' + shownName(listedName(n, own || (styled ? 'button' : ''), styled).name) === called;
+		});
+		if (alike.length < 2) return {};
+		const row = rowApart(el);
+		return { alike: alike.length, row, nth: alike.filter((n) => rowApart(n) === row).indexOf(el) };
+	};
+	const frameAt = (doc) => { try { return doc.defaultView.frameElement ? { frameAt: doc.URL } : {}; } catch (e) { return { frameAt: doc.URL }; } };
 	const factsOf = (el) => {
 		const own = computeRole(el);
 		// As the list has it: only one that is not marked up as a control is "styled".
@@ -46,6 +66,7 @@ ${LINK_LEAVES}
 			tag: el.tagName, type: String(el.type || ''), role: own, lang: ((html && html.getAttribute('lang')) || '').slice(0, 35),
 			name, wholeName: listed.whole, leaves: linkLeaves(el), mark: name ? undefined : markOf(el),
 			ids: { id: el.getAttribute('id') || undefined, name: el.getAttribute('name') || undefined },
+			...frameAt(el.ownerDocument), ...(name ? amongAlike(el, own + '|' + name) : {}),
 		};
 	};
 	// The control a press at hit takes: the nearest one marked up as such, a label

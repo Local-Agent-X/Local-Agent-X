@@ -9,6 +9,8 @@
  *     spawned run inherits from its parent (delegated-session-lineage.ts);
  *   - the private content the sender read (data-lineage/private-content.ts),
  *     so forwarding it on asks the user there too;
+ *   - the pages where a payment was begun (browser/payment-memory.ts), so the
+ *     next press there asks whoever makes it;
  *   - back with the answer only: the numbers the run's commands printed
  *     (data-lineage/command-numbers.ts), so a write-up of them is not sent
  *     to the web to be checked;
@@ -16,6 +18,7 @@
  *     run started for an exposed asker is exposed from its first call, and an
  *     asker whose answer came from an exposed run is exposed by it.
  */
+import { passOnPaymentSites } from "../browser/payment-memory.js";
 import { propagateTaint } from "../data-lineage/index.js";
 import { propagateExternalIngestion } from "../data-lineage/external.js";
 import { propagatePrivateContent } from "../data-lineage/private-content.js";
@@ -27,6 +30,7 @@ export function carryRequestLineage(askerSessionId: string, runSessionId: string
   propagateTaint(askerSessionId, runSessionId);
   propagateExternalIngestion(askerSessionId, runSessionId);
   propagatePrivateContent(askerSessionId, runSessionId);
+  passOnPaymentSites(askerSessionId, runSessionId);
   inheritInjectionExposure(askerSessionId, runSessionId);
 }
 
@@ -37,6 +41,7 @@ export function carryAnswerLineage(runSessionId: string, askerSessionId: string)
   propagateTaint(runSessionId, askerSessionId);
   propagateExternalIngestion(runSessionId, askerSessionId);
   propagatePrivateContent(runSessionId, askerSessionId);
+  passOnPaymentSites(runSessionId, askerSessionId);
   propagateCommandNumbers(runSessionId, askerSessionId);
   return sessionExposed(runSessionId);
 }

@@ -26,6 +26,7 @@
  * (secret-ops.ts), which both backends implement.
  */
 
+import type { PressHow } from "./payment-page-script.js";
 import type { ControlFacts } from "./control-facts.js";
 import type { BrowserObservation } from "./observation.js";
 import type { DownloadApprovalBinding, ReleasedDownload } from "./downloads.js";
@@ -44,6 +45,10 @@ export interface ScrollOptions {
   refId?: number;
   amount?: number;
 }
+
+/** A control sought by the words a click by text would find it by, or the one a key
+ *  would press: what has the focus, or the button of its form. */
+export type ControlSought = { text: string } | { focus: PressHow };
 
 export interface BrowserBackend {
   // ── Identity / state ──
@@ -64,7 +69,7 @@ export interface BrowserBackend {
   controlAt(selector: string): Promise<SelectorAnswer>;
   /** The control `clickByText(text)` would press, read by the same search; null
    *  when it finds none or the page cannot say. */
-  controlAt(words: { text: string }): Promise<ControlFacts | null>;
+  controlAt(what: ControlSought): Promise<ControlFacts | null>;
   clickByRef(ref: number): Promise<InteractionResult>;
   clickByText(text: string): Promise<InteractionResult>;
   fill(selector: string, value: string): Promise<string>;
@@ -95,7 +100,8 @@ export interface BrowserBackend {
    *  (see page-ops.ts ScreenshotResult). */
   screenshot(): Promise<ScreenshotResult>;
   /** Run a fixed script of ours in the page. */
-  evaluate(script: string): Promise<string>;
+  /** `apart`: beside the page's own scripts, which can change nothing it is read with. */
+  evaluate(script: string, apart?: boolean): Promise<string>;
   /** Run a script the model wrote: it can read the page and change nothing
    *  (inspect-script.ts). Throws InspectionRefused when it would. */
   inspect(script: string): Promise<string>;

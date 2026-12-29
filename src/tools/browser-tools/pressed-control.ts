@@ -18,7 +18,7 @@ import type { ControlFacts } from "../../browser/control-facts.js";
 import { factsOfSelected } from "../../browser/selector-control.js";
 import { parseKeyPress } from "../../browser/key-press.js";
 import { pressingKey } from "../../browser/press-guard.js";
-import { approvedAsNamed, NotPressed } from "../../browser/single-press.js";
+import { approvedAsNamed, NotPressed, sameName } from "../../browser/single-press.js";
 import { actElement, actUnsure, parseActInstruction } from "./act-instruction.js";
 import { cardName, visibleName } from "./card-name.js";
 import { pressTargetOf, type PressTarget } from "./press-target.js";
@@ -28,9 +28,13 @@ import type { PageLook, SelectorLook } from "./unread-button.js";
  *  when there is none or the page cannot say. */
 export type TextLook = (words: string) => Promise<ControlFacts | null>;
 
+/** The control a key would press: what has the focus, or its form's own button;
+ *  null when that cannot be told. */
+export type FocusLook = () => Promise<ControlFacts | null>;
+
 /** What the gates ask the page with, beside the list of its controls. */
-export interface PressReads { find: SelectorLook; take: TextLook }
-export const NO_READS: PressReads = { find: async () => null, take: async () => null };
+export interface PressReads { find: SelectorLook; take: TextLook; focus?: FocusLook }
+export const NO_READS = { find: async () => null, take: async () => null, focus: async () => null } satisfies PressReads;
 
 /** The control pressed by words, by an instruction or by a selector; null when
  *  it cannot be told, and for every other way. */
@@ -82,18 +86,23 @@ export async function controlOfCall(action: string, args: Record<string, unknown
 
 /** Binds a yes to the control it is for. Read before the card is shown; the
  *  function that comes back is called when the yes is given. `money`: the card
- *  said that the press may pay. A key goes to whatever has focus, which is not
- *  known here: `label` is what the card names. The yes is for this page alone. */
+ *  said that the press may pay. A key goes to whatever has focus, which may
+ *  not be known here: `label` is what the card names. The yes is for this page alone. */
 export async function bindYes(
   action: string, args: Record<string, unknown>, look: PageLook, reads: PressReads, money: boolean, { url, label }: { url: string; label: string },
 ): Promise<() => void> {
   const control = await controlOfCall(action, args, look, reads);
   if (control) return () => approvedAsNamed(control, false, money, { url });
   const target = pressTargetOf(action, args);
+  if (pressesByKey(action, args)) {
+    // The control the key would press, when that is the one the card names.
+    const focused = await reads.focus?.();
+    if (focused && [focused.name, cardName(focused.name)].some((name) => name !== "" && sameName(name, label))) return () => approvedAsNamed(focused, false, money, { url });
+    return () => approvedAsNamed(money ? undefined : label, false, money, { url, byKey: true });
+  }
   const act = target?.by === "instruction" ? parseActInstruction(target.instruction, target.value) : null;
   const words = target?.by === "text" ? target.text : act?.kind === "click" ? act.target : undefined;
   // What a selector finds is nothing with a name, as far as the page can say.
-  if (pressesByKey(action, args)) return () => approvedAsNamed(money ? undefined : label, false, money, { url, byKey: true });
   return () => approvedAsNamed(words, target?.by !== "script", money, { url });
 }
 

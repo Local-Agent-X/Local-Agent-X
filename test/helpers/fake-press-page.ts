@@ -77,7 +77,7 @@ export const isolatedRead = async (original: Original) => {
       ...(script.includes("facts.stated") ? { stated: String(await inPage(PAYMENT_STATED_SCRIPT)) } : {}),
     };
   };
-  return { ...(await original() as object), readPage: look, readView: look, tabAddress: async () => URL_NOW.is, tabSteps: async () => [] };
+  return { ...(await original() as object), readPage: look, readView: look, runApart: async (_tab: unknown, script: string) => inPage(script), tabAddress: async () => URL_NOW.is, tabSteps: async () => [] };
 };
 
 /** The document as Playwright shows it, with the selectors its engines read. */

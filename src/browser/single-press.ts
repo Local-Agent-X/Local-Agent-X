@@ -76,18 +76,31 @@ export function markPress(press: CallPress): void {
  *  card names, not one the press was seen to take. */
 interface Approved { control?: ControlFacts; plain: boolean; money: boolean; page?: string; byKey?: boolean }
 
+/** What advertising and mailing tools add to an address to follow a visitor. A name
+ *  that is not here counts as part of the address: it may say which item it is. */
+const FOLLOWS_VISITORS = /^(?:utm_\w+|gclid|gclsrc|gbraid|wbraid|dclid|fbclid|msclkid|ttclid|twclid|li_fat_id|igshid|yclid|mc_cid|mc_eid|_ga|_gl|_hsenc|_hsmi|mkt_tok)$/i;
+/** An app's route after the #, and not the name of a place in the page. */
+const isRoute = (hash: string): boolean => /[/=?&]/.test(hash.replace(/:~:.*$/, ""));
+
 /** The page a yes is for: its whole address but a place in it, which is kept where
- *  an app holds its route there. */
+ *  an app holds its route there, and but what only follows the visitor. */
 export function pageOf(url: string): string {
   try {
     const { origin, pathname, search, hash } = new URL(url);
-    return `${origin}${pathname}${search}${/^#!?\//.test(hash) ? hash : ""}`;
+    const asked = search.slice(1).split("&").filter((part) => part !== "" && !FOLLOWS_VISITORS.test(part.split("=")[0])).join("&");
+    return `${origin}${pathname}${asked ? `?${asked}` : ""}${isRoute(hash) ? hash : ""}`;
   } catch { return url; }
 }
 
 const named = (name: string): ControlFacts => ({ name, tag: "", type: "", role: "" });
 /** What a press on it is read to land on: of a ref, itself (control-facts.ts). */
 const landsOn = (control: ControlFacts): ControlFacts[] => control.pressed ?? [control];
+
+/** What tells a control from the others of its name on the page; null when it has none. */
+export function amongAlike(control: ControlFacts | null): unknown {
+  const one = control && (landsOn(control)[0] ?? control);
+  return one && (one.alike ?? 1) > 1 ? [one.row, one.nth] : null;
+}
 
 /** Records that a person said yes to this call's press on a card. The yes was for
  *  the control named there, so none that is another is pressed for it. `control`:
@@ -116,10 +129,21 @@ export const pressIsJudged = (): boolean => { const call = currentCall.getStore(
 const flat = (name: string): string => name.replace(/\s+/g, " ").trim().toLowerCase();
 export const sameName = (a: string, b: string): boolean => flat(a) === flat(b);
 
-/** The same control, as far as both reads can say: by its name, and one that has
- *  none by what it is and holds. */
+/** Two of one name on a page are told apart by the text of their rows, then by
+ *  which it is of those in one row, then by their identifiers. */
+function sameOfAlike(a: ControlFacts, b: ControlFacts): boolean {
+  if (Math.max(a.alike ?? 1, b.alike ?? 1) < 2) return true;
+  if (a.row === undefined || b.row === undefined) return a.ids?.id !== undefined && a.ids.id === b.ids?.id;
+  if (a.row !== b.row || (a.nth !== undefined && b.nth !== undefined && a.nth !== b.nth)) return false;
+  return !a.ids?.id || !b.ids?.id || a.ids.id === b.ids.id;
+}
+
+/** The same control, as far as both reads can say: by its whole name, the frame it
+ *  is in and what tells it from others of its name; one without a name by what it is
+ *  and holds. */
 function sameControl(a: ControlFacts, b: ControlFacts): boolean {
-  if (!sameName(a.name, b.name)) return false;
+  if (!sameName(a.name, b.name) || (a.wholeName && b.wholeName && !sameName(a.wholeName, b.wholeName))) return false;
+  if ((a.frameAt && b.frameAt && pageOf(a.frameAt) !== pageOf(b.frameAt)) || !sameOfAlike(a, b)) return false;
   return flat(a.name) !== "" || a.mark === undefined || b.mark === undefined || a.mark === b.mark;
 }
 const isPlain = (controls: readonly ControlFacts[]): boolean => !controls.some((control) => !control.weak);

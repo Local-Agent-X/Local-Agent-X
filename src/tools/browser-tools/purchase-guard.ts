@@ -40,11 +40,11 @@ import type { ControlFacts } from "../../browser/control-facts.js";
 import type { BrowserObservation } from "../../browser/observation-types.js";
 import type { PageFacts } from "../../browser/page-facts.js";
 import { isOwnApp } from "../../browser/payment-page.js";
-import { pageOf, type CallPress } from "../../browser/single-press.js";
+import { amongAlike, pageOf, type CallPress } from "../../browser/single-press.js";
 import { cardName, visibleName } from "./card-name.js";
 import { askAboutPress, NOTHING_BESIDE, siteNameOf, spaced, type Beside, type MoneyAsker, type MoneyQuestion } from "./money-ask.js";
 import { isButton, isPressed, pressTargetOf } from "./press-target.js";
-import { bindYes, bothEnds, lastWords, NO_READS, pressedControl, type PressReads, type TextLook } from "./pressed-control.js";
+import { bindYes, bothEnds, controlOfCall, lastWords, NO_READS, pressedControl, type PressReads, type TextLook } from "./pressed-control.js";
 import { cannotRead, langsOf, unreadButtonOf, type PageLook, type SelectorLook, type UnreadPress } from "./unread-button.js";
 import { quotedName, shownName } from "../../tool-execution/card-words.js";
 import type { AskRecord } from "../../tool-execution/owner-yes.js";
@@ -204,8 +204,9 @@ export async function purchaseGate(
   const kind = unread ? "unread" : "order";
   // The yes is for this control: read before it is asked for, bound when it is given.
   const yes = await bindYes(action, args, look, { find, take }, true, { url: pageUrl, label });
+  const which = amongAlike(await controlOfCall(action, args, look, { find, take }));
   const beside = await also?.();
-  const no = await askAboutPress({ args, sessionId, onEvent, ...(stated ? { stated } : {}) }, { key: JSON.stringify([kind, pageOf(pageUrl), label]), button: label }, (says) => (
+  const no = await askAboutPress({ args, sessionId, onEvent, ...(stated ? { stated } : {}) }, { key: JSON.stringify([kind, pageOf(pageUrl), label, which]), button: label }, (says) => (
     unread ? unreadQuestion(site, unread, label, action, { stated: says, also: beside }) : orderQuestion(site, label, action, { stated: says, also: beside })));
   if (no) return { kind: "halt", result: no };
   yes();

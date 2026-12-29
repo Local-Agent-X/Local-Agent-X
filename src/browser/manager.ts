@@ -37,10 +37,11 @@ import { isBlankish } from "./blankish.js";
 import { consoleCaptureRefusal, networkCaptureRefusal, responseCaptureRefusal } from "./cdp-capture-refusals.js";
 import type { BrowserMode } from "../types.js";
 import { waitForContinuityCacheRestore } from "./continuity-cache.js";
-import type { BrowserBackend, InteractionResult, ScrollOptions } from "./backend.js";
+import type { BrowserBackend, ControlSought, InteractionResult, ScrollOptions } from "./backend.js";
 import { PasswordFieldRefused, isPasswordFieldType } from "./password-field-rule.js";
 import { pressSelector } from "./guarded-click.js";
-import { noteFill } from "./press-guard.js";
+import { controlInFocus, noteFill } from "./press-guard.js";
+import { runApart } from "./isolated-read.js";
 import { selfPort } from "../security/layer/loopback-grant.js";
 
 export interface BrowserContextRuntime {
@@ -260,9 +261,9 @@ export class BrowserManager implements BrowserBackend {
   }
 
   controlAt(selector: string): Promise<SelectorAnswer>;
-  controlAt(words: { text: string }): Promise<ControlFacts | null>;
-  async controlAt(target: string | { text: string }): Promise<SelectorAnswer | ControlFacts> {
-    if (typeof target !== "string") return readInTime(async () => controlByText(await this.getPage(), target.text, undefined, (name) => this.registry.wasListed(name)));
+  controlAt(what: ControlSought): Promise<ControlFacts | null>;
+  async controlAt(target: string | ControlSought): Promise<SelectorAnswer | ControlFacts> {
+    if (typeof target !== "string") return readInTime(async () => "focus" in target ? controlInFocus(await this.getPage(), target.focus) : controlByText(await this.getPage(), target.text, undefined, (name) => this.registry.wasListed(name)));
     return controlAtLocator(await this.getPage(), target);
   }
 
@@ -384,8 +385,8 @@ export class BrowserManager implements BrowserBackend {
   async screenshot(): Promise<ScreenshotResult> {
     return screenshotAsBase64(await this.getPage(), this.currentEngine);
   }
-  async evaluate(script: string): Promise<string> {
-    return evaluateScript(await this.getPage(), script);
+  async evaluate(script: string, apart = false): Promise<string> {
+    return apart ? String(await runApart(await this.getPage(), script)) : evaluateScript(await this.getPage(), script);
   }
   async inspect(script: string): Promise<string> {
     return inspectOnPage(await this.getPage(), this.currentEngine, script);

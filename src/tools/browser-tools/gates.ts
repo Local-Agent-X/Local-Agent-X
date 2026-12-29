@@ -32,7 +32,10 @@ import { decisionRequiresPrompt, getRiskDecision, workOfArgs } from "../../appro
 import type { SensitivePageCategory } from "../../browser/sensitive-pages.js";
 import type { ToolRisk } from "../../autonomy/risk.js";
 import { namedInInbox, rememberWaiting, siteNameOf, type StatedPayment } from "./money-ask.js";
-import { clicksOneControl, pressesByKey } from "./pressed-control.js";
+import { bindYes, clicksOneControl, controlOfCall, pressesByKey, type PressReads } from "./pressed-control.js";
+import { pressTargetOf } from "./press-target.js";
+import type { PageLook } from "./unread-button.js";
+import { amongAlike } from "../../browser/single-press.js";
 import { createLogger } from "../../logger.js";
 import { commandGrantOf, toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
 
@@ -70,6 +73,8 @@ export type PreDispatchOutcome =
       kind: "proceed"; grantedReadUrl: string | null;
       /** The financial site the user said yes to acting on, for this call. */
       yesOnSite: string | null;
+      /** That yes was to the control and the payment there were then (money-press-gate.ts). */
+      yesIsBound?: boolean;
       /** Why the press this call makes is one about money, when the question is
        *  left to its own card: a personal agent's, which says how much, who is
        *  paid and what for, so there is one card and not two. */
@@ -94,6 +99,9 @@ export async function runPreDispatchGates(
   onEvent: ((e: { type: string; [k: string]: unknown }) => void) | undefined,
   /** What the page says of a payment, for a personal agent's card. */
   stated?: StatedPayment,
+  /** What the call presses, for a yes on a financial page, which is to that press
+   *  and that payment. `payment` reads the latter where no card says it. */
+  pressed?: { look: PageLook; reads: PressReads; payment: StatedPayment },
 ): Promise<PreDispatchOutcome> {
   const halt = (result: ToolResult): PreDispatchOutcome => ({ kind: "halt", result });
   const nobodyToAsk = !onEvent || unattendedCall(args);
@@ -105,7 +113,7 @@ export async function runPreDispatchGates(
   // so the unlock is visible to exactly this call's async chain
   // (handlers, backends, post-dispatch backstop) and to no one else.
   let grantedReadUrl: string | null = null;
-  let yesOnSite: string | null = null;
+  let yesOnSite: string | null = null, yesIsBound = false;
   if (action === "release_download") {
     const id = String(args.download_id || "");
     if (!id) return halt(err("'download_id' is required. Use action='downloads' first."));
@@ -160,10 +168,14 @@ export async function runPreDispatchGates(
       const asks = pageDecision.unlocksRead ? CARD : [profileAsk(sensitivePageRisk(pageDecision.category))];
       const paying = stated !== undefined && strongestConsent(asks) === "money";
       if (paying && (clicksOneControl(action, args) || pressesByKey(action, args))) return { kind: "proceed", grantedReadUrl: null, yesOnSite: null, moneyPress: `it is on a ${pageDecision.category} page` };
-      const now = paying ? await stated.read("") : undefined;
-      const payment = now ? ` ${now.says}` : "";
+      const binds = pressed !== undefined && strongestConsent(asks) === "money" && pressTargetOf(action, args) !== null;
+      const reader = paying ? stated : binds ? pressed.payment : undefined;
+      const now = await reader?.read("");
+      const control = binds ? await controlOfCall(action, args, pressed.look, pressed.reads) ?? (pressesByKey(action, args) ? await pressed.reads.focus?.() ?? null : null) : null;
+      const yes = binds ? await bindYes(action, args, pressed.look, pressed.reads, true, { url: pageUrl, label: control?.name ?? "" }) : undefined;
+      const payment = now?.says ? ` ${now.says}` : "";
       // The item in the inbox named a page, and what it says of a payment.
-      const asking = { args, sessionId }, named = JSON.stringify([pageDecision.page, now?.exactly ?? ""]);
+      const asking = { args, sessionId }, named = JSON.stringify([pageDecision.page, now?.exactly ?? "", control && [control.name, control.wholeName, amongAlike(control)]]);
       const another = userGrantOf(args, asks) !== undefined && (namedInInbox("page", asking) ?? named) !== named;
       if (another || !grantedFor(asks)) {
         if (nobodyToAsk) rememberWaiting("page", asking, named);
@@ -186,7 +198,9 @@ export async function runPreDispatchGates(
           { layer: "browser-sensitive-page", browserStatus: "declined", category: pageDecision.category },
         ));
       }
-      if (now) stated?.agree("", now);
+      if (now) reader?.agree("", now);
+      yes?.();
+      yesIsBound = yes !== undefined;
       // Ask-level secret READ approved: the dispatch tail below runs
       // inside the read-grant async context for exactly this page
       // URL, covering the post-dispatch stub backstop too — approved
@@ -195,7 +209,7 @@ export async function runPreDispatchGates(
       if (strongestConsent(asks) === "money") yesOnSite = siteNameOf(pageUrl);
     }
   }
-  return { kind: "proceed", grantedReadUrl, yesOnSite };
+  return { kind: "proceed", grantedReadUrl, yesOnSite, yesIsBound };
 }
 
 /**

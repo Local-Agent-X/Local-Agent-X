@@ -53,6 +53,12 @@ export interface RawElement {
   frame?: FramePlace;
   /** How many controls of its document had its role and name (ref-fit.ts). */
   alike?: number;
+  /** Where that document is now. */
+  frameAt?: string;
+  /** What tells it from others of its name: the text of its row, and which it is
+   *  of those in rows of the same text (control-facts.ts). */
+  row?: string;
+  nth?: number;
   /** Why it cannot be pressed as it is, when that is certain (usable.ts). */
   unusable?: string;
   /** A link that only goes to another page (link-leaves.ts). */

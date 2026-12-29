@@ -210,6 +210,7 @@ ${LINK_LEAVES}
   }
   const seen = new Set();
   const out = [];
+  const elementOf = new Map();
 
   for (const el of all) {
     if (seen.has(el)) continue;
@@ -262,6 +263,8 @@ ${LINK_LEAVES}
     const unusable = whyUnusable(el, args.sends);
     if (unusable) entry.unusable = unusable;
     entry.alike = root;
+    elementOf.set(entry, el);
+    if (root.doc !== document) entry.frameAt = root.doc.URL;
     if (root.frameUrl !== undefined) entry.frameUrl = root.frameUrl;
     if (ids) entry.ids = ids;
     if (linkLeaves(el)) entry.leaves = true;
@@ -277,7 +280,17 @@ ${LINK_LEAVES}
     const names = alike.get(entry.alike) || alike.set(entry.alike, new Map()).get(entry.alike);
     names.set(called(entry), (names.get(called(entry)) || 0) + 1);
   }
-  for (const entry of out) entry.alike = alike.get(entry.alike).get(called(entry));
+  // Of several of one name each says its row, and which it is of those in one row.
+  const rows = new Map();
+  for (const entry of out) {
+    const names = alike.get(entry.alike), root = entry.alike;
+    entry.alike = names.get(called(entry));
+    if (entry.alike < 2) continue;
+    entry.row = rowApart(elementOf.get(entry));
+    const inRows = rows.get(root) || rows.set(root, new Map()).get(root), row = called(entry) + '|' + entry.row;
+    entry.nth = inRows.get(row) || 0;
+    inRows.set(row, entry.nth + 1);
+  }
 
   // Dedup by signature (keeps first occurrence — usually the topmost, most-visible).
   const bySig = new Map();

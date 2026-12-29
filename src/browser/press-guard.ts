@@ -67,6 +67,9 @@ export interface PressGuard {
   /** The card said what the page says of the payment: read it again, in the very
    *  look that judges the press. */
   withStated?: boolean;
+  /** What the page says of the payment is not all there: it is being worked out
+   *  again, and is waited for. */
+  unsettled?: (stated: string | undefined) => boolean;
   /** Whether a dialog's own words are about paying. */
   saysMoney?: (message: string) => boolean;
 }
@@ -87,6 +90,10 @@ export class PressStopped extends Error {
 const READ_TIMEOUT_MS = 5_000;
 /** Between two tries at a page that was replaced while it was read. */
 const READ_AGAIN_MS = 150;
+
+/** How often, and after how long, a payment that is being worked out is looked at again. */
+export const UNSETTLED_LOOKS = 6;
+export const UNSETTLED_MS = 250;
 
 const active = new AsyncLocalStorage<GuardState>();
 
@@ -167,10 +174,15 @@ async function judgePress(tab: Page | string, read: () => Promise<PressFacts | n
   const state = active.getStore();
   if (!state) return;
   if (state.stopped) throw new PressStopped();
-  // Before the page is read: nothing is waited for after that.
-  const steps = await stepsTo(tab);
-  noteSteps(state.sessionId, tab, steps);
-  const facts = await readFacts(read);
+  let steps: TabStep[], facts: Awaited<ReturnType<typeof readFacts>>;
+  for (let looks = 1; ; looks++) {
+    // Before the page is read: nothing is waited for after that.
+    steps = await stepsTo(tab);
+    noteSteps(state.sessionId, tab, steps);
+    facts = await readFacts(read);
+    if (looks > UNSETTLED_LOOKS || !facts || facts === "app-outdated" || !state.unsettled?.(facts.stated)) break;
+    await new Promise((resolve) => setTimeout(resolve, UNSETTLED_MS));
+  }
   if (!facts || facts === "app-outdated") {
     settle(state, await unreadable(state, tab, facts !== null));
     return;
@@ -196,6 +208,13 @@ export async function noteFill(tab: Page | string): Promise<void> {
   const steps = await stepsTo(tab);
   const facts = await readFacts(() => (typeof tab === "string" ? readView(tab, read) : readPage(tab, read))).catch(() => null);
   if (facts && facts !== "app-outdated") notePage(state.sessionId, tab, facts, state.pageUrl(), steps);
+}
+
+/** The control a key would press now, as the look at the press will name it; null
+ *  when that cannot be told, or is none. */
+export async function controlInFocus(tab: Page | string, how: PressHow): Promise<ControlFacts | null> {
+  const read = pressOnFocus(how);
+  return (await (typeof tab === "string" ? readView(tab, read) : readPage(tab, read)))?.controls?.[0] ?? null;
 }
 
 /** Judge a press in the in-app view. */

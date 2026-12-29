@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/util/` | 113 | 5 | S |  |
 | `src/memory/` | 108 | 184 | XL | 1 |
 | `src/data-lineage/` | 84 | 18 | L |  |
-| `src/browser/` | 75 | 139 | XL | 1 |
+| `src/browser/` | 77 | 139 | XL | 1 |
 | `src/agency/` | 73 | 63 | XL |  |
 | `src/chat-ws/` | 68 | 25 | L |  |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
@@ -298,8 +298,8 @@ In the warning band (a file over 280 code lines, a function over 60 of its own),
 sizes in tens. Before adding to one, find the job that grew and move it to a module named after that
 job. Comments are free: never cut them to fit.
 
+- `src/browser/manager.ts` — 350+ code lines (cap 350)
 - `src/agents/personal.ts` — 340+ code lines (cap 350)
-- `src/browser/manager.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/checkpoint.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
@@ -461,6 +461,7 @@ job. Comments are free: never cut them to fit.
 - `src/server/voice-ws.ts#runVoiceTurn` — 90+ own code lines (cap 100)
 - `src/sync/push-files.ts#copyToSync` — 90+ own code lines (cap 100)
 - `src/tool-execution/require-approval.ts#settleAsks` — 90+ own code lines (cap 100)
+- `src/tools/browser-tools/gates.ts#runPreDispatchGates` — 90+ own code lines (cap 100)
 - `src/tools/email-mutate-tools.ts#withSession:callback` — 90+ own code lines (cap 100)
 - `src/tools/read-write-tools.ts#readTool.execute` — 90+ own code lines (cap 100)
 - `src/voice/gpu-session.ts#createGpuSession` — 90+ own code lines (cap 100)
@@ -509,7 +510,6 @@ job. Comments are free: never cut them to fit.
 - `src/tool-execution/unnamed-delete-preauth.ts#preauthorizeUnnamedDeletes` — 80+ own code lines (cap 100)
 - `src/tools/app-tools/app-template.ts#renderStarterStyles` — 80+ own code lines (cap 100)
 - `src/tools/asset-tools.ts#extractSiteAssetsTool.execute` — 80+ own code lines (cap 100)
-- `src/tools/browser-tools/gates.ts#runPreDispatchGates` — 80+ own code lines (cap 100)
 - `src/tools/pdf-tools.ts#pdfCreate.execute` — 80+ own code lines (cap 100)
 - `src/tools/shared/image-binary-meta.ts#parseDimensions` — 80+ own code lines (cap 100)
 - `src/tools/skin-tool.ts#run` — 80+ own code lines (cap 100)

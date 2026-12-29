@@ -15,9 +15,11 @@
 import type { BrowserBackend } from "./backend.js";
 
 const CODES = Intl.supportedValuesOf("currency").join("|");
-const DIGITS = String.raw`\d(?:[\d.,'\u00A0\u202F ]*\d)?`;
-/** A sum of money: a number beside a currency's sign or its code. */
-const SUM = String.raw`(?:(?:\p{Sc}|\b(?:${CODES})) ?${DIGITS}|${DIGITS} ?(?:\p{Sc}|(?:${CODES})\b))`;
+/** A space is part of a number only before a group of three digits: what follows
+ *  "$9.00 " may be a clock. */
+const DIGITS = String.raw`(?:\d{1,3}(?:[\u00A0\u202F ]\d{3}(?!\d))+(?:[.,]\d+)?|\d(?:[\d.,']*\d)?)`;
+/** A sum of money: a number beside a currency's sign or its code, or both. */
+const SUM = String.raw`(?:(?:\p{Sc}|\b(?:${CODES})) ?${DIGITS}(?: ?(?:${CODES})\b)?|${DIGITS} ?(?:\p{Sc}|(?:${CODES})\b))`;
 
 const sums = new RegExp(SUM, "gu");
 /** Every sum these words name, each once. */
@@ -31,13 +33,19 @@ const TOTAL = String.raw`(?<!sub[- ]?)\b(?:grand total|order total|total due|tot
 const PAYEE = String.raw`^(?:pay to|payable to|paid to|payee|merchant|recipient|beneficiary|sold by|seller|billed by)$`;
 const PURPOSE = String.raw`^(?:description|invoice(?: (?:no\.?|number|#))?|order (?:no\.?|number|#)|reference|payment reference|memo|purpose|payment for)$`;
 
+/** What names the whole of a payment, before what may be a part of it. */
+const WHOLE = String.raw`^(?:grand total|order total|total due|total to pay|amount due|amount to pay|balance due)`;
+/** Most of each kind that is read, and that a card shows: it says how many it left out. */
+const MOST = 20;
+export const SHOWN_OF_EACH = 3;
+
 /** The page script: a JSON text of PaymentStated. */
 export const PAYMENT_STATED_SCRIPT = String.raw`(() => {
   const amounts = [], payees = [], purposes = [];
-  const flat = (s) => String(s === undefined || s === null ? "" : s).replace(/\s+/g, " ").trim().slice(0, 80);
+  const flat = (s) => String(s === undefined || s === null ? "" : s).replace(/\s+/g, " ").trim().slice(0, 300);
   const add = (list, called, says) => {
     const one = { called: flat(called), says: flat(says) };
-    if (one.says && list.length < 3 && !list.some((other) => other.says === one.says)) list.push(one);
+    if (one.says && list.length < ${MOST} && !list.some((other) => other.says === one.says)) list.push(one);
   };
   const isPayee = new RegExp(${JSON.stringify(PAYEE)}, "i"), isPurpose = new RegExp(${JSON.stringify(PURPOSE)}, "i");
   const onlySum = new RegExp("^" + ${JSON.stringify(SUM)} + "$", "u");
@@ -74,11 +82,13 @@ export const PAYMENT_STATED_SCRIPT = String.raw`(() => {
     }
     const shown = String((doc.body && doc.body.innerText) || "").slice(0, 200000);
     for (const hit of shown.matchAll(total)) add(amounts, hit[1], hit[2]);
+    // A heading names a part of the page: what comes under it is no answer to it.
+    const headings = new Set([...doc.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]')].map((h) => flat(h.innerText)));
     const lines = shown.split(/[\n\t]+/).map(flat).filter(Boolean);
     lines.forEach((line, i) => {
       const at = line.indexOf(":");
       if (at > 0 && at < line.length - 1) named(line.slice(0, at), line.slice(at + 1));
-      else named(line.replace(/:$/, ""), lines[i + 1]);
+      else if (line.endsWith(":") || !headings.has(line)) named(line.replace(/:$/, ""), lines[i + 1]);
     });
     if (depth < 2) for (const frame of doc.querySelectorAll("iframe, frame")) {
       let inner = null;
@@ -87,6 +97,8 @@ export const PAYMENT_STATED_SCRIPT = String.raw`(() => {
     }
   };
   readDocument(document, 0);
+  const whole = new RegExp(${JSON.stringify(WHOLE)}, "i");
+  if (amounts.length > ${SHOWN_OF_EACH}) amounts.sort((a, b) => Number(whole.test(b.called)) - Number(whole.test(a.called)));
   return JSON.stringify({ amounts, payees, purposes, title: flat(document.title) });
 })()`;
 
@@ -99,17 +111,18 @@ export function asPaymentStated(raw: string): PaymentStated | null {
   } catch { return null; /* the page gave something else */ }
   const { amounts, payees, purposes, title } = (read ?? {}) as Partial<Record<keyof PaymentStated, unknown>>;
   if (!Array.isArray(amounts) || !Array.isArray(payees) || !Array.isArray(purposes)) return null;
-  const list = (from: unknown[]): Stated[] => from.filter((s): s is Stated => typeof (s as Stated)?.called === "string" && typeof (s as Stated).says === "string").slice(0, 3);
+  const list = (from: unknown[]): Stated[] => from.filter((s): s is Stated => typeof (s as Stated)?.called === "string" && typeof (s as Stated).says === "string").slice(0, MOST);
   return { amounts: list(amounts), payees: list(payees), purposes: list(purposes), title: typeof title === "string" ? title : "" };
 }
 
 /** Longer than a page takes that answers at all. */
 const READ_MS = 3_000;
 
-/** What the page states now; null when it can't be read, or not in time. */
+/** What the page states now, read apart from its own scripts; null when it can't be
+ *  read, or not in time. */
 export async function readPaymentStated(browser: Pick<BrowserBackend, "evaluate">): Promise<PaymentStated | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), READ_MS); });
-  const read = (async () => asPaymentStated(await browser.evaluate(PAYMENT_STATED_SCRIPT)))().catch(() => null /* it cannot say */);
+  const read = (async () => asPaymentStated(await browser.evaluate(PAYMENT_STATED_SCRIPT, true)))().catch(() => null /* it cannot say */);
   try { return await Promise.race([read, late]); } finally { clearTimeout(timer); }
 }

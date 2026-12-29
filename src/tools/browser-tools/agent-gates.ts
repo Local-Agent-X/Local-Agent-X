@@ -46,9 +46,9 @@ import { quotedName, shownName } from "../../tool-execution/card-words.js";
 import { cardName, visibleName } from "./card-name.js";
 import { COMMIT_KINDS, type CommitKind } from "./commit-names.js";
 import { namedInInbox, rememberWaiting, siteNameOf, type Beside } from "./money-ask.js";
-import { pageOf } from "../../browser/single-press.js";
+import { amongAlike, pageOf } from "../../browser/single-press.js";
 import { isUnread, unreadControlOf } from "./unread-control.js";
-import { bindYes, bothEnds, controlOfCall, lastWords, NO_READS, pressedControl, type PressReads, type TextLook } from "./pressed-control.js";
+import { bindYes, bothEnds, controlOfCall, lastWords, NO_READS, pressedControl, type FocusLook, type PressReads, type TextLook } from "./pressed-control.js";
 import { isPressed, pressTargetOf } from "./press-target.js";
 import type { ControlFacts } from "../../browser/control-facts.js";
 import { langsOf, type PageLook, type SelectorLook } from "./unread-button.js";
@@ -141,11 +141,15 @@ function commitOfWords(action: string, args: Record<string, unknown>): Commit | 
 async function commitsOf(action: string, args: Record<string, unknown>, look: PageLook, reads: PressReads): Promise<Commit[]> {
   if (action === "press") {
     if (!ACTIVATION_KEY.test(text(args.key))) return [];
-    for (const ref of (await look()).currentRefs) {
-      const kind = byControl(ref.name.trim());
-      if (kind && SENT_BY_KEY.has(kind.risk)) return [{ kind, label: ref.name.trim() }];
-    }
-    return [];
+    const sends = (name: string): Commit[] => { const kind = byControl(name.trim()); return kind && SENT_BY_KEY.has(kind.risk) ? [{ kind, label: name.trim() }] : []; };
+    // The control that has the focus says it, or its form's button. In a field with
+    // no such button the page's own names do; so they do beside a button this gate
+    // asks about when it is clicked, and does not take a key for.
+    const focused = await reads.focus?.();
+    if (focused && isPressed(focused) && (sends(focused.name).length > 0 || commitsOfControl(focused).length === 0)) return sends(focused.name);
+    const listed = (await look()).currentRefs.flatMap((ref) => sends(ref.name)), first = listed.slice(0, 1);
+    const names = [...new Set(listed.filter(({ kind }) => kind === first[0].kind).map(({ label }) => label))];
+    return first.map(({ kind }) => ({ kind, label: names.slice(0, 3).join(" or ") }));
   }
   if (action === "click" && args.ref !== undefined && args.ref !== null) {
     return commitsOfControl((await look()).currentRefs.find((r) => r.id === Number(args.ref)));
@@ -288,20 +292,21 @@ export async function agentCommitGate(
   look: AgentLook,
   find: SelectorLook = NO_READS.find,
   take: TextLook = NO_READS.take,
+  focus?: FocusLook,
 ): Promise<ToolResult | null> {
   if (!boundAgentBrowser(sessionId)) return null;
   const site = siteNameOf(pageUrl);
-  const page = withRecovered(args, look);
-  const says = await namedAsk(action, args, site, sessionId, page, { find, take }) ?? (isOwnApp(pageUrl) ? null : await unreadAsk(action, args, site, sessionId, page, find));
+  const page = withRecovered(args, look), reads: PressReads = { find, take, ...(focus ? { focus } : {}) };
+  const says = await namedAsk(action, args, site, sessionId, page, reads) ?? (isOwnApp(pageUrl) ? null : await unreadAsk(action, args, site, sessionId, page, find));
   if (!says) return null;
   // The yes is for this control: read before it is asked for, bound when it is given.
-  const yes = await bindYes(action, args, page, { find, take }, strongestConsent(says.asks) === "money", { url: pageUrl, label: says.label });
+  const yes = await bindYes(action, args, page, reads, strongestConsent(says.asks) === "money", { url: pageUrl, label: says.label });
   // The item in the inbox named one control: by now a selector, words or a key may
   // find another. A number of the list is the control's of that name, as far as the
   // list has the name.
-  const control = await controlOfCall(action, args, page, { find, take });
+  const control = await controlOfCall(action, args, page, reads);
   const byNumber = args.ref !== undefined && args.ref !== null;
-  const named = JSON.stringify([pageOf(pageUrl), byNumber ? null : [says.label, control?.name ?? null], control?.wholeName ?? null, control?.mark ?? null]);
+  const named = JSON.stringify([pageOf(pageUrl), byNumber ? null : [says.label, control?.name ?? null], control?.wholeName ?? null, control?.mark ?? null, control ? amongAlike(control) : null]);
   const inInbox = namedInInbox("commit", { args, sessionId });
   if (userGrantOf(args, says.asks) !== undefined && (inInbox === undefined || inInbox === named)) { yes(); return null; }
   if (!onEvent || unattendedCall(args)) {

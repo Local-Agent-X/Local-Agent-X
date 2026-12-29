@@ -87,7 +87,9 @@ import { onEventOf, sessionIdOf, unattendedCall } from "../../tool-execution/int
 import { handOffHumanCheck } from "./human-check-handoff.js";
 import { userHoldBlock } from "./user-hold-gate.js";
 import { askByName, calledFor, runWithPressesJudged } from "./money-press-gate.js";
-import { controlOfCall } from "./pressed-control.js";
+import { controlOfCall, pressesByKey } from "./pressed-control.js";
+import { pressingKey } from "../../browser/press-guard.js";
+import { parseKeyPress } from "../../browser/key-press.js";
 import { judgeWhatIsPressed } from "./judged-press.js";
 import { statedPayment } from "./stated-payment.js";
 import { currentApprovalWaitMs } from "../../approval-wait.js";
@@ -141,7 +143,15 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           return err(`Invalid engine: "${engine}". Must be one of: ${VALID_ENGINES.join(", ")}`);
         }
         try {
-          const gated = await runPreDispatchGates(action, args, manager, sessionId, onEvent, stated);
+          // The gates judge the control a click by words takes; it is looked for once.
+          let taken: Promise<ControlFacts | null> | null = null;
+          // Null when the page cannot say: then the words of the call are judged.
+          const asked = async <T>(read: () => Promise<T>): Promise<T | null> => { try { return await read(); } catch (e) { if (e instanceof NotPressed) throw e; return null; /* gone, or moving on */ } };
+          const find = (selector: string) => asked(() => manager.controlAt(selector));
+          const take = (words: string) => asked(() => manager.controlAt({ text: words }));
+          const focus = async () => { const how = pressesByKey(action, args) ? pressingKey(parseKeyPress(args.key)) : null; return how && asked(() => manager.controlAt({ focus: how })); };
+          const payment = stated ?? statedPayment(manager, false);
+          const gated = await runPreDispatchGates(action, args, manager, sessionId, onEvent, stated, { look: () => manager.observe(), reads: { find, take, focus }, payment });
           if (gated.kind === "halt") return gated.result;
           const grantedReadUrl = gated.grantedReadUrl;
           // Everything from dispatch through the post-dispatch stub backstop
@@ -153,22 +163,15 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           const look = () => (observed ??= manager.observe());
           const verificationBlock = await humanVerificationBlock(action, manager, args, look);
           if (verificationBlock) return verificationBlock;
-          const asker = { args, sessionId, onEvent, stated };
-          // The gates judge the control a click by words takes; it is looked for once.
-          let taken: Promise<ControlFacts | null> | null = null;
-          // Null when the page cannot say: then the words of the call are judged.
-          const asked = async <T>(read: () => Promise<T>): Promise<T | null> => { try { return await read(); } catch (e) { if (e instanceof NotPressed) throw e; return null; /* gone, or moving on */ } };
-          const reads = {
-            find: (selector: string) => asked(() => manager.controlAt(selector)),
-            take: (words: string) => (taken ??= asked(() => manager.controlAt({ text: words }))),
-          };
+          const asker = { args, sessionId, onEvent, stated: gated.yesIsBound ? payment : stated };
+          const reads = { find, focus, take: (words: string) => (taken ??= take(words)) };
           const named = await askByName(action, manager.getCurrentUrl(), asker, look, reads, gated.moneyPress);
           if (named.kind === "halt") return named.result;
           // A personal agent's own rules (agent-gates.ts): a site the user took
           // away from it, and a send, post, delete or submit it must ask for. The
           // money card said that too, where there was one.
           const agentHalt = blockedSiteBlock(action, manager.getCurrentUrl(), sessionId)
-            ?? (named.kind === "none" ? await agentCommitGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look, reads.find, reads.take) : null);
+            ?? (named.kind === "none" ? await agentCommitGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look, reads.find, reads.take, reads.focus) : null);
           if (agentHalt) return agentHalt;
           await judgeWhatIsPressed(action, args, { url: manager.getCurrentUrl(), sessionId }, look, reads);
           const toolMs = getToolTimeout(BROWSER_TOOL_NAME);
@@ -227,7 +230,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           const startedAt = Date.now();
           const waitedBefore = currentApprovalWaitMs();
           let wedged = false;
-          const judged = { url: () => manager.getCurrentUrl(), named, yesOnSite: gated.yesOnSite, called: async () => calledFor(action, args, await controlOfCall(action, args, look, reads)), pressed, look };
+          const judged = { url: () => manager.getCurrentUrl(), named, yesOnSite: gated.yesOnSite, yesIsBound: gated.yesIsBound, called: async () => calledFor(action, args, await controlOfCall(action, args, look, reads)), pressed, look };
           const result = await runWithPressesJudged(action, asker, judged, async () => {
             const used = (Date.now() - startedAt) - (currentApprovalWaitMs() - waitedBefore);
             const deadlineMs = toolMs > 0 ? Math.max(1_000, toolMs - 1_000 - used) : 0;

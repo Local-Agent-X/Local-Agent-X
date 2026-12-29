@@ -83,7 +83,8 @@ import { relayInputInApp, type RelayedInput } from "./relayed-input.js";
 import { pressKeyInApp, type KeyPress, type PressLook } from "./key-press.js";
 import { uploadRefInApp } from "./in-app-upload.js";
 import { clickSelectorOrTextFallback, fillSelectorInApp, selectOptionInApp } from "./in-app-selector-actions.js";
-import type { BrowserBackend, InteractionResult, ScrollOptions } from "./backend.js";
+import type { BrowserBackend, ControlSought, InteractionResult, ScrollOptions } from "./backend.js";
+import { controlInFocus } from "./press-guard.js";
 import type { BrowserEngine } from "./launcher.js";
 import type { Page } from "playwright";
 import { createInAppSecretOps, type SecretBrowserOps } from "./secret-ops.js";
@@ -231,10 +232,10 @@ export class ElectronInAppBackend implements BrowserBackend {
 	}
 
 	controlAt(selector: string): Promise<SelectorAnswer>;
-	controlAt(words: { text: string }): Promise<ControlFacts | null>;
-	async controlAt(target: string | { text: string }): Promise<SelectorAnswer | ControlFacts> {
+	controlAt(what: ControlSought): Promise<ControlFacts | null>;
+	async controlAt(target: string | ControlSought): Promise<SelectorAnswer | ControlFacts> {
 		await this.ensureView();
-		if (typeof target !== "string") return readInTime(() => controlByTextInApp(this.actionContext(), target.text));
+		if (typeof target !== "string") return readInTime(() => "focus" in target ? controlInFocus(this.viewId, target.focus) : controlByTextInApp(this.actionContext(), target.text));
 		return controlAtSelector((script) => execChecked(this.viewId, script), target);
 	}
 

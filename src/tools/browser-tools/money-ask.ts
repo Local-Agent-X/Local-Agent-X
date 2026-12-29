@@ -28,16 +28,18 @@ export interface MoneyAsker {
 
 /** What a page says of a payment: for the card, and `exactly`, the amount, the
  *  payee and the purpose alone, to tell one payment from another. */
-export interface StatedNow { says: string; exactly: string }
+export interface StatedNow { says: string; exactly: string; amounts?: number }
 
 /** One call's reading of it (stated-payment.ts). */
 export interface StatedPayment {
-  read(button: string): Promise<StatedNow>;
+  read(button: string, before?: StatedNow): Promise<StatedNow>;
   /** The owner said yes to this payment, on a button of this name. */
   agree(button: string, stated: StatedNow): void;
   /** Whether what the page said right before the press (`raw`, press-guard.ts) is
    *  another payment than the one agreed to. */
   changed(raw: string | undefined): boolean;
+  /** Whether an amount that was agreed to is not there just now: "Updating". */
+  unsettled(raw: string | undefined): boolean;
 }
 
 /** What stands on a money card beside the money. */
@@ -141,7 +143,7 @@ const LEFT_TO_THE_PAGE: StatedNow = { says: "", exactly: "" };
 /** Ask about one press. `key` is that press and no other, `button` what it is
  *  called. Null on the owner's yes; else the result to hand back. */
 export async function askAboutPress(asker: MoneyAsker, press: { key: string; button: string }, question: (stated: string) => MoneyQuestion): Promise<ToolResult | null> {
-  const read = async (): Promise<StatedNow> => await asker.stated?.read(press.button) ?? LEFT_TO_THE_PAGE;
+  const read = async (before?: StatedNow): Promise<StatedNow> => await asker.stated?.read(press.button, before) ?? LEFT_TO_THE_PAGE;
   let stated = await read();
   for (let cards = 0; cards < MOST_CARDS; cards++) {
     const asked = question(stated.says), exactly = JSON.stringify([press.key, stated.exactly]);
@@ -152,7 +154,7 @@ export async function askAboutPress(asker: MoneyAsker, press: { key: string; but
       if (no.metadata?.needsUser) rememberWaiting("money", asker, exactly);
       return no;
     }
-    const now = await read();
+    const now = await read(stated);
     if (now.exactly === stated.exactly) return yes();
     stated = now;
   }

@@ -2,6 +2,7 @@ import { propagateTaint } from "../data-lineage/index.js";
 import { propagateExternalIngestion } from "../data-lineage/external.js";
 import { propagateTaskArtifacts } from "../data-lineage/task-artifacts.js";
 import { propagateCommandNumbers } from "../data-lineage/command-numbers.js";
+import { passOnPaymentSites } from "../browser/payment-memory.js";
 import { createLogger } from "../logger.js";
 import type { FieldAgent } from "./handler-types.js";
 
@@ -82,6 +83,8 @@ export function pushCompletionToParent(
     const artifacts = propagateTaskArtifacts(childSession, parent);
     // What its commands printed: the figures check skips those numbers in them.
     propagateCommandNumbers(childSession, parent);
+    // A page where it began to pay is one for the parent too.
+    passOnPaymentSites(childSession, parent);
     if (artifacts > 0) {
       logger.info(`[handler] propagated ${artifacts} task artifact(s) from sub-agent ${agent.id} → parent session ${parent}`);
     }

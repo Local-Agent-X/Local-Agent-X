@@ -16,7 +16,7 @@
  * in its place by the time it is pressed, that is a new question, at once, and so
  * is an order button that came after the names were read
  * (browser/single-press.ts `whatChanged`). A yes to acting on a financial page
- * (gates.ts) covers a press on that site.
+ * (gates.ts) covers the button it was given for, and the payment the page had then.
  *
  * A personal agent's paying press is one card about the money, never two: the
  * money card says how much, who is paid and what for (stated-payment.ts), and
@@ -28,7 +28,7 @@ import type { ControlFacts } from "../../browser/control-facts.js";
 import { paidBefore } from "../../browser/payment-memory.js";
 import { sumsIn } from "../../browser/payment-stated.js";
 import { withPressGuard, type PaymentPress } from "../../browser/press-guard.js";
-import { approvedAsNamed, isApprovedToPay, pageOf, sameName, whatChanged, type CallPress } from "../../browser/single-press.js";
+import { amongAlike, approvedAsNamed, isApprovedToPay, pageOf, sameName, whatChanged, type CallPress } from "../../browser/single-press.js";
 import { shownName, quotedName } from "../../tool-execution/card-words.js";
 import { besideMoney, namesPaying, withRecovered, type AgentLook } from "./agent-gates.js";
 import { cardName } from "./card-name.js";
@@ -71,7 +71,8 @@ export async function askByName(action: string, pageUrl: string, asker: MoneyAsk
   if (label === null || !why) return order;
   const site = siteNameOf(pageUrl);
   const yes = await bindYes(action, args, withRecovered(args, look), reads, true, { url: pageUrl, label });
-  const no = await askAboutPress(asker, { key: JSON.stringify(["pay", pageOf(pageUrl), label]), button: label }, (stated) => questionFor(label, site, why, action, { stated, also }));
+  const which = amongAlike(await controlOfCall(action, args, withRecovered(args, look), reads));
+  const no = await askAboutPress(asker, { key: JSON.stringify(["pay", pageOf(pageUrl), label, which]), button: label }, (stated) => questionFor(label, site, why, action, { stated, also }));
   if (no) return { kind: "halt", result: no };
   yes();
   return { kind: "pay", site, label };
@@ -129,6 +130,8 @@ export interface JudgedPage {
   /** The site of a financial page the owner already said yes to acting on, for
    *  this call. */
   yesOnSite: string | null;
+  /** That yes was to the press as the page had it, and is no yes to another. */
+  yesIsBound?: boolean;
   /** What the control is called, where the press itself can't be looked at. */
   called?: () => Promise<string>;
   /** What is known of the press this call made (browser/single-press.ts). */
@@ -149,8 +152,11 @@ export async function runWithPressesJudged(action: string, asker: MoneyAsker, pa
     yes === undefined && (isApprovedToPay(press.controls, press.pageUrl) ?? (named.kind !== "none" && isCalled(press, named.label)));
   // Whichever yes it was, it was to the payment the card showed.
   const otherPayment = (stated: string | undefined): boolean => asker.stated?.changed(stated) ?? false;
+  /** A yes on a financial page is to the button it was given for. Where that was no
+   *  control that could be named (page script), it is to this action there. */
+  const coveredBySiteYes = (press: PaymentPress): boolean => !page.yesIsBound || (yes === undefined && (isApprovedToPay(press.controls, press.pageUrl) ?? true));
   const cleared = (press: PaymentPress): boolean => !otherPayment(press.stated) && (press.key === yes?.key
-    || (page.yesOnSite !== null && siteNameOf(press.pageUrl) === page.yesOnSite)
+    || (page.yesOnSite !== null && siteNameOf(press.pageUrl) === page.yesOnSite && coveredBySiteYes(press))
     || (siteNameOf(press.pageUrl) === yesSite && onCard(press)));
   const taken: NonNullable<Parameters<typeof withPressGuard>[0]["taken"]> = (press) => {
     const changed = whatChanged(press.controls, press.url);
@@ -164,7 +170,7 @@ export async function runWithPressesJudged(action: string, asker: MoneyAsker, pa
   for (let cards = 0; cards < MOST_CARDS; cards++) {
     let out: Awaited<ReturnType<typeof withPressGuard<ToolResult>>>;
     try {
-      out = await withPressGuard({ sessionId: asker.sessionId, pageUrl: page.url, cleared, taken, saysMoney, withStated: asker.stated !== undefined }, run);
+      out = await withPressGuard({ sessionId: asker.sessionId, pageUrl: page.url, cleared, taken, saysMoney, withStated: asker.stated !== undefined, unsettled: (stated) => asker.stated?.unsettled(stated) ?? false }, run);
     } catch (e) {
       // However the call ended, an order button that was pressed is remembered.
       if (named.kind === "order" && yes === undefined) noteOrderClick({ content: "", isError: true }, named, pressed());

@@ -59,6 +59,14 @@ export const readView = (viewId: string, read: PressRead): Promise<PressFacts | 
 const readByProtocol = (protocol: PageProtocol, read: PressRead): Promise<PressFacts | null> =>
   withChromiumPage(protocol, (open) => readInOrder(open, read));
 
+/** What an expression gives in external Chrome's page, run beside the page's own
+ *  scripts. The in-app view runs every script of ours so. */
+export async function runApart(page: Page, expression: string): Promise<unknown> {
+  const protocol = await pageProtocol(page), read = `() => (${expression})`;
+  if (!protocol) return playwrightDocument(page.mainFrame()).run(read);
+  return withChromiumPage(protocol, async (open) => (await open()).run(read));
+}
+
 /** Where the browser itself has the page, or "" when it won't say. */
 export async function tabAddress(tab: Page | string): Promise<string> {
   const asked = async (): Promise<string> => {

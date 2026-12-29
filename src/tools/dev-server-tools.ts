@@ -10,8 +10,8 @@
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { workspacePath } from "../config.js";
-import { getSandboxStatus, SANDBOX_PROOF_PENDING_RETRY } from "../sandbox/index.js";
-import { awaitCageReady } from "./caged-spawn.js";
+import { getSandboxStatus, SANDBOX_PROOF_PENDING_RETRY, SandboxProofPendingError } from "../sandbox/index.js";
+import { awaitCageReady, cageNotReady } from "./caged-spawn.js";
 import { registerDevServer, stopDevServer } from "./dev-server.js";
 import { stripRedundantInstall } from "./dev-server-command.js";
 import { waitForBackend, exitDescriptor } from "./dev-server-readiness.js";
@@ -25,7 +25,7 @@ const BACKEND_READY_TIMEOUT_MS = 20_000;
 // needless production build to "verify".
 const FRONTEND_READY_TIMEOUT_MS = 60_000;
 
-export type DevServerCage = { ready: true } | { ready: false; reason: string };
+export type DevServerCage = { ready: true } | { ready: false; reason: string; cause?: SandboxProofPendingError };
 
 /**
  * Before registerDevServer, from a caller that can wait. It stops the app's
@@ -43,8 +43,13 @@ export async function awaitDevServerCage(signal?: AbortSignal): Promise<DevServe
     return { ready: false, reason: `${(e as Error).message} Nothing was stopped or started.` };
   }
   if (signal?.aborted) return { ready: false, reason: "Aborted; nothing was stopped or started." };
-  if (getSandboxStatus().proofPending) return { ready: false, reason: `${SANDBOX_PROOF_PENDING_RETRY} Nothing was stopped or started.` };
+  if (getSandboxStatus().proofPending) return { ready: false, reason: `${SANDBOX_PROOF_PENDING_RETRY} Nothing was stopped or started.`, cause: new SandboxProofPendingError() };
   return { ready: true };
+}
+
+/** What an app_serve_* call answers with then; `what` it could not start. */
+function notServed(what: string, cage: Extract<DevServerCage, { ready: false }>): ToolResult {
+  return cageNotReady(cage.cause, { content: `Could not start ${what}: ${cage.reason}`, isError: true });
 }
 
 export const appServeBackendTool: ToolDefinition = {
@@ -67,7 +72,7 @@ export const appServeBackendTool: ToolDefinition = {
     const port = Number(args.port);
     const cwd = args.cwd ? String(args.cwd) : undefined;
     const cage = await awaitDevServerCage(signal);
-    if (!cage.ready) return { content: `Could not start backend: ${cage.reason}`, isError: true };
+    if (!cage.ready) return notServed("backend", cage);
     const res = registerDevServer({ appId, command, port, cwd });
     if (!res.ok) return { content: `Could not start backend: ${res.error}`, isError: true };
 
@@ -177,7 +182,7 @@ export const appServeFrontendTool: ToolDefinition = {
     if (!resolved.ok) return { content: resolved.error, isError: true };
     const command = resolved.command;
     const cage = await awaitDevServerCage(signal);
-    if (!cage.ready) return { content: `Could not start frontend dev server: ${cage.reason}`, isError: true };
+    if (!cage.ready) return notServed("frontend dev server", cage);
     const res = registerDevServer({ appId, command, port, cwd, kind: "frontend" });
     if (!res.ok) return { content: `Could not start frontend dev server: ${res.error}`, isError: true };
 

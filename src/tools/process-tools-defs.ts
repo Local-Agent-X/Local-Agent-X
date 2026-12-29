@@ -18,7 +18,7 @@
  * just the tool surface over those helpers.
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
-import { getSandboxStatus, SANDBOX_PROOF_PENDING_RETRY } from "../sandbox/index.js";
+import { getSandboxStatus, SANDBOX_PROOF_PENDING_RETRY, SandboxProofPendingError } from "../sandbox/index.js";
 import { awaitCageReady, cageNotReady } from "./caged-spawn.js";
 import { reclaimPort } from "./dev-server-readiness.js";
 import { pidsOnPortAsync } from "./port-holders.js";
@@ -259,7 +259,7 @@ export const processRestartTool: ToolDefinition = {
     }
     if (signal?.aborted) return err("process_restart: aborted; nothing was stopped or started.");
     if (process.platform === "win32" && getSandboxStatus().proofPending) {
-      return err(`process_restart: ${SANDBOX_PROOF_PENDING_RETRY} Nothing was stopped or started.`);
+      return cageNotReady(new SandboxProofPendingError(), err(`process_restart: ${SANDBOX_PROOF_PENDING_RETRY} Nothing was stopped or started.`));
     }
 
     // Replace a tracked session: inherit its command/cwd/env, kill it, wait.

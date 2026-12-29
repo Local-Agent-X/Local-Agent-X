@@ -46,6 +46,7 @@ vi.mock("./dev-server-readiness.js", async (importOriginal) => ({
   waitForBackend: async () => ({ status: "listening" as const }),
 }));
 
+import { SANDBOX_STILL_CHECKING } from "../sandbox/index.js";
 import { WinCageGrantFailedError } from "../sandbox/win-cage-grants.js";
 import { appServeBackendTool, appServeFrontendTool } from "./dev-server-tools.js";
 
@@ -102,9 +103,15 @@ describe("app_serve_* wait for the shell cage before replacing a running server"
 
   it("a proof that outlasted the wait: retry later, and nothing stopped", async () => {
     seam.proofPending = true;
-    const r = await backend();
-    expect(r).toEqual({ isError: true, content: "Could not start backend: The Windows shell cage is still being verified; try again in a few seconds. Nothing was stopped or started." });
-    expect(seam.events).toEqual(["cage"]);
+    for (const [label, run] of [["backend", backend], ["frontend dev server", frontend]] as const) {
+      seam.events = [];
+      expect(await run()).toEqual({
+        isError: true, content: `Could not start ${label}: The Windows shell cage is still being verified; try again in a few seconds. Nothing was stopped or started.`,
+        // A draft the owner approved goes back to their inbox, its yes not used up.
+        metadata: { tryLater: SANDBOX_STILL_CHECKING },
+      });
+      expect(seam.events).toEqual(["cage"]);
+    }
   });
 
   it("an abort during the wait stops and starts nothing", async () => {

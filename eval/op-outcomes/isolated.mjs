@@ -6,6 +6,10 @@
 // one: seedProbeProvider() names the user's canonical credential file, and
 // LAX_SELF_EDIT_PROBE=1 + LAX_PROBE_PROVIDER_AUTH_PATH let the child read it in
 // place (decrypted with the key beside it — nothing is copied or re-encrypted).
+// The child never renews that sign-in (src/auth/storage.ts borrowsSignIn): the
+// app that owns the file does, and the child reads what it last saved. A run
+// longer than the sign-in's remaining life therefore needs the owner's app
+// running; without it the run stops as a lost sign-in (usage-limit.mjs).
 //
 // The workspace lifecycle logs that it refuses to junction <repo>/workspace to
 // this temp workspace. That is expected and harmless here: file, search and

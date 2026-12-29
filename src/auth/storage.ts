@@ -303,6 +303,31 @@ function resolveCredentialReadPath(authPath: string): string {
   return inherited;
 }
 
+/**
+ * True when this process reads the sign-in stored at `authPath` from another
+ * app's file: a probe or an eval server started on a data dir of its own and
+ * handed its owner's credential to read in place.
+ *
+ * Such a process must never renew the sign-in. Renewing replaces the refresh
+ * token at the provider; the new one would be saved in the probe's own data
+ * dir and thrown away with it, and the owner's file would be left holding a
+ * token the provider no longer knows. On 2026-12-29 an eval server did exactly
+ * that and the owner's app lost its Claude sign-in. The file has one writer,
+ * its owner, and a borrower reads whatever the owner last saved.
+ */
+export function borrowsSignIn(authPath: string): boolean {
+  return resolveCredentialReadPath(authPath) !== authPath;
+}
+
+/** Whether this process borrows any sign-in at all. */
+export function borrowsASignIn(): boolean {
+  return process.env.LAX_SELF_EDIT_PROBE === "1" && !!process.env[PROBE_CREDENTIAL_PATH_ENV];
+}
+
+export const BORROWED_SIGN_IN_MESSAGE =
+  "This server reads its owner's sign-in in place and does not renew it: renewing would replace it at the provider " +
+  "and leave the owner's app signed out. Keep the owner's Local Agent X running so it renews the sign-in, or sign in again there.";
+
 export function readProviderCredentials(
   authPath: string,
   namespace: ProviderCredentialNamespace,

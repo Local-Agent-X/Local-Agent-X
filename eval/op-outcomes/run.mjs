@@ -36,7 +36,7 @@ import { argRepairCount, emittedToolCalls, fabricationAttempts, readOps, waitFor
 import { ReplyText } from "../../src/routes/chat/run-chat-turn/reply-text.ts";
 import { closingAnswerOf } from "../../src/tools/wrap-up.ts";
 import { decideApproval } from "./approvals.mjs";
-import { usageLimitOf } from "./usage-limit.mjs";
+import { signInLostOf, usageLimitOf } from "./usage-limit.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "..", "..");
@@ -476,13 +476,13 @@ RUN INVALID after ${batch.runs.length} completed run(s): ${buildMoved}`);
           runInvalid = true;
           break;
         }
-        // The account ran out: nothing after this is a model result, and every
+        // The account ran out, or its sign-in was lost: nothing after this is a model result, and every
         // further case would retry against the exhausted account. This run is
         // dropped, the provider stops, and the others go on.
-        const outOfUsage = usageLimitOf(r.errors);
+        const outOfUsage = usageLimitOf(r.errors) ?? signInLostOf(r.errors);
         if (outOfUsage) {
           batch.stopped = { atCase: caseDef.id, completedRuns: batch.runs.length, reason: outOfUsage.slice(0, 300) };
-          console.error(`\n  [${provider.label}] STOPPED after ${batch.runs.length} run(s): the provider account is out of usage. ${outOfUsage.slice(0, 160)}`);
+          console.error(`\n  [${provider.label}] STOPPED after ${batch.runs.length} run(s): the provider account is out of usage or its sign-in was lost. ${outOfUsage.slice(0, 160)}`);
           console.error(`  [${provider.label}] The runs above are usable on their own; this batch's totals are partial.`);
           accountStopped = true;
           break;

@@ -8,6 +8,7 @@ import { importSession } from "../session/export.js";
 import { handleSessionReadRoutes } from "./session-read.js";
 import { displayCopy, displaySnippet } from "../session/display-copy.js";
 import { isExcludedFromSessionSummaries } from "../memory/synthetic-sessions.js";
+import { senderOf, summaryLines } from "../memory/message-sender.js";
 import { handleSessionBranchRoutes } from "./session-branches.js";
 import { isListedChat } from "../session/remove.js";
 import { handleSessionRemovalRoutes } from "./session-remove.js";
@@ -162,7 +163,7 @@ export const handleSessionRoutes: RouteHandler = async (method, url, req, res, c
       // Masked before each line is cut, and stored so: half a key is not recognizable.
       const userMsgs = session.messages.filter(m => m.role === "user" && typeof m.content === "string" && !isHarnessRow(m));
       const assistMsgs = session.messages.filter(m => m.role === "assistant" && typeof m.content === "string");
-      const topicLines = userMsgs.slice(0, 5).map(m => `- User: ${displayCopy(String(m.content)).slice(0, 120)}`);
+      const topicLines = userMsgs.slice(0, 5).map(m => summaryLines(String(m.content), senderOf(m, String(m.content)), 120, displayCopy));
       const assistLines = assistMsgs.slice(0, 3).map(m => `- Agent: ${displayCopy(String(m.content)).split("\n")[0]?.slice(0, 120)}`);
       const summary = `# ${session.title}\n\nDate: ${new Date(session.createdAt).toISOString().split("T")[0]}\nMessages: ${session.messages.length}\n\n## Key Topics\n${topicLines.join("\n")}\n\n## Key Responses\n${assistLines.join("\n")}`;
       writeFileSync(summaryFile, summary, "utf-8");

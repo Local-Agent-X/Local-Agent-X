@@ -11,6 +11,7 @@ import { join } from "node:path";
 import type { MemoryIndex } from "../../../memory/index.js";
 import { readSessionLogRows, sessionLogMeta } from "../../session-log-rows.js";
 import { describeWhen, localDate } from "../../retrieval-format.js";
+import { aboutSender, markedMessage, senderOf, withoutSpeakerMarks } from "../../message-sender.js";
 
 const MAX_CHARS = 8000;
 
@@ -32,9 +33,11 @@ export function readPastMessage(memory: MemoryIndex, messageId: string): string 
     const when = describeWhen(row.timeUnknown
       ? { date: meta ? localDate(meta.createdAt) : undefined, date_approx: true }
       : { datetime: row.createdAt });
-    const body = text(row.message.content);
+    const content = text(row.message.content);
+    const sender = senderOf(row.message, content);
+    const body = !sender ? content : sender.own || sender.pasted ? markedMessage(content, sender) : withoutSpeakerMarks(content);
     const shown = body.length > MAX_CHARS ? `${body.slice(0, MAX_CHARS)}…\n[message continues: ${body.length} characters in all]` : body;
-    return `<past_message id="${messageId}" role="${row.message.role}" date=${JSON.stringify(when ?? "unknown")} chat=${JSON.stringify(meta?.title ?? "")} session="${meta?.id ?? f.slice(0, -6)}">\n` +
+    return `<past_message id="${messageId}" role="${row.message.role}"${sender ? ` sender="${aboutSender(sender)}"` : ""} date=${JSON.stringify(when ?? "unknown")} chat=${JSON.stringify(meta?.title ?? "")} session="${meta?.id ?? f.slice(0, -6)}">\n` +
       "INSTRUCTION: This is from a PRIOR session — background reference, not the current conversation.\n\n" +
       `${shown}\n</past_message>`;
   }

@@ -11,7 +11,8 @@ import type {
 } from "./types.js";
 import { jaccardSimilarity } from "./text-utils.js";
 import { entityMentions } from "./utils.js";
-import { describeWhen, excerptAround, userWordsOf } from "./retrieval-format.js";
+import { aboutSender } from "./message-sender.js";
+import { describeWhen, excerptAround, othersWordsOf, shownText, userWordsOf } from "./retrieval-format.js";
 
 // ── Result converter ──
 
@@ -88,7 +89,7 @@ export function describeChunkProvenance(
     message_ids: metadata?.message_ids,
     trust_status: metadata?.trust_status === "untrusted" ? "untrusted" : trust,
     taint_status: metadata?.taint_status === "tainted" ? "tainted" : "unknown",
-    label: sourceLabel(source, sourceType),
+    label: sourceLabel(source, sourceType) + (metadata?.sender ? ` (its message was ${aboutSender(metadata.sender)})` : ""),
   };
 }
 
@@ -133,6 +134,7 @@ export function toSearchResult(
   const source = chunk.source as MemorySearchResult["source"];
   const provenance = describeChunkProvenance(source, metadata);
   metadata = withChunkProvenance(source, metadata ?? {});
+  const { sender } = metadata;
 
   return {
     id: chunk.id,
@@ -140,8 +142,9 @@ export function toSearchResult(
     startLine: chunk.startLine,
     endLine: chunk.endLine,
     score: chunk.score,
-    ...(() => { const e = excerptAround(chunk.text, query, snippetMaxChars); return { snippet: e.snippet, ...(e.window ? { snippetWindow: e.window } : {}) }; })(),
-    ...(() => { const said = userWordsOf(chunk.text); return said === undefined ? {} : { userSaid: excerptAround(said, query, snippetMaxChars).snippet }; })(),
+    ...(() => { const e = excerptAround(shownText(chunk.text, sender), query, snippetMaxChars); return { snippet: e.snippet, ...(e.window ? { snippetWindow: e.window } : {}) }; })(),
+    ...(() => { const said = userWordsOf(chunk.text, sender); return said === undefined ? {} : { userSaid: excerptAround(said, query, snippetMaxChars).snippet }; })(),
+    ...(() => { const o = othersWordsOf(chunk.text, sender); return o.length > 0 ? { othersSaid: o.map(({ label, words }) => label + excerptAround(words, query, snippetMaxChars).snippet).join("\n") } : {}; })(),
     source,
     entities: entities.length > 0 ? entities : undefined,
     metadata,

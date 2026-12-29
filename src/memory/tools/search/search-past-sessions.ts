@@ -71,7 +71,7 @@ async function exactSearchResult(memory: MemoryIndex, phrase: string, max: numbe
   const chatLines = chats.slice(0, CHAT_LIST_MAX).map((c) => `- ${JSON.stringify(c.title)} session=${c.sessionId}${here(c.sessionId)}: ${c.messages} message(s)`);
   if (chats.length > CHAT_LIST_MAX) chatLines.push(`- …and ${chats.length - CHAT_LIST_MAX} more chats`);
   const hitBlocks = shown.map((h, i) =>
-    `[${i + 1}] date=${JSON.stringify(h.createdAt)} chat=${JSON.stringify(h.title)} session=${h.sessionId}${here(h.sessionId)} role=${h.role}` +
+    `[${i + 1}] date=${JSON.stringify(h.createdAt)} chat=${JSON.stringify(h.title)} session=${h.sessionId}${here(h.sessionId)} role=${h.role}${h.sender ? ` (${h.sender})` : ""}` +
     `${h.tool ? ` tool=${h.tool}` : ""}${h.messageId ? ` message_id=${h.messageId}` : ""}${h.count > 1 ? ` occurrences=${h.count}` : ""}\n${h.excerpt}`);
   const body =
     `${hits.length} message(s) in ${chats.length} chat(s) contain this text${hits.length > shown.length ? `; the newest ${shown.length} are shown, other chats before this one (raise max_results, up to ${EXACT_MAX}, or narrow with since)` : ""}.\n` +

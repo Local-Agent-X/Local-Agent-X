@@ -28,6 +28,7 @@ import { join } from "node:path";
 import type { MemoryIndex } from "../memory/index.js";
 import { isAppHeldSecretName, type SecretsStore } from "../secrets.js";
 import { readProjectBrief } from "../memory/project-brief.js";
+import { recalledWords } from "../memory/retrieval-format.js";
 import { createLogger } from "../logger.js";
 import { otherAgentsSection } from "../agency/other-agents-block.js";
 import { boundAgentConnectors, boundAgentSecretRefusal } from "../session/agent-binding.js";
@@ -97,10 +98,10 @@ export async function buildBriefing(deps: BriefingDeps): Promise<string> {
       minScore: MIN_RELEVANT_SCORE,
     });
     // A past exchange shows only what the user said (memory/retrieval-format.ts userWordsOf).
-    const shown = hits.filter(h => h.userSaid !== "");
+    const shown = hits.map(recalledWords).filter(Boolean);
     if (shown.length > 0) {
       const rendered = shown
-        .map(h => `- ${(h.userSaid ?? h.snippet).replace(/\s+/g, " ").trim().slice(0, 160)}`)
+        .map(words => `- ${words.replace(/\s+/g, " ").trim().slice(0, 160)}`)
         .join("\n");
       relevantBlock = `\nRelevant to this task:\n${cap(rendered, MAX_RELEVANT_CHARS)}`;
     }

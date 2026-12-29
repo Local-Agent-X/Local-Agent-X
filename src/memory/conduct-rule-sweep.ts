@@ -38,6 +38,7 @@ import type Database from "better-sqlite3";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { conductRuleIn, withoutConductRules } from "./conduct-rule.js";
+import { senderInMetadata } from "./message-sender.js";
 import { userWordsOf } from "./retrieval-format.js";
 import { supportedBy } from "./promotion-gate.js";
 import { isUserReported } from "./fact-provenance-label.js";
@@ -93,12 +94,12 @@ function askedForBy(backs: Backs, db: InstanceType<typeof Database>, hasFts: boo
 function messageBacks(backs: Backs, db: InstanceType<typeof Database>, hasFts: boolean, rule: string, words: string[]): boolean {
   if (words.length === 0) return false;
   const rows = (hasFts
-    ? db.prepare("SELECT c.text FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?")
+    ? db.prepare("SELECT c.text, c.metadata FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?")
       .all(words.map((w) => `"${w}"`).join(" OR "), MESSAGES_SEARCHED)
-    : db.prepare("SELECT text FROM chunks WHERE text LIKE ? LIMIT ?")
-      .all(`%${words.reduce((a, b) => (b.length > a.length ? b : a))}%`, MESSAGES_SEARCHED)) as Array<{ text: string }>;
+    : db.prepare("SELECT text, metadata FROM chunks WHERE text LIKE ? LIMIT ?")
+      .all(`%${words.reduce((a, b) => (b.length > a.length ? b : a))}%`, MESSAGES_SEARCHED)) as Array<{ text: string; metadata: string | null }>;
   return rows.some((r) => {
-    const said = userWordsOf(r.text);
+    const said = userWordsOf(r.text, senderInMetadata(r.metadata));
     return !!said && backs(said, rule);
   });
 }

@@ -182,6 +182,9 @@ export interface MemorySearchResult {
    *  the user said in it ("" when they said nothing there). Auto-recall shows
    *  this instead of the snippet (retrieval-format.ts userWordsOf). */
   userSaid?: string;
+  /** What someone other than the user, the app itself or another person, wrote
+   *  in the user's place there, saying so (message-sender.ts). */
+  othersSaid?: string;
   source: CanonicalSource;
   entities?: string[];
   kind?: FactKind;
@@ -229,6 +232,20 @@ export interface MemoryProvenance {
   label: string;
 }
 
+/** What a user-role message holds that its owner did not write (message-sender.ts). */
+export interface MessageSender {
+  /** Who wrote what is neither the owner's nor pasted; absent when there is no such
+   *  part. `button`: the user chose it with a button whose words the page wrote. */
+  by?: "app" | "button" | "other";
+  /** How long the message is, which may itself hold a line that looks like a reply's start. */
+  chars: number;
+  /** Where the owner's own words stand in the message: [start, end) in order.
+   *  Absent when none of it is theirs. */
+  own?: Array<[number, number]>;
+  /** Where what they pasted stands, the same way. */
+  pasted?: Array<[number, number]>;
+}
+
 export interface ChunkMetadata {
   project?: string;
   topic?: string;
@@ -241,6 +258,8 @@ export interface ChunkMetadata {
   /** `date` is the session's start, not when this exchange happened: the
    *  message's own time is not known. */
   date_approx?: true;
+  /** The message that opens this exchange is not, or not all, the user's. */
+  sender?: MessageSender;
   source_type?: ChunkSourceType;
   session_id?: string;
   /** A project document's real file, the path a read of the whole document

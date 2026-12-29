@@ -11,6 +11,8 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import type { MemoryManager } from "../../memory/index.js";
 import { buildTurnContextCached } from "../turn-context-cache.js";
 import { createLogger } from "../../logger.js";
+import { harnessRowKind, markHarnessRow } from "../../harness-rows.js";
+import { markSentBy, sentByOf } from "../../sent-by.js";
 import { harnessNotice } from "../../context/system-prompt-builder.js";
 import { getLearnedProtocolSuggestion, type LearnedProtocolSuggestion } from "../../protocols/learned-suggestion.js";
 import { brandTurnNotice } from "../../tools/shared/brand-theme.js";
@@ -70,6 +72,14 @@ export interface BuildContextResult {
   knownProjectsFound: boolean;
 }
 
+/** A row as the memory modules read it: its text, and the marks that say whether
+ *  the user wrote it (harness-rows.ts, sent-by.ts). */
+function textRowWithMarks(m: ChatCompletionMessageParam): { role: string; content: string } {
+  const row = markSentBy({ role: m.role, content: typeof m.content === "string" ? m.content : "" } as ChatCompletionMessageParam, sentByOf(m));
+  const kind = harnessRowKind(m);
+  return (kind ? markHarnessRow(row, kind) : row) as { role: string; content: string };
+}
+
 export async function buildContext(input: BuildContextInput): Promise<BuildContextResult> {
   // v3.2: image-aware recall-reflex (revised). Earlier draft tried a
   // separate vision pre-extract call before the main turn, but that
@@ -92,10 +102,7 @@ export async function buildContext(input: BuildContextInput): Promise<BuildConte
   const turnCtx = await buildTurnContextCached(input.memoryManager, {
     userMessage: recallScanText,
     sessionId: input.sessionId,
-    sessionMessages: input.sessionMessages.slice(-20).map(m => ({
-      role: m.role,
-      content: typeof m.content === "string" ? m.content : "",
-    })),
+    sessionMessages: input.sessionMessages.slice(-20).map(textRowWithMarks),
     skipDailyLog: input.isCodexProvider,
     liteMode: !input.skipMemory && input.isTrivialToolRequest,
     minimalMode: input.skipMemory,

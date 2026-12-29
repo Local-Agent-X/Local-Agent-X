@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { summarizeOldMessages } from "../../context-manager/compaction.js";
 import { MANUAL_COMPACT_KEEP_RECENT } from "../../context-manager/compaction-policy.js";
 import { briefToSave, earlierSummaryText, isNothingNotable, splitOpeningBriefs } from "../../context-manager/opening-rows.js";
+import { markedMessage, senderOf } from "../../memory/message-sender.js";
 import { messageProvenance } from "../../memory/session-message-provenance.js";
 import { CompactSchema, validateBody } from "../../route-schemas.js";
 import type { ServerContext } from "../../server-context.js";
@@ -87,7 +88,9 @@ async function compactSession(ctx: ServerContext, sessionId: string): Promise<Re
         const said = earlierSummaryText(m.content);
         if (!isNothingNotable(said)) lines.push(said);
       } else if (m.role === "user" && typeof m.content === "string") {
-        lines.push(`[User] ${m.content.slice(0, 200).replace(/\n/g, " ")}`);
+        const sender = senderOf(m, m.content);
+        const cut = (words: string): string => words.slice(0, 200).replace(/\n/g, " ");
+        lines.push(sender ? markedMessage(m.content, sender, cut) : `[User] ${cut(m.content)}`);
       } else if (m.role === "assistant" && typeof m.content === "string") {
         lines.push(`[Agent] ${m.content.split("\n").filter(l => l.trim()).slice(0, 2).join(" ").slice(0, 200)}`);
       }

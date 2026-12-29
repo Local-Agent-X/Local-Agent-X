@@ -16,6 +16,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { parseSessionLogText, sessionLogMeta, type SessionLogRow, type SessionMessageRow } from "../../session-log-rows.js";
+import { aboutSender, senderOf } from "../../message-sender.js";
 import { isExcludedFromTranscriptSearch } from "../../synthetic-sessions.js";
 import { isHarnessRow } from "../../../harness-rows.js";
 import { stripHarnessScaffolding } from "../../../sanitize.js";
@@ -25,6 +26,8 @@ export interface ExactHit {
   title: string;
   messageId?: string;
   role: "user" | "assistant" | "tool";
+  /** Set when a user-role message is not, or not all, the user's. */
+  sender?: string;
   /** The tool a tool row answered, or the tools an assistant row called. */
   tool?: string;
   createdAt: string;
@@ -100,8 +103,9 @@ function hitsIn(rows: SessionLogRow[], sessionId: string, needle: string, since:
     if (at.length === 0) continue;
     const called = toolCallsOf(m).map((c) => c.function?.name).filter(Boolean).join(", ");
     const tool = m.role === "tool" ? toolNames.get((m as { tool_call_id?: string }).tool_call_id ?? "") : called || undefined;
+    const sender = senderOf(m, text);
     hits.push({
-      sessionId, title, messageId: row.id, role: m.role, ...(tool ? { tool } : {}),
+      sessionId, title, messageId: row.id, role: m.role, ...(sender ? { sender: aboutSender(sender) } : {}), ...(tool ? { tool } : {}),
       createdAt: row.createdAt, count: at.length, excerpt: excerptAround(text, at[0], needle.length),
     });
   }

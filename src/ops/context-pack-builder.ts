@@ -27,6 +27,7 @@ import type { CredentialSource } from "../auth/auth-provider.js";
 
 import { createLogger } from "../logger.js";
 import { collectAgentsMd } from "../context/agents-md-files.js";
+import { recalledWords } from "../memory/retrieval-format.js";
 const logger = createLogger("workers.context-pack");
 
 // ── Public API ─────────────────────────────────────────────────────────────
@@ -231,12 +232,12 @@ async function fetchMemoryHits(query: string | undefined, limit: number): Promis
 // A past exchange shows only what the user said, as chat recall does
 // (memory/retrieval-format.ts userWordsOf): a past reply pre-loaded as memory
 // reads as a standing position the worker then repeats.
-function toMemoryHits(results: Array<{ source?: string; snippet?: string; userSaid?: string; score: number }>): MemoryHit[] {
+function toMemoryHits(results: Array<{ source?: string; snippet?: string; userSaid?: string; othersSaid?: string; score: number }>): MemoryHit[] {
   return results
-    .filter(r => r.userSaid !== "")
+    .filter(r => r.userSaid === undefined || recalledWords(r) !== "")
     .map(r => ({
       source: r.source || "memory",
-      snippet: (r.userSaid ?? r.snippet ?? "").slice(0, 400),
+      snippet: recalledWords(r).slice(0, 400),
       score: r.score,
     }));
 }

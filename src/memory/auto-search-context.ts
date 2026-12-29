@@ -28,6 +28,7 @@ import { extractKeywords } from "./utils.js";
 import { logMemoryRecall } from "./recall-telemetry.js";
 import { createLogger } from "../logger.js";
 import { recordProjectDocReads } from "./project-docs/private-reads.js";
+import { recalledWords } from "./retrieval-format.js";
 import { saidAt } from "./tools/search/unshown-newer.js";
 
 const logger = createLogger("memory.auto-search");
@@ -125,8 +126,8 @@ function recallRef(r: MemorySearchResult & { id?: number }): string {
 }
 
 /**
- * Candidates as auto-recall may show them: an exchange where the user said
- * nothing is dropped (all that is left of it is a past reply), and split parts
+ * Candidates as auto-recall may show them: an exchange where nothing stood in
+ * the user's place is dropped (all that is left of it is a past reply), and split parts
  * of one long reply, which repeat the same opening from the user, collapse to
  * the first. Everything that is not an exchange passes untouched.
  */
@@ -134,8 +135,9 @@ function userWordsOnly(candidates: MemorySearchResult[]): MemorySearchResult[] {
   const seen = new Set<string>();
   return candidates.filter((r) => {
     if (r.userSaid === undefined) return true;
-    if (!r.userSaid || seen.has(r.userSaid)) return false;
-    seen.add(r.userSaid);
+    const words = recalledWords(r);
+    if (!words || seen.has(words)) return false;
+    seen.add(words);
     return true;
   });
 }
@@ -253,8 +255,8 @@ export async function autoSearchContext(
         const origin = crossSet.has(r) ? "PAST SESSION — " : "";
         const file = r.source === "project-doc" && r.metadata?.file_path ? `, file: ${r.metadata.file_path}` : "";
         const ref = recallRef(r);
-        const whose = r.userSaid !== undefined ? ", what the user said" : "";
-        return { ref, text: `[${origin}${r.source}, ref: ${ref}${whose}${provenanceFields}${file}${entities}${topic}${ageStr}${score}]${caveat}\n${(r.userSaid ?? r.snippet).slice(0, 300)}` };
+        const whose = r.userSaid === undefined ? "" : r.userSaid || !r.othersSaid ? ", what the user said" : ", not the user's words";
+        return { ref, text: `[${origin}${r.source}, ref: ${ref}${whose}${provenanceFields}${file}${entities}${topic}${ageStr}${score}]${caveat}\n${recalledWords(r).slice(0, 300)}` };
       });
     recordProjectDocReads(opts.sessionId, results, (r) => r.snippet.slice(0, 300));
     const recalled: RecalledMemory = { entries, pastSessions: crossInjected > 0 };

@@ -3,9 +3,10 @@
  * shows, when its content was said, and the note that says a snippet was cut.
  * Used by toSearchResult / describeChunkProvenance (search-helpers.ts), the
  * search tools and the past-message reader, so every surface presents a hit
- * the same way. Leaf module: types only.
+ * the same way.
  */
-import type { ChunkMetadata, MemoryProvenance } from "./types.js";
+import type { ChunkMetadata, MemoryProvenance, MemorySearchResult, MessageSender } from "./types.js";
+import { isOthersSummaryLine, markedMessage, othersParts, splitBySender } from "./message-sender.js";
 
 /**
  * The excerpt of a chunk a search result shows: the whole text when it fits,
@@ -116,6 +117,40 @@ export function excerptNote(r: { snippetWindow?: { start: number; end: number; t
 const PAIR_REPLY = "\n\n[assistant] ";
 const SUMMARY_REPLY_LINE = /^\s*Agent:/;
 
+/** The message a transcript pair opens with, and what follows it. */
+function pairOf(text: string, sender?: MessageSender): { opening: string; reply: string } | undefined {
+  if (!text.startsWith("[user] ")) return undefined;
+  const reply = text.indexOf(PAIR_REPLY, 7 + (sender?.chars ?? 0));
+  const end = reply >= 0 ? reply : text.length;
+  return { opening: text.slice(7, end), reply: text.slice(end) };
+}
+
+/** A chunk's text as it is shown to a model: a message that is not the user's
+ *  says whose it is where the chunk says `[user]`. */
+export function shownText(text: string, sender: MessageSender | undefined): string {
+  const pair = sender && pairOf(text, sender);
+  return pair ? markedMessage(pair.opening, sender) + pair.reply : text;
+}
+
+/**
+ * What a chunk that records a conversation holds in the user's place that the
+ * user did not write, each part with what is to be said of it.
+ */
+export function othersWordsOf(text: string, sender: MessageSender | undefined): Array<{ label: string; words: string }> {
+  const pair = sender && pairOf(text, sender);
+  if (pair) return othersParts(pair.opening, sender).map(({ label, words }) => ({ label: `(${label}) `, words }));
+  if (userWordsOf(text) === undefined) return [];
+  const lines = text.split("\n").filter(isOthersSummaryLine);
+  return lines.length > 0 ? [{ label: "", words: lines.join("\n") }] : [];
+}
+
+/** What recall shows of a hit: of a past exchange only what stood in the user's
+ *  place, never the reply. Empty when nothing did. */
+export function recalledWords(r: Pick<MemorySearchResult, "userSaid" | "othersSaid"> & { snippet?: string }): string {
+  if (r.userSaid === undefined) return r.snippet ?? "";
+  return [r.userSaid, r.othersSaid].filter(Boolean).join("\n");
+}
+
 /**
  * The user's own words in a chunk that records a conversation, or undefined
  * when the chunk is not one. Two shapes hold an exchange: a transcript pair
@@ -129,17 +164,20 @@ const SUMMARY_REPLY_LINE = /^\s*Agent:/;
  * into every later chat on the subject, and each new turn agreed with it
  * (2026-12-07). What the assistant said stays reachable on request through
  * search_past_sessions.
+ *
+ * `sender` is the chunk's own (its metadata): with one, only the part of the
+ * message that is the user's.
  */
-export function userWordsOf(text: string): string | undefined {
-  if (text.startsWith("[user] ")) {
-    const reply = text.indexOf(PAIR_REPLY);
-    const said = (reply >= 0 ? text.slice(7, reply) : text.slice(7)).trim();
+export function userWordsOf(text: string, sender?: MessageSender): string | undefined {
+  const pair = pairOf(text, sender);
+  if (pair) {
+    const said = sender ? splitBySender(pair.opening, sender).own : pair.opening.trim();
     return said === "(system)" ? "" : said;
   }
   // A long summary is chunked, so a later chunk can lack the heading: the
   // reply lines themselves mark it.
   const lines = text.split("\n");
   if (!lines.some((line) => SUMMARY_REPLY_LINE.test(line))) return undefined;
-  if (!text.includes("## Key Exchanges") && !lines.some((line) => line.startsWith("- User: "))) return undefined;
-  return lines.filter((line) => !SUMMARY_REPLY_LINE.test(line)).join("\n").trim();
+  if (!text.includes("## Key Exchanges") && !lines.some((line) => line.startsWith("- User: ") || isOthersSummaryLine(line))) return undefined;
+  return lines.filter((line) => !SUMMARY_REPLY_LINE.test(line) && !isOthersSummaryLine(line)).join("\n").trim();
 }

@@ -64,7 +64,7 @@ export class MemoryIndex extends MemoryFactsBase {
   private syncRun: Promise<void> | null = null;
   private sessionDeltas = new Map<
     string,
-    { lastSize: number; lastMessageCount: number }
+    { lastSize: number; lastMessageCount: number; lastSenderRecords?: number }
   >();
 
   constructor(dataDir: string, config?: Partial<MemoryConfig>) {

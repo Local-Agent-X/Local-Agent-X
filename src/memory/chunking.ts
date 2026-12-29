@@ -7,11 +7,13 @@
  * Which kind of memory is cut which way is chunk-documents.ts.
  */
 
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { isHarnessRow } from "../harness-rows.js";
+import { senderOf, senderOfStart } from "./message-sender.js";
 import { readLegacySessionBlob, readSessionLogRows, sessionLogDate, sessionLogMeta } from "./session-log-rows.js";
 import { withChunkProvenance } from "./search-helpers.js";
 import { createHash } from "node:crypto";
-import type { ChunkMetadata } from "./index.js";
+import type { ChunkMetadata, MessageSender } from "./types.js";
 import { stripHarnessScaffolding } from "../sanitize.js";
 
 // Re-export the Chunk shape used by memory.ts (avoid circular import)
@@ -33,6 +35,8 @@ export interface ConversationMessage {
   id?: string;
   createdAt?: string;
   timeUnknown?: true;
+  /** A user-role message that is not, or not all, the user's (message-sender.ts). */
+  sender?: MessageSender;
 }
 
 function sha256(text: string): string {
@@ -110,17 +114,19 @@ export function chunkConversationPairs(
 
   for (let i = 0; i < pairs.length; i++) {
     const pair = pairs[i];
-    const pairMeta: ChunkMetadata = pair.provenance ? { ...metadata, ...pair.provenance } : metadata;
+    const provenance: ChunkMetadata = pair.provenance ? { ...metadata, ...pair.provenance } : metadata;
+    const sentBy = (sender: MessageSender | undefined): ChunkMetadata => sender ? { ...provenance, sender } : provenance;
     const text = formatPair(pair.user, pair.assistant);
 
     if (text.length <= maxPairChars) {
       chunks.push({
         path, source, startLine: i + 1, endLine: i + 1,
-        text, hash: sha256(text), metadata: pairMeta,
+        text, hash: sha256(text), metadata: sentBy(pair.sender),
       });
     } else {
       // Split long assistant responses at paragraph boundaries
       const userPrefix = pair.user.slice(0, USER_PREFIX_LEN);
+      const pairMeta = sentBy(senderOfStart(pair.user, pair.sender, USER_PREFIX_LEN));
       const paragraphs = pair.assistant.split(/\n\n+/);
       let buffer = "";
 
@@ -154,6 +160,7 @@ interface ConversationPair {
   assistant: string;
   /** What this exchange's messages say about when and where it happened. */
   provenance?: Partial<ChunkMetadata>;
+  sender?: MessageSender;
 }
 
 /** A pair's provenance: its messages' ids, and the opening message's time —
@@ -192,10 +199,10 @@ function buildPairs(messages: ConversationMessage[]): ConversationPair[] {
       }
       const provenance = pairProvenance(opening, replies);
       if (assistantContent) {
-        pairs.push({ user: userContent, assistant: assistantContent, provenance });
+        pairs.push({ user: userContent, assistant: assistantContent, provenance, sender: opening.sender });
       } else {
         // User message with no response — still worth storing
-        pairs.push({ user: userContent, assistant: "(no response)", provenance });
+        pairs.push({ user: userContent, assistant: "(no response)", provenance, sender: opening.sender });
       }
     } else {
       // Orphan assistant message (no preceding user message)
@@ -261,11 +268,13 @@ export function extractSessionPairs(sessionPath: string): ConversationMessage[] 
     const content = stripHarnessScaffolding(raw);
     if (!content || content.length < 3) continue;
     const prov = msg as { id?: string; createdAt?: string; timeUnknown?: true };
+    const sender = senderOf(msg as ChatCompletionMessageParam, content);
     messages.push({
       role: msg.role as "user" | "assistant", content,
       ...(prov.id ? { id: prov.id } : {}),
       ...(typeof prov.createdAt === "string" ? { createdAt: prov.createdAt } : {}),
       ...(prov.timeUnknown ? { timeUnknown: true as const } : {}),
+      ...(sender ? { sender } : {}),
     });
   }
 

@@ -31,7 +31,7 @@ function tagFrom(name: RegExp, text: string, from: number): { start: number; end
 
 /** Every paste in `text`. One pass over it: a tag with no ">" anywhere after it
  *  ends the search, since no later tag has one either. */
-function pastesIn(text: string): Paste[] {
+export function pastesIn(text: string): Paste[] {
   const pastes: Paste[] = [];
   for (let from = 0; ;) {
     const open = tagFrom(/<pasted_content\b/gi, text, from);

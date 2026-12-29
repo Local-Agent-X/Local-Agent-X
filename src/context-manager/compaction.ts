@@ -5,6 +5,7 @@ import { factNotesIn, stripHarnessMarkers, TOOL_RESULT_ROW_PREFIX } from "../har
 import { searchesOn, searchRecord } from "../providers/provider-search-history.js";
 import { guardedRewrite } from "./llm-rewrite-guard.js";
 import { runForSession } from "../session/private-session.js";
+import { markedMessage, senderOf } from "../memory/message-sender.js";
 import { currentSummaryBudget, LOCAL_SUMMARY_BUDGET, type SummaryBudget } from "./summary-budget.js";
 import { cutOpeningRow, DEFAULT_CARRY_CHARS, earlierSummaryText, isNothingNotable, leadingSystemRows, splitOpeningBriefs } from "./opening-rows.js";
 
@@ -181,6 +182,8 @@ export function buildSummaryTranscript(messages: ChatCompletionMessageParam[], b
     // inside it, a long result would cut the note off its own end.
     // A search the provider ran is on the reply's row, not in its words.
     const facts = kind === "tool" ? factNotesIn(text) : [searchRecord(searchesOn(m))];
+    const sender = kind === "user" ? senderOf(m, text) : undefined;
+    if (sender) return { line: markedMessage(text, sender, (words) => clip(words, budget.rowChars.user)), isUser: true, opening: false, dropped: false };
     const line = [clip(body, budget.rowChars[kind]), ...facts].filter(Boolean).join(" ");
     return { line: `[${m.role}]: ${line}`, isUser: kind === "user", opening: false, dropped: false };
   });

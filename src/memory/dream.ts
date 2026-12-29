@@ -22,6 +22,7 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { countUnreviewedSessions, readUnreviewedSessions, withReviewed, type ReviewMarks, type SessionTranscript } from "./dream-review-marks.js";
 export type { SessionTranscript } from "./dream-review-marks.js";
 import { runMemoryGate } from "./write-safely.js";
+import { markedMessage } from "./message-sender.js";
 import { createLogger } from "../logger.js";
 import { createInternalMemoryContext } from "./promotion-gate.js";
 const logger = createLogger("memory-dream");
@@ -170,7 +171,7 @@ export function buildDreamBatches(
 
 export function formatTranscriptForPrompt(t: SessionTranscript): string {
   const header = `### Session ${t.sessionId}${t.date ? ` (${t.date})` : ""}${t.title ? ` — ${t.title}` : ""}`;
-  const lines = (messages: SessionTranscript["pairs"]) => messages.map((m) => `[${m.role}] ${m.content}`).join("\n");
+  const lines = (messages: SessionTranscript["pairs"]) => messages.map((m) => m.role === "user" ? markedMessage(m.content, m.sender) : `[${m.role}] ${m.content}`).join("\n");
   if (t.earlier.length === 0) return `${header}\n${lines(t.pairs)}`;
   return `${header}\n#### Earlier (already reviewed by a past dream: context only, save nothing from it)\n${lines(t.earlier)}\n#### New since the last dream\n${lines(t.pairs)}`;
 }

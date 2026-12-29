@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2807 non-test source files · 14 oversized · 362 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2808 non-test source files · 14 oversized · 362 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,13 +22,13 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 258 | 39 | XL |  |
 | `src/security/` | 248 | 94 | XL | 2 |
 | `src/tools/` | 216 | 326 | XL | 3 |
-| `src/session/` | 213 | 29 | L |  |
+| `src/session/` | 214 | 29 | L |  |
 | `src/tool-execution/` | 153 | 120 | XL | 2 |
 | `src/canonical-loop/` | 120 | 359 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
 | `src/providers/` | 113 | 33 | L |  |
 | `src/util/` | 113 | 5 | S |  |
-| `src/memory/` | 103 | 183 | XL | 1 |
+| `src/memory/` | 105 | 184 | XL | 1 |
 | `src/data-lineage/` | 83 | 18 | L |  |
 | `src/agency/` | 73 | 63 | XL |  |
 | `src/browser/` | 68 | 118 | XL | 1 |
@@ -487,6 +487,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/date-parser.ts#findPeriod` — 80+ own code lines (cap 100)
 - `src/memory/index-facts.ts#retain` — 80+ own code lines (cap 100)
 - `src/memory/index-search/search.ts#searchInIndex` — 80+ own code lines (cap 100)
+- `src/memory/index-sync.ts#syncIndex` — 80+ own code lines (cap 100)
 - `src/memory/profile-text.ts#dedupeProfileLines` — 80+ own code lines (cap 100)
 - `src/memory/tools/forget.ts#memory_forget.execute` — 80+ own code lines (cap 100)
 - `src/memory/tools/search/memory-recall.ts#memory_recall.execute` — 80+ own code lines (cap 100)
@@ -551,7 +552,6 @@ job. Comments are free: never cut them to fit.
 - `src/local-runtimes/context-sizing-adapt.ts#observeChatResidency` — 70+ own code lines (cap 100)
 - `src/memory/auto-search-context.ts#autoSearchContext` — 70+ own code lines (cap 100)
 - `src/memory/dream.ts#buildDreamPromptForBatch` — 70+ own code lines (cap 100)
-- `src/memory/index-sync.ts#syncIndex` — 70+ own code lines (cap 100)
 - `src/memory/manager.ts#MemoryManager.buildTurnContext` — 70+ own code lines (cap 100)
 - `src/memory/session-ui-projection.ts#projectSessionForUI` — 70+ own code lines (cap 100)
 - `src/ops/tools/op-submit-async.ts#opSubmitAsyncTool.execute` — 70+ own code lines (cap 100)

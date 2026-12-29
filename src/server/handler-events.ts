@@ -19,6 +19,7 @@ import { getSessionPersister } from "../ops/session-bridge.js";
 import type { GlobalFrame } from "../chat-ws/frames.js";
 import type { AgentTurn, LAXConfig, Session, ToolDefinition } from "../types.js";
 import type { SessionStore, MemoryIndex } from "../memory/index.js";
+import { markedMessage, senderOf } from "../memory/message-sender.js";
 import type { SecretsStore } from "../secrets.js";
 import type { SecurityLayer } from "../security/index.js";
 import type { ToolPolicy } from "../tool-policy/index.js";
@@ -222,10 +223,13 @@ function machineFactsBlock(): string {
  *  parent's browser (session-owner registry) and starts with the parent's
  *  taint and ingestion, as a delegated op does at bind. */
 /** The last turns of the conversation that spawned the agent, as a prompt block. */
-function parentContextBlock(parent: Session | undefined): string {
+export function parentContextBlock(parent: Session | undefined): string {
   if (!parent?.messages.length) return "";
-  const lines = parent.messages.slice(-10).filter((m) => typeof m.content === "string")
-    .map((m) => `${m.role === "user" ? "User" : "Agent"}: ${(m.content as string).slice(0, 200)}`);
+  const lines = parent.messages.slice(-10).filter((m) => typeof m.content === "string").map((m) => {
+    const content = m.content as string;
+    const sender = senderOf(m, content);
+    return sender ? markedMessage(content, sender, (words) => words.slice(0, 200)) : `${m.role === "user" ? "User" : "Agent"}: ${content.slice(0, 200)}`;
+  });
   return `\n\n--- PARENT CONTEXT ---\n${lines.join("\n")}\n--- END ---\n`;
 }
 

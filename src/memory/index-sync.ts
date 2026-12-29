@@ -1,4 +1,5 @@
 import { isHarnessRow } from "../harness-rows.js";
+import { sentByOf } from "../sent-by.js";
 import { join, sep } from "node:path";
 import type Database from "better-sqlite3";
 import type { Session } from "../types.js";
@@ -26,6 +27,11 @@ const logger = createLogger("memory.index-sync");
 export function countSessionMessages(path: string): number {
   if (path.endsWith(".jsonl")) return (readSessionLogRows(path) ?? []).filter((row) => row.kind === "msg").length;
   return readLegacySessionBlob(path)?.messages?.length ?? 0;
+}
+
+/** How many message rows say who wrote them (sent-by.ts). */
+function countSenderRecords(path: string): number {
+  return (readSessionLogRows(path) ?? []).filter((row) => row.kind === "msg" && sentByOf(row.message) !== undefined).length;
 }
 
 export function flattenSession(path: string): string {
@@ -134,7 +140,7 @@ export interface SyncDeps {
   hasVec: boolean;
   memoryDir: string;
   dataDir: string;
-  sessionDeltas: Map<string, { lastSize: number; lastMessageCount: number }>;
+  sessionDeltas: Map<string, { lastSize: number; lastMessageCount: number; lastSenderRecords?: number }>;
   dirtyRef: { value: boolean };
   syncInProgressRef: { value: boolean };
 }
@@ -168,8 +174,12 @@ export async function syncIndex(deps: SyncDeps): Promise<void> {
         if (delta) {
           const sizeDiff = file.size - delta.lastSize;
           const msgCount = countSessionMessages(file.path);
+          const senderRecords = countSenderRecords(file.path);
+          // More records than new messages: one arrived for a message already indexed.
+          const olderSaysWho = senderRecords - (delta.lastSenderRecords ?? senderRecords) > Math.max(0, msgCount - delta.lastMessageCount);
 
           if (
+            !olderSaysWho &&
             sizeDiff > 0 &&
             sizeDiff < deps.config.sessionDeltaBytes &&
             msgCount >= delta.lastMessageCount
@@ -180,6 +190,7 @@ export async function syncIndex(deps: SyncDeps): Promise<void> {
             deps.sessionDeltas.set(file.path, {
               lastSize: file.size,
               lastMessageCount: msgCount,
+              lastSenderRecords: senderRecords,
             });
             continue;
           }
@@ -204,6 +215,7 @@ export async function syncIndex(deps: SyncDeps): Promise<void> {
         deps.sessionDeltas.set(file.path, {
           lastSize: file.size,
           lastMessageCount: countSessionMessages(file.path),
+          lastSenderRecords: countSenderRecords(file.path),
         });
       }
     }

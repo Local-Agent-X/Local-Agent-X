@@ -24,6 +24,7 @@ import {
 import type { Narrative, NarrativeContext } from "./narrative-memory-store.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { isHarnessRow } from "../harness-rows.js";
+import { ownWordsOf } from "../memory/message-sender.js";
 
 export type { Narrative, NarrativeChapter, NarrativeContext } from "./narrative-memory-store.js";
 
@@ -220,7 +221,8 @@ export class NarrativeMemory {
     // A harness row (nudge, carried recall) wears role "user" but is not the user.
     const userMessages = messages
       .filter((m) => m.role === "user" && !isHarnessRow(m as ChatCompletionMessageParam))
-      .map((m) => m.content);
+      // Of one the user did not write whole, only what they typed in it.
+      .flatMap((m) => ownWordsOf(m as ChatCompletionMessageParam & { content: string }));
 
     if (userMessages.length === 0) return null;
 

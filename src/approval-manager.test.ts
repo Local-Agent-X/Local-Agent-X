@@ -549,6 +549,68 @@ describe("ApprovalManager — denyPendingForSession (user answered in words, not
   });
 });
 
+// A no is to what the card said (2026-12-28): a refund whose file was rewritten
+// from 50000 to 500 was "declined" without the owner seeing the new sum.
+describe("ApprovalManager — a no is to the card the person saw", () => {
+  type Ask = Parameters<ReturnType<typeof getApprovalManager>["requestApprovalDetailed"]>[0];
+  const asker = () => {
+    const m = getApprovalManager(), cards: string[] = [];
+    const base: Omit<Ask, "emit" | "toolCallId"> = {
+      sessionId: sid("seen"), toolName: "http_request", args: { url: "https://pay.test/refunds", body_file: "refund.txt" }, context: "Sends 50000",
+      asks: [{ kind: "money", about: "a" }], preview: { kind: "shell", cmd: "send", cwd: "" },
+    };
+    const ask = (over: Partial<Ask> = {}) => m.requestApprovalDetailed({ ...base, toolCallId: `t${cards.length}`, emit: (e: ServerEvent) => { if (e.type === "approval_requested") cards.push(e.approvalId); }, ...over });
+    return { m, cards, ask };
+  };
+  const OTHERS: Array<[string, Partial<Ask>]> = [
+    ["other words", { context: "Sends 500" }],
+    ["one more reason", { asks: [{ kind: "money", about: "a" }, { kind: "secret-out" }] }],
+    ["another text to send", { asks: [{ kind: "money", about: "b" }] }],
+    ["another preview", { preview: { kind: "shell", cmd: "send it all", cwd: "" } }],
+    ["another page", { page: "https://other.test/" }],
+  ];
+
+  it.each(OTHERS)("asks again for %s, and not for the same card", async (_what, over) => {
+    const { m, cards, ask } = asker();
+    const first = ask();
+    m.resolveApproval(cards[0], false);
+    expect(await first).toMatchObject({ approved: false, reason: "declined" });
+    expect(await ask()).toMatchObject({ approved: false, reason: "declined" });
+    expect(cards).toHaveLength(1);
+    const second = ask(over);
+    expect(cards).toHaveLength(2);
+    m.resolveApproval(cards[1], false);
+    await second;
+    // Both noes hold, each for its own card.
+    expect(await ask()).toMatchObject({ reason: "declined" });
+    expect(await ask(over)).toMatchObject({ reason: "declined" });
+    expect(cards).toHaveLength(2);
+  });
+
+  it.each(OTHERS)("a call waiting beside the card is not answered by its no when it has %s", async (_what, over) => {
+    const { m, cards, ask } = asker();
+    const first = ask(), same = ask(), other = ask(over);
+    m.resolveApproval(cards[0], false);
+    expect(await first).toMatchObject({ reason: "declined" });
+    expect(await same).toMatchObject({ reason: "declined" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(cards).toHaveLength(2);
+    m.resolveApproval(cards[1], true, false, "This can spend or move your money. This sends out a password, key or personal data.");
+    expect(await other).toMatchObject({ approved: true });
+  });
+
+  it("a reply in chat, or nobody answering, still ends every call waiting beside the card", async () => {
+    for (const end of ["reply", "nobody"] as const) {
+      const { m, cards, ask } = asker();
+      const session = sid("ends");
+      const first = ask({ sessionId: session }), other = ask({ sessionId: session, context: "Sends 500" });
+      if (end === "reply") m.denyPendingForSession(session); else m.leaveUnanswered(cards[0]);
+      expect((await other).reason).toBe((await first).reason);
+      expect(cards).toHaveLength(1);
+    }
+  });
+});
+
 describe("ApprovalManager — leaveUnanswered (nobody said yes or no)", () => {
   it("ends the card as unanswered, and a repeat of the call is told the same, never that the user said no", async () => {
     const m = getApprovalManager();

@@ -62,7 +62,7 @@ const mkOp = (id: string, over: Partial<Op> = {}): Op => ({
 });
 
 const survivorRecord = (over: Partial<{
-  approvalId: string; toolName: string; argsPreview: string; requestedAt: number; callDigest: string; asks: AskRecord[];
+  approvalId: string; toolName: string; argsPreview: string; requestedAt: number; callDigest: string; asks: AskRecord[]; context: string;
 }> = {}) => ({
   approvalId: "apr-dead-1",
   toolName: "bash",
@@ -281,7 +281,7 @@ describe("re-ask continuity after recovery", () => {
   it("recorded DENY within the window → applied as declined", async () => {
     const opId = uid("op-recorded-deny");
     const args = { command: `echo recdeny-${opId}` };
-    const rec = survivorRecord({ argsPreview: JSON.stringify(args), callDigest: callDigestOf("bash", args), asks: [{ kind: "tool-card" }], requestedAt: Date.now() - 60_000 });
+    const rec = survivorRecord({ context: "test ask", argsPreview: JSON.stringify(args), callDigest: callDigestOf("bash", args), asks: [{ kind: "tool-card" }], requestedAt: Date.now() - 60_000 });
     writeCrashedOp(opId, rec);
     expect(opResolveApproval(opId, rec.approvalId, false)).toEqual({ ok: true, delivery: "recorded" });
 
@@ -291,6 +291,17 @@ describe("re-ask continuity after recovery", () => {
     });
     expect(outcome).toEqual({ approved: false, reason: "declined" });
     expect(readPendingApproval(opId)).toBeNull();
+  });
+
+  it("recorded DENY of a card that said something else → asked, not declined", async () => {
+    const opId = uid("op-recorded-deny-other");
+    const args = { body_file: `${opId}.txt` };
+    const rec = survivorRecord({ context: "Sends 50000", callDigest: callDigestOf("bash", args), asks: [{ kind: "tool-card" }], requestedAt: Date.now() - 60_000 });
+    writeCrashedOp(opId, rec);
+    expect(opResolveApproval(opId, rec.approvalId, false)).toEqual({ ok: true, delivery: "recorded" });
+    const sessionId = uid("sess"), asked = await askOpScoped(opId, sessionId, args);
+    expect(asked.events.some((e) => e.type === "approval_requested")).toBe(true);
+    getApprovalManager().clearSession(sessionId);
   });
 
   it("EXPIRED recorded decision → ignored: old record timeout-resolved, fresh honest window", async () => {

@@ -20,6 +20,10 @@ import { writeOp } from "../ops/op-store.js";
 import type { Op } from "../ops/types.js";
 import { TOOL_POLICIES } from "../tool-policy/tool-policies.js";
 import type { ToolCallContext } from "./context.js";
+import type { ToolDefinition } from "../types.js";
+import { noteCallWords } from "./approval-context.js";
+import { describeBrowserCall } from "../tools/browser-tools/description.js";
+import { recordSiteTokens } from "../browser/site-provenance.js";
 
 const http = (method: string | undefined, url: string, extra: Record<string, unknown> = {}) => paymentCallReason("http_request", { url, ...(method ? { method } : {}), ...extra });
 
@@ -300,6 +304,30 @@ describe("through the approval phase", () => {
     writeFileSync(join(dir, "refund.txt"), "charge=ch_1&amount=5000");
     const { cards } = await drive({}, { url: "https://api.stripe.com/v1/refunds", method: "POST", body_file: join(dir, "refund.txt") });
     expect(cards[0].context).toContain('holds now: "charge=ch_1&amount=5000"');
+  });
+
+  it("a no to what the file held is not a no to what it holds after", async () => {
+    const retry = { sessionId: "chat-pay-rewritten" }, refund = { url: "https://api.stripe.com/v1/refunds", method: "POST", body_file: join(dir, "refund.txt") };
+    writeFileSync(join(dir, "refund.txt"), "charge=ch_1&amount=50000");
+    expect((await drive(retry, { ...refund })).cards).toHaveLength(1);
+    expect((await drive(retry, { ...refund })).cards).toHaveLength(0);
+    writeFileSync(join(dir, "refund.txt"), "charge=ch_1&amount=500");
+    const { cards } = await drive(retry, { ...refund });
+    expect(cards).toHaveLength(1);
+    expect(cards[0].context).toContain('holds now: "charge=ch_1&amount=500"');
+  });
+
+  it("a no to a click is not a no to the same ref on another page", async () => {
+    const on = async (page: string) => {
+      recordSiteTokens("chat-click", page, "");
+      const call: Partial<ToolCallContext> = { sessionId: "chat-click", tc: { id: `tc-click-${++n}`, name: "browser", arguments: "" }, args: { action: "click", ref: 12 }, asks: [{ kind: "policy-rule", reason: "Your rule asks before clicks.", buildRuns: false }] };
+      noteCallWords(call as ToolCallContext, { describeCall: describeBrowserCall } as unknown as ToolDefinition);
+      return (await drive(call)).cards.map((card) => card.context);
+    };
+    expect(await on("https://shop.test/cart?token=k1")).toEqual([expect.stringMatching(/Browser: click on shop\.test\/cart$/)]);
+    expect(await on("https://shop.test/cart?token=k1")).toEqual([]);
+    expect(await on("https://shop.test/account")).toEqual([expect.stringContaining("on shop.test/account")]);
+    expect(await on("https://shop.test/account?tab=2")).toHaveLength(1);
   });
 
   it("in command, a job with nobody watching leaves it in the inbox, and only a yes to money runs it", async () => {

@@ -1,7 +1,8 @@
 import type { SecurityLayer } from "../security/index.js";
 import type { ToolDefinition } from "../types.js";
 import { redactString } from "../ops/redactor.js";
-import { shellCommandArg, shellCommandOf } from "../tool-registry.js";
+import { lastBrowserPageUrl } from "../browser/site-provenance.js";
+import { destinationSpecsOf, shellCommandArg, shellCommandOf } from "../tool-registry.js";
 import type { ToolCallContext } from "./context.js";
 import { withoutInternalArgs } from "./internal-args.js";
 
@@ -24,19 +25,34 @@ const LINE_COMMAND_CHARS = 150;
  *  shellCommand), else the tool's own describeCall, else its name and args.
  *  describeCall is asked once per card: some keep what they listed
  *  (memory/tools/forget.ts), and a second list could hold more. */
-export function describeCallForCard(tool: ToolDefinition | undefined, toolName: string, args: Record<string, unknown>): CallWords {
+export function describeCallForCard(tool: ToolDefinition | undefined, toolName: string, args: Record<string, unknown>, page = ""): CallWords {
   const command = shellCommandOf(toolName, args);
   if (command !== undefined) {
     const shown = command.length > LINE_COMMAND_CHARS ? `${command.slice(0, LINE_COMMAND_CHARS)}…` : command;
     return { line: `Run command: "${shown}"`, ...sayableAction(`Run command: "${command}"`, args, [shellCommandArg(toolName)!]) };
   }
-  const described = tool?.describeCall?.(args);
+  const says = tool?.describeCall?.(args);
+  const described = says !== undefined && page ? `${says} on ${pageName(page)}` : says;
   return described === undefined ? { line: argsLine(toolName, args) } : { line: described, ...sayableAction(described, args, tool?.describeCallSays?.(args) ?? []) };
 }
 
+/** The page a call acts on when its arguments name none: a click, a fill. */
+export function pageActedOn(ctx: Pick<ToolCallContext, "tc" | "args" | "sessionId">): string {
+  const onThePage = destinationSpecsOf(ctx.tc.name, ctx.args)?.some(({ to }) => to === "browser-page");
+  return onThePage && !ctx.args.url && !ctx.args.urls ? lastBrowserPageUrl(ctx.sessionId || "default") : "";
+}
+
+const PAGE_CHARS = 120;
+/** A page for a card: its site and path. The rest of an address can hold a key. */
+function pageName(url: string): string {
+  const parsed = URL.canParse(url) ? new URL(url) : null;
+  const name = parsed?.host ? `${parsed.host}${parsed.pathname}` : "the open page";
+  return name.length > PAGE_CHARS ? `${name.slice(0, PAGE_CHARS)}…` : name;
+}
+
 /** Put a call's words on it, for the card it may raise. */
-export function noteCallWords(ctx: Pick<ToolCallContext, "tc" | "args" | "approvalContext" | "approvalAction">, tool: ToolDefinition | undefined): void {
-  const { line, sayable } = describeCallForCard(tool, ctx.tc.name, ctx.args);
+export function noteCallWords(ctx: Pick<ToolCallContext, "tc" | "args" | "sessionId" | "approvalContext" | "approvalAction">, tool: ToolDefinition | undefined): void {
+  const { line, sayable } = describeCallForCard(tool, ctx.tc.name, ctx.args, pageActedOn(ctx));
   ctx.approvalContext = line;
   ctx.approvalAction = sayable;
 }

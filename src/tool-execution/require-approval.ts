@@ -48,6 +48,7 @@ import { everyReason, whoAsks } from "./ask-reasons.js";
 import { yesCovers } from "./owner-yes.js";
 import { addAsk, clears, deleteCardSettles, isCleared, ownerSaidYes, profileAsk, reasonsOf, strongestConsent, type Ask, type Cleared } from "./standing-asks.js";
 import { publishReviewGate } from "./publish-review-gate.js";
+import { pageActedOn } from "./approval-context.js";
 import { reviewCardContext, reviewNoteForModel, reviewPreview } from "./publish-review-text.js";
 import { heldBodyShown } from "../tools/http-body-file.js";
 import { rememberApprovedPrivateShares } from "./private-content-gate.js";
@@ -347,7 +348,7 @@ async function settleAsks(ctx: ToolCallContext): Promise<Halted | Cleared> {
     // executeToolCalls as `operationId`): keys the durable pendingApproval
     // column + canonical events. Absent on non-op dispatches.
     opId: ctx.operationId,
-    asks: standing, callContext: ctx.callContext,
+    asks: standing, callContext: ctx.callContext, page: pageActedOn(ctx),
     emit: ctx.onEvent,
   });
   const yes = outcome.approved ? ownerSaidYes(standing, outcome.yes, ctx.tc.id) : null;

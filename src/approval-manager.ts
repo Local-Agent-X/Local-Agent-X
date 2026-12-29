@@ -81,6 +81,15 @@ function wordsOf(opts: { sessionId: string; opId?: string; context: string; acti
   return cardWords({ asks: opts.asks, context: opts.context, action: opts.action, ...(asker ? { asker: peerAskedSentence(asker) } : {}) });
 }
 
+/** One question: the call, the page it acts on, and everything its card says and
+ *  asks for. A no is to that. The same arguments can come to mean something
+ *  else (a file rewritten since, a ref on another page), and nobody has
+ *  answered that yet. */
+function questionOf(call: string, opts: { asks: readonly AskRecord[]; preview?: ActionPreview; offer?: string }, words: { context: string; spoken?: string }): string {
+  const said = JSON.stringify([words.context, words.spoken, opts.preview, opts.offer, askRecords(opts.asks)]);
+  return `${call}::${createHash("sha256").update(said).digest("hex")}`;
+}
+
 /** The whole call, by what the model asked for: a preview of its arguments is
  *  cut short, and two calls can share the part that is kept. */
 export function callDigestOf(toolName: string, args: Record<string, unknown>): string {
@@ -137,6 +146,8 @@ interface PendingApproval {
   /** What the card asks for, and the tool call it is for. */
   asks: readonly AskRecord[];
   toolCallId: string;
+  /** What a no to this card is a no to (questionOf). */
+  question: string;
   /** The card's typed preview (a shell card's command lives only here). */
   preview?: ActionPreview;
   /** Canonical op this card blocks, when the caller is op-scoped. Keys the
@@ -154,15 +165,15 @@ class ApprovalManager {
   // exactKey → the in-flight approval promise, so a duplicate identical call
   // (e.g. the model emitting delete_file(x) twice in one parallel turn) shares
   // ONE card instead of stacking a second.
-  private inflight = new Map<string, Promise<ApprovalOutcome>>();
-  // exactKey → last decline/timeout, WITH the reason it happened. A re-issue
-  // of the same call is auto-denied without a new card until the entry is
+  private inflight = new Map<string, { question: string; answer: Promise<ApprovalOutcome> }>();
+  // questionOf → last decline/timeout, WITH the reason it happened. A re-issue
+  // of the same question is auto-denied without a new card until the entry is
   // cleared (next user turn) or ages past DECLINE_SUPPRESS_MS — and the
   // short-circuit replays the STORED reason, so a re-issue after a timeout
   // reports "timeout", never a fabricated "declined by user". Entries are
   // written SYNCHRONOUSLY at each resolve site (not in a promise .then):
   // a microtask write could land after clearSession's sweep and leak a
-  // 60s suppression into a successor session sharing the exactKey (the
+  // 60s suppression into a successor session sharing the key (the
   // sessionId||"default" fallback makes that collision real).
   // Seeded ONLY by: Deny click ("declined") and the card timeout
   // ("timeout"); the suppression short-circuit replays stored entries but
@@ -235,6 +246,9 @@ class ApprovalManager {
     /** What the call does and to what, in a line without the reasons, for a
      *  surface that cannot hold the whole context (card-words.ts). */
     action?: string;
+    /** The page the call acts on, when its arguments don't name one: "click
+     *  ref 12" is another call on another page. */
+    page?: string;
     /** Where the call came from, when the asker knows: says whose work the
      *  card is for, beside the session and op. */
     callContext?: CallContext;
@@ -255,25 +269,30 @@ class ApprovalManager {
       if (kept && yesCovers(kept, opts.asks, undefined)) return approvedBy(kept, opts.toolCallId);
     }
 
-    // Decline suppression + in-flight coalescing, keyed on EXACT args. Stops
+    // Decline suppression, per question (questionOf), and in-flight
+    // coalescing, keyed on EXACT args. Stops
     // the runaway where a declined/timed-out destructive call (delete_file)
     // gets re-issued every model round, spawning a fresh card each time and
     // keeping the turn alive (so "STREAMING" never clears). A re-issue of an
-    // identical, recently-declined call is auto-declined silently; an
+    // identical, recently-declined question is auto-declined silently; an
     // identical call already awaiting a decision rides the same card, unless
-    // it holds a reason that card did not show: then it asks for itself.
-    const ekey = exactKey(opts.sessionId, opts.toolName, opts.args);
+    // that card did not say what this one would: then it asks for itself.
+    const ekey = `${exactKey(opts.sessionId, opts.toolName, opts.args)}::${opts.page ?? ""}`;
+    const { context, spoken } = wordsOf(opts);
+    const question = questionOf(ekey, opts, { context, spoken });
     const now = Date.now();
     this.gcSuppressed(now);
-    const hit = this.suppressed.get(ekey);
+    const hit = this.suppressed.get(question);
     if (hit !== undefined && now - hit.ts < DECLINE_SUPPRESS_MS) {
       // Replay the STORED reason: a re-issue after a Deny click is still a
       // human "no", but a re-issue after a timeout is still "nobody answered".
       return { approved: false, reason: hit.reason };
     }
     for (let existing = this.inflight.get(ekey); existing; existing = this.inflight.get(ekey)) {
-      const shared = await existing;
-      if (!shared.approved) return shared;
+      const shared = await existing.answer;
+      // A click on Deny is a no to what that card said. Nobody answering, or a
+      // reply in chat instead, holds for the whole turn.
+      if (!shared.approved && (existing.question === question || shared.reason !== "declined")) return shared;
       if (shared.yes && yesCovers(shared.yes, opts.asks, undefined)) return { ...shared, yes: yesForCall(shared.yes, opts.toolCallId) };
     }
 
@@ -281,7 +300,6 @@ class ApprovalManager {
     // The card shows what the model asked for; the dispatcher's own `_` keys
     // (session, tool-call id, call context) are not part of it.
     const argsPreview = JSON.stringify(withoutInternalArgs(opts.args)).slice(0, 500);
-    const { context, spoken } = wordsOf(opts);
     const callDigest = callDigestOf(opts.toolName, opts.args);
     // Load the durable bridge BEFORE registering the card: every settle path
     // (approve/deny/timeout/superseded/teardown) is synchronous, and this
@@ -300,9 +318,10 @@ class ApprovalManager {
       );
       if (rec.recordedDecision) {
         const { approved, card } = rec.recordedDecision;
-        if (!approved) return { approved: false, reason: "declined" };
+        const shown = questionOf(ekey, { asks: readAskRecords(card.asks) ?? [], preview: card.preview, offer: opts.offer }, { context: card.context ?? "", spoken });
+        if (!approved && shown === question) return { approved: false, reason: "declined" };
         const recorded = yesTo({ id: card.approvalId, call: opts.toolCallId, asks: readAskRecords(card.asks) ?? [] }, card.context ?? "");
-        if (yesCovers(recorded, opts.asks, opts.toolCallId)) return approvedBy(recorded, opts.toolCallId);
+        if (approved && yesCovers(recorded, opts.asks, opts.toolCallId)) return approvedBy(recorded, opts.toolCallId);
       }
       carriedRequestedAt = rec.carriedRequestedAt;
     }
@@ -315,7 +334,7 @@ class ApprovalManager {
         // window ends, not a fresh 5 minutes after the re-ask.
       }, Math.max(1, requestedAt + APPROVAL_TIMEOUT_MS - Date.now()));
 
-      this.pending.set(id, { resolve, timer, sessionId: opts.sessionId, toolName: opts.toolName, toolCallId: opts.toolCallId, args: opts.args, alwaysAsk, asks: opts.asks, context, ...(spoken !== undefined ? { spoken } : {}), preview: opts.preview, opId: opts.opId, ...(opts.offer ? { offer: opts.offer } : {}), emit: opts.emit });
+      this.pending.set(id, { resolve, timer, sessionId: opts.sessionId, toolName: opts.toolName, toolCallId: opts.toolCallId, args: opts.args, alwaysAsk, asks: opts.asks, question, context, ...(spoken !== undefined ? { spoken } : {}), preview: opts.preview, opId: opts.opId, ...(opts.offer ? { offer: opts.offer } : {}), emit: opts.emit });
 
       opts.emit({
         type: "approval_requested",
@@ -358,7 +377,7 @@ class ApprovalManager {
       }
     });
 
-    this.inflight.set(ekey, promise);
+    this.inflight.set(ekey, { question, answer: promise });
     // Suppression is written synchronously at each resolve site; this hook
     // only releases the coalescing slot.
     void promise.then(() => this.inflight.delete(ekey));
@@ -386,7 +405,7 @@ class ApprovalManager {
       if (p.sessionId !== sessionId) continue;
       clearTimeout(p.timer);
       this.pending.delete(id);
-      this.suppressed.delete(exactKey(p.sessionId, p.toolName, p.args));
+      this.suppressed.delete(p.question);
       this.recordDurableResolve(p, id, false, "superseded");
       try {
         // reason:"superseded" — the UI renders this as "dismissed by your
@@ -461,13 +480,12 @@ class ApprovalManager {
     // A Deny click is the ONE path that means "the user said no to this call".
     // Suppression is written HERE, synchronously, so the stored reason can
     // never be a stale microtask racing a session sweep.
-    const ekey = exactKey(p.sessionId, p.toolName, p.args);
     this.recordDurableResolve(p, id, approved, approved ? undefined : "declined");
     if (approved) {
-      this.suppressed.delete(ekey);
+      this.suppressed.delete(p.question);
       p.resolve({ ...approvedBy(given, p.toolCallId), ...(offerTaken ? { offerTaken: true } : {}) });
     } else {
-      this.suppressed.set(ekey, { ts: Date.now(), reason: "declined" });
+      this.suppressed.set(p.question, { ts: Date.now(), reason: "declined" });
       p.resolve({ approved: false, reason: "declined" });
     }
     notifySettled(id);
@@ -482,7 +500,7 @@ class ApprovalManager {
     if (!p) return;
     clearTimeout(p.timer);
     this.pending.delete(id);
-    this.suppressed.set(exactKey(p.sessionId, p.toolName, p.args), { ts: Date.now(), reason: "timeout" });
+    this.suppressed.set(p.question, { ts: Date.now(), reason: "timeout" });
     this.recordDurableResolve(p, id, false, "timeout");
     try {
       p.emit({ type: "approval_timeout", approvalId: id, toolName: p.toolName, toolCallId: p.toolCallId });

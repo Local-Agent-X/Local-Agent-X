@@ -48,8 +48,15 @@ export const quotedName = (name: string): string => `"${shownName(name)}"`;
  *  start and its end and says how much it leaves out. */
 export function quotedText(text: string, max: number): string {
   const line = oneLine(text);
+  return line.length <= max ? `"${line}"` : quotedEnds(line, line, line.length, max);
+}
+
+/** The same for a text of `length` characters of which only the start and the
+ *  end were read. */
+export function quotedEnds(start: string, end: string, length: number, max: number): string {
   const half = Math.floor(max / 2);
-  return line.length <= max ? `"${line}"` : `"${line.slice(0, half)} […] ${line.slice(-half)}" (${line.length - 2 * half} characters in the middle are not shown)`;
+  const first = oneLine(start).slice(0, half), last = oneLine(end).slice(-half);
+  return `"${first} […] ${last}" (${length - first.length - last.length} characters in the middle are not shown)`;
 }
 
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim();

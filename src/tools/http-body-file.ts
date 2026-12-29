@@ -17,13 +17,21 @@
 import { readValidatedFile } from "../security/layer/index.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { bodyReadOf, type BodyFromFile } from "../tool-execution/internal-args.js";
-import { quotedName, quotedText } from "../tool-execution/card-words.js";
+import { quotedEnds, quotedName, quotedText } from "../tool-execution/card-words.js";
+import { redactedEnds } from "../ops/redacted-ends.js";
 import { redactString } from "../ops/redactor.js";
 
 const MAX_BODY_FILE_BYTES = 10 * 1024 * 1024;
 
 /** The most of a file's text a question shows. */
 const SHOWN_CHARS = 600;
+
+/** Its start and end, secrets masked. The middle of a large one is not read:
+ *  masking 10 MB to show 600 characters held the event loop for seconds. */
+function shownBody(body: string): string {
+  const ends = redactedEnds(body);
+  return ends ? quotedEnds(ends.start, ends.end, body.length, SHOWN_CHARS) : quotedText(redactString(body).redacted, SHOWN_CHARS);
+}
 
 /** What the file a judged call sends holds, for the person asked about it:
  *  the arguments name only its path. Undefined when nothing judged one. */
@@ -32,7 +40,7 @@ export function heldBodyShown(args: Record<string, unknown>): string | undefined
   if (!read) return undefined;
   const file = quotedName(String(args.body_file));
   return "body" in read
-    ? `It sends what ${file} holds now: ${quotedText(redactString(read.body).redacted, SHOWN_CHARS)}.`
+    ? `It sends what ${file} holds now: ${shownBody(read.body)}.`
     : `${file}, which it would send, can't be read now, so nobody can say what it holds.`;
 }
 

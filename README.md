@@ -63,6 +63,8 @@ Each script is a thin wrapper that bootstraps Node + Ollama (if missing) and the
    - **Other cloud providers** — save an API key in the encrypted secrets vault. **Ollama** needs no cloud credential.
 4. Talk to the agent. The chat box is the main entry point; voice and scheduled missions live under their own panels on the sidebar. See [docs/agent-capabilities.md](docs/agent-capabilities.md) for the things you can ask it to do (e.g. "change the app to dark mode", "build me a todo app", "dream now").
 
+**Languages:** chat in any language your model speaks. The interface and spoken replies are in English, and some checks read English best. [docs/languages.md](docs/languages.md) says what works in which language.
+
 Embedding defaults are seeded into `~/.lax/settings.json` on first install (Ollama + `mxbai-embed-large`). Provider and chat model are not pre-seeded — you pick them on first run via Settings → Model Provider. Edit `~/.lax/settings.json` directly to change defaults, or change them from the UI.
 
 Provider OAuth/setup-token storage and CLI sign-ins have different encryption boundaries. See [docs/provider-auth.md](docs/provider-auth.md) before backing up, moving, or manually deleting credential files.

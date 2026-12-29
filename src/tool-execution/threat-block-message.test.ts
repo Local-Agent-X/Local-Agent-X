@@ -9,13 +9,8 @@ import { buildDenyReason } from "../tool-policy/packs/threat-engine-pack.js";
 import { USER_HINTS } from "../types.js";
 import { ThreatEngine } from "../threat/threat-engine.js";
 
-// Cross-seam contract for the loop ↔ exfil decoupling. One block path used to
-// serve two concerns: a data-exfil block (a human must /approve the flow) and a
-// runaway-loop block (the model is stuck and must change approach). Welded, a
-// benign read-only grep↔read loop got the exfil /approve template AND escalated
-// the security scorer toward network-restricted mode. These tests assert the two
-// concerns now move independently across the tool-chain → threat-engine →
-// renderer seam.
+// The threat engine's block is a consent matter: a human must approve the flow.
+// Repeating calls is not one, however often: agent-guards judges that by result.
 
 let seq = 0;
 function freshEngine(): ThreatEngine {
@@ -25,16 +20,9 @@ function freshEngine(): ThreatEngine {
 
 const clean = "nothing sensitive here";
 
-describe("threatBlockMessage — renders by block kind", () => {
-  it("a loop block coaches a change of approach and never mentions /approve", () => {
-    const msg = threatBlockMessage("Ping-pong loop detected: two tool calls alternating repeatedly.", true);
-    expect(msg).not.toMatch(/\/approve/);
-    expect(msg).toMatch(/loop/i);
-    expect(msg).toMatch(/change approach|different tool|change/i);
-  });
-
+describe("threatBlockMessage", () => {
   it("an exfil/consent block says the call ran and points at the Approve button, not a typed /approve", () => {
-    const msg = threatBlockMessage("Exfiltration pattern detected: outbound http_request carries secret-shaped content.", false);
+    const msg = threatBlockMessage("Exfiltration pattern detected: outbound http_request carries secret-shaped content.");
     expect(msg).toMatch(/already ran/);
     expect(msg).toMatch(/Approve & retry button/);
     expect(msg).not.toMatch(/\/approve/);
@@ -79,39 +67,17 @@ describe("buildDenyReason — the flip-turn restriction message is truthful", ()
   });
 });
 
-describe("loop ↔ exfil decoupling — end to end through the threat engine", () => {
-  it("a read-only grep↔read loop blocks as a loop, does NOT escalate, renders no /approve", () => {
-    const engine = freshEngine();
-    let last: ReturnType<ThreatEngine["evaluateToolResult"]> | null = null;
-    // A-B-A-B ping-pong: identical args each side so the hashes alternate.
-    for (let i = 0; i < 8; i++) {
-      const isGrep = i % 2 === 0;
-      last = engine.evaluateToolResult(
-        isGrep ? "grep" : "read",
-        isGrep ? { pattern: "tailnet" } : { path: "src/hooks/useLiveScreenSession.ts" },
-        clean,
-        true,
-      );
-    }
-    expect(last!.blocked).toBe(true);
-    expect(last!.loop).toBe(true);
-    // The decoupling: a loop must not feed the SECURITY scorer.
-    expect(engine.scorer.getRawLoad()).toBe(0);
-    expect(engine.isRestricted()).toBe(false);
-    // …and the renderer must not demand consent for it.
-    expect(threatBlockMessage(last!.reason, !!last!.loop)).not.toMatch(/\/approve/);
-  });
-
-  it("no amount of looping pushes the session toward restricted mode", () => {
+describe("repetition and exfiltration, end to end through the threat engine", () => {
+  it("no amount of repeating is blocked, or pushes the session toward restricted mode", () => {
     const engine = freshEngine();
     for (let i = 0; i < 60; i++) {
       const isGrep = i % 2 === 0;
-      engine.evaluateToolResult(
+      expect(engine.evaluateToolResult(
         isGrep ? "grep" : "read",
         isGrep ? { pattern: "tailnet" } : { path: "src/x.ts" },
         clean,
         true,
-      );
+      ).blocked).toBe(false);
     }
     expect(engine.scorer.getRawLoad()).toBe(0);
     expect(engine.isRestricted()).toBe(false);
@@ -126,7 +92,6 @@ describe("loop ↔ exfil decoupling — end to end through the threat engine", (
       true,
     );
     expect(r.blocked).toBe(true);
-    expect(r.loop).toBeFalsy();
     // The security scorer still rises for a real exfil event (decoupling cuts
     // only the loop path, not this one).
     expect(engine.scorer.getRawLoad()).toBeGreaterThan(0);
@@ -134,6 +99,6 @@ describe("loop ↔ exfil decoupling — end to end through the threat engine", (
     // evidence-gated, sink-scoped restriction model.
     expect(engine.getRestrictionEvidence().types).toContain("exfiltration");
     expect(engine.getRestrictionEvidence().sinks).toContain("example.com");
-    expect(threatBlockMessage(r.reason, !!r.loop)).toMatch(/Approve & retry button/);
+    expect(threatBlockMessage(r.reason)).toMatch(/Approve & retry button/);
   });
 });

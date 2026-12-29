@@ -200,10 +200,10 @@ type KernelFacts =
  * repeat must run again rather than be answered from an earlier result (the
  * 60 s dedup cache, the session-wide repeat skip):
  *   poll   — and an identical repeat is how the tool is used (waiting on an op,
- *            a process, a page), so the threat engine's repeat and ping-pong
- *            loop arms exempt it; its 40-call breaker still applies
+ *            a process, a page), so its unchanged answer is not remarked on
+ *            (agent-guards/known-result-repeat.ts)
  *   fresh  — a changing answer (a task list, the tool catalog, a person's
- *            reply), still loop-guarded like any other call
+ *            reply)
  */
 export type LiveState = "poll" | "fresh";
 

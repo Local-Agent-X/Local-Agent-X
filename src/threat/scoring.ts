@@ -18,8 +18,8 @@ export type ThreatLevel = "normal" | "elevated" | "high" | "critical";
  * - "canary_tripped"       — a canary token from the system prompt appeared in
  *                            model output: confirmed prompt-injection exfil.
  *
- * Deliberately NOT evidence: "loop" (covers both runaway loops and the
- * encoding-prep block — behavioral heuristics), "exfiltration_staging"
+ * Deliberately NOT evidence: "loop" (a behavioral heuristic nothing records
+ * any more; older saved states hold it), "exfiltration_staging"
  * (temporal correlation; 0 true positives in 7 weeks), "security_block" /
  * "policy_block" (another layer's decision, whose false positives amplified
  * into restriction — live failure 2026-07-23).
@@ -306,7 +306,6 @@ export const THREAT_SCORES = {
   canary_tripped: 50,
   security_block: 10,
   policy_block: 8,
-  loop_detected: 15,
   injection_detected: 20,
 
   // Critical events

@@ -43,22 +43,9 @@ type ToolResultWithImage = ToolResult & {
   _images?: Array<{ path: string; question: string; mime: string; b64: string }>;
 };
 
-// Two semantically different blocks flow through here. An exfil/sink block is a
-// CONSENT problem — a human must vouch for the data flow, so the message routes
-// the model to /approve. A loop block is a PROGRESS problem — the model is
-// repeating itself with no consent to grant, so /approve is a dead end; it needs
-// to stop and change approach. Keeping these welded (one /approve template for
-// both) is what dead-ended a benign read-only grep↔read loop in the field.
-export function threatBlockMessage(reason: string | undefined, loop: boolean): string {
-  if (loop) {
-    return (
-      `STOPPED: you're repeating the same tool calls without making progress (${reason}). ` +
-      `This is a loop, not a permissions problem — asking the user to approve anything will NOT ` +
-      `unblock it. Stop and use what the previous results already told you, then change approach: ` +
-      `a different tool, a broader or different search, or a concrete edit. If you genuinely cannot ` +
-      `make progress, say so plainly and report what you found and what's left.`
-    );
-  }
+// An exfiltration block is a consent problem: a human must vouch for the data
+// flow, so the message says who can and how.
+export function threatBlockMessage(reason: string | undefined): string {
   // This check runs after the call: whatever the call did has happened, and
   // only its result is held back. The owner answers with the Approve & retry
   // button on the chat's notice (desktop and phone), which grants 30 minutes of
@@ -96,16 +83,14 @@ function evaluateThreat(ctx: ToolCallContext): void {
   });
   if (threat.blocked) {
     ctx.result = {
-      content: threatBlockMessage(threat.reason, !!threat.loop),
+      content: threatBlockMessage(threat.reason),
       isError: true,
       status: "blocked",
       metadata: {
         layer: "threat",
-        userHint: threat.loop ? USER_HINTS.retryExhausted : USER_HINTS.threatConsent,
-        ...(threat.loop ? {} : { clearable: "threat-consent" as const }),
-        recovery: threat.loop
-          ? "The same call kept failing. Stop repeating it: try a different approach, or tell the user what is stuck."
-          : STAGE_RECOVERY.threat,
+        userHint: USER_HINTS.threatConsent,
+        clearable: "threat-consent" as const,
+        recovery: STAGE_RECOVERY.threat,
       },
     };
   }

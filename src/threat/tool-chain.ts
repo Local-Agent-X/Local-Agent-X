@@ -1,13 +1,9 @@
-import { createHash } from "node:crypto";
-
 import type { DataClassification } from "./classification.js";
 import { classifyAccess, isAccessType, isSourceKind, type DataAccess } from "./data-access.js";
 import { exfilPatternFingerprint, isLearned } from "./trust-ledger.js";
 import { unvouchedSecretMatches, vouchedFor } from "../browser/site-provenance.js";
 import { hasSecretEffect } from "../security/secrets/index.js";
 import { egressPayload } from "../tool-execution/egress-payload.js";
-import { withoutInternalArgs } from "../tool-execution/internal-args.js";
-import { STATEFUL_LIVE_STATE_TOOLS } from "../tool-execution/stateful-tools.js";
 import { hasCapability } from "../tool-registry.js";
 
 // ═══════════════════════════════════════════════════════════════════
@@ -16,7 +12,6 @@ import { hasCapability } from "../tool-registry.js";
 
 export interface ToolChainState {
   history: Array<Omit<DataAccess, "target">>;
-  callHashes: string[];
   userConsentActiveUntil: number;
   lastBlockedFingerprint: string | null;
   lastBlockedAt: number | null;
@@ -28,12 +23,6 @@ export interface ExfilPattern {
   sink: DataAccess;
   score: number;
   description: string;
-}
-
-// Tool call hashing for loop detection, by what the model asked for: with the
-// dispatcher's stamps in it (the call's own id) no two calls were ever the same.
-function hashToolCall(name: string, args: Record<string, unknown>): string {
-  return createHash("sha256").update(`${name}:${JSON.stringify(withoutInternalArgs(args))}`).digest("hex").slice(0, 16);
 }
 
 /**
@@ -61,7 +50,6 @@ function describeSink(sink: DataAccess): string {
 
 export class ToolChainAnalyzer {
   private history: DataAccess[] = [];
-  private callHashes: string[] = [];
   private readonly MAX_HISTORY = 100;
   // User-consented flow window. When the user attaches files in chat AND
   // gives directive language ("enter this in X", "submit to X", etc.),
@@ -83,7 +71,10 @@ export class ToolChainAnalyzer {
 
   /** Record a tool call and check for dangerous patterns. `ran` is false for a
    *  call another layer refused before it ran: it sent nothing, so it is never
-   *  judged as exfiltration or staging (loop detection still counts it). */
+   *  judged as exfiltration or staging. Repetition is not judged here at all:
+   *  this runs after the call and sees no result, so waiting for a build and
+   *  being stuck looked the same to it. src/agent-guards/ judges that, by
+   *  whether anything new came back. */
   recordAndAnalyze(
     toolName: string,
     args: Record<string, unknown>,
@@ -98,7 +89,6 @@ export class ToolChainAnalyzer {
      *  call but nothing secret was on the wire. The caller audits it as an
      *  observability signal — never blocked, never scored. */
     staging?: ExfilPattern;
-    loopDetected?: string;
     allowedByConsent?: string;
     /** Fingerprint of the blocked pattern, when blocked. Layer B reads
      *  this so /approve can record into the trust ledger. */
@@ -108,15 +98,6 @@ export class ToolChainAnalyzer {
     if (access) {
       this.history.push(access);
       if (this.history.length > this.MAX_HISTORY) this.history.shift();
-    }
-
-    // Loop detection
-    const hash = hashToolCall(toolName, args);
-    this.callHashes.push(hash);
-    if (this.callHashes.length > this.MAX_HISTORY) this.callHashes.shift();
-    const loopResult = this.detectLoops(hash, toolName);
-    if (loopResult) {
-      return { blocked: true, reason: loopResult, loopDetected: loopResult };
     }
 
     // There is no "encoding after a sensitive read" rule. It matched a keyword
@@ -205,7 +186,6 @@ export class ToolChainAnalyzer {
   snapshot(): ToolChainState {
     return {
       history: this.history.map(({ type, sensitive, timestamp }) => ({ type, sensitive, timestamp })),
-      callHashes: [...this.callHashes],
       userConsentActiveUntil: this.userConsentActiveUntil,
       lastBlockedFingerprint: this.lastBlockedFingerprint,
       lastBlockedAt: this.lastBlockedAt,
@@ -214,7 +194,6 @@ export class ToolChainAnalyzer {
 
   restore(state: ToolChainState): void {
     if (!Array.isArray(state.history) || state.history.length > this.MAX_HISTORY
-      || !Array.isArray(state.callHashes) || state.callHashes.length > this.MAX_HISTORY
       || !Number.isFinite(state.userConsentActiveUntil) || state.userConsentActiveUntil < 0
       || (state.lastBlockedFingerprint !== null
         && (typeof state.lastBlockedFingerprint !== "string" || !/^[a-z_]+:[a-z0-9.-]{1,253}$/.test(state.lastBlockedFingerprint)))
@@ -229,10 +208,6 @@ export class ToolChainAnalyzer {
       }
       return { ...item, target: "[recovered]" };
     });
-    if (state.callHashes.some(hash => typeof hash !== "string" || !/^[a-f0-9]{16}$/.test(hash))) {
-      throw new Error("invalid persisted tool-call fingerprint");
-    }
-    this.callHashes = [...state.callHashes];
     this.userConsentActiveUntil = state.userConsentActiveUntil;
     this.userConsentReason = this.isUserConsentActive() ? "restored-user-consent" : "";
     this.lastBlockedFingerprint = state.lastBlockedFingerprint;
@@ -297,74 +272,7 @@ export class ToolChainAnalyzer {
     return null;
   }
 
-  /** Detect tool call loops (generic repeat + ping-pong + multi-pattern) */
-  private detectLoops(currentHash: string, toolName: string): string | null {
-    const recent = this.callHashes.slice(-30);
-
-    // Stateful live-state tools (browser, process/op/agent polling, live
-    // captures) are exempt from the SPECIFIC-pattern arms below: an identical
-    // repeat there is a legitimate poll returning FRESH results (op_wait ×12,
-    // agent_status↔agent_output ×8), not a stuck loop — and this hash-only
-    // guard can't tell the difference. The result-aware agent-guards
-    // checkToolLoops layer catches genuine identical-RESULT loops, and the
-    // global 40-call circuit breaker below stays active as a runaway backstop.
-    // (This loop block is not scored into the threat scorer, so exempting it
-    // doesn't touch restriction.) See tool-execution/stateful-tools.ts.
-    const stateful = STATEFUL_LIVE_STATE_TOOLS.has(toolName);
-
-    // Generic repeat: same exact call 12+ times consecutively
-    let repeatCount = 0;
-    for (let i = recent.length - 1; i >= 0; i--) {
-      if (recent[i] === currentHash) repeatCount++;
-      else break;
-    }
-    if (!stateful && repeatCount >= 12) {
-      return `Tool loop detected: same call repeated ${repeatCount} times. Agent may be stuck.`;
-    }
-
-    // Ping-pong: A-B-A-B pattern (4+ alternations = 8 calls)
-    if (!stateful && recent.length >= 8) {
-      const last8 = recent.slice(-8);
-      let pingPong = true;
-      for (let i = 0; i < last8.length; i++) {
-        if (last8[i] !== last8[i % 2]) {
-          pingPong = false;
-          break;
-        }
-      }
-      if (pingPong && last8[0] !== last8[1]) {
-        return "Ping-pong loop detected: two tool calls alternating repeatedly.";
-      }
-    }
-
-    // Triple-pattern loop: A-B-C-A-B-C (3+ cycles = 9 calls)
-    if (!stateful && recent.length >= 9) {
-      const last9 = recent.slice(-9);
-      let tripleLoop = true;
-      for (let i = 3; i < last9.length; i++) {
-        if (last9[i] !== last9[i % 3]) {
-          tripleLoop = false;
-          break;
-        }
-      }
-      if (tripleLoop && last9[0] !== last9[1] && last9[1] !== last9[2]) {
-        return "Triple-pattern loop detected: three tool calls cycling repeatedly.";
-      }
-    }
-
-    // Global circuit breaker: 40+ tool calls with low diversity
-    if (this.callHashes.length >= 40) {
-      const uniqueRecent = new Set(this.callHashes.slice(-40));
-      if (uniqueRecent.size <= 5) {
-        return `Circuit breaker: ${this.callHashes.length}+ calls with only ${uniqueRecent.size} unique patterns. Agent is stuck.`;
-      }
-    }
-
-    return null;
-  }
-
   reset(): void {
     this.history = [];
-    this.callHashes = [];
   }
 }

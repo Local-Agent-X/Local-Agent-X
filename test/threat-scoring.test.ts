@@ -303,9 +303,9 @@ describe("ThreatScorer — deterministic-evidence gate", () => {
     expect(s.getEvidenceTypes()).toEqual([]);
   });
 
-  it("loop-type events (incl. encoding-prep, scored as 'loop') are not evidence", () => {
+  it("loop events in an older saved state are not evidence", () => {
     const s = new ThreatScorer(RAW);
-    for (let i = 0; i < 30; i++) s.record("loop", THREAT_SCORES.loop_detected, `loop #${i}`);
+    for (let i = 0; i < 30; i++) s.record("loop", 15, `loop #${i}`);
     expect(s.getStatus().score).toBeGreaterThanOrEqual(s.HIGH_THRESHOLD);
     expect(s.isRestricted()).toBe(false);
   });

@@ -79,38 +79,13 @@ describe("ToolChainAnalyzer — encoding after a sensitive read is not a block b
   });
 });
 
-describe("ToolChainAnalyzer — loop detection", () => {
-  it("triggers when the same call is repeated 12 times consecutively", () => {
+// It sees the calls and not what they returned: test/repeated-calls.test.ts.
+describe("ToolChainAnalyzer — repetition is not its to judge", () => {
+  it.each([
+    ["one call", ["a.ts"]], ["two in turn", ["a.ts", "b.ts"]], ["three in turn", ["a.ts", "b.ts", "c.ts"]],
+  ])("%s, sixty times over, is let through", (_what, paths) => {
     const a = new ToolChainAnalyzer();
-    let last;
-    for (let i = 0; i < 12; i++) {
-      last = a.recordAndAnalyze("read", { path: "x.ts" }, CLEAN);
-    }
-    expect(last!.blocked).toBe(true);
-    expect(last!.loopDetected).toMatch(/Tool loop/);
-  });
-
-  it("triggers ping-pong (A-B-A-B) at 4 alternations", () => {
-    const a = new ToolChainAnalyzer();
-    let last;
-    for (let i = 0; i < 4; i++) {
-      a.recordAndAnalyze("read", { path: "a.ts" }, CLEAN);
-      last = a.recordAndAnalyze("read", { path: "b.ts" }, CLEAN);
-    }
-    expect(last!.blocked).toBe(true);
-    expect(last!.loopDetected).toMatch(/Ping-pong/);
-  });
-
-  it("triggers triple-pattern (A-B-C-A-B-C) at 3 cycles", () => {
-    const a = new ToolChainAnalyzer();
-    let last;
-    for (let i = 0; i < 3; i++) {
-      a.recordAndAnalyze("read", { path: "a.ts" }, CLEAN);
-      a.recordAndAnalyze("read", { path: "b.ts" }, CLEAN);
-      last = a.recordAndAnalyze("read", { path: "c.ts" }, CLEAN);
-    }
-    expect(last!.blocked).toBe(true);
-    expect(last!.loopDetected).toMatch(/Triple-pattern/);
+    for (let i = 0; i < 60; i++) expect(a.recordAndAnalyze("read", { path: paths[i % paths.length] }, CLEAN)).toEqual({ blocked: false });
   });
 
   it("does not flag normal varied tool use", () => {

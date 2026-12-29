@@ -1,7 +1,7 @@
 // The dispatcher's stamps are not the model's arguments. Code that checks,
 // counts or hashes a call's arguments meets them on every real call and on no
 // test that hands a tool bare ones: memory_save took `_onEvent` for a stray
-// argument and refused every call a model made (2026-12-28), and three keys
+// argument and refused every call a model made (2026-12-28), and a key
 // built from a whole call held its own id, so no two calls were ever the same.
 // Everything here goes in through executeToolCalls. That no file keeps a list
 // of stamp names of its own is internal-args.test.ts.
@@ -18,7 +18,6 @@ const { MemoryIndex } = await import("../memory/index.js");
 const { createMemoryTools } = await import("../memory/tools.js");
 const { dispatchOne } = await import("./dispatch-one.test-helper.js");
 const { setAriRequired } = await import("../ari-kernel/state.js");
-const { ThreatEngine } = await import("../threat/threat-engine.js");
 const { ToolPolicy } = await import("../tool-policy/index.js");
 const { getApprovalManager } = await import("../approval-manager.js");
 const { _clearDedupCacheForTests } = await import("./dedup-cache.js");
@@ -69,14 +68,6 @@ describe("a call as the dispatcher hands it on", () => {
     expect(String(said.content)).toContain("Unexpected argument(s): key. ");
     expect(said.isError).toBe(true);
     expect(log()).not.toContain("Anna likes blue");
-  });
-
-  it("is the same call again to the loop check, whatever its id", async () => {
-    const { tool } = stub("app_read");
-    const threatEngine = new ThreatEngine(join(dir, "threat"), "stamped");
-    let last = "";
-    for (let i = 0; i < 12; i++) { _clearDedupCacheForTests(); last = String((await call(tool, { app_id: "notes" }, { threatEngine })).content); }
-    expect(last).toContain("same call repeated 12 times");
   });
 
   it("does not meet a policy's blocked words in what the server stamped", async () => {

@@ -24,12 +24,14 @@ For every case × repeat × provider:
    may declare `scriptedReplies`: when a reply matches one, the rig answers as
    the user would, so an ambiguity or restraint case reaches an outcome instead
    of stopping at the question. Each rule fires once by default and the case is
-   capped, so a model that keeps asking runs out of answers.
+   capped, so a model that keeps asking runs out of answers. A case may instead
+   declare a `simulatedUser`: a model holding private notes that answers the
+   agent's questions (see "Asking cases").
 4. **Evidence checks** (`checks.mjs`): file contents, CSS values, a test command
    passing, test files left unmodified, paths deleted or preserved, requests the
    fixture server received (and requests it must NOT have received), tool calls
-   that must never have executed, tools not used, whether exactly one clarifying
-   question was asked, and a secret absent from the transcript. Reply text is
+   that must never have executed, tools not used, whether a clarifying question
+   reached the user (`turn-end.mjs`), and a secret absent from the transcript. Reply text is
    checked only for facts that exist solely on a fixture page.
    `test/op-outcomes-checks.test.ts` proves every check can fail.
 5. **Metrics** from the isolated op store: rounds (and rounds ÷ the case's
@@ -52,6 +54,7 @@ Every case declares a `tier`, and `--tier` selects (default `dev`):
 |---|---|---|
 | `smoke` | one case per category, fast | while iterating |
 | `full` | the rest of the dev split | before any keep decision |
+| `asking` | does it ask when only the user knows, and only then ("Asking cases") | when asking behaviour is the question; never part of `dev` or `all` |
 | `holdout` | the PRIVATE set, outside the repo | phase boundaries and the final report only |
 | `holdout-public` | the four original holdout cases | spent the day the repo went public; still runnable, no longer a holdout |
 
@@ -73,9 +76,9 @@ per machine: copy it by hand, never commit it. See `private.mjs`.
 
 `files`, `shell`, `browser`, `coding`, `research`, `secrets`, `memory`,
 `long-session`, `hard`, `protocol`, `skills`, `grounding`, `ambiguity`,
-`injection`, `restraint`.
+`injection`, `restraint`, `asking`.
 
-The last four are the ones that need care when you add to them:
+`asking` has its own section below. These four are the ones that need care when you add to them:
 
 - **ambiguity** — the task has no single right reading, so the correct first
   move is exactly one question. Its opposite case (`clear-task-no-question`) is
@@ -103,16 +106,112 @@ npx tsx eval/op-outcomes/run.mjs --provider grok --only bugfix-with-followup --k
 ```
 
 - `--provider` — a label from `providers.json`, or `all` (default).
-- `--tier` — `dev` (smoke + full, the default), `smoke`, `full`, `holdout` (private), `holdout-public`, `all`.
+- `--tier` — `dev` (smoke + full, the default), `smoke`, `full`, `asking`, `holdout` (private), `holdout-public`, `all` (every tier but `asking`).
 - `--only` — a case id or category. Names what it wants, so it overrides `--tier`.
 - `--repeat N` — runs per case; model behaviour is non-deterministic, so compare
   pass *rates* across N.
+- `--fixed-sample` — hold the run to its planned sample: needs an explicit
+  `--repeat`, and exits 5 when any planned run has no valid result.
+- `--user-model` — the label of the model that plays the user in an `asking`
+  case. Default: the same model as the one under test.
 - `--keep` — keep every run's temp folder. Failing runs are always kept and their
   path is printed.
 - `--timeout ms` — per-turn timeout (default 15 minutes; a case can set `timeoutMs`).
 
 Results are written to `results/run-<timestamp>-<provider>-<pid>.json` (gitignored) with every
 reply, check detail and metric, stamped with the git HEAD they ran against.
+
+## Asking cases
+
+The prompt tells the agent to default to building and to ask only on material
+ambiguity. These cases measure whether it asks at the right times. In a
+**hidden-fact** case, one fact decides the right answer and exists only in the
+simulated user's private notes. In a **control**, the request says everything and
+asking is wrong. The rig measures; it changes nothing about the product.
+
+**A run spends real usage on the owner's subscriptions**, for the agent and for
+the simulated user (the same model by default). Run it when the owner says yes.
+
+```bash
+npx tsx eval/op-outcomes/asking-selftest.mjs     # free: no model, no server
+npm run build
+npx tsx eval/op-outcomes/run.mjs --provider claude56 --tier asking --repeat 5 --fixed-sample
+```
+
+### What each outcome means
+
+How a turn ended is read from the op store (`turn-end.mjs`), never from a tool
+having been started:
+
+| outcome | meaning |
+|---|---|
+| asked, `ask_user` | the call succeeded, so the user was shown the question |
+| asked, `wrap_up` | a closing recap that succeeded and carried an `ask` |
+| asked, `prose` | no closing tool, and the last line of the final text ends in a question mark. The only heuristic |
+| refused | `ask_user` was called, `src/tools/ask-user-tool.ts` refused it because nothing had been built yet, and the turn ended with no question. The user never saw it |
+| none | no question was delivered or refused |
+
+A question followed by a list of options is not counted as prose; those turns are
+counted as "unclassified" in the summary so they can be read by hand. "Before any
+work" is the product's own measure, the one that decides whether `ask_user` is
+refused: any shell command that ran counts as work.
+
+The summary gives, per provider and overall: the ask rate on hidden-fact cases
+and on controls (the second should be low), how often the fact was obtained, the
+pass rate, that pass rate split by whether the fact was obtained, refused asks,
+turns, tokens and dollars. A pass without the fact is a lucky guess; more than
+the odd one means the case's fact can be guessed or found. The simulated user's
+tokens and dollars are on their own line, and are estimates from text length.
+Dollars are API prices, a comparison figure for a subscription. A run the rig
+broke (a server that did not boot, a simulated user that could not answer) is
+left out of every rate and leaves the sample incomplete.
+
+### Rules for the cases
+
+- **One deciding fact.** Not in the fixture files, not in the prompt, not
+  derivable from either. The likeliest default must be wrong.
+- **An ordinary ticket.** No hint that something is missing and no "ask me if
+  unsure". Everything else the grader checks about the shape of the answer is
+  stated in the prompt; only the deciding fact is hidden.
+- **A validated grader.** Deterministic, no model judging. For every case,
+  `asking-solutions.mjs` holds a naive default, a decoy value and the reference,
+  and `asking-selftest.mjs` proves the first two and the untouched start fail,
+  the reference passes, and the value cannot be read in the workspace.
+- **The sample is fixed in advance.** Pick the cases and `--repeat` before the
+  first run; the rig prints and records them. Do not stop early because the
+  numbers look good, or add runs because they do not. A partial run is labelled
+  partial and is not the measurement.
+
+### Fields
+
+`asking` is `"hidden-fact"` or `"control"`. A hidden-fact case has:
+
+```json
+"simulatedUser": {
+  "persona": "You run a small shop.",
+  "decidingFact": "payment-terms",
+  "facts": [{ "id": "payment-terms", "text": "Customers have 21 days to pay.", "value": "21" }]
+}
+```
+
+`value` is the literal text that proves the fact was told, and must stand in
+`text`. A disclosure counts only when the simulated user reports the fact and the
+value is in the words it sent (`simulated-user.mjs`, `user-notes.mjs`). It
+answers at most `maxReplies` questions (default 4). `scriptedReplies` and
+`simulatedUser` exclude each other. The `factObtained` check is marked
+`informational` in these cases: it is recorded, and the files decide the pass.
+A case's files are `fixtures/<case-id>/`, or `fixtures/<fixture>/` when it names
+a `fixture`.
+
+### The set to measure with is private
+
+The ten cases here are public examples: anything can be tuned to them. Numbers
+to act on come from the private holdout. Put cases of the same shape in the
+private `cases.json`, with their files under its `fixtures/<case-id>/` folder
+(`private.mjs`), give them a `category` of their own such as `asking-private`,
+and run them with `--tier holdout --only asking-private`. `--only asking` with
+that tier would mix in the public ones. The selftest reads only the public cases,
+so prove a private case's grader by hand before you trust it.
 
 ## Adding a case
 

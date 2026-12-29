@@ -16,7 +16,7 @@ import { LINE_BREAK, pressKeyCdp } from "./key-press.js";
 import type { ControlFacts } from "./control-facts.js";
 import { controlOfRef, type Control } from "./ref-control.js";
 import { nowCalled } from "./ref-fit.js";
-import { exactUnusable, longerNamesScript, pickByText, takenFor, wordForms, type TextPick } from "./text-match.js";
+import { exactUnusable, longerNamesScript, mustBeSure, pickByText, takenFor, wordForms, type TextPick } from "./text-match.js";
 import { pressPointOf } from "./press-point.js";
 import { afterPress, checkTaken, elementGone, NotPressed, PressedInVain, timeForAnotherTry, timeToWait, type PressReach } from "./single-press.js";
 import { PASSWORD_FIELD_REFUSAL, PasswordFieldRefused, isPasswordFieldType } from "./password-field-rule.js";
@@ -288,14 +288,14 @@ async function actOnRef(page: Page, ref: DurableRef, op: RefOp, value: string, f
  * down up to twice and retries — handles virtualized lists and long-scroll pages
  * where the target is below the fold.
  */
-export async function clickByText(page: Page, text: string, budgetMs = CLICK_TEXT_BUDGET): Promise<ActionResult> {
+export async function clickByText(page: Page, text: string, budgetMs = CLICK_TEXT_BUDGET, wasListed?: WasListed): Promise<ActionResult> {
   await waitForStability(page);
   const vh = page.viewportSize()?.height ?? 800;
   const deadline = Date.now() + budgetMs;
 
   let replaced = 0;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const result = await firstMatch(page, text, deadline, (match) => pressMatch(page, text, match, deadline, replaced >= REPLACED_TRIES));
+    const result = await firstMatch(page, text, deadline, (match) => pressMatch(page, text, match, deadline, replaced >= REPLACED_TRIES), wasListed);
     if (result?.ok) return result;
     if (Date.now() >= deadline) break;
     // Replaced while it was being clicked: it is still here, look for it again.
@@ -311,21 +311,25 @@ export async function clickByText(page: Page, text: string, budgetMs = CLICK_TEX
 /** The control `clickByText` would press for these words as the page is, read and
  *  not pressed, nor scrolled to; null when there is none, or only text that is in
  *  no control. One that comes later is judged when it is pressed. */
-export async function controlByText(page: Page, text: string, budgetMs = READ_TEXT_BUDGET): Promise<ControlFacts | null> {
-  return (await firstMatch(page, text, Date.now() + budgetMs, async ({ pick }) => ({ taken: pick.taken ?? null })))?.taken ?? null;
+export async function controlByText(page: Page, text: string, budgetMs = READ_TEXT_BUDGET, wasListed?: WasListed): Promise<ControlFacts | null> {
+  return (await firstMatch(page, text, Date.now() + budgetMs, async ({ pick }) => ({ taken: pick.taken ?? null }), wasListed))?.taken ?? null;
 }
 
+/** Whether the agent was shown a control of exactly this name (observation.ts). */
+type WasListed = (name: string) => boolean;
 interface TextMatch { found: Locator; pick: TextPick; role: string }
 
 /** `use` on the best match there is: a control that can be pressed as it is, a
  *  control at all, then anything drawn. */
-async function firstMatch<T>(page: Page, text: string, deadline: number, use: (match: TextMatch) => Promise<T | null>): Promise<T | null> {
+async function firstMatch<T>(page: Page, text: string, deadline: number, use: (match: TextMatch) => Promise<T | null>, wasListed?: WasListed): Promise<T | null> {
   let why = "";
   const attempt = async (found: Locator, role: string, kind: "usable" | "control" | "any"): Promise<T | null> => {
     if (Date.now() >= deadline || (await found.count()) === 0) return null;
     const pick = await found.evaluateAll(pickByText, kind === "usable");
     why ||= pick.unusable ?? "";
-    return pick.at < 0 || (kind !== "any" && !pick.control && !role) ? null : use({ found, pick, role });
+    if (pick.at < 0 || (kind !== "any" && !pick.control && !role)) return null;
+    if (pick.control) mustBeSure(text, pick.names, wasListed);
+    return use({ found, pick, role });
   };
   const forms = wordForms(text);
   for (const kind of ["usable", "control"] as const) for (const [i, form] of forms.entries()) {

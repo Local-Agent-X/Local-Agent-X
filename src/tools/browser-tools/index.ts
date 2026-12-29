@@ -33,7 +33,7 @@ import type { ControlFacts } from "../../browser/control-facts.js";
 import type { BrowserBackend, BrowserEngine } from "../../browser/index.js";
 import { getToolTimeout } from "../../tool-execution/tool-timeout.js";
 import { boundAgentBrowser } from "../../session/agent-binding.js";
-import { runAsPressingCall, unseenPress } from "../../browser/single-press.js";
+import { NotPressed, runAsPressingCall, unseenPress } from "../../browser/single-press.js";
 import { BridgeUnavailableError } from "../../browser/bridge-client-contract.js";
 import { withBridgeDeadline } from "../../browser/bridge-deadline.js";
 import { endWedge, recoverFromWedge } from "./wedge-recovery.js";
@@ -157,7 +157,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           // The gates judge the control a click by words takes; it is looked for once.
           let taken: Promise<ControlFacts | null> | null = null;
           // Null when the page cannot say: then the words of the call are judged.
-          const asked = async <T>(read: () => Promise<T>): Promise<T | null> => { try { return await read(); } catch { return null; /* gone, or moving on */ } };
+          const asked = async <T>(read: () => Promise<T>): Promise<T | null> => { try { return await read(); } catch (e) { if (e instanceof NotPressed) throw e; return null; /* gone, or moving on */ } };
           const reads = {
             find: (selector: string) => asked(() => manager.controlAt(selector)),
             take: (words: string) => (taken ??= asked(() => manager.controlAt({ text: words }))),
@@ -268,6 +268,8 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           const sensitive = sensitivePageStub(manager.getCurrentUrl());
           if (sensitive) return withheld(sensitive);
           const message = (e as Error).message;
+          // Known before anyone was asked: there is nothing to press for these words.
+          if (e instanceof NotPressed) return err(message);
           if (e instanceof BrowserWedgeError) {
             // A page scan hung. Recover now — ~10s in — so the next call
             // works, rather than waiting out the 30s tool timeout and reusing

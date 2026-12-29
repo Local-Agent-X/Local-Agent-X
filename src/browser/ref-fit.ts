@@ -8,12 +8,16 @@
  * snapshot recorded: their identifiers, their address, then the place they were
  * drawn at. When that does not tell them apart, none of them is the answer.
  *
- * A control may be called something else by now: a counter, a mark for unread
- * mail, "Saving". When none in its frame is called what it was, it is still known
- * by its identifier or its address, unless its name is now that of another control
- * of the same list: then the list has moved. Last, a single control whose name
- * begins with the whole listed name. In each of these cases the answer carries the
- * new name. None of them is taken when a person said yes to the press on a card
+ * The agent was shown the control under its name, so a control of a similar name is
+ * not it: with "Save" gone, "Save as draft" is not pressed for it. What the page
+ * itself writes beside a name is no other name: a counter, a mark for unread mail,
+ * and "Saving" for "Save" (`stillCalled`). When none in its frame is called what it
+ * was, one that still is but for that is known by its identifier or its address,
+ * unless its name is now that of another control of the same list: then the list
+ * has moved. Last, a single control anywhere in the frame that has only a counter or
+ * a mark beside the listed name. In each of these cases the answer carries the new
+ * name. A field is known by its identifier whatever it is called: typing presses
+ * nothing. None of them is taken when a person said yes to the press on a card
  * (single-press.ts `approvedAsNamed`): the yes was for the name on it.
  *
  * Both browsers go by this: `FITTING_SRC` is in-page source, run over the
@@ -27,6 +31,7 @@ import { listedWith } from "./observation.js";
 import type { DurableRef } from "./observation-types.js";
 import { OWN_SRC } from "./press-point.js";
 import { rowOfName } from "./ref-row.js";
+import { asksAboutAnother } from "./single-press.js";
 import { stableSelectors, type StableSelector } from "./stable-ids.js";
 
 /** What the elements were found by. `sole`: no other listed control had the key.
@@ -59,6 +64,8 @@ export function refFacts(ref: DurableRef) {
   return {
     role: ref.role, name: ref.name, cut: ref.nameCut === true, tag: ref.tag, xpath: ref.xpath, ids: ref.ids ?? {}, row: rowOfName(ref.name),
     rect: ref.rect, alike: ref.alike,
+    /** Another name is no matter: whoever presses it asks the owner about it. */
+    anyName: asksAboutAnother(),
     /** Where the others listed by the same name were. */
     twins: beside.filter((other) => other.name === ref.name).map((other) => other.xpath),
     others: [...new Set(beside.map((other) => other.name))].filter((name) => name && name !== ref.name),
@@ -132,6 +139,16 @@ ${CLICKABLE_HELPERS}
 		const own = left.some(atAddress) || p.alike === undefined || p.alike === list.length ? ownOf(left, p, true) : -1;
 		return own < 0 ? left : [left[own]];
 	};
+	// Its words, without a counter in brackets and signs around them.
+	const wordsOf = (name) => name.replace(/[([{]\\s*\\d[\\d.,+ ]*[)\\]}]/g, " ").toLowerCase().match(/[\\p{L}\\p{N}]+/gu) || [];
+	const onlyMarked = (now) => { const was = wordsOf(p.name), is = wordsOf(now); return was.length > 0 && was.join(" ") === is.join(" "); };
+	// One word with an ending on it ("Save", "Saving"), and every other as it was.
+	const ended = (a, b) => { const [short, long] = a.length < b.length ? [a, b] : [b, a]; return /^\\p{L}{3,}$/u.test(short) && long.length >= short.length + 2 && long.startsWith(short.slice(0, -1)); };
+	const stillCalled = (now) => {
+		const was = wordsOf(p.name), is = wordsOf(now);
+		return was.length === 0 || onlyMarked(now) || (was.length === is.length && was.filter((w, i) => w !== is[i]).length === 1 && was.every((w, i) => w === is[i] || ended(w, is[i])));
+	};
+	const typed = /^(?:textbox|searchbox|combobox|listbox|spinbutton|slider)$/.test(p.role);
 	const answer = (list, more) => Object.assign({ at: list.map((el) => els.indexOf(el)) }, more);
 	const none = { at: [] };
 	const changedTo = (el) => ({ now: nameOf(el).name, is: { name: nameOf(el).name, wholeName: nameOf(el).whole, tag: el.tagName, type: String(el.type || ""), role: computeRole(el), ids: { id: el.getAttribute("id") || undefined, name: el.getAttribute("name") || undefined } } });
@@ -139,8 +156,7 @@ ${CLICKABLE_HELPERS}
 	const here = els.filter((el) => drawn(el) && ofKind(el));
 	if (way.by === "begins") {
 		if (p.cut || !p.name) return none;
-		const goesOn = (name) => flat(name).startsWith(flat(p.name)) && !/^[\\p{L}\\p{N}]/u.test(name.slice(p.name.length));
-		const longer = here.filter((el) => goesOn(nameOf(el).name) && !same(el) && !taken(el));
+		const longer = here.filter((el) => onlyMarked(nameOf(el).name) && !same(el) && !taken(el));
 		return longer.length === 1 ? answer(longer, changedTo(longer[0])) : none;
 	}
 	// One that stands at the address of another control of the name is that one.
@@ -154,7 +170,7 @@ ${CLICKABLE_HELPERS}
 		return sure ? answer(left, { same: true }) : { at: [], unclear: named.length };
 	}
 	const still = here.filter((el) => !same(el) && !taken(el) && inRow(el));
-	if (still.length !== 1) return none;
+	if (still.length !== 1 || !(typed || p.anyName || stillCalled(nameOf(still[0]).name))) return none;
 	const now = changedTo(still[0]);
 	if (way.by === "key") return way.sole ? answer(still, now) : none;
 	if (way.by !== "address" || els.length !== 1 || /^\\/\\/[a-z]/i.test(p.xpath)) return none;

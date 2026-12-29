@@ -257,6 +257,22 @@ ${LAND_CANDIDATE_SRC}
 })()`;
 }
 
+/** Declares `remember(el)` and `putBack()`: a page that is only read is left where it was. */
+const SCROLL_MEMORY = `
+	// Where everything around a match stood before it was scrolled to.
+	const stood = [];
+	const remember = (el) => {
+		for (let n = el; n; n = n.parentElement || n.getRootNode().host || (n.ownerDocument.defaultView || {}).frameElement) stood.push([n, n.scrollLeft, n.scrollTop]);
+	};
+	const putBack = () => { for (const [n, left, top] of stood.reverse()) if (n.scrollLeft !== left || n.scrollTop !== top) n.scrollTo({ left, top, behavior: "instant" }); };`;
+
+/** Declares `names`: what the controls that fit equally well are called. */
+const NAMES_THAT_FIT = `
+	// Of controls of different names each is tried: what lies behind a dialog is no choice.
+	const nameOf = (pk) => calledBy(pressable(pk[1]) || pk[1]);
+	const differ = top % USABLE >= 2 && new Set(best.map(nameOf)).size > 1;
+	const names = differ ? [...new Set(best.filter((pk) => take([pk])).map(nameOf))].slice(0, 6) : best.slice(0, 1).map(nameOf);`;
+
 /** clickByText search across the main document AND same-origin frames, in the
  *  order text-match.ts gives: a control called exactly that, one whose name
  *  begins with the words, one that has them, then any innermost visible element
@@ -322,13 +338,9 @@ ${FRAME_HELPERS}
 	const inVp = (e, dd) => { const r = e.getBoundingClientRect(); const de = dd.documentElement; const vw = (de && de.clientWidth) || 1; const vh = (de && de.clientHeight) || 1; return r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw; };
 	if (tied > 1) picks.sort((a, b) => (b[0] - a[0]) || ((inVp(b[1], b[2].doc) ? 1 : 0) - (inVp(a[1], a[2].doc) ? 1 : 0)));
 	const takenOf = (el) => { const control = pressable(el); return control ? { ...factsOf(control), pressed: pressedControls(el) } : undefined; };
-	// Where everything around a match stood before it was scrolled to.
-	const stood = [];
-	const remember = (el) => {
-		for (let n = el; n; n = n.parentElement || n.getRootNode().host || (n.ownerDocument.defaultView || {}).frameElement) stood.push([n, n.scrollLeft, n.scrollTop]);
-	};
-	const putBack = () => { for (const [n, left, top] of stood.reverse()) if (n.scrollLeft !== left || n.scrollTop !== top) n.scrollTo({ left, top, behavior: "instant" }); };
-	const take = () => { for (const pick of picks.filter((pk) => pk[0] === top)) {
+${SCROLL_MEMORY}
+	const best = picks.filter((pk) => pk[0] === top);
+	const take = (from) => { for (const pick of from) {
 		const el = pick[1];
 		const root = pick[2];
 		// instant: a smooth-scrolling page would animate past the synchronous
@@ -357,10 +369,12 @@ ${FRAME_HELPERS}
 		if (tied > 1) res.note = 'matched ' + tied + ' elements for "' + ${JSON.stringify(text)} + '", clicked the first visible — use a ref to target a specific one';
 		return res;
 	} return null; };
-	const res = take();
+${NAMES_THAT_FIT}
+	const res = take(best);
+	if (res && top % USABLE >= 2) res.names = names;
 	if (!${readOnly}) return res || { found: false };
 	putBack();
-	return { found: false, taken: res ? res.taken : undefined };
+	return { found: false, taken: res ? res.taken : undefined, names: res ? res.names : undefined };
 })()`;
 }
 

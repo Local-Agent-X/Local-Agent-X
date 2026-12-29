@@ -201,6 +201,10 @@ export const approvedAsNamedOnly = (): boolean => currentCall.getStore()?.asName
  *  that may pay is found under its new name too: the owner is asked about that. */
 export const onlyAsNamed = (): boolean => { const call = currentCall.getStore(); return call?.asNamed === true && !(call.approved?.money && pressesAreJudged()); };
 
+/** The owner has said yes to a press that may pay, and is asked again when it would
+ *  now be another: a control of a similar name may be found, and is put to them. */
+export const asksAboutAnother = (): boolean => approvedAsNamedOnly() && !onlyAsNamed();
+
 /** Kept back for reading the page after a press, out of the call's time. */
 const AFTER_PRESS_MS = 4_000;
 /** Kept back from the ways that wait for the control, for the last one, which does not. */

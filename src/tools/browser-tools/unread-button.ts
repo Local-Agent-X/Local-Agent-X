@@ -28,7 +28,7 @@ import { actElement, parseActInstruction } from "./act-instruction.js";
 import { visibleName } from "./card-name.js";
 import { isPressed, pressTargetOf } from "./press-target.js";
 
-export type PageLook = () => Promise<Pick<BrowserObservation, "currentRefs" | "page">>;
+export type PageLook = () => Promise<Pick<BrowserObservation, "currentRefs" | "page" | "wasListed">>;
 /** Asks the page which control a selector finds (browser/selector-control.ts). */
 export type SelectorLook = (selector: string) => Promise<SelectorAnswer>;
 

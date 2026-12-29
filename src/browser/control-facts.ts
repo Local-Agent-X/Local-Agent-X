@@ -14,6 +14,7 @@ import { CLICKABLE_HELPERS, LISTED_CONTROLS } from "./extract-clickables.js";
 import { NAME_HELPERS } from "./extract-name.js";
 import { LINK_LEAVES } from "./link-leaves.js";
 import type { DurableRef } from "./observation-types.js";
+import { NotPressed } from "./single-press.js";
 
 export type ControlFacts = Pick<DurableRef, "name" | "wholeName" | "leaves" | "ids" | "tag" | "type" | "role" | "frameUrl" | "mark"> & {
   /** The language its document declares, where it was read from the page itself. */
@@ -79,5 +80,9 @@ const READ_MS = 6_000;
 export async function readInTime(read: () => Promise<ControlFacts | null>): Promise<ControlFacts | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), READ_MS); });
-  try { return await Promise.race([read().catch(() => null /* moving on: it cannot say */), late]); } finally { clearTimeout(timer); }
+  const orNothing = (e: unknown): null => {
+    if (e instanceof NotPressed) throw e; // it can say, and nothing would be pressed
+    return null; // moving on: it cannot say
+  };
+  try { return await Promise.race([read().catch(orNothing), late]); } finally { clearTimeout(timer); }
 }

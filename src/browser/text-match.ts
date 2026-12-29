@@ -8,11 +8,17 @@
  * And when the one called exactly that cannot be pressed (usable.ts), nothing is:
  * "Delete all" is not what "Delete" meant because "Delete" is off. The answer says
  * why it cannot, and which longer names there are, to choose from by name.
+ * Nor is anything when a longer name would be a guess (`unsureOf`): the agent was
+ * shown a control called exactly that, which is no longer here, or controls of
+ * different names fit its words equally well. One that alone has the words is
+ * pressed, and the answer says what it is called.
  * The answer says what the control taken is called when that is not the
  * words, and how many there were.
  */
 import { FACTS_HELPERS, type ControlFacts } from "./control-facts.js";
 import { sanitizeText } from "./observation-format.js";
+import { asksAboutAnother, NotPressed, sameName } from "./single-press.js";
+import { HIT_HELPERS } from "./press-point.js";
 import { USABLE_HELPERS } from "./usable.js";
 
 /** The words as whole, first and any part of a name, whatever the case and the line breaks. */
@@ -28,6 +34,8 @@ export interface TextPick {
   control: boolean;
   name: string;
   count: number;
+  /** What the controls that fit as well are called, each name once. */
+  names?: string[];
   /** Why none of the controls here can be pressed, when none can. */
   unusable?: string;
   /** The control taken, when it is one, for whoever judges it before it is pressed. */
@@ -60,9 +68,17 @@ ${FACTS_HELPERS}
 	const all = drawn.filter(pressable);
 	const controls = usableOnly ? all.filter((el) => !whyUnusable(pressable(el))) : all;
 	if (usableOnly && controls.length === 0) return { at: -1, control: false, name: "", count: 0, unusable: all.length > 0 ? whyUnusable(pressable(all[0])) : undefined };
-	const el = controls[0] || drawn[0];
+	// What something else lies over now may be behind a dialog: what is in front goes first.
+	const relatedHit = (() => { ${HIT_HELPERS} return { relatedHit, deepHit }; })();
+	const inFront = controls.filter((el) => {
+		const r = el.getBoundingClientRect(), doc = el.ownerDocument, x = r.left + r.width / 2, y = r.top + r.height / 2, view = doc.documentElement;
+		if (!doc.elementFromPoint || x < 0 || y < 0 || x >= view.clientWidth || y >= view.clientHeight) return true;
+		return relatedHit.relatedHit(pressable(el), relatedHit.deepHit(doc, x, y));
+	});
+	const free = inFront.length > 0 ? inFront : controls;
+	const el = free[0] || drawn[0];
 	if (!el) return { at: -1, control: false, name: "", count: 0 };
-	return { at: els.indexOf(el), control: controls.length > 0, name: calledBy(pressable(el) || el), count: new Set(controls.length ? controls.map(pressable) : drawn).size, taken: controls.length > 0 ? { ...factsOf(pressable(el)), pressed: pressedControls(el) } : undefined };
+	return { at: els.indexOf(el), control: controls.length > 0, name: calledBy(pressable(el) || el), count: new Set(controls.length ? controls.map(pressable) : drawn).size, names: [...new Set(free.map((el) => calledBy(pressable(el))))].slice(0, 6), taken: controls.length > 0 ? { ...factsOf(pressable(el)), pressed: pressedControls(el) } : undefined };
 `) as (els: unknown, usableOnly: boolean) => TextPick;
 
 /** Declares `longerNames(roots, words, sends)`: the controls whose name has the words and
@@ -97,4 +113,23 @@ export function exactUnusable(words: string, why: string, longer: unknown): stri
 export function takenFor(words: string, name: string | undefined, count = 1): string {
   const called = name !== undefined && !wordForms(words)[0].test(name) ? ` — its name is "${sanitizeText(name.length > 120 ? `${name.slice(0, 119)}…` : name)}"` : "";
   return called + (count > 1 ? ` — matched ${count} elements for "${words}", clicked the first visible — use a ref to target a specific one` : "");
+}
+
+const quoted = (names: readonly string[]): string => names.map((name) => `"${sanitizeText(name).slice(0, 120)}"`).join(", ");
+
+/** Why the controls called `names` are only a guess at what `words` mean, for the
+ *  agent; "" when they are not. `wasListed`: whether it was shown a control of
+ *  exactly that name. */
+export function unsureOf(words: string, names: readonly string[], wasListed: (name: string) => boolean = () => false): string {
+  const others = names.filter((name) => name !== "");
+  if (asksAboutAnother() || others.length === 0 || others.some((name) => sameName(name, words))) return "";
+  const choose = "If one of them is meant, press it by its whole name or its number.";
+  if (wasListed(words)) return `Nothing was pressed: the control called "${sanitizeText(words)}" is not found by its words now. What has them is called ${quoted(others)}. ${choose}`;
+  return others.length > 1 ? `Nothing was pressed: no control is called "${sanitizeText(words)}", and several have the words: ${quoted(others)}. ${choose}` : "";
+}
+
+/** The same, for whoever would press or judge what was found. */
+export function mustBeSure(words: string, names: readonly string[] | undefined, wasListed?: (name: string) => boolean): void {
+  const unsure = unsureOf(words, names ?? [], wasListed);
+  if (unsure) throw new NotPressed("unusable", unsure);
 }

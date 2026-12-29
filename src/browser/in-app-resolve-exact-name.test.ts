@@ -75,10 +75,9 @@ describe("click resolution prefers an exact name", () => {
 		expect([out.x, out.y]).toEqual([400, 340]);
 	});
 
-	it("still finds a control by part of its name when nothing is named exactly that", () => {
-		const out = run(resolutionScript(ref("Choose saved"), "click"));
-		expect(out.found).toBe(true);
-		expect([out.x, out.y]).toEqual([400, 36]);
+	it("finds nothing by part of a name when nothing is named exactly that", () => {
+		expect(run(resolutionScript(ref("Choose saved"), "click")).found).toBe(false);
+		expect(run(resolutionScript(ref("Choose saved key"), "click")).found).toBe(true);
 	});
 });
 

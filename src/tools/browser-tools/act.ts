@@ -20,7 +20,7 @@ import { sanitizeText } from "../../browser/observation-format.js";
 import { NotPressed } from "../../browser/single-press.js";
 import { exactUnusable } from "../../browser/text-match.js";
 import { ok, err, withMetadata } from "../result-helpers.js";
-import { actElement, exactButUnusable, parseActInstruction } from "./act-instruction.js";
+import { actElement, actUnsure, exactButUnusable, parseActInstruction } from "./act-instruction.js";
 
 // Co-drive preemption: the in-app backend refused because the human is driving
 // the view, signalled by the exact USER_TOOK_WHEEL text on the InteractionResult
@@ -42,7 +42,8 @@ export async function handleAct(
   if (!instruction) return err("'text' parameter required for act. Describe what to do: 'click the login button', 'fill search with cats'.");
 
   // Resolve against the FULL current element list, not snapshot()'s diff.
-  const refs = (await manager.observe()).currentRefs;
+  const seen = await manager.observe();
+  const refs = seen.currentRefs;
 
   const parsed = parseActInstruction(instruction, String(args.value || ""));
   const match = actElement(parsed, refs);
@@ -65,6 +66,8 @@ export async function handleAct(
     if (needles.length === 0) return err(`Say what to click, e.g. "click the Save button".`);
     const unusable = match && exactButUnusable(parsed, match, refs);
     if (unusable) return err(exactUnusable(match.name, unusable.why, unusable.longer));
+    const unsure = actUnsure(parsed, seen);
+    if (unsure) return err(unsure);
     if (match) {
       const result = await manager.clickByRef(match.id);
       return tagUserActive(result.ok

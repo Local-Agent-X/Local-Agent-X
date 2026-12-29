@@ -3,7 +3,8 @@
  * it means. act.ts carries it out and unread-button.ts asks first about the
  * element it would press, so both read it here.
  */
-import type { DurableRef } from "../../browser/observation-types.js";
+import type { BrowserObservation, DurableRef } from "../../browser/observation-types.js";
+import { unsureOf } from "../../browser/text-match.js";
 
 export type ActInstruction =
   | { kind: "fill"; field: string; value: string; needles: string[] }
@@ -53,10 +54,12 @@ const needlesOf = (phrase: string): string[] => phrase.split(" ").filter(w => w.
 /** Of the elements the words fit, one that is called exactly that, then one whose
  *  name begins with them, then the first listed ("Save" before "Save as draft").
  *  Of each, those that can be pressed as they are come first. */
-function bestNamed(words: string, fits: DurableRef[]): DurableRef | undefined {
-  const free = (list: DurableRef[]) => list.find((r) => !r.unusable) ?? list[0];
+const bestNamed = (words: string, fits: DurableRef[]): DurableRef | undefined => equallyNamed(words, fits)[0];
+/** All that fit as well as that one. */
+function equallyNamed(words: string, fits: DurableRef[]): DurableRef[] {
+  const free = (list: DurableRef[]) => { const usable = list.filter((r) => !r.unusable); return usable.length > 0 ? usable : list; };
   const named = (test: (name: string) => boolean) => free(fits.filter((r) => test(oneLine(r.name))));
-  return named((name) => name === words) ?? named((name) => name.startsWith(words)) ?? free(fits);
+  return [named((name) => name === words), named((name) => name.startsWith(words)), free(fits)].find((list) => list.length > 0) ?? [];
 }
 const oneLine = (name: string): string => name.replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -68,17 +71,33 @@ export function exactButUnusable(act: ActInstruction, match: DurableRef, refs: D
   return { why: match.unusable, longer: [...new Set(longer)].slice(0, 5) };
 }
 
+/** Why nothing is pressed for a click whose words are only a guess at the element
+ *  found (browser/text-match.ts `unsureOf`); "" when they are not. */
+export function actUnsure(act: ActInstruction, { currentRefs, wasListed }: Pick<BrowserObservation, "currentRefs" | "wasListed">): string {
+  if (act.kind !== "click") return "";
+  const names = [...new Set(clickFits(act, currentRefs).map((r) => r.name))];
+  // Of several that only hold the words somewhere, the first listed is meant.
+  return unsureOf(act.target, names.some((name) => oneLine(name).startsWith(act.target)) ? names : names.slice(0, 1), wasListed);
+}
+
 /** The listed element the instruction means, if any. */
 export function actElement(act: ActInstruction, refs: DurableRef[]): DurableRef | undefined {
   // At least one field word (>2 chars) in an input-like ref's name/role/type.
   if (act.kind === "fill") return bestNamed(act.field, refs.filter(r => FILL_ROLES.has(r.role) && act.needles.some(w => haystack(r).includes(w))));
   // A targetless click has no needles, and [].every() would match anything.
   if (act.kind !== "click" || act.needles.length === 0) return undefined;
+  return clickFits(act, refs)[0];
+}
+
+/** The elements a click's words fit equally well. */
+function clickFits(act: Extract<ActInstruction, { kind: "click" }>, refs: DurableRef[]): DurableRef[] {
+  if (act.needles.length === 0) return [];
   // Prefer a clickable-role ref; then fall back to ANY non-input ref whose
   // name/role matches every word. The fallback recovers clickables the role
   // set doesn't enumerate — icon buttons with an aria-label but no visible
   // text, treeitems, input[type=image] — which the old any-element match
   // clicked by ref and clickByText (visible-text only) cannot reach.
-  const fits = (roleFits: (role: string) => boolean) => bestNamed(act.target, refs.filter(r => roleFits(r.role) && act.needles.every(w => haystack(r).includes(w))));
-  return fits(role => CLICK_ROLES.has(role)) ?? fits(role => !FILL_ROLES.has(role));
+  const fits = (roleFits: (role: string) => boolean) => equallyNamed(act.target, refs.filter(r => roleFits(r.role) && act.needles.every(w => haystack(r).includes(w))));
+  const clickable = fits(role => CLICK_ROLES.has(role));
+  return clickable.length > 0 ? clickable : fits(role => !FILL_ROLES.has(role));
 }

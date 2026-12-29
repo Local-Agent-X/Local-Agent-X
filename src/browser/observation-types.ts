@@ -77,6 +77,9 @@ export interface BrowserObservation {
   /** The live control an action on ref `id` finds again when the page no longer
    *  lists that number, without acting on it. Undefined when there is none. */
   resolveRef?(id: number): DurableRef | undefined;
+  /** Whether a control of exactly this name was in the list the agent was shown,
+   *  now or in an earlier look at this site. */
+  wasListed?(name: string): boolean;
   /** Every current ref with inViewport===true, present on BOTH the initial and
    *  diff paths (unlike `full`, which is initial-only). observe.ts groups THIS
    *  into role buckets so a scroll — which adds nothing to the DOM, it just

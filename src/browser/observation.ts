@@ -17,6 +17,7 @@ import type { PageFacts } from "./page-facts.js";
 import { pendingDialogs } from "./dialog-handler.js";
 import { unlessDialog } from "./dialog-queue.js";
 import { formatDegraded, formatDialogs, formatIframes, formatObstructions, formatRef } from "./observation-format.js";
+import { sameName } from "./single-press.js";
 import type { DurableRef, ObservationDegradation, BrowserObservation, SerializedRegistry } from "./observation-types.js";
 
 import { createLogger } from "../logger.js";
@@ -174,6 +175,12 @@ export class ObservationRegistry {
     return match;
   }
 
+  /** Whether the agent was shown a control of exactly this name: a click by it is
+   *  for that control, not for one of a similar name. */
+  wasListed(name: string): boolean {
+    return [...this.refs.values(), ...this.retired.values()].some((ref) => sameName(ref.name, name));
+  }
+
   private retire(ref: DurableRef): void {
     const twins = listedWith(ref).filter((other) => other.role === ref.role && other.name === ref.name).map((other) => other.id);
     this.retired.set(ref.id, { signature: ref.signature, role: ref.role, name: ref.name, frame: frameKey(ref), twins });
@@ -201,7 +208,7 @@ export class ObservationRegistry {
       url, title: same ? this.lastTitle : "", isInitial: false, held: true, added: [], removed: [], changed: [],
       offscreenCount: currentRefs.length - viewport.length, totalCount: currentRefs.length, currentRefs, viewport, viewportChanged: false,
       obstructions: [], dialogs: pendingDialogs(page), crossOriginIframes: same ? this.lastFrames : [],
-      resolveRef: (id) => this.recoverStaleRef(id), ...(same && this.lastPage ? { page: this.lastPage } : {}),
+      resolveRef: (id) => this.recoverStaleRef(id), wasListed: (name) => this.wasListed(name), ...(same && this.lastPage ? { page: this.lastPage } : {}),
     };
   }
 
@@ -281,7 +288,7 @@ export class ObservationRegistry {
       offscreenCount,
       totalCount: newRefs.size,
       currentRefs: [...newRefs.values()],
-      resolveRef: (id) => this.recoverStaleRef(id),
+      resolveRef: (id) => this.recoverStaleRef(id), wasListed: (name) => this.wasListed(name),
       viewport,
       viewportChanged: !isInitial && viewportChanged,
       obstructions,

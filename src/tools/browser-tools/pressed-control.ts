@@ -18,8 +18,8 @@ import type { ControlFacts } from "../../browser/control-facts.js";
 import { factsOfSelected } from "../../browser/selector-control.js";
 import { parseKeyPress } from "../../browser/key-press.js";
 import { pressingKey } from "../../browser/press-guard.js";
-import { approvedAsNamed } from "../../browser/single-press.js";
-import { actElement, parseActInstruction } from "./act-instruction.js";
+import { approvedAsNamed, NotPressed } from "../../browser/single-press.js";
+import { actElement, actUnsure, parseActInstruction } from "./act-instruction.js";
 import { cardName, visibleName } from "./card-name.js";
 import { pressTargetOf, type PressTarget } from "./press-target.js";
 import type { PageLook, SelectorLook } from "./unread-button.js";
@@ -40,7 +40,10 @@ export async function pressedControl(target: PressTarget, look: PageLook, { find
     case "instruction": {
       const act = parseActInstruction(target.instruction, target.value);
       if (act.kind !== "click" || act.needles.length === 0) return null;
-      return actElement(act, (await look()).currentRefs) ?? take(act.target);
+      const seen = await look();
+      const unsure = actUnsure(act, seen);
+      if (unsure) throw new NotPressed("unusable", unsure);
+      return actElement(act, seen.currentRefs) ?? take(act.target);
     }
     case "selector": {
       const control = await find(target.selector);

@@ -39,7 +39,7 @@ import { resolutionScript, textSearchScript } from "./in-app-resolve-scripts.js"
 import { selectFillScript, stableFillScript } from "./in-app-fill-scripts.js";
 import { hasStableIds } from "./stable-ids.js";
 import { nowCalled, whyNone } from "./ref-fit.js";
-import { exactUnusable, takenFor } from "./text-match.js";
+import { exactUnusable, mustBeSure, takenFor, unsureOf } from "./text-match.js";
 import type { ControlFacts } from "./control-facts.js";
 import { approvedAsNamedOnly, checkTaken, markPress, reportPress, stillToPress, timeToPress, unseenPress } from "./single-press.js";
 import { PASSWORD_FIELD_REFUSAL, isPasswordFieldType } from "./password-field-rule.js";
@@ -437,14 +437,16 @@ export async function fillRefInApp(ctx: InAppActionContext, refId: number, value
 }
 
 /** What the page's search for a control by words came to (textSearchScript). */
-interface TextSearch { found?: boolean; taken?: ControlFacts; unusable?: string; longer?: unknown; role?: string; x: number; y: number; dpr: number; zoom: number; name?: string; note?: string }
+interface TextSearch { found?: boolean; taken?: ControlFacts; unusable?: string; longer?: unknown; names?: string[]; role?: string; x: number; y: number; dpr: number; zoom: number; name?: string; note?: string }
 
 /** The control `clickTextInApp` would press for these words as the page is, read
  *  and not pressed, with the page left where it was; null when there is none that
  *  can be pressed (a dialog lies over it), or only text that is
  *  in no control. One that comes later is judged when it is pressed. */
 export async function controlByTextInApp(ctx: InAppActionContext, text: string): Promise<ControlFacts | null> {
-	return ((await execChecked(ctx.viewId, textSearchScript(text, true))) as TextSearch | null)?.taken ?? null;
+	const search = (await execChecked(ctx.viewId, textSearchScript(text, true))) as TextSearch | null;
+	mustBeSure(text, search?.names, (name) => ctx.registry.wasListed(name));
+	return search?.taken ?? null;
 }
 
 export async function clickTextInApp(
@@ -458,6 +460,8 @@ export async function clickTextInApp(
 		const raw = await execChecked(ctx.viewId, textSearchScript(text));
 		const search = raw && typeof raw === "object" ? raw as TextSearch : null;
 		if (search?.found === true) {
+			const unsure = unsureOf(text, search.names ?? [], (name) => ctx.registry.wasListed(name));
+			if (unsure) return { ok: false, text: unsure };
 			checkTaken(search.taken);
 			const press = await clickAtPoint(ctx, { x: search.x, y: search.y, zoom: search.zoom, dpr: search.dpr });
 			if (press === "userActive") return userTookWheel();

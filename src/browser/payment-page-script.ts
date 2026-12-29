@@ -237,9 +237,9 @@ export function pressAtPoint(x: number, y: number): PressRead {
     root = shadowOf(el);
   }
   if (isFrame(tagOf(el))) {
-    // A frame drawn larger or smaller than it is laid out.
-    const r = boxOf(el), sx = r.width / el.offsetWidth || 1, sy = r.height / el.offsetHeight || 1;
-    inside = { x: (lx - r.left) / sx - el.clientLeft, y: (ly - r.top) / sy - el.clientTop };
+    // A frame drawn larger or smaller than it is laid out, its page past its border and padding.
+    const r = boxOf(el), sx = r.width / el.offsetWidth || 1, sy = r.height / el.offsetHeight || 1, pad = getComputedStyle(el);
+    inside = { x: (lx - r.left) / sx - el.clientLeft - (parseFloat(pad.paddingLeft) || 0), y: (ly - r.top) / sy - el.clientTop - (parseFloat(pad.paddingTop) || 0) };
   }
   return { ...(${PRESS})(el || htmlOf(own), "click"), at: inside };
 }`;

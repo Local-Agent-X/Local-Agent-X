@@ -153,16 +153,15 @@ describe("resolutionScript hit-test contract", () => {
 		expect(atPoint(out.x, out.y)).toBe(button);
 	});
 
-	it("clicks the centre anyway, and says so, when a benign overlapper covers every probe", () => {
+	it("presses nothing, and names the cover, when a small overlapper covers every probe", () => {
 		// An icon/ripple-style span with the link's whole footprint and no
-		// overlay markers: there is no clear point, so the click goes through it.
+		// overlay markers: there is no clear point, so nothing is pressed.
 		const link = el("a", { textContent: "purchase orders" });
 		const icon = el("span", { className: "btn-icon" });
 		const doc = fakeDocument({ byRole: [link], atPoint: () => icon });
-		const out = runResolution(mkRef(), doc) as { found: boolean; via?: string; through?: string };
-		expect(out.found).toBe(true);
-		expect(out.via).toBe("role");
-		expect(out.through).toBe("span.btn-icon");
+		const out = runResolution(mkRef(), doc) as { found: boolean; occluded: string[] };
+		expect(out.found).toBe(false);
+		expect(out.occluded).toContain("role:span.btn-icon");
 	});
 
 	it("still refuses when the overlapper is overlay-like even if geometrically small", () => {
@@ -347,11 +346,13 @@ describe("same-origin iframe descent (Stripe/embedded-editor/consent-in-iframe c
 		// Icon-sized element sitting mostly WITHIN the target's main-page rect
 		// (400,300,80,20): ≤2× area, ≥50% inside — benign, click proceeds.
 		const icon = el("span", { rect: { left: 430, top: 302, width: 20, height: 16 } });
-		const doc = fakeDocument({ byRole: [], atPoint: () => icon, frames: [frame] });
+		const atPoint = (x: number, y: number) => (x >= 430 && x < 450 && y >= 302 && y < 318 ? icon : frame);
+		const doc = fakeDocument({ byRole: [], atPoint, frames: [frame] });
 		const out = runResolution(mkRef({ frameUrl: "https://pay.example/embed" }), doc) as {
 			found: boolean; via?: string; x?: number; y?: number;
 		};
-		expect(out).toMatchObject({ found: true, via: "role", x: 440, y: 310 });
+		expect(out).toMatchObject({ found: true, via: "role" });
+		expect(atPoint(out.x!, out.y!)).toBe(frame);
 	});
 
 	it("click_text skips a frame match covered by a main-document layer", () => {

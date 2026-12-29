@@ -77,7 +77,7 @@ export const ACC_EXACT_SRC = `(el, lname) => {
  * only when what is there now proves to be the ref, never on position alone.
  * In-page source.
  */
-const COORDS_STRATEGY_SRC = `({ p, roots, isRefs, vis, acc, ROLE_SEL, lname, env, describe, occluded }) => {
+const COORDS_STRATEGY_SRC = `({ p, roots, isRefs, vis, acc, ROLE_SEL, lname, env, describe, occluded, finish, hold }) => {
 	// Stored cx/cy are MAIN-page coords (extract.ts offsets frame rects).
 	// If the point lands on an iframe element, descend into its document at
 	// frame-local coords so identity verification sees the REAL target, not
@@ -109,7 +109,10 @@ const COORDS_STRATEGY_SRC = `({ p, roots, isRefs, vis, acc, ROLE_SEL, lname, env
 	const roleSel = p.role && ROLE_SEL[p.role];
 	const idEl = roleSel ? (el.closest && el.closest(roleSel)) : el;
 	if (lname && idEl && vis(idEl) && acc(idEl).includes(lname) && isRefs(idEl)) {
+		// In a frame the stored point is only near the control: it is measured again.
+		if (idEl.ownerDocument === roots[0].doc && roots[0].frameEl) return finish(idEl, roots[0], "coords");
 		const e = env();
+		hold(idEl, null, p.cx, p.cy);
 		return { found: true, via: "coords", x: p.cx, y: p.cy, w: p.cw, h: p.ch, dpr: e.dpr, zoom: e.zoom,
 			tag: el.tagName || "", type: ((el.getAttribute && el.getAttribute("type")) || "").toLowerCase(),
 			editable: el.isContentEditable === true };
@@ -121,65 +124,34 @@ const COORDS_STRATEGY_SRC = `({ p, roots, isRefs, vis, acc, ROLE_SEL, lname, env
 /**
  * How a strategy's candidate becomes the chain's answer: scrolled into view,
  * re-measured, hit-tested in its own document and, for a frame, in the main
- * one, then reported as the point to act on, or recorded in `occluded` and
- * refused. In-page source declaring `finish`; it reads the script's `p`,
- * `occluded`, `env` and `describe` and the occlusion and frame helpers.
+ * one (pointOn), then reported as the point to act on, or recorded in
+ * `occluded` and refused. In-page source declaring `finish`; it reads the
+ * script's `p`, `occluded` and `env` and the occlusion and frame helpers.
  */
 const LAND_CANDIDATE_SRC = `	// p.mark: tag the element this chain settled on, so a caller that acts by
 	// selector (the vault fill) reaches exactly it.
-	const finish = (el, root, via, px, py) => {
-		const res = finishCore(el, root, via, px, py);
+	const finish = (el, root, via) => {
+		const res = finishCore(el, root, via);
 		if (res && res.found && p.mark != null && el.setAttribute) el.setAttribute("data-lax-ref", String(p.mark));
 		return res;
 	};
-	const finishCore = (el, root, via, px, py) => {
+	const finishCore = (el, root, via) => {
 		// behavior:"instant" is load-bearing: with a page-level scroll-behavior:
 		// smooth, scrollIntoView animates and the synchronous re-measure below
 		// runs MID-FLIGHT — the hit-test lands on whatever is passing through
 		// that point and every strategy false-positives as "occluded".
 		if (el.scrollIntoView) el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-		const r = el.getBoundingClientRect();
-		let x = typeof px === "number" ? px : r.left + r.width / 2;
-		let y = typeof py === "number" ? py : r.top + r.height / 2;
-		let hit = root.doc.elementFromPoint(x, y);
-		let through;
-		if (!relatedHit(el, hit) && p.op === "click" && benignOverlap(hit, r, root.doc)) {
-			// A cosmetic sibling took the centre, and a real click would land on
-			// IT: move to a point of the target it leaves clear. Only when it
-			// covers every probe is the centre clicked anyway, and the result
-			// names what the click went through.
-			const clear = clearPointIn(el, r, root.doc);
-			if (clear) { x = clear.x; y = clear.y; hit = clear.hit; } else through = describe(hit);
-		}
-		// Frame offset AFTER the scroll — the iframe's rect moves with it.
-		const o = frameOffset(root);
-		// F1 guard: a frame candidate scrollIntoView could not bring into the
-		// MAIN viewport (offscreen/clipped/hidden iframe) must fall through,
-		// not report a "clicked" that landed in dead air.
-		if (mainViewportMiss(root, x + o.dx, y + o.dy)) {
-			occluded.push(via + ":offscreen-frame(" + ((x + o.dx) | 0) + "," + ((y + o.dy) | 0) + ")");
-			return null;
-		}
-		// The frame-local hit-test above cannot see a MAIN-document layer over
-		// the iframe (modal/backdrop/toast) — re-hit-test the final main-page
-		// point in the main document and name the occluder on refusal.
-		const cover = frameCover(root, x + o.dx, y + o.dy,
-			{ left: r.left + o.dx, top: r.top + o.dy, width: r.width, height: r.height });
-		if (!cover.ok) {
-			occluded.push(via + ":covered-frame:" + describe(cover.hit));
-			return null;
-		}
-		if (!through && !relatedHit(el, hit)) {
-			occluded.push(via + ":" + describe(hit));
+		const at = pointOn(el, root, p.op === "click");
+		if (at.why) {
+			occluded.push(via + ":" + at.why);
 			return null;
 		}
 		const e = env();
-		const res = { found: true, via, x: x + o.dx, y: y + o.dy, w: r.width, h: r.height, dpr: e.dpr, zoom: e.zoom,
+		hold(el, null, at.x, at.y);
+		return { found: true, via, x: at.x, y: at.y, w: at.w, h: at.h, dpr: e.dpr, zoom: e.zoom,
 			tag: el.tagName || "",
 			type: ((el.getAttribute && el.getAttribute("type")) || "").toLowerCase(),
 			editable: el.isContentEditable === true };
-		if (through) res.through = through;
-		return res;
 	};`;
 
 /**
@@ -187,8 +159,8 @@ const LAND_CANDIDATE_SRC = `	// p.mark: tag the element this chain settled on, s
  * name → tag and name → address → a longer name (ref-search.ts), in the ref's own
  * document, then the stored point (click only). Each candidate is scrolled into
  * view, re-measured, and hit-tested with its document's elementFromPoint; a
- * click whose centre a cosmetic sibling took moves to a clear point of the
- * candidate (OCCLUSION_HELPERS), and an occluded candidate is recorded in
+ * click whose centre something small took moves to a clear point of the
+ * candidate (pointOn, OCCLUSION_HELPERS), and an occluded candidate is recorded in
  * `occluded`: no other control is clicked in its place. Returns
  * {found:true, via, key?, now?, x, y, w, h, dpr, zoom, tag, type, editable} (CSS
  * px, MAIN-page viewport-relative) or {found:false, occluded, unclear?,
@@ -235,14 +207,6 @@ ${FRAME_HELPERS}
 		menuitem: '[role="menuitem"]',
 		tab: '[role="tab"]',
 	};
-	// Name the occluder — "occluded" alone sent the model blaming the site.
-	const describe = (n) => {
-		if (!n) return "nothing";
-		let d = (n.tagName || "?").toLowerCase();
-		if (n.id) d += "#" + n.id;
-		else if (typeof n.className === "string" && n.className.trim()) d += "." + n.className.trim().split(/\\s+/)[0];
-		return d;
-	};
 ${LAND_CANDIDATE_SRC}
 	if (roots.length === 0) return { found: false, occluded, frameGone: true };
 	const searched = (${SEARCH_SRC})({ p, root: roots[0], offset: frameOffset(roots[0]), land: finish, fitting });
@@ -251,7 +215,7 @@ ${LAND_CANDIDATE_SRC}
 	if (p.op === "click" && p.cw > 0 && p.ch > 0) {
 		const atPoint = ${COORDS_STRATEGY_SRC};
 		const isRefs = (el) => fitting([el], p, { by: "role", sameTag: false }).same === true;
-		const hit = atPoint({ p, roots, isRefs, vis, acc, ROLE_SEL, lname, env, describe, occluded });
+		const hit = atPoint({ p, roots, isRefs, vis, acc, ROLE_SEL, lname, env, describe, occluded, finish, hold });
 		if (hit) return hit;
 	}
 	return { found: false, occluded, called: searched.called };
@@ -354,23 +318,11 @@ ${bestPicks(commitsByName(text))}
 		// re-measure below (same hazard as resolutionScript's finish()).
 		if (${readOnly}) remember(el);
 		if (el.scrollIntoView) el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-		const r = el.getBoundingClientRect();
-		let x = r.left + r.width / 2, y = r.top + r.height / 2;
-		const hit = root.doc.elementFromPoint(x, y);
-		if (!relatedHit(el, hit)) {
-			if (!benignOverlap(hit, r, root.doc)) continue;
-			// A cosmetic sibling took the centre and would take the click: use a
-			// point of the target it leaves clear when there is one.
-			const clear = clearPointIn(el, r, root.doc);
-			if (clear) { x = clear.x; y = clear.y; }
-		}
-		const o = frameOffset(root); // AFTER the scroll — the frame rect moves with it
-		if (mainViewportMiss(root, x + o.dx, y + o.dy)) continue; // offscreen frame — never a dead-air click
-		// A main-document overlay above the iframe is invisible to the
-		// frame-local hit-test — skip the candidate, same as in-frame occlusion.
-		if (!frameCover(root, x + o.dx, y + o.dy,
-			{ left: r.left + o.dx, top: r.top + o.dy, width: r.width, height: r.height }).ok) continue;
-		const res = { found: true, role: roleOf(el), name: calledBy(pressable(el) || el), taken: takenOf(el), x: x + o.dx, y: y + o.dy,
+		const control = pressable(el);
+		const at = pointOn(el, root, true, control);
+		if (at.why) continue; // covered, or in dead air: never clicked blind
+		if (!${readOnly}) hold(el, control, at.x, at.y);
+		const res = { found: true, role: roleOf(el), name: calledBy(control || el), taken: takenOf(el), x: at.x, y: at.y,
 			dpr: (typeof devicePixelRatio === "number" && devicePixelRatio) || 1,
 			zoom: (typeof visualViewport !== "undefined" && visualViewport && visualViewport.scale) || 1 };
 		if (tied > 1) res.note = 'matched ' + tied + ' elements for "' + ${JSON.stringify(text)} + '", clicked the first visible — use a ref to target a specific one';

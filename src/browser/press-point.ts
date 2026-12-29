@@ -3,8 +3,8 @@
  * whatever is drawn there: with a "Subscribe now" lying exactly over "Place your
  * order", it subscribes. So before one is sent the page is asked what lies at the
  * point, and it is sent only when that is the control, something inside it, its
- * own label, or an element the control lies in that holds no other control (a
- * drawn checkbox over the real one). Otherwise nothing is pressed, and the
+ * own label, or, for a box to tick or type in, an element it lies in that holds
+ * no other control (a drawn checkbox over the real one). Otherwise nothing is pressed, and the
  * answer names what covers the control.
  *
  * Page scripts are source text here: a function's own source is not what was
@@ -13,7 +13,7 @@
 import { LINK_LEAVES } from "./link-leaves.js";
 import type { Control } from "./ref-control.js";
 
-/** `deepHit`, `relatedHit` and `describe`, for a script that runs in the page. */
+/** `deepHit`, `relatedHit`, `describe`, `boxOf`, `outOf` and `into`, for a script that runs in the page. */
 export const HIT_HELPERS = LINK_LEAVES + String.raw`
 	const CONTROLS = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [onclick], [contenteditable=""], [contenteditable="true"], ' +
 		['button', 'link', 'menuitem', 'tab', 'option', 'checkbox', 'radio', 'switch', 'textbox', 'combobox'].map((r) => '[role="' + r + '"]').join(', ');
@@ -47,9 +47,33 @@ export const HIT_HELPERS = LINK_LEAVES + String.raw`
 		}
 		// Around the control: a card's own link or handler would take the click, and the control none.
 		const pressesItself = () => !!hit.closest('a[href], button, summary, [role="link"], [role="button"]') || handledAround(hit);
+		// A press beside a button or a link is none: only a box to tick or type in is drawn over by what it lies in.
+		if (!(el.matches && el.matches('input, select, textarea, [role="checkbox"], [role="radio"], [role="switch"], [role="textbox"], [role="combobox"]'))) return false;
 		for (let n = el; n; n = hostAround(n)) if (hit.contains && hit.contains(n)) return !pressesItself() && !holdsAnother(hit, el);
 		return false;
 	};
+	// Where a click aims at: the box, or of words that run over several lines the longest one's.
+	const boxOf = (el) => {
+		const lines = el.getClientRects ? [...el.getClientRects()] : [];
+		return lines.length > 1 && getComputedStyle(el).display === "inline" ? lines.reduce((a, b) => (b.width * b.height > a.width * a.height ? b : a)) : el.getBoundingClientRect();
+	};
+	// How a frame draws its page: past its border and padding, and larger or smaller
+	// than it is laid out. Null when it, or what it lies in, is turned or mirrored.
+	const drawnBy = (frame) => {
+		const css = typeof getComputedStyle === "function" ? getComputedStyle : () => ({});
+		for (let n = frame; n && n.nodeType === 1; n = n.parentElement || hostAround(n)) {
+			const s = css(n), m = /^matrix\(([^)]*)\)$/.exec(s.transform || "");
+			const [a, b, c, d] = m ? m[1].split(",").map(Number) : [1, 0, 0, 1];
+			if (/^matrix3d/.test(s.transform || "") || Math.abs(b) > 1e-6 || Math.abs(c) > 1e-6 || a <= 0 || d <= 0) return null;
+			if (s.rotate && s.rotate !== "none") return null;
+		}
+		const r = frame.getBoundingClientRect(), s = css(frame);
+		return { left: r.left, top: r.top, sx: (frame.offsetWidth && r.width / frame.offsetWidth) || 1, sy: (frame.offsetHeight && r.height / frame.offsetHeight) || 1,
+			dx: (frame.clientLeft || 0) + (parseFloat(s.paddingLeft) || 0), dy: (frame.clientTop || 0) + (parseFloat(s.paddingTop) || 0) };
+	};
+	// A point of the frame's own page in the page around it, and the way back.
+	const outOf = (frame, x, y) => { const f = drawnBy(frame); return f && { x: f.left + (f.dx + x) * f.sx, y: f.top + (f.dy + y) * f.sy }; };
+	const into = (frame, x, y) => { const f = drawnBy(frame); return f && { x: (x - f.left) / f.sx - f.dx, y: (y - f.top) / f.sy - f.dy }; };
 	// Name what lies there: "covered" alone sent the model blaming the site.
 	const describe = (n) => {
 		if (!n) return "nothing";
@@ -66,7 +90,7 @@ export type PressPoint = { x: number; y: number } | { by: string; gone?: boolean
 /** The middle of `el`, looked at from its own document and from every document around it. */
 export const PRESS_POINT_SRC = `(el) => {
 ${HIT_HELPERS}
-	const middle = () => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, empty: !(r.width > 0 && r.height > 0) }; };
+	const middle = () => { const r = boxOf(el); return { x: r.left + r.width / 2, y: r.top + r.height / 2, empty: !(r.width > 0 && r.height > 0) }; };
 	if (el.isConnected === false) return { by: "", gone: true };
 	let at = middle();
 	let hit = at.empty ? null : deepHit(el.ownerDocument, at.x, at.y);
@@ -82,8 +106,9 @@ ${HIT_HELPERS}
 		let frame = null;
 		try { frame = win && win.frameElement; } catch { return { by: "a frame of another site" }; }
 		if (!frame) return { x, y };
-		const f = frame.getBoundingClientRect();
-		x += f.left + (frame.clientLeft || 0); y += f.top + (frame.clientTop || 0);
+		const out = outOf(frame, x, y);
+		if (!out) return { by: "a frame drawn at an angle" };
+		({ x, y } = out);
 		const over = deepHit(frame.ownerDocument, x, y);
 		if (over !== frame) return { by: describe(over) };
 		win = frame.ownerDocument.defaultView;

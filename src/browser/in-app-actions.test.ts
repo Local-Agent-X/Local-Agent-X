@@ -170,6 +170,14 @@ describe("clickRefInApp — resolution + real input", () => {
 		expect(vi.mocked(browserExec).mock.calls.filter(([, s]) => s.includes("ROLE_SEL")).length).toBe(3);
 	});
 
+	it("does not look again when several fit: the number might come back as another of the name", async () => {
+		vi.mocked(browserExec).mockResolvedValue({ found: false, occluded: [], unclear: 2 });
+		const res = await clickRefInApp(makeCtx(makeRef()), 1);
+		expect(res.ok).toBe(false);
+		expect(res.text).toContain("2 controls are called that and nothing tells them apart");
+		expect(vi.mocked(browserExec).mock.calls.filter(([, script]) => script.includes("ROLE_SEL")).length).toBe(2);
+	});
+
 	it("refuses a blind click when every strategy misses (all passes)", async () => {
 		vi.mocked(browserExec).mockResolvedValue({ found: false, occluded: ["coords"] });
 		const res = await clickRefInApp(makeCtx(makeRef()), 1);

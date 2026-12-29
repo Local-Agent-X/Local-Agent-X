@@ -8,6 +8,7 @@ import type { Obstruction } from "./modal-detector.js";
 import type { CapturedDialog } from "./dialog-handler.js";
 import type { IframeInfo } from "./iframe-detector.js";
 import type { StableIds } from "./stable-ids.js";
+import type { FramePlace } from "./ref-frame.js";
 import type { PageFacts } from "./page-facts.js";
 
 export interface DurableRef {
@@ -15,6 +16,8 @@ export interface DurableRef {
   signature: string;
   role: string;
   name: string;
+  /** Only the beginning of the control's name is in `name` (extract-name.ts). */
+  nameCut?: boolean;
   tag: string;
   type: string;
   xpath: string;
@@ -32,9 +35,14 @@ export interface DurableRef {
    *  no meaningful state. */
   state?: { checked?: boolean; disabled?: boolean; filled?: boolean };
   /** Set when the element lives inside a same-origin iframe. Carries the
-   *  iframe's `src` URL (or "" for srcdoc / about:blank). actions.ts
-   *  uses this to scope locators into the right Playwright Frame. */
+   *  iframe's `src` URL (or "" for srcdoc / about:blank). */
   frameUrl?: string;
+  /** Which document it is in (ref-frame.ts); absent when that is not known. */
+  frame?: FramePlace;
+  /** How many controls of its document had its role and name (ref-fit.ts). */
+  alike?: number;
+  /** Why it cannot be pressed as it is, when that is certain (usable.ts). */
+  unusable?: string;
   /** A link that only goes to another page (link-leaves.ts). */
   leaves?: boolean;
 }

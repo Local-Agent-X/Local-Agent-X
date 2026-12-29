@@ -32,9 +32,11 @@
  */
 
 import type { DurableRef } from "./observation.js";
-import { EXACT_MATCH_HELPER, FRAME_HELPERS, OCCLUSION_HELPERS } from "./in-app-script-helpers.js";
-import { stableSelectors } from "./stable-ids.js";
-import { ROW_HELPERS, rowOfName } from "./ref-row.js";
+import { FRAME_HELPERS, OCCLUSION_HELPERS } from "./in-app-script-helpers.js";
+import { FITTING_SRC } from "./ref-fit.js";
+import { SEARCH_SRC, searchFacts } from "./ref-search.js";
+import { LONGER_NAMES, PRESSABLE_HELPERS } from "./text-match.js";
+import { USABLE_HELPERS } from "./usable.js";
 
 /**
  * The in-page name-match accumulator, as a shared source string so the resolver
@@ -69,50 +71,11 @@ export const ACC_EXACT_SRC = `(el, lname) => {
 }`;
 
 /**
- * The role+name and visible-text strategies of the resolution chain, as one
- * in-page function: each runs twice, first for an element whose name IS the
- * ref's name, then for one whose name merely contains it (ACC_EXACT_SRC says
- * why). Returns the first candidate `finish` accepts, or null. In-page source.
- */
-const NAME_STRATEGIES_SRC = `({ p, roots, vis, finish, acc, accExact, ROLE_SEL, lname, lnameNorm }) => {
-	const firstHit = (selector, named, via, skip) => {
-		for (const root of roots) {
-			for (const el of root.doc.querySelectorAll(selector)) {
-				if (!vis(el) || !named(el) || (skip && skip(el))) continue;
-				const hit = finish(el, root, via);
-				if (hit) return hit;
-				break; // this root's first candidate failed its hit-test: try the next root
-			}
-		}
-		return null;
-	};
-	if (p.role && p.name && ROLE_SEL[p.role]) {
-		for (const named of [(el) => accExact(el, lnameNorm), (el) => acc(el).includes(lname)]) {
-			const hit = firstHit(ROLE_SEL[p.role], named, "role");
-			if (hit) return hit;
-		}
-	}
-	if (p.op === "click" && p.name) {
-		// A container whose child also carries the name is not the target: the child is.
-		const hasNamedChild = (el) => [...el.children].some((c) => (c.textContent || "").toLowerCase().includes(lname));
-		const textPasses = [
-			(el) => (el.textContent || "").replace(/\\s+/g, " ").trim().toLowerCase() === lnameNorm,
-			(el) => (el.textContent || "").toLowerCase().includes(lname),
-		];
-		for (const named of textPasses) {
-			const hit = firstHit("a,button,[role],label,summary,span,div,li,td,th", named, "text", hasNamedChild);
-			if (hit) return hit;
-		}
-	}
-	return null;
-}`;
-
-/**
  * The last strategy, a click at the point the snapshot recorded: accepted
  * only when what is there now proves to be the ref, never on position alone.
  * In-page source.
  */
-const COORDS_STRATEGY_SRC = `({ p, vis, acc, ROLE_SEL, lname, env, describe, occluded }) => {
+const COORDS_STRATEGY_SRC = `({ p, roots, isRefs, vis, acc, ROLE_SEL, lname, env, describe, occluded }) => {
 	// Stored cx/cy are MAIN-page coords (extract.ts offsets frame rects).
 	// If the point lands on an iframe element, descend into its document at
 	// frame-local coords so identity verification sees the REAL target, not
@@ -122,7 +85,8 @@ const COORDS_STRATEGY_SRC = `({ p, vis, acc, ROLE_SEL, lname, env, describe, occ
 	for (let hops = 0; hops < 2 && el && (el.tagName === "IFRAME" || el.tagName === "FRAME"); hops++) {
 		let idoc = null;
 		try { idoc = el.contentDocument; } catch { /* cross-origin */ }
-		if (!idoc) break;
+		// Only the ref's own frame, when the snapshot said which that is.
+		if (!idoc || (p.frame && idoc !== roots[0].doc)) break;
 		const fr = el.getBoundingClientRect();
 		lx -= fr.left; ly -= fr.top;
 		el = idoc.elementFromPoint(lx, ly);
@@ -135,17 +99,14 @@ const COORDS_STRATEGY_SRC = `({ p, vis, acc, ROLE_SEL, lname, env, describe, occ
 	}
 	// Every earlier strategy (role+name, text, xpath) missed, so this
 	// pixel is UNVERIFIED after a re-layout. Accept a blind coords click
-	// ONLY on positive identity: the stored name must actually appear on
-	// the hit's role-matching container (known role) or the hit itself
-	// (unknown/absent role), and that element must be visible. No stored
-	// name, or the name isn't there → reject. Over-reject re-snapshots
-	// (safe); a blind click on an unverified hit lands on whatever
-	// unrelated control now sits at the point. (Residual: a container
-	// whose HIDDEN subtree text contains the generic name as a substring
-	// can still over-accept — narrow, name-anchored; see LIVE-VERIFY.)
+	// ONLY on positive identity: the hit's role-matching container (known
+	// role) or the hit itself (unknown/absent role) must be visible and be
+	// called what the ref is (ref-fit.ts). No stored name, or another one →
+	// reject. Over-reject re-snapshots (safe); a blind click on an unverified
+	// hit lands on whatever unrelated control now sits at the point.
 	const roleSel = p.role && ROLE_SEL[p.role];
 	const idEl = roleSel ? (el.closest && el.closest(roleSel)) : el;
-	if (lname && idEl && vis(idEl) && acc(idEl).includes(lname)) {
+	if (lname && idEl && vis(idEl) && acc(idEl).includes(lname) && isRefs(idEl)) {
 		const e = env();
 		return { found: true, via: "coords", x: p.cx, y: p.cy, w: p.cw, h: p.ch, dpr: e.dpr, zoom: e.zoom,
 			tag: el.tagName || "", type: ((el.getAttribute && el.getAttribute("type")) || "").toLowerCase(),
@@ -220,47 +181,35 @@ const LAND_CANDIDATE_SRC = `	// p.mark: tag the element this chain settled on, s
 	};`;
 
 /**
- * The whole ref resolution chain in ONE round-trip: EXACT stable identifier →
- * role+name → visible text (click only) → XPath → stored coords (click only),
- * each strategy searching the ref's frame roots (main document for main-frame
- * refs). Each candidate is scrolled into view, re-measured, and hit-tested with
- * its document's elementFromPoint; a click whose centre a cosmetic sibling
- * took moves to a clear point of the candidate (OCCLUSION_HELPERS), and an
- * occluded candidate is recorded in `occluded` and the chain falls through
- * instead of blind-clicking. Returns
- * {found:true, via, key?, x, y, w, h, dpr, zoom, tag, type, editable} (CSS px,
- * MAIN-page viewport-relative) or {found:false, occluded}.
- *
- * The exact strategy leads because everything after it is a GUESS: role+name
- * matches a fuzzy label substring, text matches rendered content, xpath is an
- * index path that rots on re-render, coords rot on re-layout. When the element
- * published a durable identifier (stable-ids.ts) there is nothing to guess at.
+ * The whole search for a ref's control in ONE round-trip: identifier → role and
+ * name → tag and name → address → a longer name (ref-search.ts), in the ref's own
+ * document, then the stored point (click only). Each candidate is scrolled into
+ * view, re-measured, and hit-tested with its document's elementFromPoint; a
+ * click whose centre a cosmetic sibling took moves to a clear point of the
+ * candidate (OCCLUSION_HELPERS), and an occluded candidate is recorded in
+ * `occluded`: no other control is clicked in its place. Returns
+ * {found:true, via, key?, now?, x, y, w, h, dpr, zoom, tag, type, editable} (CSS
+ * px, MAIN-page viewport-relative) or {found:false, occluded, unclear?,
+ * frameGone?}.
  */
 export function resolutionScript(ref: DurableRef, op: "click" | "fill", mark?: number | string): string {
 	const params = JSON.stringify({
 		mark,
-		role: ref.role,
-		name: ref.name,
-		xpath: ref.xpath,
-		frameUrl: ref.frameUrl,
-		exact: stableSelectors(ref.ids, ref.tag),
+		...searchFacts(ref),
 		cx: ref.rect.x,
 		cy: ref.rect.y,
 		cw: ref.rect.width,
 		ch: ref.rect.height,
 		op,
-		row: rowOfName(ref.name),
 	});
 	return `(() => {
 	const p = ${params};
 	const occluded = [];
 	const lname = (p.name || "").toLowerCase();
-	const lnameNorm = lname.replace(/\\s+/g, " ").trim();
-	const byName = ${NAME_STRATEGIES_SRC};
+	const fitting = ${FITTING_SRC};
 ${OCCLUSION_HELPERS}
 ${FRAME_HELPERS}
-${EXACT_MATCH_HELPER}
-	const roots = rootsForRef(p.frameUrl);
+	const roots = rootsForRef(p);
 	const env = () => ({
 		dpr: (typeof devicePixelRatio === "number" && devicePixelRatio) || 1,
 		zoom: (typeof visualViewport !== "undefined" && visualViewport && visualViewport.scale) || 1,
@@ -273,7 +222,6 @@ ${EXACT_MATCH_HELPER}
 		return s.visibility !== "hidden" && s.display !== "none";
 	};
 	const acc = ${ACC_MATCH_SRC};
-	const accExact = ${ACC_EXACT_SRC};
 	const ROLE_SEL = {
 		button: 'button,[role="button"],input[type="button"],input[type="submit"],input[type="reset"]',
 		link: 'a[href],[role="link"]',
@@ -294,46 +242,32 @@ ${EXACT_MATCH_HELPER}
 		return d;
 	};
 ${LAND_CANDIDATE_SRC}
-	${ROW_HELPERS}
-	// A textless control the snapshot named by its row is only that row's
-	// control (ref-row.ts): a list that re-rendered since must not hand the
-	// click to the neighbour now sitting at the old point.
-	const sameRow = (el) => !p.row || (el.textContent || "").trim() !== "" || rowMatches(rowContext(el), p.row);
-	if (p.exact && p.exact.length) {
-		const hit = exactMatch(roots, p.exact, (el) => vis(el) && sameRow(el), finish, p.cx, p.cy);
-		if (hit) return hit;
-	}
-	{
-		const hit = byName({ p, roots, vis, finish, acc, accExact, ROLE_SEL, lname, lnameNorm });
-		if (hit) return hit;
-	}
-	if (p.xpath) {
-		for (const root of roots) {
-			try {
-				const el = root.doc.evaluate(p.xpath, root.doc, null, 9, null).singleNodeValue;
-				if (el && vis(el) && sameRow(el)) {
-					const hit = finish(el, root, "xpath");
-					if (hit) return hit;
-				}
-			} catch { /* stale xpath */ }
-		}
-	}
+	if (roots.length === 0) return { found: false, occluded, frameGone: true };
+	const searched = (${SEARCH_SRC})({ p, root: roots[0], offset: frameOffset(roots[0]), land: finish, fitting });
+	if (!searched.none) return searched;
+	if (searched.unclear) return { found: false, occluded, unclear: searched.unclear };
 	if (p.op === "click" && p.cw > 0 && p.ch > 0) {
 		const atPoint = ${COORDS_STRATEGY_SRC};
-		const hit = atPoint({ p, vis, acc, ROLE_SEL, lname, env, describe, occluded });
+		const isRefs = (el) => fitting([el], p, { by: "role", sameTag: false }).same === true;
+		const hit = atPoint({ p, roots, isRefs, vis, acc, ROLE_SEL, lname, env, describe, occluded });
 		if (hit) return hit;
 	}
 	return { found: false, occluded };
 })()`;
 }
 
-/** clickByText search across the main document AND same-origin frames:
- *  clickable elements first (exact matches preferred), then any innermost
- *  visible element containing the text. Occluded candidates are skipped,
- *  never blind-clicked. Returned x/y are MAIN-page coords. */
+/** clickByText search across the main document AND same-origin frames, in the
+ *  order text-match.ts gives: a control called exactly that, one whose name
+ *  begins with the words, one that has them, then any innermost visible element
+ *  with the text. Occluded candidates are skipped, never blind-clicked, and only
+ *  the best kind of match is tried. Returned x/y are MAIN-page coords. */
 export function textSearchScript(text: string): string {
 	return `(() => {
-	const q = ${JSON.stringify(text)}.toLowerCase();
+	const flat = (s) => (s || "").replace(/\\s+/g, " ").trim().toLowerCase();
+	const q = flat(${JSON.stringify(text)});
+${PRESSABLE_HELPERS}
+${USABLE_HELPERS}
+${LONGER_NAMES}
 ${OCCLUSION_HELPERS}
 ${FRAME_HELPERS}
 	const roots = [{ doc: document, frameEl: null }].concat(sameOriginRoots());
@@ -345,30 +279,38 @@ ${FRAME_HELPERS}
 		const s = getComputedStyle(el);
 		return s.visibility !== "hidden" && s.display !== "none";
 	};
-	const leafText = (el) => (el.textContent || "").trim().toLowerCase();
+	const leafText = (el) => flat(el.textContent);
+	const innermost = (el) => { for (const c of el.children) if (flat(c.textContent).includes(q)) return false; return true; };
 	const roleOf = (el) => ((el.getAttribute && el.getAttribute("role")) || ({ A: "link", BUTTON: "button" })[el.tagName] || "");
 	const picks = [];
+	// One that cannot be pressed as it is comes after all that can.
+	const USABLE = 10;
+	const why = (el) => whyUnusable(pressable(el) || el, true);
+	const free = (el) => (why(el) ? 0 : USABLE);
 	for (const root of roots) {
 		for (const el of root.doc.querySelectorAll(CLICKABLE)) {
 			if (!vis(el)) continue;
 			const t = leafText(el);
 			if (!t.includes(q)) continue;
-			picks.push([t === q ? 5 : 2, el, root]);
+			picks.push([(t === q ? 5 : t.startsWith(q) ? 3 : 2) + free(el), el, root]);
 		}
 	}
-	if (picks.length === 0) {
+	if (!picks.some((pk) => pk[0] === 5 + USABLE)) {
+		const marked = picks.length > 0;
 		for (const root of roots) {
 			for (const el of root.doc.querySelectorAll("*")) {
 				if (!vis(el)) continue;
 				const t = leafText(el);
-				if (!t.includes(q)) continue;
-				let inner = false;
-				for (const c of el.children) if ((c.textContent || "").toLowerCase().includes(q)) { inner = true; break; }
-				if (!inner) picks.push([t === q ? 3 : 0, el, root]);
+				if (!t.includes(q) || !innermost(el)) continue;
+				if (t === q && pressable(el)) picks.push([4 + free(el), el, root]); // drawn as a control, not marked up as one
+				else if (!marked) picks.push([t === q ? 1 : 0, el, root]);
 			}
 		}
 	}
 	picks.sort((a, b) => b[0] - a[0]);
+	// Called exactly that, and not to be pressed: no longer name is taken for it.
+	const exact = picks.find((pk) => pk[0] % USABLE >= 4);
+	if (exact && !picks.some((pk) => pk[0] >= 4 + USABLE)) return { found: false, unusable: why(exact[1]), longer: longerNames(roots.map((root) => root.doc), ${JSON.stringify(text)}, true) };
 	// On a tie at the top score the DOM order carries no signal — prefer a
 	// candidate already in its viewport so the click is predictable, and warn
 	// the model the match was ambiguous so it can disambiguate with a ref.
@@ -376,7 +318,7 @@ ${FRAME_HELPERS}
 	const tied = picks.filter((pk) => pk[0] === top).length;
 	const inVp = (e, dd) => { const r = e.getBoundingClientRect(); const de = dd.documentElement; const vw = (de && de.clientWidth) || 1; const vh = (de && de.clientHeight) || 1; return r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw; };
 	if (tied > 1) picks.sort((a, b) => (b[0] - a[0]) || ((inVp(b[1], b[2].doc) ? 1 : 0) - (inVp(a[1], a[2].doc) ? 1 : 0)));
-	for (const pick of picks) {
+	for (const pick of picks.filter((pk) => pk[0] === top)) {
 		const el = pick[1];
 		const root = pick[2];
 		// instant: a smooth-scrolling page would animate past the synchronous
@@ -398,7 +340,7 @@ ${FRAME_HELPERS}
 		// frame-local hit-test — skip the candidate, same as in-frame occlusion.
 		if (!frameCover(root, x + o.dx, y + o.dy,
 			{ left: r.left + o.dx, top: r.top + o.dy, width: r.width, height: r.height }).ok) continue;
-		const res = { found: true, role: roleOf(el), x: x + o.dx, y: y + o.dy,
+		const res = { found: true, role: roleOf(el), name: calledBy(pressable(el) || el), x: x + o.dx, y: y + o.dy,
 			dpr: (typeof devicePixelRatio === "number" && devicePixelRatio) || 1,
 			zoom: (typeof visualViewport !== "undefined" && visualViewport && visualViewport.scale) || 1 };
 		if (tied > 1) res.note = 'matched ' + tied + ' elements for "' + ${JSON.stringify(text)} + '", clicked the first visible — use a ref to target a specific one';

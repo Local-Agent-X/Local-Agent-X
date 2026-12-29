@@ -10,9 +10,8 @@
  * Page scripts are source text here: a function's own source is not what was
  * written once a build step has been over it.
  */
-import type { Locator } from "playwright";
 import { LINK_LEAVES } from "./link-leaves.js";
-import type { DurableRef } from "./observation-types.js";
+import type { Control } from "./ref-control.js";
 
 /** `deepHit`, `relatedHit` and `describe`, for a script that runs in the page. */
 export const HIT_HELPERS = LINK_LEAVES + String.raw`
@@ -62,12 +61,13 @@ export const HIT_HELPERS = LINK_LEAVES + String.raw`
 `;
 
 /** Where a click presses an element, in the main page's viewport (CSS px), or what lies there instead. */
-export type PressPoint = { x: number; y: number } | { by: string };
+export type PressPoint = { x: number; y: number } | { by: string; gone?: boolean };
 
 /** The middle of `el`, looked at from its own document and from every document around it. */
 export const PRESS_POINT_SRC = `(el) => {
 ${HIT_HELPERS}
 	const middle = () => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, empty: !(r.width > 0 && r.height > 0) }; };
+	if (el.isConnected === false) return { by: "", gone: true };
 	let at = middle();
 	let hit = at.empty ? null : deepHit(el.ownerDocument, at.x, at.y);
 	if (!hit && !at.empty && el.scrollIntoView) {
@@ -96,15 +96,16 @@ const pressPoint = new Function("el", `return (${PRESS_POINT_SRC})(el);`) as (el
 const READ_TIMEOUT_MS = 1_000;
 
 /** The same for a control external Chrome found; null when the page cannot say. */
-export async function pressPointOf(control: Locator): Promise<PressPoint | null> {
-  try { return await control.evaluate(pressPoint, undefined, { timeout: READ_TIMEOUT_MS }); } catch { return null; /* gone, or the page is moving on */ }
+export async function pressPointOf(control: Control): Promise<PressPoint | null> {
+  const read = control.evaluate(pressPoint).catch(() => null); // gone, or the page is moving on
+  return Promise.race([read, new Promise<null>((resolve) => { setTimeout(() => resolve(null), READ_TIMEOUT_MS).unref?.(); })]);
 }
 
 /** `(els, ref, alone)`: which of `els` stands at the ref's address, else holds the
  *  point it was drawn at; -1 when neither says. `alone`: they were found by the
  *  address, and one is enough. */
 export const OWN_SRC = `(els, ref, alone) => {
-	const doc = els[0].ownerDocument;
+	const doc = els[0].ownerDocument || document;
 	const addressed = [];
 	try {
 		const found = doc.evaluate(ref.xpath, doc, null, 7, null);
@@ -118,21 +119,3 @@ export const OWN_SRC = `(els, ref, alone) => {
 	const there = els.filter((el) => { const r = el.getBoundingClientRect(); return x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height; });
 	return there.length === 1 ? els.indexOf(there[0]) : -1;
 }`;
-const ownOf = new Function("els", "of", `return (${OWN_SRC})(els, of.ref, of.alone);`) as (els: unknown, of: { ref: Pick<DurableRef, "xpath" | "rect">; alone: boolean }) => number;
-
-/** The ref's own control, for a click at its point. `called`: what was found by
- *  its identifiers and by its exact name, best first. Several may share a name,
- *  so the first of them is not it; null when it cannot be told which is. */
-export async function ownControl(ref: DurableRef, called: Locator[], address: Locator): Promise<Locator | null> {
-  const of = { ref: { xpath: ref.xpath, rect: ref.rect }, alone: false };
-  let any = false;
-  for (const found of called) {
-    if ((await found.count()) === 0) continue;
-    any = true;
-    const at = await found.evaluateAll(ownOf, of);
-    if (at >= 0) return found.nth(at);
-  }
-  if (any || !ref.xpath || (await address.count()) === 0) return null;
-  const at = await address.evaluateAll(ownOf, { ...of, alone: true });
-  return at >= 0 ? address.nth(at) : null;
-}

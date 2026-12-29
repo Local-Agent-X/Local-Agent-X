@@ -255,6 +255,26 @@ describe("recoverStaleRef — remapping a stale id after a page re-render", () =
     expect(reg.recoverStaleRef(1)).toBeUndefined();
   });
 
+  it("refuses the control that was listed beside it by the same name, now that it is the only one", async () => {
+    const reg = new ObservationRegistry();
+    const twin = { ...SUBMIT, signature: "button|Submit|BUTTON|footer" };
+    mockExtract.mockResolvedValueOnce([SUBMIT, twin]);
+    await reg.observe(page);
+    mockExtract.mockResolvedValueOnce([twin]);
+    await reg.observe(page);
+    expect(reg.recoverStaleRef(1)).toBeUndefined();
+    expect(reg.recoverStaleRef(2)?.id).toBe(2);
+  });
+
+  it("refuses one of the same name in another frame", async () => {
+    const reg = new ObservationRegistry();
+    mockExtract.mockResolvedValueOnce([{ ...SUBMIT, frameUrl: "/pay" }]);
+    await reg.observe(page);
+    mockExtract.mockResolvedValueOnce([{ ...SUBMIT, signature: "button|Submit|BUTTON|footer", frameUrl: "/news" }]);
+    await reg.observe(page);
+    expect(reg.recoverStaleRef(1)).toBeUndefined();
+  });
+
   it("returns undefined for an id that never existed", async () => {
     const reg = new ObservationRegistry();
     mockExtract.mockResolvedValueOnce([SUBMIT]);

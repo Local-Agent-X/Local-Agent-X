@@ -33,6 +33,7 @@ import { decisionRequiresPrompt, getRiskDecision } from "../../approval-decision
 import { boundAgentBrowser, boundAgentReadOnlyTrusted } from "../../session/agent-binding.js";
 import { blockedSiteOf, blockedSiteRefusal } from "../../agents/personal-browser.js";
 import { rowOfName } from "../../browser/ref-row.js";
+import { approvedAsNamed } from "../../browser/single-press.js";
 import { blocked, declined, needsUser } from "../result-helpers.js";
 import { cardName, visibleName } from "./card-name.js";
 import { unreadControlOf } from "./unread-control.js";
@@ -225,7 +226,8 @@ export async function agentCommitGate(
    *  name the app cannot read. A kind it reads in English is asked as ever. */
   unreadAllowed = false,
 ): Promise<ToolResult | null> {
-  if (!boundAgentBrowser(sessionId) || userGrantOf(args) !== undefined) return null;
+  if (!boundAgentBrowser(sessionId)) return null;
+  if (userGrantOf(args) !== undefined) { approvedAsNamed(); return null; }
   const site = siteOf(pageUrl);
   const page = withRecovered(args, look);
   const says = await namedAsk(action, args, site, sessionId, page) ?? (unreadAllowed ? null : await unreadAsk(action, args, site, sessionId, page, find));
@@ -246,7 +248,7 @@ export async function agentCommitGate(
     consent: says.consent,
     emit: onEvent as (event: ServerEvent) => void,
   });
-  if (outcome.approved) return null;
+  if (outcome.approved) { approvedAsNamed(); return null; }
   return declined(
     `The user did not approve pressing "${says.label}" on ${site}; it was not pressed. Do not press it another way. Ask them what they want.`,
     { layer: "browser-agent-commit", browserStatus: "declined" },

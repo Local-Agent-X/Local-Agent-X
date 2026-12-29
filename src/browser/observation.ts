@@ -100,6 +100,17 @@ export function __resetRefIdsForTest(): void {
   nextRefId = 1;
 }
 
+/** The refs each ref was listed with. A search for one that is no longer called
+ *  what it was must not take another control of the same list for it (ref-fit.ts). */
+const listings = new WeakMap<DurableRef, ReadonlyMap<number, DurableRef>>();
+function rememberListing(refs: ReadonlyMap<number, DurableRef>): void {
+  for (const ref of refs.values()) listings.set(ref, refs);
+}
+/** The other controls of the look `ref` is from; none when that is not known. */
+export function listedWith(ref: DurableRef): DurableRef[] {
+  return [...(listings.get(ref)?.values() ?? [])].filter((other) => other.id !== ref.id);
+}
+
 export class ObservationRegistry {
   private refs = new Map<number, DurableRef>();
   private signatureToRef = new Map<string, number>();
@@ -110,7 +121,7 @@ export class ObservationRegistry {
    *  id the model is still holding onto after the page re-rendered. Cleared
    *  on reset() — a tombstone must never remap across an origin change or a
    *  wedge recovery, where "same role+name" can be a different control. */
-  private retired = new Map<number, { signature: string; role: string; name: string }>();
+  private retired = new Map<number, { signature: string; role: string; name: string; frame: string; twins: number[] }>();
   /** Bumped on every reset. A scan that was in flight when a reset happened
    *  (wedge recovery abandons the hung scan, then resets this registry) must
    *  NOT commit its stale refs over the clean state when it finally settles —
@@ -150,7 +161,8 @@ export class ObservationRegistry {
     if (bySignature !== undefined) return this.refs.get(bySignature);
     let match: DurableRef | undefined;
     for (const ref of this.refs.values()) {
-      if (ref.role !== t.role || ref.name !== t.name) continue;
+      // One that was listed beside it by the same name was another control then.
+      if (ref.role !== t.role || ref.name !== t.name || frameKey(ref) !== t.frame || t.twins.includes(ref.id)) continue;
       if (match) return undefined;
       match = ref;
     }
@@ -158,7 +170,8 @@ export class ObservationRegistry {
   }
 
   private retire(ref: DurableRef): void {
-    this.retired.set(ref.id, { signature: ref.signature, role: ref.role, name: ref.name });
+    const twins = listedWith(ref).filter((other) => other.role === ref.role && other.name === ref.name).map((other) => other.id);
+    this.retired.set(ref.id, { signature: ref.signature, role: ref.role, name: ref.name, frame: frameKey(ref), twins });
     if (this.retired.size > RETIRED_REF_CAP) {
       for (const key of this.retired.keys()) {
         if (this.retired.size <= RETIRED_REF_CAP) break;
@@ -293,8 +306,12 @@ export class ObservationRegistry {
           xpath: el.xpath,
           ids: el.ids,
           leaves: el.leaves,
+          nameCut: el.nameCut,
+          frame: el.frame,
+          alike: el.alike,
+          unusable: el.unusable,
+          frameUrl: el.frameUrl,
           lastSeen: this.observationCount,
-          ...(el.frameUrl !== undefined ? { frameUrl: el.frameUrl } : {}),
         };
         if (prev.name !== el.name || prev.role !== el.role || prev.state?.checked !== el.state?.checked) {
           changed.push({ before: prev, after: ref });
@@ -311,10 +328,14 @@ export class ObservationRegistry {
           xpath: el.xpath,
           ids: el.ids,
           leaves: el.leaves,
+          nameCut: el.nameCut,
+          frame: el.frame,
+          alike: el.alike,
+          unusable: el.unusable,
+          frameUrl: el.frameUrl,
           inViewport: el.inViewport,
           rect: el.rect,
           lastSeen: this.observationCount,
-          ...(el.frameUrl !== undefined ? { frameUrl: el.frameUrl } : {}),
         };
         this.signatureToRef.set(el.signature, ref.id);
         added.push(ref);
@@ -332,6 +353,7 @@ export class ObservationRegistry {
     }
 
     this.refs = newRefs;
+    rememberListing(newRefs);
     return { prevRefs, newRefs, added, removed, changed };
   }
 
@@ -401,11 +423,15 @@ export class ObservationRegistry {
       // advance the shared counter past it even if `nextId` is stale/absent.
       advanceRefIdFloor(r.id + 1);
     }
+    rememberListing(this.refs);
     if (typeof s.nextId === "number") advanceRefIdFloor(s.nextId);
     this.observationCount = typeof s.observationCount === "number" ? s.observationCount : 0;
     this.lastUrl = typeof s.lastUrl === "string" ? s.lastUrl : "";
   }
 }
+
+/** The document a ref is in, by its address. */
+const frameKey = (ref: DurableRef): string => ref.frameUrl ?? "page";
 
 function safeOrigin(url: string): string {
   try { return new URL(url).origin; } catch { return ""; }

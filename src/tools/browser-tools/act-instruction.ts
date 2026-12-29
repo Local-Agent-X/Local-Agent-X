@@ -50,10 +50,28 @@ export function parseActInstruction(instruction: string, value = ""): ActInstruc
 
 const needlesOf = (phrase: string): string[] => phrase.split(" ").filter(w => w.length > 2);
 
+/** Of the elements the words fit, one that is called exactly that, then one whose
+ *  name begins with them, then the first listed ("Save" before "Save as draft").
+ *  Of each, those that can be pressed as they are come first. */
+function bestNamed(words: string, fits: DurableRef[]): DurableRef | undefined {
+  const free = (list: DurableRef[]) => list.find((r) => !r.unusable) ?? list[0];
+  const named = (test: (name: string) => boolean) => free(fits.filter((r) => test(oneLine(r.name))));
+  return named((name) => name === words) ?? named((name) => name.startsWith(words)) ?? free(fits);
+}
+const oneLine = (name: string): string => name.replace(/\s+/g, " ").trim().toLowerCase();
+
+/** Why nothing is pressed for a click: the element called exactly what the words
+ *  say cannot be pressed (browser/usable.ts). With the longer names to choose from. */
+export function exactButUnusable(act: ActInstruction, match: DurableRef, refs: DurableRef[]): { why: string; longer: string[] } | null {
+  if (act.kind !== "click" || !match.unusable || oneLine(match.name) !== act.target) return null;
+  const longer = refs.filter((r) => !r.unusable && !FILL_ROLES.has(r.role) && oneLine(r.name) !== act.target && oneLine(r.name).includes(act.target)).map((r) => r.name);
+  return { why: match.unusable, longer: [...new Set(longer)].slice(0, 5) };
+}
+
 /** The listed element the instruction means, if any. */
 export function actElement(act: ActInstruction, refs: DurableRef[]): DurableRef | undefined {
   // At least one field word (>2 chars) in an input-like ref's name/role/type.
-  if (act.kind === "fill") return refs.find(r => FILL_ROLES.has(r.role) && act.needles.some(w => haystack(r).includes(w)));
+  if (act.kind === "fill") return bestNamed(act.field, refs.filter(r => FILL_ROLES.has(r.role) && act.needles.some(w => haystack(r).includes(w))));
   // A targetless click has no needles, and [].every() would match anything.
   if (act.kind !== "click" || act.needles.length === 0) return undefined;
   // Prefer a clickable-role ref; then fall back to ANY non-input ref whose
@@ -61,6 +79,6 @@ export function actElement(act: ActInstruction, refs: DurableRef[]): DurableRef 
   // set doesn't enumerate — icon buttons with an aria-label but no visible
   // text, treeitems, input[type=image] — which the old any-element match
   // clicked by ref and clickByText (visible-text only) cannot reach.
-  return refs.find(r => CLICK_ROLES.has(r.role) && act.needles.every(w => haystack(r).includes(w)))
-    ?? refs.find(r => !FILL_ROLES.has(r.role) && act.needles.every(w => haystack(r).includes(w)));
+  const fits = (roleFits: (role: string) => boolean) => bestNamed(act.target, refs.filter(r => roleFits(r.role) && act.needles.every(w => haystack(r).includes(w))));
+  return fits(role => CLICK_ROLES.has(role)) ?? fits(role => !FILL_ROLES.has(role));
 }

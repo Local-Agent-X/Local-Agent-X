@@ -106,7 +106,7 @@ export async function uploadRefInApp(ctx: InAppActionContext, refId: number, fil
 			// BE one (observed under a label's name): one identity pass before
 			// giving up.
 			how = (await markFileInput(ctx, ref, mark)) ?? "";
-			if (!how) return failedWithSnapshot(ctx, ref, hit.occluded ?? []);
+			if (!how) return failedWithSnapshot(ctx, ref, hit);
 			target = { kind: "input" };
 		}
 	}

@@ -59,10 +59,11 @@ export function pressPage(plan: PagePlan) {
   /** Input handed to the engine: it waits its turn, however long. */
   const input = async () => { await answers(); land(); await answers(); };
   const loc = {
-    evaluateAll: async () => { await answers(); return 0; },
     first: () => loc, nth: () => loc, count: async () => { await answers(); return 1; }, scrollIntoViewIfNeeded: async () => {}, textContent: async () => "Pay", boundingBox: async () => null,
-    // Read with a time limit it is asked what lies at the control's middle (press-point.ts); without one, whether it is a file input.
-    evaluate: async (_fn: unknown, _arg?: unknown, read?: { timeout: number }) => { await answers(); return !read ? false : plan.under ? { by: plan.under } : { x: 5, y: 5 }; }, click: ({ timeout }: { timeout: number }) => click(timeout),
+    // Asked for the control among what was found (by ref, by text), and what lies at its middle (press-point.ts).
+    evaluateAll: async (_fn: unknown, of?: unknown) => { await answers(); return of ? { at: [0], same: true } : { at: 0, control: true, name: "Place your order", count: 1 }; },
+    elementHandle: async () => loc,
+    evaluate: async (fn: unknown) => { await answers(); return !String(fn).includes("deepHit") ? false : plan.under ? { by: plan.under } : { x: 5, y: 5 }; }, click: ({ timeout }: { timeout: number }) => click(timeout),
   };
   const page = {
     on: (event: string, handler: (dialog: Dialog) => void) => { if (event === "dialog") onDialog = handler; },

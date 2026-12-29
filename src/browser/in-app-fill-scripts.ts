@@ -23,32 +23,20 @@
 import type { DurableRef } from "./observation.js";
 import { FRAME_HELPERS, nativeValueSetStmt, selectOptionMatchExpr } from "./in-app-script-helpers.js";
 import { stableSelectors } from "./stable-ids.js";
+import { FITTING_SRC } from "./ref-fit.js";
+import { SEARCH_SRC, searchFacts } from "./ref-search.js";
 
 /** <select> fill: CDP parity — never typed; .value + input/change events.
- *  Searches the ref's frame roots (main document for main-frame refs). */
+ *  The dropdown is the ref's own (ref-fit.ts), found as the chain found it. */
 export function selectFillScript(ref: DurableRef, value: string): string {
-	const params = JSON.stringify({ xpath: ref.xpath, name: ref.name, frameUrl: ref.frameUrl, value });
+	const params = JSON.stringify({ ...searchFacts(ref), value });
 	return `(() => {
 	const p = ${params};
 ${FRAME_HELPERS}
-	const roots = rootsForRef(p.frameUrl);
-	let el = null;
-	if (p.xpath) {
-		for (const root of roots) {
-			try { el = root.doc.evaluate(p.xpath, root.doc, null, 9, null).singleNodeValue; } catch { /* stale */ }
-			if (el && el.tagName === "SELECT") break;
-			el = null;
-		}
-	}
-	if (!el) {
-		const lname = (p.name || "").toLowerCase();
-		outer: for (const root of roots) {
-			for (const c of root.doc.querySelectorAll("select")) {
-				const acc = (((c.getAttribute("aria-label") || "") + " " + (c.name || "") + " " + (c.id || ""))).toLowerCase();
-				if (!lname || acc.includes(lname)) { el = c; break outer; }
-			}
-		}
-	}
+	const roots = rootsForRef(p);
+	const found = roots.length ? (${SEARCH_SRC})({ p, root: roots[0], offset: frameOffset(roots[0]), fitting: ${FITTING_SRC},
+		land: (el) => (el.tagName === "SELECT" ? { el } : null) }) : {};
+	const el = found.el;
 	if (!el || el.tagName !== "SELECT") return { ok: false, error: "not-found" };
 	const match = ${selectOptionMatchExpr("[...el.options]", "p.value")};
 	if (!match) return { ok: false, error: "no-matching-option" };
@@ -70,11 +58,11 @@ ${FRAME_HELPERS}
  * same contract as the A1 selector fill.
  */
 export function stableFillScript(ref: DurableRef, value: string): string {
-	const params = JSON.stringify({ exact: stableSelectors(ref.ids, ref.tag), frameUrl: ref.frameUrl, value });
+	const params = JSON.stringify({ exact: stableSelectors(ref.ids, ref.tag), frameUrl: ref.frameUrl, frame: ref.frame, value });
 	return `(() => {
 	const p = ${params};
 ${FRAME_HELPERS}
-	const roots = rootsForRef(p.frameUrl);
+	const roots = rootsForRef(p);
 	for (const s of p.exact) {
 		for (const root of roots) {
 			let el = null;

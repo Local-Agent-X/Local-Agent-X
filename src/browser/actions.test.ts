@@ -15,6 +15,9 @@ function fakePage(clickable: boolean): { page: Page; clickTimeouts: number[] } {
   const clickTimeouts: number[] = [];
   const loc = {
     first() { return loc; },
+    nth() { return loc; },
+    async elementHandle() { return loc; },
+    async evaluateAll() { return { at: 0, control: true, name: "", count: 1 }; },
     async count() { return 1; },
     async scrollIntoViewIfNeeded() { /* immediate */ },
     click({ timeout }: { timeout: number }) {
@@ -76,6 +79,8 @@ function fakeLocatorPage(matches: Record<string, Array<{ x: number; y: number }>
   const locatorFor = (sel: string, index: number) => ({
     first: () => locatorFor(sel, 0),
     nth: (i: number) => locatorFor(sel, i),
+    async elementHandle() { return locatorFor(sel, index); },
+    async evaluateAll() { return { at: (matches[sel] ?? []).map((_, i) => i), same: true }; },
     async getAttribute(name: string) { return name === "type" && passwordSels.includes(sel) ? "password" : null; },
     async count() { return (matches[sel] ?? []).length; },
     async boundingBox() {
@@ -96,6 +101,9 @@ function fakeLocatorPage(matches: Record<string, Array<{ x: number; y: number }>
   const fuzzyLocator = (label: string) => {
     const loc = {
       first: () => loc,
+      nth: () => loc,
+      async elementHandle() { return loc; },
+      async evaluateAll() { return { at: [0], same: true }; },
       async getAttribute() { return null; },
       async count() { fuzzy.push(label); return 1; },
       async fill(value: string) { filled.push({ sel: label, index: 0, value }); },

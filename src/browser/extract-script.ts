@@ -23,6 +23,9 @@
 import { TEST_ID_ATTRS, STABLE_ID_MAX_LEN } from "./stable-ids.js";
 import { CANDIDATES_MAX, CLICKABLE_CANDIDATES, CLICKABLE_HELPERS } from "./extract-clickables.js";
 import { ADDRESS_HELPERS } from "./extract-address.js";
+import { NAME_HELPERS } from "./extract-name.js";
+import { FRAME_PLACE_SRC } from "./ref-frame.js";
+import { USABLE_HELPERS } from "./usable.js";
 import { LINK_LEAVES } from "./link-leaves.js";
 
 export const EXTRACTOR_SCRIPT = `(function(args) {
@@ -35,70 +38,12 @@ export const EXTRACTOR_SCRIPT = `(function(args) {
     '[role="searchbox"], [role="textbox"], [contenteditable="true"], ' +
     '[onclick], [tabindex]:not([tabindex="-1"])';
 
-  const interactiveTagMap = {
-    BUTTON: 'button', A: 'link', SELECT: 'combobox', TEXTAREA: 'textbox',
-  };
-
-  function computeRole(el) {
-    const explicit = el.getAttribute('role');
-    if (explicit) return explicit;
-    const tag = el.tagName;
-    if (tag === 'INPUT') {
-      const t = el.type || 'text';
-      if (t === 'submit' || t === 'button' || t === 'reset') return 'button';
-      if (t === 'checkbox') return 'checkbox';
-      if (t === 'radio') return 'radio';
-      if (t === 'range') return 'slider';
-      return 'textbox';
-    }
-    if (interactiveTagMap[tag]) return interactiveTagMap[tag];
-    if (el.getAttribute('contenteditable') === 'true') return 'textbox';
-    return '';
-  }
-
-  // An element inside a same-origin iframe belongs to the FRAME's document.
-  // Resolving its label / id-uniqueness against the main \`document\` (as this
-  // extractor used to) looks in the wrong tree entirely: iframe fields lost
-  // their label-derived names and never qualified for an id-anchored XPath, so
-  // they fell back to an 8-deep index path that rots on the first re-render.
-  // That is half of why the Shopventory PO iframe was unaddressable.
-  const docOf = (el) => el.ownerDocument || document;
-
-  function computeName(el) {
-    // Accessible name per WAI ARIA precedence.
-    const doc = docOf(el);
-    const aria = el.getAttribute('aria-label');
-    if (aria) return aria.trim();
-    const labelledBy = el.getAttribute('aria-labelledby');
-    if (labelledBy) {
-      const ids = labelledBy.split(/\\s+/);
-      const parts = ids.map(id => (doc.getElementById(id) || {}).textContent || '').filter(Boolean);
-      if (parts.length) return parts.join(' ').trim();
-    }
-    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') {
-      if (el.id) {
-        const label = doc.querySelector('label[for="' + CSS.escape(el.id) + '"]');
-        if (label && label.textContent) return label.textContent.trim().slice(0, 80);
-      }
-      if (el.placeholder) return el.placeholder.trim();
-      if (el.value && (el.type === 'submit' || el.type === 'button')) return el.value.trim();
-      if (el.name) return el.name.trim();
-    }
-    const text = (el.textContent || '').trim().replace(/\\s+/g, ' ');
-    if (text) return text.slice(0, 80);
-    const title = el.getAttribute('title');
-    if (title) return title.trim();
-    const alt = el.getAttribute('alt');
-    if (alt) return alt.trim();
-    return '';
-  }
-
+${NAME_HELPERS}
 ${ADDRESS_HELPERS}
 
-  // The element's DURABLE identity, as opposed to computeName's fuzzy label.
+  // The element's DURABLE identity, as opposed to the fuzzy label it is listed by.
   // Mirrors stable-ids.ts (TEST_ID_ATTRS / STABLE_ID_MAX_LEN are injected from
   // it so the extractor and the selector builder cannot drift apart).
-  const TEST_ID_ATTRS = ${JSON.stringify(TEST_ID_ATTRS)};
   const ID_MAX = ${STABLE_ID_MAX_LEN};
   const idValue = (el, attr) => {
     const raw = el.getAttribute && el.getAttribute(attr);
@@ -217,17 +162,20 @@ ${ADDRESS_HELPERS}
   // every fill/click strategy queried the main frame's xpath/role/text,
   // and the coords fallback clicked iframe-local coords on the main
   // page. Result: "all resolution strategies failed."
+  const placeAmong = ${FRAME_PLACE_SRC};
   const collectRoots = () => {
-    const roots = [{ doc: document, frameUrl: undefined, offsetX: 0, offsetY: 0, idCounts: idCountsFor(document) }];
-    const frames = document.querySelectorAll('iframe, frame');
-    for (const f of frames) {
+    const roots = [{ doc: document, frame: 'page', frameUrl: undefined, offsetX: 0, offsetY: 0, idCounts: idCountsFor(document) }];
+    const frames = [...document.querySelectorAll('iframe, frame')];
+    const srcOf = (f) => f.getAttribute('src') || '';
+    for (const [index, f] of frames.entries()) {
       try {
         const doc = f.contentDocument;
         if (!doc) continue;
         const fr = f.getBoundingClientRect();
         roots.push({
           doc,
-          frameUrl: f.getAttribute('src') || '',
+          frame: placeAmong(frames.map(srcOf), index),
+          frameUrl: srcOf(f),
           offsetX: fr.x,
           offsetY: fr.y,
           idCounts: idCountsFor(doc),
@@ -238,6 +186,7 @@ ${ADDRESS_HELPERS}
   };
 
 ${CLICKABLE_HELPERS}
+${USABLE_HELPERS}
 ${LINK_LEAVES}
 
   // Track each element's source root so we can stamp frameUrl and offset
@@ -275,23 +224,7 @@ ${LINK_LEAVES}
     const root = rootByEl.get(el);
     const styled = styledClickable.has(el);
     const role = computeRole(el) || (styled ? 'button' : '');
-    let name = computeName(el);
-    // A control with no name of its own (an icon, an unlabelled button) is
-    // named from its test hook and icon classes, and says which row it acts
-    // on: nine identical icons are nine refs, never one.
-    if (!name) name = fallbackName(el, TEST_ID_ATTRS);
-    const textless = !(el.textContent || '').trim();
-    if (textless && (styled || role === 'button' || role === 'link' || role === 'menuitem')) {
-      const row = rowContext(el);
-      if (row) name = name ? name + ' · ' + row : row;
-    }
-    // Hard scrub: for password inputs, never let the real value leak into the
-    // snapshot name. Even if autofill populated the field and something in the
-    // name-resolution chain picked up the raw value, force it to the neutral
-    // label 'Password'.
-    if (el.tagName === 'INPUT' && el.type === 'password') {
-      name = 'Password';
-    }
+    const { name, cut } = listedName(el, role, styled);
     if (!role && !name) continue;
     if (!name && role === 'link') continue;  // anonymous link, not useful
 
@@ -315,7 +248,7 @@ ${LINK_LEAVES}
     const ids = computeIds(el, root);
     const entry = {
       role,
-      name: name.replace(/\\s+/g, ' ').trim().slice(0, 120),
+      name: shownName(name),
       tag: el.tagName,
       type: el.type || '',
       xpath: computeXPath(el, root),
@@ -328,13 +261,27 @@ ${LINK_LEAVES}
         height: Math.round(rect.height),
       },
     };
-    if (root && root.frameUrl !== undefined) entry.frameUrl = root.frameUrl;
+    if (cut) entry.nameCut = true;
+    entry.frame = root.frame;
+    const unusable = whyUnusable(el, args.sends);
+    if (unusable) entry.unusable = unusable;
+    entry.alike = root;
+    if (root.frameUrl !== undefined) entry.frameUrl = root.frameUrl;
     if (ids) entry.ids = ids;
     if (linkLeaves(el)) entry.leaves = true;
     const state = computeState(el);
     if (state) entry.state = state;
     out.push(entry);
   }
+
+  // How many a document has of each name, before those of one signature become one.
+  const called = (entry) => entry.role + '|' + entry.name;
+  const alike = new Map();
+  for (const entry of out) {
+    const names = alike.get(entry.alike) || alike.set(entry.alike, new Map()).get(entry.alike);
+    names.set(called(entry), (names.get(called(entry)) || 0) + 1);
+  }
+  for (const entry of out) entry.alike = alike.get(entry.alike).get(called(entry));
 
   // Dedup by signature (keeps first occurrence — usually the topmost, most-visible).
   const bySig = new Map();

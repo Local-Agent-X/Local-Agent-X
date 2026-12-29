@@ -34,6 +34,7 @@ interface FakeEl {
 	getBoundingClientRect(): { left: number; top: number; width: number; height: number };
 	scrollIntoView(): void;
 	contains(other: unknown): boolean;
+	querySelectorAll(): FakeEl[];
 	closest(): null;
 	getAttribute(name: string): string | null;
 	getRootNode(): Record<string, never>;
@@ -52,6 +53,7 @@ function el(tagName: string, over: Partial<FakeEl> & { attrs?: Record<string, st
 		getBoundingClientRect: () => ({ ...e.rect }),
 		scrollIntoView: () => { /* no layout in a fake DOM */ },
 		contains: (other: unknown) => other === e,
+		querySelectorAll: () => [],
 		closest: () => null,
 		getAttribute: (name: string) => (name in e.attrs ? e.attrs[name] : null),
 		getRootNode: () => ({}),

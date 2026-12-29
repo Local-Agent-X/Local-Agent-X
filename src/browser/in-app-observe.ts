@@ -40,6 +40,9 @@ function sleep(ms: number): Promise<void> {
 }
 
 export class BridgeObservePage {
+	/** A click here is sent as input, whatever the control says of itself (usable.ts). */
+	readonly sendsClicks = true;
+
 	constructor(
 		private readonly viewId: string,
 		private readonly state: BridgePageState,

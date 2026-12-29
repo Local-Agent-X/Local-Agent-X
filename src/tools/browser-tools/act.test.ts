@@ -85,6 +85,29 @@ describe("handleAct — resolves against observe().currentRefs, not snapshot()'s
     expect(r.content).toContain("Clicked ref [7]");
   });
 
+  it.each([
+    ["the one called that", ["Save as draft", "Save"], 2],
+    ["else one whose name begins with the words", ["Delete: save it", "Save as draft"], 2],
+    ["else the first that has them", ["Do not save", "Never save"], 1],
+  ])("of several whose names have the words, clicks %s, and says its name", async (_which, names, id) => {
+    const { manager } = fakeManager(names.map((name, i) => ref(i + 1, "button", name)));
+    const r = await handleAct(manager, { text: "click Save" });
+    expect(r.content).toContain(`Clicked ref [${id}] (matched "save": button "${names[id - 1]}")`);
+  });
+
+  it("presses nothing for one called exactly that which cannot be pressed, and names the longer ones", async () => {
+    const pressed: number[] = [];
+    const click = async (id: number) => { pressed.push(id); return pass("clicked"); };
+    const off = ref(1, "button", "Delete", { unusable: "it is off" });
+    const { manager, clickTextCalls } = fakeManager([off, ref(2, "button", "Delete all"), ref(3, "link", "How to delete"), ref(4, "button", "Delete old", { unusable: "it is off" })], { clickByRef: click });
+    const r = await handleAct(manager, { text: "click Delete" });
+    expect([r.isError, pressed, clickTextCalls]).toEqual([true, [], []]);
+    expect(r.content).toContain('called "Delete", but it cannot be pressed: it is off. These have the words in a longer name: "Delete all", "How to delete".');
+    // A twin that can be pressed is the one, and a longer name alone is taken as ever.
+    expect((await handleAct(fakeManager([off, ref(5, "button", "Delete")]).manager, { text: "click Delete" })).content).toContain("Clicked ref [5]");
+    expect((await handleAct(fakeManager([ref(4, "button", "Delete old", { unusable: "it is off" }), ref(2, "button", "Delete all")]).manager, { text: "click Delete" })).content).toContain("Clicked ref [2]");
+  });
+
   it("matches a text input by its type when the accessible name is empty", async () => {
     const { manager } = fakeManager([ref(3, "textbox", "", { type: "email" })]);
     const r = await handleAct(manager, { text: "fill email with a@b.co" });

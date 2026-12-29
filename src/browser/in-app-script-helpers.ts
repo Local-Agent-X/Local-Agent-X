@@ -8,6 +8,7 @@
  * getComputedStyle / …, plus HTMLInputElement / HTMLTextAreaElement, which
  * every browser realm defines).
  */
+import { FRAME_OF_SRC } from "./ref-frame.js";
 
 /**
  * Write a value the way React sees it. React (>=16) tracks the value on the
@@ -77,11 +78,6 @@ export const EXACT_MATCH_SRC = `(roots, sels, vis, finish, cx, cy) => {
 	}
 	return null;
 }`;
-
-/** EXACT_MATCH_SRC bound to the name resolutionScript calls it by. */
-export const EXACT_MATCH_HELPER = `
-	const exactMatch = ${EXACT_MATCH_SRC};
-`;
 
 /**
  * Occlusion classification, shared by resolutionScript and textSearchScript
@@ -198,10 +194,13 @@ export const FRAME_HELPERS = `
 		const fr = root.frameEl.getBoundingClientRect();
 		return { dx: fr.left, dy: fr.top };
 	};
-	const rootsForRef = (frameUrl) => {
-		if (frameUrl === undefined || frameUrl === null) return [{ doc: document, frameEl: null }];
-		const all = sameOriginRoots();
-		return all.filter((r) => r.src === frameUrl).concat(all.filter((r) => r.src !== frameUrl));
+	// The document a ref is in, or none when its frame is gone (ref-frame.ts).
+	const rootsForRef = (p) => {
+		if (p.frameUrl === undefined || p.frameUrl === null) return [{ doc: document, frameEl: null }];
+		const frames = [...document.querySelectorAll("iframe, frame")];
+		const src = (f) => f.getAttribute("src") || "";
+		const f = frames[(${FRAME_OF_SRC})(frames.map(src), p.frameUrl, p.frame)];
+		try { return f && f.contentDocument ? [{ doc: f.contentDocument, frameEl: f, src: src(f) }] : []; } catch { return []; /* another site's */ }
 	};
 	const mainViewportMiss = (root, x, y) => {
 		if (!root.frameEl) return false; // main-doc candidates keep pre-frame behavior

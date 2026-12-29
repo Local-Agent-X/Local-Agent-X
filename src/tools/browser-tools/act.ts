@@ -16,8 +16,10 @@
 import type { ToolResult } from "../../types.js";
 import type { BrowserBackend } from "../../browser/index.js";
 import { USER_TOOK_WHEEL } from "../../browser/in-app-actions.js";
+import { sanitizeText } from "../../browser/observation-format.js";
+import { exactUnusable } from "../../browser/text-match.js";
 import { ok, err, withMetadata } from "../result-helpers.js";
-import { actElement, parseActInstruction } from "./act-instruction.js";
+import { actElement, exactButUnusable, parseActInstruction } from "./act-instruction.js";
 
 // Co-drive preemption: the in-app backend refused because the human is driving
 // the view, signalled by the exact USER_TOOK_WHEEL text on the InteractionResult
@@ -60,10 +62,12 @@ export async function handleAct(
     // A targetless click ("click the button"): ask for a target rather than
     // clicking something random.
     if (needles.length === 0) return err(`Say what to click, e.g. "click the Save button".`);
+    const unusable = match && exactButUnusable(parsed, match, refs);
+    if (unusable) return err(exactUnusable(match.name, unusable.why, unusable.longer));
     if (match) {
       const result = await manager.clickByRef(match.id);
       return tagUserActive(result.ok
-        ? ok(`Clicked ref [${match.id}] (matched "${target}"). ${result.text}`)
+        ? ok(`Clicked ref [${match.id}] (matched "${target}": ${match.role} "${sanitizeText(match.name)}"). ${result.text}`)
         : err(`Failed to click ref [${match.id}] (matched "${target}"). ${result.text}`), result.text);
     }
     // Fallback: try click_text

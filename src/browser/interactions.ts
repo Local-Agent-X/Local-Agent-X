@@ -10,7 +10,7 @@ import { clickRef, fillRef, uploadRef, clickByText as clickByTextAction, type Ac
 import { basename } from "node:path";
 import { waitForStability } from "./stability.js";
 import type { InteractionResult, ScrollOptions } from "./backend.js";
-import { attemptPress, NotPressed, reportPress, timeForAnotherTry } from "./single-press.js";
+import { approvedAsNamedOnly, attemptPress, NotPressed, reportPress, timeForAnotherTry } from "./single-press.js";
 
 // Cheap progress fingerprint: URL + title + text length + a hash of the page
 // text + element count + scroll position + checked-input count +
@@ -92,7 +92,9 @@ async function pressRefOn(page: Page, registry: ObservationRegistry, press: () =
   return orNotPressed(async () => {
     const result = await attemptPress(page, async () => {
       const first = await press();
-      if (first.ok || first.reach || !timeForAnotherTry()) return first;
+      // A new look may give the number to another control of the name: not when
+      // several fit already, nor after a yes for this one.
+      if (first.ok || first.reach || first.unclear || approvedAsNamedOnly() || !timeForAnotherTry()) return first;
       await registry.observe(page);
       return press();
     });

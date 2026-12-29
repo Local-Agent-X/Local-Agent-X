@@ -17,6 +17,7 @@ vi.mock("../../browser/index.js", () => ({
 vi.mock("../../approval-manager.js", () => ({ getApprovalManager: () => ({ requestApprovalDetailed: seam.approval }) }));
 
 import { AGENT_CHAT, bindTestAgent } from "./agent-binding.test-helper.js";
+import { approvedAsNamedOnly } from "../../browser/single-press.js";
 import { createBrowserTools } from "./index.js";
 
 let release: () => void;
@@ -72,5 +73,30 @@ describe("a personal agent pressing a button the app cannot read", () => {
     await press({ ref: 7 }, "chat-main");
     expect(seam.approval).not.toHaveBeenCalled();
     expect(clicked).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the press after a yes on a card", () => {
+  const asNamedAfter = async (sessionId: string, name: string, args: Record<string, unknown> = {}) => {
+    let asNamed: boolean | null = null;
+    Object.assign(seam.manager, {
+      getCurrentUrl: () => "https://shop.example/a", fingerprint: async () => "fp",
+      clickByRef: async () => { asNamed = approvedAsNamedOnly(); return { ok: true, text: "clicked" }; },
+      observe: async () => ({ title: "", crossOriginIframes: [], page: { lang: "en", takesCard: false, frames: [] }, currentRefs: [{ id: 7, name, role: "button", tag: "BUTTON", type: "submit" }] }),
+    });
+    await press({ ref: 7, ...args }, sessionId);
+    return asNamed;
+  };
+
+  it("is for the control named on it, and one without a card is not bound", async () => {
+    expect(await asNamedAfter("chat-main", "Buy now")).toBe(true);
+    expect(await asNamedAfter(AGENT_CHAT, "Delete")).toBe(true);
+    expect(await asNamedAfter("chat-main", "Delete")).toBe(false);
+    expect(await asNamedAfter(AGENT_CHAT, "Continue")).toBe(false);
+  });
+
+  it("and so is one the user approved in the inbox", async () => {
+    expect(await asNamedAfter(AGENT_CHAT, "Delete", { _userGrant: "g1" })).toBe(true);
+    expect(await asNamedAfter("chat-main", "Buy now", { _userGrant: "g1" })).toBe(true);
   });
 });

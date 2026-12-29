@@ -26,7 +26,7 @@
  */
 import type { ServerEvent, ToolResult } from "../../types.js";
 import type { BrowserObservation, DurableRef } from "../../browser/observation-types.js";
-import type { CallPress } from "../../browser/single-press.js";
+import { approvedAsNamed, type CallPress } from "../../browser/single-press.js";
 import { cardName, visibleName } from "./card-name.js";
 import { isPressed, pressTargetOf } from "./press-target.js";
 import { unreadButtonOf, type PageLook, type SelectorLook, type UnreadPress } from "./unread-button.js";
@@ -151,7 +151,7 @@ export async function purchaseGate(
   const label = cardName(order ?? unread?.label ?? "") || "a button with no visible name";
   const site = siteOf(pageUrl);
   const approved: OrderGate = { kind: unread ? "unread" : "order", site, label };
-  if (userGrantOf(args) !== undefined) return approved;
+  if (userGrantOf(args) !== undefined) { approvedAsNamed(); return approved; }
   const says = unread ? unreadAsk(site, unread, label) : orderAsk(site, label);
   if (!onEvent || unattendedCall(args)) {
     return { kind: "halt", result: needsUser(blocked(
@@ -170,7 +170,7 @@ export async function purchaseGate(
     consent: "money",
     emit: onEvent as (event: ServerEvent) => void,
   });
-  if (outcome.approved) return approved;
+  if (outcome.approved) { approvedAsNamed(); return approved; }
   return { kind: "halt", result: declined(
     `${says.declined} Do not press it another way. Ask them what they want.`,
     { layer: "browser-purchase", browserStatus: "declined" },

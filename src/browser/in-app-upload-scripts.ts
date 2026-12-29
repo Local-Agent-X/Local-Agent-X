@@ -21,6 +21,7 @@
 
 import type { DurableRef } from "./observation.js";
 import { FRAME_HELPERS } from "./in-app-script-helpers.js";
+import { ACC_EXACT_SRC } from "./in-app-resolve-scripts.js";
 import { stableSelectors } from "./stable-ids.js";
 
 /** The attribute the resolution chain and this script stamp on their target;
@@ -29,8 +30,8 @@ export const UPLOAD_MARK_ATTR = "data-lax-ref";
 
 /**
  * Stamp the file input the ref names. Strategies, in order of certainty:
- * exact stable identifier → the ref's XPath → a file input whose identity
- * text (aria-label / name / id / title) carries the ref's name → the page's
+ * exact stable identifier → the ref's XPath → the one file input called what
+ * the ref is (aria-label / name / id / title / label) → the page's
  * only file input (a form with one upload control is the everyday case, and
  * the ref the model holds is that control under whatever label it was
  * observed). Every candidate must BE an `<input type=file>`; a label or
@@ -43,13 +44,14 @@ export function fileInputMarkScript(ref: DurableRef, mark: string): string {
 		name: ref.name,
 		xpath: ref.xpath,
 		frameUrl: ref.frameUrl,
+		frame: ref.frame,
 		exact: stableSelectors(ref.ids, ref.tag),
 		attr: UPLOAD_MARK_ATTR,
 	});
 	return `(() => {
 	const p = ${params};
 ${FRAME_HELPERS}
-	const roots = rootsForRef(p.frameUrl);
+	const roots = rootsForRef(p);
 	const isFile = (el) => !!el && el.tagName === "INPUT" && ((el.getAttribute("type") || "").toLowerCase() === "file");
 	// A <label for=…> or a label wrapping the input stands for the input.
 	const asFileInput = (el) => {
@@ -81,15 +83,14 @@ ${FRAME_HELPERS}
 			if (el) return done(el, "xpath");
 		}
 	}
-	const lname = (p.name || "").toLowerCase();
+	const lname = (p.name || "").replace(/\\s+/g, " ").trim().toLowerCase();
 	const all = [];
 	for (const root of roots) for (const el of root.doc.querySelectorAll('input[type="file"]')) all.push(el);
 	if (lname) {
-		for (const el of all) {
-			const at = (n) => (el.getAttribute(n) || "");
-			const ident = (at("aria-label") + " " + at("name") + " " + at("id") + " " + at("title") + " " + ((el.labels && el.labels[0] && el.labels[0].textContent) || "")).toLowerCase();
-			if (ident.includes(lname)) return done(el, "name");
-		}
+		const accExact = ${ACC_EXACT_SRC};
+		const called = all.filter((el) => accExact(el, lname) || (el.getAttribute("id") || "").toLowerCase() === lname
+			|| (!!el.labels && !!el.labels[0] && accExact({ textContent: el.labels[0].textContent }, lname)));
+		if (called.length === 1) return done(called[0], "name");
 	}
 	if (all.length === 1) return done(all[0], "only-file-input");
 	return { ok: false, error: "not-found" };

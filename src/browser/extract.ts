@@ -8,6 +8,7 @@
  * name / placeholder — see stable-ids.ts) which the resolution chains match
  * exactly.
  */
+import type { FramePlace } from "./ref-frame.js";
 import type { Page } from "playwright";
 import { EXTRACTOR_SCRIPT } from "./extract-script.js";
 import type { StableIds } from "./stable-ids.js";
@@ -21,6 +22,8 @@ export interface RawElement {
   type: string;
   xpath: string;
   signature: string;
+  /** Only the beginning of the control's name is in `name` (extract-name.ts). */
+  nameCut?: boolean;
   /** Durable identity (unique id / test hook / HTML name / placeholder) when
    *  the element has any. This is what makes resolution EXACT: the fuzzy
    *  accessible `name` below is a label, not a key — `<input id="po-number"
@@ -41,6 +44,12 @@ export interface RawElement {
    *  resolution still fails, the rect (which we recompute in main-page
    *  coordinates below) lets the coords fallback hit the right pixel. */
   frameUrl?: string;
+  /** Which document it is in (ref-frame.ts). */
+  frame?: FramePlace;
+  /** How many controls of its document had its role and name (ref-fit.ts). */
+  alike?: number;
+  /** Why it cannot be pressed as it is, when that is certain (usable.ts). */
+  unusable?: string;
   /** A link that only goes to another page (link-leaves.ts). */
   leaves?: boolean;
 }
@@ -54,7 +63,8 @@ export async function extractInteractiveElements(page: Page): Promise<RawElement
   // Playwright's page.evaluate(string, arg) evaluates the string as an
   // EXPRESSION — it does NOT call a function literal with the arg. So we need
   // to build the string as an IIFE that has the args baked in.
-  const argsJson = JSON.stringify({ vpWidth: viewport.width, vpHeight: viewport.height });
+  const { sendsClicks = false } = page as { sendsClicks?: boolean }; // the in-app page (in-app-observe.ts)
+  const argsJson = JSON.stringify({ vpWidth: viewport.width, vpHeight: viewport.height, sends: sendsClicks });
   const script = `${EXTRACTOR_SCRIPT}(${argsJson})`;
   const result = await page.evaluate(script);
   return (Array.isArray(result) ? result : []) as RawElement[];

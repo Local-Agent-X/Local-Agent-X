@@ -38,7 +38,9 @@ import { asExecResult } from "./in-app-scripts.js";
 import { resolutionScript, textSearchScript } from "./in-app-resolve-scripts.js";
 import { selectFillScript, stableFillScript } from "./in-app-fill-scripts.js";
 import { hasStableIds } from "./stable-ids.js";
-import { markPress, reportPress, timeToPress, unseenPress } from "./single-press.js";
+import { nowCalled, whyNone } from "./ref-fit.js";
+import { exactUnusable, takenFor } from "./text-match.js";
+import { approvedAsNamedOnly, markPress, reportPress, timeToPress, unseenPress } from "./single-press.js";
 import { PASSWORD_FIELD_REFUSAL, isPasswordFieldType } from "./password-field-rule.js";
 import type { InteractionResult } from "./backend.js";
 import { createLogger } from "../logger.js";
@@ -131,6 +133,8 @@ export interface ResolvedTarget {
 	via: "exact" | "role" | "text" | "xpath" | "coords";
 	/** Set on an "exact" hit: the stable key that matched, e.g. `id="po-number"`. */
 	key?: string;
+	/** What the control is called now, when that is not what the ref is called. */
+	now?: string;
 	x: number;
 	y: number;
 	w: number;
@@ -151,6 +155,10 @@ interface ResolveMiss {
 	/** Strategies that MATCHED an element but failed the elementFromPoint
 	 *  hit-test (occluded) — logged, never blind-clicked. */
 	occluded?: string[];
+	/** Why there is no control to act on, when that is known (ref-fit.ts). */
+	why?: string;
+	/** Several fit and nothing tells them apart. */
+	unclear?: boolean;
 }
 type ResolveOutcome = ResolvedTarget | ResolveMiss;
 
@@ -158,8 +166,8 @@ export function asResolveOutcome(raw: unknown): ResolveOutcome {
 	if (raw && typeof raw === "object" && (raw as { found?: unknown }).found === true) {
 		return raw as ResolvedTarget;
 	}
-	const occluded = (raw as { occluded?: unknown } | null)?.occluded;
-	return { found: false, occluded: Array.isArray(occluded) ? occluded.map(String) : [] };
+	const miss = raw as { occluded?: unknown; unclear?: number; frameGone?: boolean } | null;
+	return { found: false, occluded: Array.isArray(miss?.occluded) ? miss.occluded.map(String) : [], why: whyNone(miss ?? {}), unclear: !!miss?.unclear };
 }
 
 const SCROLL_ONE_VIEWPORT_SCRIPT =
@@ -201,10 +209,13 @@ export async function resolveWithRetry(
 ): Promise<ResolveOutcome> {
 	const delay = ctx.retryDelayMs ?? RESOLVE_RETRY_DELAY_MS;
 	let lastOccluded: string[] = [];
+	let why: string | undefined;
+	let current = ref;
 	for (let attempt = 0; attempt < 3; attempt++) {
-		const out = asResolveOutcome(await execChecked(ctx.viewId, resolutionScript(ref, op, mark)));
+		const out = asResolveOutcome(await execChecked(ctx.viewId, resolutionScript(current, op, mark)));
 		if (out.found) return out;
 		lastOccluded = out.occluded ?? [];
+		why = out.why;
 		if (lastOccluded.length > 0) {
 			logger.info(
 				`[in-app] ref ${ref.id}: hit-test missed for ${lastOccluded.join(",")} (occluded) — refusing blind ${op}`,
@@ -213,15 +224,22 @@ export async function resolveWithRetry(
 		// Pass 1 → wait 1.5s (CDP actions.ts parity); pass 2 → re-observe
 		// (interactions.ts clickRefOn/fillRefOn parity); pass 3 → give up.
 		if (attempt === 0) await sleep(delay);
-		else if (attempt === 1) await ctx.registry.observe(ctx.page).catch(() => {});
+		else if (attempt === 1) {
+			// A new look may give the number to another control of the name: not
+			// when several fit already, nor after a yes for this one.
+			if (out.unclear || approvedAsNamedOnly()) break;
+			await ctx.registry.observe(ctx.page).catch(() => {});
+			// Its address and place as they are now.
+			current = ctx.registry.recoverStaleRef(ref.id) ?? ref;
+		}
 	}
-	return { found: false, occluded: lastOccluded };
+	return { found: false, occluded: lastOccluded, why };
 }
 
 export function viaMessage(ref: DurableRef, op: "click" | "fill" | "upload", hit: ResolvedTarget): string {
 	// A benign overlapper took the hit-test — say so, so an unexpected outcome
 	// reads as "clicked the thing on top" instead of a silent mystery.
-	const through = hit.through ? ` (through overlapping ${hit.through})` : "";
+	const through = (hit.through ? ` (through overlapping ${hit.through})` : "") + nowCalled(hit.now);
 	switch (hit.via) {
 		case "exact":
 			return `[${ref.id}] ${op} via ${hit.key || "stable id"}${through}`;
@@ -267,7 +285,7 @@ export async function resolveRefOrFail(
 	};
 }
 
-export async function failedWithSnapshot(ctx: InAppActionContext, ref: DurableRef, occluded: string[] = []): Promise<InteractionResult> {
+export async function failedWithSnapshot(ctx: InAppActionContext, ref: DurableRef, { occluded = [], why: none = "" }: { occluded?: string[]; why?: string } = {}): Promise<InteractionResult> {
 	const refreshed = ObservationRegistry.format(await ctx.registry.observe(ctx.page));
 	// Name what intercepted each strategy's hit-test. Without this the model
 	// reads "all strategies failed" as a broken site; with it, a real overlay
@@ -277,7 +295,7 @@ export async function failedWithSnapshot(ctx: InAppActionContext, ref: DurableRe
 		: "";
 	return {
 		ok: false,
-		text: `[${ref.id}] ${ref.role} "${ref.name}" — all resolution strategies failed.${why} Re-observe the page.\n\nCurrent page:\n\n${refreshed}`,
+		text: `[${ref.id}] ${ref.role} "${ref.name}" — all resolution strategies failed.${none}${why} Re-observe the page.\n\nCurrent page:\n\n${refreshed}`,
 	};
 }
 
@@ -349,7 +367,7 @@ export async function clickRefInApp(ctx: InAppActionContext, refId: number): Pro
 	if ("fail" in resolved) return resolved.fail;
 	const { ref, note } = resolved;
 	const hit = await resolveWithRetry(ctx, ref, "click");
-	if (!hit.found) return failedWithSnapshot(ctx, ref, hit.occluded ?? []);
+	if (!hit.found) return failedWithSnapshot(ctx, ref, hit);
 	const press = await clickAtPoint(ctx, hit);
 	return press === "userActive" ? userTookWheel() : clicked(ctx, press, `${viaMessage(ref, "click", hit)}${note}`);
 }
@@ -375,7 +393,7 @@ export async function fillRefInApp(ctx: InAppActionContext, refId: number, value
 			if (res.error === "file-input") return { ok: false, text: `[${ref.id}] ${FILE_INPUT_NEEDS_HUMAN}` };
 			if (res.error === "password-field") return { ok: false, text: `[${ref.id}] ${PASSWORD_FIELD_REFUSAL}` };
 		}
-		return failedWithSnapshot(ctx, ref, hit.occluded ?? []);
+		return failedWithSnapshot(ctx, ref, hit);
 	}
 
 	if (hit.tag === "INPUT" && hit.type === "file") {
@@ -409,7 +427,7 @@ export async function clickTextInApp(
 	for (let attempt = 0; attempt < CLICK_TEXT_ATTEMPTS; attempt++) {
 		const raw = await execChecked(ctx.viewId, textSearchScript(text));
 		const found = raw && typeof raw === "object" && (raw as { found?: unknown }).found === true
-			? (raw as { role?: string; x: number; y: number; dpr: number; zoom: number; note?: string })
+			? (raw as { role?: string; x: number; y: number; dpr: number; zoom: number; name?: string; note?: string })
 			: null;
 		if (found) {
 			const press = await clickAtPoint(ctx, { x: found.x, y: found.y, zoom: found.zoom, dpr: found.dpr });
@@ -418,8 +436,10 @@ export async function clickTextInApp(
 			// Surface the in-page disambiguation hint (set when several elements
 			// tied on score) so the model knows to target a specific ref next time.
 			const note = typeof found.note === "string" && found.note ? ` — ${found.note}` : "";
-			return clicked(ctx, press, `${message}${note}`);
+			return clicked(ctx, press, `${message}${takenFor(text, found.name)}${note}`);
 		}
+		const { unusable, longer } = (raw ?? {}) as { unusable?: string; longer?: unknown };
+		if (unusable) return { ok: false, text: exactUnusable(text, unusable, longer) };
 		if (Date.now() >= deadline) break;
 		if (attempt < CLICK_TEXT_ATTEMPTS - 1) {
 			await execChecked(ctx.viewId, SCROLL_ONE_VIEWPORT_SCRIPT).catch(() => { /* keep searching */ });

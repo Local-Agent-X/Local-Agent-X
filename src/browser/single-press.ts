@@ -42,7 +42,7 @@ export class PressedInVain extends Error {}
 
 /** Nothing was pressed, and why. Only for want of `time` may another way still try. */
 export class NotPressed extends Error {
-  constructor(readonly why: "time" | "dialog" | "ended", message: string) { super(message); }
+  constructor(readonly why: "time" | "dialog" | "ended" | "unusable", message: string) { super(message); }
 }
 
 // ── The call a press belongs to ──
@@ -50,7 +50,7 @@ export class NotPressed extends Error {
 /** Whether a call pressed anything: `unsure` when a press was sent and it is not
  *  known to have reached the page. */
 export type CallPress = "none" | "sure" | "unsure";
-interface PressingCall { startedAt: number; limitMs: number; waitedBefore: number; signal?: AbortSignal; press: CallPress }
+interface PressingCall { startedAt: number; limitMs: number; waitedBefore: number; signal?: AbortSignal; press: CallPress; asNamed?: boolean }
 const currentCall = new AsyncLocalStorage<PressingCall>();
 
 /** Run one tool call whose presses end with it: after `limitMs` (0: no limit; the
@@ -65,6 +65,14 @@ export function markPress(press: CallPress): void {
   const call = currentCall.getStore();
   if (call) call.press = press;
 }
+
+/** Records that a person said yes to this call's press on a card. The yes was for
+ *  the control named there, so none that is called something else is pressed. */
+export function approvedAsNamed(): void {
+  const call = currentCall.getStore();
+  if (call) call.asNamed = true;
+}
+export const approvedAsNamedOnly = (): boolean => currentCall.getStore()?.asNamed === true;
 
 /** Kept back for reading the page after a press, out of the call's time. */
 const AFTER_PRESS_MS = 4_000;
@@ -175,6 +183,12 @@ export function clickNeverReached(error: unknown): boolean {
   return pressed < log || message.indexOf("intercepts pointer events", pressed) > 0;
 }
 
+/** The element was taken out of the page before it was pressed: waiting for it does not help, looking again may. */
+export function elementGone(error: unknown): boolean {
+  const message = String((error as Error | undefined)?.message ?? "");
+  return message.includes("not attached to the DOM") && !message.includes(PERFORMING);
+}
+
 /** Playwright's click, for up to `most` ms. Throws only when it surely never
  *  pressed and no longer can. */
 export async function pressByClick(page: Page, most: number, click: (timeout: number) => Promise<void>): Promise<PressReach> {
@@ -192,6 +206,7 @@ export async function pressByClick(page: Page, most: number, click: (timeout: nu
         new Promise<{ e: unknown }>((resolve) => { setTimeout(() => resolve({ e: null }), turn + ENGINE_GRACE_MS).unref?.(); }),
       ]);
       if (failed === null) { sent("sure"); return "landed"; }
+      if (elementGone(failed.e)) throw failed.e;
       if (!clickNeverReached(failed.e)) {
         const made = String((failed.e as Error | null)?.message ?? "").includes(PERFORMING);
         sent(made ? "sure" : "unsure");

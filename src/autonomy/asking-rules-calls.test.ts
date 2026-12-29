@@ -184,9 +184,9 @@ describe.each(PROFILE_NAMES)("the owner's chat under %s", (name) => {
   const session = `chat-calls-${name}`;
   beforeEach(() => { setSessionProfile(session, name); });
   afterEach(() => { clearSessionProfile(session); getApprovalManager().clearSession(session); });
-  const { option, status } = askingTexts().profiles[name];
-  const asks = [...items(option, "asks before "), ...items(status, "It also asks before: ")];
-  const never = [...items(option, "It never allows "), ...items(status, "It never allows these either: ")];
+  const { summary, status } = askingTexts().profiles[name];
+  const asks = [...items(summary, "asks before "), ...items(status, "It also asks before: ")];
+  const never = [...items(summary, "It never allows "), ...items(status, "It never allows these either: ")];
 
   it("names nothing this file can't call", () => {
     for (const phrase of [...asks, ...never, ...items(status, "it always asks before: ")]) expect(known.has(phrase), phrase).toBe(true);
@@ -254,15 +254,15 @@ describe("a password or key saved in the vault", () => {
     setSessionProfile(session, name);
     try {
       const store = kept();
-      const { option, status } = askingTexts().profiles[name];
+      const { summary, status } = askingTexts().profiles[name];
       expect(await send(store, "https://api.github.com/user", session, false)).toBe("runs");
       expect(await send(store, "https://hooks.example.net/x", session, false)).toBe("asks");
       expect(await send(store, "https://hooks.example.net/x", session, false)).toBe("runs");
-      expect(option + status).toContain(FIRST);
+      expect(summary + status).toContain(FIRST);
       const command = await put(KIND_CALLS["vault-secret"]!(session), session, false);
       const fill = await put(["browser_fill_from_secret", { name: "GITHUB_TOKEN", ref: 1 }], session, false);
       const copy = await put(["clipboard_write_from_secret", { name: "GITHUB_TOKEN" }], session, false);
-      for (const does of [command, fill, copy]) expect(does).toBe(option.includes("to a command, filling one in on a web page or copying one") ? "asks" : "runs");
+      for (const does of [command, fill, copy]) expect(does).toBe(summary.includes("to a command, filling one in on a web page or copying one") ? "asks" : "runs");
       const saved = vault();
       saved.set("GITHUB_TOKEN", "a-value-of-its-own", { createdBySession: session });
       expect(await send(saved, "https://hooks.example.net/x", session, false)).toBe("runs");

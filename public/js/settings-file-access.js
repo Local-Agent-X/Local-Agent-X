@@ -43,8 +43,7 @@ let savedAutonomyProfile = null;
  *  and choosing another, never waits for them. */
 function showAutonomyProfile(profile) {
   savedAutonomyProfile = profile;
-  const select = document.getElementById('cfg-autonomy-profile');
-  if (select) select.value = profile;
+  for (const choice of document.querySelectorAll('#cfg-autonomy-profile input')) choice.checked = choice.value === profile;
   const status = document.getElementById('autonomy-profile-status');
   if (!status) return;
   status.textContent = '\u2026';
@@ -54,15 +53,19 @@ function showAutonomyProfile(profile) {
   });
 }
 
-/** Each profile wherever one is chosen, with what it asks before. */
+/** Each profile wherever one is chosen, with what it asks before under its name.
+ *  These are rows on the page and not a menu: a menu's lines never wrap. */
 async function describeAutonomyProfiles() {
   const texts = await window.laxAskTexts.load();
   if (!texts) return;
-  for (const option of document.querySelectorAll('select[data-autonomy-profiles] option')) if (texts.profiles[option.value]) option.textContent = texts.profiles[option.value].option;
+  for (const choice of document.querySelectorAll('[data-autonomy-profiles] .profile-choice')) {
+    const text = texts.profiles[choice.querySelector('input').value];
+    if (text) choice.querySelector('.profile-says').textContent = text.summary;
+  }
 }
 
 async function setAutonomyProfile(profile) {
-  const select = document.getElementById('cfg-autonomy-profile');
+  const choices = document.getElementById('cfg-autonomy-profile');
   const commandMode = profile === 'Agent in Command';
   const risks = commandMode ? (await window.laxAskTexts.load())?.profiles[profile]?.confirm : undefined;
   if (commandMode && !risks) {
@@ -80,7 +83,7 @@ async function setAutonomyProfile(profile) {
     if (savedAutonomyProfile) showAutonomyProfile(savedAutonomyProfile);
     return;
   }
-  if (select) select.disabled = true;
+  if (choices) choices.disabled = true;
   try {
     const response = await apiFetch('/api/autonomy/profile', {
       method: 'POST',
@@ -95,14 +98,14 @@ async function setAutonomyProfile(profile) {
     const status = document.getElementById('autonomy-profile-status');
     if (status) status.textContent = 'Could not save the autonomy profile.';
   } finally {
-    if (select) select.disabled = false;
+    if (choices) choices.disabled = false;
   }
 }
 
 // Load saved autonomy profile on settings page open
 document.addEventListener('DOMContentLoaded', async () => {
-  const select = document.getElementById('cfg-autonomy-profile');
-  if (select) select.disabled = true;
+  const choices = document.getElementById('cfg-autonomy-profile');
+  if (choices) choices.disabled = true;
   try {
     const res = await apiFetch('/api/autonomy/profile');
     if (!res.ok) return;
@@ -110,7 +113,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (s?.profile) showAutonomyProfile(s.profile);
     void describeAutonomyProfiles();
   } catch {} finally {
-    if (select) select.disabled = false;
+    if (choices) choices.disabled = false;
   }
 });
 

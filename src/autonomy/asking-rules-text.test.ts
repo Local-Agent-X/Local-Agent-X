@@ -160,8 +160,8 @@ describe("a profile's choice", () => {
   it.each(PROFILE_NAMES)("%s says what it asks before, and what it never allows", (name) => {
     setSessionProfile("chat-p", name);
     try {
-      const { option, status } = askingTexts().profiles[name];
-      const [asks, never = ""] = option.split(". It never allows ");
+      const { summary, status } = askingTexts().profiles[name];
+      const [asks, never = ""] = summary.split(". It never allows ");
       const [alsoAsks, alsoNever] = ["It also asks before: ", "It never allows these either: "].map((lead) => (status.includes(lead) ? after(status, lead) : ""));
       const decides = (risk: ToolRisk) => getRiskDecision(risk, "chat-p", { operationId: undefined, callContext: undefined });
       for (const deed of DEEDS.filter((one) => !one.agentOnly)) {
@@ -191,11 +191,13 @@ describe("the settings pages", () => {
     expect(code.split("\n").filter((line) => CLAIM.test(line))).toEqual([]);
   });
 
-  it("the profile menus hold names only; the server fills in the rest", () => {
+  it("the profile lists hold names only; the server fills in the rest", () => {
     const html = readFileSync(join(import.meta.dirname, "../../public/app.html"), "utf8");
-    const menus = [...html.matchAll(/<select[^>]*data-autonomy-profiles[^>]*>([\s\S]*?)<\/select>/g)].map((m) => m[1]);
-    expect(menus).toHaveLength(2);
-    for (const [, value, text] of menus.join("").matchAll(/<option value="([^"]+)"[^>]*>([^<]*)</g)) expect(text).toBe(value);
+    const lists = [...html.matchAll(/<fieldset[^>]*data-autonomy-profiles[^>]*>([\s\S]*?)<\/fieldset>/g)].map((m) => m[1]);
+    expect(lists).toHaveLength(2);
+    const rows = [...lists.join("").matchAll(/value="([^"]+)"[^>]*><span><span class="profile-name">([^<]*)<\/span><span class="profile-says"><\/span>/g)];
+    expect(rows).toHaveLength(9);
+    for (const [, value, text] of rows) expect(text).toBe(value);
     expect(Object.keys(askingTexts().profiles)).toEqual([...PROFILE_NAMES, AGENT_IN_COMMAND]);
   });
 });

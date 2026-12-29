@@ -39,7 +39,7 @@
 <link rel="preload" href="/hero-master.png" as="image"/>
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
-<link rel="stylesheet" href="/css/app.css?v=vb88"/>
+<link rel="stylesheet" href="/css/app.css?v=vb89"/>
 <link rel="stylesheet" href="/css/catalog.css?v=v5"/>
 <link rel="stylesheet" href="/css/agents-hub.css?v=v9"/>
 <link rel="stylesheet" href="/css/browser-workspace.css?v=v4"/>
@@ -951,15 +951,15 @@
           <div class="section-title">Autonomy</div>
           <div class="section-desc">How much can the agent do without asking? Pick a profile: each says what it asks before.</div>
           <div class="field">
-            <label class="field-label">Profile</label>
-            <select class="field-select" id="cfg-autonomy-profile" onchange="setAutonomyProfile(this.value)" data-autonomy-profiles>
-              <option value="Safe">Safe</option>
-              <option value="Normal" selected>Normal</option>
-              <option value="Developer">Developer</option>
-              <option value="Power">Power</option>
-              <option value="Autonomous">Autonomous</option>
-              <option value="Agent in Command">Agent in Command</option>
-            </select>
+            <div class="field-label">Profile</div>
+            <fieldset class="profile-choices" id="cfg-autonomy-profile" aria-label="Autonomy profile" onchange="setAutonomyProfile(event.target.value)" data-autonomy-profiles>
+              <label class="profile-choice"><input type="radio" name="autonomy-profile" value="Safe"/><span><span class="profile-name">Safe</span><span class="profile-says"></span></span></label>
+              <label class="profile-choice"><input type="radio" name="autonomy-profile" value="Normal" checked/><span><span class="profile-name">Normal</span><span class="profile-says"></span></span></label>
+              <label class="profile-choice"><input type="radio" name="autonomy-profile" value="Developer"/><span><span class="profile-name">Developer</span><span class="profile-says"></span></span></label>
+              <label class="profile-choice"><input type="radio" name="autonomy-profile" value="Power"/><span><span class="profile-name">Power</span><span class="profile-says"></span></span></label>
+              <label class="profile-choice"><input type="radio" name="autonomy-profile" value="Autonomous"/><span><span class="profile-name">Autonomous</span><span class="profile-says"></span></span></label>
+              <label class="profile-choice"><input type="radio" name="autonomy-profile" value="Agent in Command"/><span><span class="profile-name">Agent in Command</span><span class="profile-says"></span></span></label>
+            </fieldset>
             <div class="field-hint" id="autonomy-profile-status" role="status"></div>
             <div class="field-hint">"Always for this session" on an approval card remembers your choice until the server restarts.</div>
             <div class="field-hint">Publishing (git push, deploys, package publishes, releases) is always reviewed first by a fresh model that sees exactly what would ship. A red finding goes back to the agent to fix first (two tries, each reviewed again); one still red after that blocks it under every profile unless you override it on the card ("Push anyway"), and so does a review that could not run ("Push unreviewed"); otherwise the profile decides whether you are asked.</div>
@@ -1585,13 +1585,13 @@
             <select class="field-input" id="new-cron-model" style="flex:1"></select>
           </div>
         </div>
-        <div class="field"><label class="field-label">Autonomy <span style="color:var(--muted);font-weight:400">— what this mission may do unattended</span></label>
-          <select class="field-input" id="new-cron-profile" data-autonomy-profiles>
-            <option value="">Default — inherit global (approval-tier actions block unattended)</option>
-            <option value="Autonomous">Autonomous</option>
-            <option value="Power">Power</option>
-            <option value="Developer">Developer</option>
-          </select>
+        <div class="field"><div class="field-label">Autonomy <span style="color:var(--muted);font-weight:400">— what this mission may do unattended</span></div>
+          <fieldset class="profile-choices" id="new-cron-profile" aria-label="Mission autonomy" data-autonomy-profiles>
+            <label class="profile-choice"><input type="radio" name="new-cron-profile" value="" checked/><span><span class="profile-name">Default — inherit global (approval-tier actions block unattended)</span><span class="profile-says"></span></span></label>
+            <label class="profile-choice"><input type="radio" name="new-cron-profile" value="Autonomous"/><span><span class="profile-name">Autonomous</span><span class="profile-says"></span></span></label>
+            <label class="profile-choice"><input type="radio" name="new-cron-profile" value="Power"/><span><span class="profile-name">Power</span><span class="profile-says"></span></span></label>
+            <label class="profile-choice"><input type="radio" name="new-cron-profile" value="Developer"/><span><span class="profile-name">Developer</span><span class="profile-says"></span></span></label>
+          </fieldset>
         </div>
         <div class="field"><label class="field-label">Images <span style="color:var(--muted);font-weight:400">— the engine this mission makes images with</span></label>
           <div class="seg-control" id="new-cron-image-engine" role="group" aria-label="Image engine" data-engine="">
@@ -2129,7 +2129,7 @@
 <script src="/js/settings-conversation-ingest.js?v=v1"></script>
 <script src="/js/settings-tts.js?v=v1"></script>
 <script src="/js/settings-agent-sync.js?v=v2"></script>
-<script src="/js/settings-file-access.js?v=v4"></script>
+<script src="/js/settings-file-access.js?v=v5"></script>
 <script src="/js/settings-rollback.js?v=v4"></script>
 <script src="/js/settings-run-traces.js?v=v1"></script>
 <script src="/js/settings-audit-log.js?v=v1"></script>
@@ -2181,7 +2181,7 @@
 <script src="/js/cron.js?v=v2"></script>
 <script src="/js/cron-schedule-picker.js?v=v1"></script>
 <script src="/js/cron-detail.js?v=v3"></script>
-<script src="/js/cron-actions.js?v=v3"></script>
+<script src="/js/cron-actions.js?v=v4"></script>
 <script src="/js/cron-secret-plan.js?v=v1"></script>
 <!-- Protocols modules. protocols-provenance.js owns escAttr + the authorship
      badges and must load first; protocols-archive.js owns archivedList/viewMode

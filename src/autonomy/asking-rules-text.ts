@@ -171,7 +171,7 @@ const agentJob = () => ({
 
 // ── The user's own setting ──
 
-interface SettingText { option: string; status: string }
+interface SettingText { summary: string; status: string }
 
 /** The gates read the tool that is called; what a command does with files or
  *  the web is its own. */
@@ -192,7 +192,7 @@ function pagesThatAsk(profile: Profile): string {
 
 const PRESSES = [...COMMIT_KINDS.filter((kind) => kind.risk !== "money").map((kind) => kind.called[0]), PRESSED_UNASKED[0]];
 
-/** The deed that stands for each risk, and the rest: a menu line holds the
+/** The deed that stands for each risk, and the rest: the line under its name holds the
  *  first, the text under it the others. */
 function split(deeds: readonly Deed[]): { first: string[]; more: string[] } {
   const first = deeds.filter((deed, n) => deeds.findIndex((other) => riskOfDeed(other) === riskOfDeed(deed)) === n);
@@ -210,7 +210,7 @@ function profileText(name: ProfileName): SettingText {
   const always = named("asks", () => "asks", ownerKind).filter((text) => text !== ASK_TEXTS["vault-secret"]);
   const summary = [`asks before ${semicolons([...asks.first, ...vault, ASK_TEXTS.money])}`, ...(refused.first.length > 0 ? [`never allows ${semicolons(refused.first)}`] : [])].join(". It ");
   return {
-    option: `${name}: ${summary}`,
+    summary,
     status: [
       ...(asks.more.length > 0 ? [`It also asks before: ${semicolons(asks.more)}.`] : []),
       ...(refused.more.length > 0 ? [`It never allows these either: ${semicolons(refused.more)}.`] : []),
@@ -235,7 +235,7 @@ function ownInCommand() {
   const vault = outcomeInCommand("vault-secret") === "runs" ? "It uses passwords and keys saved in your vault where your work needs them. " : "";
   const planted = outcomeInCommand("planted-text-in-chat") === "runs" ? `${PLANTED_CHANGES_NOTHING} ` : "";
   return {
-    option: `${AGENT_IN_COMMAND}: does your work without asking, except before ${named("asks", outcomeInCommand, ownerKind)[0]}`,
+    summary: `does your work without asking, except before ${named("asks", outcomeInCommand, ownerKind)[0]}`,
     status: `${AGENT_IN_COMMAND} is on for your work. It still asks before: ${asks}. ${UNSEEN_PAYMENTS} Refused, without asking: ${refused}. ${vault}${planted}`
       + "Personal agents, jobs with their own setting, and work someone else started keep their own rules.",
     confirm: `LAX will stop asking before it acts on your work, in chats and in your scheduled jobs. It can ${doings(COMMAND_ACTS)} before you see it, and in your own chats change LAX's settings. Some of that cannot be undone. ${vault}`.trimEnd() + "\n\n"

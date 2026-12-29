@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 //
 // The settings show the server's words for what asks, and nothing of their own:
-// the profile menus, Agent in Command's question, and a personal agent's
+// the profile lists, Agent in Command's question, and a personal agent's
 // switches. When the words can't be read, no switch is lost on Save and Agent
 // in Command is not turned on.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,8 @@ import { askingTexts } from "../src/autonomy/asking-rules-text.js";
 const w = window as unknown as Record<string, any>;
 const script = (file: string, returns: string) => new Function(`${readFileSync(join(__dirname, "../public/js", file), "utf8")}\nreturn ${returns};`)();
 const answer = (body: unknown, ok = true) => ({ ok, json: async () => body });
+const list = (id: string, ...names: string[]) => `<fieldset id="${id}" data-autonomy-profiles>${names.map((name) => `<label class="profile-choice"><input type="radio" name="${id}" value="${name}"><span class="profile-says"></span></label>`).join("")}</fieldset>`;
+const chosen = () => document.querySelector<HTMLInputElement>("#cfg-autonomy-profile input:checked")?.value;
 async function settle() { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); }
 
 const texts = askingTexts();
@@ -31,12 +33,10 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
-describe("the profile menu", () => {
+describe("the profile list", () => {
   const status = () => document.getElementById("autonomy-profile-status")!.textContent;
-  const menu = () => document.getElementById("cfg-autonomy-profile") as HTMLSelectElement;
   async function open(): Promise<Record<string, (...args: unknown[]) => Promise<void>>> {
-    document.body.innerHTML = `<select id="cfg-autonomy-profile" data-autonomy-profiles><option value="Power">Power</option><option value="Agent in Command">Agent in Command</option></select>
-      <div id="autonomy-profile-status"></div><select data-autonomy-profiles><option value="">Default</option><option value="Autonomous">Autonomous</option></select>`;
+    document.body.innerHTML = `${list("cfg-autonomy-profile", "Power", "Agent in Command")}<div id="autonomy-profile-status"></div>${list("new-cron-profile", "", "Autonomous")}`;
     script("ask-texts.js", "null");
     const page = script("settings-file-access.js", "{ showAutonomyProfile, setAutonomyProfile, describeAutonomyProfiles }");
     await page.describeAutonomyProfiles();
@@ -46,7 +46,7 @@ describe("the profile menu", () => {
 
   it("says of each profile what the server says, wherever one is chosen", async () => {
     await open();
-    expect([...document.querySelectorAll("option")].map((o) => o.textContent)).toEqual([texts.profiles.Power.option, texts.profiles["Agent in Command"].option, "Default", texts.profiles.Autonomous.option]);
+    expect([...document.querySelectorAll(".profile-says")].map((o) => o.textContent)).toEqual([texts.profiles.Power.summary, texts.profiles["Agent in Command"].summary, "", texts.profiles.Autonomous.summary]);
     expect(status()).toBe(texts.profiles.Power.status);
   });
 
@@ -68,36 +68,36 @@ describe("the profile menu", () => {
     await page.setAutonomyProfile("Agent in Command");
     expect(question).not.toHaveBeenCalled();
     expect(posts).toEqual([]);
-    expect(menu().value).toBe("Power");
+    expect(chosen()).toBe("Power");
     expect(status()).toContain("was not turned on");
   });
 });
 
 describe("when the words never come", () => {
-  async function opened(current: string): Promise<{ page: Record<string, (...args: unknown[]) => Promise<void>>; menu: HTMLSelectElement }> {
+  async function opened(current: string): Promise<{ page: Record<string, (...args: unknown[]) => Promise<void>>; choices: HTMLFieldSetElement }> {
     const usual = w.apiFetch;
     w.apiFetch = (path: string, init?: { method?: string }) =>
       path === "/api/autonomy/texts" ? new Promise(() => {}) : path === "/api/autonomy/profile" && !init?.method ? Promise.resolve(answer({ profile: current })) : usual(path, init);
-    document.body.innerHTML = `<select id="cfg-autonomy-profile" data-autonomy-profiles><option value="Power">Power</option><option value="Agent in Command">Agent in Command</option></select><div id="autonomy-profile-status"></div>`;
+    document.body.innerHTML = `${list("cfg-autonomy-profile", "Power", "Agent in Command")}<div id="autonomy-profile-status"></div>`;
     script("ask-texts.js", "null");
     const added = vi.spyOn(document, "addEventListener");
     const page = script("settings-file-access.js", "{ setAutonomyProfile }");
     for (const [event, ready] of added.mock.calls) if (event === "DOMContentLoaded") void (ready as () => unknown)();
     await settle();
-    return { page, menu: document.getElementById("cfg-autonomy-profile") as HTMLSelectElement };
+    return { page, choices: document.getElementById("cfg-autonomy-profile") as HTMLFieldSetElement };
   }
 
-  it("the menu still shows the profile, and Agent in Command can be turned off", async () => {
-    const { page, menu } = await opened("Agent in Command");
-    expect([menu.value, menu.disabled]).toEqual(["Agent in Command", false]);
+  it("the list still shows the profile, and Agent in Command can be turned off", async () => {
+    const { page, choices } = await opened("Agent in Command");
+    expect([chosen(), choices.disabled]).toEqual(["Agent in Command", false]);
     void page.setAutonomyProfile("Power");
     await settle();
     expect(posts).toEqual([{ path: "/api/autonomy/profile", profile: "Power", acceptedAgentInCommand: false }]);
-    expect([menu.value, menu.disabled]).toEqual(["Power", false]);
+    expect([chosen(), choices.disabled]).toEqual(["Power", false]);
   });
 
   it("it is not turned on, and says so after a wait", async () => {
-    const { page, menu } = await opened("Power");
+    const { page } = await opened("Power");
     vi.useFakeTimers();
     try {
       script("ask-texts.js", "null");
@@ -106,7 +106,7 @@ describe("when the words never come", () => {
       await asked;
     } finally { vi.useRealTimers(); }
     expect(posts).toEqual([]);
-    expect(menu.value).toBe("Power");
+    expect(chosen()).toBe("Power");
     expect(document.getElementById("autonomy-profile-status")!.textContent).toContain("was not turned on");
   });
 });

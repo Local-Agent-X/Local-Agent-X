@@ -100,6 +100,7 @@ describe("every tool that writes a file is judged", () => {
     "its text goes to the owner, an app or a service, never to a file: the outbound guard judges what leaves": [
       "show_card", "email_mark", "email_draft", "email_setup", "calendar_create_event", "clipboard_write", "generate_image", "edit_image", "generate_video",
     ],
+    "it writes one fixed tag into a page the write tool made, never text from its arguments": ["open_mockup_editor"],
     "memory redacts every registered value on its one write path (memory/write-safely.ts)": [
       "memory_save", "memory_undo", "memory_consolidate", "memory_dream", "memory_ingest", "memory_reflect", "memory_reindex", "memory_set_user_field",
       "memory_update_profile", "remember", "update_fact", "migrate_agent",

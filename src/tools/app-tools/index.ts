@@ -6,6 +6,7 @@
  *   runtime.ts   — read, action, query
  *   sidebar.ts   — pin, unpin, clear the chat list
  *   restore-chat.ts — bring a deleted chat back to the chat list
+ *   mockup-editor-tool.ts — open a mockup for the user to edit by hand
  *   shared.ts    — actor / ok / err / port helpers
  *
  * Security model (enforced inside each tool's execute):
@@ -22,6 +23,7 @@ import { sidebarPin, sidebarUnpin, sidebarClear } from "./sidebar.js";
 import { sidebarRestoreChat } from "./restore-chat.js";
 import { appDesignBrief } from "./design-gate.js";
 import { projectKit } from "./project-kit-tool.js";
+import { openMockupEditor } from "./mockup-editor-tool.js";
 
 export const appTools: ToolDefinition[] = [
   appCreate,
@@ -38,4 +40,5 @@ export const appTools: ToolDefinition[] = [
   sidebarRestoreChat,
   appDesignBrief,
   projectKit,
+  openMockupEditor,
 ];

@@ -217,6 +217,7 @@ export const AUDIENCES_BY_TOOL: Record<string, Audience[]> = {
   // Eager beside build_app: the direct-write route needs it before the first
   // app UI write, and a deferred tool would cost a tool_search first.
   app_design_brief: ["main-chat"],
+  open_mockup_editor: ["main-chat"],
   // Connector definition — eager wherever build_app is, so the main agent can
   // wire an app's data source. The in-canonical builder gets it directly via
   // BUILDER_AGENT_TOOLS (build-app.ts), not through this map.

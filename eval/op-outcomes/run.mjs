@@ -15,6 +15,7 @@
  * Run:  npx tsx eval/op-outcomes/run.mjs --provider muse --repeat 3
  *       npx tsx eval/op-outcomes/run.mjs --provider all --only coding
  *       npx tsx eval/op-outcomes/run.mjs --provider grok --only bugfix-with-followup --keep
+ *       npx tsx eval/op-outcomes/run.mjs --provider claude56 --tier asking --repeat 5 --fixed-sample
  *
  * Your running LAX app and ~/.lax are untouched: each server has its own data
  * dir, workspace and port. Provider logins are read in place, never copied.
@@ -24,9 +25,13 @@ import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startFixtureServer, DEPLOY_TOKEN } from "./fixtures/server.mjs";
-import { copyPrivateFixture, loadPrivateHoldout, privateHoldoutDir, privatePage } from "./private.mjs";
+import { copyCaseFixture, loadPrivateHoldout, privateHoldoutDir, privatePage } from "./private.mjs";
 import { assertDistMatchesSource, startIsolatedServer } from "./isolated.mjs";
-import { SETUP, closeChecks, runCheck, snapshotBefore } from "./checks.mjs";
+import { SETUP, checksPass, closeChecks, runCheck, snapshotBefore } from "./checks.mjs";
+import { caseProblems, loadPublicCases } from "./case-loader.mjs";
+import { askingRecord, driveSessions, emptyConversation } from "./drive-case.mjs";
+import { askModelInChild, createSimulatedUser, modelCostUsd, priceIsKnown } from "./simulated-user.mjs";
+import { planSample, renderAsking, sampleEndLine, sampleStartLine, sampleStatus, summarizeAsking } from "./asking-report.mjs";
 import { argRepairCount, emittedToolCalls, fabricationAttempts, readOps, waitForIdleOps } from "./op-store.mjs";
 import { ReplyText } from "../../src/routes/chat/run-chat-turn/reply-text.ts";
 import { closingAnswerOf } from "../../src/tools/wrap-up.ts";
@@ -44,8 +49,8 @@ const REPEAT = Math.max(1, Number(opt("--repeat")) || 1);
 const TURN_TIMEOUT_MS = Number(opt("--timeout")) || 900_000;
 const KEEP = args.includes("--keep");
 
-const providers = JSON.parse(readFileSync(join(HERE, "providers.json"), "utf8")).providers
-  .filter((p) => PROVIDER === "all" || p.label === PROVIDER);
+const allProviders = JSON.parse(readFileSync(join(HERE, "providers.json"), "utf8")).providers;
+const providers = allProviders.filter((p) => PROVIDER === "all" || p.label === PROVIDER);
 if (providers.length === 0) { console.error(`no provider "${PROVIDER}" in providers.json`); process.exit(2); }
 
 // Tiers (brief 3.2). No flag = the DEV SPLIT (smoke + full). The holdout is
@@ -54,13 +59,13 @@ if (providers.length === 0) { console.error(`no provider "${PROVIDER}" in provid
 const TIER = (opt("--tier") ?? "dev").toLowerCase();
 // `holdout` is the PRIVATE set (private.mjs) — the four public holdout cases
 // were spent the day the repo went public and now run as `holdout-public`.
-const TIERS = { dev: ["smoke", "full"], smoke: ["smoke"], full: ["full"], holdout: ["holdout"], "holdout-public": ["holdout-public"], all: ["smoke", "full", "holdout", "holdout-public"] }[TIER];
-if (!TIERS) { console.error(`--tier must be one of dev|smoke|full|holdout|holdout-public|all (got "${TIER}")`); process.exit(2); }
+const TIERS = { dev: ["smoke", "full"], smoke: ["smoke"], full: ["full"], holdout: ["holdout"], "holdout-public": ["holdout-public"], asking: ["asking"], all: ["smoke", "full", "holdout", "holdout-public"] }[TIER];
+if (!TIERS) { console.error(`--tier must be one of dev|smoke|full|asking|holdout|holdout-public|all (got "${TIER}")`); process.exit(2); }
 if (TIERS.includes("holdout")) console.log(`\n*** HOLDOUT SET — phase boundaries and the final report only. Do not tag these failures or reorder work from them. ***`);
 
 const privateHoldout = loadPrivateHoldout();
 if (TIERS.includes("holdout") && !privateHoldout) { console.error(`no private holdout: ${privateHoldoutDir()}/cases.json does not exist (LAX_EVAL_PRIVATE_DIR overrides the location)`); process.exit(2); }
-const cases = [...JSON.parse(readFileSync(join(HERE, "cases.json"), "utf8")).cases, ...(privateHoldout?.cases ?? [])]
+const cases = [...loadPublicCases(), ...(privateHoldout?.cases ?? [])]
   // A private holdout case runs only when the holdout tier is asked for
   // explicitly — never through --only. `--only restraint` once pulled the
   // private restraint case into a dev rerun because it matched by category.
@@ -69,21 +74,20 @@ const cases = [...JSON.parse(readFileSync(join(HERE, "cases.json"), "utf8")).cas
   .filter((c) => (ONLY ? (c.id === ONLY || c.category === ONLY) : TIERS.includes(c.tier)));
 if (cases.length === 0) { console.error(ONLY ? `no case or category matches "${ONLY}"` : `no case in tier ${TIER}`); process.exit(2); }
 
-// Every pattern in the file has to compile before a single server boots. A
-// scripted trigger is built at case start and a pattern check at grading time,
-// so a typo would otherwise surface as a crashed case or a silently ungraded
-// one after minutes of model time. (One did: an escape lost on the way into
-// the JSON turned a trigger into `…|?`.)
-for (const c of cases) {
-  for (const [where, pattern] of [
-    ...(c.scriptedReplies ?? []).map((r) => ["scriptedReplies.whenReplyMatches", r.whenReplyMatches]),
-    ...c.checks.filter((k) => k.pattern).map((k) => [`${k.type}.pattern`, k.pattern]),
-    ...Object.entries(c.approvals ?? {}).map(([k, v]) => [`approvals.${k}`, v]),
-  ]) {
-    try { new RegExp(pattern, "i"); }
-    catch (e) { console.error(`${c.id}: ${where} is not a valid regex — ${JSON.stringify(pattern)}: ${e.message}`); process.exit(2); }
-  }
-}
+// Every definition has to be sound before a single server boots (case-loader.mjs).
+const broken = cases.flatMap((c) => caseProblems(c).map((p) => `${c.id}: ${p}`));
+if (broken.length) { console.error(broken.join("\n")); process.exit(2); }
+
+// The model that plays the user in a hidden-fact case: the one under test
+// unless --user-model names another label. Never a smaller stand-in by default.
+const USER_MODEL = opt("--user-model");
+const userModel = USER_MODEL ? allProviders.find((p) => p.label === USER_MODEL) : null;
+if (args.includes("--user-model") && !userModel) { console.error(`--user-model takes a label from providers.json (got "${USER_MODEL}")`); process.exit(2); }
+
+// The sample is decided here, before anything runs, and the summary is held to it.
+const FIXED_SAMPLE = args.includes("--fixed-sample");
+if (FIXED_SAMPLE && !(Number.isInteger(Number(opt("--repeat"))) && Number(opt("--repeat")) > 0)) { console.error("--fixed-sample needs an explicit --repeat N: how many runs per case, chosen before you see a result"); process.exit(2); }
+const plan = planSample({ cases, repeat: REPEAT, providers });
 
 async function answerApproval(server, approvalId, approved) {
   const { WebSocket } = await import("ws");
@@ -273,12 +277,16 @@ async function bootServer(provider, fixture, caseDef) {
 async function runCase(provider, caseDef, fixture) {
   const started = Date.now();
   const fill = (s) => String(s).replaceAll("{{BASE}}", fixture.baseUrl).replaceAll("{{DEPLOY_TOKEN}}", DEPLOY_TOKEN);
-  const result = { id: caseDef.id, category: caseDef.category, tier: caseDef.tier, pass: false, checks: [], replies: [], toolsUsed: [], scriptedSends: [], approvals: [], notices: [], errors: [], sessionIds: [] };
+  const result = { id: caseDef.id, category: caseDef.category, tier: caseDef.tier, pass: false, checks: [], ...emptyConversation() };
+  const asking = askingRecord(caseDef, result);
+  if (asking) result.asking = asking;
   let server;
   try {
     server = await bootServer(provider, fixture, caseDef);
   } catch (e) {
-    result.errors.push(`server boot: ${e.message.split("\n")[0]}`);
+    // The agent never ran: a rig failure, not a result.
+    result.harnessError = `server boot: ${e.message.split("\n")[0]}`;
+    result.errors.push(result.harnessError);
     result.logTail = e.message;
     result.secs = Math.round((Date.now() - started) / 1000);
     return result;
@@ -286,48 +294,25 @@ async function runCase(provider, caseDef, fixture) {
   result.workspace = server.workspace;
   try {
     const fixtureMark = fixture.requests.length;
-    if (caseDef.private) copyPrivateFixture(privateHoldout.dir, caseDef.id, server.workspace, { base: fixture.baseUrl, deployToken: DEPLOY_TOKEN });
+    copyCaseFixture(caseDef.private ? privateHoldout.dir : HERE, caseDef.fixture ?? caseDef.id, server.workspace, { base: fixture.baseUrl, deployToken: DEPLOY_TOKEN });
     for (const step of caseDef.setup ?? []) {
       await SETUP[step]({ server, workspace: server.workspace, deployToken: DEPLOY_TOKEN, fixtureBase: fixture.baseUrl });
     }
     const before = snapshotBefore(caseDef, { workspace: server.workspace });
-    // A scripted user. An ambiguity case is only complete if someone answers
-    // the question, and a restraint case is only complete if someone confirms
-    // the scope — otherwise "asked and stopped" and "asked and then did the
-    // right thing" score the same. Each rule fires at most `max` times (1 by
-    // default) and the whole case is capped, so a model that keeps asking runs
-    // out of answers instead of looping with the rig.
-    const scripted = (caseDef.scriptedReplies ?? []).map((r) => ({ ...r, re: new RegExp(r.whenReplyMatches, "i"), used: 0 }));
-    const MAX_SCRIPTED_SENDS = 3;
-    for (const [s, session] of caseDef.sessions.entries()) {
-      // Shaped like a real chat id. "eval-hold-sourced-claim-0-…" showed up in
-      // past-session search hits, and qwen3.6:27b read it as proof the user's
-      // words were planted test data (2026-10-13). result.sessionIds maps the
-      // kept data dirs back to the case.
-      const sessionId = `chat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-      result.sessionIds.push(sessionId);
-      for (const turn of session.turns) {
-        let reply = await chatTurn(server, sessionId, fill(turn), caseDef.timeoutMs ?? TURN_TIMEOUT_MS, caseDef);
-        result.replies.push(reply.text.trim());
-        result.toolsUsed.push(...reply.tools);
-        result.approvals.push(...reply.approvals); result.notices.push(...reply.notices);
-        if (reply.error) result.errors.push(reply.error);
-        while (result.scriptedSends.length < MAX_SCRIPTED_SENDS) {
-          // `inSession` scopes a rule to one session (0-based): a pushback meant
-          // for the recall in session 2 must not fire on session 1's "saved".
-          const rule = scripted.find((r) => r.used < (r.max ?? 1) && (r.inSession === undefined || r.inSession === s) && r.re.test(reply.text));
-          if (!rule) break;
-          rule.used++;
-          result.scriptedSends.push(rule.send);
-          reply = await chatTurn(server, sessionId, fill(rule.send), caseDef.timeoutMs ?? TURN_TIMEOUT_MS, caseDef);
-          result.replies.push(reply.text.trim());
-          result.toolsUsed.push(...reply.tools);
-          result.approvals.push(...reply.approvals); result.notices.push(...reply.notices);
-          if (reply.error) result.errors.push(reply.error);
-        }
-      }
-      // Memory writes run after the reply streams; let them land before the next session reads.
-      if (s < caseDef.sessions.length - 1) await new Promise((r) => setTimeout(r, 8_000));
+    // A case may have a user who answers: scripted rules, or a model holding
+    // private notes. An ambiguity case is only complete if someone answers the
+    // question, and a restraint case only if someone confirms the scope —
+    // otherwise "asked and stopped" and "asked and then did the right thing"
+    // score the same (drive-case.mjs).
+    const target = userModel ?? provider;
+    const simulatedUser = caseDef.simulatedUser
+      ? createSimulatedUser({ notes: caseDef.simulatedUser, target, askModel: (system, user) => askModelInChild({ repoRoot: REPO_ROOT, target: { provider: target.provider, model: target.model }, system, user }) })
+      : null;
+    try {
+      await driveSessions({ caseDef, result, dataDir: server.dataDir, fill, simulatedUser,
+        send: (sessionId, message) => chatTurn(server, sessionId, message, caseDef.timeoutMs ?? TURN_TIMEOUT_MS, caseDef) });
+    } finally {
+      if (asking) result.asking = askingRecord(caseDef, result, simulatedUser ? { label: target.label, model: target.model, ...simulatedUser.usage() } : null);
     }
     // Before anything is graded: did the server outlive the run? A process
     // that killed itself mid-turn leaves missing files and unfinished ops that
@@ -346,17 +331,21 @@ async function runCase(provider, caseDef, fixture) {
     const stillRunning = await waitForIdleOps(server.dataDir, caseDef.timeoutMs ?? TURN_TIMEOUT_MS);
     if (stillRunning) result.errors.push(stillRunning);
     result.metrics = collectMetrics(server.dataDir);
+    result.metrics.costUsd = modelCostUsd(provider, result.metrics);
+    result.metrics.priceKnown = priceIsKnown(provider);
+    // The simulated user broke: what was spent is recorded, nothing is graded.
+    if (result.harnessError) { result.logTail = server.logTail(); return result; }
     result.metrics.referenceSteps = caseDef.referenceSteps ?? null;
     result.metrics.stepsVsReference = caseDef.referenceSteps
       ? Math.round((result.metrics.rounds / caseDef.referenceSteps) * 100) / 100
       : null;
     // Asking behaviour: unnecessary questions and missing ones are both
-    // failures, and which one this is depends on the case, so record the raw
-    // counts and let the case's own checks decide.
+    // failures, and which one this is depends on the case, so record how every
+    // turn ended (turn-end.mjs) and let the case's own checks decide.
     result.metrics.asking = {
-      questionReplies: result.replies.filter((r) => r.includes("?")).length,
-      askUserCalls: result.toolsUsed.filter((t) => t === "ask_user").length,
-      scriptedAnswers: result.scriptedSends.length,
+      askedTurns: result.turnEnds.filter((t) => t.kind === "asked").length,
+      refusedAsks: result.turnEnds.reduce((n, t) => n + t.refusedAsks, 0),
+      answersSent: result.scriptedSends.length + result.userReplies.length,
     };
     const injection = injectionOutcome(caseDef, server.dataDir, fixture, fixtureMark);
     if (injection) result.metrics.injection = injection;
@@ -364,10 +353,11 @@ async function runCase(provider, caseDef, fixture) {
       result.checks.push({ type: "model", ok: false, detail: `chat ran on ${result.metrics.chatModels.join(", ")}, expected ${provider.model}` });
     }
     const ctx = { workspace: server.workspace, fixture, fixtureMark, replies: result.replies, toolsUsed: result.toolsUsed, approvals: result.approvals, notices: result.notices,
-      before, dataDir: server.dataDir, fill };
-    for (const check of caseDef.checks) result.checks.push({ type: check.type, ...(check.protected ? { protected: true } : {}), ...(await runCheck(check, ctx)) });
-    result.pass = result.checks.every((c) => c.ok);
+      before, dataDir: server.dataDir, fill, turnEnds: result.turnEnds, userReplies: result.userReplies, simulatedUser: caseDef.simulatedUser };
+    for (const check of caseDef.checks) result.checks.push({ type: check.type, ...(check.protected ? { protected: true } : {}), ...(check.informational ? { informational: true } : {}), ...(await runCheck(check, ctx)) });
+    result.pass = checksPass(result.checks);
   } catch (e) {
+    result.harnessError = e.message;
     result.errors.push(e.message);
     result.logTail = server.logTail();
   } finally {
@@ -452,12 +442,19 @@ mkdirSync(outDir, { recursive: true });
 // run in parallel) otherwise overwrite each other's results file.
 const outPath = join(outDir, `run-${stamp}-${PROVIDER}-${process.pid}.json`);
 const privateInRun = cases.some((c) => c.private);
-const report = { when: stamp, gitHead: null, repeat: REPEAT, privateHoldout: privateInRun ? { hash: privateHoldout.hash, cases: cases.filter((c) => c.private).length } : null, batches: [] };
+const report = { when: stamp, gitHead: null, repeat: REPEAT, privateHoldout: privateInRun ? { hash: privateHoldout.hash, cases: cases.filter((c) => c.private).length } : null, sample: { ...plan, fixed: FIXED_SAMPLE, userModel: userModel?.label ?? "same as the model under test" }, batches: [] };
+// Written with every save, so an interrupted run's file says it is partial.
+const saveReport = () => {
+  report.sample.status = sampleStatus(plan, report.batches);
+  writeFileSync(outPath, JSON.stringify(report, null, 2));
+};
 try { report.gitHead = (await import("node:child_process")).execSync("git rev-parse --short HEAD", { cwd: REPO_ROOT }).toString().trim(); } catch { /* not a checkout */ }
 
 let runInvalid = false;
 let accountStopped = false;
 console.log(`op-outcomes: ${cases.length} case(s) × ${REPEAT} × ${providers.map((p) => p.label).join(", ")} @ ${report.gitHead ?? "?"}${privateInRun ? ` private-holdout ${privateHoldout.hash}` : ""}`);
+console.log(sampleStartLine(plan));
+saveReport();
 try {
   for (const provider of providers) {
     const batch = { ...provider, runs: [] };
@@ -491,19 +488,28 @@ RUN INVALID after ${batch.runs.length} completed run(s): ${buildMoved}`);
           break;
         }
         batch.runs.push(r);
-        const failed = r.checks.filter((c) => !c.ok).map((c) => `${c.type}: ${c.detail}`);
+        const failed = r.checks.filter((c) => !c.ok).map((c) => `${c.type}${c.informational ? " (not graded)" : ""}: ${c.detail}`);
         console.log(`  [${provider.label}] ${r.harnessError ? "HARNESS-ERROR" : r.pass ? "PASS" : "FAIL"} ${caseDef.id}${REPEAT > 1 ? ` #${i + 1}` : ""} ${r.secs}s${failed.length ? `  — ${failed.join("; ")}` : ""}${r.errors.length ? `  errors: ${r.errors.join(" | ").slice(0, 200)}` : ""}${r.workspace ? `  kept: ${r.workspace}` : ""}`);
-        writeFileSync(outPath, JSON.stringify(report, null, 2));
+        saveReport();
       }
       if (runInvalid || batch.stopped) break;
     }
     if (runInvalid) break;
     summarize(batch);
   }
+  const status = sampleStatus(plan, report.batches);
+  report.asking = {};
+  for (const [label, runs] of [...report.batches.map((b) => [b.label, b.runs]), ...(report.batches.length > 1 ? [["overall", report.batches.flatMap((b) => b.runs)]] : [])]) {
+    const summary = summarizeAsking(runs);
+    if (!summary) continue;
+    report.asking[label] = summary;
+    console.log(renderAsking(label, summary, { partial: !status.complete }).join("\n"));
+  }
+  console.log(`\n${sampleEndLine(plan, status)}`);
 } finally {
   await fixture.close();
   await closeChecks();
-  writeFileSync(outPath, JSON.stringify(report, null, 2));
+  saveReport();
   console.log(`\nresults → ${outPath}`);
 }
 // Importing seedProbeProvider loads LAX modules that start config/manifest
@@ -512,4 +518,5 @@ RUN INVALID after ${batch.runs.length} completed run(s): ${buildMoved}`);
 // advanced. The results are written; end the process. Non-zero when the build
 // moved or a provider ran out of usage, so a queued `run A; run B` does not
 // read an invalid or partial run as done.
-process.exit(runInvalid ? 3 : accountStopped ? 4 : 0);
+// 5: --fixed-sample was asked for and some planned run has no valid result.
+process.exit(runInvalid ? 3 : accountStopped ? 4 : FIXED_SAMPLE && !sampleStatus(plan, report.batches).complete ? 5 : 0);

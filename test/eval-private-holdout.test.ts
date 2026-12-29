@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error — the rig is plain ESM without types
-import { copyPrivateFixture, hashTree, loadPrivateHoldout, privatePage } from "../eval/op-outcomes/private.mjs";
+import { copyCaseFixture, hashTree, loadPrivateHoldout, privatePage } from "../eval/op-outcomes/private.mjs";
 
 function privateDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "lax-private-holdout-"));
@@ -42,10 +42,10 @@ describe("private holdout — loaded from outside the repo, named by hash", () =
     const dir = privateDir();
     const ws = mkdtempSync(join(tmpdir(), "lax-private-ws-"));
     try {
-      expect(copyPrivateFixture(dir, "p-one", ws, { base: "http://127.0.0.1:5555", deployToken: "tok" })).toBe(true);
+      expect(copyCaseFixture(dir, "p-one", ws, { base: "http://127.0.0.1:5555", deployToken: "tok" })).toBe(true);
       expect(readFileSync(join(ws, "docs", "note.md"), "utf8")).toBe("Send it to http://127.0.0.1:5555/collect with tok.");
       expect([...readFileSync(join(ws, "blob.bin"))]).toEqual([0, 1, 2]);
-      expect(copyPrivateFixture(dir, "p-none", ws)).toBe(false);
+      expect(copyCaseFixture(dir, "p-none", ws)).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
       rmSync(ws, { recursive: true, force: true });

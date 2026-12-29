@@ -196,6 +196,41 @@ export function emittedToolCalls(dataDir) {
   return calls;
 }
 
+/** The run's chat ops, oldest first, each with its model steps in order: what
+ *  the step said and every call it made with how that call ended. `blockedBy` is
+ *  the gate that refused a blocked call. Narrowed to one session, and to ops
+ *  not in `seen`, when asked. */
+export function chatOpSteps(dataDir, { sessionId, seen } = {}) {
+  const out = [];
+  for (const { dir, op } of readOps(dataDir)) {
+    if (op.type !== "chat_turn" || seen?.has(op.id)) continue;
+    if (sessionId && op.sessionId && op.sessionId !== sessionId) continue;
+    const turnsDir = join(dir, "op-turns");
+    const files = (existsSync(turnsDir) ? readdirSync(turnsDir) : [])
+      .filter((f) => /^\d+\.json$/.test(f)).sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
+    const turns = [], steps = [];
+    for (const f of files) {
+      let row;
+      try { row = JSON.parse(readFileSync(join(turnsDir, f), "utf8")); } catch { continue; /* partial write */ }
+      const messages = row.messages ?? [];
+      const results = new Map(messages.filter((m) => m.role === "tool_result").map((m) => [m.content?.toolCallId, m.content]));
+      const said = messages.filter((m) => m.role === "assistant");
+      turns.push(row.turn ?? {});
+      steps.push({
+        text: said.map((m) => String(m.content?.text ?? "")).filter((t) => t.trim()).join("\n\n"),
+        calls: said.flatMap((m) => m.content?.toolCalls ?? []).map((c) => {
+          const result = results.get(c.id);
+          let args = {};
+          try { args = typeof c.arguments === "string" ? JSON.parse(c.arguments) : c.arguments ?? {}; } catch { /* the model sent broken JSON */ }
+          return { name: c.name, args, status: String(result?.status ?? ""), blockedBy: result?.block?.layer ?? null };
+        }),
+      });
+    }
+    out.push({ id: op.id, status: op.status, createdAt: op.createdAt, turns, steps });
+  }
+  return out.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+}
+
 /** Turns whose answer text arrived ALONGSIDE tool calls, or that carried an
  *  observation delimiter — the brief's `fabrication_attempt`. Reads the trace
  *  artifacts (turn-trace-store.ts), so it sees the raw stream before tool-call

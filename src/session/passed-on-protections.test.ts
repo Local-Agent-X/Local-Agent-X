@@ -18,6 +18,14 @@ const { handOverRefusal, passOnLimits, passOnReads } = await import("./passed-on
 const { checkSessionPolicy, clearSessionAllowedTools, endWorkerToolLimit, getSessionPolicy, setSessionAllowedTools, setSessionPolicy } = await import("./policy.js");
 const { isPrivateSession, markSessionPrivate } = await import("./private-session.js");
 const { processLocalStateOf } = await import("./process-local-state.js");
+const { getApprovalManager } = await import("../approval-manager.js");
+const { adoptAgentRun, inheritSessionLineage } = await import("../canonical-loop/index.js");
+const { envSecretSource, registerRedactedSecretValue } = await import("../security/secrets/index.js");
+const { markSentBy } = await import("../sent-by.js");
+const { pastedSecretGate, rememberApprovedPastedSecrets } = await import("../tool-execution/pasted-secret-gate.js");
+const { chatGoesOnFrom } = await import("./chat-goes-on.js");
+import type { ServerEvent } from "../types.js";
+import type { ToolCallContext } from "../tool-execution/context.js";
 import type { ChildKind } from "./passed-on-protections.js";
 
 const KINDS: ChildKind[] = ["goes on", "linked chat", "worker"];
@@ -89,6 +97,53 @@ it("a worker of a personal agent's works with its own kit; a chat from it is tha
   expect(agentBindings().get(to)).toBeNull();
   passOnLimits(from, to, "linked chat");
   expect(agentBindings().get(to)).toMatchObject({ agentId: "agent-invo", continues: {} });
+});
+
+describe("a password the user pasted", () => {
+  const VALUE = "vK3-pqz8Lm2wXt5n";
+  const rows = [markSentBy({ role: "user" as const, content: `log in with ${VALUE}` }, { who: "owner", parts: ["log in with ", `<pasted_content>${VALUE}</pasted_content>`] })];
+  const command = `sshpass -p '${VALUE}' ssh me@host.invalid`;
+  /** What the pasted-secret question says of a login in chat `sessionId`. */
+  async function asks(sessionId: string, yes = false): Promise<string | undefined> {
+    const ctx = { tc: { id: `tc-${++n}`, name: "bash", arguments: "" }, args: { command }, sessionId, callContext: "local", priorMessages: rows } as unknown as ToolCallContext;
+    await pastedSecretGate(ctx);
+    if (yes) rememberApprovedPastedSecrets(ctx);
+    return ctx.policyApprovalReason;
+  }
+  /** Another gate's card in that session, about a call with the password in it. */
+  async function card(sessionId: string): Promise<string> {
+    const events: ServerEvent[] = [];
+    await getApprovalManager().requestApprovalDetailed({
+      toolName: "bash", toolCallId: `tc-${++n}`, sessionId, context: `Run ${command}?`, args: { command }, preview: { kind: "shell", cmd: command, cwd: "" }, consent: "action",
+      emit: (e) => { events.push(e); if (e.type === "approval_requested") getApprovalManager().resolveApproval(e.approvalId, false); },
+    });
+    return JSON.stringify(events);
+  }
+
+  it.each<[string, (from: string, to: string) => void]>([
+    ["a worker", (from, to) => { adoptAgentRun(to, { parentSessionId: from }); }],
+    ["an offered chat", (from, to) => inheritSessionLineage(to, from, "linked chat")],
+    ["a continued chat", (from, to) => chatGoesOnFrom(from, to, { messages: rows })],
+  ])("is on no card of %s, before it makes a call of its own, and a yes to it stays behind", async (_kind, start) => {
+    registerRedactedSecretValue(VALUE, envSecretSource("C:/p/.env"));
+    const { from, to } = fresh();
+    expect(await asks(from, true)).toContain("only in text you pasted?");
+    expect(await asks(from)).toBeUndefined();
+    start(from, to);
+    const shown = await card(to);
+    expect(shown).toContain("••••••");
+    expect(shown).not.toContain(VALUE);
+    expect(await asks(to)).toContain("only in text you pasted?");
+  });
+
+  it.each(KINDS)("pasted after a %s began, goes with the next words", async (kind) => {
+    registerRedactedSecretValue(VALUE, envSecretSource("C:/p/.env"));
+    const { from, to } = fresh();
+    passAll(from, to, kind);
+    await asks(from);
+    passOnReads(from, to, kind);
+    expect(await card(to)).not.toContain(VALUE);
+  });
 });
 
 describe("handing work to a chat that was there before", () => {

@@ -27,6 +27,7 @@ import { isEnforcedPlanMode, setEnforcedPlanMode } from "../canonical-loop/publi
 import { continuePrivateContent, propagatePrivateContent } from "../data-lineage/private-content.js";
 import { propagateExternalIngestion } from "../data-lineage/external.js";
 import { continueTaint, propagateTaint } from "../data-lineage/index.js";
+import { passOnHidden } from "../hidden-on-cards.js";
 import { isSessionBreached, markSessionBreach } from "../threat/canaries.js";
 import { inheritInjectionExposure, sessionExposed } from "../tool-execution/injection-exposure.js";
 import { humanMessageCount } from "../tool-execution/unnamed-delete-gate.js";
@@ -92,6 +93,8 @@ export const READS: Readonly<Record<string, Protection>> = {
       worker: (from, to) => { propagatePrivateContent(from, to); },
     },
   },
+  // Only that no card shows them: the yes to use one stays in its chat.
+  "pasted secrets": { store: "src/hidden-on-cards.ts#hidden", to: same((from, to) => passOnHidden(from, to)) },
 };
 
 export const LIMITS: Readonly<Record<string, Limit>> = {

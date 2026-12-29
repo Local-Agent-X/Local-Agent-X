@@ -19,6 +19,12 @@ export function hideOnCards(sessionId: string, texts: readonly string[]): void {
   if (hidden.size > MAX_SESSIONS) hidden.delete(hidden.keys().next().value!);
 }
 
+/** What is hidden in `fromId` is in the words handed to `toId`, so it is hidden there
+ *  too, from its first card on (session/passed-on-protections.ts). */
+export function passOnHidden(fromId: string, toId: string): void {
+  hideOnCards(toId, [...(hidden.get(fromId) ?? [])]);
+}
+
 /** `shown`, a text or anything made of them, without what is hidden in this session. */
 export function withoutHidden<T>(sessionId: string, shown: T): T {
   const secrets = [...(hidden.get(sessionId) ?? [])].sort((a, b) => b.length - a.length);

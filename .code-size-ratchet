@@ -14,7 +14,7 @@ src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes 107
 src/routes/security.ts#handleSecurityRoutes 134
 src/security/layer/file-access.ts#evaluateFileAccess 105
 src/security/layer/kernel-class-policy.ts#evaluateByKernelClass 117
-src/self-edit/sandbox.ts#runSelfEditInSandbox 165
+src/self-edit/sandbox.ts#runSelfEditInSandbox 148
 src/tool-execution/pre-dispatch.ts#assertToolCallAllowed 126
 src/tools/http-request.ts#tool.execute 142
 src/tools/secret-tools.ts#createSecretTools 111

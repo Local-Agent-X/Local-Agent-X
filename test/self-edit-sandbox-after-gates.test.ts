@@ -57,7 +57,7 @@ vi.mock("../src/agency/worktree.js", async (importOriginal) => ({
   runRepoBuildAsync: vi.fn(),
 }));
 
-const { runSelfEditInSandbox } = await import("../src/self-edit/sandbox.js");
+const { formatSandboxResult, runSelfEditInSandbox } = await import("../src/self-edit/sandbox.js");
 const { readLastMerge, revertPendingMergeIfCrashed } = await import("../src/self-edit/rollback.js");
 const { listMergeRecords } = await import("../src/agency/merge-ledger.js");
 const { activeWorktrees, WORKTREE_BASE } = await import("../src/agency/worktree-core.js");
@@ -170,11 +170,23 @@ describe("self_edit after its gates", () => {
     expect(listMergeRecords()).toEqual([]);
   });
 
+  it("a merge that suppressed a check says so in its report", async () => {
+    vi.mocked(runSurgeon).mockImplementation(async (path) => {
+      writeFileSync(join(path, "feature.ts"), "// @ts-ignore\nexport const f = 1;\n");
+      return {} as Awaited<ReturnType<typeof runSurgeon>>;
+    });
+    const res = await selfEdit("suppresses");
+    expect(res.checkFacts).toEqual(["1 more line with `@ts-ignore` (feature.ts)"]);
+    expect(formatSandboxResult(res)).toContain("1 more line with `@ts-ignore` (feature.ts)");
+    expect(formatSandboxResult(res)).toContain("self_edit");
+  });
+
   it("a merge that builds stays on main, and a crash at the next start undoes it", async () => {
     const res = await selfEdit("lands");
 
     expect(res).toMatchObject({ ok: true, filesMerged: 1 });
     expect(res.failure).toBeUndefined();
+    expect(formatSandboxResult(res)).toMatch(/^\[OK\] self_edit shipped/);
     expect(rebuilds).toEqual([{ repoRoot: realpathSync.native(repo), feature: "new" }]);
     const landed = mainAt();
     expect(landed).not.toBe(before);

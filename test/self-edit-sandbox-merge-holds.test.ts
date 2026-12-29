@@ -57,7 +57,7 @@ vi.mock("../src/agency/worktree.js", async (importOriginal) => ({
   runRepoBuildAsync: vi.fn(),
 }));
 
-const { runSelfEditInSandbox } = await import("../src/self-edit/sandbox.js");
+const { formatSandboxResult, runSelfEditInSandbox } = await import("../src/self-edit/sandbox.js");
 const { readLastMerge } = await import("../src/self-edit/rollback.js");
 const { listMergeRecords } = await import("../src/agency/merge-ledger.js");
 const { activeWorktrees, commitPendingWork, WORKTREE_BASE } = await import("../src/agency/worktree-core.js");
@@ -254,6 +254,22 @@ describe("self_edit stops before the merge", () => {
     expect(res.heldForReview).toBe(true);
     expect(res.failure).toContain("a majority of independent skeptics refuted this self_edit (2/3 skeptics refuted)");
     expect(onBranch(res, "feature.txt")).toBe("new");
+  });
+
+  it("what a change did to this repo's own checks is in the report, whether a gate stopped it or the skeptics did", async () => {
+    const loosened = "1 more line with `@ts-ignore` (src/greeting.ts)";
+    surgeonDoes((worktree) => writeFileSync(join(worktree, "src", "greeting.ts"), "// @ts-ignore\nexport const greeting = 2;\n"));
+
+    vi.mocked(gateCodeMerge).mockImplementationOnce(async (name) => ({ merge: false, branch: name, reason: "1 test fails" }));
+    const failed = await selfEdit("suppresses, and fails a test");
+    expectNothingLanded(failed);
+    expect(failed).toMatchObject({ failure: "Tests: 1 test fails", checkFacts: [loosened] });
+    expect(formatSandboxResult(failed)).toContain(loosened);
+
+    refutationAnswers(true, "2/3 skeptics refuted");
+    const refuted = await selfEdit("suppresses, and is refuted");
+    expectNothingLanded(refuted);
+    expect(formatSandboxResult(refuted)).toContain(loosened);
   });
 
   it("a stop asked for while the skeptics read keeps the change off main", async () => {

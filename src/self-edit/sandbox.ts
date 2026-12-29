@@ -25,7 +25,7 @@
 import { gateCodeMerge } from "../agency/merge-gate.js";
 import { rmSync } from "node:fs";
 import { type ChildProcess } from "node:child_process";
-import { createNamedWorktree, mergeWorktree, getMergeBaseInfo, revertBranchTo, runRepoBuildAsync, getMergeDeltaDiff } from "../agency/worktree.js";
+import { createNamedWorktree, mergeWorktree, getMergeBaseInfo, revertBranchTo, runRepoBuildAsync } from "../agency/worktree.js";
 import { releaseWorktreeSlot } from "../agency/worktree-core.js";
 import { recordLandedSelfEdit } from "./rollback.js";
 import { gateDeps, gateBuild, gateBind, gateSmoke, killProbe, SKIPPED_GATE, BUILD_TIMEOUT_MS, type GateResult } from "./sandbox-gates.js";
@@ -33,8 +33,8 @@ import { gateDetailTail } from "./gate-detail-tail.js";
 import { runSurgeon, formatSurgeonOutput } from "./surgeon.js";
 import { acquireGlobalSelfEditLock, releaseGlobalSelfEditLock, formatGlobalLockBusy } from "./global-lock.js";
 import { fingerprintParentDeps, restoreParentDeps } from "./parent-deps-guard.js";
-import { heldForReview } from "./review-holds.js";
-import { refuteSelfEditMerge } from "./refute-merge.js";
+import { heldForReview, heldWhenRefuted } from "./review-holds.js";
+import { loosenedCheckFacts, loosenedChecksNote } from "../agency/loosened-checks.js";
 import { redactSecrets } from "../security/secrets/index.js";
 import { sandboxTaskSlug, nowSlug, pickProbePort } from "./sandbox-naming.js";
 export { pickProbePort } from "./sandbox-naming.js";
@@ -52,6 +52,9 @@ export interface SandboxResult {
   branchName: string;
   filesMerged: number | null;
   failure?: string;
+  /** What the change did to this repo's own checks, read from its diff
+   *  (agency/loosened-checks.ts); absent when nothing, or before it was read. */
+  checkFacts?: string[];
   /** True when all gates passed but the merge was deliberately HELD (not a
    *  failure) — currently only the security diff-scope gate (#10), which
    *  requires explicit human review before security/policy/auth changes land. */
@@ -195,6 +198,9 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
     await killProbe(probeProc);
     probeProc = null;
 
+    // Said in the report whatever happens next.
+    const checkFacts = await loosenedCheckFacts(wt.path, (await getMergeBaseInfo(name))?.baseBranch ?? "HEAD");
+
     // Gate 4: the tests, on the branch and on its base, as a code worker's
     // merge is checked (agency/merge-gate.ts): what fails here and not on the
     // base is this change's. Self-edit built, booted and chatted, and never
@@ -203,7 +209,7 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
     const tested = await gateCodeMerge(name, null, `self-edit:${lock.nonce}`, signal);
     if (tested && !tested.merge) {
       logger.warn(`[self-edit.sandbox] test gate kept the branch: ${gateDetailTail(tested.reason, 200)}`);
-      return failResult(surgeonOutput, branch, { deps, build, bind: bindOutcome.result, smoke }, `Tests: ${tested.reason}`);
+      return failResult(surgeonOutput, branch, { deps, build, bind: bindOutcome.result, smoke }, `Tests: ${tested.reason}`, checkFacts);
     }
     if (tested) logger.info(`[self-edit.sandbox] test gate passed: ${gateDetailTail(tested.note, 200)}`);
 
@@ -213,41 +219,14 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
 
     // The changes a person reviews before they merge: the security layer,
     // and secret-shaped content staged into the tree (review-holds.ts).
-    const held = await heldForReview(name, wt.path, mergeInfo, { output: surgeonOutput, gates: { deps, build, bind: bindOutcome.result, smoke }, branch });
+    const done = { output: surgeonOutput, gates: { deps, build, bind: bindOutcome.result, smoke }, branch, checkFacts };
+    const held = await heldForReview(name, wt.path, mergeInfo, done);
     if (held) return held;
 
-    // Refutation gate (verify-by-refutation): the build/bind/smoke + security +
-    // exfil gates are mechanical — they can't judge whether the diff is CORRECT
-    // or quietly does something beyond its stated intent (a subtle logic bug, a
-    // weakened check that still compiles, a scope-creep change). Fire independent
-    // LLM skeptics at the actual merge diff; a strict-majority refutation HOLDS
-    // the merge for human review — same posture as the security gate, branch
-    // preserved. Fail-OPEN: if the diff can't be read or the classifier is
-    // unavailable (inconclusive), PROCEED — never block a self_edit just because
-    // the background model is down.
     progress("Refutation gate: scrutinizing the merge diff…");
-    const refute = await refuteSelfEditMerge({
-      diff: await getMergeDeltaDiff(name),
-      requestedTask: opts.task,
-      signal,
-    });
+    const refuted = await heldWhenRefuted(name, opts.task, signal, mergeInfo, done);
     signal.throwIfAborted();
-    if (refute.hold) {
-      logger.warn(`[self-edit.sandbox] merge diff refuted by skeptics — holding merge for human review: ${refute.reason}`);
-      const base = mergeInfo?.baseBranch ?? "main";
-      return {
-        ok: false, output: surgeonOutput,
-        gates: { deps, build, bind: bindOutcome.result, smoke },
-        branchName: branch, filesMerged: null, heldForReview: true,
-        failure:
-          `Gates passed, but a majority of independent skeptics refuted this self_edit ` +
-          `(${refute.reason}).\n\n` +
-          `Auto-merge is BLOCKED — the diff appears unsafe, incorrect, or to do something ` +
-          `beyond its stated intent. Review the diff before merging:\n` +
-          `Review:  git diff ${base}...${branch}\n` +
-          `Merge:   git checkout ${base} && git merge ${branch}`,
-      };
-    }
+    if (refuted) return refuted;
 
     progress("All gates passed — merging into main…");
     signal.throwIfAborted();
@@ -256,7 +235,7 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
       return {
         ok: false, output: surgeonOutput,
         gates: { deps, build, bind: bindOutcome.result, smoke },
-        branchName: branch, filesMerged: null,
+        branchName: branch, filesMerged: null, checkFacts,
         failure: `Gates passed but merge failed: ${merge.error || "unknown"}. Branch ${branch} preserved on disk.`,
       };
     }
@@ -271,7 +250,7 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
         return failResult(
           surgeonOutput, branch,
           { deps, build, bind: bindOutcome.result, smoke },
-          `Merge reverted — post-merge build failed: ${gateDetailTail(rebuilt.detail)}`,
+          `Merge reverted — post-merge build failed: ${gateDetailTail(rebuilt.detail)}`, checkFacts,
         );
       }
       recordLandedSelfEdit(mergeInfo, merge, name, opts.task);
@@ -280,7 +259,7 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
     return {
       ok: true, output: surgeonOutput,
       gates: { deps, build, bind: bindOutcome.result, smoke },
-      branchName: branch, filesMerged: merge.files,
+      branchName: branch, filesMerged: merge.files, checkFacts,
     };
   } catch (e) {
     return {
@@ -312,12 +291,17 @@ function failResult(
   branch: string,
   gates: SandboxResult["gates"],
   failure: string,
+  checkFacts?: string[],
 ): SandboxResult {
-  return { ok: false, output, gates, branchName: branch, filesMerged: null, failure };
+  return { ok: false, output, gates, branchName: branch, filesMerged: null, failure, ...(checkFacts ? { checkFacts } : {}) };
 }
 
 /** Pretty-print a SandboxResult as a short summary the chat agent can surface. */
 export function formatSandboxResult(r: SandboxResult): string {
+  return loosenedChecksNote(r.checkFacts ?? []) + sandboxVerdict(r);
+}
+
+function sandboxVerdict(r: SandboxResult): string {
   // Benign collision — another self_edit already holds the global lock. Not a
   // failure; surface the no-retry notice directly (no "[BLOCKED]" framing).
   if (r.alreadyRunning) return r.failure || "A self_edit is already running — wait for it to finish.";

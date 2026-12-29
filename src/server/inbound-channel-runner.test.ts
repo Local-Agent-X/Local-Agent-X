@@ -107,6 +107,26 @@ describe("canonical inbound channel runner", () => {
     ]);
   });
 
+  it("says why the model can't be reached to the owner, and no address to anyone else", async () => {
+    const owners = "Couldn't reach Ollama: it isn't running on your computer (192.168.1.20:11434).";
+    const error = { type: "error", message: owners, code: "transport_error", othersMessage: "It can't be reached." };
+    const repaired = (before: string) => ({ type: "stream", replace: true, text: `${before}\n\nError: ${owners}` });
+    const run = createInboundChannelRunner({ getContext: async () => context });
+    const said = async (id: string, events: unknown[]) => {
+      runChatTurn.mockImplementation(async ({ sseSink }) => { for (const e of events) sseSink(e); });
+      return (await run("whatsapp", { from: id, name: "Sam", text: "hi", sessionId: `whatsapp-${id}` }))!.speakable;
+    };
+    setMessagingBridge("whatsapp", { isOwner: (phone: string) => phone === "15550001111" } as never);
+    try {
+      expect(await said("15550001111", [error])).toBe(`Something went wrong: ${owners}`);
+      expect(await said("15559990000", [error])).toBe("Something went wrong: It can't be reached.");
+      expect(await said("15559990000", [error, repaired("")])).toBe("Something went wrong: It can't be reached.");
+      expect(await said("15559990000", [{ type: "stream", delta: "Part one." }, error, repaired("Part one.")])).toBe("Part one.");
+    } finally {
+      setMessagingBridge("whatsapp", null);
+    }
+  });
+
   it("freezes a voice-mirror transport plan before starting the canonical turn", async () => {
     const run = createInboundChannelRunner({ getContext: async () => context });
     await run("whatsapp", {

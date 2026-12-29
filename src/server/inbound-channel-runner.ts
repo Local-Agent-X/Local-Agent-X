@@ -1,4 +1,5 @@
 import { formatForChannel, getChannelConfig } from "../channel-formatter.js";
+import { mirroredErrorText } from "../routes/chat/run-chat-turn/event-wiring.js";
 import { ReplyText } from "../routes/chat/run-chat-turn/reply-text.js";
 import { closingAnswerOf } from "../tools/wrap-up.js";
 import { persistBridgeMedia } from "../bridge-media-queue.js";
@@ -111,12 +112,15 @@ export function createInboundChannelRunner(deps: InboundChannelRunnerDeps) {
       (channelConfig.markdownFlavor === "plain" ? "Use plain text only. "
         : channelConfig.markdownFlavor === "whatsapp" ? "Use minimal formatting. " : "");
 
+    const startedBy = inboundStarter(platform, payload);
     const text = new ReplyText();
+    /** What the chat shows for errors only the owner may read in full. */
+    const ownersLines: string[] = [];
     let opId = "";
     let error = "";
     const sink = (event: ServerEvent) => {
       if (event.type === "stream" && "delta" in event && typeof event.delta === "string") text.append(event.delta);
-      else if (event.type === "stream" && "replace" in event && event.replace === true) text.set(event.text);
+      else if (event.type === "stream" && "replace" in event && event.replace === true) text.set(ownersLines.reduce((shown, line) => shown.split(line).join(""), event.text));
       else if (event.type === "tool_start" || event.type === "tool_end") {
         text.toolBoundary();
         // A turn that closed with wrap_up answered in its recap, not the stream.
@@ -129,7 +133,11 @@ export function createInboundChannelRunner(deps: InboundChannelRunnerDeps) {
           throw new Error("inbound delivery claim was lost while binding its canonical operation");
         }
       }
-      else if (event.type === "error" && !error) error = event.message;
+      else if (event.type === "error") {
+        const others = startedBy.who === "owner" ? undefined : event.othersMessage;
+        if (others) ownersLines.push(mirroredErrorText(event.message));
+        error ||= others ?? event.message;
+      }
     };
 
     await runChatTurn({
@@ -149,7 +157,7 @@ export function createInboundChannelRunner(deps: InboundChannelRunnerDeps) {
       maxHistory: 30,
       sessionTitle: `${definition.displayName}: ${payload.name}`,
       ingressKey: delivery?.acquired ? delivery.claim.receiptId : undefined,
-      startedBy: inboundStarter(platform, payload),
+      startedBy,
     });
     const raw = text.value.trim() || (error ? `Something went wrong: ${error}` : "Done.");
     const reply: DurableInboundReply = {

@@ -20,17 +20,17 @@ afterAll(() => {
   rmSync(dataDir, { recursive: true, force: true });
 });
 
-const world = vi.hoisted(() => ({ runtimes: [] as unknown[], cloud: "" }));
+const world = vi.hoisted(() => ({ runtimes: [] as unknown[], cloud: "", customUrl: "" }));
 vi.mock("../../local-runtimes/discovery.js", () => ({ discoverLocalRuntimes: async () => ({ runtimes: world.runtimes, inconclusive: [] }) }));
 vi.mock("../../local-runtimes/lmstudio-autostart.js", () => ({ maybeAutostartLmStudio: async () => false }));
 vi.mock("../../local-runtimes/certification-runner.js", () => ({ restorePublishedCertifications: async () => 0 }));
 vi.mock("../../ollama-cloud.js", async (orig) => ({ ...(await orig<object>()), isCloudModel: (m: string) => m === world.cloud }));
 vi.mock("../../settings.js", async (orig) => {
   const real = await orig<typeof import("../../settings.js")>();
-  return { ...real, getSetting: (key: string) => (key === "customBaseUrl" ? "http://user:pw@127.0.0.1:9000/v1" : real.getSetting(key)) };
+  return { ...real, getSetting: (key: string) => (key === "customBaseUrl" ? world.customUrl : real.getSetting(key)) };
 });
 
-const { unreachableNotice } = await import("./unreachable-provider.js");
+const { unreachableNotice, unreachableWords, UNREACHABLE_TO_OTHERS } = await import("./unreachable-provider.js");
 const { runModelCall } = await import("./model-call.js");
 const { recoverAdapterThrow } = await import("./adapter-throw-recovery.js");
 const { recoverProviderOutage } = await import("./provider-recovery-ladder.js");
@@ -61,6 +61,7 @@ function makeOp(provider: ProviderId | undefined, model = "some-model", lane: Op
 beforeEach(async () => {
   invalidateLocalRuntimes();
   world.cloud = "";
+  world.customUrl = "http://user:pw@127.0.0.1:9000/v1";
   world.runtimes = [];
 });
 
@@ -86,6 +87,28 @@ describe("a model server that cannot be reached", () => {
     expect(notice).toBe(SAYS[provider]);
     // An autonomous build reads the kept error back: not one to give up on as a sign-in or a missing model.
     expect(["auth", "billing", "modelNotFound", "contentFilter"]).not.toContain(classify(new Error(notice)));
+  });
+
+  // A dead proxy on this computer refuses the connection here, whoever it was for.
+  it.each(PROVIDER_IDS)("%s, elsewhere, refused on this computer: what the connection goes through is down, not the internet", async (provider) => {
+    world.customUrl = "https://models.example.com/v1";
+    world.runtimes = [{ ...runtime("Ollama", 11434, "qwen3"), endpoint: { baseUrl: "http://192.168.1.20:11434", origin: "auto" } }];
+    await refreshLocalRuntimes();
+    const notice = unreachableNotice(makeOp(provider, "qwen3"), { refusedOnLoopback: true })!;
+    const name = SAYS[provider].match(/^Couldn't reach (.+?)(?:\. Check|: it isn't)/)![1];
+    expect(notice).toBe(`Couldn't reach ${name}: the connection to it goes through something on your computer, such as a proxy, and that isn't running. Start it, or stop using it, then send your message again.`);
+    expect(["auth", "billing", "modelNotFound", "contentFilter"]).not.toContain(classify(new Error(notice)));
+  });
+
+  it.each([...PROVIDER_IDS, undefined])("%s: someone who isn't the owner is told no address, server or setup", async (provider) => {
+    world.runtimes = [runtime("Ollama", 11434, "qwen3")];
+    await refreshLocalRuntimes();
+    for (const failure of [{ refusedOnLoopback: true }, { unreachable: true }]) {
+      const shown = shownError({ code: "transport_error", message: "connect ECONNREFUSED 127.0.0.1:11434", ...unreachableWords(makeOp(provider, "qwen3"), failure) });
+      expect(shown.othersMessage).toBe(UNREACHABLE_TO_OTHERS);
+    }
+    expect(UNREACHABLE_TO_OTHERS).not.toMatch(/\d|localhost|Ollama|your computer/);
+    expect(unreachableWords(makeOp(provider), { statusCode: 503 })).toEqual({});
   });
 
   it("names the program that last served the model, once a sweep no longer finds it", async () => {
@@ -135,7 +158,7 @@ describe("what the chat shows", () => {
     expect(emit).toHaveBeenCalledTimes(1);
     const body = emit.mock.calls[0][2];
     expect(body).toMatchObject({ code: "transport_error", message });
-    expect(shownError(body)).toEqual({ message: SAYS.local, code: "transport_error" });
+    expect(shownError(body)).toEqual({ message: SAYS.local, code: "transport_error", othersMessage: UNREACHABLE_TO_OTHERS });
   });
 
   it("the same when the adapter threw it", async () => {
@@ -147,7 +170,16 @@ describe("what the chat shows", () => {
     expect(recoverAdapterThrow(op, new TypeError("fetch failed", { cause }), 0)).toMatchObject({ terminalReason: "error" });
     expect(readOp(op.id)?.canonical?.state).toBe("failed");
     const errors = readCanonicalEvents(op.id).filter((e) => e.type === "error");
-    expect(errors.map((e) => shownError(e.body))).toEqual([{ message: SAYS.local, code: "adapter_error_permanent" }]);
+    expect(errors.map((e) => shownError(e.body))).toEqual([{ message: SAYS.local, code: "adapter_error_permanent", othersMessage: UNREACHABLE_TO_OTHERS }]);
+  });
+
+  it("a retry of a connection never made has words for others too", () => {
+    const op = makeOp("local", "qwen3");
+    writeOp(op);
+    const cause = Object.assign(new Error("connect EHOSTUNREACH 192.168.1.20:11434"), { code: "EHOSTUNREACH", address: "192.168.1.20" });
+    recoverAdapterThrow(op, new TypeError("fetch failed: 192.168.1.20", { cause }), 0);
+    const errors = readCanonicalEvents(op.id).filter((e) => e.type === "error");
+    expect(errors.map((e) => shownError(e.body).othersMessage)).toEqual([UNREACHABLE_TO_OTHERS]);
   });
 
   it("a cloud provider is waited for, whatever the client called it, then named", () => {
@@ -159,7 +191,7 @@ describe("what the chat shows", () => {
     writeOp(op);
     expect(recoverProviderOutage(op, offline, nothing)).toMatchObject({ terminalReason: "error" });
     const body = readCanonicalEvents(op.id).find((e) => e.type === "error")?.body;
-    expect(shownError(body)).toEqual({ message: SAYS.xai, code: "adapter_error_exhausted" });
+    expect(shownError(body)).toEqual({ message: SAYS.xai, code: "adapter_error_exhausted", othersMessage: UNREACHABLE_TO_OTHERS });
     expect(body?.message).toMatch(/^xAI Grok stayed unavailable for about 2 minutes/);
   });
 

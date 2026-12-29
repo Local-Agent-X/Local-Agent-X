@@ -11,7 +11,7 @@
  * it on every surface. Nothing here changes what the turn does next.
  */
 import type { Op } from "../../ops/types.js";
-import type { ProviderErrorFields } from "../../provider-error.js";
+import { isThisMachine, type ProviderErrorFields } from "../../provider-error.js";
 import { PROVIDERS } from "../../providers/registry.js";
 import { canonicalProviderId, PROVIDER_IDS, type ProviderId } from "../../providers/provider-ids.js";
 import { lastRuntimeServing } from "../../local-runtimes/cache.js";
@@ -21,6 +21,10 @@ import { getSetting } from "../../settings.js";
 
 /** `runs`: the owner's own server, theirs to start; its address when known. */
 interface ModelServer { name: string; runs?: { at: string | null; sure: boolean } }
+
+/** What anyone but the owner is told: a caller's app, a peer, a sender on a
+ *  messaging channel. The owner's words name their servers and addresses. */
+export const UNREACHABLE_TO_OTHERS = "The model behind this assistant can't be reached right now. Its owner can see why in Local Agent X.";
 
 /** A URL's host and port, without a user name or password in it. */
 function hostOf(url: string | undefined): string | null {
@@ -64,10 +68,24 @@ export function unreachableNotice(op: Op, error: ProviderErrorFields): string | 
   const server = modelServerOf(op);
   if (!server) return undefined;
   const again = op.lane === "interactive" ? "send your message again" : "run this again";
-  if (!server.runs) return `Couldn't reach ${server.name}. Check your computer's internet connection, then ${again}.`;
-  const { at, sure } = server.runs;
+  const { runs } = server;
+  // Refused here, by a server that isn't here: what is down is what the
+  // connection goes through.
+  if (error.refusedOnLoopback && (!runs || (runs.at && !isThisMachine(new URL(`http://${runs.at}`).hostname)))) {
+    return `Couldn't reach ${server.name}: the connection to it goes through something on your computer, such as a proxy, and that isn't running. Start it, or stop using it, then ${again}.`;
+  }
+  if (!runs) return `Couldn't reach ${server.name}. Check your computer's internet connection, then ${again}.`;
+  const { at, sure } = runs;
   const where = at ? ` at ${at}` : "";
   if (!sure) return `Couldn't reach the server for the local model ${op.model ?? ""}: nothing answered${where}, Ollama's address. Start Ollama, or the program you run this model in, then ${again}.`;
   if (error.refusedOnLoopback) return `Couldn't reach ${server.name}: it isn't running on your computer${at ? ` (${at})` : ""}. Start it, then ${again}.`;
   return `Couldn't reach ${server.name}${where}. Check that it is running there, then ${again}.`;
+}
+
+/** What an error event carries for people when the model's server could not be
+ *  reached: the owner's words, and everyone else's. Empty for any other error. */
+export function unreachableWords(op: Op, error: ProviderErrorFields): { userMessage?: string; othersMessage?: string } {
+  if (!error.unreachable && !error.refusedOnLoopback) return {};
+  const userMessage = unreachableNotice(op, error);
+  return { ...(userMessage ? { userMessage } : {}), othersMessage: UNREACHABLE_TO_OTHERS };
 }

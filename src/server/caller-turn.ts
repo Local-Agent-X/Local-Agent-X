@@ -145,7 +145,7 @@ function toCallerEvent(event: ServerEvent): CallerTurnEvent | null {
   if (event.type === "stream" && "replace" in event && event.replace === true) return { type: "replace", text: event.text };
   if (event.type === "stream" && "delta" in event && typeof event.delta === "string") return { type: "delta", text: event.delta };
   if (event.type === "approval_requested") return { type: "needs_approval" };
-  if (event.type === "error") return { type: "error", message: event.message };
+  if (event.type === "error") return { type: "error", message: event.othersMessage ?? event.message };
   return null;
 }
 
@@ -175,6 +175,8 @@ function textOnlySink(send: (event: CallerTurnEvent) => void): (event: ServerEve
       }
       return;
     }
+    // The chat's repair holds the owner's words for the error, not the caller's.
+    if (event.type === "error") errorLines.add(mirroredErrorText(event.message));
     const out = toCallerEvent(event);
     if (!out) return;
     if (out.type === "delta") {
@@ -183,7 +185,6 @@ function textOnlySink(send: (event: CallerTurnEvent) => void): (event: ServerEve
       sendGrowth(before);
       return;
     }
-    if (out.type === "error") errorLines.add(mirroredErrorText(out.message));
     if (out.type === "replace") {
       const text = [...errorLines].reduce((t, line) => t.split(line).join(""), out.text);
       reply.set(text);

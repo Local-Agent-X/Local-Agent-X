@@ -244,7 +244,7 @@ function setFields(fields: ProviderErrorFields): ProviderErrorFields {
 }
 
 /** localhost, or a loopback address (127.0.0.0/8, ::1), bracketed or not. */
-function isThisMachine(host: string): boolean {
+export function isThisMachine(host: string): boolean {
   const h = host.replace(/^\[|\]$/g, "").toLowerCase();
   return h === "localhost" || isLoopbackAddress(h);
 }

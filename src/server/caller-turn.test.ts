@@ -128,6 +128,20 @@ describe("what a caller may send and what it is sent", () => {
     expect(JSON.stringify(sent.filter((e) => e.type !== "error"))).not.toContain("provider_error");
   });
 
+  it("an error with words for others reaches the caller in those, and never the owner's", async () => {
+    const owners = "Couldn't reach Ollama: it isn't running on your computer (127.0.0.1:11434).";
+    turns.events = [
+      { type: "stream", delta: "Part one." },
+      { type: "error", message: owners, code: "transport_error", othersMessage: "It can't be reached." },
+      { type: "stream", replace: true, text: `Part one.${mirroredErrorText(owners)}` },
+    ];
+    const sent: CallerTurnEvent[] = [];
+    await runCallerTurn({ sessionId: "caller-s6", message: "hi", attachments: [], projectId: undefined, ctx: {} as ServerContext, requestRole: "operator" }, (e) => sent.push(e));
+    expect(sent).toContainEqual({ type: "error", message: "It can't be reached." });
+    expect(sent).toContainEqual({ type: "replace", text: "Part one." });
+    expect(JSON.stringify(sent)).not.toContain("11434");
+  });
+
   it("a wrap_up recap is the closing paragraph", async () => {
     turns.events = [
       { type: "stream", delta: "Working." },

@@ -136,7 +136,9 @@ export type ServerEvent =
   | { type: "stopped"; reason: string; debug?: string; firedBy?: string; opId?: string }
   // `code` (optional, additive): the machine's code, when `message` is written
   // for a person and does not start with it (canonical-loop/public/shown-error.ts).
-  | { type: "error"; message: string; code?: string; opId?: string }
+  // `othersMessage` (optional, additive): what anyone but the owner is shown
+  // in place of `message`, which names the owner's servers and addresses.
+  | { type: "error"; message: string; code?: string; othersMessage?: string; opId?: string }
   // `modelProvider` (optional, additive) names the model provider a requested
   // key is for; the card then tells the user the agent needs no such key for
   // its own work (src/providers/model-provider-keys.ts).

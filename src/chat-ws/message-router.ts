@@ -30,6 +30,8 @@ import { handleIdeRuntimeError } from "./ide-runtime-error.js";
 // Static import, like everything the inject path touches: that path is
 // synchronous by contract (see inject-router.ts's import note).
 import { handleInject } from "./inject-router.js";
+import { handleSendNow } from "./send-now.js";
+import { replaySendNowOffers } from "./send-now-offer.js";
 import type { RawAttachment } from "../agent-request/attachments.js";
 import { hasActiveTurn, isStopping } from "../session/turn-lock.js";
 import { isLineBusy, joinLine, ownerWrites, type PlaceInLine } from "../session/turn-order.js";
@@ -125,6 +127,7 @@ export function attachMessageRouter(ctx: RouterContext): void {
         // A message whose turn has not started is told of first, and listed by its
         // id: it runs next, so the chat is not at rest (received-messages.ts).
         replayWaitingMessages(ws, sessionId);
+        replaySendNowOffers(ws, sessionId);
         const liveOpIds = [...listOpsForSession(sessionId), ...waitingMessageIds(sessionId)];
         const countFn = getMessageCountForSession();
         const messageCount = countFn ? countFn(sessionId) : 0;
@@ -172,6 +175,11 @@ export function attachMessageRouter(ctx: RouterContext): void {
 
     if (type === "inject" && sessionId) {
       handleInjectFrame(ws, sessionId, msg);
+      return;
+    }
+
+    if (type === "send_now" && sessionId) {
+      handleSendNow(sessionId, msg.injectId);
       return;
     }
 

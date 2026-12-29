@@ -22,6 +22,7 @@ import { reasoningPayload, replayableReasoning } from "./row-reasoning.js";
 import type { GeminiCallSignatures } from "./gemini-native-transport.js";
 import { parseArgs } from "./tool-call-text-repair.js";
 import { forwardRetryNotice, withTransportRetry } from "./transport-retry.js";
+import { wakeOnSendNow } from "./wake-on-send-now.js";
 import { IMAGE_LIMITS, ImageRepair, TRANSPORT_IMAGES } from "./image-repair/index.js";
 import { carriedErrorFields } from "../../provider-error.js";
 import { adapterSystemPrompt } from "../turn-loop/well-formed-input.js";
@@ -97,18 +98,19 @@ export class GeminiNativeAdapter implements Adapter {
     const consume = async (): Promise<void> => {
       const send = this.images.open(req);
       try {
-        for await (const ev of withTransportRetry(() => transport.stream(send.current()), {
+        for await (const ev of wakeOnSendNow(withTransportRetry(() => transport.stream(send.current()), {
           label: "gemini",
           signal: req.signal,
           isAborted: () => this.aborted,
           repair: send.repair,
-        })) {
+        }), this.opts.sessionId)) {
           if (this.aborted) break;
           if (this.opts.sessionId && hasInjects(this.opts.sessionId)) {
             interruptedByInject = true;
             try { this.aborter?.abort(); } catch { /* already aborted */ }
             break;
           }
+          if (ev.type === "send_now") continue;
           if (forwardRetryNotice(ev, report)) continue;
           if ((ev.type === "text" || ev.type === "thinking" || ev.type === "tool_call") && firstEventAt === undefined) firstEventAt = Date.now();
           if (ev.type === "tool_observed") {

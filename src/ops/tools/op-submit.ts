@@ -6,6 +6,7 @@
 
 import type { ToolDefinition } from "../../types.js";
 import { sessionIdOf } from "../../tool-execution/internal-args.js";
+import { waitUnlessSentNow } from "../../tool-execution/cut-short.js";
 import {
   awaitCanonicalOp,
   canonicalLoopEntry,
@@ -18,6 +19,7 @@ import {
   submitParameters,
 } from "./shared.js";
 import { WorkRootRefused } from "./work-root.js";
+import { asyncSessionStarted } from "../../tools/result-helpers.js";
 import { formatAwaitedOpResult } from "./op-result-summary.js";
 
 export const opSubmitTool: ToolDefinition = {
@@ -41,7 +43,11 @@ export const opSubmitTool: ToolDefinition = {
     const startMs = Date.now();
     canonicalLoopEntry(op, { sessionId: delegatedOwnerSessionId(op.id, sessionId) });
     if (sessionId) trackOpForSession(op.id, sessionId, task);
-    const result = await awaitCanonicalOp(op.id, 30 * 60 * 1000);
+    const waited = await waitUnlessSentNow(awaitCanonicalOp(op.id, 30 * 60 * 1000));
+    if (!waited) {
+      return asyncSessionStarted(op.id, `op ${op.id} is running. The user wanted their message read now, so this call stopped waiting for it; the op keeps running. Do not submit it again. Read their message first; op_status(op_id="${op.id}") says how far it is, op_wait waits for its result.`);
+    }
+    const result = waited.done;
     const wallMs = Date.now() - startMs;
 
     if (!result) {

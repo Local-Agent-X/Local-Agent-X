@@ -25,6 +25,8 @@
  */
 import type { ToolResult } from "../types.js";
 import type { CagedHandoffOutcome } from "./caged-spawn.js";
+import { hasInjects } from "../agent-loop/inject-queue.js";
+import { endWaitWith } from "../tool-execution/cut-short.js";
 import { adoptSession, tailLines } from "./process-session.js";
 import { asyncSessionStarted } from "./result-helpers.js";
 
@@ -36,6 +38,12 @@ const WAITING = new Map<string, Set<AbortController>>();
 export const LONG_RUN_HANDOFF_MS = 120_000;
 
 let longRunHandoffMs = LONG_RUN_HANDOFF_MS;
+
+/** How long a command begun while a message already waits runs before it moves
+ *  too. The message moves what runs when it comes; a step with three commands
+ *  in a row then sat through the other two, and the message was read four
+ *  minutes later (2026-12-28). A quick command still ends in the call. */
+export const WAITING_MESSAGE_HANDOFF_MS = 3_000;
 
 /** Test-only: shorten the long-run threshold so a test runs in seconds.
  *  `undefined` restores the default. */
@@ -67,11 +75,16 @@ export function holdForSendNow(
     held.add(hold);
     WAITING.set(sessionId, held);
   }
+  const forMessage = sessionId && hasInjects(sessionId) ? setTimeout(() => hold.abort(), WAITING_MESSAGE_HANDOFF_MS) : null;
+  forMessage?.unref?.();
+  const noWait = endWaitWith(() => hold.abort());
   return {
     signal: hold.signal,
     reason,
     release: () => {
       if (timer) clearTimeout(timer);
+      if (forMessage) clearTimeout(forMessage);
+      noWait();
       if (!sessionId || !held) return;
       held.delete(hold);
       if (held.size === 0 && WAITING.get(sessionId) === held) WAITING.delete(sessionId);

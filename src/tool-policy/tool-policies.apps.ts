@@ -100,7 +100,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   op_submit_batch:   { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation"], reads: ["session", "operation"], pathArgs: [{ arg: "tasks", each: "context_files", action: "read" }] },
   // op_wait enforces its own timeout_ms and has a graceful "op keeps running,
   // call op_status" branch; a harness timeout would make that unreachable.
-  op_wait:           { kernel: "internal", risk: "safe", capabilities: [], tags: [], timeoutMs: 0, liveState: "poll", reads: ["session", "operation"], loop: { discovery: true }, hiddenFrom: { mcp: "it blocks the chat turn; the supervisor lets auto-notify surface results" } },
+  op_wait:           { kernel: "internal", cutShort: "wait", risk: "safe", capabilities: [], tags: [], timeoutMs: 0, liveState: "poll", reads: ["session", "operation"], loop: { discovery: true }, hiddenFrom: { mcp: "it blocks the chat turn; the supervisor lets auto-notify surface results" } },
   op_status:         { kernel: "internal", risk: "safe", capabilities: [], tags: ["voice-fast"], blurb: { say: "what are my background tasks doing?", does: "Check running background workers." }, liveState: "poll", reads: ["session", "operation"], loop: { discovery: true } },
   op_kill:           { kernel: "internal", risk: "destructive", capabilities: [], tags: [], blurb: { say: "cancel that background task", does: "Stop a running worker." }, liveState: "poll", reads: ["session", "operation"], undo: { irreversible: "a running operation", uncarded: "stops a run; nothing the user owns is destroyed, and the stop is usually the user's own" } },
   // Work someone other than the owner started waits on, inspects, stops and

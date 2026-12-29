@@ -288,6 +288,14 @@ interface ToolPolicyRowFacts {
   timeoutMs?: number;
   /** See LiveState. */
   liveState?: LiveState;
+  /** The user's Send now may end this call at once with no harm, and the model
+   *  may make it again (tool-execution/cut-short.ts): `read` fetches or looks
+   *  something up, `wait` only waits on work that goes on without it. It holds
+   *  for a call the row's other facts say only reads and commits nothing. A
+   *  tool that also leaves something behind (a note, a message, a question to
+   *  another agent) never declares it, whatever its risk. Absent: the call runs
+   *  to its end, and the message is read after it. */
+  cutShort?: "read" | "wait";
   /** A successful result's picture is this screen as it was at the call: a
    *  newer picture of the same screen, from any tool that names it, shows it
    *  now, so only the newest stays in the model's view

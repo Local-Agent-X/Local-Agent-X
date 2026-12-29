@@ -92,6 +92,9 @@ export interface ToolCallContext {
    *  (step-advance-carry.ts). */
   stepPlan?: import("../tools/task-tools.js").PlanStep[];
 
+  /** The chat's step this call is one of, which Send now may end (cut-short.ts). */
+  step?: import("./cut-short.js").Step;
+
   startedAt?: number;
   result?: ToolResult;
   /** Set when ctx.result was satisfied WITHOUT the tool executing in THIS

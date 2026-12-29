@@ -296,7 +296,8 @@ function shapeCallResult(
   // checkpoints. The only collapse is `running` → "ok": the START succeeded,
   // the work continues async.
   const canonicalStatus: ToolDispatchResult["status"] =
-    envelopeStatusToDispatchStatus(toolMessageStatus(toolMsg));
+    // One the user cut short neither succeeded nor failed.
+    toolMessageMetadata(toolMsg)?.cutShort === true ? "cancelled" : envelopeStatusToDispatchStatus(toolMessageStatus(toolMsg));
   // A refusal's advice, checked against the tools this run can call
   // (unavailable-tool-hint.ts): "use delete_file" to a worker without it fails twice.
   const content = resultCarriesAdvice(policyRowOf(call.tool)?.output !== undefined, canonicalStatus)

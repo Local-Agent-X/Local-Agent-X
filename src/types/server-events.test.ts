@@ -62,6 +62,7 @@ const ALL_SERVER_EVENT_TYPES: Record<ServerEvent["type"], true> = {
   op_heartbeat: true,
   user_message: true,
   message_accepted: true,
+  send_now_result: true,
 };
 
 describe("ServerEvent ↔ process relay drift", () => {

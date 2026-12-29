@@ -74,25 +74,25 @@ export const TOOL_POLICIES_NETWORK: Record<string, ToolPolicyRow> = {
   ari_http: { kernel: "http", ariAction: { arg: "action", writes: ["post", "put", "patch", "delete"], whenAbsent: "get" }, risk: "network-write", capabilities: ["egress"], tags: [], output: "http-body", externalContent: true, offBoxFetch: true, destination: [{ to: "site", arg: "url", allowlisted: true }], reads: ["session"], killSwitch: "enableHttp" },
   // Reading a page is not an HTTP request in the switch's sense: no killSwitch.
   web_fetch: {
-    kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["egress"], tags: ["web-read"], essentialRank: 17, blurb: { say: "summarize https://example.com", does: "Fetch and read a web page." }, timeoutMs: 60_000, output: "http-body", externalContent: true, offBoxFetch: true,
+    kernel: "http", ariAction: "get", cutShort: "read", risk: "network-read", capabilities: ["egress"], tags: ["web-read"], essentialRank: 17, blurb: { say: "summarize https://example.com", does: "Fetch and read a web page." }, timeoutMs: 60_000, output: "http-body", externalContent: true, offBoxFetch: true,
     destination: [{ to: "site", arg: "url" }], category: "research",
     rateLimit: { maxCalls: 60, windowMs: 60_000, action: "block" },
     rules: [{ id: "allow-webfetch-limited", decision: "allow", reason: "Web fetch allowed (rate limited, SSRF-checked, content-wrapped)", priority: 40, constraints: { maxCallsPerSession: 60 } }],
   },
   compare_pages: {
-    kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["egress"], tags: [], externalContent: true, offBoxFetch: true,
+    kernel: "http", ariAction: "get", cutShort: "read", risk: "network-read", capabilities: ["egress"], tags: [], externalContent: true, offBoxFetch: true,
     rateLimit: { maxCalls: 60, windowMs: 60_000, action: "block" },
     rules: [{ id: "allow-compare-pages", decision: "allow", reason: "Structural two-page compare (read-only, rate limited, SSRF-checked, content-wrapped)", priority: 40, constraints: { maxCallsPerSession: 60 } }],
   },
   // Both ship the model's query off-box and read what comes back: the same
   // tier as web_fetch, not the local-read tier.
   web_search: {
-    kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["egress"], tags: ["web-search", "voice-fast"], essentialRank: 18, blurb: { say: "search the web for the latest on X", does: "Search the web." }, timeoutMs: 15_000, externalContent: true, offBoxFetch: true, destination: [{ to: "service", name: "the web search engine" }],
+    kernel: "http", ariAction: "get", cutShort: "read", risk: "network-read", capabilities: ["egress"], tags: ["web-search", "voice-fast"], essentialRank: 18, blurb: { say: "search the web for the latest on X", does: "Search the web." }, timeoutMs: 15_000, externalContent: true, offBoxFetch: true, destination: [{ to: "service", name: "the web search engine" }],
     loop: { discovery: true, searchKey: "query" }, category: "research",
     prompt: "Use web_search to find URLs, then web_fetch to read specific pages.",
     rules: [{ id: "allow-web-search", decision: "allow", reason: "Web search", priority: 50 }],
   },
-  image_search:        { kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["egress"], tags: ["image"], externalContent: true, offBoxFetch: true, destination: [{ to: "service", name: "the web search engine" }], category: "research", rules: [{ id: "allow-image-search", decision: "allow", reason: "Web image search (read-only)", priority: 50 }] },
+  image_search:        { kernel: "http", ariAction: "get", cutShort: "read", risk: "network-read", capabilities: ["egress"], tags: ["image"], externalContent: true, offBoxFetch: true, destination: [{ to: "service", name: "the web search engine" }], category: "research", rules: [{ id: "allow-image-search", decision: "allow", reason: "Web image search (read-only)", priority: 50 }] },
   youtube_analyze:     { kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["egress"], tags: [], externalContent: true, offBoxFetch: true, destination: [{ to: "site", arg: "url" }], category: "research", reach: { kind: "indirect-network", why: "yt-dlp fetches outside the egress guard, so a loopback URL proves nothing" } },
   // Downloads land on disk under output_dir, which the tool confines to the
   // workspace itself (asset-tools.ts workspaceOutputDir); declared here too so
@@ -107,13 +107,13 @@ export const TOOL_POLICIES_NETWORK: Record<string, ToolPolicyRow> = {
   // the integration's context (integrations/types.ts transportTools).
   // email_send attaches local files by path.
   email_send:                  { kernel: "http", ariAction: "post", risk: "external-comms", capabilities: ["egress"], tags: [], destination: [{ to: "recipients", args: ["to", "cc", "bcc"] }], transport: "smtp_imap", category: "connector", pathArgs: [{ arg: "attachments", action: "read", json: true }] },
-  email_read:                  { kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["sensitive-read"], tags: [], output: "mailbox", externalContent: true, transport: "smtp_imap", reads: ["session"] },
-  email_search:                { kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["sensitive-read"], tags: [], output: "mailbox", externalContent: true, transport: "smtp_imap", reads: ["session"] },
+  email_read:                  { kernel: "http", ariAction: "get", cutShort: "read", risk: "network-read", capabilities: ["sensitive-read"], tags: [], output: "mailbox", externalContent: true, transport: "smtp_imap", reads: ["session"] },
+  email_search:                { kernel: "http", ariAction: "get", cutShort: "read", risk: "network-read", capabilities: ["sensitive-read"], tags: [], output: "mailbox", externalContent: true, transport: "smtp_imap", reads: ["session"] },
   // One message in full (IMAP FETCH) and the mailbox list (IMAP LIST). Both are
   // reads over the same transport as email_read/email_search and carry the same
   // risk class — neither writes, sends, or takes a path argument.
-  email_read_message:          { kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["sensitive-read"], tags: [], output: "mailbox", externalContent: true, transport: "smtp_imap", reads: ["session"] },
-  email_folders:               { kernel: "http", ariAction: "get", risk: "network-read", capabilities: [], tags: [], externalContent: true, transport: "smtp_imap", reads: ["session"] },
+  email_read_message:          { kernel: "http", ariAction: "get", cutShort: "read", risk: "network-read", capabilities: ["sensitive-read"], tags: [], output: "mailbox", externalContent: true, transport: "smtp_imap", reads: ["session"] },
+  email_folders:               { kernel: "http", ariAction: "get", cutShort: "read", risk: "network-read", capabilities: [], tags: [], externalContent: true, transport: "smtp_imap", reads: ["session"] },
   // email_delete is the canonical destructive class (delete_file, memory_forget,
   // process_kill) and that is what wires the autonomy gating: profiles.ts maps
   // it to deny / ask / allow-with-rollback per profile. It can carry that class
@@ -150,11 +150,11 @@ export const TOOL_POLICIES_NETWORK: Record<string, ToolPolicyRow> = {
   // Both read every calendar the user has (src/calendar/). The list returns
   // titles and notes a connected calendar wrote off this computer; the
   // availability check returns only free time slots.
-  calendar_check_availability: { kernel: "internal", risk: "safe", capabilities: [], tags: [] },
-  calendar_list_events:        { kernel: "internal", risk: "safe", capabilities: [], tags: [], externalContent: true },
+  calendar_check_availability: { kernel: "internal", cutShort: "read", risk: "safe", capabilities: [], tags: [] },
+  calendar_list_events:        { kernel: "internal", cutShort: "read", risk: "safe", capabilities: [], tags: [], externalContent: true },
   calendar_create_event:       { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [] },
-  marketplace_search:          { kernel: "http", ariAction: "get", risk: "network-read", capabilities: [], tags: [] },
-  marketplace_list:            { kernel: "http", ariAction: "get", risk: "network-read", capabilities: [], tags: [] },
+  marketplace_search:          { kernel: "http", ariAction: "get", cutShort: "read", risk: "network-read", capabilities: [], tags: [] },
+  marketplace_list:            { kernel: "http", ariAction: "get", cutShort: "read", risk: "network-read", capabilities: [], tags: [] },
   marketplace_install:         { kernel: "http", ariAction: "get", risk: "destructive", capabilities: [], tags: [], changesApp: { what: "the skills it has installed" }, undo: { recoverable: "a custom protocol it replaces is kept in the recycle bin first (protocols/marketplace.ts)" } },
 
   // ── Database ──

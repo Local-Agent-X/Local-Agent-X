@@ -13,18 +13,18 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2905 non-test source files · 13 oversized · 364 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2910 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 266 | 41 | XL |  |
+| `src/ops/` | 268 | 41 | XL |  |
 | `src/security/` | 259 | 95 | XL | 2 |
-| `src/session/` | 229 | 32 | L |  |
-| `src/tools/` | 224 | 337 | XL | 3 |
-| `src/tool-execution/` | 172 | 134 | XL | 1 |
-| `src/canonical-loop/` | 129 | 367 | XL |  |
+| `src/session/` | 231 | 32 | L |  |
+| `src/tools/` | 227 | 337 | XL | 3 |
+| `src/tool-execution/` | 173 | 135 | XL | 1 |
+| `src/canonical-loop/` | 129 | 368 | XL |  |
 | `src/providers/` | 120 | 33 | L |  |
 | `src/workspace/` | 117 | 4 | M |  |
 | `src/util/` | 115 | 6 | S |  |
@@ -32,7 +32,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/data-lineage/` | 85 | 18 | L |  |
 | `src/browser/` | 82 | 143 | XL | 1 |
 | `src/agency/` | 75 | 67 | XL |  |
-| `src/chat-ws/` | 73 | 26 | L |  |
+| `src/chat-ws/` | 73 | 28 | L |  |
 | `src/broker-transport/` | 64 | 59 | XL | 1 |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
 | `src/tool-policy/` | 57 | 22 | L |  |
@@ -55,10 +55,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/persistence/` | 26 | 4 | M |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/cron/` | 24 | 16 | L |  |
+| `src/agent-loop/` | 23 | 2 | S |  |
 | `src/integrations/` | 23 | 35 | L |  |
 | `src/self-edit/` | 20 | 22 | L | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
-| `src/agent-loop/` | 18 | 1 | S |  |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 31 | XL | 1 |
 | `src/routes/` | 17 | 167 | XL | 2 |
@@ -398,6 +398,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/process-tools-defs.ts` — 280+ code lines (cap 350)
 - `src/tools/shell-sightings.ts` — 280+ code lines (cap 350)
 - `src/tools/ui-automation-win.ts` — 280+ code lines (cap 350)
+- `src/canonical-loop/adapters/anthropic/stream-consume.ts#streamConsume` — 100+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/canonical-run.ts#persistTurnState` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/index.ts#startServer` — 100+ own code lines (cap 100)
@@ -420,7 +421,6 @@ job. Comments are free: never cut them to fit.
 - `src/browser/layout-report.ts#buildLayoutReportScript` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic-transport.ts#stream` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic.ts#AnthropicAdapter.runTurn` — 90+ own code lines (cap 100)
-- `src/canonical-loop/adapters/anthropic/stream-consume.ts#streamConsume` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/codex.ts#CodexAdapter.runTurn` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/openai-compat/stream-once.ts#streamOnce` — 90+ own code lines (cap 100)
 - `src/canonical-loop/agent-runner/run.ts#runAgentViaCanonical` — 90+ own code lines (cap 100)
@@ -616,6 +616,7 @@ job. Comments are free: never cut them to fit.
 - `src/browser/secret-capture.ts#createBrowserSecretCaptureTool` — 60+ own code lines (cap 100)
 - `src/browser/secret-capture.ts#withBrowserLock:callback` — 60+ own code lines (cap 100)
 - `src/canonical-loop/adapters/app-build-smoke-gate.ts#evaluateSmoke` — 60+ own code lines (cap 100)
+- `src/canonical-loop/adapters/gemini-native.ts#consume` — 60+ own code lines (cap 100)
 - `src/canonical-loop/chat-runner/message-convert.ts#opMessageRowToChatParam` — 60+ own code lines (cap 100)
 - `src/canonical-loop/chat-runner/register-adapter.ts#registerAdapterForChat` — 60+ own code lines (cap 100)
 - `src/canonical-loop/execution-worker-runtime.ts#runClaimedExecutionWorker` — 60+ own code lines (cap 100)
@@ -651,6 +652,7 @@ job. Comments are free: never cut them to fit.
 - `src/sync/pull-files/pull-memory.ts#pullMemoryDir` — 60+ own code lines (cap 100)
 - `src/tool-execution/arg-repair.ts#coerceArgs` — 60+ own code lines (cap 100)
 - `src/tool-execution/arg-repair.ts#repairJson` — 60+ own code lines (cap 100)
+- `src/tool-execution/execute-tool.ts#executeToolCalls` — 60+ own code lines (cap 100)
 - `src/tools/app-tools/runtime.ts#appQuery.execute` — 60+ own code lines (cap 100)
 - `src/tools/email-delete-sweep.ts#movePage` — 60+ own code lines (cap 100)
 - `src/tools/email-mutate-tools.ts#emailDelete.execute` — 60+ own code lines (cap 100)

@@ -33,6 +33,7 @@ import { mayBeCovered, restrictionStops } from "./restricted-call-gate.js";
 import { quotedName } from "./card-words.js";
 import { whyAsked } from "./ask-texts.js";
 import { createToolRunner } from "./tool-runner.js";
+import { notBegunResult, runInStep } from "./cut-short.js";
 import { enrollCreatedFiles, statCreateTargets } from "./created-files.js";
 import { recordWrittenClaims } from "./claim-clash-gate.js";
 import { checkShellDeleteHappened } from "./verify-shell-deletes.js";
@@ -140,6 +141,20 @@ async function heldByRestriction(ctx: ToolCallContext): Promise<boolean> {
   return true;
 }
 
+/** The call's stats, its rate-limit use and the circuit breaker's count. */
+function recordHowItWent(ctx: ToolCallContext, result: ToolResult, durationMs: number): void {
+  const { tc, sessionId } = ctx;
+  const succeeded = !result.isError;
+  try { recordToolStat(tc.name, sessionId || "default", succeeded, durationMs, result.isError ? result.content?.slice(0, 200) : undefined); } catch { /* tracker should never break the call */ }
+  try { recordToolRateLimitUse(tc.name, sessionId); } catch { /* same */ }
+  const circuitSig = circuitArgsSig(withoutEvidenceJson(tc.name, tc.arguments));
+  if (succeeded) {
+    recordCircuitSuccess(sessionId, tc.name, circuitSig);
+  } else if (!(fromInbox(ctx) && neverRan(result))) {
+    recordCircuitFailure(sessionId, tc.name, typeof result.content === "string" ? result.content : undefined, circuitSig);
+  }
+}
+
 export const runSandboxedPhase: Phase = async (ctx) => {
   const { tc, tool, args, sessionId, signal, onEvent } = ctx;
   // The path spec, if any, whose file the session knows after this call
@@ -230,6 +245,12 @@ export const runSandboxedPhase: Phase = async (ctx) => {
     }
   }
 
+  // Send now came while its gates were asking: not begun.
+  if (ctx.step?.interrupted()) {
+    ctx.result = notBegunResult();
+    return CONTINUE;
+  }
+
   // Task-artifact pre-stat (created-files.ts): which targets are absent now.
   const pendingCreates = statCreateTargets(tc.name, args, sessionId);
 
@@ -249,7 +270,14 @@ export const runSandboxedPhase: Phase = async (ctx) => {
   const floor = setPreExecuteTaintFloor(tc.name, args, sessionId);
 
   try {
-    ctx.result = await runner.run();
+    const ran = await runInStep(ctx.step, { name: tc.name, args, signal }, (own) => runner.run(own));
+    ctx.result = ran.result;
+    if (ran.cut) {
+      // Ended by the user, not by a fault of the tool: no failure to count, and
+      // the journal keeps this result, so a restart does not run the call again.
+      runner.complete(ran.result);
+      return CONTINUE;
+    }
     // Delivery-point taint + redaction policy (sensitive-read-taint.ts): scans
     // the result, swaps in the redaction stub when sensitive bytes would reach
     // the model, and commits taint ONLY for bytes actually delivered.
@@ -295,13 +323,6 @@ export const runSandboxedPhase: Phase = async (ctx) => {
   }
   enrollCreatedFiles(sessionId, pendingCreates, result);
   await recordWrittenClaims(ctx, result);
-  try { recordToolStat(tc.name, sessionId || "default", succeeded, durationMs, result.isError ? result.content?.slice(0, 200) : undefined); } catch { /* tracker should never break the call */ }
-  try { recordToolRateLimitUse(tc.name, sessionId); } catch { /* same */ }
-  const circuitSig = circuitArgsSig(withoutEvidenceJson(tc.name, tc.arguments));
-  if (succeeded) {
-    recordCircuitSuccess(sessionId, tc.name, circuitSig);
-  } else if (!(fromInbox(ctx) && neverRan(result))) {
-    recordCircuitFailure(sessionId, tc.name, typeof result.content === "string" ? result.content : undefined, circuitSig);
-  }
+  recordHowItWent(ctx, result, durationMs);
   return CONTINUE;
 };

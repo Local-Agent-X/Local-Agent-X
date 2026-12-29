@@ -22,6 +22,7 @@ import { finalizeAssistantRow } from "./finalize-assistant.js";
 import { reasoningPayload, replayableReasoning } from "./row-reasoning.js";
 import { parseArgs } from "./tool-call-text-repair.js";
 import { forwardRetryNotice, withTransportRetry } from "./transport-retry.js";
+import { wakeOnSendNow } from "./wake-on-send-now.js";
 import { IMAGE_LIMITS, ImageRepair, TRANSPORT_IMAGES } from "./image-repair/index.js";
 import { carriedErrorFields, type ProviderErrorFields } from "../../provider-error.js";
 import { resolveStepReasoningEffort, variesEffortPerStep } from "../step-effort.js";
@@ -135,10 +136,10 @@ export class CodexAdapter implements Adapter {
     const consume = async (): Promise<void> => {
       const send = this.images.open(req);
       try {
-        for await (const ev of withTransportRetry(
+        for await (const ev of wakeOnSendNow(withTransportRetry(
           () => transport.stream(send.current() as Parameters<typeof transport.stream>[0]),
           { label: "codex", signal: req.signal, isAborted: () => this.aborted, repair: send.repair },
-        )) {
+        ), this.opts.sessionId)) {
           if (this.aborted) break;
           // Mid-stream user interrupt — same shape as anthropic.ts. When
           // the user types during a long in-stream tool-loop, abort the
@@ -151,6 +152,7 @@ export class CodexAdapter implements Adapter {
             try { this.aborter?.abort(); } catch { /* already aborted */ }
             break;
           }
+          if (ev.type === "send_now") continue;
           if (forwardRetryNotice(ev, report)) continue;
           if ((ev.type === "text" || ev.type === "thinking" || ev.type === "tool_call") && firstEventAt === undefined) firstEventAt = Date.now();
           if (ev.type === "text") {

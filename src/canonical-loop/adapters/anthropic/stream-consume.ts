@@ -17,6 +17,7 @@ import { hasInjects } from "../../../agent-loop/inject-queue.js";
 import { refusalError } from "../model-stop.js";
 import { parseArgs } from "../tool-call-text-repair.js";
 import { forwardRetryNotice, withTransportRetry } from "../transport-retry.js";
+import { wakeOnSendNow } from "../wake-on-send-now.js";
 import { carriedErrorFields } from "../../../provider-error.js";
 import type { ImageRepair } from "../image-repair/index.js";
 import type {
@@ -93,12 +94,12 @@ export async function streamConsume(
   const send = deps.images?.open(req);
   let lastWasUpdate = false;
   try {
-    for await (const ev of withTransportRetry(() => transport.stream(send?.current() ?? req), {
+    for await (const ev of wakeOnSendNow(withTransportRetry(() => transport.stream(send?.current() ?? req), {
       label: "anthropic",
       signal: req.signal,
       isAborted: deps.isAborted,
       repair: send?.repair,
-    })) {
+    }), deps.sessionId)) {
       if (deps.isAborted()) break;
       // Mid-stream user interrupt. Anthropic's streaming model does
       // in-stream tool execution: one runTurn can include many model
@@ -120,6 +121,7 @@ export async function streamConsume(
         out.interruptedByInject = true;
         break;
       }
+      if (ev.type === "send_now") continue;
       if (forwardRetryNotice(ev, report)) continue;
       if ((ev.type === "text" || ev.type === "thinking" || ev.type === "progress_update" || ev.type === "tool_call") && out.firstEventAt === undefined) {
         out.firstEventAt = Date.now();

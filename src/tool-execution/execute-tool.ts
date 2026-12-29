@@ -26,6 +26,7 @@ import { hasCapability, pathSpecsForCall } from "../tool-registry.js";
 import { createLogger } from "../logger.js";
 import { runForSession } from "../session/private-session.js";
 import { bargeIn, notDoneResults } from "../drive-mode/barge-in.js";
+import { beginStep, notBegunResult, type Step } from "./cut-short.js";
 import {
   heapRefusalResult, isHeapGuardExempt, maxParallelToolBatch, newHeapGuardTurn, sampleHeapPressure, shouldRefuseToolCall,
   type HeapGuardTurn, type HeapPressure,
@@ -79,10 +80,20 @@ async function executeSingleTool(
   // One shared sample + turn per (sub-)batch, from the batcher; a caller
   // without one samples per call.
   heap: HeapGuard = { pressure: sampleHeapPressure(), turn: newHeapGuardTurn() },
+  step?: Step,
 ): Promise<ChatCompletionMessageParam[]> {
   const ctx = createContext({ tc, toolMap, security, toolPolicy, threatEngine, rbac, callerRole, sessionId, runId, operationId, callContext, onEvent, signal, priorMessages });
+  ctx.step = step;
 
   if ((await resolvePhase(ctx)).kind === "halt") return ctx.msgs;
+
+  // Send now came before it: it is not begun, and asks nothing.
+  if (step?.interrupted()) {
+    ctx.allowed = false;
+    ctx.result = notBegunResult();
+    await auditPhase(ctx);
+    return ctx.msgs;
+  }
 
   if (refuseUnderHeapPressure(ctx, heap)) {
     await auditPhase(ctx);
@@ -203,6 +214,8 @@ export async function executeToolCalls(
   const width = maxParallelToolBatch();
   // A Handler mode turn's batch stops when the user speaks (drive-mode/barge-in.ts).
   const barge = bargeIn(sessionId, signal);
+  // Send now ends the step (cut-short.ts).
+  const step = beginStep(sessionId, operationId);
   signal = barge.signal;
 
   // Run one (sub-)batch concurrently under a single heap sample. Results come
@@ -215,7 +228,7 @@ export async function executeToolCalls(
       // Run as its chat's work, whichever door the call came through (the loop,
       // the MCP bridge, a call the owner approved later): a tool may ask a model
       // something of its own (session/private-session.ts).
-      calls.map((c) => runForSession(sessionId, () => executeSingleTool(c, toolMap, security, toolPolicy, threatEngine, rbac, callerRole, sessionId, onEvent, signal, priorMessages, runId, operationId, callContext, heap))),
+      calls.map((c) => runForSession(sessionId, () => executeSingleTool(c, toolMap, security, toolPolicy, threatEngine, rbac, callerRole, sessionId, onEvent, signal, priorMessages, runId, operationId, callContext, heap, step))),
     );
   };
 
@@ -259,6 +272,7 @@ export async function executeToolCalls(
     }
   } finally {
     barge.dispose();
+    step?.dispose();
   }
 
   announceNoticedDeletes(noticed, results, onEvent, sessionId);

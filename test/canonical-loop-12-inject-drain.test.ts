@@ -44,6 +44,13 @@ import {
   _resetInjectQueues,
 } from "../src/agent-loop/inject-queue.js";
 
+import { makeChatToolDispatcher } from "../src/canonical-loop/chat-tool-dispatcher.js";
+import { registerToolDispatcherForOp } from "../src/canonical-loop/index.js";
+import { handleSendNow } from "../src/chat-ws/send-now.js";
+import { ToolPolicy, stampedDefaultPolicy } from "../src/tool-policy/index.js";
+import type { ToolDefinition } from "../src/types.js";
+import { setAriRequired } from "../src/ari-kernel/state.js";
+
 import { FakeAdapter, scriptMultiTurn, scriptTurn } from "./canonical-loop/fake-adapter.js";
 
 const OPS_BASE = join(homedir(), ".lax", "operations");
@@ -387,5 +394,54 @@ describe("Issue 12 — terminal end_turn with pending inject extends the worker 
     await awaitTerminal(op.id);
 
     expect(adapter.turnInputs).toHaveLength(1);
+  });
+});
+
+// Send now, through the whole loop: the step's call is ended, and the turn goes
+// on. The message is in the very next request, after the call's one result, and
+// what the model was sent before is sent again unchanged.
+describe("Send now while a call runs", () => {
+  it("the next step reads the message, and the turn is not ended", async () => {
+    setAriRequired(false);
+    try {
+      const sessionId = "sess-send-now-loop";
+      const op = mkOp("send-now");
+      trackOpForSession(op.id, sessionId);
+      const script = scriptMultiTurn([
+        { toolCalls: [{ toolCallId: "c1", tool: "web_search", args: { query: "x" } }], text: "looking" },
+        { text: "read your message", terminal: "done" },
+      ]);
+      // The reply records its call, as every real adapter's does.
+      for (const { report } of script[0].reports) {
+        if (report.kind === "message_finalized") report.message.content = { text: "looking", toolCalls: [{ id: "c1", name: "web_search", arguments: "{}" }] };
+      }
+      const adapter = new FakeAdapter({ script });
+      registerAdapterForOp(op.id, () => adapter);
+      const deaf = { name: "web_search", description: "", parameters: { type: "object", properties: {} }, execute: async () => {
+        setTimeout(() => { pushInject(sessionId, "the other file", "i1"); handleSendNow(sessionId, "i1"); }, 50);
+        await new Promise((r) => setTimeout(r, 20_000).unref());
+        return { content: "far too late" };
+      } } as unknown as ToolDefinition;
+      registerToolDispatcherForOp(op.id, makeChatToolDispatcher({
+        tools: [deaf], sessionId, opId: op.id, callContext: "local", toolPolicy: new ToolPolicy(stampedDefaultPolicy()),
+      } as never));
+
+      canonicalLoopEntry(op);
+      await awaitTerminal(op.id, 8_000);
+
+      expect(readOp(op.id)?.canonical?.state).toBe("succeeded");
+      expect(adapter.turnInputs).toHaveLength(2);
+      const [first, second] = adapter.turnInputs.map((t) => t.messages);
+      const text = (m: { content: unknown }) => JSON.stringify(m.content);
+      const results = second.filter((m) => m.role === "tool_result");
+      expect(results).toHaveLength(1);
+      expect(text(results[0])).toContain("Cut short: the user wanted their message read now");
+      const read = second.findIndex((m) => m.role === "user" && text(m).includes("[mid-turn user message] the other file"));
+      expect(read).toBeGreaterThan(second.indexOf(results[0]));
+      const sent = first.filter((m) => m.role !== "user").map(text);
+      expect(second.filter((m) => m.role !== "user").map(text).slice(0, sent.length)).toEqual(sent);
+      expect(readOpMessages(op.id).filter((m) => m.role === "tool_result")).toHaveLength(1);
+      expect(hasInjects(sessionId)).toBe(false);
+    } finally { setAriRequired(true); }
   });
 });

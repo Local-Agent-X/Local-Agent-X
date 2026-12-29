@@ -13,7 +13,8 @@ export interface ToolRunner {
    *  it (replay of a completed entry, or its blocked siblings). Decided at
    *  creation — prepareSideEffect runs inside createToolRunner. */
   readonly replayed: boolean;
-  run(): Promise<ToolResult>;
+  /** `signal`: the call's own, when it can also be ended early (cut-short.ts). */
+  run(signal?: AbortSignal): Promise<ToolResult>;
   reconcile(error: unknown): ToolResult | null;
   complete(result: ToolResult): void;
 }
@@ -56,7 +57,7 @@ export function createToolRunner(input: {
     effect: call.effect,
   });
   const ms = backstopMs(getToolTimeout(input.toolName), input.args);
-  const runOnce = async () => {
+  const runOnce = async (signal: AbortSignal | undefined) => {
     const result = await journal.run(async () => {
       const args = call.freshArgs();
       args._onProgress = input.onProgress;
@@ -66,7 +67,7 @@ export function createToolRunner(input: {
       // request the tool sends belongs to, for the send-time judge
       // (net/egress-scope.ts) — the same session the dispatch gates judged.
       return await runInEgressScope(input.sessionId || "default", () => runInApprovalWaitScope(async () => {
-        const execution = input.tool.execute(args, input.signal);
+        const execution = input.tool.execute(args, signal);
         return await (ms > 0
           ? withTimeout(execution, ms, input.toolName, currentApprovalWaitMs)
           : execution);
@@ -78,16 +79,16 @@ export function createToolRunner(input: {
   };
   return {
     replayed: journal.replayed,
-    run: () => call.retryable
-      ? withRetry(runOnce, {
+    run: (signal = input.signal) => call.retryable
+      ? withRetry(() => runOnce(signal), {
           maxRetries: 2,
           baseDelayMs: 500,
           maxDelayMs: 4000,
-          shouldRetry: (error, attempt) => isRetryable(error, { effect: call.effect, attempt }),
+          shouldRetry: (error, attempt) => !signal?.aborted && isRetryable(error, { effect: call.effect, attempt }),
           ctx: getRetryContext(input.sessionId),
           layer: "L1-tool",
         })
-      : runOnce(),
+      : runOnce(signal),
     reconcile: error => journal.reconcile(error),
     complete: result => journal.complete(result),
   };

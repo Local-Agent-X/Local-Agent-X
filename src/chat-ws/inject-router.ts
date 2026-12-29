@@ -8,6 +8,7 @@
 //   - Something holds the session → queue it; the running turn drains it.
 //   - Nothing holds it            → the message BECOMES a fresh turn.
 
+import { queuedEvent } from "./send-now-offer.js";
 import { randomUUID } from "node:crypto";
 import { createLogger } from "../logger.js";
 import { recordUserLinks } from "../browser/site-provenance.js";
@@ -154,7 +155,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
     // 25-minute `sleep` until the user stopped the turn.
     const moved = sendNow(sessionId);
     logger.info(`[ws-chat] inject queued sess=${sessionId} len=${text.length} atts=${attachments.length} id=${injectId.slice(0, 8)} liveOps=${liveOps.length} pending=${hasPending} locked=${turnLocked} movedToBackground=${moved}`);
-    broadcastToSession(sessionId, { type: "inject_queued", injectId });
+    broadcastToSession(sessionId, queuedEvent(sessionId, injectId));
     sendParkedTurnsNow(liveOps);
     startNextWhenFree(sessionId);
   } catch (e) {
@@ -167,7 +168,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
 // ends. The message sends it again now; if the provider still refuses, it is
 // parked again with the message kept. After the queueing above, which stays
 // synchronous: the wake needs no place in that ordering.
-function sendParkedTurnsNow(opIds: readonly string[]): void {
+export function sendParkedTurnsNow(opIds: readonly string[]): void {
   if (opIds.length === 0) return;
   void import("../canonical-loop/index.js")
     .then(({ opSendParkedNow }) => { for (const opId of opIds) opSendParkedNow(opId); })

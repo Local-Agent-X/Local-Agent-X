@@ -1,0 +1,97 @@
+// The Send now frames over the chat socket: the offer on a queued message, said
+// again after a subscribe, and the answer every tab hears.
+import { EventEmitter } from "node:events";
+import { afterEach, describe, expect, it } from "vitest";
+import { pushInject, pushWaitingTurn, drainInjects, _resetInjectQueues } from "../agent-loop/inject-queue.js";
+import { interruptStep, whileRunning } from "../agent-loop/step-interrupt.js";
+import { trackOpForSession, releaseOpFromSession } from "../ops/session-bridge.js";
+import { getTurnRegistry, isStopping, releaseTurn } from "../session/turn-lock.js";
+import { attachMessageRouter } from "./message-router.js";
+import { clients } from "./state.js";
+
+const CHAT = "chat-send-now";
+const OP = "op_send_now_live";
+type Frame = { type: string; sessionId?: string; event?: Record<string, unknown> };
+const sockets: Array<{ close(): void }> = [];
+
+async function tab(subscribed = true) {
+  const frames: Frame[] = [];
+  const subscriptions = new Set<string>();
+  const ws = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, send: (s: string) => { frames.push(JSON.parse(s)); } });
+  clients.set(ws as never, subscriptions as never);
+  sockets.push({ close: () => clients.delete(ws as never) });
+  attachMessageRouter({ ws: ws as never, subscriptions, screen: null });
+  const say = async (msg: object) => { ws.emit("message", Buffer.from(JSON.stringify(msg))); await new Promise((r) => setTimeout(r, 30)); };
+  if (subscribed) await say({ type: "subscribe", sessionId: CHAT });
+  return { say, events: (...types: string[]) => frames.filter((f) => f.type === "event" && f.sessionId === CHAT && types.includes(String(f.event?.type))).map((f) => f.event) };
+}
+const running = () => { getTurnRegistry().acquireTurn(CHAT, new AbortController(), "running"); trackOpForSession(OP, CHAT, "t"); };
+const over: Array<() => void> = [];
+const runs = (end: () => string | null) => { over.push(whileRunning(CHAT, end)); };
+
+afterEach(() => {
+  for (const s of sockets.splice(0)) s.close();
+  for (const end of over.splice(0)) end();
+  interruptStep(CHAT); _resetInjectQueues(); releaseOpFromSession(OP); releaseTurn(CHAT);
+});
+
+describe("Send now over the chat socket", () => {
+  it("offers a message the running turn is to read, and every tab hears that its step is interrupted", async () => {
+    running();
+    let ended = 0;
+    runs(() => { ended++; return null; });
+    const [a, b] = [await tab(), await tab()];
+    await a.say({ type: "inject", sessionId: CHAT, message: "the other file", injectId: "i1" });
+    for (const t of [a, b]) expect(t.events("inject_queued")).toEqual([{ type: "inject_queued", injectId: "i1", canSendNow: true }]);
+    expect(ended).toBe(0);
+    await a.say({ type: "send_now", sessionId: CHAT, injectId: "i1" });
+    for (const t of [a, b]) expect(t.events("send_now_result")).toEqual([{ type: "send_now_result", injectId: "i1", state: "interrupting" }]);
+    expect(ended).toBe(1);
+    expect(isStopping(CHAT)).toBe(false);
+    expect(drainInjects(CHAT).map((i) => i.id)).toEqual(["i1"]);
+  });
+
+  it("says which step must end first", async () => {
+    running();
+    runs(() => "x".repeat(80));
+    const a = await tab();
+    pushInject(CHAT, "hello", "i1");
+    await a.say({ type: "send_now", sessionId: CHAT, injectId: "i1" });
+    expect(a.events("send_now_result")).toEqual([{ type: "send_now_result", injectId: "i1", state: "after_step", step: "x".repeat(60) }]);
+  });
+
+  it("answers for a message that was read, and interrupts nothing", async () => {
+    running();
+    let ended = 0;
+    runs(() => { ended++; return null; });
+    const a = await tab();
+    for (const injectId of ["read-already", 7, ""]) await a.say({ type: "send_now", sessionId: CHAT, injectId });
+    expect(a.events("send_now_result")).toEqual([{ type: "send_now_result", injectId: "read-already", state: "gone" }]);
+    expect(ended).toBe(0);
+  });
+
+  it("offers again what is still queued after each subscribe, oldest first", async () => {
+    running();
+    for (const id of ["i1", "i2", "i3"]) pushInject(CHAT, id, id);
+    const a = await tab();
+    const offers = ["i1", "i2", "i3"].map((injectId) => ({ type: "inject_queued", injectId, canSendNow: true }));
+    expect(a.events("inject_queued")).toEqual(offers);
+    drainInjects(CHAT);
+    pushInject(CHAT, "i4", "i4");
+    await a.say({ type: "subscribe", sessionId: CHAT });
+    expect(a.events("inject_queued")).toEqual([...offers, { type: "inject_queued", injectId: "i4", canSendNow: true }]);
+  });
+
+  it("does not offer what no running turn reads: behind a turn of its own, or with none running", async () => {
+    pushInject(CHAT, "i1", "i1");
+    const a = await tab();
+    expect(a.events("inject_queued")).toEqual([]);
+    await a.say({ type: "send_now", sessionId: CHAT, injectId: "i1" });
+    expect(a.events("send_now_result")).toEqual([{ type: "send_now_result", injectId: "i1", state: "after_step" }]);
+    running();
+    pushWaitingTurn(CHAT, { start: () => {}, staysBehindStop: () => true });
+    pushInject(CHAT, "i2", "i2");
+    await a.say({ type: "subscribe", sessionId: CHAT });
+    expect(a.events("inject_queued")).toEqual([{ type: "inject_queued", injectId: "i1", canSendNow: true }]);
+  });
+});

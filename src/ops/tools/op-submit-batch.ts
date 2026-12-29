@@ -31,6 +31,8 @@ import {
 import type { Op } from "../types.js";
 import { resourceLocksForProvider } from "../provider-matrix.js";
 import { trackOpForSession } from "../session-bridge.js";
+import { waitUnlessSentNow } from "../../tool-execution/cut-short.js";
+import { asyncSessionStarted } from "../../tools/result-helpers.js";
 import { operationIdOf, sessionIdOf, withoutInternalArgs } from "../../tool-execution/internal-args.js";
 import {
   buildOpFromArgs,
@@ -72,7 +74,8 @@ async function runDependencyBatch(
   tasks: Record<string, unknown>[],
   sessionId: string,
   concurrency: number,
-  operationId?: string,
+  operationId: string | undefined,
+  started: string[],
 ): Promise<BatchTaskResult[]> {
   const keys = new Map<string, Op>();
   const ops: Op[] = [];
@@ -133,6 +136,7 @@ async function runDependencyBatch(
   admitDependencyBatch(ordered, ownerSessionIds);
   for (const op of ordered) {
     startedAt.set(op.id, admissionStartedAt);
+    started.push(op.id);
     if (sessionId) trackOpForSession(op.id, sessionId, op.task);
   }
 
@@ -168,7 +172,8 @@ function clampConcurrency(raw: unknown): number {
 async function runOneTask(
   rawTask: Record<string, unknown>,
   sessionId: string,
-  operationId?: string,
+  operationId: string | undefined,
+  started: string[],
 ): Promise<BatchTaskResult> {
   const task = String(rawTask?.task ?? "").trim();
   if (!task) {
@@ -181,6 +186,7 @@ async function runOneTask(
     const startMs = Date.now();
     canonicalLoopEntry(op, { sessionId: delegatedOwnerSessionId(op.id, sessionId) });
     if (sessionId) trackOpForSession(op.id, sessionId, task);
+    started.push(op.id);
     const result = await awaitCanonicalOp(op.id, PER_OP_TIMEOUT_MS);
     const wallMs = Date.now() - startMs;
 
@@ -213,7 +219,8 @@ async function runPool(
   tasks: Record<string, unknown>[],
   concurrency: number,
   sessionId: string,
-  operationId?: string,
+  operationId: string | undefined,
+  started: string[],
 ): Promise<BatchTaskResult[]> {
   const results: BatchTaskResult[] = new Array(tasks.length);
   let next = 0;
@@ -221,7 +228,7 @@ async function runPool(
     for (;;) {
       const i = next++;
       if (i >= tasks.length) return;
-      results[i] = await runOneTask(tasks[i], sessionId, operationId);
+      results[i] = await runOneTask(tasks[i], sessionId, operationId, started);
     }
   };
   const poolSize = Math.min(concurrency, tasks.length);
@@ -265,11 +272,17 @@ export const opSubmitBatchTool: ToolDefinition = {
     const concurrency = clampConcurrency(args.concurrency);
 
     const startMs = Date.now();
+    const started: string[] = [];
     let results: BatchTaskResult[];
     try {
-      results = rawTasks.some(hasDependencyMetadata)
-        ? await runDependencyBatch(rawTasks, sessionId, concurrency, operationId)
-        : await runPool(rawTasks, concurrency, sessionId, operationId);
+      const waited = await waitUnlessSentNow(rawTasks.some(hasDependencyMetadata)
+        ? runDependencyBatch(rawTasks, sessionId, concurrency, operationId, started)
+        : runPool(rawTasks, concurrency, sessionId, operationId, started));
+      if (!waited) {
+        const rest = rawTasks.length - started.length;
+        return asyncSessionStarted(started[0] ?? "", `The user wanted their message read now, so this call stopped waiting for the batch. It keeps running: ${started.length} of ${rawTasks.length} tasks submitted (${started.join(", ") || "none yet"})${rest > 0 ? `, the other ${rest} start as those finish` : ""}. Do not submit them again. Read their message first; op_status with an op_id says how far it is, op_wait waits for its result.`);
+      }
+      results = waited.done;
     } catch (error) {
       return { content: `Dependency batch rejected before launch: ${(error as Error).message}`, isError: true };
     }

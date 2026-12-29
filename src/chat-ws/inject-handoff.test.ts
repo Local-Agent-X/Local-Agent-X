@@ -4,7 +4,7 @@
 // `sleep` until the user stopped the turn.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleInject } from "./inject-router.js";
-import { holdForSendNow } from "../tools/shell-handoff.js";
+import { holdForSendNow, WAITING_MESSAGE_HANDOFF_MS } from "../tools/shell-handoff.js";
 import { getTurnRegistry, releaseTurn } from "../session/turn-lock.js";
 import { drainInjects, pushInject, _resetInjectQueues } from "../agent-loop/inject-queue.js";
 import { getChatHandler, setChatHandler } from "./chat-handler.js";
@@ -26,6 +26,29 @@ describe("a queued message frees the turn from a waiting shell command", () => {
     expect(theirs.signal!.aborted).toBe(false);
     expect(drainInjects(CHAT).map((i) => i.text)).toEqual(["Still going? How long has it been?"]);
     mine.release(); theirs.release();
+  });
+
+  it("moves a command begun while the message already waits, too, after a moment for a quick one", () => {
+    vi.useFakeTimers();
+    try {
+      expect(getTurnRegistry().acquireTurn(CHAT, new AbortController(), "running")).toBe(true);
+      const first = holdForSendNow(CHAT);
+      handleInject(CHAT, "Still going?");
+      expect(first.signal!.aborted).toBe(true);
+      first.release();
+      for (const _ of ["second", "third"]) {
+        const next = holdForSendNow(CHAT, { timeoutMs: 120_000 });
+        expect(next.signal!.aborted).toBe(false);
+        vi.advanceTimersByTime(WAITING_MESSAGE_HANDOFF_MS);
+        expect(next.signal!.aborted).toBe(true);
+        next.release();
+      }
+      drainInjects(CHAT);
+      const later = holdForSendNow(CHAT, { timeoutMs: 120_000 });
+      vi.advanceTimersByTime(60_000);
+      expect(later.signal!.aborted).toBe(false);
+      later.release();
+    } finally { vi.useRealTimers(); }
   });
 
   it("a message that starts a new turn moves nothing", () => {

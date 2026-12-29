@@ -93,6 +93,13 @@ export function drainInjects(sessionId: string): InjectItem[] {
   return q.splice(0, next < 0 ? q.length : next) as InjectItem[];
 }
 
+/** The ids of the messages the running turn is to read, oldest first. */
+export function injectIdsToRead(sessionId: string): string[] {
+  const q = queues.get(sessionId) ?? [];
+  const next = q.findIndex(isTurn);
+  return (q.slice(0, next < 0 ? q.length : next) as InjectItem[]).map((item) => item.id);
+}
+
 /** Whether the running turn has messages to read ({@link drainInjects}). */
 export function hasInjects(sessionId: string): boolean {
   const oldest = queues.get(sessionId)?.[0];

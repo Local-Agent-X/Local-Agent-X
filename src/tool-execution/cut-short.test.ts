@@ -1,0 +1,128 @@
+// Send now, for the tool calls of a step, through the real batch runner every
+// provider's calls go through (chat-tool-dispatcher.ts).
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { interruptStep } from "../agent-loop/step-interrupt.js";
+import { setAriRequired } from "../ari-kernel/state.js";
+import { makeChatToolDispatcher } from "../canonical-loop/chat-tool-dispatcher.js";
+import { isCommittingCall } from "../committing-tool-check.js";
+import { writeOp } from "../ops/op-store.js";
+import { holdForSendNow } from "../tools/shell-handoff.js";
+import { isReadOnlyCall, policyRowOf, toolsWhere } from "../tool-registry.js";
+import type { ToolDefinition, ToolResult } from "../types.js";
+import { cutShortOf } from "./cut-short.js";
+import { withStubTools } from "./stub-tool-policy.test-helper.js";
+
+const CHAT = "chat-cut-short";
+let n = 0;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function tool(name: string, ran: string[], run: (signal?: AbortSignal) => Promise<ToolResult>, more: object = {}): ToolDefinition {
+  return { name, description: "", parameters: { type: "object", properties: {} }, ...more, execute: (_a: unknown, signal?: AbortSignal) => { ran.push(name); return run(signal); } } as unknown as ToolDefinition;
+}
+/** Deaf to its signal: it ends only much later. */
+const slow = (ms = 4000) => async (): Promise<ToolResult> => { await wait(ms); return { content: "finished by itself" }; };
+
+async function step(tools: ToolDefinition[], opts: { opId?: string; at?: number; calls?: string[] } = {}) {
+  const opId = opts.opId ?? `op-cut-${process.pid}-${++n}`;
+  const dispatcher = makeChatToolDispatcher({ tools, sessionId: CHAT, opId, callContext: "local", toolPolicy: withStubTools(tools.map((t) => t.name)) } as never);
+  let mustFinish: string[] | undefined;
+  if (opts.at !== undefined) setTimeout(() => { mustFinish = interruptStep(CHAT); }, opts.at);
+  const t0 = Date.now();
+  const calls = (opts.calls ?? tools.map((t) => t.name)).map((name, i) => ({ toolCallId: `${opId}-${i}`, tool: name, args: {} }));
+  const results = await dispatcher.dispatchBatch!(calls as never);
+  return { opId, ms: Date.now() - t0, mustFinish, ids: results.map((r) => r.toolCallId), status: results.map((r) => r.status), text: results.map((r) => String(r.result)), asked: calls.map((c) => c.toolCallId) };
+}
+
+describe("Send now while calls run", () => {
+  beforeAll(() => setAriRequired(false));
+  afterAll(() => setAriRequired(true));
+  afterEach(() => { interruptStep(CHAT); });
+
+  it("ends a search and a wait at once, though the tool does not heed it, and tells the model why", async () => {
+    for (const [name, says] of [["web_search", /nothing was changed/], ["op_wait", /keeps running/]] as const) {
+      const r = await step([tool(name, [], slow())], { at: 300 });
+      expect(r.ms).toBeLessThan(2500);
+      expect(r.mustFinish).toEqual([]);
+      expect(r.status).toEqual(["cancelled"]);
+      expect(r.text[0]).toMatch(/Cut short: the user wanted their message read now/);
+      expect(r.text[0]).toMatch(says);
+      expect(r.text[0]).toMatch(/may be made again/);
+    }
+  });
+
+  it("lets a call finish that nothing is known of, and names it", async () => {
+    const r = await step([tool("send_the_parcel", [], slow(900))], { at: 200 });
+    expect(r.mustFinish).toEqual(["send the parcel"]);
+    expect(r.text[0]).toContain("finished by itself");
+  });
+
+  it("cuts what is safe of several at once, waits for the rest, and begins no more: one result each, in order", async () => {
+    const ran: string[] = [];
+    const conc = { concurrencySafe: true };
+    const r = await step([
+      tool("web_search", ran, slow(), conc), tool("order_lunch", ran, slow(1200), conc), tool("post_letter", ran, slow(1200)),
+    ], { at: 300 });
+    expect(ran.sort()).toEqual(["order_lunch", "web_search"]);
+    expect(r.mustFinish).toEqual(["order lunch"]);
+    expect(r.ids).toEqual(r.asked);
+    expect(r.status).toEqual(["cancelled", "ok", "cancelled"]);
+    expect(r.text[1]).toContain("finished by itself");
+    expect(r.text[2]).toMatch(/Not run:.*nothing was done/);
+    expect(r.ms).toBeLessThan(3000);
+  });
+
+  it("is not a Stop: the next step's calls run", async () => {
+    await step([tool("web_search", [], slow())], { at: 200 });
+    const r = await step([tool("web_search", [], async () => ({ content: "found" }))]);
+    expect(r.text[0]).toContain("found");
+  });
+
+  it("does not touch the calls of a worker of the same chat", async () => {
+    const opId = `op-cut-worker-${process.pid}`;
+    writeOp({ id: opId, type: "freeform", task: "t", lane: "background", status: "running", sessionId: CHAT, ownerId: "local-user", visibility: "private", attemptCount: 0, createdAt: new Date().toISOString() } as never);
+    const r = await step([tool("web_search", [], slow(900))], { opId, at: 200 });
+    expect(r.mustFinish).toEqual([]);
+    expect(r.text[0]).toContain("finished by itself");
+  });
+
+  it("ends the wait of a shell command, which goes on, and does not call it unfinished", async () => {
+    const shell = tool("bash", [], async () => {
+      const hold = holdForSendNow(CHAT);
+      const moved = await Promise.race([new Promise((r) => hold.signal!.addEventListener("abort", () => r("moved"))), wait(4000)]);
+      hold.release();
+      return { content: String(moved) };
+    });
+    const r = await step([{ ...shell, parameters: { type: "object", properties: {} } }], { at: 300 });
+    if (r.status[0] === "ok") { expect(r.text[0]).toContain("moved"); expect(r.mustFinish).toEqual([]); }
+    else throw new Error(`bash did not run here: ${r.text[0]}`);
+  });
+
+  it("a restart gives the model the same result again and does not run the call", async () => {
+    const ran: string[] = [];
+    const first = await step([tool("web_search", ran, slow())], { at: 200 });
+    const again = await step([tool("web_search", ran, async () => ({ content: "found" }))], { opId: first.opId });
+    expect(again.text).toEqual(first.text);
+    expect(again.status).toEqual(["cancelled"]);
+    expect(ran).toEqual(["web_search"]);
+  });
+});
+
+describe("which calls may be cut short", () => {
+  it("only reads that commit nothing and deliver nothing declare it", () => {
+    const declared = toolsWhere((row) => row.cutShort !== undefined);
+    expect(declared.length).toBeGreaterThan(10);
+    const wrong = declared.filter((name) => {
+      const row = policyRowOf(name)!;
+      const delivers = (row.destination ?? []).some((d) => d.to !== "site" && d.to !== "service");
+      return !isReadOnlyCall(name, {}) || isCommittingCall(name, {}) || delivers || row.capabilities.includes("shell")
+        || row.memoryWrite || row.writesFiles || row.asksUser || row.changesApp || row.schedulesWork || row.startsBuild || row.publish || row.stepListOnly;
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  it("never one that sends, writes, buys, asks or hands work on, whatever its risk says", () => {
+    for (const name of ["bash", "write", "edit", "delete_file", "http_request", "email_send", "browser", "computer", "send_file", "notify_user", "leave_note", "ask_agent", "ask_user", "agent_spawn", "op_submit", "generate_image", "sql_query", "a_tool_without_a_row", "mcp__shop__checkout"]) {
+      expect([name, cutShortOf(name, {})]).toEqual([name, undefined]);
+    }
+  });
+});

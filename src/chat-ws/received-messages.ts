@@ -17,6 +17,7 @@
 // unfinished op names until the recovered turn is saved.
 
 import type { WebSocket } from "ws";
+import { queuedEvent } from "./send-now-offer.js";
 import { queuedInjectId } from "../agent-loop/inject-queue.js";
 import { messageIdsOf, parseSentMessageIds, type SentMessageIds } from "../broker-transport/vendor/message-ids.js";
 import { messageOnInterruptedTurn } from "../canonical-loop/public/interrupted-messages.js";
@@ -251,7 +252,7 @@ export function answerRepeated(ws: WebSocket, sessionId: string, sent: SentMessa
   const waiting = (waitingMessages.get(sessionId) ?? []).find((w) => w.ids.some((id) => ids.includes(id)));
   const queued = queuedInjectId(sessionId, ids);
   const event: ServerEvent = waiting ? waiting.event
-    : queued !== undefined ? { type: "inject_queued", injectId: queued }
+    : queued !== undefined ? queuedEvent(sessionId, queued)
     : sent.clientMessageId !== undefined ? { type: "message_accepted", clientMessageId: sent.clientMessageId }
     : { type: "inject_consumed", injectId: ids[0] };
   sendFrame(ws, { type: "event", sessionId, event });

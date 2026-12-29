@@ -35,6 +35,8 @@ import type {
 } from "../src/canonical-loop/adapter-contract.js";
 import type { ProviderStateEnvelope } from "../src/canonical-loop/types.js";
 import type { Op } from "../src/ops/types.js";
+import { interruptStep } from "../src/agent-loop/step-interrupt.js";
+import { beginStep, runInStep } from "../src/tool-execution/cut-short.js";
 import { _setStrictOpWriteFailureForTest, readOp } from "../src/ops/op-store.js";
 
 const runtimeFixture = vi.hoisted(() => ({
@@ -200,6 +202,27 @@ describe("op_submit_batch — fan-out launcher", () => {
     expect(counter.max).toBeLessThanOrEqual(2);
     // And it genuinely parallelized up to the bound (proves it isn't serial).
     expect(counter.max).toBe(2);
+  });
+
+  // Send now ends the waiting only (tool-execution/cut-short.ts).
+  it("stops waiting on Send now, and every task still runs", async () => {
+    const { counter, release } = installGatedLaneAdapter();
+    const step = beginStep("sess-batch-send-now", "op_chat_turn_batch");
+    const call = runInStep(step, { name: "op_submit_batch", args: {} },
+      () => opSubmitBatchTool.execute({ tasks: [1, 2, 3].map(n => task(`sent now task ${n}`)), concurrency: 2 }));
+    await poolFilledTo(counter, 2);
+    expect(interruptStep("sess-batch-send-now")).toEqual([]);
+    const { result } = await call;
+    step!.dispose();
+    expect(result.status).toBe("running");
+    expect(result.isError).toBeFalsy();
+    const ids = result.content.match(/op_[a-z0-9_]+/g)!.filter((id) => readOp(id));
+    createdOpIds.push(...ids);
+    expect(ids).toHaveLength(2);
+    expect(result.content).toContain("2 of 3 tasks submitted");
+    for (const id of ids) expect(readOp(id)?.canonical?.state).toBe("running");
+    release();
+    await vi.waitFor(() => { for (const id of ids) expect(readOp(id)?.canonical?.state).toBe("succeeded"); }, 5_000);
   });
 
   it("(b') a clamped-high concurrency still bounds in flight to the ceiling", async () => {

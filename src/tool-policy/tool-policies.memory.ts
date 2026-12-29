@@ -12,8 +12,8 @@ export const TOOL_POLICIES_MEMORY: Record<string, ToolPolicyRow> = {
   // measured 71 s stall was a hang that blocked the turn. 30 s, not 15 s: the
   // first search after a cold boot pays the ~16.5 s embedder load. Read-only,
   // so killing a real stall strands nothing.
-  search_past_sessions: { kernel: "retrieval", ariAction: "search", risk: "safe", capabilities: [], tags: ["voice-fast"], timeoutMs: 30_000, reads: ["session"], rules: [{ id: "allow-search-past-sessions", decision: "allow", reason: "Search prior chat sessions", priority: 50 }] },
-  memory_search:        { kernel: "retrieval", ariAction: "search", risk: "safe", capabilities: ["sensitive-read"], tags: ["memory-search", "voice-fast"], essentialRank: 9, blurb: { say: "what do you know about my projects?", does: "Search long-term memory." }, timeoutMs: 30_000, reads: ["session"], loop: { discovery: true } },
+  search_past_sessions: { kernel: "retrieval", ariAction: "search", cutShort: "read", risk: "safe", capabilities: [], tags: ["voice-fast"], timeoutMs: 30_000, reads: ["session"], rules: [{ id: "allow-search-past-sessions", decision: "allow", reason: "Search prior chat sessions", priority: 50 }] },
+  memory_search:        { kernel: "retrieval", ariAction: "search", cutShort: "read", risk: "safe", capabilities: ["sensitive-read"], tags: ["memory-search", "voice-fast"], essentialRank: 9, blurb: { say: "what do you know about my projects?", does: "Search long-term memory." }, timeoutMs: 30_000, reads: ["session"], loop: { discovery: true } },
   // Raw conversation-history paging from the canonical op store (recall-tool.ts).
   // kernel "internal" (local read of ~/.lax op state, no ARI_ACTION_MAP needed).
   // It resolves session → op from the trusted session.
@@ -70,7 +70,7 @@ export const TOOL_POLICIES_MEMORY: Record<string, ToolPolicyRow> = {
   // (memory-recall.ts reinforceFacts): bookkeeping the user never loses, so
   // the tier stays "safe" — the mutating tiers would make a recall count as
   // work for the loop guards (loop.discovery) and the failover checks.
-  memory_recall:         { kernel: "internal", risk: "safe", capabilities: [], tags: ["memory-search"], blurb: { does: "Recall stored facts." }, timeoutMs: 30_000, loop: { discovery: true } },
+  memory_recall:         { kernel: "internal", cutShort: "read", risk: "safe", capabilities: [], tags: ["memory-search"], blurb: { does: "Recall stored facts." }, timeoutMs: 30_000, loop: { discovery: true } },
   memory_reflect:        { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { say: "update what you know about me", does: "Refresh entity summaries + opinion confidence." } },
   memory_reindex:        { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [] },
   memory_stats:          { kernel: "internal", risk: "safe", capabilities: [], tags: ["memory-search"], blurb: { does: "Show memory statistics." }, liveState: "fresh" },

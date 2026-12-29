@@ -429,6 +429,9 @@ export class OpenAICompatAdapter implements Adapter {
     // streaming surfaces events fast enough that this code path fires
     // mid-stream reliably; Anthropic/Codex CLI transports buffer enough
     // that they rarely hit it, which is why the bug only showed up there.
+    // The request is aborted: one that has sent nothing yet is not ended by
+    // leaving its loop, and would hold a local model busy.
+    if (result.interruptedByInject) this.aborter.abort();
     return result;
   }
 }

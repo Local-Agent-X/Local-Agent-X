@@ -28,6 +28,7 @@ import { extractToolCallsFromText } from "../tool-call-text-extractor.js";
 import { parseArgs } from "../tool-call-text-repair.js";
 import { createDegenerateStreamGuard, DEGENERATE_STOP, DEGENERATE_STREAM_STOP_REASON, isRuntimeDegenerateAbort } from "../stream-guards.js";
 import { forwardRetryNotice, withTransportRetry } from "../transport-retry.js";
+import { wakeOnSendNow } from "../wake-on-send-now.js";
 import type { TransportRetryNotice } from "../anthropic/types.js";
 import { chatTransportFor } from "./chat-transport.js";
 import { watchLocalCall } from "./local-liveness.js";
@@ -98,12 +99,12 @@ export async function streamOnce(
     // (chat-transport.ts). Same StreamChunk contract either way.
     const transport = await chatTransportFor(req.baseURL);
     const send = deps.images?.open(req);
-    for await (const ev of withTransportRetry(() => transport.stream(send?.current() ?? req), {
+    for await (const ev of wakeOnSendNow(withTransportRetry(() => transport.stream(send?.current() ?? req), {
       label: "openai-compat",
       signal: req.signal,
       isAborted: deps.isAborted,
       repair: send?.repair,
-    })) {
+    }), deps.sessionId)) {
       call?.heard();
       if (deps.isAborted()) break;
       // Mid-stream user interrupt — same shape as anthropic.ts and
@@ -114,6 +115,7 @@ export async function streamOnce(
         out.interruptedByInject = true;
         break;
       }
+      if (ev.type === "send_now") continue;
       if (forwardRetryNotice(ev, report)) continue;
       if (ev.type === "text") {
         if (!ev.delta) continue;

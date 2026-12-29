@@ -33,6 +33,7 @@
 | a row's `timeoutMs` (read by `tool-timeout.ts`) | a row without one gets `DEFAULT_FALLBACK` | `tool-timeout.test.ts` |
 | a row's `liveState` (read by `stateful-tools.ts`) | the session repeat skip, the 60 s dedup cache, the note that a call was answered the same before (`src/agent-guards/known-result-repeat.ts`, `poll` only) | `stateful-tools.test.ts` |
 | kill-switch table (`kill-switch-gates.ts`), a row's `killSwitch` | `FLIPPABLE_SETTINGS` in `src/settings-schema.ts` | `kill-switch-gates.test.ts` |
+| a row's `cutShort` (read by `cut-short.ts`): the user's Send now may end the call | only a call that reads and commits nothing; absent, it runs to its end. A tool that waits on work which goes on without it ends its own wait (`endWaitWith`, `waitUnlessSentNow`) | `cut-short.test.ts` |
 | a row's `runControl` (read by `heap-guard.ts`) | the tools the heap guard never refuses | `heap-guard.test.ts` |
 | a tool's `describeCall` (read by `approval-context.ts`) and its `describeCallSays` | the approval card and the `tool_start` event's context line; a spoken question says every argument the second does not name | `approval-context.test.ts`, `call-words.test.ts`, `src/tools/described-calls.test.ts` |
 | what counts as a call that spends money (`payment-call-gate.ts`): the payment companies' hosts (`src/net/payment-companies.ts`), a built-in integration's `moneyWrites`, an MCP server's hosts and its `readOnlyHint` | the money floor, asked under every profile and in command | `payment-call-gate.test.ts`, `src/integrations/builtins/declarations.test.ts` |

@@ -220,38 +220,46 @@ function dispatchProcessRelayEvent(msg) {
     && dispatchChatWsEvent(msg, true));
 }
 
+/** A queued user row was read: it is dimmed no longer. */
+function unqueueRow(chat, row, injectId) {
+  if (row._queueState !== 'queued') return;
+  delete row._queueState;
+  if (typeof activeChat !== 'undefined' && activeChat && activeChat.id === chat.id) {
+    // Un-dim the one queued bubble in place (renderMessage stamps
+    // data-inject-id) — a full renderMessages() to drop one CSS class
+    // rebuilt the entire thread and froze the window on long chats.
+    const safeId = (window.CSS && CSS.escape) ? CSS.escape(injectId) : injectId;
+    const node = document.querySelector(`#messages .msg.user[data-inject-id="${safeId}"]`);
+    if (node) node.classList.remove('queued');
+    else if (typeof renderMessages === 'function') renderMessages();
+  }
+  if (typeof saveChats === 'function') saveChats();
+}
+
 function handleInjectConsumed(msg) {
   try {
     const sid = msg.sessionId;
+    const { injectId } = msg.event;
+    // Row path: the message stands in the chat as a user row of its own, under
+    // the id it was sent with. A queued inject becomes one when its turn ends
+    // without reading it (promoteLiveToMessages), a sent message always is one.
+    // Whatever turn takes it up now, that row is it: looked up before the live
+    // timeline, which would draw it a second time (2026-12-28).
+    const chat = (typeof chats !== 'undefined' && Array.isArray(chats)) ? chats.find(c => c.id === sid) : null;
+    const row = injectId && chat && Array.isArray(chat.messages)
+      ? chat.messages.find(x => x && x.role === 'user' && (x._injectId === injectId || x._clientMessageId === injectId)) : null;
+    if (row) { unqueueRow(chat, row, injectId); return true; }
     // Live-turn path: the inject is a block inside the streaming bubble
     // (chat-stream-blocks.js). consumeInject flips its queued styling —
     // or, when the event carries the text and the block is missing (replay
     // after a mid-turn reload killed the local echo), materializes it at
     // the tail of the timeline.
     if (typeof ChatStreamStore !== 'undefined' && ChatStreamStore.consumeInject
-        && ChatStreamStore.consumeInject(sid, msg.event.injectId, msg.event.message)) {
+        && ChatStreamStore.consumeInject(sid, injectId, msg.event.message)) {
       if (typeof activeChat !== 'undefined' && activeChat && activeChat.id === sid
           && typeof rerenderLiveMessage === 'function') rerenderLiveMessage(sid);
       return true;
     }
-    // Row path: the inject became a standalone user row — a queued inject
-    // re-emitted by promoteLiveToMessages after its turn ended, or the
-    // legacy pre-timeline splice shape.
-    const chat = (typeof chats !== 'undefined' && Array.isArray(chats)) ? chats.find(c => c.id === sid) : null;
-    if (!chat || !Array.isArray(chat.messages)) return true;
-    const m = chat.messages.find(x => x && x._injectId === msg.event.injectId && x._queueState === 'queued');
-    if (!m) return true;
-    delete m._queueState;
-    if (typeof activeChat !== 'undefined' && activeChat && activeChat.id === sid) {
-      // Un-dim the one queued bubble in place (renderMessage stamps
-      // data-inject-id) — a full renderMessages() to drop one CSS class
-      // rebuilt the entire thread and froze the window on long chats.
-      const safeId = (window.CSS && CSS.escape) ? CSS.escape(msg.event.injectId) : msg.event.injectId;
-      const node = document.querySelector(`#messages .msg.user[data-inject-id="${safeId}"]`);
-      if (node) node.classList.remove('queued');
-      else if (typeof renderMessages === 'function') renderMessages();
-    }
-    if (typeof saveChats === 'function') saveChats();
     return true;
   } catch (e) {
     console.warn('[inject_consumed] failed to clear queue state', e);

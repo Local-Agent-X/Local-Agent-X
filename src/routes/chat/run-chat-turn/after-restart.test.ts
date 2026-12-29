@@ -17,18 +17,26 @@ vi.mock("../../../canonical-loop/index.js", async (original) => ({
   registerTerminalObserver: (observer: (op: Op, state: string) => void) => { loop.observer = observer; return () => {}; },
 }));
 
+const erased = vi.hoisted(() => new Map<string, number>());
+vi.mock("../../../sync/session-tombstones.js", async (original) => ({
+  ...await original<typeof import("../../../sync/session-tombstones.js")>(), erasedSessions: () => erased,
+}));
+
 import { appendOpMessage } from "../../../canonical-loop/store.js";
 import { readOp, writeOp } from "../../../ops/op-store.js";
 import { noteTurnSaved, noteTurnUnsaved, unsavedTurnIds } from "../../../ops/unsaved-turns.js";
 
-let n = 0, chat: string, opId: string, session: Session, flush: () => Promise<void>;
+let n = 0, chat: string, opId: string, session: Session, flush: () => Promise<void>, writes: typeof import("../../../memory/chat-writes.js");
 const dataDir = mkdtempSync(join(tmpdir(), "lax-after-restart-"));
 const AT = "2026-06-01T10:00:00.000Z";
 
 function onDisk(id: string, over: object, row = true): void {
   writeOp({ id, type: "chat_turn", task: "book the table", lane: "interactive", status: "pending", sessionId: chat, ownerId: "local-user", visibility: "private", attemptCount: 0, createdAt: AT, ...over } as never);
+  if ("savedIsNoted" in over) noteTurnUnsaved(id);
   if (row) appendOpMessage({ opId: id, turnIdx: 0, role: "user", createdAt: AT, seqInTurn: 0, messageId: `um-${id}-0-0-a`, content: { text: "book the table" }, sentIds: { clientMessageId: "m-1" } });
 }
+/** As a turn of this version leaves its op when the process dies before it is submitted. */
+const LEFT = { savedIsNoted: true };
 const submitted = (state: string, over: object = {}) => ({ status: "running", canonical: { flagValue: true, state, sessionId: chat, ...over } });
 const setState = (state: string) => { const op = readOp(opId)!; writeOp({ ...op, status: state, canonical: { ...op.canonical, state } } as never); };
 
@@ -40,11 +48,12 @@ beforeEach(() => {
   session = { id: chat, title: "Dinner", messages: [], createdAt: 1, updatedAt: 1 } as unknown as Session;
   flush = async () => {};
 });
-afterEach(() => { vi.useRealTimers(); if (readOp(opId)) writeOp({ ...readOp(opId)!, status: "failed", canonical: { flagValue: true, state: "failed" } } as never); });
+afterEach(() => { vi.useRealTimers(); noteTurnSaved(opId); if (readOp(opId)) writeOp({ ...readOp(opId)!, status: "failed", canonical: { flagValue: true, state: "failed" } } as never); });
 
 /** The modules as a server that just started has them; `serving`: what happens once it listens. */
 async function restarted(serving: () => void = () => {}) {
   vi.resetModules();
+  writes = await import("../../../memory/chat-writes.js");
   const lock = await import("../../../session/turn-lock.js");
   const interrupted = await import("../../../canonical-loop/public/interrupted-messages.js");
   const orphaned = await import("./orphaned-turn.js");
@@ -59,7 +68,7 @@ const text = () => session.messages.map((m) => `${m.role}: ${m.content}`).join("
 
 describe("a turn whose op was never submitted", () => {
   it("does not hold its chat, and its message is saved as not answered, once", async () => {
-    onDisk(opId, {});
+    onDisk(opId, LEFT);
     const app = await restarted();
     app.holdInterruptedChats();
     expect(app.hasActiveTurn(chat)).toBe(false);
@@ -75,7 +84,7 @@ describe("a turn whose op was never submitted", () => {
   });
 
   it("is told of even when not one row of it was written, after what the chat went on to say", async () => {
-    onDisk(opId, {}, false);
+    onDisk(opId, LEFT, false);
     session.messages = [{ role: "user", content: "later" }, { role: "assistant", content: "yes" }];
     const app = await restarted();
     await app.saveUnansweredTurns(app.ctx);
@@ -83,7 +92,7 @@ describe("a turn whose op was never submitted", () => {
   });
 
   it("is not said twice in a chat that shows it already", async () => {
-    onDisk(opId, {}, false);
+    onDisk(opId, LEFT, false);
     const app = await restarted();
     const shown = { role: "user" as const, content: "book the table" };
     app.recordMessageProvenance(shown, { createdAt: "2026-06-01T10:00:02.000Z" });
@@ -94,13 +103,33 @@ describe("a turn whose op was never submitted", () => {
   });
 
   it("is kept for the next start when its chat could not be saved, and its message can be sent again", async () => {
-    onDisk(opId, {});
-    flush = async () => { throw new Error("disk full"); };
+    onDisk(opId, LEFT);
+    flush = async () => { writes.chatWriteFailed(chat); };
     const app = await restarted();
     expect(app.messageOnInterruptedTurn(chat, ["m-1"])).toBe(true);
     await app.saveUnansweredTurns(app.ctx);
     expect(readOp(opId)?.status).toBe("pending");
     expect(app.messageOnInterruptedTurn(chat, ["m-1"])).toBe(false);
+    writes.chatWritten(chat); // a later save holds it
+    expect(readOp(opId)?.status).toBe("failed");
+  });
+
+  it("ends unsaved when an older version left it: that one told of every such turn itself, and its message may be taken back since", async () => {
+    onDisk(opId, {});
+    session.messages = [{ role: "user", content: "book the big table" }, { role: "assistant", content: "Done." }];
+    const app = await restarted();
+    await app.saveUnansweredTurns(app.ctx);
+    expect(text()).toBe("user: book the big table\nassistant: Done.");
+    expect(readOp(opId)).toMatchObject({ status: "failed", canonical: { state: "failed" } });
+  });
+
+  it.each([["not put into a chat the owner deleted since", 1, 0], ["put into one deleted before it was sent", -1, 2]])("is %s", async (_, after, rows) => {
+    session.removedAt = Date.parse(AT) + after;
+    onDisk(opId, LEFT);
+    const app = await restarted();
+    await app.saveUnansweredTurns(app.ctx);
+    expect(session.messages).toHaveLength(rows);
+    expect(readOp(opId)?.status).toBe("failed");
   });
 });
 
@@ -136,12 +165,33 @@ describe("a turn that ended, whose chat was not saved before the process died", 
   });
 
   it("is kept for the next start when its chat could not be written", async () => {
-    flush = async () => { throw new Error("disk full"); };
+    flush = async () => { writes.chatWriteFailed(chat); };
     const app = await ended();
     app.holdInterruptedChats();
     await vi.waitFor(() => expect(app.hasActiveTurn(chat)).toBe(false));
     expect(unsavedTurnIds()).toContain(opId);
+    writes.chatWritten(chat); // a later save holds it
+    expect(unsavedTurnIds()).not.toContain(opId);
+  });
+
+  it.each([
+    ["not put into a chat the owner deleted since", "deleted", 1, 0], ["not put into a chat erased since", "erased", 1, 0],
+    ["put into the chat an erased one's id names now", "erased", -1, 2],
+  ])("is %s", async (_, how, after, rows) => {
+    if (how === "deleted") session.removedAt = Date.parse(AT) + after;
+    else erased.set(chat, Date.parse(AT) + after);
+    const app = await ended();
+    app.holdInterruptedChats();
+    await vi.waitFor(() => expect(unsavedTurnIds()).not.toContain(opId));
+    expect(session.messages).toHaveLength(rows);
+  });
+
+  it("does not come back once its chat had it, though its op is told of again", async () => {
+    onDisk(opId, { ...LEFT, ...submitted("running") });
     noteTurnSaved(opId);
+    const app = await restarted();
+    expect(await app.saveOrphanedChatTurn(readOp(opId)!, true, app.ctx)).toBe(false);
+    expect(session.messages).toEqual([]);
   });
 });
 

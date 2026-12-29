@@ -10,7 +10,7 @@
 import { opIdsOnDisk, opIdsWhere } from "../../ops/op-index.js";
 import { readOp } from "../../ops/op-store.js";
 import { OP_TYPE } from "../../ops/op-types.js";
-import { unsavedTurnIds } from "../../ops/unsaved-turns.js";
+import { noteTurnSaved, unsavedTurnIds } from "../../ops/unsaved-turns.js";
 import type { Op } from "../../ops/types.js";
 import { messageIdsOf } from "../../broker-transport/vendor/message-ids.js";
 import { createLogger } from "../../logger.js";
@@ -34,6 +34,8 @@ const saving = new Set<string>();
 /** Called as the server starts, before it listens: from here on, what is new is this process's. */
 export function noteTurnsFromBefore(): void {
   fromBefore = new Set(opIdsOnDisk());
+  // Noted, and the process died before the op was written: there is nothing to save.
+  for (const opId of unsavedTurnIds()) if (!fromBefore.has(opId)) noteTurnSaved(opId);
   interrupted = undefined;
 }
 

@@ -171,6 +171,7 @@ const STAYS: Record<string, string[]> = {
     "src/self-edit/session-lock.ts#ACTIVE_SELF_EDITS",
     "src/session/chat-title.ts#naming",
     "src/session/compaction-hold.ts#holds",
+    "src/memory/chat-writes.ts#failed",
     "src/session/compaction-hold.ts#summarizing",
     "src/session/turn-lock.ts#generations",
     "src/session/turn-lock.ts#turns",

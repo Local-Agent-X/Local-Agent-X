@@ -1,4 +1,5 @@
 import { buildContextPack } from "../../ops/context-pack-builder.js";
+import { noteTurnUnsaved } from "../../ops/unsaved-turns.js";
 import { getRetryPolicy } from "../../ops/heartbeat.js";
 import { newOpId, writeOp } from "../../ops/op-store.js";
 import { touchHolders } from "../../agency/work-claims.js";
@@ -106,6 +107,7 @@ export async function createChatOp(ctx: CanonicalChatContext): Promise<CreatedCh
   // the model was shown, secrets already masked.
   recordHistoryLinks(ctx.sessionId, ctx.prepared.cleanHistory);
   recordUserLinks(ctx.sessionId, ctx.message);
+  if (noteTurnUnsaved(op.id)) op.savedIsNoted = true;
   writeOp(op);
   // The chat is on a new turn: its claims on files are current again (ADR 0007).
   try { touchHolders(ctx.sessionId, op.id); } catch { /* coordination never fails a turn */ }

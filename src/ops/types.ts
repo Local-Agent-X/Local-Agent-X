@@ -354,6 +354,9 @@ export interface Op {
    * tool-execution/who-asked.ts). Absent: the owner's work, or the app's.
    */
   startedBy?: OpStartedByOther;
+  /** A chat turn whose chat not having it yet is noted (ops/unsaved-turns.ts):
+   *  with no note it was saved. Absent: an older version's, which kept none. */
+  savedIsNoted?: true;
   /** Durable canonical-op prerequisite ids. The scheduler consumes no worker
    * capacity until every prerequisite succeeds. */
   dependsOn?: string[];

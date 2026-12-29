@@ -13,6 +13,7 @@
  * `{id}.json.pre-migration`. Idempotent — re-running on an already-migrated
  * dir is a no-op.
  */
+import { chatWriteFailed, chatWritten } from "./chat-writes.js";
 import { existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import type { Session } from "../types.js";
@@ -57,8 +58,9 @@ export class SessionStore {
   }
 
   save(session: Session): void {
-    writeSessionLog(this.dir, session);
+    try { writeSessionLog(this.dir, session); } catch (e) { chatWriteFailed(session.id); throw e; }
     this.metadata.set(metadataOf(session));
+    chatWritten(session.id);
   }
 
   load(id: string): Session | null {

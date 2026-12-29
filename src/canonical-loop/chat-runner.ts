@@ -43,6 +43,7 @@ import { createLogger } from "../logger.js";
 import { createChatOp } from "./chat-runner/create-op.js";
 import { createChatLifecycle } from "./chat-runner/lifecycle.js";
 import { opCancel } from "./control-api.js";
+import { noteTurnSaved } from "../ops/unsaved-turns.js";
 import { failUnsubmittedOp } from "./unsubmitted-op.js";
 import { TROUBLE_TO_OTHERS } from "./public/others-words.js";
 
@@ -106,7 +107,10 @@ export async function* runChatViaCanonical(ctx: CanonicalChatContext): AsyncGene
     // cancel — independent of any HTTP/SSE connection that may drop.
     pump.push({ type: "chat_op_started", opId: op.id, startedAt: Date.now() });
   } catch (e) {
-    if (!failUnsubmittedOp(op.id)) opCancel(op.id, "submit-failed");
+    if (!failUnsubmittedOp(op.id)) {
+      opCancel(op.id, "submit-failed");
+      noteTurnSaved(op.id); // the turn says the failure in the chat, under no op
+    }
     yield { type: "error", message: `canonical chat submit failed: ${(e as Error).message}`, othersMessage: TROUBLE_TO_OTHERS };
     yield { type: "done", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } };
     lifecycle.dispose();

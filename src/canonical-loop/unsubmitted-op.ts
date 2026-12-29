@@ -5,6 +5,7 @@
  * of the loop would ever take it up (recoverable.ts).
  */
 import { readOp, withOpLock, writeOp } from "../ops/op-store.js";
+import { noteTurnSaved } from "../ops/unsaved-turns.js";
 import { releaseOpFromSession } from "../ops/session-bridge.js";
 import { emit } from "./event-emitter.js";
 import { neverSubmitted } from "./recoverable.js";
@@ -21,6 +22,7 @@ export function failUnsubmittedOp(opId: string): boolean {
     return true;
   });
   if (!failed) return false;
+  noteTurnSaved(opId); // whoever ends it here says it in the chat itself
   emit(opId, "state_changed", { from: null, to: "failed", reason: "never_submitted" });
   releaseOpFromSession(opId);
   return true;

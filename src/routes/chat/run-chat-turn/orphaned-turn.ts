@@ -28,7 +28,8 @@ import { isSeededHistoryRow } from "../../../canonical-loop/public/message-ids.j
 import { readOp } from "../../../ops/op-store.js";
 import { opGaveChatBack } from "../../../ops/session-bridge.js";
 import { OP_TYPE } from "../../../ops/op-types.js";
-import { noteTurnSaved, noteTurnUnsaved } from "../../../ops/unsaved-turns.js";
+import { isTurnUnsaved, noteTurnSaved } from "../../../ops/unsaved-turns.js";
+import { onceChatWritten } from "../../../memory/chat-writes.js";
 import { messageIdsOf } from "../../../broker-transport/vendor/message-ids.js";
 import { settleCompaction } from "../../../session/compaction-hold.js";
 import { erasedSessions } from "../../../sync/session-tombstones.js";
@@ -40,7 +41,7 @@ const logger = createLogger("routes.chat.orphaned-turn");
 /** Chat-turn ops a live runCanonicalChat in this process will save itself. */
 const owned = new Set<string>();
 
-export function claimChatTurn(opId: string): void { owned.add(opId); noteTurnUnsaved(opId); }
+export function claimChatTurn(opId: string): void { owned.add(opId); }
 export function releaseChatTurn(opId: string): void { owned.delete(opId); }
 
 /** Whether the chat already holds this op's rows (saved before, or by its owner). */
@@ -56,11 +57,22 @@ async function alreadySaved(op: Op, ctx: ServerContext): Promise<"saved" | "noth
   }) && "saved";
 }
 
+/** Whether the owner erased the chat, or deleted it from their lists, after this
+ *  turn began. An id is used again (a WhatsApp chat): a later turn is the new chat's. */
+function removedSince(op: Op, ctx: ServerContext): boolean {
+  const removedAt = Math.max(
+    erasedSessions(join(ctx.dataDir, "sync-repo")).get(op.sessionId!) ?? -Infinity,
+    ctx.getOrCreateSession(op.sessionId!).removedAt ?? -Infinity,
+  );
+  return removedAt > -Infinity && !(Date.parse(op.createdAt) > removedAt);
+}
+
 /** Fold an ended chat turn nobody here owns into its chat. */
 export async function saveOrphanedChatTurn(op: Op, finished: boolean, ctx: ServerContext): Promise<boolean> {
   if (op.type !== OP_TYPE.chatTurn || !op.sessionId || owned.has(op.id)) return false;
-  if (erasedSessions(join(ctx.dataDir, "sync-repo")).has(op.sessionId)) return false;
+  if (op.savedIsNoted && !isTurnUnsaved(op.id)) return false; // what the chat no longer has was taken back
   if (await alreadySaved(op, ctx)) return false;
+  if (removedSince(op, ctx)) return false;
   const { persistTurnState } = await import("./canonical-run.js");
   const session = ctx.getOrCreateSession(op.sessionId);
   if (session.messages.length === 0) {
@@ -177,8 +189,8 @@ function saveRecoveredTurn(op: Op, finished: boolean): void {
     try {
       if (!serverCtx) throw new Error("no server to save it with");
       const wrote = await saveOrphanedChatTurn(op, finished, serverCtx());
-      if (wrote && op.sessionId) await serverCtx().flushSession(op.sessionId);
-      noteTurnSaved(op.id);
+      if (wrote) await onceOnDisk(op, serverCtx(), () => noteTurnSaved(op.id));
+      else noteTurnSaved(op.id);
       interruptedTurnGone(op.id);
     } catch (e) {
       logger.warn(`[orphaned-turn] could not save ${op.id}: ${(e as Error).message}`);
@@ -187,6 +199,13 @@ function saveRecoveredTurn(op: Op, finished: boolean): void {
       if (hold) letGo(hold);
     }
   })();
+}
+
+/** The chat's write is over; `then`, once it landed. A write that failed keeps
+ *  the turn for the next start, or until a later one holds it. */
+async function onceOnDisk(op: Op, ctx: ServerContext, then: () => void): Promise<void> {
+  await ctx.flushSession(op.sessionId!);
+  onceChatWritten(op.sessionId!, then);
 }
 
 /** Watch every op that ends, from boot on: registered before the restart sweep
@@ -200,15 +219,16 @@ export function watchOrphanedChatTurns(getCtx: () => ServerContext): () => void 
 
 /** The turns that were cut off, or failed, before their op was submitted: their
  *  message is saved into its chat as not answered, and the op ends. Kept for the
- *  next start when the save fails. */
+ *  next start when the save fails. One an older version left ends unsaved: it
+ *  left every turn that failed so, long told of in the chat, and maybe taken back. */
 export async function saveUnansweredTurns(ctx: ServerContext): Promise<void> {
   for (const opId of unsubmittedChatTurns()) {
     if (owned.has(opId)) continue;
     const saved = interruptedTurnSaving(opId);
     try {
       const op = readOp(opId);
-      if (op && await saveUnanswered(op, ctx)) await ctx.flushSession(op.sessionId!);
-      failUnsubmittedOp(opId);
+      if (op && isTurnUnsaved(opId) && await saveUnanswered(op, ctx)) await onceOnDisk(op, ctx, () => { failUnsubmittedOp(opId); });
+      else failUnsubmittedOp(opId);
     } catch (e) {
       logger.warn(`[orphaned-turn] could not save the unanswered ${opId}: ${(e as Error).message}`);
     } finally {
@@ -219,7 +239,7 @@ export async function saveUnansweredTurns(ctx: ServerContext): Promise<void> {
 }
 
 async function saveUnanswered(op: Op, ctx: ServerContext): Promise<boolean> {
-  if (!op.sessionId || erasedSessions(join(ctx.dataDir, "sync-repo")).has(op.sessionId)) return false;
+  if (!op.sessionId || removedSince(op, ctx)) return false;
   // A compact would write the chat over it.
   await settleCompaction(op.sessionId);
   if (await isInChat(op, ctx)) return false;

@@ -11,6 +11,7 @@ import type { TurnError } from "../../../providers/sanitize.js";
 import { keepSearches, providerSearchIn, type SearchArgs } from "../../../providers/provider-search-history.js";
 import { createLogger } from "../../../logger.js";
 import { markTurnPersisted } from "../../../chat-ws/state.js";
+import { onceChatWritten } from "../../../memory/chat-writes.js";
 import { recordMessageProvenance } from "../../../memory/session-message-provenance.js";
 import type { SentMessageIds } from "../../../broker-transport/vendor/message-ids.js";
 import { markSentBy, type SentBy } from "../../../sent-by.js";
@@ -115,7 +116,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
         terminalError,
         abortSignal,
       });
-      if (canonicalOpId) void ctx.flushSession(sessionId).then(() => noteTurnSaved(canonicalOpId));
+      if (canonicalOpId) void ctx.flushSession(sessionId).then(() => onceChatWritten(sessionId, () => noteTurnSaved(canonicalOpId)));
       // Lets the chat replay know history fetched from now on holds this turn.
       markTurnPersisted(sessionId);
       // An autonomous build's chat picks itself back up after an error.

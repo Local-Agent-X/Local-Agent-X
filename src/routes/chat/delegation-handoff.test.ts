@@ -101,6 +101,7 @@ function makeArgs(ctx: unknown) {
     session: { messages: [] as unknown[], updatedAt: 0 },
     requestRole: "operator" as const,
     sseSink: null,
+    line: { stillWanted: vi.fn(), running: vi.fn() },
   };
 }
 
@@ -223,6 +224,22 @@ describe("delegation-handoff orphaned-ActiveChat net", () => {
     const ops = canonicalLoopEntry.mock.calls.map((call) => call[0] as Op);
     expect(ops[0].startedBy).toEqual({ who: "other", by: "Agent X on Office PC" });
     expect(ops[1].startedBy).toBeUndefined();
+  });
+
+  it("hands nothing to a worker once the owner's Stop has ended the message, and says it runs once a worker has it", async () => {
+    const { ctx } = makeCtx();
+    const args = makeArgs(ctx);
+    const handedOff = vi.fn();
+    // The Stop comes in the last wait before the hand-off.
+    buildContextPack.mockImplementationOnce(async () => { args.line.stillWanted.mockImplementation(() => { throw new Error("stopped"); }); return {}; });
+    await expect(runDelegationHandoff({ ...args, handedOff } as never)).rejects.toThrow("stopped");
+    expect(canonicalLoopEntry).not.toHaveBeenCalled();
+    expect(handedOff).not.toHaveBeenCalled();
+    expect(args.line.running).not.toHaveBeenCalled();
+    expect(ctx.chatWs.startChat).not.toHaveBeenCalled();
+    const next = makeArgs(ctx);
+    await runDelegationHandoff(next as never);
+    expect(next.line.running).toHaveBeenCalledTimes(1);
   });
 
   // A caller's turn names the worker as the op it ran as before the worker

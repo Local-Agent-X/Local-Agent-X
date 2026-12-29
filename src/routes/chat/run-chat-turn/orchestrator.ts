@@ -335,7 +335,7 @@ async function runTurnInLine(args: RunChatTurnArgs, line: PlaceInLine): Promise<
       // simply live after the lock for every path.
       announceProvider();
       const handoff = await runDelegationHandoff({
-        message, sent: args.message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey: args.ingressKey, startedBy: args.startedBy, handedOff: args.handedOff, clientMessageId: args.clientMessageId, injectId: args.injectId, joinedMessageIds: args.joinedMessageIds,
+        message, sent: args.message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey: args.ingressKey, startedBy: args.startedBy, handedOff: args.handedOff, clientMessageId: args.clientMessageId, injectId: args.injectId, joinedMessageIds: args.joinedMessageIds, line,
       });
       if (handoff.onEventInstalled) onEventInstalled = true;
       if (handoff.doneEmitted) doneEmitted = true;

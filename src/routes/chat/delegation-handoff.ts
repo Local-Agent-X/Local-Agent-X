@@ -28,10 +28,11 @@ import { sentByStarter } from "../../session/sent-by-starter.js";
 import { isSlashCommandExpansion } from "../../slash-commands.js";
 import { acceptanceOnce } from "./run-chat-turn/acceptance.js";
 import { opStarterStamp } from "../../ops/op-starter.js";
+import type { PlaceInLine } from "../../session/turn-order.js";
 import type { TurnStarter } from "../../session/turn-starter.js";
 
 async function submitDelegationOp(
-  message: string, sessionId: string, ingressKey?: string, startedBy?: TurnStarter, handedOff?: (opId: string) => void,
+  message: string, sessionId: string, ingressKey: string | undefined, startedBy: TurnStarter | undefined, handedOff: ((opId: string) => void) | undefined, line: PlaceInLine,
 ): Promise<{ opId: string }> {
   const lane = "build" as const;
   // This op registers no per-op adapter: it rides the lane default, which
@@ -77,6 +78,10 @@ async function submitDelegationOp(
   // (ops/op-starter.ts): someone else's message hands off someone else's work.
   const stamp = opStarterStamp(startedBy);
   if (stamp) op.startedBy = stamp;
+  // A Stop until here ends the message. From here on the worker has it, and a
+  // Stop is for the reply that says so, whose stream starts in this same step.
+  line.stillWanted();
+  line.running();
   // Before the op can launch: a caller's turn names it as the op it ran as,
   // which the scheduler's count of the caller's day reads (mcp-serve/handed-on-admission.ts).
   handedOff?.(opId);
@@ -137,6 +142,8 @@ interface DelegationHandoffArgs {
   injectId?: string;
   /** RunChatTurnArgs.joinedMessageIds. */
   joinedMessageIds?: string[];
+  /** The message's place in the chat's line. */
+  line: PlaceInLine;
 }
 
 interface DelegationHandoffResult {
@@ -158,7 +165,7 @@ export async function runDelegationHandoff(args: DelegationHandoffArgs): Promise
 
   const { linkDecisionToOpId } = await import("../../routing/index.js");
 
-  const { opId } = await submitDelegationOp(message, sessionId, ingressKey, startedBy, handedOff);
+  const { opId } = await submitDelegationOp(message, sessionId, ingressKey, startedBy, handedOff, args.line);
   // A worker has the message: it is taken.
   acceptanceOnce(args.clientMessageId, [sseSink, (event) => ctx.chatWs.emit(sessionId, event)])();
   // Link the decision entry to this opId so the UI's "Stay inline"

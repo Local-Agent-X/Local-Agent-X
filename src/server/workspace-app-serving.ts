@@ -1,13 +1,15 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isMockupPage } from "../app-runtime/mockup-document.js";
 import { jsonResponse } from "../server-utils.js";
 import { staticBuildDistDir } from "../tools/app-run-target.js";
 import { ensureDevServerRunning, readDevServerRecord, registerDevServer, listDevServerRecords } from "../tools/dev-server.js";
 import { isPortBound } from "../tools/port-holders.js";
 import { registerFrameworkDevServerFromDisk } from "../canonical-loop/public/build-adapters.js";
 import { deriveConnectorCapability } from "./app-connector-auth.js";
-import { APP_CONTENT_TYPES, workspaceAppHtmlHeaders, connectorBootstrapScript, resolveAppStaticFile } from "./app-serving-policy.js";
+import { APP_CONTENT_TYPES, mockupPageHtmlHeaders, workspaceAppHtmlHeaders, connectorBootstrapScript, resolveAppStaticFile } from "./app-serving-policy.js";
 import { answerLiveReloadPoll, decideFrontendServe, proxyFrontendDevServer } from "./dev-server-proxy.js";
 import { phoneErrorPipeScript } from "./error-pipe-inject.js";
 import { ideFrameBridgeScript, uiOrigins } from "./ide-frame-bridge.js";
@@ -105,10 +107,19 @@ export function serveWorkspaceApp(
   }
 
   if (appId) { try { deps.ensureDevServerRunning(appId); } catch {} }
+  const html = readFileSync(appFile, "utf-8");
+  // A mockup runs no script of its own: only the frame bridge, by this
+  // response's nonce, and it is handed no capability at all.
+  if (isMockupPage(html)) {
+    const nonce = randomBytes(16).toString("base64");
+    Object.assign(headers, mockupPageHtmlHeaders(uiOrigins(config.port), nonce));
+    res.writeHead(200, headers);
+    res.end(withBootstrap(html, cameThroughPhoneTunnel(req) ? "" : ideFrameBridgeScript(publicDir, config.port, nonce)));
+    return true;
+  }
   // Shared with the app_build smoke gate's local origin (app-serving-policy.ts)
   // so the gate loads a build under the SAME policy this route serves it with.
   Object.assign(headers, workspaceAppHtmlHeaders(uiOrigins(config.port)));
-  let html = readFileSync(appFile, "utf-8");
   // This page runs on the agent origin: it is handed the connector capability,
   // never the operator token. A phone over the broker gets the fetch error
   // pipe; on the desktop the page may be the IDE preview, so it gets the frame
@@ -117,7 +128,11 @@ export function serveWorkspaceApp(
   const instrumentation = cameThroughPhoneTunnel(req)
     ? (appId ? phoneErrorPipeScript(publicDir, appId) : "")
     : ideFrameBridgeScript(publicDir, config.port) + appChatClientScript(publicDir, config.authToken, appId ?? "");
-  const bootstrap = connectorBootstrapScript(connectorCapability) + instrumentation;
-  html = html.includes("<head>") ? html.replace("<head>", "<head>" + bootstrap) : html.includes("<body>") ? html.replace("<body>", "<body>" + bootstrap) : bootstrap + html;
-  sendTagged(req, res, headers, html); return true;
+  sendTagged(req, res, headers, withBootstrap(html, connectorBootstrapScript(connectorCapability) + instrumentation)); return true;
+}
+
+/** `html` with the server's own scripts first in it. */
+function withBootstrap(html: string, bootstrap: string): string {
+  // By function: a replacement string would read `$&` in a script as a pattern.
+  return html.includes("<head>") ? html.replace("<head>", () => "<head>" + bootstrap) : html.includes("<body>") ? html.replace("<body>", () => "<body>" + bootstrap) : bootstrap + html;
 }

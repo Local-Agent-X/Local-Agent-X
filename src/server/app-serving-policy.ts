@@ -98,6 +98,23 @@ const WORKSPACE_APP_CSP =
   "img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:* http://localhost:*; " +
   "object-src 'none'; base-uri 'self'; form-action 'self'; ";
 
+/** Content-Security-Policy for a mockup's page (app-runtime/mockup-document.ts):
+ *  the only script that runs is one the server put there with this response's
+ *  `nonce`. A mockup holds no scripts of its own, and a hand copy is another
+ *  page's document as that page reported it (app-runtime/hand-copy.ts), so a
+ *  handler attribute or script that cleaning missed is refused by the browser
+ *  here, whatever the file holds. Beyond pictures and fonts beside it, it
+ *  fetches nothing. */
+function mockupPageCsp(nonce: string): string {
+  return `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; ` +
+    "object-src 'none'; base-uri 'none'; form-action 'none'; ";
+}
+
+/** The headers a mockup's page is served with, in place of workspaceAppHtmlHeaders'. */
+export function mockupPageHtmlHeaders(framers: readonly string[], nonce: string): Readonly<Record<string, string>> {
+  return Object.freeze({ ...workspaceAppHtmlHeaders(framers), "Content-Security-Policy": mockupPageCsp(nonce) + agentAppFramingCsp(framers) });
+}
+
 /** Security + cache headers sent with a served app's HTML (not with its assets —
  *  the policy that governs a page comes from the document response). `framers`
  *  is who may frame it besides itself: the UI's origins on the served route,

@@ -34,6 +34,9 @@
   function activeAppId() {
     const id = activeChat && activeChat.id;
     if (typeof id !== 'string') return null;
+    // A copy of the page being edited by hand stands in for the app it was taken of.
+    const copy = window.laxMockupEditor ? window.laxMockupEditor.copyFor(id) : null;
+    if (copy) return copy;
     if (id.startsWith('ide-')) return id.slice('ide-'.length);
     return window.laxMockupEditor ? window.laxMockupEditor.appFor(id) : null;
   }

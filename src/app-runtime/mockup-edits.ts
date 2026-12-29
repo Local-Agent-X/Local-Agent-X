@@ -10,6 +10,7 @@
  * by number.
  */
 import { wrapExternalContent } from "../sanitize.js";
+import { handCopySourceWords, type HandCopySource } from "./hand-copy.js";
 
 type Box = { x: number; y: number; w: number; h: number };
 type Place = { parent: string; index: number; of: number };
@@ -34,6 +35,8 @@ export interface MockupEditReport {
   edits: MockupEdit[];
   /** The user's notes by the id each has in `edits`. */
   notes: Map<number, string>;
+  /** What the page is a copy of, when it is a hand copy and not a mockup the agent wrote. */
+  copyOf?: HandCopySource | null;
 }
 
 const EDITS_READ_MAX = 2000;
@@ -150,6 +153,17 @@ function editList(lines: string[]): string {
   return kept.join("\n") + (left > 0 ? `\n(The list was cut here: ${left} more ${left === 1 ? "edit is" : "edits are"} not listed. The saved page holds all of them.)` : "");
 }
 
+/** The opening of the message for a copy of something that already exists: the
+ *  edits are wanted in the real source, and the saved copy is only how it should look. */
+function copyLead(source: HandCopySource, path: string, seen: string, changes: number): string[] {
+  return [
+    "(Page edited by hand in the preview: the app wrote this from what the user did there, not typed by the user except the notes.)",
+    `I edited a copy of ${handCopySourceWords(source)} by hand and pressed Save and send: ${seen}. ` +
+      (changes === 0 ? "I changed nothing in it. " : "Make these edits in its real source, and leave the rest of it as it is. ") +
+      `The copy is saved at ${path} with my edits in it: that page frozen as it looked, to read for what I want. It is not a file to build from or to put in the app.`,
+  ];
+}
+
 /**
  * The message the chat receives when the user presses Save and send. Its first
  * line marks it as written by the app (chat-ws/app-message-text.ts), so memory
@@ -164,11 +178,18 @@ export function mockupEditsMessage(report: MockupEditReport): string {
   const lines = edits.filter((e) => e.kind !== "note" || pinned.includes(e)).map((e, i) => `${i + 1}. ${editLine(e, numberOf(e))}`);
   const notes = pinned.map((e, i) => `${i + 1}. ${e.kind === "note" ? report.notes.get(e.note) : ""}`);
   const count = changes.length === 0 ? "no edits" : `${changes.length} ${changes.length === 1 ? "edit" : "edits"}`;
-  return [
+  const seen = `${count}, last seen at ${view.name} size, ${view.width}x${view.height}px`;
+  const lead = report.copyOf ? copyLead(report.copyOf, report.path, seen, changes.length) : [
     "(Mockup edited by hand in the preview: the app wrote this from what the user did there, not typed by the user except the notes.)",
-    `I edited the mockup "${report.app}" and pressed Save and send: ${count}, last seen at ${view.name} size, ${view.width}x${view.height}px. ` +
+    `I edited the mockup "${report.app}" and pressed Save and send: ${seen}. ` +
       `The page is saved at ${report.path} with my edits in it; the version from before is kept as a snapshot. ${changes.length === 0 ? "I left the layout as you wrote it" : "Build from the saved page and keep what I changed"}.`,
+  ];
+  const selectors = report.copyOf
+    ? "A selector names its element in the copy as it stood at that edit, and the copy is the page as its own code drew it: find what draws that element in the source."
+    : "A selector names its element as the page stood at that edit; its name in the saved page is given where that differs.";
+  return [
+    ...lead,
     ...(notes.length > 0 ? [`My notes:\n${notes.join("\n")}`] : []),
-    ...(lines.length > 0 ? [`What changed, read from the page, in order. A selector names its element as the page stood at that edit; its name in the saved page is given where that differs.\n${wrapExternalContent(editList(lines), "mockup page")}`] : []),
+    ...(lines.length > 0 ? [`What changed, read from the page, in order. ${selectors}\n${wrapExternalContent(editList(lines), "mockup page")}`] : []),
   ].join("\n\n");
 }

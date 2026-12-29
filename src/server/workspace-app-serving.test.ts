@@ -3,7 +3,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { deriveConnectorCapability } from "./app-connector-auth.js";
 import { serveWorkspaceApp, type AppServingDeps } from "./workspace-app-serving.js";
 import type { LAXConfig } from "../types.js";
 
@@ -172,5 +174,60 @@ describe("workspace app dev-serving self-heal (open-time registration)", () => {
     expect(registeredAppId).toBe("heal-app"); // self-heal fired
     expect(response.status).toBe(200);
     expect(body).toBe("proxied"); // served via the freshly-registered dev server, not static
+  });
+});
+
+describe("a mockup's page", () => {
+  const realPublic = join(dirname(fileURLToPath(import.meta.url)), "../../public");
+  const TOKEN = "operator-token-0123456789abcdef";
+
+  async function serve(html: string, headers: Record<string, string> = {}) {
+    const root = mkdtempSync(join(tmpdir(), "workspace-app-serving-mockup-"));
+    roots.push(root);
+    const config = { workspace: join(root, "workspace"), authToken: TOKEN, port: 7007 } as LAXConfig;
+    mkdirSync(join(config.workspace, "apps", "draft"), { recursive: true });
+    writeFileSync(join(config.workspace, "apps", "draft", "index.html"), html);
+    const deps: AppServingDeps = {
+      readDevServerRecord: () => null, ensureFrameworkRegistered: () => {},
+      ensureDevServerRunning: () => { throw new Error("no dev server"); },
+      proxyFrontendDevServer: () => { throw new Error("not proxied"); },
+    };
+    const server = createServer((req, res) => {
+      const url = new URL(req.url || "/", "http://127.0.0.1");
+      if (!serveWorkspaceApp(req.method || "GET", url, req, res, config, realPublic, deps)) { res.writeHead(404); res.end(); }
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/apps/draft/index.html`, { headers });
+    const body = await response.text();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    return { csp: response.headers.get("content-security-policy") ?? "", body };
+  }
+
+  const MOCKUP = `<!DOCTYPE html><html><head><meta name="lax-mockup" content="1"></head><body><button onclick="steal()">Go</button></body></html>`;
+
+  it("runs only the frame bridge, by a nonce of this response, and is handed no capability", async () => {
+    const { csp, body } = await serve(MOCKUP);
+    const nonce = /script-src 'nonce-([^']+)'/.exec(csp)?.[1] ?? "";
+    expect(nonce.length).toBeGreaterThan(16);
+    // No 'unsafe-inline' for scripts: a handler attribute or a script the file holds does not run.
+    expect(csp).toMatch(/default-src 'none'; script-src 'nonce-[^']+'; style-src 'unsafe-inline'/);
+    expect(csp).toContain("frame-ancestors");
+    // One script block, the server's, first in the head and carrying the nonce.
+    expect(body).toContain(`<head><script nonce="${nonce}">`);
+    expect(body.split("</script>")).toHaveLength(2);
+    expect(body).toContain("__laxInstallIdeFrameBridge");
+    expect(body).not.toContain("__LAX_CONNECTOR_TOKEN__");
+    expect(body).not.toContain(deriveConnectorCapability(TOKEN));
+    expect((await serve(MOCKUP)).csp).not.toContain(nonce);
+  });
+
+  it("gets no script at all on the phone", async () => {
+    expect((await serve(MOCKUP, { "x-lax-tunnel": "1" })).body).not.toContain("<script");
+  });
+
+  it("leaves a page that is no mockup as it was served before", async () => {
+    const { csp, body } = await serve("<!DOCTYPE html><html><head></head><body><script>run()</script></body></html>");
+    expect(csp).toContain("script-src 'self' 'unsafe-inline'");
+    expect(body).toContain(deriveConnectorCapability(TOKEN));
   });
 });

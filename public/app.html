@@ -1803,6 +1803,7 @@
           <span id="preview-tab-title" class="preview-tab-title"></span>
           <button type="button" id="preview-picker-btn" class="artifact-filter" onclick="togglePicker('preview')" title="Select an element on the page to change" aria-pressed="false" style="display:none">Select</button>
           <button type="button" id="mockup-edit-btn" class="artifact-filter" onclick="laxMockupEditor.startHere()" title="Move, resize and retype things on this mockup yourself" style="display:none">Edit by hand</button>
+          <span id="preview-copy-status" class="mockup-status" role="status"></span>
           <button type="button" class="artifact-filter" onclick="refreshPreviewTab()" title="Reload">&#8635;</button>
         </div>
         <!-- Shown while a mockup is edited by hand (mockup-editor.js). -->
@@ -1883,6 +1884,9 @@
           <button id="browser-zoom-out" class="artifact-filter" onclick="window.laxBrowserFind&&laxBrowserFind.zoomStep('out')" title="Zoom page out">&#8722;</button>
           <button id="browser-zoom-reset" class="artifact-filter" onclick="window.laxBrowserFind&&laxBrowserFind.zoomStep('reset')" title="Reset page zoom">100%</button>
           <button id="browser-zoom-in" class="artifact-filter" onclick="window.laxBrowserFind&&laxBrowserFind.zoomStep('in')" title="Zoom page in">+</button>
+          <!-- A page of this computer copied as it looks, to change by hand (page-copy.js). Desktop app only. -->
+          <button id="browser-edit-by-hand-btn" class="artifact-filter" onclick="window.laxPageCopy&&laxPageCopy.fromBrowser()" style="display:none" disabled>Edit by hand</button>
+          <span id="browser-copy-status" class="mockup-status" role="status"></span>
           <button id="browser-library-btn" class="artifact-filter" onclick="window.laxBrowserLibrary&&laxBrowserLibrary.toggle()" title="Bookmarks &amp; history">Library</button>
           <button id="browser-downloads-btn" class="artifact-filter" onclick="window.laxBrowserDownloads&&laxBrowserDownloads.toggle()" title="Downloads">&#8595;</button>
         </div>
@@ -2047,7 +2051,7 @@
 <script src="/js/browser-permission-bar.js?v=v1"></script>
 <script src="/js/browser-live-input.js?v=v1"></script>
 <script src="/js/browser-live-bridge.js?v=v1"></script>
-<script src="/js/browser-tab.js?v=v6"></script>
+<script src="/js/browser-tab.js?v=v7"></script>
 <script src="/js/browser-session-bind.js?v=v5"></script>
 <script src="/js/chat-link-open.js?v=v2"></script>
 <script src="/js/chat-image-menu.js"></script>
@@ -2235,9 +2239,10 @@
 <script src="/js/apps-ide.js?v=v6"></script>
 <script src="/js/apps-ide-ws.js?v=v3"></script>
 <script src="/js/apps-ide-tools-files.js?v=v2"></script>
-<script src="/js/preview-tab.js?v=v5"></script>
+<script src="/js/preview-tab.js?v=v6"></script>
 <script src="/js/apps-ide-picker.js?v=v2"></script>
-<script src="/js/mockup-editor.js?v=v1"></script>
+<script src="/js/mockup-editor.js?v=v2"></script>
+<script src="/js/page-copy.js?v=v1"></script>
 <script src="/js/apps-error-pipe-core.js?v=v1"></script>
 <script src="/js/apps-ide-errors.js?v=v1"></script>
 <script src="/js/apps-ide-agents.js"></script>

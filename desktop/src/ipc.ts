@@ -31,12 +31,14 @@ import {
   startNativeSpeech,
   stopNativeSpeech,
 } from "./native-speech";
+import { setupBrowserFreezePage } from "./browser-freeze-page";
 import { setupBrowserIPC } from "./browser-ipc";
 import { setupTerminalIPC } from "./terminal-pty";
 import { setupNativeUpdaterIPC } from "./native-updater";
 
 export function setupIPC(): void {
   setupBrowserIPC();
+  setupBrowserFreezePage();
   setupTerminalIPC();
   setupNativeUpdaterIPC();
   setupApprovalPresenceIPC();

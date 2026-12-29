@@ -260,6 +260,9 @@ contextBridge.exposeInMainWorld("desktop", {
     // The load-error card's "Proceed anyway" past a certificate the user typed
     // the address for (browser-cert-proceed.ts decides who may).
     proceedPastCertificate: (viewId: string): Promise<boolean> => ipcRenderer.invoke("browser-cert-proceed", viewId),
+    // The shown view's page as one document to edit by hand, when this computer
+    // serves it (browser-freeze-page.ts); an error says why not.
+    freezePage: (): Promise<{ html?: string; url?: string; title?: string; error?: string }> => ipcRenderer.invoke("browser-freeze-page"),
     // Stop the current view's in-flight load (the toolbar's ↻ flips to ✕ while
     // the selected view is loading; browser-tab.js routes the click here).
     stop: () => ipcRenderer.invoke("browser-stop"),

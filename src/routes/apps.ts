@@ -6,6 +6,7 @@ import { renderApp } from "../app-renderer/index.js";
 import { handleAppDevServerRoutes } from "./app-dev-servers.js";
 import { handleAppFileListRoute, handleAppFileReadRoute } from "./apps-files.js";
 import { handleAppLiveDataRoutes } from "./app-live-data.js";
+import { handleAppHandCopyRoute } from "./apps-hand-copy.js";
 import { handleAppMockupRoutes } from "./apps-mockup.js";
 import { handleAppRenameRoute } from "./apps-rename.js";
 import { listBuiltApps } from "../app-runtime/app-list.js";
@@ -79,6 +80,9 @@ export const handleAppRoutes: RouteHandler = async (method, url, req, res, ctx, 
 
   // A mockup edited by hand in the preview: what it is, and saving it (apps-mockup.ts).
   if (await handleAppMockupRoutes(method, appPath, req, json, ctx, role)) return true;
+
+  // The page on screen copied so it can be edited by hand (apps-hand-copy.ts).
+  if (await handleAppHandCopyRoute(method, appPath, req, json, ctx, role)) return true;
 
   // An app's dev server: list, stop, restart (app-dev-servers.ts).
   if (await handleAppDevServerRoutes(method, appPath, json, ctx)) return true;

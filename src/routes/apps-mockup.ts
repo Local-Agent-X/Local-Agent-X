@@ -18,6 +18,7 @@ import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { resolve } from "node:path";
 import type { ServerContext } from "../server-context.js";
+import { handCopySourceOf, stampHandCopy } from "../app-runtime/hand-copy.js";
 import { cleanMockup, holdsScripts, isMockupPage, MOCKUP_BYTES_MAX, mockupFileOf, mockupVersion } from "../app-runtime/mockup-document.js";
 import { mockupEditsMessage, readMockupEdits, readMockupNotes, readMockupView } from "../app-runtime/mockup-edits.js";
 import { cameThroughPhoneTunnel } from "../broker-transport/phone-tunnel-marker.js";
@@ -67,7 +68,7 @@ const TOO_BIG = `The edited page is over ${MOCKUP_BYTES_MAX / (1024 * 1024)} MB,
 const refuse = (status: number, error: string, more: object = {}) => ({ status, data: { error, ...more } });
 
 /** Every capability a served page is handed, none of which may reach the disk or the model. */
-function carriesToken(text: string, operatorToken: string, appId: string): boolean {
+export function carriesToken(text: string, operatorToken: string, appId: string): boolean {
   return [operatorToken, deriveConnectorCapability(operatorToken), deriveAppChatCapability(operatorToken, appId), deriveAppDataCapability(operatorToken, appId)]
     .some((token) => token !== "" && text.includes(token));
 }
@@ -91,13 +92,15 @@ function saveMockup(appId: string, file: string, body: Record<string, unknown> |
     return refuse(409, "The page changed on disk after you opened it.", { changed: true });
   }
   if (Buffer.byteLength(body.html) > MOCKUP_BYTES_MAX) return refuse(413, TOO_BIG);
-  const page = cleanMockup(body.html);
+  // A hand copy says what it is a copy of in the words the server wrote, not the page's.
+  const copyOf = handCopySourceOf(current);
+  const page = copyOf ? stampHandCopy(cleanMockup(body.html), copyOf) : cleanMockup(body.html);
   // Marked before, so a page that lost the mark is not the one that was opened.
   if (!isMockupPage(page) || !/<body\b/i.test(page)) return refuse(422, "The preview did not send back the mockup, so nothing was saved. Reload it and try again.");
 
   const edits = readMockupEdits(body.edits);
   const message = mockupEditsMessage({
-    app: appId, path: `workspace/apps/${appId}/index.html`, view: readMockupView(body.view), edits, notes: readMockupNotes(body.notes),
+    app: appId, path: `workspace/apps/${appId}/index.html`, view: readMockupView(body.view), edits, notes: readMockupNotes(body.notes), copyOf,
   });
   if (holdsScripts(page) || carriesToken(page + message, ctx.config.authToken, appId)) {
     return refuse(422, "The edited page still holds a script or an access token of the preview, so nothing was saved. Reload it and try again.");

@@ -46,6 +46,11 @@
   const bring = new Set();
   const unsent = new Map();
   let shownMockup = '';
+  // The app the preview shows, mockup or not, and the chats editing a copy of a
+  // page that already exists (page-copy.js): the copy's app, and the panel tab
+  // to go back to when it is saved or discarded.
+  let shownApp = '';
+  const copies = new Map();
 
   function el(id) { return document.getElementById(id); }
   function chatId() { return typeof activeChat !== 'undefined' && activeChat && activeChat.id ? activeChat.id : ''; }
@@ -67,7 +72,27 @@
     try { localStorage.setItem(APP_BY_CHAT_KEY, JSON.stringify(map)); } catch {}
   }
 
+  function copyFor(chat) { return copies.has(chat) ? copies.get(chat).app : null; }
+
+  /** `chat` edits `app`, a copy just made of the page it was looking at. */
+  function editCopy(chat, app, backTo) {
+    if (!chat || !APP_ID.test(app || '')) return;
+    copies.set(chat, { app, backTo });
+    wanted.set(chat, app);
+    bring.add(chat);
+    if (chat === chatId()) openHere();
+  }
+
+  /** The copy's edits were sent or dropped: the chat sees its own app again. */
+  function copyDone(chat) {
+    const copy = copies.get(chat);
+    if (!copy) return;
+    copies.delete(chat);
+    if (copy.backTo && chat === chatId() && typeof switchSidePanelTab === 'function') switchSidePanelTab(copy.backTo);
+  }
+
   function appFor(chat) {
+    if (copies.has(chat)) return copies.get(chat).app;
     const app = chat ? appsByChat()[chat] : null;
     return typeof app === 'string' && APP_ID.test(app) ? app : null;
   }
@@ -116,6 +141,7 @@
   /** The preview finished loading `app`: a new document, with nothing edited in it. */
   async function loaded(app) {
     shownMockup = '';
+    shownApp = app;
     const chat = chatId();
     const start = wanted.get(chat) === app || (!!edit && edit.app === app && edit.chat === chat);
     if (start) begin(app, chat);
@@ -129,6 +155,8 @@
       if (mine) end();
       // Deleted since: the chat has nothing of this app to show.
       if (!info.exists && appFor(chat) === app) rememberApp(chat, null);
+      // An app that is no mockup still gets the button: it is copied first.
+      draw();
       return;
     }
     shownMockup = app;
@@ -156,6 +184,8 @@
   }
 
   function startHere() {
+    // An app that is no mockup is copied first (page-copy.js).
+    if (!shownMockup && shownApp && window.laxPageCopy) { window.laxPageCopy.fromPreview(shownApp); return; }
     if (!shownMockup) return;
     wanted.set(chatId(), shownMockup);
     reloadPreview();
@@ -164,7 +194,9 @@
   function discard() {
     if (!edit || edit.saving) return;
     if (dirty() && !confirm(`Discard ${editsWords()} to this mockup?`)) return;
+    const chat = edit.chat;
     end();
+    copyDone(chat);
     reloadPreview();
   }
 
@@ -269,6 +301,7 @@
       mine.typing = false;
       mine.saving = false;
       end();
+      copyDone(mine.chat);
       reloadPreview();
       deliver(mine.chat, data.message);
       return;
@@ -338,7 +371,11 @@
     const codeShown = el('preview-tab-stage') && el('preview-tab-stage').style.display === 'none';
     if (bar) bar.style.display = here && !codeShown ? '' : 'none';
     const open = el('mockup-edit-btn');
-    if (open) open.style.display = !edit && shownMockup && !codeShown ? '' : 'none';
+    if (open) {
+      open.style.display = !edit && shownApp && !codeShown ? '' : 'none';
+      open.title = shownMockup ? 'Move, resize and retype things on this mockup yourself'
+        : 'Copy this page as it looks now and change the copy yourself. Your edits go to the agent to make in the app.';
+    }
     const picker = el('preview-picker-btn');
     if (picker && here) picker.style.display = 'none';
     layOut();
@@ -359,7 +396,7 @@
   // ── What the Preview tab asks ──
 
   window.laxMockupEditor = {
-    requested, appFor, loaded, startHere, discard, setView, pinNote,
+    requested, appFor, copyFor, editCopy, loaded, startHere, discard, setView, pinNote,
     undo: () => tellPage('undo'),
     redo: () => tellPage('redo'),
     selectParent: () => tellPage('parent'),
@@ -374,7 +411,7 @@
     /** The app whose unsaved edits keep the preview's page loaded, or null. */
     unsavedApp: () => (dirty() ? edit.app : null),
     /** The preview's page is about to go, with nothing unsaved in it: editing resumes when its chat is back. */
-    pageGone: () => { shownMockup = ''; if (edit) { wanted.set(edit.chat, edit.app); end(); } },
+    pageGone: () => { shownMockup = ''; shownApp = ''; if (edit) { wanted.set(edit.chat, edit.app); end(); } },
     /** Whether the user agrees to a reload, which drops unsaved edits. */
     mayReload: () => {
       if (!dirty()) return true;

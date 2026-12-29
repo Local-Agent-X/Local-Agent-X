@@ -8,6 +8,7 @@ import { toolMessageStatus } from "./tool-execution/tool-message-carry.js";
 import { wrapUpOf } from "./tools/wrap-up.js";
 import { isHarnessRow } from "./harness-rows.js";
 
+import { RESERVED_KEYS } from "./util/reserved-keys.js";
 import { createLogger } from "./logger.js";
 const logger = createLogger("server-utils");
 
@@ -219,19 +220,24 @@ export async function readBody(req: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf-8");
 }
 
-const BANNED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-export { BANNED_KEYS };
 
 export async function safeParseBody(req: IncomingMessage): Promise<Record<string, unknown> | null> {
   const raw = await readBody(req);
   try {
     return JSON.parse(raw, (key: string, value: unknown) => {
-      if (BANNED_KEYS.has(key)) return undefined;
+      if (RESERVED_KEYS.has(key)) return undefined;
       return value;
     }) as Record<string, unknown>;
   } catch {
     return null;
   }
+}
+
+/** The body with every key it was sent with, for a route that refuses what uses
+ *  a reserved one (util/reserved-keys.ts) instead of leaving that part out. */
+export async function parseBodyAsSent(req: IncomingMessage): Promise<unknown> {
+  const raw = await readBody(req);
+  try { return JSON.parse(raw); } catch { return null; }
 }
 
 // ── Rate Limiting: token bucket per auth token (falls back to IP) ──

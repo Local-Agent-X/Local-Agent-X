@@ -7,7 +7,7 @@ import type { IncomingMessage } from "node:http";
 import { parseStateChanges, withValueVersions } from "../app-runtime/index.js";
 import { parseStateUpdate } from "../broker-transport/vendor/index.js";
 import type { ServerContext } from "../server-context.js";
-import { safeParseBody } from "../server-utils.js";
+import { parseBodyAsSent, safeParseBody } from "../server-utils.js";
 
 export async function handleAppLiveDataRoutes(
   method: string,
@@ -33,7 +33,7 @@ export async function handleAppLiveDataRoutes(
   // write. That one stays the write that names none.
   if (method === "POST" && appPath.match(/^\/api\/apps\/[^/]+\/state\/changes$/)) {
     const id = appPath.split("/")[3];
-    const parsed = parseStateChanges(await safeParseBody(req));
+    const parsed = parseStateChanges(await parseBodyAsSent(req));
     if ("error" in parsed) { json(400, { error: parsed.error }); return true; }
     const outcome = appReg.applyStateChanges(id, parsed.changes);
     if ("error" in outcome) { json(outcome.rateLimited ? 429 : 404, { error: outcome.error }); return true; }

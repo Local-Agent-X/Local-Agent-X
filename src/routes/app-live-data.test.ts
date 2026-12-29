@@ -60,7 +60,7 @@ function newApp(values: Values = {}): string {
 
 async function call<T>(method: string, path: string, body: unknown = {}): Promise<{ status: number; json: T }> {
   const cap = { status: 0, body: "" };
-  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { headers: {}, method }) as unknown as IncomingMessage;
+  const req = Object.assign(Readable.from([Buffer.from(typeof body === "string" ? body : JSON.stringify(body))]), { headers: {}, method }) as unknown as IncomingMessage;
   const res = {
     setHeader: () => {}, writeHead: (status: number) => { cap.status = status; }, end: (chunk?: string) => { cap.body += chunk ?? ""; },
   } as unknown as ServerResponse;
@@ -175,6 +175,37 @@ describe("changes that name the version they were based on", () => {
     }
     expect((await send("no-such-app", [good])).status).toBe(404);
     expect((await read(id)).componentValues).toEqual({ a: 1 });
+  });
+
+  it("refuses a change that uses a reserved key at any depth, and says so, without holding up the rest", async () => {
+    const id = newApp({ a: 1 });
+    const version = (await read(id)).valueVersions.a;
+    const { status, json } = await call<Outcome>("POST", `/api/apps/${id}/state/changes`, `{"changes":[
+      {"actionId":"top","values":{"__proto__":{"x":1},"a":2},"base":{"__proto__":null,"a":"${version}"}},
+      {"actionId":"deep","values":{"b":[{"constructor":1}]},"base":{"b":null}},
+      {"actionId":"good","values":{"c":3},"base":{"c":null}}]}`);
+    expect(status).toBe(200);
+    expect(json.results).toEqual([{ actionId: "top", status: "reserved_key" }, { actionId: "deep", status: "reserved_key" }, { actionId: "good", status: "applied" }]);
+    expect(json.current).toEqual({ a: { version, value: 1 }, b: { version: null }, c: { version: expect.any(String) } });
+    expect((await read(id)).componentValues).toEqual({ a: 1, c: 3 });
+  });
+
+  it("takes a change to an app whose saved state holds no values at all", async () => {
+    const id = newApp();
+    writeFileSync(statePath(id), JSON.stringify({ actionQueue: [], metadata: { lastAgentUpdate: 0, lastUserUpdate: 0, version: 1 } }));
+    expect((await send(id, [{ actionId: "x", values: { a: 1 }, base: { a: "gone" } }])).json).toEqual({ results: [{ actionId: "x", status: "conflict" }], current: { a: { version: null } } });
+    expect((await send(id, [{ actionId: "x", values: { a: 1 }, base: { a: null } }])).json.results[0].status).toBe("applied");
+  });
+
+  it("puts back what a change that does not fit had replaced", async () => {
+    const id = newApp({ a: 1 });
+    const { a } = (await read(id)).valueVersions;
+    const { json } = await send(id, [
+      { actionId: "big", values: { a: "x".repeat(MAX_STATE_SIZE_BYTES), b: 1 }, base: { a, b: null } },
+      { actionId: "small", values: { c: 1 }, base: { c: null } },
+    ]);
+    expect(json.current).toEqual({ a: { version: a, value: 1 }, b: { version: null }, c: { version: expect.any(String) } });
+    expect((await read(id)).componentValues).toEqual({ a: 1, c: 1 });
   });
 
   it("counts a request once against the limit, and says so when it is over it", async () => {

@@ -14,6 +14,7 @@
  */
 import { createHash } from "node:crypto";
 import { mergeComponentValues } from "../broker-transport/vendor/index.js";
+import { RESERVED_KEYS, usesReservedKey } from "../util/reserved-keys.js";
 import type { AppState } from "./types.js";
 
 /** Most changes one request may carry. */
@@ -21,21 +22,27 @@ export const MAX_STATE_CHANGES = 100;
 
 /** One edit: all of its values are written, or none. */
 export interface StateChange {
-  /** Applied once however often it is sent. One that was refused may be sent again. */
+  /** Applied once, however often it is sent, while the app remembers it: the last
+   *  MAX_APPLIED_ACTIONS (500) ids applied. Sent again after that, it is a new change, which
+   *  `base` alone holds back. One that was refused may be sent again. */
   actionId: string;
   values: Record<string, unknown>;
   /** For every key in `values`, the version the edit was made on; null when there was no value. */
   base: Record<string, string | null>;
+  /** `values` uses a key no data may have, at some depth. */
+  reservedKey?: true;
 }
 
 /** `duplicate`: applied by an earlier request. `conflict`: a value it changes is no longer
- *  the one it was based on. `too_large`: the app's state would pass its size limit. */
-export type StateChangeStatus = "applied" | "duplicate" | "conflict" | "too_large";
+ *  the one it was based on. `too_large`: the app's state would pass its size limit.
+ *  `reserved_key`: a key in its values, at any depth, is `__proto__`, `constructor` or
+ *  `prototype`, which are never stored; sent again as it is, it is refused again. */
+export type StateChangeStatus = "applied" | "duplicate" | "conflict" | "too_large" | "reserved_key";
 
 export interface StateChangesOutcome {
   /** One per change, in the order sent. */
   results: Array<{ actionId: string; status: StateChangeStatus }>;
-  /** Every key the changes name, as it is after them. `version` is null when there is no
+  /** Every key the changes name, less the reserved ones, as it is after them. `version` is null when there is no
    *  value. `value` is there when a change naming the key was not `applied` now, since
    *  the caller may not have what the desktop holds. */
   current: Record<string, { version: string | null; value?: unknown }>;
@@ -64,6 +71,7 @@ function parseChange(raw: unknown, at: number): StateChange | string {
   const { actionId, values, base } = raw;
   if (typeof actionId !== "string" || actionId === "") return `changes[${at}].actionId is required`;
   if (!isRecord(values) || !isRecord(base)) return `changes[${at}] needs values and base objects`;
+  if (usesReservedKey(values)) return { actionId, values, base: {}, reservedKey: true };
   const bases: Record<string, string | null> = {};
   for (const key of Object.keys(values)) {
     const version = Object.hasOwn(base, key) ? base[key] : undefined;
@@ -96,33 +104,50 @@ export function parseStateChanges(raw: unknown): { changes: StateChange[] } | { 
 export function mergeStateChanges(
   before: AppState, changes: readonly StateChange[], by: "agent" | "user", at: number, fits: (state: AppState) => boolean,
 ): StateChangesOutcome & { state: AppState } {
-  let state = before;
+  // The one copy of the values, which may be tens of thousands, that the changes go into.
+  const componentValues: Record<string, unknown> = { ...before.componentValues };
+  let state: AppState = { ...before, componentValues };
   // Each key's version now, worked out once: a value can be megabytes.
   const versions = new Map<string, string | null>();
   const versionNow = (key: string): string | null => {
-    if (!versions.has(key)) versions.set(key, versionAt(state.componentValues, key));
+    if (!versions.has(key)) versions.set(key, versionAt(componentValues, key));
     return versions.get(key) ?? null;
   };
   const written = new Map<string, string>();
   const unsure = new Set<string>();
-  const results = changes.map(({ actionId, values, base }) => {
+  /** The state with these values too, or null when it would not fit. */
+  const withValues = (merged: AppState, values: Record<string, unknown>): AppState | null => {
+    const replaced = Object.keys(values).map((key) => [key, Object.hasOwn(componentValues, key), componentValues[key]] as const);
+    Object.assign(componentValues, values);
+    const next = { ...merged, componentValues };
+    if (fits(next)) return next;
+    for (const [key, had, value] of replaced) if (had) componentValues[key] = value; else delete componentValues[key];
+    return null;
+  };
+  const results = changes.map(({ actionId, values, base, reservedKey }): StateChangesOutcome["results"][number] => {
+    if (reservedKey) {
+      for (const key of Object.keys(values)) unsure.add(key);
+      return { actionId, status: "reserved_key" };
+    }
     const sent = Object.entries(values).map(([key, value]) => ({ key, version: versionOfValue(value) }));
-    const merged = mergeComponentValues(state, values, by, at, actionId);
+    // The ledger, version and times come from the shared merge; the values are set beside it.
+    const merged = mergeComponentValues({ ...state, componentValues: {} }, {}, by, at, actionId);
     let status: StateChangeStatus = "applied";
     if (merged.duplicate) status = "duplicate";
     else if (sent.some(({ key, version }) => ![base[key], written.get(key), version].includes(versionNow(key)))) status = "conflict";
-    else if (!fits(merged.state)) status = "too_large";
-    if (status === "applied") {
-      state = merged.state;
-      for (const { key, version } of sent) versions.set(key, version);
-    } else for (const { key } of sent) unsure.add(key);
+    else {
+      const next = withValues(merged.state, values);
+      if (next) state = next; else status = "too_large";
+    }
+    if (status === "applied") for (const { key, version } of sent) versions.set(key, version);
+    else for (const { key } of sent) unsure.add(key);
     if (merged.duplicate || status === "applied") for (const { key, version } of sent) written.set(key, version);
     return { actionId, status };
   });
-  const keys = [...new Set(changes.flatMap((c) => Object.keys(c.values)))];
+  const keys = [...new Set(changes.flatMap((c) => Object.keys(c.values)))].filter((key) => !RESERVED_KEYS.has(key));
   const current = Object.fromEntries(keys.map((key) => {
     const version = versionNow(key);
-    return [key, version !== null && unsure.has(key) ? { version, value: state.componentValues[key] } : { version }];
+    return [key, version !== null && unsure.has(key) ? { version, value: componentValues[key] } : { version }];
   }));
-  return { state, results, current };
+  return { state: results.some((r) => r.status === "applied") ? state : before, results, current };
 }

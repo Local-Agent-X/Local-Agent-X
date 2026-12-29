@@ -85,35 +85,36 @@ function git(cwd: string, args: string[]): string {
 const HUNK = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
 
 /**
- * Parse a unified `git diff` into per-file added-line text. Added lines
- * start with "+". Each hunk's own line counts say where it ends, so an added
- * line that looks like a header ("++ x" shows as "+++ x") is still content.
- * Returns a map of path → concatenated added lines.
+ * Parse a unified `git diff` into each file's added and removed lines. Each
+ * hunk's own line counts say where it ends, so an added line that looks like a
+ * header ("++ x" shows as "+++ x") is still content. A file is under its new
+ * name, a deleted one under the name it had.
  */
-function parseAddedLines(diff: string): Map<string, string> {
-  const byFile = new Map<string, string[]>();
-  let current: string | null = null;
+export function parseChangedLines(diff: string): Map<string, { added: string[]; removed: string[] }> {
+  const byFile = new Map<string, { added: string[]; removed: string[] }>();
+  let current: { added: string[]; removed: string[] } | null = null;
+  let oldPath = "";
   let oldLeft = 0;
   let newLeft = 0;
   for (const line of diff.split("\n")) {
     if (oldLeft > 0 || newLeft > 0) {
-      if (line.startsWith("+")) { newLeft--; if (current) byFile.get(current)!.push(line.slice(1)); }
-      else if (line.startsWith("-")) oldLeft--;
+      if (line.startsWith("+")) { newLeft--; current?.added.push(line.slice(1)); }
+      else if (line.startsWith("-")) { oldLeft--; current?.removed.push(line.slice(1)); }
       else if (!line.startsWith("\\")) { oldLeft--; newLeft--; } // "\ No newline at end of file" counts as no line
       continue;
     }
     const hunk = HUNK.exec(line);
     if (hunk) { oldLeft = Number(hunk[1] ?? 1); newLeft = Number(hunk[2] ?? 1); continue; }
+    if (line.startsWith("--- ")) oldPath = line.slice(4).replace(/^a\//, "").trim();
     if (line.startsWith("+++ ")) {
       // "+++ b/src/foo.ts" → "src/foo.ts"; "+++ /dev/null" on deletes.
-      const path = line.slice(4).replace(/^b\//, "").trim();
-      current = path === "/dev/null" ? null : path;
-      if (current && !byFile.has(current)) byFile.set(current, []);
+      const newPath = line.slice(4).replace(/^b\//, "").trim();
+      const path = newPath === "/dev/null" ? oldPath : newPath;
+      current = byFile.get(path) ?? { added: [], removed: [] };
+      byFile.set(path, current);
     }
   }
-  const out = new Map<string, string>();
-  for (const [file, lines] of byFile) out.set(file, lines.join("\n"));
-  return out;
+  return byFile;
 }
 
 /**
@@ -134,7 +135,8 @@ export function collectAddedContent(worktreePath: string, baseSha?: string): { i
   const byFile = new Map<string, string[]>();
   const addDiff = (diff: string): void => {
     if (!diff) return;
-    for (const [file, text] of parseAddedLines(diff)) {
+    for (const [file, { added }] of parseChangedLines(diff)) {
+      const text = added.join("\n");
       if (!text) continue;
       const acc = byFile.get(file);
       if (acc) acc.push(text);

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2813 non-test source files · 13 oversized · 359 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2817 non-test source files · 13 oversized · 359 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/util/` | 113 | 5 | S |  |
 | `src/memory/` | 95 | 179 | XL | 1 |
 | `src/data-lineage/` | 80 | 16 | L |  |
-| `src/agency/` | 73 | 63 | XL |  |
+| `src/agency/` | 75 | 67 | XL |  |
 | `src/chat-ws/` | 68 | 25 | L |  |
 | `src/browser/` | 66 | 122 | XL | 1 |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
@@ -56,8 +56,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/cron/` | 24 | 16 | L |  |
 | `src/integrations/` | 24 | 35 | L |  |
+| `src/self-edit/` | 20 | 22 | L | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
-| `src/self-edit/` | 19 | 22 | L | 1 |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 31 | XL | 1 |
 | `src/routes/` | 17 | 160 | XL | 2 |
@@ -76,9 +76,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-guards/` | 10 | 15 | L |  |
 | `src/bridge-voice/` | 10 | 6 | M |  |
 | `src/plugin-system/` | 10 | 13 | L |  |
+| `src/publish-review/` | 10 | 10 | M |  |
 | `src/android/` | 9 | 8 | M |  |
 | `src/conversation/` | 9 | 5 | M |  |
-| `src/publish-review/` | 9 | 10 | M |  |
 | `src/screen-stream/` | 9 | 14 | L |  |
 | `src/autopilot/` | 8 | 16 | L |  |
 | `src/telegram-bridge/` | 8 | 6 | M |  |

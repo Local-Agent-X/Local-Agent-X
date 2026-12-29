@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2873 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2875 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -33,8 +33,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/browser/` | 78 | 140 | XL | 1 |
 | `src/agency/` | 75 | 67 | XL |  |
 | `src/chat-ws/` | 68 | 25 | L |  |
+| `src/broker-transport/` | 58 | 59 | XL | 1 |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
-| `src/broker-transport/` | 57 | 59 | XL | 1 |
 | `src/tool-policy/` | 55 | 22 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
 | `src/autonomy/` | 44 | 9 | M |  |
@@ -43,8 +43,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/desktop-contract/` | 42 | 15 | M |  |
 | `src/agents/` | 40 | 52 | XL |  |
 | `src/inbox/` | 39 | 10 | L |  |
-| `src/app-runtime/` | 36 | 18 | L |  |
-| `src/server/` *(entrypoint)* | 35 | 96 | XL |  |
+| `src/app-runtime/` | 37 | 19 | L |  |
+| `src/server/` *(entrypoint)* | 35 | 97 | XL |  |
 | `src/context-manager/` | 34 | 20 | L |  |
 | `src/net/` | 34 | 15 | L |  |
 | `src/protocols/` | 32 | 54 | XL |  |
@@ -378,6 +378,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/http-request.ts` — 290+ code lines (cap 350)
 - `src/tools/mac-accessibility.ts` — 290+ code lines (cap 350)
 - `src/anthropic-client/stream-api.ts` — 280+ code lines (cap 350)
+- `src/app-runtime/registry.ts` — 280+ code lines (cap 350)
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
 - `src/browser/single-press.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/index.ts` — 280+ code lines (cap 350)
@@ -562,6 +563,7 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/learned-review-drafting.ts#proposeReviewedProcedure` — 70+ own code lines (cap 100)
 - `src/protocols/stats-tools.ts#protocol_stats.execute` — 70+ own code lines (cap 100)
 - `src/providers/sanitize.ts#sanitizeHistory` — 70+ own code lines (cap 100)
+- `src/routes/app-live-data.ts#handleAppLiveDataRoutes` — 70+ own code lines (cap 100)
 - `src/routes/apps.ts#handleAppRoutes` — 70+ own code lines (cap 100)
 - `src/routes/autopilot.ts#handleAutopilotRoutes` — 70+ own code lines (cap 100)
 - `src/routes/bridges/auth/core-openai.ts#handleCoreAuthRoutes` — 70+ own code lines (cap 100)
@@ -640,7 +642,6 @@ job. Comments are free: never cut them to fit.
 - `src/plugin-system/list-items.ts#call:callback` — 60+ own code lines (cap 100)
 - `src/protocols/variables.ts#createVariableTools` — 60+ own code lines (cap 100)
 - `src/response-classifier.ts#classifyCodexResponse` — 60+ own code lines (cap 100)
-- `src/routes/app-live-data.ts#handleAppLiveDataRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/diagnostics.ts#handleDiagnosticsRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/plugins.ts#handlePluginsRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/preferences.ts#handleSidebarPinRoutes` — 60+ own code lines (cap 100)

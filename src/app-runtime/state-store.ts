@@ -8,6 +8,7 @@ import { type AppState, MAX_ACTIONS_QUEUED, MAX_STATE_SIZE_BYTES, type QueuedAct
 import { mergeComponentValues } from "../broker-transport/vendor/index.js";
 import { createLogger } from "../logger.js";
 import type { AuditEntry } from "./types.js";
+import { mergeStateChanges, type StateChange, type StateChangesOutcome } from "./state-changes.js";
 
 const logger = createLogger("app-runtime");
 
@@ -23,12 +24,18 @@ export function readState(id: string): AppState | null {
   }
 }
 
+/** The state as its file holds it, or null when it is over the size limit. */
+function serializeState(state: AppState): string | null {
+  const serialized = JSON.stringify(state, null, 2);
+  return serialized.length > MAX_STATE_SIZE_BYTES ? null : serialized;
+}
+
 export function writeState(id: string, state: AppState): void {
   const dir = appDir(id);
   if (!existsSync(dir)) return;
 
-  const serialized = JSON.stringify(state, null, 2);
-  if (serialized.length > MAX_STATE_SIZE_BYTES) return;
+  const serialized = serializeState(state);
+  if (serialized === null) return;
 
   atomicWriteFileSync(statePath(id), serialized);
 }
@@ -66,6 +73,41 @@ export function updateComponentValues(
   });
 
   return { state: merged.state };
+}
+
+/**
+ * Apply changes that name the versions they were based on (state-changes.ts), all in one
+ * file write: a crash leaves every one of them applied and on the applied-actions ledger,
+ * or none. The whole request counts once against the rate limit.
+ */
+export function applyStateChanges(
+  id: string,
+  changes: readonly StateChange[],
+  actor: string,
+  limiter: RateLimiter,
+  writeAudit: AuditWriter,
+): StateChangesOutcome | { error: string; rateLimited?: true } {
+  const state = readState(id);
+  if (!state) return { error: "App not found" };
+  if (!limiter.check(`state:${id}`)) return { error: "Rate limit exceeded for state updates", rateLimited: true };
+
+  const merge = (fits: (next: AppState) => boolean) =>
+    mergeStateChanges(state, changes, actor === "user" ? "user" : "agent", Date.now(), fits);
+  let merged = merge(() => true);
+  // Only a state that came out too large is measured change by change, to find which fit.
+  if (merged.state !== state && serializeState(merged.state) === null) merged = merge((next) => serializeState(next) !== null);
+
+  const { state: next, results, current } = merged;
+  if (next !== state) {
+    writeState(id, next);
+    const applied = new Set(results.filter((r) => r.status === "applied").map((r) => r.actionId));
+    writeAudit(id, actor, "state:update", {
+      components: [...new Set(changes.filter((c) => applied.has(c.actionId)).flatMap((c) => Object.keys(c.values)))],
+      version: next.metadata.version,
+      actionIds: [...applied],
+    });
+  }
+  return { results, current };
 }
 
 export function queueAction(

@@ -96,9 +96,10 @@ describe("POST /api/apps/<id>/rename", () => {
 
 describe("an app's live data", () => {
   it("reads state, and 404s without it", async () => {
-    registry.getState = (id: string) => (id === "notes" ? { v: 1 } : null);
-    expect((await call("GET", "/api/apps/notes/state")).json()).toEqual({ v: 1 });
-    expect((await call("GET", "/api/dashboards/notes/state")).json()).toEqual({ v: 1 });
+    registry.getState = (id: string) => (id === "notes" ? { componentValues: { a: 1 } } : null);
+    const state = { componentValues: { a: 1 }, valueVersions: { a: expect.stringMatching(/^[\w-]{27}$/) as string } };
+    expect((await call("GET", "/api/apps/notes/state")).json()).toEqual(state);
+    expect((await call("GET", "/api/dashboards/notes/state")).json()).toEqual(state);
     expect((await call("GET", "/api/apps/ghost/state")).status).toBe(404);
   });
 

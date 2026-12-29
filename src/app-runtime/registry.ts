@@ -12,7 +12,9 @@ import { migrateFromDashboards } from "./migration.js";
 import { appsDir, auditDir, appDir, defPath, ensureDir, eventsPath, statePath } from "./paths.js";
 import { type AccessResult, checkAccess } from "./permissions.js";
 import { RateLimiter } from "./rate-limiter.js";
+import type { StateChange } from "./state-changes.js";
 import {
+  applyStateChanges,
   consumeActions,
   getPendingActions,
   queueAction,
@@ -296,6 +298,11 @@ export class AppRegistry {
 
   updateComponentValues(id: string, values: Record<string, unknown>, actor = "user", actionId?: string): { state?: AppState; error?: string; duplicate?: boolean } {
     return updateComponentValues(id, values, actor, this.stateRateLimiter, writeAuditEntry, actionId);
+  }
+
+  /** Changes that name the versions they were based on (state-changes.ts). */
+  applyStateChanges(id: string, changes: readonly StateChange[], actor = "user"): ReturnType<typeof applyStateChanges> {
+    return applyStateChanges(id, changes, actor, this.stateRateLimiter, writeAuditEntry);
   }
 
   queueAction(id: string, action: string, target?: string, value?: unknown, actor = "user"): { action?: QueuedAction; error?: string } {

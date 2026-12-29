@@ -4,6 +4,7 @@
  * actions. Called from handleAppRoutes (apps.ts).
  */
 import type { IncomingMessage } from "node:http";
+import { parseStateChanges, withValueVersions } from "../app-runtime/index.js";
 import { parseStateUpdate } from "../broker-transport/vendor/index.js";
 import type { ServerContext } from "../server-context.js";
 import { safeParseBody } from "../server-utils.js";
@@ -23,7 +24,21 @@ export async function handleAppLiveDataRoutes(
     const id = appPath.split("/")[3];
     const state = appReg.getState(id);
     if (!state) { json(404, { error: "App not found" }); return true; }
-    json(200, state); return true;
+    json(200, withValueVersions(state)); return true;
+  }
+
+  // Changes made on another device's copy, each naming the versions it was based on; one
+  // based on an old version is refused and the current value returned. A path of its own:
+  // a desktop from before it answers 404, where POST /state would ignore the versions and
+  // write. That one stays the write that names none.
+  if (method === "POST" && appPath.match(/^\/api\/apps\/[^/]+\/state\/changes$/)) {
+    const id = appPath.split("/")[3];
+    const parsed = parseStateChanges(await safeParseBody(req));
+    if ("error" in parsed) { json(400, { error: parsed.error }); return true; }
+    const outcome = appReg.applyStateChanges(id, parsed.changes);
+    if ("error" in outcome) { json(outcome.rateLimited ? 429 : 404, { error: outcome.error }); return true; }
+    if (outcome.results.some((r) => r.status === "applied")) ctx.broadcastAll({ type: "app:state", appId: id });
+    json(200, outcome); return true;
   }
 
   if (method === "POST" && appPath.match(/^\/api\/apps\/[^/]+\/state$/)) {

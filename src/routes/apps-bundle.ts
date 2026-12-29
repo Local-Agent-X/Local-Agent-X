@@ -23,7 +23,7 @@ import { join, resolve } from "node:path";
 import { confineToDir } from "../security/layer/index.js";
 import { renderApp } from "../app-renderer/index.js";
 import { staticBuildDistDir } from "../tools/app-run-target.js";
-import type { AppRegistry } from "../app-runtime/index.js";
+import { withValueVersions, type AppRegistry } from "../app-runtime/index.js";
 import type { AppBundlePayload, BundleFile } from "../broker-transport/vendor/index.js";
 
 // Keep a single download well-bounded — a bundle is meant for small agent-built
@@ -96,7 +96,9 @@ export function buildAppBundle(
   appId: string,
   port: number,
 ): AppBundlePayload | null {
-  const state = appReg.getState(appId);
+  const stored = appReg.getState(appId);
+  // With each value's version, so an edit made on the phone's copy can name the one it was based on.
+  const state = stored && withValueVersions(stored);
   const appDir = resolve(workspaceDir, "apps", appId);
 
   // Finished STATIC BUILD takes precedence — its built dist/ is what LAX serves

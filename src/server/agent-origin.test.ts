@@ -283,7 +283,7 @@ describe("agent-origin pages carry no operator token and cannot reach the UI", (
       board(path, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ type: "click", actionIds: [] }) });
     const state = await board("/api/apps/board/state", { headers: own });
     expect(state.status).toBe(200);
-    expect(await state.json()).toEqual({ componentValues: { n: 1 }, actionQueue: [] });
+    expect(await state.json()).toEqual({ componentValues: { n: 1 }, actionQueue: [], valueVersions: { n: expect.any(String) as string } });
     expect((await post("/api/apps/board/events", own)).status).toBe(200);
     expect((await post("/api/apps/board/actions/consume", own)).status).toBe(200);
 

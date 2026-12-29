@@ -23,6 +23,7 @@
  *   - permissions.ts    — checkAccess (pure)
  *   - migration.ts      — one-time dashboards → apps migration
  *   - state-store.ts    — read/write state, component values, action queue
+ *   - state-changes.ts  — a version per value; changes refused when based on an old one
  *   - events-store.ts   — read/push/consume events
  *   - rate-limiter.ts   — token bucket rate limiter
  *   - paths.ts          — appsDir(), per-app file paths, ensureDir
@@ -50,6 +51,7 @@ export type {
 export { validateAppDefinition, validateAppId, validateComponent, type ValidationResult } from "./validation.js";
 export { verifyAuditEntry } from "./audit-signing.js";
 export { AppRegistry } from "./registry.js";
+export { parseStateChanges, withValueVersions } from "./state-changes.js";
 
 // ── Backward compatibility ───────────────────────────────────
 // Re-export types under old names so existing code doesn't break immediately

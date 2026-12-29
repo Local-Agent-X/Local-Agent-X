@@ -91,7 +91,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // in the app's own worktree folder, owned by the chat; it removes only that
   // chat's own, never one holding work. `git worktree add` in the shell is
   // refused and points here. Runs `npm ci` in the checkout, so it can take minutes.
-  scratch_checkout: { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"], timeoutMs: 0, pathArgs: [{ arg: "repo", action: "read" }, { arg: "path", action: "delete_file" }], blurb: { say: "run the tests on main in a separate checkout", does: "Make a scratch checkout of any commit or branch, and remove it when done." }, rules: [{ id: "allow-checkout", decision: "allow", reason: "Scratch checkout in the app's own worktree folder", priority: 50 }] },
+  scratch_checkout: { readOnlyActions: ["list"], kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"], timeoutMs: 0, pathArgs: [{ arg: "repo", action: "read" }, { arg: "path", action: "delete_file" }], blurb: { say: "run the tests on main in a separate checkout", does: "Make a scratch checkout of any commit or branch, and remove it when done." }, rules: [{ id: "allow-checkout", decision: "allow", reason: "Scratch checkout in the app's own worktree folder", priority: 50 }] },
   // A hand-over note (and optional claim) to the other agents working in the
   // same project (ADR 0007): it changes nothing the user owns, and whoever
   // shows it to a model frames it as another agent's words.
@@ -140,6 +140,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // Dispatch only ever sees `protocol`, so the stamps its inner actions read
   // (the calling session, the op it runs in) are declared here.
   protocol: {
+    readOnlyActions: ["list", "get", "search", "list_archived", "templates_list", "dry_run", "format_caption", "format_composer", "progress_get", "rollback_history", "var_get", "var_list", "var_interpolate", "stats", "curator_status", "refresh"],
     writesFiles: { forActions: ["create", "edit", "from_template", "save_preference", "chain_create", "var_set", "install", "update"] }, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"],
     changesApp: { what: "the skills it has installed", forActions: ["install", "update"] },
     destructiveActions: {

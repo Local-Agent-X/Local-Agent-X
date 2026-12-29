@@ -334,8 +334,18 @@ interface ToolPolicyRowFacts {
   readOnlyUnless?: { arg: string; value: unknown };
   /** A family's actions that only read, whatever the row's risk: computer's
    *  `windows` and `controls`. Plan mode and a question turn allow them
-   *  (isReadOnlyCall). Absent: every action is judged by the row. */
+   *  (isReadOnlyCall). Declared, it is the whole answer: an action it leaves
+   *  out changes something. Absent: every action is judged by the row, which
+   *  a family that is not `safe` can rely on only when its pathArgs tell its
+   *  reads from its writes (pdf). family-read-actions.test.ts lists the
+   *  verdict on every action of every family. */
   readOnlyActions?: readonly string[];
+  /** The call is itself part of answering a question: it looks at what the
+   *  user is asking about (their screen, a file's rendering) or shows them
+   *  something in the chat (a card), and leaves their things as they were. A
+   *  question turn allows it (allowedWhileAnswering). It is not a read
+   *  everywhere: a personal agent still asks before it looks at the screen. */
+  answersQuestions?: true | { forActions: readonly string[] };
   /** Explicit policy rule(s). `tool` is stamped from the record key by
    *  deriveDefaultRules — omit it here. */
   rules?: Array<Omit<ToolPolicyRule, "tool">>;

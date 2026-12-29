@@ -13,18 +13,18 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2883 non-test source files · 13 oversized · 364 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2885 non-test source files · 13 oversized · 364 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 261 | 40 | XL |  |
-| `src/security/` | 258 | 95 | XL | 2 |
+| `src/security/` | 259 | 95 | XL | 2 |
 | `src/tools/` | 224 | 337 | XL | 3 |
 | `src/session/` | 223 | 30 | L |  |
 | `src/tool-execution/` | 172 | 134 | XL | 1 |
-| `src/canonical-loop/` | 124 | 362 | XL |  |
+| `src/canonical-loop/` | 125 | 362 | XL |  |
 | `src/workspace/` | 117 | 4 | M |  |
 | `src/providers/` | 115 | 33 | L |  |
 | `src/util/` | 114 | 5 | S |  |
@@ -33,17 +33,17 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/browser/` | 82 | 143 | XL | 1 |
 | `src/agency/` | 75 | 67 | XL |  |
 | `src/chat-ws/` | 68 | 25 | L |  |
+| `src/broker-transport/` | 58 | 59 | XL | 1 |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
-| `src/broker-transport/` | 57 | 59 | XL | 1 |
 | `src/tool-policy/` | 57 | 22 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
 | `src/threat/` | 49 | 15 | L |  |
 | `src/autonomy/` | 44 | 9 | M |  |
 | `src/auth/` | 43 | 14 | L |  |
-| `src/desktop-contract/` | 42 | 15 | M |  |
+| `src/desktop-contract/` | 43 | 15 | M |  |
 | `src/agents/` | 40 | 52 | XL |  |
 | `src/inbox/` | 39 | 10 | L |  |
-| `src/app-runtime/` | 36 | 18 | L |  |
+| `src/app-runtime/` | 38 | 19 | L |  |
 | `src/server/` *(entrypoint)* | 35 | 96 | XL |  |
 | `src/context-manager/` | 34 | 20 | L |  |
 | `src/net/` | 34 | 15 | L |  |
@@ -60,7 +60,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 31 | XL | 1 |
-| `src/routes/` | 17 | 161 | XL | 2 |
+| `src/routes/` | 17 | 162 | XL | 2 |
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |

@@ -323,6 +323,7 @@
 		var fwd = document.getElementById('browser-nav-fwd');
 		var reload = document.getElementById('browser-nav-reload');
 		pageAddress = state.url || '';
+		if (window.laxPageCopy) window.laxPageCopy.browserAt(pageAddress);
 		// Don't clobber the URL the user is mid-typing; leaving the field restores.
 		if (input && !addressEdited(input)) fillAddress(input);
 		if (back) back.disabled = !state.canGoBack;

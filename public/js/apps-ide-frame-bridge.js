@@ -5,7 +5,8 @@
 // runtime errors and element picks to the UI's origins and nowhere else, and
 // takes picker on/off orders only from its own parent at one of those origins.
 // The UI half is apps-ide-picker.js and apps-ide-errors.js. Orders to edit a
-// mockup by hand pass the same check here and go to mockup-page-edit.js.
+// mockup by hand pass the same check here and go to mockup-page-edit.js, and so
+// does the order to copy the page as it stands (page-freeze.js).
 // Keep this file to comments + the single top-level function: the server
 // injects its body verbatim inside a script tag, so a closing-script-tag
 // sequence anywhere here would cut the block short.
@@ -166,11 +167,23 @@ function __laxInstallIdeFrameBridge(uiOrigins) {
   // Editing a mockup by hand (mockup-page-edit.js), injected beside this file.
   var mockupEdit = typeof __laxInstallMockupEdit === 'function' ? __laxInstallMockupEdit(post, buildSelector) : null;
 
+  // The page as it stands, for the UI to save as a copy that is edited by hand
+  // (page-freeze.js, injected beside this file). An empty answer says it failed.
+  function freeze(nonce) {
+    if (typeof __laxFreezePage !== 'function' || typeof nonce !== 'string') return;
+    __laxFreezePage().then(function(copy) {
+      post({ type: 'lax-page-copy', nonce: nonce, html: copy.html, title: copy.title });
+    }, function() {
+      post({ type: 'lax-page-copy', nonce: nonce, html: '' });
+    });
+  }
+
   window.addEventListener('message', function(e) {
     if (e.source !== window.parent || uiOrigins.indexOf(e.origin) === -1) return;
     var d = e.data;
     if (!d) return;
     if (d.type === 'lax-ide-picker') { if (d.on) startPicker(); else stopPicker(); }
+    else if (d.type === 'lax-page-freeze') freeze(d.nonce);
     else if (mockupEdit) mockupEdit(d);
   });
 }

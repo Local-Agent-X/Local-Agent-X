@@ -164,9 +164,10 @@ describe.skipIf(!chromiumAvailable)("a mockup edited by hand in a real browser",
 	it("moves, resizes, retypes, deletes and notes, then saves a clean page and sends the edits", async () => {
 		const { page, mock } = await openForEditing();
 		const served = await mock.locator("html").innerHTML();
-		// The page was served with its tokens, so their absence below means something.
-		expect(served).toContain(deriveConnectorCapability(OP_TOKEN));
-		expect(served).toContain(deriveAppChatCapability(OP_TOKEN, APP));
+		// A mockup is handed no capability: only the frame bridge is in it.
+		expect(served).toContain("__laxInstallIdeFrameBridge");
+		expect(served).not.toContain(deriveConnectorCapability(OP_TOKEN));
+		expect(served).not.toContain(deriveAppChatCapability(OP_TOKEN, APP));
 
 		// Drag the first card below the second.
 		await drag(page, await at(mock, ".card", 0), await at(mock, ".card", 1, 0.5, 0.8));

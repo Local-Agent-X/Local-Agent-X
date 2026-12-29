@@ -57,6 +57,7 @@ import { commitOf, currentBranch } from "../publish-review/git-queries.js";
 import { confineToDir } from "../security/layer/file-access.js";
 import { SESSIONS, killSession, tailLines, type ProcessSession } from "../tools/process-session.js";
 import { applyCheckpoint } from "../context-manager/checkpoint-history.js";
+import { sanitizeHistory } from "../providers/sanitize.js";
 import { contextBreakdown } from "../context-manager/context-breakdown.js";
 import { isSensitivePath } from "../data-lineage/index.js";
 import { workspaceRoot } from "../config.js";
@@ -176,7 +177,7 @@ async function branchOf(folder: string): Promise<{ branch: string; detached: boo
 function handleContext(chatId: string, url: URL, req: IncomingMessage, res: ServerResponse, ctx: ServerContext): void {
   const session = ctx.sessionStore.load(chatId);
   const window = Number(url.searchParams.get("window"));
-  const view = session ? applyCheckpoint(session.messages, session.compactionCheckpoint, window > 0 ? window : undefined) : [];
+  const view = session ? applyCheckpoint(sanitizeHistory(session.messages), session.compactionCheckpoint, window > 0 ? window : undefined) : [];
   jsonResponse(res, 200, { messages: view.length, ...contextBreakdown(view) }, req);
 }
 

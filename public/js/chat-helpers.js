@@ -87,7 +87,7 @@ function markChatCompacted(chat, data) {
   const el = document.getElementById('messages');
   const marker = document.createElement('div');
   marker.style.cssText = 'text-align:center;padding:12px;font-family:var(--mono);font-size:.7rem;color:var(--accent);border-top:1px dashed var(--border);border-bottom:1px dashed var(--border);margin:12px 0';
-  marker.textContent = `— context compacted — ${data.oldCount} old messages summarized, ${data.recentCount} kept in full —`;
+  marker.textContent = `— context compacted: every message stays in this chat; the agent now gets a summary of the older ${data.oldCount} and the last ${data.recentCount} in full —`;
   el.appendChild(marker);
   autoScroll();
 }

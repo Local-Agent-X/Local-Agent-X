@@ -26,11 +26,27 @@ export function splitOpeningBriefs(messages: ChatCompletionMessageParam[]): { br
   return { briefs: messages.slice(0, lead).filter(isBrief), rest: messages.filter((m, i) => i >= lead || !isBrief(m)) };
 }
 
+/** What a checkpoint's summary is sent under (checkpoint-history.ts). */
+export const CHECKPOINT_SUMMARY_HEADER = "[Earlier in this conversation]\n";
+
 /** An earlier summary without the header and footer it was saved between, so
  *  summaries never nest. */
 export function earlierSummaryText(content: string): string {
+  if (content.startsWith(CHECKPOINT_SUMMARY_HEADER)) return content.slice(CHECKPOINT_SUMMARY_HEADER.length);
   const isWrapped = content.startsWith("[CONTINUED FROM ") || isCompactionSummaryText(content);
   return !isWrapped ? content : content.replace(/^\[[^\n]*\n/, "").replace(/\n\[END [^\n]*$/, "");
+}
+
+/** A checkpoint's summary without the briefs it carries in front of its own
+ *  words. Each is found by its end, which a cut keeps (cutOpeningRow). */
+export function withoutCarriedBriefs(summary: string, briefs: ChatCompletionMessageParam[]): string {
+  let own = summary;
+  for (const brief of briefs) {
+    const end = String(brief.content).slice(-200);
+    const at = own.indexOf(end);
+    if (at !== -1) own = own.slice(at + end.length);
+  }
+  return own.trim();
 }
 
 export function isNothingNotable(summary: string): boolean {

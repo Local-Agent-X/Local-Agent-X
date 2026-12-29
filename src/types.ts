@@ -267,7 +267,8 @@ export * from "./security-types.js";
 // ── Session Types ──
 
 /**
- * Compacted system messages start with this marker so the on-disk format
+ * The summary POST /api/compact wrote over the older messages until 2026-12-29
+ * starts with this marker so the on-disk format
  * (a `summary` row in the session jsonl) and the in-memory format (a
  * leading `system` message in `Session.messages`) can be round-tripped
  * cleanly. Used by `writeSessionLog` to detect a compaction-summary
@@ -288,7 +289,7 @@ export interface Session {
   title: string;
   messages: ChatCompletionMessageParam[];
   /**
-   * Automatic-compaction checkpoint: the model may be sent `summary` in place
+   * Compaction checkpoint, cut by the harness or by the user's Compact: the model may be sent `summary` in place
    * of the first `coversThrough` messages. The messages themselves are still
    * here — the chat, fork, export and recall show the whole transcript; only
    * the request is shortened (memory/session-message-log.ts SessionCheckpointRow).
@@ -339,7 +340,7 @@ export interface Session {
    */
   restoredAt?: number;
   /**
-   * Compaction lives as a leading `{role:"system", content:"[COMPACTED CONTEXT — …]"}`
+   * A chat compacted by hand before 2026-12-29 holds that summary as a leading `{role:"system", content:"[COMPACTED CONTEXT — …]"}`
    * entry in `messages` (round-tripped through a `summary` row in the
    * jsonl log). `compactedSummary` / `compactedAt` no longer exist as
    * top-level fields — code should check `messages[0]?.role === "system" &&

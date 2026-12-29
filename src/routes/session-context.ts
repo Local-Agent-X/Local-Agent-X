@@ -58,7 +58,7 @@ export async function handleSessionContextRoute(
   const chat = chatModel(id, ctx);
   const reading = currentReading(id, session, chat);
   const status = reading ? measuredContextStatus(reading) : session && await estimatedStatus(session, chat);
-  const reason = compactRefusal(id, session?.messages.length ?? 0);
+  const reason = compactRefusal(id, session);
   jsonResponse(res, 200, {
     ...(status
       ? { known: true, percentage: status.percentage, level: status.level, usedTokens: status.usedTokens, maxTokens: status.maxTokens }

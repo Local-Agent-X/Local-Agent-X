@@ -21,8 +21,8 @@
 //   - detectMood                       (chat-extras.js)
 
 // What runs before any send: a `/collab <question>` opens the collab card
-// instead of sending (chat-collab.js), and a compact in progress rewrites this
-// chat, so the message waits for it and then sends against the compacted chat
+// instead of sending (chat-collab.js), and a compact in progress is summarizing this
+// chat, so the message waits for it and then sends with the shorter context
 // (the server holds the turn the same way). False when the send is handled.
 async function readyToSend() {
   if (window.laxCollab && window.laxCollab.takeCommand()) return false;

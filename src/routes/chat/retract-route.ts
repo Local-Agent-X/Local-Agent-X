@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { broadcastAll } from "../../chat-ws/broadcast.js";
 import { CLIENT_MESSAGE_ID_PATTERN } from "../../broker-transport/vendor/message-ids.js";
+import { checkpointStillCovering } from "../../context-manager/checkpoint-history.js";
 import { retractLastTurn, type RetractRefusal } from "../../memory/retract-last-turn.js";
 import { validateBody } from "../../route-schemas.js";
 import type { ServerContext } from "../../server-context.js";
@@ -84,6 +85,7 @@ export async function handleRetractRoute(
 	}
 
 	session.messages = messages;
+	session.compactionCheckpoint = checkpointStillCovering(messages, session.compactionCheckpoint);
 	session.updatedAt = Date.now();
 	ctx.sessionStore.save(session);
 

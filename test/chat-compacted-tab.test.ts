@@ -36,7 +36,7 @@ describe("chat_compacted in a desktop tab", () => {
   it("marks the chat on screen and drops the reading from before", () => {
     page.onFrame(frame("chat-a"));
     expect(marks()).toHaveLength(1);
-    expect(marks()[0].textContent).toContain("30 old messages summarized, 10 kept in full");
+    expect(marks()[0].textContent).toContain("every message stays in this chat; the agent now gets a summary of the older 30 and the last 10 in full");
     expect(status()).toMatchObject({ stale: true, compacted: true });
     expect(updateContextBar).toHaveBeenCalledOnce();
     expect(chats[0].compactedAt).toBe(30);

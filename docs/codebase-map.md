@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2879 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2880 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -25,10 +25,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tools/` | 222 | 335 | XL | 3 |
 | `src/tool-execution/` | 171 | 131 | XL | 1 |
 | `src/canonical-loop/` | 126 | 364 | XL |  |
-| `src/providers/` | 116 | 33 | L |  |
+| `src/providers/` | 120 | 33 | L |  |
 | `src/workspace/` | 116 | 4 | M |  |
 | `src/util/` | 113 | 5 | S |  |
-| `src/memory/` | 108 | 184 | XL | 1 |
+| `src/memory/` | 109 | 184 | XL | 1 |
 | `src/data-lineage/` | 84 | 18 | L |  |
 | `src/browser/` | 78 | 140 | XL | 1 |
 | `src/agency/` | 75 | 67 | XL |  |
@@ -42,9 +42,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/auth/` | 43 | 14 | L |  |
 | `src/desktop-contract/` | 42 | 15 | M |  |
 | `src/agents/` | 40 | 52 | XL |  |
+| `src/context-manager/` | 40 | 21 | L |  |
 | `src/inbox/` | 39 | 10 | L |  |
 | `src/app-runtime/` | 37 | 19 | L |  |
-| `src/context-manager/` | 36 | 20 | L |  |
 | `src/server/` *(entrypoint)* | 35 | 97 | XL |  |
 | `src/net/` | 34 | 15 | L |  |
 | `src/protocols/` | 32 | 54 | XL |  |
@@ -401,6 +401,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/chat/run-chat-turn/canonical-run.ts#persistTurnState` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/index.ts#startServer` — 100+ own code lines (cap 100)
+- `src/server/voice-ws.ts#runVoiceTurn` — 100+ own code lines (cap 100)
 - `src/tool-execution/run-sandboxed.ts#runSandboxedPhase` — 100+ own code lines (cap 100)
 - `src/agency/handler-tools.ts#createHandlerTools` — 90+ own code lines (cap 100)
 - `src/agent-request/prepare-request.ts#buildAgentRequest` — 90+ own code lines (cap 100)
@@ -460,7 +461,6 @@ job. Comments are free: never cut them to fit.
 - `src/server/bootstrap-services.ts#bootstrapServices` — 90+ own code lines (cap 100)
 - `src/server/handler-events.ts#agentRunDriver` — 90+ own code lines (cap 100)
 - `src/server/inbound-channel-runner.ts#runInboundChannelTurn` — 90+ own code lines (cap 100)
-- `src/server/voice-ws.ts#runVoiceTurn` — 90+ own code lines (cap 100)
 - `src/sync/push-files.ts#copyToSync` — 90+ own code lines (cap 100)
 - `src/tool-execution/require-approval.ts#settleAsks` — 90+ own code lines (cap 100)
 - `src/tools/browser-tools/gates.ts#runPreDispatchGates` — 90+ own code lines (cap 100)

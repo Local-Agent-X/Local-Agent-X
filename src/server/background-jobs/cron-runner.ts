@@ -267,6 +267,7 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
       releaseAgentWorkspace(workspace, cronSecurity, sessionId);
     }
     const session = getOrCreateSession(sessionId);
+    delete session.compactionCheckpoint; // it stood for rows of the run before
     session.messages = stripEphemeralMessages(result.messages).filter(m => m.role !== "system"); session.updatedAt = Date.now(); saveSession(session);
     let output = extractAgentOutput(result.messages);
     const spawnNameRe = /^(agent_spawn|delegate)$/;

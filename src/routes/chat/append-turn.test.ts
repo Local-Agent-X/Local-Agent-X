@@ -22,6 +22,7 @@ import { SecurityLayer } from "../../security/layer/index.js";
 import type { ServerContext } from "../../server-context.js";
 import type { Session } from "../../types.js";
 import { handleSessionFork } from "../sessions-fork.js";
+import { COMPACTION_PREFIX } from "../../types.js";
 import { appendTurnToSession } from "./append-turn.js";
 import { handleCompactRoute } from "./compact-route.js";
 import { handleContinueInNewChatRoute } from "./continue-in-new-chat-route.js";
@@ -97,21 +98,30 @@ async function compacted(): Promise<string> {
   return "chat-old";
 }
 
+/** As POST /api/compact left a chat until 2026-12-29. */
+async function compactedBefore(): Promise<string> {
+  const row = { role: "system" as const, content: `${COMPACTION_PREFIX} 20 messages summarized]\nWe chose the blue tiles.\n[END COMPACTED CONTEXT — 20 recent messages follow]` };
+  store.save({ id: "chat-old", title: "tiles", messages: [row, ...Array.from({ length: 10 }, (_, i) => exchange(i)).flat()], createdAt: 1, updatedAt: 1 });
+  return "chat-old";
+}
+
 /** The system rows a turn in this chat would send, which chat turns put in the system prompt. */
 async function promptSent(id: string): Promise<string> {
-  const { messages } = await turnHistory({ sessionMessages: store.load(id)!.messages }, { provider: "anthropic", model: "claude-opus-5-5" });
+  const { messages: sessionMessages, compactionCheckpoint } = store.load(id)!;
+  const { messages } = await turnHistory({ sessionMessages, compactionCheckpoint }, { provider: "anthropic", model: "claude-opus-5-5" });
   return messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
 }
 
-describe("the row a chat opens on stays through its turns", () => {
+describe("what stands for the messages before stays through a chat's turns", () => {
   it.each([
-    { what: "a chat continued from another's summary", open: continued },
-    { what: "a code session opened on a handoff brief", open: handedOff },
-    { what: "a chat the user compacted", open: compacted },
-  ])("$what", async ({ open }) => {
+    { what: "a chat continued from another's summary", open: continued, opensOn: "system" },
+    { what: "a code session opened on a handoff brief", open: handedOff, opensOn: "system" },
+    { what: "a chat the user compacted", open: compacted, opensOn: "user" },
+    { what: "a chat the user compacted before its messages were kept", open: compactedBefore, opensOn: "system" },
+  ])("$what", async ({ open, opensOn }) => {
     const id = await open();
     const opening = store.load(id)!.messages;
-    expect(opening[0].role).toBe("system");
+    expect(opening[0].role).toBe(opensOn);
 
     for (const turn of [1, 2]) {
       expect(await promptSent(id), `sent on turn ${turn}`).toContain("We chose the blue tiles.");

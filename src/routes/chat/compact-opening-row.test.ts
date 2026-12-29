@@ -111,7 +111,9 @@ function http(body: unknown) {
 }
 
 const save = (id: string, messages: Row[]) => ctx.saveSession({ id, title: "t", messages, createdAt: 1, updatedAt: 1 });
-const stored = (id: string) => new SessionStore(join(root, "data")).load(id)!.messages;
+const onDisk = (id: string) => new SessionStore(join(root, "data")).load(id)!;
+const stored = (id: string) => onDisk(id).messages;
+const checkpointOf = (id: string) => onDisk(id).compactionCheckpoint!;
 
 function say(id: string, turn: Row[]): void {
   const session = ctx.getOrCreateSession(id);
@@ -233,64 +235,76 @@ describe("the Compact button", () => {
     { what: "a handoff brief", open: () => brief(1_200, "plan"), whole: true },
     { what: "a continued chat's summary", open: () => continued(LATE), whole: false },
     { what: "an earlier compaction summary", open: () => compacted(LATE), whole: false },
-  ])("keeps $what on disk when the summarizer returns nothing", async ({ open, whole }) => {
+  ])("keeps $what when the summarizer returns nothing", async ({ open, whole }) => {
     const row = open();
-    const kept = whole ? row : LATE;
     replyWith(null);
-    save("c", [system(row), ...rows(40, 20)]);
+    const chat = [system(row), ...rows(40, 20)];
+    save("c", chat);
     expect(await compact("c")).toMatchObject({ ok: true });
 
-    const holding = stored("c").filter((m) => String(m.content).includes(kept));
-    expect(holding.map((m) => m.role)).toEqual(["system"]);
-    expect(String(holding[0].content)).not.toMatch(/\[(User|Agent)\] (\[HANDOFF|\[CONTINUED|KEEP)/);
-    expect(stored("c").map((m) => String(m.content)).join("\n").split("[COMPACTED CONTEXT")).toHaveLength(2);
+    expect(stored("c")).toEqual(chat);
+    const { summary } = checkpointOf("c");
+    expect(summary).toContain(whole ? row : LATE);
+    expect(summary).not.toMatch(/\[(User|Agent)\] (\[HANDOFF|\[CONTINUED|KEEP)/);
+    expect(summary).not.toMatch(/\[(COMPACTED|CONTINUED|END OF SUMMARY|END COMPACTED)/);
   });
 
-  const onlySummary = expect.stringMatching(/^\[COMPACTED CONTEXT — \d+ messages summarized\]\nDECISIONS:\n- blue tiles in the kitchen\n\[END COMPACTED CONTEXT — \d+ recent messages follow\]$/);
-
-  it("leaves one summary after a failed press and a working one", async () => {
+  it("leaves one summary after a failed press and a working one, and every message", async () => {
     save("c", rows(420, 300, "big"));
     replyWith(null);
     await compact("c");
-    expect(systemTexts(stored("c"))[0].length).toBeGreaterThan(80_000);
+    expect(checkpointOf("c").summary.length).toBeGreaterThan(80_000);
     replyWith(SUMMARY);
     for (let i = 0; i < 9; i++) {
       say("c", rows(20, 100, `t${i}-`));
       expect(await compact("c")).toMatchObject({ ok: true });
-      expect(systemTexts(stored("c"))).toEqual([onlySummary]);
+      expect(checkpointOf("c").summary).toBe(SUMMARY);
     }
+    expect(stored("c")).toHaveLength(420 + 9 * 20);
   });
 
-  it("pressed ten times keeps one brief and one summary, each made from the last", async () => {
+  it("pressed ten times keeps one brief and one summary, each made from the last and the messages since", async () => {
     const row = brief(1_200, "plan");
     save("c", [system(row), ...rows(40, 20)]);
     for (let i = 0; i < 10; i++) {
       replyWith(`DECISIONS:\n- decision ${i}`);
-      await compact("c");
-      if (i > 0) expect(model.prompts[i]).toContain(`decision ${i - 1}`);
-      expect(systemTexts(stored("c"))).toEqual([expect.stringMatching(new RegExp(`^\\[COMPACTED CONTEXT — [^\\n]*\\nDECISIONS:\\n- decision ${i}\\n\\[END [^\\n]*$`)), row]);
+      const from = i === 0 ? 0 : checkpointOf("c").coversThrough;
+      expect(await compact("c")).toMatchObject({ ok: true });
+      const { summary, coversThrough } = checkpointOf("c");
+      expect(summary).toBe(`${row}\n\nDECISIONS:\n- decision ${i}`);
+      if (i > 0) {
+        expect(model.prompts[i]).toContain(`[system]: [Earlier in this conversation]\nDECISIONS:\n- decision ${i - 1}\n`);
+        // One earlier summary and the rows since it, none of those before.
+        expect(model.prompts[i]).toContain(`(${coversThrough - from + 1} messages)`);
+      }
       say("c", rows(20, 20, `t${i}-`));
     }
+    expect(systemTexts(stored("c"))).toEqual([row]);
   });
 
-  it.each([{ reply: SUMMARY }, { reply: null }])("saves a long brief cut while its file holds the text, and whole once it does not (summary: $reply)", async ({ reply }) => {
+  it("refuses a second press with nothing new, and leaves the summary", async () => {
+    save("c", rows(40, 20));
+    await compact("c");
+    const made = checkpointOf("c");
+    expect(await compact("c")).toEqual({ ok: false, reason: expect.stringMatching(/^Already compacted/) });
+    expect(checkpointOf("c")).toEqual(made);
+    expect(model.prompts).toHaveLength(1);
+  });
+
+  it.each([{ reply: SUMMARY }, { reply: null }])("sends a long brief cut and keeps it whole in the chat (summary: $reply)", async ({ reply }) => {
     replyWith(reply);
     const row = brief(200_000, "plan");
     save("c", [system(row), ...rows(40, 20)]);
     await compact("c");
-    const saved = systemTexts(stored("c"));
-    expect(saved).toHaveLength(2);
-    expect(saved[1].length).toBeLessThanOrEqual(LOCAL_SUMMARY_BUDGET.transcriptChars / 2);
-    expectCut(saved[1], "plan", row);
+    expect(systemTexts(stored("c"))).toEqual([row]);
+    const { summary } = checkpointOf("c");
+    expect(summary.length).toBeLessThanOrEqual(LOCAL_SUMMARY_BUDGET.transcriptChars / 2 + LOCAL_SUMMARY_BUDGET.replyChars);
+    expectCut(summary, "plan", row);
 
-    const text = readFileSync(join(root, "plan.md"), "utf-8");
-    const same = text.replace(MIDDLE, MIDDLE.replace("never", "often"));
-    for (const [i, now] of ["The next plan.", EARLY, "\n", "", text.slice(0, 5_000), text.replace(MIDDLE, ""), `${text}\nmore`, same].entries()) {
-      writeFileSync(join(root, "plan.md"), now);
-      save(`d${i}`, [system(row), ...rows(40, 20)]);
-      await compact(`d${i}`);
-      expect(systemTexts(stored(`d${i}`))[1] === row, `file now: ${now.slice(0, 30)}`).toBe(true);
-    }
+    // Made from the whole brief again, not from the cut one.
+    say("c", rows(20, 20, "more"));
+    await compact("c");
+    expectCut(checkpointOf("c").summary, "plan", row);
   });
 
   it.each([
@@ -301,7 +315,7 @@ describe("the Compact button", () => {
     const row = brief(100_000, name, title);
     save("c", [system(row), ...rows(40, 20)]);
     await compact("c");
-    expectCut(systemTexts(stored("c"))[1], name, row);
+    expectCut(checkpointOf("c").summary, name, row);
   });
 
   it("never cuts half of a surrogate pair", async () => {
@@ -311,21 +325,21 @@ describe("the Compact button", () => {
       writeFileSync(file, text);
       save(`c${i}`, [system(`[HANDOFF from the chat "x" — the brief below is where this work stands; it is also at ${file}]\n${text}\n[END HANDOFF]`), ...rows(40, 20)]);
       await compact(`c${i}`);
-      const saved = systemTexts(stored(`c${i}`))[1];
-      expect(saved).toContain("are left out here");
-      expect(saved.isWellFormed()).toBe(true);
+      const { summary } = checkpointOf(`c${i}`);
+      expect(summary).toContain("are left out here");
+      expect(summary.isWellFormed()).toBe(true);
       expect(buildSummaryTranscript([system(compacted(text)), ...rows(4, 20)]).isWellFormed()).toBe(true);
     }
   });
 
-  // The running app keeps the session object, so a checkpoint cut before the
-  // button was pressed would stand in for the first rows of the new transcript.
-  it("shows the new summary to the app that is still running", async () => {
-    save("c", [system(brief(1_200, "plan")), ...rows(40, 20)]);
+  it("shows the new summary to the app that is still running, in place of the one before", async () => {
+    const row = brief(1_200, "plan");
+    save("c", [system(row), ...rows(40, 20)]);
     const live: Session = { ...store.load("c")!, compactionCheckpoint: { summary: "an older gist", coversThrough: 12 } };
     await compact("c", { ...ctx, getOrCreateSession: () => live } as ServerContext);
     const { messages } = await checkpointedHistory(live.messages, live, LARGE_WINDOW);
-    expect(messages).toEqual(live.messages);
+    expect(messages).toEqual([system(`[Earlier in this conversation]\n${row}\n\n${SUMMARY}`), ...live.messages.slice(21)]);
+    expect(model.prompts[0]).toContain("an older gist");
   });
 });
 
@@ -347,7 +361,7 @@ describe("a slow summarizer", () => {
     return { value: await done, ms: Date.now() - start };
   }
   const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  const onDisk = (id: string) => stored(id).map((m) => String(m.content));
+  const said = (id: string) => stored(id).map((m) => String(m.content));
   const turnRows: Row[] = [{ role: "user", content: "my new message" }, { role: "assistant", content: "my new reply" }];
 
   /** A turn as the chat route runs one: held by a compact, then in its slot. */
@@ -368,8 +382,9 @@ describe("a slow summarizer", () => {
     expect(value).toMatchObject({ ok: true });
     expect(ms).toBeLessThan(40_000); // one call of 28 s, then the turn
     expect(model.prompts).toHaveLength(1);
-    expect(onDisk("c")[0]).toContain(SUMMARY);
-    expect(onDisk("c").slice(-2)).toEqual(["my new message", "my new reply"]);
+    expect(checkpointOf("c").summary).toBe(SUMMARY);
+    expect(said("c")).toHaveLength(43);
+    expect(said("c").slice(-2)).toEqual(["my new message", "my new reply"]);
   });
 
   it("saves nothing over a chat that changed while it was read", async () => {
@@ -377,13 +392,14 @@ describe("a slow summarizer", () => {
     const added = later(5_000).then(() => turn("c", async () => {}));
     const first = await timed(Promise.all([compact("c"), added]).then(([r]) => r));
     expect(first.value).toMatchObject({ ok: false, reason: expect.stringMatching(/changed while it was being compacted/) });
-    expect(onDisk("c")).toHaveLength(42);
+    expect(said("c")).toHaveLength(42);
+    expect(checkpointOf("c")).toBeUndefined();
 
     // The last turn taken back and sent again: as many rows as before.
     const edited = later(5_000).then(() => { ctx.getOrCreateSession("c").messages.splice(-2); say("c", [{ role: "user", content: "edited" }, { role: "assistant", content: "answered" }]); });
     const second = await timed(Promise.all([compact("c"), edited]).then(([r]) => r));
     expect(second.value).toMatchObject({ ok: false });
-    expect(onDisk("c").slice(-2)).toEqual(["edited", "answered"]);
+    expect(said("c").slice(-2)).toEqual(["edited", "answered"]);
   });
 
   it("compacts a chat the app let go of and read back from disk meanwhile", async () => {
@@ -391,7 +407,7 @@ describe("a slow summarizer", () => {
     const letGo = later(5_000).then(() => { cache.clear(); });
     const { value } = await timed(Promise.all([compact("c"), letGo]).then(([r]) => r));
     expect(value).toMatchObject({ ok: true });
-    expect(onDisk("c")[0]).toContain(SUMMARY);
+    expect(checkpointOf("c").summary).toBe(SUMMARY);
   });
 
   it("does not write a carried summary over a message sent in the new chat meanwhile", async () => {
@@ -399,7 +415,7 @@ describe("a slow summarizer", () => {
     const sent = later(5_000).then(() => say("new", turnRows));
     const { value } = await timed(Promise.all([continueIn("c", "new"), sent]).then(([r]) => r));
     expect(value).toMatchObject({ ok: false });
-    expect(onDisk("new")).toEqual(["my new message", "my new reply"]);
+    expect(said("new")).toEqual(["my new message", "my new reply"]);
   });
 });
 
@@ -433,8 +449,10 @@ describe("continuing in a new chat", () => {
 
     for (let i = 0; i < 5; i++) {
       say(id, rows(40, 300, `r${i}-`));
-      await compact(id);
-      expect(systemTexts(stored(id))).toEqual([expect.stringMatching(/^\[COMPACTED CONTEXT/), row]);
+      const before = systemTexts(stored(id));
+      expect(await compact(id)).toMatchObject({ ok: true });
+      expect(systemTexts(stored(id))).toEqual(before);
+      expect(checkpointOf(id).summary).toBe(`${row}\n\n${SUMMARY}`);
       await continueIn(id, `next${i}`);
       id = `next${i}`;
       expect(systemTexts(stored(id))).toEqual([expect.stringMatching(/^\[CONTINUED FROM/), row]);

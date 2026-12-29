@@ -74,7 +74,6 @@ const CALLERS: Record<string, How> = {
   "src/memory/resolver.ts": through("consolidation", "toolCall"),
   "src/orchestrator/confirm-gate.ts": through("requestPreparation"),
   "src/protocols/curator/llm-judgment.ts": { noChat: "reads the saved protocols in the background" },
-  "src/routes/chat/compact-route.ts": through("summary"),
   "src/routes/chat/continue-in-new-chat-route.ts": through("summary"),
   "src/routes/chat/eval-compact-route.ts": { noChat: "summarizes a transcript an eval supplies" },
   "src/routing/llm-classifier.ts": through("turn"),

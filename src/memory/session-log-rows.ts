@@ -50,7 +50,11 @@ export interface SessionMessageRow {
 }
 
 /**
- * Compaction event. A `summary` row subsumes every `msg` row that
+ * How POST /api/compact kept its summary until 2026-12-29. Still read, and
+ * written back for a chat that opens on one; no compaction makes a new one,
+ * since it drops messages (memory/compaction-never-destroys.contract.test.ts).
+ *
+ * A `summary` row subsumes every `msg` row that
  * appears BEFORE it in the file — the projection drops those msg rows
  * and prepends a synthetic leading `{role:"system", content: <summary>}`
  * entry. Only `msg` rows that appear AFTER the latest summary survive
@@ -67,12 +71,11 @@ export interface SessionSummaryRow {
  * Compaction CHECKPOINT — deliberately NOT a `summary` row.
  *
  * A summary row SUBSUMES everything before it: the read path drops those msg
- * rows entirely, which is right for the user-invoked /api/compact ("forget the
- * details, keep the gist") and catastrophic for automatic compaction, where the
- * harness would be deleting the user's transcript from disk to save tokens on a
- * request.
+ * rows entirely, so a compaction that wrote one deleted the user's transcript to
+ * save tokens on a request.
  *
- * A checkpoint subsumes nothing. Every msg row stays on disk and in the
+ * What every compaction writes, the harness's own and the user's (POST
+ * /api/compact). A checkpoint subsumes nothing. Every msg row stays on disk and in the
  * projection; the row only records that the MODEL's view of the first
  * `coversThrough` messages may be sent as `summary` instead. The transcript
  * stays whole for the chat, fork, export, search and recall; only the request
@@ -80,7 +83,8 @@ export interface SessionSummaryRow {
  * summary every message reshuffles the prefix and voids the provider cache.
  *
  * `coversThrough` is a COUNT of projected messages, not an index into the
- * file: a retract can shorten the transcript, and a checkpoint that reaches
+ * file: a retract can shorten the transcript (checkpointStillCovering in
+ * context-manager/checkpoint-history.ts drops it then), and one that reaches
  * past the end is ignored rather than trusted (readSessionLog).
  */
 export interface SessionCheckpointRow {

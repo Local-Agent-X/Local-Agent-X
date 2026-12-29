@@ -19,12 +19,19 @@
  * stays as the in-op emergency bound for a turn that overflows mid-flight.
  * This is the between-messages bound, and the two are deliberately different
  * questions: "does this request fit" vs "what is the stable view of the past".
+ *
+ * The user's Compact button cuts the same checkpoint now instead of when the
+ * conversation is over its budget (checkpointByHand). Either way a new cut reads
+ * the summary before it and the rows since, so nothing that summary says goes.
  */
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { Session } from "../types.js";
 import { totalTokens } from "./token-estimation.js";
 import { LOCAL_SUMMARY_BUDGET } from "./summary-budget.js";
 import { summarizeOldMessages } from "./compaction.js";
+import { CHECKPOINT_SUMMARY_HEADER, splitOpeningBriefs, withoutCarriedBriefs } from "./opening-rows.js";
+import { transcriptDigest } from "./transcript-digest.js";
+import { sanitizeHistory } from "../providers/sanitize.js";
 import { pruneFinishedTurnToolResults } from "./prune-tool-results.js";
 import { shortenSpentAppRequests } from "./spent-app-requests.js";
 import { dropNoopShellCalls } from "./noop-shell-calls.js";
@@ -33,6 +40,7 @@ import {
   CHECKPOINT_REFRESH_MIN_GROWTH,
   conversationBudgetShare,
   finishedTurnPruneAtTokens,
+  MANUAL_COMPACT_KEEP_RECENT,
 } from "./compaction-policy.js";
 import { createLogger } from "../logger.js";
 
@@ -41,25 +49,55 @@ const logger = createLogger("context-manager.checkpoint-history");
 /** Characters a token, as estimateTokens counts them. */
 const CHARS_PER_TOKEN = 3.5;
 
+type Checkpoint = NonNullable<Session["compactionCheckpoint"]>;
+
 export interface CheckpointedHistory {
   /** What to send: [summary row?, ...verbatim tail]. */
   messages: ChatCompletionMessageParam[];
   /** Set when a NEW checkpoint was computed and should be persisted. */
-  newCheckpoint?: { summary: string; coversThrough: number };
+  newCheckpoint?: Checkpoint;
 }
 
 function summaryRow(summary: string): ChatCompletionMessageParam {
   return {
     role: "system",
-    content: `[Earlier in this conversation]\n${summary}`,
+    content: CHECKPOINT_SUMMARY_HEADER + summary,
   } as ChatCompletionMessageParam;
 }
 
 /** Is `msg` the row summaryRow made: the checkpoint's summary of the older messages? */
 export function isCheckpointSummaryRow(msg: ChatCompletionMessageParam): boolean {
   const content = (msg as { content?: unknown }).content;
-  return msg.role === "system" && typeof content === "string" && content.startsWith("[Earlier in this conversation]\n");
+  return msg.role === "system" && typeof content === "string" && content.startsWith(CHECKPOINT_SUMMARY_HEADER);
 }
+
+/** Whether `checkpoint` stands for rows that are all in `messages`. */
+function covers(messages: ChatCompletionMessageParam[], checkpoint: Checkpoint | undefined): checkpoint is Checkpoint {
+  return checkpoint !== undefined && checkpoint.coversThrough > 0 && checkpoint.coversThrough <= messages.length;
+}
+
+/**
+ * The checkpoint a chat keeps when its stored rows were cut short (a turn taken
+ * back) or copied in part (a fork): none once a row it covers is gone. Kept, it
+ * would tell the model of messages nobody has, and stand in for the wrong rows
+ * as soon as new ones made up the count.
+ */
+export function checkpointStillCovering(stored: ChatCompletionMessageParam[], checkpoint: Checkpoint | undefined): Checkpoint | undefined {
+  return covers(sanitizeHistory(stored), checkpoint) ? checkpoint : undefined;
+}
+
+/** The conversation as a new summary reads it: the briefs the chat opens on
+ *  whole, what the checkpoint says, and the rows since. */
+export function rowsSinceCheckpoint(messages: ChatCompletionMessageParam[], checkpoint: Checkpoint | undefined): ChatCompletionMessageParam[] {
+  if (!covers(messages, checkpoint)) return messages;
+  const { briefs } = splitOpeningBriefs(messages.slice(0, checkpoint.coversThrough));
+  const said = withoutCarriedBriefs(checkpoint.summary, briefs);
+  return [...briefs, ...(said ? [summaryRow(said)] : []), ...messages.slice(checkpoint.coversThrough)];
+}
+
+/** What a cut at `coversThrough` summarizes. */
+const rowsToFold = (messages: ChatCompletionMessageParam[], checkpoint: Checkpoint | undefined, coversThrough: number): ChatCompletionMessageParam[] =>
+  rowsSinceCheckpoint(messages.slice(0, coversThrough), checkpoint);
 
 /**
  * The model's view of the past, without deciding anything — the common path:
@@ -70,14 +108,14 @@ export function isCheckpointSummaryRow(msg: ChatCompletionMessageParam): boolean
  */
 export function applyCheckpoint(
   messages: ChatCompletionMessageParam[],
-  checkpoint: { summary: string; coversThrough: number } | undefined,
+  checkpoint: Checkpoint | undefined,
   // The window the view is sized for. Given, finished turns' tool output stays
   // whole until the conversation is past finishedTurnPruneAtTokens of it.
   windowTokens?: number,
 ): ChatCompletionMessageParam[] {
   const pruned = shortenSpentAppRequests(finishedTurnsPruned(messages, checkpoint, windowTokens));
   // Last, on the view: it changes the row count (noop-shell-calls.ts).
-  if (!checkpoint || checkpoint.coversThrough <= 0 || checkpoint.coversThrough > pruned.length) return dropNoopShellCalls(pruned);
+  if (!covers(pruned, checkpoint)) return dropNoopShellCalls(pruned);
   return dropNoopShellCalls([summaryRow(checkpoint.summary), ...pruned.slice(checkpoint.coversThrough)]);
 }
 
@@ -93,12 +131,11 @@ export function applyCheckpoint(
  */
 function finishedTurnsPruned(
   messages: ChatCompletionMessageParam[],
-  checkpoint: { summary: string; coversThrough: number } | undefined,
+  checkpoint: Checkpoint | undefined,
   windowTokens: number | undefined,
 ): ChatCompletionMessageParam[] {
   if (windowTokens === undefined) return pruneFinishedTurnToolResults(messages);
-  const covered = checkpoint && checkpoint.coversThrough > 0 && checkpoint.coversThrough <= messages.length;
-  const view = covered ? [summaryRow(checkpoint.summary), ...messages.slice(checkpoint.coversThrough)] : messages;
+  const view = covers(messages, checkpoint) ? [summaryRow(checkpoint.summary), ...messages.slice(checkpoint.coversThrough)] : messages;
   const due = totalTokens(view) >= finishedTurnPruneAtTokens(windowTokens);
   return due ? pruneFinishedTurnToolResults(messages) : messages;
 }
@@ -150,7 +187,7 @@ export async function checkpointedHistory(
     if (coversThrough <= from) return { messages: applied };
   }
 
-  const summary = await summarizeOldMessages(messages.slice(0, coversThrough), { sessionId: opts.sessionId ?? null, carryChars });
+  const summary = await summarizeOldMessages(rowsToFold(messages, existing, coversThrough), { sessionId: opts.sessionId ?? null, carryChars });
   if (!summary) {
     // A failed summarize is not a reason to drop the user's conversation: send
     // what we have and let the turn-loop's in-op compaction bound the request.
@@ -164,4 +201,29 @@ export async function checkpointedHistory(
   }
   logger.info(`checkpointed ${coversThrough} messages (tail ${messages.length - coversThrough})`);
   return { messages: applyCheckpoint(messages, checkpoint, modelWindowTokens), newCheckpoint: checkpoint };
+}
+
+/**
+ * Where a compact by hand cuts: the newest MANUAL_COMPACT_KEEP_RECENT rows stay
+ * (at least five, in a short chat), from the next user message on. With none
+ * among them, from the next row that is no tool's result: a result is never sent
+ * without its call. Null when the checkpoint already covers that much.
+ */
+export function manualCut(messages: ChatCompletionMessageParam[], checkpoint: Checkpoint | undefined): number | null {
+  const keep = Math.min(MANUAL_COMPACT_KEEP_RECENT, Math.max(5, messages.length - 5));
+  const start = Math.max(0, messages.length - keep);
+  const next = (is: (m: ChatCompletionMessageParam) => boolean): number => messages.findIndex((m, i) => i >= start && is(m));
+  const cut = [next((m) => m.role === "user"), next((m) => m.role !== "tool"), start].find((i) => i !== -1)!;
+  return cut > (covers(messages, checkpoint) ? checkpoint.coversThrough : 0) ? cut : null;
+}
+
+/** The checkpoint the user asked for, whatever the budget, or null when there is
+ *  nothing older left to fold. It never fails for want of a model: the digest
+ *  stands in for a summary nobody wrote. The caller saves it. */
+export async function checkpointByHand(messages: ChatCompletionMessageParam[], existing: Checkpoint | undefined, sessionId: string): Promise<Checkpoint | null> {
+  const coversThrough = manualCut(messages, existing);
+  if (coversThrough === null) return null;
+  const older = rowsToFold(messages, existing, coversThrough);
+  const summary = await summarizeOldMessages(older, { sessionId }) ?? transcriptDigest(older);
+  return { summary, coversThrough };
 }

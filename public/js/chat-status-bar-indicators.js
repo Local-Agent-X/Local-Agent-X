@@ -62,8 +62,8 @@ function updateContextBar(event) {
   // After a manual compact the old reading no longer holds and the new size is
   // only known from the next request, so say that instead of a stale number.
   const reading = data.stale ? 'measured on your next message' : `${data.percentage}% context`;
-  // Compacting rewrites the transcript the running turn is also writing, so
-  // the server refuses it mid-turn; the button says so up front.
+  // The running turn has already read the chat and will save it, so the server
+  // refuses a compact mid-turn; the button says so up front.
   const turnRunning = typeof activeChat !== 'undefined' && activeChat && typeof ChatStreamStore !== 'undefined'
     && ChatStreamStore.isStreaming(activeChat.id);
   const maxK = (data.maxTokens / 1000).toFixed(0);
@@ -75,7 +75,7 @@ function updateContextBar(event) {
       </div>
       <button type="button" class="ctx-reading" onclick="window.laxOverview && window.laxOverview.showContext()" title="What the context is spent on" style="color:${color};white-space:nowrap">${reading}${compactedNote}</button>
       <span style="color:var(--muted);white-space:nowrap">${data.stale ? '?' : tokensK}K / ${maxK}K</span>
-      <button class="ctx-action" onclick="compactChat()" ${turnRunning ? 'disabled' : ''} title="${turnRunning ? 'Compact is available when the current turn finishes' : 'Summarize the older part of this conversation now, to free context'}" aria-label="Compact context now">Compact</button>
+      <button class="ctx-action" onclick="compactChat()" ${turnRunning ? 'disabled' : ''} title="${turnRunning ? 'Compact is available when the current turn finishes' : 'Send the agent a summary of the older messages from now on, to free context. Every message stays in this chat.'}" aria-label="Compact context now">Compact</button>
       ${expensive ? `<button class="ctx-action" onclick="continueInNewChat()" ${turnRunning ? 'disabled' : ''} title="Each message in this chat re-sends about ${tokensK}K tokens. Start a new chat that begins with a summary of this one; this chat stays as it is." aria-label="Continue in a new chat with a summary">New chat with summary</button>` : ''}
     </div>
     ${expensive ? `<div class="ctx-cost-note" style="font-family:var(--mono);font-size:.66rem;color:var(--muted);margin-top:4px">This chat is long: each message re-sends about ${tokensK}K tokens. A new chat with a summary costs far less per message.</div>` : ''}

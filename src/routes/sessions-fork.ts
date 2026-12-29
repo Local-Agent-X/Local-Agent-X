@@ -16,6 +16,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { closeSync, fstatSync, lstatSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { checkpointStillCovering } from "../context-manager/checkpoint-history.js";
 import { isHarnessRow } from "../harness-rows.js";
 import type { ServerContext } from "../server-context.js";
 import type { Session } from "../types.js";
@@ -141,6 +142,7 @@ export async function handleSessionFork(req: IncomingMessage, res: ServerRespons
     ? [{ role: "system", content: `[HANDOFF from the chat "${titled}" — the brief below is where this work stands; it is also at ${handoff.briefPath}]\n${handoff.brief}\n[END HANDOFF]` }]
     : source.messages.slice(0, sliceEnd);
   const projectId = handoff ? (await codeFolderProject(handoff.folder, ctx.projectStore)).id : source.projectId;
+  const compactionCheckpoint = handoff ? undefined : checkpointStillCovering(source.messages.slice(0, sliceEnd), source.compactionCheckpoint);
   const forkSession = {
     id: forkId, title: `${mode === "code" ? "Code" : "Fork"}: ${source.title}`,
     messages: JSON.parse(JSON.stringify(forkedMessages)),
@@ -149,6 +151,7 @@ export async function handleSessionFork(req: IncomingMessage, res: ServerRespons
     forkAtIndex: atIndex,
     ...(mode === "code" ? { mode } : {}),
     ...(projectId ? { projectId } : {}),
+    ...(compactionCheckpoint ? { compactionCheckpoint: { ...compactionCheckpoint } } : {}),
   };
   // A handoff's first message is the page's own (public/js/chat.js startFromHandoff).
   chatGoesOnFrom(sourceId, forkId, { messages: forkSession.messages, appSpeaksFirst: !!handoff });

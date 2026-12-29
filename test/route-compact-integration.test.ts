@@ -119,11 +119,12 @@ describe("handleCompactRoute — long sessions are compacted", () => {
     }
   });
 
-  it("replaces older messages with a single system summary entry", async () => {
+  it("keeps every message and saves a checkpoint for the older ones", async () => {
     const url = new URL("http://test/api/compact");
     const req = mockJsonRequest({ sessionId: "s1" });
     const cap = mockResponse();
     const session = buildSession("s1", 20); // 40 messages
+    const before = structuredClone(session.messages);
     const m = makeMockCtx(session);
 
     const handled = await handleCompactRoute("POST", url, req, cap.res, m.ctx);
@@ -133,20 +134,16 @@ describe("handleCompactRoute — long sessions are compacted", () => {
     expect(body.ok).toBe(true);
     expect(body.oldCount).toBeGreaterThan(0);
     expect(body.recentCount).toBeLessThanOrEqual(20);
+    expect(body.oldCount + body.recentCount).toBe(40);
 
-    // First message is now the compaction summary
-    expect(session.messages[0].role).toBe("system");
-    expect(typeof session.messages[0].content).toBe("string");
-    expect(session.messages[0].content as string).toContain("COMPACTED CONTEXT");
-
-    // Total length is now 1 (summary) + recent count
-    expect(session.messages.length).toBe(1 + body.recentCount);
+    expect(session.messages).toEqual(before);
+    expect(session.compactionCheckpoint?.coversThrough).toBe(body.oldCount);
 
     // Saved exactly once
     expect(m.saveCalls).toBe(1);
   });
 
-  it("compaction summary contains line entries for older user/assistant messages", async () => {
+  it("the digest contains line entries for older user/assistant messages", async () => {
     const url = new URL("http://test/api/compact");
     const req = mockJsonRequest({ sessionId: "s1" });
     const cap = mockResponse();
@@ -155,10 +152,9 @@ describe("handleCompactRoute — long sessions are compacted", () => {
 
     await handleCompactRoute("POST", url, req, cap.res, m.ctx);
 
-    const summary = session.messages[0].content as string;
+    const { summary } = session.compactionCheckpoint!;
     expect(summary).toContain("[User]");
     expect(summary).toContain("[Agent]");
-    expect(summary).toMatch(/\[END COMPACTED CONTEXT/);
   });
 
   it("anchors the cut to the next user message so the recent slice begins on a turn boundary", async () => {
@@ -180,9 +176,7 @@ describe("handleCompactRoute — long sessions are compacted", () => {
 
     await handleCompactRoute("POST", url, req, cap.res, m.ctx);
 
-    // After compaction, messages[0] is summary, messages[1] should be a "user" role
-    // (the first message of the recent window) — the anchor invariant.
-    expect(session.messages[0].role).toBe("system");
-    expect(session.messages[1].role).toBe("user");
+    // The first message sent verbatim is the user's: the anchor invariant.
+    expect(session.messages[session.compactionCheckpoint!.coversThrough].role).toBe("user");
   });
 });

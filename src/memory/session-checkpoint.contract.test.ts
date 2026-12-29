@@ -1,12 +1,12 @@
 /**
  * A compaction checkpoint shortens the REQUEST, never the transcript.
  *
- * The obvious way to persist an automatic summary was the existing `summary`
- * row — and it would have deleted user data: that row's read path drops every
- * msg row before it, because a user-invoked /api/compact means "forget the
- * details". Automatic compaction means "don't re-send the details", which is a
- * different thing entirely. The difference is invisible until someone scrolls
- * up and their conversation is gone, so it gets its own row kind and this test.
+ * The obvious way to persist a summary was the existing `summary` row — and it
+ * deletes user data: that row's read path drops every msg row before it.
+ * Compaction, the harness's or the user's, means "don't re-send the details",
+ * which is a different thing entirely. The difference is invisible until someone
+ * scrolls up and their conversation is gone, so it gets its own row kind and
+ * this test.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
@@ -66,22 +66,18 @@ describe("checkpoint round trip", () => {
     expect(back.messages).toHaveLength(4);
   });
 
-  it("a manual /api/compact supersedes it — that row really does rewrite the transcript", () => {
-    const compacted = session({
+  it("stands beside the summary row of a chat compacted before checkpoints did it", () => {
+    const old = session({
       messages: [
-        msg("assistant", "x"), // placeholder, replaced below
+        { role: "system", content: `${COMPACTION_PREFIX} earlier turns]\nthe gist` } as ChatCompletionMessageParam,
+        ...session().messages,
       ],
-      compactionCheckpoint: { summary: "auto gist", coversThrough: 1 },
+      compactionCheckpoint: { summary: "the gist, and the first thing", coversThrough: 3 },
     });
-    // The compact route's shape: a leading system row carrying the marker.
-    compacted.messages = [
-      { role: "system", content: `${COMPACTION_PREFIX} earlier turns]\nthe gist` } as ChatCompletionMessageParam,
-      msg("user", "after the compact"),
-    ];
-    writeSessionLog(dir, compacted);
+    writeSessionLog(dir, old);
     const back = readSessionLog(dir, "s-check")!;
-    expect(back.compactionCheckpoint, "the checkpoint described a transcript that no longer exists").toBeUndefined();
-    expect(back.messages).toHaveLength(2);
+    expect(back.messages).toEqual(old.messages);
+    expect(back.compactionCheckpoint).toEqual(old.compactionCheckpoint);
   });
 
   it("survives a rewrite that carries it forward", () => {

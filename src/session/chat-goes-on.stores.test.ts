@@ -195,6 +195,7 @@ const STAYS: Record<string, string[]> = {
     "src/anthropic-client/prefix-inputs.ts#lastHead",
     "src/canonical-loop/chat-runner/local-memory-pin.ts#pins",
     "src/canonical-loop/session-baseline.ts#sessions",
+    "src/canonical-loop/session-context-reading.ts#readings",
     "src/context/session-prompt-snapshot.ts#sessionSnapshots",
     "src/local-runtimes/cache.ts#reprobeInflight",
     "src/local-runtimes/residency.ts#lastChatEnded",

@@ -1,10 +1,10 @@
 /**
  * A manual compact holds the session's next turn until it finishes.
  *
- * Compacting (routes/chat/compact-route.ts) reads the transcript, waits
- * seconds for a summary, then saves a rewritten one. A turn that started in
- * between would read the long transcript and save its reply over the
- * compacted one, or be overwritten by it. So a turn waits here, at the very
+ * Compacting (routes/chat/compact-route.ts) reads the chat, waits seconds for a
+ * summary, then saves the chat with it. A turn that started in between would
+ * send the long conversation again, and its save and the compact's could undo
+ * each other. So a turn waits here, at the very
  * start, before it reads anything: the message sent during a compact runs
  * against the compacted chat.
  */

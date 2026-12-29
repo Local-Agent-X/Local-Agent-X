@@ -58,6 +58,7 @@ export function registerWorkerRunnerForServer(deps: WorkerRunnerDeps): void {
         opType: OP_TYPE.appBuilder,
         lane: "background",
       });
+      delete session.compactionCheckpoint; // it stood for rows of the run before
       session.messages = stripEphemeralMessages(result.messages).filter(m => m.role !== "system");
       session.updatedAt = Date.now(); saveSession(session);
       const shortfall = agentRunShortfall(result);

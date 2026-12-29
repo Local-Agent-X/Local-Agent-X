@@ -230,8 +230,9 @@ async function buildAgentRequest(input: AgentRequestInput): Promise<PreparedAgen
   // provider cache missed every turn and a local runtime re-prefilled the whole
   // history. The checkpoint summarises the old part ONCE and reuses those exact
   // bytes until the tail has grown enough to be worth re-cutting
-  // (context-manager/checkpoint-history.ts). A manual /api/compact still
-  // arrives as a leading `system` row in sessionMessages and is left alone.
+  // (context-manager/checkpoint-history.ts). The user's Compact cuts the same
+  // checkpoint; a chat compacted before it did opens on a `system` row, which is
+  // left alone.
   // A local model's window is settled first, so the cut is never made against
   // the unknown-window floor (prepare-request/turn-history.ts).
   end = stepStart("checkpointHistory");

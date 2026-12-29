@@ -41,6 +41,7 @@ import { runChatViaCanonical } from "../src/canonical-loop/chat-runner.js";
 import { recordSessionContextReading } from "../src/canonical-loop/session-context-reading.js";
 import { resetSessionBaselines } from "../src/canonical-loop/session-baseline.js";
 import { ANTHROPIC_ADAPTER_NAME } from "../src/canonical-loop/adapters/anthropic/types.js";
+import { applyCheckpoint } from "../src/context-manager/checkpoint-history.js";
 import type { Op } from "../src/ops/types.js";
 import { SessionStore } from "../src/memory/session-store.js";
 import { createPromptTelemetry, measurePromptSection } from "../src/prompt-telemetry.js";
@@ -178,7 +179,7 @@ describe("GET /api/sessions/<id>/context", () => {
     const { body } = await ask();
     const told: ServerEvent[] = [];
     await emitContextStatus(
-      { cleanHistory: store.load(id)!.messages, model: MODEL, authSource: "oauth", systemPrompt: "", tools: [] } as never,
+      { cleanHistory: applyCheckpoint(store.load(id)!.messages, store.load(id)!.compactionCheckpoint), model: MODEL, authSource: "oauth", systemPrompt: "", tools: [] } as never,
       { chatWs: { emit: () => {} } } as never, id, (ev) => { told.push(ev); },
     );
     expect(body.known).toBe(true);

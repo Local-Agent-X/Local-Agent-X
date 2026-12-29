@@ -104,8 +104,8 @@ export function readSessionLog(dir: string, id: string): Session | null {
     } else if (row.kind === "summary") {
       summaryContent = row.content;
       recentMsgs = [];
-      // A manual compact rewrites what the transcript IS, so any checkpoint
-      // describing the old shape is meaningless.
+      // It stands for the rows before it, and so did a checkpoint read before
+      // it. Only chats compacted before 2026-12-29 hold such a row.
       checkpoint = null;
     } else if (row.kind === "checkpoint") {
       checkpoint = { summary: row.summary, coversThrough: row.coversThrough };
@@ -223,10 +223,8 @@ export function writeSessionLog(dir: string, session: Session): void {
       lines.push(JSON.stringify(row));
     }
   }
-  // A manual /api/compact rewrites what the transcript IS, so a checkpoint
-  // describing the old shape is not carried forward — and must not be written
-  // AFTER the summary row, where the read path would resurrect it.
-  if (!compactionLeader && session.compactionCheckpoint && session.compactionCheckpoint.coversThrough > 0) {
+  // Beside an older chat's summary row too: it counts that row as the first.
+  if (session.compactionCheckpoint && session.compactionCheckpoint.coversThrough > 0) {
     // LAST: it describes a count of the msg rows above it and, unlike a summary
     // row, changes nothing about how they are read.
     const checkpointRow: SessionCheckpointRow = {

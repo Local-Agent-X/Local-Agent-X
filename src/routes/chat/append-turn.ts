@@ -10,7 +10,7 @@ import { stripEphemeralMessages } from "../../providers/sanitize.js";
  * that (2026-11-01); the chat turn appended. Both go through here now.
  *
  * A stored system row is part of the conversation and stays: it is what the
- * chat opens on (the /api/compact summary, the summary a continued chat starts
+ * chat opens on (an /api/compact summary from before 2026-12-29, the summary a continued chat starts
  * from, a handoff brief) and the model's only copy of what came before. A turn
  * never adds one: a run's own system prompt is not conversation. Of the rest,
  * tool rows and any row with text, tool calls or images are kept.

@@ -1,23 +1,23 @@
 /**
- * CLASS INVARIANT: automatic compaction never destroys stored history. Only the
- * user can.
+ * CLASS INVARIANT: no compaction destroys stored history, the user's own
+ * included (the owner's decision, 2026-12-29).
  *
- * Two mechanisms shorten a conversation and they are NOT interchangeable:
+ * Two row kinds have stood for a shortened conversation, and they are NOT
+ * interchangeable:
  *
- *   summary row     — the user asked (/api/compact). Read back, it DROPS every
- *                     msg row before it. The transcript really is shorter now,
- *                     because that is what they asked for.
- *   checkpoint row  — the harness decided the request was getting expensive.
- *                     Every row stays; only the model's view is shortened.
+ *   summary row     — read back, it DROPS every msg row before it. POST
+ *                     /api/compact wrote one until 2026-12-29. Chats compacted
+ *                     then still hold it, so it is read and written back.
+ *   checkpoint row  — every row stays; only the model's view is shortened. What
+ *                     every compaction writes, asked for or not.
  *
  * They differ by one word in a row `kind`, and the failure mode is invisible:
  * a user scrolls up weeks later and their conversation is gone. OpenHands
- * reached the same split independently — their condenser records condensation
- * as an event and never mutates the stored log — which is some evidence this is
- * the right line rather than local taste.
+ * reached the same split independently: their condenser records condensation
+ * as an event and never mutates the stored log.
  *
- * So: nothing on the automatic path may write a summary row, and the only
- * writer of one is the route the user invokes.
+ * So: nothing builds a summary row any more. The compact button's own test
+ * (routes/chat/compact-opening-row.test.ts) holds it to the messages.
  */
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -36,23 +36,21 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 }
 
 /** The marker whose presence at messages[0] makes writeSessionLog emit a
- *  history-dropping summary row. */
-const DESTRUCTIVE_MARKER = "COMPACTION_PREFIX";
+ *  history-dropping summary row: by its name, or written out. */
+const DESTRUCTIVE_MARKERS = ["COMPACTION_PREFIX", "COMPACTED CONTEXT"];
 
 /** Comments discuss the marker freely; only CODE that reaches for it counts. */
 function stripComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
 }
 
-describe("only the user's own compact may shorten the transcript", () => {
-  it("nothing outside the compact route builds a COMPACTION_PREFIX row", () => {
-    // Writers, not readers: code that only has to recognise an existing
-    // compaction (retract-last-turn, the session log, append-turn, chat-title)
-    // asks isCompactionSummaryText in types.ts and never holds the marker.
+describe("no compaction shortens the transcript", () => {
+  it("nothing builds a history-dropping row", () => {
+    // Readers of an old chat's summary (retract-last-turn, the session log,
+    // append-turn, chat-title) ask isCompactionSummaryText and never hold the marker.
     const ALLOWED = new Set([
-      "routes/chat/compact-route.ts",     // the user invoked it
-      "types.ts",                          // declares the constant and the check readers use
-      "canonical-loop/chat-runner/create-op.ts", // folds an existing one into the prompt
+      "types.ts", // declares the marker and the check readers use
+      "harness-text.ts", // a pattern that takes the marker out of a reply that copied it
     ]);
     const offenders: string[] = [];
     for (const file of sourceFiles(SRC)) {
@@ -60,27 +58,29 @@ describe("only the user's own compact may shorten the transcript", () => {
       if (ALLOWED.has(rel)) continue;
       // Comments discuss the marker freely — only CODE that reaches for it counts.
       const source = stripComments(readFileSync(file, "utf8"));
-      if (source.includes(DESTRUCTIVE_MARKER)) offenders.push(rel);
+      if (DESTRUCTIVE_MARKERS.some((marker) => source.includes(marker))) offenders.push(rel);
     }
     expect(
       offenders,
       `these reach for the history-DROPPING compaction marker: ${offenders.join(", ")}. ` +
-        "Automatic compaction uses a checkpoint row (context-manager/checkpoint-history.ts), which keeps every " +
+        "Compaction uses a checkpoint row (context-manager/checkpoint-history.ts), which keeps every " +
         "message and shortens only what the model is sent. A summary row deletes the user's transcript.",
     ).toEqual([]);
   });
 
-  it("the automatic path writes checkpoints, and checkpoints keep everything", async () => {
-    const { checkpointedHistory } = await import("../context-manager/checkpoint-history.js");
-    const source = readFileSync(join(SRC, "context-manager/checkpoint-history.ts"), "utf8");
-    expect(source).not.toContain(DESTRUCTIVE_MARKER);
-    expect(typeof checkpointedHistory).toBe("function");
+  it("the compact route and the checkpoint never write a chat's messages", () => {
+    for (const rel of ["routes/chat/compact-route.ts", "context-manager/checkpoint-history.ts"]) {
+      const source = stripComments(readFileSync(join(SRC, rel), "utf8"));
+      expect(source, rel).not.toMatch(/\.messages\s*=[^=]|\.messages\.(?:splice|pop|shift|push|unshift|length\s*=)/);
+    }
   });
 
   it("the session log only emits a summary row for a transcript that already leads with one", () => {
+    const writers = sourceFiles(SRC).filter((file) => /kind: "summary",/.test(stripComments(readFileSync(file, "utf8"))));
+    expect(writers.map((file) => relative(SRC, file).split(sep).join("/"))).toEqual(["memory/session-message-log.ts"]);
     const source = readFileSync(join(SRC, "memory/session-message-log.ts"), "utf8");
     // The guard: a summary row is written ONLY when messages[0] already carries
-    // the marker — i.e. the caller handed over an already-compacted transcript.
+    // the marker — i.e. the chat was compacted before 2026-12-29.
     expect(source).toContain("const compactionLeader =");
     expect(source).toContain("if (compactionLeader) {");
   });

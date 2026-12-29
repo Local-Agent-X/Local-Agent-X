@@ -19,6 +19,7 @@ import { closingAnswerOf } from "../tools/wrap-up.js";
 import { warmModel } from "../local-runtimes/residency.js";
 import { createPromptTelemetry } from "../prompt-telemetry.js";
 import { buildVoicePromptSplit } from "./voice-prompt-plan.js";
+import { checkpointStillCovering } from "../context-manager/checkpoint-history.js";
 import { retractLastTurn } from "../memory/retract-last-turn.js";
 import { quietForMs } from "../memory/manager.js";
 import { resolveVoiceModel, voiceMaxTokens, warmLocalVoiceModel } from "./voice-model.js";
@@ -117,7 +118,9 @@ function retractContinuedTurn(session: Session, continuationOf: string): void {
   // The saved row lists the files shared with the words first (withAttachedFiles).
   if (!lastUser || typeof lastUser.content !== "string" || withoutAttachedFiles(lastUser.content) !== continuationOf) return;
   const retracted = retractLastTurn(session.messages, { includeUser: true });
-  if (retracted.removed > 0) session.messages = retracted.messages;
+  if (retracted.removed === 0) return;
+  session.messages = retracted.messages;
+  session.compactionCheckpoint = checkpointStillCovering(session.messages, session.compactionCheckpoint);
 }
 
 export async function setupVoiceWs(deps: {
@@ -194,6 +197,7 @@ export async function setupVoiceWs(deps: {
         message: said,
         continuationOf,
         sessionMessages: session.messages,
+        compactionCheckpoint: session.compactionCheckpoint,
         sessionId,
         config, dataDir,
         memoryIndex, memoryManager, integrations, secretsStore,

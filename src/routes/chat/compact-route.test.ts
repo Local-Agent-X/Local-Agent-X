@@ -1,5 +1,5 @@
-// POST /api/compact never rewrites a transcript a turn is writing, and a
-// turn that starts while it runs waits for the compacted transcript.
+// POST /api/compact never saves a chat a turn is writing, and a turn that
+// starts while it runs waits for the compacted chat.
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { Readable } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -55,22 +55,22 @@ describe("POST /api/compact", () => {
     expect(session.messages).toHaveLength(30);
   });
 
-  it("holds a turn that starts mid-compact until the compacted transcript is saved", async () => {
+  it("holds a turn that starts mid-compact until the compacted chat is saved", async () => {
     let finish!: (s: string) => void;
     state.summary = () => new Promise<string>((r) => { finish = r; });
     const { ctx, save, session } = ctxWith(30);
     const out = res();
     const compacting = handleCompactRoute("POST", url, req({ sessionId: "chat-c" }), out.r, ctx);
     await vi.waitFor(() => expect(isCompactionHeld("chat-c")).toBe(true));
-    let turnSaw = -1;
-    const turn = settleCompaction("chat-c").then(() => { turnSaw = session.messages.length; });
+    let turnSaw: unknown = "nothing yet";
+    const turn = settleCompaction("chat-c").then(() => { turnSaw = (session as { compactionCheckpoint?: unknown }).compactionCheckpoint; });
     await Promise.resolve();
-    expect(turnSaw).toBe(-1);
+    expect(turnSaw).toBe("nothing yet");
     finish("the summary");
     await Promise.all([compacting, turn]);
     expect(save).toHaveBeenCalledOnce();
     expect(out.body()).toMatchObject({ ok: true });
-    expect(turnSaw).toBe(session.messages.length);
-    expect(turnSaw).toBeLessThan(30);
+    expect(turnSaw).toEqual({ summary: "the summary", coversThrough: 10 });
+    expect(session.messages).toHaveLength(30);
   });
 });

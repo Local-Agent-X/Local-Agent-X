@@ -15,7 +15,7 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { AgentRequestInput } from "../types.js";
 import type { CheckpointedHistory } from "../../context-manager/checkpoint-history.js";
-import { checkpointedHistory } from "../../context-manager/checkpoint-history.js";
+import { checkpointedHistory, rowsSinceCheckpoint } from "../../context-manager/checkpoint-history.js";
 import { effectiveContextWindow } from "../../context-manager/effective-window.js";
 import { resolveContextWindow } from "../../context-manager/model-windows.js";
 import { cutOpeningRow, DEFAULT_CARRY_CHARS, leadingSystemRows } from "../../context-manager/opening-rows.js";
@@ -27,8 +27,10 @@ export async function turnHistory(
   resolved: { provider: string; model: string },
 ): Promise<CheckpointedHistory> {
   const sanitized = sanitizeHistory(input.sessionMessages);
-  // Explicit caller cap (voice, sub-agents): no window involved.
-  if (input.maxHistory) return { messages: lastRows(sanitized, input.maxHistory) };
+  // Explicit caller cap (a messaging channel, an app's chat, a peer): no window
+  // involved. What a checkpoint says of the older rows opens the view, as an
+  // opening row does.
+  if (input.maxHistory) return { messages: lastRows(rowsSinceCheckpoint(sanitized, input.compactionCheckpoint), input.maxHistory) };
   if (resolved.provider === "local") await settleLocalModelWindow(resolved.model);
   const { provenance } = resolveContextWindow(resolved.model);
   // The system prompt and tools this session's requests were measured to

@@ -39,7 +39,7 @@ it("marks them, and leaves the user's own as they were", async () => {
   const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ sessionId: "chat-a" }))]), { headers: {}, socket: { remoteAddress: "127.0.0.1" } }) as unknown as IncomingMessage;
   await handleCompactRoute("POST", new URL("http://x/api/compact"), req, res, ctx);
   expect(JSON.parse(sent)).toMatchObject({ ok: true });
-  const digest = String(store.load("chat-a")!.messages[0].content).split("\n").slice(1, 13);
+  const digest = store.load("chat-a")!.compactionCheckpoint!.summary.split("\n").slice(0, 12);
   expect(digest).toEqual([
     "[sent by the app, not the user] Repaint the poster", "[Agent] Done.",
     "[user] Which berth floods?", "[sent by the app, not the user] [a file note]", "[Agent] Done.",

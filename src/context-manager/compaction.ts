@@ -35,8 +35,8 @@ Rules:
  * null when the call is disabled (LAX_LLM_COMPACTION), times out, or fails, so
  * callers can fall back without ever blocking the loop. This is THE compaction
  * primitive — consumed by the canonical loop's history compaction
- * (turn-loop/compact-history.ts), the chat-lane digest (providers/sanitize.ts),
- * and the /api/compact route.
+ * (turn-loop/compact-history.ts), a chat's checkpoint, cut by the harness or by
+ * the user's Compact (checkpoint-history.ts), and a chat continued in a new one.
  *
  * A handoff brief the chat opened on comes back in front of the summary, whole
  * or cut to `carryChars` (opening-rows.ts).

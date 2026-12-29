@@ -158,7 +158,7 @@ describe("a shop's body from a file", () => {
     expect(gone.asked).toEqual(["money"]);
     holds("mutation { refundCreate(input: {}) { refund { id } } }");
     // It turned up since: nobody was shown it, so it is not sent.
-    expect(bodyFromFile(gone.args, "file-body")).toEqual({ error: expect.stringContaining("Could not read body_file") });
+    expect(bodyFromFile(gone.args, "file-body")).toEqual({ error: expect.stringContaining("Could not read body_file"), why: "unread" });
     const both = await gate({ body: "x" });
     expect(both.asked).toEqual(["money"]);
     expect(bodyFromFile(both.args, "file-body")).toHaveProperty("error");
@@ -190,6 +190,14 @@ describe("a payment from a file", () => {
     expect(heldBodyShown(judged().args)).not.toContain("4eC39HqLyjWDarjtT1zdp7dc");
     rmSync(join(dir, "refund.txt"));
     expect(heldBodyShown(judged().args)).toContain("can't be read now");
+  });
+
+  it("says why nothing would be sent, when that is so", () => {
+    holds("charge=ch_1&amount=5000");
+    const both = heldBodyShown(judged({ body: "amount=1" }).args);
+    expect(both).toBe(`It gives a body of its own and "${join(dir, "refund.txt")}" to send as well, so it would be refused: it can send only one of them.`);
+    holds("x".repeat(10 * 1024 * 1024 + 1));
+    expect(heldBodyShown(judged().args)).toBe(`"${join(dir, "refund.txt")}" is larger than the 10 MB it can send, so it would be refused.`);
   });
 
   it("a yes to one text is not a yes to another", () => {

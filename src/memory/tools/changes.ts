@@ -4,6 +4,7 @@
  * changed, who changed it and why, and undo it. Two tools: memory_changes
  * only reads, so its list always reaches the model; memory_undo writes.
  */
+import type { ConfirmContext } from "../../types.js";
 import type { MemoryIndex } from "../index.js";
 import type { FactEvent } from "../fact-events.js";
 import { localDate } from "../retrieval-format.js";
@@ -68,10 +69,12 @@ export function createUndoTool(memory: MemoryIndex) {
       properties: { change: { type: "number", description: "The change number to undo" } },
       required: ["change"],
     },
-    confirmWithUser: (args: Record<string, unknown>, { userText }: { userText: string }) =>
-      !ASKED_TO_UNDO.test(userText)
-        ? `The agent wants to undo memory change #${Number(args.change)}. Approve only if you want that change reversed.`
-        : null,
+    confirmWithUser: (args: Record<string, unknown>, { userText, onlyIn }: ConfirmContext) => {
+      if (ASKED_TO_UNDO.test(userText)) return null;
+      const where = onlyIn?.((text) => ASKED_TO_UNDO.test(text));
+      return `The agent wants to undo memory change #${Number(args.change)}. `
+        + `${where ? `The words asking for that are only in ${where}. ` : ""}Approve only if you want that change reversed.`;
+    },
     async execute(args: Record<string, unknown>) {
       const change = Number(args.change);
       if (!Number.isInteger(change)) return { content: "change must be a change number from memory_changes", isError: true };

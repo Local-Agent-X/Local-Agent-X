@@ -55,6 +55,7 @@ import { andList } from "./approval-card-text.js";
 import { agentMadeFolderHoldsOnlyNew } from "./agent-made-folder.js";
 import { disposableFileDeletes } from "./disposable-tree-delete.js";
 import { filesNamedIn } from "./file-names-in-text.js";
+import { ownerMayWrite } from "./owner-may-write.js";
 import { trashedTarget } from "./trashed-target.js";
 import { isTaskArtifact } from "../data-lineage/task-artifacts.js";
 import type { ToolDefinition } from "../types.js";
@@ -191,7 +192,7 @@ type RowNames<T> = RowParts<(thing: T) => boolean>;
 
 /** Null for a row that is no person's message. The record is read before any mark in
  *  the text: a message someone else sent is theirs, whatever it quotes. */
-function rowWords(row: ChatCompletionMessageParam): RowParts<string> | null {
+export function rowWords(row: ChatCompletionMessageParam): RowParts<string> | null {
   if (row.role !== "user" || typeof row.content !== "string" || isHarnessRow(row)) return null;
   const whole = row.content;
   const by = sentByOf(row);
@@ -231,7 +232,7 @@ function outsideClosedPastes(text: string): string[] {
 /** Whether someone other than the owner sent the message this turn answers: by the
  *  turn's record while it runs, by the form a peer's message is wrapped in, or, once
  *  the turn's record is gone, by the record on `newest`, its row. */
-function otherOpensTurn(ctx: Pick<TypedIn, "priorMessages" | "sessionId">, newest: ChatCompletionMessageParam | undefined): boolean {
+export function otherOpensTurn(ctx: Pick<TypedIn, "priorMessages" | "sessionId">, newest: ChatCompletionMessageParam | undefined): boolean {
   const starter = turnStarterOf(ctx.sessionId);
   return starter?.who === "other" || outsideMessageOpensTurn(ctx.priorMessages) || (!starter && sentByOf(newest)?.who === "other");
 }
@@ -267,7 +268,7 @@ type TypedIn = { priorMessages?: readonly ChatCompletionMessageParam[]; callCont
  * protocol the app put around it. A paste is not typing: it may be a web page.
  */
 function typedMessages(ctx: TypedIn): Typed {
-  if (ctx.callContext === "delegated" || ctx.callContext === "cron" || ctx.runId !== undefined) return { turn: [], chat: () => [] };
+  if (!ownerMayWrite(ctx)) return { turn: [], chat: () => [] };
   const midRun = typedMidTurnOf(ctx.operationId);
   // Read whole for outside text, as an opening message is, whichever pieces were typed.
   const midRunWords = midRun.map(({ text, parts }) => (wordsIn(text) ? said(parts, true) : []));

@@ -14,6 +14,7 @@
  * is stale. Shall I run the tests?") is not consent to delete it.
  */
 import type { ChatCompletionMessageParam, ChatCompletionMessageToolCall } from "openai/resources/chat/completions.js";
+import { newestOwnWords } from "./newest-own-words.js";
 import { currentHumanText } from "./unnamed-delete-gate.js";
 import { splitShellSegments, tokenizeCommand } from "../security/layer/shell-lex.js";
 import { isAppWritten, isHarnessRow } from "../harness-rows.js";
@@ -22,9 +23,11 @@ import { askedQuestionOf, closesTurn, type AskedQuestion } from "../tool-registr
 /** What was said around this call: the user's latest message and the
  *  agent's words it answered, absent when the rows do not say which those
  *  are. `onCard`: they are a question only a tool's own box showed (wrap_up),
- *  in no text of the agent's. */
+ *  in no text of the agent's. `typed`: what the user wrote themselves of `user`,
+ *  where that is not all of it. */
 export interface ChatTurn {
   user: string;
+  typed?: string;
   assistant?: string;
   onCard?: true;
 }
@@ -97,8 +100,15 @@ function turnClosedOn(rows: readonly ChatCompletionMessageParam[], end: number):
   return { text: texts[0] };
 }
 
-/** The user's latest message and the agent's words it answered. */
+/** The user's latest message and the agent's words it answered. A button's words are
+ *  the answer the user pressed. */
 export function chatTurnOf(priorMessages: readonly ChatCompletionMessageParam[] | undefined): ChatTurn {
+  const turn = exchangeOf(priorMessages);
+  const typed = newestOwnWords(priorMessages);
+  return typed === null || typed.trim() === turn.user.trim() ? turn : { ...turn, typed };
+}
+
+function exchangeOf(priorMessages: readonly ChatCompletionMessageParam[] | undefined): ChatTurn {
   const user = currentHumanText(priorMessages);
   if (!user || !priorMessages) return { user };
   let i = priorMessages.length - 1;
@@ -205,6 +215,8 @@ function asksToRun(message: string, command: string, targets: readonly string[])
 
 export function consentedInChat(command: string, said: ChatTurn | undefined): boolean {
   if (!said || !YES.test(said.user) || HEDGE.test(said.user)) return false;
+  // The yes is in what they wrote, not in a paste or in text the app put beside it.
+  if (said.typed !== undefined && !YES.test(said.typed)) return false;
   if (UNJUDGED_LETTER.test(said.user)) return false;
   if (NEGATED.test(said.user) || CONDITION.test(said.user)) return false;
   // The box's question was never read for consent, only the prose around it.

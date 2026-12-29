@@ -24,7 +24,9 @@ import { workspaceRoot } from "../config.js";
 import { createLogger } from "../logger.js";
 import { shellCreateTargets, shellNamedPaths } from "./create-target-path.js";
 import { cwdOf } from "./internal-args.js";
-import { currentHumanText, userNamedFile } from "./unnamed-delete-gate.js";
+import { filesNamedIn } from "./file-names-in-text.js";
+import { ownerMayWrite } from "./owner-may-write.js";
+import { currentHumanText, ownerNaming } from "./unnamed-delete-gate.js";
 import type { Phase, ToolCallContext } from "./context.js";
 import { CONTINUE } from "./context.js";
 
@@ -99,22 +101,22 @@ const pathKey = (p: string): string => (process.platform === "win32" ? resolve(p
 /** How each captured file's bytes are kept (autonomy/rollback.ts CaptureKeep).
  *  A credential file — by its path or its contents, the egress guard's own
  *  judgment (data-lineage/paths.ts isCredentialShapedFile) — is never copied
- *  aside in plaintext: deleted by name at the user's word, nothing is kept
- *  (`final`); changed or deleted by the agent on its own, the copy is sealed
+ *  aside in plaintext: deleted by a name the user wrote themselves, nothing is
+ *  kept (`final`); changed or deleted by the agent on its own, the copy is sealed
  *  and short-lived (`seal`). Peter, 2026-11-08, after a downloaded key's
  *  private key sat in the rollback store for hours after its delete. */
-function keepFor(ctx: ToolCallContext, path: string, deletes: ReadonlySet<string>, humanText: string): CaptureKeep {
+function keepFor(path: string, deletes: ReadonlySet<string>, named: (path: string) => boolean): CaptureKeep {
   if (!isCredentialShapedFile(path)) return "copy";
-  return deletes.has(pathKey(path)) && userNamedFile(humanText, path) ? "final" : "seal";
+  return deletes.has(pathKey(path)) && named(path) ? "final" : "seal";
 }
 
 function capturePaths(ctx: ToolCallContext): CapturePath[] {
   const paths = [...new Set([...fileToolPaths(ctx), ...shellPaths(ctx)])];
   if (paths.length === 0) return [];
   const deletes = deletePaths(ctx);
-  const humanText = currentHumanText(ctx.priorMessages);
+  const named = ownerMayWrite(ctx) ? ownerNaming(ctx, "newest", filesNamedIn).named : filesNamedIn(currentHumanText(ctx.priorMessages));
   return paths.map((path) => {
-    const keep = keepFor(ctx, path, deletes, humanText);
+    const keep = keepFor(path, deletes, named);
     return keep === "copy" ? path : { path, keep };
   });
 }

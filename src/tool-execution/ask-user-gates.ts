@@ -21,7 +21,8 @@
  * its own preview: "I shouldn't have to approve cards on an autonomous build."
  */
 import type { ToolCallContext } from "./context.js";
-import { currentHumanText, ownerTypedPieces } from "./unnamed-delete-gate.js";
+import { currentHumanText, ownerNaming, ownerTypedPieces } from "./unnamed-delete-gate.js";
+import { ownerMayWrite } from "./owner-may-write.js";
 import { privateContentGate } from "./private-content-gate.js";
 import { figureCheckSendGate } from "./figure-check-send-gate.js";
 import { controlFileGate } from "./control-file-gate.js";
@@ -40,9 +41,18 @@ export function handlerConfirmGate(ctx: Pick<ToolCallContext, "tc" | "args" | "s
 }
 
 /** Only the tool can see what a call would touch — which fact a substring
- *  selects and whose it is — so the tool says why this one needs the user. */
+ *  selects and whose it is — so the tool says why this one needs the user. It is
+ *  told what the user wrote themselves this turn, and can ask where else in the
+ *  chat something stands, for its card. */
 export async function toolConfirmationGate(ctx: Pick<ToolCallContext, "tool" | "args" | "priorMessages" | "policyApprovalReason" | "callContext" | "runId" | "sessionId" | "operationId">): Promise<void> {
-  const reason = await ctx.tool?.confirmWithUser?.(ctx.args, { userText: currentHumanText(ctx.priorMessages), typed: ownerTypedPieces(ctx, "turn") });
+  if (!ctx.tool?.confirmWithUser) return;
+  const typed = ownerTypedPieces(ctx, "turn");
+  const theirs = ownerMayWrite(ctx);
+  const reason = await ctx.tool.confirmWithUser(ctx.args, {
+    typed,
+    userText: theirs ? typed.join("\n") : currentHumanText(ctx.priorMessages),
+    onlyIn: (found) => (theirs ? ownerNaming<typeof found>(ctx, "newest", (text) => (test) => test(text)).onlyIn([found]).get(found) : undefined),
+  });
   if (!reason) return;
   addApprovalReason(ctx, reason);
 }

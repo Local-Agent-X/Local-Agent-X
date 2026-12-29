@@ -4,6 +4,7 @@
  * "Told by the user" is isUserReported, quoted or paraphrased, or a row with
  * no recorded origin. A fact a model wrote on its own account asks nothing.
  */
+import type { ConfirmContext } from "../../types.js";
 import type { MemoryIndex } from "../index.js";
 import type { RetainedFact } from "../types.js";
 import { displayContent, parseFactLine } from "../utils.js";
@@ -11,7 +12,7 @@ import { localDate } from "../retrieval-format.js";
 import { isUserReported } from "../fact-provenance-label.js";
 import { quoteMatcher, sameWords, whatIsNew } from "../owner-quote.js";
 
-type Confirm = (args: Record<string, unknown>, ctx: { typed?: readonly string[] }) => string | null;
+type Confirm = (args: Record<string, unknown>, ctx: ConfirmContext) => string | null;
 
 function userTold(memory: MemoryIndex, query: string): RetainedFact | null {
   const { fact } = memory.findOneFact(query);
@@ -44,7 +45,7 @@ export function confirmForget(memory: MemoryIndex): Confirm {
  * that only leaves something out too.
  */
 export function confirmUpdate(memory: MemoryIndex): Confirm {
-  return (args, { typed = [] }) => {
+  return (args, { typed = [], onlyIn }) => {
     const query = String(args.query || "").trim();
     const content = String(args.content || "").trim();
     if (!query || !content) return null;
@@ -54,8 +55,9 @@ export function confirmUpdate(memory: MemoryIndex): Confirm {
     if (!fact || sameWords(fact.content, next)) return null;
     const added = whatIsNew(fact.content, next);
     if (added && quoteMatcher(typed)(added)) return null;
+    const where = added ? onlyIn?.((text) => quoteMatcher([text])(added)) : undefined;
     return `The agent wants to change something you told it: ${quoted(fact)} → "${content.slice(0, 160)}". `
-      + `${added ? `"${added.slice(0, 160)}" is not in your last message, word for word.` : "It takes something out and adds nothing."} `
+      + `${added ? `"${added.slice(0, 160)}" is not in your last message, word for word${where ? `: it is only in ${where}` : ""}.` : "It takes something out and adds nothing."} `
       + "Approve only if this is the correction you meant.";
   };
 }

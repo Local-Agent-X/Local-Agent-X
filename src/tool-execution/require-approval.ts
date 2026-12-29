@@ -54,6 +54,7 @@ import { approvalCardText } from "./approval-card-text.js";
 import { publishReviewGate } from "./publish-review-gate.js";
 import { reviewCardContext, reviewNoteForModel, reviewPreview } from "./publish-review-text.js";
 import { rememberApprovedPrivateShares } from "./private-content-gate.js";
+import { rememberApprovedControlFiles } from "./control-file-gate.js";
 import type { Decision } from "../autonomy/profiles.js";
 import { driveSpeaksFor } from "../drive-mode/index.js";
 
@@ -111,6 +112,12 @@ function whyAPersonIsAsked(ctx: Parameters<Phase>[0], promotion: boolean, destru
   if (promotion) return "risky content cannot become durable memory without explicit user approval";
   if (ctx.policyApprovalReason) return ctx.policyApprovalReason;
   return destructive ? `irreversible operation (${destructive}) needs confirmation` : "the active autonomy profile says ask";
+}
+
+/** What the yes to this card settles for the calls after it. */
+function rememberTheYes(ctx: Parameters<Phase>[0]): void {
+  rememberApprovedPrivateShares(ctx);
+  rememberApprovedControlFiles(ctx);
 }
 
 /** One log line per card, naming the gate that asked and never the call's
@@ -422,7 +429,7 @@ export const requireApprovalPhase: Phase = async (ctx) => {
   if (outcome.approved) {
     ctx.approvedByUser = true;
     if (promotion) acceptedSave(ctx, promotion, outcome, card);
-    rememberApprovedPrivateShares(ctx);
+    rememberTheYes(ctx);
     return CONTINUE;
   }
 

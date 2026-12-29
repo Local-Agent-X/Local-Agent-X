@@ -26,6 +26,19 @@ export interface ToolEffect {
   operationKey?: string;
 }
 
+/** What the user wrote, for a tool that says why a call needs them (confirmWithUser). */
+export interface ConfirmContext {
+  /** What they typed or said this turn, in the stretches they wrote it in: no paste,
+   *  and nothing the page, the app or anyone else put there. None in a job's or a
+   *  worker's run, whose message is a task. */
+  typed?: readonly string[];
+  /** `typed` as one text; in a job's or a worker's run, the task. */
+  userText: string;
+  /** For the card: where in the chat a text `found` holds of stands, when they never
+   *  wrote one themselves ("text you pasted"). Undefined when it stands nowhere. */
+  onlyIn?: (found: (text: string) => boolean) => string | undefined;
+}
+
 export interface ToolDefinition {
   name: string;
   description: string;
@@ -63,7 +76,7 @@ export interface ToolDefinition {
    * central name→predicate table.
    */
   available?: () => boolean;
-  confirmWithUser?: (args: Record<string, unknown>, ctx: { userText: string; typed?: readonly string[] }) => string | null | Promise<string | null>; // why THIS call needs the user's OK (ask-user-gates.ts). `typed`: what the owner typed or said this turn, no paste
+  confirmWithUser?: (args: Record<string, unknown>, ctx: ConfirmContext) => string | null | Promise<string | null>; // why THIS call needs the user's OK (ask-user-gates.ts)
   /** How this call reads on the approval card and the tool_start event
    *  (tool-execution/approval-context.ts), when `name: {args}` would not say
    *  what it does. Absent: that generic line. A shell command is summarized

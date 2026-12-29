@@ -208,14 +208,15 @@ export async function checkpointedHistory(
 /**
  * Where a compact by hand cuts: the newest MANUAL_COMPACT_KEEP_RECENT rows stay
  * (at least five, in a short chat), from the next user message on. With none
- * among them, from the next row that is no tool's result: a result is never sent
- * without its call. Null when the checkpoint already covers that much.
+ * among them, from the next row that is no tool's result, and with none of those
+ * either, from the call before: a result is never kept without its call. Null when the checkpoint already covers that much.
  */
 export function manualCut(messages: ChatCompletionMessageParam[], checkpoint: Checkpoint | undefined): number | null {
   const keep = Math.min(MANUAL_COMPACT_KEEP_RECENT, Math.max(5, messages.length - 5));
   const start = Math.max(0, messages.length - keep);
   const next = (is: (m: ChatCompletionMessageParam) => boolean): number => messages.findIndex((m, i) => i >= start && is(m));
-  const cut = [next((m) => m.role === "user"), next((m) => m.role !== "tool"), start].find((i) => i !== -1)!;
+  const cut = [next((m) => m.role === "user"), next((m) => m.role !== "tool")].find((i) => i !== -1)
+    ?? messages.findLastIndex((m) => m.role !== "tool");
   return cut > (covers(messages, checkpoint) ? checkpoint.coversThrough : 0) ? cut : null;
 }
 

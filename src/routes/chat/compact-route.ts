@@ -9,7 +9,7 @@ import type { Session } from "../../types.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import { broadcastAll } from "../../chat-ws/broadcast.js";
 import { forgetSessionContextReading } from "../../canonical-loop/public/context-reading.js";
-import { COMPACT_TURN_RUNNING, NOTHING_OLDER, compactRefusal } from "../../session/compact-refusal.js";
+import { COMPACT_TURN_RUNNING, compactRefusal, nothingOlder } from "../../session/compact-refusal.js";
 import { holdTurnsDuring } from "../../session/compaction-hold.js";
 import { hasActiveTurn } from "../../session/turn-lock.js";
 
@@ -63,7 +63,7 @@ async function compactSession(ctx: ServerContext, sessionId: string): Promise<Re
   // The rows a request is made of, which is what a checkpoint counts.
   const sent = sanitizeHistory(copied);
   const checkpoint = await checkpointByHand(sent, compactionCheckpoint, sessionId);
-  if (!checkpoint) return { ok: false, reason: NOTHING_OLDER };
+  if (!checkpoint) return { ok: false, reason: nothingOlder(compactionCheckpoint) };
   // The summary takes seconds; a turn started meanwhile owns the chat.
   await ctx.flushSession(sessionId);
   if (hasActiveTurn(sessionId)) return { ok: false, reason: COMPACT_TURN_RUNNING };

@@ -45,7 +45,7 @@ import { ANTHROPIC_ADAPTER_NAME } from "../src/canonical-loop/adapters/anthropic
 import { applyCheckpoint, checkpointedHistory } from "../src/context-manager/checkpoint-history.js";
 import { effectiveContextWindow } from "../src/context-manager/effective-window.js";
 import { PROVIDER_IDS, type ProviderId } from "../src/providers/provider-ids.js";
-import { NOTHING_OLDER } from "../src/session/compact-refusal.js";
+import { nothingOlder } from "../src/session/compact-refusal.js";
 import type { Op } from "../src/ops/types.js";
 import { SessionStore } from "../src/memory/session-store.js";
 import { createPromptTelemetry, measurePromptSection } from "../src/prompt-telemetry.js";
@@ -230,7 +230,7 @@ describe("GET /api/sessions/<id>/context", () => {
       saved(60);
       await startOfTurn("anthropic");
       await compact();
-      expect((await ask()).body).toEqual({ known: false, model: MODEL, turnRunning: false, compacting: false, canCompact: false, reason: NOTHING_OLDER });
+      expect((await ask()).body).toEqual({ known: false, model: MODEL, turnRunning: false, compacting: false, canCompact: false, reason: nothingOlder({ summary: "", coversThrough: 1 }) });
     });
 
     it("is of the model it was estimated for only, and gone with the app", async () => {

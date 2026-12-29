@@ -142,6 +142,15 @@ describe("where the cut falls", () => {
     expect(rows[cut].role).toBe("assistant");
   });
 
+  it("before the call, when all that is kept are results of its calls", () => {
+    for (const n of [6, 24]) {
+      const ids = Array.from({ length: n }, (_, i) => `p${i}`);
+      const calls = { ...call("p0"), tool_calls: ids.flatMap((id) => (call(id) as { tool_calls: object[] }).tool_calls) } as Row;
+      const rows = sanitizeHistory([...talk(2), { role: "user", content: "do it" }, calls, ...ids.map(result)]);
+      expect(rows[manualCut(rows, undefined)!], `${n} calls`).toMatchObject({ role: "assistant", tool_calls: { length: n } });
+    }
+  });
+
   it("nowhere, when a checkpoint already covers as much", () => {
     expect(manualCut(talk(60), { summary: "s", coversThrough: 52 })).toBeNull();
     expect(manualCut(talk(60), { summary: "s", coversThrough: 40 })).toBeNull();

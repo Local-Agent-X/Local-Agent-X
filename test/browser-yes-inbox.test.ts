@@ -33,6 +33,16 @@ afterEach(() => release());
 
 describe.each(Object.keys(FAKE_BROWSERS))("in %s", (browser) => {
   beforeEach(async () => { fake.manager = await FAKE_BROWSERS[browser](); });
+  it.each([["Order 1001", "Order 1002"], ["Order 1001 $9.00", "Order 2001 $900.00"], ["Order 7, 3 left", "Order 7, 2 left"]])("a yes to Delete in the row %j is not one in %j", async (was, now) => {
+    const rows = (first: string) => { document.body.innerHTML = `<ul><li>${first} <button id="go">Delete</button></li><li>Order 5 <button>Delete</button></li></ul>`; };
+    rows(was);
+    const parked = await run(AGENT_CHAT);
+    rows(now);
+    expect((await run(AGENT_CHAT, yesTo(parked))).needsUser).toBeTruthy();
+    expect(fake.pressed).toEqual([]);
+    await run(AGENT_CHAT, yesTo(parked));
+    expect(fake.pressed).toEqual(["go"]);
+  });
   describe.each([
     ["on a bank's page", "cron-bank", "https://www.chase.com/transfer", "Pay $9.00 to Acme", "Pay $9000.00 to Mallory"],
     ["for a personal agent's message", AGENT_CHAT, "https://mail.test/bob", "Send to Bob", "Send to all 4000 customers"],

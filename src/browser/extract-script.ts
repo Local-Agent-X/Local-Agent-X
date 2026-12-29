@@ -288,7 +288,7 @@ ${LINK_LEAVES}
     const root = entry.alike;
     entry.alike = alike.get(root).get(called(entry));
     if (entry.alike < 2) continue;
-    entry.row = rowContext(elementOf.get(entry));
+    entry.row = rowContext(elementOf.get(entry), true);
     const inRoot = places.get(root) || places.set(root, new Map()).get(root);
     entry.nth = inRoot.get(called(entry)) || 0;
     inRoot.set(called(entry), entry.nth + 1);

@@ -27,11 +27,11 @@ interface PageElement extends PageNode {
   contains(other: PageNode): boolean;
 }
 
-const ROW_CONTEXT = `(el) => {
+const ROW_CONTEXT = `(el, whole) => {
     const spaced = (node) => {
       const pieces = [];
       const walker = (node.ownerDocument || document).createTreeWalker(node, 4);
-      for (let t = walker.nextNode(); t && pieces.length < 40; t = walker.nextNode()) {
+      for (let t = walker.nextNode(); t && (whole || pieces.length < 40); t = walker.nextNode()) {
         if (el.contains(t)) continue;
         const s = (t.nodeValue || '').trim();
         if (s) pieces.push(s);
@@ -41,7 +41,7 @@ const ROW_CONTEXT = `(el) => {
     let node = el.parentElement;
     for (let i = 0; i < 6 && node && node.tagName !== 'BODY'; i++) {
       const rest = spaced(node);
-      if (rest.length >= 3) return rest.slice(0, 60);
+      if (rest.length >= 3) return !whole ? rest.slice(0, 60) : rest.length <= 4000 ? rest : rest.slice(0, 4000) + " … " + rest.length;
       node = node.parentElement;
     }
     return '';
@@ -55,7 +55,8 @@ const ROW_MATCHES = `(row, want) => {
 
 /** The text of the nearest container that has some beyond the control's own:
  *  the row, card or list item the control sits in. Text pieces are joined by
- *  spaces, as a person reads the cells of a row. In-page. */
+ *  spaces, as a person reads the cells of a row; cut to 60 characters, but for a
+ *  comparison of rows (`whole`). In-page. */
 export const rowContextInPage = new Function("el", `return (${ROW_CONTEXT})(el);`) as (el: PageElement) => string;
 
 /** Whether a candidate's row is the row the ref named. A long row text may have

@@ -6,10 +6,11 @@
  * many is what is agreed to. Nor is a clock in the name of any other button, once it
  * was seen to go on by the time that passed.
  */
+import { sumsIn } from "./payment-stated.js";
 import { COMMIT_KINDS } from "../tools/browser-tools/commit-names.js";
 
-/** Declares `onlyMarked(was, now, counts)`, `sameClock(was, now)`, `wentOn(was, now, ms)`
- *  and `butNumbers(text)`. `counts`: a counter in brackets is no part of the name. In-page source. */
+/** Declares `onlyMarked(was, now, counts)`, `sameClock(was, now)`, and
+ *  `wentOn(was, now, ms)`. `counts`: a counter in brackets is no part of the name. In-page source. */
 export const NAME_MARKS = String.raw`
 	const DECORATION = /[\p{Co}\uFE0E\uFE0F\u2022\u00B7\u2219\u25A0-\u25A3\u25AA\u25AB\u25B2-\u25CF\u25E6\u2605\u2606\u2190-\u21FF\u2039\u203A\u00AB\u00BB*\u2026]|\.{3}/gu;
 	const plainName = (name, counts) => (counts ? name.replace(/[([{]\s*\d[\d.,+ ]*[)\]}]/g, " ") : name).replace(DECORATION, " ").replace(/\s+/g, " ").trim().toLowerCase();
@@ -18,7 +19,6 @@ export const NAME_MARKS = String.raw`
 		const plain = plainName(was, counts), before = decorationOf(was), after = decorationOf(now);
 		return /[\p{L}\p{N}]/u.test(plain) && plain === plainName(now, counts) && (!before || !after || before === after);
 	};
-	const butNumbers = (text) => text.replace(/\d+/g, "0").replace(/\s+/g, " ").trim().toLowerCase();
 	const CLOCK = /(?<![\d:])\d{1,2}(?::\d{2}){1,2}(?![\d:])|(?<![\p{L}\p{N}])\d+ ?(?:s|secs?|seconds?)(?![\p{L}\p{N}])|[([{]\s*\d+\s*[)\]}]/giu;
 	const clockOf = (name) => {
 		const found = name.match(CLOCK) || [];
@@ -28,8 +28,8 @@ export const NAME_MARKS = String.raw`
 	const wentOn = (was, now, ms) => sameClock(was, now) && Math.abs(Math.abs(clockOf(was).seconds - clockOf(now).seconds) - ms / 1000) <= 1;
 `;
 
-type InPage = { onlyMarked: (was: string, now: string, counts: boolean) => boolean; sameClock: (was: string, now: string) => boolean; butNumbers: (text: string) => string };
-const inPage = new Function(`${NAME_MARKS} return { onlyMarked, sameClock, butNumbers };`)() as InPage;
+type InPage = { onlyMarked: (was: string, now: string, counts: boolean) => boolean; sameClock: (was: string, now: string) => boolean };
+const inPage = new Function(`${NAME_MARKS} return { onlyMarked, sameClock };`)() as InPage;
 
 /** Whether a press on a control of this name sends, publishes, deletes or pays: a
  *  number in it is part of what is agreed to. */
@@ -43,5 +43,15 @@ export const sameButMarked = (was: string, now: string): boolean => inPage.onlyM
 export const mayTick = (was: string, now: string): boolean => !commitsByName(was) && inPage.sameClock(was, now);
 export const TICK_MS = 1_200;
 
-/** A text without its numbers: "3 left" is "2 left". */
-export const butNumbers = inPage.butNumbers;
+/** Numbers in a row that go on by themselves: a clock time, an age, and a small count of
+ *  what is left or of who is looking. */
+const GOES_ON = new RegExp([
+  String.raw`(?<![\d:])\d{1,2}(?::\d{2}){1,2}(?![\d:])`,
+  String.raw`(?<![\d.,])\d+ ?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|weeks?|months?|years?) ago\b`,
+  String.raw`(?<![\d.,/#-])\d{1,3}(?= (?:(?:people|person|others?|users?) (?:are |is )?)?(?:left|remaining|viewing|watching|looking)\b)`,
+].join("|"), "giu");
+const standing = (row: string): string => JSON.stringify([row.replace(GOES_ON, "0").replace(/\s+/g, " ").trim().toLowerCase(), sumsIn(row)]);
+
+/** Whether a row's text is another only by such numbers. Every other number is part of
+ *  what the row is: a sum, a date, an order's own. */
+export const sameRowGoingOn = (was: string, now: string): boolean => standing(was) === standing(now);

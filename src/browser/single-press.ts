@@ -29,7 +29,7 @@ import type { Page } from "playwright";
 import { currentApprovalWaitMs } from "../approval-wait.js";
 import { bridgeRemainingMs } from "./bridge-deadline.js";
 import { pendingDialogs } from "./dialog-queue.js";
-import { butNumbers } from "./name-marks.js";
+import { sameRowGoingOn } from "./name-marks.js";
 import type { ControlFacts } from "./control-facts.js";
 import { formatDialogs, sanitizeText } from "./observation-format.js";
 import { pressesAreJudged } from "./press-watch.js";
@@ -100,7 +100,7 @@ const landsOn = (control: ControlFacts): ControlFacts[] => control.pressed ?? [c
 /** What tells a control from the others of its name on the page; null when it has none. */
 export function amongAlike(control: ControlFacts | null): unknown {
   const one = control && (landsOn(control)[0] ?? control);
-  return one && (one.alike ?? 1) > 1 ? [one.row === undefined ? null : butNumbers(one.row), one.nth] : null;
+  return one && (one.alike ?? 1) > 1 ? [one.row, one.nth] : null;
 }
 
 /** Records that a person said yes to this call's press on a card. The yes was for
@@ -131,8 +131,8 @@ const flat = (name: string): string => name.replace(/\s+/g, " ").trim().toLowerC
 export const sameName = (a: string, b: string): boolean => flat(a) === flat(b);
 
 /** Two of one name on a page are told apart by the text of their rows: the same
- *  text, and where several rows have it the same place among them. A row whose
- *  numbers alone are others ("3 left") is the same one while it is in its place, there
+ *  text, and where several rows have it the same place among them. A row where only a
+ *  number that goes on by itself is another ("3 left") is the same one while it is in its place, there
  *  are as many, and none has the text it had. Their identifiers must agree. `b` is
  *  what is there now. */
 function sameOfAlike(a: ControlFacts, b: ControlFacts): boolean {
@@ -140,7 +140,7 @@ function sameOfAlike(a: ControlFacts, b: ControlFacts): boolean {
   const sameId = !a.ids?.id || !b.ids?.id || a.ids.id === b.ids.id, rows = b.rows ?? [];
   if (a.row === undefined || b.row === undefined) return a.ids?.id !== undefined && a.ids.id === b.ids?.id;
   if (a.row === b.row) return sameId && (a.nth === b.nth || rows.filter((row) => row === b.row).length === 1);
-  return sameId && butNumbers(a.row) === butNumbers(b.row) && a.nth === b.nth && a.alike === b.alike && !rows.includes(a.row);
+  return sameId && sameRowGoingOn(a.row, b.row) && a.nth === b.nth && a.alike === b.alike && !rows.includes(a.row);
 }
 
 /** The same control, as far as both reads can say: by its whole name, the frame it

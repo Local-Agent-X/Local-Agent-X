@@ -132,10 +132,17 @@ export const LONGER_NAMES = `
 export const longerNamesScript = (words: string): string =>
   `(() => {${PRESSABLE_HELPERS}${USABLE_HELPERS}${LONGER_NAMES} return longerNames([document], ${JSON.stringify(words)}); })()`;
 
-/** The one usable control that is listed by these words, as the list writes them. */
+/** The one usable control these words are the whole name of, as the list writes it; or
+ *  that the list shows cut to exactly these words, when no other begins with them. The
+ *  words themselves are never cut: what they say past the cut tells two apart. */
 export function listedOnceAs(refs: readonly DurableRef[], words: string): DurableRef | undefined {
-  const found = refs.filter((ref) => sameName(listedAs(ref.name), listedAs(words)));
-  return found.length === 1 && !found[0].unusable ? found[0] : undefined;
+  const flat = (name: string): string => sanitizeText(name).replace(/\s+/g, " ").trim().toLowerCase(), meant = flat(words);
+  const wholeOf = (ref: DurableRef): string | undefined => (ref.nameCut ? ref.wholeName : ref.name);
+  const whole = refs.filter((ref) => flat(wholeOf(ref) ?? "") === meant);
+  const begin = refs.filter((ref) => flat(wholeOf(ref) ?? ref.name).startsWith(meant));
+  // Two that are cut to the same words are one in the list, which says how many there are.
+  const found = whole.length > 0 ? whole : begin.filter((ref) => sameName(listedAs(ref.name), meant) && (ref.alike ?? 1) < 2);
+  return found.length === 1 && (whole.length > 0 || begin.length === 1) && !found[0].unusable ? found[0] : undefined;
 }
 
 type Listed = ReadonlyArray<Pick<DurableRef, "id" | "name">>;

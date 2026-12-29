@@ -53,8 +53,8 @@ ${LINK_LEAVES}
 			return own + '|' + shownName(listedName(n, own || (styled ? 'button' : ''), styled).name) === called;
 		});
 		if (alike.length < 2) return {};
-		const rows = alike.slice(0, 200).map(rowContext);
-		return { alike: alike.length, row: rowContext(el), nth: alike.indexOf(el), rows };
+		const rows = alike.slice(0, 200).map((n) => rowContext(n, true));
+		return { alike: alike.length, row: rowContext(el, true), nth: alike.indexOf(el), rows };
 	};
 	const frameAt = (doc) => { try { return doc.defaultView.frameElement ? { frameAt: doc.URL } : {}; } catch (e) { return { frameAt: doc.URL }; } };
 	const factsOf = (el) => {

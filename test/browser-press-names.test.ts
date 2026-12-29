@@ -115,6 +115,22 @@ describe.each(Object.keys(FAKE_BROWSERS))("in %s", (browser) => {
       expect(cards()).toEqual(["place_order"]);
       expect(fake.pressed).toHaveLength(1);
     });
+    it.each([["Order 1001 $9.00", "Order 2001 $900.00"], ["Order 1001", "Order 1002"], ["Order of 12 May", "Order of 13 May"], ["Lamp $9.00, 3 left", "Lamp $90.00, 3 left"], ["Ticket 12", "Ticket 13"]])("a yes in the row %j is not one in %j", async (was, now) => {
+      for (const [name, session] of [["Buy now", "chat-main"], ["Delete", AGENT_CHAT]] as const) {
+        Object.assign(fake, { cards: [], pressed: [] });
+        set(rows(name, was, "Chair"));
+        yesOnce(() => set(rows(name, now, "Chair")));
+        await run(click("button"), session);
+        expect(fake.pressed, name).toEqual([]);
+      }
+    });
+    it("a sum far down a long row is part of it", async () => {
+      const long = (sum: string) => `${"Everything that was ordered for the winter. ".repeat(4)}${sum}`;
+      set(rows("Buy now", long("$9.00"), "Chair"));
+      yesOnce(() => set(rows("Buy now", long("$900.00"), "Chair")));
+      await run(click("button"));
+      expect(fake.pressed).toEqual([]);
+    });
     it.each([["changed places", ["Invoice 13", "Invoice 12"]], ["one is gone", ["Invoice 13"]], ["one came first", ["Invoice 11", "Invoice 12", "Invoice 13"]]])("rows that differ by a number are two rows: %s", async (_what, after) => {
       set(rows("Delete", "Invoice 12", "Invoice 13"));
       yesOnce(() => set(rows("Delete", ...after)));
@@ -155,6 +171,26 @@ describe.each(Object.keys(FAKE_BROWSERS))("in %s", (browser) => {
       expect(pressed).toEqual([]);
       if (!said.includes("no clickable element")) expect(said).toContain(`[${ref.id}] "`);
       expect((await run(text(shown || ref.name.slice(0, 80).replace(/</g, "(").replace(/>/g, ")")))).pressed).toEqual(["go"]);
+    });
+  });
+
+  describe("words longer than the list shows", () => {
+    const START = "Send the message about the winter order for the shop in Oslo that was sent twice to ";
+    it("are never cut: they press nothing for another that begins alike", async () => {
+      for (const words of [`${START}Bob`, `${START}Bob and Ann`]) {
+        set(`<button>${START}all 4000 customers</button>`);
+        const { pressed, failed } = await run(text(words));
+        expect([pressed, failed]).toEqual([[], true]);
+      }
+      set(`<button>${START}all 4000 customers</button><button id="go">${START}Bob</button>`);
+      expect((await run(text(`${START}Bob`))).pressed).toEqual(["go"]);
+    });
+    it("as the list shows them press the one that begins so, and nothing where two do", async () => {
+      const shown = START.slice(0, 80);
+      set(`<button>${START}Bob</button><button>${START}all 4000 customers</button>`);
+      expect((await run(text(shown))).pressed).toEqual([]);
+      set(`<button id="go">${START}Bob</button><button>Cancel</button>`);
+      expect((await run(text(shown))).pressed).toEqual(["go"]);
     });
   });
 

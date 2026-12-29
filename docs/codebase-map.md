@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2877 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2878 non-test source files · 13 oversized · 363 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/util/` | 113 | 5 | S |  |
 | `src/memory/` | 108 | 184 | XL | 1 |
 | `src/data-lineage/` | 84 | 18 | L |  |
-| `src/browser/` | 78 | 141 | XL | 1 |
+| `src/browser/` | 78 | 142 | XL | 1 |
 | `src/agency/` | 75 | 67 | XL |  |
 | `src/chat-ws/` | 68 | 25 | L |  |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
@@ -361,13 +361,11 @@ job. Comments are free: never cut them to fit.
 - `src/approval-manager.ts` — 290+ code lines (cap 350)
 - `src/browser/downloads.ts` — 290+ code lines (cap 350)
 - `src/browser/in-app-backend.ts` — 290+ code lines (cap 350)
-- `src/browser/in-app-resolve-scripts.ts` — 290+ code lines (cap 350)
 - `src/browser/runtime.ts` — 290+ code lines (cap 350)
 - `src/canonical-loop/turn-commit-store.ts` — 290+ code lines (cap 350)
 - `src/codex-client/stream-parse.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/connection.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/manifest.ts` — 290+ code lines (cap 350)
-- `src/memory/index-facts-mutate.ts` — 290+ code lines (cap 350)
 - `src/memory/index-schema-migrations.ts` — 290+ code lines (cap 350)
 - `src/ops/operation-requirements.ts` — 290+ code lines (cap 350)
 - `src/protocols/learned-effectiveness.ts` — 290+ code lines (cap 350)
@@ -384,6 +382,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/runtime-failover.ts` — 280+ code lines (cap 350)
 - `src/memory/auto-extract.ts` — 280+ code lines (cap 350)
+- `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
 - `src/providers/adapters/openai-http.ts` — 280+ code lines (cap 350)
 - `src/screen-stream/session.ts` — 280+ code lines (cap 350)
@@ -416,7 +415,6 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/orchestrator/manager.ts#startOrchestration` — 90+ own code lines (cap 100)
 - `src/autopilot/start.ts#startAutopilot` — 90+ own code lines (cap 100)
 - `src/broker-transport/vendor/chat.ts#parseEvent` — 90+ own code lines (cap 100)
-- `src/browser/in-app-resolve-scripts.ts#textSearchScript` — 90+ own code lines (cap 100)
 - `src/browser/layout-report.ts#buildLayoutReportScript` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic-transport.ts#stream` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic.ts#AnthropicAdapter.runTurn` — 90+ own code lines (cap 100)
@@ -435,7 +433,6 @@ job. Comments are free: never cut them to fit.
 - `src/local-runtimes/certification-runner.ts#runExclusive:callback` — 90+ own code lines (cap 100)
 - `src/memory/auto-extract.ts#autoExtractAndSave` — 90+ own code lines (cap 100)
 - `src/memory/extract.ts#runExtraction` — 90+ own code lines (cap 100)
-- `src/memory/index-facts.ts#retainSmart` — 90+ own code lines (cap 100)
 - `src/memory/tools/facts.ts#remember.execute` — 90+ own code lines (cap 100)
 - `src/memory/tools/save.ts#createSaveTools` — 90+ own code lines (cap 100)
 - `src/memory/tools/save.ts#withProfileWrite:callback@219` — 90+ own code lines (cap 100)
@@ -474,6 +471,7 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/workflow-resolver.ts#candidateFromEvidence` — 80+ own code lines (cap 100)
 - `src/autopilot/loop.ts#runShiftRound` — 80+ own code lines (cap 100)
 - `src/benchmark-longmemeval.ts#main` — 80+ own code lines (cap 100)
+- `src/browser/in-app-resolve-scripts.ts#textSearchScript` — 80+ own code lines (cap 100)
 - `src/browser/observation.ts#ObservationRegistry.reconcileRefs` — 80+ own code lines (cap 100)
 - `src/canonical-loop/adapters/canonical-to-transport.ts#canonicalToTransport` — 80+ own code lines (cap 100)
 - `src/canonical-loop/agent-runner/runtime-surface.ts#rehydrateAgentRuntimeSurface` — 80+ own code lines (cap 100)
@@ -489,6 +487,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/context.ts#buildContextBlockParts` — 80+ own code lines (cap 100)
 - `src/memory/date-parser.ts#findPeriod` — 80+ own code lines (cap 100)
 - `src/memory/index-facts.ts#retain` — 80+ own code lines (cap 100)
+- `src/memory/index-facts.ts#retainSmart` — 80+ own code lines (cap 100)
 - `src/memory/index-search/search.ts#searchInIndex` — 80+ own code lines (cap 100)
 - `src/memory/index-sync.ts#syncIndex` — 80+ own code lines (cap 100)
 - `src/memory/profile-text.ts#dedupeProfileLines` — 80+ own code lines (cap 100)
@@ -611,7 +610,6 @@ job. Comments are free: never cut them to fit.
 - `src/autopilot/round-agent.ts#runAutopilotRound` — 60+ own code lines (cap 100)
 - `src/autopilot/validate.ts#validateRound` — 60+ own code lines (cap 100)
 - `src/broker-transport/vendor/voice.ts#parseVoiceEvent` — 60+ own code lines (cap 100)
-- `src/browser/in-app-resolve-scripts.ts#resolutionScript` — 60+ own code lines (cap 100)
 - `src/browser/secret-capture.ts#createBrowserSecretCaptureTool` — 60+ own code lines (cap 100)
 - `src/browser/secret-capture.ts#withBrowserLock:callback` — 60+ own code lines (cap 100)
 - `src/canonical-loop/adapters/app-build-smoke-gate.ts#evaluateSmoke` — 60+ own code lines (cap 100)

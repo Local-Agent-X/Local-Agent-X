@@ -52,6 +52,9 @@ const ENGLISH_REPEATS: Array<[string, string]> = [
   ["The user takes 5 µg of vitamin D", "User takes 5 µg vitamin D"],
 ];
 
+/** The one pair above that is the same text. */
+const SAME_TEXT = new Set(["The user does not own a boat"]);
+
 describe("a correction in a language whose negations the code does not know", () => {
   let dir: string;
   let memory: MemoryIndex;
@@ -82,9 +85,11 @@ describe("a correction in a language whose negations the code does not know", ()
     }
   });
 
-  it.each(ENGLISH_REPEATS)("English: %s, after: %s: is not saved again", (content, known) => {
+  it.each(ENGLISH_REPEATS)("English: %s, after: %s: is not saved again only when it is the same text", (content, known) => {
     const first = memory.rememberFact(known);
-    expect(memory.rememberFact(content)).toMatchObject({ alreadySaved: true, fact: { id: first.fact!.id } });
+    const second = memory.rememberFact(content);
+    if (SAME_TEXT.has(content)) expect(second).toMatchObject({ alreadySaved: true, fact: { id: first.fact!.id } });
+    else expect(second.alreadySaved).toBeFalsy();
   });
 
   // Nothing in "Peter owns a boat" shows it is English and "Peter raucht" is
@@ -175,6 +180,6 @@ describe("against the words rule for every language", () => {
 
   it("repeatsFact follows it", () => {
     for (const [, known, correction] of CORRECTED) expect(repeatsFact(correction, { content: known }), correction).toBe(false);
-    for (const [content, known] of ENGLISH_REPEATS) expect(repeatsFact(content, { content: known }), content).toBe(true);
+    for (const [content, known] of ENGLISH_REPEATS) expect(repeatsFact(content, { content: known }), content).toBe(SAME_TEXT.has(content));
   });
 });

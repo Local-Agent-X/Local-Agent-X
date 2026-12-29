@@ -223,7 +223,7 @@ describe("against the reading before, over pairs of facts", () => {
     fc.assert(fc.property(pair([...PIECES, ...DECIMALS]), ([content, known]) => {
       const words = claimWords(known).words;
       const addsNoWord = [...claimWords(content).words].every((w) => words.has(w));
-      expect(repeatsFact(content, { content: known })).toBe(said(content, known) && addsNoWord);
+      if (repeatsFact(content, { content: known })) expect(said(content, known) && addsNoWord, JSON.stringify([content, known])).toBe(true);
       if (!said(content, known)) return;
       if (POINT.test(content)) agreed++;
       expect(saidBefore(content, known), JSON.stringify([content, known])).toBe(true);

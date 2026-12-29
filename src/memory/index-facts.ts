@@ -5,10 +5,11 @@ import { linkFact } from "./fact-links.js";
 import { deriveEntitySlugs, loadKnownEntitySlugs } from "./entity-derive.js";
 
 // Ending a fact's validity, and who may: index-facts-invalidate.ts.
-import { alreadySaid, invalidateFact, resolverMayEnd, savedFromMessage } from "./index-facts-invalidate.js";
+import { invalidateFact, resolverMayEnd, savedFromMessage } from "./index-facts-invalidate.js";
 import { backedSource, fromUntrustedSource, isUnbacked, isUserReported, unbackedSource, type FactSource } from "./fact-provenance-label.js";
 import { sameWords } from "./owner-quote.js";
 import { findResolverCandidates } from "./resolver-candidates.js";
+import { findRepeatOf } from "./fact-repeats.js";
 export { invalidateFact, validityStats, type InvalidationActor } from "./index-facts-invalidate.js";
 
 import { createLogger } from "../logger.js";
@@ -203,7 +204,7 @@ export async function retainSmart(
     if (decision.op === "NOOP") continue;
     // A change the resolver may not make (index-facts-invalidate.ts) ends
     // nothing. The new statement is kept as a fact of its own unless a current
-    // fact already says it: kept unconditionally, a background copy of what
+    // fact it may trust as much is a copy of it (fact-repeats.ts): kept unconditionally, a background copy of what
     // the agent had just saved ("User's cousin Odalys keeps her sailboat …
     // slip 14") became a duplicate that update_fact matched twice or half
     // (fd10f5a4); dropped unconditionally, a sailboat fact the resolver
@@ -216,17 +217,12 @@ export async function retainSmart(
     };
     if ((op === "UPDATE" || op === "DELETE") && decision.targetId !== undefined
       && !resolverMayEnd(db, decision.targetId, replacing)) {
-      if (alreadySaid(parsed.content, candidates)) {
+      if (findRepeatOf(db, hasFts, replacing)) {
         logger.info(`[memory] resolver may not end fact #${decision.targetId}; nothing saved — already stored: ${decision.reason}`);
         continue;
       }
       logger.info(`[memory] resolver may not end fact #${decision.targetId}; saved as a new fact: ${decision.reason}`);
       op = "ADD";
-    }
-
-    if (op === "DELETE" && decision.targetId !== undefined) {
-      invalidateFact(db, decision.targetId, { by: "resolver", reason: `deleted by resolver: ${decision.reason}`, replacing });
-      continue;
     }
 
     const now = Date.now();
@@ -241,7 +237,9 @@ export async function retainSmart(
             opts?.occurredAt ?? null, quote?.text ?? null, quote?.heard ? 1 : null, stored.labelSource ?? null);
       const factId = result.lastInsertRowid as number;
 
-      if (op === "UPDATE" && decision.targetId !== undefined) {
+      // UPDATE or DELETE, the old one stale or false: either way what the new
+      // statement says is the reason, so it is stored and named as such.
+      if (op !== "ADD" && decision.targetId !== undefined) {
         invalidateFact(db, decision.targetId, { by: "resolver", reason: `superseded by ${factId}: ${decision.reason}`, replacedBy: factId, replacing });
         logger.info(`[memory] fact #${decision.targetId} replaced by #${factId}: ${decision.reason}`);
       }

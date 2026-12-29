@@ -37,6 +37,8 @@ const opTask = new Map<string, string>();
  * don't clobber each other's pending state.
  */
 const pendingChatHandlers = new Map<string, number>();
+/** What to run once none is pending any more, per session. */
+const onHandlersDone = new Map<string, Array<() => void>>();
 
 let broadcaster: ((sessionId: string, event: ServerEvent) => void) | null = null;
 let relayWriter: ((sessionId: string, event: ServerEvent) => void) | null = null;
@@ -93,9 +95,18 @@ export function getSessionPersister(): ((sessionId: string, content: string) => 
 // seeded with the recent conversation (context relay). Injected at boot from
 // the server's session store — the ops layer never imports it directly.
 let sessionMessageReader: ((sessionId: string) => ChatCompletionMessageParam[]) | null = null;
+let sessionStampReader: ((sessionId: string) => string | null) | null = null;
 
-export function setSessionMessageReader(fn: (sessionId: string) => ChatCompletionMessageParam[]): void {
+/** `stamp`: changes whenever the saved chat does, without reading it; null for
+ *  a chat that was never saved. */
+export function setSessionMessageReader(fn: (sessionId: string) => ChatCompletionMessageParam[], stamp?: (sessionId: string) => string | null): void {
   sessionMessageReader = fn;
+  sessionStampReader = stamp ?? null;
+}
+
+/** The saved chat's stamp, or undefined when nothing here can tell. */
+export function sessionMessagesStamp(sessionId: string): string | null | undefined {
+  return sessionStampReader?.(sessionId);
 }
 
 /**
@@ -173,8 +184,17 @@ export function markChatHandlerPending(sessionId: string): void {
 export function clearChatHandlerPending(sessionId: string): void {
   if (!sessionId) return;
   const n = (pendingChatHandlers.get(sessionId) || 0) - 1;
-  if (n <= 0) pendingChatHandlers.delete(sessionId);
-  else pendingChatHandlers.set(sessionId, n);
+  if (n > 0) { pendingChatHandlers.set(sessionId, n); return; }
+  pendingChatHandlers.delete(sessionId);
+  const callbacks = onHandlersDone.get(sessionId) ?? [];
+  onHandlersDone.delete(sessionId);
+  for (const cb of callbacks) cb();
+}
+
+/** Run `cb` once the session's last pending chat handler is done, whether its
+ *  turn ran, was refused or failed before it took the turn lock. */
+export function onChatHandlersDone(sessionId: string, cb: () => void): void {
+  onHandlersDone.set(sessionId, [...(onHandlersDone.get(sessionId) ?? []), cb]);
 }
 
 export function hasChatHandlerPending(sessionId: string): boolean {

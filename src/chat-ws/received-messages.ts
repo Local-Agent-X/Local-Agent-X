@@ -11,13 +11,17 @@
 //
 // An id is known from the moment its frame is read until its turn ended and the
 // chat is saved; from then on the saved chat knows it. So a message that was
-// refused, or taken back, can be sent again under its own id.
+// refused, or taken back, can be sent again under its own id. Two kinds leave
+// the saved chat nothing to know them by: one answered without a turn of its
+// own (`messageAnswered`), and one whose turn a restart cut off, which its
+// unfinished op names until the recovered turn is saved.
 
 import type { WebSocket } from "ws";
 import { queuedInjectId } from "../agent-loop/inject-queue.js";
 import { messageIdsOf, parseSentMessageIds, type SentMessageIds } from "../broker-transport/vendor/message-ids.js";
+import { messageOnInterruptedTurn } from "../canonical-loop/public/interrupted-messages.js";
 import { messageProvenance } from "../memory/session-message-provenance.js";
-import { readRecentSessionMessages } from "../ops/session-bridge.js";
+import { readRecentSessionMessages, sessionMessagesStamp } from "../ops/session-bridge.js";
 import { isCompactionHeld } from "../session/compaction-hold.js";
 import type { ServerEvent } from "../types.js";
 import { sendFrame } from "./frames.js";
@@ -26,26 +30,53 @@ import { sendFrame } from "./frames.js";
  *  for, and its message is told of. */
 export const TOLD_WAITING_AFTER_MS = 1_000;
 const MAX_IDS_PER_CHAT = 200;
+/** Chats whose messages are in hand; the one that heard nothing longest goes first. */
+export const MAX_CHATS_IN_HAND = 500;
+const MAX_ANSWERED = 1_000;
+const MAX_SAVED_CHATS_KNOWN = 100;
 
 interface WaitingMessage { ids: string[]; event: ServerEvent; timer?: ReturnType<typeof setTimeout> }
 
-const receivedIds = new Map<string, Set<string>>();
+/** Who follows a message sent twice: `event` hears what its turn says on its
+ *  own transport, `over` that the turn ended or never came. */
+interface MessageFollower { event(event: ServerEvent): void; over(): void }
+interface MessageInHand { started: boolean; followers: Set<MessageFollower> }
+
+const receivedIds = new Map<string, Map<string, MessageInHand>>();
 const waitingMessages = new Map<string, WaitingMessage[]>();
+/** `chat id`s of messages answered with no row in the chat, oldest first. */
+const answeredIds = new Set<string>();
+/** The ids a saved chat holds, as of its file's stamp, so that a new message
+ *  does not cost a read of the whole chat. */
+const savedIdsKnown = new Map<string, { stamp: string; ids: ReadonlySet<string> }>();
+
+function dropOldest(kept: { size: number; keys(): Iterator<string>; delete(key: string): boolean }, max: number): void {
+  while (kept.size > max) kept.delete(kept.keys().next().value!);
+}
 
 /** Note a message as received. False when it was already: it must not run again. */
 export function receiveMessage(sessionId: string, sent: SentMessageIds): boolean {
   const ids = messageIdsOf(sent);
   if (ids.length === 0) return true;
   if (isReceived(sessionId, ids)) return false;
-  const known = receivedIds.get(sessionId) ?? new Set<string>();
-  for (const id of ids) known.add(id);
-  for (const id of known) if (known.size > MAX_IDS_PER_CHAT) known.delete(id);
+  const known = receivedIds.get(sessionId) ?? new Map<string, MessageInHand>();
+  receivedIds.delete(sessionId); // back in as the newest
   receivedIds.set(sessionId, known);
+  const message: MessageInHand = { started: false, followers: new Set() };
+  for (const id of ids) known.set(id, message);
+  if (known.size > MAX_IDS_PER_CHAT) forgetMessage(sessionId, [...known.keys()].slice(0, known.size - MAX_IDS_PER_CHAT));
+  for (const chat of receivedIds.keys()) {
+    if (receivedIds.size <= MAX_CHATS_IN_HAND) break;
+    forgetMessage(chat, [...receivedIds.get(chat)!.keys()]);
+  }
   return true;
 }
 
 function isReceived(sessionId: string, ids: readonly string[]): boolean {
-  return isInHand(sessionId, ids) || savedIds(sessionId).some((id) => ids.includes(id));
+  return isInHand(sessionId, ids)
+    || ids.some((id) => answeredIds.has(`${sessionId} ${id}`))
+    || ids.some((id) => savedIds(sessionId).has(id))
+    || messageOnInterruptedTurn(sessionId, ids);
 }
 
 /** Whether a message under one of these ids is received and not saved with its chat yet. */
@@ -53,15 +84,64 @@ export function isInHand(sessionId: string, ids: readonly string[]): boolean {
   return ids.some((id) => receivedIds.get(sessionId)?.has(id));
 }
 
-const savedIds = (sessionId: string): string[] =>
-  readRecentSessionMessages(sessionId).flatMap((m) => messageIdsOf(messageProvenance(m)?.sentIds));
+function savedIds(sessionId: string): ReadonlySet<string> {
+  const stamp = sessionMessagesStamp(sessionId);
+  if (stamp === null) return new Set(); // never saved
+  const known = savedIdsKnown.get(sessionId);
+  if (known && known.stamp === stamp) return known.ids;
+  const ids = new Set(readRecentSessionMessages(sessionId).flatMap((m) => messageIdsOf(messageProvenance(m)?.sentIds)));
+  savedIdsKnown.delete(sessionId);
+  if (stamp !== undefined) savedIdsKnown.set(sessionId, { stamp, ids });
+  dropOldest(savedIdsKnown, MAX_SAVED_CHATS_KNOWN);
+  return ids;
+}
 
 /** A message that came to nothing: its ids can be sent again. */
 export function forgetMessage(sessionId: string, ids: readonly string[]): void {
   const known = receivedIds.get(sessionId);
   if (!known) return;
+  endFollowing(sessionId, ids);
   for (const id of ids) known.delete(id);
   if (known.size === 0) receivedIds.delete(sessionId);
+}
+
+/**
+ * A message answered with no turn of its own, which leaves the chat no row that
+ * names it: a `/approve`, a spoken yes, a quick command, a copy of one already
+ * queued. It is in hand no longer, and sent again it is not done again.
+ */
+export function messageAnswered(sessionId: string, sent: SentMessageIds): void {
+  const ids = messageIdsOf(sent);
+  forgetMessage(sessionId, ids);
+  for (const id of ids) answeredIds.add(`${sessionId} ${id}`);
+  dropOldest(answeredIds, MAX_ANSWERED);
+}
+
+/** Follow a message in hand until its turn is over. `state` says how far it is:
+ *  not at its turn yet, its turn being prepared, or its turn running. Null when
+ *  it is not in hand. */
+export function followMessage(sessionId: string, id: string, follower: MessageFollower): { state(): "received" | "waits" | "runs"; stop(): void } | null {
+  const message = receivedIds.get(sessionId)?.get(id);
+  if (!message) return null;
+  message.followers.add(follower);
+  return {
+    state: () => message.started ? "runs" : waitingMessages.get(sessionId)?.some((w) => w.ids.includes(id)) ? "waits" : "received",
+    stop: () => { message.followers.delete(follower); },
+  };
+}
+
+/** What a message's turn says on the sender's own transport, to those who follow it. */
+export function tellFollowers(sessionId: string, sent: SentMessageIds, event: ServerEvent): void {
+  for (const follower of followersOf(sessionId, messageIdsOf(sent))) follower.event(event);
+}
+
+function followersOf(sessionId: string, ids: readonly string[]): Set<MessageFollower> {
+  return new Set(ids.flatMap((id) => [...receivedIds.get(sessionId)?.get(id)?.followers ?? []]));
+}
+
+function endFollowing(sessionId: string, ids: readonly string[]): void {
+  for (const follower of followersOf(sessionId, ids)) follower.over();
+  for (const id of ids) receivedIds.get(sessionId)?.get(id)?.followers.clear();
 }
 
 /**
@@ -96,9 +176,17 @@ function waitingEvent(sent: SentMessageIds, { text, images }: { text: string; im
   };
 }
 
-/** The message's turn holds the chat now, or ended without: it waits no longer. */
+/** The message's turn holds the chat now: it waits no longer. */
 export function messageStarted(sessionId: string, sent: SentMessageIds): void {
   const ids = messageIdsOf(sent);
+  for (const id of ids) {
+    const message = receivedIds.get(sessionId)?.get(id);
+    if (message) message.started = true;
+  }
+  waitsNoLonger(sessionId, ids);
+}
+
+function waitsNoLonger(sessionId: string, ids: readonly string[]): void {
   const left = (waitingMessages.get(sessionId) ?? []).filter((w) => {
     if (!w.ids.some((id) => ids.includes(id))) return true;
     clearTimeout(w.timer);
@@ -111,10 +199,12 @@ export function messageStarted(sessionId: string, sent: SentMessageIds): void {
 /** The message's turn is over. Once the chat is saved, it knows the messages it
  *  kept, this one and those taken in while it ran. */
 export async function messageTurnEnded(sessionId: string, sent: SentMessageIds, saved: () => Promise<unknown>): Promise<void> {
-  messageStarted(sessionId, sent);
+  const ids = messageIdsOf(sent);
+  waitsNoLonger(sessionId, ids);
+  endFollowing(sessionId, ids);
   if (!receivedIds.has(sessionId)) return;
   try { await saved(); } catch { return; /* not saved: still known here only */ }
-  forgetMessage(sessionId, [...messageIdsOf(sent), ...savedIds(sessionId)]);
+  forgetMessage(sessionId, [...ids, ...savedIds(sessionId)]);
 }
 
 /** The first id of each message that waits, for the snapshot's list of what runs. */

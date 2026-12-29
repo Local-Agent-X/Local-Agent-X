@@ -12,7 +12,7 @@ describe("session bridge wiring at boot", () => {
   afterEach(() => unregisterVoiceSpeaker(SID));
 
   it("registers the providers and reads a chat's messages from the session store", async () => {
-    await wireSessionBridge({ load: (id) => (id === SID ? session : null) });
+    await wireSessionBridge({ load: (id) => (id === SID ? session : null), stampOf: (id) => (id === SID ? "1" : null) });
     expect(getProvider("cliOauthAnthropic")).toBeDefined();
     expect(readRecentSessionMessages(SID)).toEqual(session.messages);
     expect(readRecentSessionMessages("unknown")).toEqual([]);
@@ -20,13 +20,13 @@ describe("session bridge wiring at boot", () => {
 
   it("reads no messages when the store throws", async () => {
     const load = vi.fn(() => { throw new Error("disk"); });
-    await wireSessionBridge({ load });
+    await wireSessionBridge({ load, stampOf: () => null });
     expect(readRecentSessionMessages(SID)).toEqual([]);
     expect(load).toHaveBeenCalledWith(SID);
   });
 
   it("speaks a finished op's line into the chat's active voice session", async () => {
-    await wireSessionBridge({ load: () => null });
+    await wireSessionBridge({ load: () => null, stampOf: () => null });
     expect(proactiveSpeakToSession(SID, "done")).toBe(false);
     const speak = vi.fn();
     registerVoiceSpeaker(SID, speak);

@@ -18,6 +18,7 @@ import { join } from "node:path";
 import type { Session } from "../types.js";
 import {
   readSessionLog,
+  sessionLogStamp,
   readSessionLogForUI,
   writeSessionLog,
   deleteSessionLog,
@@ -62,6 +63,11 @@ export class SessionStore {
 
   load(id: string): Session | null {
     return readSessionLog(this.dir, id);
+  }
+
+  /** Changes whenever the saved chat does; null when there is none. Reads no messages. */
+  stampOf(id: string): string | null {
+    return sessionLogStamp(this.dir, id);
   }
 
   /**

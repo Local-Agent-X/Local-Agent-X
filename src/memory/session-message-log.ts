@@ -23,7 +23,7 @@
  */
 
 import { isHarnessRow } from "../harness-rows.js";
-import { existsSync, mkdirSync, readdirSync, renameSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWriteFileSync } from "./utils.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
@@ -56,6 +56,12 @@ function legacyJsonPath(dir: string, id: string): string {
 
 export function sessionLogExists(dir: string, id: string): boolean {
   return existsSync(jsonlPath(dir, id));
+}
+
+/** Changes with every write of the session's log; null when it has none. */
+export function sessionLogStamp(dir: string, id: string): string | null {
+  const stat = statSync(jsonlPath(dir, id), { throwIfNoEntry: false });
+  return stat ? `${stat.mtimeMs}:${stat.size}` : null;
 }
 
 /**

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { WebSocket } from "ws";
 import { handleInject } from "./inject-router.js";
 import { attachMessageRouter } from "./message-router.js";
+import { isInHand } from "./received-messages.js";
 import { getApprovalManager, type ApprovalOutcome } from "../approval-manager.js";
 import { getTurnRegistry, releaseTurn } from "../session/turn-lock.js";
 import { DRIVE_ORB_SURFACE, noteMessageSurface, resetTurnSurfaces } from "../drive-mode/turn-surface.js";
@@ -28,6 +29,24 @@ describe("a spoken yes in Handler mode", () => {
     const waiting = card(DRIVE);
     handleInject(DRIVE, "Yes.");
     expect((await waiting).approved).toBe(true);
+    expect(drainInjects(DRIVE)).toEqual([]);
+  });
+
+  it("sent twice under one id, answers no second card", async () => {
+    getTurnRegistry().acquireTurn(DRIVE, new AbortController(), "running");
+    let receive!: (data: Buffer) => unknown;
+    const ws = { readyState: 1, send: () => {}, on: (event: string, cb: typeof receive) => { if (event === "message") receive = cb; } } as unknown as WebSocket;
+    attachMessageRouter({ ws, subscriptions: new Set<string>() });
+    const yes = () => receive(Buffer.from(JSON.stringify({ type: "inject", sessionId: DRIVE, message: "yes", injectId: "yes-1" })));
+    const first = card(DRIVE);
+    await yes();
+    expect((await first).approved).toBe(true);
+    expect(isInHand(DRIVE, ["yes-1"])).toBe(false);
+    let answered = false;
+    void card(DRIVE, "tc-2").then(() => { answered = true; });
+    await yes();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(answered).toBe(false);
     expect(drainInjects(DRIVE)).toEqual([]);
   });
 

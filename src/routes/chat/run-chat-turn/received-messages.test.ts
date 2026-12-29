@@ -5,7 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import type { ServerEvent } from "../../../types.js";
 
-vi.mock("./slash-interceptors.js", () => ({ answeredOutsideTurn: async () => false, expandSlash: async (m: string) => m }));
+const approvals = vi.hoisted(() => ({ given: 0 }));
+vi.mock("./slash-interceptors.js", () => ({
+  answeredOutsideTurn: async ({ message, sessionId, sseSink, ctx }: { message: string; sessionId: string; sseSink: null | ((e: object) => void); ctx: { chatWs: { emit(id: string, e: object): void } } }) => {
+    if (!message.startsWith("/approve")) return false;
+    approvals.given++;
+    for (const event of [{ type: "stream", delta: "granted" }, { type: "done" }]) if (sseSink) sseSink(event); else ctx.chatWs.emit(sessionId, event);
+    return true;
+  },
+  expandSlash: async (m: string) => m,
+}));
 const prepare = vi.hoisted(() => vi.fn());
 vi.mock("./prepare-and-route.js", () => ({
   preparePerTurnRequest: prepare,
@@ -20,11 +29,12 @@ vi.mock("../system-prompt-augmentations.js", () => ({ augmentSystemPrompt: async
 vi.mock("../../../session/chat-title.js", async (original) => ({
   ...(await original<typeof import("../../../session/chat-title.js")>()), nameChatAtFirstMessage: () => {},
 }));
-const run = vi.hoisted(() => ({ messages: [] as string[], during: undefined as undefined | (() => Promise<void>) }));
+const run = vi.hoisted(() => ({ messages: [] as string[], during: undefined as undefined | (() => Promise<void>), failed: undefined as unknown }));
 vi.mock("./canonical-run.js", () => ({
   runCanonicalChat: async (input: { message: string; sentIds: object; session: { messages: object[] }; wrappedOnEvent: (e: ServerEvent) => void }) => {
     run.messages.push(input.message);
-    await run.during?.();
+    // A turn swallows what is thrown in it: a failed check there fails the test after.
+    try { await run.during?.(); } catch (e) { run.failed = e; }
     const row = { role: "user", content: input.message };
     recordMessageProvenance(row, { sentIds: input.sentIds });
     input.session.messages.push(row, { role: "assistant", content: "ok" });
@@ -38,10 +48,11 @@ import { parseChatFrame, parseSessionSnapshot } from "../../../broker-transport/
 import { setChatHandler } from "../../../chat-ws/chat-handler.js";
 import { buildManager } from "../../../chat-ws/manager.js";
 import { attachMessageRouter } from "../../../chat-ws/message-router.js";
-import { TOLD_WAITING_AFTER_MS } from "../../../chat-ws/received-messages.js";
+import { MAX_CHATS_IN_HAND, TOLD_WAITING_AFTER_MS, isInHand, receiveMessage } from "../../../chat-ws/received-messages.js";
 import { activeChats, clients } from "../../../chat-ws/state.js";
 import { recordMessageProvenance } from "../../../memory/session-message-provenance.js";
-import { clearChatHandlerPending, markChatHandlerPending, setSessionMessageReader } from "../../../ops/session-bridge.js";
+import { writeOp } from "../../../ops/op-store.js";
+import { clearChatHandlerPending, markChatHandlerPending, releaseOpFromSession, setSessionMessageReader, trackOpForSession } from "../../../ops/session-bridge.js";
 import { holdTurnsDuring } from "../../../session/compaction-hold.js";
 import { releaseTurn } from "../../../session/turn-lock.js";
 import { followRepeatedMessage } from "../repeated-message.js";
@@ -53,6 +64,8 @@ let chat: string;
 let session: { messages: object[] };
 let turns: Promise<void>[];
 let finishCompact: () => Promise<void>;
+let turnCtx: never;
+let chatReads: number;
 
 /** One device's socket. */
 function device() {
@@ -85,13 +98,17 @@ beforeEach(() => {
   turns = [];
   run.messages = [];
   run.during = undefined;
+  run.failed = undefined;
+  approvals.given = 0;
+  chatReads = 0;
   prepare.mockReset().mockImplementation(async () => ({ apiKey: "k", provider: "xai", model: "grok-4.7", tools: [], images: [], cleanHistory: [] }));
   const chatWs = buildManager();
   const ctx = {
     chatWs, dataDir: "unused", flushSession: async () => {}, getOrCreateSession: () => session, saveSession: async () => {}, broadcastAll: () => 0,
     setActiveOnEvent: () => {}, setActiveRuntime: () => {}, setActiveBrowserSessionId: () => {}, sessionStore: { load: () => session },
   } as never;
-  setSessionMessageReader(() => session.messages as never);
+  turnCtx = ctx;
+  setSessionMessageReader(() => { chatReads++; return session.messages as never; }, () => session.messages.length > 0 ? String(session.messages.length) : null);
   // As lifecycle.ts wires it.
   setChatHandler((sessionId, message, attachments, meta) => {
     markChatHandlerPending(sessionId);
@@ -101,7 +118,7 @@ beforeEach(() => {
     return turn;
   });
 });
-afterEach(() => { vi.useRealTimers(); clients.clear(); activeChats.clear(); _resetInjectQueues(); releaseTurn(chat); });
+afterEach(() => { vi.useRealTimers(); clients.clear(); activeChats.clear(); _resetInjectQueues(); releaseTurn(chat); if (run.failed) throw run.failed; });
 
 describe("a message sent while a compact holds the chat", () => {
   it("is told of to the open clients, and to one that connects meanwhile, as here and waiting", async () => {
@@ -261,5 +278,155 @@ describe("a message sent again under the same id", () => {
     const late: ServerEvent[] = [];
     await followRepeatedMessage(chat, "m-1", (e) => late.push(e), new Promise(() => {}));
     expect(late).toEqual([{ type: "message_accepted", clientMessageId: "m-1" }]);
+  });
+});
+
+describe("a message posted again while its first try is still open", () => {
+  /** The first POST: received, and its turn run for the page that sent it. */
+  const post = (message: string): ServerEvent[] => {
+    const got: ServerEvent[] = [];
+    expect(receiveMessage(chat, { clientMessageId: "m-1" })).toBe(true);
+    turns.push(runChatTurn({ sessionId: chat, message, attachments: [], ctx: turnCtx, requestRole: "operator", sseSink: (e: ServerEvent) => got.push(e), clientMessageId: "m-1", projectId: undefined } as never));
+    return got;
+  };
+  const postAgain = () => {
+    const got: ServerEvent[] = [];
+    return { got, ended: followRepeatedMessage(chat, "m-1", (e) => got.push(e), new Promise(() => {})) };
+  };
+
+  it("hears why its turn never started, and ends", async () => {
+    prepare.mockImplementationOnce(async () => { throw new Error("no such model"); });
+    compactRuns();
+    post("book the table");
+    const again = postAgain();
+    await finishCompact();
+    await again.ended;
+    expect(again.got.map((e) => e.type)).toEqual(["message_accepted", "error", "done"]);
+  });
+
+  it("hears the answer of a command, which has no turn, and ends", async () => {
+    compactRuns();
+    post("/approve go on");
+    const again = postAgain();
+    await finishCompact();
+    await again.ended;
+    expect(again.got.map((e) => e.type)).toEqual(["message_accepted", "stream", "done"]);
+    expect(approvals.given).toBe(1);
+  });
+
+  it("waits for its own turn, whatever became of the one before", async () => {
+    await device().send({ type: "chat", message: "earlier", clientMessageId: "m-0" });
+    await settled();
+    expect(activeChats.get(chat)?.done).toBe(true); // kept for a while
+    compactRuns();
+    post("book the table");
+    const again = postAgain();
+    let ended = false;
+    void again.ended.then(() => { ended = true; });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(ended).toBe(false);
+    await finishCompact();
+    await again.ended;
+    expect(run.messages).toEqual(["earlier", "book the table"]);
+    expect(again.got.at(-1)?.type).toBe("done");
+  });
+
+  it("does not take the end of the turn that still runs for its own", async () => {
+    let post1: ReturnType<typeof postAgain> | undefined;
+    let ready!: () => void;
+    run.during = async () => {
+      run.during = undefined;
+      prepare.mockImplementationOnce(async () => { await new Promise<void>((r) => { ready = r; }); return { apiKey: "k", provider: "xai", model: "grok-4.7", tools: [], images: [], cleanHistory: [] }; });
+      post("book the table");
+      post1 = postAgain();
+    };
+    await device().send({ type: "chat", message: "earlier", clientMessageId: "m-0" });
+    await turns[0];
+    await vi.waitFor(() => expect(ready).toBeTypeOf("function"));
+    expect(post1!.got.map((e) => e.type)).not.toContain("done");
+    ready();
+    await post1!.ended;
+    expect(run.messages).toEqual(["earlier", "book the table"]);
+  });
+});
+
+describe("a message typed while the one before is still held", () => {
+  const typed = { type: "inject", message: "and a window seat", injectId: "i-1" };
+  const promoted = async () => { await vi.waitFor(() => expect(run.messages).toEqual(["and a window seat"])); await settled(); };
+
+  it("runs on its own when that one's turn fails before it starts, and only once", async () => {
+    prepare.mockImplementationOnce(async () => { throw new Error("no such model"); });
+    compactRuns();
+    const phone = device();
+    await phone.send({ type: "chat", message: "book the table", clientMessageId: "m-1" });
+    await phone.send(typed);
+    expect(run.messages).toEqual([]);
+    await finishCompact();
+    await promoted();
+    await phone.send(typed);
+    await settled();
+    expect(run.messages).toEqual(["and a window seat"]);
+  });
+
+  it("runs too while a background worker of the chat is at work", async () => {
+    writeOp({ id: `op_${chat}`, type: "freeform", task: "t", lane: "background", status: "running", createdAt: new Date().toISOString() } as never);
+    trackOpForSession(`op_${chat}`, chat);
+    prepare.mockImplementationOnce(async () => { throw new Error("no such model"); });
+    compactRuns();
+    const phone = device();
+    await phone.send({ type: "chat", message: "book the table", clientMessageId: "m-1" });
+    await phone.send(typed);
+    await finishCompact();
+    await promoted();
+    releaseOpFromSession(`op_${chat}`);
+  });
+});
+
+describe("what is remembered of a message that leaves the chat no row", () => {
+  it("a command answered without a turn is not done twice", async () => {
+    const phone = device();
+    const command = { type: "chat", message: "/approve go on", clientMessageId: "m-1" };
+    await phone.send(command);
+    await settled();
+    expect(isInHand(chat, ["m-1"])).toBe(false);
+    await phone.send(command);
+    await settled();
+    expect(approvals.given).toBe(1);
+    expect(phone.events("message_accepted")).toHaveLength(1);
+  });
+
+  it("a second copy of a queued message is in hand no longer, and is not queued later", async () => {
+    run.during = async () => {
+      const phone = device();
+      await phone.send({ type: "inject", message: "faster", injectId: "i-1" });
+      await phone.send({ type: "inject", message: "faster", injectId: "i-2" });
+      expect(isInHand(chat, ["i-1"])).toBe(true);
+      expect(isInHand(chat, ["i-2"])).toBe(false);
+      expect(drainInjects(chat)).toHaveLength(1);
+      await phone.send({ type: "inject", message: "faster", injectId: "i-2" });
+      expect(drainInjects(chat)).toEqual([]);
+    };
+    await device().send({ type: "chat", message: "book the table", clientMessageId: "m-1" });
+    await settled();
+  });
+
+  it("keeps a bounded number of chats", () => {
+    receiveMessage("chat-oldest", { clientMessageId: "m-1" });
+    for (let i = 0; i < MAX_CHATS_IN_HAND; i++) receiveMessage(`chat-bound-${i}`, { clientMessageId: "m-1" });
+    expect(isInHand("chat-oldest", ["m-1"])).toBe(false);
+    expect(isInHand(`chat-bound-${MAX_CHATS_IN_HAND - 1}`, ["m-1"])).toBe(true);
+  });
+
+  it("reads the saved chat only when it changed since", async () => {
+    const phone = device();
+    await phone.send({ type: "chat", message: "one", clientMessageId: "m-1" });
+    expect(chatReads).toBe(0); // no chat saved yet
+    await settled();
+    const after = chatReads;
+    await phone.send({ type: "chat", message: "one", clientMessageId: "m-1" });
+    await phone.send({ type: "chat", message: "two", clientMessageId: "m-2" });
+    expect(chatReads).toBe(after);
+    await settled();
+    expect(run.messages).toEqual(["one", "two"]);
   });
 });

@@ -12,6 +12,7 @@ import {
   preparePerTurnRequest, emitContextStatus,
   filterToolsForSession, applyDiscussPrefix,
 } from "./prepare-and-route.js";
+import { messageAnswered } from "../../../chat-ws/received-messages.js";
 import { installEventWiring } from "./event-wiring.js";
 import { runCanonicalChat } from "./canonical-run.js";
 import { signInRefusal } from "./sign-in-refusal.js";
@@ -202,7 +203,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
 
   await stampSessionProject(sessionId, projectId);
 
-  if (await answeredOutsideTurn(args, message, channel)) return;
+  if (await answeredOutsideTurn(args, message, channel)) return messageAnswered(sessionId, parseSentMessageIds(args));
 
   if (args.slashCommands !== false) message = await expandSlash(message, sessionId);
   const unexpandedMessage = message === args.message ? undefined : args.message;

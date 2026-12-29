@@ -3,6 +3,7 @@
 // known when a send to them goes out; the user can free first contact by its
 // own switch. Driven through the real ask-user gates and the real audit phase.
 import { mkdtempSync, rmSync } from "node:fs";
+import { reasonsOf } from "./standing-asks.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -64,7 +65,7 @@ function call(sid: string, name: string, args: Record<string, unknown>): ToolCal
 async function asks(sid: string, to: string): Promise<string | undefined> {
   const c = call(sid, "email_send", { to, subject: "Re: order", body: "Confirmed." });
   await askUserGates(c);
-  return c.policyApprovalReason;
+  return reasonsOf(c.asks);
 }
 
 /** The send went out (or did not): the audit phase sees its result. */

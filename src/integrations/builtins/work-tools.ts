@@ -14,6 +14,7 @@ export const airtableIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. Open airtable.com/create/tokens\n2. Create token: name it Local Agent X\n3. Scopes: data.records:read and schema.bases:read (add data.records:write to let the agent add and change records)\n4. Access: the bases it may use\n5. Create, copy the token (pat...) and paste it below",
   baseUrl: "https://api.airtable.com/v0",
+  moneyWrites: "none",
   docsUrl: "https://airtable.com/developers/web/api/introduction",
   credentials: [{ name: "AIRTABLE_TOKEN", description: "Personal access token (pat...)" }],
   endpoints: [
@@ -38,6 +39,7 @@ export const todoistIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. In Todoist open Settings → Integrations → Developer\n2. Copy your API token and paste it below",
   baseUrl: "https://api.todoist.com/api/v1",
+  moneyWrites: "none",
   docsUrl: "https://developer.todoist.com/api/v1/",
   credentials: [{ name: "TODOIST_API_TOKEN", description: "API token" }],
   endpoints: [
@@ -61,6 +63,7 @@ export const trelloIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. Open trello.com/power-ups/admin and create a Power-Up (any name: it is only where the key lives)\n2. In it open API key, generate a key and copy it\n3. Next to the key, follow the Token link, allow access, and copy the token\n4. Paste both below",
   baseUrl: "https://api.trello.com/1",
+  moneyWrites: "none",
   docsUrl: "https://developer.atlassian.com/cloud/trello/rest/",
   credentials: [
     { name: "TRELLO_TOKEN", description: "Token, from the link next to your API key" },
@@ -89,6 +92,7 @@ export const asanaIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. Open app.asana.com/0/my-apps\n2. Create new token, name it Local Agent X\n3. Copy it and paste it below",
   baseUrl: "https://app.asana.com/api/1.0",
+  moneyWrites: "none",
   docsUrl: "https://developers.asana.com/reference/rest-api-reference",
   credentials: [{ name: "ASANA_TOKEN", description: "Personal access token" }],
   endpoints: [
@@ -113,6 +117,7 @@ export const clickupIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. In ClickUp open your avatar → Settings → Apps\n2. Under API Token, generate (or copy) your personal token (pk_...)\n3. Paste it below",
   baseUrl: "https://api.clickup.com/api/v2",
+  moneyWrites: "none",
   docsUrl: "https://developer.clickup.com/reference",
   credentials: [{ name: "CLICKUP_API_TOKEN", description: "Personal API token (pk_...)" }],
   endpoints: [
@@ -138,6 +143,7 @@ export const calendlyIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. In Calendly open the Profile menu → Developer → Personal access tokens (no Developer there yet? Use calendly.com/integrations)\n2. Create personal access token: name it Local Agent X\n3. Scopes: users:read, event_types:read and scheduled_events:read\n4. Create, enter the code Calendly emails you, copy the token (it is shown only once) and paste it below",
   baseUrl: "https://api.calendly.com",
+  moneyWrites: "none",
   docsUrl: "https://developer.calendly.com/api-docs",
   credentials: [{ name: "CALENDLY_TOKEN", description: "Personal access token" }],
   endpoints: [

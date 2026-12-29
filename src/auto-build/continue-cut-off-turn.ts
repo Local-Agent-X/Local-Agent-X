@@ -31,6 +31,7 @@ import { classify, type ErrorCategory } from "../resilience-policy.js";
 import { readAppBuildWorkflow, type AppBuildMode } from "./workflow-state.js";
 import { getOpenTasksForSession } from "../tools/task-tools.js";
 import { isUserChat, sendAppMessageWhenIdle } from "../chat-ws/app-message.js";
+import { noteIsNotTheirYes } from "../harness-text.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("auto-build.continue-cut-off-turn");
@@ -86,7 +87,7 @@ export function cutOffContinueMessage(error: TurnError, openSteps: readonly stri
     "This build is autonomous: the owner is not watching, so pick up where the last turn stopped. Your plan still has these steps open:",
     ...openSteps.map((s, i) => `  ${i + 1}. ${oneLine(s, 100)}`),
     "Check what the last turn already did before you redo anything, and do not repeat an action that already took effect. " +
-      "If the same error comes back, tell the owner what failed and where you stopped.",
+      `${noteIsNotTheirYes("carry-on")} If the same error comes back, tell the owner what failed and where you stopped.`,
   ].join("\n");
 }
 

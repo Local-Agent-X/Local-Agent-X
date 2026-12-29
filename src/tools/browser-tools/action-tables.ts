@@ -112,6 +112,14 @@ export const HUMAN_VERIFICATION_BLOCKED_ACTIONS = sealedTable([
 export const PAGE_WRITE_ACTIONS = sealedTable([
   "click", "click_text", "fill", "select", "upload", "press", "evaluate", "act", "dialog_accept", "bookmark_add", "release_download",
 ]);
+// What acts on the page a person has open, for the pages where that is asked
+// about first (browser/sensitive-pages.ts): every write but the two that only
+// put something on this computer, and emulate, which drops the page's login. A
+// list of its own there left out `press`, so Enter on a bank's page ran unasked.
+const WRITES_ON_THIS_COMPUTER = ["bookmark_add", "release_download"];
+export const PAGE_ACTING_ACTIONS = sealedTable([
+  ...[...PAGE_WRITE_ACTIONS].filter((action) => !WRITES_ON_THIS_COMPUTER.includes(action)), "emulate",
+]);
 // A get moves to or reads a page: navigation (the URL still goes through the
 // outbound scans as a GET), every read-only action, a scroll, the download
 // list, and dismissing a dialog (no value reaches the page). emulate is a get

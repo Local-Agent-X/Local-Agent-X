@@ -1,3 +1,4 @@
+import { ownerYes } from "../tool-execution/owner-yes.test-helper.js";
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,6 +8,7 @@ import { join } from "node:path";
 const { approvals } = vi.hoisted(() => ({ approvals: { answer: true, asked: [] as Array<{ context: string; args: Record<string, unknown> }> } }));
 vi.mock("../approval-manager.js", () => ({
   getApprovalManager: () => ({
+    callGrants: { runs: () => false },
     requestApprovalDetailed: async (opts: { context: string; args: Record<string, unknown> }) => {
       approvals.asked.push(opts);
       return approvals.answer ? { approved: true } : { approved: false, reason: "declined" };
@@ -148,7 +150,7 @@ describe("connector_create — in an unattended run", () => {
   });
 
   it("the user's yes from the inbox writes the manifest on the re-run and keeps the pair", async () => {
-    const r = await cronRun({ _userGrant: "grant-1" });
+    const r = await cronRun({ _userGrant: ownerYes(["vault-secret"]) });
     expect(r.isError).toBeFalsy();
     expect(approvals.asked).toHaveLength(0);
     expect(existsSync(file())).toBe(true);

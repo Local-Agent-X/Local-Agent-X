@@ -13,13 +13,14 @@ import { privateShareApproved, rememberPrivateShare } from "../data-lineage/priv
 import { hideOnCards } from "../hidden-on-cards.js";
 import { recordUserGiven } from "../security/secrets/index.js";
 import { shellCommandOf } from "../tool-registry.js";
-import { addApprovalReason, andList } from "./approval-card-text.js";
+import { andList } from "./ask-texts.js";
 import type { ToolCallContext } from "./context.js";
 import { attendedRun } from "./deferred-call.js";
 import { withoutInternalArgs } from "./internal-args.js";
 import { destinationsOf } from "./private-content-destinations.js";
 import { describeDestination, destinationKey, type Destination } from "./send-destinations.js";
 import { onlyPastedSecrets } from "./shell-block-guidance.js";
+import { addAsk } from "./standing-asks.js";
 import { ownerTyped, ownerTypedAndPasted } from "./unnamed-delete-gate.js";
 
 const hash = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -69,8 +70,10 @@ export async function pastedSecretGate(ctx: ToolCallContext): Promise<void> {
   ctx.usesPastedSecret = used.length > 0;
   if (used.length === 0) return;
   // The one-line account of the call was cut to a length, and may hold a piece of
-  // the secret that nothing would find.
+  // the secret that nothing would find. Nor is there a sentence to say out loud:
+  // without the secret it would not be the whole call, so the card takes the yes.
   ctx.approvalContext = "";
+  ctx.approvalAction = undefined;
   const { names, keys } = await goesTo(ctx);
   const pairs = used.flatMap(({ value }) => keys.map((key): [string, string] => [`pasted-secret:${hash(value)}`, key]));
   if (pairs.every(([value, key]) => privateShareApproved(ctx.sessionId || "default", value, key))) return;
@@ -79,22 +82,19 @@ export async function pastedSecretGate(ctx: ToolCallContext): Promise<void> {
   recordUserGiven(ctx.sessionId ?? "", ownerTyped(ctx));
   const one = used.length === 1;
   const it = one ? "it" : "them";
-  addApprovalReason(ctx, `Use ${one ? "a password or key" : `${used.length} passwords or keys`} that ${one ? "is" : "are"} only in text you pasted? `
+  addAsk(ctx, "secret-out", `Use ${one ? "a password or key" : `${used.length} passwords or keys`} that ${one ? "is" : "are"} only in text you pasted? `
     + `Check that this is what you gave ${it} for. `
     + (names.length > 0
       ? `A yes lets the agent send ${it} to ${andList(names)} in this chat, and nowhere else.`
-      : `A yes covers this same ${shellCommandOf(ctx.tc.name, ctx.args) === undefined ? "call" : "command"} only.`), false, "secret");
+      : `A yes covers this same ${shellCommandOf(ctx.tc.name, ctx.args) === undefined ? "call" : "command"} only.`));
 }
 
-/** The user approved this call: noted for its send, and for the next one like it. */
-export function rememberApprovedPastedSecrets(ctx: ToolCallContext): void {
+/** The user approved this call: noted for its send, and with `later` for the
+ *  next one like it, which only somebody who read the whole card said yes to. */
+export function rememberApprovedPastedSecrets(ctx: ToolCallContext, later = true): void {
   const pairs = asking.get(ctx);
   if (!pairs) return;
-  for (const [value, key] of pairs) rememberPrivateShare(ctx.sessionId || "default", value, key);
+  if (later) for (const [value, key] of pairs) rememberPrivateShare(ctx.sessionId || "default", value, key);
   recordUserGiven(ctx.sessionId ?? "", wordsForSecrets(ctx));
   asking.delete(ctx);
 }
-
-/** Whether the user still has to be asked about a pasted secret, after a card that
- *  asked something else: a yes to publishing or to a delete is no yes to it. */
-export const asksForPastedSecret = (ctx: ToolCallContext): boolean => asking.has(ctx);

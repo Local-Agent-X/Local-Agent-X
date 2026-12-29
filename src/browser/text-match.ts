@@ -62,7 +62,7 @@ ${FACTS_HELPERS}
 	if (usableOnly && controls.length === 0) return { at: -1, control: false, name: "", count: 0, unusable: all.length > 0 ? whyUnusable(pressable(all[0])) : undefined };
 	const el = controls[0] || drawn[0];
 	if (!el) return { at: -1, control: false, name: "", count: 0 };
-	return { at: els.indexOf(el), control: controls.length > 0, name: calledBy(pressable(el) || el), count: new Set(controls.length ? controls.map(pressable) : drawn).size, taken: controls.length > 0 ? factsOf(pressable(el)) : undefined };
+	return { at: els.indexOf(el), control: controls.length > 0, name: calledBy(pressable(el) || el), count: new Set(controls.length ? controls.map(pressable) : drawn).size, taken: controls.length > 0 ? { ...factsOf(pressable(el)), pressed: pressedControls(el) } : undefined };
 `) as (els: unknown, usableOnly: boolean) => TextPick;
 
 /** Declares `longerNames(roots, words, sends)`: the controls whose name has the words and

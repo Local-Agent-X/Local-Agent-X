@@ -100,7 +100,7 @@ class Session:
                 continue
             except Exception as e:
                 await self._send({"type": "error", "message": f"tts: {e}"})
-                await self._send({"type": "audio_done", "id": sentence_id, "ms": prep_ms if isinstance(prep_ms, int) else 0, "cancelled": False})
+                await self._send({"type": "audio_done", "id": sentence_id, "ms": 0, "cancelled": False})
                 continue
             await self._stream_audio(samples, sample_rate, sentence_id, prep_ms)
 

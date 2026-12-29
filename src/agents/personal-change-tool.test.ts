@@ -1,5 +1,6 @@
 // agent_change (personal-change-tool.ts): the main chat changes a personal
 // agent only on the user's yes, and no agent changes an agent.
+import { ownerYes } from "../tool-execution/owner-yes.test-helper.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -84,7 +85,7 @@ describe("agent_change", () => {
     const parked = await tool.execute({ ...change, _sessionId: "chat-main", _callContext: "cron" });
     expect(parked.metadata?.needsUser).toBeTruthy();
     expect(store.get(invoId)!.allowedTools).not.toContain("spreadsheet");
-    await tool.execute({ ...change, _sessionId: "chat-main", _callContext: "cron", _userGrant: "grant-1" });
+    await tool.execute({ ...change, _sessionId: "chat-main", _callContext: "cron", _userGrant: ownerYes(["tool-card"]) });
     expect(store.get(invoId)!.allowedTools).toContain("spreadsheet");
     expect(asked).toHaveLength(0);
   });

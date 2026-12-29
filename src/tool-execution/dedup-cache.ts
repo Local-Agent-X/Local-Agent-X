@@ -34,7 +34,7 @@ const DEDUP_TTL_MS = 60_000;
 const DEDUP_SKIP: ReadonlySet<string> = new Set([
   // Live-state tools (each row's liveState: browser, process/op/agent polling,
   // live captures, status and task lists, the tool catalog, a secret request)
-  // — shared with resolvePhase dedup and the threat loop guard so a stale
+  // — shared with resolvePhase dedup so a stale
   // snapshot isn't served <60s apart. One source of truth: stateful-tools.ts.
   ...LIVE_STATE_TOOLS,
   // File mutations are state-sensitive: repeating the same edit after the

@@ -92,7 +92,7 @@ async function askOpScoped(opId: string, sessionId: string, args: Record<string,
 	let approvalId = "";
 	let sawCard: () => void = () => {};
 	const cardSeen = new Promise<void>(res => { sawCard = res; });
-	const outcome = w.mgr.requestApprovalDetailed({ consent: "action",
+	const outcome = w.mgr.requestApprovalDetailed({ asks: [{ kind: "tool-card" }],
 		toolName,
 		toolCallId: "tc-1",
 		sessionId,
@@ -223,7 +223,7 @@ describe("durable approval restart cycle", () => {
 		const logSpy = vi.spyOn(console, "log");
 		try {
 			const events: ServerEvent[] = [];
-			const outcome = await w.mgr.requestApprovalDetailed({ consent: "action",
+			const outcome = await w.mgr.requestApprovalDetailed({ asks: [{ kind: "tool-card" }],
 				toolName: "bash",
 				toolCallId: "tc-1",
 				sessionId: uid("sess-redrive"),
@@ -234,7 +234,7 @@ describe("durable approval restart cycle", () => {
 				emit: (e) => events.push(e),
 			});
 
-			expect(outcome).toEqual({ approved: true });
+			expect(outcome).toMatchObject({ approved: true, yes: { id: approvalId, call: "tc-1" } });
 			// No card went up, the column was consumed, and NO second
 			// approval_resolved was appended (step 4's recorded event already
 			// documents the settlement).

@@ -272,6 +272,7 @@ export const postEditDiagnosticsMiddleware: CanonicalMiddleware = {
       if (fresh.length === 0) return { kind: "continue" };
       return {
         kind: "nudge",
+        next: "carry-on",
         reason: "post-edit-diagnostics",
         message: formatInjection(fresh),
       };

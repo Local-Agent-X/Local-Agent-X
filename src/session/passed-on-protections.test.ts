@@ -23,6 +23,7 @@ const { adoptAgentRun, inheritSessionLineage } = await import("../canonical-loop
 const { envSecretSource, registerRedactedSecretValue } = await import("../security/secrets/index.js");
 const { markSentBy } = await import("../sent-by.js");
 const { pastedSecretGate, rememberApprovedPastedSecrets } = await import("../tool-execution/pasted-secret-gate.js");
+const { reasonsOf } = await import("../tool-execution/standing-asks.js");
 const { chatGoesOnFrom } = await import("./chat-goes-on.js");
 import type { ServerEvent } from "../types.js";
 import type { ToolCallContext } from "../tool-execution/context.js";
@@ -108,13 +109,13 @@ describe("a password the user pasted", () => {
     const ctx = { tc: { id: `tc-${++n}`, name: "bash", arguments: "" }, args: { command }, sessionId, callContext: "local", priorMessages: rows } as unknown as ToolCallContext;
     await pastedSecretGate(ctx);
     if (yes) rememberApprovedPastedSecrets(ctx);
-    return ctx.policyApprovalReason;
+    return reasonsOf(ctx.asks);
   }
   /** Another gate's card in that session, about a call with the password in it. */
   async function card(sessionId: string): Promise<string> {
     const events: ServerEvent[] = [];
     await getApprovalManager().requestApprovalDetailed({
-      toolName: "bash", toolCallId: `tc-${++n}`, sessionId, context: `Run ${command}?`, args: { command }, preview: { kind: "shell", cmd: command, cwd: "" }, consent: "action",
+      toolName: "bash", toolCallId: `tc-${++n}`, sessionId, context: `Run ${command}?`, args: { command }, preview: { kind: "shell", cmd: command, cwd: "" }, asks: [{ kind: "tool-card" }],
       emit: (e) => { events.push(e); if (e.type === "approval_requested") getApprovalManager().resolveApproval(e.approvalId, false); },
     });
     return JSON.stringify(events);

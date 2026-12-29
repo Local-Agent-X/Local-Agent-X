@@ -28,9 +28,11 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Page } from "playwright";
 import { currentApprovalWaitMs } from "../approval-wait.js";
 import { bridgeRemainingMs } from "./bridge-deadline.js";
-import { pendingDialogs } from "./dialog-handler.js";
+import { pendingDialogs } from "./dialog-queue.js";
 import type { ControlFacts } from "./control-facts.js";
 import { formatDialogs, sanitizeText } from "./observation-format.js";
+import { pressesAreJudged } from "./press-watch.js";
+import { quotedName } from "../tool-execution/card-words.js";
 
 /** What became of a press. `dialog`: it was made, and a dialog is open.
  *  `unclear`: it was sent, a dialog is open, and which came first is not known.
@@ -51,7 +53,7 @@ export class NotPressed extends Error {
 /** Whether a call pressed anything: `unsure` when a press was sent and it is not
  *  known to have reached the page. */
 export type CallPress = "none" | "sure" | "unsure";
-interface PressingCall { startedAt: number; limitMs: number; waitedBefore: number; signal?: AbortSignal; press: CallPress; asNamed?: boolean; approved?: { name: string; words: boolean }; judged?: string; asks?: (control: ControlFacts) => boolean }
+interface PressingCall { startedAt: number; limitMs: number; waitedBefore: number; signal?: AbortSignal; press: CallPress; asNamed?: boolean; approved?: Approved; judged?: ControlFacts; asks?: (control: ControlFacts) => boolean; pays?: (control: ControlFacts) => boolean }
 const currentCall = new AsyncLocalStorage<PressingCall>();
 
 /** Run one tool call whose presses end with it: after `limitMs` (0: no limit; the
@@ -67,46 +69,107 @@ export function markPress(press: CallPress): void {
   if (call) call.press = press;
 }
 
+/** What a person's yes on a card was for. No `control`: what the press takes was
+ *  not known then. `plain`: it was no control, or none was found by the agent's
+ *  words. `money`: they were told that it may pay. */
+interface Approved { control?: ControlFacts; plain: boolean; money: boolean }
+
+const named = (name: string): ControlFacts => ({ name, tag: "", type: "", role: "" });
+/** What a press on it is read to land on: of a ref, itself (control-facts.ts). */
+const landsOn = (control: ControlFacts): ControlFacts[] => control.pressed ?? [control];
+
 /** Records that a person said yes to this call's press on a card. The yes was for
- *  the control named there, so none that is called something else is pressed.
- *  `name`: what the control the press takes was called; `words`: none was found
- *  then, and the yes was for the agent's words. */
-export function approvedAsNamed(name?: string, words = false): void {
+ *  the control named there, so none that is another is pressed for it. `control`:
+ *  the one the press takes, or the words it is to be found by (`plain`). */
+export function approvedAsNamed(control?: ControlFacts | string, plain = false, money = false): void {
   const call = currentCall.getStore();
-  if (call) Object.assign(call, { asNamed: true, approved: name === undefined ? undefined : { name, words } });
+  if (!call) return;
+  const lands = typeof control === "object" ? landsOn(control) : [];
+  const approved: Approved = typeof control === "object"
+    ? { control: lands[0] ?? named(control.name), plain: !lands.some((one) => !one.weak), money }
+    : { ...(control === undefined ? {} : { control: named(control) }), plain, money };
+  Object.assign(call, { asNamed: true, approved });
 }
 
 /** What a gate that let the call through without a card had judged (`judged`: the
- *  control's name, undefined when it found none), and how it judges another. */
-export function judgedForPress(judged: string | undefined, asks: (control: ControlFacts) => boolean): void {
+ *  control, null when it found none), and how it judges another: `pays` when it
+ *  would ask as about money, `asks` when about anything else. */
+export function judgedForPress(judged: ControlFacts | null, asks: (control: ControlFacts) => boolean, pays: (control: ControlFacts) => boolean = () => false): void {
   const call = currentCall.getStore();
-  if (call) Object.assign(call, { judged, asks });
+  if (call) Object.assign(call, { judged: judged ? landsOn(judged)[0] ?? judged : undefined, asks, pays });
 }
 
 /** Whether a press has to say which control it takes (`checkTaken`). */
-export const pressIsJudged = (): boolean => { const call = currentCall.getStore(); return !!call && (call.approved !== undefined || call.asks !== undefined); };
+export const pressIsJudged = (): boolean => { const call = currentCall.getStore(); return !!call && (call.approved?.control !== undefined || call.asks !== undefined); };
 
 const flat = (name: string): string => name.replace(/\s+/g, " ").trim().toLowerCase();
+export const sameName = (a: string, b: string): boolean => flat(a) === flat(b);
 
-/** Checked right before a press, with the control it is about to take; undefined
- *  for plain text. Throws NotPressed when the yes was for another, or when it is
- *  not the one the gates judged and they would ask about it: it came, or changed,
- *  between their look and the press. */
-export function checkTaken(control: ControlFacts | undefined): void {
+/** The same control, as far as both reads can say: by its name, and one that has
+ *  none by what it is and holds. */
+function sameControl(a: ControlFacts, b: ControlFacts): boolean {
+  if (!sameName(a.name, b.name)) return false;
+  return flat(a.name) !== "" || a.mark === undefined || b.mark === undefined || a.mark === b.mark;
+}
+const isPlain = (controls: readonly ControlFacts[]): boolean => !controls.some((control) => !control.weak);
+
+/**
+ * Whether the control a press takes is still the one it was meant for. `controls`
+ * is that control (a label with its field), empty for plain text, null when it
+ * could not be read.
+ *
+ * One that is not the one the owner said yes to, or that came or changed after the
+ * gates looked and they would ask about, is not pressed as it is. When it may pay
+ * the answer is why, and the owner is asked anew at once; any other throws
+ * NotPressed, and the agent looks again (the owner, 2026-12-28).
+ */
+export function whatChanged(controls: readonly ControlFacts[] | null): string | null {
   const call = currentCall.getStore();
-  if (!call) return;
-  const now = control?.name ? `"${sanitizeText(control.name)}"` : "something else";
+  if (!call) return null;
+  const now = controls?.[0]?.name ? `"${sanitizeText(controls[0].name)}"` : "something else";
   if (call.asNamed) {
-    const approved = call.approved;
-    if (!approved || (approved.words && !control) || (control && flat(control.name) === flat(approved.name))) return;
-    throw new NotPressed("changed", `Nothing was pressed: the page has changed since the user approved pressing "${sanitizeText(approved.name)}", and this would now press ${now}. ` +
+    const { control, plain, money } = call.approved!;
+    if (!control || (plain && controls && isPlain(controls)) || controls?.some((one) => sameControl(control, one))) return null;
+    if (money) return control.name ? `it is no longer the ${quotedName(control.name)} you said yes to` : "it is no longer what you said yes to";
+    throw new NotPressed("changed", `Nothing was pressed: the page has changed since the user approved pressing "${sanitizeText(control.name)}", and this would now press ${now}. ` +
       "Look at the page again; if that is what is wanted, press it, and the user is asked anew.");
   }
-  if (!control || !call.asks || control.name === call.judged || !call.asks(control)) return;
-  throw new NotPressed("changed", `Nothing was pressed: this would press ${now}, which was not there${call.judged === undefined ? "" : ` (it was "${sanitizeText(call.judged)}")`} when the call was checked, ` +
-    "and pressing it needs the user's yes. Look at the page again; if it is what is wanted, call again, and the user is asked.");
+  const { judged, pays, asks } = call;
+  if (!controls || (judged && controls.some((one) => sameControl(judged, one)))) return null;
+  const pressed = controls.filter((one) => one.weak !== "beside");
+  if (pays && pressed.some(pays)) return "it came, or changed, just before the press, and may place an order by its name";
+  if (asks && pressed.some(asks)) {
+    throw new NotPressed("changed", `Nothing was pressed: this would press ${now}, which was not there${judged === undefined ? "" : ` (it was "${sanitizeText(judged.name)}")`} when the call was checked, ` +
+      "and pressing it needs the user's yes. Look at the page again; if it is what is wanted, call again, and the user is asked.");
+  }
+  return null;
 }
+
+/** Whether the yes to a press that may pay was to this one: the control on the
+ *  card, or plain text for plain text. Null when what it was to is not known by
+ *  more than the card's own words (a key goes to whatever has focus). */
+export function isApprovedToPay(controls: readonly ControlFacts[] | undefined): boolean | null {
+  const approved = currentCall.getStore()?.approved;
+  if (!approved?.money) return false;
+  if (!approved.control && !approved.plain) return null;
+  if (!controls) return false;
+  const { control, plain } = approved;
+  return (plain && isPlain(controls)) || (control !== undefined && controls.some((one) => sameControl(control, one)));
+}
+
+/** The same as soon as the control is found; undefined for plain text. One that
+ *  may pay goes on to the check at the press, which asks (press-guard.ts); where
+ *  no press is judged nobody would, and it ends here. */
+export function checkTaken(control: ControlFacts | undefined): void {
+  const why = whatChanged(control ? landsOn(control) : []);
+  if (why && !pressesAreJudged()) throw new NotPressed("changed", `Nothing was pressed: ${why}. Look at the page again.`);
+}
+
 export const approvedAsNamedOnly = (): boolean => currentCall.getStore()?.asNamed === true;
+
+/** Whether only a control still called what the yes named may be looked for. One
+ *  that may pay is found under its new name too: the owner is asked about that. */
+export const onlyAsNamed = (): boolean => { const call = currentCall.getStore(); return call?.asNamed === true && !(call.approved?.money && pressesAreJudged()); };
 
 /** Kept back for reading the page after a press, out of the call's time. */
 const AFTER_PRESS_MS = 4_000;
@@ -142,6 +205,13 @@ export function timeToPress(most: number, page: Page | null = null, keptBack = 0
   const ms = Math.min(most, timeLeft() - AFTER_PRESS_MS - keptBack);
   if (ms < LEAST_PRESS_MS) throw new NotPressed("time", "Nothing was pressed: no time was left for it.");
   return ms;
+}
+
+/** Checked once more when what the press lands on has been judged, which takes a
+ *  moment: it may still be made. Nothing is waited for after this. */
+export function stillToPress(page: Page | null = null): void {
+  if (currentCall.getStore()?.signal?.aborted || timeLeft() <= 0 || attempt.getStore()?.givenUp) throw new NotPressed("ended", "Nothing was pressed: the call had ended before it got that far.");
+  if (page && pendingDialogs(page).length > 0) throw dialogFirst(page);
 }
 
 const dialogFirst = (page: Page): NotPressed => new NotPressed("dialog",
@@ -250,6 +320,39 @@ export async function pressByClick(page: Page, most: number, click: (timeout: nu
       miss = failed.e;
     } finally { setPressing(false); }
   }
+}
+
+/** Covered, moving, off or not drawn yet: what a control may still come out of. */
+const mayPass = (error: unknown): boolean => !elementGone(error) && /timeout|call log:|not visible|not ready/i.test(String((error as Error | undefined)?.message ?? ""));
+
+/** Gets a control ready to be pressed, in the same short turns, for up to `most`
+ *  ms. Nothing is pressed here, so whatever goes wrong is a miss. */
+export async function inTurns<T>(page: Page, most: number, ready: (timeout: number) => Promise<T>): Promise<T> {
+  const until = Date.now() + most;
+  let miss: unknown;
+  for (;;) {
+    const left = until - Date.now();
+    if (miss && left < LEAST_PRESS_MS) throw miss;
+    const time = timeToPress(left, page, LAST_WAY_MS);
+    const turn = time - TURN_MS < LEAST_PRESS_MS ? time : TURN_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([ready(turn), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("the control was not ready in time")), turn + ENGINE_GRACE_MS); timer.unref?.(); })]);
+    } catch (e) {
+      if (!mayPass(e)) throw e;
+      miss = e;
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+    } finally { clearTimeout(timer); }
+  }
+}
+
+/** The mouse button down and up on a control that was ready and judged a moment
+ *  ago. Once it is down the press is made, whatever the page says of it. */
+export async function pressMouse(page: Page, press: () => Promise<void>): Promise<PressReach> {
+  stillToPress(page);
+  sent("sure");
+  const outcome = await untilAnswered(page, press, ANSWER_MS).catch(() => null /* the press closed its page */);
+  return outcome && "late" in outcome ? "unanswered" : outcome && "dialog" in outcome ? "dialog" : "landed";
 }
 
 /** Input the engine sends without checks: a key held `heldMs`, a click at a point.

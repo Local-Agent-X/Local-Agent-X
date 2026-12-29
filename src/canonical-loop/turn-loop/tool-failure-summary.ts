@@ -379,7 +379,7 @@ export function nudgeForFailures(opId: string, turnIdx: number, summary: ToolFai
     noteFailures(getMiddlewareState(opId, CONSTRAINT_LEDGER_KEY, createConstraintLedger), summary.failures);
     return false;
   }
-  return appendNudgeAsUserMessage(opId, turnIdx + 1, formatFailureNudgeForModel(summary, opId), { name: "tool-failure-summary", reason: "tool-failure-summary", outcome: "nudge" });
+  return appendNudgeAsUserMessage(opId, turnIdx + 1, formatFailureNudgeForModel(summary, opId), { name: "tool-failure-summary", reason: "tool-failure-summary", outcome: "nudge", next: "either" });
 }
 
 /** `opId` opts this turn's failures into the per-op standing-constraint ledger

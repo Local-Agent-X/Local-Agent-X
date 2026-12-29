@@ -15,7 +15,9 @@
  * Facts the agent already learned from it stay: a fact does not record which
  * chat it came from.
  *
- * Start fresh (startChatFresh) is the third: a chat whose id is reused (a
+ * Restore (restoreChatToLists) takes a delete back. An erased chat is gone.
+ *
+ * Start fresh (startChatFresh) is another: a chat whose id is reused (a
  * messaging thread, an app's IDE chat) starts over, its old transcript
  * archived, never unlinked.
  */
@@ -61,6 +63,36 @@ export async function removeChatFromLists(deps: ChatRemovalDeps, id: string, now
   session.updatedAt = now;
   await deps.saveSession(session);
   return true;
+}
+
+/**
+ * Put a deleted chat back on the lists of every device. Clearing `removedAt` is
+ * not enough: the window it was deleted in keeps its own note and goes on hiding
+ * it, as it must when a late save lands in a deleted chat. `restoredAt` is what
+ * tells that window this was meant. A chat that is listed already is stamped
+ * too, since a window can hide one the server lists. False when there is no such chat.
+ */
+export async function restoreChatToLists(deps: ChatRemovalDeps, id: string, now = Date.now()): Promise<boolean> {
+  await deps.flushSession(id);
+  if (!deps.sessionStore.load(id)) return false;
+  const session = deps.getOrCreateSession(id);
+  delete session.removedAt;
+  session.restoredAt = now;
+  // As in removeChatFromLists: sync carries the newer copy.
+  session.updatedAt = now;
+  await deps.saveSession(session);
+  return true;
+}
+
+/**
+ * The chats the user deleted and nobody restored, last deleted first. One with
+ * something saved in it since counts: the server lists it again, but the window
+ * it was deleted in still hides it.
+ */
+export function deletedChats(store: Pick<SessionStore, "list">): Array<SessionMetadata & { removedAt: number }> {
+  return store.list()
+    .filter((m): m is SessionMetadata & { removedAt: number } => m.removedAt !== undefined && !isHiddenFromChatLists(m.id))
+    .sort((a, b) => b.removedAt - a.removedAt);
 }
 
 /**

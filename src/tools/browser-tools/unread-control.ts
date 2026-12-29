@@ -57,7 +57,7 @@ export async function unreadControlOf(
     if (unread) return named(unread.name);
     // The words may also stand in a control the list does not have (a shadow root).
     const drawn = /^["']|>>/.test(words) ? null : await find(`text=${words}`);
-    if (drawn && !("text" in drawn)) return named(isPressed(drawn) && !drawn.leaves && unknown(drawn.name, [drawn.lang]) ? drawn.name : undefined);
+    if (drawn && !("text" in drawn)) return named(isPressed(drawn) && !drawn.leaves && unknown(drawn.said ?? drawn.name, [drawn.lang]) ? drawn.name : undefined);
     return named(listed.some(isPressed) || !unknown(words, page ? [page.lang] : []) ? undefined : words);
   };
 
@@ -73,7 +73,7 @@ export async function unreadControlOf(
     case "selector": {
       const control = await find(target.selector);
       if (control && "text" in control) return byText(control.text);
-      if (control) return named(isPressed(control) && !control.leaves && unknown(control.name, [control.lang]) ? control.name : undefined);
+      if (control) return named(isPressed(control) && !control.leaves && unknown(control.said ?? control.name, [control.lang]) ? control.name : undefined);
       // The page cannot say: the selector may find any control on it.
       return declaresForeign(page?.lang ?? "") || isUnread(target.selector, []) || refs.some(asks) ? { label: target.selector, named: false } : null;
     }

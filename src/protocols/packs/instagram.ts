@@ -1,4 +1,5 @@
 import type { Protocol } from "../types.js";
+import { SHOW_FIRST } from "./show-first.js";
 import { formatComposerText } from "./composer-text.js";
 
 export const instagramPost: Protocol = {
@@ -18,6 +19,7 @@ export const instagramPost: Protocol = {
     "always_include_cta",    // e.g. true (always end with call-to-action)
   ],
   rules: [
+    SHOW_FIRST,
     // Caption formatting — the #1 pain point
     "Insert the caption with the browser 'fill' action on the caption box's ref, the whole caption with its line breaks in one call: fill keeps them. Do not use 'evaluate' for it, which can only read a page.",
     "NEVER paste the caption twice. After inserting, use 'snapshot' to verify the caption appears exactly once and is properly formatted.",
@@ -43,11 +45,11 @@ export const instagramPost: Protocol = {
   steps: [
     {
       id: "gather",
-      instruction: "Collect from the user: (1) images/videos to post, (2) caption text or topic to write about, (3) post type (Feed/Story/Reel/Carousel). If they provide images, note the file paths. If they want you to write the caption, draft it and get approval before proceeding.",
+      instruction: "Collect from the user: (1) images/videos to post, (2) caption text or topic to write about, (3) post type (Feed/Story/Reel/Carousel). If they provide images, note the file paths. If they want you to write the caption, draft it.",
     },
     {
       id: "draft_caption",
-      instruction: "Write the caption. Apply user's preferred style if known. Include hashtags (use user's defaults + topic-specific ones). Format with clear line breaks between sections. Store the FINAL approved caption — you'll need it later.",
+      instruction: "Write the caption. Apply user's preferred style if known. Include hashtags (use user's defaults + topic-specific ones). Format with clear line breaks between sections. Store the FINAL caption — you'll need it later.",
     },
     {
       id: "open_instagram",
@@ -74,13 +76,12 @@ export const instagramPost: Protocol = {
     },
     {
       id: "insert_caption",
-      instruction: "Insert the approved caption with the browser 'fill' action on the caption box's ref, the whole caption with its line breaks in one call. Then take a snapshot to verify: caption appears exactly once, formatting is preserved, no duplication.",
+      instruction: "Insert the final caption with the browser 'fill' action on the caption box's ref, the whole caption with its line breaks in one call. Then take a snapshot to verify: caption appears exactly once, formatting is preserved, no duplication.",
       validate: "Caption appears exactly once in snapshot, with line breaks intact",
     },
     {
       id: "pre_publish_check",
-      instruction: "Final verification snapshot. Check: (1) caption is correct and not duplicated, (2) media preview looks right, (3) no error messages. Report status to user and ask for 'go ahead' to publish.",
-      requiresUserAction: true,
+      instruction: `Final verification snapshot. Check: (1) caption is correct and not duplicated, (2) media preview looks right, (3) no error messages. ${SHOW_FIRST}`,
     },
     {
       id: "publish",

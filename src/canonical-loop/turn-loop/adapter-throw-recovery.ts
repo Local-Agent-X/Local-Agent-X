@@ -22,6 +22,9 @@ import { emit, publishStreamChunk } from "../event-emitter.js";
 import { transitionOp } from "../state-machine.js";
 import { appendNudgeAsUserMessage } from "./nudges.js";
 import { classify, type ErrorCategory } from "../../resilience-policy.js";
+import { providerErrorFieldsOf } from "../../provider-error.js";
+import { wordsForPeople } from "./unreachable-provider.js";
+import { othersWords } from "../public/others-words.js";
 import { forceCompactNext } from "./compact-history.js";
 import { refusedPromptTokens } from "./refused-prompt-size.js";
 import { clearAdapterThrowStreak, RESUME_NUDGE_CAP, takeResumeAttempt } from "./provider-recovery-ladder.js";
@@ -68,6 +71,7 @@ export function recoverContextOverflow(op: Op, message: string, _turnIdx: number
     code: "context_overflow_compacting",
     message: `Context exceeded the model's window — compacting older history and retrying (${attempts}/${OVERFLOW_RETRY_CAP}). ${message}`,
     retryable: true,
+    othersMessage: othersWords({ message }),
   });
   return { terminalReason: null, toolCount: 0, messageCount: 0, cancelled: false };
 }
@@ -86,9 +90,19 @@ export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number): DriveT
   // answers the same way every time: retrying spends two more calls and tells
   // the model the error was transient. The op fails now, with the reason.
   const permanent = PERMANENT_REFUSALS[category];
+  const fields = providerErrorFieldsOf(e);
+  const words = wordsForPeople(op, { ...fields, message });
   if (permanent) {
     clearAdapterThrowStreak(op.id);
-    emit(op.id, "error", { code: "adapter_error_permanent", message: `The model provider refused the request (${permanent}): ${message}`, retryable: false });
+    emit(op.id, "error", { code: "adapter_error_permanent", message: `The model provider refused the request (${permanent}): ${message}`, retryable: false, othersMessage: words.othersMessage });
+    transitionOp(op, "failed", "adapter_error_permanent", { learnedOutcome: "aborted" });
+    return { terminalReason: "error", toolCount: 0, messageCount: 0, cancelled: false };
+  }
+  // Nothing listens on this machine: a resume meets the same refusal, and only
+  // its owner can start the server.
+  if (fields.refusedOnLoopback) {
+    clearAdapterThrowStreak(op.id);
+    emit(op.id, "error", { code: "adapter_error_permanent", message: `Nothing is listening at the model server's address: ${message}`, retryable: false, ...words });
     transitionOp(op, "failed", "adapter_error_permanent", { learnedOutcome: "aborted" });
     return { terminalReason: "error", toolCount: 0, messageCount: 0, cancelled: false };
   }
@@ -97,16 +111,16 @@ export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number): DriveT
     // Retract this turn's rendered-but-uncommitted partial (replace:true) so
     // user-view matches the empty committed history the resume-nudge assumes.
     publishStreamChunk(op.id, { replace: true, text: "" });
-    emit(op.id, "error", { code: "adapter_retry", message: `${message} — retrying (${streak}/${RESUME_NUDGE_CAP})`, retryable: true });
+    emit(op.id, "error", { code: "adapter_retry", message: `${message} — retrying (${streak}/${RESUME_NUDGE_CAP})`, retryable: true, othersMessage: words.othersMessage });
     appendNudgeAsUserMessage(
       op.id,
       turnIdx + 1,
       `Your previous step did not complete — it hit a transient provider error: ${message}. This is not a mistake on your part. Resume exactly where you left off and finish the task; do not restart from scratch.`,
-      { name: "adapter-throw-recovery", reason: "adapter-retry", outcome: "nudge" },
+      { name: "adapter-throw-recovery", reason: "adapter-retry", outcome: "nudge", next: "carry-on" },
     );
     return { terminalReason: null, toolCount: 0, messageCount: 0, cancelled: false };
   }
-  emit(op.id, "error", { code: "adapter_error_exhausted", message: `The model provider failed ${RESUME_NUDGE_CAP + 1} times in a row (last: ${message}). Stopping — retry, or switch to a more reliable model.`, retryable: false });
+  emit(op.id, "error", { code: "adapter_error_exhausted", message: `The model provider failed ${RESUME_NUDGE_CAP + 1} times in a row (last: ${message}). Stopping — retry, or switch to a more reliable model.`, retryable: false, ...words });
   // commitTurn (the normal terminal path) is what transitions running →
   // failed, and this early return skips it — so fail the op explicitly here,
   // or it would stay "running" and re-create the very hang this fixes.

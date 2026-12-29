@@ -9,10 +9,10 @@ vi.mock("./cache.js", () => ({
   refreshLocalRuntimes: async () => { calls.push("refresh"); state.runtime = state.afterRefresh; state.cache = []; },
   reprobeLocalModelWindow: async (base: string, model: string) => { calls.push(`reprobe ${base} ${model}`); return null; },
 }));
-vi.mock("./context-sizing.js", () => ({
-  ensureContextDecision: async (base: string, model: string, opts: { waitMs: number }) => {
-    calls.push(`decide ${base} ${model} ${opts.waitMs}`);
-    return null;
+vi.mock("./context-sizing-tenants.js", () => ({
+  settledContext: async (base: string, model: string, waitMs: number) => {
+    calls.push(`settle ${base} ${model} ${waitMs}`);
+    return undefined;
   },
 }));
 
@@ -29,11 +29,11 @@ beforeEach(() => {
 });
 
 describe("settleLocalModelWindow", () => {
-  it("decides an Ollama model's context, then re-probes, and returns its runtime", async () => {
+  it("settles an Ollama model's context, then re-probes, and returns its runtime", async () => {
     state.runtime = ollama;
     expect(await settleLocalModelWindow("qwen4:35b")).toBe(ollama);
     expect(calls).toEqual([
-      `decide http://127.0.0.1:11434 qwen4:35b ${CONTEXT_DECISION_WAIT_MS}`,
+      `settle http://127.0.0.1:11434 qwen4:35b ${CONTEXT_DECISION_WAIT_MS}`,
       "reprobe http://127.0.0.1:11434/v1 qwen4:35b",
     ]);
   });

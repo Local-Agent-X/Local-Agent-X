@@ -27,6 +27,8 @@ import { connectorsFor } from "./personal-connectors.js";
 import { personalAgentIdentity } from "./personal-identity.js";
 import { browserToolNames } from "./personal-browser.js";
 import { helperToolNames } from "./personal-helpers.js";
+import { waitingDrafts } from "./freed-drafts.js";
+import { runAskingText } from "../autonomy/asking-rules-text.js";
 import type { AgentDefinition, InvokeOpts, PersonalAgentJob, RunRef } from "./types.js";
 import type { TaskDelegation } from "../ops/types.js";
 
@@ -41,29 +43,23 @@ export function personalRunTools(template: PersonalAgentTemplate, jobId?: string
   return [...new Set([...template.allowedTools, ...browserToolNames(), ...personalAgentOwnTools(), ...helperToolNames(template.personal.helpers), ...carried])];
 }
 
-/** What each freed kind of action is, as the run is told it. */
-const FREED_WORDS: Record<string, string> = {
-  "workspace-write": "write and edit files",
-  shell: "run commands",
-  "external-comms": "send messages",
-  "network-write": "change things in connected services",
-  publish: "publish",
-  destructive: "delete",
-};
+/** What became of an earlier run's drafts once the user freed the agent: the
+ *  ones that waited for nothing else were closed (freed-drafts.ts), and any
+ *  other is among waitingLines. */
+const CLOSED_DRAFTS = "An earlier run's change that was waiting only for that was closed and never happened: if the work still needs it, make it again now.";
 
-/** What this run does without asking, and what that means for its old drafts. */
-function freedLines(template: PersonalAgentTemplate, job?: PersonalAgentJob): string[] {
-  if (template.personal.inCommand) {
-    return ["The user has put you in command: write, edit, run commands, send and change things yourself, without asking. Only paying waits for their approval. A change an earlier run left waiting for approval was closed when you were put in command and never happened: if the work still needs it, make it again now, and never wait on the inbox for it."];
-  }
-  const doing = freedomsFor(template.personal, job?.id).risks.map((risk) => FREED_WORDS[risk]).filter(Boolean);
-  if (doing.length === 0) return [];
-  return [`The user has set you free to ${doing.join(", ")} without asking: do those yourself. A change of those kinds that an earlier run left waiting for approval was closed when you were set free and never happened: if the work still needs it, make it again now, and never wait on the inbox for it.`];
+/** The drafts earlier runs left that the user has not answered. */
+function waitingLines(agentId: string): string[] {
+  const waiting = waitingDrafts(agentId);
+  if (waiting.length === 0) return [];
+  const calls = waiting.map(({ tool, count }) => `${tool} (${count})`).join(", ");
+  return [`Still waiting in the user's inbox from earlier runs, by tool: ${calls}. Those calls have not happened and are the user's to answer: do not make any of them again. Whatever else you need those tools for, do as usual.`];
 }
 
 /** What a background run is told: who it is, what this run is for, and how to
  *  work with nobody watching. */
 export function personalRunPrompt(template: PersonalAgentTemplate, job?: PersonalAgentJob): string {
+  const { free, waits } = runAskingText(freedomsFor(template.personal, job?.id));
   return [
     personalAgentIdentity(template),
     "## This run",
@@ -71,8 +67,9 @@ export function personalRunPrompt(template: PersonalAgentTemplate, job?: Persona
       ? `You are running your "${job.name}" job on your own: ${job.purpose}`
       : "You were asked to do the task below on your own.",
     "Nobody is watching this run, and you cannot ask the user anything during it. Read, check and prepare everything you can.",
-    ...freedLines(template, job),
-    "Anything else that writes, sends, posts, pays, deletes or changes something waits for the user's approval: make the call once, complete and ready to go, and it is put in their inbox as a draft. A call held that way has not happened. Do not retry it, do not look for another way to do it, and carry on with the rest.",
+    ...(free ? [`${free} ${CLOSED_DRAFTS}`] : []),
+    ...waitingLines(template.id),
+    `${waits} Make such a call once, complete and ready to go, and it is put in their inbox as a draft. A call held that way has not happened. Do not retry it, do not look for another way to do it, and carry on with the rest.`,
     "Finish with a short report for the user: what you found, what you did, and each thing that is waiting for their approval.",
   ].join("\n\n");
 }

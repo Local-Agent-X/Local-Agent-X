@@ -235,7 +235,7 @@ function handleInjectFrame(sessionId: string, msg: Record<string, unknown>): voi
   if (!text && attachments.length === 0) return;
   noteMessageSurface(sessionId, msg.surface);
   const injectId = typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined;
-  handleInject(sessionId, text, injectId, attachments, undefined, composedByApp(msg), typedPartsOf(msg.typedParts, text, sessionId));
+  handleInject(sessionId, text, injectId, attachments, undefined, composedByApp(msg), typeof msg.asked === "string" ? msg.asked : undefined, typedPartsOf(msg.typedParts, text, sessionId));
 }
 
 async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<string, unknown>): Promise<void> {
@@ -273,7 +273,7 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
   const typedParts = typedPartsOf(msg.typedParts, _msgText, sessionId);
   if (hasActiveTurn(sessionId)) {
     ctx.subscriptions.add(sessionId); // so this socket receives the inject_* acks
-    handleInject(sessionId, _msgText, (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId, _atts as RawAttachment[], clientMessageId, composedByApp(msg), typedParts);
+    handleInject(sessionId, _msgText, (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId, _atts as RawAttachment[], clientMessageId, composedByApp(msg), undefined, typedParts);
     return;
   }
   // Stamp the chat's current project onto the session so agent_* tool

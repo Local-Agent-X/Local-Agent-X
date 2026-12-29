@@ -3,6 +3,7 @@
 // call context built the way execute-tool builds it (the chat rides in
 // priorMessages; ctx.msgs starts empty).
 import { afterEach, beforeEach, expect } from "vitest";
+import { reasonsOf } from "./standing-asks.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -59,7 +60,7 @@ export function ctx(
 export async function verdict(c: ToolCallContext, deps: PrivateGateDeps = {}): Promise<string | undefined> {
   const out = await privateContentGate(c, { browserCurrentUrl: async () => "", foregroundApp: async () => null, clipboardText: async () => "", ...deps });
   expect(out.kind).toBe("continue"); // never refuses on its own
-  return c.policyApprovalReason;
+  return reasonsOf(c.asks);
 }
 
 export function readEmail(content = EMAIL, tool = "email_read_message"): void {

@@ -41,6 +41,20 @@ let endNote = '';
 // purchase or a delete: src/drive-mode/confirm.ts), shown in place of the
 // reply until it is answered. A spoken "yes" answers it.
 let asking = '';
+// The approval whose whole question is in the bubble. A yes names it, so the
+// server never takes one to words this window had no room for.
+let askedInFull = '';
+let askedAt = 0;          // when that question came up
+// Nobody reads a question and answers it faster: words that began sooner were
+// meant for the one before it.
+const READ_MS = 1000;
+// The approvals still waiting, in the order they came: the bubble asks the last,
+// and one settled gives its place to the one before it.
+const waitingAsks = new Map();
+// What the bubble asked when each sentence now being heard or transcribed
+// began, oldest first: a yes answers what was on show when it was said, not a
+// question that came up while its words were on their way.
+let begunUnder = [];
 
 function sphere() { return window.VoiceSphere || null; }
 
@@ -72,7 +86,44 @@ function showReply() {
   bubble.hidden = !text;
   bubble.textContent = text;
   bubble.classList.toggle('long', text.length > 120);
-  if (following) bubble.scrollTop = bubble.scrollHeight;
+  // A question is read from its first word, and its reasons come first.
+  bubble.classList.toggle('asking', !!asking);
+  if (asking) bubble.scrollTop = 0;
+  else if (following) bubble.scrollTop = bubble.scrollHeight;
+}
+
+const IN_THE_APP = 'Needs your OK in Agent X';
+
+/** Put an approval's question in the bubble. One this window can't show whole
+ *  is left to its card in the app, like one too long to say (`spoken` is ""). */
+function ask(ev) {
+  waitingAsks.delete(ev.approvalId);
+  waitingAsks.set(ev.approvalId, ev);
+  asking = ev.spoken === undefined ? askLine(ev.context) : ev.spoken;
+  askedInFull = '';
+  showReply();
+  const whole = asking !== '' && bubble.scrollHeight <= bubble.clientHeight + 1;
+  if (ev.spoken !== undefined && !whole) {
+    asking = `${IN_THE_APP}.`;
+    showReply();
+    setStatus(IN_THE_APP);
+    return;
+  }
+  askedInFull = ev.approvalId;
+  askedAt = Date.now();
+  setStatus(ears && !muted ? 'Say yes or no' : IN_THE_APP);
+}
+
+/** A card was answered or ran out: only its own question goes. */
+function settled(ev) {
+  const shown = [...waitingAsks.keys()].pop();
+  if (!waitingAsks.delete(ev.approvalId) || shown !== ev.approvalId) return;
+  const next = [...waitingAsks.values()].pop();
+  if (next) { ask(next); return; }
+  asking = '';
+  askedInFull = '';
+  showReply();
+  setStatus(ev.approved ? 'Working' : 'Not done');
 }
 
 function onEvent(ev) {
@@ -100,16 +151,11 @@ function onEvent(ev) {
       if (s && typeof s.handleDirective === 'function') s.handleDirective({ kind: ev.kind, value: ev.value, durationMs: ev.durationMs });
       break;
     case 'approval_requested':
-      asking = askLine(ev.context);
-      showReply();
-      setStatus(ears && !muted ? 'Say yes or no' : 'Needs your OK in Agent X');
+      ask(ev);
       break;
     case 'approval_resolved':
     case 'approval_timeout':
-      if (!asking) break;
-      asking = '';
-      showReply();
-      setStatus(ev.approved ? 'Working' : 'Not done');
+      settled(ev);
       break;
     case 'done':
       rest('idle');
@@ -173,29 +219,34 @@ function showHeard(text, holdMs, note = false) {
   render();
 }
 
-/** A sentence the user said: to the chat, where it steers or starts a turn. */
-function say(text) {
+/** A sentence the user said: to the chat, where it steers or starts a turn.
+ *  `askedThen`: the approval whose whole question was on show when they began it. */
+function say(text, askedThen) {
   showHeard(text, HEARD_SHOWN_MS);
   if (!ws || ws.readyState !== WebSocket.OPEN) { setStatus('Not connected to Agent X'); return; }
   if (isStopCommand(text)) { stopTurn(); return; }
   const injectId = `orb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   // surface: the server gives this chat a drive turn only for the orb's
   // words; typed in Agent X's window it is an ordinary chat (drive-mode/turn-surface.ts).
-  ws.send(JSON.stringify({ type: 'inject', sessionId, message: text, injectId, surface: 'drive-orb' }));
+  ws.send(JSON.stringify({ type: 'inject', sessionId, message: text, injectId, surface: 'drive-orb', ...(askedThen ? { asked: askedThen } : {}) }));
 }
 
 function onVoice(ev) {
+  if (ev.kind === 'speaking') { begunUnder.push(Date.now() - askedAt < READ_MS ? '' : askedInFull); return; }
+  // Every sentence ends in one of these, in the order they were said.
+  const asked = ['final', 'dropped', 'missed'].includes(ev.kind) ? begunUnder.shift() : undefined;
   if (ev.kind === 'partial') showHeard(`${ev.text.toLowerCase()}\u2026`, 0);
   // Words were on show and never arrived: say so, or they just vanish.
   else if (ev.kind === 'dropped') { if (heard.endsWith('\u2026')) showHeard("Didn't catch that. Say it again?", HEARD_SHOWN_MS, true); }
   else if (ev.kind === 'missed') showHeard("Didn't catch that. Say it again?", HEARD_SHOWN_MS, true);
-  else if (ev.kind === 'final') say(ev.text);
+  else if (ev.kind === 'final') say(ev.text, asked);
   else if (ev.kind === 'error') { showHeard('', 0); notListening(ev.message); }
 }
 
 /** The mic is closed (voice.js closes it before saying so): the next click opens it afresh, unmuted. */
 function notListening(why) {
   ears = null;
+  begunUnder = [];
   muted = false;
   micButton.classList.add('off');
   micButton.title = 'Mute';

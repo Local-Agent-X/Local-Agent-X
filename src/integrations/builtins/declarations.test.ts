@@ -49,6 +49,8 @@ describe("every HTTP built-in", () => {
   it.each(http.map((d) => [d.id, d] as const))("%s declares where its credential goes and a check that needs nothing else", (_id, d) => {
     expect(d.auth).toBeDefined();
     expect(d.check).toBeDefined();
+    // Which of its writes spend or move money; "none" is an answer.
+    expect(d.moneyWrites).toBeDefined();
     expect(d.check!.path).toMatch(/^\//);
     expect(d.check!.path).not.toContain("{");
     const own = d.credentials.map((c) => c.name);

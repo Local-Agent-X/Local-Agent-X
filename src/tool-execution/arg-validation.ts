@@ -8,6 +8,7 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { withoutEvidence, withoutUnusableEvidence } from "../memory/evidence-args.js";
 import type { PhaseOutcome, ToolCallContext } from "./context.js";
 import { terminate, CONTINUE, BLOCK } from "./context.js";
+import { withoutInternalArgs } from "./internal-args.js";
 
 // Cap on how many tool names a corrective lists inline. The op's surface is
 // already tier-capped upstream (shrinkToolsForTier), so weak models naturally
@@ -89,7 +90,7 @@ export function expectedArgsHint(
 ): string {
   if (!schema?.properties) return "";
   const props = schema.properties;
-  const unknown = Object.keys(args).filter((k) => !k.startsWith("_") && !(k in props));
+  const unknown = Object.keys(withoutInternalArgs(args)).filter((k) => !(k in props));
   const required = new Set(schema.required ?? []);
   const fields = Object.keys(props).map((k) => {
     if (!required.has(k)) return k;

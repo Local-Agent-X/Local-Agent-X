@@ -93,7 +93,7 @@ describe("codexBehaviorRider — a login page is page-scoped (C6)", () => {
       "2. **You don't type passwords.**",
       "3. **Read, then act.**",
       "4. **Say plainly what you can't do.**",
-      "5. **Name the risk before an irreversible step.**",
+      "5. **Name the risk of an irreversible step as you take it.**",
       "6. **Interleave per-step output when asked.**",
     ]) {
       expect(rider).toContain(heading);

@@ -138,8 +138,8 @@ export const loopDetectionMiddleware: CanonicalMiddleware = {
     }
     if (r.nudge) {
       return heldNote
-        ? { kind: "nudge", message: `${heldNote}\n\n${r.nudge}`, reason: REPEAT_WITHHELD_REASON }
-        : { kind: "nudge", message: r.nudge, reason: "loop-detection" };
+        ? { kind: "nudge", next: "either", message: `${heldNote}\n\n${r.nudge}`, reason: REPEAT_WITHHELD_REASON }
+        : { kind: "nudge", next: "either", message: r.nudge, reason: "loop-detection" };
     }
     // A deferred cycle (the multi-turn circle exact-repeat cannot see) arms a
     // pivot in checkToolLoops; offer it now, before this turn's tools run —
@@ -154,7 +154,7 @@ export const loopDetectionMiddleware: CanonicalMiddleware = {
       const pattern = state.pendingStrategyPivot;
       return offerPivot(ctx, pattern, consumePivot(state));
     }
-    return heldNote ? { kind: "nudge", message: heldNote, reason: REPEAT_WITHHELD_REASON } : { kind: "continue" };
+    return heldNote ? { kind: "nudge", next: "carry-on", message: heldNote, reason: REPEAT_WITHHELD_REASON } : { kind: "continue" };
   },
 
   // Record this turn's results so exact-repeat can distinguish a stuck spin
@@ -182,7 +182,7 @@ export const loopDetectionMiddleware: CanonicalMiddleware = {
     // turn-loop/nudge-budget.ts, and the guard bounds itself (each call named
     // once, MAX_MESSAGES per op), so it cannot crowd out the evidence guards.
     const knownNudge: CanonicalMiddlewareResult = known
-      ? { kind: "nudge", message: known, reason: KNOWN_RESULT_REASON }
+      ? { kind: "nudge", next: "either", message: known, reason: KNOWN_RESULT_REASON }
       : { kind: "continue" };
     if (ctx.op.lane === "interactive") return knownNudge;
     // The worker's repeat brake (worker-budget.ts) reads this turn at the

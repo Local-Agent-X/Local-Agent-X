@@ -5,9 +5,8 @@
  * what the click lands on and what that is called, is one script run in the page.
  */
 import type { Page } from "playwright";
-import { LINK_LEAVES } from "./link-leaves.js";
 import { selectorQuery, selectorTextHint } from "./selector-compat.js";
-import type { ControlFacts } from "./control-facts.js";
+import { FACTS_HELPERS, type ControlFacts } from "./control-facts.js";
 import { checkTaken, pressIsJudged } from "./single-press.js";
 
 export interface SelectorControl {
@@ -20,6 +19,13 @@ export interface SelectorControl {
   lang: string;
   /** A link that only goes to another page (link-leaves.ts). */
   leaves?: boolean;
+  wholeName?: string;
+  ids?: ControlFacts["ids"];
+  mark?: string;
+  /** All its words, where the name is cut. */
+  said?: string;
+  /** What the press will be read to land on (control-facts.ts). */
+  pressed?: ControlFacts[];
 }
 
 /** The control; `{ text }` when the click would fall back to the selector's own
@@ -32,20 +38,21 @@ export type SelectorAnswer = SelectorControl | { text: string } | null;
  * element itself. An element that is no control goes by its own text when that
  * is short; longer text is a region's, not a name, and says nothing (null). One
  * with no letters (a +, an icon, a sum) goes by the clickable region it is part
- * of, and is a control without a name when it is part of none.
+ * of, and is a control without a name when it is part of none. A control's name is
+ * the one the snapshot and the look at the press give it (control-facts.ts).
  *
  * Source text, like every page script here: a function's own source is not what
  * was written once a build step has been over it (keepNames wraps the functions
  * inside it in a helper the page does not have).
  */
-const LANDING_CONTROL = String.raw`(hit) => {
+const LANDING_CONTROL = `(hit) => {
 	const SHORT = 120;
-${LINK_LEAVES}
+${FACTS_HELPERS}
 	const CONTROL = 'button, a, input, select, textarea, summary, ' +
 		['button', 'link', 'menuitem', 'tab', 'option', 'checkbox', 'radio', 'switch'].map((r) => '[role="' + r + '"]').join(', ');
 	const at = (el, name) => el.getAttribute(name) || '';
 	const styleOf = (el) => el.ownerDocument.defaultView.getComputedStyle(el);
-	const textOf = (el) => (el.textContent || '').replace(/\s+/g, ' ').trim();
+	const textOf = (el) => (el.textContent || '').replace(/\\s+/g, ' ').trim();
 	const around = (from) => {
 		for (let el = from; el; el = el.getRootNode().host) {
 			const control = el.closest(CONTROL);
@@ -74,10 +81,10 @@ ${LINK_LEAVES}
 	const el = control || hit;
 	const doc = el.ownerDocument;
 	const field = /^(?:INPUT|SELECT|TEXTAREA)$/.test(el.tagName);
-	const named = at(el, 'aria-labelledby').split(/\s+/).map((id) => { const by = id && doc.getElementById(id); return by ? textOf(by) : ''; }).join(' ');
+	const named = at(el, 'aria-labelledby').split(/\\s+/).map((id) => { const by = id && doc.getElementById(id); return by ? textOf(by) : ''; }).join(' ');
 	const images = field ? '' : [...el.querySelectorAll('img[alt]')].map((img) => at(img, 'alt')).join(' ');
 	let name = [at(el, 'aria-label'), named, field ? at(el, 'value') || at(el, 'alt') : textOf(el), at(el, 'title'), images].map((s) => s.trim()).find((s) => s !== '') || '';
-	if (!control && !/\p{L}/u.test(name) && !el.hasAttribute('onclick')) {
+	if (!control && !/\\p{L}/u.test(name) && !el.hasAttribute('onclick')) {
 		// The region that takes the click: an onclick, or a pointer it inherits.
 		let region = el.closest('[onclick]');
 		for (let up = el.parentElement; !region && up && styleOf(up).cursor === 'pointer'; up = up.parentElement) {
@@ -87,10 +94,13 @@ ${LINK_LEAVES}
 	}
 	if (!control && name.length > SHORT) return null;
 	const root = doc.querySelector(':root');
+	const said = name.length <= 400 ? name : name.slice(0, 200) + ' … ' + name.slice(-200);
+	const facts = control ? factsOf(control) : null;
+	const called = facts ? facts.name : said;
 	return {
 		tag: el.tagName, type: String(el.type || ''), role: el.isContentEditable ? 'textbox' : at(el, 'role'),
-		name: name.length <= 400 ? name : name.slice(0, 200) + ' … ' + name.slice(-200), lang: root ? at(root, 'lang').slice(0, 35) : '',
-		leaves: linkLeaves(el),
+		name: called, lang: root ? at(root, 'lang').slice(0, 35) : '', leaves: linkLeaves(el), pressed: pressedControls(el),
+		...(facts ? { wholeName: facts.wholeName, ids: facts.ids, mark: facts.mark } : {}), ...(said !== called ? { said } : {}),
 	};
 }`;
 
@@ -123,9 +133,9 @@ export async function controlAtLocator(page: Page, selector: string): Promise<Se
   } catch { return null; /* no engine reads the selector, or the page is moving on */ }
 }
 
-/** The control, as whoever judges a press reads one. The end of a long name is not
- *  read here: what else the button holds is not known (extract-name.ts). */
-export const factsOfSelected = ({ name, tag, type, role, lang, leaves }: SelectorControl): ControlFacts => ({ name, tag, type, role, lang, leaves });
+/** The control, as whoever judges a press reads one. */
+export const factsOfSelected = ({ name, tag, type, role, lang, leaves, wholeName, ids, mark, said, pressed }: SelectorControl): ControlFacts =>
+  ({ name, tag, type, role, lang, leaves, wholeName, ids, mark, said, pressed });
 
 /** Right before a click by selector: whether the control it finds now may be
  *  pressed (single-press.ts `checkTaken`). A selector the click goes by the words

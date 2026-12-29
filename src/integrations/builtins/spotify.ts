@@ -27,6 +27,7 @@ export const spotifyIntegration: IntegrationDeclaration = {
     "5. To control playback and see your playlists, press Sign in with Spotify. If Spotify says you aren't registered for the app, add your name and Spotify email under the app's User Management, then sign in again",
   ].join("\n"),
   baseUrl: "https://api.spotify.com/v1",
+  moneyWrites: "none",
   docsUrl: "https://developer.spotify.com/documentation/web-api",
   credentials: [
     { name: "SPOTIFY_CLIENT_ID", description: "Client ID, from your app's Settings" },

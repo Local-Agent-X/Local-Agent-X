@@ -124,8 +124,8 @@ export const budgetLadderMiddleware: CanonicalMiddleware = {
     if (state.dryRungs === 0) return { kind: "continue" };
     if (state.dryRungs >= 2) {
       state.dryRungs = 0; // one stop per two dry rungs, not one per turn after
-      return { kind: "nudge", message: dryStopNudge(), reason: "budget-ladder-dry" };
+      return { kind: "nudge", next: "finish", message: dryStopNudge(), reason: "budget-ladder-dry" };
     }
-    return { kind: "nudge", message: assessmentNudge(), reason: "budget-ladder" };
+    return { kind: "nudge", next: "either", message: assessmentNudge(), reason: "budget-ladder" };
   },
 };

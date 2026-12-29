@@ -25,6 +25,10 @@ export interface ProviderErrorFields {
    *  (localhost, 127.0.0.0/8, ::1), so nothing is listening on this machine,
    *  a local runtime that is not running (connectionRefusedOnLoopback). */
   refusedOnLoopback?: boolean;
+  /** No reply either, from anywhere else: the connection was never made (the
+   *  name did not resolve, the host refused or did not answer the connect).
+   *  Never set beside refusedOnLoopback. */
+  unreachable?: boolean;
   /** On a 429, which limit the provider says was hit, from its rate-limit
    *  headers (rateLimitSummary): "unified-5h-status=rejected unified-5h-reset=...".
    *  Logged by the recovery ladder, so a refusal can be traced to its limit. */
@@ -234,12 +238,13 @@ function setFields(fields: ProviderErrorFields): ProviderErrorFields {
   if (typeof fields.retryAfterMs === "number") out.retryAfterMs = fields.retryAfterMs;
   if (typeof fields.providerCode === "string" && CODE_SHAPE.test(fields.providerCode)) out.providerCode = fields.providerCode;
   if (fields.refusedOnLoopback === true) out.refusedOnLoopback = true;
+  else if (fields.unreachable === true) out.unreachable = true;
   if (typeof fields.rateLimit === "string" && fields.rateLimit) out.rateLimit = fields.rateLimit.slice(0, RATE_LIMIT_SUMMARY_MAX);
   return out;
 }
 
 /** localhost, or a loopback address (127.0.0.0/8, ::1), bracketed or not. */
-function isThisMachine(host: string): boolean {
+export function isThisMachine(host: string): boolean {
   const h = host.replace(/^\[|\]$/g, "").toLowerCase();
   return h === "localhost" || isLoopbackAddress(h);
 }
@@ -267,6 +272,21 @@ export function connectionRefusedOnLoopback(error: unknown, depth = 0): boolean 
   if (typeof e.message === "string" && REFUSED_PHRASE.test(e.message) && LOOPBACK_IN_TEXT.test(e.message)) return true;
   const nested = [e.cause, ...(Array.isArray(e.errors) ? e.errors : [])];
   return nested.some((inner) => connectionRefusedOnLoopback(inner, depth + 1));
+}
+
+/** The codes of a connection that was never made: Node's, and undici's. A
+ *  connection that dropped later (ECONNRESET, UND_ERR_SOCKET) had reached it. */
+const NEVER_CONNECTED: ReadonlySet<unknown> = new Set([
+  "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "EHOSTDOWN", "ENETUNREACH", "ENETDOWN", "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+/** Whether a failed call never reached a server, by the socket error's code
+ *  down its causes: an SDK says only "Connection error." itself. */
+function neverConnected(error: unknown, depth = 0): boolean {
+  if (!error || typeof error !== "object" || depth > 5) return false;
+  const e = error as { unreachable?: unknown; code?: unknown; syscall?: unknown; cause?: unknown; errors?: unknown };
+  if (e.unreachable === true || NEVER_CONNECTED.has(e.code) || (e.code === "ETIMEDOUT" && e.syscall === "connect")) return true;
+  return [e.cause, ...(Array.isArray(e.errors) ? e.errors : [])].some((inner) => neverConnected(inner, depth + 1));
 }
 
 /** A rate-limit header (Anthropic's, OpenAI's and the OpenAI-compatible ones', Retry-After). */
@@ -366,7 +386,8 @@ export function carriedErrorFields(event: ProviderErrorFields): ProviderErrorFie
  * `headers` and `code` an HTTP client's error carries (the OpenAI SDK's
  * APIError has all three). A `code` is the provider's only beside an HTTP
  * status: a Node system error's "ECONNRESET" is the socket's, not a reply's.
- * With no reply, whether the connection was refused on this machine.
+ * With no reply, whether the connection was refused on this machine, or never
+ * made elsewhere.
  */
 export function providerErrorFieldsOf(error: unknown, now = Date.now()): ProviderErrorFields {
   if (!error || typeof error !== "object") return {};
@@ -380,6 +401,7 @@ export function providerErrorFieldsOf(error: unknown, now = Date.now()): Provide
       : typeof e.code === "string" && status !== undefined ? e.code
         : error instanceof Error && typeof e.type === "string" && status !== undefined ? e.type : undefined,
     refusedOnLoopback: status === undefined && connectionRefusedOnLoopback(error),
+    unreachable: status === undefined && neverConnected(error),
     rateLimit: typeof e.rateLimit === "string" ? e.rateLimit : rateLimitSummary(status, e.headers as HeaderSource),
   });
 }

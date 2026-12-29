@@ -72,7 +72,7 @@ export function buildDenyReason(evidence: { types: string[]; sinks: string[] }):
     : "";
   return (
     `Security restriction: this session recorded ${types} evidence;${sinkPart} ` +
-    `external calls are blocked by the threat engine. This is NOT a network failure — the destination was never contacted. ` +
+    `this call had already run when the restriction began, so what it sent may have arrived; only its result is withheld. This is NOT a network failure. ` +
     `Recovery: the user is asked on a card for each outside call, or the restriction decays on its own with quiet turns/time.`
   );
 }

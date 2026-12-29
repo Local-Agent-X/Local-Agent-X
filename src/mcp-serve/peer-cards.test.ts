@@ -67,7 +67,7 @@ function call(session: string, callContext: CallContext, over: Partial<ToolCallC
   return {
     tc: { id: `tc-${n++}`, name: "write", arguments: JSON.stringify(args) },
     args, sessionId: session, callContext, approvalContext: "", riskLevel: "low", allowed: true, msgs: [],
-    policyApprovalReason: "this write needs the user's yes", ...over,
+    asks: [{ kind: "policy-rule", reason: "this write needs the user's yes", buildRuns: false }], ...over,
   } as unknown as ToolCallContext;
 }
 
@@ -107,7 +107,7 @@ describe("the live card, when someone is at the screen", () => {
     expect((await liveCard(session, { operationId: op.id })).card.startsWith(`${label} asked for this`)).toBe(true);
 
     const events: ServerEvent[] = [];
-    const answered = getApprovalManager().requestApprovalDetailed({ consent: "action",
+    const answered = getApprovalManager().requestApprovalDetailed({ asks: [{ kind: "tool-card" }],
       toolName: "browser", toolCallId: "tc-browser", sessionId: session, context: "This page asks for a password.", args: { action: "type" },
       emit: (e) => { events.push(e); if (e.type === "approval_requested") getApprovalManager().resolveApproval(e.approvalId, false); },
     });

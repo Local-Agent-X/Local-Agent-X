@@ -127,7 +127,7 @@ function pairOf(text: string, sender?: MessageSender): { opening: string; reply:
 
 /** A chunk's text as it is shown to a model: a message that is not the user's
  *  says whose it is where the chunk says `[user]`. */
-export function shownText(text: string, sender: MessageSender | undefined): string {
+export function withSenderShown(text: string, sender: MessageSender | undefined): string {
   const pair = sender && pairOf(text, sender);
   return pair ? markedMessage(pair.opening, sender) + pair.reply : text;
 }

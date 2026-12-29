@@ -22,27 +22,43 @@ import {
   type Profile,
   type ProfileName,
 } from "./autonomy/profiles.js";
-import { loadAutonomyRulesProfile, getSessionProfile } from "./autonomy/profile-store.js";
+import { loadAutonomyRulesProfile, getSessionProfile, profileSaves } from "./autonomy/profile-store.js";
 import { inCommand, type WorkRef } from "./autonomy/agent-in-command.js";
 import { boundAgentFreedoms, continuesAgentChat } from "./session/agent-binding.js";
 import { classifyToolRisk } from "./autonomy/risk.js";
 import { irreversibleToolReason } from "./irreversible-tools.js";
 import { changesOnlyStepList, closesTurn, declaredPaths, hasCapability, isReadOnlyCall, pathSpecsForCall, policyRowOf, shellCommandOf, TOOL_PATH_ARGS, wholeToolGrant } from "./tool-registry.js";
 import { TOOL_POLICIES } from "./tool-policy/tool-policies.js";
+import { withoutInternalArgs } from "./tool-execution/internal-args.js";
 import { declaredDestinations, destinationKey } from "./tool-execution/send-destinations.js";
 import { isDisposableTreeDelete, type TreeDeleteScope } from "./tool-execution/disposable-tree-delete.js";
 import { proofText } from "./security/layer/shell-proof-text.js";
 import { commandsBashRuns } from "./security/layer/shell-source-text.js";
 import { shellSegments } from "./security/layer/shell-lex.js";
 import { consentedInChat, type ChatTurn } from "./tool-execution/chat-consent.js";
+import { callContextOf, operationIdOf } from "./tool-execution/internal-args.js";
 
 // Profile name cached 1s — same shape as the prior approvalMode cache.
-// loadAutonomyRulesProfile() reads ~/.lax/autonomy-profile.json on miss.
+// loadAutonomyRulesProfile() reads ~/.lax/autonomy-profile.json on miss. A save
+// ends it at once: a call made in the second after the user chose Safe ran
+// unasked under the profile they had left.
 let _cachedProfile: ProfileName | null = null;
 let _profileCachedAt = 0;
+let _cachedAtSave = -1;
 
-/** The rest of what says whose work a call is, beside its session. */
-export type WorkOf = Omit<WorkRef, "sessionId">;
+/** The rest of what says whose work a call is, beside its session. Every
+ *  question to a profile takes it, said or said to be unknown: without it a
+ *  background job of the owner's in command was judged by whichever profile
+ *  was set before that mode. A phase has it in `workOf`, a tool's own gate in
+ *  `workOfArgs`. */
+export type WorkOf = { [K in Exclude<keyof WorkRef, "sessionId">]-?: WorkRef[K] | undefined };
+
+/** The work a dispatched call belongs to. */
+export const workOf = (ctx: { operationId?: string; callContext: WorkRef["callContext"] }): WorkOf => ({ operationId: ctx.operationId, callContext: ctx.callContext });
+
+/** The same, for a gate inside a tool, from its arguments' stamps: the tool's
+ *  policy row must read "operation". */
+export const workOfArgs = (args: Record<string, unknown>): WorkOf => ({ operationId: operationIdOf(args), callContext: callContextOf(args) });
 
 function currentProfileName(sessionId?: string): ProfileName {
   // A per-session override (e.g. a cron job pinned to Autonomous) wins over
@@ -51,9 +67,10 @@ function currentProfileName(sessionId?: string): ProfileName {
     const override = getSessionProfile(sessionId);
     if (override) return override;
   }
-  if (!_cachedProfile || Date.now() - _profileCachedAt >= 1000) {
+  if (!_cachedProfile || _cachedAtSave !== profileSaves() || Date.now() - _profileCachedAt >= 1000) {
     _cachedProfile = loadAutonomyRulesProfile();
     _profileCachedAt = Date.now();
+    _cachedAtSave = profileSaves();
   }
   return _cachedProfile;
 }
@@ -62,9 +79,8 @@ function currentProfileName(sessionId?: string): ProfileName {
  *  the personal-agent rules, whatever else is set; the owner's own work under
  *  Agent in Command's (autonomy/agent-in-command.ts), whichever profile was
  *  chosen before it; otherwise the session's own override (cron jobs) when
- *  one is pinned, else the persisted global one. `work` says whose work it is
- *  beyond the session (a background call's op), so pass it where known. */
-export function getActiveProfile(sessionId?: string, work: WorkOf = {}): Profile {
+ *  one is pinned, else the persisted global one. */
+export function getActiveProfile(sessionId: string | undefined, work: WorkOf): Profile {
   const freedoms = boundAgentFreedoms(sessionId);
   if (freedoms) {
     const agents = personalAgentProfile(freedoms.risks);
@@ -76,7 +92,7 @@ export function getActiveProfile(sessionId?: string, work: WorkOf = {}): Profile
 
 /** What does the active profile say about this tool? Pass `sessionId` so a
  *  per-session profile override (cron jobs) is honored. */
-export function getToolDecision(toolName: string, sessionId?: string, work?: WorkOf): Decision {
+export function getToolDecision(toolName: string, sessionId: string | undefined, work: WorkOf): Decision {
   return decide(getActiveProfile(sessionId, work), classifyToolRisk(toolName));
 }
 
@@ -91,10 +107,10 @@ export function getToolDecision(toolName: string, sessionId?: string, work?: Wor
  * made it ask before reading a file the user had just given it (2026-11-29).
  * Every other session keeps the tool's tier, as before.
  */
-export function getCallDecision(toolName: string, args: Record<string, unknown>, sessionId?: string, work?: WorkOf): Decision {
+export function getCallDecision(toolName: string, args: Record<string, unknown>, sessionId: string | undefined, work: WorkOf): Decision {
   if (boundAgentFreedoms(sessionId) && (changesOnlyStepList(toolName) || closesTurn(toolName) || isReadOnlyCall(toolName, args))) {
     // A chat that went on from an agent's gets what any chat of the user's gets.
-    return continuesAgentChat(sessionId) ? decide(getProfile(currentProfileName(sessionId)), classifyToolRisk(toolName)) : getRiskDecision("safe", sessionId);
+    return continuesAgentChat(sessionId) ? decide(getProfile(currentProfileName(sessionId)), classifyToolRisk(toolName)) : getRiskDecision("safe", sessionId, work);
   }
   return getToolDecision(toolName, sessionId, work);
 }
@@ -102,7 +118,7 @@ export function getCallDecision(toolName: string, args: Record<string, unknown>,
 /** What does the active profile say about a specific risk tier? Used to
  *  re-decide a call that got RECLASSIFIED (a shell command carrying rm -rf
  *  is decided by the destructive rule, not the shell rule). */
-export function getRiskDecision(risk: Parameters<typeof decide>[1], sessionId?: string, work?: WorkOf): Decision {
+export function getRiskDecision(risk: Parameters<typeof decide>[1], sessionId: string | undefined, work: WorkOf): Decision {
   return decide(getActiveProfile(sessionId, work), risk);
 }
 
@@ -225,8 +241,7 @@ export function computeArgsFingerprint(
   }
   if (WHOLE_TOOL_GRANTS.has(tool)) return "*";
 
-  const scope: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(args)) if (!k.startsWith("_")) scope[k] = v;
+  const scope = withoutInternalArgs(args);
 
   const specs = TOOL_PATH_ARGS[tool] ?? [];
   const pathDirs = new Map<string, Set<string>>();
@@ -265,10 +280,11 @@ export function cacheKey(toolName: string, args: Record<string, unknown>): strin
 // covers a whole dir/host), this keys on the full canonical args — declining
 // delete_file(a.json) must NOT suppress the card for delete_file(b.json) in
 // the same dir. Keyed per-session so one session's declines never leak to
-// another.
+// another. The dispatcher's stamps are not part of the call: the id among them
+// is new each time, so no call was ever the one just declined.
 function canonicalArgs(args: Record<string, unknown>): string {
   try {
-    const keys = Object.keys(args).sort();
+    const keys = Object.keys(withoutInternalArgs(args)).sort();
     const ordered: Record<string, unknown> = {};
     for (const k of keys) ordered[k] = args[k];
     return JSON.stringify(ordered);

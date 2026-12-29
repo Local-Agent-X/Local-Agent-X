@@ -93,6 +93,9 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
     // The utterance being buffered began before the one ahead of it was delivered, so
     // no reply existed for its barge-in to cut off (see deliverTranscript).
     let beganBeforeDelivery = false;
+    // When the utterance being heard began: here, or by the client's recognizer.
+    let beganAt = 0;
+    let clientBeganAt: number | undefined;
 
     // Near-field (proximity) gate — rejects background talkers VAD can't tell
     // from the user (see near-field-gate.ts). Barge-in is DEFERRED until this
@@ -111,6 +114,9 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
       ctx,
       runTurn,
       speaker,
+      // The app's own page says it and reports it (chat-voice-tts.js). A phone has
+      // no such voice: there a question is only shown.
+      clientSpeaks: ctx.device === "desktop" && !isLocalOnlyMode() && voiceSettings.tier4Provider === "browser",
       cancelTts: () => { try { tts?.cancel(); } catch { /* already idle */ } },
       isClosed: () => closed,
       logger,
@@ -254,6 +260,7 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
       // idle, so deferring costs nothing there.)
       ctx.sendEvent({ type: "vad_speech_start" });
       beganBeforeDelivery = undelivered > 0;
+      beganAt = Date.now();
       lastPartial = "";
       bargeIn.reset();
       buffers.begin();
@@ -295,7 +302,7 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
       if (!whisper) return;
 
       ctx.sendEvent({ type: "whisper_transcribing" });
-      deliverTranscript(whisper.transcribe(audio), beganBeforeDelivery);
+      deliverTranscript(whisper.transcribe(audio), beganBeforeDelivery, beganAt);
     }
 
     /** Hands an utterance's transcript to the turn machine. Every engine transcribes one
@@ -304,7 +311,7 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
      *  carries on with both. Without that the machine ignores a final that arrives
      *  during a turn, and of two sentences said while the models loaded the second was
      *  lost. */
-    function deliverTranscript(transcript: Promise<string>, cutsIn: boolean): void {
+    function deliverTranscript(transcript: Promise<string>, cutsIn: boolean, saidAt: number): void {
       const sttStart = Date.now();
       undelivered++;
       void transcript
@@ -317,7 +324,7 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
             return;
           }
           if (cutsIn) machine.interrupt();
-          void machine.handleFinalTranscript(t, Date.now() - sttStart);
+          void machine.handleFinalTranscript(t, Date.now() - sttStart, saidAt);
         })
         .catch((e: Error) => {
           logger.warn(`[voice-session] ${ctx.sessionId}: whisper failed: ${e.message}`);
@@ -345,14 +352,19 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
         const t = text.trim();
         if (!t) return;
         if (!isFinal) {
+          clientBeganAt ??= Date.now();
           ctx.sendEvent({ type: "partial", text: t });
           return;
         }
-        machine.handleFinalTranscript(t).catch((e) => {
+        // With no interim before it, when they began isn't known.
+        const saidAt = clientBeganAt;
+        clientBeganAt = undefined;
+        machine.handleFinalTranscript(t, undefined, saidAt).catch((e) => {
           logger.warn(`[voice-session] ${ctx.sessionId}: handleFinalTranscript failed: ${(e as Error).message}`);
         });
       },
 
+      onClientSpeech: (speaking) => machine.clientSpeech(speaking),
       onAttach: (attachments) => machine.attach(attachments),
       onCameraFrame: (frame) => machine.setCameraFrame(frame),
       onCameraWatchStop: () => machine.cancelCameraWatch(),

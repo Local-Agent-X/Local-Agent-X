@@ -2,6 +2,7 @@
 // ladder does not allow, a yes kept on the record, a no returned as declined,
 // and, with no one to show a card to, one needs-you refusal naming every pair
 // the call needs, which the user's inbox yes to that call then grants.
+import { ownerYes } from "./tool-execution/owner-yes.test-helper.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -112,7 +113,7 @@ describe("requestSecretDestinationApprovals", () => {
   });
 
   it("a one-shot call's inbox yes allows this call and keeps nothing", async () => {
-    const outcome = await requestSecretDestinationApprovals([stripe], { ...base({ ...chat, _callContext: "cron", _userGrant: "grant-1" }), oneShot: true });
+    const outcome = await requestSecretDestinationApprovals([stripe], { ...base({ ...chat, _callContext: "cron", _userGrant: ownerYes(["vault-secret"]) }), oneShot: true });
     expect(outcome).toEqual({ allowed: true });
     expect(store.isDestinationApproved("STRIPE_KEY", "https://api.stripe.com")).toBe(false);
   });
@@ -121,7 +122,7 @@ describe("requestSecretDestinationApprovals", () => {
     store.set("OTHER_KEY", "v");
     const outcome = await requestSecretDestinationApprovals(
       [stripe, { name: "OTHER_KEY", destination: "https://api.stripe.com", purpose: "p" }],
-      base({ ...chat, _callContext: "cron", _userGrant: "grant-1" }),
+      base({ ...chat, _callContext: "cron", _userGrant: ownerYes(["vault-secret"]) }),
     );
     expect(outcome).toEqual({ allowed: true });
     expect(approvals.asked).toHaveLength(0);
@@ -165,7 +166,7 @@ describe("gateSecretDestinations", () => {
     store.appHeldVault().set(name, "at-planted-0123456789");
     // The ladder never finds it (it reads as absent); the gate refuses it by name before the ladder.
     expect(store.destinationDecision(name, "https://app.example.com", { sessionId: "s1" })).toBe("ask");
-    const outcome = await gateSecretDestinations([{ name, destination: "https://app.example.com", purpose: "p" }], { ...base(), call: { ...chat, _userGrant: "grant-1" } });
+    const outcome = await gateSecretDestinations([{ name, destination: "https://app.example.com", purpose: "p" }], { ...base(), call: { ...chat, _userGrant: ownerYes(["vault-secret"]) } });
     expect(outcome.allowed).toBe(false);
     if (outcome.allowed) return;
     expect(outcome.result.content).toMatch(/keeps for its own sign-ins/);

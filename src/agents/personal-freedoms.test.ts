@@ -10,6 +10,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+/** Only the session is known. */
+const NO_WORK = { operationId: undefined, callContext: undefined };
+
 process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-agent-free-"));
 
 const { AgentTemplateStore } = await import("../agent-store/index.js");
@@ -52,12 +55,12 @@ describe("an agent the user has not set free", () => {
   it("asks before everything that sends, changes, writes, publishes or deletes, in its chat and in a run", () => {
     for (const sid of [CHAT, EMAIL_RUN]) {
       for (const risk of [...FREEABLE_ACTIONS, "destructive", "shell", "secrets", "money"] as const) {
-        expect(getRiskDecision(risk, sid), `${sid} ${risk}`).toBe("ask");
+        expect(getRiskDecision(risk, sid, NO_WORK), `${sid} ${risk}`).toBe("ask");
       }
-      expect(getRiskDecision("safe", sid)).toBe("allow");
-      expect(getRiskDecision("network-read", sid)).toBe("allow");
+      expect(getRiskDecision("safe", sid, NO_WORK)).toBe("allow");
+      expect(getRiskDecision("network-read", sid, NO_WORK)).toBe("allow");
     }
-    expect(getToolDecision("email_send", EMAIL_RUN)).toBe("ask");
+    expect(getToolDecision("email_send", EMAIL_RUN, NO_WORK)).toBe("ask");
   });
 });
 
@@ -65,10 +68,10 @@ describe("a kind of action freed for the whole agent", () => {
   it("runs without asking in its chat and in every job, and frees nothing else", () => {
     personal.updatePersonalAgent(agentId, { freed: { actions: ["external-comms"] } });
     for (const sid of [CHAT, EMAIL_RUN, TRAVEL_RUN]) {
-      expect(getToolDecision("email_send", sid), sid).toBe("allow");
-      expect(getRiskDecision("network-write", sid), sid).toBe("ask");
-      expect(getRiskDecision("publish", sid), sid).toBe("ask");
-      expect(getRiskDecision("destructive", sid), sid).toBe("ask");
+      expect(getToolDecision("email_send", sid, NO_WORK), sid).toBe("allow");
+      expect(getRiskDecision("network-write", sid, NO_WORK), sid).toBe("ask");
+      expect(getRiskDecision("publish", sid, NO_WORK), sid).toBe("ask");
+      expect(getRiskDecision("destructive", sid, NO_WORK), sid).toBe("ask");
     }
     // Sending freely is not first contact, and not private content.
     expect(boundAgentFreedoms(CHAT)).toEqual({ risks: ["external-comms"], firstContact: false, privateToPublic: false });
@@ -78,36 +81,36 @@ describe("a kind of action freed for the whole agent", () => {
 describe("a kind of action freed for one job", () => {
   it("runs without asking in that job's own runs only: not in the chat, not in another job", () => {
     personal.updatePersonalAgent(agentId, { jobs: jobs(["external-comms"]) });
-    expect(getToolDecision("email_send", EMAIL_RUN)).toBe("allow");
-    expect(getToolDecision("email_send", TRAVEL_RUN)).toBe("ask");
-    expect(getToolDecision("email_send", CHAT)).toBe("ask");
+    expect(getToolDecision("email_send", EMAIL_RUN, NO_WORK)).toBe("allow");
+    expect(getToolDecision("email_send", TRAVEL_RUN, NO_WORK)).toBe("ask");
+    expect(getToolDecision("email_send", CHAT, NO_WORK)).toBe("ask");
   });
 
   it("is dropped by a save of the jobs that does not carry it, back to asking", () => {
     personal.updatePersonalAgent(agentId, { jobs: jobs(["external-comms"]) });
     personal.updatePersonalAgent(agentId, { jobs: jobs() });
-    expect(getToolDecision("email_send", EMAIL_RUN)).toBe("ask");
+    expect(getToolDecision("email_send", EMAIL_RUN, NO_WORK)).toBe("ask");
   });
 });
 
 describe("running commands, freed for one job (owner decision 2026-12-19)", () => {
   it("runs that job's commands without asking, and nothing else is freed with it", () => {
     personal.updatePersonalAgent(agentId, { jobs: jobs(["shell"]) });
-    expect(getRiskDecision("shell", EMAIL_RUN)).toBe("allow");
-    expect(getRiskDecision("shell", TRAVEL_RUN)).toBe("ask");
-    expect(getRiskDecision("shell", CHAT)).toBe("ask");
-    expect(getRiskDecision("destructive", EMAIL_RUN)).toBe("ask");
-    expect(getRiskDecision("money", EMAIL_RUN)).toBe("ask");
+    expect(getRiskDecision("shell", EMAIL_RUN, NO_WORK)).toBe("allow");
+    expect(getRiskDecision("shell", TRAVEL_RUN, NO_WORK)).toBe("ask");
+    expect(getRiskDecision("shell", CHAT, NO_WORK)).toBe("ask");
+    expect(getRiskDecision("destructive", EMAIL_RUN, NO_WORK)).toBe("ask");
+    expect(getRiskDecision("money", EMAIL_RUN, NO_WORK)).toBe("ask");
   });
 });
 
 describe("the switches that are each their own yes", () => {
   it("deleting is freed by its own switch, never by a kind of action", () => {
     personal.updatePersonalAgent(agentId, { freed: { actions: [...FREEABLE_ACTIONS] } });
-    expect(getRiskDecision("destructive", CHAT)).toBe("ask");
+    expect(getRiskDecision("destructive", CHAT, NO_WORK)).toBe("ask");
     personal.updatePersonalAgent(agentId, { freed: { actions: [], delete: true } });
-    expect(getRiskDecision("destructive", CHAT)).toBe("allow");
-    expect(getRiskDecision("external-comms", CHAT)).toBe("ask");
+    expect(getRiskDecision("destructive", CHAT, NO_WORK)).toBe("allow");
+    expect(getRiskDecision("external-comms", CHAT, NO_WORK)).toBe("ask");
   });
 
   it("first contact and private content are on only when the user turned each on", () => {
@@ -134,7 +137,7 @@ describe("what cannot be freed", () => {
   it("a job carries kinds of action only: a switch written on a job is not kept", () => {
     const updated = personal.updatePersonalAgent(agentId, { jobs: [{ ...jobs()[0], freed: { actions: [], delete: true, firstContact: true } }, jobs()[1]] });
     expect(updated.jobs[0].freed).toEqual({ actions: [] });
-    expect(getRiskDecision("destructive", EMAIL_RUN)).toBe("ask");
+    expect(getRiskDecision("destructive", EMAIL_RUN, NO_WORK)).toBe("ask");
     expect(boundAgentFreedoms(EMAIL_RUN)!.firstContact).toBe(false);
   });
 });
@@ -150,6 +153,6 @@ describe("every other session", () => {
     personal.updatePersonalAgent(agentId, { freed: { actions: ["external-comms"] } });
     agentBindings().set("chat-orphan-free", "tpl-gone");
     expect(boundAgentFreedoms("chat-orphan-free")).toEqual({ risks: [], firstContact: false, privateToPublic: false });
-    expect(getToolDecision("email_send", "chat-orphan-free")).toBe("ask");
+    expect(getToolDecision("email_send", "chat-orphan-free", NO_WORK)).toBe("ask");
   });
 });

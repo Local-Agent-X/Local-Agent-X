@@ -10,6 +10,12 @@
  *                      read-only / human-verification-blocked)
  *   gates.ts         — pre-dispatch approval gates, human-verification block,
  *                      post-dispatch progress guard
+ *   money-press-gate.ts — the one gate for a press that can pay: by name before
+ *                      the action, by page facts at the press (money-ask.ts is
+ *                      its card, purchase-guard.ts its order button,
+ *                      stated-payment.ts what the page says of the payment)
+ *   judged-press.ts  — what the gates judged, for the check at the press
+ *   wedge-recovery.ts — an action that hung, and what the agent is told
  *   navigation.ts    — navigate, new_tab, snapshot
  *   interact.ts      — click, click_text, fill, select, scroll
  *   upload.ts        — upload (a local file into the page's file chooser)
@@ -22,12 +28,15 @@
  */
 
 import type { ToolDefinition, ToolResult } from "../../types.js";
-import { getBrowserManager, getSecretBrowserOps, closeBrowser, withBrowserLock, resetWedgedBrowser, BrowserWedgeError } from "../../browser/index.js";
+import { getBrowserManager, getSecretBrowserOps, closeBrowser, withBrowserLock, BrowserWedgeError } from "../../browser/index.js";
 import type { ControlFacts } from "../../browser/control-facts.js";
-import type { BrowserBackend, BrowserEngine, WedgeRecoveryOutcome } from "../../browser/index.js";
+import type { BrowserBackend, BrowserEngine } from "../../browser/index.js";
 import { getToolTimeout } from "../../tool-execution/tool-timeout.js";
+import { boundAgentBrowser } from "../../session/agent-binding.js";
+import { runAsPressingCall, unseenPress } from "../../browser/single-press.js";
+import { BridgeUnavailableError } from "../../browser/bridge-client-contract.js";
 import { withBridgeDeadline } from "../../browser/bridge-deadline.js";
-import { raceWedgeDeadline, WEDGED } from "./wedge-deadline.js";
+import { endWedge, recoverFromWedge } from "./wedge-recovery.js";
 import { VALID_ENGINES, withheld } from "./shared.js";
 import { ok, err, blocked, withNote } from "../result-helpers.js";
 import {
@@ -35,6 +44,7 @@ import {
   BROWSER_TOOL_DESCRIPTION,
   BROWSER_TOOL_COMPACT_DESCRIPTION,
   BROWSER_TOOL_PARAMETERS,
+  browserCallSays,
   describeBrowserCall,
 } from "./description.js";
 import { READ_ONLY_ACTIONS } from "./action-tables.js";
@@ -71,56 +81,18 @@ import { handlePageImages } from "./page-images.js";
 import { handleHistory, handleBookmarkAdd, handleBookmarks } from "./library.js";
 import { handleObserve } from "./observe.js";
 import { handleReadConsole, handleReadNetwork, handleReadResponse } from "./perception.js";
-import { createLogger } from "../../logger.js";
 import { runWithSensitiveReadGrant, secrecyOpenWarning, sensitivePageStub } from "../../browser/guards.js";
 import { recordSiteTokens } from "../../browser/site-provenance.js";
 import { onEventOf, sessionIdOf, unattendedCall } from "../../tool-execution/internal-args.js";
 import { handOffHumanCheck } from "./human-check-handoff.js";
 import { userHoldBlock } from "./user-hold-gate.js";
-import { noteOrderClick, purchaseGate, type OrderGate } from "./purchase-guard.js";
-import { runAsPressingCall, unseenPress } from "../../browser/single-press.js";
+import { askByName, calledFor, runWithPressesJudged } from "./money-press-gate.js";
+import { controlOfCall } from "./pressed-control.js";
 import { judgeWhatIsPressed } from "./judged-press.js";
+import { statedPayment } from "./stated-payment.js";
+import { currentApprovalWaitMs } from "../../approval-wait.js";
 import { agentCommitGate, blockedSiteBlock, blockedSiteResult } from "./agent-gates.js";
 import { loopbackTwinNote } from "../../net/loopback-twin.js";
-
-// Names the action that wedged. Without it the circuit-breaker FAIL only says
-// "an action hung" — which action is left to inference. The destructive part is
-// the force-kill, so knowing whether it was click_text / evaluate / act / a scan
-// is what tells you where the next unbounded operation to cap lives.
-const log = createLogger("browser.wedge");
-
-/** Wedge outcome → what the agent is told. Honest about what survived: an
- *  in-place recovery keeps the tab and page; a recreated view reloads its last
- *  page on the next action; a CDP reset opens a fresh Chrome. All three end
- *  the same way — the action never completed, so retry it. */
-function wedgeRecoveryMessage(outcome: WedgeRecoveryOutcome): string {
-  switch (outcome) {
-    case "recovered-in-place":
-      return (
-        "The browser hung on that action, but the page is still responsive — the browser " +
-        "recovered in place (same tab, same page). The action did not complete; simply retry it."
-      );
-    case "view-recreated":
-      return (
-        "The browser view stopped responding and was recreated; it will reload its last page " +
-        "on your next browser action. The action did not complete — retry it."
-      );
-    case "cdp-reset":
-      return (
-        "The browser stopped responding and its session was reset. The action did not " +
-        "complete — retry it and a fresh browser will open."
-      );
-    case "emulated-context-reset":
-      return (
-        "The private emulated context stopped responding and was dropped; the emulation profile is " +
-        "still installed, so the next action mints a fresh emulated context (again with no cookies or " +
-        "logins) and the user's in-app window was not touched. The action did not complete — retry it. " +
-        "If the retry hangs the same way, the shared Chrome process itself is wedged rather than the " +
-        "context: run browser {action:\"emulate\", device:\"desktop\"} to leave emulation and go back to " +
-        "the in-app view."
-      );
-  }
-}
 
 /**
  * Creates the browser tool for web interaction via Playwright.
@@ -138,6 +110,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
     compactDescription: BROWSER_TOOL_COMPACT_DESCRIPTION,
     parameters: BROWSER_TOOL_PARAMETERS,
     describeCall: describeBrowserCall,
+    describeCallSays: browserCallSays,
     async execute(args, signal) {
       const action = String(args.action || "");
       // Use session ID from tool executor (per-request, no global state) or fall back to getter
@@ -159,15 +132,16 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
         // the whole catch block below (timeouts, crashes, BrowserWedgeError). It
         // used to be prefixed at one point inside the happy path, which left all
         // of those silent while a profile was installed. See emulation-banner.ts.
-        let orderGate: OrderGate = { kind: "none" };
         /** A press that was sent is never reported as an action to retry. */
-        const failed = (message: string): ToolResult => (pressed() === "none" ? err(message) : noteOrderClick(ok(unseenPress(null, "The page was pressed.", "unanswered")), orderGate, pressed()));
+        const failed = (message: string): ToolResult => (pressed() === "none" ? err(message) : ok(unseenPress(null, "The page was pressed.", "unanswered")));
+        /** A personal agent's money card says what the page says of the payment. */
+        const stated = boundAgentBrowser(sessionId) ? (button: string) => statedPayment(manager, button) : undefined;
         const dispatched = await (async (): Promise<ToolResult> => {
         if (engine && !VALID_ENGINES.includes(engine)) {
           return err(`Invalid engine: "${engine}". Must be one of: ${VALID_ENGINES.join(", ")}`);
         }
         try {
-          const gated = await runPreDispatchGates(action, args, manager, sessionId, onEvent);
+          const gated = await runPreDispatchGates(action, args, manager, sessionId, onEvent, stated);
           if (gated.kind === "halt") return gated.result;
           const grantedReadUrl = gated.grantedReadUrl;
           // Everything from dispatch through the post-dispatch stub backstop
@@ -179,18 +153,24 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           const look = () => (observed ??= manager.observe());
           const verificationBlock = await humanVerificationBlock(action, manager, args, look);
           if (verificationBlock) return verificationBlock;
-          const find = (selector: string) => manager.controlAt(selector);
-          // Both gates judge the control a click by words takes; it is looked for once.
+          const asker = { args, sessionId, onEvent, stated };
+          // The gates judge the control a click by words takes; it is looked for once.
           let taken: Promise<ControlFacts | null> | null = null;
-          const take = (words: string) => (taken ??= manager.controlAt({ text: words }));
-          orderGate = await purchaseGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look, find, take);
-          if (orderGate.kind === "halt") return orderGate.result;
+          // Null when the page cannot say: then the words of the call are judged.
+          const asked = async <T>(read: () => Promise<T>): Promise<T | null> => { try { return await read(); } catch { return null; /* gone, or moving on */ } };
+          const reads = {
+            find: (selector: string) => asked(() => manager.controlAt(selector)),
+            take: (words: string) => (taken ??= asked(() => manager.controlAt({ text: words }))),
+          };
+          const named = await askByName(action, manager.getCurrentUrl(), asker, look, reads, gated.moneyPress);
+          if (named.kind === "halt") return named.result;
           // A personal agent's own rules (agent-gates.ts): a site the user took
-          // away from it, and a send, post, delete or submit it must ask for.
+          // away from it, and a send, post, delete or submit it must ask for. The
+          // money card said that too, where there was one.
           const agentHalt = blockedSiteBlock(action, manager.getCurrentUrl(), sessionId)
-            ?? await agentCommitGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look, find, orderGate.kind !== "none", take);
+            ?? (named.kind === "none" ? await agentCommitGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look, reads.find, reads.take) : null);
           if (agentHalt) return agentHalt;
-          await judgeWhatIsPressed(action, args, { url: manager.getCurrentUrl(), sessionId }, look, { find, take });
+          await judgeWhatIsPressed(action, args, { url: manager.getCurrentUrl(), sessionId }, look, reads);
           const toolMs = getToolTimeout(BROWSER_TOOL_NAME);
           // ONE budget for every bridge op this action issues. A screenshot
           // makes three round trips to the desktop, each with its own fixed
@@ -200,7 +180,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           // RETURN the deadline error instead of being abandoned by it, and
           // under the wedge deadline below so a slow bridge reports as slow
           // rather than as a wedged session. See bridge-deadline.ts.
-          const dispatch = withBridgeDeadline(toolMs > 0 ? toolMs - 3_000 : 0, action, async (): Promise<ToolResult> => {
+          const dispatch = (usedMs: number) => withBridgeDeadline(toolMs > 0 ? Math.max(1_000, toolMs - 3_000 - usedMs) : 0, action, async (): Promise<ToolResult> => {
           switch (action) {
             case "navigate": return await handleNavigate(manager, args, engine);
             case "new_tab": return await handleNewTab(manager, args);
@@ -242,24 +222,27 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           }
           });
 
-          // In-process hang recovery: fire just under the per-tool browser
-          // timeout (tool-timeout.ts) and recover the wedged session so the
-          // NEXT call works — instead of the outer timeout abandoning the call
-          // and leaving the wedged session to be reused until LAX restarts.
-          // See wedge-deadline.ts / instance.ts:resetWedgedBrowser.
-          const deadlineMs = toolMs > 0 ? Math.max(1_000, toolMs - 1_000) : 0;
-          let recovery: Promise<WedgeRecoveryOutcome> | undefined;
-          const result = await raceWedgeDeadline(dispatch, deadlineMs, () => {
-            recovery = resetWedgedBrowser(sessionId);
+          // An action run again after a card has what the first run left of the
+          // tool's time; the wait for the card is not its own.
+          const startedAt = Date.now();
+          const waitedBefore = currentApprovalWaitMs();
+          let wedged = false;
+          const judged = { url: () => manager.getCurrentUrl(), named, yesOnSite: gated.yesOnSite, called: async () => calledFor(action, args, await controlOfCall(action, args, look, reads)), pressed, look };
+          const result = await runWithPressesJudged(action, asker, judged, async () => {
+            const used = (Date.now() - startedAt) - (currentApprovalWaitMs() - waitedBefore);
+            const deadlineMs = toolMs > 0 ? Math.max(1_000, toolMs - 1_000 - used) : 0;
+            try {
+              const done = await endWedge(action, sessionId, deadlineMs, dispatch(used));
+              if (done.hung) { wedged = true; return failed(done.message); }
+              // A page whose content is withheld below is not read here either.
+              const withheldNow = blockedSiteResult(manager.getCurrentUrl(), sessionId) ?? sensitivePageStub(manager.getCurrentUrl());
+              return withheldNow ? done.result : await applyProgressGuard(action, manager, sessionId, done.result);
+            } catch (e) {
+              if (pressed() === "none" || e instanceof BridgeUnavailableError) throw e;
+              return failed(e instanceof BrowserWedgeError ? await recoverFromWedge(action, sessionId) : (e as Error).message);
+            }
           });
-          if (result === WEDGED) {
-            // raceWedgeDeadline invoked the reset callback before returning
-            // WEDGED, so `recovery` is set; await it so the next action (the
-            // per-session lock releases when we return) sees settled state.
-            const outcome = await recovery!;
-            log.warn(`action '${action}' hung past ${deadlineMs}ms — wedge recovery: ${outcome}`);
-            return failed(wedgeRecoveryMessage(outcome));
-          }
+          if (wedged) return result;
           const takenAway = blockedSiteResult(manager.getCurrentUrl(), sessionId);
           if (takenAway) return takenAway;
           const sensitive = sensitivePageStub(manager.getCurrentUrl());
@@ -269,13 +252,12 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
               ? blocked(sensitive, { ...result.metadata, browserStatus })
               : { content: sensitive, isError: result.isError, status: result.status, metadata: { ...result.metadata, browserStatus } };
           }
-          const finalResult = noteOrderClick(await applyProgressGuard(action, manager, sessionId, result), orderGate, pressed());
-          if (!finalResult.isError && typeof finalResult.content === "string") recordSiteTokens(sessionId, manager.getCurrentUrl(), finalResult.content);
+          if (!result.isError && typeof result.content === "string") recordSiteTokens(sessionId, manager.getCurrentUrl(), result.content);
           // Open-level transparency: the first browser call of a session that
           // ENDS on a secret-bearing page (any action — landing snapshots and
           // post-mutation snapshots carry content at open too) names the
           // cloud provider the contents go to.
-          return withNote(finalResult, secrecyOpenWarning(sessionId, manager.getCurrentUrl()));
+          return withNote(result, secrecyOpenWarning(sessionId, manager.getCurrentUrl()));
           };
           return grantedReadUrl
             ? await runWithSensitiveReadGrant(grantedReadUrl, runGated)
@@ -290,9 +272,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
             // A page scan hung. Recover now — ~10s in — so the next call
             // works, rather than waiting out the 30s tool timeout and reusing
             // the wedged session. Soft recovery keeps the view and its URL.
-            const outcome = await resetWedgedBrowser(sessionId);
-            log.warn(`action '${action}' wedged during page scan — wedge recovery: ${outcome}`);
-            return failed(wedgeRecoveryMessage(outcome));
+            return failed(await recoverFromWedge(action, sessionId));
           }
           if (message.includes("Timeout")) {
             // Auto-recovery: snapshot the page anyway — it may be partially usable

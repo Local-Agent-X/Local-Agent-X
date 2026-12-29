@@ -6,12 +6,12 @@
  */
 import type { DurableRef } from "./observation-types.js";
 import { EXACT_MATCH_SRC } from "./in-app-script-helpers.js";
-import { approvedAsNamedOnly } from "./single-press.js";
+import { onlyAsNamed } from "./single-press.js";
 import { kindSelector, refFacts, tagSelector } from "./ref-fit.js";
 
 /** What the search is told; `cx`/`cy` are main-page coordinates. */
 export function searchFacts(ref: DurableRef) {
-  return { ...refFacts(ref), kindSel: kindSelector(ref.role), tagSel: tagSelector(ref.tag), frameUrl: ref.frameUrl, frame: ref.frame, asNamed: approvedAsNamedOnly() };
+  return { ...refFacts(ref), kindSel: kindSelector(ref.role), tagSel: tagSelector(ref.tag), frameUrl: ref.frameUrl, frame: ref.frame, asNamed: onlyAsNamed() };
 }
 
 /**

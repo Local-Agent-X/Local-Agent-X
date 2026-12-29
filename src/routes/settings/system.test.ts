@@ -31,6 +31,7 @@ vi.mock("../../sandbox/win-cage.js", async (importOriginal) => {
 import { getRuntimeConfig, loadConfig, setRuntimeConfig } from "../../config.js";
 import { getSandboxStatus } from "../../sandbox/index.js";
 import { handleSystemRoutes } from "./system.js";
+import { askingTexts } from "../../autonomy/asking-rules-text.js";
 import { loadAutonomyRulesProfile } from "../../autonomy/profile-store.js";
 
 function makeReq(body?: unknown): Readable & { headers: Record<string, string> } {
@@ -102,6 +103,13 @@ describe("sandbox status acknowledgement API", () => {
     expect(loadAutonomyRulesProfile()).toBe("Safe");
     expect((await request("POST", { profile: "Power" }, path)).status).toBe(200);
     expect((await request("GET", undefined, path)).body.profile).toBe("Power");
+  });
+
+  it("hands the settings the words for what asks, to a reader too, and changes nothing", async () => {
+    const texts = await request("GET", undefined, "/api/autonomy/texts", "agent");
+    expect(texts.status).toBe(200);
+    expect(texts.body).toEqual(JSON.parse(JSON.stringify(askingTexts())));
+    expect(texts.broadcastAll).not.toHaveBeenCalled();
   });
 
   it("reports context-specific shell status", async () => {

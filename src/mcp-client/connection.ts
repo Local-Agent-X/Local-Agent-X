@@ -16,7 +16,7 @@ import { MCPInitializeRefused, McpNeedsSignIn } from "./remote-transport-base.js
 import { McpBearerAuth } from "./oauth-bearer.js";
 import { MCPSseTransport } from "./sse-transport.js";
 import { pairedPeerPin, remoteMcpSourceFingerprint } from "./remote-config.js";
-import { claimMcpServerFacts, forgetMcpServerTools, holdsMcpServerFacts, recordMcpServerIdentity, recordMcpServerTools } from "./tool-facts.js";
+import { claimMcpServerFacts, forgetMcpServerTools, holdsMcpServerFacts, mcpServerHosts, recordMcpServerIdentity, recordMcpServerTools } from "./tool-facts.js";
 import { type MCPOfferedTool, type MCPScreenedListing, screenRemoteTools } from "./remote-tools.js";
 import { McpServerDrivenLog, mcpServerTextForLog } from "./server-text.js";
 import { acceptMcpToolList, describeMcpToolReview, judgeMcpToolList, mcpToolListFingerprint, type MCPToolReview } from "./tool-pin.js";
@@ -262,7 +262,7 @@ export class MCPConnection {
       this.tools = listed;
       this.visibleFingerprint = mcpToolListFingerprint(listed);
     }
-    if (this.holdsFacts) recordMcpServerTools(this.serverName, this.tools);
+    if (this.holdsFacts) recordMcpServerTools(this.serverName, this.tools, mcpServerHosts(this.config));
   }
 
   /** The recorded facts are this connection's: it is no probe, and no newer connection to the server has started. */

@@ -11,6 +11,7 @@
 // capability-class-egress-scan.test.ts.
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { reasonsOf } from "./standing-asks.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -233,7 +234,7 @@ describe("computer (key_type) is egress — typed text gated, mouse actions exem
     // A key shape typed anywhere is put to the user (a guess, ADR 0004).
     const typed = makeCtx("computer", { action: "type", text: `pw=${SECRET}` }, sid);
     expect(egressGuardGate(typed).kind).toBe("continue");
-    expect(typed.policyApprovalReason).toMatch(/^This computer call has/);
+    expect(reasonsOf(typed.asks)).toMatch(/^This computer call has/);
     expect(egressGuardGate(makeCtx("computer", { action: "move", x: 100, y: 200 }, sid)).kind).toBe("continue");
     expect(egressGuardGate(makeCtx("computer", { action: "type", text: "hello world" }, sid)).kind).toBe("continue");
   });

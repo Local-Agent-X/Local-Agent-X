@@ -26,6 +26,7 @@ import type { PersonalAgentTemplate } from "./personal.js";
 import type { Decision } from "../autonomy/profiles.js";
 import type { ToolRisk } from "../autonomy/risk.js";
 
+const IN_CHAT = { operationId: undefined, callContext: "local" } as const;
 const store = AgentTemplateStore.getInstance();
 const [API_TOOL] = toolsTagged("http-api");
 const RISKS = Object.keys(getProfile("Safe").rules) as ToolRisk[];
@@ -86,12 +87,12 @@ describe("what the agent may do without asking", () => {
     setSessionProfile("chat-plain", profile);
     try {
       for (const risk of RISKS) {
-        const here = STRICT.indexOf(getRiskDecision(risk, next));
+        const here = STRICT.indexOf(getRiskDecision(risk, next, IN_CHAT));
         expect([risk, here >= STRICT.indexOf(decide(getProfile(profile), risk))]).toEqual([risk, true]);
         if (risk !== "safe" && risk !== "network-read") expect([risk, here >= STRICT.indexOf("ask")]).toEqual([risk, true]);
       }
       // What changes nothing is judged as in any chat of the user's.
-      for (const tool of ["update_plan", "wrap_up"]) expect(getCallDecision(tool, {}, next)).toBe(getCallDecision(tool, {}, "chat-plain"));
+      for (const tool of ["update_plan", "wrap_up"]) expect(getCallDecision(tool, {}, next, IN_CHAT)).toBe(getCallDecision(tool, {}, "chat-plain", IN_CHAT));
     } finally {
       clearSessionProfile(next);
       clearSessionProfile("chat-plain");

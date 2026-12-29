@@ -260,9 +260,45 @@ describe("answering an approval", () => {
     store.claimApproval(item.id, "approved");
     now += 60_000;
     const again = store.post(approval());
-    expect(again).toMatchObject({ created: false, changed: true, item: { id: item.id } });
-    expect(store.get(item.id)?.resolvedAt).toBeUndefined();
-    expect(store.get(item.id)?.resolution).toBeUndefined();
+    expect(again).toMatchObject({ created: true, changed: true });
+    expect(again.replaced).toBeUndefined();
+    expect(again.item.id).not.toBe(item.id);
+    // The answered one stays as the record of that answer, and takes no other.
+    expect(store.get(item.id)).toMatchObject({ resolution: "approved" });
+    expect(store.claimApproval(item.id, "approved")).toEqual({ kind: "answered" });
+    expect(store.get(again.item.id)?.resolvedAt).toBeUndefined();
     expect(store.counts().needsYou).toBe(1);
+  });
+
+  it("an open approval whose words change is a new item; the old id takes no answer, and leaves the list", () => {
+    const store = createInboxStore(file, clock);
+    const { item } = store.post(approval());
+    const next = store.post({ ...approval(), body: "It now pays too." });
+    expect(next).toMatchObject({ created: true, replaced: item.id });
+    expect(store.list().map((i) => i.id)).toEqual([next.item.id]);
+    expect(store.claimApproval(item.id, "approved")).toEqual({ kind: "changed" });
+    expect(store.claimApproval(item.id, "declined")).toEqual({ kind: "changed" });
+    expect(store.claimApproval(next.item.id, "approved")).toMatchObject({ kind: "claimed", item: { body: "It now pays too." } });
+    expect(toInboxView(store.get(item.id)!)).not.toHaveProperty("replacedBy");
+  });
+
+  it("nothing the store can do changes what an approval's id asks", () => {
+    const store = createInboxStore(file, clock);
+    const asked = (id: string) => { const { title, body, deferredCall } = store.get(id)!; return JSON.stringify({ title, body, deferredCall }); };
+    const DOES: Record<Exclude<keyof typeof store, "list" | "get" | "counts" | "running">, (id: string, key: string) => unknown> = {
+      post: (_id, key) => { store.post({ ...approval(), key, body: "Other words" }); store.post({ ...approval(), key, kind: "job" }); },
+      editDraft: (id) => store.editDraft(id, (item) => ({ call: { ...item.deferredCall, args: { command: "rm" } }, body: "Edited", key: "edited" })),
+      markRead: (id) => store.markRead(id), markAllRead: () => store.markAllRead(), dismiss: (id) => store.dismiss(id), dismissAll: () => store.dismissAll(),
+      dismissRead: () => store.dismissRead(), resolve: (id) => store.resolve(id), resolveWhere: () => store.resolveWhere(() => true),
+      claimApproval: (id) => store.claimApproval(id, "approved", "1:x"), finishedRunning: (id) => store.finishedRunning(id), rate: (id) => store.rate(id, "useful"), linkReplyChat: (id) => store.linkReplyChat(id, "chat-1"),
+    };
+    expect(Object.keys(DOES).sort()).toEqual(Object.keys(store).filter((name) => !["list", "get", "counts", "running"].includes(name)).sort());
+    for (const [name, does] of Object.entries(DOES)) {
+      const key = `approval:${name}`;
+      const { item } = store.post({ ...approval(), key });
+      const before = asked(item.id);
+      does(item.id, key);
+      expect(asked(item.id), name).toBe(before);
+    }
   });
 });

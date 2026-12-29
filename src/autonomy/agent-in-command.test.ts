@@ -5,6 +5,7 @@
 // on the profile chosen before the mode. Work someone else started keeps the
 // profile that was chosen before.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { addAsk, reasonsOf, strongestConsent } from "../tool-execution/standing-asks.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,15 +17,17 @@ import type { Op } from "../ops/types.js";
 import { requireApprovalPhase } from "../tool-execution/require-approval.js";
 import { secretEnvGate } from "../tool-execution/secret-env-approval.js";
 import { runSandboxedPhase } from "../tool-execution/run-sandboxed.js";
-import { addApprovalReason } from "../tool-execution/approval-card-text.js";
 import { egressAggregateGate } from "../tool-execution/egress-gates.js";
-import { commandGrantOf, userGrantOf } from "../tool-execution/internal-args.js";
+import { commandGrantOf, userWantsThisCall } from "../tool-execution/internal-args.js";
 import { blocked, needsUser } from "../tools/result-helpers.js";
 import { inboxStore } from "../inbox/index.js";
 import { requestSecretDestinationApprovals } from "../secret-destination-gate.js";
 import type { SecretsStore } from "../secrets.js";
 import type { CallContext, ToolCallContext } from "../tool-execution/context.js";
 import type { ToolDefinition } from "../types.js";
+
+/** Only the session is known. */
+const NO_WORK = { operationId: undefined, callContext: undefined };
 
 let dir: string;
 const prev = process.env.LAX_DATA_DIR;
@@ -104,14 +107,14 @@ describe("its rules, whatever profile came before", () => {
 describe("the approval phase", () => {
   it("runs a call a policy reason would have parked for the owner's job, with no inbox item", async () => {
     const c = ctx("write", { path: "notes.md", content: "x" }, "cron", op("op_job_write"));
-    addApprovalReason(c, "another agent is changing this file");
+    addAsk(c, "claim-clash", "another agent is changing this file");
     expect((await requireApprovalPhase(c)).kind).toBe("continue");
     expect(parked()).toEqual([]);
   });
 
   it("refuses a call whose card is about a secret, without asking or parking", async () => {
     const c = ctx("http_request", { url: "https://example.com", body: "sk-..." }, "cron", op("op_job_secret"));
-    addApprovalReason(c, "This request contains something that looks like an access key.", false, "secret");
+    addAsk(c, "secret-out", "This request contains something that looks like an access key.");
     expect((await requireApprovalPhase(c)).kind).toBe("halt");
     expect(String(c.result?.content)).toContain("BLOCKED in Agent in Command");
     expect(parked()).toEqual([]);
@@ -119,7 +122,7 @@ describe("the approval phase", () => {
 
   it("still parks a card about money for the owner's yes", async () => {
     const c = ctx("setting", { field: "dailyBudgetUsd", value: 50 }, "cron", op("op_job_money"));
-    addApprovalReason(c, "Raise the daily spending cap?", false, "money");
+    addAsk(c, "money", "Raise the daily spending cap?");
     expect((await requireApprovalPhase(c)).kind).toBe("halt");
     expect(parked()).toHaveLength(1);
   });
@@ -137,7 +140,7 @@ describe("a vault secret handed to a command", () => {
 
   it("asks under Safe once the mode is off: no one can answer on a job, so it is refused there", async () => {
     saveProfileName("Safe");
-    expect(getRiskDecision("secrets")).toBe("ask");
+    expect(getRiskDecision("secrets", undefined, NO_WORK)).toBe("ask");
     const c = ctx("bash", { command: "gh release list", secret_env: { GH_TOKEN: "GITHUB_TOKEN" } }, "cron", op("op_job_env_safe"));
     const gate = await secretEnvGate(c);
     expect(gate.kind).toBe("blocked");
@@ -153,8 +156,8 @@ describe("what the outbound scan only guesses is a key", () => {
   it("runs: the guess is an action, not a secret", async () => {
     const c = ctx("process_start", { command: pull }, "cron", op("op_job_pull"));
     expect((egressAggregateGate(c)).kind).toBe("continue");
-    expect(c.policyApprovalReason).toMatch(/could be a password or access key/);
-    expect(c.approvalReasonConsent).toBe("action");
+    expect(reasonsOf(c.asks)).toMatch(/could be a password or access key/);
+    expect(strongestConsent(c.asks ?? [])).toBe("action");
     expect((await requireApprovalPhase(c)).kind).toBe("continue");
     expect(parked()).toEqual([]);
     // The threat engine hears the mode's yes, never as the owner's own click.
@@ -166,7 +169,7 @@ describe("what the outbound scan only guesses is a key", () => {
     const c = ctx("process_start", { command: pull }, "cron", op("op_job_pull_file"));
     const file = { layer: "egress-guard" as const, label: "egress guard", reason: "It attaches ~/.ssh/id_rsa.", recovery: "", userHint: "", confirmable: true };
     expect((egressAggregateGate(c, [file])).kind).toBe("continue");
-    expect(c.approvalReasonConsent).toBe("secret");
+    expect(strongestConsent(c.asks ?? [])).toBe("secret");
     expect((await requireApprovalPhase(c)).kind).toBe("halt");
     expect(String(c.result?.content)).toContain("BLOCKED in Agent in Command");
   });
@@ -177,13 +180,13 @@ describe("a gate inside the tool", () => {
   const refusal = () => blocked("BLOCKED: needs a person.", { layer: "browser-sensitive-page", recovery: "This run cannot ask the user." });
 
   it("reads the mode's yes off the call (an action), never as the user's own", async () => {
-    let seen: { command?: string; user?: string } = {};
+    let seen: { command?: string; user?: boolean } = {};
     const c = ctx("browser", { action: "click" }, "cron", op("op_job_browser"), {
-      tool: stub(async (a) => { seen = { command: commandGrantOf(a), user: userGrantOf(a) }; return { content: "clicked" }; }),
+      tool: stub(async (a) => { seen = { command: commandGrantOf(a), user: userWantsThisCall(a) }; return { content: "clicked" }; }),
     });
     await runSandboxedPhase(c);
     expect(seen.command).toMatch(/^agent-in-command:/);
-    expect(seen.user).toBeUndefined();
+    expect(seen.user).toBe(false);
   });
 
   it("parks a needs-you the mode could not answer, a vault secret's included", async () => {
@@ -191,13 +194,13 @@ describe("a gate inside the tool", () => {
     // (secret-destination-gate.ts), so only a tool outside that gate gets here:
     // the owner's yes from the inbox is then the way to run it.
     const secret = ctx("browser", { action: "fill" }, "cron", op("op_job_fill"), {
-      tool: stub(async () => needsUser(refusal(), "The first use of GITHUB_TOKEN at github.com needs the user's yes.", undefined, true)),
+      tool: stub(async () => needsUser(refusal(), "The first use of GITHUB_TOKEN at github.com needs the user's yes.", { kind: "vault-secret" })),
     });
     await runSandboxedPhase(secret);
     expect(parked()).toHaveLength(1);
 
     const captcha = ctx("browser", { action: "click" }, "cron", op("op_job_captcha"), {
-      tool: stub(async () => needsUser(refusal(), "A CAPTCHA is on screen; only a person can complete it.")),
+      tool: stub(async () => needsUser(refusal(), "A CAPTCHA is on screen; only a person can complete it.", { kind: "human-check" })),
     });
     await runSandboxedPhase(captcha);
     expect(parked()).toHaveLength(2);

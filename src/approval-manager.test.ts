@@ -217,7 +217,7 @@ describe("ApprovalManager — scope tightness", () => {
 
     // First: request approval for `git status`, click "always allow".
     const { emit: e1, cap: c1 } = captureEmit();
-    const p1 = mgr.requestApproval({ consent: "action",
+    const p1 = mgr.requestApproval({ asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "tc-1",
       sessionId,
@@ -232,7 +232,7 @@ describe("ApprovalManager — scope tightness", () => {
     // Second: request approval for `rm -rf /`. Must NOT short-circuit.
     const { emit: e2, cap: c2 } = captureEmit();
     let resolved2 = false;
-    const p2 = mgr.requestApproval({ consent: "action",
+    const p2 = mgr.requestApproval({ asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "tc-2",
       sessionId,
@@ -254,7 +254,7 @@ describe("ApprovalManager — scope tightness", () => {
 
     // Third: re-running the identical `rm -rf /` should short-circuit (cache hit).
     const { emit: e3, cap: c3 } = captureEmit();
-    const p3 = mgr.requestApproval({ consent: "action",
+    const p3 = mgr.requestApproval({ asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "tc-3",
       sessionId,
@@ -274,7 +274,7 @@ describe("ApprovalManager — scope tightness", () => {
     const sessionId = sid("scope-write");
 
     const { emit: e1, cap: c1 } = captureEmit();
-    const p1 = mgr.requestApproval({ consent: "action",
+    const p1 = mgr.requestApproval({ asks: [{ kind: "tool-card" }],
       toolName: "write",
       toolCallId: "tc-1",
       sessionId,
@@ -288,7 +288,7 @@ describe("ApprovalManager — scope tightness", () => {
 
     const { emit: e2, cap: c2 } = captureEmit();
     let resolved2 = false;
-    const p2 = mgr.requestApproval({ consent: "action",
+    const p2 = mgr.requestApproval({ asks: [{ kind: "tool-card" }],
       toolName: "write",
       toolCallId: "tc-2",
       sessionId,
@@ -315,7 +315,7 @@ describe("ApprovalManager — same-command cache hit", () => {
     const sessionId = sid("hit-bash");
 
     const { emit: e1, cap: c1 } = captureEmit();
-    const p1 = mgr.requestApproval({ consent: "action",
+    const p1 = mgr.requestApproval({ asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "tc-1",
       sessionId,
@@ -328,7 +328,7 @@ describe("ApprovalManager — same-command cache hit", () => {
 
     // Identical command → cache hit, resolves immediately, no new prompt.
     const { emit: e2, cap: c2 } = captureEmit();
-    const p2 = mgr.requestApproval({ consent: "action",
+    const p2 = mgr.requestApproval({ asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "tc-2",
       sessionId,
@@ -342,7 +342,7 @@ describe("ApprovalManager — same-command cache hit", () => {
     // Different subcommand → no cache hit, must re-prompt (the over-approval fix).
     const { emit: e3, cap: c3 } = captureEmit();
     let resolved3 = false;
-    const p3 = mgr.requestApproval({ consent: "action",
+    const p3 = mgr.requestApproval({ asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "tc-3",
       sessionId,
@@ -450,7 +450,7 @@ describe("ApprovalManager — clearSession", () => {
 
     // Seed cache with two distinct entries.
     const { emit: e1, cap: c1 } = captureEmit();
-    const p1 = mgr.requestApproval({ consent: "action",
+    const p1 = mgr.requestApproval({ asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "tc-1",
       sessionId,
@@ -462,7 +462,7 @@ describe("ApprovalManager — clearSession", () => {
     await p1;
 
     const { emit: e2, cap: c2 } = captureEmit();
-    const p2 = mgr.requestApproval({ consent: "action",
+    const p2 = mgr.requestApproval({ asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "tc-2",
       sessionId,
@@ -478,7 +478,7 @@ describe("ApprovalManager — clearSession", () => {
 
     const { emit: e3, cap: c3 } = captureEmit();
     let resolved3 = false;
-    const p3 = mgr.requestApproval({ consent: "action",
+    const p3 = mgr.requestApproval({ asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "tc-3",
       sessionId,
@@ -504,9 +504,9 @@ describe("ApprovalManager — denyPendingForSession (user answered in words, not
     const other = sid("deny-msg-other");
 
     const { emit: e1, cap: c1 } = captureEmit();
-    const p1 = mgr.requestApproval({ consent: "action", toolName: "exit_plan_mode", toolCallId: "t1", sessionId: mine, context: "plan", args: { summary: "do X" }, alwaysAsk: true, emit: e1 });
+    const p1 = mgr.requestApproval({ asks: [{ kind: "tool-card" }], toolName: "exit_plan_mode", toolCallId: "t1", sessionId: mine, context: "plan", args: { summary: "do X" }, alwaysAsk: true, emit: e1 });
     const { emit: e2, cap: c2 } = captureEmit();
-    const p2 = mgr.requestApproval({ consent: "action", toolName: "bash", toolCallId: "t2", sessionId: other, context: "", args: { command: "git push" }, emit: e2 });
+    const p2 = mgr.requestApproval({ asks: [{ kind: "tool-card" }], toolName: "bash", toolCallId: "t2", sessionId: other, context: "", args: { command: "git push" }, emit: e2 });
     expect(c1.lastApprovalId).toBeTruthy();
     expect(c2.lastApprovalId).toBeTruthy();
 
@@ -528,7 +528,7 @@ describe("ApprovalManager — denyPendingForSession (user answered in words, not
     const sessionId = sid("deny-msg-reraise");
 
     const { emit: e1 } = captureEmit();
-    const p1 = mgr.requestApproval({ consent: "action", toolName: "exit_plan_mode", toolCallId: "t1", sessionId, context: "plan", args: { summary: "do X" }, alwaysAsk: true, emit: e1 });
+    const p1 = mgr.requestApproval({ asks: [{ kind: "tool-card" }], toolName: "exit_plan_mode", toolCallId: "t1", sessionId, context: "plan", args: { summary: "do X" }, alwaysAsk: true, emit: e1 });
     mgr.denyPendingForSession(sessionId);
     await expect(p1).resolves.toBe(false);
     // Let the promise's .then bookkeeping (declined-map write) run first.
@@ -538,7 +538,7 @@ describe("ApprovalManager — denyPendingForSession (user answered in words, not
     // Same tool + same args again — a Deny CLICK would auto-decline this
     // re-issue; a deny-by-message must not.
     const { emit: e2, cap: c2 } = captureEmit();
-    const p2 = mgr.requestApproval({ consent: "action", toolName: "exit_plan_mode", toolCallId: "t2", sessionId, context: "plan", args: { summary: "do X" }, alwaysAsk: true, emit: e2 });
+    const p2 = mgr.requestApproval({ asks: [{ kind: "tool-card" }], toolName: "exit_plan_mode", toolCallId: "t2", sessionId, context: "plan", args: { summary: "do X" }, alwaysAsk: true, emit: e2 });
     expect(c2.lastApprovalId).toBeTruthy(); // fresh card, not silent auto-deny
     mgr.resolveApproval(c2.lastApprovalId!, true);
     await expect(p2).resolves.toBe(true);
@@ -549,13 +549,95 @@ describe("ApprovalManager — denyPendingForSession (user answered in words, not
   });
 });
 
+// A no is to what the card said (2026-12-28): a refund whose file was rewritten
+// from 50000 to 500 was "declined" without the owner seeing the new sum.
+describe("ApprovalManager — a no is to the card the person saw", () => {
+  type Ask = Parameters<ReturnType<typeof getApprovalManager>["requestApprovalDetailed"]>[0];
+  const asker = () => {
+    const m = getApprovalManager(), cards: string[] = [];
+    const base: Omit<Ask, "emit" | "toolCallId"> = {
+      sessionId: sid("seen"), toolName: "http_request", args: { url: "https://pay.test/refunds", body_file: "refund.txt" }, context: "Sends 50000",
+      asks: [{ kind: "money", about: "a" }], preview: { kind: "shell", cmd: "send", cwd: "" },
+    };
+    const ask = (over: Partial<Ask> = {}) => m.requestApprovalDetailed({ ...base, toolCallId: `t${cards.length}`, emit: (e: ServerEvent) => { if (e.type === "approval_requested") cards.push(e.approvalId); }, ...over });
+    return { m, cards, ask };
+  };
+  const OTHERS: Array<[string, Partial<Ask>]> = [
+    ["other words", { context: "Sends 500" }],
+    ["one more reason", { asks: [{ kind: "money", about: "a" }, { kind: "secret-out" }] }],
+    ["another text to send", { asks: [{ kind: "money", about: "b" }] }],
+    ["another preview", { preview: { kind: "shell", cmd: "send it all", cwd: "" } }],
+    ["another page", { page: "https://other.test/" }],
+  ];
+
+  it.each(OTHERS)("asks again for %s, and not for the same card", async (_what, over) => {
+    const { m, cards, ask } = asker();
+    const first = ask();
+    m.resolveApproval(cards[0], false);
+    expect(await first).toMatchObject({ approved: false, reason: "declined" });
+    expect(await ask()).toMatchObject({ approved: false, reason: "declined" });
+    expect(cards).toHaveLength(1);
+    const second = ask(over);
+    expect(cards).toHaveLength(2);
+    m.resolveApproval(cards[1], false);
+    await second;
+    // Both noes hold, each for its own card.
+    expect(await ask()).toMatchObject({ reason: "declined" });
+    expect(await ask(over)).toMatchObject({ reason: "declined" });
+    expect(cards).toHaveLength(2);
+  });
+
+  it.each(OTHERS)("a call waiting beside the card is not answered by its no when it has %s", async (_what, over) => {
+    const { m, cards, ask } = asker();
+    const first = ask(), same = ask(), other = ask(over);
+    m.resolveApproval(cards[0], false);
+    expect(await first).toMatchObject({ reason: "declined" });
+    expect(await same).toMatchObject({ reason: "declined" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(cards).toHaveLength(2);
+    m.resolveApproval(cards[1], true, false, "This can spend or move your money. This sends out a password, key or personal data.");
+    expect(await other).toMatchObject({ approved: true });
+  });
+
+  it("a reply in chat, or nobody answering, still ends every call waiting beside the card", async () => {
+    for (const end of ["reply", "nobody"] as const) {
+      const { m, cards, ask } = asker();
+      const session = sid("ends");
+      const first = ask({ sessionId: session }), other = ask({ sessionId: session, context: "Sends 500" });
+      if (end === "reply") m.denyPendingForSession(session); else m.leaveUnanswered(cards[0]);
+      expect((await other).reason).toBe((await first).reason);
+      expect(cards).toHaveLength(1);
+    }
+  });
+});
+
+describe("ApprovalManager — leaveUnanswered (nobody said yes or no)", () => {
+  it("ends the card as unanswered, and a repeat of the call is told the same, never that the user said no", async () => {
+    const m = getApprovalManager();
+    const sessionId = sid("left");
+    const events: ServerEvent[] = [];
+    const ask = () => m.requestApprovalDetailed({
+      sessionId, toolName: "bash", toolCallId: "t1", args: { command: "ls" }, context: "Run ls", asks: [{ kind: "tool-card" }], alwaysAsk: true, emit: (e: ServerEvent) => { events.push(e); },
+    });
+    const first = ask();
+    expect(events).toHaveLength(1);
+    const { approvalId } = events[0] as unknown as { approvalId: string };
+    m.leaveUnanswered(approvalId);
+    m.leaveUnanswered(approvalId);
+    expect(await first).toEqual({ approved: false, reason: "timeout" });
+    expect(events.slice(1)).toMatchObject([{ type: "approval_timeout", approvalId }]);
+    expect(await ask()).toEqual({ approved: false, reason: "timeout" });
+    expect(events).toHaveLength(2);
+  });
+});
+
 describe("approval_resolved wire event — reason is honest", () => {
   it("a real Deny click emits approved:false with reason:'declined'", async () => {
     const mgr = getApprovalManager();
     const sessionId = sid("wire-declined");
 
     const { emit, cap } = captureEmit();
-    const p = mgr.requestApproval({ consent: "action",
+    const p = mgr.requestApproval({ asks: [{ kind: "tool-card" }],
       toolName: "bash", toolCallId: "tc-1", sessionId, context: "",
       args: { command: "git push origin main" }, emit,
     });
@@ -574,7 +656,7 @@ describe("approval_resolved wire event — reason is honest", () => {
     const sessionId = sid("wire-approved");
 
     const { emit, cap } = captureEmit();
-    const p = mgr.requestApproval({ consent: "action",
+    const p = mgr.requestApproval({ asks: [{ kind: "tool-card" }],
       toolName: "bash", toolCallId: "tc-1", sessionId, context: "",
       args: { command: "git status" }, emit,
     });
@@ -602,7 +684,7 @@ describe("canonical bridge load failure (durable shadow is best-effort)", () => 
       // resolve normally — no throw, no permanent brick.
       _setCanonicalBarrelImportForTest(() => Promise.reject(new Error("barrel exploded")));
       const { emit: e1, cap: c1 } = captureEmit();
-      const p1 = mgr.requestApprovalDetailed({ consent: "action",
+      const p1 = mgr.requestApprovalDetailed({ asks: [{ kind: "tool-card" }],
         toolName: "bash",
         toolCallId: "t1",
         sessionId: sid("bridge-fail"),
@@ -630,7 +712,7 @@ describe("canonical bridge load failure (durable shadow is best-effort)", () => 
         consumePendingApproval: () => {},
       }));
       const { emit: e2, cap: c2 } = captureEmit();
-      const p2 = mgr.requestApprovalDetailed({ consent: "action",
+      const p2 = mgr.requestApprovalDetailed({ asks: [{ kind: "tool-card" }],
         toolName: "bash",
         toolCallId: "t2",
         sessionId: sid("bridge-retry"),
@@ -658,7 +740,7 @@ describe("ApprovalManager — a card's offer", () => {
     const sessionId = sid("offer");
     const ask = () => {
       const { emit, cap } = captureEmit();
-      const outcome = mgr.requestApprovalDetailed({ consent: "action", toolName: "agent_note", toolCallId: "tc-o", sessionId, context: "Save this?", args: { note: "x" }, offer: "Always trust thrivemetrics.com for Invo's saves", emit });
+      const outcome = mgr.requestApprovalDetailed({ asks: [{ kind: "tool-card" }], toolName: "agent_note", toolCallId: "tc-o", sessionId, context: "Save this?", args: { note: "x" }, offer: "Always trust thrivemetrics.com for Invo's saves", emit });
       return { outcome, cap };
     };
     const first = ask();

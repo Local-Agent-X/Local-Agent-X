@@ -10,7 +10,7 @@ vi.mock("../bridge-voice/index.js", () => ({
   splitForVoiceChunks: () => [],
   encodeWavToOgg: async () => Buffer.from("ogg"),
 }));
-vi.mock("../voice/index.js", () => ({ synthesize: async () => Buffer.from("wav") }));
+vi.mock("../voice/index.js", () => ({ synthesize: async () => ({ audio: Buffer.from("wav"), unsaid: false }) }));
 
 const { dispatchReply } = await import("../telegram-bridge/inbound.js");
 const { dispatchReplyToJid } = await import("../whatsapp-bridge/voice-reply.js");

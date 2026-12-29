@@ -3,6 +3,10 @@
  * the presses that reach it and answers as a real one was seen to. A dialog
  * holds it: a press or a read waits until the dialog is answered, and a click
  * the engine still had running then goes on to land.
+ *
+ * A press the browser tool makes is judged first (press-guard.ts): the mouse goes
+ * to the control when it can be pressed, the page is read, and the button goes
+ * down. The page answers that read as a shop's page with this one button.
  */
 import type { Dialog, Page } from "playwright";
 import { installDialogHandler } from "./dialog-handler.js";
@@ -58,8 +62,19 @@ export function pressPage(plan: PagePlan) {
   };
   /** Input handed to the engine: it waits its turn, however long. */
   const input = async () => { await answers(); land(); await answers(); };
+  /** The engine puts the mouse on the control once it can be pressed. */
+  const hover = async (timeout: number): Promise<void> => {
+    const until = Date.now() + timeout;
+    while (open > 0 || Date.now() < busyUntil || covered()) { if (Date.now() >= until) throw COVERED; await tick(50); }
+  };
+  const facts = {
+    url: "https://shop.example/", card: {}, frames: [], inert: false, label: "Place your order", names: ["Place your order"], tag: "BUTTON", ident: "",
+    controls: [{ name: "Place your order", tag: "BUTTON", type: "submit", role: "button", lang: "" }],
+  };
+  const mainFrame = { evaluateHandle: async () => { await answers(); return { getProperty: async () => ({ jsonValue: async () => facts }) }; } };
   const loc = {
-    first: () => loc, nth: () => loc, count: async () => { await answers(); return 1; }, scrollIntoViewIfNeeded: async () => {}, textContent: async () => "Pay", boundingBox: async () => null,
+    first: () => loc, nth: () => loc, count: async () => { await answers(); return 1; }, scrollIntoViewIfNeeded: async () => {}, textContent: async () => "Pay", boundingBox: async () => ({ x: 0, y: 0, width: 10, height: 10 }),
+    waitForElementState: async () => {}, hover: ({ timeout }: { timeout: number }) => hover(timeout),
     // Asked for the control among what was found (by ref, by text), and what lies at its middle (press-point.ts).
     evaluateAll: async (_fn: unknown, of?: unknown) => { await answers(); return of ? { at: [0], same: true } : { at: 0, control: true, name: "Place your order", count: 1 }; },
     elementHandle: async () => loc,
@@ -67,9 +82,9 @@ export function pressPage(plan: PagePlan) {
   };
   const page = {
     on: (event: string, handler: (dialog: Dialog) => void) => { if (event === "dialog") onDialog = handler; },
-    url: () => "https://shop.example/", isClosed: () => false, viewportSize: () => null, frames: () => [], mainFrame: () => null, title: async () => "",
+    url: () => "https://shop.example/", isClosed: () => false, viewportSize: () => null, frames: () => [], mainFrame: () => mainFrame, context: () => ({ newCDPSession: async () => { throw new Error("CDP session is only available in Chromium"); } }), title: async () => "",
     getByRole: () => loc, getByText: () => loc, locator: () => loc, waitForSelector: answers, click: (_selector: string, { timeout }: { timeout: number }) => click(timeout),
-    mouse: { click: input }, keyboard: { down: (key: string) => (key === "Enter" || key === " " || key === "Space" ? input() : Promise.resolve()), up: async () => {} },
+    mouse: { click: input, move: async () => {}, down: input, up: async () => {} }, keyboard: { down: (key: string) => (key === "Enter" || key === " " || key === "Space" ? input() : Promise.resolve()), up: async () => {} },
     evaluate: async () => { await answers(); return undefined; }, waitForTimeout: tick,
     waitForEvent: (_event: string, { timeout }: { timeout: number }) => new Promise((resolve, reject) => { chosen = resolve; setTimeout(() => reject(new Error("no chooser")), timeout); }),
   } as unknown as Page;

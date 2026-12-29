@@ -21,7 +21,7 @@
  * Split from extract.ts, which keeps the Node-side runner.
  */
 import { TEST_ID_ATTRS, STABLE_ID_MAX_LEN } from "./stable-ids.js";
-import { CANDIDATES_MAX, CLICKABLE_CANDIDATES, CLICKABLE_HELPERS } from "./extract-clickables.js";
+import { CANDIDATES_MAX, CLICKABLE_CANDIDATES, CLICKABLE_HELPERS, LISTED_CONTROLS } from "./extract-clickables.js";
 import { ADDRESS_HELPERS } from "./extract-address.js";
 import { NAME_HELPERS } from "./extract-name.js";
 import { FRAME_PLACE_SRC } from "./ref-frame.js";
@@ -31,12 +31,7 @@ import { LINK_LEAVES } from "./link-leaves.js";
 export const EXTRACTOR_SCRIPT = `(function(args) {
   const { vpWidth, vpHeight } = args;
 
-  const interactiveSelector =
-    'a, button, input, select, textarea, [role="button"], [role="link"], ' +
-    '[role="menuitem"], [role="tab"], [role="checkbox"], [role="radio"], ' +
-    '[role="switch"], [role="option"], [role="treeitem"], [role="combobox"], ' +
-    '[role="searchbox"], [role="textbox"], [contenteditable="true"], ' +
-    '[onclick], [tabindex]:not([tabindex="-1"])';
+  const interactiveSelector = ${JSON.stringify(LISTED_CONTROLS)};
 
 ${NAME_HELPERS}
 ${ADDRESS_HELPERS}
@@ -262,6 +257,7 @@ ${LINK_LEAVES}
       },
     };
     if (cut) Object.assign(entry, { nameCut: true, wholeName: whole });
+    if (!entry.name) entry.mark = markOf(el);
     entry.frame = root.frame;
     const unusable = whyUnusable(el, args.sends);
     if (unusable) entry.unusable = unusable;

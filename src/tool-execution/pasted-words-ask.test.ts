@@ -14,6 +14,7 @@ import { rememberApprovedPrivateShares } from "./private-content-gate.js";
 import { ctx, readEmail, state, STATEMENT, useIsolatedSession, verdict } from "./private-content.test-helper.js";
 import { pastedSecretGate, rememberApprovedPastedSecrets, wordsForSecrets } from "./pasted-secret-gate.js";
 import { requireApprovalPhase } from "./require-approval.js";
+import { reasonsOf } from "./standing-asks.js";
 import { deferUnattendedCall } from "./deferred-call.js";
 import { knownSecretShellBlock } from "./shell-block-guidance.js";
 import { _resetPublishGateForTests, _setPublishGateDepsForTests, attachPublishReviewNote } from "./publish-review-gate.js";
@@ -79,7 +80,7 @@ describe("a password", () => {
   afterEach(() => { unregisterRedactedSecretValue(VALUE, ENV); recordUserGiven(state.sid, ""); });
   const login = (chat: Row[], command = `sshpass -p '${VALUE}' ssh me@host.invalid`) => ctx("bash", { command }, chat);
   const refused = (c: ReturnType<typeof ctx>) => knownSecretShellBlock(c.tc.name, c.args, wordsForSecrets(c)) !== null;
-  const question = async (c: ReturnType<typeof ctx>) => { await pastedSecretGate(c); return c.policyApprovalReason; };
+  const question = async (c: ReturnType<typeof ctx>) => { await pastedSecretGate(c); return reasonsOf(c.asks); };
 
   it("only in a paste asks, is not refused, and is not shown; one yes is enough for that command", async () => {
     register();
@@ -87,8 +88,8 @@ describe("a password", () => {
     const c = login(chat);
     expect(refused(c)).toBe(false);
     expect(await question(c)).toContain("Use a password or key that is only in text you pasted?");
-    expect(c.policyApprovalReason).toContain("A yes covers this same command only.");
-    expect(c.policyApprovalReason).not.toContain(VALUE);
+    expect(reasonsOf(c.asks)).toContain("A yes covers this same command only.");
+    expect(reasonsOf(c.asks)).not.toContain(VALUE);
     rememberApprovedPastedSecrets(c);
     expect(userGaveSecret(state.sid, VALUE)).toBe(true);
     const again = login(chat);
@@ -269,7 +270,7 @@ describe("a password", () => {
     // Whoever watched left while the call was being judged.
     await question(c);
     unwatched.mockReturnValue(true);
-    try { expect(deferUnattendedCall(c, "asks")).toBeNull(); } finally { unwatched.mockReturnValue(false); }
+    try { expect(deferUnattendedCall(c, "asks", c.asks ?? [])).toBeNull(); } finally { unwatched.mockReturnValue(false); }
     expect(parked).not.toHaveBeenCalled();
   });
 

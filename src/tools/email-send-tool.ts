@@ -156,7 +156,8 @@ export const emailSend: ToolDefinition = {
   // email_send and it must not be hidden because they never set up reading.
   // email_setup is deliberately NOT gated â€” it is how the user gets here.
   available: () => smtpConfigured(),
-  description: 'Send an email via the user\'s configured IMAP/SMTP mailbox (set up with email_setup). ' +
+  description: 'Send an email via the user\'s configured IMAP/SMTP mailbox (set up with email_setup). It goes out at once: when the user asked to see or hear it first, ' +
+    'give them the whole draft (to, cc, bcc, subject, text, attachments) and wait for their yes before this call. ' +
     'Example: to="alice@example.com", subject="Meeting Notes", body="Hi Alice,\\nAttached are the notes.\\nBest, Bob"',
   parameters: {
     type: "object",
@@ -181,6 +182,7 @@ export const emailSend: ToolDefinition = {
     return "error" in composed ? null : repeatSendReason(composed, emailFingerprint(composed), repeatCheckDepsFor(() => imapForLookup("email_send", args)));
   },
   describeCall: (args) => `Email ${String(args.to ?? "")}: "${String(args.subject ?? "")}"`,
+  describeCallSays: () => ["to", "subject"],
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
     const cfg = smtpForCall("email_send", args);
     if (typeof cfg === "string") return { content: cfg, isError: true };

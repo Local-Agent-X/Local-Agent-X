@@ -78,6 +78,7 @@ export const openStepsMiddleware: CanonicalMiddleware = {
     if (!sessionId || getOpenTasksForSession(sessionId).length > 0) return { kind: "continue" };
     return {
       kind: "nudge",
+      next: "carry-on",
       reason: "open-steps-seed",
       message:
         "Before you start: if this task involves multiple distinct steps, lay them out " +
@@ -142,7 +143,7 @@ export const openStepsMiddleware: CanonicalMiddleware = {
       "screen): finish every step that does not depend on it, then stop. A step you told the user " +
       "you would leave to them is theirs: do not do it.";
 
-    return { kind: "nudge", message, reason: "open-steps" };
+    return { kind: "nudge", next: "either", message, reason: "open-steps" };
   },
 };
 
@@ -207,7 +208,7 @@ function interactiveBuildPlanSeed(ctx: CanonicalLoopContext): CanonicalMiddlewar
     "them, and verify the result (build it / run it / open it) before you finish; don't stop while a step is open. " +
     "If the work is genuinely complete and you've confirmed it runs, say so and how you verified it. If it was a " +
     "single trivial change, just confirm it's done.";
-  return { kind: "nudge", message, reason: "interactive-build-seed" };
+  return { kind: "nudge", next: "either", message, reason: "interactive-build-seed" };
 }
 
 /** True when THIS op successfully called a task_* tool — the precondition both

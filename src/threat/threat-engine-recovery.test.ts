@@ -113,7 +113,6 @@ describe("ThreatEngine — in-session recovery from restricted mode", () => {
       "sk-abcdefghijklmnopqrstuvwxyz123456",
     ]) expect(serialized).not.toContain(forbidden);
     expect(state.chain.history.length).toBeLessThanOrEqual(100);
-    expect(state.chain.callHashes.length).toBeLessThanOrEqual(100);
     expect(state.scorer.events.length).toBeLessThanOrEqual(200);
 
     const restored = freshEngine("sess-content-free");
@@ -121,7 +120,7 @@ describe("ThreatEngine — in-session recovery from restricted mode", () => {
     expect(restored.getCanaryBlock()).toBe(canaryBlock);
     expect(restored.scorer.getStatus()).toEqual(engine.scorer.getStatus());
     expect(restored.chain.isUserConsentActive()).toBe(true);
-    expect(restored.snapshot().chain.callHashes).toEqual(state.chain.callHashes);
+    expect(restored.snapshot().chain.history).toEqual(state.chain.history);
   });
 
   it("restores the bounded post-block approval fingerprint for the same session", () => {
@@ -145,8 +144,16 @@ describe("ThreatEngine — in-session recovery from restricted mode", () => {
   it("rejects oversized recovered chain state", () => {
     const engine = freshEngine();
     const state = engine.snapshot();
-    state.chain.callHashes = Array.from({ length: 101 }, () => "0".repeat(16));
+    state.chain.history = Array.from({ length: 101 }, () => ({ type: "file_read" as const, sensitive: false, timestamp: 1 }));
     expect(() => freshEngine().restore(state)).toThrow("invalid persisted tool-chain state");
+  });
+
+  it("restores what an earlier version saved, with the call fingerprints it kept", () => {
+    const state = freshEngine().snapshot();
+    const saved = { ...state, chain: { ...state.chain, callHashes: ["0".repeat(16)] } };
+    const restored = freshEngine();
+    expect(() => restored.restore(saved)).not.toThrow();
+    expect(restored.snapshot().chain).not.toHaveProperty("callHashes");
   });
 });
 

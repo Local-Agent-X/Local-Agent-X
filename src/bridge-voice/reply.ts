@@ -3,7 +3,8 @@
 // Voice is used when the chat has /voice on, or when this turn answers a voice
 // note (mirror the channel for that one reply). A long reply is split at
 // paragraph and sentence boundaries into several voice notes (~2-3 min each),
-// so a "read me this report" reply is audible in full. Any TTS, encode or
+// so a "read me this report" reply is audible in full; when the voice left some
+// of it out (a script it can't speak), the text goes with the notes. Any TTS, encode or
 // send-voice failure falls back to the text, so the user always gets the reply;
 // the fallback and the choice of voice or text are written to the delivery
 // plan, so a transport retry resumes the same wire plan and resends no part
@@ -83,18 +84,28 @@ export async function sendVoiceOrTextReply(reply: VoiceOrTextReply): Promise<boo
   }
 
   const chunks = splitForVoiceChunks(reply.speakable, VOICE_NOTE_MAX_CHARS);
+  let textSent = false;
   for (let index = 0; index < chunks.length; index++) {
     const part = `voice:${index}`;
     if (progress?.isDeliveryPartComplete?.(part)) continue;
     try {
-      const ogg = await encodeWavToOgg(await synthesize(chunks[index]));
+      const { audio, unsaid } = await synthesize(chunks[index]);
+      // What the voice can't say is read instead: the whole text, once, ahead
+      // of the note, so a delivery taken up after this note already sent it.
+      if (unsaid && audio.length > 0 && !textSent) {
+        if (!(await reply.sendText(textForWire, "beside-voice"))) return false;
+        textSent = true;
+      }
+      const ogg = await encodeWavToOgg(audio);
       if (!(await reply.sendVoice(ogg))) {
+        if (textSent) return true;
         logger.warn(`[${platform}] sendVoice returned false on chunk — bailing to text fallback`);
         return sendDurableFallback(ENGINE_DOWN_HINT);
       }
       await progress?.acknowledgeDeliveryPart?.(part);
     } catch (e) {
       logger.warn(`[${platform}] voice synthesis failed on chunk: ${(e as Error).message} — bailing to text fallback`);
+      if (textSent) return true;
       return sendDurableFallback(ENGINE_DOWN_HINT);
     }
   }

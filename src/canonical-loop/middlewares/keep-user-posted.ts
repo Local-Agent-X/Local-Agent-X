@@ -103,6 +103,7 @@ export const keepUserPostedMiddleware: CanonicalMiddleware = {
     ctx.toolCalls.length = 0;
     return {
       kind: "nudge",
+      next: "carry-on",
       reason: WORDS_FIRST_WITHHELD,
       skipToolDispatch: true,
       message:
@@ -127,6 +128,7 @@ export const keepUserPostedMiddleware: CanonicalMiddleware = {
       state.warned = true;
       return {
         kind: "nudge",
+        next: "carry-on",
         reason: KEEP_USER_POSTED,
         message:
           "Your tool calls ran, but that reply had no words for the user, who still sees only the tool cards. " +
@@ -147,6 +149,7 @@ export const keepUserPostedMiddleware: CanonicalMiddleware = {
     const minutes = Math.max(1, Math.round(quietMs / 60_000));
     return {
       kind: "nudge",
+      next: "carry-on",
       reason: KEEP_USER_POSTED,
       message:
         `The user has not heard from you for ${steps} steps (about ${minutes} min) and sees only the tool cards. ` +

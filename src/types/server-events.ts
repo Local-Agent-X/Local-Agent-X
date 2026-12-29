@@ -93,7 +93,10 @@ export type ServerEvent =
    *  in openai-compat). Client swaps the bubble's text with `text` instead
    *  of appending. `delta` is omitted on this variant. Replay also uses it
    *  with text:"" as the wipe frame before re-sending the run deltas. */
-  | ({ type: "stream"; replace: true; text: string; opId?: string } & TextFrameSeq)
+  // `repair` (optional, additive): the chat's own final pass over what it
+  // shows, error lines included; a reader that isn't the chat repairs its own
+  // text instead (run-chat-turn/reply-text.ts).
+  | ({ type: "stream"; replace: true; text: string; repair?: true; opId?: string } & TextFrameSeq)
   /** Model-native chain-of-thought, normalized across providers (Grok/
    *  DeepSeek `reasoning`, Anthropic thinking blocks). Streamed live to a
    *  collapsible "Thinking" affordance rendered at its position in the turn's
@@ -134,7 +137,11 @@ export type ServerEvent =
   // and out of persisted message history. `reason` is the user-friendly
   // one-liner; `debug` is the original technical text for diagnostics.
   | { type: "stopped"; reason: string; debug?: string; firedBy?: string; opId?: string }
-  | { type: "error"; message: string; opId?: string }
+  // `code` (optional, additive): the machine's code, when `message` is written
+  // for a person and does not start with it (canonical-loop/public/shown-error.ts).
+  // `othersMessage` (optional, additive): what anyone but the owner is shown
+  // in place of `message`, which names the owner's servers and addresses.
+  | { type: "error"; message: string; code?: string; othersMessage?: string; opId?: string }
   // `modelProvider` (optional, additive) names the model provider a requested
   // key is for; the card then tells the user the agent needs no such key for
   // its own work (src/providers/model-provider-keys.ts).
@@ -157,7 +164,10 @@ export type ServerEvent =
   | { type: "approval_requested"; approvalId: string; toolName: string; toolCallId?: string; context: string; argsPreview: string; preview?: ActionPreview; expiresAt?: number; rememberable?: boolean;
       /** A choice the card offers beside Approve, as its checkbox's label ("Always trust thrivemetrics.com
        *  for Invo"); ticked and approved, it reaches the asker as `offerTaken`. Replaces "Always for this session". */
-      offer?: string }
+      offer?: string;
+      /** The question for a surface that holds one line (a call, Handler mode's orb), present when a reason
+       *  stands that only a person shown it can answer; "" when it is too long for one (card-words.ts). */
+      spoken?: string }
   | { type: "approval_timeout"; approvalId: string; toolName: string; toolCallId?: string }
   // Files deleted to the trash WITHOUT a card, because this request created
   // them and the user did not name them (tool-execution/unnamed-delete-gate.ts).

@@ -7,6 +7,7 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { createLogger } from "../logger.js";
 import { EventBus } from "../event-bus.js";
 import { createInboxStore, type InboxStore } from "./store.js";
+import { shownText } from "../tool-execution/card-words.js";
 import { boundAgentLabel } from "../session/agent-binding.js";
 import type { InboxCounts, InboxFrame, InboxInput, InboxItem, StoredInboxItem } from "./types.js";
 
@@ -29,7 +30,7 @@ export function inboxStore(): InboxStore {
 /** What a client may see: the producer key, the dismiss stamp and the
  *  deferred-call record stay on the server. */
 export function toInboxView(item: StoredInboxItem): InboxItem {
-  const { key: _key, dismissedAt: _dismissed, deferredCall: _call, editedFrom: _edited, liveApprovalId: _live, appChatRequest: _appChat, ...view } = item;
+  const { key: _key, dismissedAt: _dismissed, deferredCall: _call, editedFrom: _edited, replacedBy: _replaced, runningIn: _running, liveApprovalId: _live, appChatRequest: _appChat, ...view } = item;
   return view;
 }
 
@@ -74,14 +75,18 @@ export function postToInbox(input: InboxInput): InboxItem | null {
     // An item that belongs to a personal agent's session (the run that parked
     // a call, the chat a job reported to) says which agent it is from.
     const from = input.from ?? boundAgentLabel(input.deferredCall?.sessionId) ?? boundAgentLabel(input.link?.sessionId);
-    const { item, created, changed } = store.post(from ? { ...input, from } : input);
+    const { item, created, changed, replaced } = store.post({ ...input, title: shownText(input.title), body: shownText(input.body), ...(from ? { from } : {}) });
     const view = toInboxView(item);
+    if (replaced) {
+      broadcast({ type: "inbox_changed", action: "dismiss", id: replaced, ...store.counts() })
+        .catch((e) => logger.warn(`[inbox] live frame not sent: ${(e as Error).message}`));
+    }
     if (changed) {
       broadcast({ type: "inbox_item", item: view, created, ...store.counts() })
         .catch((e) => logger.warn(`[inbox] live frame not sent: ${(e as Error).message}`));
     }
     // A new item is news beyond the open tabs: the phone alerts hear it here.
-    if (created) void EventBus.emit("inbox:posted", { item: view, ...(input.ringThroughQuietHours ? { ringThroughQuietHours: true } : {}) });
+    if (created) void EventBus.emit("inbox:posted", { item: view, ...(input.ringThroughQuietHours ? { ringThroughQuietHours: true } : {}), ...(input.quiet ? { quiet: true } : {}) });
     return view;
   } catch (e) {
     logger.warn(`[inbox] could not record "${input.title}": ${(e as Error).message}`);

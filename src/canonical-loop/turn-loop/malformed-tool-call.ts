@@ -51,7 +51,7 @@ export function evaluateMalformedToolCall(in_: MalformedToolCallInput): "redrive
   if (in_.middlewareAborted || in_.middlewareSuspended) return null;
   if (state.consecutive >= MALFORMED_TOOL_CALL_REDRIVE_LIMIT) return "exhausted";
   appendNudgeAsUserMessage(in_.op.id, in_.turnIdx + 1, malformedToolCallNudge(in_.adapterError!.message),
-    { name: "malformed-tool-call", reason: "malformed-tool-call", outcome: "nudge" });
+    { name: "malformed-tool-call", reason: "malformed-tool-call", outcome: "nudge", next: "carry-on" });
   state.consecutive += 1;
   return "redrive";
 }

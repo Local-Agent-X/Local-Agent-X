@@ -20,7 +20,7 @@ import { logRetry } from "../retry-telemetry.js";
 import { assertToolCallAllowed } from "./pre-dispatch.js";
 import { securityDenyRecovery } from "../tool-policy/packs/security-layer-pack.js";
 import { ToolBlocked } from "./errors.js";
-import { strongerConsent } from "../autonomy/agent-in-command.js";
+import { addAsk, ruleAskKind } from "./standing-asks.js";
 import { STAGE_RECOVERY } from "./stage-recovery.js";
 import { terminate, CONTINUE, BLOCK, type Phase, type PhaseOutcome, type ToolCallContext } from "./context.js";
 import { egressAggregateGate, type EgressBlocker } from "./egress-gates.js";
@@ -34,7 +34,7 @@ import { peerLoopGate } from "./peer-loop-gate.js";
 import { outboundIsTaintFree, withoutUntrustedContent } from "./taint-scope.js";
 import { kernelDenyBlocker, kernelDenyResult } from "./kernel-block.js";
 import { rewritePathForWorktree, searchOutsideWorktree } from "./worktree-paths.js";
-import { blocked } from "../tools/result-helpers.js";
+import { blocked, tryLater } from "../tools/result-helpers.js";
 import { ownedLoopbackPortsCurrent } from "../tools/owned-listeners.js";
 
 export { egressGuardGate, dataLineageGate, canaryEgressGate } from "./egress-gates.js";
@@ -49,7 +49,7 @@ export { ARI_ACTION_MAP, deriveAriAction } from "./ari-action-map.js";
 import { deriveAriAction } from "./ari-action-map.js";
 import { learnedProtocolEnvelopeGate } from "./learned-protocol-envelope.js";
 import { isInternalArgKey, withoutInternalArgs } from "./internal-args.js";
-import { buildApprovalContext } from "./approval-context.js";
+import { noteCallWords } from "./approval-context.js";
 
 // Side-effect-free "what-else-would-block" probe of the gates a kernel-denied
 // egress request would traverse NEXT in the pre-dispatch chain, so their
@@ -251,8 +251,7 @@ async function runPreDispatch(ctx: ToolCallContext): Promise<PhaseOutcome> {
   } catch (e) {
     if (!(e instanceof ToolBlocked)) throw e;
     if (e.disposition === "approval-required") {
-      ctx.policyApprovalReason = e.reason;
-      if (e.consent) ctx.approvalReasonConsent = strongerConsent(ctx.approvalReasonConsent, e.consent);
+      addAsk(ctx, ruleAskKind(e.consent), e.reason);
       return CONTINUE;
     }
     const layerMap: Record<typeof e.stage, BlockLayer> = {
@@ -288,6 +287,7 @@ async function runPreDispatch(ctx: ToolCallContext): Promise<PhaseOutcome> {
         userHint: selfVerify?.userHint ?? e.userHint,
         // The chat renders the user's way out off these, never off the text.
         ...(e.action ? blockActionMetadata(e.action) : {}),
+        ...(e.tryLater ? { tryLater: e.tryLater } : {}),
       },
     };
     return BLOCK;
@@ -327,8 +327,11 @@ function circuitBreakerGate(ctx: ToolCallContext): PhaseOutcome {
     status: "blocked",
     metadata: { layer: "circuit-breaker", recovery: "This exact call (these arguments) failed repeatedly in this session. The tool itself is not blocked: change the arguments (a different path, command or target), or wait for the cooldown the reason names before repeating it.", userHint: circuit.userHint ?? USER_HINTS.retryExhausted },
   };
-  return terminate(ctx, { rendered: "model", result, allowed: false });
+  const when = `This same call failed several times in a row just now. Try again in ${inWords(circuit.retryInMs ?? 0)}.`;
+  return terminate(ctx, { rendered: "model", result: tryLater(result, when), allowed: false });
 }
+
+const inWords = (ms: number): string => (ms > 90_000 ? `${Math.ceil(ms / 60_000)} minutes` : `${Math.max(1, Math.ceil(ms / 1000))} seconds`);
 
 function rateLimitGate(ctx: ToolCallContext): PhaseOutcome {
   const { tc, sessionId } = ctx;
@@ -350,7 +353,8 @@ function rateLimitGate(ctx: ToolCallContext): PhaseOutcome {
     status: "blocked",
     metadata: { layer: "rate-limit", recovery: `Per-tool rate limit hit — resets in ${resetSec}s. Wait for the reset window or pivot to another approach / batch fewer calls; immediate retries will keep being denied until then.`, userHint: rate.userHint ?? USER_HINTS.retryExhausted },
   };
-  return terminate(ctx, { rendered: "model", result, allowed: false });
+  const when = `LAX makes only so many calls of one kind at a time, and this run reached that. Try again in ${inWords(rate.resetInMs)}.`;
+  return terminate(ctx, { rendered: "model", result: tryLater(result, when), allowed: false });
 }
 
 /** Every gate that must judge the FINAL args, in order. Split out of
@@ -441,7 +445,7 @@ export const enforcePolicyPhase: Phase = async (ctx) => {
     ctx.args = { ...stamps, ...withoutInternalArgs(ctx.hookRewrittenArgs) };
     ctx.hookRewrittenArgs = undefined;
     // The card's line was built from the arguments the hook replaced.
-    ctx.approvalContext = buildApprovalContext(ctx.tool, ctx.tc.name, ctx.args);
+    noteCallWords(ctx, ctx.tool);
     // Hooks are NOT re-fired on the second pass (the rewrite came from them;
     // re-firing would loop), but every security/validation gate re-judges the
     // rewritten args from scratch.

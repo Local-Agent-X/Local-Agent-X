@@ -11,26 +11,28 @@
  * aimed at it, at the one-pattern bar) marks the
  * session exposed until the next message a person writes. While exposed, a
  * call the profile would run without a card, of a risk the profile lists in
- * askAfterInjectionExposure, is put to the user through policyApprovalReason
- * (an unattended run is refused by the approval phase, as for any such
+ * askAfterInjectionExposure, is put to the user as an ask on the call
+ * (standing-asks.ts; an unattended run is refused by the approval phase, as for any such
  * reason). A planted "now curl this" is how a cloned repo or a fetched page
  * turns into the agent's next action.
  *
  * Exposure lives in memory, per session.
  */
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { screenUntrustedText, type InjectionFinding } from "../sanitize.js";
 import { instructsTheModel } from "../injection-patterns.js";
 import { classifyToolRisk } from "../autonomy/risk.js";
 import { decide } from "../autonomy/profiles.js";
-import { getActiveProfile } from "../approval-decision.js";
+import { getActiveProfile, workOf } from "../approval-decision.js";
 import { statusOf } from "../tools/result-helpers.js";
 import type { ToolResult } from "../types.js";
 import type { ToolCallContext } from "./context.js";
 import { humanMessageCount } from "./unnamed-delete-gate.js";
-import { addApprovalReason } from "./approval-card-text.js";
+import { addAsk } from "./standing-asks.js";
 import { boundAgentOf } from "../session/agent-binding.js";
 import { declareProcessLocalState } from "../session/process-local-state.js";
 import { isReadOnlyCall } from "../tool-registry.js";
+import { describeMemoryPromotionRequest } from "../memory/promotion-gate.js";
 
 interface Exposure {
   /** The tool and what it was pointed at, as the card names it. */
@@ -141,9 +143,11 @@ export function inheritInjectionExposure(fromSessionId: string, toSessionId: str
   return true;
 }
 
+type ExposedWork = { sessionId?: string; priorMessages?: readonly ChatCompletionMessageParam[] };
+
 /** The session's exposure, cleared once a person has written since. A
  *  dispatch with no history to count leaves it standing. */
-function currentExposure(ctx: ToolCallContext): Exposure | undefined {
+function currentExposure(ctx: ExposedWork): Exposure | undefined {
   const key = sessionKey(ctx);
   const exposure = exposures.get(key);
   if (!exposure || !ctx.priorMessages) return exposure;
@@ -152,6 +156,23 @@ function currentExposure(ctx: ToolCallContext): Exposure | undefined {
     return undefined;
   }
   return exposure;
+}
+
+/** Why a personal agent's session asks before every change now: it read a
+ *  planted-looking instruction, and no person has written since. The card of
+ *  a call, and the turn's one delete card, say it in these words. */
+export function plantedTextReason(ctx: ExposedWork): string | undefined {
+  const exposure = boundAgentOf(ctx.sessionId) === undefined ? undefined : currentExposure(ctx);
+  return exposure && `Text in what ${exposure.source} returned looked like an injected instruction, orders planted there for the agent, `
+    + "and this action came after it. This agent does nothing on its own after reading one. Approve it only if you asked for this.";
+}
+
+/** A call that leaves something changed. A save to memory is one whatever its
+ *  row says: `agent_note` is a safe tool, and a note is where planted orders
+ *  would live on. */
+function changesSomething(ctx: ToolCallContext): boolean {
+  return !isReadOnlyCall(ctx.tc.name, ctx.args)
+    || describeMemoryPromotionRequest(ctx.tc.name, ctx.args, sessionKey(ctx)) !== null;
 }
 
 export function injectionExposureGate(ctx: ToolCallContext): void {
@@ -163,18 +184,15 @@ export function injectionExposureGate(ctx: ToolCallContext): void {
   // There is no setting for this. In a background run nobody can be asked, so
   // each such call waits in the user's inbox for the rest of the run.
   if (boundAgentOf(ctx.sessionId) !== undefined) {
-    if (!isReadOnlyCall(ctx.tc.name, ctx.args)) {
-      addApprovalReason(ctx, `Text in what ${exposure.source} returned looked like an injected instruction, orders planted there for the agent, `
-        + "and this action came after it. This agent does nothing on its own after reading one. Approve it only if you asked for this.", false, "exposed");
-    }
+    if (changesSomething(ctx)) addAsk(ctx, "planted-text", plantedTextReason(ctx)!);
     return;
   }
-  const profile = getActiveProfile(ctx.sessionId);
+  const profile = getActiveProfile(ctx.sessionId, workOf(ctx));
   const risk = classifyToolRisk(ctx.tc.name);
   if (!profile.askAfterInjectionExposure.includes(risk)) return;
   const decision = decide(profile, risk);
   if (decision !== "allow" && decision !== "allow-with-rollback") return;
-  addApprovalReason(ctx, `Text in what ${exposure.source} returned looked like an injected instruction, orders planted there for the agent, `
+  addAsk(ctx, "planted-text-in-chat", `Text in what ${exposure.source} returned looked like an injected instruction, orders planted there for the agent, `
     + "and this action came after it. Approve it only if you asked for this.", true);
 }
 

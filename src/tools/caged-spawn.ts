@@ -28,12 +28,14 @@ import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { statSync } from "node:fs";
 import { extname, isAbsolute, resolve } from "node:path/win32";
 import type { Readable } from "node:stream";
-import { awaitSandboxProof, ensureWinCageGrants, getSandboxMode, watchCreatedPersistence, wrapSpawnForSandbox, type SandboxMode } from "../sandbox/index.js";
+import { awaitSandboxProof, ensureWinCageGrants, getSandboxMode, watchCreatedPersistence, wrapSpawnForSandbox, SANDBOX_STILL_CHECKING, SandboxProofPendingError, type SandboxMode } from "../sandbox/index.js";
 import { underUserProfile } from "../sandbox/win-cage.js";
-import { winCageReadGrants } from "../sandbox/win-cage-grants.js";
+import { WinCageGrantPendingError, winCageReadGrants } from "../sandbox/win-cage-grants.js";
 import { killProcessGroup } from "../process-tree-kill.js";
 import { KEEP_SHELL, useMsysShell } from "../msys-process-links.js";
 import { buildSanitizedEnv, resolveWindowsShell } from "./shell-env.js";
+import { tryLater } from "./result-helpers.js";
+import type { ToolResult } from "../types.js";
 import { shellProxyEnv, shellProxyEnvSync } from "./shell-proxy-env.js";
 
 /** A command line, run through the platform shell exactly as the bash tool
@@ -185,6 +187,12 @@ export function spawnCagedSync(spec: CagedSpawnSpec, opts: Pick<CagedSpawnOption
   const winCage = process.platform === "win32" && getSandboxMode() === "guarded";
   const { file, args } = program(spec, env, opts.cwd, winCage);
   return launch(file, args, env, opts);
+}
+
+/** The result of a command the cage was not ready to start, `failure` being what
+ *  the model reads. Any other error is `failure` as it is. */
+export function cageNotReady(e: unknown, failure: ToolResult): ToolResult {
+  return e instanceof SandboxProofPendingError || e instanceof WinCageGrantPendingError ? tryLater(failure, SANDBOX_STILL_CHECKING) : failure;
 }
 
 /** Bounds the capture, counted across both streams; output past it is dropped. */

@@ -70,6 +70,8 @@ export interface PackDeny {
   userHint?: string;
   /** A user-clickable way out of this block; see SecurityDecision.action. */
   action?: BlockAction;
+  /** See SecurityDecision.tryLater. */
+  tryLater?: string;
 }
 
 export interface PackApprovalRequired {
@@ -113,6 +115,8 @@ export interface EvaluatorDeny {
   userHint?: string;
   /** A user-clickable way out of this block; see SecurityDecision.action. */
   action?: BlockAction;
+  /** See SecurityDecision.tryLater. */
+  tryLater?: string;
   /** An approval-required pack's consent (PackApprovalRequired.consent). */
   consent?: Consent;
 }
@@ -150,6 +154,7 @@ export async function evaluate(
         recovery: decision.recovery,
         userHint: decision.userHint,
         ...("action" in decision && decision.action ? { action: decision.action } : {}),
+        ...("tryLater" in decision && decision.tryLater ? { tryLater: decision.tryLater } : {}),
         ...("consent" in decision && decision.consent ? { consent: decision.consent } : {}),
       };
     }

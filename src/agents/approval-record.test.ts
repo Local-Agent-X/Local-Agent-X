@@ -8,6 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+/** Only the session is known. */
+const NO_WORK = { operationId: undefined, callContext: undefined };
+
 process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-approval-record-"));
 
 const { AgentTemplateStore } = await import("../agent-store/index.js");
@@ -44,9 +47,10 @@ function answer(how: "approved" | "edited" | "declined", toolName = "email_send"
     toolName, args: { to: "supplier@example.com", subject: `Re: order ${n++}`, body: "Confirmed." },
     callContext: "delegated", reason: "Needs your yes.", jobLabel: "Background task", sessionId,
   })!;
-  if (how === "edited") editApprovalDraft(parked.id, { body: "Confirmed, thanks." });
-  const item = inboxStore().get(parked.id)!;
-  declineInboxItem(parked.id); // closes the item; the answer counted is `how`
+  const edited = how === "edited" ? editApprovalDraft(parked.id, { body: "Confirmed, thanks." }) : undefined;
+  const id = edited?.ok ? edited.item.id : parked.id;
+  const item = inboxStore().get(id)!;
+  declineInboxItem(id); // closes the item; the answer counted is `how`
   noteDraftAnswer(item, how === "declined" ? "declined" : "approved");
 }
 
@@ -90,7 +94,7 @@ describe("the suggestion", () => {
     expect(item.needsYou).toBe(false);
     expect(item.actions).toBeUndefined();
     // Nothing was freed by it.
-    expect(getToolDecision("email_send", RUN)).toBe("ask");
+    expect(getToolDecision("email_send", RUN, NO_WORK)).toBe("ask");
     expect(store.get(agentId)!.personal!.freed).toBeUndefined();
   });
 

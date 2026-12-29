@@ -91,7 +91,7 @@ describe("what the types let through is stopped when it runs", () => {
   it("a gate's body cannot write its own note, whichever kind it is", async () => {
     const wrote: boolean[] = [];
     const own = (c: CompletionGateContext): void => {
-      wrote.push(appendNudgeAsUserMessage(c.op.id, c.turnIdx + 1, GUESS, { name: "x", reason: "x", outcome: "nudge" }));
+      wrote.push(appendNudgeAsUserMessage(c.op.id, c.turnIdx + 1, GUESS, { name: "x", reason: "x", outcome: "nudge", next: "carry-on" }));
     };
     const reads = inferredGate("reads", "request-auditor", async (c) => { await Promise.resolve(); own(c); return null; });
     const observes = observedGate("observes", "command-exit", (c) => { own(c); return CONTINUE; });
@@ -105,7 +105,7 @@ describe("what the types let through is stopped when it runs", () => {
   it("nor by putting the write off until after it has returned", async () => {
     let wrote: boolean | undefined;
     const deferred = observedGate("deferred", "command-exit", (c) => {
-      setTimeout(() => { wrote = appendNudgeAsUserMessage(c.op.id, c.turnIdx + 1, GUESS, { name: "x", reason: "x", outcome: "nudge" }); }, 1);
+      setTimeout(() => { wrote = appendNudgeAsUserMessage(c.op.id, c.turnIdx + 1, GUESS, { name: "x", reason: "x", outcome: "nudge", next: "carry-on" }); }, 1);
       return { reopen: true };
     });
     expect(await deferred.evaluate(ctx)).toEqual({ reopen: true });
@@ -116,7 +116,7 @@ describe("what the types let through is stopped when it runs", () => {
     process.env.LAX_GATE_EVIDENCE_TEST = "0"; // the classifier answers null without a provider
     const asked = observedGate("asked", "command-exit", async () => {
       await classifyWithLLM({ category: "gate-evidence-test", role: "review", systemPrompt: "s", userPrompt: "u", parse: (raw) => raw, envDisableVar: "LAX_GATE_EVIDENCE_TEST" });
-      return { note: GUESS };
+      return { next: "carry-on", note: GUESS };
     });
     expect(await asked.evaluate(ctx)).toEqual({ reopen: false });
     delete process.env.LAX_GATE_EVIDENCE_TEST;
@@ -126,7 +126,7 @@ describe("what the types let through is stopped when it runs", () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("no network in a test"); }));
     const asked = observedGate("asked", "page-errors", async () => {
       await dispatch({ prompt: "is this page broken?", provider: "ollama", ollamaModel: "none", timeoutMs: 200 }).catch(() => null);
-      return { note: GUESS };
+      return { next: "carry-on", note: GUESS };
     });
     expect(await asked.evaluate(ctx)).toEqual({ reopen: false });
   });

@@ -18,6 +18,13 @@
 let voiceNativeActive = false;
 let voiceNativeListenerAttached = false;
 
+function _openCallSocket() {
+  _cancelSpeech(); // what an earlier call was still saying is not this one's
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/voice?token=${encodeURIComponent(AUTH_TOKEN)}`);
+  ws.binaryType = 'arraybuffer';
+  return ws;
+}
+
 async function startVoiceMode() {
   if (voiceMode) return;
   try {
@@ -30,10 +37,8 @@ async function startVoiceMode() {
     // causing a TypeError on `voiceWS.onmessage = ...`. The local ref
     // immunizes us from that race; the wrap-onclose closure-guards the
     // cleanup so only the CURRENT WS triggers a global teardown.
-    const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/voice?token=${encodeURIComponent(AUTH_TOKEN)}`;
-    const ws = new WebSocket(wsUrl);
+    const ws = _openCallSocket();
     voiceWS = ws;
-    ws.binaryType = 'arraybuffer';
 
     await new Promise((resolve, reject) => {
       ws.onopen = () => resolve();
@@ -383,9 +388,7 @@ function cleanupVoiceResources() {
     voiceNativeActive = false;
     try { window.desktop?.nativeSpeech?.stop(); } catch {}
   }
-  if (voiceBrowserTtsActive && 'speechSynthesis' in window) {
-    try { window.speechSynthesis.cancel(); } catch {}
-  }
+  if (voiceBrowserTtsActive) _cancelSpeech();
   voiceBrowserTtsActive = false;
   _voiceBrowserTtsBuf = "";
   voiceWS = null; voiceCtx = null; voiceMicNode = null; voicePlaybackNode = null; voiceMicStream = null;

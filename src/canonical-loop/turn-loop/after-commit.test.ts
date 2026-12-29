@@ -6,6 +6,7 @@ vi.mock("../event-emitter.js", () => ({ emit: vi.fn(), emitErrorOnce: vi.fn(), p
 
 import { runAfterCommit, type CommittedTurn } from "./after-commit.js";
 import { emit } from "../event-emitter.js";
+import { TROUBLE_TO_OTHERS } from "../public/others-words.js";
 import type { Op } from "../../ops/types.js";
 import type { CanonicalEvent } from "../types.js";
 
@@ -35,13 +36,13 @@ describe("runAfterCommit", () => {
       learningSessionId: "s1",
       toolCalls,
       earnedFires: [{ name: "build-verify", reason: "verified-clean", outcome: "honest-terminal" }],
-      directive: { kind: "nudge", reason: "r", firedBy: "open-steps", message: "next" },
+      directive: { kind: "nudge", next: "carry-on", reason: "r", firedBy: "open-steps", message: "next" },
     }), deps);
 
     expect(deps.requestSkillReviewForOp).toHaveBeenCalledWith(op, "s1", 5);
     expect(deps.snapshotTouchedApps).toHaveBeenCalledWith(toolCalls, 5);
     expect(emit).toHaveBeenCalledWith(op.id, "middleware_fired", { name: "build-verify", reason: "verified-clean", outcome: "honest-terminal", turnIdx: 5 });
-    expect(deps.appendNudgeAsUserMessage).toHaveBeenCalledWith(op.id, 6, "next", { name: "open-steps", reason: "r", outcome: "nudge" }, undefined);
+    expect(deps.appendNudgeAsUserMessage).toHaveBeenCalledWith(op.id, 6, "next", { name: "open-steps", reason: "r", outcome: "nudge", next: "carry-on" }, undefined);
 
     const order = [
       deps.requestSkillReviewForOp.mock.invocationCallOrder[0],
@@ -66,6 +67,6 @@ describe("runAfterCommit", () => {
     expect(deps.appendNudgeAsUserMessage).not.toHaveBeenCalled();
 
     runAfterCommit(turn({ directive: { kind: "abort", reason: "r", firedBy: "loop-detection", message: "stop" } }), deps);
-    expect(deps.emitErrorOnce).toHaveBeenCalledWith(op.id, { code: "middleware-abort", message: "stop", retryable: false });
+    expect(deps.emitErrorOnce).toHaveBeenCalledWith(op.id, { code: "middleware-abort", message: "stop", retryable: false, othersMessage: TROUBLE_TO_OTHERS });
   });
 });

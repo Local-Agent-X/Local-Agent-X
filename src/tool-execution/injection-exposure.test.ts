@@ -2,6 +2,7 @@
 // text) and the exposure gate it feeds, driven through the real audit phase,
 // the real ask-user gates and the real approval phase.
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { reasonsOf } from "./standing-asks.js";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -77,7 +78,7 @@ async function deliver(name: string, args: Record<string, unknown>, result: Tool
 async function nextCallAsks(name: string, args: Record<string, unknown>, chat = CHAT): Promise<string | undefined> {
   const c = call(name, args, chat);
   await askUserGates(c);
-  return c.policyApprovalReason;
+  return reasonsOf(c.asks);
 }
 
 describe("the note", () => {

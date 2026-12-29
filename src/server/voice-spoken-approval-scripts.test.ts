@@ -130,25 +130,26 @@ describe("the approval on a call", () => {
   /** Asks once, answered with `answers` in order: what was spoken and decided. */
   async function call(answers: string[]) {
     const spoken: string[] = [];
-    const approved = await new Promise<boolean>((decide) => {
+    const approved = await new Promise<boolean | "unanswered">((decide) => {
       createSpokenApprovals({
         speak: (line) => spoken.push(line),
         awaitAnswer: async () => answers.shift() ?? null,
         turnSignal: new AbortController().signal,
         log: () => {},
         resolve: (_id, yes) => { decide(yes); return true; },
+        leave: () => decide("unanswered"),
       }).requested(ASK);
     });
     return { spoken, approved };
   }
 
   it.each(CONDITION_AFTER_A_YES)("%s: %s does not approve it, and the user is asked again", async (_language, text) => {
-    expect(await call([text])).toEqual({ spoken: [approvalQuestion(ASK.context), ASK_AGAIN], approved: false });
+    expect(await call([text])).toEqual({ spoken: [approvalQuestion(ASK.context), ASK_AGAIN], approved: "unanswered" });
   });
 
-  it("said twice, it is declined", async () => {
+  it("said twice, it is still not a yes", async () => {
     const text = "OK, но сначала покажи текст";
-    expect(await call([text, text])).toEqual({ spoken: [approvalQuestion(ASK.context), ASK_AGAIN], approved: false });
+    expect(await call([text, text])).toEqual({ spoken: [approvalQuestion(ASK.context), ASK_AGAIN], approved: "unanswered" });
   });
 
   it("a plain yes to the second question approves it", async () => {

@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const seam = vi.hoisted(() => ({
-  approval: vi.fn<(req: { toolName: string }) => Promise<{ approved: boolean }>>(async () => ({ approved: true })),
+  approval: vi.fn<(req: { toolName: string; context: string; asks: unknown }) => Promise<{ approved: boolean }>>(async () => ({ approved: true })),
   manager: {} as Record<string, unknown>,
 }));
 vi.mock("../../browser/index.js", () => ({
@@ -16,9 +16,11 @@ vi.mock("../../browser/index.js", () => ({
 }));
 vi.mock("../../approval-manager.js", () => ({ getApprovalManager: () => ({ requestApprovalDetailed: seam.approval }) }));
 
+import { ownerYes } from "../../tool-execution/owner-yes.test-helper.js";
 import { AGENT_CHAT, bindTestAgent } from "./agent-binding.test-helper.js";
 import { approvedAsNamedOnly } from "../../browser/single-press.js";
 import { createBrowserTools } from "./index.js";
+import { _resetPurchaseGuardForTest } from "./purchase-guard.js";
 
 let release: () => void;
 const press = (args: Record<string, unknown>, sessionId = AGENT_CHAT) =>
@@ -50,14 +52,16 @@ describe("a personal agent pressing a button the app cannot read", () => {
 
   it.each([
     ["ru", "Оформить заказ", ["browser.press_unread_button"]], ["fr", "Complete purchase", ["browser.place_order"]],
-    // A kind read in English is asked for by the agent's own rule too, as it always was.
-    ["en", "Buy now 購入", ["browser.press_unread_button", "browser.agent_commit"]], ["en", "Buy now", ["browser.place_order", "browser.agent_commit"]],
+    // Paying is asked about once, on the card that says how much, who is paid and what for.
+    ["en", "Buy now 購入", ["browser.press_unread_button"]], ["en", "Buy now", ["browser.place_order"]],
   ])("has the order card's yes stand for the name it cannot read (lang=%s: %s)", async (lang, name, cards) => {
     open(true);
     const refs = [{ id: 7, name, role: "button", tag: "BUTTON", type: "submit" }];
     seam.manager.observe = async () => ({ title: "", crossOriginIframes: [], page: { lang, takesCard: true, frames: [] }, currentRefs: refs });
     await press({ ref: 7 });
     expect(seam.approval.mock.calls.map(([card]) => card.toolName)).toEqual(cards);
+    expect(seam.approval.mock.calls[0][0].asks).toContainEqual({ kind: "money" });
+    expect(seam.approval.mock.calls[0][0].context).toContain("Amount, who is paid and what for: the page could not be read for them.");
     expect(clicked).toHaveBeenCalledOnce();
   });
 
@@ -96,7 +100,12 @@ describe("the press after a yes on a card", () => {
   });
 
   it("and so is one the user approved in the inbox", async () => {
-    expect(await asNamedAfter(AGENT_CHAT, "Delete", { _userGrant: "g1" })).toBe(true);
-    expect(await asNamedAfter("chat-main", "Buy now", { _userGrant: "g1" })).toBe(true);
+    const inbox = { _callContext: "cron" };
+    expect(await asNamedAfter(AGENT_CHAT, "Delete", { ...inbox, _userGrant: ownerYes([{ kind: "profile", risk: "destructive" }]) })).toBe(true);
+    // A yes to an order counts for the button the item in the inbox named.
+    _resetPurchaseGuardForTest();
+    expect(await asNamedAfter("chat-main", "Buy now", inbox)).toBeNull();
+    expect(await asNamedAfter("chat-main", "Buy now", { ...inbox, _userGrant: ownerYes(["money"]) })).toBe(true);
+    expect(seam.approval).not.toHaveBeenCalled();
   });
 });

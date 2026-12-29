@@ -79,9 +79,15 @@ export interface ToolDefinition {
   confirmWithUser?: (args: Record<string, unknown>, ctx: ConfirmContext) => string | null | Promise<string | null>; // why THIS call needs the user's OK (ask-user-gates.ts)
   /** How this call reads on the approval card and the tool_start event
    *  (tool-execution/approval-context.ts), when `name: {args}` would not say
-   *  what it does. Absent: that generic line. A shell command is summarized
+   *  what it does. Absent: that generic line. Never cut here: a spoken
+   *  question adds what the line leaves out. A shell command is summarized
    *  from its policy row's `shellCommand` before this is asked. */
   describeCall?: (args: Record<string, unknown>) => string;
+  /** The arguments of this call whose whole value describeCall's sentence
+   *  says. A spoken question names every other one after the sentence, so one
+   *  that is missing here is only said twice; one that is cut or reworded in
+   *  the sentence must not be here (tools/described-calls.test.ts). */
+  describeCallSays?: (args: Record<string, unknown>) => readonly string[];
 }
 
 /**
@@ -325,6 +331,13 @@ export interface Session {
    * (`isListedChat`). Absent = listed.
    */
   removedAt?: number;
+  /**
+   * When a deleted chat was last put back on purpose (session/remove.ts
+   * restoreChatToLists). A window keeps its own note of the chats deleted in it
+   * and hides them whatever the server lists; a restore newer than that note
+   * clears it (public/js/app-sync.js). Absent = never restored.
+   */
+  restoredAt?: number;
   /**
    * Compaction lives as a leading `{role:"system", content:"[COMPACTED CONTEXT — …]"}`
    * entry in `messages` (round-tripped through a `summary` row in the

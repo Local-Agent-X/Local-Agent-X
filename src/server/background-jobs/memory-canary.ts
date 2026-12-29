@@ -4,6 +4,9 @@ import type { SecurityLayer } from "../../security/index.js";
 import type { ToolDefinition } from "../../types.js";
 import type { ToolPolicy } from "../../tool-policy/index.js";
 import type { GlobalFrame } from "../../chat-ws/frames.js";
+import type { MemoryIndex } from "../../memory/index.js";
+import { withCallProfile } from "../../autonomy/profile-store.js";
+import { isSelfTestFact, SELF_TEST_FACT_LEAD, selfTestFact } from "./memory-canary-fact.js";
 import { createLogger } from "../../logger.js";
 
 const logger = createLogger("memory.canary");
@@ -19,6 +22,12 @@ const logger = createLogger("memory.canary");
 // the chat runner dispatches through. No LLM involved; cost is two local DB
 // writes. The canary session never runs ingesting tools, so it stays clean
 // and the write must succeed SILENTLY; an approval prompt here is a failure.
+//
+// It runs under a profile of its own, not the user's: what they want to be
+// asked before is about the agent's work, and nobody can answer a card here.
+// Under theirs, Safe and Normal ask before (or refuse) the forget, and every
+// run reported working memory as broken and left its test fact behind.
+const CANARY_PROFILE = "Power";
 
 export interface MemoryCanaryStatus {
   state: "ok" | "failing" | "unknown";
@@ -45,9 +54,10 @@ export function makeRunMemoryCanary(deps: {
   security: SecurityLayer;
   toolPolicy: ToolPolicy;
   allAgentTools: ToolDefinition[];
+  memory: Pick<MemoryIndex, "findOneFact">;
   broadcast: (frame: GlobalFrame) => void;
 }): () => Promise<void> {
-  const { security, toolPolicy, allAgentTools, broadcast } = deps;
+  const { security, toolPolicy, allAgentTools, memory, broadcast } = deps;
 
   const dispatch = async (name: string, args: Record<string, unknown>, nonce: string) => {
     const toolMap = new Map(allAgentTools.map((tool) => [tool.name, tool]));
@@ -55,7 +65,7 @@ export function makeRunMemoryCanary(deps: {
     // process's default scope with the MCP bridge or anything else.
     const callId = `canary-${name}-${nonce}`;
     try {
-      const msgs = await executeToolCalls(
+      const msgs = await withCallProfile(MEMORY_CANARY_SESSION, { profile: CANARY_PROFILE }, () => executeToolCalls(
         [{ id: callId, name, arguments: JSON.stringify(args) }],
         toolMap,
         security,
@@ -66,7 +76,7 @@ export function makeRunMemoryCanary(deps: {
         [{ role: "user", content: "internal memory write self-test" }],
         callId, undefined,
         "local",
-      );
+      ));
       return toolText(msgs);
     } finally {
       releaseAriKernelScope(callId);
@@ -101,12 +111,23 @@ export function makeRunMemoryCanary(deps: {
     });
   };
 
+  /** Remove test facts earlier runs saved and could not take back: the newest
+   *  few a run, so a backlog clears over the next ones. */
+  const removeLeftovers = async (nonce: string) => {
+    const { fact, preview } = memory.findOneFact(SELF_TEST_FACT_LEAD);
+    const left = (fact ? [fact.content] : preview ?? []).filter(isSelfTestFact);
+    for (const [i, content] of left.entries()) {
+      const forgotten = await dispatch("forget", { query: content }, `${nonce}-left${i}`);
+      if (!/^Forgot fact/.test(forgotten)) logger.warn(`[canary] could not remove an earlier test fact: ${forgotten.slice(0, 300)}`);
+    }
+  };
+
   return async () => {
     const nonce = `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`;
     const marker = `memory-canary-${nonce}`;
     try {
       const remembered = await dispatch("remember", {
-        content: `Internal self-test fact ${marker} (auto-removed)`,
+        content: selfTestFact(nonce),
       }, nonce);
       if (!/^Remembered/.test(remembered)) {
         record(`remember: ${remembered.slice(0, 300)}`);
@@ -120,6 +141,9 @@ export function makeRunMemoryCanary(deps: {
       record(null);
     } catch (e) {
       record(`threw: ${(e as Error).message}`);
+      return;
     }
+    // Tidying up is no part of the verdict: the round trip above passed.
+    await removeLeftovers(nonce).catch((e: Error) => logger.warn(`[canary] could not look for earlier test facts: ${e.message}`));
   };
 }

@@ -20,7 +20,7 @@
  * world and reported by name and size — our own files, never page content.
  */
 
-import { browserUpload, BridgeDeadlineError, BridgeOpError, BridgeTimeoutError } from "./bridge-client.js";
+import { browserInput, browserUpload, BridgeDeadlineError, BridgeOpError, BridgeTimeoutError, isUserActiveResult } from "./bridge-client.js";
 import { execChecked } from "./in-app-observe.js";
 import { asExecResult } from "./in-app-scripts.js";
 import { fileInputMarkScript, uploadReadbackScript } from "./in-app-upload-scripts.js";
@@ -36,9 +36,11 @@ import {
 	type ResolvedTarget,
 } from "./in-app-actions.js";
 import { ObservationRegistry, type DurableRef } from "./observation.js";
-import { markPress, reportPress, timeToPress, unseenPress } from "./single-press.js";
+import { markPress, reportPress, stillToPress, timeToPress, unseenPress } from "./single-press.js";
 import { UPLOAD_TIMEOUT_MS } from "./bridge-client-contract.js";
 import { waitForStability } from "./stability.js";
+import { guardViewPress } from "./press-guard.js";
+import { pressAtPoint } from "./payment-page-script.js";
 import type { InteractionResult } from "./backend.js";
 import type { BrowserUploadRequest } from "../desktop-contract/browser-bridge.js";
 
@@ -89,6 +91,7 @@ export async function uploadRefInApp(ctx: InAppActionContext, refId: number, fil
 	const mark = mintUploadMark();
 	let target: UploadTarget | null = null;
 	let how = "";
+	let point: ResolvedTarget | null = null;
 	// A ref observed as the file input itself is resolved by identity first:
 	// the hit-test chain would spend its retries on an element that is hidden
 	// by design.
@@ -100,6 +103,7 @@ export async function uploadRefInApp(ctx: InAppActionContext, refId: number, fil
 		const hit = await resolveWithRetry(ctx, ref, "click", mark);
 		if (hit.found) {
 			target = isFileInputHit(hit) ? { kind: "input" } : { kind: "click", ...cssToViewDip(hit.x, hit.y, hit.zoom, hit.dpr) };
+			if (target.kind === "click") point = hit;
 			how = viaMessage(ref, "upload", hit).replace(/^\[\d+\] upload /, "");
 		} else {
 			// Not clickable and not recorded as a file input — the ref may still
@@ -112,7 +116,14 @@ export async function uploadRefInApp(ctx: InAppActionContext, refId: number, fil
 	}
 
 	timeToPress(UPLOAD_TIMEOUT_MS);
-	if (target.kind === "click") markPress("unsure");
+	// The desktop clicks the control itself, so what is there is judged here,
+	// with the mouse on it as for a click.
+	if (point) {
+		if (isUserActiveResult(await browserInput(ctx.viewId, { type: "mouseMove", ...cssToViewDip(point.x, point.y, point.zoom, point.dpr) }))) return userTookWheel();
+		await guardViewPress(ctx.viewId, pressAtPoint(point.x, point.y));
+		stillToPress();
+		markPress("unsure");
+	}
 	try {
 		await browserUpload(ctx.viewId, { files, mark, target });
 	} catch (e) {

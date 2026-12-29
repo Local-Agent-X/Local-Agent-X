@@ -8,7 +8,7 @@ import { BROWSER_RESULT_TYPES } from "../desktop-contract/browser-bridge.js";
 export type {
 	BridgeConsoleEntry, BridgeInputEvent, BridgeInputModifier, BridgeKeyEvent, BridgeMouseEvent,
 	BridgeMouseWheelEvent, BridgeNetworkEntry, BridgePingResult, BridgeRect, BridgeReply,
-	BrowserLifecycleOp, BrowserUploadRequest, BrowserViewInfo, InAppDialogSummary, InspectionReply,
+	BrowserLifecycleOp, BrowserReadMethod, BrowserUploadRequest, BrowserViewInfo, InAppDialogSummary, InspectionReply,
 } from "../desktop-contract/browser-bridge.js";
 
 // navigate: the desktop enforces its own load deadline (sent in the message);
@@ -62,6 +62,14 @@ export class BridgeViewClosedError extends Error {
 	constructor(op: string, viewId: string) {
 		super(`browser ${op} cancelled — view "${viewId}" was closed`);
 		this.name = "BridgeViewClosedError";
+	}
+}
+/** The desktop app is older than this server and does not know the message. It
+ *  would drop it without a word, so it is not sent. */
+export class BridgeOutdatedError extends Error {
+	constructor(op: string) {
+		super(`the LAX desktop app is older than this server and has no browser ${op}; it needs updating or a restart`);
+		this.name = "BridgeOutdatedError";
 	}
 }
 /** The whole action ran out of budget, not one op. Says so in those words:

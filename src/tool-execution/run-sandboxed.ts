@@ -27,7 +27,10 @@ import { READ_DEDUP_STUB_LEAD, readContentInView } from "./read-dedup-evidence.j
 import { getModelView } from "./model-view.js";
 import { attendedHostFallbackNotice, unattendedShellBlock } from "./unattended-shell-gate.js";
 import { createLogger } from "../logger.js";
-import { parkNeedsUser, parkOrRefuse, takeUserGrant } from "./deferred-call.js";
+import { fromInbox, parkNeedsUser, parkOrRefuse, takeOwnerYes } from "./deferred-call.js";
+import { yesCovers } from "./owner-yes.js";
+import { quotedName } from "./card-words.js";
+import { whyAsked } from "./ask-texts.js";
 import { createToolRunner } from "./tool-runner.js";
 import { enrollCreatedFiles, statCreateTargets } from "./created-files.js";
 import { recordWrittenClaims } from "./claim-clash-gate.js";
@@ -92,17 +95,27 @@ function failureRow(e: unknown, reconciliation: ToolResult | null, progressLog: 
 /**
  * The user's yes to this exact call, given from the inbox: a gate inside the
  * tool that would ask a person (a sensitive page, a credential fill) reads it
- * off the call and proceeds. A grant exists only for the one call the user
- * approved, so taking it here consumes nothing another call could use.
- * Without one, Agent in Command's yes for the owner's work
+ * off the call and proceeds, for what the user was shown (internal-args.ts
+ * userGrantOf). A grant exists only for the one call the user approved, so
+ * taking it here consumes nothing another call could use.
+ * Beside it, Agent in Command's yes for the owner's work
  * (autonomy/agent-in-command.ts): only the gates whose card is an action read
  * it, never a stored secret's or an order's.
  */
 function stampGrants(ctx: ToolCallContext): void {
-  const userGrant = takeUserGrant(ctx);
-  if (userGrant) ctx.args._userGrant = userGrant;
-  else if (commandAnswer("action", ctx) === "run") ctx.args._commandGrant = commandGrantId();
+  const given = takeOwnerYes(ctx);
+  if (given) ctx.args._userGrant = given;
+  if (commandAnswer("action", ctx) === "run") ctx.args._commandGrant = commandGrantId();
 }
+
+/** The tool did not run: it asked for something, or was told to try later. */
+const neverRan = ({ metadata }: ToolResult): boolean => !!(metadata?.deferredTo || metadata?.stillAsks || metadata?.tryLater);
+
+/** What a call from the inbox asks before it changes a file nobody read since:
+ *  no run is left to read it first. */
+const UNREAD_FILE = [{ kind: "override" as const }];
+
+const UNWATCHED_SHELL = [{ kind: "unattended-shell" as const }];
 
 export const runSandboxedPhase: Phase = async (ctx) => {
   const { tc, tool, args, sessionId, signal, onEvent } = ctx;
@@ -117,8 +130,8 @@ export const runSandboxedPhase: Phase = async (ctx) => {
   // refusal is parked for the user's yes, and that yes runs it; so does
   // Agent in Command's.
   const shellBlock = unattendedShellBlock(tc.name, ctx.callContext);
-  if (shellBlock && (shellBlock.metadata?.proofPending || !(takeUserGrant(ctx) || commandAnswer("action", ctx) === "run"))) {
-    ctx.result = shellBlock.metadata?.proofPending ? shellBlock : parkOrRefuse(ctx, shellBlock.content, shellBlock);
+  if (shellBlock && (shellBlock.metadata?.proofPending || !(yesCovers(takeOwnerYes(ctx), UNWATCHED_SHELL, tc.id) || commandAnswer("action", ctx) === "run"))) {
+    ctx.result = shellBlock.metadata?.proofPending ? shellBlock : parkOrRefuse(ctx, shellBlock.content, shellBlock, UNWATCHED_SHELL, { forOwner: whyAsked(UNWATCHED_SHELL[0], "LAX") });
     return CONTINUE;
   }
   noticeHostFallback(ctx);
@@ -155,7 +168,8 @@ export const runSandboxedPhase: Phase = async (ctx) => {
     // file another result showed the model whole, under the file's own path,
     // has been seen (shell-sightings.ts), and is recorded so.
     const shownByShell = resolved !== null && fresh !== "ok" && shownByAnotherResult(sessionId, resolved);
-    if (resolved && fresh !== "ok" && !shownByShell && !(fresh === "unseen" && inPlace && editPinsContent(args, resolved))) {
+    const saidAnyway = fromInbox(ctx) && yesCovers(takeOwnerYes(ctx), UNREAD_FILE, tc.id);
+    if (resolved && fresh !== "ok" && !shownByShell && !saidAnyway && !(fresh === "unseen" && inPlace && editPinsContent(args, resolved))) {
       const verb = inPlace ? "edit" : "overwrite";
       ctx.result = blocked(
         fresh === "unseen"
@@ -163,6 +177,11 @@ export const runSandboxedPhase: Phase = async (ctx) => {
           : `Refusing to ${verb} ${resolved}: it changed on disk since this session last read it. Re-read it — ${inPlace ? "your old_string or line numbers may be stale" : "the file is not what you saw"}.`,
         { recovery: `Call read with path="${args.path}", then retry this ${inPlace ? "edit" : "write"}.`, layer: "stale-read-guard" },
       );
+      if (fromInbox(ctx)) {
+        ctx.result = parkOrRefuse(ctx, ctx.result.content, ctx.result, UNREAD_FILE, {
+          forOwner: `${fresh === "unseen" ? `LAX has no record of the agent reading ${quotedName(guardedPath)} before it asked` : `${quotedName(guardedPath)} has changed since the agent last read it`}, so this ${inPlace ? "change may not fit it" : "replaces text the agent has not seen"}.`,
+        });
+      }
       return CONTINUE;
     }
   }
@@ -266,7 +285,7 @@ export const runSandboxedPhase: Phase = async (ctx) => {
   const circuitSig = circuitArgsSig(withoutEvidenceJson(tc.name, tc.arguments));
   if (succeeded) {
     recordCircuitSuccess(sessionId, tc.name, circuitSig);
-  } else {
+  } else if (!(fromInbox(ctx) && neverRan(result))) {
     recordCircuitFailure(sessionId, tc.name, typeof result.content === "string" ? result.content : undefined, circuitSig);
   }
   return CONTINUE;

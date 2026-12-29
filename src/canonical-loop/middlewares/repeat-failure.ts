@@ -113,6 +113,7 @@ export const repeatFailureMiddleware: CanonicalMiddleware = {
       if (state.count === NUDGE_AT) {
         return {
           kind: "nudge",
+          next: "either",
           reason: REPEAT_FAILURE_REASON,
           message:
             `${state.family} has hit the same unresolved failure ${NUDGE_AT} times:\n` +

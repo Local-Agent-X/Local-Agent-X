@@ -7,7 +7,7 @@ vi.mock("../bridge-voice/index.js", () => ({
   splitForVoiceChunks: () => ["first", "second"],
   encodeWavToOgg: async () => Buffer.from("ogg"),
 }));
-vi.mock("../voice/index.js", () => ({ synthesize: async () => Buffer.from("wav") }));
+vi.mock("../voice/index.js", () => ({ synthesize: async () => ({ audio: Buffer.from("wav"), unsaid: false }) }));
 vi.mock("./api.js", () => ({
   apiCall: vi.fn(), downloadTelegramFile: vi.fn(), sendMessage, sendVoice,
 }));

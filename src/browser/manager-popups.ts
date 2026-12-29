@@ -6,6 +6,7 @@
  * agent on the opener.
  */
 import type { BrowserContext, Page } from "playwright";
+import { noteOpened } from "./payment-memory.js";
 
 /** Live accessors into a BrowserManager's page-ownership state. Accessors, not a
  *  captured `owned` array — the manager REASSIGNS `this.owned` on tab cleanup, so
@@ -51,6 +52,7 @@ async function adoptOpenedPage(host: PopupHost, p: Page): Promise<void> {
 		// await; without the peer re-check we would double-own it.
 		peers = host.peers();
 		if (p.isClosed() || host.isOwned(p) || peers.includes(p)) return;
+		noteOpened(p, opener);
 		host.adopt(p);
 		host.addOwned(p);
 		// Do NOT make it active: a "page" event is SITE-initiated (ad, analytics,

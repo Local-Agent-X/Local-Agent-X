@@ -200,9 +200,10 @@ async function inboxAct(id, act) {
   loadInbox();
 }
 
-// The server claims the item before anything runs, so a second click (here or
-// in another tab) gets 409 and runs nothing; disabling the buttons only spares
-// the round trip. The outcome arrives as its own item (an inbox_item frame).
+// The id names the words on this row (src/inbox/store.ts): the answer is sent
+// for those and no others. An item answered already, changed since it was
+// drawn, or missing a reason gets 409 and runs nothing, and the user is told
+// which. The outcome of a yes arrives as its own item (an inbox_item frame).
 async function answerInboxApproval(id, action) {
   if (_inboxAnswering[id]) return;
   _inboxAnswering[id] = true;
@@ -212,7 +213,11 @@ async function answerInboxApproval(id, action) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: id, action: action }),
     });
-    if (!r.ok) console.warn('[inbox] ' + action + ' refused: ' + r.status);
+    if (!r.ok) {
+      console.warn('[inbox] ' + action + ' refused: ' + r.status);
+      var refusal = await r.json().catch(function () { return {}; });
+      if (refusal.error) addNotification(refusal.error, 'error');
+    }
   } catch (e) { console.warn('[inbox] ' + action + ' failed', e && e.message); }
   delete _inboxAnswering[id];
   loadInbox();

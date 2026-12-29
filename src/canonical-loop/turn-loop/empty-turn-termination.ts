@@ -161,7 +161,7 @@ export function redriveAnnouncedOnlyTurn(in_: AnnouncedOnlyTurnInput): boolean {
   const step = !state.namedStepUsed && !isAnnouncedOnlyReply(assistantText) ? namedNextStep(assistantText) : null;
   if (step) {
     const pushed = appendNudgeAsUserMessage(op.id, in_.turnIdx + 1, namedNextStepNudge(step),
-      { name: "announced-only", reason: "named-next-step", outcome: "nudge" });
+      { name: "announced-only", reason: "named-next-step", outcome: "nudge", next: "either" });
     if (pushed) state.namedStepUsed = true;
     return pushed;
   }
@@ -169,14 +169,14 @@ export function redriveAnnouncedOnlyTurn(in_: AnnouncedOnlyTurnInput): boolean {
   const deadEnd = !state.deadEndUsed ? deadEndClose(assistantText) : null;
   if (deadEnd) {
     const pushed = appendNudgeAsUserMessage(op.id, in_.turnIdx + 1, deadEndCloseNudge(deadEnd),
-      { name: "announced-only", reason: "dead-end-close", outcome: "nudge" });
+      { name: "announced-only", reason: "dead-end-close", outcome: "nudge", next: "either" });
     if (pushed) state.deadEndUsed = true;
     return pushed;
   }
   if (state.sawTool) return false;
   if (!isAnnouncedOnlyReply(assistantText)) return false;
   const nudged = appendNudgeAsUserMessage(op.id, in_.turnIdx + 1, ANNOUNCED_ONLY_NUDGE,
-    { name: "announced-only", reason: "announced-only", outcome: "nudge" });
+    { name: "announced-only", reason: "announced-only", outcome: "nudge", next: "either" });
   if (nudged) state.used = true;
   return nudged;
 }
@@ -272,7 +272,7 @@ export function evaluateEmptyInteractiveTurn(
       thinkingState.consecutive += 1;
       const nudged = thinkingState.consecutive < REASONING_ONLY_LIMIT
         && appendNudgeAsUserMessage(op.id, in_.turnIdx + 1, REASONING_ONLY_NUDGE,
-          { name: "reasoning-only", reason: "reasoning-only", outcome: "nudge" });
+          { name: "reasoning-only", reason: "reasoning-only", outcome: "nudge", next: "either" });
       if (!nudged) {
         terminalReason = "done";
         thinkingState.consecutive = 0;

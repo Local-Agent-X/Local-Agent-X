@@ -104,8 +104,8 @@ describe("self_edit requires developer_mode on every path", () => {
   it("with developer_mode on, the owner's inbox yes to this exact call runs it, with no conversation around it", async () => {
     setSetting("developer_mode", true);
     const out = await dispatchApprovedCall(
-      { toolName: "self_edit", args: { task: `${TASK} (approved)` }, callContext: "cron", reason: "BLOCKED (unattended)", jobLabel: "Scheduled job", sessionId: "cron-nightly-1700000000000", cronJobId: "nightly" },
-      "inb_self_edit", { tools: [selfEditTool], security: undefined as never },
+      { toolName: "self_edit", args: { task: `${TASK} (approved)` }, callContext: "cron", reason: "BLOCKED (unattended)", asks: [{ kind: "profile", risk: "destructive" }], jobLabel: "Scheduled job", sessionId: "cron-nightly-1700000000000", cronJobId: "nightly" },
+      "inb_self_edit", "Fix the settings route.", { tools: [selfEditTool], security: undefined as never },
     );
     expect(out.text).toContain("sandbox ran");
     expect(runSelfEditInSandbox).toHaveBeenCalledTimes(1);

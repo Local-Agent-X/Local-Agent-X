@@ -508,7 +508,7 @@ export function startBackgroundJobs(deps: {
     run: async () => {
       const { makeRunMemoryCanary } = await import("./memory-canary.js");
       const { broadcastAll } = await import("../../chat-ws/index.js");
-      await makeRunMemoryCanary({ security, toolPolicy, allAgentTools, broadcast: broadcastAll })();
+      await makeRunMemoryCanary({ security, toolPolicy, allAgentTools, memory: memoryIndex, broadcast: broadcastAll })();
     },
   });
 

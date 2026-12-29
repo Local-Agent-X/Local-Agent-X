@@ -9,6 +9,7 @@ import type { ProviderWaitPlan } from "./turn-loop/provider-recovery-ladder.js";
 import type { CanonicalLane } from "./types.js";
 import { attemptRuntimeFailover } from "./runtime-failover.js";
 import { createLogger } from "../logger.js";
+import { TROUBLE_TO_OTHERS } from "./public/others-words.js";
 
 const logger = createLogger("canonical-loop.worker-adapter-retry");
 
@@ -28,6 +29,7 @@ export async function handleAdapterRetry(op: Op, reportedCode: string, message =
       code: "runtime_failover",
       message: `The unavailable runtime was replaced by ${failover.provider}/${failover.model}. Resuming from the durable checkpoint.`,
       retryable: true,
+      othersMessage: TROUBLE_TO_OTHERS,
     });
     transitionOp(op, "queued", `runtime_failover:${code}`);
     const { scheduleQueuedRetry } = await import("./scheduler.js");
@@ -58,6 +60,7 @@ export async function handleAdapterRetry(op: Op, reportedCode: string, message =
       code: "adapter_retry_exhausted",
       message: "The adapter remained unavailable after its bounded autonomous recovery attempts.",
       retryable: false,
+      othersMessage: TROUBLE_TO_OTHERS,
     });
     recordTerminalOutcome(op, "aborted");
     transitionOp(op, "failed", "adapter_retry_exhausted", { learnedOutcome: "aborted" });
@@ -75,6 +78,7 @@ export async function handleAdapterRetry(op: Op, reportedCode: string, message =
       code: "runtime_failover_waiting",
       message: "No eligible configured runtime is currently available. Recovery remains bounded by the operation retry policy.",
       retryable: true,
+      othersMessage: TROUBLE_TO_OTHERS,
     });
   }
   transitionOp(op, "queued", `${waiting ? "runtime_failover_waiting" : "adapter_retry"}:${code}`);

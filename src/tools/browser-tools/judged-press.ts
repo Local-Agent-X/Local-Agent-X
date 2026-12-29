@@ -1,11 +1,12 @@
 /**
  * After the gates let a call through: what they judged, and how they judge
  * another control, for the check right before the press (browser/single-press.ts
- * `checkTaken`). A control that came after the gates looked would otherwise be
- * pressed with nobody asked.
+ * `whatChanged`). A control that came after the gates looked would otherwise be
+ * pressed with nobody asked: one that may pay puts up a card then, and any other
+ * stops the call.
  */
 import { approvedAsNamedOnly, judgedForPress } from "../../browser/single-press.js";
-import { commitAsksFor } from "./agent-gates.js";
+import { commitAsksFor, paysFor } from "./agent-gates.js";
 import { controlOfCall, type PressReads } from "./pressed-control.js";
 import { pressTargetOf } from "./press-target.js";
 import { orderAsksFor } from "./purchase-guard.js";
@@ -18,6 +19,8 @@ export async function judgeWhatIsPressed(
   // After a yes the press is bound to the control it was given for.
   if (!target || target.by === "focus" || target.by === "script" || approvedAsNamedOnly()) return;
   const { page } = await look();
-  const judged = (await controlOfCall(action, args, look, reads))?.name;
-  judgedForPress(judged, (control) => orderAsksFor(action, args, control, page) || commitAsksFor(action, args, control, on.url, on.sessionId, page));
+  const judged = await controlOfCall(action, args, look, reads);
+  judgedForPress(judged,
+    (control) => commitAsksFor(action, args, control, on.url, on.sessionId, page),
+    (control) => orderAsksFor(action, args, control, page, on.url) || paysFor(action, args, control, on.url, on.sessionId));
 }

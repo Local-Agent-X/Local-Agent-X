@@ -11,6 +11,7 @@ vi.mock("../../approval-manager.js", () => ({
 }));
 
 import { ok } from "../result-helpers.js";
+import { ownerYes } from "../../tool-execution/owner-yes.test-helper.js";
 import { noteOrderClick, purchaseGate, _resetPurchaseGuardForTest } from "./purchase-guard.js";
 import { cardName } from "./card-name.js";
 import type { PageLook, SelectorLook } from "./unread-button.js";
@@ -48,8 +49,8 @@ describe("a button the app cannot read, on a page that takes card payment", () =
 
   it("says it cannot read the button and claims no order", async () => {
     await gate("click", { ref: 7 }, look(card("ru"), button("Оформить заказ")));
-    const { toolName, context, alwaysAsk, consent } = approvals.asked[0];
-    expect({ toolName, alwaysAsk, consent }).toEqual({ toolName: "browser.press_unread_button", alwaysAsk: true, consent: "money" });
+    const { toolName, context, alwaysAsk, asks } = approvals.asked[0];
+    expect({ toolName, alwaysAsk, asks }).toEqual({ toolName: "browser.press_unread_button", alwaysAsk: true, asks: [{ kind: "money" }] });
     expect(context).toBe("Press a button on shop.example. The app cannot read what this button does, and this page takes card payment. " +
       'It may spend money: approve only if you know what it does and want it pressed. The page names the button "Оформить заказ"');
     expect(context).not.toMatch(/place an order/i);
@@ -72,7 +73,7 @@ describe("a button the app cannot read, on a page that takes card payment", () =
     approvals.asked.length = 0;
     const parked = await gate("click", { ref: 7, _callContext: "cron" }, seen);
     expect(parked.kind === "halt" && parked.result.metadata?.needsUser).toContain("注文を確定する");
-    expect((await gate("click", { ref: 7, _callContext: "cron", _userGrant: "g1" }, seen)).kind).toBe("unread");
+    expect((await gate("click", { ref: 7, _callContext: "cron", _userGrant: ownerYes(["money"]) }, seen)).kind).toBe("unread");
     expect(approvals.asked).toHaveLength(0);
   });
 

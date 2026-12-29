@@ -2,6 +2,7 @@ import { resolve, isAbsolute, join, basename, dirname } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { realpathSync } from "node:fs";
 import { workspaceRoot, uploadsDir } from "../config.js";
+import { createCallScope } from "../session/call-scope.js";
 
 // Canonical real path that follows symlinks/junctions at every EXISTING
 // segment. For a target that doesn't exist yet (write to a new file), the
@@ -163,7 +164,7 @@ const MSYS_TMP_PATH = /^[/\\]tmp(?:[/\\](.*))?$/;
 // split-brain that silently 404'd / denied attachment reads. Do NOT re-inline
 // this logic at either callsite.
 export function resolveAgentPathFrom(workspace: string, p: string, sessionId?: string): string {
-  return resolveAgentPathIn(workspace, sessionId ? sessionWorkRoots.get(sessionId) : undefined, p);
+  return resolveAgentPathIn(workspace, sessionWorkRootOf(sessionId), p);
 }
 
 /** The same resolution with the work root given, for a reader outside the
@@ -222,6 +223,21 @@ export function resolveAgentPath(p: string, sessionId?: string): string {
 // security layer's session allowed-paths, so the gate and the tool keep
 // resolving identically — both call THIS resolver with the same sessionId.
 const sessionWorkRoots = new Map<string, string>();
+// A call the user approved from the inbox works where its run did.
+const callWorkRoots = createCallScope<string | undefined>();
+
+/** Run one call of `sessionId` with its relative paths and shell anchored at
+ *  `root`, whatever the session's own root is or becomes meanwhile. */
+export function withCallWorkRoot<R>(sessionId: string, root: string, fn: () => Promise<R>): Promise<R> {
+  return callWorkRoots.run(sessionId, realpathDeep(resolve(root)), fn);
+}
+
+/** A root the call itself changes holds for the rest of the call too. */
+function changeCallWorkRoot(sessionId: string, root: string | undefined): void {
+  const call = callWorkRoots.of(sessionId);
+  if (call) call.value = root;
+}
+
 const sessionWorkRootGenerations = new Map<string, number>();
 
 function bumpSessionWorkRootGeneration(sessionId: string): number {
@@ -236,13 +252,16 @@ export function setSessionWorkRoot(sessionId: string, root: string): void {
   // receives the junction-TARGET spelling and can never split one physical
   // project into two identities.
   if (sessionId && root) {
-    sessionWorkRoots.set(sessionId, realpathDeep(resolve(root)));
+    const canonical = realpathDeep(resolve(root));
+    sessionWorkRoots.set(sessionId, canonical);
+    changeCallWorkRoot(sessionId, canonical);
     bumpSessionWorkRootGeneration(sessionId);
   }
 }
 
 export function clearSessionWorkRoot(sessionId: string): void {
   sessionWorkRoots.delete(sessionId);
+  changeCallWorkRoot(sessionId, undefined);
   if (sessionId) bumpSessionWorkRootGeneration(sessionId);
 }
 
@@ -265,7 +284,9 @@ export function installSessionWorkRoot(sessionId: string, root: string): () => v
  *  agree with where relative file paths anchor, or the worker's tools
  *  contradict each other about what "here" means. */
 export function sessionWorkRootOf(sessionId: string | undefined): string | undefined {
-  return sessionId ? sessionWorkRoots.get(sessionId) : undefined;
+  if (!sessionId) return undefined;
+  const call = callWorkRoots.of(sessionId);
+  return call ? call.value : sessionWorkRoots.get(sessionId);
 }
 
 /** The tool-executor-injected session id from a tool's args, if present.

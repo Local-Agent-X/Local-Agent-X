@@ -53,6 +53,7 @@ import { reconcilePublishedTurnCommitsForRecovery } from "./checkpoint.js";
 import { checkProcessExecutionRecoveryOwnership } from "./process-execution-claim.js";
 import { routeContainerRecovery } from "./container-recovery-routing.js";
 import { restoreSessionTaintForOp } from "./recovery-taint.js";
+import { TROUBLE_TO_OTHERS } from "./public/others-words.js";
 
 const logger = createLogger("canonical-loop.recovery");
 export type RecoveryOutcomeKind =
@@ -253,6 +254,7 @@ function finishRecoveredOp(
         `This task was interrupted repeatedly and could not be recovered (${why}). ` +
         `Partial work may already be committed — check the last tool results before retrying.`,
       retryable: false,
+      othersMessage: TROUBLE_TO_OTHERS,
     });
     op.lastFailureReason = abandonReason;
     if (!safeRecoveryTransition(opId, "failed", abandonReason, op)) {

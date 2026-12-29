@@ -1,6 +1,7 @@
 // agent_new (personal-new-tool.ts): the main chat makes a personal agent the
 // user described, with the capabilities its job needs, only on the user's yes;
 // no agent makes an agent.
+import { ownerYes } from "../tool-execution/owner-yes.test-helper.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -66,8 +67,8 @@ describe("agent_new", () => {
 
   it("the same yes sets its scheduled job free to write files and run commands, each on the card, and frees the agent for nothing else", async () => {
     await tool.execute({ ...rita, ...inChat });
-    expect(asked[0].context).toContain("Its job writes files without asking each time");
-    expect(asked[0].context).toContain("Its job runs commands without asking each time");
+    expect(asked[0].context).toContain("Its job may write and edit files without asking each time");
+    expect(asked[0].context).toContain("Its job may run commands on this computer without asking each time");
     const [made] = personal();
     const job = made.personal.jobs[0];
     expect(job.freed?.actions).toEqual(["workspace-write", "shell"]);
@@ -108,7 +109,7 @@ describe("agent_new", () => {
     const parked = await tool.execute({ ...rita, _sessionId: "chat-main", _callContext: "cron" });
     expect(parked.metadata?.needsUser).toBeTruthy();
     expect(personal()).toHaveLength(0);
-    await tool.execute({ ...rita, _sessionId: "chat-main", _callContext: "cron", _userGrant: "grant-1" });
+    await tool.execute({ ...rita, _sessionId: "chat-main", _callContext: "cron", _userGrant: ownerYes(["tool-card"]) });
     expect(personal()).toHaveLength(1);
     expect(asked).toHaveLength(0);
   });

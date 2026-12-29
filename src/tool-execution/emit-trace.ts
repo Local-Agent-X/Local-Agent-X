@@ -8,7 +8,7 @@
 // auditPhase still surfaces a denial to the live UI; the persistent trace
 // only records actually-attempted executions.
 
-import { getToolDecision } from "../approval-manager.js";
+import { getToolDecision, workOf } from "../approval-decision.js";
 import { classifyToolRisk } from "../autonomy/risk.js";
 import { appendTraceEvent, capValue } from "../agents/run-trace.js";
 import type { Phase } from "./context.js";
@@ -23,7 +23,7 @@ export const emitTraceStartPhase: Phase = async (ctx) => {
     toolCallId: ctx.tc.id,
     toolName: ctx.tc.name,
     risk: classifyToolRisk(ctx.tc.name),
-    decision: getToolDecision(ctx.tc.name, ctx.sessionId),
+    decision: getToolDecision(ctx.tc.name, ctx.sessionId, workOf(ctx)),
     args: capValue(ctx.args),
   });
   return CONTINUE;

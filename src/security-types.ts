@@ -43,6 +43,9 @@ export interface SecurityDecision {
    * local service ports (both POST /api/security/egress).
    */
   action?: BlockAction;
+  /** On a refusal that is over in a moment and says nothing against the call:
+   *  when to try again, in the owner's words (tools/result-helpers.ts tryLater). */
+  tryLater?: string;
   quarantined?: boolean;
   /**
    * Canonical (realpath-resolved, every symlink/junction segment followed)
@@ -75,6 +78,11 @@ export const USER_HINTS = {
    *  blocked the call because of recorded evidence (the reason line names it). */
   threatRestricted:
     "A security check is blocking external calls in this session because of earlier evidence (see the reason above) — this is not a network failure; the site was never contacted. Each outside call now asks you on a card first, or the restriction lifts on its own after quiet turns or time.",
+  /** The result of an outside call is withheld by the session restriction. Not
+   *  `threatRestricted`: this call may have gone out, so nothing here may say
+   *  the site was never contacted. */
+  threatWithheld:
+    "A security check is holding back this call's result because of evidence recorded in this session (see the reason above) — this is not a network failure, and if the call went out, what it sent may have arrived.",
   /** Outbound payload blocked for its CONTENT, not its destination: a hardcoded
    *  secret, a sensitive file attachment, session-tainted data, or a tripped
    *  canary token. Must never read as a network failure — the address is fine,

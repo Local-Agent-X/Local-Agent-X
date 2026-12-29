@@ -3,6 +3,7 @@ import type { Page, BrowserContext } from "playwright";
 import { BrowserManager } from "./manager.js";
 import { PASSWORD_FIELD_REFUSAL } from "./password-field-rule.js";
 import { wirePopupAdoption } from "./manager-popups.js";
+import { openerOf } from "./payment-memory.js";
 import { installRequestGuard } from "./guards.js";
 import { installDownloadHandler } from "./downloads.js";
 import { handleNewTab } from "../tools/browser-tools/navigation.js";
@@ -609,6 +610,8 @@ describe("BrowserManager — context 'page' event adopts site-opened tabs", () =
     expect(await mgr.listTabs()).toContain("https://popup.example/");
     // switch_tab can now reach the adopted popup (index 1 = the second owned tab).
     expect(await mgr.switchTab(1)).toContain("https://popup.example/");
+    // What the payment check follows back to the shop that opened it.
+    expect(openerOf(popup as unknown as Page)).toBe(opener);
   });
 
   it("adopts a popup but does NOT steal focus — this.page stays on the current tab", async () => {

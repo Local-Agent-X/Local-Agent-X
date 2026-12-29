@@ -27,6 +27,8 @@ export interface RawElement {
   /** All of a button's name that was cut, for the gates that judge it; the list the agent
    *  reads has `name`. */
   wholeName?: string;
+  /** Tells a control with no name from another with none (extract-name.ts). */
+  mark?: string;
   /** Durable identity (unique id / test hook / HTML name / placeholder) when
    *  the element has any. This is what makes resolution EXACT: the fuzzy
    *  accessible `name` below is a label, not a key — `<input id="po-number"

@@ -1,6 +1,7 @@
 // The order button is the one browser click that spends the user's money: one
 // yes per press, a repeat named as a second order, and no "it went through"
 // without a confirmation on the page (the Amazon reorder, 2026-11-17).
+import { ownerYes } from "../../tool-execution/owner-yes.test-helper.js";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 const approvals = vi.hoisted(() => ({ asked: [] as Array<Record<string, unknown>>, answer: true }));
@@ -95,7 +96,7 @@ describe("purchaseGate", () => {
     expect(parked.kind).toBe("halt");
     expect(parked.kind === "halt" && parked.result.metadata?.needsUser).toContain("Place an order on amazon.com");
     expect(approvals.asked).toHaveLength(0);
-    const approved = await purchaseGate("click", { ...press, _callContext: "cron", _userGrant: "g1" }, CHECKOUT, "cron-1", sink, button);
+    const approved = await purchaseGate("click", { ...press, _callContext: "cron", _userGrant: ownerYes(["money"]) }, CHECKOUT, "cron-1", sink, button);
     expect(approved.kind).toBe("order");
     expect(approvals.asked).toHaveLength(0);
   });

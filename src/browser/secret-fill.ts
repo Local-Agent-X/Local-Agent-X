@@ -30,7 +30,8 @@ import { appHeldSecretRefusal, deriveOrigin, normalizeSecretName } from "../secr
 import { getSecretBrowserOps } from "./index.js";
 import { withEmulationNotice } from "../tools/browser-tools/emulation-banner.js";
 import { registerRedactedSecretValue, vaultSecretSource } from "../security/secrets/index.js";
-import type { SecretElementDescriptor, SecretFillOutcome } from "./secret-ops.js";
+import type { SecretBrowserOps, SecretElementDescriptor, SecretFillOutcome } from "./secret-ops.js";
+import { withPressGuard } from "./press-guard.js";
 import { sameSite } from "./registrable-domain.js";
 import { requestSecretDestinationApprovals } from "../secret-destination-gate.js";
 import { sessionIdOf, userGrantOf } from "../tool-execution/internal-args.js";
@@ -51,6 +52,21 @@ const FILL_GATE_EXPLAINED: Record<"account-name" | "asked" | "granted" | Exclude
   pre_bless: "approved (operation pre-blessed this secret)",
   planned: "approved (the user named this site for this scheduled job's key)",
 };
+
+/** What became of `press_enter`, in the words the result gives the model. */
+const ENTER_AFTER_FILL = {
+  none: "",
+  pressed: "Pressed Enter after fill. ",
+  left: "Enter was NOT pressed: this page takes payments, so pressing anything on it needs the user's own yes. Press it with the browser tool, which asks them. ",
+} as const;
+
+/** Enter in the field just filled, unless that is a payment step (press-guard.ts):
+ *  this tool's yes was to filling the field, so that press is left to the
+ *  browser tool, which asks for it. */
+async function enterAfterFill(ops: SecretBrowserOps, selector: string, sessionId: string, origin: string): Promise<"pressed" | "left"> {
+  const run = await withPressGuard({ sessionId, pageUrl: () => origin, cleared: () => false }, () => ops.pressEnter(selector));
+  return run.stopped ? "left" : "pressed";
+}
 
 function ok(content: string): ToolResult { return { content }; }
 function err(content: string): ToolResult { return { content, isError: true }; }
@@ -281,7 +297,7 @@ export function createBrowserSecretFillTool(
       // instead of sending them to Settings mid-login. The user's yes to this
       // exact call from their inbox (an unattended run parked it) stands in for
       // the card, for this one fill: nothing is persisted for the origin.
-      if (gateOutcome === "ask" && userGrantOf(args)) gateOutcome = "granted";
+      if (gateOutcome === "ask" && userGrantOf(args, [{ kind: "vault-secret" }])) gateOutcome = "granted";
       if (gateOutcome === "ask") {
         const asked = await requestSecretDestinationApprovals(
           [{ name, destination: currentOrigin, purpose: `Fill ${name} into the form on ${currentOrigin}${fillCardNote(sameOrigin, secretOrigin)}` }],
@@ -337,22 +353,21 @@ export function createBrowserSecretFillTool(
       if (refused) return refused;
       const verificationNote = outcome.kind === "masked-unverifiable" ? " (verification skipped: masked input)" : "";
 
-      if (pressEnter) {
-        try {
-          await ops.pressEnter(targetSelector);
-        } catch (e) {
-          auditLog({
-            event: "fill_failed", secret: name, origin: currentOrigin, session: sessionId,
-            selectorKind: matchedPattern.label, error: (e as Error).message,
-          });
-          return err(`Fill failed: ${(e as Error).message}`);
-        }
+      let entered: keyof typeof ENTER_AFTER_FILL;
+      try {
+        entered = pressEnter ? await enterAfterFill(ops, targetSelector, sessionId, currentOrigin) : "none";
+      } catch (e) {
+        auditLog({
+          event: "fill_failed", secret: name, origin: currentOrigin, session: sessionId,
+          selectorKind: matchedPattern.label, error: (e as Error).message,
+        });
+        return err(`Fill failed: ${(e as Error).message}`);
       }
 
       // --- Guardrail 5: audit log (success) ---
       auditLog({
         event: "fill_allowed", secret: name, origin: currentOrigin, session: sessionId,
-        selectorKind: matchedPattern.label, gate: gateOutcome, pressEnter,
+        selectorKind: matchedPattern.label, gate: gateOutcome, pressEnter: entered === "pressed",
       });
 
       const gateExplain = FILL_GATE_EXPLAINED[gateOutcome];
@@ -360,7 +375,7 @@ export function createBrowserSecretFillTool(
       return ok(
         `Filled ${matchedPattern.label} on ${currentOrigin} with secret "${name}" [${gateExplain}]${verificationNote}. ` +
         `Length: ${value.length} chars. Value is NOT shown to you. ` +
-        (pressEnter ? "Pressed Enter after fill. " : "") +
+        ENTER_AFTER_FILL[entered] +
         `Take a new snapshot to see the next page state.`
       );
       });

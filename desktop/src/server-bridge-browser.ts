@@ -54,6 +54,7 @@ import { isUserActive, markAgentAction, markAgentInput, showAgentCursor } from "
 import { dispatchAgentClick, dispatchAgentInput, toElectronInputEvent } from "./browser-agent-input";
 import { uploadIntoView } from "./browser-file-upload";
 import { inspectInView } from "./browser-inspect";
+import { readByProtocol } from "./browser-protocol-read";
 import { settleNavigation } from "./navigate-settle";
 import { cookieHostsOf, signOutOfHosts } from "./browser-partition-sites";
 
@@ -159,6 +160,12 @@ export async function handleBrowserBridgeMessage(proc: ChildProcess, msg: Browse
 		case "lax:browser-inspect": {
 			reply(proc, "lax:browser-inspect-result", msg.id, async () => ({
 				result: await inspectInView(requireWebContents(msg.viewId).debugger, msg.expression, msg.timeoutMs),
+			}));
+			return;
+		}
+		case "lax:browser-protocol": {
+			reply(proc, "lax:browser-protocol-result", msg.id, async () => ({
+				result: await readByProtocol(requireWebContents(msg.viewId).debugger, msg),
 			}));
 			return;
 		}

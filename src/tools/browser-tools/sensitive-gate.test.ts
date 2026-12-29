@@ -11,7 +11,11 @@
  *     through the stub backstop withheld.
  * The level ladder itself is pinned in src/browser/sensitive-pages.test.ts.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ownerYes } from "../../tool-execution/owner-yes.test-helper.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const seam = vi.hoisted(() => ({
 	approval: vi.fn<(req: unknown) => Promise<{ approved: boolean }>>(),
@@ -26,11 +30,15 @@ vi.mock("../../browser/index.js", () => ({
 	BrowserWedgeError: class BrowserWedgeError extends Error {},
 }));
 vi.mock("../../approval-manager.js", () => ({
-	getApprovalManager: () => ({ requestApprovalDetailed: seam.approval }),
+	getApprovalManager: () => ({ callGrants: { runs: () => false }, requestApprovalDetailed: seam.approval }),
 }));
 
 import { createBrowserTools } from "./index.js";
-import { setSessionProfile, clearSessionProfile } from "../../autonomy/profile-store.js";
+import { AGENT_IN_COMMAND, saveProfileName, setSessionProfile, clearSessionProfile } from "../../autonomy/profile-store.js";
+import { writeOp } from "../../ops/op-store.js";
+import type { Op } from "../../ops/types.js";
+import type { ToolCallContext } from "../../tool-execution/context.js";
+import { resolvePhase } from "../../tool-execution/resolve-tool.js";
 
 const VAULT = "https://vault.bitwarden.com/passwords";
 
@@ -43,6 +51,44 @@ beforeEach(() => {
 	seam.approval.mockReset();
 	for (const k of Object.keys(seam.manager)) delete seam.manager[k];
 	seam.manager.getCurrentUrl = () => VAULT;
+});
+
+describe("a bank's page, for work of the owner's that runs with nobody watching", () => {
+	const prev = process.env.LAX_DATA_DIR;
+	let dir: string;
+	beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lax-bank-night-")); process.env.LAX_DATA_DIR = dir; });
+	afterEach(() => {
+		if (prev === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prev;
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	// The profile saved before the owner put agents in command must not judge
+	// that work: under it, moving money would run unasked.
+	it("asks about money although the profile chosen before was Autonomous", async () => {
+		saveProfileName("Autonomous");
+		saveProfileName(AGENT_IN_COMMAND, true);
+		const opId = "op_bank_night";
+		writeOp({
+			id: opId, type: "scheduled_mission", task: "nightly", contextPack: {} as Op["contextPack"], lane: "background", retryPolicy: { maxRecoveryAttempts: 1, backoffMs: [1] },
+			ownerId: "local-user", visibility: "private", status: "running", createdAt: new Date().toISOString(), attemptCount: 0,
+		} as Op);
+		seam.manager.getCurrentUrl = () => "https://www.chase.com/transfer";
+		const pressKey = vi.fn(async () => "Pressed");
+		const click = vi.fn(async () => "Clicked");
+		Object.assign(seam.manager, { pressKey, press: pressKey, click });
+		for (const call of [{ action: "click", selector: "#next" }, { action: "press", key: "Enter" }]) {
+			const ctx = {
+				tc: { id: `tc-${call.action}`, name: "browser", arguments: JSON.stringify(call) }, toolMap: new Map([["browser", tool()]]), security: {}, args: { ...call },
+				sessionId: "cron-bank-1", operationId: opId, callContext: "cron", approvalContext: "", riskLevel: "low", allowed: true, msgs: [],
+			} as unknown as ToolCallContext;
+			// The stamps the gate reads are the ones the pipeline gives this tool.
+			expect((await resolvePhase(ctx)).kind).toBe("continue");
+			const r = await tool().execute(ctx.args);
+			expect(String(r.content), call.action).toContain("approval");
+		}
+		expect(click).not.toHaveBeenCalled();
+		expect(pressKey).not.toHaveBeenCalled();
+	});
 });
 
 describe("browser tool sensitive-page gate (browserSecrecy default = ask)", () => {
@@ -165,7 +211,7 @@ describe("in an unattended run, a card becomes a needs-you refusal", () => {
 			seam.manager.fingerprint = async () => "fp-1";
 			const click = vi.fn(async () => "Clicked: Pay");
 			seam.manager.click = click;
-			const r = await tool().execute({ action: "click", selector: "#pay", ...unattended, _userGrant: "grant-1" });
+			const r = await tool().execute({ action: "click", selector: "#pay", ...unattended, _userGrant: ownerYes([{ kind: "money", risk: "money" }]) });
 			expect(seam.approval).not.toHaveBeenCalled();
 			expect(click).toHaveBeenCalledOnce();
 			expect(r.metadata?.needsUser).toBeUndefined();
@@ -178,7 +224,7 @@ describe("in an unattended run, a card becomes a needs-you refusal", () => {
 		expect(seam.approval).not.toHaveBeenCalled();
 		expect(parked.metadata).toMatchObject({ browserStatus: "approval-required", needsUser: expect.stringContaining("password manager") });
 		expect(String(parked.content)).not.toContain("SECRET-CONSOLE-LINE");
-		const granted = await tool().execute({ action: "read_console", ...unattended, _userGrant: "grant-2" });
+		const granted = await tool().execute({ action: "read_console", ...unattended, _userGrant: ownerYes(["tool-card"]) });
 		expect(String(granted.content)).toContain("SECRET-CONSOLE-LINE");
 		expect(seam.approval).not.toHaveBeenCalled();
 	});
@@ -193,7 +239,7 @@ describe("in an unattended run, a card becomes a needs-you refusal", () => {
 		expect(seam.approval).not.toHaveBeenCalled();
 		expect(release).not.toHaveBeenCalled();
 		expect(parked.metadata).toMatchObject({ browserStatus: "approval-required", needsUser: expect.stringContaining("download d1") });
-		const granted = await tool().execute({ action: "release_download", download_id: "d1", ...unattended, _userGrant: "grant-3" });
+		const granted = await tool().execute({ action: "release_download", download_id: "d1", ...unattended, _userGrant: ownerYes(["tool-card"]) });
 		expect(release).toHaveBeenCalledWith("d1", binding);
 		expect(String(granted.content)).toContain("released d1");
 	});
@@ -204,5 +250,51 @@ describe("in an unattended run, a card becomes a needs-you refusal", () => {
 		const r = await tool().execute({ action: "read_console", _sessionId: "chat-1", _onEvent: () => {}, _callContext: "local" });
 		expect(seam.approval).toHaveBeenCalledOnce();
 		expect(r.metadata?.needsUser).toBeUndefined();
+	});
+});
+
+// Agent in Command answers cards about actions. One about a bank's or a
+// payment company's page is about money, and money still asks (the owner,
+// 2026-12-26): the card used to be sent as an action, so the mode said yes.
+describe("in command, a bank's or a payment company's page still asks", () => {
+	const inCommand = { _commandGrant: "agent-in-command:1" };
+
+	it.each(["https://www.chase.com/transfer", "https://www.paypal.com/myaccount", "https://dashboard.stripe.com/payments"])("a click on %s waits for the owner, as money", async (page) => {
+		seam.manager.getCurrentUrl = () => page;
+		seam.approval.mockResolvedValue({ approved: false });
+		const click = vi.fn(async () => "Clicked");
+		seam.manager.click = click;
+		const r = await tool().execute({ action: "click", selector: "#go", _sessionId: "cmd-chat", _onEvent: () => {}, _callContext: "local", ...inCommand });
+		expect(seam.approval).toHaveBeenCalledOnce();
+		expect(seam.approval.mock.calls[0][0]).toMatchObject({ asks: [{ kind: "money", risk: "money" }] });
+		expect(click).not.toHaveBeenCalled();
+		expect(r.status).toBe("declined");
+	});
+
+	it("in a job it is left for the owner as a money draft", async () => {
+		seam.manager.getCurrentUrl = () => "https://www.paypal.com/myaccount/transfer";
+		const fill = vi.fn(async () => "Filled");
+		seam.manager.fill = fill;
+		const r = await tool().execute({ action: "fill", selector: "#amount", value: "50", _sessionId: "cmd-job", _onEvent: () => {}, _callContext: "cron", ...inCommand });
+		expect(fill).not.toHaveBeenCalled();
+		expect(r.metadata).toMatchObject({ browserStatus: "approval-required", needsUserAsk: [{ kind: "money", risk: "money" }] });
+	});
+
+	it("a cloud console and an approved secret read are still actions, which the mode answers", async () => {
+		seam.manager.getCurrentUrl = () => "https://console.aws.amazon.com/s3";
+		setSessionProfile("cmd-console", "Safe");
+		try {
+			seam.manager.observe = async () => ({ title: "S3", currentRefs: [], crossOriginIframes: [] });
+			seam.manager.fingerprint = async () => "fp";
+			const click = vi.fn(async () => "Clicked");
+			seam.manager.click = click;
+			await tool().execute({ action: "click", selector: "#go", _sessionId: "cmd-console", _onEvent: () => {}, ...inCommand });
+			expect(click).toHaveBeenCalledOnce();
+		} finally { clearSessionProfile("cmd-console"); }
+		seam.manager.getCurrentUrl = () => VAULT;
+		seam.manager.readConsole = async () => "SECRET-CONSOLE-LINE";
+		const read = await tool().execute({ action: "read_console", _sessionId: "cmd-vault", _onEvent: () => {}, ...inCommand });
+		expect(String(read.content)).toContain("SECRET-CONSOLE-LINE");
+		expect(seam.approval).not.toHaveBeenCalled();
 	});
 });

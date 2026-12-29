@@ -5,11 +5,17 @@
 // from that version; an entry that changes is a changed rule.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const seam = vi.hoisted(() => ({ manager: {} as Record<string, unknown>, pressed: 0 }));
+vi.mock("../../browser/index.js", () => ({
+  getBrowserManager: () => seam.manager, closeBrowser: vi.fn(), withBrowserLock: (_sid: string, fn: () => Promise<unknown>) => fn(),
+  resetWedgedBrowser: vi.fn(async () => "cdp-reset"), BrowserWedgeError: class BrowserWedgeError extends Error {},
+}));
 vi.mock("../../approval-manager.js", () => ({ getApprovalManager: () => ({ requestApprovalDetailed: async () => ({ approved: true }) }) }));
 
 import type { ToolRisk } from "../../autonomy/risk.js";
 import { AGENT_RUN, bindTestAgent } from "./agent-binding.test-helper.js";
 import { agentCommitGate } from "./agent-gates.js";
+import { createBrowserTools } from "./index.js";
 import { purchaseGate } from "./purchase-guard.js";
 
 const SITE = "https://www.shop.example/a";
@@ -50,18 +56,29 @@ describe("the order card, in the main chat", () => {
 });
 
 describe("a personal agent and English names", () => {
+  // Through the browser tool: paying is asked about by the money gate, the rest by
+  // the agent's own, and what is asked about is not pressed.
   const asks = async (name: string, over: Ref = {}) => {
     const asked: string[] = [];
+    const press1 = async () => { seam.pressed++; return { ok: true, text: "pressed" }; };
+    let changes = 0;
+    seam.manager = {
+      getCurrentUrl: () => SITE, fingerprint: async () => `fp-${++changes}`, controlAt: async () => null, clickByRef: press1, clickByText: press1, pressKey: async () => (await press1()).text,
+      observe: async () => ({ title: "", crossOriginIframes: [], ...(await look("en", false, [field("Name"), button(name, over)])()) }),
+    };
     for (const [how, press] of PRESSES) {
       const [action, args] = press(name);
-      if (await agentCommitGate(action, args, SITE, AGENT_RUN, undefined, look("en", false, [field("Name"), button(name, over)]))) asked.push(how);
+      seam.pressed = 0;
+      const { status, content } = await createBrowserTools(() => AGENT_RUN)[0].execute({ action, ...args, _sessionId: AGENT_RUN });
+      expect(seam.pressed, `${how} ${name}`).toBe(status === "blocked" || /^(?:Say what to click|'text' parameter is required)/.test(String(content)) ? 0 : 1);
+      if (status === "blocked") asked.push(how);
     }
     return asked.join(" ");
   };
 
   it.each([
     ["Accept all cookies", "ref text"], ["Apply filters", "ref text"], ["Confirm post code", "ref text act"], ["Accept invite", "ref text act"], ["Accept and pay", "ref text act"],
-    ["Confirm delete", "ref text act"], ["Delete", "ref text act"], ["Pay now", "ref text act"], ["Submit", "ref text act"],
+    ["Confirm delete", "ref text act"], ["Delete", "ref text act"], ["Pay now", "ref text act Enter Space Shift+Enter"], ["Submit", "ref text act"],
     ["Send", "ref text act Enter Space Ctrl+Enter"], ["Post", "ref text act Enter Space Ctrl+Enter"],
     ["Read our latest blog post", "text act"], ["Should you rent or buy?", "text act"], ["Save and send", "text act"], ["Continue", ""], ["Search", ""], ["Send feedback", ""],
   ])("%s", async (name, asked) => { expect(await asks(name)).toBe(asked); });
@@ -75,7 +92,7 @@ describe("a personal agent and English names", () => {
 
   it("set free to submit: only what else a name begins with, or an instruction says", async () => {
     allowed.freed = ["network-write"];
-    expect([await asks("Accept and pay"), await asks("Submit"), await asks("Pay now")]).toEqual(["act", "", "ref text act"]);
+    expect([await asks("Accept and pay"), await asks("Submit"), await asks("Pay now")]).toEqual(["act", "", "ref text act Enter Space Shift+Enter"]);
   });
 
   it("reads an id, a selector and page script as it did", async () => {

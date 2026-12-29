@@ -13,6 +13,7 @@ import {
   isProfileName,
   type ProfileName,
 } from "./profiles.js";
+import { createCallScope } from "../session/call-scope.js";
 import { declareProcessLocalState } from "../session/process-local-state.js";
 
 const storeFile = (): string => join(getLaxDir(), "autonomy-profile.json");
@@ -75,7 +76,13 @@ export function saveProfileName(name: SettingsProfileName, acceptedAgentInComman
     ? { profile: name, acceptedAgentInCommand: true, fallbackProfile: loadAutonomyRulesProfile() }
     : { profile: name };
   atomicWrite(storeFile(), JSON.stringify(state, null, 2));
+  saves++;
 }
+
+let saves = 0;
+/** How often the profile was saved here: a copy kept from before the last save
+ *  is out of date (approval-decision.ts). */
+export const profileSaves = (): number => saves;
 
 /** Where the chosen profile is saved, under the data dir in force now. */
 export const profileStorePath = storeFile;
@@ -86,19 +93,36 @@ export const profileStorePath = storeFile;
 // override is keyed by sessionId and lives in memory only — set when the run
 // starts, cleared when it ends. Resolution: a session override wins over the
 // persisted global profile (see getToolDecision).
-const sessionProfiles = new Map<string, ProfileName>();
+const sessionProfiles = new Map<string, ProfilePin>();
+
+/** A session's own profile, and the job whose setting it is. */
+export interface ProfilePin { profile: ProfileName; jobId?: string }
 declareProcessLocalState("autonomy profile", (sessionId) => sessionProfiles.has(sessionId));
 
-export function setSessionProfile(sessionId: string, name: ProfileName): void {
-  sessionProfiles.set(sessionId, name);
+export function setSessionProfile(sessionId: string, name: ProfileName, jobId?: string): void {
+  sessionProfiles.set(sessionId, { profile: name, ...(jobId ? { jobId } : {}) });
 }
+
+// A call the user approved from the inbox runs under a profile of its own.
+const callPins = createCallScope<ProfilePin | undefined>();
+
+/** The one lookup: the call's own profile inside withCallProfile, else the
+ *  session's. */
+export function sessionProfilePin(sessionId: string): ProfilePin | undefined {
+  const call = callPins.of(sessionId);
+  return call ? call.value : sessionProfiles.get(sessionId);
+}
+
+/** Run one call of `sessionId` under `pin` (undefined: the user's general
+ *  profile), whatever the session's own is set to or cleared from meanwhile. */
+export const withCallProfile = callPins.run;
 
 export function clearSessionProfile(sessionId: string): void {
   sessionProfiles.delete(sessionId);
 }
 
 export function getSessionProfile(sessionId: string): ProfileName | undefined {
-  return sessionProfiles.get(sessionId);
+  return sessionProfilePin(sessionId)?.profile;
 }
 
 /** Copy a parent session's profile override onto a child session, if the
@@ -113,7 +137,7 @@ export function inheritSessionProfile(
   childSessionId: string,
 ): ProfileName | undefined {
   if (!parentSessionId) return undefined;
-  const parent = sessionProfiles.get(parentSessionId);
+  const parent = sessionProfilePin(parentSessionId);
   if (parent) sessionProfiles.set(childSessionId, parent);
-  return parent;
+  return parent?.profile;
 }

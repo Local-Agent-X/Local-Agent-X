@@ -44,6 +44,7 @@ import { join, relative, sep } from "node:path";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { confineToDir } from "../security/layer/file-access.js";
 import { sessionWorkRootOf } from "../workspace/paths.js";
+import { noteIsNotTheirYes } from "../harness-text.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 import { overLimitRefusal, uncutText } from "./shared/uncut-text.js";
 import { opForbidsCapability, planModeForbidsCapability } from "../canonical-loop/public/plan-ledger.js";
@@ -194,7 +195,7 @@ function openStepsRefusal(sessionId: string, opId: string | undefined): string |
     "wrap_up ends a turn whose work is done. Carry on with the next open step now. If the user's own words rule out " +
     "any of these steps, don't do those: call wrap_up again, quote those words in the recap and list the steps as not done. If a step is already finished, " +
     "mark it with update_plan. If a step is blocked, or is the user's to do, call wrap_up again and say so in the recap " +
-    "(or put the decision in `ask`): that call will close the turn."
+    "(or put the decision in `ask`): that call will close the turn. " + noteIsNotTheirYes("either")
   );
 }
 
@@ -213,7 +214,7 @@ function namedNextStepRefusal(opId: string | undefined, recap: string): string |
   if (!opId || nextStepPushed.has(opId) || !narrationPromisesFollowup(recap)) return null;
   nextStepPushed.add(opId);
   if (nextStepPushed.size > 500) nextStepPushed.delete(nextStepPushed.values().next().value!);
-  return `Not closed: your recap names a next step in your own words. ${closingTextAdvice("wrap_up")}`;
+  return `Not closed: your recap names a next step in your own words. ${closingTextAdvice("wrap_up")}\n${noteIsNotTheirYes("either")}`;
 }
 
 /**

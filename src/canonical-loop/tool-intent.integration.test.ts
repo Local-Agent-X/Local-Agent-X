@@ -78,6 +78,7 @@ const { readOp } = await import("../ops/op-store.js");
 const { createOpenAICompatAdapter } = await import("./adapters/openai-compat.js");
 const { streamOnce } = await import("./adapters/openai-compat/stream-once.js");
 const { WIRE_FORMAT_NUDGE } = await import("./turn-loop/nudges.js");
+const { noteIsNotTheirYes } = await import("../harness-text.js");
 const { honestToolIntentTerminal } = await import("./turn-loop/tool-intent-gate.js");
 const { sanitizeModelOutput } = await import("../providers/output-sanitize.js");
 const { _resetMiddlewareStack } = await import("./middlewares/host.js");
@@ -285,7 +286,7 @@ describe("2026-09-08 tool-intent incident — the three seams hold together on t
       expect(rows.map(r => `${r.turnIdx}:${r.role}`)).toEqual([
         "0:user", "0:assistant", "1:user", "1:assistant", "1:assistant",
       ]);
-      expect(rows[2].content).toMatchObject({ kind: "nudge", text: WIRE_FORMAT_NUDGE });
+      expect(rows[2].content).toMatchObject({ kind: "nudge", text: `${WIRE_FORMAT_NUDGE}\n\n${noteIsNotTheirYes("carry-on")}` });
       // The honest terminal follows the model's own leaked message and names the tool.
       const honest = text(rows[4]);
       expect(honest).toBe(honestToolIntentTerminal("grep", 2));

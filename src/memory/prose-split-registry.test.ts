@@ -37,7 +37,6 @@ const TO_FOLD: Readonly<Record<string, string>> = {
   "src/tool-execution/private-content-gate.ts": "to fold: the user's messages, read for the hosts they name: a host in another script is cut to its ASCII tail, so `münchen.de` names nchen.de (splitWords would cut every host at its dots: the class is what has to widen)",
   "src/tool-execution/question-turn.ts": "to fold: the user's message against English verbs, a sentence's first word looked up in a fixed list: words in another script are dropped first, so in `Почему build упал?` the first word is build and the question reads as an order",
   "src/tools/missing-page-leads.ts": "to fold: a web page's link text, matched against a missing page's address",
-  "src/voice/text-cleaning.ts": "to fold: the text a local voice is to speak: every letter outside ASCII is deleted, so `señor` is spoken as seor and no Russian word is spoken",
   "src/voice/voice-session/endpointing.ts": "to fold: the last word the user has spoken, looked up in a list of English words that go on: other letters are dropped first, so `comme ça` ends in a and is waited on",
 };
 

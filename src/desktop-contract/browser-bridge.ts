@@ -88,6 +88,20 @@ export interface BrowserExecRequest { type: "lax:browser-exec"; id: number; view
  *  its own rather than a flag on exec, so a desktop that does not know it runs
  *  nothing. The reply's `result` is an InspectionReply. */
 export interface BrowserInspectRequest { type: "lax:browser-inspect"; id: number; viewId: string; expression: string; timeoutMs: number }
+/** What the server may ask of a view's page over the DevTools protocol, to read
+ *  what a script in the main frame can't: frames of other sites, closed shadow
+ *  roots, the address the browser has for the page. Reads only, and a script
+ *  only in an isolated world it was given the id of, never among the page's. */
+export const BROWSER_READ_METHODS = [
+  "Page.getFrameTree", "Page.createIsolatedWorld", "Runtime.evaluate", "Runtime.callFunctionOn", "Runtime.releaseObjectGroup",
+  "DOM.getDocument", "DOM.performSearch", "DOM.getSearchResults", "DOM.discardSearchResults", "DOM.describeNode", "DOM.resolveNode", "DOM.disable",
+  "Target.getTargetInfo", "Page.getNavigationHistory",
+] as const;
+export type BrowserReadMethod = (typeof BROWSER_READ_METHODS)[number];
+/** One such call (desktop browser-protocol-read.ts). `frameId`: a frame that
+ *  runs in a process of its own, which answers for itself; absent for the page
+ *  and the frames that share its process. The reply's `result` is Chromium's. */
+export interface BrowserProtocolRequest { type: "lax:browser-protocol"; id: number; viewId: string; method: BrowserReadMethod; params: Record<string, unknown>; frameId?: string }
 export interface BrowserInputRequest { type: "lax:browser-input"; id: number; viewId: string; event: BridgeInputEvent }
 export interface BrowserCaptureRequest { type: "lax:browser-capture"; id: number; viewId: string }
 export interface BrowserClearPartitionRequest { type: "lax:browser-clear-partition"; id: number; partition: string }
@@ -128,13 +142,13 @@ export interface BrowserEgressAskResult { type: "lax:browser-egress-ask-result";
 export interface BrowserEgressEndpointAnnounce { type: "lax:browser-egress-endpoint"; pipeName: string }
 
 export type BrowserBridgeMessage =
-  | BrowserLifecycleRequest | BrowserNavigateRequest | BrowserExecRequest | BrowserInspectRequest | BrowserInputRequest
+  | BrowserLifecycleRequest | BrowserNavigateRequest | BrowserExecRequest | BrowserInspectRequest | BrowserProtocolRequest | BrowserInputRequest
   | BrowserCaptureRequest | BrowserClearPartitionRequest | BrowserPartitionSitesRequest | BrowserAbortRequest
   | BrowserReadConsoleRequest | BrowserReadNetworkRequest | BrowserDialogsRequest | BrowserUploadRequest
   | BrowserEgressAskResult | BrowserEgressEndpointAnnounce;
 
 export const BROWSER_MESSAGE_TYPES = [
-  "lax:browser-lifecycle", "lax:browser-navigate", "lax:browser-exec", "lax:browser-inspect", "lax:browser-input",
+  "lax:browser-lifecycle", "lax:browser-navigate", "lax:browser-exec", "lax:browser-inspect", "lax:browser-protocol", "lax:browser-input",
   "lax:browser-capture", "lax:browser-clear-partition", "lax:browser-partition-sites", "lax:browser-abort",
   "lax:browser-read-console", "lax:browser-read-network", "lax:browser-dialogs", "lax:browser-upload",
   "lax:browser-egress-ask-result", "lax:browser-egress-endpoint",
@@ -203,7 +217,7 @@ export interface BridgeReply {
 }
 
 export const BROWSER_RESULT_TYPES = [
-  "lax:browser-lifecycle-result", "lax:browser-navigate-result", "lax:browser-exec-result", "lax:browser-inspect-result",
+  "lax:browser-lifecycle-result", "lax:browser-navigate-result", "lax:browser-exec-result", "lax:browser-inspect-result", "lax:browser-protocol-result",
   "lax:browser-input-result", "lax:browser-capture-result", "lax:browser-clear-partition-result",
   "lax:browser-partition-sites-result",
   "lax:browser-read-console-result", "lax:browser-read-network-result", "lax:browser-dialogs-result",

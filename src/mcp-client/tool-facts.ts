@@ -6,7 +6,8 @@
 // read-only is a write — the protocol's default, and the honest one for a
 // create, send or delete.
 
-import type { MCPTool } from "./types.js";
+import { moneyHostsNamedIn } from "../net/payment-companies.js";
+import type { MCPServerConfig, MCPTool } from "./types.js";
 
 // External MCP-server tools register dynamically (names like
 // mcp_github_create_issue), so they can never appear in the static policy
@@ -24,8 +25,10 @@ export interface McpToolFacts {
 }
 
 const facts = new Map<string, McpToolFacts>();
-/** Each server's listed tools by the names they register under. Two servers can register the same name (`a` + `b_c`, `a_b` + `c`). */
-const listedBy = new Map<string, Set<string>>();
+/** Each server's listed tools by the names they register under, and whether that server marks them read-only. Two servers can register the same name (`a` + `b_c`, `a_b` + `c`). */
+const listedBy = new Map<string, Map<string, boolean>>();
+/** The hosts each listed server is reached at (mcpServerHosts). */
+const hostsOf = new Map<string, readonly string[]>();
 
 /** The claim of the connection each server's facts are recorded by: the newest live one to start connecting. */
 const claims = new Map<string, symbol>();
@@ -53,13 +56,15 @@ export function mcpToolName(serverName: string, toolName: string): string {
 }
 
 /** Record a server's tools as listed at connect; replaces what it listed before. */
-export function recordMcpServerTools(serverName: string, tools: ReadonlyArray<Pick<MCPTool, "name" | "annotations">>): void {
+export function recordMcpServerTools(serverName: string, tools: ReadonlyArray<Pick<MCPTool, "name" | "annotations">>, hosts: readonly string[] = []): void {
   dropListing(serverName);
-  const names = new Set<string>();
+  hostsOf.set(serverName, hosts);
+  const names = new Map<string, boolean>();
   for (const tool of tools) {
     const name = mcpToolName(serverName, tool.name);
-    facts.set(name, { serverName, readOnly: tool.annotations?.readOnlyHint === true });
-    names.add(name);
+    const readOnly = tool.annotations?.readOnlyHint === true;
+    facts.set(name, { serverName, readOnly });
+    names.set(name, readOnly);
   }
   listedBy.set(serverName, names);
 }
@@ -67,6 +72,28 @@ export function recordMcpServerTools(serverName: string, tools: ReadonlyArray<Pi
 function dropListing(serverName: string): void {
   for (const [name, fact] of facts) if (fact.serverName === serverName) facts.delete(name);
   listedBy.delete(serverName);
+  hostsOf.delete(serverName);
+}
+
+/** The hosts a server entry names: a remote server's address, or the payment
+ *  companies' hosts a local one is started with, anywhere in its command line
+ *  or its environment (net/payment-companies.ts). Nothing else of the
+ *  environment leaves here: it holds keys. None for a local server that says
+ *  nothing of where it calls. */
+export function mcpServerHosts(config: MCPServerConfig): string[] {
+  const { url, command, args, env } = config as { url?: string; command?: string; args?: string[]; env?: Record<string, string> };
+  let own: string[] = [];
+  try { own = url ? [new URL(url).hostname] : []; } catch { /* an address that doesn't parse connects nowhere */ }
+  const line = [command, ...(args ?? [])].join(" ");
+  return [...own, ...[line, ...Object.values(env ?? {})].flatMap((text) => moneyHostsNamedIn(String(text)))];
+}
+
+/** The hosts a call to a registered tool may write to: those of every server
+ *  whose listing registers the name and doesn't mark it read-only. Each server
+ *  speaks for its own tool, so one that registers the same name can't make
+ *  another's a read. */
+export function mcpWriteHosts(toolName: string): string[] {
+  return [...listedBy].filter(([, names]) => names.get(toolName) === false).flatMap(([server]) => [...(hostsOf.get(server) ?? [])]);
 }
 
 /** The server disconnected: its tools are gone, and so is its mark as a paired machine. */

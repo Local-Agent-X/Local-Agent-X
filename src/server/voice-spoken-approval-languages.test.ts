@@ -8,6 +8,7 @@ const ASK = { approvalId: "apr-1", context: "Send email to bob@example.com", too
 /** Asks once, answered with `answers` in order: what was spoken and decided. */
 async function call(answers: string[]) {
   const spoken: string[] = [];
+  let left = false;
   const approved = await new Promise<boolean>((decide) => {
     createSpokenApprovals({
       speak: (line) => spoken.push(line),
@@ -15,9 +16,10 @@ async function call(answers: string[]) {
       turnSignal: new AbortController().signal,
       log: () => {},
       resolve: (_id, yes) => { decide(yes); return true; },
+      leave: () => { left = true; decide(false); },
     }).requested(ASK);
   });
-  return { spoken, approved };
+  return { spoken, approved, ...(left ? { unanswered: true } : {}) };
 }
 
 const ONCE = [approvalQuestion(ASK.context)];
@@ -36,7 +38,7 @@ describe("an approval answered in another language", () => {
     "Ja.", "Si.", "Sim.", "¿Sí?", "Да…", "はい、", "Нет...", "Sí, pero cambia el asunto", "Oui, mais attends", "Да, но позже", "Да нет", "好的，但是先改标题",
     "はい、でもまだ", "大丈夫です", "結構です", "네, 근데 잠깐만요", "نعم ولكن ليس الآن", "हाँ, लेकिन बाद में",
   ])("%s is asked again, and not approved", async (said) => {
-    expect(await call([said])).toEqual({ spoken: TWICE, approved: false });
+    expect(await call([said])).toEqual({ spoken: TWICE, approved: false, unanswered: true });
   });
 });
 

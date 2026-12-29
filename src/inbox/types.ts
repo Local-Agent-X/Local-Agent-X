@@ -9,6 +9,7 @@
 
 import type { Role } from "../rbac.js";
 import type { CallContext } from "../tool-execution/context.js";
+import type { AskRecord } from "../tool-execution/owner-yes.js";
 
 /** "notice": a one-time notice worth keeping (a default the app changed under
  *  the user), posted by `src/user-notice.ts`. The bell's tab-local "app-error"
@@ -95,6 +96,13 @@ export interface DeferredCallRecord {
   args: Record<string, unknown>;
   callContext: CallContext;
   reason: string;
+  /** Every reason the call waits for a person, by kind. Absent on a draft saved
+   *  before they were kept, or whose gate could not name them all: no change of
+   *  settings closes that one (agents/freed-drafts.ts). */
+  asks?: AskRecord[];
+  /** What the file the call sends held when it was parked, as the person reads
+   *  it (tools/http-body-file.ts heldBodyShown). */
+  fileText?: string;
   /** What the run was, in words: the op's task or the cron job's name, or
    *  for a run a peer asked for, the peer (tool-execution/deferred-call.ts). */
   jobLabel: string;
@@ -106,6 +114,12 @@ export interface DeferredCallRecord {
   callerRole?: Role;
   /** The scheduled job, when the run was one: its deferrals dedupe across runs. */
   cronJobId?: string;
+  /** The personal agent and the job of its the run was for: every run of the
+   *  job has a session and an operation of its own. */
+  agentJob?: string;
+  /** The profile the run had of its own, not the user's general one, and whose
+   *  job set it (tool-execution/approved-call.ts judges the call under it). */
+  pin?: import("../autonomy/profile-store.js").ProfilePin;
   sessionId?: string;
   /** The folder the run's relative paths and shell anchored to when it parked
    *  the call (workspace/paths.ts session work root). The run has ended by the
@@ -126,6 +140,14 @@ export interface StoredInboxItem extends InboxItem {
    *  editApprovalDraft): the arguments the run parked. Kept once, never leaves
    *  the server, and tells the approval record the yes was to an edited draft. */
   editedFrom?: Record<string, unknown>;
+  /** The item that took this one's place when what it asks changed (store.ts
+   *  newVersion). An answer to this one is not an answer to that. */
+  replacedBy?: string;
+  /** While an approved call runs: the process running it (its incarnation,
+   *  persistence/process-incarnation.ts), so one that ended before the call
+   *  reported is noticed at the next start (interrupted.ts). Never leaves the
+   *  server. */
+  runningIn?: string;
   /** For a copy of a chat's live approval card (live-approval.ts): the card
    *  it answers. Never leaves the server, like `deferredCall`. */
   liveApprovalId?: string;
@@ -154,6 +176,9 @@ export interface InboxInput {
   /** Ring the phone even inside the user's quiet hours (a travel change).
    *  Not stored: it rides the `inbox:posted` event to src/phone-push/. */
   ringThroughQuietHours?: boolean;
+  /** Never ring the phone: the item answers something the user just did there.
+   *  Not stored either. */
+  quiet?: boolean;
 }
 
 export interface InboxCounts {

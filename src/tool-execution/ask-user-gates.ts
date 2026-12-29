@@ -1,6 +1,6 @@
 /**
- * The gates that put a call to the user instead of refusing it. Each sets
- * ctx.policyApprovalReason — the channel that asks a person under every
+ * The gates that put a call to the user instead of refusing it. Each adds
+ * an ask to the call (standing-asks.ts) — the channel that asks a person under every
  * autonomy profile and refuses an unattended run (require-approval.ts):
  * private content to a destination the user did not choose, a write to a file
  * the app later acts on, a vault secret handed to an MCP server or a remote
@@ -12,8 +12,9 @@
  * (injection-exposure.ts), and a send attaching a deliverable whose figures
  * check is still running or failed (figure-check-send-gate.ts), and a
  * personal agent's first message to someone it has not written to before
- * (first-contact-gate.ts), and a Handler-mode step that sends, buys or
- * deletes (drive-mode/confirm.ts).
+ * (first-contact-gate.ts), a call that spends or moves money through an API or
+ * a connected server (payment-call-gate.ts), and a Handler-mode step that sends,
+ * buys or deletes (drive-mode/confirm.ts).
  *
  * A build's chunk worker has no gate of its own: on an autonomous build it
  * acts under the chat's autonomy like any other call. The owner's ruling
@@ -30,22 +31,23 @@ import { controlFileGate } from "./control-file-gate.js";
 import { claimClashGate } from "./claim-clash-gate.js";
 import { injectionExposureGate } from "./injection-exposure.js";
 import { mcpAddServerGate } from "../tools/mcp-admin-tools.js";
-import { addApprovalReason } from "./approval-card-text.js";
+import { addAsk } from "./standing-asks.js";
 import { firstContactGate } from "./first-contact-gate.js";
+import { paymentCallGate } from "./payment-call-gate.js";
 import { driveAsksFirst } from "../drive-mode/confirm.js";
 
 /** Handler mode's ask before a step that sends, buys or deletes
  *  (drive-mode/confirm.ts): the card is the orb's question. */
-export function handlerConfirmGate(ctx: Pick<ToolCallContext, "tc" | "args" | "sessionId" | "policyApprovalReason">): void {
+export function handlerConfirmGate(ctx: Pick<ToolCallContext, "tc" | "args" | "sessionId" | "asks">): void {
   const question = driveAsksFirst(ctx.sessionId, ctx.tc.name, ctx.args);
-  if (question) addApprovalReason(ctx, question);
+  if (question) addAsk(ctx, "handler-step", question);
 }
 
 /** Only the tool can see what a call would touch — which fact a substring
  *  selects and whose it is — so the tool says why this one needs the user. It is
  *  told what the user wrote themselves this turn, and can ask where else in the
  *  chat something stands, for its card. */
-export async function toolConfirmationGate(ctx: Pick<ToolCallContext, "tool" | "args" | "priorMessages" | "policyApprovalReason" | "callContext" | "runId" | "sessionId" | "operationId">): Promise<void> {
+export async function toolConfirmationGate(ctx: Pick<ToolCallContext, "tool" | "args" | "priorMessages" | "asks" | "callContext" | "runId" | "sessionId" | "operationId">): Promise<void> {
   if (!ctx.tool?.confirmWithUser) return;
   const typed = ownerTypedPieces(ctx, "turn");
   const theirs = ownerMayWrite(ctx);
@@ -55,7 +57,7 @@ export async function toolConfirmationGate(ctx: Pick<ToolCallContext, "tool" | "
     onlyIn: (found) => (theirs ? ownerNaming<typeof found>(ctx, "newest", (text) => (test) => test(text)).onlyIn([found]).get(found) : undefined),
   });
   if (!reason) return;
-  addApprovalReason(ctx, reason);
+  addAsk(ctx, "tool-confirm", reason);
 }
 
 export async function askUserGates(ctx: ToolCallContext): Promise<void> {
@@ -67,6 +69,7 @@ export async function askUserGates(ctx: ToolCallContext): Promise<void> {
   mcpAddServerGate(ctx);
   await toolConfirmationGate(ctx);
   firstContactGate(ctx);
+  paymentCallGate(ctx);
   injectionExposureGate(ctx);
   handlerConfirmGate(ctx);
 }

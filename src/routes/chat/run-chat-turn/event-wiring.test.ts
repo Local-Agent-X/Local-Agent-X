@@ -275,7 +275,7 @@ describe("wrappedOnEvent — final-text repair at done", () => {
 		wiring.wrappedOnEvent({ type: "stream", delta: "d|>Hi." });
 		wiring.wrappedOnEvent(DONE);
 		expect(ws.map((e) => e.type)).toEqual(["stream", "stream", "stream", "done"]);
-		expect(ws[2]).toEqual({ type: "stream", replace: true, text: "Hi." });
+		expect(ws[2]).toEqual({ type: "stream", replace: true, text: "Hi.", repair: true });
 		// Both channels carry the identical sequence (onEvent = emitSse + ws).
 		expect(sse).toEqual(ws);
 	});

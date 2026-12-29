@@ -6,6 +6,7 @@
 import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { SANDBOX_STILL_CHECKING } from "../sandbox/index.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -345,7 +346,7 @@ describe("startSession while the Windows cage is still proving its fence", () =>
   it("refuses with a retryable message and starts nothing", () => {
     const before = SESSIONS.size;
     const r = startSession(FOREVER);
-    expect(r).toEqual({ error: expect.stringMatching(/^The Windows shell cage is still being verified; try again in a few seconds\./) });
+    expect(r).toEqual({ error: expect.stringMatching(/^The Windows shell cage is still being verified; try again in a few seconds\./), cause: expect.objectContaining({ name: "SandboxProofPendingError" }) });
     expect(SESSIONS.size).toBe(before);
   });
 });
@@ -373,6 +374,8 @@ describe("process_restart while the Windows cage is still proving its fence", ()
 
     expect(res.isError).toBe(true);
     expect(String(res.content)).toMatch(/still being verified; try again in a few seconds\. Nothing was stopped or started\.$/);
+    // Over in a moment: a draft the owner approved goes back to their inbox, its yes not used up.
+    expect(res.metadata?.tryLater).toBe(SANDBOX_STILL_CHECKING);
     expect(await isRunning(oldId)).toBe(true);
   }, 20_000);
 });

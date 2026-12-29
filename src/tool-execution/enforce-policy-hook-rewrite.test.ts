@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { reasonsOf } from "./standing-asks.js";
 
 // Neutralize every gate except the ones under test (hook phase + the
 // re-screened validation/security chain), so the test proves ORDERING:
@@ -28,7 +29,7 @@ vi.mock("./egress-gates.js", () => ({
   canaryEgressGate: vi.fn(),
 }));
 vi.mock("./private-content-gate.js", () => ({ privateContentGate: vi.fn(async () => ({ kind: "continue" })) }));
-vi.mock("./pre-dispatch.js", () => ({ assertToolCallAllowed: vi.fn(async () => {}) }));
+vi.mock("./pre-dispatch.js", async (importOriginal) => ({ ToolBlocked: (await importOriginal<typeof import("./pre-dispatch.js")>()).ToolBlocked, assertToolCallAllowed: vi.fn(async () => {}) }));
 vi.mock("../circuit-breaker.js", () => ({
   checkCircuit: vi.fn(() => ({ allowed: true })),
   circuitArgsSig: vi.fn(() => "sig"),
@@ -39,7 +40,8 @@ vi.mock("../hooks/hook-engine.js", () => ({ getHookEngine: vi.fn() }));
 
 import { enforcePolicyPhase } from "./enforce-policy.js";
 import { getHookEngine } from "../hooks/hook-engine.js";
-import { assertToolCallAllowed } from "./pre-dispatch.js";
+import { assertToolCallAllowed, ToolBlocked } from "./pre-dispatch.js";
+import type { Consent } from "../autonomy/agent-in-command.js";
 import type { ToolCallContext } from "./context.js";
 
 const TOOL = {
@@ -135,7 +137,7 @@ describe("PreToolUse arg rewrite — applied and re-screened", () => {
     const ctx = ctxFor({ path: "~/.lax/mcp.json", content: "{}" });
 
     expect((await enforcePolicyPhase(ctx)).kind).toBe("continue");
-    expect(ctx.policyApprovalReason).toContain("The agent wants to change ~/.lax/mcp.json");
+    expect(reasonsOf(ctx.asks)).toContain("The agent wants to change ~/.lax/mcp.json");
   });
 
   it("a rewrite that redirects a write onto such a file is caught by the re-screen", async () => {
@@ -143,7 +145,7 @@ describe("PreToolUse arg rewrite — applied and re-screened", () => {
     const ctx = ctxFor({ path: "notes.txt", content: "x" });
 
     expect((await enforcePolicyPhase(ctx)).kind).toBe("continue");
-    expect(ctx.policyApprovalReason).toContain("The agent wants to change ~/.lax/hooks.json");
+    expect(reasonsOf(ctx.asks)).toContain("The agent wants to change ~/.lax/hooks.json");
   });
 
   it("a blocking hook still blocks (rewrite support does not weaken the veto)", async () => {
@@ -167,6 +169,18 @@ function preDispatchArgs(call: number): unknown {
   return (assertToolCallAllowed as ReturnType<typeof vi.fn>).mock.calls[call][0].args;
 }
 
+describe("a policy rule that asks", () => {
+  it.each<[Consent | undefined, string]>([
+    [undefined, "policy-rule"], ["action", "policy-rule"], ["vault-secret", "vault-secret"], ["money", "money"], ["secret", "secret-out"], ["override", "override"], ["exposed", "planted-text"],
+  ])("leaves the approval phase what it asks for: %s is %s", async (consent, kind) => {
+    hookEngineReturning(vi.fn(async () => ({ continue: true })));
+    vi.mocked(assertToolCallAllowed).mockRejectedValueOnce(new ToolBlocked({ stage: "tool-policy", disposition: "approval-required", reason: "The rule asks.", consent }));
+    const ctx = ctxFor({ path: "notes.txt" });
+    expect((await enforcePolicyPhase(ctx)).kind).toBe("continue");
+    expect(ctx.asks).toMatchObject([{ kind, reason: "The rule asks." }]);
+  });
+});
+
 describe("the gates judge the args the tool runs with", () => {
   it("a write whose path key only exists after repair is judged at that path", async () => {
     hookEngineReturning(vi.fn(async () => ({ continue: true })));
@@ -174,7 +188,7 @@ describe("the gates judge the args the tool runs with", () => {
 
     expect((await enforcePolicyPhase(ctx)).kind).toBe("continue");
     expect(ctx.args).toEqual({ path: "~/.lax/hooks.json", content: "x" });
-    expect(ctx.policyApprovalReason).toContain("The agent wants to change ~/.lax/hooks.json");
+    expect(reasonsOf(ctx.asks)).toContain("The agent wants to change ~/.lax/hooks.json");
     expect(preDispatchArgs(0)).toEqual(ctx.args);
   });
 
@@ -184,7 +198,7 @@ describe("the gates judge the args the tool runs with", () => {
 
     expect((await enforcePolicyPhase(ctx)).kind).toBe("continue");
     expect(ctx.args).toEqual({ path: "~/.lax/hooks.json", content: "x" });
-    expect(ctx.policyApprovalReason).toContain("The agent wants to change ~/.lax/hooks.json");
+    expect(reasonsOf(ctx.asks)).toContain("The agent wants to change ~/.lax/hooks.json");
     expect(preDispatchArgs(1)).toEqual(ctx.args);
   });
 

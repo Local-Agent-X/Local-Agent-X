@@ -60,6 +60,31 @@ export function isElidedToolResult(text: string): boolean {
 /** How a message the app sends begins (chat-ws/app-message.ts callers). */
 export const APP_MESSAGE_LEAD = "(Sent by the app, not typed by the user";
 
+/**
+ * Said with every note that moves an agent on without a word from the user: a
+ * nudge (canonical-loop/turn-loop/nudges.ts), a refused wrap_up, the report of
+ * ended background work. They all arrive where the user's words arrive, and
+ * after a draft shown with "OK to send?" the open-steps note's "continue with
+ * the next step now" read as the yes (2026-12-28).
+ */
+export const NOTE_IS_NOT_THEIR_YES =
+  "This note comes from the app, not the user. If they asked to see or hear something before it goes out, that still waits for their own answer.";
+
+/** What an app's note tells the agent to do with its turn. `finish`: write the
+ *  answer or the report and end. `either`: the note itself says when to go on
+ *  and when to end. */
+export type NoteLeadsTo = "carry-on" | "finish" | "either";
+
+const CLOSING_WORDS: Readonly<Record<NoteLeadsTo, string>> = {
+  "carry-on": " Otherwise carry on.",
+  "finish": " Otherwise finish as it says.",
+  "either": "",
+};
+
+/** The closing words of a note. They come last, so they agree with it: a note
+ *  that says "write your final answer now" and then "carry on" loses the answer. */
+export const noteIsNotTheirYes = (next: NoteLeadsTo): string => NOTE_IS_NOT_THEIR_YES + CLOSING_WORDS[next];
+
 /** The line an app message ends with when it asks the agent to answer by one tool
  *  call naming a request id (a build decision: auto-build/advisor/lead-decisions.ts).
  *  The request is answered in the turn it lands in or not at all: when that turn

@@ -11,7 +11,7 @@
  * link they are the end of a headline, or another button's words.
  *
  * A control that comes, or changes, after the gates looked is judged once more
- * right before it is pressed (browser/single-press.ts `checkTaken`), by the same
+ * right before it is pressed (browser/single-press.ts `whatChanged`), by the same
  * functions.
  */
 import type { ControlFacts } from "../../browser/control-facts.js";
@@ -50,6 +50,15 @@ export async function pressedControl(target: PressTarget, look: PageLook, { find
   }
 }
 
+/** Whether a call clicks one control that can be named before it is pressed: not a
+ *  key, page script, or an action that may only type. */
+export function clicksOneControl(action: string, args: Record<string, unknown>): boolean {
+  const target = pressTargetOf(action, args);
+  if (!target) return false;
+  if (target.by === "instruction") return parseActInstruction(target.instruction, target.value).kind === "click";
+  return target.by === "text" || target.by === "selector" || (target.by === "ref" && !target.controlOnly);
+}
+
 /** The control a call presses, by any of its ways; null for a key or page script,
  *  and when it cannot be told. */
 export async function controlOfCall(action: string, args: Record<string, unknown>, look: PageLook, reads: PressReads): Promise<ControlFacts | null> {
@@ -60,14 +69,17 @@ export async function controlOfCall(action: string, args: Record<string, unknown
 }
 
 /** Binds a yes to the control it is for. Read before the card is shown; the
- *  function that comes back is called when the yes is given. */
-export async function bindYes(action: string, args: Record<string, unknown>, look: PageLook, reads: PressReads): Promise<() => void> {
+ *  function that comes back is called when the yes is given. `money`: the card
+ *  said that the press may pay. A key goes to whatever has focus, which is not
+ *  known here. */
+export async function bindYes(action: string, args: Record<string, unknown>, look: PageLook, reads: PressReads, money = false): Promise<() => void> {
   const control = await controlOfCall(action, args, look, reads);
-  if (control) return () => approvedAsNamed(control.name);
+  if (control) return () => approvedAsNamed(control, false, money);
   const target = pressTargetOf(action, args);
   const act = target?.by === "instruction" ? parseActInstruction(target.instruction, target.value) : null;
   const words = target?.by === "text" ? target.text : act?.kind === "click" ? act.target : undefined;
-  return () => approvedAsNamed(words, true);
+  // What a selector finds is nothing with a name, as far as the page can say.
+  return () => approvedAsNamed(words, target?.by !== "focus" && target?.by !== "script", money);
 }
 
 const LAST_WORDS_MAX = 8;

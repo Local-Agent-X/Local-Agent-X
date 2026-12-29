@@ -4,7 +4,8 @@
  * where it always was (server/voice-spoken-approval.ts, confirm.ts), and its
  * words are not here: Spanish and Italian "no" is an English no already.
  *
- * Read by voice-spoken-approval.ts (yes and no) and confirm.ts (yes). The orb's
+ * Read by voice-spoken-approval.ts (yes, no, and a refusal while a card waits in
+ * the app) and confirm.ts (yes). The orb's
  * page stops a turn itself and cannot import this file, so the `stop` words are
  * written a second time in public/js/drive-orb/voice.js (ORB_STOP_WORDS);
  * test/drive-orb-voice.test.ts fails when the two differ.
@@ -30,7 +31,7 @@ export const SPOKEN_ANSWERS: Readonly<Record<string, LanguageAnswers>> = {
   // "sí" only with its accent, or beside words that leave no "if".
   Spanish: {
     yes: ["sí", "sí, por favor", "si, por favor", "sí, adelante", "sí, hazlo", "confirmo"],
-    no: ["cancelar", "espera"],
+    no: ["no, gracias", "cancelar", "espera"],
     stop: ["para", "detente", "basta", "cancela"],
   },
   French: {
@@ -52,7 +53,7 @@ export const SPOKEN_ANSWERS: Readonly<Record<string, LanguageAnswers>> = {
   },
   Italian: {
     yes: ["sì", "sì, per favore", "si, per favore", "sì, grazie", "sì, procedi", "confermo"],
-    no: ["aspetta", "non ancora"],
+    no: ["no, grazie", "aspetta", "non ancora"],
     stop: ["ferma", "fermati", "basta", "annulla"],
   },
   Russian: {
@@ -110,6 +111,14 @@ const YES = plainSet(LISTS.flatMap((l) => l.yes));
 /** A stop said to a question is a no. */
 const NO = plainSet([...LISTS.flatMap((l) => l.no), ...SPOKEN_STOP_WORDS]);
 
+/** Of the no words, those that only say "wait" or "not yet". To a question just
+ *  asked they are a no; while a card waits in the app they leave it waiting, as
+ *  the English "wait" does. */
+const NOT_YET = plainSet([
+  "espera", "pas encore", "attends", "attendez", "noch nicht", "warte", "ainda não", "aspetta", "non ancora", "подожди", "подождите",
+  "等一下", "待って", "待ってください", "잠깐만", "잠깐만요", "انتظر", "अभी नहीं",
+]);
+
 const ASKED = /[?？؟¿⁇⁈⁉﹖︖⸮‽]/;
 /** How a sentence that was finished ends: with nothing, one full stop or
  *  exclamation marks, whatever quotes, brackets and spaces stand around them. */
@@ -130,4 +139,10 @@ export function listedAnswer(text: string): "yes" | "no" | null {
   const words = plainWords(text);
   if (NO.has(words)) return "no";
   return YES.has(words) ? "yes" : null;
+}
+
+/** Does this whole utterance refuse in one of the lists: a no that says more
+ *  than "wait"? */
+export function listedRefusal(text: string): boolean {
+  return listedAnswer(text) === "no" && !NOT_YET.has(plainWords(text));
 }

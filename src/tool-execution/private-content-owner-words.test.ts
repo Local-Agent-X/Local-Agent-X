@@ -18,6 +18,7 @@ import type { ServerEvent } from "../types.js";
 import { privateContentGate } from "./private-content-gate.js";
 import { ctx, readEmail, state, STATEMENT, useIsolatedSession, verdict } from "./private-content.test-helper.js";
 import { requireApprovalPhase } from "./require-approval.js";
+import { reasonsOf } from "./standing-asks.js";
 
 useIsolatedSession();
 afterEach(() => clearSessionProfile(state.sid));
@@ -150,7 +151,7 @@ describe("an address only in pasted text", () => {
       } });
       await privateContentGate(call);
       expect((await requireApprovalPhase(call)).kind).toBe("continue");
-      return call.policyApprovalReason;
+      return reasonsOf(call.asks);
     };
     expect(await send()).toContain("only in text you pasted");
     expect(cards.filter((text) => text.includes("only in text you pasted"))).toHaveLength(1);

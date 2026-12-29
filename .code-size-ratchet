@@ -5,9 +5,9 @@ desktop/src/reconcile.ts#runReconcile 120
 desktop/src/splash.ts#buildSplashDataUrl 142
 public/js/chat-status-bar.js#updateStatusBar 107
 public/js/chat-stream-reducer.js#window._chatStreamReduce 165
-public/js/chat-voice-mic.js#startVoiceMode 139
-public/js/chat-voice-ws-handler.js#handleVoiceWsMessage 149
-src/browser/secret-fill.ts#withBrowserLock:callback 122
+public/js/chat-voice-mic.js#startVoiceMode 137
+public/js/chat-voice-ws-handler.js#handleVoiceWsMessage 131
+src/browser/secret-fill.ts#withBrowserLock:callback 121
 src/mcp-client/manifest.ts#assessMcpManifest 118
 src/memory/index-schema-migrations.ts#db.transaction:callback 259
 src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes 107
@@ -16,7 +16,6 @@ src/security/layer/file-access.ts#evaluateFileAccess 105
 src/security/layer/kernel-class-policy.ts#evaluateByKernelClass 117
 src/self-edit/sandbox.ts#runSelfEditInSandbox 165
 src/tool-execution/pre-dispatch.ts#assertToolCallAllowed 126
-src/tool-execution/require-approval.ts#requireApprovalPhase 134
 src/tools/http-request.ts#tool.execute 142
 src/tools/secret-tools.ts#createSecretTools 111
 src/tools/shell-tool.ts#bashTool.execute 103

@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { checkToolLoops, createLoopState, noteToolResults } from "../agent-guards/index.js";
+import { withoutEvidenceJson } from "../memory/evidence-args.js";
 import { ToolChainAnalyzer } from "./tool-chain.js";
 import type { DataClassification } from "./classification.js";
 
@@ -107,13 +109,26 @@ describe("ToolChainAnalyzer — data-flow exfil detection", () => {
 });
 
 describe("ToolChainAnalyzer: a memory save made again with another quote", () => {
-  const repeats = (args: (i: number) => Record<string, unknown>) => {
-    const a = new ToolChainAnalyzer();
-    return Array.from({ length: 12 }, (_, i) => a.recordAndAnalyze("remember", args(i), clean)).at(-1)?.loopDetected;
+  type Args = (i: number) => Record<string, unknown>;
+  /** Whether the loop guard, the one judge of repeats, ends twelve of these. It is
+   *  handed each call as canonical-loop/middlewares/loop-detection.ts hands it. */
+  const repeats = (args: Args) => {
+    const state = createLoopState();
+    return Array.from({ length: 12 }, (_, i) => {
+      const calls = [{ name: "remember", arguments: withoutEvidenceJson("remember", JSON.stringify(args(i))) }];
+      const { abort } = checkToolLoops(calls, state);
+      noteToolResults(calls, state, [{ content: "Already saved as #1", status: "ok" }]);
+      return abort;
+    }).includes(true);
   };
 
   it("is the same call to the loop check; another save is not", () => {
-    expect(repeats((i) => ({ content: "A", quote: `words ${i}` }))).toContain("same call repeated 12 times");
-    expect(repeats((i) => ({ content: `A ${i}`, quote: "words" }))).toBeUndefined();
+    expect(repeats((i) => ({ content: "A", quote: `words ${i}` }))).toBe(true);
+    expect(repeats((i) => ({ content: `A ${i}`, quote: "words" }))).toBe(false);
+  });
+
+  it("is not judged here: repeating a call is no threat", () => {
+    const a = new ToolChainAnalyzer();
+    for (let i = 0; i < 50; i++) expect(a.recordAndAnalyze("remember", { content: "A", quote: `words ${i}` }, clean)).toEqual({ blocked: false });
   });
 });

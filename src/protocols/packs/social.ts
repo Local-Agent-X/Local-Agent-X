@@ -3,6 +3,7 @@
  */
 
 import type { Protocol } from "../../protocols/index.js";
+import { SHOW_FIRST } from "./show-first.js";
 
 export const instagramStoryMission: Protocol = {
   name: "instagram_story",
@@ -10,6 +11,7 @@ export const instagramStoryMission: Protocol = {
   triggers: ["post instagram story", "ig story", "share to my story", "instagram story"],
   learnablePreferences: ["instagram_username", "story_style", "default_stickers"],
   rules: [
+    SHOW_FIRST,
     "Stories disappear after 24 hours — remind the user if they want to also save to highlights.",
     "Check for existing Instagram tabs before opening a new one.",
     "File picker cannot be automated — guide the user to select media.",
@@ -32,6 +34,7 @@ export const twitterPostMission: Protocol = {
   triggers: ["tweet", "post on twitter", "post on x", "tweet this", "share on twitter", "post to x"],
   learnablePreferences: ["twitter_username", "tweet_style", "default_hashtags_twitter", "thread_style"],
   rules: [
+    SHOW_FIRST,
     "Format the tweet body with the 'protocol_format_composer' tool (site: 'twitter'), then insert it with the browser 'fill' action on the composer's ref ([data-testid=\"tweetTextarea_0\"]), all of it in one call: fill keeps the line breaks. Do not use 'evaluate' for it, which can only read a page.",
     "NEVER paste the tweet body twice. After inserting, use 'snapshot' to verify it appears exactly once with formatting intact.",
     "X character limit is 280 per post (or 25,000 for premium).",
@@ -42,12 +45,12 @@ export const twitterPostMission: Protocol = {
   ],
   steps: [
     { id: "gather", instruction: "Collect post content, media, and preferences (thread vs single, poll, schedule)." },
-    { id: "draft", instruction: "Draft the post(s). Show character count. Get approval." },
+    { id: "draft", instruction: `Draft the post(s) and check the character count. ${SHOW_FIRST}` },
     { id: "open_x", instruction: "Navigate to x.com, verify login." },
     { id: "compose", instruction: "Open the post composer." },
     { id: "insert_content", instruction: "Format the tweet body with the 'protocol_format_composer' tool (site: 'twitter'), then insert it with the browser 'fill' action on the composer's ref, all of it in one call. Attach media if any. Take a snapshot to verify the text appears exactly once with formatting intact." },
     { id: "review", instruction: "Preview before posting.", validate: "Post content and media correct" },
-    { id: "publish", instruction: "Click Post. Confirm the post is live.", requiresUserAction: true },
+    { id: "publish", instruction: "Click Post. Confirm the post is live." },
   ],
 };
 
@@ -57,6 +60,7 @@ export const facebookPostMission: Protocol = {
   triggers: ["post on facebook", "facebook post", "share on fb", "post to facebook"],
   learnablePreferences: ["facebook_page", "fb_audience", "posting_style_fb"],
   rules: [
+    SHOW_FIRST,
     "Check if posting to personal profile or a Page — different flows.",
     "Facebook allows very long posts but optimal engagement is under 80 characters.",
     "Link previews auto-generate — verify the preview looks correct.",
@@ -80,6 +84,7 @@ export const tiktokPostMission: Protocol = {
   triggers: ["post on tiktok", "tiktok post", "upload to tiktok", "share on tiktok"],
   learnablePreferences: ["tiktok_username", "tiktok_style", "default_hashtags_tiktok"],
   rules: [
+    SHOW_FIRST,
     "TikTok videos should be vertical (9:16 aspect ratio).",
     "Captions are limited to 2,200 characters.",
     "Hashtags are critical for TikTok discovery — use trending + niche ones.",

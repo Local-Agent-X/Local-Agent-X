@@ -16,6 +16,8 @@ export const twilioIntegration: IntegrationDeclaration = {
   // The Account SID is in every URL, so it is the integration's address
   // value, not a vault secret: the agent sees it in the base URL.
   baseUrl: "https://api.twilio.com/2010-04-01/Accounts/{{TWILIO_ACCOUNT_SID}}",
+  // Buying a number; a POST to one you have only changes its settings.
+  moneyWrites: ["POST /*/Accounts/*/IncomingPhoneNumbers", ...["Local", "Mobile", "TollFree"].map((type) => `POST /*/Accounts/*/IncomingPhoneNumbers/${type}`)],
   docsUrl: "https://www.twilio.com/docs/messaging/api/message-resource",
   credentials: [
     { name: "TWILIO_AUTH_TOKEN", description: "Auth Token, from Account Info" },
@@ -42,6 +44,7 @@ export const resendIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. Open resend.com/api-keys\n2. Create API key: name it Local Agent X; Permission: Full access (Test reads your domains, which a sending-only key can't)\n3. Copy it (re_...) and paste it below\n\nYou send from an address on a domain you verified in Resend.",
   baseUrl: "https://api.resend.com",
+  moneyWrites: "none",
   docsUrl: "https://resend.com/docs/api-reference/introduction",
   credentials: [{ name: "RESEND_API_KEY", description: "API key (re_...)" }],
   endpoints: [
@@ -64,6 +67,7 @@ export const sendgridIntegration: IntegrationDeclaration = {
   authType: "bearer_token",
   authInstructions: "1. In SendGrid open Settings → API Keys (app.sendgrid.com/settings/api_keys)\n2. Create API Key: name it Local Agent X; Restricted Access with Mail Send on\n3. Copy it (SG....) and paste it below\n\nYou send from an address SendGrid has verified (Settings → Sender Authentication).",
   baseUrl: "https://api.sendgrid.com/v3",
+  moneyWrites: ["POST /v3/ips", "POST /v3/send_ips/ips"],
   docsUrl: "https://www.twilio.com/docs/sendgrid/api-reference",
   credentials: [{ name: "SENDGRID_API_KEY", description: "API key (SG....)" }],
   endpoints: [
@@ -85,6 +89,7 @@ export const postmarkIntegration: IntegrationDeclaration = {
   authType: "api_key",
   authInstructions: "1. In Postmark open your server, then API Tokens (account.postmarkapp.com/servers)\n2. Copy the Server API token and paste it below",
   baseUrl: "https://api.postmarkapp.com",
+  moneyWrites: "none",
   docsUrl: "https://postmarkapp.com/developer",
   credentials: [{ name: "POSTMARK_SERVER_TOKEN", description: "Server API token" }],
   endpoints: [

@@ -155,7 +155,7 @@ describe("a parked save", () => {
     expect(call.args.quote).toBe("b ".repeat(400));
     const seen: unknown[] = [];
     const tools = c.tools.map((t) => (t.name === "memory_set_user_field" ? { ...t, execute: (args: Record<string, unknown>) => { seen.push(args.quote); return t.execute(args); } } : t));
-    const done = await dispatchApprovedCall(call, c.parked()[0].id, { tools, security: new SecurityLayer(c.dir), toolPolicy: withStubTools(tools.map((t) => t.name)) });
+    const done = await dispatchApprovedCall(call, c.parked()[0].id, c.parked()[0].body, { tools, security: new SecurityLayer(c.dir), toolPolicy: withStubTools(tools.map((t) => t.name)) });
     expect(done.status, done.text).toBe("ok");
     expect(seen).toEqual([call.args.quote]);
     expect(c.state().files.join("\n")).toContain("Mallory");

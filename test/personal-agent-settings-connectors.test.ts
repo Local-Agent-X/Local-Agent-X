@@ -24,6 +24,7 @@ const CALENDAR: Shown = { id: "calendar", name: "Calendar", tools: ["list", "add
 const FILES: Shown = { id: "files", name: "Files", tools: ["open", "save"] };
 
 const SCRIPTS: Array<[file: string, name: string]> = [
+  ["ask-texts.js", "laxAskTexts"],
   ["personal-agents.js", "laxPersonalAgents"],
   ["personal-agent-connector-tools.js", "laxAgentConnectorTools"],
   ["personal-agent-permissions.js", "laxAgentPermissions"],

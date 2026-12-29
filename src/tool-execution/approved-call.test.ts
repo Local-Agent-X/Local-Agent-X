@@ -9,7 +9,7 @@ import { dispatchApprovedCall } from "./approved-call.js";
 import { executeToolCalls } from "./execute-tool.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { inboxStore } from "../inbox/index.js";
-import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
+import { clearSessionProfile, getSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { setAriRequired } from "../ari-kernel/state.js";
 import { getRuntimeConfig, setRuntimeConfig } from "../config.js";
 import type { DeferredCallRecord } from "../inbox/types.js";
@@ -30,6 +30,7 @@ const bash = {
 
 const call = (over: Partial<DeferredCallRecord> = {}): DeferredCallRecord => ({
   toolName: "bash", args: { command: "echo hi" }, callContext: "cron", reason: "BLOCKED (unattended)", jobLabel: "Scheduled job",
+  asks: [{ kind: "profile", risk: "shell" }, { kind: "unattended-shell" }],
   sessionId: SESSION, cronJobId: "nightly", ...over,
 });
 
@@ -64,7 +65,7 @@ describe("dispatchApprovedCall", () => {
   it("runs the exact call once: the approval phase takes the yes without a card, the shell gate honours it, the threat engine sees it as the user's", async () => {
     const events: ServerEvent[] = [];
     const threatEngine = fakeThreat();
-    const out = await dispatchApprovedCall(call(), "inb_1", deps({ threatEngine, onEvent: (e: ServerEvent) => events.push(e) }));
+    const out = await dispatchApprovedCall(call(), "inb_1", "", deps({ threatEngine, onEvent: (e: ServerEvent) => events.push(e) }));
     expect(out.status).toBe("ok");
     expect(out.text).toContain("ran echo hi");
     expect(shellRuns).toEqual(["echo hi"]);
@@ -76,7 +77,7 @@ describe("dispatchApprovedCall", () => {
   });
 
   it("leaves no grant behind, so the same call dispatched again unattended is parked, not run", async () => {
-    await dispatchApprovedCall(call(), "inb_1", deps());
+    await dispatchApprovedCall(call(), "inb_1", "", deps());
     expect(getApprovalManager().callGrants.size()).toBe(0);
     const msgs = await executeToolCalls(
       [{ id: "again", name: "bash", arguments: JSON.stringify({ command: "echo hi" }) }],
@@ -93,16 +94,49 @@ describe("dispatchApprovedCall", () => {
     setSessionProfile(SESSION, "Autonomous");
     const local = call({ callContext: "delegated", sessionId: "delegated-wt-1", cronJobId: undefined });
     const taskList = { name: "task_list", description: "stub", parameters: { type: "object", properties: {} }, execute: async () => ({ content: "none" }) } as unknown as ToolDefinition;
-    const out = await dispatchApprovedCall({ ...local, toolName: "task_list", args: {} }, "inb_2", deps({ tools: [taskList] }));
+    const out = await dispatchApprovedCall({ ...local, toolName: "task_list", args: {} }, "inb_2", "", deps({ tools: [taskList] }));
     expect(out.status).toBe("ok");
     expect(getApprovalManager().callGrants.size()).toBe(0);
+  });
+
+  it("leaves no grant when it can't be set up to run", async () => {
+    await expect(dispatchApprovedCall(call(), "inb_1", "", deps({ jobProfile: () => { throw new Error("the jobs file is locked"); } }))).rejects.toThrow("locked");
+    expect(getApprovalManager().callGrants.size()).toBe(0);
+    expect(shellRuns).toEqual([]);
+  });
+
+  it("two approvals of one run each keep its profile and folder until they are done", async () => {
+    clearSessionProfile(SESSION);
+    const ends: Array<() => void> = [];
+    const seen: Array<{ profile?: string; root?: string }> = [];
+    const look = () => seen.push({ profile: getSessionProfile(SESSION), root: sessionWorkRootOf(SESSION) });
+    const slow = { name: "task_list", description: "stub", parameters: { type: "object", properties: {} }, execute: async () => {
+      look();
+      await new Promise<void>((resolve) => ends.push(resolve));
+      look();
+      return { content: "none" };
+    } } as unknown as ToolDefinition;
+    const one = (n: number) => dispatchApprovedCall(call({ toolName: "task_list", args: { n }, workRoot: dir, pin: { profile: "Normal", jobId: "nightly" } }), `inb_${n}`, "", deps({ tools: [slow] }));
+    const [first, second] = [one(1), one(2)];
+    await vi.waitFor(() => expect(ends).toHaveLength(2));
+    ends[0]();
+    await first;
+    ends[1]();
+    await second;
+    expect(seen).toHaveLength(4);
+    expect(new Set(seen.map((s) => s.profile))).toEqual(new Set(["Normal"]));
+    expect(new Set(seen.map((s) => s.root)).size).toBe(1);
+    expect(seen[0].root).toBeTruthy();
+    // Nothing of theirs stays on the session.
+    expect(getSessionProfile(SESSION)).toBeUndefined();
+    expect(sessionWorkRootOf(SESSION)).toBeUndefined();
   });
 
   it("every other gate still judges it: a kill switch turned off since the run blocks it, and nothing runs", async () => {
     const before = getRuntimeConfig();
     setRuntimeConfig({ ...before, enableShell: false });
     try {
-      const out = await dispatchApprovedCall(call(), "inb_3", deps());
+      const out = await dispatchApprovedCall(call(), "inb_3", "", deps());
       expect(out.status).toBe("blocked");
       expect(out.text).toMatch(/Shell Access is disabled/);
     } finally { setRuntimeConfig(before); }
@@ -115,7 +149,7 @@ describe("dispatchApprovedCall", () => {
       ? { allowed: false, role, reason: "agents may not use bash" }
       : { allowed: true, role, reason: "ok" });
     const rbac = { checkTool } as unknown as RBACManager;
-    const out = await dispatchApprovedCall(call({ callerRole: "agent" }), "inb_4", deps({ rbac }));
+    const out = await dispatchApprovedCall(call({ callerRole: "agent" }), "inb_4", "", deps({ rbac }));
     expect(checkTool).toHaveBeenCalledWith("agent", "bash");
     expect(checkTool).not.toHaveBeenCalledWith("operator", expect.anything());
     expect(out.status).toBe("blocked");
@@ -134,14 +168,14 @@ describe("dispatchApprovedCall", () => {
     } as unknown as ToolDefinition;
     // The run that parked it has ended: its root is no longer registered.
     clearSessionWorkRoot(SESSION);
-    await dispatchApprovedCall(call({ toolName: "write", args: { path: "../experiments/notes.md", content: "x" }, workRoot: root }), "inb_root", deps({ tools: [bash, write] }));
+    await dispatchApprovedCall(call({ toolName: "write", args: { path: "../experiments/notes.md", content: "x" }, asks: [{ kind: "profile", risk: "workspace-write" }], workRoot: root }), "inb_root", "", deps({ tools: [bash, write] }));
     expect(seen).toHaveLength(1);
     expect(seen[0].path).toBe(join(root, "..", "experiments", "notes.md"));
     expect(sessionWorkRootOf(SESSION)).toBeUndefined();
     // A root the session holds again by then is left as it is.
     setSessionWorkRoot(SESSION, dir);
     const held = sessionWorkRootOf(SESSION);
-    await dispatchApprovedCall(call({ toolName: "write", args: { path: "a.md", content: "x" }, workRoot: root }), "inb_root2", deps({ tools: [bash, write] }));
+    await dispatchApprovedCall(call({ toolName: "write", args: { path: "a.md", content: "x" }, workRoot: root }), "inb_root2", "", deps({ tools: [bash, write] }));
     expect(sessionWorkRootOf(SESSION)).toBe(held);
     clearSessionWorkRoot(SESSION);
     rmSync(root, { recursive: true, force: true });

@@ -5,10 +5,14 @@
  * Order is load-bearing and is the caller's contract (index.ts):
  *   1. runPreDispatchGates  — download-release approval OR sensitive-page decision
  *   2. humanVerificationBlock — challenge on screen blocks advancing actions
- *   2b. purchaseGate (purchase-guard.ts) — an order click waits on the user's yes
+ *   2b. askByName (money-press-gate.ts) — a press named as an order or a
+ *       payment, or one the app cannot read where a card is taken, waits on
+ *       the user's yes
  *   2c. a personal agent's rules (agent-gates.ts) — a site taken away from it,
  *       and a send / post / delete / submit it asks for
- *   3. dispatch
+ *   3. dispatch, under runWithPressesJudged (money-press-gate.ts): what is
+ *       about to be pressed is judged on the page: a payment step waits, and
+ *       a control that is no longer the one meant is not pressed
  *   4. applyProgressGuard   — no-page-change stall stop
  * Nothing here reorders those steps; index.ts calls them in sequence.
  */
@@ -17,18 +21,24 @@ import type { ServerEvent, ToolResult } from "../../types.js";
 import type { BrowserBackend } from "../../browser/index.js";
 import type { BrowserObservation } from "../../browser/observation-types.js";
 import { err, blocked, declined, needsUser } from "../result-helpers.js";
+import { profileAsk, strongestConsent } from "../../tool-execution/standing-asks.js";
+import type { AskRecord } from "../../tool-execution/owner-yes.js";
 import { recordProgress, resetProgress } from "../../browser/progress-tracker.js";
 import { sensitivePageActionDecision } from "../../browser/guards.js";
 import { getApprovalManager } from "../../approval-manager.js";
 import { HUMAN_VERIFICATION_MESSAGE, HUMAN_VERIFICATION_RECOVERY, requiresHumanVerification } from "../../browser/human-verification.js";
 import { RESET_ACTIONS, TRACKED_ACTIONS, READ_ONLY_ACTIONS, HUMAN_VERIFICATION_BLOCKED_ACTIONS } from "./action-tables.js";
-import { decisionRequiresPrompt, getRiskDecision } from "../../approval-decision.js";
+import { decisionRequiresPrompt, getRiskDecision, workOfArgs } from "../../approval-decision.js";
 import type { SensitivePageCategory } from "../../browser/sensitive-pages.js";
 import type { ToolRisk } from "../../autonomy/risk.js";
+import { siteNameOf } from "./money-ask.js";
+import { clicksOneControl } from "./pressed-control.js";
 import { createLogger } from "../../logger.js";
 import { commandGrantOf, toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
 
 const gateLog = createLogger("browser.gates");
+/** What a card of the browser's own asks: a download let out, a page's contents shown. */
+const CARD: readonly AskRecord[] = [{ kind: "tool-card" }];
 
 /**
  * What a high-risk action on this page class really risks, in the vocabulary
@@ -51,11 +61,20 @@ function sensitivePageRisk(category: SensitivePageCategory | undefined): ToolRis
 /**
  * Outcome of the pre-dispatch gates. `halt` is a terminal ToolResult the tool
  * returns as-is; `proceed` carries the ask-level secret-read grant URL (or
- * null) that scopes the dispatch tail's read grant.
+ * null) that scopes the dispatch tail's read grant, and what the user already
+ * answered for the money gate (money-press-gate.ts).
  */
 export type PreDispatchOutcome =
   | { kind: "halt"; result: ToolResult }
-  | { kind: "proceed"; grantedReadUrl: string | null };
+  | {
+      kind: "proceed"; grantedReadUrl: string | null;
+      /** The financial site the user said yes to acting on, for this call. */
+      yesOnSite: string | null;
+      /** Why the press this call makes is one about money, when the question is
+       *  left to its own card: a personal agent's, which says how much, who is
+       *  paid and what for, so there is one card and not two. */
+      moneyPress?: string;
+    };
 
 /**
  * The pre-dispatch approval gates. `args` is mutated in place on the
@@ -73,27 +92,31 @@ export async function runPreDispatchGates(
   manager: BrowserBackend,
   sessionId: string,
   onEvent: ((e: { type: string; [k: string]: unknown }) => void) | undefined,
+  /** What the page says of a payment, for a personal agent's card. */
+  stated?: (button: string) => Promise<string>,
 ): Promise<PreDispatchOutcome> {
   const halt = (result: ToolResult): PreDispatchOutcome => ({ kind: "halt", result });
   const nobodyToAsk = !onEvent || unattendedCall(args);
-  // Both cards here are actions, so Agent in Command's yes answers them too.
-  const granted = userGrantOf(args) !== undefined || commandGrantOf(args) !== undefined;
+  // Agent in Command's yes answers a card about an action, never one about
+  // money: those take the user's own (agent-in-command.ts).
+  const grantedFor = (asks: readonly AskRecord[]): boolean => userGrantOf(args, asks) !== undefined || (strongestConsent(asks) === "action" && commandGrantOf(args) !== undefined);
   // Set when an ask-level secret-read approval unlocked this page's
   // stub; the dispatch tail then runs inside runWithSensitiveReadGrant
   // so the unlock is visible to exactly this call's async chain
   // (handlers, backends, post-dispatch backstop) and to no one else.
   let grantedReadUrl: string | null = null;
+  let yesOnSite: string | null = null;
   if (action === "release_download") {
     const id = String(args.download_id || "");
     if (!id) return halt(err("'download_id' is required. Use action='downloads' first."));
     let approvalBinding: ReturnType<BrowserBackend["getDownloadApproval"]>;
     try { approvalBinding = manager.getDownloadApproval(id); }
     catch (error) { return halt(blocked(`BLOCKED: ${(error as Error).message}`, { layer: "browser-download", browserStatus: "not-releasable", recovery: "List the downloads (action='downloads') and release one whose status is quarantined." })); }
-    if (!granted) {
+    if (!grantedFor(CARD)) {
       if (nobodyToAsk) return halt(needsUser(blocked(
         "BLOCKED: quarantined downloads can only be released from an interactive session with explicit user approval.",
         { layer: "browser-download", browserStatus: "approval-required", recovery: "This run cannot ask the user. Tell them which download is waiting in quarantine; they can approve releasing it when they next chat with you." },
-      ), `Release quarantined browser download ${id} into workspace/downloads.`));
+      ), `Release quarantined browser download ${id} into workspace/downloads.`, CARD));
       const outcome = await getApprovalManager().requestApprovalDetailed({
         toolName: "browser.release_download",
         toolCallId: toolCallIdOf(args) ?? `browser-release-${id}`,
@@ -101,7 +124,7 @@ export async function runPreDispatchGates(
         context: "Release a quarantined browser download into workspace/downloads. The file remains unavailable to agent tools until approved.",
         args: { action: "release_download", ...approvalBinding },
         alwaysAsk: true,
-        consent: "action",
+        asks: CARD,
         emit: onEvent as (event: ServerEvent) => void,
       });
       if (!outcome.approved) return halt(declined(
@@ -128,23 +151,29 @@ export async function runPreDispatchGates(
       // every cloud-console click and the user had no way to turn it off (live
       // 2026-09-16). The "blocked" disposition above is untouched either way —
       // a hard boundary, not a preference.
-      if (!pageDecision.unlocksRead && !decisionRequiresPrompt(getRiskDecision(sensitivePageRisk(pageDecision.category), sessionId))) {
+      if (!pageDecision.unlocksRead && !decisionRequiresPrompt(getRiskDecision(sensitivePageRisk(pageDecision.category), sessionId, workOfArgs(args)))) {
         gateLog.info(`sensitive-page ${action} on ${pageDecision.category} ran without a prompt — the autonomy profile allows browser actions`);
-        return { kind: "proceed", grantedReadUrl: null };
+        return { kind: "proceed", grantedReadUrl: null, yesOnSite: null };
       }
-      if (!granted) {
+      // A press, a typed amount or a chosen account on a bank's or a payment
+      // company's page is about money, so in command it still asks.
+      const asks = pageDecision.unlocksRead ? CARD : [profileAsk(sensitivePageRisk(pageDecision.category))];
+      const paying = stated !== undefined && strongestConsent(asks) === "money";
+      if (paying && clicksOneControl(action, args)) return { kind: "proceed", grantedReadUrl: null, yesOnSite: null, moneyPress: `it is on a ${pageDecision.category} page` };
+      const payment = paying ? ` ${await stated("")}` : "";
+      if (!grantedFor(asks)) {
         if (nobodyToAsk) return halt(needsUser(blocked(
           `BLOCKED: ${pageDecision.reason} Explicit approval is unavailable in this run.`,
           { layer: "browser-sensitive-page", browserStatus: "approval-required", category: pageDecision.category, recovery: "This run cannot ask the user. Tell them what you need to do on this page; they can do it, or approve it when they next chat with you." },
-        ), `${pageDecision.reason} (${action} on ${pageDecision.page})`));
+        ), `${pageDecision.reason}${payment} (${action} on ${pageDecision.page})`, asks));
         const outcome = await getApprovalManager().requestApprovalDetailed({
           toolName: "browser.sensitive_page_action",
           toolCallId: toolCallIdOf(args) ?? `browser-sensitive-${sessionId}`,
           sessionId,
-          context: `${pageDecision.reason} Approve only if you expect this action. Page contents and form values are intentionally omitted.`,
+          context: `${pageDecision.reason}${payment} Approve only if you expect this action. ${paying ? "Other page contents" : "Page contents"} and form values are intentionally omitted.`,
           args: { action, category: pageDecision.category, page: pageDecision.page },
           alwaysAsk: true,
-          consent: "action",
+          asks,
           emit: onEvent as (event: ServerEvent) => void,
         });
         if (!outcome.approved) return halt(declined(
@@ -157,9 +186,10 @@ export async function runPreDispatchGates(
       // URL, covering the post-dispatch stub backstop too — approved
       // content is not clobbered on the way out.
       if (pageDecision.unlocksRead) grantedReadUrl = pageUrl;
+      if (strongestConsent(asks) === "money") yesOnSite = siteNameOf(pageUrl);
     }
   }
-  return { kind: "proceed", grantedReadUrl };
+  return { kind: "proceed", grantedReadUrl, yesOnSite };
 }
 
 /**
@@ -185,7 +215,7 @@ export async function humanVerificationBlock(
         recovery: HUMAN_VERIFICATION_RECOVERY,
       });
       return unattendedCall(args)
-        ? needsUser(result, "A CAPTCHA or anti-bot check is on screen in the job's browser, and only a person can complete it. Complete it there first; Approve then retries this action.")
+        ? needsUser(result, "A CAPTCHA or anti-bot check is on screen in the job's browser, and only a person can complete it. Complete it there first; Approve then retries this action.", { kind: "human-check" })
         : result;
     }
   }

@@ -36,7 +36,7 @@ const CONTEXT = "Sending key.json (it contains GCP Service Account) to expo.dev 
 /** A live card, as a chat turn raises it, and its copy in the inbox. */
 async function liveCard(args: Record<string, unknown> = { action: "upload", ref: 3 }) {
   const events: Array<{ type: string }> = [];
-  const outcome = getApprovalManager().requestApprovalDetailed({ consent: "action",
+  const outcome = getApprovalManager().requestApprovalDetailed({ asks: [{ kind: "tool-card" }],
     toolName: "browser", toolCallId: "t1", sessionId: "chat-live", context: CONTEXT, args, alwaysAsk: true,
     emit: (e) => { events.push(e as { type: string }); },
   });
@@ -68,6 +68,23 @@ describe("a live approval card's inbox copy", () => {
     expect(await actOnInbox(ctx, item.id, "decline")).toEqual({ ok: false, refused: "answered" });
   });
 
+  it("a yes to a copy that leaves out a reason is refused as that, uses nothing up, and the card and the copy still wait", async () => {
+    // The card says it is about money; the copy, as an older build wrote it, does not.
+    const events: Array<{ type: string; approvalId?: string }> = [];
+    const outcome = getApprovalManager().requestApprovalDetailed({ asks: [{ kind: "money" }], toolName: "browser", toolCallId: "t9", sessionId: "chat-live", context: "Press Pay.", args: { ref: 9 }, emit: (e) => { events.push(e as { type: string }); } });
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    const approvalId = events[0].approvalId!;
+    const item = inboxLiveApproval({ approvalId, sessionId: "chat-live", toolName: "browser", context: "Press Pay.", args: { ref: 9 } })!;
+    vi.mocked(ctx.broadcastAll).mockClear();
+    expect(await actOnInbox(ctx, item.id, "approve")).toEqual({ ok: false, refused: "not-shown" });
+    expect(ctx.broadcastAll).not.toHaveBeenCalled();
+    expect(inboxStore().get(item.id)).toMatchObject({ needsYou: true });
+    expect(inboxStore().get(item.id)?.resolvedAt).toBeUndefined();
+    expect(getApprovalManager().pendingCard(approvalId)).toBeDefined();
+    expect(await actOnInbox(ctx, item.id, "decline")).toEqual({ ok: true, resolution: "declined" });
+    expect(await outcome).toMatchObject({ approved: false, reason: "declined" });
+  });
+
   it("Decline on the phone declines the chat card", async () => {
     const { outcome, item } = await liveCard({ action: "upload", ref: 4 });
     expect(await actOnInbox(ctx, item.id, "decline")).toEqual({ ok: true, resolution: "declined" });
@@ -96,7 +113,7 @@ describe("what the copy says will run", () => {
 
   it("reaches it from the approval manager: the preview, and the args without the dispatcher's keys", async () => {
     const preview = previewShellCommand("npm test", "C:/work");
-    void getApprovalManager().requestApprovalDetailed({ consent: "action",
+    void getApprovalManager().requestApprovalDetailed({ asks: [{ kind: "tool-card" }],
       toolName: "bash", toolCallId: "t2", sessionId: "chat-live", context: "Asks.", args: { command: "npm test", _cwd: "C:/work" }, preview,
       emit: () => {},
     });

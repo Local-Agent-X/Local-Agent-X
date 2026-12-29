@@ -321,7 +321,7 @@ ${FRAME_HELPERS}
 	const tied = picks.filter((pk) => pk[0] === top).length;
 	const inVp = (e, dd) => { const r = e.getBoundingClientRect(); const de = dd.documentElement; const vw = (de && de.clientWidth) || 1; const vh = (de && de.clientHeight) || 1; return r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw; };
 	if (tied > 1) picks.sort((a, b) => (b[0] - a[0]) || ((inVp(b[1], b[2].doc) ? 1 : 0) - (inVp(a[1], a[2].doc) ? 1 : 0)));
-	const takenOf = (el) => { const control = pressable(el); return control ? factsOf(control) : undefined; };
+	const takenOf = (el) => { const control = pressable(el); return control ? { ...factsOf(control), pressed: pressedControls(el) } : undefined; };
 	// Where everything around a match stood before it was scrolled to.
 	const stood = [];
 	const remember = (el) => {

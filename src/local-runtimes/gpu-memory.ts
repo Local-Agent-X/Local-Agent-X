@@ -104,9 +104,29 @@ export function parseRunnerPids(stdout: string): Set<number> {
   return pids;
 }
 
-/** Sum of the `pids`' columns in `typeperf "\GPU Process Memory(*)\Shared Usage" -sc 1`
+/** One process the driver lists on the GPU. */
+export interface GpuProcess { pid: number; path: string; usedBytes: number | null }
+
+/** Parse `nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits`. */
+export function parseGpuProcesses(stdout: string): GpuProcess[] {
+  return stdout.split(/\r?\n/).flatMap((line) => {
+    const cells = line.split(",").map((c) => c.trim());
+    const pid = Number(cells[0]);
+    if (cells.length < 3 || !cells[0] || !Number.isInteger(pid)) return [];
+    const mib = Number(cells[cells.length - 1]);
+    return [{ pid, path: cells.slice(1, -1).join(","), usedBytes: Number.isFinite(mib) ? mib * MIB : null }];
+  });
+}
+
+/** Whether a process is one of Ollama's own: its programs live in a folder
+ *  named for it, which a llama.cpp server the user runs does not. */
+function isOllamaProcess(p: GpuProcess): boolean {
+  return /(^|[\\/])ollama([\\/.]|$)/i.test(p.path);
+}
+
+/** Sum of the `pids`' columns in `typeperf "\GPU Process Memory(*)\<counter>" -sc 1`
  *  output (a header row naming each `pid_<n>_luid_…` instance, then one sample row). */
-export function parseSharedUsage(stdout: string, pids: ReadonlySet<number>): number | null {
+export function parseProcessCounter(stdout: string, pids: ReadonlySet<number>): number | null {
   const rows = stdout.split(/\r?\n/).filter((l) => l.startsWith('"'));
   if (rows.length < 2) return null;
   const cells = (row: string) => row.match(/"([^"]*)"/g)?.map((c) => c.slice(1, -1)) ?? [];
@@ -136,9 +156,44 @@ export async function readRunnerSharedBytes(deps: GpuProbeDeps = {}): Promise<nu
     const pids = parseRunnerPids(await exec("tasklist", ["/FO", "CSV", "/NH"], NVIDIA_SMI_TIMEOUT_MS));
     if (pids.size === 0) return null;
     const out = await exec("typeperf", ["\\GPU Process Memory(*)\\Shared Usage", "-sc", "1"], NVIDIA_SMI_TIMEOUT_MS);
-    return parseSharedUsage(out, pids);
+    return parseProcessCounter(out, pids);
   } catch {
     return null; // no counter on this machine: the free-VRAM reading still stands
+  }
+}
+
+/**
+ * VRAM Ollama's processes hold right now, measured per process: every runner
+ * counts, including one still loading or on its way out, which /api/ps does
+ * not list. 0 when Ollama holds none. Null when it cannot be told: no driver
+ * tool, a driver that lists no process, one that hides which are Ollama's, or
+ * no per-process figure. Takes about two seconds on Windows, where the driver
+ * leaves the figure to a performance counter, so read it to confirm a
+ * suspicion, not on every turn.
+ */
+export async function readOllamaVramBytes(deps: GpuProbeDeps = {}): Promise<number | null> {
+  const platform = deps.platform ?? process.platform;
+  if (platform === "darwin") return null;
+  const exec = deps.exec ?? execText;
+  try {
+    const listed = parseGpuProcesses(await exec(
+      "nvidia-smi", ["--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader,nounits"], NVIDIA_SMI_TIMEOUT_MS,
+    ));
+    if (listed.length === 0) return null;
+    const ollama = listed.filter(isOllamaProcess);
+    if (platform !== "win32") {
+      if (ollama.some((p) => p.usedBytes === null)) return null;
+      return ollama.reduce((sum, p) => sum + p.usedBytes!, 0);
+    }
+    // Ollama run as a service is listed without its path; the process list
+    // still names its runners.
+    const pids = ollama.length > 0
+      ? new Set(ollama.map((p) => p.pid))
+      : parseRunnerPids(await exec("tasklist", ["/FO", "CSV", "/NH"], NVIDIA_SMI_TIMEOUT_MS));
+    if (pids.size === 0) return 0;
+    return parseProcessCounter(await exec("typeperf", ["\\GPU Process Memory(*)\\Dedicated Usage", "-sc", "1"], NVIDIA_SMI_TIMEOUT_MS), pids);
+  } catch {
+    return null;
   }
 }
 

@@ -13,6 +13,8 @@
  *             "Push anyway" override (alwaysAsk, registered in
  *             approval-overrides.ts); approving runs the original call and
  *             records the override in the audit trail. Unattended: no override.
+ *             A publish the user approved from the inbox goes back there with
+ *             the findings, whichever run parked it (overrideFromInbox).
  *   FAILED / UNKNOWN, or AMBER / GREEN with another publish in the call
  *             that could not be reviewed
  *             nothing (or not all of it) was reviewed. A deploy, package
@@ -50,6 +52,8 @@ import type { PublishReview, PublishReviewRequest, PublishReviewRun } from "../c
 import type { ToolCallContext } from "./context.js";
 import { amberHoldText, needsUserYes, redFixText, reviewCardContext, reviewNoteForModel, reviewPreview, stopText, type StopReason } from "./publish-review-text.js";
 import { statusOf, withNote } from "../tools/result-helpers.js";
+import { fromInbox, parkOrRefuse, takeOwnerYes } from "./deferred-call.js";
+import { yesCovers } from "./owner-yes.js";
 import { withKeyFindings } from "./publish-key-findings.js";
 import { inboxPublishFollowUps } from "../inbox/publish-follow-ups.js";
 import { withoutHidden } from "../hidden-on-cards.js";
@@ -163,11 +167,14 @@ export async function publishReviewGate(ctx: ToolCallContext, ops: PublishOperat
   if (ctx.signal?.aborted) {
     return { kind: "block", result: { content: `NOT RUN: the turn was stopped while ${op.label} was being reviewed.`, isError: true, status: "blocked", metadata: { layer: "approval", userHint: USER_HINTS.policy, recovery: "The user stopped the turn. Do not retry the publish; report what was left unpublished." } } };
   }
-  const fixRound = redFixRound(ctx, review);
+  // The two holds below hand the review to the agent that made the change. A
+  // call run from the inbox has none: its run is over, and the owner answers.
+  const answeredByOwner = fromInbox(ctx);
+  const fixRound = answeredByOwner ? 0 : redFixRound(ctx, review);
   if (fixRound > 0) {
     return { kind: "block", result: { content: redFixText(op, review, fixRound, RED_FIX_ROUNDS), isError: true, status: "blocked", metadata: { layer: "approval", userHint: USER_HINTS.publishReview, recovery: "Fix the red findings, commit, and publish again: the fixed change gets a fresh review." } } };
   }
-  if (holdsForAmber(ctx, review)) {
+  if (!answeredByOwner && holdsForAmber(ctx, review)) {
     return { kind: "block", result: { content: amberHoldText(op, review), isError: true, status: "blocked", metadata: { layer: "approval", userHint: USER_HINTS.publishReview, recovery: "Fix the real amber findings, commit, and publish again once." } } };
   }
   if (!needsUserYes(review, ops)) return { kind: "proceed", review, overridden: false };
@@ -241,9 +248,12 @@ function blocked(content: string, how: StopReason): PublishGateOutcome {
   };
 }
 
+const OVERRIDE = [{ kind: "override" as const }];
+
 // A RED verdict, or no verdict at all: only the user's explicit yes on THIS
 // publish lets it run.
 async function overrideOutcome(ctx: ToolCallContext, op: PublishOperation, review: PublishReview): Promise<PublishGateOutcome> {
+  if (fromInbox(ctx)) return overrideFromInbox(ctx, op, review);
   if (ctx.callContext !== "local") return blocked(stopText(op, review, "unattended"), "unattended");
   if (!ctx.onEvent) return blocked(stopText(op, review, "no-channel"), "no-channel");
   const outcome = await getApprovalManager().requestApprovalDetailed({
@@ -261,7 +271,8 @@ async function overrideOutcome(ctx: ToolCallContext, op: PublishOperation, revie
     opId: ctx.operationId,
     // Agent in Command never answers this one: it asks, as money does, so a
     // red finding or a deploy nobody reviewed waits for the owner's yes.
-    consent: "override",
+    asks: OVERRIDE,
+    action: ctx.approvalAction,
     callContext: ctx.callContext,
     emit: ctx.onEvent,
   });
@@ -271,6 +282,22 @@ async function overrideOutcome(ctx: ToolCallContext, op: PublishOperation, revie
   }
   recordOverride(ctx, op, review, outcome.grantId);
   return { kind: "proceed", review, overridden: true };
+}
+
+/** A publish the user approved from the inbox, whose review stops it now:
+ *  the question goes back there with the review in it, and only a yes to that
+ *  review lets it run. */
+function overrideFromInbox(ctx: ToolCallContext, op: PublishOperation, review: PublishReview): PublishGateOutcome {
+  const which = `Review ${review.fingerprint.slice(0, 16)}`;
+  const given = takeOwnerYes(ctx);
+  if (yesCovers(given, OVERRIDE, ctx.tc.id) && getApprovalManager().callGrants.shownFor(ctx.tc.id).includes(which)) {
+    recordOverride(ctx, op, review, given.id);
+    return { kind: "proceed", review, overridden: true };
+  }
+  const stopped = blocked(stopText(op, review, "no-channel"), "no-channel");
+  const red = review.findings.filter((f) => f.severity === "red").map((f) => `${f.location}: ${f.problem}`);
+  const found = red.length > 0 ? ` found ${red.length === 1 ? "a problem" : `${red.length} problems`}: ${red.join("; ")}.` : ":";
+  return stopped.kind !== "block" ? stopped : { kind: "block", result: parkOrRefuse(ctx, stopped.result.content, stopped.result, [...(ctx.asks ?? []), ...OVERRIDE], { forOwner: `${which}${found} ${reviewCardContext(op, review, ctx.approvalContext)}` }) };
 }
 
 function recordOverride(ctx: ToolCallContext, op: PublishOperation, review: PublishReview, grantId?: string): void {

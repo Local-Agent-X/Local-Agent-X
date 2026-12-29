@@ -4,6 +4,7 @@
 // secret is unapproved is not followed — the body is never re-sent there.
 // Drives the real tool against a scripted undici fetch.
 
+import { ownerYes } from "../tool-execution/owner-yes.test-helper.js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,6 +39,7 @@ vi.mock("undici", async (importActual) => {
 const { approvals } = vi.hoisted(() => ({ approvals: { answer: true, asked: [] as Array<{ context: string; args: Record<string, unknown> }> } }));
 vi.mock("../approval-manager.js", () => ({
   getApprovalManager: () => ({
+    callGrants: { runs: () => false },
     requestApprovalDetailed: async (opts: { context: string; args: Record<string, unknown> }) => {
       approvals.asked.push(opts);
       return approvals.answer ? { approved: true } : { approved: false, reason: "declined" };
@@ -177,7 +179,7 @@ describe("http_request — in an unattended run", () => {
   });
 
   it("the user's yes from the inbox sends it on the re-run, and the next run does not park", async () => {
-    const res = await cronRun({ _userGrant: "grant-1" });
+    const res = await cronRun({ _userGrant: ownerYes(["vault-secret"], "tc-cron") });
     expect(res.isError).toBeFalsy();
     expect(approvals.asked).toHaveLength(0);
     expect(sent.calls[0].headers.Authorization).toBe(`Bearer ${KEY}`);

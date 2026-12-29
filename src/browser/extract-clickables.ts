@@ -29,6 +29,10 @@ import { ROW_HELPERS } from "./ref-row.js";
 /** Where the extractor looks for controls that are not marked up as controls. */
 export const CLICKABLE_CANDIDATES = "i, svg, img, span, div, li, td, [class*=\"icon\"], [data-testid], [data-test], [data-qa], [data-cy]";
 
+/** What the page marks up as a control: every one of these is listed. */
+export const LISTED_CONTROLS = 'a, button, input, select, textarea, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="radio"], ' +
+  '[role="switch"], [role="option"], [role="treeitem"], [role="combobox"], [role="searchbox"], [role="textbox"], [contenteditable="true"], [onclick], [tabindex]:not([tabindex="-1"])';
+
 /** Largest box (CSS px, each side) a parent may have to be promoted as the
  *  click target of the icon inside it: a button-sized wrapper, never a row. */
 export const PROMOTE_MAX_PX = 120;

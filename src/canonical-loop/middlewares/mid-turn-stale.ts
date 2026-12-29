@@ -162,7 +162,7 @@ export const midTurnStaleMiddleware: CanonicalMiddleware = {
       const tool = state.recentDominantTools[0].split(":", 1)[0];
       logger.warn(`monotonous-action nudge: ${tool} dominated ${STALE_WINDOW} turns with no commit`);
       if (isWorkerOp(ctx)) return autonomousStrategyPivot(ctx, "monotonous-action");
-      return { kind: "nudge", message: spinNudge(tool), reason: "no-progress-spin" };
+      return { kind: "nudge", next: "either", message: spinNudge(tool), reason: "no-progress-spin" };
     }
 
     return { kind: "continue" };

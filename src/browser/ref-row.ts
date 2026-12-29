@@ -11,9 +11,10 @@
  * Strawberry). Both backends now keep only candidates in the named row, and
  * refuse when none is left: the agent re-reads the page instead of guessing.
  *
- * `rowContextInPage` and `rowMatches` run in the page. They close over nothing
- * (their source is spliced into in-page scripts and handed to Playwright's
- * evaluate), and use no free identifier but `document`.
+ * `rowContextInPage` and `rowMatches` run in the page. They are source text here,
+ * as every page script is: a function's own source is not what was written once a
+ * build step has been over it (tsx wraps the functions inside it in a helper the
+ * page does not have). They close over nothing but `document`.
  */
 
 /** The parts of a DOM element and its document these functions read; the
@@ -22,43 +23,44 @@ interface PageNode { nodeValue: string | null }
 interface PageElement extends PageNode {
   parentElement: PageElement | null;
   tagName: string;
-  ownerDocument: PageDocument | null;
+  ownerDocument: unknown;
   contains(other: PageNode): boolean;
 }
-interface PageDocument { createTreeWalker(root: PageElement, whatToShow: number): { nextNode(): PageNode | null } }
-declare const document: PageDocument;
+
+const ROW_CONTEXT = `(el) => {
+    const spaced = (node) => {
+      const pieces = [];
+      const walker = (node.ownerDocument || document).createTreeWalker(node, 4);
+      for (let t = walker.nextNode(); t && pieces.length < 40; t = walker.nextNode()) {
+        if (el.contains(t)) continue;
+        const s = (t.nodeValue || '').trim();
+        if (s) pieces.push(s);
+      }
+      return pieces.join(' ').replace(/\\s+/g, ' ').trim();
+    };
+    let node = el.parentElement;
+    for (let i = 0; i < 6 && node && node.tagName !== 'BODY'; i++) {
+      const rest = spaced(node);
+      if (rest.length >= 3) return rest.slice(0, 60);
+      node = node.parentElement;
+    }
+    return '';
+  }`;
+
+const ROW_MATCHES = `(row, want) => {
+    const norm = (s) => s.replace(/\\s+/g, ' ').trim().toLowerCase();
+    const a = norm(row), b = norm(want);
+    return a === b || (b.length >= 20 && a.length >= 20 && (a.startsWith(b) || b.startsWith(a)));
+  }`;
 
 /** The text of the nearest container that has some beyond the control's own:
  *  the row, card or list item the control sits in. Text pieces are joined by
  *  spaces, as a person reads the cells of a row. In-page. */
-export function rowContextInPage(el: PageElement): string {
-  const spaced = (node: PageElement): string => {
-    const pieces: string[] = [];
-    const walker = (node.ownerDocument || document).createTreeWalker(node, 4);
-    for (let t = walker.nextNode(); t && pieces.length < 40; t = walker.nextNode()) {
-      if (el.contains(t)) continue;
-      const s = (t.nodeValue || "").trim();
-      if (s) pieces.push(s);
-    }
-    return pieces.join(" ").replace(/\s+/g, " ").trim();
-  };
-  let node = el.parentElement;
-  for (let i = 0; i < 6 && node && node.tagName !== "BODY"; i++) {
-    const rest = spaced(node);
-    if (rest.length >= 3) return rest.slice(0, 60);
-    node = node.parentElement;
-  }
-  return "";
-}
+export const rowContextInPage = new Function("el", `return (${ROW_CONTEXT})(el);`) as (el: PageElement) => string;
 
 /** Whether a candidate's row is the row the ref named. A long row text may have
  *  been cut, so one that starts the other counts. In-page. */
-export function rowMatches(row: string, want: string): boolean {
-  const norm = (s: string): string => s.replace(/\s+/g, " ").trim().toLowerCase();
-  const a = norm(row);
-  const b = norm(want);
-  return a === b || (b.length >= 20 && a.length >= 20 && (a.startsWith(b) || b.startsWith(a)));
-}
+export const rowMatches = new Function("row", "want", `return (${ROW_MATCHES})(row, want);`) as (row: string, want: string) => boolean;
 
 /** The row a ref's name carries: what follows its last " · ", or "". */
 export function rowOfName(name: string): string {
@@ -68,6 +70,6 @@ export function rowOfName(name: string): string {
 
 /** Both in-page functions as script source, bound to these names. */
 export const ROW_HELPERS = `
-  const rowContext = ${rowContextInPage.toString()};
-  const rowMatches = ${rowMatches.toString()};
+  const rowContext = ${ROW_CONTEXT};
+  const rowMatches = ${ROW_MATCHES};
 `;

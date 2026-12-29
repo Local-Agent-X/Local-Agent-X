@@ -31,7 +31,7 @@ import { resolve } from "node:path";
 import type { PhaseOutcome, ToolCallContext } from "./context.js";
 import { CONTINUE, terminate } from "./context.js";
 import { writeTargets } from "./write-targets.js";
-import { blocked } from "../tools/result-helpers.js";
+import { blocked, tryLater } from "../tools/result-helpers.js";
 import { USER_HINTS } from "../types.js";
 import { policyRowOf } from "../tool-registry.js";
 import { readOp } from "../ops/op-store.js";
@@ -91,7 +91,7 @@ export async function runningBuildGate(ctx: ToolCallContext, facts: RunningBuild
   if (ctx.operationId && ofAutonomousBuild((facts.opOf ?? readOp)(ctx.operationId))) return CONTINUE;
   const hit = writeIntoRunningBuild(targets.map((t) => t.path), running);
   if (!hit) return CONTINUE;
-  const result = blocked(
+  const result = tryLater(blocked(
     `REFUSED: a build of ${hit.build.projectDir} is running (op ${hit.build.opId}), and its workers are writing that project. `
       + `This ${ctx.tc.name} call would write ${hit.path} beside them: two builders in the same files.`,
     {
@@ -101,6 +101,6 @@ export async function runningBuildGate(ctx: ToolCallContext, facts: RunningBuild
         + "answer to the build's next decision (build_next, then build_decide), or wait until the build has stopped and edit then. "
         + `The project's ${LEAD_FOLDER}/ folder stays yours to write, and reading files and running its checks are not affected.`,
     },
-  );
+  ), "A build is writing that project's files now. Try again once it has stopped.");
   return terminate(ctx, { rendered: "model", result, allowed: false });
 }

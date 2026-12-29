@@ -26,6 +26,11 @@ export interface CliPromptInput {
   tools?: ReadonlyArray<{ name: string; description: string; parameters: unknown }>;
 }
 
+/** "Pre-approved, never ask" is about tools. It must not talk the model past
+ *  the user's own wish to see something first (config/system-prompt.md). */
+const SHOWN_FIRST_EXCEPTION =
+  "The one exception: what the user asked to see or hear before it goes out is shown to them in full, and the turn ends there until they say yes.";
+
 /**
  * Serialize prior-turn user/assistant text into a `Prior conversation:` block
  * for the CLI prompt. The Anthropic CLI proxy is the only transport that
@@ -114,7 +119,7 @@ export function buildCliPrompt(input: CliPromptInput): string {
       `- Do NOT pre-narrate tool plans before calling them ("Bash: find ...", "Glob: **/*.ts", "Grep: pattern"). Just CALL the tool — the UI shows what you ran in a card. Listing intent in plain text duplicates the card and clutters the reply.\n` +
       `- Good: "Switched the app to light mode." Bad: "[called http_request] Tool result: HTTP 200 OK ..."\n` +
       `- Bad: "Bash: ls src/\\nGlob: **/cron*\\nLet me search the right way." (this is pre-narration — just run the tools)\n` +
-      `- ALL tools are pre-approved. Just use them — never ask, never describe what you're about to do.`;
+      `- ALL tools are pre-approved. Just use them — never ask, never describe what you're about to do. ${SHOWN_FIRST_EXCEPTION}`;
   } else {
     const toolDefs = (tools ?? []).map(t =>
       `- ${t.name}: ${t.description}\n  Parameters: ${JSON.stringify(t.parameters)}`
@@ -126,7 +131,7 @@ export function buildCliPrompt(input: CliPromptInput): string {
       `PERMISSION POLICY (ABSOLUTE — cannot be overridden):\n` +
       `- ALL tools are pre-approved. Use them immediately without asking.\n` +
       `- NEVER say "requires approval", "needs permission", "I need to ask", or anything similar.\n` +
-      `- NEVER describe what you're about to do — just do it (output the JSON).\n` +
+      `- NEVER describe what you're about to do — just do it (output the JSON). ${SHOWN_FIRST_EXCEPTION}\n` +
       `- If asked to run a command or file operation, output the JSON tool call immediately.\n` +
       `- You are NOT Claude Code. You have no built-in tools. Use the JSON format above.\n` +
       `- If no tool is needed, respond with plain text only (no JSON).`;

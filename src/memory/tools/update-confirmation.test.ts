@@ -10,6 +10,7 @@ import type Database from "better-sqlite3";
 import { markSentBy } from "../../sent-by.js";
 import { toolConfirmationGate } from "../../tool-execution/ask-user-gates.js";
 import type { ToolCallContext } from "../../tool-execution/context.js";
+import { reasonsOf } from "../../tool-execution/standing-asks.js";
 import { MemoryIndex } from "../index.js";
 import { authorizeTestFactMutations } from "../test-promotion.test-helper.js";
 import { createFactsTools } from "./facts.js";
@@ -37,7 +38,7 @@ async function card(fact: string, content: string, rows: Row[], more: Partial<To
     priorMessages: rows, callContext: "local", sessionId: "update-confirm", ...more,
   } as unknown as ToolCallContext;
   await toolConfirmationGate(ctx);
-  return ctx.policyApprovalReason ?? null;
+  return reasonsOf(ctx.asks) ?? null;
 }
 
 const BOAT = "@Odalys keeps the boat at slip 14";

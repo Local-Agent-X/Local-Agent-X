@@ -23,7 +23,7 @@
 
 import { getHeapStatistics } from "node:v8";
 import type { ToolResult } from "../types.js";
-import { blocked } from "../tools/result-helpers.js";
+import { blocked, tryLater } from "../tools/result-helpers.js";
 import { isRunControl } from "../tool-registry.js";
 
 /** The two v8.getHeapStatistics fields the guard reads. */
@@ -115,14 +115,14 @@ export function heapRefusalMessage(p: HeapPressure): string {
 // so tool_end, telemetry, and the model-facing header all match every other
 // pre-dispatch block.
 export function heapRefusalResult(p: HeapPressure): ToolResult {
-  return blocked(heapRefusalMessage(p), {
+  return tryLater(blocked(heapRefusalMessage(p), {
     layer: "heap-guard",
     recovery: `No further tool calls will run until server memory frees (heap at ${p.usedMb}/${p.limitMb} MB). ` +
       "Do not retry or switch tools — summarize what you already have and finish the turn; " +
       "if you must ask something, use ask_user.",
     userHint: "The server is nearly out of memory holding this conversation's tool results, so I've stopped " +
       "making tool calls for now — I'll finish from what I already have.",
-  });
+  }), "LAX is short of memory right now. Try again in a minute.");
 }
 
 // Test seam: swap the v8 source so guard tests are deterministic. Pass null

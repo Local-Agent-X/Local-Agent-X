@@ -140,7 +140,7 @@ var laxRooms = (function () {
     if (typeof apiFetch !== 'function' || !window.laxPersonalAgents) return;
     var u = ui();
     var box = u.card(room ? room.title + ' settings' : 'New room');
-    box.appendChild(u.el('div', 'collab-card-note', 'Give the room a goal and your main agent leads it: it works out what the job needs, asks your agents, and brings in helpers (a Researcher, a Designer, …) when none of yours fits; you can keep a helper as an agent of your own. Write @ and an agent\u2019s name to ask one directly. Each agent keeps its own rules: anything it would send, post or delete waits for your yes.'));
+    box.appendChild(u.el('div', 'collab-card-note', 'Give the room a goal and your main agent leads it: it works out what the job needs, asks your agents, and brings in helpers (a Researcher, a Designer, …) when none of yours fits; you can keep a helper as an agent of your own. Write @ and an agent\u2019s name to ask one directly. Each agent keeps the rules you set for it.'));
     var name = u.field(box, 'Name', u.input(room ? room.title : '', 'Shop week', 80));
     var goal = u.field(box, 'Goal', u.area(room ? room.goal : '', 'Get the shop ready for Saturday\u2019s sale', 3, 2000));
     var members = agentPicker(box, room ? room.members : []);

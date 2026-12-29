@@ -10,6 +10,7 @@
 import { addressesIn } from "../data-lineage/private-content.js";
 import { destinationSpecsOf } from "../tool-registry.js";
 import { resolveSttProviderName } from "../voice/stt-providers/index.js";
+import { quotedName } from "./card-words.js";
 import type { DestinationSpec } from "../tool-policy/tool-policies.types.js";
 
 export type Destination =
@@ -96,7 +97,7 @@ export function describeDestination(d: Destination): string {
   switch (d.kind) {
     case "email": return d.address;
     case "site": return d.host;
-    case "app": return d.title ? `${d.name} ("${d.title.slice(0, 80)}")` : d.name;
+    case "app": return d.title ? `${d.name} (${quotedName(d.title.slice(0, 80))})` : d.name;
     case "service": return d.name;
     case "chat": return d.id ? `${d.app} chat ${d.id}` : `your ${d.app} chat`;
     case "unknown": return d.label;

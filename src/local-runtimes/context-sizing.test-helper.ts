@@ -28,6 +28,40 @@ export const QWEN3_8B_INFO: Record<string, unknown> = {
   "qwen3.embedding_length": 4096,
 };
 
+/** muse-glimmer-1.5:30b as Ollama 0.40.26 describes it (2026-12-28): one layer
+ *  in four attends in full, the rest over a 2,048-token window. */
+export const MUSE_GLIMMER_30B_INFO: Record<string, unknown> = {
+  "general.architecture": "muse-glimmer",
+  "muse-glimmer.attention.head_count": 32,
+  "muse-glimmer.attention.head_count_kv": 2,
+  "muse-glimmer.attention.key_length": 128,
+  "muse-glimmer.attention.value_length": 128,
+  "muse-glimmer.attention.sliding_window": 2_048,
+  "muse-glimmer.attention.sliding_window_pattern": Array.from({ length: 52 }, (_, i) => i % 4 !== 3),
+  "muse-glimmer.block_count": 52,
+  "muse-glimmer.context_length": 1_048_576,
+  "muse-glimmer.embedding_length": 6_656,
+};
+/** Its /api/tags size. */
+export const WEIGHTS_MUSE_30B = 19_234_564_765;
+
+/** qwen4:35b-a3b-q4_K_M, same runtime and day: 10 attention layers and a draft
+ *  layer that attends too, each with a sparse-attention index. */
+export const QWEN4_35B_A3B_INFO: Record<string, unknown> = {
+  "general.architecture": "qwen4exp",
+  "qwen4exp.attention.head_count": 16,
+  "qwen4exp.attention.head_count_kv": 2,
+  "qwen4exp.attention.indexer.head_count": 4,
+  "qwen4exp.attention.indexer.key_length": 128,
+  "qwen4exp.attention.key_length": 256,
+  "qwen4exp.attention.value_length": 256,
+  "qwen4exp.attention.recurrent_layers": Array.from({ length: 41 }, (_, i) => i % 4 !== 3 && i !== 40),
+  "qwen4exp.block_count": 41,
+  "qwen4exp.context_length": 1_048_576,
+  "qwen4exp.embedding_length": 2_048,
+  "qwen4exp.full_attention_interval": 4,
+};
+
 /** nvidia-smi memory.total for the RTX 5090 on the reference box: 32607 MiB. */
 export const RTX_5090: GpuMemory = { name: "NVIDIA GeForce RTX 5090", totalBytes: 32_607 * 1024 * 1024, source: "measured" };
 

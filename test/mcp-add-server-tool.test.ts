@@ -8,6 +8,7 @@
  */
 
 import { afterEach, describe, it, expect, vi } from "vitest";
+import { reasonsOf, type Ask } from "../src/tool-execution/standing-asks.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -165,10 +166,10 @@ describe("mcp_add_server — a remote server", () => {
     const { MCPManager } = await import("../src/mcp-client/index.js");
     const { mcpAddServerGate } = await import("../src/tools/mcp-admin-tools.js");
     const args = { name: "puny", url: new URL("https://gіthub.com/mcp?x=1#top").href, headers: { "X-Team": "core" } };
-    const ctx: { tc: { id: string; name: string; arguments: string }; args: Record<string, unknown>; policyApprovalReason?: string } =
+    const ctx: { tc: { id: string; name: string; arguments: string }; args: Record<string, unknown>; asks?: Ask[] } =
       { tc: { id: "tc-puny", name: "mcp_add_server", arguments: JSON.stringify(args) }, args };
     mcpAddServerGate(ctx);
-    const carded = /\nAddress: (\S+)\n/.exec(ctx.policyApprovalReason ?? "")?.[1];
+    const carded = /\nAddress: (\S+)\n/.exec(reasonsOf(ctx.asks) ?? "")?.[1];
     expect((await tool.execute(args)).isError).toBeFalsy();
     const row = MCPManager.getInstance().getServers().find(s => s.name === "puny");
     expect(row?.kind).toBe("remote");

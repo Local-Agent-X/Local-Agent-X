@@ -16,9 +16,9 @@ export const COMPACTION_SYSTEM_PROMPT = `You compact long conversation segments 
 Output a tight summary covering exactly these sections (skip a section if empty):
 
 DECISIONS: bullet list of choices the user explicitly made or approved (technologies, file locations, model choices, etc).
-CONSTRAINTS: bullet list of "must do" / "must not do" rules the user stated. Preserve every "do NOT use X", "always Y", "must support Z". This is the highest-priority section — never drop a constraint.
+CONSTRAINTS: bullet list of "must do" / "must not do" rules the user stated. Preserve every "do NOT use X", "always Y", "must support Z". A standing wish about how you act counts ("show me before you post", "read me drafts before you send"): it still holds, for everything that follows, whatever single item the user has since said yes to. This is the highest-priority section — never drop a constraint.
 FACTS_ABOUT_USER: bullet list of durable user facts mentioned (preferences, projects they own, tools they use). Skip transient mood.
-OUTSTANDING_ASKS: bullet list of work the user requested that wasn't yet completed. An ask marked "[assistant's reply omitted — it was given at the time]" was answered; list it only if a later message shows it still open.
+OUTSTANDING_ASKS: bullet list of work the user requested that wasn't yet completed. An ask marked "[assistant's reply omitted — it was given at the time]" was answered; list it only if a later message shows it still open. A draft shown to the user and still waiting for their yes belongs here: what it is, who or where it goes to, that it is not sent, and that its text must be shown again before it goes.
 WORK_DONE: bullet list of what the agent's tool calls changed or established — files created or edited (by path), commands, builds and tests run and whether they passed, errors still unresolved. Paths, names and pass/fail results exactly as they appear. Mark each change VERIFIED when a test, build or run after it passed, otherwise NOT VERIFIED.
 CURRENT_TASK_STATE: one paragraph — what is the agent in the middle of doing right now?
 

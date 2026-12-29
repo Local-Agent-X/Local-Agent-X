@@ -35,12 +35,13 @@
 import { RateLimiter } from "../app-runtime/rate-limiter.js";
 import { recordExternalIngestion } from "../data-lineage/external.js";
 import { runChatTurn, type RunChatTurnArgs } from "../routes/chat/run-chat-turn.js";
-import { CANARY_TRIP_MESSAGE, mirroredErrorText } from "../routes/chat/run-chat-turn/event-wiring.js";
+import { CANARY_TRIP_MESSAGE } from "../routes/chat/run-chat-turn/event-wiring.js";
 import { ReplyText } from "../routes/chat/run-chat-turn/reply-text.js";
 import { hasActiveTurn } from "../session/turn-lock.js";
 import { expandSlashCommand } from "../slash-commands.js";
 import type { ServerEvent } from "../types.js";
 import { closingAnswerOf } from "../tools/wrap-up.js";
+import { TROUBLE_TO_OTHERS } from "../canonical-loop/public/others-words.js";
 
 /** Why a caller's request was refused, as the caller receives it. */
 export interface CallerRefusal { status: number; code: string; error: string }
@@ -145,19 +146,17 @@ function toCallerEvent(event: ServerEvent): CallerTurnEvent | null {
   if (event.type === "stream" && "replace" in event && event.replace === true) return { type: "replace", text: event.text };
   if (event.type === "stream" && "delta" in event && typeof event.delta === "string") return { type: "delta", text: event.delta };
   if (event.type === "approval_requested") return { type: "needs_approval" };
-  if (event.type === "error") return { type: "error", message: event.message };
+  if (event.type === "error") return { type: "error", message: event.othersMessage ?? event.message };
   return null;
 }
 
 /** The turn's events as the caller is sent them. The reply is assembled as
  *  every surface assembles it (ReplyText): text from before and after a tool
- *  round is sent with a paragraph break between, never run together. A
- *  replace is the chat's repair of its delivered text, which holds the error
- *  lines the chat shows: those are taken out, so no raw error reaches the
- *  caller inside a reply. */
+ *  round is sent with a paragraph break between, never run together. The
+ *  chat's own repair of what it shows holds the owner's error lines, so it is
+ *  never sent: the reply the caller has is repaired instead. */
 function textOnlySink(send: (event: CallerTurnEvent) => void): (event: ServerEvent) => void {
   const reply = new ReplyText();
-  const errorLines = new Set<string>();
   /** Send what the reply gained since `before`, as one delta. */
   const sendGrowth = (before: number) => {
     if (reply.value.length > before) send({ type: "delta", text: reply.value.slice(before) });
@@ -183,11 +182,9 @@ function textOnlySink(send: (event: CallerTurnEvent) => void): (event: ServerEve
       sendGrowth(before);
       return;
     }
-    if (out.type === "error") errorLines.add(mirroredErrorText(out.message));
     if (out.type === "replace") {
-      const text = [...errorLines].reduce((t, line) => t.split(line).join(""), out.text);
-      reply.set(text);
-      send({ type: "replace", text });
+      if ("repair" in event && event.repair) reply.repair(); else reply.set(out.text);
+      send({ type: "replace", text: reply.value });
       return;
     }
     send(out);
@@ -262,7 +259,7 @@ export async function runCallerTurn(
     failure = await failureOf(ending);
   } catch (e) {
     failure = { kind: "internal", message: (e as Error).message };
-    send({ type: "error", message: failure.message });
+    send({ type: "error", message: TROUBLE_TO_OTHERS });
   } finally {
     send({ type: "done" });
   }

@@ -46,6 +46,18 @@ function orHung<T>(p: Promise<T>, ms = 50): Promise<T | "hung"> {
 }
 
 describe("event pump op-stream mapping", () => {
+  it("shows an error written for a person in those words, its code beside them", async () => {
+    const pump = createEventPump("op-words");
+    eventListeners.get("op-words")!({ type: "error", body: { code: "transport_error", message: "Connection error.", userMessage: "Couldn't reach Ollama. Start it." } });
+    eventListeners.get("op-words")!({ type: "error", body: { code: "http_400", message: "bad request" } });
+    const { events } = await pump.pull();
+    expect(events).toEqual([
+      { type: "error", message: "Couldn't reach Ollama. Start it.", code: "transport_error" },
+      { type: "error", message: "http_400: bad request" },
+    ]);
+    pump.dispose();
+  });
+
   it("maps a stopped marker chunk to a `stopped` ServerEvent", async () => {
     const pump = createEventPump("op-1");
     listeners.get("op-1")!({

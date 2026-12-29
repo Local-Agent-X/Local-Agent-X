@@ -177,9 +177,10 @@ describe("a provider's refused request", () => {
   // down, so the turn loop fails it fast instead of waiting it out
   // (turn-loop/provider-recovery-ladder.ts). fetch says it only in its cause.
   describe.each(Object.keys(WIRES) as Wire[])("on %s, a refused connection", (wire) => {
-    async function refusedAt(address: string): Promise<ErrorEvent | undefined> {
+    const refusedAt = (address: string) =>
+      failsWith(Object.assign(new Error(`connect ECONNREFUSED ${address}:11434`), { code: "ECONNREFUSED", address, port: 11434, syscall: "connect" }));
+    async function failsWith(socket: Error): Promise<ErrorEvent | undefined> {
       const { withTransportRetry } = await import("./transport-retry.js");
-      const socket = Object.assign(new Error(`connect ECONNREFUSED ${address}:11434`), { code: "ECONNREFUSED", address, port: 11434, syscall: "connect" });
       vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed", { cause: socket }); }));
       let event: ErrorEvent | undefined;
       for await (const ev of withTransportRetry(() => streamOf(wire), { label: wire, delay: async () => {} })) {
@@ -192,10 +193,15 @@ describe("a provider's refused request", () => {
       expect(await refusedAt("127.0.0.1")).toMatchObject({ type: "error", refusedOnLoopback: true });
     });
 
-    it("at a remote address does not", async () => {
+    it("at a remote address does not: it is unreachable", async () => {
       const event = await refusedAt("203.0.113.7");
-      expect(event).toMatchObject({ type: "error" });
+      expect(event).toMatchObject({ type: "error", unreachable: true });
       expect(event?.refusedOnLoopback).toBeUndefined();
+    });
+
+    it("a name that does not resolve is unreachable too, and a connection that dropped is not", async () => {
+      expect(await failsWith(Object.assign(new Error("getaddrinfo ENOTFOUND api.example.test"), { code: "ENOTFOUND", syscall: "getaddrinfo" }))).toMatchObject({ type: "error", unreachable: true });
+      expect((await failsWith(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET", syscall: "read" })))?.unreachable).toBeUndefined();
     });
   });
 

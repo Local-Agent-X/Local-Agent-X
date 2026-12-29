@@ -6,8 +6,8 @@ import { _resetContextSizingForTests, appliedContext, contextSizingRecord, ensur
 import { CONTENTION_COOLDOWN_MS, observeChatResidency } from "./context-sizing-adapt.js";
 import { estimateResidentBytes } from "./context-sizing-core.js";
 import { ContextSizingStore } from "./context-sizing-store.js";
-import { CHECK_EVERY_MS, _resetTenantChecksForTests, fitAroundOtherPrograms } from "./context-sizing-tenants.js";
-import { EMBEDDER_VRAM, fakeFetchJson, referenceRuntime, RTX_5090 } from "./context-sizing.test-helper.js";
+import { CHECK_EVERY_MS, _resetTenantChecksForTests, fitAroundOtherPrograms, settledContext, type TenantDeps } from "./context-sizing-tenants.js";
+import { EMBEDDER_VRAM, fakeFetchJson, MUSE_GLIMMER_30B_INFO, referenceRuntime, RTX_5090, WEIGHTS_MUSE_30B } from "./context-sizing.test-helper.js";
 
 const ROOT = "http://127.0.0.1:11434";
 const MODEL = "qwen3.6:27b";
@@ -23,9 +23,9 @@ const embedder = { name: "mxbai-embed-large:latest", size: EMBEDDER_VRAM, size_v
 async function check(others: number, rows: Array<{ name: string; size: number; size_vram: number; context_length?: number }>): Promise<void> {
   const record = contextSizingRecord(ROOT, MODEL)!;
   const ollama = rows.reduce((sum, r) => sum + (r.name === MODEL
-    ? estimateResidentBytes(record.weightsBytes!, record.kvBytesPerToken!, r.context_length ?? 0)
+    ? estimateResidentBytes(record.weightsBytes!, record.kvBytesPerToken!, r.context_length ?? 0, record.kvFixedBytes ?? 0)
     : r.size_vram), 0);
-  await fitAroundOtherPrograms(ROOT, MODEL, { ps: async () => ({ models: rows }), gpuUsed: async () => ollama + others, now: () => now });
+  await fitAroundOtherPrograms(ROOT, MODEL, { ps: async () => ({ models: rows }), gpuUsed: async () => ollama + others, ollamaVram: async () => ollama, now: () => now });
 }
 
 beforeEach(async () => {
@@ -68,7 +68,7 @@ describe("fitAroundOtherPrograms", () => {
     expect(contextSizingRecord(ROOT, MODEL)?.numCtx).toBe(sized); // the decision itself is untouched
     // What it chose fits beside them: weights + KV + the others + slack on the card.
     const record = contextSizingRecord(ROOT, MODEL)!;
-    expect(estimateResidentBytes(record.weightsBytes!, record.kvBytesPerToken!, reduced) + EMBEDDER_VRAM + 8 * GIB + GIB)
+    expect(estimateResidentBytes(record.weightsBytes!, record.kvBytesPerToken!, reduced, record.kvFixedBytes ?? 0) + EMBEDDER_VRAM + 8 * GIB + GIB)
       .toBeLessThanOrEqual(RTX_5090.totalBytes);
   });
 
@@ -97,7 +97,7 @@ describe("fitAroundOtherPrograms", () => {
     await check(8 * GIB, [embedder]);
     const reduced = appliedContext(ROOT, MODEL)!;
     const record = contextSizingRecord(ROOT, MODEL)!;
-    const atReduced = estimateResidentBytes(record.weightsBytes!, record.kvBytesPerToken!, reduced);
+    const atReduced = estimateResidentBytes(record.weightsBytes!, record.kvBytesPerToken!, reduced, record.kvFixedBytes ?? 0);
     const reply = (others: number) => observeChatResidency(ROOT, MODEL, {
       ps: async () => ({ models: [{ name: MODEL, size: atReduced, size_vram: atReduced, context_length: reduced }, embedder] }),
       gpuUsed: async () => atReduced + EMBEDDER_VRAM + others,
@@ -113,5 +113,105 @@ describe("fitAroundOtherPrograms", () => {
     now += CONTENTION_COOLDOWN_MS;
     await reply(1 * GIB);
     expect(appliedContext(ROOT, MODEL)).toBe(sized);
+  });
+});
+
+describe("a model that is still loading is not another program (live 2026-12-28)", () => {
+  const MUSE = "muse-glimmer-1.5:30b";
+  const DESKTOP = 3.3 * GIB;
+  let museSized: number;
+  let used: number;
+  let ollama: number | null;
+  let rows: unknown[];
+  let measured: number;
+
+  const tenants = (): Partial<TenantDeps> => ({
+    ps: async () => ({ models: rows }),
+    gpuUsed: async () => used,
+    ollamaVram: async () => { measured++; return ollama; },
+    now: () => now,
+  });
+
+  beforeEach(async () => {
+    measured = 0;
+    const runtime = referenceRuntime();
+    runtime.models.push({ name: MUSE, size: WEIGHTS_MUSE_30B, digest: "sha256:muse", info: MUSE_GLIMMER_30B_INFO });
+    await ensureContextDecision(ROOT, MUSE, {
+      deps: {
+        fetchJson: fakeFetchJson(runtime), gpu: async () => RTX_5090,
+        store: new ContextSizingStore(join(dir, "local-context-sizing.json")),
+        backgroundModels: async () => ["mxbai-embed-large"], kvCacheType: () => null, now: () => now,
+      },
+    });
+    museSized = appliedContext(ROOT, MUSE)!;
+    // The reading that cut the window to 32,768: /api/ps empty, 18.8 GB on the
+    // card, all but the desktop's share of it Ollama's own runner.
+    rows = [];
+    used = 18.8e9;
+    ollama = used - 1.5 * GIB;
+  });
+
+  it("keeps its window while /api/ps does not list it yet", async () => {
+    await fitAroundOtherPrograms(ROOT, MUSE, tenants());
+    expect(measured).toBe(1);
+    expect(appliedContext(ROOT, MUSE)).toBe(museSized);
+  });
+
+  it("is left alone when Ollama's processes cannot be measured", async () => {
+    ollama = null;
+    await fitAroundOtherPrograms(ROOT, MUSE, tenants());
+    expect(appliedContext(ROOT, MUSE)).toBe(museSized);
+  });
+
+  it("still makes room for what the others really hold, and never for its own weights", async () => {
+    used = 18.8e9;
+    ollama = used - DESKTOP;
+    await fitAroundOtherPrograms(ROOT, MUSE, tenants());
+    const fitted = appliedContext(ROOT, MUSE)!;
+    expect(fitted).toBeLessThan(museSized);
+    expect(fitted).toBeGreaterThan(500_000);
+  });
+
+  it("does not charge a model that unloads between the readings to anyone", async () => {
+    // Read: 18.8 GB. By the time the processes are measured it is gone.
+    let reads = 0;
+    await fitAroundOtherPrograms(ROOT, MUSE, { ...tenants(), gpuUsed: async () => (reads++ === 0 ? used : 1.5 * GIB), ollamaVram: async () => 0 });
+    expect(appliedContext(ROOT, MUSE)).toBe(museSized);
+  });
+
+  it("steps down on the estimate when nothing can be measured but the model is listed, as before", async () => {
+    ollama = null;
+    rows = [{ name: MUSE, size: 3.3e9, size_vram: 3.3e9, context_length: museSized }];
+    used = RTX_5090.totalBytes - 0.2 * GIB;
+    await fitAroundOtherPrograms(ROOT, MUSE, tenants());
+    expect(appliedContext(ROOT, MUSE)).toBeLessThan(museSized);
+  });
+
+  it("measures the processes only once a step-down is due", async () => {
+    used = 1.5 * GIB;
+    await fitAroundOtherPrograms(ROOT, MUSE, tenants());
+    expect(measured).toBe(0);
+  });
+
+  it("a load that asks while the check is running waits for its answer", async () => {
+    used = 18.8e9;
+    let finish!: (bytes: number) => void;
+    const slow = { ...tenants(), ollamaVram: () => new Promise<number>((resolve) => { finish = resolve; }) };
+    const first = fitAroundOtherPrograms(ROOT, MUSE, slow);
+    let secondDone = false;
+    const second = fitAroundOtherPrograms(ROOT, MUSE, tenants()).then(() => { secondDone = true; });
+    await expect.poll(() => typeof finish).toBe("function");
+    expect(secondDone).toBe(false);
+    finish(used - DESKTOP);
+    await Promise.all([first, second]);
+    expect(measured).toBe(0); // the second asked nothing of its own
+    expect(appliedContext(ROOT, MUSE)).toBeLessThan(museSized);
+  });
+});
+
+describe("settledContext", () => {
+  it("leaves the context to the runtime when nothing decides one", async () => {
+    // An unreachable endpoint: no decision, so no size.
+    expect(await settledContext("http://127.0.0.1:9", "nothing:1b", 1_000)).toBeUndefined();
   });
 });

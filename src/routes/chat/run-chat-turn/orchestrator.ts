@@ -27,6 +27,7 @@ import { sentByStarter } from "../../../session/sent-by-starter.js";
 import { isSlashCommandExpansion } from "../../../slash-commands.js";
 import { isListedChat } from "../../../session/remove.js";
 import { nameChatAtFirstMessage, titleFromFirstMessage } from "../../../session/chat-title.js";
+import { TROUBLE_TO_OTHERS } from "../../../canonical-loop/public/others-words.js";
 
 const logger = createLogger("routes.chat.run-turn");
 
@@ -128,24 +129,30 @@ async function historyAfterSalvage(session: Session, model: string): Promise<Cha
   }
 }
 
+/** Why a turn may not start, to the owner and to anyone else. */
+interface RefusedTurn { message: string; othersMessage: string }
+const toAnyone = (message: string): RefusedTurn => ({ message, othersMessage: message });
+const BUSY_CONVERSATION = "This conversation is busy with another turn.";
+
 /** Take the session's turn slot for this turn, or say why it may not. A turn
  *  with the caller's own controller (RunChatTurnArgs.turnAbort) replaces
  *  none: stopped before it took the slot, it takes none, and a turn already
  *  there refuses it (with none there, tryAcquireOrReplace takes the slot
  *  before it awaits). Any other turn replaces one there that has not
  *  committed; a committing one refuses it. */
-async function takeTurnSlot(sessionId: string, turnAbort: AbortController, ownController: boolean, origin: string): Promise<AcquireDecision | string> {
+async function takeTurnSlot(sessionId: string, turnAbort: AbortController, ownController: boolean, origin: string): Promise<AcquireDecision | RefusedTurn> {
   const { awaitFinishingTurn, hasActiveTurn, tryAcquireOrReplace } = await import("../../../session/turn-lock.js");
   // A turn that is only saving is no longer busy: wait out its save first.
   if (ownController) await awaitFinishingTurn(sessionId);
-  if (ownController && turnAbort.signal.aborted) return "This turn was stopped before it started.";
-  if (ownController && hasActiveTurn(sessionId)) return "This conversation is busy with another turn.";
+  if (ownController && turnAbort.signal.aborted) return toAnyone("This turn was stopped before it started.");
+  if (ownController && hasActiveTurn(sessionId)) return toAnyone(BUSY_CONVERSATION);
   const decision = await tryAcquireOrReplace(sessionId, turnAbort, origin);
   if (decision.allowed) return decision;
   const prev = decision.previous!;
-  return `Your previous request is still running (started ${Math.round(prev.elapsedMs / 1000)}s ago, ` +
+  const message = `Your previous request is still running (started ${Math.round(prev.elapsedMs / 1000)}s ago, ` +
     `iteration ${prev.iteration}, last action ${prev.lastToolName || "in progress"}). ` +
     `Cancel it first or wait for it to finish.`;
+  return { message, othersMessage: BUSY_CONVERSATION };
 }
 
 /** Stamp the chat's current project onto the session so agent_* tool
@@ -237,11 +244,11 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
   // browser shows a spinner optimistically on send, so without a direct push it
   // spins forever. chatWs.emit → broadcastToSession reaches the session room
   // regardless of active-chat state, so route error+done there on the WS path.
-  const emitTurnError = (msg: string) => {
-    emitSse({ type: "error", message: msg });
+  const emitTurnError = ({ message, othersMessage }: RefusedTurn) => {
+    emitSse({ type: "error", message, othersMessage });
     emitSse({ type: "done", usage: ZERO_USAGE } as ServerEvent);
     if (!sseSink) {
-      ctx.chatWs.emit(sessionId, { type: "error", message: msg });
+      ctx.chatWs.emit(sessionId, { type: "error", message, othersMessage });
       ctx.chatWs.emit(sessionId, { type: "done", usage: ZERO_USAGE } as ServerEvent);
     }
     doneEmitted = true;
@@ -281,7 +288,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
 
     // A chosen provider with no working sign-in ends the turn here (sign-in-refusal.ts).
     const refusal = signInRefusal(prepared, channel);
-    if (refusal) return emitTurnError(refusal);
+    if (refusal) return emitTurnError({ message: refusal, othersMessage: TROUBLE_TO_OTHERS });
 
     const providerSwitch = prepared.providerSwitch;
     // Tell the client which provider+model this turn is ACTUALLY running on.
@@ -345,7 +352,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
     // Refused: surface why on whatever transport is live WITHOUT calling
     // startChat, so a running turn's active-chat entry (and its
     // stoppability) is left untouched.
-    if (typeof decision === "string") return emitTurnError(decision);
+    if ("message" in decision) return emitTurnError(decision);
     lockHeld = true;
     // Committed: the lock is ours and the model turn below is going to run.
     announceProvider();
@@ -376,7 +383,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
     if (result.doneEmitted) doneEmitted = true;
     return;
   } catch (e) {
-    emitTurnError(safeErrorMessage(e));
+    emitTurnError({ message: safeErrorMessage(e), othersMessage: TROUBLE_TO_OTHERS });
   } finally {
     await windDownTurn({
       sessionId, session, ctx, emitSse, releaseTurnLock,

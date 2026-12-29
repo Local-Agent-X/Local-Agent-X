@@ -11,6 +11,14 @@
 // Dismiss is soft: the record stays (hidden) until pruned, so a producer that
 // repeats the same keyed item does not resurrect what the user waved off. A
 // repeat whose content changed is a new occurrence and reopens it.
+//
+// An approval's id names its words. What it asks never changes under an id: a
+// changed repeat, the same call asked again after an answer, and the user's own
+// edit each get a new id, and the old one stops taking answers. The same
+// request from a later run of the same job is not a change: the open item keeps
+// its id, takes that run's session, and is not news. A client sends
+// back only the id it showed, so a yes sent from a stale screen, or sent twice,
+// can't land on words that person never read.
 
 import { randomBytes } from "node:crypto";
 import { createJsonStore } from "../util/json-store.js";
@@ -28,11 +36,16 @@ export interface PostResult {
   created: boolean;
   /** False when a keyed repeat matched the stored content exactly. */
   changed: boolean;
+  /** The open approval this one took the place of: gone from every screen. */
+  replaced?: string;
 }
 
 export interface InboxStore {
   /** Visible items (not dismissed): needs-you first, then newest first. */
   list(): StoredInboxItem[];
+  /** Every approved call some process was running, hidden items included, and
+   *  whether it got as far as a result (an item keyed `resultKey` of its id). */
+  running(resultKey: (id: string) => string): Array<{ item: StoredInboxItem; reported: boolean }>;
   /** Any stored item by id, dismissed included. */
   get(id: string): StoredInboxItem | undefined;
   counts(): InboxCounts;
@@ -58,24 +71,27 @@ export interface InboxStore {
   resolveWhere(match: (item: StoredInboxItem) => boolean): number;
   /** Answer an open approval: resolves it with `resolution` in the same
    *  read-modify-write that checks it is still open, so of two answers to one
-   *  item exactly one gets "claimed" and its call runs at most once. */
-  claimApproval(id: string, resolution: InboxResolution): ApprovalClaim;
-  /** Change an open parked call before the user answers it: Error 0x80070006: The handle is invalid. gives the
-   *  new arguments, body and key, or null to refuse. The item, or null when it
-   *  is not an open parked call or Error 0x80070006: The handle is invalid. refused. The arguments the run
-   *  parked are kept the first time. */
+   *  item exactly one gets "claimed" and its call runs at most once.
+   *  `runningIn` names the process about to run it, saved with the answer. */
+  claimApproval(id: string, resolution: InboxResolution, runningIn?: string): ApprovalClaim;
+  /** The approved call has reported, or waits again: forget who ran it. */
+  finishedRunning(id: string): void;
+  /** Change an open parked call before the user answers it: `edit` gives the
+   *  changed call, its body and key, or null to refuse. The changed draft, under
+   *  its new id, or null when it is not an open parked call or `edit` refused.
+   *  The arguments the run parked are kept the first time. */
   editDraft(id: string, edit: (item: StoredInboxItem & { deferredCall: DeferredCallRecord }) => DraftEdit | null): StoredInboxItem | null;
 }
 
 export interface DraftEdit {
-  args: Record<string, unknown>;
+  call: DeferredCallRecord;
   body: string;
   key: string;
 }
 
 export type ApprovalClaim =
   | { kind: "claimed"; item: StoredInboxItem }
-  | { kind: "missing" | "not-approval" | "answered" };
+  | { kind: "missing" | "not-approval" | "answered" | "changed" };
 
 export function isPinned(item: StoredInboxItem): boolean {
   return item.needsYou && item.resolvedAt === undefined && item.dismissedAt === undefined;
@@ -109,6 +125,18 @@ function newId(now: number): string {
   return `inb_${now.toString(36)}_${randomBytes(4).toString("hex")}`;
 }
 
+/** Put an approval that reads differently in the place of `old`: an item of its
+ *  own, with an id nobody has answered. An open `old` leaves every screen; an
+ *  answered one stays as the record of that answer. */
+function newVersion(items: StoredInboxItem[], old: StoredInboxItem, item: StoredInboxItem, now: number): PostResult {
+  const wasOpen = isPinned(old);
+  delete old.key;
+  old.replacedBy = item.id;
+  if (wasOpen) old.dismissedAt = now;
+  items.push(item);
+  return { item, created: true, changed: true, ...(wasOpen ? { replaced: old.id } : {}) };
+}
+
 /** `next` is the normalized form fromInput produced, so an empty link or
  *  action list compares equal to an absent one. */
 function sameContent(item: StoredInboxItem, next: ReturnType<typeof fromInput>): boolean {
@@ -119,6 +147,18 @@ function sameContent(item: StoredInboxItem, next: ReturnType<typeof fromInput>):
     && JSON.stringify(item.deferredCall ?? null) === JSON.stringify(next.deferredCall ?? null)
     && item.liveApprovalId === next.liveApprovalId
     && item.appChatRequest?.appId === next.appChatRequest?.appId;
+}
+
+/** The same request to the person, whichever run of the job made it: what they
+ *  read and what a yes would run are equal, and only the run is another: its
+ *  session, its name for the task (the title says it where the person sees
+ *  one), and for a personal agent's job the folder made for that run. */
+function sameRequest(item: StoredInboxItem, next: ReturnType<typeof fromInput>): boolean {
+  const { deferredCall: was } = item;
+  const { deferredCall: now } = next;
+  if (!was || !now) return false;
+  const anyRun = (call: DeferredCallRecord) => ({ ...call, sessionId: undefined, opId: undefined, runId: undefined, jobLabel: "", pin: undefined, ...(call.agentJob ? { workRoot: undefined } : {}) });
+  return sameContent({ ...item, link: undefined, deferredCall: anyRun(was) }, { ...next, link: undefined, deferredCall: anyRun(now) });
 }
 
 function fromInput(input: InboxInput): Omit<StoredInboxItem, "id" | "createdAt"> {
@@ -178,6 +218,11 @@ export function createInboxStore(filePath: string, clock: () => number = Date.no
 
   return {
     list: () => sortForDisplay(visible(load())),
+    running: (resultKey) => {
+      const items = load();
+      return items.filter((item) => item.runningIn !== undefined)
+        .map((item) => ({ item, reported: items.some((other) => other.key === resultKey(item.id)) }));
+    },
     get: (id) => load().find((item) => item.id === id),
     counts: () => {
       const items = visible(load());
@@ -192,6 +237,13 @@ export function createInboxStore(filePath: string, clock: () => number = Date.no
         // again asks again.
         if (sameContent(existing, next) && (existing.kind !== "approval" || isPinned(existing))) {
           return { item: existing, created: false, changed: false };
+        }
+        if (isPinned(existing) && sameRequest(existing, next)) {
+          Object.assign(existing, { deferredCall: next.deferredCall, link: next.link });
+          return { item: existing, created: false, changed: true };
+        }
+        if (existing.kind === "approval" || next.kind === "approval") {
+          return newVersion(items, existing, { id: newId(now), createdAt: now, ...next }, now);
         }
         for (const field of ["link", "actions", "deferredCall", "from", "readAt", "resolvedAt", "resolution", "dismissedAt"] as const) delete existing[field];
         Object.assign(existing, next, { updatedAt: now });
@@ -243,27 +295,28 @@ export function createInboxStore(filePath: string, clock: () => number = Date.no
       }
       return count;
     }),
-    claimApproval: (id, resolution) => mutate((items, now): ApprovalClaim => {
+    claimApproval: (id, resolution, runningIn) => mutate((items, now): ApprovalClaim => {
       const item = items.find((candidate) => candidate.id === id);
       if (!item) return { kind: "missing" };
       if (item.kind !== "approval" || (!item.deferredCall && !item.liveApprovalId && !item.appChatRequest)) return { kind: "not-approval" };
-      if (!isPinned(item)) return { kind: "answered" };
+      if (!isPinned(item)) return { kind: item.replacedBy && item.resolvedAt === undefined ? "changed" : "answered" };
       item.resolvedAt = now;
       item.resolution = resolution;
       if (item.readAt === undefined) item.readAt = now;
+      if (runningIn) item.runningIn = runningIn;
       return { kind: "claimed", item };
     }),
+    finishedRunning: (id) => mutate((items) => { delete items.find((candidate) => candidate.id === id)?.runningIn; }),
     editDraft: (id, edit) => mutate((items, now) => {
       const item = items.find((candidate) => candidate.id === id);
       if (!item || item.kind !== "approval" || !item.deferredCall || !isPinned(item)) return null;
       const next = edit(item as StoredInboxItem & { deferredCall: DeferredCallRecord });
       if (!next) return null;
-      item.editedFrom ??= item.deferredCall.args;
-      item.deferredCall = { ...item.deferredCall, args: next.args };
-      item.body = next.body;
-      item.key = next.key;
-      item.updatedAt = now;
-      return item;
+      return newVersion(items, item, {
+        ...item, id: newId(now), body: next.body, key: next.key, updatedAt: now,
+        editedFrom: item.editedFrom ?? item.deferredCall.args,
+        deferredCall: next.call,
+      }, now).item;
     }),
   };
 }

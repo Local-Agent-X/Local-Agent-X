@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, existsSync, unlinkSync, utimesSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Op } from "../ops/types.js";
+import { NOTE_IS_NOT_THEIR_YES } from "../harness-text.js";
 
 // task-tools computes its TASKS_PATH from getLaxDir() at module load.
 const DATA_DIR = mkdtempSync(join(tmpdir(), "step-list-"));
@@ -190,6 +191,7 @@ describe("wrap_up on a plan with steps not started", () => {
     const r = await wrapUpTool.execute({ recap: "Read it.", ...t });
     expect(r.isError).toBe(true);
     expect(r.content).toContain("1. Make the change\n2. Run the tests");
+    expect(r.content).toContain(NOTE_IS_NOT_THEIR_YES);
     expect(r.metadata?.wrapUp).toBeUndefined();
     expect(getOpenTasksForSession(t._sessionId)).toHaveLength(3);
   });
@@ -348,6 +350,7 @@ describe("wrap_up whose recap names a next step the agent would take", () => {
     expect(first.isError).toBe(true);
     expect(first.content).toContain("names a next step in your own words");
     expect(first.content).toContain("It waits on the user");
+    expect(first.content).toContain(NOTE_IS_NOT_THEIR_YES);
     const again = await wrapUpTool.execute({ recap: `${NAMED} I can't: it needs the phone, which is unplugged.`, ...t });
     expect(again.isError).toBeFalsy();
   });

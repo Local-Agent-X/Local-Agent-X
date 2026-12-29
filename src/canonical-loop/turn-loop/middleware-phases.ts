@@ -50,6 +50,7 @@ function directiveFromPhaseResult(res: FiredMiddlewareResult): MiddlewareDirecti
       reason: res.reason,
       firedBy: res.firedBy ?? "unknown",
       message: res.message,
+      next: res.next,
       metadata: res.metadata,
       skipToolDispatch: res.skipToolDispatch,
     };

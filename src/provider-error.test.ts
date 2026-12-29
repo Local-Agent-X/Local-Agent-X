@@ -245,7 +245,7 @@ describe("a connection refused with no reply", () => {
   });
 
   it("is not this machine at any other address, and not a refusal when there was a reply", () => {
-    expect(providerErrorFieldsOf(fetchFailed(socket("203.0.113.7")), NOW)).toEqual({});
+    expect(providerErrorFieldsOf(fetchFailed(socket("203.0.113.7")), NOW)).toEqual({ unreachable: true });
     expect(connectionRefusedOnLoopback(fetchFailed(new Error("getaddrinfo ENOTFOUND localhost")))).toBe(false);
     expect(providerErrorFieldsOf(Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:80"), { status: 502 }), NOW)).toEqual({ statusCode: 502 });
   });

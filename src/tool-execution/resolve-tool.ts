@@ -11,8 +11,9 @@ import { logRetry } from "../retry-telemetry.js";
 import type { Phase, PhaseOutcome, ToolCallContext } from "./context.js";
 import { terminate, CONTINUE, HALT } from "./context.js";
 import { blocked, ok } from "../tools/result-helpers.js";
+import { fromInbox } from "./deferred-call.js";
 import { toolMessage, toolMessageStatus, type CarriedToolMessage } from "./tool-message-carry.js";
-import { getRiskLevel, buildApprovalContext } from "./approval-context.js";
+import { getRiskLevel, noteCallWords } from "./approval-context.js";
 import { ARI_ACTION_MAP } from "./enforce-policy.js";
 import { resolveAgentPath, sessionWorkRootOf } from "../workspace/paths.js";
 import { anchorsShellAtCwd, CAPABILITY_CLASS_MEMBERS, readsStamp } from "../tool-registry.js";
@@ -297,6 +298,7 @@ async function injectSessionState(ctx: ToolCallContext): Promise<PhaseOutcome> {
   args._onEvent = ctx.onEvent;
   args._toolCallId = tc.id;
   args._callContext = ctx.callContext;
+  if (fromInbox(ctx)) args._fromInbox = "true";
   return CONTINUE;
 }
 
@@ -356,7 +358,7 @@ export const resolvePhase: Phase = async (ctx) => {
   if (injected.kind === "halt") return injected;
 
   ctx.riskLevel = getRiskLevel(tc.name, ctx.args, ctx.security);
-  ctx.approvalContext = buildApprovalContext(ctx.toolMap.get(tc.name), tc.name, ctx.args);
+  noteCallWords(ctx, ctx.toolMap.get(tc.name));
   // The event carries the model's arguments: the server's stamps are this
   // process's channel to the tool (a sink function among them), not plain
   // JSON a relay or a persisted turn can carry. `startedAt` lets the chat show

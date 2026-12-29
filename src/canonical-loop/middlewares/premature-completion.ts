@@ -73,6 +73,6 @@ export const prematureCompletionMiddleware: CanonicalMiddleware = {
       "cannot proceed, state the specific blocker. Do not stop with only a " +
       "summary when the work isn't done.";
 
-    return { kind: "nudge", message, reason: "premature-completion" };
+    return { kind: "nudge", next: "either", message, reason: "premature-completion" };
   },
 };

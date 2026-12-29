@@ -21,6 +21,7 @@ import { getProjectRoot, reloadLAXConfig, type LAXConfig } from "./config";
 import { PID_FILE, readServerPidFile, waitForServer } from "./server-probe";
 import { teeServerStdio } from "./server-stdio-log";
 import { managedRuntimeDir } from "./contract/data-dir.js";
+import { BROWSER_MESSAGE_TYPES } from "./contract/browser-bridge.js";
 import { DESKTOP_ENV } from "./contract/env.js";
 import { EXIT_ALREADY_RUNNING, EXIT_RELAUNCH_AFTER_ROLLBACK } from "./contract/exit-codes.js";
 import type { MainToServerMessage } from "./contract/ipc.js";
@@ -199,6 +200,7 @@ async function startServerInner(handlers?: ServerEventHandlers): Promise<void> {
       PATH: augmentedPath,
       [DESKTOP_ENV.PARENT_PID]: String(process.pid),
       [DESKTOP_ENV.BRIDGE]: "1",
+      [DESKTOP_ENV.BROWSER_MESSAGES]: BROWSER_MESSAGE_TYPES.join(","),
       [DESKTOP_ENV.ELECTRON_VERSION]: process.versions.electron || "",
       [DESKTOP_ENV.CHROMIUM_VERSION]: process.versions.chrome || "",
       // OS Documents path. May be OneDrive-redirected on Windows (Known Folder

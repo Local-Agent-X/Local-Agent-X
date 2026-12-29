@@ -91,14 +91,24 @@ export function commandedTurn(ref: Pick<WorkRef, "sessionId" | "callContext">): 
   return ref.callContext === "local" && !boundAgentFreedoms(ref.sessionId) && inCommand({ sessionId: ref.sessionId, callContext: "local" });
 }
 
+/** The rules above, as the gates and the settings' words both read them. */
+export const COMMAND_ANSWERS: Record<Consent, "run" | "refuse" | "ask"> = {
+  "action": "run",
+  "vault-secret": "run",
+  "secret": "refuse",
+  "money": "ask",
+  "override": "ask",
+  "exposed": "ask",
+};
+
 /**
  * What the mode does with a card about `consent` for this work: "run" (take
  * it as answered yes), "refuse" (no card, the call does not run), or null
  * (the mode is off for this work, or the card asks as it always did).
  */
 export function commandAnswer(consent: Consent, ref: WorkRef): "run" | "refuse" | null {
-  if (consent === "money" || consent === "override" || consent === "exposed" || !inCommand(ref)) return null;
-  return consent === "action" || consent === "vault-secret" ? "run" : "refuse";
+  const answer = COMMAND_ANSWERS[consent];
+  return answer === "ask" || !inCommand(ref) ? null : answer;
 }
 
 /** The consent a profile risk class asks for. */

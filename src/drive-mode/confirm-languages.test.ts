@@ -15,7 +15,7 @@ async function say(said: string): Promise<{ outcome: ApprovalOutcome; queued: st
   getTurnRegistry().acquireTurn(DRIVE, new AbortController(), "running");
   const waiting = getApprovalManager().requestApprovalDetailed({
     toolName: "computer", toolCallId: "tc-1", sessionId: DRIVE, context: "Should I click “Buy now”?",
-    args: { action: "click", control: "Buy now" }, alwaysAsk: true, consent: "action", emit: () => {},
+    args: { action: "click", control: "Buy now" }, alwaysAsk: true, asks: [{ kind: "handler-step" }], emit: () => {},
   });
   handleInject(DRIVE, said);
   return { outcome: await waiting, queued: drainInjects(DRIVE).map((i) => i.text) };

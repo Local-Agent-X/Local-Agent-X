@@ -63,7 +63,7 @@ async function registeredTools(): Promise<ToolDefinition[]> {
 // and has no accessor, so no body can be scanned for it.
 const READ_OF: Record<Exclude<TrustedStamp, "project">, RegExp> = {
   session: /\._sessionId\b|sessionIdOf\)?\(/,
-  operation: /\._operationId\b|operationIdOf\)?\(/,
+  operation: /\._operationId\b|operationIdOf\)?\(|workOfArgs\)?\(/,
   userMessage: /\._userMessageId\b|userMessageIdOf\)?\(/,
   lastTurn: /\._last(?:User|Assistant)Message\b|lastTurnOf\)?\(/,
   cwd: /\._cwd\b|cwdOf\)?\(/,

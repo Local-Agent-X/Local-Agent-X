@@ -39,6 +39,7 @@ interface Change {
   lines: string[];
 }
 
+const ASKS = [{ kind: "tool-card" as const }];
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 
 function findAgent(ref: string): PersonalAgentTemplate | undefined {
@@ -141,10 +142,10 @@ function buildChange(agent: PersonalAgentTemplate, args: Record<string, unknown>
 /** The user's yes to this change: the card in the chat, their Approve from the
  *  inbox, or a needs-you result that parks the call there. */
 async function userSaysYes(agent: PersonalAgentTemplate, change: Change, args: Record<string, unknown>, sessionId: string): Promise<true | ToolResult> {
-  if (userGrantOf(args) || commandGrantOf(args)) return true;
+  if (userGrantOf(args, ASKS) || commandGrantOf(args)) return true;
   const summary = `Change ${agent.name}:\n${change.lines.map((line) => `- ${line}`).join("\n")}`;
   const emit = onEventOf(args);
-  if (!emit || unattendedCall(args)) return needsUser(err(`${summary}\nThis needs the user's yes, and nobody is here to give it.`), summary);
+  if (!emit || unattendedCall(args)) return needsUser(err(`${summary}\nThis needs the user's yes, and nobody is here to give it.`), summary, ASKS);
   const asked = await getApprovalManager().requestApprovalDetailed({
     toolName: "agent_change",
     toolCallId: toolCallIdOf(args) || `agent-change-${agent.id}`,
@@ -152,7 +153,7 @@ async function userSaysYes(agent: PersonalAgentTemplate, change: Change, args: R
     context: summary,
     args: { agent: agent.name, changes: change.lines },
     alwaysAsk: true,
-    consent: "action",
+    asks: ASKS,
     emit,
   });
   return asked.approved ? true : declined(`The user said no to changing ${agent.name}. Nothing was changed.`);

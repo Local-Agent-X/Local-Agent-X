@@ -209,6 +209,15 @@ describe("quiet hours", () => {
     expect(held.list()).toEqual([]);
   });
 
+  it("neither rings nor holds a quiet one: a draft put back while the user has the inbox open", async () => {
+    for (const hour of [7, 12]) {
+      const { d, send, held } = setup(new Date(2026, 10, 15, hour, 0));
+      await alertPhones(item(), d, { quiet: true });
+      expect(send).not.toHaveBeenCalled();
+      expect(held.list()).toEqual([]);
+    }
+  });
+
   it("holds nothing nobody wants, and keeps only the newest held alerts", async () => {
     const { d, held } = setup(new Date(2026, 10, 15, 7, 0));
     await alertPhones(item({ kind: "update" }), d);

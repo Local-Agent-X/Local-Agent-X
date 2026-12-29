@@ -252,6 +252,7 @@ describe("delegated-shell containment gate (worktree AND confinement)", () => {
       expect(d.allowed).toBe(false);
       expect(d.reason).toMatch(/still being verified; try again in a few seconds/);
       expect(d.reason).not.toMatch(/acknowledg/i);
+      expect(d.tryLater).toContain("Try again in a few seconds");
       expect(d.userHint).toBe("The Windows shell cage is still being verified; try again in a few seconds.");
     });
     const unattended = unattendedShellBlock("bash", "delegated");

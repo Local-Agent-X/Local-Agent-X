@@ -39,22 +39,41 @@ async function setFileAccessMode(mode) {
 
 let savedAutonomyProfile = null;
 
+/** What the profile does is filled in when the words come: which one is chosen,
+ *  and choosing another, never waits for them. */
 function showAutonomyProfile(profile) {
   savedAutonomyProfile = profile;
   const select = document.getElementById('cfg-autonomy-profile');
   if (select) select.value = profile;
   const status = document.getElementById('autonomy-profile-status');
-  if (status) status.textContent = profile === 'Agent in Command'
-    ? 'Agent in Command is on for your work: nothing asks first, except a purchase. A stored secret (an API key or token in your vault) is used where your work needs it, without its value reaching the agent. A key or personal data typed into what goes out is still refused, and a red publish review still blocks. Personal agents, jobs with their own profiles, and work someone else started keep their own rules.'
-    : '';
+  if (!status) return;
+  status.textContent = '\u2026';
+  window.laxAskTexts.load().then((texts) => {
+    if (status.textContent !== '\u2026' || savedAutonomyProfile !== profile) return;
+    status.textContent = texts?.profiles[profile]?.status || 'Could not load the words for this profile.';
+  });
+}
+
+/** Each profile wherever one is chosen, with what it asks before. */
+async function describeAutonomyProfiles() {
+  const texts = await window.laxAskTexts.load();
+  if (!texts) return;
+  for (const option of document.querySelectorAll('select[data-autonomy-profiles] option')) if (texts.profiles[option.value]) option.textContent = texts.profiles[option.value].option;
 }
 
 async function setAutonomyProfile(profile) {
   const select = document.getElementById('cfg-autonomy-profile');
   const commandMode = profile === 'Agent in Command';
+  const risks = commandMode ? (await window.laxAskTexts.load())?.profiles[profile]?.confirm : undefined;
+  if (commandMode && !risks) {
+    if (savedAutonomyProfile) showAutonomyProfile(savedAutonomyProfile);
+    const status = document.getElementById('autonomy-profile-status');
+    if (status) status.textContent = 'Could not load what Agent in Command does, so it was not turned on.';
+    return;
+  }
   if (commandMode && !window.confirm(
     'Enable Agent in Command?\n\n' +
-    'LAX will stop asking before it acts on your work, in chats and in your scheduled jobs. The agent can act before you review it, including changing or deleting files, sending messages, changing settings, and publishing changes. Some actions cannot be undone. It uses your stored secrets (API keys and tokens in your vault) where your work needs them. A purchase still asks you first, and security blocks still apply.\n\n' +
+    risks + '\n\n' +
     'We strongly recommend against using this mode with smaller local models. They may be more susceptible to prompt injection, where a page, email, or file tricks the agent into taking an action. Frontier models can still be fooled. You can enable this mode with any model.\n\n' +
     'Select OK to accept these risks.'
   )) {
@@ -89,6 +108,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!res.ok) return;
     const s = await res.json();
     if (s?.profile) showAutonomyProfile(s.profile);
+    void describeAutonomyProfiles();
   } catch {} finally {
     if (select) select.disabled = false;
   }

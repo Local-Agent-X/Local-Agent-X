@@ -8,7 +8,7 @@
 // to (`data-tab`: jobs, settings, activity), and Save sends the whole form.
 //
 // External deps: laxPersonalAgents.ui and refresh (personal-agents.js);
-// apiFetch (shared-api.js); laxAgentJobs, laxAgentTriggers, laxAgentTools,
+// apiFetch (shared-api.js); laxAskTexts (ask-texts.js); laxAgentJobs, laxAgentTriggers, laxAgentTools,
 // laxAgentConnectorTools, laxAgentHelpers, laxAgentBrowser, laxAgentTrusted,
 // laxAgentPermissions, laxAgentNotes, laxAgentActivity (personal-agent-*.js);
 // toggleModelMenu (chat-composer-menus.js).
@@ -69,13 +69,18 @@ var laxAgentSettings = (function () {
       .map(function (box) { return box.value; });
   }
 
+  /** A node with the server's words about what this agent asks (ask-texts.js). */
+  function asking(pick, tag, cls) {
+    return window.laxAskTexts.put(ui().el(tag || 'div', cls || 'collab-card-note'), function (texts) { return pick(texts.agent); });
+  }
+
   /** A section: its heading (and note) in a group tagged with its tab. */
   function section(box, tab, title, note) {
     var el = ui().el;
     var group = el('div', 'agent-card-group');
     group.dataset.tab = tab;
     group.appendChild(el('div', 'agent-card-section', title));
-    if (note) group.appendChild(el('div', 'collab-card-note', note));
+    if (note) group.appendChild(typeof note === 'string' ? el('div', 'collab-card-note', note) : note);
     box.appendChild(group);
     return group;
   }
@@ -100,7 +105,7 @@ var laxAgentSettings = (function () {
     if (window.laxAgentVoice) p.voice = u.field(identity, 'Voice on calls', window.laxAgentVoice.picker(agent));
     p.instructions = u.field(identity, 'Instructions', u.area(agent.instructions, 'How it should work for you', 4, 32000));
 
-    var jobsGroup = section(box, 'jobs', 'Jobs', 'What it is for. Other agents read these to decide who can help. A job with a schedule runs on its own: it reads and prepares, and anything that sends or changes something waits for your approval.');
+    var jobsGroup = section(box, 'jobs', 'Jobs', asking(function (t) { return t.job.section; }));
     p.jobs = body(jobsGroup, 'agent-jobs');
     (agent.jobs || []).forEach(function (job) { p.jobs.appendChild(window.laxAgentJobs.row(job, agent)); });
     if (window.laxAgentTriggers) window.laxAgentTriggers.paintStatus(p.jobs, agent);
@@ -138,9 +143,9 @@ var laxAgentSettings = (function () {
     p.inCommand.type = 'checkbox';
     p.inCommand.checked = !!agent.inCommand;
     command.appendChild(p.inCommand);
-    command.appendChild(u.el('span', 'agent-card-label', 'In command: does everything its work needs without asking, in its chat and every run'));
+    command.appendChild(asking(function (t) { return t.command.label; }, 'span', 'agent-card-label'));
     p.permissions.parentNode.insertBefore(command, p.permissions);
-    p.permissions.parentNode.insertBefore(u.el('div', 'collab-card-note', 'Paying still asks. It never sends a stored password or key, or your personal data. After it reads text that looks like orders planted for it, every change asks again.'), p.permissions);
+    p.permissions.parentNode.insertBefore(asking(function (t) { return t.command.note; }), p.permissions);
     if (window.laxAgentPermissions) window.laxAgentPermissions.paintAgent(p.permissions, agent);
     // What it has learned about how the user wants things done (personal-agent-notes.js).
     var notes = body(section(box, 'settings', 'Notes'), 'agent-notes');
@@ -152,8 +157,9 @@ var laxAgentSettings = (function () {
     p.notesFree.type = 'checkbox';
     p.notesFree.checked = !agent.notesAskFirst;
     notesFree.appendChild(p.notesFree);
-    notesFree.appendChild(u.el('span', 'agent-card-label', 'Update its own notes as it learns, without asking'));
+    notesFree.appendChild(asking(function (t) { return t.notes.label; }, 'span', 'agent-card-label'));
     notes.appendChild(notesFree);
+    notes.appendChild(asking(function (t) { return t.notes.note; }));
     // What it did, and any run of it again step by step (personal-agent-activity.js).
     var activity = body(section(box, 'activity', 'Activity'), 'agent-activity');
     if (window.laxAgentActivity) window.laxAgentActivity.paintList(activity, agent);

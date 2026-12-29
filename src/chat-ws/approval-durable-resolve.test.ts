@@ -211,7 +211,7 @@ describe("approval_response on a live card: what the waiting tool call gets", ()
   function askOwner(command = "npm test", session = sessionId) {
     const events: ServerEvent[] = [];
     const outcome = manager.requestApprovalDetailed({
-      consent: "action",
+      asks: [{ kind: "tool-card" }],
       toolName: "bash",
       toolCallId: "tc-1",
       sessionId: session,

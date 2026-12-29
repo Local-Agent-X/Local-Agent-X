@@ -10,6 +10,7 @@ const spoken: string[] = [];
 const spokenIds: number[] = [];
 const sentAudio: Int16Array[] = [];
 const contexts: string[] = [];
+const events: string[] = [];
 let callbacks: GPUBridgeCallbacks | undefined;
 vi.mock("./gpu-bridge.js", () => ({
   createGPUBridge: (cb: GPUBridgeCallbacks) => {
@@ -43,9 +44,10 @@ function session(clientStt: boolean) {
   spokenIds.length = 0;
   sentAudio.length = 0;
   contexts.length = 0;
+  events.length = 0;
   const ctx = {
     sessionId: `gpu-speaking-${clientStt}`, mode: "chat", clientStt,
-    sendAudio: (pcm: Int16Array) => { sentAudio.push(pcm); }, sendEvent: () => {},
+    sendAudio: (pcm: Int16Array) => { sentAudio.push(pcm); }, sendEvent: (e: { type: string }) => { events.push(e.type); },
   } as unknown as VoiceSessionContext;
   const s = createGpuSession(ctx, reply);
   callbacks!.onReady?.("test-gpu");
@@ -82,6 +84,11 @@ describe("gpu session speaking", () => {
     expect(sentAudio).toHaveLength(0);
     callbacks!.onAudioChunk?.(pcm, 24000, live[0]!, true);
     expect(sentAudio).toHaveLength(1);
+    // And the reply that replaced it still has an end: the cut pieces are not waited for.
+    for (const id of cut) callbacks!.onAudioDone?.(id, 0, true);
+    expect(events).not.toContain("tts_idle");
+    for (const id of live) callbacks!.onAudioDone?.(id, 0, false);
+    expect(events).toContain("tts_idle");
     s.close();
   });
 

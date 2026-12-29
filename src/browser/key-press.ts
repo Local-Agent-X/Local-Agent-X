@@ -25,7 +25,9 @@ import type { Page } from "playwright";
 import { BridgeUnavailableError, browserExec, browserInput, type BridgeInputModifier, type BridgeKeyEvent } from "./bridge-client.js";
 import { CREDENTIAL_FOCUS_SCRIPT } from "./in-app-page-io.js";
 import { PASSWORD_FIELD_REFUSAL } from "./password-field-rule.js";
-import { markPress, pressBlind, reportPress, timeToPress, unseenPress } from "./single-press.js";
+import { attemptPress, markPress, pressBlind, reportPress, stillToPress, timeToPress, unseenPress } from "./single-press.js";
+import { guardPagePress, guardViewPress, pressingKey } from "./press-guard.js";
+import { pressOnFocus } from "./payment-page-script.js";
 
 export const DEFAULT_HOLD_MS = 100;
 export const MAX_HOLD_MS = 5_000;
@@ -121,8 +123,11 @@ export async function pressKeyInApp(viewId: string, press: KeyPress, opts: { gua
   // A page that does not answer now (a dialog the user sees, a busy script) would
   // take the key later, when this call is over: such a key is not sent.
   else if (activates(press) && !editsText(press)) await browserExec(viewId, "true");
-  const { down, up } = bridgeKeyEvents(press);
   timeToPress(press.holdMs + 1_000);
+  const how = pressingKey(press);
+  if (how && opts.guard !== false) await guardViewPress(viewId, pressOnFocus(how));
+  const { down, up } = bridgeKeyEvents(press);
+  stillToPress();
   markPress("unsure");
   try {
     for (const event of down) await browserInput(viewId, event);
@@ -140,6 +145,9 @@ export async function pressKeyInApp(viewId: string, press: KeyPress, opts: { gua
 export async function pressKeyCdp(page: Page, press: KeyPress, opts: { guard?: boolean; look?: PressLook } = {}): Promise<string> {
   timeToPress(press.holdMs + 1_000, page);
   if (opts.guard !== false && editsText(press) && (await page.evaluate(CREDENTIAL_FOCUS_SCRIPT)) === true) return PASSWORD_FIELD_REFUSAL;
+  const how = pressingKey(press);
+  // A dialog that opens while the page is looked at ends the look, and the press.
+  if (how && opts.guard !== false) await attemptPress(page, () => guardPagePress(page, pressOnFocus(how)));
   const mods = press.modifiers.map((m) => PLAYWRIGHT_MODIFIER[m]);
   const reach = await pressBlind(page, async () => {
     for (const m of mods) await page.keyboard.down(m);

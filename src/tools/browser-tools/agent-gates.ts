@@ -8,7 +8,9 @@
  *    Opening it by address is refused before this, where its tools are
  *    fenced; this covers landing on it another way (a link, a redirect).
  *
- * 2. Draft and wait, on a web page. The browser tool's own risk is "read",
+ * 2. Draft and wait, on a web page. Paying is not here: the money gate asks about
+ *    it, with one card that also says what else the press would do
+ *    (money-press-gate.ts, `besideMoney`). The browser tool's own risk is "read",
  *    which every agent may do on its own, but pressing Send in a mail site is
  *    not a read. A press of a control that sends, publishes, deletes, pays or
  *    submits is judged as that kind of action by the agent's approval rules
@@ -21,7 +23,8 @@
  * pressed-control.ts), the words of the call itself, page script, and for Enter
  * the controls on the page. Those names are English. A click on a control whose
  * name the app cannot read whole may do any of the five, so it is asked about
- * as well (unread-control.ts). A control with no name, or one with an English
+ * as well (unread-control.ts), but for one in the owner's own app on this machine:
+ * there its language is no reason. A control with no name, or one with an English
  * name no pattern here knows, is not recognised: this narrows what an agent does
  * unasked in a signed-in browser, it is not a proof that nothing gets sent.
  * A miss the other way (a search form's "Submit") costs one extra question.
@@ -30,12 +33,19 @@ import type { ServerEvent, ToolResult } from "../../types.js";
 import type { BrowserObservation } from "../../browser/observation-types.js";
 import type { ToolRisk } from "../../autonomy/risk.js";
 import { getApprovalManager } from "../../approval-manager.js";
-import { decisionRequiresPrompt, getRiskDecision } from "../../approval-decision.js";
+import { decisionRequiresPrompt, getRiskDecision, workOfArgs } from "../../approval-decision.js";
 import { boundAgentBrowser, boundAgentReadOnlyTrusted } from "../../session/agent-binding.js";
 import { blockedSiteOf, blockedSiteRefusal } from "../../agents/personal-browser.js";
+import { isOwnApp } from "../../browser/payment-page.js";
 import { rowOfName } from "../../browser/ref-row.js";
 import { blocked, declined, needsUser } from "../result-helpers.js";
+import { profileAsk, strongestConsent, trustedSiteSettles, type Ask } from "../../tool-execution/standing-asks.js";
+import { everyReason, whoAsks } from "../../tool-execution/ask-reasons.js";
+import { andList } from "../../tool-execution/ask-texts.js";
+import { quotedName, shownName } from "../../tool-execution/card-words.js";
 import { cardName, visibleName } from "./card-name.js";
+import { COMMIT_KINDS, type CommitKind } from "./commit-names.js";
+import { siteNameOf, type Beside } from "./money-ask.js";
 import { isUnread, unreadControlOf } from "./unread-control.js";
 import { bindYes, bothEnds, lastWords, NO_READS, pressedControl, type PressReads, type TextLook } from "./pressed-control.js";
 import { isPressed, pressTargetOf } from "./press-target.js";
@@ -43,7 +53,6 @@ import type { ControlFacts } from "../../browser/control-facts.js";
 import { langsOf, type PageLook, type SelectorLook } from "./unread-button.js";
 import type { PageFacts } from "../../browser/page-facts.js";
 import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
-import { consentOfRisk } from "../../autonomy/agent-in-command.js";
 
 /** What an agent may still do while it stands on a page of a blocked site: leave. */
 const LEAVING = new Set(["navigate", "new_tab", "switch_tab", "close_tab", "close", "tabs", "history", "bookmarks"]);
@@ -67,56 +76,30 @@ export function blockedSiteResult(pageUrl: string, sessionId: string): ToolResul
   });
 }
 
-interface CommitKind {
-  risk: ToolRisk;
-  /** "… would <doing> on <site>". */
-  doing: string;
-  /** A control's own name. */
-  control: RegExp;
-  /** The same inside a sentence, a selector or script. */
-  phrase: RegExp;
-}
-
-// Order matters where a name fits two: "Delete and send report" is a delete.
-const KINDS: readonly CommitKind[] = [
-  { risk: "destructive", doing: "delete something",
-    control: /^(?:delete|remove|discard|erase|trash|unsubscribe|deactivate|cancel (?:my |your |the )?(?:subscription|membership|order|booking|reservation|account)|close (?:my |your )?account)\b/i,
-    phrase: /\b(?:delete|remove|discard|erase|unsubscribe|deactivate)\b/i },
-  { risk: "money", doing: "pay",
-    control: /^(?:pay|buy|purchase|checkout|check out|donate|transfer|subscribe|book now|reserve|place (?:your |my |the )?(?:order|bid))\b/i,
-    phrase: /\b(?:pay|buy|purchase|check ?out|donate)\b/i },
-  { risk: "external-comms", doing: "send a message",
-    control: /^(?:send(?! feedback)|reply|forward|invite)\b/i,
-    phrase: /\b(?:send(?! feedback)|reply|forward|invite)\b/i },
-  { risk: "publish", doing: "publish",
-    control: /^(?:post|publish|tweet|comment|go live)\b/i,
-    phrase: /\b(?:post|publish|tweet)\b/i },
-  { risk: "network-write", doing: "submit a form",
-    control: /^(?:submit|confirm|sign up|register|accept|approve|apply|agree)\b/i,
-    phrase: /\b(?:submit|confirm|sign up|register)\b/i },
-];
-
 /** The keys that press a focused button or send what is typed. */
 const ACTIVATION_KEY = /^(?:(?:control|ctrl|meta|cmd|command)\+)?(?:enter|return)$|^(?:space| )$/i;
 /** Sending by key is how messages go out; a form's Enter is too common to ask about. */
 const SENT_BY_KEY: ReadonlySet<ToolRisk> = new Set(["external-comms", "publish"]);
 
 type Look = () => Promise<Pick<BrowserObservation, "currentRefs">>;
-type AgentLook = () => Promise<Pick<BrowserObservation, "currentRefs" | "page" | "resolveRef">>;
+export type AgentLook = () => Promise<Pick<BrowserObservation, "currentRefs" | "page" | "resolveRef">>;
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
-const byControl = (name: string): CommitKind | undefined => KINDS.find((kind) => kind.control.test(name));
-const byPhrase = (words: string): CommitKind | undefined => KINDS.find((kind) => kind.phrase.test(words));
+const byControl = (name: string): CommitKind | undefined => COMMIT_KINDS.find((kind) => kind.control.test(name));
+const byPhrase = (words: string): CommitKind | undefined => COMMIT_KINDS.find((kind) => kind.phrase.test(words));
+
+/** Whether a sentence says something is paid for. */
+export const namesPaying = (words: string): boolean => COMMIT_KINDS.some((kind) => kind.risk === "money" && kind.phrase.test(words));
 
 /** Whether the English words a name is recognised by are all of it: "Send" on a
  *  German page is read whole, "Post löschen" is not. */
 function readsWhole(name: string): boolean {
-  const rest = KINDS.reduce((left, kind) => left.replace(kind.control, " ").replace(new RegExp(kind.phrase, "gi"), " "), visibleName(name));
+  const rest = COMMIT_KINDS.reduce((left, kind) => left.replace(kind.control, " ").replace(new RegExp(kind.phrase, "gi"), " "), visibleName(name));
   return !/\p{L}/u.test(rest);
 }
 
 /** The page with a ref it no longer lists standing for the control a click on
  *  that number finds again and presses. */
-function withRecovered(args: Record<string, unknown>, look: AgentLook): PageLook {
+export function withRecovered(args: Record<string, unknown>, look: AgentLook): PageLook {
   if (args.ref === undefined || args.ref === null) return look;
   return async () => {
     const seen = await look();
@@ -133,7 +116,7 @@ type Commit = { kind: CommitKind; label: string };
 function commitsOfControl(control: ControlFacts | undefined): Commit[] {
   const name = control?.name.trim() ?? "";
   const kind = byControl(name) ?? byPhrase(`${control?.ids?.id ?? ""} ${control?.ids?.name ?? ""}`.replace(/[_-]+/g, " "));
-  const atEnd = control && KINDS.find((each) => lastWords(control, each.control));
+  const atEnd = control && COMMIT_KINDS.find((each) => lastWords(control, each.control));
   return [...(kind ? [{ kind, label: name || "an unnamed control" }] : []), ...(atEnd ? [{ kind: atEnd, label: bothEnds(control.wholeName!) }] : [])];
 }
 
@@ -146,7 +129,7 @@ function commitOfWords(action: string, args: Record<string, unknown>): Commit | 
     case "act": return found(byPhrase(text(args.text) || text(args.value)), text(args.text) || text(args.value));
     case "evaluate": {
       const script = text(args.script);
-      return /\.(?:click|submit|requestSubmit)\s*\(/.test(script) ? found(byPhrase(script.replace(/[_-]+/g, " ")) ?? KINDS[KINDS.length - 1], "a control, from page script") : null;
+      return /\.(?:click|submit|requestSubmit)\s*\(/.test(script) ? found(byPhrase(script.replace(/[_-]+/g, " ")) ?? COMMIT_KINDS[COMMIT_KINDS.length - 1], "a control, from page script") : null;
     }
     default: return null;
   }
@@ -201,43 +184,68 @@ export function removesALine(label: string): boolean {
   return /^(?:remove|minus)\b/i.test(label) && rowOfName(label) !== "";
 }
 
-function siteOf(url: string): string {
-  try { return new URL(url).hostname.replace(/^www\./, "") || "this site"; } catch { return "this site"; }
-}
-
 /** The question about one press, as the card and the refusal put it. */
-interface CommitAsk { card: string; ask: string; blocked: string; label: string; consent: ReturnType<typeof consentOfRisk> }
+interface CommitAsk { card: string; ask: string; asks: Ask[]; blocked: string; label: string }
+
+/** Whether this agent asks before an action of this kind. */
+const asksBefore = (kind: CommitKind, args: Record<string, unknown>, sessionId: string): boolean => decisionRequiresPrompt(getRiskDecision(kind.risk, sessionId, workOfArgs(args)));
 
 /** Of what a call would do, what this agent asks before.
  *  Submitting a form on a site the user trusts it to work on is its job (Apply,
  *  Save, Confirm in the inventory system it enters invoices in), and so is taking
  *  a line back off what it is filling in. Deleting, paying, sending a message and
  *  publishing still ask, there too. */
-function stillAsked(commits: Commit[], site: string, sessionId: string): Commit[] {
+function stillAsked(commits: Commit[], args: Record<string, unknown>, site: string, sessionId: string): Commit[] {
   const trusted = boundAgentReadOnlyTrusted(sessionId, [site]);
   return commits.map(({ kind, label }) => ({ kind, label: label.slice(0, LABEL_MAX) }))
-    .filter(({ kind, label }) => decisionRequiresPrompt(getRiskDecision(kind.risk, sessionId)) && !(trusted && (kind.risk === "network-write" || removesALine(label))));
+    .filter(({ kind, label }) => asksBefore(kind, args, sessionId) && !(trusted && (trustedSiteSettles(profileAsk(kind.risk)) || removesALine(label))));
 }
 
+const clicks = (action: string): boolean => action === "click" || action === "click_text" || action === "act";
+
 /** Whether this gate asks before `control` is pressed by this call: for one that
- *  came after the gate looked (browser/single-press.ts `checkTaken`). */
+ *  came after the gate looked (browser/single-press.ts `whatChanged`). */
 export function commitAsksFor(action: string, args: Record<string, unknown>, control: ControlFacts, pageUrl: string, sessionId: string, page: PageFacts | undefined): boolean {
-  if (!boundAgentBrowser(sessionId) || (action !== "click" && action !== "click_text" && action !== "act")) return false;
-  if (stillAsked(commitsOfTaken(action, args, control), siteOf(pageUrl), sessionId).length > 0) return true;
-  return KINDS.some((kind) => decisionRequiresPrompt(getRiskDecision(kind.risk, sessionId)))
+  if (!boundAgentBrowser(sessionId) || !clicks(action)) return false;
+  if (stillAsked(commitsOfTaken(action, args, control), args, siteNameOf(pageUrl), sessionId).some(({ kind }) => kind.risk !== "money")) return true;
+  return !isOwnApp(pageUrl) && COMMIT_KINDS.some((kind) => asksBefore(kind, args, sessionId))
     && isPressed(control) && !control.leaves && isUnread(control.name, langsOf(control, page)) && !readsWhole(control.name);
+}
+
+/** The same for paying, which the money gate asks about. */
+export function paysFor(action: string, args: Record<string, unknown>, control: ControlFacts, pageUrl: string, sessionId: string): boolean {
+  return !!boundAgentBrowser(sessionId) && clicks(action) && stillAsked(commitsOfTaken(action, args, control), args, siteNameOf(pageUrl), sessionId).some(({ kind }) => kind.risk === "money");
+}
+
+/** What this agent's press would do that it asks before, for the money card:
+ *  whether that is paying, what the control is called, and the rest, which the
+ *  same card asks for (`Beside`). `control`: the one found at the press. */
+export async function besideMoney(
+  action: string, args: Record<string, unknown>, pageUrl: string, sessionId: string, look: AgentLook, reads: PressReads, control?: ControlFacts,
+): Promise<{ pays: string | null; first: string | null; also: Beside["also"] }> {
+  if (!boundAgentBrowser(sessionId)) return { pays: null, first: null, also: undefined };
+  const commits = control ? commitsOfTaken(action, args, control) : await commitsOf(action, args, withRecovered(args, look), reads);
+  const asked = stillAsked(commits, args, siteNameOf(pageUrl), sessionId);
+  const rest = COMMIT_KINDS.filter((kind) => kind.risk !== "money" && asked.some((each) => each.kind === kind));
+  const asks = rest.map((kind) => profileAsk(kind.risk));
+  return {
+    pays: asked.find(({ kind }) => kind.risk === "money")?.label ?? null, first: asked[0]?.label ?? null,
+    also: asks.length > 0 ? { asks, says: `It would also ${andList(rest.map((kind) => kind.doing))} there. ${everyReason(asks, whoAsks(sessionId, workOfArgs(args)))}` } : undefined,
+  };
 }
 
 /** For a control named in English; null when that name asks for nothing. */
 async function namedAsk(action: string, args: Record<string, unknown>, site: string, sessionId: string, look: PageLook, reads: PressReads): Promise<CommitAsk | null> {
-  const asked = stillAsked(await commitsOf(action, args, look, reads), site, sessionId);
-  // Of two, the graver one is asked about, in the order of KINDS; of one kind, as the call says it.
-  const commit = KINDS.map((kind) => asked.find((each) => each.kind === kind)).find((each) => each !== undefined);
+  const asked = stillAsked(await commitsOf(action, args, look, reads), args, site, sessionId);
+  // Paying is the money gate's to ask about: one card.
+  // Of two, the graver one is asked about, in the order of COMMIT_KINDS; of one kind, as the call says it.
+  const commit = COMMIT_KINDS.filter((kind) => kind.risk !== "money").map((kind) => asked.find((each) => each.kind === kind)).find((each) => each !== undefined);
   if (!commit) return null;
-  const ask = `Press "${commit.label}" on ${site}. This would ${commit.kind.doing} there, and this agent asks before it does that.`;
+  const asks = [profileAsk(commit.kind.risk)];
+  const ask = `Press ${quotedName(commit.label)} on ${site}. This would ${commit.kind.doing} there. ${everyReason(asks, whoAsks(sessionId, workOfArgs(args)))}`;
   return {
-    ask, card: `${ask} Approve only if this is what you want done.`, label: commit.label, consent: consentOfRisk(commit.kind.risk),
-    blocked: `pressing "${commit.label}" on ${site} would ${commit.kind.doing}, and that waits for the user's yes.`,
+    ask, asks, card: `${ask} Approve only if this is what you want done.`, label: commit.label,
+    blocked: `pressing ${quotedName(commit.label)} on ${site} would ${commit.kind.doing}, and that waits for the user's yes.`,
   };
 }
 
@@ -245,15 +253,15 @@ async function namedAsk(action: string, args: Record<string, unknown>, site: str
  *  five kinds. The page's name for it comes last: nothing follows it that it
  *  could pretend to be. */
 async function unreadAsk(action: string, args: Record<string, unknown>, site: string, sessionId: string, look: PageLook, find: SelectorLook): Promise<CommitAsk | null> {
-  const asked = KINDS.filter((kind) => decisionRequiresPrompt(getRiskDecision(kind.risk, sessionId)));
+  const asked = COMMIT_KINDS.filter((kind) => asksBefore(kind, args, sessionId));
   const press = asked.length > 0 ? await unreadControlOf(action, args, look, find, readsWhole) : null;
   if (!press) return null;
   const label = cardName(press.label) || "a button with no visible name";
-  const name = press.named ? `The page names the button "${label}"` : `The agent finds the button by "${label}"`;
+  const name = press.named ? `The page names the button ${quotedName(label)}` : `The agent finds the button by ${quotedName(label)}`;
   const card = `Press a button on ${site}. The app cannot read what this button does; it may ${asked.map((kind) => kind.doing).join(", ")}, ` +
     `and this agent asks before it does that. Approve only if you know what it does and want it done. ${name}`;
   return {
-    ask: card, card, label, consent: asked.some((kind) => kind.risk === "money") ? "money" : "action",
+    ask: card, card, label, asks: asked.map((kind) => profileAsk(kind.risk)),
     blocked: `the app cannot read what this button on ${site} does, so pressing it waits for the user's yes. ${name}`,
   };
 }
@@ -264,7 +272,8 @@ async function unreadAsk(action: string, args: Record<string, unknown>, site: st
  * the session is no personal agent's, the control commits nothing, the user
  * set the agent free for that kind of action, or the user already said yes to
  * this call from the inbox. Returns the result to hand back when it may not
- * run now, else null.
+ * run now, else null. Not asked when the money gate's card had the yes for this
+ * press: that card said this too.
  */
 export async function agentCommitGate(
   action: string,
@@ -274,41 +283,36 @@ export async function agentCommitGate(
   onEvent: ((e: { type: string; [k: string]: unknown }) => void) | undefined,
   look: AgentLook,
   find: SelectorLook = NO_READS.find,
-  /** The order card just had a yes for this very button: not asked again about a
-   *  name the app cannot read. A kind it reads in English is asked as ever. */
-  unreadAllowed = false,
   take: TextLook = NO_READS.take,
 ): Promise<ToolResult | null> {
   if (!boundAgentBrowser(sessionId)) return null;
-  const site = siteOf(pageUrl);
+  const site = siteNameOf(pageUrl);
   const page = withRecovered(args, look);
-  if (userGrantOf(args) !== undefined) {
-    (await bindYes(action, args, page, { find, take }))();
-    return null;
-  }
-  const says = await namedAsk(action, args, site, sessionId, page, { find, take }) ?? (unreadAllowed ? null : await unreadAsk(action, args, site, sessionId, page, find));
+  const says = await namedAsk(action, args, site, sessionId, page, { find, take }) ?? (isOwnApp(pageUrl) ? null : await unreadAsk(action, args, site, sessionId, page, find));
   if (!says) return null;
+  // The yes is for this control: read before it is asked for, bound when it is given.
+  const yes = await bindYes(action, args, page, { find, take }, strongestConsent(says.asks) === "money");
+  if (userGrantOf(args, says.asks) !== undefined) { yes(); return null; }
   if (!onEvent || unattendedCall(args)) {
     return needsUser(blocked(
       `BLOCKED: ${says.blocked}`,
       { layer: "browser-agent-commit", browserStatus: "approval-required", recovery: "This run cannot ask the user. Leave everything ready (the draft written, the form filled) and say in your report what is waiting; their Approve in the inbox presses it once." },
-    ), says.ask);
+    ), says.ask, says.asks);
   }
-  // The yes is for this control: read before it is asked for, bound when it is given.
-  const yes = await bindYes(action, args, page, { find, take });
   const outcome = await getApprovalManager().requestApprovalDetailed({
     toolName: "browser.agent_commit",
     toolCallId: toolCallIdOf(args) ?? `browser-commit-${sessionId}`,
     sessionId,
     context: says.card,
-    args: { action, site, control: says.label },
+    args: { action, site, control: shownName(says.label) },
     alwaysAsk: true,
-    consent: says.consent,
+    asks: says.asks,
+    action: says.ask,
     emit: onEvent as (event: ServerEvent) => void,
   });
   if (outcome.approved) { yes(); return null; }
   return declined(
-    `The user did not approve pressing "${says.label}" on ${site}; it was not pressed. Do not press it another way. Ask them what they want.`,
+    `The user did not approve pressing ${quotedName(says.label)} on ${site}; it was not pressed. Do not press it another way. Ask them what they want.`,
     { layer: "browser-agent-commit", browserStatus: "declined" },
   );
 }

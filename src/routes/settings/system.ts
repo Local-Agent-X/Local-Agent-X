@@ -37,6 +37,14 @@ const handleAutonomyProfile: RouteHandler = async (method, url, req, res, ctx, r
   return true;
 };
 
+/** What asks, runs and is refused under each setting, in the words the settings show. */
+const handleAskingTexts: RouteHandler = async (method, url, req, res) => {
+  if (method !== "GET" || url.pathname !== "/api/autonomy/texts") return false;
+  const { askingTexts } = await import("../../autonomy/asking-rules-text.js");
+  jsonResponse(res, 200, askingTexts(), req);
+  return true;
+};
+
 export const handleSystemRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
@@ -68,6 +76,7 @@ export const handleSystemRoutes: RouteHandler = async (method, url, req, res, ct
   // Autonomy profiles are separate from /api/profile, the deployment profile
   // (home / dev / enterprise) and lives in config.json.
   if (await handleAutonomyProfile(method, url, req, res, ctx, _role)) return true;
+  if (await handleAskingTexts(method, url, req, res, ctx, _role)) return true;
 
   // Profile switch
   if (method === "POST" && url.pathname === "/api/profile") {

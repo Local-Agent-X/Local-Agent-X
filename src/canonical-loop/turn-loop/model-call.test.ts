@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { runModelCall, modelCallSignals, type ModelCall } from "./model-call.js";
 import { extractText } from "./content-extract.js";
+import { TROUBLE_TO_OTHERS } from "../public/others-words.js";
 import type { Adapter, AdapterReport, TurnInput, TurnResult } from "../adapter-contract.js";
 import type { Op } from "../../ops/types.js";
 import { clearExternalIngestion, externalSourcesOf, hasExternalIngestion, isExternalIngestingTool } from "../../data-lineage/external.js";
@@ -109,7 +110,7 @@ describe("runModelCall — folding the report stream", () => {
       { kind: "error", code: "bad_request", message: "nope", retryable: false },
     ] as AdapterReport[]), deps);
     expect(call.adapterError).toEqual({ code: "bad_request", message: "nope", retryable: false });
-    expect(deps.emit).toHaveBeenCalledWith(expect.any(String), "error", { code: "bad_request", message: "nope", retryable: false });
+    expect(deps.emit).toHaveBeenCalledWith(expect.any(String), "error", { code: "bad_request", message: "nope", retryable: false, othersMessage: TROUBLE_TO_OTHERS });
   });
 
   it("keeps what the provider's reply said on the recorded error", async () => {

@@ -38,6 +38,7 @@ import { createPersonalAgent, deletePersonalAgent, PersonalAgentError } from "./
 import { CAPABILITIES, capabilityById, capabilityTools, type Capability } from "./personal-capabilities.js";
 import { suggestCapabilities } from "./personal-capability-suggest.js";
 import { classifyToolRisk } from "../autonomy/risk.js";
+import { ACTION_TEXTS } from "../tool-execution/ask-texts.js";
 import type { FreeableAction } from "./types.js";
 import { badSchedule, PERSONAL_AGENTS_CHANGED_FRAME, savePersonalAgentChange } from "./personal-agent-save.js";
 
@@ -63,19 +64,21 @@ interface Plan {
   lines: string[];
 }
 
+const ASKS = [{ kind: "tool-card" as const }];
 const str = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
 /** What the job does without asking, as the card says it. Only actions that
  *  stay on this computer are freed by making the agent. */
-const FREED_ON_CREATION: ReadonlyArray<{ action: FreeableAction; line: string }> = [
-  { action: "workspace-write", line: "Its job writes files without asking each time" },
-  { action: "shell", line: "Its job runs commands without asking each time (they can reach anything this computer can)" },
-];
+const FREED_ON_CREATION: readonly FreeableAction[] = ["workspace-write", "shell"];
+const freedLine = (action: FreeableAction): string => {
+  const { doing, reach } = ACTION_TEXTS[action];
+  return `Its job may ${doing} without asking each time${reach ? ` (${reach})` : ""}`;
+};
 
 /** The kinds of action the given capabilities' tools carry, of those freed on creation. */
 function freedFor(capabilityIds: readonly string[]): FreeableAction[] {
   const risks = new Set(capabilityIds.flatMap((id) => capabilityTools(capabilityById(id) as Capability)).map((tool) => classifyToolRisk(tool)));
-  return FREED_ON_CREATION.filter(({ action }) => risks.has(action)).map(({ action }) => action);
+  return FREED_ON_CREATION.filter((action) => risks.has(action));
 }
 
 /** What will be made, or what is wrong with the request. */
@@ -106,7 +109,7 @@ async function planFor(args: Record<string, unknown>, suggest: Suggest): Promise
     `Job: ${job}`,
     schedule ? `Runs on its own: ${schedule}` : "Runs when asked (no schedule)",
     ...capabilities.map((id) => `Give it: ${capabilityById(id)!.label}${capabilityById(id)!.sensitive ? " (this one reaches past its other limits)" : ""}`),
-    ...FREED_ON_CREATION.filter(({ action }) => freed.includes(action)).map(({ line }) => line),
+    ...freed.map(freedLine),
     ...(instructions ? [`Instructions: ${instructions}`] : []),
   ];
   return { name, job, capabilities, freed, leftForUser, lines, ...(instructions ? { instructions } : {}), ...(schedule ? { schedule } : {}), ...(icon ? { icon } : {}) };
@@ -115,10 +118,10 @@ async function planFor(args: Record<string, unknown>, suggest: Suggest): Promise
 /** The user's yes: the card in the chat, their Approve from the inbox, or a
  *  needs-you result that parks the call there. */
 async function userSaysYes(plan: Plan, args: Record<string, unknown>, sessionId: string): Promise<true | ToolResult> {
-  if (userGrantOf(args) || commandGrantOf(args)) return true;
+  if (userGrantOf(args, ASKS) || commandGrantOf(args)) return true;
   const summary = `Make a new agent:\n${plan.lines.map((line) => `- ${line}`).join("\n")}`;
   const emit = onEventOf(args);
-  if (!emit || unattendedCall(args)) return needsUser(err(`${summary}\nThis needs the user's yes, and nobody is here to give it.`), summary);
+  if (!emit || unattendedCall(args)) return needsUser(err(`${summary}\nThis needs the user's yes, and nobody is here to give it.`), summary, ASKS);
   const asked = await getApprovalManager().requestApprovalDetailed({
     toolName: "agent_new",
     toolCallId: toolCallIdOf(args) || `agent-new-${plan.name}`,
@@ -126,7 +129,7 @@ async function userSaysYes(plan: Plan, args: Record<string, unknown>, sessionId:
     context: summary,
     args: { agent: plan.name, changes: plan.lines },
     alwaysAsk: true,
-    consent: "action",
+    asks: ASKS,
     emit,
   });
   return asked.approved ? true : declined(`The user said no to making ${plan.name}. Nothing was made.`);

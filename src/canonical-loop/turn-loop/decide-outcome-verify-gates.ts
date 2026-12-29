@@ -75,7 +75,7 @@ export const renderVerifyGate = observedGate(
     // The judge never needs the template: the mandated design spec reaches it
     // separately via getDesignSpec(opId) when the screenshot is read.
     const gate = await runRenderVerifyGate(op.id, { appUrl: op.appUrl, appDescription: userAuthoredRequest(op.task ?? "") });
-    if (gate.shouldRetry) return { note: gate.nudge };
+    if (gate.shouldRetry) return { note: gate.nudge, next: "either" };
     if (gate.capReached) {
       // capReached → leave terminalReason="done" but the errors are already
       // drained; the user sees the broken preview + the model's "done".
@@ -117,7 +117,7 @@ export const buildVerifyGate = observedGate(
   async ({ op, signal }) => {
     if (!opEditedSourceUnverified(op.id)) return CONTINUE;
     const gate = await runBuildVerifyGate(op, { signal });
-    if (gate.shouldRetry) return { note: gate.nudge };
+    if (gate.shouldRetry) return { note: gate.nudge, next: "either" };
     if (gate.verifiedClean) {
       // The orchestrator ran the project's build itself and it PASSED, but the
       // model couldn't self-verify (blocked from running a build on source paths)

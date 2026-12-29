@@ -21,7 +21,7 @@ import { runMemoryGate } from "./write-safely.js";
 import { createImportedMemoryContext, createInternalMemoryContext } from "./promotion-gate.js";
 import { IMPORTED_FACT_SOURCE_PREFIX } from "./fact-provenance-label.js";
 import { senderInMetadata } from "./message-sender.js";
-import { shownText } from "./retrieval-format.js";
+import { withSenderShown } from "./retrieval-format.js";
 import { runForSession } from "../session/private-session.js";
 
 export interface ExtractionOptions {
@@ -239,7 +239,7 @@ async function extractFactsFromSession(
   chunks: ChunkRow[],
   opts: ExtractionOptions
 ): Promise<string | null> {
-  const transcript = chunks.map(c => shownText(c.text, senderInMetadata(c.metadata))).join("\n---\n").slice(0, 8000); // cap context
+  const transcript = chunks.map(c => withSenderShown(c.text, senderInMetadata(c.metadata))).join("\n---\n").slice(0, 8000); // cap context
   const prompt = buildExtractionPrompt(sessionPath, transcript);
 
   // Runs on the user's configured provider, resolved store-aware by dispatch,

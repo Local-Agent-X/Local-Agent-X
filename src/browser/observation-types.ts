@@ -21,6 +21,8 @@ export interface DurableRef {
   /** All of a button's name that was cut, for the gates that judge it; the list the agent
    *  reads has `name`. */
   wholeName?: string;
+  /** Tells a control with no name from another with none (extract-name.ts). */
+  mark?: string;
   tag: string;
   type: string;
   xpath: string;
@@ -62,6 +64,8 @@ export interface BrowserObservation {
   url: string;
   title: string;
   isInitial: boolean;
+  /** A native dialog holds the page, so this is what was known before it. */
+  held?: true;
   full?: DurableRef[];
   added: DurableRef[];
   removed: DurableRef[];

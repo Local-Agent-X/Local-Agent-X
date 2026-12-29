@@ -71,9 +71,8 @@ export interface InstallEventWiringInput {
 export const CANARY_TRIP_MESSAGE = "Security alert: prompt injection detected.";
 
 /** What the client's reducer appends to the answer on an error event, and so
- *  what the delivered mirror (and a repair replace built from it) holds. A
- *  caller-started turn strips it from a replace (server/caller-turn.ts). */
-export function mirroredErrorText(message: string): string {
+ *  what the delivered mirror (and a repair replace built from it) holds. */
+function mirroredErrorText(message: string): string {
   return `\n\nError: ${message}`;
 }
 
@@ -144,7 +143,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
       canaryBuffer += event.delta; fullResponseText += event.delta;
       if (canaryBuffer.length > 200) canaryBuffer = canaryBuffer.slice(-200);
       const canaryTrip = threatEngine.checkOutput(canaryBuffer) || (fullResponseText.length % 500 < 10 ? threatEngine.checkOutput(fullResponseText) : null);
-      if (canaryTrip) { emitSse({ type: "error", message: CANARY_TRIP_MESSAGE }); abortController.abort(); return; }
+      if (canaryTrip) { emitSse({ type: "error", message: CANARY_TRIP_MESSAGE, othersMessage: CANARY_TRIP_MESSAGE }); abortController.abort(); return; }
       // Live answer deltas get ONLY the stateless special-token strip — the
       // full pass needs whole-document context (code spans, tag pairing) a
       // delta lacks. Whatever this misses (split tokens, reasoning tags,
@@ -182,7 +181,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
       const finalText = sanitizeModelOutput(delivered.value, "delivery");
       if (finalText !== delivered.value) {
         delivered.set(finalText);
-        onEvent({ type: "stream", replace: true, text: finalText });
+        onEvent({ type: "stream", replace: true, text: finalText, repair: true });
       }
     }
     onEvent(event);

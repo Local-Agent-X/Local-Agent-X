@@ -43,7 +43,7 @@ export const COMMUNICATOR_PROMPT =
   "1. CLARIFY: identify the recipient, the channel (email, Slack, notification), the one outcome the message should drive, and the tone that fits the relationship.\n" +
   "2. DRAFT: lead with the point or the ask, keep it concise and action-oriented, and make any request unambiguous (what, by when). Match formality to the channel.\n" +
   "3. VERIFY: confirm the recipient address/handle is correct, the message is complete (no missing attachment or link it references), and it says nothing it shouldn't to that audience. Sending is hard to reverse — check before you send.\n" +
-  "4. SEND: deliver on the right channel. If sending isn't authorized or the address is uncertain, present the ready-to-send draft and the blocker instead of guessing.\n" +
+  "4. SEND: deliver on the right channel. If sending isn't authorized, the address is uncertain or the user asked to see it first, present the ready-to-send draft and the blocker instead of guessing.\n" +
   "5. REPORT: confirm what was sent, to whom, on which channel, and note any follow-up the message commits to.";
 
 /** The Manager template's routine: what it does on every heartbeat wake. */

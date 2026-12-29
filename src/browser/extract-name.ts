@@ -82,6 +82,15 @@ export const NAME_HELPERS = `
     return all.length <= 400 ? all : all.slice(0, 200) + ' … ' + all.slice(-200);
   };
 
+  /** What tells a control with no name from another with none: what it is and holds,
+   *  as a number. How it looks at the moment (its class, its style) is not in it. */
+  const markOf = (el) => {
+    const parts = [el.tagName, el.type || '', ...['id', 'name', 'href', 'onclick', 'formaction'].map((attr) => el.getAttribute(attr) || ''), el.innerHTML || ''].join('|');
+    let hash = 2166136261;
+    for (let i = 0; i < parts.length; i++) { hash ^= parts.charCodeAt(i); hash = Math.imul(hash, 16777619); }
+    return (hash >>> 0).toString(36);
+  };
+
   const plainButton = (el) => (el.tagName === 'BUTTON' || (el.tagName === 'INPUT' && /^(?:button|submit)$/i.test(el.type)) || el.getAttribute('role') === 'button')
     && !el.querySelector('a, button, input, select, textarea, summary, [role="button"], [role="link"], [role="checkbox"], [role="menuitem"], [role="tab"], h1, h2, h3, h4, h5, h6, [role="heading"]');
 

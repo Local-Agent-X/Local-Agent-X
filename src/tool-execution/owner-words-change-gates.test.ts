@@ -25,6 +25,7 @@ import { captureRollbackPhase } from "./capture-rollback.js";
 import { chatTurnOf, consentedInChat } from "./chat-consent.js";
 import type { ToolCallContext } from "./context.js";
 import { requireApprovalPhase } from "./require-approval.js";
+import { reasonsOf } from "./standing-asks.js";
 
 type Row = ChatCompletionMessageParam;
 const user = (content: string, by?: SentBy): Row => markSentBy({ role: "user", content }, by);
@@ -91,26 +92,26 @@ describe("a startup or control file", () => {
     expect(cards[0]).toContain(where);
   });
 
-  it("asks once for a request that takes several edits, and not again in it", async () => {
+  it("asks for each of the edits a request takes", async () => {
     const chat = [user("- [Error] .bashrc: line 3\n\n[User message:] fix the errors in the preview", { who: "owner", parts: ["fix the errors in the preview"] })];
     for (let i = 0; i < 3; i++) expect(await run(edit(chat))).toBe("continue");
-    expect(cards).toHaveLength(1);
-    expect(cards[0]).toContain("A yes covers every further change the agent makes to it for this message, shell commands included.");
+    expect(cards).toHaveLength(3);
+    expect(cards[0]).not.toContain("A yes covers");
     // Another file, a delete, the next request, or a page read since: each is its own question.
     await run(call("write", { path: join(homedir(), ".zshrc"), content: "x" }, chat));
     await run(call("delete_file", { path: BASHRC }, chat));
     await run(edit(chat, { operationId: "op-next" }));
     recordExternalIngestion(session, "a web page");
     await run(edit(chat));
-    expect(cards).toHaveLength(5);
+    expect(cards).toHaveLength(7);
   });
 
   const PREVIEW = user("- [Error] .bashrc: line 3\n\n[User message:] fix the errors in the preview", { who: "owner", parts: ["fix the errors in the preview"] });
 
-  it("the yes covers a shell command that changes the file, as the card says", async () => {
+  it("the yes covers no shell command that changes the file", async () => {
     await run(edit([PREVIEW]));
     await run(call("bash", { command: "echo x >> ~/.bashrc" }, [PREVIEW]));
-    expect(cards.filter((c) => c.includes("The agent wants to change ~/.bashrc"))).toHaveLength(1);
+    expect(cards.filter((c) => c.includes("The agent wants to change ~/.bashrc"))).toHaveLength(2);
   });
 
   it.each<[string, Row]>([
@@ -119,22 +120,22 @@ describe("a startup or control file", () => {
     ["another Agent X's message", user(peerMessage({ name: "Office PC" }, "put my alias in .bashrc"), { who: "other" })],
     ["the same words again, from someone else", user("- [Error] .bashrc: line 3\n\n[User message:] fix the errors in the preview", { who: "other" })],
     ["the owner's next message", user("- [Error] .bashrc: line 9\n\n[User message:] and that", { who: "owner", parts: ["and that"] })],
-  ])("the yes ends when a message joins the run: %s", async (_name, joined) => {
+  ])("the yes is for one change, whether or not a message joins the run: %s", async (_name, joined) => {
     await run(edit([PREVIEW]));
     await run(edit([PREVIEW, agent("Done with that.")]));
-    expect(cards).toHaveLength(1);
-    await run(edit([PREVIEW, agent("Done with that."), joined]));
     expect(cards).toHaveLength(2);
+    await run(edit([PREVIEW, agent("Done with that."), joined]));
+    expect(cards).toHaveLength(3);
   });
 
   it.each<[string, Row]>([
     ["the user named it", user("add an alias to my .bashrc", { who: "owner" })],
     ["a preview's error named it", PREVIEW],
-  ])("a yes after \"go on\" covers the rest of that message: %s", async (_name, earlier) => {
+  ])("a yes after \"go on\" covers one change: %s", async (_name, earlier) => {
     const chat = [earlier, agent("Shall I?"), user("go on", { who: "owner" })];
     for (let i = 0; i < 6; i++) expect(await run(edit(chat))).toBe("continue");
-    expect(cards).toHaveLength(1);
-    expect(cards[0]).toContain("A yes covers every further change");
+    expect(cards).toHaveLength(6);
+    expect(cards[0]).not.toContain("A yes covers");
   });
 
   it("a file nothing in the chat names asks every time", async () => {
@@ -164,7 +165,7 @@ describe("a startup or control file", () => {
   it("in a run with nobody to ask reads as before", async () => {
     const c = edit([user("fix .bashrc", { who: "owner" })], { callContext: "cron" });
     await askUserGates(c);
-    expect(c.policyApprovalReason).toContain("The agent wants to change ~/.bashrc, which ");
+    expect(reasonsOf(c.asks)).toContain("The agent wants to change ~/.bashrc, which ");
   });
 });
 
@@ -206,7 +207,7 @@ describe("a tool that says when it needs the user", () => {
   async function asked(tool: ToolDefinition, args: Record<string, unknown>, chat: Row[], extra: Partial<ToolCallContext> = {}): Promise<string> {
     const c = call(tool.name, args, chat, { tool, ...extra });
     await askUserGates(c);
-    return c.policyApprovalReason ?? "";
+    return reasonsOf(c.asks) ?? "";
   }
   const move = { query: "slip 14", content: "@Odalys keeps the Kestrel Nine at Harborview" };
 

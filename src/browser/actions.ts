@@ -2,8 +2,8 @@
  * Browser actions with progressive fallback.
  *
  * Which control a ref is for is found once, in its own frame (ref-control.ts), and
- * only that control is acted on: first with the engine's own click, which waits
- * for it to be visible, still and uncovered, then at the middle of it, when what
+ * only that control is acted on: first with a click that waits for it to be
+ * visible, still and uncovered (guarded-click.ts), then at the middle of it, when what
  * lies there is that control (press-point.ts).
  *
  * If text-based search finds nothing, we scroll down a viewport at a time and
@@ -18,8 +18,10 @@ import { controlOfRef, type Control } from "./ref-control.js";
 import { nowCalled } from "./ref-fit.js";
 import { exactUnusable, longerNamesScript, pickByText, takenFor, wordForms, type TextPick } from "./text-match.js";
 import { pressPointOf } from "./press-point.js";
-import { afterPress, checkTaken, elementGone, NotPressed, PressedInVain, pressBlind, pressByClick, timeForAnotherTry, timeToWait, type PressReach } from "./single-press.js";
+import { afterPress, checkTaken, elementGone, NotPressed, PressedInVain, timeForAnotherTry, timeToWait, type PressReach } from "./single-press.js";
 import { PASSWORD_FIELD_REFUSAL, PasswordFieldRefused, isPasswordFieldType } from "./password-field-rule.js";
+import { noteFill, PressStopped } from "./press-guard.js";
+import { pressControl, pressControlAt } from "./guarded-click.js";
 
 /** What the resolution chain does once it has narrowed to one element.
  *  `upload` hands files to the element: into a file input directly, or
@@ -150,7 +152,8 @@ interface SentPress { reach?: PressReach }
  *  a <select> cannot be typed into — but from the model's side it is the same
  *  "put this value in this ref" intent as fill, so it shares the whole chain. */
 async function applyOp(page: Page, control: Control, ref: DurableRef, op: RefOp, value: string, files: string[], press: SentPress): Promise<void> {
-  if (op === "click") press.reach = await pressByClick(page, clickWait(ref), (timeout) => control.click({ timeout }));
+  if (op === "fill" || op === "select") await noteFill(page);
+  if (op === "click") press.reach = await pressControl(page, control, clickWait(ref));
   else if (op === "select") await control.selectOption(value, { timeout: CLICK_TIMEOUT });
   else if (op === "upload") await uploadInto(page, control, ref, files, press);
   else {
@@ -179,7 +182,7 @@ async function uploadInto(page: Page, control: Control, ref: DurableRef, files: 
     await control.setInputFiles(files, { timeout: CLICK_TIMEOUT });
     return;
   }
-  await viaFileChooser(page, files, press, () => pressByClick(page, clickWait(ref), (timeout) => control.click({ timeout })));
+  await viaFileChooser(page, files, press, () => pressControl(page, control, clickWait(ref)));
 }
 
 /** Answer the file chooser `trigger` opens with `files`; no OS picker shows.
@@ -211,8 +214,9 @@ async function tryResolutionChain(page: Page, ref: DurableRef, op: RefOp, value 
   }
 }
 
-/** An error no other way of reaching the element may follow. */
-const isFinal = (e: unknown): boolean => e instanceof PasswordFieldRefused || e instanceof PressedInVain || (e instanceof NotPressed && e.why !== "time");
+/** An error no other way of reaching the element may follow: a refusal, a press
+ *  that waits for the owner, one that was made. */
+const isFinal = (e: unknown): boolean => e instanceof PasswordFieldRefused || e instanceof PressStopped || e instanceof PressedInVain || (e instanceof NotPressed && e.why !== "time");
 
 /** A page that draws itself again puts a new element in the control's place, and
  *  the one that was found is gone. It is looked for again, by the same rule, for
@@ -259,12 +263,22 @@ async function actOnRef(page: Page, ref: DurableRef, op: RefOp, value: string, f
   const at = await pressPointOf(control);
   if (!at) return failedRef(ref, "");
   if ("by" in at) return at.gone ? "replaced" : failedRef(ref, ` Nothing was pressed: ${at.by} lies over the control.`);
+  let covered: { by: string; gone?: boolean } | undefined;
   try {
-    const clickPoint = () => pressBlind(page, () => page.mouse.click(at.x, at.y), { atPoint: true });
+    const clickPoint = async (): Promise<PressReach> => {
+      const reach = await pressControlAt(page, control, at);
+      if (typeof reach === "string") return reach;
+      covered = reach;
+      throw new Error(`${reach.by} lies over the control`);
+    };
     if (op === "upload") await viaFileChooser(page, files, press, clickPoint);
     else press.reach = await clickPoint();
     return { ok: true, via: "coords", message: `[${ref.id}] ${op} via coords (${Math.round(at.x)},${Math.round(at.y)})${suffix} — layout-dependent, verify result` };
-  } catch (e) { if (isFinal(e)) throw e; /* no time was left for it */ }
+  } catch (e) {
+    if (isFinal(e)) throw e;
+    if (covered) return covered.gone ? "replaced" : failedRef(ref, ` Nothing was pressed: ${covered.by} lies over the control.`);
+    /* no time was left for it */
+  }
   return failedRef(ref, "");
 }
 
@@ -345,14 +359,13 @@ async function pressMatch(page: Page, text: string, { found, pick, role }: TextM
   const what = role ? `${role} "${text}"` : `visible text "${text}"`;
   checkTaken(pick.taken);
   try {
-    const control = await found.nth(pick.at).elementHandle({ timeout: SCROLL_TIMEOUT });
+    const control = await found.nth(pick.at).elementHandle({ timeout: SCROLL_TIMEOUT }) as unknown as Control | null;
     if (!control) return null;
     await control.scrollIntoViewIfNeeded({ timeout: SCROLL_TIMEOUT }).catch(() => { /* the click scrolls too */ });
-    const at = atPoint ? await pressPointOf(control as unknown as Control) : null;
+    const at = atPoint ? await pressPointOf(control) : null;
     if (at && "by" in at) return { ok: false, via: "none", message: `${what} could not be clicked`, replaced: at.gone };
-    const reach = at
-      ? await pressBlind(page, () => page.mouse.click(at.x, at.y), { atPoint: true })
-      : await pressByClick(page, remainingClickTimeout(deadline), (timeout) => control.click({ timeout }));
+    const reach = at ? await pressControlAt(page, control, at) : await pressControl(page, control, remainingClickTimeout(deadline));
+    if (typeof reach !== "string") return { ok: false, via: "none", message: `${what} could not be clicked`, replaced: reach.gone };
     return { ok: true, via: role ? "role" : "text", message: `clicked ${what}${takenFor(text, pick.name, pick.count)}`, reach };
   } catch (e) {
     if (isFinal(e)) throw e;

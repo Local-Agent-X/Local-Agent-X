@@ -949,16 +949,16 @@
         </div>
         <div class="section-card">
           <div class="section-title">Autonomy</div>
-          <div class="section-desc">How much can the agent do without asking? Pick a profile. The agent runs everything below your line silently; anything above prompts in chat.</div>
+          <div class="section-desc">How much can the agent do without asking? Pick a profile: each says what it asks before.</div>
           <div class="field">
             <label class="field-label">Profile</label>
-            <select class="field-select" id="cfg-autonomy-profile" onchange="setAutonomyProfile(this.value)">
-              <option value="Safe">Safe — ask before edits, shell, network calls, or publishing</option>
-              <option value="Normal" selected>Normal — autonomous in workspace, ask for money, deletes, external messages, publishing</option>
-              <option value="Developer">Developer — like Normal, but shell commands and deletes run without asking; Undo restores the files they change (a shell command: the files it names); publishing still asks</option>
-              <option value="Power">Power — autonomous for everything except money and secrets (reviewed publishes run)</option>
-              <option value="Autonomous">Autonomous — fully unattended; Undo restores the files its actions change (a shell command: the files it names)</option>
-              <option value="Agent in Command">Agent in Command — never asks about your work, except purchases; uses your stored secrets</option>
+            <select class="field-select" id="cfg-autonomy-profile" onchange="setAutonomyProfile(this.value)" data-autonomy-profiles>
+              <option value="Safe">Safe</option>
+              <option value="Normal" selected>Normal</option>
+              <option value="Developer">Developer</option>
+              <option value="Power">Power</option>
+              <option value="Autonomous">Autonomous</option>
+              <option value="Agent in Command">Agent in Command</option>
             </select>
             <div class="field-hint" id="autonomy-profile-status" role="status"></div>
             <div class="field-hint">"Always for this session" on an approval card remembers your choice until the server restarts.</div>
@@ -1586,11 +1586,11 @@
           </div>
         </div>
         <div class="field"><label class="field-label">Autonomy <span style="color:var(--muted);font-weight:400">— what this mission may do unattended</span></label>
-          <select class="field-input" id="new-cron-profile">
+          <select class="field-input" id="new-cron-profile" data-autonomy-profiles>
             <option value="">Default — inherit global (approval-tier actions block unattended)</option>
-            <option value="Autonomous">Autonomous — run everything, including money &amp; secrets</option>
-            <option value="Power">Power — everything except money &amp; secrets</option>
-            <option value="Developer">Developer — shell &amp; deletes run; Undo restores the files they name</option>
+            <option value="Autonomous">Autonomous</option>
+            <option value="Power">Power</option>
+            <option value="Developer">Developer</option>
           </select>
         </div>
         <div class="field"><label class="field-label">Images <span style="color:var(--muted);font-weight:400">— the engine this mission makes images with</span></label>
@@ -1990,22 +1990,23 @@
 <script src="/js/chat-collab.js?v=v4"></script>
 <script src="/js/agent-face.js?v=v2"></script>
 <script src="/js/personal-agents.js?v=v22"></script>
-<script src="/js/personal-agent-trusted.js?v=v2"></script>
+<script src="/js/ask-texts.js?v=v2"></script>
+<script src="/js/personal-agent-trusted.js?v=v3"></script>
 <script src="/js/personal-agent-start.js?v=v3"></script>
 <script src="/js/personal-agent-tools.js?v=v1"></script>
 <script src="/js/personal-agent-connector-tools.js?v=v1"></script>
 <script src="/js/personal-agent-helpers.js?v=v1"></script>
 <script src="/js/personal-agent-triggers.js?v=v1"></script>
-<script src="/js/personal-agent-jobs.js?v=v2"></script>
+<script src="/js/personal-agent-jobs.js?v=v3"></script>
 <script src="/js/personal-agent-activity.js?v=v1"></script>
-<script src="/js/personal-agent-permissions.js?v=v1"></script>
+<script src="/js/personal-agent-permissions.js?v=v2"></script>
 <script src="/js/personal-agent-browser.js?v=v1"></script>
 <script src="/js/personal-agent-notes.js?v=v1"></script>
 <script src="/js/personal-agent-voice.js?v=v1"></script>
-<script src="/js/personal-agent-settings.js?v=v5"></script>
+<script src="/js/personal-agent-settings.js?v=v6"></script>
 <script src="/js/personal-agent-order.js?v=v1"></script>
 <script src="/js/room-table.js?v=v1"></script>
-<script src="/js/rooms.js?v=v5"></script>
+<script src="/js/rooms.js?v=v6"></script>
 <script src="/js/chat-tiles.js?v=v8"></script>
 <script src="/js/chat-artifacts.js?v=v9"></script>
 <script src="/js/side-overview-detail.js?v=v3"></script>
@@ -2050,10 +2051,10 @@
 <script src="/js/chat-slash-popup.js?v=v6"></script>
 <!-- Up/Down recall and per-chat drafts on #msg-input (chat-input-history/boot.js). -->
 <script type="module" src="/js/chat-input-history/boot.js?v=v1"></script>
-<script src="/js/chat-voice-mic.js?v=v5"></script>
+<script src="/js/chat-voice-mic.js?v=v6"></script>
 <script src="/js/chat-voice-turn-now.js?v=v1"></script>
-<script src="/js/chat-voice-ws-handler.js?v=v6"></script>
-<script src="/js/chat-voice-tts.js?v=v3"></script>
+<script src="/js/chat-voice-ws-handler.js?v=v7"></script>
+<script src="/js/chat-voice-tts.js?v=v5"></script>
 <script src="/js/chat-voice-ui.js?v=v1"></script>
 <script src="/js/chat-extras.js?v=v2"></script>
 <script src="/js/chat-helpers.js?v=v3"></script>
@@ -2128,7 +2129,7 @@
 <script src="/js/settings-conversation-ingest.js?v=v1"></script>
 <script src="/js/settings-tts.js?v=v1"></script>
 <script src="/js/settings-agent-sync.js?v=v2"></script>
-<script src="/js/settings-file-access.js?v=v2"></script>
+<script src="/js/settings-file-access.js?v=v4"></script>
 <script src="/js/settings-rollback.js?v=v4"></script>
 <script src="/js/settings-run-traces.js?v=v1"></script>
 <script src="/js/settings-audit-log.js?v=v1"></script>

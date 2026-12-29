@@ -53,31 +53,43 @@ describe("changing a draft", () => {
     const item = park();
     const edited = editApprovalDraft(item.id, { body: "Confirmed for Wednesday.", to: ["supplier@example.com", "ops@example.com"] });
     expect(edited).toMatchObject({ ok: true, edited: true, args: { ...ARGS, body: "Confirmed for Wednesday.", to: ["supplier@example.com", "ops@example.com"] } });
-    const stored = inboxStore().get(item.id)!;
+    if (!edited.ok) throw new Error(edited.error);
+    const stored = inboxStore().get(edited.item.id)!;
     expect(stored.deferredCall!.args.body).toBe("Confirmed for Wednesday.");
     expect(stored.body).toContain("To: supplier@example.com, ops@example.com");
     expect(stored.body).toContain("You changed this draft");
     expect(stored.needsYou && stored.resolvedAt === undefined).toBe(true);
+    expect(stored.createdAt).toBe(item.createdAt);
+  });
+
+  it("an answer from a screen still showing the old words runs nothing", () => {
+    const item = park();
+    const edited = editApprovalDraft(item.id, { body: "Edited." });
+    expect(edited.ok && edited.item.id).not.toBe(item.id);
+    expect(declineInboxItem(item.id)).toEqual({ ok: false, refused: "changed" });
+    expect(listInbox().items.map((i) => i.id)).toEqual([edited.ok && edited.item.id]);
   });
 
   it("keeps what the agent first wrote, once, and never sends it to a client", () => {
     const item = park();
-    editApprovalDraft(item.id, { body: "Second version." });
-    editApprovalDraft(item.id, { body: "Third version." });
-    const stored = inboxStore().get(item.id)!;
+    const second = editApprovalDraft(item.id, { body: "Second version." });
+    const third = second.ok && editApprovalDraft(second.item.id, { body: "Third version." });
+    if (!third || !third.ok) throw new Error("not edited");
+    const stored = inboxStore().get(third.item.id)!;
     expect(stored.editedFrom).toEqual(ARGS);
     expect(toInboxView(stored)).not.toHaveProperty("editedFrom");
     expect(JSON.stringify(listInbox().items)).not.toContain("editedFrom");
     // What the user reads back is the draft as it is now, not the first version.
-    expect(JSON.stringify(draftOf(item.id))).not.toContain("Confirmed for Tuesday");
+    expect(JSON.stringify(draftOf(third.item.id))).not.toContain("Confirmed for Tuesday");
   });
 
   it("is a new draft to a later run: the same call parked again is its own item", () => {
     const item = park();
-    editApprovalDraft(item.id, { body: "Edited." });
+    const edited = editApprovalDraft(item.id, { body: "Edited." });
+    if (!edited.ok) throw new Error(edited.error);
     const again = park();
-    expect(again.id).not.toBe(item.id);
-    expect(inboxStore().get(item.id)!.deferredCall!.args.body).toBe("Edited.");
+    expect(again.id).not.toBe(edited.item.id);
+    expect(inboxStore().get(edited.item.id)!.deferredCall!.args.body).toBe("Edited.");
   });
 });
 

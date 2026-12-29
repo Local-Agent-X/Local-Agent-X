@@ -17,14 +17,14 @@ import {
 } from "./bridge-perception.js";
 import { bridgeDeadlineLabel, bridgeElapsedMs, bridgeRemainingMs } from "./bridge-deadline.js";
 import {
-	BridgeDeadlineError,
+	BridgeDeadlineError, BridgeOutdatedError,
 	BridgeOpError, BridgeTimeoutError, BridgeUnavailableError, BridgeViewClosedError,
 	CAPTURE_TIMEOUT_MS, CLEAR_PARTITION_TIMEOUT_MS, EXEC_TIMEOUT_MS, INPUT_TIMEOUT_MS,
 	LIFECYCLE_TIMEOUT_MS, NAVIGATE_DESKTOP_TIMEOUT_MS, NAVIGATE_REPLY_GRACE_MS, UPLOAD_TIMEOUT_MS,
 	RESULT_TYPES,
 	type BridgeInputEvent, type BridgeReply, type BridgeRect, type BrowserInputResult,
 	type BrowserLifecycleOp, type BrowserLifecycleResult, type BrowserNavigateResult,
-	type BrowserUploadRequest, type InAppDialogSummary, type InspectionReply, type UserActiveResult,
+	type BrowserReadMethod, type BrowserUploadRequest, type InAppDialogSummary, type InspectionReply, type UserActiveResult,
 } from "./bridge-client-contract.js";
 
 export {
@@ -63,6 +63,13 @@ export function browserBridgeAvailable(): boolean {
 }
 
 const desktopBrowserBridgeAvailable = (): boolean => process.env[DESKTOP_ENV.BRIDGE] === "1" && typeof process.send === "function";
+
+/** An app from before it listed its messages knows every one but this. */
+const NOT_BEFORE_THE_LIST = "lax:browser-protocol";
+const desktopAnswers = (type: string): boolean => {
+	const listed = process.env[DESKTOP_ENV.BROWSER_MESSAGES];
+	return listed === undefined ? type !== NOT_BEFORE_THE_LIST : listed.split(",").includes(type);
+};
 
 function ensureListener(): void {
 	if (listenerAttached) return;
@@ -177,6 +184,7 @@ function request(
 export function requestDesktopBrowserBridge(request: BrowserRelayRequest): Promise<BridgeReply> {
 	const { op, viewId, message, timeoutMs } = request;
 	if (!desktopBrowserBridgeAvailable()) return Promise.reject(new BridgeUnavailableError(op));
+	if (!desktopAnswers(String(message.type))) return Promise.reject(new BridgeOutdatedError(op));
 	ensureListener();
 	const id = ++seq;
 	return new Promise<BridgeReply>((resolve, reject) => {
@@ -285,6 +293,13 @@ export async function browserExec(
 export async function browserInspect(viewId: string, expression: string, timeoutMs: number): Promise<InspectionReply> {
 	const reply = await request("inspect", viewId, { type: "lax:browser-inspect", viewId, expression, timeoutMs }, EXEC_TIMEOUT_MS);
 	return (reply.result ?? {}) as InspectionReply;
+}
+
+/** One DevTools protocol read in the view, for what a script in its main frame
+ *  can't see (page-protocol.ts). `frameId`: a frame in a process of its own. */
+export async function browserProtocol(viewId: string, method: BrowserReadMethod, params: Record<string, unknown>, frameId?: string): Promise<unknown> {
+	const reply = await request("protocol", viewId, { type: "lax:browser-protocol", viewId, method, params, ...(frameId ? { frameId } : {}) }, EXEC_TIMEOUT_MS);
+	return reply.result;
 }
 
 /** Dispatch one input event. Resolves { userActive: true } — WITHOUT the

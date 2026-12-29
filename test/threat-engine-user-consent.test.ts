@@ -87,16 +87,4 @@ describe("ToolChainAnalyzer — user consent bypass", () => {
       resolve();
     }, 10));
   });
-
-  it("consent does not affect loop detection", () => {
-    analyzer.markUserConsent(30 * 60_000, "test");
-    // 12 identical calls trigger the loop rule, NOT the exfil rule.
-    let result: ReturnType<typeof analyzer.recordAndAnalyze>;
-    for (let i = 0; i < 13; i++) {
-      result = analyzer.recordAndAnalyze("bash", { command: "ls" }, NEUTRAL);
-    }
-    // Loop block should fire; consent only affects exfil.
-    expect(result!.blocked).toBe(true);
-    expect(result!.loopDetected).toBeDefined();
-  });
 });

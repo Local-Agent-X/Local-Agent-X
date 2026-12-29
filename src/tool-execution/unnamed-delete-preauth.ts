@@ -19,6 +19,9 @@ import { pathIsWithin } from "../security/layer/file-access.js";
 import { readOp } from "../ops/op-store.js";
 import { commandAnswer } from "../autonomy/agent-in-command.js";
 import type { CallContext } from "./context.js";
+import { plantedTextReason } from "./injection-exposure.js";
+import { attendedRun } from "./deferred-call.js";
+import { yesForCall } from "./owner-yes.js";
 import {
   GATED_DELETE_TOOL,
   describeUnnamedDeletesForHuman,
@@ -51,6 +54,9 @@ function buildsOwnFolder(path: string, sessionId: string | undefined, operationI
   const root = sessionWorkRootOf(sessionId);
   try { return !!root && pathIsWithin(root, resolveAgentPath(path, sessionId)); } catch { return false; /* a path the resolver refuses is not the build's */ }
 }
+
+/** The user is answering this call from their inbox. */
+const answeredInInbox = (id: string): boolean => getApprovalManager().callGrants.runs(id);
 
 /** A delete that runs without a card and is announced once it succeeded. */
 export interface NoticedDelete { id: string; path: string }
@@ -97,7 +103,13 @@ export async function preauthorizeUnnamedDeletes(opts: {
   if (decisionDenies(rule)) return noticed;
   // Agent in Command answers each of these as the user's yes would, whether
   // anyone is watching or not (autonomy/agent-in-command.ts).
-  const commanded = commandAnswer("action", work) === "run";
+  // Not once a personal agent has read planted orders: then only the owner's
+  // yes will do, to a card that says so, or to the inbox item the call leaves
+  // when no one is there to be asked.
+  const planted = plantedTextReason(opts);
+  const inCommand = commandAnswer("action", work) === "run";
+  const commanded = !planted && inCommand;
+  const watched = attendedRun(work);
   let asking = gated;
   const trashed: NoticedDelete[] = [];
   if (!decisionRequiresPrompt(rule)) {
@@ -105,8 +117,9 @@ export async function preauthorizeUnnamedDeletes(opts: {
     for (const c of gated) {
       const shell = !opts.toolCalls.some((tc) => tc.id === c.id && tc.name === GATED_DELETE_TOOL);
       if (shell && c.permanent) asking.push(c);
+      else if (!shell && c.folderFiles !== undefined && answeredInInbox(c.id)) asking.push(c);
       else if (shell) recordUnnamedDeleteDecision(c.id, { approved: false, reason: "use-delete-file" });
-      else if (c.folderFiles !== undefined && !canNotice && !commanded && !buildsOwnFolder(c.path, opts.sessionId, opts.operationId)) recordUnnamedDeleteDecision(c.id, { approved: false, reason: undefined });
+      else if (c.folderFiles !== undefined && !canNotice && !inCommand && !buildsOwnFolder(c.path, opts.sessionId, opts.operationId)) recordUnnamedDeleteDecision(c.id, { approved: false, reason: undefined });
       else trashed.push({ id: c.id, path: c.path });
     }
   }
@@ -116,6 +129,15 @@ export async function preauthorizeUnnamedDeletes(opts: {
     for (const c of asking) recordUnnamedDeleteDecision(c.id, { approved: true });
     return announced;
   }
+  // A chat nobody is attached to, and the owner's work in command that read
+  // planted orders: waiting here for a card would wait on nobody, so each call
+  // asks for itself in the approval phase and its question goes to the inbox.
+  // The yes given there comes back the same way, and needs no card either.
+  const asksItself = (id: string): boolean => (opts.callContext === "local" && (answeredInInbox(id) || (!watched && gateAppliesToModel(opts.modelId))))
+    || (!!planted && inCommand && !watched);
+  for (const c of asking) if (asksItself(c.id)) recordUnnamedDeleteDecision(c.id, { approved: "ask", why: describeUnnamedDeletesForHuman([c]) });
+  asking = asking.filter((c) => !asksItself(c.id));
+  if (asking.length === 0) return announced;
   // Interactive dispatch only, like the irreversible floor: an unattended run
   // is governed by its autonomy profile, which already blocks an unanswerable ask.
   if (opts.callContext !== "local" || !gateAppliesToModel(opts.modelId)) {
@@ -125,7 +147,9 @@ export async function preauthorizeUnnamedDeletes(opts: {
     // no one watching — and so is a permanent delete, for the same reason.
     for (const c of asking) {
       const own = c.folderFiles !== undefined && !c.permanent && buildsOwnFolder(c.path, opts.sessionId, opts.operationId);
-      if ((c.folderFiles !== undefined || c.permanent) && !own) recordUnnamedDeleteDecision(c.id, { approved: false, reason: undefined });
+      if ((c.folderFiles === undefined && !c.permanent) || own) continue;
+      // One the user is answering now is put to them, by the inbox it came from.
+      recordUnnamedDeleteDecision(c.id, answeredInInbox(c.id) ? { approved: "ask", why: describeUnnamedDeletesForHuman([c]) } : { approved: false, reason: undefined });
     }
     return announced;
   }
@@ -141,16 +165,17 @@ export async function preauthorizeUnnamedDeletes(opts: {
     toolName: GATED_DELETE_TOOL,
     toolCallId: asking[0].id,
     sessionId: opts.sessionId || "default",
-    context: describeUnnamedDeletesForHuman(asking),
+    context: [describeUnnamedDeletesForHuman(asking), planted].filter(Boolean).join("\n"),
+    action: `Delete ${asking.map((c) => c.path).join(", ")}${asking.some((c) => c.permanent) ? ", with no way back" : ""}.`,
     args: { paths: asking.map((c) => c.path) },
     // A remembered grant must not cover the next, different set of files.
     alwaysAsk: true,
     opId: opts.operationId,
-    consent: "action", callContext: work.callContext,
+    asks: [{ kind: "irreversible" }, ...(planted ? [{ kind: "planted-text" } as const] : [])], callContext: work.callContext,
     emit: opts.onEvent,
   });
   for (const c of asking) {
-    recordUnnamedDeleteDecision(c.id, outcome.approved ? { approved: true } : { approved: false, reason: outcome.reason === "refused-in-command" ? undefined : outcome.reason });
+    recordUnnamedDeleteDecision(c.id, outcome.approved ? { approved: true, ...(outcome.yes ? { yes: yesForCall(outcome.yes, c.id) } : {}) } : { approved: false, reason: outcome.reason === "refused-in-command" ? undefined : outcome.reason });
   }
   return announced;
 }

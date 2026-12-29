@@ -21,7 +21,7 @@ import { sessionIdOf } from "../tool-execution/internal-args.js";
 
 export const emailDraft: ToolDefinition = {
   name: "email_draft",
-  description: "Compose an email draft without sending. Returns formatted email for user review before sending.",
+  description: "Compose an email draft without sending. Only you see the result: for the user to review it, put the whole draft in your reply (to, subject, full text, and any cc, bcc and attachments the send will have).",
   parameters: {
     type: "object",
     properties: {

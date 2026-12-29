@@ -508,7 +508,7 @@ describe("decideTurnOutcome — nudge-suppression vs termination are separate qu
     // The fire's shape, pinned on the 4th argument only: the nudge PROSE is
     // formatFailureNudgeForModel's business and rewording it must not red this.
     expect((await nudgeMock()).mock.calls[0]![3]).toEqual({
-      name: "tool-failure-summary", reason: "tool-failure-summary", outcome: "nudge",
+      name: "tool-failure-summary", reason: "tool-failure-summary", outcome: "nudge", next: "either",
     });
     expect(r.terminalReason).toBeNull();
   });
@@ -889,7 +889,7 @@ describe("decideTurnOutcome — op-outcome telemetry, continued", () => {
       toolCalls: [], toolMessages: [], toolSummary: [], modelSignaledDone: true,
     }));
     expect(runBuildVerifyGate).toHaveBeenCalled();
-    expect(appendNudgeAsUserMessage).toHaveBeenCalledWith(op.id, 1, "STOP — build red: TS2339", { name: "build-verify", reason: "build-verify", outcome: "nudge" });
+    expect(appendNudgeAsUserMessage).toHaveBeenCalledWith(op.id, 1, "STOP — build red: TS2339", { name: "build-verify", reason: "build-verify", outcome: "nudge", next: "either" });
     expect(r.terminalReason).toBeNull();
   });
 
@@ -928,7 +928,7 @@ describe("decideTurnOutcome — op-outcome telemetry, continued", () => {
     const note = readingNote("check-author", { points: ["STOP — acceptance check failed"] });
     expect(note).toContain("This is a model's reading of your work, not a result the harness observed");
     expect(note).toContain("\n\nIts output:\n\n- STOP — acceptance check failed\n\n");
-    expect(appendNudgeAsUserMessage).toHaveBeenCalledWith(op.id, 1, note, { name: "spec-probe", reason: "spec-probe", outcome: "nudge" });
+    expect(appendNudgeAsUserMessage).toHaveBeenCalledWith(op.id, 1, note, { name: "spec-probe", reason: "spec-probe", outcome: "nudge", next: "either" });
     expect(r.terminalReason).toBeNull();
   });
 
@@ -957,7 +957,7 @@ describe("decideTurnOutcome — op-outcome telemetry, continued", () => {
     const r = await decideTurnOutcome(input({
       toolCalls: [], toolMessages: [], toolSummary: [],
       middlewareDirective: {
-        kind: "nudge",
+        kind: "nudge", next: "carry-on",
         reason: "premature-completion",
         firedBy: "premature-completion",
         message: "do the work first",
@@ -1444,7 +1444,7 @@ describe("decideTurnOutcome — a done turn whose final text is a tool call writ
     const { WIRE_FORMAT_NUDGE } = await import("./nudges.js");
     const first = await decideTurnOutcome(leakedTurn());
     expect(first.terminalReason).toBeNull();
-    expect(appendNudgeAsUserMessage).toHaveBeenCalledWith(op.id, 1, WIRE_FORMAT_NUDGE, { name: "unresolved-tool-intent", reason: "unresolved-tool-intent", outcome: "nudge" });
+    expect(appendNudgeAsUserMessage).toHaveBeenCalledWith(op.id, 1, WIRE_FORMAT_NUDGE, { name: "unresolved-tool-intent", reason: "unresolved-tool-intent", outcome: "nudge", next: "carry-on" });
     expect(first.allMessages.some((m) => (m.content as { text?: string })?.text?.includes("Nothing was executed"))).toBe(false);
 
     vi.mocked(appendNudgeAsUserMessage).mockClear();
@@ -1602,7 +1602,7 @@ describe("decideTurnOutcome — interactive fully-empty turns terminate (no maxT
     expect(r1.terminalReason).toBeNull();
     expect(assistantTexts(r1)).toEqual([]);
     expect(appendNudgeAsUserMessage).toHaveBeenCalledWith(
-      iop.id, 1, REASONING_ONLY_NUDGE, { name: "reasoning-only", reason: "reasoning-only", outcome: "nudge" },
+      iop.id, 1, REASONING_ONLY_NUDGE, { name: "reasoning-only", reason: "reasoning-only", outcome: "nudge", next: "either" },
     );
     // A second consecutive reasoning-only turn is not steerable: end, honestly.
     const r2 = await decideTurnOutcome(empty({ hasReasoning: true, modelSignaledDone: false }));
@@ -1647,7 +1647,7 @@ describe("decideTurnOutcome — interactive fully-empty turns terminate (no maxT
     const r1 = await decideTurnOutcome(empty({ adapterTerminalReason: "done", hasReasoning: true, modelSignaledDone: true, providerStop: "end_turn" }));
     expect(r1.terminalReason).toBeNull();
     expect(appendNudgeAsUserMessage).toHaveBeenCalledWith(
-      iop.id, 1, REASONING_ONLY_NUDGE, { name: "reasoning-only", reason: "reasoning-only", outcome: "nudge" },
+      iop.id, 1, REASONING_ONLY_NUDGE, { name: "reasoning-only", reason: "reasoning-only", outcome: "nudge", next: "either" },
     );
     const r2 = await decideTurnOutcome(empty({ adapterTerminalReason: "done", hasReasoning: true, modelSignaledDone: true, providerStop: "end_turn" }));
     expect(r2.terminalReason).toBe("done");
@@ -1998,7 +1998,7 @@ describe("decideTurnOutcome — skipped dispatch commits no orphan tool call", (
 
   it("(a) loop-detection skipToolDispatch with 2 pending calls → 2 synthesized tool_result rows", async () => {
     const r = await decideTurnOutcome(skipped({
-      kind: "nudge",
+      kind: "nudge", next: "carry-on",
       reason: "strategy-pivot",
       firedBy: "loop-detection",
       message: "duplicate committing call blocked",
@@ -2039,7 +2039,7 @@ describe("decideTurnOutcome — skipped dispatch commits no orphan tool call", (
   describe("a chat step whose calls a guard's note held back is a step that called tools", () => {
     const iop = { id: "op-withheld", type: "chat_turn", ownerId: "local-user", lane: "interactive" } as unknown as Op;
     const wordsFirst = {
-      kind: "nudge" as const, reason: WORDS_FIRST_WITHHELD, firedBy: KEEP_USER_POSTED,
+      kind: "nudge" as const, next: "carry-on" as const, reason: WORDS_FIRST_WITHHELD, firedBy: KEEP_USER_POSTED,
       message: "Those tool calls were not run", skipToolDispatch: true,
     };
 
@@ -2079,7 +2079,7 @@ describe("decideTurnOutcome — skipped dispatch commits no orphan tool call", (
     });
 
     it("a note that held nothing back changes no reading: a thinking-only step under it is still nudged", async () => {
-      const note = { kind: "nudge" as const, reason: KEEP_USER_POSTED, firedBy: KEEP_USER_POSTED, message: "tell them" };
+      const note = { kind: "nudge" as const, next: "carry-on" as const, reason: KEEP_USER_POSTED, firedBy: KEEP_USER_POSTED, message: "tell them" };
       const r = await decideTurnOutcome(input({
         op: iop, middlewareDirective: note, finalized: [], toolMessages: [], toolSummary: [], toolCalls: [],
         assistantText: "", hasReasoning: true, modelSignaledDone: true,

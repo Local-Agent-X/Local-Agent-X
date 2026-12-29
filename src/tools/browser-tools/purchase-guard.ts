@@ -17,26 +17,34 @@
  * The agent clicks the button by ref, by its text, by a selector, by `act`, or
  * from page script, or presses Enter or Space on it (`press`); what a call
  * presses is press-target.ts. Its words are judged, and so is the control the
- * press will take, found as the press finds it (pressed-control.ts). Which element has focus is not read: on a page with an order button,
- * either key is taken as pressing it. A miss errs toward asking: a false
+ * press will take, found as the press finds it (pressed-control.ts). Which element
+ * has focus is not read here: on a page with an order button, either key is taken
+ * as pressing it. A miss errs toward asking: a false
  * positive costs one extra tap on a card, a false negative a second order.
  *
  * Those names are English. On a page that takes card payment, a button whose
  * name the app cannot read (unread-button.ts) waits on a card too: one that
- * says so, records no order and never speaks of a second one.
+ * says so, records no order and never speaks of a second one. On the owner's own
+ * app on this machine the language is no reason by itself: there it asks only when
+ * the page is known to take a card.
+ *
+ * The yes is to the button on the card. What the press lands on is held against it
+ * at the press (browser/single-press.ts `whatChanged`), and another order button
+ * is a new question (money-press-gate.ts).
  */
-import type { ServerEvent, ToolResult } from "../../types.js";
+import type { ToolResult } from "../../types.js";
 import type { ControlFacts } from "../../browser/control-facts.js";
 import type { BrowserObservation } from "../../browser/observation-types.js";
 import type { PageFacts } from "../../browser/page-facts.js";
+import { isOwnApp } from "../../browser/payment-page.js";
 import type { CallPress } from "../../browser/single-press.js";
 import { cardName, visibleName } from "./card-name.js";
+import { askAboutPress, NOTHING_BESIDE, siteNameOf, spaced, type Beside, type MoneyAsker, type MoneyQuestion } from "./money-ask.js";
 import { isPressed, pressTargetOf } from "./press-target.js";
 import { bindYes, bothEnds, lastWords, NO_READS, pressedControl, type PressReads, type TextLook } from "./pressed-control.js";
 import { cannotRead, langsOf, unreadButtonOf, type PageLook, type SelectorLook, type UnreadPress } from "./unread-button.js";
-import { getApprovalManager } from "../../approval-manager.js";
-import { blocked, declined, needsUser } from "../result-helpers.js";
-import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
+import { quotedName, shownName } from "../../tool-execution/card-words.js";
+import type { AskRecord } from "../../tool-execution/owner-yes.js";
 
 /** A control that places an order, by its own name. */
 const ORDER_CONTROL =
@@ -55,22 +63,27 @@ export const REPEAT_WINDOW_MS = 2 * 60 * 60_000;
 const placed = new Map<string, { at: number; sure: boolean }>();
 let now: () => number = Date.now;
 
-function siteOf(url: string): string {
-  try { return new URL(url).hostname.replace(/^www\./, "") || "this site"; } catch { return "this site"; }
-}
-
 const isOrder = (control: ControlFacts): boolean =>
   ORDER_CONTROL.test(visibleName(control.name)) || ORDER_IDENT.test(control.ids?.id ?? "") || ORDER_IDENT.test(control.ids?.name ?? "") || lastWords(control, ORDER_CONTROL);
 const labelOf = (control: ControlFacts | undefined): string | null =>
   control ? (lastWords(control, ORDER_CONTROL) ? bothEnds(control.wholeName!) : visibleName(control.name)) || "the order button" : null;
 
+/** What the card calls a control that may be an order button. */
+export const orderLabel = (control: ControlFacts): string => cardName(labelOf(control) ?? "");
+
+/** The element pressed is an order button by its own label, id or name. */
+export function namesAnOrder(control: { label: string; ident: string }): boolean {
+  return ORDER_CONTROL.test(visibleName(control.label)) || ORDER_PHRASE.test(control.label) || ORDER_IDENT.test(control.ident);
+}
+
 /** Whether this gate asks before `control` is pressed by this call: for one that
- *  came after the gate looked (browser/single-press.ts `checkTaken`). */
-export function orderAsksFor(action: string, args: Record<string, unknown>, control: ControlFacts, page: PageFacts | undefined): boolean {
+ *  came after the gate looked (browser/single-press.ts `whatChanged`). */
+export function orderAsksFor(action: string, args: Record<string, unknown>, control: ControlFacts, page: PageFacts | undefined, pageUrl = ""): boolean {
   const target = pressTargetOf(action, args);
   if (!target || (target.by === "ref" && target.controlOnly && !isPressed(control))) return false;
   const takesCard = !page || page.takesCard;
-  return ((target.by !== "selector" || takesCard) && isOrder(control)) || (takesCard && isPressed(control) && cannotRead(control.name, langsOf(control, page)));
+  const unreadAsks = page ? page.takesCard : !isOwnApp(pageUrl);
+  return ((target.by !== "selector" || takesCard) && isOrder(control)) || (unreadAsks && isPressed(control) && cannotRead(control.name, langsOf(control, page)));
 }
 
 /** The order button this call would press, by its label; null when it presses
@@ -124,40 +137,41 @@ export type OrderGate =
   /** The user let an unreadable button be pressed: no order is known of. */
   | { kind: "unread"; site: string; label: string };
 
-/** What the card, its refusals and the inbox say about one press. */
-interface PressAsk { toolName: string; ask: string; blocked: string; recovery: string; confirm?: string; declined: string }
-
-function orderAsk(site: string, label: string): PressAsk {
+/** What an order is asked with: that it spends money, and that it may be a
+ *  second one. A yes given before an order went in was not to a second. */
+export function orderQuestion(site: string, label: string, action: string, { stated, also }: Beside = NOTHING_BESIDE): MoneyQuestion {
   const prior = recentOrder(site);
+  const asks: AskRecord[] = [{ kind: "money" }, ...(prior === null ? [] : [{ kind: "repeat-order" } as const]), ...(also?.asks ?? [])];
   const repeat = prior === null ? ""
     : prior.sure ? ` An order was already placed on ${site} ${minutesAgo(prior.at)}: approving this places a SECOND order.`
     : ` An order button was already pressed on ${site} ${minutesAgo(prior.at)}, and whether that order went through is not known: approving this may place a SECOND order. Check the order history first.`;
   return {
-    toolName: "browser.place_order",
-    ask: `Place an order on ${site}: press "${label}". This spends money and may not be undoable.${repeat}`,
-    blocked: `pressing "${label}" places an order on ${site}, and each order needs the user's own yes.`,
-    recovery: "This run cannot ask the user. Tell them the order is ready to place; their Approve in the inbox presses the button once.",
-    confirm: "Approve only if this is the order you asked for.",
-    declined: `The user did not approve placing the order on ${site}; "${label}" was not pressed.`,
+    toolName: "browser.place_order", asks,
+    ask: `Place an order on ${site}: press ${quotedName(label)}. ${spaced(stated)}This spends money and may not be undoable.${also ? ` ${also.says}` : ""}${repeat}`,
+    card: { action, site, button: shownName(label) },
+    onlyIf: "Approve only if this is the order you asked for.",
+    waits: `pressing ${quotedName(label)} places an order on ${site}, and each order needs the user's own yes.`,
+    ready: "Tell them the order is ready to place; their Approve in the inbox presses the button once.",
+    declined: `The user did not approve placing the order on ${site}; ${quotedName(label)} was not pressed.`,
   };
 }
 
 /** The page's own name for the button comes last: nothing follows it that it
  *  could pretend to be. */
-function unreadAsk(site: string, press: UnreadPress, label: string): PressAsk {
+function unreadQuestion(site: string, press: UnreadPress, label: string, action: string, { stated, also }: Beside): MoneyQuestion {
   const page = press.takesCard ? "this page takes card payment" : "the app could not check whether this page takes card payment";
   const what = {
-    button: { does: `Press a button on ${site}`, name: `The page names the button "${label}"` },
-    key: { does: `Press a key on ${site} that may press a button`, name: `The page names the button "${label}"` },
-    selector: { does: `Press a button on ${site}`, name: `The agent finds the button by "${label}"` },
+    button: { does: `Press a button on ${site}`, name: `The page names the button ${quotedName(label)}` },
+    key: { does: `Press a key on ${site} that may press a button`, name: `The page names the button ${quotedName(label)}` },
+    selector: { does: `Press a button on ${site}`, name: `The agent finds the button by ${quotedName(label)}` },
   }[press.how];
-  const ask = `${what.does}. The app cannot read what this button does, and ${page}. It may spend money: approve only if you know what it does and want it pressed.`;
   return {
-    toolName: "browser.press_unread_button",
-    ask: `${ask} ${what.name}`,
-    blocked: `the app cannot read what this button on ${site} does, and ${page}, so pressing it needs the user's own yes. ${what.name}`,
-    recovery: "This run cannot ask the user. Tell them which button is waiting and what you believe it does; their Approve in the inbox presses it once.",
-    declined: `The user did not approve pressing "${label}" on ${site}; it was not pressed.`,
+    toolName: "browser.press_unread_button", asks: [{ kind: "money" }, ...(also?.asks ?? [])],
+    ask: `${what.does}. The app cannot read what this button does, and ${page}. ${spaced(stated)}${spaced(also?.says ?? "")}It may spend money: approve only if you know what it does and want it pressed. ${what.name}`,
+    card: { action, site, button: label },
+    waits: `the app cannot read what this button on ${site} does, and ${page}, so pressing it needs the user's own yes. ${what.name}`,
+    ready: "Tell them which button is waiting and what you believe it does; their Approve in the inbox presses it once.",
+    declined: `The user did not approve pressing ${quotedName(label)} on ${site}; it was not pressed.`,
   };
 }
 
@@ -168,43 +182,27 @@ export async function purchaseGate(
   args: Record<string, unknown>,
   pageUrl: string,
   sessionId: string,
-  onEvent: ((e: { type: string; [k: string]: unknown }) => void) | undefined,
+  onEvent: MoneyAsker["onEvent"],
   look: PageLook,
   find: SelectorLook = NO_READS.find,
   take: TextLook = NO_READS.take,
+  { stated, also }: { stated?: MoneyAsker["stated"]; also?: () => Promise<Beside["also"]> } = {},
 ): Promise<OrderGate> {
   const order = await orderButtonOf(action, args, look, { find, take });
-  const unread = order ? null : await unreadButtonOf(action, args, look, find);
+  const found = order ? null : await unreadButtonOf(action, args, look, find);
+  const unread = found && !found.takesCard && isOwnApp(pageUrl) ? null : found;
   if (!order && !unread) return { kind: "none" };
   const label = cardName(order ?? unread?.label ?? "") || "a button with no visible name";
-  const site = siteOf(pageUrl);
-  const approved: OrderGate = { kind: unread ? "unread" : "order", site, label };
+  const site = siteNameOf(pageUrl);
+  const kind = unread ? "unread" : "order";
   // The yes is for this control: read before it is asked for, bound when it is given.
-  const yes = await bindYes(action, args, look, { find, take });
-  if (userGrantOf(args) !== undefined) { yes(); return approved; }
-  const says = unread ? unreadAsk(site, unread, label) : orderAsk(site, label);
-  if (!onEvent || unattendedCall(args)) {
-    return { kind: "halt", result: needsUser(blocked(
-      `BLOCKED: ${says.blocked}`,
-      { layer: "browser-purchase", browserStatus: "approval-required", recovery: says.recovery },
-    ), says.ask) };
-  }
-  const outcome = await getApprovalManager().requestApprovalDetailed({
-    toolName: says.toolName,
-    toolCallId: toolCallIdOf(args) ?? `browser-order-${sessionId}`,
-    sessionId,
-    context: says.confirm ? `${says.ask} ${says.confirm}` : says.ask,
-    args: { action, site, button: label },
-    alwaysAsk: true,
-    // Money: Agent in Command still asks (Peter, 2026-12-06).
-    consent: "money",
-    emit: onEvent as (event: ServerEvent) => void,
-  });
-  if (outcome.approved) { yes(); return approved; }
-  return { kind: "halt", result: declined(
-    `${says.declined} Do not press it another way. Ask them what they want.`,
-    { layer: "browser-purchase", browserStatus: "declined" },
-  ) };
+  const yes = await bindYes(action, args, look, { find, take }, true);
+  const beside = await also?.();
+  const no = await askAboutPress({ args, sessionId, onEvent, ...(stated ? { stated } : {}) }, { key: JSON.stringify([kind, site, label]), button: label }, (says) => (
+    unread ? unreadQuestion(site, unread, label, action, { stated: says, also: beside }) : orderQuestion(site, label, action, { stated: says, also: beside })));
+  if (no) return { kind: "halt", result: no };
+  yes();
+  return { kind, site, label };
 }
 
 /** After an approved order click: remember it, and tell the agent what it may

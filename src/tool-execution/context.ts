@@ -8,7 +8,7 @@ import { ok, statusOf } from "../tools/result-helpers.js";
 import { toolMessage } from "./tool-message-carry.js";
 
 import type { CallContext } from "../security/layer/types.js";
-import type { Consent } from "../autonomy/agent-in-command.js";
+import type { Ask } from "./standing-asks.js";
 
 export type { CallContext };
 
@@ -37,20 +37,12 @@ export interface ToolCallContext {
   tool?: ToolDefinition;
   riskLevel: "low" | "medium" | "high";
   approvalContext: string;
-  /** Set by policy when a rule permits the exact call only after user
-   * approval. The canonical approval phase owns the prompt. */
-  policyApprovalReason?: string;
-  /** Every reason on `policyApprovalReason` is one an autonomous build may
-   *  settle itself, so a build worker's call runs without the owner
-   *  (approval-card-text.ts addApprovalReason, deferred-call.ts
-   *  buildRunsUnasked). Absent or false: at least one is the owner's alone. */
-  approvalReasonsBuildRuns?: boolean;
-  /** What the reasons on `policyApprovalReason` ask the owner for, the one the
-   *  mode answers least freely: a stored secret (or a value that looks like a
-   *  secret or personal data going out) Agent in Command refuses, money still
-   *  asks, absent is an action it answers yes (approval-card-text.ts
-   *  addApprovalReason, autonomy/agent-in-command.ts). */
-  approvalReasonConsent?: Consent;
+  /** The whole call as a sentence a spoken question can say (approval-context.ts). */
+  approvalAction?: string;
+  /** The reasons gates found to put this call to a person, each of a kind
+   *  that says what may settle it (standing-asks.ts). Only `addAsk` adds one;
+   *  the approval phase owns the prompt. */
+  asks?: Ask[];
   /** This call uses a secret the user only pasted (pasted-secret-gate.ts): it is
    *  never parked with that in it. */
   usesPastedSecret?: boolean;
@@ -61,10 +53,13 @@ export interface ToolCallContext {
    * card yes for the owner. Never read as the owner's own click. */
   approvedInCommand?: true;
   /** Set when this dispatch consumed the user's one-shot yes to this exact
-   * call (deferred-call.ts takeUserGrant). Every later gate in the same
+   * call (deferred-call.ts takeOwnerYes). Every later gate in the same
    * dispatch that would park, refuse or prompt for want of a person reads it
-   * instead of asking again; nothing else sets it. */
-  userGrantId?: string;
+   * instead of asking again, for the reasons it covers; nothing else sets it. */
+  ownerYes?: import("./owner-yes.js").OwnerYes;
+  /** What the user's yes settled in the approval phase, kept for a gate further
+   *  on that asks for more: the next question's yes must answer these too. */
+  answered?: readonly Ask[];
   /** Set by the PreToolUse hook phase when a user hook rewrote the args.
    * enforcePolicyPhase consumes it: applies the rewrite to `args`, then
    * re-runs the security + validation gates on the rewritten call. */
@@ -123,8 +118,11 @@ export type PhaseOutcome =
   | { kind: "halt" }
   | { kind: "block" };
 
+/** The outcome of a phase that ended the call: what `terminate` returns. */
+export type Halted = Extract<PhaseOutcome, { kind: "halt" }>;
+
 export const CONTINUE: PhaseOutcome = { kind: "continue" };
-export const HALT: PhaseOutcome = { kind: "halt" };
+export const HALT: Halted = { kind: "halt" };
 export const BLOCK: PhaseOutcome = { kind: "block" };
 
 export type Phase = (ctx: ToolCallContext) => Promise<PhaseOutcome>;
@@ -163,7 +161,6 @@ export function createContext(input: {
     args: {},
     riskLevel: "low",
     approvalContext: "",
-    policyApprovalReason: undefined,
     allowed: true,
     msgs: [],
   };
@@ -181,7 +178,7 @@ export function terminate(
   payload:
     | { rendered: "raw"; content: string }
     | { rendered: "model"; result: ToolResult; allowed: boolean },
-): PhaseOutcome {
+): Halted {
   if (payload.rendered === "raw") {
     ctx.allowed = true;
     ctx.onEvent?.({ type: "tool_end", toolName: ctx.tc.name, toolCallId: ctx.tc.id, result: payload.content, allowed: true, status: "ok" });

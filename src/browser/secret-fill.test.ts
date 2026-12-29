@@ -1,3 +1,4 @@
+import { ownerYes } from "../tool-execution/owner-yes.test-helper.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // The security property under test:
@@ -73,6 +74,9 @@ vi.mock("../security/secrets/index.js", async (importOriginal) => ({
 }));
 
 // The vault's pre-bless rung reads the op store; no operation is running here.
+// What the look before an Enter finds on the page.
+const { viewFacts } = vi.hoisted(() => ({ viewFacts: { now: {} as Record<string, unknown> } }));
+vi.mock("./isolated-read.js", async (importOriginal) => ({ ...await importOriginal<object>(), readView: async () => asPressFacts(viewFacts.now) }));
 vi.mock("../ops/pre-bless.js", () => ({ getActivePreBlessedSecrets: () => new Set<string>() }));
 
 // ───────────────────────── imports after mocks ─────────────────────────
@@ -81,6 +85,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBrowserSecretFillTool } from "./secret-fill.js";
 import { SecretsStore as RealSecretsStore } from "../secrets.js";
+import { guardViewPress } from "./press-guard.js";
+import { asPressFacts } from "./payment-page.js";
 import { EMULATION_PRESETS, setSessionEmulation, _resetSessionEmulationForTest } from "./emulation.js";
 import type { DestinationDecision, SecretsStore } from "../secrets.js";
 import type { SecretBrowserOps, SecretFillOutcome } from "./secret-ops.js";
@@ -447,7 +453,7 @@ describe("browser_fill_from_secret — where a login may be filled", () => {
     ladder = "ask";
     currentOps = buildOps({ outcome: { kind: "landed" } });
     const store = buildStore();
-    const result = await createBrowserSecretFillTool(store, () => "cron-login-1").execute({ name: SECRET_NAME, selector: "#pw", _onEvent: () => {}, _callContext: "cron", _userGrant: "grant-9" });
+    const result = await createBrowserSecretFillTool(store, () => "cron-login-1").execute({ name: SECRET_NAME, selector: "#pw", _onEvent: () => {}, _callContext: "cron", _userGrant: ownerYes(["vault-secret"]) });
     expect(result.isError).not.toBe(true);
     expect(result.content).toContain("from their inbox, for this fill only");
     expect(approvals.asked).toHaveLength(0);
@@ -510,7 +516,7 @@ describe("browser_fill_from_secret — a password saved with no site", () => {
   });
 
   it("a one-off yes from the inbox fills once and ties it to nothing", async () => {
-    const result = await fill({ _callContext: "cron", _userGrant: "grant-1" });
+    const result = await fill({ _callContext: "cron", _userGrant: ownerYes(["vault-secret"]) });
     expect(result.isError).not.toBe(true);
     expect(approvals.asked).toHaveLength(0);
     expect(store.getMeta(SECRET_NAME)?.origin).toBeUndefined();
@@ -560,5 +566,36 @@ describe("browser_fill_from_secret — a login email needs no approval", () => {
     currentOps = buildOps({ outcome: { kind: "landed" } });
     const result = await createBrowserSecretFillTool(buildStore(), () => "other-session").execute({ name: SECRET_NAME, selector: "#email" });
     expect(result.content).toContain("Cross-origin fill blocked");
+  });
+});
+
+describe("browser_fill_from_secret — press_enter", () => {
+  /** A backend whose Enter is judged on a page with these facts, as both real ones are. */
+  async function fillAndEnter(facts: { url: string; card: { field: boolean } }) {
+    const pressed: string[] = [];
+    currentOps = {
+      ...buildOps({ outcome: { kind: "landed" } }),
+      pressEnter: async () => {
+        viewFacts.now = { frames: [], pressedFrame: "", formTo: "", inert: false, wallet: false, label: "Continue", tag: "INPUT", ident: "", ...facts };
+        await guardViewPress("view-1", "");
+        pressed.push("Enter");
+      },
+    };
+    const result = await createBrowserSecretFillTool(buildStore(), () => "test-session").execute({ name: SECRET_NAME, selector: "#pw", press_enter: true });
+    return { pressed, result };
+  }
+
+  it("presses it on an ordinary page", async () => {
+    const { pressed, result } = await fillAndEnter({ url: ORIGIN, card: { field: false } });
+    expect(pressed).toEqual(["Enter"]);
+    expect(result.content).toContain("Pressed Enter after fill.");
+  });
+
+  it("on a page that takes cards, fills and leaves the press to the tool that asks", async () => {
+    const { pressed, result } = await fillAndEnter({ url: `${ORIGIN}/pay`, card: { field: true } });
+    expect(pressed).toEqual([]);
+    expect(result.isError).not.toBe(true);
+    expect(result.content).toContain("Enter was NOT pressed");
+    expect(auditCalls.join(" ")).toContain('"pressEnter":false');
   });
 });

@@ -67,6 +67,7 @@ export type RuleId =
   | "long-running-process-uses-process-start"
   | "terminal-work-is-never-a-handoff"
   | "never-act-on-your-own-offer"
+  | "show-first-when-asked"
   | "search-defaults-to-project-root"
   | "edit-requires-exact-match"
   | "tool-call-must-be-structured-not-text"
@@ -147,6 +148,18 @@ export const RULES: Record<RuleId, Rule> = {
       { kind: "prompt-part", part: "core-identity/how-to-work" },
       { kind: "prompt-part", part: "core-identity/code-mode" },
     ],
+  },
+
+  // The owner's call (2026-12-28): presses in their own chats need no added
+  // yes, as long as "let me see that before you post it" stops the agent.
+  // prompt-part: config/system-prompt.md `## Workspace & security`, class
+  // `safety` (src/config-loader.ts), so no window sheds it and code sessions
+  // and personal agents carry it. The prompts beside it (runs, voice,
+  // summaries, packs) are listed in test/show-first-rule.test.ts.
+  "show-first-when-asked": {
+    id: "show-first-when-asked",
+    summary: "Asked to see or hear something before it goes out: show all of it, end the turn, wait for the yes.",
+    channels: [{ kind: "prompt-part", part: "core-identity/workspace-security" }],
   },
 
   // Commit 7e80bec6 — glob/grep with no path used to search process.cwd().

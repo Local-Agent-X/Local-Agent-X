@@ -67,7 +67,7 @@ lives in the module that owns parallel agents.
 | "Do two path sets overlap" | `normPath` / `pathsOverlap` in `src/auto-build/conflict-graph.ts` | Exact match or directory-segment containment, case-folded. Moved to a shared module both read; the auto-build scheduler keeps its behavior. |
 | Telling an agent something at the start of its turn | `src/agent-request/completion-carry.ts` (harness rows) | The turn that reads notes saves them as a tagged harness row after the user's message, so the cached prefix stays a pure function of history. |
 | Telling a running agent something mid-run | The tool result note (`injection-exposure.ts` pattern) | A note leads the rendered result; the content is never edited. |
-| Asking the user | `policyApprovalReason` (`src/tool-execution/ask-user-gates.ts`) → card when attended, inbox when not (`deferred-call.ts`) | One more gate in `askUserGates`. |
+| Asking the user | an ask on the call (`src/tool-execution/ask-user-gates.ts`) → card when attended, inbox when not (`deferred-call.ts`) | One more gate in `askUserGates`. |
 | The user's view, desktop | Agents panel (`public/js/chat-agent-feeds*.js`) fed by `workers_snapshot` / `bg_op_*` | Each worker row gains its claim. |
 | The user's view, phone | agentxos `workers.ts` contract, vendored in `src/broker-transport/vendor/` | Optional `claim` field added in agentxos, then `check-vendor-sync.mjs --sync`. |
 | Merge | `mergeWorktree` | One check before the fast-forward. |
@@ -154,7 +154,7 @@ What happens depends on whether the two holders share a checkout:
 | Situation | What really collides | Response |
 |---|---|---|
 | **Different checkouts** (two worktrees, or a worktree and the main folder) | Nothing yet; the clash is at merge | The write runs. A note leads the result: *"`src/voice/stt.ts` is also being changed by **Fix STT latency** (worker, branch `agent/ab12`, since 14:02): 'swap Whisper base for trim'. Its latest note: … Your change will merge after or before theirs; keep the edit compatible, or post a note with `work_note`."* Once per (other holder, claimed path) per turn, not on every write. |
-| **Same checkout** (two chats in one project folder; a worker given the folder itself) | The other agent's working files, now | Attended: the user is asked, through `policyApprovalReason`, naming the other chat, its task and the file. Approve covers that (other holder, path) for the rest of this turn. Unattended: parked in the inbox, never refused silently. |
+| **Same checkout** (two chats in one project folder; a worker given the folder itself) | The other agent's working files, now | Attended: the user is asked, through an ask on the call, naming the other chat, its task and the file. Approve covers that (other holder, path) for the rest of this turn. Unattended: parked in the inbox, never refused silently. |
 | Other holder is only *recent* (chat past its idle hold, or a finished worker whose branch is unmerged) | Possibly nothing | The note only, never a question. |
 
 A **declared** claim on a directory counts the same as a written one: an

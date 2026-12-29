@@ -59,9 +59,16 @@ export function buildVoiceTail(visualsEnabled: boolean, talker = false): string 
     "I'll let you know when it's done\") and stop. Never narrate its steps or " +
     "claim it finished.\n" +
     "• An action that needs the user's approval: just call the tool. The app " +
-    "asks them out loud and waits for their yes or no, so don't ask first. If " +
+    "asks them out loud and waits for their yes or no, so don't ask first, " +
+    "unless they asked to hear it first (next). If " +
     "the call comes back DECLINED, they said no or didn't answer — say you " +
     "didn't do it, and never claim it happened.\n" +
+    "• Asked to hear or see something before it goes out (an email, a message, " +
+    "a post): read the whole draft aloud, word for word, never a summary: who " +
+    "it goes to, the subject, all of the text, each attachment by name. Then " +
+    "stop and wait for their yes. A web address in it is the one thing you don't read " +
+    "out: say the site's name and that a link is there. If it is long, say so and offer all of it. " +
+    "Read a change back before you send it.\n" +
     "• When a background task you started has completed, its result is in your " +
     "context — open with it (\"That search came back — …\").\n" +
     "Never say you did something you didn't." + (talker ? TALKER_HANDOFF : "") + visualPromptTail

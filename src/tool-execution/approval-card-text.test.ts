@@ -2,20 +2,24 @@
 // gate's own parse, and carries the whole command: never a cut-off command
 // with the dangerous part past the cut.
 import { describe, it, expect } from "vitest";
+import { addAsk, reasonsOf, type Ask } from "./standing-asks.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addApprovalReason, andList, approvalCardText, destructiveExplanation } from "./approval-card-text.js";
+import { approvalCardText, destructiveExplanation } from "./approval-card-text.js";
+import { andList } from "./ask-texts.js";
 import { argsLine } from "./approval-context.js";
 import { destructiveOperationReason } from "../approval-decision.js";
 
 const dir = join(tmpdir(), "lax-card-text");
 const shell = (command: string, extra: Record<string, unknown> = {}) => ({ command, _cwd: dir, ...extra });
 
+const WHY = "Your Safe setting asks before running commands on this computer.";
+
 /** The card for a bash command the gate found irreversible. */
 function card(command: string, policyReason?: string) {
   const args = shell(command);
   const destructive = destructiveOperationReason("bash", args);
-  return approvalCardText({ toolName: "bash", args, destructive, policyReason, line: `Run command: "${command.slice(0, 150)}"` });
+  return approvalCardText({ toolName: "bash", args, destructive, policyReason, unsaid: WHY, line: `Run command: "${command.slice(0, 150)}"` });
 }
 
 describe("what an irreversible shell command would do, in plain words", () => {
@@ -83,21 +87,21 @@ describe("the card for a shell ask", () => {
     expect(preview).toMatchObject({ explanation: expect.stringContaining('"package" and "three-0.170.0.tgz"') });
   });
 
-  it("a policy ask says the gate's own reason; a profile ask says the profile asked", () => {
+  it("a policy ask says the gate's own reason; a setting's ask says which setting, and what it asks before", () => {
     expect(card("npm install left-pad", "Shell commands require approval in workspace mode").context)
       .toBe("Shell commands require approval in workspace mode.");
-    expect(card("npm install left-pad").context).toBe("Your security profile asks before a command like this runs.");
+    expect(card("npm install left-pad").context).toBe(WHY);
   });
 
   it("a tool that runs no shell keeps its own line and gets no preview", () => {
-    const out = approvalCardText({ toolName: "write", args: { path: "a.md" }, destructive: null, line: "Create file: a.md" });
-    expect(out).toEqual({ context: "Create file: a.md", preview: undefined });
+    const out = approvalCardText({ toolName: "write", args: { path: "a.md" }, destructive: null, unsaid: "Invo asks before writing or editing files.", line: "Create file: a.md" });
+    expect(out).toEqual({ context: "Invo asks before writing or editing files. Create file: a.md", preview: undefined });
   });
 
   it("a publish ask keeps its review on the card, with the irreversible headline when it is one", () => {
     const review = { context: "Pre-publish review: GREEN.", preview: { kind: "publish-review" as const, status: "GREEN" as const, command: "git push --force", summary: "ok", findings: [] } };
     const args = shell("git push --force origin main");
-    const out = approvalCardText({ toolName: "bash", args, destructive: "git force-push", line: "", review });
+    const out = approvalCardText({ toolName: "bash", args, destructive: "git force-push", unsaid: WHY, line: "", review });
     expect(out.context).toMatch(/^⚠ Cannot be undone — Overwrites the branch's history on the remote.*\(git force-push\) Pre-publish review: GREEN\.$/);
     expect(out.preview).toBe(review.preview);
   });
@@ -111,23 +115,24 @@ describe("the card for a gate's reason", () => {
   const reason = "Send text from an email you read to tesa@example.com? You haven't named that address in this chat.";
 
   it("is the reason alone when the tool has no description of its own", () => {
-    const out = approvalCardText({ toolName: "email_send", args, destructive: null, policyReason: reason, line: argsLine("email_send", args) });
+    const out = approvalCardText({ toolName: "email_send", args, destructive: null, policyReason: reason, unsaid: WHY, line: argsLine("email_send", args) });
     expect(out.context).toBe(reason);
     expect(out.context).not.toContain("{");
   });
 
   it("keeps a tool's own description of the call after the reason", () => {
-    const out = approvalCardText({ toolName: "write", args: { path: "a.txt" }, destructive: null, policyReason: "The agent wants to change a.txt", line: "Write a.txt" });
+    const out = approvalCardText({ toolName: "write", args: { path: "a.txt" }, destructive: null, policyReason: "The agent wants to change a.txt", unsaid: WHY, line: "Write a.txt" });
     expect(out.context).toBe("The agent wants to change a.txt. Write a.txt");
   });
 });
 
 describe("several gates asking about one call", () => {
   it("reads as sentences, each once", () => {
-    const ctx: { policyApprovalReason?: string } = { policyApprovalReason: "a policy rule asks" };
-    addApprovalReason(ctx, "The agent wants to change ~/.bashrc, which runs commands. Approve it only if you asked for this change.");
-    addApprovalReason(ctx, "The agent wants to change ~/.bashrc, which runs commands. Approve it only if you asked for this change.");
-    expect(ctx.policyApprovalReason).toBe("a policy rule asks. The agent wants to change ~/.bashrc, which runs commands. Approve it only if you asked for this change.");
+    const ctx: { asks?: Ask[] } = {};
+    addAsk(ctx, "policy-rule", "a policy rule asks");
+    addAsk(ctx, "control-file", "The agent wants to change ~/.bashrc, which runs commands. Approve it only if you asked for this change.");
+    addAsk(ctx, "control-file", "The agent wants to change ~/.bashrc, which runs commands. Approve it only if you asked for this change.");
+    expect(reasonsOf(ctx.asks)).toBe("a policy rule asks. The agent wants to change ~/.bashrc, which runs commands. Approve it only if you asked for this change.");
   });
 
   it("names several things the way a sentence does", () => {

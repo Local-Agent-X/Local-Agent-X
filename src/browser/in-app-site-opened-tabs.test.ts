@@ -14,6 +14,7 @@ vi.mock("./bridge-client.js", async (importOriginal) => {
 
 import { browserLifecycle, type BrowserViewInfo } from "./bridge-client.js";
 import { handleAgentTabOpened, setAgentTabOpenedHandler } from "./bridge-perception.js";
+import { openerOf } from "./payment-memory.js";
 import { mergeTabs } from "./in-app-tab-merge.js";
 import { TabList } from "./in-app-tabs.js";
 import { agentBaseViewId, sessionIdFromViewId } from "../desktop-contract/browser-view-ids.js";
@@ -92,5 +93,7 @@ describe("the desktop push", () => {
 		handleAgentTabOpened({ viewId: "", openerViewId: FIRST });
 		handleAgentTabOpened({ viewId: `${FIRST}-p2` });
 		expect(seen).toEqual([[`${FIRST}-p1`, FIRST]]);
+		// What the payment check follows back to the shop that opened it.
+		expect([openerOf(`${FIRST}-p1`), openerOf(`${FIRST}-p2`)]).toEqual([FIRST, undefined]);
 	});
 });

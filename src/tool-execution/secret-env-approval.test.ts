@@ -2,6 +2,7 @@
 // Safe refuses, Normal/Power ask once per program and secret, Autonomous runs.
 // The same for every tool that takes secret_env: bash and the background
 // process tools.
+import { ownerYes, ownerYesWithout } from "./owner-yes.test-helper.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { ToolCallContext } from "./context.js";
 
@@ -80,7 +81,11 @@ describe.each(["bash", "process_start", "process_restart"])("secretEnvGate on %s
 
   it("the user's yes to this exact call, given from the inbox, answers the card in any run; deny still wins", async () => {
     const call = ctx({ callContext: "cron" } as Partial<ToolCallContext>);
-    callGrants.grant("s", tool, call.args);
+    callGrants.grant("s", tool, call.args, ownerYesWithout("vault-secret"));
+    state.rule = "ask";
+    expect((await secretEnvGate(call)).kind).toBe("blocked");
+    delete call.ownerYes;
+    callGrants.grant("s", tool, call.args, ownerYes(["vault-secret"]));
     state.rule = "deny";
     expect((await secretEnvGate(call)).kind).toBe("blocked");
     state.rule = "ask";

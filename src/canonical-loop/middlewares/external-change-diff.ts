@@ -150,6 +150,7 @@ export const externalChangeDiffMiddleware: CanonicalMiddleware = {
         : "Files you read earlier in this session have changed on disk OUTSIDE your own tool calls. ";
       return {
         kind: "nudge",
+        next: "carry-on",
         reason: "external-change-diff",
         message:
           lead +

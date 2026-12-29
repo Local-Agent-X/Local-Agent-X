@@ -65,11 +65,6 @@ export async function resolveOpenAICompatTarget(
       const { noteLocalModelInUse } = await import("../../../local-runtimes/residency.js");
       noteLocalModelInUse({ kind: rt.kind, base: rt.endpoint.baseUrl, chatBaseUrl: rt.chatBaseUrl, model });
       if (rt.kind === "ollama") {
-        // The decided context, but smaller while other programs (a voice
-        // engine) hold more VRAM than that decision left room for, so it does
-        // not page this turn.
-        const { fitAroundOtherPrograms } = await import("../../../local-runtimes/context-sizing-tenants.js");
-        await fitAroundOtherPrograms(rt.endpoint.baseUrl, model);
         // Keeps the chat model loaded past Ollama's keep_alive between turns
         // (a post-idle cold load is 30-60s, observed 2026-08-25). Hold is
         // Ollama-native only: it re-ups via /api/generate, which OpenAI-compat

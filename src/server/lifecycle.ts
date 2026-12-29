@@ -10,6 +10,7 @@ import { setLinkedChatStarter, startLinkedChat } from "../session/start-linked-c
 import { setStandingChatSaver } from "../agents/personal-new-tool.js";
 import { actOnInbox, mutateInbox, rateFromInbox, replyFromInbox } from "../routes/inbox.js";
 import { startPhonePush } from "../phone-push/index.js";
+import { reportInterruptedApprovals } from "../inbox/interrupted.js";
 import { startLiveApprovalCopies } from "../inbox/live-approval.js";
 import { startInboxRecall } from "../memory/inbox-recall.js";
 import { startCalendarConnectors } from "../calendar/connectors/store.js";
@@ -117,6 +118,7 @@ export function wireWsChat(deps: {
   // A new inbox item also rings the phones that asked for its kind.
   startPhonePush();
   startLiveApprovalCopies();
+  reportInterruptedApprovals();
   // ...and becomes recallable from any chat, on any channel.
   startInboxRecall(() => buildCtx().memoryIndex);
   // The user's connected calendars join LAX's own (src/calendar/connectors/).

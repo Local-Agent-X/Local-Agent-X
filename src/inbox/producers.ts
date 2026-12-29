@@ -6,6 +6,7 @@
 
 import { postToInbox, resolveInboxWhere } from "./index.js";
 import { boundAgentOf } from "../session/agent-binding.js";
+import { quotedName, shownName } from "../tool-execution/card-words.js";
 import type { InboxFrom, InboxLink } from "./types.js";
 
 /** Whitespace collapsed to one line, cut at `max` characters. */
@@ -252,7 +253,7 @@ export function inboxImportantMail(m: {
   return postToInbox({
     kind: "agent-message",
     title: clip(`${sender}: ${m.subject}`, 120),
-    body: `${m.why}\n\nFrom ${m.from}, "${m.subject}".${where} Ask in chat to read or answer it.`,
+    body: `${m.why}\n\nFrom ${shownName(m.from)}, ${quotedName(m.subject)}.${where} Ask in chat to read or answer it.`,
     needsYou: false,
     key: mailAlertKey(m.account, m.id),
     // The user says whether it was worth telling them (mail-watch-ratings.ts).
@@ -334,7 +335,7 @@ export function inboxFollowUp(f: { key: string; title: string; body: string }): 
  *  without asking, after they approved a run of its drafts as written
  *  (src/agents/approval-record.ts). Informational: nothing changes until the
  *  user turns it on in the agent's settings, which is where the item opens. */
-export function inboxFreeSuggestion(s: { from: InboxFrom; key: string; doing: string; drafts: string; streak: number; chatId: string | null }): boolean {
+export function inboxFreeSuggestion(s: { from: InboxFrom; key: string; doing: string; drafts: string; stillAsks: string; streak: number; chatId: string | null }): boolean {
   const who = [s.from.name, s.from.job].filter(Boolean).join(" · ");
   return postToInbox({
     kind: "notice",
@@ -342,7 +343,7 @@ export function inboxFreeSuggestion(s: { from: InboxFrom; key: string; doing: st
     body: [
       `You approved its last ${s.streak} ${s.drafts} without changing any of them.`,
       `To let it ${s.doing} on its own, open ${s.from.name}'s chat, then the three dots, then Permissions. Nothing changes until you do.`,
-      "It would still ask before a first message to someone new and before deleting, and it stops acting on its own in any run that read something that looks like a planted instruction.",
+      `It would still ask before: ${s.stillAsks}.`,
     ].join("\n\n"),
     needsYou: false,
     key: `free-suggestion:${s.key}`,

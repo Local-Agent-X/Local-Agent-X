@@ -36,7 +36,7 @@ export interface EventTopics {
   "projects:changed": Record<string, never>;
   /** A new item reached the user inbox (inbox/index.ts postToInbox).
    *  Consumer: the phone alerts (phone-push/index.ts). */
-  "inbox:posted": { item: InboxItem; ringThroughQuietHours?: boolean };
+  "inbox:posted": { item: InboxItem; ringThroughQuietHours?: boolean; quiet?: boolean };
   /** The user rated an item; `key` is its producer key (server-only). */
   "inbox:rated": { key: string; rating: "useful" | "not-useful" };
 }

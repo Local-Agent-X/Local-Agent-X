@@ -25,7 +25,8 @@
  *
  * Whose commits: the chat's own turn (`local`). A worker or a build commits
  * under its own review (agents/worker-kinds.ts), and a scheduled run has
- * nobody waiting on the findings.
+ * nobody waiting on the findings. Nor has a commit the user approved from the
+ * inbox: the chat's turn is over, and holding it would only lose it.
  *
  * One review per request. A second review of the fixed commit would find new
  * things to hold it on, and each round is minutes on a local model: the
@@ -45,6 +46,7 @@ import { blocked, statusOf, withNote } from "../tools/result-helpers.js";
 import { CONTINUE, terminate, type PhaseOutcome, type ToolCallContext } from "./context.js";
 import { commitHoldText, commitReviewNote } from "./publish-review-text.js";
 import { PROGRESS_INTERVAL_MS } from "./publish-review-gate.js";
+import { fromInbox } from "./deferred-call.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("tool-execution.commit-review-gate");
@@ -87,7 +89,7 @@ function progress(ctx: ToolCallContext, message: string): void {
  *  request, on a model whose guard is on. A call that also publishes is the
  *  publish review's, which reads the commit with it. */
 function commitsToReview(ctx: ToolCallContext, modelOf: CommitReviewDeps["modelOf"]): CommitOperation[] {
-  if (ctx.callContext !== "local" || !ctx.operationId || REVIEWED.has(ctx.operationId)) return [];
+  if (ctx.callContext !== "local" || fromInbox(ctx) || !ctx.operationId || REVIEWED.has(ctx.operationId)) return [];
   const commits = commitOperations(ctx.tc.name, ctx.args);
   if (commits.length === 0 || publishOperations(ctx.tc.name, ctx.args).length > 0) return [];
   const model = modelOf(ctx.operationId);

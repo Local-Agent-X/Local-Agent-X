@@ -7,6 +7,7 @@
 import { dedupLookup, dedupRecord } from "./dedup-cache.js";
 import type { Phase, ToolCallContext } from "./context.js";
 import { CONTINUE, HALT } from "./context.js";
+import { fromInbox } from "./deferred-call.js";
 import { blocked } from "../tools/result-helpers.js";
 
 function scopeFor(ctx: ToolCallContext): string | undefined {
@@ -18,6 +19,9 @@ function scopeFor(ctx: ToolCallContext): string | undefined {
 }
 
 export const dedupCheckPhase: Phase = async (ctx: ToolCallContext) => {
+  // A call the user approved in their inbox is one they want made: an earlier
+  // identical one's result is not this one's.
+  if (fromInbox(ctx)) return CONTINUE;
   const scope = scopeFor(ctx);
   const hit = dedupLookup(scope, ctx.tc.name, ctx.tc.arguments);
   if (!hit) return CONTINUE;

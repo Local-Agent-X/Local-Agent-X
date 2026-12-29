@@ -18,7 +18,7 @@ import type { MiddlewareDirective } from "./types.js";
 
 const op = { id: "op-1", type: "chat_turn" } as Op;
 const nudge = (firedBy: string): MiddlewareDirective =>
-  ({ kind: "nudge", reason: firedBy, firedBy, message: "check your work" });
+  ({ kind: "nudge", next: "carry-on", reason: firedBy, firedBy, message: "check your work" });
 const spendChatBudget = () => {
   for (let i = 0; i < 4; i++) consumeNudgeBudget("op-1", { name: "tool-failure-summary", reason: "x", outcome: "nudge" });
 };

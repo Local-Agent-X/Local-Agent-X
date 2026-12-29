@@ -31,6 +31,7 @@ async function askedEvent(alwaysAsk: boolean): Promise<Extract<ServerEvent, { ty
 	const mgr = getApprovalManager();
 	const sid = `sess-remember-${alwaysAsk}`;
 	const settled = mgr.requestApprovalDetailed({
+		asks: [{ kind: "tool-card" }],
 		toolName: "delete_file", toolCallId: "c1", sessionId: sid, context: "x",
 		args: { path: `/tmp/remember-${alwaysAsk}` }, alwaysAsk, emit: (e) => events.push(e),
 	});

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
+import { READ_MS } from "./spoken-question.js";
 import { createVoiceTurnMachine, type TurnSpeaker, type VoiceTurnMachineDeps } from "./turn-runner.js";
 import type { VoiceTurnRunner } from "./types.js";
 
@@ -379,7 +380,7 @@ describe("voice turn machine — a question the turn asked", () => {
 
     const turn = machine.handleFinalTranscript("email Bob the notes");
     await new Promise((r) => setTimeout(r, 0));
-    await machine.handleFinalTranscript("yes go ahead");
+    await machine.handleFinalTranscript("yes go ahead", undefined, Date.now() + READ_MS);
     await turn;
 
     expect(heard).toEqual(["yes go ahead"]);
@@ -397,12 +398,72 @@ describe("voice turn machine — a question the turn asked", () => {
     const turn = machine.handleFinalTranscript("email Bob the notes");
     await new Promise((r) => setTimeout(r, 0));
     machine.interrupt();
-    await machine.handleFinalTranscript("yes");
+    await machine.handleFinalTranscript("yes", undefined, Date.now() + READ_MS);
     await turn;
 
     expect(cancelled).toBe(false);
     expect(h.types()).not.toContain("assistant_interrupted");
     expect(heard).toEqual(["yes"]);
+  });
+
+  describe("answered only by words that began once it had been said", () => {
+    /** The question is out for synthesis; the user's words get back as heard. */
+    async function asked(over: { queued?: boolean; clientSpeaks?: boolean } = { queued: true }) {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      const h = harness({ queued: over.queued });
+      const heard: Array<string | null> = [];
+      const machine = createVoiceTurnMachine({ ctx: h.ctx, runTurn: askingRun(heard), speaker: h.speaker, cancelTts: () => {}, isClosed: () => false, logger, clientSpeaks: over.clientSpeaks });
+      const turn = machine.handleFinalTranscript("email Bob the notes");
+      await vi.advanceTimersByTimeAsync(0);
+      const say = async (beganAt: number | undefined) => { await machine.handleFinalTranscript("yes", undefined, beganAt); await turn; return heard; };
+      return { machine, say, heard };
+    }
+
+    it("synthesized in full, it is still playing for as long as its audio lasts", async () => {
+      const early = await asked();
+      early.machine.noteAudioShipped(3000);
+      early.machine.markTtsDrained();
+      expect(await early.say(Date.now() + 2999)).toEqual([""]);
+      vi.useRealTimers();
+      const after = await asked();
+      after.machine.noteAudioShipped(3000);
+      after.machine.markTtsDrained();
+      expect(await after.say(Date.now() + 3000)).toEqual(["yes"]);
+    });
+
+    it("not while more of it is still to come, nor when the start isn't known", async () => {
+      const waiting = await asked();
+      expect(await waiting.say(Date.now() + 60_000)).toEqual([""]);
+      vi.useRealTimers();
+      const more = await asked();
+      more.machine.markTtsDrained(); // the sentence before it
+      more.machine.noteAudioShipped(500);
+      expect(await more.say(Date.now() + 60_000)).toEqual([""]);
+      vi.useRealTimers();
+      const unknown = await asked({});
+      expect(await unknown.say(undefined)).toEqual([""]);
+    });
+
+    it("said by the client: once it says it is done", async () => {
+      const client = await asked({ clientSpeaks: true });
+      client.machine.clientSpeech(true);
+      expect(await client.say(Date.now() + 1000)).toEqual([""]);
+      vi.useRealTimers();
+      const done = await asked({ clientSpeaks: true });
+      done.machine.clientSpeech(true);
+      done.machine.clientSpeech(false);
+      expect(await done.say(Date.now())).toEqual(["yes"]);
+    });
+
+    it("and the time to answer runs from there", async () => {
+      const slow = await asked();
+      slow.machine.noteAudioShipped(8000);
+      slow.machine.markTtsDrained();
+      await vi.advanceTimersByTimeAsync(17_999);
+      expect(slow.heard).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(slow.heard).toEqual([null]);
+    });
   });
 
   it("no answer in the window resolves null, and the next words start a turn again", async () => {

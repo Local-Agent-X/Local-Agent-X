@@ -4,11 +4,12 @@
 // nothing failing. This scan reads every source file and fails on a `_` key
 // read off an arguments object outside the accessor module, and on a stamp
 // written outside the dispatch pipeline.
+import { ownerYes, ownerYesWithout } from "./owner-yes.test-helper.js";
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import fg from "fast-glob";
-import { sessionIdOf, cwdOf, onEventOf, withoutInternalArgs, callContextOf, unattendedCall, userGrantOf, privateRequestOf } from "./internal-args.js";
+import { sessionIdOf, cwdOf, onEventOf, withoutInternalArgs, callContextOf, unattendedCall, userGrantOf, userWantsThisCall, privateRequestOf } from "./internal-args.js";
 
 const ACCESSORS = "src/tool-execution/internal-args.ts";
 
@@ -19,6 +20,7 @@ const WRITERS: Record<string, string> = {
   "src/tool-execution/run-sandboxed.ts": "the sandbox phase stamps the user's one-shot grant for a gate inside the tool",
   "src/tool-execution/enforce-policy.ts": "the worktree gate anchors bash at the agent's worktree",
   "src/tool-execution/private-content-gate.ts": "the private-content gate marks a request to a paired Agent X that carries the owner's private content",
+  "src/tool-execution/payment-call-gate.ts": "the payment gate stamps the body it read from a file and judged, so that is the body sent",
   "src/tools/plugins.ts": "the build_app binding stamps the chat turn's provider and model",
   "src/tools/browser-tools/gates.ts": "the download gate binds its approval for the page action that follows",
 };
@@ -56,6 +58,20 @@ function scan(): Hit[] {
   return hits;
 }
 
+/** String literals that name one of `stamps`. */
+function namedStamps(stamps: ReadonlySet<string>): string[] {
+  const out: string[] = [];
+  for (const file of fg.sync(["src/**/*.ts"], { ignore: ["**/*.test.ts", "**/*.test-helper.ts", "**/vendor/**", ACCESSORS] })) {
+    const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node): void => {
+      if (ts.isStringLiteralLike(node) && stamps.has(node.text)) out.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${node.text}`);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  return out;
+}
+
 describe("server-stamped arguments are read through internal-args.ts only", () => {
   const hits = scan();
 
@@ -68,6 +84,12 @@ describe("server-stamped arguments are read through internal-args.ts only", () =
     const writes = hits.filter((h) => h.write && !(h.file in WRITERS)).map((h) => `${h.file}:${h.line} ${h.key}`);
     expect(writes, "a stamp is the server's channel to a tool: stamp it in resolve-tool.ts, never inside a tool").toEqual([]);
     for (const file of Object.keys(WRITERS)) expect(hits.some((h) => h.write && h.file === file), `${file} no longer stamps anything — drop it from WRITERS`).toBe(true);
+  });
+
+  it("no file keeps a list of the stamps' names: what the model gave is withoutInternalArgs", () => {
+    const stamps = new Set(hits.filter((h) => h.write).map((h) => h.key));
+    expect(stamps).toContain("_onEvent");
+    expect(namedStamps(stamps), "a list of names misses the next stamp: ask withoutInternalArgs or isInternalArgKey").toEqual([]);
   });
 
   it("the accessors read what the dispatcher writes and nothing the model could forge", () => {
@@ -85,7 +107,15 @@ describe("server-stamped arguments are read through internal-args.ts only", () =
     expect(unattendedCall({ _callContext: "cron" })).toBe(true);
     expect(unattendedCall({ _callContext: "local" })).toBe(false);
     expect(unattendedCall({})).toBe(false);
-    expect(userGrantOf({ _userGrant: "grant-1" })).toBe("grant-1");
-    expect(userGrantOf({ _userGrant: 3 })).toBeUndefined();
+    const money = [{ kind: "money" as const }];
+    expect(userGrantOf({ _userGrant: ownerYes(["money"]) }, money)).toBe("grant-1");
+    expect(userGrantOf({ _userGrant: ownerYes(["money"]), _toolCallId: "tc-1" }, money)).toBe("grant-1");
+    expect(userGrantOf({ _userGrant: ownerYes(["money"]), _toolCallId: "tc-2" }, money)).toBeUndefined();
+    expect(userGrantOf({ _userGrant: ownerYesWithout("money") }, money)).toBeUndefined();
+    for (const forged of ["grant-1", 3, { id: "grant-1", call: "tc-1", asks: money }]) {
+      expect(userGrantOf({ _userGrant: forged }, money)).toBeUndefined();
+      expect(userWantsThisCall({ _userGrant: forged })).toBe(false);
+    }
+    expect(userWantsThisCall({ _userGrant: ownerYes(["profile"]) })).toBe(true);
   });
 });

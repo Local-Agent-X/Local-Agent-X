@@ -103,7 +103,7 @@ export function evaluateCutOffTurn(in_: CutOffTurnInput): "redrive" | "exhausted
   if (state.consecutive >= CUT_OFF_REDRIVE_LIMIT) return "exhausted";
   const name = degenerate ? "degenerate-turn" : "cut-off-turn";
   appendNudgeAsUserMessage(in_.op.id, in_.turnIdx + 1, degenerate ? DEGENERATE_NUDGE : CUT_OFF_NUDGE,
-    { name, reason: name, outcome: "nudge" });
+    { name, reason: name, outcome: "nudge", next: "carry-on" });
   state.consecutive += 1;
   return "redrive";
 }

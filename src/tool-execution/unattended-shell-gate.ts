@@ -1,7 +1,7 @@
-import { getSandboxStatus, SANDBOX_PROOF_PENDING_RETRY, type SandboxStatus } from "../sandbox/index.js";
+import { getSandboxStatus, SANDBOX_PROOF_PENDING_RETRY, SANDBOX_STILL_CHECKING, type SandboxStatus } from "../sandbox/index.js";
 import { WORKER_CONTEXTS } from "../security/layer/index.js";
 import { hasCapability } from "../tool-registry.js";
-import { blocked } from "../tools/result-helpers.js";
+import { blocked, tryLater } from "../tools/result-helpers.js";
 import type { ToolResult } from "../types.js";
 import type { CallContext } from "./context.js";
 
@@ -61,7 +61,7 @@ export function unattendedShellBlock(
   // Not a host to acknowledge yet: the Windows cage is still proving its fence,
   // and its answer lands within seconds.
   if (sandbox.proofPending) {
-    return blocked(
+    return tryLater(blocked(
       `BLOCKED (unattended): ${toolName} cannot execute yet in this ${callContext} context. ${SANDBOX_PROOF_PENDING_RETRY}`,
       {
         layer: "sandbox",
@@ -71,7 +71,7 @@ export function unattendedShellBlock(
         proofPending: true,
         recovery: "Retry this call in a few seconds, once the cage check has finished.",
       },
-    );
+    ), SANDBOX_STILL_CHECKING);
   }
 
   const reason = `The selected sandbox mode is "${sandbox.selectedMode}" but the effective mode is "host". ` +

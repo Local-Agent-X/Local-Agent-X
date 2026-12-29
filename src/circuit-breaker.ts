@@ -80,6 +80,8 @@ export interface CircuitDecision {
   /** Plain-English user-facing summary; see SecurityDecision.userHint. */
   userHint?: string;
   consecutiveFailures: number;
+  /** On a refusal: how long until the call is let through again. */
+  retryInMs?: number;
 }
 
 /** Check whether a tool call may proceed. Call BEFORE executing the tool. */
@@ -101,6 +103,7 @@ export function checkCircuit(sessionId: string | undefined, toolName: string, ar
       reason: `Circuit OPEN for this exact ${toolName} call: ${entry.consecutiveFailures} consecutive failures with the same arguments. Change the arguments (different path/command) or wait ${remainingS}s — repeating the identical call will not work.`,
       userHint: USER_HINTS.retryExhausted,
       consecutiveFailures: entry.consecutiveFailures,
+      retryInMs: cooldownMs - elapsed,
     };
   }
 

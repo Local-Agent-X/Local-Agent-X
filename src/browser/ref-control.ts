@@ -11,7 +11,7 @@ import type { ControlFacts } from "./control-facts.js";
 import type { DurableRef } from "./observation-types.js";
 import { FITTING_SRC, refFacts, tagSelector, whyNone, type Fit, type FitWay, type RefFacts } from "./ref-fit.js";
 import { rootOfRef } from "./ref-frame.js";
-import { approvedAsNamedOnly } from "./single-press.js";
+import { onlyAsNamed } from "./single-press.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("browser.ref-control");
@@ -54,7 +54,7 @@ export async function controlOfRef(page: Page, ref: DurableRef, hiddenToo = fals
     ref.name && ref.role ? { way: { by: "role", sameTag: false }, via: "role", find: role } : null,
     address(false),
     // Called something else by now.
-    ...(approvedAsNamedOnly() ? [] : [...keys(true), address(true), ref.name && ref.role ? { way: { by: "begins" } as const, via: "role" as const, find: role } : null]),
+    ...(onlyAsNamed() ? [] : [...keys(true), address(true), ref.name && ref.role ? { way: { by: "begins" } as const, via: "role" as const, find: role } : null]),
   ];
   for (const each of ways) {
     if (!each) continue;

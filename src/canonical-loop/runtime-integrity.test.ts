@@ -68,7 +68,7 @@ describe("delegated runtime durable integrity", () => {
           confirmedBreach: false, options: { startingBudget: 60, decayPerHour: 5, decayPerTurn: 1 },
         },
         chain: {
-          history: [], callHashes: [], userConsentActiveUntil: 0,
+          history: [], userConsentActiveUntil: 0,
           lastBlockedFingerprint: null, lastBlockedAt: null,
         },
         canaries: ["canary-token"],

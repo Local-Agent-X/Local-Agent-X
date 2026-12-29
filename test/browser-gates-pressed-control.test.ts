@@ -5,11 +5,14 @@
  * "click invoice 12" presses "Delete: invoice 12". The tool, its gates and both
  * browser backends are real; the page is this document, and a press is noted
  * instead of made. happy-dom draws nothing, so every element gets its own line.
+ * The mouse goes to a line, and the look at what lies there right before a press
+ * (src/browser/isolated-read.ts) reads that line; the real one is held to real
+ * pages in browser-money-press.test.ts and browser-press-join.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const LINE = 30;
-const seam = vi.hoisted(() => ({ manager: null as unknown, cards: [] as Array<{ toolName: string; context: string }>, yes: true, pressed: [] as string[], onAsk: null as null | (() => void), onLook: null as null | ((nth: number) => void), looks: 0 }));
+const seam = vi.hoisted(() => ({ manager: null as unknown, cards: [] as Array<{ toolName: string; context: string }>, yes: true, pressed: [] as string[], onAsk: null as null | (() => void), onLook: null as null | ((nth: number) => void), looks: 0, mouse: 0, facts: null as null | ((el: Element) => { name: string }) }));
 const at = (y: number): Element | null => document.querySelectorAll("*")[Math.floor(y / LINE)] ?? null;
 const press = (el: Element | null) => { seam.pressed.push((el?.textContent ?? "").replace(/\s+/g, " ").trim()); };
 
@@ -20,6 +23,21 @@ vi.mock("../src/browser/bridge-client.js", async (original) => ({
 	browserInput: async (_view: string, event: { type: string; y: number }) => { if (event.type === "mouseDown") press(at(event.y)); },
 	browserLifecycle: async () => ({ ping: {} }),
 }));
+vi.mock("../src/browser/isolated-read.js", async (original) => {
+	const look = async (_tab: unknown, script: string) => {
+		const [, y] = /lx = [\d.]+, ly = ([\d.]+)/.exec(script) ?? [];
+		if (y === undefined) throw new Error("not a press at a point");
+		const hit = at(Number(y));
+		const el = hit?.closest("button,a,input") ?? hit;
+		const control = el && seam.facts!(el);
+		return {
+			url: "https://shop.example/a", card: { field: document.querySelector('[autocomplete^="cc-"]') !== null, number: false, expiry: false, code: false }, frames: [], unread: [],
+			inFrame: false, pressedFrame: "", frameRead: false, inert: false, link: false, ownForm: false, opens: false, wallet: false, formTo: "",
+			label: control?.name ?? "", names: control ? [control.name] : [], tag: el?.tagName ?? "", ident: [el?.id, el?.getAttribute("name")].filter(Boolean).join(" "), controls: control ? [control] : [],
+		};
+	};
+	return { ...(await original() as object), readPage: look, readView: look, tabAddress: async () => "https://shop.example/a", tabSteps: async () => [] };
+});
 vi.mock("../src/browser/index.js", () => ({
 	getBrowserManager: () => seam.manager, closeBrowser: vi.fn(), withBrowserLock: (_sid: string, fn: () => Promise<unknown>) => fn(),
 	resetWedgedBrowser: vi.fn(async () => "cdp-reset"), BrowserWedgeError: class BrowserWedgeError extends Error {},
@@ -27,9 +45,11 @@ vi.mock("../src/browser/index.js", () => ({
 vi.mock("../src/approval-manager.js", () => ({ getApprovalManager: () => ({ requestApprovalDetailed: async (card: { toolName: string; context: string }) => { seam.cards.push(card); seam.onAsk?.(); return { approved: seam.yes }; } }) }));
 
 import type { Page } from "playwright";
+import { FACTS_HELPERS } from "../src/browser/control-facts.js";
 import { ElectronInAppBackend } from "../src/browser/in-app-backend.js";
 import { BrowserManager } from "../src/browser/manager.js";
 import { ObservationRegistry } from "../src/browser/observation.js";
+import { _resetPressGuardForTest } from "../src/browser/press-guard.js";
 import { kindSelector } from "../src/browser/ref-fit.js";
 import { AGENT_CHAT, bindTestAgent } from "../src/tools/browser-tools/agent-binding.test-helper.js";
 import { createBrowserTools } from "../src/tools/browser-tools/index.js";
@@ -37,15 +57,17 @@ import { lastWords } from "../src/tools/browser-tools/pressed-control.js";
 import { _resetPurchaseGuardForTest } from "../src/tools/browser-tools/purchase-guard.js";
 
 const URL = "https://shop.example/a";
+seam.facts = new Function("el", `${FACTS_HELPERS}; return factsOf(el);`) as (el: Element) => { name: string };
 const said = (el: Element) => el.getAttribute("aria-label") ?? el.textContent ?? "";
 function driverPage(): Page {
 	const found = (els: Element[]): Record<string, unknown> => ({
 		count: async () => els.length, evaluateAll: async (fn: (els: Element[], of: unknown) => unknown, of: unknown) => fn(els, of),
-		first: () => handle(els[0]), nth: (i: number) => ({ ...handle(els[i]), elementHandle: async () => handle(els[i]) }),
+		first: () => ({ ...handle(els[0]), elementHandle: async () => handle(els[0]) }), nth: (i: number) => ({ ...handle(els[i]), elementHandle: async () => handle(els[i]) }),
 	});
-	const handle = (el: Element) => ({ evaluate: async (fn: (el: Element) => unknown) => fn(el), boundingBox: async () => el.getBoundingClientRect(), scrollIntoViewIfNeeded: async () => {}, click: async () => press(el) });
+	const handle = (el: Element) => ({ evaluate: async (fn: (el: Element) => unknown) => fn(el), boundingBox: async () => el.getBoundingClientRect(), scrollIntoViewIfNeeded: async () => {}, click: async () => press(el), waitForElementState: async () => {}, hover: async () => {} });
 	return {
 		url: () => URL, title: async () => "", isClosed: () => false, viewportSize: () => ({ width: 1000, height: 9000 }), frames: () => [], mainFrame: () => null, waitForTimeout: async () => {}, waitForSelector: async () => { seam.onLook?.(2); },
+		mouse: { move: async (_x: number, y: number) => { seam.mouse = y; }, down: async () => press(at(seam.mouse)), up: async () => {} },
 		evaluate: async (script: string) => new Function(`return ${script}`)(), click: async (selector: string) => press(document.querySelector(selector)),
 		locator: (selector: string) => found(selector.startsWith("xpath=") ? [] : [...document.querySelectorAll(selector)]),
 		getByRole: (role: string, { name }: { name?: RegExp } = {}) => found([...document.querySelectorAll(kindSelector(role))].filter((el) => !name || name.test(said(el)))),
@@ -65,6 +87,7 @@ let release: () => void;
 beforeEach(() => {
 	release = bindTestAgent({ freed: [], trusted: false });
 	_resetPurchaseGuardForTest();
+	_resetPressGuardForTest();
 	Object.assign(seam, { yes: true, onAsk: null, onLook: null });
 	Object.assign(document, { elementFromPoint: (_x: number, y: number) => at(y) });
 	Object.defineProperty(document.documentElement, "clientWidth", { value: 1000, configurable: true });
@@ -100,7 +123,7 @@ describe.each(Object.keys(BROWSERS))("in %s", (browser) => {
 	const agent = async (html: string, args: Press) => (await call(html, args, AGENT_CHAT)).cards;
 
 	it.each([
-		["Delete: invoice 12", "invoice 12", "agent_commit"], ["Pay invoice 12", "invoice 12", "agent_commit"], ["Send to all", "all", "agent_commit"], ["Publish draft", "draft", "agent_commit"],
+		["Delete: invoice 12", "invoice 12", "agent_commit"], ["Pay invoice 12", "invoice 12", "pay"], ["Send to all", "all", "agent_commit"], ["Publish draft", "draft", "agent_commit"],
 		["Open invoice 12", "invoice 12", ""], ["Your order history", "history", ""],
 	])("a personal agent asks for %j pressed by a part of its name", async (name, part, card) => {
 		const html = `<button class="b">${name}</button>`;
@@ -117,13 +140,23 @@ describe.each(Object.keys(BROWSERS))("in %s", (browser) => {
 	])("the main chat gets the order card for %j pressed by %j", async (name, part, attrs) => {
 		const html = `${CARD_FIELD}<button class="b"${attrs}>${name}</button>`;
 		for (const args of [words(part), act(`click ${part}`), LISTED]) expect(await main(html, args), JSON.stringify(args)).toBe("place_order");
-		// A selector is judged by what it finds is called.
-		expect(await main(html, selector(".b"))).toBe(attrs ? "" : "place_order");
+		// By a selector too: one its name does not tell is known by its id at the press.
+		expect(await main(html, selector(".b"))).toBe("place_order");
 	});
 
-	it.each(["Your order history", "Delete: invoice 12", "Pay invoice 12", "Buy it for a friend", "Delete filters"])("and none for %j, as by ref", async (name) => {
-		const html = `${CARD_FIELD}<button class="b">${name}</button>`;
-		for (const args of [words(name.split(" ").slice(1).join(" ")), act(`click ${name.split(" ").pop()}`), selector(".b"), LISTED]) expect(await main(html, args), JSON.stringify(args)).toBe("");
+	it.each(["Your order history", "Delete: invoice 12", "Pay invoice 12", "Buy it for a friend", "Delete filters"])("and none for %j, as by ref: where the page takes a card it is asked about as a press that can pay", async (name) => {
+		for (const args of [words(name.split(" ").slice(1).join(" ")), act(`click ${name.split(" ").slice(-2).join(" ")}`), selector(".b"), LISTED]) {
+			expect(await main(`<button class="b">${name}</button>`, args), JSON.stringify(args)).toBe("");
+			_resetPressGuardForTest();
+			expect(await main(`${CARD_FIELD}<button class="b">${name}</button>`, args), JSON.stringify(args)).toBe("pay");
+			_resetPressGuardForTest();
+		}
+		// The last word alone says as much, but for "12": the tool looks for no word that short, so it presses nothing and asks nothing.
+		const last = act(`click ${name.split(" ").pop()}`), tooShort = name.endsWith("12");
+		for (const [html, card] of [[`<button class="b">${name}</button>`, ""], [`${CARD_FIELD}<button class="b">${name}</button>`, "pay"]]) {
+			expect(await call(html, last, "chat-main"), JSON.stringify(last)).toMatchObject(tooShort ? { cards: "", pressed: [], result: { isError: true } } : { cards: card, pressed: [name] });
+			_resetPressGuardForTest();
+		}
 	});
 
 	it("reads the last words of a name the list cuts, on a control that does something", async () => {
@@ -178,7 +211,9 @@ describe.each(Object.keys(BROWSERS))("in %s", (browser) => {
 
 		it("holds an order button in the main chat, and one the app cannot read for an agent", async () => {
 			comes(`<button aria-label="Place your order">Finish</button>`);
-			expect(await call(`<p>Loading</p>`, words("Finish"), "chat-main")).toMatchObject({ cards: "", pressed: [] });
+			seam.yes = false;
+			expect(await call(`<p>Loading</p>`, words("Finish"), "chat-main")).toMatchObject({ cards: "place_order", pressed: [], said: expect.stringContaining('press "Place your order"') });
+			seam.yes = true;
 			comes(`<button aria-label="Удалить">x12</button>`);
 			expect(await call(`<p>Loading</p>`, words("x12"), AGENT_CHAT)).toMatchObject({ cards: "", pressed: [] });
 		});
@@ -194,8 +229,13 @@ describe.each(Object.keys(BROWSERS))("in %s", (browser) => {
 	});
 
 	it("does not take the end of a long name by selector, where what the button holds is not known", async () => {
-		const html = `${CARD_FIELD}<button class="b"><h3>${TITLE} cord</h3> <b>Buy now</b></button>`;
-		for (const args of [selector(".b"), LISTED, words("a very long article")]) expect(await main(html, args), JSON.stringify(args)).toBe("");
+		const html = `<button class="b"><h3>${TITLE} cord</h3> <b>Buy now</b></button>`;
+		for (const args of [selector(".b"), LISTED, words("a very long article")]) {
+			expect(await main(html, args), JSON.stringify(args)).toBe("");
+			// Where the page takes a card it can pay like any other button there, and is still no order.
+			expect(await main(`${CARD_FIELD}${html}`, args), JSON.stringify(args)).toBe("pay");
+			_resetPressGuardForTest();
+		}
 	});
 
 	it("shows the agent the list as before", async () => {
@@ -223,8 +263,9 @@ describe.each(Object.keys(BROWSERS))("in %s", (browser) => {
 	});
 
 	it("binds an order the words named to the button they found", async () => {
-		seam.onAsk = () => { document.body.innerHTML = `<button>Buy now and subscribe</button>`; };
-		expect(await call(`<button>Buy now</button>`, words("Buy now"), "chat-main")).toMatchObject({ cards: "place_order", pressed: [] });
+		// The yes is to "Buy now"; what stands there by then is a card of its own, and a no presses nothing.
+		seam.onAsk = () => { document.body.innerHTML = `<button>Buy now and subscribe</button>`; seam.yes = seam.cards.length === 1; };
+		expect(await call(`<button>Buy now</button>`, words("Buy now"), "chat-main")).toMatchObject({ cards: "place_order place_order", pressed: [], said: expect.stringContaining('press "Buy now and subscribe"') });
 	});
 
 	it("presses the very control it asked about", async () => {

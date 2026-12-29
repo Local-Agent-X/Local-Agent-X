@@ -17,6 +17,8 @@ import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { createJsonStore } from "../util/json-store.js";
 import { classifyToolRisk } from "../autonomy/risk.js";
+import { allThatAsks } from "../autonomy/asking-rules-text.js";
+import { ACTION_TEXTS } from "../tool-execution/ask-texts.js";
 import { agentBindings, boundAgentFreedoms, boundAgentJobOf } from "../session/agent-binding.js";
 import { inboxFreeSuggestion } from "../inbox/producers.js";
 import { noteDraftCorrection } from "./draft-corrections.js";
@@ -97,15 +99,6 @@ export function forgetApprovalRecord(agentId: string): void {
   store.mutate((draft) => { delete draft.agents[agentId]; });
 }
 
-/** What each kind of action is, as a sentence says it. */
-const ACTION_WORDS: Record<FreeableAction, { doing: string; drafts: string }> = {
-  "external-comms": { doing: "send messages", drafts: "messages" },
-  "network-write": { doing: "make changes in your connected services", drafts: "changes" },
-  "workspace-write": { doing: "write files", drafts: "file changes" },
-  shell: { doing: "run commands on this computer", drafts: "commands" },
-  publish: { doing: "publish", drafts: "posts" },
-};
-
 /**
  * The user answered a personal agent's draft (the inbox's Approve or Decline):
  * count it, and suggest freeing that kind of action when the count earns it
@@ -132,12 +125,13 @@ export function noteDraftAnswer(item: StoredInboxItem, answer: "approved" | "dec
     // draft waited for another reason), or one that is gone, gets no suggestion.
     const freedoms = boundAgentFreedoms(call.sessionId);
     if (!freedoms || freedoms.risks.includes(suggestion.action)) return;
-    const words = ACTION_WORDS[suggestion.action];
+    const words = ACTION_TEXTS[suggestion.action];
     inboxFreeSuggestion({
       from: item.from,
       key: `${suggestion.agentId}:${rowKey(suggestion.jobId, suggestion.action)}`,
       doing: words.doing,
       drafts: words.drafts,
+      stillAsks: allThatAsks({ ...freedoms, risks: [...freedoms.risks, suggestion.action] }),
       streak: suggestion.streak,
       chatId: agentBindings().chatOf(suggestion.agentId),
     });

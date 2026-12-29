@@ -94,6 +94,11 @@ export interface PendingApprovalRecord {
   /** The typed preview the live card carried (a shell ask's whole command, a
    *  publish ask's review), so a card rebuilt after a restart shows it too. */
   preview?: ActionPreview;
+  /** What the card asked for (tool-execution/standing-asks.ts), and a digest
+   *  of the whole call, which `argsPreview` cuts short: a recorded yes is
+   *  applied to the same call only, for the reasons this card showed. */
+  asks?: import("../tool-execution/owner-yes.js").AskRecord[];
+  callDigest?: string;
   requestedAt: number;
   /**
    * Decision recorded while NO in-process card was live (post-restart
@@ -346,6 +351,16 @@ export interface CanonicalEvent {
   type: CanonicalEventType;
   ts: string;
   body: Record<string, unknown> | null;
+}
+
+/** An `error` event's body. `message` is the owner's to read. `othersMessage`
+ *  is what anyone else is told in its place (public/others-words.ts). */
+export interface ErrorEventBody extends Record<string, unknown> {
+  code: string;
+  message: string;
+  retryable?: boolean;
+  userMessage?: string;
+  othersMessage: string;
 }
 
 // ── State-changed event body shape ────────────────────────────────────────

@@ -21,7 +21,7 @@ import { budgetReadResult } from "./read-budget.js";
 import type { Phase, ToolCallContext } from "./context.js";
 import { CONTINUE } from "./context.js";
 import { mediaRefOf, toolMessage } from "./tool-message-carry.js";
-import { buildDenyReason, restrictedCall } from "../tool-policy/packs/threat-engine-pack.js";
+import { whyWithheld } from "./withheld-result.js";
 import { resolveContextWindow } from "../context-manager/model-windows.js";
 import { toolManifestTokens } from "../context-manager/request-fit.js";
 import { DEFAULT_MAX_RESULT_CHARS, READ_MAX_RESULT_CHARS, SHELL_MAX_RESULT_CHARS, toolResultCapChars } from "../context-manager/tool-result-cap.js";
@@ -43,22 +43,9 @@ type ToolResultWithImage = ToolResult & {
   _images?: Array<{ path: string; question: string; mime: string; b64: string }>;
 };
 
-// Two semantically different blocks flow through here. An exfil/sink block is a
-// CONSENT problem — a human must vouch for the data flow, so the message routes
-// the model to /approve. A loop block is a PROGRESS problem — the model is
-// repeating itself with no consent to grant, so /approve is a dead end; it needs
-// to stop and change approach. Keeping these welded (one /approve template for
-// both) is what dead-ended a benign read-only grep↔read loop in the field.
-export function threatBlockMessage(reason: string | undefined, loop: boolean): string {
-  if (loop) {
-    return (
-      `STOPPED: you're repeating the same tool calls without making progress (${reason}). ` +
-      `This is a loop, not a permissions problem — asking the user to approve anything will NOT ` +
-      `unblock it. Stop and use what the previous results already told you, then change approach: ` +
-      `a different tool, a broader or different search, or a concrete edit. If you genuinely cannot ` +
-      `make progress, say so plainly and report what you found and what's left.`
-    );
-  }
+// An exfiltration block is a consent problem: a human must vouch for the data
+// flow, so the message says who can and how.
+export function threatBlockMessage(reason: string | undefined): string {
   // This check runs after the call: whatever the call did has happened, and
   // only its result is held back. The owner answers with the Approve & retry
   // button on the chat's notice (desktop and phone), which grants 30 minutes of
@@ -74,18 +61,13 @@ export function threatBlockMessage(reason: string | undefined, loop: boolean): s
   );
 }
 
-// The POST-execution (flip-turn) restriction deny fires only on the FLIP turn —
-// when evaluating THIS tool's result is what pushed the session into restricted
-// mode, so the pre-dispatch pack couldn't have caught it. It renders the SAME
-// truthful, evidence-naming message as the pre-dispatch path by calling the one
-// canonical builder, buildDenyReason (threat-engine-pack.ts). The old line
-// ("Session threat level elevated") carried USER_HINTS.network and sent a live
-// session into a connectivity-debugging flail (2026-07-23).
-
+// The engine judges what came back; in a restricted chat the agent then gets no
+// outside call's result (withheld-result.ts).
 function evaluateThreat(ctx: ToolCallContext): void {
   const { threatEngine, tc, args } = ctx;
   if (!threatEngine) return;
   const result = ctx.result!;
+  const restrictedBefore = threatEngine.isRestricted();
   // The outbound guard already judged this send before it ran; the two
   // reasons it passes one that are the user's call carry over, so the
   // engine does not re-judge them as exfiltration.
@@ -96,30 +78,26 @@ function evaluateThreat(ctx: ToolCallContext): void {
   });
   if (threat.blocked) {
     ctx.result = {
-      content: threatBlockMessage(threat.reason, !!threat.loop),
+      content: threatBlockMessage(threat.reason),
       isError: true,
       status: "blocked",
       metadata: {
         layer: "threat",
-        userHint: threat.loop ? USER_HINTS.retryExhausted : USER_HINTS.threatConsent,
-        ...(threat.loop ? {} : { clearable: "threat-consent" as const }),
-        recovery: threat.loop
-          ? "The same call kept failing. Stop repeating it: try a different approach, or tell the user what is stuck."
-          : STAGE_RECOVERY.threat,
+        userHint: USER_HINTS.threatConsent,
+        clearable: "threat-consent" as const,
+        recovery: STAGE_RECOVERY.threat,
       },
     };
   }
-  // The turn the session turned restricted: withhold this call's result by the
-  // same rule the pre-dispatch pack refuses the next call with.
-  if (threatEngine.isRestricted() && restrictedCall(tc.name, args)) {
-    const evidence = threatEngine.getRestrictionEvidence();
+  const withheld = whyWithheld(ctx, restrictedBefore);
+  if (withheld !== null) {
     ctx.result = {
-      content: `BLOCKED: ${buildDenyReason(evidence)}`,
+      content: `WITHHELD: ${withheld}`,
       isError: true,
       status: "blocked",
       metadata: {
-        layer: "threat", userHint: USER_HINTS.threatRestricted,
-        recovery: "Outside calls are paused in this session by the threat monitor. Continue with work that does not need them, and tell the user what is waiting.",
+        layer: "threat", userHint: USER_HINTS.threatWithheld,
+        recovery: "Outside calls give no result in this session while the threat monitor holds them back, so do not repeat this one to get it. Continue with work that does not need them, and tell the user what is waiting.",
       },
     };
   }

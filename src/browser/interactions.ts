@@ -8,6 +8,7 @@ import type { Page } from "playwright";
 import { ObservationRegistry } from "./observation.js";
 import { clickRef, fillRef, uploadRef, clickByText as clickByTextAction, type ActionResult } from "./actions.js";
 import { basename } from "node:path";
+import { unlessDialog } from "./dialog-queue.js";
 import { waitForStability } from "./stability.js";
 import type { InteractionResult, ScrollOptions } from "./backend.js";
 import { approvedAsNamedOnly, attemptPress, NotPressed, reportPress, timeForAnotherTry } from "./single-press.js";
@@ -48,7 +49,7 @@ const FINGERPRINT_SCRIPT = `(() => {
 
 export async function fingerprintPage(page: Page): Promise<string> {
   try {
-    const sig = await page.evaluate(FINGERPRINT_SCRIPT);
+    const sig = await unlessDialog(page, () => page.evaluate(FINGERPRINT_SCRIPT), "");
     return typeof sig === "string" ? sig : "";
   } catch {
     return "";

@@ -11,6 +11,7 @@ import type { WebSocket } from "ws";
 import { createLogger } from "../logger.js";
 import { sendFrame } from "./frames.js";
 import { isSeededHistoryRow } from "../canonical-loop/public/message-ids.js";
+import { shownError } from "../canonical-loop/public/shown-error.js";
 import { turnFiles, type DeliveredMedia } from "../workspace/named-files.js";
 
 const logger = createLogger("chat-ws");
@@ -77,12 +78,10 @@ export async function handleReconnectOp(ws: WebSocket, sessionId: string, opId: 
           });
         }
       } else if (event.type === "error") {
-        const code = (b.code as string | undefined) ?? "error";
-        const message = (b.message as string | undefined) ?? "";
         sendFrame(ws, {
           type: "event",
           sessionId,
-          event: { type: "error", message: `${code}${message ? ": " + message.slice(0, 240) : ""}` },
+          event: { type: "error", ...shownError(b) },
           _opId: opId,
           _seq: event.seq,
         });

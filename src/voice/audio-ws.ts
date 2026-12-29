@@ -20,6 +20,7 @@
 //   { type: "hello", sessionId, mode?, clientStt?, transport?, vocabulary? }  open session
 //   { type: "eos" }                              end of speech (client-side)
 //   { type: "transcript", text, isFinal? }       client-side STT result
+//   { type: "client_speech", speaking }          client-side TTS started / is over
 //   { type: "voice_settings", voice?, speed? }   live voice/speed change
 //   { type: "rtc_answer", sdp }                  WebRTC only — SDP answer
 //   { type: "rtc_ice", candidate }               WebRTC only — trickle ICE
@@ -68,6 +69,9 @@ export interface VoiceSession {
   /** Called when the client transcribed locally (browser tier — Web Speech API).
    *  Bypasses server-side VAD + Whisper; finals go straight into the agent. */
   onTranscript?(text: string, isFinal: boolean): void;
+  /** The client says the reply itself (Browser tier): it started, or has said
+   *  all it was sent. */
+  onClientSpeech?(speaking: boolean): void;
   /** Photos or files the user shared on the call; they go with their next words. */
   onAttach?(attachments: VoiceAttachment[]): void;
   /** The camera's latest frame while the user has it open on the call; null: closed. */
@@ -351,6 +355,8 @@ export function setupVoiceWebSocket(server: Server, authToken: string, maxPayloa
           if (typeof msg.text === "string" && msg.text.length > 0) {
             session?.onTranscript?.(msg.text, msg.isFinal !== false);
           }
+        } else if (msg.type === "client_speech") {
+          session?.onClientSpeech?.(msg.speaking === true);
         } else if (msg.type === "voice_settings") {
           session?.onVoiceSettings?.({
             voice: typeof msg.voice === "string" ? msg.voice : undefined,

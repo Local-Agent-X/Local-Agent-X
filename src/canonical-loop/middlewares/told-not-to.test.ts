@@ -86,11 +86,12 @@ const premature = (task: string) => `Task: ${task}\n\n` +
   "If the task needs work, do it now using the available tools. " +
   "If the task says not to change anything, don't: quote those words and say that nothing was changed. " +
   "If you genuinely cannot proceed, state the specific blocker. Do not stop with only a summary when the work isn't done.";
+const NOT_THEIR_YES = " This note comes from the app, not the user. If they asked to see or hear something before it goes out, that still waits for their own answer.";
 const WRAP_UP = "Not closed: 1 step of your plan has not been started:\n\n1. Add the export\n\n" +
   "wrap_up ends a turn whose work is done. Carry on with the next open step now. " +
   "If the user's own words rule out any of these steps, don't do those: call wrap_up again, quote those words in the recap and list the steps as not done. " +
   "If a step is already finished, mark it with update_plan. If a step is blocked, or is the user's to do, call wrap_up again and say so in the recap " +
-  "(or put the decision in `ask`): that call will close the turn.";
+  "(or put the decision in `ask`): that call will close the turn." + NOT_THEIR_YES;
 const DELIVERABLE = "SYSTEM: your request names docs/told-not-to-report.md, and it is not on disk yet.\n" +
   "Write a working version now from what you already have, even if it is not your best yet, then keep improving the file in place. " +
   "If the request says not to write it, don't: quote those words and report it as not written.\n" +
@@ -103,7 +104,7 @@ const WAKE = "(Sent by the app, not typed by the user: background work you start
   "and keep going until it is done or something needs the user. " +
   "If the user said not to take that step, don't: quote those words and say it is not done. " +
   "Reporting is not finishing. Stop at the report only when the request is complete, the user ruled the next step out, or the next step needs the user: then say exactly what you need from them. " +
-  "Do not start work the user never asked for.";
+  "Do not start work the user never asked for." + NOT_THEIR_YES;
 
 describe("the pushes that order what a user may have ruled out", () => {
   const edited: Overrides = {

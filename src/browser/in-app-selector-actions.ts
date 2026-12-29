@@ -13,10 +13,12 @@
 import { asExecResult, clickScript, fillScript, selectorPointScript, selectScript } from "./in-app-scripts.js";
 import { execChecked } from "./in-app-observe.js";
 import { clickAtPoint, clickTextInApp, userTookWheel, type InAppActionContext } from "./in-app-actions.js";
-import { selectorTextHint } from "./selector-compat.js";
+import { selectorQuery, selectorTextHint } from "./selector-compat.js";
 import { PasswordFieldRefused } from "./password-field-rule.js";
-import { markPress, NotPressed, timeToPress, unseenPress } from "./single-press.js";
+import { markPress, NotPressed, stillToPress, timeToPress, unseenPress } from "./single-press.js";
 import { EXEC_TIMEOUT_MS } from "./bridge-client-contract.js";
+import { PressStopped, guardViewPress, noteFill } from "./press-guard.js";
+import { pressOnQuery } from "./payment-page-script.js";
 
 /**
  * Click what `selector` names. A real mouse press at the element when its
@@ -40,6 +42,8 @@ export async function clickSelectorInApp(ctx: Pick<InAppActionContext, "viewId">
 	}
 	// The script clicks as its last step: no answer from it is no answer from the page.
 	timeToPress(EXEC_TIMEOUT_MS);
+	await guardViewPress(ctx.viewId, pressOnQuery(selectorQuery(selector)));
+	stillToPress();
 	const raw = await execChecked(ctx.viewId, clickScript(selector)).catch(() => "unanswered");
 	markPress(raw === "unanswered" ? "unsure" : asExecResult(raw).ok ? "sure" : "none");
 	if (raw === "unanswered") return unseenPress(null, `Clicked: ${selector}`, raw);
@@ -65,7 +69,7 @@ export async function clickSelectorOrTextFallback(
 	try {
 		return await clickSelectorInApp(ctx, selector);
 	} catch (e) {
-		if (e instanceof NotPressed) throw e;
+		if (e instanceof NotPressed || e instanceof PressStopped) throw e;
 		const hint = selectorTextHint(selector);
 		if (!hint) throw e;
 		const result = await clickTextInApp(ctx, hint);
@@ -75,6 +79,7 @@ export async function clickSelectorOrTextFallback(
 }
 
 export async function fillSelectorInApp(viewId: string, selector: string, value: string): Promise<string> {
+	await noteFill(viewId);
 	const res = asExecResult(await execChecked(viewId, fillScript(selector, value)));
 	if (!res.ok) {
 		if (res.error === "not-found") throw new Error(`Element not found: ${selector}`);
@@ -87,6 +92,7 @@ export async function fillSelectorInApp(viewId: string, selector: string, value:
 }
 
 export async function selectOptionInApp(viewId: string, selector: string, value: string): Promise<string> {
+	await noteFill(viewId);
 	const res = asExecResult(await execChecked(viewId, selectScript(selector, value)));
 	if (!res.ok) {
 		if (res.error === "not-found") throw new Error(`Element not found: ${selector}`);

@@ -68,7 +68,7 @@ async function ask(frame: Record<string, unknown>): Promise<unknown[]> {
 
 function park() {
   return inboxApprovalRequest({
-    toolName: "bash", args: { command: "echo hi" }, callContext: "api", reason: "BLOCKED (unattended): bash cannot execute in this api context.",
+    toolName: "bash", args: { command: "echo hi" }, callContext: "api", reason: "BLOCKED (unattended): bash cannot execute in this api context.", asks: [{ kind: "profile", risk: "shell" }, { kind: "unattended-shell" }],
     jobLabel: "Background task \"nightly sync\"", sessionId: "api-nightly-1",
   })!;
 }
@@ -137,6 +137,17 @@ describe("inbox_act", () => {
     const [refused] = await ask({ type: "inbox_act", id: parked.id, action: "approve" });
     expect(parseControlError(refused)).toBe("That approval was already answered");
     expect(shellRuns).toEqual(["echo hi"]);
+  });
+
+  it("a yes from a list drawn before the question changed is refused, and the phone is told why", async () => {
+    const parked = park();
+    const next = inboxApprovalRequest({ ...inboxStore().get(parked.id)!.deferredCall!, asks: [{ kind: "money" }], reason: "This pays." })!;
+    const [refused] = await ask({ type: "inbox_act", id: parked.id, action: "approve" });
+    expect(parseControlError(refused)).toContain("has changed since you opened it");
+    expect(shellRuns).toEqual([]);
+    expect(inboxStore().get(next.id)?.resolvedAt).toBeUndefined();
+    const snapshot = parseInboxSnapshot((await ask({ type: "inbox_list" }))[0]);
+    expect(snapshot?.items.map((i) => i.id)).toEqual([next.id]);
   });
 
   it("decline runs nothing, closes the item and broadcasts", async () => {

@@ -10,7 +10,8 @@
  * RBAC / approval remain per-user gates outside the pack mechanism.
  */
 import type { SecurityLayer } from "../security/index.js";
-import { consentOfRisk, inCommand, type Consent } from "../autonomy/agent-in-command.js";
+import { inCommand, type Consent } from "../autonomy/agent-in-command.js";
+import { profileAsk } from "./standing-asks.js";
 import { classifyToolRisk } from "../autonomy/risk.js";
 import { installedToolPolicy, type ToolPolicy } from "../tool-policy/index.js";
 import type { ThreatEngine } from "../threat/threat-engine.js";
@@ -35,6 +36,7 @@ import { makeThreatEnginePack } from "../tool-policy/packs/threat-engine-pack.js
 import { resolvePreDispatchDeps, type PreDispatchDeps, type ResolvedPreDispatchDeps } from "./pre-dispatch-deps.js";
 import { shellTreeDeleteScope } from "./tree-delete-scope.js";
 import { approvalCardText } from "./approval-card-text.js";
+import { everyReason, whoAsks } from "./ask-reasons.js";
 import { formatConstraintSource } from "../canonical-loop/public/plan-ledger.js";
 import type { CallContext } from "./context.js";
 
@@ -58,10 +60,12 @@ export class ToolBlocked extends Error {
   readonly userHint?: string;
   /** A user-clickable way out of this block; see SecurityDecision.action. */
   readonly action?: BlockAction;
+  /** See SecurityDecision.tryLater. */
+  readonly tryLater?: string;
   /** On an approval-required block: what the card asks the owner for, when
    *  it is more than an action (autonomy/agent-in-command.ts). */
   readonly consent?: Consent;
-  constructor(details: { stage: ToolBlockedStage; disposition?: "hard-deny" | "approval-required"; reason: string; recovery?: string; userHint?: string; action?: BlockAction; consent?: Consent }) {
+  constructor(details: { stage: ToolBlockedStage; disposition?: "hard-deny" | "approval-required"; reason: string; recovery?: string; userHint?: string; action?: BlockAction; tryLater?: string; consent?: Consent }) {
     const disposition = details.disposition ?? "hard-deny";
     super(`${disposition === "approval-required" ? "APPROVAL REQUIRED by" : "BLOCKED by"} ${details.stage}: ${details.reason}`);
     this.name = "ToolBlocked";
@@ -71,6 +75,7 @@ export class ToolBlocked extends Error {
     this.recovery = details.recovery;
     this.userHint = details.userHint;
     this.action = details.action;
+    this.tryLater = details.tryLater;
     this.consent = details.consent;
   }
 }
@@ -346,7 +351,9 @@ async function profileConsentGate(call: ToolCallShape, ctx: PreDispatchCtx, d: R
     }
 
     if (decisionRequiresPrompt(decision)) {
-      const card = approvalCardText({ toolName: call.name, args: call.args, sessionId: ctx.sessionId, destructive, line: ctx.approval.context || "" });
+      const asks = [profileAsk(destructive ? "destructive" : classifyToolRisk(call.name))];
+      const unsaid = everyReason(asks, whoAsks(ctx.sessionId, work));
+      const card = approvalCardText({ toolName: call.name, args: call.args, sessionId: ctx.sessionId, destructive, unsaid, line: ctx.approval.context || "" });
       const approved = await d.getApprovalManager().requestApproval({
         toolName: call.name,
         toolCallId: call.id,
@@ -356,7 +363,7 @@ async function profileConsentGate(call: ToolCallShape, ctx: PreDispatchCtx, d: R
         args: call.args,
         alwaysAsk: !!destructive,
         opId: ctx.opId,
-        consent: consentOfRisk(destructive ? "destructive" : classifyToolRisk(call.name)), callContext: ctx.callContext,
+        asks, callContext: ctx.callContext,
         emit: ctx.approval.onEvent,
       });
       if (!approved) {
@@ -395,6 +402,7 @@ async function applyRulePacks(call: ToolCallShape, ctx: PreDispatchCtx, d: Resol
       recovery: decision.recovery,
       userHint: decision.userHint,
       ...(decision.action ? { action: decision.action } : {}),
+      ...(decision.tryLater ? { tryLater: decision.tryLater } : {}),
       ...(decision.consent ? { consent: decision.consent } : {}),
     });
   }

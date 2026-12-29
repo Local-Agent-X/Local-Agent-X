@@ -20,6 +20,7 @@
 import { EventBus } from "../event-bus.js";
 import { createLogger } from "../logger.js";
 import { ingestInAppDownload } from "./downloads.js";
+import { noteOpened } from "./payment-memory.js";
 import type { BridgeConsoleEntry, BridgeNetworkEntry } from "../desktop-contract/browser-bridge.js";
 import { sessionIdFromViewId } from "../desktop-contract/browser-view-ids.js";
 
@@ -126,6 +127,7 @@ export function setAgentTabOpenedHandler(fn: ((viewId: string, openerViewId: str
 
 export function handleAgentTabOpened(msg: Record<string, unknown>): void {
 	if (typeof msg.viewId !== "string" || msg.viewId === "" || typeof msg.openerViewId !== "string") return;
+	noteOpened(msg.viewId, msg.openerViewId);
 	agentTabOpenedHandler?.(msg.viewId, msg.openerViewId);
 }
 

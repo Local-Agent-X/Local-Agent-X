@@ -12,6 +12,7 @@ import { isTerminalState, type TerminalState } from "../terminal-states.js";
 import { contextStatusForTokens } from "../../context-manager/status.js";
 import { resolveContextWindow } from "../../context-manager/model-windows.js";
 import type { AnthropicBillingLane } from "../../context-manager/effective-window.js";
+import { shownError } from "../public/shown-error.js";
 import { providerSearchEvents } from "./provider-search-events.js";
 import { checkpointStopNotice, deadlineStopNotice, maxTurnsStopNotice, type StopNotice } from "./stop-notices.js";
 
@@ -193,7 +194,7 @@ export function createEventPump(opId: string): EventPump {
         return;
       }
       if (code === "aborted") {
-        heldAbort = { type: "error", message: `${code}: ${message.slice(0, 240)}` };
+        heldAbort = { type: "error", ...shownError(b) };
         return;
       }
       if (code === "deadline_exceeded") {
@@ -202,7 +203,7 @@ export function createEventPump(opId: string): EventPump {
         announceStop(deadlineStopNotice(b, message));
         return;
       }
-      eventQueue.push({ type: "error", message: `${code}: ${message.slice(0, 240)}` });
+      eventQueue.push({ type: "error", ...shownError(b) });
       wake();
       return;
     }

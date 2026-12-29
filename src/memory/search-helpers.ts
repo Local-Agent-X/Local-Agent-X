@@ -12,7 +12,7 @@ import type {
 import { jaccardSimilarity } from "./text-utils.js";
 import { entityMentions } from "./utils.js";
 import { aboutSender } from "./message-sender.js";
-import { describeWhen, excerptAround, othersWordsOf, shownText, userWordsOf } from "./retrieval-format.js";
+import { describeWhen, excerptAround, othersWordsOf, withSenderShown, userWordsOf } from "./retrieval-format.js";
 
 // ── Result converter ──
 
@@ -142,7 +142,7 @@ export function toSearchResult(
     startLine: chunk.startLine,
     endLine: chunk.endLine,
     score: chunk.score,
-    ...(() => { const e = excerptAround(shownText(chunk.text, sender), query, snippetMaxChars); return { snippet: e.snippet, ...(e.window ? { snippetWindow: e.window } : {}) }; })(),
+    ...(() => { const e = excerptAround(withSenderShown(chunk.text, sender), query, snippetMaxChars); return { snippet: e.snippet, ...(e.window ? { snippetWindow: e.window } : {}) }; })(),
     ...(() => { const said = userWordsOf(chunk.text, sender); return said === undefined ? {} : { userSaid: excerptAround(said, query, snippetMaxChars).snippet }; })(),
     ...(() => { const o = othersWordsOf(chunk.text, sender); return o.length > 0 ? { othersSaid: o.map(({ label, words }) => label + excerptAround(words, query, snippetMaxChars).snippet).join("\n") } : {}; })(),
     source,

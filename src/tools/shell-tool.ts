@@ -5,7 +5,7 @@ import { isPortBound } from "./port-holders.js";
 import { ok, err, blocked, timeout as timeoutResult } from "./result-helpers.js";
 import { detectTargetShell, translateForShell, powershellCmdletHint, quotedGlobHint, windowsPathHint, workspacePrefixHint } from "./shell-translate.js";
 import { resolveWindowsShell, recordAvSuspectKill, isLikelyAvKill } from "./shell-env.js";
-import { runCaged, type CagedOutput } from "./caged-spawn.js";
+import { cageNotReady, runCaged, type CagedOutput } from "./caged-spawn.js";
 import { failingTestsSummary } from "./test-failure-summary.js";
 import { noteMachineRefusal } from "./caged-failure-notice.js";
 import { registerOwnedGroup } from "./owned-listeners.js";
@@ -402,7 +402,7 @@ export const bashTool: ToolDefinition = {
         stderr: stderr || undefined,
       });
     } catch (e) {
-      return err((e as Error).message, { reason: "spawn failure" });
+      return cageNotReady(e, err((e as Error).message, { reason: "spawn failure" }));
     }
   },
 };

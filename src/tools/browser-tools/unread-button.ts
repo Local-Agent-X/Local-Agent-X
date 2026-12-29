@@ -81,7 +81,7 @@ export async function unreadButtonOf(action: string, args: Record<string, unknow
     const named = refs.filter((r) => r.name.toLowerCase().includes(words.toLowerCase()) && r.tag !== undefined && isPressed(r));
     if (named.length > 0) return nameOf(named.find(unread));
     const control = /^["']|>>/.test(words) ? null : await find(`text=${words}`);
-    if (control && !("text" in control)) return isPressed(control) && cannotRead(control.name, [control.lang]) ? control.name : null;
+    if (control && !("text" in control)) return isPressed(control) && cannotRead(control.said ?? control.name, [control.lang]) ? control.name : null;
     return cannotRead(words, page ? [page.lang] : []) ? words : null;
   };
 
@@ -99,7 +99,7 @@ export async function unreadButtonOf(action: string, args: Record<string, unknow
     case "selector": {
       const control = await find(target.selector);
       if (control && "text" in control) return found(await byText(control.text));
-      if (control) return found(isPressed(control) && cannotRead(control.name, [control.lang]) ? control.name : null);
+      if (control) return found(isPressed(control) && cannotRead(control.said ?? control.name, [control.lang]) ? control.name : null);
       // The page cannot say: the selector may find any control on it.
       return found(declaresForeign(page?.lang ?? "") || cannotRead(target.selector, []) || refs.some(unread) ? target.selector : null, "selector");
     }

@@ -5,26 +5,19 @@
  * the dialog text, queues it, and waits for the agent to call dialog_accept
  * or dialog_dismiss on the next turn. Never auto-accept silently — agents
  * should be aware they're acknowledging a confirmation.
+ *
+ * Which dialogs are open, and the wait that ends when one opens, are dialog-queue.ts's.
  */
-import type { Dialog, Page } from "playwright";
+import type { Page } from "playwright";
+import { dialogQueues as queues, type CapturedDialog } from "./dialog-queue.js";
+import { guardDialogAccept } from "./press-guard.js";
 
-export interface CapturedDialog {
-  type: "alert" | "confirm" | "prompt" | "beforeunload";
-  message: string;
-  defaultValue: string;
-}
-
-interface DialogQueue {
-  pending: { dialog: Dialog; info: CapturedDialog }[];
-  installed: boolean;
-}
-
-const queues = new WeakMap<Page, DialogQueue>();
+export { dialogOpened, pendingDialogs, unlessDialog, type CapturedDialog } from "./dialog-queue.js";
 
 export function installDialogHandler(page: Page): void {
   let q = queues.get(page);
   if (q?.installed) return;
-  q = { pending: [], installed: true };
+  q = { pending: [], installed: true, waiting: new Set() };
   queues.set(page, q);
 
   page.on("dialog", (dialog) => {
@@ -42,6 +35,7 @@ export function installDialogHandler(page: Page): void {
         defaultValue: dialog.defaultValue(),
       },
     });
+    for (const tell of queue.waiting) tell();
   });
 
   page.on("close", () => {
@@ -54,10 +48,6 @@ export function installDialogHandler(page: Page): void {
   });
 }
 
-export function pendingDialogs(page: Page): CapturedDialog[] {
-  return (queues.get(page)?.pending ?? []).map((p) => p.info);
-}
-
 export async function handleNextDialog(
   page: Page,
   action: "accept" | "dismiss",
@@ -67,6 +57,7 @@ export async function handleNextDialog(
   if (!q || q.pending.length === 0) {
     return "No native dialog pending.";
   }
+  if (action === "accept") guardDialogAccept(page, q.pending[0].info);
   const next = q.pending.shift()!;
   try {
     if (action === "accept") {

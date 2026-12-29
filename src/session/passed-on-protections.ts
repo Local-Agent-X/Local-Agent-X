@@ -25,6 +25,7 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { isEnforcedPlanMode, setEnforcedPlanMode } from "../canonical-loop/public/plan-ledger.js";
 import { continuePrivateContent, propagatePrivateContent } from "../data-lineage/private-content.js";
+import { passOnPaymentSites } from "../browser/payment-memory.js";
 import { propagateExternalIngestion } from "../data-lineage/external.js";
 import { continueTaint, propagateTaint } from "../data-lineage/index.js";
 import { passOnHidden } from "../hidden-on-cards.js";
@@ -93,6 +94,8 @@ export const READS: Readonly<Record<string, Protection>> = {
       worker: (from, to) => { propagatePrivateContent(from, to); },
     },
   },
+  // Where a payment was under way, so the shop's last button still asks there.
+  "payment pages": { store: "src/browser/payment-memory.ts#paymentSites", to: same((from, to) => passOnPaymentSites(from, to)) },
   // Only that no card shows them: the yes to use one stays in its chat.
   "pasted secrets": { store: "src/hidden-on-cards.ts#hidden", to: same((from, to) => passOnHidden(from, to)) },
 };

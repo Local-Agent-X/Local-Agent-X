@@ -43,7 +43,7 @@ describe("classifySensitivePage — host authoritative at every level", () => {
 		["aws console host", AWS, "administration panel"],
 		["azure portal host", "https://portal.azure.com/", "administration panel"],
 		["paypal host", "https://paypal.com/", "financial account"],
-		["stripe host", "https://stripe.com/", "financial account"],
+		["stripe host", "https://dashboard.stripe.com/", "financial account"],
 		["bank. host prefix", "https://bank.example.com/", "financial account"],
 	])("classifies known sensitive host at every level: %s", (_label, url, category) => {
 		for (const level of LEVELS) {

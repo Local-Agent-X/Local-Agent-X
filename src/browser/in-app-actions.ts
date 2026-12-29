@@ -41,8 +41,10 @@ import { hasStableIds } from "./stable-ids.js";
 import { nowCalled, whyNone } from "./ref-fit.js";
 import { exactUnusable, takenFor } from "./text-match.js";
 import type { ControlFacts } from "./control-facts.js";
-import { approvedAsNamedOnly, checkTaken, markPress, reportPress, timeToPress, unseenPress } from "./single-press.js";
+import { approvedAsNamedOnly, checkTaken, markPress, reportPress, stillToPress, timeToPress, unseenPress } from "./single-press.js";
 import { PASSWORD_FIELD_REFUSAL, isPasswordFieldType } from "./password-field-rule.js";
+import { guardViewPress, noteFill } from "./press-guard.js";
+import { pressAtPoint } from "./payment-page-script.js";
 import type { InteractionResult } from "./backend.js";
 import { createLogger } from "../logger.js";
 
@@ -309,15 +311,20 @@ export async function failedWithSnapshot(ctx: InAppActionContext, ref: DurableRe
 	};
 }
 
-/** mouseMove → mouseDown → mouseUp (left, clickCount 1) at the target. */
-export async function clickAtPoint(ctx: InAppActionContext, hit: { x: number; y: number; zoom: number; dpr: number }): Promise<"done" | "userActive" | "unsure"> {
+/** mouseMove → mouseDown → mouseUp (left, clickCount 1) at the target. What is
+ *  there is judged once the mouse is on it, since a page can answer the mouse
+ *  coming near (press-guard.ts). `toType`: the click only puts the cursor in a
+ *  field. */
+export async function clickAtPoint(ctx: InAppActionContext, hit: { x: number; y: number; zoom: number; dpr: number }, toType = false): Promise<"done" | "userActive" | "unsure"> {
+	timeToPress(CLICK_TEXT_BUDGET_MS);
 	const { x, y } = cssToViewDip(hit.x, hit.y, hit.zoom, hit.dpr);
+	if (isUserActiveResult(await browserInput(ctx.viewId, { type: "mouseMove", x, y }))) return "userActive";
+	await guardViewPress(ctx.viewId, pressAtPoint(hit.x, hit.y), toType);
 	const events: BridgeInputEvent[] = [
-		{ type: "mouseMove", x, y },
 		{ type: "mouseDown", x, y, button: "left", clickCount: 1 },
 		{ type: "mouseUp", x, y, button: "left", clickCount: 1 },
 	];
-	timeToPress(CLICK_TEXT_BUDGET_MS);
+	stillToPress();
 	let pressing = false;
 	try {
 		for (const event of events) {
@@ -395,6 +402,7 @@ export async function fillRefInApp(ctx: InAppActionContext, refId: number, value
 		// node directly rather than failing a fill that is perfectly well-defined.
 		const refreshedRef = ctx.registry.get(ref.id) ?? ctx.registry.recoverStaleRef(ref.id) ?? ref;
 		if (hasStableIds(refreshedRef.ids)) {
+			await noteFill(ctx.viewId);
 			const res = asExecResult(await execChecked(ctx.viewId, stableFillScript(refreshedRef, value)));
 			if (res.ok) {
 				const key = (res as { key?: string }).key || "stable id";
@@ -414,13 +422,14 @@ export async function fillRefInApp(ctx: InAppActionContext, refId: number, value
 	if (hit.tag === "SELECT") {
 		// Per A1 the agent is no longer auto-yielded while the user is driving —
 		// the SELECT mutation proceeds regardless; the user interrupts via Stop.
+		await noteFill(ctx.viewId);
 		const res = asExecResult(await execChecked(ctx.viewId, selectFillScript(ref, value)));
 		if (!res.ok) {
 			return { ok: false, text: `[${ref.id}] fill failed: ${res.error} — re-observe, or use select with a CSS selector` };
 		}
 		return { ok: true, text: `${viaMessage(ref, "fill", hit)}${note} — ${value.length} chars` };
 	}
-	const press = await clickAtPoint(ctx, hit);
+	const press = await clickAtPoint(ctx, hit, true);
 	if (press === "userActive") return userTookWheel();
 	if (press === "unsure") return { ok: false, text: unseenPress(ctx.page, `[${ref.id}] fill: the field was clicked and nothing was typed`, press) };
 	if ((await typeReplace(ctx, value, hit.tag === "TEXTAREA" || hit.editable)) === "userActive") return userTookWheel();

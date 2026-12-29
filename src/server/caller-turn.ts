@@ -35,7 +35,7 @@
 import { RateLimiter } from "../app-runtime/rate-limiter.js";
 import { recordExternalIngestion } from "../data-lineage/external.js";
 import { runChatTurn, type RunChatTurnArgs } from "../routes/chat/run-chat-turn.js";
-import { CANARY_TRIP_MESSAGE, mirroredErrorText } from "../routes/chat/run-chat-turn/event-wiring.js";
+import { CANARY_TRIP_MESSAGE } from "../routes/chat/run-chat-turn/event-wiring.js";
 import { ReplyText } from "../routes/chat/run-chat-turn/reply-text.js";
 import { hasActiveTurn } from "../session/turn-lock.js";
 import { expandSlashCommand } from "../slash-commands.js";
@@ -151,13 +151,11 @@ function toCallerEvent(event: ServerEvent): CallerTurnEvent | null {
 
 /** The turn's events as the caller is sent them. The reply is assembled as
  *  every surface assembles it (ReplyText): text from before and after a tool
- *  round is sent with a paragraph break between, never run together. A
- *  replace is the chat's repair of its delivered text, which holds the error
- *  lines the chat shows: those are taken out, so no raw error reaches the
- *  caller inside a reply. */
+ *  round is sent with a paragraph break between, never run together. The
+ *  chat's own repair of what it shows holds the owner's error lines, so it is
+ *  never sent: the reply the caller has is repaired instead. */
 function textOnlySink(send: (event: CallerTurnEvent) => void): (event: ServerEvent) => void {
   const reply = new ReplyText();
-  const errorLines = new Set<string>();
   /** Send what the reply gained since `before`, as one delta. */
   const sendGrowth = (before: number) => {
     if (reply.value.length > before) send({ type: "delta", text: reply.value.slice(before) });
@@ -175,8 +173,6 @@ function textOnlySink(send: (event: CallerTurnEvent) => void): (event: ServerEve
       }
       return;
     }
-    // The chat's repair holds the owner's words for the error, not the caller's.
-    if (event.type === "error") errorLines.add(mirroredErrorText(event.message));
     const out = toCallerEvent(event);
     if (!out) return;
     if (out.type === "delta") {
@@ -186,9 +182,8 @@ function textOnlySink(send: (event: CallerTurnEvent) => void): (event: ServerEve
       return;
     }
     if (out.type === "replace") {
-      const text = [...errorLines].reduce((t, line) => t.split(line).join(""), out.text);
-      reply.set(text);
-      send({ type: "replace", text });
+      if ("repair" in event && event.repair) reply.repair(); else reply.set(out.text);
+      send({ type: "replace", text: reply.value });
       return;
     }
     send(out);

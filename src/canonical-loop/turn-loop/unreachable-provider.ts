@@ -26,6 +26,9 @@ interface ModelServer { name: string; runs?: { at: string | null; sure: boolean 
  *  messaging channel. The owner's words name their servers and addresses. */
 export const UNREACHABLE_TO_OTHERS = "The model behind this assistant can't be reached right now. Its owner can see why in Local Agent X.";
 
+/** The same, for a failure in the provider's own raw text, whatever it holds. */
+export const TROUBLE_TO_OTHERS = "The model behind this assistant had trouble answering. Its owner can see why in Local Agent X.";
+
 /** A URL's host and port, without a user name or password in it. */
 function hostOf(url: string | undefined): string | null {
   try { return url ? new URL(url).host || null : null; } catch { return null; }

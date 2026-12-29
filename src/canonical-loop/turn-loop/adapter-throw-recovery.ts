@@ -23,7 +23,7 @@ import { transitionOp } from "../state-machine.js";
 import { appendNudgeAsUserMessage } from "./nudges.js";
 import { classify, type ErrorCategory } from "../../resilience-policy.js";
 import { providerErrorFieldsOf } from "../../provider-error.js";
-import { unreachableWords } from "./unreachable-provider.js";
+import { TROUBLE_TO_OTHERS, unreachableWords } from "./unreachable-provider.js";
 import { forceCompactNext } from "./compact-history.js";
 import { refusedPromptTokens } from "./refused-prompt-size.js";
 import { clearAdapterThrowStreak, RESUME_NUDGE_CAP, takeResumeAttempt } from "./provider-recovery-ladder.js";
@@ -88,14 +88,14 @@ export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number): DriveT
   // answers the same way every time: retrying spends two more calls and tells
   // the model the error was transient. The op fails now, with the reason.
   const permanent = PERMANENT_REFUSALS[category];
+  const fields = providerErrorFieldsOf(e);
+  const words = { othersMessage: TROUBLE_TO_OTHERS, ...unreachableWords(op, fields) };
   if (permanent) {
     clearAdapterThrowStreak(op.id);
-    emit(op.id, "error", { code: "adapter_error_permanent", message: `The model provider refused the request (${permanent}): ${message}`, retryable: false });
+    emit(op.id, "error", { code: "adapter_error_permanent", message: `The model provider refused the request (${permanent}): ${message}`, retryable: false, othersMessage: words.othersMessage });
     transitionOp(op, "failed", "adapter_error_permanent", { learnedOutcome: "aborted" });
     return { terminalReason: "error", toolCount: 0, messageCount: 0, cancelled: false };
   }
-  const fields = providerErrorFieldsOf(e);
-  const words = unreachableWords(op, fields);
   // Nothing listens on this machine: a resume meets the same refusal, and only
   // its owner can start the server.
   if (fields.refusedOnLoopback) {
@@ -109,7 +109,7 @@ export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number): DriveT
     // Retract this turn's rendered-but-uncommitted partial (replace:true) so
     // user-view matches the empty committed history the resume-nudge assumes.
     publishStreamChunk(op.id, { replace: true, text: "" });
-    emit(op.id, "error", { code: "adapter_retry", message: `${message} — retrying (${streak}/${RESUME_NUDGE_CAP})`, retryable: true, ...(words.othersMessage ? { othersMessage: words.othersMessage } : {}) });
+    emit(op.id, "error", { code: "adapter_retry", message: `${message} — retrying (${streak}/${RESUME_NUDGE_CAP})`, retryable: true, othersMessage: words.othersMessage });
     appendNudgeAsUserMessage(
       op.id,
       turnIdx + 1,

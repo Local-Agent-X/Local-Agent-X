@@ -71,9 +71,8 @@ export interface InstallEventWiringInput {
 export const CANARY_TRIP_MESSAGE = "Security alert: prompt injection detected.";
 
 /** What the client's reducer appends to the answer on an error event, and so
- *  what the delivered mirror (and a repair replace built from it) holds. A
- *  caller-started turn strips it from a replace (server/caller-turn.ts). */
-export function mirroredErrorText(message: string): string {
+ *  what the delivered mirror (and a repair replace built from it) holds. */
+function mirroredErrorText(message: string): string {
   return `\n\nError: ${message}`;
 }
 
@@ -182,7 +181,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
       const finalText = sanitizeModelOutput(delivered.value, "delivery");
       if (finalText !== delivered.value) {
         delivered.set(finalText);
-        onEvent({ type: "stream", replace: true, text: finalText });
+        onEvent({ type: "stream", replace: true, text: finalText, repair: true });
       }
     }
     onEvent(event);

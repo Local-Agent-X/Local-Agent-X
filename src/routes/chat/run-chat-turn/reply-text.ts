@@ -1,3 +1,5 @@
+import { sanitizeModelOutput } from "../../../providers/output-sanitize.js";
+
 /**
  * A reply as its reader receives it across tool rounds: the model's text, a
  * paragraph break once tools ran, then its next text. The chat reducer draws
@@ -38,6 +40,12 @@ export class ReplyText {
   set(text: string): void {
     this.text = text;
     this.toolsSinceText = false;
+  }
+
+  /** The final delivery pass, over this reader's own text. The chat's repaired
+   *  text is the owner's: it holds the error lines the chat shows. */
+  repair(): void {
+    this.set(sanitizeModelOutput(this.text, "delivery"));
   }
 
   get value(): string {

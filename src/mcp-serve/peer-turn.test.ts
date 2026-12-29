@@ -20,7 +20,7 @@ vi.mock("../ops/op-store.js", async (importOriginal) => ({
 }));
 
 import { runChatTurn } from "../routes/chat/run-chat-turn.js";
-import { CANARY_TRIP_MESSAGE, mirroredErrorText } from "../routes/chat/run-chat-turn/event-wiring.js";
+import { CANARY_TRIP_MESSAGE } from "../routes/chat/run-chat-turn/event-wiring.js";
 import { clearExternalIngestion, hasExternalIngestion } from "../data-lineage/external.js";
 import { clearPrivateContent, findPrivateContent, hasPrivateReads } from "../data-lineage/private-content.js";
 import { registerRedactedSecretValue, unregisterRedactedSecretValue } from "../security/secrets/known-secrets.js";
@@ -285,7 +285,7 @@ describe("what goes back", () => {
       { type: "stream", delta: "Sending it now." } as ServerEvent,
       { type: "error", message: raw },
       { type: "stream", delta: " Done." } as ServerEvent,
-      { type: "stream", replace: true, text: `Sending it now.${mirroredErrorText(raw)} Done.` } as ServerEvent,
+      { type: "stream", replace: true, text: `Sending it now.\n\nError: ${raw} Done.`, repair: true } as ServerEvent,
     ]);
     const r = await ask(ctx(), peer(), { message: "email the team", thread: "repaired" });
     expect(r).toMatchObject({ status: "done", reply: "Sending it now. Done." });

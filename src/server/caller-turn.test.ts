@@ -28,7 +28,7 @@ vi.mock("../ops/op-store.js", () => ({
 
 const { callerTurnClaims, fenceCallerText, isOwnerOnlyCommand, runCallerTurn } = await import("./caller-turn.js");
 const { hasExternalIngestion } = await import("../data-lineage/external.js");
-const { CANARY_TRIP_MESSAGE, mirroredErrorText } = await import("../routes/chat/run-chat-turn/event-wiring.js");
+const { CANARY_TRIP_MESSAGE } = await import("../routes/chat/run-chat-turn/event-wiring.js");
 type CallerTurnEvent = import("./caller-turn.js").CallerTurnEvent;
 type CallerTurnFailure = import("./caller-turn.js").CallerTurnFailure;
 
@@ -118,13 +118,13 @@ describe("what a caller may send and what it is sent", () => {
     turns.events = [
       { type: "stream", delta: "Part one." },
       { type: "error", message: raw },
-      { type: "stream", delta: " Part two." },
-      { type: "stream", replace: true, text: `Part one.${mirroredErrorText(raw)} Part two, repaired.` },
+      { type: "stream", delta: " Part two.<think>x</think>" },
+      { type: "stream", replace: true, text: `Part one.\n\nError: ${raw} Part two.`, repair: true },
     ];
     const sent: CallerTurnEvent[] = [];
     await runCallerTurn({ sessionId: "caller-s5", message: "hi", attachments: [], projectId: undefined, ctx: {} as ServerContext, requestRole: "operator" }, (e) => sent.push(e));
     const replace = sent.find((e) => e.type === "replace");
-    expect(replace).toEqual({ type: "replace", text: "Part one. Part two, repaired." });
+    expect(replace).toEqual({ type: "replace", text: "Part one. Part two." });
     expect(JSON.stringify(sent.filter((e) => e.type !== "error"))).not.toContain("provider_error");
   });
 
@@ -133,7 +133,7 @@ describe("what a caller may send and what it is sent", () => {
     turns.events = [
       { type: "stream", delta: "Part one." },
       { type: "error", message: owners, code: "transport_error", othersMessage: "It can't be reached." },
-      { type: "stream", replace: true, text: `Part one.${mirroredErrorText(owners)}` },
+      { type: "stream", replace: true, text: `Part one.\n\nError: ${owners}`, repair: true },
     ];
     const sent: CallerTurnEvent[] = [];
     await runCallerTurn({ sessionId: "caller-s6", message: "hi", attachments: [], projectId: undefined, ctx: {} as ServerContext, requestRole: "operator" }, (e) => sent.push(e));

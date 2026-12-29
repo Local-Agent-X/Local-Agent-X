@@ -93,7 +93,10 @@ export type ServerEvent =
    *  in openai-compat). Client swaps the bubble's text with `text` instead
    *  of appending. `delta` is omitted on this variant. Replay also uses it
    *  with text:"" as the wipe frame before re-sending the run deltas. */
-  | ({ type: "stream"; replace: true; text: string; opId?: string } & TextFrameSeq)
+  // `repair` (optional, additive): the chat's own final pass over what it
+  // shows, error lines included; a reader that isn't the chat repairs its own
+  // text instead (run-chat-turn/reply-text.ts).
+  | ({ type: "stream"; replace: true; text: string; repair?: true; opId?: string } & TextFrameSeq)
   /** Model-native chain-of-thought, normalized across providers (Grok/
    *  DeepSeek `reasoning`, Anthropic thinking blocks). Streamed live to a
    *  collapsible "Thinking" affordance rendered at its position in the turn's

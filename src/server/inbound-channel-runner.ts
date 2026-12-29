@@ -1,5 +1,4 @@
 import { formatForChannel, getChannelConfig } from "../channel-formatter.js";
-import { mirroredErrorText } from "../routes/chat/run-chat-turn/event-wiring.js";
 import { ReplyText } from "../routes/chat/run-chat-turn/reply-text.js";
 import { closingAnswerOf } from "../tools/wrap-up.js";
 import { persistBridgeMedia } from "../bridge-media-queue.js";
@@ -114,13 +113,13 @@ export function createInboundChannelRunner(deps: InboundChannelRunnerDeps) {
 
     const startedBy = inboundStarter(platform, payload);
     const text = new ReplyText();
-    /** What the chat shows for errors only the owner may read in full. */
-    const ownersLines: string[] = [];
     let opId = "";
     let error = "";
     const sink = (event: ServerEvent) => {
       if (event.type === "stream" && "delta" in event && typeof event.delta === "string") text.append(event.delta);
-      else if (event.type === "stream" && "replace" in event && event.replace === true) text.set(ownersLines.reduce((shown, line) => shown.split(line).join(""), event.text));
+      else if (event.type === "stream" && "replace" in event && event.replace === true) {
+        if (event.repair) text.repair(); else text.set(event.text);
+      }
       else if (event.type === "tool_start" || event.type === "tool_end") {
         text.toolBoundary();
         // A turn that closed with wrap_up answered in its recap, not the stream.
@@ -133,11 +132,7 @@ export function createInboundChannelRunner(deps: InboundChannelRunnerDeps) {
           throw new Error("inbound delivery claim was lost while binding its canonical operation");
         }
       }
-      else if (event.type === "error") {
-        const others = startedBy.who === "owner" ? undefined : event.othersMessage;
-        if (others) ownersLines.push(mirroredErrorText(event.message));
-        error ||= others ?? event.message;
-      }
+      else if (event.type === "error") error ||= (startedBy.who === "owner" ? undefined : event.othersMessage) ?? event.message;
     };
 
     await runChatTurn({

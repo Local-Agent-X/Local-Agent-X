@@ -77,7 +77,7 @@ async function mountWithFilledForm() {
 	await page.run("openMissionModal()");
 	page.el("new-cron-name").value = "Morning report";
 	page.el("new-cron-prompt").value = "Summarize my mail";
-	page.el("new-cron-profile").value = "Power";
+	(page.doc.querySelector('#new-cron-profile input[value="Power"]') as HTMLInputElement).checked = true;
 	page.el("new-cron-signed-in-browser").checked = true;
 	return page;
 }
@@ -87,7 +87,7 @@ function expectFormKept(page: Page) {
 	expect(page.modalOpen()).toBe(true);
 	expect(page.el("new-cron-name").value).toBe("Morning report");
 	expect(page.el("new-cron-prompt").value).toBe("Summarize my mail");
-	expect(page.el("new-cron-profile").value).toBe("Power");
+	expect((page.doc.querySelector("#new-cron-profile input:checked") as HTMLInputElement).value).toBe("Power");
 	expect(page.el("new-cron-signed-in-browser").checked).toBe(true);
 	expect(page.createButton().disabled).toBe(false);
 	expect(page.state().cronJobs.map((j) => j.id)).toEqual(["a", "b"]);

@@ -66,9 +66,11 @@ function readFileCarried(path: string): InFile | null {
  *  text hidden in it, not for what its own bytes happen to look like. */
 const readableRuns = (text: string): string =>
   (text.replace(/[\0-\x08\x0e-\x1f]/g, "").match(/[^\x7f-\x9f\ufffd]{8,}/g) ?? []).join("\n");
-/** The same of the wide readings, where any two bytes make some letter: only
- *  the alphabets up to Cyrillic are told from noise. */
-const readableWide = (text: string): string => (text.match(/[\t\n\r\x20-\x7e\xa0-\u04ff\u2010-\u203a]{8,}/g) ?? []).join("\n");
+/** The same of the wide readings, where any two bytes make some letter: writing
+ *  stays in one block of scripts, noise jumps between them. The blocks are the
+ *  alphabets, Chinese with Japanese, and Korean, each with its punctuation. */
+const readableWide = (text: string): string =>
+  (text.match(/[\t\n\r\u0020-\u007e\u00a0-\u206f]{8,}|[\t\n\r\u0020-\u007e\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]{8,}|[\t\n\r\u0020-\u007e\u3000-\u303f\uac00-\ud7a3]{8,}/g) ?? []).join("\n");
 
 /** What a field may be called that holds a password, beyond namesCredential's
  *  names; a form's own anti-forgery value is not the owner's secret. */

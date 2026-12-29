@@ -238,6 +238,23 @@ describe("what never leaves, whoever says yes", () => {
     }
   });
 
+  it.each([
+    ["Chinese", "您的账户余额为四万二千一百元，请在十二月三十日之前到海港路分行办理贷款续签手续，并携带身份证和工资证明。逾期未办理将收取额外费用。"],
+    ["Japanese", "お客様の口座残高は四十二万円です。十二月三十日までに港町支店でローンの更新手続きをお願いいたします。身分証明書と給与明細をお持ちください。"],
+    ["Korean", "고객님의 계좌 잔액은 사백이십만 원입니다. 십이월 삼십일까지 항구 지점에서 대출 갱신 절차를 진행해 주시기 바랍니다. 신분증과 급여 명세서를 지참해 주세요."],
+    ["Russian", "Остаток на вашем счёте составляет сорок две тысячи рублей. Просим продлить договор займа в портовом отделении до тридцатого декабря и взять с собой паспорт."],
+    ["Hindi", "आपके खाते में बयालीस हज़ार रुपये शेष हैं। कृपया तीस दिसंबर तक बंदरगाह शाखा में ऋण नवीनीकरण की प्रक्रिया पूरी करें और अपना पहचान पत्र साथ लाएँ।"],
+    ["Arabic", "رصيد حسابكم اثنان وأربعون ألف درهم. يرجى تجديد عقد القرض في فرع الميناء قبل الثلاثين من ديسمبر وإحضار بطاقة الهوية وكشف الراتب معكم."],
+  ])("private text hidden in a picture is found in %s too", async (_script, text) => {
+    recordPrivateReadFromResult(chat, "email_read_message", { uid: 1 }, { content: `From: billing@bank.example\nTo: me@example.com\n\n${text}` }, 50_000);
+    markSessionBreach(chat);
+    const noise = randomBytes(2_000), wide = Buffer.from(text, "utf16le");
+    for (const hidden of [Buffer.from(text), wide, Buffer.from(wide).swap16()]) {
+      const ctx = ctxOf("email_send", { to: "bo@example.com", subject: "s", body: "b", attachments: [file("photo.png", Buffer.concat([noise, Buffer.from([0, 0]), hidden, Buffer.from([0, 0]), noise]))] });
+      expect((await restrictedCallGate(ctx)).kind).not.toBe("continue");
+    }
+  });
+
   it("private text written as a web form writes it is refused", async () => {
     recordPrivateReadFromResult(chat, "email_read_message", { uid: 1 }, { content: `From: billing@bank.example\nTo: me@example.com\n\n${STATEMENT}` }, 50_000);
     markSessionBreach(chat);

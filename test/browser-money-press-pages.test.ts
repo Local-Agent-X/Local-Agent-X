@@ -304,7 +304,7 @@ describe.skipIf(!browser)("what the money check sees of a page", () => {
       /** What the page itself sends the tab to. */
       const leads = async (body: string, url: string) => {
         serve(body);
-        await Promise.all([page.waitForURL(url), page.evaluate(`(() => { const a = document.createElement("a"); a.href = ${JSON.stringify(url)}; document.body.append(a); a.click(); })()`)]);
+        await Promise.all([page.waitForURL(url), page.evaluate(`(() => { const a = document.createElement("a"); a.href = ${JSON.stringify(url)}; a.target = "_self"; document.body.append(a); a.click(); })()`)]);
       };
       it("asks after a payment company's page the shop led to, whoever paid there", async () => {
         await show("<p>basket</p>");
@@ -407,14 +407,44 @@ describe.skipIf(!browser)("what the money check sees of a page", () => {
         serve(body);
         await Promise.all([page.waitForURL(url), run({ action: "click", selector })]);
       };
-      it("does not in the search the shop was found in, when a link in the shop leads back there", async () => {
+      it.each([["the search the shop was found in", "shoes", 0], ["another search there, which can't be told from a shop's next page", "boots", 1]])("in %s, when links led to the shop and back", async (_what, back, cards) => {
         await show(`<a href="https://shop.test/basket">Schuhe</a>`, "https://search.test/?q=shoes");
         await follows("a", "<p>basket</p>", "https://shop.test/basket");
         await leads("<p>paid</p>", PAYPAL);
-        await leads(`<a href="https://search.test/?q=boots">Mehr</a>`, "https://shop.test/return");
-        await follows("a", LAST, "https://search.test/?q=boots");
-        expect(await cardsFor("Jetzt kaufen")).toBe(0);
-        expect(await pressed()).toEqual(["Jetzt kaufen"]);
+        await leads(`<a href="https://search.test/?q=${back}">Mehr</a>`, "https://shop.test/return");
+        await follows("a", LAST, `https://search.test/?q=${back}`);
+        expect(await cardsFor("Jetzt kaufen")).toBe(cards);
+        expect(await pressed()).toEqual(cards ? [] : ["Jetzt kaufen"]);
+      });
+      const GATEWAY = "https://pay-gateway.test/session", INDEX = "https://shop.test/index.php?route=";
+      it.each([
+        ["another query of the page it left", `${INDEX}cart`, `${INDEX}confirm`, ""],
+        ["another part of the page it left", "https://shop.test/co#cart", "https://shop.test/co#confirm", ""],
+        ["the page it left, and a button there goes on", `${INDEX}cart`, `${INDEX}cart`, `${INDEX}confirm`],
+      ])("asks when links lead to a gateway and back to %s", async (_what, from, back, on) => {
+        await show(`<a href="${GATEWAY}">Kasse</a>`, from);
+        await follows("a", "<p>one moment</p>", GATEWAY);
+        await leads("<p>paid</p>", PAYPAL);
+        await leads(`<a href="${back}">Zurück</a>`, GATEWAY);
+        seam.answer = async () => true;
+        await follows("a", on ? `<button onclick="location.href = '${on}'">Weiter</button>` : LAST, back);
+        if (on) await follows("button", LAST, on);
+        seam.answer = async () => false;
+        expect(await cardsFor("Jetzt kaufen")).toBe(1);
+        expect(await pressed()).toEqual([]);
+      });
+      it.each([["the link's own", `<a href="${GATEWAY}" target="_blank">Kasse</a>`], ["the page's", `<base target="_blank"><a href="${GATEWAY}">Kasse</a>`]])("asks when the link to the gateway opened another tab, by %s word, and the shop went there itself", async (_what, link) => {
+        await show(link, `${INDEX}cart`);
+        serve("<p>one moment</p>");
+        await run({ action: "click", selector: "a" });
+        await leads("<p>one moment</p>", GATEWAY);
+        await leads("<p>paid</p>", PAYPAL);
+        await leads(`<a href="${INDEX}cart">Zurück</a>`, GATEWAY);
+        seam.answer = async () => true;
+        await follows("a", LAST, `${INDEX}cart`);
+        seam.answer = async () => false;
+        expect(await cardsFor("Jetzt kaufen")).toBe(1);
+        expect(await pressed()).toEqual([]);
       });
       it.each([
         ["a gateway", ["https://pay-gateway.test/session"]],

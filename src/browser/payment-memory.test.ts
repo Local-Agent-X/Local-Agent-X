@@ -71,6 +71,16 @@ describe("the way on from a payment page", () => {
     expect(asked(...way)).toContain(way.at(-1));
   });
 
+  const INDEX = "https://shop.test/index.php?route=", APP = "https://shop.test/co#";
+  it.each([
+    ["on another query of the same page", [`${INDEX}cart`, LINK, GATEWAY, PAYPAL, GATEWAY, LINK, `${INDEX}confirm`]],
+    ["on another part of the same page", [`${APP}cart`, LINK, GATEWAY, PAYPAL, GATEWAY, LINK, `${APP}confirm`]],
+    ["on the basket, with a button on to the last page", [`${INDEX}cart`, LINK, GATEWAY, PAYPAL, GATEWAY, LINK, `${INDEX}cart`, `${INDEX}confirm`]],
+    ["on the basket, with a link and a button on to the last page", [`${INDEX}cart`, LINK, GATEWAY, PAYPAL, GATEWAY, LINK, `${INDEX}cart`, LINK, `${INDEX}address`, `${INDEX}confirm`]],
+  ])("goes on to a shop the tab comes back to %s, though links led both ways", (_what, way) => {
+    expect(asked(...way)).toContain(way.at(-1));
+  });
+
   it("goes on past a bank the tab had been on earlier, to the shop", () => {
     expect(asked(BANK, SHOP, PAYPAL, BANK, SHOP)).toEqual([BANK, SHOP]);
     expect(asked(BANK, SHOP, PAYPAL, BANK, "https://acs-two.test/code", SHOP)).toEqual([BANK, SHOP]);

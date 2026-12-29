@@ -59,7 +59,7 @@ export interface PressFacts {
   inert: boolean;
   /** It is inert as a link to another page. */
   link: boolean;
-  /** Where that link goes. */
+  /** Where that link takes this tab; empty when it opens another. */
   linkTo: string;
   /** It submits a form of its own, where that form says: a field for words,
    *  and no card in it. */

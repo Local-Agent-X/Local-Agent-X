@@ -121,22 +121,25 @@ function beenIn(tab: Tab): Been {
 
 const isCompanyPage = (url: string): boolean => moneyPageReason(url) !== null && !isPublicPageOfCompany(url);
 
-/** A press is made on the page the tab is on: on a plain link to `linkTo`, or
- *  on anything else when that is empty. */
+/** A press is made on the page the tab is on: on a plain link that takes this
+ *  tab to `linkTo`, or on anything else when that is empty. */
 export function noteFollowed(tab: Tab, steps: readonly TabStep[], { inFrame, linkTo }: Pick<PressFacts, "inFrame" | "linkTo">): void {
   const at = steps.find((step) => step.now);
   if (at) beenIn(tab).followed.set(at.id, inFrame ? "" : linkTo);
 }
 
-/** Whether the step at `i` leaves the payment behind: back on the very page the
- *  site paid from was opened from. By their addresses alone "search, shop,
+/** Whether the step at `i` leaves the payment behind: back on the very
+ *  address the site paid from was opened from: "?route=cart" and
+ *  "?route=confirm" are two pages of a shop. By their addresses alone "search, shop,
  *  PayPal, shop, search" and "shop, gateway, PayPal, gateway, shop" are the
  *  same way, and taking the second for the first lets the shop's last button
  *  through. So it counts only when the agent was seen to follow a plain link
  *  both ways: a checkout that is a button, and a way no press was seen on (a
- *  redirect, a sign-in, a person's own click), leave the site asked about. Not
- *  told apart: a shop whose checkout is a plain link to a gateway that has a
- *  plain link back to that same page. */
+ *  redirect, a sign-in, a person's own click), leave the site asked about. So
+ *  does going on from there within the site by anything but a link: a shop's
+ *  basket has a button on to its last page. Not told apart: a button on that
+ *  first page itself, in a shop whose checkout is a plain link to a gateway
+ *  that has a plain link back to that same page. */
 function wentBack(been: Been, steps: readonly TabStep[], from: number, i: number, isPlace: (url: string) => boolean): boolean {
   const lastPlace = (below: number, other = ""): number => {
     let n = below - 1;
@@ -147,9 +150,11 @@ function wentBack(been: Been, steps: readonly TabStep[], from: number, i: number
   if (paidFrom < 0) return false;
   const home = siteOf(steps[paidFrom].url), found = lastPlace(paidFrom, home);
   const followed = (n: number, to: string): boolean => siteOf(been.followed.get(steps[n].id) ?? "") === to;
-  return found >= 0 && pageKeyOf(steps[found].url) === pageKeyOf(steps[i].url)
+  const site = siteOf(steps[i].url);
+  for (let n = i + 1; steps[n]?.led && siteOf(steps[n].url) === site; n++) if (!followed(n - 1, site)) return false;
+  return found >= 0 && steps[found].url === steps[i].url
     && steps[found + 1].led && siteOf(steps[found + 1].url) === home && followed(found, home)
-    && i > from && siteOf(steps[i - 1].url) === home && followed(i - 1, siteOf(steps[i].url));
+    && i > from && siteOf(steps[i - 1].url) === home && followed(i - 1, site);
 }
 
 /** The way on from a payment page: `from` is the step after the one at `paid`.

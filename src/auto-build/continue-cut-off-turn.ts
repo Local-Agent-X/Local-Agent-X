@@ -87,7 +87,7 @@ export function cutOffContinueMessage(error: TurnError, openSteps: readonly stri
     "This build is autonomous: the owner is not watching, so pick up where the last turn stopped. Your plan still has these steps open:",
     ...openSteps.map((s, i) => `  ${i + 1}. ${oneLine(s, 100)}`),
     "Check what the last turn already did before you redo anything, and do not repeat an action that already took effect. " +
-      "If the same error comes back, tell the owner what failed and where you stopped. " + NOTE_IS_NOT_THEIR_YES,
+      `${NOTE_IS_NOT_THEIR_YES} If the same error comes back, tell the owner what failed and where you stopped.`,
   ].join("\n");
 }
 

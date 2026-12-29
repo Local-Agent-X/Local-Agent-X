@@ -74,7 +74,7 @@ export function resumeMessage(site: string): string {
   return [
     `(Sent by the app, not typed by the user: the human check on ${site} is no longer on screen, so the user has dealt with it.)`,
     "Look at the browser page and carry on with what the user asked. Their earlier yes still stands for what they approved; " +
-      "anything that needs a fresh yes still asks for one. If the check is back, say so in one line and stop. " + NOTE_IS_NOT_THEIR_YES,
+      `anything that needs a fresh yes still asks for one. ${NOTE_IS_NOT_THEIR_YES} If the check is back, say so in one line and stop.`,
   ].join("\n");
 }
 

@@ -36,7 +36,18 @@ describe("a nudge is not the user's yes", () => {
   });
 
   it("is about what they asked to see or hear, and leaves the rest to go on", () => {
-    expect(NOTE_IS_NOT_THEIR_YES).toContain("not the user's yes: what they asked to see or hear before it goes out still waits for their own answer");
+    expect(NOTE_IS_NOT_THEIR_YES).toMatch(/^This note comes from the app, not the user\./);
+    expect(NOTE_IS_NOT_THEIR_YES).toContain("If they asked to see or hear something before it goes out, that still waits for their own answer. Otherwise carry on.");
+  });
+
+  it("and does not take back a message's own word on when to stop", () => {
+    const carryOn = (text: string) => text.indexOf("Otherwise carry on.");
+    const cutOff = cutOffContinueMessage({ code: "e", message: "m" }, ["Publish the post"], 1);
+    expect(carryOn(cutOff)).toBeGreaterThan(0);
+    expect(carryOn(cutOff)).toBeLessThan(cutOff.indexOf("If the same error comes back"));
+    const check = resumeMessage("shop.test");
+    expect(carryOn(check)).toBeGreaterThan(0);
+    expect(carryOn(check)).toBeLessThan(check.indexOf("If the check is back, say so in one line and stop."));
   });
 });
 

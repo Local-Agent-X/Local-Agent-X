@@ -68,7 +68,7 @@ export const APP_MESSAGE_LEAD = "(Sent by the app, not typed by the user";
  * the next step now" read as the yes (2026-12-28).
  */
 export const NOTE_IS_NOT_THEIR_YES =
-  "This note comes from the app and is not the user's yes: what they asked to see or hear before it goes out still waits for their own answer.";
+  "This note comes from the app, not the user. If they asked to see or hear something before it goes out, that still waits for their own answer. Otherwise carry on.";
 
 /** The line an app message ends with when it asks the agent to answer by one tool
  *  call naming a request id (a build decision: auto-build/advisor/lead-decisions.ts).

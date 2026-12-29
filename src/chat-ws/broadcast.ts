@@ -206,10 +206,10 @@ export function terminateChat(sessionId: string, opts: TerminateOptions): boolea
   // What does not run yet: a turn being prepared has no entry here, and those
   // that wait stay queued or end (session/turn-order.ts). Only for the user's own
   // Stop: a dying turn's failChat must not end the one after it.
-  const stoppedOneInLine = opts.abort && stopLine(sessionId);
+  if (opts.abort) stopLine(sessionId);
   const chat = activeChats.get(sessionId);
   if (!chat || chat.done) {
-    if (opts.abort && !stoppedOneInLine) stopRecoveredTurn(sessionId); // it has no chat entry
+    if (opts.abort) stopRecoveredTurn(sessionId); // it has no chat entry
     return false;
   }
 

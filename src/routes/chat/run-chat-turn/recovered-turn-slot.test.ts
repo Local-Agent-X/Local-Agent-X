@@ -87,6 +87,20 @@ describe("a turn that carries on after a restart", () => {
     app.releaseTurn(chat);
   });
 
+  it("is ended by a Stop that also ends a message waiting for it", async () => {
+    const app = await restarted();
+    const { terminateChat } = await import("../../../chat-ws/broadcast.js");
+    const { joinLine } = await import("../../../session/turn-order.js");
+    app.holdInterruptedChats();
+    const first = joinLine(chat), waiting = joinLine(chat);
+    const ended = waiting.myTurn().then(() => "went on", (e: { why: string }) => e.why);
+    terminateChat(chat, { abort: true, errorMessage: "Stopped by user" });
+    expect(await ended).toBe("stopped");
+    await vi.waitFor(() => expect(loop.cancelled).toEqual([opId]));
+    first.left(); waiting.left();
+    app.releaseTurn(chat);
+  });
+
   it("does not come back beside a newer turn, nor beside a newer one that was cut off too", async () => {
     const older = `${opId}_older`;
     interruptedOp(older, "2026-01-01T00:00:00.000Z");

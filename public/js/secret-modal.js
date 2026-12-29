@@ -302,6 +302,7 @@
     }
   }
 
+  window.tellAgent = _tellAgent; // also the mockup editor's Save and send (mockup-editor.js)
   window.showSecretModal = showSecretModal;
   window.showMultiSecretModal = showMultiSecretModal;
   window.submitSecret = submitSecret;

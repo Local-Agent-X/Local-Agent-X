@@ -24,6 +24,7 @@ const TOP_ALLOWED: Array<{ file: string; marker: string; reason: string }> = [
   { file: "css/app.css", marker: "#skin-bg,#fx-canvas,#fx-frame{", reason: "the skin's background layer, behind everything" },
   { file: "css/browser-workspace.css", marker: "body.browser-chat-overlay-renderer", reason: "its own overlay window, which has no titlebar" },
   { file: "drive-orb.html", marker: "#voice-sphere-root", reason: "its own frameless window, which has no titlebar" },
+  { file: "js/mockup-page-edit.js", marker: "host.style.cssText = 'all:initial!important", reason: "drawn inside the edited app's own frame, which has no titlebar" },
 ];
 
 function shippedUiFiles(dir: string): string[] {

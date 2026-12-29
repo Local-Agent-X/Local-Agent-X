@@ -13,28 +13,28 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2865 non-test source files · 13 oversized · 364 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2873 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 261 | 40 | XL |  |
-| `src/security/` | 252 | 94 | XL | 2 |
+| `src/security/` | 255 | 94 | XL | 2 |
 | `src/session/` | 223 | 30 | L |  |
-| `src/tools/` | 221 | 334 | XL | 3 |
-| `src/tool-execution/` | 170 | 131 | XL | 1 |
-| `src/canonical-loop/` | 122 | 362 | XL |  |
+| `src/tools/` | 222 | 335 | XL | 3 |
+| `src/tool-execution/` | 171 | 131 | XL | 1 |
+| `src/canonical-loop/` | 124 | 362 | XL |  |
 | `src/workspace/` | 116 | 4 | M |  |
 | `src/providers/` | 115 | 33 | L |  |
 | `src/util/` | 113 | 5 | S |  |
 | `src/memory/` | 108 | 184 | XL | 1 |
 | `src/data-lineage/` | 84 | 18 | L |  |
-| `src/browser/` | 77 | 140 | XL | 1 |
-| `src/agency/` | 73 | 63 | XL |  |
+| `src/browser/` | 78 | 140 | XL | 1 |
+| `src/agency/` | 75 | 67 | XL |  |
 | `src/chat-ws/` | 68 | 25 | L |  |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
-| `src/broker-transport/` | 56 | 59 | XL | 1 |
+| `src/broker-transport/` | 57 | 59 | XL | 1 |
 | `src/tool-policy/` | 55 | 22 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
 | `src/autonomy/` | 44 | 9 | M |  |
@@ -43,10 +43,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/desktop-contract/` | 42 | 15 | M |  |
 | `src/agents/` | 40 | 52 | XL |  |
 | `src/inbox/` | 39 | 10 | L |  |
-| `src/app-runtime/` | 34 | 16 | L |  |
+| `src/app-runtime/` | 36 | 18 | L |  |
+| `src/server/` *(entrypoint)* | 35 | 96 | XL |  |
 | `src/context-manager/` | 34 | 20 | L |  |
 | `src/net/` | 34 | 15 | L |  |
-| `src/server/` *(entrypoint)* | 34 | 96 | XL |  |
 | `src/protocols/` | 32 | 54 | XL |  |
 | `src/agent-request/` | 31 | 21 | L |  |
 | `src/classifiers/` | 31 | 19 | L |  |
@@ -56,11 +56,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/cron/` | 24 | 16 | L |  |
 | `src/integrations/` | 23 | 35 | L |  |
+| `src/self-edit/` | 20 | 22 | L | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
-| `src/self-edit/` | 19 | 22 | L | 1 |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 31 | XL | 1 |
-| `src/routes/` | 17 | 160 | XL | 2 |
+| `src/routes/` | 17 | 161 | XL | 2 |
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
@@ -76,9 +76,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-guards/` | 10 | 15 | L |  |
 | `src/bridge-voice/` | 10 | 6 | M |  |
 | `src/plugin-system/` | 10 | 13 | L |  |
+| `src/publish-review/` | 10 | 10 | M |  |
 | `src/android/` | 9 | 8 | M |  |
 | `src/conversation/` | 9 | 5 | M |  |
-| `src/publish-review/` | 9 | 10 | M |  |
 | `src/screen-stream/` | 9 | 14 | L |  |
 | `src/autopilot/` | 8 | 16 | L |  |
 | `src/telegram-bridge/` | 8 | 6 | M |  |
@@ -597,6 +597,7 @@ job. Comments are free: never cut them to fit.
 - `src/agency/worktree-lifecycle.ts#mergeWorktreeNow` — 60+ own code lines (cap 100)
 - `src/agents/tools.ts#agent_spawn.execute` — 60+ own code lines (cap 100)
 - `src/anthropic-client/stream-events.ts#sseEvents` — 60+ own code lines (cap 100)
+- `src/app-runtime/app-list.ts#buildAppList` — 60+ own code lines (cap 100)
 - `src/approval-manager.ts#ApprovalManager.requestApprovalDetailed` — 60+ own code lines (cap 100)
 - `src/auth/anthropic-login.ts#completeAnthropicCliOAuth` — 60+ own code lines (cap 100)
 - `src/auto-build/chunk-review/gate-build-exec.ts#runBuildExecGate` — 60+ own code lines (cap 100)

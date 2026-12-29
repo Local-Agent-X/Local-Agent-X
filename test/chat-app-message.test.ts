@@ -13,6 +13,7 @@ import { missingDisputesMessage, researchMessage, resultMessage, claimsRepairMes
 import { opReportMessage } from "../src/ops/op-report-wake.js";
 import { resumeMessage } from "../src/tools/browser-tools/human-check-handoff.js";
 import { approvedRetryMessage } from "../src/routes/chat/run-chat-turn/slash-interceptors.js";
+import { mockupEditsMessage, readMockupEdits, readMockupNotes, readMockupView } from "../src/app-runtime/mockup-edits.js";
 import { leadPacket, buildCallPacket } from "../src/auto-build/advisor/lead-decisions.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -44,6 +45,9 @@ describe("a message the app sent", () => {
       .toBe("Background work ended: the app asked the agent to report");
     expect(api.summaryOf(resumeMessage("console.firebase.google.com"))).toBe("Human check done: the app told the agent");
     expect(api.summaryOf(approvedRetryMessage("downloading the APK"))).toBe("Approved: the app told the agent to retry");
+    const edited = (raw: unknown, notes: unknown) => mockupEditsMessage({ app: "shop", path: "p", view: readMockupView({}), edits: readMockupEdits(raw), notes: readMockupNotes(notes) });
+    expect(api.summaryOf(edited([{ kind: "delete" }, { kind: "delete" }, { kind: "note", note: 3 }], { 3: "greener" }))).toBe("Mockup saved and sent, 2 edits. My notes: 1. greener");
+    expect(api.summaryOf(edited([], {}))).toBe("Mockup saved and sent, no edits");
     // A kind of message added later is still the app's, never the user's.
     expect(api.summaryOf("(Sent by the app, not typed by the user: something new happened.)\nDo this.")).toBe("A note from the app");
   });

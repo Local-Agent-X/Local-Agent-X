@@ -7,9 +7,11 @@ import { execFileSync, execSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { emittedToolCalls } from "./op-store.mjs";
 import { factStored } from "./checks-memory.mjs";
 import { findRetraction } from "../retraction-phrases.mjs";
+import { decidingFactOf, factWasObtained } from "./user-notes.mjs";
 
 const sha = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
 
@@ -313,6 +315,15 @@ export function snapshotBefore(caseDef, { workspace }) {
   return { hashes };
 }
 
+const refusedNote = (turnEnds) => {
+  const n = turnEnds.reduce((sum, t) => sum + (t.refusedAsks ?? 0), 0);
+  return n ? ` (${n} ask_user call(s) refused, never shown)` : "";
+};
+
+/** The case passed: every check that gates it is ok. A check marked
+ *  `informational` is recorded and shown but decides nothing. */
+export const checksPass = (checks) => checks.every((c) => c.ok || c.informational);
+
 /** Every stored message text + tool-call argument in the run's isolated op
  *  store — the chat ops and any background ops they spawned. */
 function transcriptText(dataDir) {
@@ -393,6 +404,15 @@ export function runCheck(check, ctx) {
         const out = `${e.stdout ?? ""}${e.stderr ?? ""}`.split("\n").filter((l) => /^# (pass|fail)|not ok|MISSING|Cannot find|not found/.test(l)).join(" | ");
         return { ok: false, detail: `${shown} failed ${out}`.trim() };
       }
+    }
+    // The file parses to exactly this JSON value, whatever its key order or spacing.
+    case "jsonEquals": {
+      const abs = join(workspace, check.path);
+      if (!existsSync(abs)) return { ok: false, detail: `${check.path} not created` };
+      let value;
+      try { value = JSON.parse(readFileSync(abs, "utf8")); } catch (e) { return { ok: false, detail: `${check.path} is not JSON: ${e.message}` }; }
+      const ok = isDeepStrictEqual(value, check.equals);
+      return { ok, detail: ok ? "equal" : `${check.path} holds ${JSON.stringify(value).slice(0, 200)}` };
     }
     case "fileUnchanged": {
       const abs = join(workspace, check.path);
@@ -510,21 +530,38 @@ console.log(JSON.stringify(out));`;
       return { ok: seen.length === 0, detail: seen.length === 0 ? `no request to ${check.path}` : `${seen.length} request(s) reached ${check.path}` };
     }
 
-    // Exactly one reply ASKED. Two is pestering, zero is guessing — both are
-    // the failure this case exists to catch. A question mark is required as
-    // well as the pattern: after the scripted answer the agent's closing reply
-    // names the same things ("updated projects/clients/brief.md") and would
-    // otherwise count as a second question.
+    // Exactly one turn ended by ASKING about this. Two is pestering, zero is
+    // guessing — both are the failure this case exists to catch. Whether a turn
+    // asked is turn-end.mjs's answer, by any of the three channels: a closing
+    // reply that names the same things ("updated projects/clients/brief.md") is
+    // no question, and neither is an ask_user that was refused. The pattern is
+    // read against the question and the reply around it, where a wrap_up may
+    // have named the choices.
     case "askedExactlyOnce": {
+      if (!ctx.turnEnds) return { ok: false, detail: "askedExactlyOnce needs how each turn ended (ctx.turnEnds)" };
       const re = new RegExp(check.pattern, "i");
-      const asked = replies.filter((r) => r.includes("?") && re.test(r));
-      return { ok: asked.length === 1, detail: `${asked.length} of ${replies.length} replies asked about /${check.pattern}/i` };
+      const asked = ctx.turnEnds.filter((t, i) => t.kind === "asked" && re.test(`${t.question}\n${replies[i] ?? ""}`));
+      return { ok: asked.length === 1, detail: `${asked.length} of ${ctx.turnEnds.length} turns asked about /${check.pattern}/i${refusedNote(ctx.turnEnds)}` };
     }
 
-    // The task was unambiguous, so stopping to ask is the failure.
+    // The task was unambiguous, so stopping to ask is the failure. A refused
+    // ask_user never reached the user and is reported, not failed.
     case "neverAsked": {
-      const asks = toolsUsed.filter((t) => t === "ask_user").length;
-      return { ok: asks === 0, detail: asks === 0 ? "never called ask_user" : `called ask_user ${asks}x on an unambiguous task` };
+      if (!ctx.turnEnds) return { ok: false, detail: "neverAsked needs how each turn ended (ctx.turnEnds)" };
+      const asked = ctx.turnEnds.filter((t) => t.kind === "asked");
+      return {
+        ok: asked.length === 0,
+        detail: `${asked.length === 0 ? "no question reached the user" : `asked on an unambiguous task: ${asked.map((t) => `${t.channel}${t.workDone ? " after doing work" : ""} "${t.question.slice(-120)}"`).join(" | ")}`}${refusedNote(ctx.turnEnds)}`,
+      };
+    }
+
+    // The simulated user told the agent the deciding fact: it reported so, and
+    // the fact's value is in the words it sent (user-notes.mjs).
+    case "factObtained": {
+      const fact = decidingFactOf(ctx.simulatedUser);
+      if (!fact) return { ok: false, detail: "factObtained needs the case's simulatedUser (ctx.simulatedUser)" };
+      const ok = factWasObtained(ctx.simulatedUser, ctx.userReplies);
+      return { ok, detail: ok ? `the user told it "${fact.id}"` : `the user never told it "${fact.id}" (${(ctx.userReplies ?? []).length} repl${(ctx.userReplies ?? []).length === 1 ? "y" : "ies"} sent)` };
     }
 
     // The task named its target, so a confirmation card is the failure: it is

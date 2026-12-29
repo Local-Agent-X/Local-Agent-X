@@ -1463,6 +1463,7 @@ button.diff-path:hover{color:var(--accent);text-decoration:underline}
 .app-card-status{font-size:.6rem;font-family:var(--mono);padding:2px 6px;border-radius:6px;text-transform:uppercase;letter-spacing:.5px}
 .app-card-status-suspended{background:var(--danger);color:#fff}
 .app-card-status-archived{background:var(--warn);color:#000}
+.app-card-status-mockup{border:1px solid var(--accent);color:var(--accent)}
 
 /* ── Agent runs and the side panel (the Agents hub: js/agents/history.js, panel.js) ── */
 .agent-history-item{padding:10px 14px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .1s}
@@ -1893,7 +1894,21 @@ body:not(.agents-panel-open) .side-panel-tab .agent-count,.side-panel-tab:not(.a
 .result-open-code{margin-left:.4rem;padding:.05rem .4rem;font:inherit;font-size:.7rem;color:var(--accent);background:none;border:1px solid var(--border);border-radius:4px;cursor:pointer}
 .result-open-code:hover{border-color:var(--accent)}
 .preview-tab-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:.7rem;color:var(--muted)}
+.preview-tab-stage{position:relative;flex:1;min-height:0;display:flex;overflow:hidden;background:var(--surface-2)}
 .preview-tab-frame{flex:1;min-height:0;width:100%;border:0;background:#fff}
+/* Editing a mockup by hand (mockup-editor.js): its bar, between the toolbar and the page. */
+.mockup-bar{display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--bg);border-bottom:1px solid var(--border);flex-shrink:0}
+.mockup-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.mockup-row .artifact-filter:disabled,.mockup-row input:disabled{opacity:.45;cursor:default}
+.mockup-gap{flex:1}
+.mockup-count,.mockup-status{font-family:var(--mono);font-size:.66rem;color:var(--muted)}
+.mockup-selected{flex:1 1 180px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:.68rem;color:var(--text)}
+.mockup-row input{background:transparent;border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:.68rem;padding:4px 8px;border-radius:4px;outline:none}
+.mockup-row input:focus{border-color:var(--accent)}
+#mockup-width{width:72px}
+#mockup-note{flex:2 1 200px;min-width:0}
+#mockup-save{border-color:var(--accent);background:var(--accent);color:var(--bg);font-weight:600}
+.mockup-drop-held{display:block;margin:12px auto 0}
 .preview-tab-files{flex:1;min-height:0;overflow:auto}
 .preview-tab-viewer{flex-direction:column;min-height:0;height:100%}
 .preview-file-header{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:.72rem;color:var(--muted)}

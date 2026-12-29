@@ -160,6 +160,7 @@ export const buildAppTool: ToolDefinition = {
     "and returns the build brief: where the files go, the rules for this size of app, and the design system. You then build the app yourself in this " +
     "conversation with write/edit (and the shell where needed), and call app_check when it is built; app_check loads and judges it and returns the link. " +
     "Use this for NEW apps and LARGE rewrites. For small edits to existing apps, prefer read + edit directly. " +
+    "When the user would rather show the look than describe it, call open_mockup_editor first: they edit a mockup by hand, and you build from their exact edits. " +
     APP_CHAT_TOOL_HINT,
   describeCall: (args) => `Start app: ${String(args.name || "")}`,
   describeCallSays: () => ["name"],

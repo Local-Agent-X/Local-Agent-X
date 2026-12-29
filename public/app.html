@@ -39,7 +39,7 @@
 <link rel="preload" href="/hero-master.png" as="image"/>
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
-<link rel="stylesheet" href="/css/app.css?v=vb89"/>
+<link rel="stylesheet" href="/css/app.css?v=vb90"/>
 <link rel="stylesheet" href="/css/catalog.css?v=v5"/>
 <link rel="stylesheet" href="/css/agents-hub.css?v=v9"/>
 <link rel="stylesheet" href="/css/browser-workspace.css?v=v4"/>
@@ -1802,10 +1802,38 @@
           </div>
           <span id="preview-tab-title" class="preview-tab-title"></span>
           <button type="button" id="preview-picker-btn" class="artifact-filter" onclick="togglePicker('preview')" title="Select an element on the page to change" aria-pressed="false" style="display:none">Select</button>
+          <button type="button" id="mockup-edit-btn" class="artifact-filter" onclick="laxMockupEditor.startHere()" title="Move, resize and retype things on this mockup yourself" style="display:none">Edit by hand</button>
           <button type="button" class="artifact-filter" onclick="refreshPreviewTab()" title="Reload">&#8635;</button>
         </div>
+        <!-- Shown while a mockup is edited by hand (mockup-editor.js). -->
+        <div id="mockup-bar" class="mockup-bar" role="group" aria-label="Edit the mockup" style="display:none">
+          <div class="mockup-row">
+            <div class="preview-view-switch" role="group" aria-label="Page width">
+              <button type="button" id="mockup-view-phone" class="artifact-filter" onclick="laxMockupEditor.setView('phone')" aria-pressed="false">Phone</button>
+              <button type="button" id="mockup-view-tablet" class="artifact-filter" onclick="laxMockupEditor.setView('tablet')" aria-pressed="false">Tablet</button>
+              <button type="button" id="mockup-view-desktop" class="artifact-filter active" onclick="laxMockupEditor.setView('desktop')" aria-pressed="true">Desktop</button>
+            </div>
+            <input type="number" id="mockup-width" min="240" max="3840" onchange="laxMockupEditor.setView('custom', this.value)" title="Page width in pixels" aria-label="Page width in pixels">
+            <button type="button" id="mockup-undo" class="artifact-filter" onclick="laxMockupEditor.undo()" title="Undo (Ctrl+Z on the page)">Undo</button>
+            <button type="button" id="mockup-redo" class="artifact-filter" onclick="laxMockupEditor.redo()" title="Redo (Ctrl+Y on the page)">Redo</button>
+            <span id="mockup-count" class="mockup-count"></span>
+            <span class="mockup-gap"></span>
+            <button type="button" id="mockup-discard" class="artifact-filter" onclick="laxMockupEditor.discard()">Discard</button>
+            <button type="button" id="mockup-save" class="artifact-filter" onclick="laxMockupEditor.save()" title="Save the page and send your edits to the agent">Save and send</button>
+          </div>
+          <div class="mockup-row">
+            <span id="mockup-selected" class="mockup-selected"></span>
+            <button type="button" id="mockup-parent" class="artifact-filter" onclick="laxMockupEditor.selectParent()" title="Select the box this is in">Select outer</button>
+            <button type="button" id="mockup-remove" class="artifact-filter" onclick="laxMockupEditor.removeSelected()">Delete</button>
+            <input type="text" id="mockup-note" maxlength="1000" placeholder="Note about the selected element" aria-label="Note about the selected element" onkeydown="if (event.key === 'Enter' &amp;&amp; !event.isComposing) laxMockupEditor.pinNote()">
+            <button type="button" id="mockup-pin" class="artifact-filter" onclick="laxMockupEditor.pinNote()">Pin note</button>
+          </div>
+          <div id="mockup-status" class="mockup-status" role="status"></div>
+        </div>
         <div id="preview-tab-empty" class="artifacts-empty" style="display:none"></div>
-        <iframe id="preview-tab-frame" class="preview-tab-frame" sandbox="allow-scripts allow-forms allow-popups" allow="clipboard-write"></iframe>
+        <div id="preview-tab-stage" class="preview-tab-stage">
+          <iframe id="preview-tab-frame" class="preview-tab-frame" sandbox="allow-scripts allow-forms allow-popups" allow="clipboard-write"></iframe>
+        </div>
         <div id="preview-tab-files" class="preview-tab-files" style="display:none">
           <div id="preview-tab-tree"></div>
           <div id="preview-tab-viewer" class="preview-tab-viewer" style="display:none">
@@ -1980,7 +2008,7 @@
 <script src="/js/chat-agent-feeds-autoopen.js?v=v1"></script>
 <script src="/js/chat-agent-feeds-scope.js?v=v2"></script>
 <script src="/js/chat-agent-feeds.js?v=v15"></script>
-<script src="/js/chat-agent-feeds-resize.js?v=v1"></script>
+<script src="/js/chat-agent-feeds-resize.js?v=v2"></script>
 <script src="/js/chat-agent-feeds-sync.js?v=v3"></script>
 <script src="/js/chat-agent-feeds-claims.js?v=v11"></script>
 <script src="/js/chat-agent-feeds-claim-open.js?v=v1"></script>
@@ -2065,9 +2093,9 @@
      renderBuildRunSummary. -->
 <script src="/js/chat-ws-handler-build-summary.js?v=v1"></script>
 <script src="/js/chat-ws-handler-bg-ops.js?v=v5"></script>
-<script src="/js/chat-ws-handler-misc.js?v=v17"></script>
+<script src="/js/chat-ws-handler-misc.js?v=v18"></script>
 <script src="/js/chat-message-echo.js?v=v2"></script>
-<script src="/js/chat-ws-handler-chat-events.js?v=v2"></script>
+<script src="/js/chat-ws-handler-chat-events.js?v=v3"></script>
 <script src="/js/chat-ws-process-relay.js?v=v1"></script>
 <script src="/js/chat-ws-handler.js?v=v10"></script>
 <!-- chat-ws.js split: durable-approval rediscovery must load BEFORE
@@ -2096,7 +2124,7 @@
 <script src="/js/chat-render-artifacts.js?v=v21"></script>
 <script src="/js/thinking-phrases.js?v=v2"></script>
 <script src="/js/chat-render-window.js?v=v1"></script>
-<script src="/js/chat-app-message.js?v=v4"></script>
+<script src="/js/chat-app-message.js?v=v5"></script>
 <script src="/js/chat-peer-message.js?v=v1"></script>
 <script src="/js/chat-render.js?v=v16"></script>
 <script src="/js/chat-scroll-anchor.js?v=v1"></script>
@@ -2109,7 +2137,7 @@
 <script src="/js/chat-send.js?v=v14"></script>
 <script src="/js/chat-uploads.js?v=v4"></script>
 <script src="/js/chat.js?v=vd7"></script>
-<script src="/js/secret-modal.js?v=v1"></script>
+<script src="/js/secret-modal.js?v=v2"></script>
 <!-- settings.js modules — load BEFORE settings.js for the same reason. -->
 <script src="/js/settings-channels.js?v=v1"></script>
 <script src="/js/settings-whatsapp.js?v=v2"></script>
@@ -2195,7 +2223,7 @@
 <script src="/js/inbox-agents.js?v=v3"></script>
 <script src="/js/inbox-reply.js?v=v1"></script>
 <script src="/js/inbox-draft-edit.js?v=v1"></script>
-<script src="/js/apps.js?v=v5"></script>
+<script src="/js/apps.js?v=v6"></script>
 <script src="/js/apps-chat-grants.js?v=v1"></script>
 <script src="/js/apps-dev-servers.js?v=v1"></script>
 <script src="/js/apps-search.js?v=v1"></script>
@@ -2205,10 +2233,11 @@
      that already lived in its own file. -->
 <script src="/js/apps-ide-messaging.js?v=v2"></script>
 <script src="/js/apps-ide.js?v=v6"></script>
-<script src="/js/apps-ide-ws.js?v=v2"></script>
+<script src="/js/apps-ide-ws.js?v=v3"></script>
 <script src="/js/apps-ide-tools-files.js?v=v2"></script>
-<script src="/js/preview-tab.js?v=v4"></script>
+<script src="/js/preview-tab.js?v=v5"></script>
 <script src="/js/apps-ide-picker.js?v=v2"></script>
+<script src="/js/mockup-editor.js?v=v1"></script>
 <script src="/js/apps-error-pipe-core.js?v=v1"></script>
 <script src="/js/apps-ide-errors.js?v=v1"></script>
 <script src="/js/apps-ide-agents.js"></script>

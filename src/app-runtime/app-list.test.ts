@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { markAsMockup } from "./mockup-document.js";
 import { buildAppList, listBuiltApps, type AppListDeps } from "./app-list.js";
 import type { AppDefinition } from "./types.js";
 import { appListLine } from "../tools/app-tools/lifecycle.js";
@@ -94,6 +95,17 @@ describe("buildAppList — full-stack app (pass 3)", () => {
 
 // The agent named the app "Through Her Eyes" in its page and the folder
 // "blurry-vision"; the grid showed the folder, so the user looked for the wrong name.
+describe("buildAppList — a mockup", () => {
+  it("is told apart from a finished app by its page's own tag, until the app is written over it", () => {
+    const page = join(wsAppsDir, "shop", "index.html");
+    mkdirSync(join(wsAppsDir, "shop"));
+    writeFileSync(page, markAsMockup("<html><head><title>Shop</title></head><body></body></html>"));
+    expect(buildAppList(baseDeps())[0]).toMatchObject({ id: "shop", name: "Shop", mockup: true, description: "Mockup, not built yet" });
+    writeFileSync(page, "<html><head><title>Shop</title></head><body></body></html>");
+    expect(buildAppList(baseDeps())[0]).not.toHaveProperty("mockup");
+  });
+});
+
 describe("buildAppList — a workspace HTML app's name", () => {
   it("is the page's own title", () => {
     mkdirSync(join(wsAppsDir, "blurry-vision"), { recursive: true });

@@ -279,6 +279,7 @@ export async function runChunkOnce(opts: RunChunkOnceOptions): Promise<ChunkRevi
     specDiff,
     specDiffError,
     passedSpecDiffs: opts.passedSpecDiffs,
+    preSha: opts.preSha,
     projectDir: opts.projectDir,
     ledgerDir: opts.baseProjectDir ?? opts.projectDir,
     chunkJudge: opts.chunkJudge ? {

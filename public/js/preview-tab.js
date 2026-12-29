@@ -15,6 +15,10 @@
 // never opened shows it closed, so a page browsed in one chat never leaves an
 // empty Browser pane standing in the next. Remembered per machine
 // (localStorage).
+//
+// Any chat can also show a mockup the agent opened for hand edits
+// (mockup-editor.js), which decides what app that is and keeps this tab from
+// reloading or unloading a page with unsaved edits in it.
 
 (function() {
   // The tools whose result can change an app's files, as the App IDE refreshes on.
@@ -29,8 +33,13 @@
 
   function activeAppId() {
     const id = activeChat && activeChat.id;
-    return typeof id === 'string' && id.startsWith('ide-') ? id.slice('ide-'.length) : null;
+    if (typeof id !== 'string') return null;
+    if (id.startsWith('ide-')) return id.slice('ide-'.length);
+    return window.laxMockupEditor ? window.laxMockupEditor.appFor(id) : null;
   }
+
+  /** The app whose page holds unsaved hand edits, or null. */
+  function unsavedApp() { return window.laxMockupEditor ? window.laxMockupEditor.unsavedApp() : null; }
 
   function el(id) { return document.getElementById(id); }
 
@@ -79,7 +88,8 @@
   /** Unload an app the chat now open does not own, shown or not, and stop its picker. */
   function dropForeignApp() {
     const frame = el('preview-tab-frame');
-    if (shownApp === null || shownApp === activeAppId() || !frame) return;
+    if (shownApp === null || shownApp === activeAppId() || !frame || unsavedApp() === shownApp) return;
+    if (window.laxMockupEditor) window.laxMockupEditor.pageGone();
     frame.src = 'about:blank';
     setPicker(false);
     shownApp = null;
@@ -89,6 +99,7 @@
     const appId = activeAppId();
     const empty = el('preview-tab-empty');
     const frame = el('preview-tab-frame');
+    const stage = el('preview-tab-stage');
     const files = el('preview-tab-files');
     const title = el('preview-tab-title');
     const picker = el('preview-picker-btn');
@@ -97,21 +108,40 @@
     if (title) title.textContent = appId ? (activeChat.title && activeChat.title !== 'New Chat' ? activeChat.title : appId) : '';
     if (picker) picker.style.display = appId && view === 'preview' ? '' : 'none';
     dropForeignApp();
-    if (!appId) {
-      frame.style.display = 'none';
+    const showFrame = (on) => { frame.style.display = on ? '' : 'none'; if (stage) stage.style.display = on ? '' : 'none'; };
+    // The one frame is held by another chat's unsaved edits.
+    const held = appId && unsavedApp() && shownApp !== appId;
+    if (!appId || held) {
+      showFrame(false);
       files.style.display = 'none';
       empty.style.display = '';
-      empty.textContent = 'Nothing to preview yet. Open an app with Edit, or build one, and it shows here.';
+      empty.textContent = held ? `The mockup "${shownApp}" has unsaved edits, made in another chat. Save them there, or discard them to see this app.`
+        : 'Nothing to preview yet. Open an app with Edit, or build one, and it shows here.';
+      if (held) empty.append(discardHeldButton());
+      if (window.laxMockupEditor) window.laxMockupEditor.shown();
       return;
     }
     empty.style.display = 'none';
-    frame.style.display = view === 'preview' ? '' : 'none';
+    showFrame(view === 'preview');
     files.style.display = view === 'code' ? '' : 'none';
     if (view === 'preview' && shownApp !== appId) {
       shownApp = appId;
-      loadAppPreview(frame, appId, (id) => id === activeAppId(), () => pickerOnPreviewLoad('preview'));
+      loadAppPreview(frame, appId, (id) => id === activeAppId(), () => {
+        pickerOnPreviewLoad('preview');
+        if (window.laxMockupEditor) window.laxMockupEditor.loaded(appId);
+      });
     }
     if (view === 'code') loadAppFileTree(el('preview-tab-tree'), appId, 'openPreviewFile');
+    if (window.laxMockupEditor) window.laxMockupEditor.shown();
+  }
+
+  function discardHeldButton() {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'artifact-filter mockup-drop-held';
+    btn.textContent = 'Discard them';
+    btn.onclick = () => window.laxMockupEditor.dropHeld();
+    return btn;
   }
 
   function setView(next) {
@@ -125,8 +155,14 @@
   }
 
   function refresh() {
+    dropForeignApp();
     shownApp = null;
-    render();
+    if (isShown()) render();
+  }
+
+  /** The reload button: unsaved hand edits go only if the user says so. */
+  function reloadPressed() {
+    if (!window.laxMockupEditor || window.laxMockupEditor.mayReload()) refresh();
   }
 
   async function openFile(name) {
@@ -152,25 +188,35 @@
       const changed = (ev.type === 'tool_end' && FILE_CHANGING_TOOLS.has(ev.toolName)) || ev.type === 'done';
       if (!changed) return;
       if (refreshTimer) clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(function() { refreshTimer = null; refresh(); }, 500);
+      refreshTimer = setTimeout(function() {
+        refreshTimer = null;
+        // Unsaved hand edits live in the page: it is reloaded once they are saved or discarded.
+        if (!unsavedApp()) refresh();
+      }, 500);
     });
+  }
+
+  /** The chat now open changed: the panel opens or closes as that chat left it, on its tab. */
+  function followChat() {
+    // Nothing of another chat's app keeps running behind this chat's tab.
+    dropForeignApp();
+    const panelOpen = typeof agentFeedsOpen !== 'undefined' && agentFeedsOpen;
+    // Opening turns the panel to this chat's tab itself (toggleAgentFeeds).
+    if (panelOpen !== openForChat() && typeof toggleAgentFeeds === 'function') { toggleAgentFeeds(); return; }
+    const want = tabForChat();
+    if (panelOpen && typeof switchSidePanelTab === 'function' && typeof sidePanelTab !== 'undefined' && sidePanelTab !== want) {
+      switchSidePanelTab(want);
+    } else if (isShown()) {
+      render();
+    }
   }
 
   window.laxPreviewTab = {
     onTabShown: render,
-    /** The chat now open changed: the panel opens or closes as that chat left it, on its tab. */
+    reload: refresh,
     onChatChanged: function() {
-      // Nothing of another chat's app keeps running behind this chat's tab.
-      dropForeignApp();
-      const panelOpen = typeof agentFeedsOpen !== 'undefined' && agentFeedsOpen;
-      // Opening turns the panel to this chat's tab itself (toggleAgentFeeds).
-      if (panelOpen !== openForChat() && typeof toggleAgentFeeds === 'function') { toggleAgentFeeds(); return; }
-      const want = tabForChat();
-      if (panelOpen && typeof switchSidePanelTab === 'function' && typeof sidePanelTab !== 'undefined' && sidePanelTab !== want) {
-        switchSidePanelTab(want);
-      } else if (isShown()) {
-        render();
-      }
+      followChat();
+      if (window.laxMockupEditor) window.laxMockupEditor.chatChanged();
     },
     /** Remember the tab just chosen for the chat now open. */
     rememberTab: function(tab) { rememberForChat(TAB_BY_CHAT_KEY, tab); },
@@ -180,7 +226,7 @@
     openingTab: tabForChat,
   };
   window.setPreviewView = setView;
-  window.refreshPreviewTab = refresh;
+  window.refreshPreviewTab = reloadPressed;
   window.openPreviewFile = openFile;
   window.closePreviewFile = closeFile;
 })();

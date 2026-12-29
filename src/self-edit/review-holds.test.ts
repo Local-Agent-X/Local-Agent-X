@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { cleanupWorktree, createNamedWorktree, getMergeBaseInfo, securitySensitiveChangedFiles } from "../agency/worktree.js";
 import { REAL_PROCESS_TEST_TIMEOUT_MS } from "../real-process-tests.test-helper.js";
+import { loosenedCheckFacts } from "../agency/loosened-checks.js";
 import { heldForReview } from "./review-holds.js";
 import type { SandboxResult } from "./sandbox.js";
 
@@ -58,8 +59,8 @@ function commitChangesTo(...files: string[]): void {
   git(sandbox.path, "commit", "-qm", "change");
 }
 
-async function review(): Promise<SandboxResult | null> {
-  return heldForReview(sandbox.name, sandbox.path, await getMergeBaseInfo(sandbox.name), { output: "surgeon output", gates, branch: sandbox.branch });
+async function review(checkFacts?: string[]): Promise<SandboxResult | null> {
+  return heldForReview(sandbox.name, sandbox.path, await getMergeBaseInfo(sandbox.name), { output: "surgeon output", gates, branch: sandbox.branch, ...(checkFacts ? { checkFacts } : {}) });
 }
 
 /** The held result the caller returns instead of merging. */
@@ -188,6 +189,31 @@ describe("a self-edit that touches only ordinary files", () => {
     expect(listedFiles(held)).toEqual([expect.stringMatching(/^public\/clock\.html: .*GitHub PAT/)]);
     expect(held?.failure).not.toContain(fake);
   }, REAL_PROCESS_TEST_TIMEOUT_MS);
+});
+
+describe("a self-edit that changes this repo's own checks", () => {
+  const facts = () => loosenedCheckFacts(sandbox.path, "main");
+
+  it("is held the way a protected file is, with what changed named", async () => {
+    put(sandbox.path, "src/widgets/clock.ts", "// @ts-ignore\nexport const clock = 1;\n");
+    commitChangesTo(...ORDINARY);
+    const checkFacts = await facts();
+    expect(checkFacts).toEqual(["1 more line with `@ts-ignore` (src/widgets/clock.ts)"]);
+    const held = await review(checkFacts);
+    expect(held).toEqual({ ...heldResult(expect.stringContaining("Auto-merge is BLOCKED")), checkFacts });
+    expect(listedFiles(held)).toEqual(checkFacts);
+    expect(held?.failure).toContain(`git diff main...${sandbox.branch}`);
+  }, REAL_PROCESS_TEST_TIMEOUT_MS);
+
+  it("is not held when it changed none of them", async () => {
+    commitChangesTo(...ORDINARY);
+    expect(await review(await facts())).toBeNull();
+  }, REAL_PROCESS_TEST_TIMEOUT_MS);
+
+  it("keeps the code that reads them behind the same review", () => {
+    const readers = ["loosened-checks", "check-config-paths", "check-config-contents", "check-suppressions", "ratchet-merge"].map((f) => `src/agency/${f}.ts`);
+    expect(securitySensitiveChangedFiles(readers)).toEqual(readers);
+  });
 });
 
 describe("the protected-file match", () => {

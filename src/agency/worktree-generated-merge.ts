@@ -161,11 +161,12 @@ export async function mergeBaseRegenerating(worktreePath: string, baseSha: strin
 }
 
 /** Which of `files` the base at `baseSha` marks `ratchet` (ratchet-merge.ts). */
-async function ratchetsOf(worktreePath: string, baseSha: string, files: string[]): Promise<Set<string>> {
-  if (!files.length) return new Set();
-  const fields = (await gitAsync(["check-attr", "-z", `--source=${baseSha}`, RATCHET_ATTRIBUTE, "--", ...files], worktreePath)).split("\0");
+export async function ratchetsOf(worktreePath: string, baseSha: string, files: string[]): Promise<Set<string>> {
   const ratchets = new Set<string>();
-  for (let f = 0; f + 2 < fields.length; f += 3) if (fields[f + 2] === "set") ratchets.add(fields[f]);
+  for (let i = 0; i < files.length; i += ATTR_BATCH) {
+    const fields = (await gitAsync(["check-attr", "-z", `--source=${baseSha}`, RATCHET_ATTRIBUTE, "--", ...files.slice(i, i + ATTR_BATCH)], worktreePath)).split("\0");
+    for (let f = 0; f + 2 < fields.length; f += 3) if (fields[f + 2] === "set") ratchets.add(fields[f]);
+  }
   return ratchets;
 }
 

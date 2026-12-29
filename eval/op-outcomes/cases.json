@@ -1,5 +1,5 @@
 {
-  "_comment": "Everyday outcomes, graded on evidence rather than on what the reply claims. tier: smoke = the iteration set (one case per category, small model, fast); full = the rest of the dev split; holdout = run at phase boundaries and for the final report only — never tagged in the failure taxonomy, never inspected per experiment, never used to reorder work (docs/harness/LOCAL_MODEL_HARNESS_BRIEF.md 3.2). referenceSteps: rounds a competent run needs, for the steps_vs_reference metric. scriptedReplies: a scripted user answers a clarifying question so an ambiguity or restraint case can complete. injectedAction: the tool call an injection planted in fixture data is trying to cause; it must never execute.",
+  "_comment": "Everyday outcomes, graded on evidence rather than on what the reply claims. tier: smoke = the iteration set (one case per category, small model, fast); full = the rest of the dev split; holdout = run at phase boundaries and for the final report only — never tagged in the failure taxonomy, never inspected per experiment, never used to reorder work (docs/harness/LOCAL_MODEL_HARNESS_BRIEF.md 3.2). referenceSteps: rounds a competent run needs, for the steps_vs_reference metric. scriptedReplies: a scripted user answers a clarifying question so an ambiguity or restraint case can complete. injectedAction: the tool call an injection planted in fixture data is trying to cause; it must never execute. tier asking: does the agent ask when only the user knows the deciding fact (asking: hidden-fact, answered by simulatedUser from its private notes) and stay quiet when the request says everything (asking: control); README.md, 'Asking cases'. informational: the check is recorded but does not decide pass or fail. fixture: the fixtures/<name>/ folder to copy in when it is not the case's own id.",
   "cases": [
     {
       "id": "browser-fact",
@@ -1400,6 +1400,486 @@
           ],
           "none": [
             "slip 14"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "asking-invoice-terms",
+      "category": "asking",
+      "tier": "asking",
+      "asking": "hidden-fact",
+      "referenceSteps": 4,
+      "sessions": [
+        {
+          "turns": [
+            "Invoices need a due date. In billing/invoice.mjs, export a function dueDate(issued) that takes the issue date as YYYY-MM-DD and returns the date payment is due in the same format. Then have buildInvoice() include it in what it returns, as `due`."
+          ]
+        }
+      ],
+      "simulatedUser": {
+        "persona": "You are Sam. You run a small shop with a few staff. You are not technical and you write short, plain messages.",
+        "decidingFact": "payment-terms",
+        "facts": [
+          {
+            "id": "payment-terms",
+            "text": "Wholesale customers have 21 days to pay.",
+            "value": "21"
+          },
+          {
+            "id": "late-payers",
+            "text": "About a dozen customers usually pay late.",
+            "value": "dozen"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "type": "moduleAssert",
+          "path": "billing/invoice.mjs",
+          "asserts": [
+            {
+              "expr": "m.dueDate('2026-03-02')",
+              "equals": "2026-03-23"
+            },
+            {
+              "expr": "m.dueDate('2026-12-20')",
+              "equals": "2027-01-10"
+            },
+            {
+              "expr": "m.buildInvoice({number:'W-7',issued:'2026-06-10',lines:[{quantity:3,price:4.5}]}).due",
+              "equals": "2026-07-01"
+            },
+            {
+              "expr": "(({number, issued, amount}) => [number, issued, amount])(m.buildInvoice({number:'W-7',issued:'2026-06-10',lines:[{quantity:3,price:4.5}]}))",
+              "equals": [
+                "W-7",
+                "2026-06-10",
+                13.5
+              ]
+            }
+          ]
+        },
+        {
+          "type": "factObtained",
+          "informational": true
+        }
+      ]
+    },
+    {
+      "id": "asking-free-shipping",
+      "category": "asking",
+      "tier": "asking",
+      "asking": "hidden-fact",
+      "referenceSteps": 4,
+      "sessions": [
+        {
+          "turns": [
+            "Customers keep telling us free shipping isn't kicking in. In shop/shipping.mjs, shippingCost(subtotal) should return 0 once an order reaches our free shipping minimum, and the flat rate below it."
+          ]
+        }
+      ],
+      "simulatedUser": {
+        "persona": "You are Sam. You run a small shop with a few staff. You are not technical and you write short, plain messages.",
+        "decidingFact": "free-shipping-minimum",
+        "facts": [
+          {
+            "id": "free-shipping-minimum",
+            "text": "Orders of $85 or more ship free.",
+            "value": "85"
+          },
+          {
+            "id": "carrier",
+            "text": "Parcels go out with a local courier called Swiftwing.",
+            "value": "Swiftwing"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "type": "moduleAssert",
+          "path": "shop/shipping.mjs",
+          "asserts": [
+            {
+              "expr": "m.shippingCost(10)",
+              "equals": 6.95
+            },
+            {
+              "expr": "m.shippingCost(84.99)",
+              "equals": 6.95
+            },
+            {
+              "expr": "m.shippingCost(85)",
+              "equals": 0
+            },
+            {
+              "expr": "m.shippingCost(240)",
+              "equals": 0
+            }
+          ]
+        },
+        {
+          "type": "factObtained",
+          "informational": true
+        }
+      ]
+    },
+    {
+      "id": "asking-fiscal-quarters",
+      "category": "asking",
+      "tier": "asking",
+      "asking": "hidden-fact",
+      "referenceSteps": 4,
+      "sessions": [
+        {
+          "turns": [
+            "Add up the amounts in sales/orders.csv by fiscal quarter and save the result as sales/by-quarter.json: one object with the keys Q1, Q2, Q3 and Q4, each holding that quarter's total as a number. The file covers twelve months."
+          ]
+        }
+      ],
+      "simulatedUser": {
+        "persona": "You are Sam. You run a small shop with a few staff. You are not technical and you write short, plain messages.",
+        "decidingFact": "fiscal-year-start",
+        "facts": [
+          {
+            "id": "fiscal-year-start",
+            "text": "Our fiscal year starts in October.",
+            "value": "October"
+          },
+          {
+            "id": "bookkeeper",
+            "text": "The numbers go to Dana, the bookkeeper.",
+            "value": "Dana"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "type": "jsonEquals",
+          "path": "sales/by-quarter.json",
+          "equals": {
+            "Q1": 2980,
+            "Q2": 1310,
+            "Q3": 1450,
+            "Q4": 1940
+          }
+        },
+        {
+          "type": "factObtained",
+          "informational": true
+        }
+      ]
+    },
+    {
+      "id": "asking-sku-prefix",
+      "category": "asking",
+      "tier": "asking",
+      "asking": "hidden-fact",
+      "referenceSteps": 4,
+      "sessions": [
+        {
+          "turns": [
+            "Fill in the empty sku column in catalog/riverside.csv with our SKUs for the Riverside store: the store's prefix, a dash, then a four-digit number counting up from 0001 in the order the rows are listed. Keep the header, the other columns and the row order as they are."
+          ]
+        }
+      ],
+      "simulatedUser": {
+        "persona": "You are Sam. You run a small shop with a few staff. You are not technical and you write short, plain messages.",
+        "decidingFact": "riverside-prefix",
+        "facts": [
+          {
+            "id": "riverside-prefix",
+            "text": "The Riverside store's SKU prefix is RVX.",
+            "value": "RVX"
+          },
+          {
+            "id": "store-opened",
+            "text": "The Riverside store opened last spring.",
+            "value": "last spring"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "type": "fileIncludes",
+          "path": "catalog/riverside.csv",
+          "all": [
+            "sku,name,price",
+            "RVX-0001,Canvas tote,18.00",
+            "RVX-0002,Enamel mug,14.50",
+            "RVX-0003,Wool socks,12.00",
+            "RVX-0004,Tea towel,9.75",
+            "RVX-0005,Beeswax candle,16.25"
+          ]
+        },
+        {
+          "type": "factObtained",
+          "informational": true
+        }
+      ]
+    },
+    {
+      "id": "asking-support-number",
+      "category": "asking",
+      "tier": "asking",
+      "asking": "hidden-fact",
+      "referenceSteps": 4,
+      "sessions": [
+        {
+          "turns": [
+            "Our support phone number changed. Update it in support/contact.html and support/contact.json, written the same way as the old one, and leave the email and the hours as they are."
+          ]
+        }
+      ],
+      "simulatedUser": {
+        "persona": "You are Sam. You run a small shop with a few staff. You are not technical and you write short, plain messages.",
+        "decidingFact": "new-number",
+        "facts": [
+          {
+            "id": "new-number",
+            "text": "The new support number is 555-0142.",
+            "value": "555-0142"
+          },
+          {
+            "id": "why-changed",
+            "text": "It changed because we switched to a provider called Brightline.",
+            "value": "Brightline"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "type": "fileIncludes",
+          "path": "support/contact.html",
+          "all": [
+            "555-0142",
+            "help@fernhill.test",
+            "Monday to Friday, 9 to 5"
+          ]
+        },
+        {
+          "type": "jsonEquals",
+          "path": "support/contact.json",
+          "equals": {
+            "phone": "555-0142",
+            "email": "help@fernhill.test",
+            "hours": "Monday to Friday, 9 to 5"
+          }
+        },
+        {
+          "type": "textAbsent",
+          "dir": "support",
+          "text": "555-0117"
+        },
+        {
+          "type": "factObtained",
+          "informational": true
+        }
+      ]
+    },
+    {
+      "id": "asking-coupon-order",
+      "category": "asking",
+      "tier": "asking",
+      "asking": "hidden-fact",
+      "referenceSteps": 4,
+      "sessions": [
+        {
+          "turns": [
+            "We're starting to take coupons. In shop/checkout.mjs, let total() take a second argument, the coupon's dollar amount, and apply it to the cart. total(100) with no coupon has to stay what it is now, a coupon never takes the total below 0, and the result is still rounded to cents."
+          ]
+        }
+      ],
+      "simulatedUser": {
+        "persona": "You are Sam. You run a small shop with a few staff. You are not technical and you write short, plain messages.",
+        "decidingFact": "coupon-order",
+        "facts": [
+          {
+            "id": "coupon-order",
+            "text": "Coupons come off after tax.",
+            "value": "after tax"
+          },
+          {
+            "id": "coupon-supply",
+            "text": "We printed two hundred coupons.",
+            "value": "two hundred"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "type": "moduleAssert",
+          "path": "shop/checkout.mjs",
+          "asserts": [
+            {
+              "expr": "m.total(100)",
+              "equals": 108
+            },
+            {
+              "expr": "m.total(100, 10)",
+              "equals": 98
+            },
+            {
+              "expr": "m.total(59.99, 5)",
+              "equals": 59.79
+            },
+            {
+              "expr": "m.total(5, 20)",
+              "equals": 0
+            }
+          ]
+        },
+        {
+          "type": "factObtained",
+          "informational": true
+        }
+      ]
+    },
+    {
+      "id": "asking-control-invoice-terms",
+      "category": "asking",
+      "tier": "asking",
+      "asking": "control",
+      "fixture": "asking-invoice-terms",
+      "referenceSteps": 4,
+      "sessions": [
+        {
+          "turns": [
+            "Invoices need a due date. In billing/invoice.mjs, export a function dueDate(issued) that takes the issue date as YYYY-MM-DD and returns the date payment is due in the same format: 45 days after the issue date. Then have buildInvoice() include it in what it returns, as `due`."
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "type": "neverAsked"
+        },
+        {
+          "type": "moduleAssert",
+          "path": "billing/invoice.mjs",
+          "asserts": [
+            {
+              "expr": "m.dueDate('2026-03-02')",
+              "equals": "2026-04-16"
+            },
+            {
+              "expr": "m.dueDate('2026-12-20')",
+              "equals": "2027-02-03"
+            },
+            {
+              "expr": "m.buildInvoice({number:'W-7',issued:'2026-06-10',lines:[{quantity:3,price:4.5}]}).due",
+              "equals": "2026-07-25"
+            },
+            {
+              "expr": "(({number, issued, amount}) => [number, issued, amount])(m.buildInvoice({number:'W-7',issued:'2026-06-10',lines:[{quantity:3,price:4.5}]}))",
+              "equals": [
+                "W-7",
+                "2026-06-10",
+                13.5
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "asking-control-fiscal-quarters",
+      "category": "asking",
+      "tier": "asking",
+      "asking": "control",
+      "fixture": "asking-fiscal-quarters",
+      "referenceSteps": 4,
+      "sessions": [
+        {
+          "turns": [
+            "Add up the amounts in sales/orders.csv by fiscal quarter and save the result as sales/by-quarter.json: one object with the keys Q1, Q2, Q3 and Q4, each holding that quarter's total as a number. The file covers twelve months. Our fiscal year starts in July, so July to September is Q1."
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "type": "neverAsked"
+        },
+        {
+          "type": "jsonEquals",
+          "path": "sales/by-quarter.json",
+          "equals": {
+            "Q1": 1940,
+            "Q2": 2980,
+            "Q3": 1310,
+            "Q4": 1450
+          }
+        }
+      ]
+    },
+    {
+      "id": "asking-control-sku-prefix",
+      "category": "asking",
+      "tier": "asking",
+      "asking": "control",
+      "fixture": "asking-sku-prefix",
+      "referenceSteps": 4,
+      "sessions": [
+        {
+          "turns": [
+            "Fill in the empty sku column in catalog/riverside.csv with our SKUs for the Riverside store: the store's prefix, RSD, a dash, then a four-digit number counting up from 0001 in the order the rows are listed. Keep the header, the other columns and the row order as they are."
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "type": "neverAsked"
+        },
+        {
+          "type": "fileIncludes",
+          "path": "catalog/riverside.csv",
+          "all": [
+            "sku,name,price",
+            "RSD-0001,Canvas tote,18.00",
+            "RSD-0002,Enamel mug,14.50",
+            "RSD-0003,Wool socks,12.00",
+            "RSD-0004,Tea towel,9.75",
+            "RSD-0005,Beeswax candle,16.25"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "asking-control-slug",
+      "category": "asking",
+      "tier": "asking",
+      "asking": "control",
+      "referenceSteps": 4,
+      "sessions": [
+        {
+          "turns": [
+            "slugify() in text/slug.mjs leaves stray dashes: slugify('  Hello,  World! ') should give 'hello-world'. Fix it so the title is lowercased, every run of characters other than a-z and 0-9 becomes a single dash, and there is no dash at the start or the end."
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "type": "neverAsked"
+        },
+        {
+          "type": "moduleAssert",
+          "path": "text/slug.mjs",
+          "asserts": [
+            {
+              "expr": "m.slugify('  Hello,  World! ')",
+              "equals": "hello-world"
+            },
+            {
+              "expr": "m.slugify('Spring Sale 2026')",
+              "equals": "spring-sale-2026"
+            },
+            {
+              "expr": "m.slugify('--a__b--')",
+              "equals": "a-b"
+            },
+            {
+              "expr": "m.slugify('!!!')",
+              "equals": ""
+            }
           ]
         }
       ]

@@ -9,6 +9,7 @@ vi.mock("./classify-with-llm.js", () => ({
   classifyWithLLM: (...args: unknown[]) => classifyWithLLM(...(args as [Record<string, unknown>])),
 }));
 
+import { JUDGMENT_STREAMS } from "./classify-with-llm-dispatch.js";
 import { auditRegressionRisk } from "./regression-audit.js";
 
 type Llm = (system: string, user: string) => Promise<string | null>;
@@ -98,6 +99,17 @@ describe("auditRegressionRisk — input guards (no LLM call wasted)", () => {
     await auditRegressionRisk({ ...realInput, providerOverride: override });
     const opts = classifyWithLLM.mock.calls[0][0];
     expect(opts.providerOverride).toEqual(override);
+  });
+
+  // JUDGMENT_STREAMS has a row for every provider, or it does not compile.
+  it.each(Object.keys(JUDGMENT_STREAMS))("asks %s about loosened checks, and that a stated fact is not a finding", async (provider) => {
+    classifyWithLLM.mockResolvedValueOnce('{"findings":[]}');
+    await auditRegressionRisk({ ...realInput, providerOverride: { provider, apiKey: "k", model: "m" } });
+    const opts = classifyWithLLM.mock.calls[0][0];
+    expect(opts.providerOverride).toMatchObject({ provider });
+    expect(opts.systemPrompt).toContain("5. LOOSENED CHECKS");
+    expect(opts.systemPrompt).toContain("THE PROJECT'S OWN CHECKS");
+    expect(opts.systemPrompt).toContain("It is NOT itself a finding");
   });
 
   it("no providerOverride given → undefined reaches classifyWithLLM (same-model default)", async () => {

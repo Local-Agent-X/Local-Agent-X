@@ -154,6 +154,13 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // envelope, so the harness timeout sits above it or the envelope is never seen.
   app_rebuild:           { kernel: "shell", ariAction: "exec", risk: "shell", capabilities: ["egress", "shell"], tags: [], timeoutMs: 300_000, output: "command" },
   create_page:           { writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], rules: [{ id: "allow-create-page", decision: "allow", reason: "Create custom pages", priority: 50 }] },
+  // Opens a mockup in the preview for the user to edit by hand and ends the turn
+  // on its message: the edits come back as the user's next message
+  // (app-tools/mockup-editor-tool.ts). It writes only the mockup's own mark into
+  // a page the agent already wrote. A repeat is a new round of editing.
+  open_mockup_editor:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { say: "show me a mockup I can move around", does: "Open a page mockup in the preview for you to move, resize, retype and delete things by hand, then build from your exact edits." },
+    timeoutMs: 0, reads: ["session"], liveState: "fresh", asksUser: { arg: "message" }, deniedIn: { cron: "nobody is there to edit the mockup" },
+    rules: [{ id: "allow-open-mockup-editor", decision: "allow", reason: "Open a workspace mockup for the user to edit", priority: 50 }] },
   start_app_build:       { writesFiles: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], timeoutMs: 0, reads: ["session"], reach: { kind: "indirect-network", why: "its builder installs packages and fetches assets" }, rules: [{ id: "allow-start-app-build", decision: "allow", reason: "App-build kickoff handle", priority: 50 }] },
   // A build's held-out scenarios (src/holdout/): written and sealed by name,
   // never by path, so the seal refuses every path that reaches the store.

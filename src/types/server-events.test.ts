@@ -37,6 +37,7 @@ const ALL_SERVER_EVENT_TYPES: Record<ServerEvent["type"], true> = {
   file_changes: true,
   review_notice: true,
   code_handoff: true,
+  mockup_edit_request: true,
   learning_notice: true,
   approval_resolved: true,
   context_status: true,

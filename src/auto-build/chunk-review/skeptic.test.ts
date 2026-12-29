@@ -83,6 +83,11 @@ describe("skepticVerdictOf", () => {
 
 describe("buildSkepticTask", () => {
   it("hands the reviewer the result without asking it to re-run the sealed gate", () => {
+    const checks = buildSkepticTask({ chunk, claim: "built it", preSha: "abc", checkFacts: ["eslint.config.js, a lint config, was deleted"] });
+    expect(checks).toContain("## What this chunk did to the project's checks");
+    expect(checks).toContain("- eslint.config.js, a lint config, was deleted\n");
+    expect(checks).toContain("it is not a break on its own");
+    expect(buildSkepticTask({ chunk, claim: "built it", preSha: "abc" })).not.toContain("project's checks");
     const task = buildSkepticTask({ chunk, claim: "built it", preSha: "abc", scenarioEvidence: "01-live.md: passed (10/10)" });
     expect(task).toContain("01-live.md: passed (10/10)");
     expect(task).toContain("Still reproduce any independent defect you find");

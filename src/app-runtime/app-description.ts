@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { decodeHtmlEntities } from "../app-renderer/sanitize.js";
 import { contentWords, nameWords } from "../memory/text-utils.js";
 import { detectInjection, normalizeHomoglyphs, redactKnownSecrets, stripControlChars, stripSystemInjectionTags } from "../sanitize.js";
+import { isMockupPage } from "./mockup-document.js";
 import { APP_BRIEF_FILE, descriptionLine, storedAppDescription } from "./app-build-brief.js";
 
 const HEAD_BYTES = 8192;
@@ -57,6 +58,11 @@ function titleIn(html: string): string {
  *  slug picked before the name was ("blurry-vision"). */
 export function pageTitle(indexPath: string): string {
   return titleIn(readHead(indexPath));
+}
+
+/** Whether the page at `indexPath` is a mockup (mockup-document.ts), from its head. */
+export function pageIsMockup(indexPath: string): boolean {
+  return isMockupPage(readHead(indexPath));
 }
 
 function metaDescriptionIn(html: string): string {

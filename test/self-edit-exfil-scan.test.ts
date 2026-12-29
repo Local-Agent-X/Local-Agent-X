@@ -13,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findSecretsInAddedContent, scanWorktreeForStagedSecrets } from "../src/self-edit/exfil-scan.js";
+import { findSecretsInAddedContent, parseChangedLines, scanWorktreeForStagedSecrets } from "../src/self-edit/exfil-scan.js";
 
 describe("findSecretsInAddedContent", () => {
   it("is clean when no added content carries a secret", () => {
@@ -63,6 +63,17 @@ describe("findSecretsInAddedContent", () => {
       { file: "src/empty.ts", text: "" },
     ]);
     expect(result.clean).toBe(true);
+  });
+});
+
+describe("parseChangedLines", () => {
+  it("gives each file its added and removed lines, a line that looks like a header included", () => {
+    const files = parseChangedLines([
+      "diff --git a/a.ts b/a.ts", "--- a/a.ts", "+++ b/a.ts", "@@ -1,2 +1,2 @@", "-old", "--- not a header", "+new", "+++ nor this",
+      "diff --git a/b.ts b/b.ts", "--- a/b.ts", "+++ b/b.ts", "@@ -1 +0,0 @@", "-gone",
+    ].join("\n"));
+    expect(files.get("a.ts")).toEqual({ added: ["new", "++ nor this"], removed: ["old", "-- not a header"] });
+    expect(files.get("b.ts")).toEqual({ added: [], removed: ["gone"] });
   });
 });
 

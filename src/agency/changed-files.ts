@@ -44,7 +44,7 @@ export async function uncommittedFiles(checkout: string, timeoutMs?: number): Pr
   return entries.map((entry) => ({ status: entry.slice(0, 2), path: entry.slice(3) }));
 }
 
-/** Every file that differs across `range` (`a...b`, `a..b`). */
+/** Every file that differs across `range` (`a...b`, `a..b`), or between one commit and the work tree (untracked files aside). */
 export function committedFiles(checkout: string, range: string): Promise<string[]> {
   return listFrom(checkout, [...DIFF, "--name-only", "-z", "--no-renames", range, "--"]);
 }

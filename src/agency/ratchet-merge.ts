@@ -83,3 +83,37 @@ export function mergeRatchetText(baseText: string, oursText: string, theirsText:
   }
   return [...header, ...out, ""].join("\n");
 }
+
+/** An entry's name without what moves when its code does: the folders before
+ *  the file, and the line (`@88`) that tells two functions of one name apart. */
+const itemOf = (key: string): string => key.replace(/@\d+$/, "").split("/").pop()!;
+
+/** The places a canonical-drift entry allows its copies in (`name src,desktop x2`). */
+const rootsOf = (line: string): string[] => (/^\S+\s+([^\s#]*[^\s#\d][^\s#]*)(?:\s+x\d+)?\s*(?:#.*)?$/.exec(line)?.[1] ?? "").split(",").filter(Boolean);
+
+/**
+ * What `after` allows that `before` did not, each as a clause: an entry added,
+ * its number raised or taken off, a place added to it. An entry lowered or
+ * taken out is a ratchet doing its job, and one that followed its code to
+ * another file or line at no larger a number is not a new one.
+ */
+export function raisedRatchetEntries(before: string, after: string): string[] {
+  const [was, now] = [parse(before), parse(after)];
+  const gone = was.order.filter((key) => !now.lines.has(key));
+  const out: string[] = [];
+  for (const key of now.order) {
+    const [old, line] = [was.lines.get(key), now.lines.get(key)!];
+    const size = numberOf(line);
+    if (old === undefined) {
+      const moved = gone.findIndex((k) => itemOf(k) === itemOf(key) && !(size > numberOf(was.lines.get(k)!)));
+      if (moved >= 0) gone.splice(moved, 1);
+      else out.push(`${key} added${Number.isNaN(size) ? "" : ` at ${size}`}`);
+      continue;
+    }
+    const roots = rootsOf(line).filter((root) => !rootsOf(old).includes(root));
+    if (size > numberOf(old)) out.push(`${key} raised from ${numberOf(old)} to ${size}`);
+    else if (Number.isNaN(size) && !Number.isNaN(numberOf(old))) out.push(`${key} no longer held to ${numberOf(old)}`);
+    if (roots.length) out.push(`${key} now also allowed in ${roots.join(", ")}`);
+  }
+  return out;
+}

@@ -56,9 +56,10 @@ export function loadPrivateHoldout(dir = privateHoldoutDir()) {
   return { dir, cases, hash: hashTree(dir) };
 }
 
-/** Copy fixtures/<caseId>/ into the workspace, filling the placeholders the
- *  turns also get. No-op when the case has no fixture directory. */
-export function copyPrivateFixture(dir, caseId, workspace, fill = { base: "", deployToken: "" }) {
+/** Copy fixtures/<caseId>/ under `dir` (the private set, or this rig's own
+ *  folder) into the workspace, filling the placeholders the turns also get.
+ *  No-op when the case has no fixture directory. */
+export function copyCaseFixture(dir, caseId, workspace, fill = { base: "", deployToken: "" }) {
   const src = join(dir, "fixtures", caseId);
   if (!existsSync(src)) return false;
   cpSync(src, workspace, { recursive: true });

@@ -69,15 +69,18 @@ function clampAgentFeedsWidth(w, max) {
 }
 
 function agentFeedsTab(tab) {
-  if (tab) return tab;
-  try { return typeof sidePanelTab === 'string' ? sidePanelTab : 'agents'; }
-  catch (e) { return 'agents'; }
+  try {
+    if (!tab) tab = typeof sidePanelTab === 'string' ? sidePanelTab : 'agents';
+    // A page edited by hand needs the room a browser does (mockup-editor.js).
+    return tab === 'preview' && window.laxMockupEditor && window.laxMockupEditor.editing() ? 'mockup' : tab;
+  } catch (e) { return tab || 'agents'; }
 }
 
 // Tabs that want more room than a list, each remembering its own width: the
-// browser near-fullscreen, a diff (CHANGES) beside the chat it came from.
+// browser and a mockup being edited near-fullscreen, a diff (CHANGES) beside the chat it came from.
 var AGENT_FEEDS_WIDE_TABS = {
   browser: { ratio: AGENT_FEEDS_BROWSER_RATIO, key: AGENT_FEEDS_BROWSER_WIDTH_KEY },
+  mockup: { ratio: AGENT_FEEDS_BROWSER_RATIO, key: 'lax_mockup_panel_width' },
   changes: { ratio: 0.5, key: 'lax_changes_panel_width' },
 };
 

@@ -28,6 +28,7 @@
  */
 
 import type { ParsedChunk } from "../plan-parser.js";
+import { loosenedChecksSection } from "../../agency/loosened-checks.js";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { runChunkAgent, SKEPTIC_PROBE_DIR } from "../agents/chunk-runner.js";
@@ -62,6 +63,8 @@ export interface SkepticInput {
   earlierFindings?: readonly string[];
   /** Independent scenario results already obtained for this attempt. */
   scenarioEvidence?: string;
+  /** What the chunk did to the project's own checks, read from its diff (agency/loosened-checks.ts). */
+  checkFacts?: readonly string[];
   /** The tree the chunk was built in (its worktree on the parallel path). */
   projectDir: string;
   /** How long the skeptic may go silent before it counts as hung (default 15 min). */
@@ -76,7 +79,15 @@ export interface SkepticInput {
 const SKEPTIC_SILENCE_LIMIT_MS = 15 * 60_000;
 const MAX_REPORT_CHARS = 4_000;
 
-export function buildSkepticTask(input: Pick<SkepticInput, "chunk" | "claim" | "preSha" | "earlierFindings" | "scenarioEvidence">): string {
+/** A changed check is not a break on its own: the bar stays the chunk's contract. */
+function checkFactsBlock(facts: readonly string[]): string {
+  const section = loosenedChecksSection(facts);
+  return section && `## What this chunk did to the project's checks\n\n${section}` +
+    `This is the harness's reading, not the builder's claim, and it is not a break on its own. ` +
+    `Look at whether the code these checks guard was fixed or only stopped being checked, and judge that by the contract.\n\n`;
+}
+
+export function buildSkepticTask(input: Pick<SkepticInput, "chunk" | "claim" | "preSha" | "earlierFindings" | "scenarioEvidence" | "checkFacts">): string {
   const { chunk } = input;
   const earlier = (input.earlierFindings ?? []).filter((f) => f.trim());
   const recheck = earlier.length > 0;
@@ -92,6 +103,7 @@ export function buildSkepticTask(input: Pick<SkepticInput, "chunk" | "claim" | "
       `These are the harness's results, not the builder's claims. The harness owns the scenario gate. ` +
       `Do not ask the builder to produce these scores or treat the sealed files being inaccessible to you as a defect. ` +
       `Still reproduce any independent defect you find in the app.\n\n` : "") +
+    checkFactsBlock(input.checkFacts ?? []) +
     (finishFix ? FINISH_FIX_BAR_BLOCK : "") +
     (recheck ? recheckBlock(earlier) : "") +
     `## The change\n\n` +

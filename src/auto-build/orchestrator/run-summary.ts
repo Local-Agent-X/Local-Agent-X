@@ -24,7 +24,8 @@ export function buildSummaryText(s: OrchestratorState, result: LoopResult): stri
     for (const o of result.outcomes) {
       const judged = o.outcome.judging ? ` — ${chunkJudgingSummary(o.outcome.judging)}` : "";
       const unverified = o.outcome.owed?.length ? ` — unverified: ${o.outcome.owed.map((owed) => owed.why).join("; ")}` : "";
-      lines.push(`  chunk ${o.chunkNumber}: ${o.action}${judged}${unverified}`);
+      const checks = o.outcome.checkFacts?.length ? ` — the project's own checks, read from its diff: ${o.outcome.checkFacts.join("; ")}` : "";
+      lines.push(`  chunk ${o.chunkNumber}: ${o.action}${judged}${unverified}${checks}`);
     }
   }
   return lines.join("\n");

@@ -7,18 +7,22 @@
 // (public/js/apps-error-pipe-core.js, the same one the phone pipe injects) and
 // the frame bridge (public/js/apps-ide-frame-bridge.js), which posts errors and
 // picks only to the UI's origins and takes picker orders only from its parent at
-// one of them. The UI half is public/js/apps-ide-picker.js and apps-ide-errors.js.
+// one of them. Editing a mockup by hand (public/js/mockup-page-edit.js and
+// mockup-page-log.js) is a mode of the same bridge. The UI half is public/js/apps-ide-picker.js and apps-ide-errors.js.
 // Both the static /apps route and the dev-server proxy inject it.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+/** Injected in this order: the bridge installs what the files before it define. */
+const BRIDGE_FILES = ["apps-error-pipe-core.js", "mockup-page-log.js", "mockup-page-edit.js", "apps-ide-frame-bridge.js"];
 
 let cached: { publicDir: string; source: string } | null = null;
 
 function bridgeSource(publicDir: string): string {
   if (cached?.publicDir !== publicDir) {
     const read = (file: string) => readFileSync(join(publicDir, "js", file), "utf-8");
-    cached = { publicDir, source: read("apps-error-pipe-core.js") + "\n" + read("apps-ide-frame-bridge.js") };
+    cached = { publicDir, source: BRIDGE_FILES.map(read).join("\n") };
   }
   return cached.source;
 }

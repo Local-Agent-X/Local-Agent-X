@@ -21,7 +21,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { AppDefinition } from "./types.js";
 import { workspacePath } from "../config.js";
-import { pageTitle } from "./app-description.js";
+import { pageIsMockup, pageTitle } from "./app-description.js";
 import { createLogger } from "../logger.js";
 import { loadSettings } from "../settings.js";
 import { listDevServerRecords, readDevServerRecord } from "../tools/dev-server-records.js";
@@ -47,6 +47,8 @@ export interface AppListEntry {
   /** Where the app was found: a registry definition, a workspace folder with
    *  an index.html, or a workspace folder known only by its dev server. */
   source: "registry" | "workspace" | "dev-server";
+  /** The app's page is still a mockup, not the finished app (mockup-document.ts). */
+  mockup?: true;
 }
 
 export interface AppListDeps {
@@ -111,16 +113,18 @@ export function buildAppList(deps: AppListDeps): AppListEntry[] {
         if (!existsSync(indexPath)) continue;
         const st = statSync(indexPath);
         const wsName = slugToName(d.name);
+        const mockup = pageIsMockup(indexPath);
         seen.add(d.name);
         list.push({
           // A sidebar pin may still name the app by its folder, so the icon looks it up by that.
           id: d.name, name: pageTitle(indexPath) || wsName,
           icon: iconFor(d.name, wsName),
-          description: "HTML app", components: 1, layout: "custom",
+          description: mockup ? "Mockup, not built yet" : "HTML app", components: 1, layout: "custom",
           url: `http://127.0.0.1:${port}/apps/${d.name}/index.html`,
           updatedAt: st.mtimeMs, status: "active", version: 1, visibility: "team",
           hasBackend: deps.hasDevServer(d.name),
           source: "workspace",
+          ...(mockup ? { mockup: true as const } : {}),
         });
       }
     } catch (e) { logger.warn("[apps] workspace scan error:", (e as Error).message); }

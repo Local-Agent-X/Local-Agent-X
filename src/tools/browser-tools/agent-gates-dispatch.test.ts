@@ -101,6 +101,7 @@ describe("the press after a yes on a card", () => {
 
   it("and so is one the user approved in the inbox", async () => {
     const inbox = { _callContext: "cron" };
+    await asNamedAfter(AGENT_CHAT, "Delete", inbox);
     expect(await asNamedAfter(AGENT_CHAT, "Delete", { ...inbox, _userGrant: ownerYes([{ kind: "profile", risk: "destructive" }]) })).toBe(true);
     // A yes to an order counts for the button the item in the inbox named.
     _resetPurchaseGuardForTest();

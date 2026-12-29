@@ -150,6 +150,7 @@ describe.skipIf(!browser)("a press on a web page", () => {
 
     it("the owner's yes presses the one it was for", async () => {
       await show("<button>Send</button>");
+      await run({ action: "click", ref: await refOf("Send"), _callContext: "cron" });
       await run({ action: "click", ref: await refOf("Send"), _userGrant: ownerYes([{ kind: "profile", risk: "external-comms" }]) });
       expect(await pressed()).toEqual(["Send"]);
     });

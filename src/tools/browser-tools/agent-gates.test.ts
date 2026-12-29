@@ -130,6 +130,7 @@ describe("a personal agent pressing Send on a web page", () => {
   });
 
   it("the user's yes from the inbox presses it once, without asking again", async () => {
+    await agentCommitGate("click", { ref: 4 }, GMAIL, RUN, undefined, send);
     expect(await agentCommitGate("click", { ref: 4, _userGrant: ownerYes([{ kind: "profile", risk: "external-comms" }]) }, GMAIL, RUN, undefined, send)).toBeNull();
     expect(approvals.asked).toEqual([]);
   });

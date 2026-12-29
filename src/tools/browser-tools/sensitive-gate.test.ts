@@ -211,6 +211,7 @@ describe("in an unattended run, a card becomes a needs-you refusal", () => {
 			seam.manager.fingerprint = async () => "fp-1";
 			const click = vi.fn(async () => "Clicked: Pay");
 			seam.manager.click = click;
+			await tool().execute({ action: "click", selector: "#pay", ...unattended });
 			const r = await tool().execute({ action: "click", selector: "#pay", ...unattended, _userGrant: ownerYes([{ kind: "money", risk: "money" }]) });
 			expect(seam.approval).not.toHaveBeenCalled();
 			expect(click).toHaveBeenCalledOnce();

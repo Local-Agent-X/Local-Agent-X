@@ -46,7 +46,7 @@ import { quotedName, shownName } from "../../tool-execution/card-words.js";
 import { cardName, visibleName } from "./card-name.js";
 import { parseKeyPress } from "../../browser/key-press.js";
 import { COMMIT_KINDS, type CommitKind } from "./commit-names.js";
-import { namedInInbox, rememberWaiting, siteNameOf, type Beside } from "./money-ask.js";
+import { answeredInInbox, rememberWaiting, siteNameOf, type Beside } from "./money-ask.js";
 import { amongAlike, pageOf } from "../../browser/single-press.js";
 import { isUnread, unreadControlOf } from "./unread-control.js";
 import { bindYes, bothEnds, controlOfCall, facesOf, lastWords, pressesByKey, NO_READS, pressedControl, type FocusLook, type PressReads, type TextLook } from "./pressed-control.js";
@@ -312,8 +312,7 @@ export async function agentCommitGate(
   const control = await controlOfCall(action, args, page, reads);
   const byNumber = args.ref !== undefined && args.ref !== null;
   const named = JSON.stringify([pageOf(pageUrl), byNumber ? null : [says.label, control?.name ?? null], control?.wholeName ?? null, control?.mark ?? null, control ? amongAlike(control) : null]);
-  const inInbox = namedInInbox("commit", { args, sessionId });
-  if (userGrantOf(args, says.asks) !== undefined && (inInbox === undefined || inInbox === named)) { yes(); return null; }
+  if (answeredInInbox("commit", { args, sessionId }, says.asks, named)) { yes(); return null; }
   if (!onEvent || unattendedCall(args)) {
     rememberWaiting("commit", { args, sessionId }, named);
     return needsUser(blocked(

@@ -120,17 +120,14 @@ export function rememberWaiting(gate: string, asking: Asking, named: string): vo
   if (waiting.size > MOST_WAITING) waiting.delete(waiting.keys().next().value!);
 }
 
-/** What the item this call left in the inbox named; undefined when none is known
- *  (the app was restarted since). */
-export const namedInInbox = (gate: string, asking: Asking): string | undefined => waiting.get(callKey(gate, asking));
+/** The yes from the inbox to this very press, page or payment. One whose item named
+ *  another, or is not known any more (the app was restarted since), is asked again. */
+export const answeredInInbox = (gate: string, asking: Asking, asks: readonly AskRecord[], named: string): boolean =>
+  userGrantOf(asking.args, asks) !== undefined && waiting.get(callKey(gate, asking)) === named;
 
-/** The yes from the inbox to this very press, taken once. One whose item is not
- *  known any more is asked again. */
-function answeredInInbox(asker: MoneyAsker, asks: readonly AskRecord[], press: string): boolean {
-  if (namedInInbox("money", asker) !== press || userGrantOf(asker.args, asks) === undefined) return false;
-  waiting.delete(callKey("money", asker));
-  return true;
-}
+/** The same for a payment, taken once. */
+const takeMoneyYes = (asker: MoneyAsker, asks: readonly AskRecord[], press: string): boolean =>
+  answeredInInbox("money", asker, asks, press) && waiting.delete(callKey("money", asker));
 
 /** A page that offers something else each time it is asked about is not chased
  *  past this many cards. */
@@ -150,7 +147,7 @@ export async function askAboutPress(asker: MoneyAsker, press: { key: string; but
   for (let cards = 0; cards < MOST_CARDS; cards++) {
     const asked = question(stated.says), exactly = JSON.stringify([press.key, stated.exactly]);
     const yes = (): null => { asker.stated?.agree(press.button, stated); return null; };
-    if (answeredInInbox(asker, asked.asks, exactly)) return yes();
+    if (takeMoneyYes(asker, asked.asks, exactly)) return yes();
     const no = await askForMoney(asker, asked);
     if (no) {
       if (no.metadata?.needsUser) rememberWaiting("money", asker, exactly);

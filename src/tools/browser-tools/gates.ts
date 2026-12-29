@@ -31,7 +31,7 @@ import { RESET_ACTIONS, TRACKED_ACTIONS, READ_ONLY_ACTIONS, HUMAN_VERIFICATION_B
 import { decisionRequiresPrompt, getRiskDecision, workOfArgs } from "../../approval-decision.js";
 import type { SensitivePageCategory } from "../../browser/sensitive-pages.js";
 import type { ToolRisk } from "../../autonomy/risk.js";
-import { namedInInbox, rememberWaiting, siteNameOf, type StatedPayment } from "./money-ask.js";
+import { answeredInInbox, rememberWaiting, siteNameOf, type StatedPayment } from "./money-ask.js";
 import { bindYes, clicksOneControl, controlOfCall, pressesByKey, type PressReads } from "./pressed-control.js";
 import { pressTargetOf } from "./press-target.js";
 import type { PageLook } from "./unread-button.js";
@@ -176,7 +176,7 @@ export async function runPreDispatchGates(
       const payment = now?.says ? ` ${now.says}` : "";
       // The item in the inbox named a page, and what it says of a payment.
       const asking = { args, sessionId }, named = JSON.stringify([pageDecision.page, now?.exactly ?? "", control && [control.name, control.wholeName, amongAlike(control)]]);
-      const another = userGrantOf(args, asks) !== undefined && (namedInInbox("page", asking) ?? named) !== named;
+      const another = userGrantOf(args, asks) !== undefined && !answeredInInbox("page", asking, asks, named);
       if (another || !grantedFor(asks)) {
         if (nobodyToAsk) rememberWaiting("page", asking, named);
         if (nobodyToAsk) return halt(needsUser(blocked(

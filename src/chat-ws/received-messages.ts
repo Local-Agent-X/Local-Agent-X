@@ -40,7 +40,8 @@ interface WaitingMessage { ids: string[]; event: ServerEvent; timer?: ReturnType
 /** Who follows a message sent twice: `event` hears what its turn says on its
  *  own transport, `over` that the turn ended or never came. */
 interface MessageFollower { event(event: ServerEvent): void; over(): void }
-interface MessageInHand { started: boolean; followers: Set<MessageFollower> }
+/** `copyIds`: the ids of its double-sends, which were dropped: each fares as it does. */
+interface MessageInHand { started: boolean; followers: Set<MessageFollower>; copyIds: string[] }
 
 const receivedIds = new Map<string, Map<string, MessageInHand>>();
 const waitingMessages = new Map<string, WaitingMessage[]>();
@@ -62,7 +63,7 @@ export function receiveMessage(sessionId: string, sent: SentMessageIds): boolean
   const known = receivedIds.get(sessionId) ?? new Map<string, MessageInHand>();
   receivedIds.delete(sessionId); // back in as the newest
   receivedIds.set(sessionId, known);
-  const message: MessageInHand = { started: false, followers: new Set() };
+  const message = newInHand();
   for (const id of ids) known.set(id, message);
   if (known.size > MAX_IDS_PER_CHAT) forgetMessage(sessionId, [...known.keys()].slice(0, known.size - MAX_IDS_PER_CHAT));
   for (const chat of receivedIds.keys()) {
@@ -71,6 +72,8 @@ export function receiveMessage(sessionId: string, sent: SentMessageIds): boolean
   }
   return true;
 }
+
+const newInHand = (): MessageInHand => ({ started: false, followers: new Set(), copyIds: [] });
 
 function isReceived(sessionId: string, ids: readonly string[]): boolean {
   return isInHand(sessionId, ids)
@@ -101,20 +104,45 @@ export function forgetMessage(sessionId: string, ids: readonly string[]): void {
   const known = receivedIds.get(sessionId);
   if (!known) return;
   endFollowing(sessionId, ids);
-  for (const id of ids) known.delete(id);
+  for (const id of [...ids, ...copyIdsOf(sessionId, ids)]) known.delete(id);
   if (known.size === 0) receivedIds.delete(sessionId);
 }
 
 /**
  * A message answered with no turn of its own, which leaves the chat no row that
- * names it: a `/approve`, a spoken yes, a quick command, a copy of one already
- * queued. It is in hand no longer, and sent again it is not done again.
+ * names it: a `/approve`, a spoken yes, a quick command. It is in hand no longer,
+ * and sent again it is not done again.
  */
 export function messageAnswered(sessionId: string, sent: SentMessageIds): void {
   const ids = messageIdsOf(sent);
+  const copies = copyIdsOf(sessionId, ids);
   forgetMessage(sessionId, ids);
+  noteAnswered(sessionId, [...ids, ...copies]);
+}
+
+function noteAnswered(sessionId: string, ids: readonly string[]): void {
   for (const id of ids) answeredIds.add(`${sessionId} ${id}`);
   dropOldest(answeredIds, MAX_ANSWERED);
+}
+
+/**
+ * A double-send of a message still queued, which was dropped: it is received as
+ * long as that one is, and can be sent again when that one came to nothing.
+ */
+export function messageIsCopy(sessionId: string, copy: SentMessageIds, original: SentMessageIds): void {
+  const ids = messageIdsOf(copy);
+  const originalIds = messageIdsOf(original);
+  const known = receivedIds.get(sessionId);
+  if (!known || originalIds.length === 0) return messageAnswered(sessionId, copy);
+  const message = originalIds.map((id) => known.get(id)).find((m) => m !== undefined) ?? newInHand();
+  for (const id of originalIds) known.set(id, message);
+  for (const id of ids) known.set(id, message);
+  message.copyIds.push(...ids);
+}
+
+function copyIdsOf(sessionId: string, ids: Iterable<string>): string[] {
+  const known = receivedIds.get(sessionId);
+  return [...ids].flatMap((id) => known?.get(id)?.copyIds ?? []);
 }
 
 /** Follow a message in hand until its turn is over. `state` says how far it is:
@@ -204,7 +232,9 @@ export async function messageTurnEnded(sessionId: string, sent: SentMessageIds, 
   endFollowing(sessionId, ids);
   if (!receivedIds.has(sessionId)) return;
   try { await saved(); } catch { return; /* not saved: still known here only */ }
-  forgetMessage(sessionId, [...ids, ...savedIds(sessionId)]);
+  const kept = savedIds(sessionId);
+  noteAnswered(sessionId, copyIdsOf(sessionId, kept)); // the chat names the first copy only
+  forgetMessage(sessionId, [...ids, ...kept]);
 }
 
 /** The first id of each message that waits, for the snapshot's list of what runs. */

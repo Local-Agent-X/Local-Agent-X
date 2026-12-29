@@ -28,8 +28,10 @@ import { messageIdsOf, parseSentMessageIds, type SentMessageIds } from "../broke
  *  `composedByApp`: the owner sent it, with a button whose words the page
  *  wrote; memory does not learn them as the owner's, and no gate reads it.
  *  `typedParts`: the pieces of a `typed` message the owner typed, when the page
- *  wrote the rest (session/typed-parts.ts). */
-export interface InjectItem { id: string; text: string; attachments?: RawAttachment[]; clientMessageId?: string; typed?: true; composedByApp?: true; typedParts?: string[] }
+ *  wrote the rest (session/typed-parts.ts).
+ *  `stoppedBehind`: the owner pressed Stop while it waited: it starts no turn of
+ *  its own, and goes with their next message. */
+export interface InjectItem { id: string; text: string; attachments?: RawAttachment[]; clientMessageId?: string; typed?: true; composedByApp?: true; typedParts?: string[]; stoppedBehind?: true }
 
 const queues = new Map<string, InjectItem[]>();
 
@@ -67,22 +69,30 @@ export function hasInjects(sessionId: string): boolean {
   return !!(q && q.length > 0);
 }
 
+/** The owner pressed Stop: what waits now is not to start by itself. */
+export function stopQueuedInjects(sessionId: string): void {
+  for (const item of queues.get(sessionId) ?? []) item.stoppedBehind = true;
+}
+
+/** Whether a message waits that may start a turn of its own once nothing runs. */
+export function hasInjectToStart(sessionId: string): boolean {
+  return (queues.get(sessionId) ?? []).some((item) => !item.stoppedBehind);
+}
+
 /** The id of the message still waiting in the queue that was sent under one of `ids`. */
 export function queuedInjectId(sessionId: string, ids: readonly string[]): string | undefined {
   return queues.get(sessionId)?.find((item) => messageIdsOf(sentIdsOfInject(item)).some((id) => ids.includes(id)))?.id;
 }
 
 /**
- * Is an identical, un-drained message already waiting in this session's queue?
+ * The identical, un-drained message already waiting in this session's queue.
  * Used to drop a literal double-send — the user re-sends because the turn looks
  * hung — so the same text isn't queued, and answered, twice. Exact match on the
  * (already-trimmed) text; only the un-drained queue is consulted, so a message
  * the running turn has already drained can be sent again.
  */
-export function hasQueuedInjectText(sessionId: string, message: string): boolean {
-  const q = queues.get(sessionId);
-  if (!q || q.length === 0) return false;
-  return q.some(item => item.text === message);
+export function queuedInjectWithText(sessionId: string, message: string): InjectItem | undefined {
+  return queues.get(sessionId)?.find(item => item.text === message);
 }
 
 /**

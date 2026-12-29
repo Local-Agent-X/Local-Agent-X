@@ -342,6 +342,102 @@ describe("a message posted again while its first try is still open", () => {
     await post1!.ended;
     expect(run.messages).toEqual(["earlier", "book the table"]);
   });
+
+  const fails = (why: string, after = 0) => prepare.mockImplementationOnce(async () => { await new Promise((r) => setTimeout(r, after)); throw new Error(why); });
+
+  it("does not take the failure of another message that waits for its own", async () => {
+    fails("the other failed");
+    fails("mine failed", 50);
+    compactRuns();
+    await device().send({ type: "chat", message: "another", clientMessageId: "m-0" });
+    post("book the table");
+    const again = postAgain();
+    await finishCompact();
+    await again.ended;
+    expect(again.got.map((e) => e.type === "error" ? e.message : e.type)).toEqual(["message_accepted", "mine failed", "done"]);
+  });
+
+  it("nor while its own turn runs", async () => {
+    prepare.mockImplementationOnce(async () => ({ apiKey: "k", provider: "xai", model: "grok-4.7", tools: [], images: [], cleanHistory: [] }));
+    fails("the other failed", 20);
+    compactRuns();
+    const tab = device();
+    await tab.send({ type: "subscribe" });
+    post("book the table");
+    const again = postAgain();
+    await device().send({ type: "chat", message: "another", clientMessageId: "m-0" });
+    run.during = async () => { await vi.waitFor(() => expect(tab.events("error")).toHaveLength(1)); };
+    await finishCompact();
+    await again.ended;
+    await settled();
+    expect(again.got.map((e) => e.type)).not.toContain("error");
+    expect(again.got.filter((e) => e.type === "done")).toHaveLength(1);
+  });
+
+  it("hears why the turn of a message sent over the socket never started", async () => {
+    fails("mine failed");
+    compactRuns();
+    await device().send({ type: "chat", message: "book the table", clientMessageId: "m-1" });
+    const again = postAgain();
+    await finishCompact();
+    await again.ended;
+    expect(again.got.map((e) => e.type)).toEqual(["message_accepted", "error", "done"]);
+  });
+});
+
+describe("a message queued when the user presses Stop", () => {
+  const typed = (message: string, injectId: string) => ({ type: "inject", message, injectId });
+  const quiet = async () => { for (let i = 0; i < 4; i++) { await settled(); await new Promise((r) => setTimeout(r, 40)); } };
+  const queued = () => drainInjects(chat).map((i) => i.text);
+
+  it("stays queued when a running turn is stopped", async () => {
+    const phone = device();
+    run.during = async () => {
+      await phone.send(typed("and a window seat", "i-1"));
+      await phone.send({ type: "stop" });
+    };
+    await phone.send({ type: "chat", message: "book the table", clientMessageId: "m-1" });
+    await quiet();
+    expect(run.messages).toEqual(["book the table"]);
+    expect(isInHand(chat, ["i-1"])).toBe(true);
+    expect(queued()).toEqual(["and a window seat"]);
+  });
+
+  it("stays queued when a held turn is stopped", async () => {
+    compactRuns();
+    const phone = device();
+    await phone.send({ type: "chat", message: "book the table", clientMessageId: "m-1" });
+    await phone.send(typed("and a window seat", "i-1"));
+    await phone.send({ type: "stop" });
+    await finishCompact();
+    await quiet();
+    expect(run.messages).toEqual(["book the table"]); // stopped the moment it registers
+    expect(queued()).toEqual(["and a window seat"]);
+  });
+
+  it("goes with what the user types after the Stop, which runs", async () => {
+    compactRuns();
+    const phone = device();
+    await phone.send({ type: "chat", message: "book the table", clientMessageId: "m-1" });
+    await phone.send(typed("and a window seat", "i-1"));
+    await phone.send({ type: "stop" });
+    await phone.send(typed("make it lunch", "i-2"));
+    await finishCompact();
+    await quiet();
+    expect(run.messages).toEqual(["book the table", "and a window seat\n\nmake it lunch"]);
+  });
+
+  it("runs when the user sends it again", async () => {
+    compactRuns();
+    const phone = device();
+    await phone.send({ type: "chat", message: "book the table", clientMessageId: "m-1" });
+    await phone.send(typed("and a window seat", "i-1"));
+    await phone.send({ type: "stop" });
+    await phone.send(typed("and a window seat", "i-2"));
+    await finishCompact();
+    await quiet();
+    expect(run.messages).toEqual(["book the table", "and a window seat"]);
+  });
 });
 
 describe("a message typed while the one before is still held", () => {
@@ -374,6 +470,16 @@ describe("a message typed while the one before is still held", () => {
     await promoted();
     releaseOpFromSession(`op_${chat}`);
   });
+
+  it("starts at once when only a background worker of the chat is at work", async () => {
+    writeOp({ id: `op_${chat}`, type: "freeform", task: "t", lane: "background", status: "running", createdAt: new Date().toISOString() } as never);
+    trackOpForSession(`op_${chat}`, chat);
+    try {
+      await device().send(typed);
+      await settled();
+      expect(run.messages).toEqual(["and a window seat"]);
+    } finally { releaseOpFromSession(`op_${chat}`); }
+  });
 });
 
 describe("what is remembered of a message that leaves the chat no row", () => {
@@ -389,19 +495,52 @@ describe("what is remembered of a message that leaves the chat no row", () => {
     expect(phone.events("message_accepted")).toHaveLength(2); // each time it was sent
   });
 
-  it("a second copy of a queued message is in hand no longer, and is not queued later", async () => {
+  it("a second copy of a queued message is in hand as long as the first, and is not queued later", async () => {
     run.during = async () => {
       const phone = device();
       await phone.send({ type: "inject", message: "faster", injectId: "i-1" });
       await phone.send({ type: "inject", message: "faster", injectId: "i-2" });
       expect(isInHand(chat, ["i-1"])).toBe(true);
-      expect(isInHand(chat, ["i-2"])).toBe(false);
+      expect(isInHand(chat, ["i-2"])).toBe(true);
       expect(drainInjects(chat)).toHaveLength(1);
       await phone.send({ type: "inject", message: "faster", injectId: "i-2" });
       expect(drainInjects(chat)).toEqual([]);
     };
     await device().send({ type: "chat", message: "book the table", clientMessageId: "m-1" });
     await settled();
+  });
+
+  it("a second copy can be sent again when the first came to nothing", async () => {
+    const phone = device();
+    const copy = (injectId: string) => phone.send({ type: "inject", message: "faster", injectId });
+    prepare.mockImplementationOnce(async () => { throw new Error("no such model"); }).mockImplementationOnce(async () => { throw new Error("no such model"); });
+    compactRuns();
+    await phone.send({ type: "chat", message: "book the table", clientMessageId: "m-1" });
+    await copy("i-1");
+    await copy("i-2");
+    await finishCompact();
+    await vi.waitFor(() => expect(isInHand(chat, ["i-1"])).toBe(false));
+    expect(run.messages).toEqual([]);
+    await copy("i-2");
+    await settled();
+    expect(run.messages).toEqual(["faster"]);
+  });
+
+  it("a second copy is not run once the first was answered", async () => {
+    const phone = device();
+    const copy = (injectId: string) => phone.send({ type: "inject", message: "faster", injectId });
+    prepare.mockImplementationOnce(async () => { throw new Error("no such model"); });
+    compactRuns();
+    await phone.send({ type: "chat", message: "book the table", clientMessageId: "m-1" });
+    await copy("i-2");
+    await copy("i-3");
+    await finishCompact();
+    await vi.waitFor(() => expect(run.messages).toEqual(["faster"]));
+    await settled();
+    expect(isInHand(chat, ["i-3"])).toBe(false);
+    await copy("i-3");
+    await settled();
+    expect(run.messages).toEqual(["faster"]);
   });
 
   it("keeps a bounded number of chats", () => {

@@ -3,7 +3,7 @@ import {
   opConsumesInjects,
   pushInject,
   drainInjects,
-  hasQueuedInjectText,
+  queuedInjectWithText,
   _resetInjectQueues,
 } from "./inject-queue.js";
 
@@ -26,31 +26,31 @@ describe("opConsumesInjects", () => {
   });
 });
 
-describe("hasQueuedInjectText — identical-text dedup", () => {
+describe("queuedInjectWithText — identical-text dedup", () => {
   const sessionId = "sess-dedup";
   afterEach(() => _resetInjectQueues());
 
-  it("is false when nothing is queued for the session", () => {
-    expect(hasQueuedInjectText(sessionId, "make it blue")).toBe(false);
+  it("finds nothing when nothing is queued for the session", () => {
+    expect(queuedInjectWithText(sessionId, "make it blue")).toBeUndefined();
   });
 
-  it("is true once an identical, un-drained copy is waiting", () => {
+  it("finds an identical, un-drained copy that is waiting", () => {
     pushInject(sessionId, "make it blue");
-    expect(hasQueuedInjectText(sessionId, "make it blue")).toBe(true);
+    expect(queuedInjectWithText(sessionId, "make it blue")).toBeDefined();
     // A different message does not collide.
-    expect(hasQueuedInjectText(sessionId, "make it red")).toBe(false);
+    expect(queuedInjectWithText(sessionId, "make it red")).toBeUndefined();
   });
 
-  it("goes false again once the queue is drained — re-asking later is allowed", () => {
+  it("finds nothing again once the queue is drained — re-asking later is allowed", () => {
     pushInject(sessionId, "run the tests");
-    expect(hasQueuedInjectText(sessionId, "run the tests")).toBe(true);
+    expect(queuedInjectWithText(sessionId, "run the tests")).toBeDefined();
     drainInjects(sessionId);
     // The running turn consumed it; the same text is now a legitimate new ask.
-    expect(hasQueuedInjectText(sessionId, "run the tests")).toBe(false);
+    expect(queuedInjectWithText(sessionId, "run the tests")).toBeUndefined();
   });
 
   it("does not leak across sessions", () => {
     pushInject(sessionId, "deploy");
-    expect(hasQueuedInjectText("other-sess", "deploy")).toBe(false);
+    expect(queuedInjectWithText("other-sess", "deploy")).toBeUndefined();
   });
 });

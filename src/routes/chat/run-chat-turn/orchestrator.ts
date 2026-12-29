@@ -14,6 +14,7 @@ import {
 } from "./prepare-and-route.js";
 import { installEventWiring } from "./event-wiring.js";
 import { runCanonicalChat } from "./canonical-run.js";
+import { sayToChat } from "./say-to-chat.js";
 import { signInRefusal } from "./sign-in-refusal.js";
 import { windDownTurn } from "./turn-wind-down.js";
 import { sessionModeOf } from "../../../session/mode.js";
@@ -248,8 +249,8 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
     emitSse({ type: "error", message, othersMessage });
     emitSse({ type: "done", usage: ZERO_USAGE } as ServerEvent);
     if (!sseSink) {
-      ctx.chatWs.emit(sessionId, { type: "error", message, othersMessage });
-      ctx.chatWs.emit(sessionId, { type: "done", usage: ZERO_USAGE } as ServerEvent);
+      sayToChat(args, { type: "error", message, othersMessage });
+      sayToChat(args, { type: "done", usage: ZERO_USAGE } as ServerEvent);
     }
     doneEmitted = true;
   };
@@ -260,7 +261,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
   // state; without it a WS client sees nothing at all this early in the turn.
   const emitLive = (event: ServerEvent) => {
     emitSse(event);
-    if (!sseSink) ctx.chatWs.emit(sessionId, event);
+    if (!sseSink) sayToChat(args, event);
   };
   // One RetryContext per chat turn. Today only L1 (tool-executor's withRetry
   // for transient-network tools) reads it; the correlationId stitches its

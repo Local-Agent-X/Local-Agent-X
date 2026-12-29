@@ -13,6 +13,7 @@ import { isHiddenFromChatLists } from "../memory/synthetic-sessions.js";
 import { notifySessionEventObservers, sessionObserved } from "./session-event-observers.js";
 import { activeChats, browserClients, clients } from "./state.js";
 import { noteSent } from "./connection-log.js";
+import { stopQueuedInjects } from "../agent-loop/inject-queue.js";
 import { waitingMessageIds } from "./received-messages.js";
 
 // How long a terminated ActiveChat lingers before its buffer is swept.
@@ -53,6 +54,7 @@ interface PendingStop {
 const pendingStops = new Map<string, PendingStop>();
 
 function recordPendingStop(sessionId: string, opts: TerminateOptions): void {
+  opts = { ...opts, deferred: true };
   const existing = pendingStops.get(sessionId);
   if (existing) { existing.opts = opts; return; } // second Stop in the window — keep the first poll
   const poll = setInterval(() => checkPendingStop(sessionId), PENDING_STOP_POLL_MS);
@@ -279,6 +281,8 @@ export interface TerminateOptions {
    *  emits no error event (used by graceful-fail callers that only need
    *  the done). */
   errorMessage: string;
+  /** A stop pressed earlier, applied now that its turn registered. */
+  deferred?: true;
 }
 
 /**
@@ -292,6 +296,8 @@ export interface TerminateOptions {
  * session was unknown or already done.
  */
 export function terminateChat(sessionId: string, opts: TerminateOptions): boolean {
+  // Messages queued behind a stopped turn stay queued; one typed after the Stop does not.
+  if (opts.abort && !opts.deferred) stopQueuedInjects(sessionId);
   const chat = activeChats.get(sessionId);
   if (!chat || chat.done) {
     // CT-4: no live entry, but a chat handler is mid-prep for this session —

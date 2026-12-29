@@ -4,6 +4,7 @@ import type { RunChatTurnArgs, SseSink } from "./types.js";
 import { isUserChat, sendAppMessageWhenIdle } from "../../../chat-ws/app-message.js";
 import { roomStore } from "../../../rooms/room-store.js";
 import { acceptanceOnce } from "./acceptance.js";
+import { sayToChat } from "./say-to-chat.js";
 import { messageAnswered } from "../../../chat-ws/received-messages.js";
 import { parseSentMessageIds } from "../../../broker-transport/vendor/message-ids.js";
 import { sentByStarter } from "../../../session/sent-by-starter.js";
@@ -33,7 +34,7 @@ export async function answeredOutsideTurn(args: RunChatTurnArgs, message: string
   const { sessionId, ctx } = args;
   // Answered here, the message is taken: the page hears so before the answer.
   const accept = acceptanceOnce(args.clientMessageId, [args.sseSink, (event) => ctx.chatWs.emit(sessionId, event)]);
-  const emitToChat = (event: ServerEvent) => { accept(); ctx.chatWs.emit(sessionId, event); };
+  const emitToChat = (event: ServerEvent) => { accept(); sayToChat(args, event); };
   const sseSink: SseSink = args.sseSink ? (event) => { accept(); args.sseSink!(event); } : null;
   // A room message is taken as the user's words to its agents, so only the
   // owner's: one a turn someone else started goes to the lead's turn, where

@@ -9,12 +9,12 @@
  * cannot say this: a message missing from it may have been taken back.
  */
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
+import { getLaxDir } from "../lax-data-dir.js";
 import { createLogger } from "../logger.js";
-import { OPS_BASE } from "./op-store.js";
 
 const logger = createLogger("ops.unsaved-turns");
-const FOLDER = join(dirname(OPS_BASE), "unsaved-chat-turns");
+const FOLDER = join(getLaxDir(), "unsaved-chat-turns");
 
 export function noteTurnUnsaved(opId: string): void {
   try {

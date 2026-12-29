@@ -76,6 +76,7 @@ const NOT_STORED_TEXT: Record<string, Record<string, string>> = {
   "chat/retract-route.ts": { "{ ok: true, mode:": "counts", "{ ok: false, code: refused, reason: REFUSAL_REASONS[refused]": "one of two fixed sentences" },
   "chat/run-chat-turn/orchestrator.ts": {},
   "chat/run-chat-turn/orphaned-turn.ts": {},
+  "chat/run-chat-turn/unstarted-turn.ts": {},
   "chat-tool-call.ts": { "{ moved }": "a count" },
   "inbox.ts": {
     "{ item: result.item": "an item the owner is about to act on, masked when it is filed (src/inbox)", "listInbox()": "items masked when they are filed",

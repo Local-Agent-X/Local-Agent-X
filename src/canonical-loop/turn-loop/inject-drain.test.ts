@@ -11,7 +11,7 @@ vi.mock("../store.js", () => ({
 }));
 vi.mock("../event-emitter.js", () => ({ emit: vi.fn() }));
 const sessionOfOp: Record<string, string> = { "op-drain": "sess-drain", "op-other": "sess-other" };
-vi.mock("../../ops/session-bridge.js", () => ({ getSessionForOp: vi.fn((opId: string) => sessionOfOp[opId]) }));
+vi.mock("../../ops/session-bridge.js", () => ({ getSessionForOp: vi.fn((opId: string) => sessionOfOp[opId]), hasGivenChatBack: () => false }));
 vi.mock("../../chat-ws/state.js", () => ({ recordInjectRun: vi.fn() }));
 vi.mock("../../chat-ws/broadcast.js", () => ({ broadcastToSession: vi.fn() }));
 

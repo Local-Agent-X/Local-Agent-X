@@ -197,7 +197,7 @@ const PRESS = `(target, how) => {
   return {
     url: around.url, card: around.card, frames: around.frames,
     inFrame, pressedFrame: inFrame ? String(el.src || el.data || "") : "",
-    inert, link: link && inert, ownForm, opens,
+    inert, link: link && inert, linkTo: link && inert ? act.href : "", ownForm, opens,
     wallet: !!el && !!up(el, ${JSON.stringify(WALLET_BUTTON)}),
     formTo: form ? absolute(goesTo || attr(form, "action"), doc) : "",
     label, names: [read1, announced].filter(Boolean), tag: on,

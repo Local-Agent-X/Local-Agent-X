@@ -402,14 +402,44 @@ describe.skipIf(!browser)("what the money check sees of a page", () => {
         await leads(LAST, "https://news.test/");
         expect(await cardsFor("Jetzt kaufen")).toBe(0);
       });
+      /** What the agent's own press on `selector` sends the tab to. */
+      const follows = async (selector: string, body: string, url: string) => {
+        serve(body);
+        await Promise.all([page.waitForURL(url), run({ action: "click", selector })]);
+      };
       it("does not in the search the shop was found in, when a link in the shop leads back there", async () => {
-        await show("<p>results</p>", "https://search.test/");
-        await leads("<p>basket</p>", "https://shop.test/basket");
+        await show(`<a href="https://shop.test/basket">Schuhe</a>`, "https://search.test/?q=shoes");
+        await follows("a", "<p>basket</p>", "https://shop.test/basket");
         await leads("<p>paid</p>", PAYPAL);
-        await leads("<p>thanks</p>", "https://shop.test/return");
-        await leads(LAST, "https://search.test/more");
+        await leads(`<a href="https://search.test/?q=boots">Mehr</a>`, "https://shop.test/return");
+        await follows("a", LAST, "https://search.test/?q=boots");
         expect(await cardsFor("Jetzt kaufen")).toBe(0);
         expect(await pressed()).toEqual(["Jetzt kaufen"]);
+      });
+      it.each([
+        ["a gateway", ["https://pay-gateway.test/session"]],
+        ["a sign-in and a gateway", ["https://login.test/authorize", "https://pay-gateway.test/session"]],
+        ["a bank's page", ["https://acs-one.test/code"]],
+      ])("asks when the tab went to the payment company through %s, and back the same way", async (_what, between) => {
+        await show("<p>basket</p>");
+        for (const url of between) await leads("<p>one moment</p>", url);
+        await leads("<p>paid</p>", PAYPAL);
+        for (const url of [...between].reverse()) await leads("<p>one moment</p>", url);
+        await leads(LAST, "https://shop.test/step");
+        expect(await cardsFor("Jetzt kaufen")).toBe(1);
+        expect(await pressed()).toEqual([]);
+      });
+      it("asks when the shop's own button went to the gateway, though the gateway links back", async () => {
+        await show(`<button onclick="location.href = 'https://pay-gateway.test/session'">Kasse</button>`);
+        await follows("button", "<p>one moment</p>", "https://pay-gateway.test/session");
+        await leads("<p>paid</p>", PAYPAL);
+        await leads(`<a href="https://shop.test/step">Zurück</a>`, "https://pay-gateway.test/session");
+        // A press on the gateway itself may ask: the way back is what is tested.
+        seam.answer = async () => true;
+        await follows("a", LAST, "https://shop.test/step");
+        seam.answer = async () => false;
+        expect(await cardsFor("Jetzt kaufen")).toBe(1);
+        expect(await pressed()).toEqual([]);
       });
       it("does not in the mail or the search an invoice was opened from, a bank's page in between too", async () => {
         for (const back of ["typed", "back"]) {

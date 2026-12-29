@@ -100,10 +100,11 @@ describe("a button the app cannot read, on a page that takes card payment", () =
     expect(await gate("click", { selector: "role=button" }, look(card("en"), button("Continue")))).toEqual({ kind: "none" });
   });
 
-  it("asks the page about a selector only when it takes a card", async () => {
+  it("asks the page what a selector finds whether it takes a card or not, and about an unreadable one only when it does", async () => {
     const find = vi.fn(finds("Заказать", "ru"));
-    await gate("click", { selector: ".x" }, look({ lang: "ru", takesCard: false, frames: [] }), find);
-    expect(find).not.toHaveBeenCalled();
+    expect(await gate("click", { selector: ".x" }, look({ lang: "ru", takesCard: false, frames: [] }), find)).toEqual({ kind: "none" });
+    expect(find).toHaveBeenCalled();
+    expect(await gate("click", { selector: ".x" }, look({ lang: "ru", takesCard: false, frames: [] }), finds("Buy now", "ru"))).toEqual({ kind: "order", site: "shop.example", label: "Buy now" });
   });
 
   it.each(["submit", "Button", "menuitem", "tab", "none", "checkbox"])("a real button whatever role the page wrote on it: %s", async (role) => {

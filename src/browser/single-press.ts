@@ -164,7 +164,9 @@ export function whatChanged(controls: readonly ControlFacts[] | null, url?: stri
     return stops(`the page has changed since the user approved pressing "${sanitizeText(control.name)}"`);
   }
   const { judged, pays, asks } = call;
-  if (!controls || (judged && controls.some((one) => sameControl(judged, one)))) return null;
+  // It may be an order button, and nobody can say.
+  if (controls === null) return pays ? "what it presses could not be told" : null;
+  if (judged && controls.some((one) => sameControl(judged, one))) return null;
   if (pays && pressed.some(pays)) return "it came, or changed, just before the press, and may place an order by its name";
   if (asks && pressed.some(asks)) {
     throw new NotPressed("changed", `Nothing was pressed: this would press ${now}, which was not there${judged === undefined ? "" : ` (it was "${sanitizeText(judged.name)}")`} when the call was checked, ` +

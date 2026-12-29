@@ -84,3 +84,7 @@ export function isPressed(control: Pick<DurableRef, "tag" | "type" | "role">): b
     default: return !HOLDS_STATE.has(control.role.trim().toLowerCase().split(/\s+/)[0]);
   }
 }
+
+/** A button by what the element is, or by the role the page gave it. */
+export const isButton = ({ tag, type, role }: Pick<DurableRef, "tag" | "type" | "role">): boolean =>
+  /^button$/i.test(tag) || (/^input$/i.test(tag) && /^(?:submit|button|image)$/i.test(type)) || (role === "button" && !/^a$/i.test(tag));

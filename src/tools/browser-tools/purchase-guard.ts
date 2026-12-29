@@ -31,6 +31,9 @@
  * The yes is to the button on the card. What the press lands on is held against it
  * at the press (browser/single-press.ts `whatChanged`), and another order button
  * is a new question (money-press-gate.ts).
+ *
+ * How the agent named the control changes nothing: by its number, its words, an
+ * instruction, any selector or a key, the same control asks the same.
  */
 import type { ToolResult } from "../../types.js";
 import type { ControlFacts } from "../../browser/control-facts.js";
@@ -40,7 +43,7 @@ import { isOwnApp } from "../../browser/payment-page.js";
 import { pageOf, type CallPress } from "../../browser/single-press.js";
 import { cardName, visibleName } from "./card-name.js";
 import { askAboutPress, NOTHING_BESIDE, siteNameOf, spaced, type Beside, type MoneyAsker, type MoneyQuestion } from "./money-ask.js";
-import { isPressed, pressTargetOf } from "./press-target.js";
+import { isButton, isPressed, pressTargetOf } from "./press-target.js";
 import { bindYes, bothEnds, lastWords, NO_READS, pressedControl, type PressReads, type TextLook } from "./pressed-control.js";
 import { cannotRead, langsOf, unreadButtonOf, type PageLook, type SelectorLook, type UnreadPress } from "./unread-button.js";
 import { quotedName, shownName } from "../../tool-execution/card-words.js";
@@ -63,8 +66,11 @@ export const REPEAT_WINDOW_MS = 2 * 60 * 60_000;
 const placed = new Map<string, { at: number; sure: boolean }>();
 let now: () => number = Date.now;
 
+/** What says so inside a longer name ("Buy now: 12 months") says it on a button;
+ *  in a link it may be a headline. With words the app cannot read it is not known
+ *  whole, and has a card that says so (unread-button.ts). */
 const isOrder = (control: ControlFacts): boolean =>
-  ORDER_CONTROL.test(visibleName(control.name)) || ORDER_IDENT.test(control.ids?.id ?? "") || ORDER_IDENT.test(control.ids?.name ?? "") || lastWords(control, ORDER_CONTROL);
+  ORDER_CONTROL.test(visibleName(control.name)) || (isButton(control) && !cannotRead(control.name, []) && ORDER_PHRASE.test(visibleName(control.name))) || ORDER_IDENT.test(control.ids?.id ?? "") || ORDER_IDENT.test(control.ids?.name ?? "") || lastWords(control, ORDER_CONTROL);
 const labelOf = (control: ControlFacts | undefined): string | null =>
   control ? (lastWords(control, ORDER_CONTROL) ? bothEnds(control.wholeName!) : visibleName(control.name)) || "the order button" : null;
 
@@ -81,9 +87,8 @@ export function namesAnOrder(control: { label: string; ident: string }): boolean
 export function orderAsksFor(action: string, args: Record<string, unknown>, control: ControlFacts, page: PageFacts | undefined, pageUrl = ""): boolean {
   const target = pressTargetOf(action, args);
   if (!target || (target.by === "ref" && target.controlOnly && !isPressed(control))) return false;
-  const takesCard = !page || page.takesCard;
   const unreadAsks = page ? page.takesCard : !isOwnApp(pageUrl);
-  return ((target.by !== "selector" || takesCard) && isOrder(control)) || (unreadAsks && isPressed(control) && cannotRead(control.name, langsOf(control, page)));
+  return isOrder(control) || (unreadAsks && isPressed(control) && cannotRead(control.name, langsOf(control, page)));
 }
 
 /** The order button this call would press, by its label; null when it presses
@@ -107,10 +112,12 @@ export async function orderButtonOf(
       return labelOf(ref && isOrder(ref) && (!target.controlOnly || isPressed(ref)) ? ref : undefined);
     }
     case "selector": {
-      if (ORDER_IDENT.test(target.selector)) return target.selector;
-      // What a selector finds is asked of the page only where it takes a card, or may.
-      const { page } = await look();
-      return page && !page.takesCard ? null : taken();
+      // The control it finds says what it is, as by every other way. The selector's
+      // own wording only adds a question, and is all there is where the page can't
+      // say: what comes later is judged at the press (`orderAsksFor`).
+      const control = await pressedControl(target, look, reads);
+      if (control && isOrder(control)) return labelOf(control);
+      return ORDER_IDENT.test(target.selector) ? control?.name || target.selector : null;
     }
     case "text": return ORDER_CONTROL.test(target.text) || ORDER_PHRASE.test(target.text) ? target.text : taken();
     case "instruction": return ORDER_PHRASE.test(target.instruction) ? target.instruction : taken();

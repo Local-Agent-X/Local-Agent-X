@@ -19,10 +19,13 @@ export async function judgeWhatIsPressed(
   // After a yes the press is bound to the control it was given for; what comes in
   // the place of one that was not known then is judged like any other.
   const afterYes = approvedAsNamedOnly();
-  if ((!target || target.by === "focus" || target.by === "script") && !(afterYes && pressesByKey(action, args))) return;
+  const byKey = pressesByKey(action, args);
+  if ((!target || target.by === "focus" || target.by === "script") && !byKey) return;
   const { page } = await look();
   const judged = afterYes ? null : await controlOfCall(action, args, look, reads);
   judgedForPress(judged,
-    (control) => commitAsksFor(action, args, control, on.url, on.sessionId, page),
-    (control) => orderAsksFor(action, args, control, page, on.url) || paysFor(action, args, control, on.url, on.sessionId));
+    // Which control a key presses is first known at the press. For an order that is
+    // time enough to ask; what an agent asks before by key is its gate's to say.
+    (control) => (afterYes || !byKey) && commitAsksFor(action, args, control, on.url, on.sessionId, page),
+    (control) => orderAsksFor(action, args, control, page, on.url) || (afterYes || !byKey) && paysFor(action, args, control, on.url, on.sessionId));
 }

@@ -6,7 +6,7 @@ import { runDelegationHandoff } from "../delegation-handoff.js";
 import { createRetryContext, attachRetryContext } from "../../../retry-context.js";
 import type { RunChatTurnArgs } from "./types.js";
 import { settleCompaction } from "../../../session/compaction-hold.js";
-import { isLineBusy, joinLine, TurnNotStarted, type PlaceInLine } from "../../../session/turn-order.js";
+import { isLineBusy, joinLine, ownerWrites, TurnNotStarted, type PlaceInLine } from "../../../session/turn-order.js";
 import { answeredOutsideTurn, expandSlash } from "./slash-interceptors.js";
 import {
   preparePerTurnRequest, emitContextStatus,
@@ -185,6 +185,7 @@ async function openSession(args: RunChatTurnArgs, message: string): Promise<Sess
  *  no line: it takes a free chat or is refused. */
 async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
   if (args.turnAbort && !args.place && isLineBusy(args.sessionId)) return sayRefused(args, toAnyone(BUSY_CONVERSATION));
+  if (!args.place && args.startedBy?.who === "owner") ownerWrites(args.sessionId);
   const line = args.place ?? joinLine(args.sessionId, { stopWith: args.turnAbort?.signal });
   try {
     await runTurnInLine(args, line);

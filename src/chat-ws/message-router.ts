@@ -32,7 +32,7 @@ import { handleIdeRuntimeError } from "./ide-runtime-error.js";
 import { handleInject } from "./inject-router.js";
 import type { RawAttachment } from "../agent-request/attachments.js";
 import { hasActiveTurn, isStopping } from "../session/turn-lock.js";
-import { isLineBusy, joinLine, type PlaceInLine } from "../session/turn-order.js";
+import { isLineBusy, joinLine, ownerWrites, type PlaceInLine } from "../session/turn-order.js";
 import { parseFrameOrigin } from "../channel-context.js";
 import { setEnforcedPlanMode, isEnforcedPlanMode } from "../canonical-loop/public/plan-ledger.js";
 import { clearSoftPlanMode } from "../tools/plan-tools.js";
@@ -289,6 +289,7 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
   // A message whose turn is still being prepared (or held by a compact) takes in
   // those behind it the same way. A turn of its own beside it would cut it off,
   // and one ahead of messages still waiting would be answered before them.
+  ownerWrites(sessionId);
   if (takesInMessages(sessionId) || (isLineBusy(sessionId) && !isCommand(sessionId, _msgText))) {
     ctx.subscriptions.add(sessionId); // so this socket receives the inject_* acks
     handleInject(sessionId, _msgText, (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId, _atts as RawAttachment[], clientMessageId, composedByApp(msg), undefined, typedParts, origin);

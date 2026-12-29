@@ -30,10 +30,8 @@ import { messageIdsOf, parseSentMessageIds, type SentMessageIds } from "../broke
  *  wrote; memory does not learn them as the owner's, and no gate reads it.
  *  `typedParts`: the pieces of a `typed` message the owner typed, when the page
  *  wrote the rest (session/typed-parts.ts).
- *  `channel`: where it was sent from, when not the desktop app.
- *  `stoppedBehind`: the owner pressed Stop while it waited: it starts no turn of
- *  its own, and goes with their next message. */
-export interface InjectItem { id: string; text: string; attachments?: RawAttachment[]; clientMessageId?: string; typed?: true; composedByApp?: true; typedParts?: string[]; channel?: ChannelId; stoppedBehind?: true }
+ *  `channel`: where it was sent from, when not the desktop app. */
+export interface InjectItem { id: string; text: string; attachments?: RawAttachment[]; clientMessageId?: string; typed?: true; composedByApp?: true; typedParts?: string[]; channel?: ChannelId }
 
 /** A message that is a turn of its own and waits for its move among the others
  *  (session/turn-order.ts): the messages behind it are not read before it ran. */
@@ -41,13 +39,16 @@ export interface WaitingTurn {
   start(): void;
   /** The owner pressed Stop. False: it ends there, and leaves the queue. */
   staysBehindStop(): boolean;
-  stoppedBehind?: true;
 }
 const isTurn = (waiting: InjectItem | WaitingTurn): waiting is WaitingTurn => "start" in waiting;
 
 /** What waits in each chat, in the order it was sent. */
 const queues = new Map<string, Array<InjectItem | WaitingTurn>>();
-const messagesIn = (sessionId: string): InjectItem[] => (queues.get(sessionId) ?? []).filter((waiting) => !isTurn(waiting)) as InjectItem[];
+/** What the owner's Stop held back, by chat, in the same order. It is out of the
+ *  queue: no turn reads it and none waits behind it, whoever starts one, until
+ *  the owner writes again ({@link takeBackHeld}). */
+const held = new Map<string, Array<InjectItem | WaitingTurn>>();
+const messagesIn = (sessionId: string): InjectItem[] => [...held.get(sessionId) ?? [], ...queues.get(sessionId) ?? []].filter((waiting) => !isTurn(waiting)) as InjectItem[];
 
 export function pushInject(sessionId: string, message: string, injectId?: string, attachments?: RawAttachment[], clientMessageId?: string, typed?: true, composedByApp?: true, typedParts?: string[], channel?: ChannelId): string {
   const id = injectId || randomUUID();
@@ -72,9 +73,10 @@ export function pushWaitingTurn(sessionId: string, turn: WaitingTurn): void {
 
 /** It waits no longer. */
 export function dropWaitingTurn(sessionId: string, turn: WaitingTurn): void {
-  const q = queues.get(sessionId);
-  const at = q?.indexOf(turn) ?? -1;
-  if (at >= 0) q!.splice(at, 1);
+  for (const q of [queues.get(sessionId), held.get(sessionId)]) {
+    const at = q?.indexOf(turn) ?? -1;
+    if (at >= 0) q!.splice(at, 1);
+  }
 }
 
 /** Take what has waited longest: a turn, or a message to start one with. */
@@ -102,20 +104,25 @@ export function isAnythingWaiting(sessionId: string): boolean {
   return (queues.get(sessionId)?.length ?? 0) > 0;
 }
 
-/** The owner pressed Stop: what waits now is not to start by itself. */
+/** The owner pressed Stop: what waits now is held back, or ends. */
 export function stopQueuedInjects(sessionId: string): void {
-  for (const waiting of [...queues.get(sessionId) ?? []]) {
-    if (isTurn(waiting) && !waiting.staysBehindStop()) dropWaitingTurn(sessionId, waiting);
-    else waiting.stoppedBehind = true;
-  }
+  const stays = (queues.get(sessionId) ?? []).filter((waiting) => !isTurn(waiting) || waiting.staysBehindStop());
+  queues.delete(sessionId);
+  if (stays.length > 0) held.set(sessionId, [...held.get(sessionId) ?? [], ...stays]);
 }
 
-/** Whether something waits that may start a turn of its own once nothing runs. */
-export function hasInjectToStart(sessionId: string): boolean {
-  return (queues.get(sessionId) ?? []).some((item) => !item.stoppedBehind);
+/** The owner writes again: what their Stop held back goes ahead of it. True when there was any. */
+export function takeBackHeld(sessionId: string): boolean {
+  const back = held.get(sessionId) ?? [];
+  held.delete(sessionId);
+  if (back.length > 0) queues.set(sessionId, [...back, ...queues.get(sessionId) ?? []]);
+  return back.length > 0;
 }
 
-/** The id of the message still waiting in the queue that was sent under one of `ids`. */
+/** Whether any message waits, held back by a Stop or behind another turn too. */
+export function hasMessageWaiting(sessionId: string): boolean { return messagesIn(sessionId).length > 0; }
+
+/** The id of the message still waiting, held back by a Stop or not, that was sent under one of `ids`. */
 export function queuedInjectId(sessionId: string, ids: readonly string[]): string | undefined {
   return messagesIn(sessionId).find((item) => messageIdsOf(sentIdsOfInject(item)).some((id) => ids.includes(id)))?.id;
 }
@@ -149,4 +156,5 @@ export function opConsumesInjects(opType: string): boolean {
 /** Test-only / shutdown cleanup. */
 export function _resetInjectQueues(): void {
   queues.clear();
+  held.clear();
 }

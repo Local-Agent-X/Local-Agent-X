@@ -133,6 +133,7 @@ const STAYS: Record<string, string[]> = {
     "src/agency/other-agents-block.ts#lastRead",
     "src/agency/tree-changes.ts#snapshots",
     "src/agency/work-claims.ts#sessionOps",
+    "src/agent-loop/inject-queue.ts#held",
     "src/agent-loop/inject-queue.ts#queues",
     "src/agent-request/prepare-request/session-owed-tools.ts#owed",
     "src/agent-request/prepare-request/session-owed-tools.ts#required",

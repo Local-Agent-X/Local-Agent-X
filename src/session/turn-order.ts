@@ -15,12 +15,14 @@
  * (server/voice-turn-guard.ts), ahead of what is queued, on purpose.
  *
  * A place always ends. The owner's Stop ends the turns that have not begun to
- * run, each its own (stopLine): a Stop never reaches a message sent after it. A
- * turn that is not ready to run after PREPARATION_MAX_MS is given up.
+ * run, each its own (stopLine): a Stop never reaches a message sent after it.
+ * What they typed is held back until they write again (ownerWrites); a notice of
+ * the app, a worker or a caller runs without it. A turn that is not ready to run
+ * after PREPARATION_MAX_MS is given up.
  */
 import {
-  dropWaitingTurn, hasInjects, hasInjectToStart, isAnythingWaiting, opConsumesInjects, pushWaitingTurn, stopQueuedInjects,
-  takeOldestWaiting, type InjectItem, type WaitingTurn,
+  dropWaitingTurn, hasInjects, isAnythingWaiting, opConsumesInjects, pushWaitingTurn, stopQueuedInjects,
+  takeBackHeld, takeOldestWaiting, type InjectItem, type WaitingTurn,
 } from "../agent-loop/inject-queue.js";
 import { createLogger } from "../logger.js";
 import { readOp } from "../ops/op-store.js";
@@ -68,7 +70,7 @@ export interface JoinOptions {
   /** It was taken from the head of the line just now. */
   first?: true;
   /** The owner sees it wait in the chat like any message they typed: a Stop
-   *  leaves it there, to go with their next one. Without it, a Stop ends it. */
+   *  holds it back, to go with their next one. Without it, a Stop ends it. */
   staysBehindStop?: true;
   /** Its caller's own way to stop it, beside the owner's. */
   stopWith?: AbortSignal;
@@ -145,12 +147,18 @@ export function isLineBusy(sessionId: string): boolean {
 }
 
 /** The owner's Stop, for all that does not run yet: what is being prepared, or
- *  waits with somebody waiting on it, ends; what they typed stays queued until
+ *  waits with somebody waiting on it, ends; what they typed is held back until
  *  they send something more. True when it ended a turn. */
 export function stopLine(sessionId: string): boolean {
   const waited = [...places.get(sessionId) ?? []];
   stopQueuedInjects(sessionId);
   return waited.filter((place) => place.stop()).length > 0;
+}
+
+/** The owner sends something: what their Stop held back goes with it, ahead of
+ *  it. Called before the message takes its place. */
+export function ownerWrites(sessionId: string): void {
+  if (takeBackHeld(sessionId)) startNextWhenFree(sessionId);
 }
 
 /** Starts a turn with a queued message (chat-ws/inject-router.ts). */
@@ -195,8 +203,7 @@ export function startNextWhenFree(sessionId: string): void {
 function startNext(sessionId: string): void {
   // Runs from setImmediate, so it is its own error boundary.
   try {
-    // Not after the owner's Stop: what waited then stays queued.
-    if (!hasInjectToStart(sessionId)) return;
+    if (!isAnythingWaiting(sessionId)) return;
     if (hasActiveTurn(sessionId) || hasChatHandlerPending(sessionId) || listOpsForSession(sessionId).some(drainsQueue)) return startNextWhenFree(sessionId);
     // Asked before the message leaves the queue: with no way to start a turn it
     // is the only place the text still exists.
@@ -208,7 +215,7 @@ function startNext(sessionId: string): void {
     if (!oldest) return;
     if ("turn" in oldest) oldest.turn.start();
     else messageStarter!.start(sessionId, oldest.message, joinLine(sessionId, { first: true }));
-    if (hasInjectToStart(sessionId)) startNextWhenFree(sessionId);
+    if (isAnythingWaiting(sessionId)) startNextWhenFree(sessionId);
   } catch (e) {
     logger.warn(`could not start what waits sess=${sessionId}: ${(e as Error).message}`);
   }

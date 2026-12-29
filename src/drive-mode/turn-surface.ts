@@ -23,7 +23,7 @@
  * until that turn ends, so a turn the app starts there later (an agent's
  * result, a reply from the inbox) never inherits the orb's approvals.
  */
-import { hasInjects } from "../agent-loop/inject-queue.js";
+import { hasMessageWaiting } from "../agent-loop/inject-queue.js";
 import { declareProcessLocalState } from "../session/process-local-state.js";
 
 export const DRIVE_SESSION_PREFIX = "drive-";
@@ -82,7 +82,7 @@ export function startTurnSurface(sessionId: string): () => void {
     orbTurns.delete(sessionId);
     // Words the orb sent mid-turn were read by it, unless they are still
     // queued: those become a turn of their own, the orb's (inject-router.ts).
-    if (!hasInjects(sessionId)) newestFromOrb.delete(sessionId);
+    if (!hasMessageWaiting(sessionId)) newestFromOrb.delete(sessionId);
   };
 }
 

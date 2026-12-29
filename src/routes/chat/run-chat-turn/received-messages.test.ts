@@ -43,7 +43,7 @@ vi.mock("./canonical-run.js", () => ({
   },
 }));
 
-import { _resetInjectQueues, drainInjects } from "../../../agent-loop/inject-queue.js";
+import { _resetInjectQueues, drainInjects, takeBackHeld } from "../../../agent-loop/inject-queue.js";
 import { parseChatFrame, parseSessionSnapshot } from "../../../broker-transport/vendor/chat.js";
 import { setChatHandler } from "../../../chat-ws/chat-handler.js";
 import { buildManager } from "../../../chat-ws/manager.js";
@@ -396,7 +396,8 @@ describe("a message posted again while its first try is still open", () => {
 describe("a message queued when the user presses Stop", () => {
   const typed = (message: string, injectId: string) => ({ type: "inject", message, injectId });
   const quiet = async () => { for (let i = 0; i < 4; i++) { await settled(); await new Promise((r) => setTimeout(r, 40)); } };
-  const queued = () => drainInjects(chat).map((i) => i.text);
+  // Held for them alone: a turn somebody else starts reads none of it.
+  const queued = () => { expect(drainInjects(chat)).toEqual([]); takeBackHeld(chat); return drainInjects(chat).map((i) => i.text); };
 
   it("stays queued when a running turn is stopped", async () => {
     const phone = device();

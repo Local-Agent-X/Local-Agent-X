@@ -1,13 +1,13 @@
 /** A chat's messages have one line, whichever way they came, and every place in it ends. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { _resetInjectQueues, drainInjects, hasInjects, pushInject } from "../agent-loop/inject-queue.js";
+import { _resetInjectQueues, drainInjects, hasInjects, pushInject, queuedInjectWithText } from "../agent-loop/inject-queue.js";
 import { clearChatHandlerPending, hasChatHandlerPending, markChatHandlerPending } from "../ops/session-bridge.js";
 import { acquireTurn, releaseTurn } from "./turn-lock.js";
-import { isLineBusy, joinLine, PREPARATION_MAX_MS, setQueuedMessageStarter, startNextWhenFree, stopLine, TurnNotStarted, type PlaceInLine } from "./turn-order.js";
+import { isLineBusy, joinLine, ownerWrites, PREPARATION_MAX_MS, setQueuedMessageStarter, startNextWhenFree, stopLine, TurnNotStarted, type PlaceInLine } from "./turn-order.js";
 
 let chat: string, n = 0, places: PlaceInLine[], ran: string[];
 const place = (...options: Parameters<typeof joinLine> extends [string, ...infer Rest] ? Rest : never) => { const p = joinLine(chat, ...options); places.push(p); return p; };
-const queue = (text: string) => { pushInject(chat, text, text, undefined, undefined, true); startNextWhenFree(chat); };
+const queue = (text: string) => { ownerWrites(chat); pushInject(chat, text, text, undefined, undefined, true); startNextWhenFree(chat); };
 /** A turn that does nothing but say it ran and what it read. */
 async function run(name: string, p: PlaceInLine): Promise<void> {
   await p.myTurn();
@@ -91,6 +91,21 @@ describe("the owner's Stop", () => {
     void run("command", command);
     queue("m2");
     await vi.waitFor(() => expect(ran).toEqual(["command+m1+m2"]));
+  });
+
+  it("holds what they typed back from every turn but their own next one", async () => {
+    const preparing = place();
+    queue("m1");
+    stopLine(chat);
+    preparing.left();
+    // An app notice, a worker's report or a caller's message: the chat is free for it, and it runs alone.
+    expect(isLineBusy(chat)).toBe(false);
+    await run("notice", place());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(ran).toEqual(["notice"]);
+    expect(queuedInjectWithText(chat, "m1")).toBeDefined();
+    queue("m2");
+    await vi.waitFor(() => expect(ran).toEqual(["notice", "m1+m2"]));
   });
 
   it("is not for a turn that runs: that one has its own", async () => {

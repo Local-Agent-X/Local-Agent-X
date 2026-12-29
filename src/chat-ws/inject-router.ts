@@ -27,7 +27,7 @@ import { getChatHandler } from "./chat-handler.js";
 // race: enqueue happens in one event-loop turn, the guard sees it.
 import { listOpsForSession, hasChatHandlerPending } from "../ops/session-bridge.js";
 import { hasActiveTurn, isStopping } from "../session/turn-lock.js";
-import { drainsQueue, isLineBusy, setQueuedMessageStarter, startNextWhenFree } from "../session/turn-order.js";
+import { drainsQueue, isLineBusy, ownerWrites, setQueuedMessageStarter, startNextWhenFree } from "../session/turn-order.js";
 import { pushInject, queuedInjectWithText, sentIdsOfInject } from "../agent-loop/inject-queue.js";
 import { isDriveSession, newestMessageFromOrb } from "../drive-mode/turn-surface.js";
 import { spokenYes } from "../drive-mode/confirm.js";
@@ -97,6 +97,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
     //
     // And with messages waiting that nothing has taken up yet, this one goes
     // behind them: as a turn at once it would be answered, and saved, first.
+    ownerWrites(sessionId);
     const liveOps = listOpsForSession(sessionId);
     const hasPending = hasChatHandlerPending(sessionId);
     const turnLocked = hasActiveTurn(sessionId) && !isStopping(sessionId);
@@ -143,8 +144,6 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
       logger.info(`[ws-chat] inject deduped sess=${sessionId} len=${text.length} — identical copy already queued`);
       broadcastToSession(sessionId, { type: "inject_consumed", injectId: dupId });
       messageIsCopy(sessionId, sent, sentIdsOfInject(first));
-      // Sent again after a Stop, it is wanted after all.
-      if (first.stoppedBehind) { delete first.stoppedBehind; startNextWhenFree(sessionId); }
       return;
     }
     const injectId = pushInject(sessionId, text, clientInjectId, attachments, clientMessageId, true, composedByApp, typedParts, channel);

@@ -36,7 +36,7 @@ describe("provider tool wire shapes", () => {
       cache_control: { type: "ephemeral" },
     }]],
     ["codex-responses", [{
-      type: "function", name: "memory_search", description: "Search memory", parameters: tool.parameters,
+      type: "function", name: "memory_search", description: "Search memory", parameters: tool.parameters, strict: false,
     }]],
     ["gemini-native", [{
       functionDeclarations: [{

@@ -2,7 +2,7 @@ import { readFileSync, existsSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
-import { readProviderCredentials, writeProviderCredentials } from "./storage.js";
+import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, writeProviderCredentials } from "./storage.js";
 
 import { createLogger } from "../logger.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
@@ -90,6 +90,7 @@ let inflightRefresh: Promise<AnthropicTokens> | null = null;
 export function refreshAnthropicTokens(tokens: AnthropicTokens): Promise<AnthropicTokens> {
   if (tokens.method === "token") return Promise.resolve(tokens);
   if (isLocalOnlyMode()) return Promise.reject(new Error(LOCAL_ONLY_BLOCK_MESSAGE));
+  if (borrowsSignIn(getAuthPath())) return Promise.reject(new Error(BORROWED_SIGN_IN_MESSAGE));
   if (inflightRefresh) return inflightRefresh;
   inflightRefresh = requestAnthropicRefresh(tokens).finally(() => { inflightRefresh = null; });
   return inflightRefresh;

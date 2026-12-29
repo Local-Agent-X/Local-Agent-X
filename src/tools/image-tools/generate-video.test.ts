@@ -110,10 +110,16 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
-/** Run the tool, stepping past the wait before each poll. */
+/** Run the tool, stepping past the wait before each poll until it is done.
+ *  setImmediate is real here: it lets the image decoding, which runs off the
+ *  main thread, get on between steps. */
 async function run(args: Record<string, unknown>): Promise<ToolResult> {
-  const pending = Promise.resolve(generateVideoTool.execute(args));
-  for (let i = 0; i < 3; i++) await vi.advanceTimersByTimeAsync(5000);
+  let done = false;
+  const pending = Promise.resolve(generateVideoTool.execute(args)).finally(() => { done = true; });
+  while (!done) {
+    await vi.advanceTimersByTimeAsync(5000);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
   return pending;
 }
 const submitted = (): Record<string, unknown> | undefined => calls.find((c) => c.url === SUBMIT)?.body;

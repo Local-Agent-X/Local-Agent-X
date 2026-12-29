@@ -24,10 +24,10 @@ describe("an image tool's result is labelled by its bytes", () => {
     expect(okWithImage("d", { b64: PNG.toString("base64"), path: "p", question: "q" })._image?.mime).toBe("image/png");
   });
 
-  it("a file read back from disk is labelled by its bytes, not its extension", () => {
+  it("a file read back from disk is labelled by its bytes, not its extension", async () => {
     const dir = mkdtempSync(join(tmpdir(), "lax-image-label-"));
     const file = join(dir, "sticker.png");
     writeFileSync(file, JPEG);
-    expect(imageFileToDataUrl(file).startsWith("data:image/jpeg;base64,")).toBe(true);
+    expect((await imageFileToDataUrl(file)).startsWith("data:image/jpeg;base64,")).toBe(true);
   });
 });

@@ -56,6 +56,7 @@ export const TOOL_POLICIES_MEMORY: Record<string, ToolPolicyRow> = {
   // missions (switched off), so it keeps the approval gate a skill install
   // has; its result carries what the other app and its skills wrote.
   migrate_agent: {
+    readOnlyActions: ["discover"],
     kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], timeoutMs: 0, externalContent: true,
     deniedIn: { cron: "a scheduled job does not bring another app's data in: a move is started from a chat the user is in" },
     destructiveActions: { import: "copies another agent app's memories, chats, skills and scheduled jobs into Agent X" },

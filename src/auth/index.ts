@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { getAuthPath } from "../config.js";
 import type { OAuthTokens } from "../types.js";
 import { codexBuildMirrorActive, isCodexEagerMirrorEnabled, mirrorImpl } from "./codex-mirror.js";
-import { readProviderCredentials, writeProviderCredentials } from "./storage.js";
+import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, writeProviderCredentials } from "./storage.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
 import { generatePkce } from "./pkce.js";
 import { startLoopbackCallback, type CallbackResponse, type InvalidCallback, type LoopbackCallback } from "./loopback-callback.js";
@@ -77,6 +77,7 @@ let inflightRefresh: Promise<OAuthTokens> | null = null;
 
 export async function refreshTokens(tokens: OAuthTokens): Promise<OAuthTokens> {
   if (isLocalOnlyMode()) throw new Error(LOCAL_ONLY_BLOCK_MESSAGE);
+  if (borrowsSignIn(getAuthPath())) throw new Error(BORROWED_SIGN_IN_MESSAGE);
   if (inflightRefresh) return inflightRefresh;
   inflightRefresh = (async () => {
     const res = await fetch(TOKEN_URL, {

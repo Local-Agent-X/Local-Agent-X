@@ -107,12 +107,20 @@ export function fetchesOnly(name: string, args: Record<string, unknown>): boolea
   return method !== undefined && FETCH_METHODS.has(method) && !hasCapability(name, "workspace-write", args);
 }
 
+/** A call that is itself part of the answer, as its row says: a look at the
+ *  user's screen for "what is on my screen?", a card for "which are good?". */
+function answersQuestions(name: string, args: Record<string, unknown>): boolean {
+  const declared = policyRowOf(name)?.answersQuestions;
+  return declared === true || declared?.forActions.includes(String(args.action ?? "")) === true;
+}
+
 /** May a turn that answers a question make this call? What plan mode allows
  *  (reads, the step list, ask_user, wrap_up), an HTTP request that only
- *  fetches, and a write to the agent's own memory: a question often tells it
- *  something worth keeping, and its memory is not the user's work. */
+ *  fetches, a call that is part of the answer, and a write to the agent's own
+ *  memory: a question often tells it something worth keeping, and its memory
+ *  is not the user's work. */
 export function allowedWhileAnswering(name: string, args: Record<string, unknown>): boolean {
-  return allowedInPlanMode(name, args) || fetchesOnly(name, args) || policyRowOf(name)?.memoryWrite === true;
+  return allowedInPlanMode(name, args) || fetchesOnly(name, args) || answersQuestions(name, args) || policyRowOf(name)?.memoryWrite === true;
 }
 
 /** What the agent is told on a turn whose message the reader could not read. */

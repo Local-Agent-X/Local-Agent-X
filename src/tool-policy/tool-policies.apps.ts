@@ -22,8 +22,8 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // six minutes and then downloads the clip, hence its timeout.
   edit_image: { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: ["image"], essentialRank: 22, offBoxFetch: true, timeoutMs: 300_000, destination: [{ to: "service", name: "the image generation service" }], pathArgs: [{ arg: "image", action: "read" }, { arg: "mask", action: "read" }], rateLimit: { maxCalls: 20, windowMs: 60_000, action: "block" }, rules: [{ id: "allow-edit-image", decision: "allow", reason: "Image editing allowed (rate limited)", priority: 40, constraints: { maxCallsPerSession: 20 } }] },
   generate_video: { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: ["video"], essentialRank: 23, offBoxFetch: true, timeoutMs: 480_000, destination: [{ to: "service", name: "the video generation service" }], pathArgs: [{ arg: "reference_images", action: "read", json: true }, { arg: "first_frame", action: "read" }, { arg: "last_frame", action: "read" }], rateLimit: { maxCalls: 5, windowMs: 60_000, action: "block" }, rules: [{ id: "allow-generate-video", decision: "allow", reason: "Video generation allowed (rate limited)", priority: 40, constraints: { maxCallsPerSession: 5 } }] },
-  camera_capture: { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: [], liveState: "poll", offBoxFetch: true },
-  screen_capture: { screenshot: "desktop", kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: ["voice-fast"], reads: ["session"], blurb: { say: "take a screenshot of my screen", does: "Capture the screen." }, liveState: "poll", offBoxFetch: true, category: "computer" },
+  camera_capture: { answersQuestions: true, kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: [], liveState: "poll", offBoxFetch: true },
+  screen_capture: { answersQuestions: true, screenshot: "desktop", kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: ["voice-fast"], reads: ["session"], blurb: { say: "take a screenshot of my screen", does: "Capture the screen." }, liveState: "poll", offBoxFetch: true, category: "computer" },
   // Mouse/keyboard actuation. kernel:"internal" — it has no data-I/O sink the
   // kernel taint-checks; it's an ACTUATOR. The policy rule allows it so it isn't
   // default-denied; the REAL gates are the off-by-default enableComputerControl
@@ -48,11 +48,11 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // gets denied outright, which would brick tap/screenshot/etc here).
   // Typed text lands in whatever app is on the device's screen, which the
   // check cannot name; open_url sends the URL to its site.
-  android:        { screenshot: "device", kernel: "shell", ariAction: "exec", risk: "shell", capabilities: ["shell"], tags: ["device"], destination: [{ to: "site", arg: "url", forActions: ["open_url"] }, { to: "unknown", label: "the app on the Android device" }],
+  android:        { readOnlyActions: ["list_devices", "list_apps"], answersQuestions: { forActions: ["screenshot"] }, screenshot: "device", kernel: "shell", ariAction: "exec", risk: "shell", capabilities: ["shell"], tags: ["device"], destination: [{ to: "site", arg: "url", forActions: ["open_url"] }, { to: "unknown", label: "the app on the Android device" }],
     reach: { kind: "local-device", why: "adb reaches a plugged-in device or an emulator on this box" }, pathArgs: [{ arg: "apk_path", action: "read" }], rules: [{ id: "allow-android", decision: "allow", reason: "Android emulator/device control allowed at policy layer (subprocess spawn via adb/emulator, same tier as bash)", priority: 40 }] },
   // The iPhone twin of android (src/ios): the Simulator through xcrun/idb, a
   // USB iPhone through pymobiledevice3/devicectl. Same sinks, same tier.
-  ios:            { kernel: "shell", ariAction: "exec", risk: "shell", capabilities: ["shell"], tags: ["device"], destination: [{ to: "site", arg: "url", forActions: ["open_url"] }, { to: "unknown", label: "the app on the iOS Simulator or iPhone" }],
+  ios:            { readOnlyActions: ["list_devices", "list_apps"], answersQuestions: { forActions: ["screenshot"] }, kernel: "shell", ariAction: "exec", risk: "shell", capabilities: ["shell"], tags: ["device"], destination: [{ to: "site", arg: "url", forActions: ["open_url"] }, { to: "unknown", label: "the app on the iOS Simulator or iPhone" }],
     reach: { kind: "local-device", why: "xcrun, idb and pymobiledevice3 reach a USB iPhone or a Simulator on this box" }, pathArgs: [{ arg: "app_path", action: "read" }], rules: [{ id: "allow-ios", decision: "allow", reason: "iOS Simulator/device control allowed at policy layer (subprocess spawn via xcrun/idb/pymobiledevice3, same tier as bash)", priority: 40 }] },
 
   // ── Apps (app_* glob) ──
@@ -309,7 +309,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // data dir's brands/ folder; the file a call copies in or reads is the
   // `path` arg, gated like any read. Every action is listed so the gate's
   // fail-closed action check passes the ones that open no path.
-  brand: { writesFiles: { forActions: ["save", "add_asset", "import"] }, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [],
+  brand: { readOnlyActions: ["list", "get"], writesFiles: { forActions: ["save", "add_asset", "import"] }, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [],
     destructiveActions: {
       remove: "moves a saved brand to the trash and removes it from the user's synced machines",
       remove_file: "moves one of a brand's files to the trash",
@@ -320,7 +320,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // Writes only inside the data dir's skins/ folder; the picture a call
   // copies in is the `path` arg, gated like any read. The effect code it
   // saves runs only in a sandboxed frame (public/js/skin-effect-frame.js).
-  skin: { writesFiles: { forActions: ["save", "set_background", "set_effect_code", "set_style", "add_file", "import", "set_overlay"] }, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [],
+  skin: { readOnlyActions: ["list", "get", "style_guide"], writesFiles: { forActions: ["save", "set_background", "set_effect_code", "set_style", "add_file", "import", "set_overlay"] }, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [],
     changesApp: { what: "its look", forActions: ["save", "set_background", "clear_background", "set_effect_code", "set_style", "add_file", "remove_file", "import", "apply", "remove", "set_overlay", "clear_overlay"] },
     destructiveActions: {
       remove: "moves a saved theme to the trash and removes it from the user's synced machines",
@@ -338,7 +338,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   create_chart:     { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], pathArgs: [{ arg: "file_path", action: "write" }], rules: [{ id: "allow-create-chart", decision: "allow", reason: "Chart PNG generation (workspace-confined)", priority: 50 }] },
   // The thumbnail is written beside the file (<file>.preview.png); the tool
   // gates that write itself through evaluateFileAccess (preview-tools.ts).
-  preview_document: { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], pathArgs: [{ arg: "file_path", action: "read" }],  rules: [{ id: "allow-preview-document", decision: "allow", reason: "Generated-file self-check (writes a sibling thumbnail)", priority: 50 }] },
+  preview_document: { answersQuestions: true, kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], pathArgs: [{ arg: "file_path", action: "read" }],  rules: [{ id: "allow-preview-document", decision: "allow", reason: "Generated-file self-check (writes a sibling thumbnail)", priority: 50 }] },
   // The figures check the user asks for (the rest of a deck's figures, or all of
   // them). It starts verification passes and, on mismatches, a correction: worker
   // runs with their own gated tools, which is why it is a delegation and why it

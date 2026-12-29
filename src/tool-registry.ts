@@ -423,12 +423,14 @@ const KERNEL_READ_ACTIONS: ReadonlySet<string> = new Set(["get", "head", "option
  *   - `readOnlyActions` names a family's actions that only read (computer's
  *     window list and controls: asked "do you see the PJ Docs folder?", the
  *     whole family counted as input, and the look was refused, 2026-12-18).
+ *     A family that names them is judged by them alone: skin and brand list a
+ *     read path for every action, so by their paths `remove` was a read too.
  * A tool with no row changes something until its row says otherwise.
  */
 export function isReadOnlyCall(name: string, args: Record<string, unknown>): boolean {
   const row = policyRowOf(name);
   if (!row) return false;
-  if (row.readOnlyActions?.includes(String(args.action ?? ""))) return true;
+  if (row.readOnlyActions) return row.readOnlyActions.includes(String(args.action ?? ""));
   if (row.readOnlyUnless) return args[row.readOnlyUnless.arg] !== row.readOnlyUnless.value;
   const specs = pathSpecsForCall(name, args);
   if ((row.pathArgs ?? []).some((spec) => spec.forActions)) return specs.length > 0 && specs.every((spec) => spec.action === "read");

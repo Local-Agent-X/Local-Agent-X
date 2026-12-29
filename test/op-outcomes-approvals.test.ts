@@ -6,7 +6,9 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { decideApproval } from "../eval/op-outcomes/approvals.mjs";
-import { usageLimitOf } from "../eval/op-outcomes/usage-limit.mjs";
+import { signInLostOf, usageLimitOf } from "../eval/op-outcomes/usage-limit.mjs";
+import { SIGN_IN_AGAIN_MESSAGE } from "../src/anthropic-client/stream-api.js";
+import { BORROWED_SIGN_IN_MESSAGE } from "../src/auth/storage.js";
 
 const cases = JSON.parse(readFileSync(join(resolve(__dirname, ".."), "eval", "op-outcomes", "cases.json"), "utf8")).cases as Array<{ id: string; approvals?: Record<string, string> }>;
 const caseById = (id: string) => cases.find((c) => c.id === id)!;
@@ -57,5 +59,19 @@ describe("usageLimitOf", () => {
     expect(usageLimitOf(["turn timeout 900000ms", "HTTP 500"])).toBeNull();
     expect(usageLimitOf([])).toBeNull();
     expect(usageLimitOf(undefined)).toBeNull();
+  });
+});
+
+describe("signInLostOf", () => {
+  it("finds a lost sign-in, as the product words it", () => {
+    const lost = `transport_error: ${SIGN_IN_AGAIN_MESSAGE}`;
+    expect(signInLostOf(["HTTP 500", lost])).toBe(lost);
+    expect(signInLostOf([`adapter: ${BORROWED_SIGN_IN_MESSAGE}`])).not.toBeNull();
+  });
+
+  it("ignores ordinary errors, a usage limit and an empty list", () => {
+    expect(signInLostOf(["turn timeout 900000ms", "usage_limit_reached"])).toBeNull();
+    expect(signInLostOf([])).toBeNull();
+    expect(signInLostOf(undefined)).toBeNull();
   });
 });

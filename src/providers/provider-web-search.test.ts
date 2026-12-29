@@ -22,6 +22,7 @@ const { createCodexStreamState, processCodexEvent } = await import("../codex-cli
 const { isExternalIngestingTool } = await import("../data-lineage/external.js");
 const { keyStr } = await import("../anthropic-client/warm-pool/types.js");
 const { searchesOnXai } = await import("./adapters/xai-responses.js");
+const { toCodexTools } = await import("./shared/tool-shape.js");
 const { openaiHttpAdapter } = await import("./adapters/openai-http.js");
 
 type Lane = import("./provider-web-search.js").SearchLane;
@@ -149,7 +150,7 @@ describe("Claude", () => {
 });
 
 describe("ChatGPT sign-in (codex)", () => {
-  const body = () => buildRequestBody({ model: "gpt-6.2", systemPrompt: "", messages: [{ role: "user", content: "hi" }], tools: TOOLS.map((t) => ({ type: "function" as const, ...t })) });
+  const body = () => buildRequestBody({ model: "gpt-6.2", systemPrompt: "", messages: [{ role: "user", content: "hi" }], tools: toCodexTools(TOOLS) });
   const sent = (b: Record<string, unknown>) => (b.tools as Array<{ type: string; name?: string }>).map((t) => t.name ?? t.type);
 
   it("sends OpenAI's search in web_search's place, and LAX's in strict web access", () => {

@@ -32,6 +32,7 @@ import { withEmulationNotice } from "../tools/browser-tools/emulation-banner.js"
 import { registerRedactedSecretValue, vaultSecretSource } from "../security/secrets/index.js";
 import type { SecretBrowserOps, SecretElementDescriptor, SecretFillOutcome } from "./secret-ops.js";
 import { withPressGuard } from "./press-guard.js";
+import { refArgument } from "./ref-argument.js";
 import { sameSite } from "./registrable-domain.js";
 import { requestSecretDestinationApprovals } from "../secret-destination-gate.js";
 import { sessionIdOf, userGrantOf } from "../tool-execution/internal-args.js";
@@ -166,7 +167,8 @@ export function createBrowserSecretFillTool(
       const name = normalizeSecretName(String(args.name || ""));
       if (!name) return err("Secret name is required.");
 
-      const ref = typeof args.ref === "number" ? args.ref : undefined;
+      const ref = refArgument(args);
+      if (Number.isNaN(ref)) return err("'ref' must be a number from the snapshot.");
       const selector = args.selector ? String(args.selector) : undefined;
       if (ref === undefined && !selector) {
         return err("Provide `ref` (from a recent snapshot) or `selector` (CSS).");

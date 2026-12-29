@@ -45,6 +45,7 @@ import { andList } from "../../tool-execution/ask-texts.js";
 import { quotedName, shownName } from "../../tool-execution/card-words.js";
 import { cardName, visibleName } from "./card-name.js";
 import { parseKeyPress } from "../../browser/key-press.js";
+import { refArgument } from "../../browser/ref-argument.js";
 import { COMMIT_KINDS, type CommitKind } from "./commit-names.js";
 import { answeredInInbox, rememberWaiting, siteNameOf, type Beside } from "./money-ask.js";
 import { amongAlike, pageOf } from "../../browser/single-press.js";
@@ -101,10 +102,10 @@ function readsWhole(name: string): boolean {
 /** The page with a ref it no longer lists standing for the control a click on
  *  that number finds again and presses. */
 export function withRecovered(args: Record<string, unknown>, look: AgentLook): PageLook {
-  if (args.ref === undefined || args.ref === null) return look;
+  const id = refArgument(args);
+  if (id === undefined) return look;
   return async () => {
     const seen = await look();
-    const id = Number(args.ref);
     const now = seen.currentRefs.some((r) => r.id === id) ? undefined : seen.resolveRef?.(id);
     return now ? { ...seen, currentRefs: [...seen.currentRefs, { ...now, id }] } : seen;
   };
@@ -155,8 +156,9 @@ async function commitsOf(action: string, args: Record<string, unknown>, look: Pa
     const names = [...new Set(listed.filter(({ kind }) => kind === first[0].kind).map(({ label }) => label))];
     return first.map(({ kind }) => ({ kind, label: names.slice(0, 3).join(" or ") }));
   }
-  if (action === "click" && args.ref !== undefined && args.ref !== null) {
-    return commitsOfControl((await look()).currentRefs.find((r) => r.id === Number(args.ref)));
+  const ref = refArgument(args);
+  if (action === "click" && ref !== undefined) {
+    return commitsOfControl((await look()).currentRefs.find((r) => r.id === ref));
   }
   const said = commitOfWords(action, args);
   const target = action === "click" || action === "click_text" || action === "act" ? pressTargetOf(action, args) : null;
@@ -166,7 +168,7 @@ async function commitsOf(action: string, args: Record<string, unknown>, look: Pa
 
 /** The same of a control that a call takes, found or about to be pressed. */
 function commitsOfTaken(action: string, args: Record<string, unknown>, control: ControlFacts): Commit[] {
-  const byName = action === "click_text" || action === "press" || (args.ref !== undefined && args.ref !== null);
+  const byName = action === "click_text" || action === "press" || refArgument(args) !== undefined;
   return commitsOfControl(control).map(({ kind, label }) => ({ kind, label: cardName(label) }))
     // An instruction and a selector go by their words for a form: accepting
     // cookies or applying a filter that way is not asked about.
@@ -310,7 +312,7 @@ export async function agentCommitGate(
   // find another. A number of the list is the control's of that name, as far as the
   // list has the name.
   const control = await controlOfCall(action, args, page, reads);
-  const byNumber = args.ref !== undefined && args.ref !== null;
+  const byNumber = refArgument(args) !== undefined;
   const named = JSON.stringify([pageOf(pageUrl), byNumber ? null : [says.label, control?.name ?? null], control?.wholeName ?? null, control?.mark ?? null, control ? amongAlike(control) : null]);
   if (answeredInInbox("commit", { args, sessionId }, says.asks, named)) { yes(); return null; }
   if (!onEvent || unattendedCall(args)) {

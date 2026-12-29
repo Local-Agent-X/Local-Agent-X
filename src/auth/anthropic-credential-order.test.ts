@@ -28,6 +28,7 @@ vi.mock("./storage.js", () => {
   let stored: unknown = null;
   return {
     readProviderCredentials: () => stored,
+    borrowsSignIn: () => false,
     writeProviderCredentials: (_p: string, v: unknown) => { stored = v; },
     __set: (v: unknown) => { stored = v; },
   };

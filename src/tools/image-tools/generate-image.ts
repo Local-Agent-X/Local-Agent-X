@@ -10,25 +10,16 @@ import { noFreeMediaMessage, paidMediaApisAllowed } from "./paid-media.js";
 import { CODEX_IMAGE_MODEL } from "../../codex-client/images.js";
 import { sessionIdOf } from "../../tool-execution/internal-args.js";
 import { readErrorBody } from "../../provider-error.js";
+import { aspectArg, promptWithShape, sizeLine, xaiAspectOf, type Shape } from "./picture-size.js";
 
 /** Stable Diffusion server URL — configurable via config.sdServerUrl */
 function getSDServerUrl(): string { return getRuntimeConfig().sdServerUrl; }
-
-/** Map LAX-style aspect (square/landscape/portrait) → xAI aspect ratio string. */
-function xaiAspectRatio(aspect?: string): string {
-  switch ((aspect || "").toLowerCase()) {
-    case "landscape": case "16:9": return "16:9";
-    case "portrait":  case "9:16": return "9:16";
-    case "4:3": case "3:4": case "3:2": case "2:3": return aspect as string;
-    default: return "1:1";
-  }
-}
 
 /** Generate image via xAI Grok Imagine. */
 async function generateViaXai(
   prompt: string,
   apiKey: string,
-  aspect?: string,
+  asked: Shape | undefined,
   quality?: boolean,
 ): Promise<ToolResult> {
   const res = await canonicalFetch("https://api.x.ai/v1/images/generations", {
@@ -37,7 +28,7 @@ async function generateViaXai(
     body: JSON.stringify({
       model: quality ? "grok-imagine-image-quality" : "grok-imagine-image",
       prompt,
-      aspect_ratio: xaiAspectRatio(aspect),
+      aspect_ratio: asked ? xaiAspectOf(asked) : "1:1",
       resolution: "1k",
     }),
     timeoutMs: 60_000,
@@ -71,6 +62,7 @@ async function generateViaXai(
   return okWithImage(
     `Image generated via Grok Imagine!\n` +
     `Prompt: ${prompt}\n` +
+    `${await sizeLine(buffer, { asked })}\n` +
     `Saved: ${savePath}\n` +
     `View: /images/${filename}`,
     { b64: buffer.toString("base64"), path: savePath, question: `Generated image: ${prompt}` },
@@ -78,7 +70,7 @@ async function generateViaXai(
 }
 
 /** Generate image via OpenAI DALL-E API */
-async function generateViaOpenai(prompt: string, apiKey: string): Promise<ToolResult> {
+async function generateViaOpenai(prompt: string, apiKey: string, asked: Shape | undefined): Promise<ToolResult> {
   const res = await canonicalFetch("https://api.openai.com/v1/images/generations", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
@@ -109,6 +101,7 @@ async function generateViaOpenai(prompt: string, apiKey: string): Promise<ToolRe
   return okWithImage(
     `Image generated via DALL-E!\n` +
     `Prompt: ${prompt}\n` +
+    `${await sizeLine(buffer, { asked })}\n` +
     `Saved: ${savePath}\n` +
     `View: /images/${filename}`,
     { b64: buffer.toString("base64"), path: savePath, question: `Generated image: ${prompt}` },
@@ -116,8 +109,8 @@ async function generateViaOpenai(prompt: string, apiKey: string): Promise<ToolRe
 }
 
 /** Generate via the ChatGPT subscription (the Codex backend's image route). */
-async function generateViaCodex(prompt: string, token: string): Promise<ToolResult> {
-  const out = await requestCodexImage(token, prompt);
+async function generateViaCodex(prompt: string, token: string, asked: Shape | undefined): Promise<ToolResult> {
+  const out = await requestCodexImage(token, promptWithShape(prompt, asked));
   if ("result" in out) return out.result;
   const imagesDir = workspaceDir("images");
   if (!existsSync(imagesDir)) mkdirSync(imagesDir, { recursive: true });
@@ -128,6 +121,7 @@ async function generateViaCodex(prompt: string, token: string): Promise<ToolResu
   return okWithImage(
     `Image generated via ChatGPT (${CODEX_IMAGE_MODEL})!\n` +
     `Prompt: ${prompt}\n` +
+    `${await sizeLine(out.buffer, { asked })}\n` +
     `Saved: ${savePath}\n` +
     `View: /images/${filename}`,
     { b64: out.buffer.toString("base64"), path: savePath, question: `Generated image: ${prompt}` },
@@ -172,7 +166,7 @@ export const generateImageTool: ToolDefinition = {
       },
       aspect: {
         type: "string",
-        description: "Aspect ratio for xAI Grok Imagine: square (1:1), landscape (16:9), portrait (9:16), 4:3, 3:4, 3:2, 2:3. Default square.",
+        description: "Aspect ratio: square (1:1), landscape (16:9), portrait (9:16), 4:3, 3:4, 3:2, 2:3. Grok and ChatGPT keep to it (Grok's default is square); DALL-E makes squares only, and local SD takes width and height. The result says the size that came back.",
       },
       quality: {
         type: "boolean",
@@ -195,15 +189,16 @@ export const generateImageTool: ToolDefinition = {
       return err(`${mediaProviderLabel(provider)} isn't connected — connect it in Settings, or omit the provider override to use the default.`);
     }
 
+    const asked = aspectArg(args.aspect);
     if (provider === "xai" && apiKey) {
-      try { return withMediaNote(await generateViaXai(prompt, apiKey, args.aspect as string | undefined, Boolean(args.quality)), note); }
+      try { return withMediaNote(await generateViaXai(prompt, apiKey, asked, Boolean(args.quality)), note); }
       catch (e) { return mediaCallFailed(e, "xAI image generation failed"); }
     }
 
-    if (provider === "codex" && apiKey) return withMediaNote(await generateViaCodex(prompt, apiKey), note);
+    if (provider === "codex" && apiKey) return withMediaNote(await generateViaCodex(prompt, apiKey, asked), note);
 
     if (provider === "openai" && apiKey) {
-      try { return withMediaNote(await generateViaOpenai(prompt, apiKey), note); }
+      try { return withMediaNote(await generateViaOpenai(prompt, apiKey, asked), note); }
       catch (e) { return mediaCallFailed(e, "OpenAI image generation failed"); }
     }
 

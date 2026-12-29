@@ -42,3 +42,10 @@ export function decodeShellEscapes(command: string): string {
     .replace(ANSI_C_SPAN, (_, body: string) => asWord(decodeShellEscapes(decodeAnsiC(body))))
     .replace(BARE_ESCAPE, (_, esc: string) => String.fromCharCode(parseInt(esc.slice(1), 16)));
 }
+
+/** A word as a command that reads C escapes itself takes it (printf's format,
+ *  `echo -e`): a backslash and `n` is a newline; an escape not listed stays as
+ *  written. */
+export function readCEscapes(word: string): string {
+  return word.replace(/\\([ntrabfveE\\])/g, (whole, esc: string) => C_ESCAPES[esc] ?? whole);
+}

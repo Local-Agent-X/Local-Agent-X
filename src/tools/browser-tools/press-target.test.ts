@@ -20,6 +20,11 @@ describe("what a browser call presses", () => {
     expect(pressTargetOf("press", { key }) !== null).toBe(presses);
   });
 
+  it("a blank ref beside a selector is judged by the selector, the control the click presses", () => {
+    expect(pressTargetOf("click", { ref: 0, selector: "#place-order" })).toEqual({ by: "selector", selector: "#place-order" });
+    expect(pressTargetOf("click", { ref: 9, selector: "#place-order" })).toEqual({ by: "ref", ref: 9, controlOnly: false });
+  });
+
   it("finds an English order button pressed by those keys, or by an action aimed at a field", async () => {
     const look = async () => ({ currentRefs: [{ id: 1, name: "Order notes", tag: "INPUT", type: "text", role: "textbox", ids: { id: "place-order-notes" } }, { id: 9, name: "Place your order", tag: "BUTTON", type: "submit", role: "button" }] as never });
     const orderPage = async () => ({ currentRefs: [{ id: 9, name: "Place your order" }] as never });

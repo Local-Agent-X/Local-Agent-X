@@ -12,6 +12,7 @@ vi.mock("../canonical-loop/index.js", () => ({ readOpMessages: (id: string) => r
 
 const { questionTurnGate, isQuestionOnlyTurn, allowedWhileAnswering } = await import("./question-turn-gate.js");
 const { createContext } = await import("./context.js");
+const { isReadOnlyCall } = await import("../tool-registry.js");
 const { MID_TURN_TEXT_PREFIX } = await import("../canonical-loop/public/message-ids.js");
 type Security = Parameters<typeof createContext>[0]["security"];
 
@@ -164,6 +165,20 @@ describe("question-turn gate", () => {
     // "You see that folder that's open called PJ Docs?" had its window list refused (2026-12-18).
     for (const action of ["windows", "controls", "zoom", "screen_size", "position"]) expect(allowedWhileAnswering("computer", { action }), action).toBe(true);
     for (const action of ["click", "type", "press", "switch_to", "open_app", "scroll"]) expect(allowedWhileAnswering("computer", { action }), action).toBe(false);
+  });
+});
+
+describe("a call that is part of the answer", () => {
+  it("runs on a question: a look at the screen, a card, a file's rendering, a skill read", () => {
+    for (const [name, args] of [["screen_capture", {}], ["camera_capture", {}], ["show_card", { title: "x" }], ["preview_document", { file_path: "a.docx" }],
+      ["android", { action: "screenshot" }], ["ios", { action: "screenshot" }], ["protocol", { action: "get", params: { name: "x" } }]] as const) {
+      expect(allowedWhileAnswering(name, args), name).toBe(true);
+    }
+  });
+
+  it("does not become a read elsewhere: a personal agent still asks before it looks at the screen", () => {
+    expect(isReadOnlyCall("screen_capture", {})).toBe(false);
+    expect(isReadOnlyCall("android", { action: "screenshot" })).toBe(false);
   });
 });
 

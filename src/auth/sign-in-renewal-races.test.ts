@@ -23,6 +23,7 @@ process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-sign-in-races-"));
 const stores = vi.hoisted(() => new Map<string, unknown>());
 vi.mock("./storage.js", () => ({
 	readProviderCredentials: (_path: string, scope: string) => stores.get(scope) ?? null,
+	borrowsSignIn: () => false,
 	writeProviderCredentials: (_path: string, scope: string, value: unknown) => { stores.set(scope, value); },
 }));
 const noteSignInLost = vi.hoisted(() => vi.fn());

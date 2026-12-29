@@ -147,12 +147,14 @@ having been started:
 |---|---|
 | asked, `ask_user` | the call succeeded, so the user was shown the question |
 | asked, `wrap_up` | a closing recap that succeeded and carried an `ask` |
-| asked, `prose` | no closing tool, and the last line of the final text ends in a question mark. The only heuristic |
+| asked, `prose` | no closing tool, and a sentence of the final text ends in a question mark (code aside): anywhere in it when the turn did no work, in its last paragraph when it did. The only heuristic |
 | refused | `ask_user` was called, `src/tools/ask-user-tool.ts` refused it because nothing had been built yet, and the turn ended with no question. The user never saw it |
 | none | no question was delivered or refused |
 
-A question followed by a list of options is not counted as prose; those turns are
-counted as "unclassified" in the summary so they can be read by hand. "Before any
+The question need not be the reply's last sentence: one followed by what the answer
+is for, or by a list of options, counts. After a turn that did work, a question
+mark in an earlier paragraph only is not counted as prose; those turns are counted
+as "unclassified" in the summary so they can be read by hand. "Before any
 work" is the product's own measure, the one that decides whether `ask_user` is
 refused: any shell command that ran counts as work.
 

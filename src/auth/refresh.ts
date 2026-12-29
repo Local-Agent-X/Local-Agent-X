@@ -18,6 +18,7 @@ import { loadAnthropicTokens, refreshAnthropicTokens } from "./anthropic.js";
 import { clearXaiTokensIfStill, loadXaiTokens, refreshXaiTokens } from "./xai.js";
 import { ENDING_LIFETIME_MS, noteSignInEnding, noteSignInHealthy, noteSignInLost, type SignInProvider } from "./sign-in-notice.js";
 import { isLocalOnlyMode, registerLocalOnlyTeardown } from "../local-only-policy.js";
+import { borrowsASignIn } from "./storage.js";
 
 import { createLogger } from "../logger.js";
 import { refreshFailureSays } from "../provider-error.js";
@@ -74,6 +75,8 @@ interface RefreshTarget<T> {
  *  flight, and the token that failed is then simply old. */
 async function tickTarget<T>(t: RefreshTarget<T>): Promise<void> {
   if (isLocalOnlyMode()) return;
+  // A borrowed sign-in is its owner's to renew (storage.ts borrowsSignIn).
+  if (borrowsASignIn()) return;
   const tokens = t.load();
   if (!tokens) return;
   const refreshToken = t.refreshTokenOf(tokens);

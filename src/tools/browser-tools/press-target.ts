@@ -6,6 +6,7 @@
  */
 import type { DurableRef } from "../../browser/observation-types.js";
 import { parseKeyPress } from "../../browser/key-press.js";
+import { refArgument } from "../../browser/ref-argument.js";
 import { sealedTable } from "./action-tables.js";
 
 export type PressTarget =
@@ -20,13 +21,15 @@ export type PressTarget =
   | { by: "script"; script: string };
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
-const hasRef = (args: Record<string, unknown>): boolean => args.ref !== undefined && args.ref !== null;
-const fieldRef = (args: Record<string, unknown>): PressTarget | null =>
-  hasRef(args) ? { by: "ref", ref: Number(args.ref), controlOnly: true } : null;
+const fieldRef = (args: Record<string, unknown>): PressTarget | null => {
+  const ref = refArgument(args);
+  return ref === undefined ? null : { by: "ref", ref, controlOnly: true };
+};
 
 const PRESSES: Readonly<Record<string, (args: Record<string, unknown>) => PressTarget | null>> = {
   click: (args) => {
-    if (hasRef(args)) return { by: "ref", ref: Number(args.ref), controlOnly: false };
+    const ref = refArgument(args);
+    if (ref !== undefined) return { by: "ref", ref, controlOnly: false };
     const selector = text(args.selector);
     return selector ? { by: "selector", selector } : null;
   },

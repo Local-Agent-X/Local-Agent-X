@@ -21,9 +21,23 @@ export interface MoneyAsker {
   args: Record<string, unknown>;
   sessionId: string;
   onEvent: ((e: { type: string; [k: string]: unknown }) => void) | undefined;
-  /** What the page says of the payment a press on this button makes, as
-   *  sentences for the card; absent where the card leaves it to the page. */
-  stated?: (button: string) => Promise<string>;
+  /** What the page says of the payment, for a card that says it; absent where the
+   *  card leaves it to the page. */
+  stated?: StatedPayment;
+}
+
+/** What a page says of a payment: for the card, and `exactly`, the amount, the
+ *  payee and the purpose alone, to tell one payment from another. */
+export interface StatedNow { says: string; exactly: string }
+
+/** One call's reading of it (stated-payment.ts). */
+export interface StatedPayment {
+  read(button: string): Promise<StatedNow>;
+  /** The owner said yes to this payment, on a button of this name. */
+  agree(button: string, stated: StatedNow): void;
+  /** Whether what the page said right before the press (`raw`, press-guard.ts) is
+   *  another payment than the one agreed to. */
+  changed(raw: string | undefined): boolean;
 }
 
 /** What stands on a money card beside the money. */
@@ -84,27 +98,33 @@ export async function askForMoney({ args, sessionId, onEvent }: MoneyAsker, q: M
   );
 }
 
-/** What an inbox item asked about: the call, and the press and payment it named.
- *  A yes given after a restart finds none here and is asked again. */
+/** What an inbox item asked about: the gate that asked and the call, and the
+ *  press, page or payment the item named. */
 const waiting = new Map<string, string>();
 const MOST_WAITING = 500;
 
-function callKey({ args, sessionId }: MoneyAsker): string {
+type Asking = Pick<MoneyAsker, "args" | "sessionId">;
+function callKey(gate: string, { args, sessionId }: Asking): string {
   const given = Object.entries(withoutInternalArgs(args)).sort(([a], [b]) => (a < b ? -1 : 1));
-  return JSON.stringify([sessionId, given]);
+  return JSON.stringify([gate, sessionId, given]);
 }
 
-function rememberWaiting(call: string, press: string): void {
+export function rememberWaiting(gate: string, asking: Asking, named: string): void {
+  const call = callKey(gate, asking);
   waiting.delete(call);
-  waiting.set(call, press);
+  waiting.set(call, named);
   if (waiting.size > MOST_WAITING) waiting.delete(waiting.keys().next().value!);
 }
 
-/** The yes from the inbox to this very press, taken once. */
+/** What the item this call left in the inbox named; undefined when none is known
+ *  (the app was restarted since). */
+export const namedInInbox = (gate: string, asking: Asking): string | undefined => waiting.get(callKey(gate, asking));
+
+/** The yes from the inbox to this very press, taken once. One whose item is not
+ *  known any more is asked again. */
 function answeredInInbox(asker: MoneyAsker, asks: readonly AskRecord[], press: string): boolean {
-  const call = callKey(asker);
-  if (waiting.get(call) !== press || userGrantOf(asker.args, asks) === undefined) return false;
-  waiting.delete(call);
+  if (namedInInbox("money", asker) !== press || userGrantOf(asker.args, asks) === undefined) return false;
+  waiting.delete(callKey("money", asker));
   return true;
 }
 
@@ -116,21 +136,24 @@ export const keptChanging = (): ToolResult => blocked("BLOCKED: the page kept ch
   layer: "browser-purchase", browserStatus: "page-changed", recovery: "Look at the page again and press the control you mean by its ref.",
 });
 
+const LEFT_TO_THE_PAGE: StatedNow = { says: "", exactly: "" };
+
 /** Ask about one press. `key` is that press and no other, `button` what it is
  *  called. Null on the owner's yes; else the result to hand back. */
 export async function askAboutPress(asker: MoneyAsker, press: { key: string; button: string }, question: (stated: string) => MoneyQuestion): Promise<ToolResult | null> {
-  const read = async (): Promise<string> => await asker.stated?.(press.button) ?? "";
+  const read = async (): Promise<StatedNow> => await asker.stated?.read(press.button) ?? LEFT_TO_THE_PAGE;
   let stated = await read();
   for (let cards = 0; cards < MOST_CARDS; cards++) {
-    const asked = question(stated), exactly = JSON.stringify([press.key, stated]);
-    if (answeredInInbox(asker, asked.asks, exactly)) return null;
+    const asked = question(stated.says), exactly = JSON.stringify([press.key, stated.exactly]);
+    const yes = (): null => { asker.stated?.agree(press.button, stated); return null; };
+    if (answeredInInbox(asker, asked.asks, exactly)) return yes();
     const no = await askForMoney(asker, asked);
     if (no) {
-      if (no.metadata?.needsUser) rememberWaiting(callKey(asker), exactly);
+      if (no.metadata?.needsUser) rememberWaiting("money", asker, exactly);
       return no;
     }
     const now = await read();
-    if (now === stated) return null;
+    if (now.exactly === stated.exactly) return yes();
     stated = now;
   }
   return keptChanging();

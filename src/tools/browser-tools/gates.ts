@@ -31,8 +31,8 @@ import { RESET_ACTIONS, TRACKED_ACTIONS, READ_ONLY_ACTIONS, HUMAN_VERIFICATION_B
 import { decisionRequiresPrompt, getRiskDecision, workOfArgs } from "../../approval-decision.js";
 import type { SensitivePageCategory } from "../../browser/sensitive-pages.js";
 import type { ToolRisk } from "../../autonomy/risk.js";
-import { siteNameOf } from "./money-ask.js";
-import { clicksOneControl } from "./pressed-control.js";
+import { namedInInbox, rememberWaiting, siteNameOf, type StatedPayment } from "./money-ask.js";
+import { clicksOneControl, pressesByKey } from "./pressed-control.js";
 import { createLogger } from "../../logger.js";
 import { commandGrantOf, toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
 
@@ -93,7 +93,7 @@ export async function runPreDispatchGates(
   sessionId: string,
   onEvent: ((e: { type: string; [k: string]: unknown }) => void) | undefined,
   /** What the page says of a payment, for a personal agent's card. */
-  stated?: (button: string) => Promise<string>,
+  stated?: StatedPayment,
 ): Promise<PreDispatchOutcome> {
   const halt = (result: ToolResult): PreDispatchOutcome => ({ kind: "halt", result });
   const nobodyToAsk = !onEvent || unattendedCall(args);
@@ -159,9 +159,14 @@ export async function runPreDispatchGates(
       // company's page is about money, so in command it still asks.
       const asks = pageDecision.unlocksRead ? CARD : [profileAsk(sensitivePageRisk(pageDecision.category))];
       const paying = stated !== undefined && strongestConsent(asks) === "money";
-      if (paying && clicksOneControl(action, args)) return { kind: "proceed", grantedReadUrl: null, yesOnSite: null, moneyPress: `it is on a ${pageDecision.category} page` };
-      const payment = paying ? ` ${await stated("")}` : "";
-      if (!grantedFor(asks)) {
+      if (paying && (clicksOneControl(action, args) || pressesByKey(action, args))) return { kind: "proceed", grantedReadUrl: null, yesOnSite: null, moneyPress: `it is on a ${pageDecision.category} page` };
+      const now = paying ? await stated.read("") : undefined;
+      const payment = now ? ` ${now.says}` : "";
+      // The item in the inbox named a page, and what it says of a payment.
+      const asking = { args, sessionId }, named = JSON.stringify([pageDecision.page, now?.exactly ?? ""]);
+      const another = userGrantOf(args, asks) !== undefined && (namedInInbox("page", asking) ?? named) !== named;
+      if (another || !grantedFor(asks)) {
+        if (nobodyToAsk) rememberWaiting("page", asking, named);
         if (nobodyToAsk) return halt(needsUser(blocked(
           `BLOCKED: ${pageDecision.reason} Explicit approval is unavailable in this run.`,
           { layer: "browser-sensitive-page", browserStatus: "approval-required", category: pageDecision.category, recovery: "This run cannot ask the user. Tell them what you need to do on this page; they can do it, or approve it when they next chat with you." },
@@ -181,6 +186,7 @@ export async function runPreDispatchGates(
           { layer: "browser-sensitive-page", browserStatus: "declined", category: pageDecision.category },
         ));
       }
+      if (now) stated?.agree("", now);
       // Ask-level secret READ approved: the dispatch tail below runs
       // inside the read-grant async context for exactly this page
       // URL, covering the post-dispatch stub backstop too — approved

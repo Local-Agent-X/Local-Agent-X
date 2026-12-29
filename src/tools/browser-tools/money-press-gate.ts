@@ -28,12 +28,12 @@ import type { ControlFacts } from "../../browser/control-facts.js";
 import { paidBefore } from "../../browser/payment-memory.js";
 import { sumsIn } from "../../browser/payment-stated.js";
 import { withPressGuard, type PaymentPress } from "../../browser/press-guard.js";
-import { approvedAsNamed, isApprovedToPay, sameName, whatChanged, type CallPress } from "../../browser/single-press.js";
+import { approvedAsNamed, isApprovedToPay, pageOf, sameName, whatChanged, type CallPress } from "../../browser/single-press.js";
 import { shownName, quotedName } from "../../tool-execution/card-words.js";
 import { besideMoney, namesPaying, withRecovered, type AgentLook } from "./agent-gates.js";
 import { cardName } from "./card-name.js";
 import { askAboutPress, keptChanging, MOST_CARDS, NOTHING_BESIDE, siteNameOf, spaced, _resetWaitingPressesForTest, type Beside, type MoneyAsker, type MoneyQuestion } from "./money-ask.js";
-import { bindYes, controlOfCall, NO_READS, type PressReads } from "./pressed-control.js";
+import { bindYes, controlOfCall, NO_READS, pressesByKey, type PressReads } from "./pressed-control.js";
 import { pressTargetOf } from "./press-target.js";
 import { namesAnOrder, noteOrderClick, orderLabel, orderQuestion, purchaseGate, type OrderGate } from "./purchase-guard.js";
 
@@ -58,6 +58,9 @@ export function calledFor(action: string, args: Record<string, unknown>, control
 /** Ask for a press whose name says it pays, or say why it may not run. */
 export async function askByName(action: string, pageUrl: string, asker: MoneyAsker, look: AgentLook, reads: PressReads = NO_READS, moneyPress?: string): Promise<NamedYes | { kind: "halt"; result: ToolResult }> {
   const { args, sessionId } = asker;
+  // A key on such a page is asked about at the press, which sees what has the focus
+  // (runWithPressesJudged): asked here as well, it would be two cards.
+  if (moneyPress && pressesByKey(action, args)) return { kind: "none" };
   const beside = () => besideMoney(action, args, pageUrl, sessionId, look, reads);
   const order = await purchaseGate(action, args, pageUrl, sessionId, asker.onEvent, look, reads.find, reads.take, { stated: asker.stated, also: async () => (await beside()).also });
   if (order.kind !== "none" || !boundAgentBrowser(sessionId)) return order;
@@ -67,8 +70,8 @@ export async function askByName(action: string, pageUrl: string, asker: MoneyAsk
   const why = label === null ? null : moneyPress ?? await whyItPays(asker, pageUrl, pays !== null, look);
   if (label === null || !why) return order;
   const site = siteNameOf(pageUrl);
-  const yes = await bindYes(action, args, withRecovered(args, look), reads, true);
-  const no = await askAboutPress(asker, { key: JSON.stringify(["pay", site, label]), button: label }, (stated) => questionFor(label, site, why, action, { stated, also }));
+  const yes = await bindYes(action, args, withRecovered(args, look), reads, true, { url: pageUrl, label });
+  const no = await askAboutPress(asker, { key: JSON.stringify(["pay", pageOf(pageUrl), label]), button: label }, (stated) => questionFor(label, site, why, action, { stated, also }));
   if (no) return { kind: "halt", result: no };
   yes();
   return { kind: "pay", site, label };
@@ -142,23 +145,26 @@ export async function runWithPressesJudged(action: string, asker: MoneyAsker, pa
   /** The press the owner said yes to at the page: from then on, that one alone. */
   let yes: PaymentPress | undefined;
   /** Whether the card shown before the action was about this press. */
-  const onCard = (press: Pick<PaymentPress, "controls">): boolean =>
-    yes === undefined && (isApprovedToPay(press.controls) ?? (named.kind !== "none" && isCalled(press, named.label)));
-  const cleared = (press: PaymentPress): boolean => press.key === yes?.key
+  const onCard = (press: Pick<PaymentPress, "controls" | "pageUrl">): boolean =>
+    yes === undefined && (isApprovedToPay(press.controls, press.pageUrl) ?? (named.kind !== "none" && isCalled(press, named.label)));
+  // Whichever yes it was, it was to the payment the card showed.
+  const otherPayment = (stated: string | undefined): boolean => asker.stated?.changed(stated) ?? false;
+  const cleared = (press: PaymentPress): boolean => !otherPayment(press.stated) && (press.key === yes?.key
     || (page.yesOnSite !== null && siteNameOf(press.pageUrl) === page.yesOnSite)
-    || (siteNameOf(press.pageUrl) === yesSite && onCard(press));
+    || (siteNameOf(press.pageUrl) === yesSite && onCard(press)));
   const taken: NonNullable<Parameters<typeof withPressGuard>[0]["taken"]> = (press) => {
-    const changed = whatChanged(press.controls);
+    const changed = whatChanged(press.controls, press.url);
     if (changed) return changed;
+    if (otherPayment(press.stated)) return "the amount, who is paid or what for changed after your yes";
     // Which button a key presses was not known when the card was shown: an order
     // button that is not the one on it is not covered.
-    const other = named.kind === "order" && yes === undefined && namesAnOrder(press) && !onCard({ controls: press.controls ?? undefined });
+    const other = named.kind === "order" && yes === undefined && namesAnOrder(press) && !onCard({ controls: press.controls ?? undefined, pageUrl: press.url });
     return other ? `it is not the ${quotedName(named.label)} you said yes to` : null;
   };
   for (let cards = 0; cards < MOST_CARDS; cards++) {
     let out: Awaited<ReturnType<typeof withPressGuard<ToolResult>>>;
     try {
-      out = await withPressGuard({ sessionId: asker.sessionId, pageUrl: page.url, cleared, taken, saysMoney }, run);
+      out = await withPressGuard({ sessionId: asker.sessionId, pageUrl: page.url, cleared, taken, saysMoney, withStated: asker.stated !== undefined }, run);
     } catch (e) {
       // However the call ended, an order button that was pressed is remembered.
       if (named.kind === "order" && yes === undefined) noteOrderClick({ content: "", isError: true }, named, pressed());
@@ -171,7 +177,7 @@ export async function runWithPressesJudged(action: string, asker: MoneyAsker, pa
     const no = await askAboutPress(asker, { key: press.key, button: press.label || called }, (stated) => questionAbout(press, action, called, { stated, also }));
     if (no) return no;
     yes = press;
-    approvedAsNamed(press.controls?.[0], press.controls?.length === 0, true);
+    approvedAsNamed(press.controls?.[0], press.controls?.length === 0, true, { url: press.pageUrl });
   }
   return keptChanging();
 }

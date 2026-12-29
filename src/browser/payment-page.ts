@@ -82,6 +82,8 @@ export interface PressFacts {
   /** The control the press lands on, as the snapshot names one; a label comes
    *  with its field. Empty for plain text, null when it could not be read. */
   controls: ControlFacts[] | null;
+  /** What the page says of a payment (payment-stated.ts), where it was asked for. */
+  stated?: string;
 }
 
 /** What the submit of a promo code, a delivery estimate or a search is called. */
@@ -166,6 +168,7 @@ export function asPressFacts(raw: unknown): PressFacts | null {
     inert: f.inert, link: f.link === true, ownForm: f.ownForm === true, opens: f.opens === true, wallet: f.wallet === true,
     formTo: text(f.formTo), label: text(f.label), names: Array.isArray(f.names) ? f.names.map(String) : [], tag: text(f.tag), ident: text(f.ident),
     controls: Array.isArray(f.controls) ? (f.controls as ControlFacts[]).filter((c) => typeof c?.name === "string" && typeof c.tag === "string") : null,
+    ...(typeof f.stated === "string" ? { stated: f.stated } : {}),
   };
 }
 

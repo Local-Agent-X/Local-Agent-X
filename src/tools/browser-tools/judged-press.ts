@@ -7,7 +7,7 @@
  */
 import { approvedAsNamedOnly, judgedForPress } from "../../browser/single-press.js";
 import { commitAsksFor, paysFor } from "./agent-gates.js";
-import { controlOfCall, type PressReads } from "./pressed-control.js";
+import { controlOfCall, pressesByKey, type PressReads } from "./pressed-control.js";
 import { pressTargetOf } from "./press-target.js";
 import { orderAsksFor } from "./purchase-guard.js";
 import type { PageLook } from "./unread-button.js";
@@ -16,10 +16,12 @@ export async function judgeWhatIsPressed(
   action: string, args: Record<string, unknown>, on: { url: string; sessionId: string }, look: PageLook, reads: PressReads,
 ): Promise<void> {
   const target = pressTargetOf(action, args);
-  // After a yes the press is bound to the control it was given for.
-  if (!target || target.by === "focus" || target.by === "script" || approvedAsNamedOnly()) return;
+  // After a yes the press is bound to the control it was given for; what comes in
+  // the place of one that was not known then is judged like any other.
+  const afterYes = approvedAsNamedOnly();
+  if ((!target || target.by === "focus" || target.by === "script") && !(afterYes && pressesByKey(action, args))) return;
   const { page } = await look();
-  const judged = await controlOfCall(action, args, look, reads);
+  const judged = afterYes ? null : await controlOfCall(action, args, look, reads);
   judgedForPress(judged,
     (control) => commitAsksFor(action, args, control, on.url, on.sessionId, page),
     (control) => orderAsksFor(action, args, control, page, on.url) || paysFor(action, args, control, on.url, on.sessionId));

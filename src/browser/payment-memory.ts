@@ -34,6 +34,7 @@
  */
 import type { Page } from "playwright";
 import { registrableDomain } from "./registrable-domain.js";
+import { resolveBrowserSessionId } from "./session-owner-registry.js";
 import { isPublicPageOfCompany } from "../net/payment-companies.js";
 import { cardPageReason, isOwnApp, moneyPageReason, pageKeyOf, type PageReasons, type PressFacts } from "./payment-page.js";
 import type { TabStep } from "./isolated-read.js";
@@ -92,9 +93,17 @@ function siteOf(url: string): string {
   try { const { hostname, host } = new URL(url); return isOwnApp(url) ? host : registrableDomain(hostname) ?? hostname; } catch { return ""; }
 }
 
+/** A session, and the one whose browser it drives: a chat's workers press in its
+ *  tabs, so what one of them paid is under way for all of them, at once. */
+const sharingBrowser = (sessionId: string): Set<string> => new Set([sessionId, resolveBrowserSessionId(sessionId)]);
+
 function noteSite(sessionId: string, url: string, why: Why): void {
   const site = siteOf(url);
   if (!site) return;
+  for (const each of sharingBrowser(sessionId)) noteFor(each, site, why);
+}
+
+function noteFor(sessionId: string, site: string, why: Why): void {
   const sites = paymentSites.get(sessionId) ?? new Map<string, { why: Why; at: number }>();
   putLast(sites, site, { why, at: Date.now() }, MOST_SITES);
   putLast(paymentSites, sessionId, sites, MOST_SESSIONS);
@@ -102,8 +111,9 @@ function noteSite(sessionId: string, url: string, why: Why): void {
 
 /** What this session already saw the site of `url` do with a payment, or null. */
 export function paidBefore(sessionId: string, url: string): string | null {
-  const site = siteOf(url), past = paymentSites.get(sessionId)?.get(site);
-  return past && Date.now() - past.at < AFTER_CARD_MS ? `${site} ${past.why} in this session a short while ago` : null;
+  const site = siteOf(url);
+  const past = [...sharingBrowser(sessionId)].map((id) => paymentSites.get(id)?.get(site)).find((one) => one && Date.now() - one.at < AFTER_CARD_MS);
+  return past ? `${site} ${past.why} in this session a short while ago` : null;
 }
 
 /** A chat that goes on from another, a linked chat and a worker keep asking where

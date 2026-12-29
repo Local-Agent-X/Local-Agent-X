@@ -27,6 +27,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Page } from "playwright";
 import { beginsPayment, pageKeyOf, paymentPressReason, type PressFacts } from "./payment-page.js";
 import { notePage, notePaymentBegun, noteSteps, OPENER_STEP, openerOf, pageUnread, _resetPaymentMemoryForTest } from "./payment-memory.js";
+import { PAYMENT_STATED_SCRIPT } from "./payment-stated.js";
 import { pressOnFocus, type PressHow, type PressRead } from "./payment-page-script.js";
 import { tabAddress, tabSteps, readPage, readView, type TabStep } from "./isolated-read.js";
 import type { KeyPress } from "./key-press.js";
@@ -50,6 +51,8 @@ export interface PaymentPress {
   key: string;
   /** The control as the snapshot names one; absent when it could not be read. */
   controls?: ControlFacts[];
+  /** What the page said of the payment in the read that judged the press. */
+  stated?: string;
 }
 
 export interface PressGuard {
@@ -60,7 +63,10 @@ export interface PressGuard {
   cleared: (press: PaymentPress) => boolean;
   /** Whether what the press lands on is still what it was meant for. Throws when
    *  it may not be pressed at all; a reason to ask when it might pay. */
-  taken?: (press: Pick<PaymentPress, "label" | "ident" | "names"> & { controls: ControlFacts[] | null }) => string | null;
+  taken?: (press: Pick<PaymentPress, "label" | "ident" | "names" | "stated"> & { url: string; controls: ControlFacts[] | null }) => string | null;
+  /** The card said what the page says of the payment: read it again, in the very
+   *  look that judges the press. */
+  withStated?: boolean;
   /** Whether a dialog's own words are about paying. */
   saysMoney?: (message: string) => boolean;
 }
@@ -150,6 +156,9 @@ async function stepsTo(tab: Page | string): Promise<TabStep[]> {
   return [{ id: OPENER_STEP, url: await tabAddress(opener), led: false, now: false }, { ...steps[0], led: true }, ...steps.slice(1)];
 }
 
+/** The read with what the page says of the payment, as it is at that moment. */
+const andStated = (read: PressRead): PressRead => `(keep) => { const facts = (${read})(keep); try { facts.stated = ${PAYMENT_STATED_SCRIPT}; } catch (e) { facts.stated = ""; } return facts; }`;
+
 /** Judge the press about to be made in `tab`; `read` reads what it lands on.
  *  Returns when it may be made, throws PressStopped when not. A click that
  *  only puts the cursor where text is about to be typed (`toType`) is no
@@ -172,7 +181,7 @@ async function judgePress(tab: Page | string, read: () => Promise<PressFacts | n
   const why = [another, paymentPressReason(facts, known)].filter(Boolean).join(", and ");
   if (!why) return;
   settle(state, {
-    label: facts.label, names: facts.names, why, pageUrl: facts.url, ident: facts.ident, ...(facts.controls ? { controls: facts.controls } : {}),
+    label: facts.label, names: facts.names, why, pageUrl: facts.url, ident: facts.ident, ...(facts.controls ? { controls: facts.controls } : {}), ...(facts.stated === undefined ? {} : { stated: facts.stated }),
     key: JSON.stringify([pageKeyOf(facts.url), facts.tag, facts.ident, facts.label, facts.formTo, facts.pressedFrame]),
   });
   if (beginsPayment(facts)) notePaymentBegun(state.sessionId, facts.url);
@@ -191,12 +200,14 @@ export async function noteFill(tab: Page | string): Promise<void> {
 
 /** Judge a press in the in-app view. */
 export async function guardViewPress(viewId: string, read: PressRead, toType = false): Promise<void> {
-  if (active.getStore()) await judgePress(viewId, () => readView(viewId, read), toType);
+  const state = active.getStore();
+  if (state) await judgePress(viewId, () => readView(viewId, state.withStated ? andStated(read) : read), toType);
 }
 
 /** Judge a press in external Chrome's page. */
 export async function guardPagePress(page: Page, read: PressRead): Promise<void> {
-  if (active.getStore()) await judgePress(page, () => readPage(page, read));
+  const state = active.getStore();
+  if (state) await judgePress(page, () => readPage(page, state.withStated ? andStated(read) : read));
 }
 
 /** What a key does to what has focus, or null when it presses nothing. */

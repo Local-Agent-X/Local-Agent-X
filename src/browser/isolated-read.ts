@@ -156,6 +156,7 @@ async function readPress(document: PageDocument, read: PressRead, by: number, lo
   return {
     ...inside, ...joinSurfaces(surface, inside),
     url: facts.url, wallet: facts.wallet || inside.wallet,
+    ...(facts.stated === undefined ? {} : { stated: facts.stated }),
     inFrame: true, frameRead: !coming && (inside.frameRead || !inside.inFrame),
     pressedFrame: coming ? facts.pressedFrame : [inside.pressedFrame, inside.url].find((url) => moneyHostOfUrl(url)) ?? inside.url,
   };

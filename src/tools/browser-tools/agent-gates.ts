@@ -45,9 +45,10 @@ import { andList } from "../../tool-execution/ask-texts.js";
 import { quotedName, shownName } from "../../tool-execution/card-words.js";
 import { cardName, visibleName } from "./card-name.js";
 import { COMMIT_KINDS, type CommitKind } from "./commit-names.js";
-import { siteNameOf, type Beside } from "./money-ask.js";
+import { namedInInbox, rememberWaiting, siteNameOf, type Beside } from "./money-ask.js";
+import { pageOf } from "../../browser/single-press.js";
 import { isUnread, unreadControlOf } from "./unread-control.js";
-import { bindYes, bothEnds, lastWords, NO_READS, pressedControl, type PressReads, type TextLook } from "./pressed-control.js";
+import { bindYes, bothEnds, controlOfCall, lastWords, NO_READS, pressedControl, type PressReads, type TextLook } from "./pressed-control.js";
 import { isPressed, pressTargetOf } from "./press-target.js";
 import type { ControlFacts } from "../../browser/control-facts.js";
 import { langsOf, type PageLook, type SelectorLook } from "./unread-button.js";
@@ -157,7 +158,7 @@ async function commitsOf(action: string, args: Record<string, unknown>, look: Pa
 
 /** The same of a control that a call takes, found or about to be pressed. */
 function commitsOfTaken(action: string, args: Record<string, unknown>, control: ControlFacts): Commit[] {
-  const byName = action === "click_text" || (args.ref !== undefined && args.ref !== null);
+  const byName = action === "click_text" || action === "press" || (args.ref !== undefined && args.ref !== null);
   return commitsOfControl(control).map(({ kind, label }) => ({ kind, label: cardName(label) }))
     // An instruction and a selector go by their words for a form: accepting
     // cookies or applying a filter that way is not asked about.
@@ -202,11 +203,14 @@ function stillAsked(commits: Commit[], args: Record<string, unknown>, site: stri
 }
 
 const clicks = (action: string): boolean => action === "click" || action === "click_text" || action === "act";
+/** What a click presses, and a key on a control that a key presses: in a field it
+ *  is typing, and sends the form as the page's own names say. */
+const presses = (action: string, control: ControlFacts): boolean => clicks(action) || (action === "press" && isPressed(control));
 
 /** Whether this gate asks before `control` is pressed by this call: for one that
  *  came after the gate looked (browser/single-press.ts `whatChanged`). */
 export function commitAsksFor(action: string, args: Record<string, unknown>, control: ControlFacts, pageUrl: string, sessionId: string, page: PageFacts | undefined): boolean {
-  if (!boundAgentBrowser(sessionId) || !clicks(action)) return false;
+  if (!boundAgentBrowser(sessionId) || !presses(action, control)) return false;
   if (stillAsked(commitsOfTaken(action, args, control), args, siteNameOf(pageUrl), sessionId).some(({ kind }) => kind.risk !== "money")) return true;
   return !isOwnApp(pageUrl) && COMMIT_KINDS.some((kind) => asksBefore(kind, args, sessionId))
     && isPressed(control) && !control.leaves && isUnread(control.name, langsOf(control, page)) && !readsWhole(control.name);
@@ -214,7 +218,7 @@ export function commitAsksFor(action: string, args: Record<string, unknown>, con
 
 /** The same for paying, which the money gate asks about. */
 export function paysFor(action: string, args: Record<string, unknown>, control: ControlFacts, pageUrl: string, sessionId: string): boolean {
-  return !!boundAgentBrowser(sessionId) && clicks(action) && stillAsked(commitsOfTaken(action, args, control), args, siteNameOf(pageUrl), sessionId).some(({ kind }) => kind.risk === "money");
+  return !!boundAgentBrowser(sessionId) && presses(action, control) && stillAsked(commitsOfTaken(action, args, control), args, siteNameOf(pageUrl), sessionId).some(({ kind }) => kind.risk === "money");
 }
 
 /** What this agent's press would do that it asks before, for the money card:
@@ -291,9 +295,17 @@ export async function agentCommitGate(
   const says = await namedAsk(action, args, site, sessionId, page, { find, take }) ?? (isOwnApp(pageUrl) ? null : await unreadAsk(action, args, site, sessionId, page, find));
   if (!says) return null;
   // The yes is for this control: read before it is asked for, bound when it is given.
-  const yes = await bindYes(action, args, page, { find, take }, strongestConsent(says.asks) === "money");
-  if (userGrantOf(args, says.asks) !== undefined) { yes(); return null; }
+  const yes = await bindYes(action, args, page, { find, take }, strongestConsent(says.asks) === "money", { url: pageUrl, label: says.label });
+  // The item in the inbox named one control: by now a selector, words or a key may
+  // find another. A number of the list is the control's of that name, as far as the
+  // list has the name.
+  const control = await controlOfCall(action, args, page, { find, take });
+  const byNumber = args.ref !== undefined && args.ref !== null;
+  const named = JSON.stringify([pageOf(pageUrl), byNumber ? null : [says.label, control?.name ?? null], control?.wholeName ?? null, control?.mark ?? null]);
+  const inInbox = namedInInbox("commit", { args, sessionId });
+  if (userGrantOf(args, says.asks) !== undefined && (inInbox === undefined || inInbox === named)) { yes(); return null; }
   if (!onEvent || unattendedCall(args)) {
+    rememberWaiting("commit", { args, sessionId }, named);
     return needsUser(blocked(
       `BLOCKED: ${says.blocked}`,
       { layer: "browser-agent-commit", browserStatus: "approval-required", recovery: "This run cannot ask the user. Leave everything ready (the draft written, the form filled) and say in your report what is waiting; their Approve in the inbox presses it once." },

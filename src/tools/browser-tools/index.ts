@@ -135,7 +135,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
         /** A press that was sent is never reported as an action to retry. */
         const failed = (message: string): ToolResult => (pressed() === "none" ? err(message) : ok(unseenPress(null, "The page was pressed.", "unanswered")));
         /** A personal agent's money card says what the page says of the payment. */
-        const stated = boundAgentBrowser(sessionId) ? (button: string) => statedPayment(manager, button) : undefined;
+        const stated = boundAgentBrowser(sessionId) ? statedPayment(manager) : undefined;
         const dispatched = await (async (): Promise<ToolResult> => {
         if (engine && !VALID_ENGINES.includes(engine)) {
           return err(`Invalid engine: "${engine}". Must be one of: ${VALID_ENGINES.join(", ")}`);

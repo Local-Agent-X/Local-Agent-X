@@ -16,6 +16,8 @@
  */
 import type { ControlFacts } from "../../browser/control-facts.js";
 import { factsOfSelected } from "../../browser/selector-control.js";
+import { parseKeyPress } from "../../browser/key-press.js";
+import { pressingKey } from "../../browser/press-guard.js";
 import { approvedAsNamed } from "../../browser/single-press.js";
 import { actElement, parseActInstruction } from "./act-instruction.js";
 import { cardName, visibleName } from "./card-name.js";
@@ -59,6 +61,13 @@ export function clicksOneControl(action: string, args: Record<string, unknown>):
   return target.by === "text" || target.by === "selector" || (target.by === "ref" && !target.controlOnly);
 }
 
+/** Whether a call is a key that presses: Enter, Space, or one of them held with
+ *  another that sends. */
+export function pressesByKey(action: string, args: Record<string, unknown>): boolean {
+  if (action !== "press") return false;
+  try { return pressingKey(parseKeyPress(args.key)) !== null; } catch { return false; /* no key: the action refuses it, in words */ }
+}
+
 /** The control a call presses, by any of its ways; null for a key or page script,
  *  and when it cannot be told. */
 export async function controlOfCall(action: string, args: Record<string, unknown>, look: PageLook, reads: PressReads): Promise<ControlFacts | null> {
@@ -71,15 +80,18 @@ export async function controlOfCall(action: string, args: Record<string, unknown
 /** Binds a yes to the control it is for. Read before the card is shown; the
  *  function that comes back is called when the yes is given. `money`: the card
  *  said that the press may pay. A key goes to whatever has focus, which is not
- *  known here. */
-export async function bindYes(action: string, args: Record<string, unknown>, look: PageLook, reads: PressReads, money = false): Promise<() => void> {
+ *  known here: `label` is what the card names. The yes is for this page alone. */
+export async function bindYes(
+  action: string, args: Record<string, unknown>, look: PageLook, reads: PressReads, money: boolean, { url, label }: { url: string; label: string },
+): Promise<() => void> {
   const control = await controlOfCall(action, args, look, reads);
-  if (control) return () => approvedAsNamed(control, false, money);
+  if (control) return () => approvedAsNamed(control, false, money, { url });
   const target = pressTargetOf(action, args);
   const act = target?.by === "instruction" ? parseActInstruction(target.instruction, target.value) : null;
   const words = target?.by === "text" ? target.text : act?.kind === "click" ? act.target : undefined;
   // What a selector finds is nothing with a name, as far as the page can say.
-  return () => approvedAsNamed(words, target?.by !== "focus" && target?.by !== "script", money);
+  if (pressesByKey(action, args)) return () => approvedAsNamed(money ? undefined : label, false, money, { url, byKey: true });
+  return () => approvedAsNamed(words, target?.by !== "script", money, { url });
 }
 
 const LAST_WORDS_MAX = 8;

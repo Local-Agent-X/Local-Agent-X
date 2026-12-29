@@ -32,7 +32,7 @@ import { pendingDialogs } from "./dialog-queue.js";
 import type { ControlFacts } from "./control-facts.js";
 import { formatDialogs, sanitizeText } from "./observation-format.js";
 import { pressesAreJudged } from "./press-watch.js";
-import { quotedName } from "../tool-execution/card-words.js";
+import { quotedName, shownName } from "../tool-execution/card-words.js";
 
 /** What became of a press. `dialog`: it was made, and a dialog is open.
  *  `unclear`: it was sent, a dialog is open, and which came first is not known.
@@ -71,8 +71,19 @@ export function markPress(press: CallPress): void {
 
 /** What a person's yes on a card was for. No `control`: what the press takes was
  *  not known then. `plain`: it was no control, or none was found by the agent's
- *  words. `money`: they were told that it may pay. */
-interface Approved { control?: ControlFacts; plain: boolean; money: boolean }
+ *  words or its selector. `money`: they were told that it may pay. `page`: where
+ *  it was. `byKey`: a key goes to whatever has focus, and `control` is the one the
+ *  card names, not one the press was seen to take. */
+interface Approved { control?: ControlFacts; plain: boolean; money: boolean; page?: string; byKey?: boolean }
+
+/** The page a yes is for: its whole address but a place in it, which is kept where
+ *  an app holds its route there. */
+export function pageOf(url: string): string {
+  try {
+    const { origin, pathname, search, hash } = new URL(url);
+    return `${origin}${pathname}${search}${/^#!?\//.test(hash) ? hash : ""}`;
+  } catch { return url; }
+}
 
 const named = (name: string): ControlFacts => ({ name, tag: "", type: "", role: "" });
 /** What a press on it is read to land on: of a ref, itself (control-facts.ts). */
@@ -81,14 +92,14 @@ const landsOn = (control: ControlFacts): ControlFacts[] => control.pressed ?? [c
 /** Records that a person said yes to this call's press on a card. The yes was for
  *  the control named there, so none that is another is pressed for it. `control`:
  *  the one the press takes, or the words it is to be found by (`plain`). */
-export function approvedAsNamed(control?: ControlFacts | string, plain = false, money = false): void {
+export function approvedAsNamed(control?: ControlFacts | string, plain = false, money = false, on: { url?: string; byKey?: boolean } = {}): void {
   const call = currentCall.getStore();
   if (!call) return;
   const lands = typeof control === "object" ? landsOn(control) : [];
   const approved: Approved = typeof control === "object"
     ? { control: lands[0] ?? named(control.name), plain: !lands.some((one) => !one.weak), money }
     : { ...(control === undefined ? {} : { control: named(control) }), plain, money };
-  Object.assign(call, { asNamed: true, approved });
+  Object.assign(call, { asNamed: true, approved: { ...approved, ...(on.url ? { page: pageOf(on.url) } : {}), ...(on.byKey ? { byKey: true } : {}) } });
 }
 
 /** What a gate that let the call through without a card had judged (`judged`: the
@@ -119,24 +130,41 @@ const isPlain = (controls: readonly ControlFacts[]): boolean => !controls.some((
  * could not be read.
  *
  * One that is not the one the owner said yes to, or that came or changed after the
- * gates looked and they would ask about, is not pressed as it is. When it may pay
+ * gates looked and they would ask about, is not pressed as it is; nor is the same
+ * button of another page. Where the yes was given before any control was found, what
+ * is there now is judged as if it were first seen. When it may pay
  * the answer is why, and the owner is asked anew at once; any other throws
  * NotPressed, and the agent looks again (the owner, 2026-12-28).
  */
-export function whatChanged(controls: readonly ControlFacts[] | null): string | null {
+export function whatChanged(controls: readonly ControlFacts[] | null, url?: string): string | null {
   const call = currentCall.getStore();
   if (!call) return null;
   const now = controls?.[0]?.name ? `"${sanitizeText(controls[0].name)}"` : "something else";
+  const pressed = (controls ?? []).filter((one) => one.weak !== "beside");
+  const wouldAsk = (): boolean => pressed.some((one) => call.asks?.(one) || call.pays?.(one));
   if (call.asNamed) {
-    const { control, plain, money } = call.approved!;
-    if (!control || (plain && controls && isPlain(controls)) || controls?.some((one) => sameControl(control, one))) return null;
+    const { control, plain, money, page, byKey } = call.approved!;
+    const stops = (what: string): never => {
+      throw new NotPressed("changed", `Nothing was pressed: ${what}, and this would now press ${now}. ` +
+        "Look at the page again; if that is what is wanted, press it, and the user is asked anew.");
+    };
+    const yes = control?.name ? `"${sanitizeText(control.name)}"` : "it";
+    if (page && url && pageOf(url) !== page) {
+      return money ? `the page is no longer the one you said yes on (${shownName(page)})` : stops(`the browser has moved to another page since the user approved pressing ${yes}`);
+    }
+    if (!control || byKey) {
+      if (control && controls?.some((one) => sameControl(control, one))) return null;
+      // What it lands on can't be told: no more than when nothing was known.
+      const unknown = plain && controls === null;
+      if (!unknown && !wouldAsk()) return null;
+      return money ? "what it lands on was not there, or not known, when you said yes" : stops(`the user approved pressing ${yes} before what it lands on was known`);
+    }
+    if ((plain && controls && isPlain(controls)) || controls?.some((one) => sameControl(control, one))) return null;
     if (money) return control.name ? `it is no longer the ${quotedName(control.name)} you said yes to` : "it is no longer what you said yes to";
-    throw new NotPressed("changed", `Nothing was pressed: the page has changed since the user approved pressing "${sanitizeText(control.name)}", and this would now press ${now}. ` +
-      "Look at the page again; if that is what is wanted, press it, and the user is asked anew.");
+    return stops(`the page has changed since the user approved pressing "${sanitizeText(control.name)}"`);
   }
   const { judged, pays, asks } = call;
   if (!controls || (judged && controls.some((one) => sameControl(judged, one)))) return null;
-  const pressed = controls.filter((one) => one.weak !== "beside");
   if (pays && pressed.some(pays)) return "it came, or changed, just before the press, and may place an order by its name";
   if (asks && pressed.some(asks)) {
     throw new NotPressed("changed", `Nothing was pressed: this would press ${now}, which was not there${judged === undefined ? "" : ` (it was "${sanitizeText(judged.name)}")`} when the call was checked, ` +
@@ -148,9 +176,9 @@ export function whatChanged(controls: readonly ControlFacts[] | null): string | 
 /** Whether the yes to a press that may pay was to this one: the control on the
  *  card, or plain text for plain text. Null when what it was to is not known by
  *  more than the card's own words (a key goes to whatever has focus). */
-export function isApprovedToPay(controls: readonly ControlFacts[] | undefined): boolean | null {
+export function isApprovedToPay(controls: readonly ControlFacts[] | undefined, url?: string): boolean | null {
   const approved = currentCall.getStore()?.approved;
-  if (!approved?.money) return false;
+  if (!approved?.money || (approved.page && url && pageOf(url) !== approved.page)) return false;
   if (!approved.control && !approved.plain) return null;
   if (!controls) return false;
   const { control, plain } = approved;

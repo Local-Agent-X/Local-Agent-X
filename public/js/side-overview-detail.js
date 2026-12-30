@@ -58,9 +58,12 @@ function overviewContextHtml(status, opened) {
       return '<i class="ctx-part" data-ctx-part="' + esc(p.id) + '" style="width:' + ((p.tokens / whole) * 100).toFixed(2) + '%"></i>';
     }).join('') + '</div>';
   if (!parts.length) return '<div class="overview-section">' + head + '</div>';
+  // Together, so a narrow panel moves both under a long name, not one of them.
+  var figures = function (tokens) {
+    return '<span class="overview-ctx-figures"><span class="overview-muted">' + esc(formatTokens(tokens)) + ' tokens</span><span class="overview-ctx-share">' + overviewWindowShare(tokens, max) + '</span></span>';
+  };
   var row = function (id, label, tokens, extra) {
-    return '<i class="ctx-part ctx-swatch" data-ctx-part="' + esc(id) + '" aria-hidden="true"></i><span>' + esc(label) + '</span>' + (extra || '') +
-      '<span class="overview-muted">' + esc(formatTokens(tokens)) + ' tokens</span><span class="overview-ctx-share">' + overviewWindowShare(tokens, max) + '</span>';
+    return '<i class="ctx-part ctx-swatch" data-ctx-part="' + esc(id) + '" aria-hidden="true"></i><span>' + esc(label) + '</span>' + (extra || '') + figures(tokens);
   };
   var rows = parts.map(function (p) {
     var finer = overviewPartDetail((status.detail || {})[p.id] || []);
@@ -68,8 +71,7 @@ function overviewContextHtml(status, opened) {
     var open = !!(opened && opened[p.id]);
     return '<li class="overview-drop-row' + (open ? ' open' : '') + '"><button type="button" class="overview-row overview-ctx-row" data-overview-part="' + esc(p.id) + '" aria-expanded="' + open + '">' +
       row(p.id, p.label, p.tokens, overviewChevron()) + '</button>' + (open ? '<ul class="overview-ctx-finer">' + finer.map(function (r) {
-        return '<li class="overview-row"><span class="overview-ctx-name">' + esc(r.label) + '</span>' + (r.count ? '<span class="overview-count" title="How many">&#215;' + r.count + '</span>' : '') +
-          '<span class="overview-muted">' + esc(formatTokens(r.tokens)) + ' tokens</span><span class="overview-ctx-share">' + overviewWindowShare(r.tokens, max) + '</span></li>';
+        return '<li class="overview-row"><span class="overview-ctx-name">' + esc(r.label) + '</span>' + (r.count ? '<span class="overview-count" title="How many">&#215;' + r.count + '</span>' : '') + figures(r.tokens) + '</li>';
       }).join('') + '</ul>' : '') + '</li>';
   }).join('');
   return '<div class="overview-section">' + head + '<ul class="overview-ctx-parts" aria-label="What the context is spent on">' + rows +

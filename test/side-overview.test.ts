@@ -192,6 +192,10 @@ describe("the Context row", () => {
   const win = window as unknown as Record<string, unknown> & { laxOverview: { showContext: () => void; onChatChanged: () => void; refresh: () => void; onTabShown: () => void; onTabHidden: () => void } };
   const known = { known: true, percentage: 20, usedTokens: 100_000, maxTokens: 500_000, breakdown: [{ id: "messages", label: "Messages", tokens: 100_000 }], detail: { messages: [{ id: "user", label: "Your messages", tokens: 100_000, count: 1 }], tool_results: [] } };
   const asked: string[] = [];
+  /** The endpoint's next answers, one a question; the known one when none is set. */
+  const answers: Array<Promise<{ status: number; body: unknown }>> = [];
+  const contextAsks = () => asked.filter((p) => p.includes("/context"));
+  const shown = () => document.querySelector(".overview-drop")!.textContent;
   const row = () => document.querySelector<HTMLElement>("[data-overview-context]")!;
   const isOpen = () => document.querySelector(".overview-ctx-total") !== null;
   const press = (el: Element, key: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
@@ -201,9 +205,14 @@ describe("the Context row", () => {
     document.body.innerHTML = '<div id="context-bar"><button id="meter"></button></div><textarea id="msg-input"></textarea><p id="chat"></p><div id="overview-content"></div>';
     win.activeChat = { id: "chat-1" };
     win.lastContextStatus = known;
-    win.apiJson = async (path: string) => { asked.push(path); return path.includes("/context") ? known : { docs: [], processes: [] }; };
+    win.apiFetch = async (path: string) => {
+      asked.push(path);
+      const { status, body } = path.includes("/context") ? await (answers.shift() ?? { status: 200, body: known }) : { status: 200, body: { docs: [], processes: [] } };
+      return { status, ok: status < 400, json: async () => body };
+    };
+    win.apiJson = async (path: string) => (await (win.apiFetch as (p: string) => Promise<{ json: () => Promise<unknown> }>)(path)).json();
   });
-  beforeEach(() => { win.laxOverview.onChatChanged(); win.laxOverview.onTabShown(); win.laxOverview.onTabHidden(); asked.length = 0; });
+  beforeEach(() => { win.laxOverview.onChatChanged(); win.laxOverview.onTabShown(); win.laxOverview.onTabHidden(); asked.length = 0; answers.length = 0; });
 
   it("opens by a click, Enter and Space, asks the phone's endpoint, and keeps the keyboard on it", async () => {
     for (const open of [() => row().click(), () => press(row(), "Enter"), () => press(row(), " ")]) {
@@ -253,6 +262,64 @@ describe("the Context row", () => {
     expect(asked.filter((p) => p.includes("/context"))).toHaveLength(1);
     await settle();
     win.laxOverview.onTabHidden();
+  });
+
+  it("keeps the newer answer when an older one arrives after it", async () => {
+    const late: Array<(tokens: number) => void> = [];
+    const answer = () => new Promise<{ status: number; body: unknown }>((r) => late.push((usedTokens) => r({ status: 200, body: { ...known, usedTokens } })));
+    answers.push(answer(), answer());
+    win.laxOverview.onTabShown();
+    win.laxOverview.showContext();
+    win.lastContextStatus = { ...known, usedTokens: 140_000 };
+    win.laxOverview.refresh();
+    expect(contextAsks()).toHaveLength(2);
+    late[1](140_000);
+    await settle();
+    late[0](100_000);
+    await settle();
+    expect(shown()).toContain("140.0k of");
+    win.laxOverview.onTabHidden();
+  });
+
+  it("asks again when the meter moved while it was answered", async () => {
+    let late = (_: { status: number; body: unknown }) => {};
+    answers.push(new Promise((r) => { late = r; }));
+    win.laxOverview.showContext();
+    win.lastContextStatus = { ...known, usedTokens: 160_000 };
+    answers.push(Promise.resolve({ status: 200, body: { ...known, usedTokens: 160_000 } }));
+    late({ status: 200, body: known });
+    await settle();
+    expect(contextAsks()).toHaveLength(2);
+    expect(shown()).toContain("160.0k of");
+  });
+
+  it("says a chat not saved yet is not measured, and only a fault is one", async () => {
+    answers.push(Promise.resolve({ status: 404, body: { error: "Session not found: chat-1" } }));
+    win.laxOverview.showContext();
+    await settle();
+    expect(shown()).toContain("Not measured yet");
+    for (const fault of [async () => ({ status: 500, body: { error: "x" } }), async () => { throw new Error("offline"); }]) {
+      answers.push(fault());
+      win.laxOverview.showContext();
+      await settle();
+      expect(shown()).toContain("Could not read");
+    }
+  });
+
+  it("tries a failed read again when the Overview is opened again", async () => {
+    answers.push(Promise.resolve({ status: 500, body: {} }));
+    win.laxOverview.showContext();
+    await settle();
+    expect(shown()).toContain("Could not read");
+    win.laxOverview.onTabShown();
+    await settle();
+    win.laxOverview.onTabHidden();
+    expect(isOpen()).toBe(true);
+    expect(contextAsks()).toHaveLength(2);
+    win.laxOverview.onTabShown();
+    await settle();
+    win.laxOverview.onTabHidden();
+    expect(contextAsks()).toHaveLength(2);
   });
 });
 

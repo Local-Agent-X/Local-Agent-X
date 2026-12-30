@@ -18,7 +18,7 @@
 // program opens its command, output and Stop (side-overview-detail.js).
 //
 // Pure HTML: overviewHtml(view), overviewDocHtml(doc). External deps at call
-// time: esc, md, apiJson, apiPost (shared.js), activeChat, isTerminalStatus,
+// time: esc, md, apiJson, apiFetch, apiPost (shared.js), activeChat, isTerminalStatus,
 // formatTokens, jobElapsedLabel (chat-agent-feeds*.js), overviewContextHtml,
 // overviewProcessHtml (side-overview-detail.js).
 
@@ -28,7 +28,7 @@ var OVERVIEW_DOCS_TTL_MS = 15000;
 var OVERVIEW_DOC_ORDER = ['spec/plan.md', 'spec/product.md', 'spec/constitution.md', 'spec/ledger.md', 'spec/build-state.md'];
 
 // `doc` and `file` ({ path, line, endLine, data }) take the panel in place of
-// the Overview. `context` ({ status, opened, meter }), `process` ({ id, detail }) and
+// the Overview. `context` ({ status, opened, meter, asked, answered }), `process` ({ id, detail }) and
 // `contents` (true) drop down under their row, each opened and closed by it.
 var overviewState = { chatId: '', docs: [], docsAt: 0, doc: null, process: null, context: null, file: null, contents: false, timer: 0, processes: [] };
 
@@ -198,22 +198,29 @@ async function overviewLoadProcess() {
 function overviewOpenContext() {
   overviewState.doc = null;
   overviewState.file = null;
-  overviewState.context = { status: null, opened: {}, meter: null };
+  overviewState.context = { status: null, opened: {}, meter: null, asked: 0, answered: 0 };
   renderOverview();
   return overviewLoadContext();
 }
 
 // The open Context detail's numbers, read again when the meter has moved.
+// Answers may cross: one asked before the one on screen is dropped. A chat the
+// server does not hold yet (404: nothing was sent in it) has no reading, which
+// is no fault.
 async function overviewLoadContext() {
   var open = overviewState.context;
+  var turn = ++open.asked;
   open.meter = window.lastContextStatus || null;
   var status;
   try {
-    status = await apiJson('/api/sessions/' + encodeURIComponent(overviewChatId()) + '/context?detail=1');
+    var res = await apiFetch('/api/sessions/' + encodeURIComponent(overviewChatId()) + '/context?detail=1');
+    status = res.status === 404 ? { known: false } : await res.json();
   } catch (e) { status = null; }
-  if (overviewState.context !== open) return;
+  if (overviewState.context !== open || turn < open.answered) return;
+  open.answered = turn;
   open.status = status && typeof status.known === 'boolean' ? status : { known: false, failed: true };
   renderOverview();
+  if (open.meter !== (window.lastContextStatus || null)) overviewLoadContext();
 }
 
 function overviewToggleContext() {
@@ -335,6 +342,7 @@ window.laxOverview = {
   showContext: function () { overviewShowPanel(); overviewCloseDetail(); overviewOpenContext(); },
   refresh: function () { if (overviewState.timer) overviewRefresh(); },
   onTabShown: function () {
+    if (overviewState.context && overviewState.context.status && overviewState.context.status.failed) overviewLoadContext();
     overviewLoadDocs(false).then(overviewRefresh);
     renderOverview();
     if (!overviewState.timer) overviewState.timer = setInterval(overviewRefresh, OVERVIEW_REFRESH_MS);

@@ -3,7 +3,7 @@
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SendNowFrame } from "../broker-transport/vendor/chat.js";
-import { pushInject, pushWaitingTurn, drainInjects, _resetInjectQueues } from "../agent-loop/inject-queue.js";
+import { pushInject as queue, pushWaitingTurn, drainInjects, _resetInjectQueues } from "../agent-loop/inject-queue.js";
 import { interruptStep, whileRunning } from "../agent-loop/step-interrupt.js";
 import { trackOpForSession, releaseOpFromSession } from "../ops/session-bridge.js";
 import { getTurnRegistry, isStopping, releaseTurn } from "../session/turn-lock.js";
@@ -18,6 +18,8 @@ const OP = "op_send_now_live";
 type Frame = { type: string; sessionId?: string; event?: Record<string, unknown> };
 /** The frame as the phone's contract has it. */
 const sendNow = (injectId: string): SendNowFrame => ({ type: "send_now", sessionId: CHAT, injectId });
+/** A message the owner typed, queued. */
+const pushInject = (sessionId: string, text: string, id: string) => queue(sessionId, text, id, undefined, undefined, true);
 const sockets: Array<{ close(): void }> = [];
 
 async function tab(subscribed = true) {
@@ -65,6 +67,13 @@ describe("Send now over the chat socket", () => {
     pushInject(CHAT, "hello", "i1");
     await a.say(sendNow("i1"));
     expect(a.events("send_now_result")).toEqual([{ type: "send_now_result", injectId: "i1", state: "after_step", step: "x".repeat(60) }]);
+  });
+
+  it("does not offer what another agent queued, which no tab shows, but the owner's behind it", async () => {
+    running();
+    queue(CHAT, "a task from another chat", "theirs");
+    pushInject(CHAT, "hello", "i1");
+    expect((await tab()).events("inject_queued")).toEqual([{ type: "inject_queued", injectId: "i1", canSendNow: true }]);
   });
 
   it("answers for a message that was read, and interrupts nothing", async () => {

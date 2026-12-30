@@ -7,8 +7,9 @@ import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { _resetInjectQueues, pushInject } from "../agent-loop/inject-queue.js";
 import { bashTool } from "./shell-tool.js";
-import { _setLongRunHandoffMsForTest, holdForSendNow, sendNow } from "./shell-handoff.js";
+import { WAITING_MESSAGE_HANDOFF_MS, _setLongRunHandoffMsForTest, holdForSendNow, sendNow } from "./shell-handoff.js";
 import { SESSIONS, killSession } from "./process-session.js";
 import { statusOf } from "./result-helpers.js";
 
@@ -81,6 +82,21 @@ describe("Send now", () => {
     expect(statusOf(done)).toBe("ok");
     expect(sendNow("chat-send-now-3")).toBe(0);
   }, 30_000);
+
+  // An orchestrator's or another agent's words are queued the same way; the
+  // three seconds are the owner's alone (review 2026-12-29).
+  it("a command begun while a message waits moves after three seconds, when the owner typed it", async () => {
+    pushInject("chat-told", "also look at B");
+    pushInject("chat-typed", "also look at B");
+    pushInject("chat-typed", "are you stuck?", undefined, undefined, undefined, true);
+    const told = holdForSendNow("chat-told");
+    const typed = holdForSendNow("chat-typed");
+    await new Promise((r) => setTimeout(r, WAITING_MESSAGE_HANDOFF_MS + 200));
+    expect([told.signal?.aborted, typed.signal?.aborted]).toEqual([false, true]);
+    told.release();
+    typed.release();
+    _resetInjectQueues();
+  }, 10_000);
 
   it("moves only the chat that asked", () => {
     const mine = holdForSendNow("chat-a");

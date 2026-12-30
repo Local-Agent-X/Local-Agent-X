@@ -25,7 +25,7 @@
  */
 import type { ToolResult } from "../types.js";
 import type { CagedHandoffOutcome } from "./caged-spawn.js";
-import { hasInjects } from "../agent-loop/inject-queue.js";
+import { injectIdsToRead } from "../agent-loop/inject-queue.js";
 import { endWaitWith } from "../tool-execution/cut-short.js";
 import { adoptSession, tailLines } from "./process-session.js";
 import { asyncSessionStarted } from "./result-helpers.js";
@@ -40,7 +40,7 @@ export const LONG_RUN_HANDOFF_MS = 120_000;
 
 let longRunHandoffMs = LONG_RUN_HANDOFF_MS;
 
-/** How long a command begun while a message already waits runs before it moves
+/** How long a command begun while a message of the owner's waits runs before it moves
  *  too. The message moves what runs when it comes; a step with three commands
  *  in a row then sat through the other two, and the message was read four
  *  minutes later (2026-12-28). A quick command still ends in the call. */
@@ -77,7 +77,7 @@ export function holdForSendNow(
     held.add(move);
     WAITING.set(sessionId, held);
   }
-  const forMessage = sessionId && hasInjects(sessionId) ? setTimeout(() => move("send-now"), WAITING_MESSAGE_HANDOFF_MS) : null;
+  const forMessage = sessionId && injectIdsToRead(sessionId).length > 0 ? setTimeout(() => move("send-now"), WAITING_MESSAGE_HANDOFF_MS) : null;
   forMessage?.unref?.();
   const noWait = endWaitWith(() => move("send-now"));
   return {

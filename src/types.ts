@@ -137,6 +137,20 @@ export type { BlockLayer, KernelQuarantine, ToolBlockRecord } from "./types/tool
 export { BLOCK_LAYERS, isBlockLayer } from "./types/tool-block.js";
 import type { BlockLayer } from "./types/tool-block.js";
 
+/** Which screen a screenshot shows
+ *  (canonical-loop/turn-loop/supersede-screenshots.ts reads it). */
+export interface ScreenShown {
+  /** Pictures of one screen have one id: a monitor, a device, a web address. */
+  id: string;
+  /** Only a part of that screen, up close. */
+  part?: true;
+  /** For a web address, the page it is on: one page can have many (its query
+   *  and hash), and pages come and go. */
+  page?: { id: string };
+  /** The file view_image shows the picture from again, when it was saved. */
+  path?: string;
+}
+
 interface ToolResultBase {
   /**
    * Output payload. May be "" when the call ran but produced no captured
@@ -182,7 +196,11 @@ interface ToolResultBase {
    * WhatsApp/Telegram bridge auto-forwards it to the user as a photo. Set by
    * the vision tools (screen_capture, view_image) and generate_image.
    */
-  _image?: { mime: string; b64: string; path: string; question: string };
+  _image?: {
+    mime: string; b64: string; path: string; question: string;
+    /** For a screenshot, which screen it shows. */
+    screen?: ScreenShown;
+  };
 
   /**
    * Several images from ONE call — video frames, a multi-page render. Fed to

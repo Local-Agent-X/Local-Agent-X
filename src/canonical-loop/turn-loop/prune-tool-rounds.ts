@@ -33,7 +33,9 @@ import {
   PRUNE_MIN_RESULT_CHARS,
   pruneBatchPays,
 } from "../../context-manager/compaction-policy.js";
-import { extractText } from "./content-extract.js";
+import { screenshotOf } from "../../tool-registry.js";
+import { extractText, extractToolResultText, toolResultImages } from "./content-extract.js";
+import { picturesOnRow, pictureTokens, TOKENS_PER_PICTURE } from "./row-pictures.js";
 
 const MAX_TRACKED_OPS = 500;
 /** opId → messageId of the first row kept whole. */
@@ -47,14 +49,13 @@ function toolCallsOf(m: CanonicalMessage): ToolCallRef[] {
   return Array.isArray(calls) ? (calls as ToolCallRef[]) : [];
 }
 
-/** The result payload as the model sees it, whatever its stored shape; "" for
- *  a row already stubbed. */
+/** The result's text as the model sees it, whatever its stored shape; "" for a
+ *  row already stubbed. A picture beside it is counted as a picture
+ *  (row-pictures.ts), never by its bytes. */
 function resultText(content: unknown): string {
   if (!content || typeof content !== "object") return "";
-  const c = content as { result?: unknown; text?: unknown };
-  const payload = c.result !== undefined ? c.result : c.text;
-  if (typeof payload === "string") return isElidedToolResult(payload) ? "" : payload;
-  return payload === undefined || payload === null ? "" : JSON.stringify(payload);
+  const text = extractToolResultText(content);
+  return isElidedToolResult(text) ? "" : text;
 }
 
 /** Index of the first row of the newest PRUNE_KEEP_TOOL_ROUNDS rounds, or -1
@@ -65,22 +66,43 @@ export function keepBoundary(messages: CanonicalMessage[]): number {
   return roundStarts.length > PRUNE_KEEP_TOOL_ROUNDS ? roundStarts[roundStarts.length - PRUNE_KEEP_TOOL_ROUNDS] : -1;
 }
 
-function stubbable(m: CanonicalMessage): boolean {
-  return m.role === "tool_result" && resultText(m.content).length > PRUNE_MIN_RESULT_CHARS;
+/** Call id → tool name, for the calls these rows make. */
+function toolNames(rows: CanonicalMessage[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const m of rows) for (const c of toolCallsOf(m)) if (typeof c.id === "string") names.set(c.id, typeof c.name === "string" ? c.name : "tool");
+  return names;
 }
 
-/** Tokens stubbing rows [from, to) would take out of the view. */
-function reclaimable(messages: CanonicalMessage[], from: number, to: number): number {
-  let tokens = 0;
-  for (let i = Math.max(0, from); i < to; i++) if (stubbable(messages[i])) tokens += estimateTokens(resultText(messages[i].content));
-  return tokens;
+const toolOf = (m: CanonicalMessage, names: Map<string, string>): string =>
+  names.get(String((m.content as { toolCallId?: unknown } | null | undefined)?.toolCallId ?? "")) ?? "tool";
+
+/** A screenshot's picture is not the stub's to take: the newest of a screen
+ *  can be older than the rounds kept here and still be the one the model works
+ *  from (supersede-screenshots.ts says when one goes). Any other picture comes
+ *  back by making the call again. */
+const picturesTaken = (m: CanonicalMessage, names: Map<string, string>): number => (screenshotOf(toolOf(m, names)) ? 0 : picturesOnRow(m));
+
+function stubbable(m: CanonicalMessage, names: Map<string, string>): boolean {
+  return m.role === "tool_result" && (resultText(m.content).length > PRUNE_MIN_RESULT_CHARS || picturesTaken(m, names) > 0);
 }
 
-/** What rows [from, end) cost to send, in the estimate `reclaimable` uses. */
-function viewTokens(messages: CanonicalMessage[], from: number): number {
-  let tokens = 0;
-  for (let i = Math.max(0, from); i < messages.length; i++) {
-    const m = messages[i];
+/** The op's screenshots that are not sent, and the old ones a batch takes along. */
+export interface PruneScreenshots { leftOut: ReadonlySet<string>; waiting: ReadonlySet<string> }
+
+/** Tokens a batch stubbing rows [from, to) would take out of the view. */
+function reclaimable(messages: CanonicalMessage[], from: number, to: number, viewFrom: number, screenshots: PruneScreenshots | undefined): number {
+  const names = toolNames(messages);
+  const rows = messages.slice(Math.max(0, from), Math.max(0, to)).filter((m) => stubbable(m, names));
+  const along = pictureTokens(messages.slice(viewFrom).filter((m) => screenshots?.waiting.has(m.messageId)));
+  return rows.reduce((tokens, m) => tokens + estimateTokens(resultText(m.content)) + picturesTaken(m, names) * TOKENS_PER_PICTURE, along);
+}
+
+/** What the rows from `from` on cost to send, in the estimate `reclaimable` uses.
+ *  `leftOut` names the rows whose picture is not sent. */
+function viewTokens(messages: CanonicalMessage[], from: number, leftOut?: ReadonlySet<string>): number {
+  const rows = messages.slice(Math.max(0, from));
+  let tokens = pictureTokens(rows, leftOut);
+  for (const m of rows) {
     if (m.role === "tool_result") { tokens += estimateTokens(resultText(m.content)); continue; }
     const calls = toolCallsOf(m);
     tokens += estimateTokens(extractText(m.content)) + (calls.length > 0 ? estimateTokens(JSON.stringify(calls)) : 0);
@@ -89,15 +111,14 @@ function viewTokens(messages: CanonicalMessage[], from: number): number {
 }
 
 function stubRows(messages: CanonicalMessage[], before: number): CanonicalMessage[] {
-  const names = new Map<string, string>();
-  for (let i = 0; i < before; i++) {
-    for (const c of toolCallsOf(messages[i])) if (typeof c.id === "string") names.set(c.id, typeof c.name === "string" ? c.name : "tool");
-  }
+  const names = toolNames(messages.slice(0, before));
   return messages.map((m, i) => {
-    if (i >= before || !stubbable(m)) return m;
+    if (i >= before || !stubbable(m, names)) return m;
     const { text: _text, result: _result, images: _images, ...rest } = m.content as Record<string, unknown>;
-    const name = names.get(String(rest.toolCallId ?? "")) ?? "tool";
-    return { ...m, content: { ...rest, result: elidedToolResultStub(name, resultText(m.content).length, getToolTimeout(name) === 0) } };
+    const name = toolOf(m, names);
+    const stub = elidedToolResultStub(name, resultText(m.content).length, getToolTimeout(name) === 0);
+    const kept = screenshotOf(name) ? toolResultImages(m.content) : [];
+    return { ...m, content: { ...rest, result: kept.length > 0 ? { text: stub, images: kept } : stub } };
   });
 }
 
@@ -130,6 +151,7 @@ export function pruneToolRounds(
   // by the op's summary (compact-summary-cache.ts), so stubbing them takes
   // nothing out and they are no part of what a batch leaves to be read again.
   viewFrom = 0,
+  screenshots?: PruneScreenshots,
 ): { messages: CanonicalMessage[]; changed: boolean; frontierMessageId?: string; batchTaken: boolean } {
   const pinnedId = opId ? pinnedBoundary.get(opId) : undefined;
   const pinnedAt = pinnedId ? messages.findIndex((m) => m.messageId === pinnedId) : -1;
@@ -137,9 +159,9 @@ export function pruneToolRounds(
   let boundary = pinnedAt;
   let batchTaken = false;
   if (target > Math.max(pinnedAt, 0)) {
-    const reclaim = reclaimable(messages, Math.max(pinnedAt, viewFrom), target);
+    const reclaim = reclaimable(messages, Math.max(pinnedAt, viewFrom), target, viewFrom, screenshots);
     const current = pinnedAt > 0 ? stubRows(messages, pinnedAt) : messages;
-    if (pruneBatchPays(reclaim, viewTokens(current, viewFrom)) && fullEnough(current)) {
+    if (pruneBatchPays(reclaim, viewTokens(current, viewFrom, screenshots?.leftOut)) && fullEnough(current)) {
       boundary = target;
       batchTaken = true;
       if (opId) pin(opId, messages[target].messageId);

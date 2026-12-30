@@ -299,9 +299,9 @@ interface ToolPolicyRowFacts {
   /** With this service key saved, a call is a request its owner pays for. Send
    *  now does not end one: made again, it would be paid for twice. */
   paidWithKey?: string;
-  /** A successful result's picture is this screen as it was at the call: a
-   *  newer picture of the same screen, from any tool that names it, shows it
-   *  now, so only the newest stays in the model's view
+  /** A successful result's picture is this screen as it was at the call:
+   *  once enough newer ones came after it, from any tool that names the same
+   *  screen, it leaves the model's view
    *  (canonical-loop/turn-loop/supersede-screenshots.ts). screen_capture and
    *  computer's after-action look both show "desktop". Absent: the tool's
    *  pictures stay (a generated image, a file the user asked to see). */

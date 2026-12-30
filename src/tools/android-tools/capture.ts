@@ -46,9 +46,9 @@ export async function deviceScreenshotResult(buffer: Buffer, platform: "android"
   if ("error" in inline) {
     return err(`${header}\n\nInline preview unavailable (${inline.error}). Use 'view_image' on the saved path to see the screen.`);
   }
-  const result: ToolResult & { _image: { mime: string; b64: string; path: string; question: string } } = {
+  const result: ToolResult & { _image: NonNullable<ToolResult["_image"]> } = {
     content: `${header}\n\nThe device screen is shown to you inline (downscaled JPEG) — no extra call needed.`,
-    _image: { mime: "image/jpeg", b64: inline.b64, path: file, question: `This is the current ${platform === "ios" ? "iOS" : "Android"} screen on device ${device}.` },
+    _image: { mime: "image/jpeg", b64: inline.b64, path: file, question: `This is the current ${platform === "ios" ? "iOS" : "Android"} screen on device ${device}.`, screen: { id: `${platform} ${device}`, path: file } },
   };
   return result;
 }

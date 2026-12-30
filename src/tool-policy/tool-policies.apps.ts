@@ -52,7 +52,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
     reach: { kind: "local-device", why: "adb reaches a plugged-in device or an emulator on this box" }, pathArgs: [{ arg: "apk_path", action: "read" }], rules: [{ id: "allow-android", decision: "allow", reason: "Android emulator/device control allowed at policy layer (subprocess spawn via adb/emulator, same tier as bash)", priority: 40 }] },
   // The iPhone twin of android (src/ios): the Simulator through xcrun/idb, a
   // USB iPhone through pymobiledevice3/devicectl. Same sinks, same tier.
-  ios:            { readOnlyActions: ["list_devices", "list_apps"], answersQuestions: { forActions: ["screenshot"] }, kernel: "shell", ariAction: "exec", risk: "shell", capabilities: ["shell"], tags: ["device"], destination: [{ to: "site", arg: "url", forActions: ["open_url"] }, { to: "unknown", label: "the app on the iOS Simulator or iPhone" }],
+  ios:            { readOnlyActions: ["list_devices", "list_apps"], answersQuestions: { forActions: ["screenshot"] }, screenshot: "device", kernel: "shell", ariAction: "exec", risk: "shell", capabilities: ["shell"], tags: ["device"], destination: [{ to: "site", arg: "url", forActions: ["open_url"] }, { to: "unknown", label: "the app on the iOS Simulator or iPhone" }],
     reach: { kind: "local-device", why: "xcrun, idb and pymobiledevice3 reach a USB iPhone or a Simulator on this box" }, pathArgs: [{ arg: "app_path", action: "read" }], rules: [{ id: "allow-ios", decision: "allow", reason: "iOS Simulator/device control allowed at policy layer (subprocess spawn via xcrun/idb/pymobiledevice3, same tier as bash)", priority: 40 }] },
 
   // ── Apps (app_* glob) ──

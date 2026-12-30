@@ -51,6 +51,7 @@ describe("computer zoom", () => {
       ? expect.objectContaining({ monitor: 1, scale: 1 })
       : expect.objectContaining({ monitor: 1, scale: 1, region: { x: 480, y: 800, width: 300, height: 150 } })]);
     expect(r.content).toContain("Zoomed view 300x150 of the desktop from (2400, 800) to (2700, 950)");
+    expect((r as { _image?: { screen?: unknown } })._image?.screen).toEqual({ id: "monitor 1", part: true });
     const frame = lastFrame("zoom-test")!;
     expect(frameToDesktop(frame, 150, 75)).toEqual({ x: 2550, y: 875 });
   });

@@ -4,7 +4,7 @@ import { createLogger } from "../logger.js";
 // Resolve caller paths the SAME way SecurityLayer's file-access gate does
 // (workspace anchored, no ~ expansion) so the gated path == the opened path.
 import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
-import { frameLine, frameOf, recordFrame } from "./computer-frame.js";
+import { frameLine, frameOf, recordFrame, screenOf } from "./computer-frame.js";
 import { openValidatedRead, readValidatedFile } from "../security/layer/index.js";
 import { ALLOWED_MIME } from "./shared/image-acquire.js";
 import { detectMime } from "./shared/image-binary-meta.js";
@@ -148,6 +148,7 @@ export const screenCaptureTool: ToolDefinition = {
       // WhatsApp session lacked that context.
       let captureMeta = "";
       let frameNote = "";
+      let screen: ReturnType<typeof screenOf> | undefined;
       try {
         const monitors = listMonitors();
         const captured = (monitorArg != null)
@@ -161,6 +162,7 @@ export const screenCaptureTool: ToolDefinition = {
           const frame = frameOf(covered, result);
           recordFrame(sessionIdOf(args) ?? "default", frame);
           frameNote = `\n${frameLine(frame)}`;
+          screen = screenOf(frame, r !== undefined);
           captureMeta = `Captured Monitor ${captured.index + 1} (tool index=${captured.index}) — ${captured.name}${captured.primary ? " (PRIMARY)" : ""} ${captured.width}x${captured.height}.`;
         }
         if (monitors.length > 1) {
@@ -176,7 +178,7 @@ export const screenCaptureTool: ToolDefinition = {
       const paneNote = await inAppViewNote(sessionIdOf(args));
       return {
         content: `${captureMeta}\nScreen capture: ${result.width}x${result.height}${frameNote}${paneNote}\nQuestion: ${question}\n\nPlease analyze this screenshot.`,
-        _image: { mime: "image/jpeg", b64, path: "screen-capture", question },
+        _image: { mime: "image/jpeg", b64, path: "screen-capture", question, ...(screen ? { screen } : {}) },
       } as any;
     } catch (e) {
       return { content: `Screen capture failed: ${(e as Error).message}`, isError: true };

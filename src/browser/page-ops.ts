@@ -2,6 +2,7 @@
  * Page-level operations that don't belong in BrowserManager's core. Pure
  * functions that take a Page (and optionally a BrowserContext).
  */
+import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright";
@@ -10,6 +11,7 @@ import { MAX_TEXT_LENGTH, NAV_TIMEOUT } from "./launcher.js";
 import { wrapExternalContent } from "../sanitize.js";
 import { capBody, findInBody } from "../tools/paginate-body.js";
 import { getLaxDir } from "../lax-data-dir.js";
+import type { ScreenShown } from "../types.js";
 
 /** Raw native-navigation outcome: the landed URL and the real main-frame HTTP
  *  status (omitted for a non-HTTP load — no Response). Deliberately NO title:
@@ -66,6 +68,8 @@ export interface ScreenshotImage {
   b64: string;
   path: string;
   question: string;
+  /** What it shows: tab, address and size. */
+  screen: ScreenShown;
 }
 
 export interface ScreenshotResult {
@@ -113,6 +117,23 @@ async function encodeInlineJpeg(buffer: Buffer): Promise<{ b64: string } | { err
  *  result carries a downscaled JPEG for immediate vision AND still writes the
  *  full PNG to the uploads dir — the folder `view_image` resolves by basename —
  *  because view_image re-reads and send_image/media delivery need the file. */
+const tabs = new WeakMap<Page, number>();
+let tabCount = 0;
+
+/** Which web address a picture shows, and which page that is on: the address
+ *  without its query and hash. The same one in another tab, or in a
+ *  device-emulation context (a tab of its own, of another size), is another.
+ *  Addresses are hashed: only whether two are the same matters, and one can be
+ *  long or carry a credential. */
+function pageShown(page: Page, url: string, path: string): ScreenShown {
+  const tab = tabs.get(page) ?? ++tabCount;
+  tabs.set(page, tab);
+  const size = page.viewportSize?.();
+  const named = (address: string) =>
+    `tab ${tab} ${size ? `${size.width}x${size.height} ` : ""}${createHash("sha256").update(address).digest("hex").slice(0, 16)}`;
+  return { id: named(url), page: { id: named(url.split(/[?#]/)[0]) }, path };
+}
+
 export async function screenshotAsBase64(page: Page, engine: string): Promise<ScreenshotResult> {
   const buffer = await page.screenshot({ type: "png", fullPage: false });
   // Empty buffers come from Playwright timeout/closed-page paths — silently
@@ -141,6 +162,7 @@ export async function screenshotAsBase64(page: Page, engine: string): Promise<Sc
       b64: inline.b64,
       path: file,
       question: `This is the current page in your browser pane: ${url} — "${title}".`,
+      screen: pageShown(page, url, file),
     },
   };
 }

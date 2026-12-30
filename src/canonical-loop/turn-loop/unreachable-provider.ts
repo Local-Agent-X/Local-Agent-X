@@ -28,14 +28,15 @@ function hostOf(url: string | undefined): string | null {
   try { return url ? new URL(url).host || null : null; } catch { return null; }
 }
 
-function providerOf(op: Op): ProviderId | null {
+/** The provider an op runs on, or null when it does not say. */
+export function providerRunning(op: Op): ProviderId | null {
   const descriptor = op.runtimeDescriptor?.kind === "delegated-op" ? op.runtimeDescriptor : undefined;
   const id = canonicalProviderId(descriptor && "provider" in descriptor ? descriptor.provider : op.contextPack?.routing?.preferredProvider);
   return (PROVIDER_IDS as readonly (string | undefined)[]).includes(id) ? id as ProviderId : null;
 }
 
 function modelServerOf(op: Op): ModelServer | null {
-  const provider = providerOf(op);
+  const provider = providerRunning(op);
   if (!provider) return null;
   if (provider === "custom") return { name: "your custom provider", runs: { at: hostOf(getSetting<string>("customBaseUrl")), sure: true } };
   if (provider !== "local") return { name: PROVIDERS[provider].label };

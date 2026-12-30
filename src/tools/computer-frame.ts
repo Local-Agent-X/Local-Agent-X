@@ -88,6 +88,11 @@ export function frameLine(frame: CapturedFrame): string {
   );
 }
 
+/** Which screen a frame shows, for the picture's `_image.screen`. */
+export function screenOf(frame: Pick<CapturedFrame, "monitorIndex" | "zoomed">, part = frame.zoomed === true): { id: string; part?: true } {
+  return { id: `monitor ${frame.monitorIndex}`, ...(part ? { part: true as const } : {}) };
+}
+
 /** The frame a capture of `monitor` produced, from the monitor's rectangle and the image size. */
 export function frameOf(
   monitor: Pick<MonitorInfo, "index" | "x" | "y" | "width" | "height">,

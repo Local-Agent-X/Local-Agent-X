@@ -51,7 +51,7 @@ import type { TurnInput } from "../adapter-contract.js";
 import type { TransportMessage } from "./anthropic.js";
 import { sanitizeAssistantTextForRebuild } from "../../anthropic-client/parse.js";
 import { createLogger } from "../../logger.js";
-import { toolResultPayload } from "../turn-loop/content-extract.js";
+import { toolResultImages, toolResultPayload } from "../turn-loop/content-extract.js";
 import { extractTextField } from "./openai-compat/helpers.js";
 
 const sanitizerLogger = createLogger("canonical-loop.rebuild-sanitizer");
@@ -120,13 +120,10 @@ export function canonicalToTransport(
       // The sidecar is buffered (not pushed) so it lands AFTER all
       // tool rows of a parallel-call batch — see flushImageSidecars.
       let resultText: string;
-      let imagesPayload: Array<{ mime: string; b64: string }> | null = null;
+      const imagesPayload = toolResultImages(c);
       if (r && typeof r === "object" && Array.isArray((r as { images?: unknown }).images)) {
         const env = r as { text?: unknown; images: unknown[] };
         resultText = typeof env.text === "string" ? env.text : JSON.stringify(env);
-        imagesPayload = env.images.filter((x): x is { mime: string; b64: string } =>
-          !!x && typeof x === "object" && typeof (x as { mime?: unknown }).mime === "string" && typeof (x as { b64?: unknown }).b64 === "string",
-        );
       } else {
         resultText = typeof r === "string" ? r : r === undefined ? "(no output was recorded for this call)" : JSON.stringify(r);
       }
@@ -135,7 +132,7 @@ export function canonicalToTransport(
         toolCallId: obj.toolCallId ?? "tc-unknown",
         content: resultText,
       });
-      if (imagesPayload && imagesPayload.length > 0) {
+      if (imagesPayload.length > 0) {
         pendingImageSidecars.push({
           role: "user",
           content: `[Tool returned ${imagesPayload.length} image${imagesPayload.length === 1 ? "" : "s"} — analyze and use them in your reply.]`,

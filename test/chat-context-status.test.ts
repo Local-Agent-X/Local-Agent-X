@@ -9,7 +9,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import type { Adapter } from "../src/canonical-loop/adapter-contract.js";
 import type { CanonicalChatContext } from "../src/canonical-loop/chat-runner.js";
 import type { ServerContext } from "../src/server-context.js";
-import type { ServerEvent, Session } from "../src/types.js";
+import type { ServerEvent, Session, ToolDefinition } from "../src/types.js";
 
 const script = vi.hoisted(() => ({ adapter: null as null | (() => unknown), summarized: 0 }));
 const broadcastAll = vi.hoisted(() => vi.fn());
@@ -66,6 +66,7 @@ import { FakeAdapter, scriptTurn } from "./canonical-loop/fake-adapter.js";
 import { mockJsonRequest, mockResponse } from "./helpers/http-mocks.js";
 
 const MODEL = "claude-opus-5-5";
+const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const MODELS: Record<ProviderId, string> = {
   anthropic: MODEL, "anthropic-api": MODEL, codex: "gpt-6.2-sol", openai: "gpt-6.2-sol", xai: "grok-4.7",
   gemini: "gemini-4-carbon", "ollama-cloud": "gpt-oss-120b", local: "qwen3.8:27b-172k", custom: "grok-4.7",
@@ -118,15 +119,16 @@ async function compact(): Promise<Record<string, unknown>> {
 }
 
 /** What a turn's request is made of beside "go", one tool and a word of prompt. */
-interface Made { sections: RenderedPromptSection[]; connected: string[]; history: ChatCompletionMessageParam[]; message: string }
+interface Made { sections: RenderedPromptSection[]; connected: string[]; history: ChatCompletionMessageParam[]; message: string; tool: ToolDefinition }
 
 /** Run one real chat turn whose rounds count these prompts; what the gauge was told. */
 async function turn(prompts: number[], model = MODEL, provider = "anthropic", made: Partial<Made> = {}): Promise<ServerEvent[]> {
+  const look = made.tool?.name ?? "look";
   const plans = prompts.map((tokens, i) => {
     const last = i === prompts.length - 1;
-    const plan = scriptTurn(last ? { text: "done", terminal: "done" } : { toolCalls: [{ toolCallId: `c${n}-${i}`, tool: "look", args: {} }] });
+    const plan = scriptTurn(last ? { text: "done", terminal: "done" } : { toolCalls: [{ toolCallId: `c${n}-${i}`, tool: look, args: { i } }] });
     // The row a real adapter gives a round that called a tool.
-    if (!last) plan.reports.push({ report: { kind: "message_finalized", message: { messageId: `calls-${id}-${n}-${i}-${prompts.join("-")}`, role: "assistant", content: { text: "", toolCalls: [{ id: `c${n}-${i}`, name: "look", arguments: "{}" }] } } } });
+    if (!last) plan.reports.push({ report: { kind: "message_finalized", message: { messageId: `calls-${id}-${n}-${i}-${prompts.join("-")}`, role: "assistant", content: { text: "", toolCalls: [{ id: `c${n}-${i}`, name: look, arguments: JSON.stringify({ i }) }] } } } });
     plan.result.providerState = {
       adapterName: ANTHROPIC_ADAPTER_NAME, adapterVersion: "1", viewCompacted: false,
       providerPayload: { model, usageInputTokens: 10, cacheReadTokens: tokens - 10, cacheCreateTokens: 0, usageOutputTokens: 5 },
@@ -135,14 +137,14 @@ async function turn(prompts: number[], model = MODEL, provider = "anthropic", ma
   });
   script.adapter = () => new FakeAdapter({ script: plans, name: ANTHROPIC_ADAPTER_NAME, version: "1" });
   const tools = [
-    { name: "look", description: "look", parameters: { type: "object", properties: {} }, execute: async () => ({ content: "ok" }) },
+    made.tool ?? { name: "look", description: "look", parameters: { type: "object", properties: {} }, execute: async () => ({ content: "ok" }) },
     ...(made.connected ?? []).map((name) => ({ name, description: "of a server ".repeat(40), parameters: { type: "object", properties: {} }, execute: async () => ({ content: "ok" }) })),
   ];
   const sections = made.sections ?? [renderPromptSection({ id: "s", label: "S", type: "static", policy: "required", spentOn: "system_prompt", text: "system" })];
   const text = sections.map((s) => s.text).join("");
   const events: ServerEvent[] = [];
   for await (const ev of runChatViaCanonical({
-    message: made.message ?? "go", sessionId: id, tools, security: {} as never,
+    message: made.message ?? "go", sessionId: id, tools, security: { evaluate: () => ({ allowed: true }) } as never,
     prepared: {
       provider, apiKey: "t", model, systemPrompt: text, tools, cleanHistory: made.history ?? [], images: [], temperature: 0, maxIterations: 5, reasoningEffort: "medium",
       renderedPromptSections: sections, localModelCapabilityProfile: null, authSource: "oauth",
@@ -518,6 +520,20 @@ describe("what the context is spent on", () => {
     expect(of(await parts(), "tool_results")).toBe(0);
     await turn([9_000, 12_000]);
     expect(of(await parts(), "tool_results")).toBeGreaterThan(100);
+  });
+
+  it("counts the pictures a tool returned as that tool's, each one", async () => {
+    saved(2);
+    const execute = async () => ({ content: "shot", _image: { mime: "image/png", b64: PIXEL } }) as never;
+    const tool: ToolDefinition = { name: "screen_capture", description: "shot", parameters: { type: "object", properties: {} }, execute };
+    const shown = async (rounds: number[]) => {
+      await turn(rounds, MODEL, "anthropic", { tool });
+      const rows = await parts();
+      return of(rows, "tool_results") / of(rows, "system_prompt");
+    };
+    const one = await shown([9_000, 12_000]);
+    expect(one).toBeGreaterThan(500); // a picture, against the one word of prompt
+    expect(await shown([9_000, 12_000, 15_000]) / one).toBeCloseTo(2, 0);
   });
 
   it("counts recalled memory once, though it rides a row of the conversation", async () => {

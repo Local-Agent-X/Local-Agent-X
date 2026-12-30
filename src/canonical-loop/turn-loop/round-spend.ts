@@ -21,7 +21,7 @@ import { isHeadSection, recallRowIdPrefix } from "../chat-runner/local-prompt-sp
 import { opMessageRowToChatParam } from "../chat-runner/message-convert.js";
 import type { CanonicalMessage, ToolDescriptor } from "../contract-types.js";
 import type { OpMessageRow } from "../types.js";
-import { extractText } from "./content-extract.js";
+import { extractText, toolResultImages } from "./content-extract.js";
 import { isSummaryRow, summaryTextIn } from "./summary-row.js";
 
 /** Null for a round that is not a chat's, and where the request is not ours to
@@ -71,8 +71,7 @@ function asParam(opId: string, m: CanonicalMessage): ReturnType<typeof opMessage
     ...m, opId, turnIdx: m.turnIdx ?? 0, seqInTurn: m.seqInTurn ?? 0, createdAt: m.createdAt ?? "",
   });
   // A tool's picture is on its row, which the saved chat's copy leaves out.
-  const images = m.role === "tool_result" ? (m.content as { images?: unknown } | null)?.images : undefined;
-  return param && Array.isArray(images) ? Object.assign(param, { images }) : param;
+  return param && m.role === "tool_result" ? Object.assign(param, { images: toolResultImages(m.content) }) : param;
 }
 
 /** By tool object, for the format it was sent in: a chat asks every round, and

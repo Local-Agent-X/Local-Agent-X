@@ -1,7 +1,7 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { checkForUpdate, applyUpdateNow } from "../update-service.js";
 import { desktopBridgeAvailable, desktopRelaunchApp } from "../desktop-bridge.js";
-import { writeRestartNotice, resolveNotifyTarget } from "../restart-notify.js";
+import { askForRestartReport, restartAndReport } from "../restart-notify.js";
 import { recentlyDone, markDone } from "./idempotency.js";
 import { operationIdOf } from "../tool-execution/internal-args.js";
 import { describeRunningWork, isIdle, restartWhenIdle, runningWork } from "../update-restart-gate.js";
@@ -37,9 +37,9 @@ export const applyUpdate: ToolDefinition = {
   description:
     "Download, validate (sandbox build/boot/smoke-test), and apply the available " +
     "Local Agent X update, then relaunch the app to finish once no other work is " +
-    "running — messaging you when it's back up. Run ONLY after the user confirms. Only works in the desktop " +
-    "app, and only with a connected Telegram or WhatsApp channel to send that " +
-    "message on — refused otherwise (update from Settings → Updates instead). " +
+    "running — the app reports in the chat you asked from when it's back up, and " +
+    "which version it is on. Run ONLY after the user confirms. Only works in the " +
+    "desktop app. " +
     "If validation fails, nothing is applied and the reason is reported. " +
     "Check first with check_for_updates.",
   parameters: { type: "object", properties: {}, required: [] },
@@ -49,10 +49,6 @@ export const applyUpdate: ToolDefinition = {
     }
     if (recentlyDone("apply_update", "global", APPLY_COOLDOWN_MS)) {
       return { content: "An update was just applied moments ago — skipping to avoid a loop.", isError: true };
-    }
-    const target = await resolveNotifyTarget(args);
-    if (!target) {
-      return { content: "Refused: apply_update needs a connected Telegram or WhatsApp channel to message you when the app relaunches, and none is connected. Connect one first, or update from Settings → Updates in the app.", isError: true };
     }
 
     // Blocks for minutes: download → sandbox deps/build/bind/smoke → swap. The
@@ -64,24 +60,21 @@ export const applyUpdate: ToolDefinition = {
     }
 
     markDone("apply_update", "global", `${result.fromCommit}->${result.toCommit}`);
+    const where = askForRestartReport(args, { reason: `update to ${result.toCommit}`, update: { from: result.fromCommit, to: result.toCommit } });
     // FULL relaunch (not just a server-child restart): an update can include
     // desktop/ (Electron-main) changes a child restart can't reload. It waits
     // for running work, this reply included (update-restart-gate.ts), and the
-    // back-up ping's clock starts when it really goes down.
+    // back-up report's clock starts when it really goes down.
     restartWhenIdle({
       kind: "app",
-      restart: () => {
-        const now = Date.now();
-        // 5-min deadline: a full relaunch + post-update rebuild can be slow.
-        writeRestartNotice({ channel: target.channel, target: target.target, reason: `update to ${result.toCommit}`, requestedAt: now, deadlineMs: now + 300_000 });
-        desktopRelaunchApp();
-      },
+      // 5-min deadline: a full relaunch + post-update rebuild can be slow.
+      restart: () => restartAndReport(300_000, desktopRelaunchApp),
     });
     const others = runningWork(operationIdOf(args));
     const when = isIdle(others)
       ? "Relaunching as soon as this reply is sent"
       : `Relaunching once nothing else is running (right now: ${describeRunningWork(others)}), so nothing is cut off`;
-    return { content: `Update applied and validated (${result.fromCommit} → ${result.toCommit}). ${when}; I'll message you on ${target.channel} when it's back up (a relaunch + rebuild can take a minute or two).` };
+    return { content: `Update applied and validated (${result.fromCommit} → ${result.toCommit}). ${when}${where ? `; the app will report ${where} when it's back up` : ". No report will follow when it's back up: the request for one could not be saved"} (a relaunch + rebuild can take a minute or two).` };
   },
 };
 

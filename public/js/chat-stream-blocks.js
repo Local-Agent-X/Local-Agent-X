@@ -15,6 +15,13 @@
 //   { id, type: 'reasoning', text }
 //   { id, type: 'inject',    injectId, text, ts, queueState: 'queued'|'consumed' }
 //
+// One rule places everything: the turn's own order. What the turn says, runs
+// and reads goes in as it does, and a message it has not read yet is not part
+// of it: it stands under all of it, cuts no text and holds no call, until the
+// turn reads it. The phone draws a turn by the same rule. A replay tells the
+// turn again after a wipe, so what the page still holds takes its place as it
+// is told (toldAgain).
+//
 // Split rules: a delta merges into the tail block when the lane matches and
 // no boundary is pending. Tool events (and replayed deltas stamped
 // boundary:true by the server) mark a boundary so the next delta of either
@@ -34,6 +41,32 @@
   function resetBlocks(e) {
     e.blocks = [];
     e.blockBoundary = false;
+    e.toldSinceWipe = null;
+  }
+
+  // Where the turn's own blocks end and the messages it has not read begin.
+  function ownEnd(blocks) {
+    let end = blocks.length;
+    while (end > 0 && blocks[end - 1].type === 'inject' && blocks[end - 1].queueState === 'queued') end--;
+    return end;
+  }
+
+  // The last thing in the turn itself, null when there is none.
+  function lastOwnBlock(blocks) {
+    return (blocks && blocks[ownEnd(blocks) - 1]) || null;
+  }
+
+  function addOwnBlock(e, b) {
+    e.blocks.splice(ownEnd(e.blocks), 0, b);
+  }
+
+  // Is this event, about something the page already holds, the turn told again?
+  // Only after a wipe, and once each until the next: any other copy is a
+  // duplicate, and moves nothing.
+  function toldAgain(e, key) {
+    if (!e.toldSinceWipe || e.toldSinceWipe.has(key)) return false;
+    e.toldSinceWipe.add(key);
+    return true;
   }
 
   // A tool ran (or a replayed delta carries the server's boundary stamp):
@@ -46,13 +79,13 @@
   // so its block can say "Thought for 12s" (chat-render-artifacts.js).
   function appendLane(e, type, s) {
     if (!s) return;
-    const tail = e.blocks[e.blocks.length - 1];
+    const tail = lastOwnBlock(e.blocks);
     const now = Date.now();
     if (tail && tail.type === type && !e.blockBoundary) {
       tail.text += s;
       if (type === 'reasoning') tail.lastMs = now;
     } else {
-      e.blocks.push(type === 'reasoning' ? { id: nextId(e), type, text: s, startedMs: now, lastMs: now } : { id: nextId(e), type, text: s });
+      addOwnBlock(e, type === 'reasoning' ? { id: nextId(e), type, text: s, startedMs: now, lastMs: now } : { id: nextId(e), type, text: s });
     }
     e.blockBoundary = false;
   }
@@ -68,49 +101,62 @@
   //
   // Postcondition: the lane's blocks concatenate to `text`.
   function replaceBlockLane(e, type, text) {
-    e.blocks = window.AgentxosTimeline.replaceLane(e.blocks, text || '', {
+    const end = ownEnd(e.blocks);
+    const own = window.AgentxosTimeline.replaceLane(e.blocks.slice(0, end), text || '', {
       laneText: (b) => (b.type === type ? b.text : null),
       withText: (b, t) => { b.text = t; return b; },
       create: (t) => ({ id: nextId(e), type, text: t }),
     });
+    e.blocks = [...own, ...e.blocks.slice(end)];
     e.blockBoundary = false;
+    if (!text) e.toldSinceWipe = new Set();
   }
 
-  // Mid-turn user message: lands at the tail of the timeline — right under
-  // everything the agent has said so far; the agent's next output opens a
-  // new block beneath it. `attachments`: the files sent with it, drawn in its bubble.
+  // Mid-turn user message: it waits under everything the agent has said, and what
+  // the agent goes on to say goes above it until it is read. `attachments`: the
+  // files sent with it, drawn in its bubble.
   // `sentAs`: what the message said of whose words it holds (chat-send.js), for the
   // row it becomes if the turn ends without reading it.
-  function addInjectBlock(e, injectId, text, queueState, attachments, sentAs) {
+  function addInjectBlock(e, injectId, text, attachments, sentAs) {
     e.blocks.push({
       id: nextId(e), type: 'inject', injectId,
       text: text || '', ts: Date.now(),
-      queueState: queueState || 'queued',
+      queueState: 'queued',
       ...(attachments && attachments.length ? { attachments } : {}),
       ...(sentAs ? { sentAs } : {}),
     });
-    e.blockBoundary = true;
   }
 
-  // Flip a queued inject to consumed. When the block is missing but the
-  // event carries the text (server replay after a mid-turn reload — the
-  // local echo died with the tab), materialize it at the tail so the
-  // rebuilt timeline still shows the message where it was consumed.
+  // A block about to be placed anew. The calls a replay told before it, stamped
+  // with it only because it still stood here, came after what is above it.
+  function takeOut(e, b) {
+    const at = e.blocks.indexOf(b);
+    const above = at > 0 ? e.blocks[at - 1].id : null;
+    for (const t of e.toolEvents || []) {
+      if (t.afterBlock === b.id && e.toldSinceWipe && e.toldSinceWipe.has('tool:' + t.toolCallId)) t.afterBlock = above;
+    }
+    e.blocks.splice(at, 1);
+  }
+
+  // The turn read a message: it is part of the turn from here, and the next words
+  // are a new block under it. One this page does not hold but whose text the event
+  // carries (server replay after a mid-turn reload — the local echo died with the
+  // tab) is drawn from that text.
   // `allowMaterialize` is false once the turn is over: a promote already
   // re-homed the blocks, and materializing onto dead scratch would leak
   // into the NEXT turn's timeline.
   function consumeInjectBlock(e, injectId, text, allowMaterialize) {
-    const b = e.blocks.find(x => x.type === 'inject' && x.injectId === injectId);
-    if (b) {
-      if (b.queueState === 'consumed') return false;
-      b.queueState = 'consumed';
-      return true;
-    }
-    if (allowMaterialize && text) {
-      addInjectBlock(e, injectId, text, 'consumed');
-      return true;
-    }
-    return false;
+    const again = toldAgain(e, 'inject:' + injectId);
+    let b = e.blocks.find(x => x.type === 'inject' && x.injectId === injectId);
+    if (b && b.queueState === 'consumed' && !again) return false;
+    if (b || allowMaterialize) markBlockBoundary(e);
+    // Without its text, it stands in the chat as a row.
+    if (!b && !(allowMaterialize && text)) return false;
+    if (b) takeOut(e, b);
+    else b = { id: nextId(e), type: 'inject', injectId, text, ts: Date.now() };
+    b.queueState = 'consumed';
+    addOwnBlock(e, b);
+    return true;
   }
 
   // Promote-time split: consumed injects stay inline in the finalized row's
@@ -118,12 +164,9 @@
   // seen by this turn — they belong to the NEXT turn, so the caller
   // re-emits them as standalone user rows after the assistant row.
   function splitQueuedInjects(blocks) {
-    const kept = [], queued = [];
-    for (const b of blocks || []) {
-      if (b.type === 'inject' && b.queueState === 'queued') queued.push(b);
-      else if (b.type === 'inject' || (b.text || '').trim()) kept.push(b);
-    }
-    return { kept, queued };
+    const end = ownEnd(blocks || []);
+    const kept = (blocks || []).slice(0, end).filter(b => b.type === 'inject' || (b.text || '').trim());
+    return { kept, queued: (blocks || []).slice(end) };
   }
 
   // Copy for the finalized message so later scratch resets can't mutate
@@ -133,7 +176,7 @@
   }
 
   window._ChatBlocks = {
-    resetBlocks, markBlockBoundary,
+    resetBlocks, markBlockBoundary, lastOwnBlock, toldAgain,
     appendBlockText, appendBlockReasoning, replaceBlockLane,
     addInjectBlock, consumeInjectBlock,
     splitQueuedInjects, snapshotBlocks,

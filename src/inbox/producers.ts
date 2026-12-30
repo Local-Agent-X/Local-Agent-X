@@ -232,6 +232,20 @@ export function inboxUserNotice(n: { id: string; text: string }): boolean {
   return postToInbox({ kind: "notice", title: n.text, body: "", needsYou: false, key: `notice:${n.id}` }) !== null;
 }
 
+/** A restart the agent was asked for is over, or could not be made
+ *  (src/restart-notify.ts). `title` and `outcome` are the app's own words. `chatId`: the chat that has the report, which the
+ *  item opens and the phone rings for; absent, this item is the report. */
+export function inboxRestartReport(r: { key: string; title: string; outcome: string; chatId?: string }): boolean {
+  return postToInbox({
+    kind: "agent-message",
+    title: r.title,
+    body: r.outcome,
+    needsYou: false,
+    key: `restart:${r.key}`,
+    ...(r.chatId ? { link: { sessionId: r.chatId } } : {}),
+  }) !== null;
+}
+
 /**
  * Mail the mail watcher judged important (src/server/background-jobs/mail-watch.ts):
  * posted as the agent writing to the user, so it rings the phones that turned

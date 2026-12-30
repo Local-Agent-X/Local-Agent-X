@@ -9,11 +9,15 @@ import type { ServerEvent } from "../../types.js";
 import type { CanonicalEvent, StateChangedBody } from "../types.js";
 import { subscribeOpStream, subscribeOpEvents } from "../control-api.js";
 import { isTerminalState, type TerminalState } from "../terminal-states.js";
+import { keepTurnOrder } from "../turn-order.js";
+import { createLogger } from "../../logger.js";
 import { measuredContextStatus } from "../../context-manager/status.js";
 import type { AnthropicBillingLane } from "../../context-manager/effective-window.js";
 import { shownError } from "../public/shown-error.js";
 import { providerSearchEvents } from "./provider-search-events.js";
 import { checkpointStopNotice, deadlineStopNotice, maxTurnsStopNotice, type StopNotice } from "./stop-notices.js";
+
+const logger = createLogger("canonical-loop.event-pump");
 
 export interface PumpedEvents {
   events: ServerEvent[];
@@ -25,7 +29,10 @@ export interface EventPump {
    *  events it synthesizes itself, like chat_op_started). */
   push(ev: ServerEvent): void;
   /** Suspend until queue has events OR op reaches terminal. Returns
-   *  drained queue + current terminal state. */
+   *  drained queue + current terminal state. What was to be done in the
+   *  turn's order (turn-order.ts) is done here, between the events around it,
+   *  so a pull stops short of it and the next one does it: the turn is over
+   *  at a pull that returns a terminal state and no events. */
   pull(): Promise<PumpedEvents>;
   dispose(): void;
 }
@@ -50,11 +57,13 @@ function providerRetryEvent(raw: unknown): Extract<ServerEvent, { type: "provide
   };
 }
 
-export function createEventPump(opId: string): EventPump {
-  const eventQueue: ServerEvent[] = [];
+/** `onStepSaved`: what a step of the turn said is in op_messages; told once all of it was pulled. */
+export function createEventPump(opId: string, onStepSaved?: () => void): EventPump {
+  const eventQueue: Array<ServerEvent | (() => void)> = [];
   let waiter: (() => void) | null = null;
   let terminal: TerminalState | null = null;
   let emittedIterationCheckpoint = false;
+  let assistantRowSaved = false;
   // An adapter's `aborted` error report, held back for exactly one event. It
   // is an acknowledgement, not news: whatever aborted the adapter (deadline,
   // cancel, lease loss, a token ceiling, a worker crash) explains itself on
@@ -93,7 +102,7 @@ export function createEventPump(opId: string): EventPump {
 
   const announceStop = (notice: StopNotice): void => {
     if (!emittedIterationCheckpoint) {
-      eventQueue.push({ type: "stream", delta: notice.delta });
+      eventQueue.push({ type: "stream", delta: notice.delta, fromApp: true });
       emittedIterationCheckpoint = true;
     }
     eventQueue.push(notice.stopped);
@@ -186,6 +195,7 @@ export function createEventPump(opId: string): EventPump {
     }
     if (event.type === "error") {
       const b = (event.body ?? {}) as Record<string, unknown>;
+      if (b.retried === true) return;
       const code = (b.code as string | undefined) ?? "error";
       const message = (b.message as string | undefined) ?? "(no message)";
       if (code === "max_turns_exceeded") {
@@ -222,6 +232,7 @@ export function createEventPump(opId: string): EventPump {
         eventQueue.push({
           type: "stream",
           delta: `\n\n_Checkpoint saved${turns !== null ? ` after ${turns} turns` : ""} — still working; continuing automatically._\n\n`,
+          fromApp: true,
         });
         wake();
         return;
@@ -229,7 +240,14 @@ export function createEventPump(opId: string): EventPump {
       announceStop(checkpointStopNotice(b, maxTurns));
       return;
     }
+    if (event.type === "message_appended") {
+      if ((event.body as { role?: string } | undefined)?.role === "assistant") assistantRowSaved = true;
+      return;
+    }
     if (event.type === "turn_committed") {
+      // A step that failed in the middle is committed too, with none of its words.
+      if (onStepSaved && assistantRowSaved) { eventQueue.push(onStepSaved); wake(); }
+      assistantRowSaved = false;
       // The context meter follows the prompt the provider counted for each
       // round. Sized once at send time, it read 0% while a local model's
       // tool rounds ran up to 90% of its window and compacted twice.
@@ -252,21 +270,53 @@ export function createEventPump(opId: string): EventPump {
     }
   });
 
+  // Nothing is ahead of it when the runner is waiting for more, or has taken
+  // the last there is.
+  let takenAll = false;
+  const endTurnOrder = keepTurnOrder(opId, (act) => {
+    if (takenAll || (waiter && eventQueue.length === 0)) act();
+    else eventQueue.push(act);
+  });
+  // One that throws must not end the turn whose events are being taken out.
+  const doQueued = (act: () => void): void => {
+    try { act(); } catch (e) { logger.warn(`[event-pump] op ${opId}: ${(e as Error).message}`); }
+  };
+
+  /** The events up to the next thing to do; what comes before them is done. */
+  const takeEvents = (): ServerEvent[] => {
+    const events: ServerEvent[] = [];
+    while (eventQueue.length > 0 && !(typeof eventQueue[0] === "function" && events.length > 0)) {
+      const next = eventQueue.shift()!;
+      if (typeof next === "function") doQueued(next);
+      else events.push(next);
+    }
+    return events;
+  };
+
   return {
     push(ev) { eventQueue.push(ev); wake(); },
     async pull() {
-      while (eventQueue.length === 0 && terminal === null && !disposed) {
+      let events = takeEvents();
+      while (events.length === 0 && terminal === null && !disposed) {
         await new Promise<void>(r => { waiter = r; });
+        events = takeEvents();
       }
-      const events = eventQueue.splice(0, eventQueue.length);
+      if (eventQueue.length > 0) return { events, terminal: null };
+      takenAll = terminal !== null && events.length === 0;
       return { events, terminal };
     },
     dispose() {
       offStream();
       offEvents();
+      endTurnOrder();
       disposed = true;
       flushHeldAbort();
       wake();
+      // Never lost: a runner that stopped early leaves the rest in the queue.
+      for (const left of eventQueue.splice(0)) {
+        if (typeof left === "function") doQueued(left);
+        else eventQueue.push(left);
+      }
     },
   };
 }

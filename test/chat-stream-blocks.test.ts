@@ -250,19 +250,21 @@ describe("blocks[] — replay reconstruction (wipe + boundary-stamped run deltas
 describe("blocks[] — mid-turn injects live INSIDE the turn", () => {
   const sid = "s-inject";
 
-  it("an inject lands at the tail of the timeline and the agent continues beneath it", () => {
+  it("an inject waits under the reply, which goes on above it as one text, and the agent continues beneath it once read", () => {
     ChatStreamStore.startTurn(sid, 0);
     ChatStreamStore.applyEvent(sid, { type: "stream", delta: "working on red " });
     expect(ChatStreamStore.addInject(sid, "inj-1", "make it blue")).toBe(true);
     ChatStreamStore.applyEvent(sid, { type: "stream", delta: "switching to blue" });
 
     const e = ChatStreamStore.get(sid)!;
-    expect(e.blocks.map(b => b.type)).toEqual(["text", "inject", "text"]);
-    expect(e.blocks[1]).toMatchObject({ injectId: "inj-1", text: "make it blue", queueState: "queued" });
+    expect(shape(e.blocks)).toEqual([["text", "working on red switching to blue"], ["inject", "make it blue"]]);
+    expect(e.blocks[1]).toMatchObject({ injectId: "inj-1", queueState: "queued" });
+    ChatStreamStore.consumeInject(sid, "inj-1");
+    ChatStreamStore.applyEvent(sid, { type: "stream", delta: "Blue." });
     // Post-inject text is a NEW block — the inject visually splits the answer.
-    expect(e.blocks[2].text).toBe("switching to blue");
+    expect(shape(e.blocks)).toEqual([["text", "working on red switching to blue"], ["inject", "make it blue"], ["text", "Blue."]]);
     // Inject text never leaks into the persisted content lane.
-    expect(e.content).toBe("working on red switching to blue");
+    expect(e.content).toBe("working on red switching to blueBlue.");
   });
 
   it("consumeInject flips queued → consumed; materializes from the replayed message when the echo died", () => {
@@ -277,6 +279,56 @@ describe("blocks[] — mid-turn injects live INSIDE the turn", () => {
     expect(ChatStreamStore.consumeInject(sid, "inj-2", "and add a border")).toBe(true);
     const b = ChatStreamStore.get(sid)!.blocks[1];
     expect(b).toMatchObject({ type: "inject", injectId: "inj-2", text: "and add a border", queueState: "consumed" });
+  });
+
+  it("a message read stands below what the reply it cut had still said", () => {
+    ChatStreamStore.startTurn(sid, 0);
+    ChatStreamStore.applyEvent(sid, { type: "stream", delta: "Alph" });
+    ChatStreamStore.addInject(sid, "inj-1", "say BANANA");
+    ChatStreamStore.addInject(sid, "inj-2", "twice");
+    ChatStreamStore.applyEvent(sid, { type: "stream", delta: "a" });
+    ChatStreamStore.consumeInject(sid, "inj-1", "say BANANA");
+    ChatStreamStore.consumeInject(sid, "inj-2", "twice");
+    ChatStreamStore.applyEvent(sid, { type: "stream", delta: "BANANA" });
+    expect(shape(ChatStreamStore.get(sid)!.blocks)).toEqual([["text", "Alpha"], ["inject", "say BANANA"], ["inject", "twice"], ["text", "BANANA"]]);
+  });
+
+  it("a call made while the message waited stays above it, between the words around the call", () => {
+    ChatStreamStore.startTurn(sid, 0);
+    ChatStreamStore.applyEvent(sid, { type: "stream", delta: "Reading." });
+    ChatStreamStore.addInject(sid, "inj-1", "and the other file");
+    ChatStreamStore.addInject(sid, "inj-2", "both");
+    ChatStreamStore.applyEvent(sid, { type: "tool_start", toolName: "read", toolCallId: "c1", args: {} });
+    ChatStreamStore.applyEvent(sid, { type: "tool_end", toolName: "read", toolCallId: "c1", result: "ok", allowed: true });
+    ChatStreamStore.applyEvent(sid, { type: "stream", delta: "Done." });
+    ChatStreamStore.consumeInject(sid, "inj-1");
+    ChatStreamStore.consumeInject(sid, "inj-2");
+    const e = ChatStreamStore.get(sid)! as Entry & { toolEvents: Array<{ type: string; afterBlock?: string | null }> };
+    expect(shape(e.blocks)).toEqual([["text", "Reading."], ["text", "\n\nDone."], ["inject", "and the other file"], ["inject", "both"]]);
+    expect(e.toolEvents[0].afterBlock).toBe(e.blocks[0].id);
+  });
+
+  it("a message read that stands in the chat as a row still ends the block of words before it", () => {
+    ChatStreamStore.startTurn(sid, 0);
+    ChatStreamStore.applyEvent(sid, { type: "stream", delta: "Alpha" });
+    expect(ChatStreamStore.consumeInject(sid, "row-1")).toBe(false);
+    ChatStreamStore.applyEvent(sid, { type: "stream", delta: "BANANA" });
+    expect(shape(ChatStreamStore.get(sid)!.blocks)).toEqual([["text", "Alpha"], ["text", "BANANA"]]);
+  });
+
+  it("a message never read leaves the words and the calls around it as they were", () => {
+    const chat: FakeChat = { messages: [{ role: "user", content: "go" }] };
+    ChatStreamStore.startTurn(sid, 1);
+    ChatStreamStore.applyEvent(sid, { type: "stream", delta: "The answer is hel" });
+    ChatStreamStore.addInject(sid, "inj-1", "and?");
+    ChatStreamStore.applyEvent(sid, { type: "stream", delta: "lo." });
+    ChatStreamStore.applyEvent(sid, { type: "tool_start", toolName: "read", toolCallId: "c1", args: {} });
+    ChatStreamStore.applyEvent(sid, { type: "stream", delta: "More." });
+    ChatStreamStore.applyEvent(sid, { type: "done" });
+    const msg = ChatStreamStore.promoteLiveToMessages(sid, chat)! as ChatMessage & { _tools: Array<{ afterBlock?: string | null }> };
+    expect(shape(msg._blocks!)).toEqual([["text", "The answer is hello."], ["text", "\n\nMore."]]);
+    expect(msg._tools[0].afterBlock).toBe(msg._blocks![0].id);
+    expect(chat.messages.map(m => m.content)).toEqual(["go", "The answer is hello.\n\nMore.", "and?"]);
   });
 
   it("promote keeps consumed injects inline in _blocks and re-emits queued ones as user rows AFTER the reply", () => {

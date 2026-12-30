@@ -253,7 +253,12 @@ function handleInjectConsumed(msg) {
     const chat = (typeof chats !== 'undefined' && Array.isArray(chats)) ? chats.find(c => c.id === sid) : null;
     const row = injectId && chat && Array.isArray(chat.messages)
       ? chat.messages.find(x => x && x.role === 'user' && (x._injectId === injectId || x._clientMessageId === injectId)) : null;
-    if (row) { unqueueRow(chat, row, injectId); return true; }
+    if (row) {
+      unqueueRow(chat, row, injectId);
+      // Without its text: nothing is drawn, the reply after it starts a new block.
+      if (typeof ChatStreamStore !== 'undefined' && ChatStreamStore.consumeInject) ChatStreamStore.consumeInject(sid, injectId);
+      return true;
+    }
     // Live-turn path: the inject is a block inside the streaming bubble
     // (chat-stream-blocks.js). consumeInject flips its queued styling —
     // or, when the event carries the text and the block is missing (replay

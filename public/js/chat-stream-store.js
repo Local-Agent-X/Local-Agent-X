@@ -278,15 +278,13 @@
     e.lastActivityMs = Date.now();
   }
 
-  // Mid-turn user message → a block at the tail of the live timeline, so it
-  // renders right under everything the agent has said so far and the
-  // agent's next output continues beneath it. (It used to splice into
-  // chat.messages ABOVE the whole live row, pinning the user's mid-turn
-  // message above text written before it.) Only valid on a streaming entry.
+  // Mid-turn user message → a block under everything the turn has said and
+  // goes on to say, until the turn reads it (chat-stream-blocks.js). Only
+  // valid on a streaming entry.
   function addInject(sessionId, injectId, text, attachments, sentAs) {
     const e = entries.get(sessionId);
     if (!e || e.status !== 'streaming' || !injectId) return false;
-    window._ChatBlocks.addInjectBlock(e, injectId, text, 'queued', attachments, sentAs);
+    window._ChatBlocks.addInjectBlock(e, injectId, text, attachments, sentAs);
     e.lastActivityMs = Date.now();
     e.lastContentMs = Date.now();
     notify(sessionId, null);
@@ -296,7 +294,7 @@
   // Server confirmed the inject was drained into the turn. Flips the block's
   // queued styling; when the block is missing but `text` is provided (replay
   // after a mid-turn reload killed the local echo), the block is
-  // materialized at the tail — only while the turn is still streaming.
+  // materialized there — only while the turn is still streaming.
   function consumeInject(sessionId, injectId, text) {
     const e = entries.get(sessionId);
     if (!e || !injectId) return false;

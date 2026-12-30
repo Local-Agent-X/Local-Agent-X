@@ -240,6 +240,31 @@ async function checkForUpdateOnce(force: boolean): Promise<UpdateCheckResult> {
   }
 }
 
+/** The commit of the source in place, in full, or null when it can't be read:
+ *  a git checkout's HEAD, or what the last rolling update installed. */
+export async function sourceCommit(): Promise<string | null> {
+  try { return (await execGit(composeGitArgs("rev-parse HEAD"), { cwd: process.cwd() })).trim(); }
+  catch {
+    const { OTAManager } = await import("./ota-update.js");
+    return new OTAManager().readInstalledCommit();
+  }
+}
+
+/** Whether the source in place holds `commit`, itself or under later ones.
+ *  Null where git can't tell: no checkout, a commit it does not have, or a
+ *  history cut short. */
+export async function sourceIncludes(commit: string): Promise<boolean | null> {
+  const git = async (...args: string[]): Promise<string> => (await execGit(composeGitArgs(args), { cwd: process.cwd() })).trim();
+  try {
+    await git("merge-base", "--is-ancestor", commit, "HEAD");
+    return true;
+  } catch (e) {
+    // 1 is git's "no"; anything else is that it could not look.
+    if ((e as { code?: unknown }).code !== 1) return null;
+    return await git("rev-parse", "--is-shallow-repository").catch(() => "true") === "true" ? null : false;
+  }
+}
+
 /**
  * Download + validate + apply the available update. Returns ok=false (with
  * detail) on validation failure, held=true if another self-edit/update holds

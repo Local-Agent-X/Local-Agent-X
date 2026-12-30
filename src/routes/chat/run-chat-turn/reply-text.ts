@@ -13,16 +13,48 @@ import { sanitizeModelOutput } from "../../../providers/output-sanitize.js";
 export class ReplyText {
   private text = "";
   private toolsSinceText = false;
+  private marked = 0;
+  private toolsSinceMark = false;
 
   append(delta: string): void {
-    if (this.toolsSinceText && this.text && !this.text.endsWith("\n")) this.text += "\n\n";
-    this.text += delta;
+    this.add(delta, this.toolsSinceText && delta !== "");
     this.toolsSinceText = false;
   }
 
   /** A tool started or finished: the next text opens a new paragraph. */
   toolBoundary(): void {
     this.toolsSinceText = true;
+    this.toolsSinceMark = true;
+  }
+
+  private add(text: string, paragraph: boolean): void {
+    if (paragraph && this.text && !this.text.endsWith("\n") && !text.startsWith("\n")) this.text += "\n\n";
+    this.text += text;
+  }
+
+  /** What is said so far stays: takeBack goes no further back than this. */
+  mark(): void {
+    this.marked = this.text.length;
+    this.toolsSinceMark = this.toolsSinceText;
+  }
+
+  get sinceMark(): string {
+    return this.text.slice(this.marked);
+  }
+
+  /** `text` in place of what was said since the mark. `opened`: with none, the
+   *  paragraph the next words belong in is opened now, for a reader told only
+   *  this text, who no longer knows a tool ran before them. */
+  takeBack(text: string, opened: boolean): void {
+    this.text = this.text.slice(0, this.marked);
+    this.add(text, this.toolsSinceMark && (text !== "" || opened));
+    this.toolsSinceText = false;
+  }
+
+  /** The error line the chat draws into the reply; what is said next is a paragraph of its own. */
+  errorLine(line: string): void {
+    if (!this.text.endsWith(line)) this.text += line;
+    this.toolBoundary();
   }
 
   /** wrap_up's recap: the turn's closing answer, which the chat draws as the

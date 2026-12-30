@@ -93,26 +93,27 @@ function prependReasoningBlock(bodyEl, reasoning, open) {
 // bodyEl, in ARRIVAL order — the fix for the "wall of thinking pinned to the
 // top" render. While live, only the TRAILING reasoning block starts open (it
 // is the thing currently streaming); every earlier one auto-collapses the
-// moment a later block starts, so finished thinking folds down to a one-line
+// moment a later block of the turn's own starts, so finished thinking folds down to a one-line
 // "▸ Thinking" chip exactly where it happened in the answer. Thinking
 // stretches with nothing shown between them (a tool run splits the lane but
 // draws in the activity group) fold into ONE row, "Thinking · N steps": a long
 // turn otherwise stacked a Thinking line per step. Injects render as inline
-// user bubbles at the point the user sent them; the agent's next block
-// continues beneath. Each stretch between two of those ends with an empty
+// user bubbles where the turn read them, one still waiting under everything. Each stretch between two of those ends with an empty
 // .tool-segment slot, where _renderAssistantToolArtifacts draws the tool calls
 // that ran there (chat-turn-flow.js). Returns true when anything was rendered.
 function renderTimelineBlocks(bodyEl, blocks, opts) {
   if (!bodyEl || !Array.isArray(blocks) || blocks.length === 0) return false;
   const live = !!(opts && opts.live);
   let rendered = false;
+  // A message still waiting stands under the turn: what is above it still streams.
+  const newest = blocks.findLastIndex((b) => !!b && b.queueState !== 'queued');
   let run = null; // { stretches, key, endsAt }
   let seg = 0;
   const flush = () => {
     if (!run) return;
     // Open only while it is the part still streaming. Keyed by its first
     // stretch, which never changes as the run grows.
-    const open = live && run.endsAt === blocks.length - 1;
+    const open = live && run.endsAt === newest;
     bodyEl.appendChild(_makeReasoningDetails(run.stretches, open, run.key, run.ms));
     run = null;
     rendered = true;
@@ -248,11 +249,11 @@ function _buildLiveAssistantInto(parent, store) {
   return div;
 }
 
-// Is the newest visible block answer text (the turn is writing, not between calls)?
+// Is the turn's newest visible block answer text (it is writing, not between calls)?
 function _endsInText(blocks) {
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i];
-    if (!b || !(b.text || '').trim()) continue;
+    if (!b || b.queueState === 'queued' || !(b.text || '').trim()) continue;
     return b.type === 'text';
   }
   return false;

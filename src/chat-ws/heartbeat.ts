@@ -107,7 +107,7 @@ function currentPhase(chat: ActiveChat, activeTool: string | undefined): string 
   // always followed by runBoundary:true, so the tail below is a text lane.)
   if (chat.runBoundary) return undefined;
   const tail = chat.runs[chat.runs.length - 1];
-  return tail && tail.lane !== "inject" ? tail.lane : undefined;
+  return tail?.lane === "stream" || tail?.lane === "reasoning" ? tail.lane : undefined;
 }
 
 /** The beat this turn would send right now. Every field is omitted unless

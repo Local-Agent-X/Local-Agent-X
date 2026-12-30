@@ -269,6 +269,34 @@ describe("persistTurnState — persist-profile hygiene (committed op rows)", () 
 // next turn's model saw a clean finished answer + "you errored out" and
 // re-did the work. The boundary row mirrors `_interrupted`: structural flag,
 // canonical sentence owned by providers/sanitize.ts.
+describe("persistTurnState — a turn that ended in the middle of a later step", () => {
+	const rows = [
+		{ messageId: "c1", role: "user", content: { text: "look it up" } },
+		{ messageId: "c2", role: "assistant", content: { text: "Looking.", toolCalls: [{ id: "tc1", name: "bash", arguments: "{}" }] } },
+		{ messageId: "c3", role: "tool_result", content: { toolCallId: "tc1", result: "found" } },
+	];
+	const said = (session: Session) => session.messages.map((m) => `${m.role}: ${String(m.content)}`);
+
+	it.each([
+		["a Stop", { interrupted: true }],
+		["a provider error", { terminalError: { code: "http_500", message: "gone" } }],
+	])("%s: the words shown of that step are saved, once, before the row that says how it ended", async (_how, ended) => {
+		fixtureRowsByOp.set("op-cut", rows);
+		const { session, input } = freshInput({ canonicalOpId: "op-cut", assistantText: "Looking.It is on<|im_end|>", ...ended });
+		await persistTurnState({ ...input, unsavedWords: "It is on<|im_end|>" });
+		expect(said(session).slice(0, 4)).toEqual(["user: look it up", "assistant: Looking.", "tool: found", "assistant: It is on"]);
+		expect(session.messages).toHaveLength(5);
+	});
+
+	it("words that are all a turn has are saved once", async () => {
+		fixtureRowsByOp.set("op-cut-1", rows.slice(0, 1));
+		const { session, input } = freshInput({ canonicalOpId: "op-cut-1", assistantText: "It is on", interrupted: true });
+		await persistTurnState({ ...input, unsavedWords: "It is on" });
+		expect(said(session).slice(0, 2)).toEqual(["user: look it up", "assistant: It is on"]);
+		expect(session.messages).toHaveLength(3);
+	});
+});
+
 describe("persistTurnState — terminal-error boundary", () => {
 	const ERR: TurnError = { code: "http_400", message: "text content blocks must be non-empty" };
 
@@ -338,7 +366,7 @@ describe("runCanonicalChat — terminal vs recovered stream errors", () => {
 			primaryEventProxy,
 			wrappedOnEvent,
 			emitSse: vi.fn(),
-			getFullResponseText: () => streamedText,
+			getFullResponseText: () => streamedText, openStep: { words: () => "", saved: () => {} },
 		});
 		return { run, session, primaryEventProxy, wrappedOnEvent };
 	}
@@ -403,7 +431,7 @@ describe("runCanonicalChat — terminal vs recovered stream errors", () => {
 			sessionTools: [], session: { messages: [], updatedAt: 0 } as unknown as Session,
 			ctx: { memoryManager: { persistTurn: vi.fn(async () => {}) }, saveSession: vi.fn(), flushSession: async () => {} } as never,
 			requestRole: "owner" as never, channel: "web", threatEngine: {} as never, abortSignal: new AbortController().signal,
-			primaryEventProxy, wrappedOnEvent, emitSse: vi.fn(), getFullResponseText: () => "Here it is.",
+			primaryEventProxy, wrappedOnEvent, emitSse: vi.fn(), getFullResponseText: () => "Here it is.", openStep: { words: () => "", saved: () => {} },
 		});
 		// The phone still gets the tool's event, and the done names the clip.
 		expect(primaryEventProxy).toHaveBeenCalledWith(expect.objectContaining({ type: "tool_end", toolName: "send_video" }));
@@ -492,7 +520,7 @@ describe("runCanonicalChat — marks the turn persisted for the chat replay", ()
 				if (ev.type === "done") persistedAtDone = activeChats.get(sessionId)!.persistedAt;
 			},
 			emitSse: vi.fn(),
-			getFullResponseText: () => "the reply",
+			getFullResponseText: () => "the reply", openStep: { words: () => "", saved: () => {} },
 		});
 
 		expect(persistedAtDone).toBeUndefined(); // not yet saved when done went out
@@ -526,7 +554,7 @@ describe("runCanonicalChat — media is queued for a bridge only on a messaging 
 			primaryEventProxy: vi.fn(),
 			wrappedOnEvent: vi.fn(),
 			emitSse: vi.fn(),
-			getFullResponseText: () => "",
+			getFullResponseText: () => "", openStep: { words: () => "", saved: () => {} },
 		});
 		expect(runChatViaCanonical).toHaveBeenLastCalledWith(expect.objectContaining({ queueMediaForBridge: queued }));
 	});
@@ -564,7 +592,7 @@ describe("runCanonicalChat — the turn is finishing by the time done goes out",
 					if (ev.type === "done") finishingAtDone.push(getActiveTurn(sessionId)?.finishing ?? false);
 				},
 				emitSse: vi.fn(),
-				getFullResponseText: () => "Done.",
+				getFullResponseText: () => "Done.", openStep: { words: () => "", saved: () => {} },
 			});
 		} finally {
 			releaseTurn(sessionId);
@@ -609,7 +637,7 @@ describe("runCanonicalChat — the part of the message memory may take as the us
 					primaryEventProxy: vi.fn(),
 					wrappedOnEvent: vi.fn(),
 					emitSse: vi.fn(),
-					getFullResponseText: () => "Done.",
+					getFullResponseText: () => "Done.", openStep: { words: () => "", saved: () => {} },
 				});
 			} finally {
 				releaseTurn(sessionId);

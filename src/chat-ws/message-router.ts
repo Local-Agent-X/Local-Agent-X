@@ -101,7 +101,6 @@ export function attachMessageRouter(ctx: RouterContext): void {
     if (handleProcessRelayAck(msg, subscriptions)) return;
 
     if (type === "subscribe" && sessionId) {
-      subscriptions.add(sessionId);
       noteSubscribed(ws, sessionId);
       setImmediate(() => { void reconcilePendingProcessRelaysInBackground(sessionId); });
       // CT-3: coalesce buffered stream deltas into one `replace` on replay so
@@ -112,6 +111,9 @@ export function attachMessageRouter(ctx: RouterContext): void {
         ...(typeof msg.historyAsOf === "number" ? { historyAsOf: msg.historyAsOf } : {}),
         ...(typeof msg.doneOpId === "string" ? { doneOpId: msg.doneOpId } : {}),
       });
+      // After the replay, which has every word so far: what was held until now
+      // goes to those who followed the chat already.
+      subscriptions.add(sessionId);
       // Session snapshot — late subscribers (page reload, leave-and-come-back,
       // WS reconnect after server restart) get the current truth so the
       // renderer can reconcile stale UI:

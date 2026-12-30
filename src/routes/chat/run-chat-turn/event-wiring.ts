@@ -23,8 +23,17 @@ export interface EventWiring {
    * the stream after the first provider's 'done' and misses any fallback.
    */
   primaryEventProxy: (event: ServerEvent) => void;
-  /** Mutable accumulator for the agent's streamed assistant text. */
+  /** What the model has said this turn, as shown: without the app's own lines or the error lines. */
   getFullResponseText: () => string;
+  /** The step the turn is in, which its op has not saved: the words shown of it. */
+  openStep: OpenStep;
+}
+
+export interface OpenStep {
+  /** The model's, not the app's. */
+  words: () => string;
+  /** The step was saved: the next words are another's. */
+  saved: () => void;
 }
 
 export interface InstallEventWiringInput {
@@ -131,7 +140,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
   await augmentSystemPrompt(prepared, threatEngine, sessionId, message);
 
   let canaryBuffer = "";
-  let fullResponseText = "";
+  let rawResponseText = "";
   // Mirror of the CLIENT's visible answer text — the reducer's flat lane
   // (public/js/chat-stream-reducer.js `e.content`): forwarded deltas plus the
   // reducer's own edits (the "\n\n" break it inserts after tool events, the
@@ -141,12 +150,20 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
   // clean turns would pay a spurious replace (and the replace would clobber
   // the reducer's break/error bytes).
   const delivered = new ReplyText();
+  // The same reply without the error lines, as every other viewer has it, and
+  // the model's part of that, raw: the save has its own pass. And what was sent
+  // since the last error, which is all a phone's open reply holds. All of them
+  // are marked at each saved step.
+  const said = new ReplyText();
+  const model = new ReplyText();
+  let sinceError = new ReplyText();
+  const markShown = () => { delivered.mark(); said.mark(); sinceError.mark(); };
 
   const wrappedOnEvent = (event: ServerEvent) => {
     if (event.type === "stream" && "delta" in event && event.delta) {
-      canaryBuffer += event.delta; fullResponseText += event.delta;
+      canaryBuffer += event.delta; rawResponseText += event.delta;
       if (canaryBuffer.length > 200) canaryBuffer = canaryBuffer.slice(-200);
-      const canaryTrip = threatEngine.checkOutput(canaryBuffer) || (fullResponseText.length % 500 < 10 ? threatEngine.checkOutput(fullResponseText) : null);
+      const canaryTrip = threatEngine.checkOutput(canaryBuffer) || (rawResponseText.length % 500 < 10 ? threatEngine.checkOutput(rawResponseText) : null);
       if (canaryTrip) { emitSse({ type: "error", message: CANARY_TRIP_MESSAGE, othersMessage: CANARY_TRIP_MESSAGE }); abortController.abort(); return; }
       // Live answer deltas get ONLY the stateless special-token strip — the
       // full pass needs whole-document context (code spans, tag pairing) a
@@ -154,27 +171,39 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
       // hallucinated tool markup) the done intercept repairs on final text.
       // Reasoning-lane events are a different type and pass through below.
       const stripped = stripLeakedSpecialTokensStreaming(event.delta);
+      if (!event.fromApp) model.append(event.delta);
       // Junk-only delta: drop it. The pump never emits empty deltas, and
       // forwarding "" would let the reducer's tool-boundary rule insert a
       // paragraph break for text that doesn't exist.
       if (stripped.length === 0) return;
       delivered.append(stripped);
+      said.append(stripped);
+      sinceError.append(stripped);
+      // The app's line between two steps stays when the next one is taken back.
+      if (event.fromApp && !model.sinceMark) markShown();
       onEvent(stripped === event.delta ? event : { ...event, delta: stripped });
       return;
     }
     if (event.type === "stream" && "replace" in event && event.replace === true) {
-      // Adapter-initiated full-text replacement — rare and final-shaped, so
-      // the full delivery pass is both affordable and safe here.
+      // The loop rewrites the step it is in, or takes it back to try it again: it
+      // knows no other. Clients replace the whole reply, so they are sent all of
+      // it. Rare and final-shaped, so the full delivery pass is both affordable
+      // and safe here.
       const clean = sanitizeModelOutput(event.text, "delivery");
-      delivered.set(clean);
-      onEvent(clean === event.text ? event : { ...event, text: clean });
+      delivered.takeBack(clean, false);
+      said.takeBack(clean, true);
+      model.takeBack(clean, true);
+      sinceError.takeBack(clean, false);
+      const text = said.value, shown = delivered.value, open = sinceError.value;
+      onEvent([text, shown, open].every((t) => t === event.text) ? event
+        : { ...event, text, ...(shown === text ? {} : { shown }), ...(open === text ? {} : { sinceError: open }) });
       return;
     }
     if (event.type === "tool_start" || event.type === "tool_end") {
-      delivered.toolBoundary();
+      for (const reply of [delivered, said, model]) reply.toolBoundary();
     } else if (event.type === "error" && event.message) {
-      const errText = mirroredErrorText(event.message);
-      if (!delivered.value.endsWith(errText)) delivered.set(delivered.value + errText);
+      delivered.errorLine(mirroredErrorText(event.message));
+      sinceError = new ReplyText();
     } else if (event.type === "done") {
       // Turn end. The client renders the ACCUMULATED deltas — there is no
       // final full-text event (`done` carries only usage; the reducer just
@@ -201,6 +230,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
     threatEngine,
     wrappedOnEvent,
     primaryEventProxy,
-    getFullResponseText: () => fullResponseText,
+    getFullResponseText: () => model.value,
+    openStep: { words: () => model.sinceMark, saved: () => { model.mark(); markShown(); } },
   };
 }

@@ -12,6 +12,8 @@ vi.mock("../chat-tool-dispatcher.js", () => ({ makeChatToolDispatcher: vi.fn(() 
 import { registerChatRuntime, type ChatRuntimeRegistration } from "./runtime-registration.js";
 import { getOpBaselineTokens, getToolsForOp } from "../runtime.js";
 import type { CanonicalChatContext } from "../chat-runner.js";
+import { makeChatToolDispatcher } from "../chat-tool-dispatcher.js";
+import { keepTurnOrder } from "../turn-order.js";
 
 function ctxFor(model: string, provider: string): CanonicalChatContext {
   return {
@@ -35,6 +37,22 @@ function ctxFor(model: string, provider: string): CanonicalChatContext {
     security: {},
   } as unknown as CanonicalChatContext;
 }
+
+it("a tool's events wait behind the words the turn still has on their way", async () => {
+  const heard: string[] = [];
+  const ctx = { ...ctxFor("m", "local"), onToolEvent: (e: { type: string }) => { heard.push(e.type); } } as CanonicalChatContext;
+  const registration = await registerChatRuntime("op_rr_order", ctx, new AbortController().signal, null);
+  const { onEvent } = vi.mocked(makeChatToolDispatcher).mock.lastCall![0];
+  const waiting: Array<() => void> = [];
+  const end = keepTurnOrder("op_rr_order", (act) => waiting.push(act));
+  onEvent!({ type: "tool_start", toolName: "read", args: {} });
+  expect(heard).toEqual([]);
+  waiting[0]();
+  end();
+  onEvent!({ type: "tool_end", toolName: "read", result: "ok", allowed: true });
+  expect(heard).toEqual(["tool_start", "tool_end"]);
+  registration.dispose();
+});
 
 describe("registerChatRuntime — op baseline registration", () => {
   let seq = 0;

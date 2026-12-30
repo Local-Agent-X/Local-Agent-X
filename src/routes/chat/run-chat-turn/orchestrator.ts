@@ -388,6 +388,7 @@ async function runTurnInLine(args: RunChatTurnArgs, line: PlaceInLine): Promise<
       wrappedOnEvent: wiring.wrappedOnEvent,
       emitSse,
       getFullResponseText: wiring.getFullResponseText,
+      openStep: wiring.openStep,
     });
     if (result.doneEmitted) doneEmitted = true;
     return;

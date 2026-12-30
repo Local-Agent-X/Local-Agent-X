@@ -16,11 +16,12 @@ import { replaceLane } from "../broker-transport/vendor/protocol.js";
  *  accumulators. Replay walks this so a reconnecting client can rebuild the
  *  turn's block timeline (thinking / text / injects interleaved) instead of
  *  receiving two flattened lane blobs. `boundary` marks a run whose text
- *  followed a tool call — the client splits its timeline there because the
- *  buffered tool events replay AFTER the text, not interleaved with it. */
+ *  followed a tool call — the client splits its timeline there. A tool's own
+ *  events (the buffered ones, not copies) stand where it started and ended. */
 export type TurnRun =
   | { lane: "stream" | "reasoning"; text: string; boundary?: boolean }
-  | { lane: "inject"; injectId: string; text: string };
+  | { lane: "inject"; injectId: string; text: string }
+  | { lane: "tool"; event: ServerEvent };
 
 export interface ActiveChat {
   sessionId: string;
@@ -115,10 +116,22 @@ export function appendRun(chat: ActiveChat, lane: "stream" | "reasoning", s: str
   chat.runBoundary = false;
 }
 
+/** Buffer a non-stream event for replay, a tool's at its place among the runs.
+ *  The cap is a backstop: stream deltas never land here, so the list stays
+ *  small, and a trim can't truncate the replayed text. */
+export function bufferEvent(chat: ActiveChat, event: ServerEvent): void {
+  chat.events.push(event);
+  if (event.type === "tool_start" || event.type === "tool_end") chat.runs.push({ lane: "tool", event });
+  if (chat.events.length <= 500) return;
+  chat.events = chat.events.slice(-400);
+  const kept = new Set(chat.events);
+  chat.runs = chat.runs.filter((run) => run.lane !== "tool" || kept.has(run.event));
+}
+
 /** `replace` semantics for one lane's runs: the shared rule (vendor/timeline.ts), the
  *  same function the web client's blocks (public/js/agentxos-timeline.js, generated)
  *  and the phone run, so a live client and a reconnecting one land on the same
- *  timeline. Runs of the other lanes (including injects) never move.
+ *  timeline. Runs of the other lanes (including injects and tools) never move.
  *
  *  Excess past everything the lane had streamed opens a run at the tail with
  *  boundary:true, so a replaying client splits a block there rather than merging

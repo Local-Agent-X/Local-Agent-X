@@ -15,7 +15,7 @@
  *    (a) 600 deltas replay as wipe + ONE merged delta with the FULL text
  *    (b) a replace-shaped stream event resets the accumulator AND the runs
  *    (c) a tool event between deltas yields the client's "\n\n" break
- *    (d) non-stream events still replay in order, after the text runs
+ *    (d) non-stream events still replay in order, tools where they ran
  *    (e) terminateChat's error+done land in the replay
  *    (f) replace-to-EMPTY replays only the corrective wipe (sawStream gates
  *        the frame, not streamText truthiness)
@@ -139,7 +139,7 @@ describe("stream accumulator survives the 500/400 event trim", () => {
     expect(activeChats.get("s-tools-own")!.streamText).toBe("Searching now.\n\nFound it.");
   });
 
-  it("(d) non-stream events replay in order, after the text runs; the post-tool run is boundary-stamped", () => {
+  it("(d) tool events replay where they ran among the text runs; the post-tool run is boundary-stamped", () => {
     const m = buildManager();
     const { onEvent } = m.startChat("s-order");
     onEvent(delta("hello "));
@@ -150,8 +150,8 @@ describe("stream accumulator survives the 500/400 event trim", () => {
     const { ws, frames } = makeWs();
     replayBufferedEvents(ws, "s-order");
     const types = frames().map(f => (f.event as { type: string }).type);
-    // wipe, run before the tool, run after the tool, then the tool events.
-    expect(types).toEqual(["stream", "stream", "stream", "tool_start", "tool_end"]);
+    // wipe, run before the tool, the tool, run after its start, its end.
+    expect(types).toEqual(["stream", "stream", "tool_start", "stream", "tool_end"]);
     const deltas = frames().filter(f => f.event?.type === "stream" && !f.event.replace)
       .map(f => f.event as { delta: string; boundary?: boolean });
     expect(deltas[0]).toMatchObject({ delta: "hello " });
@@ -159,6 +159,22 @@ describe("stream accumulator survives the 500/400 event trim", () => {
     // The paragraph break the accumulator inserted rides inside the run.
     expect(deltas[1]).toMatchObject({ delta: "\n\nworld", boundary: true });
     expect(laneTextFromReplay(frames(), "stream")).toBe("hello \n\nworld");
+  });
+
+  it("a tool's events the trim dropped leave the replay whole, and the rest are told once, in place", () => {
+    const { onEvent } = buildManager().startChat("s-many-tools");
+    for (let i = 0; i < 300; i++) {
+      onEvent({ ...toolStart, toolCallId: `t${i}` } as ServerEvent);
+      onEvent({ ...toolEnd, toolCallId: `t${i}` } as ServerEvent);
+    }
+    onEvent(delta("done"));
+    const chat = activeChats.get("s-many-tools")!;
+    const { ws, frames } = makeWs();
+    replayBufferedEvents(ws, "s-many-tools");
+    const tools = frames().map(f => f.event as ServerEvent).filter(e => e.type.startsWith("tool_"));
+    expect(tools).toEqual(chat.events);
+    expect(chat.runs).toHaveLength(chat.events.length + 1);
+    expect(frames().at(-1)!.event).toMatchObject({ type: "stream", delta: "done" });
   });
 
   it("(e) terminateChat's error + done end up in the replay, after the text", () => {
@@ -273,7 +289,7 @@ describe("stream accumulator survives the 500/400 event trim", () => {
     const { ws, frames } = makeWs();
     replayBufferedEvents(ws, "s-op-order");
     const types = frames().map(f => (f.event as { type: string }).type);
-    expect(types).toEqual(["chat_op_started", "stream", "stream", "stream", "tool_start", "tool_end", "error", "done"]);
+    expect(types).toEqual(["chat_op_started", "stream", "stream", "tool_start", "stream", "tool_end", "error", "done"]);
     expect(laneTextFromReplay(frames(), "stream")).toBe("partial \n\nanswer");
   });
 
@@ -326,9 +342,9 @@ describe("reasoning accumulator mirrors the stream lane", () => {
     expect(reasoningFrames[0].event).toMatchObject({ replace: true, text: "" });
     expect(reasoningFrames[1].event).toMatchObject({ delta: full });
     expect(reasoningFrames.every(f => f._replay)).toBe(true);
-    // The eviction half: the tool cards still replay, after the text.
+    // The eviction half: the tool cards still replay, before the text after them.
     const types = frames().map(f => (f.event as { type: string }).type);
-    expect(types).toEqual(["reasoning", "reasoning", "tool_start", "tool_end"]);
+    expect(types).toEqual(["reasoning", "tool_start", "tool_end", "reasoning"]);
   });
 
   it("(b) frame order: op_started → wipes → runs in ARRIVAL order → rest; interleave preserved", () => {
@@ -355,10 +371,10 @@ describe("reasoning accumulator mirrors the stream lane", () => {
     expect(types).toEqual([
       "chat_op_started",
       "stream", "reasoning",                      // per-lane wipes
-      "reasoning", "stream", "reasoning", "stream", // runs, arrival order
-      "tool_start", "tool_end", "error", "done",
+      "reasoning", "stream", "reasoning", "tool_start", "stream", // runs, arrival order
+      "tool_end", "error", "done",
     ]);
-    const runs = frames().slice(3, 7).map(f => f.event as Record<string, unknown>);
+    const runs = frames().slice(3, 8).map(f => f.event as Record<string, unknown>).filter(e => e.type !== "tool_start");
     expect(runs[0]).toMatchObject({ type: "reasoning", delta: "let me check " });
     expect(runs[1]).toMatchObject({ type: "stream", delta: "partial " });
     expect(runs[2]).toMatchObject({ type: "reasoning", delta: "the docs" });
@@ -695,8 +711,8 @@ describe("op_heartbeat keepalive (2026-07-13 audit I3)", () => {
 describe("delta coalescing (2026-07-13 audit I2)", () => {
   // The token hot path used to broadcast every stream/reasoning delta
   // immediately — one JSON.stringify + N ws.sends per token. onEvent now
-  // buffers delta text in an ordered {lane, text} run queue and flushes on a
-  // 30ms timer (~33 paints/sec) or synchronously before ANY non-delta event,
+  // holds delta text in one ordered queue per chat (held-text.ts) and sends it
+  // on a 30ms timer (~33 paints/sec) or at once before ANY non-delta event,
   // so the client-visible order is unchanged while per-token overhead drops
   // ~10x. Accumulators stay synchronous — only the broadcast is deferred.
   const reasoning = (d: string): ServerEvent => ({ type: "reasoning", delta: d });
@@ -784,13 +800,11 @@ describe("delta coalescing (2026-07-13 audit I2)", () => {
     ]);
   });
 
-  it("(e) terminateChat mid-window strands the tail: no late delta after done", () => {
+  it("(e) terminateChat mid-window sends the tail before the end: no late delta after done", () => {
     // terminateChat bypasses onEvent (pushes error/done into chat.events +
-    // broadcasts directly), so it cannot flush the manager closure's pending
-    // deltas. A LATE flush after the client processed done would append to a
-    // parked bubble with anchor -1 — the flush callback therefore gates on
-    // chat.done and DROPS the ≤30ms tail. Replay is still whole: the
-    // accumulator was updated synchronously.
+    // broadcasts directly). A tail sent after the client processed done would
+    // append to a parked bubble with anchor -1, and it used to be dropped: the
+    // words said before a Stop go out before it (held-text.ts).
     const m = buildManager();
     const { onEvent } = m.startChat("s-co-stop");
     const { ws, frames } = makeWs();
@@ -800,12 +814,12 @@ describe("delta coalescing (2026-07-13 audit I2)", () => {
     onEvent(delta("tail"));
     terminateChat("s-co-stop", { abort: false, errorMessage: "stopped" });
     const beforeTimer = eventFrames(frames()).map(f => (f.event as { type: string }).type);
-    expect(beforeTimer).toEqual(["error", "done"]);
+    expect(beforeTimer).toEqual(["stream", "error", "done"]);
+    expect(eventFrames(frames())[0].event).toMatchObject({ delta: "partial tail" });
 
     vi.advanceTimersByTime(60);
-    // No stream frame ever lands — the tail was dropped, not delivered late.
-    expect(eventFrames(frames()).some(f => f.event?.type === "stream")).toBe(false);
-    // But the accumulator (what replay serves) holds the full text.
+    expect(eventFrames(frames())).toHaveLength(3);
+    // The accumulator (what replay serves) holds the same text.
     expect(activeChats.get("s-co-stop")!.streamText).toBe("partial tail");
   });
 

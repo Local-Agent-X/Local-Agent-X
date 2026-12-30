@@ -37,7 +37,7 @@ describe("chat event pump — iteration checkpoint UX", () => {
     expect(pulled.events.some((event) => event.type === "error")).toBe(false);
     expect(pulled.events).toContainEqual({
       type: "stream",
-      delta: expect.stringContaining("25-iteration checkpoint"),
+      fromApp: true, delta: expect.stringContaining("25-iteration checkpoint"),
     });
     expect(pulled.events).toContainEqual({
       type: "stopped",
@@ -66,11 +66,11 @@ describe("chat event pump — iteration checkpoint UX", () => {
     expect(pulled.events.some((event) => event.type === "stopped")).toBe(false);
     expect(pulled.events).toContainEqual({
       type: "stream",
-      delta: expect.stringContaining("Checkpoint saved after 160 turns"),
+      fromApp: true, delta: expect.stringContaining("Checkpoint saved after 160 turns"),
     });
     expect(pulled.events).toContainEqual({
       type: "stream",
-      delta: expect.stringContaining("continuing automatically"),
+      fromApp: true, delta: expect.stringContaining("continuing automatically"),
     });
   });
 
@@ -106,11 +106,11 @@ describe("chat event pump — iteration checkpoint UX", () => {
 
     expect(pulled.events).toContainEqual({
       type: "stream",
-      delta: expect.stringContaining("turned up nothing new"),
+      fromApp: true, delta: expect.stringContaining("turned up nothing new"),
     });
     expect(pulled.events).toContainEqual({
       type: "stream",
-      delta: expect.stringContaining("say \"continue\""),
+      fromApp: true, delta: expect.stringContaining("say \"continue\""),
     });
     expect(pulled.events).toContainEqual({
       type: "stopped",
@@ -140,15 +140,15 @@ describe("chat event pump — iteration checkpoint UX", () => {
 
     expect(pulled.events).toContainEqual({
       type: "stream",
-      delta: expect.stringContaining("to stay inside your spend budget"),
+      fromApp: true, delta: expect.stringContaining("to stay inside your spend budget"),
     });
     expect(pulled.events).toContainEqual({
       type: "stream",
-      delta: expect.stringContaining("session budget ($15.00)"),
+      fromApp: true, delta: expect.stringContaining("session budget ($15.00)"),
     });
     expect(pulled.events).toContainEqual({
       type: "stream",
-      delta: expect.stringContaining("say \"continue\""),
+      fromApp: true, delta: expect.stringContaining("say \"continue\""),
     });
     expect(pulled.events).toContainEqual({
       type: "stopped",
@@ -212,11 +212,11 @@ describe("chat event pump — wall-clock deadline UX", () => {
     }
     expect(pulled.events).toContainEqual({
       type: "stream",
-      delta: expect.stringContaining("after 2 hours"),
+      fromApp: true, delta: expect.stringContaining("after 2 hours"),
     });
     expect(pulled.events).toContainEqual({
       type: "stream",
-      delta: expect.stringContaining("The work so far is saved; say \"continue\""),
+      fromApp: true, delta: expect.stringContaining("The work so far is saved; say \"continue\""),
     });
     expect(pulled.events).toContainEqual({
       type: "stopped",

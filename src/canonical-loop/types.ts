@@ -361,6 +361,8 @@ export interface ErrorEventBody extends Record<string, unknown> {
   retryable?: boolean;
   userMessage?: string;
   othersMessage: string;
+  /** The step it ended is tried again: the chat shows the error that says so, not this one. */
+  retried?: true;
 }
 
 // ── State-changed event body shape ────────────────────────────────────────

@@ -12,6 +12,7 @@ import type { Op } from "../../ops/types.js";
 import type { OpMessageRow } from "../types.js";
 import { appendOpMessage, readOpMessages } from "../store.js";
 import { emit } from "../event-emitter.js";
+import { inTurnOrder } from "../turn-order.js";
 import { drainInjects, sentIdsOfInject } from "../../agent-loop/inject-queue.js";
 import { getSessionForOp, hasGivenChatBack } from "../../ops/session-bridge.js";
 import { OP_TYPE } from "../../ops/op-types.js";
@@ -145,11 +146,14 @@ export function drainInjectsIntoTurn(op: Op, turnIdx: number): void {
     // replay. Best-effort: a broadcast failure here doesn't affect the
     // turn's correctness, the UI just stays "queued" visually until the
     // next render pass. recordInjectRun pins the inject's position in the
-    // turn's replay timeline for late subscribers.
-    try {
-      recordInjectRun(sessionId, item.id, item.text);
-      broadcastToSession(sessionId, { type: "inject_consumed", injectId: item.id, message: item.text });
-    } catch {}
+    // turn's replay timeline for late subscribers. Both after the words of
+    // the reply this message cut, which may still be on their way there.
+    inTurnOrder(op.id, () => {
+      try {
+        recordInjectRun(sessionId, item.id, item.text);
+        broadcastToSession(sessionId, { type: "inject_consumed", injectId: item.id, message: item.text });
+      } catch {}
+    });
     seqInTurn += 1;
   }
 }

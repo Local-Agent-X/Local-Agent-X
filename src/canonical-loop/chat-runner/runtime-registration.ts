@@ -10,6 +10,7 @@ import {
   unregisterToolsForOp,
 } from "../runtime.js";
 import type { CanonicalChatContext } from "../chat-runner.js";
+import { inTurnOrder } from "../turn-order.js";
 import { registerAdapterForChat } from "./register-adapter.js";
 import type { OpenAICompatTarget } from "../adapters/openai-compat.js";
 
@@ -29,6 +30,7 @@ export async function registerChatRuntime(
     inputSchema: tool.parameters,
   }));
 
+  const { onToolEvent } = ctx;
   let disposed = false;
   const dispose = () => {
     if (disposed) return;
@@ -53,7 +55,7 @@ export async function registerChatRuntime(
       modelId: ctx.prepared.model,
       opId,
       queueMediaForBridge: ctx.queueMediaForBridge,
-      onEvent: ctx.onToolEvent,
+      onEvent: onToolEvent && ((event) => inTurnOrder(opId, () => onToolEvent(event))),
       signal,
     }));
     registerToolsForOp(opId, toolDescriptors);

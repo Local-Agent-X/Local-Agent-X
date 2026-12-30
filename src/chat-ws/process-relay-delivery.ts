@@ -1,7 +1,7 @@
 import type { ProcessRelayBrowserDelivery } from "../canonical-loop/public/process-relay.js";
 import { clients } from "./state.js";
 import { isHeadlessSession } from "./broadcast.js";
-import { serializeFrame } from "./frames.js";
+import { releaseTextBefore, serializeFrame } from "./frames.js";
 
 // The ONE set that decides relay audience: ServerEvent discriminators every
 // connected client sees, not just the op's session. Both halves of the relay
@@ -36,6 +36,7 @@ export function relayEventReachesATab(sessionId: string, eventType: string): boo
  * (isHeadlessSession), as on the in-process path.
  */
 export function sendProcessRelayDelivery(delivery: ProcessRelayBrowserDelivery): number {
+  releaseTextBefore(delivery);
   const payload = serializeFrame(delivery);
   const globalIndexes = delivery.events
     .map((event, index) => GLOBAL_EVENT_TYPES.has(event.type) ? index : -1)

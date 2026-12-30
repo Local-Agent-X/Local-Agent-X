@@ -1,4 +1,5 @@
 import type { ServerEvent } from "../types.js";
+import { releaseHeldText } from "./held-text.js";
 
 type SessionEventObserver = (event: ServerEvent, version: number) => void;
 
@@ -13,6 +14,9 @@ const observers = new Map<string, {
 
 export function subscribeSessionEvents(sessionId: string, observer: SessionEventObserver): () => void {
   if (!sessionId) return () => {};
+  // Whoever joins reads the reply so far from the chat's entry, which has the
+  // words not yet sent: they go to those already here, not to it as new.
+  releaseHeldText(sessionId);
   let state = observers.get(sessionId);
   if (!state) {
     state = { listeners: new Set(), version: 0, journal: [] };

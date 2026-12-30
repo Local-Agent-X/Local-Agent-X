@@ -39,7 +39,7 @@ describe("runCanonicalChat — terminal error/done reach WS clients on the throw
       primaryEventProxy: () => {},
       wrappedOnEvent: (ev: { type: string }) => wrapped.push(ev),
       emitSse: (ev: { type: string }) => sse.push(ev),
-      getFullResponseText: () => "",
+      getFullResponseText: () => "", openStep: { words: () => "", saved: () => {} },
     } as never;
 
     const result = await runCanonicalChat(input);

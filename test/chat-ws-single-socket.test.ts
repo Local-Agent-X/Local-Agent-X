@@ -43,6 +43,8 @@ interface FakeSocket {
 let built: FakeSocket[];
 /** Frames the page actually absorbed — the store's ingress, stubbed. */
 let absorbed: string[];
+/** Times the page read its chats again, the open one with them. */
+let chatsReread = 0;
 
 function makeFakeSocket(): FakeSocket {
   const ws: FakeSocket = {
@@ -66,7 +68,7 @@ function makeFakeSocket(): FakeSocket {
 const LOAD_SCOPE = [
   "window", "WebSocket", "AUTH_TOKEN", "API", "activeChat", "agentFeedsData",
   "ChatStreamStore", "handleChatWsMessage", "handleDurableApprovalReply",
-  "rediscoverPendingApprovals", "isTerminalStatus", "updateStreamUI", "location",
+  "rediscoverPendingApprovals", "isTerminalStatus", "updateStreamUI", "location", "handleChatListChanged",
 ];
 
 interface LoadedChatWs {
@@ -100,6 +102,7 @@ function loadChatWs(): LoadedChatWs {
     () => true,
     () => {},
     { host: "localhost:3000" },
+    () => { chatsReread++; },
   ) as LoadedChatWs;
 }
 
@@ -114,6 +117,16 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+// A server that restarted writes its report in the chat before this page is
+// back: the frame that says the chat changed reached no one here.
+it("a socket that opens reads the chats again, for what was saved while none was open", () => {
+  chatsReread = 0;
+  api.connectChatWs();
+  expect(chatsReread).toBe(0);
+  built[0].open();
+  expect(chatsReread).toBe(1);
 });
 
 // The connection log, 2026-11-27: with the window in the background the page

@@ -70,6 +70,25 @@ describe("a row the app writes into a chat", () => {
     expect(contents()).toEqual(["hi", "turn reply", "**Agent Bob completed:** drafted it"]);
   });
 
+  it.each([
+    ["appendAssistantRow", (row: string): void => { helpers.appendAssistantRow(CHAT, row); }],
+    ["appendAssistantRowOnce", (row: string): void => { void helpers.appendAssistantRowOnce(CHAT, row, "row-1"); }],
+  ])("%s: a turn that starts while the row waits for a save under way ends first", async (_name, append) => {
+    const turn = helpers.getOrCreateSession(CHAT);
+    void helpers.saveSession(turn);
+    append("Back up.");
+    // No turn was running when the row was asked for; one takes the chat before the save ends.
+    expect(acquireTurn(CHAT, new AbortController())).toBe(true);
+    const own = [...turn.messages, { role: "user" as const, content: "new" }];
+    await settle();
+    expect(contents(), "nothing is written under a running turn").toEqual(["hi"]);
+    turn.messages = [...own, { role: "assistant", content: "turn reply" }];
+    await helpers.saveSession(turn);
+    releaseTurn(CHAT);
+    await settle();
+    expect(contents()).toEqual(["hi", "new", "turn reply", "Back up."]);
+  });
+
   it("writes nothing for a chat that does not exist", async () => {
     helpers.appendAssistantRow("chat-nobody", "row");
     await settle();

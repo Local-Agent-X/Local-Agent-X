@@ -42,7 +42,7 @@ export async function createChatLifecycle(
       else ctx.signal.addEventListener("abort", externalAbortListener, { once: true });
     }
     runtime = await registerChatRuntime(opId, ctx, cancelBridge.signal, resolvedTarget);
-    pump = createEventPump(opId);
+    pump = createEventPump(opId, ctx.onStepSaved);
     return { pump, dispose };
   } catch (error) {
     dispose();

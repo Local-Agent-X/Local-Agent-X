@@ -21,6 +21,7 @@ import { noteTurnSaved } from "../../../ops/unsaved-turns.js";
 import { markTurnFinishing, onTurnRelease } from "../../../session/turn-lock.js";
 import { learnableText, startedWithAppWords, takeTypedMidTurn } from "../../../session/turn-starter.js";
 import { appendTurnToSession } from "../append-turn.js";
+import type { OpenStep } from "./event-wiring.js";
 import { claimChatTurn, releaseChatTurn } from "./orphaned-turn.js";
 import { turnFiles, type DeliveredMedia } from "../../../workspace/named-files.js";
 import { TROUBLE_TO_OTHERS } from "../../../canonical-loop/public/others-words.js";
@@ -58,6 +59,7 @@ export interface CanonicalRunInput {
    *  terminal error/done now go through `wrappedOnEvent` so WS clients get them. */
   emitSse: (ev: ServerEvent) => void;
   getFullResponseText: () => string;
+  openStep: OpenStep;
 }
 
 export interface CanonicalRunResult {
@@ -74,7 +76,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
   const {
     message, sentIds, sentBy, sessionId, prepared, sessionTools, session, ctx, requestRole,
     threatEngine, abortSignal, primaryEventProxy, wrappedOnEvent,
-    getFullResponseText,
+    getFullResponseText, openStep,
   } = input;
 
   const turnStart = Date.now();
@@ -88,7 +90,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
   const searches: SearchArgs[] = [];
   let canonicalOpId = "";
   let salvaged = false;
-  let iterationCheckpoint = false;
+  let stoppedAtLimit = false;
 
   // Fold whatever the canonical op COMMITTED (user msg + assistant tool-calls +
   // tool results) into session.messages so a turn that ends — cleanly OR by a
@@ -108,6 +110,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
     try {
       await persistTurnState({
         canonicalOpId, message, typedText, sentIds, sentBy, assistantText: getFullResponseText().trim(),
+        unsavedWords: openStep.words(),
         session, ctx, sessionId,
         images: prepared.images.map((im) => ({ name: im.name, url: im.url })),
         recall: prepared.recall,
@@ -154,6 +157,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
       rbac: ctx.rbac,
       callerRole: requestRole,
       onToolEvent: (ev) => { noteDeliveredMedia(ev, deliveredMedia); primaryEventProxy(ev); },
+      onStepSaved: openStep.saved,
       signal: abortSignal,
       queueMediaForBridge: isMessagingChannelId(input.channel),
     });
@@ -172,8 +176,8 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
         // what the next message waits for.
         onTurnRelease(sessionId, () => opGaveChatBack(ev.opId), abortSignal);
       }
-      if (ev.type === "stopped" && ev.firedBy === "iteration-budget") {
-        iterationCheckpoint = true;
+      if (ev.type === "stopped" && (ev.firedBy === "iteration-budget" || ev.firedBy === "wall-clock")) {
+        stoppedAtLimit = true;
       }
       if (ev.type === "error") {
         // Last error wins. Whether it was TERMINAL is settled against the
@@ -203,8 +207,9 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
     // yielding), so detect interruption here too — not only in catch.
     // An error the UI showed is narrated to the next turn's model ONLY when
     // the op actually died on it; recovered errors keep going and must not be.
-    const terminalError = lastError && await opEndedFailed(canonicalOpId) ? lastError : null;
-    await salvage(abortSignal.aborted || iterationCheckpoint, terminalError);
+    // Nor did a turn that a limit stopped: its op ends failed, on no error of its own.
+    const terminalError = lastError && !stoppedAtLimit && await opEndedFailed(canonicalOpId) ? lastError : null;
+    await salvage(abortSignal.aborted || stoppedAtLimit, terminalError);
     return { doneEmitted: true };
   } catch (e) {
     // Abort (user stop) or provider error mid-stream. EITHER way, salvage the
@@ -271,6 +276,8 @@ interface PersistInput {
   /** CanonicalRunInput.sentBy, for the same message. */
   sentBy?: SentBy;
   assistantText: string;
+  /** What was shown of a step the op never saved: the turn ended in the middle of it. */
+  unsavedWords?: string;
   session: Session;
   ctx: ServerContext;
   sessionId: string;
@@ -377,9 +384,9 @@ export async function persistTurnState(input: PersistInput): Promise<void> {
   const hasAssistantContent = newChatMessages.some((m) =>
     m.role === "assistant" && typeof m.content === "string" && m.content.trim().length > 0
   );
-  if (assistantText && !hasAssistantContent) {
-    newChatMessages.push({ role: "assistant", content: assistantText });
-  }
+  // The words the owner was shown of a step cut short are in no row of the op.
+  const lastWords = hasAssistantContent ? sanitizeModelOutput(input.unsavedWords ?? "", "persist").trim() : assistantText;
+  if (lastWords) newChatMessages.push({ role: "assistant", content: lastWords });
 
   // A stopped or errored turn ends without the model's natural closing reply.
   // Leave the canonical boundary row (INTERRUPTED_TURN_BOUNDARY / the turn-

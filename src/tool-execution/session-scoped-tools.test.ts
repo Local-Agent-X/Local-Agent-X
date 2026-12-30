@@ -157,7 +157,7 @@ describe("the stamp replaces whatever the model names", () => {
   it("restart pings back on the channel the request came in on", async () => {
     const session = buildMessagingSessionId("telegram", "424242");
     const args = await stampedArgs("restart", session, { reason: "pick up new code" });
-    expect(await resolveNotifyTarget(args)).toEqual({ channel: "telegram", target: "424242" });
+    expect(resolveNotifyTarget(args)).toEqual({ channel: "telegram", target: "424242" });
   });
 
   it("a nested `params._sessionId` never reaches a protocol action", async () => {

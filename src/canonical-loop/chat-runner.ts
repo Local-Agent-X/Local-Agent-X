@@ -68,6 +68,8 @@ export interface CanonicalChatContext {
   callerRole?: Role;
   /** Forwarder for tool execution events (cards, mcp_activity, etc.). */
   onToolEvent?: (event: ServerEvent) => void;
+  /** A step of the turn was saved to its op, after the events of its words. */
+  onStepSaved?: () => void;
   /** Per-turn abort signal — wired to tool execution; canonical lifecycle
    *  has its own cancel API for cancelling the model loop. */
   signal?: AbortSignal;
@@ -123,7 +125,7 @@ export async function* runChatViaCanonical(ctx: CanonicalChatContext): AsyncGene
     while (terminal === null) {
       const pulled = await pump.pull();
       for (const ev of pulled.events) yield ev;
-      terminal = pulled.terminal;
+      if (pulled.events.length === 0) terminal = pulled.terminal;
     }
 
     yield {

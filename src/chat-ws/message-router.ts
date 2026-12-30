@@ -127,7 +127,6 @@ export function attachMessageRouter(ctx: RouterContext): void {
         // A message whose turn has not started is told of first, and listed by its
         // id: it runs next, so the chat is not at rest (received-messages.ts).
         replayWaitingMessages(ws, sessionId);
-        replaySendNowOffers(ws, sessionId);
         const liveOpIds = [...listOpsForSession(sessionId), ...waitingMessageIds(sessionId)];
         const countFn = getMessageCountForSession();
         const messageCount = countFn ? countFn(sessionId) : 0;
@@ -140,6 +139,7 @@ export function attachMessageRouter(ctx: RouterContext): void {
           planMode: isEnforcedPlanMode(sessionId),
           learningNotices: noticesFn ? noticesFn(sessionId) : [],
         });
+        replaySendNowOffers(ws, sessionId);
       } catch (e) {
         logger.warn(`[ws-chat] session_snapshot failed for ${sessionId}: ${(e as Error).message}`);
       }
@@ -247,7 +247,7 @@ function handleInjectFrame(ws: WebSocket, sessionId: string, msg: Record<string,
   const text = sentText(sessionId, msg).trim();
   if (!text && attachments.length === 0) return;
   const sent = parseSentMessageIds({ injectId: msg.injectId });
-  if (!receiveMessage(sessionId, sent)) return answerRepeated(ws, sessionId, sent);
+  if (!receiveMessage(sessionId, sent, ws)) return answerRepeated(ws, sessionId, sent);
   noteMessageSurface(sessionId, msg.surface);
   const injectId = typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined;
   handleInject(sessionId, text, injectId, attachments, undefined, composedByApp(msg), typeof msg.asked === "string" ? msg.asked : undefined, typedPartsOf(msg.typedParts, text, sessionId));
@@ -286,7 +286,7 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
   // that answers it is the acceptance the page waits for.
   const sent = parseSentMessageIds(msg);
   const { clientMessageId } = sent;
-  if (!receiveMessage(sessionId, sent)) {
+  if (!receiveMessage(sessionId, sent, ctx.ws)) {
     ctx.subscriptions.add(sessionId);
     return answerRepeated(ctx.ws, sessionId, sent);
   }

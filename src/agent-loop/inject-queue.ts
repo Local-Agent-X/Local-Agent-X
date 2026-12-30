@@ -100,6 +100,11 @@ export function injectIdsToRead(sessionId: string): string[] {
   return (q.slice(0, next < 0 ? q.length : next) as InjectItem[]).map((item) => item.id);
 }
 
+/** The ids of the messages a Stop held back, oldest first. */
+export function heldInjectIds(sessionId: string): string[] {
+  return (held.get(sessionId) ?? []).flatMap((waiting) => (isTurn(waiting) ? [] : [waiting.id]));
+}
+
 /** Whether the running turn has messages to read ({@link drainInjects}). */
 export function hasInjects(sessionId: string): boolean {
   const oldest = queues.get(sessionId)?.[0];

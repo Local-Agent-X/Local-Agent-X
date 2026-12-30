@@ -12,6 +12,7 @@ import { stopLine } from "../session/turn-order.js";
 import { isHiddenFromChatLists } from "../memory/synthetic-sessions.js";
 import { notifySessionEventObservers, sessionObserved } from "./session-event-observers.js";
 import { activeChats, browserClients, clients } from "./state.js";
+import { heldOffers, offersAfter } from "./send-now-offer.js";
 import { noteSent } from "./connection-log.js";
 
 // How long a terminated ActiveChat lingers before its buffer is swept.
@@ -70,6 +71,7 @@ export function broadcastToSession(sessionId: string, event: ServerEvent): void 
       noteSent(ws, sessionId, event.type);
     }
   }
+  for (const offer of offersAfter(sessionId, event)) broadcastToSession(sessionId, offer);
 }
 
 // ── Who can answer a chat's approval card ──
@@ -209,7 +211,10 @@ export function terminateChat(sessionId: string, opts: TerminateOptions): boolea
   if (opts.abort) stopLine(sessionId);
   const chat = activeChats.get(sessionId);
   if (!chat || chat.done) {
-    if (opts.abort) stopRecoveredTurn(sessionId); // it has no chat entry
+    if (opts.abort) {
+      stopRecoveredTurn(sessionId); // it has no chat entry
+      for (const offer of heldOffers(sessionId)) broadcastToSession(sessionId, offer); // no end of a turn may be told
+    }
     return false;
   }
 

@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 268 | 41 | XL |  |
 | `src/security/` | 259 | 95 | XL | 2 |
-| `src/session/` | 231 | 32 | L |  |
+| `src/session/` | 232 | 32 | L |  |
 | `src/tools/` | 227 | 337 | XL | 3 |
 | `src/tool-execution/` | 173 | 135 | XL | 1 |
 | `src/canonical-loop/` | 129 | 368 | XL |  |

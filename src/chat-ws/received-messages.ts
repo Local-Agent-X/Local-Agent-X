@@ -18,11 +18,12 @@
 
 import type { WebSocket } from "ws";
 import { queuedEvent } from "./send-now-offer.js";
-import { queuedInjectId } from "../agent-loop/inject-queue.js";
+import { heldInjectIds, queuedInjectId } from "../agent-loop/inject-queue.js";
 import { messageIdsOf, parseSentMessageIds, type SentMessageIds } from "../broker-transport/vendor/message-ids.js";
 import { messageOnInterruptedTurn } from "../canonical-loop/public/interrupted-messages.js";
 import { messageProvenance } from "../memory/session-message-provenance.js";
 import { readRecentSessionMessages, sessionMessagesStamp } from "../ops/session-bridge.js";
+import { ownerWrites } from "../session/turn-order.js";
 import { isCompactionHeld } from "../session/compaction-hold.js";
 import type { ServerEvent } from "../types.js";
 import { sendFrame } from "./frames.js";
@@ -41,8 +42,8 @@ interface WaitingMessage { ids: string[]; event: ServerEvent; timer?: ReturnType
 /** Who follows a message sent twice: `event` hears what its turn says on its
  *  own transport, `over` that the turn ended or never came. */
 interface MessageFollower { event(event: ServerEvent): void; over(): void }
-/** `copyIds`: the ids of its double-sends, which were dropped: each fares as it does. */
-interface MessageInHand { started: boolean; followers: Set<MessageFollower>; copyIds: string[] }
+/** `cameOver`: the socket it was sent on. `copyIds`: the ids of its double-sends, which were dropped: each fares as it does. */
+interface MessageInHand { started: boolean; followers: Set<MessageFollower>; copyIds: string[]; cameOver?: WeakRef<WebSocket> }
 
 const receivedIds = new Map<string, Map<string, MessageInHand>>();
 const waitingMessages = new Map<string, WaitingMessage[]>();
@@ -57,7 +58,7 @@ function dropOldest(kept: { size: number; keys(): Iterator<string>; delete(key: 
 }
 
 /** Note a message as received. False when it was already: it must not run again. */
-export function receiveMessage(sessionId: string, sent: SentMessageIds): boolean {
+export function receiveMessage(sessionId: string, sent: SentMessageIds, ws?: WebSocket): boolean {
   const ids = messageIdsOf(sent);
   if (ids.length === 0) return true;
   if (isReceived(sessionId, ids)) return false;
@@ -65,6 +66,7 @@ export function receiveMessage(sessionId: string, sent: SentMessageIds): boolean
   receivedIds.delete(sessionId); // back in as the newest
   receivedIds.set(sessionId, known);
   const message = newInHand();
+  if (ws) message.cameOver = new WeakRef(ws);
   for (const id of ids) known.set(id, message);
   if (known.size > MAX_IDS_PER_CHAT) forgetMessage(sessionId, [...known.keys()].slice(0, known.size - MAX_IDS_PER_CHAT));
   for (const chat of receivedIds.keys()) {
@@ -246,9 +248,14 @@ export function replayWaitingMessages(ws: WebSocket, sessionId: string): void {
   for (const { event } of waitingMessages.get(sessionId) ?? []) sendFrame(ws, { type: "event", sessionId, event, _replay: true });
 }
 
-/** Tell the sender of a message received before what became of it. */
+/** Tell the sender of a message received before what became of it. One their Stop
+ *  held back is wanted after all when they send it again: over the socket it came
+ *  on, since a client that sends what it is unsure of by itself does so over a new one. */
 export function answerRepeated(ws: WebSocket, sessionId: string, sent: SentMessageIds): void {
   const ids = messageIdsOf(sent);
+  const known = receivedIds.get(sessionId);
+  const held = heldInjectIds(sessionId).includes(queuedInjectId(sessionId, ids) ?? "");
+  if (held && ids.some((id) => known?.get(id)?.cameOver?.deref() === ws)) ownerWrites(sessionId);
   const waiting = (waitingMessages.get(sessionId) ?? []).find((w) => w.ids.some((id) => ids.includes(id)));
   const queued = queuedInjectId(sessionId, ids);
   const event: ServerEvent = waiting ? waiting.event

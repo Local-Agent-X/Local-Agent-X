@@ -6,6 +6,9 @@ import { pushInject, pushWaitingTurn, drainInjects, _resetInjectQueues } from ".
 import { interruptStep, whileRunning } from "../agent-loop/step-interrupt.js";
 import { trackOpForSession, releaseOpFromSession } from "../ops/session-bridge.js";
 import { getTurnRegistry, isStopping, releaseTurn } from "../session/turn-lock.js";
+import { broadcastToSession } from "./broadcast.js";
+import { setChatHandler } from "./chat-handler.js";
+import { forgetMessage } from "./received-messages.js";
 import { attachMessageRouter } from "./message-router.js";
 import { clients } from "./state.js";
 
@@ -23,13 +26,14 @@ async function tab(subscribed = true) {
   attachMessageRouter({ ws: ws as never, subscriptions, screen: null });
   const say = async (msg: object) => { ws.emit("message", Buffer.from(JSON.stringify(msg))); await new Promise((r) => setTimeout(r, 30)); };
   if (subscribed) await say({ type: "subscribe", sessionId: CHAT });
-  return { say, events: (...types: string[]) => frames.filter((f) => f.type === "event" && f.sessionId === CHAT && types.includes(String(f.event?.type))).map((f) => f.event) };
+  return { say, types: () => frames.map((f) => f.type), events: (...types: string[]) => frames.filter((f) => f.type === "event" && f.sessionId === CHAT && types.includes(String(f.event?.type))).map((f) => f.event) };
 }
 const running = () => { getTurnRegistry().acquireTurn(CHAT, new AbortController(), "running"); trackOpForSession(OP, CHAT, "t"); };
 const over: Array<() => void> = [];
 const runs = (end: () => string | null) => { over.push(whileRunning(CHAT, end)); };
 
 afterEach(() => {
+  forgetMessage(CHAT, ["i1"]);
   for (const s of sockets.splice(0)) s.close();
   for (const end of over.splice(0)) end();
   interruptStep(CHAT); _resetInjectQueues(); releaseOpFromSession(OP); releaseTurn(CHAT);
@@ -80,6 +84,57 @@ describe("Send now over the chat socket", () => {
     pushInject(CHAT, "i4", "i4");
     await a.say({ type: "subscribe", sessionId: CHAT });
     expect(a.events("inject_queued")).toEqual([...offers, { type: "inject_queued", injectId: "i4", canSendNow: true }]);
+  });
+
+  describe("for a message the owner's Stop held back", () => {
+    const starts: string[] = [];
+    const held = async () => {
+      starts.length = 0;
+      setChatHandler((_id, message, _files, meta) => { starts.push(`${message}${meta?.typed ? " (typed)" : ""}`); });
+      running();
+      const a = await tab();
+      await a.say({ type: "inject", sessionId: CHAT, message: "the other file", injectId: "i1" });
+      await a.say({ type: "stop", sessionId: CHAT });
+      releaseOpFromSession(OP); releaseTurn(CHAT);
+      return a;
+    };
+    const offerOfI1 = { type: "inject_queued", injectId: "i1", canSendNow: true };
+
+    it("is offered with nothing running, at the end of a turn and after the snapshot, and starts as their own turn", async () => {
+      const a = await held();
+      const before = a.events("inject_queued").length;
+      broadcastToSession(CHAT, { type: "done", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } });
+      expect(a.events("done", "inject_queued").slice(-2).map((e) => e?.type)).toEqual(["done", "inject_queued"]);
+      expect(a.events("inject_queued")).toHaveLength(before + 1);
+      const b = await tab();
+      expect(b.events("inject_queued")).toEqual([offerOfI1]);
+      expect(b.types().indexOf("session_snapshot")).toBeLessThan(b.types().lastIndexOf("event"));
+      expect(starts).toEqual([]);
+      await b.say({ type: "send_now", sessionId: CHAT, injectId: "i1" });
+      for (const t of [a, b]) expect(t.events("send_now_result", "inject_consumed")).toEqual([{ type: "send_now_result", injectId: "i1", state: "interrupting" }, { type: "inject_consumed", injectId: "i1" }]);
+      expect(starts).toEqual(["the other file (typed)"]);
+    });
+
+    it("is read by a notice's turn that runs by then, whose step is ended", async () => {
+      const a = await held();
+      running();
+      let ended = 0;
+      runs(() => { ended++; return null; });
+      await a.say({ type: "send_now", sessionId: CHAT, injectId: "i1" });
+      expect(ended).toBe(1);
+      expect(drainInjects(CHAT).map((i) => i.id)).toEqual(["i1"]);
+    });
+
+    it("goes on when they send it again, but not when a client does over a new link", async () => {
+      const a = await held();
+      const again = { type: "inject", sessionId: CHAT, message: "the other file", injectId: "i1" };
+      const relinked = await tab();
+      await relinked.say(again);
+      expect(starts).toEqual([]);
+      expect(relinked.events("inject_queued").at(-1)).toEqual(offerOfI1);
+      await a.say(again);
+      expect(starts).toEqual(["the other file (typed)"]);
+    });
   });
 
   it("does not offer what no running turn reads: behind a turn of its own, or with none running", async () => {

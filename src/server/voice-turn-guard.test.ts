@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { acquireTurn, getActiveTurn, getTurnRegistry, releaseTurn, tryAcquireOrReplace } from "../session/turn-lock.js";
 import type { Session } from "../types.js";
+import { drainInjects, hasInjects, pushInject } from "../agent-loop/inject-queue.js";
+import { stopLine } from "../session/turn-order.js";
 import { canaryWatch, carriedToolRows, carriedHarnessRows, claimVoiceTurn, commitVoiceTurn, isCardMetadata, spokenReplyRow, spokenUserRow, voiceTurnRows } from "./voice-turn-guard.js";
 import { markHarnessRow } from "../harness-rows.js";
 import { turnStarterOf } from "../session/turn-starter.js";
@@ -25,6 +27,16 @@ const session = (id: string, messages: ChatCompletionMessageParam[] = []): Sessi
   ({ id, title: "t", messages, createdAt: 0, updatedAt: 0 }) as unknown as Session;
 const opened: string[] = [];
 afterEach(() => { for (const id of opened.splice(0)) releaseTurn(id); });
+
+it("a spoken message brings what the owner's Stop held back, as a typed one does", async () => {
+  const id = `voice-held-${process.pid}`;
+  pushInject(id, "and a window seat");
+  stopLine(id);
+  expect(hasInjects(id)).toBe(false);
+  const slot = await claimVoiceTurn(id, new AbortController().signal);
+  expect(drainInjects(id).map((i) => i.text)).toEqual(["and a window seat"]);
+  slot!.release();
+});
 
 describe("claimVoiceTurn — the session's one turn slot", () => {
   it("takes a free slot, and a barge-in aborts the turn", async () => {

@@ -233,6 +233,22 @@ describe("rolling-source workflow — publish order is the safety property", () 
     expect(workflow).toContain("fetch-depth: 0");
   });
 
+  // The filter held "\\." in a jq string, which jq refuses; the failure was hidden and
+  // nothing was pruned for six months, until the release was full and refused the upload.
+  it("prunes before it uploads, with a filter jq can parse and a failure that stops the job", () => {
+    const prune = workflow.slice(workflow.indexOf("- name: Prune old source assets"), workflow.indexOf("- name: Publish the asset + sidecar"));
+    const filter = prune.match(/test\("([^"]+)"\)/)?.[1] ?? "";
+    // A jq string takes JSON's escapes and no others.
+    const pattern = new RegExp(JSON.parse(`"${filter}"`) as string);
+    const commit = "7e831288dd02ca29ac1eda8f51fff71531d996c9";
+    expect(pattern.test(`lax-source-${commit}.tar.gz`)).toBe(true);
+    for (const kept of [`lax-source-${commit}.tar.gz.sha256`, `lax-source-${commit}xtarxgz`, "rolling-source-latest.json", "Install.Local.Agent.X.Mac.Installer.dmg"]) {
+      expect(pattern.test(kept)).toBe(false);
+    }
+    expect(prune).toContain("names=$(gh release view rolling");
+    expect(prune).not.toMatch(/^\s*mapfile .*< <\(/m);
+  });
+
   it("never prunes the asset the pointer currently names", () => {
     expect(workflow).toContain("it is the published pointer target");
   });

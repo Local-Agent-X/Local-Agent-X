@@ -210,6 +210,7 @@ async function handleChatListChanged() {
       const goneId = activeChat.id;
       activeChat = null;
       try { window.activeChat = null; } catch {}
+      try { if (window.showChatContext) window.showChatContext(null); } catch {}
       // The removed chat's draft must not show in the box under no chat.
       try { if (window.laxComposer) window.laxComposer.forgetChat(goneId); } catch {}
       if (typeof renderMessages === 'function') renderMessages();

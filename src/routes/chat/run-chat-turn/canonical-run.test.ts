@@ -125,6 +125,16 @@ describe("persistTurnState — the ids a message was sent under", () => {
 	});
 });
 
+it("persistTurnState keeps what the turn measured of the chat's context for after a restart", async () => {
+	const readings = await import("../../../canonical-loop/public/context-reading.js");
+	const { session, input } = freshInput({ assistantText: CLEAN_REPLY });
+	session.id = input.sessionId;
+	readings.recordSessionContextReading({ id: "op-c", type: "chat_turn", canonical: { sessionId: session.id } } as never, { promptTokens: 7_000, model: "m", transport: "api" });
+	await persistTurnState(input);
+	readings.resetSessionContextReadings();
+	expect(readings.sessionContextReading(session.id, session)).toMatchObject({ promptTokens: 7_000 });
+});
+
 describe("persistTurnState — persist-profile hygiene (fallback path, no op rows)", () => {
 	it("stores clean text and feeds memory clean when the final text carries junk", async () => {
 		const { session, ctx, persistTurn, input } = freshInput({ assistantText: JUNK_REPLY });

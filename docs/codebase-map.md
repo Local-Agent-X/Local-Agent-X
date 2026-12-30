@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2911 non-test source files · 14 oversized · 365 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2911 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -61,7 +61,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 31 | XL | 1 |
-| `src/routes/` | 17 | 167 | XL | 3 |
+| `src/routes/` | 17 | 167 | XL | 2 |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 113 | XL |  |
@@ -283,7 +283,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/mcp-client/manifest.ts#assessMcpManifest`
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
 - `src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes`
-- `src/routes/chat/run-chat-turn/canonical-run.ts#persistTurnState`
 - `src/routes/security.ts#handleSecurityRoutes`
 - `src/security/layer/file-access.ts#evaluateFileAccess`
 - `src/security/layer/kernel-class-policy.ts#evaluateByKernelClass`
@@ -503,6 +502,7 @@ job. Comments are free: never cut them to fit.
 - `src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream` — 80+ own code lines (cap 100)
 - `src/routes/bridges/secrets.ts#handleSecretsRoutes` — 80+ own code lines (cap 100)
 - `src/routes/chat/delegation-handoff.ts#runDelegationHandoff` — 80+ own code lines (cap 100)
+- `src/routes/chat/run-chat-turn/canonical-run.ts#persistTurnState` — 80+ own code lines (cap 100)
 - `src/routes/connector-proxy.ts#handleConnectorProxyRoutes` — 80+ own code lines (cap 100)
 - `src/routes/settings/local-runtimes.ts#handleLocalRuntimesRoutes` — 80+ own code lines (cap 100)
 - `src/routes/settings/system.ts#handleSystemRoutes` — 80+ own code lines (cap 100)

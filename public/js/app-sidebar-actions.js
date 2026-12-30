@@ -189,6 +189,7 @@ function newChat(projectId, mode, id) {
   try { if (window.laxPreviewTab) window.laxPreviewTab.onChatChanged(); } catch {}
   // The Agents and Artifacts tabs list this chat's own (chat-artifacts.js).
   try { if (window.laxSidePanelChat) window.laxSidePanelChat.onChatChanged(); } catch {}
+  try { if (window.showChatContext) window.showChatContext(activeChat); } catch {}
   // The tile grid puts this chat's pane where its live view was (chat-tiles.js).
   try { if (window.laxChatTiles) window.laxChatTiles.onChatChanged(); } catch {}
   if (window.renderMessages) renderMessages();
@@ -257,6 +258,7 @@ function selectChat(id) {
   try { if (window.laxPreviewTab) window.laxPreviewTab.onChatChanged(); } catch {}
   // The Agents and Artifacts tabs list this chat's own (chat-artifacts.js).
   try { if (window.laxSidePanelChat) window.laxSidePanelChat.onChatChanged(); } catch {}
+  try { if (window.showChatContext) window.showChatContext(activeChat); } catch {}
   // The tile grid puts this chat's pane where its live view was (chat-tiles.js).
   try { if (window.laxChatTiles) window.laxChatTiles.onChatChanged(); } catch {}
   focusChatInput();
@@ -318,6 +320,7 @@ function dropChatLocally(id) {
   // After the bind, so the pane is off the deleted chat before its tabs close.
   try { if (window.laxBrowserSessionBind && window.laxBrowserSessionBind.closeChat) window.laxBrowserSessionBind.closeChat(id); } catch {}
   try { if (window.laxSidePanelChat) window.laxSidePanelChat.onChatChanged(); } catch {}
+  try { if (window.showChatContext) window.showChatContext(activeChat); } catch {}
   // A deleted chat leaves the tile grid (chat-tiles.js).
   try { if (window.laxChatTiles) window.laxChatTiles.onChatChanged(); } catch {}
 }
@@ -392,6 +395,7 @@ function archiveChat(id, e) {
   if (window.renderMessages) renderMessages();
   try { if (window.laxBrowserSessionBind) window.laxBrowserSessionBind.bindSession(activeChat ? activeChat.id : null); } catch {}
   try { if (window.laxSidePanelChat) window.laxSidePanelChat.onChatChanged(); } catch {}
+  try { if (window.showChatContext) window.showChatContext(activeChat); } catch {}
 }
 
 async function exportChat(id, e) {

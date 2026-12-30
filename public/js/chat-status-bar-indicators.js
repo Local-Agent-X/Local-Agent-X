@@ -10,6 +10,8 @@
 // file is safe to load BEFORE chat-status-bar.js because every reference below
 // lives inside a function body, never at load time):
 //   - apiFetch                            (shared.js)
+//   - showChatContext is called where the chat on screen changes
+//                                         (app-sidebar-actions.js, chat-ws-handler-misc.js)
 //   - updateStatusBar                     (chat-status-bar.js — runtime callback)
 
 // ── Context usage indicator ──
@@ -24,6 +26,30 @@
 // chat-uploads.js and never written). Result: the bar was driven only by
 // transient updates and the chip was always blank/zero. Mirror to window
 // so both paths see fresh data.
+var _contextBarChat = null;
+
+/** The chat on screen changed: its last reading, from the server, which keeps
+ *  it over a restart. Until it comes, and with none, the bar is hidden: the
+ *  last chat's reading is not this one's. */
+async function showChatContext(chat) {
+  const id = chat ? chat.id : null;
+  if (id === _contextBarChat && window.lastContextStatus) return;
+  _contextBarChat = id;
+  window.lastContextStatus = null;
+  updateContextBar();
+  // A new chat has none. One the list knows by name only has not been read yet.
+  if (!chat || (!chat._needsHydrate && !(chat.messages || []).length)) return;
+  const compactedAt = chat.compactedAt;
+  let data = null;
+  try {
+    const res = await apiFetch('/api/sessions/' + encodeURIComponent(id) + '/context');
+    if (res.ok) data = await res.json();
+  } catch (e) { /* no reading: the bar stays hidden */ }
+  // A turn's own reading, a compact or another chat came first.
+  if (!data || !data.known || _contextBarChat !== id || window.lastContextStatus || chat.compactedAt !== compactedAt) return;
+  updateContextBar(data);
+}
+
 function updateContextBar(event) {
   if (event) window.lastContextStatus = event;
   const data = window.lastContextStatus;

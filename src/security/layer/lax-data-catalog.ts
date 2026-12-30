@@ -250,7 +250,7 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // What agents working in parallel tell each other (agency/work-claims.ts,
   // handover-notes.ts): read back into their prompts and their write checks.
   ...at("card", "holds what your agents tell each other about the work each is doing, which they read back", "coordination"),
-  ...at("card", RECORDS, "action-log", "active-orchestrators.json", "agent-issues.json", "agent-runs", "app-build-workflows.json",
+  ...at("card", RECORDS, "action-log", "active-orchestrators.json", "agent-issues.json", "agent-runs", "app-build-workflows.json", "context-readings.json",
     "auto-delegate-decisions.jsonl", "crash-log.json", "dashboards", "db.sqlite", "install-report.json", "marketplace-cache.json",
     "migration-version.json", "orchestrator-state.json", "p1-metrics.json", "prompt-captures", "provider-health.json", "restart-notify.json",
     "run-traces", "sync-state", "telemetry", "tool-rag-cache.json", "tool-stats.json", "usage-log.json", "user-notices.json",

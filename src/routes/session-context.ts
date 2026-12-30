@@ -85,7 +85,7 @@ function chatModel(id: string, ctx: ServerContext): ChatModel {
 
 /** The last measurement, when it is of this conversation on this model. */
 function currentReading(id: string, session: Session | null, chat: ChatModel): SessionContextReading | null {
-  const reading = sessionContextReading(id);
+  const reading = sessionContextReading(id, session);
   if (!reading) return null;
   // A chat started over under the same id (a messaging thread) is another conversation.
   if (session && reading.measuredAt < session.createdAt) return null;

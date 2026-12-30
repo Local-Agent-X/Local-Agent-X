@@ -1,4 +1,5 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
+import { keepSessionContextReading } from "../../../canonical-loop/public/context-reading.js";
 import type { ServerContext } from "../../../server-context.js";
 import type { ServerEvent, Session } from "../../../types.js";
 import type { Role } from "../../../rbac.js";
@@ -390,21 +391,7 @@ export async function persistTurnState(input: PersistInput): Promise<void> {
   // `_error` mark it structurally so UI/replay can treat it as control-plane
   // rather than speech. One row: a user stop outranks a provider error, since
   // the user's intent is the fact the next turn needs.
-  if (interrupted) {
-    const { INTERRUPTED_TURN_BOUNDARY } = await import("../../../providers/sanitize.js");
-    newChatMessages.push({
-      role: "assistant",
-      content: INTERRUPTED_TURN_BOUNDARY,
-      _interrupted: true,
-    } as ChatCompletionMessageParam);
-  } else if (terminalError) {
-    const { renderTurnErrorBoundary } = await import("../../../providers/sanitize.js");
-    newChatMessages.push({
-      role: "assistant",
-      content: renderTurnErrorBoundary(terminalError),
-      _error: { code: terminalError.code, message: terminalError.message },
-    } as ChatCompletionMessageParam);
-  }
+  await markHowItEnded(newChatMessages, interrupted, terminalError);
 
   keepSearches(newChatMessages, input.searches ?? []);
 
@@ -414,6 +401,7 @@ export async function persistTurnState(input: PersistInput): Promise<void> {
   const { withCompletionsCarried } = await import("../../../agent-request/completion-carry.js");
   appendTurnToSession(session, withCompletionsCarried(withRecallCarried(newChatMessages, recall ?? null), backgroundCompletions));
   session.updatedAt = Date.now();
+  keepSessionContextReading(session);
 
   if (assistantText) {
     const isTrivialCanonical =
@@ -466,5 +454,20 @@ export async function persistTurnState(input: PersistInput): Promise<void> {
       const { invalidateTurnContextCache } = await import("../../../agent-request/turn-context-cache.js");
       invalidateTurnContextCache(sessionId);
     } catch { /* best-effort */ }
+  }
+}
+
+/** The row that says a turn was stopped, or ended in a provider error. */
+async function markHowItEnded(rows: ChatCompletionMessageParam[], interrupted: boolean | undefined, terminalError: PersistInput["terminalError"]): Promise<void> {
+  if (interrupted) {
+    const { INTERRUPTED_TURN_BOUNDARY } = await import("../../../providers/sanitize.js");
+    rows.push({ role: "assistant", content: INTERRUPTED_TURN_BOUNDARY, _interrupted: true } as ChatCompletionMessageParam);
+  } else if (terminalError) {
+    const { renderTurnErrorBoundary } = await import("../../../providers/sanitize.js");
+    rows.push({
+      role: "assistant",
+      content: renderTurnErrorBoundary(terminalError),
+      _error: { code: terminalError.code, message: terminalError.message },
+    } as ChatCompletionMessageParam);
   }
 }

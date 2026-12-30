@@ -2,7 +2,7 @@
 // real chat turns run through the real runner (only the model is scripted), the
 // real session store and the real compact route.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
@@ -13,6 +13,7 @@ import type { ServerEvent, Session } from "../src/types.js";
 
 const script = vi.hoisted(() => ({ adapter: null as null | (() => unknown), summarized: 0 }));
 const broadcastAll = vi.hoisted(() => vi.fn());
+const windows = vi.hoisted(() => ({ of: 1_000_000 }));
 const summarizer = vi.hoisted(() => ({ hold: undefined as undefined | Promise<void> }));
 
 vi.mock("../src/canonical-loop/chat-runner/register-adapter.js", () => ({
@@ -35,11 +36,12 @@ vi.mock("../src/context-manager/model-windows.js", async (importOriginal) => {
     ...mod,
     resolveContextWindow: (model: string) =>
       model === "cold-floor:1b" ? { tokens: 8_192, provenance: "floor" as const } : mod.resolveContextWindow(model),
+    lookupContextWindow: (model: string) => (model === "resized:1b" ? windows.of : mod.lookupContextWindow(model)),
   };
 });
 
 import { runChatViaCanonical } from "../src/canonical-loop/chat-runner.js";
-import { recordSessionContextReading } from "../src/canonical-loop/session-context-reading.js";
+import { keepSessionContextReading, recordSessionContextReading, resetSessionContextReadings, sessionContextReading } from "../src/canonical-loop/session-context-reading.js";
 import { resetSessionBaselines } from "../src/canonical-loop/session-baseline.js";
 import { ANTHROPIC_ADAPTER_NAME } from "../src/canonical-loop/adapters/anthropic/types.js";
 import { applyCheckpoint, checkpointedHistory } from "../src/context-manager/checkpoint-history.js";
@@ -47,12 +49,16 @@ import { effectiveContextWindow } from "../src/context-manager/effective-window.
 import { PROVIDER_IDS, type ProviderId } from "../src/providers/provider-ids.js";
 import { nothingOlder } from "../src/session/compact-refusal.js";
 import type { Op } from "../src/ops/types.js";
+import { getLaxDir } from "../src/lax-data-dir.js";
 import { SessionStore } from "../src/memory/session-store.js";
 import { createPromptTelemetry, measurePromptSection } from "../src/prompt-telemetry.js";
+import { handleRetractRoute } from "../src/routes/chat/retract-route.js";
 import { handleCompactRoute } from "../src/routes/chat/compact-route.js";
 import { emitContextStatus } from "../src/routes/chat/run-chat-turn/prepare-and-route.js";
 import { handleSessionRoutes } from "../src/routes/sessions.js";
 import { holdTurnsDuring } from "../src/session/compaction-hold.js";
+import { markSessionPrivate } from "../src/session/private-session.js";
+import { eraseChat } from "../src/session/remove.js";
 import { sessionModelPins } from "../src/session/model-pin.js";
 import { acquireTurn, releaseTurn } from "../src/session/turn-lock.js";
 import { FakeAdapter, scriptTurn } from "./canonical-loop/fake-adapter.js";
@@ -316,6 +322,129 @@ describe("GET /api/sessions/<id>/context", () => {
     expect(files()).toEqual(before);
     expect(script.summarized).toBe(0);
     expect(broadcastAll).not.toHaveBeenCalled();
+  });
+});
+
+describe("the reading after a restart", () => {
+  const file = () => join(getLaxDir(), "context-readings.json");
+  const kept = () => (existsSync(file()) ? Object.keys((JSON.parse(readFileSync(file(), "utf8")) as { readings: object }).readings) : []);
+  /** A turn as the server ends one: measured, its rows in the chat, saved. */
+  async function endedTurn(prompts: number[], model = MODEL, provider = "anthropic"): Promise<ServerEvent[]> {
+    const gauge = await turn(prompts, model, provider);
+    const session = ctx.getOrCreateSession(id);
+    session.messages.push({ role: "user", content: "go" }, { role: "assistant", content: "done" });
+    keepSessionContextReading(session);
+    store.save(session);
+    return gauge;
+  }
+  /** What a server started anew answers. */
+  async function askRestarted(): Promise<Record<string, unknown>> {
+    resetSessionContextReadings();
+    resetSessionBaselines();
+    return (await ask()).body;
+  }
+
+  it("is the last one, as before it", async () => {
+    saved(12);
+    const gauge = await endedTurn([90_000, 121_000]);
+    expect(await askRestarted()).toEqual({ known: true, ...numbers(gauge.at(-1)), model: MODEL, turnRunning: false, compacting: false, canCompact: true });
+    // A row the app adds later is no other conversation.
+    const session = store.load(id)!;
+    session.messages.push({ role: "assistant", content: "a worker finished" });
+    store.save(session);
+    expect(await askRestarted()).toMatchObject({ known: true, usedTokens: 121_000 });
+  });
+
+  it("is written once a turn, and not for one that measured nothing", async () => {
+    saved(12);
+    await turn([90_000, 100_000]);
+    expect(kept()).not.toContain(id); // no round writes it
+    await endedTurn([121_000]);
+    expect(kept()).toContain(id);
+    const { mtimeMs } = statSync(file());
+    await new Promise((r) => setTimeout(r, 20));
+    keepSessionContextReading(ctx.getOrCreateSession(id));
+    expect(statSync(file()).mtimeMs).toBe(mtimeMs);
+  });
+
+  it("touches nothing of the chat: its log, its time and its stamp are as the save left them", async () => {
+    saved(12);
+    await turn([121_000]);
+    const session = ctx.getOrCreateSession(id);
+    store.save(session);
+    const before = [store.stampOf(id), store.list()];
+    broadcastAll.mockClear();
+    keepSessionContextReading(session);
+    expect(kept()).toContain(id);
+    expect([store.stampOf(id), store.list()]).toEqual(before);
+    expect(broadcastAll).not.toHaveBeenCalled();
+  });
+
+  it("is sized for the window the chat's model has now, and not shown for another model", async () => {
+    saved(12);
+    sessionModelPins().set(id, { provider: "ollama", model: "resized:1b" });
+    await endedTurn([121_000], "resized:1b", "ollama");
+    expect(await askRestarted()).toMatchObject({ known: true, percentage: 12 });
+    windows.of = 242_000;
+    expect(await askRestarted()).toMatchObject({ known: true, usedTokens: 121_000, percentage: 50 });
+    sessionModelPins().set(id, { provider: "xai", model: "grok-4.7" });
+    expect(await askRestarted()).toMatchObject({ known: false });
+  });
+
+  it("goes when the chat is compacted, taken back, erased or started over", async () => {
+    saved(60);
+    await endedTurn([121_000]);
+    await compact();
+    expect(kept()).not.toContain(id);
+    await endedTurn([122_000]);
+    const out = mockResponse();
+    await handleRetractRoute("POST", new URL("http://127.0.0.1:7007/api/retract"), mockJsonRequest({ sessionId: id }), out.res, ctx);
+    expect(JSON.parse(out.body)).toMatchObject({ ok: true });
+    expect(kept()).not.toContain(id);
+    expect(await askRestarted()).toMatchObject({ known: false });
+    const deps = { dataDir: dir, sessionStore: store, memoryIndex: { forgetChunksAtPath: () => {}, maintenanceDb: () => ({}) }, flushSession: async () => {}, dropSession: () => {} } as never;
+    await endedTurn([123_000]);
+    await eraseChat(deps, id);
+    expect(kept()).not.toContain(id);
+  });
+
+  it("is not shown for a history cut or rewritten under it by anyone", async () => {
+    saved(12);
+    await endedTurn([121_000]);
+    const session = store.load(id)!;
+    const all = session.messages;
+    session.messages = all.slice(0, -2);
+    store.save(session);
+    // While the app runs, an estimate may stand in for it.
+    expect((await ask()).body.usedTokens).not.toBe(121_000);
+    expect(await askRestarted()).toMatchObject({ known: false });
+    session.messages = [...all.slice(0, -2), { role: "user", content: "other" }, { role: "assistant", content: "words" }];
+    store.save(session);
+    expect(await askRestarted()).toMatchObject({ known: false });
+    session.messages = all;
+    session.compactionCheckpoint = { summary: "s", coversThrough: 4 };
+    store.save(session);
+    expect(await askRestarted()).toMatchObject({ known: false });
+  });
+
+  it("is not kept on disk for a private chat, which has it until the app ends", async () => {
+    saved(12);
+    markSessionPrivate(id);
+    await endedTurn([121_000]);
+    expect(kept()).not.toContain(id);
+    expect(sessionContextReading(id)).toMatchObject({ promptTokens: 121_000 });
+  });
+
+  it("is unknown with no file, one that cannot be read, or an entry that is none", async () => {
+    saved(12);
+    await endedTurn([121_000]);
+    const good = JSON.parse(readFileSync(file(), "utf8")) as { readings: Record<string, object> };
+    for (const text of ["{ not json", JSON.stringify({ readings: { [id]: { ...good.readings[id], promptTokens: "121000" } } }), JSON.stringify({ readings: { [id]: 7 } })]) {
+      writeFileSync(file(), text);
+      expect(await askRestarted()).toMatchObject({ known: false });
+    }
+    rmSync(file());
+    expect(await askRestarted()).toMatchObject({ known: false });
   });
 });
 

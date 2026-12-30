@@ -2,6 +2,7 @@
 // sends the chat thread's own id). These pin that the spoken turn takes the
 // same turn slot, refuses to overwrite a newer turn's history, and only ever
 // appends.
+import * as readings from "../canonical-loop/public/context-reading.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { acquireTurn, getActiveTurn, getTurnRegistry, releaseTurn, tryAcquireOrReplace } from "../session/turn-lock.js";
@@ -152,6 +153,16 @@ describe("commitVoiceTurn", () => {
     landed();
     await new Promise((r) => setTimeout(r, 0));
     expect(await stillQueued()).toEqual([]);
+  });
+
+  it("keeps what the turn measured of the chat's context for after a restart", async () => {
+    const id = sid(); opened.push(id);
+    const slot = await claimVoiceTurn(id, new AbortController().signal);
+    const s = session(id, []);
+    readings.recordSessionContextReading({ id: "op-v", type: "chat_turn", canonical: { sessionId: id } } as never, { promptTokens: 7_000, model: "m", transport: "api" });
+    await commitVoiceTurn({ session: s, sessionId: id, turnSignal: slot!.signal, rows, turnMessages: rows, userText: "hi", replyText: "hello", memoryManager: { persistTurn: vi.fn() }, saveSession: vi.fn() });
+    readings.resetSessionContextReadings();
+    expect(readings.sessionContextReading(id, s)).toMatchObject({ promptTokens: 7_000 });
   });
 
   it("a turn a newer one replaced saves nothing", async () => {

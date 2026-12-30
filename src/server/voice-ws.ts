@@ -40,6 +40,7 @@ import { voiceToolStep } from "./voice-tool-steps.js";
 import { createVoiceTurnClock, type VoiceTurnClock } from "./voice-turn-timing.js";
 import { pinnedRequestOverrides } from "../session/model-pin.js";
 import { providerSearchIn, type SearchArgs } from "../providers/provider-search-history.js";
+import { forgetSessionContextReading } from "../canonical-loop/public/context-reading.js";
 import { runForSession } from "../session/private-session.js";
 const logger = createLogger("server.lifecycle");
 
@@ -121,6 +122,7 @@ function retractContinuedTurn(session: Session, continuationOf: string): void {
   if (retracted.removed === 0) return;
   session.messages = retracted.messages;
   session.compactionCheckpoint = checkpointStillCovering(session.messages, session.compactionCheckpoint);
+  forgetSessionContextReading(session.id);
 }
 
 export async function setupVoiceWs(deps: {

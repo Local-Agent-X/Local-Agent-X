@@ -331,6 +331,8 @@ describe("signed native desktop rolling release contract", () => {
     expect(windows).toContain("$PSNativeCommandUseErrorActionPreference = $true");
     expect(windows).toContain("Invoke-WithRetry { npm --prefix .. ci }");
     expect(windows).toContain("Invoke-WithRetry { npm ci }");
+    // A program another process still has open cannot be signed; packaging is tried again whole.
+    expect(windows).toMatch(/Invoke-WithRetry \{\r?\n\s+npx --no-install electron-builder --win nsis/);
     expect(mac).toContain("set -euo pipefail");
     expect(mac).toContain("retry npm --prefix .. ci");
     expect(mac).toContain("retry npm ci");

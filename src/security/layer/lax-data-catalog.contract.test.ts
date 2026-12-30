@@ -167,6 +167,11 @@ describe("the classes", () => {
     expect(laxApprovalGatedFile(join(lax, "sync-repo", "cron", "jobs.json"))?.controls).toMatch(/next sync merges/);
   });
 
+  it("a database an older version left behind is not listed, and still asks", () => {
+    expect(laxDataEntry(["ari-audit.db"])).toBeNull();
+    expect(laxApprovalGatedFile(join(lax, "ari-audit.db"))).not.toBeNull();
+  });
+
   it("the programs under the workspace folder are not working data", () => {
     expect(laxDataEntry(["workspace", "voice-chat", "piper", "piper", "piper.exe"])?.kind).toBe("card");
     expect(laxDataEntry(["workspace", "my-app", "index.html"])?.kind).toBe("data");

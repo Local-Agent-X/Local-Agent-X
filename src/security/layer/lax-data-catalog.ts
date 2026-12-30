@@ -230,6 +230,8 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
     "secrets-vault.json", "whatsapp-auth"),
   ...at("card", "decides which app an integration's sign-in goes through, by its client ID and secret", "oauth-clients.json"),
   ...at("card", AUDIT, "audit"),
+  // Written by the server, read by the next start (desktop-contract/desktop-exit.ts).
+  ...at("card", "says how the app last ended, which its next crash report repeats", "desktop-exit.json"),
   ...at("card", REMEMBERS, "memory", "memory.db", "memory-backups", "memory-atlas.cache.json", "memory-compressed", "memory-tiers.json", "sessions",
     "sessions-archive", "dream-state.json", "consolidation-log.json", "cross-session-data.json", "capability-gaps.jsonl", "known-failures.json",
     "contradiction-history.json", "correction-history.json", "corrections.json", "emotional-history.json", "inside-references.json",

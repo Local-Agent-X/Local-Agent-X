@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { anchorPathFor, firstOfLastDays, listAuditFiles } from "./audit-crypto.js";
 import { getSharedAuditTrail } from "./audit-trail.js";
 
-export const DEFAULT_AUDIT_DAYS = 30;
+export const DEFAULT_AUDIT_DAYS = 365;
 
 /** Days of the trail to keep, today included. LAX_AUDIT_RETENTION_DAYS sets it;
  *  0 keeps everything, and so does a value that is not a count of days: a

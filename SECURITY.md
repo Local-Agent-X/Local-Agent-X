@@ -47,7 +47,7 @@ Local Agent X is a single-user personal agent designed for a local workstation. 
 ## Data Retention
 
 - Chat sessions: stored in `~/.lax/sessions/` as JSONL (can be deleted per-session)
-- Audit logs: stored in `~/.lax/audit/` as JSONL (append-only, hash-chained). Days older than 30 are deleted, and the deletion is recorded in the log; `LAX_AUDIT_RETENTION_DAYS` changes how many are kept, and `0` keeps them all
+- Audit logs: stored in `~/.lax/audit/` as JSONL (append-only, hash-chained). Days older than a year are deleted, and the deletion is recorded in the log; `LAX_AUDIT_RETENTION_DAYS` changes how many are kept, and `0` keeps them all
 - Memory: stored in `~/.lax/memory/` as Markdown (synced if Agent Sync enabled)
 - Uploads: stored in `~/.lax/uploads/` (can be cleaned manually)
 - Secrets: encrypted at rest in `~/.lax/secrets.enc` (AES-256-GCM)

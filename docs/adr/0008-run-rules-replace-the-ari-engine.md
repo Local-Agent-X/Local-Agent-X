@@ -83,8 +83,8 @@ started the default preset.
 The matching found three gaps, closed the same day:
 
 - **Old call records were no longer cleared.** The engine purged its own after 30 days.
-  `src/threat/audit-retention.ts` now does it for the whole signed trail, a day at a
-  time so the days left still verify, and writes the clearing on the trail first.
+  `src/threat/audit-retention.ts` now clears the whole signed trail after a year, a day
+  at a time so the days left still verify, and writes the clearing on the trail first.
 - **A body on a reading method, and an unknown method,** were refused with no test. The
   test (`src/tools/http-request-methods.test.ts`) showed OPTIONS judged as reading yet
   sent with a body; every method judged as reading is now refused one.

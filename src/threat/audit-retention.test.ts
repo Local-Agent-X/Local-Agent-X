@@ -29,16 +29,22 @@ afterEach(() => {
 });
 
 describe("clearing old days of the signed trail", () => {
-  it("keeps the last 30, today included; every day left still verifies, and the clearing is on record", async () => {
+  it("keeps the days asked for, today included; every day left still verifies, and the clearing is on record", async () => {
     for (const d of ["2026-10-01", "2026-11-30", "2026-12-01", "2026-12-29"]) writeDay(d);
     vi.setSystemTime(new Date("2026-12-30T12:00:00Z"));
-    expect(await clearOldAuditDays(dir)).toEqual({ cleared: ["2026-10-01", "2026-11-30"], failed: [] });
+    expect(await clearOldAuditDays(dir, 30)).toEqual({ cleared: ["2026-10-01", "2026-11-30"], failed: [] });
 
     expect(dates()).toEqual(["2026-12-30", "2026-12-29", "2026-12-01"]);
     for (const { path, date } of listAuditFiles(audit())) expect(CryptoAuditTrail.verify(path), date).toMatchObject({ valid: true, anchorChecked: true });
     expect(readdirSync(audit()).filter((n) => /2026-1[01]-/.test(n))).toEqual([]);
     expect(existsSync(join(audit(), ".hmac-v1.marker"))).toBe(true);
     expect(getSharedAuditTrail(dir).getRecent(1)[0]).toMatchObject({ event: "audit_days_cleared", reason: expect.stringContaining("2026-10-01 to 2026-11-30") });
+  });
+
+  it("keeps a year unless told otherwise", async () => {
+    for (const d of ["2025-12-30", "2025-12-31", "2026-07-15"]) writeDay(d);
+    vi.setSystemTime(new Date("2026-12-30T12:00:00Z"));
+    expect(await clearOldAuditDays(dir)).toEqual({ cleared: ["2025-12-30"], failed: [] });
   });
 
   it("does and records nothing when no day is old enough", async () => {
@@ -56,6 +62,6 @@ describe("clearing old days of the signed trail", () => {
       await clearOldAuditDays(dir, auditDaysKept(raw));
     }
     expect(dates()).toEqual(["2025-01-01"]);
-    expect([auditDaysKept(undefined), auditDaysKept(""), auditDaysKept("90")]).toEqual([30, 30, 90]);
+    expect([auditDaysKept(undefined), auditDaysKept(""), auditDaysKept("90")]).toEqual([365, 365, 90]);
   });
 });

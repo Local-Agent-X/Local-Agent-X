@@ -17,6 +17,7 @@
 // unfinished op names until the recovered turn is saved.
 
 import type { WebSocket } from "ws";
+import { answeredIn, isAnswered, noteAnswered } from "./answered-messages.js";
 import { queuedEvent } from "./send-now-offer.js";
 import { heldInjectIds, queuedInjectId } from "../agent-loop/inject-queue.js";
 import { messageIdsOf, parseSentMessageIds, type SentMessageIds } from "../broker-transport/vendor/message-ids.js";
@@ -34,7 +35,6 @@ export const TOLD_WAITING_AFTER_MS = 1_000;
 const MAX_IDS_PER_CHAT = 200;
 /** Chats whose messages are in hand; the one that heard nothing longest goes first. */
 export const MAX_CHATS_IN_HAND = 500;
-const MAX_ANSWERED = 1_000;
 const MAX_SAVED_CHATS_KNOWN = 100;
 
 interface WaitingMessage { ids: string[]; event: ServerEvent; timer?: ReturnType<typeof setTimeout> }
@@ -47,8 +47,6 @@ interface MessageInHand { started: boolean; followers: Set<MessageFollower>; cop
 
 const receivedIds = new Map<string, Map<string, MessageInHand>>();
 const waitingMessages = new Map<string, WaitingMessage[]>();
-/** `chat id`s of messages answered with no row in the chat, oldest first. */
-const answeredIds = new Set<string>();
 /** The ids a saved chat holds, as of its file's stamp, so that a new message
  *  does not cost a read of the whole chat. */
 const savedIdsKnown = new Map<string, { stamp: string; ids: ReadonlySet<string> }>();
@@ -80,7 +78,7 @@ const newInHand = (): MessageInHand => ({ started: false, followers: new Set(), 
 
 function isReceived(sessionId: string, ids: readonly string[]): boolean {
   return isInHand(sessionId, ids)
-    || ids.some((id) => answeredIds.has(`${sessionId} ${id}`))
+    || isAnswered(sessionId, ids)
     || ids.some((id) => savedIds(sessionId).has(id))
     || messageOnInterruptedTurn(sessionId, ids);
 }
@@ -123,10 +121,13 @@ export function messageAnswered(sessionId: string, sent: SentMessageIds): void {
   noteAnswered(sessionId, [...ids, ...copies]);
 }
 
-function noteAnswered(sessionId: string, ids: readonly string[]): void {
-  for (const id of ids) answeredIds.add(`${sessionId} ${id}`);
-  dropOldest(answeredIds, MAX_ANSWERED);
+/** Says to a chat's clients that a message answered so was taken in. No row will
+ *  ever say it, and a phone calls what its desktop does not name "Not sent". It
+ *  carries no words: a client that never had the message draws nothing for it. */
+export function answeredEvents(sent: SentMessageIds): ServerEvent[] {
+  return messageIdsOf(sent).map(takenIn);
 }
+const takenIn = (injectId: string): ServerEvent => ({ type: "inject_consumed", injectId });
 
 /**
  * A double-send of a message still queued, which was dropped: it is received as
@@ -243,9 +244,11 @@ export async function messageTurnEnded(sessionId: string, sent: SentMessageIds, 
 /** The first id of each message that waits, for the snapshot's list of what runs. */
 export const waitingMessageIds = (sessionId: string): string[] => (waitingMessages.get(sessionId) ?? []).map((w) => w.ids[0]);
 
-/** Tell a client that just subscribed of the messages that wait. */
+/** Tell a client that just subscribed of the messages that wait, and of those
+ *  answered with no row, which the chat it reads cannot tell it of. */
 export function replayWaitingMessages(ws: WebSocket, sessionId: string): void {
   for (const { event } of waitingMessages.get(sessionId) ?? []) sendFrame(ws, { type: "event", sessionId, event, _replay: true });
+  for (const id of answeredIn(sessionId)) sendFrame(ws, { type: "event", sessionId, event: takenIn(id), _replay: true });
 }
 
 /** Tell the sender of a message received before what became of it. One their Stop
@@ -263,4 +266,5 @@ export function answerRepeated(ws: WebSocket, sessionId: string, sent: SentMessa
     : sent.clientMessageId !== undefined ? { type: "message_accepted", clientMessageId: sent.clientMessageId }
     : { type: "inject_consumed", injectId: ids[0] };
   sendFrame(ws, { type: "event", sessionId, event });
+  if (event.type === "message_accepted" && isAnswered(sessionId, ids)) for (const taken of answeredEvents(sent)) sendFrame(ws, { type: "event", sessionId, event: taken });
 }

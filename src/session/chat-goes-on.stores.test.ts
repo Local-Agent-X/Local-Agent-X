@@ -186,7 +186,7 @@ const STAYS: Record<string, string[]> = {
   "delivery to the pages, phones and callers looking at a chat": [
     "src/broker-transport/chat-resume.ts#chats",
     "src/chat-ws/broadcast.ts#heldStreams",
-    "src/chat-ws/received-messages.ts#answeredIds",
+    "src/chat-ws/answered-messages.ts#answeredIds",
     "src/chat-ws/received-messages.ts#receivedIds",
     "src/chat-ws/received-messages.ts#savedIdsKnown",
     "src/chat-ws/received-messages.ts#waitingMessages",

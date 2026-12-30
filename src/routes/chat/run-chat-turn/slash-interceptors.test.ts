@@ -98,7 +98,7 @@ describe("the page's message id, answered outside a turn", () => {
   it("an /approve is acknowledged before its reply and its end, once", async () => {
     const toChat: ServerEvent[] = [];
     expect(await answeredOutsideTurn(argsFor("chat-ack-1", toChat), "/approve go", "web")).toBe(true);
-    expect(toChat.map((e) => e.type)).toEqual(["message_accepted", "stream", "done"]);
+    expect(toChat.map((e) => e.type)).toEqual(["message_accepted", "inject_consumed", "stream", "done"]);
     expect(toChat[0]).toEqual({ type: "message_accepted", clientMessageId: "msg-9" });
   });
 
@@ -107,7 +107,7 @@ describe("the page's message id, answered outside a turn", () => {
     const onSink: ServerEvent[] = [];
     await answeredOutsideTurn(argsFor("chat-ack-2", toChat, { sseSink: (e: ServerEvent) => { onSink.push(e); } }), "/approve go", "web");
     expect(onSink.map((e) => e.type)).toEqual(["message_accepted", "stream", "done"]);
-    expect(toChat.map((e) => e.type)).toEqual(["message_accepted"]);
+    expect(toChat.map((e) => e.type)).toEqual(["message_accepted", "inject_consumed"]);
   });
 
   it("a room's message is acknowledged before the turn ends", async () => {

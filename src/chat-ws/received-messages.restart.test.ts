@@ -30,6 +30,28 @@ async function restarted() {
   return await import("./received-messages.js");
 }
 
+describe("a message answered with no row in the chat", () => {
+  it("is still known after a restart, until its chat is erased", async () => {
+    const before = await restarted();
+    before.receiveMessage(chat, { clientMessageId: "yes-1" });
+    before.messageAnswered(chat, { clientMessageId: "yes-1" });
+    const after = await restarted();
+    expect(after.receiveMessage(chat, { clientMessageId: "yes-1" })).toBe(false);
+    expect(after.receiveMessage(`${chat}-other`, { clientMessageId: "yes-1" })).toBe(true);
+    (await import("./answered-messages.js")).forgetAnswered(chat);
+    expect((await restarted()).receiveMessage(chat, { clientMessageId: "yes-1" })).toBe(true);
+  });
+
+  it("of a private chat leaves nothing on disk", async () => {
+    const secret = `private-answered-${process.pid}`;
+    const before = await restarted();
+    (await import("../session/private-session.js")).markSessionPrivate(secret);
+    before.messageAnswered(secret, { clientMessageId: "yes-1" });
+    expect(before.receiveMessage(secret, { clientMessageId: "yes-1" })).toBe(false);
+    expect((await restarted()).receiveMessage(secret, { clientMessageId: "yes-1" })).toBe(true);
+  });
+});
+
 describe("a message whose turn a restart cut off", () => {
   it("is received while its op is unfinished, in its own chat", async () => {
     const { receiveMessage } = await restarted();

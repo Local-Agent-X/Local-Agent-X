@@ -16,6 +16,7 @@ import type {
   RegisteredDevice,
   IssuedPairing,
   PairingEntry,
+  RevokeReason,
 } from "../vendor/index.js";
 import type { DeviceIdentity } from "./identity.js";
 import { pinnedKeyFor } from "../signal-auth.js";
@@ -31,7 +32,7 @@ export interface AccountApi {
   ): Promise<RegisteredDevice>;
   requestPairingChallenge(token: string, desktopDeviceId: string): Promise<IssuedPairing>;
   listPairings(token: string): Promise<PairingEntry[]>;
-  revokePairing(token: string, pairingId: string): Promise<void>;
+  revokePairing(token: string, pairingId: string, reason: RevokeReason): Promise<void>;
 }
 
 /** What the account page renders. `login`/`pairing` are non-null only while a flow is
@@ -185,7 +186,7 @@ export class AgentxosAccountManager {
    *  one phone only, so an older row did nothing but leave a replaced phone waiting at
    *  the broker for a desktop that never came, shown as plain "disconnected" (an S24,
    *  2026-12-14). Revoked, the broker refuses it as not_paired, and the phone says that
-   *  another phone took its place. One phone at a time is the owner's call. */
+   *  another phone took its place ("replaced": the phone stays signed in). One phone at a time is the owner's call. */
   private async adopt(state: AccountState, phoneId: string, rows: PairingEntry[]): Promise<void> {
     const next = this.deps.updateState({ pairedPhoneId: phoneId });
     if (next) this.deps.onPaired?.(next);
@@ -200,7 +201,7 @@ export class AgentxosAccountManager {
    *  first that fails. */
   private async revokeOtherPhones(state: AccountState, keep: string, rows: PairingEntry[]): Promise<void> {
     for (const p of rows.filter((r) => r.phoneDeviceId !== keep)) {
-      await this.deps.api.revokePairing(state.sessionToken, p.pairingId);
+      await this.deps.api.revokePairing(state.sessionToken, p.pairingId, "replaced");
     }
   }
 
@@ -284,7 +285,7 @@ export class AgentxosAccountManager {
 
   /** Disconnect the paired phone for REAL: revoke the server-side pairing (not just the
    *  local record — sign-out leaves the pairing live, which is why a re-login re-adopts it)
-   *  and clear pairedPhoneId. After this the page drops to "Pair your phone". The caller
+   *  and clear pairedPhoneId. "removed" signs the phone out too. After this the page drops to "Pair your phone". The caller
    *  stops broker presence. No-op if signed out. */
   async unpair(): Promise<void> {
     const state = this.deps.loadState();
@@ -294,7 +295,7 @@ export class AgentxosAccountManager {
       // Every row: revoking only the first left a newer phone's pairing live, and the next
       // sign-in re-adopted it.
       for (const p of pairingsOf(await this.deps.api.listPairings(state.sessionToken), state.deviceId)) {
-        await this.deps.api.revokePairing(state.sessionToken, p.pairingId);
+        await this.deps.api.revokePairing(state.sessionToken, p.pairingId, "removed");
       }
       this.deps.updateState({ pairedPhoneId: undefined, pinnedPhone: undefined, pairingSecret: undefined });
     } catch (e) {

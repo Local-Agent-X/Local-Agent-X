@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2911 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2911 non-test source files · 14 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,14 +21,14 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 268 | 41 | XL |  |
 | `src/security/` | 259 | 95 | XL | 2 |
-| `src/session/` | 232 | 32 | L |  |
+| `src/session/` | 233 | 32 | L |  |
 | `src/tools/` | 227 | 337 | XL | 3 |
 | `src/tool-execution/` | 173 | 135 | XL | 1 |
-| `src/canonical-loop/` | 129 | 368 | XL |  |
+| `src/canonical-loop/` | 131 | 368 | XL |  |
 | `src/providers/` | 120 | 33 | L |  |
 | `src/workspace/` | 117 | 4 | M |  |
-| `src/util/` | 115 | 6 | S |  |
-| `src/memory/` | 111 | 185 | XL | 1 |
+| `src/util/` | 116 | 6 | S |  |
+| `src/memory/` | 112 | 185 | XL | 1 |
 | `src/data-lineage/` | 85 | 18 | L |  |
 | `src/browser/` | 82 | 143 | XL | 1 |
 | `src/agency/` | 75 | 67 | XL |  |
@@ -61,7 +61,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 31 | XL | 1 |
-| `src/routes/` | 17 | 167 | XL | 2 |
+| `src/routes/` | 17 | 167 | XL | 3 |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 113 | XL |  |
@@ -283,6 +283,7 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/mcp-client/manifest.ts#assessMcpManifest`
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
 - `src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes`
+- `src/routes/chat/run-chat-turn/canonical-run.ts#persistTurnState`
 - `src/routes/security.ts#handleSecurityRoutes`
 - `src/security/layer/file-access.ts#evaluateFileAccess`
 - `src/security/layer/kernel-class-policy.ts#evaluateByKernelClass`
@@ -399,7 +400,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/shell-sightings.ts` — 280+ code lines (cap 350)
 - `src/tools/ui-automation-win.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/adapters/anthropic/stream-consume.ts#streamConsume` — 100+ own code lines (cap 100)
-- `src/routes/chat/run-chat-turn/canonical-run.ts#persistTurnState` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/index.ts#startServer` — 100+ own code lines (cap 100)
 - `src/server/voice-ws.ts#runVoiceTurn` — 100+ own code lines (cap 100)

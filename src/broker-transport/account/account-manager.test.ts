@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { AgentxosAccountManager, type AccountApi, type AccountManagerDeps } from "./account-manager.js";
 import type { AccountState } from "./storage.js";
-import { parseQrPayload, type DeviceCodePoll, type PairingEntry, type StartedDeviceCode } from "../vendor/index.js";
+import { AgentxosApiClient, parseQrPayload, type DeviceCodePoll, type PairingEntry, type StartedDeviceCode } from "../vendor/index.js";
 
 const STARTED: StartedDeviceCode = {
   deviceCode: "dc", userCode: "ABCD2345", userCodeDisplay: "ABCD-2345",
@@ -12,12 +12,13 @@ const STARTED: StartedDeviceCode = {
 const DESKTOP_KEY = "K".repeat(43);
 
 /** A controllable fake of the account API + an in-memory store. */
-function harness(opts: { polls?: DeviceCodePoll[]; pairings?: () => PairingEntry[]; revokeFails?: boolean } = {}) {
+function harness(opts: { polls?: DeviceCodePoll[]; pairings?: () => PairingEntry[]; revokeFails?: boolean; revokePairing?: AccountApi["revokePairing"] } = {}) {
   let state: AccountState | null = null;
   let pollI = 0;
   const polls = opts.polls ?? [{ status: "approved", token: "TOK", accountId: "acct-1", email: "a@b.co" }];
   const registered: unknown[] = [];
   const revoked = new Set<string>();
+  const reasons: Record<string, string> = {};
   let challenges = 0;
   const api: AccountApi = {
     startDeviceCode: async () => STARTED,
@@ -28,8 +29,10 @@ function harness(opts: { polls?: DeviceCodePoll[]; pairings?: () => PairingEntry
     },
     requestPairingChallenge: async () => { challenges++; return { code: "C", expiresAt: 90_000, qrPayload: '{"v":1,"code":"C","connectUrl":"u"}' }; },
     listPairings: async () => (opts.pairings ? opts.pairings() : []).filter((p) => !revoked.has(p.pairingId)),
-    revokePairing: async (_token, pairingId) => {
+    revokePairing: async (token, pairingId, reason) => {
       if (opts.revokeFails) throw new Error("agentxos 503");
+      await opts.revokePairing?.(token, pairingId, reason);
+      reasons[pairingId] = reason;
       revoked.add(pairingId);
     },
   };
@@ -52,7 +55,7 @@ function harness(opts: { polls?: DeviceCodePoll[]; pairings?: () => PairingEntry
     sleep: async () => { t += 2000; },
     now: () => t,
   };
-  return { manager: new AgentxosAccountManager(deps), getState: () => state, registered, challengeCount: () => challenges, shownQrs, revoked };
+  return { manager: new AgentxosAccountManager(deps), getState: () => state, registered, challengeCount: () => challenges, shownQrs, revoked, reasons };
 }
 
 const PAIRING = (over: Partial<PairingEntry> = {}): PairingEntry => ({
@@ -208,6 +211,49 @@ describe("AgentxosAccountManager — pairing", () => {
     await manager.unpair();
     expect(getState()?.pairedPhoneId).toBeUndefined();
     await manager.startLogin();
+    expect(getState()?.pairedPhoneId).toBeUndefined();
+  });
+
+  // "removed" signs the phone out, "replaced" only ends its pairing.
+  const TWO = () => [
+    PAIRING({ pairingId: "p-s24", phoneDeviceId: "phone-s24", createdAt: 1 }),
+    PAIRING({ pairingId: "p-s10", phoneDeviceId: "phone-s10", createdAt: 2 }),
+  ];
+
+  it("says why a pairing ends: a phone another took the place of is replaced, every phone Disconnect finds is removed", async () => {
+    let listed = TWO();
+    const { manager, reasons } = harness({ pairings: () => listed });
+    await manager.startLogin();
+    expect(reasons).toEqual({ "p-s24": "replaced" });
+    // Two listed again: a phone whose old pairing stayed live.
+    listed = [...TWO(), PAIRING({ pairingId: "p-old", phoneDeviceId: "phone-old", createdAt: 0 })];
+    await manager.unpair();
+    expect(reasons).toEqual({ "p-s24": "replaced", "p-s10": "removed", "p-old": "removed" });
+  });
+
+  it("says replaced for a phone revoked before the re-pair QR and for one the scan replaces", async () => {
+    let calls = 0;
+    const [s24, s10] = TWO();
+    const next = PAIRING({ pairingId: "p-new", phoneDeviceId: "phone-new", createdAt: 3 });
+    const { manager, reasons } = harness({ pairings: () => (++calls === 1 ? [s10] : calls === 2 ? [s24, s10] : [s24, s10, next]) });
+    await manager.startLogin();
+    await manager.startPairing({ force: true });
+    expect(reasons).toEqual({ "p-s24": "replaced", "p-s10": "replaced" });
+  });
+
+  it("works with an account site from before the reason, which reads the pairing id alone", async () => {
+    const sent: unknown[] = [];
+    const site = new AgentxosApiClient("https://site.test", (async (_url: unknown, init: { body: string }) => {
+      const body = JSON.parse(init.body) as { pairingId: string };
+      sent.push(body);
+      return new Response(JSON.stringify({ ok: Boolean(body.pairingId) }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as never);
+    const { manager, getState } = harness({ pairings: TWO, revokePairing: (...args) => site.revokePairing(...args) });
+    await manager.startLogin();
+    expect(manager.status().error).toBeNull();
+    await manager.unpair();
+    expect(sent).toEqual([{ pairingId: "p-s24", reason: "replaced" }, { pairingId: "p-s10", reason: "removed" }]);
+    expect(manager.status()).toMatchObject({ paired: false, error: null });
     expect(getState()?.pairedPhoneId).toBeUndefined();
   });
 

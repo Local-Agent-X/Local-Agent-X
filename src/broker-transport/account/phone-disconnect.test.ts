@@ -399,11 +399,10 @@ describe("signing out while the revoke is on its way", () => {
     m.signOut();
     w.account = { token: "OTHER", deviceId: "d2" };
     await m.startLogin();
+    updateAccountState({ pairedPhoneId: "Q" });
     g.open();
     await Promise.all([pairing, press]);
-    expect(m.status()).toMatchObject({ signedIn: true, deviceId: "d2", paired: false, error: null });
-    expect(w.linked).toEqual([]);
-    updateAccountState({ pairedPhoneId: "Q" });
-    expect(m.status()).toMatchObject({ pairedPhoneId: "Q", disconnectUnconfirmed: false });
+    expect(m.status()).toMatchObject({ signedIn: true, deviceId: "d2", pairedPhoneId: "Q", disconnectUnconfirmed: false, error: null });
+    expect([w.linked, w.unlinked]).toEqual([[], 0]);
   });
 });

@@ -13,7 +13,7 @@ vi.mock("../../../canonical-loop/index.js", async (original) => ({
   registerTerminalObserver: (observer: (op: Op, state: string) => void) => { loop.observer = observer; return () => {}; },
 }));
 
-import { appendOpMessage } from "../../../canonical-loop/store.js";
+import { appendOpMessage } from "../../../canonical-loop/public/test-surface.js";
 import { readOp, writeOp } from "../../../ops/op-store.js";
 
 let n = 0, chat: string, opId: string, saves: Array<() => void>, session: { messages: object[] };

@@ -28,6 +28,9 @@ export type { CanonicalMessage } from "../contract-types.js";
 // An agent's activity test (agents/activity.test.ts) writes an op's messages
 // as a run would have, then reads them back as steps.
 export { appendOpMessage } from "../store.js";
+// The test of who holds a chat (session/slot-holders.test.ts) has a turn read
+// its queue as a running one does.
+export { drainInjectsIntoTurn } from "../turn-loop/inject-drain.js";
 // The peer who-asked and loop-gate tests (mcp-serve/peer-who-asked.test.ts,
 // tool-execution/peer-loop-gate.test.ts) make an agent run's op the way the
 // agent runner makes it, to read who started it.

@@ -4,7 +4,7 @@
  *  got to run, received-messages.test.ts; a place in line's deadline, turn-order.test.ts. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { _resetInjectQueues, pushInject } from "../agent-loop/inject-queue.js";
-import { drainInjectsIntoTurn } from "../canonical-loop/turn-loop/inject-drain.js";
+import { drainInjectsIntoTurn } from "../canonical-loop/public/test-surface.js";
 import { writeOp } from "../ops/op-store.js";
 import { listOpsForSession, opGaveChatBack, releaseOpFromSession, trackOpForSession } from "../ops/session-bridge.js";
 import { claimVoiceTurn } from "../server/voice-turn-guard.js";

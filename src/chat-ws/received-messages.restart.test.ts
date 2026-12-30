@@ -2,7 +2,7 @@
 // its op, and the chat is saved only when it ended. The same message sent again
 // meanwhile must not start a second turn.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appendOpMessage } from "../canonical-loop/store.js";
+import { appendOpMessage } from "../canonical-loop/public/test-surface.js";
 import { readOp, writeOp } from "../ops/op-store.js";
 
 let n = 0;

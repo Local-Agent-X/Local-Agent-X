@@ -22,7 +22,7 @@ vi.mock("../../../sync/session-tombstones.js", async (original) => ({
   ...await original<typeof import("../../../sync/session-tombstones.js")>(), erasedSessions: () => erased,
 }));
 
-import { appendOpMessage } from "../../../canonical-loop/store.js";
+import { appendOpMessage } from "../../../canonical-loop/public/test-surface.js";
 import { readOp, writeOp } from "../../../ops/op-store.js";
 import { noteTurnSaved, noteTurnUnsaved, unsavedTurnIds } from "../../../ops/unsaved-turns.js";
 

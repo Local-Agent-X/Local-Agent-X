@@ -334,6 +334,14 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
     emitter: "types.ts (the user-compact summary prefix)",
   },
   {
+    // Heads the summary a chat goes on from, when one was made while it ran.
+    id: "checkpoint-summary-header",
+    kind: "framing",
+    pattern: /\[Earlier in this conversation\]/g,
+    sample: "[Earlier in this conversation]",
+    emitter: "context-manager/opening-rows.ts CHECKPOINT_SUMMARY_HEADER",
+  },
+  {
     id: "recalled-context",
     kind: "framing",
     pattern: new RegExp(`\\s*(?:${escapeRe(RECALLED_CONTEXT_OPEN)}|${escapeRe(RECALLED_CONTEXT_CLOSE)})`, "g"),

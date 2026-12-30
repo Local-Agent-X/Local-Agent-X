@@ -212,6 +212,11 @@ export function trailingRowText(split: Pick<SplitPrompt, "tail" | "notices">): s
   return parts.length > 0 ? parts.join("\n\n") : null;
 }
 
+/** How the id of an op's own trailing row starts: the chat's earlier ones are other ops'. */
+export function recallRowIdPrefix(opId: string): string {
+  return `rc-${opId}-`;
+}
+
 export function splitPromptForStablePrefix(sections: readonly RenderedPromptSection[]): SplitPrompt {
   const head: RenderedPromptSection[] = [];
   const tail: string[] = [];

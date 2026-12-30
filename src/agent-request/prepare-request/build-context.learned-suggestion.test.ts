@@ -80,7 +80,7 @@ describe("buildContext learned workflow selection", () => {
     const target = { systemPrompt: built.prompt, renderedPromptSections: [...built.renderedSections] };
     appendSystemPromptSection(target, {
       id: "learned-protocol", label: "Learned Workflow", type: "dynamic",
-      policy: "degradable", text: ctx.protocolNotice,
+      policy: "degradable", spentOn: "system_prompt", text: ctx.protocolNotice,
     });
 
     const prompt = target.systemPrompt;

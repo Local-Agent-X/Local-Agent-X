@@ -69,6 +69,7 @@ export function registerSelfEditSurgeonForServer(deps: SelfEditSurgeonRunnerDeps
           label: "Self Edit Surgeon",
           type: "static",
           policy: "required",
+          spentOn: "system_prompt",
           text: systemPrompt,
         })],
         tools, security, toolPolicy, sessionId,

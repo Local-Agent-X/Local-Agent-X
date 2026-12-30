@@ -3,10 +3,9 @@
 // What opens when an Overview row is clicked (side-overview.js holds the
 // state, the fetching and the clicks). Context, Background and Contents drop
 // down under their row; a file takes the panel, with the way back:
-//   Context     what the context is spent on: the instructions and tool list
-//               the request carries, the earlier-chat summary, the owner's
-//               messages, replies, tool calls and tool results, and the tools
-//               whose results take the most (GET /api/session-folder/context).
+//   Context     what the context is spent on, part by part, as the phone
+//               shows it, and under a part its finer split: the messages by
+//               kind, the tool results by tool (GET /api/sessions/<id>/context).
 //   Background  a program the chat started: its whole command, where it runs,
 //               how long, the end of what it printed, and Stop
 //               (GET/POST /api/session-folder/processes/<id>).
@@ -19,67 +18,63 @@
 // Pure HTML. External deps at call time: esc (shared.js), formatTokens
 // (chat-agent-feeds-render.js), jobElapsedLabel (chat-agent-feeds-jobs.js).
 
-var OVERVIEW_CONTEXT_PARTS = [
-  { key: 'base', label: 'Instructions and tools', hint: 'The system prompt, the tool list and memory, sent with every request' },
-  { key: 'summary', label: 'Summary of the earlier chat', hint: 'What compaction kept of the older messages' },
-  { key: 'user', label: 'Your messages', hint: 'What you wrote, with any recalled notes attached' },
-  { key: 'replies', label: 'Replies', hint: 'What the agent wrote back' },
-  { key: 'toolCalls', label: 'Tool calls', hint: 'The calls the agent made, with their arguments' },
-  { key: 'toolResults', label: 'Tool results', hint: 'What the tools returned: files read, command output, pages' },
-];
-
 function overviewDetailHead(title) {
   return '<div class="overview-doc-head"><button type="button" class="artifact-filter" data-overview-back>&#8592; Overview</button>' +
     '<span class="overview-doc-path">' + esc(title) + '</span></div>';
 }
 
-function overviewShare(tokens, total) {
-  return total > 0 ? Math.round((tokens / total) * 100) : 0;
+// Tool results are listed by the tools that take the most; the rest as one line.
+var OVERVIEW_TOP_TOOLS = 8;
+
+function overviewWindowShare(tokens, max) {
+  return (max > 0 ? (tokens / max) * 100 : 0).toFixed(1) + '%';
 }
 
-// Pure: the parts in display order, with "Instructions and tools" as the rest
-// of the measured total. `status` is the meter's last reading (or null);
-// `breakdown` = { parts, tools, messages } from the route (or null while loading).
-function overviewContextParts(status, breakdown) {
-  var parts = (breakdown && breakdown.parts) || [];
-  var conversation = parts.reduce(function (n, p) { return n + (Number(p.tokens) || 0); }, 0);
-  var measured = status && status.usedTokens ? Number(status.usedTokens) : 0;
-  var total = Math.max(measured, conversation);
-  var byKey = {};
-  parts.forEach(function (p) { byKey[p.key] = p; });
-  var rows = OVERVIEW_CONTEXT_PARTS.map(function (d) {
-    var tokens = d.key === 'base' ? Math.max(0, measured - conversation) : (byKey[d.key] ? Number(byKey[d.key].tokens) || 0 : 0);
-    var count = d.key === 'base' ? 0 : (byKey[d.key] ? Number(byKey[d.key].count) || 0 : 0);
-    return { key: d.key, label: d.label, hint: d.hint, tokens: tokens, count: count, share: overviewShare(tokens, total) };
-  }).filter(function (r) { return r.tokens > 0; });
-  return { total: total, measured: measured > 0, rows: rows };
+// Pure: the finer rows under a part: [{ label, count, tokens }].
+function overviewPartDetail(rows) {
+  var top = rows.slice(0, OVERVIEW_TOP_TOOLS);
+  var rest = rows.slice(OVERVIEW_TOP_TOOLS);
+  if (rest.length) top.push({ label: rest.length + ' more', count: rest.reduce(function (n, r) { return n + r.count; }, 0), tokens: rest.reduce(function (n, r) { return n + r.tokens; }, 0) });
+  return top;
 }
 
-// Pure: the Context detail.
-function overviewContextHtml(status, breakdown) {
-  if (!breakdown) return '<div class="overview-section"><div class="overview-muted">Reading this chat&#8230;</div></div>';
-  var view = overviewContextParts(status, breakdown);
-  // The row this drops down from already shows the total used.
-  var summary = view.measured && (status || {}).maxTokens ? ''
-    : overviewSection('Used', '<div class="overview-muted">Not measured yet: the split below is an estimate of the conversation alone</div>');
-  var rows = view.rows.length
-    ? view.rows.map(function (r) {
-        return '<div class="overview-part" title="' + esc(r.hint) + '">' +
-          '<div class="overview-row"><span>' + esc(r.label) + (r.count ? ' <span class="overview-count">' + r.count + '</span>' : '') + '</span>' +
-          '<span class="overview-muted">' + esc(formatTokens(r.tokens)) + ' · ' + r.share + '%</span></div>' +
-          '<div class="overview-bar overview-bar-thin"><i style="width:' + r.share + '%"></i></div></div>';
-      }).join('')
-    : '<div class="overview-muted">Nothing in this chat yet</div>';
-  var tools = (breakdown.tools || []).slice(0, 8);
-  var toolRows = tools.length
-    ? overviewSection('Tool results by tool', tools.map(function (t) {
-        return '<div class="overview-row"><span class="overview-tool-name">' + esc(t.name) + '</span>' +
-          '<span class="overview-muted">' + t.calls + (t.calls === 1 ? ' call' : ' calls') + ' · ' + esc(formatTokens(t.tokens)) + '</span></div>';
-      }).join(''))
-    : '';
-  return summary + overviewSection('Spent on', rows) + toolRows +
-    '<div class="overview-section"><div class="overview-muted">The total is what the model last reported; the split is estimated from ' +
-    (breakdown.messages || 0) + ' message' + (breakdown.messages === 1 ? '' : 's') + ' the model is sent. Older tool output may already be shortened.</div></div>';
+// Pure: the Context detail. `status` = GET /api/sessions/<id>/context?detail=1,
+// or null while it is read; `opened` = the parts whose finer split is showing.
+// The same numbers and words as the phone's context sheet: the parts are the
+// server's (context-manager/context-breakdown.ts), only the free space is
+// worked out here. No breakdown, then the total alone.
+function overviewContextHtml(status, opened) {
+  if (!status) return '<div class="overview-section"><div class="overview-muted">Reading this chat&#8230;</div></div>';
+  if (!status.known) return '<div class="overview-section"><div class="overview-muted">' + (status.failed ? 'Could not read this chat&#8217;s context' : 'Not measured yet. It is with this chat&#8217;s next reply.') + '</div></div>';
+  var max = Number(status.maxTokens) || 0;
+  var used = Number(status.usedTokens) || 0;
+  var free = Math.max(0, max - used);
+  var parts = status.breakdown || [];
+  var whole = Math.max(max, used, 1);
+  var segments = parts.length ? parts : [{ id: 'used', tokens: used }];
+  var total = Math.round(Number(status.percentage) || 0) + '% used, ' + formatTokens(used) + ' of ' + formatTokens(max) + ' tokens';
+  var head = '<div class="overview-ctx-total">' + esc(total) + '</div>' +
+    '<div class="overview-ctx-bar" role="img" aria-label="' + esc(total) + '">' + segments.map(function (p) {
+      return '<i class="ctx-part" data-ctx-part="' + esc(p.id) + '" style="width:' + ((p.tokens / whole) * 100).toFixed(2) + '%"></i>';
+    }).join('') + '</div>';
+  if (!parts.length) return '<div class="overview-section">' + head + '</div>';
+  var row = function (id, label, tokens, extra) {
+    return '<i class="ctx-part ctx-swatch" data-ctx-part="' + esc(id) + '" aria-hidden="true"></i><span>' + esc(label) + '</span>' + (extra || '') +
+      '<span class="overview-muted">' + esc(formatTokens(tokens)) + ' tokens</span><span class="overview-ctx-share">' + overviewWindowShare(tokens, max) + '</span>';
+  };
+  var rows = parts.map(function (p) {
+    var finer = overviewPartDetail((status.detail || {})[p.id] || []);
+    if (!finer.length) return '<li><div class="overview-row overview-ctx-row">' + row(p.id, p.label, p.tokens) + '</div></li>';
+    var open = !!(opened && opened[p.id]);
+    return '<li class="overview-drop-row' + (open ? ' open' : '') + '"><button type="button" class="overview-row overview-ctx-row" data-overview-part="' + esc(p.id) + '" aria-expanded="' + open + '">' +
+      row(p.id, p.label, p.tokens, overviewChevron()) + '</button>' + (open ? '<ul class="overview-ctx-finer">' + finer.map(function (r) {
+        return '<li class="overview-row"><span class="overview-ctx-name">' + esc(r.label) + '</span>' + (r.count ? '<span class="overview-count" title="How many">&#215;' + r.count + '</span>' : '') +
+          '<span class="overview-muted">' + esc(formatTokens(r.tokens)) + ' tokens</span><span class="overview-ctx-share">' + overviewWindowShare(r.tokens, max) + '</span></li>';
+      }).join('') + '</ul>' : '') + '</li>';
+  }).join('');
+  return '<div class="overview-section">' + head + '<ul class="overview-ctx-parts" aria-label="What the context is spent on">' + rows +
+    '<li><div class="overview-row overview-ctx-row">' + row('free', 'Free space', free) + '</div></li></ul>' +
+    '<div class="overview-muted">Parts are estimated.</div></div>';
 }
 
 // Pure: one program's detail. `p` from the route, null while loading, or

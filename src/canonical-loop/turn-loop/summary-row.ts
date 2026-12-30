@@ -76,7 +76,7 @@ export function summaryBlock(
  */
 export function withSummaryBlock(recent: CanonicalMessage[], block: SummaryBlock): CanonicalMessage[] {
   const anchor = recent[0];
-  const range = block.range ? { summaryRange: block.range } : {};
+  const range = { ...(block.range ? { summaryRange: block.range } : {}), summaryChars: block.text.length };
   if (anchor.role === "user") {
     const merged = `${block.text}\n\n${extractText(anchor.content)}`;
     const mergedAnchor: CanonicalMessage = {
@@ -93,6 +93,12 @@ export function withSummaryBlock(recent: CanonicalMessage[], block: SummaryBlock
     content: { text: block.text, ...range },
   };
   return [summaryRow, ...recent];
+}
+
+/** The part of a row's text that is the summary folded into it, "" for a row that carries none. */
+export function summaryTextIn(m: CanonicalMessage): string {
+  const chars = (m.content as { summaryChars?: unknown } | null)?.summaryChars;
+  return typeof chars === "number" ? extractText(m.content).slice(0, chars) : "";
 }
 
 const SUMMARY_ROW_ID_PREFIX = "compact-summary-";

@@ -50,10 +50,10 @@ function missionFolder(workspace: string, name: string | undefined, jobId: strin
 function missionPromptSections(workFolder: string, integrationsContext: string, plan: CronJob["secretPlan"]): RenderedPromptSection[] {
   const keys = secretPlanPromptBlock(plan);
   return [
-    renderPromptSection({ id: "scheduled-mission", label: "Scheduled Mission", type: "static", policy: "required", text: CRON_SYSTEM_PROMPT }),
-    renderPromptSection({ id: "work-folder", label: "Work Folder", type: "dynamic", policy: "required", text: workFolder }),
-    ...(integrationsContext ? [renderPromptSection({ id: "integrations", label: "Connected Integrations", type: "dynamic", policy: "degradable", text: integrationsContext })] : []),
-    ...(keys ? [renderPromptSection({ id: "job-keys", label: "Keys This Job May Use", type: "dynamic", policy: "required", text: keys })] : []),
+    renderPromptSection({ id: "scheduled-mission", label: "Scheduled Mission", type: "static", policy: "required", spentOn: "system_prompt", text: CRON_SYSTEM_PROMPT }),
+    renderPromptSection({ id: "work-folder", label: "Work Folder", type: "dynamic", policy: "required", spentOn: "system_prompt", text: workFolder }),
+    ...(integrationsContext ? [renderPromptSection({ id: "integrations", label: "Connected Integrations", type: "dynamic", policy: "degradable", spentOn: "system_prompt", text: integrationsContext })] : []),
+    ...(keys ? [renderPromptSection({ id: "job-keys", label: "Keys This Job May Use", type: "dynamic", policy: "required", spentOn: "system_prompt", text: keys })] : []),
   ];
 }
 

@@ -41,10 +41,6 @@
  * chat's folder or the workspace, for a tool card's path link: the card named
  * the file it read or edited and nothing opened it (2026-12-11). A sensitive
  * file (a key, a .env) is refused, as its diff is never shown.
- *
- * GET /api/session-folder/context?session=<id>&window=<tokens> — what the
- * conversation the model is sent is spent on (context-manager/context-breakdown.ts),
- * the view sized for the window the meter last reported.
  */
 import { displayCopy } from "../session/display-copy.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -56,9 +52,6 @@ import { sessionFolderFor, type ProjectFolderSession } from "../session/project-
 import { commitOf, currentBranch } from "../publish-review/git-queries.js";
 import { confineToDir } from "../security/layer/file-access.js";
 import { SESSIONS, killSession, tailLines, type ProcessSession } from "../tools/process-session.js";
-import { applyCheckpoint } from "../context-manager/checkpoint-history.js";
-import { sanitizeHistory } from "../providers/sanitize.js";
-import { contextBreakdown } from "../context-manager/context-breakdown.js";
 import { isSensitivePath } from "../data-lineage/index.js";
 import { workspaceRoot } from "../config.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -173,29 +166,17 @@ async function branchOf(folder: string): Promise<{ branch: string; detached: boo
   return commit ? { branch: commit.slice(0, 7), detached: true } : null;
 }
 
-/** /context: what the conversation the model is sent is spent on. */
-function handleContext(chatId: string, url: URL, req: IncomingMessage, res: ServerResponse, ctx: ServerContext): void {
-  const session = ctx.sessionStore.load(chatId);
-  const window = Number(url.searchParams.get("window"));
-  const view = session ? applyCheckpoint(sanitizeHistory(session.messages), session.compactionCheckpoint, window > 0 ? window : undefined) : [];
-  jsonResponse(res, 200, { messages: view.length, ...contextBreakdown(view) }, req);
-}
-
 export const handleSessionFolderRoute: RouteHandler = async (method, url, req, res, ctx, role) => {
   if (!url.pathname.startsWith("/api/session-folder")) return false;
   const sub = url.pathname.slice("/api/session-folder".length);
   const processRest = sub.startsWith("/processes/") ? sub.slice("/processes/".length) : null;
-  if (processRest === null && (method !== "GET" || !["", "/git", "/docs", "/doc", "/processes", "/context", "/file"].includes(sub))) return false;
+  if (processRest === null && (method !== "GET" || !["", "/git", "/docs", "/doc", "/processes", "/file"].includes(sub))) return false;
   const id = url.searchParams.get("session") ?? "";
   if (!isValidSessionId(id)) {
     jsonResponse(res, 400, { error: "Invalid session ID" }, req);
     return true;
   }
   if (processRest !== null) return handleProcess(method, processRest, id, req, res, ctx, role);
-  if (sub === "/context") {
-    handleContext(id, url, req, res, ctx);
-    return true;
-  }
   if (sub === "/file") {
     handleFile(id, url, req, res, ctx, role);
     return true;

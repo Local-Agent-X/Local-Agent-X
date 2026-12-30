@@ -54,6 +54,7 @@ export async function createChatOp(ctx: CanonicalChatContext): Promise<CreatedCh
     label: "System History",
     type: "dynamic",
     policy: "required",
+    spentOn: "summary",
     text: systemHistory,
   });
   const resolvedTarget = await preflightCapabilityAwarePrompt(ctx.prepared, ctx.sessionId);

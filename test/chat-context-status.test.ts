@@ -51,7 +51,8 @@ import { nothingOlder } from "../src/session/compact-refusal.js";
 import type { Op } from "../src/ops/types.js";
 import { getLaxDir } from "../src/lax-data-dir.js";
 import { SessionStore } from "../src/memory/session-store.js";
-import { createPromptTelemetry, measurePromptSection } from "../src/prompt-telemetry.js";
+import { renderPromptSection, type RenderedPromptSection } from "../src/context/system-prompt-builder.js";
+import { createPromptTelemetry } from "../src/prompt-telemetry.js";
 import { handleRetractRoute } from "../src/routes/chat/retract-route.js";
 import { handleCompactRoute } from "../src/routes/chat/compact-route.js";
 import { emitContextStatus } from "../src/routes/chat/run-chat-turn/prepare-and-route.js";
@@ -65,6 +66,10 @@ import { FakeAdapter, scriptTurn } from "./canonical-loop/fake-adapter.js";
 import { mockJsonRequest, mockResponse } from "./helpers/http-mocks.js";
 
 const MODEL = "claude-opus-5-5";
+const MODELS: Record<ProviderId, string> = {
+  anthropic: MODEL, "anthropic-api": MODEL, codex: "gpt-6.2-sol", openai: "gpt-6.2-sol", xai: "grok-4.7",
+  gemini: "gemini-4-carbon", "ollama-cloud": "gpt-oss-120b", local: "qwen3.8:27b-172k", custom: "grok-4.7",
+};
 let n = 0;
 let id: string;
 let dir: string;
@@ -112,11 +117,16 @@ async function compact(): Promise<Record<string, unknown>> {
   return JSON.parse(out.body) as Record<string, unknown>;
 }
 
+/** What a turn's request is made of beside "go", one tool and a word of prompt. */
+interface Made { sections: RenderedPromptSection[]; connected: string[]; history: ChatCompletionMessageParam[]; message: string }
+
 /** Run one real chat turn whose rounds count these prompts; what the gauge was told. */
-async function turn(prompts: number[], model = MODEL, provider = "anthropic"): Promise<ServerEvent[]> {
+async function turn(prompts: number[], model = MODEL, provider = "anthropic", made: Partial<Made> = {}): Promise<ServerEvent[]> {
   const plans = prompts.map((tokens, i) => {
     const last = i === prompts.length - 1;
     const plan = scriptTurn(last ? { text: "done", terminal: "done" } : { toolCalls: [{ toolCallId: `c${n}-${i}`, tool: "look", args: {} }] });
+    // The row a real adapter gives a round that called a tool.
+    if (!last) plan.reports.push({ report: { kind: "message_finalized", message: { messageId: `calls-${id}-${n}-${i}-${prompts.join("-")}`, role: "assistant", content: { text: "", toolCalls: [{ id: `c${n}-${i}`, name: "look", arguments: "{}" }] } } } });
     plan.result.providerState = {
       adapterName: ANTHROPIC_ADAPTER_NAME, adapterVersion: "1", viewCompacted: false,
       providerPayload: { model, usageInputTokens: 10, cacheReadTokens: tokens - 10, cacheCreateTokens: 0, usageOutputTokens: 5 },
@@ -124,16 +134,19 @@ async function turn(prompts: number[], model = MODEL, provider = "anthropic"): P
     return plan;
   });
   script.adapter = () => new FakeAdapter({ script: plans, name: ANTHROPIC_ADAPTER_NAME, version: "1" });
-  const tools = [{ name: "look", description: "look", parameters: { type: "object", properties: {} }, execute: async () => ({ content: "ok" }) }];
-  const text = "system";
-  const section = { id: "s", label: "S", type: "static" as const, policy: "required" as const, text, measurement: measurePromptSection("s", "static", text) };
+  const tools = [
+    { name: "look", description: "look", parameters: { type: "object", properties: {} }, execute: async () => ({ content: "ok" }) },
+    ...(made.connected ?? []).map((name) => ({ name, description: "of a server ".repeat(40), parameters: { type: "object", properties: {} }, execute: async () => ({ content: "ok" }) })),
+  ];
+  const sections = made.sections ?? [renderPromptSection({ id: "s", label: "S", type: "static", policy: "required", spentOn: "system_prompt", text: "system" })];
+  const text = sections.map((s) => s.text).join("");
   const events: ServerEvent[] = [];
   for await (const ev of runChatViaCanonical({
-    message: "go", sessionId: id, tools, security: {} as never,
+    message: made.message ?? "go", sessionId: id, tools, security: {} as never,
     prepared: {
-      provider, apiKey: "t", model, systemPrompt: text, tools, cleanHistory: [], images: [], temperature: 0, maxIterations: 5, reasoningEffort: "medium",
-      renderedPromptSections: [section], localModelCapabilityProfile: null, authSource: "oauth",
-      promptTelemetry: createPromptTelemetry({ profile: "full", provider: provider as never, model, prompt: text, tools, allToolCount: 1, historyMessageCount: 0, sections: [section.measurement] }),
+      provider, apiKey: "t", model, systemPrompt: text, tools, cleanHistory: made.history ?? [], images: [], temperature: 0, maxIterations: 5, reasoningEffort: "medium",
+      renderedPromptSections: sections, localModelCapabilityProfile: null, authSource: "oauth",
+      promptTelemetry: createPromptTelemetry({ profile: "full", provider: provider as never, model, prompt: text, tools, allToolCount: tools.length, historyMessageCount: 0, sections: sections.map((s) => s.measurement) }),
     },
   } as unknown as CanonicalChatContext)) events.push(ev);
   return events.filter((e) => e.type === "context_status");
@@ -151,7 +164,7 @@ describe("GET /api/sessions/<id>/context", () => {
     expect(gauge.map((e) => (e as { usedTokens: number }).usedTokens)).toEqual([90_000, 121_000]);
     const { status, body } = await ask();
     expect(status).toBe(200);
-    expect(body).toEqual({ known: true, ...numbers(gauge.at(-1)), model: MODEL, turnRunning: false, compacting: false, canCompact: true });
+    expect(body).toEqual({ known: true, ...numbers(gauge.at(-1)), breakdown: expect.any(Array), model: MODEL, turnRunning: false, compacting: false, canCompact: true });
   });
 
   it("is not known before anything was measured, and still says whether it can be compacted", async () => {
@@ -198,10 +211,6 @@ describe("GET /api/sessions/<id>/context", () => {
   });
 
   describe("after a compact, before any turn ran on the shorter chat", () => {
-    const MODELS: Record<ProviderId, string> = {
-      anthropic: MODEL, "anthropic-api": MODEL, codex: "gpt-6.2-sol", openai: "gpt-6.2-sol", xai: "grok-4.7",
-      gemini: "gemini-4-carbon", "ollama-cloud": "gpt-oss-120b", local: "qwen3.8:27b-172k", custom: "grok-4.7",
-    };
     const request = (provider: ProviderId, chat: Session) => ({
       cleanHistory: applyCheckpoint(chat.messages, chat.compactionCheckpoint, effectiveContextWindow(MODELS[provider])),
       provider, model: MODELS[provider], authSource: provider === "anthropic-api" ? "secrets-store" : "oauth",
@@ -347,7 +356,7 @@ describe("the reading after a restart", () => {
   it("is the last one, as before it", async () => {
     saved(12);
     const gauge = await endedTurn([90_000, 121_000]);
-    expect(await askRestarted()).toEqual({ known: true, ...numbers(gauge.at(-1)), model: MODEL, turnRunning: false, compacting: false, canCompact: true });
+    expect(await askRestarted()).toEqual({ known: true, ...numbers(gauge.at(-1)), breakdown: expect.any(Array), model: MODEL, turnRunning: false, compacting: false, canCompact: true });
     // A row the app adds later is no other conversation.
     const session = store.load(id)!;
     session.messages.push({ role: "assistant", content: "a worker finished" });
@@ -445,6 +454,148 @@ describe("the reading after a restart", () => {
     }
     rmSync(file());
     expect(await askRestarted()).toMatchObject({ known: false });
+  });
+});
+
+describe("what the context is spent on", () => {
+  type Part = { id: string; label: string; tokens: number };
+  const section = (sid: string, spentOn: RenderedPromptSection["measurement"]["spentOn"], text: string) =>
+    renderPromptSection({ id: sid, label: sid, type: "dynamic", policy: "required", spentOn: spentOn!, text });
+  /** A request with something of every part. */
+  const everything = (): Partial<Made> => ({
+    sections: [
+      section("core-identity", "system_prompt", "Help with the garden. ".repeat(300)),
+      section("context-block", "memory", "The owner grows roses. ".repeat(120)),
+      section("system-history", "summary", "Earlier they spoke of the soil. ".repeat(60)),
+      section("learned-protocol", "skills", "Load the pruning workflow. ".repeat(30)),
+    ],
+    connected: ["mcp_garden_water"],
+    history: [
+      ...talk(12),
+      { role: "user", content: "look at it" },
+      { role: "assistant", content: "", tool_calls: [{ id: "h1", type: "function", function: { name: "look", arguments: "{\"at\":\"roses\"}" } }] },
+      { role: "tool", tool_call_id: "h1", content: "a long look at the garden ".repeat(200) },
+      { role: "assistant", content: "It is green." },
+    ],
+  });
+  const parts = async (path?: string) => (await ask(path)).body.breakdown as Part[] | undefined;
+  const sum = (rows: Array<{ tokens: number }>) => rows.reduce((t, r) => t + r.tokens, 0);
+  const of = (rows: Part[] | undefined, pid: string) => rows?.find((r) => r.id === pid)?.tokens ?? 0;
+  const LABELS = {
+    messages: "Messages", tool_results: "Tool results", system_prompt: "Instructions", tools: "Built-in tools",
+    connected_tools: "Connected tools", memory: "Memory", skills: "Skills", summary: "Summary of older messages",
+  };
+
+  it("lists every provider", () => expect(Object.keys(MODELS).sort()).toEqual([...PROVIDER_IDS].sort()));
+
+  for (const provider of PROVIDER_IDS) {
+    it(`adds up to what ${provider} counted, largest first, every part named`, async () => {
+      saved(12);
+      sessionModelPins().set(id, { provider, model: MODELS[provider] });
+      await turn([20_011, 24_683], MODELS[provider], provider, everything());
+      const { body } = await ask();
+      const rows = body.breakdown as Part[];
+      expect(body.usedTokens).toBe(24_683);
+      expect(sum(rows)).toBe(24_683);
+      expect(rows.map((r) => r.tokens)).toEqual(rows.map((r) => r.tokens).sort((a, b) => b - a));
+      expect(rows.every((r) => Number.isInteger(r.tokens) && r.tokens > 0)).toBe(true);
+      expect(Object.fromEntries(rows.map((r) => [r.id, r.label]))).toEqual(LABELS);
+      // Of ~6,600 characters of instructions and ~5,200 of tool result.
+      expect(of(rows, "system_prompt") / of(rows, "tool_results")).toBeCloseTo(6_600 / 5_200, 0);
+      expect(body).not.toHaveProperty("detail");
+    });
+  }
+
+  it("leaves out what the request had none of", async () => {
+    saved(12);
+    await turn([9_000]);
+    expect((await parts())!.map((r) => r.id).sort()).toEqual(["messages", "system_prompt", "tools"]);
+  });
+
+  it("is of the round the figure is of: a tool's result counts from the round that was sent it", async () => {
+    saved(12);
+    await turn([9_000]);
+    expect(of(await parts(), "tool_results")).toBe(0);
+    await turn([9_000, 12_000]);
+    expect(of(await parts(), "tool_results")).toBeGreaterThan(100);
+  });
+
+  it("counts recalled memory once, though it rides a row of the conversation", async () => {
+    saved(12);
+    const recalled = "They planted a cherry tree in the spring. ".repeat(100);
+    await turn([9_000], MODEL, "anthropic", { sections: [section("core-identity", "system_prompt", "x".repeat(700)), section("relevant-memories", "memory", recalled)] });
+    const rows = await parts();
+    expect(of(rows, "memory")).toBeGreaterThan(6_000);
+    expect(of(rows, "messages")).toBeLessThan(500);
+  });
+
+  it("splits the conversation finer for the desktop, each split adding up to its part", async () => {
+    saved(12);
+    await turn([20_011, 24_683], MODEL, "anthropic", everything());
+    const { body } = await ask(`/api/sessions/${id}/context?detail=1`);
+    const rows = body.breakdown as Part[];
+    const detail = body.detail as { messages: Array<Part & { count: number }>; tool_results: Array<Part & { count: number }> };
+    expect(sum(detail.messages)).toBe(of(rows, "messages"));
+    expect(detail.messages.map((r) => [r.id, r.count]).sort()).toEqual([["replies", 7], ["tool_calls", 2], ["user", 8]]);
+    expect(detail.tool_results).toEqual([{ id: "look", label: "look", tokens: of(rows, "tool_results"), count: 2 }]);
+  });
+
+  /** A turn as the server ends one, then the app starts again. */
+  const restarted = async () => {
+    const session = ctx.getOrCreateSession(id);
+    session.messages.push(
+      { role: "user", content: "go" },
+      { role: "assistant", content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "look", arguments: "{}" } }] } as ChatCompletionMessageParam,
+      { role: "tool", tool_call_id: "c1", content: "a long look" },
+      { role: "assistant", content: "done" },
+    );
+    keepSessionContextReading(session);
+    store.save(session);
+    resetSessionContextReadings();
+    resetSessionBaselines();
+  };
+  const file = () => join(getLaxDir(), "context-readings.json");
+
+  it("is there after a restart as before it, and keeps counts only", async () => {
+    store.save({ id, title: "Garden", messages: everything().history!, createdAt: 1, updatedAt: 2 } as Session);
+    await turn([20_011, 24_683], MODEL, "anthropic", everything());
+    const path = `/api/sessions/${id}/context?detail=1`;
+    const { breakdown, detail } = (await ask(path)).body;
+    await restarted();
+    expect((await ask(path)).body).toMatchObject({ breakdown, detail });
+    const kept = JSON.stringify((JSON.parse(readFileSync(file(), "utf8")) as { readings: Record<string, object> }).readings[id]);
+    for (const word of ["look", "garden", "mcp_"]) expect(kept).not.toContain(word);
+  });
+
+  it("has none for a reading kept before parts were, or one whose parts cannot be read", async () => {
+    saved(12);
+    await turn([24_683], MODEL, "anthropic", everything());
+    await restarted();
+    const all = JSON.parse(readFileSync(file(), "utf8")) as { readings: Record<string, Record<string, unknown>> };
+    for (const spend of [undefined, 7, { parts: { messages: "9" }, messages: {} }, { parts: { messages: -9 }, messages: {} }, { parts: {} }]) {
+      writeFileSync(file(), JSON.stringify({ readings: { [id]: { ...all.readings[id], spend } } }));
+      resetSessionContextReadings();
+      const { body } = await ask();
+      expect(body).toMatchObject({ known: true, usedTokens: 24_683 });
+      expect(body).not.toHaveProperty("breakdown");
+    }
+  });
+
+  it("goes with the reading: another model, a compact and its estimate, a private chat's restart", async () => {
+    saved(60);
+    await turn([24_683], MODEL, "anthropic", everything());
+    sessionModelPins().set(id, { provider: "xai", model: "grok-4.7" });
+    expect(await parts()).toBeUndefined();
+    sessionModelPins().set(id, { provider: "anthropic", model: MODEL });
+    expect(await parts()).toBeDefined();
+    await compact();
+    expect((await ask()).body.known).toBe(true);
+    expect(await parts()).toBeUndefined();
+    markSessionPrivate(id);
+    await turn([24_683], MODEL, "anthropic", everything());
+    expect(await parts()).toBeDefined();
+    await restarted();
+    expect(await parts()).toBeUndefined();
   });
 });
 

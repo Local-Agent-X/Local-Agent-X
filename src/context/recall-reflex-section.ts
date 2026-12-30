@@ -42,7 +42,7 @@ ${mode === "code" ? CATALOG_LINE_CODE : CATALOG_LINE}
 
 export function recallReflexSection(mode: ChatMode): PromptSection {
   return {
-    id: "recall-reflex", label: "Recall Reflex", type: "static", policy: "required", priority: "safety",
+    id: "recall-reflex", label: "Recall Reflex", type: "static", policy: "required", spentOn: "system_prompt", priority: "safety",
     build: () => recallReflexText(mode),
   };
 }

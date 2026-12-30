@@ -7,6 +7,15 @@
  *     turnRunning, compacting, canCompact, reason? }
  *   { known: false, model, turnRunning, compacting, canCompact, reason? }
  *
+ * With the last round the provider counted also comes
+ *   breakdown?: { id, label, tokens }[]
+ * what it was spent on, largest first, adding up to `usedTokens`
+ * (context-manager/context-breakdown.ts). Free space is not in it. Absent when
+ * that was not worked out: an estimated figure, or a reading kept from before.
+ * `?detail=1` (the desktop's Overview) adds
+ *   detail?: { messages: { id, label, tokens, count }[], tool_results: … }
+ * the finer split of those two parts, by kind of message and by tool.
+ *
  * `compacting`: the chat is being shortened now, by hand from any device or by
  * its own turn, and what it is asked waits for that.
  *
@@ -23,6 +32,7 @@ import type { ServerContext } from "../server-context.js";
 import type { Session } from "../types.js";
 import { isValidSessionId, jsonResponse } from "../server-utils.js";
 import { sessionContextReading, type SessionContextReading } from "../canonical-loop/public/context-reading.js";
+import { contextBreakdown, contextDetail, conversationSpend, type ContextPart } from "../context-manager/context-breakdown.js";
 import { applyCheckpoint } from "../context-manager/checkpoint-history.js";
 import { effectiveContextWindow } from "../context-manager/effective-window.js";
 import { resolveContextWindow } from "../context-manager/model-windows.js";
@@ -65,7 +75,7 @@ export async function handleSessionContextRoute(
   const reason = compactRefusal(id, session);
   jsonResponse(res, 200, {
     ...(status
-      ? { known: true, percentage: status.percentage, level: status.level, usedTokens: status.usedTokens, maxTokens: status.maxTokens }
+      ? { known: true, percentage: status.percentage, level: status.level, usedTokens: status.usedTokens, maxTokens: status.maxTokens, ...spentOn(reading, status.usedTokens, url.searchParams.get("detail") === "1" ? session : undefined) }
       : { known: false }),
     model: chat.model || reading?.askedModel || "",
     turnRunning,
@@ -74,6 +84,23 @@ export async function handleSessionContextRoute(
     ...(reason === null ? {} : { reason }),
   }, req);
   return true;
+}
+
+/** What the reading's round was spent on. `session`: with the finer split too. */
+function spentOn(reading: SessionContextReading | null, usedTokens: number, session: Session | null | undefined): { breakdown?: ContextPart[]; detail?: ReturnType<typeof contextDetail> } {
+  if (!reading?.spend) return {};
+  const breakdown = contextBreakdown(reading.spend, usedTokens);
+  if (breakdown.length === 0) return {};
+  if (session === undefined) return { breakdown };
+  // Which tools the results are of is kept in memory only
+  // (session-context-reading.ts). After a restart the chat itself says it.
+  const resultsByTool = reading.spend.resultsByTool ?? (session ? conversationSpend(sentView(session, reading.model)).resultsByTool : {});
+  return { breakdown, detail: contextDetail({ ...reading.spend, resultsByTool }, breakdown) };
+}
+
+/** The conversation a turn on `model` would send. */
+function sentView(session: Session, model: string): ReturnType<typeof applyCheckpoint> {
+  return applyCheckpoint(sanitizeHistory(session.messages), session.compactionCheckpoint, effectiveContextWindow(model));
 }
 
 /** The model the chat runs on now, as its picker shows it. */
@@ -105,6 +132,5 @@ async function estimatedStatus(session: Session, chat: ChatModel): Promise<Conte
   if (baseline === null) return null;
   // "anthropic-api" runs on a key saved in LAX and nothing else (auth/auth-provider.ts).
   const transport = resolveAnthropicTransport(chat.provider === "anthropic-api" ? "secrets-store" : "oauth");
-  const sent = applyCheckpoint(sanitizeHistory(session.messages), session.compactionCheckpoint, effectiveContextWindow(chat.model));
-  return getContextStatus(sent, chat.model, undefined, transport, baseline);
+  return getContextStatus(sentView(session, chat.model), chat.model, undefined, transport, baseline);
 }

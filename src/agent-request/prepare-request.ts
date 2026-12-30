@@ -312,14 +312,14 @@ async function buildAgentRequest(input: AgentRequestInput): Promise<PreparedAgen
     id: "learned-protocol",
     label: "Learned Workflow",
     type: "dynamic",
-    policy: "degradable",
+    policy: "degradable", spentOn: "skills",
     text: ctx.protocolNotice,
   });
   appendSystemPromptSection(sectionAwarePrompt, {
     id: "file-attachments",
     label: "File Attachments",
     type: "dynamic",
-    policy: "required",
+    policy: "required", spentOn: "system_prompt",
     text: fileAttachmentNote,
   });
   const { systemPrompt, renderedPromptSections } = sectionAwarePrompt;

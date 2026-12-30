@@ -269,15 +269,15 @@ describe("capability-aware prompt degradation", () => {
   it("preserves required sections appended before and after the canonical builder render", async () => {
     const built = await new SystemPromptBuilder()
       .addSection({
-        id: "system-prompt-override", label: "Override", type: "static", policy: "required",
+        id: "system-prompt-override", label: "Override", type: "static", policy: "required", spentOn: "system_prompt",
         build: () => "override",
       })
       .addSection({
-        id: "app-manifest", label: "App Map", type: "static", policy: "degradable",
+        id: "app-manifest", label: "App Map", type: "static", policy: "degradable", spentOn: "system_prompt",
         build: () => "manifest:" + "m".repeat(16_000),
       })
       .addSection({
-        id: "turn-directive", label: "Turn Directive", type: "dynamic", policy: "required",
+        id: "turn-directive", label: "Turn Directive", type: "dynamic", policy: "required", spentOn: "system_prompt",
         build: () => "build-directive",
       })
       .buildWithTelemetry();
@@ -292,7 +292,7 @@ describe("capability-aware prompt degradation", () => {
       ["system-history", "folded"],
     ] as const) {
       appendSystemPromptSection(target, {
-        id, label: id, type: "dynamic", policy: "required", text,
+        id, label: id, type: "dynamic", policy: "required", spentOn: "system_prompt", text,
       });
     }
 

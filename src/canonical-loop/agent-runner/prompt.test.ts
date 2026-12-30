@@ -29,10 +29,10 @@ function options(): CanonicalAgentOptions {
     systemPrompt: required + optional,
     renderedPromptSections: [
       renderPromptSection({
-        id: "voice-mode", label: "Voice Mode", type: "static", policy: "required", text: required,
+        id: "voice-mode", label: "Voice Mode", type: "static", policy: "required", spentOn: "system_prompt", text: required,
       }),
       renderPromptSection({
-        id: "app-manifest", label: "App Map", type: "static", policy: "degradable", text: optional,
+        id: "app-manifest", label: "App Map", type: "static", policy: "degradable", spentOn: "system_prompt", text: optional,
       }),
     ],
     tools: [],
@@ -87,7 +87,7 @@ describe("canonical agent final prompt seam", () => {
     const dispatch = options();
     dispatch.systemPrompt = text;
     dispatch.renderedPromptSections = [renderPromptSection({
-      id, label: id, type: "static", policy: "required", text,
+      id, label: id, type: "static", policy: "required", spentOn: "system_prompt", text,
     })];
     await prepareCanonicalAgentPrompt(dispatch, [], profile());
 
@@ -158,7 +158,7 @@ describe("the history's system rows reach the prompt", () => {
     const dispatch = options();
     dispatch.systemPrompt += "\n\n[Conversation summary] we chose Postgres";
     dispatch.renderedPromptSections.push(renderPromptSection({
-      id: "system-history", label: "System History", type: "dynamic", policy: "required", text: "\n\n[Conversation summary] we chose Postgres",
+      id: "system-history", label: "System History", type: "dynamic", policy: "required", spentOn: "system_prompt", text: "\n\n[Conversation summary] we chose Postgres",
     }));
     await prepareCanonicalAgentPrompt(dispatch, compacted, profile(null));
     expect(dispatch.systemPrompt.match(/we chose Postgres/g)).toHaveLength(1);
@@ -168,9 +168,9 @@ describe("the history's system rows reach the prompt", () => {
 describe("a turn saved to a chat thread (voice)", () => {
   function spoken(provider: CanonicalAgentOptions["provider"]): CanonicalAgentOptions {
     const sections = [
-      renderPromptSection({ id: "core-identity/identity", label: "Identity", type: "static", policy: "required", text: "IDENTITY " }),
-      renderPromptSection({ id: "voice-mode", label: "Voice Mode", type: "static", policy: "required", text: "SPEAK " }),
-      renderPromptSection({ id: "relevant-memories", label: "Recall", type: "dynamic", policy: "degradable", text: "RECALL " }),
+      renderPromptSection({ id: "core-identity/identity", label: "Identity", type: "static", policy: "required", spentOn: "system_prompt", text: "IDENTITY " }),
+      renderPromptSection({ id: "voice-mode", label: "Voice Mode", type: "static", policy: "required", spentOn: "system_prompt", text: "SPEAK " }),
+      renderPromptSection({ id: "relevant-memories", label: "Recall", type: "dynamic", policy: "degradable", spentOn: "system_prompt", text: "RECALL " }),
     ];
     return { ...options(), provider, model: "qwen3.8:27b", systemPrompt: sections.map((s) => s.text).join(""), renderedPromptSections: sections, savedToChat: true };
   }

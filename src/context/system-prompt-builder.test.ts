@@ -41,14 +41,26 @@ describe("Context Builder", () => {
     expect(JSON.stringify(result.sections)).not.toContain("User works on Local Agent X");
   });
 
+  // Every place that adds a section is held to this by the type: a new one
+  // with no `spentOn` does not compile.
+  it("says of every section what its tokens are spent on", async () => {
+    const { sections } = await createSystemPromptBuilder({ ...MOCK_INPUTS, contextBlockVolatile: "today", smartContext: "related", notificationHint: "remember" }).buildWithTelemetry();
+    expect(sections.filter((section) => section.spentOn === undefined)).toEqual([]);
+    expect(sections.filter((section) => section.spentOn === "memory").map((section) => section.id)).toEqual([
+      "context-block", "context-block-volatile", "relevant-memories", "smart-context", "memory-orchestrator", "notifications",
+    ]);
+    // @ts-expect-error a section says what its tokens are spent on
+    new SystemPromptBuilder().addSection({ id: "new", label: "New", type: "static", policy: "required", build: () => "x" });
+  });
+
   // A code session adds its static project-rules section after the dynamic
   // riders (build-system-prompt.ts); every turn of it threw "prompt sections
   // do not match systemPrompt bytes" in create-op.ts (2026-10-27).
   it("lists a static section added after a dynamic one where the prompt carries it", async () => {
     const result = await new SystemPromptBuilder()
-      .addSection({ id: "base", label: "Base", type: "static", policy: "required", build: () => "A" })
-      .addSection({ id: "rider", label: "Rider", type: "dynamic", policy: "required", build: () => "B" })
-      .addSection({ id: "project-rules", label: "Project Rules", type: "static", policy: "degradable", build: () => "C" })
+      .addSection({ id: "base", label: "Base", type: "static", policy: "required", spentOn: "system_prompt", build: () => "A" })
+      .addSection({ id: "rider", label: "Rider", type: "dynamic", policy: "required", spentOn: "system_prompt", build: () => "B" })
+      .addSection({ id: "project-rules", label: "Project Rules", type: "static", policy: "degradable", spentOn: "system_prompt", build: () => "C" })
       .buildWithTelemetry();
     expect(result.prompt).toBe("ACB");
     expect(result.renderedSections.map((section) => section.text).join("")).toBe(result.prompt);
@@ -167,14 +179,14 @@ describe("Context Builder", () => {
       id: "identity",
       label: "Identity",
       type: "static",
-      policy: "required",
+      policy: "required", spentOn: "system_prompt",
       build: () => "one",
     });
     expect(() => builder.addSection({
       id: "identity",
       label: "Duplicate",
       type: "dynamic",
-      policy: "degradable",
+      policy: "degradable", spentOn: "system_prompt",
       build: () => "two",
     })).toThrow("Duplicate system-prompt section id: identity");
   });
@@ -183,7 +195,7 @@ describe("Context Builder", () => {
   // base prompt overran a 65k local window and shed its how-to-work part.
   it("carries every section with LF line endings, whatever the file had", async () => {
     const result = await new SystemPromptBuilder().addSection({
-      id: "crlf", label: "CRLF", type: "static", policy: "required",
+      id: "crlf", label: "CRLF", type: "static", policy: "required", spentOn: "system_prompt",
       build: () => "## Heading\r\nline one\r\nline two\r\n",
     }).buildWithTelemetry();
     expect(result.prompt).toBe("## Heading\nline one\nline two\n");

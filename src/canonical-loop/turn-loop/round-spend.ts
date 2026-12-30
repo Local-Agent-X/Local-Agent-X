@@ -1,0 +1,89 @@
+/**
+ * What a chat round's request was made of, estimated: the conversation it sent,
+ * the prompt's sections by what each is for (`spentOn`), and its tools, by
+ * whether they are the app's own or a connected server's. Taken from the turn
+ * input itself, so a tool loaded in this turn, and a head that was summarized
+ * in it, count as they were sent.
+ *
+ * Owns: which text belongs to which part. Does not own: the parts' names, or
+ * how they are made to add up to what the provider counted
+ * (context-manager/context-breakdown.ts).
+ */
+import { conversationSpend, type ContextPartId, type ContextSpend } from "../../context-manager/context-breakdown.js";
+import { estimateTokens } from "../../context-manager/token-estimation.js";
+import { isMcpToolName } from "../../mcp-client/tool-facts.js";
+import { OP_TYPE } from "../../ops/op-types.js";
+import type { Op } from "../../ops/types.js";
+import { toolTokensOnTheWire } from "../../prompt-telemetry.js";
+import type { ToolSchemaFormat } from "../../providers/shared/tool-shape.js";
+import type { TurnInput } from "../adapter-contract.js";
+import { isHeadSection, recallRowIdPrefix } from "../chat-runner/local-prompt-split.js";
+import { opMessageRowToChatParam } from "../chat-runner/message-convert.js";
+import type { CanonicalMessage, ToolDescriptor } from "../contract-types.js";
+import type { OpMessageRow } from "../types.js";
+import { extractText } from "./content-extract.js";
+import { isSummaryRow, summaryTextIn } from "./summary-row.js";
+
+/** Null for a round that is not a chat's, and where the request is not ours to
+ *  count: no telemetry, or tools only the hidden CLI transport knows.
+ *  `rows`: the op's messages, as they were before this round. */
+export function roundSpend(op: Op, input: TurnInput, rows: readonly OpMessageRow[]): ContextSpend | null {
+  const telemetry = op.contextPack?.promptTelemetry;
+  if (op.type !== OP_TYPE.chatTurn || !telemetry) return null;
+  const spend = conversationSpend(input.messages.flatMap((m) => asParam(op.id, m) ?? []));
+  const add = (id: ContextPartId, tokens: number) => { spend.parts[id] = (spend.parts[id] ?? 0) + tokens; };
+  const fromUser = (tokens: number, rows = 0) => {
+    add("messages", tokens);
+    const user = (spend.messages.user ??= { tokens: 0, count: 0 });
+    user.tokens += tokens;
+    user.count += rows;
+  };
+
+  if (input.pendingRedirect) fromUser(estimateTokens(input.pendingRedirect.text));
+  for (const m of input.messages) {
+    const summary = estimateTokens(summaryTextIn(m));
+    fromUser(-summary, isSummaryRow(m) ? -1 : 0);
+    add("summary", summary);
+  }
+
+  // The sections rebuilt for each message ride a row behind it, not the system
+  // text (chat-runner/local-prompt-split.ts), so they are in the conversation
+  // as well. They count as what they are for, once, and not at all once the
+  // row has been summarized away with its message.
+  const rowText = extractText(rows.find((row) => row.messageId.startsWith(recallRowIdPrefix(op.id)))?.content);
+  const rowIsSent = rowText !== "" && input.messages.some((m) => m.role === "user" && extractText(m.content).includes(rowText));
+  if (rowIsSent) fromUser(-estimateTokens(rowText));
+  for (const section of telemetry.sections) {
+    // An op recorded before sections said what they are for: they instruct.
+    if (rowText === "" || rowIsSent || isHeadSection(section.id)) add(section.spentOn ?? "system_prompt", section.estimatedTokens);
+  }
+
+  for (const tool of input.tools) {
+    const tokens = toolTokens(telemetry.toolSchemaFormat, tool);
+    if (tokens === null) return null;
+    add(isMcpToolName(tool.name) ? "connected_tools" : "tools", tokens);
+  }
+  return spend;
+}
+
+function asParam(opId: string, m: CanonicalMessage): ReturnType<typeof opMessageRowToChatParam> {
+  const param = opMessageRowToChatParam({
+    ...m, opId, turnIdx: m.turnIdx ?? 0, seqInTurn: m.seqInTurn ?? 0, createdAt: m.createdAt ?? "",
+  });
+  // A tool's picture is on its row, which the saved chat's copy leaves out.
+  const images = m.role === "tool_result" ? (m.content as { images?: unknown } | null)?.images : undefined;
+  return param && Array.isArray(images) ? Object.assign(param, { images }) : param;
+}
+
+/** By tool object, for the format it was sent in: a chat asks every round, and
+ *  a schema is written out once. */
+const measured = new WeakMap<ToolDescriptor, { format: ToolSchemaFormat; tokens: number | null }>();
+
+function toolTokens(format: ToolSchemaFormat, tool: ToolDescriptor): number | null {
+  const known = measured.get(tool);
+  if (known?.format === format) return known.tokens;
+  const parameters = (tool.inputSchema ?? { type: "object", properties: {} }) as Record<string, unknown>;
+  const tokens = toolTokensOnTheWire(format, { name: tool.name, description: tool.description ?? "", parameters });
+  measured.set(tool, { format, tokens });
+  return tokens;
+}

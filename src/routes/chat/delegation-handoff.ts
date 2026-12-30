@@ -204,6 +204,7 @@ export async function runDelegationHandoff(args: DelegationHandoffArgs): Promise
       label: "Delegation Acknowledgement",
       type: "dynamic",
       policy: "required",
+      spentOn: "system_prompt",
       text: delegationContext,
     }),
   ];

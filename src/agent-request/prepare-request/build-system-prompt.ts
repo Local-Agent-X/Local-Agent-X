@@ -193,11 +193,11 @@ export interface BuildSystemPromptInput {
 function addProjectSections(builder: SystemPromptBuilder, input: BuildSystemPromptInput): void {
   const projectRules = projectAgentsMd(sessionWorkRootOf(input.sessionId));
   if (projectRules) {
-    builder.addSection({ id: "project-rules", label: "Project Rules", type: "static", policy: "degradable", priority: "navigation", build: () => projectRules });
+    builder.addSection({ id: "project-rules", label: "Project Rules", type: "static", policy: "degradable", spentOn: "system_prompt", priority: "navigation", build: () => projectRules });
   }
   const documents = input.mode === "code" ? "" : projectDocumentsSection(input.memoryIndex, input.sessionId, input.resolvedModel);
   if (documents) {
-    builder.addSection({ id: "project-documents", label: "Project Documents", type: "static", policy: "degradable", priority: "facts", build: () => asRecalledData("project-documents", documents) });
+    builder.addSection({ id: "project-documents", label: "Project Documents", type: "static", policy: "degradable", spentOn: "memory", priority: "facts", build: () => asRecalledData("project-documents", documents) });
   }
 }
 
@@ -223,12 +223,12 @@ function notesForChatTurn(sessionId: string): string {
 function addChatRoleSections(builder: SystemPromptBuilder, sessionId: string): void {
   const identity = boundAgentIdentity(sessionId);
   if (identity) {
-    builder.addSection({ id: "personal-agent", label: "Personal Agent", type: "static", policy: "required", priority: "identity", build: () => identity });
+    builder.addSection({ id: "personal-agent", label: "Personal Agent", type: "static", policy: "required", spentOn: "system_prompt", priority: "identity", build: () => identity });
   }
   // A room's chat: the main agent leads the room (rooms/room-lead.ts). Static and
   // never shed, like the identity above: it changes only when the room does.
   const room = roomBrief(sessionId);
-  if (room) builder.addSection({ id: "room-lead", label: "Room", type: "static", policy: "required", priority: "identity", build: () => room });
+  if (room) builder.addSection({ id: "room-lead", label: "Room", type: "static", policy: "required", spentOn: "system_prompt", priority: "identity", build: () => room });
 }
 
 /**
@@ -383,6 +383,7 @@ export async function buildSystemPromptWithTelemetry(
       label: "System Prompt Override",
       type: "static",
       policy: "required",
+      spentOn: "system_prompt",
       build: () => input.systemPromptOverride!,
     });
   } else {
@@ -414,19 +415,19 @@ export async function buildSystemPromptWithTelemetry(
     });
   }
 
-  for (const [id, label, policy, text] of [
-    ["background-completions", "Background Completions", "required", backgroundCompletionsBlock],
-    ["other-agents", "Other Agents", "degradable", otherAgentsBlock],
-    ["agent-notes-left", "Notes Left For The Agent", "required", notesForAgent],
-    ["short-reply-context", "Short Reply Context", "required", shortReplyContextBlock],
-    ["memory-curate", "Memory Curate", "degradable", input.memoryCurateBlock],
-    ["file-access", "File Access", "required", fileAccessBlock],
-    ["screen-now", "On Screen Now", "required", screenNow],
-    ["provider-rider", "Provider Rider", "required", providerRider],
-    ["model-family-rider", "Model Family Rider", "required", modelFamilyRider],
+  for (const [id, label, policy, spentOn, text] of [
+    ["background-completions", "Background Completions", "required", "system_prompt", backgroundCompletionsBlock],
+    ["other-agents", "Other Agents", "degradable", "system_prompt", otherAgentsBlock],
+    ["agent-notes-left", "Notes Left For The Agent", "required", "system_prompt", notesForAgent],
+    ["short-reply-context", "Short Reply Context", "required", "system_prompt", shortReplyContextBlock],
+    ["memory-curate", "Memory Curate", "degradable", "memory", input.memoryCurateBlock],
+    ["file-access", "File Access", "required", "system_prompt", fileAccessBlock],
+    ["screen-now", "On Screen Now", "required", "system_prompt", screenNow],
+    ["provider-rider", "Provider Rider", "required", "system_prompt", providerRider],
+    ["model-family-rider", "Model Family Rider", "required", "system_prompt", modelFamilyRider],
   ] as const) {
     if (!text) continue;
-    contextBuilder.addSection({ id, label, type: "dynamic", policy, build: () => text });
+    contextBuilder.addSection({ id, label, type: "dynamic", policy, spentOn, build: () => text });
   }
 
   addProjectSections(contextBuilder, input);
@@ -442,6 +443,7 @@ export async function buildSystemPromptWithTelemetry(
       label: "Turn Directive",
       type: "dynamic",
       policy: "required",
+      spentOn: "system_prompt",
       build: () => turnDirective,
     });
   }

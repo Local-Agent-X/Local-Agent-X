@@ -33,6 +33,7 @@ import type {
 } from "./types.js";
 import { createRuntimeRoutingFeedback } from "./runtime-routing-feedback.js";
 import { createProjectionMemo, memoLedgerAdd, memoLedgerHas, type ProjectionMemo } from "./projection-memo.js";
+import type { ContextSpend } from "../context-manager/context-breakdown.js";
 import { opAnthropicTransport } from "../context-manager/resolve-transport.js";
 
 export interface CommitTurnMessage {
@@ -64,6 +65,8 @@ export interface CommitTurnInput {
    *  message). Becomes op.lastFailureReason when this commit fails the op —
    *  without it the op failed as `turn_error` and the card said only "failed". */
   failureReason?: string;
+  /** What the round's request was made of, given the op's rows before it. */
+  contextSpend?: (rows: OpMessageRow[]) => ContextSpend | null;
 }
 
 export interface CommitTurnOutput {
@@ -241,7 +244,7 @@ function commitOwnedTurn(input: CommitTurnInput & { leaseClaim: LeaseClaim }): C
       opAnthropicTransport(input.op),
     );
   } catch { /* non-authoritative sizing hint */ }
-  projectTurnCommit(input.op, envelope);
+  projectTurnCommit(input.op, envelope, "owned", undefined, () => input.contextSpend?.(promptMessages) ?? null);
   return { turn, messages, inserted: true };
 }
 
@@ -252,6 +255,7 @@ function projectTurnCommit(
   envelope: TurnCommitEnvelope,
   terminalMode: "owned" | "recovery" = "owned",
   memo?: ProjectionMemo,
+  spend?: () => ContextSpend | null,
 ): void {
   const { turn, messages, projection } = envelope;
   const clearRedirect = turn.redirectConsumed
@@ -285,7 +289,7 @@ function projectTurnCommit(
   // Totalled only when the event is written: it reads every turn of the op.
   emitOnce(op.id, "turn_committed", (body) => body.turnIdx === turn.turnIdx, () => {
     const usage = aggregateOpUsage(op.id);
-    if (measured) recordSessionContextReading(op, measured);
+    if (measured) recordSessionContextReading(op, measured, spend);
     return {
     turnIdx: turn.turnIdx,
     messageCount: messages.length,

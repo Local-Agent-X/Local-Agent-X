@@ -129,7 +129,7 @@ export const DRIVE_MODE_BRIEF = driveModeBrief(process.platform);
  *  bytes every message, so the prompt prefix stays cached. */
 export function driveModeSection(sessionId: string | undefined): PromptSection {
   return {
-    id: "drive-mode", label: "Drive Mode", type: "static", policy: "required", priority: "safety",
+    id: "drive-mode", label: "Drive Mode", type: "static", policy: "required", spentOn: "system_prompt", priority: "safety",
     shouldInclude: () => isDriveTurn(sessionId),
     build: () => DRIVE_MODE_BRIEF,
   };

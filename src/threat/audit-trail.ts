@@ -4,6 +4,9 @@ import { join } from "node:path";
 
 import { hasPersistedAuditKey } from "../app-runtime/audit-signing.js";
 import { createLogger } from "../logger.js";
+import { acquireFolderLock } from "../persistence/folder-lock.js";
+import { redactKnownSecrets } from "../sanitize.js";
+import { redactCredentials } from "../security/secrets/index.js";
 import {
   GENESIS_ANCHOR_HASH,
   GENESIS_PREV_HASH,
@@ -12,6 +15,8 @@ import {
   computeEntryHash,
   currentAuditDate,
   eraMarkerPresent,
+  followAnchors,
+  followEntries,
   legacyPayload,
   markerPathFor,
   verifyAnchors,
@@ -33,11 +38,20 @@ const logger = createLogger("threat.audit-trail");
 const REVALIDATE_EVERY_RECORDS = 8;
 const REVALIDATE_EVERY_MS = 250;
 
+/** How long an append waits for another process's append to finish. */
+const APPEND_LOCK_WAIT_MS = 1_000;
+/** Entries kept in memory for getRecent(); the file holds them all. */
+const RECENT_KEPT = 1_000;
+
 export class CryptoAuditTrail {
   private entries: ThreatAuditEntry[] = [];
   private prevHash = GENESIS_PREV_HASH;
   private prevAnchor = GENESIS_ANCHOR_HASH;
   private seq = 0;
+  // How much of each file this instance has accounted for: what it resumed
+  // from, wrote, or took over from another process (followOtherWriters()).
+  private mainSize = 0;
+  private anchorSize = 0;
   private auditDir: string;
   private fileDate: string;
   // Assigned via resolveForDate() in the constructor (and on each daily
@@ -86,24 +100,32 @@ export class CryptoAuditTrail {
     this.prevHash = GENESIS_PREV_HASH;
     this.prevAnchor = GENESIS_ANCHOR_HASH;
     this.seq = 0;
+    this.mainSize = 0;
+    this.anchorSize = 0;
     // Resume chain from existing file
     if (existsSync(this.filePath)) {
       try {
-        const lines = readFileSync(this.filePath, "utf-8").trim().split("\n");
+        const text = readFileSync(this.filePath, "utf-8");
+        const lines = text.trim().split("\n");
         const lastLine = lines[lines.length - 1];
         if (lastLine) {
           const lastEntry = JSON.parse(lastLine) as ThreatAuditEntry;
           this.prevHash = lastEntry.hash;
           this.seq = lastEntry.seq + 1;
+          this.mainSize = Buffer.byteLength(text);
         }
       } catch { /* Start fresh if corrupt */ }
     }
     // Resume the independent anchor chain from its last record.
     if (existsSync(this.anchorPath)) {
       try {
-        const lines = readFileSync(this.anchorPath, "utf-8").trim().split("\n");
+        const text = readFileSync(this.anchorPath, "utf-8");
+        const lines = text.trim().split("\n");
         const last = lines[lines.length - 1];
-        if (last) this.prevAnchor = (JSON.parse(last) as AnchorRecord).anchorHash;
+        if (last) {
+          this.prevAnchor = (JSON.parse(last) as AnchorRecord).anchorHash;
+          this.anchorSize = Buffer.byteLength(text);
+        }
       } catch { /* Start anchor chain fresh if corrupt */ }
     }
   }
@@ -142,6 +164,8 @@ export class CryptoAuditTrail {
         if (n <= 0) throw new Error(`audit append stalled at ${off}/${buf.length} bytes`);
         off += n;
       }
+      if (handle === "mainFd") this.mainSize += buf.length;
+      else this.anchorSize += buf.length;
     } catch {
       this.closeHandle(handle);
     }
@@ -199,8 +223,56 @@ export class CryptoAuditTrail {
     try { writeEraMarker(this.markerPath); } catch { /* marker write failure shouldn't crash the agent */ }
   }
 
-  /** Record an audit entry with cryptographic chaining */
+  /**
+   * Continue the chain from what another process appended since this instance
+   * last looked. An execution worker runs a background agent's tools in a
+   * process of its own and records them in the same daily file as the server.
+   *
+   * Only an EXTENSION of the chain already held here is taken over: rows after
+   * the bytes accounted for, each linked to the one before and signed with the
+   * audit key. A shorter file, or rows that do not link or verify, is not a
+   * writer but a rewrite: the held head stands, so the next row's prevHash does
+   * not match and verify() reports the break.
+   */
+  private followOtherWriters(): void {
+    const rows = this.appendedSince(this.filePath, this.mainSize);
+    const head = rows && followEntries(rows, { seq: this.seq, prevHash: this.prevHash });
+    if (!head) return;
+    this.seq = head.seq;
+    this.prevHash = head.prevHash;
+    this.mainSize += rows.length;
+    const anchors = this.appendedSince(this.anchorPath, this.anchorSize);
+    const anchor = anchors && followAnchors(anchors, this.prevAnchor);
+    if (!anchor) return;
+    this.prevAnchor = anchor;
+    this.anchorSize += anchors.length;
+  }
+
+  /** The bytes past `from`, or null when the file has not grown. */
+  private appendedSince(path: string, from: number): Buffer | null {
+    try {
+      if (statSync(path).size <= from) return null;
+      return readFileSync(path).subarray(from);
+    } catch { return null; }
+  }
+
+  /**
+   * Record an audit entry with cryptographic chaining. One append at a time
+   * across processes: the head is read and the row written under one lock.
+   * The entry is written even when the lock cannot be had, since a row that may
+   * not link says more than no row.
+   */
   record(entry: Omit<ThreatAuditEntry, "seq" | "hash" | "prevHash" | "timestamp">): ThreatAuditEntry {
+    let release: (() => void) | null = null;
+    try {
+      release = acquireFolderLock(join(this.auditDir, ".append.lock"), APPEND_LOCK_WAIT_MS);
+      if (!release) logger.error("[audit] another process held the append lock too long; recording without it");
+    } catch { /* the audit folder is gone or refuses writes: so will the append, which must not crash the agent */ }
+    try { return this.append({ ...entry, reason: redactCredentials(redactKnownSecrets(entry.reason)) }); }
+    finally { release?.(); }
+  }
+
+  private append(entry: Omit<ThreatAuditEntry, "seq" | "hash" | "prevHash" | "timestamp">): ThreatAuditEntry {
     // Daily rollover: a long-lived (shared) instance must not keep appending to
     // a stale date after midnight. If the calendar day has advanced, re-resolve
     // to the new day's file and resume its chains (genesis for a brand-new day).
@@ -208,6 +280,7 @@ export class CryptoAuditTrail {
     // file we're about to write.
     const today = currentAuditDate();
     if (today !== this.fileDate) this.resolveForDate(today);
+    this.followOtherWriters();
 
     const full: ThreatAuditEntry = {
       ...entry,
@@ -225,6 +298,7 @@ export class CryptoAuditTrail {
     this.prevHash = full.hash;
 
     this.entries.push(full);
+    if (this.entries.length >= RECENT_KEPT * 2) this.entries = this.entries.slice(-RECENT_KEPT);
 
     // Self-healing tick, BEFORE the appends so this record lands in a live file
     // under a sealed marker: re-point held handles whose files were swapped or
@@ -375,11 +449,9 @@ export class CryptoAuditTrail {
 // single thread naturally serializes interleaved record() calls on one shared
 // instance — no lock needed.
 //
-// Concurrency honesty: this closes the SAME-PROCESS multi-instance desync, which
-// is the actual bug. The app writes audit from a single process, so that's the
-// whole exposure. It does NOT add cross-PROCESS file locking — if two OS
-// processes ever wrote this file concurrently they could still race the append;
-// that's out of scope here (no flock) because no such second writer exists.
+// Across processes (an execution worker records its agent's calls beside the
+// server's) each instance appends under a lock and continues from what the
+// others wrote: record() and followOtherWriters().
 const sharedAuditTrails = new Map<string, CryptoAuditTrail>();
 
 /**

@@ -6,7 +6,6 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startAriKernel, stopAriKernel } from "../../ari-kernel/lifecycle.js";
 import { writeOp } from "../../ops/op-store.js";
 import type { Op } from "../../ops/types.js";
 import { SecurityLayer } from "../../security/index.js";
@@ -21,14 +20,12 @@ import { buildAgentRuntimeSurface, installOpToolRuntime } from "./runtime-surfac
 let dir: string;
 const prevDir = process.env.LAX_DATA_DIR;
 const prevKey = process.env.LAX_AUDIT_KEY;
-beforeAll(async () => {
+beforeAll(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "lax-canary-worker-")));
   process.env.LAX_DATA_DIR = join(dir, "data");
   process.env.LAX_AUDIT_KEY = "test-canary-worker-key-0123456789abcdef";
-  await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
 });
 afterAll(() => {
-  stopAriKernel();
   if (prevDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDir;
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;
   rmSync(dir, { recursive: true, force: true });

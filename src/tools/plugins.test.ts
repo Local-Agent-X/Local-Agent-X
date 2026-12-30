@@ -111,7 +111,6 @@ describe("bindBuildAppRuntime", () => {
       defer: false,
       tags: ["apps"],
       searchHint: "build an app",
-      toolClass: "internal",
     });
     const ctx = {
       activeRuntimeBySession: new Map([["session", { provider: "local", model: "google/gemma-4-e4b" }]]),
@@ -130,7 +129,6 @@ describe("bindBuildAppRuntime", () => {
       defer: false,
       tags: ["apps"],
       searchHint: "build an app",
-      toolClass: "internal",
     });
   });
 });

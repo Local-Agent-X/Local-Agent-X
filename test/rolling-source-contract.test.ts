@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { buildRollingSource, buildRollingPointer, ROLLING_POINTER_ASSET } from "../scripts/build-rolling-source.mjs";
+import { buildRollingSource, buildRollingPointer, removedFiles, REMOVED_FILES_LIST, ROLLING_POINTER_ASSET } from "../scripts/build-rolling-source.mjs";
 // The REAL verifier the in-app updater runs. Importing it (not a copy) is the
 // whole point: this test proves the PUBLISH side (build-rolling-source) emits
 // exactly what the VERIFY side (ota-update) accepts — the cross-seam contract
@@ -12,6 +12,7 @@ import { buildRollingSource, buildRollingPointer, ROLLING_POINTER_ASSET } from "
 import { assertSha256 } from "../src/ota-update.js";
 import { parseRollingPointer, ROLLING_POINTER_ASSET as CLIENT_POINTER_ASSET } from "../src/ota-rolling-pointer.js";
 import { resolveTarBinaries } from "../src/ota-extract.js";
+import { leftoverPaths, REMOVED_FILES_LIST as CLIENT_REMOVED_FILES_LIST } from "../src/update-leftovers.js";
 
 // `git archive` needs a real commit; HEAD always exists in the repo under test.
 const sha = execFileSync("git", ["rev-parse", "HEAD"]).toString().trim();
@@ -79,6 +80,7 @@ describe("rolling-source publish ⟷ verify contract", () => {
     expect(entries.some((entry) => entry.startsWith(`${prefix}/node_modules/`))).toBe(false);
 
     expect(tar("xzOf", `${prefix}/desktop/dist/main.js`)).toBe("// compiled desktop fixture\n");
+    expect(JSON.parse(tar("xzOf", `${prefix}/${CLIENT_REMOVED_FILES_LIST}`))).toEqual({ schemaVersion: 1, files: removedFiles(sha) });
 
     // A non-admin Windows user's bsdtar cannot create a symlink, so one entry
     // would break the update there; the source tree has no reason to carry hard
@@ -109,6 +111,49 @@ describe("rolling-source publish ⟷ verify contract", () => {
     expect(installRoot).toBeGreaterThan(-1);
     expect(compile).toBeGreaterThan(installRoot);
     expect(packageAsset).toBeGreaterThan(compile);
+  });
+});
+
+describe("removed-files list: publish ⟷ update contract", () => {
+  it("names every file a commit no longer has, at each version it had, so the updater removes exactly those", async () => {
+    expect(REMOVED_FILES_LIST).toBe(CLIENT_REMOVED_FILES_LIST);
+    const root = mkdtempSync(join(tmpdir(), "removed-files-"));
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "src"), { recursive: true });
+      const identity = ["user.name=t", "user.email=t@example.com", "core.autocrlf=false", "commit.gpgsign=false", "core.hooksPath="];
+      const git = (...args: string[]) =>
+        execFileSync("git", [...identity.flatMap((setting) => ["-c", setting]), ...args], { cwd: repo, encoding: "utf-8" }).trim();
+      const commit = (files: Record<string, string | null>) => {
+        for (const [path, content] of Object.entries(files)) {
+          if (content === null) rmSync(join(repo, path));
+          else writeFileSync(join(repo, path), content);
+        }
+        git("add", "-A");
+        git("commit", "-q", "-m", "x");
+        return git("rev-parse", "HEAD");
+      };
+      git("init", "-q");
+      commit({ "src/kept.ts": "kept", "src/gone é.ts": "one", "src/back.ts": "back", "src/moved.ts": "moved" });
+      const removing = commit({ "src/gone é.ts": "two", "src/back.ts": null });
+      const head = commit({ "src/gone é.ts": null, "src/back.ts": "back", "src/moved.ts": null, "src/new-place.ts": "moved" });
+
+      expect(Object.keys(removedFiles(removing, repo))).toEqual(["src/back.ts"]);
+      const files = removedFiles(head, repo) as Record<string, string[]>;
+      expect(Object.keys(files)).toEqual(["src/gone é.ts", "src/moved.ts"]);
+      expect(files["src/gone é.ts"]).toHaveLength(2);
+
+      const install = join(root, "install");
+      const update = join(root, "update");
+      for (const dir of [install, update]) mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(join(update, REMOVED_FILES_LIST), JSON.stringify({ schemaVersion: 1, files }));
+      writeFileSync(join(install, "src/gone é.ts"), "one");
+      writeFileSync(join(install, "src/moved.ts"), "changed here");
+      writeFileSync(join(install, "src/kept.ts"), "kept");
+      expect(await leftoverPaths(update, install)).toEqual([join("src", "gone é.ts")]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

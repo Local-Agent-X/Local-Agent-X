@@ -91,7 +91,6 @@ describe("question-turn gate", () => {
       ]) {
         expect([provider, args, call(op, "http_request", args).outcome.kind]).toEqual([provider, args, "continue"]);
       }
-      expect([provider, call(op, "ari_http", { action: "get", url: "https://example.com" }).outcome.kind]).toEqual([provider, "continue"]);
       for (const args of [
         { url: "https://example.com/api", method: "POST", body: "{}" },
         { url: "https://example.com/api", method: "DELETE" },
@@ -99,7 +98,6 @@ describe("question-turn gate", () => {
       ]) {
         expect([provider, args, call(op, "http_request", args).outcome.kind]).toEqual([provider, args, "halt"]);
       }
-      expect([provider, call(op, "ari_http", { action: "post", url: "https://example.com" }).outcome.kind]).toEqual([provider, "halt"]);
     }
   });
 

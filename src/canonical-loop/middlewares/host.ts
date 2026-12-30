@@ -66,8 +66,7 @@ export function buildCanonicalLoopContext(args: BuildContextArgs): CanonicalLoop
     ?? "unknown";
   // Resolve the op's model (see op-model.ts for the authority order). If
   // nothing resolves, throw — that's a real upstream plumbing bug and silently
-  // substituting a hardcoded default would mask it. Same fail-closed posture we
-  // use for the AriKernel wire elsewhere.
+  // substituting a hardcoded default would mask it.
   const model = resolveOpModel(op);
   if (!model) {
     throw new Error(

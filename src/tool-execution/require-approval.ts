@@ -258,14 +258,8 @@ async function settleAsks(ctx: ToolCallContext): Promise<Halted | Cleared> {
   // or a memory promotion. Interactive-only (callContext==="local"): unattended
   // runs stay governed by the profile + unattended-shell-gate, unchanged.
   //
-  // The kernel is NOT a second prompt here: its `approve-shell` policy resolves
-  // through onApprovalRequired (lifecycle.ts) which returns true unconditionally,
-  // so the kernel never prompts/blocks shell — this require-approval phase is the
-  // sole shell-prompt gate, and a tier-0 pass here yields ZERO prompts
-  // end-to-end. (The tier classifier lives in src/ and cannot be imported by the
-  // separate arikernel package without a dependency cycle / a forked SAFE_BIN
-  // list, so the tier is enforced HERE, where the classifier + sandbox signal +
-  // profile all live.)
+  // This phase is the sole shell-prompt gate, so a tier-0 pass here yields ZERO
+  // prompts end-to-end.
   if (
     ctx.callContext === "local" &&
     !destructive &&

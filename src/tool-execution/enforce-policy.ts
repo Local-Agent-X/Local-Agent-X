@@ -1,16 +1,14 @@
 // Policy phase, in order: tool lookup, arg repair + schema validation, the
-// peer loop gate, ARI kernel, session policy, worktree path rewrite, pre-dispatch chain (security/
+// peer loop gate, run rules, session policy, worktree path rewrite, pre-dispatch chain (security/
 // rbac/tool-policy), egress aggregate, own-server change, private-content,
 // control-file and MCP-secret approval, PreToolUse hook, learned-protocol envelope, circuit breaker, rate
 // limit. Pre-dispatch and unknown-tool failures return BLOCK (audit still
 // runs); every other policy failure terminates the call outright.
 
 import { USER_HINTS, blockActionMetadata, type BlockLayer, type ToolResult } from "../types.js";
-import { ariEvaluate, ariObserve, isAriActive, shouldGateInKernel, shouldObserveInKernel } from "../ari-kernel/index.js";
 import { checkSessionPolicy } from "../session/policy.js";
-import { getKernelTaintSources } from "../data-lineage/index.js";
-import { anchorsShellAtCwd, hasCapability, pathSpecsForCall } from "../tool-registry.js";
-import { taintedShellBlockReason, knownSecretShellBlock, blockedSelfVerifyGuidance, runShellAvailable, SHELL_TAINT_DENY_SOURCES } from "./shell-block-guidance.js";
+import { anchorsShellAtCwd, pathSpecsForCall } from "../tool-registry.js";
+import { blockedSelfVerifyGuidance, runShellAvailable } from "./shell-block-guidance.js";
 import { wordsForSecrets } from "./pasted-secret-gate.js";
 import { getHookEngine } from "../hooks/hook-engine.js";
 import { checkCircuit, circuitArgsSig } from "../circuit-breaker.js";
@@ -32,8 +30,7 @@ import { appChangeGate } from "./app-change-gate.js";
 import { heldSecretWriteGate } from "./held-secret-write-gate.js";
 import { recordUserGiven } from "../security/secrets/index.js";
 import { peerLoopGate } from "./peer-loop-gate.js";
-import { outboundIsTaintFree, withoutUntrustedContent } from "./taint-scope.js";
-import { kernelDenyBlocker, kernelDenyResult } from "./kernel-block.js";
+import { runRulesGate } from "./run-rules-gate.js";
 import { rewritePathForWorktree, searchOutsideWorktree } from "./worktree-paths.js";
 import { blocked, tryLater } from "../tools/result-helpers.js";
 import { ownedLoopbackPortsCurrent } from "../tools/owned-listeners.js";
@@ -43,17 +40,12 @@ export { egressGuardGate, dataLineageGate, canaryEgressGate } from "./egress-gat
 // re-exported so the corrections tests keep their enforce-policy imports.
 export { formatUnknownToolCorrection, collectArgViolations } from "./arg-validation.js";
 import { lookupTool, validateArgs } from "./arg-validation.js";
-// ARI action derivation lives in its own module, ari-action-map.ts;
-// re-exported here so resolve-tool.ts + the ari-action-map / td11 tests keep
-// their `from "./enforce-policy.js"` imports.
-export { ARI_ACTION_MAP, deriveAriAction } from "./ari-action-map.js";
-import { deriveAriAction } from "./ari-action-map.js";
 import { learnedProtocolEnvelopeGate } from "./learned-protocol-envelope.js";
 import { isInternalArgKey, withoutInternalArgs } from "./internal-args.js";
 import { noteCallWords } from "./approval-context.js";
 
-// Side-effect-free "what-else-would-block" probe of the gates a kernel-denied
-// egress request would traverse NEXT in the pre-dispatch chain, so their
+// Side-effect-free "what-else-would-block" probe of the gates an egress
+// request the run rules refused would traverse NEXT in the pre-dispatch chain, so their
 // verdicts join the same aggregate (SC-10). Only the SECURITY layer is probed:
 // SecurityLayer.evaluate is a pure decision function. The threat-engine pack is
 // deliberately NOT probed here: it asks the owner rather than blocks, and
@@ -81,107 +73,6 @@ export function probeUpstreamEgressBlockers(ctx: ToolCallContext): EgressBlocker
     });
   }
   return out;
-}
-
-async function ariKernelGate(ctx: ToolCallContext): Promise<PhaseOutcome> {
-  const { tc, args, sessionId } = ctx;
-  const ariScopeId = ctx.operationId ?? ctx.runId;
-  if (shouldGateInKernel(tc.name)) {
-    // Every gated tool goes through the single ARI decision. ariEvaluate
-    // fail-closes when the kernel is required but inactive (firewall === null
-    // && ariRequired), so an ARI that failed to start can't silently leave
-    // gated I/O ungated — it blocks. Guarding this branch on isAriActive()
-    // (as it once did) made that fail-closed path unreachable: an inactive
-    // kernel skipped the gate entirely.
-    // Feed the live session's taint (recorded by data-lineage when a
-    // sensitive/web/rag read occurred) into the kernel as the 4th arg, so the
-    // kernel's behavioral deny-tainted-shell / deny-tainted-http rules actually
-    // fire. Without this the kernel always saw empty taint and those rules were
-    // dead code. The MODEL can't supply taint — it comes from the trusted
-    // runtime tracker keyed off the session id.
-    const taintLabels = getKernelTaintSources(sessionId || "default");
-    // A registered known secret value on a shell command line is refused
-    // regardless of taint (shell-block-guidance.ts): the command line is the
-    // one egress channel the outbound scan does not cover.
-    // A value the user wrote in their own messages may be used (shell-block-guidance.ts).
-    const knownSecretBlock = knownSecretShellBlock(tc.name, args, wordsForSecrets(ctx));
-    if (knownSecretBlock) return terminate(ctx, { rendered: "model", result: knownSecretBlock, allowed: false });
-    // Tainted-shell PAYLOAD-EVIDENCE pre-gate (chunk L). LAX owns the tainted-shell
-    // decision — it front-runs the kernel's PURELY-TEMPORAL deny-tainted-shell. The
-    // gate now denies a shell command ONLY when the command text carries the
-    // tainted/secret bytes (see taintedShellBlockReason); a benign command after a
-    // web read (npm test, pytest) is ALLOWED. This kills the false-positive class
-    // that bricked benchmark runs — "web read then any shell" is no longer exfil.
-    let kernelTaintLabels = taintLabels;
-    if (hasCapability(tc.name, "shell") && taintLabels.some((s) => SHELL_TAINT_DENY_SOURCES.has(s))) {
-      const shellTaintBlock = taintedShellBlockReason(tc.name, taintLabels, sessionId || "default", args);
-      if (shellTaintBlock) {
-        // Payload evidence present → deny HERE, BEFORE ariEvaluate, so the kernel
-        // never observes the taint+shell event and quarantines the run (a
-        // quarantine also blocks file WRITES for the rest of the op). Envelope (not
-        // raw) so the block carries layer metadata: the chat UI keys its
-        // declassify-and-retry action off layer === "tainted-shell".
-        return terminate(ctx, {
-          rendered: "model",
-          result: {
-            content: shellTaintBlock,
-            isError: true,
-            status: "blocked",
-            metadata: {
-              layer: "tainted-shell",
-              clearable: "declassify",
-              userHint: USER_HINTS.policy,
-              recovery: "If the sensitive read that quarantined this session was intended and safe, ask the user to click \"Declassify & retry\" on this blocked card in the chat, then retry. That button is the only declassify control — do not send them to Settings.",
-            },
-          },
-          allowed: false,
-        });
-      }
-      // CLEARED (no payload evidence). Strip the untrusted-content taint from the
-      // labels handed to the kernel for THIS shell call: the LAX gate is the
-      // authoritative tainted-shell adjudicator, so feeding web/rag/email taint to
-      // ariEvaluate would let the kernel's temporal deny-tainted-shell policy +
-      // web_taint_sensitive_probe rule RE-deny and quarantine the exact benign
-      // command the payload gate just cleared — the whole-run brick this chunk
-      // removes. The kernel still enforces grants / approve-shell / everything
-      // non-taint on the shell call; genuine exfil (secret bytes in the command)
-      // was already terminated above and never reaches here.
-      kernelTaintLabels = taintLabels.filter((s) => !SHELL_TAINT_DENY_SOURCES.has(s));
-    }
-    // The same adjudication for every other outbound write (browser, http,
-    // email, messaging, calendar, typed input). The kernel's taint policies
-    // deny on the labels it is handed, so outboundIsTaintFree answers the
-    // question the kernel cannot — do THESE bytes come from the tainted source
-    // — and only a payload proven clean (and fully fingerprinted) clears. A
-    // write that does carry tainted bytes keeps its labels and is denied below,
-    // then reported by the egress aggregate with the declassify card.
-    const sid = sessionId || "default";
-    if (outboundIsTaintFree(sid, tc.name, args, kernelTaintLabels)) {
-      kernelTaintLabels = withoutUntrustedContent(kernelTaintLabels);
-    }
-    const ariResult = await ariEvaluate(tc.name, deriveAriAction(tc.name, args), args, kernelTaintLabels, ariScopeId);
-    if (!ariResult.allowed) {
-      // SC-10: an egress-class tool denied at the KERNEL (e.g. TD-11 derives a
-      // tainted POST → action="post" → deny-tainted-http-write) must not
-      // short-circuit with ONLY the kernel reason and leave the model chasing
-      // one blocker per turn (fix the taint → retry → hit the host-allowlist →
-      // …). Aggregate the kernel verdict with the downstream egress blockers it
-      // would ALSO hit — security layer + data-lineage + canary + egress-guard —
-      // probed side-effect-free, into ONE response tagged per authoritative
-      // layer. Enforcement is unchanged (still blocks); only the reported reason
-      // becomes the aggregate. The blocker's shape — whether it is clearable,
-      // which rule fired — is decided in kernel-block.ts from the verdict and
-      // the labels the kernel was actually handed.
-      if (hasCapability(tc.name, "egress")) {
-        return egressAggregateGate(ctx, [kernelDenyBlocker(ariResult, kernelTaintLabels), ...probeUpstreamEgressBlockers(ctx)]);
-      }
-      return terminate(ctx, { rendered: "model", result: kernelDenyResult(ariResult, kernelTaintLabels), allowed: false });
-    }
-  } else if (isAriActive() && shouldObserveInKernel(tc.name)) {
-    // Audit-only path for internal-class tools — never blocks.
-    ariObserve(tc.name, "internal", args, { sessionId, scopeId: ariScopeId });
-  }
-  return CONTINUE;
 }
 
 function sessionPolicyGate(ctx: ToolCallContext): PhaseOutcome {
@@ -260,7 +151,6 @@ async function runPreDispatch(ctx: ToolCallContext): Promise<PhaseOutcome> {
       "rbac": "rbac",
       "tool-policy": "tool-policy",
       "threat": "threat",
-      "arikernel": "arikernel",
       "approval": "approval",
     };
     // A blocked verify-shaped shell command (running the project's build/type-check
@@ -367,19 +257,18 @@ async function securityAndValidationGates(ctx: ToolCallContext): Promise<PhaseOu
   // command line, and in what either sends (security/secrets/user-given.ts).
   recordUserGiven(ctx.sessionId ?? "", wordsForSecrets(ctx));
   // FIRST, before any gate judges the call: a name that isn't a tool is not a
-  // policy question, it's a typo. The kernel used to see it first and
-  // fail-closed, because an unmapped name is indistinguishable there from a
-  // real tool someone forgot to classify — so a hallucinated `switch_tab`
-  // (an ACTION of `browser`, never a tool) was answered with "not in
-  // TOOL_CLASS_MAP — classify it in src/ari-kernel/tool-class-map.ts". The
+  // policy question, it's a typo. The run rules used to see it first and refuse
+  // it as a real tool someone forgot to classify, so a hallucinated
+  // `switch_tab` (an ACTION of `browser`, never a tool) was answered with
+  // where in the source to classify it. The
   // model read that as a broken engine and disowned work it had actually done;
   // so did the engineer who later read the session. lookupTool's corrective —
   // the exact names this op can call — existed the whole time and could never
   // be reached.
   //
   // This loosens nothing. A name absent from the op's toolMap is refused
-  // either way and nothing executes; a REAL tool missing its kernel class
-  // still passes lookupTool and still fail-closes at the kernel below.
+  // either way and nothing executes; a REAL tool missing its class
+  // still passes lookupTool and is still refused by the run rules below.
   let outcome = lookupTool(ctx);
   if (outcome.kind !== "continue") return outcome;
   // Then settle the args the tool will run with, before any gate below reads them.
@@ -397,7 +286,7 @@ async function securityAndValidationGates(ctx: ToolCallContext): Promise<PhaseOu
   // ports the agent's own servers hold. Reading them is an OS query of about
   // two seconds on Windows: done here it waits without freezing the server.
   await ownedLoopbackPortsCurrent();
-  outcome = await ariKernelGate(ctx);
+  outcome = await runRulesGate(ctx, probeUpstreamEgressBlockers);
   if (outcome.kind !== "continue") return outcome;
   outcome = sessionPolicyGate(ctx);
   if (outcome.kind !== "continue") return outcome;
@@ -415,9 +304,9 @@ async function securityAndValidationGates(ctx: ToolCallContext): Promise<PhaseOu
   if (outcome.kind !== "continue") return outcome;
   // SC-10: the data-lineage + canary + egress-guard cohort is enforced as one
   // aggregated gate — a payload denied by more than one of them reports every
-  // blocker together instead of one-per-turn. (When the KERNEL denied an egress
-  // tool upstream, ariKernelGate already ran this aggregate with the kernel
-  // verdict prepended and short-circuited before here.)
+  // blocker together instead of one-per-turn. (When the RUN RULES refused an egress
+  // tool upstream, runRulesGate already ran this aggregate with their verdict
+  // prepended and short-circuited before here.)
   outcome = egressAggregateGate(ctx);
   if (outcome.kind !== "continue") return outcome;
   // In a chat restricted after a leak, a covered call asks the owner, or is

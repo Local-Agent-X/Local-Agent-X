@@ -56,14 +56,14 @@ describe("strict local-only policy matrix", () => {
   });
 
   // Each decision is read off the tool's policy row: a URL-addressed tool by
-  // where the call points, any other by its kernel class, shell capability,
+  // where the call points, any other by its io class, shell capability,
   // risk tier, destination or, where none of those says it, its `reach`.
   it.each([
     ["http_request", { url: "https://example.com" }, false],
     ["http_request", { url: "http://127.0.0.1:7007/api/health" }, true],
     ["http_request", {}, false],
     ["web_fetch", { url: "https://example.com" }, false],
-    ["ari_http", { url: "http://localhost:7007/api/health" }, true],
+    ["http_request", { url: "http://localhost:7007/api/health" }, true],
     ["web_search", { query: "news" }, false],
     ["image_search", { query: "cats" }, false],
     ["compare_pages", { a: "https://example.com", b: "https://example.org" }, false],
@@ -112,7 +112,7 @@ describe("strict local-only policy matrix", () => {
   it("every tool whose row reaches a network service is blocked when pointed off-box, and nothing that only touches this box", () => {
     const decided = (name: string) => localOnlyToolDecision(name, { url: "https://example.com" }, strict).allowed;
     for (const [name, entry] of Object.entries(TOOLS)) {
-      if (entry.kernel === "http" || entry.risk === "network-read" || entry.risk === "network-write" || entry.risk === "external-comms") {
+      if (entry.io === "http" || entry.risk === "network-read" || entry.risk === "network-write" || entry.risk === "external-comms") {
         expect(decided(name), `${name} reaches a network service`).toBe(false);
       }
     }

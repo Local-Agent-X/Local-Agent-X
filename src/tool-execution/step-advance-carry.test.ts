@@ -2,7 +2,7 @@
 // never reaches the tool, the list moves on, and the call's result carries the
 // new list for the chat. Every provider's calls enter through this one
 // dispatch, so the behaviour is the same whichever model sent the key.
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
+import { describe, it, expect, afterAll, beforeEach, vi } from "vitest";
 import { mkdtempSync, rmSync, existsSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,14 +14,15 @@ const TASKS_FILE = join(DATA_DIR, "tasks.json");
 
 const { taskTools } = await import("../tools/task-tools.js");
 const { dispatchOne } = await import("./dispatch-one.test-helper.js");
-const { setAriRequired } = await import("../ari-kernel/state.js");
 const { _clearDedupCacheForTests } = await import("./dedup-cache.js");
 import type { ServerEvent, ToolDefinition } from "../types.js";
+import { classifyStubTools } from "./stub-tool-policy.test-helper.js";
 
 const SESSION = "step-advance-carry-session";
 const updatePlan = taskTools.find((t) => t.name === "update_plan")!;
 
 function stubTool(name: string) {
+  classifyStubTools([name]);
   const execute = vi.fn(async (args: Record<string, unknown>) => ({ content: `${name} ran with ${JSON.stringify(Object.keys(args).filter((k) => !k.startsWith("_")))}` }));
   const tool = { name, description: name, readOnly: true, concurrencySafe: true, parameters: { type: "object", properties: { path: { type: "string" } } }, execute } as unknown as ToolDefinition;
   return { tool, execute };
@@ -42,8 +43,7 @@ async function call(name: string, tool: ToolDefinition, args: Record<string, unk
   return { metadata };
 }
 
-beforeAll(() => setAriRequired(false));
-afterAll(() => { setAriRequired(true); try { rmSync(DATA_DIR, { recursive: true, force: true }); } catch { /* win locks */ } });
+afterAll(() => { try { rmSync(DATA_DIR, { recursive: true, force: true }); } catch { /* win locks */ } });
 beforeEach(() => { _clearDedupCacheForTests(); try { if (existsSync(TASKS_FILE)) unlinkSync(TASKS_FILE); } catch { /* ignore */ } });
 
 describe("advance_plan carried on a tool call", () => {

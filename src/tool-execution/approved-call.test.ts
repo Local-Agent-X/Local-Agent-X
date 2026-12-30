@@ -1,7 +1,7 @@
 // The user's Approve on a parked call runs that exact call once, through the
 // whole pipeline: the gates that parked it take the user's one-shot yes, and
 // every other gate judges it again, as the run that made it.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +10,6 @@ import { executeToolCalls } from "./execute-tool.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { inboxStore } from "../inbox/index.js";
 import { clearSessionProfile, getSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { getRuntimeConfig, setRuntimeConfig } from "../config.js";
 import type { DeferredCallRecord } from "../inbox/types.js";
 import { clearSessionWorkRoot, resolveAgentPath, sessionWorkRootOf, setSessionWorkRoot } from "../workspace/paths.js";
@@ -40,8 +39,6 @@ const fakeThreat = () => ({
   getRestrictionEvidence: () => [],
 }) as unknown as ThreatEngine & { evaluateToolResult: ReturnType<typeof vi.fn> };
 
-beforeAll(() => setAriRequired(false));
-afterAll(() => setAriRequired(true));
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "lax-approved-call-"));
   process.env.LAX_DATA_DIR = dir;

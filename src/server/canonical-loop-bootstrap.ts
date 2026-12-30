@@ -3,7 +3,7 @@
  *
  * Lives in its own module (rather than inline in lifecycle.ts) so the test
  * suite can import it without dragging the full server transitive graph
- * (ari-kernel and friends) through the vitest resolver.
+ * through the vitest resolver.
  */
 import {
   setDefaultAdapterForLane,

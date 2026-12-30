@@ -3,9 +3,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { interruptStep } from "../agent-loop/step-interrupt.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { makeChatToolDispatcher } from "../canonical-loop/index.js";
 import { isCommittingCall } from "../committing-tool-check.js";
 import { writeOp } from "../ops/op-store.js";
@@ -38,8 +37,6 @@ async function step(tools: ToolDefinition[], opts: { opId?: string; at?: number;
 }
 
 describe("Send now while calls run", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
   afterEach(() => { interruptStep(CHAT); });
 
   it("ends a search and a wait at once, though the tool does not heed it, and tells the model why", async () => {

@@ -23,7 +23,6 @@ import { mockJsonRequest, mockResponse } from "./helpers/http-mocks.js";
 import { prepareAgentRequest } from "../src/agent-request/index.js";
 import type { AgentRequestInput } from "../src/agent-request/types.js";
 import { _resetAgentRunDriverForTest, dispatchAgentRun, registerAgentRunDriver } from "../src/agents/runtime.js";
-import { setAriRequired } from "../src/ari-kernel/state.js";
 import { resetClassifierBreakers } from "../src/classifiers/classify-with-llm.js";
 import { createLogger } from "../src/logger.js";
 import { MemoryIndex } from "../src/memory/index.js";
@@ -173,12 +172,7 @@ describe("what is started from outside a chat turn runs as the chat's work", () 
     const seen: Array<string | null> = [];
     const tool = { name: "memory_search", description: "", parameters: {}, execute: async () => { seen.push(privateSessionInScope()); return { content: "ok" }; } } as unknown as ToolDefinition;
     const ctx = { toolMap: new Map([[tool.name, tool]]), security: new SecurityLayer(dir.path, "common") };
-    setAriRequired(false);
-    try {
-      for (const sessionId of [PRIVATE, PLAIN]) await dispatchOne({ id: `c-${sessionId}`, name: tool.name }, { ...ctx, sessionId });
-    } finally {
-      setAriRequired(true);
-    }
+    for (const sessionId of [PRIVATE, PLAIN]) await dispatchOne({ id: `c-${sessionId}`, name: tool.name }, { ...ctx, sessionId });
     expect(seen).toEqual([PRIVATE, null]);
   });
 

@@ -1,30 +1,26 @@
 // A browser write is judged by what it CARRIES, not by what the session read.
 //
-// The kernel denies a tainted browser write on session state alone. Reading one
+// The run rules deny a tainted browser write on session state alone. Reading one
 // email with token-shaped content therefore disarmed every later click/fill on
 // every site for the rest of the run — a user setting up an OAuth app after
 // asking about their inbox watched the agent go from working to narrating steps
 // for them to perform by hand (2026-09-18). The block carried no evidence about
 // the call it blocked.
 //
-// These drive the REAL arikernel workspace-assistant preset through the real
+// These drive the REAL run rules through the real
 // enforcePolicyPhase. They fail on the pre-fix code, where a tainted session
 // denied the benign fill in the first test.
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { describe, it, expect, beforeEach } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { enforcePolicyPhase } from "./enforce-policy.js";
 import { probeDataLineage } from "./egress-gates.js";
 import { outboundIsTaintFree } from "./taint-scope.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { recordSensitiveRead, clearSessionTaint } from "../data-lineage/index.js";
 import type { ToolCallContext } from "./context.js";
 
 // The tainted content: a webmail message the agent read while scoping the task.
-// Recorded as "web" — the kernel label a content read actually produces
-// (KERNEL_TAINT_SOURCE maps memory to "rag", sensitive_file/secret to "credential").
+// Recorded as "web" — the run-rule label a content read actually produces
+// (TAINT_LABEL maps memory to "rag", sensitive_file/secret to "credential").
 const TAINTED_BODY = "Your verification code is 84213-QX and the recovery phrase is velvet-harbor-ninety.";
 
 // The tool must BE a tool: lookupTool settles the name before any security
@@ -51,22 +47,7 @@ function makeCtx(args: Record<string, unknown>, sessionId: string): ToolCallCont
 }
 
 describe("browser writes are scoped to the data flow, not the run", () => {
-  let dir: string;
-  const prevKey = process.env.LAX_AUDIT_KEY;
-
-  beforeEach(async () => {
-    process.env.LAX_AUDIT_KEY = "test-browser-taint-scope-key-0123456789";
-    dir = mkdtempSync(join(tmpdir(), "lax-btaint-"));
-    await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
-  });
-  afterEach(() => {
-    stopAriKernel();
-    try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
-    if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY;
-    else process.env.LAX_AUDIT_KEY = prevKey;
-  });
-
-  it("a fill carrying none of the tainted bytes is NOT denied at the kernel", async () => {
+  it("a fill carrying none of the tainted bytes is NOT refused by the run rules", async () => {
     const sid = "btaint-benign";
     clearSessionTaint(sid);
     recordSensitiveRead(sid, "web", "mail.example/msg-1", TAINTED_BODY);
@@ -157,7 +138,7 @@ describe("outboundIsTaintFree — the predicate", () => {
     expect(outboundIsTaintFree(sid, "browser", { action: "navigate", url: "https://x.example" }, ["web"])).toBe(false);
     // Not the browser.
     expect(outboundIsTaintFree(sid, "http_request", { method: "POST", body: "hi" }, ["web"])).toBe(false);
-    // A label outside the untrusted-content set is the kernel's to judge.
+    // A label outside the untrusted-content set is the run rules' to judge.
     expect(outboundIsTaintFree(sid, "browser", { action: "fill", value: "Gmail Cleanup Tool for the team" }, ["user-provided"])).toBe(false);
     // No taint at all: nothing to clear, the normal path applies.
     expect(outboundIsTaintFree(sid, "browser", { action: "fill", value: "hello there, this is plain text" }, [])).toBe(false);

@@ -3,12 +3,11 @@
 // egressGuardGate never sees its command; a registered known secret value in
 // it — the vault's, or one masked out of an earlier tool result — is refused
 // here whatever the session's taint. Drives the real dispatcher so the gate's
-// position in the chain (before the kernel, before execute) is what is tested.
+// position in the chain (before the run rules, before execute) is what is tested.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { executeToolCalls } from "./execute-tool.js";
 import { knownSecretShellBlock, knownSecretShellBlockReason } from "./shell-block-guidance.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { registerRedactedSecretValue, unregisterRedactedSecretValue, scanForSecrets, vaultSecretSource } from "../security/secrets/index.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 
@@ -104,8 +103,8 @@ describe("bash through the real dispatcher", () => {
   } as unknown as ToolDefinition;
   const toolMap = new Map([["bash", bash]]);
 
-  beforeAll(() => { setAriRequired(false); registerRedactedSecretValue(STORED); });
-  afterAll(() => { setAriRequired(true); unregisterRedactedSecretValue(STORED); });
+  beforeAll(() => { registerRedactedSecretValue(STORED); });
+  afterAll(() => { unregisterRedactedSecretValue(STORED); });
 
   async function run(command: string): Promise<string> {
     const msgs = await executeToolCalls(

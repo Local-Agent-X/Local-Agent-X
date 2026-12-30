@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runSandboxedPhase } from "./run-sandboxed.js";
-import { checkEgressTaint, clearSessionTaint, getKernelTaintSources, getTaintSummary } from "../data-lineage/index.js";
+import { checkEgressTaint, clearSessionTaint, getTaintLabels, getTaintSummary } from "../data-lineage/index.js";
 import type { ToolCallContext } from "./context.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 
@@ -74,7 +74,7 @@ describe("two concurrent pipelines reading one sensitive path under one session"
     expect(ctxB.result?.content).toContain("trailing garbage");
     expect(getTaintSummary(SID).count).toBe(1);
     expect(checkEgressTaint(SID).blocked).toBe(true);
-    expect(getKernelTaintSources(SID)).toEqual(["credential"]);
+    expect(getTaintLabels(SID)).toEqual(["credential"]);
   });
 
   it("a single call still clears its own floor when its result is stubbed", async () => {

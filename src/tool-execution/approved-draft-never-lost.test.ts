@@ -3,7 +3,7 @@
 // owner approves it goes back to their inbox, naming only what is new, and the
 // next yes runs it. Drafts saved before a draft kept its reasons run on the
 // sentence the owner read.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +21,6 @@ import { activeChats, type ActiveChat } from "../chat-ws/state.js";
 import { clearSessionProfile, getSessionProfile, saveProfileName, setSessionProfile } from "../autonomy/profile-store.js";
 import { PROFILE_NAMES, tighterProfile, type ProfileName } from "../autonomy/profiles.js";
 import { agentBindings } from "../session/agent-binding.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { SecurityLayer } from "../security/index.js";
 import type { CallContext } from "./context.js";
 import type { ServerEvent, ToolDefinition } from "../types.js";
@@ -50,8 +49,6 @@ const http = {
   },
 } as unknown as ToolDefinition;
 
-beforeAll(() => setAriRequired(false));
-afterAll(() => setAriRequired(true));
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "lax-never-lost-"));
   mkdirSync(join(dir, "workspace"));

@@ -5,7 +5,7 @@
 // (bare function declarations + window exposure). We execute the source in a
 // fresh function scope per test and pull renderAuditEntries / renderAuditSummary
 // off window. Fields asserted mirror the real AuditEntry/AuditSummary shapes in
-// src/ari-kernel/audit-viewer.ts.
+// src/threat/audit-viewer.ts.
 import { describe, it, expect, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

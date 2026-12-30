@@ -1,7 +1,7 @@
 /**
  * Android action classification — the single source of truth for which
  * `android` actions are read-only (drives the tool's `effect` class and the
- * kernel action derivation). Mirrors browser-tools/action-tables.ts, minus
+ * run-rule action derivation). Mirrors browser-tools/action-tables.ts, minus
  * the browser-specific stall/human-verification machinery this tool has no
  * equivalent of (no page-fingerprint concept, no CAPTCHA interstitials).
  */

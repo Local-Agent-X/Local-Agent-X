@@ -5,13 +5,13 @@
  * and `layout_report`, INCLUDING the tables they must deliberately stay OUT of.
  */
 import { describe, expect, it, vi } from "vitest";
+import { ioActionOf } from "../../tool-registry.js";
 
 vi.mock("../../config.js", () => ({ getRuntimeConfig: () => ({ browserSecrecy: "ask" }) }));
 
 import { BROWSER_TOOL_DESCRIPTION, BROWSER_TOOL_PARAMETERS, describeBrowserCall } from "./description.js";
 import { RESET_ACTIONS, TRACKED_ACTIONS, READ_ONLY_ACTIONS, HUMAN_VERIFICATION_BLOCKED_ACTIONS } from "./action-tables.js";
 import { sensitivePageActionDecision } from "../../browser/sensitive-pages.js";
-import { deriveAriAction } from "../../tool-execution/ari-action-map.js";
 import { TOOL_POLICIES_NETWORK } from "../../tool-policy/tool-policies.network.js";
 
 const BANK = "https://chase.com/account";
@@ -52,10 +52,10 @@ describe("browser action registration: emulate", () => {
     expect(sensitivePageActionDecision("https://example.com/", "emulate").disposition).toBe("allow");
   });
 
-  it("7. maps to the kernel's read verb — it is not an http write", () => {
-    expect(deriveAriAction("browser", { action: "emulate" })).toBe("get");
+  it("7. maps to the run rules' read verb — it is not an http write", () => {
+    expect(ioActionOf("browser", { action: "emulate" })).toBe("get");
     // Guard the contrast: the real write actions still map to a write.
-    expect(deriveAriAction("browser", { action: "fill" })).toBe("post");
+    expect(ioActionOf("browser", { action: "fill" })).toBe("post");
   });
 
   it("8. renders a truthful approval label naming the device / size and that the login drops", () => {
@@ -112,8 +112,8 @@ describe("browser action registration: layout_report", () => {
     expect(sensitivePageActionDecision("https://example.com/", "layout_report").disposition).toBe("allow");
   });
 
-  it("7. maps to the kernel's read verb without any change to ari-action-map", () => {
-    expect(deriveAriAction("browser", { action: "layout_report" })).toBe("get");
+  it("7. maps to the read verb", () => {
+    expect(ioActionOf("browser", { action: "layout_report" })).toBe("get");
   });
 
   it("8. has no bespoke approval label — the generic one is truthful for a read", () => {

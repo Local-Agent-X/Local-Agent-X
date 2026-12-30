@@ -223,7 +223,7 @@ function placedInPlaceEditTargets(command: string, workspace: string): string[] 
  * Single two-step gate for ANY bash-spawning path: (1) command-shape vetting
  * (denylist / obfuscation / metachars) via evaluateShellCommand, then (2)
  * file-access confinement via evaluateShellPaths. bash (layer-core) AND the
- * shell-class dispatch (kernel-class-policy → process_start/process_restart) BOTH
+ * shell-class dispatch (io-class-policy → process_start/process_restart) BOTH
  * call this, so they get IDENTICAL confinement — `process_start` no longer skips
  * the boundary bash obeys (round-3 finding C3-3). First failing decision wins.
  */

@@ -1,5 +1,5 @@
 // What plan mode permits is read off each tool's policy row, not a list of
-// names: a tool's risk tier, and for the call its paths, its kernel action and
+// names: a tool's risk tier, and for the call its paths, its run-rule action and
 // where it delivers. The cases a name list got right stay right; the ones it
 // could not express (a browser click, a send to the user's phone, a family's
 // read action) are decided by the facts that make them writes or reads.
@@ -70,14 +70,14 @@ describe("plan mode's read-only verdict comes from the row", () => {
 });
 
 // The sends' verdict is keyed on the row's `destination`, never on the name:
-// the same send-shaped row (a safe, kernel-read file read that ships its
+// the same send-shaped row (a safe, read-class file read that ships its
 // content off-box) is admitted when it reaches only the user and refused when
 // it reaches anyone else. Real rows prove less — every send to a person is
-// also external-comms and a kernel post, so those facts would refuse it first.
+// also external-comms and judged as a post, so those facts would refuse it first.
 describe("plan mode keys a send on where its row says it delivers", () => {
   const PROBE = "plan_probe_send";
-  const sendShaped = (destination?: DestinationSpec[], ariAction: "read" | "post" = "read"): ToolPolicyRow =>
-    ({ kernel: "file", ariAction, risk: "safe", capabilities: ["egress"], tags: [], offBoxFetch: true, ...(destination ? { destination } : {}) });
+  const sendShaped = (destination?: DestinationSpec[], ioAction: "read" | "post" = "read"): ToolPolicyRow =>
+    ({ io: "file", ioAction, risk: "safe", capabilities: ["egress"], tags: [], offBoxFetch: true, ...(destination ? { destination } : {}) });
   afterEach(() => { delete TOOL_POLICIES[PROBE]; });
 
   it("admits a send to the user, and refuses the same row sent to a recipient, a chat, or somewhere it cannot name", () => {
@@ -132,9 +132,9 @@ describe("the other row-declared facts the gates read", () => {
     expect(createTargetPath("spreadsheet", { action: "write", file_path: "s.xlsx" })).toMatch(/s\.xlsx$/);
   });
 
-  it("the calendar tools read and write calendar.json: local, never the kernel's http class", () => {
+  it("the calendar tools read and write calendar.json: local, never the http class", () => {
     for (const name of ["calendar_check_availability", "calendar_list_events", "calendar_create_event"]) {
-      expect(TOOLS[name].kernel, name).toBe("internal");
+      expect(TOOLS[name].io, name).toBe("internal");
     }
   });
 });
@@ -158,7 +158,7 @@ describe("plan mode lets the step list through, and nothing else that writes", (
     const closing = Object.entries(TOOL_POLICIES).filter(([, row]) => (row as ToolPolicyRow).closesTurn);
     for (const [name, row] of closing) {
       const r = row as ToolPolicyRow;
-      expect([name, r.kernel, r.capabilities, r.pathArgs, r.destination]).toEqual([name, "internal", [], undefined, undefined]);
+      expect([name, r.io, r.capabilities, r.pathArgs, r.destination]).toEqual([name, "internal", [], undefined, undefined]);
     }
   });
 
@@ -167,7 +167,7 @@ describe("plan mode lets the step list through, and nothing else that writes", (
     expect(marked.map(([name]) => name).sort()).toEqual(["update_plan"]);
     for (const [name, row] of marked) {
       const r = row as ToolPolicyRow;
-      expect(r.kernel, name).toBe("internal");
+      expect(r.io, name).toBe("internal");
       expect(r.capabilities, name).toEqual([]);
       expect(r.pathArgs, name).toBeUndefined();
       expect(r.destination, name).toBeUndefined();

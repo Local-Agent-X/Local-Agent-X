@@ -146,6 +146,12 @@ export function redactString(s: string): { changed: boolean; redacted: string } 
 
 // ── Recursion ──────────────────────────────────────────────────────────────
 
+/** `value` with secret shapes scrubbed from its strings and fields named like a
+ *  secret (password, token) replaced whole, at any depth. */
+export function redactFields(value: unknown): unknown {
+  return redactValue(value).redactedPayload;
+}
+
 interface RedactionResult { changed: boolean; redactedPayload: unknown }
 
 function redactValue(v: unknown, parentKeyName?: string): RedactionResult {

@@ -19,7 +19,7 @@ import type { ToolDefinition } from "../types.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import { renderToolResultForModel } from "../tools/result-helpers.js";
 import { setModelView } from "./model-view.js";
-import { checkEgressTaint, clearSessionTaint, detectSecretsInOutput, getKernelTaintSources } from "../data-lineage/index.js";
+import { checkEgressTaint, clearSessionTaint, detectSecretsInOutput, getTaintLabels } from "../data-lineage/index.js";
 import { unregisterRedactedSecretValue } from "../security/secrets/index.js";
 import { setUnconfinedHostAcknowledgement } from "../sandbox/index.js";
 
@@ -735,9 +735,9 @@ describe("bash-output secret handling (delivery-point invariant)", () => {
     expect(res.status).not.toBe("blocked");
     expect(res.metadata?.secrets_masked).toBe(1);
     // …so nothing entered context and the session stays clean: egress is open
-    // and the kernel sees no taint labels (shell is NOT denied next turn).
+    // and the run rules see no taint labels (shell is NOT denied next turn).
     expect(checkEgressTaint(s).blocked).toBe(false);
-    expect(getKernelTaintSources(s)).toEqual([]);
+    expect(getTaintLabels(s)).toEqual([]);
     clearSessionTaint(s);
   });
 

@@ -53,7 +53,7 @@ export async function linkDirectoryInto(srcAbs: string, dstAbs: string): Promise
  * worktree so builds resolve deps without a per-shift npm install. A junction
  * is a reparse point; a force-recursive directory delete can traverse INTO it
  * and delete the TARGET's contents — i.e. the parent's real node_modules,
- * taking @esbuild/arikernel with it and bricking the app. Unlinking the
+ * taking @esbuild with it and bricking the app. Unlinking the
  * junction first removes the only thing that can be traversed.
  *
  * Returns the links it could NOT remove. A non-empty return means teardown

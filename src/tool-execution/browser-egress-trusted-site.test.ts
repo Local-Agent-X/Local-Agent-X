@@ -81,6 +81,16 @@ describe("a browser call to one page", () => {
     }
   });
 
+  it("an account number is asked about, and not on a site the user trusts", () => {
+    const url = "https://bank.example/pay?to=GB29NWBK60161331926819";
+    const asked = browserCall({ action: "navigate", url });
+    expect(asked?.meta?.blocked_by).toBe("data-egress-guard");
+    expect(asked?.confirmable).toBe(true);
+    expect(asked?.reason).toContain("To stop being asked about bank.example, allow it");
+    trust(["bank.example"]);
+    expect(browserCall({ action: "navigate", url })).toBeNull();
+  });
+
   it("a key shape (a guess, as for http_request) goes to a site the user trusts", () => {
     trust(["github.com"]);
     const githubToken = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8";

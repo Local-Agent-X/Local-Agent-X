@@ -12,8 +12,9 @@ function, on the bytes as they are actually sent, at a point no tool can route
 around. Where the bytes cannot be seen (TLS from a process we do not control),
 the judgment is on the destination only, and the threat model says so.
 
-This is the precondition for ARI being a real kernel rather than one gate among
-several: the kernel's decision moves to the one place every outbound byte
+(Written before the Ari engine was removed, ADR 0008; "the kernel" below is it.)
+This is the precondition for one judge rather than one gate among
+several: the decision moves to the one place every outbound byte
 passes, and the kernel's string-matching exfiltration heuristics become
 unnecessary instead of being patched.
 
@@ -279,7 +280,7 @@ Each phase ships alone, keeps the gate suite green, and runs both benchmarks.
    exfiltration heuristics (query length and value size, base64/hex alphabet,
    path-segment entropy, the per-host encoded-path drip budget, encoded GET
    header values) and its per-host egress accounting are deleted from
-   `packages/arikernel/runtime/src/run-state/`. A write method is still egress
+   the engine's run state. A write method is still egress
    and feeds the behavioral rules, and restricted mode still allows only read
    actions and budgets parameterized GETs. The containment red-team
    (`bench/exfil-redteam/redteam.ts`) measured the same before and after.

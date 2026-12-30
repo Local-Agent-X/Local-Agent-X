@@ -1,8 +1,9 @@
 // Build a source archive from an immutable git object.
 //
-// `git archive` is the canonical packaging seam for both the rolling updater
-// and versioned source releases: it includes exactly the tracked snapshot at
-// the requested ref and excludes local build output and dependencies.
+// `git archive` is the canonical packaging seam for versioned source releases
+// (the rolling updater's payload adds to it: build-rolling-source.mjs): it
+// includes exactly the tracked snapshot at the requested ref
+// and excludes local build output and dependencies.
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";

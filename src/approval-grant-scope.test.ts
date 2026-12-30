@@ -144,9 +144,9 @@ describe("grant scope — what one approval covers", () => {
   });
 
   it("an http grant covers its host, whatever is sent there", () => {
-    expect(fp("ari_http", { action: "post", url: "https://a.example/1", body: "x" }))
-      .toBe(fp("ari_http", { action: "post", url: "https://a.example/2", body: "y" }));
-    expect(fp("ari_http", { action: "post", url: "https://a.example/1" })).not.toBe(fp("ari_http", { action: "post", url: "https://b.example/1" }));
+    expect(fp("http_request", { method: "POST", url: "https://a.example/1", body: "x" }))
+      .toBe(fp("http_request", { method: "POST", url: "https://a.example/2", body: "y" }));
+    expect(fp("http_request", { method: "POST", url: "https://a.example/1" })).not.toBe(fp("http_request", { method: "POST", url: "https://b.example/1" }));
     expect(fp("http_request", { url: "http://localhost:3000/x" })).not.toBe(fp("http_request", { url: "http://localhost:5432/x" }));
   });
 

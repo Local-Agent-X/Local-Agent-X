@@ -14,8 +14,8 @@ const read = (rel: string) => readFileSync(join(root, rel), "utf-8");
 
 const RECOVERY_SOURCES = [
   "src/tool-execution/egress-gates.ts",
-  "src/tool-execution/enforce-policy.ts",
-  "src/tool-execution/kernel-block.ts",
+  "src/tool-execution/run-rules-gate.ts",
+  "src/tool-execution/run-rules-block.ts",
 ];
 
 describe("taint recovery guidance", () => {
@@ -46,12 +46,12 @@ describe("taint recovery guidance", () => {
    * The gap this suite did NOT close, found live 2026-09-18: every string was
    * correct — the model dutifully told the user to click "Declassify & retry" —
    * and the card could not render, because the UI decided from LAYER NAMES
-   * while a kernel taint quarantine reports layer "arikernel" inside an
+   * while a run-rule taint quarantine reports layer "arikernel" inside an
    * "egress-aggregate". Correct words, unreachable control, dead session.
    *
    * Whether a real blocker carries the flag is asserted against the real
    * objects, not this file's text: browser-write-taint-scope.test.ts (the
-   * data-lineage blocker) and sc10-egress-aggregate.test.ts (the kernel one).
+   * data-lineage blocker) and sc10-egress-aggregate.test.ts (the run-rule one).
    * A source-layout scan lived here briefly and broke on an unrelated edit —
    * it measured where the lines sat, not what the gate returns.
    */

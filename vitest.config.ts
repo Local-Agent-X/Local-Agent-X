@@ -5,22 +5,8 @@ import { defineConfig, configDefaults } from "vitest/config";
 const TEST_WORKERS = Math.max(1, Math.min(6, Math.floor(availableParallelism() / 4)));
 
 export default defineConfig({
-  // The @arikernel/* packages are consumed via their built dist/ in production,
-  // but dist is gitignored and only rebuilt by `npm run build` — so tests would
-  // otherwise run against a STALE dist. policy-engine owns the canonical
-  // checkRegexSafety the app re-exports (src/safe-regex.ts); resolve it to
-  // SOURCE here so tests exercise the live checker, not a stale build.
   resolve: {
     alias: {
-      "@arikernel/policy-engine": fileURLToPath(
-        new URL("./packages/arikernel/policy-engine/src/index.ts", import.meta.url),
-      ),
-      // The executors too: the host hands ari_http its guarded request through
-      // HttpExecutor's constructor (tools/arikernel-bridge.ts), and a stale
-      // dist without that seam silently ran the kernel's own request.
-      "@arikernel/tool-executors": fileURLToPath(
-        new URL("./packages/arikernel/tool-executors/src/index.ts", import.meta.url),
-      ),
       electron: fileURLToPath(new URL("./test/setup/electron-mock.ts", import.meta.url)),
     },
   },
@@ -29,7 +15,6 @@ export default defineConfig({
       "test/**/*.test.ts",
       "src/**/*.test.ts",
       "desktop/src/**/*.test.ts",
-      "packages/**/__tests__/**/*.test.ts",
     ],
     exclude: [
       ...configDefaults.exclude,
@@ -64,7 +49,7 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text-summary", "lcov"],
-      include: ["src/**/*.ts", "packages/**/src/**/*.ts"],
+      include: ["src/**/*.ts"],
       exclude: ["**/*.test.ts", "**/*.d.ts", "**/dist/**", "**/__tests__/**"],
       // Floors re-baselined for vitest 4: its v8 provider switched to
       // AST-aware branch/function counting, which enumerates far more

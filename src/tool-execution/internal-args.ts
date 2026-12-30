@@ -10,7 +10,7 @@
 // (internal-args.test.ts scans for that): one place says what each stamp is
 // and how an absent or malformed one reads, so a reader cannot drift from the
 // writer, and the stamps a call carries never count as its identity
-// (withoutInternalArgs: the journal fingerprint, the kernel bridge, the
+// (withoutInternalArgs: the journal fingerprint, the
 // approval card).
 import type { ServerEvent } from "../types.js";
 import type { CallContext } from "./context.js";

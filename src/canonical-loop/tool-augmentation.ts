@@ -14,7 +14,7 @@
  *    ladder and burned six rounds on a one-call task. Loading the name the
  *    way a tool_search hit is loaded costs one round less and reaches
  *    exactly the set tool_search already reaches — no new capability. The
- *    call then dispatches through every per-call gate (approval, kernel,
+ *    call then dispatches through every per-call gate (approval, run-rule,
  *    policy, the un-named-delete card) unchanged.
  *
  * Both callers share one admission path: a spawned agent's allow-list is a

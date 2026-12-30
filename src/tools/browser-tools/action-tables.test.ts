@@ -38,14 +38,14 @@ const TABLES: [string, ActionTable][] = [
 /** Every action the model can name — the tool's own schema enum. */
 const ENUM_ACTIONS: readonly string[] = (BROWSER_TOOL_PARAMETERS.properties.action as { enum: readonly string[] }).enum;
 
-describe("the kernel's verdict on every browser action", () => {
+describe("the run rules' verdict on every browser action", () => {
   // The hand list this derives from had drifted: `type` (not an action) was a
   // write, while click_text, dialog_accept and bookmark_add — each carrying
   // model-chosen bytes into the page or a store — read as gets, so a preset
   // that denies tainted writes never saw them (red team 2026-10-13, B6).
   it("holds every action in the enum in exactly one of PAGE_WRITE / PAGE_GET", () => {
     const unclassified = ENUM_ACTIONS.filter((a) => !PAGE_WRITE_ACTIONS.has(a) && !PAGE_GET_ACTIONS.has(a));
-    expect(unclassified, "every browser action needs a kernel verdict in action-tables.ts").toEqual([]);
+    expect(unclassified, "every browser action needs a run-rule verdict in action-tables.ts").toEqual([]);
     expect(intersect(PAGE_WRITE_ACTIONS, PAGE_GET_ACTIONS)).toEqual([]);
     const notActions = [...PAGE_WRITE_ACTIONS, ...PAGE_GET_ACTIONS].filter((a) => !ENUM_ACTIONS.includes(a));
     expect(notActions, "a verdict for a name the tool does not accept is dead").toEqual([]);
@@ -68,8 +68,8 @@ describe("the kernel's verdict on every browser action", () => {
     expect(PAGE_WRITE_ACTIONS.has("emulate")).toBe(false);
   });
 
-  it("is what the browser's policy row hands the kernel, not a second copy", () => {
-    const spec = TOOL_POLICIES.browser.ariAction;
+  it("is what the browser's policy row hands the run rules, not a second copy", () => {
+    const spec = TOOL_POLICIES.browser.ioAction;
     expect(typeof spec).toBe("object");
     const { arg, writes, as } = spec as { arg: string; writes: readonly string[]; as?: string };
     expect(arg).toBe("action");

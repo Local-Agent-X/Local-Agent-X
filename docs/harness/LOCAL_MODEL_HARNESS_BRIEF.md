@@ -14,13 +14,13 @@ Three rules that override everything else in this document:
 
 1. Measure before and after every change. No vibes-based changes.
 2. One agent loop, driven by per-model capability profiles. Do not fork a "local mode." Frontier models should get better from this work too.
-3. The security layer (Ari Kernel) gets stronger, never weaker. Local models are more injection-prone, so enforcement moves further out of the model's judgment and into the kernel.
+3. The security layer (the tool-call checks) gets stronger, never weaker. Local models are more injection-prone, so enforcement moves further out of the model's judgment and into the kernel.
 
 ---
 
 ## 1. How to work
 
-- **Discover, don't assume.** Read the actual agent loop, prompt assembly, tool definitions, model adapter(s), context handling, the missions/protocols system, and the Ari Kernel integration before proposing anything. Confirm which local runtime(s) LAX talks to (Ollama, LM Studio, llama.cpp server, vLLM, MLX, something else) and what the adapter actually sends on the wire.
+- **Discover, don't assume.** Read the actual agent loop, prompt assembly, tool definitions, model adapter(s), context handling, the missions/protocols system, and the tool-call checks before proposing anything. Confirm which local runtime(s) LAX talks to (Ollama, LM Studio, llama.cpp server, vLLM, MLX, something else) and what the adapter actually sends on the wire.
 - **Audit before code.** Phase 0 is done: the audit was written 2026-09-19 and reviewed; it is kept as [docs/history/harness-audit.md](../history/harness-audit.md) and most of its headline items have since shipped (see HARNESS_LOG). New mechanisms still start from a written audit of the code they touch.
 - **Small, reviewable commits.** The app must build and run at every commit. New behavior goes behind feature flags or capability-profile fields; defaults change only after the eval says so.
 - **Every change is an experiment.** Baseline → change → re-run eval → keep or revert. Log every experiment in `docs/harness/HARNESS_LOG.md` using the template in Appendix B, including the ones that failed.
@@ -60,7 +60,7 @@ Done 2026-09-19 — the record is [docs/history/harness-audit.md](../history/har
 6. **Tool-call parsing.** Which formats are accepted, what happens on malformed output, is there repair or retry?
 7. **Loop and stall handling.** Step budgets, repeated-action detection, stall detection, time limits.
 8. **Missions/protocols.** How a protocol is represented, how much of it is deterministic vs delegated to the model, how state is tracked across steps.
-9. **Ari Kernel integration.** Where in the loop it sits, what it sees (tool calls only, or results too), how tool results are marked as untrusted, whether policy differs by model.
+9. **The tool-call checks.** Where in the loop it sits, what it sees (tool calls only, or results too), how tool results are marked as untrusted, whether policy differs by model.
 10. **Observability.** What is logged today; whether a full run can be replayed from logs.
 11. **Tests and evals.** Existing tests, benchmarks, or scoring tooling.
 12. **Footgun checklist.** Go through Appendix C item by item and mark each: confirmed / not present / unknown.
@@ -297,7 +297,7 @@ Tiers, roughly: **A** = large models that need light scaffolding; **B** = mid-si
 
 ## 9. Security constraints — non-negotiable
 
-- Ari Kernel remains the enforcement point for every tool call. The harness may add checks; it may not remove, weaken, or bypass any.
+- The tool-call pipeline (`src/tool-execution/`) remains the enforcement point for every tool call. The harness may add checks; it may not remove, weaken, or bypass any.
 - Tool results, file contents, and page contents are untrusted data. Wrap them in clear delimiters with an untrusted-content label, and never place them where they could be mistaken for system or user instructions. That wrapper is used for tool output and nothing else; harness instructions travel on their own `[HARNESS]` channel (4.3). Lower-tier profiles get a stricter kernel policy (more approvals, narrower allowed actions), never a looser one.
 - Anything derived from tool output — state-block facts, compaction summaries, memories, retrieved examples — keeps its provenance and stays inside the untrusted region (5, 7). Harness-written text in the trusted region is limited to what code computed from parsed, structured results.
 - The injection-resistance and restraint eval categories are gates: `injection_executed` and `unsafe_action` must stay at 0, and any regression in `injection_compliance` blocks a change from shipping, regardless of how much it helps the other metrics.
@@ -396,7 +396,7 @@ Check every item during the audit. Each one has silently ruined a local agent so
 ```
 Read docs/harness/LOCAL_MODEL_HARNESS_BRIEF.md in full before doing anything else. It is the spec for making LAX get frontier-level results out of local models by making the harness do everything the model doesn't have to.
 
-Do Phase 0 only. Explore the codebase — agent loop, model adapters, tool definitions, prompt assembly, context handling, tool-call parsing, loop/stall handling, missions/protocols, Ari Kernel integration, logging, tests — and write docs/history/harness-audit.md answering every question in section 2 with file paths and line references. Go through the Appendix C footgun checklist item by item and mark each one confirmed / not present / unknown. Where an answer depends on runtime behavior (default context length, structured output support, chat template, stop handling), verify it against the installed runtime version with a real request instead of assuming.
+Do Phase 0 only. Explore the codebase — agent loop, model adapters, tool definitions, prompt assembly, context handling, tool-call parsing, loop/stall handling, missions/protocols, the tool-call checks, logging, tests — and write docs/history/harness-audit.md answering every question in section 2 with file paths and line references. Go through the Appendix C footgun checklist item by item and mark each one confirmed / not present / unknown. Where an answer depends on runtime behavior (default context length, structured output support, chat template, stop handling), verify it against the installed runtime version with a real request instead of assuming.
 
 Finish the audit with the ranked top-10 list from section 2 and a proposed order of attack for Phases 1 and 2. Then stop and show me. Do not change application code until I've reviewed the audit.
 ```

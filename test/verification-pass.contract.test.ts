@@ -102,7 +102,6 @@ const { readProvenance } = await import("../src/data-lineage/provenance.js");
 const { executeToolCalls } = await import("../src/tool-execution/execute-tool.js");
 const { SecurityLayer } = await import("../src/security/index.js");
 const { ToolPolicy, stampedDefaultPolicy } = await import("../src/tool-policy/index.js");
-const { setAriRequired } = await import("../src/ari-kernel/state.js");
 const { setSessionProfile, clearSessionProfile } = await import("../src/autonomy/profile-store.js");
 const { spreadsheetTools } = await import("../src/tools/spreadsheet-tools.js");
 const { deleteFileTool } = await import("../src/tools/read-write-tools.js");
@@ -136,7 +135,6 @@ const TOOL_MAP = new Map<string, ToolDefinition>([
 // Every bg_op_* the real observer emits, captured at the boot wiring seam.
 const wsEvents: { sessionId: string; event: Record<string, unknown> }[] = [];
 setSessionBroadcaster((sessionId, event) => wsEvents.push({ sessionId, event: event as unknown as Record<string, unknown> }));
-setAriRequired(false);
 setSessionProfile(SESSION, "Power");
 // Submissions are DEBOUNCED on session idle (verification-spend.ts). This file
 // drives the REAL canonical loop, which needs real timers, so it cannot
@@ -151,7 +149,6 @@ let seq = 1000;
 const state: { verifyOpId?: string } = {};
 
 afterAll(() => {
-	setAriRequired(true);
 	clearSessionProfile(SESSION);
 	for (const sessionId of [SESSION, CHAT_SESSION, LOUD_SESSION, QUIET_SESSION]) {
 		cancelIdleNudge(sessionId);

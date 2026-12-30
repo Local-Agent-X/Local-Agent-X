@@ -143,7 +143,7 @@ export const CONTROL_SETTINGS: ReadonlyArray<FlippableSetting> = [
     validate: z.boolean(),
     runtime: true,
     broadcast: true,
-    description: "Category kill-switch — when false, blocks ALL http_request and ari_http tool calls at pre-dispatch (web_fetch page reads stay on)",
+    description: "Category kill-switch — when false, blocks ALL http_request tool calls at pre-dispatch (web_fetch page reads stay on)",
   },
   {
     field: "enableBrowser",

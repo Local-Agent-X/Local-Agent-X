@@ -5,7 +5,7 @@
 // turn ended at the 12th (2026-12-28). src/agent-guards/ judges by result, and
 // is the only judge. Each turn here goes the way a chat's turn does: the loop
 // guards, the real dispatcher with a threat engine, the loop guards again.
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +15,6 @@ const prevDataDir = process.env.LAX_DATA_DIR;
 process.env.LAX_DATA_DIR = dir;
 
 const { dispatchOne } = await import("../src/tool-execution/dispatch-one.test-helper.js");
-const { setAriRequired } = await import("../src/ari-kernel/state.js");
 const { ThreatEngine } = await import("../src/threat/threat-engine.js");
 const { _clearDedupCacheForTests } = await import("../src/tool-execution/dedup-cache.js");
 const { loopDetectionMiddleware } = await import("../src/canonical-loop/middlewares/loop-detection.js");
@@ -23,10 +22,8 @@ const { repeatFailureMiddleware } = await import("../src/canonical-loop/middlewa
 const { makeCanonicalLoopContext } = await import("../src/canonical-loop/middlewares/ctx.test-helper.js");
 import type { ToolDefinition } from "../src/types.js";
 
-beforeAll(() => setAriRequired(false));
 afterEach(() => { vi.restoreAllMocks(); });
 afterAll(() => {
-  setAriRequired(true);
   if (prevDataDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDataDir;
   rmSync(dir, { recursive: true, force: true });
 });

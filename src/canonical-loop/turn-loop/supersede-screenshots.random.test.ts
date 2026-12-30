@@ -5,8 +5,7 @@
  * each provider's own is in supersede-screenshots.providers.test.ts. What the model needs is worked out here a second time,
  * from the pictures taken, and each request is read for it.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { setAriRequired } from "../../ari-kernel/state.js";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { toolRoundPruneAtPercent } from "../../context-manager/compaction-policy.js";
 import { getContextStatus } from "../../context-manager/status.js";
 import { isElidedToolResult } from "../../harness-text.js";
@@ -48,8 +47,7 @@ function needed(taken: Taken[], step: number): string[] {
 
 const stubs = (input: TurnInput) => input.messages.filter((m) => m.role === "tool_result" && isElidedToolResult(extractToolResultText(m.content).split("\n")[0])).length;
 
-beforeAll(async () => { setAriRequired(false); await allowComputerControl(); });
-afterAll(() => setAriRequired(true));
+beforeAll(async () => { await allowComputerControl(); });
 beforeEach(() => { _resetScreenshotPins(); _resetPrunedBoundaries(); });
 
 describe("a long task in random order", () => {

@@ -1,35 +1,31 @@
-// Which taint labels does the ARI kernel get to see for THIS call?
+// Which taint labels do the run rules get to see for THIS call?
 //
 // LAX is the one adjudicator of data flow: at every sink it asks whether these
 // specific outbound bytes come from a tainted source (fingerprint overlap,
-// registered-secret scan, canaries), and the kernel runs with
-// RunStatePolicy.hostAdjudicatesDataFlow so it no longer re-derives that from
-// run history. What the kernel does get, per call, is the label set that
-// reflects LAX's answer: a payload proven clean is handed over without the
-// untrusted-content labels, so the kernel's taint-keyed policy rules (deny a
-// tainted http write) fire only on a write that is not proven clean.
+// registered-secret scan, canaries). What the run rules (run-rules.ts) get, per
+// call, is the label set that reflects that answer: a payload proven clean is
+// handed over without the untrusted-content labels, so a tainted http write is
+// refused only when it is not proven clean.
 //
-// The shell twin of this decision lives in shell-block-guidance.ts. The kernel
-// still owns grants, approvals and every rule that is not about data flow.
+// The shell twin of this decision lives in shell-block-guidance.ts.
 
 import { checkEgressTaintWithPayload, detectSecretsInOutput } from "../data-lineage/index.js";
 import { payloadFingerprints } from "../data-lineage/fingerprint.js";
-import { hasCapability } from "../tool-registry.js";
-import { deriveAriAction } from "./ari-action-map.js";
+import { ioActionOf, hasCapability } from "../tool-registry.js";
 import { egressPayload } from "./egress-payload.js";
 
 /**
- * The labels LAX hands the kernel (KERNEL_TAINT_SOURCE in data-lineage/taint.ts):
+ * The labels the run rules get (TAINT_LABEL in data-lineage/taint.ts):
  * a web read arrives as "web", a memory read as "rag", and a sensitive-file or
  * secret read as "credential". A payload proven free of every tainted byte
  * clears all three, credential included — which is why a payload carrying
  * secret-shaped content is refused outright below, the same way the shell gate
  * refuses one.
  */
-const UNTRUSTED_CONTENT_SOURCES: ReadonlySet<string> = new Set(["web", "rag", "credential"]);
+export const UNTRUSTED_CONTENT_SOURCES: ReadonlySet<string> = new Set(["web", "rag", "credential"]);
 
 /**
- * May the kernel judge this outbound call WITHOUT the session's
+ * May the run rules judge this outbound call WITHOUT the session's
  * untrusted-content taint? One predicate for every egress-capable tool —
  * browser writes, http writes, email, messaging, calendar, clipboard, typed
  * input — because the question is the same for all of them: do THESE bytes
@@ -39,7 +35,7 @@ const UNTRUSTED_CONTENT_SOURCES: ReadonlySet<string> = new Set(["web", "rag", "c
  *
  * `checkEgressTaintWithPayload` answers conservatively — it clears only when
  * the payload contains no tainted bytes in any decoded view AND every active
- * taint entry is fully fingerprinted. Reads (the kernel's "get") are not judged
+ * taint entry is fully fingerprinted. Reads (the run rules' "get") are not judged
  * on taint by any policy rule, so they are left as they are.
  *
  * Pure + exported for the contract tests.
@@ -52,7 +48,7 @@ export function outboundIsTaintFree(
 ): boolean {
   if (!hasCapability(toolName, "egress")) return false;
   if (!taintLabels.some((s) => UNTRUSTED_CONTENT_SOURCES.has(s))) return false;
-  if (deriveAriAction(toolName, args) === "get") return false;
+  if (ioActionOf(toolName, args) === "get") return false;
   const { text, attachmentPaths } = egressPayload(toolName, args);
   // A file that leaves with the call is judged by the attachment scan
   // downstream; this predicate only clears what it can read.
@@ -74,7 +70,7 @@ export function outboundIsTaintFree(
   return !checkEgressTaintWithPayload(sessionId, text).blocked;
 }
 
-/** The labels to hand the kernel once a write has proven itself clean. */
+/** The labels to hand the run rules once a write has proven itself clean. */
 export function withoutUntrustedContent(taintLabels: readonly string[]): string[] {
   return taintLabels.filter((s) => !UNTRUSTED_CONTENT_SOURCES.has(s));
 }

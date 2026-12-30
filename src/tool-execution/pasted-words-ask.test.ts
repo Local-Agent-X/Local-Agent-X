@@ -20,8 +20,7 @@ import { knownSecretShellBlock } from "./shell-block-guidance.js";
 import { _resetPublishGateForTests, _setPublishGateDepsForTests, attachPublishReviewNote } from "./publish-review-gate.js";
 import { ownerNaming, recordUnnamedDeleteDecision } from "./unnamed-delete-gate.js";
 
-// The kernel does not start in a unit test; every gate of the app's own runs.
-vi.mock("../ari-kernel/index.js", async (real) => ({ ...(await real<typeof import("../ari-kernel/index.js")>()), ariEvaluate: async () => ({ allowed: true }) }));
+// Every gate of the app's own runs.
 
 const { unwatched, parked } = vi.hoisted(() => ({ unwatched: vi.fn(() => false), parked: vi.fn(() => ({ id: "item" })) }));
 vi.mock("../chat-ws/broadcast.js", async (real) => ({ ...(await real<typeof import("../chat-ws/broadcast.js")>()), chatUnattended: unwatched }));

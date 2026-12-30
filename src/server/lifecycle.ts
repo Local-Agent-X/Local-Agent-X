@@ -15,7 +15,6 @@ import { startLiveApprovalCopies } from "../inbox/live-approval.js";
 import { startInboxRecall } from "../memory/inbox-recall.js";
 import { startCalendarConnectors } from "../calendar/connectors/store.js";
 import { runSecurityAudit, printAuditReport } from "../security/layer/index.js";
-import { startAriKernel } from "../ari-kernel/index.js";
 import { getSharedAuditTrail } from "../threat/audit-trail.js";
 import { EventBus } from "../event-bus.js";
 import { ConfigWatcher } from "../config-hot-reload.js";
@@ -219,41 +218,24 @@ export function startConfigWatcher(dataDir: string): void {
   });
 }
 
-// Start the AriKernel as a boot precondition. ARI is a primary security
-// guardian; when ariRequired (the default), a kernel that fails to start
-// must take the whole server down rather than let it serve unprotected —
-// the tool gate fail-closes too, but the app should never be "on" with the
-// guardian "off". Awaited before listen() so the socket never binds without it.
-export async function startSecurityKernel(deps: { config: LAXConfig; dataDir: string }): Promise<void> {
-  const { config, dataDir } = deps;
-  const active = await startAriKernel(join(dataDir, "ari-audit.db"), undefined, config.ariRequired);
-  if (active) {
-    logger.info(`  [ari] Audit active`);
-    // Session taint (data-lineage) and kernel run state are process memory:
-    // a restart clears every quarantine raised before it. Say so in the same
-    // tamper-evident chain a declassify writes to, so a block recorded in a
-    // session's history can be read against the restart that ended it.
-    getSharedAuditTrail(dataDir).record({
-      sessionId: "system",
-      event: "quarantine_state_reset",
-      decision: "warn",
-      reason: "Server start: session taint and Ari's run state live in process memory. Every quarantine raised before this restart is cleared by it; a block recorded in session history from before this point no longer holds.",
-    });
-    return;
-  }
-  if (config.ariRequired) {
-    logger.error(
-      `  [ari] FATAL: AriKernel is required but failed to start. It is a primary security guardian — ` +
-      `refusing to bring the server up without it. To debug a wedged kernel, set LAX_ARI_REQUIRED=false (unsafe).`,
-    );
-    process.exit(1);
-  }
-  logger.warn(`  [ari] Kernel inactive (LAX_ARI_REQUIRED=false) — gated tools fall back to the other defense layers.`);
+// Session taint (data-lineage) and the run rules' state are process memory, so
+// a restart clears every block raised before it. The signed trail says so,
+// where a declassify is written too: a block in a session's history can be read
+// against the restart that ended it. Also the first signed write of the
+// process, before it serves: no tool call pays for loading the audit key, and a
+// server that cannot sign its trail does not start.
+export function recordStartOnTrail(dataDir: string): void {
+  getSharedAuditTrail(dataDir).record({
+    sessionId: "system",
+    event: "quarantine_state_reset",
+    decision: "warn",
+    reason: "Server start: session taint and refused-call counts live in process memory. Every quarantine raised before this restart is cleared by it; a block recorded in session history from before this point no longer holds.",
+  });
 }
 
 /**
  * The listeners that answer callers other than the UI, started once the
- * security kernel is up and before the UI socket binds: the agent origin
+ * start is on the signed trail and before the UI socket binds: the agent origin
  * (workspace apps and files) and, when the user turned serving on, this
  * machine's agent as an MCP server (src/mcp-serve/). Serving never fails boot,
  * and never takes the UI's port or an agent origin's. An app on this computer

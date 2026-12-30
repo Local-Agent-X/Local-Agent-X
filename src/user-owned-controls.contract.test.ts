@@ -234,6 +234,7 @@ describe("seams 2 & 3 — the agent RBAC role cannot reach its own leash", () =>
     ["POST", "/api/security/file-access"],
     ["POST", "/api/tool-policy/toggle"],
     ["GET", "/api/security/file-access"],
+    ["POST", "/api/security/data-guard"],
     ["GET", "/api/tool-policy/status"],
     ["POST", "/api/sandbox"],
     ["POST", "/api/sandbox/windows-cage"],

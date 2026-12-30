@@ -4,7 +4,7 @@ import { wrapExternalContent } from "../sanitize.js";
 import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
 
 // Exported so the SecurityLayer gates the EXACT path these tools open
-// (kernel-class-policy.ts). The canonical resolver the file tools use: a
+// (io-class-policy.ts). The canonical resolver the file tools use: a
 // relative path is anchored to the workspace (a leading "workspace/" is the
 // same place), "~" is the home dir. It used to resolve against the server's
 // cwd, so the documented "workspace/data.db" named a file under the install

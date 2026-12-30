@@ -151,7 +151,7 @@ function sameDir(a: string, b: string): boolean {
  *  the WORKSPACE root, which holds LAX's own package.json and tsconfig.json. An
  *  unconfined walk-up out of an app with no manifest of its own (a static HTML
  *  clone, a plain-JS app) therefore anchored on LAX's TypeScript project and the
- *  gate type-checked src/ari-kernel/*.ts, telling the agent its edits had broken
+ *  gate type-checked LAX's own src/, telling the agent its edits had broken
  *  a project it never opened. An app that declares no verifiable project has
  *  nothing to verify — that's a no-op (null), never someone else's build.
  *

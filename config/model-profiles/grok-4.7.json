@@ -70,7 +70,6 @@
     "planner": null,
     "coder": null
   },
-  "kernelPolicy": "workspace-assistant",
   "guards": {
     "stepListSeed": true
   },

@@ -1,17 +1,15 @@
 // Tool taxonomy types + the derived TOOLS projection.
 //
 // The DATA lives in the unified policy table (src/tool-policy/tool-policies.data.ts),
-// which joins each tool's kernel class, risk tier, explicit policy rule(s), and
+// which joins each tool's io class, risk tier, explicit policy rule(s), and
 // rate-limit cap in ONE entry. This module owns the taxonomy TYPES and projects
-// the table's concrete-tool entries into TOOLS for the kernel/autonomy consumers:
+// the table's concrete-tool entries into TOOLS for the run-rule and autonomy consumers:
 //
-//   kernel:  what defense pipeline runs at dispatch? (ari-kernel/evaluate.ts)
+//   io:      what does the tool reach? (tool-execution/run-rules.ts)
 //   risk:    what does the user lose if this fires without approval?
 //            (consumed by autonomy gate + approval-manager)
 //
-// TOOL_CLASS_MAP (ari-kernel/tool-class-map.ts) and TOOL_RISK (autonomy/risk.ts)
-// remain the derived projections downstream consumers import. Adding a tool is a
-// single edit to the table; a kernel tool missing a policy rule is caught by
+// Adding a tool is a single edit to the table; one missing a policy rule is caught by
 // auditPolicyCoverage at boot (and the orphan test), not papered over by a
 // silent risk-tier fallback.
 
@@ -28,7 +26,7 @@ import type { CallContext } from "./tool-execution/context.js";
 import { boundAgentToolRefusal } from "./session/agent-binding.js";
 export type { PathArgSpec } from "./tool-policy/tool-policies.data.js";
 
-export type KernelClass =
+export type IoClass =
   | "file"
   | "http"
   | "shell"
@@ -50,19 +48,27 @@ export type ToolRisk =
   | "publish";         // ships code or artifacts others consume — git push, deploy, package publish, release
 
 export interface ToolEntry {
-  kernel: KernelClass;
+  io: IoClass;
   risk: ToolRisk;
 }
 
-// Kernel classes that gate at dispatch (taint analysis, capability check,
-// audit log). "internal" runs entirely inside LAX state — dispatch skips
-// the kernel. See ari-kernel/tool-class-map.ts:shouldGateInKernel.
-export const GATED_KERNEL_CLASSES: ReadonlySet<KernelClass> = new Set<KernelClass>([
+// The classes that reach outside LAX's own state, so a call of theirs is judged
+// by its run (tool-execution/run-rules.ts reachesOutside). "internal" runs
+// entirely inside LAX state.
+export const GATED_IO_CLASSES: ReadonlySet<IoClass> = new Set<IoClass>([
   "file", "http", "shell", "database", "retrieval", "secret-vault",
 ]);
 
 /** Concrete-tool taxonomy, projected from the unified policy table. */
 export const TOOLS: Record<string, ToolEntry> = deriveTools();
+
+/** What a tool reaches: its row's class, http for a connected MCP server's
+ *  tool (its arguments reach whatever that server talks to), or what an active
+ *  plugin tool declares. Undefined for a name nobody classified, which every
+ *  gate that asks refuses. */
+export function ioClassOf(name: string): IoClass | undefined {
+  return TOOLS[name]?.io ?? (isMcpToolName(name) ? "http" : getActivePluginToolMetadata(name)?.io);
+}
 
 // Tool → caller-supplied file path arg(s). SecurityLayer routes each through
 // evaluateFileAccess so the file-access mode confines EVERY file sink — not just
@@ -71,9 +77,9 @@ export const TOOL_PATH_ARGS: Record<string, PathArgSpec[]> = derivePathArgs();
 
 // ── Capability classes (THE single source of truth for I/O-sink gating) ──
 //
-// Security gates must NOT key on literal tool NAMES: the ari_* bridge tools and
-// other synonyms (email_send, browser, clipboard_write, process_start, ari_file,
-// email_read, memory_search) are the SAME I/O sinks under names no gate
+// Security gates must NOT key on literal tool NAMES: synonyms
+// (email_send, browser, clipboard_write, process_start, edit_lines, email_read,
+// memory_search) are the SAME I/O sinks under names no gate
 // recognizes — so name-keyed gates let them bypass egress / sensitive-read /
 // worktree enforcement. Every gate keys on class membership instead, and the
 // membership is the tool's own policy row: egress, sensitive-read and shell are
@@ -241,7 +247,7 @@ export function waitsForShellCommand(name: string): boolean {
  *  a runtime MCP server tool, a name from another system). */
 export function policyRowOf(name: string): ToolPolicyRow | undefined {
   const row = TOOL_POLICIES[name];
-  return row?.kernel !== undefined ? row : undefined;
+  return row?.io !== undefined ? row : undefined;
 }
 
 /** The screen this tool's pictures show at the time of the call, which a newer
@@ -263,23 +269,23 @@ export function isMcpServerTool(name: string): boolean {
 }
 
 /** A connected MCP server's tool that writes: every one the server did not
- *  mark read-only, the same reading ariActionOf gives the kernel. The
+ *  mark read-only, the same reading ioActionOf gives. The
  *  committing and mutation checks read it, since the tool has no row. */
 export function isMcpServerWrite(name: string): boolean {
   return isMcpServerTool(name) && mcpToolFacts(name)?.readOnly !== true;
 }
 
-/** The action the Ari kernel judges this call as; "exec" for a tool with no
- *  row (the kernel never sees an internal tool). A spec read off an argument
+/** The action the run rules judge this call as; "exec" for a tool with no
+ *  row (they never judge an internal tool). A spec read off an argument
  *  resolves against the call: a POST or a browser click is a write verb. A
  *  connected MCP server's tool is a write unless the server marked it
  *  read-only (mcp-client/tool-facts.ts); one the registry holds without
  *  recorded facts is a write too, never the shell's "exec". */
-export function ariActionOf(name: string, args: Record<string, unknown>): string {
+export function ioActionOf(name: string, args: Record<string, unknown>): string {
   const mcp = mcpToolFacts(name);
   if (mcp) return mcp.readOnly ? "get" : "post";
   if (isMcpServerTool(name)) return "post";
-  const spec = TOOL_POLICIES[name]?.ariAction;
+  const spec = TOOL_POLICIES[name]?.ioAction;
   if (spec === undefined) return "exec";
   if (typeof spec === "string") return spec;
   const value = String(args?.[spec.arg] ?? spec.whenAbsent ?? "").toLowerCase();
@@ -288,11 +294,11 @@ export function ariActionOf(name: string, args: Record<string, unknown>): string
 }
 
 /** The request method a call makes, upper-cased: the argument its row's
- *  ariAction reads, or the tool's own default when the call omits it
+ *  ioAction reads, or the tool's own default when the call omits it
  *  (`whenAbsent`). Undefined when the row reads no argument or names no
  *  default — the caller decides then. */
 export function requestMethodOf(name: string, args: Record<string, unknown>): string | undefined {
-  const spec = TOOL_POLICIES[name]?.ariAction;
+  const spec = TOOL_POLICIES[name]?.ioAction;
   if (spec === undefined || typeof spec === "string") return undefined;
   const value = args?.[spec.arg] ?? spec.whenAbsent;
   return value === undefined ? undefined : String(value).toUpperCase();
@@ -314,7 +320,7 @@ export function wholeToolGrant(name: string): boolean {
 
 /** Every concrete tool whose row satisfies `fact`, in table order. */
 export function toolsWhere(fact: (row: ToolPolicyRow) => boolean): string[] {
-  return Object.entries(TOOL_POLICIES).flatMap(([name, row]) => (row.kernel !== undefined && fact(row) ? [name] : []));
+  return Object.entries(TOOL_POLICIES).flatMap(([name, row]) => (row.io !== undefined && fact(row) ? [name] : []));
 }
 
 /** Every concrete tool whose row carries any of `tags`, in table order. */
@@ -407,7 +413,7 @@ export function companionsOf(name: string): readonly string[] {
   return TOOL_POLICIES[name]?.companions ?? [];
 }
 
-const KERNEL_READ_ACTIONS: ReadonlySet<string> = new Set(["get", "head", "options", "read", "query", "search", "exec"]);
+const READ_ACTIONS: ReadonlySet<string> = new Set(["get", "head", "options", "read", "query", "search", "exec"]);
 
 /**
  * Does this call change nothing — plan mode's one question, read off the row:
@@ -415,7 +421,7 @@ const KERNEL_READ_ACTIONS: ReadonlySet<string> = new Set(["get", "head", "option
  *     action: every path it opens is a read (document read, pdf extract_tables);
  *   - any other tool by its risk tier: `safe` or `network-read`, and then only
  *     a call that opens no non-read path, is not a shell, is judged a read by
- *     the kernel (a browser click is a post) and delivers nothing to anyone
+ *     the run rules (a browser click is a post) and delivers nothing to anyone
  *     but the user (a recipient, a chat, somewhere the check cannot name). Its
  *     row's `destination` says who: a send to the user's own device
  *     (send_file) is part of planning;
@@ -436,7 +442,7 @@ export function isReadOnlyCall(name: string, args: Record<string, unknown>): boo
   if ((row.pathArgs ?? []).some((spec) => spec.forActions)) return specs.length > 0 && specs.every((spec) => spec.action === "read");
   if (row.risk !== "safe" && row.risk !== "network-read") return false;
   if (hasCapability(name, "shell") || specs.some(writesAt)) return false;
-  if (!KERNEL_READ_ACTIONS.has(ariActionOf(name, args))) return false;
+  if (!READ_ACTIONS.has(ioActionOf(name, args))) return false;
   const delivers = (destinationSpecsOf(name, args) ?? []).some((d) => d.to === "recipients" || d.to === "chat" || d.to === "unknown");
   return !delivers;
 }

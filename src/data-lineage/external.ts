@@ -95,7 +95,7 @@ function contentlessEntry(sessionId: string, target: string): TaintEntry {
  * computer, ...) and `offBoxFetch` marks payload-ships-off-box tools
  * (view_image, generate_image, telegram_send) whose results are not external
  * content. Why each declaring row declares it:
- *  - web_fetch / http_request / ari_http — fetched bodies
+ *  - web_fetch / http_request — fetched bodies
  *  - browser — ALL actions: even a bare navigate ingests the page via any
  *    subsequent read/snapshot/observe result, wrapped or not
  *  - web_search / image_search — off-box result snippets enter context

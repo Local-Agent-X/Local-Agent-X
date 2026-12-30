@@ -1,4 +1,3 @@
-import type { ToolClass } from "@arikernel/core";
 import type { ToolDefinition } from "../types.js";
 import type { SecretsStore } from "../secrets.js";
 import type { MemoryIndex } from "../memory/index.js";
@@ -26,7 +25,6 @@ export interface ToolPlugin {
   /** Whether tools are deferred (tool_search only) or eager (visible in per-request schema). Default true. */
   defer?: boolean;
   tags?: string[];
-  toolClass?: ToolClass;
   /** When true, plugin tools are also included in bridgeTools[] (chat-runner subset). */
   bridge?: boolean;
 }

@@ -58,7 +58,7 @@ describe("delegatedToolsetForOp", () => {
     const denied = [
       "op_submit", "op_submit_async", "op_submit_batch", "agent_spawn",
       "mission_schedule_create", "mission_schedule_update",
-      "write", "edit", "bash", "ari_file", "process_start",
+      "write", "edit", "bash", "process_start",
       "edit_lines", "multi_edit", "bulk_replace", "delete_file",
     ];
     // Adversarial registration: tag every denied tool with the spawned-agent
@@ -86,7 +86,7 @@ describe("delegatedToolsetForOp", () => {
   it("build lane with a work root adds the write family and bash, still minus spawn/schedule and the other worktree spellings", () => {
     const stillDenied = [
       "op_submit", "op_submit_async", "op_submit_batch", "agent_spawn",
-      "mission_schedule_create", "ari_file", "process_start", "bulk_replace",
+      "mission_schedule_create", "process_start", "bulk_replace",
     ];
     registerAll(["read", "grep", "write", "edit", "multi_edit", "edit_lines", "bash", ...stillDenied]);
     // delete_file / restore_file carry a main-chat audience in the real map;
@@ -116,7 +116,7 @@ describe("delegatedToolsetForOp", () => {
       expect(isDeniedForDelegatedWorker(name, { lane: "interactive", workRoot: WORK_ROOT }), `${name} interactive`).toBe(true);
       expect(isDeniedForDelegatedWorker(name), `${name} no belt`).toBe(true);
     }
-    for (const name of ["op_submit_async", "agent_spawn", "mission_schedule_create", "ari_file", "bulk_replace"]) {
+    for (const name of ["op_submit_async", "agent_spawn", "mission_schedule_create", "bulk_replace"]) {
       expect(isDeniedForDelegatedWorker(name, build), name).toBe(true);
     }
     expect(isDeniedForDelegatedWorker("read", build)).toBe(false);
@@ -156,7 +156,7 @@ describe("delegatedToolsetForOp", () => {
     });
 
     it("opens nothing else: spawning, scheduling and the other shell spellings stay out", () => {
-      for (const name of ["op_submit_async", "agent_spawn", "mission_schedule_create", "process_start", "app_rebuild", "ari_file", "bulk_replace"]) {
+      for (const name of ["op_submit_async", "agent_spawn", "mission_schedule_create", "process_start", "app_rebuild", "bulk_replace"]) {
         expect(isDeniedForDelegatedWorker(name, build), name).toBe(true);
       }
     });

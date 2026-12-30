@@ -26,7 +26,7 @@ To edit by hand instead, open `~/.lax/mcp.json`. Each entry is one server:
 }
 ```
 
-The agent picks up the new tools on next config save (file watcher reloads automatically). Tools are namespaced as `mcp_<server>_<tool>`, e.g. `mcp_github_create_issue`. A server **named `filesystem`** is skipped entirely at connect time (the subprocess is never spawned) because LAX's native `read`/`write`/`edit`/`grep`/`glob` already cover that surface with full ARI/security integration. The skip is keyed on the server name, so a filesystem server configured under a different name would still connect and expose its tools.
+The agent picks up the new tools on next config save (file watcher reloads automatically). Tools are namespaced as `mcp_<server>_<tool>`, e.g. `mcp_github_create_issue`. A server **named `filesystem`** is skipped entirely at connect time (the subprocess is never spawned) because LAX's native `read`/`write`/`edit`/`grep`/`glob` already cover that surface with the full security checks. The skip is keyed on the server name, so a filesystem server configured under a different name would still connect and expose its tools.
 
 ## Child execution posture
 
@@ -227,7 +227,7 @@ A 250ms debounce coalesces editor save-events. No server restart required for: a
 
 **Secret IS in the vault but server is still skipped.** Names are case-sensitive and must match exactly. `${secret:GITHUB_TOKEN}` looks up `GITHUB_TOKEN`, not `github_token`. Verify the saved name in the Secrets panel (or with the `list_secrets` tool).
 
-**Filesystem MCP tools missing on purpose.** A server named `filesystem` is skipped at connect time (never spawned) — LAX's native `read`/`write`/`edit`/`grep`/`glob` cover the same surface with full ARI policy and SecurityLayer path checking. The entry is fine to leave configured (its existence doesn't break anything), but its tools won't appear in the agent's surface unless you rename the server to something other than `filesystem`.
+**Filesystem MCP tools missing on purpose.** A server named `filesystem` is skipped at connect time (never spawned) — LAX's native `read`/`write`/`edit`/`grep`/`glob` cover the same surface with the run rules and SecurityLayer path checking. The entry is fine to leave configured (its existence doesn't break anything), but its tools won't appear in the agent's surface unless you rename the server to something other than `filesystem`.
 
 ## The server catalog
 
@@ -279,6 +279,6 @@ The `mcp.json` template that ships with a fresh LAX install includes `github` an
 
 ## Architecture notes
 
-- **In-process tool execution stays the default for LAX-native tools.** ARI, type safety, and latency advantages matter too much to route the 170+ native tools through MCP. MCP is the *interop boundary*, not the *execution path*.
-- **Per-call ARI evaluation still applies.** MCP tool calls go through the same ARI path as native calls. Because MCP tool names aren't in the `TOOLS` registry, the **autonomy risk tier** falls back to `shell` (the most conservative non-destructive tier; `src/autonomy/risk.ts`), and the **kernel classifier recognizes MCP tools by their `mcp_` prefix and classes them as `http`** (`src/ari-kernel/tool-class-map.ts`), so every MCP call is taint-checked and audited through the kernel's http pipeline and allowed only when clean — a prompt-injected argument reaching a real GitHub/Slack/DB API is exactly the http-exfiltration threat the kernel defends. The kernel judges a server tool as a **write** (`post`) unless the server's `tools/list` entry carries `annotations.readOnlyHint: true`, in which case it is a read (`src/mcp-client/tool-facts.ts`); its arguments are an egress payload, so the outbound secret scan, taint floor and canary tripwire run on them like any other off-box call.
+- **In-process tool execution stays the default for LAX-native tools.** The checks, type safety, and latency advantages matter too much to route the 170+ native tools through MCP. MCP is the *interop boundary*, not the *execution path*.
+- **Every check still applies.** MCP tool calls go through the same pipeline as native calls. Because MCP tool names aren't in the `TOOLS` registry, the **autonomy risk tier** falls back to `shell` (the most conservative non-destructive tier; `src/autonomy/risk.ts`), and the **registry recognizes MCP tools by their `mcp_` prefix and classes them as `http`** (`ioClassOf` in `src/tool-registry.ts`), so every MCP call is taint-checked and audited as an outbound write and allowed only when clean — a prompt-injected argument reaching a real GitHub/Slack/DB API is exactly the http-exfiltration threat the kernel defends. The kernel judges a server tool as a **write** (`post`) unless the server's `tools/list` entry carries `annotations.readOnlyHint: true`, in which case it is a read (`src/mcp-client/tool-facts.ts`); its arguments are an egress payload, so the outbound secret scan, taint floor and canary tripwire run on them like any other off-box call.
 - **No automatic trust of new servers.** Servers must be explicitly listed in `mcp.json` with `disabled: false`. Auto-discovery is not implemented and not planned.

@@ -1,7 +1,7 @@
 # security
 
 **Owns:** The SecurityLayer decision core — file-access confinement, shell-command policy, network/egress policy (`layer/`) — and secret/credential detection and redaction (`secrets/`).
-**Does not own:** The Ari kernel → `src/ari-kernel/`; the threat engine, audit trail and canaries → `src/threat/`; the sandbox/cage → `src/sandbox/`; per-tool policy rows → `src/tool-policy/`.
+**Does not own:** What a run may do given what it has read → `src/tool-execution/run-rules.ts`; the threat engine, audit trail and canaries → `src/threat/`; the sandbox/cage → `src/sandbox/`; per-tool policy rows → `src/tool-policy/`.
 **Entry:** `index.ts` is a façade re-exporting `layer/index.ts` and `secrets/index.ts`; import from those barrels (deep imports are allowed only from inside `src/security/`).
 
 ## Invariants
@@ -36,7 +36,7 @@
 | `layer/shell-proof-text.ts` (a command as the shell runs it: Git Bash's drive paths, a name assigned one literal) | the worktree fence, the delete proofs and card words in `src/tool-execution/`, and the credential-file reads in `src/data-lineage/command-reads.ts`, which must not import `src/tool-execution/` | `layer/shell-proof-text.test.ts`, `src/data-lineage/module-graph.test.ts` |
 | `layer/shell-local-sink.ts` (a command line whose every sink is the local filesystem: the one exemption the known-secret shell gate makes) | `src/tool-execution/shell-block-guidance.ts` `knownSecretShellBlockReason` | `layer/shell-local-sink.test.ts`, `src/tool-execution/known-secret-shell-gate.test.ts` |
 | `layer/sensitive-paths.ts` `isDotenvFile` (the gate lets a READ of one through; the taint policy masks every value before delivery — the two must agree, or a value is delivered or a read refused) | `layer/file-access.ts` `sensitivePathRefusal`, `src/tool-execution/dotenv-view.ts` `dotenvKeysOnly` | `layer/file-access.test.ts`, `src/data-lineage/sandbox-result-redaction.test.ts`, `src/tool-execution/dotenv-view.test.ts`, `src/tool-execution/credential-lanes.test.ts` |
-| `layer/commanded-shell.ts` (what a turn the owner commands under Agent in Command may run: the rule categories and restricted commands that stand down; `commanded-shell-turn.ts` decides which calls get it) | every shell gate that judges a command passes the same answer: `layer/layer-core.ts` (bash), `layer/kernel-class-policy.ts` (process_start), `src/tools/process-session.ts` (its re-check at spawn) | `layer/commanded-shell.test.ts` |
+| `layer/commanded-shell.ts` (what a turn the owner commands under Agent in Command may run: the rule categories and restricted commands that stand down; `commanded-shell-turn.ts` decides which calls get it) | every shell gate that judges a command passes the same answer: `layer/layer-core.ts` (bash), `layer/io-class-policy.ts` (process_start), `src/tools/process-session.ts` (its re-check at spawn) | `layer/commanded-shell.test.ts` |
 | `layer/index.ts` / `secrets/index.ts` exports | every `from "../security/index.js"` importer | none |
 
 ## Tests

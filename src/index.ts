@@ -154,14 +154,7 @@ const localModelQualificationBoot = isLocalModelQualificationBoot();
 if (!localModelQualificationBoot) initConfig();
 const { startServer } = await import("./server/index.js");
 const { loadTokens } = await import("./auth/index.js");
-const { enforceStartupIntegrity } = await import("./startup-integrity.js");
 const { initLifecycle } = await import("./lifecycle.js");
-
-// Fast-fail at boot if AV quarantine (or anything else) wiped tracked
-// files. Prevents silent mid-conversation crashes when packages/arikernel
-// gets eaten by Defender. Either passes silently or exits 2 with a clear
-// remediation message. Must run BEFORE startServer.
-enforceStartupIntegrity();
 
 // One-time notice if a self_edit merged into main on a prior run. Gives the
 // operator the revert escape hatch in case the merged code misbehaves at

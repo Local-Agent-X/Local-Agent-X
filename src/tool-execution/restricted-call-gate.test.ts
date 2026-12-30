@@ -5,8 +5,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { setAriRequired } from "../ari-kernel/state.js";
+import { beforeEach, describe, expect, it } from "vitest";
 import { getApprovalManager } from "../approval-manager.js";
 import { handleApproveCommand } from "../routes/chat/run-chat-turn/slash-interceptors.js";
 import { getLaxDir } from "../lax-data-dir.js";
@@ -30,8 +29,6 @@ const dir = mkdtempSync(join(tmpdir(), "lax-restricted-gate-"));
 const STATEMENT = "Your statement for account ending 4471 is ready and the balance due is $1,284.50 by June 3.";
 const OP = "op_restricted_gate";
 let n = 0, chat = "";
-beforeAll(() => { setAriRequired(false); });
-afterAll(() => { setAriRequired(true); });
 beforeEach(() => { chat = `gate-chat-${++n}`; saveProfileName("Safe"); });
 
 const engine = (): ThreatEngine => new ThreatEngine(join(dir, "threat"), chat);

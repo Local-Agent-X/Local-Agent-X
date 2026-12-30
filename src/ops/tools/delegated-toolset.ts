@@ -64,8 +64,7 @@ const BUILD_WORKER_PROCESS_TOOLS: readonly string[] = toolsTagged("process");
 /** The mutation belt a build worker gets on top of the read/search base
  *  (decision D5): the write family and bash. Every member is in
  *  WORKTREE_REQUIRED_TOOLS, so each call still passes the delegated gate.
- *  The other worktree-required spellings (ari_file, process_start,
- *  bulk_replace) stay denied on every lane. */
+ *  The other worktree-required spellings (process_start, bulk_replace) stay denied on every lane. */
 export const BUILD_MUTATION_TOOLS: readonly string[] = selectTools({
   tags: ["file-write", "file-edit", "file-edit-variant", "file-delete", "shell"],
   except: { bulk_replace: "D5: a find-and-replace across a whole tree stays denied on every delegated lane" },

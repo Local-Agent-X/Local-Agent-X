@@ -4,7 +4,7 @@
 // re-exported unchanged from tool-policies.data.ts so existing importers (and
 // tool-registry.ts) keep their import path.
 
-import type { KernelClass, ToolRisk } from "../tool-registry.js";
+import type { IoClass, ToolRisk } from "../tool-registry.js";
 import type { ToolPolicyRule } from "./types.js";
 import type { CallContext } from "../tool-execution/context.js";
 import type { PublishKind } from "../publish-operation-table.js";
@@ -173,27 +173,26 @@ type RiskFacts =
   | { risk: Exclude<ToolRisk, "destructive">; undo?: undefined };
 
 /**
- * The action the Ari kernel judges a call as (tool-execution/ari-action-map.ts
- * ariActionOf). It must be valid for the row's kernel class in the kernel's
- * HOST_CAPABILITY_MANIFEST — `exec` only for shell — or every call throws and
- * blocks under ariRequired. Either one verb, or a verb read off an argument: a
+ * The action the run rules judge a call as (tool-registry.ts ioActionOf). It
+ * must be one its class has in IO_ACTIONS (tool-execution/run-rules.ts) —
+ * `exec` only for shell — or every call is refused. Either one verb, or a verb read off an argument: a
  * value in `writes` (any case) is a write, judged as `as` or as that value
  * lowercased, and anything else as `otherwise` ("get" when unset; a file-class
- * tool says "read") — so a POST or a browser click reads as a write to a
- * preset that denies tainted writes. `whenAbsent` is the value the tool itself
+ * tool says "read") — so a POST or a browser click is judged as a
+ * write. `whenAbsent` is the value the tool itself
  * uses when the call omits the argument (http_request's `method` is "GET"); a
  * gate that names the request it judges reads it from here
  * (tool-registry.ts requestMethodOf). Absent: the tool has no default, and
  * an omitted argument is judged as `otherwise`.
  */
-export type AriActionSpec = string | { arg: string; writes: readonly string[]; as?: string; otherwise?: string; whenAbsent?: string };
+export type IoActionSpec = string | { arg: string; writes: readonly string[]; as?: string; otherwise?: string; whenAbsent?: string };
 
-/** The kernel defense pipeline (feeds TOOLS / TOOL_CLASS_MAP). A tool the
- *  kernel checks must say which action it is judged as; an internal tool
- *  never reaches the kernel. */
+/** What the tool reaches (feeds TOOLS). One that reaches outside LAX's own
+ *  state must say which action it is judged as; an internal tool is not judged
+ *  by its run. */
 type KernelFacts =
-  | { kernel: "internal"; ariAction?: undefined }
-  | { kernel: Exclude<KernelClass, "internal">; ariAction: AriActionSpec };
+  | { io: "internal"; ioAction?: undefined }
+  | { io: Exclude<IoClass, "internal">; ioAction: IoActionSpec };
 
 /**
  * A result that depends on state that changes between identical calls, so a
@@ -233,13 +232,13 @@ export type TrustedStamp = "session" | "operation" | "userMessage" | "lastTurn" 
 /**
  * How a tool whose risk tier is too coarse to call it committing by name is
  * judged per call (committing-tool-check.ts): a replay would double its effect.
- *   kernel-write  — when the kernel action read off the call (ariAction) is a
+ *   io-write  — when the action read off the call (ioAction) is a
  *                   write verb; arguments that did not parse count as a write
  *   path-write    — when the call opens a path for other than a read, or names
  *                   an action its path specs do not know
  *   commit-button — when it clicks a commit-shaped control (send, pay, delete…)
  */
-export type CommittingSpec = "kernel-write" | "path-write" | "commit-button";
+export type CommittingSpec = "io-write" | "path-write" | "commit-button";
 
 /** The Settings → Security kill-switch that turns a tool off. `enableShell` is
  *  never declared: it is read off the `shell` capability. */
@@ -515,7 +514,7 @@ interface ToolPolicyRowFacts {
 /** A glob family ("memory_*") or the global "*" cap: a shared rule or rate
  *  limit, never a tool's facts. */
 export type GlobPolicyEntry = Pick<ToolPolicyRowFacts, "rules" | "rateLimit"> & {
-  [K in Exclude<keyof ToolPolicyRowFacts, "rules" | "rateLimit"> | keyof ToolSelectionFacts | "kernel" | "risk" | "undo" | "ariAction"]?: undefined;
+  [K in Exclude<keyof ToolPolicyRowFacts, "rules" | "rateLimit"> | keyof ToolSelectionFacts | "io" | "risk" | "undo" | "ioAction"]?: undefined;
 };
 
 export type ToolPolicyEntry = ToolPolicyRow | GlobPolicyEntry;

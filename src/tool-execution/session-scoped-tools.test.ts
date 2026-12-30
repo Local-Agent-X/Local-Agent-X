@@ -21,7 +21,6 @@ import { allTools } from "../tools/registry-build.js";
 import { plugins } from "../tools/plugins.js";
 import { unifiedRegistry } from "../tools/registry.js";
 import { builderToolsForTier } from "../tools/build-app-runtime.js";
-import { createArikernelBridgeTools } from "../tools/arikernel-bridge.js";
 import { createCoreProtocolTools } from "../protocols/index.js";
 import { createProtocolFamilyTools } from "../protocols/protocol-tool.js";
 import { collapseFamily } from "../tools/shared/collapse-family.js";
@@ -33,7 +32,7 @@ import { readsStamp, TOOL_PATH_ARGS, toolsWhere } from "../tool-registry.js";
 import { createContext } from "./context.js";
 
 // The set boot registers: the static catalog, every plugin, and the two paths
-// that register after boot (app-build runtime tools, the ARI SQLite bridge).
+// that register after boot (app-build runtime tools).
 async function registeredTools(): Promise<ToolDefinition[]> {
   const dataDir = mkdtempSync(join(tmpdir(), "lax-session-scoped-"));
   const ctx = {
@@ -49,7 +48,6 @@ async function registeredTools(): Promise<ToolDefinition[]> {
   try {
     for (const plugin of plugins) tools.push(...await plugin.register(ctx));
     tools.push(...builderToolsForTier("full-stack"));
-    tools.push(...createArikernelBridgeTools({ sqliteDatabase: {} as never }));
   } finally {
     rmSync(dataDir, { recursive: true, force: true });
   }

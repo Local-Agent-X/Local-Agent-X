@@ -3,8 +3,7 @@
  * dispatcher (screenshot-op.test-helper.ts); what each provider is then sent
  * is supersede-screenshots.providers.test.ts.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { setAriRequired } from "../../ari-kernel/state.js";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { compactionTriggers } from "../../context-manager/compaction-policy.js";
 import * as compaction from "../../context-manager/compaction.js";
 import * as status from "../../context-manager/status.js";
@@ -32,8 +31,7 @@ const shows = (input: TurnInput, ...names: string[]) => {
 const stored = (op: PictureOp) => readOpMessages(op.op.id) as unknown as CanonicalMessage[];
 const MONITOR = { id: "monitor 0" };
 
-beforeAll(async () => { setAriRequired(false); await allowComputerControl(); });
-afterAll(() => setAriRequired(true));
+beforeAll(async () => { await allowComputerControl(); });
 beforeEach(() => { _resetScreenshotPins(); _resetPrunedBoundaries(); });
 
 const page = (address: string, path?: string): ScreenShown => ({ id: `tab 1 ${address}`, page: { id: `tab 1 ${address.split(/[?#]/)[0]}` }, ...(path ? { path } : {}) });

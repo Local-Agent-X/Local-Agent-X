@@ -3,7 +3,6 @@
 // like any other.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { _resetInjectQueues, pushInject } from "../src/agent-loop/inject-queue.js";
-import { setAriRequired } from "../src/ari-kernel/state.js";
 import { makeChatToolDispatcher, readOpMessages, recoverStaleOp, registerAdapterForOp, registerToolDispatcherForOp } from "../src/canonical-loop/index.js";
 import { replaySendNowOffers } from "../src/chat-ws/send-now-offer.js";
 import { handleSendNow } from "../src/chat-ws/send-now.js";
@@ -17,8 +16,8 @@ const CHAT = `chat-recovered-${process.pid}`;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe("Send now on a turn a restart brought back", () => {
-  beforeAll(() => { vi.stubEnv("BRAVE_API_KEY", ""); setAriRequired(false); });
-  afterAll(() => { vi.unstubAllEnvs(); setAriRequired(true); });
+  beforeAll(() => { vi.stubEnv("BRAVE_API_KEY", ""); });
+  afterAll(() => { vi.unstubAllEnvs(); });
   afterEach(() => { _resetInjectQueues(); clients.clear(); });
 
   it("ends its step, begins no more of it, and the next step reads the message", async () => {

@@ -1,10 +1,9 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { executeToolCalls } from "../tool-execution/execute-tool.js";
 import { _clearDedupCacheForTests } from "../tool-execution/dedup-cache.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { clearExternalIngestion, recordExternalIngestion } from "../data-lineage/external.js";
@@ -26,8 +25,6 @@ let toolMap: Map<string, ToolDefinition>;
 let seq = 0;
 const sessions = new Set<string>();
 
-beforeAll(() => setAriRequired(false));
-afterAll(() => setAriRequired(true));
 
 beforeEach(() => {
   _clearDedupCacheForTests();

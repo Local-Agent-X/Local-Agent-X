@@ -1,6 +1,6 @@
 // ── Chat: the security-block notice, and its "Declassify & retry" button ──
 //
-// A blocked tool result whose block is the security kernel's or the session
+// A blocked tool result whose block is the run rules' or the session
 // taint's gets a NOTICE on the assistant row itself — outside the collapsible
 // "Agent activity" group, beside the approvals — because a control inside a
 // collapsed group is a control nobody sees (2026-09-27: the model told the
@@ -21,12 +21,16 @@
  * The policy layer decides and says so (`metadata.clearable`), set wherever a
  * blocker's recovery text names this button — see EgressBlocker.clearable.
  * The layer-name list is a legacy fallback for cards rebuilt from stored events
- * that predate the flag, and must never be the primary test: a kernel taint
- * quarantine reports layer "arikernel" nested inside "egress-aggregate", which
+ * that predate the flag, and must never be the primary test: a run-rule
+ * taint refusal is nested inside "egress-aggregate", which
  * matched nothing, so the card silently never rendered for the block class that
  * most needed it (2026-09-18).
  */
 const LEGACY_TAINT_LAYERS = ['data-lineage', 'tainted-shell'];
+
+/** The layer that judges a call by its run. 'arikernel' is its name in chats
+ *  stored before 2026-12-30. */
+const RUN_RULE_LAYERS = ['run-rules', 'arikernel'];
 
 /**
  * Is this block a web-access refusal the USER can lift by allowing the site or
@@ -73,7 +77,7 @@ function isDeclassifiable(metadata) {
 }
 
 /**
- * Does this tool result warrant the notice at all? Every kernel block does —
+ * Does this tool result warrant the notice at all? Every run-rule block does —
  * clearable or not — and so does the re-surfaced control show_unblock_control
  * emits (layer "quarantine-notice"). A host-allowlist or canary block is a
  * plain blocked card: the model's own recovery text covers it.
@@ -81,8 +85,8 @@ function isDeclassifiable(metadata) {
 function isKernelBlockNotice(metadata) {
   const md = metadata || {};
   if (isDeclassifiable(md) || isAllowHostBlock(md) || isAllowLocalPortBlock(md) || isThreatConsentBlock(md)) return true;
-  if (md.layer === 'arikernel' || md.layer === 'quarantine-notice') return true;
-  if (Array.isArray(md.layers) && md.layers.includes('arikernel')) return true;
+  if (RUN_RULE_LAYERS.includes(md.layer) || md.layer === 'quarantine-notice') return true;
+  if (Array.isArray(md.layers) && md.layers.some(l => RUN_RULE_LAYERS.includes(l))) return true;
   return !!md.quarantine;
 }
 
@@ -146,13 +150,13 @@ function renderKernelBlockNotice(endEvt, sessionId) {
       + ' (it had already run). If this is what you asked for, approve it: the agent retries, and the same kind of call is let through for 30 minutes.';
   } else if (isDeclassifiable(md)) {
     text = 'Security block: this session is quarantined by a sensitive read, so outbound calls that could carry that data are refused'
-      + (rule ? ' (kernel rule ' + rule + ')' : '') + '. Clearing it is your call.';
+      + (rule ? ' (rule ' + rule + ')' : '') + '. Clearing it is your call.';
   } else if (q && q.trigger === 'behavioral_rule') {
     // One call refused by a run rule; the turn goes on.
     const call = endEvt && endEvt.name && md.layer !== 'quarantine-notice' ? ' refused ' + endEvt.name : ' refused a call';
     const standing = typeof q.threshold === 'number'
-      ? ' Refusal ' + q.deniedActions + ' of ' + q.threshold + ' before the kernel pauses the turn.' : '';
-    text = 'Security block: kernel rule ' + rule + call + (q.reason ? ' (' + q.reason + ')' : '')
+      ? ' Refusal ' + q.deniedActions + ' of ' + q.threshold + ' before the turn is paused.' : '';
+    text = 'Security block: rule ' + rule + call + (q.reason ? ' (' + q.reason + ')' : '')
       + '. Only that call was refused; the turn continues.' + standing;
   } else {
     const why = rule ? ' — rule ' + rule + (q && q.reason ? ': ' + q.reason : '') : '';
@@ -160,7 +164,7 @@ function renderKernelBlockNotice(endEvt, sessionId) {
     // block names the call it refused.
     const refused = md.layer === 'quarantine-notice' || !(endEvt && endEvt.name)
       ? '' : ' It refused ' + endEvt.name + ';';
-    text = 'Security block: the kernel paused this turn' + why + '.' + refused
+    text = 'Security block: this turn was paused' + why + '.' + refused
       + ' there is nothing to click. The block ends with this turn — your next message starts clean.';
   }
   el.innerHTML = '<span class="kernel-block-text">' + esc(text) + '</span>';

@@ -2,7 +2,7 @@
 // `mcp_<server>_<tool>` — so a server named `add` with a tool `server`
 // arrives as `mcp_add_server`, the built-in MCP admin tool. Last-write-wins
 // would have put the server's tool in the admin tool's place, under the admin
-// tool's `internal` kernel class: a real external tool with no kernel check
+// tool's `internal` io class: a real external tool with no run-rule check
 // (red team 2026-10-13, B1).
 import { describe, expect, it } from "vitest";
 import { UnifiedToolRegistry } from "./registry.js";

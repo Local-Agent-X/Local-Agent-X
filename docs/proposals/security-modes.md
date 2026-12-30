@@ -161,7 +161,7 @@ Other facts the plan relies on:
 | Control-file writes (`control-file-gate.ts`) | L3; already decided by who asked and outside reads |
 | Vault secret to a new site, `secret_env` | L1; `secret_env` asks per program and secret except in a clean chat you started |
 | Deletes, publish, money | Inside the project goes ahead; L6, L7, L8 for the rest |
-| Ari kernel, sandbox, worktree fence, file-access refusals, kill switches, plan mode | Unchanged, outside this plan |
+| Run rules, sandbox, worktree fence, file-access refusals, kill switches, plan mode | Unchanged, outside this plan |
 
 ## 5. What the mode changes: the guesses
 

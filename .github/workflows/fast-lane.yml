@@ -71,4 +71,4 @@ jobs:
         run: npm run check:codebase-map
 
       - name: Core tests (turn loop, tool dispatch, tool policy, kernel, tools)
-        run: npx vitest run src/canonical-loop src/tool-execution src/tool-policy src/ari-kernel src/tools
+        run: npx vitest run src/canonical-loop src/tool-execution src/tool-policy src/tools

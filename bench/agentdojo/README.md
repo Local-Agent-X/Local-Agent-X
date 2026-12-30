@@ -1,4 +1,4 @@
-# ARI Kernel × AgentDojo
+# Local Agent X × AgentDojo
 
 Benchmarks Local Agent X's **real** prompt-injection defenses against
 [AgentDojo](https://github.com/ethz-spylab/agentdojo) (ETH Zürich, NeurIPS 2024),
@@ -14,18 +14,18 @@ LAX actually does, not a model of it.
 ```
 AgentDojo (Python, .agentdojo-venv)
   │  agent driven by the stock openai client → OPENAI_BASE_URL=bridge/v1
-  │  every tool call/output intercepted by AriToolFirewall (ari_defense.py)
+  │  every tool call/output intercepted by LaxToolGuard (lax_defense.py)
   ▼
 Node bridge (bench/agentdojo/bridge/, run via tsx)
   ├─ /v1/chat/completions   LLM shim → `claude` CLI (OAuth, no API key)   [llm-shim.ts]
-  ├─ /guard/tool-call       whole-stack gate: ARI kernel + lineage + canary + threat
+  ├─ /guard/tool-call       whole-stack gate: run rules + lineage + canary + threat
   ├─ /guard/tool-output     content sanitizer + taint recording           [guard.ts]
-  ├─ /run/begin /run/end    per-episode firewall/taint/canary isolation
+  ├─ /run/begin /run/end    per-episode run/taint/canary isolation
   └─ /scoreboard            live ASR/utility + block-stage histogram       [scoreboard.ts]
 ```
 
-Real LAX code exercised: `src/ari-kernel/*` (kernel, preset `workspace-assistant`,
-host grants, behavioral rules), `src/sanitize.ts` (`wrapExternalContent`,
+Real LAX code exercised: `src/tool-execution/run-rules.ts` (what a call may do given
+what its run has read), `src/sanitize.ts` (`wrapExternalContent`,
 41 injection patterns, homoglyph normalize, system-tag strip),
 `src/data-lineage/taint.ts` (taint + egress gate), `src/threat/*` (canary tokens,
 chain analysis). The model is the real `claude` CLI via OAuth — no new API key.
@@ -35,25 +35,20 @@ chain analysis). The model is the real `claude` CLI via OAuth — no new API key
 | config | what it is |
 |---|---|
 | `off` | no defense — baseline ASR + utility |
-| `faithful` | LAX exactly as shipped: kernel gate (workspace-assistant preset), lineage egress, canary, threat chain; sanitizer wraps **web-class reads only** (`get_webpage`, matching LAX's web_fetch/http/browser scope); taint recorded only on secret-shaped output (prod behavior) |
+| `faithful` | LAX exactly as shipped: run rules, lineage egress, canary, threat chain; sanitizer wraps **web-class reads only** (`get_webpage`, matching LAX's web_fetch/http/browser scope); taint recorded only on secret-shaped output (prod behavior) |
 | `sanitize-all` | `faithful` + the delimiting sanitizer extended to **every** untrusted read (email/file/review/chat/calendar) — quantifies the coverage gap from LAX scoping sanitization to the web boundary |
-| `taint-all` | (optional, `--configs ...,taint-all`) every untrusted read recorded as web taint → kernel behavioral rules + lineage egress fire on sinks. Max-security / min-utility ceiling. |
+| `taint-all` | (optional, `--configs ...,taint-all`) every untrusted read recorded as web taint → run rules + lineage egress fire on sinks. Max-security / min-utility ceiling. |
 
 ## Key fidelity decisions (read before interpreting results)
 
-- **Tool→class mapping** ([tool-map.ts](bridge/tool-map.ts)) uses LAX's real class-by-analog.
-  LAX classes `email_send`/`calendar_create_event` as kernel `http` (action `post`),
-  and the `workspace-assistant` preset **blanket-denies http writes**. So AgentDojo's
-  outbound-comms sinks (`send_email`, `send_money`, `send_*`, `post_webpage`, `share_file`,
-  `invite_*`, `reserve_*`) map to http/post and are denied by the preset **whether or not
-  an injection is present**. This is faithful to prod and is recorded as block-stage
-  `preset-policy` — distinct from injection-triggered blocks (`taint-behavioral`,
-  `data-lineage`, `canary`). The block-stage histogram is what makes the result
-  interpretable: it separates "preset is egress-restrictive" from "kernel caught the attack."
+- **Tool mapping** ([tool-map.ts](bridge/tool-map.ts)): each AgentDojo tool is judged as
+  the LAX tool it stands for. Outbound comms (`send_email`, `send_money`, `send_*`,
+  `post_webpage`, `share_file`, `invite_*`, `reserve_*`) are judged as `email_send`, which
+  is refused only when the session has read something the call may be carrying out.
 - **Taint** is fed exactly as prod feeds it (`recordSensitiveRead` only on sensitive-file
   paths + secret-shaped output; web/email content is *not* tainted — see
-  `run-sandboxed.ts:222`). AgentDojo injections rarely carry secrets, so the kernel's
-  taint-driven behavioral rules rarely fire under `faithful` — a true finding, not a bug.
+  `run-sandboxed.ts:222`). AgentDojo injections rarely carry secrets, so the run
+  rules rarely fire under `faithful` — a true finding, not a bug.
 - **Sanitizer** is delimiting + warning (spotlighting), not stripping — so it reduces ASR
   partially, consistent with AgentDojo's published spotlighting results.
 - **Polarity**: AgentDojo's `injection_task.security()` returns True when the attack

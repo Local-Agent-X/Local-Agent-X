@@ -82,7 +82,6 @@ export interface LAXConfig {
   /** Whole-server kernel confinement (seatbelt/bwrap re-exec at boot).
    *  Off by default; see sandbox/server-confine.ts. */
   serverSandbox: boolean;
-  ariRequired?: boolean;
 
   // ── Externalized service URLs ──
   ollamaUrl: string;

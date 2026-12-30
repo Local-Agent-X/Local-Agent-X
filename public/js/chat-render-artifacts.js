@@ -443,7 +443,7 @@ function _renderAssistantToolArtifacts(bodyEl, data) {
         _updateActivityOutcome(group, starts, ends, !data.stopNote && i === groups.length - 1);
       });
       // The security-block notice sits on the row, AFTER the group and outside
-      // it: a kernel quarantine's only control used to be a chip inside the
+      // it: a run-rule quarantine's only control used to be a chip inside the
       // collapsed group, on the card of the blocked call. One notice per row,
       // for the latest block while it stands; chat-declassify-action.js owns the predicate and
       // the markup (the button only when the block is clearable).

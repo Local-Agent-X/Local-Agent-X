@@ -133,7 +133,7 @@ export type ToolResultStatus = "ok" | "error" | "blocked" | "declined" | "timeou
 
 // The block record + kernel quarantine shapes live in ./types/tool-block.ts;
 // re-exported so consumers keep importing from here.
-export type { BlockLayer, KernelQuarantine, ToolBlockRecord } from "./types/tool-block.js";
+export type { BlockLayer, RunRestriction, ToolBlockRecord } from "./types/tool-block.js";
 export { BLOCK_LAYERS, isBlockLayer } from "./types/tool-block.js";
 import type { BlockLayer } from "./types/tool-block.js";
 

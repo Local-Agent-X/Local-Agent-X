@@ -5,18 +5,20 @@
 // lesson is silent again. Each half is unit-tested where it lives; this is the
 // test that fails if the record and the lookup ever stop agreeing on what
 // "the same failure" is.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
 import { _clearDedupCacheForTests } from "./dedup-cache.js";
 import { _resetKnownFailureNotes } from "./known-failure-note.js";
 import { readToolFailures } from "./tool-usage-telemetry.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import {
   decideLesson, listKnownFailures, recordFailureReview,
 } from "../cognition/cross-session-learning/known-failures.js";
 import { clusterToolFailures } from "../cognition/cross-session-learning/failure-patterns.js";
 import { failureReason } from "../tools/failure-signature.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
+import { classifyStubTools } from "./stub-tool-policy.test-helper.js";
+
+classifyStubTools(["run_stub"]);
 
 const LESSON = "python3 is not on PATH on this computer; python runs the same interpreter.";
 const FAILED: ToolResult = { content: "python3: command not found", isError: true, status: "error" };
@@ -45,8 +47,6 @@ async function call(result: ToolResult, chat: string, run: string): Promise<Tool
 }
 
 describe("a kept lesson reaches the next run that hits the same failure", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
   beforeEach(() => { _clearDedupCacheForTests(); _resetKnownFailureNotes(); });
 
   it("records the failure, stays silent until the lesson is kept, then puts it after the error", async () => {

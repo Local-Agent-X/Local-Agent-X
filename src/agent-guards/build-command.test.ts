@@ -121,7 +121,7 @@ describe("detectBuildCommand", () => {
   // The workspace root holds LAX's OWN package.json + tsconfig.json, so an
   // unconfined walk-up out of an agent app anchors on LAX's TypeScript project.
   // Live incident: a static HTML clone was told `tsc --noEmit` had failed on
-  // src/ari-kernel/grants.ts, a file the agent had never opened.
+  // src/security/rules.ts, a file the agent had never opened.
   describe("workspace app confinement", () => {
     // The agent's REAL workspace dir, as build-verify passes it in. The ceiling
     // is anchored to THIS root, not to the `workspace/apps/<x>` path shape.

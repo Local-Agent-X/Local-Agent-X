@@ -70,7 +70,7 @@ export async function isServerRunning(): Promise<boolean> {
 }
 
 // 60s ceiling. Cold server boot on a fresh Mac install legitimately takes
-// 15-30s (tsx cold start + ari kernel + sqlite migrations + ollama daemon
+// 15-30s (tsx cold start + sqlite migrations + ollama daemon
 // check + mxbai-embed-large pull on first run + MCP filesystem connect).
 // Renderer-side retry (did-fail-load handler in createWindow) is the
 // actual fix for the chrome-error race; this bump removes the noisy

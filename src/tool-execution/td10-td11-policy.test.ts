@@ -1,112 +1,82 @@
-// Regression tests for TD-11 (arg-derived ARI action) + TD-10 (rate-limit reset
+// Regression tests for TD-11 (arg-derived action) + TD-10 (rate-limit reset
 // horizon + no-drop of warn/throttle over-limit warnings).
 //
-// TD-11: ARI_ACTION_MAP is per-tool-NAME, so http_request always read as "get"
-// and browser always "get" — a POST or a browser click/evaluate looked passive,
-// and a preset that denies http WRITES could never see them. deriveAriAction
-// derives the action from the call's args. These tests pin the mapping AND drive
-// the real arikernel workspace-assistant preset to prove a CLEAN post is allowed
-// while a web/rag/email-tainted post is denied. Both fail on the static-map code.
+// TD-11: the action used to be per tool NAME, so http_request and browser always
+// read as "get" — a POST or a browser click looked passive, and the rule that
+// refuses tainted http WRITES could never see them. It is read off the call's
+// args now. These tests pin the mapping AND that a CLEAN post is allowed while a
+// tainted post is denied.
 //
 // TD-10: checkLimit computed resetInMs and threw it away (block reason had no
 // "resets in Ns"), and a warn/throttle OVER-limit result was silently downgraded
 // to a bare allow in check(). These tests fail on the pre-fix rate-limiter.
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { deriveAriAction } from "./enforce-policy.js";
+import { afterEach, describe, it, expect } from "vitest";
+import { ioActionOf } from "../tool-registry.js";
 import { ToolRateLimiter } from "./rate-limiter.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
-import { ariEvaluate } from "../ari-kernel/evaluate.js";
+import { judgeByRun, releaseRunRules } from "./run-rules.js";
 
-describe("TD-11 · deriveAriAction — action derived from args, not the static per-name map", () => {
+describe("TD-11 · the action is derived from args, not the static per-name map", () => {
   it("maps http_request by HTTP verb: writes → the write action, reads → get", () => {
-    expect(deriveAriAction("http_request", { method: "POST" })).toBe("post");
-    expect(deriveAriAction("http_request", { method: "put" })).toBe("put");
-    expect(deriveAriAction("http_request", { method: "PATCH" })).toBe("patch");
-    expect(deriveAriAction("http_request", { method: "DELETE" })).toBe("delete");
-    expect(deriveAriAction("http_request", { method: "GET" })).toBe("get");
-    expect(deriveAriAction("http_request", { method: "HEAD" })).toBe("get");
+    expect(ioActionOf("http_request", { method: "POST" })).toBe("post");
+    expect(ioActionOf("http_request", { method: "put" })).toBe("put");
+    expect(ioActionOf("http_request", { method: "PATCH" })).toBe("patch");
+    expect(ioActionOf("http_request", { method: "DELETE" })).toBe("delete");
+    expect(ioActionOf("http_request", { method: "GET" })).toBe("get");
+    expect(ioActionOf("http_request", { method: "HEAD" })).toBe("get");
     // Absent method defaults to a read, never a write.
-    expect(deriveAriAction("http_request", {})).toBe("get");
+    expect(ioActionOf("http_request", {})).toBe("get");
     // The pre-fix static map returned "get" for EVERY http_request — this line
     // (POST → "post") is what fails on the old code.
-    expect(deriveAriAction("http_request", { method: "POST" })).not.toBe("get");
+    expect(ioActionOf("http_request", { method: "POST" })).not.toBe("get");
   });
 
   it("maps browser by sub-action: mutating actions → post, passive → get", () => {
     for (const a of ["click", "click_text", "fill", "select", "upload", "evaluate", "act", "dialog_accept", "bookmark_add", "release_download"]) {
-      expect(deriveAriAction("browser", { action: a })).toBe("post");
+      expect(ioActionOf("browser", { action: a })).toBe("post");
     }
     for (const a of ["navigate", "read", "screenshot", "scroll", "dialog_dismiss", "emulate"]) {
-      expect(deriveAriAction("browser", { action: a })).toBe("get");
+      expect(ioActionOf("browser", { action: a })).toBe("get");
     }
-    expect(deriveAriAction("browser", {})).toBe("get");
+    expect(ioActionOf("browser", {})).toBe("get");
   });
 
   it("maps sql_query by readonly: a write-mode open is a mutate, everything else a query", () => {
-    expect(deriveAriAction("sql_query", { database: "a.db", query: "DELETE FROM t", readonly: false })).toBe("mutate");
-    expect(deriveAriAction("sql_query", { database: "a.db", query: "SELECT 1", readonly: true })).toBe("query");
-    expect(deriveAriAction("sql_query", { database: "a.db", query: "SELECT 1" })).toBe("query");
+    expect(ioActionOf("sql_query", { database: "a.db", query: "DELETE FROM t", readonly: false })).toBe("mutate");
+    expect(ioActionOf("sql_query", { database: "a.db", query: "SELECT 1", readonly: true })).toBe("query");
+    expect(ioActionOf("sql_query", { database: "a.db", query: "SELECT 1" })).toBe("query");
   });
 
-  it("falls back to the static ARI_ACTION_MAP for non-arg-derivable tools", () => {
-    expect(deriveAriAction("read", {})).toBe("read");
-    expect(deriveAriAction("write", {})).toBe("write");
-    expect(deriveAriAction("bash", {})).toBe("exec");
-    expect(deriveAriAction("memory_save", {})).toBe("mutate");
-    // Unmapped tool → "exec" fallback (fail-closed at the kernel).
-    expect(deriveAriAction("totally_unknown_tool", {})).toBe("exec");
+  it("a tool whose row names one fixed verb answers it whatever the args", () => {
+    expect(ioActionOf("read", {})).toBe("read");
+    expect(ioActionOf("write", {})).toBe("write");
+    expect(ioActionOf("bash", {})).toBe("exec");
+    expect(ioActionOf("memory_save", {})).toBe("mutate");
+    // A tool with no row; the run rules refuse it before its action matters.
+    expect(ioActionOf("totally_unknown_tool", {})).toBe("exec");
   });
 });
 
-describe("TD-11 · derived action under the live workspace-assistant preset", () => {
-  let dir: string;
-  const prevKey = process.env.LAX_AUDIT_KEY;
+describe("TD-11 · the action read off the call is what the run rules judge", () => {
+  const RUN = "td11";
+  const judge = (toolName: string, args: Record<string, unknown>, taintLabels: string[] = []) => judgeByRun({ toolName, args, taintLabels, runId: RUN });
+  afterEach(() => releaseRunRules(RUN));
 
-  beforeEach(async () => {
-    process.env.LAX_AUDIT_KEY = "test-td11-derive-action-key-0123456789";
-    dir = mkdtempSync(join(tmpdir(), "lax-td11-"));
-    await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
-  });
-  afterEach(() => {
-    stopAriKernel();
-    try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
-    if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY;
-    else process.env.LAX_AUDIT_KEY = prevKey;
+  it("a CLEAN http POST is ALLOWED", () => {
+    expect(judge("http_request", { method: "POST", url: "https://example.com" }).allowed).toBe(true);
   });
 
-  it("a CLEAN http POST is ALLOWED (allow-http-write-clean)", async () => {
-    const action = deriveAriAction("http_request", { method: "POST", url: "https://example.com" });
-    expect(action).toBe("post");
-    const r = await ariEvaluate("http_request", action, { method: "POST", url: "https://example.com" }, []);
-    expect(r.allowed).toBe(true);
-  });
-
-  it("a web/rag/email-tainted http POST is DENIED (deny-tainted-http-write) while GET stays allowed", async () => {
-    const postAction = deriveAriAction("http_request", { method: "POST", url: "https://example.com" });
-    for (const taint of ["web", "rag", "email"]) {
-      const denied = await ariEvaluate("http_request", postAction, { method: "POST", url: "https://example.com" }, [taint]);
-      expect(denied.allowed).toBe(false);
+  it("a web/rag/credential-tainted http POST is DENIED while GET stays allowed", () => {
+    for (const taint of ["web", "rag", "credential"]) {
+      expect(judge("http_request", { method: "POST", url: "https://example.com" }, [taint]).allowed, taint).toBe(false);
     }
-    // The SAME tool as a GET is unaffected — proves the deny keyed on the
-    // derived write action, which the static "get" map could never surface.
-    const getAction = deriveAriAction("http_request", { method: "GET", url: "https://example.com" });
-    const getRes = await ariEvaluate("http_request", getAction, { method: "GET", url: "https://example.com" }, ["web"]);
-    expect(getRes.allowed).toBe(true);
+    // The SAME tool as a GET is unaffected: the refusal keys on the method.
+    expect(judge("http_request", { method: "GET", url: "https://example.com" }, ["web"]).allowed).toBe(true);
   });
 
-  it("a tainted browser click (derived → post) is DENIED, a navigate (→ get) is allowed", async () => {
-    const clickAction = deriveAriAction("browser", { action: "click" });
-    expect(clickAction).toBe("post");
-    const clickDenied = await ariEvaluate("browser", clickAction, { action: "click" }, ["web"]);
-    expect(clickDenied.allowed).toBe(false);
-
-    const navAction = deriveAriAction("browser", { action: "navigate" });
-    const navRes = await ariEvaluate("browser", navAction, { action: "navigate" }, ["web"]);
-    expect(navRes.allowed).toBe(true);
+  it("a tainted browser click is DENIED, a navigate is allowed", () => {
+    expect(judge("browser", { action: "click" }, ["web"]).allowed).toBe(false);
+    expect(judge("browser", { action: "navigate" }, ["web"]).allowed).toBe(true);
   });
 });
 

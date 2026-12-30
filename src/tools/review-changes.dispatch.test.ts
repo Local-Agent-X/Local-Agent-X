@@ -2,19 +2,17 @@
 // session and request it reviews come from the trusted stamps its policy row
 // declares (reads: session, operation), never from the model's arguments, and it
 // reads the real rollback store the file tools capture into.
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, afterAll } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { captureBeforeCall, recordCapture } from "../autonomy/rollback.js";
 import { dispatchOne } from "../tool-execution/dispatch-one.test-helper.js";
 import { reviewChangesTool } from "./review-changes.js";
 
 // Inside the home directory: the paths a write (and this review's read gate) may reach.
 const dir = mkdtempSync(join(homedir(), "lax-review-dispatch-"));
-beforeAll(() => setAriRequired(false));
-afterAll(() => { setAriRequired(true); rmSync(dir, { recursive: true, force: true }); });
+afterAll(() => { rmSync(dir, { recursive: true, force: true }); });
 
 let n = 0;
 const uniq = (s: string): string => `${s}-${Date.now().toString(36)}-${n++}`;

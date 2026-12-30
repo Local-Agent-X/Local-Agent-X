@@ -7,7 +7,7 @@
 
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { getTaintSummary } from "../data-lineage/index.js";
-import { readKernelQuarantine } from "../ari-kernel/index.js";
+import { runRestriction } from "../tool-execution/run-rules.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 
 export const showUnblockControlTool: ToolDefinition = {
@@ -33,21 +33,21 @@ export const showUnblockControlTool: ToolDefinition = {
       };
     }
 
-    const q = readKernelQuarantine(opId, false);
-    if (q) {
+    const held = runRestriction(opId);
+    if (held) {
       return {
         content:
-          `Ari has this turn in restricted mode since ${q.restrictedAt} (${q.rule ?? q.trigger}: ${q.reason}). ` +
-          "No session taint is involved, so there is no control to show and nothing for the user to clear: the kernel run state belongs to this turn and the next user message starts clean. " +
+          `This turn has been held to reading since ${held.restrictedAt} (${held.reason}). ` +
+          "No session taint is involved, so there is no control to show and nothing for the user to clear: it belongs to this turn and the next user message starts clean. " +
           "Report what was refused and end the turn.",
         status: "ok",
-        metadata: { layer: "quarantine-notice", rule: q.rule ?? q.trigger, trigger: "restricted", scope: "operation", quarantine: q },
+        metadata: { layer: "quarantine-notice", trigger: "restricted", scope: "operation", quarantine: held },
       };
     }
 
     return {
       content:
-        "Nothing is blocked in this session: no sensitive-read taint is recorded and this turn's kernel run state is clean. " +
+        "Nothing is blocked in this session: no sensitive-read taint is recorded and this turn is not held to reading. " +
         "There is no control to show. If a call was refused earlier, it was scoped to that turn — retry it now.",
     };
   },

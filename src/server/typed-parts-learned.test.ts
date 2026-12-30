@@ -90,7 +90,6 @@ const { _resetInjectQueues } = await import("../agent-loop/inject-queue.js");
 const { getTurnRegistry, hasActiveTurn, releaseTurn } = await import("../session/turn-lock.js");
 const { handleChatRoutes } = await import("../routes/chat.js");
 const { getApprovalManager } = await import("../approval-manager.js");
-const { setAriRequired } = await import("../ari-kernel/state.js");
 const { describeMemoryPromotionRequest, promotionContextFromToolArgs } = await import("../memory/promotion-gate.js");
 const { requireApprovalPhase } = await import("../tool-execution/require-approval.js");
 
@@ -141,7 +140,6 @@ beforeEach(() => {
   asked.length = 0;
   found = {};
   quotes = null;
-  setAriRequired(false);
   turn.during = quoteInTurn;
   turn.messages.length = 0;
   turn.reply = "Noted. I will be done with it by 5pm today.";
@@ -153,7 +151,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  setAriRequired(true);
   getApprovalManager().clearSession(chat);
   _resetInjectQueues();
   resetSession(chat);

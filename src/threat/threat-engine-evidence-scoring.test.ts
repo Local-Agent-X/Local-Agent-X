@@ -47,7 +47,7 @@ describe("ThreatEngine — evidence-only scoring", () => {
     expect(audited[0].decision).toBe("allow");
   });
 
-  it("a block from another security layer is audited but never scored", () => {
+  it("a block from another security layer is never scored", () => {
     const engine = freshEngine();
 
     for (let i = 0; i < 5; i++) {
@@ -57,11 +57,7 @@ describe("ThreatEngine — evidence-only scoring", () => {
     expect(engine.scorer.getEvents().some(e => e.type === "security_block")).toBe(false);
     expect(engine.scorer.getRawLoad()).toBe(0);
     expect(engine.isRestricted()).toBe(false);
-
-    // The enforcement record is preserved.
-    const blocked = engine.audit.getRecent(200).filter(e => e.event === "tool_blocked");
-    expect(blocked.length).toBe(5);
-    expect(blocked[0].decision).toBe("block");
+    // The call's own record is the dispatcher's (tool-execution/call-audit.test.ts).
   });
 
   it("genuine payload evidence still scores: credentials in a tool result", () => {

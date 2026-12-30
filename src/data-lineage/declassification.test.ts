@@ -6,7 +6,7 @@ import {
   recordSensitiveRead,
   checkEgressTaint,
   clearSessionTaint,
-  getKernelTaintSources,
+  getTaintLabels,
   checkEgressTaintWithPayload,
   declassifySession,
   declassifyTaintSource,
@@ -91,7 +91,7 @@ describe("declassification — deliberate, audited untaint (T2)", () => {
 
     // Secret-derived taint remains → egress STILL blocked.
     expect(checkEgressTaint(sid).blocked).toBe(true);
-    expect(getKernelTaintSources(sid)).toEqual(["credential"]);
+    expect(getTaintLabels(sid)).toEqual(["credential"]);
 
     // Now release the secret too → clean.
     declassifyTaintSource(sid, "secret", { reason: "secret rotated", authorizedBy: "user" });

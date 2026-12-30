@@ -1,11 +1,11 @@
 // ToolRisk — autonomy risk classification for tool calls.
 //
-// Orthogonal to TOOL_CLASS_MAP in ari-kernel: that map answers "does the
-// kernel need to defend this?". This one answers "if this fires without
+// Orthogonal to a tool's class (tool-registry.ts ioClassOf): that says what
+// the tool reaches. This one answers "if this fires without
 // asking, what does the USER stand to lose?". The profile gate consumes
 // classifyToolRisk(name) and asks profiles.decide() to gate the call.
 //
-// Both maps are derived projections of the single TOOLS record in
+// Both are derived projections of the single TOOLS record in
 // src/tool-registry.ts. The "twin-map drift" that used to require a
 // runtime audit (auditRiskCoverage) is now a compile-time impossibility —
 // the registry entry type requires both fields per tool.
@@ -27,7 +27,7 @@ const _seenUnclassified = new Set<string>();
 // Fail-safe: unmapped tools fall back to "shell" — most-restrictive
 // non-destructive tier short of a real-world communication / money move.
 // Reaching the fallback means a new tool was registered without being
-// added to TOOLS in src/tool-registry.ts; the boot-time kernel coverage
+// added to TOOLS in src/tool-registry.ts; the build-time tool-registration
 // audit catches that case first.
 export function classifyToolRisk(toolName: string): ToolRisk {
   const risk = TOOL_RISK[toolName];

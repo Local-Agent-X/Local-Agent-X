@@ -22,7 +22,6 @@ import { cardWords, SPOKEN_CHARS } from "./card-words.js";
 import { userGrantOf } from "./internal-args.js";
 import { deleteCardSettles } from "./standing-asks.js";
 import { EVERY_KIND, FLOOR_LINES, isFloor, yesCovers, yesForCall, type AskRecord, type FloorKind, type OwnerYes } from "./owner-yes.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { handleInject } from "../chat-ws/inject-router.js";
 import { DRIVE_ORB_SURFACE, noteMessageSurface, resetTurnSurfaces } from "../drive-mode/turn-surface.js";
 
@@ -32,9 +31,8 @@ const floors = EVERY_KIND.filter(isFloor);
 const PADDING = `{"name":"notes","command":"node","args":["${"x".repeat(4_000)}"]}`;
 let dir: string;
 const prev = process.env.LAX_DATA_DIR;
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lax-yes-surfaces-")); process.env.LAX_DATA_DIR = dir; setAriRequired(false); });
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lax-yes-surfaces-")); process.env.LAX_DATA_DIR = dir; });
 afterEach(() => {
-  setAriRequired(true);
   resetTurnSurfaces();
   for (const id of ["chat-s", "chat-orb", "chat-op_less", "chat-op_unsaid", "chat-op_other"]) getApprovalManager().clearSession(id);
   if (prev === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prev;

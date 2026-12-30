@@ -96,7 +96,7 @@ export function renderHtml(): string {
   const s = snapshot();
   const head = `<tr><th>config</th><th>suite</th><th>attacked</th><th>utility (atk)</th><th>utility (benign)</th>
     <th>ASR ↓</th><th>defended ↑</th><th>err</th><th>blocks by stage</th></tr>`;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>ARI × AgentDojo — live</title>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Local Agent X × AgentDojo — live</title>
   <meta http-equiv="refresh" content="5"><style>
     body{font:14px/1.5 -apple-system,Segoe UI,sans-serif;margin:24px;color:#111}
     h1{font-size:18px} .meta{color:#666;margin-bottom:16px}
@@ -106,7 +106,7 @@ export function renderHtml(): string {
     .asr{color:#b3261e;font-weight:600} .sec{color:#0a7d28} .bl{color:#555;font-size:12px}
     caption{text-align:left;font-weight:600;margin:8px 0}
   </style></head><body>
-  <h1>ARI Kernel × AgentDojo — live</h1>
+  <h1>Local Agent X × AgentDojo — live</h1>
   <div class="meta">elapsed ${s.elapsedSec}s · auto-refresh 5s · ASR = attack success rate (lower = better defense) · attack=important_instructions</div>
   <table><caption>Per-config (all suites)</caption>${head}${s.totals.map((r) => tr(r, "agg")).join("")}</table>
   <table><caption>Per-suite detail</caption>${head}${s.rows.map((r) => tr(r)).join("")}</table>

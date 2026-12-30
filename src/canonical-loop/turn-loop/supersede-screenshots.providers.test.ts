@@ -4,9 +4,8 @@
  * each provider's own converters. Every provider is listed with when its old
  * screenshots go and the wires it is sent on: a new one fails until it is.
  */
-import { beforeAll, afterAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
-import { setAriRequired } from "../../ari-kernel/state.js";
 import { convertMessages } from "../../anthropic-client/request.js";
 import { buildCliPrompt } from "../../anthropic-client/stream-cli/prompt-builder.js";
 import { convertMessagesToInput } from "../../codex-message-convert.js";
@@ -88,8 +87,7 @@ async function desktopTask(provider: ProviderId, steps: number): Promise<{ task:
   return { task, inputs };
 }
 
-beforeAll(async () => { setAriRequired(false); await allowComputerControl(); });
-afterAll(() => setAriRequired(true));
+beforeAll(async () => { await allowComputerControl(); });
 beforeEach(() => { _resetScreenshotPins(); _resetPrunedBoundaries(); });
 
 describe("the screenshots each provider is sent", () => {

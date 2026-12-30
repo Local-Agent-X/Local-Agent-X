@@ -8,7 +8,7 @@ import {
   clearSessionTaint,
   isSensitivePath,
   isSensitiveAttachmentPath,
-  getKernelTaintSources,
+  getTaintLabels,
   propagateTaint,
 } from "./index.js";
 
@@ -325,8 +325,8 @@ describe("sticky session taint — no decay window", () => {
 
     // Sticky semantics: the session is STILL tainted; egress stays blocked.
     expect(checkEgressTaint("sticky-session").blocked).toBe(true);
-    // And the kernel still receives the taint source.
-    expect(getKernelTaintSources("sticky-session")).toContain("credential");
+    // And the run rules still receive the taint source.
+    expect(getTaintLabels("sticky-session")).toContain("credential");
   });
 
   it("propagated taint also persists past the old window", () => {

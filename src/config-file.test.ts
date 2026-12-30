@@ -69,6 +69,15 @@ describe("patchConfigFile", () => {
   });
 });
 
+describe("a key an earlier version wrote", () => {
+  it("does not stop the config loading, nor reach the running config", () => {
+    writeFileSync(configPath, JSON.stringify({ port: 7100, ariRequired: false }));
+    const config = loadConfig() as unknown as Record<string, unknown>;
+    expect(config.port).toBe(7100);
+    expect(config).not.toHaveProperty("ariRequired");
+  });
+});
+
 describe("configuredOllamaUrl", () => {
   it("is the default with nothing configured", () => {
     expect(configuredOllamaUrl()).toBe("http://127.0.0.1:11434");

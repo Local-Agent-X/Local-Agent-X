@@ -1,9 +1,9 @@
-import type { KernelClass, ToolRisk } from "../tool-registry.js";
+import type { IoClass, ToolRisk } from "../tool-registry.js";
 
 export interface ActivePluginToolMetadata {
   ownerId: string;
   activationToken: symbol;
-  kernel: KernelClass;
+  io: IoClass;
   risk: ToolRisk;
 }
 

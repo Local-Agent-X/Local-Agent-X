@@ -3,7 +3,7 @@
 // every message the pipeline emits carries its status, every reader takes the
 // carry over the header, and the layer names the chat keys on are the ones the
 // gates can produce.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import fg from "fast-glob";
@@ -11,7 +11,6 @@ import ts from "typescript";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { BLOCK_LAYERS, type ToolDefinition, type ToolResult } from "../types.js";
 import { blocked, ok } from "../tools/result-helpers.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { _clearDedupCacheForTests } from "./dedup-cache.js";
 import { executeToolCalls } from "./execute-tool.js";
 import { markDryRunSession, unmarkDryRunSession } from "./resolve-tool.js";
@@ -33,8 +32,6 @@ function stub(name: string, result: ToolResult): ToolDefinition {
 }
 
 describe("every tool message the pipeline emits carries its status", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
 
   async function dispatch(tool: ToolDefinition, opts: { sessionId?: string; priorMessages?: ChatCompletionMessageParam[] } = {}) {
     _clearDedupCacheForTests();
@@ -131,8 +128,6 @@ describe("readers take the carry, and the header only for a row written before i
 // one refused and the breaker groups by it. "unknown" is for a refusal with
 // no owner at all.
 describe("a plugin tool's refusal is attributed to the plugin", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
 
   // The audit phase's attribution seam, driven directly: a plugin tool's
   // own refusal goes through the shell-class gates in a full dispatch, which
@@ -140,7 +135,7 @@ describe("a plugin tool's refusal is attributed to the plugin", () => {
   it("at the audit phase: layer plugin, with the owner's id on the record and the metadata", async () => {
     const { attributePluginRefusal } = await import("./audit-tool-call.js");
     const token = Symbol("weather-plugin");
-    activatePluginToolMetadata("weather_lookup", { ownerId: "weather-plugin", activationToken: token, kernel: "shell", risk: "shell" });
+    activatePluginToolMetadata("weather_lookup", { ownerId: "weather-plugin", activationToken: token, io: "shell", risk: "shell" });
     try {
       const refusal = { content: "nope: quota exceeded", isError: true, status: "blocked", metadata: { recovery: "" } } as unknown as ToolResult;
       const ctx = { tc: { id: "c-plugin", name: "weather_lookup", arguments: "{}" }, result: refusal } as unknown as ToolCallContext;

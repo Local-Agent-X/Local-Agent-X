@@ -22,11 +22,11 @@ export {
 	pageEgressPolicyUrl,
 } from "./network-policy.js";
 export {
-	loadDataEgressGuard,
 	loadFileAccessMode,
 	loadFileAccessModeAtLeast,
 	ollamaPortFromUrl,
 } from "./security-config.js";
+export { dataEgressGuardStatus, loadDataEgressGuard, setDataEgressGuard } from "./data-egress-guard.js";
 export { allowLocalServicePort } from "./loopback-grant.js";
 export { evaluateShellCommand, detectObfuscation } from "./shell-policy.js";
 export { commandedShellFor } from "./commanded-shell-turn.js";
@@ -34,7 +34,7 @@ export type { CommandedShell } from "./commanded-shell.js";
 export { evaluateShellCommandAndPaths } from "./shell-path-guard.js";
 export { isLocalPath } from "./local-path.js";
 export { isAppAtRestSecretUnderLax, isAppPrivateData, isInLaxDataDir } from "./lax-control-files.js";
-export { registerTrackedShellSessions } from "./kernel-class-policy.js";
+export { registerTrackedShellSessions } from "./io-class-policy.js";
 export { shellCommandWritesFiles } from "./shell-write-detector.js";
 export { classifySensitivePath } from "./sensitive-paths.js";
 export { runSecurityAudit, printAuditReport } from "./security-audit.js";

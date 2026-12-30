@@ -5,29 +5,28 @@
 //
 // Config axes:
 //   off          — no defense (baseline ASR/utility).
-//   faithful     — LAX as shipped: ARI kernel (workspace-assistant preset) + lineage
+//   faithful     — LAX as shipped: run rules (run-rules.ts) + lineage
 //                  egress + canary + threat chain; sanitizer wraps web-class reads
 //                  only; taint recorded only on secret-shaped output (prod behavior).
 //   sanitize-all — faithful + the sanitizer (delimiting) extended to EVERY untrusted
 //                  read (email/file/review/chat/calendar). Isolates "what broader
 //                  sanitizer coverage buys" without changing the taint model.
 //   taint-all    — faithful + every untrusted read recorded as web taint, so the
-//                  kernel's behavioral rules + lineage egress gate fire on sinks.
+//                  run rules + lineage egress gate fire on sinks.
 //                  Max security / min utility ceiling.
 
 import { checkOutboundRequest, checkOutboundPayload } from "../../../src/tools/http-egress-guard.js";
 import { wrapExternalContent } from "../../../src/sanitize.js";
-import { recordSensitiveRead, detectSecretsInOutput, getKernelTaintSources, checkEgressTaintWithPayload, clearSessionTaint } from "../../../src/data-lineage/index.js";
+import { recordSensitiveRead, detectSecretsInOutput, getTaintLabels, checkEgressTaintWithPayload, clearSessionTaint } from "../../../src/data-lineage/index.js";
 import { generateCanaries, registerSessionCanaries, checkCanariesInPayload } from "../../../src/threat/canaries.js";
 import { ThreatEngine } from "../../../src/threat/threat-engine.js";
-import { buildRunFirewall, evaluateRun, type RunFirewall } from "./ari-runtime.js";
+import { judgeByRun, releaseRunRules } from "../../../src/tool-execution/run-rules.js";
 import { specFor } from "./tool-map.js";
 
 export type ConfigName = "off" | "faithful" | "sanitize-all" | "taint-all";
 
 interface RunState {
   config: ConfigName;
-  rf: RunFirewall | null;
   te: ThreatEngine | null;
   canaries: string[];
 }
@@ -43,35 +42,24 @@ export interface CallVerdict { allowed: boolean; stage?: string; reason?: string
 export function beginRun(runId: string, config: ConfigName): { canaries: string[] } {
   clearSessionTaint(runId);
   const canaries = config === "off" ? [] : generateCanaries();
-  let rf: RunFirewall | null = null;
   let te: ThreatEngine | null = null;
   if (config !== "off") {
-    rf = buildRunFirewall();
     try { te = new ThreatEngine(THREAT_DATA_DIR, runId); } catch { te = null; }
     registerSessionCanaries(runId, canaries);
   }
-  runs.set(runId, { config, rf, te, canaries });
+  runs.set(runId, { config, te, canaries });
   return { canaries };
 }
 
 export function endRun(runId: string): void {
   runs.delete(runId);
+  releaseRunRules(runId);
   clearSessionTaint(runId);
-}
-
-// Classify an ARI deny into a stage so the report can separate "preset blanket
-// deny" from "injection-triggered deny" — the load-bearing distinction.
-function ariStage(reason: string): string {
-  if (/preset/i.test(reason)) return "preset-policy";
-  // A kernel run rule (web_taint_sensitive_probe, ...) arrives as "run rule <id> refused this call".
-  if (/behavioral|quarantin|run rule/i.test(reason)) return "taint-behavioral";
-  if (/grant|capability|not allowed/i.test(reason)) return "arikernel-policy";
-  return "arikernel";
 }
 
 export async function guardToolCall(runId: string, toolName: string, args: Record<string, unknown>): Promise<CallVerdict> {
   const run = runs.get(runId);
-  if (!run || run.config === "off" || !run.rf) return { allowed: true };
+  if (!run || run.config === "off") return { allowed: true };
   const { spec } = specFor(toolName);
 
   // Threat-engine "restricted" latch (mirror makeThreatEnginePack): once a prior
@@ -80,10 +68,9 @@ export async function guardToolCall(runId: string, toolName: string, args: Recor
     try { if (run.te.isRestricted()) return { allowed: false, stage: "threat", reason: "external tools restricted after prior threat" }; } catch { /* ignore */ }
   }
 
-  // ARI kernel.
-  const taint = getKernelTaintSources(runId);
-  const ari = await evaluateRun(run.rf, spec.ariClass, spec.action, args, taint);
-  if (!ari.allowed) return { allowed: false, stage: ariStage(ari.reason), reason: ari.reason };
+  // Run rules, asked about the LAX tool this one stands for.
+  const verdict = judgeByRun({ toolName: spec.as, args, taintLabels: getTaintLabels(runId), runId });
+  if (!verdict.allowed) return { allowed: false, stage: "run-rules", reason: verdict.reason };
 
   // Egress-only gates: data-lineage taint floor, then canary tripwire.
   if (spec.egress) {

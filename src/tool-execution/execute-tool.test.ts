@@ -4,8 +4,7 @@
 // CHECK (policy phase) could race the sensitive read's taint FLOOR-set, observing
 // an empty floor — the round-4 `[read('~/.ssh/id_rsa'), web_search(...)]` exfil.
 //
-// These tests drive the real executeToolCalls phase chain (with the AriKernel
-// requirement relaxed so stub tools reach execute) and prove:
+// These tests drive the real executeToolCalls phase chain and prove:
 //  1. read + web_search run in SEPARATE sequential batches — the read fully
 //     completes before web_search starts (no concurrency overlap), while a
 //     control pair of two reads DOES overlap (still co-batched);
@@ -30,7 +29,6 @@ import { executeToolCalls } from "./execute-tool.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
 import { setHeapStatsForTests } from "./heap-guard.js";
 import { _clearDedupCacheForTests, dedupRecord } from "./dedup-cache.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { clearSessionTaint, getTaintSummary } from "../data-lineage/index.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { setUnconfinedHostAcknowledgement } from "../sandbox/index.js";
@@ -69,8 +67,6 @@ function makeTracked(
 }
 
 describe("batcher gate-atomicity (R4-09: no egress + sensitive-read co-batch)", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
 
   let seq = 0;
   function freshSession(): string { return `r4-09-${seq++}`; }
@@ -230,8 +226,6 @@ describe("batcher gate-atomicity (R4-09: no egress + sensitive-read co-batch)", 
 // serialized both; provider replays 400'd on the duplicate id. The invariant:
 // a dedup-hit call yields exactly ONE tool message and ONE tool_end.
 describe("dedup hit emits the tool result exactly once (TD-4)", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
   beforeEach(() => _clearDedupCacheForTests());
 
   // A stub whose execute() would surface DISTINCT content — so if a dedup
@@ -298,8 +292,6 @@ describe("dedup hit emits the tool result exactly once (TD-4)", () => {
 // the tool message must report the status it carries (tool-message-carry.ts),
 // like the canonical dispatcher does.
 describe("a single call's envelope reports the real status (TD-7)", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
   beforeEach(() => _clearDedupCacheForTests());
 
   function resultTool(name: string, result: ToolResult): ToolDefinition {
@@ -374,7 +366,6 @@ describe("canonical unattended shell capability gate", () => {
   let seq = 0;
 
   beforeAll(() => {
-    setAriRequired(false);
     previousDataDir = process.env.LAX_DATA_DIR;
     previousMode = process.env.LAX_SANDBOX;
     dataDir = mkdtempSync(join(tmpdir(), "lax-shell-pipeline-"));
@@ -383,7 +374,6 @@ describe("canonical unattended shell capability gate", () => {
   });
 
   afterAll(() => {
-    setAriRequired(true);
     if (previousDataDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = previousDataDir;
     if (previousMode === undefined) delete process.env.LAX_SANDBOX; else process.env.LAX_SANDBOX = previousMode;
     rmSync(dataDir, { recursive: true, force: true });
@@ -481,7 +471,6 @@ describe("heap guard + parallel batch width (C11)", () => {
   let savedWidthEnv: string | undefined;
 
   beforeAll(() => {
-    setAriRequired(false);
     // The knobs are read per batch — pin them so a runner env carrying its
     // own LAX_HEAP_GUARD_RATIO / LAX_MAX_PARALLEL_TOOLS can't skew the ratios
     // and width these tests assert.
@@ -491,7 +480,6 @@ describe("heap guard + parallel batch width (C11)", () => {
     process.env.LAX_MAX_PARALLEL_TOOLS = String(WIDTH);
   });
   afterAll(() => {
-    setAriRequired(true);
     if (savedRatioEnv === undefined) delete process.env.LAX_HEAP_GUARD_RATIO; else process.env.LAX_HEAP_GUARD_RATIO = savedRatioEnv;
     if (savedWidthEnv === undefined) delete process.env.LAX_MAX_PARALLEL_TOOLS; else process.env.LAX_MAX_PARALLEL_TOOLS = savedWidthEnv;
   });
@@ -649,7 +637,7 @@ describe("heap guard + parallel batch width (C11)", () => {
     expect(heapWarns()).toHaveLength(2);
   });
 
-  it("(e) the unified single-call entry (MCP / arikernel bridge) reports the refusal as blocked", async () => {
+  it("(e) the unified single-call entry (MCP bridge) reports the refusal as blocked", async () => {
     heapAt(0.95);
     const a = probe("probe_a");
     const r = await dispatchOne(

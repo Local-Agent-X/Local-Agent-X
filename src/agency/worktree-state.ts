@@ -55,7 +55,7 @@ export function getWorktreeRepoRoot(name: string): string | undefined {
  * `npm ci` installs, so it must trigger an isolated real install instead of
  * letting the write pass through the shared node_modules junction into the
  * parent repo. Matches on basename so nested workspace manifests
- * (e.g. packages/arikernel/package.json) count too, in any case: where the
+ * (e.g. packages/api/package.json) count too, in any case: where the
  * file system ignores it, npm reads `Package.json` as the manifest.
  */
 export function changedFilesTouchDeps(files: string[]): boolean {

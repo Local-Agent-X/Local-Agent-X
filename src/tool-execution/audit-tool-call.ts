@@ -77,6 +77,7 @@ async function evaluateThreat(ctx: ToolCallContext): Promise<void> {
     approvedByUser: ctx.approvedByUser === true,
     approvedInCommand: ctx.approvedInCommand === true,
   });
+  ctx.threatReading = threat;
   if (threat.blocked) {
     ctx.result = {
       content: threatBlockMessage(threat.reason),
@@ -162,7 +163,7 @@ function recordDeliveredSighting(ctx: ToolCallContext): void {
 // overflowed the window inside one step (2026-09-08), where compaction cannot
 // help. The model is reached the same way every canonical-loop seam reaches
 // it — the op the call belongs to (ctx.operationId -> op-store) through
-// resolveOpModel. Dispatches with no op (MCP bridge, ari-kernel, tests) and
+// resolveOpModel. Dispatches with no op (MCP bridge, tests) and
 // ops whose model cannot be resolved keep the default cap.
 //
 // Provenance rule, shared with the openai-compat preflight and build-input's

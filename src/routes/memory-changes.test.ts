@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Readable } from "node:stream";
 import { mkdtempSync, rmSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { MemoryIndex } from "../memory/index.js";
 import { authorizeTestFactMutations } from "../memory/test-promotion.test-helper.js";
 import { createFactsTools } from "../memory/tools/facts.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { getMemoryCanaryStatus, makeRunMemoryCanary } from "../server/background-jobs/memory-canary.js";
 import { handleMemoryChangeRoutes } from "./memory-changes.js";
 import type { FactEvent } from "../memory/fact-events.js";
@@ -64,8 +63,6 @@ describe("/api/memory/changes", () => {
 });
 
 describe("the app's own memory self-test", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
 
   /** The real background job, over the same store the route reads. */
   async function runSelfTest(times: number): Promise<void> {

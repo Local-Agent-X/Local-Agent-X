@@ -112,7 +112,7 @@ function builtRefFresh(distDir: string, projectRoot: string): boolean {
   }
 }
 
-// What the server build (`npm run build:runtime`: build:ari, tsc over src/,
+// What the server build (`npm run build:runtime`: tsc over src/, then
 // copy-bundled-assets) never reads, so a commit that changes only these leaves
 // a dist built before it exactly as current. Tests compile into dist but never
 // run in the app; public/ and config/ are read from the checkout at runtime.

@@ -274,13 +274,6 @@ export function loadConfig(): LAXConfig {
   const profileEnv = process.env.LAX_PROFILE;
   if (profileEnv) raw.profile = profileEnv;
 
-  // AriKernel kill-switch override. Default-true via schema; this is the
-  // emergency escape hatch for debugging a wedged kernel. Treat "false"
-  // and "0" as off; anything else (including "true", "1", empty) keeps
-  // the schema default.
-  const ariReqEnv = process.env.LAX_ARI_REQUIRED;
-  if (ariReqEnv !== undefined) raw.ariRequired = ariReqEnv !== "false" && ariReqEnv !== "0";
-
   // A field this binary can't parse degrades to this binary's default for
   // that field — it must never kill boot. Live failure (2026-07-22): the dev
   // server (newer schema) wrote browserMode:"in-app" into the shared

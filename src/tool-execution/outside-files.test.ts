@@ -151,7 +151,7 @@ describe("a call that shows none of the file's text", () => {
   });
 
   it.each([
-    ["read", {}], ["ari_file", { action: "read" }], ["ocr", {}], ["view_image", {}], ["read_video_frames", {}], ["transcribe_media", {}],
+    ["read", {}], ["ocr", {}], ["view_image", {}], ["read_video_frames", {}], ["transcribe_media", {}],
   ])("while %s shows it", async (tool, extra) => {
     const { path } = await download("in.txt");
     expect(deliver(tool, { ...extra, path }, ok(PAGE))).toBe(true);

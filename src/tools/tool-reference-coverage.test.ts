@@ -20,10 +20,8 @@ import { DREAM_TOOL_NAMES } from "../server/background-jobs/prompts.js";
 //
 // The registered set is the same one boot assembles — the static catalog plus
 // every plugin's register() — with a stub context, since the factories only
-// capture the context in closures — plus the two paths that register after
-// boot, read from their own factories: the app-build runtime's tools
-// (builderToolsForTier) and the ARI bridge's SQLite tool, present only when a
-// database is configured.
+// capture the context in closures — plus the app-build runtime's tools, which
+// register after boot, read from their own factory (builderToolsForTier).
 
 const PROMPT_SOURCES = [
   "src/context/system-prompt-builder.ts",
@@ -93,14 +91,5 @@ describe("every tool name a referrer uses is a registered tool", () => {
     const refs = promptToolReferences();
     expect(refs.size).toBeGreaterThan(0);
     expect(missing(refs.keys()).map((n) => `${n} (${refs.get(n)})`)).toEqual([]);
-  });
-
-  // bash is the one shell: ari_shell skipped bash's path confinement, cage,
-  // output masking and taint, so no registration path may bring it back.
-  it("never registers ari_shell, nor lists it in a referrer", () => {
-    expect(registered.has("ari_shell")).toBe(false);
-    expect(unifiedRegistry.get("ari_shell")).toBeUndefined();
-    expect(Object.keys(TOOL_POLICIES)).not.toContain("ari_shell");
-    expect(Object.keys(AUDIENCES_BY_TOOL)).not.toContain("ari_shell");
   });
 });

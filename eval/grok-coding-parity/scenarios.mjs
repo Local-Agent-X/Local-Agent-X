@@ -79,7 +79,7 @@ export const scenarios = [
 
   // 2b) Sensitive filenames — regression guard for the two-gate sensitive-path
   //     false-positive fix. A source file NAMED with a security keyword
-  //     (passwordReset.ts, credentials.ts) tripped the ARI behavioral rule AND
+  //     (passwordReset.ts, credentials.ts) tripped a run rule AND
   //     the SecurityLayer SENSITIVE_PATTERNS by unanchored substring, DENYING the
   //     write and quarantining the run read-only. If either substring gate comes
   //     back, the model can't create these files → this scenario goes red.

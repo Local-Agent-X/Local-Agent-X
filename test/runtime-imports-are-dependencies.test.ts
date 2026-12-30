@@ -89,7 +89,7 @@ describe("runtime imports", () => {
     // A regression in either would let the check above pass vacuously.
     const probe = join(ROOT, "src", "language-intel", "ts-provider.ts");
     expect(runtimeSpecifiers(probe)).toContain("typescript");
-    expect(packageOf("@arikernel/core/sub")).toBe("@arikernel/core");
+    expect(packageOf("@scope/name/sub")).toBe("@scope/name");
     expect(packageOf("node:fs")).toBeNull();
     expect(packageOf("./local.js")).toBeNull();
     expect(missingInProduction("vitest")).toMatch(/dev-only/);

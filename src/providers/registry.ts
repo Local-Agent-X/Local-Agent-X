@@ -46,6 +46,13 @@ export interface ProviderCapabilities {
    * not a hard gate.
    */
   structuredOutput?: CapabilitySupport;
+  /**
+   * Whether the provider keeps the start of a request cached and charges the
+   * rest at full price or more (or counts it against a plan): changing an
+   * earlier row then costs a re-read of everything after it. False where a
+   * re-read costs only time (a local runtime), or no such price is known.
+   */
+  chargesForRereads: boolean;
 }
 
 /** HTTP transport — OpenAI Chat Completions wire format. */
@@ -122,7 +129,7 @@ const ANTHROPIC_MODELS = [
   "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-sonnet-5", "claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5",
   "claude-opus-4-5",
 ];
-const ANTHROPIC_CAPABILITIES: ProviderCapabilities = { tools: true, vision: true, streaming: true, localFiles: true, reasoning: false };
+const ANTHROPIC_CAPABILITIES: ProviderCapabilities = { tools: true, vision: true, streaming: true, localFiles: true, reasoning: false, chargesForRereads: true };
 
 /** Runtime context passed to baseURL resolvers. */
 export interface BaseURLContext {
@@ -174,7 +181,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     backgroundModel: "grok-4.20-0309-non-reasoning",
     baseURL: "https://api.x.ai/v1",
     envKey: "XAI_API_KEY",
-    capabilities: { tools: true, vision: false, streaming: true, localFiles: false, reasoning: REASONING_GROK, structuredOutput: true },
+    capabilities: { tools: true, vision: false, streaming: true, localFiles: false, reasoning: REASONING_GROK, structuredOutput: true, chargesForRereads: true },
     auth: AUTH_PROVIDERS.xai,
   },
   openai: {
@@ -197,7 +204,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     backgroundModel: "gpt-4o-mini",
     baseURL: "https://api.openai.com/v1",
     envKey: "OPENAI_API_KEY",
-    capabilities: { tools: true, vision: true, streaming: true, localFiles: false, reasoning: REASONING_OPENAI_FAMILY, structuredOutput: true },
+    capabilities: { tools: true, vision: true, streaming: true, localFiles: false, reasoning: REASONING_OPENAI_FAMILY, structuredOutput: true, chargesForRereads: true },
     auth: AUTH_PROVIDERS.openai,
   },
   codex: {
@@ -223,7 +230,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     // touch it.
     baseURL: "https://api.openai.com/v1",
     envKey: "",
-    capabilities: { tools: true, vision: true, streaming: true, localFiles: false, reasoning: REASONING_OPENAI_FAMILY },
+    capabilities: { tools: true, vision: true, streaming: true, localFiles: false, reasoning: REASONING_OPENAI_FAMILY, chargesForRereads: true },
     auth: AUTH_PROVIDERS.codex,
   },
   anthropic: {
@@ -294,7 +301,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     backgroundModel: "gemini-3.5-flash-lite",
     baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
     envKey: "GEMINI_API_KEY",
-    capabilities: { tools: true, vision: true, streaming: true, localFiles: false, reasoning: REASONING_GEMINI },
+    capabilities: { tools: true, vision: true, streaming: true, localFiles: false, reasoning: REASONING_GEMINI, chargesForRereads: true },
     auth: AUTH_PROVIDERS.gemini,
   },
   local: {
@@ -310,7 +317,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     defaultModel: "qwen2:7b",
     baseURL: (ctx) => `${ctx.ollamaUrl}/v1`,
     envKey: "",
-    capabilities: { tools: "target-dependent", vision: "target-dependent", streaming: true, localFiles: false, reasoning: REASONING_OSS, structuredOutput: "target-dependent" },
+    capabilities: { tools: "target-dependent", vision: "target-dependent", streaming: true, localFiles: false, reasoning: REASONING_OSS, structuredOutput: "target-dependent", chargesForRereads: false },
     auth: AUTH_PROVIDERS.local,
   },
   "ollama-cloud": {
@@ -325,7 +332,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     // about that, so we mark it null-by-context.
     baseURL: () => null,
     envKey: "OLLAMA_CLOUD_API_KEY",
-    capabilities: { tools: true, vision: "target-dependent", streaming: true, localFiles: false, reasoning: REASONING_OSS, structuredOutput: "target-dependent" },
+    capabilities: { tools: true, vision: "target-dependent", streaming: true, localFiles: false, reasoning: REASONING_OSS, structuredOutput: "target-dependent", chargesForRereads: false },
     auth: AUTH_PROVIDERS["ollama-cloud"],
   },
   custom: {
@@ -336,7 +343,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     defaultModel: "custom-model",
     baseURL: (ctx) => ctx.customBaseURL || null,
     envKey: "CUSTOM_API_KEY",
-    capabilities: { tools: "target-dependent", vision: "target-dependent", streaming: "target-dependent", localFiles: false, reasoning: false, structuredOutput: "target-dependent" },
+    capabilities: { tools: "target-dependent", vision: "target-dependent", streaming: "target-dependent", localFiles: false, reasoning: false, structuredOutput: "target-dependent", chargesForRereads: false },
     auth: AUTH_PROVIDERS.custom,
   },
 };

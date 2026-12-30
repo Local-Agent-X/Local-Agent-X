@@ -20,7 +20,7 @@
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
-import { captureLook, frameLine, frameToDesktop, frontWindow, frontWindowLine, lastFrame, LOOK_SETTLE_MS } from "./computer-frame.js";
+import { captureLook, frameLine, frameToDesktop, frontWindow, frontWindowLine, lastFrame, LOOK_SETTLE_MS, screenOf } from "./computer-frame.js";
 import { lookControlsText } from "./computer-controls.js";
 import { afterRunning, handBackAtMs, noteCallStarted, noteResultReturned, plannedLengthMs, runReturningAt, thinkMs } from "./computer-running.js";
 import { withNote } from "./result-helpers.js";
@@ -123,7 +123,7 @@ async function withLook(result: ToolResult, sessionId: string, args: Args): Prom
     return {
       ...result,
       content: [result.content, look.window, frameLine(look.frame)].filter(Boolean).join("\n"),
-      _image: { mime: look.mime, b64: look.b64, path: "screen-capture", question: "The screen after this action." },
+      _image: { mime: look.mime, b64: look.b64, path: "screen-capture", question: "The screen after this action.", screen: screenOf(look.frame) },
     } as ToolResult;
   } catch (e) {
     // The action ran; only the look failed. Say so instead of failing the step.

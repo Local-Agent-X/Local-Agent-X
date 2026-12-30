@@ -13,19 +13,19 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2911 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2914 non-test source files · 13 oversized · 367 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 268 | 41 | XL |  |
+| `src/ops/` | 270 | 41 | XL |  |
 | `src/security/` | 259 | 95 | XL | 2 |
 | `src/session/` | 233 | 32 | L |  |
 | `src/tools/` | 227 | 337 | XL | 3 |
-| `src/tool-execution/` | 173 | 135 | XL | 1 |
-| `src/canonical-loop/` | 131 | 368 | XL |  |
-| `src/providers/` | 120 | 33 | L |  |
+| `src/tool-execution/` | 174 | 135 | XL | 1 |
+| `src/canonical-loop/` | 131 | 371 | XL |  |
+| `src/providers/` | 122 | 33 | L |  |
 | `src/workspace/` | 117 | 4 | M |  |
 | `src/util/` | 116 | 6 | S |  |
 | `src/memory/` | 112 | 185 | XL | 1 |
@@ -35,13 +35,13 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/chat-ws/` | 73 | 28 | L |  |
 | `src/broker-transport/` | 64 | 59 | XL | 1 |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
-| `src/tool-policy/` | 57 | 22 | L |  |
+| `src/tool-policy/` | 58 | 22 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
 | `src/threat/` | 49 | 15 | L |  |
+| `src/autonomy/` | 45 | 9 | M |  |
 | `src/auth/` | 44 | 15 | L |  |
-| `src/autonomy/` | 44 | 9 | M |  |
 | `src/desktop-contract/` | 43 | 15 | M |  |
-| `src/context-manager/` | 41 | 22 | L |  |
+| `src/context-manager/` | 42 | 22 | L |  |
 | `src/agents/` | 40 | 52 | XL |  |
 | `src/app-runtime/` | 39 | 20 | L |  |
 | `src/inbox/` | 39 | 10 | L |  |
@@ -346,6 +346,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/spreadsheet-tools.ts` — 310+ code lines (cap 350)
 - `src/auth/storage.ts` — 300+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
+- `src/canonical-loop/turn-loop/compact-history.ts` — 300+ code lines (cap 350)
 - `src/context/system-prompt-builder.ts` — 300+ code lines (cap 350)
 - `src/local-runtimes/certification-runner.ts` — 300+ code lines (cap 350)
 - `src/mcp-client/remote-transport-base.ts` — 300+ code lines (cap 350)

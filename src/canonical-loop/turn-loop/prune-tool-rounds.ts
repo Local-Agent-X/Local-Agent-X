@@ -33,7 +33,8 @@ import {
   PRUNE_MIN_RESULT_CHARS,
   pruneBatchPays,
 } from "../../context-manager/compaction-policy.js";
-import { extractText } from "./content-extract.js";
+import { extractText, extractToolResultText } from "./content-extract.js";
+import { picturesOnRow, pictureTokens } from "./row-pictures.js";
 
 const MAX_TRACKED_OPS = 500;
 /** opId → messageId of the first row kept whole. */
@@ -47,14 +48,13 @@ function toolCallsOf(m: CanonicalMessage): ToolCallRef[] {
   return Array.isArray(calls) ? (calls as ToolCallRef[]) : [];
 }
 
-/** The result payload as the model sees it, whatever its stored shape; "" for
- *  a row already stubbed. */
+/** The result's text as the model sees it, whatever its stored shape; "" for a
+ *  row already stubbed. A picture beside it is counted as a picture
+ *  (row-pictures.ts), never by its bytes. */
 function resultText(content: unknown): string {
   if (!content || typeof content !== "object") return "";
-  const c = content as { result?: unknown; text?: unknown };
-  const payload = c.result !== undefined ? c.result : c.text;
-  if (typeof payload === "string") return isElidedToolResult(payload) ? "" : payload;
-  return payload === undefined || payload === null ? "" : JSON.stringify(payload);
+  const text = extractToolResultText(content);
+  return isElidedToolResult(text) ? "" : text;
 }
 
 /** Index of the first row of the newest PRUNE_KEEP_TOOL_ROUNDS rounds, or -1
@@ -66,21 +66,21 @@ export function keepBoundary(messages: CanonicalMessage[]): number {
 }
 
 function stubbable(m: CanonicalMessage): boolean {
-  return m.role === "tool_result" && resultText(m.content).length > PRUNE_MIN_RESULT_CHARS;
+  return m.role === "tool_result" && (resultText(m.content).length > PRUNE_MIN_RESULT_CHARS || picturesOnRow(m) > 0);
 }
 
 /** Tokens stubbing rows [from, to) would take out of the view. */
-function reclaimable(messages: CanonicalMessage[], from: number, to: number): number {
-  let tokens = 0;
-  for (let i = Math.max(0, from); i < to; i++) if (stubbable(messages[i])) tokens += estimateTokens(resultText(messages[i].content));
-  return tokens;
+function reclaimable(messages: CanonicalMessage[], from: number, to: number, leftOut?: ReadonlySet<string>): number {
+  const rows = messages.slice(Math.max(0, from), Math.max(0, to)).filter(stubbable);
+  return rows.reduce((tokens, m) => tokens + estimateTokens(resultText(m.content)), pictureTokens(rows, leftOut));
 }
 
-/** What rows [from, end) cost to send, in the estimate `reclaimable` uses. */
-function viewTokens(messages: CanonicalMessage[], from: number): number {
-  let tokens = 0;
-  for (let i = Math.max(0, from); i < messages.length; i++) {
-    const m = messages[i];
+/** What rows [from, to) cost to send, in the estimate `reclaimable` uses.
+ *  `leftOut` names the rows whose picture is not sent. */
+export function rowsTokens(messages: CanonicalMessage[], from: number, leftOut?: ReadonlySet<string>, to = messages.length): number {
+  const rows = messages.slice(Math.max(0, from), to);
+  let tokens = pictureTokens(rows, leftOut);
+  for (const m of rows) {
     if (m.role === "tool_result") { tokens += estimateTokens(resultText(m.content)); continue; }
     const calls = toolCallsOf(m);
     tokens += estimateTokens(extractText(m.content)) + (calls.length > 0 ? estimateTokens(JSON.stringify(calls)) : 0);
@@ -130,6 +130,8 @@ export function pruneToolRounds(
   // by the op's summary (compact-summary-cache.ts), so stubbing them takes
   // nothing out and they are no part of what a batch leaves to be read again.
   viewFrom = 0,
+  // Rows whose picture is not sent (supersede-screenshots.ts).
+  leftOut?: ReadonlySet<string>,
 ): { messages: CanonicalMessage[]; changed: boolean; frontierMessageId?: string; batchTaken: boolean } {
   const pinnedId = opId ? pinnedBoundary.get(opId) : undefined;
   const pinnedAt = pinnedId ? messages.findIndex((m) => m.messageId === pinnedId) : -1;
@@ -137,9 +139,9 @@ export function pruneToolRounds(
   let boundary = pinnedAt;
   let batchTaken = false;
   if (target > Math.max(pinnedAt, 0)) {
-    const reclaim = reclaimable(messages, Math.max(pinnedAt, viewFrom), target);
+    const reclaim = reclaimable(messages, Math.max(pinnedAt, viewFrom), target, leftOut);
     const current = pinnedAt > 0 ? stubRows(messages, pinnedAt) : messages;
-    if (pruneBatchPays(reclaim, viewTokens(current, viewFrom)) && fullEnough(current)) {
+    if (pruneBatchPays(reclaim, rowsTokens(current, viewFrom, leftOut)) && fullEnough(current)) {
       boundary = target;
       batchTaken = true;
       if (opId) pin(opId, messages[target].messageId);

@@ -43,6 +43,7 @@ import { ANTHROPIC_ADAPTER_NAME } from "./adapters/anthropic/types.js";
 import { effectiveContextWindow, isAnthropicModel, type AnthropicBillingLane } from "../context-manager/effective-window.js";
 import { totalTokens } from "../context-manager/token-estimation.js";
 import { toChatParams } from "./turn-loop/compact-history.js";
+import { pictureTokens } from "./turn-loop/row-pictures.js";
 import { OP_TYPE } from "../ops/op-types.js";
 
 interface Observation {
@@ -185,6 +186,6 @@ function observe(
   const model = payload.model;
   if (typeof model !== "string" || model.length === 0) return null;
   if (prefix > effectiveContextWindow(model, transport)) return null; // implausible → refuse
-  const convTokens = totalTokens(toChatParams(promptMessages));
+  const convTokens = totalTokens(toChatParams(promptMessages)) + pictureTokens(promptMessages);
   return { baseline: Math.max(0, prefix - convTokens), convTokens, adapterName: ps.adapterName, model };
 }

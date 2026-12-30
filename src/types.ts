@@ -182,7 +182,14 @@ interface ToolResultBase {
    * WhatsApp/Telegram bridge auto-forwards it to the user as a photo. Set by
    * the vision tools (screen_capture, view_image) and generate_image.
    */
-  _image?: { mime: string; b64: string; path: string; question: string };
+  _image?: {
+    mime: string; b64: string; path: string; question: string;
+    /** For a screenshot, which screen it shows, where the tool can name one of
+     *  several (a monitor, a device), and whether it is only a part of it: a
+     *  newer picture replaces an older one of the same screen alone
+     *  (canonical-loop/turn-loop/supersede-screenshots.ts). */
+    screen?: { id: string; part?: true };
+  };
 
   /**
    * Several images from ONE call — video frames, a multi-page render. Fed to

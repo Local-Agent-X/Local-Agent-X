@@ -14,7 +14,7 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { CanonicalMessage } from "../contract-types.js";
 import type { LastTurnUsage } from "../op-usage.js";
-import { getContextStatus } from "../../context-manager/status.js";
+import { contextStatusForTokens, getContextStatus } from "../../context-manager/status.js";
 import { toolRoundPruneAtPercent, turnCompactionKeepLast, turnTailBudgetTokens } from "../../context-manager/compaction-policy.js";
 import { wholeCallCut, type ToolPairing } from "../../context-manager/whole-calls.js";
 import { messageTokens } from "../../context-manager/token-estimation.js";
@@ -34,6 +34,8 @@ import {
 import { prunedBoundaryId, pruneToolRounds } from "./prune-tool-rounds.js";
 import { cutResultsToFit, resultCutsKey, withResultCuts } from "./fit-tool-results.js";
 import { extractText, extractToolResultText } from "./content-extract.js";
+import { pictureTokens } from "./row-pictures.js";
+import { leftOutKey, type ScreenshotsLeftOut } from "./supersede-screenshots.js";
 import { TOOL_RESULT_ROW_PREFIX } from "../../harness-text.js";
 import { createLogger } from "../../logger.js";
 
@@ -170,9 +172,8 @@ export { forceCompactNext, compactionBreakerState } from "./compact-breaker.js";
  * right, so the fit is monotone and a binary search over keep counts finds it.
  * Never keeps less than the last turn.
  */
-function largestFittingSplit(messages: CanonicalMessage[], model: string, baselineTokens: number, transport: AnthropicBillingLane): number {
-  const fits = (split: number) =>
-    !getContextStatus(toChatParams(messages.slice(split)), model, undefined, transport, baselineTokens).shouldCompact;
+function largestFittingSplit(messages: CanonicalMessage[], model: string, baselineTokens: number, transport: AnthropicBillingLane, leftOut: ReadonlySet<string>): number {
+  const fits = (split: number) => !statusOfView(messages.slice(split), leftOut, model, null, transport, baselineTokens).shouldCompact;
   // At least one row is elided: a split of 0 would keep the view that must shrink.
   const splitFor = (keep: number) => safeSplitIndexUnbounded(messages, keep) || wholeCallCut(messages, 1, OP_ROW_PAIRING, "past-results");
   let lo = 1;
@@ -216,9 +217,37 @@ export interface CompactHistoryResult {
    * (no opId) and the view was reshaped.
    */
   viewShape?: string;
+  /** This step changed rows an earlier request sent: a prune batch, a new
+   *  summary, a cut, or old pictures dropped to make room. What was cached or
+   *  bound to them is gone, so every old screenshot goes with it. */
+  rewritten: boolean;
 }
 
-/** The shape of an op's view as its pins stand (CompactHistoryResult.viewShape). */
+const NO_SCREENSHOTS: ScreenshotsLeftOut = { leftOut: new Set(), waiting: new Set() };
+
+/** How full the window is with this view. The text estimate reads no picture,
+ *  so the ones that are sent are added to it. */
+function statusOfView(
+  view: CanonicalMessage[],
+  leftOut: ReadonlySet<string>,
+  model: string,
+  anchor: TokenAnchor | null,
+  transport: AnthropicBillingLane,
+  baselineTokens: number,
+): ReturnType<typeof getContextStatus> {
+  const pictures = pictureTokens(anchor ? view.slice(anchor.estimateFrom) : view, leftOut);
+  return getContextStatus(
+    toChatParams(view), model, anchor ? { ...anchor, anchorTokens: anchor.anchorTokens + pictures } : undefined, transport, baselineTokens + pictures);
+}
+
+/** The shape of a view once these screenshots are taken out of it. */
+export function shapeWithout(shape: string, leftOut: ReadonlySet<string>): string {
+  const key = leftOutKey(leftOut);
+  return key ? `${shape}~${key}` : shape;
+}
+
+/** The shape of an op's view as its pins stand (CompactHistoryResult.viewShape),
+ *  whatever screenshots are left out of it. */
 function viewShape(opId: string | undefined, pin: PinnedSummary | null): string {
   const boundary = (opId && prunedBoundaryId(opId)) || "";
   const cuts = resultCutsKey(opId);
@@ -235,14 +264,14 @@ const FITTED_SHARE_SIZE_UNSAID = 0.5;
 const lastViewEstimate = new Map<string, number>();
 const MAX_TRACKED_OPS = 500;
 
-function estimateView(rows: CanonicalMessage[]): number {
-  return toChatParams(rows).reduce((sum, p) => sum + messageTokens(p), 0);
+function estimateView(rows: CanonicalMessage[], leftOut: ReadonlySet<string>): number {
+  return toChatParams(rows).reduce((sum, p) => sum + messageTokens(p), pictureTokens(rows, leftOut));
 }
 
-function noteViewEstimate(opId: string | undefined, rows: CanonicalMessage[]): void {
+function noteViewEstimate(opId: string | undefined, rows: CanonicalMessage[], leftOut: ReadonlySet<string>): void {
   if (!opId) return;
   lastViewEstimate.delete(opId);
-  lastViewEstimate.set(opId, estimateView(rows));
+  lastViewEstimate.set(opId, estimateView(rows, leftOut));
   if (lastViewEstimate.size > MAX_TRACKED_OPS) lastViewEstimate.delete(lastViewEstimate.keys().next().value as string);
 }
 
@@ -262,9 +291,10 @@ function fitToWindow(
   baselineTokens: number,
   opId: string | undefined,
   stored: CanonicalMessage[],
+  leftOut: ReadonlySet<string>,
 ): CanonicalMessage[] {
   const denser = (real: number, estimated: number) => real / Math.max(1, estimated + baselineTokens);
-  const beforeTokens = estimateView(before);
+  const beforeTokens = estimateView(before, leftOut);
   const scale = Math.max(
     1,
     denser(status.usedTokens, beforeTokens),
@@ -272,7 +302,7 @@ function fitToWindow(
   );
   const share = refused && refused.promptTokens === undefined ? FITTED_SHARE_SIZE_UNSAID : FITTED_SHARE;
   const budget = Math.floor((status.maxTokens * share) / scale) - baselineTokens;
-  return cutResultsToFit(next, estimateView(next), budget, opId, stored);
+  return cutResultsToFit(next, estimateView(next, leftOut), budget, opId, stored);
 }
 
 /**
@@ -305,6 +335,10 @@ export async function compactHistory(
   // — sizes the window the view must fit. Omitted → the subscription lane,
   // the smaller window.
   transport: AnthropicBillingLane = "cli",
+  // The op's screenshots this step leaves out, and the old ones still sent.
+  // Their pictures are still on the rows here and the caller takes them off
+  // the result, so a stub says the same size of a row on every step.
+  screenshots: ScreenshotsLeftOut = NO_SCREENSHOTS,
 ): Promise<CompactHistoryResult> {
   // Consume the overflow-recovery marker (set once per provider overflow), then
   // the breaker gate: while tripped it short-circuits, except on every
@@ -321,28 +355,39 @@ export async function compactHistory(
   // payloads. Dropped, the pass below summarizes from the smaller keep tier.
   if (forced && opId) clearSummaryCache(opId);
   const pin = opId ? pinnedSummary(opId, messages) : null;
-  const shape = viewShape(opId, pin);
+  let { leftOut } = screenshots;
+  const shape = shapeWithout(viewShape(opId, pin), leftOut);
   const inView = (rows: CanonicalMessage[]) => (pin ? withSummaryBlock(rows.slice(pin.covered), pin.block) : rows);
   // The last turn's usage counts a view by the provider's own tokens. It
   // sizes this one only when that view had this shape: then it is a prefix of
   // this one, and only the rows since are estimated.
   const sizeOf = (view: CanonicalMessage[], shapeHeld: boolean) => {
     const anchor = usage && shapeHeld && (usage.viewShape ?? "") === shape ? locateAnchor(view, usage) : null;
-    return getContextStatus(toChatParams(view), model, anchor ?? undefined, transport, baselineTokens);
+    return statusOfView(view, leftOut, model, anchor, transport, baselineTokens);
   };
   const pruned = pruneToolRounds(messages, opId, (rows) => {
     const status = sizeOf(inView(rows), true);
     return status.percentage >= toolRoundPruneAtPercent(status.maxTokens);
-  }, pin?.covered ?? 0);
+  }, pin?.covered ?? 0, leftOut);
   const view = inView(pruned.messages);
-  const status = sizeOf(view, !pruned.batchTaken);
+  let status = sizeOf(view, !pruned.batchTaken);
+  let rewritten = pruned.batchTaken;
+  // Before a summary is made to free room, the old pictures go: nothing the
+  // model still needs is in them.
+  const freed = pictureTokens(view.filter((m) => screenshots.waiting.has(m.messageId)));
+  if (freed > 0 && (rewritten || forced || status.shouldCompact)) {
+    leftOut = new Set([...leftOut, ...screenshots.waiting]);
+    status = contextStatusForTokens(status.usedTokens - freed, model, transport);
+    rewritten = true;
+  }
   const done = (out: CanonicalMessage[], compacted: boolean, outShape: string | undefined): CompactHistoryResult => {
-    noteViewEstimate(opId, out);
+    noteViewEstimate(opId, out, leftOut);
     const frontier = pruned.frontierMessageId;
     const kept = frontier !== undefined && out.some((m) => m.messageId === frontier);
     return {
       messages: out,
       compacted,
+      rewritten,
       ...(kept ? { cacheFrontierMessageId: frontier } : {}),
       ...(outShape !== undefined ? { viewShape: outShape } : {}),
     };
@@ -357,13 +402,14 @@ export async function compactHistory(
   // guaranteed a refused send and a forced retry every time the breaker was
   // open (two-bucket, 2026-09-17).
   if (gate.skip && !status.forceCompact) return asItStands();
-  const next = await summarizeHead({ rows: pruned.messages, view, pin, status, forced, gate, model, opId, baselineTokens, sessionBacked, transport });
+  const next = await summarizeHead({ rows: pruned.messages, view, pin, status, forced, gate, model, opId, baselineTokens, sessionBacked, transport, leftOut });
   // Dropping history is not always enough: one step's results can outgrow the
   // window alone, and then the view is still refused whatever was summarized.
   const mustFit = forcing?.refused !== undefined || status.forceCompact;
   const shrunk = next?.messages ?? view;
-  const fitted = mustFit ? fitToWindow(shrunk, view, status, forcing?.refused, baselineTokens, opId, stored) : shrunk;
+  const fitted = mustFit ? fitToWindow(shrunk, view, status, forcing?.refused, baselineTokens, opId, stored, leftOut) : shrunk;
   if (!next && fitted === view) return asItStands();
+  rewritten = true;
   const pinned = next?.pinned && opId ? pinnedSummary(opId, messages) : null;
   const matchable = opId !== undefined && (next ? pinned !== null : true);
   return done(fitted, true, matchable ? viewShape(opId, next ? pinned : pin) : undefined);
@@ -383,6 +429,8 @@ interface SummarizeRequest {
   baselineTokens: number;
   sessionBacked: boolean;
   transport: AnthropicBillingLane;
+  /** Rows whose picture is not sent. */
+  leftOut: ReadonlySet<string>;
 }
 
 /** What opens the segment handed to the summarizer when the op already has a summary. */
@@ -400,13 +448,13 @@ const PRIOR_SUMMARY_LEAD = "Summary of the conversation before this segment. Car
  * a little more at every pass.
  */
 async function summarizeHead(req: SummarizeRequest): Promise<{ messages: CanonicalMessage[]; pinned: boolean } | null> {
-  const { rows, view, pin, status, forced, gate, opId } = req;
+  const { rows, view, pin, status, forced, gate, opId, leftOut } = req;
   // Keep tiers (incl. the forced/overflow aggressive minimum) are policy —
   // context-manager/compaction-policy.ts owns the values.
   const keepLast = turnCompactionKeepLast(status.percentage, forced);
-  const inView = estimateView(view);
+  const inView = estimateView(view, leftOut);
   const tailBudget = turnTailBudgetTokens(status.percentage, forced, status.maxTokens, inView);
-  const splitIdx = Math.min(safeSplitIndex(rows, keepLast), tailBudgetSplit(rows, toChatParams(rows), tailBudget));
+  const splitIdx = Math.min(safeSplitIndex(rows, keepLast), tailBudgetSplit(rows, toChatParams(rows), tailBudget, leftOut));
   const covered = pin?.covered ?? 0;
   if (splitIdx <= covered) return null;
 
@@ -441,7 +489,7 @@ async function summarizeHead(req: SummarizeRequest): Promise<{ messages: Canonic
     // summary; alone it left muse seeing its last two tool calls each turn, so
     // it re-read the same files every turn until loop detection ended the op
     // (wordy, 2026-09-17). Measured by tokens, the tail also never overflows.
-    split = largestFittingSplit(rows, req.model, req.baselineTokens, req.transport);
+    split = largestFittingSplit(rows, req.model, req.baselineTokens, req.transport, leftOut);
     logger.warn(`summarizer unavailable at ${status.percentage}% of the window — eliding ${split} older messages so the op can continue`);
   }
   const head = rows.slice(0, split);
@@ -465,12 +513,12 @@ async function summarizeHead(req: SummarizeRequest): Promise<{ messages: Canonic
  * left a tool loop seeing its last two or three calls. A budget of 0 (the tight
  * tiers, a forced pass) leaves the tier's count alone.
  */
-function tailBudgetSplit(messages: CanonicalMessage[], params: ChatCompletionMessageParam[], budget: number): number {
+function tailBudgetSplit(messages: CanonicalMessage[], params: ChatCompletionMessageParam[], budget: number, leftOut: ReadonlySet<string>): number {
   if (budget <= 0) return messages.length;
   let used = 0;
   let idx = messages.length;
   while (idx > 0) {
-    const cost = messageTokens(params[idx - 1]);
+    const cost = messageTokens(params[idx - 1]) + pictureTokens([messages[idx - 1]], leftOut);
     if (used + cost > budget) break;
     used += cost;
     idx--;

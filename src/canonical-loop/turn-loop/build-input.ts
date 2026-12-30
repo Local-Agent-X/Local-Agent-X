@@ -12,7 +12,7 @@ import { getToolsForOp, getOpBaselineTokens } from "../runtime.js";
 import { readOp } from "../../ops/op-store.js";
 import { resolveOpModel } from "../op-model.js";
 import { classifyStepEffort } from "../step-effort.js";
-import { compactHistory } from "./compact-history.js";
+import { compactHistory, shapeWithout } from "./compact-history.js";
 import { whileCompacting } from "../../session/compaction-hold.js";
 import { opMessageRowToChatParam } from "../chat-runner/message-convert.js";
 import { setModelView } from "../../tool-execution/model-view.js";
@@ -23,7 +23,7 @@ import { isRuntimeFailoverBoundary } from "../../ops/target-identity.js";
 import { dropStrandedToolResults } from "./orphan-tool-results.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { isMidLoopRow, modelRoleOfRow, type MidLoopRowKind } from "../../harness-rows.js";
-import { supersedeScreenshots } from "./supersede-screenshots.js";
+import { dropWithRewrite, screenshotDropRule, screenshotsLeftOut, withoutScreenshots } from "./supersede-screenshots.js";
 import { settledRows } from "./settled-rows.js";
 import { withSearchRecords } from "./search-record-rows.js";
 
@@ -50,12 +50,14 @@ export async function buildTurnInput(
   // Sizing is anchored on the last turn's REAL provider usage when available
   // (lastTurnUsage never throws; null → pure estimate inside compactHistory).
   const model = resolveOpModel(op);
-  // Older screenshots of a screen leave the view once a newer one exists, on
-  // every lane and every provider (supersede-screenshots.ts). The view is then
-  // reshaped, which the next turn's sizing must know.
-  const screens = supersedeScreenshots(messages);
-  messages = screens.messages;
-  let viewCompacted = screens.changed;
+  // Older screenshots of a screen leave the view once a newer one exists, when
+  // the model's provider can take the change (supersede-screenshots.ts). They
+  // are named on the rows as stored and taken off at the end, so everything
+  // between sizes the view as it is sent.
+  const rows = messages;
+  const dropRule = screenshotDropRule(op, model);
+  let screenshots = screenshotsLeftOut(rows, dropRule, op.id);
+  let viewCompacted = false;
   let prunedThrough: string | undefined;
   let viewShape: string | undefined;
   if (model) {
@@ -107,15 +109,20 @@ export async function buildTurnInput(
     // Only the chat's own turn holds the chat; a worker that carries its id doesn't.
     const compacted = await whileCompacting(op.type === OP_TYPE.chatTurn ? op.canonical?.sessionId : null, () => compactHistory(
       messages, model, lastTurnUsage(op.id, transport), op.id, baselineTokens,
-      Boolean(op.canonical?.sessionId), transport,
+      Boolean(op.canonical?.sessionId), transport, screenshots,
     ));
     messages = compacted.messages;
-    viewCompacted = viewCompacted || compacted.compacted;
+    viewCompacted = compacted.compacted;
     prunedThrough = compacted.cacheFrontierMessageId;
-    // A superseded screenshot changes rows the shape does not name, so a view
-    // that carries one is matched to no later view.
-    if (!screens.changed) viewShape = compacted.viewShape;
+    if (compacted.rewritten) {
+      dropWithRewrite(op.id, rows);
+      screenshots = screenshotsLeftOut(rows, dropRule, op.id);
+    }
+    if (compacted.viewShape !== undefined) viewShape = shapeWithout(compacted.viewShape, screenshots.leftOut);
   }
+  const shown = withoutScreenshots(messages, screenshots.leftOut);
+  viewCompacted = viewCompacted || shown !== messages;
+  messages = shown;
   // Tool checks that ask "does the model still hold X" read this view, not the
   // transcript (tool-execution/model-view.ts).
   setModelView(op.id, viewCompacted ? messages.map((m) => opMessageRowToChatParam({

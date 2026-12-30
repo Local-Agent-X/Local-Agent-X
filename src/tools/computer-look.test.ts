@@ -74,8 +74,9 @@ describe("framed", () => {
 
   it("returns the screen after the action with look:true, and records it as the new frame", async () => {
     const { tool } = recorder();
-    const r = await tool.execute(withSession({ x: 10, y: 10, look: true })) as { content: string; _image?: { b64: string } };
+    const r = await tool.execute(withSession({ x: 10, y: 10, look: true })) as { content: string; _image?: { b64: string; screen?: unknown } };
     expect(r._image?.b64).toBe("QUJD");
+    expect(r._image?.screen).toEqual({ id: "monitor 0" });
     expect(r.content).toContain("Clicked.");
     expect(r.content).toContain("1280x720");
     expect(r.content).toContain('Focused window: "Notepad"');

@@ -1,4 +1,5 @@
 import type { OpMessageRow } from "../canonical-loop/index.js";
+import { picturesOnRow, TOKENS_PER_PICTURE } from "../canonical-loop/public/row-pictures.js";
 import { estimateTokens } from "../context-manager/token-estimation.js";
 import { PROVIDER_IDS, type ProviderId } from "../providers/provider-ids.js";
 import { runtimeTargetIdentity } from "./target-identity.js";
@@ -196,7 +197,7 @@ function resolveMeasuredContextFloor(
   for (const message of messages) {
     const serialized = safeStringify(record(message)?.content ?? "");
     if (serialized === null) return null;
-    messageTokens += 4 + estimateTokens(serialized);
+    messageTokens += 4 + estimateTokens(serialized) + canonicalPictures(message) * TOKENS_PER_PICTURE;
   }
   // No reply reserve here: it depends on the candidate (output-reserve.ts),
   // so targetMeetsRequirements applies each candidate's own.
@@ -260,9 +261,14 @@ function hasCanonicalToolUse(value: unknown): boolean {
   return Array.isArray(content?.toolCalls) && content.toolCalls.length > 0;
 }
 
+/** The pictures a stored row sends the model, a tool's screenshot included. */
+function canonicalPictures(value: unknown): number {
+  const row = record(value);
+  return row ? picturesOnRow(row as unknown as OpMessageRow) : 0;
+}
+
 function hasCanonicalImage(value: unknown): boolean {
-  const content = record(record(value)?.content);
-  return Array.isArray(content?.images) && content.images.length > 0;
+  return canonicalPictures(value) > 0;
 }
 
 function hasChatToolUse(value: unknown): boolean {
@@ -311,8 +317,9 @@ function nonNegativeInteger(value: unknown): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
+/** A row's words, without its pictures: those are counted as pictures. */
 function safeStringify(value: unknown): string | null {
-  try { return JSON.stringify(value) ?? ""; } catch { return null; }
+  try { return JSON.stringify(value, (key, v) => (key === "images" ? undefined : v)) ?? ""; } catch { return null; }
 }
 
 function array(value: unknown): readonly unknown[] {

@@ -12,7 +12,7 @@
  */
 import type { ToolDefinition } from "../types.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
-import { frameLine, LOOK_SETTLE_MS, lookScale, monitorHolding, recordFrame, type CapturedFrame } from "./computer-frame.js";
+import { frameLine, LOOK_SETTLE_MS, lookScale, monitorHolding, recordFrame, screenOf, type CapturedFrame } from "./computer-frame.js";
 
 /** The smallest side worth zooming to: less is too little to see where you are. */
 export const ZOOM_MIN_SIDE = 120;
@@ -93,7 +93,7 @@ export const zoomTool: ToolDefinition = {
     recordFrame(sessionIdOf(args) ?? "default", frame);
     return {
       content: frameLine(frame),
-      _image: { mime: "image/jpeg", b64: shot.image.toString("base64"), path: "screen-capture", question: "This part of the screen, up close." },
+      _image: { mime: "image/jpeg", b64: shot.image.toString("base64"), path: "screen-capture", question: "This part of the screen, up close.", screen: screenOf(frame) },
     } as never;
   },
 };

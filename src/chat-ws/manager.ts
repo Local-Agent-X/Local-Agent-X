@@ -51,7 +51,8 @@ function supersedeToolProgress(events: ServerEvent[], event: ServerEvent): boole
 }
 
 export interface ChatWsManager {
-  startChat(sessionId: string): { abort: AbortController; onEvent: (event: ServerEvent) => void };
+  /** `beforeEnd`: run just before the chat is ended from outside its turn. */
+  startChat(sessionId: string, beforeEnd?: () => void): { abort: AbortController; onEvent: (event: ServerEvent) => void };
   getAbortSignal(sessionId: string): AbortSignal | undefined;
   stopChat(sessionId: string): boolean;
   getActiveChats(): string[];
@@ -64,7 +65,7 @@ export interface ChatWsManager {
 export function buildManager(): ChatWsManager {
   return {
     /** Register an active chat. Called when /api/chat starts processing. */
-    startChat(sessionId: string) {
+    startChat(sessionId: string, beforeEnd?: () => void) {
       // 2026-07-13 audit F8 + skeptic finding: do NOT terminate a live entry
       // here. The caller already holds this session's turn lock — the
       // lock-then-startChat invariant (run-chat-turn/orchestrator.ts:162) —
@@ -106,6 +107,7 @@ export function buildManager(): ChatWsManager {
         abortController,
         startedAt: Date.now(),
         done: false,
+        beforeEnd,
       };
       activeChats.set(sessionId, chat);
       noteTurnAudience(sessionId, clients);
@@ -168,17 +170,12 @@ export function buildManager(): ChatWsManager {
             } else {
               // Mirror the client store: a tool card since the last text
               // means the next delta starts a new paragraph
-              // (chat-stream-reducer.js). The break is folded into `s` so
-              // the ordered runs and the flat accumulator stay
-              // byte-identical, until an error (state.ts `runs`).
-              const afterError = chat.runs.some((run) => run.lane === "error");
-              let s = event.delta;
-              if (chat.toolsSinceText && chat.streamText && !chat.streamText.endsWith("\n") && !s.startsWith("\n")) {
-                s = "\n\n" + s;
-              }
-              chat.streamText += s;
+              // (chat-stream-reducer.js). The runs keep the text as sent, and
+              // note the break beside it (state.ts `runs`).
+              const paragraph = chat.toolsSinceText && !!chat.streamText && !chat.streamText.endsWith("\n") && !event.delta.startsWith("\n");
+              chat.streamText += paragraph ? "\n\n" + event.delta : event.delta;
               chat.toolsSinceText = false;
-              appendRun(chat, "stream", afterError ? event.delta : s);
+              appendRun(chat, "stream", event.delta, paragraph);
             }
           } else if (event.type === "reasoning") {
             // Reasoning lane's twin of the stream fold above. Per-token

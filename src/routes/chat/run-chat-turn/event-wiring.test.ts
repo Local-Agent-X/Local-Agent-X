@@ -351,7 +351,7 @@ describe("wrappedOnEvent — final-text repair at done", () => {
 		// A phone ends its reply at the error, so what it holds is cleaned first.
 		expect(ws[2]).toEqual({ type: "stream", replace: true, text: "Hi.", repair: true });
 		expect(ws[3]).toBe(err); // error itself passes through by reference
-		expect(ws[5]).toEqual({ type: "stream", replace: true, text: "Hi.Bye.", shown: "Hi.\n\nError: boom\n\nBye.", sinceError: "Bye.", repair: true });
+		expect(ws[5]).toEqual({ type: "stream", replace: true, text: "Hi.\n\nBye.", shown: "Hi.\n\nError: boom\n\nBye.", sinceError: "Bye.", repair: true });
 		expect(ws[6]).toBe(DONE);
 	});
 

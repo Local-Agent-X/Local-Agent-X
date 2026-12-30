@@ -21,7 +21,7 @@ export class ReplyText {
     this.toolsSinceText = false;
   }
 
-  /** A tool started or finished: the next text opens a new paragraph. */
+  /** A tool started or finished, or an error was said: the next text opens a new paragraph. */
   toolBoundary(): void {
     this.toolsSinceText = true;
     this.toolsSinceMark = true;
@@ -51,10 +51,12 @@ export class ReplyText {
     this.toolsSinceText = false;
   }
 
-  /** The error line the chat draws into the reply; what is said next is a paragraph of its own. */
+  /** The error line the chat draws into the reply; what is said next is a paragraph of
+   *  its own. The line stays when the next step is taken back. */
   errorLine(line: string): void {
     if (!this.text.endsWith(line)) this.text += line;
     this.toolBoundary();
+    this.mark();
   }
 
   /** wrap_up's recap: the turn's closing answer, which the chat draws as the
@@ -88,4 +90,18 @@ export class ReplyText {
   get value(): string {
     return this.text;
   }
+}
+
+/** What a phone is to hold once its reply is cleaned. It holds the text `sent`, in
+ *  blocks its tools divide, and a `replace` keeps the blocks it agrees with and puts
+ *  the rest in the first one it does not. So up to the first change the text is as it
+ *  was sent; from there it is `cleaned`, which has the paragraph breaks of `drawn`
+ *  (`sent` with them), since those blocks become one. */
+export function heldOnceCleaned(sent: string, drawn: string, cleaned: string): string {
+  let at = 0, held = 0;
+  while (at < drawn.length && drawn[at] === cleaned[at]) {
+    if (drawn[at] === sent[held]) held += 1; // else a break that was drawn, not sent
+    at += 1;
+  }
+  return sent.slice(0, held) + cleaned.slice(at);
 }

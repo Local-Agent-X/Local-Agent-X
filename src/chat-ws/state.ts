@@ -18,12 +18,17 @@ import { replaceLane } from "../broker-transport/vendor/protocol.js";
  *  receiving two flattened lane blobs. `boundary` marks a run whose text
  *  followed a tool call — the client splits its timeline there. A tool's own
  *  events (the buffered ones, not copies) stand where it started and ended,
- *  and an error's where it came: a phone ends its reply there. */
+ *  and what ends a phone's reply (endsReply) where it came.
+ *  `paragraph`: the page opens one before the text, since a tool ran. */
 export type TurnRun =
-  | { lane: "stream" | "reasoning"; text: string; boundary?: boolean }
+  | { lane: "stream" | "reasoning"; text: string; boundary?: boolean; paragraph?: boolean }
   | { lane: "inject"; injectId: string; text: string }
   | { lane: "tool"; event: ServerEvent }
-  | { lane: "error"; event: ServerEvent };
+  | { lane: "end"; event: ServerEvent };
+
+/** Whether a phone ends the reply it holds at `event`: words after it are another
+ *  reply, and a `replace` reaches only those (its chat/reducer.ts). */
+export const endsReply = (event: ServerEvent): boolean => event.type === "error" || event.type === "stopped" || event.type === "done";
 
 export interface ActiveChat {
   sessionId: string;
@@ -60,12 +65,10 @@ export interface ActiveChat {
    *  the same or the replayed text differs from the live render by exactly
    *  those paragraph breaks. */
   toolsSinceText: boolean;
-  /** Ordered runs for replay (see TurnRun). Until the turn's first error, run
-   *  texts are EXACT slices of the flat accumulators — the paragraph break the
-   *  accumulator inserts at a tool boundary is part of the run's text — so a
-   *  legacy client that just appends the replayed run deltas lands on
-   *  byte-identical lane text. After an error they are the text as it was sent,
-   *  without that break: a phone holds that, and the page draws the break. */
+  /** Ordered runs for replay (see TurnRun). Their text is the text as it was sent,
+   *  so a client that links again holds what one that stayed does, and the next
+   *  `replace` fits both. The paragraph break the accumulator inserts at a tool
+   *  boundary is not in it: the page draws its own, and a phone draws a block. */
   runs: TurnRun[];
   /** A tool event landed since the last run append: the next delta of
    *  EITHER lane starts a new run (stamped boundary:true) instead of
@@ -98,6 +101,8 @@ export interface ActiveChat {
   abortController: AbortController;
   startedAt: number;
   done: boolean;
+  /** Run just before the chat is ended from outside its turn (terminateChat). */
+  beforeEnd?: () => void;
   /** When the finished turn landed in session.messages (server clock). The
    *  canonical run emits `done` BEFORE persisting, so a done turn is not yet
    *  in the history a client can fetch; replay uses this to know when it is
@@ -105,29 +110,28 @@ export interface ActiveChat {
   persistedAt?: number;
 }
 
-/** Fold one delta's appended text into the ordered run list. `s` must be the
- *  exact bytes appended to the flat accumulator (including any paragraph
- *  break) so the two representations can't drift. */
-export function appendRun(chat: ActiveChat, lane: "stream" | "reasoning", s: string): void {
+/** Fold one delta, as it was sent, into the ordered run list. `paragraph`: the
+ *  flat accumulator got a paragraph break before it. */
+export function appendRun(chat: ActiveChat, lane: "stream" | "reasoning", s: string, paragraph = false): void {
   if (!s) return;
   const tail = chat.runs[chat.runs.length - 1];
   if (tail && tail.lane === lane && !chat.runBoundary) {
     tail.text += s;
     return;
   }
-  chat.runs.push(chat.runBoundary ? { lane, text: s, boundary: true } : { lane, text: s });
+  chat.runs.push({ lane, text: s, ...(chat.runBoundary ? { boundary: true } : {}), ...(paragraph ? { paragraph } : {}) });
   chat.runBoundary = false;
 }
 
-/** Buffer a non-stream event for replay, a tool's or an error at its place among
- *  the runs. The cap is a backstop: stream deltas never land here, so the list
- *  stays small, and a trim can't truncate the replayed text. An error's run
- *  outlives it, since the text after it is told as another reply. */
+/** Buffer a non-stream event for replay, a tool's or the end of a reply at its place
+ *  among the runs. The cap is a backstop: stream deltas never land here, so the list
+ *  stays small, and a trim can't truncate the replayed text. An end's run outlives
+ *  it, since the text after it is told as another reply. */
 export function bufferEvent(chat: ActiveChat, event: ServerEvent): void {
   chat.events.push(event);
   if (event.type === "tool_start" || event.type === "tool_end") chat.runs.push({ lane: "tool", event });
-  if (event.type === "error") {
-    chat.runs.push({ lane: "error", event });
+  if (endsReply(event)) {
+    chat.runs.push({ lane: "end", event });
     chat.runBoundary = false;
   }
   if (chat.events.length <= 500) return;
@@ -140,18 +144,15 @@ export function bufferEvent(chat: ActiveChat, event: ServerEvent): void {
  *  same function the web client's blocks (public/js/agentxos-timeline.js, generated)
  *  and the phone run, so a live client and a reconnecting one land on the same
  *  timeline. Runs of the other lanes (including injects and tools) never move.
- *  `sinceError`: what a live phone holds of the lane, when that is not `text`:
- *  the part since the last error (what came before one is told as it was), and
- *  no paragraph opened for words still to come.
+ *  `sinceError`: the lane as a phone holds it, when that is not `text`: the part
+ *  since its last reply ended. What came before that is told as it was.
  *
  *  Excess past everything the lane had streamed opens a run at the tail with
  *  boundary:true, so a replaying client splits a block there rather than merging
  *  the excess into whatever run happens to sit before it. */
 export function replaceRunLane(chat: ActiveChat, lane: "stream" | "reasoning", text: string, sinceError?: string): void {
-  const open = sinceError === undefined ? 0 : chat.runs.findLastIndex((run) => run.lane === "error") + 1;
-  const isOpened = sinceError !== undefined && text.endsWith("\n\n") && !sinceError.endsWith("\n\n");
-  const held = open > 0 ? sinceError : isOpened ? text.slice(0, -2) : text;
-  chat.runs = [...chat.runs.slice(0, open), ...replaceLane(chat.runs.slice(open), held ?? "", {
+  const open = sinceError === undefined ? 0 : chat.runs.findLastIndex((run) => run.lane === "end") + 1;
+  chat.runs = [...chat.runs.slice(0, open), ...replaceLane(chat.runs.slice(open), sinceError ?? text ?? "", {
     laneText: (run) => (run.lane === lane ? run.text : null),
     withText: (run, t) => ({ ...run, text: t }),
     create: (t) => ({ lane, text: t, boundary: true }),

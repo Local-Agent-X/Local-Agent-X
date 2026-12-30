@@ -204,15 +204,15 @@ describe("blocks[] — replay reconstruction (wipe + boundary-stamped run deltas
 
   it("rebuilds the interleaved timeline a fresh client never saw live", () => {
     // Mirror replay.ts frame order for a think→text→tool→text turn:
-    // wipes first, then runs in arrival order, then the buffered tool events.
+    // wipes first, then runs and tool events in arrival order.
     ChatStreamStore.startTurn(sid, 0);
     ChatStreamStore.applyEvent(sid, { type: "stream", replace: true, text: "" });
     ChatStreamStore.applyEvent(sid, { type: "reasoning", replace: true, text: "" });
     ChatStreamStore.applyEvent(sid, { type: "reasoning", delta: "let me look" });
     ChatStreamStore.applyEvent(sid, { type: "stream", delta: "partial " });
-    ChatStreamStore.applyEvent(sid, { type: "stream", delta: "\n\nanswer", boundary: true });
     ChatStreamStore.applyEvent(sid, { type: "tool_start", toolName: "bash", toolCallId: "c1" });
     ChatStreamStore.applyEvent(sid, { type: "tool_end", toolName: "bash", toolCallId: "c1" });
+    ChatStreamStore.applyEvent(sid, { type: "stream", delta: "answer", boundary: true });
 
     const e = ChatStreamStore.get(sid)!;
     expect(shape(e.blocks)).toEqual([
@@ -220,9 +220,8 @@ describe("blocks[] — replay reconstruction (wipe + boundary-stamped run deltas
       ["text", "partial "],
       ["text", "\n\nanswer"],
     ]);
-    // Byte-identical lane text — run texts are exact accumulator slices, so
-    // the replayed deltas append plainly (post-wipe toolsSinceText is false;
-    // no double paragraph break).
+    // The run is the text as it was sent live, so the page opens the paragraph
+    // after the tool itself, as it did then.
     expect(e.content).toBe("partial \n\nanswer");
   });
 

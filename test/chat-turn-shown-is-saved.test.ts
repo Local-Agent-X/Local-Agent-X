@@ -83,7 +83,7 @@ function viewers(sessionId: string, later = false) {
     applyEvent(id: string, e: unknown): void;
     get(id: string): { content: string; blocks: Array<{ id: string; type: string; text: string }>; toolEvents: Array<{ type: string; afterBlock: string | null }> };
   };
-  // The phone draws a tool as an item of its own. An error ends its reply, and what
+  // The phone draws a tool as an item of its own. An error or a stop ends its reply, and what
   // comes after opens another (its chat/reducer.ts): a replace reaches the open one only.
   let phone: Item[] = [];
   let closed: Item[][] = [];
@@ -94,7 +94,7 @@ function viewers(sessionId: string, later = false) {
     const e = frame?.event;
     // A call it holds moves to where it is told again.
     if (e?.type === "tool_start") phone = [...phone.filter((i) => !i.id || i.id !== e.toolCallId), { kind: "tool", text: "", id: e.toolCallId }];
-    if (e?.type === "error") { closed = [...closed, phone]; phone = []; }
+    if (e?.type === "error" || e?.type === "stopped") { closed = [...closed, phone]; phone = []; }
     if (e?.type !== "stream") return;
     if ("replace" in e) {
       phone = replaceLane(phone, e.text, {
@@ -112,6 +112,8 @@ function viewers(sessionId: string, later = false) {
       replayBufferedEvents(ws, sessionId);
       clients.set(ws, new Set([sessionId]));
     },
+    /** The phone's replies as it draws them: each text block, exactly, and each tool. */
+    phoneBlocks: () => [...closed, phone].map((r) => r.map((i) => (i.kind === "tool" ? "tool" : i.text))).filter((r) => r.length > 0),
     /** The phone's replies, one up to each error. */
     phoneReplies: () => [...closed, phone].map((r) => r.map((i) => (i.kind === "tool" ? "tool" : wordsOf(i.text).join(" "))).filter(Boolean).join(" ")),
     page: () => store.get(sessionId).content,
@@ -131,7 +133,7 @@ const linesOf = (text: string): string[] => text.match(/\bw\d+\b|Error: \w+/g) ?
 /** Run one turn over `script`. `stopWhenShown`: the owner presses Stop once the page shows it.
  *  `linkWhenShown`: once the page shows it, a device that watched so far links again and
  *  another opens the chat. */
-async function turn(script: TurnPlan[], how: { stopWhenShown?: string; limitMs?: number; linkWhenShown?: string; adapter?: Adapter } = {}) {
+async function turn(script: TurnPlan[], how: { stopWhenShown?: string; limitMs?: number; linkWhenShown?: string; adapter?: Adapter; stopButton?: true } = {}) {
   const sessionId = `chat-shown-${process.pid}-${++seq}`;
   given.adapter = how.adapter ?? new FakeAdapter({ script });
   given.minutes = (how.limitMs ?? 0) / 60_000;
@@ -163,7 +165,7 @@ async function turn(script: TurnPlan[], how: { stopWhenShown?: string; limitMs?:
   const wiring = await installEventWiring({
     sessionId, message: "go", typed: "go", attachments: [], prepared: prepared as never, ctx: ctx as never, abortController, onChatRegistered: () => {},
     emitSse: (e: ServerEvent) => {
-      if (e.type === "tool_start" || e.type === "tool_end") reader.toolBoundary();
+      if (e.type === "tool_start" || e.type === "tool_end" || e.type === "error") reader.toolBoundary();
       if (e.type === "stream") { if ("replace" in e) { if (e.repair) reader.repair(); else reader.set(e.text); } else reader.append(e.delta); }
     },
   });
@@ -177,6 +179,7 @@ async function turn(script: TurnPlan[], how: { stopWhenShown?: string; limitMs?:
   });
   if (how.stopWhenShown) {
     await vi.waitFor(() => expect(view.page()).toContain(how.stopWhenShown), { timeout: 5_000, interval: 2 });
+    if (how.stopButton) ctx.chatWs.stopChat(sessionId);
     abortController.abort();
   }
   await running;
@@ -184,7 +187,7 @@ async function turn(script: TurnPlan[], how: { stopWhenShown?: string; limitMs?:
   releaseTurn(sessionId);
   const rows = session.messages as Array<{ role: string; content?: unknown; _interrupted?: true; _error?: { code: string } }>;
   const spoken = rows.filter((m) => m.role === "assistant" && typeof m.content === "string" && !m._interrupted && !m._error).map((m) => m.content as string);
-  return { ...view, again, late, events, reader: reader.value, saved: spoken.join("\n"), learned: learned.mock.calls.map(([t]) => t.agentResponse).join("\n"), end: rows.at(-1)! };
+  return { ...view, again, late, after: viewers(sessionId, true), events, reader: reader.value, saved: spoken.join("\n"), learned: learned.mock.calls.map(([t]) => t.agentResponse).join("\n"), end: rows.at(-1)! };
 }
 
 /** The three copies hold `words`, and nothing the app wrote is kept as the model's. */
@@ -318,6 +321,68 @@ describe("the last pass over a reply cleans what each reader holds of it", () =>
     t.late.link();
     expect(t.late.phoneReplies()).toEqual(replies);
     expect(linesOf(t.late.page())).toEqual(linesOf(t.page()));
+  });
+});
+
+// Exact text, paragraph breaks included: words alone do not show two steps run together.
+describe("a reply cleaned as it closes reads the same on every device", () => {
+  /** A step that says `text` in one piece and reads a file. */
+  const says = (text: string): TurnPlan => {
+    const plan = step("x");
+    const call = { toolCallId: `c${seq}`, tool: "read", args: { path: `f${seq}` } };
+    return { ...plan, reports: [{ delayMs: 1, report: { kind: "stream_chunk", body: { delta: text } } }, { report: { kind: "message_finalized", message: { messageId: `m-${seq}`, role: "assistant", content: { text, toolCalls: [call] } } } }, { report: { kind: "tool_call_requested", call } }] };
+  };
+  const closes = (text: string): TurnPlan => ({ reports: [{ delayMs: 1, report: { kind: "stream_chunk", body: { delta: text } } }, row(text)], result: ends("done") });
+  const RETRY = "\n\nError: adapter_retry: socket hang up — retrying (1/2)\n\n";
+  const TAG = "<think>x</think>";
+
+  it.each<[string, () => TurnPlan[], string, string, string[][]]>([
+    ["in the first step", () => [says(`One ${TAG}w1.`), closes("Two w2.")], "w2",
+      "One w1.\n\nTwo w2.", [["One w1.\n\nTwo w2.", "tool"]]],
+    ["in a middle step", () => [says("One w1."), says(`Two ${TAG}w2.`), closes("Three w3.")], "w2",
+      "One w1.\n\nTwo w2.\n\nThree w3.", [["One w1.", "tool", "Two w2.\n\nThree w3.", "tool"]]],
+    ["in the last step", () => [says("One w1."), says("Two w2."), closes(`Three ${TAG}w3.`)], "w2",
+      "One w1.\n\nTwo w2.\n\nThree w3.", [["One w1.", "tool", "Two w2.", "tool", "Three w3."]]],
+    ["in two steps", () => [says("One w1."), says(`Two ${TAG}w2.`), says(`Three ${TAG}w3.`), closes("Four w4.")], "w3",
+      "One w1.\n\nTwo w2.\n\nThree w3.\n\nFour w4.", [["One w1.", "tool", "Two w2.\n\nThree w3.\n\nFour w4.", "tool", "tool"]]],
+    ["in a step before an error", () => [says(`One ${TAG}w1.`), says("Two w2."), throws("w8", dropped()), closes("Three w3.")], "w3",
+      `One w1.\n\nTwo w2.${RETRY}Three w3.`, [["One w1.\n\nTwo w2.", "tool", "tool"], ["Three w3."]]],
+    ["in a step after an error", () => [says("One w1."), throws("w8", dropped()), says(`Two ${TAG}w2.`), closes("Three w3.")], "w2",
+      `One w1.${RETRY}Two w2.\n\nThree w3.`, [["One w1.", "tool"], ["Two w2.\n\nThree w3.", "tool"]]],
+    ["with nothing to clean", () => [says("One w1."), says("Two w2."), throws("w8", dropped()), says("Three w3."), closes("Four w4.")], "w3",
+      `One w1.\n\nTwo w2.${RETRY}Three w3.\n\nFour w4.`, [["One w1.", "tool", "Two w2.", "tool"], ["Three w3.", "tool", "Four w4."]]],
+  ])("a tag %s", async (_name, script, linkWhenShown, page, phone) => {
+    const t = await turn(script(), { linkWhenShown });
+    t.after.link();
+    expect(t.reader).toBe(page.replace(RETRY, "\n\n"));
+    for (const [device, view] of Object.entries({ live: t, relinked: t.again, late: t.late, after: t.after })) {
+      expect([device, view.page()]).toEqual([device, page]);
+      // Which calls a relinked phone lists in a reply that was already over is its own to tidy.
+      const text = (replies: string[][]) => replies.map((r) => r.filter((b) => b !== "tool"));
+      expect([device, text(view.phoneBlocks())]).toEqual([device, text(phone)]);
+      if (device !== "relinked") expect([device, view.phoneBlocks()]).toEqual([device, phone]);
+    }
+  });
+
+  it.each<[string, { limitMs?: number; stopWhenShown?: string; stopButton?: true }]>([
+    ["the time limit", { limitMs: 1_500 }],
+    ["the Stop button", { stopWhenShown: "w3", stopButton: true }],
+  ])("ended by %s", async (_name, how) => {
+    const cut: TurnPlan = { ...hangs("x"), reports: [{ delayMs: 1, report: { kind: "stream_chunk", body: { delta: `Two ${TAG}w2 w3.` } } }, hangs("x").reports.at(-1)!] };
+    const t = await turn([says("One w1."), cut], how);
+    t.after.link();
+    for (const view of [t, t.after]) {
+      expect(view.phoneBlocks()).toHaveLength(1);
+      expect(view.phoneBlocks()[0]).toEqual(["One w1.", "tool", expect.stringMatching(/^Two w2 w3\.(\n\nI stopped here.*)?$/)]);
+      expect(view.page()).toMatch(/^One w1\.\n\nTwo w2 w3\./);
+      expect(view.page()).toBe(t.page());
+    }
+  });
+
+  it("both lines of two tries in a row stay, on every device", async () => {
+    const t = await turn([says("One w1."), throws("w8", dropped()), throws("w9", dropped()), closes("Two w2.")], { linkWhenShown: "w2" });
+    const page = `One w1.${RETRY}${RETRY.replace("1/2", "2/2").trimStart()}Two w2.`;
+    for (const view of [t, t.again, t.late]) expect(view.page()).toBe(page);
   });
 });
 

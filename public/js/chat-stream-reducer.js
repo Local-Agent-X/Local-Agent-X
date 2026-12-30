@@ -287,10 +287,10 @@
           B.replaceBlockLane(e, 'text', e.content);
         } else if (typeof event.delta === 'string') {
           // The paragraph break is part of the appended text so the block
-          // timeline and the flat lane stay byte-identical. A replayed delta
-          // with the boundary stamp has it already, or the server has none.
+          // timeline and the flat lane stay byte-identical. A replayed delta is
+          // the text as it was sent live, so it gets the break the same way.
           let s = event.delta;
-          if (event.boundary !== true && e.toolsSinceText && e.content && !e.content.endsWith('\n') && !s.startsWith('\n')) s = '\n\n' + s;
+          if (e.toolsSinceText && e.content && !e.content.endsWith('\n') && !s.startsWith('\n')) s = '\n\n' + s;
           e.content += s;
           e.toolsSinceText = false;
           if (event.boundary === true) B.markBlockBoundary(e);

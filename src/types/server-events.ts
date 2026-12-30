@@ -97,12 +97,13 @@ export type ServerEvent =
    *  of appending. `delta` is omitted on this variant. Replay also uses it
    *  with text:"" as the wipe frame before re-sending the run deltas. */
   // `repair` (optional, additive): the chat's own cleaning pass over a reply that
-  // closes, at an error or the turn's end; a reader that isn't the chat repairs
+  // closes, at an error, a stop or the turn's end; a reader that isn't the chat repairs
   // its own text instead (run-chat-turn/reply-text.ts).
   // `shown` (optional, additive): the same reply with the error lines the page
   // draws into it, when it has any; `text` is for everyone who draws none.
-  // `sinceError` (optional): the part of it after the last error, as sent. A phone
-  // ends a reply at an error and opens another, so that part is what it holds:
+  // `sinceError` (optional): the part of it after the last error or stop, as sent. A
+  // phone ends a reply there and opens another, so that part is what it holds (with
+  // the paragraph breaks its blocks no longer show, where a repair joins them):
   // broadcast.ts sends it to the clients as `text`.
   | ({ type: "stream"; replace: true; text: string; repair?: true; shown?: string; sinceError?: string; opId?: string } & TextFrameSeq)
   /** Model-native chain-of-thought, normalized across providers (Grok/

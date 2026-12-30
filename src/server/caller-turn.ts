@@ -174,6 +174,7 @@ function textOnlySink(send: (event: CallerTurnEvent) => void): (event: ServerEve
       }
       return;
     }
+    if (event.type === "error") reply.toolBoundary(); // what it says next is a paragraph of its own
     const out = toCallerEvent(event);
     if (!out) return;
     if (out.type === "delta") {

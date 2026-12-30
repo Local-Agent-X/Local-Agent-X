@@ -139,7 +139,10 @@ export function createInboundChannelRunner(deps: InboundChannelRunnerDeps) {
           throw new Error("inbound delivery claim was lost while binding its canonical operation");
         }
       }
-      else if (event.type === "error") error ||= (startedBy.who === "owner" ? undefined : event.othersMessage) ?? event.message;
+      else if (event.type === "error") {
+        text.toolBoundary(); // what it says next is a paragraph of its own
+        error ||= (startedBy.who === "owner" ? undefined : event.othersMessage) ?? event.message;
+      }
     };
 
     await runChatTurn({

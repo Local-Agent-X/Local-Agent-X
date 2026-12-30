@@ -2,11 +2,12 @@ import type { ServerContext } from "../../../server-context.js";
 import type { ServerEvent } from "../../../types.js";
 import type { PreparedAgentRequest } from "../../../agent-request/types.js";
 import { ThreatEngine } from "../../../threat/threat-engine.js";
-import { ReplyText } from "./reply-text.js";
+import { heldOnceCleaned, ReplyText } from "./reply-text.js";
 import { sanitizeModelOutput, stripLeakedSpecialTokensStreaming } from "../../../providers/output-sanitize.js";
 import { DIRECTIVE_VERB_RE, type SseSink } from "./types.js";
 import { APP_TURN, recordTurnStarter, type TurnStarter } from "../../../session/turn-starter.js";
 import { messageStarted } from "../../../chat-ws/received-messages.js";
+import { endsReply } from "../../../chat-ws/state.js";
 import { acceptanceOnce } from "./acceptance.js";
 import type { SentMessageIds } from "../../../broker-transport/vendor/message-ids.js";
 
@@ -105,7 +106,8 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
   // The turn slot is held (see abortController above): on record before any tool call.
   // A thread a caller wrote into is marked as reading outside content there too.
   recordTurnStarter(sessionId, input.startedBy ?? APP_TURN);
-  const wsChat = ctx.chatWs.startChat(sessionId);
+  let beforeEnd = () => {}; // until there is a reply to clean
+  const wsChat = ctx.chatWs.startChat(sessionId, () => beforeEnd());
   input.onChatRegistered(wsChat.abort);
   // Straight to the chat socket: an SSE or messaging caller sent the message itself.
   wsChat.onEvent(userMessageEvent(input.typed, prepared.images, input));
@@ -152,12 +154,14 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
   const delivered = new ReplyText();
   // The same reply without the error lines, as every other viewer has it, and
   // the model's part of that, raw: the save has its own pass. And what was sent
-  // since the last error, which is all a phone's open reply holds. All of them
-  // are marked at each saved step.
+  // since a phone's last reply ended (chat-ws/state.ts endsReply), which is all its
+  // open one holds, and the same with its paragraph breaks. All of them are marked
+  // at each saved step.
   const said = new ReplyText();
   const model = new ReplyText();
   let sinceError = new ReplyText();
-  const markShown = () => { delivered.mark(); said.mark(); sinceError.mark(); };
+  let sinceErrorDrawn = new ReplyText();
+  const markShown = () => { for (const reply of [delivered, said, sinceError, sinceErrorDrawn]) reply.mark(); };
   /** The whole reply, for those who replace theirs with it: what each of them holds. */
   const replaceWith = (event: Extract<ServerEvent, { type: "stream"; replace: true }>) => {
     const text = said.value, shown = delivered.value, open = sinceError.value;
@@ -166,16 +170,20 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
   };
   // The client renders the ACCUMULATED deltas — there is no final full-text
   // event (`done` carries only usage; the reducer just flips status) — so the
-  // full delivery pass runs where a reply closes: at the turn's end, and at an
-  // error, where a phone ends the reply it holds and takes no replace for it
-  // after. When it changes what streamed, ONE repair replace goes out first;
-  // clean turns hit the identity fast path and cost nothing extra.
+  // full delivery pass runs where a reply closes: just before each event a phone
+  // ends its reply at, since it takes no replace for it after, and before the
+  // owner's Stop, which ends the chat at once. When it changes
+  // what streamed, ONE repair replace goes out first; clean turns hit the
+  // identity fast path and cost nothing extra.
   const repairShown = () => {
     if (!sinceError.value) return; // nothing said since the last pass
-    if (![delivered, said, sinceError].map((reply) => reply.repair()).some(Boolean)) return;
+    const drawn = sinceErrorDrawn.value;
+    if (![delivered, said, sinceErrorDrawn].map((reply) => reply.repair()).some(Boolean)) return;
+    sinceError.set(heldOnceCleaned(sinceError.value, drawn, sinceErrorDrawn.value));
     markShown();
     replaceWith({ type: "stream", replace: true, text: said.value, repair: true });
   };
+  beforeEnd = repairShown;
 
   const wrappedOnEvent = (event: ServerEvent) => {
     if (event.type === "stream" && "delta" in event && event.delta) {
@@ -197,6 +205,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
       delivered.append(stripped);
       said.append(stripped);
       sinceError.append(stripped);
+      sinceErrorDrawn.append(stripped);
       // The app's line between two steps stays when the next one is taken back.
       if (event.fromApp && !model.sinceMark) markShown();
       onEvent(stripped === event.delta ? event : { ...event, delta: stripped });
@@ -212,17 +221,18 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
       said.takeBack(clean, true);
       model.takeBack(clean, true);
       sinceError.takeBack(clean, false);
+      sinceErrorDrawn.takeBack(clean, false);
       replaceWith(event);
       return;
     }
     if (event.type === "tool_start" || event.type === "tool_end") {
-      for (const reply of [delivered, said, model]) reply.toolBoundary();
-    } else if (event.type === "error" && event.message) {
+      for (const reply of [delivered, said, model, sinceErrorDrawn]) reply.toolBoundary();
+    } else if (endsReply(event)) {
       repairShown();
-      delivered.errorLine(mirroredErrorText(event.message));
+      if (event.type === "error" && event.message) delivered.errorLine(mirroredErrorText(event.message));
+      for (const reply of [said, model]) reply.toolBoundary(); // what it says next is a paragraph of its own
       sinceError = new ReplyText();
-    } else if (event.type === "done") {
-      repairShown();
+      sinceErrorDrawn = new ReplyText();
     }
     onEvent(event);
   };

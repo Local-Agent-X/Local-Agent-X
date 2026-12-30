@@ -3,7 +3,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { interruptStep } from "../agent-loop/step-interrupt.js";
 import { setAriRequired } from "../ari-kernel/state.js";
-import { makeChatToolDispatcher } from "../canonical-loop/chat-tool-dispatcher.js";
+import { makeChatToolDispatcher } from "../canonical-loop/index.js";
 import { isCommittingCall } from "../committing-tool-check.js";
 import { writeOp } from "../ops/op-store.js";
 import { holdForSendNow } from "../tools/shell-handoff.js";

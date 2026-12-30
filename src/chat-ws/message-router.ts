@@ -298,14 +298,18 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
   // those behind it the same way. A turn of its own beside it would cut it off,
   // and one ahead of messages still waiting would be answered before them.
   ownerWrites(sessionId);
+  const id = (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId;
   if (takesInMessages(sessionId) || (isLineBusy(sessionId) && !isCommand(sessionId, _msgText))) {
     ctx.subscriptions.add(sessionId); // so this socket receives the inject_* acks
-    handleInject(sessionId, _msgText, (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId, _atts as RawAttachment[], clientMessageId, composedByApp(msg), undefined, typedParts, origin);
+    handleInject(sessionId, _msgText, id, _atts as RawAttachment[], clientMessageId, composedByApp(msg), undefined, typedParts, origin);
     return;
   }
   // Its place is taken here: the steps below wait, and the next frame must not
   // get ahead of it. A command keeps the place it has among what waits.
-  const place = joinLine(sessionId, { staysBehindStop: true });
+  const place = joinLine(sessionId, {
+    staysBehindStop: true,
+    ...(id !== undefined ? { id, onMoveAfterWait: () => broadcastToSession(sessionId, { type: "inject_consumed", injectId: id }) } : {}),
+  });
   try {
     await startChatTurn({ ctx, place, sessionId, msg, text: _msgText, attachments: _atts, meta: { ...(origin ? { channel: origin } : {}), ...(clientMessageId ? { clientMessageId } : {}), typed: true, ...(composedByApp(msg) ? { composedByApp: true } : {}), ...(typedParts ? { typedParts } : {}) } });
   } catch (e) {

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { SendNowFrame } from "../broker-transport/vendor/chat.js";
 import { pushInject as queue, pushWaitingTurn, drainInjects, _resetInjectQueues } from "../agent-loop/inject-queue.js";
 import { interruptStep, whileRunning } from "../agent-loop/step-interrupt.js";
-import { trackOpForSession, releaseOpFromSession } from "../ops/session-bridge.js";
+import { clearChatHandlerPending, markChatHandlerPending, trackOpForSession, releaseOpFromSession } from "../ops/session-bridge.js";
 import { getTurnRegistry, isStopping, releaseTurn } from "../session/turn-lock.js";
 import { broadcastToSession } from "./broadcast.js";
 import { setChatHandler } from "./chat-handler.js";
@@ -169,6 +169,58 @@ describe("Send now over the chat socket", () => {
       expect(relinked.events("inject_queued").at(-1)).toEqual(offerOfI1);
       await a.say(again);
       expect(starts).toEqual(["the other file (typed)"]);
+    });
+  });
+
+  // A command is a turn of its own and no message a turn reads, but the owner
+  // sees it wait like any other (review 2026-12-29: after a new link the phone
+  // was told nothing of it, said "Not sent", and its Retry ran it twice).
+  describe("for a slash command the owner's Stop held back", () => {
+    const starts: string[] = [];
+    const command = { type: "chat", sessionId: CHAT, message: "/tidy the notes", clientMessageId: "c1" };
+    const offerOfC1 = { type: "inject_queued", injectId: "c1", canSendNow: true };
+    const held = async () => {
+      starts.length = 0;
+      setChatHandler(async (_id, message, _files, _meta, place) => { await place.myTurn(); starts.push(message); });
+      const a = await tab();
+      markChatHandlerPending(CHAT); // a turn is being prepared
+      await a.say(command);
+      expect(starts).toEqual([]);
+      await a.say({ type: "stop", sessionId: CHAT });
+      clearChatHandlerPending(CHAT);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(starts).toEqual([]);
+      return a;
+    };
+    afterEach(() => forgetMessage(CHAT, ["c1"]));
+
+    it("is offered at the Stop and after a new link, and starts as their own turn, once", async () => {
+      const a = await held();
+      expect(a.events("inject_queued")).toEqual([offerOfC1]);
+      const b = await tab();
+      expect(b.events("inject_queued")).toEqual([offerOfC1]);
+      // The phone sends by itself what it is unsure of: told that it waits, not run.
+      await b.say(command);
+      expect(b.events("inject_queued").at(-1)).toEqual(offerOfC1);
+      expect(starts).toEqual([]);
+      await b.say(sendNow("c1"));
+      await new Promise((r) => setTimeout(r, 30));
+      for (const t of [a, b]) expect(t.events("send_now_result", "inject_consumed")).toEqual([{ type: "send_now_result", injectId: "c1", state: "interrupting" }, { type: "inject_consumed", injectId: "c1" }]);
+      expect(starts).toEqual(["/tidy the notes"]);
+      for (const t of [a, b]) await t.say(command);
+      await b.say(sendNow("c1"));
+      expect(b.events("send_now_result").at(-1)).toEqual({ type: "send_now_result", injectId: "c1", state: "gone" });
+      expect(starts).toEqual(["/tidy the notes"]);
+    });
+
+    it("goes ahead of what they write next, and is said to be taken", async () => {
+      const a = await held();
+      await a.say({ type: "chat", sessionId: CHAT, message: "and then this", clientMessageId: "c2" });
+      await new Promise((r) => setTimeout(r, 60));
+      expect(starts[0]).toBe("/tidy the notes");
+      expect(starts.filter((s) => s.startsWith("/tidy"))).toHaveLength(1);
+      expect(a.events("inject_consumed").map((e) => e?.injectId)).toContain("c1");
+      forgetMessage(CHAT, ["c2"]);
     });
   });
 

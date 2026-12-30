@@ -136,6 +136,7 @@ const STAYS: Record<string, string[]> = {
     "src/agent-loop/inject-queue.ts#held",
     "src/agent-loop/inject-queue.ts#queues",
     "src/agent-loop/step-interrupt.ts#running",
+    "src/tool-execution/cut-short.ts#movedFor",
     "src/agent-request/prepare-request/session-owed-tools.ts#owed",
     "src/agent-request/prepare-request/session-owed-tools.ts#required",
     "src/agents/leave-note-tool.ts#wokenByNote",

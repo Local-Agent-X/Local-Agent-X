@@ -91,6 +91,27 @@ describe("Send now under a waiting message", () => {
     expect(sent).toHaveLength(1);
   });
 
+  // A command that a Stop held back was sent to start a turn: its row has the
+  // id it was sent with, and no queue state.
+  it("comes under a message sent to start a turn, however it was drawn", () => {
+    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../public/js/chat-render.js"), "utf8");
+    g.addMessageEl = (role: string, text: string) => {
+      const el = document.createElement("div");
+      el.className = `msg ${role}`; el.textContent = text;
+      return document.getElementById("messages")!.appendChild(el);
+    };
+    const renderMessage = new Function(`${source}; return renderMessage;`)() as (m: object) => void;
+    const row = { role: "user", content: "/tidy", _clientMessageId: "c1" };
+    renderMessage(row);
+    offer("c1");
+    vi.advanceTimersByTime(3000);
+    expect(shown()).toEqual(["c1:Send now!"]);
+    document.getElementById("messages")!.innerHTML = "";
+    renderMessage(row);
+    expect(shown()).toEqual(["c1:Send now!"]);
+    delete g.addMessageEl;
+  });
+
   it("sends nothing while the socket is down, and shows only in its own chat", () => {
     offer("i1"); vi.advanceTimersByTime(3000);
     (g.chatWs as { readyState: number }).readyState = WebSocket.CLOSED;

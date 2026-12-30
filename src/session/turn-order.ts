@@ -72,6 +72,10 @@ export interface JoinOptions {
   /** The owner sees it wait in the chat like any message they typed: a Stop
    *  holds it back, to go with their next one. Without it, a Stop ends it. */
   staysBehindStop?: true;
+  /** The id its client knows it by, and what to do once its move comes after a
+   *  wait: the client is told that it waits, so also that it does no longer. */
+  id?: string;
+  onMoveAfterWait?: () => void;
   /** Its caller's own way to stop it, beside the owner's. */
   stopWith?: AbortSignal;
 }
@@ -79,7 +83,7 @@ export interface JoinOptions {
 /** The turns that have a place and do not run yet, per chat. */
 const places = new Map<string, Set<{ stop(): boolean }>>();
 
-export function joinLine(sessionId: string, { first, staysBehindStop, stopWith }: JoinOptions = {}): PlaceInLine {
+export function joinLine(sessionId: string, { first, staysBehindStop, id, onMoveAfterWait, stopWith }: JoinOptions = {}): PlaceInLine {
   const givenUp = new AbortController();
   let pending = false, itsMove = false, over = false;
   let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -117,7 +121,7 @@ export function joinLine(sessionId: string, { first, staysBehindStop, stopWith }
     deadline.unref?.();
     begin();
   };
-  const waiting: WaitingTurn = { start, staysBehindStop: () => staysBehindStop === true };
+  const waiting: WaitingTurn = { ...(id !== undefined ? { id } : {}), start: () => { start(); onMoveAfterWait?.(); }, staysBehindStop: () => staysBehindStop === true };
 
   if (stopWith?.aborted) stoppedByCaller();
   else stopWith?.addEventListener("abort", stoppedByCaller, { once: true });

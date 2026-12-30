@@ -36,6 +36,9 @@ export interface InjectItem { id: string; text: string; attachments?: RawAttachm
 /** A message that is a turn of its own and waits for its move among the others
  *  (session/turn-order.ts): the messages behind it are not read before it ran. */
 export interface WaitingTurn {
+  /** The id its client knows it by, when the owner sees it wait in the chat like
+   *  any message they typed (a slash command). */
+  id?: string;
   start(): void;
   /** The owner pressed Stop. False: it ends there, and leaves the queue. */
   staysBehindStop(): boolean;
@@ -48,7 +51,8 @@ const queues = new Map<string, Array<InjectItem | WaitingTurn>>();
  *  queue: no turn reads it and none waits behind it, whoever starts one, until
  *  the owner writes again ({@link takeBackHeld}). */
 const held = new Map<string, Array<InjectItem | WaitingTurn>>();
-const messagesIn = (sessionId: string): InjectItem[] => [...held.get(sessionId) ?? [], ...queues.get(sessionId) ?? []].filter((waiting) => !isTurn(waiting)) as InjectItem[];
+const allIn = (sessionId: string): Array<InjectItem | WaitingTurn> => [...held.get(sessionId) ?? [], ...queues.get(sessionId) ?? []];
+const messagesIn = (sessionId: string): InjectItem[] => allIn(sessionId).filter((waiting) => !isTurn(waiting)) as InjectItem[];
 
 export function pushInject(sessionId: string, message: string, injectId?: string, attachments?: RawAttachment[], clientMessageId?: string, typed?: true, composedByApp?: true, typedParts?: string[], channel?: ChannelId): string {
   const id = injectId || randomUUID();
@@ -102,12 +106,13 @@ export function injectIdsToRead(sessionId: string): string[] {
   return idsTyped(q.slice(0, next < 0 ? q.length : next));
 }
 
-/** The ids of the owner's own messages a Stop held back, oldest first. */
+/** The ids of the owner's own messages a Stop held back, their commands
+ *  included, oldest first. */
 export function heldInjectIds(sessionId: string): string[] {
   return idsTyped(held.get(sessionId) ?? []);
 }
 
-const idsTyped = (waiting: ReadonlyArray<InjectItem | WaitingTurn>): string[] => waiting.flatMap((item) => (!isTurn(item) && item.typed ? [item.id] : []));
+const idsTyped = (waiting: ReadonlyArray<InjectItem | WaitingTurn>): string[] => waiting.flatMap((item) => (item.id !== undefined && (isTurn(item) || item.typed) ? [item.id] : []));
 
 /** Whether the running turn has messages to read ({@link drainInjects}). */
 export function hasInjects(sessionId: string): boolean {
@@ -140,7 +145,7 @@ export function hasMessageWaiting(sessionId: string): boolean { return messagesI
 
 /** The id of the message still waiting, held back by a Stop or not, that was sent under one of `ids`. */
 export function queuedInjectId(sessionId: string, ids: readonly string[]): string | undefined {
-  return messagesIn(sessionId).find((item) => messageIdsOf(sentIdsOfInject(item)).some((id) => ids.includes(id)))?.id;
+  return allIn(sessionId).find((item) => (isTurn(item) ? [item.id ?? ""] : messageIdsOf(sentIdsOfInject(item))).some((id) => ids.includes(id)))?.id;
 }
 
 /**

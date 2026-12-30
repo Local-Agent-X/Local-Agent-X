@@ -110,12 +110,12 @@ function renderMessage(msg, ctx) {
     // inject_consumed event drops _queueState. See chat-send.js inject
     // path + chat-ws-handler.js inject_consumed branch. The injectId stamp
     // lets inject_consumed un-dim this exact node in place instead of
-    // rebuilding the whole thread.
-    if (userEl && msg._injectId) userEl.dataset.injectId = msg._injectId;
-    if (userEl && msg._queueState === 'queued') {
-      userEl.classList.add('queued');
-      if (window.laxSendNow && activeChat) window.laxSendNow.attach(userEl, activeChat.id, msg._injectId);
-    }
+    // rebuilding the whole thread. A message sent to start a turn has its own
+    // id: a command that a Stop held back is offered "Send now" under it.
+    const sentId = msg._injectId || msg._clientMessageId;
+    if (userEl && sentId) userEl.dataset.injectId = sentId;
+    if (userEl && msg._queueState === 'queued') userEl.classList.add('queued');
+    if (userEl && sentId && window.laxSendNow && activeChat) window.laxSendNow.attach(userEl, activeChat.id, sentId);
     return userEl;
   }
   if (msg.role === 'assistant' && msg._worker) {

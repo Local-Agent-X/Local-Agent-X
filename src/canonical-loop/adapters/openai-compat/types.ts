@@ -63,6 +63,9 @@ export interface StreamOnceResult {
   rawText?: string;
   /** The body the HTTP adapter finally sent, minus messages (request_sent). */
   wireParams?: Record<string, unknown>;
+  /** Estimated tokens of the cut-off reply this request ended with, when it
+   *  continued one (cut-off-continuation.ts). */
+  carriedReplyTokens?: number;
   /** Mid-stream user-inject interrupt — caller should set its own aborted
    *  flag so post-stream handling treats the turn as aborted. */
   interruptedByInject: boolean;

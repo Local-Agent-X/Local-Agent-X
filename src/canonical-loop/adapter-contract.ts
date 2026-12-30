@@ -248,6 +248,10 @@ export interface TurnTrace {
      *  adapter reported it: after a learned-unsupported omission or a
      *  self-heal retry this can be smaller than the fields above. */
     sent?: Record<string, unknown>;
+    /** About how many tokens of this turn's own reply the last send carried
+     *  behind `messages`: the cap cut the reply off, and it went back to be
+     *  continued (openai-compat/cut-off-continuation.ts). */
+    carriedReplyTokens?: number;
     /** A hosted adapter's settings that shaped the request but are not the
      *  history or the wire body: the thinking switch, the cache split, the
      *  transport lane (adapters/hosted-turn-trace.ts). */

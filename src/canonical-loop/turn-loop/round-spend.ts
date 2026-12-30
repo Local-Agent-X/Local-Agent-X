@@ -16,7 +16,7 @@ import { OP_TYPE } from "../../ops/op-types.js";
 import type { Op } from "../../ops/types.js";
 import { toolTokensOnTheWire } from "../../prompt-telemetry.js";
 import type { ToolSchemaFormat } from "../../providers/shared/tool-shape.js";
-import type { TurnInput } from "../adapter-contract.js";
+import type { TurnInput, TurnTrace } from "../adapter-contract.js";
 import { isHeadSection, recallRowIdPrefix } from "../chat-runner/local-prompt-split.js";
 import { opMessageRowToChatParam } from "../chat-runner/message-convert.js";
 import type { CanonicalMessage, ToolDescriptor } from "../contract-types.js";
@@ -26,8 +26,9 @@ import { isSummaryRow, summaryTextIn } from "./summary-row.js";
 
 /** Null for a round that is not a chat's, and where the request is not ours to
  *  count: no telemetry, or tools only the hidden CLI transport knows.
- *  `rows`: the op's messages, as they were before this round. */
-export function roundSpend(op: Op, input: TurnInput, rows: readonly OpMessageRow[]): ContextSpend | null {
+ *  `rows`: the op's messages, as they were before this round. `request`: what
+ *  the adapter says it sent, which is not always all it was given. */
+export function roundSpend(op: Op, input: TurnInput, rows: readonly OpMessageRow[], request?: TurnTrace["request"]): ContextSpend | null {
   const telemetry = op.contextPack?.promptTelemetry;
   if (op.type !== OP_TYPE.chatTurn || !telemetry) return null;
   const spend = conversationSpend(input.messages.flatMap((m) => asParam(op.id, m) ?? []));
@@ -58,12 +59,29 @@ export function roundSpend(op: Op, input: TurnInput, rows: readonly OpMessageRow
     if (rowText === "" || rowIsSent || isHeadSection(section.id)) add(section.spentOn ?? "system_prompt", section.estimatedTokens);
   }
 
+  // The turn's own reply, cut off by the output cap and sent back to be continued.
+  const carried = request?.carriedReplyTokens ?? 0;
+  if (carried > 0) {
+    add("messages", carried);
+    (spend.messages.replies ??= { tokens: 0, count: 0 }).tokens += carried;
+  }
+
+  const unsent = toolsLeftOut(request);
   for (const tool of input.tools) {
+    if (unsent.has(tool.name)) continue;
     const tokens = toolTokens(telemetry.toolSchemaFormat, tool);
     if (tokens === null) return null;
     add(isMcpToolName(tool.name) ? "connected_tools" : "tools", tokens);
   }
   return spend;
+}
+
+/** The tools composed for a request that then went without its tool list: a
+ *  model that takes none, or an empty reply asked for again without them. */
+function toolsLeftOut(request: TurnTrace["request"] | undefined): ReadonlySet<string> {
+  if (!request?.sent) return new Set();
+  const { tools } = request.sent;
+  return new Set(Array.isArray(tools) && tools.length > 0 ? [] : request.tools.map((t) => t.name));
 }
 
 function asParam(opId: string, m: CanonicalMessage): ReturnType<typeof opMessageRowToChatParam> {

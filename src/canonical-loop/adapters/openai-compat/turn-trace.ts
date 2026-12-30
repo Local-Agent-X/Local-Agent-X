@@ -30,6 +30,7 @@ export function buildTurnTrace(args: {
       ...(args.thinking ? { thinking: args.thinking } : {}),
       ...(req.toolChoice ? { toolChoice: req.toolChoice } : {}),
       ...(result.wireParams ? { sent: result.wireParams } : {}),
+      ...(result.carriedReplyTokens ? { carriedReplyTokens: result.carriedReplyTokens } : {}),
     },
     response: {
       rawText: result.rawText ?? result.assembledText,

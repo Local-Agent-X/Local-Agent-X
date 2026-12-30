@@ -69,6 +69,14 @@ describe("what a round was spent on", () => {
     expect(roundSpend(op([]), input([said("n1", "user", { text: "Go on.", kind: "nudge" })]), [])!.messages.user).toMatchObject({ count: 0 });
   });
 
+  it("counts the turn's own cut-off reply, sent back to be continued, as a reply", () => {
+    const sent = input([said("u1", "user", { text: "this" })]);
+    const request = { systemPrompt: "", messages: [], tools: [], carriedReplyTokens: 700 };
+    const [plain, continued] = [undefined, request].map((r) => roundSpend(op([]), sent, [], r)!);
+    expect(continued.parts.messages! - plain.parts.messages!).toBe(700);
+    expect(continued.messages.replies).toEqual({ tokens: 700, count: 0 });
+  });
+
   it("is not known for a worker, an op with no telemetry, or tools the app does not send itself", () => {
     expect(roundSpend(op([HEAD], "agent_spawn"), input([]), [])).toBeNull();
     expect(roundSpend({ id: "op_1", type: "chat_turn" } as Op, input([]), [])).toBeNull();

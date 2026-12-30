@@ -67,7 +67,7 @@ export function commitTurnInput(turn: CommittableTurn): CommitTurnInput {
     modelMs: call.modelMs,
     toolDispatchMs: turn.toolDispatchMs,
     trace: call.result.trace,
-    contextSpend: (rows) => roundSpend(turn.op, turn.input, rows),
+    contextSpend: (rows) => roundSpend(turn.op, turn.input, rows, call.result.trace?.request),
     learnedOutcome: outcome.terminalOutcome ?? undefined,
     learningSessionId: turn.learningSessionId ?? undefined,
     // A middleware abort's note is the op's failure reason (commitTurn stamps it at the failed transition).

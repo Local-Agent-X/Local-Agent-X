@@ -83,6 +83,46 @@ jobs:
       - name: Build verified source asset for this commit
         run: node scripts/build-rolling-source.mjs "${{ github.sha }}" rolling-dist --require-desktop-dist
 
+      # Before the upload: a full release takes no new file, so room is made first.
+      - name: Prune old source assets (keep newest 10)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view rolling >/dev/null 2>&1 || exit 0
+          KEEP=10
+          # Only the pointer's asset is ever needed by a client; keep a small
+          # ring for in-flight updaters on a just-superseded commit, prune the
+          # rest so the release can't grow without bound (mirrors the repo's
+          # other caps). The pointed-at asset is never pruned, whatever its age
+          # — deleting it would strand every client that reads the pointer.
+          pointed=""
+          mkdir -p pointer-live
+          if gh release download rolling --pattern rolling-source-latest.json \
+               --dir pointer-live --clobber 2>/dev/null; then
+            pointed=$(node -e "try{process.stdout.write(String(require('./pointer-live/rolling-source-latest.json').commit||''))}catch(e){}")
+          fi
+          # Read into a variable, so a query that fails stops the job. Inside
+          # `< <(...)` a filter that never parsed read as "nothing to prune"
+          # from 2026-06-30 until the release hit GitHub's 1000 files (2026-12-30).
+          names=$(gh release view rolling --json assets \
+            --jq '.assets
+                  | map(select(.name | test("^lax-source-[0-9a-f]{40}[.]tar[.]gz$")))
+                  | sort_by(.createdAt) | reverse | .[].name')
+          mapfile -t ALL <<< "$names"
+          pruned=0
+          for name in "${ALL[@]:$KEEP}"; do
+            if [ -n "$pointed" ] && [ "$name" = "lax-source-${pointed}.tar.gz" ]; then
+              echo "Keeping $name — it is the published pointer target."
+              continue
+            fi
+            echo "Pruning $name (+ .sha256)"
+            gh release delete-asset rolling "$name" -y || true
+            gh release delete-asset rolling "${name}.sha256" -y || true
+            pruned=$((pruned + 1))
+          done
+          echo "Pruned $pruned old source asset(s); kept newest $KEEP."
+
       - name: Publish the asset + sidecar to the `rolling` release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -123,37 +163,3 @@ jobs:
           fi
           gh release upload rolling "rolling-dist/rolling-source-latest.json" --clobber
           echo "Rolling pointer now names ${sha}."
-
-      - name: Prune old source assets (keep newest 10)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          KEEP=10
-          # Only the pointer's asset is ever needed by a client; keep a small
-          # ring for in-flight updaters on a just-superseded commit, prune the
-          # rest so the release can't grow without bound (mirrors the repo's
-          # other caps). The pointed-at asset is never pruned, whatever its age
-          # — deleting it would strand every client that reads the pointer.
-          pointed=""
-          mkdir -p pointer-live
-          if gh release download rolling --pattern rolling-source-latest.json \
-               --dir pointer-live --clobber 2>/dev/null; then
-            pointed=$(node -e "try{process.stdout.write(String(require('./pointer-live/rolling-source-latest.json').commit||''))}catch(e){}")
-          fi
-          mapfile -t ALL < <(gh release view rolling --json assets \
-            --jq '.assets
-                  | map(select(.name | test("^lax-source-[0-9a-f]{40}\.tar\.gz$")))
-                  | sort_by(.createdAt) | reverse | .[].name')
-          pruned=0
-          for name in "${ALL[@]:$KEEP}"; do
-            if [ -n "$pointed" ] && [ "$name" = "lax-source-${pointed}.tar.gz" ]; then
-              echo "Keeping $name — it is the published pointer target."
-              continue
-            fi
-            echo "Pruning $name (+ .sha256)"
-            gh release delete-asset rolling "$name" -y || true
-            gh release delete-asset rolling "${name}.sha256" -y || true
-            pruned=$((pruned + 1))
-          done
-          echo "Pruned $pruned old source asset(s); kept newest $KEEP."

@@ -12,7 +12,7 @@
  * read.
  */
 import { interruptStep } from "../agent-loop/step-interrupt.js";
-import { heldInjectIds, queuedInjectId } from "../agent-loop/inject-queue.js";
+import { heldInjectIds, injectIdsToRead, queuedInjectId } from "../agent-loop/inject-queue.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { createLogger } from "../logger.js";
 import { listOpsForSession } from "../ops/session-bridge.js";
@@ -38,9 +38,11 @@ export function handleSendNow(sessionId: string, injectId: unknown): void {
       return broadcastToSession(sessionId, { type: "send_now_result", injectId, state: "interrupting" });
     }
   }
-  // Queued, but the turn that reads it has not begun or is ending: nothing to end.
+  // Queued, but no step runs: the turn that reads it is about to begin, unless
+  // another waits before it.
   if (!sendableNow(sessionId).includes(injectId)) {
-    return broadcastToSession(sessionId, { type: "send_now_result", injectId, state: "after_step" });
+    const isNext = injectIdsToRead(sessionId).includes(injectId);
+    return broadcastToSession(sessionId, { type: "send_now_result", injectId, state: isNext ? "interrupting" : "after_step" });
   }
   // A call waiting on a card was answered in words, as when a message comes.
   getApprovalManager().denyPendingForSession(sessionId);

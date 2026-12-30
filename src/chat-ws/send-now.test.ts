@@ -176,12 +176,19 @@ describe("Send now over the chat socket", () => {
     pushInject(CHAT, "i1", "i1");
     const a = await tab();
     expect(a.events("inject_queued")).toEqual([]);
+    // No step runs, and nothing is ahead of it: the turn that begins reads it first.
     await a.say(sendNow("i1"));
-    expect(a.events("send_now_result")).toEqual([{ type: "send_now_result", injectId: "i1", state: "after_step" }]);
+    expect(a.events("send_now_result")).toEqual([{ type: "send_now_result", injectId: "i1", state: "interrupting" }]);
     running();
+    let ended = 0;
+    runs(() => { ended++; return null; });
     pushWaitingTurn(CHAT, { start: () => {}, staysBehindStop: () => true });
     pushInject(CHAT, "i2", "i2");
     await a.say({ type: "subscribe", sessionId: CHAT });
     expect(a.events("inject_queued")).toEqual([{ type: "inject_queued", injectId: "i1", canSendNow: true }]);
+    // A turn of its own goes first: that is no step to name, or to end.
+    await a.say(sendNow("i2"));
+    expect(a.events("send_now_result").at(-1)).toEqual({ type: "send_now_result", injectId: "i2", state: "after_step" });
+    expect(ended).toBe(0);
   });
 });

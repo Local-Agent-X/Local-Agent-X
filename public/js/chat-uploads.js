@@ -70,7 +70,7 @@ const _MARK_NOTES = new RegExp('\\[(?=(?:' + [
   'tool result', 'earlier tool result elided', 'HARNESS NOTE', 'END HARNESS NOTE', 'SITUATIONAL CONTEXT', 'END CONTEXT',
   'From the app, not from the user', 'automatic check', 'mid-turn user message', 'REPEATED CALL', 'The previous assistant turn ended',
   'Previous turn was interrupted', 'No result was recorded', 'Not run: this', 'Screenshot left out', 'App record, not from the user',
-  'COMPACTED CONTEXT', 'RECALLED CONTEXT', 'END RECALLED CONTEXT', 're-fetched', 'This reply degenerated', 'values masked',
+  'COMPACTED CONTEXT', 'Earlier in this conversation', 'RECALLED CONTEXT', 'END RECALLED CONTEXT', 're-fetched', 'This reply degenerated', 'values masked',
   'The owner can undo this merge', "The run's record", "The user's message ends in a question mark",
   'Self-check', 'MARKER_SANITIZED',
 ].join('|') + '))', 'gi');

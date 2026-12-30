@@ -286,10 +286,11 @@ export class AgentxosAccountManager {
   /** Disconnect the paired phone for REAL: revoke the server-side pairing (not just the
    *  local record — sign-out leaves the pairing live, which is why a re-login re-adopts it)
    *  and clear pairedPhoneId. "removed" signs the phone out too. After this the page drops to "Pair your phone". The caller
-   *  stops broker presence. No-op if signed out. */
-  async unpair(): Promise<void> {
+   *  stops broker presence, unless this says why it failed: the phone is then still
+   *  paired, here too. No-op if signed out. */
+  async unpair(): Promise<string | null> {
     const state = this.deps.loadState();
-    if (!state) return;
+    if (!state) return null;
     this.error = null;
     try {
       // Every row: revoking only the first left a newer phone's pairing live, and the next
@@ -299,8 +300,9 @@ export class AgentxosAccountManager {
       }
       this.deps.updateState({ pairedPhoneId: undefined, pinnedPhone: undefined, pairingSecret: undefined });
     } catch (e) {
-      this.error = (e as Error).message;
+      this.error = `The phone was not disconnected (${(e as Error).message}). Try again.`;
     }
+    return this.error;
   }
 
   /** Surface a terminal broker auth refusal on the account page. The persisted session

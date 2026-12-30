@@ -257,6 +257,18 @@ describe("AgentxosAccountManager — pairing", () => {
     expect(getState()?.pairedPhoneId).toBeUndefined();
   });
 
+  it("a Disconnect the account site did not take keeps the pairing, and says so", async () => {
+    const site = { pairings: () => [PAIRING()], revokeFails: true };
+    const { manager, getState } = harness(site);
+    await manager.startLogin();
+    const why = await manager.unpair();
+    expect(why).toMatch(/was not disconnected \(agentxos 503\)/);
+    expect(manager.status()).toMatchObject({ paired: true, error: why });
+    site.revokeFails = false;
+    expect(await manager.unpair()).toBeNull();
+    expect(getState()?.pairedPhoneId).toBeUndefined();
+  });
+
   it("signing in adopts this desktop's newest pairing, not the first listed", async () => {
     const { manager, getState } = harness({ pairings: () => [
       PAIRING({ pairingId: "p-july", phoneDeviceId: "phone-s24", createdAt: 1 }),

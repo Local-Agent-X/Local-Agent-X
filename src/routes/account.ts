@@ -34,7 +34,11 @@ export const handleAccountRoutes: RouteHandler = async (method, url, req, res) =
     return true;
   }
   if (method === "POST" && url.pathname === "/api/account/pair/unpair") {
-    await manager.unpair(); // revoke the server-side pairing, then drop presence
+    const error = await manager.unpair(); // revoke the server-side pairing, then drop presence
+    if (error !== null) {
+      jsonResponse(res, 502, { ok: false, error }, req); // still paired: the phone keeps its connection
+      return true;
+    }
     stopBrokerPresence();
     jsonResponse(res, 200, { ok: true }, req);
     return true;

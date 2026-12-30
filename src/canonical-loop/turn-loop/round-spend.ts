@@ -22,6 +22,7 @@ import { opMessageRowToChatParam } from "../chat-runner/message-convert.js";
 import type { CanonicalMessage, ToolDescriptor } from "../contract-types.js";
 import type { OpMessageRow } from "../types.js";
 import { extractText, toolResultImages } from "./content-extract.js";
+import { recallTokensIn } from "./recalled-text.js";
 import { isSummaryRow, summaryTextIn } from "./summary-row.js";
 
 /** Null for a round that is not a chat's, and where the request is not ours to
@@ -47,17 +48,26 @@ export function roundSpend(op: Op, input: TurnInput, rows: readonly OpMessageRow
     add("summary", summary);
   }
 
-  // The sections rebuilt for each message ride a row behind it, not the system
-  // text (chat-runner/local-prompt-split.ts), so they are in the conversation
-  // as well. They count as what they are for, once, and not at all once the
-  // row has been summarized away with its message.
+  // What was recalled for a message rides a row behind it, in the conversation,
+  // and is no message of anyone's: it is memory, for this message and for every
+  // earlier one still in view. This message's row holds sections of the prompt
+  // too (chat-runner/local-prompt-split.ts), each counted below as what it is
+  // for, so the row is memory only in what they leave of it: the frame, and the
+  // lines memory gained since the chat began. A row summarized away with its
+  // message counts nowhere.
   const rowText = extractText(rows.find((row) => row.messageId.startsWith(recallRowIdPrefix(op.id)))?.content);
   const rowIsSent = rowText !== "" && input.messages.some((m) => m.role === "user" && extractText(m.content).includes(rowText));
-  if (rowIsSent) fromUser(-estimateTokens(rowText));
+  const recalled = input.messages.reduce((n, m) => n + recallTokensIn(m.content), 0);
+  fromUser(-recalled);
+  let inSections = 0;
   for (const section of telemetry.sections) {
+    const inRow = rowText !== "" && !isHeadSection(section.id);
+    if (inRow && !rowIsSent) continue;
+    if (inRow) inSections += section.estimatedTokens;
     // An op recorded before sections said what they are for: they instruct.
-    if (rowText === "" || rowIsSent || isHeadSection(section.id)) add(section.spentOn ?? "system_prompt", section.estimatedTokens);
+    add(section.spentOn ?? "system_prompt", section.estimatedTokens);
   }
+  if (recalled > inSections) add("memory", recalled - inSections);
 
   // The turn's own reply, cut off by the output cap and sent back to be continued.
   const carried = request?.carriedReplyTokens ?? 0;

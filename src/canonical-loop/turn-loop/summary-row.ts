@@ -9,6 +9,7 @@
 import type { CanonicalMessage } from "../contract-types.js";
 import { opMessageRowToChatParam } from "../chat-runner/message-convert.js";
 import { extractText } from "./content-extract.js";
+import { recallMark } from "./recalled-text.js";
 
 export interface SummaryBlock {
   text: string;
@@ -83,7 +84,7 @@ export function withSummaryBlock(recent: CanonicalMessage[], block: SummaryBlock
       ...anchor,
       content: hasImages(anchor.content)
         ? { ...(anchor.content as Record<string, unknown>), text: merged, ...range }
-        : { text: merged, ...range },
+        : { text: merged, ...range, ...recallMark(anchor.content) },
     };
     return [mergedAnchor, ...recent.slice(1)];
   }

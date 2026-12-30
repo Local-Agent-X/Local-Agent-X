@@ -8,6 +8,9 @@ import type { ToolSchemaFormat } from "../../providers/shared/tool-shape.js";
 import type { TurnInput } from "../adapter-contract.js";
 import type { CanonicalMessage, ToolDescriptor } from "../contract-types.js";
 import type { OpMessageRow } from "../types.js";
+import { canonicalToTransport } from "../adapters/canonical-to-transport.js";
+import { collapseAdjacentUserMessages } from "./build-input.js";
+import { extractText } from "./content-extract.js";
 import { roundSpend } from "./round-spend.js";
 import { withSummaryBlock } from "./summary-row.js";
 
@@ -26,9 +29,11 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("what a round was spent on", () => {
   it("counts the row behind the message as its sections, not as the message again", () => {
-    const sent = [said("u1", "user", { text: `How is the garden?\n\n${(recallRow.content as { text: string }).text}` })];
+    const sent = collapseAdjacentUserMessages([said("u1", "user", { text: "How is the garden?" }), said(recallRow.messageId, "user", recallRow.content)]);
+    expect(sent).toHaveLength(1);
     const { parts } = roundSpend(op(), input(sent), [recallRow])!;
-    expect(parts.memory).toBe(estimateTokens(RECALLED));
+    // The row's frame is memory with it.
+    expect(parts.memory).toBe(estimateTokens((recallRow.content as { text: string }).text));
     expect(parts.system_prompt).toBe(HEAD.estimatedTokens);
     expect(parts.messages).toBeLessThan(20);
     expect(parts.messages).toBeGreaterThan(0);
@@ -39,6 +44,23 @@ describe("what a round was spent on", () => {
     expect(roundSpend(op(), input(sent), [recallRow])!.parts.memory).toBeUndefined();
     // A local model that takes no row of its own: they are in the system text.
     expect(roundSpend(op(), input(sent), [])!.parts.memory).toBe(TAIL.estimatedTokens);
+  });
+
+  it("counts what was recalled for an earlier message as memory while it is in view, and sends no more for saying so", () => {
+    const pair = (i: number) => [
+      said(`u${i}`, "user", { text: `question ${i}` }), said(`r${i}`, "user", { text: `Recalled ${i}:\n${RECALLED}`, kind: "recall" }), said(`a${i}`, "assistant", { text: "It is green." }),
+    ];
+    const one = estimateTokens(`Recalled 1:\n${RECALLED}`);
+    const view = collapseAdjacentUserMessages([...pair(1), ...pair(2), ...pair(3)]);
+    expect(roundSpend(op([HEAD]), input(view), [])!.parts.memory).toBe(3 * one);
+    // The first is in the summary now, and the row the summary is folded into held the second.
+    const shortened = withSummaryBlock(view.slice(2), { text: "They spoke of trees.", range: null });
+    const { parts, messages } = roundSpend(op([HEAD]), input(shortened), [])!;
+    expect(parts.memory).toBe(2 * one);
+    expect(parts.messages).toBeLessThan(50);
+    expect(messages.user?.count).toBe(2);
+    const unmarked = shortened.map((m) => ({ ...m, content: { text: extractText(m.content) } }));
+    expect(canonicalToTransport(shortened, undefined)).toEqual(canonicalToTransport(unmarked, undefined));
   });
 
   it("counts a summary of the older messages as that, folded into a message or a row of its own", () => {

@@ -23,6 +23,7 @@ import { isRuntimeFailoverBoundary } from "../../ops/target-identity.js";
 import { dropStrandedToolResults } from "./orphan-tool-results.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { isMidLoopRow, modelRoleOfRow, type MidLoopRowKind } from "../../harness-rows.js";
+import { recallMark } from "./recalled-text.js";
 import { supersedeScreenshots } from "./supersede-screenshots.js";
 import { settledRows } from "./settled-rows.js";
 import { withSearchRecords } from "./search-record-rows.js";
@@ -205,7 +206,7 @@ export function collapseAdjacentUserMessages(messages: CanonicalMessage[]): Cano
       // The person's message is the merged row's identity when a mid-loop row
       // leads into it: where a turn starts is read off the row's id.
       const row = isMidLoopRow(prev.content) && !isMidLoopRow(m.content) ? m : prev;
-      out[out.length - 1] = { ...row, content: { text: joinUserText(prev.content, m.content), ...mergedKind(prev.content, m.content) } };
+      out[out.length - 1] = { ...row, content: { text: joinUserText(prev.content, m.content), ...mergedKind(prev.content, m.content), ...recallMark(prev.content, m.content) } };
       continue;
     }
     out.push(m);

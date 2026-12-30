@@ -43,6 +43,8 @@ vi.mock("../src/context-manager/model-windows.js", async (importOriginal) => {
 import { runChatViaCanonical } from "../src/canonical-loop/chat-runner.js";
 import { keepSessionContextReading, recordSessionContextReading, resetSessionContextReadings, sessionContextReading } from "../src/canonical-loop/session-context-reading.js";
 import { resetSessionBaselines } from "../src/canonical-loop/session-baseline.js";
+import { recalledContextText } from "../src/canonical-loop/chat-runner/local-prompt-split.js";
+import { markHarnessRow } from "../src/harness-rows.js";
 import { ANTHROPIC_ADAPTER_NAME } from "../src/canonical-loop/adapters/anthropic/types.js";
 import { applyCheckpoint, checkpointedHistory } from "../src/context-manager/checkpoint-history.js";
 import { effectiveContextWindow } from "../src/context-manager/effective-window.js";
@@ -543,6 +545,41 @@ describe("what the context is spent on", () => {
     const rows = await parts();
     expect(of(rows, "memory")).toBeGreaterThan(6_000);
     expect(of(rows, "messages")).toBeLessThan(500);
+  });
+
+  it("counts what was recalled for earlier messages as memory too, wherever the row stands", async () => {
+    saved(12);
+    const recalled = (i: number) => markHarnessRow({ role: "user", content: recalledContextText(`They planted tree ${i}. `.repeat(100))! }, "recall");
+    const photo = { role: "user", content: "see", images: [{ name: "a.png", url: `data:image/png;base64,${PIXEL}` }] } as ChatCompletionMessageParam;
+    const history = [talk(1)[0], recalled(1), talk(2)[1], photo, recalled(2), talk(2)[1]];
+    const sections = [section("core-identity", "system_prompt", "x".repeat(7_000)), section("relevant-memories", "memory", "They planted a cherry tree. ".repeat(100))];
+    await turn([9_000], MODEL, "anthropic", { sections, history });
+    const { body } = await ask(`/api/sessions/${id}/context?detail=1`);
+    const rows = body.breakdown as Part[];
+    expect(sum(rows)).toBe(9_000);
+    // Three rows of ~2,400 characters, their frames with them, against 7,000 of instructions.
+    expect(of(rows, "memory") / of(rows, "system_prompt")).toBeGreaterThan(1);
+    // One picture (~1,500) and a few words, against 2,000.
+    expect(of(rows, "messages") / of(rows, "system_prompt")).toBeLessThan(0.85);
+    // What the owner said: the line, the photo and "go".
+    expect((body.detail as { messages: Array<Part & { count: number }> }).messages.find((r) => r.id === "user")!.count).toBe(3);
+  });
+
+  it("counts the memory that was sent: the block the chat began with, and the lines gained since", async () => {
+    saved(12);
+    const block = "The owner grows roses.\n".repeat(120);
+    const memoryOf = async (context: string) => {
+      await turn([9_000], MODELS.local, "local", { sections: [section("core-identity", "system_prompt", "x".repeat(3_500)), section("context-block", "memory", context)] });
+      const rows = await parts();
+      return of(rows, "memory") / of(rows, "system_prompt");
+    };
+    sessionModelPins().set(id, { provider: "local", model: MODELS.local });
+    const first = await memoryOf(block);
+    expect(first).toBeCloseTo(block.length / 3_500, 1);
+    // Memory now builds a short block: the head still holds the first one.
+    expect(await memoryOf("The owner grows roses.")).toBeCloseTo(first, 2);
+    const gained = "They planted a cherry tree. ".repeat(60);
+    expect(await memoryOf(gained) - first).toBeGreaterThan(gained.length / 3_500 - 0.05);
   });
 
   it("splits the conversation finer for the desktop, each split adding up to its part", async () => {

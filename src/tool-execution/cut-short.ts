@@ -85,16 +85,17 @@ function endAfterMove(step: Step, result: ToolResult): void {
   if (message !== undefined) movedFor.set(step.chat, message);
 }
 
-interface Waiting { endWait?: () => void }
-const current = new AsyncLocalStorage<Waiting>();
+/** How to end the waits the running call has going. Every call has its own: a
+ *  worker is started inside the call that waits for it, and its calls must not
+ *  add to, or take from, what ends that one's wait. */
+const current = new AsyncLocalStorage<Set<() => void>>();
 
 /** For a tool that waits on work which goes on without it: `end` makes the
  *  running call return now. Call the result once the wait is over. */
 export function endWaitWith(end: () => void): () => void {
-  const call = current.getStore();
-  if (!call) return () => {};
-  call.endWait = end;
-  return () => { if (call.endWait === end) delete call.endWait; };
+  const waits = current.getStore();
+  waits?.add(end);
+  return () => { waits?.delete(end); };
 }
 
 /** Wait on work that goes on without it, until it is done or Send now ends the
@@ -112,24 +113,24 @@ export async function runInStep(
   call: { name: string; args: Record<string, unknown>; signal?: AbortSignal },
   run: (signal: AbortSignal | undefined) => Promise<ToolResult>,
 ): Promise<{ result: ToolResult; cut: boolean }> {
-  const ran = await runCuttable(step, call, run);
+  const waits = new Set<() => void>();
+  const ran = await current.run(waits, () => runCuttable(step, call, run, waits));
   endAfterMove(step, ran.result);
   return ran;
 }
 
-async function runCuttable(...[step, call, run]: Parameters<typeof runInStep>): ReturnType<typeof runInStep> {
+async function runCuttable(...[step, call, run, waits]: [...Parameters<typeof runInStep>, Set<() => void>]): ReturnType<typeof runInStep> {
   if (!step.chat) return { result: await run(call.signal), cut: false };
   const kind = step.canCut ? cutShortOf(call.name, call.args) : undefined;
-  const waiting: Waiting = {};
   const cut = new AbortController();
   const over = whileRunning(step.chat, () => {
     if (kind) cut.abort(new Error("the user wanted their message read now"));
-    else if (waiting.endWait) waiting.endWait();
+    else if (waits.size > 0) for (const end of [...waits]) end();
     else return call.name.replace(/_+/g, " ").trim();
     return null;
   });
   try {
-    if (!kind) return { result: await current.run(waiting, () => run(call.signal)), cut: false };
+    if (!kind) return { result: await run(call.signal), cut: false };
     const signal = call.signal ? AbortSignal.any([call.signal, cut.signal]) : cut.signal;
     const wasCut = new Promise<"cut">((resolve) => cut.signal.addEventListener("abort", () => resolve("cut"), { once: true }));
     const work = run(signal);

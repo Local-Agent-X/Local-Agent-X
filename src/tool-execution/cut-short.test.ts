@@ -9,7 +9,7 @@ import { writeOp } from "../ops/op-store.js";
 import { holdForSendNow } from "../tools/shell-handoff.js";
 import { isReadOnlyCall, policyRowOf, toolsWhere } from "../tool-registry.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
-import { cutShortOf } from "./cut-short.js";
+import { cutShortOf, waitUnlessSentNow } from "./cut-short.js";
 import { withStubTools } from "./stub-tool-policy.test-helper.js";
 
 const CHAT = "chat-cut-short";
@@ -83,6 +83,43 @@ describe("Send now while calls run", () => {
     const r = await step([tool("web_search", [], slow(900))], { opId, at: 200 });
     expect(r.mustFinish).toEqual([]);
     expect(r.text[0]).toContain("finished by itself");
+  });
+
+  // A worker is started inside the call that waits for it, and runs in its
+  // async context: its commands are its own, never the chat's to move or drop.
+  for (const [when, shellMs] of [["runs", 1500], ["has ended", 50]] as const) {
+    it(`ends the wait for a worker whose own command ${when}, and leaves the command alone`, async () => {
+      let workerMoved = false;
+      const opId = `op-cut-inner-${process.pid}-${++n}`;
+      writeOp({ id: opId, type: "freeform", task: "t", lane: "background", status: "running", sessionId: opId, ownerId: "local-user", visibility: "private", attemptCount: 0, createdAt: new Date().toISOString() } as never);
+      const command = tool("bash", [], async () => {
+        const hold = holdForSendNow(`agent-${opId}`, { timeoutMs: 60_000 });
+        hold.signal!.addEventListener("abort", () => { workerMoved = true; });
+        await wait(shellMs);
+        hold.release();
+        return { content: "built" };
+      });
+      const submit = tool("op_submit", [], async () => {
+        const worker = step([command], { opId }).then(() => wait(1500));
+        return { content: await waitUnlessSentNow(worker) ? "waited to the end" : "stopped waiting" };
+      });
+      const r = await step([submit], { at: 600 });
+      expect(r.mustFinish).toEqual([]);
+      expect(r.text[0]).toContain("stopped waiting");
+      expect(r.ms).toBeLessThan(1400);
+      await wait(1000);
+      expect(workerMoved).toBe(false);
+    });
+  }
+
+  it("ends every wait a call has going", async () => {
+    const both = tool("op_submit", [], async () => {
+      const ended = await Promise.all([waitUnlessSentNow(wait(3000)), waitUnlessSentNow(wait(3000)), waitUnlessSentNow(wait(20))]);
+      return { content: ended.map((e) => (e ? "done" : "ended")).join(",") };
+    });
+    const r = await step([both], { at: 300 });
+    expect(r.text[0]).toContain("ended,ended,done");
+    expect(r.ms).toBeLessThan(2000);
   });
 
   it("ends the wait of a shell command, which goes on, and does not call it unfinished", async () => {

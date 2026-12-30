@@ -18,6 +18,7 @@ import { whileRunning } from "../agent-loop/step-interrupt.js";
 import { isCommittingCall } from "../committing-tool-check.js";
 import { drainsQueue } from "../session/turn-order.js";
 import { fromInbox } from "./deferred-call.js";
+import { hasBegun } from "./side-effect-journal.js";
 import { isReadOnlyCall, policyRowOf } from "../tool-registry.js";
 import type { ToolResult } from "../types.js";
 import { declined } from "../tools/result-helpers.js";
@@ -67,11 +68,12 @@ export function beginStep(sessionId: string | undefined, operationId: string | u
   return step;
 }
 
-/** What a call the step no longer begins gets, or undefined: it is begun. One
- *  the owner approved from the inbox is their own word, and no part of a step. */
-export function notBegun(ctx: { step?: Step; tc: { id: string } }): ToolResult | undefined {
+/** What a call the step no longer begins gets, or undefined: it goes on. One
+ *  the owner approved from the inbox is their own word, and no part of a step;
+ *  one begun before a restart has a result, or an end nobody knows, to tell. */
+export function notBegun(ctx: { step?: Step; operationId?: string; tc: { id: string } }): ToolResult | undefined {
   const ended = ctx.step?.ended;
-  return ended && !fromInbox(ctx) ? declined(NOT_BEGUN[ended], { cutShort: true }) : undefined;
+  return ended && !fromInbox(ctx) && !hasBegun(ctx.operationId, ctx.tc.id) ? declined(NOT_BEGUN[ended], { cutShort: true }) : undefined;
 }
 
 /** A command that moved is not done. Read from its result, so that one a

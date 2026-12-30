@@ -10,6 +10,7 @@ import { holdForSendNow } from "../tools/shell-handoff.js";
 import { isReadOnlyCall, policyRowOf, toolsWhere } from "../tool-registry.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { cutShortOf, waitUnlessSentNow } from "./cut-short.js";
+import { _setSideEffectJournalHookForTests } from "./side-effect-journal.js";
 import { withStubTools } from "./stub-tool-policy.test-helper.js";
 
 const CHAT = "chat-cut-short";
@@ -22,13 +23,13 @@ function tool(name: string, ran: string[], run: (signal?: AbortSignal) => Promis
 /** Deaf to its signal: it ends only much later. */
 const slow = (ms = 4000) => async (): Promise<ToolResult> => { await wait(ms); return { content: "finished by itself" }; };
 
-async function step(tools: ToolDefinition[], opts: { opId?: string; at?: number; calls?: string[] } = {}) {
+async function step(tools: ToolDefinition[], opts: { opId?: string; at?: number; calls?: string[]; ids?: string[] } = {}) {
   const opId = opts.opId ?? `op-cut-${process.pid}-${++n}`;
   const dispatcher = makeChatToolDispatcher({ tools, sessionId: CHAT, opId, callContext: "local", toolPolicy: withStubTools(tools.map((t) => t.name)) } as never);
   let mustFinish: string[] | undefined;
   if (opts.at !== undefined) setTimeout(() => { mustFinish = interruptStep(CHAT); }, opts.at);
   const t0 = Date.now();
-  const calls = (opts.calls ?? tools.map((t) => t.name)).map((name, i) => ({ toolCallId: `${opId}-${i}`, tool: name, args: {} }));
+  const calls = (opts.calls ?? tools.map((t) => t.name)).map((name, i) => ({ toolCallId: opts.ids?.[i] ?? `${opId}-${i}`, tool: name, args: {} }));
   const results = await dispatcher.dispatchBatch!(calls as never);
   return { opId, ms: Date.now() - t0, mustFinish, ids: results.map((r) => r.toolCallId), status: results.map((r) => r.status), text: results.map((r) => String(r.result)), asked: calls.map((c) => c.toolCallId) };
 }
@@ -132,6 +133,26 @@ describe("Send now while calls run", () => {
     const r = await step([{ ...shell, parameters: { type: "object", properties: {} } }], { at: 300 });
     if (r.status[0] === "ok") { expect(r.text[0]).toContain("moved"); expect(r.mustFinish).toEqual([]); }
     else throw new Error(`bash did not run here: ${r.text[0]}`);
+  });
+
+  // A crash between a call and the end of its step: the step is made again, and
+  // what it had already done must not be called "nothing was done".
+  it("after a restart, says of a call that had run what it did, and of one that had stopped halfway that nobody knows", async () => {
+    const ran: string[] = [];
+    const mail = tool("post_letter", ran, async () => ({ content: "SENT" }));
+    const first = await step([mail], { calls: ["post_letter"] });
+    _setSideEffectJournalHookForTests((phase, entry) => { if (phase === "effect_returned" && entry.toolCallId.endsWith("-1")) throw new Error("crash"); });
+    await step([mail], { opId: first.opId, calls: ["post_letter", "post_letter"] });
+    _setSideEffectJournalHookForTests();
+    expect(ran).toHaveLength(2);
+    const op = first.opId;
+    const search = tool("web_search", ran, slow());
+    const again = await step([search, mail], { opId: op, at: 200, calls: ["web_search", "post_letter", "post_letter"], ids: [`${op}-x`, `${op}-0`, `${op}-1`] });
+    expect(again.text[0]).toMatch(/Cut short/);
+    expect(again.text[1]).toContain("SENT");
+    expect(again.text[2]).toMatch(/ambiguous/);
+    expect(again.text[2]).not.toMatch(/nothing was done/);
+    expect(ran.filter((name) => name === "post_letter")).toHaveLength(2);
   });
 
   it("a restart gives the model the same result again and does not run the call", async () => {

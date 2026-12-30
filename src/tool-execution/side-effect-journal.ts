@@ -180,6 +180,18 @@ export function hasAmbiguousSideEffects(operationId: string): boolean {
   return false;
 }
 
+/** Whether this call was begun before, by a run of the op that a crash ended:
+ *  it is then no call that did nothing. One that cannot be read may have been. */
+export function hasBegun(operationId: string | undefined, toolCallId: string): boolean {
+  if (!operationId) return false;
+  try {
+    const entry = readEntry(journalPath(operationId, toolCallId));
+    return entry !== null && entry.state !== "prepared";
+  } catch {
+    return true;
+  }
+}
+
 function writeEntry(path: string, entry: JournalEntry): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const tmp = `${path}.${randomUUID()}.tmp`;

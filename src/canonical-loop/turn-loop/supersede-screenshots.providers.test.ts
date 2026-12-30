@@ -11,6 +11,7 @@ import { convertMessages } from "../../anthropic-client/request.js";
 import { buildCliPrompt } from "../../anthropic-client/stream-cli/prompt-builder.js";
 import { convertMessagesToInput } from "../../codex-message-convert.js";
 import { toOllamaMessages } from "../../providers/adapters/ollama-native-request.js";
+import type { Op } from "../../ops/types.js";
 import { PROVIDER_IDS, type ProviderId } from "../../providers/provider-ids.js";
 import type { TurnInput } from "../adapter-contract.js";
 import { canonicalToTransport } from "../adapters/canonical-to-transport.js";
@@ -18,7 +19,10 @@ import { imagesToOpenAIParts } from "../adapters/images-to-openai-parts.js";
 import { toGeminiContents } from "../adapters/gemini-native-transport.js";
 import { canonicalToChatParam } from "../adapters/openai-compat/canonical-to-chat-param.js";
 import { replayableReasoning, type ReasoningProvider } from "../adapters/row-reasoning.js";
+import { TOKENS_PER_PICTURE } from "../../context-manager/token-estimation.js";
 import { readOpMessages } from "../store.js";
+import { extractToolResultText } from "./content-extract.js";
+import { roundSpend } from "./round-spend.js";
 import { _resetScreenshotPins } from "./supersede-screenshots.js";
 import { _resetPrunedBoundaries } from "./prune-tool-rounds.js";
 import { allowComputerControl, bytesOf, MODEL_OF, PictureOp } from "./screenshot-op.test-helper.js";
@@ -62,6 +66,14 @@ const shot = (n: number) => bytesOf(`shot-${n}`);
 const carried = (request: unknown, count: number): number[] => {
   const sent = JSON.stringify(request);
   return Array.from({ length: count }, (_, i) => i).filter((i) => sent.includes(shot(i)));
+};
+/** The pictures the context's parts say this request's tool results hold: what
+ *  is left of them when the words alone are counted. */
+const picturesInTheParts = (task: PictureOp, input: TurnInput): number => {
+  const op = { ...task.op, contextPack: { ...task.op.contextPack, promptTelemetry: { sections: [], toolSchemaFormat: "openai-chat" } } } as unknown as Op;
+  const words = input.messages.map((m) => (m.role === "tool_result" ? { ...m, content: { result: extractToolResultText(m.content) } } : m));
+  const results = (messages: TurnInput["messages"]) => roundSpend(op, { ...input, messages, tools: [] }, [])!.parts.tool_results!;
+  return (results(input.messages) - results(words)) / TOKENS_PER_PICTURE;
 };
 const upTo = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i);
 const isPrefix = (a: unknown[], b: unknown[]) => JSON.stringify(b.slice(0, a.length)) === JSON.stringify(a);
@@ -125,6 +137,14 @@ describe("the screenshots each provider is sent", () => {
       before = request;
     }
     expect(carried(before, 14)).toEqual(upTo(0, 14));
+  });
+
+  it.each(each)("%s (%s): what the context is spent on counts the pictures the request carries, after a restart too", async (provider, _name, wire) => {
+    const { task, inputs } = await desktopTask(provider, 26);
+    for (const [n, input] of inputs.entries()) if (n > 0) expect(picturesInTheParts(task, input), `step ${n}`).toBe(carried(wire(input), 26).length);
+    _resetScreenshotPins();
+    const again = await task.input();
+    expect(picturesInTheParts(task, again)).toBe(LANES[provider].drops === "with-rewrites" ? 26 : 8);
   });
 
   it.each(PROVIDER_IDS)("%s: the saved rows keep every picture", async (provider) => {

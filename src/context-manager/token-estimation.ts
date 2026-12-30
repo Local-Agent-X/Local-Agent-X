@@ -6,6 +6,13 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 3.5); // Slightly conservative
 }
 
+/** About what one picture costs. A desktop screenshot is drawn 1,280 pixels
+ *  wide or less, 1,200 to 1,600 tokens on the hosted providers. A browser's is
+ *  sent at 0.6 of its size (1280x800 as 768x480), about 350 to 500, so this
+ *  counts it high; a local model's own figure runs from a few hundred up.
+ *  {@link messageTokens} does not see pictures: whoever sends them adds this. */
+export const TOKENS_PER_PICTURE = 1_500;
+
 /** Estimate tokens for a single message (content + tool calls + role overhead) */
 export function messageTokens(msg: ChatCompletionMessageParam): number {
   let tokens = 4; // Role + formatting overhead

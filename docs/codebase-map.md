@@ -41,7 +41,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/autonomy/` | 45 | 9 | M |  |
 | `src/auth/` | 44 | 15 | L |  |
 | `src/desktop-contract/` | 44 | 16 | M |  |
-| `src/context-manager/` | 42 | 22 | L |  |
+| `src/context-manager/` | 43 | 22 | L |  |
 | `src/agents/` | 40 | 52 | XL |  |
 | `src/inbox/` | 40 | 10 | L |  |
 | `src/app-runtime/` | 39 | 20 | L |  |

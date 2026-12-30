@@ -16,7 +16,7 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { isHarnessRow } from "../harness-rows.js";
 import type { PromptSpend } from "../prompt-telemetry.js";
-import { estimateTokens, messageTokens } from "./token-estimation.js";
+import { estimateTokens, messageTokens, TOKENS_PER_PICTURE } from "./token-estimation.js";
 
 /** The parts, as a person knows them. Free space is none: whoever shows them
  *  works it out from the window. */
@@ -47,10 +47,6 @@ export interface ContextSpend {
 export interface ContextPart { id: string; label: string; tokens: number }
 export interface ContextPartDetail extends ContextPart { count: number }
 
-/** What a picture costs, about: Claude's own figure for one at its size limit,
- *  and the others' are of that order. The text counter does not see them. */
-const IMAGE_TOKENS = 1_500;
-
 type ToolCall = { id?: string; function?: { name?: string; arguments?: string } };
 
 /** What the conversation the model is sent comes to, by kind. */
@@ -66,7 +62,7 @@ export function conversationSpend(view: readonly ChatCompletionMessageParam[]): 
   for (const msg of view) {
     const { tool_calls: calls = [], tool_call_id: callId, images = [] } =
       msg as { tool_calls?: ToolCall[]; tool_call_id?: string; images?: readonly unknown[] };
-    const tokens = messageTokens(msg) + images.length * IMAGE_TOKENS;
+    const tokens = messageTokens(msg) + images.length * TOKENS_PER_PICTURE;
     if (msg.role === "tool") {
       const name = toolNameById.get(String(callId ?? "")) ?? "tool";
       const sum = byTool.get(name) ?? { tokens: 0, count: 0 };

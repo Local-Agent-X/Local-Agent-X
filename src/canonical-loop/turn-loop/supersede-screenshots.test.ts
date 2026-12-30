@@ -8,7 +8,7 @@ import { setAriRequired } from "../../ari-kernel/state.js";
 import { compactionTriggers } from "../../context-manager/compaction-policy.js";
 import * as compaction from "../../context-manager/compaction.js";
 import * as status from "../../context-manager/status.js";
-import { totalTokens } from "../../context-manager/token-estimation.js";
+import { TOKENS_PER_PICTURE, totalTokens } from "../../context-manager/token-estimation.js";
 import { isElidedToolResult } from "../../harness-text.js";
 import type { TurnInput } from "../adapter-contract.js";
 import type { CanonicalMessage } from "../contract-types.js";
@@ -19,7 +19,7 @@ import { readOpMessages } from "../store.js";
 import { compactHistory, forceCompactNext, toChatParams } from "./compact-history.js";
 import { extractToolResultText, toolResultImages } from "./content-extract.js";
 import { _resetPrunedBoundaries, pruneToolRounds } from "./prune-tool-rounds.js";
-import { picturesOnRow, pictureTokens, TOKENS_PER_PICTURE } from "./row-pictures.js";
+import { picturesOnRow, pictureTokens } from "./row-pictures.js";
 import { allowComputerControl, bytesOf, MODEL_OF, PictureOp } from "./screenshot-op.test-helper.js";
 import { _resetScreenshotPins, leftOutNote, screenshotBatch, screenshotsLeftOut } from "./supersede-screenshots.js";
 

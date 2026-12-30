@@ -27,7 +27,7 @@
 import type { CanonicalMessage } from "../contract-types.js";
 import { elidedToolResultStub, isElidedToolResult } from "../../harness-text.js";
 import { getToolTimeout } from "../../tool-execution/tool-timeout.js";
-import { estimateTokens } from "../../context-manager/token-estimation.js";
+import { estimateTokens, TOKENS_PER_PICTURE } from "../../context-manager/token-estimation.js";
 import {
   PRUNE_KEEP_TOOL_ROUNDS,
   PRUNE_MIN_RESULT_CHARS,
@@ -35,7 +35,7 @@ import {
 } from "../../context-manager/compaction-policy.js";
 import { screenshotOf } from "../../tool-registry.js";
 import { extractText, extractToolResultText, toolResultImages } from "./content-extract.js";
-import { picturesOnRow, pictureTokens, TOKENS_PER_PICTURE } from "./row-pictures.js";
+import { picturesOnRow, pictureTokens } from "./row-pictures.js";
 
 const MAX_TRACKED_OPS = 500;
 /** opId → messageId of the first row kept whole. */

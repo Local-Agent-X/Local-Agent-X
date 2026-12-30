@@ -28,7 +28,7 @@ var OVERVIEW_DOCS_TTL_MS = 15000;
 var OVERVIEW_DOC_ORDER = ['spec/plan.md', 'spec/product.md', 'spec/constitution.md', 'spec/ledger.md', 'spec/build-state.md'];
 
 // `doc` and `file` ({ path, line, endLine, data }) take the panel in place of
-// the Overview. `context` ({ status, opened, meter, asked, answered }), `process` ({ id, detail }) and
+// the Overview. `context` ({ status, opened, meter, asked, answered, failed }), `process` ({ id, detail }) and
 // `contents` (true) drop down under their row, each opened and closed by it.
 var overviewState = { chatId: '', docs: [], docsAt: 0, doc: null, process: null, context: null, file: null, contents: false, timer: 0, processes: [] };
 
@@ -198,15 +198,17 @@ async function overviewLoadProcess() {
 function overviewOpenContext() {
   overviewState.doc = null;
   overviewState.file = null;
-  overviewState.context = { status: null, opened: {}, meter: null, asked: 0, answered: 0 };
+  overviewState.context = { status: null, opened: {}, meter: null, asked: 0, answered: 0, failed: 0 };
   renderOverview();
   return overviewLoadContext();
 }
 
 // The open Context detail's numbers, read again when the meter has moved.
-// Answers may cross: one asked before the one on screen is dropped. A chat the
-// server does not hold yet (404: nothing was sent in it) has no reading, which
-// is no fault.
+// Answers may cross: one asked before the one on screen is dropped. A question
+// that failed (`failed`: the last one that did) takes no numbers off the screen
+// and keeps none from it, and opening the Overview again asks once more. A chat
+// the server does not hold yet (404: nothing was sent in it) has no reading,
+// which is no fault.
 async function overviewLoadContext() {
   var open = overviewState.context;
   var turn = ++open.asked;
@@ -217,8 +219,13 @@ async function overviewLoadContext() {
     status = res.status === 404 ? { known: false } : await res.json();
   } catch (e) { status = null; }
   if (overviewState.context !== open || turn < open.answered) return;
-  open.answered = turn;
-  open.status = status && typeof status.known === 'boolean' ? status : { known: false, failed: true };
+  if (status && typeof status.known === 'boolean') {
+    open.answered = turn;
+    open.status = status;
+  } else {
+    open.failed = Math.max(open.failed, turn);
+    open.status = open.answered ? open.status : { known: false, failed: true };
+  }
   renderOverview();
   if (open.meter !== (window.lastContextStatus || null)) overviewLoadContext();
 }
@@ -342,7 +349,7 @@ window.laxOverview = {
   showContext: function () { overviewShowPanel(); overviewCloseDetail(); overviewOpenContext(); },
   refresh: function () { if (overviewState.timer) overviewRefresh(); },
   onTabShown: function () {
-    if (overviewState.context && overviewState.context.status && overviewState.context.status.failed) overviewLoadContext();
+    if (overviewState.context && overviewState.context.failed > overviewState.context.answered) overviewLoadContext();
     overviewLoadDocs(false).then(overviewRefresh);
     renderOverview();
     if (!overviewState.timer) overviewState.timer = setInterval(overviewRefresh, OVERVIEW_REFRESH_MS);

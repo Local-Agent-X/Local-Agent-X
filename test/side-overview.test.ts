@@ -306,6 +306,27 @@ describe("the Context row", () => {
     }
   });
 
+  it("shows the good answer when the newest question failed, whichever came first, and tries again on reopening", async () => {
+    for (const order of [[1, 0], [0, 1]]) {
+      const late: Array<(a: { status: number; body: unknown }) => void> = [];
+      const answer = () => new Promise<{ status: number; body: unknown }>((r) => late.push(r));
+      win.lastContextStatus = known;
+      answers.push(answer(), answer());
+      win.laxOverview.onTabShown();
+      win.laxOverview.showContext();
+      win.lastContextStatus = { ...known, usedTokens: 170_000 };
+      win.laxOverview.refresh();
+      asked.length = 0;
+      answers.push(Promise.resolve({ status: 500, body: {} }), Promise.resolve({ status: 200, body: { ...known, usedTokens: 170_000 } }));
+      for (const i of order) { late[i](i === 1 ? { status: 500, body: {} } : { status: 200, body: known }); await settle(); }
+      expect(shown()).toContain("100.0k of");
+      while (contextAsks().length < 2) { win.laxOverview.onTabShown(); await settle(); }
+      expect(shown()).toContain("170.0k of");
+      win.laxOverview.onTabHidden();
+      asked.length = 0;
+    }
+  });
+
   it("tries a failed read again when the Overview is opened again", async () => {
     answers.push(Promise.resolve({ status: 500, body: {} }));
     win.laxOverview.showContext();

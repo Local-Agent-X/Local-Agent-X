@@ -418,7 +418,7 @@ describe("Send now while a call runs", () => {
       const adapter = new FakeAdapter({ script });
       registerAdapterForOp(op.id, () => adapter);
       const deaf = { name: "web_search", description: "", parameters: { type: "object", properties: {} }, execute: async () => {
-        setTimeout(() => { pushInject(sessionId, "the other file", "i1"); handleSendNow(sessionId, "i1"); }, 50);
+        setTimeout(() => { pushInject(sessionId, "the other file", "i1", undefined, undefined, true); handleSendNow(sessionId, "i1"); }, 50);
         await new Promise((r) => setTimeout(r, 20_000).unref());
         return { content: "far too late" };
       } } as unknown as ToolDefinition;
